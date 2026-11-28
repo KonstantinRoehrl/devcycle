@@ -1,0 +1,164 @@
+// The issue triager's data module: it owns the report file-name pattern and the reading,
+// normalising and delta of the `issue-triage-data` block each report ends in. It spawns no
+// process and never reaches git or GitHub; scripts/issue-triage.mjs is its CLI.
+//
+// A version 1 block (cluster ids as numbers, no fragments) and a version 2 block both normalise
+// to one shape, so every reader past `loadTriageReport` sees a single schema.
+
+// A second report on one day is `-2`, a third `-3`: no suffix reads as the first.
+export const REPORT_NAME = /^(\d{4}-\d{2}-\d{2})-issue-triage(?:-(\d+))?\.md$/;
+const DATA_BLOCK = /```issue-triage-data\n([\s\S]*?)\n```/g;
+
+export function reportDay(fileName) {
+  if (fileName === null || fileName === undefined) return null;
+  const match = REPORT_NAME.exec(String(fileName).split("/").pop());
+  return match ? match[1] : null;
+}
+
+// The block's parsed JSON, or null when the text has no block, the block is not JSON, or its
+// version is not one this script reads. A report carries one block, last, so the last wins.
+export function readTriageData(text) {
+  const blocks = [...String(text).matchAll(DATA_BLOCK)];
+  if (blocks.length === 0) return null;
+  try {
+    const data = JSON.parse(blocks[blocks.length - 1][1]);
+    return (data?.version === 1 || data?.version === 2) && Array.isArray(data.issues) ? data : null;
+  } catch {
+    return null;
+  }
+}
+
+const clusterId = (id) => {
+  const text = String(id);
+  return /^C\d+$/.test(text) ? text : `C${text}`;
+};
+const clusterNumber = (id) => Number(id.slice(1));
+const byClusterNumber = (a, b) => clusterNumber(a) - clusterNumber(b);
+const highestCluster = (clusters) => Math.max(0, ...clusters.map((c) => clusterNumber(c.id)));
+
+function normaliseV1(raw) {
+  const clusters = (raw.clusters ?? []).map((c) => ({
+    id: clusterId(c.id),
+    title: c.title,
+    fragments: null,
+    issues: c.issues ?? [],
+    dependsOn: [],
+    status: "open",
+    summary: null,
+    task: null,
+  }));
+  const issues = raw.issues.map((i) => {
+    const own = i.cluster === null || i.cluster === undefined ? [] : [clusterId(i.cluster)];
+    const listed = clusters.filter((c) => c.issues.includes(i.number)).map((c) => c.id);
+    const out = {
+      number: i.number,
+      title: i.title,
+      updatedAt: null,
+      impact: i.impact,
+      severity: i.severity,
+      clusters: [...new Set([...own, ...listed])].sort(byClusterNumber),
+      fixedBy: i.fixedBy ?? null,
+      outcome: i.fixedBy ? "fixed" : "open",
+      seenFixes: [],
+    };
+    if (i.tracked === true) out.tracked = true;
+    return out;
+  });
+  return { clusters, issues, fragments: [], nextCluster: highestCluster(clusters) + 1, generatedAt: null, base: null, behind: null };
+}
+
+function normaliseV2(raw) {
+  const issues = raw.issues.map((i) => ({
+    ...i,
+    updatedAt: i.updatedAt ?? null,
+    clusters: i.clusters ?? [],
+    fixedBy: i.fixedBy ?? null,
+    outcome: i.outcome ?? (i.fixedBy ? "fixed" : "open"),
+    seenFixes: i.seenFixes ?? [],
+  }));
+  const clusters = (raw.clusters ?? []).map((c) => ({
+    ...c,
+    fragments: c.fragments ?? null,
+    issues: c.issues ?? [],
+    dependsOn: c.dependsOn ?? [],
+    status: c.status ?? "open",
+    summary: c.summary ?? null,
+    task: c.task ?? null,
+  }));
+  return {
+    clusters,
+    issues,
+    fragments: raw.fragments ?? [],
+    nextCluster: raw.nextCluster ?? highestCluster(clusters) + 1,
+    generatedAt: raw.generatedAt ?? null,
+    base: raw.base ?? null,
+    behind: raw.behind ?? null,
+  };
+}
+
+export function normaliseTriageData(raw, { fileName = null } = {}) {
+  if (!raw) return null;
+  const body = raw.version === 2 ? normaliseV2(raw) : normaliseV1(raw);
+  return {
+    version: raw.version,
+    generatedAt: body.generatedAt,
+    reportDay: body.generatedAt ? body.generatedAt.slice(0, 10) : reportDay(fileName),
+    repo: raw.repo,
+    branch: raw.branch,
+    commit: raw.commit,
+    base: body.base,
+    behind: body.behind,
+    total: raw.total,
+    fetched: raw.fetched,
+    roadmap: raw.roadmap,
+    nextCluster: body.nextCluster,
+    issues: body.issues,
+    fragments: body.fragments,
+    clusters: body.clusters,
+  };
+}
+
+export const loadTriageReport = (text, fileName) => normaliseTriageData(readTriageData(text), { fileName });
+
+export function clusterAnchors(data, id) {
+  const cluster = data.clusters.find((c) => c.id === id);
+  if (!cluster?.fragments) return [];
+  const wanted = new Set(cluster.fragments);
+  const anchors = data.fragments.filter((f) => wanted.has(f.id)).flatMap((f) => f.anchors ?? []);
+  return [...new Set(anchors)].sort();
+}
+
+const byNumber = (a, b) => a.number - b.number;
+const section = (name, lines) =>
+  `### ${name} (${lines.length})\n${lines.length ? lines.join("\n") : "- none"}\n`;
+
+export function renderDelta(previousName, prev, curr) {
+  const before = new Map(prev.issues.map((i) => [i.number, i]));
+  const now = new Map(curr.issues.map((i) => [i.number, i]));
+  const added = curr.issues.filter((i) => !before.has(i.number)).sort(byNumber);
+  const closed = prev.issues.filter((i) => !now.has(i.number)).sort(byNumber);
+  const reRanked = curr.issues
+    .filter((i) => {
+      const p = before.get(i.number);
+      return p && (p.impact !== i.impact || p.severity !== i.severity);
+    })
+    .sort(byNumber);
+  const finished = (prev.clusters ?? []).filter(
+    (c) => c.issues.length > 0 && c.issues.every((n) => !now.has(n)),
+  );
+  const nowFixed = curr.issues.filter((i) => i.fixedBy && !before.get(i.number)?.fixedBy).sort(byNumber);
+  return [
+    `## Delta since ${previousName}\n`,
+    section("New", added.map((i) => `- #${i.number} ${i.title}`)),
+    section("Closed", closed.map((i) => `- #${i.number} ${i.title}`)),
+    section(
+      "Re-ranked",
+      reRanked.map((i) => {
+        const p = before.get(i.number);
+        return `- #${i.number} ${i.title}: impact ${p.impact} → ${i.impact}, severity ${p.severity} → ${i.severity}`;
+      }),
+    ),
+    section("Clusters finished", finished.map((c) => `- ${c.id} ${c.title}`)),
+    section("Now fixed", nowFixed.map((i) => `- #${i.number} ${i.title} — fixed by ${i.fixedBy}`)),
+  ].join("\n");
+}

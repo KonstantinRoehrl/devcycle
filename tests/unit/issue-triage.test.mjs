@@ -101,7 +101,8 @@ test("--config points both verbs at another file", () => {
 test("readTriageData reads the fenced block and rejects a missing one or another version", () => {
   assert.equal(readTriageData(block(data([issue(1, "high", "low")]))).issues[0].number, 1);
   assert.equal(readTriageData("# no block\n"), null);
-  assert.equal(readTriageData(block({ ...data([]), version: 2 })), null);
+  assert.equal(readTriageData(block({ ...data([]), version: 2 })).version, 2);
+  assert.equal(readTriageData(block({ ...data([]), version: 3 })), null);
 });
 
 test("renderDelta reports new, closed, re-ranked, finished clusters and newly fixed issues", () => {

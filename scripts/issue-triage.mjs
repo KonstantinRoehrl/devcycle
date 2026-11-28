@@ -3,7 +3,8 @@
 // reports live, which roadmap it cross-checks against, and what changed since the last report.
 // It spawns no process, so it never reaches GitHub; fetching and verifying stay with
 // scripts/issue-intake.mjs and the playbook. The delta is computed from the machine-readable
-// `issue-triage-data` block each report ends in, never from the report's prose.
+// `issue-triage-data` block each report ends in, never from the report's prose; reading that
+// block and rendering the delta live in scripts/issue-triage-data.mjs.
 //
 //   previous [--config <path>]                       -> JSON { reportDir, roadmap, previous }
 //   next --dir <report dir> [--date <YYYY-MM-DD>]    -> the path to write, never one already taken
@@ -13,61 +14,13 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSy
 import { basename, dirname, join } from "node:path";
 import { parseFlags, requireValue } from "./cli-flags.mjs";
 import { isMain } from "./is-main.mjs";
+import { REPORT_NAME, loadTriageReport, renderDelta } from "./issue-triage-data.mjs";
+
+export { readTriageData, renderDelta } from "./issue-triage-data.mjs";
 
 const DEFAULT_CONFIG = ".devcycle/issue-triage.json";
 const FALLBACK_REPORT_DIR = "docs/audits";
-// A second report on one day is `-2`, a third `-3`: no suffix reads as the first.
-const REPORT_NAME = /^(\d{4}-\d{2}-\d{2})-issue-triage(?:-(\d+))?\.md$/;
-const DATA_BLOCK = /```issue-triage-data\n([\s\S]*?)\n```/g;
 const SUBCOMMANDS = "previous | next | remember | delta";
-
-// The block's parsed JSON, or null when the text has no block, the block is not JSON, or its
-// version is not one this script reads. A report carries one block, last, so the last wins.
-export function readTriageData(text) {
-  const blocks = [...String(text).matchAll(DATA_BLOCK)];
-  if (blocks.length === 0) return null;
-  try {
-    const data = JSON.parse(blocks[blocks.length - 1][1]);
-    return data?.version === 1 && Array.isArray(data.issues) ? data : null;
-  } catch {
-    return null;
-  }
-}
-
-const byNumber = (a, b) => a.number - b.number;
-const section = (name, lines) =>
-  `### ${name} (${lines.length})\n${lines.length ? lines.join("\n") : "- none"}\n`;
-
-export function renderDelta(previousName, prev, curr) {
-  const before = new Map(prev.issues.map((i) => [i.number, i]));
-  const now = new Map(curr.issues.map((i) => [i.number, i]));
-  const added = curr.issues.filter((i) => !before.has(i.number)).sort(byNumber);
-  const closed = prev.issues.filter((i) => !now.has(i.number)).sort(byNumber);
-  const reRanked = curr.issues
-    .filter((i) => {
-      const p = before.get(i.number);
-      return p && (p.impact !== i.impact || p.severity !== i.severity);
-    })
-    .sort(byNumber);
-  const finished = (prev.clusters ?? []).filter(
-    (c) => c.issues.length > 0 && c.issues.every((n) => !now.has(n)),
-  );
-  const nowFixed = curr.issues.filter((i) => i.fixedBy && !before.get(i.number)?.fixedBy).sort(byNumber);
-  return [
-    `## Delta since ${previousName}\n`,
-    section("New", added.map((i) => `- #${i.number} ${i.title}`)),
-    section("Closed", closed.map((i) => `- #${i.number} ${i.title}`)),
-    section(
-      "Re-ranked",
-      reRanked.map((i) => {
-        const p = before.get(i.number);
-        return `- #${i.number} ${i.title}: impact ${p.impact} → ${i.impact}, severity ${p.severity} → ${i.severity}`;
-      }),
-    ),
-    section("Clusters finished", finished.map((c) => `- ${c.id} ${c.title}`)),
-    section("Now fixed", nowFixed.map((i) => `- #${i.number} ${i.title} — fixed by ${i.fixedBy}`)),
-  ].join("\n");
-}
 
 function readConfig(path) {
   if (!existsSync(path)) return {};
@@ -136,7 +89,7 @@ function delta(argv) {
     } catch {
       /* an unreadable file reports the same named reason as a missing block */
     }
-    const data = readTriageData(text);
+    const data = loadTriageReport(text, basename(file));
     if (!data) throw new Error(`${file} has no readable issue-triage-data block`);
     return data;
   });
