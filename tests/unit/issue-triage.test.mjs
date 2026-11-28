@@ -1,13 +1,29 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
+import { readFileSync, writeFileSync, mkdirSync, realpathSync } from "node:fs";
 import { join } from "node:path";
 import { spawnSync } from "node:child_process";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
+import { sh, makeRepo, commitAll, writeInto } from "./helpers.mjs";
 import { readTriageData, renderDelta } from "../../scripts/issue-triage.mjs";
 
 const SCRIPT = join(process.cwd(), "scripts/issue-triage.mjs");
-const run = (cwd, ...args) => spawnSync(process.execPath, [SCRIPT, ...args], { cwd, encoding: "utf8" });
+const cleanEnv = () => Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith("GIT_")));
+const run = (cwd, ...args) => spawnSync(process.execPath, [SCRIPT, ...args], { cwd, encoding: "utf8", env: cleanEnv() });
+const NO_BASE = { base: null, reason: "no origin/HEAD" };
+function worktreeFixture() {
+  const origin = makeRepo();
+  writeInto(origin, "scripts/a.mjs", "a\n");
+  commitAll(origin, "feat: add a (#7)");
+  const clone = join(realpathSync(makeTempDir("triage-clone-")), "c");
+  sh("git", ["clone", "-q", origin, clone], { env: cleanEnv() });
+  writeInto(origin, "scripts/b.mjs", "b\n");
+  commitAll(origin, "fix: add b (#8)");
+  sh("git", ["-C", clone, "fetch", "-q"], { env: cleanEnv() });
+  const wt = join(realpathSync(makeTempDir("triage-wt-")), "w");
+  sh("git", ["-C", clone, "worktree", "add", "-q", "-b", "topic", wt], { env: cleanEnv() });
+  return { origin, clone, wt };
+}
 const block = (data) => "# Triage\n\nprose\n\n```issue-triage-data\n" + JSON.stringify(data, null, 2) + "\n```\n";
 const issue = (number, impact, severity, extra = {}) => ({ number, title: `t${number}`, impact, severity, cluster: null, fixedBy: null, ...extra });
 const data = (issues, clusters = []) => ({ version: 1, repo: "o/r", branch: "dev", commit: "abc", total: issues.length, fetched: issues.length, roadmap: "none", issues, clusters });
@@ -16,7 +32,7 @@ test("previous with no config and no docs/audits reports nothing recorded", () =
   const dir = makeTempDir("triage-");
   const r = run(dir, "previous");
   assert.equal(r.status, 0, r.stderr);
-  assert.deepEqual(JSON.parse(r.stdout), { reportDir: null, roadmap: null, previous: null });
+  assert.deepEqual(JSON.parse(r.stdout), { reportDir: null, roadmap: null, previous: null, source: "none", checkout: NO_BASE });
 });
 
 test("previous falls back to docs/audits and picks the newest triage report by name", () => {
@@ -25,7 +41,7 @@ test("previous falls back to docs/audits and picks the newest triage report by n
   for (const f of ["2026-11-01-issue-triage.md", "2026-11-20-issue-triage.md", "2026-11-25-repo-maintenance.md"])
     writeFileSync(join(dir, "docs/audits", f), "x\n");
   const r = run(dir, "previous");
-  assert.deepEqual(JSON.parse(r.stdout), { reportDir: "docs/audits", roadmap: null, previous: "docs/audits/2026-11-20-issue-triage.md" });
+  assert.deepEqual(JSON.parse(r.stdout), { reportDir: "docs/audits", roadmap: null, previous: "docs/audits/2026-11-20-issue-triage.md", source: "scan", checkout: NO_BASE });
 });
 
 test("previous orders same-day reports by their numeric suffix, not by file name", () => {
@@ -89,13 +105,15 @@ test("remember records the report dir and roadmap, and previous reads them back"
   writeFileSync(join(dir, "notes/2026-10-02-issue-triage.md"), "x\n");
   assert.equal(run(dir, "remember", "--report-dir", "notes", "--roadmap", "none").status, 0);
   assert.deepEqual(JSON.parse(readFileSync(join(dir, ".devcycle/issue-triage.json"), "utf8")), { reportDir: "notes", roadmap: "none" });
-  assert.deepEqual(JSON.parse(run(dir, "previous").stdout), { reportDir: "notes", roadmap: "none", previous: "notes/2026-10-02-issue-triage.md" });
+  assert.deepEqual(JSON.parse(run(dir, "previous").stdout), { reportDir: "notes", roadmap: "none", previous: "notes/2026-10-02-issue-triage.md", source: "pointer:main", checkout: NO_BASE });
 });
 
 test("--config points both verbs at another file", () => {
   const dir = makeTempDir("triage-");
   assert.equal(run(dir, "remember", "--report-dir", "r", "--roadmap", "ROADMAP.md", "--config", "c.json").status, 0);
-  assert.equal(JSON.parse(run(dir, "previous", "--config", "c.json").stdout).roadmap, "ROADMAP.md");
+  const out = JSON.parse(run(dir, "previous", "--config", "c.json").stdout);
+  assert.equal(out.roadmap, "ROADMAP.md");
+  assert.equal(out.source, "pointer:config");
 });
 
 test("readTriageData reads the fenced block and rejects a missing one or another version", () => {
@@ -141,6 +159,53 @@ test("delta reads both files, and a report with no block fails loudly", () => {
 test("an unknown subcommand is an error, and the script never calls gh", () => {
   const r = run(makeTempDir("triage-"), "close");
   assert.equal(r.status, 1);
-  assert.match(r.stderr, /unknown subcommand close \(previous \| next \| remember \| delta\)/);
-  assert.doesNotMatch(readFileSync(SCRIPT, "utf8"), /node:child_process/, "the script spawns nothing, gh least of all");
+  assert.match(r.stderr, /unknown subcommand close \(previous \| next \| remember \| delta(?: \| [a-z]+)*\)/);
+  assert.match(r.stderr, /\| tree\b/);
+  for (const script of ["issue-triage.mjs", "issue-triage-data.mjs", "issue-triage-git.mjs"]) {
+    const src = readFileSync(join(process.cwd(), "scripts", script), "utf8");
+    assert.doesNotMatch(src, /"issue"\s*,\s*"(close|comment|edit|label|delete|reopen|transfer|pin|lock|unlock)"/, `${script} never mutates an issue`);
+  }
+  assert.doesNotMatch(readFileSync(join(process.cwd(), "scripts/issue-triage-data.mjs"), "utf8"), /node:child_process/, "the data module spawns nothing");
+});
+
+test("previous from a linked worktree finds the main checkout's pointer and report", () => {
+  const { clone, wt } = worktreeFixture();
+  writeInto(clone, ".devcycle/issue-triage.json", JSON.stringify({ reportDir: "notes", roadmap: "R.md" }));
+  writeInto(clone, "notes/2026-11-20-issue-triage.md", "x\n");
+  const out = JSON.parse(run(wt, "previous").stdout);
+  assert.deepEqual(out, { reportDir: join(clone, "notes"), roadmap: "R.md", previous: join(clone, "notes/2026-11-20-issue-triage.md"), source: "pointer:main", checkout: { base: "origin/main", behind: 1 } });
+});
+
+test("previous falls back to the checkout's own pointer, then to a scan of main then the checkout", () => {
+  const { clone, wt } = worktreeFixture();
+  writeInto(wt, ".devcycle/issue-triage.json", JSON.stringify({ reportDir: "r", roadmap: "none" }));
+  writeInto(wt, "r/2026-11-21-issue-triage.md", "x\n");
+  const local = JSON.parse(run(wt, "previous").stdout);
+  assert.deepEqual([local.reportDir, local.previous, local.source], ["r", join("r", "2026-11-21-issue-triage.md"), "pointer:local"]);
+  const { clone: c2, wt: w2 } = worktreeFixture();
+  writeInto(w2, "reports/2026-11-18-issue-triage.md", "x\n");
+  assert.deepEqual([JSON.parse(run(w2, "previous").stdout).source, JSON.parse(run(w2, "previous").stdout).reportDir], ["scan", "reports"]);
+  writeInto(c2, "docs/triage/2026-11-19-issue-triage.md", "x\n");
+  const scanned = JSON.parse(run(w2, "previous").stdout);
+  assert.deepEqual([scanned.reportDir, scanned.source], [join(c2, "docs/triage"), "scan"], "the main checkout is scanned first");
+  assert.ok(clone);
+});
+
+test("remember from a worktree writes the main checkout's pointer", () => {
+  const { clone, wt } = worktreeFixture();
+  assert.equal(run(wt, "remember", "--report-dir", "notes", "--roadmap", "none").status, 0);
+  assert.deepEqual(JSON.parse(readFileSync(join(clone, ".devcycle/issue-triage.json"), "utf8")), { reportDir: join(wt, "notes"), roadmap: "none" });
+});
+
+test("tree add checks out the comparison base, tree remove cleans up, and no base is a stop", () => {
+  const { clone } = worktreeFixture();
+  const add = run(clone, "tree", "add");
+  assert.equal(add.status, 0, add.stderr);
+  assert.equal(add.stdout, join(clone, ".devcycle/issue-triage/base") + "\n");
+  assert.equal(run(clone, "tree", "remove").stdout, `removed ${join(clone, ".devcycle/issue-triage/base")}\n`);
+  assert.equal(run(clone, "tree", "remove").stdout, "nothing to remove\n");
+  assert.match(run(clone, "tree").stderr, /issue-triage: tree needs add or remove/);
+  const none = run(makeTempDir("triage-"), "tree", "add");
+  assert.equal(none.status, 1);
+  assert.match(none.stderr, /issue-triage: no comparison base: no origin\/HEAD/);
 });
