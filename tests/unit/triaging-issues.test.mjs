@@ -7,7 +7,7 @@ import { dirname, join } from "node:path";
 const root = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const read = (rel) => (existsSync(join(root, rel)) ? readFileSync(join(root, rel), "utf8") : "");
 const pb = () => read("playbooks/triaging-issues.md");
-const HEADINGS = ["## Boundaries", "## Lookup", "## Fetch", "## Read and decompose", "## Verify", "## Rank", "## Cluster", "## Roadmap cross-check", "## Report", "## Delta", "## Cost"];
+const HEADINGS = ["## Boundaries", "## Lookup", "## Fetch", "## Carry", "## Read and decompose", "## Verify", "## Rank", "## Cluster", "## Roadmap cross-check", "## Report", "## Delta", "## Cost"];
 const section = (h) => (pb().split(`\n${h}\n`)[1] ?? "").split("\n## ")[0];
 
 test("the skill is a thin pointer at the triaging-issues playbook", () => {
@@ -118,4 +118,41 @@ test("the skill and the docs name the lookup and the base, not the user's branch
     assert.doesNotMatch(read(rel), /on your branch/, rel);
   for (const rel of ["README.md", "docs/README.md", "docs/playbooks/triaging-issues/README.md"])
     assert.match(read(rel), /`show`/, rel);
+});
+
+test("carry drafts the rerun from the previous report before anything is decomposed", () => {
+  const c = section("## Carry");
+  assert.match(c, /issue-triage\.mjs" carry --intake \.devcycle\/issue-intake\/triage-<date>\/intake\.json --previous <previous> --out \.devcycle\/issue-intake\/triage-<date>\/carry\.json/);
+  for (const field of ["needsRank", "needsDecompose", "candidates", "missingAnchors", "reverify", "stale"])
+    assert.match(c, new RegExp("`" + field + "`"), field);
+  assert.match(c, /first run/);
+  assert.match(section("## Fetch"), /> \.devcycle\/issue-intake\/triage-<date>\/intake\.json/);
+});
+
+test("only flagged issues are decomposed and ranked, and verify adds candidates and reverify fragments", () => {
+  assert.match(section("## Read and decompose"), /`needsDecompose`/);
+  assert.match(section("## Rank"), /`needsRank`/);
+  const v = section("## Verify");
+  for (const word of ["candidates", "reverify", "seenFixes", "partial"]) assert.match(v, new RegExp("`" + word + "`"), word);
+  assert.match(section("## Cost"), /`needsDecompose`/);
+});
+
+test("cluster ids are stable: new clusters take nextCluster and stale ones are rewritten", () => {
+  const c = section("## Cluster");
+  assert.match(c, /`nextCluster`/);
+  assert.match(c, /never reused or renumbered/);
+  assert.match(c, /`stale`/);
+  assert.match(c, /`done`/);
+});
+
+test("the written block drops the draft-only fields", () => {
+  assert.match(section("## Report"), /`needsRank`, `needsDecompose`, `candidates`, `missingAnchors`, `reverify` and `stale`/);
+});
+
+test("the shared reference verifies scan candidates and reverify fragments and defines partial, and the docs name carry", () => {
+  const folding = read("references/issue-folding.md");
+  assert.match(folding, /scan candidate/);
+  assert.match(folding, /`reverify`/);
+  assert.match(folding, /`partial`/);
+  for (const rel of ["README.md", "docs/playbooks/triaging-issues/README.md"]) assert.match(read(rel), /`carry`/, rel);
 });

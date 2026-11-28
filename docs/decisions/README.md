@@ -5,6 +5,38 @@ reversal have somewhere to point. Newest first. Each entry: the decision, why, a
 supersedes. Historical documents (the dry-run report, platform notes, the founding spec)
 are evidence of their moment — they get a forward pointer here, never a rewrite.
 
+## 2026-11-28 — triage reruns carry ranks and cluster ids forward and scan every issue for landed fixes (#509)
+
+**Decision:** a triage rerun starts from `carry`'s draft of the previous report: an unchanged issue keeps its
+rank and fragments, a new or changed one is re-decomposed, re-verified and re-ranked, every issue is scanned
+for a commit on the base that cites it, and cluster ids stay stable (new ones come from `nextCluster`, none is
+reused or renumbered).
+
+**Why:** a rerun that re-read, re-verified and re-ranked the whole backlog cost as much as a first run and made
+the delta's Re-ranked list noise. Carrying what did not change forward makes the delta a real change list and
+the rerun a fraction of the cost. The triage playbook's closure grows by the measured bytes of the new § Carry
+and the reshaped sections, and the closure of `playbooks/maintaining-the-repo.md` by the 236 bytes of the one
+extended `references/issue-folding.md` bullet it shares.
+
+**Supersedes:** the previous entry's figures for `playbooks/triaging-issues.md`, `playbooks/maintaining-the-repo.md`
+and the runtime surface.
+
+**Budgets:** the prose and docs edits moved these figures (old to new), each the measured value:
+
+```text
+playbooks/triaging-issues.md 23821 -> 26072
+playbooks/maintaining-the-repo.md 96789 -> 97025
+surfaceTotal (surface-budget.json) 7835 -> 7839
+```
+
+and the fixtures now read:
+
+```text
+budget: context-budget.json playbooks/triaging-issues.md 26072
+budget: context-budget.json playbooks/maintaining-the-repo.md 97025
+budget: surface-budget.json surfaceTotal 7839
+```
+
 ## 2026-11-28 — the triager recalls its reports from any worktree and verifies on the base (#509)
 
 **Decision:** the triager answers a lookup (`show`, with `--kickoff` for a ready `/devcycle:cycle` line)

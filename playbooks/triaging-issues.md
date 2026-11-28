@@ -18,25 +18,29 @@ A question about the last report (what is in C14, which clusters are open, what 
 
 Start with `git fetch`, so the comparison base is current, then read `${CLAUDE_PLUGIN_ROOT}/references/issue-folding.md` and follow it as its triage caller, starting with § Fetch and screen:
 
-`node "${CLAUDE_PLUGIN_ROOT}/scripts/issue-intake.mjs" --repo <owner/name> --scratch .devcycle/issue-intake/triage-<date> --include-tracked`
+`node "${CLAUDE_PLUGIN_ROOT}/scripts/issue-intake.mjs" --repo <owner/name> --scratch .devcycle/issue-intake/triage-<date> --include-tracked > .devcycle/issue-intake/triage-<date>/intake.json`
 
 `available:false`, with any reason, stops the run and reports the reason; a `count-mismatch` is never triaged around. Tracked issues are kept and tagged.
 
+## Carry
+
+Run `node "${CLAUDE_PLUGIN_ROOT}/scripts/issue-triage.mjs" carry --intake .devcycle/issue-intake/triage-<date>/intake.json --previous <previous> --out .devcycle/issue-intake/triage-<date>/carry.json`, leaving out `--previous` on a first run, which flags every issue. The draft is the run's working state. `needsRank` marks a new or changed issue, which is re-decomposed, re-verified and re-ranked; an unflagged issue keeps its rank and fragments. `needsDecompose` marks an issue with no carried fragments. `candidates` are commits whose subject cites the issue, to verify. `missingAnchors` are backticked paths absent at the base, a hint for verify and never a fix on their own. `reverify` marks a fragment whose anchors changed since it was verified. `stale` marks a cluster whose prose must be rewritten. A non-zero exit stops the run and reports its reason.
+
 ## Read and decompose
 
-Every issue, per the reference's § Decompose and § Classify, with `feature` fragments kept. Decompose records each fragment's anchors: the repo paths its claim depends on, existing or proposed, `[]` when it names none.
+Only issues whose draft entry has `needsDecompose`, per the reference's § Decompose and § Classify, with `feature` fragments kept; carried fragments are kept as they are. Decompose records each fragment's anchors: the repo paths its claim depends on, existing or proposed, `[]` when it names none.
 
 ## Verify
 
-Rank provisionally first, then run the reference's § Verify for the top tier and every possibly-fixed claim, on the base worktree: `node "${CLAUDE_PLUGIN_ROOT}/scripts/issue-triage.mjs" tree add` prints a detached worktree at the comparison base, and verification reads code only under that path. Run `tree remove` once verification ends. When `tree add` exits 1 (no comparison base), the run stops and reports its reason; it never verifies on the checkout. A fix is reported only with its landed commit or PR cited, so the user can close the issue.
+Rank provisionally first, then run the reference's § Verify for the verified set: the flagged issues' top tier and possibly-fixed fragments, every `reverify` fragment and every `candidates` commit, on the base worktree: `node "${CLAUDE_PLUGIN_ROOT}/scripts/issue-triage.mjs" tree add` prints a detached worktree at the comparison base, and verification reads code only under that path. Run `tree remove` once verification ends. When `tree add` exits 1 (no comparison base), the run stops and reports its reason; it never verifies on the checkout. A fix is reported only with its landed commit or PR cited, so the user can close the issue. Each judged candidate's sha is appended to the issue's `seenFixes`. An issue whose fragments are all verified fixed is `fixed`, one with only some fixed is `partial` (with `fixedBy` the cited commit), else `open`; each verified fragment's `commit` is the base sha.
 
 ## Rank
 
-The reference's § Rank: Impact, then Severity, then Priority, the axes `references/findings.md` owns.
+The reference's § Rank: Impact, then Severity, then Priority, the axes `references/findings.md` owns. Only `needsRank` issues are ranked; carried ranks stay, so the delta's Re-ranked list is a real change.
 
 ## Cluster
 
-The reference's § Cluster: one PR, one `/devcycle:cycle` run, dependencies first.
+The reference's § Cluster: one PR, one `/devcycle:cycle` run, dependencies first. New and changed fragments join an open cluster or take a new id from `nextCluster`, which then grows; ids are never reused or renumbered. A cluster carry marks `done` stays in this report and is dropped from the next. A `stale` cluster's summary and task text are rewritten and the others copied verbatim; a stale cluster left with no fragments is dropped, its id staying retired.
 
 ## Roadmap cross-check
 
@@ -50,7 +54,7 @@ The report directory is `previous`'s `reportDir`. When it is `null`, ask once wh
 2. `## Delta`.
 3. The ordered clusters, each with its issues and fragments, ranking rationale, verified anchors and a **self-contained task text** complete enough for a fresh session. The report prose prints each task text prefixed with `/devcycle:cycle ` (devcycle is installed, since this playbook is running); the data block stores it without the prefix.
 4. The unclustered and excluded counts.
-5. Last, a fenced block with info string `issue-triage-data`, holding JSON `{version:2, generatedAt, repo, branch, commit, base, behind, total, fetched, roadmap, nextCluster, issues:[{number,title,updatedAt,impact,severity,clusters,fixedBy,outcome,seenFixes,tracked?}], fragments:[{id,issue,kind,claim,anchors,verdict,commit,fixedBy}], clusters:[{id,title,fragments,issues,dependsOn,status,summary,task}]}`. `generatedAt` is the run's ISO time; `base` and `behind` come from `previous`'s `checkout`. Cluster ids are the string `C<n>` and `nextCluster` is one past the highest id issued. `issues[].clusters` lists every cluster holding one of the issue's fragments; `outcome` is `open`, `fixed` or `partial`, and a `partial` issue stays clustered on its unfixed fragments only. Every fragment is stored, verified or not: its `verdict` is one of `unverified`, `verified`, `fixed`, `partial`, `not-reproduced`, `suspected`, and its `commit` is the base sha it was verified at. `clusters[].fragments` is the membership, `issues` is derived from it, and `status` is `open` or `done`. `fixedBy` is the cited commit or PR, else `null`. A `version: 1` report stays readable by `delta` and `show`. `tracked` is `true` for an issue devcycle's own intake tracks, and is left out otherwise.
+5. Last, a fenced block with info string `issue-triage-data`, holding the draft with `needsRank`, `needsDecompose`, `candidates`, `missingAnchors`, `reverify` and `stale` removed, as JSON `{version:2, generatedAt, repo, branch, commit, base, behind, total, fetched, roadmap, nextCluster, issues:[{number,title,updatedAt,impact,severity,clusters,fixedBy,outcome,seenFixes,tracked?}], fragments:[{id,issue,kind,claim,anchors,verdict,commit,fixedBy}], clusters:[{id,title,fragments,issues,dependsOn,status,summary,task}]}`. `generatedAt` is the run's ISO time; `base` and `behind` come from `previous`'s `checkout`. Cluster ids are the string `C<n>` and `nextCluster` is one past the highest id issued. `issues[].clusters` lists every cluster holding one of the issue's fragments; `outcome` is `open`, `fixed` or `partial`, and a `partial` issue stays clustered on its unfixed fragments only. Every fragment is stored, verified or not: its `verdict` is one of `unverified`, `verified`, `fixed`, `partial`, `not-reproduced`, `suspected`, and its `commit` is the base sha it was verified at. `clusters[].fragments` is the membership, `issues` is derived from it, and `status` is `open` or `done`. `fixedBy` is the cited commit or PR, else `null`. A `version: 1` report stays readable by `delta` and `show`. `tracked` is `true` for an issue devcycle's own intake tracks, and is left out otherwise.
 
 ## Delta
 
@@ -58,4 +62,4 @@ Run `previous` first, then `next`, and write the new report to the path `next` p
 
 ## Cost
 
-Decompose and classify run as one read-only dispatch over all issues, at the tier `${CLAUDE_PLUGIN_ROOT}/references/delegation.md` § Research dispatches gives issue intake. Verification runs at the session tier, and only on the top tier and the possibly-fixed set.
+Decompose and classify run as one read-only dispatch over the `needsDecompose` issues only, at the tier `${CLAUDE_PLUGIN_ROOT}/references/delegation.md` § Research dispatches gives issue intake. Verification runs at the session tier, and only on the set § Verify names, so an unchanged rerun costs a fraction of a first run.

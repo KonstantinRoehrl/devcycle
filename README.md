@@ -82,7 +82,7 @@ what Claude files and what it replies look the same on the PR.
 The two skills work in whichever repo you are in: `write-issue` drafts a verified, screened issue
 in the repo it belongs to and files it only on your confirmation, and `triage-issues` turns a
 repo's open backlog into a ranked, clustered report, verified on the up-to-date base, without ever
-acting on GitHub; it also answers lookups (`show`) against its last report from any worktree of the
+acting on GitHub (a rerun, via `carry`, keeps unchanged issues' ranks and cluster ids and scans every issue for a landed fix); it also answers lookups (`show`) against its last report from any worktree of the
 repo. `triage-issues` shares `/devcycle:maintain`'s issue-folding pipeline; `write-issue` checks its claims against the code.
 
 - [Install](#install)
