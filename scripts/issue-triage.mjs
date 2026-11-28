@@ -11,12 +11,14 @@
 //   remember --report-dir <d> --roadmap <path|none> [--config <path>]
 //   delta --previous <file> --current <file>         -> Markdown delta sections
 //   tree add [--base <ref>] | tree remove            -> the verify worktree at the comparison base
+//   show [C<n>] [--report <path>] [--kickoff]        -> staleness header, then the open clusters or one cluster
 import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { parseFlags, requireValue } from "./cli-flags.mjs";
 import { isMain } from "./is-main.mjs";
-import { REPORT_NAME, loadTriageReport, renderDelta } from "./issue-triage-data.mjs";
+import { REPORT_NAME, clusterAnchors, loadTriageReport, renderDelta } from "./issue-triage-data.mjs";
 import { createTriageGit } from "./issue-triage-git.mjs";
+import { normalizeFileToken } from "./task-files.mjs";
 
 export { readTriageData, renderDelta } from "./issue-triage-data.mjs";
 
@@ -174,7 +176,109 @@ function delta(argv) {
   return renderDelta(basename(files[0]), prev, curr);
 }
 
-const VERBS = { previous, next, remember, delta, tree };
+const joined = (items) => items.join(", ");
+const asList = (numbers) => joined(numbers.map((n) => `#${n}`));
+const byAscending = (a, b) => a - b;
+
+// The anchors of a cluster as repository paths: a `:line` suffix would never match a changed file.
+function anchorPaths(data, id) {
+  const paths = clusterAnchors(data, id).map((anchor) => normalizeFileToken(anchor, { trusted: true })).filter(Boolean);
+  return [...new Set(paths)].sort();
+}
+
+function showHeader(data, git) {
+  const base = git.comparisonBase([data.branch]);
+  let first = `report ${data.commit}: behind unavailable (${base.reason})`;
+  if (base.base !== null && data.commit === null) first = "report: behind unavailable (report has no commit)";
+  else if (base.base !== null) {
+    const { behind: count, reason } = git.behind(base.base, data.commit);
+    first = reason === undefined
+      ? `report ${data.commit} is ${count} ${count === 1 ? "commit" : "commits"} behind ${base.base}`
+      : `report ${data.commit}: behind unavailable (${reason})`;
+  }
+  let second = "closed since: unavailable (report has no repo)";
+  if (data.repo !== null && data.reportDay === null) second = "closed since: unavailable (report has no date)";
+  else if (data.repo !== null) {
+    const closed = git.closedSince(data.repo, data.reportDay);
+    if (closed.numbers === null) second = `closed since: unavailable (${closed.reason})`;
+    else {
+      const reported = new Set(data.issues.map((i) => i.number));
+      const numbers = closed.numbers.filter((n) => reported.has(n)).sort(byAscending);
+      second = `closed since: ${numbers.length ? asList(numbers) : "none"}${closed.capped ? " (capped at 1000, may be incomplete)" : ""}`;
+    }
+  }
+  return `${first}\n${second}\n\n`;
+}
+
+function showList(data) {
+  const lines = data.clusters
+    .filter((c) => c.status === "open")
+    .map((c) => `${c.id} ${c.title} — issues ${asList(c.issues)}${c.dependsOn.length ? ` — depends on ${joined(c.dependsOn)}` : ""}`);
+  const done = data.clusters.filter((c) => c.status === "done").map((c) => c.id);
+  return [...lines, `done: ${done.length ? joined(done) : "none"}`].join("\n") + "\n";
+}
+
+function anchorsLine(data, cluster, git) {
+  const label = `anchors changed since ${data.commit}`;
+  if (data.version === 1) return `${label}: unavailable (version 1 report)`;
+  const base = git.comparisonBase([data.branch]);
+  if (base.base === null) return `${label}: unavailable (${base.reason})`;
+  const changed = git.changedFiles(data.commit, base.base);
+  if (changed.files === null) return `${label}: unavailable (${changed.reason})`;
+  const hit = anchorPaths(data, cluster.id).filter((path) => changed.files.includes(path));
+  return `${label}: ${hit.length ? joined(hit) : "none"}`;
+}
+
+function showCluster(data, cluster, git) {
+  const outcomes = [...cluster.issues].sort(byAscending).map((n) => `#${n} ${data.issues.find((i) => i.number === n)?.outcome ?? "unlisted"}`);
+  const mine = anchorPaths(data, cluster.id);
+  const shared = data.clusters
+    .filter((c) => c.status === "open" && c.id !== cluster.id)
+    .map((c) => ({ id: c.id, files: anchorPaths(data, c.id).filter((path) => mine.includes(path)) }))
+    .filter((c) => c.files.length > 0)
+    .map((c) => `shares files with ${c.id}: ${joined(c.files)}`);
+  return [
+    `${cluster.id} ${cluster.title}`,
+    `depends on: ${cluster.dependsOn.length ? joined(cluster.dependsOn) : "none"}`,
+    `issues: ${outcomes.length ? joined(outcomes) : "none"}`,
+    `summary: ${cluster.summary ?? "absent"}`,
+    ...(cluster.task === null ? [`task text: absent${data.version === 1 ? " (version 1 report)" : ""}`] : ["task text:", cluster.task]),
+    anchorsLine(data, cluster, git),
+    ...(shared.length ? shared : ["shares files with: none"]),
+  ].join("\n") + "\n";
+}
+
+function kickoff(data, cluster) {
+  if (cluster.task === null) throw new Error(`${cluster.id} has no task text${data.version === 1 ? " (version 1 report)" : ""}`);
+  const slug = cluster.title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40).replace(/-+$/, "");
+  return `/devcycle:cycle ${cluster.task}\nworktree: triage-${cluster.id.toLowerCase()}-${slug}\n`;
+}
+
+// The lookup a triager run answers from: how stale the report is, then the open clusters or one
+// cluster's task, dependencies and file overlap. Writes nothing and makes at most one `gh` call.
+export function runShow(args, { cwd, git }) {
+  const { flags, positionals } = parseFlags(args, { "--report": "value", "--kickoff": "none" }, { allowPositionals: true });
+  const id = positionals[0];
+  if (flags["--kickoff"] && id === undefined) throw new Error("--kickoff needs a cluster id");
+  const given = requireValue(flags, "--report", "a path");
+  const found = given ?? resolvePrevious({ cwd, git }).previous;
+  if (found === null) throw new Error("no triage report found; pass --report <path>");
+  const path = resolve(cwd, found);
+  let text = "";
+  try {
+    text = readFileSync(path, "utf8");
+  } catch {
+    /* an unreadable file reports the same named reason as a missing block */
+  }
+  const data = loadTriageReport(text, basename(path));
+  if (!data) throw new Error(`${found} has no readable issue-triage-data block`);
+  if (id === undefined) return showHeader(data, git) + showList(data);
+  const cluster = data.clusters.find((c) => c.id.toUpperCase() === id.toUpperCase());
+  if (!cluster) throw new Error(`no cluster ${id} in ${basename(path)}`);
+  return flags["--kickoff"] ? kickoff(data, cluster) : showHeader(data, git) + showCluster(data, cluster, git);
+}
+
+const VERBS = { previous, next, remember, delta, tree, show: runShow };
 const SUBCOMMANDS = Object.keys(VERBS).join(" | ");
 
 function main(argv) {
