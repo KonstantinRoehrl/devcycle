@@ -199,3 +199,14 @@ test("--limit is no longer accepted by the CLI", () => {
   assert.equal(r.status, 1);
   assert.match(r.stderr, /--limit/);
 });
+
+test("each kept issue carries GitHub's updatedAt, and the list call asks for it", () => {
+  const calls = [];
+  const issues = [{ ...fixture("issue-44-multibug.json"), updatedAt: "2026-11-27T10:00:00Z" }, { number: 45, title: "fix(x): y", body: "", url: "u" }];
+  const gh = fakeGh(issues);
+  const r = intake({ repo: "o/r", ghRunner: (args) => { calls.push(args); return gh(args); }, redactRunner: noRedact });
+  assert.equal(r.available, true);
+  assert.deepEqual(r.issues.map((i) => i.updatedAt), ["2026-11-27T10:00:00Z", null]);
+  const list = calls.find((a) => a[0] === "issue" && a[1] === "list");
+  assert.equal(list[list.indexOf("--json") + 1], "number,title,body,url,updatedAt");
+});
