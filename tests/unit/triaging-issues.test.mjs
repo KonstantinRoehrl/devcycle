@@ -7,7 +7,7 @@ import { dirname, join } from "node:path";
 const root = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const read = (rel) => (existsSync(join(root, rel)) ? readFileSync(join(root, rel), "utf8") : "");
 const pb = () => read("playbooks/triaging-issues.md");
-const HEADINGS = ["## Boundaries", "## Fetch", "## Read and decompose", "## Verify", "## Rank", "## Cluster", "## Roadmap cross-check", "## Report", "## Delta", "## Cost"];
+const HEADINGS = ["## Boundaries", "## Lookup", "## Fetch", "## Read and decompose", "## Verify", "## Rank", "## Cluster", "## Roadmap cross-check", "## Report", "## Delta", "## Cost"];
 const section = (h) => (pb().split(`\n${h}\n`)[1] ?? "").split("\n## ")[0];
 
 test("the skill is a thin pointer at the triaging-issues playbook", () => {
@@ -73,7 +73,49 @@ test("the report is written to the path next prints, so a same-day rerun keeps t
   assert.match(d, /same-day rerun/);
 });
 
-test("the data block's issue entries carry the optional tracked flag", () => {
-  assert.match(section("## Report"), /issues:\[\{number,title,impact,severity,cluster,fixedBy,tracked\?\}/);
-  assert.match(section("## Report"), /`tracked` is `true` for an issue devcycle's own intake tracks/);
+test("a lookup runs show from any worktree, writes nothing and runs no other step", () => {
+  const l = section("## Lookup");
+  assert.match(l, /issue-triage\.mjs" show \[C<n>\]/);
+  assert.match(l, /--kickoff/);
+  assert.match(l, /writes nothing/);
+  assert.match(l, /at most one `gh` call/);
+});
+
+test("the run fetches first and verifies on the base worktree, never the checkout", () => {
+  assert.match(section("## Fetch"), /`git fetch`/);
+  assert.match(section("## Boundaries"), /\.devcycle\/issue-triage\/base/);
+  const v = section("## Verify");
+  assert.match(v, /issue-triage\.mjs" tree add/);
+  assert.match(v, /tree remove/);
+  assert.match(v, /on the base worktree/);
+  assert.match(v, /never verifies on the checkout/);
+  assert.doesNotMatch(pb(), /on the user's current branch/);
+  const folding = read("references/issue-folding.md");
+  assert.doesNotMatch(folding, /on the user's current branch/);
+  assert.match(folding, /base worktree `playbooks\/triaging-issues\.md` § Verify/);
+});
+
+test("the header names how far the checkout is behind the base it was verified on", () => {
+  const r = section("## Report");
+  assert.match(r, /Checkout is <n> commits behind <base> \(as of the fetch at the start of this run\); verified on <base> at <sha>\./);
+  assert.match(r, /level with <base>/);
+});
+
+test("the report writes a version 2 data block with fragments, outcomes and stable cluster ids", () => {
+  const r = section("## Report");
+  assert.ok(r.includes("{version:2, generatedAt, repo, branch, commit, base, behind, total, fetched, roadmap, nextCluster, issues:[{number,title,updatedAt,impact,severity,clusters,fixedBy,outcome,seenFixes,tracked?}], fragments:[{id,issue,kind,claim,anchors,verdict,commit,fixedBy}], clusters:[{id,title,fragments,issues,dependsOn,status,summary,task}]}"));
+  assert.match(r, /`tracked` is `true` for an issue devcycle's own intake tracks/);
+  assert.match(r, /`partial`/);
+  assert.match(r, /without the prefix/);
+  assert.match(section("## Read and decompose"), /anchors/);
+});
+
+test("the skill and the docs name the lookup and the base, not the user's branch", () => {
+  const skill = read("skills/triage-issues/SKILL.md");
+  assert.match(skill, /'what is in C14'/);
+  assert.match(skill, /'show the open clusters'/);
+  for (const rel of ["skills/triage-issues/SKILL.md", "docs/README.md", "docs/playbooks/triaging-issues/README.md"])
+    assert.doesNotMatch(read(rel), /on your branch/, rel);
+  for (const rel of ["README.md", "docs/README.md", "docs/playbooks/triaging-issues/README.md"])
+    assert.match(read(rel), /`show`/, rel);
 });

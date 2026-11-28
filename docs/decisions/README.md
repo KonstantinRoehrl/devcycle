@@ -5,6 +5,39 @@ reversal have somewhere to point. Newest first. Each entry: the decision, why, a
 supersedes. Historical documents (the dry-run report, platform notes, the founding spec)
 are evidence of their moment — they get a forward pointer here, never a rewrite.
 
+## 2026-11-28 — the triager recalls its reports from any worktree and verifies on the base (#509)
+
+**Decision:** the triager answers a lookup (`show`, with `--kickoff` for a ready `/devcycle:cycle` line)
+against its last report from any worktree of the repo, writing nothing and making at most one `gh` call.
+A run starts with `git fetch`, verifies on a detached worktree at the comparison base instead of the
+user's checkout, states in the report header how far the checkout is behind that base, and writes a version 2
+data block that stores every fragment with its verdict and the base sha it was verified at.
+
+**Supersedes:** the triager's earlier rule of verifying on the user's current branch, and the previous entry's
+figures for the playbook closure of `playbooks/maintaining-the-repo.md` and the runtime surface.
+
+**Why:** a report verified on whichever branch happened to be checked out went stale silently, and a question
+about it needed a fresh run or a hand-read of the file. The playbook closure of `maintaining-the-repo.md`
+moves by the 41 bytes of the one reworded `references/issue-folding.md` bullet it shares.
+
+**Budgets:** the prose and docs edits moved these figures (old to new), each the measured value:
+
+```text
+playbooks/triaging-issues.md 21510 -> 23821
+skills/triage-issues/SKILL.md 1392 -> 1521
+playbooks/maintaining-the-repo.md 96748 -> 96789
+surfaceTotal (surface-budget.json) 7829 -> 7835
+```
+
+and the fixtures now read:
+
+```text
+budget: context-budget.json playbooks/triaging-issues.md 23821
+budget: context-budget.json skills/triage-issues/SKILL.md 1521
+budget: context-budget.json playbooks/maintaining-the-repo.md 96789
+budget: surface-budget.json surfaceTotal 7835
+```
+
 ## 2026-11-28 — the duplication sweep's exclusions, scanner coverage and clearing rules are stated (#478)
 
 **Decision:** `references/hygiene-sweeps.md` now states that the shared jscpd `--ignore` list excludes
