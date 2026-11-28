@@ -88,3 +88,25 @@ test("a runner that cannot start git degrades every method instead of throwing",
   assert.deepEqual(git.behind("origin/main"), { behind: null, reason: "git rev-list: ENOENT" });
   assert.equal(git.comparisonBase(["dev"]).base, null);
 });
+
+test("subjectLog reads the base's subjects in one call, treePaths lists its files, isAncestor answers or is null", () => {
+  const { clone } = behindClone();
+  const git = at(clone);
+  const log = git.subjectLog("origin/main");
+  assert.deepEqual(log.commits.map((c) => c.subject), ["fix: add b (#8)", "feat: add a (#7)", "init"]);
+  assert.ok(log.commits.every((c) => /^[0-9a-f]{7,}$/.test(c.sha)));
+  assert.match(git.subjectLog("origin/nope").reason, /^git log: \S/);
+  assert.deepEqual([...git.treePaths("origin/main").paths].sort(), ["scripts/a.mjs", "scripts/b.mjs"]);
+  assert.deepEqual([...git.treePaths("HEAD").paths], ["scripts/a.mjs"]);
+  assert.match(git.treePaths("nope").reason, /^git ls-tree: \S/);
+  assert.equal(git.isAncestor("HEAD", "origin/main"), true);
+  assert.equal(git.isAncestor("origin/main", "HEAD"), false);
+  assert.equal(git.isAncestor("nope", "HEAD"), null);
+});
+
+test("the scan methods degrade instead of throwing when git cannot start", () => {
+  const git = at(makeTempDir("triage-"), { run: () => ({ status: null, error: { code: "ENOENT" }, stdout: "", stderr: "" }) });
+  assert.deepEqual(git.subjectLog("origin/main"), { commits: null, reason: "git log: ENOENT" });
+  assert.deepEqual(git.treePaths("origin/main"), { paths: null, reason: "git ls-tree: ENOENT" });
+  assert.equal(git.isAncestor("a", "b"), null);
+});

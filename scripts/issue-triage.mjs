@@ -11,6 +11,7 @@
 //   remember --report-dir <d> --roadmap <path|none> [--config <path>]
 //   delta --previous <file> --current <file>         -> Markdown delta sections
 //   tree add [--base <ref>] | tree remove            -> the verify worktree at the comparison base
+//   scan --intake <file> [--base <ref>]              -> JSON per issue: commit subjects citing it, body paths the base lacks
 //   show [C<n>] [--report <path>] [--kickoff]        -> staleness header, then the open clusters or one cluster
 import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
@@ -18,6 +19,7 @@ import { parseFlags, requireValue } from "./cli-flags.mjs";
 import { isMain } from "./is-main.mjs";
 import { REPORT_NAME, clusterAnchors, loadTriageReport, renderDelta } from "./issue-triage-data.mjs";
 import { createTriageGit } from "./issue-triage-git.mjs";
+import { codeSpans } from "./cross-task-check.mjs";
 import { normalizeFileToken } from "./task-files.mjs";
 
 export { readTriageData, renderDelta } from "./issue-triage-data.mjs";
@@ -144,13 +146,7 @@ function tree(argv, { cwd, git }) {
   }
   if (action !== "add") throw new Error("tree needs add or remove");
   const { flags } = parseFlags(rest, { "--base": "value" });
-  let base = requireValue(flags, "--base");
-  if (base === undefined) {
-    const { checkout } = resolvePrevious({ cwd, git });
-    if (checkout.base === null) throw new Error(`no comparison base: ${checkout.reason}`);
-    base = checkout.base;
-  }
-  const added = git.treeAdd(base);
+  const added = git.treeAdd(requireValue(flags, "--base") ?? defaultBase(cwd, git));
   if (added.path === null) throw new Error(added.reason);
   return added.path + "\n";
 }
@@ -278,7 +274,64 @@ export function runShow(args, { cwd, git }) {
   return flags["--kickoff"] ? kickoff(data, cluster) : showHeader(data, git) + showCluster(data, cluster, git);
 }
 
-const VERBS = { previous, next, remember, delta, tree, show: runShow };
+const SUBJECT_CITATION = /\(#(\d+)\)/g;
+const EXTENSION = /\.[A-Za-z0-9]+$/;
+
+// The repo paths an issue body names in backticks, the same way a plan's file list is read.
+function bodyAnchors(body) {
+  const anchors = new Set();
+  for (const span of codeSpans(body ?? "")) {
+    const token = normalizeFileToken("`" + span + "`", { declared: false })?.replace(/^\.\//, "");
+    if (token && token.includes("/") && !/\s/.test(token) && EXTENSION.test(token)) anchors.add(token);
+  }
+  return [...anchors].sort();
+}
+
+// Per issue, the base's commit subjects that cite it as `(#n)` and the file paths its body names
+// that the base lacks. A subject is a fix candidate; a missing path alone is not, since a body also
+// names files it proposes. The body is only matched, never run.
+export function scanIssues(issues, commits, paths) {
+  const cited = new Map();
+  for (const commit of commits) {
+    for (const match of commit.subject.matchAll(SUBJECT_CITATION)) {
+      const number = Number(match[1]);
+      cited.set(number, [...(cited.get(number) ?? []), commit]);
+    }
+  }
+  return issues.map(({ number, body }) => ({
+    number,
+    subjects: cited.get(number) ?? [],
+    missingAnchors: paths === null ? [] : bodyAnchors(body).filter((anchor) => !paths.has(anchor)),
+  }));
+}
+
+// The base a run compares against: the previous report's branch, else the current one.
+function defaultBase(cwd, git) {
+  const { checkout } = resolvePrevious({ cwd, git });
+  if (checkout.base === null) throw new Error(`no comparison base: ${checkout.reason}`);
+  return checkout.base;
+}
+
+function scan(argv, { cwd, git }) {
+  const { flags } = parseFlags(argv, { "--intake": "value", "--base": "value" });
+  const file = requireValue(flags, "--intake", "a file");
+  if (file === undefined) throw new Error("scan needs --intake");
+  let intake;
+  try {
+    intake = JSON.parse(readFileSync(resolve(cwd, file), "utf8"));
+  } catch {
+    throw new Error(`${file} is not readable intake JSON`);
+  }
+  if (!intake?.available) throw new Error(`intake unavailable: ${intake?.reason ?? "no reason given"}`);
+  const base = requireValue(flags, "--base") ?? defaultBase(cwd, git);
+  const log = git.subjectLog(base);
+  if (log.commits === null) throw new Error(log.reason);
+  const tree = git.treePaths(base);
+  const issues = scanIssues(intake.issues ?? [], log.commits, tree.paths);
+  return JSON.stringify({ base, pathsReason: tree.paths === null ? tree.reason : null, issues }, null, 2) + "\n";
+}
+
+const VERBS = { previous, next, remember, delta, tree, show: runShow, scan };
 const SUBCOMMANDS = Object.keys(VERBS).join(" | ");
 
 function main(argv) {

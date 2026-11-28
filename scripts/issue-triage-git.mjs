@@ -102,5 +102,25 @@ export function createTriageGit({ cwd = process.cwd(), env = process.env, run = 
     return { removed: true };
   };
 
-  return { roots, currentBranch, head, comparisonBase, behind, changedFiles, closedSince, treePath, treeAdd, treeRemove };
+  const subjectLog = (base) => {
+    const out = git("log", ["log", base, "--format=%h%x09%s"]);
+    if (!out.ok) return { commits: null, reason: out.reason };
+    const commits = out.out.split("\n").filter(Boolean).map((line) => {
+      const tab = line.indexOf("\t");
+      return { sha: line.slice(0, tab), subject: line.slice(tab + 1) };
+    });
+    return { commits };
+  };
+
+  const treePaths = (ref) => {
+    const out = git("ls-tree", ["ls-tree", "-r", "--name-only", ref]);
+    return out.ok ? { paths: new Set(out.out.split("\n").filter(Boolean)) } : { paths: null, reason: out.reason };
+  };
+
+  const isAncestor = (a, b) => {
+    const { status } = exec("git", ["merge-base", "--is-ancestor", a, b]);
+    return status === 0 ? true : status === 1 ? false : null;
+  };
+
+  return { roots, currentBranch, head, comparisonBase, behind, changedFiles, subjectLog, treePaths, isAncestor, closedSince, treePath, treeAdd, treeRemove };
 }
