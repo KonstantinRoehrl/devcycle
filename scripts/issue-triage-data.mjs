@@ -4,6 +4,8 @@
 //
 // A version 1 block (cluster ids as numbers, no fragments) and a version 2 block both normalise
 // to one shape, so every reader past `loadTriageReport` sees a single schema; the delta reads both.
+// It also owns the carry: which of the previous report's ranks, fragments and clusters survive into
+// the next draft, with `changedSince` as its only window onto the repository.
 
 // A second report on one day is `-2`, a third `-3`: no suffix reads as the first.
 export const REPORT_NAME = /^(\d{4}-\d{2}-\d{2})-issue-triage(?:-(\d+))?\.md$/;
@@ -170,4 +172,102 @@ export function renderDelta(previousName, prev, curr) {
     section("Clusters finished", finished.map((c) => `- ${c.id} ${c.title}`)),
     section("Now fixed", nowFixed.map((f) => f.line)),
   ].join("\n");
+}
+
+const asc = (a, b) => a - b;
+const sameSha = (a, b) => a.startsWith(b) || b.startsWith(a);
+
+// The previous report's rank, fragments and clusters carried over for every issue still open, with
+// each issue that needs the triager flagged. Cluster ids never change: a finished one stays as done.
+export function carryForward({ previous, intake, scan, changedSince, header }) {
+  const open = new Map(intake.map((i) => [i.number, i]));
+  const hits = new Map(scan.map((r) => [r.number, r]));
+  const before = new Map((previous?.issues ?? []).map((i) => [i.number, i]));
+  const prevFragments = previous?.fragments ?? [];
+  const fragmentById = new Map(prevFragments.map((f) => [f.id, f]));
+  // In doubt, flag: an unknown change set (rebase, squash, failed diff) counts as changed.
+  const touched = (anchors, commit) => {
+    if (anchors.length === 0) return false;
+    const changed = commit ? changedSince(commit) : null;
+    return changed === null || anchors.some((a) => changed.has(a));
+  };
+  const updated = (i, p) =>
+    previous.version === 1
+      ? !previous.reportDay || !i.updatedAt || i.updatedAt.slice(0, 10) >= previous.reportDay
+      : p.updatedAt == null || p.updatedAt !== i.updatedAt;
+
+  const fragments = [];
+  const issues = intake.map((i) => {
+    const p = before.get(i.number);
+    const own = prevFragments.filter((f) => f.issue === i.number);
+    const anchors = [...new Set(own.flatMap((f) => f.anchors))];
+    const needsRank = !p || updated(i, p) || touched(anchors, previous.commit);
+    const carried = needsRank ? [] : own.map((f) => ({ ...f, reverify: touched(f.anchors, f.commit) }));
+    fragments.push(...carried);
+    const seenFixes = p?.seenFixes ?? [];
+    const judged = [...seenFixes, ...own.filter((f) => f.verdict === "fixed" && f.fixedBy).map((f) => f.fixedBy)];
+    const hit = hits.get(i.number);
+    return {
+      number: i.number,
+      title: i.title,
+      updatedAt: i.updatedAt ?? null,
+      impact: needsRank ? null : p.impact,
+      severity: needsRank ? null : p.severity,
+      clusters: [],
+      fixedBy: needsRank ? null : p.fixedBy,
+      outcome: needsRank ? "open" : p.outcome,
+      seenFixes,
+      ...(i.tracked === true ? { tracked: true } : {}),
+      needsRank,
+      needsDecompose: needsRank || carried.length === 0,
+      candidates: (hit?.subjects ?? []).filter((s) => !judged.some((j) => sameSha(j, s.sha))),
+      missingAnchors: hit?.missingAnchors ?? [],
+    };
+  });
+
+  const carriedIds = new Set(fragments.map((f) => f.id));
+  const clusters = [];
+  for (const c of previous?.clusters ?? []) {
+    if (c.status === "done") continue;
+    if (c.fragments === null) {
+      // A version 1 cluster has no fragments: its members are issues, and its prose is rewritten.
+      const members = [...new Set([...c.issues, ...previous.issues.filter((i) => i.clusters.includes(c.id)).map((i) => i.number)])].sort(asc);
+      const still = members.filter((n) => open.has(n));
+      clusters.push(
+        members.length > 0 && still.length === 0
+          ? { ...c, fragments: [], issues: members, status: "done" }
+          : { ...c, fragments: [], issues: still, status: "open", stale: true },
+      );
+      continue;
+    }
+    const settled = (id) => {
+      const f = fragmentById.get(id);
+      return !f || !open.has(f.issue) || f.verdict === "fixed";
+    };
+    if (c.fragments.length > 0 && c.fragments.every(settled)) {
+      clusters.push({ ...c, status: "done" });
+      continue;
+    }
+    const surviving = c.fragments.filter((id) => carriedIds.has(id) && fragmentById.get(id).verdict !== "fixed");
+    clusters.push({
+      ...c,
+      fragments: surviving,
+      issues: [...new Set(surviving.map((id) => fragmentById.get(id).issue))].sort(asc),
+      status: "open",
+      stale: surviving.length < c.fragments.length,
+    });
+  }
+  for (const issue of issues) {
+    issue.clusters = clusters
+      .filter((c) => c.status !== "done" && c.issues.includes(issue.number))
+      .map((c) => c.id)
+      .sort(byClusterNumber);
+  }
+
+  const { generatedAt, repo, branch, commit, base, behind, total, fetched, roadmap } = header;
+  return {
+    version: 2, generatedAt, repo, branch, commit, base, behind, total, fetched, roadmap,
+    nextCluster: previous?.nextCluster ?? 1,
+    issues, fragments, clusters,
+  };
 }

@@ -13,11 +13,13 @@
 //   tree add [--base <ref>] | tree remove            -> the verify worktree at the comparison base
 //   scan --intake <file> [--base <ref>]              -> JSON per issue: commit subjects citing it, body paths the base lacks
 //   show [C<n>] [--report <path>] [--kickoff]        -> staleness header, then the open clusters or one cluster
+//   carry --intake <file> [--previous <report>] [--base <ref>] [--out <path>] [--generated-at <iso>]
+//                                                    -> the draft block: ranks, fragments and clusters carried forward
 import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { parseFlags, requireValue } from "./cli-flags.mjs";
 import { isMain } from "./is-main.mjs";
-import { REPORT_NAME, clusterAnchors, loadTriageReport, renderDelta } from "./issue-triage-data.mjs";
+import { REPORT_NAME, carryForward, clusterAnchors, loadTriageReport, renderDelta } from "./issue-triage-data.mjs";
 import { createTriageGit } from "./issue-triage-git.mjs";
 import { codeSpans } from "./cross-task-check.mjs";
 import { normalizeFileToken } from "./task-files.mjs";
@@ -305,17 +307,20 @@ export function scanIssues(issues, commits, paths) {
   }));
 }
 
-// The base a run compares against: the previous report's branch, else the current one.
-function defaultBase(cwd, git) {
-  const { checkout } = resolvePrevious({ cwd, git });
+// The base a run compares against: the previous report's branch, else the current one. A caller
+// that already holds the previous report passes its branch (null when it has none).
+function defaultBase(cwd, git, previousReportBranch) {
+  const checkout =
+    previousReportBranch === undefined
+      ? resolvePrevious({ cwd, git }).checkout
+      : git.comparisonBase([previousReportBranch, git.currentBranch()]);
   if (checkout.base === null) throw new Error(`no comparison base: ${checkout.reason}`);
   return checkout.base;
 }
 
-function scan(argv, { cwd, git }) {
-  const { flags } = parseFlags(argv, { "--intake": "value", "--base": "value" });
+function readIntake(flags, verb, cwd) {
   const file = requireValue(flags, "--intake", "a file");
-  if (file === undefined) throw new Error("scan needs --intake");
+  if (file === undefined) throw new Error(`${verb} needs --intake`);
   let intake;
   try {
     intake = JSON.parse(readFileSync(resolve(cwd, file), "utf8"));
@@ -323,15 +328,80 @@ function scan(argv, { cwd, git }) {
     throw new Error(`${file} is not readable intake JSON`);
   }
   if (!intake?.available) throw new Error(`intake unavailable: ${intake?.reason ?? "no reason given"}`);
-  const base = requireValue(flags, "--base") ?? defaultBase(cwd, git);
+  return intake;
+}
+
+// The intake's issues scanned against the base's history and tree, shared by `scan` and `carry`.
+function scanAt(intake, base, git) {
   const log = git.subjectLog(base);
   if (log.commits === null) throw new Error(log.reason);
   const tree = git.treePaths(base);
-  const issues = scanIssues(intake.issues ?? [], log.commits, tree.paths);
-  return JSON.stringify({ base, pathsReason: tree.paths === null ? tree.reason : null, issues }, null, 2) + "\n";
+  return { results: scanIssues(intake.issues ?? [], log.commits, tree.paths), pathsReason: tree.paths === null ? tree.reason : null };
 }
 
-const VERBS = { previous, next, remember, delta, tree, show: runShow, scan };
+function scan(argv, { cwd, git }) {
+  const { flags } = parseFlags(argv, { "--intake": "value", "--base": "value" });
+  const intake = readIntake(flags, "scan", cwd);
+  const base = requireValue(flags, "--base") ?? defaultBase(cwd, git);
+  const { results, pathsReason } = scanAt(intake, base, git);
+  return JSON.stringify({ base, pathsReason, issues: results }, null, 2) + "\n";
+}
+
+// The files changed between a report's commit and the base, or null when that cannot be known: a
+// commit the base no longer descends from (rebase, squash) or a failed diff flags its issues.
+function changeWindow(git, base) {
+  const memo = new Map();
+  return (commit) => {
+    if (!memo.has(commit)) {
+      const changed = git.isAncestor(commit, base) === true ? git.changedFiles(commit, base).files : null;
+      memo.set(commit, changed === null ? null : new Set(changed));
+    }
+    return memo.get(commit);
+  };
+}
+
+function carry(argv, { cwd, git }) {
+  const { flags } = parseFlags(argv, { "--intake": "value", "--previous": "value", "--base": "value", "--out": "value", "--generated-at": "value" });
+  const intake = readIntake(flags, "carry", cwd);
+  const given = requireValue(flags, "--previous", "a report");
+  let previous = null;
+  if (given !== undefined) {
+    let text = "";
+    try {
+      text = readFileSync(resolve(cwd, given), "utf8");
+    } catch {
+      /* an unreadable file reports the same named reason as a missing block */
+    }
+    previous = loadTriageReport(text, basename(given));
+    if (!previous) throw new Error(`--previous ${given} has no triage data block`);
+  }
+  const base = requireValue(flags, "--base") ?? defaultBase(cwd, git, previous?.branch ?? null);
+  const draft = carryForward({
+    previous,
+    intake: intake.issues ?? [],
+    scan: scanAt(intake, base, git).results,
+    changedSince: changeWindow(git, base),
+    header: {
+      generatedAt: requireValue(flags, "--generated-at") ?? new Date().toISOString().replace(/\.\d{3}Z$/, "Z"),
+      repo: intake.target,
+      branch: git.currentBranch(),
+      commit: git.head(),
+      base,
+      behind: git.behind(base).behind,
+      total: intake.counts?.total,
+      fetched: intake.counts?.fetched,
+      roadmap: previous?.roadmap ?? null,
+    },
+  });
+  const text = JSON.stringify(draft, null, 2) + "\n";
+  const out = requireValue(flags, "--out", "a path");
+  if (out === undefined) return text;
+  mkdirSync(dirname(resolve(cwd, out)), { recursive: true });
+  writeFileSync(resolve(cwd, out), text);
+  return "";
+}
+
+const VERBS = { previous, next, remember, delta, tree, show: runShow, scan, carry };
 const SUBCOMMANDS = Object.keys(VERBS).join(" | ");
 
 function main(argv) {
