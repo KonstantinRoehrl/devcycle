@@ -110,3 +110,31 @@ test("renderDelta moved here unchanged: same sections on normalised version 1 da
   assert.match(out, /### Closed \(1\)\n- #420 probe\n/);
   assert.match(out, /### Clusters finished \(1\)\n- C32 probe\n/);
 });
+
+test("a version 2 delta lists clusters that turned done, not clusters that merely left", () => {
+  const prev = normaliseTriageData(v2);
+  const doneC2 = { ...v2, clusters: [{ ...v2.clusters[0], status: "done" }, v2.clusters[1]] };
+  assert.match(renderDelta("p.md", prev, normaliseTriageData(doneC2)), /### Clusters finished \(1\)\n- C2 Launch fixes\n/);
+  const stillDone = normaliseTriageData(doneC2);
+  assert.match(renderDelta("p.md", stillDone, stillDone), /### Clusters finished \(0\)\n- none\n/);
+  const emptied = renderDelta("p.md", prev, normaliseTriageData({ ...v2, issues: [], clusters: [], fragments: [] }));
+  assert.match(emptied, /### Closed \(2\)\n- #419 launch\n- #478 hygiene\n/);
+  assert.match(emptied, /### Clusters finished \(0\)\n- none\n/);
+});
+
+test("Now fixed lists newly fixed and newly partial issues, and not an unchanged one", () => {
+  const prev = normaliseTriageData({ ...v2, issues: [v2.issues[0], { ...v2.issues[1], fixedBy: null, outcome: "open", seenFixes: [] }] });
+  const curr = normaliseTriageData({ ...v2, issues: [{ ...v2.issues[0], fixedBy: "f00d123", outcome: "fixed" }, v2.issues[1]] });
+  assert.match(renderDelta("p.md", prev, curr), /### Now fixed \(2\)\n- #419 launch — fixed by f00d123\n- #478 hygiene — partially fixed by e8ab1c6\n/);
+  const same = normaliseTriageData(v2);
+  assert.match(renderDelta("p.md", same, same), /### Now fixed \(0\)\n- none\n/);
+});
+
+test("a delta from a version 1 previous to a version 2 current keeps the all-issues-gone rule", () => {
+  const prev = normaliseTriageData(v1, { fileName: "2026-11-01-issue-triage.md" });
+  const out = renderDelta("2026-11-01-issue-triage.md", prev, normaliseTriageData(v2));
+  assert.match(out, /### New \(1\)\n- #478 hygiene\n/);
+  assert.match(out, /### Closed \(2\)\n- #420 probe\n- #421 loose\n/);
+  assert.match(out, /### Clusters finished \(1\)\n- C32 probe\n/);
+  assert.match(out, /### Now fixed \(1\)\n- #478 hygiene — partially fixed by e8ab1c6\n/);
+});

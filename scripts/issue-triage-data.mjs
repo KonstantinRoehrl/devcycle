@@ -3,7 +3,7 @@
 // process and never reaches git or GitHub; scripts/issue-triage.mjs is its CLI.
 //
 // A version 1 block (cluster ids as numbers, no fragments) and a version 2 block both normalise
-// to one shape, so every reader past `loadTriageReport` sees a single schema.
+// to one shape, so every reader past `loadTriageReport` sees a single schema; the delta reads both.
 
 // A second report on one day is `-2`, a third `-3`: no suffix reads as the first.
 export const REPORT_NAME = /^(\d{4}-\d{2}-\d{2})-issue-triage(?:-(\d+))?\.md$/;
@@ -128,6 +128,7 @@ export function clusterAnchors(data, id) {
   return [...new Set(anchors)].sort();
 }
 
+const outcomeOf = (i) => i.outcome ?? (i.fixedBy ? "fixed" : "open");
 const byNumber = (a, b) => a.number - b.number;
 const section = (name, lines) =>
   `### ${name} (${lines.length})\n${lines.length ? lines.join("\n") : "- none"}\n`;
@@ -143,10 +144,18 @@ export function renderDelta(previousName, prev, curr) {
       return p && (p.impact !== i.impact || p.severity !== i.severity);
     })
     .sort(byNumber);
-  const finished = (prev.clusters ?? []).filter(
-    (c) => c.issues.length > 0 && c.issues.every((n) => !now.has(n)),
-  );
-  const nowFixed = curr.issues.filter((i) => i.fixedBy && !before.get(i.number)?.fixedBy).sort(byNumber);
+  const finished =
+    prev.version === 1
+      ? (prev.clusters ?? []).filter((c) => c.issues.length > 0 && c.issues.every((n) => !now.has(n)))
+      : (curr.clusters ?? []).filter(
+          (c) => c.status === "done" && (prev.clusters ?? []).find((p) => p.id === c.id)?.status !== "done",
+        );
+  const turned = (outcome) =>
+    curr.issues.filter((i) => outcomeOf(i) === outcome && (before.has(i.number) ? outcomeOf(before.get(i.number)) : null) !== outcome);
+  const nowFixed = [
+    ...turned("fixed").map((i) => ({ number: i.number, line: `- #${i.number} ${i.title} — fixed by ${i.fixedBy}` })),
+    ...turned("partial").map((i) => ({ number: i.number, line: `- #${i.number} ${i.title} — partially fixed by ${i.fixedBy}` })),
+  ].sort(byNumber);
   return [
     `## Delta since ${previousName}\n`,
     section("New", added.map((i) => `- #${i.number} ${i.title}`)),
@@ -159,6 +168,6 @@ export function renderDelta(previousName, prev, curr) {
       }),
     ),
     section("Clusters finished", finished.map((c) => `- ${c.id} ${c.title}`)),
-    section("Now fixed", nowFixed.map((i) => `- #${i.number} ${i.title} — fixed by ${i.fixedBy}`)),
+    section("Now fixed", nowFixed.map((f) => f.line)),
   ].join("\n");
 }
