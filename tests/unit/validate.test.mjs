@@ -1344,6 +1344,70 @@ test("budget baseline: a baseline that is not an object fails naming the shape, 
   assert.doesNotMatch(stderr, /TypeError/);
 });
 
+// --- check 34: a tracked repo-local skill (.claude/skills/<id>/, re-included by .gitignore) ---
+
+const REPO_GITIGNORE = ".claude/*\n!.claude/skills/\n.claude/skills/*\n!.claude/skills/release/\n";
+const repoSkillMd = ({ name = "release", extra = "", body = "# release\n\nRun `node scripts/validate.mjs`.\n" } = {}) =>
+  `---\nname: ${name}\ndescription: "Release things."\n${extra}---\n\n${body}`;
+const withRepoSkill = ({ skill = repoSkillMd(), files = {}, gitignore = REPO_GITIGNORE, max = 20 } = {}) => {
+  const dir = makePluginFixture();
+  writeInto(dir, ".gitignore", gitignore);
+  writeInto(dir, ".claude/skills/release/SKILL.md", skill);
+  for (const [path, text] of Object.entries(files)) writeInto(dir, path, text);
+  budget(dir, max === null ? {} : { repoSkillMax: max });
+  recordBudgets(dir);
+  return dir;
+};
+
+test("repo skill check: a tracked skill within its ceiling that names real paths passes", () => {
+  ok(runValidate(withRepoSkill({ files: { "scripts/validate.mjs": "" } })));
+});
+
+test("repo skill check: a skill directory that .gitignore does not re-include is a local skill and is never read", () => {
+  const dir = withRepoSkill({ files: { "scripts/validate.mjs": "", ".claude/skills/mine/SKILL.md": "no frontmatter\n", ".claude/skills/mine/notes.md": "x\n" } });
+  ok(runValidate(dir));
+});
+
+test("repo skill check: no tracked repo skill means no repoSkillMax is required", () => {
+  ok(runValidate(makePluginFixture()));
+});
+
+test("repo skill check: a file beside SKILL.md fails", () => {
+  failsWith(runValidate(withRepoSkill({ files: { ".claude/skills/release/notes.md": "x\n" } })), /\.claude\/skills\/release\/notes\.md: a repo-local skill directory holds only SKILL\.md/);
+});
+
+test("repo skill check: a third frontmatter key fails", () => {
+  failsWith(runValidate(withRepoSkill({ skill: repoSkillMd({ extra: "model: opus\n" }) })), /\.claude\/skills\/release\/SKILL\.md: frontmatter carries exactly name and description, got description, model, name/);
+});
+
+test("repo skill check: a name that differs from the directory id fails", () => {
+  failsWith(runValidate(withRepoSkill({ skill: repoSkillMd({ name: "shipping" }) })), /frontmatter name "shipping" must equal the directory id "release"/);
+});
+
+test("repo skill check: a re-included id with no directory, or no SKILL.md, fails", () => {
+  const gitignore = REPO_GITIGNORE + "!.claude/skills/ghost/\n!.claude/skills/empty/\n";
+  const dir = withRepoSkill({ gitignore, files: { ".claude/skills/empty/README.md": "x\n" } });
+  failsWith(runValidate(dir), /\.claude\/skills\/ghost: \.gitignore re-includes it but the directory does not exist/, /\.claude\/skills\/empty\/: holds no SKILL\.md/);
+});
+
+test("repo skill check: a skill over repoSkillMax fails and names the baseline", () => {
+  failsWith(runValidate(withRepoSkill({ max: 3 })), /\.claude\/skills\/release\/SKILL\.md: 8 lines > 3 \(baseline tests\/fixtures\/surface-budget\.json\)/);
+});
+
+test("repo skill check: a tracked skill with no repoSkillMax in the baseline fails", () => {
+  failsWith(runValidate(withRepoSkill({ max: null })), /surface-budget\.json: repoSkillMax must be an integer, got undefined/);
+});
+
+test("repo skill check: a named script, reference or playbook that does not exist fails", () => {
+  const body = "# release\n\nRun `node scripts/gone.mjs`, read references/gone.md and playbooks/gone.md.\n";
+  failsWith(
+    runValidate(withRepoSkill({ skill: repoSkillMd({ body }) })),
+    /SKILL\.md: names scripts\/gone\.mjs, which does not exist/,
+    /SKILL\.md: names references\/gone\.md, which does not exist/,
+    /SKILL\.md: names playbooks\/gone\.md, which does not exist/,
+  );
+});
+
 // --- check 15: each stage's transitive context cost against a committed baseline ---
 
 const CONTEXT_PATH = "tests/fixtures/context-budget.json";

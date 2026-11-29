@@ -103,3 +103,16 @@ test("default mode scans skills/<id>/SKILL.md", () => {
     assert.match(res.stdout, /skills\/do-things\/SKILL\.md/);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
+
+test("default mode scans .claude/skills/<id>/SKILL.md", () => {
+  const dir = makeFixture({
+    "references/target.md": "# Target\n",
+    ".claude/skills/release/SKILL.md": "---\nname: release\n---\n\nSee `${CLAUDE_PLUGIN_ROOT}/references/gone.md`.\n",
+  });
+  try {
+    const res = run([], dir);
+    assert.equal(res.status, 0, res.stderr);
+    assert.match(res.stdout, /1 broken reference/);
+    assert.match(res.stdout, /\.claude\/skills\/release\/SKILL\.md/);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});

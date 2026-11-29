@@ -10,10 +10,13 @@ graphify-out/
 # checkout, at every load; they are the CLI's, not this repo's.
 .claude-plugin/types/
 # A contributor's .claude/ holds Claude Code's local settings and worktree checkouts, so only
-# devcycle's own instructions file in it is tracked. A repo-local .claude/skills/ that should be
-# tracked later needs its own negation line here, like that file's.
+# devcycle's own instructions file and its one repo-local `release` skill are tracked; any other
+# skill a contributor keeps under .claude/skills/ stays untracked.
 .claude/*
 !.claude/CLAUDE.md
+!.claude/skills/
+.claude/skills/*
+!.claude/skills/release/
 
 # Everything under docs/ is ignored and each tracked surface is re-included by name, so a new
 # scaffolding directory is ignored by default and a new tracked doc is a deliberate line — the

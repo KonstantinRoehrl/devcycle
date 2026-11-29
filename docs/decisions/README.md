@@ -5,6 +5,24 @@ reversal have somewhere to point. Newest first. Each entry: the decision, why, a
 supersedes. Historical documents (the dry-run report, platform notes, the founding spec)
 are evidence of their moment — they get a forward pointer here, never a rewrite.
 
+## 2026-11-29 — repo-local skills are a second, tracked class beside skills/
+
+**Decision:** this repo tracks one skill of its own, `.claude/skills/release/`, which is a maintainer runbook for
+this repository, is not part of the plugin's `skills/` payload, is held to `scripts/validate.mjs` check 34 and the
+new `repoSkillMax` line ceiling, and is re-included in `.gitignore` one id at a time.
+
+**Why:** the release flow was re-derived each time and one closing-list step failed silently in v0.36.0, so the
+runbook is tracked and gated so it cannot rot unnoticed, while check 7's one-playbook shape does not fit a
+self-contained runbook.
+
+**Supersedes:** nothing.
+
+**Budgets:** the new ceiling is the committed skill's measured line count:
+
+```text
+budget: surface-budget.json repoSkillMax 70
+```
+
 ## 2026-11-29 — the triage playbook creates its scratch directory and resolves the previous report before carry (#509)
 
 **Decision:** the Fetch command runs `mkdir -p` on the day's scratch directory before its redirect, and the run
