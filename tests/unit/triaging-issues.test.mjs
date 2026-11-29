@@ -39,7 +39,7 @@ test("it is read-only toward GitHub and denies the state file", () => {
 
 test("the roadmap answer is recorded and a missing roadmap is an explicit line", () => {
   const r = section("## Roadmap cross-check");
-  assert.match(r, /issue-triage\.mjs" previous/);
+  assert.match(r, /`previous`'s `roadmap`/);
   assert.match(r, /ROADMAP\.md/);
   assert.match(r, /Roadmap: none found\./);
 });
@@ -69,7 +69,7 @@ test("the routing table and the docs hub carry triage-issues", () => {
 test("the report is written to the path next prints, so a same-day rerun keeps the earlier report", () => {
   assert.match(section("## Report"), /issue-triage\.mjs" next --dir <reportDir>/);
   const d = section("## Delta");
-  assert.match(d, /previous` first, then `next/);
+  assert.match(d, /Run `next` and write/);
   assert.match(d, /same-day rerun/);
 });
 
@@ -155,4 +155,17 @@ test("the shared reference verifies scan candidates and reverify fragments and d
   assert.match(folding, /`reverify`/);
   assert.match(folding, /`partial`/);
   for (const rel of ["README.md", "docs/playbooks/triaging-issues/README.md"]) assert.match(read(rel), /`carry`/, rel);
+});
+
+test("the fetch creates its scratch directory before the redirect opens a file in it", () => {
+  assert.match(section("## Fetch"), /mkdir -p \.devcycle\/issue-intake\/triage-<date> && node "\$\{CLAUDE_PLUGIN_ROOT\}\/scripts\/issue-intake\.mjs".* > \.devcycle\/issue-intake\/triage-<date>\/intake\.json/);
+});
+
+test("previous is resolved once, before carry uses it, and later sections reuse that value", () => {
+  const ran = pb().indexOf('issue-triage.mjs" previous');
+  assert.ok(ran > 0, "previous is never run");
+  assert.ok(ran < pb().indexOf("--previous <previous>"), "previous is run after --previous <previous> is used");
+  assert.match(section("## Carry") + section("## Fetch"), /`previous` field/);
+  assert.doesNotMatch(section("## Roadmap cross-check"), /issue-triage\.mjs" previous/);
+  assert.doesNotMatch(section("## Delta"), /issue-triage\.mjs" previous/);
 });

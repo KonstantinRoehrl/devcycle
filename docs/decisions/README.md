@@ -5,6 +5,31 @@ reversal have somewhere to point. Newest first. Each entry: the decision, why, a
 supersedes. Historical documents (the dry-run report, platform notes, the founding spec)
 are evidence of their moment — they get a forward pointer here, never a rewrite.
 
+## 2026-11-29 — the triage playbook creates its scratch directory and resolves the previous report before carry (#509)
+
+**Decision:** the Fetch command runs `mkdir -p` on the day's scratch directory before its redirect, and the run
+resolves `previous` once, ahead of § Carry, so § Roadmap cross-check and § Delta reuse its fields instead of
+running the verb again.
+
+**Why:** the shell opens the redirect before the intake script creates the directory, so the first run of a day
+failed with "No such file or directory"; and § Carry passed `--previous <previous>` before any step had
+produced it. The playbook's closure grows by the measured bytes of the `mkdir` and the one resolving sentence,
+net of the two sentences it replaces. The surface total does not move.
+
+**Supersedes:** the previous entry's figure for `playbooks/triaging-issues.md`.
+
+**Budgets:** the prose edit moved this figure (old to new), the measured value:
+
+```text
+playbooks/triaging-issues.md 26072 -> 26244
+```
+
+and the fixture now reads:
+
+```text
+budget: context-budget.json playbooks/triaging-issues.md 26244
+```
+
 ## 2026-11-28 — triage reruns carry ranks and cluster ids forward and scan every issue for landed fixes (#509)
 
 **Decision:** a triage rerun starts from `carry`'s draft of the previous report: an unchanged issue keeps its

@@ -18,13 +18,13 @@ A question about the last report (what is in C14, which clusters are open, what 
 
 Start with `git fetch`, so the comparison base is current, then read `${CLAUDE_PLUGIN_ROOT}/references/issue-folding.md` and follow it as its triage caller, starting with § Fetch and screen:
 
-`node "${CLAUDE_PLUGIN_ROOT}/scripts/issue-intake.mjs" --repo <owner/name> --scratch .devcycle/issue-intake/triage-<date> --include-tracked > .devcycle/issue-intake/triage-<date>/intake.json`
+`mkdir -p .devcycle/issue-intake/triage-<date> && node "${CLAUDE_PLUGIN_ROOT}/scripts/issue-intake.mjs" --repo <owner/name> --scratch .devcycle/issue-intake/triage-<date> --include-tracked > .devcycle/issue-intake/triage-<date>/intake.json`
 
 `available:false`, with any reason, stops the run and reports the reason; a `count-mismatch` is never triaged around. Tracked issues are kept and tagged.
 
 ## Carry
 
-Run `node "${CLAUDE_PLUGIN_ROOT}/scripts/issue-triage.mjs" carry --intake .devcycle/issue-intake/triage-<date>/intake.json --previous <previous> --out .devcycle/issue-intake/triage-<date>/carry.json`, leaving out `--previous` on a first run, which flags every issue. The draft is the run's working state. `needsRank` marks a new or changed issue, which is re-decomposed, re-verified and re-ranked; an unflagged issue keeps its rank and fragments. `needsDecompose` marks an issue with no carried fragments. `candidates` are commits whose subject cites the issue, to verify. `missingAnchors` are backticked paths absent at the base, a hint for verify and never a fix on their own. `reverify` marks a fragment whose anchors changed since it was verified. `stale` marks a cluster whose prose must be rewritten. A non-zero exit stops the run and reports its reason.
+Run `node "${CLAUDE_PLUGIN_ROOT}/scripts/issue-triage.mjs" previous` once for the whole run; its `previous` field is `<previous>`, the last report's path, or `null` on a first run. Then run `node "${CLAUDE_PLUGIN_ROOT}/scripts/issue-triage.mjs" carry --intake .devcycle/issue-intake/triage-<date>/intake.json --previous <previous> --out .devcycle/issue-intake/triage-<date>/carry.json`, leaving out `--previous` when `<previous>` is `null`, which flags every issue. The draft is the run's working state. `needsRank` marks a new or changed issue, which is re-decomposed, re-verified and re-ranked; an unflagged issue keeps its rank and fragments. `needsDecompose` marks an issue with no carried fragments. `candidates` are commits whose subject cites the issue, to verify. `missingAnchors` are backticked paths absent at the base, a hint for verify and never a fix on their own. `reverify` marks a fragment whose anchors changed since it was verified. `stale` marks a cluster whose prose must be rewritten. A non-zero exit stops the run and reports its reason.
 
 ## Read and decompose
 
@@ -44,7 +44,7 @@ The reference's § Cluster: one PR, one `/devcycle:cycle` run, dependencies firs
 
 ## Roadmap cross-check
 
-Run `node "${CLAUDE_PLUGIN_ROOT}/scripts/issue-triage.mjs" previous`. A recorded `roadmap` is reused. Otherwise look for `ROADMAP.md` and `docs/roadmap*`; with none found, ask once (AskUserQuestion) for a path or `none`. Record a found or answered value with `remember` (§ Report). `none` is reported as the line `Roadmap: none found.`, never skipped.
+`previous`'s `roadmap`, when recorded, is reused. Otherwise look for `ROADMAP.md` and `docs/roadmap*`; with none found, ask once (AskUserQuestion) for a path or `none`. Record a found or answered value with `remember` (§ Report). `none` is reported as the line `Roadmap: none found.`, never skipped.
 
 ## Report
 
@@ -58,7 +58,7 @@ The report directory is `previous`'s `reportDir`. When it is `null`, ask once wh
 
 ## Delta
 
-Run `previous` first, then `next`, and write the new report to the path `next` prints, so a same-day rerun keeps the earlier report and the delta compares the two. With a previous report, write the new report's data block first, then run `node "${CLAUDE_PLUGIN_ROOT}/scripts/issue-triage.mjs" delta --previous <previous> --current <new report>` and put its output under `## Delta`; never re-read the previous report's prose. With none, `## Delta` says `First run: no previous report.`
+Run `next` and write the new report to the path `next` prints, so a same-day rerun keeps the earlier report and the delta compares the two. With a previous report, write the new report's data block first, then run `node "${CLAUDE_PLUGIN_ROOT}/scripts/issue-triage.mjs" delta --previous <previous> --current <new report>` and put its output under `## Delta`; never re-read the previous report's prose. With none, `## Delta` says `First run: no previous report.`
 
 ## Cost
 
