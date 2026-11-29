@@ -45,6 +45,8 @@ Standalone helpers a model or you can invoke by asking; each points at one playb
 | [`write-issue`](../skills/write-issue/SKILL.md) | Turns a rough problem, idea or finding into a complete, verified, screened issue in whichever repo it belongs to, and files, edits or comments only after you confirm. |
 | [`triage-issues`](../skills/triage-issues/SKILL.md) | Reads a repo's whole open backlog, verifies the claims that matter on the up-to-date base, and writes a ranked, clustered report with one task text per cluster and a delta against the last run. Also answers lookups (`show`) against its last report from any worktree of the repo. Never acts on GitHub. |
 
+This repo also tracks one maintainer-only skill, [`.claude/skills/release/SKILL.md`](../.claude/skills/release/SKILL.md): a runbook for releasing devcycle itself and for the issue and roadmap bookkeeping after a merge to `dev`. It is not installed with the plugin and is held to `scripts/validate.mjs` check 34 (decision log: `docs/decisions/README.md`, 2026-11-29).
+
 ## Playbooks
 
 The behaviour spec each stage follows. A command loads these by path; you never invoke them
