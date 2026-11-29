@@ -7,7 +7,10 @@
 // PR discovery, the unreleased-range walk and closing-keyword parsing are owned by
 // release-closing-refs.mjs; this script imports them and copies none of their patterns.
 //
-//   --version <X.Y.Z>    the release being prepared; its own prepare commit is not the lower bound
+//   --version <X.Y.Z>    the release being prepared (no `v` prefix); its own prepare commit is not the lower bound.
+//                        Required with --release-pr: without it the window would stop at the release's own prepare line
+//   --ref <rev>          the revision whose log is walked; defaults to origin/dev. The script does not fetch, so
+//                        fetch dev first
 //   --repo <owner/name>  the repository whose PRs to read; defaults to $GITHUB_REPOSITORY, then to `gh repo view`
 //   --release-pr <n>     also diff this release PR's closing list against the PRs' own
 import { execFileSync } from "node:child_process";
@@ -16,6 +19,8 @@ import { isMain } from "./is-main.mjs";
 import { closingIssues, collectPulls, commitEntries, proseOf, readPull, unreleasedCommits } from "./release-closing-refs.mjs";
 
 const REFS_KEYWORD = /\brefs?:?\s+#(\d+)\b/gi;
+const VERSION_FORM = /^\d+\.\d+\.\d+$/;
+const DEFAULT_REF = "origin/dev";
 const GIT_LOG_BUFFER = 64 * 1024 * 1024;
 
 const ascending = (numbers) => [...new Set(numbers)].sort((a, b) => a - b);
@@ -62,7 +67,15 @@ export function renderScope({ scope, noPull, diff }) {
   return `${lines.join("\n")}\n`;
 }
 
-const FLAGS = { "--version": "value", "--repo": "value", "--release-pr": "value" };
+const FLAGS = { "--version": "value", "--repo": "value", "--release-pr": "value", "--ref": "value" };
+
+function checkVersion({ "--version": version, "--release-pr": releasePr }) {
+  if (version === undefined) {
+    if (releasePr !== undefined) throw new Error("--release-pr needs --version <X.Y.Z>");
+    return;
+  }
+  if (!VERSION_FORM.test(version)) throw new Error(`--version "${version}" must look like X.Y.Z, without a v prefix`);
+}
 
 function resolveRepo(flagValue) {
   const repo =
@@ -75,8 +88,9 @@ function resolveRepo(flagValue) {
 
 function main() {
   const { flags } = parseFlags(process.argv.slice(2), FLAGS, { requireValues: "nonEmpty" });
+  checkVersion(flags);
   const repo = resolveRepo(flags["--repo"]);
-  const log = execFileSync("git", ["log", "--format=%H %s", "HEAD"], { encoding: "utf8", maxBuffer: GIT_LOG_BUFFER });
+  const log = execFileSync("git", ["log", "--format=%H %s", flags["--ref"] ?? DEFAULT_REF], { encoding: "utf8", maxBuffer: GIT_LOG_BUFFER });
   const { pulls, noPull } = collectPulls(repo, unreleasedCommits(commitEntries(log), flags["--version"]));
 
   const scope = pulls.map(({ number }) => {

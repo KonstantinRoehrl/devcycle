@@ -15,13 +15,13 @@ the rules live in the files linked below, which you read instead of restating.
 
 ## Issue bookkeeping
 
-1. `node scripts/release-scope.mjs --version <X.Y.Z>` lists the unreleased PRs with the issues each closes or refs, the commits no PR was found for, and one changelog line per PR. Owner of the PR discovery and keyword parsing: `scripts/release-closing-refs.mjs`.
+1. `git fetch origin dev`, then `node scripts/release-scope.mjs` (no `--version`: no release is being prepared) lists the unreleased PRs with the issues each closes or refs, the commits no PR was found for, and one changelog line per PR. It reads `origin/dev`, so run it from any checkout. Owner of the PR discovery and keyword parsing: `scripts/release-closing-refs.mjs`.
 2. Re-verify every issue claim against live code and `gh`, never a remembered or pasted count. `gh issue list --limit 200` — the bare default of 30 undercounts.
 3. Per PR, read `closingIssuesReferences` and the body's `Closes/Fixes/Resolves/Refs #n`.
    - A full fix closes only once the release carries it to `main` (`CONTRIBUTING.md` § Closing issues).
    - `Refs` leaves the issue open. An umbrella issue (such as #478) says what remains.
    - A fix whose keyword never reached `main` is closed by hand, with a comment naming the PR and the version.
-4. For a stale backlog, the `triage-issues` skill's `show` lookup and its landed-fix scan propose a batch close (`skills/triage-issues/SKILL.md`).
+4. For a stale backlog, the `triage-issues` skill's `show` lookup and landed-fix scan report fixes that already landed (commit or PR); draft the closes for them under step 5 (`skills/triage-issues/SKILL.md`).
 5. Draft every close or comment and show it before making it (the confirm-first rule in `skills/write-issue/SKILL.md`). Folding rules are `references/issue-folding.md`'s.
 
 ## Roadmap bookkeeping
@@ -46,7 +46,7 @@ Why each step exists: `CONTRIBUTING.md` § Releasing.
 5. Push nothing to `dev` while `Prepare release` runs, and never re-dispatch it once anything sits on the prepare commit.
 6. `gh workflow run "Prepare release" --ref dev -f title=<conventional title>`. Without `--ref dev` it targets `main`.
 7. Fire the release PR's checks, because the implicit token opens it with none: `gh pr close <n>` then `gh pr reopen <n>`, without `-q`.
-8. `node scripts/release-scope.mjs --version <X.Y.Z> --release-pr <n>`. Exit 1 means a `missing` issue; fix the release PR's body before merging.
+8. `git fetch origin dev`, then `node scripts/release-scope.mjs --version <X.Y.Z> --release-pr <n>` (it reads `origin/dev`). Exit 1 means a `missing` issue; fix the release PR's body before merging.
 9. Squash-merge with the exact release title and a `Closes` body: `gh pr merge <n> --squash`. Wait for `Release` and `Back-merge` (`gh run watch`).
 10. Verify:
     - the tag `devcycle--vX.Y.Z` and the GitHub release exist (`gh release view`);

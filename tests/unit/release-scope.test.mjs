@@ -50,8 +50,9 @@ test("renderScope: a release-PR diff prints missing, extra or a match", () => {
   assert.match(renderScope({ ...base, diff: { number: 515, missing: [], extra: [] } }), /release PR #515: closing list matches\n/);
 });
 
+// The fixture repo has no `origin/dev`, so the CLI tests read its own HEAD.
 const scope = ({ args = [], ...opts }) =>
-  runReleaseScript({ ...opts, script: SCRIPT, args: ["--repo", "o/r", "--version", "0.37.0", ...args] });
+  runReleaseScript({ ...opts, script: SCRIPT, args: ["--repo", "o/r", "--version", "0.37.0", "--ref", "HEAD", ...args] });
 const LOG = [
   "chore: merge the release back into dev",
   "feat(triage): recall (#509)",
@@ -99,4 +100,27 @@ test("CLI: a --release-pr that does not exist is an error, not a pass", () => {
   const result = scope({ args: ["--release-pr", "999"], log: LOG, associated: ASSOCIATED, bodies: BODIES });
   assert.equal(result.status, 1);
   assert.match(result.stderr, /release-scope: .*#999/);
+});
+
+test("CLI: --release-pr without --version is an error, not an empty window that passes", () => {
+  const result = runReleaseScript({ script: SCRIPT, args: ["--repo", "o/r", "--release-pr", "7"], log: LOG });
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /release-scope: --release-pr needs --version <X\.Y\.Z>/);
+});
+
+test("CLI: a --version with a v prefix is an error naming the value and the expected form", () => {
+  const result = runReleaseScript({ script: SCRIPT, args: ["--repo", "o/r", "--version", "v0.36.0", "--ref", "HEAD"], log: LOG });
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /release-scope: --version "v0\.36\.0" must look like X\.Y\.Z/);
+});
+
+test("CLI: the log reads origin/dev by default and the --ref value when given", () => {
+  const byDefault = runReleaseScript({ script: SCRIPT, args: ["--repo", "o/r"], log: LOG });
+  assert.equal(byDefault.status, 1);
+  assert.match(byDefault.stderr, /release-scope: .*origin\/dev/);
+
+  const overridden = runReleaseScript({ script: SCRIPT, args: ["--repo", "o/r", "--ref", "no-such-rev"], log: LOG });
+  assert.equal(overridden.status, 1);
+  assert.match(overridden.stderr, /release-scope: .*no-such-rev/);
+  assert.doesNotMatch(overridden.stderr, /origin\/dev/);
 });
