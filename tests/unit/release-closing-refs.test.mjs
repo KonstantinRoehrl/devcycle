@@ -1,11 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { chmodSync, writeFileSync } from "node:fs";
-import { delimiter, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { makeTempDir } from "../../scripts/temp-dir.mjs";
-import { closesLines, closingIssues, pullNumbersSince } from "../../scripts/release-closing-refs.mjs";
+import { closesLines, closingIssues, collectPulls, commitEntries, proseOf, pullNumbersSince, pullsOfCommit, unreleasedCommits } from "../../scripts/release-closing-refs.mjs";
+import { runReleaseScript } from "./release-fixture.mjs";
 
 const SCRIPT = fileURLToPath(new URL("../../scripts/release-closing-refs.mjs", import.meta.url));
 
@@ -52,48 +50,97 @@ test("pullNumbersSince: a repo with no earlier release walks the whole log", () 
   assert.deepEqual(pullNumbersSince(["fix: a (#2)", "feat: b (#1)"], "0.1.0"), [2, 1]);
 });
 
-// The CLI against a throwaway git repo and a stub `gh` placed first on PATH.
-function runCli({ log, bodies }) {
-  const dir = makeTempDir("release-closing-refs-");
-  const sh = (cmd, args) => spawnSync(cmd, args, { cwd: dir, encoding: "utf8" });
-  sh("git", ["init", "-q"]);
-  sh("git", ["config", "user.email", "t@example.com"]);
-  sh("git", ["config", "user.name", "t"]);
-  for (const subject of [...log].reverse()) sh("git", ["commit", "-q", "--allow-empty", "-m", subject]);
-  const stub = join(dir, "gh");
-  const cases = Object.entries(bodies)
-    .map(([n, body]) => `  *pulls/${n}) printf '%s' ${JSON.stringify(body)};;`)
-    .join("\n");
-  writeFileSync(
-    stub,
-    `#!/bin/sh\ncase "$2" in\n${cases}\n  *) echo "gh: Not Found (HTTP 404)" >&2; exit 1;;\nesac\n`,
-  );
-  chmodSync(stub, 0o755);
-  return spawnSync("node", [SCRIPT, "--version", "0.30.0", "--repo", "o/r"], {
-    cwd: dir,
-    encoding: "utf8",
-    env: { ...process.env, PATH: `${dir}${delimiter}${process.env.PATH}` },
-  });
-}
 
-test("CLI: prints Closes lines from the unreleased PRs only, skipping an issue number cited as (#n)", () => {
-  const result = runCli({
-    log: [
-      "chore(release): prepare v0.30.0",
-      "fix: newer (#402)",
-      "feat: older (#397)",
-      "feat: the last release itself (#395)",
-      "chore(release): prepare v0.29.0",
-      "fix: already shipped (#390)",
-    ],
+const collector = (opts) => runReleaseScript({ script: SCRIPT, args: ["--version", "0.30.0", "--repo", "o/r"], ...opts });
+
+test("commitEntries: splits sha and subject at the first space and skips blank lines", () => {
+  assert.deepEqual(commitEntries("aaa feat: x (#1)\n\nbbb fix: y z\n"), [
+    { sha: "aaa", subject: "feat: x (#1)" },
+    { sha: "bbb", subject: "fix: y z" },
+  ]);
+});
+
+test("unreleasedCommits: stops at the previous release's prepare line and keeps this release's own", () => {
+  const entries = [
+    { sha: "1", subject: "fix: later (#402)" },
+    { sha: "2", subject: "chore(release): prepare v0.30.0" },
+    { sha: "3", subject: "feat: earlier (#397)" },
+    { sha: "4", subject: "chore(release): prepare v0.29.0" },
+    { sha: "5", subject: "fix: released (#390)" },
+  ];
+  assert.deepEqual(unreleasedCommits(entries, "0.30.0").map((e) => e.sha), ["1", "2", "3"]);
+  assert.deepEqual(unreleasedCommits(entries, undefined).map((e) => e.sha), ["1"]);
+});
+
+test("pullsOfCommit: an associated dev PR wins over the subject's trailing number", () => {
+  assert.deepEqual(pullsOfCommit([{ number: 514, base: "dev" }], "feat(triage): recall (#509)"), { numbers: [514], via: "associated" });
+});
+
+test("pullsOfCommit: a commit inside a release PR (base main) counts for nothing, subject number included", () => {
+  assert.deepEqual(pullsOfCommit([{ number: 515, base: "main" }], "chore(release): v0.36.0 (#515)"), { numbers: [], via: "release-pr" });
+});
+
+test("pullsOfCommit: a commit with several dev PRs yields each, and a mixed commit keeps only the dev ones", () => {
+  const associated = [{ number: 7, base: "dev" }, { number: 8, base: "main" }, { number: 9, base: "dev" }];
+  assert.deepEqual(pullsOfCommit(associated, "fix: z"), { numbers: [7, 9], via: "associated" });
+});
+
+test("pullsOfCommit: no association falls back to the subject's trailing number, or to nothing", () => {
+  assert.deepEqual(pullsOfCommit([], "fix: a (#12)"), { numbers: [12], via: "subject" });
+  assert.deepEqual(pullsOfCommit([], "chore: merge the release back into dev"), { numbers: [], via: "none" });
+});
+
+test("collectPulls: deduplicates by PR number in entry order, lists commits with no PR, drops release-PR commits", () => {
+  const entries = [
+    { sha: "a", subject: "feat: one (#1)" },
+    { sha: "b", subject: "fix: one again" },
+    { sha: "c", subject: "chore: merge the release back into dev" },
+    { sha: "d", subject: "chore(release): prepare v0.30.0" },
+  ];
+  const table = { a: [{ number: 1, base: "dev" }], b: [{ number: 1, base: "dev" }, { number: 2, base: "dev" }], c: [], d: [{ number: 3, base: "main" }] };
+  const { pulls, noPull } = collectPulls("o/r", entries, (_repo, sha) => table[sha]);
+  assert.deepEqual(pulls.map((p) => [p.number, p.sha, p.via]), [[1, "a", "associated"], [2, "b", "associated"]]);
+  assert.deepEqual(noPull, [{ sha: "c", subject: "chore: merge the release back into dev" }]);
+});
+
+test("proseOf: code spans and fences are removed", () => {
+  assert.equal(proseOf("a `Closes #1` b\n```\nFixes #2\n```\nc"), "a  b\n\nc");
+  assert.equal(proseOf(null), "");
+});
+
+test("CLI: a PR whose squash subject ends in an issue number is found through the commit's association", () => {
+  const result = collector({
+    log: ["chore(release): prepare v0.30.0", "feat(triage): recall (#509)", "chore(release): prepare v0.29.0"],
+    associated: { "feat(triage): recall (#509)": [{ number: 514, base: "dev" }] },
+    bodies: { 514: "Closes #509", 509: "Closes #1" },
+  });
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(result.stdout, "Closes #509\n");
+  assert.equal(result.stderr, "");
+});
+
+test("CLI: a commit carried in by the previous release PR does not re-read that PR's Closes list", () => {
+  const result = collector({
+    log: ["chore: merge the release back into dev", "feat: shipped last time (#515)", "chore(release): prepare v0.29.0"],
+    associated: { "feat: shipped last time (#515)": [{ number: 515, base: "main" }] },
+    bodies: { 515: "Closes #481" },
+  });
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(result.stdout, "");
+});
+
+test("CLI: with no association the subject's number is read, and an issue number is named on stderr, not silent", () => {
+  const result = collector({
+    log: ["chore(release): prepare v0.30.0", "fix: newer (#402)", "feat: older (#397)", "feat: the last release itself (#395)", "chore(release): prepare v0.29.0", "fix: already shipped (#390)"],
     bodies: { 402: "Closes #395\nRefs #400", 397: "Fixes #380", 390: "Closes #1" },
   });
   assert.equal(result.status, 0, result.stderr);
   assert.equal(result.stdout, "Closes #380\nCloses #395\n");
+  assert.match(result.stderr, /no pull request #395 for "feat: the last release itself \(#395\)"/);
 });
 
 test("CLI: a PR that closes nothing prints nothing", () => {
-  const result = runCli({ log: ["fix: x (#5)", "chore(release): prepare v0.29.0"], bodies: { 5: "Refs #1" } });
+  const result = collector({ log: ["fix: x (#5)", "chore(release): prepare v0.29.0"], bodies: { 5: "Refs #1" } });
   assert.equal(result.status, 0, result.stderr);
   assert.equal(result.stdout, "");
 });
