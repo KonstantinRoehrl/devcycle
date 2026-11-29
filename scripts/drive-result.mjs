@@ -1,13 +1,16 @@
 // The driver's result file and the one reading of a run's state. scripts/drive-execution.mjs writes
 // .devcycle/drive-result.json as a crash when a run starts and replaces it with the run's end before
 // it releases its lock; classifyDrive turns that file, the lock and the state's stage into what the
-// next /devcycle:continue does. Nothing else decides what a driver's end means.
-import { mkdirSync, readFileSync, renameSync } from "node:fs";
+// next /devcycle:continue does. Nothing else decides what a driver's end means. It also names the
+// tasks a run capped below the model they would have escalated to, read from the ledger.
+import { existsSync, mkdirSync, readFileSync, renameSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { atomicWrite } from "./atomic-write.mjs";
 import { lockNamesState, readDriveLockHolder, readLiveDriveLock } from "./drive-lock.mjs";
 import { processStartTime, startedAsRecorded } from "./file-lock.mjs";
 import { field } from "./md-field.mjs";
+import { CAPPED_OUTCOME_RE } from "./model-policy.mjs";
+import { parseLedgerLine } from "./task-ledger.mjs";
 
 export const LOG_REL = ".devcycle/drive.log";
 export const RESULT_REL = ".devcycle/drive-result.json";
@@ -154,4 +157,14 @@ export function classifyDrive({ statePath }) {
     noProgressEnds: Number(result.noProgressEnds) || 0,
   };
   return { ...ended, ...nextFor(ended, stageOf(state)) };
+}
+
+const CAPPABLE_EVENTS = new Set(["dispatched", "review-round"]);
+
+export function cappedTasks(statePath) {
+  const ledgerPath = join(dirname(resolve(statePath)), "ledger.md");
+  if (!existsSync(ledgerPath)) return [];
+  const capped = readFileSync(ledgerPath, "utf8").split("\n").map(parseLedgerLine)
+    .filter((entry) => entry && CAPPABLE_EVENTS.has(entry.event) && CAPPED_OUTCOME_RE.test(entry.outcome));
+  return [...new Set(capped.map((entry) => entry.task))].sort((a, b) => Number(a) - Number(b));
 }

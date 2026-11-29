@@ -6,7 +6,7 @@ import { spawn } from "node:child_process";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import {
   ledgerKey, parseLedgerLine, appendLedgerLine, nextRetry, retryCount, latestKeyed, appendRunRecordOnce, depthBandNow,
-  checkTaskId, ledgerPlan, taskFiles, taskGate, UsageError,
+  checkTaskId, ledgerPlan, planDependencyLine, taskFiles, taskGate, UsageError,
   HelpRequest, taskFlags, usageLine, unparseableFindings, isNoVerdict, noVerdictReason, nextReviewRound, MISSING_FINDINGS,
 } from "../../scripts/task-ledger.mjs";
 
@@ -266,4 +266,13 @@ test("nextReviewRound keeps a round open across an unparseable findings file", (
     `- [2026-10-29T10:01:00Z] task=5 event=review-verdict outcome=${unparseableFindings("no verdict line")} ref=none key=5/review-verdict/1/0`,
   ].map(parseLedgerLine);
   assert.equal(nextReviewRound(entries), 1);
+});
+
+test("planDependencyLine: a task's Dependencies value from plan text, cut before its reason; null for no such task or field", () => {
+  const plan = ["### Task 1: A", "**Dependencies:** none (completely independent)", "", "### Task 2: B", "**Dependencies:** Tasks 1+4 committed", "",
+    "### Task 3: C", "**Files:**", "- Create: a.mjs", ""].join("\n");
+  assert.equal(planDependencyLine(plan, 1), "none");
+  assert.equal(planDependencyLine(plan, "2"), "Tasks 1+4 committed");
+  assert.equal(planDependencyLine(plan, 3), null);
+  assert.equal(planDependencyLine(plan, 9), null);
 });

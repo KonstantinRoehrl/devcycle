@@ -310,5 +310,16 @@ test("the documented routing vocabulary is exactly the band's producible labels"
   const documented = [...list.matchAll(/`([^`]+)`/g)].map((m) => m[1]);
   assert.deepEqual([...documented].sort(), [...PRODUCIBLE_ROUTING_LABELS].sort());
   assert.equal(PRODUCIBLE_ROUTING_LABELS.length, ROUTING_FORMS.length);
-  assert.deepEqual(PRODUCIBLE_ROUTING_LABELS, ["fast", "esc <signals>", "session", "ceiling", "pinned", "pinned, clamped", "pool <n>/<len>", "pool <n>/<len> + clamped"]);
+  assert.deepEqual(PRODUCIBLE_ROUTING_LABELS, ["capped <family>", "approved <signals>", "fast", "esc <signals>", "session", "ceiling", "pinned", "pinned, clamped", "pool <n>/<len>", "pool <n>/<len> + clamped"]);
+});
+
+test("an approved escalation and a capped one read as their own labels, ahead of the forms they extend", () => {
+  assert.equal(routingLabel("model escalated:claude-opus-5-5 (auto: approved escalation on files=9)"), "approved files=9");
+  assert.equal(routingLabel("model escalated:claude-opus-5-5 (auto: approved escalation on files=9, deps=Task 2)"), "approved files=9, deps=Task 2");
+  assert.equal(routingLabel("model escalated:claude-fable-5-2 (auto: approved escalation on lines=900)"), "approved lines=900");
+  assert.equal(routingLabel("model fast:claude-sonnet-5-5 (auto: session tier is the fast tier; signals files=9, capped: opus not approved)"), "capped opus");
+  assert.equal(routingLabel("model session:claude-opus-5-5 (auto: escalated on files=9, capped: fable not approved)"), "capped fable");
+  assert.equal(routingLabel("model claude-sonnet-5-5 (pooled: rung 2/2, clamped from claude-opus-5-5, capped: opus not approved)"), "capped opus");
+  assert.equal(routingLabel("model escalated:claude-opus-5-5 (auto)"), null);
+  assert.equal(routingLabel("model session:claude-opus-5-5 (auto: escalated on files=9)"), "esc files=9");
 });

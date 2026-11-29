@@ -14,6 +14,7 @@ import { processStartTime } from "../../scripts/file-lock.mjs";
 import { WATCHER_FILE } from "../../scripts/drive-watcher.mjs";
 import { windowFor } from "../../scripts/depth-bands.mjs";
 import { childEnv, classifyTrackedChanges, inFlightFiles, pickCoordinator, SCRUBBED_ENV, SESSION_START_TOKENS, stopDriver } from "../../scripts/drive-execution.mjs";
+import { escalationPlanHash } from "../../scripts/model-policy.mjs";
 import { classifyDrive, HANDLED_REL, readDriveResult, readHandledResult, RESULT_REL, STOP_REQUEST_REL } from "../../scripts/drive-result.mjs";
 import { commitAll, makeFakeBin, makeRepo, sh, writeInto } from "./helpers.mjs";
 
@@ -1723,6 +1724,22 @@ test("an Opus opt-in runs its coordinator on the fast tier: spawn, record and st
     /session 1 starts — wave 1, model claude-sonnet-5-5 \(ceiling claude-opus-5-5\), effort high, plugins /);
 });
 
+test("the start line names the tasks the user approved for a stronger model, and nothing for a stale approval", async () => {
+  const row = (token) => `${opusRow} ${token}`;
+  const hash = escalationPlanHash(PLAN);
+  const cases = [
+    [`escalate=fable:1,2@${hash}`, /\(ceiling claude-opus-5-5, fable approved for tasks 1, 2\), effort /],
+    [`escalate=none@${hash}`, /\(ceiling claude-opus-5-5, no escalation approved\), effort /],
+    ["escalate=fable:1,2@ffffffffffff", /\(ceiling claude-opus-5-5\), effort /],
+  ];
+  for (const [token, expected] of cases) {
+    const root = makeCycle({ drive: row(token) });
+    const r = await drive(root, [{ ledger: DONE, stage: "branch-review" }]);
+    assert.equal(r.code, 0, r.out);
+    assert.match(startLine(readFileSync(join(root, ".devcycle", "drive.log"), "utf8")), expected);
+  }
+});
+
 test("--model overrides the coordinator only; a Sonnet or Haiku opt-in keeps its own model", async () => {
   const pinned = await drive(makeCycle({ drive: opusRow }), [{ ledger: DONE, stage: "branch-review" }], { flags: ["--model", "claude-haiku-5-5"] });
   assert.equal(pinned.code, 0, pinned.out);
@@ -1760,7 +1777,8 @@ test("pickCoordinator falls back to the ceiling when the fast tier is refused, a
     { model: "claude-opus-5-5", refusal: null });
   assert.deepEqual(pickCoordinator({ ceiling: "claude-opus-5-5", refuse: () => "no window" }), { model: "claude-opus-5-5", refusal: "no window" });
   assert.deepEqual(pickCoordinator({ ceiling: "claude-opus-5-5", override: "claude-haiku-5-5", refuse: () => null }), { model: "claude-haiku-5-5", refusal: null });
-  assert.deepEqual(pickCoordinator({ ceiling: "claude-fable-5-2", refuse: () => null }), { model: "claude-fable-5-2", refusal: null });
+  assert.deepEqual(pickCoordinator({ ceiling: "claude-nova-1", refuse: () => null }), { model: "claude-nova-1", refusal: null });
+  assert.deepEqual(pickCoordinator({ ceiling: "claude-fable-5-2", refuse: () => null }), { model: "claude-sonnet-5-5", refusal: null });
 });
 
 test("a driven session's env holds none of the subagent model or effort overrides, whatever the driver's env held", () => {
