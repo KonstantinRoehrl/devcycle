@@ -22,7 +22,7 @@ import { isMain } from "./is-main.mjs";
 import { matchedLessons } from "./lesson-match.mjs";
 import { fieldText } from "./md-field.mjs";
 import { loadTable, rank } from "./model-pool.mjs";
-import { ceilingFrom, loadPolicy, resolveRole } from "./model-policy.mjs";
+import { cappedOutcome, ceilingFrom, escalationPlanHash, escalationTarget, loadPolicy, parseEscalateToken, resolveRole } from "./model-policy.mjs";
 import { parseRecordedLine } from "./resolve-knobs.mjs";
 import { CLOSED_STAGE, loadStages } from "./stage-entry.mjs";
 import { now } from "./stamp.mjs";
@@ -154,14 +154,29 @@ export function diffStat(root, files) {
 
 const POLICY_ROLES = { implementer: "implementer", reviewer: "task-reviewer" };
 
+// The hash of the plan the state file names, or null when it names none or the file does not read.
+function planHashOf(stateText, statePath) {
+  const planPath = fieldText(stateText, "plan").split(/\s+/)[0];
+  if (!planPath || planPath === "none") return null;
+  try {
+    return escalationPlanHash(readFileSync(resolve(dirname(dirname(statePath)), planPath), "utf8"));
+  } catch {
+    return null;
+  }
+}
+
 // The model a dispatch runs on, resolved through the policy. The ceiling is the state file's drive row
 // (a driven run's recorded model), else --orchestrator, else the running session's transcript; a
-// `requested` model above it is refused, and one at or below it is the policy's pin.
+// `requested` model above it is refused, and one at or below it is the policy's pin. An `escalate=` token
+// on the drive row lifts a listed task's escalations to its approved family, and notes an unlisted task's capped one.
 export function routeDispatch({ role, root, ledger, task, orchestrator, stepsUnspecified = false, requested, env = process.env, cwd = process.cwd() }) {
   const statePath = join(dirname(resolve(cwd, ledger)), "state.md");
   const stateText = existsSync(statePath) ? readFileSync(statePath, "utf8") : "";
-  const { ceiling, driven } = ceilingFrom({
-    driveRow: fieldText(stateText, "drive"), orchestrator, transcriptModel: () => resolveDepth(env, cwd, {}).model,
+  const driveRow = fieldText(stateText, "drive");
+  const token = parseEscalateToken(driveRow);
+  const planHash = token ? planHashOf(stateText, statePath) : null;
+  const { ceiling, driven, escalation } = ceilingFrom({
+    driveRow, orchestrator, transcriptModel: () => resolveDepth(env, cwd, {}).model, task, planHash,
   });
   const policyRole = POLICY_ROLES[role];
   const files = [...(taskFiles(ledger, task) ?? [])];
@@ -174,13 +189,26 @@ export function routeDispatch({ role, root, ledger, task, orchestrator, stepsUns
   let knob = parseRecordedLine(fieldText(stateText, "knobs"))[loadPolicy().roles[policyRole].knob];
   if (requested) {
     const table = loadTable();
-    const [requestedRank, ceilingRank] = [rank(requested, table), rank(ceiling, table)];
-    if (requestedRank !== null && ceilingRank !== null && requestedRank > ceilingRank)
-      throw new Error(`--model ${requested} is above this cycle's ceiling ${ceiling}: request a model at or below it, or drop --model to dispatch on the policy's choice`);
+    const [requestedRank, limitRank] = [rank(requested, table), rank(escalation ? escalation.id : ceiling, table)];
+    if (requestedRank !== null && limitRank !== null && requestedRank > limitRank)
+      throw new Error(escalation
+        ? `--model ${requested} is above ${escalation.id}, the model task ${task} may escalate to: request a model at or below it, or drop --model to dispatch on the policy's choice`
+        : `--model ${requested} is above this cycle's ceiling ${ceiling}: request a model at or below it, or drop --model to dispatch on the policy's choice`);
     knob = requested;
   }
-  const { model, dispatch, effort, outcome } = resolveRole(policyRole, { ceiling, driven, knob, facts });
-  return { model, dispatchModel: dispatch, effort, modelOutcome: outcome };
+  const { model, dispatch, effort, outcome } = resolveRole(policyRole, { ceiling, driven, knob, facts, escalation });
+  return { model, dispatchModel: dispatch, effort, modelOutcome: cappedNote({ policyRole, ceiling, driven, knob, facts, escalation, token, planHash, model, outcome }) };
+}
+
+// An unlisted task's outcome says which family the approval would have lifted it to: asked of the policy
+// itself, so "would have gone higher" is its answer and no second routing rule exists here.
+function cappedNote({ policyRole, ceiling, driven, knob, facts, escalation, token, planHash, model, outcome }) {
+  if (!driven || escalation || !token || token.planHash !== planHash) return outcome;
+  const target = escalationTarget({ ceiling, knob });
+  if (!target) return outcome;
+  const table = loadTable();
+  const lifted = resolveRole(policyRole, { ceiling, driven, knob, facts, escalation: target });
+  return rank(lifted.model ?? ceiling, table) > rank(model ?? ceiling, table) ? cappedOutcome(outcome, target.family) : outcome;
 }
 
 export function dispatch(argv, brief, cwd = process.cwd()) {
