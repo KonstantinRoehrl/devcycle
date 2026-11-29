@@ -4,8 +4,12 @@
 // parser: it keeps the lines that name a tracked file and a line number, parses the two outputs
 // that carry none (`outputFormat`), and surfaces every other line the tool's filter lets through as
 // a candidate on the file it names, so non-empty output is never read as a clean run. The full
-// output stays in the tool's scratch directory for verification to read.
-import { relative } from "node:path";
+// output stays in the tool's scratch directory for verification to read. The jscpd adapter reads
+// the report file the tool wrote under its scratch directory, not the run's output.
+import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { join, relative } from "node:path";
+import { complexityResult } from "./hygiene-complexity.mjs";
 
 const LOCATION = /^(.+?)[:(](\d+)/;
 const PATH_TOKEN = /[^\s"'`()[\]<>:,;]+/g;
@@ -203,4 +207,157 @@ export const tsc = {
   },
 };
 
-export const ADAPTERS = { raw, knip, tsc };
+// jscpd reports clone pairs, so a clone in three files arrives as two or more pairs. Joining the two
+// instances of every pair makes a family the connected set, and the family's key is a hash of its
+// smallest normalized fragment, so the same clone keeps one key across passes while lines move.
+function readJscpdReport(scratch) {
+  try {
+    const report = JSON.parse(readFileSync(join(scratch, "report", "jscpd-report.json"), "utf8"));
+    if (!Array.isArray(report?.duplicates)) return { error: "no duplicates array" };
+    return { duplicates: report.duplicates };
+  } catch (err) {
+    return { error: err.message };
+  }
+}
+
+// The globs a tool's first invocation excludes through `--ignore`; the heuristic scanners share this list, so it has one owner.
+export function ignoreGlobs(tool, mode) {
+  const args = tool.modes?.[mode]?.invocations?.[0]?.args ?? [];
+  return args.flatMap((arg, i) => (args[i - 1] === "--ignore" ? arg.split(",") : []));
+}
+
+function jscpdIgnores(ctx) {
+  const globs = ignoreGlobs(ctx.tool, ctx.mode);
+  return globs.length ? `excludes ${globs.join(", ")}` : null;
+}
+
+export const jscpd = {
+  normalize(runs, ctx) {
+    const { duplicates, error } = readJscpdReport(ctx.scratch);
+    if (error) return { ok: false, candidates: [], note: `jscpd report missing or unreadable: ${error}` };
+    const tracked = new Set(ctx.files);
+    const parent = new Map();
+    const find = (x) => {
+      while (parent.get(x) !== x) { parent.set(x, parent.get(parent.get(x))); x = parent.get(x); }
+      return x;
+    };
+    const instances = new Map();
+    const pairs = [];
+    for (const dup of duplicates) {
+      const ends = [dup.firstFile, dup.secondFile].map((side) => {
+        const file = relativize(String(side?.name ?? ""), ctx.repoRoot);
+        const key = `${file}:${side?.start}:${side?.end}`;
+        if (!instances.has(key)) instances.set(key, { key, file, line: side?.start, lines: dup.lines, tokens: dup.tokens, format: dup.format });
+        if (!parent.has(key)) parent.set(key, key);
+        return key;
+      });
+      parent.set(find(ends[0]), find(ends[1]));
+      pairs.push({ root: ends[0], fragment: String(dup.fragment ?? "").replace(/\s+/g, " ") });
+    }
+    const fragments = new Map();
+    for (const { root, fragment } of pairs) {
+      const family = find(root);
+      const smallest = fragments.get(family);
+      if (smallest === undefined || fragment < smallest) fragments.set(family, fragment);
+    }
+    const kept = new Map();
+    for (const inst of instances.values()) {
+      if (!tracked.has(inst.file)) continue;
+      const family = find(inst.key);
+      kept.set(family, [...(kept.get(family) ?? []), inst]);
+    }
+    const candidates = [];
+    for (const [family, members] of kept) {
+      if (members.length < 2) continue;
+      const clusterKey = `clone ${createHash("sha256").update(fragments.get(family)).digest("hex").slice(0, 12)}`;
+      for (const m of members) {
+        candidates.push({ kind: ctx.tool.kinds[0], file: m.file, line: m.line, symbol: null,
+          detail: `${m.lines} lines, ${m.tokens} tokens (${m.format})`, clusterKey, anchor: clusterKey, noisy: false });
+      }
+    }
+    candidates.sort((a, b) => (a.file < b.file ? -1 : a.file > b.file ? 1 : a.line - b.line));
+    return { ok: true, candidates, note: jscpdIgnores(ctx) };
+  },
+};
+
+// lizard's `--csv` output has no header and quotes its text fields; `""` inside one is a quote.
+const LIZARD_COLUMNS = 13;
+const LIZARD_NUMERIC = [0, 1, 2, 3, 4, 9, 10, 11, 12];
+const LIZARD_NOTE = "lizard skips a file byte-identical to one it already read (MD5), so a copied file is measured once";
+
+function csvFields(line) {
+  const fields = [];
+  let i = 0;
+  while (i <= line.length) {
+    if (line[i] === '"') {
+      let value = "";
+      for (i += 1; i < line.length; i += 1) {
+        if (line[i] === '"' && line[i + 1] === '"') { value += '"'; i += 1; }
+        else if (line[i] === '"') break;
+        else value += line[i];
+      }
+      fields.push(value);
+      i += 2;
+    } else {
+      const end = line.indexOf(",", i);
+      fields.push(line.slice(i, end < 0 ? undefined : end));
+      i = end < 0 ? line.length + 1 : end + 1;
+    }
+  }
+  return fields;
+}
+
+function lizardRows(stdout, repoRoot) {
+  const rows = [];
+  for (const line of stdout.split("\n")) {
+    const f = csvFields(line.trim());
+    if (f.length !== LIZARD_COLUMNS || !LIZARD_NUMERIC.every((n) => /^\d+$/.test(f[n]))) continue;
+    rows.push({ file: relativize(f[6], repoRoot), name: f[7], line: Number(f[9]), ccn: Number(f[1]), cognitive: Number(f[11]),
+      nloc: Number(f[0]), params: Number(f[3]), nesting: Number(f[12]) });
+  }
+  return rows;
+}
+
+export const lizard = {
+  normalize(runs, ctx) {
+    const stdout = runs[0]?.stdout ?? "";
+    const rows = lizardRows(stdout, ctx.repoRoot);
+    if (stdout.trim() && !rows.length) return { ok: false, candidates: [], note: `lizard output held no CSV rows: ${firstLine(stdout)}` };
+    return complexityResult(rows, ctx, { notes: [LIZARD_NOTE] });
+  },
+};
+
+function radonRows(parsed, repoRoot) {
+  const rows = [];
+  const errors = [];
+  for (const [path, blocks] of Object.entries(parsed)) {
+    const file = relativize(path, repoRoot);
+    if (!Array.isArray(blocks)) { errors.push(`radon could not parse ${file}: ${blocks?.error ?? "unknown error"}`); continue; }
+    const seen = new Set();
+    const add = (block, name) => {
+      if (seen.has(block.lineno)) return;
+      seen.add(block.lineno);
+      rows.push({ file, name, line: block.lineno, ccn: block.complexity, cognitive: null, nloc: null, params: null, nesting: null });
+    };
+    for (const block of blocks) {
+      if (block.type === "function") add(block, block.name);
+      if (block.type === "method") add(block, `${block.classname}.${block.name}`);
+      for (const method of block.type === "class" ? block.methods ?? [] : []) add(method, `${method.classname ?? block.name}.${method.name}`);
+    }
+  }
+  return { rows, errors };
+}
+
+export const radon = {
+  normalize(runs, ctx) {
+    const stdout = (runs[0]?.stdout ?? "").trim() || "{}";
+    let parsed;
+    try { parsed = JSON.parse(stdout); } catch { parsed = null; }
+    if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed))
+      return { ok: false, candidates: [], note: `radon output is not JSON: ${firstLine(stdout)}` };
+    const { rows, errors } = radonRows(parsed, ctx.repoRoot);
+    return complexityResult(rows, ctx, { notes: [...errors, "radon measures CCN only; cognitive, nesting, params and nloc not measured"] });
+  },
+};
+
+export const ADAPTERS = { raw, knip, tsc, jscpd, lizard, radon };

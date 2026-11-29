@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.36.0 — 2026-11-29
+
+- feat(maintain): add complexity and duplication hygiene sweeps and triage report recall
+
+`/devcycle:maintain` gains three hygiene sweeps and a multi-sweep spine, and `triage-issues` now remembers its own reports.
+
+**Multi-sweep hygiene spine (#478, #510).** The hygiene pass loops over every sweep `references/hygiene-sweeps.json` registers instead of hard-wiring dead code, so a new sweep is a registry entry plus a scanner or tool rather than a second spine. `scripts/hygiene-sweep.mjs` `run` covers every registered sweep in one pass, tags each candidate, row and cluster with its sweep, and writes one section, one set of `sweep-count` rows, one ratchet and one blame budget per sweep. The dead-code sweep behaves as before.
+
+**Complexity sweep (#481, #511).** A measured `complexity` sweep reports cyclomatic complexity, nesting, parameter count and function and file length through lizard (and radon where it applies), compared against the repo's own linter thresholds, else the stack linter's documented default. Hotspots rank by complexity times churn; oversize generated files are read by header, and a stack with no complexity tool is reported as `not measured`. `scripts/generated-paths.mjs` now owns the generated, vendored and fixture path rule.
+
+**Duplication sweep (#478, #513).** A single-source-of-truth sweep finds same-body function clones, repeated constants and repeated env-var reads with deterministic scanners, with `jscpd` registered as an optional adapter. A semantic signature index lets one judgment dispatch decide which clusters are real, every hygiene sweep is now judged in a single dispatch (ceiling 9 to 10, recorded in `docs/decisions/README.md`), and a language no scanner read is reported as unscanned, never clean.
+
+**Triage recall (#509, #514).** `triage-issues` finds the last saved report from any checkout of the repo, adds a `show` verb that prints a cluster or its kickoff text, writes a version 2 data block, carries each issue's rank and each cluster's id across reruns so a delta compares like with like, scans the comparison base for fixes that already landed, and says in the report header when the checkout is behind `origin`. `issue-intake` carries each issue's `updatedAt` through. Version 1 reports still read.
+
 ## 0.35.1 — 2026-11-27
 
 - fix: repair the Canary report, blast-radius gate reach and fast-tier planning prices

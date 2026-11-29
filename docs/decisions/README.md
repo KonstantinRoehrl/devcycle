@@ -5,6 +5,239 @@ reversal have somewhere to point. Newest first. Each entry: the decision, why, a
 supersedes. Historical documents (the dry-run report, platform notes, the founding spec)
 are evidence of their moment — they get a forward pointer here, never a rewrite.
 
+## 2026-11-29 — the triage playbook creates its scratch directory and resolves the previous report before carry (#509)
+
+**Decision:** the Fetch command runs `mkdir -p` on the day's scratch directory before its redirect, and the run
+resolves `previous` once, ahead of § Carry, so § Roadmap cross-check and § Delta reuse its fields instead of
+running the verb again.
+
+**Why:** the shell opens the redirect before the intake script creates the directory, so the first run of a day
+failed with "No such file or directory"; and § Carry passed `--previous <previous>` before any step had
+produced it. The playbook's closure grows by the measured bytes of the `mkdir` and the one resolving sentence,
+net of the two sentences it replaces. The surface total does not move.
+
+**Supersedes:** the previous entry's figure for `playbooks/triaging-issues.md`.
+
+**Budgets:** the prose edit moved this figure (old to new), the measured value:
+
+```text
+playbooks/triaging-issues.md 26072 -> 26244
+```
+
+and the fixture now reads:
+
+```text
+budget: context-budget.json playbooks/triaging-issues.md 26244
+```
+
+## 2026-11-28 — triage reruns carry ranks and cluster ids forward and scan every issue for landed fixes (#509)
+
+**Decision:** a triage rerun starts from `carry`'s draft of the previous report: an unchanged issue keeps its
+rank and fragments, a new or changed one is re-decomposed, re-verified and re-ranked, every issue is scanned
+for a commit on the base that cites it, and cluster ids stay stable (new ones come from `nextCluster`, none is
+reused or renumbered).
+
+**Why:** a rerun that re-read, re-verified and re-ranked the whole backlog cost as much as a first run and made
+the delta's Re-ranked list noise. Carrying what did not change forward makes the delta a real change list and
+the rerun a fraction of the cost. The triage playbook's closure grows by the measured bytes of the new § Carry
+and the reshaped sections, and the closure of `playbooks/maintaining-the-repo.md` by the 236 bytes of the one
+extended `references/issue-folding.md` bullet it shares.
+
+**Supersedes:** the previous entry's figures for `playbooks/triaging-issues.md`, `playbooks/maintaining-the-repo.md`
+and the runtime surface.
+
+**Budgets:** the prose and docs edits moved these figures (old to new), each the measured value:
+
+```text
+playbooks/triaging-issues.md 23821 -> 26072
+playbooks/maintaining-the-repo.md 96789 -> 97025
+surfaceTotal (surface-budget.json) 7835 -> 7839
+```
+
+and the fixtures now read:
+
+```text
+budget: context-budget.json playbooks/triaging-issues.md 26072
+budget: context-budget.json playbooks/maintaining-the-repo.md 97025
+budget: surface-budget.json surfaceTotal 7839
+```
+
+## 2026-11-28 — the triager recalls its reports from any worktree and verifies on the base (#509)
+
+**Decision:** the triager answers a lookup (`show`, with `--kickoff` for a ready `/devcycle:cycle` line)
+against its last report from any worktree of the repo, writing nothing and making at most one `gh` call.
+A run starts with `git fetch`, verifies on a detached worktree at the comparison base instead of the
+user's checkout, states in the report header how far the checkout is behind that base, and writes a version 2
+data block that stores every fragment with its verdict and the base sha it was verified at.
+
+**Supersedes:** the triager's earlier rule of verifying on the user's current branch, and the previous entry's
+figures for the playbook closure of `playbooks/maintaining-the-repo.md` and the runtime surface.
+
+**Why:** a report verified on whichever branch happened to be checked out went stale silently, and a question
+about it needed a fresh run or a hand-read of the file. The playbook closure of `maintaining-the-repo.md`
+moves by the 41 bytes of the one reworded `references/issue-folding.md` bullet it shares.
+
+**Budgets:** the prose and docs edits moved these figures (old to new), each the measured value:
+
+```text
+playbooks/triaging-issues.md 21510 -> 23821
+skills/triage-issues/SKILL.md 1392 -> 1521
+playbooks/maintaining-the-repo.md 96748 -> 96789
+surfaceTotal (surface-budget.json) 7829 -> 7835
+```
+
+and the fixtures now read:
+
+```text
+budget: context-budget.json playbooks/triaging-issues.md 23821
+budget: context-budget.json skills/triage-issues/SKILL.md 1521
+budget: context-budget.json playbooks/maintaining-the-repo.md 96789
+budget: surface-budget.json surfaceTotal 7835
+```
+
+## 2026-11-28 — the duplication sweep's exclusions, scanner coverage and clearing rules are stated (#478)
+
+**Decision:** `references/hygiene-sweeps.md` now states that the shared jscpd `--ignore` list excludes
+tests, docs and test-named files for both jscpd and the four heuristic scanners, so they are out of scope
+for duplication detection and the coverage statement names the globs with a file count. It also states that
+`duplicate-constants` reads only declaring extensions, that a tool answering for a kind keeps it complete
+whatever its scanner leaves unread, that a partial row's kinds stay unresolved until its languages are
+covered or excluded, and that clearing one instance of a cluster clears all of them.
+
+**Supersedes:** the previous entry's omission of the shared exclusion list, and its figures for the
+playbook closure and the runtime surface.
+
+**Why:** the round-1 fix widened what duplication detection never sees without saying so, and a coverage
+note that implies a complete kind where a scanner leaves languages unread misleads the reader.
+
+**Budgets:** the prose edits moved these figures (old to new), each the measured value. The three duplication
+entries chain from the complexity entry's figures, since #481 landed first; the last figure is measured on the
+merged tree, so it also carries the two sweeps' shared doc edits:
+
+```text
+playbooks/maintaining-the-repo.md 95657 -> 96748
+surfaceTotal (surface-budget.json) 7820 -> 7829
+```
+
+and the fixtures now read:
+
+```text
+budget: context-budget.json playbooks/maintaining-the-repo.md 96748
+budget: surface-budget.json surfaceTotal 7829
+```
+
+## 2026-11-28 — the duplication sweep's coverage, floors and verification rules are documented (#478)
+
+**Decision:** `references/hygiene-sweeps.md` now states the heuristic-gap coverage line, the shared
+`--ignore` exclusion, the separate floors for restated literals, the length-unit values, the candidate id
+suffix, the `--ref` store flag and the coincidental-equality rule in § Verification. The playbook's
+Judge-the-sweep bullet now cites § Judgment instead of restating it.
+
+**Supersedes:** the next entry's figures for the playbook closure and the runtime surface.
+
+**Why:** a coverage statement that reads complete for files no scanner reads, and a verification that
+cannot clear a coincidental match, are the failures the sweep exists to prevent, and a behaviour with no
+owner in the method prose drifts.
+
+**Budgets:** the prose edits moved these figures (old to new):
+
+```text
+playbooks/maintaining-the-repo.md 93281 -> 95657
+surfaceTotal (surface-budget.json) 7794 -> 7820
+```
+
+and the fixtures now read:
+
+```text
+budget: context-budget.json playbooks/maintaining-the-repo.md 95657
+budget: surface-budget.json surfaceTotal 7820
+```
+
+## 2026-11-28 — maintain judges its hygiene sweeps in a tenth dispatch (#478)
+
+**Decision:** the pass ceiling rises from 9 to 10 total LLM dispatches, the tenth being one read-only
+judgment dispatch per pass over `judgment-inputs.json`.
+
+**Supersedes:** the 2026-11-22 ninth-dispatch entry's statement that no later sweep raises the ceiling.
+
+**Why:** semantic duplicates and comment judgments produce or clear candidates by reading code, and
+folding them into the verification budget would starve dead-code verification on a real repo. Every
+later sweep shares these two dispatches, so this is the last raise the sweep family needs.
+
+**Budgets:** the playbook step, the judgment and duplication method prose and the docs moved these
+figures (old to new):
+
+```text
+playbooks/maintaining-the-repo.md 88616 -> 93281
+surfaceTotal (surface-budget.json) 7733 -> 7794
+```
+
+and the fixtures now read:
+
+```text
+budget: context-budget.json playbooks/maintaining-the-repo.md 93281
+budget: surface-budget.json surfaceTotal 7794
+```
+
+## 2026-11-28 — Complexity replaces bloat as a quality criterion and joins the hygiene sweeps (#481)
+
+**Decision:** `references/quality-criteria.md`'s **bloat** bullet becomes **complexity**: a function or
+file harder to change than its job needs, measured against the repo's linter config, else the stack
+linter's documented default, with no number in the criterion. `references/hygiene-sweeps.md` gains a
+`## Complexity` method (lizard, radon as the Python fallback, the complexity × churn rank, hot versus
+watch, thresholds read from linter config) and its report, store and coverage sections gain the
+`watch` route, evidence lines, coverage notes and the thorough-only `--history` re-rank. The
+maintain playbook has the coordinator save the history inspector's churn table as `history.json` and
+pass it to `finalize --history`; the lenses get the hotspots as tooling facts and keep only the
+"needless layers, options or generality" judgment.
+
+**Why:** the measured half of bloat is deterministic and a tool states it exactly; spending a lens
+on it re-derives a tooling fact. The judgment half stays with the lenses.
+
+**Budgets:** the prose edits moved these figures (old to new):
+
+```text
+playbooks/maintaining-the-repo.md 84269 -> 88616
+playbooks/planning-waves.md 74754 -> 75152
+playbooks/reviewing-code.md 109467 -> 109865
+surfaceTotal (surface-budget.json) 7675 -> 7733
+```
+
+and the fixtures now read:
+
+```text
+budget: context-budget.json playbooks/maintaining-the-repo.md 88616
+budget: context-budget.json playbooks/planning-waves.md 75152
+budget: context-budget.json playbooks/reviewing-code.md 109865
+budget: surface-budget.json surfaceTotal 7733
+```
+
+## 2026-11-28 — maintain's hygiene sweep runs every registered sweep in one pass (#478)
+
+**Decision:** `hygiene-sweep.mjs run` covers every sweep `references/hygiene-sweeps.json` registers in
+one run, and `finalize` writes one `section-<sweep>.md`, one set of `sweep-count` rows, one ratchet
+and one blame budget per sweep. The kind lists stay a union, so `apply-pass` is unchanged.
+Verification lists clusters round-robin across sweeps, each in blast-radius order. Step 4's coverage
+rule now names every pre-pass source that did not run and every area or kind a source that did run
+left unchecked.
+
+**Why:** a later sweep, #481's among them, adds registry entries and a scanner or tool, never a second
+spine.
+
+**Budgets:** the prose edits moved these figures (old to new):
+
+```text
+playbooks/maintaining-the-repo.md 82709 -> 84269
+surfaceTotal (surface-budget.json) 7662 -> 7675
+```
+
+and the fixtures now read:
+
+```text
+budget: context-budget.json playbooks/maintaining-the-repo.md 84269
+budget: surface-budget.json surfaceTotal 7675
+```
+
 ## 2026-11-27 — The plan gate's repo rules come from the repo, and two blast-radius relations are notes (#505)
 
 **Decision:** the `gateRules` leg reads the target repo's `tests/fixtures/gate-rules.json`. devcycle's

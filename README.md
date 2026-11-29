@@ -81,8 +81,9 @@ what Claude files and what it replies look the same on the PR.
 
 The two skills work in whichever repo you are in: `write-issue` drafts a verified, screened issue
 in the repo it belongs to and files it only on your confirmation, and `triage-issues` turns a
-repo's open backlog into a ranked, clustered report without ever acting on GitHub. `triage-issues`
-shares `/devcycle:maintain`'s issue-folding pipeline; `write-issue` checks its claims against the code.
+repo's open backlog into a ranked, clustered report, verified on the up-to-date base, without ever
+acting on GitHub (a rerun, via `carry`, keeps unchanged issues' ranks and cluster ids and scans every issue for a landed fix); it also answers lookups (`show`) against its last report from any worktree of the
+repo. `triage-issues` shares `/devcycle:maintain`'s issue-folding pipeline; `write-issue` checks its claims against the code.
 
 - [Install](#install)
 - [Use](#use)
@@ -254,11 +255,17 @@ plugin ships. Start there.
   run starts — by content hash, via `scripts/tree-hash.mjs` — and the finish stage fails when an
   expected deliverable is absent from the branch or the installed copy was written to during the
   run. It is inert in every other repo.
-- `/devcycle:maintain`'s hygiene sweep: `scripts/hygiene-sweep.mjs` runs the tools pinned in
-  `references/hygiene-sweeps.json` and the built-in scanners into `.devcycle/maintain/`, fetching a
-  pinned tool through `npx` when the repo has none, and one verification dispatch confirms each
-  candidate before it ranks. A tool that can run repo code runs only on that pass's consent. The
-  plugin-only checks run only in devcycle's own source (`self-dev-check.mjs --is-source`).
+- `/devcycle:maintain`'s hygiene sweep: `scripts/hygiene-sweep.mjs` runs every sweep
+  `references/hygiene-sweeps.json` names in one pass, its pinned tools and the built-in scanners, into
+  `.devcycle/maintain/`, fetching a
+  pinned tool through `npx` when the repo has none, one verification dispatch confirms each
+  candidate before it ranks, and one judgment dispatch reviews the judgment-routed kinds. The dead-code
+  and duplication sweeps ship in it; its coverage statement names, per scanner, the source files that scanner does not read, and `run --ref` reads the findings store for the judgment at that ref. A tool that can run repo code runs only on that pass's consent. Beside
+  them, the complexity sweep measures every function with lizard (radon as its Python
+  fallback) against the repo's own linter thresholds and ranks files by complexity × churn; a
+  complex but stable file goes on a watch list rather than being verified, and at `thorough` the
+  history inspector's churn table (`finalize --history`) re-ranks the hotspots and raises those with
+  fix commits. The plugin-only checks run only in devcycle's own source (`self-dev-check.mjs --is-source`).
 - The evidence-and-verification contract's gates: planning runs `scripts/plan-check.mjs` in its
   self-review — one fail-closed gate over ten legs, including the gate-rules and
   authored-claims checks, which also runs on each drafted task and on the plan assembled from them — and `/devcycle:cycle` runs
