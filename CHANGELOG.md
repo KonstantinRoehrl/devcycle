@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.37.0 — 2026-11-29
+
+- feat(drive): approved escalations above the session's model and a release runbook
+
+An unattended run can now be told once which tasks may run on a stronger model than the session's own, and the repo gains a maintainer release runbook that stops a release from losing a fixed issue.
+
+**Approved escalations in unattended runs (#516, #518).** Every dispatch in an unattended run used to be capped at the model of the session that opted in, so running on Sonnet while letting a few large tasks use Opus meant switching the whole session or hand-editing `model=` on the `drive:` row. Execution start now predicts which of the plan's tasks would escalate above the session's model and asks one question naming each task, the model it would get and the routing predicate that fired; you approve all, some or none. The answer is recorded as an `escalate=` token on the `drive:` row and a ledger `user-decision` line, so the driver, every driven session and every later `/devcycle:continue` honour it without asking again. `model=` stays the session's own model from `depth-probe.mjs --json`, an approved task's implementer and reviewer escalate only when their own signals escalate them, every other dispatch stays capped with the clamp logged, and a token naming a family that does not rank above the session's grants nothing. The progress band, the driver log and the run's end name approved and capped escalations. The exemption is applied in `scripts/model-policy.mjs` where the ceiling already is, and `references/drive.md`, `references/model-routing.md` and the unattended playbook are updated together.
+
+**Release runbook and scope report (#517).** A repo-local `release` skill (`.claude/skills/release/SKILL.md`) gives the maintainer the dev-to-main release flow in order, plus the issue and roadmap bookkeeping to do after a merge. `scripts/release-scope.mjs` is a read-only report of the PRs a release carries and the issues each closes or refs; with `--version` and `--release-pr` it exits 1 when a closing keyword is missing from the release PR's body. It reads the fetched `origin/dev`, so the answer does not depend on the checkout it runs from. `scripts/release-closing-refs.mjs` now finds each PR through the pull request GitHub associates with each commit, with the subject's trailing `(#n)` only as a fallback, which fixes the release PR that left a fixed issue out of its `Closes` list. The skill is tracked past the gitignore and held to a `validate.mjs` check and a line ceiling.
+
 ## 0.36.0 — 2026-11-29
 
 - feat(maintain): add complexity and duplication hygiene sweeps and triage report recall

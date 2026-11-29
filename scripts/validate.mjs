@@ -1468,6 +1468,45 @@ if (import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
     }
   }
 
+  // 34. The tracked repo-local skills are the ids .gitignore re-includes under .claude/skills/ — the
+  //     same file that decides what is tracked — so a contributor's untracked local skills never fail
+  //     here. They are maintainer runbooks for this repository, not plugin skills: deliberately not
+  //     check 7, whose one-playbook pointer shape does not fit a self-contained runbook.
+  const gitignorePath = join(root, ".gitignore");
+  const repoSkillIds = existsSync(gitignorePath)
+    ? [...readFileSync(gitignorePath, "utf8").matchAll(/^!\.claude\/skills\/([a-z0-9-]+)\/$/gm)].map((m) => m[1])
+    : [];
+  if (repoSkillIds.length && budgetsParsed && !Number.isInteger(budgets.repoSkillMax))
+    fail(`${BUDGET_PATH}: repoSkillMax must be an integer, got ${JSON.stringify(budgets.repoSkillMax)}`);
+  for (const id of repoSkillIds) {
+    const dirRel = `.claude/skills/${id}`;
+    const dir = join(root, dirRel);
+    if (!existsSync(dir)) {
+      fail(`${dirRel}: .gitignore re-includes it but the directory does not exist`);
+      continue;
+    }
+    for (const entry of readdirSync(dir))
+      if (entry !== "SKILL.md") fail(`${dirRel}/${entry}: a repo-local skill directory holds only SKILL.md`);
+    const skillFile = join(dir, "SKILL.md");
+    if (!existsSync(skillFile)) {
+      fail(`${dirRel}/: holds no SKILL.md`);
+      continue;
+    }
+    const skillRel = `${dirRel}/SKILL.md`;
+    const fm = frontmatter(skillFile) ?? {};
+    const keys = Object.keys(fm).sort();
+    if (keys.join(",") !== "description,name")
+      fail(`${skillRel}: frontmatter carries exactly name and description, got ${keys.join(", ") || "none"}`);
+    else if (fm.name !== id) fail(`${skillRel}: frontmatter name "${fm.name}" must equal the directory id "${id}"`);
+    const n = lines(skillFile);
+    if (budgetsParsed && Number.isInteger(budgets.repoSkillMax) && n > budgets.repoSkillMax)
+      fail(`${skillRel}: ${n} lines > ${budgets.repoSkillMax} (baseline ${BUDGET_PATH}) — raise the baseline in this same commit if the growth is intended`);
+    const namedPaths = readFileSync(skillFile, "utf8").matchAll(/\b((?:scripts|references|playbooks)\/[A-Za-z0-9._-]+\.(?:mjs|md))\b/g);
+    const named = new Set([...namedPaths].map((m) => m[1]));
+    for (const path of named)
+      if (!existsSync(join(root, path))) fail(`${skillRel}: names ${path}, which does not exist`);
+  }
+
   // L17: the all-hops closure follows the playbook and command hops check 15 deliberately does not gate.
   // Reported beside the gated figure so the hops stay visible without collapsing every budget
   // into one number.

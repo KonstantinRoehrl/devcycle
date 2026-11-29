@@ -41,8 +41,12 @@ const rejectionsOf = (entries) => entries.filter((e) =>
 // verbatim. A driven dispatch names the ceiling after `session:`. Released plugins up to 0.34.0 write the
 // prefix twice ("model model fast…"), so every leading "model " is stripped, and any form that is not a
 // routing decision reads as null: the band then draws no routing. Each form carries its documented
-// label template, which docs/playbooks/executing-waves/unattended.md lists and a test keeps equal.
+// label template, which docs/playbooks/executing-waves/unattended.md lists and a test keeps equal. An
+// approved escalation names its model after `escalated:`, and a capped note can close any form, so both
+// are matched first.
 export const ROUTING_FORMS = Object.freeze([
+  [/^\S+ \(.*, capped: (\S+) not approved\)$/, (m) => `capped ${m[1]}`, "capped <family>"],
+  [/^escalated:\S+ \(auto: approved escalation on (.+)\)$/, (m) => `approved ${m[1]}`, "approved <signals>"],
   [/^fast(?::\S+)? \(auto\b.*\)$/, () => "fast", "fast"],
   [/^session(?::\S+)? \(auto: escalated on (.+)\)$/, (m) => `esc ${m[1]}`, "esc <signals>"],
   [/^session(?::\S+)? \(auto(?:: no file list)?\)$/, () => "session", "session"],

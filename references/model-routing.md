@@ -105,7 +105,7 @@ as an explicit override. Where nothing qualifies — an
 id or an orchestrator the table cannot rank, or a pool whose every rung sits above
 the orchestrator — resolution dispatches with no model override at all, the one
 form that cannot exceed the orchestrator by construction. A clamp is logged, never
-silent.
+silent. One exception, in a driven run only: a task the user allowed a stronger model at the start (`references/drive.md` § The start path, the row's `escalate=` token) escalates to that family, one above the ceiling, instead of to the ceiling. Only its escalations move, its implementer's and its task reviewer's, each on its own signals; its other dispatches, every other task and the fast tier stay where the ceiling puts them, and `model=` is never changed.
 
 **Resolving a configured knob.** `scripts/task-dispatch.mjs` resolves `implementerModel` and
 `taskReviewerModel` per dispatch. The branch review and the on-device walkthrough are not dispatched
@@ -127,7 +127,7 @@ In a driven run a session-tier outcome names the ceiling, as in
 `outcome=model session:<ceiling id> (auto: escalated on files=9)`. An escalation whose session
 and fast tiers share a family records
 `outcome=model fast:<id> (auto: session tier is the fast tier; signals files=9)`, never an
-escalation. The coordinator's start records `model <id> (coordinator: fast tier under <ceiling id>)`
+escalation. An allowed escalation records `outcome=model escalated:<id> (auto: approved escalation on files=9)`. Under an `escalate=` token for the current plan, a driven dispatch the approval did not cover, which would have gone higher, keeps its form and gains `, capped: <family> not approved` before the closing parenthesis, as in `outcome=model fast:<id> (auto: session tier is the fast tier; signals files=9, capped: opus not approved)`. The coordinator's start records `model <id> (coordinator: fast tier under <ceiling id>)`
 or `model <id> (coordinator: ceiling)`. A pooled
 pick records `outcome=model <id> (pooled: rung <n>/<len>)`, gaining
 `, clamped from <requested-id>` when the ceiling moved it; a clamped pin records

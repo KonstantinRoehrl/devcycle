@@ -5,6 +5,59 @@ reversal have somewhere to point. Newest first. Each entry: the decision, why, a
 supersedes. Historical documents (the dry-run report, platform notes, the founding spec)
 are evidence of their moment — they get a forward pointer here, never a rewrite.
 
+## 2026-11-29 — An approved task may escalate above an unattended run's ceiling (#516)
+
+**Decision:** before an unattended run starts, one question asks which of the plan's large tasks
+may escalate one model family above the session's; the answer is the `drive:` row's `escalate=`
+token, tied to the plan's hash. A listed task's escalated dispatches run on that family; its
+other dispatches, every other task and the fast tier stay under the ceiling, and `model=` stays the
+session's own model. `references/model-tiers.json` ranks `fable` above `opus`, so an Opus session's
+approved escalation lands on Fable and a Fable session's coordinator now runs on the fast tier.
+
+**Why:** switching the whole session to a stronger model to let a few tasks use it clears the
+prompt cache and puts that model on a coordinator that only watches, and hand-writing `model=`
+forges the ceiling. The approval is read where the ceiling is (`ceilingFrom`) and is one more
+input to `resolveRole` (approach A); a flag that skips the clamp (B) never reaches the default
+`auto` knobs, where an escalation resolves to the session tier, which is the ceiling. The capped
+list rides on `drive-watch.mjs`'s report rather than `classifyDrive`, whose result is embedded
+whole elsewhere and never reads the ledger.
+
+**Supersedes:** nothing; it narrows the ceiling of 2026-11-26 — One model-selection policy owns
+every role's model, for allowed tasks in a driven run only.
+
+**Budgets:** the runtime surface and the closures that hold the escalation question grew:
+
+```text
+budget: surface-budget.json surfaceTotal 7857
+budget: context-budget.json commands/continue.md 83980
+budget: context-budget.json playbooks/executing-waves.md 127949
+budget: context-budget.json playbooks/maintaining-the-repo.md 97912
+budget: context-budget.json playbooks/receiving-review.md 134066
+budget: context-budget.json playbooks/reviewing-code.md 110752
+budget: context-budget.json playbooks/reviewing-the-branch.md 66366
+budget: context-budget.json playbooks/sweeping-mechanical-changes.md 104363
+budget: context-budget.json playbooks/taking-the-fast-path.md 59057
+budget: context-budget.json references/model-routing.md 13941
+```
+
+## 2026-11-29 — repo-local skills are a second, tracked class beside skills/
+
+**Decision:** this repo tracks one skill of its own, `.claude/skills/release/`, which is a maintainer runbook for
+this repository, is not part of the plugin's `skills/` payload, is held to `scripts/validate.mjs` check 34 and the
+new `repoSkillMax` line ceiling, and is re-included in `.gitignore` one id at a time.
+
+**Why:** the release flow was re-derived each time and one closing-list step failed silently in v0.36.0, so the
+runbook is tracked and gated so it cannot rot unnoticed, while check 7's one-playbook shape does not fit a
+self-contained runbook.
+
+**Supersedes:** nothing.
+
+**Budgets:** the new ceiling is the committed skill's measured line count:
+
+```text
+budget: surface-budget.json repoSkillMax 70
+```
+
 ## 2026-11-29 — the triage playbook creates its scratch directory and resolves the previous report before carry (#509)
 
 **Decision:** the Fetch command runs `mkdir -p` on the day's scratch directory before its redirect, and the run

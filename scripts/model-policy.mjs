@@ -3,7 +3,9 @@
 // escalate one, and the audit string every resolution records. references/model-policy.json holds
 // the data; this file resolves it. scripts/model-pool.mjs keeps the knob arithmetic (pin, pool,
 // ladder, ceiling) and is called here for a set `*Model` knob; references/model-routing.md states
-// the policy in prose for the reader.
+// the policy in prose for the reader. It also owns the `escalate=` token a driven run's drive row
+// can carry (what the user approved above the session's model) and the capped note a refused
+// escalation records.
 //
 // `model: null` is the session tier's interactive form: dispatch with no override and inherit the
 // orchestrator. A driven run names the ceiling instead, because there the implicit inherit is not
@@ -15,6 +17,7 @@ import { parseFlags, requireValue } from "./cli-flags.mjs";
 import { isMain } from "./is-main.mjs";
 import { sectionText } from "./md-sections.mjs";
 import { loadTable, parsePool, rank, resolveModel } from "./model-pool.mjs";
+import { sha256Hex } from "./plan-assemble.mjs";
 import { PRICING, compareSegments, parseModelId } from "./pricing.mjs";
 
 export const POLICY_PATH = fileURLToPath(new URL("../references/model-policy.json", import.meta.url));
@@ -36,31 +39,88 @@ export function dispatchAlias(id) {
   return DISPATCH_ALIASES.find((alias) => lower.includes(alias)) ?? null;
 }
 
-export function fastTierId(ceiling, { table = loadTable(), pricing = PRICING } = {}) {
-  const ceilingRank = rank(ceiling, table);
-  if (ceilingRank === null) return null;
-  const { fastFamily } = loadPolicy();
-  if (ceilingRank < rank(fastFamily, table)) return ceiling;
+export function newestPricedId(family, { pricing = PRICING } = {}) {
   let best = null;
   for (const id of Object.keys(pricing.models)) {
     const parsed = parseModelId(id);
-    if (parsed?.family !== fastFamily) continue;
+    if (parsed?.family !== family) continue;
     if (!best || compareSegments(parsed.version, best.version) > 0) best = { id, version: parsed.version };
   }
   return best?.id ?? null;
 }
 
-export function ceilingFrom({ driveRow = "", orchestrator, transcriptModel } = {}) {
+export function fastTierId(ceiling, { table = loadTable(), pricing = PRICING } = {}) {
+  const ceilingRank = rank(ceiling, table);
+  if (ceilingRank === null) return null;
+  const { fastFamily } = loadPolicy();
+  if (ceilingRank < rank(fastFamily, table)) return ceiling;
+  return newestPricedId(fastFamily, { pricing });
+}
+
+export const ESCALATE_HASH_LENGTH = 12;
+export const CAPPED_OUTCOME_RE = /, capped: (\S+) not approved\)$/;
+const ESCALATE_TOKEN_RE = /\bescalate=(?:none|([a-z]+):(\d+(?:,\d+)*))@([0-9a-f]+)(?=\s|$)/;
+
+export const escalationPlanHash = (planText) => sha256Hex(planText).slice(0, ESCALATE_HASH_LENGTH);
+
+export function parseEscalateToken(driveRow) {
+  const match = ESCALATE_TOKEN_RE.exec(driveRow ?? "");
+  if (!match) return null;
+  const [, family, tasks, planHash] = match;
+  return { family: family ?? null, tasks: tasks ? tasks.split(",") : [], planHash };
+}
+
+// The one family a user can be asked to approve: the next ranked one above the session's that can be
+// dispatched and priced. A knob whose last entry already ranks higher names the family instead.
+export function escalationTarget({ ceiling, knob, table = loadTable(), pricing = PRICING }) {
+  const ceilingRank = rank(ceiling, table);
+  if (ceilingRank === null) return null;
+  const pool = parsePool(knob);
+  const top = pool.entries.at(-1);
+  if (pool.kind !== "unset" && rank(top, table) > ceilingRank && dispatchAlias(top)) {
+    const { family } = table.find((e) => new RegExp(e.match, "i").test(top));
+    return { family, id: newestPricedId(family, { pricing }) ?? top };
+  }
+  const above = table.filter((e) => e.rank > ceilingRank).sort((a, b) => a.rank - b.rank);
+  for (const { family } of above) {
+    const id = newestPricedId(family, { pricing });
+    if (dispatchAlias(family) && id) return { family, id };
+  }
+  return null;
+}
+
+export function cappedOutcome(outcome, family) {
+  return outcome.replace(/\)$/, `, capped: ${family} not approved)`);
+}
+
+export function describeEscalation({ driveRow, planHash }) {
+  const token = parseEscalateToken(driveRow);
+  if (!token || token.planHash !== planHash) return "";
+  return token.family === null ? ", no escalation approved" : `, ${token.family} approved for tasks ${token.tasks.join(", ")}`;
+}
+
+export function ceilingFrom({ driveRow = "", orchestrator, transcriptModel, task, planHash, table = loadTable() } = {}) {
   const driven = /^auto\s/.test(driveRow) ? /\bmodel=(\S+)/.exec(driveRow) : null;
-  if (driven) return { ceiling: driven[1], driven: true };
-  if (orchestrator) return { ceiling: orchestrator, driven: false };
+  if (driven) return { ceiling: driven[1], driven: true, escalation: approvedEscalation({ driveRow, task, planHash, ceiling: driven[1], table }) };
+  if (orchestrator) return { ceiling: orchestrator, driven: false, escalation: null };
   let fromTranscript;
   try {
     fromTranscript = transcriptModel?.();
   } catch {
     fromTranscript = undefined;
   }
-  return { ceiling: fromTranscript || "unknown", driven: false };
+  return { ceiling: fromTranscript || "unknown", driven: false, escalation: null };
+}
+
+// A token grants an escalation only above the session's family; a session the table cannot rank has
+// no family to be above, and keeps the grant.
+function approvedEscalation({ driveRow, task, planHash, ceiling, table }) {
+  const token = parseEscalateToken(driveRow);
+  if (!token || token.planHash !== planHash || token.family === null || !token.tasks.includes(String(task))) return null;
+  const ceilingRank = rank(ceiling, table);
+  if (ceilingRank !== null && !(rank(token.family, table) > ceilingRank)) return null;
+  const id = newestPricedId(token.family);
+  return id ? { family: token.family, id } : null;
 }
 
 export function implementerSignals({ files = 0, deps = "none", stepsUnspecified = false, priorRejected = false } = {}, policy = loadPolicy()) {
@@ -81,7 +141,7 @@ export function reviewerSignals(stat, policy = loadPolicy()) {
   return signals;
 }
 
-export function resolveRole(role, { ceiling, driven = false, knob, facts = {}, policy = loadPolicy(), table = loadTable() }) {
+export function resolveRole(role, { ceiling, driven = false, knob, facts = {}, escalation = null, policy = loadPolicy(), table = loadTable() }) {
   if (!ROLES.includes(role)) throw new Error(`unknown role "${role}" — one of ${ROLES.join(", ")}`);
   const entry = policy.roles[role];
   const fast = fastTierId(ceiling, { table });
@@ -143,7 +203,8 @@ export function resolveRole(role, { ceiling, driven = false, knob, facts = {}, p
     const signalCount = role === "implementer" ? implementerSignals(facts, policy).length
       : role === "task-reviewer" ? reviewerSignals(facts.stat ?? null, policy)?.length ?? Infinity
         : Infinity;
-    const pooled = resolveModel({ value: knob, signalCount, orchestratorId: ceiling, table });
+    const lifted = escalation && Number.isFinite(signalCount) && signalCount > 0;
+    const pooled = resolveModel({ value: knob, signalCount, orchestratorId: lifted ? escalation.id : ceiling, table });
     return result(pooled.model ?? (driven ? ceiling : null), "knob", pooled.outcome);
   }
 
@@ -158,6 +219,8 @@ export function resolveRole(role, { ceiling, driven = false, knob, facts = {}, p
       : `lines=${facts.stat.lines}, files=${facts.stat.files}`;
     return result(fast, "fast", `model fast:${fast} (auto: ${basis})`);
   }
+  if (escalation)
+    return result(escalation.id, "escalated", `model escalated:${escalation.id} (auto: approved escalation on ${signals.join(", ")})`);
   if (sameTier)
     return result(fast, "fast", `model fast:${fast} (auto: session tier is the fast tier; signals ${signals.join(", ")})`);
   return sessionTier(`model session (auto: escalated on ${signals.join(", ")})`);

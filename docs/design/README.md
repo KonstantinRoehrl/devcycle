@@ -53,7 +53,9 @@ Verified mechanics this design relies on (checked against official docs 2026-07-
   helpers only (the 2026-11-22 decision superseding 2026-08-06 in part); orchestration prose still
   lives in `playbooks/`, loaded by path, and a skill's playbook may not use the state file or the
   stage machinery (`scripts/validate.mjs` check 7), so the `devcycle:` ids that resolve are its
-  commands, skills and agents (§3).
+  commands, skills and agents (§3). A repo-local skill under `.claude/skills/`, such as
+  [`release`](../../.claude/skills/release/SKILL.md), is a second, tracked class: it is not shipped
+  and is not held to check 7's one-playbook shape.
 
 ---
 

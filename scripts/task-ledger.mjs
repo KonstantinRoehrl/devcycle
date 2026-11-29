@@ -75,14 +75,18 @@ export function taskFiles(ledgerPath, task) {
   return text === null ? null : (taskFileMap(text).get(Number(task)) ?? null);
 }
 
-// A task's **Dependencies:** value through the ledger's plan: its first line, cut at the first `(`
-// that opens a reason. Null when there is no plan to read or the task declares none.
-export function taskDependencyLine(ledgerPath, task) {
-  const text = taskPlanText(ledgerPath, task);
-  if (text === null) return null;
-  const block = taskBlocks(text).find((b) => b.num === Number(task));
+// A task's **Dependencies:** value in plan text: its first line, cut at the first `(` that opens a
+// reason. Null when the plan has no such task or the task declares none.
+export function planDependencyLine(planText, task) {
+  const block = taskBlocks(planText).find((b) => b.num === Number(task));
   const line = (block && fieldValue(block.text, "Dependencies"))?.split("\n")[0].split("(")[0].trim();
   return line || null;
+}
+
+// A task's **Dependencies:** value through the ledger's plan, or null when there is no plan to read.
+export function taskDependencyLine(ledgerPath, task) {
+  const text = taskPlanText(ledgerPath, task);
+  return text === null ? null : planDependencyLine(text, task);
 }
 
 export const MISSING_FINDINGS = "rejected (missing findings file)";
