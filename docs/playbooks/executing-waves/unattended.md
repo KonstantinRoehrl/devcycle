@@ -28,6 +28,16 @@ only decides whether a start is confirmed. Only your answer or the `unattended` 
 in; no agent opts in, answers a gate for you, or starts a driver outside
 `/devcycle:continue`.
 
+**A stronger model for large tasks.** No dispatch of an unattended run goes above the model you opted
+in on. When the plan holds tasks big enough that they would normally use a stronger model (many
+files, or work that depends on other tasks), the start asks one more question before the driver
+starts, under any `executionMode`: may those tasks run one model family up (Haiku to Sonnet, Sonnet
+to Opus, Opus to Fable) when they need it? Answer **Allow all**, **Allow none**, or name the tasks.
+The answer is kept on the `drive:` row with a fingerprint of the plan, so later sessions do not ask
+again, and a changed plan asks afresh. An allowed task's small dispatches run where they always
+did. A task you did not allow keeps the session's model, its ledger line says it was capped, and
+the end of the run names it.
+
 ## What /devcycle:continue does
 
 With a cycle opted in, every `/devcycle:continue` at execution start does one of these:
@@ -213,7 +223,7 @@ Your own terminal is not guarded. To work on something else meanwhile, use anoth
   turn. Its header names the driver session — the session whose `--wait` is live, which registers itself in `.devcycle/drive-watcher.json` — with its model, effort, context use (`ctx NN%`), the run's elapsed time and its tokens, or `no watcher` and the drive row's model when no live wait is registered; while a driven session runs, a `session <n>` row below it shows that session the same way, with its own elapsed time; a strip shows each wave's
   committed count (`✓` done, `●` current, `○` pending) and the total; one row per task of the
   current wave shows its step — pending, implementing, reviewing, fixing, committing or
-  needs-user, with the review round and any rejections — or `✓ committed`. A running task's row adds the model its dispatch runs on, its effort and `ctx`, the routing outcome that picked the model (`fast`, `esc <signals>`, `session`, `ceiling`, `pinned`, `pinned, clamped`, `pool <n>/<len>` or `pool <n>/<len> + clamped`), its elapsed time, tool count and tokens; on a narrow terminal a row drops its tokens, then its `ctx`, before it cuts its step, round or rejection warning, and a band taller than the prompt area allows folds the wave's committed and pending rows into one; a quiet one shows `? … silent <m>` and one that ended without its output
+  needs-user, with the review round and any rejections — or `✓ committed`. A running task's row adds the model its dispatch runs on, its effort and `ctx`, the routing outcome that picked the model (`fast`, `esc <signals>`, `approved <signals>` for a task you allowed a stronger model, `capped <family>` for one that would have used a family you did not allow, `session`, `ceiling`, `pinned`, `pinned, clamped`, `pool <n>/<len>` or `pool <n>/<len> + clamped`), its elapsed time, tool count and tokens; on a narrow terminal a row drops its tokens, then its `ctx`, before it cuts its step, round or rejection warning, and a band taller than the prompt area allows folds the wave's committed and pending rows into one; a quiet one shows `? … silent <m>` and one that ended without its output
   `↻ … ended before reporting — redispatching`, both in warning. A driven dispatch that names the
   cycle's ceiling reads with the same routing labels. A wait shows `⏸ <what> — resumes <time>`, a stop for you
   `✖ stopped for you — <detail>`, and the end `✓ run complete` or `✖ run ended: <outcome>`, each
