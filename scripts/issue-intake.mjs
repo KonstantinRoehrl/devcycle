@@ -74,7 +74,7 @@ export function intake({
   let raw;
   try {
     raw = ghRunner(["issue", "list", "--repo", repo, "--state", "open",
-      "--limit", String(total), "--json", "number,title,body,url"]);
+      "--limit", String(total), "--json", "number,title,body,url,updatedAt"]);
   } catch (err) {
     return { ...empty, reason: String(err?.message ?? err) };
   }
@@ -94,7 +94,7 @@ export function intake({
       excludedCulprit.push({ number: it.number, title: it.title });
       continue;
     }
-    kept.push({ number: it.number, title: it.title, url: it.url, body: it.body ?? "", tracked });
+    kept.push({ number: it.number, title: it.title, url: it.url, body: it.body ?? "", updatedAt: it.updatedAt ?? null, tracked });
   }
 
   // Redact kept title AND body via a scratch working copy under .devcycle/ run scratch (never
