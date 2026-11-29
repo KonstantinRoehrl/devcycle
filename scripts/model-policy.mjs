@@ -99,9 +99,9 @@ export function describeEscalation({ driveRow, planHash }) {
   return token.family === null ? ", no escalation approved" : `, ${token.family} approved for tasks ${token.tasks.join(", ")}`;
 }
 
-export function ceilingFrom({ driveRow = "", orchestrator, transcriptModel, task, planHash } = {}) {
+export function ceilingFrom({ driveRow = "", orchestrator, transcriptModel, task, planHash, table = loadTable() } = {}) {
   const driven = /^auto\s/.test(driveRow) ? /\bmodel=(\S+)/.exec(driveRow) : null;
-  if (driven) return { ceiling: driven[1], driven: true, escalation: approvedEscalation({ driveRow, task, planHash }) };
+  if (driven) return { ceiling: driven[1], driven: true, escalation: approvedEscalation({ driveRow, task, planHash, ceiling: driven[1], table }) };
   if (orchestrator) return { ceiling: orchestrator, driven: false, escalation: null };
   let fromTranscript;
   try {
@@ -112,9 +112,13 @@ export function ceilingFrom({ driveRow = "", orchestrator, transcriptModel, task
   return { ceiling: fromTranscript || "unknown", driven: false, escalation: null };
 }
 
-function approvedEscalation({ driveRow, task, planHash }) {
+// A token grants an escalation only above the session's family; a session the table cannot rank has
+// no family to be above, and keeps the grant.
+function approvedEscalation({ driveRow, task, planHash, ceiling, table }) {
   const token = parseEscalateToken(driveRow);
   if (!token || token.planHash !== planHash || token.family === null || !token.tasks.includes(String(task))) return null;
+  const ceilingRank = rank(ceiling, table);
+  if (ceilingRank !== null && !(rank(token.family, table) > ceilingRank)) return null;
   const id = newestPricedId(token.family);
   return id ? { family: token.family, id } : null;
 }

@@ -567,6 +567,14 @@ test("a driven dispatch the user did not approve is capped at the session's mode
   assert.equal(dispatch(quiet, implementer).out.modelOutcome, QUIET_SONNET);
 });
 
+test("both roles' capped notes name the family the implementer knob would have been asked about", () => {
+  const repo = approvedRepo({ files: SIX, token: (h) => `escalate=opus:3@${h}` });
+  appendFileSync(join(repo, ".devcycle/state.md"), `- knobs: implementerModel=${SONNET},claude-fable-5-2\n`);
+  writeInto(repo, "src/1.mjs", "x\n".repeat(401));
+  assert.match(dispatch(repo, implementer).out.modelOutcome, /, capped: fable not approved\)$/);
+  assert.match(dispatch(repo, reviewer).out.modelOutcome, /, capped: fable not approved\)$/);
+});
+
 test("an approval for another plan grants nothing and notes nothing", () => {
   const repo = approvedRepo({ files: SIX, token: () => "escalate=opus:5@ffffffffffff" });
   const r = dispatch(repo, implementer);

@@ -297,3 +297,13 @@ test("cappedTasks lists each task whose dispatch or review was capped, once and 
   ].join("\n") + "\n");
   assert.deepEqual(cappedTasks(statePath), ["3", "10"]);
 });
+
+test("cappedTasks counts a task capped only on its reviewer's round", () => {
+  const { root, statePath } = cycle();
+  writeFileSync(join(root, ".devcycle", "ledger.md"), [
+    "Plan: `docs/plan.md`", "",
+    "- [2026-11-29T10:00:00Z] task=7 event=dispatched outcome=model fast:claude-sonnet-5-5 (auto: files=1, deps=none, steps=specified) ref=.devcycle/briefs/7-implementer.md key=7/dispatched/0/0",
+    "- [2026-11-29T10:01:00Z] task=7 event=review-round outcome=model session:claude-sonnet-5-5 (auto: escalated on lines=401, capped: opus not approved) ref=.devcycle/briefs/7-reviewer-round-1.md key=7/review-round/1/0",
+  ].join("\n") + "\n");
+  assert.deepEqual(cappedTasks(statePath), ["7"]);
+});

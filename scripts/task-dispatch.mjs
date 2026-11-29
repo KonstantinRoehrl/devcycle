@@ -186,7 +186,9 @@ export function routeDispatch({ role, root, ledger, task, orchestrator, stepsUns
         priorRejected: taskEntries(ledger, task).some((e) => e.event === "review-verdict" && e.outcome.startsWith("rejected") && !isNoVerdict(e.outcome)),
       }
     : { stat: files.length ? diffStat(root, files) : null };
-  let knob = parseRecordedLine(fieldText(stateText, "knobs"))[loadPolicy().roles[policyRole].knob];
+  const recordedKnobs = parseRecordedLine(fieldText(stateText, "knobs"));
+  const { roles } = loadPolicy();
+  let knob = recordedKnobs[roles[policyRole].knob];
   if (requested) {
     const table = loadTable();
     const [requestedRank, limitRank] = [rank(requested, table), rank(escalation ? escalation.id : ceiling, table)];
@@ -197,14 +199,16 @@ export function routeDispatch({ role, root, ledger, task, orchestrator, stepsUns
     knob = requested;
   }
   const { model, dispatch, effort, outcome } = resolveRole(policyRole, { ceiling, driven, knob, facts, escalation });
-  return { model, dispatchModel: dispatch, effort, modelOutcome: cappedNote({ policyRole, ceiling, driven, knob, facts, escalation, token, planHash, model, outcome }) };
+  return { model, dispatchModel: dispatch, effort, modelOutcome: cappedNote({ policyRole, ceiling, driven, knob, facts, escalation, token, planHash, model, outcome, targetKnob: recordedKnobs[roles.implementer.knob] }) };
 }
 
 // An unlisted task's outcome says which family the approval would have lifted it to: asked of the policy
-// itself, so "would have gone higher" is its answer and no second routing rule exists here.
-function cappedNote({ policyRole, ceiling, driven, knob, facts, escalation, token, planHash, model, outcome }) {
+// itself, so "would have gone higher" is its answer and no second routing rule exists here. The family is
+// the one the user was asked about, which wave-setup derives from the implementer knob, so it is derived
+// from that knob for either role.
+function cappedNote({ policyRole, ceiling, driven, knob, facts, escalation, token, planHash, model, outcome, targetKnob }) {
   if (!driven || escalation || !token || token.planHash !== planHash) return outcome;
-  const target = escalationTarget({ ceiling, knob });
+  const target = escalationTarget({ ceiling, knob: targetKnob });
   if (!target) return outcome;
   const table = loadTable();
   const lifted = resolveRole(policyRole, { ceiling, driven, knob, facts, escalation: target });

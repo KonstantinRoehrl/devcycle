@@ -105,7 +105,7 @@ attaches or picks up the end.
    running subagents 10 minutes after a turn ends. The session resumes from the files
    under `.devcycle/`, runs the wave, emits its handoff and ends — ending a print-mode session is the
    clear. The coordinator is the policy's `coordinator` role under the `drive:` row's `model=`. On an
-   Opus-class ceiling that is the newest priced Sonnet, and on a Sonnet-class, Haiku-class or
+   Opus- or Fable-class ceiling that is the newest priced Sonnet, and on a Sonnet-class, Haiku-class or
    unrankable ceiling it is the ceiling itself. It is resolved at every start, never written to the
    row, and a coordinator the pre-flight refuses falls back to the ceiling. Why the coordinator takes
    the fast tier, and what it cost before, is measured in

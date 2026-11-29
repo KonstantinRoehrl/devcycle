@@ -280,6 +280,24 @@ test("ceilingFrom returns an escalation only for a listed task under a matching 
   assert.deepEqual(ceilingFrom({ driveRow: `manual chosen=x via=answer escalate=opus:3@${HASH}`, orchestrator: OPUS, planHash: HASH, task: "3" }), { ceiling: OPUS, driven: false, escalation: null });
 });
 
+test("ceilingFrom matches a listed task number exactly, never by prefix", () => {
+  const listed = { driveRow: row(`escalate=opus:3,10@${HASH}`), planHash: HASH };
+  assert.deepEqual(ceilingFrom({ ...listed, task: "3" }).escalation, OPUS_UP);
+  assert.deepEqual(ceilingFrom({ ...listed, task: "10" }).escalation, OPUS_UP);
+  for (const task of ["1", "03", "30", "100"]) assert.equal(ceilingFrom({ ...listed, task }).escalation, null, `task ${task}`);
+});
+
+test("ceilingFrom grants only a token family that ranks above the session's, whichever family above it", () => {
+  const granted = (family, driveRow = row(`escalate=${family}:3@${HASH}`)) => ceilingFrom({ driveRow, planHash: HASH, task: "3" }).escalation;
+  assert.equal(granted("haiku"), null, "below the session's family");
+  assert.equal(granted("sonnet"), null, "the session's own family");
+  assert.deepEqual(granted("opus"), OPUS_UP);
+  assert.deepEqual(granted("fable"), { family: "fable", id: FABLE }, "a pool knob can name a family more than one above");
+  assert.equal(granted("nova"), null, "a family the table cannot rank");
+  const unranked = `auto model=${UNRANKED} effort=high opted=2026-11-29T10:00:00Z via=answer escalate=opus:3@${HASH}`;
+  assert.deepEqual(granted("opus", unranked), OPUS_UP, "an unrankable session keeps the grant it always had");
+});
+
 test("an approved escalation lands on the approved family; a dispatch that does not escalate is unchanged", () => {
   const sonnetSession = { ceiling: SONNET, driven: true };
   assert.deepEqual(shape(role("implementer", { ...sonnetSession, facts: big, escalation: OPUS_UP })),
@@ -305,6 +323,21 @@ test("a set knob escalates under the approved family only when its signals fire"
   assert.deepEqual(calm, role("implementer", { ceiling: SONNET, driven: true, knob: pool, facts: quiet }));
   const capped = role("implementer", { ceiling: SONNET, driven: true, knob: pool, facts: big });
   assert.equal(capped.outcome, `model ${SONNET} (pooled: rung 2/2, clamped from ${OPUS})`);
+});
+
+test("an approved task whose dispatch does not escalate runs where it runs today, under a pin or a pool", () => {
+  const sonnetSession = { ceiling: SONNET, driven: true, escalation: OPUS_UP };
+  const pin = { ...sonnetSession, knob: OPUS };
+  assert.deepEqual(shape(role("implementer", { ...pin, facts: quiet })), [SONNET, "sonnet", "knob", `model ${SONNET} (pinned, clamped from ${OPUS})`]);
+  assert.deepEqual(role("implementer", { ...pin, facts: quiet }), role("implementer", { ceiling: SONNET, driven: true, knob: OPUS, facts: quiet }));
+  assert.deepEqual(shape(role("implementer", { ...pin, facts: big })), [OPUS, "opus", "knob", `model ${OPUS} (pinned)`]);
+  const calmPool = { ...sonnetSession, knob: `${OPUS},${FABLE}`, facts: quiet };
+  assert.equal(role("implementer", calmPool).model, SONNET);
+  assert.deepEqual(role("implementer", calmPool), role("implementer", { ceiling: SONNET, driven: true, knob: `${OPUS},${FABLE}`, facts: quiet }));
+  assert.equal(role("implementer", { ...sonnetSession, knob: `${OPUS},${FABLE}`, facts: big }).model, OPUS);
+  const reviewerPin = { ...sonnetSession, knob: OPUS };
+  assert.equal(role("task-reviewer", { ...reviewerPin, facts: { stat: { lines: 10, files: 1 } } }).model, SONNET);
+  assert.equal(role("task-reviewer", { ...reviewerPin, facts: { stat: { lines: 900, files: 1 } } }).model, OPUS);
 });
 
 test("roles outside the per-task dispatches ignore an escalation", () => {
