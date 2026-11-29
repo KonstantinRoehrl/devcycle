@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.36.0 — 2026-11-29
+
+- feat(maintain): add complexity and duplication hygiene sweeps and triage report recall
+
 `/devcycle:maintain` gains three hygiene sweeps and a multi-sweep spine, and `triage-issues` now remembers its own reports.
 
 **Multi-sweep hygiene spine (#478, #510).** The hygiene pass loops over every sweep `references/hygiene-sweeps.json` registers instead of hard-wiring dead code, so a new sweep is a registry entry plus a scanner or tool rather than a second spine. `scripts/hygiene-sweep.mjs` `run` covers every registered sweep in one pass, tags each candidate, row and cluster with its sweep, and writes one section, one set of `sweep-count` rows, one ratchet and one blame budget per sweep. The dead-code sweep behaves as before.
