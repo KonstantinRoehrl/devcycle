@@ -20,6 +20,7 @@ import { DRIVE_LOCK_REL, acquireDriveLock, driveTokenHash, releaseDriveLock } fr
 import { RESULT_REL, holderLiveness } from "../../scripts/drive-result.mjs";
 import { parseLedgerLine } from "../../scripts/task-ledger.mjs";
 import { reviewLoopId } from "../../scripts/review-loop.mjs";
+import { escalationPlanHash } from "../../scripts/model-policy.mjs";
 import { gitToplevel, hashSession, repoSlug } from "../../scripts/run-record.mjs";
 import { ROSTER, formatKnobsLine, resolveKnobs } from "../../scripts/resolve-knobs.mjs";
 
@@ -87,18 +88,20 @@ function withLock(c, fn, statePath = c.statePath) {
     releaseDriveLock(c.repo, lock);
   }
 }
-// A transcript root whose session for `repo` stands at 152340 tokens on a 1M window: over budget.
-function overBudget(repo) {
+// A transcript root whose one session for `repo` ran on `model`, standing at input + cacheRead tokens on a 1M window.
+function sessionEnv(repo, model, { input = 1000, cacheRead = 0 } = {}) {
   const projects = makeTempDir("wave-setup-projects-");
   // A Windows path's drive colon and backslashes cannot stand in a directory name; Claude Code's slug
   // there replaces every character that is not a letter or digit.
   const dir = join(projects, process.platform === "win32" ? repo.replace(/[^A-Za-z0-9]/g, "-") : repo.replaceAll("/", "-"));
   mkdirSync(dir, { recursive: true });
   writeFileSync(join(dir, "sess-1.jsonl"), JSON.stringify({ type: "assistant", timestamp: "2026-10-08T10:00:00Z", message: {
-    model: "claude-opus-5", content: [],
-    usage: { input_tokens: 52340, cache_creation_input_tokens: 0, cache_read_input_tokens: 100000, output_tokens: 9 } } }) + "\n");
+    model, content: [],
+    usage: { input_tokens: input, cache_creation_input_tokens: 0, cache_read_input_tokens: cacheRead, output_tokens: 9 } } }) + "\n");
   return { CLAUDE_CODE_SESSION_ID: "sess-1", CLAUDE_DOCTOR_PROJECTS: projects };
 }
+// 152340 tokens on a 1M window: over budget.
+const overBudget = (repo) => sessionEnv(repo, "claude-opus-5", { input: 52340, cacheRead: 100000 });
 // The result file a driver's end leaves beside the state file.
 const runEnd = (outcome, fields = {}) => ({ code: 1, outcome, reason: null, task: null, detail: `the run ended: ${outcome}`,
   startedAt: "2026-10-13T09:00:00Z", endedAt: "2026-10-13T09:30:00Z", progressed: true, noProgressEnds: 0, ...fields });
@@ -544,6 +547,48 @@ test("drive.via: the row's via= token is exposed; a row without one reads as an 
   assert.equal(setup(cycle({ state: [MANUAL_ROW] }), { knobsLine: KNOBS }).drive.via, "answer");
   assert.equal(setup(cycle({ state: [DRIVE_ROW] }), { knobsLine: KNOBS }).drive.via, "answer", "a row written before via= existed was an answer");
   assert.equal(setup(cycle(), { knobsLine: KNOBS }).drive.via, undefined, "with no row there is no via");
+});
+
+// The fixture plan with Task 2 widened to six files, so its implementer escalates on files=6 as Task 3's does on its dependencies.
+const WIDE = PLAN.replace("- Modify: src/b.mjs\n", ["c", "d", "e", "f", "b"].map((n) => `- Modify: src/${n}.mjs\n`).join(""));
+// DRIVE_ROW's Haiku session: one family up is Sonnet.
+const SONNET_UP = (plan, tasks) => ({ family: "sonnet", model: "claude-sonnet-5-5", sessionModel: "claude-haiku-4-5", planHash: escalationPlanHash(plan), tasks });
+const TASK_2 = { task: "2", reasons: ["files=6"] };
+const TASK_3 = { task: "3", reasons: ["deps=Tasks 1+2 committed"] };
+
+test("drive.escalation: the uncommitted tasks whose implementer would escalate above the session's model, the family they would get and why", () => {
+  const r = setup(cycle({ state: [DRIVE_ROW], plan: WIDE }), { knobsLine: KNOBS });
+  assert.equal(r.drive.action, "start");
+  assert.deepEqual(r.drive.escalation, SONNET_UP(WIDE, [TASK_2, TASK_3]));
+  const one = setup(cycle({ state: [DRIVE_ROW], plan: WIDE, ledger: [committed(2)] }), { knobsLine: KNOBS });
+  assert.deepEqual(one.drive.escalation, SONNET_UP(WIDE, [TASK_3]), "a committed task is no candidate");
+  const none = setup(cycle({ state: [DRIVE_ROW], plan: WIDE, ledger: [committed(1), committed(2), committed(3)] }), { knobsLine: KNOBS });
+  assert.equal(none.drive.escalation, null, "no uncommitted candidate asks nothing");
+});
+
+test("drive.escalation: a token for this plan asks nothing again, one for another plan asks afresh, and drive.escalate carries the raw value", () => {
+  const hash = escalationPlanHash(PLAN);
+  const answered = setup(cycle({ state: [`${DRIVE_ROW} escalate=none@${hash}`] }), { knobsLine: KNOBS });
+  assert.deepEqual([answered.drive.escalate, answered.drive.escalation], [`none@${hash}`, null]);
+  const stale = setup(cycle({ state: [`${DRIVE_ROW} escalate=sonnet:3@ffffffffffff`] }), { knobsLine: KNOBS });
+  assert.deepEqual([stale.drive.escalate, stale.drive.escalation], ["sonnet:3@ffffffffffff", SONNET_UP(PLAN, [TASK_3])]);
+  assert.equal("escalate" in setup(cycle({ state: [DRIVE_ROW] }), { knobsLine: KNOBS }).drive, false, "a row with no token has no escalate");
+});
+
+test("drive.escalation: computed on ask, start and gate; null on manual, with no session model or no family above it; absent on attach", () => {
+  const ask = cycle();
+  const asked = setup(ask, { knobsLine: KNOBS, env: sessionEnv(ask.repo, "claude-sonnet-5-5") });
+  assert.equal(asked.drive.action, "ask");
+  assert.deepEqual(asked.drive.escalation,
+    { family: "opus", model: "claude-opus-5-5", sessionModel: "claude-sonnet-5-5", planHash: escalationPlanHash(PLAN), tasks: [TASK_3] });
+  assert.equal(setup(cycle(), { knobsLine: KNOBS }).drive.escalation, null, "a session model that cannot be read asks nothing");
+  const gated = setup(ended(cycle({ state: [DRIVE_ROW] }), runEnd("stalled", { code: 5 })), { knobsLine: KNOBS });
+  assert.deepEqual([gated.drive.action, gated.drive.escalation], ["gate", SONNET_UP(PLAN, [TASK_3])]);
+  assert.equal(setup(cycle({ state: [MANUAL_ROW] }), { knobsLine: KNOBS }).drive.escalation, null);
+  const fable = "- drive: auto model=claude-fable-5-2 opted=2026-11-29T10:00:00Z via=answer";
+  assert.equal(setup(cycle({ state: [fable] }), { knobsLine: KNOBS }).drive.escalation, null, "no priced family ranks above Fable");
+  const attached = cycle({ state: [DRIVE_ROW], ledger: [committed(1)] });
+  withLock(attached, () => assert.equal("escalation" in setup(attached).drive, false));
 });
 
 test("drive.action: an auto style starts on no result, a resumable end or a crash, and gates on an end that needs an answer", () => {
