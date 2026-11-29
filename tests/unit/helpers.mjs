@@ -1,7 +1,7 @@
 // Shared helpers for the deterministic workflow-script tests.
 // Everything here is keyless: the `claude`/`codex` CLIs are stubbed with fake
 // executables placed first on PATH — no model call ever happens.
-import { mkdirSync, writeFileSync, readFileSync, chmodSync, existsSync } from "node:fs";
+import { mkdirSync, writeFileSync, readFileSync, chmodSync, existsSync, realpathSync } from "node:fs";
 import { join, dirname, delimiter } from "node:path";
 import { fileURLToPath } from "node:url";
 import { execFileSync, spawnSync } from "node:child_process";
@@ -28,6 +28,32 @@ export function makeRepo() {
 export function commitAll(dir, msg) {
   sh("git", ["add", "-A"], { cwd: dir });
   sh("git", [...GIT_IDENT, "commit", "-qm", msg], { cwd: dir });
+}
+
+// The environment minus every GIT_* variable, so a fixture repo is never steered by the git hook
+// that launched the suite.
+export const cleanEnv = () => Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith("GIT_")));
+
+// A clone one commit behind its origin: `origin/main` holds `fix: add b (#8)` on top of the commit
+// the clone's HEAD sits on, which holds `feat: add a (#7)`.
+export function behindClone() {
+  const origin = makeRepo();
+  writeInto(origin, "scripts/a.mjs", "a\n");
+  commitAll(origin, "feat: add a (#7)");
+  const clone = join(realpathSync(makeTempDir("triage-clone-")), "c");
+  sh("git", ["clone", "-q", origin, clone], { env: cleanEnv() });
+  writeInto(origin, "scripts/b.mjs", "b\n");
+  commitAll(origin, "fix: add b (#8)");
+  sh("git", ["-C", clone, "fetch", "-q"], { env: cleanEnv() });
+  return { origin, clone };
+}
+
+// `behindClone` plus a linked worktree of the clone on a new branch `topic`.
+export function worktreeFixture() {
+  const { origin, clone } = behindClone();
+  const wt = join(realpathSync(makeTempDir("triage-wt-")), "w");
+  sh("git", ["-C", clone, "worktree", "add", "-q", "-b", "topic", wt], { env: cleanEnv() });
+  return { origin, clone, wt };
 }
 
 // Writes an executable named `name` (e.g. "claude") into a fresh bin dir and

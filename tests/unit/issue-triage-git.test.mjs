@@ -3,21 +3,9 @@ import assert from "node:assert/strict";
 import { existsSync, realpathSync } from "node:fs";
 import { join } from "node:path";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
-import { sh, makeRepo, commitAll, writeInto } from "./helpers.mjs";
+import { sh, makeRepo, cleanEnv, behindClone } from "./helpers.mjs";
 import { createTriageGit } from "../../scripts/issue-triage-git.mjs";
 
-const cleanEnv = () => Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith("GIT_")));
-function behindClone() {
-  const origin = makeRepo();
-  writeInto(origin, "scripts/a.mjs", "a\n");
-  commitAll(origin, "feat: add a (#7)");
-  const clone = join(realpathSync(makeTempDir("triage-clone-")), "c");
-  sh("git", ["clone", "-q", origin, clone], { env: cleanEnv() });
-  writeInto(origin, "scripts/b.mjs", "b\n");
-  commitAll(origin, "fix: add b (#8)");
-  sh("git", ["-C", clone, "fetch", "-q"], { env: cleanEnv() });
-  return { origin, clone };
-}
 const at = (cwd, extra = {}) => createTriageGit({ cwd, env: cleanEnv(), ...extra });
 
 test("roots maps a linked worktree to its main checkout, and outside git both are the cwd", () => {
@@ -109,4 +97,41 @@ test("the scan methods degrade instead of throwing when git cannot start", () =>
   assert.deepEqual(git.subjectLog("origin/main"), { commits: null, reason: "git log: ENOENT" });
   assert.deepEqual(git.treePaths("origin/main"), { paths: null, reason: "git ls-tree: ENOENT" });
   assert.equal(git.isAncestor("a", "b"), null);
+});
+
+test("a revision that starts with a dash is refused with a named reason and never reaches git", () => {
+  const calls = [];
+  const git = at(makeTempDir("triage-"), { run: (cmd, args) => (calls.push([cmd, ...args]), { status: 0, stdout: "0\n", stderr: "" }) });
+  const refused = (reason, verb) => assert.match(reason, new RegExp(`^git ${verb}: "--output=x" starts with "-", so it is not a revision$`));
+  refused(git.behind("--output=x").reason, "rev-list");
+  refused(git.behind("origin/main", "--output=x").reason, "rev-list");
+  refused(git.changedFiles("--output=x", "HEAD").reason, "diff");
+  refused(git.changedFiles("HEAD", "--output=x").reason, "diff");
+  refused(git.subjectLog("--output=x").reason, "log");
+  refused(git.treePaths("--output=x").reason, "ls-tree");
+  refused(git.treeAdd("--output=x").reason, "worktree add");
+  refused(git.shortSha("--output=x").reason, "rev-parse");
+  assert.equal(git.isAncestor("--output=x", "HEAD"), null);
+  assert.equal(git.isAncestor("HEAD", "--output=x"), null);
+  assert.deepEqual(calls, [], "git was never started");
+});
+
+test("a report-derived revision cannot make git write a file", () => {
+  const { clone } = behindClone();
+  const git = at(clone);
+  const target = join(realpathSync(makeTempDir("triage-pwn-")), "pwn");
+  for (const attempt of [() => git.changedFiles(`--output=${target}`, "HEAD"), () => git.subjectLog(`--output=${target}`), () => git.behind(`--output=${target}`)]) {
+    attempt();
+    assert.equal(existsSync(target), false);
+  }
+  assert.equal(git.isAncestor("HEAD", "origin/main"), true, "an ordinary revision still goes through");
+});
+
+test("shortSha resolves a ref to the abbreviated sha git prints for it, or says it cannot", () => {
+  const { clone } = behindClone();
+  const git = at(clone);
+  const tip = sh("git", ["-C", clone, "rev-parse", "--short", "origin/main"], { env: cleanEnv() }).trim();
+  assert.deepEqual(git.shortSha("origin/main"), { sha: tip });
+  assert.notEqual(tip, git.head());
+  assert.match(git.shortSha("origin/nope").reason, /^git rev-parse: \S/);
 });

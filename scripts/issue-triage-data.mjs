@@ -5,7 +5,9 @@
 // A version 1 block (cluster ids as numbers, no fragments) and a version 2 block both normalise
 // to one shape, so every reader past `loadTriageReport` sees a single schema; the delta reads both.
 // It also owns the carry: which of the previous report's ranks, fragments and clusters survive into
-// the next draft, with `changedSince` as its only window onto the repository.
+// the next draft, with `changedSince` as its only window onto the repository, and the reading of a
+// fragment's anchors that the carry and `show` share.
+import { normalizeFileToken } from "./task-files.mjs";
 
 // A second report on one day is `-2`, a third `-3`: no suffix reads as the first.
 export const REPORT_NAME = /^(\d{4}-\d{2}-\d{2})-issue-triage(?:-(\d+))?\.md$/;
@@ -174,8 +176,31 @@ export function renderDelta(previousName, prev, curr) {
   ].join("\n");
 }
 
+const LINE_SUFFIX = /(?::\d+){1,2}(?:-\d+)?$|#L\d+(?:-L?\d+)?$/;
+
+// An anchor as the repository path it names: a fragment's anchor is written by hand, so it may carry
+// a `./` prefix, a `:line` or `:line:col` suffix or a `#L<n>` suffix, none of which a changed file's
+// name has. Null when nothing path-like is left.
+export function normaliseAnchor(anchor) {
+  const path = normalizeFileToken(String(anchor).trim().replace(LINE_SUFFIX, ""), { trusted: true });
+  return path?.replace(/^(?:\.\/)+/, "") || null;
+}
+
+// Whether a changed file is the anchor or sits under it, an anchor naming a directory (`scripts/`
+// or `scripts`) covering everything beneath it.
+export function anchorChanged(anchor, files) {
+  const path = normaliseAnchor(anchor);
+  if (path === null) return false;
+  const directory = path.endsWith("/") ? path : `${path}/`;
+  for (const file of files) if (file === path || file.startsWith(directory)) return true;
+  return false;
+}
+
 const asc = (a, b) => a - b;
 const sameSha = (a, b) => a.startsWith(b) || b.startsWith(a);
+const IMPACTS = new Set(["high", "medium", "low"]);
+const SEVERITIES = new Set(["critical", "high", "medium", "low"]);
+const hasRank = (issue) => IMPACTS.has(issue.impact) && SEVERITIES.has(issue.severity);
 
 // The previous report's rank, fragments and clusters carried over for every issue still open, with
 // each issue that needs the triager flagged. Cluster ids never change: a finished one stays as done.
@@ -185,11 +210,12 @@ export function carryForward({ previous, intake, scan, changedSince, header }) {
   const before = new Map((previous?.issues ?? []).map((i) => [i.number, i]));
   const prevFragments = previous?.fragments ?? [];
   const fragmentById = new Map(prevFragments.map((f) => [f.id, f]));
-  // In doubt, flag: an unknown change set (rebase, squash, failed diff) counts as changed.
+  // In doubt, flag: an unknown change set (rebase, squash, failed diff, no commit to diff from) or an
+  // anchor naming no path counts as changed.
   const touched = (anchors, commit) => {
     if (anchors.length === 0) return false;
     const changed = commit ? changedSince(commit) : null;
-    return changed === null || anchors.some((a) => changed.has(a));
+    return changed === null || anchors.some((a) => normaliseAnchor(a) === null || anchorChanged(a, changed));
   };
   const updated = (i, p) =>
     previous.version === 1
@@ -201,8 +227,9 @@ export function carryForward({ previous, intake, scan, changedSince, header }) {
     const p = before.get(i.number);
     const own = prevFragments.filter((f) => f.issue === i.number);
     const anchors = [...new Set(own.flatMap((f) => f.anchors))];
-    const needsRank = !p || updated(i, p) || touched(anchors, previous.commit);
-    const carried = needsRank ? [] : own.map((f) => ({ ...f, reverify: touched(f.anchors, f.commit) }));
+    const needsRank = !p || !hasRank(p) || updated(i, p) || touched(anchors, previous.commit);
+    // A fragment never verified has no commit of its own: it is as old as the report that holds it.
+    const carried = needsRank ? [] : own.map((f) => ({ ...f, reverify: touched(f.anchors, f.commit ?? previous.commit) }));
     fragments.push(...carried);
     const seenFixes = p?.seenFixes ?? [];
     const judged = [...seenFixes, ...own.filter((f) => f.verdict === "fixed" && f.fixedBy).map((f) => f.fixedBy)];

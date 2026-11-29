@@ -4,26 +4,12 @@ import { readFileSync, writeFileSync, mkdirSync, realpathSync } from "node:fs";
 import { join } from "node:path";
 import { spawnSync } from "node:child_process";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
-import { sh, makeRepo, commitAll, writeInto } from "./helpers.mjs";
+import { sh, writeInto, cleanEnv, worktreeFixture } from "./helpers.mjs";
 import { readTriageData, renderDelta } from "../../scripts/issue-triage.mjs";
 
 const SCRIPT = join(process.cwd(), "scripts/issue-triage.mjs");
-const cleanEnv = () => Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith("GIT_")));
 const run = (cwd, ...args) => spawnSync(process.execPath, [SCRIPT, ...args], { cwd, encoding: "utf8", env: cleanEnv() });
 const NO_BASE = { base: null, reason: "no origin/HEAD" };
-function worktreeFixture() {
-  const origin = makeRepo();
-  writeInto(origin, "scripts/a.mjs", "a\n");
-  commitAll(origin, "feat: add a (#7)");
-  const clone = join(realpathSync(makeTempDir("triage-clone-")), "c");
-  sh("git", ["clone", "-q", origin, clone], { env: cleanEnv() });
-  writeInto(origin, "scripts/b.mjs", "b\n");
-  commitAll(origin, "fix: add b (#8)");
-  sh("git", ["-C", clone, "fetch", "-q"], { env: cleanEnv() });
-  const wt = join(realpathSync(makeTempDir("triage-wt-")), "w");
-  sh("git", ["-C", clone, "worktree", "add", "-q", "-b", "topic", wt], { env: cleanEnv() });
-  return { origin, clone, wt };
-}
 const block = (data) => "# Triage\n\nprose\n\n```issue-triage-data\n" + JSON.stringify(data, null, 2) + "\n```\n";
 const issue = (number, impact, severity, extra = {}) => ({ number, title: `t${number}`, impact, severity, cluster: null, fixedBy: null, ...extra });
 const data = (issues, clusters = []) => ({ version: 1, repo: "o/r", branch: "dev", commit: "abc", total: issues.length, fetched: issues.length, roadmap: "none", issues, clusters });
@@ -208,4 +194,35 @@ test("tree add checks out the comparison base, tree remove cleans up, and no bas
   const none = run(makeTempDir("triage-"), "tree", "add");
   assert.equal(none.status, 1);
   assert.match(none.stderr, /issue-triage: no comparison base: no origin\/HEAD/);
+});
+
+test("previous falls through a main pointer whose report directory is gone, to the local pointer and then the scan", () => {
+  const { clone, wt } = worktreeFixture();
+  assert.equal(run(wt, "remember", "--report-dir", "notes", "--roadmap", "R.md").status, 0);
+  writeInto(wt, "notes/2026-11-20-issue-triage.md", "x\n");
+  const other = join(realpathSync(makeTempDir("triage-wt-")), "w2");
+  sh("git", ["-C", clone, "worktree", "add", "-q", "-b", "other", other], { env: cleanEnv() });
+  writeInto(other, ".devcycle/issue-triage.json", JSON.stringify({ reportDir: "r", roadmap: "none" }));
+  writeInto(other, "r/2026-11-21-issue-triage.md", "x\n");
+  writeInto(clone, "docs/triage/2026-11-19-issue-triage.md", "x\n");
+  assert.equal(JSON.parse(run(clone, "previous").stdout).source, "pointer:main", "the report directory exists for now");
+  sh("git", ["-C", clone, "worktree", "remove", "--force", wt], { env: cleanEnv() });
+  const scanned = JSON.parse(run(clone, "previous").stdout);
+  assert.deepEqual([scanned.source, scanned.reportDir, scanned.previous], ["scan", "docs/triage", join("docs/triage", "2026-11-19-issue-triage.md")]);
+  assert.equal(scanned.roadmap, "R.md", "the dangling pointer still names the roadmap");
+  const local = JSON.parse(run(other, "previous").stdout);
+  assert.deepEqual([local.source, local.reportDir, local.previous], ["pointer:local", "r", join("r", "2026-11-21-issue-triage.md")]);
+});
+
+test("previous keeps a pointer whose report directory exists but holds no report yet, or is not created yet", () => {
+  const { clone } = worktreeFixture();
+  writeInto(clone, ".devcycle/issue-triage.json", JSON.stringify({ reportDir: "notes", roadmap: "none" }));
+  writeInto(clone, "notes/.keep", "");
+  writeInto(clone, "docs/triage/2026-11-19-issue-triage.md", "x\n");
+  const first = JSON.parse(run(clone, "previous").stdout);
+  assert.deepEqual([first.source, first.reportDir, first.previous], ["pointer:main", "notes", null]);
+  const lone = worktreeFixture().clone;
+  writeInto(lone, ".devcycle/issue-triage.json", JSON.stringify({ reportDir: "not-yet", roadmap: "none" }));
+  const pending = JSON.parse(run(lone, "previous").stdout);
+  assert.deepEqual([pending.source, pending.reportDir, pending.previous], ["pointer:main", "not-yet", null], "nothing else to fall back to");
 });

@@ -1,15 +1,16 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
-import { sh, makeRepo, commitAll, writeInto } from "./helpers.mjs";
+import { sh, cleanEnv, behindClone, commitAll, writeInto } from "./helpers.mjs";
 import { carryForward, normaliseTriageData, renderDelta } from "../../scripts/issue-triage-data.mjs";
+import { runShow } from "../../scripts/issue-triage.mjs";
+import { createTriageGit } from "../../scripts/issue-triage-git.mjs";
 
 const SCRIPT = fileURLToPath(new URL("../../scripts/issue-triage.mjs", import.meta.url));
-const cleanEnv = () => Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith("GIT_")));
 const run = (cwd, ...args) => spawnSync(process.execPath, [SCRIPT, ...args], { cwd, encoding: "utf8", env: cleanEnv() });
 const block = (data) => "# Triage\n\n```issue-triage-data\n" + JSON.stringify(data, null, 2) + "\n```\n";
 const header = { generatedAt: "2026-11-29T08:00:00Z", repo: "o/r", branch: "dev", commit: "d00d001", base: "origin/dev", behind: 0, total: 3, fetched: 3, roadmap: "docs/roadmap.md" };
@@ -125,17 +126,6 @@ test("a version 1 previous over-flags by day once, and its clusters are carried 
   assert.equal(closed.nextCluster, 33);
 });
 
-function behindClone() {
-  const origin = makeRepo();
-  writeInto(origin, "scripts/a.mjs", "a\n");
-  commitAll(origin, "feat: add a (#7)");
-  const clone = join(realpathSync(makeTempDir("triage-clone-")), "c");
-  sh("git", ["clone", "-q", origin, clone], { env: cleanEnv() });
-  writeInto(origin, "scripts/b.mjs", "b\n");
-  commitAll(origin, "fix: add b (#8)");
-  sh("git", ["-C", clone, "fetch", "-q"], { env: cleanEnv() });
-  return { origin, clone };
-}
 const write = (dir, name, text) => {
   mkdirSync(dir, { recursive: true });
   writeFileSync(join(dir, name), text);
@@ -167,7 +157,7 @@ test("carry reads the previous report, scans and diffs at the base, and writes t
   assert.equal(res.status, 0, res.stderr);
   assert.equal(res.stdout, "");
   const draft = JSON.parse(readFileSync(out, "utf8"));
-  assert.deepEqual([draft.generatedAt, draft.repo, draft.branch, draft.commit, draft.base, draft.behind, draft.nextCluster], ["2026-11-29T08:00:00Z", "o/r", "main", head, "origin/main", 1, 3]);
+  assert.deepEqual([draft.generatedAt, draft.repo, draft.branch, draft.commit, draft.base, draft.behind, draft.nextCluster], ["2026-11-29T08:00:00Z", "o/r", "main", shortSha(clone, "origin/main"), "origin/main", 1, 3], "the header commit is the base's, not the behind checkout's");
   const is = byNumber(draft);
   assert.deepEqual([is[7].needsRank, is[8].needsRank], [false, true]);
   assert.deepEqual(is[8].candidates.map((s) => s.subject), ["fix: add b (#8)"]);
@@ -188,4 +178,119 @@ test("carry stops on an unavailable intake or an unreadable previous report, and
   const first = JSON.parse(run(clone, "carry", "--intake", intake).stdout);
   assert.deepEqual([first.nextCluster, first.roadmap, first.base], [1, null, "origin/main"]);
   assert.match(run(clone, "close").stderr, /\| carry\b/);
+});
+
+const ANCHOR_SPELLINGS = ["scripts/a.mjs:42", "scripts/a.mjs:42:7", "./scripts/a.mjs", "scripts/", "scripts", "scripts/a.mjs#L4"];
+const anchoredAs = (anchor, commit = "c0ffee1") =>
+  normaliseTriageData({ ...raw2, fragments: raw2.fragments.map((f) => (f.id === "419.1" ? { ...f, anchors: [anchor], commit } : f)) });
+
+test("every spelling of an anchor flags its issue when that file changed and reverifies its fragment", () => {
+  for (const anchor of ANCHOR_SPELLINGS) {
+    const moved = carry({ previous: anchoredAs(anchor), changedSince: () => new Set(["scripts/a.mjs"]) });
+    assert.equal(byNumber(moved)[419].needsRank, true, `${anchor} flags the issue`);
+    const older = carry({ previous: anchoredAs(anchor, "0ld0001"), changedSince: (c) => (c === "0ld0001" ? new Set(["scripts/a.mjs"]) : new Set()) });
+    assert.equal(byNumber(older)[419].needsRank, false, anchor);
+    assert.equal(older.fragments.find((f) => f.id === "419.1").reverify, true, `${anchor} reverifies the fragment`);
+    const elsewhere = carry({ previous: anchoredAs(anchor), changedSince: () => new Set(["docs/other.md", "scripts-extra/a.mjs"]) });
+    assert.equal(byNumber(elsewhere)[419].needsRank, false, `${anchor} ignores other files`);
+  }
+});
+
+test("an anchor that names no path cannot be proven unchanged, so it flags the issue", () => {
+  const flagged = carry({ previous: anchoredAs("./"), changedSince: () => new Set() });
+  assert.equal(byNumber(flagged)[419].needsRank, true);
+});
+
+test("an unverified fragment with no commit is judged against the report's commit, and flagged only with no baseline at all", () => {
+  const unverified = (over) => normaliseTriageData({ ...raw2, ...over, fragments: raw2.fragments.map((f) => (f.id === "500.1" ? { ...f, anchors: ["scripts/notes.mjs"], commit: null } : f)) });
+  const asked = [];
+  const quiet = carry({ previous: unverified({}), changedSince: (c) => (asked.push(c), new Set()) });
+  assert.equal(quiet.fragments.find((f) => f.id === "500.1").reverify, false);
+  assert.deepEqual([...new Set(asked)], ["c0ffee1"], "the diff window opens at the report's commit");
+  const moved = carry({ previous: unverified({}), changedSince: () => new Set(["scripts/notes.mjs"]) });
+  assert.equal(byNumber(moved)[500].needsRank, true);
+  const noBaseline = carry({ previous: unverified({ commit: null }), changedSince: () => assert.fail("nothing to diff from") });
+  assert.equal(byNumber(noBaseline)[500].needsRank, true);
+});
+
+test("an issue whose previous rank is missing or outside the vocabulary is flagged for ranking", () => {
+  const unreadable = normaliseTriageData({
+    ...raw2,
+    issues: raw2.issues.map((i) => (i.number === 419 ? { ...i, impact: undefined } : i.number === 478 ? { ...i, severity: "urgent" } : i.number === 500 ? { ...i, impact: null } : i)),
+  });
+  const draft = byNumber(carry({ previous: unreadable }));
+  assert.deepEqual([draft[419].needsRank, draft[478].needsRank, draft[500].needsRank], [true, true, true]);
+  assert.deepEqual([draft[419].impact, draft[478].severity], [null, null]);
+  const valid = byNumber(carry({ previous: normaliseTriageData({ ...raw2, issues: raw2.issues.map((i) => (i.number === 500 ? { ...i, severity: "critical" } : i)) }) }));
+  assert.equal(valid[500].needsRank, false, "critical is a severity the findings reference defines");
+});
+
+test("a commit already judged is skipped whichever record holds it, and a different commit still becomes a candidate", () => {
+  const subjects = (...shas) => shas.map((sha) => ({ sha, subject: `x (#n) ${sha}` }));
+  // Only the issue's seenFixes holds the sha: no fragment of 500 has a fixedBy.
+  const viaSeen = normaliseTriageData({ ...raw2, issues: raw2.issues.map((i) => (i.number === 500 ? { ...i, seenFixes: ["1234567"] } : i)) });
+  const seen = byNumber(carry({ previous: viaSeen, scan: [{ number: 500, subjects: subjects("1234567f", "abc9999"), missingAnchors: [] }] }));
+  assert.deepEqual(seen[500].candidates.map((s) => s.sha), ["abc9999"]);
+  // Only a fragment's fixedBy holds the sha: 478's seenFixes is empty.
+  const viaFragment = normaliseTriageData({ ...raw2, issues: raw2.issues.map((i) => (i.number === 478 ? { ...i, seenFixes: [] } : i)) });
+  const fragment = byNumber(carry({ previous: viaFragment, scan: [{ number: 478, subjects: subjects("e8ab1c6f", "abc9999"), missingAnchors: [] }] }));
+  assert.deepEqual(fragment[478].candidates.map((s) => s.sha), ["abc9999"]);
+});
+
+const shortSha = (repo, ref) => sh("git", ["-C", repo, "rev-parse", "--short", ref], { env: cleanEnv() }).trim();
+const intakeOfSevenAndEight = (dir) =>
+  write(dir, "intake.json", JSON.stringify({
+    available: true, target: "o/r", counts: { total: 2, fetched: 2 },
+    issues: [7, 8].map((n) => ({ number: n, title: n === 7 ? "a" : "b", url: "u", body: "", updatedAt: "2026-11-27T00:00:00Z", tracked: false })),
+  }));
+// A previous report on branch main whose two unverified fragments carry no commit of their own.
+const reportOfSevenAndEight = (dir, name, commit) =>
+  write(dir, name, block({
+    ...raw2, branch: "main", commit, nextCluster: 3,
+    issues: [7, 8].map((n) => ({ number: n, title: n === 7 ? "a" : "b", updatedAt: "2026-11-27T00:00:00Z", impact: "low", severity: "low", clusters: [], fixedBy: null, outcome: "open", seenFixes: [] })),
+    fragments: [
+      { id: "7.1", issue: 7, kind: "bug", claim: "a", anchors: ["scripts/a.mjs"], verdict: "unverified", commit: null, fixedBy: null },
+      { id: "8.1", issue: 8, kind: "bug", claim: "b", anchors: ["scripts/b.mjs"], verdict: "unverified", commit: null, fixedBy: null },
+    ],
+    clusters: [],
+  }));
+const carried = (clone, dir, previous, out) => {
+  const res = run(clone, "carry", "--intake", intakeOfSevenAndEight(dir), "--previous", previous, "--out", out, "--generated-at", "2026-11-29T08:00:00Z");
+  assert.equal(res.status, 0, res.stderr);
+  return JSON.parse(readFileSync(out, "utf8"));
+};
+
+test("a previous commit the base does not descend from flags every anchored issue", () => {
+  const { clone } = behindClone();
+  sh("git", ["-C", clone, "checkout", "-q", "-b", "side"], { env: cleanEnv() });
+  writeInto(clone, "scripts/side.mjs", "s\n");
+  commitAll(clone, "wip: side");
+  const side = shortSha(clone, "HEAD");
+  sh("git", ["-C", clone, "checkout", "-q", "main"], { env: cleanEnv() });
+  const dir = makeTempDir("triage-carry-");
+  const diverged = byNumber(carried(clone, dir, reportOfSevenAndEight(dir, "2026-11-27-issue-triage.md", side), join(dir, "diverged.json")));
+  assert.deepEqual([diverged[7].needsRank, diverged[8].needsRank], [true, true], "the side commit is in the object store but not under origin/main");
+  const ancestor = byNumber(carried(clone, dir, reportOfSevenAndEight(dir, "2026-11-28-issue-triage.md", shortSha(clone, "HEAD")), join(dir, "ancestor.json")));
+  assert.deepEqual([ancestor[7].needsRank, ancestor[8].needsRank], [false, true], "an ancestor still diffs: only b.mjs changed");
+});
+
+test("the draft records the base it verified on, so a rerun from a diverged checkout flags only the anchors that changed", () => {
+  const { origin, clone } = behindClone();
+  sh("git", ["-C", clone, "checkout", "-q", "-b", "topic"], { env: cleanEnv() });
+  writeInto(clone, "scripts/local.mjs", "l\n");
+  commitAll(clone, "wip: local");
+  const base = shortSha(clone, "origin/main");
+  assert.notEqual(base, shortSha(clone, "HEAD"));
+  const dir = makeTempDir("triage-carry-");
+  const first = carried(clone, dir, reportOfSevenAndEight(dir, "2026-11-28-issue-triage.md", base), join(dir, "first.json"));
+  assert.equal(first.commit, base, "the base's sha, not the checkout's HEAD");
+  assert.deepEqual(first.issues.map((i) => i.needsRank), [false, false]);
+  writeInto(origin, "scripts/b.mjs", "b2\n");
+  commitAll(origin, "fix: change b");
+  sh("git", ["-C", clone, "fetch", "-q"], { env: cleanEnv() });
+  const rerun = write(dir, "2026-11-29-issue-triage.md", block(first));
+  const second = byNumber(carried(clone, dir, rerun, join(dir, "second.json")));
+  assert.deepEqual([second[7].needsRank, second[8].needsRank], [false, true]);
+  const git = createTriageGit({ cwd: clone, env: cleanEnv(), run: (cmd, args, opts) => (cmd === "gh" ? { status: 1, stdout: "", stderr: "offline" } : spawnSync(cmd, args, opts)) });
+  assert.match(runShow(["--report", rerun], { cwd: clone, git }), new RegExp(`^report ${base} is 1 commit behind origin/main\n`));
 });

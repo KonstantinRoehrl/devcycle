@@ -19,7 +19,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSy
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { parseFlags, requireValue } from "./cli-flags.mjs";
 import { isMain } from "./is-main.mjs";
-import { REPORT_NAME, carryForward, clusterAnchors, loadTriageReport, renderDelta } from "./issue-triage-data.mjs";
+import { REPORT_NAME, anchorChanged, carryForward, clusterAnchors, loadTriageReport, normaliseAnchor, renderDelta } from "./issue-triage-data.mjs";
 import { createTriageGit } from "./issue-triage-git.mjs";
 import { codeSpans } from "./cross-task-check.mjs";
 import { normalizeFileToken } from "./task-files.mjs";
@@ -56,16 +56,15 @@ function under(root, path) {
   return rel.startsWith("..") || isAbsolute(rel) ? path : rel;
 }
 
-// A pointer is the first of --config, the main checkout's and this checkout's, so a linked worktree
-// sees the pointer `remember` wrote in the main checkout.
-function findPointer({ cwd, config, main, checkout }) {
+// The pointers in order of precedence: --config, the main checkout's and this checkout's, so a linked
+// worktree sees the pointer `remember` wrote in the main checkout. Each is read only when reached.
+function* pointers({ cwd, config, main, checkout }) {
   const candidates = [
     ...(config === null ? [] : [{ path: resolve(cwd, config), root: checkout, source: "pointer:config" }]),
     { path: join(main, POINTER), root: main, source: "pointer:main" },
     { path: join(checkout, POINTER), root: checkout, source: "pointer:local" },
   ];
-  const found = candidates.find((c) => existsSync(c.path));
-  return found && { ...found, data: readConfig(found.path) };
+  for (const candidate of candidates) if (existsSync(candidate.path)) yield { ...candidate, data: readConfig(candidate.path) };
 }
 
 function scanForReports(roots) {
@@ -85,16 +84,30 @@ function previousBranch(path) {
 
 export function resolvePrevious({ cwd, git, config = null }) {
   const { main, checkout } = git.roots();
-  const pointer = findPointer({ cwd, config, main, checkout });
+  let first = null;
+  let used = null;
   let reportDir = null;
   let source = "none";
-  if (pointer?.data.reportDir) {
-    reportDir = resolve(pointer.root, pointer.data.reportDir);
+  // A pointer whose report directory is gone (a removed worktree's) is passed over for the next
+  // pointer, then the scan; a directory that exists but holds no report yet is kept.
+  for (const pointer of pointers({ cwd, config, main, checkout })) {
+    first ??= pointer;
+    const dir = pointer.data.reportDir ? resolve(pointer.root, pointer.data.reportDir) : null;
+    if (dir === null || !isDir(dir)) continue;
+    used = pointer;
+    reportDir = dir;
     source = pointer.source;
-  } else {
+    break;
+  }
+  if (used === null) {
     reportDir = scanForReports(main === checkout ? [main] : [main, checkout]);
     if (reportDir) source = "scan";
+    else if (first?.data.reportDir) {
+      reportDir = resolve(first.root, first.data.reportDir);
+      source = first.source;
+    }
   }
+  const pointer = used ?? first;
   const newest = reportDir ? reportsIn(reportDir).pop() : undefined;
   const previousPath = newest ? join(reportDir, newest.file) : null;
   const base = git.comparisonBase([previousPath ? previousBranch(previousPath) : null, git.currentBranch()]);
@@ -180,7 +193,7 @@ const byAscending = (a, b) => a - b;
 
 // The anchors of a cluster as repository paths: a `:line` suffix would never match a changed file.
 function anchorPaths(data, id) {
-  const paths = clusterAnchors(data, id).map((anchor) => normalizeFileToken(anchor, { trusted: true })).filter(Boolean);
+  const paths = clusterAnchors(data, id).map(normaliseAnchor).filter(Boolean);
   return [...new Set(paths)].sort();
 }
 
@@ -223,7 +236,7 @@ function anchorsLine(data, cluster, git) {
   if (base.base === null) return `${label}: unavailable (${base.reason})`;
   const changed = git.changedFiles(data.commit, base.base);
   if (changed.files === null) return `${label}: unavailable (${changed.reason})`;
-  const hit = anchorPaths(data, cluster.id).filter((path) => changed.files.includes(path));
+  const hit = anchorPaths(data, cluster.id).filter((path) => anchorChanged(path, changed.files));
   return `${label}: ${hit.length ? joined(hit) : "none"}`;
 }
 
@@ -385,7 +398,8 @@ function carry(argv, { cwd, git }) {
       generatedAt: requireValue(flags, "--generated-at") ?? new Date().toISOString().replace(/\.\d{3}Z$/, "Z"),
       repo: intake.target,
       branch: git.currentBranch(),
-      commit: git.head(),
+      // The base the run verified on, so a rerun diffs from it whatever the checkout sat on.
+      commit: git.shortSha(base).sha ?? git.head(),
       base,
       behind: git.behind(base).behind,
       total: intake.counts?.total,

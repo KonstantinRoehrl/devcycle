@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { REPORT_NAME, reportDay, readTriageData, normaliseTriageData, loadTriageReport, clusterAnchors, renderDelta } from "../../scripts/issue-triage-data.mjs";
+import { REPORT_NAME, reportDay, readTriageData, normaliseTriageData, loadTriageReport, clusterAnchors, renderDelta, normaliseAnchor, anchorChanged } from "../../scripts/issue-triage-data.mjs";
 
 const block = (data) => "# Triage\n\nprose\n\n```issue-triage-data\n" + JSON.stringify(data, null, 2) + "\n```\n";
 const v1 = {
@@ -137,4 +137,27 @@ test("a delta from a version 1 previous to a version 2 current keeps the all-iss
   assert.match(out, /### Closed \(2\)\n- #420 probe\n- #421 loose\n/);
   assert.match(out, /### Clusters finished \(1\)\n- C32 probe\n/);
   assert.match(out, /### Now fixed \(1\)\n- #478 hygiene — partially fixed by e8ab1c6\n/);
+});
+
+test("normaliseAnchor reduces every spelling of a repo path to the path itself", () => {
+  const spellings = {
+    "scripts/a.mjs": "scripts/a.mjs",
+    "scripts/a.mjs:42": "scripts/a.mjs",
+    "scripts/a.mjs:42:7": "scripts/a.mjs",
+    "scripts/a.mjs:42-50": "scripts/a.mjs",
+    "./scripts/a.mjs": "scripts/a.mjs",
+    "scripts/a.mjs#L4": "scripts/a.mjs",
+    "scripts/a.mjs#L4-L9": "scripts/a.mjs",
+    "scripts/": "scripts/",
+    "`scripts/a.mjs`": "scripts/a.mjs",
+  };
+  for (const [anchor, path] of Object.entries(spellings)) assert.equal(normaliseAnchor(anchor), path, anchor);
+  for (const unusable of ["", "  ", ".", "./"]) assert.equal(normaliseAnchor(unusable), null, JSON.stringify(unusable));
+});
+
+test("anchorChanged matches a file by equality or by a directory anchor that holds it, and nothing looser", () => {
+  const changed = new Set(["scripts/a.mjs", "docs/x/y.md"]);
+  for (const anchor of ["scripts/a.mjs:3", "./scripts/a.mjs", "scripts/a.mjs#L2", "scripts/", "scripts", "docs/x", "docs/"]) assert.equal(anchorChanged(anchor, changed), true, anchor);
+  for (const anchor of ["scripts/a.mj", "script", "scripts/a.mjs/deeper", "docs/xy", "other/a.mjs", ""]) assert.equal(anchorChanged(anchor, changed), false, anchor);
+  assert.equal(anchorChanged("scripts/a.mjs", ["scripts/a.mjs"]), true, "a plain array of paths works too");
 });

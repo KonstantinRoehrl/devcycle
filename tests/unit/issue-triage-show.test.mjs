@@ -1,15 +1,15 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readdirSync, realpathSync, writeFileSync } from "node:fs";
+import { readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { spawnSync } from "node:child_process";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
-import { sh, makeRepo, commitAll, writeInto } from "./helpers.mjs";
+import { sh, writeInto, cleanEnv, behindClone } from "./helpers.mjs";
 import { runShow } from "../../scripts/issue-triage.mjs";
+import { normaliseAnchor } from "../../scripts/issue-triage-data.mjs";
 import { createTriageGit } from "../../scripts/issue-triage-git.mjs";
 
 const SCRIPT = join(process.cwd(), "scripts/issue-triage.mjs");
-const cleanEnv = () => Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith("GIT_")));
 const block = (data) => "# Triage\n\nprose\n\n```issue-triage-data\n" + JSON.stringify(data, null, 2) + "\n```\n";
 const v2 = {
   version: 2, generatedAt: "2026-11-28T18:00:00Z", repo: "o/r", branch: "dev", commit: "abc1234", base: "origin/dev", behind: 0,
@@ -140,15 +140,8 @@ test("show names what it cannot find", () => {
 });
 
 test("show against a real repo makes exactly one gh call and counts the behind commits", () => {
-  const origin = makeRepo();
-  writeInto(origin, "scripts/a.mjs", "a\n");
-  commitAll(origin, "feat: add a (#7)");
-  const clone = join(realpathSync(makeTempDir("triage-clone-")), "c");
-  sh("git", ["clone", "-q", origin, clone], { env: cleanEnv() });
+  const { clone } = behindClone();
   const commit = sh("git", ["-C", clone, "rev-parse", "--short", "HEAD"], { env: cleanEnv() }).trim();
-  writeInto(origin, "scripts/b.mjs", "b\n");
-  commitAll(origin, "fix: add b (#8)");
-  sh("git", ["-C", clone, "fetch", "-q"], { env: cleanEnv() });
   const report = { ...v2, branch: "main", commit, issues: [{ ...v2.issues[0], number: 7, clusters: ["C1"] }], fragments: [{ ...v2.fragments[0], issue: 7, anchors: ["scripts/b.mjs"] }],
     clusters: [{ id: "C1", title: "B", fragments: ["419.1"], issues: [7], dependsOn: [], status: "open", summary: "s", task: "t" }] };
   writeInto(clone, "notes/2026-11-28-issue-triage.md", block(report));
@@ -168,4 +161,20 @@ test("the CLI wires show and lists it among the verbs", () => {
   assert.equal(kick.stdout, "/devcycle:cycle Fix the launch race\nworktree: triage-c2-launch-fixes\n");
   const bad = spawnSync(process.execPath, [SCRIPT, "close"], { cwd: dir, encoding: "utf8", env: cleanEnv() });
   assert.match(bad.stderr, /\| show\b/);
+});
+
+test("the anchors-changed line reads every anchor spelling through the shared normaliser", () => {
+  const shown = {
+    "scripts/on-device-launch.mjs:42": "scripts/on-device-launch.mjs",
+    "./scripts/on-device-launch.mjs": "scripts/on-device-launch.mjs",
+    "scripts/on-device-launch.mjs#L4": "scripts/on-device-launch.mjs",
+    "scripts/": "scripts/",
+    "docs/": "none",
+  };
+  for (const [anchor, line] of Object.entries(shown)) {
+    const { dir, path } = reportAt({ ...v2, fragments: v2.fragments.map((f) => (f.id === "419.1" ? { ...f, anchors: [anchor] } : f)) });
+    const out = runShow(["C2", "--report", path], { cwd: dir, git: fakeGit().git });
+    assert.ok(out.split("\n").includes(`anchors changed since abc1234: ${line}`), `${anchor}: ${out}`);
+    if (line !== "none") assert.equal(normaliseAnchor(anchor), line, "the line is the shared export's reading");
+  }
 });

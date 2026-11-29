@@ -1,27 +1,15 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { realpathSync, writeFileSync } from "node:fs";
+import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
-import { sh, makeRepo, commitAll, writeInto } from "./helpers.mjs";
+import { makeRepo, cleanEnv, behindClone } from "./helpers.mjs";
 import { scanIssues } from "../../scripts/issue-triage.mjs";
 
 const SCRIPT = fileURLToPath(new URL("../../scripts/issue-triage.mjs", import.meta.url));
-const cleanEnv = () => Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith("GIT_")));
 const run = (cwd, ...args) => spawnSync(process.execPath, [SCRIPT, ...args], { cwd, encoding: "utf8", env: cleanEnv() });
-function behindClone() {
-  const origin = makeRepo();
-  writeInto(origin, "scripts/a.mjs", "a\n");
-  commitAll(origin, "feat: add a (#7)");
-  const clone = join(realpathSync(makeTempDir("triage-clone-")), "c");
-  sh("git", ["clone", "-q", origin, clone], { env: cleanEnv() });
-  writeInto(origin, "scripts/b.mjs", "b\n");
-  commitAll(origin, "fix: add b (#8)");
-  sh("git", ["-C", clone, "fetch", "-q"], { env: cleanEnv() });
-  return { origin, clone };
-}
 const intakeFile = (issues) => {
   const path = join(makeTempDir("triage-intake-"), "intake.json");
   writeFileSync(path, JSON.stringify({ available: true, target: "o/r", issues, counts: { total: issues.length, fetched: issues.length } }));

@@ -25,6 +25,16 @@ export function createTriageGit({ cwd = process.cwd(), env = process.env, run = 
     return { ok: false, reason: `${label}: ${firstLine(result.stderr) ?? result.error?.code ?? `exit ${result.status}`}` };
   };
   const git = (verb, args) => call("git", `git ${verb}`, args);
+  // A revision comes from a report or the command line, so one that starts with "-" would be read by
+  // git as an option (`--output=<path>` writes a file): it is refused, naming why, before git starts.
+  const refused = (verb, ...revisions) => {
+    const bad = revisions.find((r) => String(r).startsWith("-"));
+    return bad === undefined ? null : `git ${verb}: "${bad}" starts with "-", so it is not a revision`;
+  };
+  const guarded = (verb, revisions, run) => {
+    const reason = refused(verb, ...revisions);
+    return reason === null ? run() : { ok: false, reason };
+  };
 
   const roots = () => {
     const main = gitToplevel(cwd, (cmd, args, options) => exec(cmd, args, options));
@@ -42,6 +52,13 @@ export function createTriageGit({ cwd = process.cwd(), env = process.env, run = 
     return out.ok && out.out.trim() ? out.out.trim() : null;
   };
 
+  // The abbreviated sha a revision names, the same length `head` prints.
+  const shortSha = (revision) => {
+    const out = guarded("rev-parse", [revision], () => git("rev-parse", ["rev-parse", "--short", "--verify", "--quiet", `${revision}^{commit}`]));
+    if (out.ok && out.out.trim()) return { sha: out.out.trim() };
+    return { sha: null, reason: out.ok ? "git rev-parse: no such commit" : out.reason };
+  };
+
   const comparisonBase = (branches) => {
     const candidates = [...new Set(branches.filter(Boolean))];
     for (const branch of candidates) {
@@ -54,14 +71,14 @@ export function createTriageGit({ cwd = process.cwd(), env = process.env, run = 
   };
 
   const behind = (base, from = "HEAD") => {
-    const out = git("rev-list", ["rev-list", "--count", `${from}..${base}`]);
+    const out = guarded("rev-list", [from, base], () => git("rev-list", ["rev-list", "--count", `${from}..${base}`]));
     const count = out.ok ? Number.parseInt(out.out, 10) : Number.NaN;
     if (Number.isInteger(count)) return { behind: count };
     return { behind: null, reason: out.ok ? "git rev-list: unreadable count" : out.reason };
   };
 
   const changedFiles = (from, to) => {
-    const out = git("diff", ["diff", "--name-only", "--no-renames", from, to]);
+    const out = guarded("diff", [from, to], () => git("diff", ["diff", "--name-only", "--no-renames", from, to]));
     return out.ok ? { files: out.out.split("\n").filter(Boolean) } : { files: null, reason: out.reason };
   };
 
@@ -81,6 +98,8 @@ export function createTriageGit({ cwd = process.cwd(), env = process.env, run = 
   const prune = () => git("worktree prune", ["worktree", "prune"]);
 
   const treeAdd = (base) => {
+    const reason = refused("worktree add", base);
+    if (reason !== null) return { path: null, reason };
     const path = treePath();
     dropWorktree(path);
     try {
@@ -103,7 +122,7 @@ export function createTriageGit({ cwd = process.cwd(), env = process.env, run = 
   };
 
   const subjectLog = (base) => {
-    const out = git("log", ["log", base, "--format=%h%x09%s"]);
+    const out = guarded("log", [base], () => git("log", ["log", base, "--format=%h%x09%s"]));
     if (!out.ok) return { commits: null, reason: out.reason };
     const commits = out.out.split("\n").filter(Boolean).map((line) => {
       const tab = line.indexOf("\t");
@@ -113,14 +132,15 @@ export function createTriageGit({ cwd = process.cwd(), env = process.env, run = 
   };
 
   const treePaths = (ref) => {
-    const out = git("ls-tree", ["ls-tree", "-r", "--name-only", ref]);
+    const out = guarded("ls-tree", [ref], () => git("ls-tree", ["ls-tree", "-r", "--name-only", ref]));
     return out.ok ? { paths: new Set(out.out.split("\n").filter(Boolean)) } : { paths: null, reason: out.reason };
   };
 
   const isAncestor = (a, b) => {
+    if (refused("merge-base", a, b) !== null) return null;
     const { status } = exec("git", ["merge-base", "--is-ancestor", a, b]);
     return status === 0 ? true : status === 1 ? false : null;
   };
 
-  return { roots, currentBranch, head, comparisonBase, behind, changedFiles, subjectLog, treePaths, isAncestor, closedSince, treePath, treeAdd, treeRemove };
+  return { roots, currentBranch, head, shortSha, comparisonBase, behind, changedFiles, subjectLog, treePaths, isAncestor, closedSince, treePath, treeAdd, treeRemove };
 }
