@@ -6,7 +6,7 @@ import { closeSync, existsSync, fstatSync, openSync, readSync, statSync } from "
 import { constants } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { parseFlags, requireCount, requireValue } from "./cli-flags.mjs";
-import { classifyDrive, LOG_REL } from "./drive-result.mjs";
+import { cappedTasks, classifyDrive, LOG_REL } from "./drive-result.mjs";
 import { registerWatcher, unregisterWatcher } from "./drive-watcher.mjs";
 import { isMain } from "./is-main.mjs";
 
@@ -118,7 +118,7 @@ function logTail(path) {
   return lines.slice(-LOG_TAIL_LINES);
 }
 
-const withTail = (run, statePath) => ({ ...run, logTail: logTail(logOf(statePath)) });
+const withTail = (run, statePath) => ({ ...run, logTail: logTail(logOf(statePath)), capped: cappedTasks(statePath) });
 
 export function statusReport({ statePath }) {
   return withTail(classifyDrive({ statePath }), statePath);

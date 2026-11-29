@@ -10,7 +10,7 @@ import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { processStartTime } from "../../scripts/file-lock.mjs";
 import { acquireDriveLock, DRIVE_LOCK_REL, readDriveLockHolder } from "../../scripts/drive-lock.mjs";
 import {
-  classifyDrive, driverMayRun, HANDLED_REL, holderLiveness, holderRunning, markResultHandled, noProgressEndsAfter, readDriveResult,
+  cappedTasks, classifyDrive, driverMayRun, HANDLED_REL, holderLiveness, holderRunning, markResultHandled, noProgressEndsAfter, readDriveResult,
   readHandledResult, RESULT_REL, RESUMABLE, writeCrashedResult, writeDriveResult,
 } from "../../scripts/drive-result.mjs";
 
@@ -281,4 +281,19 @@ test("classifyDrive: no result, a handled result and an unparsable result all re
   assert.deepEqual([classify(statePath).outcome, classify(statePath).next], [null, "none"]);
   writeFileSync(join(root, RESULT_REL), "{torn");
   assert.deepEqual([classify(statePath).outcome, classify(statePath).next], [null, "none"]);
+});
+
+test("cappedTasks lists each task whose dispatch or review was capped, once and in task order, and nothing without a ledger", () => {
+  const { root, statePath } = cycle();
+  assert.deepEqual(cappedTasks(statePath), []);
+  const capped = "model fast:claude-sonnet-5-5 (auto: session tier is the fast tier; signals files=9, capped: opus not approved)";
+  writeFileSync(join(root, ".devcycle", "ledger.md"), [
+    "Plan: `docs/plan.md`", "",
+    `- [2026-11-29T10:00:00Z] task=10 event=dispatched outcome=${capped} ref=.devcycle/briefs/10-implementer.md key=10/dispatched/0/0`,
+    `- [2026-11-29T10:01:00Z] task=3 event=dispatched outcome=${capped} ref=.devcycle/briefs/3-implementer.md key=3/dispatched/0/0`,
+    `- [2026-11-29T10:02:00Z] task=3 event=review-round outcome=model session:claude-sonnet-5-5 (auto: escalated on lines=401, capped: opus not approved) ref=.devcycle/briefs/3-reviewer-round-1.md key=3/review-round/1/0`,
+    "- [2026-11-29T10:03:00Z] task=4 event=dispatched outcome=model escalated:claude-opus-5-5 (auto: approved escalation on files=9) ref=.devcycle/briefs/4-implementer.md key=4/dispatched/0/0",
+    "- [2026-11-29T10:04:00Z] task=5 event=committed outcome=green gate passed (capped: opus not approved) ref=abc1234 key=5/committed/0/0",
+  ].join("\n") + "\n");
+  assert.deepEqual(cappedTasks(statePath), ["3", "10"]);
 });

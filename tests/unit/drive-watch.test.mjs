@@ -450,3 +450,13 @@ for (const [name, script] of [["drive-watch.mjs", WATCH], ["drive-execution.mjs"
     assert.equal(existsSync(watcherFile(c)), false);
     releaseLock(c.root);
   });
+
+test("statusReport and --wait name the run's capped tasks beside the verdict", async () => {
+  const c = makeCycle("branch-review");
+  writeResult(c.root);
+  assert.deepEqual(statusReport({ statePath: c.statePath }).capped, []);
+  writeInto(c.root, ".devcycle/ledger.md", "Plan: `docs/plan.md`\n\n" +
+    "- [2026-11-29T10:00:00Z] task=2 event=dispatched outcome=model session:claude-opus-5-5 (auto: escalated on files=9, capped: fable not approved) ref=.devcycle/briefs/2-implementer.md key=2/dispatched/0/0\n");
+  assert.deepEqual(statusReport({ statePath: c.statePath }).capped, ["2"]);
+  assert.deepEqual((await waitForEnd({ statePath: c.statePath, pollMs: 20, env: {} })).capped, ["2"]);
+});
