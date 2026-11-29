@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.37.0 — 2026-11-29
+
+- feat(drive): approved escalations above the session's model and a release runbook
+
 An unattended run can now be told once which tasks may run on a stronger model than the session's own, and the repo gains a maintainer release runbook that stops a release from losing a fixed issue.
 
 **Approved escalations in unattended runs (#516, #518).** Every dispatch in an unattended run used to be capped at the model of the session that opted in, so running on Sonnet while letting a few large tasks use Opus meant switching the whole session or hand-editing `model=` on the `drive:` row. Execution start now predicts which of the plan's tasks would escalate above the session's model and asks one question naming each task, the model it would get and the routing predicate that fired; you approve all, some or none. The answer is recorded as an `escalate=` token on the `drive:` row and a ledger `user-decision` line, so the driver, every driven session and every later `/devcycle:continue` honour it without asking again. `model=` stays the session's own model from `depth-probe.mjs --json`, an approved task's implementer and reviewer escalate only when their own signals escalate them, every other dispatch stays capped with the clamp logged, and a token naming a family that does not rank above the session's grants nothing. The progress band, the driver log and the run's end name approved and capped escalations. The exemption is applied in `scripts/model-policy.mjs` where the ceiling already is, and `references/drive.md`, `references/model-routing.md` and the unattended playbook are updated together.
