@@ -1760,7 +1760,8 @@ test("pickCoordinator falls back to the ceiling when the fast tier is refused, a
     { model: "claude-opus-5-5", refusal: null });
   assert.deepEqual(pickCoordinator({ ceiling: "claude-opus-5-5", refuse: () => "no window" }), { model: "claude-opus-5-5", refusal: "no window" });
   assert.deepEqual(pickCoordinator({ ceiling: "claude-opus-5-5", override: "claude-haiku-5-5", refuse: () => null }), { model: "claude-haiku-5-5", refusal: null });
-  assert.deepEqual(pickCoordinator({ ceiling: "claude-fable-5-2", refuse: () => null }), { model: "claude-fable-5-2", refusal: null });
+  assert.deepEqual(pickCoordinator({ ceiling: "claude-nova-1", refuse: () => null }), { model: "claude-nova-1", refusal: null });
+  assert.deepEqual(pickCoordinator({ ceiling: "claude-fable-5-2", refuse: () => null }), { model: "claude-sonnet-5-5", refusal: null });
 });
 
 test("a driven session's env holds none of the subagent model or effort overrides, whatever the driver's env held", () => {

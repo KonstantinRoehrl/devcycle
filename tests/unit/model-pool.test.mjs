@@ -249,10 +249,11 @@ test("the shipped table loads and ranks the families the ceiling rule names", ()
   const shipped = loadTable();
   assert.deepEqual(
     shipped.map((e) => e.family),
-    ["haiku", "sonnet", "opus", "mythos"]
+    ["haiku", "sonnet", "opus", "fable", "mythos"]
   );
   assert.ok(rank("claude-haiku-4-5", shipped) < rank("claude-sonnet-5", shipped));
   assert.ok(rank("claude-sonnet-5", shipped) < rank("claude-opus-5", shipped));
+  assert.ok(rank("claude-opus-5", shipped) < rank("claude-fable-5-2", shipped));
 });
 
 const CLI = new URL("../../scripts/model-pool.mjs", import.meta.url).pathname;
