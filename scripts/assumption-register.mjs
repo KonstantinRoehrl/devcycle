@@ -6,6 +6,7 @@
 // the shape.
 import { field } from "./md-field-core.mjs";
 import { sectionText } from "./md-sections.mjs";
+import { lineFences } from "./task-files.mjs";
 import { ASSUMPTIONS_DOC } from "./doc-paths.mjs";
 
 export const ENTRY_FIELDS = ["Assumption", "Why it exists", "Doc URL", "Verified", "Overlap", "Retest trigger", "Ablation", "Owner decision"];
@@ -14,7 +15,9 @@ export const STAMP_SHAPE = "verified against Claude Code X.Y.Z on YYYY-MM-DD";
 const STAMP = /^verified against Claude Code \d+\.\d+\.\d+ on (\d{4}-\d{2}-\d{2})$/;
 const HTTPS_URL = /^https:\/\/\S+$/;
 const ENTRY_HEADING = /^### (A-\d+) — \S/;
-const WATCH_CELLS = 5;
+const WATCH_HEADER = ["Feature", "URL", "Verified", "Disposition", "Mechanism ids"];
+const WATCH_CELLS = WATCH_HEADER.length;
+const SEPARATOR_CELL = /^:?-{3,}:?$/;
 
 export function stampOk(text) {
   const m = STAMP.exec(text);
@@ -24,9 +27,16 @@ export function stampOk(text) {
   return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === m[1];
 }
 
+// A line inside a fenced code block is example text: `lineFences` owns the fence pairing, and
+// `md-sections.mjs` exports only the section split built on its own copy of it.
+const outsideFences = (section) => {
+  const fences = lineFences(section);
+  return section.split("\n").filter((_, i) => !fences[i]);
+};
+
 const entryBlocks = (section) => {
   const blocks = [];
-  for (const line of section.split("\n")) {
+  for (const line of outsideFences(section)) {
     if (line.startsWith("### ")) blocks.push({ heading: line.replace(/\r$/, ""), lines: [] });
     else blocks.at(-1)?.lines.push(line);
   }
@@ -51,6 +61,7 @@ export function assumptionErrors(text) {
         err(`heading "${heading}" is not "### A-<n> — <title>"`);
         continue;
       }
+      if (ids.has(id)) err(`${id}: duplicate entry id`);
       ids.add(id);
       for (const name of ENTRY_FIELDS) {
         const value = field(body, name);
@@ -64,8 +75,13 @@ export function assumptionErrors(text) {
   const watch = sectionText(text, "platform-overlap-watch-list");
   if (watch === null) err('no "## Platform-overlap watch list" section');
   else {
-    const rows = watch.split("\n").filter((line) => line.trim().startsWith("|"));
-    for (const line of rows.slice(2)) {
+    const rows = outsideFences(watch).filter((line) => line.trim().startsWith("|"));
+    const header = rows[0] ? tableCells(rows[0]) : [];
+    const separator = rows[1] ? tableCells(rows[1]) : [];
+    const tableOk = WATCH_HEADER.every((name, i) => header[i] === name) && header.length === WATCH_CELLS && separator.length === WATCH_CELLS && separator.every((cell) => SEPARATOR_CELL.test(cell));
+    if (!tableOk) err(`watch list: expected the header "${WATCH_HEADER.join(" | ")}" first, then a "---" separator row`);
+    else if (rows.length === 2) err('"## Platform-overlap watch list" holds no row');
+    for (const line of tableOk ? rows.slice(2) : []) {
       const cells = tableCells(line);
       const feature = cells[0];
       if (cells.length !== WATCH_CELLS) {

@@ -106,3 +106,37 @@ test("an overlap row names at least one existing mechanism id; an adopted row ma
 test("a watch-list row with the wrong number of cells fails, naming its first cell", () => {
   assert.deepEqual(assumptionErrors(register({ rows: [row("`/goal`", GOAL_URL, STAMP, "overlap")] })), [`${P}: watch list \`/goal\`: expected 5 cells, got 4`]);
 });
+
+const WATCH_HEADER_MESSAGE = `${P}: watch list: expected the header "Feature | URL | Verified | Disposition | Mechanism ids" first, then a "---" separator row`;
+// A register whose watch list is `lines` verbatim, under the unchanged Mechanisms section.
+const withWatch = (...lines) => `# Platform assumptions\n\n## Mechanisms\n\n${entry("A-1")}${entry("A-2")}\n## Platform-overlap watch list\n\n${lines.join("\n")}\n`;
+
+test("a watch list without its separator row, or without header and separator, fails once", () => {
+  const header = WATCH_HEAD.split("\n")[0];
+  assert.deepEqual(assumptionErrors(withWatch(header, row("junk"), GOAL_ROW)), [WATCH_HEADER_MESSAGE]);
+  assert.deepEqual(assumptionErrors(withWatch(header, GOAL_ROW, WORKFLOWS_ROW)), [WATCH_HEADER_MESSAGE]);
+  assert.deepEqual(assumptionErrors(withWatch(GOAL_ROW, WORKFLOWS_ROW)), [WATCH_HEADER_MESSAGE]);
+});
+
+test("a watch list with its columns in another order fails once", () => {
+  const swapped = "| URL | Feature | Verified | Disposition | Mechanism ids |\n| --- | --- | --- | --- | --- |";
+  assert.deepEqual(assumptionErrors(withWatch(swapped, GOAL_ROW)), [WATCH_HEADER_MESSAGE]);
+});
+
+test("a watch list with a header and separator but no data row fails", () => {
+  assert.deepEqual(assumptionErrors(register({ rows: [] })), [`${P}: "## Platform-overlap watch list" holds no row`]);
+});
+
+test("a duplicate entry id fails, naming the id", () => {
+  assert.deepEqual(assumptionErrors(register({ entries: [entry("A-1"), entry("A-2"), entry("A-1")] })), [`${P}: A-1: duplicate entry id`]);
+});
+
+test("an entry heading or a field line inside a fenced code block is content, not part of the register", () => {
+  const fence = (...lines) => ["```", ...lines, "```", ""].join("\n");
+  const fencedHeading = entry("A-2").replace("\n- Assumption", `\n${fence("### A-9 — Example", "- Ablation: shown")}- Assumption`);
+  assert.deepEqual(assumptionErrors(register({ entries: [entry("A-1"), fencedHeading] })), []);
+  const unnumbered = entry("A-2").replace("\n- Assumption", `\n${fence("### Context reset")}- Assumption`);
+  assert.deepEqual(assumptionErrors(register({ entries: [entry("A-1"), unnumbered] })), []);
+  const fencedField = entry("A-2", { Ablation: null }).replace("\n- Assumption", `\n${fence("- Ablation: protocol pending PC13 (#470)")}- Assumption`);
+  assert.deepEqual(assumptionErrors(register({ entries: [entry("A-1"), fencedField] })), [`${P}: A-2: missing Ablation`]);
+});

@@ -71,7 +71,7 @@ Anthropic Engineering, "Harness design for long-running application development"
 - Why it exists: [docs/decisions/README.md](../decisions/README.md) 2026-10-08 — Unattended execution: a driver the user started is the user at the wave→wave gate only
 - Doc URL: https://code.claude.com/docs/en/headless.md
 - Verified: verified against Claude Code 2.1.333 on 2026-12-01
-- Overlap: `/goal` (https://code.claude.com/docs/en/goal.md), scheduled tasks and `/loop` (https://code.claude.com/docs/en/scheduled-tasks.md), auto mode (https://code.claude.com/docs/en/permission-modes.md), which covers permission prompts only: the `/goal` page says it does not start a new turn; agent view (https://code.claude.com/docs/en/agent-view.md)
+- Overlap: `/goal` (https://code.claude.com/docs/en/goal.md), scheduled tasks and `/loop` (https://code.claude.com/docs/en/scheduled-tasks.md), auto mode (https://code.claude.com/docs/en/permission-modes.md), which covers permission prompts only: the `/goal` page says auto mode approves tool calls within a turn and does not start a new one; agent view (https://code.claude.com/docs/en/agent-view.md)
 - Retest trigger: a Claude Code release that keeps a session working across a goal or schedule without a driver
 - Ablation: protocol pending PC13 (#470)
 - Owner decision: kept
@@ -129,3 +129,4 @@ Anthropic Engineering, "Harness design for long-running application development"
 | Fork mode | https://code.claude.com/docs/en/sub-agents.md#fork-the-current-conversation | verified against Claude Code 2.1.333 on 2026-12-01 | overlap | A-1 |
 | Auto mode | https://code.claude.com/docs/en/permission-modes.md | verified against Claude Code 2.1.333 on 2026-12-01 | overlap | A-5 |
 | Mods (the hooks module) | https://code.claude.com/docs/en/plugins/mods/overview.md | verified against Claude Code 2.1.333 on 2026-12-01 | adopted | — |
+| Mods type declarations (the hooks module's `types`) | https://code.claude.com/docs/en/plugins/mods/reference.md | verified against Claude Code 2.1.333 on 2026-12-01 | adopted | — |

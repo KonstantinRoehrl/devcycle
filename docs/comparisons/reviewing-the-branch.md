@@ -140,8 +140,9 @@ unconditional.
    that leaves none outstanding, or stops at the cap as `fixes-required`.
 4. **Which engine, given the built-in `code-review` skill.** Upstream's template predates
    that skill and would appear to compete with it on the single path. **Resolution,
-   changed 2026-07-26:** there is no competition, because an agent cannot launch
-   `code-review` at all. Upstream's template content *is* the reviewer guidance of the
+   changed 2026-07-26:** there is no competition, because no review is planned around
+   `code-review`: an agent can start it unless a user's `skillOverrides` makes it
+   user-invocable-only. Upstream's template content *is* the reviewer guidance of the
    `single` engine, at every profile; `code-review` contributes only as an opportunistic
    fold-in of a pass the user ran themselves.
 
