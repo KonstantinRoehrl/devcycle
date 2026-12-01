@@ -170,11 +170,22 @@ export async function fetchSource(registry, id, { page, fetcher = fetch, today =
       const location = res.headers.get("location");
       if (!location) return fallback(`HTTP ${res.status} without a Location`);
       if (hop === MAX_REDIRECTS) return fallback(`more than ${MAX_REDIRECTS} redirects`);
-      url = new URL(location, url).href;
+      try {
+        url = new URL(location, url).href;
+      } catch {
+        return fallback(`bad redirect Location "${location}"`);
+      }
       continue;
     }
     if (!res.ok) return fallback(`HTTP ${res.status}`);
-    const body = await readCapped(res, source.maxBytes);
+    if (!res.body) return fallback("response has no body");
+    let body;
+    try {
+      body = await readCapped(res, source.maxBytes);
+    } catch (err) {
+      // The timeout signal and a dropped connection surface here, while the body streams, not in fetcher().
+      return fallback(`body read failed: ${err.message}`);
+    }
     if (source.kind === "digest") {
       const { fresh, newest, weeksBehind } = digestFreshness(body, today);
       if (!newest) return fallback("digest index lists no week");

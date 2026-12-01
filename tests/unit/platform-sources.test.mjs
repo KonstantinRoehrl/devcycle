@@ -150,6 +150,29 @@ test("fetchSource falls back, naming the reason and the offline rule, on every f
   }
 });
 
+test("fetchSource falls back on a failure after the headers arrived, and still throws a usage error", async () => {
+  const midBodyError = () => new Response(new ReadableStream({
+    pull(controller) {
+      if (midBodyError.sent) return controller.error(new Error("connection reset"));
+      midBodyError.sent = true;
+      controller.enqueue(new TextEncoder().encode("partial"));
+    },
+  }));
+  const cases = [
+    [midBodyError(), "body read failed: connection reset"],
+    [new Response(null, { status: 204 }), "response has no body"],
+    [redirect("http://["), 'bad redirect Location "http://["'],
+  ];
+  for (const [response, reason] of cases) {
+    const result = await fetched(realRegistry(), "changelog", { fetcher: fakeFetcher(response).fetcher });
+    assert.deepEqual(result, {
+      status: "fallback",
+      notice: `platform-sources: changelog unavailable — ${reason}; keep the stamped value (references/platform-sources.md § Offline rule)`,
+    }, reason);
+  }
+  await assert.rejects(fetched(realRegistry(), "nope", { fetcher: fakeFetcher().fetcher }), /^Error: unknown source "nope"/);
+});
+
 test("fetchSource takes a stale digest's fallback path and passes a fresh one", async () => {
   const stale = await fetchSource(realRegistry(), "whats-new", { fetcher: fakeFetcher(new Response(WHATS_NEW)).fetcher, today: at("2026-12-01") });
   assert.equal(stale.status, "fallback");
