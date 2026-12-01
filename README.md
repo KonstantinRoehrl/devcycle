@@ -213,6 +213,7 @@ plugin ships. Start there.
 
 - Design rationale and architecture: [`docs/design/`](docs/design/README.md)
 - Decision log: [`docs/decisions/`](docs/decisions/README.md)
+- What each mechanism assumes about models and Claude Code, and when to re-test it: [`docs/platform-assumptions/`](docs/platform-assumptions/README.md)
 - How the coordinator delegates and keeps its own context small:
   [`references/delegation.md`](references/delegation.md)
 - Open defects: [`docs/known-issues.md`](docs/known-issues.md)

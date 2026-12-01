@@ -14,6 +14,7 @@ and the full inventory of everything the plugin ships.
 - [`configuration/`](configuration/README.md) — the options, the profile presets, and how a value resolves when you configure some but not all of them.
 - [`decisions/`](decisions/README.md) — the decision log: the choices that shaped devcycle and why each was made.
 - [`platform-notes.md`](platform-notes.md) — platform verification notes and the §10.D gate, including what a plugin update does to a running cycle (§ (m)).
+- [`platform-assumptions/`](platform-assumptions/README.md) — the assumption register: which model or platform limit each devcycle mechanism rests on, the first-party feature that might replace it, and when to re-test it.
 - [`routing.md`](routing.md) — which command answers which intent, and what each may do before your first confirmation.
 - [`known-issues.md`](known-issues.md) — confirmed open defects in devcycle's own engines, each with a located cause.
 - [`case-studies/`](case-studies/) — devcycle's own before/after payoff, measured from its session corpus. Currently a dated checkpoint: doctor's matched-cohort bar is not yet cleared, so no payoff number is published.

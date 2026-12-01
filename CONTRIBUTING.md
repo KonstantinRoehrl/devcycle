@@ -249,7 +249,7 @@ downloaded by every user who installs the plugin, which makes `docs/` a budget, 
 scratchpad.
 
 Commit a doc only if a future implementer needs it to make a correct change: the decision log,
-empirically verified platform behavior, the memos explaining why a devcycle stage diverges from
+empirically verified platform behavior and the assumption register that says when to re-test it, the memos explaining why a devcycle stage diverges from
 its superpowers upstream, open defects. Keep run reports, benchmarks, dry runs, on-device checklists and
 results, plans, and specs out of the repository — they are records of one run on one machine,
 they date immediately, and nobody installing the plugin has a use for them. `.devcycle/` is

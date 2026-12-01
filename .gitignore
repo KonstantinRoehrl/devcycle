@@ -39,6 +39,7 @@ docs/*
 !docs/configuration/
 !docs/pipeline/
 !docs/playbooks/
+!docs/platform-assumptions/
 docs/audits/*
 !docs/audits/2026-08-06-disposition-register.md
 !docs/audits/2026-11-26-unattended-execution.md

@@ -68,8 +68,8 @@ Unless a line says otherwise, it holds at every profile.
   correctness + security / simplification, per-finding adversarial verification, dedup,
   reconciler), invoked as a single JSON argv per `docs/platform-notes.md` (c), with the
   JSON report on stdout and progress on stderr. Upstream has one engine, always.
-- **The built-in `code-review` skill is never the engine.** It is user-invocation-only in
-  current Claude Code — an agent cannot launch it — so no review is ever planned around it.
+- **The built-in `code-review` skill is never the engine.** An agent can start it
+  unless a user's `skillOverrides` makes it user-invocable-only, so no review is ever planned around it.
   It folds in opportunistically: if the user has run it on the branch independently, its
   findings join this review and the engine is recorded as `single + user-run code-review`.
   (This corrects the earlier design assumption that `single` meant "the built-in
