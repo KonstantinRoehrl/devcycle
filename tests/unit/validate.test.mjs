@@ -7,7 +7,7 @@ import { dirname, join } from "node:path";
 import { spawnSync, execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
-import { DECISIONS_DOC } from "../../scripts/doc-paths.mjs";
+import { DECISIONS_DOC, ASSUMPTIONS_DOC } from "../../scripts/doc-paths.mjs";
 import { makePluginFixture as makeBaseFixture, writeInto, runValidate, recordBudgets, rebaseline, FIXTURE_PLAYBOOK_HEAD } from "./helpers.mjs";
 import { recordStoreTrackingErrors, docsSubdirTrackingErrors } from "../../scripts/validate.mjs";
 import { closure } from "../../scripts/context-closure.mjs";
@@ -3041,4 +3041,40 @@ test("gate-rules check: a context-budget rule that misses the entry points, or i
 
 test("gate-rules check: a malformed rules file fails with the rules leg's own message", () => {
   failsWith(runValidate(withGateRules("{ not json")), /tests\/fixtures\/gate-rules\.json is not valid JSON/);
+});
+
+// --- check 35: the assumption register ---
+
+// A tree with the register is held to it; the base fixture has none, so no other test is checked.
+const REGISTER = [
+  "# Platform assumptions",
+  "",
+  "## Mechanisms",
+  "",
+  "### A-1 — Context reset at stage boundaries",
+  "- Assumption: a model cannot hold a whole cycle in one context",
+  "- Why it exists: [decisions 2026-07-31](../decisions/README.md)",
+  "- Doc URL: https://code.claude.com/docs/en/context-window.md",
+  "- Verified: verified against Claude Code 2.1.333 on 2026-12-01",
+  "- Overlap: none known",
+  "- Retest trigger: a model release with a larger usable window",
+  "- Ablation: protocol pending PC13 (#470)",
+  "- Owner decision: kept",
+  "",
+  "## Platform-overlap watch list",
+  "",
+  "| Feature | URL | Verified | Disposition | Mechanism ids |",
+  "| --- | --- | --- | --- | --- |",
+  "| `/goal` | https://code.claude.com/docs/en/goal.md | verified against Claude Code 2.1.333 on 2026-12-01 | overlap | A-1 |",
+  "",
+].join("\n");
+
+test("assumption register check: a complete register passes, and each mandatory field missing in turn fails naming it", () => {
+  const dir = makePluginFixture();
+  writeInto(dir, ASSUMPTIONS_DOC, REGISTER);
+  ok(runValidate(dir));
+  for (const name of ["Doc URL", "Verified", "Retest trigger"]) {
+    writeInto(dir, ASSUMPTIONS_DOC, REGISTER.replace(new RegExp(`^- ${name}: .*\\n`, "m"), ""));
+    failsWith(runValidate(dir), new RegExp(`docs/platform-assumptions/README\\.md: A-1: missing ${name}`));
+  }
 });

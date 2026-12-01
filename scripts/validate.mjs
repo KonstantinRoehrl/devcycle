@@ -24,9 +24,10 @@ import {
 import { sectionText } from "./md-sections.mjs";
 import { loadStages } from "./stage-entry.mjs";
 import { budgetDecisionErrors, recordedBudgets, newestRecorded } from "./budget-decisions.mjs";
-import { DECISIONS_DOC } from "./doc-paths.mjs";
+import { DECISIONS_DOC, ASSUMPTIONS_DOC } from "./doc-paths.mjs";
 import { GATE_RULES_PATH, loadGateRules } from "./gate-rules-check.mjs";
 import { floorErrors } from "./claude-code-floor.mjs";
+import { assumptionErrors } from "./assumption-register.mjs";
 import { OWNER_FILE, readVersions } from "./claude-code-versions.mjs";
 import { validateRegistry } from "./hygiene-registry.mjs";
 import { rolesTableErrors } from "./model-policy.mjs";
@@ -1506,6 +1507,12 @@ if (import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
     for (const path of named)
       if (!existsSync(join(root, path))) fail(`${skillRel}: names ${path}, which does not exist`);
   }
+
+  // 35. The assumption register records, per mechanism and per watch-list row, what a re-test needs:
+  //     an https:// doc URL, a well-formed verified stamp and a retest trigger. A tree without the
+  //     register, a fixture plugin, has nothing to hold.
+  const registerFile = join(root, ASSUMPTIONS_DOC);
+  if (existsSync(registerFile)) for (const message of assumptionErrors(readFileSync(registerFile, "utf8"))) fail(message);
 
   // L17: the all-hops closure follows the playbook and command hops check 15 deliberately does not gate.
   // Reported beside the gated figure so the hops stay visible without collapsing every budget
