@@ -13,7 +13,7 @@ Anthropic Engineering, "Harness design for long-running application development"
 | Assumption | What the model or the platform could not do. |
 | Why it exists | The earliest decision-log entry that created the mechanism, or a statement that none exists. |
 | Doc URL | The first-party page for the capability the assumption is about, or the Anthropic post where the post is the source. |
-| Verified | The stamp, `verified against Claude Code X.Y.Z on YYYY-MM-DD`. |
+| Verified | The stamp, `verified against Claude Code X.Y.Z on YYYY-MM-DD`; its prose owner is `references/platform-sources.md`, and `node scripts/platform-sources.mjs staleness` compares every stamp here with your Claude Code. |
 | Overlap | A first-party feature that might replace the mechanism, or `none known`. |
 | Retest trigger | The release or event that should send someone back to this entry. |
 | Ablation | `protocol pending PC13 (#470)` until that protocol exists. |

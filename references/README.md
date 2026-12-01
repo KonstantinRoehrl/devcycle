@@ -30,6 +30,7 @@ one line per entry; the hub (`README.md`) mirrors this roster in its surface tab
 | `output.md` | How every devcycle agent and playbook reports. |
 | `plan-task-format.md` | How one plan task is written — the task block, the three per-task declaration lines, Files derivation, No placeholders and the per-task checks; read by whoever drafts a task. |
 | `platform-sources.json` | The live Claude Code source list — each source's id, kind, URL, fallback and byte cap, and the host allow-list every fetch is held to; checked by `scripts/validate.mjs` check 36. |
+| `platform-sources.md` | Where devcycle reads a volatile Claude Code fact live — the sources in fallback order, the fetch and offline rules, the verified stamp's prose and the digest's freshness rule. |
 | `quality-criteria.md` | What any devcycle review or plan measures against — the criteria catalog, sourcing precedence, seed best-practice index, and how the catalog reaches planning and execution. |
 | `reinforcement-policy.md` | The numeric thresholds devcycle's learn loop reads when it decides to escalate a culprit or reinforce a win. |
 | `resume.md` | How any stage re-enters itself after an interruption (`/devcycle:continue`), and the state file's shape. |

@@ -14,16 +14,25 @@ list's shape and the allow-list test, and `scripts/validate.mjs` check 36 holds 
 host off the list is refused on the first URL and on every redirect hop, because `docs.claude.com`
 and `docs.anthropic.com` now redirect to `code.claude.com`.
 
+The Claude Code docs MCP server stays user-installed, never bundled in `.claude-plugin/plugin.json`:
+its two tools' schemas are 4,190 bytes (about 1.1k tokens if loaded up front) plus 690 bytes of
+server instructions, which `claude plugin details` does not count, and bundling would charge every
+user that and open an unauthenticated connection at each session start. The verified stamp's prose
+is owned by `references/platform-sources.md` and its grammar by `scripts/assumption-register.mjs`.
+The weekly digest is optional behind a two-ISO-week freshness test: on 2026-12-01 its newest week
+was 37.
+
 **Why:** PC3 of #457 turns a volatile fact into a pointer, a fallback and a verified stamp, which
 needs one owner for where the pointer may lead. `www.anthropic.com` stays off the list: the
 assumption register cites its posts as context, not as a source of a volatile fact.
 
 **Supersedes:** nothing.
 
-**Budgets:** the list's row in `references/README.md` moves the runtime surface, the measured value:
+**Budgets:** the reference and the two rows indexing it and its list move the runtime surface, the
+measured value:
 
 ```text
-budget: surface-budget.json surfaceTotal 7858
+budget: surface-budget.json surfaceTotal 7911
 ```
 
 ## 2026-12-01 — An assumption register records what each mechanism assumes a model or Claude Code cannot do (#459)
