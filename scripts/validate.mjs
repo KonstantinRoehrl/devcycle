@@ -28,6 +28,7 @@ import { DECISIONS_DOC, ASSUMPTIONS_DOC } from "./doc-paths.mjs";
 import { GATE_RULES_PATH, loadGateRules } from "./gate-rules-check.mjs";
 import { floorErrors } from "./claude-code-floor.mjs";
 import { assumptionErrors } from "./assumption-register.mjs";
+import { SOURCES_JSON, sourcesErrors } from "./platform-sources.mjs";
 import { OWNER_FILE, readVersions } from "./claude-code-versions.mjs";
 import { validateRegistry } from "./hygiene-registry.mjs";
 import { rolesTableErrors } from "./model-policy.mjs";
@@ -1513,6 +1514,20 @@ if (import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
   //     register, a fixture plugin, has nothing to hold.
   const registerFile = join(root, ASSUMPTIONS_DOC);
   if (existsSync(registerFile)) for (const message of assumptionErrors(readFileSync(registerFile, "utf8"))) fail(message);
+
+  // 36. references/platform-sources.json, the live-source list every platform fetch reads, is
+  //     well-formed: https URLs on allow-listed hosts, unique ids, resolvable fallbacks. A tree
+  //     without it, a fixture plugin, has nothing to hold.
+  const sourcesFile = join(root, SOURCES_JSON);
+  if (existsSync(sourcesFile)) {
+    let registry = null;
+    try {
+      registry = JSON.parse(readFileSync(sourcesFile, "utf8"));
+    } catch (err) {
+      fail(`${SOURCES_JSON}: not valid JSON — ${err.message}`);
+    }
+    if (registry !== null) for (const message of sourcesErrors(registry)) fail(`${SOURCES_JSON}: ${message}`);
+  }
 
   // L17: the all-hops closure follows the playbook and command hops check 15 deliberately does not gate.
   // Reported beside the gated figure so the hops stay visible without collapsing every budget

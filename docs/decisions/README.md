@@ -5,6 +5,27 @@ reversal have somewhere to point. Newest first. Each entry: the decision, why, a
 supersedes. Historical documents (the dry-run report, platform notes, the founding spec)
 are evidence of their moment — they get a forward pointer here, never a rewrite.
 
+## 2026-12-01 — One reference owns where live Claude Code facts come from (#460)
+
+**Decision:** `references/platform-sources.json` lists every source devcycle may read a volatile
+Claude Code fact from — each with an id, a kind, an https URL, its fallback and a byte cap — and the
+host allow-list `code.claude.com`, `platform.claude.com`. `scripts/platform-sources.mjs` owns the
+list's shape and the allow-list test, and `scripts/validate.mjs` check 36 holds the list to it. A
+host off the list is refused on the first URL and on every redirect hop, because `docs.claude.com`
+and `docs.anthropic.com` now redirect to `code.claude.com`.
+
+**Why:** PC3 of #457 turns a volatile fact into a pointer, a fallback and a verified stamp, which
+needs one owner for where the pointer may lead. `www.anthropic.com` stays off the list: the
+assumption register cites its posts as context, not as a source of a volatile fact.
+
+**Supersedes:** nothing.
+
+**Budgets:** the list's row in `references/README.md` moves the runtime surface, the measured value:
+
+```text
+budget: surface-budget.json surfaceTotal 7858
+```
+
 ## 2026-12-01 — An assumption register records what each mechanism assumes a model or Claude Code cannot do (#459)
 
 **Decision:** `docs/platform-assumptions/README.md` holds one `### A-<n> — <title>` block per
