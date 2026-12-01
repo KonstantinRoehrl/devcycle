@@ -139,8 +139,8 @@ ran that the knob did not allow. [`playbooks/reviewing-code.md`](../../playbooks
 `single` gives each of the review's two to five criteria lenses its own fresh read-only
 reviewer, then one more reader re-verifies every finding against the code: one reviewer per lens
 plus one, and a complete review in its own right, not a degraded panel. Claude Code's built-in `code-review` skill is
-user-invocation-only, so an agent cannot launch it; if you have run it on the branch
-yourself, its findings are folded in and the engine line says `single + user-run
+startable by an agent unless a user's `skillOverrides` makes it user-invocable-only, so no
+review is planned around it; if you have run it on the branch yourself, its findings are folded in and the engine line says `single + user-run
 code-review`. `panel` runs `review-panel.js` instead: two to five read-only reviewers,
 each with a lens built from the criteria the review is measuring against (spec compliance
 when a spec governs the branch, then groupings drawn from `quality-criteria.md` and the

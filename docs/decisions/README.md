@@ -5,6 +5,26 @@ reversal have somewhere to point. Newest first. Each entry: the decision, why, a
 supersedes. Historical documents (the dry-run report, platform notes, the founding spec)
 are evidence of their moment — they get a forward pointer here, never a rewrite.
 
+## 2026-12-01 — An assumption register records what each mechanism assumes a model or Claude Code cannot do (#459)
+
+**Decision:** `docs/platform-assumptions/README.md` holds one `### A-<n> — <title>` block per
+mechanism, each with eight plain `- Field: value` lines read with the existing `field()`, plus a
+watch-list table of first-party features that might replace a mechanism. `scripts/validate.mjs`
+check 35 holds each entry's shape: an https:// Doc URL, a well-formed stamp and a Retest trigger,
+every field present, and on every watch-list row a URL, stamp, disposition and existing entry ids.
+It never judges whether a stamp is true; that is the maintainer's reading. The stamp format's owner
+is deferred to PC3 (#460). No playbook, command or reference cites the register, so no closure
+moved and this entry carries no `budget:` line.
+
+**Why:** every mechanism encodes something a model or Claude Code could not do alone when it was
+built, and a release can retire it; without a list of those assumptions each release forces a fresh
+audit to find out what to re-test. Seeding the register already found one premise wrong: the
+built-in `code-review` skill is not user-invocation-only.
+
+**Supersedes:** the 2026-07-26 entry's premise that `code-review` is user-invocation-only (its
+decision, a fold-in only, stands). The playbook line and the two docs that restated the premise
+were corrected in this change; whether to plan a review around the skill is left to PC4.
+
 ## 2026-11-29 — An approved task may escalate above an unattended run's ceiling (#516)
 
 **Decision:** before an unattended run starts, one question asks which of the plan's large tasks
