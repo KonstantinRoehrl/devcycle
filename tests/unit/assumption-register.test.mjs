@@ -1,7 +1,7 @@
 // scripts/assumption-register.mjs: validate check 35 holds every register entry and watch-list row to what a re-test needs.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { ENTRY_FIELDS, STAMP_SHAPE, stampOk, assumptionErrors } from "../../scripts/assumption-register.mjs";
+import { ENTRY_FIELDS, STAMP_SHAPE, stampOk, parseStamp, scanStamps, assumptionErrors } from "../../scripts/assumption-register.mjs";
 import { ASSUMPTIONS_DOC } from "../../scripts/doc-paths.mjs";
 
 const P = ASSUMPTIONS_DOC;
@@ -139,4 +139,51 @@ test("an entry heading or a field line inside a fenced code block is content, no
   assert.deepEqual(assumptionErrors(register({ entries: [entry("A-1"), unnumbered] })), []);
   const fencedField = entry("A-2", { Ablation: null }).replace("\n- Assumption", `\n${fence("- Ablation: protocol pending PC13 (#470)")}- Assumption`);
   assert.deepEqual(assumptionErrors(register({ entries: [entry("A-1"), fencedField] })), [`${P}: A-2: missing Ablation`]);
+});
+
+test("parseStamp returns the version and date of a whole-string stamp", () => {
+  assert.deepEqual(parseStamp("verified against Claude Code 2.1.333 on 2026-12-01"), { version: "2.1.333", date: "2026-12-01" });
+  assert.deepEqual(parseStamp("verified against Claude Code 10.20.3 on 2027-01-04"), { version: "10.20.3", date: "2027-01-04" });
+});
+
+test("parseStamp refuses everything stampOk refuses", () => {
+  for (const bad of [
+    "verified on 2026-12-01",
+    "verified against Claude Code 2.1 on 2026-12-01",
+    "verified against Claude Code 2.1.333 on 2026-02-30",
+    "verified against Claude Code 2.1.333 on 2026-13-01",
+    "Verified against Claude Code 2.1.333 on 2026-12-01",
+    "verified against Claude Code 2.1.333 on 2026-12-01.",
+    " verified against Claude Code 2.1.333 on 2026-12-01",
+  ]) {
+    assert.equal(parseStamp(bad), null, bad);
+    assert.equal(stampOk(bad), false, bad);
+  }
+});
+
+test("scanStamps finds every stamp in free text with its line, and reads a malformed one as unreadable", () => {
+  const text = [
+    "# Title",
+    "- Verified: verified against Claude Code 2.1.333 on 2026-12-01",
+    "| `/goal` | https://code.claude.com/docs/en/goal.md | verified against Claude Code 2.1.300 on 2026-11-02 | overlap | A-5 |",
+    "| Verified | The stamp, `verified against Claude Code X.Y.Z on YYYY-MM-DD`. |",
+    "- Verified: verified against Claude Code 2.1 on 2026-12-01",
+    "- Verified: verified against Claude Code 2.1.333 on 2026-02-30",
+    "Two: verified against Claude Code 1.0.0 on 2026-01-01 and verified against Claude Code 1.0.1 on 2026-01-02.",
+    "Verified against Claude Code 2.1.333 on 2026-12-01",
+    "| A | verified against Claude Code soon | x |",
+  ].join("\n");
+  assert.deepEqual(scanStamps(text), [
+    { line: 2, text: "verified against Claude Code 2.1.333 on 2026-12-01", stamp: { version: "2.1.333", date: "2026-12-01" } },
+    { line: 3, text: "verified against Claude Code 2.1.300 on 2026-11-02", stamp: { version: "2.1.300", date: "2026-11-02" } },
+    { line: 5, text: "verified against Claude Code 2.1 on 2026-12-01", stamp: null },
+    { line: 6, text: "verified against Claude Code 2.1.333 on 2026-02-30", stamp: null },
+    { line: 7, text: "verified against Claude Code 1.0.0 on 2026-01-01", stamp: { version: "1.0.0", date: "2026-01-01" } },
+    { line: 7, text: "verified against Claude Code 1.0.1 on 2026-01-02", stamp: { version: "1.0.1", date: "2026-01-02" } },
+    { line: 9, text: "verified against Claude Code soon", stamp: null },
+  ]);
+});
+
+test("scanStamps on text with no stamp is empty", () => {
+  assert.deepEqual(scanStamps("no stamps here\n| a | b |"), []);
 });
