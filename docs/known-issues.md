@@ -251,3 +251,16 @@ judges which checkout a git touches by its `-C`/`--git-dir`/`--work-tree` option
 `core.worktree` set through `-c`, so this spelling can move the locked checkout's files while the
 driver runs. It is unchanged since the lock rule landed. Stop the driver before running git against
 another repository with a `core.worktree` override.
+
+## Plugin validation — `scripts/validate.mjs`
+
+### Unknown frontmatter keys pass strict plugin validation (low)
+
+`claude plugin validate <dir> --strict` exits 0 on a plugin whose command, agent and skill
+frontmatter each carry an unknown key (`notARealKey: 1`), although the same key in `plugin.json`
+fails it (probed on Claude Code 2.1.334, 2026-12-02). `scripts/validate.mjs` does not close this for
+`commands/` or `agents/`: it reads particular keys there and rejects no others, so a misspelled
+optional key is reported by neither. A skill, under `skills/` or tracked under `.claude/skills/`,
+must carry exactly `name` and `description`, but its `frontmatter` function reads only keys made of
+letters and hyphens, so an extra `not_a_real_key2: 1` line passes that rule too. It is left rather
+than fixed because the pass that found it added no frontmatter key check.
