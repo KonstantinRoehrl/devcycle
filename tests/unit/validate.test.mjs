@@ -3078,3 +3078,26 @@ test("assumption register check: a complete register passes, and each mandatory 
     failsWith(runValidate(dir), new RegExp(`docs/platform-assumptions/README\\.md: A-1: missing ${name}`));
   }
 });
+
+// --- check 36: the platform sources list ---
+
+const REAL_SOURCES = readFileSync(join(REPO_ROOT, "references/platform-sources.json"), "utf8");
+const withSources = (text) => {
+  const dir = makePluginFixture();
+  writeInto(dir, "references/platform-sources.json", text);
+  return dir;
+};
+
+test("platform sources check: devcycle's own list passes, and a tree without one is not checked", () => {
+  ok(runValidate(withSources(REAL_SOURCES)));
+  ok(runValidate(makePluginFixture()));
+});
+
+test("platform sources check: a source off https fails, naming the list and the source", () => {
+  const http = REAL_SOURCES.replace('"https://code.claude.com/llms.txt"', '"http://code.claude.com/llms.txt"');
+  failsWith(runValidate(withSources(http)), /references\/platform-sources\.json: sources\[1\]: url "http:\/\/code\.claude\.com\/llms\.txt" is not https on an allowed host/);
+});
+
+test("platform sources check: a list that is not JSON fails", () => {
+  failsWith(runValidate(withSources("{ not json")), /references\/platform-sources\.json: not valid JSON/);
+});

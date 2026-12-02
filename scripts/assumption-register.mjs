@@ -2,8 +2,8 @@
 // is the maintainer's index of what to re-test when a model or a Claude Code release lands: one
 // entry per mechanism that assumes something about the platform, and a watch list of platform
 // features that may overlap one. Only presence and shape are checked, never whether a stamp was
-// truly verified. The stamp format's owner is pending PC3 (#460); until it lands this module holds
-// the shape.
+// truly verified. This module owns the stamp grammar in code (`STAMP_SHAPE`, `parseStamp`,
+// `scanStamps`); `references/platform-sources.md` owns its prose.
 import { field } from "./md-field-core.mjs";
 import { sectionText } from "./md-sections.mjs";
 import { lineFences } from "./task-files.mjs";
@@ -12,19 +12,43 @@ import { ASSUMPTIONS_DOC } from "./doc-paths.mjs";
 export const ENTRY_FIELDS = ["Assumption", "Why it exists", "Doc URL", "Verified", "Overlap", "Retest trigger", "Ablation", "Owner decision"];
 export const STAMP_SHAPE = "verified against Claude Code X.Y.Z on YYYY-MM-DD";
 
-const STAMP = /^verified against Claude Code \d+\.\d+\.\d+ on (\d{4}-\d{2}-\d{2})$/;
+const STAMP_PREFIX = "verified against Claude Code ";
+const STAMP_BODY = `${STAMP_PREFIX}(\\d+\\.\\d+\\.\\d+) on (\\d{4}-\\d{2}-\\d{2})`;
+const STAMP = new RegExp(`^${STAMP_BODY}$`);
+const STAMP_AT = new RegExp(STAMP_BODY, "y");
 const HTTPS_URL = /^https:\/\/\S+$/;
 const ENTRY_HEADING = /^### (A-\d+) — \S/;
 const WATCH_HEADER = ["Feature", "URL", "Verified", "Disposition", "Mechanism ids"];
 const WATCH_CELLS = WATCH_HEADER.length;
 const SEPARATOR_CELL = /^:?-{3,}:?$/;
 
-export function stampOk(text) {
+// The version and date of a whole-string stamp, or null when the text is not exactly the grammar or its date is not a real day.
+export function parseStamp(text) {
   const m = STAMP.exec(text);
-  if (!m) return false;
-  const date = new Date(`${m[1]}T00:00:00Z`);
+  if (!m) return null;
+  const date = new Date(`${m[2]}T00:00:00Z`);
   // A date such as 2026-02-30 rolls over into March, so it prints back as a different day.
-  return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === m[1];
+  if (Number.isNaN(date.getTime()) || date.toISOString().slice(0, 10) !== m[2]) return null;
+  return { version: m[1], date: m[2] };
+}
+
+export function stampOk(text) {
+  return parseStamp(text) !== null;
+}
+
+// Every stamp-shaped occurrence in free text, in document order; a malformed one comes back with a null stamp.
+export function scanStamps(text) {
+  const found = [];
+  text.split("\n").forEach((line, i) => {
+    for (let at = line.indexOf(STAMP_PREFIX); at !== -1; at = line.indexOf(STAMP_PREFIX, at + STAMP_PREFIX.length)) {
+      STAMP_AT.lastIndex = at;
+      const m = STAMP_AT.exec(line);
+      const occurrence = m ? m[0] : line.slice(at).split(/[|`]/, 1)[0].trimEnd();
+      if (occurrence === STAMP_SHAPE) continue;
+      found.push({ line: i + 1, text: occurrence, stamp: m ? parseStamp(occurrence) : null });
+    }
+  });
+  return found;
 }
 
 // A line inside a fenced code block is example text: `lineFences` owns the fence pairing, and
