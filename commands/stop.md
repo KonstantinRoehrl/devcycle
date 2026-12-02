@@ -36,11 +36,12 @@ cycle every other tool call, so use no other tool for reading or checking, this 
    This starts the guard, stops a running unattended driver and the on-device app, and prints the JSON
    the next steps read. With `requested: false`, report its `reason` and end here.
 
-3. **Stop this session's own work.** For each entry in `owned`, call `TaskStop` with the literal input
-   `{"task_id": "<id>"}`. If `TaskStop` is not loaded, load it with `ToolSearch` and the exact query
-   `select:TaskStop`, the one search the guard allows; if that fails, call `TaskStop` directly anyway.
-   A failed `TaskStop` does not end the stop: go on, and step 4 reports that entry as left running.
-   Only the session that started a task can stop it, so `otherSessions` gets no call here.
+3. **Stop this session's own work.** For each `owned` entry, call `TaskStop` with literal input
+   `{"task_id": "<id>"}`. If `TaskStop` is not loaded, load it with `ToolSearch` query
+   `select:TaskStop`, the one search the guard allows; if that fails, call `TaskStop` directly anyway
+   (`docs/platform-notes.md` § (l)). A failed `TaskStop` does not end the stop: step 4 reports it
+   as left running. Only the session that started a task can stop it, so `otherSessions` gets no
+   call here.
 
 4. **Finalize.** Run this once. It waits for the guard to go quiet, which takes ten to sixty seconds,
    so do not poll or retry it:

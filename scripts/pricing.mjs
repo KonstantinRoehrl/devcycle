@@ -2,16 +2,18 @@
 // context-depth gate needs the window and a second table would be a second thing to let drift.
 // Prices are US dollars per million tokens.
 //
-// A row may carry `cacheRead`, the listed cache-read price. A row without it is "unlisted,
-// assumed": it reads at CACHE_READ_DEFAULT_MULTIPLIER x its input price, the rate doctor applied
-// to every model before cache reads were priced per model. `claude-fable-5`, `claude-haiku-5-5` and the rows whose
-// reference entry names no cache-read price are in that state until one is listed.
+// A row may carry `cacheRead`, the listed cache-read price. A row without `cacheRead` reads at
+// CACHE_READ_DEFAULT_MULTIPLIER x its input price, and on the re-read date the pricing page listed
+// every such row at exactly that multiple.
 
 export const CACHE_READ_DEFAULT_MULTIPLIER = 0.1;
 
+// Sources: https://platform.claude.com/docs/en/about-claude/pricing and
+// https://platform.claude.com/docs/en/about-claude/models/overview
+// Prices and windows verified against Claude Code 2.1.334 on 2026-12-02
 export const PRICING = Object.freeze({
-  // The date the claude-api reference these prices came from was cached.
-  asOf: "2026-11-03",
+  // The date the two pages above were last re-read; the stamp carries the same date.
+  asOf: "2026-12-02",
   models: Object.freeze({
     "claude-opus-5-5": Object.freeze({ in: 4, out: 20, cacheRead: 0.2, window: 1_000_000 }),
     "claude-opus-5": Object.freeze({ in: 5, out: 25, window: 1_000_000 }),
@@ -20,13 +22,16 @@ export const PRICING = Object.freeze({
     "claude-fable-5-1": Object.freeze({ in: 10, out: 50, cacheRead: 0.25, window: 1_000_000 }),
     "claude-fable-5-2": Object.freeze({ in: 8, out: 40, cacheRead: 0.2, window: 1_000_000 }),
     "claude-sonnet-5-5": Object.freeze({ in: 2, out: 10, cacheRead: 0.1, window: 1_000_000 }),
-    // List price per the claude-api reference as of asOf.
+    // List price per the pricing page as of asOf.
     "claude-sonnet-5": Object.freeze({ in: 2, out: 10, window: 1_000_000 }),
     "claude-haiku-4-5-20251001": Object.freeze({ in: 1, out: 5, window: 200_000 }),
     // The up-to-100K-token prompt tier ($0.50 / $2.50 beyond it). PRICING is flat-rate, so a longer prompt is under-priced.
     "claude-haiku-5-5": Object.freeze({ in: 0.1, out: 0.5, window: 1_000_000 }),
   }),
 });
+
+// The session and implementer models a planning estimate prices when the caller names none.
+export const PLANNING_DEFAULT_MODELS = Object.freeze({ session: "claude-opus-5-5", implementer: "claude-sonnet-5-5" });
 
 // The exact id, or null. Strict on purpose: the routing advisories, the impact ledger and
 // dispatch-cost present what they compute as measured, so none of them may receive a price

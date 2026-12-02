@@ -58,7 +58,9 @@ signals at every profile instead. Either is a value, not a deletion, so
 the option stays visible in `/plugin configure` and you can pin it again later.
 
 To spot a shadowing option, read the `explicit:` line the entry command prints next to
-`knobs:` — it names every option that won because you configured it.
+`knobs:` — it names every option that won because you configured it. An option you never set
+arrives as its default and is not listed; one you set to its default is listed when your user
+settings file stores that value, unless that default is `auto`, which is never listed.
 
 ## How a knob reaches a stage
 
@@ -138,9 +140,9 @@ ran that the knob did not allow. [`playbooks/reviewing-code.md`](../../playbooks
 § 3 owns the rule, and the review report's `Depth:` line says which engine was picked and why.
 `single` gives each of the review's two to five criteria lenses its own fresh read-only
 reviewer, then one more reader re-verifies every finding against the code: one reviewer per lens
-plus one, and a complete review in its own right, not a degraded panel. Claude Code's built-in `code-review` skill is
-startable by an agent unless a user's `skillOverrides` makes it user-invocable-only, so no
-review is planned around it; if you have run it on the branch yourself, its findings are folded in and the engine line says `single + user-run
+plus one, and a complete review in its own right, not a degraded panel. No review is planned around
+Claude Code's built-in `code-review` skill (entry A-8 of the
+[assumption register](../platform-assumptions/README.md) says why); if you have run it on the branch yourself, its findings are folded in and the engine line says `single + user-run
 code-review`. `panel` runs `review-panel.js` instead: two to five read-only reviewers,
 each with a lens built from the criteria the review is measuring against (spec compliance
 when a spec governs the branch, then groupings drawn from `quality-criteria.md` and the
@@ -206,11 +208,13 @@ never second-guessed.
 
 One caveat bounds "the session's own model": devcycle gets it by dispatching with no
 model override, and a dispatch with no override resolves to Claude Code's *default
-subagent model* whenever you have configured one — not to your session's model. In an
-unattended run it does not apply: the driver removes `CLAUDE_CODE_SUBAGENT_MODEL`,
-`CLAUDE_CODE_SUBAGENT_MODEL_FORCE` and `CLAUDE_CODE_SUBAGENT_EFFORT` from each session's
-environment, and every session-tier dispatch there names the cycle's ceiling — the model you
-opted in on — explicitly. If you
+subagent model* whenever you have configured one (the order is the
+`subagent-model-precedence` row of
+[`references/platform-sources.md`](../../references/platform-sources.md) § Facts) — not to
+your session's model. In an unattended run it does not apply: the driver removes the subagent
+model and effort overrides from each session's environment (`SCRUBBED_ENV` in
+[`scripts/drive-execution.mjs`](../../scripts/drive-execution.mjs)), and every session-tier
+dispatch there names the cycle's ceiling — the model you opted in on — explicitly. If you
 have set one, expect every role in an interactive run that would take the session tier to run at that default
 instead: the resolver can name the coordinator's own model id explicitly rather than
 inherit, but nothing in the pipeline asks it to yet, so the caveat stands. That escape
@@ -219,5 +223,7 @@ left at `auto`, and among the four roles only the implementer and the task revie
 then — the branch review and the walkthrough have no complexity predicate, so a pool on
 either jumps straight to its top rung without a signal firing, and it is the firing the hatch
 keys on. So a role on the default stays uncovered even once something asks for it.
-The rule, those bounds and the unwired escape hatch are owned by
-[`references/model-routing.md`](../../references/model-routing.md) § Model tiers.
+The rule is owned by
+[`references/model-routing.md`](../../references/model-routing.md) § Model tiers, and the
+escape hatch's bounds by `sessionTierUnreachable` in
+[`scripts/model-pool.mjs`](../../scripts/model-pool.mjs).

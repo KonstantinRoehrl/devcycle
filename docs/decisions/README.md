@@ -5,6 +5,72 @@ reversal have somewhere to point. Newest first. Each entry: the decision, why, a
 supersedes. Historical documents (the dry-run report, platform notes, the founding spec)
 are evidence of their moment — they get a forward pointer here, never a rewrite.
 
+## 2026-12-02 — Only chosen options are listed under explicit: (#461)
+
+**Decision:** Claude Code 2.1.334 renders an unset option as its declared default
+(`docs/platform-notes.md` § (a)), so the resolver's `explicit:` line lists a value equal to the
+knob's fallback only when the user settings file stores the same value. A default stored only in
+project or local settings therefore reads as unchosen. Resolved values do not change.
+
+**Why:** `explicit:` named options nobody had configured. Removing the manifest defaults and
+comparing the rendered value with the default alone were both rejected.
+
+**Supersedes:** nothing.
+
+**Budgets:** the shorter resolution order, channel and roster wording in `references/config.md`
+shrinks the runtime surface, that reference and the closures that load the changed text:
+
+```text
+budget: surface-budget.json surfaceTotal 7910
+budget: context-budget.json commands/continue.md 83901
+budget: context-budget.json commands/cycle.md 95487
+budget: context-budget.json commands/learn.md 17834
+budget: context-budget.json commands/maintain.md 19071
+budget: context-budget.json commands/onboard.md 18122
+budget: context-budget.json commands/reconcile.md 25559
+budget: context-budget.json commands/review.md 26183
+budget: context-budget.json commands/verify.md 25287
+budget: context-budget.json playbooks/executing-waves.md 126272
+budget: context-budget.json playbooks/finishing-the-cycle.md 54703
+budget: context-budget.json playbooks/learning-from-sessions.md 66908
+budget: context-budget.json playbooks/maintaining-the-repo.md 96240
+budget: context-budget.json playbooks/onboarding-a-repo.md 31665
+budget: context-budget.json playbooks/planning-waves.md 75136
+budget: context-budget.json playbooks/receiving-review.md 132392
+budget: context-budget.json playbooks/reviewing-code.md 109071
+budget: context-budget.json playbooks/reviewing-the-branch.md 64669
+budget: context-budget.json playbooks/verifying-on-device.md 68221
+budget: context-budget.json references/config.md 15192
+```
+
+## 2026-12-02 — Volatile Claude Code facts have one stamped owner (#461)
+
+**Decision:** facts backed by the docs or a tool schema are rows of `references/platform-sources.md`
+§ Facts, each with its fallback, source and stamp. Facts backed by a probe stay in
+`docs/platform-notes.md`, each lettered section stamped on its first line. Code-side facts are
+stamped in `scripts/pricing.mjs`, `scripts/depth-probe.mjs` and `scripts/claude-settings.mjs`, or
+point at their owner. A code constant that carries a row's figure is devcycle's own value: its
+comment names the row and a test holds that the row states it.
+
+**Why:** PC4 of #457. PC1 found the facts right but unstamped and repeated, so a platform change
+would go unnoticed.
+
+**Supersedes:** nothing.
+
+**Budgets:** pointing `references/model-routing.md` at the rows and moving the escape hatch's bounds
+to `scripts/model-pool.mjs` shrinks that reference and every closure that loads it:
+
+```text
+budget: context-budget.json playbooks/executing-waves.md 126395
+budget: context-budget.json playbooks/maintaining-the-repo.md 96358
+budget: context-budget.json playbooks/receiving-review.md 132512
+budget: context-budget.json playbooks/reviewing-code.md 109198
+budget: context-budget.json playbooks/reviewing-the-branch.md 64810
+budget: context-budget.json playbooks/sweeping-mechanical-changes.md 102809
+budget: context-budget.json playbooks/taking-the-fast-path.md 57503
+budget: context-budget.json references/model-routing.md 12387
+```
+
 ## 2026-12-01 — One reference owns where live Claude Code facts come from (#460)
 
 **Decision:** `references/platform-sources.json` lists every source devcycle may read a volatile

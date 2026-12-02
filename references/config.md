@@ -26,27 +26,28 @@ models and review depth and the on-device gate by their stages).
    case. On `reviewDepth` and `onDeviceGate` the fallback is `auto` itself, a pick their
    owning playbook makes at stage time; on the `*Model` knobs it is derived per
    `references/model-routing.md`.
-3. **`profile` itself** takes the same two steps: a literal placeholder or a value
-   outside `lean | standard | thorough` is unset, and falls back to `standard`.
+3. **`profile` itself** takes the same two steps, and falls back to `standard`.
 
 `scripts/resolve-knobs.mjs` is the executable form of this order; nothing else resolves a knob.
 
 ## Knob channel
 
 Only command text is templated — `${user_config.KEY}` substitutes in a command the harness
-loads, never in a file a stage opens with Read — so knobs reach stages through one channel:
+loads, never in a file a stage opens with Read (`docs/platform-notes.md` § (a)) — so knobs reach
+stages through one channel:
 
 - **Commands resolve.** Every entry command except `/devcycle:doctor`, which consumes no knob,
   runs `node "${CLAUDE_PLUGIN_ROOT}/scripts/resolve-knobs.mjs"` with all twenty rendered
   placeholders as its first configuration step. That invocation is the only place a
   `${user_config.<key>}` may appear; `scripts/validate.mjs` fails one anywhere else. It prints
-  `knobs: <key>=<value> …` in roster order and `explicit: <the keys that won at step 1>`. A
+  `knobs: <key>=<value> …` in roster order and `explicit: <keys>`, listing a key when its accepted
+  value differs from the fallback or the user settings file stores that value (`auto` never is). A
   non-zero exit — a missing or unknown flag, or a configured value whose single quote broke the
   invocation's quoting — is reported and stops the run; the cure for the last is correcting that
-  value in `/plugin configure`. Nothing resolves a knob by hand in its place. A stderr warning
+  value in `/plugin configure`. A stderr warning
   names a rejected out-of-set value and the fallback used: surface it once and proceed. A `knob-renamed:` line names a knob whose value the resolver carried over from its old name in `settings.json`: relay it once, with the install command it gives.
 - **Stages read.** A stage reads its knobs from the `knobs:` line its session's entry command
-  printed — in-cycle and standalone alike, including a playbook both share. Inside a cycle the
+  printed. Inside a cycle the
   state file's `- knobs:` line is the persisted copy: a stage reads it when the printed line is
   no longer in context, and in place of the printed line whenever `/devcycle:continue` kept this
   cycle's values over changed global ones. A stage that finds neither stops and asks for its entry
@@ -60,15 +61,14 @@ loads, never in a file a stage opens with Read — so knobs reach stages through
   takes from the fresh line its `--knobs` argument carries — `executionMode` choosing the run's mode
   only while the state file has no `drive:` row, and whether a start is confirmed throughout
   (`references/drive.md` § Drive actions).
-- **Drift notice.** Values are global, as `/plugin configure` stores them — there is no per-repo
-  value. Where the state file's `configured:` line records a KEY=VALUE list, `/devcycle:cycle`
+- **Drift notice.** Values are global, as `/plugin configure` stores them. Where the state file's `configured:` line records a KEY=VALUE list, `/devcycle:cycle`
   and `/devcycle:continue` rerun their final resolver invocation with
   `--compare '<that configured: line>'` appended, and for each key it prints show the repo's
   recorded value, the global value now in effect, and the
   `claude plugin install devcycle@devcycle --config KEY=VALUE` that restores it — noting that it
   applies to every repo. Informational: nothing is applied, and nothing is asked. Then rewrite
-  `configured:` to its date alone, keeping any `· profile-asked` marker: the list is retired, so
-  the notice is shown once, never again.
+  `configured:` to its date alone, keeping any `· profile-asked` marker, so the notice is shown
+  once.
 
 ## The knob roster
 
@@ -102,8 +102,8 @@ carry the same keys; without it the copies drift one release at a time.
 | `driveWatch` | `references/drive.md` | `end` |
 | `drivePlugins` | `references/drive.md` | `none` |
 
-An unset knob renders as a literal `${user_config...}` placeholder, empty, or `auto`; the
-resolution order above owns what "unset" then resolves to, and this column only names the endpoint.
+An unset knob renders as its declared default, a literal placeholder, empty, or `auto`; the
+resolution order above owns what each resolves to, and this column only names the endpoint.
 `.claude/devcycle-risk.json`, the repo's tracked risk-signal additions and quiets, has its format owned by `scripts/review-depth.mjs` and documented in `docs/configuration/README.md`.
 
 ## The state file's `configured:` line

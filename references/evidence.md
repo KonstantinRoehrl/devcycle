@@ -85,7 +85,7 @@ content cannot. Evidence is never profile-conditional; only `<N>` varies.
   uncommitted red forced a narrower after). `evidence-completeness-check.mjs <report> --task <task-id>`
   rejects any other pair, naming the half that failed, an after header that differs from `cmd:`, and a
   `cmd:` that differs from the gate with no `- Narrowing:` line. Run a capture in the foreground under the Bash tool's
-  `timeout: 600000`; a longer one in the background, then wait with `capture-evidence.mjs --await`,
+  maximum timeout; a longer one in the background, then wait with `capture-evidence.mjs --await`,
   rerun while still running. Never end your turn on a running capture, nor poll its file.
 - A concurrent wave's brief carries a `**Capture command:**` line: both captures run that command,
   with the `- Narrowing:` line the brief supplies (identical headers, which the rule above covers).

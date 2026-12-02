@@ -236,8 +236,11 @@ test("the ledger fixture parses against the event line references/ledger.md owns
   }
 });
 
-test("scoping states the batched-questions contract", () => {
-  assert.match(read("playbooks/scoping-the-request.md"), /batches of 1[–-]4/);
+test("scoping states the batched-questions contract and points at its limits row", () => {
+  const t = read("playbooks/scoping-the-request.md");
+  assert.match(t, /AskUserQuestion in batches/);
+  assert.ok(t.includes("`ask-user-question-limits`"), "scoping names the Facts row that owns the limits");
+  assert.doesNotMatch(t, /1[–-]4/, "scoping restates the limit the Facts row owns");
 });
 
 test("every bounded loop names a cap", () => {
@@ -484,7 +487,7 @@ test("harvested: auditing-a-repo/branch-scope-derivation — the merge base guar
 
 test("harvested: auditing-a-repo/criteria-interview — criteria are asked for in one batch, then a hard stop", () => {
   const t = read("playbooks/reviewing-code.md");
-  assert.match(t, /Interview via AskUserQuestion, 1[–-]4 questions in one batch, concrete options plus Other/);
+  assert.match(t, /Interview via AskUserQuestion in one batch \(the `ask-user-question-limits` row of\s+`references\/platform-sources\.md` § Facts\), concrete options plus Other/);
   assert.match(t, /a criteria set you derived from discovery\*\*, for the user to correct — never a blank menu/);
   assert.match(t, /the audit plan\*\*: which areas will be\s+covered, risk-ranked, and why — areas, never findings/);
   assert.match(t, /hard STOP/);
@@ -651,7 +654,7 @@ test("harvested: distilling-learnings/two-tier-disposition — the artifact's pa
   assert.match(t, /\*\*bulk\*\* \(ordinary `doc-edit`, `skill-edit`, `enforcement-gap`\) and \*\*explicit\*\* \(every\s+sensitive-flagged candidate and every `contradiction-resolution`\)/, "the two-tier partition changed");
   assert.match(t, /no candidate moves into the bulk to avoid a per-item decision/);
   assert.match(t, /one reviewed decision covers the whole part/);
-  assert.match(t, /per-item `AskUserQuestion`, 1[–-]4 at a time; no candidate leaves this set to\s+skip its round/);
+  assert.match(t, /per-item `AskUserQuestion`; no candidate leaves this set to\s+skip its round/);
 });
 
 test("harvested: doctor/config-drift-mode — drift mode skips the cost machinery and reports what the engine printed", () => {
@@ -1535,6 +1538,8 @@ const DESCRIBES_NOT_GATES = [
   // matcher, but nothing in a run writes against it; the section states as much ("No dedicated
   // agent — this is judgment over evidence a generic read-only reviewer already gathers").
   "references/abstraction-and-strengths.md § ## Abstraction — does an existing abstraction still earn its complexity",
+  // States the platform's limits on one AskUserQuestion call; the table asks nothing of its own.
+  "references/platform-sources.md § ## Facts",
 ];
 
 // Sections that gate the user but run ONLY on an entry that carries no run record, so their

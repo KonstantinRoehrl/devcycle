@@ -2,6 +2,55 @@
 // The context-depth probe: one transcript's last usage record measured against the observed model's
 // window. The depth gate calls this file directly so it no longer loads doctor's import closure;
 // `doctor.mjs --depth` stays as an adapter over the same functions.
+
+// No docs page describes the session transcript, so this list owns the undocumented fields devcycle
+// reads, checked by key presence in transcripts the installed Claude Code wrote.
+// type — depth-probe.mjs, request-collapse.mjs, dispatch-health.mjs, doctor.mjs, dream.mjs, drive-execution.mjs
+// timestamp — depth-probe.mjs, dispatch-health.mjs, doctor.mjs, dream.mjs
+// cwd — depth-probe.mjs, dream.mjs
+// sessionId — doctor.mjs
+// agentId — doctor.mjs
+// requestId — request-collapse.mjs
+// isSidechain — request-collapse.mjs, doctor.mjs
+// toolEndsTurn — dispatch-health.mjs
+// effort — dispatch-health.mjs, drive-watcher.mjs
+// attributionSkill — doctor.mjs, dream.mjs
+// attributionAgent — doctor.mjs
+// message — depth-probe.mjs, request-collapse.mjs, dispatch-health.mjs, doctor.mjs, dream.mjs, drive-execution.mjs, drive-watcher.mjs
+// message.id — request-collapse.mjs, drive-execution.mjs
+// message.role — dream.mjs
+// message.model — depth-probe.mjs, request-collapse.mjs, dispatch-health.mjs, doctor.mjs, drive-execution.mjs, drive-watcher.mjs
+// message.stop_reason — dispatch-health.mjs
+// message.content — depth-probe.mjs, request-collapse.mjs, dispatch-health.mjs, doctor.mjs, dream.mjs, drive-execution.mjs
+// message.usage — depth-probe.mjs, request-collapse.mjs, dispatch-health.mjs, doctor.mjs, drive-execution.mjs, drive-watcher.mjs
+// usage.input_tokens — depth-bands.mjs, pricing.mjs
+// usage.output_tokens — pricing.mjs, request-collapse.mjs, drive-execution.mjs
+// usage.cache_read_input_tokens — depth-bands.mjs, pricing.mjs
+// usage.cache_creation_input_tokens — depth-bands.mjs, pricing.mjs, doctor.mjs
+// usage.cache_creation — pricing.mjs, doctor.mjs
+// usage.cache_creation.ephemeral_1h_input_tokens — pricing.mjs, doctor.mjs
+// usage.cache_creation.ephemeral_5m_input_tokens — pricing.mjs, doctor.mjs
+// content[].type — depth-probe.mjs, dispatch-health.mjs, doctor.mjs, dream.mjs
+// content[].content — depth-probe.mjs, dream.mjs
+// content[].name — depth-probe.mjs, dispatch-health.mjs, doctor.mjs, dream.mjs
+// content[].id — depth-probe.mjs, dispatch-health.mjs
+// content[].tool_use_id — depth-probe.mjs, dispatch-health.mjs
+// content[].text — depth-probe.mjs, dispatch-health.mjs, dream.mjs
+// content[].input — depth-probe.mjs, dispatch-health.mjs, doctor.mjs, dream.mjs
+// input.file_path — depth-probe.mjs, doctor.mjs
+// input.command — depth-probe.mjs, dispatch-health.mjs, doctor.mjs
+// input.description — dispatch-health.mjs
+// input.new_string — doctor.mjs
+// input.content — doctor.mjs
+// input.skill — doctor.mjs, dream.mjs
+// input.model — doctor.mjs
+// subagents/*.meta.json agentType — dispatch-cost.mjs
+// subagents/*.meta.json description — dispatch-cost.mjs, dispatch-sensor.mjs
+// subagents/*.meta.json model — dispatch-sensor.mjs
+// subagents/*.meta.json finished — dispatch-health.mjs
+// Fields above verified against Claude Code 2.1.334 on 2026-12-02
+// isApiErrorMessage — dispatch-health.mjs
+// isApiErrorMessage verified against Claude Code 2.1.334 on 2026-12-02
 import { existsSync, readdirSync } from "node:fs";
 import { basename, isAbsolute, join, relative, resolve } from "node:path";
 import { claudeConfigHome, resolveEffort } from "./claude-settings.mjs";

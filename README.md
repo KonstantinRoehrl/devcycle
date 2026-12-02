@@ -164,7 +164,7 @@ first thing that needs you — see [running execution unattended](docs/playbooks
 A band above the prompt shows the run's progress without spending a model turn.
 
 Every handoff records when it is safe to `/clear`; resuming before it warns you, and the
-`handoffNotification` setting can ring your terminal or push a notification when it is.
+`handoffNotification` setting can notify you in your terminal or push a notification when it is.
 If a session ends without reaching its handoff — a usage limit, an API error, a laptop that died —
 `/devcycle:continue` says so, names the cause when it can, and shows what is already done, what it
 re-checks and what it redoes before any stage work, so finished work is neither redone nor overwritten.
@@ -186,11 +186,11 @@ run at once. The full configuration surface is in
   marketplace before installing devcycle, and the dependency pulled in the official-directory
   copy as well. Both work; keep one, e.g.
   `claude plugin uninstall superpowers@superpowers-marketplace`.
-- **A literal `${user_config.KEY}` string appears in output** — you are looking at the
-  resolver invocation of an entry command with that option unset; this is expected, and
-  `scripts/resolve-knobs.mjs` resolves it per [`docs/configuration/`](docs/configuration/README.md).
-  Set the option in `/plugin configure` to make the value substitute. Configured and still
-  literal under `claude --plugin-dir`? That load never sees configured values —
+- **A configured option has no effect, or a literal `${user_config.KEY}` string appears** — an
+  option nothing substituted reaches the entry command as its default or as that literal, and
+  `scripts/resolve-knobs.mjs` resolves either per [`docs/configuration/`](docs/configuration/README.md).
+  Set the option in `/plugin configure`. Configured and still ignored under
+  `claude --plugin-dir`? That load never sees configured values —
   [`docs/platform-notes.md`](docs/platform-notes.md) § (h).
 - **A command fails on a path that starts with `/scripts/`** — a plugin script was named
   with `${CLAUDE_PLUGIN_ROOT}` in text that reached a shell, where that token is empty: it is
@@ -215,6 +215,7 @@ plugin ships. Start there.
 - Decision log: [`docs/decisions/`](docs/decisions/README.md)
 - What each mechanism assumes about models and Claude Code, and when to re-test it: [`docs/platform-assumptions/`](docs/platform-assumptions/README.md)
 - Where live Claude Code facts come from, and how a stamp is checked against your installed version: [`docs/platform-assumptions/sources.md`](docs/platform-assumptions/sources.md)
+- The Claude Code facts devcycle relies on, each with its fallback, source and verified stamp: [`references/platform-sources.md`](references/platform-sources.md) § Facts, with probe-backed ones in [`docs/platform-notes.md`](docs/platform-notes.md), each section stamped
 - How the coordinator delegates and keeps its own context small:
   [`references/delegation.md`](references/delegation.md)
 - Open defects: [`docs/known-issues.md`](docs/known-issues.md)

@@ -15,6 +15,8 @@
 // runs, a function that hides the loop, `case` patterns spelling keywords, a `sudo` prefix and a
 // value-taking `bash -O opt -c` are left alone.
 
+import { BASH_TIMEOUT_CEILING_MS } from "../../scripts/platform-limits.mjs";
+
 // Separators end a command, so the next word is in command position again.
 const SEPARATORS = new Set([";", "&", "|", "(", ")", "`", "\n"]);
 // Reserved words after which the next word is still in command position.
@@ -180,5 +182,5 @@ function scanScript(text, depth) {
 }
 
 export const POLL_DENY_TAIL =
-  "poll in an until/while loop that sleeps — run a capture in the foreground with the Bash tool's timeout: 600000, " +
+  `poll in an until/while loop that sleeps — run a capture in the foreground with the Bash tool's timeout: ${BASH_TIMEOUT_CEILING_MS}, ` +
   "or in the background and then wait on it with capture-evidence.mjs --await; never poll an evidence file";

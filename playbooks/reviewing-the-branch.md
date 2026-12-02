@@ -59,8 +59,8 @@ node "${CLAUDE_PLUGIN_ROOT}/scripts/run-record.mjs" append --run <state.run> --k
 `playbooks/reviewing-code.md` § 3's backstop checks the tree as each one returns. What a tree left
 dirtier means, and that its verdict is discarded and re-run, is owned there and not restated here.
 
-The built-in `code-review` skill can be started by an agent unless a user's `skillOverrides`
-turns that off, so never plan a review around it. It is an opportunistic fold-in only: if the
+Never plan a review around the built-in `code-review` skill: why is entry A-8 of
+`docs/platform-assumptions/README.md`. It is an opportunistic fold-in only: if the
 user has run it on the branch independently, fold its findings in and record the engine as
 `single + user-run code-review`.
 

@@ -282,7 +282,9 @@ function sandboxed() {
   }
 }
 
-// The variables a driven session's env never carries over from the driver's.
+// The variables a driven session's env never carries over from the driver's: the subagent model and
+// effort overrides docs/platform-notes.md § (s) removes from it; what each does is row
+// `subagent-model-precedence` of references/platform-sources.md § Facts.
 export const SCRUBBED_ENV = Object.freeze(["CLAUDE_CODE_SUBAGENT_MODEL", "CLAUDE_CODE_SUBAGENT_MODEL_FORCE", "CLAUDE_CODE_SUBAGENT_EFFORT"]);
 
 // The coordinator is the model a driven session runs on. The ceiling is the model the user opted in on;

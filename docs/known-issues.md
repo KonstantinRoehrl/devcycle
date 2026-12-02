@@ -91,6 +91,21 @@ than the exact snapshot `claude-haiku-4-5-20251001` (the undated `claude-haiku-4
 pricing provisionally as that snapshot: doctor now lists it as unpriced, although `windowFor` still
 resolves a Haiku 4.5 id's 200k window through the snapshot branch.
 
+### Other model-selecting variables reach a driven session (low)
+
+`childEnv` in `scripts/drive-execution.mjs` removes only the subagent model and effort overrides
+`SCRUBBED_ENV` lists. Other model-selecting variables a user may set, such as
+`ANTHROPIC_DEFAULT_OPUS_MODEL`, which picks the version the `opus` alias runs (the `model-config`
+docs page says so, and the `sub-agents` page names it for choosing the Opus version), pass through,
+and nobody has probed their effect on a driven run. It is left rather than fixed because what the
+driver strips is not changed on an unprobed effect.
+
+### The model-family lists differ, so a `mythos` session is unpriced (low)
+
+`references/model-tiers.json` ranks a `mythos` family that `scripts/pricing.mjs` has no row for, so
+a `mythos` session is unpriced. It is left rather than fixed because the pass that found it did not
+change the model-family lists.
+
 ### Sweep tasks' ledger lines carry no idempotency key (low)
 
 The task scripts append every ledger line under a lockfile with a `key=` that makes a crash re-run
@@ -182,6 +197,20 @@ and redispatched.
 
 ## Git guard — `hooks/block-destructive-git.mjs`
 
+### A session started with `--agent` is not treated as the main thread (low)
+
+The main thread of a session started with `--agent` carries that agent's `agent_type`
+(`docs/platform-notes.md` § (f), measured with a plugin agent), and devcycle's hooks take a
+non-empty one for another origin. With an agent outside the guard's list, this guard applies neither
+its cycle rules (the `git stash` and `$(jobs -p)` bans) nor its driver-lock rule there, and
+`hooks/workload-sensor.mjs` and `hooks/leftover-sensor.mjs` do nothing, so a commit made there
+writes no workload record from the sensor. With one of the four guarded agents, that main thread is
+held to the dispatch's read-only allowlist. With `on-device-driver`,
+`hooks/block-main-thread-browser.mjs` lets it drive the browser. The `git stash`, guarded-agent and
+browser cases were run on fixture hook inputs (2026-12-02); the driver-lock, `$(jobs -p)` and sensor
+cases were traced from the code, not run. It is left rather than fixed because the pass that found
+it changed no hook behaviour.
+
 ### A quoted assignment holding a space hides the git after it (medium)
 
 `X='a b' git stash`, `PAGER='less -R' git reset --hard` and, for a reviewer, the read-only-looking
@@ -236,3 +265,16 @@ judges which checkout a git touches by its `-C`/`--git-dir`/`--work-tree` option
 `core.worktree` set through `-c`, so this spelling can move the locked checkout's files while the
 driver runs. It is unchanged since the lock rule landed. Stop the driver before running git against
 another repository with a `core.worktree` override.
+
+## Plugin validation — `scripts/validate.mjs`
+
+### Unknown frontmatter keys pass strict plugin validation (low)
+
+`claude plugin validate <dir> --strict` exits 0 on a plugin whose command, agent and skill
+frontmatter each carry an unknown key (`notARealKey: 1`), although the same key in `plugin.json`
+fails it (probed on Claude Code 2.1.334, 2026-12-02). `scripts/validate.mjs` does not close this for
+`commands/` or `agents/`: it reads particular keys there and rejects no others, so a misspelled
+optional key is reported by neither. A skill, under `skills/` or tracked under `.claude/skills/`,
+must carry exactly `name` and `description`, but its `frontmatter` function reads only keys made of
+letters and hyphens, so an extra `not_a_real_key2: 1` line passes that rule too. It is left rather
+than fixed because the pass that found it added no frontmatter key check.

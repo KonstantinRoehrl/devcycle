@@ -5,7 +5,9 @@
 // out, so both read it here. The same pattern also labels an interactive session's API-error text
 // (`stopLabel`) for /devcycle:continue's recovery gate.
 
-// What a result's or an interactive API error's text says when a usage limit ended the session.
+// What a result's or an interactive API error's text says when a usage limit ended the session. No
+// probe recorded this wording: docs/platform-notes.md § (k) covers only the structured
+// `rate_limit_event`, which callers read first.
 export const USAGE_LIMIT_TEXT = /usage limit|rate limit|hit your (?:[\w-]+ )?limit|session limit|weekly limit/i;
 
 // How long past a limit's reset a waiter sleeps before its next session, so it never starts a

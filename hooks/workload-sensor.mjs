@@ -105,8 +105,9 @@ function main() {
   // discard agent_type/agent_id and defeat the subagent-origin guard just below (QC1/QC2, round 1).
   if (!input) return;
   // Commits are the coordinator's, on the main thread; a subagent Bash call never moves the cycle's
-  // HEAD. Skipping subagent-origin calls keeps the sensor near-free for the bulk of Bash calls and
-  // mirrors block-main-thread-browser.mjs's origin read (agent_type present => inside a subagent).
+  // HEAD. Skipping subagent-origin calls keeps the sensor near-free for the bulk of Bash calls; an
+  // agent_type or agent_id is read as that origin. A main thread started with `--agent` carries
+  // agent_type too (docs/platform-notes.md § (f)), so its commits are skipped (docs/known-issues.md).
   if (input.agent_type || input.agent_id) return;
   const cwd = typeof input.cwd === "string" && input.cwd ? input.cwd : process.cwd();
   const stateFile = findStateFile(cwd);

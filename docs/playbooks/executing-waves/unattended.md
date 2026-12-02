@@ -36,7 +36,9 @@ to Opus, Opus to Fable) when they need it? Answer **Allow all**, **Allow none**,
 The answer is kept on the `drive:` row with a fingerprint of the plan, so later sessions do not ask
 again, and a changed plan asks afresh. An allowed task's small dispatches run where they always
 did. A task you did not allow keeps the session's model, its ledger line says it was capped, and
-the end of the run names it.
+the end of the run names it. Which family the question offers is the rule of `escalationTarget` in
+[`scripts/model-policy.mjs`](../../../scripts/model-policy.mjs) over the family ranks in
+[`references/model-tiers.json`](../../../references/model-tiers.json).
 
 ## What /devcycle:continue does
 
@@ -97,8 +99,11 @@ attaches or picks up the end.
    `claude -p "/devcycle:continue --drive .devcycle/state.md"` with `--model <coordinator>`, `--effort <level>`
    (left out at `default`, with `CLAUDE_CODE_EFFORT_LEVEL` set to the same level or removed),
    `--permission-mode auto`, `--output-format stream-json`, `--verbose` and the lean surface below
-   (plus `--max-budget-usd` when you set `--max-usd`), with `DEVCYCLE_NESTED_RUN`, `CLAUDECODE`, `CLAUDE_CODE_SUBAGENT_MODEL`,
-   `CLAUDE_CODE_SUBAGENT_MODEL_FORCE` and `CLAUDE_CODE_SUBAGENT_EFFORT` removed
+   (plus `--max-budget-usd` when you set `--max-usd`), with `DEVCYCLE_NESTED_RUN`, `CLAUDECODE` and
+   the subagent model and effort overrides (`SCRUBBED_ENV` in
+   [`scripts/drive-execution.mjs`](../../../scripts/drive-execution.mjs); what each does is the
+   `subagent-model-precedence` row of
+   [`references/platform-sources.md`](../../../references/platform-sources.md) § Facts) removed
    from the session's environment so devcycle's hooks module stays active and no configured default
    reroutes a dispatch the scripts resolved, and this run's token in
    `DEVCYCLE_DRIVE_TOKEN`, and `CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0`, so headless mode never stops its
@@ -261,7 +266,7 @@ Your own terminal is not guarded. To work on something else meanwhile, use anoth
 | --- | --- | --- |
 | `--state <path>` | required | The cycle's `.devcycle/state.md`. |
 | `--model <id>` | the coordinator under the `drive:` row's model | Runs every session's coordinator on this model instead. The ceiling, which every dispatch the scripts resolve stays under, is still the `drive:` row's model. |
-| `--effort <level>` | the `drive:` row's effort | Runs every session at `low`, `medium`, `high`, `xhigh` or `max` instead; `default` passes no `--effort` and removes `CLAUDE_CODE_EFFORT_LEVEL`. |
+| `--effort <level>` | the `drive:` row's effort | Runs every session at another level instead, one of `EFFORT_LEVELS` in [`scripts/claude-settings.mjs`](../../../scripts/claude-settings.mjs); `default` passes no `--effort` and removes `CLAUDE_CODE_EFFORT_LEVEL`. |
 | `--plugins <names>` | `none` | The plugins a session keeps beside devcycle and superpowers: `none`, a comma-separated list of names, or `all` for the full surface with MCP servers. `/devcycle:continue` passes the `drivePlugins` setting. |
 | `--max-usd <n>` | none | Total dollar cap across sessions; each session gets the remainder as `--max-budget-usd`. On a subscription plan the cost is an estimate; a session that reports no cost is charged one priced from its streamed usage and its transcripts. |
 | `--max-stalls <n>` | 2 | Consecutive sessions that add no ledger line beyond a dispatch's start or recorded ending before the driver gives up (exit 5). |

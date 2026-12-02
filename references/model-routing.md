@@ -31,37 +31,18 @@ model id written here, because ids in playbook prose rot as models change:
   playbook naming any. In a driven run the session tier is the cycle's **ceiling**, the drive
   row's `model=` (`references/drive.md`). The coordinator there runs below it, so a session-tier
   dispatch names the ceiling's id explicitly rather than omitting the override. This only works when the agent definition itself carries
-  no `model:` frontmatter key — an omitted dispatch-time override resolves to
-  the agent definition's own frontmatter model when it has one, and only
-  falls through to the caller's model when the definition names none. The
+  no `model:` frontmatter key — how an omitted override resolves is the
+  `subagent-model-precedence` row of `references/platform-sources.md` § Facts. The
   session tier therefore requires every agent definition it dispatches to be
-  free of a `model:` key. **Caveat:** that inheritance is what "no override"
-  assumes, and it does NOT hold for a subagent when a default subagent model
-  is configured — a dispatch with no override then resolves to that default,
-  not to the orchestrator's own model, and **in an interactive run outside planning nothing mitigates that today**:
-  with one configured, every dispatch that resolves to this tier runs at that
-  default instead, while its `dispatch` row records the session's own id. In a driven run the
-  caveat does not apply: the driver removes `CLAUDE_CODE_SUBAGENT_MODEL`,
-  `CLAUDE_CODE_SUBAGENT_MODEL_FORCE` and `CLAUDE_CODE_SUBAGENT_EFFORT` from the session's
-  environment, and every session-tier dispatch names the ceiling. The escape hatch is implemented, unwired, and **narrower than
-  this caveat** — `resolveModel` in `scripts/model-pool.mjs` takes a
-  `sessionTierUnreachable` parameter (its `--session-tier-unreachable` CLI flag)
-  under which an escalation that would land on the session tier names the
-  orchestrator's own id as an explicit override instead, and an escalation there is
-  only a **pool** whose ladder climbed on a **counted** signal. Each half of that
-  excludes a shape that lands on this tier identically with the flag and without it.
-  An `auto` or unset knob — every knob's shipped default — is no pool, so the
-  implementer default below stays uncovered and closing that case needs a different
-  fix. A pool on `walkthroughModel` or `branchReviewModel` saturates the ladder to its top rung
-  with no signal having fired: the saturating `Infinity` `scripts/model-policy.mjs`
-  passes for them is a sentinel, not a counted signal, so nothing climbs.
-  That leaves `implementerModel` and `taskReviewerModel` the only knobs that can reach
-  the hatch at all. What it does cover is a pool on one of those two that climbed and
-  then fell through to this tier for any reason: the climb is the whole test, so an
-  unrankable rung fires it even when a dispatchable lower rung sits in the pool, and
-  the orchestrator's own id must itself be rankable, since that id is what the
-  override names. No caller passes it: not `scripts/model-policy.mjs`, not any other file
-  in the surface.
+  free of a `model:` key.
+  **Caveat:** that inheritance fails for a subagent when a default subagent model is configured
+  (the `subagent-model-precedence` row of `references/platform-sources.md` § Facts), and **in an
+  interactive run outside planning nothing mitigates that today**: every dispatch that resolves to
+  this tier runs at that default, while its `dispatch` row records the session's own id. In a driven
+  run the caveat does not apply: the driver removes the variables `SCRUBBED_ENV` in
+  `scripts/drive-execution.mjs` lists, and every session-tier dispatch names the ceiling. An
+  escape hatch exists, unwired and narrower than this caveat; `sessionTierUnreachable` in
+  `scripts/model-pool.mjs` owns what it covers.
 - **fast tier** — the newest fast/small Claude model available to this
   session (the current Sonnet-class generation). If no such id can be
   resolved with confidence, fall back to the session tier — a stronger
@@ -139,8 +120,8 @@ lands on the session tier records, naming the orchestrator's own id,
 `outcome=model <id> (escalated, session unreachable: explicit override)`, or
 `outcome=model session (escalated, unreachable and unranked)` when that id cannot be ranked. Both
 forms need an escalation: a pin that falls through instead records
-`outcome=model session (ceiling: <id> unranked)`. What counts as an escalation is defined by the session-tier
-caveat above, which also records that no caller passes that flag — so neither form can appear in a
+`outcome=model session (ceiling: <id> unranked)`. `sessionTierUnreachable` in
+`scripts/model-pool.mjs` owns what counts as an escalation; no caller passes that flag, so neither form can appear in a
 ledger this version writes. An escalation always names the signal that fired. Research dispatches
 that run before any ledger exists log nothing; where a ledger exists, same shape.
 
@@ -153,8 +134,8 @@ the coordinator), never this table.
 
     node "${CLAUDE_PLUGIN_ROOT}/scripts/model-policy.mjs" --role <role> --ceiling <this session's own model id> [--driven] [--knob <value>] [--facts '<json>']
 
-It prints `model` (the id), `dispatch` (the alias the Agent tool takes, which accepts only `sonnet`,
-`opus`, `haiku` or `fable`), `effort` and `outcome`.
+It prints `model` (the id), `dispatch` (the alias the Agent tool takes: the `agent-model-aliases`
+row of `references/platform-sources.md` § Facts), `effort` and `outcome`.
 
 | Role | Layer | Default | Override |
 | --- | --- | --- | --- |

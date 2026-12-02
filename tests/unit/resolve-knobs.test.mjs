@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   ROSTER, KNOB_RENAMES, isUnset, resolveKnobs, formatKnobsLine, formatExplicitLine, formatRenamedLine, parseRecordedLine, compareKnobs,
-  readStoredOptions, recoverRenamedKnobs,
+  readStoredOptions, recoverRenamedKnobs, inSet,
 } from "../../scripts/resolve-knobs.mjs";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { writeInto } from "./helpers.mjs";
@@ -14,7 +14,8 @@ const SCRIPT = join(process.cwd(), "scripts/resolve-knobs.mjs");
 const UNSET = Object.fromEntries(ROSTER.map(({ key }) => [key, "${user_config." + key + "}"]));
 const with_ = (overrides) => ({ ...UNSET, ...overrides });
 const argv = (raw) => ROSTER.flatMap(({ key }) => [`--${key}`, raw[key]]);
-const cli = (args) => spawnSync(process.execPath, [SCRIPT, ...args], { encoding: "utf8" });
+const cli = (args, home = makeTempDir("knob-cli-")) =>
+  spawnSync(process.execPath, [SCRIPT, ...args], { encoding: "utf8", env: { ...process.env, CLAUDE_CONFIG_DIR: home } });
 
 const STANDARD_DEFAULTS =
   "knobs: profile=standard gitPolicy=local-commits-only docTrackingPolicy=standard reviewDepth=auto " +
@@ -50,7 +51,7 @@ test("planningStrategy is a non-live enum, auto unless set, and compares like an
 
 test("planningBudgetUSD is a non-live usd knob: a non-negative dollar amount of at most two decimals, 0 unless set", () => {
   assert.deepEqual(ROSTER.find((e) => e.key === "planningBudgetUSD"), { key: "planningBudgetUSD", kind: "usd", fallback: "0" });
-  for (const [value, resolved] of [["0", "0"], ["25", "25"], ["12.5", "12.5"], ["150.00", "150"], ["007.25", "7.25"]]) {
+  for (const [value, resolved] of [["25", "25"], ["12.5", "12.5"], ["150.00", "150"], ["007.25", "7.25"]]) {
     const { knobs, explicit, warnings } = resolveKnobs(with_({ planningBudgetUSD: value }));
     assert.deepEqual([knobs.planningBudgetUSD, explicit, warnings], [resolved, ["planningBudgetUSD"], []], value);
   }
@@ -89,7 +90,7 @@ test("reviewDepth and onDeviceGate list auto first and fall back to it; no knob 
 
 test("reviewDepth and onDeviceGate resolve to auto on every profile when unset", () => {
   for (const profile of ["lean", "standard", "thorough"]) {
-    const { knobs, explicit } = resolveKnobs(with_({ profile }));
+    const { knobs, explicit } = resolveKnobs(with_({ profile }), { stored: { profile } });
     assert.equal(knobs.reviewDepth, "auto", profile);
     assert.equal(knobs.onDeviceGate, "auto", profile);
     assert.deepEqual(explicit, ["profile"]);
@@ -98,7 +99,7 @@ test("reviewDepth and onDeviceGate resolve to auto on every profile when unset",
 
 test("reviewDepth=profile is explicit and resolves to the profile's branch-review row", () => {
   for (const [profile, reviewDepth] of Object.entries({ lean: "single", standard: "single", thorough: "panel" })) {
-    const { knobs, explicit, warnings } = resolveKnobs(with_({ profile, reviewDepth: "profile" }));
+    const { knobs, explicit, warnings } = resolveKnobs(with_({ profile, reviewDepth: "profile" }), { stored: { profile } });
     assert.equal(knobs.reviewDepth, reviewDepth, profile);
     assert.deepEqual(explicit, ["profile", "reviewDepth"]);
     assert.deepEqual(warnings, []);
@@ -367,7 +368,7 @@ test("cli: --json prints knobs, explicit and warnings", () => {
 
 const RENAMES = { oldGit: "gitPolicy", oldProfile: "profile" };
 
-test("a rename map starts empty, so no read of the settings file happens today", () => {
+test("a rename map starts empty", () => {
   assert.deepEqual(KNOB_RENAMES, {});
 });
 
@@ -416,4 +417,54 @@ test("a recorded line with the old key compares under the new one, and the new k
   assert.deepEqual(parseRecordedLine("knobs: oldGit=open-pr", RENAMES), { gitPolicy: "open-pr" });
   assert.deepEqual(parseRecordedLine("knobs: gitPolicy=push-allowed oldGit=open-pr", RENAMES), { gitPolicy: "push-allowed" });
   assert.deepEqual(parseRecordedLine("knobs: oldGit=open-pr"), {});
+});
+
+test("every manifest default resolves to its knob's fallback, so an injected default changes no value", () => {
+  const { userConfig } = JSON.parse(readFileSync(".claude-plugin/plugin.json", "utf8"));
+  for (const entry of ROSTER) {
+    const declared = String(userConfig[entry.key].default);
+    assert.equal(isUnset(declared) ? entry.fallback : inSet(entry, declared), entry.fallback, entry.key);
+  }
+});
+
+const DECLARED = () => {
+  const { userConfig } = JSON.parse(readFileSync(".claude-plugin/plugin.json", "utf8"));
+  return Object.fromEntries(ROSTER.map(({ key }) => [key, String(userConfig[key].default)]));
+};
+
+test("options rendered as their declared defaults and stored nowhere are not explicit", () => {
+  const { knobs, explicit, warnings } = resolveKnobs(DECLARED());
+  assert.equal(formatKnobsLine(knobs), STANDARD_DEFAULTS);
+  assert.deepEqual(explicit, []);
+  assert.deepEqual(warnings, []);
+});
+
+test("a value equal to the fallback is explicit only when the stored options carry the same value", () => {
+  const raw = with_({ profile: "standard", planningBudgetUSD: "0", gitPolicy: "local-commits-only" });
+  assert.deepEqual(resolveKnobs(raw, { stored: { profile: "standard", planningBudgetUSD: "0" } }).explicit, ["profile", "planningBudgetUSD"]);
+  assert.deepEqual(resolveKnobs(raw, { stored: { gitPolicy: "open-pr", profile: "nonsense" } }).explicit, []);
+});
+
+test("a value that differs from the fallback is explicit without any stored option", () => {
+  assert.deepEqual(resolveKnobs(with_({ profile: "lean", planningBudgetUSD: "25" })).explicit, ["profile", "planningBudgetUSD"]);
+});
+
+test("an injected default under the new key still takes the old key's stored value", () => {
+  const { raw, renamed } = recoverRenamedKnobs({ gitPolicy: "local-commits-only" }, { renames: RENAMES, stored: { oldGit: "open-pr" } });
+  assert.equal(raw.gitPolicy, "open-pr");
+  assert.deepEqual(renamed, [{ old: "oldGit", key: "gitPolicy", value: "open-pr" }]);
+});
+
+test("the fallback value stored under the new key wins over the old key", () => {
+  const { raw, renamed } = recoverRenamedKnobs({ gitPolicy: "local-commits-only" }, { renames: RENAMES, stored: { oldGit: "open-pr", gitPolicy: "local-commits-only" } });
+  assert.equal(raw.gitPolicy, "local-commits-only");
+  assert.deepEqual(renamed, []);
+});
+
+test("cli: explicit: reads the user settings file for a value equal to its default", () => {
+  const raw = with_({ profile: "standard", driveWatch: "end" });
+  const home = makeTempDir("knob-cli-");
+  writeInto(home, "settings.json", JSON.stringify({ pluginConfigs: { "devcycle@devcycle": { options: { profile: "standard" } } } }));
+  assert.equal(cli(argv(raw), home).stdout.split("\n")[1], "explicit: profile");
+  assert.equal(cli(argv(raw)).stdout.split("\n")[1], "explicit:");
 });
