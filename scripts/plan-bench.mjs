@@ -17,6 +17,7 @@ import { gitToplevel } from "./run-record.mjs";
 import { claudeProjectsDir } from "./depth-probe.mjs";
 import { readPluginList } from "./drive-surface.mjs";
 import { EXECUTION_RATE, PLANNING_RATES } from "./plan-cost.mjs";
+import { PLANNING_DEFAULT_MODELS } from "./pricing.mjs";
 import { runPass, specSource } from "./plan-bench-pass.mjs";
 import { resultsMarkdown, scorePass } from "./plan-bench-score.mjs";
 
@@ -253,8 +254,8 @@ function estimate(argv, root) {
   return within ? 0 : 2;
 }
 
-export const SESSION_MODEL = "claude-opus-5-5";
-export const IMPLEMENTER_MODEL = "claude-sonnet-5-5";
+export const SESSION_MODEL = PLANNING_DEFAULT_MODELS.session;
+export const IMPLEMENTER_MODEL = PLANNING_DEFAULT_MODELS.implementer;
 
 const RUN_FLAGS = {
   ...KNOWN_FLAGS, "--go-ahead": "value", "--plugin-dir": "value", "--model": "value", "--implementer-model": "value", "--claude": "value",

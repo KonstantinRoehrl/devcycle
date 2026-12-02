@@ -4,6 +4,8 @@ import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
+// The model effort levels of the model configuration page, https://code.claude.com/docs/en/model-config.md
+// verified against Claude Code 2.1.334 on 2026-12-02
 export const EFFORT_LEVELS = ["low", "medium", "high", "xhigh", "max"];
 // Claude Code's settings schema takes only these four: a "max" in a file is dropped as if unset, while
 // --effort and CLAUDE_EFFORT (the active turn's effort) can carry it.
