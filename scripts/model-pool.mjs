@@ -72,6 +72,14 @@ function unreachableSessionTier(orchestratorId, table) {
   };
 }
 
+// The escape hatch's reach. `sessionTierUnreachable` fires only for a pool whose ladder climbed on a
+// counted signal, so an `auto` or unset knob (every knob's shipped default) is no pool and stays
+// uncovered. A pool on walkthroughModel or branchReviewModel saturates to its top rung on the
+// `Infinity` sentinel scripts/model-policy.mjs passes, which counts as no signal, so only
+// implementerModel and taskReviewerModel can reach the hatch. Once such a pool climbed, any fall to
+// the session tier fires it, an unrankable rung included even with a dispatchable lower rung in the
+// pool, and the orchestrator id must itself be rankable, since the override names it. No caller
+// passes the flag: the hatch is unwired.
 export function resolveModel({ value, signalCount = 0, orchestratorId, table, sessionTierUnreachable = false }) {
   const parsed = parsePool(value);
   // The rewrite is scoped to an escalation that resolved to the session tier. Every other route to

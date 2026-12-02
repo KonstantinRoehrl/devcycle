@@ -5,6 +5,34 @@ reversal have somewhere to point. Newest first. Each entry: the decision, why, a
 supersedes. Historical documents (the dry-run report, platform notes, the founding spec)
 are evidence of their moment — they get a forward pointer here, never a rewrite.
 
+## 2026-12-02 — Volatile Claude Code facts have one stamped owner (#461)
+
+**Decision:** facts backed by the docs or a tool schema are rows of `references/platform-sources.md`
+§ Facts, each with its fallback, source and stamp. Facts backed by a probe stay in
+`docs/platform-notes.md`, each lettered section stamped on its first line. Code-side facts are
+stamped in `scripts/pricing.mjs`, `scripts/depth-probe.mjs` and `scripts/claude-settings.mjs`, or
+point at their owner. A code constant that carries a row's figure is devcycle's own value: its
+comment names the row and a test holds that the row states it.
+
+**Why:** PC4 of #457. PC1 found the facts right but unstamped and repeated, so a platform change
+would go unnoticed.
+
+**Supersedes:** nothing.
+
+**Budgets:** pointing `references/model-routing.md` at the rows and moving the escape hatch's bounds
+to `scripts/model-pool.mjs` shrinks that reference and every closure that loads it:
+
+```text
+budget: context-budget.json playbooks/executing-waves.md 126395
+budget: context-budget.json playbooks/maintaining-the-repo.md 96358
+budget: context-budget.json playbooks/receiving-review.md 132512
+budget: context-budget.json playbooks/reviewing-code.md 109198
+budget: context-budget.json playbooks/reviewing-the-branch.md 64810
+budget: context-budget.json playbooks/sweeping-mechanical-changes.md 102809
+budget: context-budget.json playbooks/taking-the-fast-path.md 57503
+budget: context-budget.json references/model-routing.md 12387
+```
+
 ## 2026-12-01 — One reference owns where live Claude Code facts come from (#460)
 
 **Decision:** `references/platform-sources.json` lists every source devcycle may read a volatile

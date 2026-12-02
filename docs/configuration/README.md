@@ -219,5 +219,7 @@ left at `auto`, and among the four roles only the implementer and the task revie
 then — the branch review and the walkthrough have no complexity predicate, so a pool on
 either jumps straight to its top rung without a signal firing, and it is the firing the hatch
 keys on. So a role on the default stays uncovered even once something asks for it.
-The rule, those bounds and the unwired escape hatch are owned by
-[`references/model-routing.md`](../../references/model-routing.md) § Model tiers.
+The rule is owned by
+[`references/model-routing.md`](../../references/model-routing.md) § Model tiers, and the
+escape hatch's bounds by `sessionTierUnreachable` in
+[`scripts/model-pool.mjs`](../../scripts/model-pool.mjs).

@@ -1535,6 +1535,8 @@ const DESCRIBES_NOT_GATES = [
   // matcher, but nothing in a run writes against it; the section states as much ("No dedicated
   // agent — this is judgment over evidence a generic read-only reviewer already gathers").
   "references/abstraction-and-strengths.md § ## Abstraction — does an existing abstraction still earn its complexity",
+  // States the platform's limits on one AskUserQuestion call; the table asks nothing of its own.
+  "references/platform-sources.md § ## Facts",
 ];
 
 // Sections that gate the user but run ONLY on an entry that carries no run record, so their

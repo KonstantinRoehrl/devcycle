@@ -1,8 +1,9 @@
 # Platform sources
 
-Where devcycle reads a volatile Claude Code fact live, how it may fetch one, and how a verified stamp
-is compared with the installed Claude Code. The list itself is `references/platform-sources.json`;
-`scripts/platform-sources.mjs` reads it, and `scripts/validate.mjs` check 36 holds its shape.
+Where devcycle reads a volatile Claude Code fact live, how it may fetch one, how a verified stamp
+is compared with the installed Claude Code, and the stamped facts themselves. The list itself is
+`references/platform-sources.json`; `scripts/platform-sources.mjs` reads it, and
+`scripts/validate.mjs` check 36 holds its shape.
 
 ## Sources
 
@@ -44,6 +45,21 @@ prose. Compare a file's stamps, by default the assumption register's, with the i
 It reads `claude --version`, or the CI pin when `claude` is absent, and prints each stamp as `current`,
 `behind`, `ahead` (the stamp names a newer release than this install has) or `unreadable`. It always
 exits 0: it informs and gates nothing.
+
+## Facts
+
+One row per volatile Claude Code fact a devcycle file would otherwise restate. The Fact column is the
+fallback a consumer uses offline; re-read the Source and re-stamp per § Stamp when the platform moves.
+A row owns the platform fact. A code constant that carries the same figure is devcycle's own value:
+its comment names the row, and a test holds that the row states it.
+
+| Id | Fact (fallback) | Source | Stamp |
+| --- | --- | --- | --- |
+| `ask-user-question-limits` | One AskUserQuestion call carries 1–4 questions, each with 2–4 options. | `agent-sdk/user-input` docs page; the session's AskUserQuestion tool schema | verified against Claude Code 2.1.334 on 2026-12-02 |
+| `bash-timeout-ceiling` | A foreground Bash command's `timeout` is capped at 600000 ms (ten minutes) out of the box; `BASH_MAX_TIMEOUT_MS` raises the cap. | `tools-reference` docs page, § Timeout and output limits; the session's Bash tool schema | verified against Claude Code 2.1.334 on 2026-12-02 |
+| `agent-model-aliases` | The Agent tool's `model` parameter takes an alias — `sonnet`, `opus`, `haiku` or `fable` — never a full model id or `inherit`. | `sub-agents` docs page, § Choose a model; the session's Agent tool schema | verified against Claude Code 2.1.334 on 2026-12-02 |
+| `subagent-model-precedence` | A subagent runs on the first set of: the per-invocation `model`, its definition's `model` field, `CLAUDE_CODE_SUBAGENT_MODEL`, the parent's model. `CLAUDE_CODE_SUBAGENT_MODEL_FORCE=1` ignores the first two (2.1.257 and later). Without its own effort, it takes the first set of `CLAUDE_CODE_EFFORT_LEVEL`, its spawner's or the current turn's level, `CLAUDE_CODE_SUBAGENT_EFFORT`. | `sub-agents` docs page, § Choose a model, § Run every subagent on one model, § When a subagent has no `effort` field or parameter | verified against Claude Code 2.1.334 on 2026-12-02 |
+| `terminal-notifications` | When Claude finishes or waits: a desktop notification in Ghostty, Kitty and iTerm2 when detected, iTerm2 only after its alert settings are on; in Apple Terminal no sound, and a silent bell character only when the profile's "Audible bell" is off; nothing in other terminals. `preferredNotifChannel: "terminal_bell"` forces the bell. | `terminal-config` docs page, § Get a terminal bell or notification | verified against Claude Code 2.1.334 on 2026-12-02 |
 
 ## Digest freshness
 
