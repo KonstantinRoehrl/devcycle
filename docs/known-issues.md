@@ -91,6 +91,21 @@ than the exact snapshot `claude-haiku-4-5-20251001` (the undated `claude-haiku-4
 pricing provisionally as that snapshot: doctor now lists it as unpriced, although `windowFor` still
 resolves a Haiku 4.5 id's 200k window through the snapshot branch.
 
+### Other model-selecting variables reach a driven session (low)
+
+`childEnv` in `scripts/drive-execution.mjs` removes only the subagent model and effort overrides
+`SCRUBBED_ENV` lists. Other model-selecting variables a user may set, such as
+`ANTHROPIC_DEFAULT_OPUS_MODEL`, which picks the version the `opus` alias runs (the `model-config`
+docs page says so, and the `sub-agents` page names it for choosing the Opus version), pass through,
+and nobody has probed their effect on a driven run. It is left rather than fixed because what the
+driver strips is not changed on an unprobed effect.
+
+### The model-family lists differ, so a `mythos` session is unpriced (low)
+
+`references/model-tiers.json` ranks a `mythos` family that `scripts/pricing.mjs` has no row for, so
+a `mythos` session is unpriced. It is left rather than fixed because the pass that found it did not
+change the model-family lists.
+
 ### Sweep tasks' ledger lines carry no idempotency key (low)
 
 The task scripts append every ledger line under a lockfile with a `key=` that makes a crash re-run

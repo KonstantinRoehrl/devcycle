@@ -189,7 +189,7 @@
         "push",
         "both"
       ],
-      "description": "Whether devcycle tells you when a handoff is safe to clear and when an unattended run stops for you. One of: off (no notification), terminal (Claude Code's own notification channel: a bell in Terminal.app, a banner in iTerm2, kitty or Ghostty), push (a push notification, where the session can send one), both. A cycle keeps the value it recorded. Profile-independent. Default: off."
+      "description": "Whether devcycle tells you when a handoff is safe to clear and when an unattended run stops for you. One of: off (no notification), terminal (Claude Code's own notification channel: a desktop notification in Ghostty, kitty or iTerm2, iTerm2 only once its alerts are on; in Terminal.app at most a silent bell, when its \"Audible bell\" is off; nothing in other terminals), push (a push notification, where the session can send one), both. A cycle keeps the value it recorded. Profile-independent. Default: off."
     }
   }
 }

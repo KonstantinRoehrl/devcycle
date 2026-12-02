@@ -35,8 +35,11 @@ implementer for a fix pass, bounded at three rounds per task, past which the tas
 While dispatches are in flight a walked coordinator waits on their notifications, waking at most
 every 5 minutes to run `dispatch-health.mjs --record`. A driven coordinator never ends its turn to
 wait: it runs the same check with `--wait`, a foreground call under the Bash tool's
-`timeout: 600000`, and a `Stop` hook holds its turn open while a dispatch still works, because a headless
-session that ends its turn exits about 600 s later and takes its running subagents with it. A
+maximum timeout (the `bash-timeout-ceiling` row of
+[`references/platform-sources.md`](../../../references/platform-sources.md) § Facts), and a `Stop`
+hook holds its turn open while a dispatch still works, because a headless
+session that ends its turn exits about 600 s later
+([`docs/platform-notes.md`](../../platform-notes.md) § (p)) and takes its running subagents with it. A
 dispatch that ended without its report is
 redispatched once per role, then it is the user's call. Concurrent tasks capture their own test
 command; the whole gate runs at commit.

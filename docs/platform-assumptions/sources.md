@@ -16,6 +16,13 @@ stamp — `current`, `behind`, `ahead` or `unreadable` — then a summary. It al
 `--file <md>` checks another file, and `--installed X.Y.Z` compares against a version you name.
 A `behind` stamp is a re-test candidate: its entry was verified on an older release than yours.
 
+The other stamped owners are [`docs/platform-notes.md`](../platform-notes.md) (one stamp per
+lettered section), [`references/platform-sources.md`](../../references/platform-sources.md) § Facts
+(one per row), `scripts/pricing.mjs`, `scripts/depth-probe.mjs` and `scripts/claude-settings.mjs`;
+check one with `node scripts/platform-sources.mjs staleness --file <owner>`.
+`scripts/validate.mjs` check 37 fails when one of them loses its stamp, and, like check 35, never
+judges whether a stamp is true.
+
 ## Fetch one source
 
 ```sh
