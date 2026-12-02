@@ -27,7 +27,9 @@ export const ROLES = Object.freeze([
   "planning-session", "research", "spike", "checker", "drafter", "repair",
 ]);
 
-const DISPATCH_ALIASES = ["sonnet", "opus", "haiku", "fable"];
+// The aliases devcycle dispatches; what the Agent tool accepts is row `agent-model-aliases` of
+// references/platform-sources.md § Facts.
+export const DISPATCH_ALIASES = ["sonnet", "opus", "haiku", "fable"];
 
 export function loadPolicy(path = POLICY_PATH) {
   return JSON.parse(readFileSync(path, "utf8"));

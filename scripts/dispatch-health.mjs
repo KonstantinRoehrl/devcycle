@@ -12,6 +12,7 @@ import { atomicWrite } from "./atomic-write.mjs";
 import { claudeProjectsDir, contextDepth, lastUsageOf } from "./depth-probe.mjs";
 import { isMain } from "./is-main.mjs";
 import { eachRecord } from "./jsonl.mjs";
+import { BASH_TIMEOUT_CEILING_MS } from "./platform-limits.mjs";
 import { sleepSync } from "./sleep.mjs";
 import { briefPathFor, roundFindingsPath } from "./task-dispatch.mjs";
 import { HelpRequest, UsageError, appendLedgerLine, nextRetry, parseLedgerLine, taskEntries, taskFlags, usageLine, workTreeRoot } from "./task-ledger.mjs";
@@ -464,9 +465,9 @@ export function currentDispatchStartMs(root, task) {
   return starts.length ? Math.max(...starts) : null;
 }
 
-// One --wait call stays under the Bash tool's 10-minute ceiling, so a driven coordinator can wait
+// One --wait call stays 10 s under the Bash tool's ceiling, so a driven coordinator can wait
 // inside its turn (playbooks/executing-waves.md § Per-task cycle) in bounded foreground calls.
-export const WAIT_MAX_MS = 590_000;
+export const WAIT_MAX_MS = BASH_TIMEOUT_CEILING_MS - 10_000;
 const WAIT_POLL_MS = Number(process.env.DEVCYCLE_DISPATCH_WAIT_POLL_MS) || 5_000;
 
 // dispatchHealth, polled until a dispatch needs acting on (an action other than `wait`), none is in
@@ -493,7 +494,7 @@ export function holdTurnEnd({ root, ledgerPath = join(root, LEDGER_REL), session
   return {
     hold: true,
     reason: `devcycle: this driven session still has ${names} in flight, and ending the turn now loses ${working.length === 1 ? "it" : "them"}. ` +
-      `Wait inside the turn: run \`node "$(devcycle-root)/scripts/dispatch-health.mjs" --record --wait ${WAIT_MAX_MS}\` under the Bash tool's \`timeout: 600000\` and act on its lines.`,
+      `Wait inside the turn: run \`node "$(devcycle-root)/scripts/dispatch-health.mjs" --record --wait ${WAIT_MAX_MS}\` under the Bash tool's \`timeout: ${BASH_TIMEOUT_CEILING_MS}\` and act on its lines.`,
   };
 }
 
