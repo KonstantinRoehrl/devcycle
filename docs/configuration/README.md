@@ -60,7 +60,7 @@ the option stays visible in `/plugin configure` and you can pin it again later.
 To spot a shadowing option, read the `explicit:` line the entry command prints next to
 `knobs:` — it names every option that won because you configured it. An option you never set
 arrives as its default and is not listed; one you set to its default is listed when your user
-settings file stores that value.
+settings file stores that value, unless that default is `auto`, which is never listed.
 
 ## How a knob reaches a stage
 
@@ -140,9 +140,9 @@ ran that the knob did not allow. [`playbooks/reviewing-code.md`](../../playbooks
 § 3 owns the rule, and the review report's `Depth:` line says which engine was picked and why.
 `single` gives each of the review's two to five criteria lenses its own fresh read-only
 reviewer, then one more reader re-verifies every finding against the code: one reviewer per lens
-plus one, and a complete review in its own right, not a degraded panel. Claude Code's built-in `code-review` skill is
-startable by an agent unless a user's `skillOverrides` makes it user-invocable-only, so no
-review is planned around it; if you have run it on the branch yourself, its findings are folded in and the engine line says `single + user-run
+plus one, and a complete review in its own right, not a degraded panel. No review is planned around
+Claude Code's built-in `code-review` skill (entry A-8 of the
+[assumption register](../platform-assumptions/README.md) says why); if you have run it on the branch yourself, its findings are folded in and the engine line says `single + user-run
 code-review`. `panel` runs `review-panel.js` instead: two to five read-only reviewers,
 each with a lens built from the criteria the review is measuring against (spec compliance
 when a spec governs the branch, then groupings drawn from `quality-criteria.md` and the

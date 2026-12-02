@@ -2,11 +2,13 @@
 // PreToolUse hook (#84): the coordinator must never drive the browser directly. Browser MCP tools
 // are allowed only inside the on-device-driver subagent; every other origin — main thread or any
 // other subagent — is denied, forcing dispatch to on-device-driver. Plugin hooks fire in subagents
-// too, so origin is read from the hook input's agent_type (empty/absent on the main thread).
+// too, so origin is read from the hook input's agent_type. It is absent on the main thread unless
+// the session was started with `--agent`, which fills it with that agent's type
+// (docs/platform-notes.md § (f)), so a main thread started as on-device-driver is allowed.
 // The origin read below is total: malformed JSON, a body that doesn't parse to a plain object
 // (e.g. `null`, an array, a bare number), and an `agent_type` that isn't a string are all shapes
 // that carry no origin the allowlist could hold, so every one of them falls through to the same
-// empty-string agentType a genuine main-thread call produces — never an uncaught throw.
+// empty-string agentType a main-thread call without `--agent` produces — never an uncaught throw.
 import { readFileSync } from "node:fs";
 
 let input = {};

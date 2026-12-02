@@ -81,8 +81,10 @@ const agentType = typeof rawAgentType === "string" ? rawAgentType.trim() : "";
 // narrow). tests/unit/golden-path.test.mjs ties this list to the four agents' name: frontmatter, so
 // a rename fails the suite instead of disarming. The implementer joined in #235 and the
 // spec-reviewer in #304: both contracts were already read-only apart from the implementer's
-// `git add -N`, so one allowlist serves all four. The `<plugin>:<name>` spelling and its absence on
-// the main thread are docs/platform-notes.md § (e)'s.
+// `git add -N`, so one allowlist serves all four. The `<plugin>:<name>` spelling is
+// docs/platform-notes.md § (e)'s. The main thread carries no agent_type unless its session was
+// started with `--agent` (§ (f)): the main-thread rules below, keyed on an empty one, then miss it,
+// and a guarded name passed that way is judged as that dispatch (docs/known-issues.md).
 const GUARDED_AGENT_TYPES = ["task-reviewer", "devcycle:task-reviewer", "red-team-reviewer", "devcycle:red-team-reviewer", "implementer", "devcycle:implementer", "spec-reviewer", "devcycle:spec-reviewer"];
 const guarded = GUARDED_AGENT_TYPES.includes(agentType);
 
