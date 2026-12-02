@@ -1,7 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { platformFactErrors } from "../../scripts/platform-facts.mjs";
 
+const REAL_FACTS = readFileSync(new URL("../../references/platform-sources.md", import.meta.url), "utf8");
 const STAMP = "verified against Claude Code 2.1.334 on 2026-12-02";
 const NOTES = ["# Platform notes", "", "## (a) First", "", `Stamp: ${STAMP}.`, "", "Body.", "", "## (b) Second", "", `Stamp: ${STAMP}.`, ""].join("\n");
 const ROW = `| \`bash-timeout-ceiling\` | 600000 ms | \`tools-reference\` docs page | ${STAMP} |`;
@@ -50,6 +52,40 @@ test("a Facts row with an empty field, a missing cell or an unparseable stamp fa
   assert.deepEqual(platformFactErrors({ ...CLEAN, sources: factsDoc(badStamp) }), [
     'references/platform-sources.md § Facts: row bash-timeout-ceiling: unparseable stamp "verified against Claude Code 2.1 on 2026-12-02"',
   ]);
+});
+
+test("an unstamped note section with a longer letter heading fails too", () => {
+  const notes = `${NOTES}\n## (aa) Later\n\nBody first.\n`;
+  assert.deepEqual(platformFactErrors({ ...CLEAN, notes }), [NOTE_ERROR("aa")]);
+});
+
+test("a Facts table that holds no row fails", () => {
+  assert.deepEqual(platformFactErrors({ ...CLEAN, sources: factsDoc() }), [
+    "references/platform-sources.md § Facts: the table holds no row",
+  ]);
+});
+
+test("a Facts table without a separator row under its header fails", () => {
+  const unseparated = factsDoc(ROW).replace("| --- | --- | --- | --- |\n", "");
+  assert.deepEqual(platformFactErrors({ ...CLEAN, sources: unseparated }), [
+    'references/platform-sources.md § Facts: no "---" separator row follows the header',
+  ]);
+});
+
+test("a Facts row written without a leading pipe fails, naming the row", () => {
+  const pipeless = ROW.replace("| ", "");
+  for (const sources of [factsDoc(pipeless), factsDoc(ROW, pipeless)])
+    assert.deepEqual(platformFactErrors({ ...CLEAN, sources }), [
+      'references/platform-sources.md § Facts: row bash-timeout-ceiling: does not open with "|"',
+    ]);
+});
+
+test("every Facts row runtime prose names exists", () => {
+  for (const id of ["ask-user-question-limits", "subagent-model-precedence", "terminal-notifications"])
+    assert.ok(
+      REAL_FACTS.split("\n").some((line) => line.startsWith(`| \`${id}\` |`)),
+      `references/platform-sources.md § Facts has no ${id} row`,
+    );
 });
 
 test("a code owner without a stamp, or with a malformed one, fails naming the file", () => {

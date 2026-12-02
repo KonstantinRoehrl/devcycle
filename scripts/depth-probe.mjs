@@ -30,6 +30,8 @@
 // usage.cache_creation — pricing.mjs, doctor.mjs
 // usage.cache_creation.ephemeral_1h_input_tokens — pricing.mjs, doctor.mjs
 // usage.cache_creation.ephemeral_5m_input_tokens — pricing.mjs, doctor.mjs
+// content[].type — depth-probe.mjs, dispatch-health.mjs, doctor.mjs, dream.mjs
+// content[].content — depth-probe.mjs, dream.mjs
 // content[].name — depth-probe.mjs, dispatch-health.mjs, doctor.mjs, dream.mjs
 // content[].id — depth-probe.mjs, dispatch-health.mjs
 // content[].tool_use_id — depth-probe.mjs, dispatch-health.mjs

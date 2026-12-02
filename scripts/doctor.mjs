@@ -3895,7 +3895,7 @@ export function unpricedModelIssueBody(summaries, shape) {
     "",
     ...models.map(line),
     "",
-    "Fix: add a row for each model to scripts/pricing.mjs, with its list price from the claude-api reference.",
+    "Fix: add a row for each model to scripts/pricing.mjs, with its list price from the pricing page its Sources comment names.",
     "",
     "<!-- add anything you want to say here -->",
   ];
