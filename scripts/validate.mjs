@@ -29,6 +29,7 @@ import { GATE_RULES_PATH, loadGateRules } from "./gate-rules-check.mjs";
 import { floorErrors } from "./claude-code-floor.mjs";
 import { assumptionErrors } from "./assumption-register.mjs";
 import { SOURCES_JSON, sourcesErrors } from "./platform-sources.mjs";
+import { PLATFORM_NOTES, FACTS_DOC, STAMPED_CODE_OWNERS, platformFactErrors } from "./platform-facts.mjs";
 import { OWNER_FILE, readVersions } from "./claude-code-versions.mjs";
 import { validateRegistry } from "./hygiene-registry.mjs";
 import { rolesTableErrors } from "./model-policy.mjs";
@@ -1528,6 +1529,12 @@ if (import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
     }
     if (registry !== null) for (const message of sourcesErrors(registry)) fail(`${SOURCES_JSON}: ${message}`);
   }
+
+  // 37. Every volatile-fact owner carries its verified stamp: the platform notes, the platform facts
+  //     table and the code owners. A tree without an owner, a fixture plugin, has nothing to hold.
+  const textOrNull = (rel) => (existsSync(join(root, rel)) ? readFileSync(join(root, rel), "utf8") : null);
+  const owners = STAMPED_CODE_OWNERS.map((path) => ({ path, text: textOrNull(path) })).filter((owner) => owner.text !== null);
+  for (const message of platformFactErrors({ notes: textOrNull(PLATFORM_NOTES), sources: textOrNull(FACTS_DOC), owners })) fail(message);
 
   // L17: the all-hops closure follows the playbook and command hops check 15 deliberately does not gate.
   // Reported beside the gated figure so the hops stay visible without collapsing every budget

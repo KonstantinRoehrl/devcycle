@@ -3101,3 +3101,32 @@ test("platform sources check: a source off https fails, naming the list and the 
 test("platform sources check: a list that is not JSON fails", () => {
   failsWith(runValidate(withSources("{ not json")), /references\/platform-sources\.json: not valid JSON/);
 });
+
+// --- check 37: volatile-fact stamps ---
+
+const FACT_STAMP = "verified against Claude Code 2.1.334 on 2026-12-02";
+const FACTS_MD = [
+  "# Platform sources", "", "## Facts", "",
+  "| Id | Fact (fallback) | Source | Stamp |", "| --- | --- | --- | --- |",
+  `| \`bash-timeout-ceiling\` | 600000 ms | \`tools-reference\` docs page | ${FACT_STAMP} |`, "",
+].join("\n");
+const withFactOwners = ({ notes = `# Notes\n\n## (a) One\n\nStamp: ${FACT_STAMP}.\n`, facts = FACTS_MD, pricing = `// ${FACT_STAMP}\n` } = {}) => {
+  const dir = makePluginFixture();
+  writeInto(dir, "docs/platform-notes.md", notes);
+  writeInto(dir, "references/platform-sources.md", facts);
+  playbook(dir, readSection("platform-sources.md"));
+  writeInto(dir, "scripts/pricing.mjs", pricing);
+  rebaseline(dir);
+  return dir;
+};
+
+test("volatile-fact stamp check: stamped owners pass, and a tree without them is not checked", () => {
+  ok(runValidate(withFactOwners()));
+  ok(runValidate(makePluginFixture()));
+});
+
+test("volatile-fact stamp check: an unstamped note section, Facts row or code owner fails, naming it", () => {
+  failsWith(runValidate(withFactOwners({ notes: "# Notes\n\n## (a) One\n\nBody.\n" })), /docs\/platform-notes\.md: § \(a\) does not open with a parseable/);
+  failsWith(runValidate(withFactOwners({ facts: FACTS_MD.replace(FACT_STAMP, "unchecked") })), /references\/platform-sources\.md § Facts: row bash-timeout-ceiling: unparseable stamp "unchecked"/);
+  failsWith(runValidate(withFactOwners({ pricing: "export const X = 1;\n" })), /scripts\/pricing\.mjs: carries no verified stamp/);
+});
