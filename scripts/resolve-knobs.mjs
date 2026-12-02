@@ -63,7 +63,9 @@ export function recoverRenamedKnobs(raw, { renames = KNOB_RENAMES, stored = {} }
   const renamed = [];
   for (const [old, key] of Object.entries(renames)) {
     const entry = ROSTER.find((knob) => knob.key === key);
-    if (!entry || !isUnset(next[key]) || isUnset(stored[old])) continue;
+    if (!entry || isUnset(stored[old])) continue;
+    const unset = isUnset(next[key]) || (stored[key] === undefined && inSet(entry, next[key]) === entry.fallback);
+    if (!unset) continue;
     const value = inSet(entry, stored[old]);
     if (value === null) continue;
     next[key] = value;
@@ -75,8 +77,9 @@ export function recoverRenamedKnobs(raw, { renames = KNOB_RENAMES, stored = {} }
 export const formatRenamedLine = ({ old, key, value }) =>
   `knob-renamed: ${old} → ${key}=${value}; your value was kept. To store it under the new name, run: claude plugin install devcycle@devcycle --config ${key}=${value}`;
 
-// An unset option renders as its literal placeholder -- even when the manifest declares a default
-// (docs/platform-notes.md) -- and `auto` is config.md's sanctioned spelling of it: unset → the knob's fallback.
+// A literal placeholder is an option nothing substituted; `auto` is config.md's spelling of unset.
+// An unset option can also render as its declared default (`docs/platform-notes.md` § (a)), which
+// `resolveKnobs` tells apart only for `explicit:`, since every declared default resolves to the fallback.
 export function isUnset(value) {
   const v = (value ?? "").trim();
   return v === "" || v === "auto" || v.startsWith("${user_config.");
@@ -126,7 +129,7 @@ export function allowedSet(entry) {
   }
 }
 
-export function resolveKnobs(raw) {
+export function resolveKnobs(raw, { stored = {} } = {}) {
   const knobs = {};
   const explicit = [];
   const warnings = [];
@@ -135,7 +138,7 @@ export function resolveKnobs(raw) {
     if (isUnset(value)) return entry.fallback;
     const normalized = inSet(entry, value);
     if (normalized !== null) {
-      explicit.push(entry.key);
+      if (normalized !== entry.fallback || inSet(entry, stored[entry.key] ?? "") === normalized) explicit.push(entry.key);
       // `profile` is the one explicit value not kept verbatim: it names the profile's row.
       return entry.profileRow && normalized === "profile" ? entry.profileRow[profile] : normalized;
     }
@@ -196,8 +199,10 @@ function cli(argv) {
   const missing = ROSTER.map(({ key }) => `--${key}`).filter((flag) => !(flag in flags));
   if (missing.length) throw new Error(`missing ${missing.join(", ")} -- pass every knob's rendered placeholder`);
   const provided = Object.fromEntries(ROSTER.map(({ key }) => [key, flags[`--${key}`] ?? ""]));
-  const { raw, renamed } = Object.keys(KNOB_RENAMES).length ? recoverRenamedKnobs(provided, { stored: readStoredOptions() }) : { raw: provided, renamed: [] };
-  const { knobs, explicit, warnings } = resolveKnobs(raw);
+  const stored = readStoredOptions();
+  const { raw, renamed } = recoverRenamedKnobs(provided, { stored });
+  const recovered = Object.fromEntries(renamed.map(({ key, value }) => [key, value]));
+  const { knobs, explicit, warnings } = resolveKnobs(raw, { stored: { ...stored, ...recovered } });
   for (const w of warnings) console.error(`resolve-knobs: warning: ${w}`);
   const compareLine = requireValue(flags, "--compare", "a recorded knobs: or configured: line");
   const changes = compareLine === undefined ? undefined : compareKnobs(parseRecordedLine(compareLine), knobs);

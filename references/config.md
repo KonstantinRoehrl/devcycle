@@ -26,8 +26,7 @@ models and review depth and the on-device gate by their stages).
    case. On `reviewDepth` and `onDeviceGate` the fallback is `auto` itself, a pick their
    owning playbook makes at stage time; on the `*Model` knobs it is derived per
    `references/model-routing.md`.
-3. **`profile` itself** takes the same two steps: a literal placeholder or a value
-   outside `lean | standard | thorough` is unset, and falls back to `standard`.
+3. **`profile` itself** takes the same two steps, and falls back to `standard`.
 
 `scripts/resolve-knobs.mjs` is the executable form of this order; nothing else resolves a knob.
 
@@ -41,7 +40,7 @@ stages through one channel:
   runs `node "${CLAUDE_PLUGIN_ROOT}/scripts/resolve-knobs.mjs"` with all twenty rendered
   placeholders as its first configuration step. That invocation is the only place a
   `${user_config.<key>}` may appear; `scripts/validate.mjs` fails one anywhere else. It prints
-  `knobs: <key>=<value> …` in roster order and `explicit: <the keys that won at step 1>`. A
+  `knobs: <key>=<value> …` in roster order and `explicit: <the keys the user chose>`. A
   non-zero exit — a missing or unknown flag, or a configured value whose single quote broke the
   invocation's quoting — is reported and stops the run; the cure for the last is correcting that
   value in `/plugin configure`. A stderr warning
@@ -103,8 +102,8 @@ carry the same keys; without it the copies drift one release at a time.
 | `driveWatch` | `references/drive.md` | `end` |
 | `drivePlugins` | `references/drive.md` | `none` |
 
-An unset knob renders as a literal `${user_config...}` placeholder, empty, or `auto`; the
-resolution order above owns what "unset" then resolves to, and this column only names the endpoint.
+An unset knob renders as its declared default, a literal placeholder, empty, or `auto`; the
+resolution order above owns what each resolves to, and this column only names the endpoint.
 `.claude/devcycle-risk.json`, the repo's tracked risk-signal additions and quiets, has its format owned by `scripts/review-depth.mjs` and documented in `docs/configuration/README.md`.
 
 ## The state file's `configured:` line

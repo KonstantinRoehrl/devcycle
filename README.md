@@ -186,11 +186,11 @@ run at once. The full configuration surface is in
   marketplace before installing devcycle, and the dependency pulled in the official-directory
   copy as well. Both work; keep one, e.g.
   `claude plugin uninstall superpowers@superpowers-marketplace`.
-- **A literal `${user_config.KEY}` string appears in output** — you are looking at the
-  resolver invocation of an entry command with that option unset; this is expected, and
-  `scripts/resolve-knobs.mjs` resolves it per [`docs/configuration/`](docs/configuration/README.md).
-  Set the option in `/plugin configure` to make the value substitute. Configured and still
-  literal under `claude --plugin-dir`? That load never sees configured values —
+- **A configured option has no effect, or a literal `${user_config.KEY}` string appears** — an
+  option nothing substituted reaches the entry command as its default or as that literal, and
+  `scripts/resolve-knobs.mjs` resolves either per [`docs/configuration/`](docs/configuration/README.md).
+  Set the option in `/plugin configure`. Configured and still ignored under
+  `claude --plugin-dir`? That load never sees configured values —
   [`docs/platform-notes.md`](docs/platform-notes.md) § (h).
 - **A command fails on a path that starts with `/scripts/`** — a plugin script was named
   with `${CLAUDE_PLUGIN_ROOT}` in text that reached a shell, where that token is empty: it is

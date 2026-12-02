@@ -58,7 +58,9 @@ signals at every profile instead. Either is a value, not a deletion, so
 the option stays visible in `/plugin configure` and you can pin it again later.
 
 To spot a shadowing option, read the `explicit:` line the entry command prints next to
-`knobs:` — it names every option that won because you configured it.
+`knobs:` — it names every option that won because you configured it. An option you never set
+arrives as its default and is not listed; one you set to its default is listed when your user
+settings file stores that value.
 
 ## How a knob reaches a stage
 
