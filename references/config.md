@@ -34,7 +34,8 @@ models and review depth and the on-device gate by their stages).
 ## Knob channel
 
 Only command text is templated — `${user_config.KEY}` substitutes in a command the harness
-loads, never in a file a stage opens with Read — so knobs reach stages through one channel:
+loads, never in a file a stage opens with Read (`docs/platform-notes.md` § (a)) — so knobs reach
+stages through one channel:
 
 - **Commands resolve.** Every entry command except `/devcycle:doctor`, which consumes no knob,
   runs `node "${CLAUDE_PLUGIN_ROOT}/scripts/resolve-knobs.mjs"` with all twenty rendered
@@ -43,7 +44,7 @@ loads, never in a file a stage opens with Read — so knobs reach stages through
   `knobs: <key>=<value> …` in roster order and `explicit: <the keys that won at step 1>`. A
   non-zero exit — a missing or unknown flag, or a configured value whose single quote broke the
   invocation's quoting — is reported and stops the run; the cure for the last is correcting that
-  value in `/plugin configure`. Nothing resolves a knob by hand in its place. A stderr warning
+  value in `/plugin configure`. A stderr warning
   names a rejected out-of-set value and the fallback used: surface it once and proceed. A `knob-renamed:` line names a knob whose value the resolver carried over from its old name in `settings.json`: relay it once, with the install command it gives.
 - **Stages read.** A stage reads its knobs from the `knobs:` line its session's entry command
   printed — in-cycle and standalone alike, including a playbook both share. Inside a cycle the

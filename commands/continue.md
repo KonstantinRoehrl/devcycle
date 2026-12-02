@@ -54,7 +54,7 @@ without that line, skip this section. In drive mode:
    session's line to the run record the state file's `run:` row names — `node
    ${CLAUDE_PLUGIN_ROOT}/scripts/run-record.mjs append --run <that id> --kind session
    --sessionId "$CLAUDE_CODE_SESSION_ID"` — one append per real session, never a merge or
-   update of a prior line, since a `/clear` always mints a new `$CLAUDE_CODE_SESSION_ID`.
+   update of a prior line.
 2a. Validate the state file against on-disk reality before trusting it — `node
    ${CLAUDE_PLUGIN_ROOT}/scripts/resume-check.mjs --state <the chosen state file>`. A non-zero exit
    means `state.md` is stale or its format can't be settled (a recorded spec/plan/checklist artifact is gone, the recorded branch no

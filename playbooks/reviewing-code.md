@@ -58,18 +58,18 @@ criteria rather than to run step 2's sweep:
   `ARCHITECTURE.md`, `CLAUDE.md` / `AGENTS.md`, ADRs, style guides, linter/formatter/CI configs, and
   any documented desired-pattern or anti-pattern.
 
-Interview via AskUserQuestion, 1–4 questions in one batch, concrete options plus Other — an Other
+Interview via AskUserQuestion in one batch (the `ask-user-question-limits` row of
+`references/platform-sources.md` § Facts), concrete options plus Other — an Other
 answer appends `user-correction-at-gate` when this stage runs inside a cycle run, and nothing on
 the standalone `/devcycle:review` entry; `references/ledger.md` owns that condition. Slot 1 is
 **a criteria set you derived from discovery**, for the user to correct — never a blank menu, and a
 good proposal is never permission to act on it. Read
 `${CLAUDE_PLUGIN_ROOT}/references/quality-criteria.md` and draw it and the other slots from that
-catalog; no second menu lives here to drift from it. Settle in the same batch the audit scope — at
-`branch` scope show the derived base and stabilized file set here too, correctable exactly like the
-criteria — any criterion the catalog does not carry, and **the audit plan**: which areas will be
-covered, risk-ranked, and why — areas, never findings. Then **hard STOP**, exactly as
-`playbooks/scoping-the-request.md` stops: no sweep, no draft findings, no assumed answers until the
-user replies.
+catalog alone. Settle in that batch the audit scope — at `branch` scope show the derived base and
+stabilized file set too, correctable like the criteria — any criterion the catalog lacks, and
+**the audit plan**: which areas will be covered, risk-ranked, and why — areas, never findings.
+Then **hard STOP**, as `playbooks/scoping-the-request.md` stops: no sweep, no draft findings, no
+assumed answers until the user replies.
 
 ## 2. Research and lens construction
 

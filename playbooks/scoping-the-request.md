@@ -53,7 +53,8 @@ mid-interview still leaves a state file, pinned to this repo and goal, for
 Whenever scope, intent, architecture, data, or user preference is uncertain:
 **interview, never guess.**
 
-Questions go through AskUserQuestion in batches of 1–4, each with concrete options plus Other.
+Questions go through AskUserQuestion in batches (limits: the `ask-user-question-limits` row of
+`references/platform-sources.md` § Facts), each with concrete options plus Other.
 Never one question per message. A question answered via Other appends `user-correction-at-gate`; `references/ledger.md` owns the rule.
 
 1. **Research BEFORE questions.** Read the relevant code and docs first, so every
@@ -61,8 +62,7 @@ Never one question per message. A question answered via Other appends `user-corr
    answer.
    Research is a dispatch, not an inline reading exercise: run the repo-research procedure
    `${CLAUDE_PLUGIN_ROOT}/references/delegation.md` owns (`## Research dispatches`), which
-   covers graph-first precedence, the fallback to plain search with two-phase doc discovery,
-   the fast tier, and the read-only-and-silent rule. None of it is restated here.
+   covers search precedence, the fast tier and the read-only-and-silent rule.
    Relevance here is judged against the request itself — scope is not yet
    confirmed — starting from root repo-orientation docs (a `project.md`,
    `architecture.md`, or equivalent).
@@ -89,7 +89,7 @@ that is uncertain.
 | --- | --- |
 | "The answer is obvious, I'll assume it" | Obvious-to-you is where scope drift starts. Ask, or mark `<tbd>`. |
 | "The user is in a hurry, I'll skip the questions" | Time pressure is exactly when a wrong assumption costs the most. One batch is fast. |
-| "One question at a time feels more conversational" | Trickling burns the user's turns. Batch 1–4 with options. |
+| "One question at a time feels more conversational" | Trickling burns the user's turns. Batch them, with options. |
 | "I'll start drafting while I wait" | The stop is hard. Drafting before answers bakes assumptions in. |
 | "They said 'your call' about the whole thing" | "Your call" on scope-level unknowns means `<tbd>`, not a free design pass. |
 
