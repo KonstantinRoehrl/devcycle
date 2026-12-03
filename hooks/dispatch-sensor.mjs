@@ -4,16 +4,19 @@
 // before its owed report is told to carry on (`decision: block`), bounded by scripts/dispatch-health.mjs.
 // On a stop it releases during an active cycle it appends one `agent-depth` run-record row (the agent's
 // final context depth, model, tool uses and duration, read from the one transcript the hook input names,
-// marked `warn` above DEPTH_WARN and `breach` above DEPTH_BREACH; a breach also appends a `depth-breach`
-// event), marks the agent's dispatch record ended and retires it in .devcycle/processes.jsonl. Only a
-// session that joined the run records: a parallel session in the same checkout reads the same state.md
-// but never appended a `session` row. Any error is observe-only: it, malformed input, or an
-// absent/partial cycle => exit 0 with no stdout. Counts/enums only.
+// classed by budgetBand against the window the hooks module recorded for the agent, else the pricing
+// table's, else `unknown`; a breach also appends a `depth-breach` event), marks the agent's dispatch
+// record ended and retires it in .devcycle/processes.jsonl. Only a session that joined the run records:
+// a parallel session in the same checkout reads the same state.md but never appended a `session` row.
+// Any error is observe-only: it, malformed input, or an absent/partial cycle => exit 0 with no stdout.
+// Counts/enums only.
 import { existsSync, readFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import { platformWindowFor } from "./lib/agent-windows.mjs";
 import { AGENT_ID_CHARS, AGENT_TYPE_CHARS, MODEL_CHARS, clean, runContext, sessionJoined } from "./lib/run-context.mjs";
+import { budgetBand, resolveWindow } from "../scripts/depth-bands.mjs";
 import { transcriptReads, transcriptStats } from "../scripts/depth-probe.mjs";
 import { priceTranscript } from "../scripts/dispatch-cost.mjs";
 import { holdStop, holdTurnEnd, markEnded, markStopped } from "../scripts/dispatch-health.mjs";
@@ -26,11 +29,11 @@ import { now } from "../scripts/stamp.mjs";
 import { stopPaths, stopWindowOpen } from "../scripts/stop-files.mjs";
 
 const RUN_RECORD = fileURLToPath(new URL("../scripts/run-record.mjs", import.meta.url));
-export const DEPTH_WARN = 150_000;
-export const DEPTH_BREACH = 200_000;
 const TASK_ID = /^[0-9A-Za-z_-]{1,64}$/;
 
-export const depthOf = (tokens) => (tokens > DEPTH_BREACH ? "breach" : tokens > DEPTH_WARN ? "warn" : "ok");
+const BAND_CLASS = { ok: "ok", "over-budget": "warn", "hard-stop": "breach" };
+// An unknown window is never read as shallow.
+export const depthClass = (tokens, window) => (window == null ? "unknown" : BAND_CLASS[budgetBand(tokens, window)]);
 
 // The planning role a dispatch description names: the `plan-<role>: ` prefix and nothing else.
 const ROLE_PREFIX = /^plan-(spike|research|drafter|checker|repair): /;
@@ -135,7 +138,15 @@ function main() {
   const stats = transcriptPath && transcriptStats(transcriptPath);
   if (!stats) return;
 
-  const depth = depthOf(stats.depth);
+  // The rows carry the id cleaned to the schema's charset; the window comes from the id as the transcript has it, as the
+  // limiter's does, because cleaning drops the `@` of a dated id. An id cleaned to nothing is "unknown" for both.
+  const model = clean(stats.model, MODEL_CHARS, 80) || "unknown";
+  let platformWindow = null;
+  try {
+    if (agentId) platformWindow = platformWindowFor(devcycleDir, run, agentId);
+  } catch { /* observe-only: a failed read only costs the platform tier */ }
+  const resolved = resolveWindow({ platformWindow, model: model === "unknown" ? model : stats.model });
+  const depth = depthClass(stats.depth, resolved?.window ?? null);
   // No --repo: run-record resolves the git toplevel from cwd, so the record lands under the same
   // real-path slug every other writer uses (macOS temp paths are symlinks).
   const append = (args) => spawnSync(process.execPath, [RUN_RECORD, "append", "--run", run, ...args],
@@ -143,9 +154,10 @@ function main() {
   const w = append(["--kind", "agent-depth", "--stage", stage,
     "--agentType", clean(input.agent_type, AGENT_TYPE_CHARS, 80) || "unknown",
     ...(agentId ? ["--agentId", agentId] : []),
-    "--model", clean(stats.model, MODEL_CHARS, 80) || "unknown",
+    "--model", model,
     "--tokens", String(stats.depth), "--toolUses", String(stats.toolUses), "--durationMs", String(stats.durationMs),
-    "--depth", depth]);
+    "--depth", depth,
+    ...(resolved ? ["--window", String(resolved.window), "--windowSource", resolved.windowSource] : [])]);
   if (w.status === 0 && depth === "breach") append(["--kind", "event", "--event", "depth-breach", "--stage", stage]);
 
   // The agent's spend, a delta over its earlier rows of this run. Without an agentId there is no key
@@ -167,7 +179,7 @@ function main() {
     append(["--kind", "agent-cost", "--stage", stage,
       "--agentType", clean(input.agent_type, AGENT_TYPE_CHARS, 80) || "unknown",
       "--agentId", agentId,
-      "--model", clean(stats.model, MODEL_CHARS, 80) || "unknown",
+      "--model", model,
       ...(round !== null ? ["--round", String(round)] : []),
       ...(role ? ["--role", role, "--sourcePrints", String(cost.sourcePrints), "--reads", JSON.stringify(cost.reads)] : []),
       "--explicitModel", String(namesModel(sidecar)),

@@ -68,8 +68,8 @@ Unless a line says otherwise, it holds at every profile.
   correctness + security / simplification, per-finding adversarial verification, dedup,
   reconciler), invoked as a single JSON argv per `docs/platform-notes.md` (c), with the
   JSON report on stdout and progress on stderr. Upstream has one engine, always.
-- **The built-in `code-review` skill is never the engine.** It is user-invocation-only in
-  current Claude Code — an agent cannot launch it — so no review is ever planned around it.
+- **The built-in `code-review` skill is never the engine.** An agent can start it
+  unless a user's `skillOverrides` makes it user-invocable-only, so no review is ever planned around it.
   It folds in opportunistically: if the user has run it on the branch independently, its
   findings join this review and the engine is recorded as `single + user-run code-review`.
   (This corrects the earlier design assumption that `single` meant "the built-in
@@ -140,8 +140,9 @@ unconditional.
    that leaves none outstanding, or stops at the cap as `fixes-required`.
 4. **Which engine, given the built-in `code-review` skill.** Upstream's template predates
    that skill and would appear to compete with it on the single path. **Resolution,
-   changed 2026-07-26:** there is no competition, because an agent cannot launch
-   `code-review` at all. Upstream's template content *is* the reviewer guidance of the
+   changed 2026-07-26:** there is no competition, because no review is planned around
+   `code-review`: an agent can start it unless a user's `skillOverrides` makes it
+   user-invocable-only. Upstream's template content *is* the reviewer guidance of the
    `single` engine, at every profile; `code-review` contributes only as an opportunistic
    fold-in of a pass the user ran themselves.
 

@@ -9,8 +9,9 @@ import { fileURLToPath } from "node:url";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import {
   PRICING, priceFor, provisionalPriceFor, cacheReadDollars, costUSD, provisionalCostUSD, usageTokens,
-  CACHE_WRITE_5M_MULTIPLIER, CACHE_WRITE_1H_MULTIPLIER,
+  CACHE_WRITE_5M_MULTIPLIER, CACHE_WRITE_1H_MULTIPLIER, PLANNING_DEFAULT_MODELS,
 } from "../../scripts/pricing.mjs";
+import { scanStamps } from "../../scripts/assumption-register.mjs";
 import { collectModelIds, formatFixture, readFixture, unpricedIds } from "../../scripts/refresh-observed-models.mjs";
 
 const FIXTURE = fileURLToPath(new URL("../fixtures/observed-model-ids.json", import.meta.url));
@@ -332,13 +333,25 @@ test("PRICING: Fable 5.2 is priced below Fable 5.1 but still above Opus, with it
   assert.equal(provisionalPriceFor("claude-fable-5-3").basedOn, "claude-fable-5-2");
 });
 
-test("PRICING: Fable 5.1 lists its cache-read rate; Fable 5 is unlisted and assumed", () => {
+test("PRICING: Fable 5.1 lists its cache-read rate; Fable 5 carries none and reads at the default multiplier", () => {
   assert.equal(priceFor("claude-fable-5-1").cacheRead, 0.25);
   assert.equal(priceFor("claude-fable-5").cacheRead, undefined);
 });
 
-test("PRICING: asOf is the date the claude-api reference was cached", () => {
-  assert.equal(PRICING.asOf, "2026-11-03");
+test("PRICING: pricing.mjs carries one stamp, dated asOf, and names both first-party sources", () => {
+  const src = readFileSync(fileURLToPath(new URL("../../scripts/pricing.mjs", import.meta.url)), "utf8");
+  const stamps = scanStamps(src);
+  assert.equal(stamps.length, 1, "exactly one stamp");
+  assert.ok(stamps[0].stamp, `unparseable stamp: ${stamps[0].text}`);
+  assert.equal(stamps[0].stamp.date, PRICING.asOf, "the stamp and asOf name the same re-read");
+  assert.ok(src.includes("https://platform.claude.com/docs/en/about-claude/pricing"));
+  assert.ok(src.includes("https://platform.claude.com/docs/en/about-claude/models/overview"));
+});
+
+test("PRICING: the planning default models are one shared constant, and both are priced", () => {
+  assert.deepEqual(PLANNING_DEFAULT_MODELS, { session: "claude-opus-5-5", implementer: "claude-sonnet-5-5" });
+  assert.ok(Object.isFrozen(PLANNING_DEFAULT_MODELS));
+  for (const id of Object.values(PLANNING_DEFAULT_MODELS)) assert.ok(priceFor(id), `${id} has no PRICING row`);
 });
 
 test("PRICING: Haiku 5.5 carries its up-to-100K list price and a 1M window", () => {

@@ -239,7 +239,9 @@
         "tokens": { "type": "integer", "minimum": 0 },
         "toolUses": { "type": "integer", "minimum": 0 },
         "durationMs": { "type": "integer", "minimum": 0 },
-        "depth": { "enum": ["ok", "warn", "breach"] },
+        "depth": { "enum": ["ok", "warn", "breach", "unknown"] },
+        "window": { "type": ["integer", "null"], "minimum": 1 },
+        "windowSource": { "enum": ["platform", "pricing", "assumed", null] },
         "ts": { "type": "string", "format": "date-time" }
       },
       "required": ["kind", "runId", "stage", "agentType", "model", "tokens", "depth", "ts"],
@@ -332,6 +334,7 @@
         "peakDepth": { "type": "integer", "minimum": 0 },
         "window": { "type": ["integer", "null"], "minimum": 1 },
         "windowAssumed": { "type": "boolean" },
+        "windowSource": { "enum": ["platform", "pricing", "assumed", null] },
         "peakBand": { "enum": ["ok", "over-budget", "hard-stop", null] },
         "toolResultChars": { "type": "integer", "minimum": 0 },
         "warned": { "type": "integer", "minimum": 0 },

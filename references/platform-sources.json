@@ -1,0 +1,11 @@
+{
+  "allowedHosts": ["code.claude.com", "platform.claude.com"],
+  "sources": [
+    { "id": "docs-mcp", "kind": "mcp", "url": "https://code.claude.com/docs/mcp", "optional": true, "fallback": "docs-page" },
+    { "id": "llms-txt", "kind": "manifest", "url": "https://code.claude.com/llms.txt", "optional": false, "fallback": null, "maxBytes": 131072 },
+    { "id": "docs-page", "kind": "page", "url": "https://code.claude.com/docs/en/<page>.md", "optional": false, "fallback": null, "maxBytes": 524288 },
+    { "id": "changelog", "kind": "changelog", "url": "https://code.claude.com/docs/en/changelog.md", "optional": false, "fallback": null, "maxBytes": 65536 },
+    { "id": "skill-best-practices", "kind": "page", "url": "https://platform.claude.com/docs/en/agents-and-tools/agent-skills/best-practices.md", "optional": false, "fallback": null, "maxBytes": 131072 },
+    { "id": "whats-new", "kind": "digest", "url": "https://code.claude.com/docs/en/whats-new/index.md", "optional": true, "fallback": "changelog", "maxBytes": 65536 }
+  ]
+}

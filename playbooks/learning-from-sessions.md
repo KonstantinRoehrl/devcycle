@@ -184,18 +184,19 @@ nothing, deleting no memory, starting no cycle, emitting no handoff block.
 
 1. **Read the memory entries accumulated since `last-run:`** — `MEMORY.md` and its linked files under
    the manifest's `memoryDir`, filtered by modification time where the memory system exposes it,
-   or all of them on first run.
+   or all on first run.
 2. **Check for devcycle config drift.** When the installed `plugin.json` `version` is newer than
    `last-reviewed-devcycle-version:`, run doctor's drift engine — never a second stale-key detector —
-   against the user's global `CLAUDE.md` and any repo-level devcycle-wrapper skills:
+   against the user's global `CLAUDE.md` and repo-level devcycle-wrapper skills:
    `node "${CLAUDE_PLUGIN_ROOT}/scripts/doctor.mjs" --drift <path>`. Drift findings are not
-   candidates: they keep their own per-item `AskUserQuestion` batching, 1–4 at a time.
+   candidates and keep per-item `AskUserQuestion` batching (the `ask-user-question-limits` row of
+   `references/platform-sources.md` § Facts).
 3. **Dispose of the artifact in two tiers.** **Bulk**: one reviewed decision covers the whole part —
-   adopt, discard, or adopt-with-exclusions expressed by editing the artifact itself. **Requires
-   explicit decision**: per-item `AskUserQuestion`, 1–4 at a time; no candidate leaves this set to
-   skip its round, and a `contradiction-resolution` needs an explicit human choice between its two
-   preserved sides. Granularity changes; nothing is ever auto-applied. Name the side effects
-   **before** asking: how many promotion records will be written, how many memories deleted.
+   adopt, discard, or adopt-with-exclusions by editing the artifact. **Requires explicit
+   decision**: per-item `AskUserQuestion`; no candidate leaves this set to skip its round, and
+   a `contradiction-resolution` needs an explicit human choice between its two preserved sides.
+   Granularity changes; nothing is ever auto-applied. Name the side effects **before** asking: how
+   many promotion records will be written, how many memories deleted.
 4. **Route every candidate, and get both routings confirmed.**
    - **fault** — `repo` (the repo's own defect) or `pipeline` (devcycle's own). A pipeline-fault
      candidate never lands locally: render it as a D4 issue draft and file it only on per-item
@@ -307,7 +308,7 @@ thing that beats the profile. The file is per-repo and is never plugin content.
 
 3. **Offer to commit the freshly written output.** Read `docTrackingPolicy` from the `knobs:` line.
    When it permits tracking — `standard` or `all-tracked`, never `all-local` — name the side effect
-   and **ask the user** (AskUserQuestion, mirroring **Confirm**'s per-item batching, 1–4 at a time)
+   and **ask the user** (AskUserQuestion, mirroring **Confirm**'s per-item batching)
    whether to commit `docs/devcycle/lessons.md`, the promotion records, and, only if the advisory
    step above succeeded, `docs/devcycle/routing-advisories.md`, as one scoped Conventional commit:
    `git add <paths> && git commit -- <paths>` with a `docs(learn): …` or `chore(learn): …` subject,

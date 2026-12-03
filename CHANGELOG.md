@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.38.0 — 2026-12-03
+
+- feat(platform): stamp volatile Claude Code facts and judge subagent depth against its own window
+
+Subagent depth is now judged against each subagent's own context window, and the Claude Code facts devcycle relies on are recorded with a source and a verification date.
+
+**Subagent depth against its own window (#487, #529).** The dispatch sensor no longer applies fixed 150k and 200k token limits. It classes a subagent's depth as a share of that subagent's context window: the one Claude Code reports, else the pricing table's, else `unknown`. This is the same resolution the limiter uses. `agent-depth` and `agent-trace` rows record the window and where it came from, doctor counts unknown-window rows apart, and its text says that its depth bins are absolute token counts. A test holds every prose restatement of the bands to the constants. `drive-execution.mjs --wait` now installs its signal handlers before it registers the watcher. Rows recorded before this release were classed against the fixed limits.
+
+**Context-depth audit (#487, #528).** `docs/audits/2026-12-02-context-depth-bands.md` measured the 15% over-budget and 20% hard-stop bands against local run data under rules frozen beforehand. No higher band met those rules, so the bands stay. This does not show that 15/20 is right.
+
+**Volatile Claude Code facts (#461, #525).** Tool limits, model aliases, environment behaviour, substitution rules, prices and transcript fields each have one owner carrying a fallback, a source and a verified-at stamp, and `validate.mjs` fails when an owner lacks its stamp. One behaviour changes: an unset plugin option renders as the manifest's default on current Claude Code, so `resolve-knobs` now counts an option as chosen only when it differs from the fallback or the user settings file stores that value. This fixes a first-run configuration offer that was skipped.
+
+**Platform sources and assumption register (#459, #460, #522, #523).** `references/platform-sources.md` owns the live sources for those facts, and `scripts/platform-sources.mjs` reports stale stamps and fetches allow-listed first-party pages, falling back offline. `docs/platform-assumptions/` records, for each load-bearing mechanism, the platform assumption behind it and when to re-test it.
+
 ## 0.37.0 — 2026-11-29
 
 - feat(drive): approved escalations above the session's model and a release runbook

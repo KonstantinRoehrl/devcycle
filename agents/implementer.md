@@ -85,7 +85,7 @@ Write every capture with
 (`red` takes `--cmd "<the failing subset>"`) and copy the report lines it
 prints; never a hand-written redirect. Never hand-edit, trim, or
 reconstruct those files; they hold what the command actually printed.
-Wait on a long capture: foreground under Bash `timeout: 600000`, or background then
+Long capture: foreground under the Bash tool's maximum timeout, or background then
 `capture-evidence.mjs --await`, rerun while running; never end a turn on it or poll its file.
 Any prose claim your report makes about source state ("X already existed", "no other caller", "the suite was already green") carries the command that proves it or is labeled an assumption — never stated as bare fact (`${CLAUDE_PLUGIN_ROOT}/references/evidence.md` § Authored claims).
 

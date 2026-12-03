@@ -1,11 +1,15 @@
 # Platform verification notes (Task 2, §10.D gate)
 
 Verified empirically on Claude Code 2.1.217 (macOS, arm64), 2026-07-22. Each section:
-what was tried, exact result, consequence for the plan. In quoted command output, the
-machine's home directory has been abbreviated to `~` and the checkout to `<repo-root>`;
-everything else is verbatim.
+what was tried, exact result, consequence for the plan. Each lettered section's first line is a
+stamp. A stamp newer than the section's body dates a later re-check, and the dated bracket of that
+day says what it covered; the rest of the body, and every other bracket, keeps the version of its
+own measurement. In quoted command output, the machine's home directory has been abbreviated to
+`~` and the checkout to `<repo-root>`; everything else is verbatim.
 
 ## (a) How userConfig values reach skills/commands at runtime
+
+Stamp: verified against Claude Code 2.1.334 on 2026-12-02.
 
 **What was tried.**
 
@@ -63,6 +67,27 @@ not the cache copy). Uninstalling the plugin clears its stored options.
 2026-09-29: playbook-resident placeholders never substituted after the 2026-08-06
 skills-into-playbooks decision — see `docs/decisions/README.md` 2026-09-29.
 
+[Added 2026-12-02, Claude Code 2.1.334 (`claude --version`): re-probed with a scratch plugin
+`pc4-probe` outside the repo — one string option `probeValue` declaring the default
+`declared-default`, and an `echo` command asking for the line `VALUE=${user_config.probeValue}` —
+run from the plugin's directory `<dir>` with `DEVCYCLE_DRIVE_TOKEN` unset:
+
+```
+claude -p "/pc4-probe:echo" --plugin-dir <dir> --settings '{"pluginConfigs":{"pc4-probe@inline":{"options":{"probeValue":"set-by-settings"}}}}' --model haiku
+claude -p "/pc4-probe:echo" --plugin-dir <dir> --model haiku
+```
+
+The first rendered `VALUE=set-by-settings`, the second `VALUE=declared-default`, each read from
+the expanded command text in the run's own session transcript. On 2.1.334 an unset option of an
+inline plugin therefore renders its declared default. For that version this supersedes this
+section's statements that an unset placeholder stays literal and that declared defaults are not
+injected; the older marketplace-install evidence above keeps its own 2.1.217 version. A
+marketplace observation of the same day: a devcycle 0.37.0 install rendered default values for
+`planningBudgetUSD`, `learnStalenessSessions`, `learnStalenessDays`, `learnSessionCap` and
+`drivePlugins`, none stored under `pluginConfigs["devcycle@devcycle"]` in user settings (seen in a
+command's expanded text and its resolver's `explicit:` line). Stored `--config` values on a
+marketplace install were not re-measured.]
+
 **Consequence for the plan.**
 
 - `.claude-plugin/plugin.json` was corrected in this task (Task 2 owns the schema fix):
@@ -88,6 +113,8 @@ skills-into-playbooks decision — see `docs/decisions/README.md` 2026-09-29.
 
 ## (b) Description character budget
 
+Stamp: verified against Claude Code 2.1.217 on 2026-07-22.
+
 **What was tried.** Skills docs (code.claude.com/docs/en/skills, "Skill descriptions are cut
 short"), settings schema strings and constants extracted from the Claude Code 2.1.217 binary,
 and a `claude -p "/context"` probe.
@@ -110,22 +137,22 @@ and a `claude -p "/context"` probe.
 **Consequence for the plan.** `DESCRIPTION_BUDGET_TOTAL = 6000` in `scripts/validate.mjs` is
 **kept**: there is no platform hard limit it violates (it sits under the worst-case 8,000-char
 shared budget, and each entry is well under the 1,536-char per-entry cap given the ≤500-char
-per-description constraint). Note that the binding constraint in practice is ≤500 chars ×
-8 entries = 4,000 chars; 6000 is a generous fail-stop, and one plugin consuming most of a
+per-description constraint). Note that the binding constraint in practice is ≤500 chars per
+command description; 6000 is a generous fail-stop, and one plugin consuming most of a
 200k-model's shared 8,000-char listing would crowd out other plugins' descriptions — keep
 descriptions lean.
 
-**Re-derived from this repo's frontmatter, 2026-08-20.** Eight commands — `continue` 92 +
-`cycle` 140 + `doctor` 262 + `learn` 215 + `maintain` 225 + `onboard` 309 + `review` 147 +
-`verify` 112 = **1,502 chars** — 25% of the 6,000-char `DESCRIPTION_BUDGET_TOTAL` and 19% of
-the worst-case 8,000-char shared listing on a 200k-token model. Five agents carry
-88 + 57 + 167 + 107 + 112 = **531 chars**, and those sit outside that budget: `scripts/validate.mjs` sums `commands/`
-frontmatter and nothing else, because playbooks are loaded by path, appear in no roster, and
-carry no frontmatter at all (`scripts/validate.mjs:58-60` says so in its own comment).
-Reproduce by summing the `description:` field of every file in `commands/` and in `agents/`;
-`node scripts/validate.mjs` independently sums the commands half and fails above 6,000.
+```bash
+node -e 'const fs=require("fs");for(const d of ["commands","agents"]){const n=fs.readdirSync(d).filter(f=>f.endsWith(".md")).reduce((s,f)=>s+(fs.readFileSync(d+"/"+f,"utf8").match(/^description: *(.*)$/m)?.[1].length??0),0);console.log(d,n)}'
+```
+
+This prints one description total per directory; `node scripts/validate.mjs` sums the `commands/`
+half, together with the `skills/*/SKILL.md` descriptions, and fails above
+`DESCRIPTION_BUDGET_TOTAL`, while agents sit outside that sum.
 
 ## (c) `workflows/*.js` invocation from the plugin cache path
+
+Stamp: verified against Claude Code 2.1.217 on 2026-07-22.
 
 **What was tried.** A temporary probe `workflows/probe.js` (Node script echoing its own path,
 cwd, env, and JSON argv) was shipped through a real install, then invoked directly from the
@@ -162,6 +189,8 @@ instead, so nothing gitignored leaks in the published flow, but internal tracked
 ship with the plugin unless the marketplace `source` is later narrowed.
 
 ## (d) Local marketplace add, install, and superpowers dependency resolution
+
+Stamp: verified against Claude Code 2.1.217 on 2026-07-22.
 
 **What was tried / exact result.**
 
@@ -217,6 +246,8 @@ enabled still hit `dependency-unsatisfied` under the `superpowers-marketplace` p
 same change. See `docs/decisions/README.md`.]
 
 ## (e) The `agent_type` a plugin hook receives inside a subagent
+
+Stamp: verified against Claude Code 2.1.237 on 2026-08-20.
 
 **What was tried.** The browser guard (`hooks/block-main-thread-browser.mjs`) allowlists the
 `on-device-driver` subagent by comparing the hook input's `agent_type`. Whether the harness passes
@@ -276,6 +307,8 @@ thread the key is absent from the stdin JSON entirely, not an empty string. A se
 (the cycle-scoped `git stash` ban) reads `cwd` from the `PreToolUse` stdin JSON exactly as the
 commit-sensor reads it from `PostToolUse` stdin, through the shared `hooks/lib/find-state-file.mjs`.
 
+[Added 2026-12-02, Claude Code 2.1.334: in a session started with `--agent`, the main thread does carry `agent_type` — see § (f).]
+
 **Consequence for the plan.** The guard's original `agentType === "on-device-driver"` comparison
 matched nothing it ever saw: it denied the driver as readily as the main thread, so the on-device
 stage could not run at all. That is not a deduction — it was reproduced against the released hook
@@ -298,6 +331,8 @@ depend on the harness continuing to namespace. Stripping a `<plugin>:` prefix in
 because it would also admit another plugin's agent that happens to share the name.
 
 ## (f) The `PostToolUse` contract the workload commit-sensor relies on
+
+Stamp: verified against Claude Code 2.1.334 on 2026-12-02.
 
 **What was tried.** `hooks/workload-sensor.mjs` (issue #139) reads its origin and target the same
 way `hooks/block-main-thread-browser.mjs` does — total stdin read, JSON-parsed, non-object shapes
@@ -329,7 +364,37 @@ matching the canonical no-op `hooks/block-main-thread-browser.mjs`'s deny path a
 `PreToolUse`. No new probe was required; the existing `agent_type` reading and the `${CLAUDE_PLUGIN_ROOT}`
 substitution both transfer unchanged to this hook.
 
+[Added 2026-12-02, Claude Code 2.1.334 (`claude --version`): probed with a scratch plugin
+`pc4-agent-probe` outside the repo — an agent `probe`, plus a `PreToolUse` and a `PostToolUse`
+command hook in its `hooks/hooks.json`, each running a script under `${CLAUDE_PLUGIN_ROOT}` that
+logs the hook input's key names and the values of `hook_event_name`, `tool_name`, `agent_type` and
+`agent_id` — run from the plugin's directory `<dir>` with `DEVCYCLE_DRIVE_TOKEN` unset:
+
+```
+claude -p "Run the shell command: true" --plugin-dir <dir> --agent pc4-agent-probe:probe --model haiku --allowedTools Bash
+claude -p "Run the shell command: true" --plugin-dir <dir> --model haiku --allowedTools Bash
+```
+
+| Main-thread `Bash` call, `PreToolUse` and `PostToolUse` alike | `agent_type` | `agent_id` |
+| --- | --- | --- |
+| with `--agent` | `"pc4-agent-probe:probe"` | key absent |
+| without `--agent` (control) | key absent | key absent |
+
+So the statement above that both fields are absent on the main thread holds only for a session
+started without `--agent`: with it, a non-empty `agent_type` does not show that a call came from a
+subagent. No hook was changed for this. Both hooks fired from the plugin's `hooks/hooks.json` under
+`--plugin-dir`, and each input carried `cwd`, `tool_name` and `tool_input`. The hooks page, fetched
+the same day, no longer holds the quoted sentence "cannot block the tool call since it has already
+run", while it still states that `PostToolUse` cannot block because the tool already ran. The page
+also says `agent_id` identifies a subagent or an in-process teammate, and that inside a subagent the
+subagent's type takes precedence over the session's `--agent` value; both are the page's statements,
+not measured here. Also not re-measured, and resting on their earlier basis: `agent_type` and
+`agent_id` on a call from inside a subagent, the value of `cwd`, the `tool_input.command` field
+(only top-level key names were logged), and hook discovery on install or enable.]
+
 ## (g) `userConfig` value lists: `options`
+
+Stamp: verified against Claude Code 2.1.287 on 2026-10-02.
 
 **What was tried.** `claude plugin validate --strict` (Claude Code 2.1.287, macOS arm64,
 2026-10-02) against scratch copies of `.claude-plugin/plugin.json`, one `userConfig` entry
@@ -364,6 +429,8 @@ order.
 
 ## (h) A `--plugin-dir` load sees no configured values
 
+Stamp: verified against Claude Code 2.1.334 on 2026-12-02.
+
 **What was tried.** The config channel's on-device walkthrough (2026-10-02, build `dff6501`),
 with `gitPolicy` configured for `devcycle@devcycle`: `claude --plugin-dir <repo-root>`, then
 `/devcycle:review` printing and running only its resolver invocation — with the installed
@@ -379,7 +446,37 @@ values.
 **Consequence.** Under `--plugin-dir` every knob resolves to its fallback, silently. To try a
 branch with real settings, install the checkout through a directory-source marketplace instead.
 
+[Added 2026-12-02, Claude Code 2.1.334 (`claude --version`): the check above was re-run from a
+scratch directory outside the checkout, with `DEVCYCLE_DRIVE_TOKEN` unset, using `/devcycle:learn`,
+whose resolver invocation carries a placeholder for each of the 20 knobs — once with the installed
+`devcycle@devcycle` enabled and once with it disabled for that run only:
+
+```
+claude -p /devcycle:learn --plugin-dir <repo-root> --model haiku --tools "" --strict-mcp-config
+claude -p /devcycle:learn --plugin-dir <repo-root> --model haiku --tools "" --strict-mcp-config --settings '{"enabledPlugins":{"devcycle@devcycle":false}}'
+```
+
+Re-checked in both runs, from each run's init record and session transcript:
+
+- The checkout loads as `devcycle@inline`.
+- Values stored under `pluginConfigs["devcycle@devcycle"]` are still not shared with the inline id:
+  five stored values differed from their declared defaults and none appeared (`gitPolicy`, stored as
+  `open-pr`, rendered `local-commits-only`).
+- Placeholders no longer render literally, which supersedes that statement above for 2.1.334: all 20
+  rendered their declared default (§ (a)). Each declared default equals the resolver's fallback, so
+  every devcycle knob not set for `devcycle@inline` still resolves to its fallback.
+
+A control pair without `--plugin-dir` showed that the `--settings` override does disable the
+installed copy: the init record lists `devcycle@devcycle` without it and no devcycle plugin with it.
+
+Not re-run: the resolver itself (no tool was allowed), so neither its output nor "silently" above;
+and the directory-source marketplace install rendering the configured values, which keeps its
+2026-10-02 measurement (this section records no Claude Code version for it). § (a)'s marketplace
+observation of 2026-12-02 concerns unset options, not configured ones.]
+
 ## (i) SubagentStop: what the hook input carries
+
+Stamp: verified against Claude Code 2.1.292 on 2026-10-07.
 
 **What was tried.** A spike on 2026-10-07 against the installed Claude Code (2.1.292): a headless
 `claude -p` session with a capture hook, recording what the Agent tool's `PostToolUse` and
@@ -408,6 +505,8 @@ until the on-device check: if the id differs, every row is silently dropped, and
 `sensor-inactive` candidate is what surfaces it.
 
 ## (j) The hooks module: what a function hook sees and does
+
+Stamp: verified against Claude Code 2.1.292 on 2026-10-07.
 
 **What was tried.** Spikes on 2026-10-07 in the session scratchpad, outside the repo, against the
 installed Claude Code (2.1.292) and an npm-installed 2.1.287: scratch plugins whose `hooks/hooks.json`
@@ -466,6 +565,8 @@ user's `preferredNotifChannel`. Where a Claude Code build has no `$.ui.notify`, 
 
 ## (k) Headless `claude -p` as a driven session
 
+Stamp: verified against Claude Code 2.1.294 on 2026-10-08.
+
 **What was tried.** Headless probes on 2026-10-08 against the installed Claude Code (2.1.294),
 model `claude-haiku-5-5`, in scratch repos outside this checkout, each saved as `stream-json`:
 `claude -p "/devcycle:continue"` with and without a trailing `--drive x`; the same session under
@@ -513,6 +614,8 @@ While a driver's lock is live the guard also denies branch-moving git on the mai
 
 ## (l) What a stop can reach: `Stop`, `background_tasks`, `TaskStop` and a deny
 
+Stamp: verified against Claude Code 2.1.314 on 2026-10-30.
+
 **What was tried.** Headless `claude -p` probes on 2026-10-30 against Claude Code 2.1.314, each with a
 capture hook on every event and a plugin holding a deny-all `PreToolUse` guard, under
 `--allowedTools` and with no bypass flag.
@@ -523,6 +626,10 @@ capture hook on every event and a plugin holding a deny-all `PreToolUse` guard, 
   `Bash` and an MCP tool. `AskUserQuestion` is not in the `-p` tool list, so that match is unverified.
   `claude plugin validate` also passed a hook event renamed to a name that does not exist, so only a
   real firing proves an event name.
+  [Added 2026-12-02, Claude Code 2.1.334: `claude plugin validate <dir> --strict` rejects an unknown
+  hook event — exit 1 on a scratch plugin registering `NotARealEvent`, "unknown hook event; entry
+  ignored at runtime". Without `--strict` the same plugin still passes with that warning (exit 0),
+  so the older non-strict result stands.]
 - `Stop` and `SubagentStop` carry `background_tasks`, listing shells and subagents with `id`, `type`
   and `status` and no pid. A Monitor is never listed: `Stop` reported `[]` with one running. `Stop`
   fires once per wake-up under `-p`, and `SubagentStop`'s array lists the stopping subagent as running.
@@ -548,6 +655,8 @@ since no `SubagentStop` will, and reports a Monitor's stop as unconfirmed.
 
 ## (m) What a plugin update does to a running cycle
 
+Stamp: verified against Claude Code 2.1.316 on 2026-10-31.
+
 Measured on Claude Code 2.1.316 against throwaway `CLAUDE_CONFIG_DIR` directories with no login. A probe plugin was installed with stored options, then updated to a version whose manifest dropped one key and added another.
 
 | Question | Result |
@@ -564,6 +673,8 @@ Two limits follow. A dispatched brief can name an absolute versioned cache path,
 
 ## (n) What leaks a background helper, and what can see a leak
 
+Stamp: verified against Claude Code 2.1.316 on 2026-10-31.
+
 Measured on Claude Code 2.1.316 under a zsh login shell on macOS, 2026-10-31 (#395).
 
 | Question | Result |
@@ -579,6 +690,8 @@ Measured on Claude Code 2.1.316 under a zsh login shell on macOS, 2026-10-31 (#3
 | Does PostToolUse `additionalContext` from a plugin hook reach the model? | Yes. A headless `claude -p` session printed a random token only the hook held. |
 
 ## (o) A blocked `SubagentStop` holds the subagent
+
+Stamp: verified against Claude Code 2.1.318 on 2026-11-05.
 
 **What was tried.** A spike on 2026-11-05 against Claude Code 2.1.318 (#404): `claude -p --plugin-dir` with a throwaway agent that backgrounds `sh -c 'sleep 30; echo done > report.md'` and ends its turn, under no hook, a hook that blocks once (`!stop_hook_active`), and a hook that blocks while `report.md` is missing, at most five times per `agent_id`.
 
@@ -599,6 +712,8 @@ Measured on Claude Code 2.1.316 under a zsh login shell on macOS, 2026-10-31 (#3
 **Consequence.** `hooks/dispatch-sensor.mjs` is the one `SubagentStop` handler, so nothing marks ended a stop it held: it holds an implementer whose owed report is missing, counting holds on the dispatch record (cap 3) rather than trusting `stop_hook_active`, and `scripts/dispatch-health.mjs` reads a hold newer than the transcript's last record as in flight for a minute. The CI-pinned versions (2.1.287, 2.1.292) [those were CI's versions on that date; `.github/claude-code/package.json` names today's] are assumed to honour the block; where one does not, the agent ends, the `heldAt` grace lapses and the transcript classifier records the death as before.
 
 ## (p) Headless `-p` stops background subagents 10 minutes after the last turn
+
+Stamp: verified against Claude Code 2.1.322 on 2026-11-12.
 
 **What was tried.** A spike on 2026-11-12 against Claude Code 2.1.322 (#404), with the driver's flags
 (`claude -p --permission-mode auto --output-format stream-json --verbose`) in scratch repos under
@@ -633,6 +748,8 @@ turn anyway, and a hold that releases on a dead or quiet dispatch.
 
 ## (q) A hook-rewritten Bash call gets no auto-mode verdict
 
+Stamp: verified against Claude Code 2.1.322 on 2026-11-12.
+
 **What was tried.** About 60 transcripts from 2026-11-05 to 2026-11-12 under `--permission-mode auto`,
 read for #432, with the user's RTK `PreToolUse` hook (`rtk hook claude`) rewriting Bash commands, for
 example `grep` to `rtk grep`. Reproduced live on 2026-11-12 against Claude Code 2.1.322. The
@@ -656,6 +773,8 @@ that holds a `Bash` call holds no other tool call, and a call refused this way i
 reissued once, verbatim, alone. `playbooks/executing-waves.md` and `agents/on-device-driver.md` point to it.
 
 ## (r) Driving headless planning through its gates
+
+Stamp: verified against Claude Code 2.1.328 on 2026-11-19.
 
 **What was tried.** A spike on 2026-11-19 against Claude Code 2.1.328 (#449), model `claude-haiku-5-5`,
 in a scratch repo outside this checkout holding a one-paragraph spec with an open point: a probe
@@ -688,6 +807,8 @@ and scores what it collected with doctor's own rubric (`docs/playbooks/planning-
 § Benchmarking planning strategies).
 
 ## (s) Subagent model and effort under a driven session
+
+Stamp: verified against Claude Code 2.1.332 on 2026-11-26.
 
 **What was tried.** A probe on 2026-11-26 against Claude Code 2.1.332 (#456), coordinator
 `--model claude-sonnet-5-5`, in a scratch directory outside this checkout holding one project agent

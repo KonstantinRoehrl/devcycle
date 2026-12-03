@@ -7,7 +7,7 @@ import { dirname, join } from "node:path";
 import { spawnSync, execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
-import { DECISIONS_DOC } from "../../scripts/doc-paths.mjs";
+import { DECISIONS_DOC, ASSUMPTIONS_DOC } from "../../scripts/doc-paths.mjs";
 import { makePluginFixture as makeBaseFixture, writeInto, runValidate, recordBudgets, rebaseline, FIXTURE_PLAYBOOK_HEAD } from "./helpers.mjs";
 import { recordStoreTrackingErrors, docsSubdirTrackingErrors } from "../../scripts/validate.mjs";
 import { closure } from "../../scripts/context-closure.mjs";
@@ -3041,4 +3041,92 @@ test("gate-rules check: a context-budget rule that misses the entry points, or i
 
 test("gate-rules check: a malformed rules file fails with the rules leg's own message", () => {
   failsWith(runValidate(withGateRules("{ not json")), /tests\/fixtures\/gate-rules\.json is not valid JSON/);
+});
+
+// --- check 35: the assumption register ---
+
+// A tree with the register is held to it; the base fixture has none, so no other test is checked.
+const REGISTER = [
+  "# Platform assumptions",
+  "",
+  "## Mechanisms",
+  "",
+  "### A-1 — Context reset at stage boundaries",
+  "- Assumption: a model cannot hold a whole cycle in one context",
+  "- Why it exists: [decisions 2026-07-31](../decisions/README.md)",
+  "- Doc URL: https://code.claude.com/docs/en/context-window.md",
+  "- Verified: verified against Claude Code 2.1.333 on 2026-12-01",
+  "- Overlap: none known",
+  "- Retest trigger: a model release with a larger usable window",
+  "- Ablation: protocol pending PC13 (#470)",
+  "- Owner decision: kept",
+  "",
+  "## Platform-overlap watch list",
+  "",
+  "| Feature | URL | Verified | Disposition | Mechanism ids |",
+  "| --- | --- | --- | --- | --- |",
+  "| `/goal` | https://code.claude.com/docs/en/goal.md | verified against Claude Code 2.1.333 on 2026-12-01 | overlap | A-1 |",
+  "",
+].join("\n");
+
+test("assumption register check: a complete register passes, and each mandatory field missing in turn fails naming it", () => {
+  const dir = makePluginFixture();
+  writeInto(dir, ASSUMPTIONS_DOC, REGISTER);
+  ok(runValidate(dir));
+  for (const name of ["Doc URL", "Verified", "Retest trigger"]) {
+    writeInto(dir, ASSUMPTIONS_DOC, REGISTER.replace(new RegExp(`^- ${name}: .*\\n`, "m"), ""));
+    failsWith(runValidate(dir), new RegExp(`docs/platform-assumptions/README\\.md: A-1: missing ${name}`));
+  }
+});
+
+// --- check 36: the platform sources list ---
+
+const REAL_SOURCES = readFileSync(join(REPO_ROOT, "references/platform-sources.json"), "utf8");
+const withSources = (text) => {
+  const dir = makePluginFixture();
+  writeInto(dir, "references/platform-sources.json", text);
+  return dir;
+};
+
+test("platform sources check: devcycle's own list passes, and a tree without one is not checked", () => {
+  ok(runValidate(withSources(REAL_SOURCES)));
+  ok(runValidate(makePluginFixture()));
+});
+
+test("platform sources check: a source off https fails, naming the list and the source", () => {
+  const http = REAL_SOURCES.replace('"https://code.claude.com/llms.txt"', '"http://code.claude.com/llms.txt"');
+  failsWith(runValidate(withSources(http)), /references\/platform-sources\.json: sources\[1\]: url "http:\/\/code\.claude\.com\/llms\.txt" is not https on an allowed host/);
+});
+
+test("platform sources check: a list that is not JSON fails", () => {
+  failsWith(runValidate(withSources("{ not json")), /references\/platform-sources\.json: not valid JSON/);
+});
+
+// --- check 37: volatile-fact stamps ---
+
+const FACT_STAMP = "verified against Claude Code 2.1.334 on 2026-12-02";
+const FACTS_MD = [
+  "# Platform sources", "", "## Facts", "",
+  "| Id | Fact (fallback) | Source | Stamp |", "| --- | --- | --- | --- |",
+  `| \`bash-timeout-ceiling\` | 600000 ms | \`tools-reference\` docs page | ${FACT_STAMP} |`, "",
+].join("\n");
+const withFactOwners = ({ notes = `# Notes\n\n## (a) One\n\nStamp: ${FACT_STAMP}.\n`, facts = FACTS_MD, pricing = `// ${FACT_STAMP}\n` } = {}) => {
+  const dir = makePluginFixture();
+  writeInto(dir, "docs/platform-notes.md", notes);
+  writeInto(dir, "references/platform-sources.md", facts);
+  playbook(dir, readSection("platform-sources.md"));
+  writeInto(dir, "scripts/pricing.mjs", pricing);
+  rebaseline(dir);
+  return dir;
+};
+
+test("volatile-fact stamp check: stamped owners pass, and a tree without them is not checked", () => {
+  ok(runValidate(withFactOwners()));
+  ok(runValidate(makePluginFixture()));
+});
+
+test("volatile-fact stamp check: an unstamped note section, Facts row or code owner fails, naming it", () => {
+  failsWith(runValidate(withFactOwners({ notes: "# Notes\n\n## (a) One\n\nBody.\n" })), /docs\/platform-notes\.md: § \(a\) does not open with a parseable/);
+  failsWith(runValidate(withFactOwners({ facts: FACTS_MD.replace(FACT_STAMP, "unchecked") })), /references\/platform-sources\.md § Facts: row bash-timeout-ceiling: unparseable stamp "unchecked"/);
+  failsWith(runValidate(withFactOwners({ pricing: "export const X = 1;\n" })), /scripts\/pricing\.mjs: carries no verified stamp/);
 });

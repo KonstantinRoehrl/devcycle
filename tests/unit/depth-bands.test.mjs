@@ -54,3 +54,40 @@ test("depth-bands imports pricing.mjs and nothing else — the hooks module, whi
   const src = readFileSync(new URL("../../scripts/depth-bands.mjs", import.meta.url), "utf8");
   assert.deepEqual([...src.matchAll(/\bfrom\s+["']([^"']+)["']/g)].map((m) => m[1]), ["./pricing.mjs"]);
 });
+
+test("resolveWindow: a platform window wins over the pricing table, whatever the model", () => {
+  assert.deepEqual(bands.resolveWindow({ platformWindow: 200_000, model: "claude-opus-5-5" }), { window: 200_000, windowSource: "platform" });
+  assert.deepEqual(bands.resolveWindow({ platformWindow: 1_000_000, model: null }), { window: 1_000_000, windowSource: "platform" });
+});
+
+test("resolveWindow: without a usable platform window it falls back to the pricing table", () => {
+  assert.deepEqual(bands.resolveWindow({ platformWindow: null, model: "claude-haiku-4-5-20251001" }), { window: 200_000, windowSource: "pricing" });
+  assert.deepEqual(bands.resolveWindow({ platformWindow: null, model: "claude-haiku-4-5" }), { window: 200_000, windowSource: "pricing" });
+  assert.deepEqual(bands.resolveWindow({ platformWindow: null, model: "claude-mythos-9" }), { window: bands.ASSUMED_WINDOW, windowSource: "assumed" });
+  for (const bad of [0, -5, 1.5, "200000", undefined])
+    assert.deepEqual(bands.resolveWindow({ platformWindow: bad, model: "claude-haiku-4-5-20251001" }), { window: 200_000, windowSource: "pricing" }, String(bad));
+});
+
+test("resolveWindow: an unknown window is null, never the assumed 1M", () => {
+  for (const model of [null, undefined, "", "unknown", "inherit"])
+    assert.equal(bands.resolveWindow({ platformWindow: null, model }), null, String(model));
+  assert.equal(bands.resolveWindow({ platformWindow: null, model: "claude-sonnet-4-5-20250929" }), null);
+});
+
+test("WINDOW_SOURCES is the set resolveWindow answers from and both run-record rows admit", () => {
+  const schema = JSON.parse(readFileSync(new URL("../fixtures/run-record.schema.json", import.meta.url), "utf8"));
+  const answered = [{ platformWindow: 200_000 }, { model: "claude-haiku-4-5" }, { model: "claude-mythos-9" }]
+    .map((input) => bands.resolveWindow(input).windowSource);
+  assert.deepEqual([...bands.WINDOW_SOURCES], answered);
+  for (const title of ["agent-depth", "agent-trace"]) {
+    const admitted = schema.oneOf.find((b) => b.title === title).properties.windowSource.enum.filter((v) => v !== null);
+    assert.deepEqual(admitted, [...bands.WINDOW_SOURCES], title);
+  }
+});
+
+test("wholePercent renders a band the way every reader prints it", () => {
+  assert.equal(bands.wholePercent(bands.OVER_BUDGET), Math.round(bands.OVER_BUDGET * 100));
+  assert.equal(bands.wholePercent(bands.HARD_STOP), Math.round(bands.HARD_STOP * 100));
+  assert.equal(bands.wholePercent(0.1234), 12);
+  assert.equal(bands.wholePercent(0.165), 17);
+});

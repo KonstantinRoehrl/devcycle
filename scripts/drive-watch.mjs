@@ -175,7 +175,6 @@ const bestEffort = (action) => {
 export async function waitForEnd({ statePath, pollMs = 30_000, env = process.env }) {
   const sessionId = env.CLAUDE_CODE_SESSION_ID;
   if (!sessionId) return pollForEnd(statePath, pollMs);
-  bestEffort(() => registerWatcher({ statePath, sessionId }));
   const handlers = WAIT_SIGNALS.map((signal) => {
     const handler = () => {
       bestEffort(() => unregisterWatcher({ statePath }));
@@ -184,6 +183,7 @@ export async function waitForEnd({ statePath, pollMs = 30_000, env = process.env
     process.once(signal, handler);
     return [signal, handler];
   });
+  bestEffort(() => registerWatcher({ statePath, sessionId }));
   try {
     return await pollForEnd(statePath, pollMs);
   } finally {

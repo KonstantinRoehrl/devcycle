@@ -3,7 +3,7 @@
 // per-role profile, and spends nothing: a projection is arithmetic over a task cut, never a run.
 // scripts/plan-strategy.mjs projects each decision with it; scripts/plan-bench.mjs takes its
 // per-task rates from it.
-import { CACHE_WRITE_5M_MULTIPLIER, cacheReadDollars, priceFor } from "./pricing.mjs";
+import { CACHE_WRITE_5M_MULTIPLIER, PLANNING_DEFAULT_MODELS, cacheReadDollars, priceFor } from "./pricing.mjs";
 import { loadPolicy, resolveRole } from "./model-policy.mjs";
 
 // Input-token model of one drafter: a shared prefix and the pack, plus a base and a per-weight
@@ -42,7 +42,7 @@ export const CALIBRATION = Object.freeze({ passes: Object.freeze([]), maxErrorPc
 export function planningModels(session) {
   return { session, fast: resolveRole("checker", { ceiling: session }).model };
 }
-export const PLANNING_MODELS = Object.freeze(planningModels("claude-opus-5-5"));
+export const PLANNING_MODELS = Object.freeze(planningModels(PLANNING_DEFAULT_MODELS.session));
 
 // One edge-checker dispatch checks this many consumer/producer pairs (references/delegated-planning.md § Edge checker).
 export const CHECKER_PAIRS_PER_DISPATCH = 8;

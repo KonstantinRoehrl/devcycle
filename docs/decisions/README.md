@@ -5,6 +5,158 @@ reversal have somewhere to point. Newest first. Each entry: the decision, why, a
 supersedes. Historical documents (the dry-run report, platform notes, the founding spec)
 are evidence of their moment — they get a forward pointer here, never a rewrite.
 
+## 2026-12-03 — The run-record table says how agent depth is classed (#487)
+
+**Decision:** The `agent-depth` and `agent-trace` rows of `references/ledger.md`'s run-record table
+state the window their depth is classed against, the `unknown` class, the `window` and `windowSource`
+fields and when `peakBand` is null.
+
+**Why:** the data changed with the window-relative classes (2026-12-02) and the table's owner said
+nothing about it.
+
+**Supersedes:** nothing.
+
+**Budgets:** the two longer rows grow the closures that load that reference:
+
+```text
+budget: context-budget.json commands/continue.md 84454
+budget: context-budget.json commands/cycle.md 96040
+budget: context-budget.json playbooks/executing-waves.md 126825
+```
+
+## 2026-12-02 — agent-depth classes are fractions of the subagent's window (#487)
+
+**Decision:** The dispatch sensor classes an `agent-depth` row with `budgetBand` against the subagent's
+context window — the one Claude Code reported for it, which the hooks module records in
+`.devcycle/agent-windows/<run>.jsonl`, else the pricing table's, else `unknown` — through the same
+`resolveWindow` the hooks module's limiter uses. A row records the `window` and `windowSource` it was
+classed against; an `unknown` row writes no `depth-breach` event, and doctor counts it apart.
+
+**Why:** Audit finding S3 (`docs/audits/2026-12-02-context-depth-bands.md`): the sensor's own fixed
+token limits disagreed with the limiter on every window but 1M, and were a second set of band numbers
+that a change to `OVER_BUDGET` / `HARD_STOP` would not move.
+
+**Supersedes:** the sensor's fixed `DEPTH_WARN` (150,000) and `DEPTH_BREACH` (200,000) tokens with a
+strict `>`. Rows written before this release carry no `window` field and were classed that way: the
+same classes on a 1M window but for the boundary token, and far too lenient on a 200k one. Doctor
+prints no boundary note for them; this entry is the record.
+
+## 2026-12-02 — Only chosen options are listed under explicit: (#461)
+
+**Decision:** Claude Code 2.1.334 renders an unset option as its declared default
+(`docs/platform-notes.md` § (a)), so the resolver's `explicit:` line lists a value equal to the
+knob's fallback only when the user settings file stores the same value. A default stored only in
+project or local settings therefore reads as unchosen. Resolved values do not change.
+
+**Why:** `explicit:` named options nobody had configured. Removing the manifest defaults and
+comparing the rendered value with the default alone were both rejected.
+
+**Supersedes:** nothing.
+
+**Budgets:** the shorter resolution order, channel and roster wording in `references/config.md`
+shrinks the runtime surface, that reference and the closures that load the changed text:
+
+```text
+budget: surface-budget.json surfaceTotal 7910
+budget: context-budget.json commands/continue.md 83901
+budget: context-budget.json commands/cycle.md 95487
+budget: context-budget.json commands/learn.md 17834
+budget: context-budget.json commands/maintain.md 19071
+budget: context-budget.json commands/onboard.md 18122
+budget: context-budget.json commands/reconcile.md 25559
+budget: context-budget.json commands/review.md 26183
+budget: context-budget.json commands/verify.md 25287
+budget: context-budget.json playbooks/executing-waves.md 126272
+budget: context-budget.json playbooks/finishing-the-cycle.md 54703
+budget: context-budget.json playbooks/learning-from-sessions.md 66908
+budget: context-budget.json playbooks/maintaining-the-repo.md 96240
+budget: context-budget.json playbooks/onboarding-a-repo.md 31665
+budget: context-budget.json playbooks/planning-waves.md 75136
+budget: context-budget.json playbooks/receiving-review.md 132392
+budget: context-budget.json playbooks/reviewing-code.md 109071
+budget: context-budget.json playbooks/reviewing-the-branch.md 64669
+budget: context-budget.json playbooks/verifying-on-device.md 68221
+budget: context-budget.json references/config.md 15192
+```
+
+## 2026-12-02 — Volatile Claude Code facts have one stamped owner (#461)
+
+**Decision:** facts backed by the docs or a tool schema are rows of `references/platform-sources.md`
+§ Facts, each with its fallback, source and stamp. Facts backed by a probe stay in
+`docs/platform-notes.md`, each lettered section stamped on its first line. Code-side facts are
+stamped in `scripts/pricing.mjs`, `scripts/depth-probe.mjs` and `scripts/claude-settings.mjs`, or
+point at their owner. A code constant that carries a row's figure is devcycle's own value: its
+comment names the row and a test holds that the row states it.
+
+**Why:** PC4 of #457. PC1 found the facts right but unstamped and repeated, so a platform change
+would go unnoticed.
+
+**Supersedes:** nothing.
+
+**Budgets:** pointing `references/model-routing.md` at the rows and moving the escape hatch's bounds
+to `scripts/model-pool.mjs` shrinks that reference and every closure that loads it:
+
+```text
+budget: context-budget.json playbooks/executing-waves.md 126395
+budget: context-budget.json playbooks/maintaining-the-repo.md 96358
+budget: context-budget.json playbooks/receiving-review.md 132512
+budget: context-budget.json playbooks/reviewing-code.md 109198
+budget: context-budget.json playbooks/reviewing-the-branch.md 64810
+budget: context-budget.json playbooks/sweeping-mechanical-changes.md 102809
+budget: context-budget.json playbooks/taking-the-fast-path.md 57503
+budget: context-budget.json references/model-routing.md 12387
+```
+
+## 2026-12-01 — One reference owns where live Claude Code facts come from (#460)
+
+**Decision:** `references/platform-sources.json` lists every source devcycle may read a volatile
+Claude Code fact from — each with an id, a kind, an https URL, its fallback and a byte cap — and the
+host allow-list `code.claude.com`, `platform.claude.com`. `scripts/platform-sources.mjs` owns the
+list's shape and the allow-list test, and `scripts/validate.mjs` check 36 holds the list to it. A
+host off the list is refused on the first URL and on every redirect hop, because `docs.claude.com`
+and `docs.anthropic.com` now redirect to `code.claude.com`.
+
+The Claude Code docs MCP server stays user-installed, never bundled in `.claude-plugin/plugin.json`:
+its two tools' schemas are 4,190 bytes (about 1.1k tokens if loaded up front) plus 690 bytes of
+server instructions, which `claude plugin details` does not count, and bundling would charge every
+user that and open an unauthenticated connection at each session start. The verified stamp's prose
+is owned by `references/platform-sources.md` and its grammar by `scripts/assumption-register.mjs`.
+The weekly digest is optional behind a two-ISO-week freshness test: on 2026-12-01 its newest week
+was 37.
+
+**Why:** PC3 of #457 turns a volatile fact into a pointer, a fallback and a verified stamp, which
+needs one owner for where the pointer may lead. `www.anthropic.com` stays off the list: the
+assumption register cites its posts as context, not as a source of a volatile fact.
+
+**Supersedes:** nothing.
+
+**Budgets:** the reference and the two rows indexing it and its list move the runtime surface, the
+measured value:
+
+```text
+budget: surface-budget.json surfaceTotal 7911
+```
+
+## 2026-12-01 — An assumption register records what each mechanism assumes a model or Claude Code cannot do (#459)
+
+**Decision:** `docs/platform-assumptions/README.md` holds one `### A-<n> — <title>` block per
+mechanism, each with eight plain `- Field: value` lines read with the existing `field()`, plus a
+watch-list table of first-party features that might replace a mechanism. `scripts/validate.mjs`
+check 35 holds each entry's shape: an https:// Doc URL, a well-formed stamp and a Retest trigger,
+every field present, and on every watch-list row a URL, stamp, disposition and existing entry ids.
+It never judges whether a stamp is true; that is the maintainer's reading. The stamp format's owner
+is deferred to PC3 (#460). No playbook, command or reference cites the register, so no closure
+moved and this entry carries no `budget:` line.
+
+**Why:** every mechanism encodes something a model or Claude Code could not do alone when it was
+built, and a release can retire it; without a list of those assumptions each release forces a fresh
+audit to find out what to re-test. Seeding the register already found one premise wrong: the
+built-in `code-review` skill is not user-invocation-only.
+
+**Supersedes:** the 2026-07-26 entry's premise that `code-review` is user-invocation-only (its
+decision, a fold-in only, stands). The playbook line and the two docs that restated the premise
+were corrected in this change; whether to plan a review around the skill is left to PC4.
+
 ## 2026-11-29 — An approved task may escalate above an unattended run's ceiling (#516)
 
 **Decision:** before an unattended run starts, one question asks which of the plan's large tasks

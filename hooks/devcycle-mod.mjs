@@ -6,13 +6,13 @@
 // prints and, in an interactive one, draws the execution driver's progress band above the prompt. The
 // engine's own forks (compaction, memory) are neither traced nor bounded.
 // It runs without Node — nothing it imports may import a node: module, call require or import
-// dynamically — so the state file's run, the joined-run check and the run-record write go through
-// hooks/mod-sink.mjs, which it spawns. Settings hooks sit beneath it in one chain, so every hook that
+// dynamically — so the state file's run, the joined-run check, the run-record write and the reported
+// window's file go through hooks/mod-sink.mjs, which it spawns. Settings hooks sit beneath it in one chain, so every hook that
 // is not answering for itself returns next's result; every non-streaming hook passes the call through
 // when it fails. Claude Code's loader refuses the module unless `$` reaches only functions declared
 // at the top of this file and each event is registered once, so every helper below takes the
 // per-load state, `st`, as an argument, and one tool.call hook serves every behaviour.
-import { HARD_STOP, OVER_BUDGET, STAGE_FILES_READ, STAGE_TOOL_CALLS, budgetBand, contextDepth, windowFor } from "../scripts/depth-bands.mjs";
+import { HARD_STOP, OVER_BUDGET, STAGE_FILES_READ, STAGE_TOOL_CALLS, budgetBand, contextDepth, resolveWindow, wholePercent } from "../scripts/depth-bands.mjs";
 import { activeRun } from "./lib/run-scope.mjs";
 import { cells, fitRow, joinDot, tierParts, width } from "./lib/row-format.mjs";
 
@@ -32,13 +32,12 @@ const INERT = Object.freeze({ active: false, stateFile: null });
 const TIERS = ["off", "warn", "enforce"];
 const BOUNDED_READS = new Set(["Read", "Grep", "Glob", "WebFetch", "WebSearch"]);
 const NOTE_EVERY = 5;
-const percent = (fraction) => Math.round(fraction * 100);
 const HARD_STOP_DENY =
-  `devcycle budget: hard stop at ${percent(HARD_STOP)}% of the context window. Do not read further; ` +
+  `devcycle budget: hard stop at ${wholePercent(HARD_STOP)}% of the context window. Do not read further; ` +
   "return what you have and name what you did not explore.";
 const budgetNote = (fraction) =>
-  `devcycle budget: this subagent is at ≈${percent(fraction)}% of its context window (over budget at ` +
-  `${percent(OVER_BUDGET)}%, hard stop at ${percent(HARD_STOP)}%). Finish with what you have; name what you did not explore.`;
+  `devcycle budget: this subagent is at ≈${wholePercent(fraction)}% of its context window (over budget at ` +
+  `${wholePercent(OVER_BUDGET)}%, hard stop at ${wholePercent(HARD_STOP)}%). Finish with what you have; name what you did not explore.`;
 
 function atLeast(base, version) {
   const parts = String(base ?? "").match(/^(\d+)\.(\d+)\.(\d+)/)?.slice(1).map(Number);
@@ -119,7 +118,8 @@ function entry(st, agentId) {
   let a = st.agents.get(agentId);
   if (!a) {
     a = { tracked: false, engineFork: false, agentType: null, requestedModel: null, resolvedModel: null,
-      parentAgentId: null, background: false, fork: false, isTeammate: false, ...turnCounters() };
+      parentAgentId: null, background: false, fork: false, isTeammate: false, platformWindow: null, windowAsked: false,
+      ...turnCounters() };
     st.agents.set(agentId, a);
   }
   return a;
@@ -200,11 +200,11 @@ async function mainLoopToolCall(st, $, e, next) {
 
 // Where a bounded subagent stands, or null: untracked, a fork (it inherits its parent's context, so
 // it would meet the hard stop on its first step) or a teammate (a session of its own), no measured
-// step yet, or a window no model table knows. An assumed window counts.
+// step yet, or a window neither Claude Code nor a model table knows. An assumed window counts.
 function standing(st, agentId) {
   const a = st.agents.get(agentId);
-  if (!a?.tracked || a.fork || a.isTeammate || a.lastDepth === null || !a.model) return null;
-  const w = windowFor(a.model);
+  if (!a?.tracked || a.fork || a.isTeammate || a.lastDepth === null) return null;
+  const w = resolveWindow({ platformWindow: a.platformWindow, model: a.model });
   return w ? { a, band: budgetBand(a.lastDepth, w.window), fraction: a.lastDepth / w.window } : null;
 }
 
@@ -230,29 +230,53 @@ async function subagentToolCall(st, $, e, next) {
   return { ...result, context: [...(result.context ?? []), budgetNote(at.fraction)] };
 }
 
-// Whether a loop is a subagent's or a teammate's. One with no spawn on record counts only when
+// This agent's row in `$.agent.list()`, or undefined.
+async function listedAgent($, agentId) {
+  return (await $.agent.list()).find((agent) => agent.id === agentId);
+}
+
+// Null unless the loop is a subagent's or a teammate's. One with no spawn on record counts only when
 // `$.agent.list()` names it, as it does an agent whose spawn a module reload lost and never the
-// engine's own forks; the list is asked once per such loop.
+// engine's own forks; whether it counts is asked once per such loop, and the row that answered is
+// handed on as `listed`.
 async function subagentLoop(st, $, agentId) {
   const known = st.agents.get(agentId);
-  if (known) return !known.engineFork;
-  const listed = (await $.agent.list()).some((agent) => agent.id === agentId);
+  if (known) return known.engineFork ? null : {};
+  const listed = await listedAgent($, agentId);
   entry(st, agentId).engineFork = !listed;
-  return listed;
+  return listed ? { listed } : null;
+}
+
+// One write through hooks/mod-sink.mjs, under the run, session and cwd it re-checks the join with.
+// Started, never awaited: neither a subagent's step nor its hand-back waits on a Node startup.
+function toSink($, seen, mode, payload) {
+  $.process.run(["node", SINK, mode], { stdin: JSON.stringify({ run: seen.run, session: seen.sessionId, cwd: seen.cwd, ...payload }) })
+    .catch(() => {});
+}
+
+// Presence guard: not every Claude Code's AgentInfo carries contextWindowSize, so only a positive
+// integer counts. `listed` is the row this step already looked up, if it did.
+async function learnWindow(st, $, agentId, a, listed) {
+  a.windowAsked = true;
+  const window = (listed ?? (await listedAgent($, agentId)))?.contextWindowSize;
+  if (!Number.isInteger(window) || window <= 0) return;
+  a.platformWindow = window;
+  const seen = await current(st, $);
+  if (seen.active) toSink($, seen, "window", { agentId, window });
 }
 
 function flush($, seen, agentId, a, e) {
-  const w = a.model ? windowFor(a.model) : null;
+  const w = resolveWindow({ platformWindow: a.platformWindow, model: a.model });
   const record = {
     agentId, agentType: a.agentType, requestedModel: a.requestedModel, resolvedModel: a.resolvedModel,
     parentAgentId: a.parentAgentId, background: a.background, fork: a.fork, steps: a.steps, peakDepth: a.peakDepth,
-    window: w?.window ?? null, windowAssumed: w?.windowAssumed === true, peakBand: w ? budgetBand(a.peakDepth, w.window) : null,
+    window: w?.window ?? null, windowAssumed: w?.windowSource === "assumed", windowSource: w?.windowSource ?? null,
+    // With no measured step peakDepth 0 means unknown, not shallow.
+    peakBand: w && a.steps > 0 ? budgetBand(a.peakDepth, w.window) : null,
     toolResultChars: a.toolResultChars, warned: a.warned, refused: a.refused, reason: e.reason, isAborted: e.isAborted === true,
   };
-  // Started, never awaited: a subagent's hand-back must not wait on a Node startup. A lost flush is
-  // not retried; doctor's mod-inactive and COLLECTION GAP checks surface it.
-  $.process.run(["node", SINK, "append"], { stdin: JSON.stringify({ run: seen.run, session: seen.sessionId, cwd: seen.cwd, record }) })
-    .catch(() => {});
+  // A lost flush is not retried; doctor's mod-inactive and COLLECTION GAP checks surface it.
+  toSink($, seen, "append", { record });
 }
 
 // The drive band: a running execution driver's progress above the prompt, read from the file the
@@ -554,7 +578,8 @@ export function register(on, options) {
     for await (const chunk of stepping) yield chunk;
     const result = await stepping.result;
     try {
-      if (e.agentId !== undefined && (await active(st, $)) && (await subagentLoop(st, $, e.agentId))) {
+      const loop = e.agentId !== undefined && (await active(st, $)) && (await subagentLoop(st, $, e.agentId));
+      if (loop) {
         const a = entry(st, e.agentId);
         a.tracked = true;
         const depth = contextDepth(result.usage);
@@ -563,6 +588,7 @@ export function register(on, options) {
           a.lastDepth = depth;
           a.peakDepth = Math.max(a.peakDepth, depth);
           a.model = result.usage.model ?? e.model;
+          if (!a.windowAsked) await learnWindow(st, $, e.agentId, a, loop.listed);
         }
       }
     } catch { /* observation only: a failed count never touches the step */ }
