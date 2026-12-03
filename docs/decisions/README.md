@@ -5,6 +5,42 @@ reversal have somewhere to point. Newest first. Each entry: the decision, why, a
 supersedes. Historical documents (the dry-run report, platform notes, the founding spec)
 are evidence of their moment — they get a forward pointer here, never a rewrite.
 
+## 2026-12-03 — The run-record table says how agent depth is classed (#487)
+
+**Decision:** The `agent-depth` and `agent-trace` rows of `references/ledger.md`'s run-record table
+state the window their depth is classed against, the `unknown` class, the `window` and `windowSource`
+fields and when `peakBand` is null.
+
+**Why:** the data changed with the window-relative classes (2026-12-02) and the table's owner said
+nothing about it.
+
+**Supersedes:** nothing.
+
+**Budgets:** the two longer rows grow the closures that load that reference:
+
+```text
+budget: context-budget.json commands/continue.md 84454
+budget: context-budget.json commands/cycle.md 96040
+budget: context-budget.json playbooks/executing-waves.md 126825
+```
+
+## 2026-12-02 — agent-depth classes are fractions of the subagent's window (#487)
+
+**Decision:** The dispatch sensor classes an `agent-depth` row with `budgetBand` against the subagent's
+context window — the one Claude Code reported for it, which the hooks module records in
+`.devcycle/agent-windows/<run>.jsonl`, else the pricing table's, else `unknown` — through the same
+`resolveWindow` the hooks module's limiter uses. A row records the `window` and `windowSource` it was
+classed against; an `unknown` row writes no `depth-breach` event, and doctor counts it apart.
+
+**Why:** Audit finding S3 (`docs/audits/2026-12-02-context-depth-bands.md`): the sensor's own fixed
+token limits disagreed with the limiter on every window but 1M, and were a second set of band numbers
+that a change to `OVER_BUDGET` / `HARD_STOP` would not move.
+
+**Supersedes:** the sensor's fixed `DEPTH_WARN` (150,000) and `DEPTH_BREACH` (200,000) tokens with a
+strict `>`. Rows written before this release carry no `window` field and were classed that way: the
+same classes on a 1M window but for the boundary token, and far too lenient on a 200k one. Doctor
+prints no boundary note for them; this entry is the record.
+
 ## 2026-12-02 — Only chosen options are listed under explicit: (#461)
 
 **Decision:** Claude Code 2.1.334 renders an unset option as its declared default

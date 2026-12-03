@@ -86,12 +86,13 @@ export async function startNotifying($: any, seen: Seen, name: string): Promise<
 export type Engine = {
   usage?: (index: number, agentId?: string) => ReturnType<typeof usage> | null; toolText?: string; toolError?: boolean;
   listed?: string[]; onTool?: (e: { tool: string; command?: string }) => void;
-  bashStdout?: (command: string) => string | undefined;
+  bashStdout?: (command: string) => string | undefined; windows?: Record<string, number>;
 };
 
 // The bottom of every chain: a spawned agent's id is its `description`, so a test names its agents.
 // `$.agent.list()` names every spawned agent and the `listed` ones, which stand for agents whose
-// spawn a module reload lost; any other id is an engine fork's, which no list names.
+// spawn a module reload lost; any other id is an engine fork's, which no list names; `windows` gives
+// an id the `contextWindowSize` the list reports for it.
 export function engine(on: any, eng: Engine = {}) {
   const text = eng.toolText ?? 'body';
   const listed = new Set(eng.listed ?? []);
@@ -102,7 +103,7 @@ export function engine(on: any, eng: Engine = {}) {
   });
   on('agent.list', () => {
     asked.listCalls += 1;
-    return { value: [...listed].map((id) => ({ id, description: id, type: 'devcycle:implementer', status: 'running' })) };
+    return { value: [...listed].map((id) => ({ id, description: id, type: 'devcycle:implementer', status: 'running', ...(eng.windows?.[id] !== undefined ? { contextWindowSize: eng.windows[id] } : {}) })) };
   });
   on('turn.start', (_$: unknown, e: { turnId: string }) => ({ turnId: e.turnId }));
   on('turn.step', async function* (_$: unknown, e: { turnId: string; index: number; agentId?: string }) {

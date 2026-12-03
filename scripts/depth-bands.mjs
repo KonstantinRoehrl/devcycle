@@ -63,6 +63,20 @@ export function windowFor(model) {
   return { window: ASSUMED_WINDOW, windowAssumed: true };
 }
 
+// Where resolveWindow can say a window came from; the run-record schema's windowSource enums admit these.
+export const WINDOW_SOURCES = Object.freeze(["platform", "pricing", "assumed"]);
+
+// Null is an unknown window, never `ok`. The placeholders stop here: windowFor would answer them an assumed 1M and read the depth as shallow.
+export function resolveWindow({ platformWindow, model }) {
+  if (Number.isInteger(platformWindow) && platformWindow > 0) return { window: platformWindow, windowSource: "platform" };
+  if (typeof model !== "string" || model === "" || model === "unknown" || model === "inherit") return null;
+  const priced = windowFor(model);
+  return priced && { window: priced.window, windowSource: priced.windowAssumed ? "assumed" : "pricing" };
+}
+
+// A band fraction as the whole percent readers print.
+export const wholePercent = (fraction) => Math.round(fraction * 100);
+
 // The coordinator's per-stage counters, references/delegation.md § The stage budget; the stage meter
 // displays them and golden-path holds them equal to that section.
 export const STAGE_TOOL_CALLS = 30;

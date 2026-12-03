@@ -148,3 +148,10 @@ test('the main loop is never limited', { options: { subagentBudget: 'enforce' } 
   const r: any = await mainCall($);
   expect([r.deny, r.text]).toEqual([undefined, 'body']);
 });
+
+test('a window the agent list reports bounds the subagent even where the pricing table\'s window would not', async ($, on) => {
+  session(on);
+  engine(on, { usage: () => usage(20_000), windows: { a1: 125_000 } });
+  await subagentAt($);
+  expect((await read($)).context).toEqual([note(16)]);
+});
