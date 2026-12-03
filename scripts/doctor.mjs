@@ -24,6 +24,7 @@ import { verify, installedVersion, releaseDates, defaultRunCheck } from "./verif
 import { eachRecord } from "./jsonl.mjs";
 import { collapseRequests, isTurn } from "./request-collapse.mjs";
 import { SYNTHETIC_MODEL, contextDepth, budgetBand, claudeProjectsDir, findTranscriptFiles, resolveDepth, depthLine } from "./depth-probe.mjs";
+import { OVER_BUDGET, HARD_STOP, wholePercent } from "./depth-bands.mjs";
 import { usd, markdownTable, deltaText, directionLine, cohortSessionsText, withInferredNote, unpricedMediansNote } from "./doctor-format.mjs";
 import { planningBreakdowns, planningBreakdownLines, corpusGateLegsLine } from "./doctor-planning.mjs";
 import { loadTable } from "./model-pool.mjs";
@@ -1478,9 +1479,12 @@ const IN_FLIGHT_NOTE =
   "medians and still counted in the corpus. In-flight detection is a recency approximation: " +
   "transcripts carry no end marker, so a finished session reads as live for 30 minutes.";
 
+const OB = wholePercent(OVER_BUDGET), HS = wholePercent(HARD_STOP);
+
 const DEPTH_DISCLOSURE =
-  "Depth bands are a fraction of the model's context window, not an absolute token count: " +
-  "the same depth reads as a different band on a different model.";
+  "Depth bins are absolute token counts, because cache-read cost grows with absolute tokens. The bands that " +
+  `stop a session are a fraction of the model's context window — over budget from ${OB}%, hard stop from ${HS}% — ` +
+  "so the same depth falls in a different band on a different model.";
 
 // QC4/QC5: absent, not zero — a record-less run's "0 review rounds" would read as flawless work
 // rather than as no data, so the missing case renders its own label instead of a zero figure.
@@ -2535,6 +2539,7 @@ export function agentDepthTable(summaries) {
       max: Math.max(...rows.map((r) => r.tokens)),
       warns: rows.filter((r) => r.depth === "warn").length,
       breaches: rows.filter((r) => r.depth === "breach").length,
+      unknowns: rows.filter((r) => r.depth === "unknown").length,
     }))
     .sort((a, b) => b.max - a.max || byName(a.stage, b.stage));
 }
@@ -2859,7 +2864,7 @@ const GLOSSES = {
     "when a maintain pass looks dear.",
   "agent-depth":
     "How deep each subagent ran, per stage, from the agent-depth rows the dispatch-sensor hook writes — " +
-    "warn above 150k tokens, breach above 200k.",
+    `warn from ${OB}% of the subagent's context window, breach from ${HS}%, unknown when no window was known for it.`,
   "planning-breakdown":
     "Where each run's planning dollars went by role, and how planning scored against its P1-P12 bars — " +
     "from the agent-cost and plan-stats rows the planning stage writes.",
@@ -2890,8 +2895,9 @@ const GLOSSES = {
     "How the spend splits between the main thread and the subagents it dispatched — the first " +
     "check on whether delegation pays for itself.",
   "appendix-context-depth-bands":
-    "How many turns ran at each depth band, as a fraction of the model's context window — the " +
-    "distribution behind the median-depth columns above.",
+    "How many turns ran at each depth bin, in absolute tokens — the distribution behind the median-depth " +
+    "columns above. These bins are not the context-depth bands, which are fractions of the model's window " +
+    `(over budget from ${OB}%, hard stop from ${HS}%).`,
   "appendix-startup-floor":
     "What an agent carries before it does any work: the context its very first turn already " +
     "holds, per agent type.",
@@ -3256,8 +3262,8 @@ export function renderReport(summaries, ctx) {
 
   section("### Agent depth by stage (observed)", "agent-depth");
   L.push(...markdownTable(
-    ["Stage", "Dispatches", "p50 depth", "Max depth", "Warn (150–200k)", "Breach (>200k)"],
-    agentDepthTable(summaries).map((r) => [r.stage, r.count, r.p50, r.max, r.warns, r.breaches]),
+    ["Stage", "Dispatches", "p50 depth", "Max depth", `Warn (${OB}–${HS}% of window)`, `Breach (≥${HS}% of window)`, "Unknown window"],
+    agentDepthTable(summaries).map((r) => [r.stage, r.count, r.p50, r.max, r.warns, r.breaches, r.unknowns]),
     "no agent-depth records (the dispatch-sensor hook writes one per finished subagent)",
   ));
 
