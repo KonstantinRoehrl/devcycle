@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.38.0 — 2026-12-03
+
+- feat(platform): stamp volatile Claude Code facts and judge subagent depth against its own window
+
 Subagent depth is now judged against each subagent's own context window, and the Claude Code facts devcycle relies on are recorded with a source and a verification date.
 
 **Subagent depth against its own window (#487, #529).** The dispatch sensor no longer applies fixed 150k and 200k token limits. It classes a subagent's depth as a share of that subagent's context window: the one Claude Code reports, else the pricing table's, else `unknown`. This is the same resolution the limiter uses. `agent-depth` and `agent-trace` rows record the window and where it came from, doctor counts unknown-window rows apart, and its text says that its depth bins are absolute token counts. A test holds every prose restatement of the bands to the constants. `drive-execution.mjs --wait` now installs its signal handlers before it registers the watcher. Rows recorded before this release were classed against the fixed limits.
