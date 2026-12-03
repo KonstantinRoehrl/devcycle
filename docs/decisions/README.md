@@ -5,6 +5,25 @@ reversal have somewhere to point. Newest first. Each entry: the decision, why, a
 supersedes. Historical documents (the dry-run report, platform notes, the founding spec)
 are evidence of their moment — they get a forward pointer here, never a rewrite.
 
+## 2026-12-03 — The run-record table says how agent depth is classed (#487)
+
+**Decision:** The `agent-depth` and `agent-trace` rows of `references/ledger.md`'s run-record table
+state the window their depth is classed against, the `unknown` class, the `window` and `windowSource`
+fields and when `peakBand` is null.
+
+**Why:** the data changed with the window-relative classes (2026-12-02) and the table's owner said
+nothing about it.
+
+**Supersedes:** nothing.
+
+**Budgets:** the two longer rows grow the closures that load that reference:
+
+```text
+budget: context-budget.json commands/continue.md 84454
+budget: context-budget.json commands/cycle.md 96040
+budget: context-budget.json playbooks/executing-waves.md 126825
+```
+
 ## 2026-12-02 — agent-depth classes are fractions of the subagent's window (#487)
 
 **Decision:** The dispatch sensor classes an `agent-depth` row with `budgetBand` against the subagent's
