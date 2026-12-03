@@ -716,6 +716,21 @@ test("append: an agent-depth row with an unknown depth value is refused", () => 
   assert.match(r.stderr, /"depth" value "deep" is not one of/);
 });
 
+test("append: an agent-depth row takes an unknown depth, and an optional window and windowSource", () => {
+  const runs = makeTempDir("runs-");
+  const runId = newRun(runs, "/tmp/demo-depth3");
+  const base = ["append", "--run", runId, "--repo", "/tmp/demo-depth3", "--kind", "agent-depth", "--stage", "planning",
+    "--agentType", "Explore", "--model", "claude-sonnet-5-5", "--tokens", "1"];
+  assert.strictEqual(run([...base, "--depth", "unknown"], runs).status, 0);
+  const r = run([...base, "--depth", "ok", "--window", "200000", "--windowSource", "pricing"], runs);
+  assert.strictEqual(r.status, 0, r.stderr);
+  const line = lastLine("/tmp/demo-depth3", runId);
+  assert.deepEqual([line.depth, line.window, line.windowSource], ["ok", 200000, "pricing"]);
+  const bad = run([...base, "--depth", "ok", "--windowSource", "guessed"], runs);
+  assert.notStrictEqual(bad.status, 0);
+  assert.match(bad.stderr, /"windowSource" value "guessed" is not one of/);
+});
+
 test("append: gate-ran and depth-breach are event values, and gate-ran carries a result", () => {
   const runs = makeTempDir("runs-");
   const runId = newRun(runs, "/tmp/demo-gate");

@@ -3,7 +3,9 @@ import assert from "node:assert/strict";
 import { existsSync, mkdirSync, readdirSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { spawnSync } from "node:child_process";
-import { roleOf, roundOf, costDelta, namesModel } from "../../hooks/dispatch-sensor.mjs";
+import { roleOf, roundOf, costDelta, namesModel, depthClass } from "../../hooks/dispatch-sensor.mjs";
+import { recordAgentWindow } from "../../hooks/lib/agent-windows.mjs";
+import { HARD_STOP, OVER_BUDGET, windowFor } from "../../scripts/depth-bands.mjs";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { makeRepo, writeInto } from "./helpers.mjs";
 import { repoSlug, gitToplevel, hashSession } from "../../scripts/run-record.mjs";
@@ -16,6 +18,7 @@ const ROW_SCHEMA = SCHEMA.oneOf.find((b) => b.title === "agent-depth").propertie
 const RUN = "00000000000000a1";
 const SESSION = "cycle-session-resumed";
 const usage = (i, cc, cr, o) => ({ input_tokens: i, cache_creation_input_tokens: cc, cache_read_input_tokens: cr, output_tokens: o });
+const HAIKU_WINDOW = windowFor("claude-haiku-4-5-20251001").window;
 
 // `sessions` seeds the run file with the `session` rows cycle.md/continue.md append per real session.
 function fixture({ depth = 16149, stage = "planning", run = RUN, model = "claude-haiku-4-5-20251001", sessions = [SESSION] } = {}) {
@@ -69,15 +72,48 @@ test("a finished subagent leaves one agent-depth row with its final depth", () =
   assert.equal(row.depth, "ok");
 });
 
-test("above 150k the row says warn; above 200k it says breach and a depth-breach event follows", () => {
-  const warn = fixture({ depth: 150_001 });
-  callHook(warn);
-  assert.equal(rows(warn.repo, warn.runsDir)[0].depth, "warn");
-  const breach = fixture({ depth: 200_001 });
+const depthRow = (fx) => rows(fx.repo, fx.runsDir).find((o) => o.kind === "agent-depth");
+const warnAt = Math.ceil(OVER_BUDGET * HAIKU_WINDOW), breachAt = Math.ceil(HARD_STOP * HAIKU_WINDOW);
+
+test("depth is classed against the model's window: warn from the over-budget fraction, breach from the hard stop, boundary included", () => {
+  for (const [tokens, depth] of [[warnAt - 1, "ok"], [warnAt, "warn"], [breachAt - 1, "warn"]]) {
+    const fx = fixture({ depth: tokens });
+    callHook(fx);
+    const row = depthRow(fx);
+    assert.deepEqual([row.depth, row.window, row.windowSource], [depth, HAIKU_WINDOW, "pricing"], String(tokens));
+    assert.deepEqual(rows(fx.repo, fx.runsDir).filter((o) => o.kind === "event"), []);
+  }
+  const breach = fixture({ depth: breachAt });
   callHook(breach);
-  const all = rows(breach.repo, breach.runsDir);
-  assert.equal(all.find((o) => o.kind === "agent-depth").depth, "breach");
-  assert.deepEqual(all.filter((o) => o.kind === "event").map((o) => [o.event, o.stage]), [["depth-breach", "planning"]]);
+  assert.equal(depthRow(breach).depth, "breach");
+  assert.deepEqual(rows(breach.repo, breach.runsDir).filter((o) => o.kind === "event").map((o) => [o.event, o.stage]), [["depth-breach", "planning"]]);
+});
+
+test("a window the hooks module recorded for this agent wins over the pricing table's", () => {
+  const fx = fixture({ depth: breachAt });
+  recordAgentWindow(join(fx.repo, ".devcycle"), RUN, "a3382414bf84c15db", HAIKU_WINDOW * 5);
+  recordAgentWindow(join(fx.repo, ".devcycle"), RUN, "someotheragent", HAIKU_WINDOW);
+  callHook(fx);
+  const row = depthRow(fx);
+  assert.deepEqual([row.depth, row.window, row.windowSource], ["ok", HAIKU_WINDOW * 5, "platform"]);
+});
+
+test("no model, or one with no knowable window, is unknown at any depth: no window, no depth-breach event, never ok", () => {
+  // "///" cleans to nothing, which the row records as the model "unknown"; a transcript line with no model at all is not measured.
+  for (const model of ["///", "claude-sonnet-4-5-20250929"]) {
+    const fx = fixture({ depth: HAIKU_WINDOW * 4, model });
+    callHook(fx);
+    const row = depthRow(fx);
+    assert.equal(row.depth, "unknown", String(model));
+    assert.ok(!("window" in row) && !("windowSource" in row), String(model));
+    assert.deepEqual(rows(fx.repo, fx.runsDir).filter((o) => o.kind === "event"), [], String(model));
+  }
+});
+
+test("an unpriced model counts with the assumed window", () => {
+  const fx = fixture({ depth: 1000, model: "claude-mythos-9" });
+  callHook(fx);
+  assert.deepEqual([depthRow(fx).depth, depthRow(fx).windowSource], ["ok", "assumed"]);
 });
 
 test("no state file, a run of none, a stage outside the enum, malformed input: silent exit 0, nothing written", () => {
@@ -143,12 +179,12 @@ test("an agent_id with nothing schema-valid left in it writes the row without an
   assert.ok(!("agentId" in row));
 });
 
-test("importing the hook exposes depthOf without reading stdin or exiting the importer", () => {
+test("importing the hook exposes depthClass without reading stdin or exiting the importer", () => {
   const r = spawnSync(process.execPath, ["--input-type=module", "-e",
-    `const m = await import(${JSON.stringify(HOOK)}); console.log(typeof m.depthOf, m.depthOf(m.DEPTH_BREACH + 1));`],
+    `const m = await import(${JSON.stringify(HOOK)}); console.log(typeof m.depthClass, m.depthClass(1, null), m.depthClass(${breachAt}, ${HAIKU_WINDOW}));`],
   { input: "", encoding: "utf8" });
   assert.equal(r.status, 0, r.stderr);
-  assert.equal(r.stdout.trim(), "function breach");
+  assert.equal(r.stdout.trim(), "function unknown breach");
 });
 
 test("a stopped dispatch's record is marked ended with whether its owed output exists", () => {
