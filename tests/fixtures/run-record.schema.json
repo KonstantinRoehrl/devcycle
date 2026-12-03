@@ -332,6 +332,7 @@
         "peakDepth": { "type": "integer", "minimum": 0 },
         "window": { "type": ["integer", "null"], "minimum": 1 },
         "windowAssumed": { "type": "boolean" },
+        "windowSource": { "enum": ["platform", "pricing", "assumed", null] },
         "peakBand": { "enum": ["ok", "over-budget", "hard-stop", null] },
         "toolResultChars": { "type": "integer", "minimum": 0 },
         "warned": { "type": "integer", "minimum": 0 },

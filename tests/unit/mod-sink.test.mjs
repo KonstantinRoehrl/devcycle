@@ -6,6 +6,7 @@ import { spawnSync } from "node:child_process";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { makeRepo, writeInto } from "./helpers.mjs";
 import { repoSlug, gitToplevel, hashSession } from "../../scripts/run-record.mjs";
+import { agentWindowsPath } from "../../hooks/lib/agent-windows.mjs";
 
 const SINK = new URL("../../hooks/mod-sink.mjs", import.meta.url).pathname;
 const RUN = "00000000000000a1";
@@ -13,6 +14,7 @@ const SESSION = "cycle-session-mod";
 const RECORD = {
   agentId: "a3382414bf84c15db", agentType: "devcycle:implementer", requestedModel: null, resolvedModel: "claude-haiku-4-5-20251001",
   parentAgentId: null, background: false, fork: false, steps: 3, peakDepth: 32000, window: 200000, windowAssumed: false,
+  windowSource: "pricing",
   peakBand: "over-budget", toolResultChars: 4096, warned: 1, refused: 0, reason: "answer", isAborted: false,
 };
 
@@ -92,4 +94,24 @@ test("model-adjacent strings are cleaned to the schema's charsets; one with noth
   const [row] = rows(fx);
   assert.equal(row.agentType, "devcycle:implementer");
   assert.equal(row.requestedModel, null);
+});
+
+test("window: a joined session's positive-integer window lands in the run's agent-windows file, cleaned agentId", () => {
+  const fx = fixture();
+  const input = (extra) => JSON.stringify({ run: RUN, session: SESSION, cwd: join(fx.repo, "src"), agentId: "a1", window: 200000, ...extra });
+  const r = sink(fx, ["window"], input({ agentId: "A1-x2" }));
+  assert.equal(r.status, 0);
+  assert.equal(r.stdout, "");
+  for (const bad of [{ window: 0 }, { window: 1.5 }, { window: "200000" }, { agentId: "" }, { session: "never-joined" }])
+    assert.equal(sink(fx, ["window"], input(bad)).status, 0);
+  const file = agentWindowsPath(join(fx.repo, ".devcycle"), RUN);
+  assert.deepEqual(readFileSync(file, "utf8").trim().split("\n").map((l) => JSON.parse(l)), [{ agentId: "1x2", window: 200000 }]);
+  assert.deepEqual(rows(fx), []);
+});
+
+test("append passes windowSource through, and anything outside platform|pricing|assumed as null", () => {
+  const fx = fixture();
+  sink(fx, ["append"], envelope(fx, { record: { ...RECORD, windowSource: "platform" } }));
+  sink(fx, ["append"], envelope(fx, { record: { ...RECORD, windowSource: "guessed" } }));
+  assert.deepEqual(rows(fx).map((r) => r.windowSource), ["platform", null]);
 });
