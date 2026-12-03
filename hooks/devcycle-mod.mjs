@@ -230,28 +230,39 @@ async function subagentToolCall(st, $, e, next) {
   return { ...result, context: [...(result.context ?? []), budgetNote(at.fraction)] };
 }
 
-// Whether a loop is a subagent's or a teammate's. One with no spawn on record counts only when
+// This agent's row in `$.agent.list()`, or undefined.
+async function listedAgent($, agentId) {
+  return (await $.agent.list()).find((agent) => agent.id === agentId);
+}
+
+// Null unless the loop is a subagent's or a teammate's. One with no spawn on record counts only when
 // `$.agent.list()` names it, as it does an agent whose spawn a module reload lost and never the
-// engine's own forks; the list is asked once per such loop.
+// engine's own forks; whether it counts is asked once per such loop, and the row that answered is
+// handed on as `listed`.
 async function subagentLoop(st, $, agentId) {
   const known = st.agents.get(agentId);
-  if (known) return !known.engineFork;
-  const listed = (await $.agent.list()).some((agent) => agent.id === agentId);
+  if (known) return known.engineFork ? null : {};
+  const listed = await listedAgent($, agentId);
   entry(st, agentId).engineFork = !listed;
-  return listed;
+  return listed ? { listed } : null;
+}
+
+// One write through hooks/mod-sink.mjs, under the run, session and cwd it re-checks the join with.
+// Started, never awaited: neither a subagent's step nor its hand-back waits on a Node startup.
+function toSink($, seen, mode, payload) {
+  $.process.run(["node", SINK, mode], { stdin: JSON.stringify({ run: seen.run, session: seen.sessionId, cwd: seen.cwd, ...payload }) })
+    .catch(() => {});
 }
 
 // Presence guard: not every Claude Code's AgentInfo carries contextWindowSize, so only a positive
-// integer counts. The sink spawn is never awaited: a subagent's step must not wait on a Node startup.
-async function learnWindow(st, $, agentId, a) {
+// integer counts. `listed` is the row this step already looked up, if it did.
+async function learnWindow(st, $, agentId, a, listed) {
   a.windowAsked = true;
-  const window = (await $.agent.list()).find((agent) => agent.id === agentId)?.contextWindowSize;
+  const window = (listed ?? (await listedAgent($, agentId)))?.contextWindowSize;
   if (!Number.isInteger(window) || window <= 0) return;
   a.platformWindow = window;
   const seen = await current(st, $);
-  if (!seen.active) return;
-  $.process.run(["node", SINK, "window"], { stdin: JSON.stringify({ run: seen.run, session: seen.sessionId, cwd: seen.cwd, agentId, window }) })
-    .catch(() => {});
+  if (seen.active) toSink($, seen, "window", { agentId, window });
 }
 
 function flush($, seen, agentId, a, e) {
@@ -264,10 +275,8 @@ function flush($, seen, agentId, a, e) {
     peakBand: w && a.steps > 0 ? budgetBand(a.peakDepth, w.window) : null,
     toolResultChars: a.toolResultChars, warned: a.warned, refused: a.refused, reason: e.reason, isAborted: e.isAborted === true,
   };
-  // Started, never awaited: a subagent's hand-back must not wait on a Node startup. A lost flush is
-  // not retried; doctor's mod-inactive and COLLECTION GAP checks surface it.
-  $.process.run(["node", SINK, "append"], { stdin: JSON.stringify({ run: seen.run, session: seen.sessionId, cwd: seen.cwd, record }) })
-    .catch(() => {});
+  // A lost flush is not retried; doctor's mod-inactive and COLLECTION GAP checks surface it.
+  toSink($, seen, "append", { record });
 }
 
 // The drive band: a running execution driver's progress above the prompt, read from the file the
@@ -569,7 +578,8 @@ export function register(on, options) {
     for await (const chunk of stepping) yield chunk;
     const result = await stepping.result;
     try {
-      if (e.agentId !== undefined && (await active(st, $)) && (await subagentLoop(st, $, e.agentId))) {
+      const loop = e.agentId !== undefined && (await active(st, $)) && (await subagentLoop(st, $, e.agentId));
+      if (loop) {
         const a = entry(st, e.agentId);
         a.tracked = true;
         const depth = contextDepth(result.usage);
@@ -578,7 +588,7 @@ export function register(on, options) {
           a.lastDepth = depth;
           a.peakDepth = Math.max(a.peakDepth, depth);
           a.model = result.usage.model ?? e.model;
-          if (!a.windowAsked) await learnWindow(st, $, e.agentId, a);
+          if (!a.windowAsked) await learnWindow(st, $, e.agentId, a, loop.listed);
         }
       }
     } catch { /* observation only: a failed count never touches the step */ }

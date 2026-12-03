@@ -2894,7 +2894,7 @@ const GLOSSES = {
   "appendix-cost-by-agent-type":
     "How the spend splits between the main thread and the subagents it dispatched — the first " +
     "check on whether delegation pays for itself.",
-  "appendix-context-depth-bands":
+  "appendix-depth-bins":
     "How many turns ran at each depth bin, in absolute tokens — the distribution behind the median-depth " +
     "columns above. These bins are not the context-depth bands, which are fractions of the model's window " +
     `(over budget from ${OB}%, hard stop from ${HS}%).`,
@@ -3419,7 +3419,7 @@ export function renderReport(summaries, ctx) {
   section("### Cost by agent type", "appendix-cost-by-agent-type");
   L.push(ranked(agg.costByAgentType, usd) || "_No rows: no priced turns in this corpus._");
 
-  section("### Context depth bands", "appendix-context-depth-bands");
+  section("### Turns by depth bin (absolute tokens)", "appendix-depth-bins");
   L.push(BAND_LABELS.map((label) => `${label} ${agg.bandCounts[label]}`).join(", "));
 
   section("### Startup floor by agent type", "appendix-startup-floor");

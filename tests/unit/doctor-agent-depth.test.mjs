@@ -128,4 +128,9 @@ test("renderReport: the depth disclosure and the bins appendix say the bins are 
   assert.ok(report.includes("Depth bins are absolute token counts, because cache-read cost grows with absolute tokens."));
   assert.ok(report.includes(`a fraction of the model's context window — over budget from ${OB}%, hard stop from ${HS}% —`));
   assert.ok(report.includes(`These bins are not the context-depth bands, which are fractions of the model's window (over budget from ${OB}%, hard stop from ${HS}%).`));
+  const lines = report.split("\n");
+  const at = lines.indexOf("### Turns by depth bin (absolute tokens)");
+  assert.ok(at >= 0, "the appendix heading names absolute depth bins");
+  assert.match(lines[at + 2], /These bins are not the context-depth bands/);
+  assert.doesNotMatch(report, /^#+ .*context.depth bands/im);
 });

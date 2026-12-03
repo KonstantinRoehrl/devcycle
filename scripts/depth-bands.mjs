@@ -63,6 +63,9 @@ export function windowFor(model) {
   return { window: ASSUMED_WINDOW, windowAssumed: true };
 }
 
+// Where resolveWindow can say a window came from; the run-record schema's windowSource enums admit these.
+export const WINDOW_SOURCES = Object.freeze(["platform", "pricing", "assumed"]);
+
 // Null is an unknown window, never `ok`. The placeholders stop here: windowFor would answer them an assumed 1M and read the depth as shallow.
 export function resolveWindow({ platformWindow, model }) {
   if (Number.isInteger(platformWindow) && platformWindow > 0) return { window: platformWindow, windowSource: "platform" };

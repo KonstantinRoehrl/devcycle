@@ -13,6 +13,7 @@ import { spawnSync } from "node:child_process";
 import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseFlags } from "../scripts/cli-flags.mjs";
+import { WINDOW_SOURCES } from "../scripts/depth-bands.mjs";
 import { isMain } from "../scripts/is-main.mjs";
 import { recordAgentWindow } from "./lib/agent-windows.mjs";
 import { AGENT_ID_CHARS, AGENT_TYPE_CHARS, MODEL_CHARS, clean, runContext, sessionJoined } from "./lib/run-context.mjs";
@@ -21,7 +22,7 @@ const RUN_RECORD = fileURLToPath(new URL("../scripts/run-record.mjs", import.met
 const COUNTS = ["steps", "peakDepth", "toolResultChars", "warned", "refused"];
 const FLAGS = ["background", "fork", "windowAssumed", "isAborted"];
 const BANDS = new Set(["ok", "over-budget", "hard-stop"]);
-const SOURCES = new Set(["platform", "pricing", "assumed"]);
+const SOURCES = new Set(WINDOW_SOURCES);
 const REASONS = new Set(["answer", "aborted", "refusal", "error"]);
 
 // The run this session joined, or null: the state file above `cwd` names `run` as its active run,

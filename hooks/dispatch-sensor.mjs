@@ -138,13 +138,14 @@ function main() {
   const stats = transcriptPath && transcriptStats(transcriptPath);
   if (!stats) return;
 
-  // One cleaned value feeds the rows and the window lookup, so a reader re-deriving the class from a row agrees.
+  // The rows carry the id cleaned to the schema's charset; the window comes from the id as the transcript has it, as the
+  // limiter's does, because cleaning drops the `@` of a dated id. An id cleaned to nothing is "unknown" for both.
   const model = clean(stats.model, MODEL_CHARS, 80) || "unknown";
   let platformWindow = null;
   try {
     if (agentId) platformWindow = platformWindowFor(devcycleDir, run, agentId);
   } catch { /* observe-only: a failed read only costs the platform tier */ }
-  const resolved = resolveWindow({ platformWindow, model });
+  const resolved = resolveWindow({ platformWindow, model: model === "unknown" ? model : stats.model });
   const depth = depthClass(stats.depth, resolved?.window ?? null);
   // No --repo: run-record resolves the git toplevel from cwd, so the record lands under the same
   // real-path slug every other writer uses (macOS temp paths are symlinks).

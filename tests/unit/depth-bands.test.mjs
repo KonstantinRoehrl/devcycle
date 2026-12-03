@@ -74,6 +74,17 @@ test("resolveWindow: an unknown window is null, never the assumed 1M", () => {
   assert.equal(bands.resolveWindow({ platformWindow: null, model: "claude-sonnet-4-5-20250929" }), null);
 });
 
+test("WINDOW_SOURCES is the set resolveWindow answers from and both run-record rows admit", () => {
+  const schema = JSON.parse(readFileSync(new URL("../fixtures/run-record.schema.json", import.meta.url), "utf8"));
+  const answered = [{ platformWindow: 200_000 }, { model: "claude-haiku-4-5" }, { model: "claude-mythos-9" }]
+    .map((input) => bands.resolveWindow(input).windowSource);
+  assert.deepEqual([...bands.WINDOW_SOURCES], answered);
+  for (const title of ["agent-depth", "agent-trace"]) {
+    const admitted = schema.oneOf.find((b) => b.title === title).properties.windowSource.enum.filter((v) => v !== null);
+    assert.deepEqual(admitted, [...bands.WINDOW_SOURCES], title);
+  }
+});
+
 test("wholePercent renders a band the way every reader prints it", () => {
   assert.equal(bands.wholePercent(bands.OVER_BUDGET), Math.round(bands.OVER_BUDGET * 100));
   assert.equal(bands.wholePercent(bands.HARD_STOP), Math.round(bands.HARD_STOP * 100));

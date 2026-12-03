@@ -141,3 +141,15 @@ test('a window the agent list reports wins over the pricing table, and the sink 
   ]);
   expect(asked.listCalls).toBe(2);
 });
+
+test('a loop with no spawn on record asks the agent list once for both whether it counts and its window', async ($, on) => {
+  const seen = session(on);
+  const asked = engine(on, { usage: () => usage(20_000), listed: ['b1'], windows: { b1: 125_000 } });
+  await $.turn.start({ text: 'go', turnId: 'm1' });
+  await step($, 'b1', 0);
+  await step($, 'b1', 1);
+  await complete($, 'b1');
+  expect(asked.listCalls).toBe(1);
+  expect(windowRuns(seen)).toEqual([{ run: RUN, session: 'session-a', cwd: '/repo/src', agentId: 'b1', window: 125_000 }]);
+  expect(appended(seen)[0].record.window).toBe(125_000);
+});
