@@ -5,6 +5,8 @@ import { join } from "node:path";
 import { spawnSync } from "node:child_process";
 import { pathToFileURL } from "node:url";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
+import { repoSlug } from "../../scripts/run-record.mjs";
+import { MIN_ROWS } from "../../scripts/reset-rule.mjs";
 import { transcriptReads, transcriptStats, transcriptDepths, resolveDepth, windowFor, depthLine, ASSUMED_WINDOW } from "../../scripts/depth-probe.mjs";
 
 const SCRIPT = new URL("../../scripts/depth-probe.mjs", import.meta.url).pathname;
@@ -115,7 +117,8 @@ test("cli: the session's transcript is found under CLAUDE_CONFIG_DIR's projects 
   const { CLAUDE_DOCTOR_PROJECTS: _override, ...env } = process.env;
   const r = spawnSync(process.execPath, [SCRIPT, "--json"], {
     encoding: "utf8",
-    env: { ...env, HOME: makeTempDir("depth-probe-home"), CLAUDE_CONFIG_DIR: config, CLAUDE_CODE_SESSION_ID: "sess-cfg" },
+    env: { ...env, HOME: makeTempDir("depth-probe-home"), CLAUDE_CONFIG_DIR: config, CLAUDE_CODE_SESSION_ID: "sess-cfg",
+      DEVCYCLE_RUNS_DIR: makeTempDir("depth-probe-runs-") },
   });
   assert.equal(r.status, 0, r.stderr);
   assert.equal(JSON.parse(r.stdout).depth, 600);
@@ -133,7 +136,8 @@ test("cli: --json adds the effort resolved for the probed model", () => {
     writeFileSync(join(cwd, ".claude", "settings.json"), JSON.stringify(settings));
     const r = spawnSync(process.execPath, [SCRIPT, "--transcript", file, "--json"], {
       cwd, encoding: "utf8",
-      env: { ...env, HOME: makeTempDir("depth-probe-home"), CLAUDE_CONFIG_DIR: makeTempDir("depth-probe-config"), ...extra },
+      env: { ...env, HOME: makeTempDir("depth-probe-home"), CLAUDE_CONFIG_DIR: makeTempDir("depth-probe-config"),
+        DEVCYCLE_RUNS_DIR: makeTempDir("depth-probe-runs-"), ...extra },
     });
     assert.equal(r.status, 0, r.stderr);
     return JSON.parse(r.stdout);
@@ -158,7 +162,8 @@ test("cli: --transcript prints one depth line and exits 0", () => {
   const dir = makeTempDir("depth-probe");
   const file = join(dir, "t.jsonl");
   writeJsonl(file, [assistant("claude-opus-5", usage(52340, 0, 100000, 9), "2026-10-07T07:00:00Z")]);
-  const r = spawnSync(process.execPath, [SCRIPT, "--transcript", file], { encoding: "utf8", cwd: dir });
+  const r = spawnSync(process.execPath, [SCRIPT, "--transcript", file],
+    { encoding: "utf8", cwd: dir, env: { ...process.env, DEVCYCLE_RUNS_DIR: makeTempDir("depth-probe-runs-") } });
   assert.equal(r.status, 0, r.stderr);
   // claude-opus-5 reads cache at $0.5/M: 56,933 tokens past the fallback restart depth = $0.03; the `other`
   // fallback $0.72 on Opus 5.5 ($0.2/M) scales to $1.80.
@@ -196,7 +201,8 @@ test("cli: --json carries the reset answer and the compaction flag, never the pe
   const dir = makeTempDir("depth-probe");
   const file = join(dir, "t.jsonl");
   writeJsonl(file, [assistant("claude-opus-5-5", usage(0, 0, 360_000, 9), "2026-12-03T10:00:00Z")]);
-  const r = spawnSync(process.execPath, [SCRIPT, "--transcript", file, "--json", "--stage", "execution"], { encoding: "utf8", cwd: dir });
+  const r = spawnSync(process.execPath, [SCRIPT, "--transcript", file, "--json", "--stage", "execution"],
+    { encoding: "utf8", cwd: dir, env: { ...process.env, DEVCYCLE_RUNS_DIR: makeTempDir("depth-probe-runs-") } });
   assert.equal(r.status, 0, r.stderr);
   const out = JSON.parse(r.stdout);
   assert.equal(out.depths, undefined);
@@ -317,4 +323,26 @@ test("an apostrophe inside a shell comment does not drop the command's prints", 
 test("an in-place sed edit is not a source print", () => {
   assert.deepEqual(readsOf(["sed -ni 's/a/b/p' f.md", "sed -i -n 5p g.md", "sed --in-place -n 5p h.md", "sed --in-place=.bak -n 5p k.md"]), { sourcePrints: 0, reads: {} });
   assert.deepEqual(readsOf(["sed -n 5p f.md"]), { sourcePrints: 1, reads: { "f.md": 1 } });
+});
+
+test("cli: --transcript prices the reset with this repo's measured figures once there are enough rows", () => {
+  const dir = makeTempDir("depth-probe");
+  const runs = makeTempDir("depth-probe-runs-");
+  const slugDir = join(runs, repoSlug(dir));
+  mkdirSync(slugDir, { recursive: true });
+  const rows = [];
+  for (let i = 0; i < MIN_ROWS; i++) {
+    rows.push({ kind: "reset-cost", stage: "execution", startUpUSD: 0.5, restartDepth: 50_000, model: "claude-opus-5-5" });
+    rows.push({ kind: "session-end", stage: "execution", closeOutUSD: 0.1, model: "claude-opus-5-5" });
+  }
+  writeFileSync(join(slugDir, "r.jsonl"), rows.map((r) => JSON.stringify(r)).join("\n") + "\n");
+  const file = join(dir, "t.jsonl");
+  writeJsonl(file, [assistant("claude-opus-5-5", usage(0, 0, 100_000, 9), "2026-12-03T10:00:00Z")]);
+  const r = spawnSync(process.execPath, [SCRIPT, "--transcript", file, "--json", "--stage", "execution"],
+    { encoding: "utf8", cwd: dir, env: { ...process.env, DEVCYCLE_RUNS_DIR: runs } });
+  assert.equal(r.status, 0, r.stderr);
+  const { reset } = JSON.parse(r.stdout);
+  assert.equal(reset.resetCostSource, "measured");
+  assert.ok(Math.abs(reset.resetCost - 0.6) < 1e-9);
+  assert.ok(Math.abs(reset.carried - 50_000 * 0.2 / 1e6) < 1e-12);
 });

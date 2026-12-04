@@ -63,6 +63,7 @@ import { isMain } from "./is-main.mjs";
 import { ASSUMED_WINDOW, SYNTHETIC_MODEL, budgetBand, contextDepth, windowFor } from "./depth-bands.mjs";
 import { field } from "./md-field-core.mjs";
 import { collapseRequests, isTurn } from "./request-collapse.mjs";
+import { readRepoRows, sessionFigures } from "./reset-figures.mjs";
 import { fallbackFigures, resetAnswer } from "./reset-rule.mjs";
 
 export { ASSUMED_WINDOW, SYNTHETIC_MODEL, budgetBand, contextDepth, windowFor };
@@ -352,18 +353,20 @@ export function transcriptDepths(file) {
   return { depths: requests.map((q) => contextDepth(q.message.usage)), compacted, model: requests.at(-1)?.message.model ?? null };
 }
 
-function resetFor(file, { agentId, stage, figures } = {}) {
+function resetFor(file, { agentId, stage, figures, cwd } = {}) {
   const { depths, compacted, model } = transcriptDepths(file);
   if (!depths.length) throw new Error(`no usage record in ${basename(file)} — nothing to measure`);
   const r = measured(depths.at(-1), model);
-  const f = figures ?? fallbackFigures({ role: agentId ? "subagent" : "session", stage, model });
+  const f = figures ?? (agentId
+    ? fallbackFigures({ role: "subagent", stage, model })
+    : sessionFigures(readRepoRows(cwd), { stage, model }));
   const reset = resetAnswer({ depths, restartDepth: f.restartDepth ?? depths[0], resetCost: f.resetCost,
     resetCostSource: f.resetCostSource, model, window: r.window });
   return { ...r, depths, compacted, reset };
 }
 
 export function resolveReset(env, cwd, { agentId, stage, figures } = {}) {
-  return resetFor(resolveTranscript(env, cwd, { agentId }), { agentId, stage, figures });
+  return resetFor(resolveTranscript(env, cwd, { agentId }), { agentId, stage, figures, cwd });
 }
 
 // The stage being measured, when no --stage names it: the cycle's recorded stage, else `other`.
@@ -399,7 +402,7 @@ function main(argv) {
     if (file) {
       // eachRecord reads a missing file as an empty one, which would misreport a typo'd path.
       if (!existsSync(file)) throw new Error(`transcript not found: ${file}`);
-      r = resetFor(file, { agentId, stage });
+      r = resetFor(file, { agentId, stage, cwd: process.cwd() });
     } else {
       r = resolveReset(process.env, process.cwd(), { agentId, stage });
     }
