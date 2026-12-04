@@ -1,5 +1,5 @@
 // The shared core of the execution stage's task scripts (references/ledger.md § Task scripts):
-// keyed, locked ledger appends, once-only run-record rows, the session's depth band, and the CLI
+// keyed, locked ledger appends, once-only run-record rows, the session's depth reading, and the CLI
 // contract every task script prints through. Idempotency is by key, never by ordering: a line or
 // row that already exists is not appended again, so a crash re-run is harmless while the next
 // round or retry — a new key — still appends.
@@ -10,7 +10,7 @@ import { withFileLock } from "./file-lock.mjs";
 import { now } from "./stamp.mjs";
 import { parseFlags, requireCount } from "./cli-flags.mjs";
 import { recordPath, subSchemaFor, validate, validateCulprit, writeLine } from "./run-record.mjs";
-import { resolveDepth } from "./depth-probe.mjs";
+import { resolveReset } from "./depth-probe.mjs";
 import { fieldValue, gateCommand, taskBlocks, taskFileMap } from "./task-files.mjs";
 
 const SCHEMA_PATH = new URL("../tests/fixtures/run-record.schema.json", import.meta.url);
@@ -135,6 +135,17 @@ export function retryCount(ledgerPath, task, match) {
   return ledgerEntries(ledgerPath).filter((e) => e.task === task && hit(e.outcome)).length;
 }
 
+// The word a context reset's ledger outcome opens with, on its re-dispatch line and on its report line.
+export const RESET_OUTCOME = "reset";
+// Reset re-dispatches allowed per task per round.
+export const RESET_CAP = 2;
+
+// Only dispatch lines count: counting the reset's report line too would count each reset twice.
+export function resetCount(ledgerPath, task, round) {
+  return ledgerEntries(ledgerPath).filter((e) => e.task === task && (e.event === "dispatched" || e.event === "review-round")
+    && e.key && Number(e.key.split("/")[2]) === round && e.outcome.startsWith(RESET_OUTCOME)).length;
+}
+
 // The newest keyed line of a task for one event, with its round and retry read back out of the key.
 export function latestKeyed(ledgerPath, task, event, { round } = {}) {
   const keyed = ledgerEntries(ledgerPath)
@@ -188,11 +199,14 @@ export function appendRunRecordOnce({ toplevel, run, kind, fields, matchKeys }) 
   });
 }
 
-export function depthBandNow(env = process.env, cwd = process.cwd()) {
+// Priced as execution: task scripts and wave-setup run only inside execution waves, and a reset between
+// waves lands back in execution.
+export function depthReading(env = process.env, cwd = process.cwd()) {
   try {
-    return resolveDepth(env, cwd, {})?.band ?? "unknown";
-  } catch {
-    return "unknown";
+    const r = resolveReset(env, cwd, { stage: "execution" });
+    return { band: r.band, tokens: r.depth, reset: r.reset };
+  } catch (err) {
+    return { band: "unknown", tokens: null, reset: { action: "unknown", rule: "unknown" }, reason: err.message };
   }
 }
 
@@ -255,5 +269,6 @@ export function runTaskScript(name, body) {
       result = { ok: false, action: usage ? "usage-error" : "environment-error", error: `${name}: ${err.message}`, appended: [] };
     }
   }
-  process.stdout.write(JSON.stringify({ ...result, depthBand: depthBandNow() }) + "\n");
+  const depth = depthReading();
+  process.stdout.write(JSON.stringify({ ...result, depthBand: depth.band, depthReset: { action: depth.reset.action, rule: depth.reset.rule } }) + "\n");
 }

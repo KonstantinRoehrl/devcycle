@@ -23,7 +23,7 @@ import { escalationPlanHash, escalationTarget, implementerSignals, loadPolicy, p
 import { loadTable, rank } from "./model-pool.mjs";
 import { TEST_FILE_SUFFIXES, fieldValue, gateCommand, parseDispatchMap, taskBlocks, taskDependencies, taskFileMap } from "./task-files.mjs";
 import {
-  isNoVerdict, ledgerPlan, nextReviewRound, noVerdictReason, parseLedgerLine, planDependencyLine, retryCount, runTaskScript, taskFlags, workTreeRoot, UsageError,
+  depthReading, isNoVerdict, ledgerPlan, nextReviewRound, noVerdictReason, parseLedgerLine, planDependencyLine, retryCount, runTaskScript, taskFlags, workTreeRoot, UsageError,
 } from "./task-ledger.mjs";
 import { ledgerSlotState } from "./ledger-slot.mjs";
 import { pendingReviewLoop, reviewLoopId } from "./review-loop.mjs";
@@ -48,6 +48,9 @@ const IMPLEMENTER_NEXT = new Set(["dispatch-implementer", "redispatch-implemente
 // The stops continue's own gates compute and answer on the very call that reads the driver's result,
 // so a driver that stopped on one needs no question of its own.
 const SETTLED_REASONS = new Set(["knob-drift", "foreign-state", "resume-check", "branch", "depth-at-start", "no-driver", "not-opted-in"]);
+// A driven start stops on the ceiling or on the fallback band, never on a cost reset.
+const STARTS_TOO_DEEP = new Set(["reset", "reset-at-boundary"]);
+const startsTooDeep = (reset) => STARTS_TOO_DEEP.has(reset.action) && reset.rule !== "cost";
 const NO_WALK = { wave: null, tasks: [], dispatchable: [], entryLines: [] };
 const DRIVER_STARTS = new Set(["start", "gate", "ask"]);
 
@@ -115,15 +118,6 @@ function testCommand(block, files) {
     for (const [, span] of line.matchAll(/`([^`]+)`/g))
       if (/\s/.test(span.trim()) && tests.some((t) => span.includes(t))) command = span.trim();
   return command;
-}
-
-function depthNow(env, cwd) {
-  try {
-    const r = resolveDepth(env, cwd, {});
-    return { band: r.band, tokens: r.depth };
-  } catch (err) {
-    return { band: "unknown", tokens: null, reason: err.message };
-  }
 }
 
 function branchVerdict(root, recordedRaw) {
@@ -352,7 +346,7 @@ function readSetup(opts) {
   const driver = classifyDrive({ statePath: abs });
   // Beside a running driver nothing is acted on, so nothing is judged: not even the depth.
   const attach = !drive && driver.running;
-  const depth = attach ? null : depthNow(env, cwd);
+  const depth = attach ? null : depthReading(env, cwd);
   const result = {
     ok: true, action: "resume", state, knobDrift: [], branch: null, depth, wave: null, tasks: [], dispatchable: [],
     pendingDecision: null, drive: driveStatus(root, abs, stateText, lines, knobsLine), entryLines: [], appended: [], depthBand: depth?.band ?? null,
@@ -446,7 +440,8 @@ function readSetup(opts) {
   if (result.knobDrift.length && !state.knobsDeclined) return stop("knob-drift", result.knobDrift.join("; "));
   if (result.branch.verdict !== "ok")
     return stop("branch", `recorded ${result.branch.recorded ?? "none"}, current ${result.branch.current ?? "unknown"}: ${result.branch.verdict}${result.branch.worktree ? ` (checked out in ${result.branch.worktree})` : ""}`);
-  if (depth.band === "over-budget" || depth.band === "hard-stop") return stop("depth-at-start", `the session starts at ${depth.tokens} tokens (${depth.band})`);
+  if (startsTooDeep(depth.reset))
+    return stop("depth-at-start", `the session starts at ${depth.tokens} tokens (${depth.reset.action} by the ${depth.reset.rule} rule, band ${depth.band})`);
   const sweep = result.tasks.find((t) => t.position === "sweep-decision");
   if (sweep) return stop("sweep-fallback", `task ${sweep.task}: sweep-decision`, sweep.task);
   const waiting = result.tasks.find((t) => t.next === "needs-user");

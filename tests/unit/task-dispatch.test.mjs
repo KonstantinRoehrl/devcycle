@@ -46,7 +46,7 @@ test("an implementer dispatch writes the brief, its start time and the dispatche
   assert.equal(r.status, 0, r.stderr);
   assert.deepEqual(r.out, {
     ok: true, appended: ["5/dispatched/0/0"], action: "dispatch", task: "5", role: "implementer", round: 0, retry: 0,
-    briefPath: ".devcycle/briefs/5-implementer.md", lessons: null, depthBand: "unknown",
+    briefPath: ".devcycle/briefs/5-implementer.md", lessons: null, depthBand: "unknown", depthReset: { action: "unknown", rule: "unknown" },
     model: null, dispatchModel: null, effort: "inherit", modelOutcome: "model session (ceiling: unknown unranked)",
   });
   assert.equal(readFileSync(join(repo, ".devcycle/briefs/5-implementer.md"), "utf8"), "# Brief for task 5\n");
