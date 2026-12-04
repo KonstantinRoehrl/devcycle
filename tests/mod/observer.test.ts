@@ -1,10 +1,11 @@
 import { test, expect } from 'claude-code/testing';
+import { costUSD } from '../../scripts/pricing.mjs';
 import { HAIKU, RUN, appended, complete, engine, mainCall, session, spawn, step, usage } from './harness.ts';
 
 const RECORD = {
   agentId: 'a1', agentType: 'devcycle:implementer', requestedModel: 'haiku', resolvedModel: HAIKU, parentAgentId: null,
   background: false, fork: false, steps: 2, peakDepth: 32_000, window: 200_000, windowAssumed: false, windowSource: 'pricing', peakBand: 'over-budget',
-  toolResultChars: 42, warned: 0, refused: 0, reason: 'answer', isAborted: false,
+  toolResultChars: 42, warned: 0, refused: 0, endRule: null, costBeforeFirstEdit: null, reason: 'answer', isAborted: false,
 };
 
 test('spawn, steps and complete start one agent-trace flush through the sink without waiting on it', async ($, on) => {
@@ -29,7 +30,7 @@ test('a listed agent first seen at its first step (its spawn lost to a reload) i
   expect(appended(seen).map((e) => e.record)).toEqual([{
     agentId: 'b2', agentType: null, requestedModel: null, resolvedModel: null, parentAgentId: null, background: false,
     fork: false, steps: 1, peakDepth: 20_000, window: 200_000, windowAssumed: false, windowSource: 'pricing', peakBand: 'ok', toolResultChars: 0,
-    warned: 0, refused: 0, reason: 'answer', isAborted: false,
+    warned: 0, refused: 0, endRule: null, costBeforeFirstEdit: null, reason: 'answer', isAborted: false,
   }]);
 });
 
@@ -152,4 +153,22 @@ test('a loop with no spawn on record asks the agent list once for both whether i
   expect(asked.listCalls).toBe(1);
   expect(windowRuns(seen)).toEqual([{ run: RUN, session: 'session-a', cwd: '/repo/src', agentId: 'b1', window: 125_000 }]);
   expect(appended(seen)[0].record.window).toBe(125_000);
+});
+
+test('costBeforeFirstEdit prices the steps up to the first Edit or Write; an agent that never edits records null', async ($, on) => {
+  const seen = session(on);
+  engine(on, { usage: () => usage(10_000) });
+  await $.turn.start({ text: 'go', turnId: 'm1' });
+  await spawn($);
+  await step($, 'a1', 0);
+  await step($, 'a1', 1);
+  await $.tool.call({ tool: 'Edit', file_path: '/repo/b.md', old_string: 'c', new_string: 'd', agentId: 'a1' });
+  await step($, 'a1', 2);
+  await complete($, 'a1');
+  await spawn($, { description: 'a2' });
+  await step($, 'a2', 0);
+  await complete($, 'a2');
+  const [first, second] = appended(seen).map((e) => e.record);
+  expect([first.agentId, first.costBeforeFirstEdit, second.agentId, second.costBeforeFirstEdit])
+    .toEqual(['a1', 2 * costUSD(usage(10_000), HAIKU), 'a2', null]);
 });

@@ -1,10 +1,11 @@
 // devcycle's hooks module, loaded in-process from hooks/hooks.json's `modules`. In a session that
 // joined the active devcycle run it observes each subagent and writes one agent-trace run-record row
 // per finished subagent turn, under the agentId hooks/dispatch-sensor.mjs keys its agent-depth row by;
-// it bounds a subagent's context by the subagentBudget tier, and shows the coordinator's stage budget
-// on the status line. In any session it raises the terminal notifications scripts/handoff-mark.mjs
-// prints and, in an interactive one, draws the execution driver's progress band above the prompt. The
-// engine's own forks (compaction, memory) are neither traced nor bounded.
+// it bounds a subagent's context by the subagentBudget tier, asking scripts/reset-rule.mjs when a fresh
+// agent would be cheaper, and shows the coordinator's stage budget on the status line. In any session it
+// raises the terminal notifications scripts/handoff-mark.mjs prints and, in an interactive one, draws
+// the execution driver's progress band above the prompt. The engine's own forks (compaction, memory)
+// are neither traced nor bounded.
 // It runs without Node — nothing it imports may import a node: module, call require or import
 // dynamically — so the state file's run, the joined-run check, the run-record write and the reported
 // window's file go through hooks/mod-sink.mjs, which it spawns. Settings hooks sit beneath it in one chain, so every hook that
@@ -12,7 +13,9 @@
 // when it fails. Claude Code's loader refuses the module unless `$` reaches only functions declared
 // at the top of this file and each event is registered once, so every helper below takes the
 // per-load state, `st`, as an argument, and one tool.call hook serves every behaviour.
-import { HARD_STOP, OVER_BUDGET, STAGE_FILES_READ, STAGE_TOOL_CALLS, budgetBand, contextDepth, resolveWindow, wholePercent } from "../scripts/depth-bands.mjs";
+import { CEILING, HARD_STOP, OVER_BUDGET, STAGE_FILES_READ, STAGE_TOOL_CALLS, budgetBand, canonicalModelId, contextDepth, resolveWindow, wholePercent } from "../scripts/depth-bands.mjs";
+import { costUSD } from "../scripts/pricing.mjs";
+import { FIGURES_FILE, fallbackFigures, resetAnswer, scaleResetCost } from "../scripts/reset-rule.mjs";
 import { activeRun } from "./lib/run-scope.mjs";
 import { cells, fitRow, joinDot, tierParts, width } from "./lib/row-format.mjs";
 
@@ -27,17 +30,29 @@ const MAX_WALK = 64;
 // through Node, which this module cannot import, so the path is restated here.
 const PROGRESS_REL = ".devcycle/drive-progress.json";
 const INERT = Object.freeze({ active: false, stateFile: null });
-// The limiter's tiers, the reads `enforce` refuses at the hard stop (never Write, Edit or Bash), and
-// how often the over-budget note repeats after its first crossing.
+// The limiter's tiers, the reads `enforce` refuses (never Write, Edit or Bash), how often a note repeats
+// after its first, and the calls that end an agent's start-up for its cost-before-first-edit figure.
 const TIERS = ["off", "warn", "enforce"];
 const BOUNDED_READS = new Set(["Read", "Grep", "Glob", "WebFetch", "WebSearch"]);
+const EDITS = new Set(["Edit", "Write"]);
 const NOTE_EVERY = 5;
 const HARD_STOP_DENY =
   `devcycle budget: hard stop at ${wholePercent(HARD_STOP)}% of the context window. Do not read further; ` +
   "return what you have and name what you did not explore.";
-const budgetNote = (fraction) =>
-  `devcycle budget: this subagent is at ≈${wholePercent(fraction)}% of its context window (over budget at ` +
-  `${wholePercent(OVER_BUDGET)}%, hard stop at ${wholePercent(HARD_STOP)}%). Finish with what you have; name what you did not explore.`;
+const CEILING_DENY =
+  `devcycle budget: this subagent reached the ${wholePercent(CEILING)}% ceiling of its context window. Do not read further; ` +
+  "write your continuation file and the report you owe with status `reset`, then hand back.";
+const budgetNote = (fraction, reason) =>
+  `devcycle budget: this subagent is at ≈${wholePercent(fraction)}% of its context window, and its reset cost cannot be priced (${reason}), ` +
+  `so the fallback bands apply: over budget at ${wholePercent(OVER_BUDGET)}%, hard stop at ${wholePercent(HARD_STOP)}%. Finish with what you have; name what you did not explore.`;
+const RESET_WHY = {
+  cost: "carrying this context now costs more than a fresh agent would",
+  ceiling: `it reached the ${wholePercent(CEILING)}% ceiling of its context window`,
+};
+const resetNote = (rule) =>
+  `devcycle budget: hand this work to a fresh agent — ${RESET_WHY[rule]}. Finish the current step; write what is done, ` +
+  "what is left and the files you touched to the continuation file your brief names, then write the report you owe with status " +
+  "`reset` naming that file, and hand back. If your brief names no continuation file, put those three in that report.";
 
 function atLeast(base, version) {
   const parts = String(base ?? "").match(/^(\d+)\.(\d+)\.(\d+)/)?.slice(1).map(Number);
@@ -56,7 +71,7 @@ const appendsSessionRow = (e) => e.tool === "Bash" && typeof e.command === "stri
 
 // A subagent's per-turn counters. Its identity survives a reset, because a continued agent
 // (SendMessage, a resume) keeps its agentId.
-const turnCounters = () => ({ steps: 0, peakDepth: 0, lastDepth: null, model: null, toolResultChars: 0, warned: 0, refused: 0, overResults: 0 });
+const turnCounters = () => ({ steps: 0, peakDepth: 0, lastDepth: null, model: null, toolResultChars: 0, warned: 0, refused: 0, overResults: 0, depths: [], edited: false, costBeforeFirstEdit: 0, endRule: null });
 
 // Everything one load of the module knows. `joinedKey` is "<session id> <run id>" once the sink
 // answered joined; a negative answer is never cached. `scope` is the promise active() answers from.
@@ -71,6 +86,26 @@ function newState(options) {
 }
 
 const versionOf = (st, $) => (st.version ??= $.session.version().then((v) => v?.base ?? null, () => null));
+
+// The implementer reset cost scripts/reset-figures.mjs writes beside the state file, read on every scope
+// resolution; a missing, unreadable or malformed file is none.
+async function readFigures($, stateFile) {
+  try {
+    const k = JSON.parse(await $.fs.read(`${stateFile.slice(0, -STATE_REL.length)}${FIGURES_FILE}`))?.implementer;
+    return typeof k?.resetCost === "number" && typeof k.model === "string" ? k : null;
+  } catch {
+    return null;
+  }
+}
+
+// An implementer's K from the file, scaled to the model it runs on; every other agent, or no usable file,
+// takes the labelled fallback figure.
+function agentResetCost(figures, a) {
+  const scaled = a.agentType === "devcycle:implementer" && figures ? scaleResetCost(figures.resetCost, figures.model, a.model) : null;
+  if (scaled !== null) return { resetCost: scaled, resetCostSource: figures.resetCostSource === "measured" ? "measured" : "fallback" };
+  const { resetCost, resetCostSource } = fallbackFigures({ role: "subagent", model: a.model });
+  return { resetCost, resetCostSource };
+}
 
 async function resolveScope(st, $) {
   st.notNested ??= $.env.get("DEVCYCLE_NESTED_RUN").then((v) => !v, () => false);
@@ -99,7 +134,7 @@ async function resolveScope(st, $) {
     if (answer.exitCode !== 0 || answer.stdout.trim() !== "joined") return { active: false, stateFile, mtimeMs };
     st.joinedKey = key;
   }
-  return { active: true, stateFile, mtimeMs, run: run.run, stage: run.stage, sessionId, cwd };
+  return { active: true, stateFile, mtimeMs, run: run.run, stage: run.stage, sessionId, cwd, figures: await readFigures($, stateFile) };
 }
 
 function current(st, $) {
@@ -198,36 +233,51 @@ async function mainLoopToolCall(st, $, e, next) {
   return result;
 }
 
-// Where a bounded subagent stands, or null: untracked, a fork (it inherits its parent's context, so
-// it would meet the hard stop on its first step) or a teammate (a session of its own), no measured
-// step yet, or a window neither Claude Code nor a model table knows. An assumed window counts.
-function standing(st, agentId) {
+// Where a bounded subagent stands, or null: untracked, a fork (it inherits its parent's context, so it
+// would meet the ceiling on its first step) or a teammate (a session of its own), no measured step yet, a
+// window neither Claude Code nor a model table knows, or a run no longer active. An assumed window counts.
+async function standing(st, $, agentId) {
   const a = st.agents.get(agentId);
   if (!a?.tracked || a.fork || a.isTeammate || a.lastDepth === null) return null;
   const w = resolveWindow({ platformWindow: a.platformWindow, model: a.model });
-  return w ? { a, band: budgetBand(a.lastDepth, w.window), fraction: a.lastDepth / w.window } : null;
+  if (!w) return null;
+  const seen = await current(st, $);
+  if (!seen.active) return null;
+  const { resetCost, resetCostSource } = agentResetCost(seen.figures, a);
+  const answer = resetAnswer({ depths: a.depths, restartDepth: a.depths[0], resetCost, resetCostSource, model: a.model, window: w.window });
+  return { a, answer, fraction: a.lastDepth / w.window };
 }
 
-// The observer's character count and the limiter: past the over-budget band a bounded subagent's
-// result carries the note on the first crossing and every NOTE_EVERY-th result after it; under
-// enforce a bounded read at the hard stop is refused before it runs. A refused call carries no
+// A reset by cost or by the ceiling asks for a hand-over to a fresh agent; a fallback past the over-budget
+// band asks the agent to finish with what it has; anything else attaches nothing.
+function noteFor({ answer, fraction }) {
+  if (answer.rule === "fallback") return answer.action === "reset" || answer.action === "reset-at-boundary" ? budgetNote(fraction, answer.reason) : null;
+  return answer.action === "reset" ? resetNote(answer.rule) : null;
+}
+
+// The observer's character count, the first-edit mark and the limiter: a noted agent's result carries the
+// note on the first noted result and every NOTE_EVERY-th after it; under enforce a bounded read is refused
+// before it runs at the ceiling, or at the hard-stop band when the rule fell back. A refused call carries no
 // result to attach a note to.
 async function subagentToolCall(st, $, e, next) {
-  const at = st.tier === "off" ? null : standing(st, e.agentId);
-  const bounded = at !== null && at.band !== "ok" && (await active(st, $));
-  if (bounded && st.tier === "enforce" && at.band === "hard-stop" && BOUNDED_READS.has(e.tool)) {
+  const known = st.agents.get(e.agentId);
+  if (known?.tracked && EDITS.has(e.tool)) known.edited = true;
+  const at = st.tier === "off" ? null : await standing(st, $, e.agentId);
+  const note = at ? noteFor(at) : null;
+  if (note) at.a.endRule = at.answer.rule;
+  if (note && st.tier === "enforce" && at.answer.action === "reset" && at.answer.rule !== "cost" && BOUNDED_READS.has(e.tool)) {
     at.a.refused += 1;
-    return { deny: HARD_STOP_DENY };
+    return { deny: at.answer.rule === "ceiling" ? CEILING_DENY : HARD_STOP_DENY };
   }
   const result = await next(e);
   const a = st.agents.get(e.agentId);
   // A character count of the result text, named as such: not tokens.
   if (a?.tracked) a.toolResultChars += result.text?.length ?? 0;
-  if (!bounded || result.deny !== undefined) return result;
+  if (!note || result.deny !== undefined) return result;
   at.a.overResults += 1;
   if ((at.a.overResults - 1) % NOTE_EVERY !== 0) return result;
   at.a.warned += 1;
-  return { ...result, context: [...(result.context ?? []), budgetNote(at.fraction)] };
+  return { ...result, context: [...(result.context ?? []), note] };
 }
 
 // This agent's row in `$.agent.list()`, or undefined.
@@ -273,7 +323,8 @@ function flush($, seen, agentId, a, e) {
     window: w?.window ?? null, windowAssumed: w?.windowSource === "assumed", windowSource: w?.windowSource ?? null,
     // With no measured step peakDepth 0 means unknown, not shallow.
     peakBand: w && a.steps > 0 ? budgetBand(a.peakDepth, w.window) : null,
-    toolResultChars: a.toolResultChars, warned: a.warned, refused: a.refused, reason: e.reason, isAborted: e.isAborted === true,
+    toolResultChars: a.toolResultChars, warned: a.warned, refused: a.refused,
+    endRule: a.endRule, costBeforeFirstEdit: a.edited ? a.costBeforeFirstEdit : null, reason: e.reason, isAborted: e.isAborted === true,
   };
   // A lost flush is not retried; doctor's mod-inactive and COLLECTION GAP checks surface it.
   toSink($, seen, "append", { record });
@@ -588,6 +639,11 @@ export function register(on, options) {
           a.lastDepth = depth;
           a.peakDepth = Math.max(a.peakDepth, depth);
           a.model = result.usage.model ?? e.model;
+          a.depths.push(depth);
+          if (!a.edited && a.costBeforeFirstEdit !== null) {
+            const usd = costUSD(result.usage, canonicalModelId(a.model));
+            a.costBeforeFirstEdit = usd === null ? null : a.costBeforeFirstEdit + usd;
+          }
           if (!a.windowAsked) await learnWindow(st, $, e.agentId, a, loop.listed);
         }
       }

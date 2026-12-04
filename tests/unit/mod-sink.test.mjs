@@ -16,7 +16,8 @@ const RECORD = {
   agentId: "a3382414bf84c15db", agentType: "devcycle:implementer", requestedModel: null, resolvedModel: "claude-haiku-4-5-20251001",
   parentAgentId: null, background: false, fork: false, steps: 3, peakDepth: 32000, window: 200000, windowAssumed: false,
   windowSource: "pricing",
-  peakBand: "over-budget", toolResultChars: 4096, warned: 1, refused: 0, reason: "answer", isAborted: false,
+  peakBand: "over-budget", toolResultChars: 4096, warned: 1, refused: 0, endRule: "cost", costBeforeFirstEdit: 0.12,
+  reason: "answer", isAborted: false,
 };
 
 function fixture({ stage = "execution", run = RUN, sessions = [SESSION] } = {}) {
@@ -124,4 +125,12 @@ test("the sink admits the window sources depth-bands.mjs owns and keeps no list 
   const fx = fixture();
   for (const windowSource of WINDOW_SOURCES) sink(fx, ["append"], envelope(fx, { record: { ...RECORD, windowSource } }));
   assert.deepEqual(rows(fx).map((r) => r.windowSource), [...WINDOW_SOURCES]);
+});
+
+test("append passes endRule and costBeforeFirstEdit through, and anything outside them as null", () => {
+  const fx = fixture();
+  const r = sink(fx, ["append"], envelope(fx, { record: { ...RECORD, endRule: "bogus", costBeforeFirstEdit: -1 } }));
+  assert.equal(r.status, 0);
+  const [row] = rows(fx);
+  assert.deepEqual([row.endRule, row.costBeforeFirstEdit], [null, null]);
 });
