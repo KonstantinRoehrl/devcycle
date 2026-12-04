@@ -5,6 +5,21 @@ reversal have somewhere to point. Newest first. Each entry: the decision, why, a
 supersedes. Historical documents (the dry-run report, platform notes, the founding spec)
 are evidence of their moment — they get a forward pointer here, never a rewrite.
 
+## 2026-12-04 — routing rules must pass a reliability bar frozen before any rule is fitted (#533)
+
+**Decision:** a pre-dispatch fact may move a task off the escalation ladder's first rung, or list it for approval above the session's model, only as a rule in `references/model-policy.json`'s `qualifiedRules` that cites an evaluation passing this bar. The measure and the threshold are fixed here, before any rule is evaluated:
+
+- **Measure:** the F2 rate of flagged minus unflagged fast-tier tasks (F2: round-1 blocking findings, or a conformance fail, green-gate red included), Mantel-Haenszel stratified within cycle (primary) and by repo × month (secondary), with 95% intervals from a cycle bootstrap (2000 resamples, seed 533); F1 (round-1 blocking findings) and F3 (F2, or a blocked or rejected dispatch, more than one round, or never committed) alongside; compared with random escalation at the same flagged share.
+- **Effect clauses:** a Mantel-Haenszel risk ratio of at least 2 whose interval's lower bound is above 1.5, with at most 20% of fast-tier tasks flagged.
+- **Sample clause (held-out only):** at least 200 flagged and 200 unflagged fast-tier tasks from cycles started after the rule was committed, with at least 30 flagged failures.
+- **A start rule** (rung 3 from the first attempt) must meet the effect clauses and the sample clause.
+- **An above-session rule** must also show, from a randomised comparison, that the stronger class removes more failure than its price premium divided by the retry cost. Randomised assignment is a non-goal of #533, so no rule can meet this clause today and the above-session list stays empty until a later decision provides that evidence.
+- **The empty rule set** is judged by its own clause, not by the bar: it flags nothing, so its only claim is that no pre-dispatch fact moves a task off rung 1 or above the session.
+
+The labelled data is `tests/fixtures/routing-tasks.csv`: 1463 first-round implementer tasks from devcycle's history, anonymised to ordinals. Every row was looked at during the audit, so it is fit-only: it can show that a rule fails the effect clauses, never that it meets the sample clause. The held-out judgement needs cycles started after this entry; #533 does not wait for it.
+
+**Why:** the audit (`docs/audits/2026-12-04-model-routing-signals.md`) found no source or measurement behind the more-than-5-files, any-dependency and 400-line thresholds, and on 1463 labelled tasks neither main signal predicted that a stronger class helps. A rule chosen after looking at the data would pass any bar set afterwards, so the bar is set first.
+
 ## 2026-12-04 — the plugin ships no bin/ folder: plugin scripts are named by their own root (#280)
 
 **Decision:** `bin/devcycle-root` and the `"$(devcycle-root)/…"` spelling are gone. Agent definitions
