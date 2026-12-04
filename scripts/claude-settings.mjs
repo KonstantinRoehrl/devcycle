@@ -3,6 +3,7 @@
 import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { cmpSemver, SEMVER_RE } from "./semver.mjs";
 
 // The model effort levels of the model configuration page, https://code.claude.com/docs/en/model-config.md
 // verified against Claude Code 2.1.334 on 2026-12-02
@@ -10,6 +11,16 @@ export const EFFORT_LEVELS = ["low", "medium", "high", "xhigh", "max"];
 // Claude Code's settings schema takes only these four: a "max" in a file is dropped as if unset, while
 // --effort and CLAUDE_EFFORT (the active turn's effort) can carry it.
 const SETTINGS_EFFORT_LEVELS = EFFORT_LEVELS.filter((level) => level !== "max");
+
+// The oldest probed release whose Agent tool takes a per-invocation effort, which it also withholds while
+// CLAUDE_CODE_EFFORT_LEVEL is set: row `agent-effort-parameter` of references/platform-sources.md § Facts.
+// verified against Claude Code 2.1.336 on 2026-12-04
+export const PER_DISPATCH_EFFORT_SINCE = "2.1.332";
+
+export function perDispatchEffort({ env = process.env, version }) {
+  const reachable = !env.CLAUDE_CODE_EFFORT_LEVEL && SEMVER_RE.test(version) && cmpSemver(version, PER_DISPATCH_EFFORT_SINCE) >= 0;
+  return { reachable, why: reachable ? null : "effort not reachable" };
+}
 
 export function claudeConfigHome(env = process.env) {
   return env.CLAUDE_CONFIG_DIR || join(homedir(), ".claude");
