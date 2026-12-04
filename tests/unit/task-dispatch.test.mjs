@@ -467,6 +467,7 @@ test("an extra attempt line moves neither the prefix retry caps, the no-verdict 
 
 const OPUS = "claude-opus-5-5";
 const SONNET = "claude-sonnet-5-5";
+const HAIKU = "claude-haiku-5-5";
 // A plan whose task 5 lists `files` and declares `deps`, named by the ledger's preamble.
 function routedRepo({ files = ["src/a.mjs"], deps = "none (completely independent)", state = null } = {}) {
   const repo = repoWithLedger();
@@ -503,13 +504,20 @@ test("a reviewer dispatch records the policy's review outcome", () => {
   assert.equal(outcomeOf(ledgerLines(repo)[0]), r.out.modelOutcome);
 });
 
+// A dispatch from a session the live driver started, the only one that reads the row's model=.
+const drivenDispatch = (repo, args) => withDriveLock(repo, () => dispatch(repo, args, undefined, { DEVCYCLE_DRIVE_TOKEN: TOKEN }));
+
 test("a driven dispatch resolves under the drive row's model", () => {
   const state = ["# devcycle state", "- stage: branch-review", `- run: ${RUN}`,
     `- drive: auto model=${OPUS} opted=2026-11-26T09:00:00Z via=answer`].join("\n") + "\n";
   const repo = routedRepo({ files: ["1", "2", "3", "4", "5", "6"].map((n) => `src/${n}.mjs`), state });
-  const r = dispatch(repo, [...implementer, "--orchestrator", SONNET]);
+  const r = drivenDispatch(repo, [...implementer, "--orchestrator", HAIKU]);
   assert.equal(r.status, 0, r.stderr);
   assert.deepEqual([r.out.model, r.out.dispatchModel, r.out.modelOutcome], [SONNET, "sonnet", `model fast:${SONNET} (rung 1)`]);
+  const leftover = dispatch(repo, [...implementer, "--orchestrator", HAIKU]);
+  assert.equal(leftover.status, 0, leftover.stderr);
+  assert.deepEqual([leftover.out.model, leftover.out.modelOutcome], [HAIKU, `model fast:${HAIKU} (rung 1)`],
+    "with no live driver the row is a leftover, and --orchestrator sets the ceiling");
 });
 
 // A driven Sonnet session whose drive row ends in token(hash), the hash being the plan's own.
@@ -522,14 +530,14 @@ function approvedRepo({ files = ["src/a.mjs"], token }) {
 }
 const SIX = ["1", "2", "3", "4", "5", "6"].map((n) => `src/${n}.mjs`);
 test("--model may name the approved family for an approved task, and is refused above it or above the session's model otherwise", () => {
-  const approved = approvedRepo({ files: SIX, token: (h) => `escalate=opus:5@${h}` });
-  const pinned = dispatch(approved, [...implementer, "--model", OPUS]);
+  const approved = approvedRepo({ files: SIX, token: (h) => `escalate=opus:5@${h}~sonnet` });
+  const pinned = drivenDispatch(approved, [...implementer, "--model", OPUS]);
   assert.equal(pinned.status, 0, pinned.stderr);
   assert.deepEqual([pinned.out.model, pinned.out.modelOutcome], [SONNET, `model ${SONNET} (pinned, clamped from ${OPUS}, rung 1)`]);
-  const higher = dispatch(approvedRepo({ files: SIX, token: (h) => `escalate=opus:5@${h}` }), [...implementer, "--model", "claude-fable-5-2"]);
+  const higher = drivenDispatch(approvedRepo({ files: SIX, token: (h) => `escalate=opus:5@${h}~sonnet` }), [...implementer, "--model", "claude-fable-5-2"]);
   assert.equal(higher.status, 3);
   assert.match(higher.out.error, /--model claude-fable-5-2 is above claude-opus-5-5, the model task 5 may escalate to/);
-  const other = dispatch(approvedRepo({ files: SIX, token: (h) => `escalate=opus:3@${h}` }), [...implementer, "--model", OPUS]);
+  const other = drivenDispatch(approvedRepo({ files: SIX, token: (h) => `escalate=opus:3@${h}~sonnet` }), [...implementer, "--model", OPUS]);
   assert.equal(other.status, 3);
   assert.match(other.out.error, /--model claude-opus-5-5 is above this cycle's ceiling claude-sonnet-5-5/);
 });

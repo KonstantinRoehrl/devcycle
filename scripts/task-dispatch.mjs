@@ -213,9 +213,10 @@ function planHashOf(stateText, statePath) {
 }
 
 // The model a dispatch runs on, resolved through the policy. The ceiling is the state file's drive row
-// (a driven run's recorded model), else --orchestrator, else the running session's transcript; a
-// `requested` model above it is refused, and one at or below it is the policy's pin. An `escalate=` token
-// on the drive row lifts a listed task's escalations to its approved family, and notes an unlisted task's capped one.
+// (a driven run's recorded model, read only by a session holding the live driver's token), else
+// --orchestrator, else the running session's transcript; a `requested` model above it is refused, and one
+// at or below it is the policy's pin. An `escalate=` token on that row lifts a listed task's escalations to
+// its approved family, and notes an unlisted task's capped one.
 export function routeDispatch({ role, root, ledger, task, orchestrator, stepsUnspecified = false, requested, env = process.env, cwd = process.cwd() }) {
   const statePath = join(dirname(resolve(cwd, ledger)), "state.md");
   const stateText = existsSync(statePath) ? readFileSync(statePath, "utf8") : "";
@@ -223,7 +224,8 @@ export function routeDispatch({ role, root, ledger, task, orchestrator, stepsUns
   const token = parseEscalateToken(driveRow);
   const planHash = token ? planHashOf(stateText, statePath) : null;
   const { ceiling, driven, escalation } = ceilingFrom({
-    driveRow, orchestrator, transcriptModel: () => resolveDepth(env, cwd, {}).model, task, planHash,
+    driveRow, callerDriven: holdsDriveToken(dirname(dirname(statePath)), statePath, env.DEVCYCLE_DRIVE_TOKEN),
+    orchestrator, transcriptModel: () => resolveDepth(env, cwd, {}).model, task, planHash,
   });
   const policyRole = POLICY_ROLES[role];
   const files = [...(taskFiles(ledger, task) ?? [])];

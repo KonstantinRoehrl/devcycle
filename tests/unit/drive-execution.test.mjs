@@ -1772,9 +1772,10 @@ test("the start line names the tasks the user approved for a stronger model, and
   const row = (token) => `${opusRow} ${token}`;
   const hash = escalationPlanHash(PLAN);
   const cases = [
-    [`escalate=fable:1,2@${hash}`, /\(ceiling claude-opus-5-5, fable approved for tasks 1, 2\), effort /],
-    [`escalate=none@${hash}`, /\(ceiling claude-opus-5-5, no escalation approved\), effort /],
-    ["escalate=fable:1,2@ffffffffffff", /\(ceiling claude-opus-5-5\), effort /],
+    [`escalate=fable:1,2@${hash}~opus`, /\(ceiling claude-opus-5-5, fable approved for tasks 1, 2\), effort /],
+    [`escalate=none@${hash}~opus`, /\(ceiling claude-opus-5-5, no escalation approved\), effort /],
+    ["escalate=fable:1,2@ffffffffffff~opus", /\(ceiling claude-opus-5-5\), effort /],
+    [`escalate=fable:1,2@${hash}~sonnet`, /\(ceiling claude-opus-5-5\), effort /],
   ];
   for (const [token, expected] of cases) {
     const root = makeCycle({ drive: row(token) });

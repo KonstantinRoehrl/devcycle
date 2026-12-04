@@ -5,8 +5,8 @@
 // count of verified failures the ladder climbs on. scripts/model-pool.mjs keeps the knob arithmetic
 // (pin, pool, class step, ceiling) and is called here for a set `*Model` knob;
 // references/model-routing.md states the policy in prose for the reader. It also owns the `escalate=` token a driven run's drive row
-// can carry (what the user approved above the session's model) and the capped note a refused
-// escalation records.
+// can carry (what the user approved above the session's model, bound to the ceiling family it was
+// answered under), the row's `advisor=` answer and the capped note a refused escalation records.
 //
 // `model: null` is the session tier's interactive form: dispatch with no override and inherit the
 // orchestrator. A driven run names the ceiling instead, because there the implicit inherit is not
@@ -43,6 +43,18 @@ export function dispatchAlias(id) {
   return DISPATCH_ALIASES.find((alias) => lower.includes(alias)) ?? null;
 }
 
+export function familyOf(id, table = loadTable()) {
+  return table.find((entry) => new RegExp(entry.match, "i").test(id))?.family ?? null;
+}
+
+// The form an approval is bound to: every id the table cannot rank shares one name.
+export function ceilingFamily(id, table = loadTable()) {
+  return familyOf(id, table) ?? "unranked";
+}
+
+const familiesAbove = (ceilingRank, table) =>
+  table.filter((entry) => entry.rank > ceilingRank).sort((a, b) => a.rank - b.rank).map((entry) => entry.family);
+
 export function newestPricedId(family, { pricing = PRICING } = {}) {
   let best = null;
   for (const id of Object.keys(pricing.models)) {
@@ -63,15 +75,55 @@ export function fastTierId(ceiling, { table = loadTable(), pricing = PRICING } =
 
 export const ESCALATE_HASH_LENGTH = 12;
 export const CAPPED_OUTCOME_RE = /, capped: (\S+) not approved\)$/;
-const ESCALATE_TOKEN_RE = /\bescalate=(?:none|([a-z]+):(\d+(?:,\d+)*))@([0-9a-f]+)(?=\s|$)/;
+const ESCALATE_TOKEN_RE = /\bescalate=(?:none|([a-z]+):(\d+(?:,\d+)*))@([0-9a-f]+)~([a-z]+)(?=\s|$)/;
+const rowModel = (driveRow) => /\bmodel=(\S+)/.exec(driveRow ?? "")?.[1] ?? null;
 
 export const escalationPlanHash = (planText) => sha256Hex(planText).slice(0, ESCALATE_HASH_LENGTH);
 
 export function parseEscalateToken(driveRow) {
   const match = ESCALATE_TOKEN_RE.exec(driveRow ?? "");
   if (!match) return null;
-  const [, family, tasks, planHash] = match;
-  return { family: family ?? null, tasks: tasks ? tasks.split(",") : [], planHash };
+  const [, family, tasks, planHash, boundTo] = match;
+  return { family: family ?? null, tasks: tasks ? tasks.split(",") : [], planHash, ceilingFamily: boundTo };
+}
+
+export function escalateToken({ family, tasks, planHash, ceiling }) {
+  const answer = family === null ? "none" : `${family}:${tasks.join(",")}`;
+  return `escalate=${answer}@${planHash}~${ceilingFamily(ceiling)}`;
+}
+
+export function parseAdvisor(driveRow) {
+  return /\badvisor=(\S+)/.exec(driveRow ?? "")?.[1] ?? null;
+}
+
+// The families row `advisor-pairing` of references/platform-sources.md § Facts names by alias.
+export const ADVISOR_ALIASES = ["sonnet", "opus", "fable"];
+
+// An advisor ranks at or above the model it advises (row `advisor-pairing`). A ceiling in the fast
+// tier's own family is paired one family up: its own would add no stronger judgment.
+export function advisorFamily(ceiling, { table = loadTable(), pricing = PRICING } = {}) {
+  const fast = fastTierId(ceiling, { table, pricing });
+  if (fast === null) return null;
+  const own = familyOf(ceiling, table);
+  if (own !== familyOf(fast, table)) return ADVISOR_ALIASES.includes(own) ? own : null;
+  return familiesAbove(rank(ceiling, table), table)
+    .find((family) => ADVISOR_ALIASES.includes(family) && newestPricedId(family, { pricing })) ?? null;
+}
+
+// Row `advisor-availability` of references/platform-sources.md § Facts: providers without the advisor.
+// One devcycle cannot tell is Anthropic-managed counts as unavailable.
+const ADVISORLESS_PROVIDERS = ["CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_USE_FOUNDRY"];
+// Row `advisor-availability`: each turns off the feature-flag fetching the advisor needs.
+const FEATURE_FLAG_SWITCHES = [
+  "CLAUDE_CODE_DISABLE_FEATURE_FLAGS", "DISABLE_TELEMETRY", "DO_NOT_TRACK", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC",
+];
+
+export function advisorUnavailable(env = process.env) {
+  if (env.CLAUDE_CODE_DISABLE_ADVISOR_TOOL) return "CLAUDE_CODE_DISABLE_ADVISOR_TOOL is set";
+  const provider = ADVISORLESS_PROVIDERS.find((name) => env[name]);
+  if (provider) return `provider ${provider}`;
+  const off = FEATURE_FLAG_SWITCHES.find((name) => env[name]);
+  return off ? `feature flags off (${off})` : null;
 }
 
 // The one family a user can be asked to approve: the next ranked one above the session's that can be
@@ -82,11 +134,10 @@ export function escalationTarget({ ceiling, knob, table = loadTable(), pricing =
   const pool = parsePool(knob);
   const top = pool.entries.at(-1);
   if (pool.kind !== "unset" && rank(top, table) > ceilingRank && dispatchAlias(top)) {
-    const { family } = table.find((e) => new RegExp(e.match, "i").test(top));
+    const family = familyOf(top, table);
     return { family, id: newestPricedId(family, { pricing }) ?? top };
   }
-  const above = table.filter((e) => e.rank > ceilingRank).sort((a, b) => a.rank - b.rank);
-  for (const { family } of above) {
+  for (const family of familiesAbove(ceilingRank, table)) {
     const id = newestPricedId(family, { pricing });
     if (dispatchAlias(family) && id) return { family, id };
   }
@@ -102,13 +153,14 @@ export function cappedOutcome(outcome, family) {
 
 export function describeEscalation({ driveRow, planHash }) {
   const token = parseEscalateToken(driveRow);
-  if (!token || token.planHash !== planHash) return "";
+  if (!token || token.planHash !== planHash || token.ceilingFamily !== ceilingFamily(rowModel(driveRow))) return "";
   return token.family === null ? ", no escalation approved" : `, ${token.family} approved for tasks ${token.tasks.join(", ")}`;
 }
 
-export function ceilingFrom({ driveRow = "", orchestrator, transcriptModel, task, planHash, table = loadTable() } = {}) {
-  const driven = /^auto\s/.test(driveRow) ? /\bmodel=(\S+)/.exec(driveRow) : null;
-  if (driven) return { ceiling: driven[1], driven: true, escalation: approvedEscalation({ driveRow, task, planHash, ceiling: driven[1], table }) };
+export function ceilingFrom({ driveRow = "", callerDriven = false, orchestrator, transcriptModel, task, planHash, table = loadTable() } = {}) {
+  // Outside a driven run an `auto` row is a leftover, so it sets no ceiling.
+  const driven = callerDriven && /^auto\s/.test(driveRow) ? rowModel(driveRow) : null;
+  if (driven) return { ceiling: driven, driven: true, escalation: approvedEscalation({ driveRow, task, planHash, ceiling: driven, table }) };
   if (orchestrator) return { ceiling: orchestrator, driven: false, escalation: null };
   let fromTranscript;
   try {
@@ -119,11 +171,12 @@ export function ceilingFrom({ driveRow = "", orchestrator, transcriptModel, task
   return { ceiling: fromTranscript || "unknown", driven: false, escalation: null };
 }
 
-// A token grants an escalation only above the session's family; a session the table cannot rank has
-// no family to be above, and keeps the grant.
+// A token grants an escalation only under the ceiling family it was answered under, and only above
+// it; a session the table cannot rank has no family to be above, and keeps the grant.
 function approvedEscalation({ driveRow, task, planHash, ceiling, table }) {
   const token = parseEscalateToken(driveRow);
   if (!token || token.planHash !== planHash || token.family === null || !token.tasks.includes(String(task))) return null;
+  if (token.ceilingFamily !== ceilingFamily(ceiling, table)) return null;
   const ceilingRank = rank(ceiling, table);
   if (ceilingRank !== null && !(rank(token.family, table) > ceilingRank)) return null;
   const id = newestPricedId(token.family);
@@ -163,6 +216,13 @@ const COMPARE = {
 export function qualifiedRules(taskFacts, policy = loadPolicy()) {
   const holds = ({ fact, op, value }) => taskFacts[fact] != null && COMPARE[op](taskFacts[fact], value);
   return policy.qualifiedRules.filter((rule) => rule.when.every(holds)).map(({ id, kind, reason }) => ({ id, kind, reason }));
+}
+
+export function listedTasks(tasks, policy = loadPolicy()) {
+  return tasks.flatMap(({ task, facts }) => {
+    const reasons = qualifiedRules(facts, policy).filter((rule) => rule.kind === "list").map((rule) => rule.reason);
+    return reasons.length ? [{ task, reasons }] : [];
+  });
 }
 
 export function classStepOf(outcome) {

@@ -610,10 +610,10 @@ test("drive.escalation: the uncommitted tasks whose implementer would escalate a
 
 test("drive.escalation: a token for this plan asks nothing again, one for another plan asks afresh, and drive.escalate carries the raw value", () => {
   const hash = escalationPlanHash(PLAN);
-  const answered = setup(cycle({ state: [`${DRIVE_ROW} escalate=none@${hash}`] }), { knobsLine: KNOBS });
-  assert.deepEqual([answered.drive.escalate, answered.drive.escalation], [`none@${hash}`, null]);
-  const stale = setup(cycle({ state: [`${DRIVE_ROW} escalate=sonnet:3@ffffffffffff`] }), { knobsLine: KNOBS });
-  assert.deepEqual([stale.drive.escalate, stale.drive.escalation], ["sonnet:3@ffffffffffff", null]);
+  const answered = setup(cycle({ state: [`${DRIVE_ROW} escalate=none@${hash}~haiku`] }), { knobsLine: KNOBS });
+  assert.deepEqual([answered.drive.escalate, answered.drive.escalation], [`none@${hash}~haiku`, null]);
+  const stale = setup(cycle({ state: [`${DRIVE_ROW} escalate=sonnet:3@ffffffffffff~haiku`] }), { knobsLine: KNOBS });
+  assert.deepEqual([stale.drive.escalate, stale.drive.escalation], ["sonnet:3@ffffffffffff~haiku", null]);
   assert.equal("escalate" in setup(cycle({ state: [DRIVE_ROW] }), { knobsLine: KNOBS }).drive, false, "a row with no token has no escalate");
 });
 

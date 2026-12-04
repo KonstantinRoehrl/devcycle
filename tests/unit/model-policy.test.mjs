@@ -3,8 +3,9 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import {
-  CAPPED_OUTCOME_RE, ESCALATE_HASH_LENGTH, POLICY_PATH, ROLES, ROLES_TABLE_HEAD, cappedOutcome, ceilingFrom, describeEscalation, dispatchAlias, escalationPlanHash, escalationTarget, fastTierId,
-  implementerSignals, loadPolicy, newestPricedId, parseEscalateToken, resolveRole, rolesTableErrors, rolesTableRows,
+  ADVISOR_ALIASES, CAPPED_OUTCOME_RE, ESCALATE_HASH_LENGTH, POLICY_PATH, ROLES, ROLES_TABLE_HEAD, advisorFamily, advisorUnavailable, cappedOutcome, ceilingFamily, ceilingFrom,
+  describeEscalation, dispatchAlias, escalateToken, escalationPlanHash, escalationTarget, familyOf, fastTierId, implementerSignals, listedTasks, loadPolicy, newestPricedId,
+  parseAdvisor, parseEscalateToken, resolveRole, rolesTableErrors, rolesTableRows,
 } from "../../scripts/model-policy.mjs";
 import { sha256Hex } from "../../scripts/plan-assemble.mjs";
 
@@ -59,9 +60,9 @@ test("dispatchAlias names the family word the Agent tool accepts", () => {
 
 test("ceilingFrom: an auto drive row's model, then --orchestrator, then the transcript, else unknown", () => {
   const row = `auto model=${OPUS} effort=high opted=2026-11-26T00:00:00Z via=answer`;
-  assert.deepEqual(ceilingFrom({ driveRow: row, orchestrator: SONNET, transcriptModel: () => HAIKU }), { ceiling: OPUS, driven: true, escalation: null });
-  assert.deepEqual(ceilingFrom({ driveRow: `manual model=${OPUS}`, orchestrator: SONNET, transcriptModel: () => HAIKU }), { ceiling: SONNET, driven: false, escalation: null });
-  assert.deepEqual(ceilingFrom({ driveRow: "auto opted=2026-11-26T00:00:00Z via=knob", transcriptModel: () => HAIKU }), { ceiling: HAIKU, driven: false, escalation: null });
+  assert.deepEqual(ceilingFrom({ driveRow: row, callerDriven: true, orchestrator: SONNET, transcriptModel: () => HAIKU }), { ceiling: OPUS, driven: true, escalation: null });
+  assert.deepEqual(ceilingFrom({ driveRow: `manual model=${OPUS}`, callerDriven: true, orchestrator: SONNET, transcriptModel: () => HAIKU }), { ceiling: SONNET, driven: false, escalation: null });
+  assert.deepEqual(ceilingFrom({ driveRow: "auto opted=2026-11-26T00:00:00Z via=knob", callerDriven: true, transcriptModel: () => HAIKU }), { ceiling: HAIKU, driven: false, escalation: null });
   assert.deepEqual(ceilingFrom({ transcriptModel: () => { throw new Error("no transcript"); } }), { ceiling: "unknown", driven: false, escalation: null });
   assert.deepEqual(ceilingFrom({ transcriptModel: () => "" }), { ceiling: "unknown", driven: false, escalation: null });
   assert.deepEqual(ceilingFrom(), { ceiling: "unknown", driven: false, escalation: null });
@@ -206,10 +207,10 @@ test("escalationPlanHash is the plan-assemble sha256, cut to the token's prefix 
 });
 
 test("parseEscalateToken reads a listed family, none, and nothing else", () => {
-  assert.deepEqual(parseEscalateToken(row(`escalate=opus:3,7@${HASH}`)), { family: "opus", tasks: ["3", "7"], planHash: HASH });
-  assert.deepEqual(parseEscalateToken(row(`escalate=none@${HASH}`)), { family: null, tasks: [], planHash: HASH });
+  assert.deepEqual(parseEscalateToken(row(`escalate=opus:3,7@${HASH}~sonnet`)), { family: "opus", tasks: ["3", "7"], planHash: HASH, ceilingFamily: "sonnet" });
+  assert.deepEqual(parseEscalateToken(row(`escalate=none@${HASH}~sonnet`)), { family: null, tasks: [], planHash: HASH, ceilingFamily: "sonnet" });
   assert.equal(parseEscalateToken(row()), null);
-  assert.equal(parseEscalateToken(row("escalate=opus:@abc")), null);
+  assert.equal(parseEscalateToken(row("escalate=opus:@abc~sonnet")), null);
   assert.equal(parseEscalateToken(row("escalate=opus:3")), null);
 });
 
@@ -224,32 +225,112 @@ test("escalationTarget: one priced, dispatchable family above the session's, or 
 });
 
 test("ceilingFrom returns an escalation only for a listed task under a matching plan hash", () => {
-  const listed = { driveRow: row(`escalate=opus:3,7@${HASH}`), planHash: HASH };
+  const listed = { driveRow: row(`escalate=opus:3,7@${HASH}~sonnet`), callerDriven: true, planHash: HASH };
   assert.deepEqual(ceilingFrom({ ...listed, task: "3" }), { ceiling: SONNET, driven: true, escalation: OPUS_UP });
   assert.deepEqual(ceilingFrom({ ...listed, task: 7 }), { ceiling: SONNET, driven: true, escalation: OPUS_UP });
   assert.deepEqual(ceilingFrom({ ...listed, task: "4" }), { ceiling: SONNET, driven: true, escalation: null });
   assert.deepEqual(ceilingFrom({ ...listed, task: "3", planHash: "ffffffffffff" }), { ceiling: SONNET, driven: true, escalation: null });
-  assert.deepEqual(ceilingFrom({ driveRow: row(`escalate=none@${HASH}`), planHash: HASH, task: "3" }), { ceiling: SONNET, driven: true, escalation: null });
-  assert.deepEqual(ceilingFrom({ driveRow: row(), planHash: HASH, task: "3" }), { ceiling: SONNET, driven: true, escalation: null });
-  assert.deepEqual(ceilingFrom({ driveRow: `manual chosen=x via=answer escalate=opus:3@${HASH}`, orchestrator: OPUS, planHash: HASH, task: "3" }), { ceiling: OPUS, driven: false, escalation: null });
+  assert.deepEqual(ceilingFrom({ ...listed, driveRow: row(`escalate=none@${HASH}~sonnet`), task: "3" }), { ceiling: SONNET, driven: true, escalation: null });
+  assert.deepEqual(ceilingFrom({ ...listed, driveRow: row(), task: "3" }), { ceiling: SONNET, driven: true, escalation: null });
+  assert.deepEqual(ceilingFrom({ ...listed, driveRow: `manual chosen=x via=answer escalate=opus:3@${HASH}~sonnet`, orchestrator: OPUS, task: "3" }), { ceiling: OPUS, driven: false, escalation: null });
 });
 
 test("ceilingFrom matches a listed task number exactly, never by prefix", () => {
-  const listed = { driveRow: row(`escalate=opus:3,10@${HASH}`), planHash: HASH };
+  const listed = { driveRow: row(`escalate=opus:3,10@${HASH}~sonnet`), callerDriven: true, planHash: HASH };
   assert.deepEqual(ceilingFrom({ ...listed, task: "3" }).escalation, OPUS_UP);
   assert.deepEqual(ceilingFrom({ ...listed, task: "10" }).escalation, OPUS_UP);
   for (const task of ["1", "03", "30", "100"]) assert.equal(ceilingFrom({ ...listed, task }).escalation, null, `task ${task}`);
 });
 
 test("ceilingFrom grants only a token family that ranks above the session's, whichever family above it", () => {
-  const granted = (family, driveRow = row(`escalate=${family}:3@${HASH}`)) => ceilingFrom({ driveRow, planHash: HASH, task: "3" }).escalation;
+  const granted = (family, driveRow = row(`escalate=${family}:3@${HASH}~sonnet`)) => ceilingFrom({ driveRow, callerDriven: true, planHash: HASH, task: "3" }).escalation;
   assert.equal(granted("haiku"), null, "below the session's family");
   assert.equal(granted("sonnet"), null, "the session's own family");
   assert.deepEqual(granted("opus"), OPUS_UP);
   assert.deepEqual(granted("fable"), { family: "fable", id: FABLE }, "a pool knob can name a family more than one above");
   assert.equal(granted("nova"), null, "a family the table cannot rank");
-  const unranked = `auto model=${UNRANKED} effort=high opted=2026-11-29T10:00:00Z via=answer escalate=opus:3@${HASH}`;
+  const unranked = `auto model=${UNRANKED} effort=high opted=2026-11-29T10:00:00Z via=answer escalate=opus:3@${HASH}~unranked`;
   assert.deepEqual(granted("opus", unranked), OPUS_UP, "an unrankable session keeps the grant it always had");
+});
+
+test("familyOf names a model's family from the tier table; an id it cannot rank has none", () => {
+  assert.equal(familyOf(OPUS), "opus");
+  assert.equal(familyOf("claude-haiku-4-5"), "haiku");
+  assert.equal(familyOf(UNRANKED), null);
+  assert.equal(familyOf("unknown"), null);
+  assert.equal(ceilingFamily(OPUS), "opus");
+  assert.equal(ceilingFamily(UNRANKED), "unranked");
+});
+
+test("an escalate token is bound to the ceiling family it was answered under; a token without one is dropped", () => {
+  assert.equal(escalateToken({ family: "opus", tasks: ["3", "7"], planHash: HASH, ceiling: SONNET }), `escalate=opus:3,7@${HASH}~sonnet`);
+  assert.equal(escalateToken({ family: null, tasks: [], planHash: HASH, ceiling: SONNET }), `escalate=none@${HASH}~sonnet`);
+  assert.equal(escalateToken({ family: null, tasks: [], planHash: HASH, ceiling: UNRANKED }), `escalate=none@${HASH}~unranked`);
+  assert.deepEqual(parseEscalateToken(row(`escalate=opus:3,7@${HASH}~sonnet`)), { family: "opus", tasks: ["3", "7"], planHash: HASH, ceilingFamily: "sonnet" });
+  assert.deepEqual(parseEscalateToken(row(`escalate=none@${HASH}~sonnet`)), { family: null, tasks: [], planHash: HASH, ceilingFamily: "sonnet" });
+  assert.equal(parseEscalateToken(row(`escalate=opus:3@${HASH}`)), null, "a token written before the binding grants nothing");
+  assert.equal(parseEscalateToken(row(`escalate=opus:3@${HASH}~`)), null);
+});
+
+test("ceilingFrom reads an auto row only for a driven caller, and grants only under the ceiling family the token names", () => {
+  const listed = row(`escalate=opus:3@${HASH}~sonnet`);
+  assert.deepEqual(ceilingFrom({ driveRow: listed, orchestrator: OPUS, planHash: HASH, task: "3" }), { ceiling: OPUS, driven: false, escalation: null },
+    "a leftover auto row outside the driver sets no ceiling");
+  assert.deepEqual(ceilingFrom({ driveRow: listed, callerDriven: true, orchestrator: OPUS, planHash: HASH, task: "3" }), { ceiling: SONNET, driven: true, escalation: OPUS_UP });
+  const switched = `auto model=${HAIKU} effort=high opted=2026-11-29T10:00:00Z via=answer escalate=opus:3@${HASH}~sonnet`;
+  assert.equal(ceilingFrom({ driveRow: switched, callerDriven: true, planHash: HASH, task: "3" }).escalation, null, "a changed model= does not inherit the approval");
+  const unranked = `auto model=${UNRANKED} effort=high opted=2026-11-29T10:00:00Z via=answer escalate=opus:3@${HASH}~unranked`;
+  assert.deepEqual(ceilingFrom({ driveRow: unranked, callerDriven: true, planHash: HASH, task: "3" }).escalation, OPUS_UP);
+});
+
+test("describeEscalation says nothing for a token answered under another ceiling family", () => {
+  assert.equal(describeEscalation({ driveRow: row(`escalate=opus:1,2@${HASH}~sonnet`), planHash: HASH }), ", opus approved for tasks 1, 2");
+  assert.equal(describeEscalation({ driveRow: row(`escalate=none@${HASH}~sonnet`), planHash: HASH }), ", no escalation approved");
+  assert.equal(describeEscalation({ driveRow: row(`escalate=opus:1@${HASH}~opus`), planHash: HASH }), "");
+  assert.equal(describeEscalation({ driveRow: row(`escalate=opus:1@${HASH}`), planHash: HASH }), "");
+});
+
+test("parseAdvisor reads the row's advisor= answer", () => {
+  assert.equal(parseAdvisor(row("advisor=opus")), "opus");
+  assert.equal(parseAdvisor(row("advisor=none")), "none");
+  assert.equal(parseAdvisor(row()), null);
+  assert.equal(parseAdvisor(""), null);
+});
+
+test("advisorFamily: the ceiling's own family above the fast tier, the next one up at the fast tier, none it cannot pair", () => {
+  assert.deepEqual(ADVISOR_ALIASES, ["sonnet", "opus", "fable"]);
+  assert.equal(advisorFamily(OPUS), "opus");
+  assert.equal(advisorFamily(FABLE), "fable");
+  assert.equal(advisorFamily(SONNET), "opus");
+  assert.equal(advisorFamily(HAIKU), "sonnet");
+  assert.equal(advisorFamily(UNRANKED), null);
+  assert.equal(advisorFamily("unknown"), null);
+});
+
+test("advisorUnavailable: the first reason the advisor cannot run here, else null", () => {
+  assert.equal(advisorUnavailable({}), null);
+  assert.equal(advisorUnavailable({ CLAUDE_CODE_DISABLE_ADVISOR_TOOL: "" }), null, "an empty variable is not set");
+  assert.equal(advisorUnavailable({ CLAUDE_CODE_DISABLE_ADVISOR_TOOL: "1", CLAUDE_CODE_USE_BEDROCK: "1" }), "CLAUDE_CODE_DISABLE_ADVISOR_TOOL is set");
+  for (const name of ["CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_USE_FOUNDRY"])
+    assert.equal(advisorUnavailable({ [name]: "1", DO_NOT_TRACK: "1" }), `provider ${name}`);
+  for (const name of ["CLAUDE_CODE_DISABLE_FEATURE_FLAGS", "DISABLE_TELEMETRY", "DO_NOT_TRACK", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC"])
+    assert.equal(advisorUnavailable({ [name]: "1" }), `feature flags off (${name})`);
+});
+
+test("listedTasks: the tasks a list rule places above the session, with each rule's reason; none under the shipped policy", () => {
+  const p = { ...policy, qualifiedRules: [
+    { id: "wide", kind: "list", reason: "touches many files", evaluation: "test", when: [{ fact: "files", op: ">", value: 8 }] },
+    { id: "fresh", kind: "start", reason: "creates a file", evaluation: "test", when: [{ fact: "newFiles", op: ">", value: 0 }] },
+  ] };
+  const tasks = [{ task: "2", facts: { files: 9, newFiles: 1 } }, { task: "3", facts: { files: 2, newFiles: 1 } }];
+  assert.deepEqual(listedTasks(tasks, p), [{ task: "2", reasons: ["touches many files"] }]);
+  assert.deepEqual(listedTasks(tasks), []);
+  // #533 acceptance: a 2-file task whose only former signal is a dependency stays fast and is no candidate, on Sonnet and on Opus.
+  const facts = { files: 2, newFiles: 0, deps: true, depCount: 1, steps: 4, evidenceClass: "red-green" };
+  for (const ceiling of [SONNET, OPUS]) {
+    assert.equal(resolveRole("implementer", { ceiling, policy, facts: { failures: 0, task: facts } }).tier, "fast", ceiling);
+    assert.deepEqual(listedTasks([{ task: "4", facts }]), []);
+  }
 });
 
 test("a set knob is lifted by an approval only under a list rule", () => {
@@ -272,8 +353,8 @@ test("cappedOutcome writes the capped note inside the trailing parenthesis", () 
 });
 
 test("describeEscalation names the approval for the driver log, or nothing when stale or absent", () => {
-  assert.equal(describeEscalation({ driveRow: row(`escalate=opus:3,7@${HASH}`), planHash: HASH }), ", opus approved for tasks 3, 7");
-  assert.equal(describeEscalation({ driveRow: row(`escalate=none@${HASH}`), planHash: HASH }), ", no escalation approved");
-  assert.equal(describeEscalation({ driveRow: row(`escalate=opus:3@${HASH}`), planHash: "ffffffffffff" }), "");
+  assert.equal(describeEscalation({ driveRow: row(`escalate=opus:3,7@${HASH}~sonnet`), planHash: HASH }), ", opus approved for tasks 3, 7");
+  assert.equal(describeEscalation({ driveRow: row(`escalate=none@${HASH}~sonnet`), planHash: HASH }), ", no escalation approved");
+  assert.equal(describeEscalation({ driveRow: row(`escalate=opus:3@${HASH}~sonnet`), planHash: "ffffffffffff" }), "");
   assert.equal(describeEscalation({ driveRow: row(), planHash: HASH }), "");
 });
