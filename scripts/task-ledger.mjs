@@ -106,8 +106,8 @@ export const noVerdictReason = (outcome) =>
 // The round a task's next reviewer dispatch takes, from its ledger lines in file order. A verdict —
 // the reviewer's, or the green gate's after an accept — closes its round, so the review after it is
 // the next round, on a findings path no earlier reviewer wrote; a no-verdict line closes
-// nothing, and the same round is dispatched again. A line written before keys existed reads its
-// round from its `round <n>` outcome.
+// nothing, nor does a reset line, and the same round is dispatched again. A line written before
+// keys existed reads its round from its `round <n>` outcome.
 export function nextReviewRound(entries) {
   let round = 0;
   let open = false;
@@ -115,7 +115,7 @@ export function nextReviewRound(entries) {
     if (e.event === "review-round") {
       round = Number(e.key?.split("/")[2] ?? e.outcome.match(/^round (\d+)/)?.[1] ?? round + 1);
       open = true;
-    } else if (e.event === "review-verdict" && !isNoVerdict(e.outcome)) open = false;
+    } else if (e.event === "review-verdict" && !isNoVerdict(e.outcome) && !e.outcome.startsWith(RESET_OUTCOME)) open = false;
   }
   return open ? round : round + 1;
 }

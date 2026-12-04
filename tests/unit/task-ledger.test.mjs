@@ -293,6 +293,14 @@ test("nextReviewRound keeps a round open across an unparseable findings file", (
   assert.equal(nextReviewRound(entries), 1);
 });
 
+test("nextReviewRound keeps a round open across a reset verdict", () => {
+  const entries = [
+    "- [2026-10-29T10:00:00Z] task=5 event=review-round outcome=round 1 ref=none key=5/review-round/1/0",
+    `- [2026-10-29T10:01:00Z] task=5 event=review-verdict outcome=${RESET_OUTCOME} 1 of ${RESET_CAP} ref=none key=5/review-verdict/1/0`,
+  ].map(parseLedgerLine);
+  assert.equal(nextReviewRound(entries), 1);
+});
+
 test("planDependencyLine: a task's Dependencies value from plan text, cut before its reason; null for no such task or field", () => {
   const plan = ["### Task 1: A", "**Dependencies:** none (completely independent)", "", "### Task 2: B", "**Dependencies:** Tasks 1+4 committed", "",
     "### Task 3: C", "**Files:**", "- Create: a.mjs", ""].join("\n");
