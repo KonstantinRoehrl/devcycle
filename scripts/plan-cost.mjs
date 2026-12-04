@@ -56,7 +56,7 @@ export const draftTier = (tasks, policy = loadPolicy()) => {
     codePinned: tasks.some((task) => task.codePinned),
     newAbstraction: tasks.some((task) => task.newAbstraction),
     maxFiles: Math.max(0, ...tasks.map((task) => task.files.length)),
-    crossPackage: false,
+    crossPackage: tasks.some((task) => task.crossPackage),
   };
   return resolveRole("drafter", { ceiling: PLANNING_MODELS.session, facts, policy }).tier === "fast" ? "fast" : "session";
 };

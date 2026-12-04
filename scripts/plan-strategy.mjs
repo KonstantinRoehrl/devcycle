@@ -5,7 +5,7 @@
 // tunes them, and the figures it settles on move here with a docs/decisions/README.md entry.
 //
 // A cut task is { num, wave, deps: number[], files: string[], produces: number, codePinned?,
-// newAbstraction? }. `produces` counts the interfaces the task produces.
+// newAbstraction?, crossPackage? }. `produces` counts the interfaces the task produces.
 import { readFileSync } from "node:fs";
 import { isMain } from "./is-main.mjs";
 import { parseFlags } from "./cli-flags.mjs";
