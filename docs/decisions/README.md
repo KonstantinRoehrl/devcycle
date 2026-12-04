@@ -5,6 +5,44 @@ reversal have somewhere to point. Newest first. Each entry: the decision, why, a
 supersedes. Historical documents (the dry-run report, platform notes, the founding spec)
 are evidence of their moment — they get a forward pointer here, never a rewrite.
 
+## 2026-12-03 — cost-based reset replaces the fixed 15/20 bands where cost is known (#531, #487)
+
+**Decision:** A session or subagent resets when the extra cache-read cost it has carried past the
+depth a fresh replacement would restart at reaches the cost of a reset, and never continues past a
+ceiling of 35% of its context window. One owner, `scripts/reset-rule.mjs`, answers for sessions and
+subagents alike; the reset cost and restart depth are measured per repository and stage from run
+records (`scripts/reset-figures.mjs`), with the depth audit's figures as a labelled fallback until
+five rows exist. When a price, window or reset cost is unknown the answer falls back to the 15/20
+bands `scripts/depth-bands.mjs` keeps, and says so. Boundaries whose clear exists for context economy
+follow the rule; bias-control and `Fresh session` clears and driven wave → wave stay fixed. The stage
+counters keep one consequence, delegate the remaining work, and no longer force a stop. A subagent
+that resets writes a continuation file and is re-dispatched with it, outside the retry caps and inside
+a reset cap of two per task per round. Every session records the rule that ended it.
+
+**Why:** #531. Summing each request's carried cost past the restart depth and resetting when the sum
+reaches the reset cost is the greedy online TCP-acknowledgment rule: 2-competitive with no forecast,
+and on the cost optimum under steady growth (`docs/audits/2026-12-03-context-reset-research.md` § 1).
+The depth audit (`docs/audits/2026-12-02-context-depth-bands.md`) found no fixed pair it could
+adopt over 15/20: every raise it tested was INSUFFICIENT, the coordinator's best saving, 12.13%
+[6.37, 17.40], fell to 0.00% under least favourable assumptions, and the growth headroom it measured
+was H = .10 for the coordinator and .16 for subagents. So 15/20 survive as the fallback bands, and
+the cost rule replaces them only where its inputs are known.
+
+**Accepted risk and known gaps:** a ceiling at .35 sits about 17k tokens below auto-compaction on a
+1M window (`references/platform-sources.md` § Facts), so a stage that grows more than that between two
+checks is auto-compacted mid-stage; the `session-end` rows' `compacted` field is how it will show.
+The reset cost undercounts: re-work after a resumed session's first work call is in neither of its
+measured parts, and the interruption a person-facing clear costs is not priced. Worktrees pool into
+one repository's figures through `scripts/git-identity.mjs`'s `gitToplevel` (#104); rows written
+before #104, or with `--repo`, stay unpooled. A reset re-dispatch takes the next retry index only to
+keep its ledger key and dispatch record unique; its `dispatched` outcome opens with `reset`, so no
+retry, death or intake cap counts it.
+
+**Supersedes:** the 2026-07-31 entry's "every boundary defaults to a reset" and its three-condition
+test for continuing instead; the 2026-08-01 entry's 15%/20% as the binding thresholds, which are now
+the fallback; the stage counters' forced stop at the next boundary; and the 15%/20% band non-goal of
+`docs/audits/2026-10-08-execution-drive-cycle-request.md` § 1, as #487's acceptance requires.
+
 ## 2026-12-03 — The run-record table says how agent depth is classed (#487)
 
 **Decision:** The `agent-depth` and `agent-trace` rows of `references/ledger.md`'s run-record table
