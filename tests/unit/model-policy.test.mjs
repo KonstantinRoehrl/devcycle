@@ -4,7 +4,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import {
   ADVISOR_ALIASES, CAPPED_OUTCOME_RE, ESCALATE_HASH_LENGTH, POLICY_PATH, ROLES, ROLES_TABLE_HEAD, advisorFamily, advisorUnavailable, cappedOutcome, ceilingFamily, ceilingFrom,
-  describeEscalation, dispatchAlias, escalateToken, escalationPlanHash, escalationTarget, familyOf, fastTierId, implementerSignals, listedTasks, loadPolicy, newestPricedId,
+  describeEscalation, dispatchAlias, escalateToken, escalationPlanHash, escalationTarget, familyOf, fastTierId, listedTasks, loadPolicy, newestPricedId,
   parseAdvisor, parseEscalateToken, resolveRole, rolesTableErrors, rolesTableRows,
 } from "../../scripts/model-policy.mjs";
 import { sha256Hex } from "../../scripts/plan-assemble.mjs";
@@ -25,7 +25,6 @@ test("the policy file holds every role, moves today's limits verbatim and dispat
   assert.deepEqual(Object.keys(policy.roles).sort(), [...ROLES].sort());
   assert.equal(policy.dispatchForm, "alias");
   assert.equal(policy.fastFamily, "sonnet");
-  assert.deepEqual(policy.roles.implementer.limits, { maxFiles: 5 });
   assert.deepEqual(policy.roles.drafter.limits, { maxFiles: 5 });
   const knobs = Object.fromEntries(ROLES.map((r) => [r, policy.roles[r].knob]));
   assert.deepEqual(Object.entries(knobs).filter(([, k]) => k), [
@@ -66,13 +65,6 @@ test("ceilingFrom: an auto drive row's model, then --orchestrator, then the tran
   assert.deepEqual(ceilingFrom({ transcriptModel: () => { throw new Error("no transcript"); } }), { ceiling: "unknown", driven: false, escalation: null });
   assert.deepEqual(ceilingFrom({ transcriptModel: () => "" }), { ceiling: "unknown", driven: false, escalation: null });
   assert.deepEqual(ceilingFrom(), { ceiling: "unknown", driven: false, escalation: null });
-});
-
-test("signals: an implementer's fire past its limits", () => {
-  assert.deepEqual(implementerSignals(quiet, policy), []);
-  assert.deepEqual(implementerSignals({}, policy), []);
-  assert.deepEqual(implementerSignals({ files: 6, deps: "Tasks 1+3 committed", stepsUnspecified: true, priorRejected: true }, policy),
-    ["files=6", "deps=Tasks 1+3 committed", "steps=unspecified", "retry=prior-rejection"]);
 });
 
 test("the Node driver resolves to no model and the starter to the user's own; neither carries an effort", () => {

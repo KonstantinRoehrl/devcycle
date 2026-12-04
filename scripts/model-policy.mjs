@@ -183,15 +183,6 @@ function approvedEscalation({ driveRow, task, planHash, ceiling, table }) {
   return id ? { family: token.family, id } : null;
 }
 
-export function implementerSignals({ files = 0, deps = "none", stepsUnspecified = false, priorRejected = false } = {}, policy = loadPolicy()) {
-  const signals = [];
-  if (files > policy.roles.implementer.limits.maxFiles) signals.push(`files=${files}`);
-  if (deps !== "none") signals.push(`deps=${deps}`);
-  if (stepsUnspecified) signals.push("steps=unspecified");
-  if (priorRejected) signals.push("retry=prior-rejection");
-  return signals;
-}
-
 export const EFFORT_CAP = "xhigh";
 const TOP_RUNG = 3;
 

@@ -29,8 +29,7 @@
       "default": "fast tier; session tier on the existing signals",
       "tier": "auto",
       "knob": "implementerModel",
-      "effort": "inherit",
-      "limits": { "maxFiles": 5 }
+      "effort": "inherit"
     },
     "task-reviewer": {
       "layer": "subagent",
