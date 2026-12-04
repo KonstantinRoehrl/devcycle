@@ -418,6 +418,22 @@ export function taskFileMap(planText) {
   return map;
 }
 
+// Routing facts for a task's dispatch row and for the qualified rules read before its dispatch.
+export function planTaskFacts(planText, task) {
+  const block = taskBlocks(planText, { stopAtPlanSection: true }).find((b) => b.num === Number(task))?.text;
+  if (block === undefined) return null;
+  const filesValue = filesFieldValue(block) ?? "";
+  const depCount = taskDependencies(block).length;
+  return {
+    files: extractFiles(filesValue).size,
+    newFiles: createdFiles(filesValue).size,
+    deps: depCount > 0,
+    depCount,
+    steps: block.split("\n").filter((line) => /^\s*- \[[ xX]\]/.test(line)).length,
+    evidenceClass: fieldValue(block, "Evidence")?.split(/\s+/)[0] || null,
+  };
+}
+
 // Only a task named in a wave's own task list counts as assigned: a mention inside a dependency
 // parenthetical, e.g. "- Wave 2: Task 3 (needs Task 1 and Task 2)", is a reference, not an
 // assignment. Returns null -- distinct from an empty Map -- when no heading exists at all, which
