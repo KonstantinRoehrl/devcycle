@@ -97,3 +97,12 @@ test("reset-rule imports depth-bands.mjs and pricing.mjs and nothing else — th
   const src = readFileSync(new URL("../../scripts/reset-rule.mjs", import.meta.url), "utf8");
   assert.deepEqual([...src.matchAll(/\bfrom\s+["']([^"']+)["']/g)].map((m) => m[1]).sort(), ["./depth-bands.mjs", "./pricing.mjs"]);
 });
+
+test("the ceiling sits below the auto-compaction point its Facts row states", () => {
+  const row = readFileSync(new URL("../../references/platform-sources.md", import.meta.url), "utf8")
+    .split("\n").find((line) => line.startsWith("| `auto-compact-window` |"));
+  assert.ok(row, "no auto-compact-window row in references/platform-sources.md § Facts");
+  const [, thousands] = row.match(/compacts near (\d+)K/) ?? [];
+  assert.ok(thousands, row);
+  assert.ok(CEILING * 1_000_000 < Number(thousands) * 1000, `CEILING ${CEILING} of a 1M window is not below ${thousands}K tokens`);
+});

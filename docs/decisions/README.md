@@ -56,7 +56,31 @@ retry, death or intake cap counts it.
 **Supersedes:** the 2026-07-31 entry's "every boundary defaults to a reset" and its three-condition
 test for continuing instead; the 2026-08-01 entry's 15%/20% as the binding thresholds, which are now
 the fallback; the stage counters' forced stop at the next boundary; and the 15%/20% band non-goal of
-`docs/audits/2026-10-08-execution-drive-cycle-request.md` § 1, as #487's acceptance requires.
+`docs/audits/2026-10-08-execution-drive-cycle-request.md` § 1, as #487's acceptance requires. The
+2026-10-13 entry's choice of run style at execution start still holds when the planning session goes
+on without a clear: it takes `/devcycle:continue`'s execution resume itself, and the user's answer
+there or the `executionMode` knob stays the only opt-in.
+
+**Budgets:** the reset rule's prose moves the closures that load `references/handoff.md`,
+`references/ledger.md` and `references/platform-sources.md`, and the planning handoff's route into
+execution grows `playbooks/planning-waves.md` and the runtime surface:
+
+```text
+budget: surface-budget.json surfaceTotal 7920
+budget: context-budget.json commands/continue.md 86444
+budget: context-budget.json commands/cycle.md 97972
+budget: context-budget.json playbooks/executing-waves.md 128739
+budget: context-budget.json playbooks/finishing-the-cycle.md 54977
+budget: context-budget.json playbooks/planning-waves.md 76152
+budget: context-budget.json playbooks/receiving-review.md 132666
+budget: context-budget.json playbooks/reviewing-the-branch.md 65065
+budget: context-budget.json playbooks/scoping-the-request.md 38590
+budget: context-budget.json playbooks/sweeping-mechanical-changes.md 103092
+budget: context-budget.json playbooks/taking-the-fast-path.md 57786
+budget: context-budget.json playbooks/verifying-on-device.md 68495
+budget: context-budget.json playbooks/writing-the-findings-document.md 69526
+budget: context-budget.json references/handoff.md 12611
+```
 
 ## 2026-12-03 — The run-record table says how agent depth is classed (#487)
 

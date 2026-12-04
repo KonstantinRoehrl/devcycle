@@ -547,7 +547,8 @@ test("harvested: commands/continue-depth — ownership is checked first, then de
   assert.ok(ownership > -1, "no ownership check before the resume");
   assert.ok(depth > -1, "no depth check before the resume");
   assert.ok(ownership < depth, "depth is checked before ownership");
-  assert.match(t, /If it reports `over-budget` or `hard-stop`, say so and STOP/);
+  assert.match(t, /If its `reset:` answer is `reset` or `reset-at-boundary`, say so and STOP/);
+  assert.match(t, /`depth\.reset\.action` `reset` or `reset-at-boundary` → § Resume's depth rule/);
   assert.match(t, /`\/clear` first, then\s+`\/devcycle:continue` again/);
   assert.match(t, /Resuming anyway is the user's explicit call, not yours/);
   assert.match(t, /an unmeasurable depth is not a deep one/);
@@ -612,7 +613,13 @@ test("harvested: delegation/boundary-stop — the context action has three value
   const t = read("references/handoff.md");
   assert.ok(t.includes("`Continue`, `Clear + /devcycle:continue`, `Fresh session`"), "the action enum changed");
   assert.doesNotMatch(t, /Compact with hint/, "the retired `Compact with hint` action is back");
-  assert.ok(t.includes("| wave → wave (within execution) | Clear + `/devcycle:continue` |"), "the wave-boundary default changed");
+  assert.ok(t.includes("| wave → wave (within execution) | Reset rule |"), "the walked wave boundary is no longer the reset rule's");
+  assert.ok(t.includes("| execution → branch-review | Clear + `/devcycle:continue` |"), "the bias-control clear is no longer fixed");
+  assert.match(t, /\*\*What a `Reset rule` row does\.\*\*/);
+  assert.match(t, /\*\*The ceiling overrides the table\.\*\*/);
+  assert.doesNotMatch(t, /When `Continue` is permitted instead/, "the three-condition test is back beside the reset rule");
+  assert.match(t, /--ready --action <clear\|fresh\|continue> --completed '<stage>' \[--rule table\]/);
+  assert.match(t, /`--rule table` when the boundary's row is fixed[^,]*and the ceiling override did not decide the action/, "a clear the ceiling override decided would be recorded as the table's");
   assert.match(t, /Emitting the handoff block is NOT permission to continue/);
   assert.match(t, /state the\s+`\/devcycle:continue` resume path in the same message you halt on/);
 });
@@ -973,7 +980,8 @@ test("planning hands off without asking how execution runs; references/drive.md'
   const handoff = t.slice(t.indexOf("## Handoff — required final output"));
   for (const gone of ["AskUserQuestion", "drive-execution", "--check-sandbox"])
     assert.ok(!handoff.includes(gone), `planning-waves § Handoff still names ${gone} — the execution-style question belongs to /devcycle:continue`);
-  assert.match(handoff, /the context action is `Clear \+ \/devcycle:continue`/);
+  assert.match(handoff, /context\s+action is the reset rule's action for the\s+`planning → execution \(plan approved\)` row/, "the planning boundary no longer asks the reset rule");
+  assert.doesNotMatch(handoff, /`Clear \+ \/devcycle:continue`/, "the planning boundary hard-codes a clear again");
   assert.ok(existsSync(join(root, "references/drive.md")), "references/drive.md is missing");
   const start = sectionText(read("references/drive.md"), "the-start-path");
   assert.ok(start, "references/drive.md has no `## The start path` section");
@@ -986,6 +994,20 @@ test("planning hands off without asking how execution runs; references/drive.md'
   assert.ok(start.includes("references/drive.md when-the-run-ends"), "the start path no longer says what to do when --wait returns");
   assert.ok(read("commands/continue.md").includes('scripts/read-section.mjs" references/drive.md drive-actions'),
     "commands/continue.md § Execution resume no longer reads references/drive.md's drive actions");
+});
+
+test("a planning session that goes on into execution enters through /devcycle:continue's execution resume", () => {
+  const t = read("playbooks/planning-waves.md");
+  const handoff = t.slice(t.indexOf("## Handoff — required final output")).replace(/\s+/g, " ");
+  assert.match(handoff, /on a `Continue` or the user's word, read `\$\{CLAUDE_PLUGIN_ROOT\}\/commands\/continue\.md` and enter execution through its § Execution resume, never by opening the stage's playbook/,
+    "a Continue at the planning boundary reaches the waves without the execution start");
+  assert.match(handoff, /settled at execution start, never by planning/);
+  assert.match(handoff, /no `handoff-mark\.mjs --pending` before `wave-setup\.mjs`/, "an early pending mark raises the not-ready question over the planning session's own handoff");
+  assert.match(handoff, /`--knobs` takes the `knobs:` line this session's entry command printed/, "a resolver run from a file opened with Read drops executionMode");
+  assert.match(handoff, /append no session row/, "the planning session's run-record row would be appended twice");
+  const resume = sectionText(read("commands/continue.md"), "execution-resume");
+  assert.ok(resume, "commands/continue.md has no `## Execution resume` section");
+  assert.match(resume, /`drive\.action` then decides/);
 });
 
 test("harvested: reviewing-code/engine-delegation — one JSON argv, and exit 1 is the panel failing", () => {
@@ -1057,8 +1079,8 @@ test("branch review skips on-device only when no checklist exists and nothing re
   assert.ok(skip.includes("`checklist: none — on-device not applicable (<reason>)`"), "the skip's state-file marker is gone");
   assert.ok(skip.includes("`on-device: none (no rendered surface)`"), "the skip block's on-device artifact is gone");
   assert.ok(skip.includes("`on-device skipped: <reason>`"), "the skip block's carry-over is gone");
-  assert.ok(skip.includes("`Clear + /devcycle:continue`"), "the skip boundary no longer clears");
-  assert.ok(skip.includes("--action clear --completed branch-review"), "the skip boundary's ready mark is gone");
+  assert.ok(skip.includes("the reset rule's action for the `branch-review → finish (no rendered surface)` row"), "the skip boundary no longer asks the reset rule");
+  assert.ok(skip.includes("--action <clear|continue> --completed branch-review"), "the skip boundary's ready mark is gone");
   assert.doesNotMatch(skip, /Start the fresh\s+session on <model>\./, "the skip block names a model for a session that never runs");
   assert.match(handoff.slice(otherwiseAt), /followed by `Start the fresh\s+session on <model>\.`/, "the on-device path lost its model line");
 
@@ -1071,7 +1093,7 @@ test("branch review skips on-device only when no checklist exists and nothing re
   );
   assert.match(h, /zero-width\s+window/, "the skipped stage's zero-width stage line is gone from the boundary rule");
   assert.ok(
-    h.includes("| branch-review → finish (no rendered surface) | Clear + `/devcycle:continue` | n/a — clears | n/a — clears |"),
+    h.includes("| branch-review → finish (no rendered surface) | Reset rule | n/a — clears | n/a — clears |"),
     "the skip boundary's row is gone"
   );
 
@@ -2933,4 +2955,12 @@ test("planning prints the projection, asks over planningBudgetUSD, checkpoints m
     "the plan-stats ledger row no longer names estUsd and coordinatorDepthPct");
   for (const file of ["references/delegated-planning.md", "agents/plan-drafter.md"])
     assert.match(flat(read(file)), /scripts\/interface-lock\.mjs" check <work dir> --tasks <(its|your) task numbers>`/, `${file} lost the scoped drafter self-check`);
+});
+
+test("the planning checkpoint and the run-record table follow the reset rule", () => {
+  assert.match(read("playbooks/planning-waves.md"), /When its `reset:` answer is `reset` or `reset-at-boundary`, log `plan-checkpoint-<k>`/);
+  const ledger = read("references/ledger.md");
+  for (const kind of ["session-end", "reset-cost"]) assert.ok(ledger.includes(`| \`${kind}\` |`), `no run-record row for ${kind}`);
+  assert.ok(ledger.includes("`endRule`"), "the drive and agent-trace rows do not name endRule");
+  assert.ok(ledger.includes("`costBeforeFirstEdit`"), "the agent-trace row does not name costBeforeFirstEdit");
 });
