@@ -57,6 +57,10 @@ before #104, or with `--repo`, stay unpooled. A reset re-dispatch takes the next
 keep its ledger key and dispatch record unique; its `dispatched` outcome opens with `reset`, so no
 retry, death or intake cap counts it.
 
+**Not changed:** `scripts/doctor-planning.mjs` keeps its own 15% bar on the planning coordinator's
+depth, and `scripts/plan-strategy.mjs` its `inputCapTokens` of 150000: the depth audit's S7 and S11,
+separate findings that this decision leaves open.
+
 **Supersedes:** the 2026-07-31 entry's "every boundary defaults to a reset" and its three-condition
 test for continuing instead; the 2026-08-01 entry's 15%/20% as the binding thresholds, which are now
 the fallback; the stage counters' forced stop at the next boundary; and the 15%/20% band non-goal of
