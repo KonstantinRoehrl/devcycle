@@ -39,25 +39,29 @@ Within one stage, the coordinator is **over budget** once either counter trips:
 - **~15 files read** in this stage.
 
 File reads are themselves tool calls, so the read counter binds first in a read-heavy stage.
-Over budget means two things: delegate whatever work remains that is not a duty above, and
-stop at the next boundary rather than continuing through it.
-That boundary arrives only once every dispatch in flight has handed back: over budget never shortens
-that wait, and a stage never pauses mid-flight. Keep both counts yourself: the hooks
+Over budget means one thing: delegate whatever work remains that is not a duty above. The counters
+govern what the coordinator does itself; the reset rule below governs when the session resets, so
+over budget alone never stops a stage at its next boundary.
+A boundary arrives only once every dispatch in flight has handed back: neither the counters nor the
+rule shortens that wait, and a stage never pauses mid-flight. Keep both counts yourself: the hooks
 module's stage meter shows them only on the human's status line. A subagent's budget is the
-`subagentBudget` knob's tier: `warn`, the default, only adds a finish-up note to its tool results;
+`subagentBudget` knob's tier: `warn`, the default, only adds a reset note to its tool results;
 only `enforce` also refuses its reads; `off` does neither.
 
-A third counter is measured rather than estimated: **context depth**, which a running session
+A third figure is measured rather than estimated: **context depth**, which a running session
 reads off its own transcript —
 
 ```
 node "${CLAUDE_PLUGIN_ROOT}/scripts/depth-probe.mjs"
 ```
 
-— which prints the depth, the fraction of the running model's context window, and the band:
-**over budget at ≥15% of the window, hard stop at ≥20%**. At `over-budget` the two
-consequences above apply unchanged. At `hard-stop`, `references/handoff.md` forces the
-boundary's context action to a clear.
+— which prints the depth, the fraction of the running model's context window, the band, and the
+answer of the **reset rule** (`scripts/reset-rule.mjs`, which sessions and subagents both ask):
+reset once the context carried past the restart depth has cost as much as a reset, and
+always at ≥35% of the window, the ceiling. When the price, the window or the reset cost is
+unknown, the rule falls back to the bands and says so:
+**over budget at ≥15% of the window, hard stop at ≥20%**. `references/handoff.md` owns what a
+boundary does with the answer, and which reset rules force its context action to a clear.
 
 **A probe that fails degrades to advisory, never to a pass.** No session id, no matching
 transcript, or no usage record exits non-zero with a one-line reason; treat depth as unknown,
@@ -155,13 +159,19 @@ the content itself. `references/evidence.md` owns the report shape and
 **Implementer** — the dispatch's entire final output:
 
 ```
-status: complete | blocked
+status: complete | blocked | reset
 report: .devcycle/reports/<task-id>.md
 files: <comma-separated paths>
 on-device items: <count> | none
 deviations: <count> | none
 lessons: <N matched / M read>
 ```
+
+`status: reset` answers the hooks module's reset note: the implementer wrote what is done, what is
+left and the files it touched to the continuation file its brief's `Continuation file:` line names,
+then its report, and `scripts/task-intake.mjs` turns it into a re-dispatch of a fresh implementer
+with that file. A task reviewer resets through its verdict instead (`references/evidence.md`
+§ Reviewer verdicts).
 
 **Task reviewer** — the dispatch's entire final output:
 

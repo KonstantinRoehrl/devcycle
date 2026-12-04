@@ -38,7 +38,7 @@ The hygiene sweeps are dead code, duplication and complexity: the complexity swe
 A hygiene-sweep finding resolves out of the store only when every source behind its kind ran in full and the pass finalized its sweeps, each with its own section in the findings document. A heuristic scanner that leaves tracked source files of other languages unread is named in the coverage statement and keeps its kinds partial. Tests, docs and test-named files are out of scope for duplication detection, and the statement names those globs with a file count.
 
 A fan-out ceiling bounds the whole pass: at most 5 concurrent panel lenses and 10 total LLM
-dispatches, with a hard stop at the ≥20% context-depth band. The playbook mutates no code and no
+dispatches, with a hard stop once the depth probe answers reset by the ceiling or fallback rule. The playbook mutates no code and no
 GitHub issue at any depth; selecting a finding to act on starts a separate `/devcycle:cycle`.
 
 ## How it fits

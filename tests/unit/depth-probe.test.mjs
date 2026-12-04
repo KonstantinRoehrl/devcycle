@@ -5,7 +5,9 @@ import { join } from "node:path";
 import { spawnSync } from "node:child_process";
 import { pathToFileURL } from "node:url";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
-import { transcriptReads, transcriptStats, resolveDepth, windowFor, depthLine, ASSUMED_WINDOW } from "../../scripts/depth-probe.mjs";
+import { repoSlug } from "../../scripts/run-record.mjs";
+import { MIN_ROWS } from "../../scripts/reset-rule.mjs";
+import { transcriptReads, transcriptStats, transcriptDepths, resolveDepth, windowFor, depthLine, ASSUMED_WINDOW } from "../../scripts/depth-probe.mjs";
 
 const SCRIPT = new URL("../../scripts/depth-probe.mjs", import.meta.url).pathname;
 const usage = (i, cc, cr, o) => ({ input_tokens: i, cache_creation_input_tokens: cc, cache_read_input_tokens: cr, output_tokens: o });
@@ -115,7 +117,8 @@ test("cli: the session's transcript is found under CLAUDE_CONFIG_DIR's projects 
   const { CLAUDE_DOCTOR_PROJECTS: _override, ...env } = process.env;
   const r = spawnSync(process.execPath, [SCRIPT, "--json"], {
     encoding: "utf8",
-    env: { ...env, HOME: makeTempDir("depth-probe-home"), CLAUDE_CONFIG_DIR: config, CLAUDE_CODE_SESSION_ID: "sess-cfg" },
+    env: { ...env, HOME: makeTempDir("depth-probe-home"), CLAUDE_CONFIG_DIR: config, CLAUDE_CODE_SESSION_ID: "sess-cfg",
+      DEVCYCLE_RUNS_DIR: makeTempDir("depth-probe-runs-") },
   });
   assert.equal(r.status, 0, r.stderr);
   assert.equal(JSON.parse(r.stdout).depth, 600);
@@ -133,7 +136,8 @@ test("cli: --json adds the effort resolved for the probed model", () => {
     writeFileSync(join(cwd, ".claude", "settings.json"), JSON.stringify(settings));
     const r = spawnSync(process.execPath, [SCRIPT, "--transcript", file, "--json"], {
       cwd, encoding: "utf8",
-      env: { ...env, HOME: makeTempDir("depth-probe-home"), CLAUDE_CONFIG_DIR: makeTempDir("depth-probe-config"), ...extra },
+      env: { ...env, HOME: makeTempDir("depth-probe-home"), CLAUDE_CONFIG_DIR: makeTempDir("depth-probe-config"),
+        DEVCYCLE_RUNS_DIR: makeTempDir("depth-probe-runs-"), ...extra },
     });
     assert.equal(r.status, 0, r.stderr);
     return JSON.parse(r.stdout);
@@ -158,9 +162,97 @@ test("cli: --transcript prints one depth line and exits 0", () => {
   const dir = makeTempDir("depth-probe");
   const file = join(dir, "t.jsonl");
   writeJsonl(file, [assistant("claude-opus-5", usage(52340, 0, 100000, 9), "2026-10-07T07:00:00Z")]);
-  const r = spawnSync(process.execPath, [SCRIPT, "--transcript", file], { encoding: "utf8" });
+  const r = spawnSync(process.execPath, [SCRIPT, "--transcript", file],
+    { encoding: "utf8", cwd: dir, env: { ...process.env, DEVCYCLE_RUNS_DIR: makeTempDir("depth-probe-runs-") } });
   assert.equal(r.status, 0, r.stderr);
-  assert.equal(r.stdout.trim(), "depth: 152340 tokens (15.2% of 1000000, model claude-opus-5) — band: over-budget");
+  // claude-opus-5 reads cache at $0.5/M: 56,933 tokens past the fallback restart depth = $0.03; the `other`
+  // fallback $0.72 on Opus 5.5 ($0.2/M) scales to $1.80.
+  assert.equal(r.stdout.trim(),
+    "depth: 152340 tokens (15.2% of 1000000, model claude-opus-5) — band: over-budget — reset: continue (rule cost, carried $0.03 of $1.80 fallback)");
+});
+
+test("transcriptDepths: one depth per request, split records collapsed, synthetic records skipped", () => {
+  const dir = makeTempDir("depth-probe");
+  const file = join(dir, "t.jsonl");
+  const turn = (requestId, u) => ({ ...assistant("claude-opus-5-5", u, "2026-12-03T10:00:00Z"), requestId });
+  writeJsonl(file, [
+    turn("r1", usage(10, 0, 90_000, 5)),
+    turn("r2", usage(10, 0, 95_000, 1)),
+    turn("r2", usage(10, 0, 95_000, 40)),
+    assistant("<synthetic>", usage(0, 0, 0, 0), "2026-12-03T10:00:01Z"),
+    turn("r3", usage(10, 2_000, 100_000, 7)),
+  ]);
+  assert.deepEqual(transcriptDepths(file), { depths: [90_010, 95_010, 102_010], compacted: false, model: "claude-opus-5-5" });
+});
+
+test("transcriptDepths: an auto compaction boundary marks the session compacted; a manual one, or a quoted marker, does not", () => {
+  const dir = makeTempDir("depth-probe");
+  const rec = (trigger) => ({ type: "system", subtype: "compact_boundary", compactMetadata: { trigger, preTokens: 360_000 } });
+  const quoted = { type: "user", message: { content: 'the "compact_boundary" record with "trigger":"auto"' } };
+  const turn = assistant("claude-opus-5-5", usage(10, 0, 90_000, 5), "2026-12-03T10:00:00Z");
+  for (const [name, records, want] of [["auto", [turn, rec("auto")], true], ["manual", [turn, rec("manual")], false], ["quoted", [turn, quoted], false]]) {
+    const file = join(dir, `${name}.jsonl`);
+    writeJsonl(file, records);
+    assert.equal(transcriptDepths(file).compacted, want, name);
+  }
+});
+
+test("transcriptDepths: a compaction of either trigger restarts the depths; the flag and the model outlive it", () => {
+  const dir = makeTempDir("depth-probe");
+  const turn = (depth) => assistant("claude-opus-5-5", usage(0, 0, depth, 9), "2026-12-03T10:00:00Z");
+  for (const [trigger, auto] of [["manual", false], ["auto", true]]) {
+    const boundary = { type: "system", subtype: "compact_boundary", compactMetadata: { trigger } };
+    const file = join(dir, `restart-${trigger}.jsonl`);
+    writeJsonl(file, [turn(300_000), boundary, turn(100_000)]);
+    assert.deepEqual(transcriptDepths(file), { depths: [100_000], compacted: auto, model: "claude-opus-5-5" }, trigger);
+    writeJsonl(file, [turn(300_000), boundary]);
+    assert.deepEqual(transcriptDepths(file), { depths: [], compacted: auto, model: "claude-opus-5-5" }, trigger);
+  }
+});
+
+// --transcript against an empty run-record pool, so every figure is the fallback.
+function probeRecords(records, args = []) {
+  const dir = makeTempDir("depth-probe");
+  const file = join(dir, "t.jsonl");
+  writeJsonl(file, records);
+  return spawnSync(process.execPath, [SCRIPT, "--transcript", file, "--json", "--stage", "execution", ...args],
+    { encoding: "utf8", cwd: dir, env: { ...process.env, DEVCYCLE_RUNS_DIR: makeTempDir("depth-probe-runs-") } });
+}
+const BOUNDARY = { type: "system", subtype: "compact_boundary", compactMetadata: { trigger: "manual" } };
+const at = (depth) => assistant("claude-opus-5-5", usage(0, 0, depth, 9), "2026-12-03T10:00:00Z");
+
+test("cli: cost carried before a compaction does not reset the shallow session after it", () => {
+  const r = probeRecords([...Array.from({ length: 20 }, () => at(300_000)), BOUNDARY, at(100_000)]);
+  assert.equal(r.status, 0, r.stderr);
+  const { reset } = JSON.parse(r.stdout);
+  assert.deepEqual([reset.action, reset.rule], ["continue", "cost"]);
+  assert.ok(Math.abs(reset.carried - (100_000 - 95_407) * 0.2 / 1e6) < 1e-12, `${reset.carried}`);
+});
+
+test("cli: a subagent's restart depth stays its own first request across a compaction", () => {
+  const r = probeRecords([at(50_000), BOUNDARY, at(200_000)], ["--agent", "a1"]);
+  assert.equal(r.status, 0, r.stderr);
+  const { reset } = JSON.parse(r.stdout);
+  assert.ok(Math.abs(reset.carried - 150_000 * 0.2 / 1e6) < 1e-12, `${reset.carried}`);
+});
+
+test("cli: no request since the last compaction is unmeasured, never the depth before it", () => {
+  const r = probeRecords([at(300_000), BOUNDARY]);
+  assert.equal(r.status, 1, r.stdout);
+  assert.match(r.stderr, /^depth-probe: no usage record since the last compaction/);
+});
+
+test("cli: --json carries the reset answer and the compaction flag, never the per-request depths", () => {
+  const dir = makeTempDir("depth-probe");
+  const file = join(dir, "t.jsonl");
+  writeJsonl(file, [assistant("claude-opus-5-5", usage(0, 0, 360_000, 9), "2026-12-03T10:00:00Z")]);
+  const r = spawnSync(process.execPath, [SCRIPT, "--transcript", file, "--json", "--stage", "execution"],
+    { encoding: "utf8", cwd: dir, env: { ...process.env, DEVCYCLE_RUNS_DIR: makeTempDir("depth-probe-runs-") } });
+  assert.equal(r.status, 0, r.stderr);
+  const out = JSON.parse(r.stdout);
+  assert.equal(out.depths, undefined);
+  assert.equal(out.compacted, false);
+  assert.deepEqual([out.reset.action, out.reset.rule, out.reset.resetCostSource], ["reset", "ceiling", "fallback"]);
 });
 
 test("cli: a failure exits 1 with one depth-probe line on stderr", () => {
@@ -276,4 +368,26 @@ test("an apostrophe inside a shell comment does not drop the command's prints", 
 test("an in-place sed edit is not a source print", () => {
   assert.deepEqual(readsOf(["sed -ni 's/a/b/p' f.md", "sed -i -n 5p g.md", "sed --in-place -n 5p h.md", "sed --in-place=.bak -n 5p k.md"]), { sourcePrints: 0, reads: {} });
   assert.deepEqual(readsOf(["sed -n 5p f.md"]), { sourcePrints: 1, reads: { "f.md": 1 } });
+});
+
+test("cli: --transcript prices the reset with this repo's measured figures once there are enough rows", () => {
+  const dir = makeTempDir("depth-probe");
+  const runs = makeTempDir("depth-probe-runs-");
+  const slugDir = join(runs, repoSlug(dir));
+  mkdirSync(slugDir, { recursive: true });
+  const rows = [];
+  for (let i = 0; i < MIN_ROWS; i++) {
+    rows.push({ kind: "reset-cost", stage: "execution", startUpUSD: 0.5, restartDepth: 50_000, model: "claude-opus-5-5" });
+    rows.push({ kind: "session-end", sessionHash: `s${i}`, stage: "execution", closeOutUSD: 0.1, model: "claude-opus-5-5" });
+  }
+  writeFileSync(join(slugDir, "r.jsonl"), rows.map((r) => JSON.stringify(r)).join("\n") + "\n");
+  const file = join(dir, "t.jsonl");
+  writeJsonl(file, [assistant("claude-opus-5-5", usage(0, 0, 100_000, 9), "2026-12-03T10:00:00Z")]);
+  const r = spawnSync(process.execPath, [SCRIPT, "--transcript", file, "--json", "--stage", "execution"],
+    { encoding: "utf8", cwd: dir, env: { ...process.env, DEVCYCLE_RUNS_DIR: runs } });
+  assert.equal(r.status, 0, r.stderr);
+  const { reset } = JSON.parse(r.stdout);
+  assert.equal(reset.resetCostSource, "measured");
+  assert.ok(Math.abs(reset.resetCost - 0.6) < 1e-9);
+  assert.ok(Math.abs(reset.carried - 50_000 * 0.2 / 1e6) < 1e-12);
 });

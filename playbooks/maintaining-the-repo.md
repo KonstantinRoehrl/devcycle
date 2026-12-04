@@ -220,9 +220,10 @@ A repo-wide multi-lens pass is the unbounded fan-out shape that has historically
   adversarial verify + reconcile are a **separately-governed sub-fan-out**, bounded by the panel's
   own concurrency limit (`VERIFY_CONCURRENCY` in `workflows/review-panel.js`), and are **not**
   counted against this pass ceiling;
-- a **hard stop at the ≥20% context-depth band** `delegation.md` already defines
-  (`node "${CLAUDE_PLUGIN_ROOT}/scripts/depth-probe.mjs"`); on a hard stop the coverage statement
-  names the unswept remainder;
+- a **hard stop on a `reset` that forces a clear**, as the probe
+  (`node "${CLAUDE_PLUGIN_ROOT}/scripts/depth-probe.mjs"`) answers it; read which resets those are with
+  `node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/handoff.md the-ceiling-overrides-the-table`;
+  on a hard stop the coverage statement names the unswept remainder;
 - every dispatch resolves its model per `${CLAUDE_PLUGIN_ROOT}/references/model-routing.md`; the
   history inspector routes to the fast tier.
 

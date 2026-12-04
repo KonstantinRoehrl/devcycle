@@ -22,7 +22,7 @@ flowchart TD
 
     CYCLE --> STATE("Step 0 · state file<br/>root · branch · request · first-run config"):::stage
     STATE --> TRIAGE{"Triage<br/>maturity · kind · size"}:::stage
-    CONT -. "re-derives position from .devcycle/state.md<br/>and re-enters at any stage below — this is how<br/>a cycle crosses nearly every boundary" .-> TRIAGE
+    CONT -. "re-derives position from .devcycle/state.md<br/>and re-enters at any stage below — this is how<br/>a cycle crosses every boundary that clears" .-> TRIAGE
 
     TRIAGE -->|"rough idea"| SCOPING
     TRIAGE -. "mature input — scoping skipped" .-> BRAINSTORM
@@ -112,7 +112,7 @@ flowchart TD
         L5["solid arrow = guided pipeline flow"]:::structural
         L6["dashed arrow = standalone command path"]:::structural
         L7["arrow back up the flow = a loop"]:::structural
-        L8["stage-to-stage arrow = also a stop:<br/>handoff written, then /clear + /devcycle:continue"]:::structural
+        L8["stage-to-stage arrow = also a handoff boundary:<br/>continue, or stop for a clear or fresh session"]:::structural
     end
 
     classDef stage fill:#EEEDFE,stroke:#534AB7,color:#3C3489;
@@ -210,9 +210,14 @@ Bulk-mechanical requests — one uniform edit rule across many files — take an
 path: after two confirmation gates the change runs through the pilot-first mechanical-sweep
 workflow instead of implementer waves.
 
-Expect the walk to stop often. Nearly every stage boundary ends the session: devcycle halts and
-asks you to run `/clear` and then `/devcycle:continue`, so a cycle plays out as several short
-sessions rather than one long one. Nothing is lost across those stops — the scope, spec, plan,
+Every stage boundary writes a handoff block that says whether to go on. At most boundaries the reset
+rule ([`scripts/reset-rule.mjs`](../../scripts/reset-rule.mjs)) decides: the walk continues in the
+same session while carrying its context has cost less than a reset into the next stage, and otherwise
+devcycle halts and asks you to run `/clear` and then `/devcycle:continue`. Some boundaries are fixed:
+the one into branch review always clears (bias control), and entering on-device verification, or
+re-entering it after a fix, asks for a fresh session.
+[`references/handoff.md`](../../references/handoff.md) owns the table, so a cycle plays out as
+one or more sessions. Nothing is lost across those stops — the scope, spec, plan,
 ledger, and state file on disk are what carry the run forward, and the conversation that
 produced them is not needed again. On re-entry `/devcycle:continue` locates that state file with
 `scripts/find-state-files.mjs`, a Node walk that consults no gitignore — so the gitignored
@@ -220,15 +225,15 @@ produced them is not needed again. On re-entry `/devcycle:continue` locates that
 `find`/`rg` search. Discovery also looks in each other worktree of the repo and labels a file that
 belongs elsewhere. `resume-check` refuses a cycle whose branch already landed or that belongs to
 another checkout, and asks you what to do. Compacting is deliberately not one of the options: it leaves
-the expensive part of a context behind, where clearing actually returns it. Between execution's
-waves you can hand those stops to a driver instead — next section.
+the expensive part of a context behind, where clearing actually returns it. Execution's
+wave boundaries can be handed to a driver instead — next section.
 
 ### Unattended execution
 
-Opt in by answering **Start unattended** when `/devcycle:continue` resumes at execution, or set
+Opt in by answering **Start unattended** when execution starts, or set
 `executionMode` to `unattended` to start it with no question, and that session starts
-`scripts/drive-execution.mjs`, which takes over the one stop that repeats inside execution:
-the clear between waves. It starts a fresh `claude -p` session per wave — the
+`scripts/drive-execution.mjs`, which takes over the one boundary that repeats inside execution,
+the one between waves, and always clears there. It starts a fresh `claude -p` session per wave — the
 session `/clear` plus `/devcycle:continue` would give you — and ends at the branch-review handoff,
 at the first gate that needs you, or at a stall or a cap. Branch review, on-device verification and
 finish stay yours. The starting session watches the run, restarts a resumable end and asks you

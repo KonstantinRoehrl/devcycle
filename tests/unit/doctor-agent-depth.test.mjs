@@ -6,7 +6,7 @@ import { createHash } from "node:crypto";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { readRunRecords, agentDepthTable, emitComplianceCandidates, formatComplianceCandidate,
   complianceCandidatesOf, impactScores, COMPLIANCE_TYPES, summarizeSession, renderReport } from "../../scripts/doctor.mjs";
-import { HARD_STOP, OVER_BUDGET, wholePercent } from "../../scripts/depth-bands.mjs";
+import { CEILING, HARD_STOP, OVER_BUDGET, wholePercent } from "../../scripts/depth-bands.mjs";
 
 const OB = wholePercent(OVER_BUDGET), HS = wholePercent(HARD_STOP);
 
@@ -126,6 +126,7 @@ test("renderReport: the depth disclosure and the bins appendix say the bins are 
     message: { model: "claude-opus-5", usage: { input_tokens: 10, cache_creation_input_tokens: 100, cache_read_input_tokens: 1000, output_tokens: 20 } } };
   const report = renderReport([summarizeSession(SESSION, [turn])], { repo: "devcycle", today: "2026-10-07", scope: "every devcycle-tagged session" });
   assert.ok(report.includes("Depth bins are absolute token counts, because cache-read cost grows with absolute tokens."));
+  assert.ok(report.includes(`or at the ceiling of ${wholePercent(CEILING)}% of the window; its fallback, when no price or reset cost is known, is the depth bands`));
   assert.ok(report.includes(`a fraction of the model's context window — over budget from ${OB}%, hard stop from ${HS}% —`));
   assert.ok(report.includes(`These bins are not the context-depth bands, which are fractions of the model's window (over budget from ${OB}%, hard stop from ${HS}%).`));
   const lines = report.split("\n");

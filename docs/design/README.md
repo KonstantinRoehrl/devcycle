@@ -207,17 +207,19 @@ Mechanics:
   re-derives pipeline position from state + ledger + plan, making **clear-and-resume** viable (cheaper and
   cleaner than compaction).
 
-The action column takes exactly three values — `Continue`, `Clear + /devcycle:continue`, `Fresh session`.
-**`references/handoff.md` owns the table** of per-boundary defaults, the one test that softens a
-default to `Continue`, and the await gate that stops the pipeline at every other boundary; read it
-there. This section kept its own copy of that table until 2026-08-06, and the copy had already
-drifted — a second answer to the same question is worse than one place to look.
+A handoff block's context action takes exactly three values — `Continue`, `Clear + /devcycle:continue`,
+`Fresh session`. **`references/handoff.md` owns the table** of boundaries, which rows are fixed and
+which the reset rule (`scripts/reset-rule.mjs`) decides, and the await gate that holds the pipeline at
+any action but `Continue`; read it there. This section kept its own copy of that table until
+2026-08-06, and the copy had already drifted — a second answer to the same question is worse than one
+place to look.
 
-What this costs the user is stops: the pipeline halts at nearly every boundary, so a cycle spans several short
-sessions instead of one long one. Compacting is gone as an action entirely — compaction leaves the
-expensive part of a context behind, and the measured case was decisive: the month's most expensive session sat at
-39% *after* `/compact` and was still the single largest line item. Clearing is the only action that actually
-returns the context, and files already carry everything the next stage needs.
+What this costs the user is stops: outside the fixed rows, a boundary stops for a clear only when the
+reset rule says so, and each such stop splits the cycle into another session. Compacting is gone as an
+action entirely — compaction leaves the expensive part of a context behind, and the measured case was
+decisive: the month's most expensive session sat at 39% *after* `/compact` and was still the single
+largest line item. Clearing is the only action that actually returns the context, and files already
+carry everything the next stage needs.
 
 The execution→review boundary is **bias control**, not just cost hygiene: a reviewer that watched the code being
 written inherits the implementer's assumptions. Context loss there is the point.
@@ -325,8 +327,10 @@ gated by `userConfig.crossModelReview`.
   ownership, including this knob's floor, in `references/config.md` § Learn staleness).
 - Once encoded, corresponding personal memories (e.g. never-local-merge-to-dev) are deleted.
 - `subagentBudget` (added 2026-10-07) is the hooks module's limiter tier: `warn`, the default,
-  adds a budget note to a subagent's next tool result once it passes 15% of its context window,
-  then to every fifth one; `enforce` also refuses reads at 20%; `off` does neither. A fork or a
+  adds a reset note to a subagent's next tool result once carrying its context costs more than a
+  fresh agent would or it reaches 35% of its context window, then to every fifth one, and
+  a budget note from 15% when the cost cannot be priced; `enforce` also
+  refuses reads at 35%, or 20% on the fallback; `off` does neither. A fork or a
   teammate is never limited. It is profile-independent, so it takes no `auto`.
 - `handoffNotification` (added 2026-10-16) is whether devcycle tells the user that a handoff is
   safe to clear, and that an unattended run stopped for them: `off`, the default; `terminal`, raised

@@ -17,7 +17,7 @@ import { defaultBranches, isProtectedBranch } from "./branch-names.mjs";
 import { EFFORT_LEVELS, resolveEffort } from "./claude-settings.mjs";
 import { parseFlags, requireCount, requireValue } from "./cli-flags.mjs";
 import { contextDepth, OVER_BUDGET, windowFor } from "./depth-bands.mjs";
-import { SYNTHETIC_MODEL } from "./depth-probe.mjs";
+import { claudeProjectsDir, resolveReset, SYNTHETIC_MODEL } from "./depth-probe.mjs";
 import { DISPATCH_ENDED, dispatchHealth, recordDeath, sessionSlugDir } from "./dispatch-health.mjs";
 import { acquireDriveLock, DRIVE_LOCK_REL, driveLockUnavailable, driveTokenHash, lockNamesState, readDriveLockHolder, readLiveDriveLock, releaseDriveLock } from "./drive-lock.mjs";
 import { buildProgress, removeProgress, writeProgress } from "./drive-progress.mjs";
@@ -758,6 +758,22 @@ function judge({ ctx, opts, s, before, after, stalls, churn, spent, waited, atte
   return verdict(reason, null, null, counts);
 }
 
+// A session its depth ended, at a mid-wave valve or a start it found too deep, names the rule its
+// transcript reads, where that is the ceiling or the fallback; a wave handoff is the handoff table's
+// fixed clear.
+function endRuleOf(root, s, { exitReason, stopReason }) {
+  if (exitReason === "handoff") return "table";
+  const byDepth = exitReason === "valve" || stopReason === "depth-at-start";
+  if (!byDepth || !s.sessionId) return exitReason;
+  const env = { ...process.env, CLAUDE_CODE_SESSION_ID: s.sessionId, CLAUDE_DOCTOR_PROJECTS: claudeProjectsDir(process.env) };
+  try {
+    const { rule } = resolveReset(env, root, { stage: "execution" }).reset;
+    return rule === "ceiling" || rule === "fallback" ? rule : exitReason;
+  } catch {
+    return exitReason;
+  }
+}
+
 // A session that died before its init event has no id. Its stand-in must differ per session —
 // such sessions start within one second, too close for any timestamp — and the record keeps only
 // its hash, so the drive token never lands there.
@@ -773,6 +789,7 @@ function writeRecord(ctx, s, r, n) {
     committedBefore: r.before.committed,
     committedAfter: r.after.committed,
     exitReason: r.exitReason,
+    endRule: endRuleOf(ctx.root, s, r),
     stallCount: r.stalls,
     guardDenials: s.denials,
   };

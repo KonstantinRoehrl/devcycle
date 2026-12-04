@@ -47,7 +47,7 @@ test("the stage budget's two counters", () => {
 });
 
 test("depth-probe re-exports the leaf's own bindings, so every existing caller runs one implementation", () => {
-  for (const name of ["contextDepth", "budgetBand", "windowFor", "ASSUMED_WINDOW"]) assert.equal(probe[name], bands[name], name);
+  for (const name of ["contextDepth", "budgetBand", "windowFor", "ASSUMED_WINDOW", "SYNTHETIC_MODEL"]) assert.equal(probe[name], bands[name], name);
 });
 
 test("depth-bands imports pricing.mjs and nothing else — the hooks module, which has no Node, loads it", () => {

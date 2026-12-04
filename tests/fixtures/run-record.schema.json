@@ -30,7 +30,8 @@
       "properties": {
         "kind": { "const": "session" },
         "runId": { "type": "string", "pattern": "^[0-9a-f]{16}$" },
-        "sessionHash": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
+        "sessionHash": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+        "driven": { "type": "boolean" }
       },
       "required": ["kind", "runId", "sessionHash"],
       "additionalProperties": false
@@ -235,7 +236,7 @@
         },
         "agentType": { "type": "string", "pattern": "^[A-Za-z0-9:_.-]{1,80}$" },
         "agentId": { "type": "string", "pattern": "^[0-9a-z]{1,40}$" },
-        "model": { "type": "string", "pattern": "^[A-Za-z0-9:_.\\[\\]-]{1,80}$" },
+        "model": { "type": "string", "pattern": "^[A-Za-z0-9:_.@\\[\\]-]{1,80}$" },
         "tokens": { "type": "integer", "minimum": 0 },
         "toolUses": { "type": "integer", "minimum": 0 },
         "durationMs": { "type": "integer", "minimum": 0 },
@@ -261,7 +262,7 @@
         },
         "agentType": { "type": "string", "pattern": "^[A-Za-z0-9:_.-]{1,80}$" },
         "agentId": { "type": "string", "pattern": "^[0-9a-z]{1,40}$" },
-        "model": { "type": "string", "pattern": "^[A-Za-z0-9:_.\\[\\]-]{1,80}$" },
+        "model": { "type": "string", "pattern": "^[A-Za-z0-9:_.@\\[\\]-]{1,80}$" },
         "role": { "enum": ["spike", "research", "drafter", "checker", "repair"] },
         "round": { "type": "integer", "minimum": 1 },
         "inputTokens": { "type": "integer", "minimum": 0 },
@@ -269,7 +270,7 @@
         "cacheReadTokens": { "type": "integer", "minimum": 0 },
         "outputTokens": { "type": "integer", "minimum": 0 },
         "usd": { "type": ["number", "null"], "minimum": 0 },
-        "measurement": { "type": "string", "pattern": "^[A-Za-z0-9:_.\\[\\]-]{1,120}$" },
+        "measurement": { "type": "string", "pattern": "^[A-Za-z0-9:_.@\\[\\]-]{1,120}$" },
         "turns": { "type": "integer", "minimum": 0 },
         "explicitModel": { "type": "boolean" },
         "continuationOf": { "type": "integer", "minimum": 0 },
@@ -325,8 +326,8 @@
         },
         "agentId": { "type": "string", "pattern": "^[0-9a-z]{1,40}$" },
         "agentType": { "type": ["string", "null"], "pattern": "^[A-Za-z0-9:_.-]{1,80}$" },
-        "requestedModel": { "type": ["string", "null"], "pattern": "^[A-Za-z0-9:_.\\[\\]-]{1,80}$" },
-        "resolvedModel": { "type": ["string", "null"], "pattern": "^[A-Za-z0-9:_.\\[\\]-]{1,80}$" },
+        "requestedModel": { "type": ["string", "null"], "pattern": "^[A-Za-z0-9:_.@\\[\\]-]{1,80}$" },
+        "resolvedModel": { "type": ["string", "null"], "pattern": "^[A-Za-z0-9:_.@\\[\\]-]{1,80}$" },
         "parentAgentId": { "type": ["string", "null"], "pattern": "^[0-9a-z]{1,40}$" },
         "background": { "type": "boolean" },
         "fork": { "type": "boolean" },
@@ -341,12 +342,68 @@
         "refused": { "type": "integer", "minimum": 0 },
         "reason": { "enum": ["answer", "aborted", "refusal", "error"] },
         "isAborted": { "type": "boolean" },
+        "endRule": { "enum": ["cost", "ceiling", "fallback", null] },
+        "costBeforeFirstEdit": { "type": ["number", "null"], "minimum": 0 },
         "ts": { "type": "string", "format": "date-time" }
       },
       "required": [
         "kind", "runId", "stage", "agentId", "agentType", "requestedModel", "resolvedModel", "parentAgentId",
         "background", "fork", "steps", "peakDepth", "window", "windowAssumed", "peakBand", "toolResultChars",
         "warned", "refused", "reason", "isAborted", "ts"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "title": "session-end",
+      "type": "object",
+      "properties": {
+        "kind": { "const": "session-end" },
+        "runId": { "type": "string", "pattern": "^[0-9a-f]{16}$" },
+        "sessionHash": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+        "stage": {
+          "enum": [
+            "scoping", "audit", "diagnosis", "brainstorm", "planning", "execution",
+            "branch-review", "on-device", "fast-path", "sweep", "finish", "maintain", "done"
+          ]
+        },
+        "rule": { "enum": ["cost", "ceiling", "fallback", "table", "stopped"] },
+        "action": { "enum": ["continue", "reset", "reset-at-boundary", "unknown"] },
+        "depth": { "type": ["integer", "null"], "minimum": 0 },
+        "carried": { "type": ["number", "null"], "minimum": 0 },
+        "resetCost": { "type": ["number", "null"], "minimum": 0 },
+        "resetCostSource": { "enum": ["measured", "fallback", null] },
+        "closeOutUSD": { "type": ["number", "null"], "minimum": 0 },
+        "model": { "type": ["string", "null"], "pattern": "^[A-Za-z0-9:_.@\\[\\]-]{1,80}$" },
+        "compacted": { "type": "boolean" },
+        "ts": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "kind", "runId", "sessionHash", "stage", "rule", "action", "depth", "carried", "resetCost",
+        "resetCostSource", "closeOutUSD", "model", "compacted", "ts"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "title": "reset-cost",
+      "type": "object",
+      "properties": {
+        "kind": { "const": "reset-cost" },
+        "runId": { "type": "string", "pattern": "^[0-9a-f]{16}$" },
+        "sessionHash": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+        "stage": {
+          "enum": [
+            "scoping", "audit", "diagnosis", "brainstorm", "planning", "execution",
+            "branch-review", "on-device", "fast-path", "sweep", "finish", "maintain"
+          ]
+        },
+        "startUpUSD": { "type": "number", "minimum": 0 },
+        "restartDepth": { "type": "integer", "minimum": 0 },
+        "model": { "type": "string", "pattern": "^[A-Za-z0-9:_.@\\[\\]-]{1,80}$" },
+        "againstContinue": { "type": "boolean" },
+        "ts": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "kind", "runId", "sessionHash", "stage", "startUpUSD", "restartDepth", "model", "againstContinue", "ts"
       ],
       "additionalProperties": false
     },
@@ -359,7 +416,7 @@
         "sessionHash": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
         "startedAt": { "type": "string", "format": "date-time" },
         "endedAt": { "type": "string", "format": "date-time" },
-        "model": { "type": "string", "pattern": "^[A-Za-z0-9:_.\\[\\]-]{1,80}$" },
+        "model": { "type": "string", "pattern": "^[A-Za-z0-9:_.@\\[\\]-]{1,80}$" },
         "ledgerLinesBefore": { "type": "integer", "minimum": 0 },
         "ledgerLinesAfter": { "type": "integer", "minimum": 0 },
         "committedBefore": { "type": "integer", "minimum": 0 },
@@ -377,7 +434,13 @@
         "effort": { "enum": ["low", "medium", "high", "xhigh", "max", "default"] },
         "depthTokens": { "type": "integer", "minimum": 0 },
         "guardDenials": { "type": "integer", "minimum": 0 },
-        "waveAtStart": { "type": "integer", "minimum": 1 }
+        "waveAtStart": { "type": "integer", "minimum": 1 },
+        "endRule": {
+          "enum": [
+            "ceiling", "fallback", "table", "stopped", "handoff", "valve", "stalled", "budget", "transient",
+            "environment", "interrupted", "error", "dead-dispatch"
+          ]
+        }
       },
       "required": [
         "kind", "runId", "sessionHash", "startedAt", "endedAt", "model", "ledgerLinesBefore", "ledgerLinesAfter",

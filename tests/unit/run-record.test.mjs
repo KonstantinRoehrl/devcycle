@@ -998,6 +998,20 @@ const RR = new URL("../../scripts/run-record.mjs", import.meta.url).pathname;
 const rr = (args, env = {}) => spawnSync(process.execPath, [RR, ...args],
   { encoding: "utf8", env: { ...process.env, DEVCYCLE_RUNS_DIR: makeTempDir("run-record-help-"), ...env } });
 
+test("a session row says whether a driver started the session, read from the drive token", () => {
+  const rowFor = (token) => {
+    const runs = makeTempDir("runs-");
+    const repo = makeTempDir("run-record-driven-");
+    const { DEVCYCLE_DRIVE_TOKEN: _inherited, ...env } = process.env;
+    const r = spawnSync(process.execPath, [RR, "append", "--run", "0f1e2d3c4b5a6978", "--kind", "session", "--sessionId", "s", "--repo", repo],
+      { encoding: "utf8", env: { ...env, DEVCYCLE_RUNS_DIR: runs, ...(token ? { DEVCYCLE_DRIVE_TOKEN: token } : {}) } });
+    assert.equal(r.status, 0, r.stderr);
+    return JSON.parse(readFileSync(join(runs, repoSlug(repo), "0f1e2d3c4b5a6978.jsonl"), "utf8"));
+  };
+  assert.equal(rowFor(null).driven, false);
+  assert.equal(rowFor("a-driven-session").driven, true);
+});
+
 test("#275: --help and append --help answer on stdout with exit 0", () => {
   const top = rr(["--help"]);
   assert.equal(top.status, 0, top.stderr);
@@ -1006,7 +1020,7 @@ test("#275: --help and append --help answer on stdout with exit 0", () => {
   assert.equal(dispatch.status, 0, dispatch.stderr);
   assert.match(dispatch.stdout, /^append --kind dispatch\n  required: .*--taskId\b.*\n  optional: /);
   assert.doesNotMatch(dispatch.stdout, /append --kind session/);
-  assert.match(rr(["append", "--help", "--kind=session"]).stdout, /^append --kind session\n  required: --sessionId\n  optional: none$/m);
+  assert.match(rr(["append", "--help", "--kind=session"]).stdout, /^append --kind session\n  required: --sessionId\n  optional: --driven$/m);
   assert.match(rr(["append", "--help"]).stdout, /append --kind event\n/);
   const unknown = rr(["append", "--help", "--kind", "nope"]);
   assert.equal(unknown.status, 1);
@@ -1155,4 +1169,81 @@ test("append agent-cost refuses reads that are not JSON, not an object, or not n
     assert.match(r.stderr, why);
   }
   assert.strictEqual(readFileSync(recordPath("/tmp/cost6", runId), "utf8").split("\n").filter(Boolean).length, 1);
+});
+
+const SCHEMA = JSON.parse(readFileSync(join(REPO_ROOT, "tests/fixtures/run-record.schema.json"), "utf8"));
+const GOLDEN = readFileSync(join(REPO_ROOT, "tests/fixtures/run-record.golden.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l));
+const SESSION_END = ["--kind", "session-end", "--sessionId", "s1", "--stage", "planning", "--rule", "cost", "--action", "reset",
+  "--depth", "240000", "--carried", "1.25", "--resetCost", "1.98", "--resetCostSource", "fallback",
+  "--closeOutUSD", "0.31", "--model", "claude-opus-5-5", "--compacted", "false"];
+
+test("append writes a session-end row with typed numbers, a boolean and a stamped ts", () => {
+  const runs = makeTempDir("runs-");
+  const runId = newRun(runs, "/tmp/demo-se1");
+  const r = run(["append", "--run", runId, "--repo", "/tmp/demo-se1", ...SESSION_END], runs);
+  assert.strictEqual(r.status, 0, r.stderr);
+  const { ts, ...row } = lastLine("/tmp/demo-se1", runId);
+  assert.equal(typeof ts, "string");
+  assert.deepEqual(row, {
+    kind: "session-end", runId, sessionHash: hashSession("s1"), stage: "planning", rule: "cost", action: "reset",
+    depth: 240000, carried: 1.25, resetCost: 1.98, resetCostSource: "fallback", closeOutUSD: 0.31, model: "claude-opus-5-5", compacted: false,
+  });
+});
+
+test("append writes a reset-cost row and accepts null figures only where the schema admits them", () => {
+  const runs = makeTempDir("runs-");
+  const repo = "/tmp/demo-se2";
+  const runId = newRun(runs, repo);
+  const cost = run(["append", "--run", runId, "--repo", repo, "--kind", "reset-cost", "--sessionId", "s1", "--stage", "execution",
+    "--startUpUSD", "0.42", "--restartDepth", "95407", "--model", "claude-opus-5-5", "--againstContinue", "true"], runs);
+  assert.strictEqual(cost.status, 0, cost.stderr);
+  const row = lastLine(repo, runId);
+  assert.deepEqual([row.startUpUSD, row.restartDepth, row.againstContinue], [0.42, 95407, true]);
+
+  const nulls = SESSION_END.slice();
+  for (const flag of ["--depth", "--carried", "--resetCost", "--resetCostSource", "--closeOutUSD", "--model"]) nulls[nulls.indexOf(flag) + 1] = "null";
+  const ended = run(["append", "--run", runId, "--repo", repo, ...nulls], runs);
+  assert.strictEqual(ended.status, 0, ended.stderr);
+  const endRow = lastLine(repo, runId);
+  assert.deepEqual([endRow.depth, endRow.carried, endRow.resetCost, endRow.resetCostSource, endRow.closeOutUSD, endRow.model], [null, null, null, null, null, null]);
+
+  const before = readFileSync(recordPath(repo, runId), "utf8");
+  const bad = run(["append", "--run", runId, "--repo", repo, "--kind", "reset-cost", "--sessionId", "s1", "--stage", "execution",
+    "--startUpUSD", "null", "--restartDepth", "95407", "--model", "claude-opus-5-5", "--againstContinue", "false"], runs);
+  assert.notStrictEqual(bad.status, 0);
+  assert.equal(readFileSync(recordPath(repo, runId), "utf8"), before);
+});
+
+test("session-end, reset-cost and the other model fields admit every id canonicalModelId reads, the Vertex date form included", () => {
+  const vertex = "claude-opus-5-5@20261001";
+  for (const [kind, key] of [["session-end", "model"], ["reset-cost", "model"], ["drive", "model"], ["agent-depth", "model"], ["agent-cost", "model"], ["agent-trace", "resolvedModel"], ["agent-trace", "requestedModel"]]) {
+    const row = GOLDEN.find((o) => o.kind === kind);
+    assert.deepEqual(validate({ ...row, [key]: vertex }, subSchemaFor(SCHEMA, kind)), [], `${kind}.${key}`);
+  }
+});
+
+test("append rejects a session-end rule or action the schema does not permit", () => {
+  const runs = makeTempDir("runs-");
+  const repo = "/tmp/demo-se3";
+  const runId = newRun(runs, repo);
+  for (const [flag, value, field] of [["--rule", "guess", /rule/], ["--action", "stay", /action/]]) {
+    const args = SESSION_END.slice();
+    args[args.indexOf(flag) + 1] = value;
+    const r = run(["append", "--run", runId, "--repo", repo, ...args], runs);
+    assert.notStrictEqual(r.status, 0);
+    assert.match(r.stderr, field);
+  }
+  assert.equal(readFileSync(recordPath(repo, runId), "utf8").trim().split("\n").length, 1);
+});
+
+test("drive and agent-trace rows accept the optional end-rule fields", () => {
+  const drive = GOLDEN.find((o) => o.kind === "drive");
+  const trace = GOLDEN.find((o) => o.kind === "agent-trace");
+  const driveSub = subSchemaFor(SCHEMA, "drive");
+  const traceSub = subSchemaFor(SCHEMA, "agent-trace");
+  assert.deepEqual(validate({ ...drive, endRule: "ceiling" }, driveSub), []);
+  assert.equal(validate({ ...drive, endRule: "cost" }, driveSub).length, 1);
+  assert.deepEqual(validate({ ...trace, endRule: "cost", costBeforeFirstEdit: 0.12 }, traceSub), []);
+  assert.deepEqual(validate({ ...trace, endRule: null, costBeforeFirstEdit: null }, traceSub), []);
+  assert.equal(validate({ ...trace, costBeforeFirstEdit: -1 }, traceSub).length, 1);
 });

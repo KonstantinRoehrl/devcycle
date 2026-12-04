@@ -14,10 +14,13 @@ import { isMain } from "./is-main.mjs";
 import { eachRecord } from "./jsonl.mjs";
 import { BASH_TIMEOUT_CEILING_MS } from "./platform-limits.mjs";
 import { sleepSync } from "./sleep.mjs";
+import { PLUGIN_ROOT } from "./stage-entry.mjs";
 import { briefPathFor, roundFindingsPath } from "./task-dispatch.mjs";
 import { HelpRequest, UsageError, appendLedgerLine, nextRetry, parseLedgerLine, taskEntries, taskFlags, usageLine, workTreeRoot } from "./task-ledger.mjs";
 
 export const DISPATCH_ENDED = "dispatch-ended";
+// A hold reason is run in a shell that has no plugin-root variable, so its commands name this copy.
+const ownScript = (name) => `node "${join(PLUGIN_ROOT, "scripts", name)}"`;
 // One redispatch per role per task, counted across sessions: a second death of the same role on the
 // same task is systematic, so it is the user's to decide.
 export const DEATH_CAP = 1;
@@ -437,7 +440,7 @@ export function holdReason({ task, holds, backgroundTasks = [] }) {
   if (!capture) return `${head} Finish the task and write the report, or write a report whose status says why you cannot.`;
   const phase = capture.command.match(CAPTURE_PHASE)[1];
   return `${head} Its ${phase} capture is still running: wait for it in the foreground with ` +
-    `\`node "$(devcycle-root)/scripts/capture-evidence.mjs" --await --task ${task} --phase ${phase}\`, ` +
+    `\`${ownScript("capture-evidence.mjs")} --await --task ${task} --phase ${phase}\`, ` +
     "rerun while it says still running, then finish the task and write the report.";
 }
 
@@ -494,7 +497,7 @@ export function holdTurnEnd({ root, ledgerPath = join(root, LEDGER_REL), session
   return {
     hold: true,
     reason: `devcycle: this driven session still has ${names} in flight, and ending the turn now loses ${working.length === 1 ? "it" : "them"}. ` +
-      `Wait inside the turn: run \`node "$(devcycle-root)/scripts/dispatch-health.mjs" --record --wait ${WAIT_MAX_MS}\` under the Bash tool's \`timeout: ${BASH_TIMEOUT_CEILING_MS}\` and act on its lines.`,
+      `Wait inside the turn: run \`${ownScript("dispatch-health.mjs")} --record --wait ${WAIT_MAX_MS}\` under the Bash tool's \`timeout: ${BASH_TIMEOUT_CEILING_MS}\` and act on its lines.`,
   };
 }
 

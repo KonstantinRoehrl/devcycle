@@ -137,7 +137,7 @@ walked from it. Every gate stays this command's, answered first; it reads their 
 - `knobDrift` lines with `state.knobsDeclined` false → step 2b's knob-change question;
   `state.knobsLine` null → write `- knobs:` from the fresh line, as step 2b says.
 - `branch.verdict` `switch-needed`, `integration` or `elsewhere` → step 4's rules.
-- `depth.band` `over-budget` or `hard-stop` → § Resume's depth rule; `unknown` → proceed.
+- `depth.reset.action` `reset` or `reset-at-boundary` → § Resume's depth rule; `unknown` → proceed.
 - `pendingDecision`, unless `drive.gate` has it → that task's `exhausted-unresolved` loop is the user's decision.
 - `handoff.ask` → step 2a's not-ready question, or its recovery gate when `handoff.uncontrolled` is set, before acting on `drive.action`.
 - `state.stopped` → a recorded stop, announced below; at `manual` or `none` § Resume closes it, and the start path otherwise.
@@ -165,11 +165,11 @@ then name each process left running and each uncommitted path it lists, which st
 node "${CLAUDE_PLUGIN_ROOT}/scripts/depth-probe.mjs"
 ```
 
-If it reports `over-budget` or `hard-stop`, say so and STOP: report the depth and the band,
-and tell the user this session is already too deep to resume into — `/clear` first, then
-`/devcycle:continue` again. Resuming anyway is the user's explicit call, not yours. If the
-probe exits non-zero, say the depth could not be measured, name its one-line reason, and
-proceed — an unmeasurable depth is not a deep one.
+If its `reset:` answer is `reset` or `reset-at-boundary`, say so and STOP: report the depth,
+the rule and its figures, and tell the user this session is already too deep to resume into —
+`/clear` first, then `/devcycle:continue` again. Resuming anyway is the user's explicit call, not yours.
+If the probe exits non-zero or answers `unknown`, say the depth could not be measured, name its
+one-line reason, and proceed — an unmeasurable depth is not a deep one.
 
 If `resume-check.mjs` printed `closed:`, the cycle is done — say so and stop, marking nothing.
 Otherwise **mark the stage in progress** before any work (no-op when driven):

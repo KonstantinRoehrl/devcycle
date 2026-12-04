@@ -1,29 +1,33 @@
 // Every prose restatement of the context-depth bands, held to scripts/depth-bands.mjs: SITES builds
-// each one from OVER_BUDGET / HARD_STOP, so changing a constant fails here until the prose moves
+// each one from CEILING / OVER_BUDGET / HARD_STOP, so changing a constant fails here until the prose moves
 // with it, and the coverage guard fails on a band percentage in a file or phrase nobody listed.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { HARD_STOP, OVER_BUDGET, wholePercent } from "../../scripts/depth-bands.mjs";
+import { CEILING, HARD_STOP, OVER_BUDGET, wholePercent } from "../../scripts/depth-bands.mjs";
 
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
 const OB = wholePercent(OVER_BUDGET);
 const HS = wholePercent(HARD_STOP);
+const C = wholePercent(CEILING);
 
 const SITES = [
   ["references/delegation.md", `over budget at ≥${OB}% of the window, hard stop at ≥${HS}%`],
-  ["playbooks/maintaining-the-repo.md", `hard stop at the ≥${HS}% context-depth band`],
-  ["docs/playbooks/maintaining-the-repo/README.md", `hard stop at the ≥${HS}% context-depth band`],
-  [".claude-plugin/plugin.json", `once the subagent passes ${OB}% of its context window`],
-  [".claude-plugin/plugin.json", `refuses Read, Grep, Glob, WebFetch and WebSearch at ${HS}%`],
-  ["docs/configuration/README.md", `from ${OB}% of its window`],
-  ["docs/configuration/README.md", `refuses reads at ${HS}%`],
-  ["docs/design/README.md", `passes ${OB}% of its context window`],
-  ["docs/design/README.md", `refuses reads at ${HS}%`],
-  ["docs/README.md", `passes ${OB}% of its window`],
-  ["docs/README.md", "refuses `Read`/`Grep`/`Glob`/`WebFetch`/`WebSearch` at " + `${HS}%`],
+  ["references/delegation.md", `always at ≥${C}% of the window`],
+  [".claude-plugin/plugin.json", `or once it reaches ${C}% of its context window`],
+  [".claude-plugin/plugin.json", `falls back to a budget note from ${OB}%`],
+  [".claude-plugin/plugin.json", `refuses Read, Grep, Glob, WebFetch and WebSearch at ${C}%, or at ${HS}% on the fallback`],
+  ["docs/configuration/README.md", `or it reaches ${C}% of its window`],
+  ["docs/configuration/README.md", `unpriced, a budget note from ${OB}%`],
+  ["docs/configuration/README.md", `refuses reads at ${C}%, or ${HS}% on the fallback`],
+  ["docs/design/README.md", `or it reaches ${C}% of its context window`],
+  ["docs/design/README.md", `a budget note from ${OB}% when the cost cannot be priced`],
+  ["docs/design/README.md", `refuses reads at ${C}%, or ${HS}% on the fallback`],
+  ["docs/README.md", `or reaches ${C}% of its window`],
+  ["docs/README.md", `a budget note from ${OB}% when the cost cannot be priced`],
+  ["docs/README.md", "refuses `Read`/`Grep`/`Glob`/`WebFetch`/`WebSearch` at " + `${C}%, or ${HS}% on the fallback`],
   ["docs/README.md", `marking \`warn\` from ${OB}% and \`breach\` from ${HS}% of the subagent's context window`],
 ];
 
