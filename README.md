@@ -153,9 +153,12 @@ survives `/clear`, compaction, and new sessions — resume any time with `/devcy
 How the stages hand off and how the state file is verified against the live checkout is covered in
 [`docs/pipeline/`](docs/pipeline/README.md).
 
-The pipeline pauses between stages by design: it stops at most stage boundaries and asks you to
-run `/clear` and then `/devcycle:continue`, so a cycle plays out as several short sessions
-rather than one long one.
+Some stage boundaries stop the pipeline and ask you to clear: run `/clear` and then
+`/devcycle:continue`, or open a fresh session where it asks for one. A few boundaries are fixed;
+outside those, a boundary stops for a clear only when the reset rule — which weighs the cost of
+carrying the session on against the cost of starting fresh — says so, and otherwise the same
+session carries on. [`references/handoff.md`](references/handoff.md) holds the table of
+boundaries.
 
 Execution can also walk its waves without you: when `/devcycle:continue` resumes at execution it
 asks whether to run them unattended, unless the `executionMode` setting already says (`unattended`
@@ -245,7 +248,7 @@ plugin ships. Start there.
   finishes (`scripts/plan-resume.mjs`); the figure is labelled uncalibrated until a benchmark pass calibrates it
   ([`docs/playbooks/planning-waves/README.md`](docs/playbooks/planning-waves/README.md) § Projected cost, the
   budget and resume).
-  The depth gate runs `scripts/depth-probe.mjs`, which
+  The depth gate runs `scripts/depth-probe.mjs`, which asks `scripts/reset-rule.mjs` whether carrying the session now costs more than a reset, and
   measures one transcript without loading doctor. Every `/devcycle:doctor` cost-analysis reply
   carries a per-version and per-stage overview, rendered by `scripts/doctor-overview.mjs` from
   the same tables as the full report. A step that needs one section of a shared reference loads
