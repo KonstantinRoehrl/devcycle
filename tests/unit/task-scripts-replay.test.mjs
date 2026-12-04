@@ -17,8 +17,8 @@ import { gitToplevel, repoSlug } from "../../scripts/run-record.mjs";
 import { makeRepo, commitAll, writeInto, sh } from "./helpers.mjs";
 
 const RUN = "5c4a5c4a5c4a5c4a";
-const DECISION = "fast:claude-sonnet-5-5 (auto: files=1, deps=none, steps=specified)";
-const REVIEW = "model fast:claude-sonnet-5-5 (auto: lines=2, files=1)";
+const DECISION = "fast:claude-sonnet-5-5 (rung 1)";
+const REVIEW = "model fast:claude-sonnet-5-5 (review, class step 0)";
 const PLAN = [
   "# Plan",
   "",
@@ -188,7 +188,7 @@ test("SC4 replay: a rejected round goes back to the implementer, then the next r
       `task=1 event=report-received outcome=complete ref=${report}`,
       `task=1 event=review-round outcome=${REVIEW} ref=${round1.briefPath}`,
       "task=1 event=review-verdict outcome=rejected ref=.devcycle/findings/1-round-1.md",
-      `task=1 event=dispatched outcome=model session (auto: escalated on retry=prior-rejection) ref=${fix.briefPath}`,
+      `task=1 event=dispatched outcome=model ${DECISION} ref=${fix.briefPath}`,
       `task=1 event=report-received outcome=complete ref=${report}`,
       `task=1 event=review-round outcome=${REVIEW} ref=${round2.briefPath}`,
       "task=1 event=review-verdict outcome=accepted ref=.devcycle/findings/1-round-2.md",
@@ -235,7 +235,7 @@ test("SC4 replay: after a green-gate failure the fix's review is the next round,
     assert.equal(commitTask(fx, "1", "true").action, "committed");
     assert.deepEqual(ledger(fx, "1").slice(4).map((l) => l.replace(/ ref=\S+$/, "")), [
       "task=1 event=review-verdict outcome=rejected (green gate: exit 1)",
-      `task=1 event=dispatched outcome=model session (auto: escalated on retry=prior-rejection)`,
+      `task=1 event=dispatched outcome=model ${DECISION}`,
       "task=1 event=report-received outcome=complete",
       `task=1 event=review-round outcome=${REVIEW}`,
       "task=1 event=review-verdict outcome=rejected (missing findings file)",

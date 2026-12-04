@@ -591,7 +591,7 @@ test("drive.via: the row's via= token is exposed; a row without one reads as an 
   assert.equal(setup(cycle(), { knobsLine: KNOBS }).drive.via, undefined, "with no row there is no via");
 });
 
-// The fixture plan with Task 2 widened to six files, so its implementer escalates on files=6 as Task 3's does on its dependencies.
+// The fixture plan with Task 2 widened to six files. The shipped policy has no list rule, so no task is an escalation candidate.
 const WIDE = PLAN.replace("- Modify: src/b.mjs\n", ["c", "d", "e", "f", "b"].map((n) => `- Modify: src/${n}.mjs\n`).join(""));
 // DRIVE_ROW's Haiku session: one family up is Sonnet.
 const SONNET_UP = (plan, tasks) => ({ family: "sonnet", model: "claude-sonnet-5-5", sessionModel: "claude-haiku-4-5", planHash: escalationPlanHash(plan), tasks });
@@ -601,9 +601,9 @@ const TASK_3 = { task: "3", reasons: ["deps=Tasks 1+2 committed"] };
 test("drive.escalation: the uncommitted tasks whose implementer would escalate above the session's model, the family they would get and why", () => {
   const r = setup(cycle({ state: [DRIVE_ROW], plan: WIDE }), { knobsLine: KNOBS });
   assert.equal(r.drive.action, "start");
-  assert.deepEqual(r.drive.escalation, SONNET_UP(WIDE, [TASK_2, TASK_3]));
+  assert.equal(r.drive.escalation, null);
   const one = setup(cycle({ state: [DRIVE_ROW], plan: WIDE, ledger: [committed(2)] }), { knobsLine: KNOBS });
-  assert.deepEqual(one.drive.escalation, SONNET_UP(WIDE, [TASK_3]), "a committed task is no candidate");
+  assert.equal(one.drive.escalation, null, "a committed task is no candidate");
   const none = setup(cycle({ state: [DRIVE_ROW], plan: WIDE, ledger: [committed(1), committed(2), committed(3)] }), { knobsLine: KNOBS });
   assert.equal(none.drive.escalation, null, "no uncommitted candidate asks nothing");
 });
@@ -613,7 +613,7 @@ test("drive.escalation: a token for this plan asks nothing again, one for anothe
   const answered = setup(cycle({ state: [`${DRIVE_ROW} escalate=none@${hash}`] }), { knobsLine: KNOBS });
   assert.deepEqual([answered.drive.escalate, answered.drive.escalation], [`none@${hash}`, null]);
   const stale = setup(cycle({ state: [`${DRIVE_ROW} escalate=sonnet:3@ffffffffffff`] }), { knobsLine: KNOBS });
-  assert.deepEqual([stale.drive.escalate, stale.drive.escalation], ["sonnet:3@ffffffffffff", SONNET_UP(PLAN, [TASK_3])]);
+  assert.deepEqual([stale.drive.escalate, stale.drive.escalation], ["sonnet:3@ffffffffffff", null]);
   assert.equal("escalate" in setup(cycle({ state: [DRIVE_ROW] }), { knobsLine: KNOBS }).drive, false, "a row with no token has no escalate");
 });
 
@@ -621,11 +621,10 @@ test("drive.escalation: computed on ask, start and gate; null on manual, with no
   const ask = cycle();
   const asked = withEmptyRuns(() => setup(ask, { knobsLine: KNOBS, env: sessionEnv(ask.repo, "claude-sonnet-5-5") }));
   assert.equal(asked.drive.action, "ask");
-  assert.deepEqual(asked.drive.escalation,
-    { family: "opus", model: "claude-opus-5-5", sessionModel: "claude-sonnet-5-5", planHash: escalationPlanHash(PLAN), tasks: [TASK_3] });
+  assert.equal(asked.drive.escalation, null);
   assert.equal(setup(cycle(), { knobsLine: KNOBS }).drive.escalation, null, "a session model that cannot be read asks nothing");
   const gated = setup(ended(cycle({ state: [DRIVE_ROW] }), runEnd("stalled", { code: 5 })), { knobsLine: KNOBS });
-  assert.deepEqual([gated.drive.action, gated.drive.escalation], ["gate", SONNET_UP(PLAN, [TASK_3])]);
+  assert.deepEqual([gated.drive.action, gated.drive.escalation], ["gate", null]);
   assert.equal(setup(cycle({ state: [MANUAL_ROW] }), { knobsLine: KNOBS }).drive.escalation, null);
   const fable = "- drive: auto model=claude-fable-5-2 opted=2026-11-29T10:00:00Z via=answer";
   assert.equal(setup(cycle({ state: [fable] }), { knobsLine: KNOBS }).drive.escalation, null, "no priced family ranks above Fable");

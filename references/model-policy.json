@@ -1,6 +1,7 @@
 {
   "dispatchForm": "alias",
   "fastFamily": "sonnet",
+  "qualifiedRules": [],
   "roles": {
     "starter": {
       "layer": "interactive session that starts the driver",
@@ -36,8 +37,7 @@
       "default": "fast tier within the line and file limits, else session tier",
       "tier": "auto",
       "knob": "taskReviewerModel",
-      "effort": "inherit",
-      "limits": { "maxLines": 400, "maxFiles": 5 }
+      "effort": "inherit"
     },
     "branch-review": {
       "layer": "subagent",

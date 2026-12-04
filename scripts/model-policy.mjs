@@ -1,9 +1,10 @@
 #!/usr/bin/env node
-// Owns which model each devcycle role runs on: the roles, their default tiers, the limits that
-// escalate one, and the audit string every resolution records. references/model-policy.json holds
-// the data; this file resolves it. scripts/model-pool.mjs keeps the knob arithmetic (pin, pool,
-// ladder, ceiling) and is called here for a set `*Model` knob; references/model-routing.md states
-// the policy in prose for the reader. It also owns the `escalate=` token a driven run's drive row
+// Owns which model each devcycle role runs on: the roles, their default tiers, the ladder a failing
+// implementer climbs, the qualified rules, and the audit string every resolution records.
+// references/model-policy.json holds the data; this file resolves it. scripts/task-ledger.mjs owns the
+// count of verified failures the ladder climbs on. scripts/model-pool.mjs keeps the knob arithmetic
+// (pin, pool, class step, ceiling) and is called here for a set `*Model` knob;
+// references/model-routing.md states the policy in prose for the reader. It also owns the `escalate=` token a driven run's drive row
 // can carry (what the user approved above the session's model) and the capped note a refused
 // escalation records.
 //
@@ -13,6 +14,7 @@
 // full id the ledger and `claude -p --model` take.
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import { EFFORT_LEVELS } from "./claude-settings.mjs";
 import { parseFlags, requireValue } from "./cli-flags.mjs";
 import { isMain } from "./is-main.mjs";
 import { sectionText } from "./md-sections.mjs";
@@ -91,8 +93,11 @@ export function escalationTarget({ ceiling, knob, table = loadTable(), pricing =
   return null;
 }
 
+// An outcome's notes all live inside its trailing parenthesis.
+const noted = (outcome, note) => outcome.replace(/\)$/, `, ${note})`);
+
 export function cappedOutcome(outcome, family) {
-  return outcome.replace(/\)$/, `, capped: ${family} not approved)`);
+  return noted(outcome, `capped: ${family} not approved`);
 }
 
 export function describeEscalation({ driveRow, planHash }) {
@@ -134,13 +139,59 @@ export function implementerSignals({ files = 0, deps = "none", stepsUnspecified 
   return signals;
 }
 
-export function reviewerSignals(stat, policy = loadPolicy()) {
-  if (stat === null || stat === undefined) return null;
-  const { maxLines, maxFiles } = policy.roles["task-reviewer"].limits;
-  const signals = [];
-  if (stat.lines > maxLines) signals.push(`lines=${stat.lines}`);
-  if (stat.files > maxFiles) signals.push(`files=${stat.files}`);
-  return signals;
+export const EFFORT_CAP = "xhigh";
+const TOP_RUNG = 3;
+
+export function ladderRung(failures) {
+  return Math.min(1 + Math.max(0, Math.trunc(failures || 0)), TOP_RUNG);
+}
+
+export function stepEffort(base, steps) {
+  const from = EFFORT_LEVELS.indexOf(base);
+  if (from === -1) return { effort: null, stepped: 0 };
+  const cap = EFFORT_LEVELS.indexOf(EFFORT_CAP);
+  if (from >= cap) return { effort: base, stepped: 0 };
+  const to = Math.min(from + steps, cap);
+  return { effort: EFFORT_LEVELS[to], stepped: to - from };
+}
+
+const COMPARE = {
+  ">": (a, b) => a > b, ">=": (a, b) => a >= b, "<": (a, b) => a < b, "<=": (a, b) => a <= b,
+  "==": (a, b) => a === b, "!=": (a, b) => a !== b,
+};
+
+export function qualifiedRules(taskFacts, policy = loadPolicy()) {
+  const holds = ({ fact, op, value }) => taskFacts[fact] != null && COMPARE[op](taskFacts[fact], value);
+  return policy.qualifiedRules.filter((rule) => rule.when.every(holds)).map(({ id, kind, reason }) => ({ id, kind, reason }));
+}
+
+export function classStepOf(outcome) {
+  if (/^model (session|escalated)\b/.test(outcome)) return 1;
+  const entry = /\(pooled: entry (\d+)\//.exec(outcome)?.[1];
+  return entry ? Number(entry) - 1 : 0;
+}
+
+function rungTwoSkip({ baseEffort, effortReachable }) {
+  if (!effortReachable) return "effort not reachable";
+  const { effort, stepped } = stepEffort(baseEffort, 1);
+  if (effort === null) return "effort unknown";
+  return stepped ? null : "effort at cap";
+}
+
+// With a stronger class to climb to: rung 2 raises effort, rung 3 changes class at the base effort.
+function classLadder(rung, facts) {
+  const skipped = rung === 2 ? rungTwoSkip(facts) : null;
+  if (rung === TOP_RUNG || skipped) return { rung: TOP_RUNG, classStep: 1, effort: null, skipped };
+  return { rung, classStep: 0, effort: rung === 2 ? stepEffort(facts.baseEffort, 1).effort : null, skipped };
+}
+
+// With no stronger class (a pin, or a fast tier that is the session tier): every climb is effort.
+function effortLadder(rung, { baseEffort, effortReachable }) {
+  if (rung === 1) return { rung, effort: null, note: `rung ${rung}` };
+  const { effort, stepped } = effortReachable ? stepEffort(baseEffort, rung - 1) : { stepped: 0 };
+  return stepped
+    ? { rung, effort, note: `rung ${rung}, effort ${effort}` }
+    : { rung: TOP_RUNG, effort: null, note: `rung ${TOP_RUNG}, no stronger tier or effort` };
 }
 
 export function resolveRole(role, { ceiling, driven = false, knob, facts = {}, escalation = null, policy = loadPolicy(), table = loadTable() }) {
@@ -151,17 +202,19 @@ export function resolveRole(role, { ceiling, driven = false, knob, facts = {}, e
   // "unknown" is the ceiling's absence, never a model id to hand to a dispatch.
   const named = ceiling === "unknown" ? null : ceiling;
 
-  const result = (model, tier, outcome) => ({
-    role, model, dispatch: dispatchAlias(model), effort: entry.effort, tier, outcome,
+  const result = (model, tier, outcome, { effort = null, rung = null } = {}) => ({
+    role, model, dispatch: dispatchAlias(model), effort: effort ?? entry.effort, tier, outcome, rung,
   });
 
   // The session tier: no override interactive; the ceiling by name when driven. A `(ceiling: …)`
   // outcome is model-pool's own wording for an unranked ceiling and stays verbatim.
-  const sessionTier = (outcome, tier = "session") => {
-    if (!driven) return result(null, tier, outcome);
+  const sessionTier = (outcome, extra, tier = "session") => {
+    if (!driven) return result(null, tier, outcome, extra);
     const recorded = outcome.startsWith("model session (ceiling:") ? outcome : outcome.replace(/^model session/, `model session:${ceiling}`);
-    return result(ceiling, tier, recorded);
+    return result(ceiling, tier, recorded, extra);
   };
+  const unranked = (extra) => sessionTier(`model session (ceiling: ${ceiling} unranked)`, extra);
+  const fromKnob = (pooled, outcome, extra) => result(pooled.model ?? (driven ? ceiling : null), "knob", outcome, extra);
 
   // A planning role always names its model, so there is no no-override form to fall back to.
   const planningTier = (label, fastOutcome) => fast !== null
@@ -169,11 +222,70 @@ export function resolveRole(role, { ceiling, driven = false, knob, facts = {}, e
     : result(named, "session", `model ${ceiling} (${label}: session tier, no fast tier under ${ceiling})`);
   const sessionNamed = (label, why) => result(named, "session", `model ${ceiling} (${label}: ${why})`);
 
+  const setKnob = Boolean(entry.knob) && parsePool(knob).kind !== "unset";
+
+  const implementer = () => {
+    const { failures = 0, baseEffort = null, effortReachable = false, task = {} } = facts;
+    const effortFacts = { baseEffort, effortReachable };
+    const rules = qualifiedRules(task, policy);
+    const startRule = rules.find((rule) => rule.kind === "start");
+    const rung = startRule ? TOP_RUNG : ladderRung(failures);
+    const lifted = escalation && rules.some((rule) => rule.kind === "list") ? escalation : null;
+
+    if (setKnob) {
+      const { kind, entries } = parsePool(knob);
+      const climb = kind === "pin" ? effortLadder(rung, effortFacts) : classLadder(rung, effortFacts);
+      const pooled = resolveModel({ value: knob, classStep: climb.classStep, orchestratorId: lifted?.id ?? ceiling, table });
+      if (pooled.model === null) return fromKnob(pooled, pooled.outcome, { rung: climb.rung });
+      // A pool entry the ceiling clamped is not the one the ladder asked for, so it gets no effort step.
+      const effort = kind === "pool" && pooled.model !== entries[Math.min(climb.classStep, entries.length - 1)] ? null : climb.effort;
+      const note = climb.note ?? `rung ${climb.rung}${effort ? `, effort ${effort}` : ""}`;
+      return fromKnob(pooled, noted(pooled.outcome, note), { effort, rung: climb.rung });
+    }
+    if (fast === null) return unranked({ rung });
+    if (lifted) return result(lifted.id, "escalated", `model escalated:${lifted.id} (approved escalation)`, { rung });
+    if (sameTier) {
+      const climb = effortLadder(rung, effortFacts);
+      return result(fast, "fast", `model fast:${fast} (${climb.note})`, climb);
+    }
+    const climb = classLadder(rung, effortFacts);
+    if (climb.classStep === 0) {
+      const note = climb.effort ? `, effort ${climb.effort}` : "";
+      return result(fast, "fast", `model fast:${fast} (rung ${climb.rung}${note})`, climb);
+    }
+    const why = startRule ? `, start rule ${startRule.id}` : climb.skipped ? `, rung 2 skipped: ${climb.skipped}` : "";
+    return sessionTier(`model session (rung ${climb.rung}${why})`, { rung: climb.rung });
+  };
+
+  const taskReviewer = () => {
+    const { classStep = 0 } = facts;
+    if (setKnob) {
+      const pooled = resolveModel({ value: knob, classStep, orchestratorId: ceiling, table });
+      return fromKnob(pooled, pooled.model === null ? pooled.outcome : noted(pooled.outcome, "review"));
+    }
+    if (fast === null) return unranked();
+    const outcome = `(review, class step ${classStep})`;
+    return classStep > 0 && !sameTier ? sessionTier(`model session ${outcome}`) : result(fast, "fast", `model fast:${fast} ${outcome}`);
+  };
+
+  // Branch review and walkthrough judge, so a pool saturates at its top entry.
+  const judging = () => {
+    if (!setKnob) return sessionTier("model session (auto)");
+    const pooled = resolveModel({ value: knob, classStep: Infinity, orchestratorId: ceiling, table });
+    return fromKnob(pooled, pooled.outcome);
+  };
+
   switch (role) {
+    case "implementer":
+      return implementer();
+    case "task-reviewer":
+      return taskReviewer();
+    case "branch-review": case "walkthrough":
+      return judging();
     case "driver":
-      return { role, model: null, dispatch: null, effort: null, tier: "none", outcome: "model none (driver: model-free)" };
+      return { role, model: null, dispatch: null, effort: null, tier: "none", outcome: "model none (driver: model-free)", rung: null };
     case "starter":
-      return { role, model: null, dispatch: null, effort: null, tier: "user", outcome: "model user (starter)" };
+      return { role, model: null, dispatch: null, effort: null, tier: "user", outcome: "model user (starter)", rung: null };
     case "coordinator": {
       if (fast === null || rank(ceiling, table) <= rank(fast, table))
         return { ...result(ceiling, "session", `model ${ceiling} (coordinator: ceiling)`), dispatch: null };
@@ -199,33 +311,6 @@ export function resolveRole(role, { ceiling, driven = false, knob, facts = {}, e
         ? result(fast, "fast", `model fast:${fast} (repair: drafter's fast tier)`)
         : sessionNamed("repair", "drafter's session tier");
   }
-
-  const setKnob = entry.knob && parsePool(knob).kind !== "unset";
-  if (setKnob) {
-    const signalCount = role === "implementer" ? implementerSignals(facts, policy).length
-      : role === "task-reviewer" ? reviewerSignals(facts.stat ?? null, policy)?.length ?? Infinity
-        : Infinity;
-    const lifted = escalation && Number.isFinite(signalCount) && signalCount > 0;
-    const pooled = resolveModel({ value: knob, signalCount, orchestratorId: lifted ? escalation.id : ceiling, table });
-    return result(pooled.model ?? (driven ? ceiling : null), "knob", pooled.outcome);
-  }
-
-  if (role === "branch-review" || role === "walkthrough") return sessionTier("model session (auto)");
-
-  const signals = role === "implementer" ? implementerSignals(facts, policy) : reviewerSignals(facts.stat ?? null, policy);
-  if (signals === null) return sessionTier("model session (auto: no file list)");
-  if (fast === null) return sessionTier(`model session (ceiling: ${ceiling} unranked)`);
-  if (!signals.length) {
-    const basis = role === "implementer"
-      ? `files=${facts.files ?? 0}, deps=${facts.deps ?? "none"}, steps=${facts.stepsUnspecified ? "unspecified" : "specified"}`
-      : `lines=${facts.stat.lines}, files=${facts.stat.files}`;
-    return result(fast, "fast", `model fast:${fast} (auto: ${basis})`);
-  }
-  if (escalation)
-    return result(escalation.id, "escalated", `model escalated:${escalation.id} (auto: approved escalation on ${signals.join(", ")})`);
-  if (sameTier)
-    return result(fast, "fast", `model fast:${fast} (auto: session tier is the fast tier; signals ${signals.join(", ")})`);
-  return sessionTier(`model session (auto: escalated on ${signals.join(", ")})`);
 }
 
 // references/model-routing.md § Roles renders this table from the policy; validate check 32 holds
