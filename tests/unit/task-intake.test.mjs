@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { spawnSync } from "node:child_process";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
@@ -529,4 +529,19 @@ test("a reset report whose brief names no continuation file, or names one that i
   const r = intake(missing, [], RESET_OUTCOME);
   assert.deepEqual([r.out.action, r.out.reason], ["needs-user", `reset report without its continuation file ${CONTINUATION}`]);
   assert.match(ledgerTail(missing), / event=report-received outcome=blocked reset without its continuation file ref=none /);
+});
+
+test("a continuation file written before the dispatch started is no proof of its reset, whether or not the start record survived", () => {
+  for (const record of [true, false]) {
+    const f = fixture();
+    if (!record) rmSync(join(f.repo, ".devcycle/dispatch/5-implementer-0-0.json"));
+    writeInto(f.repo, ".devcycle/briefs/5-implementer.md", `# Brief\nContinuation file: ${CONTINUATION}\n`);
+    writeInto(f.repo, CONTINUATION, "## Done\n- an earlier agent's step\n");
+    const before = new Date(Date.parse(STARTED) - 60_000);
+    utimesSync(join(f.repo, CONTINUATION), before, before);
+    const r = intake(f, [], RESET_OUTCOME);
+    assert.deepEqual([r.out.action, r.out.reason],
+      ["needs-user", `reset report without its continuation file ${CONTINUATION}: the one there predates this dispatch`], `record ${record}`);
+    assert.match(ledgerTail(f), / event=report-received outcome=blocked reset without its continuation file ref=none /);
+  }
 });

@@ -998,6 +998,20 @@ const RR = new URL("../../scripts/run-record.mjs", import.meta.url).pathname;
 const rr = (args, env = {}) => spawnSync(process.execPath, [RR, ...args],
   { encoding: "utf8", env: { ...process.env, DEVCYCLE_RUNS_DIR: makeTempDir("run-record-help-"), ...env } });
 
+test("a session row says whether a driver started the session, read from the drive token", () => {
+  const rowFor = (token) => {
+    const runs = makeTempDir("runs-");
+    const repo = makeTempDir("run-record-driven-");
+    const { DEVCYCLE_DRIVE_TOKEN: _inherited, ...env } = process.env;
+    const r = spawnSync(process.execPath, [RR, "append", "--run", "0f1e2d3c4b5a6978", "--kind", "session", "--sessionId", "s", "--repo", repo],
+      { encoding: "utf8", env: { ...env, DEVCYCLE_RUNS_DIR: runs, ...(token ? { DEVCYCLE_DRIVE_TOKEN: token } : {}) } });
+    assert.equal(r.status, 0, r.stderr);
+    return JSON.parse(readFileSync(join(runs, repoSlug(repo), "0f1e2d3c4b5a6978.jsonl"), "utf8"));
+  };
+  assert.equal(rowFor(null).driven, false);
+  assert.equal(rowFor("a-driven-session").driven, true);
+});
+
 test("#275: --help and append --help answer on stdout with exit 0", () => {
   const top = rr(["--help"]);
   assert.equal(top.status, 0, top.stderr);
@@ -1006,7 +1020,7 @@ test("#275: --help and append --help answer on stdout with exit 0", () => {
   assert.equal(dispatch.status, 0, dispatch.stderr);
   assert.match(dispatch.stdout, /^append --kind dispatch\n  required: .*--taskId\b.*\n  optional: /);
   assert.doesNotMatch(dispatch.stdout, /append --kind session/);
-  assert.match(rr(["append", "--help", "--kind=session"]).stdout, /^append --kind session\n  required: --sessionId\n  optional: none$/m);
+  assert.match(rr(["append", "--help", "--kind=session"]).stdout, /^append --kind session\n  required: --sessionId\n  optional: --driven$/m);
   assert.match(rr(["append", "--help"]).stdout, /append --kind event\n/);
   const unknown = rr(["append", "--help", "--kind", "nope"]);
   assert.equal(unknown.status, 1);

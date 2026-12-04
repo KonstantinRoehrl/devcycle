@@ -19,7 +19,7 @@ import { validateCulprit } from "./run-record.mjs";
 import { commitArgs, taskCommit } from "./task-commit.mjs";
 import {
   MISSING_FINDINGS, RESET_CAP, RESET_OUTCOME, UsageError, appendLedgerLine, appendRunRecordOnce, checkIds, countFlag, isNoVerdict,
-  latestKeyed, ledgerKey, nextRetry, parseLedgerLine, resetCount, retryCount, runTaskScript, taskFlags, unparseableFindings,
+  latestKeyed, ledgerKey, nextRetry, parseLedgerLine, resetCount, resetOutcome, retryCount, runTaskScript, taskFlags, unparseableFindings,
   workTreeRoot,
 } from "./task-ledger.mjs";
 
@@ -215,7 +215,7 @@ export function verdict(argv, cwd = process.cwd()) {
   const parsed = readVerdict(findingsAbs);
   const accepted = parsed.verdict === "accept";
   const resets = parsed.verdict === "reset" ? resetCount(ledger, task, round) + 1 : null;
-  const outcome = resets ? `${RESET_OUTCOME} ${resets} of ${RESET_CAP}` : verdictOutcome(parsed);
+  const outcome = resets ? resetOutcome(resets) : verdictOutcome(parsed);
   const retry = verdictRetry(ledger, task, later, outcome);
 
   const appended = [];

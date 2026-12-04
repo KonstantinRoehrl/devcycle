@@ -1,19 +1,49 @@
 // Turns this repository's run records into the reset figures scripts/reset-rule.mjs prices with,
 // falling back to that module's labelled figures below MIN_ROWS.
-import { writeFileSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { gitToplevel } from "./git-identity.mjs";
-import { readJournal } from "./journal.mjs";
 import { FIGURES_FILE, MIN_ROWS, fallbackFigures, scaleResetCost } from "./reset-rule.mjs";
+import { runsDirForRepo } from "./run-record.mjs";
 import { now } from "./stamp.mjs";
 
-export function readRepoRows(cwd) {
+const toStderr = (message) => process.stderr.write(`${message}\n`);
+
+// Not scripts/journal.mjs's strict read, which refuses the whole store over one line: here a damaged line
+// or file costs only itself, and is named, so a torn append cannot quietly turn every figure into the
+// fallback.
+export function readRepoRows(cwd, warn = toStderr) {
+  const rows = [];
+  const skipped = [];
+  let dir;
+  let files;
   try {
-    return readJournal(gitToplevel(cwd)).lines;
-  } catch {
-    // No rows makes every figure the fallback, which labels itself.
-    return [];
+    dir = runsDirForRepo(gitToplevel(cwd));
+    if (!existsSync(dir)) return rows;
+    files = readdirSync(dir).filter((f) => f.endsWith(".jsonl")).sort();
+  } catch (err) {
+    warn(`reset-figures: no run record read, so every figure is the fallback: ${err.message}`);
+    return rows;
   }
+  for (const file of files) {
+    let text;
+    try {
+      text = readFileSync(join(dir, file), "utf8");
+    } catch (err) {
+      skipped.push(`${file} (${err.code})`);
+      continue;
+    }
+    text.split("\n").forEach((line, i) => {
+      if (!line.trim()) return;
+      try {
+        rows.push(JSON.parse(line));
+      } catch {
+        skipped.push(`${file}:${i + 1}`);
+      }
+    });
+  }
+  if (skipped.length) warn(`reset-figures: skipped ${skipped.length} unreadable run-record line(s) or file(s) in ${dir}: ${skipped.join(", ")}`);
+  return rows;
 }
 
 // Not scripts/doctor.mjs's: it imports scripts/depth-probe.mjs, which imports this module.

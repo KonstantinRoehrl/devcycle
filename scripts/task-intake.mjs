@@ -17,10 +17,10 @@ import { isMain } from "./is-main.mjs";
 import { field } from "./md-field.mjs";
 import { PLUGIN_ROOT } from "./stage-entry.mjs";
 import { now } from "./stamp.mjs";
-import { dispatch, roundFindingsPath, routeDispatch } from "./task-dispatch.mjs";
+import { dispatch, implementerStartedAt, roundFindingsPath, routeDispatch, writtenSince } from "./task-dispatch.mjs";
 import {
   RESET_CAP, RESET_OUTCOME, UsageError, appendLedgerLine, appendRunRecordOnce, checkIds, latestKeyed, ledgerKey,
-  nextReviewRound, resetCount, retryCount, runTaskScript, taskEntries, taskFiles, taskFlags, taskGate, workTreeRoot,
+  nextReviewRound, resetCount, resetOutcome, retryCount, runTaskScript, taskEntries, taskFiles, taskFlags, taskGate, workTreeRoot,
 } from "./task-ledger.mjs";
 
 const FLAGS = {
@@ -167,9 +167,8 @@ export function intake(argv, cwd = process.cwd()) {
     if (appendLedgerLine(ledger, { task, event: "report-received", outcome, ref, round, retry }).appended)
       appended.push(ledgerKey({ task, event: "report-received", round, retry }));
   };
+  const startedAt = implementerStartedAt(root, task, dispatched);
   const dispatchRow = (outcome) => {
-    const startedFile = join(root, `.devcycle/dispatch/${task}-implementer-${round}-${retry}.json`);
-    const startedAt = existsSync(startedFile) ? JSON.parse(readFileSync(startedFile, "utf8")).startedAt : dispatched.stamp;
     const fields = {
       taskId: task, agentType: flags["--agent-type"], model: flags["--model"], modelSource, startedAt, endedAt: now(),
       outcome, reviewRound: round, retryIndex: retry,
@@ -191,12 +190,13 @@ export function intake(argv, cwd = process.cwd()) {
   if (status === RESET_OUTCOME) {
     const briefAbs = join(root, dispatched.ref);
     const continuationPath = existsSync(briefAbs) ? readFileSync(briefAbs, "utf8").match(CONTINUATION_LINE_RE)?.[1] : undefined;
-    if (!continuationPath || !existsSync(join(root, continuationPath))) {
+    if (!continuationPath || !writtenSince(root, continuationPath, startedAt)) {
       ledgerLine("blocked reset without its continuation file", "none");
-      return { ...base, action: "needs-user", reason: `reset report without its continuation file ${continuationPath ?? "none"}`, appended };
+      const stale = continuationPath && existsSync(join(root, continuationPath)) ? ": the one there predates this dispatch" : "";
+      return { ...base, action: "needs-user", reason: `reset report without its continuation file ${continuationPath ?? "none"}${stale}`, appended };
     }
     const resets = resetCount(ledger, task, round) + 1;
-    ledgerLine(`${RESET_OUTCOME} ${resets} of ${RESET_CAP}`, continuationPath);
+    ledgerLine(resetOutcome(resets), continuationPath);
     return resets > RESET_CAP
       ? { ...base, action: "needs-user", reason: `reset cap: ${resets} resets in round ${round}`, appended }
       : { ...base, action: "reattempt-reset", continuationPath, appended };

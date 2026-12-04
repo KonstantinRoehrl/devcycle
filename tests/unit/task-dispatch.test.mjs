@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { spawn, spawnSync } from "node:child_process";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
@@ -712,6 +712,58 @@ test("--reattempt --continuation carries the continuation into the re-sent brief
   assert.equal(capped.status, 2);
   assert.ok(capped.out.error.includes(`task 5 has spent its ${RESET_CAP} reset re-dispatches in round 0`), capped.out.error);
   assert.equal(ledgerLines(repo).length, 1 + RESET_CAP);
+});
+
+test("a reset re-dispatch that fails before its ledger line runs again unchanged, for either role", () => {
+  const cases = [
+    { role: "implementer", round: 0, cont: ".devcycle/briefs/5-implementer-continuation.md", first: [], saved: ".devcycle/briefs/5-implementer.md" },
+    { role: "reviewer", round: 1, cont: ".devcycle/findings/5-round-1.md", first: ["--round", "1"], saved: ".devcycle/briefs/5-reviewer-round-1.md" },
+  ];
+  for (const { role, round, cont, first, saved } of cases) {
+    const repo = repoWithLedger();
+    const args = ["--run", RUN, "--task", "5", "--role", role];
+    dispatch(repo, [...args, ...first], "# Brief\n");
+    writeInto(repo, cont, "Verdict: reset\n\n## Left\n- the tests\n");
+    const record = join(repo, `.devcycle/dispatch/5-${role}-${round}-1.json`);
+    mkdirSync(record, { recursive: true });
+    const reattempt = () => dispatch(repo, [...args, "--reattempt", "--continuation", cont], "");
+    assert.equal(reattempt().status, 3, `${role}: a dispatch record that cannot be written fails the call`);
+    assert.equal(ledgerLines(repo).length, 1, role);
+    assert.equal(existsSync(join(repo, cont)), true, `${role}: the continuation stays for the re-run`);
+    rmSync(record, { recursive: true });
+    const again = reattempt();
+    assert.equal(again.status, 0, `${role}: ${JSON.stringify(again.out)}`);
+    assert.equal(existsSync(join(repo, cont)), false, role);
+    assert.equal(briefAt(repo, saved).split(CONTINUATION_HEADING).length, 2, `${role}: carried once`);
+    assert.ok(ledgerLines(repo).at(-1).includes(` outcome=${RESET_OUTCOME} 1 of ${RESET_CAP}: `), role);
+  }
+});
+
+test("an implementer dispatch moves a left-over continuation file aside, and a plain re-attempt carries the one the agent before it wrote, spending no reset", () => {
+  const repo = repoWithLedger();
+  const brief = ".devcycle/briefs/5-implementer.md";
+  const cont = continuationPathFor(brief);
+  const args = ["--run", RUN, "--task", "5", "--role", "implementer"];
+  const aside = (retry) => readFileSync(join(repo, `.devcycle/briefs/5-implementer-continuation.stale-${retry}.md`), "utf8");
+  writeInto(repo, cont, "## Done\n- an earlier cycle\n");
+  dispatch(repo, args, "# Brief for task 5\n");
+  assert.equal(existsSync(join(repo, cont)), false, "a fresh dispatch: nothing there can pass for this agent's reset");
+  assert.equal(aside(0), "## Done\n- an earlier cycle\n");
+  assert.equal(briefAt(repo, brief), continued("# Brief for task 5\n", brief));
+
+  writeInto(repo, cont, "## Done\n- step 1\n");
+  assert.equal(dispatch(repo, [...args, "--reattempt"], "").status, 0);
+  const carried = `${continued("# Brief for task 5\n", brief)}\n${CONTINUATION_HEADING}\n\n## Done\n- step 1\n`;
+  assert.equal(briefAt(repo, brief), carried, "the agent wrote it and its session died before intake");
+  assert.deepEqual([existsSync(join(repo, cont)), aside(1)], [false, "## Done\n- step 1\n"]);
+  assert.ok(ledgerLines(repo).at(-1).includes(" outcome=model session "), ledgerLines(repo).at(-1));
+
+  writeInto(repo, cont, "## Done\n- older than that agent\n");
+  const before = new Date("2020-01-01T00:00:00Z");
+  utimesSync(join(repo, cont), before, before);
+  assert.equal(dispatch(repo, [...args, "--reattempt"], "").status, 0);
+  assert.equal(briefAt(repo, brief), carried, "a file older than the re-attempted dispatch is not that agent's");
+  assert.deepEqual([existsSync(join(repo, cont)), aside(2)], [false, "## Done\n- older than that agent\n"]);
 });
 
 test("--continuation is a re-attempt's only, and names a file that exists", () => {

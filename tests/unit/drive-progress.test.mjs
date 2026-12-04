@@ -307,6 +307,14 @@ test("a driven dispatch's session forms, which name the ceiling, read as their i
   assert.equal(routingLabel("model session:claude-opus-5-5 (escalated, unreachable and unranked)"), null);
 });
 
+test("a reset re-dispatch, whose outcome opens with the reset, keeps its routing label and any capped or approved note", () => {
+  const reset = (n, audit) => `${RESET_OUTCOME} ${n} of ${RESET_CAP}: ${audit}`;
+  assert.equal(routingLabel(reset(1, "model session:claude-opus-5-5 (auto)")), "session");
+  assert.equal(routingLabel(reset(2, "model fast:claude-sonnet-5-5 (auto: session tier is the fast tier; signals files=9, capped: opus not approved)")), "capped opus");
+  assert.equal(routingLabel(reset(1, "model escalated:claude-opus-5-5 (auto: approved escalation on files=9)")), "approved files=9");
+  assert.equal(routingLabel(`${RESET_OUTCOME} 1 of ${RESET_CAP}`), null, "the report line's reset carries no routing");
+});
+
 test("the documented routing vocabulary is exactly the band's producible labels", () => {
   const doc = readFileSync(new URL("../../docs/playbooks/executing-waves/unattended.md", import.meta.url), "utf8");
   const list = doc.match(/the routing outcome that picked the model \(([^)]*)\)/)?.[1] ?? "";

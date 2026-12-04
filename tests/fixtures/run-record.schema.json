@@ -30,7 +30,8 @@
       "properties": {
         "kind": { "const": "session" },
         "runId": { "type": "string", "pattern": "^[0-9a-f]{16}$" },
-        "sessionHash": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
+        "sessionHash": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+        "driven": { "type": "boolean" }
       },
       "required": ["kind", "runId", "sessionHash"],
       "additionalProperties": false

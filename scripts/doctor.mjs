@@ -25,7 +25,6 @@ import { eachRecord } from "./jsonl.mjs";
 import { collapseRequests, isTurn } from "./request-collapse.mjs";
 import { SYNTHETIC_MODEL, contextDepth, budgetBand, claudeProjectsDir, findTranscriptFiles, resolveDepth, resolveReset, depthLine } from "./depth-probe.mjs";
 import { CEILING, OVER_BUDGET, HARD_STOP, wholePercent } from "./depth-bands.mjs";
-import { lastSessionEnds } from "./reset-figures.mjs";
 import { usd, markdownTable, deltaText, directionLine, cohortSessionsText, withInferredNote, unpricedMediansNote } from "./doctor-format.mjs";
 import { planningBreakdowns, planningBreakdownLines, corpusGateLegsLine } from "./doctor-planning.mjs";
 import { loadTable } from "./model-pool.mjs";
@@ -1059,6 +1058,8 @@ export function readRunRecords(dir = process.env.DEVCYCLE_RUNS_DIR ??
       const drives = [];
       // Also kept in file order across windows, which decides a session's last ending.
       const sessionEnds = [];
+      // Sessions whose row says a person walks them, so each owes a session-end row.
+      const walked = new Set();
       const windows = new Map(); // sessionHash -> { stages, dispatches, verdicts, events, workloads }, file order
       for (const line of readFileSync(join(dir, repo.name, f), "utf8").split("\n").filter(Boolean)) {
         let o;
@@ -1071,6 +1072,7 @@ export function readRunRecords(dir = process.env.DEVCYCLE_RUNS_DIR ??
           if (o.schemaVersion !== CURRENT_SCHEMA_VERSION) schemaMismatch = true;
         } else if (o.kind === "session") {
           current = o.sessionHash;
+          if (o.driven === false) walked.add(current);
           if (!windows.has(current))
             windows.set(current, { stages: [], dispatches: [], verdicts: [], events: [], workloads: [], lensCosts: [], commits: [], agentDepths: [], agentTraces: [], agentCosts: [], planStats: [], sessionEnds: [] });
         } else if (o.kind === "stage") { if (current) windows.get(current).stages.push(o); }
@@ -1115,9 +1117,8 @@ export function readRunRecords(dir = process.env.DEVCYCLE_RUNS_DIR ??
         onlyInTrace: [...traceIds].filter((id) => !depthIds.has(id)).length };
       // Joined over the whole run: a /devcycle:continue can put a dispatch, its trace and its verdict
       // in different windows.
-      const rules = {};
-      for (const row of lastSessionEnds(sessionEnds)) bump(rules, row.rule, 1);
-      const resetRun = { runId, sessions: windows.size, ended: runWindows.filter((w) => w.sessionEnds.length).length, rules,
+      const resetRun = { runId, walked: [...walked], latest: current,
+        endings: [...new Map(sessionEnds.map((row) => [row.sessionHash, row])).values()],
         rejects: rejectsByDepthBand({ dispatches: runWindows.flatMap((w) => w.dispatches), agentTraces: traceRows,
           verdicts: runWindows.flatMap((w) => w.verdicts) }) };
       const firstWindow = [...windows.keys()][0];
@@ -1250,17 +1251,27 @@ export function rejectsByDepthBand({ dispatches, agentTraces, verdicts }) {
 
 export function resetReport(summaries) {
   const tally = new Map();
-  const counts = {};
-  let unjoined = 0, withoutRow = 0;
+  // One ending per session, its latest, however many stages or runs it recorded one in.
+  const endings = new Map();
+  const walked = new Set();
+  const latest = new Set();
+  let unjoined = 0;
   for (const run of summaries.flatMap((s) => s.resetRuns ?? [])) {
     for (const row of run.rejects.rows) addToBand(tally, row);
     unjoined += run.rejects.unjoined;
-    for (const [rule, count] of Object.entries(run.rules)) bump(counts, rule, count);
-    // A run with no session-end row at all predates the writer: nothing there is missing.
-    if (run.ended) withoutRow += run.sessions - run.ended;
+    for (const row of run.endings) {
+      const prior = endings.get(row.sessionHash);
+      if (!prior || String(row.ts ?? "") >= String(prior.ts ?? "")) endings.set(row.sessionHash, row);
+    }
+    for (const hash of run.walked) walked.add(hash);
+    latest.add(run.latest);
   }
+  const counts = {};
+  for (const { rule } of endings.values()) bump(counts, rule, 1);
   const rules = Object.entries(counts).map(([rule, count]) => ({ rule, count }))
     .sort((a, b) => b.count - a.count || a.rule.localeCompare(b.rule));
+  // A run's latest session may still be running, so only one another session followed is known to be gone.
+  const withoutRow = [...walked].filter((hash) => !endings.has(hash) && !latest.has(hash)).length;
   return { rejects: { rows: bandRows(tally), unjoined }, rules, withoutRow };
 }
 
@@ -2932,7 +2943,7 @@ const GLOSSES = {
     "Whether reviews reject more of the work an implementer did deep in its context — the quality signal " +
     "the reset rule's ceiling trades against. Observed, never a gate.",
   "session-end-rules":
-    "Which rule ended each session at its handoff: cost (carrying the context cost as much as a reset), ceiling, " +
+    "Which rule ended each walked session, counted once under its last handoff: cost (carrying the context cost as much as a reset), ceiling, " +
     "fallback (no price or reset cost known, so the depth bands decided), table (a fixed clear) or stopped.",
   "planning-breakdown":
     "Where each run's planning dollars went by role, and how planning scored against its P1-P12 bars — " +
@@ -3351,7 +3362,9 @@ export function renderReport(summaries, ctx) {
     reset.rules.map((r) => [r.rule, r.count]),
     "no session-end records (each handoff writes one, naming the rule that recommended the reset or the continue)",
   ));
-  L.push("", `_${reset.withoutRow} session(s) in runs that record session ends wrote none (a /clear mid-stage or a crash)._`);
+  L.push("", `_${reset.withoutRow} walked session(s) that a later session followed wrote no session-end row (a /clear mid-stage, ` +
+    "a crash, or a session that only watched a driven run). Not counted: driven sessions, whose drive rows name their " +
+    "endings, each run's latest session, which may still be running, and sessions recorded before session ends were._");
 
   const planning = planningBreakdowns(summaries, { tierTable: loadTable() });
   if (planning.length) {

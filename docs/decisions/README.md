@@ -73,10 +73,10 @@ execution and the reset re-dispatch grow `playbooks/planning-waves.md`,
 hand-over also grows:
 
 ```text
-budget: surface-budget.json surfaceTotal 7971
-budget: context-budget.json commands/continue.md 87867
-budget: context-budget.json commands/cycle.md 100488
-budget: context-budget.json playbooks/executing-waves.md 132124
+budget: surface-budget.json surfaceTotal 7973
+budget: context-budget.json commands/continue.md 88259
+budget: context-budget.json commands/cycle.md 101124
+budget: context-budget.json playbooks/executing-waves.md 132760
 budget: context-budget.json playbooks/finishing-the-cycle.md 55416
 budget: context-budget.json playbooks/planning-waves.md 76591
 budget: context-budget.json playbooks/receiving-review.md 134579

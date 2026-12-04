@@ -758,11 +758,13 @@ function judge({ ctx, opts, s, before, after, stalls, churn, spent, waited, atte
   return verdict(reason, null, null, counts);
 }
 
-// A valve names the rule its session's transcript reads, where that is the ceiling or the fallback;
-// a wave handoff is the handoff table's fixed clear.
-function endRuleOf(root, s, exitReason) {
+// A session its depth ended, at a mid-wave valve or a start it found too deep, names the rule its
+// transcript reads, where that is the ceiling or the fallback; a wave handoff is the handoff table's
+// fixed clear.
+function endRuleOf(root, s, { exitReason, stopReason }) {
   if (exitReason === "handoff") return "table";
-  if (exitReason !== "valve" || !s.sessionId) return exitReason;
+  const byDepth = exitReason === "valve" || stopReason === "depth-at-start";
+  if (!byDepth || !s.sessionId) return exitReason;
   const env = { ...process.env, CLAUDE_CODE_SESSION_ID: s.sessionId, CLAUDE_DOCTOR_PROJECTS: claudeProjectsDir(process.env) };
   try {
     const { rule } = resolveReset(env, root, { stage: "execution" }).reset;
@@ -787,7 +789,7 @@ function writeRecord(ctx, s, r, n) {
     committedBefore: r.before.committed,
     committedAfter: r.after.committed,
     exitReason: r.exitReason,
-    endRule: endRuleOf(ctx.root, s, r.exitReason),
+    endRule: endRuleOf(ctx.root, s, r),
     stallCount: r.stalls,
     guardDenials: s.denials,
   };

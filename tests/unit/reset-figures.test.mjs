@@ -81,8 +81,18 @@ test("readRepoRows reads every run file of the repository, and a missing store i
   writeFileSync(join(slugDir, "a.jsonl"), `${JSON.stringify(start("planning", 1, 2))}\n`);
   writeFileSync(join(slugDir, "b.jsonl"), `${JSON.stringify(end("planning", 3))}\n`);
   assert.deepEqual(readRepoRows(repo).map((r) => r.kind).sort(), ["reset-cost", "session-end"]);
-  writeFileSync(join(slugDir, "c.jsonl"), "{not json\n");
-  assert.deepEqual(readRepoRows(repo), []);
+}));
+
+test("readRepoRows keeps every good row beside a damaged line or file, and names each one it skipped", () => withRunsDir((runs) => {
+  const repo = makeTempDir("reset-figures-torn-");
+  const dir = join(runs, repoSlug(repo));
+  mkdirSync(join(dir, "d.jsonl"), { recursive: true }); // a run file that cannot be read
+  writeFileSync(join(dir, "a.jsonl"), `${JSON.stringify(start("planning", 1, 2))}\n{not json\n${JSON.stringify(end("planning", 3))}\n`);
+  writeFileSync(join(dir, "c.jsonl"), '{"kind":"reset-co');
+  const said = [];
+  assert.deepEqual(readRepoRows(repo, (message) => said.push(message)).map((r) => r.kind), ["reset-cost", "session-end"]);
+  assert.equal(said.length, 1);
+  assert.match(said[0], /^reset-figures: skipped 3 .*a\.jsonl:2, c\.jsonl:1, d\.jsonl/);
 }));
 
 test("writeResetFigures writes the implementer figures where the hooks module reads them", () => withRunsDir(() => {

@@ -264,7 +264,7 @@ function main() {
   const floatFields = new Set(["cost", "usd", "fenceShare", "nonTestFenceShare", "subagentUsd",
     "estUsd", "coordinatorDepthPct", "carried", "resetCost", "closeOutUSD", "startUpUSD", "costBeforeFirstEdit"]);
   const boolFields = new Set(["background", "fork", "windowAssumed", "isAborted", "explicitModel",
-    "consentExecuting", "consentCoverage", "complete", "compacted", "againstContinue"]);
+    "consentExecuting", "consentCoverage", "complete", "compacted", "againstContinue", "driven"]);
   const objectFields = new Set(["reads"]);
 
   if (sub === "new") {
@@ -299,6 +299,9 @@ function main() {
     if (Object.keys(knobs).length) obj.knobs = knobs;
     if (["event", "agent-depth", "agent-trace", "agent-cost", "plan-stats", "session-end", "reset-cost"].includes(obj.kind) && obj.ts === undefined)
       obj.ts = now();
+    // A driven session records its ending on its drive row, never as session-end: doctor reads this to
+    // tell which sessions owe one. A row without it predates session-end records.
+    if (obj.kind === "session" && obj.driven === undefined) obj.driven = Boolean(process.env.DEVCYCLE_DRIVE_TOKEN);
     writeLine(toplevel, runId, obj);
   } else if (sub === "workload") {
     const runId = flags.run;

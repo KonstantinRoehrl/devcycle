@@ -139,6 +139,12 @@ export function retryCount(ledgerPath, task, match) {
 export const RESET_OUTCOME = "reset";
 // Reset re-dispatches allowed per task per round.
 export const RESET_CAP = 2;
+// A reset's ledger outcome: the report or verdict line's, and with `audit` the re-dispatch line's,
+// whose routing audit follows the colon.
+export const resetOutcome = (n, audit) => `${RESET_OUTCOME} ${n} of ${RESET_CAP}${audit === undefined ? "" : `: ${audit}`}`;
+const RESET_PREFIX_RE = new RegExp(`^${RESET_OUTCOME} \\d+ of \\d+: `);
+// A dispatch line's routing audit, read back past the reset a re-dispatch opens its outcome with.
+export const routingAudit = (outcome) => outcome.replace(RESET_PREFIX_RE, "");
 
 // Only dispatch lines count: counting the reset's report line too would count each reset twice.
 export function resetCount(ledgerPath, task, round) {

@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { atomicWrite } from "./atomic-write.mjs";
 import { windowFor } from "./depth-bands.mjs";
 import { now } from "./stamp.mjs";
-import { isNoVerdict, nextReviewRound } from "./task-ledger.mjs";
+import { isNoVerdict, nextReviewRound, routingAudit } from "./task-ledger.mjs";
 
 export const PROGRESS_REL = ".devcycle/drive-progress.json";
 const INTAKE_BOUNCE = "rejected (intake bounce)";
@@ -39,7 +39,7 @@ const rejectionsOf = (entries) => entries.filter((e) =>
 
 // The band's routing label for a ledger `outcome=` text. Producers: scripts/model-policy.mjs, through
 // scripts/task-dispatch.mjs, and scripts/model-pool.mjs for a set knob, whose outcome the policy passes on
-// verbatim. A driven dispatch names the ceiling after `session:`. Released plugins up to 0.34.0 write the
+// verbatim, and a reset re-dispatch puts its reset ahead of it. A driven dispatch names the ceiling after `session:`. Released plugins up to 0.34.0 write the
 // prefix twice ("model model fast…"), so every leading "model " is stripped, and any form that is not a
 // routing decision reads as null: the band then draws no routing. Each form carries its documented
 // label template, which docs/playbooks/executing-waves/unattended.md lists and a test keeps equal. An
@@ -61,7 +61,7 @@ export const PRODUCIBLE_ROUTING_LABELS = Object.freeze(ROUTING_FORMS.map(([, , t
 
 export function routingLabel(outcome) {
   if (typeof outcome !== "string") return null;
-  const decision = outcome.replace(/^(?:model )+/, "");
+  const decision = routingAudit(outcome).replace(/^(?:model )+/, "");
   for (const [form, label] of ROUTING_FORMS) {
     const m = form.exec(decision);
     if (m) return label(m);

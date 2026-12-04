@@ -8,7 +8,8 @@ import { readRunRecords, rejectsByDepthBand, renderReport, resetReport, summariz
 
 const RUN = "0f1e2d3c4b5a6978", OLD_RUN = "1f1e2d3c4b5a6978";
 const runLine = (runId) => ({ kind: "run", runId, schemaVersion: 1, pluginVersion: "0.39.0", repoSlug: "repo-00000000", startedAt: "2026-12-03T07:00:00Z" });
-const session = (sessionHash, runId = RUN) => ({ kind: "session", runId, sessionHash });
+const session = (sessionHash, runId = RUN) => ({ kind: "session", runId, sessionHash, driven: false });
+const driven = (sessionHash) => ({ ...session(sessionHash), driven: true });
 const implementer = (taskId, agentId, reviewRound = 0, retryIndex = 0) => ({ kind: "dispatch", runId: RUN, taskId, agentType: "devcycle:implementer",
   ...(agentId ? { agentId } : {}), model: "claude-sonnet-5-5", modelSource: "explicit", startedAt: "2026-12-03T07:00:00Z",
   endedAt: "2026-12-03T07:10:00Z", outcome: "complete", reviewRound, retryIndex });
@@ -48,35 +49,47 @@ test("rejectsByDepthBand joins each review to its implementer's worst depth band
   });
 });
 
-test("resetReport: the join spans a run's session windows; rules are counted and sessions without a row only where a run writes them", () => {
+test("resetReport: the join spans a run's session windows; only a walked session that another followed is a missing row", () => {
   const dir = runsDir({
     [RUN]: [
       runLine(RUN),
       session("h1"), sessionEnd("h1", "table"),
-      session("h2"), implementer("1", "a1"),
+      session("h2"), implementer("1", "a1"), // walked, followed, wrote none
+      driven("d1"), // a driven session records its ending on the drive row instead
+      session("d2"), // recorded before session ends were: its row says nothing about driving
       session("h3"), trace("a1", "over-budget"), verdict("1", 1, 1), sessionEnd("h3", "cost"),
-      session("h4"),
-    ],
-    [OLD_RUN]: [runLine(OLD_RUN), session("h9", OLD_RUN), session("h8", OLD_RUN)],
+      session("h4"), // the run's latest session may still be running
+    ].map((line) => (line.sessionHash === "d2" ? { kind: "session", runId: RUN, sessionHash: "d2" } : line)),
+    [OLD_RUN]: [runLine(OLD_RUN), { kind: "session", runId: OLD_RUN, sessionHash: "h9" }, { kind: "session", runId: OLD_RUN, sessionHash: "h8" }],
   });
   const records = readRunRecords(dir);
   assert.deepEqual(records.get("h3").sessionEnds.map((r) => r.rule), ["cost"]);
   assert.deepEqual(resetReport([...records.values()]), {
     rejects: { rows: [{ band: "over-budget", reviewed: 1, rejected: 1 }], unjoined: 0 },
     rules: [{ rule: "cost", count: 1 }, { rule: "table", count: 1 }],
-    withoutRow: 2,
+    withoutRow: 1,
   });
 });
 
-test("resetReport: a session's several endings at one stage count once, under the later rule; another stage counts apart", () => {
+test("resetReport: a walked session that wrote none in a run with no session-end row at all is still missing", () => {
+  const dir = runsDir({ [RUN]: [runLine(RUN), session("h1"), session("h2")] });
+  assert.equal(resetReport([...readRunRecords(dir).values()]).withoutRow, 1);
+});
+
+test("resetReport: a session counts once, under its last ending, across stages and runs", () => {
+  const at = (row, ts) => ({ ...row, ts });
   const dir = runsDir({
     [RUN]: [
       runLine(RUN), session("h1"), session("h2"),
-      sessionEnd("h1", "table"), // lands in h2's window, yet is the earlier ending
-      session("h1"), sessionEnd("h1", "cost"), { ...sessionEnd("h1", "table"), stage: "planning" },
+      at({ ...sessionEnd("h1", "cost"), stage: "planning", action: "continue" }, "2026-12-03T08:00:00Z"), // in h2's window
+      session("h1"), at(sessionEnd("h1", "table"), "2026-12-03T09:00:00Z"),
+      session("h2"), at(sessionEnd("h2", "ceiling"), "2026-12-03T10:00:00Z"),
     ],
+    [OLD_RUN]: [runLine(OLD_RUN), session("h2", OLD_RUN), at(sessionEnd("h2", "stopped"), "2026-12-03T11:00:00Z")],
   });
-  assert.deepEqual(resetReport([...readRunRecords(dir).values()]).rules, [{ rule: "cost", count: 1 }, { rule: "table", count: 1 }]);
+  const report = resetReport([...readRunRecords(dir).values()]);
+  assert.deepEqual(report.rules, [{ rule: "stopped", count: 1 }, { rule: "table", count: 1 }]);
+  assert.equal(report.withoutRow, 0);
 });
 
 // The section as renderReport prints it: from its heading up to the next heading.
@@ -103,7 +116,7 @@ test("renderReport: the rejects-by-depth and session-end sections table the run'
   assert.match(rejects, /0 verdict\(s\) could not be joined/);
   const rules = sectionOf(report, "### Which rule ended each session (observed)");
   assert.match(rules, /\| ceiling \| 1 \|/);
-  assert.match(rules, /0 session\(s\) in runs that record session ends wrote none/);
+  assert.match(rules, /0 walked session\(s\) that a later session followed wrote no session-end row/);
 
   const empty = renderReport([summarizeSession(SESSION, [turn])], ctx);
   assert.match(sectionOf(empty, "### Task-review rejects by implementer depth band (observed)"), /no review joined to an implementer's agent-trace row/);
