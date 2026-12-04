@@ -19,8 +19,8 @@ import { PLUGIN_ROOT } from "./stage-entry.mjs";
 import { now } from "./stamp.mjs";
 import { dispatch, roundFindingsPath, routeDispatch } from "./task-dispatch.mjs";
 import {
-  UsageError, appendLedgerLine, appendRunRecordOnce, checkIds, latestKeyed, ledgerKey, nextReviewRound, retryCount,
-  runTaskScript, taskEntries, taskFiles, taskFlags, taskGate, workTreeRoot,
+  RESET_CAP, RESET_OUTCOME, UsageError, appendLedgerLine, appendRunRecordOnce, checkIds, latestKeyed, ledgerKey,
+  nextReviewRound, resetCount, retryCount, runTaskScript, taskEntries, taskFiles, taskFlags, taskGate, workTreeRoot,
 } from "./task-ledger.mjs";
 
 const FLAGS = {
@@ -36,6 +36,8 @@ const EVIDENCE_LINE_RE = /^-\s*Evidence:/m;
 const MISSING = "rejected (missing report file)";
 const BOUNCE = "rejected (intake bounce)";
 const RETRY_CAP = 2;
+// The implementer brief's line naming where a resetting implementer leaves what it did and what is left.
+const CONTINUATION_LINE_RE = /^Continuation file: (\S+)$/m;
 // A dispatch row's model is an id (claude-sonnet-5-5, a dated or provider-prefixed id), never a tier
 // or family word: an id has a hyphen-joined part and a digit, which no tier word has.
 const MODEL_ID_RE = /^(?=\S*\d)[^\s-]+(?:-[^\s-]+)+$/;
@@ -143,7 +145,8 @@ export function intake(argv, cwd = process.cwd()) {
   const flags = taskFlags(argv, FLAGS, REQUIRED);
   const { "--run": run, "--task": task, "--status": status, "--model-source": modelSource } = flags;
   checkIds({ run, task });
-  if (!["complete", "blocked"].includes(status)) throw new UsageError(`--status must be complete or blocked, got "${status}"`);
+  if (!["complete", "blocked", RESET_OUTCOME].includes(status))
+    throw new UsageError(`--status must be complete, blocked or ${RESET_OUTCOME}, got "${status}"`);
   if (!["explicit", "inherited"].includes(modelSource))
     throw new UsageError(`--model-source must be explicit or inherited, got "${modelSource}"`);
   if (!MODEL_ID_RE.test(flags["--model"]))
@@ -183,6 +186,20 @@ export function intake(argv, cwd = process.cwd()) {
     ledgerLine("blocked", existsSync(reportAbs) ? reportRel : "none");
     dispatchRow("blocked");
     return { ...base, action: "needs-user", reason: "implementer reported status: blocked", appended };
+  }
+  // No dispatch row: every dispatch outcome the run-record schema admits is untrue of a reset.
+  if (status === RESET_OUTCOME) {
+    const briefAbs = join(root, dispatched.ref);
+    const continuationPath = existsSync(briefAbs) ? readFileSync(briefAbs, "utf8").match(CONTINUATION_LINE_RE)?.[1] : undefined;
+    if (!continuationPath || !existsSync(join(root, continuationPath))) {
+      ledgerLine("blocked reset without its continuation file", "none");
+      return { ...base, action: "needs-user", reason: `reset report without its continuation file ${continuationPath ?? "none"}`, appended };
+    }
+    const resets = resetCount(ledger, task, round) + 1;
+    ledgerLine(`${RESET_OUTCOME} ${resets} of ${RESET_CAP}`, continuationPath);
+    return resets > RESET_CAP
+      ? { ...base, action: "needs-user", reason: `reset cap: ${resets} resets in round ${round}`, appended }
+      : { ...base, action: "reattempt-reset", continuationPath, appended };
   }
   if (!text.trim() || !EVIDENCE_LINE_RE.test(text)) {
     ledgerLine(MISSING, reportRel);

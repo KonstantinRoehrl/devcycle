@@ -18,7 +18,7 @@ import { RETRY_CAP, pluginUpdateDetail, taskPosition, waveSetup } from "../../sc
 import { UNREADABLE_PLUGIN_VERSION, installedVersion } from "../../scripts/verification.mjs";
 import { DRIVE_LOCK_REL, acquireDriveLock, driveTokenHash, releaseDriveLock } from "../../scripts/drive-lock.mjs";
 import { RESULT_REL, holderLiveness } from "../../scripts/drive-result.mjs";
-import { parseLedgerLine } from "../../scripts/task-ledger.mjs";
+import { parseLedgerLine, RESET_CAP, RESET_OUTCOME } from "../../scripts/task-ledger.mjs";
 import { reviewLoopId } from "../../scripts/review-loop.mjs";
 import { escalationPlanHash } from "../../scripts/model-policy.mjs";
 import { gitToplevel, hashSession, repoSlug } from "../../scripts/run-record.mjs";
@@ -132,6 +132,15 @@ function deadLock(c) {
   return c;
 }
 
+// A reset report, for each role, and one past the cap.
+const RESET_ROWS = [
+  [[keyed(2, "dispatched", "model fast", 0, 0), keyed(2, "report-received", `${RESET_OUTCOME} 1 of ${RESET_CAP}`, 0, 0, ".devcycle/briefs/2-implementer-continuation.md")],
+    "reset-implementer", "redispatch-implementer"],
+  [[keyed(2, "review-round", "model fast", 1, 0), keyed(2, "review-verdict", `${RESET_OUTCOME} 1 of ${RESET_CAP}`, 1, 0, ".devcycle/findings/2-continuation.md")],
+    "reset-reviewer", "redispatch-reviewer"],
+  [[keyed(2, "report-received", `${RESET_OUTCOME} ${RESET_CAP + 1} of ${RESET_CAP}`, 0, 2)], "reset-cap", "needs-user"],
+];
+
 test("every resume-table row maps a task's last ledger event to its next action, most specific row first", () => {
   const rows = [
     [[], "not-dispatched", "dispatch-implementer"],
@@ -153,6 +162,7 @@ test("every resume-table row maps a task's last ledger event to its next action,
     [[entry(2, "user-decision", "keep the residue")], "user-decision", "follow-decision"],
     [[entry(2, "user-decision", "sweep dirty-targets src/b.mjs")], "sweep-decision", "needs-user"],
     [[entry(2, "user-decision", "sweep again once src/b.mjs is clean")], "user-decision", "follow-decision"],
+    ...RESET_ROWS,
   ];
   for (const [lines, position, next, reason] of rows)
     assert.deepEqual(taskPosition(lines.map(parseLedgerLine)), { position, next, ...(reason && { reason }) }, lines.join(" | ") || "no ledger line");
