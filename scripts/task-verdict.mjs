@@ -19,8 +19,8 @@ import { validateCulprit } from "./run-record.mjs";
 import { commitArgs, taskCommit } from "./task-commit.mjs";
 import {
   MISSING_FINDINGS, RESET_CAP, RESET_OUTCOME, UsageError, appendLedgerLine, appendRunRecordOnce, checkIds, countFlag, isNoVerdict,
-  latestKeyed, ledgerKey, nextRetry, parseLedgerLine, resetCount, resetOutcome, retryCount, runTaskScript, taskFlags, unparseableFindings,
-  workTreeRoot,
+  latestKeyed, ledgerKey, nextRetry, parseLedgerLine, rejectedBlocking, rejectedOutcome, resetCount, resetOutcome, retryCount,
+  runTaskScript, taskFlags, unparseableFindings, workTreeRoot,
 } from "./task-ledger.mjs";
 
 const FLAGS = {
@@ -34,8 +34,8 @@ const COMMIT_REQUIRED = ["--plan", "--test-cmd", "--subject"];
 const EVIDENCE_CLASSES = new Set(["red-green", "green-green", "convention"]);
 const RETRY_CAP = 2;
 // The verdict outcomes this script writes, beside its no-verdict (isNoVerdict) and reset ones;
-// task-commit.mjs's green-gate lines share the event.
-const OWN_OUTCOMES = new Set(["accepted", "rejected"]);
+// task-commit.mjs's green-gate lines share the event. A bare `rejected` predates the blocking count.
+const isOwnVerdict = (outcome) => outcome === "accepted" || outcome === "rejected" || rejectedBlocking(outcome) !== null;
 const isReset = (outcome) => outcome.startsWith(RESET_OUTCOME);
 // Blocking-ness is derived from severity (references/findings.md § Severity): critical and high block.
 const BLOCKING_RE = /^\s*\d+\.\s*\[(critical|high)\]/i;
@@ -111,7 +111,7 @@ function readVerdict(findingsAbs) {
 
 function verdictOutcome(parsed) {
   if (!parsed.verdict) return parsed.absent ? MISSING_FINDINGS : unparseableFindings(parsed.reason);
-  return parsed.verdict === "accept" ? "accepted" : "rejected";
+  return parsed.verdict === "accept" ? "accepted" : rejectedOutcome(parsed.blocking);
 }
 
 // A round with no verdict re-dispatches its reviewer, saying what the file lacked and what it should
@@ -201,7 +201,7 @@ export function verdict(argv, cwd = process.cwd()) {
   const recordedAt = later.findIndex((e) => e.event === "review-verdict" && !isNoVerdict(e.outcome) && !isReset(e.outcome));
   const closing = later.find((e, i) => e.event !== DISPATCH_ENDED
     && !(e.event === "user-decision" && (recordedAt < 0 || i < recordedAt))
-    && !(e.event === "review-verdict" && (OWN_OUTCOMES.has(e.outcome) || isNoVerdict(e.outcome) || isReset(e.outcome))));
+    && !(e.event === "review-verdict" && (isOwnVerdict(e.outcome) || isNoVerdict(e.outcome) || isReset(e.outcome))));
   // A commit call re-run once the round's accept committed: the accept stands as the ledger holds it,
   // and task-commit.mjs's own re-run adds only what the commit still lacks.
   const accept = commit && closing?.event === "committed" && later.findLast((e) => e.event === "review-verdict" && e.outcome === "accepted");

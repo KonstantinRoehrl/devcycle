@@ -14,6 +14,7 @@ import { fileURLToPath } from "node:url";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { now } from "../../scripts/stamp.mjs";
 import { gitToplevel, repoSlug } from "../../scripts/run-record.mjs";
+import { rejectedOutcome } from "../../scripts/task-ledger.mjs";
 import { makeRepo, commitAll, writeInto, sh } from "./helpers.mjs";
 
 const RUN = "5c4a5c4a5c4a5c4a";
@@ -45,6 +46,9 @@ const PLAN = [
   "**Execution:** sweep",
   "",
 ].join("\n");
+
+// A gate red only on the task's own commit: the seed line is gone once the task has edited the file.
+const TASK_RED = "grep -q fine src/a.txt";
 
 const script = (name) => fileURLToPath(new URL(`../../scripts/${name}.mjs`, import.meta.url));
 
@@ -187,7 +191,7 @@ test("SC4 replay: a rejected round goes back to the implementer, then the next r
       `task=1 event=dispatched outcome=model ${DECISION} ref=${first.briefPath}`,
       `task=1 event=report-received outcome=complete ref=${report}`,
       `task=1 event=review-round outcome=${REVIEW} ref=${round1.briefPath}`,
-      "task=1 event=review-verdict outcome=rejected ref=.devcycle/findings/1-round-1.md",
+      `task=1 event=review-verdict outcome=${rejectedOutcome(1)} ref=.devcycle/findings/1-round-1.md`,
       `task=1 event=dispatched outcome=model ${DECISION} ref=${fix.briefPath}`,
       `task=1 event=report-received outcome=complete ref=${report}`,
       `task=1 event=review-round outcome=${REVIEW} ref=${round2.briefPath}`,
@@ -205,7 +209,7 @@ test("SC4 replay: a green-gate failure blocks the commit and goes back to the im
   try {
     const expected = acceptedTask(fx, "1", "src/a.txt");
     const head = sh("git", ["rev-parse", "HEAD"], { cwd: fx.dir }).trim();
-    assert.equal(commitTask(fx, "1", "exit 1").action, "gate-fail");
+    assert.equal(commitTask(fx, "1", TASK_RED).action, "gate-fail");
     assert.equal(sh("git", ["rev-parse", "HEAD"], { cwd: fx.dir }).trim(), head);
     assert.deepEqual(ledger(fx, "1"), [
       ...expected,
@@ -221,7 +225,7 @@ test("SC4 replay: after a green-gate failure the fix's review is the next round,
   const fx = fixture();
   try {
     acceptedTask(fx, "1", "src/a.txt");
-    assert.equal(commitTask(fx, "1", "exit 1").action, "gate-fail");
+    assert.equal(commitTask(fx, "1", TASK_RED).action, "gate-fail");
     dispatchImplementer(fx, "1", 1);
     const report = implement(fx, "1", "src/a.txt");
     assert.equal(intake(fx, "1", report).action, "review");

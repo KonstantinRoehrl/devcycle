@@ -10,6 +10,7 @@ import { fileURLToPath } from "node:url";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { processStartTime } from "../../scripts/file-lock.mjs";
 import { gitToplevel, repoSlug } from "../../scripts/run-record.mjs";
+import { ENVIRONMENTAL_MARK, taskEntries, verifiedFailures } from "../../scripts/task-ledger.mjs";
 import { makeRepo, commitAll, writeInto, sh } from "./helpers.mjs";
 
 const SCRIPT = fileURLToPath(new URL("../../scripts/task-commit.mjs", import.meta.url));
@@ -243,7 +244,7 @@ test("a crash before a red proof: the re-run undoes the trailer commit and rejec
     writeInto(fx.dir, "src/a.txt", "a1\n");
     const parent = head(fx);
     git(fx, "commit", "--quiet", "-m", "feat: land task one", "--trailer", `Devcycle-Task: ${RUN}/1`, "--", "src/a.txt");
-    const { out } = commitTask(fx, { testCmd: "exit 1" });
+    const { out } = commitTask(fx, { testCmd: "grep -q a0 src/a.txt" });
     assert.equal(out.action, "gate-fail", JSON.stringify(out));
     assert.equal(head(fx), parent);
     assert.equal(git(fx, "diff", "--name-only"), "src/a.txt", "the task's edit stays in the work tree");
@@ -383,18 +384,50 @@ test("a red gate on a clean tree is the task's own: gate-fail, no commit, culpri
   try {
     writeInto(fx.dir, "src/a.txt", "a1\n");
     const before = head(fx);
-    const { status, out } = commitTask(fx, { testCmd: "exit 1" });
+    const { status, out } = commitTask(fx, { testCmd: "grep -q a0 src/a.txt" });
     assert.equal(status, 0, "a red gate is a normal result, not an error");
     assert.equal(out.action, "gate-fail");
     assert.equal(out.gate, "fail");
     assert.equal(head(fx), before);
     assert.match(ledgerLines(fx).at(-1),
       /^- \[[^\]]+\] task=1 event=review-verdict outcome=rejected \(green gate: exit 1\) ref=\.devcycle\/evidence\/1-gate\.txt key=1\/review-verdict\/1\/1$/);
-    assert.match(readFileSync(join(fx.dir, ".devcycle/evidence/1-gate.txt"), "utf8"), /^# devcycle-cmd: exit 1\n/);
+    assert.match(readFileSync(join(fx.dir, ".devcycle/evidence/1-gate.txt"), "utf8"), /^# devcycle-cmd: grep -q a0 src\/a\.txt\n/);
     const gateFail = rows(fx).find((r) => r.kind === "event" && r.event === "gate-fail");
     assert.equal(gateFail.culprit, "gate-caught-regression");
     assert.equal(gateFail.attributedBy, "coordinator");
     assert.ok(rows(fx).some((r) => r.kind === "verdict" && r.round === 1 && r.conformance === "fail" && r.evidenceClass === "red-green"));
+  } finally {
+    cleanup(fx);
+  }
+});
+
+test("a gate red on the gate commit's parent too is environmental: the round is still rejected, the line says why", () => {
+  const fx = fixture();
+  try {
+    writeInto(fx.dir, "src/a.txt", "a1\n");
+    const before = head(fx);
+    const { status, out } = commitTask(fx, { testCmd: "exit 1" });
+    assert.equal(status, 0);
+    assert.equal(out.action, "gate-fail");
+    assert.equal(head(fx), before);
+    assert.match(ledgerLines(fx).at(-1), new RegExp(
+      `^- \\[[^\\]]+\\] task=1 event=review-verdict outcome=rejected \\(green gate: exit 1, ${ENVIRONMENTAL_MARK}\\) ref=\\.devcycle/evidence/1-gate\\.txt key=1/review-verdict/1/1$`));
+    assert.equal(verifiedFailures(taskEntries(join(fx.dir, ".devcycle/ledger.md"), "1")), 0);
+    assert.ok(rows(fx).some((r) => r.kind === "event" && r.event === "gate-fail"));
+  } finally {
+    cleanup(fx);
+  }
+});
+
+test("a gate red only on the task's own commit is a verified failure, with no environmental mark", () => {
+  const fx = fixture();
+  try {
+    writeInto(fx.dir, "src/a.txt", "a1\n");
+    commitTask(fx, { testCmd: "grep -q a0 src/a.txt" });
+    assert.match(ledgerLines(fx).at(-1), /outcome=rejected \(green gate: exit 1\) ref=/);
+    assert.doesNotMatch(ledgerLines(fx).at(-1), /environmental/);
+    assert.equal(verifiedFailures(taskEntries(join(fx.dir, ".devcycle/ledger.md"), "1")), 1,
+      "the ledger's reader counts the line this script wrote");
   } finally {
     cleanup(fx);
   }
@@ -411,7 +444,7 @@ test("a red gate after round 3's acceptance exhausts the review loop: a user dec
       "",
     ].join("\n"));
     writeInto(fx.dir, "src/a.txt", "a1\n");
-    const { status, out } = commitTask(fx, { testCmd: "exit 1" });
+    const { status, out } = commitTask(fx, { testCmd: "grep -q a0 src/a.txt" });
     assert.equal(status, 0);
     assert.deepEqual([out.action, out.gate, out.loopId], ["needs-user", "fail", "task-1-review"]);
     assert.match(ledgerLines(fx).at(-1), / outcome=rejected \(green gate: exit 1\) ref=\.devcycle\/evidence\/1-gate\.txt key=1\/review-verdict\/3\/2$/);
@@ -444,7 +477,7 @@ test("a red proof undoes its commit: the branch is back at the parent and the ed
   try {
     writeInto(fx.dir, "src/a.txt", "a1\n");
     const before = head(fx);
-    const { out } = commitTask(fx, { testCmd: "grep -q done src/a.txt" });
+    const { out } = commitTask(fx, { testCmd: "grep -q a0 src/a.txt" });
     assert.equal(out.action, "gate-fail");
     assert.equal(head(fx), before);
     assert.equal(git(fx, "diff", "--name-only"), "src/a.txt");
@@ -474,7 +507,7 @@ test("a proof that could not run undoes the commit, spends no round and is the u
     assert.deepEqual(ledgerLines(fx), linesBefore, "no review-verdict line");
     assert.deepEqual(events(fx), []);
     rmSync(join(fx.dir, ".git/worktrees"));
-    const red = commitTask(fx, { testCmd: "exit 1" });
+    const red = commitTask(fx, { testCmd: "grep -q a0 src/a.txt" });
     assert.equal(red.out.action, "gate-fail");
     assert.match(ledgerLines(fx).at(-1), /outcome=rejected \(green gate: exit 1\) .* key=1\/review-verdict\/1\/1$/);
   } finally {

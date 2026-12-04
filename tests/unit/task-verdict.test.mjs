@@ -59,6 +59,7 @@ test("a needs-changes verdict: rejected, a failing verdict row and a review-reje
   const [verdictRow, event] = rows(f);
   assert.equal(verdictRow.conformance, "fail");
   assert.equal(verdictRow.blockingCount, 2);
+  assert.match(ledgerTail(f), / outcome=rejected \(blocking 2\) /);
   assert.deepEqual({ ...event, ts: "<stamp>" }, {
     kind: "event", runId: RUN, event: "review-reject", stage: "execution", task: "5",
     culprit: "novel:missing-edge-case", attributedBy: "coordinator", ts: "<stamp>",
@@ -281,7 +282,7 @@ test("a round-3 rejection whose status cannot be written appends no rejection li
   rmSync(statusPath, { recursive: true });
   const again = verdict(f, 3);
   assert.equal(again.out.action, "needs-user");
-  assert.match(ledgerTail(f), / outcome=rejected ref=\.devcycle\/findings\/5-round-3\.md key=5\/review-verdict\/3\/0$/);
+  assert.match(ledgerTail(f), / outcome=rejected \(blocking 2\) ref=\.devcycle\/findings\/5-round-3\.md key=5\/review-verdict\/3\/0$/);
 });
 
 test("an accepted round 3 is not exhausted", () => {

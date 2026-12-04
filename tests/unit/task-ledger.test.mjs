@@ -8,6 +8,7 @@ import {
   ledgerKey, parseLedgerLine, appendLedgerLine, nextRetry, retryCount, latestKeyed, appendRunRecordOnce, depthReading, resetCount, RESET_CAP, RESET_OUTCOME,
   checkTaskId, ledgerPlan, planDependencyLine, taskFiles, taskGate, UsageError,
   HelpRequest, taskFlags, usageLine, unparseableFindings, isNoVerdict, noVerdictReason, nextReviewRound, MISSING_FINDINGS,
+  ENVIRONMENTAL_MARK, rejectedOutcome, verifiedFailures,
 } from "../../scripts/task-ledger.mjs";
 
 const LEDGER_MODULE = new URL("../../scripts/task-ledger.mjs", import.meta.url).href;
@@ -308,4 +309,26 @@ test("planDependencyLine: a task's Dependencies value from plan text, cut before
   assert.equal(planDependencyLine(plan, "2"), "Tasks 1+4 committed");
   assert.equal(planDependencyLine(plan, 3), null);
   assert.equal(planDependencyLine(plan, 9), null);
+});
+
+test("verifiedFailures counts blocking rejections and non-environmental red gates, nothing else", () => {
+  const v = (outcome) => ({ event: "review-verdict", outcome });
+  assert.equal(rejectedOutcome(2), "rejected (blocking 2)");
+  assert.equal(ENVIRONMENTAL_MARK, "environmental: red on base");
+  assert.equal(verifiedFailures([]), 0);
+  assert.equal(verifiedFailures([
+    v("rejected (blocking 2)"),
+    v("rejected (green gate: exit 1)"),
+    v("accepted"),
+  ]), 2);
+  assert.equal(verifiedFailures([
+    v("rejected (blocking 0)"),
+    v("rejected"),
+    v(`rejected (green gate: exit 1, ${ENVIRONMENTAL_MARK})`),
+    v("rejected (missing findings file)"),
+    v("rejected (unparseable findings file: no verdict line)"),
+    v("rejected (intake bounce)"),
+    v("reset 1 of 2: continuation"),
+    { event: "dispatched", outcome: "rejected (blocking 3)" },
+  ]), 0);
 });

@@ -23,7 +23,7 @@ import { isMain } from "./is-main.mjs";
 import { INTEGRATION_BRANCHES, defaultBranches } from "./branch-names.mjs";
 import { ROUND_CAP, exhaustReviewLoop, pendingReviewLoop, reviewLoopId } from "./review-loop.mjs";
 import {
-  UsageError, appendLedgerLine, appendRunRecordOnce, checkIds, isNoVerdict, latestKeyed, ledgerKey, nextRetry,
+  ENVIRONMENTAL_MARK, UsageError, appendLedgerLine, appendRunRecordOnce, checkIds, isNoVerdict, latestKeyed, ledgerKey, nextRetry,
   runTaskScript, taskEntries, taskFlags, workTreeRoot,
 } from "./task-ledger.mjs";
 
@@ -211,10 +211,17 @@ function reconcileGateRows(ctx) {
   return appendRows(ctx, specs);
 }
 
-function recordGate(ctx, status, evidenceRef, round) {
+// Whether the gate is red without the task's change too. A run that could not happen says nothing.
+function redOnBase(ctx, parent) {
+  if (parent === "none") return false;
+  const { run, unrunnable } = proveCommit(ctx.root, parent, ctx.testCmd);
+  return run.status !== 0 && !unrunnable;
+}
+
+function recordGate(ctx, status, evidenceRef, round, environmental) {
   const { ledgerPath, task } = ctx;
   const retry = nextRetry(ledgerPath, task, "review-verdict");
-  const outcome = `${GATE_FAIL_PREFIX} exit ${status})`;
+  const outcome = `${GATE_FAIL_PREFIX} exit ${status}${environmental ? `, ${ENVIRONMENTAL_MARK}` : ""})`;
   const line = appendLedgerLine(ledgerPath, { task, event: "review-verdict", outcome, ref: evidenceRef, round, retry });
   return [...(line.appended ? [ledgerKey({ task, event: "review-verdict", round, retry })] : []), ...reconcileGateRows(ctx)];
 }
@@ -262,13 +269,14 @@ function proveAndRecord(ctx, sha, action, result) {
   if (!undoCommit(root, ctx.branchName, sha)) return result("unproven-commit", { gate: "fail", sha, appended: [] });
   // A proof that never ran rejects no round: the user decides, and the accept still stands.
   if (unrunnable) return result("proof-unrunnable", { gate: "fail", reason: run.output.trim(), appended: [] });
+  const environmental = redOnBase(ctx, proof.parent);
   const round = latestKeyed(ctx.ledgerPath, task, "review-round")?.round ?? 0;
   // A red gate rejects the round its reviewer accepted, so it counts toward the review loop's cap;
   // past it, the red gate is the one item left unresolved. The status goes before the gate's line,
   // so that line never stands without it as one more fix round; a crash between them leaves the
   // accept to gate again.
   const loopId = round >= ROUND_CAP ? exhaustReviewLoop(root, task, round, 1) : null;
-  const appended = recordGate(ctx, run.status, evidenceRef, round);
+  const appended = recordGate(ctx, run.status, evidenceRef, round, environmental);
   if (!loopId) return result("gate-fail", { gate: "fail", appended });
   return result("needs-user", { gate: "fail", reason: "review loop exhausted-unresolved", loopId, appended });
 }

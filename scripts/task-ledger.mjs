@@ -103,6 +103,28 @@ export const isNoVerdict = (outcome) => outcome.startsWith(MISSING_FINDINGS) || 
 export const noVerdictReason = (outcome) =>
   outcome.startsWith(UNPARSEABLE_FINDINGS) ? outcome.slice(UNPARSEABLE_FINDINGS.length, -1) : "absent file";
 
+const BLOCKING_OUTCOME_RE = /^rejected \(blocking (\d+)\)$/;
+// A reviewer's needs-changes verdict, with its count of blocking findings.
+export function rejectedOutcome(blocking) {
+  return `rejected (blocking ${blocking})`;
+}
+// That count read back, or null for any other outcome.
+export function rejectedBlocking(outcome) {
+  const m = BLOCKING_OUTCOME_RE.exec(outcome);
+  return m ? Number(m[1]) : null;
+}
+
+export const ENVIRONMENTAL_MARK = "environmental: red on base";
+// How task-commit.mjs opens a red gate's line.
+const GATE_RED_OPENING = "rejected (green gate:";
+
+// The failures an escalation ladder climbs on, spec § 3's two kinds: a reviewer's rejection with a
+// blocking finding, and a red green gate that is not environmental.
+export function verifiedFailures(entries) {
+  return entries.filter(({ event, outcome }) => event === "review-verdict" && (rejectedBlocking(outcome) > 0
+    || (outcome.startsWith(GATE_RED_OPENING) && !outcome.includes(ENVIRONMENTAL_MARK)))).length;
+}
+
 // The round a task's next reviewer dispatch takes, from its ledger lines in file order. A verdict —
 // the reviewer's, or the green gate's after an accept — closes its round, so the review after it is
 // the next round, on a findings path no earlier reviewer wrote; a no-verdict line closes
