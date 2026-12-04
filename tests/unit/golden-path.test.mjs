@@ -864,13 +864,14 @@ test("thorough deltas: the wave stop, user decisions and the ledger format win o
     assert.ok(memo.includes(quote), `the comparison memo no longer cites upstream's "${quote}"`);
 });
 
-test("the drive-mode safety valve ends the session mid-wave at hard-stop with the sanctioned label", () => {
+test("the safety valve ends the session mid-wave on a ceiling or fallback reset with the sanctioned label", () => {
   const valve = read("playbooks/executing-waves.md").match(/\*\*Safety valve\.\*\*[\s\S]*?\n\n/)?.[0];
   assert.ok(valve, "executing-waves.md has no safety valve");
-  assert.match(valve, /after every\s+task script/);
-  assert.match(valve, /`hard-stop`, dispatch no new task, finish the tasks in flight/);
+  assert.match(valve, /read `depthReset` after every\s+task script/);
+  assert.match(valve, /a `reset` by the\s+`ceiling` or `fallback` rule, dispatch no new task, finish the tasks in flight/);
   assert.ok(valve.includes("`Session ended mid-wave: <k> of <n> tasks done (stage: execution)`"));
-  assert.match(valve, /Two task scripts in a row reporting `unknown` count as `hard-stop`/);
+  assert.match(valve, /A `reset` by the `cost` rule, or `reset-at-boundary`, waits for the wave boundary/);
+  assert.match(valve, /Two task scripts in a row reporting `unknown` count as a\s+`ceiling` reset/);
 });
 
 test("harvested: task-reviewer/owns-its-findings-file — the reviewer has Write and persists its own findings", () => {
@@ -2720,6 +2721,33 @@ test("the stage-budget constants are the counters references/delegation.md § Th
   const section = read("references/delegation.md").split("## The stage budget")[1]?.split(/\n## /)[0] ?? "";
   assert.match(section, new RegExp(`\\*\\*~${STAGE_TOOL_CALLS} tool calls\\*\\*`), "the tool-call counter drifted");
   assert.match(section, new RegExp(`\\*\\*~${STAGE_FILES_READ} files read\\*\\*`), "the files-read counter drifted");
+});
+
+test("the stage counters only delegate; the reset rule decides when a session resets (#487)", () => {
+  const section = read("references/delegation.md").split("## The stage budget")[1]?.split(/\n## /)[0] ?? "";
+  assert.doesNotMatch(section, /stop at the next boundary rather than continuing through it/);
+  assert.match(section, /Over budget means one thing: delegate whatever work remains/);
+  assert.match(section, /The counters\s+govern what the coordinator does itself; the reset rule below governs when the session resets/);
+  assert.match(section, /`scripts\/reset-rule\.mjs`/);
+  assert.match(section, /a `reset` by the `ceiling` rule forces its context action to a clear/);
+});
+
+test("a reset hands back through the envelope or the verdict and is re-dispatched with its continuation inside the reset cap", () => {
+  const delegation = read("references/delegation.md");
+  assert.match(delegation, /^status: complete \| blocked \| reset$/m);
+  assert.match(delegation, /`status: reset` answers the hooks module's reset note/);
+  assert.match(read("references/evidence.md"), /^Verdict: accept \| needs-changes \| reset$/m);
+  const waves = read("playbooks/executing-waves.md");
+  assert.match(waves, /task-dispatch\.mjs --role implementer --reattempt --continuation <continuationPath>/);
+  assert.match(waves, /task-dispatch\.mjs --role reviewer --reattempt --continuation <continuationPath>/);
+  assert.match(waves, /`reset-implementer` or `reset-reviewer`/);
+  const cap = read("references/resume.md").match(/\*\*Reset cap\.\*\*[\s\S]*?\n\n/)?.[0] ?? "";
+  assert.match(cap, /counts against none of the caps above/);
+  assert.match(cap, /`RESET_CAP` \(`scripts\/task-ledger\.mjs`\)/);
+  assert.doesNotMatch(cap, /\b(?:two|2) (?:resets|re-dispatches)\b/, "the reset cap restates RESET_CAP");
+  assert.match(read("references/resume.md"), /\| `report-received outcome=reset <k> of <cap>` or `review-verdict outcome=reset <k> of <cap>` \|/);
+  assert.match(read("references/ledger.md"), /--status complete\|blocked\|reset/);
+  assert.match(read("references/ledger.md"), /\[--round <n> \| --reattempt \[--continuation <path>\]\]/);
 });
 
 // Opt-in integrity: an agent never opts a cycle into drive mode. The `drive:` state row is written

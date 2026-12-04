@@ -61,25 +61,34 @@ the fallback; the stage counters' forced stop at the next boundary; and the 15%/
 on without a clear: it takes `/devcycle:continue`'s execution resume itself, and the user's answer
 there or the `executionMode` knob stays the only opt-in.
 
-**Budgets:** the reset rule's prose moves the closures that load `references/handoff.md`,
-`references/ledger.md` and `references/platform-sources.md`, and the planning handoff's route into
-execution grows `playbooks/planning-waves.md` and the runtime surface:
+**Budgets:** the reset rule's prose moves the closures that load `references/delegation.md`,
+`references/evidence.md`, `references/handoff.md`, `references/ledger.md`,
+`references/platform-sources.md` and `references/resume.md`, and the planning handoff's route into
+execution and the reset re-dispatch grow `playbooks/planning-waves.md`,
+`playbooks/executing-waves.md` and the runtime surface:
 
 ```text
-budget: surface-budget.json surfaceTotal 7920
-budget: context-budget.json commands/continue.md 86444
-budget: context-budget.json commands/cycle.md 97972
-budget: context-budget.json playbooks/executing-waves.md 128739
-budget: context-budget.json playbooks/finishing-the-cycle.md 54977
-budget: context-budget.json playbooks/planning-waves.md 76152
-budget: context-budget.json playbooks/receiving-review.md 132666
-budget: context-budget.json playbooks/reviewing-the-branch.md 65065
-budget: context-budget.json playbooks/scoping-the-request.md 38590
-budget: context-budget.json playbooks/sweeping-mechanical-changes.md 103092
-budget: context-budget.json playbooks/taking-the-fast-path.md 57786
-budget: context-budget.json playbooks/verifying-on-device.md 68495
-budget: context-budget.json playbooks/writing-the-findings-document.md 69526
+budget: surface-budget.json surfaceTotal 7964
+budget: context-budget.json commands/continue.md 87656
+budget: context-budget.json commands/cycle.md 100277
+budget: context-budget.json playbooks/executing-waves.md 131913
+budget: context-budget.json playbooks/finishing-the-cycle.md 55416
+budget: context-budget.json playbooks/planning-waves.md 76591
+budget: context-budget.json playbooks/receiving-review.md 134579
+budget: context-budget.json playbooks/reviewing-the-branch.md 65504
+budget: context-budget.json playbooks/scoping-the-request.md 39451
+budget: context-budget.json playbooks/sweeping-mechanical-changes.md 105005
+budget: context-budget.json playbooks/taking-the-fast-path.md 58926
+budget: context-budget.json playbooks/verifying-on-device.md 68934
+budget: context-budget.json playbooks/writing-the-findings-document.md 70666
 budget: context-budget.json references/handoff.md 12611
+budget: context-budget.json playbooks/learning-from-sessions.md 67745
+budget: context-budget.json playbooks/maintaining-the-repo.md 97133
+budget: context-budget.json playbooks/profiling-sessions.md 45272
+budget: context-budget.json playbooks/reviewing-code.md 110187
+budget: context-budget.json playbooks/triaging-issues.md 27105
+budget: context-budget.json references/delegation.md 13798
+budget: context-budget.json references/evidence.md 14950
 ```
 
 ## 2026-12-03 — The run-record table says how agent depth is classed (#487)

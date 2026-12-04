@@ -15,8 +15,7 @@ const C = wholePercent(CEILING);
 
 const SITES = [
   ["references/delegation.md", `over budget at ≥${OB}% of the window, hard stop at ≥${HS}%`],
-  ["playbooks/maintaining-the-repo.md", `hard stop at the ≥${HS}% context-depth band`],
-  ["docs/playbooks/maintaining-the-repo/README.md", `hard stop at the ≥${HS}% context-depth band`],
+  ["references/delegation.md", `always at ≥${C}% of the window`],
   [".claude-plugin/plugin.json", `or once it reaches ${C}% of its context window`],
   [".claude-plugin/plugin.json", `falls back to a budget note from ${OB}%`],
   [".claude-plugin/plugin.json", `refuses Read, Grep, Glob, WebFetch and WebSearch at ${C}%, or at ${HS}% on the fallback`],

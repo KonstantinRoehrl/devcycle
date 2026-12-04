@@ -281,6 +281,7 @@ and takes the generic rows.
 | `report-received` | dispatch the reviewer (it produces the diff itself) |
 | `report-received outcome=rejected (missing report file)` or `outcome=rejected (intake bounce)` | re-dispatch the implementer — after a bounce, with the lint findings its `ref=` names |
 | `report-received outcome=blocked` | the implementer reported `status: blocked`: a user decision is pending (drive mode: stop `needs-user`) |
+| `report-received outcome=reset <k> of <cap>` or `review-verdict outcome=reset <k> of <cap>` | the agent reset: re-dispatch that role, a reviewer at the same round, through `task-dispatch.mjs --reattempt --continuation <ref>`; past the reset cap, a pending user decision (drive mode: stop `needs-user`) |
 | `review-round` (no verdict after it) | the reviewer's run may have died: re-attempt it for that round |
 | `dispatch-ended outcome=without output (implementer)` or `(reviewer)` | the dispatch ended without its report or findings file: re-attempt that role — a reviewer at the same round — within the cap below |
 | `review-verdict outcome=accepted` | run the green gate, commit |
@@ -303,6 +304,12 @@ one count — each allow two retries per task: the third such line for the task 
 outcome prefix: one re-dispatch per role per task, across sessions; the second such line for that
 role is a pending user decision (drive mode: stop `needs-user`). `scripts/dispatch-health.mjs` writes
 the line and computes the route.
+
+**Reset cap.** A reset re-dispatch, a `dispatched` or `review-round` line whose outcome opens with
+`reset`, takes the next retry index only so its ledger key and dispatch record stay unique, and
+counts against none of the caps above. `RESET_CAP` (`scripts/task-ledger.mjs`) bounds it per task
+per round: the reset report past it is a pending user decision (drive mode: stop `needs-user`),
+since a task that needs that many fresh contexts is mis-sized for one agent.
 
 **Cut-offs.** A usage limit or a context cut-off is a normal cause of the `dispatched` and
 `review-round` rows, and spends no cap. A re-dispatched implementer keeps any uncommitted edits

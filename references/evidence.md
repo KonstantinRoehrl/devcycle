@@ -191,8 +191,12 @@ A reviewer returns its verdict in this shape. A `needs-changes` verdict carries 
 `approved` and `accepted` read as `accept`; a `Verdict` heading may carry its word alone on the
 next line.
 
+A `reset` verdict answers the hooks module's reset note before the review is done. It carries no
+`Culprit:` line; below it go what is done, what is left and the files read, and that findings file
+is the continuation a fresh reviewer's brief carries into the same round.
+
 ```markdown
-Verdict: accept | needs-changes
+Verdict: accept | needs-changes | reset
 Culprit: <slug>
 
 1. [severity] <finding, symptom first>

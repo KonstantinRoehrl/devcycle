@@ -70,10 +70,10 @@ run-record row only while holding a `<file>.lock` next to its target — a lock 
 gone or reused is reclaimed — and skips a line whose key, or a row whose identifying fields, already
 exist, so a re-run after a crash adds nothing twice while the next round or retry still appends.
 Each prints one JSON object (`ok`, `action`, `appended` — the keys it wrote and `rr:<kind>` per
-run-record row — and `depthBand`) and exits non-zero only on a usage (2) or environment (3) error. A usage error names every missing required
+run-record row — `depthBand` and `depthReset`) and exits non-zero only on a usage (2) or environment (3) error. A usage error names every missing required
 flag at once; `--help` answers `action: "usage"` with the script's `required` and `optional` flags, exit 0.
 
-- `node "${CLAUDE_PLUGIN_ROOT}/scripts/task-dispatch.mjs" --run <run-id> --task <id> --role implementer|reviewer [--round <n> | --reattempt] [--steps-unspecified] [--orchestrator <id>] [--model <alias|id>]`,
+- `node "${CLAUDE_PLUGIN_ROOT}/scripts/task-dispatch.mjs" --run <run-id> --task <id> --role implementer|reviewer [--round <n> | --reattempt [--continuation <path>]] [--steps-unspecified] [--orchestrator <id>] [--model <alias|id>]`,
   the brief on stdin, immediately before each dispatch: writes it to
   `.devcycle/briefs/<id>-<role>[-round-<n>].md` (an implementer's with its `**Lessons:**` line filled
   from the task's matched lessons), appends `dispatched` or `review-round`, each recording the policy's audit string as
@@ -81,7 +81,13 @@ flag at once; `--help` answers `action: "usage"` with the script's `required` an
   time, which an implementer's `dispatch` row takes. A reviewer dispatch refuses any round but the
   task's next, and first moves aside a findings file already at that round's path. An explicit `--model` above the cycle's ceiling exits 3 and writes nothing. The result's routing fields are `model`, `dispatchModel`, `effort` and `modelOutcome`. `--reattempt` reads no
   stdin: it re-sends the brief already saved for the task's open round (a reviewer) or its latest
-  `dispatched` round (an implementer) at the next retry, adding no lessons and no gate tail. An implementer
+  `dispatched` round (an implementer) at the next retry, adding no lessons and no gate tail. With
+  `--continuation <path>` (a reset's, either role) it replaces the brief's
+  `## Where the agent before you stopped` section with that file, moves the file aside to
+  `<path minus .md>.stale-<retry>.md` and opens the line's outcome with `reset <n> of <RESET_CAP>`,
+  refusing once the round has spent `RESET_CAP` resets. Every fresh implementer brief ends with a
+  `Continuation file:` line, and every implementer dispatch writes `.devcycle/reset-figures.json`
+  for the hooks module. An implementer
   brief whose task resolves a gate ends with its `**Gate command:**` line, which cites
   `references/evidence.md` § File-backed evidence for the before/after rule. The dispatch record also
   names the session (`sessionId`), and `--capture-cmd "<cmd>"` (implementer only) ends the brief with
@@ -99,13 +105,17 @@ flag at once; `--help` answers `action: "usage"` with the script's `required` an
   dispatch that ended without its output, a quiet one `--stopped` names, or one that never started.
   `--wait <ms>` (1 to 590000, under the Bash tool's maximum timeout) prints once a line's action is
   not `wait`, nothing is in flight or `<ms>` has passed.
-- `node "${CLAUDE_PLUGIN_ROOT}/scripts/task-intake.mjs" --run <run-id> --task <id> --report <path> --status complete|blocked --agent-type <type> --model <id> --model-source explicit|inherited [--agent-id <id>] [--compose-review]`
+- `node "${CLAUDE_PLUGIN_ROOT}/scripts/task-intake.mjs" --run <run-id> --task <id> --report <path> --status complete|blocked|reset --agent-type <type> --model <id> --model-source explicit|inherited [--agent-id <id>] [--compose-review]`
   (`--model` an id, never a tier word) once the implementer's envelope returns, against the task's latest `dispatched` line:
-  `status: blocked` appends `report-received outcome=blocked` (action `needs-user`); a missing report,
+  `status: blocked` appends `report-received outcome=blocked` (action `needs-user`);
+  `status: reset` appends `report-received outcome=reset <k> of <RESET_CAP>` with the continuation
+  file its brief's `Continuation file:` line names as `ref=` (action `reattempt-reset` with
+  `continuationPath`; `needs-user` past the cap, and an `outcome=blocked` line when that line or
+  file is missing), and writes no `dispatch` row; a missing report,
   or one with no `- Evidence:` line, appends `outcome=rejected (missing report file)` (`missing-report`);
   a report failing `authored-claims-check.mjs` or `evidence-completeness-check.mjs --task <id>` (its
   `cmd:` held to the task's gate through this ledger's plan) appends `outcome=rejected (intake bounce)` with its findings file as `ref=` (`bounce`); a clean one appends
-  `outcome=complete` (`review`), whose result carries the reviewer's `reviewModel`, `reviewDispatchModel` and `reviewDecision`. Each writes the `dispatch` row. With
+  `outcome=complete` (`review`), whose result carries the reviewer's `reviewModel`, `reviewDispatchModel` and `reviewDecision`. Each of these but `status: reset` writes the `dispatch` row. With
   `--compose-review`, `review` also composes the reviewer brief and runs the reviewer dispatch above
   in-process, adding `reviewBriefPath`, `findingsPath` and `reviewRound`; a `review-round` for that
   round already after the latest `report-received` makes it write nothing and print those paths.
@@ -117,7 +127,10 @@ flag at once; `--help` answers `action: "usage"` with the script's `required` an
   lacking a valid `Culprit:`, `accept` with a critical or high finding)
   `outcome=rejected (unparseable findings file: <reason>)`, `<reason>` one of `no verdict line`,
   `conflicting verdicts`, `needs-changes without a valid culprit`, `accept lists a blocking finding`;
-  both answer `missing-findings` with that `reason` and the `expected` verdict form; else `outcome=accepted`
+  both answer `missing-findings` with that `reason` and the `expected` verdict form;
+  a `Verdict: reset` appends `review-verdict outcome=reset <k> of <RESET_CAP>` with the findings
+  file as `ref=` and no run-record row (action `reattempt-reset`; `needs-user` past the cap);
+  else `outcome=accepted`
   or `rejected`, the `verdict` row and, on `needs-changes`, the `review-reject` event row (`accepted` /
   `rejected`). A rejected round 3 writes the exhausted-unresolved status `references/resume.md` reads;
   either script returns `needs-user` at a retry cap. Given the task commit's `--plan`, `--test-cmd`
