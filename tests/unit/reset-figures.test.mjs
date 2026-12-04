@@ -11,7 +11,8 @@ const OPUS = "claude-opus-5-5"; // cacheRead $0.2 per million
 const SONNET = "claude-sonnet-5-5"; // cacheRead $0.1 per million
 const close = (a, b) => assert.ok(Math.abs(a - b) < 1e-9, `${a} vs ${b}`);
 const start = (stage, startUpUSD, restartDepth, model = OPUS) => ({ kind: "reset-cost", stage, startUpUSD, restartDepth, model });
-const end = (stage, closeOutUSD, model = OPUS) => ({ kind: "session-end", stage, closeOutUSD, model });
+let sessions = 0;
+const end = (stage, closeOutUSD, model = OPUS, sessionHash = `s${++sessions}`) => ({ kind: "session-end", sessionHash, stage, closeOutUSD, model });
 const trace = (cost, agentType = "devcycle:implementer", resolvedModel = SONNET) =>
   ({ kind: "agent-trace", agentType, resolvedModel, costBeforeFirstEdit: cost });
 const times = (n, make) => Array.from({ length: n }, (_, i) => make(i));
@@ -51,6 +52,16 @@ test("sessionFigures: too few rows, or rows that cannot be priced, fall back to 
   assert.equal(sessionFigures(unpriced, { stage: "planning", model: OPUS }).resetCostSource, "fallback");
   const nullCloseOuts = [...times(MIN_ROWS, () => start("planning", 1, 90_000)), ...times(MIN_ROWS, () => end("planning", null))];
   assert.equal(sessionFigures(nullCloseOuts, { stage: "planning", model: OPUS }).resetCostSource, "fallback");
+});
+
+test("sessionFigures: a session's several endings at one stage count once, at the last one's close-out", () => {
+  const starts = times(MIN_ROWS, () => start("execution", 1, 90_000));
+  const others = times(MIN_ROWS - 1, (i) => end("execution", 0.01 * (i + 1)));
+  const twice = (first, last) => [end("execution", first, OPUS, "twice"), end("execution", last, OPUS, "twice")];
+  const figures = (rows) => sessionFigures(rows, { stage: "execution", model: OPUS });
+  close(figures([...starts, ...others, ...twice(9, 0.01 * MIN_ROWS)]).resetCost, 1 + (0.01 * (MIN_ROWS + 1)) / 2);
+  assert.equal(figures([...starts, ...others.slice(1), ...twice(9, 9)]).resetCostSource, "fallback");
+  assert.equal(figures([...starts, ...others, ...twice(9, null)]).resetCostSource, "fallback");
 });
 
 test("subagentFigures: the median implementer cost before its first edit, scaled; other roles and nulls are ignored", () => {

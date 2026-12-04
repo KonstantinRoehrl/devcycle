@@ -68,6 +68,17 @@ test("resetReport: the join spans a run's session windows; rules are counted and
   });
 });
 
+test("resetReport: a session's several endings at one stage count once, under the later rule; another stage counts apart", () => {
+  const dir = runsDir({
+    [RUN]: [
+      runLine(RUN), session("h1"), session("h2"),
+      sessionEnd("h1", "table"), // lands in h2's window, yet is the earlier ending
+      session("h1"), sessionEnd("h1", "cost"), { ...sessionEnd("h1", "table"), stage: "planning" },
+    ],
+  });
+  assert.deepEqual(resetReport([...readRunRecords(dir).values()]).rules, [{ rule: "cost", count: 1 }, { rule: "table", count: 1 }]);
+});
+
 // The section as renderReport prints it: from its heading up to the next heading.
 function sectionOf(report, heading) {
   const lines = report.split("\n");

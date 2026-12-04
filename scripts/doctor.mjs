@@ -25,6 +25,7 @@ import { eachRecord } from "./jsonl.mjs";
 import { collapseRequests, isTurn } from "./request-collapse.mjs";
 import { SYNTHETIC_MODEL, contextDepth, budgetBand, claudeProjectsDir, findTranscriptFiles, resolveDepth, resolveReset, depthLine } from "./depth-probe.mjs";
 import { CEILING, OVER_BUDGET, HARD_STOP, wholePercent } from "./depth-bands.mjs";
+import { lastSessionEnds } from "./reset-figures.mjs";
 import { usd, markdownTable, deltaText, directionLine, cohortSessionsText, withInferredNote, unpricedMediansNote } from "./doctor-format.mjs";
 import { planningBreakdowns, planningBreakdownLines, corpusGateLegsLine } from "./doctor-planning.mjs";
 import { loadTable } from "./model-pool.mjs";
@@ -1056,6 +1057,8 @@ export function readRunRecords(dir = process.env.DEVCYCLE_RUNS_DIR ??
       // The driver appends its `drive` row after the session it ran has ended, so the row is run-scoped
       // like `triage`, not window-scoped.
       const drives = [];
+      // Also kept in file order across windows, which decides a session's last ending.
+      const sessionEnds = [];
       const windows = new Map(); // sessionHash -> { stages, dispatches, verdicts, events, workloads }, file order
       for (const line of readFileSync(join(dir, repo.name, f), "utf8").split("\n").filter(Boolean)) {
         let o;
@@ -1088,7 +1091,7 @@ export function readRunRecords(dir = process.env.DEVCYCLE_RUNS_DIR ??
         else if (o.kind === "agent-cost") { if (current) windows.get(current).agentCosts.push(o); }
         else if (o.kind === "plan-stats") { if (current) windows.get(current).planStats.push(o); }
         else if (o.kind === "commit") { if (current) windows.get(current).commits.push(o); }
-        else if (o.kind === "session-end") { if (current) windows.get(current).sessionEnds.push(o); }
+        else if (o.kind === "session-end") { if (current) { windows.get(current).sessionEnds.push(o); sessionEnds.push(o); } }
         else if (o.kind === "triage") { triage = { requestKind: o.requestKind, entryStage: o.entryStage }; }
         else if (o.kind === "drive") drives.push(o);
       }
@@ -1113,7 +1116,7 @@ export function readRunRecords(dir = process.env.DEVCYCLE_RUNS_DIR ??
       // Joined over the whole run: a /devcycle:continue can put a dispatch, its trace and its verdict
       // in different windows.
       const rules = {};
-      for (const row of runWindows.flatMap((w) => w.sessionEnds)) bump(rules, row.rule, 1);
+      for (const row of lastSessionEnds(sessionEnds)) bump(rules, row.rule, 1);
       const resetRun = { runId, sessions: windows.size, ended: runWindows.filter((w) => w.sessionEnds.length).length, rules,
         rejects: rejectsByDepthBand({ dispatches: runWindows.flatMap((w) => w.dispatches), agentTraces: traceRows,
           verdicts: runWindows.flatMap((w) => w.verdicts) }) };

@@ -1,10 +1,13 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { spawnSync } from "node:child_process";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
-import { notifyLines, notificationKnob, parseHandoff, withHandoffRow } from "../../scripts/handoff-mark.mjs";
+import { markHandoff, notifyLines, notificationKnob, parseHandoff, withHandoffRow } from "../../scripts/handoff-mark.mjs";
+import { recordPath } from "../../scripts/run-record.mjs";
+
+process.env.DEVCYCLE_RUNS_DIR = makeTempDir("handoff-mark-runs-");
 
 const SCRIPT = join(process.cwd(), "scripts/handoff-mark.mjs");
 const DRIVE = "- drive: auto model=claude-haiku-4-5 opted=2026-10-08T10:00:00Z via=answer";
@@ -16,9 +19,9 @@ function stateFile(text = STATE) {
   writeFileSync(p, text, "utf8");
   return p;
 }
-const run = (args, env = {}) => {
+const run = (args, env = {}, cwd = process.cwd()) => {
   const { DEVCYCLE_DRIVE_TOKEN, ...rest } = process.env;
-  return spawnSync(process.execPath, [SCRIPT, ...args], { encoding: "utf8", env: { ...rest, ...env } });
+  return spawnSync(process.execPath, [SCRIPT, ...args], { cwd, encoding: "utf8", env: { ...rest, ...env } });
 };
 
 test("parseHandoff: pending and ready rows parse; no row, an empty or an unknown value reads as ready", () => {
@@ -170,4 +173,47 @@ test("cli usage errors exit 1 naming what is wrong, and leave the file alone", (
 
 test("the script never writes a drive: row", () => {
   assert.ok(!readFileSync(SCRIPT, "utf8").includes("- drive:"), "handoff-mark.mjs names a drive: row");
+});
+
+test("cli --rule is --ready only and one of cost, ceiling, fallback, table", () => {
+  const p = stateFile();
+  const pending = run(["--state", p, "--pending", "--rule", "cost"]);
+  assert.equal(pending.status, 1);
+  assert.match(pending.stderr, /--rule/);
+  const bogus = run(["--state", p, "--ready", "--action", "clear", "--completed", "planning", "--rule", "stopped"]);
+  assert.equal(bogus.status, 1);
+  assert.match(bogus.stderr, /cost, ceiling, fallback, table/);
+  assert.equal(run(["--state", p, "--ready", "--action", "clear", "--completed", "planning", "--rule", "table"]).status, 0);
+});
+
+test("markHandoff records the session end on a ready mark only, and a state without a valid run records nothing", () => {
+  const p = stateFile();
+  assert.equal(markHandoff({ statePath: p, state: "pending", env: {} }).sessionEnd, undefined);
+  const ready = markHandoff({ statePath: p, state: "ready", action: "clear", completed: "planning", env: { CLAUDE_CODE_SESSION_ID: "sess-1" } });
+  assert.equal(ready.sessionEnd?.written, false, "the fixture's run id abc is not a run");
+  assert.equal(ready.lines.length, 3, "the printed lines are unchanged");
+});
+
+test("cli --ready through a relative --state records the passed rule and the recommended action; started and stopped record nothing", () => {
+  const runId = "0123456789abcdef";
+  // The child reports its working directory resolved, and the run record is keyed on that path.
+  const root = realpathSync(makeTempDir("handoff-mark-root-"));
+  mkdirSync(join(root, ".devcycle"));
+  writeFileSync(join(root, ".devcycle", "state.md"), STATE.replace("- run: abc", `- run: ${runId}`));
+  const projects = makeTempDir("handoff-mark-projects-");
+  mkdirSync(join(projects, "slug"));
+  const turn = { type: "assistant", message: { id: "a", model: "claude-opus-5", content: [],
+    usage: { input_tokens: 10_000, cache_creation_input_tokens: 0, cache_read_input_tokens: 110_000, output_tokens: 50 } } };
+  const mark = (sid, args) => {
+    writeFileSync(join(projects, "slug", `${sid}.jsonl`), `${JSON.stringify(turn)}\n`);
+    const r = run(["--state", ".devcycle/state.md", "--ready", ...args], { CLAUDE_CODE_SESSION_ID: sid, CLAUDE_DOCTOR_PROJECTS: projects }, root);
+    assert.equal(r.status, 0, r.stderr);
+  };
+  mark("sess-clear", ["--action", "clear", "--completed", "planning", "--rule", "table"]);
+  mark("sess-fresh", ["--action", "fresh", "--completed", "branch-review", "--rule", "ceiling"]);
+  mark("sess-continue", ["--action", "continue", "--rule", "fallback"]);
+  mark("sess-started", ["--action", "started"]);
+  mark("sess-stopped", ["--action", "stopped"]);
+  const ends = readFileSync(recordPath(root, runId), "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l)).filter((r) => r.kind === "session-end");
+  assert.deepEqual(ends.map((r) => [r.rule, r.action]), [["table", "reset"], ["ceiling", "reset"], ["fallback", "continue"]]);
 });

@@ -29,10 +29,15 @@ const priced = (rows, figure, rowModel, model) => rows.flatMap((row) => {
   return usd === null ? [] : [{ row, usd }];
 });
 
+// A session records every distinct ending; the last one written at a stage is the one that closed it there.
+export const lastSessionEnds = (rows) => [...new Map(
+  rows.filter((r) => r?.kind === "session-end").map((r) => [`${r.sessionHash}\0${r.stage}`, r]),
+).values()];
+
 export function sessionFigures(rows, { stage, model }) {
-  const of = (kind) => rows.filter((r) => r?.kind === kind && r.stage === stage);
-  const startUps = priced(of("reset-cost"), "startUpUSD", "model", model);
-  const closeOuts = priced(of("session-end"), "closeOutUSD", "model", model);
+  const of = (list) => list.filter((r) => r?.stage === stage);
+  const startUps = priced(of(rows.filter((r) => r?.kind === "reset-cost")), "startUpUSD", "model", model);
+  const closeOuts = priced(of(lastSessionEnds(rows)), "closeOutUSD", "model", model);
   if (startUps.length < MIN_ROWS || closeOuts.length < MIN_ROWS) return fallbackFigures({ role: "session", stage, model });
   return {
     resetCost: median(startUps.map((p) => p.usd)) + median(closeOuts.map((p) => p.usd)),

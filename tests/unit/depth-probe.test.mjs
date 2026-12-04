@@ -333,7 +333,7 @@ test("cli: --transcript prices the reset with this repo's measured figures once 
   const rows = [];
   for (let i = 0; i < MIN_ROWS; i++) {
     rows.push({ kind: "reset-cost", stage: "execution", startUpUSD: 0.5, restartDepth: 50_000, model: "claude-opus-5-5" });
-    rows.push({ kind: "session-end", stage: "execution", closeOutUSD: 0.1, model: "claude-opus-5-5" });
+    rows.push({ kind: "session-end", sessionHash: `s${i}`, stage: "execution", closeOutUSD: 0.1, model: "claude-opus-5-5" });
   }
   writeFileSync(join(slugDir, "r.jsonl"), rows.map((r) => JSON.stringify(r)).join("\n") + "\n");
   const file = join(dir, "t.jsonl");

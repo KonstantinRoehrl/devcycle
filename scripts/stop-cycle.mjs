@@ -269,7 +269,7 @@ export async function finalizeStop({ state, env = process.env, sleep = defaultSl
   };
   atomicWrite(paths.record, `${JSON.stringify(record, null, 2)}\n`);
   atomicWrite(statePath, withStateRow(readFileSync(statePath, "utf8"), "stopped", `${record.stoppedAt} ${RECORD_REL}`));
-  markHandoff({ statePath, state: "ready", action: "continue", env });
+  markHandoff({ statePath, state: "ready", action: "continue", rule: "stopped", env });
   // Last, so the guard stays live until the record exists.
   rmSync(paths.request, { force: true });
   return { record, path: RECORD_REL, stopped, left, resume: resumeVerdict(left) };
