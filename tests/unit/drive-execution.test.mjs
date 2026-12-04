@@ -14,7 +14,7 @@ import { processStartTime } from "../../scripts/file-lock.mjs";
 import { WATCHER_FILE } from "../../scripts/drive-watcher.mjs";
 import { windowFor } from "../../scripts/depth-bands.mjs";
 import { childEnv, classifyTrackedChanges, inFlightFiles, pickCoordinator, SCRUBBED_ENV, SESSION_START_TOKENS, stopDriver } from "../../scripts/drive-execution.mjs";
-import { escalationPlanHash } from "../../scripts/model-policy.mjs";
+import { advisorUnavailable, escalationPlanHash } from "../../scripts/model-policy.mjs";
 import { classifyDrive, HANDLED_REL, readDriveResult, readHandledResult, RESULT_REL, STOP_REQUEST_REL } from "../../scripts/drive-result.mjs";
 import { commitAll, makeFakeBin, makeRepo, sh, writeInto } from "./helpers.mjs";
 
@@ -64,6 +64,8 @@ function makeCycle({ branch = "feat/drive", stage = "execution", drive = `- driv
 // driven session inherits, and CLAUDE_CONFIG_DIR, which would point the driver at the real transcripts
 // and settings, are dropped: only the tests that are about them set them. `prelude` runs in the fake `claude` before the stub does.
 const { CLAUDECODE: _claudeCode, CLAUDE_CONFIG_DIR: _configDir, CLAUDE_EFFORT: _effort, CLAUDE_CODE_EFFORT_LEVEL: _effortLevel, DEVCYCLE_DRIVE_TOKEN: _driveToken, ...BASE_ENV } = process.env;
+// An inherited opt-out would withhold the advisor from the test that expects one.
+for (let why; (why = advisorUnavailable(BASE_ENV)); ) delete BASE_ENV[why.match(/[A-Z_]{8,}/)[0]];
 function harness(scenario = [], env = {}, { prelude = "" } = {}) {
   const dir = makeTempDir("devcycle-drive-test-");
   const home = join(dir, "home");
@@ -180,7 +182,7 @@ test("each session is claude -p on the drive prompt with auto permissions, strea
   assert.deepEqual(r.calls[0].argv, ["-p", "/devcycle:continue --drive .devcycle/state.md", "--model", MODEL, "--effort", "high",
     "--permission-mode", "auto", "--output-format", "stream-json", "--verbose",
     "--strict-mcp-config", "--mcp-config", '{"mcpServers":{}}']);
-  assert.equal(r.calls[0].effort, "high", "the session's CLAUDE_CODE_EFFORT_LEVEL disagrees with its --effort");
+  assert.equal(r.calls[0].effort, null, "a driven session must not carry CLAUDE_CODE_EFFORT_LEVEL: it hides the Agent tool's effort parameter");
   assert.equal(r.calls[0].nested, false, "DEVCYCLE_NESTED_RUN reached the driven session");
   const pinned = await drive(makeCycle(), [{ ledger: DONE, stage: "branch-review" }], { flags: ["--model", "claude-opus-5-5"] });
   assert.equal(pinned.calls[0].argv[pinned.calls[0].argv.indexOf("--model") + 1], "claude-opus-5-5");
@@ -259,7 +261,7 @@ test("effort comes from --effort, else the drive row's effort=, else the setting
   const resolved = await drive(legacy, [{ ledger: DONE, stage: "branch-review" }]);
   assert.equal(resolved.code, 0, resolved.out);
   assert.deepEqual(resolved.calls[0].argv.slice(4, 6), ["--effort", "xhigh"]);
-  assert.equal(resolved.calls[0].effort, "xhigh", "the session's CLAUDE_CODE_EFFORT_LEVEL disagrees with its --effort");
+  assert.equal(resolved.calls[0].effort, null);
   assert.match(startsLine(legacy), new RegExp(`session 1 starts — wave 1, model ${MODEL} \\(ceiling ${MODEL}\\), effort xhigh`));
   assert.doesNotMatch(readFileSync(join(legacy, ".devcycle", "state.md"), "utf8"), /effort=/, "the resolved effort was written back to the row");
 
@@ -271,11 +273,11 @@ test("effort comes from --effort, else the drive row's effort=, else the setting
   writeInto(recorded, ".claude/settings.json", JSON.stringify({ effortLevel: "xhigh" }));
   const fromRow = await drive(recorded, [{ ledger: DONE, stage: "branch-review" }], { env: { CLAUDE_EFFORT: "low" } });
   assert.deepEqual(fromRow.calls[0].argv.slice(4, 6), ["--effort", "medium"]);
-  assert.equal(fromRow.calls[0].effort, "medium");
+  assert.equal(fromRow.calls[0].effort, null);
 
   const flagged = await drive(makeCycle({ drive: effortRow("medium") }), [{ ledger: DONE, stage: "branch-review" }], { flags: ["--effort", "max"] });
   assert.deepEqual(flagged.calls[0].argv.slice(4, 6), ["--effort", "max"]);
-  assert.equal(flagged.calls[0].effort, "max");
+  assert.equal(flagged.calls[0].effort, null);
 });
 
 test("a max in the settings is not an effort the launching session runs at, so a row without effort= starts at the default", async () => {
@@ -311,20 +313,43 @@ test("effort default passes no --effort and keeps an inherited effort override f
   assert.match(startsLine(unset), /, effort default/);
 });
 
-test("a session's effort override is the --effort level whatever the driver's own environment holds, and CLAUDE_EFFORT never reaches it", async () => {
-  // CLAUDE_CODE_EFFORT_LEVEL is the variable Claude Code reads to override a session's effort;
+test("a session's effort is its --effort whatever the driver's own environment holds, and neither effort variable reaches it", async () => {
   // CLAUDE_EFFORT is only output into a session's Bash and hook children.
   const inherited = await drive(makeCycle({ drive: effortRow("high") }), [{ ledger: DONE, stage: "branch-review" }],
     { env: { CLAUDE_CODE_EFFORT_LEVEL: "low", CLAUDE_EFFORT: "low" } });
   assert.equal(inherited.code, 0, inherited.out);
   assert.deepEqual(inherited.calls[0].argv.slice(4, 6), ["--effort", "high"]);
-  assert.equal(inherited.calls[0].effort, "high", "the driver's CLAUDE_CODE_EFFORT_LEVEL beat the session's --effort");
+  assert.equal(inherited.calls[0].effort, null, "the driver's CLAUDE_CODE_EFFORT_LEVEL reached the session");
   assert.equal(inherited.calls[0].outputEffort, null, "the driver's CLAUDE_EFFORT reached the session");
 
   const flagged = await drive(makeCycle({ drive: effortRow("low") }), [{ ledger: DONE, stage: "branch-review" }],
     { flags: ["--effort", "max"], env: { CLAUDE_CODE_EFFORT_LEVEL: "low" } });
-  assert.equal(flagged.calls[0].effort, "max");
+  assert.equal(flagged.calls[0].effort, null);
   assert.equal(flagged.calls[0].outputEffort, null);
+});
+
+test("a driven session never carries CLAUDE_CODE_EFFORT_LEVEL, so a per-dispatch effort can reach its subagents", async () => {
+  const r = await drive(makeCycle({ drive: effortRow("high") }), [{ ledger: DONE, stage: "branch-review" }], { env: { CLAUDE_CODE_EFFORT_LEVEL: "low" } });
+  assert.equal(r.code, 0, r.out);
+  assert.deepEqual(r.calls[0].argv.slice(4, 6), ["--effort", "high"]);
+  assert.equal(r.calls[0].effort, null);
+  assert.equal(childEnv({ token: "t", effort: "high" }).CLAUDE_CODE_EFFORT_LEVEL, undefined);
+});
+
+test("the driver passes the advisor the row allows, and nothing for none, no answer or an environment that cannot run it", async () => {
+  const row = (extra) => `${effortRow("high")}${extra}`;
+  const allowed = makeCycle({ drive: row(" advisor=opus") });
+  const r = await drive(allowed, [{ ledger: DONE, stage: "branch-review" }]);
+  assert.equal(r.code, 0, r.out);
+  assert.deepEqual(r.calls[0].argv.slice(4, 8), ["--effort", "high", "--advisor", "opus"]);
+  assert.match(startsLine(allowed), /, effort high, advisor opus, plugins /);
+  for (const [driveRow, env] of [[row(" advisor=none"), {}], [row(""), {}], [row(" advisor=opus"), { CLAUDE_CODE_DISABLE_ADVISOR_TOOL: "1" }], [row(" advisor=haiku"), {}]]) {
+    const root = makeCycle({ drive: driveRow });
+    const quiet = await drive(root, [{ ledger: DONE, stage: "branch-review" }], { env });
+    assert.equal(quiet.code, 0, quiet.out);
+    assert.ok(!quiet.calls[0].argv.includes("--advisor"), `${driveRow} ${JSON.stringify(env)}`);
+    assert.match(startsLine(root), /, effort high, plugins /);
+  }
 });
 
 test("an effort the driver cannot use refuses the start with exit 3 naming where it came from; a bad --effort is a usage error", () => {
@@ -1734,7 +1759,7 @@ test("while a driven session runs, its row carries the model and depth its strea
 test("a running dispatch's row carries its transcript's model, effort and depth and the routing its ledger line records", async () => {
   const root = makeCycle();
   mkdirSync(join(root, ".devcycle/dispatch"), { recursive: true });
-  const routed = "task=1 event=dispatched outcome=model fast:claude-haiku-5-5 (auto: lines=40, files=2) ref=.devcycle/briefs/1-implementer.md key=1/dispatched/0/0";
+  const routed = "task=1 event=dispatched outcome=model session:claude-haiku-5-5 (auto) ref=.devcycle/briefs/1-implementer.md key=1/dispatched/0/0";
   const h = harness([
     { ledger: [routed], toolUseId: "toolu_1", toolResult: true, hangMs: 1_500 },
     { ledger: [DONE[0], DONE[1]], stage: "branch-review" },
@@ -1746,7 +1771,7 @@ test("a running dispatch's row carries its transcript's model, effort and depth 
     const [task1] = readProgress(root).waves[0].tasks;
     assert.equal(task1.health.state, "running");
     assert.deepEqual(task1.dispatch, { role: "implementer", model: "claude-sonnet-5-5", effort: "medium", tokens: 36_012,
-      window: windowFor("claude-sonnet-5-5").window, routing: "fast" });
+      window: windowFor("claude-sonnet-5-5").window, routing: "session" });
     const r = await driver.result();
     assert.equal(r.code, 0, r.out);
   } finally {
@@ -1833,7 +1858,6 @@ test("a driven session's env holds none of the subagent model or effort override
   try {
     const env = childEnv({ token: "t", effort: "high" });
     for (const k of SCRUBBED_ENV) assert.equal(k in env, false, k);
-    assert.equal(env.CLAUDE_CODE_EFFORT_LEVEL, "high");
   } finally {
     for (const [k, v] of Object.entries(saved)) if (v === undefined) delete process.env[k]; else process.env[k] = v;
   }

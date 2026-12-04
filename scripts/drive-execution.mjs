@@ -29,7 +29,7 @@ import { follow, statusReport, WATCH_LEVELS, waitForEnd } from "./drive-watch.mj
 import { atomicWrite } from "./atomic-write.mjs";
 import { rejectedLimit, resetWaitMs, textLimit } from "./usage-limit.mjs";
 import { isMain } from "./is-main.mjs";
-import { describeEscalation, escalationPlanHash, resolveRole } from "./model-policy.mjs";
+import { ADVISOR_ALIASES, advisorUnavailable, describeEscalation, escalationPlanHash, parseAdvisor, resolveRole } from "./model-policy.mjs";
 import { UNREADABLE_PLUGIN_VERSION, installedVersion } from "./verification.mjs";
 import { field } from "./md-field.mjs";
 import { gitToplevel, hashSession } from "./run-record.mjs";
@@ -129,7 +129,7 @@ const KNOWN_FLAGS = {
 // The drivePlugins knob's own check, so the flag the start path passes reads exactly as the knob does.
 const DRIVE_PLUGINS = ROSTER.find(({ key }) => key === "drivePlugins");
 
-// "default" leaves the effort to Claude Code: no --effort, and no CLAUDE_CODE_EFFORT_LEVEL in a session's env.
+// "default" leaves the effort to Claude Code: no --effort.
 const EFFORT_CHOICES = [...EFFORT_LEVELS, "default"];
 
 class Exit extends Error {
@@ -327,6 +327,12 @@ function driveEffort(root, state, opts, model) {
   return effort;
 }
 
+// The advisor the user allowed on the drive row, and only where a session handed this environment can run it.
+function driveAdvisor(state) {
+  const alias = parseAdvisor(state.driveRow);
+  return ADVISOR_ALIASES.includes(alias) && advisorUnavailable(process.env) === null ? alias : null;
+}
+
 function checkEnvironment(root, state, opts) {
   if (!state.opted)
     throw new Exit(3, "the state file has no `drive: auto` row — run /devcycle:continue and answer Start unattended");
@@ -358,7 +364,7 @@ function checkEnvironment(root, state, opts) {
   if (unavailable) throw new Exit(3, unavailable);
   if (sandboxed()) throw new Exit(3, SANDBOX_REFUSAL);
   const escalationNote = describeEscalation({ driveRow: state.driveRow ?? "", planHash: escalationPlanHash(planText) });
-  return { ceiling, model, effort, planText, plan: state.plan, run: state.run, leftAlone, escalationNote };
+  return { ceiling, model, effort, advisor: driveAdvisor(state), planText, plan: state.plan, run: state.run, leftAlone, escalationNote };
 }
 
 function release(ctx) {
@@ -408,6 +414,7 @@ function preflight(opts, { readList = true } = {}) {
 function sessionArgs(ctx, opts, spent) {
   const args = ["-p", `/devcycle:continue --drive ${ctx.stateRel}`, "--model", ctx.model];
   if (ctx.effort !== "default") args.push("--effort", ctx.effort);
+  if (ctx.advisor) args.push("--advisor", ctx.advisor);
   args.push("--permission-mode", "auto", "--output-format", "stream-json", "--verbose", ...ctx.surface.args);
   if (opts.maxUsd !== undefined) args.push("--max-budget-usd", Math.max(opts.maxUsd - spent, 0.01).toFixed(2));
   return args;
@@ -421,12 +428,10 @@ export function childEnv(ctx, pluginVersion = DRIVER_PLUGIN_VERSION) {
   // /devcycle:continue starts the driver from inside its own session.
   delete env.DEVCYCLE_NESTED_RUN;
   delete env.CLAUDECODE;
-  // CLAUDE_CODE_EFFORT_LEVEL is the variable Claude Code reads to override a session's effort, and
-  // it likely beats --effort: set it to the level --effort passes — or drop an inherited one at
-  // default — so the flag and the override never disagree. CLAUDE_EFFORT is only output, set in a
-  // session's Bash and hook children, and would misreport the session's effort if it stayed.
-  if (ctx.effort === "default") delete env.CLAUDE_CODE_EFFORT_LEVEL;
-  else env.CLAUDE_CODE_EFFORT_LEVEL = ctx.effort;
+  // CLAUDE_CODE_EFFORT_LEVEL would take away a subagent's per-dispatch effort, and --effort alone sets
+  // the session's: row `agent-effort-parameter` of references/platform-sources.md § Facts. CLAUDE_EFFORT
+  // is only output, set in a session's Bash and hook children, and would misreport the effort if it stayed.
+  delete env.CLAUDE_CODE_EFFORT_LEVEL;
   delete env.CLAUDE_EFFORT;
   // Claude Code reads these to override a subagent's model and effort, which would bypass the policy's
   // dispatch choice (references/model-routing.md).
@@ -1048,7 +1053,7 @@ async function walk(ctx, opts, log, trap, runState) {
     const startedAt = now();
     Object.assign(runState, { state: "running", session: n, sessionStartedAt: startedAt, waitUntil: null, waitWhat: null });
     if (n === 1 && ctx.surface.note) log(ctx.surface.note);
-    log(`session ${n} starts — wave ${waveAtStart ?? "?"}, model ${ctx.model} (ceiling ${ctx.ceiling}${ctx.escalationNote}), effort ${ctx.effort}, plugins ${ctx.surface.plugins}, mcp ${ctx.surface.mcp}`);
+    log(`session ${n} starts — wave ${waveAtStart ?? "?"}, model ${ctx.model} (ceiling ${ctx.ceiling}${ctx.escalationNote}), effort ${ctx.effort}${ctx.advisor ? `, advisor ${ctx.advisor}` : ""}, plugins ${ctx.surface.plugins}, mcp ${ctx.surface.mcp}`);
     const s = await runSession(ctx, opts.bin, sessionArgs(ctx, opts, spent), log, n);
     runState.sessionStartedAt = null;
     const entriesAfter = ledgerEntries(ctx.root, ctx.plan);
