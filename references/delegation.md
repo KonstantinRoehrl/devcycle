@@ -61,7 +61,7 @@ reset once the context carried past the restart depth has cost as much as a rese
 always at ≥35% of the window, the ceiling. When the price, the window or the reset cost is
 unknown, the rule falls back to the bands and says so:
 **over budget at ≥15% of the window, hard stop at ≥20%**. `references/handoff.md` owns what a
-boundary does with the answer, and a `reset` by the `ceiling` rule forces its context action to a clear.
+boundary does with the answer, and which reset rules force its context action to a clear.
 
 **A probe that fails degrades to advisory, never to a pass.** No session id, no matching
 transcript, or no usage record exits non-zero with a one-line reason; treat depth as unknown,

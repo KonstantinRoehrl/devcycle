@@ -95,7 +95,7 @@ export async function startNotifying($: any, seen: Seen, name: string): Promise<
 export type Engine = {
   usage?: (index: number, agentId?: string) => ReturnType<typeof usage> | null; toolText?: string; toolError?: boolean;
   listed?: string[]; onTool?: (e: { tool: string; command?: string }) => void;
-  bashStdout?: (command: string) => string | undefined; windows?: Record<string, number>;
+  bashStdout?: (command: string) => string | undefined; windows?: Record<string, number>; compactSkips?: boolean;
 };
 
 // The bottom of every chain: a spawned agent's id is its `description`, so a test names its agents.
@@ -127,6 +127,7 @@ export function engine(on: any, eng: Engine = {}) {
     if (stdout !== undefined) return { result: { stdout, stderr: '' }, text: stdout };
     return eng.toolError ? { isError: true, result: text, text } : { result: { text }, text };
   });
+  on('session.compact', (_$: unknown, e: { messages: unknown[] }) => (eng.compactSkips ? { skip: 'blocked' } : { messages: e.messages }));
   on('session.measure', (_$: unknown, e: { changed: unknown[] }) => ({ changed: e.changed }));
   on('session.end', (_$: unknown, e: { sessionId: string }) => ({ sessionId: e.sessionId }));
   on('session.start', (_$: unknown, e: { cwd: string }) => ({ cwd: e.cwd }));
@@ -142,6 +143,9 @@ export async function step($: any, agentId?: string, index = 0) {
 }
 export const complete = ($: any, agentId: string, reason = 'answer') =>
   $.turn.complete({ turnId: 't1', answer: '', durationMs: 1, isAborted: reason === 'aborted', reason, agentId });
+// Compacts one loop's transcript, the main conversation's when `agentId` is left undefined.
+export const compact = ($: any, agentId?: string, trigger = 'auto') =>
+  $.session.compact({ trigger, messages: [{ role: 'user', text: 'earlier turns', toolUses: [] }], ...(agentId ? { agentId } : {}) });
 // A main-loop call: also what makes a test wait until the scope a turn.start began resolving is settled.
 export const mainCall = ($: any, file_path = '/repo/README.md') => $.tool.call({ tool: 'Read', file_path });
 // The main-loop Bash call by which /devcycle:cycle and /devcycle:continue join a run. Under

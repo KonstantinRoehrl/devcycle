@@ -164,9 +164,9 @@ function entry(st, agentId) {
   if (!a) {
     a = { tracked: false, engineFork: false, agentType: null, requestedModel: null, resolvedModel: null,
       parentAgentId: null, background: false, fork: false, isTeammate: false, platformWindow: null, windowAsked: false,
-      // Every measured depth, the first being what a fresh agent restarts near; and the priced steps up to
-      // the first edit, null once there is no start-up cost to record.
-      depths: [], edited: false, costBeforeFirstEdit: 0,
+      // The first measured depth, near which a fresh agent restarts; every depth measured since the last
+      // compaction; and the priced steps up to the first edit, null once there is no start-up cost to record.
+      firstDepth: null, depths: [], edited: false, costBeforeFirstEdit: 0,
       ...turnCounters() };
     st.agents.set(agentId, a);
   }
@@ -257,7 +257,7 @@ async function standing(st, $, agentId) {
   const seen = await current(st, $);
   if (!seen.active) return null;
   const { resetCost, resetCostSource } = agentResetCost(seen.figures, a);
-  const answer = resetAnswer({ depths: a.depths, restartDepth: a.depths[0], resetCost, resetCostSource, model: a.model, window: w.window });
+  const answer = resetAnswer({ depths: a.depths, restartDepth: a.firstDepth, resetCost, resetCostSource, model: a.model, window: w.window });
   return { a, answer, fraction: a.lastDepth / w.window };
 }
 
@@ -652,6 +652,7 @@ export function register(on, options) {
           a.lastDepth = depth;
           a.peakDepth = Math.max(a.peakDepth, depth);
           a.model = result.usage.model ?? e.model;
+          a.firstDepth ??= depth;
           a.depths.push(depth);
           if (!a.edited && a.costBeforeFirstEdit !== null) {
             const usd = costUSD(result.usage, canonicalModelId(a.model));
@@ -668,6 +669,15 @@ export function register(on, options) {
   on("tool.call", async ($, e, next) =>
     (e.agentId === undefined ? mainLoopToolCall(st, $, e, next) : subagentToolCall(st, $, e, next)))
     .catch(($, e, next) => next(e));
+
+  // An installed compaction of a subagent's loop restarts what it carries, and its depth is unknown until
+  // the next step. A precompute installs nothing, and a skip leaves the conversation as it is.
+  on("session.compact", async ($, e, next) => {
+    const result = await next(e);
+    const a = e.agentId === undefined || e.trigger === "precompute" || result.skip !== undefined ? undefined : st.agents.get(e.agentId);
+    if (a) Object.assign(a, { depths: [], lastDepth: null });
+    return result;
+  }).catch(($, e, next) => next(e));
 
   on("turn.complete", async ($, e, next) => {
     const result = await next(e);

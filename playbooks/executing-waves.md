@@ -207,8 +207,10 @@ saved brief through `task-dispatch.mjs --reattempt`, `references/ledger.md` § T
 from the task list, then redispatch, or wait); driven, let running siblings finish, then a
 `needs-user` stop naming the task.
 
-**Safety valve.** Walked or driven, read `depthReset` after every task script: on a `reset` by the
-`ceiling` or `fallback` rule, dispatch no new task, finish the tasks in flight (no new review or fix
+**Safety valve.** Learn which resets force a clear from
+`node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/handoff.md the-ceiling-overrides-the-table`.
+Walked or driven, read `depthReset` after every task script: on a `reset`
+that section names, dispatch no new task, finish the tasks in flight (no new review or fix
 round), then end the session with a handoff whose first field is `Session ended mid-wave: <k> of <n> tasks done (stage: execution)`.
 A `reset` by the `cost` rule, or `reset-at-boundary`, waits for the wave boundary, where
 `references/handoff.md` asks the rule again. Two task scripts in a row reporting `unknown` count as a

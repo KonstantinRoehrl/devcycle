@@ -616,7 +616,7 @@ test("harvested: delegation/boundary-stop — the context action has three value
   assert.ok(t.includes("| wave → wave (within execution) | Reset rule |"), "the walked wave boundary is no longer the reset rule's");
   assert.ok(t.includes("| execution → branch-review | Clear + `/devcycle:continue` |"), "the bias-control clear is no longer fixed");
   assert.match(t, /\*\*What a `Reset rule` row does\.\*\*/);
-  assert.match(t, /\*\*The ceiling overrides the table\.\*\*/);
+  assert.match(t, /^## The ceiling overrides the table$/m);
   assert.doesNotMatch(t, /When `Continue` is permitted instead/, "the three-condition test is back beside the reset rule");
   assert.match(t, /--ready --action <clear\|fresh\|continue> --completed '<stage>' \[--rule table\]/);
   assert.match(t, /`--rule table` when the boundary's row is fixed[^,]*and the ceiling override did not decide the action/, "a clear the ceiling override decided would be recorded as the table's");
@@ -864,11 +864,12 @@ test("thorough deltas: the wave stop, user decisions and the ledger format win o
     assert.ok(memo.includes(quote), `the comparison memo no longer cites upstream's "${quote}"`);
 });
 
-test("the safety valve ends the session mid-wave on a ceiling or fallback reset with the sanctioned label", () => {
+test("the safety valve ends the session mid-wave on a reset that forces a clear, with the sanctioned label", () => {
   const valve = read("playbooks/executing-waves.md").match(/\*\*Safety valve\.\*\*[\s\S]*?\n\n/)?.[0];
   assert.ok(valve, "executing-waves.md has no safety valve");
   assert.match(valve, /read `depthReset` after every\s+task script/);
-  assert.match(valve, /a `reset` by the\s+`ceiling` or `fallback` rule, dispatch no new task, finish the tasks in flight/);
+  assert.ok(valve.includes(FORCED_CLEAR_READ), "the valve no longer loads which resets force a clear");
+  assert.match(valve, /on a `reset`\s+that section names, dispatch no new task, finish the tasks in flight/);
   assert.ok(valve.includes("`Session ended mid-wave: <k> of <n> tasks done (stage: execution)`"));
   assert.match(valve, /A `reset` by the `cost` rule, or `reset-at-boundary`, waits for the wave boundary/);
   assert.match(valve, /Two task scripts in a row reporting `unknown` count as a\s+`ceiling` reset/);
@@ -2736,7 +2737,24 @@ test("the stage counters only delegate; the reset rule decides when a session re
   assert.match(section, /Over budget means one thing: delegate whatever work remains/);
   assert.match(section, /The counters\s+govern what the coordinator does itself; the reset rule below governs when the session resets/);
   assert.match(section, /`scripts\/reset-rule\.mjs`/);
-  assert.match(section, /a `reset` by the `ceiling` rule forces its context action to a clear/);
+  assert.match(section, /`references\/handoff\.md` owns what a\s+boundary does with the answer, and which reset rules force its context action to a clear\./);
+});
+
+const FORCED_CLEAR_READ = 'node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/handoff.md the-ceiling-overrides-the-table';
+
+test("which reset rules force a clear is stated once, and the safety valve and the maintenance hard stop load it (#531)", () => {
+  const owner = read("references/handoff.md").split("\n## The ceiling overrides the table\n")[1]?.split(/\n## /)[0] ?? "";
+  assert.match(owner, /answers `reset` by the `ceiling` rule, or by\s+the `fallback` rule, the boundary's context action is `Clear \+ \/devcycle:continue`/);
+  for (const at of ["references/delegation.md", "playbooks/executing-waves.md", "playbooks/maintaining-the-repo.md"])
+    assert.doesNotMatch(read(at), /`reset`\s+by\s+the\s+`ceiling`/, `${at} restates which reset rules force a clear`);
+  const ceiling = read("playbooks/maintaining-the-repo.md").split("\n## Fan-out ceiling (binding)\n")[1]?.split(/\n## /)[0] ?? "";
+  assert.match(ceiling, /\*\*hard stop on a `reset` that forces a clear\*\*/);
+  assert.ok(ceiling.includes(FORCED_CLEAR_READ), "the maintenance hard stop no longer loads which resets force a clear");
+});
+
+test("the run-record table says a resume that goes straight to the driver records no start-up (#531)", () => {
+  const row = read("references/ledger.md").split("\n").find((l) => l.startsWith("| `reset-cost` |"));
+  assert.match(row ?? "", /a resume that goes straight to the driver runs no mark and does no work, so it leaves only its `session-end` row/);
 });
 
 test("a reset hands back through the envelope or the verdict and is re-dispatched with its continuation inside the reset cap", () => {

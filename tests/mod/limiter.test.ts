@@ -2,7 +2,7 @@ import { test, expect } from 'claude-code/testing';
 import { CEILING, HARD_STOP, OVER_BUDGET, wholePercent } from '../../scripts/depth-bands.mjs';
 import { costUSD } from '../../scripts/pricing.mjs';
 import { resetAnswer } from '../../scripts/reset-rule.mjs';
-import { HAIKU, appended, complete, engine, mainCall, session, spawn, step, usage } from './harness.ts';
+import { HAIKU, appended, compact, complete, engine, mainCall, session, spawn, step, usage } from './harness.ts';
 
 // HAIKU is priced, with a 200k window, so the ceiling sits at 70k. MYTHOS has no price, so the rule falls
 // back to the bands; given a 200k window it is over budget from 30k and at the hard stop from 40k.
@@ -81,6 +81,58 @@ test('cost: a continued agent keeps its restart depth and carried cost, so a lat
   await complete($, 'a1');
   await step($, 'a1', 2);
   expect((await read($, 1)).context).toEqual([resetNote(BY_COST)]);
+});
+
+test('cost: a compacted subagent restarts its carried cost, its restart depth staying its first request\'s', async ($, on) => {
+  session(on, { figures: figures(0.0035) });
+  const depths = [10_000, 30_000, 30_000, 30_000];
+  engine(on, { usage: (i) => usage(depths[i]) });
+  await $.turn.start({ text: 'go', turnId: 'm1' });
+  await spawn($);
+  await step($, 'a1', 0);
+  await step($, 'a1', 1);
+  await compact($, 'a1');
+  await step($, 'a1', 2);
+  expect((await read($, 0)).context).toBeUndefined();
+  await step($, 'a1', 3);
+  expect((await read($, 1)).context).toEqual([resetNote(BY_COST)]);
+});
+
+test('a compacted subagent is not refused on the depth it had before, until a step measures it again', { options: { subagentBudget: 'enforce' } }, async ($, on) => {
+  session(on);
+  engine(on, { usage: () => usage(72_000) });
+  await subagentAt($);
+  await compact($, 'a1');
+  const r: any = await read($);
+  expect([r.deny, r.text, r.context]).toEqual([undefined, 'body', undefined]);
+});
+
+test('a precompute, the main conversation\'s compaction and another agent\'s leave a subagent\'s carried cost standing', async ($, on) => {
+  session(on, { figures: figures(0.0035) });
+  const depths = [10_000, 30_000, 30_000];
+  engine(on, { usage: (i) => usage(depths[i]) });
+  await $.turn.start({ text: 'go', turnId: 'm1' });
+  await spawn($);
+  await step($, 'a1', 0);
+  await step($, 'a1', 1);
+  await compact($, 'a1', 'precompute');
+  await compact($);
+  await compact($, 'b2');
+  await step($, 'a1', 2);
+  expect((await read($)).context).toEqual([resetNote(BY_COST)]);
+});
+
+test('a skipped compaction leaves the carried cost standing', async ($, on) => {
+  session(on, { figures: figures(0.0035) });
+  const depths = [10_000, 30_000, 30_000];
+  engine(on, { usage: (i) => usage(depths[i]), compactSkips: true });
+  await $.turn.start({ text: 'go', turnId: 'm1' });
+  await spawn($);
+  await step($, 'a1', 0);
+  await step($, 'a1', 1);
+  await compact($, 'a1');
+  await step($, 'a1', 2);
+  expect((await read($)).context).toEqual([resetNote(BY_COST)]);
 });
 
 test('a task reviewer is told to hand over through a reset verdict, in the note and in the ceiling refusal', { options: { subagentBudget: 'enforce' } }, async ($, on) => {

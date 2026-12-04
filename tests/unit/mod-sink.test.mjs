@@ -98,6 +98,14 @@ test("model-adjacent strings are cleaned to the schema's charsets; one with noth
   assert.equal(row.requestedModel, null);
 });
 
+test("append keeps a Vertex-dated model id intact", () => {
+  const fx = fixture();
+  const vertex = "claude-opus-5-5@20261001";
+  sink(fx, ["append"], envelope(fx, { record: { ...RECORD, requestedModel: vertex, resolvedModel: vertex } }));
+  const [row] = rows(fx);
+  assert.deepEqual([row.requestedModel, row.resolvedModel], [vertex, vertex]);
+});
+
 test("window: a joined session's positive-integer window lands in the run's agent-windows file, cleaned agentId", () => {
   const fx = fixture();
   const input = (extra) => JSON.stringify({ run: RUN, session: SESSION, cwd: join(fx.repo, "src"), agentId: "a1", window: 200000, ...extra });

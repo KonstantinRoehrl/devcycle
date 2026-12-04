@@ -77,22 +77,22 @@ execution and the reset re-dispatch grow `playbooks/planning-waves.md`,
 hand-over also grows:
 
 ```text
-budget: surface-budget.json surfaceTotal 7973
-budget: context-budget.json commands/continue.md 88259
-budget: context-budget.json commands/cycle.md 101124
-budget: context-budget.json playbooks/executing-waves.md 132760
-budget: context-budget.json playbooks/finishing-the-cycle.md 55416
-budget: context-budget.json playbooks/planning-waves.md 76591
-budget: context-budget.json playbooks/receiving-review.md 134579
-budget: context-budget.json playbooks/reviewing-the-branch.md 65504
-budget: context-budget.json playbooks/scoping-the-request.md 39451
-budget: context-budget.json playbooks/sweeping-mechanical-changes.md 105005
-budget: context-budget.json playbooks/taking-the-fast-path.md 58926
-budget: context-budget.json playbooks/verifying-on-device.md 68934
-budget: context-budget.json playbooks/writing-the-findings-document.md 70666
-budget: context-budget.json references/handoff.md 12611
+budget: surface-budget.json surfaceTotal 7978
+budget: context-budget.json commands/continue.md 88377
+budget: context-budget.json commands/cycle.md 101242
+budget: context-budget.json playbooks/executing-waves.md 133010
+budget: context-budget.json playbooks/finishing-the-cycle.md 55420
+budget: context-budget.json playbooks/planning-waves.md 76595
+budget: context-budget.json playbooks/receiving-review.md 134583
+budget: context-budget.json playbooks/reviewing-the-branch.md 65508
+budget: context-budget.json playbooks/scoping-the-request.md 39455
+budget: context-budget.json playbooks/sweeping-mechanical-changes.md 105009
+budget: context-budget.json playbooks/taking-the-fast-path.md 58930
+budget: context-budget.json playbooks/verifying-on-device.md 68938
+budget: context-budget.json playbooks/writing-the-findings-document.md 70670
+budget: context-budget.json references/handoff.md 12630
 budget: context-budget.json playbooks/learning-from-sessions.md 67745
-budget: context-budget.json playbooks/maintaining-the-repo.md 97133
+budget: context-budget.json playbooks/maintaining-the-repo.md 97665
 budget: context-budget.json playbooks/profiling-sessions.md 45272
 budget: context-budget.json playbooks/reviewing-code.md 110187
 budget: context-budget.json playbooks/triaging-issues.md 27105

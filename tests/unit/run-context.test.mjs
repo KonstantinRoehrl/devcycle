@@ -5,7 +5,7 @@ import { dirname, join } from "node:path";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { makeRepo, writeInto } from "./helpers.mjs";
 import { gitToplevel, hashSession, recordPath } from "../../scripts/run-record.mjs";
-import { AGENT_TYPE_CHARS, clean, joinedRun, runContext, sessionJoined } from "../../hooks/lib/run-context.mjs";
+import { AGENT_TYPE_CHARS, MODEL_CHARS, clean, joinedRun, runContext, sessionJoined } from "../../hooks/lib/run-context.mjs";
 
 const RUN = "00000000000000a1";
 const state = (stage, run) => `# devcycle state\n- stage: ${stage}\n- run: ${run}\n`;
@@ -51,4 +51,9 @@ test("clean drops characters outside a schema charset and caps the length", () =
   assert.equal(clean("devcycle:implementer\u0007\n", AGENT_TYPE_CHARS, 80), "devcycle:implementer");
   assert.equal(clean("x".repeat(100), AGENT_TYPE_CHARS, 80).length, 80);
   assert.equal(clean(undefined, AGENT_TYPE_CHARS, 80), "");
+});
+
+test("cleaning a model id keeps every form canonicalModelId reads, the Vertex date form included", () => {
+  for (const id of ["claude-opus-5-5@20261001", "eu.anthropic.claude-sonnet-5-5-v1:0", "claude-sonnet-5-5[1m]"])
+    assert.equal(clean(id, MODEL_CHARS, 80), id);
 });

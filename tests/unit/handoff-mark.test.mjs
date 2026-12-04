@@ -218,27 +218,53 @@ test("cli --ready through a relative --state records the passed rule and the rec
   assert.deepEqual(ends.map((r) => [r.rule, r.action]), [["table", "reset"], ["ceiling", "reset"], ["fallback", "continue"], ["table", "reset"], ["stopped", "continue"]]);
 });
 
-test("a resumed session ending on started or stopped records its start-up under the stage its own --pending mark printed", () => {
+// A `/devcycle:continue` session's transcript: its resume record, then `turns` calls, each the tool calls of one reply.
+function resumedSession(stage, turns) {
   const runId = "fedcba9876543210";
+  const root = realpathSync(makeTempDir("handoff-mark-root-"));
+  mkdirSync(join(root, ".devcycle"));
+  const statePath = join(root, ".devcycle", "state.md");
+  writeFileSync(statePath, STATE.replace("- run: abc", `- run: ${runId}`).replace("- stage: planning", `- stage: ${stage}`));
+  const projects = makeTempDir("handoff-mark-projects-");
+  mkdirSync(join(projects, "slug"));
+  const reply = (content, i) => ({ type: "assistant", message: { id: `m${i}`, model: "claude-opus-5", content,
+    usage: { input_tokens: 10_000, cache_creation_input_tokens: 0, cache_read_input_tokens: 90_000, output_tokens: 50 } } });
+  const records = [{ type: "user", message: { content: "<command-name>/devcycle:continue</command-name>" } },
+    ...turns({ root, statePath }).map((t, i) => (Array.isArray(t) ? reply(t, i) : t))];
+  writeFileSync(join(projects, "slug", "s.jsonl"), records.map((t) => JSON.stringify(t)).join("\n") + "\n");
+  return {
+    ready: (action) => markHandoff({ statePath, state: "ready", action, env: { CLAUDE_CODE_SESSION_ID: "s", CLAUDE_DOCTOR_PROJECTS: projects } }),
+    rows: () => readFileSync(recordPath(root, runId), "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l)).map((r) => [r.kind, r.stage]),
+  };
+}
+const bash = (command) => ({ type: "tool_use", id: command, name: "Bash", input: { command } });
+
+// commands/continue.md hands a driven execution to references/drive.md's start path before its § Resume, so the
+// session runs no --pending mark and makes no work call.
+test("a resume that goes straight to the driver records its ending on started and on stopped, and no start-up", () => {
   for (const action of ["started", "stopped"]) {
-    const root = realpathSync(makeTempDir("handoff-mark-root-"));
-    mkdirSync(join(root, ".devcycle"));
-    const statePath = join(root, ".devcycle", "state.md");
-    writeFileSync(statePath, STATE.replace("- run: abc", `- run: ${runId}`));
-    const projects = makeTempDir("handoff-mark-projects-");
-    mkdirSync(join(projects, "slug"));
-    const [line] = markHandoff({ statePath, state: "pending", env: {} }).lines;
-    const call = (id, content) => ({ type: "assistant", message: { id, model: "claude-opus-5", content,
-      usage: { input_tokens: 10_000, cache_creation_input_tokens: 0, cache_read_input_tokens: 90_000, output_tokens: 50 } } });
-    const turns = [
-      { type: "user", message: { content: "<command-name>/devcycle:continue</command-name>" } },
-      call("a", [{ type: "tool_use", id: "p", name: "Bash", input: { command: "node scripts/handoff-mark.mjs --state s --pending" } }]),
-      { type: "user", message: { content: [{ type: "tool_result", tool_use_id: "p", content: [{ type: "text", text: line }] }] } },
-      call("b", [{ type: "tool_use", id: "e", name: "Edit", input: { file_path: join(root, "x.md") } }]),
-    ];
-    writeFileSync(join(projects, "slug", "s.jsonl"), turns.map((t) => JSON.stringify(t)).join("\n") + "\n");
-    markHandoff({ statePath, state: "ready", action, env: { CLAUDE_CODE_SESSION_ID: "s", CLAUDE_DOCTOR_PROJECTS: projects } });
-    const rows = readFileSync(recordPath(root, runId), "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l));
-    assert.deepEqual(rows.map((r) => [r.kind, r.stage]), [["session-end", "planning"], ["reset-cost", "planning"]], action);
+    const session = resumedSession("execution", () => [
+      [bash("node scripts/wave-setup.mjs --state .devcycle/state.md")],
+      [bash("node scripts/drive-execution.mjs --state .devcycle/state.md --detach")],
+      [bash(`node scripts/handoff-mark.mjs --state .devcycle/state.md --ready --action ${action}`)],
+    ]);
+    session.ready(action);
+    assert.deepEqual(session.rows(), [["session-end", "execution"]], action);
+  }
+});
+
+test("a resumed session that worked behind its --pending mark before ending on started or stopped records its start-up under the stage the mark printed", () => {
+  for (const action of ["started", "stopped"]) {
+    const session = resumedSession("planning", ({ root, statePath }) => {
+      const [line] = markHandoff({ statePath, state: "pending", env: {} }).lines;
+      const mark = bash("node scripts/handoff-mark.mjs --state .devcycle/state.md --pending");
+      return [
+        [mark],
+        { type: "user", message: { content: [{ type: "tool_result", tool_use_id: mark.id, content: [{ type: "text", text: line }] }] } },
+        [{ type: "tool_use", id: "e", name: "Edit", input: { file_path: join(root, "x.md") } }],
+      ];
+    });
+    session.ready(action);
+    assert.deepEqual(session.rows(), [["session-end", "planning"], ["reset-cost", "planning"]], action);
   }
 });

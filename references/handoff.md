@@ -160,8 +160,10 @@ driven session meets every other gate by stopping through `scripts/drive-signal.
 never opts a cycle in, never answers a gate, and never starts a driver outside the start path
 `references/drive.md` holds.
 
-**The ceiling overrides the table.** When the probe answers `reset` by the `ceiling` rule, or by
+## The ceiling overrides the table
+
+When the probe answers `reset` by the `ceiling` rule, or by
 the `fallback` rule, the boundary's context action is `Clear + /devcycle:continue` whatever its
-row says, the fixed `Continue` rows included. The gate above then carries the enforcement
-unchanged: no new work begins in this session. The stage counters only ever delegate
+row says, the fixed `Continue` rows included. § Await the context action's gate then carries the
+enforcement unchanged: no new work begins in this session. The stage counters only ever delegate
 (`references/delegation.md` § The stage budget); they never stop a session.

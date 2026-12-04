@@ -90,13 +90,14 @@ test("depth is classed against the model's window: warn from the over-budget fra
   assert.deepEqual(rows(breach.repo, breach.runsDir).filter((o) => o.kind === "event").map((o) => [o.event, o.stage]), [["depth-breach", "planning"]]);
 });
 
-// The row's id loses the characters outside the schema's charset, `@` among them, so the window must come from the id as the transcript has it.
-test("a Vertex-dated id resolves the window the limiter resolves, and the row's own window re-derives its class", () => {
+test("a Vertex-dated id reaches both rows intact, resolves the window the limiter resolves, and the row's own window re-derives its class", () => {
   const fx = fixture({ depth: breachAt, model: "claude-haiku-4-5@20251001" });
   callHook(fx);
   const row = depthRow(fx);
   assert.deepEqual([row.depth, row.window, row.windowSource], ["breach", HAIKU_WINDOW, "pricing"]);
   assert.equal(depthClass(row.tokens, row.window), row.depth);
+  assert.deepEqual(rows(fx.repo, fx.runsDir).filter((o) => o.kind !== "event").map((o) => [o.kind, o.model]),
+    [["agent-depth", "claude-haiku-4-5@20251001"], ["agent-cost", "claude-haiku-4-5@20251001"]]);
   assert.match(row.model, new RegExp(ROW_SCHEMA.model.pattern));
   const older = fixture({ depth: 1000, model: "claude-sonnet-4-5@20250929" });
   callHook(older);
