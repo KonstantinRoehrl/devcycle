@@ -15,6 +15,7 @@ import { authoredClaimsLeg } from "./authored-claims-check.mjs";
 import { gitToplevel } from "./git-identity.mjs";
 import { isMain } from "./is-main.mjs";
 import { field } from "./md-field.mjs";
+import { PLUGIN_ROOT } from "./stage-entry.mjs";
 import { now } from "./stamp.mjs";
 import { dispatch, roundFindingsPath, routeDispatch } from "./task-dispatch.mjs";
 import {
@@ -77,7 +78,7 @@ const evidenceFile = (report, key) => field(report, key)?.split(/\s+/)[0].replac
 
 // The reviewer's instruction to write its verdict, and to confirm the file exists before it returns.
 const verdictParagraph = (code, findingsAbs) =>
-  `Write your verdict block to ${code(findingsAbs)} in the shape \`"$(devcycle-root)/references/evidence.md"\` ` +
+  `Write your verdict block to ${code(findingsAbs)} in the shape \`"${join(PLUGIN_ROOT, "references/evidence.md")}"\` ` +
   "§ Reviewer verdicts defines. The file is required: an unwritten one, or one with no verdict line that shape admits, " +
   `costs this round a re-dispatch. Run \`ls -la ${findingsAbs}\` before you return, and return only the task-reviewer envelope.`;
 

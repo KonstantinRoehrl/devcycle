@@ -193,13 +193,12 @@ run at once. The full configuration surface is in
   `claude --plugin-dir`? That load never sees configured values —
   [`docs/platform-notes.md`](docs/platform-notes.md) § (h).
 - **A command fails on a path that starts with `/scripts/`** — a plugin script was named
-  with `${CLAUDE_PLUGIN_ROOT}` in text that reached a shell, where that token is empty: it is
-  substituted when a playbook is rendered into a prompt, not by the shell. devcycle names plugin
-  scripts `"$(devcycle-root)/scripts/<name>.mjs"` instead, quotes included — `bin/devcycle-root`
-  prints the installed plugin root, and Claude Code puts `<plugin>/bin` on PATH, so it resolves from
-  any shell, a dispatched subagent's included. The quotes are load-bearing: command substitution is
-  word-split, so an unquoted form tears a plugin root containing a space and fails as a
-  module-not-found on the truncated path.
+  with `${CLAUDE_PLUGIN_ROOT}` in text that reached a shell, where that token is empty: Claude Code
+  substitutes it into the plugin's command and agent content, and no shell has it. A dispatch brief
+  is a file nothing substitutes into, so it names a plugin script as
+  `"{{devcycle-root}}/scripts/<name>.mjs"`, quotes included, and `scripts/task-dispatch.mjs`
+  replaces the placeholder with the installed plugin root when it saves the brief. The quotes are
+  load-bearing: a plugin root containing a space is otherwise word-split.
 - **Updated devcycle mid-cycle?** `/devcycle:continue` handles it. If the update changed how a cycle's files are written, it migrates them, keeps the originals in `.devcycle/format-backup-*`, and tells you what changed. If your files are newer than the installed plugin, it stops and tells you to update. An unattended run stops at its next session and tells you to restart Claude Code.
 - **Source edits don't show up after reinstalling** — the plugin cache is keyed by
   version, and reinstalling the same version does not refresh it. Bump the version or

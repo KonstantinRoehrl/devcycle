@@ -17,9 +17,12 @@ const PLUGIN_ROOT_VAR = String.raw`\$\{CLAUDE_PLUGIN_ROOT\}`;
 export const prefixedPattern = (dirs = GRAMMAR_DIRS) =>
   new RegExp(String.raw`${PLUGIN_ROOT_VAR}\/((?:${dirs.join("|")})\/${NAME}\.md)`, "g");
 export const PREFIXED = prefixedPattern();
+// What a dispatch brief writes for the plugin root: nothing substitutes the variable into a file an
+// implementer reads, so task-dispatch.mjs replaces this when it saves the brief.
+export const PLUGIN_ROOT_PLACEHOLDER = "{{devcycle-root}}";
 // A whole citation of a plugin file by its root, in either spelling — the variable a playbook
-// writes or the shim a dispatch brief runs — quoted or not. Group 2 is the path under the root.
-export const PLUGIN_ROOT_PATH = new RegExp(String.raw`^(["']?)(?:${PLUGIN_ROOT_VAR}|\$\(devcycle-root\))\/([^"'\s]+)\1$`);
+// writes or the placeholder a dispatch brief writes — quoted or not. Group 2 is the path under the root.
+export const PLUGIN_ROOT_PATH = new RegExp(String.raw`^(["']?)(?:${PLUGIN_ROOT_VAR}|\{\{devcycle-root\}\})\/([^"'\s]+)\1$`);
 // The separator between a command's words: horizontal whitespace or a single line break with any
 // indentation after it — so an invocation markdown-wraps across a line and is still one — but never a
 // line break followed by a blank line, so a paragraph break cannot join unrelated prose into a hit. A

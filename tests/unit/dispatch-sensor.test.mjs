@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, mkdirSync, readdirSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { spawnSync } from "node:child_process";
 import { roleOf, roundOf, costDelta, namesModel, depthClass } from "../../hooks/dispatch-sensor.mjs";
 import { recordAgentWindow } from "../../hooks/lib/agent-windows.mjs";
@@ -379,6 +380,8 @@ test("Stop: the driver's own session is held while a dispatch works, with the fo
   const out = JSON.parse(r.stdout);
   assert.equal(out.decision, "block");
   assert.match(out.reason, /task 5 implementer in flight.*dispatch-health\.mjs" --record --wait 590000.*Bash tool's `timeout: 600000`/);
+  const plugin = fileURLToPath(new URL("../..", import.meta.url)).replace(/[\\/]$/, "");
+  assert.ok(out.reason.includes(`\`node "${plugin}/scripts/dispatch-health.mjs" --record`), out.reason);
 });
 
 test("Stop: a walked session, a wrong token or no lock is never held", () => {

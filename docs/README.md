@@ -76,7 +76,7 @@ directly.
 
 ## Machinery
 
-The engines, guards, and shims a command or playbook drives by path. The rest of `scripts/` is
+The engines and guards a command or playbook drives by path. The rest of `scripts/` is
 this repo's own checkers and libraries; [`CONTRIBUTING.md`](../CONTRIBUTING.md) lists the ones you
 run locally.
 
@@ -132,7 +132,6 @@ run locally.
 | [`scripts/cost-model-fit.mjs`](../scripts/cost-model-fit.mjs) | Local: fits the planning cost model's per-role startup floor, turns, reads and output from the `agent-cost` rows a benchmark pass collected. |
 | [`scripts/on-device-launch.mjs`](../scripts/on-device-launch.mjs) | The on-device stage's launch record: `start` runs a checklist's `Launch:` command in the background, `ready` waits for its `Ready:` check, and `stop` ends every process recorded under `.devcycle/`, an earlier session's leftovers included. |
 | [`scripts/on-device-routing.mjs`](../scripts/on-device-routing.mjs) | The on-device stage's routing record: joins the results report with the on-device ledger decisions to say which `FAILED` items are `undecided`, `toFix`, or `carried` (waived or accepted), whether the fix-round cap is spent, and which `FAILED` lines are `malformed` (no `#<n>`). |
-| [`bin/devcycle-root`](../bin/devcycle-root) | Prints this plugin's installed root. Claude Code puts `<plugin>/bin` on PATH, so plugin scripts named `"$(devcycle-root)/scripts/<name>.mjs"` resolve from any shell — including a dispatched subagent's, where `${CLAUDE_PLUGIN_ROOT}` is empty. Quote the substitution as shown, or a plugin root containing a space is word-split. |
 
 ## Hooks
 

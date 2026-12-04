@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Called once per implementer or reviewer dispatch, immediately before it: writes the brief the
 // coordinator composed (stdin) — an implementer's with its matched lessons and gate command filled
-// in — appends the dispatch's ledger line, and keeps its start time and session for the
+// in, every plugin-root placeholder replaced — appends the dispatch's ledger line, and keeps its start time and session for the
 // `dispatch` run-record row task-intake writes later and for dispatch-health.mjs, which binds the
 // agent to it. A session that dies mid-dispatch therefore still leaves the line that tells the
 // resume table where the task stood. A reviewer dispatch takes the task's next review round only,
@@ -16,6 +16,7 @@ import { existsSync, mkdirSync, readFileSync, renameSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { spawnSync } from "node:child_process";
 import { atomicWrite } from "./atomic-write.mjs";
+import { PLUGIN_ROOT_PLACEHOLDER } from "./citation-grammar.mjs";
 import { resolveDepth } from "./depth-probe.mjs";
 import { holdsDriveToken } from "./drive-lock.mjs";
 import { isMain } from "./is-main.mjs";
@@ -24,7 +25,7 @@ import { fieldText } from "./md-field.mjs";
 import { loadTable, rank } from "./model-pool.mjs";
 import { cappedOutcome, ceilingFrom, escalationPlanHash, escalationTarget, loadPolicy, parseEscalateToken, resolveRole } from "./model-policy.mjs";
 import { parseRecordedLine } from "./resolve-knobs.mjs";
-import { CLOSED_STAGE, loadStages } from "./stage-entry.mjs";
+import { CLOSED_STAGE, PLUGIN_ROOT, loadStages } from "./stage-entry.mjs";
 import { now } from "./stamp.mjs";
 import {
   UsageError, appendLedgerLine, checkIds, countFlag, isNoVerdict, latestKeyed, ledgerKey, nextReviewRound, nextRetry, runTaskScript,
@@ -89,6 +90,8 @@ function withLessons(brief, root, ledger, task) {
   const text = LESSONS_LINE_RE.test(brief) ? brief.replace(LESSONS_LINE_RE, () => block) : `${brief.replace(/\n*$/, "\n")}\n${block}\n`;
   return { text, lessons: matched ? matched.split("\n").length : 0 };
 }
+
+const withPluginRoot = (text) => text.replaceAll(PLUGIN_ROOT_PLACEHOLDER, () => resolve(PLUGIN_ROOT));
 
 // A stage the cycle enum names: references/stages.json's keys plus the closed stage.
 function isStage(stage) {
@@ -257,7 +260,7 @@ export function dispatch(argv, brief, cwd = process.cwd()) {
     const gate = role === "implementer" ? taskGate(ledger, task) : null;
     filled = role === "implementer" ? withLessons(brief, root, ledger, task) : { text: brief };
     const tail = briefTail(gate, captureCmd);
-    atomicWrite(join(root, briefPath), tail ? `${filled.text.replace(/\n*$/, "\n")}${tail}` : filled.text);
+    atomicWrite(join(root, briefPath), withPluginRoot(tail ? `${filled.text.replace(/\n*$/, "\n")}${tail}` : filled.text));
   }
   if (role === "reviewer") setAsideFindings(root, task, round, retry);
   atomicWrite(join(root, `.devcycle/dispatch/${task}-${role}-${round}-${retry}.json`), JSON.stringify({ startedAt: now(), sessionId: process.env.CLAUDE_CODE_SESSION_ID || null }) + "\n");

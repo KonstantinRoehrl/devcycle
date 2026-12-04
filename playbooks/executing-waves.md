@@ -86,7 +86,7 @@ exit 2 or 3 a stop.
    the `**Gate command:**` line it appends, neither sliced by hand; the global constraints and pinned
    interfaces that apply; the task's quality constraints
    resolved; the claim-marker sentence below; and one read,
-   `"$(devcycle-root)/references/delegation.md"` § Read discipline.
+   `"{{devcycle-root}}/references/delegation.md"` § Read discipline.
    Nothing else, and nothing restated that a named reference owns —
    `references/evidence.md` owns the evidence classes, the evidence file paths (keyed
    on the task id, which is why every brief carries it), and the report shape the implementer must produce.
@@ -101,10 +101,10 @@ exit 2 or 3 a stop.
      (`references/quality-criteria.md`'s cost rule); `none`, or no such section, adds nothing.
    - **Preload what the evidence class needs:** splice exactly what
      `${CLAUDE_PLUGIN_ROOT}/references/evidence.md` § Preloading a class into a brief names.
-   - **Name plugin scripts through the shim, quoted:** a brief writes a plugin script as
-     `"$(devcycle-root)/scripts/<name>.mjs"` — quoted, since the word-split substitution tears a
-     plugin root containing a space — never as a literal `${CLAUDE_PLUGIN_ROOT}` path, which is
-     substituted at render time and expands to nothing in the implementer's shell. No check covers
+   - **Name plugin scripts by the root placeholder, quoted:** a brief writes a plugin script as
+     `"{{devcycle-root}}/scripts/<name>.mjs"`, which `task-dispatch.mjs` replaces with the plugin's
+     root (quoted: it may contain a space) — never as a literal `${CLAUDE_PLUGIN_ROOT}` path, which
+     expands to nothing in the implementer's shell. No check covers
      either: a sliced brief is run scratch, so both are yours to get right here.
    - **Prescribe only what a guarded dispatch may run:** a deletion is plain `rm` and a rename plain
      `mv`, with both paths under `**Files:**` — `scripts/task-commit.mjs` stages a deleted or

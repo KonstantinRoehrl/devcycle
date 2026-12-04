@@ -4,7 +4,7 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } fr
 import { join } from "node:path";
 import { spawn, spawnSync } from "node:child_process";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
-import { makeRepo, writeInto } from "./helpers.mjs";
+import { makeRepo, PLUGIN_DIR, spacedPluginCopy, writeInto } from "./helpers.mjs";
 import { briefPathFor } from "../../scripts/task-dispatch.mjs";
 import { escalationPlanHash } from "../../scripts/model-policy.mjs";
 import { isNoVerdict, retryCount, taskDependencyLine, taskEntries, unparseableFindings, MISSING_FINDINGS } from "../../scripts/task-ledger.mjs";
@@ -638,4 +638,31 @@ test("--model-decision is gone, and --steps-unspecified is an implementer signal
   assert.equal(steps.status, 2);
   assert.match(steps.out.error, /--steps-unspecified is an implementer signal/);
   assert.equal(ledgerLines(repo).length, 0);
+});
+
+test("a saved brief names this plugin's own root wherever the root placeholder stood, and nowhere else changes", () => {
+  const repo = gatedRepo();
+  const brief = 'Run `node "{{devcycle-root}}/scripts/a.mjs"`; read `"{{devcycle-root}}/references/delegation.md"`.\nPinned: `"${CLAUDE_PLUGIN_ROOT}/scripts/a.mjs"`\n';
+  const out = dispatch(repo, ["--run", RUN, "--task", "5", "--role", "implementer", "--capture-cmd", 'node "{{devcycle-root}}/scripts/b.mjs"'], brief).out;
+  const saved = briefAt(repo, out.briefPath);
+  assert.ok(saved.startsWith(`Run \`node "${PLUGIN_DIR}/scripts/a.mjs"\`; read \`"${PLUGIN_DIR}/references/delegation.md"\`.\nPinned: \`"\${CLAUDE_PLUGIN_ROOT}/scripts/a.mjs"\`\n`), saved);
+  assert.ok(saved.includes(`**Capture command:** \`node "${PLUGIN_DIR}/scripts/b.mjs"\``), saved);
+  assert.doesNotMatch(saved, /\{\{devcycle-root\}\}/);
+  assert.equal(dispatch(repo, ["--run", RUN, "--task", "5", "--role", "implementer", "--reattempt"], "").status, 0);
+  assert.equal(briefAt(repo, out.briefPath), saved);
+  const review = dispatch(repo, ["--run", RUN, "--task", "5", "--role", "reviewer", "--round", "1"], 'Read "{{devcycle-root}}/references/evidence.md".\n').out;
+  assert.equal(briefAt(repo, review.briefPath), `Read "${PLUGIN_DIR}/references/evidence.md".\n`);
+});
+
+test("under a plugin root containing a space, the quoted placeholder becomes a command a shell runs", () => {
+  const plugin = spacedPluginCopy();
+  const repo = repoWithLedger();
+  const command = 'node "{{devcycle-root}}/scripts/read-section.mjs" references/delegation.md read-discipline\n';
+  const r = spawnSync(process.execPath, [join(plugin, "scripts/task-dispatch.mjs"), "--run", RUN, "--task", "5", "--role", "implementer"],
+    { cwd: repo, input: command, encoding: "utf8", env: childEnv() });
+  assert.equal(r.status, 0, r.stderr);
+  const saved = briefAt(repo, ".devcycle/briefs/5-implementer.md");
+  assert.equal(saved, command.replace("{{devcycle-root}}", plugin));
+  const run = spawnSync("/bin/sh", ["-c", saved], { cwd: repo, encoding: "utf8" });
+  assert.equal(run.status, 0, run.stderr);
 });

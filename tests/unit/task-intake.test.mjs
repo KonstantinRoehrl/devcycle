@@ -4,7 +4,7 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, realp
 import { join } from "node:path";
 import { spawnSync } from "node:child_process";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
-import { commitAll, makeRepo, writeInto } from "./helpers.mjs";
+import { commitAll, makeRepo, PLUGIN_DIR, spacedPluginCopy, writeInto } from "./helpers.mjs";
 import { acquireDriveLock, driveTokenHash, releaseDriveLock } from "../../scripts/drive-lock.mjs";
 
 const SCRIPT = new URL("../../scripts/task-intake.mjs", import.meta.url).pathname;
@@ -31,11 +31,11 @@ const report = (deviations = "none") =>
   "- Before: .devcycle/evidence/5-before.txt (exit 1)\n- After: .devcycle/evidence/5-after.txt (exit 0)\n" +
   `- Deviations: ${deviations}\n`;
 
-function intake({ repo, runsDir }, extra = [], status = "complete", extraEnv = {}) {
+function intake({ repo, runsDir }, extra = [], status = "complete", extraEnv = {}, script = SCRIPT) {
   const env = { ...process.env, DEVCYCLE_RUNS_DIR: runsDir, CLAUDE_DOCTOR_PROJECTS: makeTempDir("task-intake-projects-") };
   delete env.CLAUDE_CODE_SESSION_ID;
   Object.assign(env, extraEnv);
-  const r = spawnSync(process.execPath, [SCRIPT, "--run", RUN, "--task", "5", "--report", ".devcycle/reports/5.md",
+  const r = spawnSync(process.execPath, [script, "--run", RUN, "--task", "5", "--report", ".devcycle/reports/5.md",
     "--status", status, "--agent-type", "devcycle:implementer", "--model", "claude-sonnet-5-5", "--model-source", "explicit",
     ...extra], { cwd: repo, encoding: "utf8", env });
   assert.notEqual(r.stdout, "", `no JSON object on stdout — stderr: ${r.stderr}`);
@@ -223,7 +223,7 @@ test("--compose-review writes the reviewer brief and dispatches the task's next 
       "invisible to diff, then `git diff -U10 HEAD -- <the files above>`. Other tasks may be in flight in this working " +
       "tree; judge only these files.",
     "",
-    `Write your verdict block to \`${findingsAbs}\` in the shape \`"$(devcycle-root)/references/evidence.md"\` ` +
+    `Write your verdict block to \`${findingsAbs}\` in the shape \`"${PLUGIN_DIR}/references/evidence.md"\` ` +
       "§ Reviewer verdicts defines. The file is required: an unwritten one, or one with no verdict line that shape admits, " +
       `costs this round a re-dispatch. Run \`ls -la ${findingsAbs}\` before you return, and return only the task-reviewer envelope.`,
     "",
@@ -491,4 +491,12 @@ test("a driven reviewer's ceiling is the drive row's model, whatever --orchestra
   assert.equal(r.status, 0, r.stderr);
   assert.deepEqual(routed(r), ["claude-opus-5-5", "opus", "model session:claude-opus-5-5 (auto: escalated on lines=401)"]);
   assert.match(ledgerTail(f), / event=review-round outcome=model session:claude-opus-5-5 \(auto: escalated on lines=401\) ref=/);
+});
+
+test("under a plugin root containing a space, the reviewer brief names the verdict shape by that root, quoted", () => {
+  const plugin = spacedPluginCopy();
+  const f = planned();
+  const r = intake(f, ["--compose-review"], "complete", {}, join(plugin, "scripts/task-intake.mjs"));
+  assert.equal(r.status, 0, r.stderr);
+  assert.ok(readFileSync(join(f.repo, r.out.reviewBriefPath), "utf8").includes(`\`"${plugin}/references/evidence.md"\``));
 });

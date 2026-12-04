@@ -5,6 +5,21 @@ reversal have somewhere to point. Newest first. Each entry: the decision, why, a
 supersedes. Historical documents (the dry-run report, platform notes, the founding spec)
 are evidence of their moment — they get a forward pointer here, never a rewrite.
 
+## 2026-12-04 — the plugin ships no bin/ folder: plugin scripts are named by their own root (#280)
+
+**Decision:** `bin/devcycle-root` and the `"$(devcycle-root)/…"` spelling are gone. Agent definitions
+name scripts as `"${CLAUDE_PLUGIN_ROOT}/scripts/…"`, which Claude Code substitutes into agent content.
+A dispatch brief is a file nothing substitutes into, so its author writes
+`"{{devcycle-root}}/scripts/…"` and `scripts/task-dispatch.mjs` replaces the placeholder with the root
+of the plugin it runs from when it saves the brief; the literal `${CLAUDE_PLUGIN_ROOT}` is left alone,
+since briefs carry pinned code that quotes it. A script that hands a subagent a command writes its own
+absolute root. Every such path stays quoted, so a root containing a space is one word.
+
+**Why:** from Claude Code 2.1.336 `claude plugin validate --strict` fails a plugin with files in
+`bin/`: "claude.ai refuses a plugin with files in its bin/ folder". The shim was the only file there.
+
+**Supersedes:** the shim convention of #280, including its mentions in earlier entries.
+
 ## 2026-12-03 — cost-based reset replaces the fixed 15/20 bands where cost is known (#531, #487)
 
 **Decision:** A session or subagent resets when the extra cache-read cost it has carried past the

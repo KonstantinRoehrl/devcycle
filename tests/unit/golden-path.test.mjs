@@ -15,6 +15,7 @@ import { DESIGN_DOC } from "../../scripts/doc-paths.mjs";
 import { PLAYBOOK_STAGE } from "../../scripts/doctor.mjs";
 import { ROSTER } from "../../scripts/resolve-knobs.mjs";
 import { closure } from "../../scripts/context-closure.mjs";
+import { PLUGIN_ROOT_PLACEHOLDER } from "../../scripts/citation-grammar.mjs";
 import { sentences } from "../../scripts/citation-grammar.mjs";
 import { sectionText } from "../../scripts/md-sections.mjs";
 import { STAGE_TOOL_CALLS, STAGE_FILES_READ } from "../../scripts/depth-bands.mjs";
@@ -763,10 +764,16 @@ test("harvested: executing-waves/file-backed-evidence — the evidence paths, re
   assert.match(t, /the class mismatches the diff/);
 });
 
-test("the implementer captures through the helper and lints its own report, each script through the shim", () => {
+test("the implementer captures through the helper and lints its own report, each script under the plugin root, quoted", () => {
   const t = read("agents/implementer.md");
   for (const script of ["capture-evidence.mjs", "authored-claims-check.mjs", "evidence-completeness-check.mjs"])
-    assert.ok(t.includes(`node "$(devcycle-root)/scripts/${script}"`), `agents/implementer.md must run ${script} through the shim`);
+    assert.ok(t.includes(`node "\${CLAUDE_PLUGIN_ROOT}/scripts/${script}"`), `agents/implementer.md must run ${script} under the plugin root`);
+});
+
+test("a dispatch brief names plugin scripts by the placeholder task-dispatch replaces, and the plugin ships no bin/ folder", () => {
+  assert.ok(read("playbooks/executing-waves.md").includes(`"${PLUGIN_ROOT_PLACEHOLDER}/scripts/<name>.mjs"`));
+  // claude.ai refuses a plugin with files in bin/, and `claude plugin validate --strict` fails on it.
+  assert.equal(existsSync(new URL("../../bin", import.meta.url)), false);
 });
 
 test("the evidence contract's doc marker and the check's CONTRACT_VERSION agree", () => {
