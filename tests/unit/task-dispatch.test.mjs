@@ -1,13 +1,13 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 import { spawn, spawnSync } from "node:child_process";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
-import { makeRepo, PLUGIN_DIR, spacedPluginCopy, writeInto } from "./helpers.mjs";
-import { CONTINUATION_HEADING, briefPathFor, continuationPathFor } from "../../scripts/task-dispatch.mjs";
+import { makeFakeBin, makeRepo, PLUGIN_DIR, sh, spacedPluginCopy, writeInto } from "./helpers.mjs";
+import { CONTINUATION_HEADING, briefPathFor, continuationPathFor, readDispatchFacts } from "../../scripts/task-dispatch.mjs";
 import { escalationPlanHash } from "../../scripts/model-policy.mjs";
-import { isNoVerdict, retryCount, taskDependencyLine, taskEntries, unparseableFindings, MISSING_FINDINGS, RESET_CAP, RESET_OUTCOME } from "../../scripts/task-ledger.mjs";
+import { isNoVerdict, retryCount, taskEntries, unparseableFindings, ENVIRONMENTAL_MARK, MISSING_FINDINGS, RESET_CAP, RESET_OUTCOME } from "../../scripts/task-ledger.mjs";
 import { FIGURES_FILE } from "../../scripts/reset-rule.mjs";
 import { PLANNING_DEFAULT_MODELS } from "../../scripts/pricing.mjs";
 import { deathsOf } from "../../scripts/dispatch-health.mjs";
@@ -51,7 +51,7 @@ test("an implementer dispatch writes the brief, its start time and the dispatche
   assert.deepEqual(r.out, {
     ok: true, appended: ["5/dispatched/0/0"], action: "dispatch", task: "5", role: "implementer", round: 0, retry: 0,
     briefPath: ".devcycle/briefs/5-implementer.md", lessons: null, depthBand: "unknown", depthReset: { action: "unknown", rule: "unknown" },
-    model: null, dispatchModel: null, effort: "inherit", modelOutcome: "model session (ceiling: unknown unranked)",
+    model: null, dispatchModel: null, effort: "inherit", rung: 1, modelOutcome: "model session (ceiling: unknown unranked)",
   });
   assert.equal(readFileSync(join(repo, ".devcycle/briefs/5-implementer.md"), "utf8"), continued("# Brief for task 5\n", ".devcycle/briefs/5-implementer.md"));
   const { startedAt } = JSON.parse(readFileSync(join(repo, ".devcycle/dispatch/5-implementer-0-0.json"), "utf8"));
@@ -480,10 +480,88 @@ function routedRepo({ files = ["src/a.mjs"], deps = "none (completely independen
 const outcomeOf = (line) => line.match(/ outcome=(.*) ref=/)[1];
 const reviewer = ["--run", RUN, "--task", "5", "--role", "reviewer", "--round", "1"];
 
-test("taskDependencyLine reads the task's Dependencies value up to its reason", () => {
-  assert.equal(taskDependencyLine(join(routedRepo(), ".devcycle/ledger.md"), "5"), "none");
-  assert.equal(taskDependencyLine(join(routedRepo({ deps: "Tasks 1+4 committed" }), ".devcycle/ledger.md"), "5"), "Tasks 1+4 committed");
-  assert.equal(taskDependencyLine(join(repoWithLedger(), ".devcycle/ledger.md"), "5"), null);
+// A `claude` on PATH that reports the given version, so a test decides whether per-dispatch effort reaches a subagent.
+const claudeAt = (version) => ({
+  PATH: `${makeFakeBin("claude", `console.log(${JSON.stringify(`${version} (Claude Code)`)});\n`)}${delimiter}${process.env.PATH}`,
+  CLAUDE_EFFORT: "high", CLAUDE_CODE_EFFORT_LEVEL: "",
+});
+const verdictLine = (repo, outcome, round, retry) => appendFileSync(join(repo, ".devcycle/ledger.md"),
+  `- [2026-12-05T10:00:0${retry}Z] task=5 event=review-verdict outcome=${outcome} ref=.devcycle/findings/5-round-${round}.md key=5/review-verdict/${round}/${retry}\n`);
+const routingOf = (repo, role, round, retry) => readDispatchFacts(repo, { task: "5", role, round, retry });
+
+test("an implementer climbs one rung per verified failure, and records the facts it was routed on", () => {
+  const repo = routedRepo({ files: ["src/a.mjs", "src/b.mjs"], deps: "Task 2 (consumes its X interface)" });
+  const env = claudeAt("2.1.336");
+  const first = dispatch(repo, [...implementer, "--orchestrator", OPUS], undefined, env);
+  assert.equal(first.status, 0, first.stderr);
+  assert.deepEqual([first.out.model, first.out.effort, first.out.rung, first.out.modelOutcome], [SONNET, "inherit", 1, `model fast:${SONNET} (rung 1)`]);
+  assert.deepEqual(routingOf(repo, "implementer", 0, 0), {
+    role: "implementer", rung: 1, tier: "fast", effort: "inherit", ceiling: OPUS, model: SONNET,
+    files: 2, newFiles: 0, deps: true, depCount: 1, steps: 0, stepsUnspecified: false, evidenceClass: "red-green",
+  });
+  verdictLine(repo, "rejected (missing findings file)", 1, 0);
+  assert.equal(dispatch(repo, [...implementer, "--round", "1", "--orchestrator", OPUS], undefined, env).out.rung, 1, "a missing findings file does not climb");
+  verdictLine(repo, "rejected (blocking 2)", 1, 1);
+  const second = dispatch(repo, [...implementer, "--round", "1", "--orchestrator", OPUS], undefined, env);
+  assert.deepEqual([second.out.effort, second.out.rung, second.out.modelOutcome], ["xhigh", 2, `model fast:${SONNET} (rung 2, effort xhigh)`]);
+  verdictLine(repo, `rejected (green gate: exit 1, ${ENVIRONMENTAL_MARK})`, 1, 2);
+  assert.equal(dispatch(repo, [...implementer, "--round", "1", "--orchestrator", OPUS], undefined, env).out.rung, 2, "an environmental red does not climb");
+  verdictLine(repo, "rejected (green gate: exit 1)", 2, 3);
+  const third = dispatch(repo, [...implementer, "--round", "2", "--orchestrator", OPUS], undefined, env);
+  assert.deepEqual([third.out.model, third.out.effort, third.out.rung, third.out.modelOutcome], [null, "inherit", 3, "model session (rung 3)"]);
+  assert.deepEqual([routingOf(repo, "implementer", 2, 4).tier, routingOf(repo, "implementer", 2, 4).model], ["session", null]);
+});
+
+test("rung 2 is skipped when the session's Claude Code cannot take a per-dispatch effort", () => {
+  for (const env of [claudeAt("2.1.287"), { ...claudeAt("2.1.336"), CLAUDE_CODE_EFFORT_LEVEL: "high" }]) {
+    const repo = routedRepo();
+    verdictLine(repo, "rejected (blocking 1)", 1, 0);
+    const r = dispatch(repo, [...implementer, "--round", "1", "--orchestrator", OPUS], undefined, env);
+    assert.equal(r.status, 0, r.stderr);
+    assert.equal(r.out.modelOutcome, "model session (rung 3, rung 2 skipped: effort not reachable)");
+  }
+});
+
+test("a reviewer follows the class its implementer's round ran on, and records the diff it measured", () => {
+  const repo = routedRepo({ files: ["src/a.mjs", "src/b.mjs"] });
+  writeInto(repo, "src/a.mjs", "a\nb\n");
+  dispatch(repo, [...implementer, "--orchestrator", OPUS], undefined, claudeAt("2.1.336"));
+  const r = dispatch(repo, [...reviewer, "--orchestrator", OPUS]);
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual([r.out.model, r.out.rung, r.out.modelOutcome], [SONNET, null, `model fast:${SONNET} (review, class step 0)`]);
+  assert.deepEqual(routingOf(repo, "reviewer", 1, 0), {
+    role: "reviewer", tier: "fast", effort: "inherit", ceiling: OPUS, model: SONNET,
+    files: 2, newFiles: 0, deps: false, depCount: 0, steps: 0, stepsUnspecified: false, evidenceClass: "red-green",
+    diffLines: 2, diffFiles: 1, diffMeasured: true,
+  });
+  const session = routedRepo();
+  appendFileSync(join(session, ".devcycle/ledger.md"),
+    "- [2026-12-05T10:00:00Z] task=5 event=dispatched outcome=model session (rung 3) ref=.devcycle/briefs/5-implementer-round-2.md key=5/dispatched/2/0\n");
+  assert.equal(dispatch(session, [...reviewer, "--orchestrator", OPUS]).out.modelOutcome, "model session (review, class step 1)");
+  const unmeasured = repoWithLedger();
+  dispatch(unmeasured, [...reviewer, "--orchestrator", OPUS]);
+  assert.equal(routingOf(unmeasured, "reviewer", 1, 0).diffMeasured, false);
+  assert.equal("diffLines" in routingOf(unmeasured, "reviewer", 1, 0), false);
+  assert.equal(readDispatchFacts(unmeasured, { task: "5", role: "implementer", round: 0, retry: 0 }), null);
+  // With no HEAD commit there is nothing to diff against, which must not read as an empty diff.
+  const unreadable = routedRepo();
+  sh("git", ["update-ref", "-d", "HEAD"], { cwd: unreadable });
+  assert.equal(dispatch(unreadable, [...reviewer, "--orchestrator", OPUS]).status, 0);
+  assert.equal(routingOf(unreadable, "reviewer", 1, 0)?.diffMeasured, false);
+});
+
+test("a driven dispatch records the advisor its row allows, and a requested model is recorded as asked", () => {
+  for (const [extra, advisor] of [[" advisor=opus", "opus"], ["", "none"]]) {
+    const repo = repoWithState([`- drive: auto model=${OPUS} effort=high opted=2026-12-05T09:00:00Z via=answer${extra}`]);
+    writeInto(repo, "docs/plan.md", "### Task 5: T\n**Files:**\n- Modify: `src/a.mjs`\n**Dependencies:** none\n**Evidence:** red-green\n");
+    const r = withDriveLock(repo, () => dispatch(repo, [...implementer, "--orchestrator", SONNET], undefined, { DEVCYCLE_DRIVE_TOKEN: TOKEN }));
+    assert.equal(r.status, 0, r.stderr);
+    assert.deepEqual([routingOf(repo, "implementer", 0, 0).ceiling, routingOf(repo, "implementer", 0, 0).advisor], [OPUS, advisor]);
+  }
+  const asked = routedRepo();
+  dispatch(asked, [...implementer, "--orchestrator", OPUS, "--model", SONNET]);
+  assert.equal(routingOf(asked, "implementer", 0, 0).requestedModel, SONNET);
+  assert.equal("advisor" in routingOf(asked, "implementer", 0, 0), false, "an interactive dispatch records no advisor");
 });
 
 test("an implementer dispatch resolves its model from the plan's facts and records the policy's outcome", () => {

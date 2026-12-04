@@ -9,16 +9,20 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { appendFileSync, readFileSync, rmSync } from "node:fs";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { now } from "../../scripts/stamp.mjs";
 import { gitToplevel, repoSlug } from "../../scripts/run-record.mjs";
 import { rejectedOutcome } from "../../scripts/task-ledger.mjs";
-import { makeRepo, commitAll, writeInto, sh } from "./helpers.mjs";
+import { PER_DISPATCH_EFFORT_SINCE } from "../../scripts/claude-settings.mjs";
+import { EFFORT_CAP } from "../../scripts/model-policy.mjs";
+import { makeFakeBin, makeRepo, commitAll, writeInto, sh } from "./helpers.mjs";
 
 const RUN = "5c4a5c4a5c4a5c4a";
 const DECISION = "fast:claude-sonnet-5-5 (rung 1)";
+// After one verified failure, from the base effort the fixture sets.
+const RETRY = `fast:claude-sonnet-5-5 (rung 2, effort ${EFFORT_CAP})`;
 const REVIEW = "model fast:claude-sonnet-5-5 (review, class step 0)";
 const PLAN = [
   "# Plan",
@@ -74,7 +78,12 @@ function fixture() {
   ].join("\n"));
   const runsDir = makeTempDir("replay-runs-");
   const home = makeTempDir("replay-home-");
-  const env = { ...process.env, DEVCYCLE_RUNS_DIR: runsDir, CLAUDE_DOCTOR_PROJECTS: home, HOME: home };
+  // A retry reads the base effort and the installed version, so neither comes from this machine.
+  const claude = makeFakeBin("claude", `console.log(${JSON.stringify(PER_DISPATCH_EFFORT_SINCE)});\n`);
+  const env = {
+    ...process.env, DEVCYCLE_RUNS_DIR: runsDir, CLAUDE_DOCTOR_PROJECTS: home, HOME: home,
+    PATH: `${claude}${delimiter}${process.env.PATH}`, CLAUDE_EFFORT: "high", CLAUDE_CODE_EFFORT_LEVEL: "",
+  };
   delete env.CLAUDE_CODE_SESSION_ID;
   return { dir, env, runsDir, cleanup: () => [dir, runsDir, home].forEach((d) => rmSync(d, { recursive: true, force: true })) };
 }
@@ -192,7 +201,7 @@ test("SC4 replay: a rejected round goes back to the implementer, then the next r
       `task=1 event=report-received outcome=complete ref=${report}`,
       `task=1 event=review-round outcome=${REVIEW} ref=${round1.briefPath}`,
       `task=1 event=review-verdict outcome=${rejectedOutcome(1)} ref=.devcycle/findings/1-round-1.md`,
-      `task=1 event=dispatched outcome=model ${DECISION} ref=${fix.briefPath}`,
+      `task=1 event=dispatched outcome=model ${RETRY} ref=${fix.briefPath}`,
       `task=1 event=report-received outcome=complete ref=${report}`,
       `task=1 event=review-round outcome=${REVIEW} ref=${round2.briefPath}`,
       "task=1 event=review-verdict outcome=accepted ref=.devcycle/findings/1-round-2.md",
@@ -239,7 +248,7 @@ test("SC4 replay: after a green-gate failure the fix's review is the next round,
     assert.equal(commitTask(fx, "1", "true").action, "committed");
     assert.deepEqual(ledger(fx, "1").slice(4).map((l) => l.replace(/ ref=\S+$/, "")), [
       "task=1 event=review-verdict outcome=rejected (green gate: exit 1)",
-      `task=1 event=dispatched outcome=model ${DECISION}`,
+      `task=1 event=dispatched outcome=model ${RETRY}`,
       "task=1 event=report-received outcome=complete",
       `task=1 event=review-round outcome=${REVIEW}`,
       "task=1 event=review-verdict outcome=rejected (missing findings file)",

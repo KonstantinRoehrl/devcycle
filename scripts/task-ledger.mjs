@@ -11,7 +11,7 @@ import { now } from "./stamp.mjs";
 import { parseFlags, requireCount } from "./cli-flags.mjs";
 import { recordPath, subSchemaFor, validate, validateCulprit, writeLine } from "./run-record.mjs";
 import { resolveReset } from "./depth-probe.mjs";
-import { fieldValue, gateCommand, taskBlocks, taskFileMap } from "./task-files.mjs";
+import { fieldValue, gateCommand, planTaskFacts, taskBlocks, taskFileMap } from "./task-files.mjs";
 
 const SCHEMA_PATH = new URL("../tests/fixtures/run-record.schema.json", import.meta.url);
 export const LEDGER_LINE_RE = /^- \[([^\]]+)\] task=(\S+) event=(\S+) outcome=(.*?) ref=(\S+)(?: key=(\S+))?$/;
@@ -75,18 +75,19 @@ export function taskFiles(ledgerPath, task) {
   return text === null ? null : (taskFileMap(text).get(Number(task)) ?? null);
 }
 
+// A task's routing facts through the ledger's plan, or null when there is no plan to read or it has
+// no such task.
+export function taskFacts(ledgerPath, task) {
+  const text = taskPlanText(ledgerPath, task);
+  return text === null ? null : planTaskFacts(text, task);
+}
+
 // A task's **Dependencies:** value in plan text: its first line, cut at the first `(` that opens a
 // reason. Null when the plan has no such task or the task declares none.
 export function planDependencyLine(planText, task) {
   const block = taskBlocks(planText).find((b) => b.num === Number(task));
   const line = (block && fieldValue(block.text, "Dependencies"))?.split("\n")[0].split("(")[0].trim();
   return line || null;
-}
-
-// A task's **Dependencies:** value through the ledger's plan, or null when there is no plan to read.
-export function taskDependencyLine(ledgerPath, task) {
-  const text = taskPlanText(ledgerPath, task);
-  return text === null ? null : planDependencyLine(text, task);
 }
 
 export const MISSING_FINDINGS = "rejected (missing findings file)";

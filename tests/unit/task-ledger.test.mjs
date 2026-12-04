@@ -8,7 +8,7 @@ import {
   ledgerKey, parseLedgerLine, appendLedgerLine, nextRetry, retryCount, latestKeyed, appendRunRecordOnce, depthReading, resetCount, RESET_CAP, RESET_OUTCOME,
   checkTaskId, ledgerPlan, planDependencyLine, taskFiles, taskGate, UsageError,
   HelpRequest, taskFlags, usageLine, unparseableFindings, isNoVerdict, noVerdictReason, nextReviewRound, MISSING_FINDINGS,
-  ENVIRONMENTAL_MARK, rejectedOutcome, verifiedFailures,
+  ENVIRONMENTAL_MARK, rejectedOutcome, taskFacts, verifiedFailures,
 } from "../../scripts/task-ledger.mjs";
 
 const LEDGER_MODULE = new URL("../../scripts/task-ledger.mjs", import.meta.url).href;
@@ -331,4 +331,17 @@ test("verifiedFailures counts blocking rejections and non-environmental red gate
     v("reset 1 of 2: continuation"),
     { event: "dispatched", outcome: "rejected (blocking 3)" },
   ]), 0);
+});
+
+test("taskFacts reads a task's routing facts through the ledger's plan", () => {
+  const dir = makeTempDir("task-facts-");
+  mkdirSync(join(dir, ".devcycle"), { recursive: true });
+  writeFileSync(join(dir, ".devcycle/ledger.md"), "Plan: `docs/plan.md`\n");
+  mkdirSync(join(dir, "docs"), { recursive: true });
+  writeFileSync(join(dir, "docs/plan.md"), ["### Task 5: T", "**Files:**", "- Create: `src/n.mjs`", "- Modify: `src/a.mjs`",
+    "**Dependencies:** Task 2 (consumes X)", "**Evidence:** red-green", "", "- [ ] Step 1: a", ""].join("\n"));
+  assert.deepEqual(taskFacts(join(dir, ".devcycle/ledger.md"), "5"), { files: 2, newFiles: 1, deps: true, depCount: 1, steps: 1, evidenceClass: "red-green" });
+  assert.equal(taskFacts(join(dir, ".devcycle/ledger.md"), "9"), null);
+  writeFileSync(join(dir, ".devcycle/ledger.md"), "no preamble\n");
+  assert.equal(taskFacts(join(dir, ".devcycle/ledger.md"), "5"), null);
 });
