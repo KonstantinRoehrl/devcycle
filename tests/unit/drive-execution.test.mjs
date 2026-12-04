@@ -425,6 +425,33 @@ test("a session that ends mid-wave is respawned, and the safety valve's label is
   assert.deepEqual(r.records.map((x) => x.exitReason), ["valve", "handoff", "handoff"]);
 });
 
+test("a valve's endRule is the rule the ended session's transcript reads, ceiling or fallback; without a transcript it stays valve", async () => {
+  const VALVE = "## Handoff\n- Session ended mid-wave: 0 of 1 tasks done (stage: execution)";
+  // One request standing at `depth` tokens on `model`, as Claude Code writes it.
+  const transcriptAt = (model, depth) => JSON.stringify({ type: "assistant", timestamp: "2026-12-03T10:00:00Z",
+    message: { id: "msg_1", model, content: [],
+      usage: { input_tokens: 10_000, cache_creation_input_tokens: 0, cache_read_input_tokens: depth - 10_000, output_tokens: 5 } } }) + "\n";
+  const root = makeCycle();
+  const r = await drive(root, [
+    { ledger: [line(1, "dispatched"), line(1, "report-received")], result: VALVE },
+    { ledger: [line(1, "review-verdict")], result: VALVE },
+    { ledger: [line(1, "report-received")], result: VALVE },
+    { ledger: [DONE[0]] },
+    { ledger: [DONE[1]], stage: "branch-review" },
+  ], {
+    beforeStart: (h) => {
+      const slug = join(h.env.HOME, ".claude", "projects", root.replace(/[^A-Za-z0-9]/g, "-"));
+      // 360,000 tokens on a priced 1M-window model: past the ceiling.
+      writeInto(slug, "stub-session-1.jsonl", transcriptAt("claude-opus-5", 360_000));
+      // No price for the model: the rule falls back to the band, over-budget at 160,000 of 1M.
+      writeInto(slug, "stub-session-2.jsonl", transcriptAt("claude-mythos-9", 160_000));
+    },
+  });
+  assert.equal(r.code, 0, r.out);
+  assert.deepEqual(r.records.map((x) => [x.exitReason, x.endRule]),
+    [["valve", "ceiling"], ["valve", "fallback"], ["valve", "valve"], ["handoff", "table"], ["handoff", "table"]]);
+});
+
 test("sessions without a ledger line beyond a dispatch's start or ending are stalls: --max-stalls in a row exits 5 with the last result text, and progress resets the count", async () => {
   const root = makeCycle();
   const question = "Which state file should I resume: .devcycle/state.md or sub/.devcycle/state.md?";
@@ -432,6 +459,7 @@ test("sessions without a ledger line beyond a dispatch's start or ending are sta
   assert.equal(r.code, 5, r.out);
   assert.ok(r.out.includes(question), "the last session's result text was not printed");
   assert.deepEqual(r.records.map((x) => [x.exitReason, x.stallCount]), [["stalled", 1], ["handoff", 0], ["stalled", 1], ["stalled", 2]]);
+  assert.deepEqual(r.records.map((x) => x.endRule), ["stalled", "table", "stalled", "stalled"], "a non-valve exit's endRule is its exit reason, a handoff's the table");
   const three = await drive(makeCycle(), [{ result: "nothing" }], { flags: ["--max-stalls", "3"] });
   assert.equal(three.code, 5);
   assert.equal(three.calls.length, 3);
@@ -465,7 +493,7 @@ test("every stop reason a driven session signals ends the driver with exit 4, it
     const r = await drive(makeCycle(), [{ stop: { reason, detail: `detail for ${reason}` } }]);
     assert.equal(r.code, 4, `${reason}: ${r.out}`);
     assert.ok(r.out.includes(reason) && r.out.includes(`detail for ${reason}`), r.out);
-    assert.deepEqual(r.records.map((x) => [x.exitReason, x.stopReason]), [["stopped", reason]]);
+    assert.deepEqual(r.records.map((x) => [x.exitReason, x.stopReason, x.endRule]), [["stopped", reason, "stopped"]]);
   }
 });
 
