@@ -33,29 +33,35 @@ function roundOf(entries) {
   return last < 0 ? 0 : nextReviewRound(entries.slice(0, last + 1));
 }
 
+// Rounds spent, which the band warns about. The ladder climbs on a different count, owned by
+// `verifiedFailures` in scripts/task-ledger.mjs.
 const rejectionsOf = (entries) => entries.filter((e) =>
   (e.event === "review-verdict" && e.outcome.startsWith("rejected") && !isNoVerdict(e.outcome)) ||
   e.outcome.startsWith(INTAKE_BOUNCE)).length;
 
 // The band's routing label for a ledger `outcome=` text. Producers: scripts/model-policy.mjs, through
-// scripts/task-dispatch.mjs, and scripts/model-pool.mjs for a set knob, whose outcome the policy passes on
-// verbatim, and a reset re-dispatch puts its reset ahead of it. A driven dispatch names the ceiling after `session:`. Released plugins up to 0.34.0 write the
+// scripts/task-dispatch.mjs, and scripts/model-pool.mjs for a set knob, whose outcome the policy closes
+// with its rung or review note, and a reset re-dispatch puts its reset ahead of it. A driven dispatch names the ceiling after `session:`. Released plugins up to 0.34.0 write the
 // prefix twice ("model model fast…"), so every leading "model " is stripped, and any form that is not a
 // routing decision reads as null: the band then draws no routing. Each form carries its documented
-// label template, which docs/playbooks/executing-waves/unattended.md lists and a test keeps equal. An
-// approved escalation names its model after `escalated:`, and a capped note can close any form, so both
-// are matched first.
+// label template, which docs/playbooks/executing-waves/unattended.md lists and a test keeps equal.
+// A capped note can close any form, so it is matched first.
 export const ROUTING_FORMS = Object.freeze([
   [/^\S+ \(.*, capped: (\S+) not approved\)$/, (m) => `capped ${m[1]}`, "capped <family>"],
-  [/^escalated:\S+ \(auto: approved escalation on (.+)\)$/, (m) => `approved ${m[1]}`, "approved <signals>"],
-  [/^fast(?::\S+)? \(auto\b.*\)$/, () => "fast", "fast"],
-  [/^session(?::\S+)? \(auto: escalated on (.+)\)$/, (m) => `esc ${m[1]}`, "esc <signals>"],
-  [/^session(?::\S+)? \(auto(?:: no file list)?\)$/, () => "session", "session"],
+  [/^escalated:\S+ \(approved escalation\)$/, () => "approved", "approved"],
+  [/^session(?::\S+)? \(rung 3, start rule (\S+)\)$/, (m) => `start ${m[1]}`, "start <rule>"],
+  [/^session(?::\S+)? \(rung 3, rung 2 skipped: (.+)\)$/, (m) => `session, ${m[1]}`, "session, <why rung 2 was skipped>"],
+  [/^fast(?::\S+)? \((?:rung 1|review, class step \d+)\)$/, () => "fast", "fast"],
+  [/^fast(?::\S+)? \(rung \d, effort (\S+)\)$/, (m) => `fast, effort ${m[1]}`, "fast, effort <level>"],
+  [/^fast(?::\S+)? \(rung \d, no stronger tier or effort\)$/, () => "fast, at its limit", "fast, at its limit"],
+  [/^session(?::\S+)? \((?:auto|rung 3|review, class step \d+)\)$/, () => "session", "session"],
   [/^session \(ceiling: .*\)$/, () => "ceiling", "ceiling"],
-  [/^\S+ \(pinned\)$/, () => "pinned", "pinned"],
-  [/^\S+ \(pinned, clamped from \S+\)$/, () => "pinned, clamped", "pinned, clamped"],
-  [/^\S+ \(pooled: rung (\d+\/\d+)\)$/, (m) => `pool ${m[1]}`, "pool <n>/<len>"],
-  [/^\S+ \(pooled: rung (\d+\/\d+), clamped from \S+\)$/, (m) => `pool ${m[1]} + clamped`, "pool <n>/<len> + clamped"],
+  [/^\S+ \(pinned(?:, rung \d(?:, no stronger tier or effort)?|, review)\)$/, () => "pinned", "pinned"],
+  [/^\S+ \(pinned(?:, clamped from \S+)?, rung \d, effort (\S+)\)$/, (m) => `pinned, effort ${m[1]}`, "pinned, effort <level>"],
+  [/^\S+ \(pinned, clamped from \S+(?:, rung \d(?:, no stronger tier or effort)?|, review)?\)$/, () => "pinned, clamped", "pinned, clamped"],
+  [/^\S+ \(pooled: entry (\d+\/\d+)(?:, rung \d|, review)\)$/, (m) => `pool ${m[1]}`, "pool <i>/<len>"],
+  [/^\S+ \(pooled: entry (\d+\/\d+), rung \d, effort (\S+)\)$/, (m) => `pool ${m[1]}, effort ${m[2]}`, "pool <i>/<len>, effort <level>"],
+  [/^\S+ \(pooled: entry (\d+\/\d+), clamped from \S+(?:, rung \d|, review)\)$/, (m) => `pool ${m[1]} + clamped`, "pool <i>/<len> + clamped"],
 ]);
 export const PRODUCIBLE_ROUTING_LABELS = Object.freeze(ROUTING_FORMS.map(([, , template]) => template));
 
