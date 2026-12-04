@@ -33,6 +33,12 @@ const RESUMED = [
   request("e", 120_000, [tool("Bash", { command: "node scripts/handoff-mark.mjs --ready" })]),
 ];
 
+// The resume's own --pending mark and the line it printed, as continue.md runs it once its gates have passed.
+const PENDING = tool("Bash", { command: 'node "x/scripts/handoff-mark.mjs" --state .devcycle/state.md --pending' });
+const printed = (stage) => ({ type: "user", message: { role: "user", content: [{ type: "tool_result", tool_use_id: PENDING.id, content: `handoff: pending 2026-12-03T10:00:00Z stage=${stage}` }] } });
+const resumedAt = (stage) => [RESUMED[0], request("a", 50_000, [tool("Bash", { command: "node scripts/resume-check.mjs" }), PENDING]), printed(stage), ...RESUMED.slice(2)];
+const stateEdit = tool("Write", { file_path: "/w/repo/.devcycle/state.md" });
+
 function transcript(lines) {
   const file = join(makeTempDir("session-end-transcript-"), "s.jsonl");
   writeFileSync(file, lines.map((l) => JSON.stringify(l)).join("\n") + "\n");
@@ -80,6 +86,31 @@ test("sessionCosts: Write and Agent are work calls, a split request counts once,
   close(c.closeOutUSD, price(110_000, 120_000));
 });
 
+test("sessionCosts: a state-file edit before the --pending mark is a gate's, and does not end the start-up", () => {
+  const c = sessionCosts(transcript([
+    user(CONTINUE), request("a", 50_000, [stateEdit]), request("m", 60_000, [PENDING]), printed("execution"),
+    request("b", 90_000, [tool("Edit", { file_path: "/w/repo/src/x.mjs" })]), request("d", 110_000, text),
+  ]));
+  assert.deepEqual([c.restartDepth, c.resumedStage], [90_000, "execution"]);
+  close(c.startUpUSD, price(50_000, 60_000, 90_000));
+  close(c.closeOutUSD, price(110_000));
+});
+
+test("sessionCosts: after the --pending mark a state-file edit is work; a session that only edited it at its gates has no start-up", () => {
+  const worked = sessionCosts(transcript([user(CONTINUE), request("m", 60_000, [PENDING]), printed("planning"), request("b", 90_000, [stateEdit])]));
+  assert.equal(worked.restartDepth, 90_000);
+  const gated = sessionCosts(transcript([user(CONTINUE), request("a", 50_000, [stateEdit]), request("d", 110_000, text)]));
+  assert.deepEqual([gated.startUpUSD, gated.restartDepth, gated.resumedStage], [null, null, null]);
+  close(gated.closeOutUSD, price(110_000));
+});
+
+test("sessionCosts: only a handoff-mark call's printed line is the mark, and the first one names the resumed stage", () => {
+  const quoted = { ...PENDING, input: { command: "cat notes.txt" } };
+  assert.equal(sessionCosts(transcript([user(CONTINUE), request("a", 50_000, [quoted]), printed("planning")])).resumedStage, null);
+  const twice = [user(CONTINUE), request("m", 60_000, [PENDING]), printed("planning"), request("n", 70_000, [PENDING]), printed("execution")];
+  assert.equal(sessionCosts(transcript(twice)).resumedStage, "planning");
+});
+
 test("sessionCosts: an unpriced request nulls the sum it belongs to and only that one", () => {
   const unpriced = (id) => sessionCosts(transcript(RESUMED.map((r) => (r.message.id === id ? { ...r, message: { ...r.message, model: "claude-mythos-9" } } : r))));
   const early = unpriced("a");
@@ -91,7 +122,7 @@ test("sessionCosts: an unpriced request nulls the sum it belongs to and only tha
 });
 
 // A cycle at `stage` whose sessions `sids` each left the `lines` transcript; `env(sid)` is that session's environment.
-function cycle(stage, sids, lines = RESUMED, run = RUN) {
+function cycle(stage, sids, lines = null, run = RUN) {
   const root = makeTempDir("session-end-root-");
   mkdirSync(join(root, ".devcycle"));
   const statePath = join(root, ".devcycle", "state.md");
@@ -100,8 +131,8 @@ function cycle(stage, sids, lines = RESUMED, run = RUN) {
   const projects = makeTempDir("session-end-projects-");
   const slug = join(projects, root.replaceAll("/", "-"));
   mkdirSync(slug, { recursive: true });
-  const transcribe = (sid) => writeFileSync(join(slug, `${sid}.jsonl`), lines.map((l) => JSON.stringify(l)).join("\n") + "\n");
-  sids.forEach(transcribe);
+  const transcribe = (sid, resumedInto = stage) => writeFileSync(join(slug, `${sid}.jsonl`), (lines ?? resumedAt(resumedInto)).map((l) => JSON.stringify(l)).join("\n") + "\n");
+  sids.forEach((sid) => transcribe(sid));
   const env = (sid) => ({ CLAUDE_CODE_SESSION_ID: sid, CLAUDE_DOCTOR_PROJECTS: projects });
   const mark = (sid, action, rule = null) => recordSessionEnd({ root, statePath, env: env(sid), rule, action });
   return { root, statePath, env, mark, advance, transcribe };
@@ -139,7 +170,7 @@ test("recordSessionEnd: a clear after a recommended continue is flagged; the rul
 });
 
 test("recordSessionEnd writes nothing without a valid run id or a session id, and a row with null figures without a transcript", () => {
-  const bad = cycle("planning", ["sess-x"], RESUMED, "abc");
+  const bad = cycle("planning", ["sess-x"], null, "abc");
   assert.equal(recordSessionEnd({ root: bad.root, statePath: bad.statePath, env: bad.env("sess-x"), action: "reset" }).written, false);
   const { root, statePath, env } = cycle("planning", ["sess-y"]);
   assert.equal(recordSessionEnd({ root, statePath, env: {}, action: "reset" }).written, false);
@@ -165,7 +196,8 @@ test("recordSessionEnd appends every distinct ending of one session at one stage
 });
 
 test("a start-up is filed under the stage the session resumed into, not the one the state file has advanced to", () => {
-  const { root, mark, advance } = cycle("brainstorm", ["sess-c0", "sess-c1", "sess-c2"]);
+  const { root, mark, advance, transcribe } = cycle("brainstorm", ["sess-c0", "sess-c1", "sess-c2"]);
+  transcribe("sess-c2", "planning");
   mark("sess-c0", "reset");
   advance("planning");
   mark("sess-c1", "reset");
@@ -180,7 +212,7 @@ test("an earlier mark of the same session is never the ending it resumed from", 
   mark("sess-o1", "reset", "table");
   advance("execution");
   mark("sess-o2", "continue", "table");
-  transcribe("sess-o2");
+  transcribe("sess-o2", "planning");
   mark("sess-o2", "continue", "table");
   assert.deepEqual(rows(root, "reset-cost").slice(1).map((r) => [r.stage, r.againstContinue]), [["planning", false]]);
 });
@@ -203,21 +235,43 @@ test("another run's record file, malformed line and all, neither unwrites the en
 });
 
 test("an error after the session-end row is written still reports it written", () => {
-  const { root, mark } = cycle("planning", ["sess-h1"]);
-  const path = recordPath(root, RUN);
-  mkdirSync(dirname(path), { recursive: true });
-  // A previous ending whose stage the schema rejects makes the reset-cost append throw.
-  writeFileSync(path, `${JSON.stringify({ kind: "session-end", runId: RUN, sessionHash: hashSession("sess-h0"), stage: "no-such-stage", rule: "table", action: "reset" })}\n`);
+  // A resumed stage the schema rejects makes the reset-cost append throw.
+  const { root, mark } = cycle("planning", ["sess-h1"], resumedAt("no-such-stage"));
   assert.deepEqual(mark("sess-h1", "reset", "table"), { written: true });
-  assert.deepEqual([rows(root, "session-end").length, rows(root, "reset-cost").length], [2, 0]);
+  assert.deepEqual([rows(root, "session-end").length, rows(root, "reset-cost").length], [1, 0]);
+});
+
+test("a resume after sessions that left no ending is filed under the stage it resumed into, against no recommendation", () => {
+  const { root, mark, advance, transcribe } = cycle("execution", ["sess-m0"]);
+  transcribe("sess-m0", "planning");
+  mark("sess-m0", "continue", "table");
+  // The driver walks the waves, writing no session-end row; a person then resumes into branch-review.
+  advance("on-device");
+  transcribe("sess-m1", "branch-review");
+  mark("sess-m1", "reset", "table");
+  assert.deepEqual(rows(root, "reset-cost").map((r) => [r.stage, r.againstContinue]), [["planning", false], ["branch-review", false]]);
+});
+
+test("a resumed session with no --pending mark writes its ending and no start-up under a guessed stage", () => {
+  const { root, mark } = cycle("execution", ["sess-n1"], RESUMED);
+  assert.deepEqual(mark("sess-n1", "reset", "table"), { written: true });
+  assert.deepEqual([rows(root, "session-end").length, rows(root, "reset-cost").length], [1, 0]);
+});
+
+test("a Vertex-form model id is recorded on both rows", () => {
+  const vertex = `${MODEL}@20261001`;
+  const lines = resumedAt("planning").map((r) => (r.message?.model ? { ...r, message: { ...r.message, model: vertex } } : r));
+  const { root, mark } = cycle("planning", ["sess-p1"], lines);
+  assert.deepEqual(mark("sess-p1", "reset", "table"), { written: true });
+  assert.deepEqual([...rows(root, "session-end"), ...rows(root, "reset-cost")].map((r) => r.model), [vertex, vertex]);
 });
 
 test("a session-end row carries the compaction, the carried cost and the reset cost of the stage it is marked at", () => {
-  const { root, mark } = cycle("planning", ["sess-f1"], [...RESUMED, AUTO_COMPACT]);
+  const { root, mark } = cycle("planning", ["sess-f1"], [...resumedAt("planning"), AUTO_COMPACT, request("f", 100_000, text)]);
   mark("sess-f1", "reset", "table");
   const [end] = rows(root, "session-end");
   assert.equal(end.compacted, true);
-  close(end.carried, carriedCost([100_000, 110_000, 120_000], FALLBACK_FIGURES.restartDepth, MODEL));
+  close(end.carried, carriedCost([100_000], FALLBACK_FIGURES.restartDepth, MODEL));
   assert.equal(end.resetCost, fallbackFigures({ role: "session", stage: "planning", model: MODEL }).resetCost);
 });
 

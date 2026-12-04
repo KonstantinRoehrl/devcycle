@@ -104,6 +104,10 @@ and `node "${CLAUDE_PLUGIN_ROOT}/scripts/evidence-completeness-check.mjs" <repor
 fix every finding they print, and run them again until both exit 0. Intake
 runs both again as the backstop.
 
+A devcycle budget note telling you to hand over to a fresh agent: write the file your brief's `Continuation file:` line names,
+then your report, and return `status: reset` (`${CLAUDE_PLUGIN_ROOT}/references/delegation.md` § Return envelopes). A reset
+hand-back skips both checks.
+
 Report per `${CLAUDE_PLUGIN_ROOT}/references/output.md`. Within that, write
 findings and deviations symptom first — what broke or what's missing before
 the mechanism, and no jargon that needs context to parse. Do not claim work

@@ -20,6 +20,12 @@ const HARD_STOP_DENY = `devcycle budget: hard stop at ${wholePercent(HARD_STOP)}
   'return what you have and name what you did not explore.';
 const CEILING_DENY = `devcycle budget: this subagent reached the ${wholePercent(CEILING)}% ceiling of its context window. Do not read further; ` +
   'write your continuation file and the report you owe with status `reset`, then hand back.';
+// A task reviewer's reset is a verdict, the one form scripts/task-verdict.mjs reads from its findings file.
+const VERDICT_HANDOVER = 'write your findings file with a `Verdict: reset` line and no `Culprit:` line, put what is done, ' +
+  'what is left and the files you read below it, and hand back with `verdict: reset`.';
+const REVIEWER_NOTE = `devcycle budget: hand this work to a fresh agent — it reached the ${wholePercent(CEILING)}% ceiling of its context window. ` +
+  `Finish the current step; ${VERDICT_HANDOVER}`;
+const REVIEWER_CEILING_DENY = `devcycle budget: this subagent reached the ${wholePercent(CEILING)}% ceiling of its context window. Do not read further; ${VERDICT_HANDOVER}`;
 const READS = [
   { tool: 'Read', file_path: '/repo/a.md' }, { tool: 'Grep', pattern: 'x' }, { tool: 'Glob', pattern: '*.md' },
   { tool: 'WebFetch', url: 'https://example.com', prompt: 'p' }, { tool: 'WebSearch', query: 'q' },
@@ -61,6 +67,31 @@ test('cost: the reset note comes on the step resetAnswer says reset, not one ste
     resetCostSource: 'measured', model: HAIKU, window: 200_000 }));
   expect(answers.map((a) => [a.action, a.rule])).toEqual([['continue', 'cost'], ['continue', 'cost'], ['reset', 'cost']]);
   expect(contexts).toEqual([undefined, undefined, [resetNote(BY_COST)]]);
+});
+
+test('cost: a continued agent keeps its restart depth and carried cost, so a later turn resets on the same sum', async ($, on) => {
+  session(on, { figures: figures(0.0035) });
+  const depths = [10_000, 30_000, 30_000];
+  engine(on, { usage: (i) => usage(depths[i]) });
+  await $.turn.start({ text: 'go', turnId: 'm1' });
+  await spawn($);
+  await step($, 'a1', 0);
+  await step($, 'a1', 1);
+  expect((await read($, 0)).context).toBeUndefined();
+  await complete($, 'a1');
+  await step($, 'a1', 2);
+  expect((await read($, 1)).context).toEqual([resetNote(BY_COST)]);
+});
+
+test('a task reviewer is told to hand over through a reset verdict, in the note and in the ceiling refusal', { options: { subagentBudget: 'enforce' } }, async ($, on) => {
+  session(on);
+  engine(on, { usage: () => usage(72_000) });
+  await $.turn.start({ text: 'go', turnId: 'm1' });
+  await spawn($, { subagentType: 'devcycle:task-reviewer' });
+  await step($, 'a1');
+  expect(await read($)).toEqual({ deny: REVIEWER_CEILING_DENY });
+  const r: any = await $.tool.call({ tool: 'Bash', command: 'ls', agentId: 'a1' });
+  expect(r.context).toEqual([REVIEWER_NOTE]);
 });
 
 test('cost: a missing or malformed figures file falls back to the labelled subagent figure and never throws', async ($, on) => {

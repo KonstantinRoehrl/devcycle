@@ -35,13 +35,26 @@ const INERT = Object.freeze({ active: false, stateFile: null });
 const TIERS = ["off", "warn", "enforce"];
 const BOUNDED_READS = new Set(["Read", "Grep", "Glob", "WebFetch", "WebSearch"]);
 const EDITS = new Set(["Edit", "Write"]);
+// Writing what a hand-over owes is not an agent's first edit. scripts/task-dispatch.mjs and
+// scripts/dispatch-health.mjs own these paths and need Node, so their shape is restated here.
+const OWED_WRITE = /\/\.devcycle\/(?:reports\/[^/]+|findings\/[^/]+|briefs\/[^/]+-continuation)\.md$/;
 const NOTE_EVERY = 5;
 const HARD_STOP_DENY =
   `devcycle budget: hard stop at ${wholePercent(HARD_STOP)}% of the context window. Do not read further; ` +
   "return what you have and name what you did not explore.";
-const CEILING_DENY =
-  `devcycle budget: this subagent reached the ${wholePercent(CEILING)}% ceiling of its context window. Do not read further; ` +
-  "write your continuation file and the report you owe with status `reset`, then hand back.";
+// How an agent hands over to a fresh one, in the reset note and in the ceiling refusal. A task reviewer owes
+// no report: scripts/task-verdict.mjs reads its reset only as a verdict (references/evidence.md § Reviewer verdicts).
+const REPORT_HANDOVER = {
+  note: "write what is done, what is left and the files you touched to the continuation file your brief names, then write the report " +
+    "you owe with status `reset` naming that file, and hand back. If your brief names no continuation file, put those three in that report.",
+  deny: "write your continuation file and the report you owe with status `reset`, then hand back.",
+};
+const VERDICT_TEXT = "write your findings file with a `Verdict: reset` line and no `Culprit:` line, put what is done, what is left " +
+  "and the files you read below it, and hand back with `verdict: reset`.";
+const VERDICT_HANDOVER = { note: VERDICT_TEXT, deny: VERDICT_TEXT };
+const handoverFor = (agentType) => (agentType === "devcycle:task-reviewer" ? VERDICT_HANDOVER : REPORT_HANDOVER);
+const ceilingDeny = (handover) =>
+  `devcycle budget: this subagent reached the ${wholePercent(CEILING)}% ceiling of its context window. Do not read further; ${handover.deny}`;
 const budgetNote = (fraction, reason) =>
   `devcycle budget: this subagent is at ≈${wholePercent(fraction)}% of its context window, and its reset cost cannot be priced (${reason}), ` +
   `so the fallback bands apply: over budget at ${wholePercent(OVER_BUDGET)}%, hard stop at ${wholePercent(HARD_STOP)}%. Finish with what you have; name what you did not explore.`;
@@ -49,10 +62,7 @@ const RESET_WHY = {
   cost: "carrying this context now costs more than a fresh agent would",
   ceiling: `it reached the ${wholePercent(CEILING)}% ceiling of its context window`,
 };
-const resetNote = (rule) =>
-  `devcycle budget: hand this work to a fresh agent — ${RESET_WHY[rule]}. Finish the current step; write what is done, ` +
-  "what is left and the files you touched to the continuation file your brief names, then write the report you owe with status " +
-  "`reset` naming that file, and hand back. If your brief names no continuation file, put those three in that report.";
+const resetNote = (rule, handover) => `devcycle budget: hand this work to a fresh agent — ${RESET_WHY[rule]}. Finish the current step; ${handover.note}`;
 
 function atLeast(base, version) {
   const parts = String(base ?? "").match(/^(\d+)\.(\d+)\.(\d+)/)?.slice(1).map(Number);
@@ -69,9 +79,9 @@ const parentOf = (dir) => dir.slice(0, dir.lastIndexOf("/")) || "/";
 // commands/continue.md), which leaves the state file untouched.
 const appendsSessionRow = (e) => e.tool === "Bash" && typeof e.command === "string" && e.command.includes("--kind session");
 
-// A subagent's per-turn counters. Its identity survives a reset, because a continued agent
-// (SendMessage, a resume) keeps its agentId.
-const turnCounters = () => ({ steps: 0, peakDepth: 0, lastDepth: null, model: null, toolResultChars: 0, warned: 0, refused: 0, overResults: 0, depths: [], edited: false, costBeforeFirstEdit: 0, endRule: null });
+// A subagent's per-turn counters, replaced when its turn completes. A continued agent (SendMessage, a
+// resume) keeps its agentId and its context, so its identity and its depths stay with it.
+const turnCounters = () => ({ steps: 0, peakDepth: 0, lastDepth: null, model: null, toolResultChars: 0, warned: 0, refused: 0, overResults: 0, endRule: null });
 
 // Everything one load of the module knows. `joinedKey` is "<session id> <run id>" once the sink
 // answered joined; a negative answer is never cached. `scope` is the promise active() answers from.
@@ -154,6 +164,9 @@ function entry(st, agentId) {
   if (!a) {
     a = { tracked: false, engineFork: false, agentType: null, requestedModel: null, resolvedModel: null,
       parentAgentId: null, background: false, fork: false, isTeammate: false, platformWindow: null, windowAsked: false,
+      // Every measured depth, the first being what a fresh agent restarts near; and the priced steps up to
+      // the first edit, null once there is no start-up cost to record.
+      depths: [], edited: false, costBeforeFirstEdit: 0,
       ...turnCounters() };
     st.agents.set(agentId, a);
   }
@@ -250,9 +263,9 @@ async function standing(st, $, agentId) {
 
 // A reset by cost or by the ceiling asks for a hand-over to a fresh agent; a fallback past the over-budget
 // band asks the agent to finish with what it has; anything else attaches nothing.
-function noteFor({ answer, fraction }) {
+function noteFor({ a, answer, fraction }) {
   if (answer.rule === "fallback") return answer.action === "reset" || answer.action === "reset-at-boundary" ? budgetNote(fraction, answer.reason) : null;
-  return answer.action === "reset" ? resetNote(answer.rule) : null;
+  return answer.action === "reset" ? resetNote(answer.rule, handoverFor(a.agentType)) : null;
 }
 
 // The observer's character count, the first-edit mark and the limiter: a noted agent's result carries the
@@ -261,13 +274,13 @@ function noteFor({ answer, fraction }) {
 // result to attach a note to.
 async function subagentToolCall(st, $, e, next) {
   const known = st.agents.get(e.agentId);
-  if (known?.tracked && EDITS.has(e.tool)) known.edited = true;
+  if (known?.tracked && EDITS.has(e.tool) && !OWED_WRITE.test(e.file_path ?? "")) known.edited = true;
   const at = st.tier === "off" ? null : await standing(st, $, e.agentId);
   const note = at ? noteFor(at) : null;
   if (note) at.a.endRule = at.answer.rule;
   if (note && st.tier === "enforce" && at.answer.action === "reset" && at.answer.rule !== "cost" && BOUNDED_READS.has(e.tool)) {
     at.a.refused += 1;
-    return { deny: at.answer.rule === "ceiling" ? CEILING_DENY : HARD_STOP_DENY };
+    return { deny: at.answer.rule === "ceiling" ? ceilingDeny(handoverFor(at.a.agentType)) : HARD_STOP_DENY };
   }
   const result = await next(e);
   const a = st.agents.get(e.agentId);
@@ -662,7 +675,8 @@ export function register(on, options) {
     if (a?.tracked) {
       const seen = await current(st, $);
       if (seen.active) flush($, seen, e.agentId, a, e);
-      Object.assign(a, turnCounters());
+      // Only an agent's first turn is a start-up: a continuation turn records no cost before a first edit.
+      Object.assign(a, turnCounters(), { costBeforeFirstEdit: null });
     }
     return result;
   }).catch(($, e, next) => next(e));

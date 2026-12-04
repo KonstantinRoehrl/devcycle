@@ -882,6 +882,13 @@ test("harvested: task-reviewer/owns-its-findings-file — the reviewer has Write
   assert.match(e, /`missing-findings`[^→]*→ re-dispatch the reviewer for the same round(?:(?!\.\s)[\s\S]){0,200}?no verdict\s+acted on/);
 });
 
+test("both bounded task agents know their own form of the reset the hooks module asks for", () => {
+  assert.match(read("agents/task-reviewer.md"), /findings file with a `Verdict: reset` line/);
+  const implementer = read("agents/implementer.md");
+  assert.match(implementer, /`Continuation file:` line/);
+  assert.match(implementer, /`status: reset`[\s\S]{0,120}?skips both checks/);
+});
+
 test("harvested: fast-path/mini-cycle — the fast path keeps its evidence files and its one-reviewer floor", () => {
   const t = read("playbooks/taking-the-fast-path.md");
   assert.ok(t.includes(".devcycle/evidence/fast-before.txt"), "fast-path before-evidence path missing");

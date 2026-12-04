@@ -3,7 +3,7 @@
 // while a session works a stage, `- handoff: ready <stamp>` once its boundary completed; a cycle with
 // no row reads as ready. It rewrites that one row only, and owns the row edit scripts/stop-cycle.mjs
 // uses for its `stopped:` row. A ready mark also prints the notifications the cycle's handoffNotification
-// knob asks for, and a boundary's ready mark records the session's end (scripts/session-end.mjs);
+// knob asks for and records the session's end (scripts/session-end.mjs);
 // references/handoff.md owns when each mark runs.
 import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
@@ -12,14 +12,18 @@ import { parseFlags, requireValue } from "./cli-flags.mjs";
 import { isMain } from "./is-main.mjs";
 import { field } from "./md-field.mjs";
 import { ROSTER, parseRecordedLine } from "./resolve-knobs.mjs";
-import { recordSessionEnd } from "./session-end.mjs";
+import { pendingLine, recordSessionEnd } from "./session-end.mjs";
 import { now } from "./stamp.mjs";
 
 export const HANDOFF_STATES = ["pending", "ready"];
 export const ACTIONS = ["clear", "fresh", "continue", "started", "stopped"];
 export const END_RULES = ["cost", "ceiling", "fallback", "table"];
-// The ready marks that close a walked session's boundary; `started` and `stopped` are the driver's.
-const BOUNDARY_ACTIONS = ["clear", "fresh", "continue"];
+// What each ready mark records of the session's ending: the recommended action, and the rule where the mark
+// itself settles it. After `started` the driver's sessions are the table's clear; a `stopped` run recommends none.
+const ENDINGS = {
+  clear: { action: "reset" }, fresh: { action: "reset" }, continue: { action: "continue" },
+  started: { action: "reset", rule: "table" }, stopped: { action: "continue", rule: "stopped" },
+};
 const NOTIFY_KNOB = ROSTER.find(({ key }) => key === "handoffNotification");
 const CHANNELS = { off: [], terminal: ["terminal"], push: ["push"], both: ["terminal", "push"] };
 const ANY_ROW = /^- [a-z][a-z-]*:.*$/gm;
@@ -69,11 +73,13 @@ export function markHandoff({ statePath, state, action = null, completed = null,
   const stamp = now();
   atomicWrite(statePath, withHandoffRow(text, state, stamp));
   const notices = state === "ready" ? notifyLines({ knob: notificationKnob(text), action, completed, reason }) : [];
-  const marked = { written: true, lines: [`handoff: ${state} ${stamp}`, ...notices] };
-  if (state !== "ready" || !BOUNDARY_ACTIONS.includes(action)) return marked;
+  const line = state === "pending" ? pendingLine(stamp, field(text, "stage")) : `handoff: ${state} ${stamp}`;
+  const marked = { written: true, lines: [line, ...notices] };
+  const ending = ENDINGS[action];
+  if (state !== "ready" || !ending) return marked;
   // Resolved first: a boundary passes a relative --state, and the transcript lookup keys on the checkout's full path.
   const root = dirname(dirname(resolve(statePath)));
-  return { ...marked, sessionEnd: recordSessionEnd({ root, statePath, env, rule, action: action === "continue" ? "continue" : "reset" }) };
+  return { ...marked, sessionEnd: recordSessionEnd({ root, statePath, env, rule: rule ?? ending.rule, action: ending.action }) };
 }
 
 const FLAGS = { "--state": "value", "--pending": "none", "--ready": "none", "--action": "value", "--completed": "value", "--reason": "value", "--rule": "value" };

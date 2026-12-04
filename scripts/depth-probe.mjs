@@ -11,7 +11,7 @@
 // sessionId — doctor.mjs
 // agentId — doctor.mjs
 // requestId — depth-probe.mjs, request-collapse.mjs
-// isSidechain — depth-probe.mjs, request-collapse.mjs, doctor.mjs
+// isSidechain — depth-probe.mjs, request-collapse.mjs, doctor.mjs, session-end.mjs
 // toolEndsTurn — dispatch-health.mjs
 // effort — dispatch-health.mjs, drive-watcher.mjs
 // attributionSkill — doctor.mjs, dream.mjs
@@ -21,7 +21,7 @@
 // message.role — dream.mjs
 // message.model — depth-probe.mjs, request-collapse.mjs, dispatch-health.mjs, doctor.mjs, drive-execution.mjs, drive-watcher.mjs
 // message.stop_reason — dispatch-health.mjs
-// message.content — depth-probe.mjs, request-collapse.mjs, dispatch-health.mjs, doctor.mjs, dream.mjs, drive-execution.mjs
+// message.content — depth-probe.mjs, request-collapse.mjs, dispatch-health.mjs, doctor.mjs, dream.mjs, drive-execution.mjs, session-end.mjs
 // message.usage — depth-probe.mjs, request-collapse.mjs, dispatch-health.mjs, doctor.mjs, drive-execution.mjs, drive-watcher.mjs
 // usage.input_tokens — depth-bands.mjs, pricing.mjs
 // usage.output_tokens — pricing.mjs, request-collapse.mjs, drive-execution.mjs
@@ -30,15 +30,15 @@
 // usage.cache_creation — pricing.mjs, doctor.mjs
 // usage.cache_creation.ephemeral_1h_input_tokens — pricing.mjs, doctor.mjs
 // usage.cache_creation.ephemeral_5m_input_tokens — pricing.mjs, doctor.mjs
-// content[].type — depth-probe.mjs, dispatch-health.mjs, doctor.mjs, dream.mjs
-// content[].content — depth-probe.mjs, dream.mjs
-// content[].name — depth-probe.mjs, dispatch-health.mjs, doctor.mjs, dream.mjs
-// content[].id — depth-probe.mjs, dispatch-health.mjs
-// content[].tool_use_id — depth-probe.mjs, dispatch-health.mjs
-// content[].text — depth-probe.mjs, dispatch-health.mjs, dream.mjs
-// content[].input — depth-probe.mjs, dispatch-health.mjs, doctor.mjs, dream.mjs
-// input.file_path — depth-probe.mjs, doctor.mjs
-// input.command — depth-probe.mjs, dispatch-health.mjs, doctor.mjs
+// content[].type — depth-probe.mjs, dispatch-health.mjs, doctor.mjs, dream.mjs, session-end.mjs
+// content[].content — depth-probe.mjs, dream.mjs, session-end.mjs
+// content[].name — depth-probe.mjs, dispatch-health.mjs, doctor.mjs, dream.mjs, session-end.mjs
+// content[].id — depth-probe.mjs, dispatch-health.mjs, session-end.mjs
+// content[].tool_use_id — depth-probe.mjs, dispatch-health.mjs, session-end.mjs
+// content[].text — depth-probe.mjs, dispatch-health.mjs, dream.mjs, session-end.mjs
+// content[].input — depth-probe.mjs, dispatch-health.mjs, doctor.mjs, dream.mjs, session-end.mjs
+// input.file_path — depth-probe.mjs, doctor.mjs, session-end.mjs
+// input.command — depth-probe.mjs, dispatch-health.mjs, doctor.mjs, session-end.mjs
 // input.description — dispatch-health.mjs
 // input.new_string — doctor.mjs
 // input.content — doctor.mjs
@@ -337,30 +337,44 @@ export function resolveDepth(env, cwd, { agentId } = {}) {
   return measured(contextDepth(last.usage), last.model);
 }
 
-// Every request's depth in order, one per collapsed request, and whether Claude Code auto-compacted the
-// session: a `compact_boundary` system record whose trigger is `auto`. Parsed, never string-matched:
-// prompts quote the marker. Turns are kept slim so a long session's records are not all held.
-export function transcriptDepths(file) {
+// Every request's depth since the last restart, one per collapsed request, and whether Claude Code
+// auto-compacted the session at any point: a `compact_boundary` system record whose trigger is `auto`.
+// A compaction of either trigger is a restart, so what was carried before it counts no more. Parsed,
+// never string-matched: prompts quote the marker. Turns are kept slim so a long session's records are
+// not all held.
+function measureTranscript(file) {
   const turns = [];
   let compacted = false;
+  let restart = 0;
   eachRecord(file, (r) => {
-    if (r.type === "system" && r.subtype === "compact_boundary") compacted ||= r.compactMetadata?.trigger === "auto";
-    else if (isTurn(r))
+    if (r.type === "system" && r.subtype === "compact_boundary") {
+      compacted ||= r.compactMetadata?.trigger === "auto";
+      restart = turns.length;
+    } else if (isTurn(r))
       turns.push({ type: r.type, requestId: r.requestId, isSidechain: r.isSidechain,
         message: { id: r.message.id, model: r.message.model, usage: r.message.usage } });
   }, { lineFilter: (line) => line.includes('"usage"') || line.includes('"compact_boundary"') });
-  const requests = collapseRequests(turns);
-  return { depths: requests.map((q) => contextDepth(q.message.usage)), compacted, model: requests.at(-1)?.message.model ?? null };
+  const depthsOf = (list) => collapseRequests(list).map((q) => contextDepth(q.message.usage));
+  return {
+    depths: depthsOf(turns.slice(restart)), compacted, model: turns.at(-1)?.message.model ?? null,
+    firstDepth: depthsOf(turns.slice(0, 1))[0] ?? null,
+  };
+}
+
+export function transcriptDepths(file) {
+  const { firstDepth, ...measures } = measureTranscript(file);
+  return measures;
 }
 
 function resetFor(file, { agentId, stage, figures, cwd } = {}) {
-  const { depths, compacted, model } = transcriptDepths(file);
-  if (!depths.length) throw new Error(`no usage record in ${basename(file)} — nothing to measure`);
+  const { depths, compacted, model, firstDepth } = measureTranscript(file);
+  if (!depths.length) throw new Error(`no usage record ${model ? "since the last compaction " : ""}in ${basename(file)} — nothing to measure`);
   const r = measured(depths.at(-1), model);
   const f = figures ?? (agentId
     ? fallbackFigures({ role: "subagent", stage, model })
     : sessionFigures(readRepoRows(cwd), { stage, model }));
-  const reset = resetAnswer({ depths, restartDepth: f.restartDepth ?? depths[0], resetCost: f.resetCost,
+  // A subagent's restart depth is its own first request: that is where a fresh re-dispatch starts.
+  const reset = resetAnswer({ depths, restartDepth: f.restartDepth ?? firstDepth, resetCost: f.resetCost,
     resetCostSource: f.resetCostSource, model, window: r.window });
   return { ...r, depths, compacted, reset };
 }

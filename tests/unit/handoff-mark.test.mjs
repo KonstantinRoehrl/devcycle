@@ -99,8 +99,8 @@ test("cli --pending writes the row and prints it, with no notification", () => {
   const r = run(["--state", p, "--pending"]);
   assert.equal(r.status, 0, r.stderr);
   const [line, ...rest] = r.stdout.trim().split("\n");
-  const [, state, stamp] = line.split(" ");
-  assert.deepEqual([line.startsWith("handoff: "), state, STAMP.test(stamp), rest], [true, "pending", true, []]);
+  const [, state, stamp, stage] = line.split(" ");
+  assert.deepEqual([line.startsWith("handoff: "), state, STAMP.test(stamp), stage, rest], [true, "pending", true, "stage=planning", []]);
   assert.equal(readFileSync(p, "utf8"), withHandoffRow(STATE, "pending", stamp));
 });
 
@@ -194,7 +194,7 @@ test("markHandoff records the session end on a ready mark only, and a state with
   assert.equal(ready.lines.length, 3, "the printed lines are unchanged");
 });
 
-test("cli --ready through a relative --state records the passed rule and the recommended action; started and stopped record nothing", () => {
+test("cli --ready through a relative --state records the passed rule and the recommended action; started is the table's reset and stopped a stop", () => {
   const runId = "0123456789abcdef";
   // The child reports its working directory resolved, and the run record is keyed on that path.
   const root = realpathSync(makeTempDir("handoff-mark-root-"));
@@ -215,5 +215,30 @@ test("cli --ready through a relative --state records the passed rule and the rec
   mark("sess-started", ["--action", "started"]);
   mark("sess-stopped", ["--action", "stopped"]);
   const ends = readFileSync(recordPath(root, runId), "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l)).filter((r) => r.kind === "session-end");
-  assert.deepEqual(ends.map((r) => [r.rule, r.action]), [["table", "reset"], ["ceiling", "reset"], ["fallback", "continue"]]);
+  assert.deepEqual(ends.map((r) => [r.rule, r.action]), [["table", "reset"], ["ceiling", "reset"], ["fallback", "continue"], ["table", "reset"], ["stopped", "continue"]]);
+});
+
+test("a resumed session ending on started or stopped records its start-up under the stage its own --pending mark printed", () => {
+  const runId = "fedcba9876543210";
+  for (const action of ["started", "stopped"]) {
+    const root = realpathSync(makeTempDir("handoff-mark-root-"));
+    mkdirSync(join(root, ".devcycle"));
+    const statePath = join(root, ".devcycle", "state.md");
+    writeFileSync(statePath, STATE.replace("- run: abc", `- run: ${runId}`));
+    const projects = makeTempDir("handoff-mark-projects-");
+    mkdirSync(join(projects, "slug"));
+    const [line] = markHandoff({ statePath, state: "pending", env: {} }).lines;
+    const call = (id, content) => ({ type: "assistant", message: { id, model: "claude-opus-5", content,
+      usage: { input_tokens: 10_000, cache_creation_input_tokens: 0, cache_read_input_tokens: 90_000, output_tokens: 50 } } });
+    const turns = [
+      { type: "user", message: { content: "<command-name>/devcycle:continue</command-name>" } },
+      call("a", [{ type: "tool_use", id: "p", name: "Bash", input: { command: "node scripts/handoff-mark.mjs --state s --pending" } }]),
+      { type: "user", message: { content: [{ type: "tool_result", tool_use_id: "p", content: [{ type: "text", text: line }] }] } },
+      call("b", [{ type: "tool_use", id: "e", name: "Edit", input: { file_path: join(root, "x.md") } }]),
+    ];
+    writeFileSync(join(projects, "slug", "s.jsonl"), turns.map((t) => JSON.stringify(t)).join("\n") + "\n");
+    markHandoff({ statePath, state: "ready", action, env: { CLAUDE_CODE_SESSION_ID: "s", CLAUDE_DOCTOR_PROJECTS: projects } });
+    const rows = readFileSync(recordPath(root, runId), "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l));
+    assert.deepEqual(rows.map((r) => [r.kind, r.stage]), [["session-end", "planning"], ["reset-cost", "planning"]], action);
+  }
 });

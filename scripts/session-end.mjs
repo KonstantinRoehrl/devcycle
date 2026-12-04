@@ -16,8 +16,17 @@ const RUN_ID = /^[0-9a-f]{16}$/;
 const RESUME_COMMAND = "<command-name>/devcycle:continue</command-name>";
 const WORK_TOOLS = new Set(["Edit", "Write", "Agent"]);
 
+// The line a --pending mark prints (scripts/handoff-mark.mjs). Its stage is how a resumed session's
+// transcript says what it resumed into: the state file has moved on by the next --ready.
+export const pendingLine = (stamp, stage) => `handoff: pending ${stamp}${stage ? ` stage=${stage}` : ""}`;
+const PENDING_LINE = /^handoff: pending \S+(?: stage=(\S+))?$/m;
+const isMarkCall = (c) => c?.type === "tool_use" && c.name === "Bash" && /handoff-mark\.mjs/.test(c.input?.command ?? "");
+const STATE_FILE = /(^|[\\/])\.devcycle[\\/]state\.md$/;
+const isStateEdit = (c) => STATE_FILE.test(c.input?.file_path ?? "");
+
 // Start-up ends at the first work call and close-out begins after the last: a cut point read off the tool
-// calls alone, so nothing has to judge which request was the first productive one.
+// calls alone, so nothing has to judge which request was the first productive one. A resume's gates are
+// open until its --pending mark, so a state-file edit before it does not end start-up.
 const isWorkCall = (c) => c?.type === "tool_use" &&
   (WORK_TOOLS.has(c.name) || (c.name === "Bash" && /\bgit commit\b/.test(c.input?.command ?? "")));
 
@@ -37,29 +46,40 @@ function pricedSum(requests) {
 
 export function sessionCosts(file) {
   const turns = [];
+  const marks = new Set();
   let resumed = false;
+  let gatesPassed = false;
+  let resumedStage = null;
   eachRecord(file, (r) => {
     if (r.isSidechain) return;
-    // Any user record before the first reply: after /clear its caveat note and the clear itself come first.
-    if (r.type === "user") resumed ||= !turns.length && textOf(r.message?.content).includes(RESUME_COMMAND);
-    else if (isTurn(r)) {
-      const { id, model, usage, content } = r.message;
-      const work = Array.isArray(content) ? content.filter(isWorkCall) : [];
+    const content = Array.isArray(r.message?.content) ? r.message.content : [];
+    if (r.type === "user") {
+      // Any user record before the first reply: after /clear its caveat note and the clear itself come first.
+      resumed ||= !turns.length && textOf(r.message?.content).includes(RESUME_COMMAND);
+      for (const c of content) {
+        const mark = !gatesPassed && c?.type === "tool_result" && marks.has(c.tool_use_id) && PENDING_LINE.exec(textOf(c.content));
+        if (mark) {
+          gatesPassed = true;
+          resumedStage = mark[1] ?? null;
+        }
+      }
+    } else if (isTurn(r)) {
+      const { id, model, usage } = r.message;
+      for (const c of content.filter(isMarkCall)) marks.add(c.id);
+      const work = content.filter(isWorkCall).map((c) => ({ ...c, atGate: !gatesPassed && isStateEdit(c) }));
       turns.push({ requestId: r.requestId, message: { id, model, usage, content: work } });
     }
   });
   const requests = collapseRequests(turns);
-  const worked = (q) => q.message.content.length > 0;
-  const first = requests.findIndex(worked);
-  const figures = first < 0
-    ? { startUpUSD: null, restartDepth: null, closeOutUSD: null }
-    : {
-        startUpUSD: pricedSum(requests.slice(0, first + 1)),
-        restartDepth: contextDepth(requests[first].message.usage),
-        closeOutUSD: pricedSum(requests.slice(requests.findLastIndex(worked) + 1)),
-      };
+  const first = requests.findIndex((q) => q.message.content.some((c) => !c.atGate));
+  const last = requests.findLastIndex((q) => q.message.content.length > 0);
   const { compacted, model } = transcriptDepths(file);
-  return { ...figures, compacted, resumed, model };
+  return {
+    startUpUSD: first < 0 ? null : pricedSum(requests.slice(0, first + 1)),
+    restartDepth: first < 0 ? null : contextDepth(requests[first].message.usage),
+    closeOutUSD: last < 0 ? null : pricedSum(requests.slice(last + 1)),
+    compacted, resumed, resumedStage, model,
+  };
 }
 
 // The run's own file only, so an unreadable line in another run's record costs this one nothing.
@@ -80,15 +100,17 @@ function appendEnding(toplevel, run, rows, fields) {
   return appendRunRecordOnce({ toplevel, run, kind: "session-end", matchKeys: [...keys, "ts"], fields }).appended;
 }
 
-// The previous ending is the one this session resumed from, so its stage is the one the start-up was spent
-// getting into. A stop recommends nothing, so a clear after one goes against no recommendation.
-function appendResetCost(toplevel, run, previous, { sessionHash, stage }, costs) {
+// Another session's latest ending is the one resumed from only when it names the stage resumed into: driven
+// sessions, a mid-stage /clear and a crash leave none. A stop recommends nothing, so a clear after one goes
+// against no recommendation.
+function appendResetCost(toplevel, run, previous, sessionHash, costs) {
+  const stage = costs.resumedStage;
   appendRunRecordOnce({
     toplevel, run, kind: "reset-cost", matchKeys: ["sessionHash"],
     fields: {
-      sessionHash, stage: previous?.stage ?? stage,
+      sessionHash, stage,
       startUpUSD: costs.startUpUSD, restartDepth: costs.restartDepth, model: costs.model,
-      againstContinue: previous?.action === "continue" && previous.rule !== "stopped",
+      againstContinue: previous?.stage === stage && previous.action === "continue" && previous.rule !== "stopped",
     },
   });
 }
@@ -122,10 +144,11 @@ export function recordSessionEnd({ root, statePath, env = process.env, rule = nu
       });
     } finally {
       // Attempted even when the ending is refused: the start-up is a measurement of its own.
-      if (costs?.resumed && costs.startUpUSD !== null) {
+      // Without the stage the session's own --pending mark printed there is none to file it under.
+      if (costs?.resumed && costs.resumedStage && costs.startUpUSD !== null) {
         const previous = rows.filter((r) => r?.kind === "session-end" && r.sessionHash !== sessionHash).at(-1);
         try {
-          appendResetCost(toplevel, run, previous, { sessionHash, stage }, costs);
+          appendResetCost(toplevel, run, previous, sessionHash, costs);
         } catch {
           // A lost start-up row must neither unwrite the ending nor replace the reason it was refused.
         }

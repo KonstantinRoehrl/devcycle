@@ -33,6 +33,10 @@ follow the rule; bias-control and `Fresh session` clears and driven wave → wav
 counters keep one consequence, delegate the remaining work, and no longer force a stop. A subagent
 that resets writes a continuation file and is re-dispatched with it, outside the retry caps and inside
 a reset cap of two per task per round. Every session records the rule that ended it.
+A continued subagent keeps its restart depth and carried cost, and only its first turn can record a
+start-up cost. Writing the continuation file, the report or the findings file it owes is not its first
+edit (user decision, beyond the spec's literal "first Edit or Write"). A task reviewer is told to hand
+over through a `Verdict: reset` findings file.
 
 **Why:** #531. Summing each request's carried cost past the restart depth and resetting when the sum
 reaches the reset cost is the greedy online TCP-acknowledgment rule: 2-competitive with no forecast,
@@ -65,13 +69,14 @@ there or the `executionMode` knob stays the only opt-in.
 `references/evidence.md`, `references/handoff.md`, `references/ledger.md`,
 `references/platform-sources.md` and `references/resume.md`, and the planning handoff's route into
 execution and the reset re-dispatch grow `playbooks/planning-waves.md`,
-`playbooks/executing-waves.md` and the runtime surface:
+`playbooks/executing-waves.md` and the runtime surface, which the two task agents' own reset
+hand-over also grows:
 
 ```text
-budget: surface-budget.json surfaceTotal 7964
-budget: context-budget.json commands/continue.md 87656
-budget: context-budget.json commands/cycle.md 100277
-budget: context-budget.json playbooks/executing-waves.md 131913
+budget: surface-budget.json surfaceTotal 7971
+budget: context-budget.json commands/continue.md 87867
+budget: context-budget.json commands/cycle.md 100488
+budget: context-budget.json playbooks/executing-waves.md 132124
 budget: context-budget.json playbooks/finishing-the-cycle.md 55416
 budget: context-budget.json playbooks/planning-waves.md 76591
 budget: context-budget.json playbooks/receiving-review.md 134579

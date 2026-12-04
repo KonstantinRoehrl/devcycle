@@ -155,6 +155,46 @@ test('a loop with no spawn on record asks the agent list once for both whether i
   expect(appended(seen)[0].record.window).toBe(125_000);
 });
 
+const edit = ($: any, agentId: string) => $.tool.call({ tool: 'Edit', file_path: '/repo/b.md', old_string: 'c', new_string: 'd', agentId });
+const write = ($: any, agentId: string, file_path: string) => $.tool.call({ tool: 'Write', file_path, content: 'c', agentId });
+
+test('a continuation turn is never recorded as a start-up cost, whether or not the first turn edited', async ($, on) => {
+  const seen = session(on);
+  engine(on, { usage: () => usage(10_000) });
+  await $.turn.start({ text: 'go', turnId: 'm1' });
+  for (const agentId of ['a1', 'a2']) {
+    await spawn($, { description: agentId });
+    await step($, agentId, 0);
+    if (agentId === 'a1') await edit($, agentId);
+    await complete($, agentId);
+    await step($, agentId, 1);
+    await edit($, agentId);
+    await complete($, agentId);
+  }
+  expect(appended(seen).map((e) => [e.record.agentId, e.record.costBeforeFirstEdit]))
+    .toEqual([['a1', costUSD(usage(10_000), HAIKU)], ['a1', null], ['a2', null], ['a2', null]]);
+});
+
+test('writing the continuation file, the report or the findings file an agent owes is not its first edit', async ($, on) => {
+  const seen = session(on);
+  engine(on, { usage: () => usage(10_000) });
+  await $.turn.start({ text: 'go', turnId: 'm1' });
+  await spawn($);
+  await step($, 'a1', 0);
+  await write($, 'a1', '/repo/.devcycle/briefs/3-implementer-continuation.md');
+  await write($, 'a1', '/repo/.devcycle/reports/3.md');
+  await complete($, 'a1');
+  await spawn($, { description: 'a2' });
+  await step($, 'a2', 0);
+  await write($, 'a2', '/repo/.devcycle/findings/3-round-1.md');
+  await step($, 'a2', 1);
+  await edit($, 'a2');
+  await step($, 'a2', 2);
+  await complete($, 'a2');
+  expect(appended(seen).map((e) => [e.record.agentId, e.record.costBeforeFirstEdit]))
+    .toEqual([['a1', null], ['a2', 2 * costUSD(usage(10_000), HAIKU)]]);
+});
+
 test('costBeforeFirstEdit prices the steps up to the first Edit or Write; an agent that never edits records null', async ($, on) => {
   const seen = session(on);
   engine(on, { usage: () => usage(10_000) });

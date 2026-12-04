@@ -1200,6 +1200,14 @@ test("append writes a reset-cost row and accepts null figures only where the sch
   assert.equal(readFileSync(recordPath(repo, runId), "utf8"), before);
 });
 
+test("session-end, reset-cost and the other model fields admit every id canonicalModelId reads, the Vertex date form included", () => {
+  const vertex = "claude-opus-5-5@20261001";
+  for (const [kind, key] of [["session-end", "model"], ["reset-cost", "model"], ["drive", "model"], ["agent-depth", "model"], ["agent-cost", "model"], ["agent-trace", "resolvedModel"], ["agent-trace", "requestedModel"]]) {
+    const row = GOLDEN.find((o) => o.kind === kind);
+    assert.deepEqual(validate({ ...row, [key]: vertex }, subSchemaFor(SCHEMA, kind)), [], `${kind}.${key}`);
+  }
+});
+
 test("append rejects a session-end rule or action the schema does not permit", () => {
   const runs = makeTempDir("runs-");
   const repo = "/tmp/demo-se3";
