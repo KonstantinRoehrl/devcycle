@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { spawnSync } from "node:child_process";
 import { pathToFileURL } from "node:url";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
-import { transcriptReads, transcriptStats, resolveDepth, windowFor, depthLine, ASSUMED_WINDOW } from "../../scripts/depth-probe.mjs";
+import { transcriptReads, transcriptStats, transcriptDepths, resolveDepth, windowFor, depthLine, ASSUMED_WINDOW } from "../../scripts/depth-probe.mjs";
 
 const SCRIPT = new URL("../../scripts/depth-probe.mjs", import.meta.url).pathname;
 const usage = (i, cc, cr, o) => ({ input_tokens: i, cache_creation_input_tokens: cc, cache_read_input_tokens: cr, output_tokens: o });
@@ -158,9 +158,50 @@ test("cli: --transcript prints one depth line and exits 0", () => {
   const dir = makeTempDir("depth-probe");
   const file = join(dir, "t.jsonl");
   writeJsonl(file, [assistant("claude-opus-5", usage(52340, 0, 100000, 9), "2026-10-07T07:00:00Z")]);
-  const r = spawnSync(process.execPath, [SCRIPT, "--transcript", file], { encoding: "utf8" });
+  const r = spawnSync(process.execPath, [SCRIPT, "--transcript", file], { encoding: "utf8", cwd: dir });
   assert.equal(r.status, 0, r.stderr);
-  assert.equal(r.stdout.trim(), "depth: 152340 tokens (15.2% of 1000000, model claude-opus-5) — band: over-budget");
+  // claude-opus-5 reads cache at $0.5/M: 56,933 tokens past the fallback restart depth = $0.03; the `other`
+  // fallback $0.72 on Opus 5.5 ($0.2/M) scales to $1.80.
+  assert.equal(r.stdout.trim(),
+    "depth: 152340 tokens (15.2% of 1000000, model claude-opus-5) — band: over-budget — reset: continue (rule cost, carried $0.03 of $1.80 fallback)");
+});
+
+test("transcriptDepths: one depth per request, split records collapsed, synthetic records skipped", () => {
+  const dir = makeTempDir("depth-probe");
+  const file = join(dir, "t.jsonl");
+  const turn = (requestId, u) => ({ ...assistant("claude-opus-5-5", u, "2026-12-03T10:00:00Z"), requestId });
+  writeJsonl(file, [
+    turn("r1", usage(10, 0, 90_000, 5)),
+    turn("r2", usage(10, 0, 95_000, 1)),
+    turn("r2", usage(10, 0, 95_000, 40)),
+    assistant("<synthetic>", usage(0, 0, 0, 0), "2026-12-03T10:00:01Z"),
+    turn("r3", usage(10, 2_000, 100_000, 7)),
+  ]);
+  assert.deepEqual(transcriptDepths(file), { depths: [90_010, 95_010, 102_010], compacted: false, model: "claude-opus-5-5" });
+});
+
+test("transcriptDepths: an auto compaction boundary marks the session compacted; a manual one, or a quoted marker, does not", () => {
+  const dir = makeTempDir("depth-probe");
+  const rec = (trigger) => ({ type: "system", subtype: "compact_boundary", compactMetadata: { trigger, preTokens: 360_000 } });
+  const quoted = { type: "user", message: { content: 'the "compact_boundary" record with "trigger":"auto"' } };
+  const turn = assistant("claude-opus-5-5", usage(10, 0, 90_000, 5), "2026-12-03T10:00:00Z");
+  for (const [name, records, want] of [["auto", [turn, rec("auto")], true], ["manual", [turn, rec("manual")], false], ["quoted", [turn, quoted], false]]) {
+    const file = join(dir, `${name}.jsonl`);
+    writeJsonl(file, records);
+    assert.equal(transcriptDepths(file).compacted, want, name);
+  }
+});
+
+test("cli: --json carries the reset answer and the compaction flag, never the per-request depths", () => {
+  const dir = makeTempDir("depth-probe");
+  const file = join(dir, "t.jsonl");
+  writeJsonl(file, [assistant("claude-opus-5-5", usage(0, 0, 360_000, 9), "2026-12-03T10:00:00Z")]);
+  const r = spawnSync(process.execPath, [SCRIPT, "--transcript", file, "--json", "--stage", "execution"], { encoding: "utf8", cwd: dir });
+  assert.equal(r.status, 0, r.stderr);
+  const out = JSON.parse(r.stdout);
+  assert.equal(out.depths, undefined);
+  assert.equal(out.compacted, false);
+  assert.deepEqual([out.reset.action, out.reset.rule, out.reset.resetCostSource], ["reset", "ceiling", "fallback"]);
 });
 
 test("cli: a failure exits 1 with one depth-probe line on stderr", () => {
