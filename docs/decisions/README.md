@@ -5,6 +5,18 @@ reversal have somewhere to point. Newest first. Each entry: the decision, why, a
 supersedes. Historical documents (the dry-run report, platform notes, the founding spec)
 are evidence of their moment — they get a forward pointer here, never a rewrite.
 
+## 2026-12-04 — the advisor and per-dispatch effort are stamped platform facts (#533)
+
+**Decision:** `references/platform-sources.md` § Facts gains the rows `agent-effort-parameter`, `advisor-flag`, `advisor-availability` and `advisor-pairing`; the escalation ladder's effort step and the driven run's advisor cite them instead of restating Claude Code's behaviour.
+
+**Why:** both were settled by probes on Claude Code 2.1.287, 2.1.332 and 2.1.336 during #533's planning: a per-dispatch effort reached a subagent only while `CLAUDE_CODE_EFFORT_LEVEL` was unset, on 2.1.332 and 2.1.336 and not on 2.1.287, and `--advisor` works on every pinned version though `--help` omits it.
+
+**Budgets:** the four rows grow the runtime surface:
+
+```text
+budget: surface-budget.json surfaceTotal 7982
+```
+
 ## 2026-12-04 — routing rules must pass a reliability bar frozen before any rule is fitted (#533)
 
 **Decision:** a pre-dispatch fact may move a task off the escalation ladder's first rung, or list it for approval above the session's model, only as a rule in `references/model-policy.json`'s `qualifiedRules` that cites an evaluation passing this bar. The measure and the threshold are fixed here, before any rule is evaluated:
