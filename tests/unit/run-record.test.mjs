@@ -489,6 +489,25 @@ test("validate reports every violation of a sub-schema", () => {
   assert.deepEqual(validate({ kind: "run" }, sub), ['missing required field "n"']);
 });
 
+test("the dispatch kind accepts the routing facts as optional flat fields", () => {
+  const schema = JSON.parse(readFileSync(join(REPO_ROOT, "tests/fixtures/run-record.schema.json"), "utf8"));
+  const sub = subSchemaFor(schema, "dispatch");
+  const base = {
+    kind: "dispatch", runId: "0123456789abcdef", taskId: "3", agentType: "devcycle:implementer", model: "claude-sonnet-5",
+    modelSource: "explicit", startedAt: "2026-12-05T10:00:00Z", endedAt: "2026-12-05T10:05:00Z", outcome: "complete", reviewRound: 0, retryIndex: 0,
+  };
+  const facts = {
+    role: "implementer", rung: 2, tier: "fast", effort: "xhigh", ceiling: "claude-opus-5", advisor: "none", requestedModel: "claude-sonnet-5",
+    files: 2, newFiles: 1, deps: true, depCount: 1, steps: 6, stepsUnspecified: false, evidenceClass: "red-green",
+    diffLines: 40, diffFiles: 2, diffMeasured: true,
+  };
+  assert.deepEqual(validate({ ...base, ...facts }, sub), []);
+  assert.deepEqual(validate(base, sub), []);
+  assert.equal(validate({ ...base, role: "drafter" }, sub).length, 1);
+  assert.deepEqual(validate({ ...base, rung: 0 }, sub), ['"rung" must be >= 1, got 0']);
+  assert.deepEqual(validate({ ...base, deps: "yes" }, sub), ['"deps" must be a boolean']);
+});
+
 test("subSchemaFor selects by kind from an already-parsed schema", () => {
   const schema = { oneOf: [{ properties: { kind: { const: "a" } } }, { properties: { kind: { const: "b" } } }] };
   assert.equal(subSchemaFor(schema, "b").properties.kind.const, "b");

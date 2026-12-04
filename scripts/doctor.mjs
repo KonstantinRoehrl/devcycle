@@ -2177,14 +2177,19 @@ export function deriveEvents(record) {
   }
   const byTask = new Map();
   for (const d of record.dispatches ?? []) {
+    // Both signals describe the implementer; a row with no role predates the field and is one.
+    if (d.role === "reviewer") continue;
     if (d.retryIndex > 0)
       out.push({ event: "re-dispatch", stage: stageOf(Date.parse(d.startedAt)), task: d.taskId, ts: d.startedAt, cause: redispatchCause(record, d) });
     if (!byTask.has(d.taskId)) byTask.set(d.taskId, []);
     byTask.get(d.taskId).push(d);
   }
   for (const [taskId, ds] of byTask) {
-    const models = new Set(ds.map((d) => d.model));
-    if (ds.length > 1 && models.size > 1)
+    // Where tiers are recorded, a model change alone may be the ladder's own fast-to-session climb.
+    const escalated = ds.some((d) => d.tier)
+      ? ds.some((d) => d.tier === "escalated")
+      : new Set(ds.map((d) => d.model)).size > 1;
+    if (escalated)
       out.push({ event: "escalation", stage: stageOf(Date.parse(ds[0].startedAt)), task: taskId, ts: ds[0].startedAt });
   }
   return out;

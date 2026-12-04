@@ -217,7 +217,8 @@ export function routingAdvisories({
     if (!requestKind) { exclusions.unknownRequestKind += 1; continue; }
     if (!verdict) { exclusions.noVerdict += 1; continue; }
 
-    const attempts = scope.dispatches.filter((x) => String(x.taskId) === String(taskId));
+    // A reviewer's retry is not rework of the task; a row with no role is an implementer's.
+    const attempts = scope.dispatches.filter((x) => String(x.taskId) === String(taskId) && x.role !== "reviewer");
     const reworked = attempts.some((x) => x.retryIndex > 0 || x.outcome === "blocked");
     eligible.push({
       requestKind,

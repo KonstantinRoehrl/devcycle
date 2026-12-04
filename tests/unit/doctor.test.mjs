@@ -2319,6 +2319,25 @@ test("the four derivable events are derived from verdict and dispatch lines", ()
   assert.deepEqual(derived, ["escalation", "first-round-accept", "re-dispatch", "review-reject"]);
 });
 
+test("deriveEvents reads re-dispatch and escalation from implementer rows; a rung climb is not an escalation", () => {
+  const at = "2026-12-05T10:00:00Z";
+  const d = (fields) => ({ taskId: "1", agentType: "devcycle:implementer", model: "claude-sonnet-5-5", startedAt: at, retryIndex: 0, ...fields });
+  const events = (dispatches) => deriveEvents({ verdicts: [], dispatches, stages: [], events: [] }).map((e) => e.event);
+  assert.deepEqual(events([
+    d({ role: "implementer", tier: "fast", rung: 1 }),
+    d({ role: "implementer", tier: "session", rung: 3, model: "claude-opus-5-5", retryIndex: 1 }),
+  ]), ["re-dispatch"]);
+  assert.deepEqual(events([
+    d({ role: "implementer", tier: "fast", rung: 1 }),
+    d({ role: "reviewer", agentType: "devcycle:task-reviewer", tier: "session", model: "claude-opus-5-5", retryIndex: 1 }),
+  ]), []);
+  assert.deepEqual(events([
+    d({ role: "implementer", tier: "escalated", rung: 1, model: "claude-fable-5-2" }),
+    d({ role: "implementer", tier: "escalated", rung: 2, model: "claude-fable-5-2", retryIndex: 1 }),
+  ]), ["re-dispatch", "escalation"]);
+  assert.deepEqual(events([d({}), d({ model: "claude-opus-5-5", retryIndex: 1 })]), ["re-dispatch", "escalation"]);
+});
+
 test("a round the green gate rejects after the reviewer passed it scores as a reject, not a win", () => {
   const record = {
     stages: [{ stage: "execution", startedAt: "2026-08-12T10:00:00Z", endedAt: "2026-08-12T11:00:00Z" }],
