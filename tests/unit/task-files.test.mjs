@@ -320,15 +320,15 @@ test("extractFiles rejects prose that merely contains a slash, keeping the real 
 });
 
 test("an extensionless path survives right after its label or as a code span, and nowhere else", () => {
-  assert.deepEqual([...extractFiles("- Modify: bin/devcycle-root")], ["bin/devcycle-root"]);
+  assert.deepEqual([...extractFiles("- Modify: bin/run-app")], ["bin/run-app"]);
   assert.deepEqual([...extractFiles("- Create: commands/, skills/")], ["commands/", "skills/"]);
   assert.deepEqual([...extractFiles("- Create: {commands,skills}/")], ["commands/", "skills/"]);
-  assert.deepEqual([...extractFiles("- Modify: `scripts/a.mjs` (and `bin/devcycle-root`, its caller)")],
-    ["scripts/a.mjs", "bin/devcycle-root"]);
+  assert.deepEqual([...extractFiles("- Modify: `scripts/a.mjs` (and `bin/run-app`, its caller)")],
+    ["scripts/a.mjs", "bin/run-app"]);
   assert.deepEqual([...extractFiles("- Modify: `scripts/a.mjs` (under `docs/superpowers/`; untracked)")],
     ["scripts/a.mjs", "docs/superpowers/"]);
   // Bare in trailing prose it reads exactly like step/row, so it is not a declaration.
-  assert.deepEqual([...extractFiles("- Modify: `scripts/a.mjs` (and bin/devcycle-root)")], ["scripts/a.mjs"]);
+  assert.deepEqual([...extractFiles("- Modify: `scripts/a.mjs` (and bin/run-app)")], ["scripts/a.mjs"]);
 });
 
 test("target-repo path characters survive: brackets, dollar signs and plus signs", () => {
@@ -348,11 +348,11 @@ test("parseFileList splits only on commas outside a brace list, then expands it"
 
 test("an omitted declared option judges a token by the declaration-position gate, the denylist still applying", () => {
   // blast-radius-check normalizes an override capture with no options: a token the author named on
-  // purpose, so `bin/devcycle-root` is a path there even though extractFiles calls it prose in
+  // purpose, so `bin/run-app` is a path there even though extractFiles calls it prose in
   // trailing text.
-  assert.equal(normalizeFileToken("bin/devcycle-root"), "bin/devcycle-root");
+  assert.equal(normalizeFileToken("bin/run-app"), "bin/run-app");
   assert.equal(normalizeFileToken("commands/"), "commands/");
-  assert.equal(normalizeFileToken("bin/devcycle-root", { declared: false }), null);
+  assert.equal(normalizeFileToken("bin/run-app", { declared: false }), null);
   assert.equal(normalizeFileToken("prose"), null);
   for (const notAPath of ['"dir/x"', "a/{b}", "src\\a/b", "a`b/c", "${VAR}/x.md"]) {
     assert.equal(normalizeFileToken(notAPath), null, notAPath);
@@ -377,16 +377,16 @@ test("an unbalanced brace does not swallow the rest of the line or the next line
 
 test("a label may carry bold markers or a parenthetical and still open declaration position", () => {
   const cases = [
-    ["- Create (executable): bin/devcycle-root", ["bin/devcycle-root"]],
-    ["- Create (tracked, already on disk): bin/devcycle-root", ["bin/devcycle-root"]],
-    ["- **Create (executable):** bin/devcycle-root", ["bin/devcycle-root"]],
+    ["- Create (executable): bin/run-app", ["bin/run-app"]],
+    ["- Create (tracked, already on disk): bin/run-app", ["bin/run-app"]],
+    ["- **Create (executable):** bin/run-app", ["bin/run-app"]],
     ["- **Modify:** commands/", ["commands/"]],
     ["- **Modify**: commands/", ["commands/"]],
     ["- **Modify** commands/", ["commands/"]],
   ];
   for (const [block, expected] of cases) assert.deepEqual([...extractFiles(block)], expected, block);
   // A parenthetical that is not between a label and its colon opens nothing.
-  assert.deepEqual([...extractFiles("- Modify: `scripts/a.mjs` (executable): bin/devcycle-root")], ["scripts/a.mjs"]);
+  assert.deepEqual([...extractFiles("- Modify: `scripts/a.mjs` (executable): bin/run-app")], ["scripts/a.mjs"]);
 });
 
 test("and / + after a declared path continue declaration position, and never after a rejected token", () => {
@@ -443,13 +443,13 @@ test("after and / + a bare extensionless slash token is a path only when it cont
   assert.deepEqual([...extractFiles("- Create: commands/ and skills/")], ["commands/", "skills/"]);
   // A ticked path after the conjunction is path-shaped on its own.
   assert.deepEqual([...extractFiles("- Modify: a.py and `tests/x.mjs`")], ["a.py", "tests/x.mjs"]);
-  assert.deepEqual([...extractFiles("- Modify: a.py and `bin/devcycle-root`")], ["a.py", "bin/devcycle-root"]);
+  assert.deepEqual([...extractFiles("- Modify: a.py and `bin/run-app`")], ["a.py", "bin/run-app"]);
 });
 
 test("createdFiles reads only the paths a Create label declares, in every form extractFiles reads", () => {
   assert.deepEqual([...createdFiles("- Create: `src/a.mjs`\n- Modify: `src/b.mjs`\n- Test: `tests/unit/a.test.mjs`")], ["src/a.mjs"]);
   assert.deepEqual([...createdFiles("Create `a.mjs`. Test: `a.test.mjs`")], ["a.mjs"]);
-  assert.deepEqual([...createdFiles("- Create (tracked, already on disk): bin/devcycle-root")], ["bin/devcycle-root"]);
+  assert.deepEqual([...createdFiles("- Create (tracked, already on disk): bin/run-app")], ["bin/run-app"]);
   assert.deepEqual([...createdFiles("- Create: `src/lib/{a,b}.ts`")], ["src/lib/a.ts", "src/lib/b.ts"]);
   assert.deepEqual([...createdFiles("- Create: `a.mjs`, `b.mjs`")], ["a.mjs", "b.mjs"]);
   assert.deepEqual([...createdFiles("- Create:\n  scripts/a.mjs\n  scripts/b.mjs\n- Modify: scripts/c.mjs")], ["scripts/a.mjs", "scripts/b.mjs"]);

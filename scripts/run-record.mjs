@@ -96,6 +96,9 @@ export function validate(obj, sub) {
       errors.push(`"${key}" does not match ${prop.pattern}`);
     if (typesOf(prop).includes("integer") && !Number.isInteger(value))
       errors.push(`"${key}" must be an integer`);
+    // A non-numeric flag coerces to NaN, which passes `minimum` and serializes as null.
+    if (typesOf(prop).includes("number") && Number.isNaN(value))
+      errors.push(`"${key}" must be a number`);
     if (typesOf(prop).includes("boolean") && typeof value !== "boolean")
       errors.push(`"${key}" must be a boolean`);
     if (typesOf(prop).includes("object")) {
@@ -257,11 +260,11 @@ function main() {
     "steps", "peakDepth", "window", "toolResultChars", "warned", "refused",
     "inputTokens", "cacheWriteTokens", "cacheReadTokens", "outputTokens", "turns", "continuationOf",
     "specBytes", "planBytes", "tasks", "waves", "drafters", "sourcePrints",
-    "verified", "suspected", "cleared"]);
+    "verified", "suspected", "cleared", "depth", "restartDepth"]);
   const floatFields = new Set(["cost", "usd", "fenceShare", "nonTestFenceShare", "subagentUsd",
-    "estUsd", "coordinatorDepthPct"]);
+    "estUsd", "coordinatorDepthPct", "carried", "resetCost", "closeOutUSD", "startUpUSD", "costBeforeFirstEdit"]);
   const boolFields = new Set(["background", "fork", "windowAssumed", "isAborted", "explicitModel",
-    "consentExecuting", "consentCoverage", "complete"]);
+    "consentExecuting", "consentCoverage", "complete", "compacted", "againstContinue", "driven"]);
   const objectFields = new Set(["reads"]);
 
   if (sub === "new") {
@@ -289,12 +292,16 @@ function main() {
       else if (v === "null" && sub?.properties?.[k] && admitsNull(sub.properties[k])) obj[k] = null;
       else if (boolFields.has(k)) obj[k] = v === "true" ? true : v === "false" ? false : v;
       else if (objectFields.has(k)) obj[k] = parseJsonFlag(k, v);
-      else obj[k] = intFields.has(k) || floatFields.has(k) ? Number(v) : v;
+      // `depth` is a token count on session-end but a class name on agent-depth: an enum stays a string.
+      else obj[k] = (intFields.has(k) || floatFields.has(k)) && !sub?.properties?.[k]?.enum ? Number(v) : v;
     }
     for (const [k, v] of Object.entries(objects)) obj[k] = v;
     if (Object.keys(knobs).length) obj.knobs = knobs;
-    if (["event", "agent-depth", "agent-trace", "agent-cost", "plan-stats"].includes(obj.kind) && obj.ts === undefined)
+    if (["event", "agent-depth", "agent-trace", "agent-cost", "plan-stats", "session-end", "reset-cost"].includes(obj.kind) && obj.ts === undefined)
       obj.ts = now();
+    // A driven session records its ending on its drive row, never as session-end: doctor reads this to
+    // tell which sessions owe one. A row without it predates session-end records.
+    if (obj.kind === "session" && obj.driven === undefined) obj.driven = Boolean(process.env.DEVCYCLE_DRIVE_TOKEN);
     writeLine(toplevel, runId, obj);
   } else if (sub === "workload") {
     const runId = flags.run;

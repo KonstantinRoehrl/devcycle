@@ -1,21 +1,25 @@
 #!/usr/bin/env node
 // Called once per implementer or reviewer dispatch, immediately before it: writes the brief the
 // coordinator composed (stdin) — an implementer's with its matched lessons and gate command filled
-// in — appends the dispatch's ledger line, and keeps its start time and session for the
+// in, every plugin-root placeholder replaced — appends the dispatch's ledger line, and keeps its start time and session for the
 // `dispatch` run-record row task-intake writes later and for dispatch-health.mjs, which binds the
 // agent to it. A session that dies mid-dispatch therefore still leaves the line that tells the
 // resume table where the task stood. A reviewer dispatch takes the task's next review round only,
 // and moves aside any findings file already at that round's path, so the verdict task-verdict
 // reads back is this dispatch's reviewer's or none. A `--reattempt` dispatch re-sends the brief an
-// earlier dispatch saved, at the next retry, so every attempt has its own ledger line and start record.
+// earlier dispatch saved, at the next retry, so every attempt has its own ledger line and start record;
+// with `--continuation` it carries a reset agent's continuation into that brief and counts against the
+// reset cap, not the retry caps. A file at an implementer's continuation path never outlives the next
+// dispatch, and a plain re-attempt first carries one the agent it re-attempts wrote.
 // The dispatch also resolves its own model through scripts/model-policy.mjs, from the facts it
 // derives (the plan's file list and dependencies, the ledger's rejections, the reviewer's diff) and
 // the cycle's ceiling, and records the policy's audit string as the ledger line's outcome.
 // Contract: references/ledger.md § Task scripts.
-import { existsSync, mkdirSync, readFileSync, renameSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { existsSync, mkdirSync, readFileSync, renameSync, statSync } from "node:fs";
+import { dirname, join, relative, resolve } from "node:path";
 import { spawnSync } from "node:child_process";
 import { atomicWrite } from "./atomic-write.mjs";
+import { PLUGIN_ROOT_PLACEHOLDER } from "./citation-grammar.mjs";
 import { resolveDepth } from "./depth-probe.mjs";
 import { holdsDriveToken } from "./drive-lock.mjs";
 import { isMain } from "./is-main.mjs";
@@ -23,17 +27,20 @@ import { matchedLessons } from "./lesson-match.mjs";
 import { fieldText } from "./md-field.mjs";
 import { loadTable, rank } from "./model-pool.mjs";
 import { cappedOutcome, ceilingFrom, escalationPlanHash, escalationTarget, loadPolicy, parseEscalateToken, resolveRole } from "./model-policy.mjs";
+import { PLANNING_DEFAULT_MODELS } from "./pricing.mjs";
+import { writeResetFigures } from "./reset-figures.mjs";
 import { parseRecordedLine } from "./resolve-knobs.mjs";
-import { CLOSED_STAGE, loadStages } from "./stage-entry.mjs";
+import { CLOSED_STAGE, PLUGIN_ROOT, loadStages } from "./stage-entry.mjs";
 import { now } from "./stamp.mjs";
 import {
-  UsageError, appendLedgerLine, checkIds, countFlag, isNoVerdict, latestKeyed, ledgerKey, nextReviewRound, nextRetry, runTaskScript,
-  taskDependencyLine, taskEntries, taskFiles, taskFlags, taskGate, workTreeRoot,
+  RESET_CAP, UsageError, appendLedgerLine, checkIds, countFlag, isNoVerdict, latestKeyed, ledgerKey, nextReviewRound,
+  nextRetry, resetCount, resetOutcome, runTaskScript, taskDependencyLine, taskEntries, taskFiles, taskFlags, taskGate, workTreeRoot,
 } from "./task-ledger.mjs";
 
 const FLAGS = {
   "--run": "value", "--task": "value", "--role": "value", "--round": "value", "--ledger": "value",
   "--capture-cmd": "value", "--reattempt": "none", "--orchestrator": "value", "--steps-unspecified": "none", "--model": "value",
+  "--continuation": "value",
 };
 const ROLES = new Set(["implementer", "reviewer"]);
 const LESSONS_LINE_RE = /^\*\*Lessons:\*\*.*$/m;
@@ -42,6 +49,11 @@ const LESSONS_HEADER = "**Lessons:** (pull a full record with a line's --lesson 
 // The brief's path for a dispatch: dispatch-health.mjs binds a subagent's transcript to its dispatch by
 // finding this path in the dispatch prompt.
 export const briefPathFor = (task, role, round) => `.devcycle/briefs/${task}-${role}${round ? `-round-${round}` : ""}.md`;
+
+// The file a reset agent writes, named in its brief.
+export const continuationPathFor = (briefPath) => briefPath.replace(/\.md$/, "-continuation.md");
+// The heading a re-attempt carries the continuation under.
+export const CONTINUATION_HEADING = "## Where the agent before you stopped";
 
 // Where the before/after capture rule lives: every gated brief cites it rather than restating it.
 const BEFORE_AFTER_OWNER = "references/evidence.md § File-backed evidence owns the before/after rule";
@@ -71,11 +83,44 @@ function briefTail(gate, captureCmd) {
 // there, and task-verdict reads it back.
 export const roundFindingsPath = (task, round) => `.devcycle/findings/${task}-round-${round}.md`;
 
-// A file already at the round's findings path before its reviewer is dispatched is an earlier
-// reviewer's, never this one's verdict.
-function setAsideFindings(root, task, round, retry) {
-  const path = join(root, roundFindingsPath(task, round));
-  if (existsSync(path)) renameSync(path, path.replace(/\.md$/, `.stale-${retry}.md`));
+const dispatchRecordPath = (task, role, round, retry) => `.devcycle/dispatch/${task}-${role}-${round}-${retry}.json`;
+
+// When the dispatch behind a keyed `dispatched` line started: its record's time, else the line's own.
+export function implementerStartedAt(root, task, { round, retry, stamp }) {
+  const record = join(root, dispatchRecordPath(task, "implementer", round, retry));
+  return existsSync(record) ? JSON.parse(readFileSync(record, "utf8")).startedAt : stamp;
+}
+
+// Whether the file at `rel` can be the work of an agent dispatched at `startedAt`: an older one is an
+// earlier agent's.
+export function writtenSince(root, rel, startedAt) {
+  const stat = statSync(join(root, rel), { throwIfNoEntry: false });
+  return Boolean(stat?.isFile()) && stat.mtimeMs >= Date.parse(startedAt);
+}
+
+// A file already there before a dispatch is an earlier agent's: left at a round's findings path it would
+// read as this reviewer's verdict, at a continuation path as proof that this agent reset.
+function setAside(root, rel, retry) {
+  const path = join(root, rel);
+  if (existsSync(path)) renameSync(path, path.replace(/(\.md)?$/, `.stale-${retry}.md`));
+}
+
+// The reset a `--continuation` re-attempt carries: the file, and which reset of the round this is.
+function carriedReset(path, { root, ledger, task, round, cwd }) {
+  const rel = relative(root, resolve(cwd, path));
+  if (rel.startsWith("..") || !statSync(join(root, rel), { throwIfNoEntry: false })?.isFile())
+    throw new UsageError(`no continuation file at ${path}`);
+  const spent = resetCount(ledger, task, round);
+  if (spent >= RESET_CAP)
+    throw new UsageError(`task ${task} has spent its ${RESET_CAP} reset re-dispatches in round ${round}: the next reset is a user decision`);
+  return { rel, n: spent + 1 };
+}
+
+// An earlier reset's section is replaced, so a brief never stacks stale continuations.
+function withContinuation(brief, continuation) {
+  const at = brief.indexOf(`\n${CONTINUATION_HEADING}\n`);
+  const kept = (at < 0 ? brief : brief.slice(0, at)).replace(/\n*$/, "\n");
+  return `${kept}\n${CONTINUATION_HEADING}\n\n${continuation}`;
 }
 
 // An implementer brief's `**Lessons:**` line, filled in place with the execution lessons its task's
@@ -89,6 +134,8 @@ function withLessons(brief, root, ledger, task) {
   const text = LESSONS_LINE_RE.test(brief) ? brief.replace(LESSONS_LINE_RE, () => block) : `${brief.replace(/\n*$/, "\n")}\n${block}\n`;
   return { text, lessons: matched ? matched.split("\n").length : 0 };
 }
+
+const withPluginRoot = (text) => text.replaceAll(PLUGIN_ROOT_PLACEHOLDER, () => resolve(PLUGIN_ROOT));
 
 // A stage the cycle enum names: references/stages.json's keys plus the closed stage.
 function isStage(stage) {
@@ -224,6 +271,9 @@ export function dispatch(argv, brief, cwd = process.cwd()) {
   const captureCmd = flags["--capture-cmd"];
   if (reattempt && (flags["--round"] !== undefined || captureCmd !== undefined))
     throw new UsageError("--reattempt reads the round and the brief from the earlier dispatch: drop --round and --capture-cmd");
+  const continuation = flags["--continuation"];
+  if (!reattempt && continuation !== undefined)
+    throw new UsageError("--continuation goes with --reattempt: it carries a reset agent's continuation into the brief the re-attempt re-sends");
   const roundFlag = reattempt ? undefined : countFlag(flags, "--round", role === "reviewer" ? 1 : 0);
   if (!reattempt && role === "reviewer" && roundFlag === undefined) throw new UsageError("--round is required for a reviewer dispatch");
   if (flags["--steps-unspecified"] && role !== "implementer") throw new UsageError("--steps-unspecified is an implementer signal");
@@ -247,6 +297,13 @@ export function dispatch(argv, brief, cwd = process.cwd()) {
   const retry = nextRetry(ledger, task, event);
   const briefPath = briefPathFor(task, role, round);
   if (reattempt && !existsSync(join(root, briefPath))) throw new UsageError(`no saved brief at ${briefPath} to re-attempt`);
+  const reset = continuation === undefined ? null : carriedReset(continuation, { root, ledger, task, round, cwd });
+  const notePath = role === "implementer" ? continuationPathFor(briefPath) : null;
+  // A plain re-attempt's agent may have written its continuation and then died, or hit the reset cap:
+  // the note is carried all the same, as no reset.
+  const leftBehind = !reset && reattempt && notePath !== null
+    && writtenSince(root, notePath, implementerStartedAt(root, task, latestKeyed(ledger, task, "dispatched")));
+  const carried = reset?.rel ?? (leftBehind ? notePath : null);
   mkdirSync(join(root, ".devcycle/briefs"), { recursive: true });
   mkdirSync(join(root, ".devcycle/dispatch"), { recursive: true });
   // The saved brief of a re-attempt already carries its lessons block and gate tail.
@@ -257,11 +314,29 @@ export function dispatch(argv, brief, cwd = process.cwd()) {
     const gate = role === "implementer" ? taskGate(ledger, task) : null;
     filled = role === "implementer" ? withLessons(brief, root, ledger, task) : { text: brief };
     const tail = briefTail(gate, captureCmd);
-    atomicWrite(join(root, briefPath), tail ? `${filled.text.replace(/\n*$/, "\n")}${tail}` : filled.text);
+    const body = withPluginRoot(tail ? `${filled.text.replace(/\n*$/, "\n")}${tail}` : filled.text);
+    // A reset reviewer's continuation is its findings file, so only an implementer's brief names one.
+    atomicWrite(join(root, briefPath),
+      role === "implementer" ? `${body.replace(/\n*$/, "\n")}\nContinuation file: ${notePath}\n` : body);
+  } else if (carried) {
+    const saved = readFileSync(join(root, briefPath), "utf8");
+    atomicWrite(join(root, briefPath), withContinuation(saved, readFileSync(join(root, carried), "utf8")));
   }
-  if (role === "reviewer") setAsideFindings(root, task, round, retry);
-  atomicWrite(join(root, `.devcycle/dispatch/${task}-${role}-${round}-${retry}.json`), JSON.stringify({ startedAt: now(), sessionId: process.env.CLAUDE_CODE_SESSION_ID || null }) + "\n");
-  const { appended } = appendLedgerLine(ledger, { task, event, outcome: routed.modelOutcome, ref: briefPath, round, retry });
+  if (notePath && notePath !== carried) setAside(root, notePath, retry);
+  if (role === "reviewer" && roundFindingsPath(task, round) !== carried) setAside(root, roundFindingsPath(task, round), retry);
+  if (role === "implementer") {
+    try {
+      // The hooks module rescales from the file's model, so any priced one serves when the policy names none.
+      writeResetFigures(root, { model: routed.model ?? PLANNING_DEFAULT_MODELS.implementer });
+    } catch {
+      // Not worth failing a dispatch: with no file the hooks module falls back to the labelled figures.
+    }
+  }
+  atomicWrite(join(root, dispatchRecordPath(task, role, round, retry)),JSON.stringify({ startedAt: now(), sessionId: process.env.CLAUDE_CODE_SESSION_ID || null }) + "\n");
+  const outcome = reset ? resetOutcome(reset.n, routed.modelOutcome) : routed.modelOutcome;
+  const { appended } = appendLedgerLine(ledger, { task, event, outcome, ref: briefPath, round, retry });
+  // Moved aside only once the line is written: until then a re-run of this call reads it again.
+  if (carried) setAside(root, carried, retry);
   return {
     action: "dispatch", task, role, round, retry, briefPath, ...("lessons" in filled ? { lessons: filled.lessons } : {}), ...routed,
     appended: appended ? [ledgerKey({ task, event, round, retry })] : [],

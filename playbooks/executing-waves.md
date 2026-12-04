@@ -74,11 +74,13 @@ file conflicts these invariants already preserve.)
 Four task scripts keep every task's books, run from the repo root with `--run <id> --task <id>` as
 `references/ledger.md` § Task scripts and `references/commit-convention.md` § The task commit invoke
 them. Each writes its own ledger lines and run-record rows and prints one JSON object: `action` says
-what comes next, `depthBand` is this session's band; a red gate, a bounce or a cap is an `action`,
-exit 2 or 3 a stop.
+what comes next, `depthBand` is this session's band and `depthReset` the reset rule's
+`{ action, rule }` for it; a red gate, a bounce or a cap is an `action`, exit 2 or 3 a stop.
 
 1. **Position first.** The wave setup `/devcycle:continue` ran gives each task its `next` action; a
-   committed task is done — never re-dispatch it.
+   committed task is done — never re-dispatch it. At `reset-implementer` or `reset-reviewer` the
+   re-dispatch carries the continuation, the `ref=` of the task's last ledger line, as step 4 or 5
+   does at `reattempt-reset`.
 2. **Slice the brief**, carrying exactly: the task's id (the plan's task number); `**Files:**`
    (create/modify/test); `**Interfaces:**` (consumes/produces, exact signatures); `**Dependencies:**`; the
    `**Evidence:**` class from the plan; an `**Evidence tail:** <N>` line, `<N>` from the profile; the
@@ -86,7 +88,7 @@ exit 2 or 3 a stop.
    the `**Gate command:**` line it appends, neither sliced by hand; the global constraints and pinned
    interfaces that apply; the task's quality constraints
    resolved; the claim-marker sentence below; and one read,
-   `"$(devcycle-root)/references/delegation.md"` § Read discipline.
+   `"{{devcycle-root}}/references/delegation.md"` § Read discipline.
    Nothing else, and nothing restated that a named reference owns —
    `references/evidence.md` owns the evidence classes, the evidence file paths (keyed
    on the task id, which is why every brief carries it), and the report shape the implementer must produce.
@@ -101,10 +103,10 @@ exit 2 or 3 a stop.
      (`references/quality-criteria.md`'s cost rule); `none`, or no such section, adds nothing.
    - **Preload what the evidence class needs:** splice exactly what
      `${CLAUDE_PLUGIN_ROOT}/references/evidence.md` § Preloading a class into a brief names.
-   - **Name plugin scripts through the shim, quoted:** a brief writes a plugin script as
-     `"$(devcycle-root)/scripts/<name>.mjs"` — quoted, since the word-split substitution tears a
-     plugin root containing a space — never as a literal `${CLAUDE_PLUGIN_ROOT}` path, which is
-     substituted at render time and expands to nothing in the implementer's shell. No check covers
+   - **Name plugin scripts by the root placeholder, quoted:** a brief writes a plugin script as
+     `"{{devcycle-root}}/scripts/<name>.mjs"`, which `task-dispatch.mjs` replaces with the plugin's
+     root (quoted: it may contain a space) — never as a literal `${CLAUDE_PLUGIN_ROOT}` path, which
+     expands to nothing in the implementer's shell. No check covers
      either: a sliced brief is run scratch, so both are yours to get right here.
    - **Prescribe only what a guarded dispatch may run:** a deletion is plain `rm` and a rename plain
      `mv`, with both paths under `**Files:**` — `scripts/task-commit.mjs` stages a deleted or
@@ -133,8 +135,11 @@ exit 2 or 3 a stop.
    `--compose-review`: a `review` result then also writes step 5's reviewer brief and its
    `review-round` line, and prints `reviewBriefPath`, `findingsPath` and `reviewRound`. `review` →
    step 5. `bounce` or `missing-report` → back to the implementer with its `findings`, no reviewer
-   dispatch. `needs-user` → the user decides (driven: a `needs-user` stop). The coordinator neither
-   produces nor reads the task diff; step 5 does both.
+   dispatch. `needs-user` → the user decides (driven: a `needs-user` stop).
+   `reattempt-reset` (the envelope's `status: reset`) → re-dispatch a fresh implementer with
+   `task-dispatch.mjs --role implementer --reattempt --continuation <continuationPath>`, no brief on
+   stdin: it spends no retry, only the reset cap (`references/resume.md` § Retry caps).
+   The coordinator neither produces nor reads the task diff; step 5 does both.
 5. **Dispatch devcycle:task-reviewer** (read-only apart from its own findings file), on intake's
    `reviewDispatchModel`, no override when it is `null` (`references/model-routing.md` § Roles), with the brief, the report path, the task's file list, the
    two evidence-file paths the report names, and the task's constraints block, instructing it to
@@ -155,6 +160,9 @@ exit 2 or 3 a stop.
    next round's review. `missing-findings` (an absent or unparseable findings file, named by
    `reason`) → re-dispatch the reviewer for the same round with that `reason` (and `expected`, the
    verdict form, when `task-verdict.mjs` returned it), no verdict acted on. `needs-user` → the user decides (driven: a `needs-user` stop).
+   `reattempt-reset` (the findings file's `Verdict: reset`) → re-dispatch the reviewer for the same
+   round with `task-dispatch.mjs --role reviewer --reattempt --continuation <continuationPath>`,
+   that findings file being its continuation.
    Cap: 3 rounds per task; one round is one reviewer dispatch plus the implementer's fix pass, and a
    failed green gate rejects its round too. A task that reaches round 3 without a commit exits
    `exhausted-unresolved` — `task-verdict.mjs` or `task-commit.mjs` writes that status — and is
@@ -199,10 +207,14 @@ saved brief through `task-dispatch.mjs --reattempt`, `references/ledger.md` § T
 from the task list, then redispatch, or wait); driven, let running siblings finish, then a
 `needs-user` stop naming the task.
 
-**Safety valve.** Walked or driven, read `depthBand` after every task script: on
-`hard-stop`, dispatch no new task, finish the tasks in flight (no new review or fix round), then end
-the session with a handoff whose first field is `Session ended mid-wave: <k> of <n> tasks done (stage: execution)`.
-Two task scripts in a row reporting `unknown` count as `hard-stop`: the probe has lost the session.
+**Safety valve.** Learn which resets force a clear from
+`node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/handoff.md the-ceiling-overrides-the-table`.
+Walked or driven, read `depthReset` after every task script: on a `reset`
+that section names, dispatch no new task, finish the tasks in flight (no new review or fix
+round), then end the session with a handoff whose first field is `Session ended mid-wave: <k> of <n> tasks done (stage: execution)`.
+A `reset` by the `cost` rule, or `reset-at-boundary`, waits for the wave boundary, where
+`references/handoff.md` asks the rule again. Two task scripts in a row reporting `unknown` count as a
+`ceiling` reset: the probe has lost the session.
 Every reviewer dispatch and fix pass starts from files — the previous step's ledger line, its brief
 and findings paths — so a cut-off anywhere resumes from them.
 

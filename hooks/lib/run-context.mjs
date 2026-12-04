@@ -11,7 +11,7 @@ import { gitToplevel, hashSession, recordPath } from "../../scripts/run-record.m
 // The characters outside the run-record schema's patterns for an agent id, an agent type, a model.
 export const AGENT_ID_CHARS = /[^0-9a-z]/g;
 export const AGENT_TYPE_CHARS = /[^A-Za-z0-9:_.-]/g;
-export const MODEL_CHARS = /[^A-Za-z0-9:_.[\]-]/g;
+export const MODEL_CHARS = /[^A-Za-z0-9:_.@[\]-]/g;
 
 // Hook input is model-adjacent text: drop everything outside the schema's charset (control
 // characters included) and cap length. run-record rejects a row that misses its schema pattern,

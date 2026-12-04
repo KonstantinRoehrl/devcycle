@@ -22,7 +22,7 @@ does for on-device when nothing renders (`playbooks/reviewing-the-branch.md`
 - Artifacts: <paths, one per line>
 - Lessons read: <N matched / M consulted>
 - Carry-overs: <pinned interfaces / open decisions, or "none">
-- Context depth: <n> (<pct>% of window, <band>)
+- Context depth: <n> (<pct>% of window, <band>; reset: <action> by the <rule> rule, carried $<c> of $<K> <source>)
 - Context action: <Continue | Clear + /devcycle:continue | Fresh session>
 - Compaction hint: Keep <X>. Drop <Y>. (present only when the action is `Continue`; every other boundary clears and carries no Keep/Drop payload)
 ```
@@ -47,9 +47,9 @@ lines at one boundary: the judging stage's own, then the skipped stage's, outcom
 
 **Mark the handoff ready, last.** After the state rewrite and that `stage` line, and before the
 block is emitted, run
-`node "${CLAUDE_PLUGIN_ROOT}/scripts/handoff-mark.mjs" --state .devcycle/state.md --ready --action <clear|fresh|continue> --completed '<stage>'`,
+`node "${CLAUDE_PLUGIN_ROOT}/scripts/handoff-mark.mjs" --state .devcycle/state.md --ready --action <clear|fresh|continue> --completed '<stage>' [--rule table]`,
 with `--action` from the boundary's context action below (`started` and `stopped` are the driver
-paths `references/drive.md` owns; `/devcycle:stop` uses `continue`, since a person is present) and, at a wave → wave boundary, `--completed 'wave <n> of <m>'`. It rewrites the state file's `handoff:` row, whose meaning
+paths `references/drive.md` owns; `/devcycle:stop` uses `continue`, since a person is present) and, at a wave → wave boundary, `--completed 'wave <n> of <m>'`, and `--rule table` when the boundary's row is fixed rather than a `Reset rule` row and the ceiling override did not decide the action, so the `session-end` row names the table and not the probe's rule. It rewrites the state file's `handoff:` row, whose meaning
 `references/resume.md` § The state file owns, and prints the notifications the
 `handoffNotification` knob asks for. A `notify: terminal` line is the hooks module's to raise. Send
 a `notify: push <message>` line's message with the PushNotification tool, or, where the session has
@@ -62,8 +62,9 @@ commit-sensor refreshes it on each commit, so no `stage` boundary carries a step
 `Context depth:` is measured, not estimated: at every boundary this file names, run the depth
 probe the stage budget names —
 `node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/delegation.md the-stage-budget`
-prints it — and copy its numbers into the field. A failed probe is written
-`Context depth: unknown (<the probe's one-line reason>)`.
+prints it — and copy its numbers into the field, its `reset:` answer included. At a boundary pass
+`--stage <the next stage>`: the reset being priced is the one into that stage. A failed probe is
+written `Context depth: unknown (<the probe's one-line reason>)`.
 
 At a wave → wave boundary within execution the first field is instead `Wave completed: <n> of
 <m> (stage: execution)`, a session the safety valve ends inside a wave writes
@@ -80,53 +81,49 @@ At the finish stage specifically, the block carries one additional line, directl
 `Artifacts:` — the resolved git policy, in the exact shape `playbooks/finishing-the-cycle.md`
 defines. No other stage's block carries this line.
 
-Pick the context action from this table and recommend it to the user explicitly. The action
-column takes exactly three values — `Continue`, `Clear + /devcycle:continue`, `Fresh session`
-— and the table gives each boundary's default; only the test below may soften one.
+Pick the context action from this table and recommend it to the user explicitly. The block's context
+action takes exactly three values — `Continue`, `Clear + /devcycle:continue`, `Fresh session`. A
+fixed row gives its own; a `Reset rule` row takes the one the reset rule picks, below.
 
 | Boundary | Action | Keep | Drop |
 | --- | --- | --- | --- |
-| scoping → brainstorm | Clear + `/devcycle:continue` | scope path, confirmed constraints, open `<tbd>`s | interview transcript, research output |
-| scoping → diagnosis (bugs) | Clear + `/devcycle:continue` | scope path, reproduction steps | interview transcript |
-| audit → brainstorm (findings selected) | Clear + `/devcycle:continue` | audit path, the selected findings | audit transcript, rejected findings |
-| diagnosis → brainstorm (root cause established) | Clear + `/devcycle:continue` | n/a — clears | n/a — clears |
-| brainstorm → planning (spec approved) | Clear + `/devcycle:continue` | n/a — clears | n/a — clears |
-| planning → execution (plan approved) | Clear + `/devcycle:continue` | n/a — clears | n/a — clears |
-| wave → wave (within execution) | Clear + `/devcycle:continue` | n/a — clears (unattended: the driver's next session is the clear) | n/a — clears |
+| scoping → brainstorm | Reset rule | scope path, confirmed constraints, open `<tbd>`s | interview transcript, research output |
+| scoping → diagnosis (bugs) | Reset rule | scope path, reproduction steps | interview transcript |
+| audit → brainstorm (findings selected) | Reset rule | audit path, the selected findings | audit transcript, rejected findings |
+| diagnosis → brainstorm (root cause established) | Reset rule | n/a — clears | n/a — clears |
+| brainstorm → planning (spec approved) | Reset rule | n/a — clears | n/a — clears |
+| planning → execution (plan approved) | Reset rule | n/a — clears | n/a — clears |
+| wave → wave (within execution) | Reset rule | n/a — clears (unattended: the driver's next session is the clear, never the rule's) | n/a — clears |
 | execution → branch-review | Clear + `/devcycle:continue` | n/a — clears | n/a — clears |
 | branch-review → on-device | Fresh session | n/a — clears | n/a — clears |
-| branch-review → finish (no rendered surface) | Clear + `/devcycle:continue` | n/a — clears | n/a — clears |
-| fast-path → finish | Clear + `/devcycle:continue` | branch, what changed | the implementation conversation |
-| sweep → finish | Clear + `/devcycle:continue` | branch, sweep report path | per-file sweep output |
-| on-device → finish | Clear + `/devcycle:continue` | n/a — clears | n/a — clears |
+| branch-review → finish (no rendered surface) | Reset rule | n/a — clears | n/a — clears |
+| fast-path → finish | Reset rule | branch, what changed | the implementation conversation |
+| sweep → finish | Reset rule | branch, sweep report path | per-file sweep output |
+| on-device → finish | Reset rule | n/a — clears | n/a — clears |
 | on-device → on-device (Fix) | Fresh session | n/a — clears | n/a — clears |
-| finish → on-device (the finish guard returns the cycle) | Clear + `/devcycle:continue` | n/a — clears | n/a — clears |
+| finish → on-device (the finish guard returns the cycle) | Reset rule | n/a — clears | n/a — clears |
 | receiving-review → (end), in-cycle | Continue | — | — |
-| receiving-review → brainstorm (reopen recommended) | Clear + `/devcycle:continue` | `.devcycle/reopen-request.md` | the triage and reply conversation |
+| receiving-review → brainstorm (reopen recommended) | Reset rule | `.devcycle/reopen-request.md` | the triage and reply conversation |
 | finish → (end) | Continue | — | — |
 
 `execution → branch-review` resets rather than carries: the clear is bias control, per
-`playbooks/reviewing-code.md` § Fresh context.
+`playbooks/reviewing-code.md` § Fresh context. That row, the two `Fresh session` rows and the two
+`Continue` rows are fixed: the reset rule never decides them.
 
-**When `Continue` is permitted instead.** At `scoping → brainstorm`, `scoping → diagnosis`,
-`audit → brainstorm`, `fast-path → finish`, and `sweep → finish` — and nowhere else — the
-action softens to `Continue` when all three hold:
-
-- the stage that just ended stayed under the stage budget
-  `node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/delegation.md the-stage-budget`
-  prints; and
-- it dispatched no implementer, task-reviewer, or sweep — a research dispatch does not count,
-  because it returns a map on the fast tier and barely moves the coordinator's depth; and
-- the next stage's inputs are all on disk.
-
-Any doubt resolves to the table's default. A light scoping interview may flow into brainstorm;
-a heavy one stops.
+**What a `Reset rule` row does.** The depth probe's `reset:` answer, priced for the next stage
+(`scripts/reset-rule.mjs` owns the rule), picks the row's action: `Continue` when it answers
+`continue` (carrying this context has cost less than a reset into that stage), and
+`Clear + /devcycle:continue` on any other answer — `reset`, `reset-at-boundary` (the cost could
+not be computed and the fallback bands of `scripts/depth-bands.mjs` say stop), or `unknown`. A
+fallback answer says it is one; it is never free to stay. When a `Reset rule` row continues and
+its Keep and Drop read `n/a — clears`, the hint keeps the paths the state file records and drops
+this stage's working transcript.
 
 ## Await the context action — never run past a recommended compact or clear
 
 Emitting the handoff block is NOT permission to continue. **Only a `Continue` action lets the
 pipeline proceed past that boundary in the same turn**, and `Continue` is only ever reached
-through the table above or its test. For `Clear + /devcycle:continue` and `Fresh session`,
+through the table above and the reset rule. For `Clear + /devcycle:continue` and `Fresh session`,
 STOP after the block and wait: the user must run `/clear` (or explicitly tell you to continue
 anyway) before **any work past that boundary** begins — the next stage, or the next wave
 within execution. Every boundary the table names is a boundary in this sense: finishing wave 1
@@ -149,7 +146,7 @@ the next stage's first work.
 
 The gate is unconditional for the agent and overridable only by the user. The orchestrator may
 not decide on its own judgment that this particular boundary is cheap enough to run through —
-that judgment is what the table and its test already made. How small the plan is, how few waves
+that judgment is what the table and the reset rule already made. How small the plan is, how few waves
 are left, and how urgent the run feels are not exceptions; they are the reasons the gate is
 written down rather than left to judgment. `/clear` ends the session by design; state the
 `/devcycle:continue` resume path in the same message you halt on.
@@ -163,8 +160,10 @@ driven session meets every other gate by stopping through `scripts/drive-signal.
 never opts a cycle in, never answers a gate, and never starts a driver outside the start path
 `references/drive.md` holds.
 
-**The hard-stop band overrides the table.** When the probe reports `hard-stop`, the boundary's
-context action is `Clear + /devcycle:continue` regardless of what the table's row says —
-including the rows that read `Continue`. The gate above then carries the enforcement
-unchanged: no new work begins in this session. At `over-budget` the table's action stands and
-the stage budget's own two consequences apply.
+## The ceiling overrides the table
+
+When the probe answers `reset` by the `ceiling` rule, or by
+the `fallback` rule, the boundary's context action is `Clear + /devcycle:continue` whatever its
+row says, the fixed `Continue` rows included. § Await the context action's gate then carries the
+enforcement unchanged: no new work begins in this session. The stage counters only ever delegate
+(`references/delegation.md` § The stage budget); they never stop a session.

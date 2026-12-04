@@ -1,16 +1,18 @@
 # Running execution unattended
 
-devcycle normally stops after every wave of the execution stage and waits for you to run `/clear`
-and `/devcycle:continue`. Unattended execution hands those wave-to-wave stops — and nothing else —
-to a driver, `scripts/drive-execution.mjs`: it gives each wave the same fresh session a manual
-clear would, and it stops at the first thing that needs you. The decision behind it is recorded in
+Walking the waves yourself, a wave boundary stops for `/clear` and `/devcycle:continue` when the
+reset rule ([`scripts/reset-rule.mjs`](../../../scripts/reset-rule.mjs)) says so, and otherwise goes
+on in the same session. Unattended execution hands the wave-to-wave boundaries — and nothing else —
+to a driver, `scripts/drive-execution.mjs`: it gives every wave the fresh session a manual clear
+would, whatever the rule would say, and it stops at the first thing that needs you. The decision behind it is recorded in
 [`docs/decisions/`](../../decisions/README.md) (2026-10-13 — Unattended execution: chosen at
 execution start, started by /devcycle:continue).
 
 ## Opting in, at execution start
 
-Planning always ends with `Clear + /devcycle:continue`. When that `/devcycle:continue` resumes at
-`stage: execution`, it asks one question — how execution should run:
+The reset rule decides whether planning ends with `Continue` or `Clear + /devcycle:continue`. Either
+way execution starts through `/devcycle:continue`'s execution resume — your next `/devcycle:continue`,
+or the planning session going straight on into it — and that asks one question, how execution should run:
 
 - **Start unattended** — the session records
   `- drive: auto model=<id> effort=<level|default> opted=<stamp> via=answer` in `.devcycle/state.md`
@@ -124,10 +126,13 @@ attaches or picks up the end.
    (`$CLAUDE_CONFIG_DIR/projects/` when that is set), each request's output counted as no less than
    half the characters it streamed or wrote to its transcript — a subagent's transcript records its
    output count from before the request generated anything.
-4. **The safety valve.** A session whose context reaches the hard-stop band — or whose
-   depth probe loses the session for two task scripts in a row — finishes its in-flight tasks, dispatches nothing new, and ends with the handoff label
+4. **The safety valve.** A session whose task scripts report a `reset` by the reset rule's `ceiling`
+   rule, or by its `fallback` rule (the cost could not be computed and the fallback depth bands say
+   stop now) — or whose depth probe loses the session for two task scripts in a row — finishes its
+   in-flight tasks, dispatches nothing new, and ends with the handoff label
    `Session ended mid-wave: <k> of <n> tasks done (stage: execution)`; the driver starts the next
-   session and the wave resumes where it stopped.
+   session and the wave resumes where it stopped. A `reset` by the `cost` rule, or
+   `reset-at-boundary`, lets the wave finish first.
 5. **One result per run.** Holding the lock, the driver writes `.devcycle/drive-result.json` as a
    crash (`crashed`) when the run starts and again once it makes progress, and replaces it before it
    releases the lock with its exit code, the outcome (`complete`, `left-execution`, `failed`,

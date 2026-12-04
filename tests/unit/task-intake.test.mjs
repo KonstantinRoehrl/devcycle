@@ -1,11 +1,12 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { spawnSync } from "node:child_process";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
-import { commitAll, makeRepo, writeInto } from "./helpers.mjs";
+import { commitAll, makeRepo, PLUGIN_DIR, spacedPluginCopy, writeInto } from "./helpers.mjs";
 import { acquireDriveLock, driveTokenHash, releaseDriveLock } from "../../scripts/drive-lock.mjs";
+import { RESET_CAP, RESET_OUTCOME } from "../../scripts/task-ledger.mjs";
 
 const SCRIPT = new URL("../../scripts/task-intake.mjs", import.meta.url).pathname;
 const RUN = "0123456789abcdef";
@@ -31,11 +32,11 @@ const report = (deviations = "none") =>
   "- Before: .devcycle/evidence/5-before.txt (exit 1)\n- After: .devcycle/evidence/5-after.txt (exit 0)\n" +
   `- Deviations: ${deviations}\n`;
 
-function intake({ repo, runsDir }, extra = [], status = "complete", extraEnv = {}) {
+function intake({ repo, runsDir }, extra = [], status = "complete", extraEnv = {}, script = SCRIPT) {
   const env = { ...process.env, DEVCYCLE_RUNS_DIR: runsDir, CLAUDE_DOCTOR_PROJECTS: makeTempDir("task-intake-projects-") };
   delete env.CLAUDE_CODE_SESSION_ID;
   Object.assign(env, extraEnv);
-  const r = spawnSync(process.execPath, [SCRIPT, "--run", RUN, "--task", "5", "--report", ".devcycle/reports/5.md",
+  const r = spawnSync(process.execPath, [script, "--run", RUN, "--task", "5", "--report", ".devcycle/reports/5.md",
     "--status", status, "--agent-type", "devcycle:implementer", "--model", "claude-sonnet-5-5", "--model-source", "explicit",
     ...extra], { cwd: repo, encoding: "utf8", env });
   assert.notEqual(r.stdout, "", `no JSON object on stdout — stderr: ${r.stderr}`);
@@ -148,7 +149,7 @@ test("usage and environment errors", () => {
   const f = fixture();
   const bad = intake(f, [], "done");
   assert.equal(bad.status, 2);
-  assert.match(bad.out.error, /--status must be complete or blocked/);
+  assert.match(bad.out.error, /--status must be complete, blocked or reset/);
   const noDispatch = fixture();
   writeInto(noDispatch.repo, ".devcycle/ledger.md", PREAMBLE);
   const env = intake(noDispatch);
@@ -223,7 +224,7 @@ test("--compose-review writes the reviewer brief and dispatches the task's next 
       "invisible to diff, then `git diff -U10 HEAD -- <the files above>`. Other tasks may be in flight in this working " +
       "tree; judge only these files.",
     "",
-    `Write your verdict block to \`${findingsAbs}\` in the shape \`"$(devcycle-root)/references/evidence.md"\` ` +
+    `Write your verdict block to \`${findingsAbs}\` in the shape \`"${PLUGIN_DIR}/references/evidence.md"\` ` +
       "§ Reviewer verdicts defines. The file is required: an unwritten one, or one with no verdict line that shape admits, " +
       `costs this round a re-dispatch. Run \`ls -la ${findingsAbs}\` before you return, and return only the task-reviewer envelope.`,
     "",
@@ -491,4 +492,56 @@ test("a driven reviewer's ceiling is the drive row's model, whatever --orchestra
   assert.equal(r.status, 0, r.stderr);
   assert.deepEqual(routed(r), ["claude-opus-5-5", "opus", "model session:claude-opus-5-5 (auto: escalated on lines=401)"]);
   assert.match(ledgerTail(f), / event=review-round outcome=model session:claude-opus-5-5 \(auto: escalated on lines=401\) ref=/);
+});
+
+test("under a plugin root containing a space, the reviewer brief names the verdict shape by that root, quoted", () => {
+  const plugin = spacedPluginCopy();
+  const f = planned();
+  const r = intake(f, ["--compose-review"], "complete", {}, join(plugin, "scripts/task-intake.mjs"));
+  assert.equal(r.status, 0, r.stderr);
+  assert.ok(readFileSync(join(f.repo, r.out.reviewBriefPath), "utf8").includes(`\`"${plugin}/references/evidence.md"\``));
+});
+
+const resetDispatchedLine = (retry, round = 0) =>
+  `- [${STARTED}] task=5 event=dispatched outcome=${RESET_OUTCOME} implementer retry ${retry} ref=.devcycle/briefs/5-implementer.md key=5/dispatched/${round}/${retry}\n`;
+const CONTINUATION = ".devcycle/briefs/5-implementer-continuation.md";
+
+test("status: reset re-attempts with the continuation file the brief names, writes no dispatch row, and the third in a round is a user decision", () => {
+  const f = fixture();
+  writeInto(f.repo, ".devcycle/briefs/5-implementer.md", `# Brief\nContinuation file: ${CONTINUATION}\n`);
+  writeInto(f.repo, CONTINUATION, "## Done\n- step 1\n## Left\n- step 2\n");
+  const first = intake(f, [], RESET_OUTCOME);
+  assert.deepEqual([first.out.action, first.out.continuationPath], ["reattempt-reset", CONTINUATION]);
+  assert.ok(ledgerTail(f).endsWith(` event=report-received outcome=${RESET_OUTCOME} 1 of ${RESET_CAP} ref=${CONTINUATION} key=5/report-received/0/0`), ledgerTail(f));
+  assert.deepEqual(rows(f), [], "a reset report writes no dispatch row");
+  for (let retry = 1; retry <= RESET_CAP; retry++) appendFileSync(join(f.repo, ".devcycle/ledger.md"), resetDispatchedLine(retry));
+  const capped = intake(f, [], RESET_OUTCOME);
+  assert.deepEqual([capped.out.action, capped.out.reason], ["needs-user", `reset cap: ${RESET_CAP + 1} resets in round 0`]);
+  assert.ok(ledgerTail(f).includes(` outcome=${RESET_OUTCOME} ${RESET_CAP + 1} of ${RESET_CAP} `), ledgerTail(f));
+});
+
+test("a reset report whose brief names no continuation file, or names one that is missing, is a user decision recorded as blocked", () => {
+  const unnamed = fixture();
+  writeInto(unnamed.repo, ".devcycle/briefs/5-implementer.md", "# Brief\n");
+  assert.deepEqual([intake(unnamed, [], RESET_OUTCOME).out.reason], ["reset report without its continuation file none"]);
+  const missing = fixture();
+  writeInto(missing.repo, ".devcycle/briefs/5-implementer.md", `# Brief\nContinuation file: ${CONTINUATION}\n`);
+  const r = intake(missing, [], RESET_OUTCOME);
+  assert.deepEqual([r.out.action, r.out.reason], ["needs-user", `reset report without its continuation file ${CONTINUATION}`]);
+  assert.match(ledgerTail(missing), / event=report-received outcome=blocked reset without its continuation file ref=none /);
+});
+
+test("a continuation file written before the dispatch started is no proof of its reset, whether or not the start record survived", () => {
+  for (const record of [true, false]) {
+    const f = fixture();
+    if (!record) rmSync(join(f.repo, ".devcycle/dispatch/5-implementer-0-0.json"));
+    writeInto(f.repo, ".devcycle/briefs/5-implementer.md", `# Brief\nContinuation file: ${CONTINUATION}\n`);
+    writeInto(f.repo, CONTINUATION, "## Done\n- an earlier agent's step\n");
+    const before = new Date(Date.parse(STARTED) - 60_000);
+    utimesSync(join(f.repo, CONTINUATION), before, before);
+    const r = intake(f, [], RESET_OUTCOME);
+    assert.deepEqual([r.out.action, r.out.reason],
+      ["needs-user", `reset report without its continuation file ${CONTINUATION}: the one there predates this dispatch`], `record ${record}`);
+    assert.match(ledgerTail(f), / event=report-received outcome=blocked reset without its continuation file ref=none /);
+  }
 });

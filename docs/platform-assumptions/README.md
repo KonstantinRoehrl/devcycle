@@ -23,8 +23,8 @@ Anthropic Engineering, "Harness design for long-running application development"
 
 ### A-1 — Context reset at stage boundaries
 
-- Assumption: a model's long context costs more and degrades past a measured depth, so each stage starts fresh from files. devcycle's reason is measured cost and depth (decision 2026-07-31), a different assumption from the source post's context anxiety, so a model that fixes anxiety does not by itself retire the mechanism; the post names context resets as one of its own examples.
-- Why it exists: [docs/decisions/README.md](../decisions/README.md) 2026-07-31 — the context reset becomes binding at every boundary, and the stage budget is counted rather than estimated
+- Assumption: a model's long context costs more and degrades past a measured depth, so a session starts fresh from files once carrying its context has cost as much as a reset, and never continues past a ceiling. devcycle's reason is measured cost and depth (decisions 2026-07-31 and 2026-12-03), a different assumption from the source post's context anxiety, so a model that fixes anxiety does not by itself retire the mechanism; the post names context resets as one of its own examples.
+- Why it exists: [docs/decisions/README.md](../decisions/README.md) 2026-07-31 — the context reset becomes binding at every boundary, and the stage budget is counted rather than estimated; its every-boundary default is superseded by 2026-12-03 — cost-based reset replaces the fixed 15/20 bands where cost is known (#531, #487)
 - Doc URL: https://code.claude.com/docs/en/context-window.md
 - Verified: verified against Claude Code 2.1.333 on 2026-12-01
 - Overlap: auto-compaction, which replaces the conversation with a summary when the window fills (https://code.claude.com/docs/en/model-config.md, "Set the auto-compact window")

@@ -81,7 +81,7 @@ discard them.
 ## Evidence files and report
 
 Write every capture with
-`node "$(devcycle-root)/scripts/capture-evidence.mjs" --task <task-id> --phase before|after|red`
+`node "${CLAUDE_PLUGIN_ROOT}/scripts/capture-evidence.mjs" --task <task-id> --phase before|after|red`
 (`red` takes `--cmd "<the failing subset>"`) and copy the report lines it
 prints; never a hand-written redirect. Never hand-edit, trim, or
 reconstruct those files; they hold what the command actually printed.
@@ -99,10 +99,14 @@ Report in the shape `references/evidence.md` pins, with `<N>` taken from
 the brief's `**Evidence tail:** <N>` line. If the brief has no such line,
 tail 20 lines and flag the missing line under Deviations.
 
-Before you return, run `node "$(devcycle-root)/scripts/authored-claims-check.mjs" <report>`
-and `node "$(devcycle-root)/scripts/evidence-completeness-check.mjs" <report> --task <task-id>`,
+Before you return, run `node "${CLAUDE_PLUGIN_ROOT}/scripts/authored-claims-check.mjs" <report>`
+and `node "${CLAUDE_PLUGIN_ROOT}/scripts/evidence-completeness-check.mjs" <report> --task <task-id>`,
 fix every finding they print, and run them again until both exit 0. Intake
 runs both again as the backstop.
+
+A devcycle budget note telling you to hand over to a fresh agent: write the file your brief's `Continuation file:` line names,
+then your report, and return `status: reset` (`${CLAUDE_PLUGIN_ROOT}/references/delegation.md` § Return envelopes). A reset
+hand-back skips both checks.
 
 Report per `${CLAUDE_PLUGIN_ROOT}/references/output.md`. Within that, write
 findings and deviations symptom first — what broke or what's missing before

@@ -97,8 +97,8 @@ user names as `--planningStrategy`, **Reduce scope** re-runs it on the cut the u
 `node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/delegated-planning.md the-context-pack` prints.
 Run `node "${CLAUDE_PLUGIN_ROOT}/scripts/depth-probe.mjs"` under `checkpointed` after each `plan-group-<k>`, `<m>`
 being the table's `metrics.waves`, and under `inline` after each `plan-draft-<n>` until it has checkpointed once;
-that checkpoint logs the tasks written so far as `plan-group-1`, so it is group `1` of `2`. At `over-budget` or
-`hard-stop`, log `plan-checkpoint-<k>`, run
+that checkpoint logs the tasks written so far as `plan-group-1`, so it is group `1` of `2`.
+When its `reset:` answer is `reset` or `reset-at-boundary`, log `plan-checkpoint-<k>`, run
 `node "${CLAUDE_PLUGIN_ROOT}/scripts/handoff-mark.mjs" --state .devcycle/state.md --ready --action clear --completed 'planning group <k> of <m>'`,
 and emit a handoff block per `${CLAUDE_PLUGIN_ROOT}/references/handoff.md` whose first field is
 `Session ended mid-planning: group <k> of <m>`, with the context action `Clear + /devcycle:continue`; `stage:`
@@ -197,9 +197,17 @@ a NO-GO, where no Dispatch Map exists). Then, before the handoff's `handoff-mark
 (the `drafting-plan` row's `strategy`: `status-quo`'s per-task drafters record as `delegated`), which appends one `plan-stats` row and prints, as its second line, the `planning:` line the block carries verbatim; skip it after
 a NO-GO or with `spec: none`, and report a non-zero exit without stopping on it. Then emit this
 stage's handoff block per `${CLAUDE_PLUGIN_ROOT}/references/handoff.md`, with
-`Stage completed: planning` and the plan path (or the NO-GO report) as its artifact. The plan carries
-everything execution needs, so the context action is `Clear + /devcycle:continue`. How the waves
-run — walked or unattended — is settled at execution start, never here (`references/drive.md`).
+`Stage completed: planning` and the plan path (or the NO-GO report) as its artifact. The context
+action is the reset rule's action for the `planning → execution (plan approved)` row of
+`${CLAUDE_PLUGIN_ROOT}/references/handoff.md`. How the waves run — walked or unattended — is
+settled at execution start, never by planning (`references/drive.md`). So when this session goes on
+past this boundary, on a `Continue` or the user's word, read
+`${CLAUDE_PLUGIN_ROOT}/commands/continue.md` and enter execution through its § Execution resume,
+never by opening the stage's playbook. Run no `handoff-mark.mjs --pending` before `wave-setup.mjs`,
+which would then ask about this handoff as unfinished; § Resume makes that mark. `wave-setup.mjs`'s
+`--knobs` takes the `knobs:` line this session's entry command printed: don't rerun the resolver from
+a file opened with Read, which renders no knob values (`references/config.md` § Knob channel). And
+append no session row: this session's is already on the run record.
 
 Committing the saved plan is gated the way the spec's commit is: read
 `docTrackingPolicy` from the `knobs:` line and check it against

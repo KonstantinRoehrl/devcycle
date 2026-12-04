@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, mkdirSync, readdirSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { spawnSync } from "node:child_process";
 import { roleOf, roundOf, costDelta, namesModel, depthClass } from "../../hooks/dispatch-sensor.mjs";
 import { recordAgentWindow } from "../../hooks/lib/agent-windows.mjs";
@@ -89,13 +90,14 @@ test("depth is classed against the model's window: warn from the over-budget fra
   assert.deepEqual(rows(breach.repo, breach.runsDir).filter((o) => o.kind === "event").map((o) => [o.event, o.stage]), [["depth-breach", "planning"]]);
 });
 
-// The row's id loses the characters outside the schema's charset, `@` among them, so the window must come from the id as the transcript has it.
-test("a Vertex-dated id resolves the window the limiter resolves, and the row's own window re-derives its class", () => {
+test("a Vertex-dated id reaches both rows intact, resolves the window the limiter resolves, and the row's own window re-derives its class", () => {
   const fx = fixture({ depth: breachAt, model: "claude-haiku-4-5@20251001" });
   callHook(fx);
   const row = depthRow(fx);
   assert.deepEqual([row.depth, row.window, row.windowSource], ["breach", HAIKU_WINDOW, "pricing"]);
   assert.equal(depthClass(row.tokens, row.window), row.depth);
+  assert.deepEqual(rows(fx.repo, fx.runsDir).filter((o) => o.kind !== "event").map((o) => [o.kind, o.model]),
+    [["agent-depth", "claude-haiku-4-5@20251001"], ["agent-cost", "claude-haiku-4-5@20251001"]]);
   assert.match(row.model, new RegExp(ROW_SCHEMA.model.pattern));
   const older = fixture({ depth: 1000, model: "claude-sonnet-4-5@20250929" });
   callHook(older);
@@ -379,6 +381,8 @@ test("Stop: the driver's own session is held while a dispatch works, with the fo
   const out = JSON.parse(r.stdout);
   assert.equal(out.decision, "block");
   assert.match(out.reason, /task 5 implementer in flight.*dispatch-health\.mjs" --record --wait 590000.*Bash tool's `timeout: 600000`/);
+  const plugin = fileURLToPath(new URL("../..", import.meta.url)).replace(/[\\/]$/, "");
+  assert.ok(out.reason.includes(`\`node "${plugin}/scripts/dispatch-health.mjs" --record`), out.reason);
 });
 
 test("Stop: a walked session, a wrong token or no lock is never held", () => {

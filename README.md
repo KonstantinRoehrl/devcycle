@@ -153,9 +153,12 @@ survives `/clear`, compaction, and new sessions — resume any time with `/devcy
 How the stages hand off and how the state file is verified against the live checkout is covered in
 [`docs/pipeline/`](docs/pipeline/README.md).
 
-The pipeline pauses between stages by design: it stops at most stage boundaries and asks you to
-run `/clear` and then `/devcycle:continue`, so a cycle plays out as several short sessions
-rather than one long one.
+Some stage boundaries stop the pipeline and ask you to clear: run `/clear` and then
+`/devcycle:continue`, or open a fresh session where it asks for one. A few boundaries are fixed;
+outside those, a boundary stops for a clear only when the reset rule — which weighs the cost of
+carrying the session on against the cost of starting fresh — says so, and otherwise the same
+session carries on. [`references/handoff.md`](references/handoff.md) holds the table of
+boundaries.
 
 Execution can also walk its waves without you: when `/devcycle:continue` resumes at execution it
 asks whether to run them unattended, unless the `executionMode` setting already says (`unattended`
@@ -193,13 +196,12 @@ run at once. The full configuration surface is in
   `claude --plugin-dir`? That load never sees configured values —
   [`docs/platform-notes.md`](docs/platform-notes.md) § (h).
 - **A command fails on a path that starts with `/scripts/`** — a plugin script was named
-  with `${CLAUDE_PLUGIN_ROOT}` in text that reached a shell, where that token is empty: it is
-  substituted when a playbook is rendered into a prompt, not by the shell. devcycle names plugin
-  scripts `"$(devcycle-root)/scripts/<name>.mjs"` instead, quotes included — `bin/devcycle-root`
-  prints the installed plugin root, and Claude Code puts `<plugin>/bin` on PATH, so it resolves from
-  any shell, a dispatched subagent's included. The quotes are load-bearing: command substitution is
-  word-split, so an unquoted form tears a plugin root containing a space and fails as a
-  module-not-found on the truncated path.
+  with `${CLAUDE_PLUGIN_ROOT}` in text that reached a shell, where that token is empty: Claude Code
+  substitutes it into the plugin's command and agent content, and no shell has it. A dispatch brief
+  is a file nothing substitutes into, so it names a plugin script as
+  `"{{devcycle-root}}/scripts/<name>.mjs"`, quotes included, and `scripts/task-dispatch.mjs`
+  replaces the placeholder with the installed plugin root when it saves the brief. The quotes are
+  load-bearing: a plugin root containing a space is otherwise word-split.
 - **Updated devcycle mid-cycle?** `/devcycle:continue` handles it. If the update changed how a cycle's files are written, it migrates them, keeps the originals in `.devcycle/format-backup-*`, and tells you what changed. If your files are newer than the installed plugin, it stops and tells you to update. An unattended run stops at its next session and tells you to restart Claude Code.
 - **Source edits don't show up after reinstalling** — the plugin cache is keyed by
   version, and reinstalling the same version does not refresh it. Bump the version or
@@ -246,7 +248,7 @@ plugin ships. Start there.
   finishes (`scripts/plan-resume.mjs`); the figure is labelled uncalibrated until a benchmark pass calibrates it
   ([`docs/playbooks/planning-waves/README.md`](docs/playbooks/planning-waves/README.md) § Projected cost, the
   budget and resume).
-  The depth gate runs `scripts/depth-probe.mjs`, which
+  The depth gate runs `scripts/depth-probe.mjs`, which asks `scripts/reset-rule.mjs` whether carrying the session now costs more than a reset, and
   measures one transcript without loading doctor. Every `/devcycle:doctor` cost-analysis reply
   carries a per-version and per-stage overview, rendered by `scripts/doctor-overview.mjs` from
   the same tables as the full report. A step that needs one section of a shared reference loads

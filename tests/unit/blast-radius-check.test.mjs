@@ -275,12 +275,12 @@ test("a pair-form override whose test token is not a path is malformed, not a si
 // directory is as valid there as in a Files block -- it was accepted before the Files-block
 // grammar learned to tell prose from paths, and must stay so.
 test("an override naming an unticked extensionless file is accepted, not malformed", () => {
-  const plan = planChanging("bin/devcycle-root", {
-    override: "- Blast-radius override: bin/devcycle-root — no referencers matter",
+  const plan = planChanging("bin/run-app", {
+    override: "- Blast-radius override: bin/run-app — no referencers matter",
   });
   const repo = makeRepo({
-    "bin/devcycle-root": "#!/bin/sh\n",
-    "tests/unit/thing.test.mjs": '"../bin/devcycle-root"',
+    "bin/run-app": "#!/bin/sh\n",
+    "tests/unit/thing.test.mjs": '"../bin/run-app"',
   });
   const { code, out } = run(plan, repo);
   assert.equal(code, 0, out);

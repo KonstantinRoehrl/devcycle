@@ -1058,27 +1058,22 @@ test("cli: --depth prints one line and exits 0", () => {
   const { root, cwd } = depthFixture("sess-5555", [
     turnWithUsage("claude-opus-5", usage(0, 0, 152_340, 10)),
   ]);
-  const out = run(["--depth"], { CLAUDE_CODE_SESSION_ID: "sess-5555", CLAUDE_DOCTOR_PROJECTS: root }, cwd);
+  const out = run(["--depth"], { CLAUDE_CODE_SESSION_ID: "sess-5555", CLAUDE_DOCTOR_PROJECTS: root, DEVCYCLE_RUNS_DIR: makeTempDir("doctor-depth-runs-") }, cwd);
   assert.equal(out.status, 0, out.stderr);
-  assert.equal(
-    out.stdout.trim(),
-    "depth: 152340 tokens (15.2% of 1000000, model claude-opus-5) — band: over-budget",
-  );
+  assert.match(out.stdout.trim(),
+    /^depth: 152340 tokens \(15\.2% of 1000000, model claude-opus-5\) — band: over-budget — reset: continue \(rule cost, carried \$\d+\.\d\d of \$\d+\.\d\d fallback\)$/);
 });
 
 test("cli: --depth --json emits the machine shape", () => {
   const { root, cwd } = depthFixture("sess-6666", [
     turnWithUsage("claude-opus-5", usage(0, 0, 152_340, 10)),
   ]);
-  const out = run(["--depth", "--json"], { CLAUDE_CODE_SESSION_ID: "sess-6666", CLAUDE_DOCTOR_PROJECTS: root }, cwd);
+  const out = run(["--depth", "--json"], { CLAUDE_CODE_SESSION_ID: "sess-6666", CLAUDE_DOCTOR_PROJECTS: root, DEVCYCLE_RUNS_DIR: makeTempDir("doctor-depth-runs-") }, cwd);
   assert.equal(out.status, 0, out.stderr);
-  assert.deepEqual(JSON.parse(out.stdout), {
-    depth: 152340,
-    model: "claude-opus-5",
-    window: 1000000,
-    fraction: 0.15234,
-    band: "over-budget",
-  });
+  const r = JSON.parse(out.stdout);
+  assert.deepEqual([r.depth, r.model, r.window, r.fraction, r.band, r.compacted], [152340, "claude-opus-5", 1000000, 0.15234, "over-budget", false]);
+  assert.deepEqual([r.reset.action, r.reset.rule, r.reset.resetCostSource], ["continue", "cost", "fallback"]);
+  assert.equal(r.depths, undefined);
 });
 
 test("cli: --depth failure exits non-zero with a one-line reason on stderr", () => {
@@ -2921,7 +2916,7 @@ test("resolveDepth: the last usage record wins and a torn trailing line is skipp
 test("cli: --depth names the family a provisional window was assumed from", () => {
   const { root, cwd } = depthFixture("sess-5569", [turnWithUsage("claude-opus-5-6", usage(100, 200, 300, 5))]);
   const out = spawnSync(process.execPath, [SCRIPT, "--depth"], {
-    cwd, encoding: "utf8", env: { ...process.env, CLAUDE_CODE_SESSION_ID: "sess-5569", CLAUDE_DOCTOR_PROJECTS: root },
+    cwd, encoding: "utf8", env: { ...process.env, CLAUDE_CODE_SESSION_ID: "sess-5569", CLAUDE_DOCTOR_PROJECTS: root, DEVCYCLE_RUNS_DIR: makeTempDir("doctor-depth-runs-") },
   });
   assert.equal(out.status, 0, out.stderr);
   assert.match(out.stdout, /window assumed from claude-opus-5-5/);
@@ -3328,7 +3323,7 @@ test("cli: --depth and --drift print neither the Overview nor the Trend summary"
   }
   const { root, cwd: depthCwd } = depthFixture("sess-7777", [turnWithUsage("claude-opus-5", usage(0, 0, 152_340, 10))]);
   try {
-    const res = run(["--depth"], { CLAUDE_CODE_SESSION_ID: "sess-7777", CLAUDE_DOCTOR_PROJECTS: root }, depthCwd);
+    const res = run(["--depth"], { CLAUDE_CODE_SESSION_ID: "sess-7777", CLAUDE_DOCTOR_PROJECTS: root, DEVCYCLE_RUNS_DIR: makeTempDir("doctor-depth-runs-") }, depthCwd);
     assert.equal(res.status, 0, res.stderr);
     assert.match(res.stdout, /^depth: 152340 tokens/);
     assert.doesNotMatch(res.stdout, /## Overview|## Trend summary/);

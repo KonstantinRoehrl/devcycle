@@ -29,7 +29,7 @@ export const isTestPath = (path) =>
 // file -- so the period always comes off: "CHANGELOG.md." kept it, and matchLessons (exact string
 // or glob) then withheld every lesson recorded against CHANGELOG.md.
 // `declared` marks a token the author named on purpose, where a `/` alone makes a path
-// (`bin/devcycle-root`, `commands/`): extractFiles passes it for a token right after its
+// (`bin/run-app`, `commands/`): extractFiles passes it for a token right after its
 // Create/Modify/Test label, and a caller that passes nothing -- blast-radius-check reading an
 // override -- is naming a file deliberately too. Anywhere else a `/` is as often prose
 // (`step/row`, `Keep/Drop`, `#!/usr/bin/env`), so extractFiles passes `declared: false` and an

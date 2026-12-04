@@ -29,8 +29,10 @@ On `resolved` it also decides where the cycle goes next. It skips on-device only
 signals agree: execution recorded no checklist, and the rendered-surface trace
 [`references/checklist.md`](../../../references/checklist.md) owns finds nothing that renders in
 the branch's diff. It then records on-device as skipped, moves the state file to finish, and
-hands off through one `Clear + /devcycle:continue` boundary with the skip and its reason in the
-carry-overs. A trace that finds a rendered surface, or any doubt, goes to on-device as before.
+hands off through one boundary with the skip and its reason in the carry-overs; the reset rule picks
+its context action, `Continue` or `Clear + /devcycle:continue`
+([`references/handoff.md`](../../../references/handoff.md)). A trace that finds a rendered surface,
+or any doubt, goes to on-device as before.
 
 ## How it fits
 - Up: [the pipeline](../../pipeline/README.md) — where branch review sits, between execution and
@@ -55,7 +57,7 @@ flowchart TD
     FIX --> RN("Round N — re-run the same engine over just the fix diff, plus the findings it raised"):::stage
     RN --> BLOCKING
     RESOLVED --> APPLIES{"checklist: none and nothing renders?"}:::stage
-    APPLIES -->|"yes — on-device skipped"| FINISH(["finish, after one clear"]):::tool
+    APPLIES -->|"yes — on-device skipped"| FINISH(["finish, after one boundary: continue or clear"]):::tool
     APPLIES -->|"no, or any doubt"| ONDEV(["on-device verification"]):::tool
 
     classDef stage fill:#EEEDFE,stroke:#534AB7,color:#3C3489;

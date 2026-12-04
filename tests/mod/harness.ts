@@ -4,7 +4,9 @@
 // state file (`state: null`) is one `fs.stat` rejects, as the engine's does. The state file lives at
 // /repo, which by default is also the repo root, the directory holding `.git` (`root: null`: none).
 // `progress` is the text of the driver's progress file beside it (absent unless given), `progressMtime`
-// its mtime.
+// its mtime. `figures` is the text of the reset figures file beside the state file (absent unless given).
+import { FIGURES_FILE } from '../../scripts/reset-rule.mjs';
+
 export const RUN = '00000000000000a1';
 // A 200k window: over budget from 30k, hard stop from 40k.
 export const HAIKU = 'claude-haiku-4-5-20251001';
@@ -15,9 +17,10 @@ export const usage = (depth: number, model = HAIKU) =>
 export type World = {
   base?: string; nested?: string; cwd?: string; state?: string | null; joined?: boolean; mtime?: number;
   statusThrows?: boolean; surfaces?: string[]; hangAppend?: boolean; root?: string | null; notifies?: boolean; notifyDenies?: boolean;
-  progress?: string | null; progressMtime?: number;
+  progress?: string | null; progressMtime?: number; figures?: string | null;
 };
 export const PROGRESS = '/repo/.devcycle/drive-progress.json';
+export const FIGURES = `/repo/${FIGURES_FILE}`;
 export type Run = { argv: string[]; init?: { stdin?: string } };
 export type Seen = {
   runs: Run[]; status: (string | undefined)[]; versionReads: number; exists: string[];
@@ -41,7 +44,13 @@ export function session(on: any, world: World = {}): Seen {
     const root = world.root === undefined ? '/repo' : world.root;
     return { value: (state() !== null && e.path === '/repo/.devcycle/state.md') || (root !== null && e.path === `${root}/.git`) };
   });
-  on('fs.read', (_$: unknown, e: { path: string }) => ({ value: (e.path === PROGRESS ? world.progress : state()) ?? '' }));
+  on('fs.read', (_$: unknown, e: { path: string }) => {
+    if (e.path === FIGURES) {
+      if (world.figures === undefined || world.figures === null) throw new Error('ENOENT: no such file or directory');
+      return { value: world.figures };
+    }
+    return { value: (e.path === PROGRESS ? world.progress : state()) ?? '' };
+  });
   on('fs.stat', (_$: unknown, e: { path: string }) => {
     const progress = e.path === PROGRESS;
     const text = progress ? (world.progress ?? null) : state();
@@ -86,7 +95,7 @@ export async function startNotifying($: any, seen: Seen, name: string): Promise<
 export type Engine = {
   usage?: (index: number, agentId?: string) => ReturnType<typeof usage> | null; toolText?: string; toolError?: boolean;
   listed?: string[]; onTool?: (e: { tool: string; command?: string }) => void;
-  bashStdout?: (command: string) => string | undefined; windows?: Record<string, number>;
+  bashStdout?: (command: string) => string | undefined; windows?: Record<string, number>; compactSkips?: boolean;
 };
 
 // The bottom of every chain: a spawned agent's id is its `description`, so a test names its agents.
@@ -118,6 +127,7 @@ export function engine(on: any, eng: Engine = {}) {
     if (stdout !== undefined) return { result: { stdout, stderr: '' }, text: stdout };
     return eng.toolError ? { isError: true, result: text, text } : { result: { text }, text };
   });
+  on('session.compact', (_$: unknown, e: { messages: unknown[] }) => (eng.compactSkips ? { skip: 'blocked' } : { messages: e.messages }));
   on('session.measure', (_$: unknown, e: { changed: unknown[] }) => ({ changed: e.changed }));
   on('session.end', (_$: unknown, e: { sessionId: string }) => ({ sessionId: e.sessionId }));
   on('session.start', (_$: unknown, e: { cwd: string }) => ({ cwd: e.cwd }));
@@ -133,6 +143,9 @@ export async function step($: any, agentId?: string, index = 0) {
 }
 export const complete = ($: any, agentId: string, reason = 'answer') =>
   $.turn.complete({ turnId: 't1', answer: '', durationMs: 1, isAborted: reason === 'aborted', reason, agentId });
+// Compacts one loop's transcript, the main conversation's when `agentId` is left undefined.
+export const compact = ($: any, agentId?: string, trigger = 'auto') =>
+  $.session.compact({ trigger, messages: [{ role: 'user', text: 'earlier turns', toolUses: [] }], ...(agentId ? { agentId } : {}) });
 // A main-loop call: also what makes a test wait until the scope a turn.start began resolving is settled.
 export const mainCall = ($: any, file_path = '/repo/README.md') => $.tool.call({ tool: 'Read', file_path });
 // The main-loop Bash call by which /devcycle:cycle and /devcycle:continue join a run. Under

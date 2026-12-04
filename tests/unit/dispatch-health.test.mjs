@@ -5,13 +5,14 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { copyFileSync, mkdirSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { nextReviewRound, parseLedgerLine, taskEntries } from "../../scripts/task-ledger.mjs";
 import {
   DEATH_CAP, DISPATCH_ENDED, HOLD_CAP, HOLD_GRACE_MS, QUIET_MS, UNBOUND_MS, deathRoute, deathsOf, dispatchHealth, endedOutcome, endedRole, formatDispatch, lastMilestone,
   currentDispatchStartMs, holdReason, holdStop, markEnded, markStopped, readTranscript, recordDeath, recordRunning, WAIT_MAX_MS, waitForDispatches,
 } from "../../scripts/dispatch-health.mjs";
-import { makeRepo, writeInto } from "./helpers.mjs";
+import { makeRepo, PLUGIN_DIR, spacedPluginCopy, writeInto } from "./helpers.mjs";
 
 const PREAMBLE = "Plan: `docs/plan.md`\n\n";
 const line = (text) => `- [2026-10-28T08:00:00Z] ${text}\n`;
@@ -323,6 +324,7 @@ test("the hold reason names the await command for a running background capture, 
   const running = [{ id: "b1", type: "shell", status: "running", command: 'node "/x/scripts/capture-evidence.mjs" --task 5 --phase after' }];
   assert.match(holdReason({ task: "5", holds: 1, backgroundTasks: running }),
     /\.devcycle\/reports\/5\.md.*hold 1 of 3.*capture-evidence\.mjs" --await --task 5 --phase after/);
+  assert.ok(holdReason({ task: "5", holds: 1, backgroundTasks: running }).includes(`\`node "${PLUGIN_DIR}/scripts/capture-evidence.mjs" --await`));
   const plain = holdReason({ task: "5", holds: 2, backgroundTasks: [{ ...running[0], status: "completed" }] });
   assert.doesNotMatch(plain, /--await/);
   assert.match(plain, /write the report, or write a report whose status says why/);
@@ -453,4 +455,12 @@ test("a bound dispatch carries its transcript's model, effort and depth; an unbo
   unrelate(w, "a2");
   const [unbound] = health(w, { now: T0 + 60_000 });
   assert.deepEqual([unbound.state, unbound.model, unbound.effort, unbound.tokens], ["unbound", null, null, null]);
+});
+
+test("a hold names its command by this plugin's own root, quoted so a root containing a space stays one word", async () => {
+  const plugin = spacedPluginCopy();
+  const spaced = await import(pathToFileURL(join(plugin, "scripts/dispatch-health.mjs")).href);
+  const backgroundTasks = [{ id: "b1", type: "shell", status: "running", command: 'node "/x/scripts/capture-evidence.mjs" --task 5 --phase after' }];
+  const command = spaced.holdReason({ task: "5", holds: 1, backgroundTasks }).match(/`(node [^`]+)`/)[1];
+  assert.equal(command, `node "${plugin}/scripts/capture-evidence.mjs" --await --task 5 --phase after`);
 });

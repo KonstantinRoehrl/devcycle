@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { spawn } from "node:child_process";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import {
-  ledgerKey, parseLedgerLine, appendLedgerLine, nextRetry, retryCount, latestKeyed, appendRunRecordOnce, depthBandNow,
+  ledgerKey, parseLedgerLine, appendLedgerLine, nextRetry, retryCount, latestKeyed, appendRunRecordOnce, depthReading, resetCount, RESET_CAP, RESET_OUTCOME,
   checkTaskId, ledgerPlan, planDependencyLine, taskFiles, taskGate, UsageError,
   HelpRequest, taskFlags, usageLine, unparseableFindings, isNoVerdict, noVerdictReason, nextReviewRound, MISSING_FINDINGS,
 } from "../../scripts/task-ledger.mjs";
@@ -137,14 +137,39 @@ test("appendRunRecordOnce: stamps ts where the kind requires it, and refuses an 
   });
 });
 
-test("depthBandNow: unknown without a session, the probe's band with one", () => {
+// One assistant record for /work/repo's session sess-1, standing at `depth` tokens.
+function sessionAt(model, depth) {
   const projects = makeTempDir("task-ledger-projects-");
-  assert.equal(depthBandNow({ CLAUDE_DOCTOR_PROJECTS: projects }, "/work/repo"), "unknown");
   mkdirSync(join(projects, "-work-repo"), { recursive: true });
-  const usage = { input_tokens: 10000, cache_creation_input_tokens: 0, cache_read_input_tokens: 150000, output_tokens: 5 };
+  const usage = { input_tokens: 10000, cache_creation_input_tokens: 0, cache_read_input_tokens: depth - 10000, output_tokens: 5 };
   writeFileSync(join(projects, "-work-repo", "sess-1.jsonl"),
-    JSON.stringify({ type: "assistant", timestamp: "2026-10-08T10:00:00Z", message: { model: "claude-opus-5", usage } }) + "\n");
-  assert.equal(depthBandNow({ CLAUDE_CODE_SESSION_ID: "sess-1", CLAUDE_DOCTOR_PROJECTS: projects }, "/work/repo"), "over-budget");
+    JSON.stringify({ type: "assistant", timestamp: "2026-10-08T10:00:00Z", message: { model, usage } }) + "\n");
+  return { CLAUDE_CODE_SESSION_ID: "sess-1", CLAUDE_DOCTOR_PROJECTS: projects };
+}
+
+test("depthReading: unknown without a session; the band, the tokens and the rule's answer with one", () => withRunsDir(() => {
+  const none = depthReading({ CLAUDE_DOCTOR_PROJECTS: makeTempDir("task-ledger-projects-") }, "/work/repo");
+  assert.deepEqual([none.band, none.tokens, none.reset], ["unknown", null, { action: "unknown", rule: "unknown" }]);
+  assert.match(none.reason, /\S/);
+  // Priced, past the fallback restart depth but far from its reset cost: the band says over-budget, the rule continues.
+  const priced = depthReading(sessionAt("claude-opus-5", 160_000), "/work/repo");
+  assert.deepEqual([priced.band, priced.tokens, priced.reset.action, priced.reset.rule], ["over-budget", 160_000, "continue", "cost"]);
+  // No price: the answer falls back to the band and says so.
+  const unpriced = depthReading(sessionAt("claude-mythos-9", 160_000), "/work/repo").reset;
+  assert.deepEqual([unpriced.action, unpriced.rule], ["reset-at-boundary", "fallback"]);
+  const deep = depthReading(sessionAt("claude-opus-5", 360_000), "/work/repo").reset;
+  assert.deepEqual([deep.action, deep.rule], ["reset", "ceiling"]);
+}));
+
+test("resetCount: a task's reset re-dispatches in one round, never its reset reports, another round's or another task's", () => {
+  const path = ledger();
+  appendLedgerLine(path, { task: "3", event: "dispatched", outcome: "model fast", ref: "b.md" });
+  appendLedgerLine(path, { task: "3", event: "report-received", outcome: `${RESET_OUTCOME} 1 of ${RESET_CAP}`, ref: "c.md" });
+  appendLedgerLine(path, { task: "3", event: "dispatched", outcome: `${RESET_OUTCOME} model fast`, ref: "b.md", retry: 1 });
+  appendLedgerLine(path, { task: "3", event: "review-round", outcome: `${RESET_OUTCOME} model fast`, ref: "r.md", round: 1 });
+  appendLedgerLine(path, { task: "4", event: "dispatched", outcome: `${RESET_OUTCOME} model fast`, ref: "b.md" });
+  assert.deepEqual([resetCount(path, "3", 0), resetCount(path, "3", 1), resetCount(path, "3", 2)], [1, 1, 0]);
+  assert.equal(retryCount(path, "3", "model"), 1, "a reset re-dispatch counts against no retry cap");
 });
 
 test("appendLedgerLine: three tasks appending in parallel to one ledger lose no line", async () => {
@@ -264,6 +289,14 @@ test("nextReviewRound keeps a round open across an unparseable findings file", (
   const entries = [
     "- [2026-10-29T10:00:00Z] task=5 event=review-round outcome=round 1 ref=none key=5/review-round/1/0",
     `- [2026-10-29T10:01:00Z] task=5 event=review-verdict outcome=${unparseableFindings("no verdict line")} ref=none key=5/review-verdict/1/0`,
+  ].map(parseLedgerLine);
+  assert.equal(nextReviewRound(entries), 1);
+});
+
+test("nextReviewRound keeps a round open across a reset verdict", () => {
+  const entries = [
+    "- [2026-10-29T10:00:00Z] task=5 event=review-round outcome=round 1 ref=none key=5/review-round/1/0",
+    `- [2026-10-29T10:01:00Z] task=5 event=review-verdict outcome=${RESET_OUTCOME} 1 of ${RESET_CAP} ref=none key=5/review-verdict/1/0`,
   ].map(parseLedgerLine);
   assert.equal(nextReviewRound(entries), 1);
 });

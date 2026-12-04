@@ -23,8 +23,8 @@ import { atomicWrite } from "./atomic-write.mjs";
 import { verify, installedVersion, releaseDates, defaultRunCheck } from "./verification.mjs";
 import { eachRecord } from "./jsonl.mjs";
 import { collapseRequests, isTurn } from "./request-collapse.mjs";
-import { SYNTHETIC_MODEL, contextDepth, budgetBand, claudeProjectsDir, findTranscriptFiles, resolveDepth, depthLine } from "./depth-probe.mjs";
-import { OVER_BUDGET, HARD_STOP, wholePercent } from "./depth-bands.mjs";
+import { SYNTHETIC_MODEL, contextDepth, budgetBand, claudeProjectsDir, findTranscriptFiles, resolveDepth, resolveReset, depthLine } from "./depth-probe.mjs";
+import { CEILING, OVER_BUDGET, HARD_STOP, wholePercent } from "./depth-bands.mjs";
 import { usd, markdownTable, deltaText, directionLine, cohortSessionsText, withInferredNote, unpricedMediansNote } from "./doctor-format.mjs";
 import { planningBreakdowns, planningBreakdownLines, corpusGateLegsLine } from "./doctor-planning.mjs";
 import { loadTable } from "./model-pool.mjs";
@@ -1056,6 +1056,10 @@ export function readRunRecords(dir = process.env.DEVCYCLE_RUNS_DIR ??
       // The driver appends its `drive` row after the session it ran has ended, so the row is run-scoped
       // like `triage`, not window-scoped.
       const drives = [];
+      // Also kept in file order across windows, which decides a session's last ending.
+      const sessionEnds = [];
+      // Sessions whose row says a person walks them, so each owes a session-end row.
+      const walked = new Set();
       const windows = new Map(); // sessionHash -> { stages, dispatches, verdicts, events, workloads }, file order
       for (const line of readFileSync(join(dir, repo.name, f), "utf8").split("\n").filter(Boolean)) {
         let o;
@@ -1068,8 +1072,9 @@ export function readRunRecords(dir = process.env.DEVCYCLE_RUNS_DIR ??
           if (o.schemaVersion !== CURRENT_SCHEMA_VERSION) schemaMismatch = true;
         } else if (o.kind === "session") {
           current = o.sessionHash;
+          if (o.driven === false) walked.add(current);
           if (!windows.has(current))
-            windows.set(current, { stages: [], dispatches: [], verdicts: [], events: [], workloads: [], lensCosts: [], commits: [], agentDepths: [], agentTraces: [], agentCosts: [], planStats: [] });
+            windows.set(current, { stages: [], dispatches: [], verdicts: [], events: [], workloads: [], lensCosts: [], commits: [], agentDepths: [], agentTraces: [], agentCosts: [], planStats: [], sessionEnds: [] });
         } else if (o.kind === "stage") { if (current) windows.get(current).stages.push(o); }
         else if (o.kind === "dispatch") { if (current) windows.get(current).dispatches.push(o); }
         else if (o.kind === "verdict") { if (current) windows.get(current).verdicts.push(o); }
@@ -1088,6 +1093,7 @@ export function readRunRecords(dir = process.env.DEVCYCLE_RUNS_DIR ??
         else if (o.kind === "agent-cost") { if (current) windows.get(current).agentCosts.push(o); }
         else if (o.kind === "plan-stats") { if (current) windows.get(current).planStats.push(o); }
         else if (o.kind === "commit") { if (current) windows.get(current).commits.push(o); }
+        else if (o.kind === "session-end") { if (current) { windows.get(current).sessionEnds.push(o); sessionEnds.push(o); } }
         else if (o.kind === "triage") { triage = { requestKind: o.requestKind, entryStage: o.entryStage }; }
         else if (o.kind === "drive") drives.push(o);
       }
@@ -1109,6 +1115,12 @@ export function readRunRecords(dir = process.env.DEVCYCLE_RUNS_DIR ??
         depthRowsWithoutId: depthRows.filter((r) => !r.agentId).length,
         onlyInDepth: [...depthIds].filter((id) => !traceIds.has(id)).length,
         onlyInTrace: [...traceIds].filter((id) => !depthIds.has(id)).length };
+      // Joined over the whole run: a /devcycle:continue can put a dispatch, its trace and its verdict
+      // in different windows.
+      const resetRun = { runId, walked: [...walked], latest: current,
+        endings: [...new Map(sessionEnds.map((row) => [row.sessionHash, row])).values()],
+        rejects: rejectsByDepthBand({ dispatches: runWindows.flatMap((w) => w.dispatches), agentTraces: traceRows,
+          verdicts: runWindows.flatMap((w) => w.verdicts) }) };
       const firstWindow = [...windows.keys()][0];
       for (const [h, w] of windows) {
         // The run's workload is the last workload line written for the session (a rerun overwrites
@@ -1116,7 +1128,7 @@ export function readRunRecords(dir = process.env.DEVCYCLE_RUNS_DIR ??
         const rec = { runId, pluginVersion, profile, knobs, resolvedReviewDepth, resolvedDepthKnob, resolvedConsent, schemaMismatch, triage, ...w,
           runDispatches: runWindows.flatMap((x) => x.dispatches),
           workload: w.workloads.at(-1) ?? null, planningRuns: h === planningWindow ? [planningRun] : [],
-          traceRuns: h === firstWindow ? [traceRun] : [],
+          traceRuns: h === firstWindow ? [traceRun] : [], resetRuns: h === firstWindow ? [resetRun] : [],
           drive: drives.length ? "auto" : "manual", driveRuns: h === firstWindow ? [{ runId, rows: drives }] : [] };
         const prior = bySession.get(h);
         bySession.set(h, prior
@@ -1133,8 +1145,10 @@ export function readRunRecords(dir = process.env.DEVCYCLE_RUNS_DIR ??
               agentTraces: [...prior.agentTraces, ...rec.agentTraces],
               agentCosts: [...prior.agentCosts, ...rec.agentCosts],
               planStats: [...prior.planStats, ...rec.planStats],
+              sessionEnds: [...prior.sessionEnds, ...rec.sessionEnds],
               planningRuns: [...prior.planningRuns, ...rec.planningRuns],
               traceRuns: [...prior.traceRuns, ...rec.traceRuns],
+              resetRuns: [...prior.resetRuns, ...rec.resetRuns],
               driveRuns: [...prior.driveRuns, ...rec.driveRuns],
               drive: prior.drive === "auto" || rec.drive === "auto" ? "auto" : "manual",
               triage: rec.triage ?? prior.triage ?? null,
@@ -1204,6 +1218,61 @@ function collapseVerdicts(verdicts) {
   return [...new Map(
     (verdicts ?? []).map((v) => [`${v.taskId}:${v.round}`, v]),
   ).values()];
+}
+
+// The order rows print in; the bands before "unknown" also run shallowest first.
+const PEAK_BANDS = Object.freeze(["ok", "over-budget", "hard-stop", "unknown"]);
+
+function addToBand(tally, { band, reviewed, rejected }) {
+  const row = tally.get(band) ?? { band, reviewed: 0, rejected: 0 };
+  tally.set(band, { band, reviewed: row.reviewed + reviewed, rejected: row.rejected + rejected });
+}
+
+const bandRows = (tally) => PEAK_BANDS.flatMap((band) => tally.get(band) ?? []);
+
+export function rejectsByDepthBand({ dispatches, agentTraces, verdicts }) {
+  const tally = new Map();
+  let unjoined = 0;
+  for (const v of collapseVerdicts(verdicts)) {
+    // The first implementer dispatch is written at review round 0 and its review's verdict at round 1.
+    const implementer = dispatches
+      .filter((d) => d.agentType === "devcycle:implementer" && d.taskId === v.taskId && d.reviewRound === v.round - 1)
+      .reduce((best, d) => (best && best.retryIndex > d.retryIndex ? best : d), null);
+    const traces = implementer?.agentId ? agentTraces.filter((t) => t.agentId === implementer.agentId) : [];
+    if (!traces.length) {
+      unjoined += 1;
+      continue;
+    }
+    const band = PEAK_BANDS.slice(0, -1).findLast((b) => traces.some((t) => t.peakBand === b)) ?? "unknown";
+    addToBand(tally, { band, reviewed: 1, rejected: v.blockingCount > 0 || v.conformance === "fail" ? 1 : 0 });
+  }
+  return { rows: bandRows(tally), unjoined };
+}
+
+export function resetReport(summaries) {
+  const tally = new Map();
+  // One ending per session, its latest, however many stages or runs it recorded one in.
+  const endings = new Map();
+  const walked = new Set();
+  const latest = new Set();
+  let unjoined = 0;
+  for (const run of summaries.flatMap((s) => s.resetRuns ?? [])) {
+    for (const row of run.rejects.rows) addToBand(tally, row);
+    unjoined += run.rejects.unjoined;
+    for (const row of run.endings) {
+      const prior = endings.get(row.sessionHash);
+      if (!prior || String(row.ts ?? "") >= String(prior.ts ?? "")) endings.set(row.sessionHash, row);
+    }
+    for (const hash of run.walked) walked.add(hash);
+    latest.add(run.latest);
+  }
+  const counts = {};
+  for (const { rule } of endings.values()) bump(counts, rule, 1);
+  const rules = Object.entries(counts).map(([rule, count]) => ({ rule, count }))
+    .sort((a, b) => b.count - a.count || a.rule.localeCompare(b.rule));
+  // A run's latest session may still be running, so only one another session followed is known to be gone.
+  const withoutRow = [...walked].filter((hash) => !endings.has(hash) && !latest.has(hash)).length;
+  return { rejects: { rows: bandRows(tally), unjoined }, rules, withoutRow };
 }
 
 // Every token metric is paired with a quality signal, so a change that halves cost while doubling
@@ -1447,6 +1516,7 @@ export function summarizeSession(sessionId, records, runRecords = new Map()) {
     // The run's drive cohort and, on its first window only, its drive rows; null without a record.
     drive: record?.drive ?? null,
     driveRuns: record?.driveRuns ?? [],
+    resetRuns: record?.resetRuns ?? [],
     // Joined by readRunRecords from the run's workload line; null when the run wrote none (GC3).
     workload: record?.workload ?? null,
     // References/impact-scoring.md owns the formula; this is the only call site that scores a
@@ -1479,11 +1549,13 @@ const IN_FLIGHT_NOTE =
   "medians and still counted in the corpus. In-flight detection is a recency approximation: " +
   "transcripts carry no end marker, so a finished session reads as live for 30 minutes.";
 
-const OB = wholePercent(OVER_BUDGET), HS = wholePercent(HARD_STOP);
+const OB = wholePercent(OVER_BUDGET), HS = wholePercent(HARD_STOP), CE = wholePercent(CEILING);
 
 const DEPTH_DISCLOSURE =
-  "Depth bins are absolute token counts, because cache-read cost grows with absolute tokens. The bands that " +
-  `stop a session are a fraction of the model's context window — over budget from ${OB}%, hard stop from ${HS}% — ` +
+  "Depth bins are absolute token counts, because cache-read cost grows with absolute tokens. " +
+  "The reset rule (scripts/reset-rule.mjs) ends a session once the cache reads it carried cost as much as a reset, " +
+  `or at the ceiling of ${CE}% of the window; its fallback, when no price or reset cost is known, is the depth bands, ` +
+  `a fraction of the model's context window — over budget from ${OB}%, hard stop from ${HS}% — ` +
   "so the same depth falls in a different band on a different model.";
 
 // QC4/QC5: absent, not zero — a record-less run's "0 review rounds" would read as flawless work
@@ -2005,12 +2077,14 @@ function main() {
   if (args.depth) {
     let r;
     try {
-      r = resolveDepth(process.env, process.cwd());
+      r = resolveReset(process.env, process.cwd());
     } catch (e) {
       console.error(`doctor: ${e.message}`);
       process.exit(1);
     }
-    console.log(args.json ? JSON.stringify(r) : depthLine(r));
+    // One entry per request: too long to print.
+    const { depths, ...out } = r;
+    console.log(args.json ? JSON.stringify(out) : depthLine(r));
     return;
   }
   let result;
@@ -2865,6 +2939,12 @@ const GLOSSES = {
   "agent-depth":
     "How deep each subagent ran, per stage, from the agent-depth rows the dispatch-sensor hook writes — " +
     `warn from ${OB}% of the subagent's context window, breach from ${HS}%, unknown when no window was known for it.`,
+  "rejects-by-depth":
+    "Whether reviews reject more of the work an implementer did deep in its context — the quality signal " +
+    "the reset rule's ceiling trades against. Observed, never a gate.",
+  "session-end-rules":
+    "Which rule ended each walked session, counted once under its last handoff: cost (carrying the context cost as much as a reset), ceiling, " +
+    "fallback (no price or reset cost known, so the depth bands decided), table (a fixed clear) or stopped.",
   "planning-breakdown":
     "Where each run's planning dollars went by role, and how planning scored against its P1-P12 bars — " +
     "from the agent-cost and plan-stats rows the planning stage writes.",
@@ -3266,6 +3346,25 @@ export function renderReport(summaries, ctx) {
     agentDepthTable(summaries).map((r) => [r.stage, r.count, r.p50, r.max, r.warns, r.breaches, r.unknowns]),
     "no agent-depth records (the dispatch-sensor hook writes one per finished subagent)",
   ));
+
+  const reset = resetReport(summaries);
+  section("### Task-review rejects by implementer depth band (observed)", "rejects-by-depth");
+  L.push(...markdownTable(
+    ["Implementer peak band", "Reviewed", "Rejected", "Reject rate"],
+    reset.rejects.rows.map((r) => [r.band, r.reviewed, r.rejected, `${Math.round(100 * r.rejected / r.reviewed)}%`]),
+    "no review joined to an implementer's agent-trace row (the join needs dispatch rows that carry an agentId)",
+  ));
+  L.push("", `_${reset.rejects.unjoined} verdict(s) could not be joined to an implementer's agent-trace row (no implementer dispatch, no agentId, or no trace). Observed, never a gate._`);
+
+  section("### Which rule ended each session (observed)", "session-end-rules");
+  L.push(...markdownTable(
+    ["Rule", "Sessions"],
+    reset.rules.map((r) => [r.rule, r.count]),
+    "no session-end records (each handoff writes one, naming the rule that recommended the reset or the continue)",
+  ));
+  L.push("", `_${reset.withoutRow} walked session(s) that a later session followed wrote no session-end row (a /clear mid-stage, ` +
+    "a crash, or a session that only watched a driven run). Not counted: driven sessions, whose drive rows name their " +
+    "endings, each run's latest session, which may still be running, and sessions recorded before session ends were._");
 
   const planning = planningBreakdowns(summaries, { tierTable: loadTable() });
   if (planning.length) {
