@@ -81,6 +81,9 @@ It names its agent type explicitly too: read-only search, mapping and tracing go
 never `general-purpose` — measured at a 13955 startup floor against a 32711 median, ~2.3× per
 dispatch. `general-purpose` is for work that must also write or judge.
 
+External research during brainstorm is a separate kind, with its own agents and ceiling:
+`references/brainstorm-research.md`.
+
 The procedure, named rather than restated by the stages that run it:
 
 1. **The coordinator resolves graph availability and injects the result into the dispatch

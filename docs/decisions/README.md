@@ -5,6 +5,32 @@ reversal have somewhere to point. Newest first. Each entry: the decision, why, a
 supersedes. Historical documents (the dry-run report, platform notes, the founding spec)
 are evidence of their moment — they get a forward pointer here, never a rewrite.
 
+## 2026-12-05 — the brainstorm entry points at the research rule (#526)
+
+**Decision:** `commands/cycle.md`'s brainstorm entry prints the suitability and offer section of `references/brainstorm-research.md`; `references/delegation.md`, `references/ledger.md` and `references/stage-log.md` point at that owner. Ceilings move to the measured sizes.
+
+**Why:** the rule only runs if the stage that starts brainstorm reads it. A section read keeps the rule in one file, and the whole file is read only after a yes. The context ceiling of `commands/cycle.md` counts that conditional read in full, so it grows by more than the entry itself.
+
+**Budgets:**
+
+```text
+budget: context-budget.json commands/continue.md 91240
+budget: context-budget.json commands/cycle.md 113150
+budget: context-budget.json playbooks/executing-waves.md 133876
+budget: context-budget.json playbooks/learning-from-sessions.md 67857
+budget: context-budget.json playbooks/maintaining-the-repo.md 95964
+budget: context-budget.json playbooks/planning-waves.md 76875
+budget: context-budget.json playbooks/receiving-review.md 132897
+budget: context-budget.json playbooks/reviewing-code.md 108471
+budget: context-budget.json playbooks/reviewing-the-branch.md 63885
+budget: context-budget.json playbooks/scoping-the-request.md 39787
+budget: context-budget.json playbooks/sweeping-mechanical-changes.md 92607
+budget: context-budget.json playbooks/triaging-issues.md 27217
+budget: context-budget.json playbooks/verifying-on-device.md 69143
+budget: context-budget.json references/delegation.md 13910
+budget: surface-budget.json surfaceTotal 8228
+```
+
 ## 2026-12-05 — brainstorm proposes source-backed research and asks first (#526)
 
 **Decision:** `references/brainstorm-research.md` owns it. On a task whose design rests on outside facts, brainstorm proposes research before it lays out approaches and runs it only on a yes. `devcycle:researcher` gathers the sources and `devcycle:citation-checker` re-fetches every citation before the spec is approved.

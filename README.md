@@ -25,7 +25,9 @@ the cost-versus-rigor level for all of it at once. devcycle is built entirely on
 guide for using it as a repeatable pipeline. Brainstorming and debugging are upstream's,
 unmodified; devcycle adds the stages, gates, and mechanics around them, and ships compact
 native planning and execution engines that overlay their upstream counterparts only at the
-`thorough` profile.
+`thorough` profile. When a task rests on facts from outside your repo, devcycle also offers to
+research them while brainstorming, does so only if you say yes, and then checks every citation
+before you approve the spec.
 
 ## Where to start
 
