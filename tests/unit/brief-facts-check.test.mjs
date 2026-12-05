@@ -122,7 +122,7 @@ test("a Test-labelled new file stays created beside an annotated Files line", ()
 });
 
 test("a prefixed plugin path resolves under the plugin root; a bare one only inside a grammar directory", () => {
-  for (const prose of ["`${CLAUDE_PLUGIN_ROOT}/references/evidence.md`", '`"$(devcycle-root)/scripts/plan-check.mjs"`', "`references/evidence.md`"])
+  for (const prose of ["`${CLAUDE_PLUGIN_ROOT}/references/evidence.md`", '`"{{devcycle-root}}/scripts/plan-check.mjs"`', "`references/evidence.md`"])
     assert.equal(run(task(1, prose)).code, 0, prose);
   assert.equal(run(task(1, "`scripts/plan-check.mjs`")).code, 1);
   assert.equal(run(task(1, "`${CLAUDE_PLUGIN_ROOT}/references/no-such.md`")).code, 1);

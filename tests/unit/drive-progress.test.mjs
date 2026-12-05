@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
-import { parseLedgerLine } from "../../scripts/task-ledger.mjs";
+import { parseLedgerLine, RESET_CAP, RESET_OUTCOME } from "../../scripts/task-ledger.mjs";
 import { buildProgress, PRODUCIBLE_ROUTING_LABELS, PROGRESS_REL, removeProgress, ROUTING_FORMS, routingLabel, writeProgress } from "../../scripts/drive-progress.mjs";
 import { windowFor } from "../../scripts/depth-bands.mjs";
 import { planProgress, taskPosition } from "../../scripts/wave-setup.mjs";
@@ -45,6 +45,7 @@ test("each wave-setup position reads as its band step, and every other position 
     rejected: "fixing", "intake-bounce": "fixing", accepted: "committing", deferred: "committing", committed: "committed",
     "exhausted-unresolved": "needs-user", "sweep-decision": "needs-user", "sweep-dispatched": "needs-user",
     "user-decision": "needs-user", "retry-cap": "needs-user", blocked: "needs-user", unknown: "needs-user",
+    "reset-implementer": "implementing", "reset-reviewer": "reviewing", "reset-cap": "needs-user",
   };
   const positions = Object.keys(steps);
   const tasks = positions.map((_, i) => String(i + 1));
@@ -102,6 +103,8 @@ test("an implementer dispatched after a rejection or an intake bounce is a fix p
     entry(9, "dispatched", "model sonnet", "9/dispatched/2/0")]), { task: "9", step: "fixing", round: 0, rejections: 1 });
   assert.deepEqual(stepOf([entry(9, "dispatched", "model sonnet")]), { task: "9", step: "implementing", round: 0, rejections: 0 });
   assert.equal(stepOf([...reviewed, entry(9, "dispatched", "model sonnet", "9/dispatched/2/0"), entry(9, "report-received", "complete", "9/report-received/2/0")]).step, "reviewing");
+  assert.equal(stepOf([...reviewed, entry(9, "dispatched", "model sonnet", "9/dispatched/2/0"),
+    entry(9, "report-received", `${RESET_OUTCOME} 1 of ${RESET_CAP}`, "9/report-received/2/0")]).step, "fixing", "a reset after a rejection is still the fix pass");
 });
 
 test("with no usable plan the file still carries the run state, with no waves", () => {
@@ -302,6 +305,14 @@ test("a driven dispatch's session forms, which name the ceiling, read as their i
   assert.equal(routingLabel("model session:claude-opus-5-5 (auto: no file list)"), "session");
   assert.equal(routingLabel("model fast:claude-sonnet-5-5 (auto: session tier is the fast tier; signals files=9)"), "fast");
   assert.equal(routingLabel("model session:claude-opus-5-5 (escalated, unreachable and unranked)"), null);
+});
+
+test("a reset re-dispatch, whose outcome opens with the reset, keeps its routing label and any capped or approved note", () => {
+  const reset = (n, audit) => `${RESET_OUTCOME} ${n} of ${RESET_CAP}: ${audit}`;
+  assert.equal(routingLabel(reset(1, "model session:claude-opus-5-5 (auto)")), "session");
+  assert.equal(routingLabel(reset(2, "model fast:claude-sonnet-5-5 (auto: session tier is the fast tier; signals files=9, capped: opus not approved)")), "capped opus");
+  assert.equal(routingLabel(reset(1, "model escalated:claude-opus-5-5 (auto: approved escalation on files=9)")), "approved files=9");
+  assert.equal(routingLabel(`${RESET_OUTCOME} 1 of ${RESET_CAP}`), null, "the report line's reset carries no routing");
 });
 
 test("the documented routing vocabulary is exactly the band's producible labels", () => {

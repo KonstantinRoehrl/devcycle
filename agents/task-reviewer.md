@@ -77,6 +77,9 @@ envelope repeats it in its `culprit` field —
 `${CLAUDE_PLUGIN_ROOT}/references/delegation.md` `## Return envelopes` owns that field's values and
 why it carries the slug. Read them there.
 
+A devcycle budget note telling you to hand over to a fresh agent is answered by a findings file with a `Verdict: reset` line, never
+by a report status; `${CLAUDE_PLUGIN_ROOT}/references/evidence.md` § Reviewer verdicts owns that form.
+
 Report per `${CLAUDE_PLUGIN_ROOT}/references/output.md`, each finding carrying
 the severity vocabulary, the core fields, and the symptom-first phrasing
 `${CLAUDE_PLUGIN_ROOT}/references/findings.md` owns — used from there, never

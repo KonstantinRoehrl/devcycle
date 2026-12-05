@@ -139,7 +139,7 @@ function main() {
   if (!stats) return;
 
   // The rows carry the id cleaned to the schema's charset; the window comes from the id as the transcript has it, as the
-  // limiter's does, because cleaning drops the `@` of a dated id. An id cleaned to nothing is "unknown" for both.
+  // limiter's does. An id cleaned to nothing is "unknown" for both.
   const model = clean(stats.model, MODEL_CHARS, 80) || "unknown";
   let platformWindow = null;
   try {

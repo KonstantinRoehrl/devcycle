@@ -156,10 +156,11 @@ priced as the policy runs them, over the replays whose old figure reproduced, th
 is +28.1%, but the large-entry pass's is still +428.7%, so the estimate stays advisory (decision log,
 2026-11-27, which holds the method and the replays left out).
 
-A depth probe runs after each `plan-group-<k>` under `checkpointed`, or once under `inline`. At
-`over-budget` or `hard-stop`, planning logs `plan-checkpoint-<k>`, marks the state file `handoff: ready`
+A depth probe runs after each `plan-group-<k>` under `checkpointed`, and after each `plan-draft-<n>`
+under `inline` until it has checkpointed once. When its `reset:` answer is `reset` or
+`reset-at-boundary`, planning logs `plan-checkpoint-<k>`, marks the state file `handoff: ready`
 and emits a mid-stage handoff, `Session ended mid-planning: group <k> of <m>`, whose context action is
-clear and continue. Nothing asks the user to accept a checkpoint. The next session resumes from disk:
+`Clear + /devcycle:continue`. Nothing asks the user to accept a checkpoint. The next session resumes from disk:
 [`references/resume.md`](../../../references/resume.md) § Resuming at the recorded stage reads the
 planning position that `scripts/plan-resume.mjs` prints — the tasks still to draft, then `next`, the
 post-draft step to continue at (`assemble`, `checker`, `repair`, `gate` or `present`) — and the drafters

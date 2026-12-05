@@ -5,6 +5,101 @@ reversal have somewhere to point. Newest first. Each entry: the decision, why, a
 supersedes. Historical documents (the dry-run report, platform notes, the founding spec)
 are evidence of their moment — they get a forward pointer here, never a rewrite.
 
+## 2026-12-04 — the plugin ships no bin/ folder: plugin scripts are named by their own root (#280)
+
+**Decision:** `bin/devcycle-root` and the `"$(devcycle-root)/…"` spelling are gone. Agent definitions
+name scripts as `"${CLAUDE_PLUGIN_ROOT}/scripts/…"`, which Claude Code substitutes into agent content.
+A dispatch brief is a file nothing substitutes into, so its author writes
+`"{{devcycle-root}}/scripts/…"` and `scripts/task-dispatch.mjs` replaces the placeholder with the root
+of the plugin it runs from when it saves the brief; the literal `${CLAUDE_PLUGIN_ROOT}` is left alone,
+since briefs carry pinned code that quotes it. A script that hands a subagent a command writes its own
+absolute root. Every such path stays quoted, so a root containing a space is one word.
+
+**Why:** from Claude Code 2.1.336 `claude plugin validate --strict` fails a plugin with files in
+`bin/`: "claude.ai refuses a plugin with files in its bin/ folder". The shim was the only file there.
+
+**Supersedes:** the shim convention of #280, including its mentions in earlier entries.
+
+## 2026-12-03 — cost-based reset replaces the fixed 15/20 bands where cost is known (#531, #487)
+
+**Decision:** A session or subagent resets when the extra cache-read cost it has carried past the
+depth a fresh replacement would restart at reaches the cost of a reset, and never continues past a
+ceiling of 35% of its context window. One owner, `scripts/reset-rule.mjs`, answers for sessions and
+subagents alike; the reset cost and restart depth are measured per repository and stage from run
+records (`scripts/reset-figures.mjs`), with the depth audit's figures as a labelled fallback until
+five rows exist. When a price, window or reset cost is unknown the answer falls back to the 15/20
+bands `scripts/depth-bands.mjs` keeps, and says so. Boundaries whose clear exists for context economy
+follow the rule; bias-control and `Fresh session` clears and driven wave → wave stay fixed. The stage
+counters keep one consequence, delegate the remaining work, and no longer force a stop. A subagent
+that resets writes a continuation file and is re-dispatched with it, outside the retry caps and inside
+a reset cap of two per task per round. Every session records the rule that ended it.
+A continued subagent keeps its restart depth and carried cost, and only its first turn can record a
+start-up cost. Writing the continuation file, the report or the findings file it owes is not its first
+edit (user decision, beyond the spec's literal "first Edit or Write"). A task reviewer is told to hand
+over through a `Verdict: reset` findings file.
+
+**Why:** #531. Summing each request's carried cost past the restart depth and resetting when the sum
+reaches the reset cost is the greedy online TCP-acknowledgment rule: 2-competitive with no forecast,
+and on the cost optimum under steady growth (`docs/audits/2026-12-03-context-reset-research.md` § 1).
+The depth audit (`docs/audits/2026-12-02-context-depth-bands.md`) found no fixed pair it could
+adopt over 15/20: every raise it tested was INSUFFICIENT, the coordinator's best saving, 12.13%
+[6.37, 17.40], fell to 0.00% under least favourable assumptions, and the growth headroom it measured
+was H = .10 for the coordinator and .16 for subagents. So 15/20 survive as the fallback bands, and
+the cost rule replaces them only where its inputs are known.
+
+**Accepted risk and known gaps:** a ceiling at .35 sits about 17k tokens below auto-compaction on a
+1M window (`references/platform-sources.md` § Facts), so a stage that grows more than that between two
+checks is auto-compacted mid-stage; the `session-end` rows' `compacted` field is how it will show.
+The reset cost undercounts: re-work after a resumed session's first work call is in neither of its
+measured parts, and the interruption a person-facing clear costs is not priced. Worktrees pool into
+one repository's figures through `scripts/git-identity.mjs`'s `gitToplevel` (#104); rows written
+before #104, or with `--repo`, stay unpooled. A reset re-dispatch takes the next retry index only to
+keep its ledger key and dispatch record unique; its `dispatched` outcome opens with `reset`, so no
+retry, death or intake cap counts it.
+
+**Not changed:** `scripts/doctor-planning.mjs` keeps its own 15% bar on the planning coordinator's
+depth, and `scripts/plan-strategy.mjs` its `inputCapTokens` of 150000: the depth audit's S7 and S11,
+separate findings that this decision leaves open.
+
+**Supersedes:** the 2026-07-31 entry's "every boundary defaults to a reset" and its three-condition
+test for continuing instead; the 2026-08-01 entry's 15%/20% as the binding thresholds, which are now
+the fallback; the stage counters' forced stop at the next boundary; and the 15%/20% band non-goal of
+`docs/audits/2026-10-08-execution-drive-cycle-request.md` § 1, as #487's acceptance requires. The
+2026-10-13 entry's choice of run style at execution start still holds when the planning session goes
+on without a clear: it takes `/devcycle:continue`'s execution resume itself, and the user's answer
+there or the `executionMode` knob stays the only opt-in.
+
+**Budgets:** the reset rule's prose moves the closures that load `references/delegation.md`,
+`references/evidence.md`, `references/handoff.md`, `references/ledger.md`,
+`references/platform-sources.md` and `references/resume.md`, and the planning handoff's route into
+execution and the reset re-dispatch grow `playbooks/planning-waves.md`,
+`playbooks/executing-waves.md` and the runtime surface, which the two task agents' own reset
+hand-over also grows:
+
+```text
+budget: surface-budget.json surfaceTotal 7978
+budget: context-budget.json commands/continue.md 88377
+budget: context-budget.json commands/cycle.md 101242
+budget: context-budget.json playbooks/executing-waves.md 133010
+budget: context-budget.json playbooks/finishing-the-cycle.md 55420
+budget: context-budget.json playbooks/planning-waves.md 76595
+budget: context-budget.json playbooks/receiving-review.md 134583
+budget: context-budget.json playbooks/reviewing-the-branch.md 65508
+budget: context-budget.json playbooks/scoping-the-request.md 39455
+budget: context-budget.json playbooks/sweeping-mechanical-changes.md 105009
+budget: context-budget.json playbooks/taking-the-fast-path.md 58930
+budget: context-budget.json playbooks/verifying-on-device.md 68938
+budget: context-budget.json playbooks/writing-the-findings-document.md 70670
+budget: context-budget.json references/handoff.md 12630
+budget: context-budget.json playbooks/learning-from-sessions.md 67745
+budget: context-budget.json playbooks/maintaining-the-repo.md 97665
+budget: context-budget.json playbooks/profiling-sessions.md 45272
+budget: context-budget.json playbooks/reviewing-code.md 110187
+budget: context-budget.json playbooks/triaging-issues.md 27105
+budget: context-budget.json references/delegation.md 13798
+budget: context-budget.json references/evidence.md 14950
+```
+
 ## 2026-12-03 — The run-record table says how agent depth is classed (#487)
 
 **Decision:** The `agent-depth` and `agent-trace` rows of `references/ledger.md`'s run-record table

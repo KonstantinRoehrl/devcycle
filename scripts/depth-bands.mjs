@@ -5,21 +5,26 @@ import { PRICING, parseModelId, priceFor, provisionalPriceFor } from "./pricing.
 // model runs a 1M window; the label, not the number, is what tells the reader to fix pricing.mjs.
 export const ASSUMED_WINDOW = 1_000_000;
 
+// Records Claude Code writes for its own placeholders (session-limit notices and the like).
+// Every counter on them is zero, so they are skipped outright rather than reported unpriced.
+export const SYNTHETIC_MODEL = "<synthetic>";
+
 // A step the engine reports with no usage block has no depth to measure — never zero.
 export function contextDepth(usage) {
   if (!usage) return null;
   return (usage.input_tokens ?? 0) + (usage.cache_creation_input_tokens ?? 0) + (usage.cache_read_input_tokens ?? 0);
 }
 
-// Fractions of the running model's context window. The underlying measurement is absolute —
-// cost per 1k output tokens bottoms at 15.1k in the 100-150k band and climbs to 40.7k past
-// 300k — taken on 1M-window sessions, so these fractions are those absolutes divided by 1M.
-// Expressing them as fractions is a deliberate approximation that lets them adapt to smaller
-// windows; cache-read cost actually scales with absolute tokens, not with the fraction used.
-// Doctor's own per-model band data is what should confirm or correct them once smaller-window
-// sessions have been measured.
+// The fallback bands: what a reader uses when scripts/reset-rule.mjs cannot price a reset (an unknown
+// price, window or reset cost). docs/audits/2026-12-02-context-depth-bands.md tested raises of this pair
+// and found none it could adopt (docs/decisions/README.md, the 2026-12-03 cost-based reset entry).
+// Fractions of the running model's window, so a smaller window scales.
 export const OVER_BUDGET = 0.15;
 export const HARD_STOP = 0.2;
+
+// No reset rule continues past this fraction of the window. It sits under the auto-compaction point
+// the `auto-compact-window` row of references/platform-sources.md § Facts states.
+export const CEILING = 0.35;
 
 export function budgetBand(depth, window) {
   const f = depth / window;

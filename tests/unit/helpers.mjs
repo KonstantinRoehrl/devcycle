@@ -1,8 +1,8 @@
 // Shared helpers for the deterministic workflow-script tests.
 // Everything here is keyless: the `claude`/`codex` CLIs are stubbed with fake
 // executables placed first on PATH — no model call ever happens.
-import { mkdirSync, writeFileSync, readFileSync, chmodSync, existsSync, realpathSync } from "node:fs";
-import { join, dirname, delimiter } from "node:path";
+import { mkdirSync, writeFileSync, readFileSync, chmodSync, cpSync, existsSync, realpathSync } from "node:fs";
+import { join, dirname, delimiter, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { execFileSync, spawnSync } from "node:child_process";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
@@ -12,6 +12,17 @@ import { closure } from "../../scripts/context-closure.mjs";
 const GIT_IDENT = ["-c", "user.name=devcycle-test", "-c", "user.email=test@devcycle.invalid"];
 const VALIDATE_SCRIPT = fileURLToPath(new URL("../../scripts/validate.mjs", import.meta.url));
 const CONTEXT_BUDGET = "tests/fixtures/context-budget.json";
+
+// This checkout's root, as a script of it names itself in the commands it hands a subagent.
+export const PLUGIN_DIR = resolve(fileURLToPath(new URL("../..", import.meta.url)));
+
+// A copy of the plugin's code under a root holding a space, for scripts that name their own root.
+export function spacedPluginCopy() {
+  const root = join(realpathSync(makeTempDir("devcycle-spaced-")), "plugin root");
+  for (const rel of ["scripts", "references", "hooks", "workflows", ".claude-plugin", "tests/fixtures/run-record.schema.json"])
+    cpSync(join(PLUGIN_DIR, rel), join(root, rel), { recursive: true });
+  return root;
+}
 
 export function sh(cmd, args, opts = {}) {
   return execFileSync(cmd, args, { encoding: "utf8", ...opts });

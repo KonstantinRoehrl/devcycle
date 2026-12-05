@@ -18,7 +18,7 @@ const SCRIPT = join(process.cwd(), "scripts/stop-cycle.mjs");
 const RUN = "0123456789abcdef";
 const ME = "session-me";
 const OTHER = "session-other";
-const ENV = { CLAUDE_CODE_SESSION_ID: ME };
+const ENV = { CLAUDE_CODE_SESSION_ID: ME, CLAUDE_DOCTOR_PROJECTS: makeTempDir("stop-cycle-projects-") };
 const OLD = "2026-10-30T09:00:00Z";
 
 function cycle({ stage = "planning", run = RUN, root: recordedRoot } = {}) {
@@ -407,6 +407,8 @@ test("finalize writes the record, adds the row, marks the handoff ready and dele
   assert.deepEqual(dropped, before.split("\n"), "finalize changed a row it does not own");
   assert.ok(!JSON.stringify(record).includes(ME), "the record carries a raw session id");
   assert.ok(!JSON.stringify(record).includes(root), "the record carries a machine path");
+  const ends = readFileSync(recordPath(gitToplevel(root), RUN), "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l)).filter((r) => r.kind === "session-end");
+  assert.deepEqual(ends.map((r) => [r.rule, r.action, r.stage]), [["stopped", "continue", "brainstorm"]]);
 });
 
 test("finalize reports what was stopped and left, and stamps only this stop's TaskStop-ed subagents", async () => {

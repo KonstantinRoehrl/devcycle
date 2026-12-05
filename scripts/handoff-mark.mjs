@@ -3,18 +3,27 @@
 // while a session works a stage, `- handoff: ready <stamp>` once its boundary completed; a cycle with
 // no row reads as ready. It rewrites that one row only, and owns the row edit scripts/stop-cycle.mjs
 // uses for its `stopped:` row. A ready mark also prints the notifications the cycle's handoffNotification
-// knob asks for;
+// knob asks for and records the session's end (scripts/session-end.mjs);
 // references/handoff.md owns when each mark runs.
 import { readFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
 import { atomicWrite } from "./atomic-write.mjs";
 import { parseFlags, requireValue } from "./cli-flags.mjs";
 import { isMain } from "./is-main.mjs";
 import { field } from "./md-field.mjs";
 import { ROSTER, parseRecordedLine } from "./resolve-knobs.mjs";
+import { pendingLine, recordSessionEnd } from "./session-end.mjs";
 import { now } from "./stamp.mjs";
 
 export const HANDOFF_STATES = ["pending", "ready"];
 export const ACTIONS = ["clear", "fresh", "continue", "started", "stopped"];
+export const END_RULES = ["cost", "ceiling", "fallback", "table"];
+// What each ready mark records of the session's ending: the recommended action, and the rule where the mark
+// itself settles it. After `started` the driver's sessions are the table's clear; a `stopped` run recommends none.
+const ENDINGS = {
+  clear: { action: "reset" }, fresh: { action: "reset" }, continue: { action: "continue" },
+  started: { action: "reset", rule: "table" }, stopped: { action: "continue", rule: "stopped" },
+};
 const NOTIFY_KNOB = ROSTER.find(({ key }) => key === "handoffNotification");
 const CHANNELS = { off: [], terminal: ["terminal"], push: ["push"], both: ["terminal", "push"] };
 const ANY_ROW = /^- [a-z][a-z-]*:.*$/gm;
@@ -58,17 +67,23 @@ export function notificationKnob(stateText) {
 }
 
 // The driver owns a driven session's liveness and restarts it itself, so the mark stays out of its way.
-export function markHandoff({ statePath, state, action = null, completed = null, reason = null, env = process.env }) {
+export function markHandoff({ statePath, state, action = null, completed = null, reason = null, env = process.env, rule = null }) {
   if (env.DEVCYCLE_DRIVE_TOKEN) return { written: false, lines: ["handoff: unchanged — a driven session never marks the handoff"] };
   const text = readFileSync(statePath, "utf8");
   const stamp = now();
   atomicWrite(statePath, withHandoffRow(text, state, stamp));
   const notices = state === "ready" ? notifyLines({ knob: notificationKnob(text), action, completed, reason }) : [];
-  return { written: true, lines: [`handoff: ${state} ${stamp}`, ...notices] };
+  const line = state === "pending" ? pendingLine(stamp, field(text, "stage")) : `handoff: ${state} ${stamp}`;
+  const marked = { written: true, lines: [line, ...notices] };
+  const ending = ENDINGS[action];
+  if (state !== "ready" || !ending) return marked;
+  // Resolved first: a boundary passes a relative --state, and the transcript lookup keys on the checkout's full path.
+  const root = dirname(dirname(resolve(statePath)));
+  return { ...marked, sessionEnd: recordSessionEnd({ root, statePath, env, rule: rule ?? ending.rule, action: ending.action }) };
 }
 
-const FLAGS = { "--state": "value", "--pending": "none", "--ready": "none", "--action": "value", "--completed": "value", "--reason": "value" };
-const USAGE = `usage: handoff-mark.mjs --state <path> (--pending | --ready --action ${ACTIONS.join("|")} [--completed <label>] [--reason <text>])`;
+const FLAGS = { "--state": "value", "--pending": "none", "--ready": "none", "--action": "value", "--completed": "value", "--reason": "value", "--rule": "value" };
+const USAGE = `usage: handoff-mark.mjs --state <path> (--pending | --ready --action ${ACTIONS.join("|")} [--completed <label>] [--reason <text>] [--rule ${END_RULES.join("|")}])`;
 
 export function cli(argv, env = process.env) {
   const { flags } = parseFlags(argv, FLAGS);
@@ -80,12 +95,15 @@ export function cli(argv, env = process.env) {
   const completed = requireValue(flags, "--completed", "a label");
   // A --stop from another terminal ends the run with no detail, and the stop still has to notify.
   const reason = action === "stopped" && !flags["--reason"]?.trim() ? null : requireValue(flags, "--reason", "a reason");
+  const rule = requireValue(flags, "--rule", "a rule");
   if (pending && (action || completed || reason)) throw new Error("--pending takes no --action, --completed or --reason");
+  if (pending && rule) throw new Error("--pending takes no --rule");
+  if (rule && !END_RULES.includes(rule)) throw new Error(`--rule takes one of ${END_RULES.join(", ")}`);
   if (!pending && !ACTIONS.includes(action)) throw new Error(`--ready needs --action, one of ${ACTIONS.join(", ")}`);
   if ((action === "clear" || action === "fresh") && !completed) throw new Error(`--action ${action} needs --completed <what just finished>`);
   for (const [name, value] of [["--completed", completed], ["--reason", reason]])
     if (value && /[\r\n]/.test(value)) throw new Error(`${name} must be one line`);
-  return markHandoff({ statePath, state: pending ? "pending" : "ready", action, completed, reason, env });
+  return markHandoff({ statePath, state: pending ? "pending" : "ready", action, completed, reason, env, rule });
 }
 
 if (isMain(import.meta.url, process.argv[1])) {

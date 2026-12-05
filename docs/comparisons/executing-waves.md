@@ -116,8 +116,9 @@ compaction is the point, not a reduction in what the stage does.
    key, and the format has no `Ruling:` line (see (d)8).
 4. **Handoff blocks and wave-boundary compaction.** Every wave boundary and the
    stage end update `.devcycle/state.md` and emit the block defined by
-   `references/handoff.md`, including the context action and the gate that stops
-   the run until the user acts. Upstream has no context-lifecycle contract.
+   `references/handoff.md`, including the context action and, for any action but
+   `Continue`, the gate that stops the run until the user acts. Upstream has no
+   context-lifecycle contract.
 5. **Model routing from configuration.** This stage's two knobs —
    `implementerModel` and `taskReviewerModel` — resolve through
    `references/model-routing.md`: an explicit id binds verbatim, otherwise the file's
@@ -184,8 +185,9 @@ compaction is the point, not a reduction in what the stage does.
     and `git log` over conversation memory", which devcycle keeps.
     `/devcycle:continue` applies that table through `scripts/wave-setup.mjs`,
     and the playbook acts on the JSON it returns.
-14. **Mid-wave safety valve, walked or driven.** The coordinator reads the depth
-    band every task script returns; at `hard-stop` it dispatches nothing new,
+14. **Mid-wave safety valve, walked or driven.** The coordinator reads the reset
+    rule's answer every task script returns; on a `reset` by the `ceiling` or
+    `fallback` rule, or two scripts in a row answering `unknown`, it dispatches nothing new,
     finishes the tasks in flight and ends the session with the
     `Session ended mid-wave` handoff label, so the next session resumes the wave. Upstream has no
     context-lifecycle contract (see (c)4).

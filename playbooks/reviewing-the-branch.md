@@ -188,9 +188,11 @@ too.
 3. Emit this stage's block; on-device emits none. Stage completed: `branch-review`. Artifacts:
    the review report location, the branch, and `on-device: none (no rendered surface)`.
    Carry-overs: the accepted non-blocking findings (or `none`), then
-   `on-device skipped: <reason>`. Context action: `Clear + /devcycle:continue`. The block carries
+   `on-device skipped: <reason>`. Context action:
+   the reset rule's action for the `branch-review → finish (no rendered surface)` row of
+   `${CLAUDE_PLUGIN_ROOT}/references/handoff.md`. The block carries
    no `Start the fresh session …` line, and its ready mark is
-   `--action clear --completed branch-review`.
+   `--action <clear|continue> --completed branch-review`.
 
 **Otherwise,** set `stage: on-device` in `.devcycle/state.md` — the stage the next session
 resumes at — and, when its `checklist:` reads `none`, rewrite that line to

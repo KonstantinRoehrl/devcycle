@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // The context-depth probe: one transcript's last usage record measured against the observed model's
-// window. The depth gate calls this file directly so it no longer loads doctor's import closure;
-// `doctor.mjs --depth` stays as an adapter over the same functions.
+// window, and the reset rule's answer for it. The depth gate calls this file directly so it no longer
+// loads doctor's import closure; `doctor.mjs --depth` stays as an adapter over the same functions.
 
 // No docs page describes the session transcript, so this list owns the undocumented fields devcycle
 // reads, checked by key presence in transcripts the installed Claude Code wrote.
@@ -10,18 +10,18 @@
 // cwd — depth-probe.mjs, dream.mjs
 // sessionId — doctor.mjs
 // agentId — doctor.mjs
-// requestId — request-collapse.mjs
-// isSidechain — request-collapse.mjs, doctor.mjs
+// requestId — depth-probe.mjs, request-collapse.mjs
+// isSidechain — depth-probe.mjs, request-collapse.mjs, doctor.mjs, session-end.mjs
 // toolEndsTurn — dispatch-health.mjs
 // effort — dispatch-health.mjs, drive-watcher.mjs
 // attributionSkill — doctor.mjs, dream.mjs
 // attributionAgent — doctor.mjs
 // message — depth-probe.mjs, request-collapse.mjs, dispatch-health.mjs, doctor.mjs, dream.mjs, drive-execution.mjs, drive-watcher.mjs
-// message.id — request-collapse.mjs, drive-execution.mjs
+// message.id — depth-probe.mjs, request-collapse.mjs, drive-execution.mjs
 // message.role — dream.mjs
 // message.model — depth-probe.mjs, request-collapse.mjs, dispatch-health.mjs, doctor.mjs, drive-execution.mjs, drive-watcher.mjs
 // message.stop_reason — dispatch-health.mjs
-// message.content — depth-probe.mjs, request-collapse.mjs, dispatch-health.mjs, doctor.mjs, dream.mjs, drive-execution.mjs
+// message.content — depth-probe.mjs, request-collapse.mjs, dispatch-health.mjs, doctor.mjs, dream.mjs, drive-execution.mjs, session-end.mjs
 // message.usage — depth-probe.mjs, request-collapse.mjs, dispatch-health.mjs, doctor.mjs, drive-execution.mjs, drive-watcher.mjs
 // usage.input_tokens — depth-bands.mjs, pricing.mjs
 // usage.output_tokens — pricing.mjs, request-collapse.mjs, drive-execution.mjs
@@ -30,15 +30,15 @@
 // usage.cache_creation — pricing.mjs, doctor.mjs
 // usage.cache_creation.ephemeral_1h_input_tokens — pricing.mjs, doctor.mjs
 // usage.cache_creation.ephemeral_5m_input_tokens — pricing.mjs, doctor.mjs
-// content[].type — depth-probe.mjs, dispatch-health.mjs, doctor.mjs, dream.mjs
-// content[].content — depth-probe.mjs, dream.mjs
-// content[].name — depth-probe.mjs, dispatch-health.mjs, doctor.mjs, dream.mjs
-// content[].id — depth-probe.mjs, dispatch-health.mjs
-// content[].tool_use_id — depth-probe.mjs, dispatch-health.mjs
-// content[].text — depth-probe.mjs, dispatch-health.mjs, dream.mjs
-// content[].input — depth-probe.mjs, dispatch-health.mjs, doctor.mjs, dream.mjs
-// input.file_path — depth-probe.mjs, doctor.mjs
-// input.command — depth-probe.mjs, dispatch-health.mjs, doctor.mjs
+// content[].type — depth-probe.mjs, dispatch-health.mjs, doctor.mjs, dream.mjs, session-end.mjs
+// content[].content — depth-probe.mjs, dream.mjs, session-end.mjs
+// content[].name — depth-probe.mjs, dispatch-health.mjs, doctor.mjs, dream.mjs, session-end.mjs
+// content[].id — depth-probe.mjs, dispatch-health.mjs, session-end.mjs
+// content[].tool_use_id — depth-probe.mjs, dispatch-health.mjs, session-end.mjs
+// content[].text — depth-probe.mjs, dispatch-health.mjs, dream.mjs, session-end.mjs
+// content[].input — depth-probe.mjs, dispatch-health.mjs, doctor.mjs, dream.mjs, session-end.mjs
+// input.file_path — depth-probe.mjs, doctor.mjs, session-end.mjs
+// input.command — depth-probe.mjs, dispatch-health.mjs, doctor.mjs, session-end.mjs
 // input.description — dispatch-health.mjs
 // input.new_string — doctor.mjs
 // input.content — doctor.mjs
@@ -51,19 +51,22 @@
 // Fields above verified against Claude Code 2.1.334 on 2026-12-02
 // isApiErrorMessage — dispatch-health.mjs
 // isApiErrorMessage verified against Claude Code 2.1.334 on 2026-12-02
-import { existsSync, readdirSync } from "node:fs";
+// subtype — depth-probe.mjs
+// compactMetadata.trigger — depth-probe.mjs
+// subtype, compactMetadata.trigger verified against Claude Code 2.1.310 on 2026-12-03
+import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { basename, isAbsolute, join, relative, resolve } from "node:path";
 import { claudeConfigHome, resolveEffort } from "./claude-settings.mjs";
 import { parseFlags, requireValue } from "./cli-flags.mjs";
 import { eachRecord } from "./jsonl.mjs";
 import { isMain } from "./is-main.mjs";
-import { ASSUMED_WINDOW, budgetBand, contextDepth, windowFor } from "./depth-bands.mjs";
+import { ASSUMED_WINDOW, SYNTHETIC_MODEL, budgetBand, contextDepth, windowFor } from "./depth-bands.mjs";
+import { field } from "./md-field-core.mjs";
+import { collapseRequests, isTurn } from "./request-collapse.mjs";
+import { readRepoRows, sessionFigures } from "./reset-figures.mjs";
+import { fallbackFigures, resetAnswer } from "./reset-rule.mjs";
 
-export { ASSUMED_WINDOW, budgetBand, contextDepth, windowFor };
-
-// Records Claude Code writes for its own placeholders (session-limit notices and the like).
-// Every counter on them is zero, so they are skipped outright rather than reported unpriced.
-export const SYNTHETIC_MODEL = "<synthetic>";
+export { ASSUMED_WINDOW, SYNTHETIC_MODEL, budgetBand, contextDepth, windowFor };
 
 // Where Claude Code keeps its session transcripts: <config home>/projects.
 export function claudeProjectsDir(env = process.env) {
@@ -334,30 +337,88 @@ export function resolveDepth(env, cwd, { agentId } = {}) {
   return measured(contextDepth(last.usage), last.model);
 }
 
+// Every request's depth since the last restart, one per collapsed request, and whether Claude Code
+// auto-compacted the session at any point: a `compact_boundary` system record whose trigger is `auto`.
+// A compaction of either trigger is a restart, so what was carried before it counts no more. Parsed,
+// never string-matched: prompts quote the marker. Turns are kept slim so a long session's records are
+// not all held.
+function measureTranscript(file) {
+  const turns = [];
+  let compacted = false;
+  let restart = 0;
+  eachRecord(file, (r) => {
+    if (r.type === "system" && r.subtype === "compact_boundary") {
+      compacted ||= r.compactMetadata?.trigger === "auto";
+      restart = turns.length;
+    } else if (isTurn(r))
+      turns.push({ type: r.type, requestId: r.requestId, isSidechain: r.isSidechain,
+        message: { id: r.message.id, model: r.message.model, usage: r.message.usage } });
+  }, { lineFilter: (line) => line.includes('"usage"') || line.includes('"compact_boundary"') });
+  const depthsOf = (list) => collapseRequests(list).map((q) => contextDepth(q.message.usage));
+  return {
+    depths: depthsOf(turns.slice(restart)), compacted, model: turns.at(-1)?.message.model ?? null,
+    firstDepth: depthsOf(turns.slice(0, 1))[0] ?? null,
+  };
+}
+
+export function transcriptDepths(file) {
+  const { firstDepth, ...measures } = measureTranscript(file);
+  return measures;
+}
+
+function resetFor(file, { agentId, stage, figures, cwd } = {}) {
+  const { depths, compacted, model, firstDepth } = measureTranscript(file);
+  if (!depths.length) throw new Error(`no usage record ${model ? "since the last compaction " : ""}in ${basename(file)} — nothing to measure`);
+  const r = measured(depths.at(-1), model);
+  const f = figures ?? (agentId
+    ? fallbackFigures({ role: "subagent", stage, model })
+    : sessionFigures(readRepoRows(cwd), { stage, model }));
+  // A subagent's restart depth is its own first request: that is where a fresh re-dispatch starts.
+  const reset = resetAnswer({ depths, restartDepth: f.restartDepth ?? firstDepth, resetCost: f.resetCost,
+    resetCostSource: f.resetCostSource, model, window: r.window });
+  return { ...r, depths, compacted, reset };
+}
+
+export function resolveReset(env, cwd, { agentId, stage, figures } = {}) {
+  return resetFor(resolveTranscript(env, cwd, { agentId }), { agentId, stage, figures, cwd });
+}
+
+// The stage being measured, when no --stage names it: the cycle's recorded stage, else `other`.
+function recordedStage(cwd) {
+  const state = join(cwd, ".devcycle/state.md");
+  return (existsSync(state) && field(readFileSync(state, "utf8"), "stage")) || "other";
+}
+
+const dollars = (n) => (typeof n === "number" ? `$${n.toFixed(2)}` : "unknown");
+
+function resetClause(a) {
+  const reason = a.rule === "fallback" ? `, ${a.reason}` : "";
+  return ` — reset: ${a.action} (rule ${a.rule}, carried ${dollars(a.carried)} of ${dollars(a.resetCost)} ${a.resetCostSource ?? "unknown"}${reason})`;
+}
+
 export function depthLine(r) {
   const pct = (r.fraction * 100).toFixed(1);
   const assumed = r.windowProvisionalAs
     ? `, window assumed from ${r.windowProvisionalAs}`
     : r.windowAssumed ? ", window assumed — model not in scripts/pricing.mjs" : "";
-  return `depth: ${r.depth} tokens (${pct}% of ${r.window}, model ${r.model}${assumed}) — band: ${r.band}`;
+  return `depth: ${r.depth} tokens (${pct}% of ${r.window}, model ${r.model}${assumed}) — band: ${r.band}${r.reset ? resetClause(r.reset) : ""}`;
 }
 
 function main(argv) {
   let r;
   let json = false;
   try {
-    const { flags } = parseFlags(argv, { "--agent": "value", "--transcript": "value", "--json": "none" });
+    const { flags } = parseFlags(argv, { "--agent": "value", "--transcript": "value", "--stage": "value", "--json": "none" });
     json = "--json" in flags;
     const file = requireValue(flags, "--transcript");
     const agentId = requireValue(flags, "--agent", "an agent id");
+    const stage = requireValue(flags, "--stage", "a stage name") ?? recordedStage(process.cwd());
     if (file) {
-      // transcriptStats reads a missing file as an empty one, which would misreport a typo'd path.
+      // eachRecord reads a missing file as an empty one, which would misreport a typo'd path.
       if (!existsSync(file)) throw new Error(`transcript not found: ${file}`);
-      const s = transcriptStats(file);
-      if (!s) throw new Error(`no usage record in ${basename(file)} — nothing to measure`);
-      r = measured(s.depth, s.model);
+      r = resetFor(file, { agentId, stage, cwd: process.cwd() });
     } else {
-      r = resolveDepth(process.env, process.cwd(), { agentId });
+      r = resolveReset(process.env, process.cwd(), { agentId, stage });
     }
   } catch (e) {
     console.error(`depth-probe: ${e.message}`);
@@ -368,7 +429,9 @@ function main(argv) {
     const { effort, problem } = resolveEffort({ env: process.env, cwd: process.cwd(), model: r.model });
     r = { ...r, effort, effortProblem: problem ?? null };
   }
-  console.log(json ? JSON.stringify(r) : depthLine(r));
+  // One entry per request: too long to print, and no CLI reader wants it.
+  const { depths, ...out } = r;
+  console.log(json ? JSON.stringify(out) : depthLine(out));
 }
 
 if (isMain(import.meta.url, process.argv[1])) main(process.argv.slice(2));

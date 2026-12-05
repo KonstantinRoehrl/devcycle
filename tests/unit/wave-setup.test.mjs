@@ -18,7 +18,7 @@ import { RETRY_CAP, pluginUpdateDetail, taskPosition, waveSetup } from "../../sc
 import { UNREADABLE_PLUGIN_VERSION, installedVersion } from "../../scripts/verification.mjs";
 import { DRIVE_LOCK_REL, acquireDriveLock, driveTokenHash, releaseDriveLock } from "../../scripts/drive-lock.mjs";
 import { RESULT_REL, holderLiveness } from "../../scripts/drive-result.mjs";
-import { parseLedgerLine } from "../../scripts/task-ledger.mjs";
+import { parseLedgerLine, RESET_CAP, RESET_OUTCOME } from "../../scripts/task-ledger.mjs";
 import { reviewLoopId } from "../../scripts/review-loop.mjs";
 import { escalationPlanHash } from "../../scripts/model-policy.mjs";
 import { gitToplevel, hashSession, repoSlug } from "../../scripts/run-record.mjs";
@@ -102,6 +102,21 @@ function sessionEnv(repo, model, { input = 1000, cacheRead = 0 } = {}) {
 }
 // 152340 tokens on a 1M window: over budget.
 const overBudget = (repo) => sessionEnv(repo, "claude-opus-5", { input: 52340, cacheRead: 100000 });
+// No price for the model: the rule cannot cost the depth and falls back to the over-budget band.
+const unpricedOverBudget = (repo) => sessionEnv(repo, "claude-mythos-9", { input: 52340, cacheRead: 100000 });
+// 360000 tokens on a 1M window: past the ceiling.
+const pastCeiling = (repo) => sessionEnv(repo, "claude-opus-5", { input: 10000, cacheRead: 350000 });
+// Reset figures come from the repository's run records; an empty store keeps them at the labelled fallback.
+function withEmptyRuns(fn) {
+  const before = process.env.DEVCYCLE_RUNS_DIR;
+  process.env.DEVCYCLE_RUNS_DIR = makeTempDir("wave-setup-runs-");
+  try {
+    return fn();
+  } finally {
+    if (before === undefined) delete process.env.DEVCYCLE_RUNS_DIR;
+    else process.env.DEVCYCLE_RUNS_DIR = before;
+  }
+}
 // The result file a driver's end leaves beside the state file.
 const runEnd = (outcome, fields = {}) => ({ code: 1, outcome, reason: null, task: null, detail: `the run ended: ${outcome}`,
   startedAt: "2026-10-13T09:00:00Z", endedAt: "2026-10-13T09:30:00Z", progressed: true, noProgressEnds: 0, ...fields });
@@ -116,6 +131,15 @@ function deadLock(c) {
     log: join(c.repo, ".devcycle", "drive.log"), tokenHash: null }) + "\n");
   return c;
 }
+
+// A reset report, for each role, and one past the cap.
+const RESET_ROWS = [
+  [[keyed(2, "dispatched", "model fast", 0, 0), keyed(2, "report-received", `${RESET_OUTCOME} 1 of ${RESET_CAP}`, 0, 0, ".devcycle/briefs/2-implementer-continuation.md")],
+    "reset-implementer", "redispatch-implementer"],
+  [[keyed(2, "review-round", "model fast", 1, 0), keyed(2, "review-verdict", `${RESET_OUTCOME} 1 of ${RESET_CAP}`, 1, 0, ".devcycle/findings/2-continuation.md")],
+    "reset-reviewer", "redispatch-reviewer"],
+  [[keyed(2, "report-received", `${RESET_OUTCOME} ${RESET_CAP + 1} of ${RESET_CAP}`, 0, 2)], "reset-cap", "needs-user"],
+];
 
 test("every resume-table row maps a task's last ledger event to its next action, most specific row first", () => {
   const rows = [
@@ -138,6 +162,7 @@ test("every resume-table row maps a task's last ledger event to its next action,
     [[entry(2, "user-decision", "keep the residue")], "user-decision", "follow-decision"],
     [[entry(2, "user-decision", "sweep dirty-targets src/b.mjs")], "sweep-decision", "needs-user"],
     [[entry(2, "user-decision", "sweep again once src/b.mjs is clean")], "user-decision", "follow-decision"],
+    ...RESET_ROWS,
   ];
   for (const [lines, position, next, reason] of rows)
     assert.deepEqual(taskPosition(lines.map(parseLedgerLine)), { position, next, ...(reason && { reason }) }, lines.join(" | ") || "no ledger line");
@@ -342,13 +367,17 @@ test("the branch verdict: on the recorded topic branch, on another branch, or a 
   assert.equal(setup(cycle({ branch: "main" })).branch.verdict, "integration");
 });
 
-test("the depth band rides along; an unmeasurable depth is unknown, and neither stops a manual resume", () => {
+test("the depth band and the rule's answer ride along; neither stops a manual resume", () => withEmptyRuns(() => {
   const c = cycle();
   const unknown = setup(c);
-  assert.deepEqual([unknown.depth.band, unknown.depth.tokens, unknown.depthBand, unknown.action], ["unknown", null, "unknown", "resume"]);
+  assert.deepEqual([unknown.depth.band, unknown.depth.tokens, unknown.depth.reset, unknown.depthBand, unknown.action],
+    ["unknown", null, { action: "unknown", rule: "unknown" }, "unknown", "resume"]);
   const deep = setup(c, { env: overBudget(c.repo) });
   assert.deepEqual([deep.depth.band, deep.depth.tokens, deep.depthBand, deep.action], ["over-budget", 152340, "over-budget", "resume"]);
-});
+  assert.deepEqual([deep.depth.reset.action, deep.depth.reset.rule, deep.depth.reset.resetCostSource], ["continue", "cost", "fallback"]);
+  const ceiling = setup(c, { env: pastCeiling(c.repo) });
+  assert.deepEqual([ceiling.depth.reset.action, ceiling.depth.reset.rule, ceiling.action], ["reset", "ceiling", "resume"]);
+}));
 
 test("manual stops: another checkout's file, a stale file; a live driver on this state file is attached to, not a stop", () => {
   const foreign = setup(cycle({ root: "/nowhere/else" }));
@@ -394,8 +423,21 @@ test("drive mode: only a session holding the live driver's token drives; not opt
   const moved = cycle(opted);
   sh("git", ["checkout", "-q", "main"], { cwd: moved.repo });
   withLock(moved, () => assert.deepEqual([driven(moved).stopReason, driven(moved).stopTask], ["branch", null]));
-  const deep = cycle(opted);
-  withLock(deep, () => assert.equal(driven(deep, { env: overBudget(deep.repo) }).stopReason, "depth-at-start"));
+  withEmptyRuns(() => {
+    const deep = cycle(opted);
+    withLock(deep, () => assert.notEqual(driven(deep, { env: overBudget(deep.repo) }).stopReason, "depth-at-start", "a cost answer never stops a driven start"));
+    const unpriced = cycle(opted);
+    withLock(unpriced, () => {
+      const r = driven(unpriced, { env: unpricedOverBudget(unpriced.repo) });
+      assert.deepEqual([r.stopReason, r.stopDetail],
+        ["depth-at-start", "the session starts at 152340 tokens (reset-at-boundary by the fallback rule, band over-budget)"]);
+    });
+    const ceiling = cycle(opted);
+    withLock(ceiling, () => {
+      const r = driven(ceiling, { env: pastCeiling(ceiling.repo) });
+      assert.deepEqual([r.stopReason, r.stopDetail], ["depth-at-start", "the session starts at 360000 tokens (reset by the ceiling rule, band hard-stop)"]);
+    });
+  });
   const closed = cycle(opted);
   writeFileSync(closed.statePath, readFileSync(closed.statePath, "utf8").replace("- stage: execution", "- stage: branch-review"));
   withLock(closed, () => assert.equal(driven(closed).stopReason, "resume-check"));
@@ -577,7 +619,7 @@ test("drive.escalation: a token for this plan asks nothing again, one for anothe
 
 test("drive.escalation: computed on ask, start and gate; null on manual, with no session model or no family above it; absent on attach", () => {
   const ask = cycle();
-  const asked = setup(ask, { knobsLine: KNOBS, env: sessionEnv(ask.repo, "claude-sonnet-5-5") });
+  const asked = withEmptyRuns(() => setup(ask, { knobsLine: KNOBS, env: sessionEnv(ask.repo, "claude-sonnet-5-5") }));
   assert.equal(asked.drive.action, "ask");
   assert.deepEqual(asked.drive.escalation,
     { family: "opus", model: "claude-opus-5-5", sessionModel: "claude-sonnet-5-5", planHash: escalationPlanHash(PLAN), tasks: [TASK_3] });
