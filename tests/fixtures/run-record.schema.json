@@ -143,7 +143,7 @@
       "properties": {
         "kind": { "const": "event" },
         "runId": { "type": "string", "pattern": "^[0-9a-f]{16}$" },
-        "event": { "enum": ["gate-fail", "gate-pass-clean", "gate-deferred-foreign-change", "user-correction-at-gate", "review-reject", "depth-breach", "gate-ran", "spec-review", "review-depth", "stop-request"] },
+        "event": { "enum": ["gate-fail", "gate-pass-clean", "gate-deferred-foreign-change", "user-correction-at-gate", "review-reject", "depth-breach", "gate-ran", "spec-review", "review-depth", "stop-request", "research-offer", "citation-check"] },
         "stage": {
           "enum": [
             "scoping", "audit", "diagnosis", "brainstorm", "planning", "execution",
@@ -159,6 +159,12 @@
         "consent": { "enum": ["none", "panel", "single"] },
         "legs": { "type": "string", "pattern": "^[A-Za-z]+(,[A-Za-z]+)*$" },
         "planDigest": { "type": "string", "pattern": "^[0-9a-f]{12}$" },
+        "offerVerdict": { "enum": ["unsuitable", "accepted", "declined"] },
+        "signals": { "type": "string", "pattern": "^[a-z0-9-]+(,[a-z0-9-]+)*$" },
+        "confirmed": { "type": "integer", "minimum": 0 },
+        "contradicted": { "type": "integer", "minimum": 0 },
+        "notFound": { "type": "integer", "minimum": 0 },
+        "unconfirmable": { "type": "integer", "minimum": 0 },
         "ts": { "type": "string", "format": "date-time" }
       },
       "required": ["kind", "runId", "event", "stage", "ts"],
