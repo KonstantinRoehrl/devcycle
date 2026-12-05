@@ -5,6 +5,28 @@ reversal have somewhere to point. Newest first. Each entry: the decision, why, a
 supersedes. Historical documents (the dry-run report, platform notes, the founding spec)
 are evidence of their moment — they get a forward pointer here, never a rewrite.
 
+## 2026-12-05 — the routing reference says when a task reviewer goes above the session (#533)
+
+**Decision:** `references/model-routing.md` § Model tiers spells out what a current approval does to a task reviewer and to a set `taskReviewerModel`. The ceilings that grow to fit it, and those this branch had left above the measured size, are set to the measured figures; they replace the figures in the entries below.
+
+**Why:** the shortened sentence did not say that a lift needs an approval, or that the reviewer never goes above the approved model.
+
+**Budgets:**
+
+```text
+budget: context-budget.json commands/continue.md 91032
+budget: context-budget.json commands/cycle.md 103636
+budget: context-budget.json playbooks/executing-waves.md 133310
+budget: context-budget.json playbooks/maintaining-the-repo.md 95606
+budget: context-budget.json playbooks/receiving-review.md 132539
+budget: context-budget.json playbooks/reviewing-code.md 108113
+budget: context-budget.json playbooks/reviewing-the-branch.md 63449
+budget: context-budget.json playbooks/sweeping-mechanical-changes.md 92480
+budget: context-budget.json playbooks/taking-the-fast-path.md 56871
+budget: context-budget.json references/model-routing.md 10315
+budget: surface-budget.json surfaceTotal 7985
+```
+
 ## 2026-12-05 — the environmental-red rule reads `--cwd` and `--dir` and leaves rarer path forms as limits (#533)
 
 **Decision:** the rule in `references/ledger.md` § Task scripts also reads the directory a `--cwd` or `--dir` gives, and counts the directories above a **Files:** entry that was never written. It names as limits `pushd`, a `cd` opening a `bash -c` or `sh -c` script, a chained `cd`, a brace pattern and a Python dotted module name, and says which red gates reject no round. A missing file that neither the task's commit nor its **Files:** holds does not disqualify an environmental red.

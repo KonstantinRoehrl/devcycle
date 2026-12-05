@@ -56,8 +56,10 @@ or cannot reach the subagent (`perDispatchEffort` in `scripts/claude-settings.mj
 dispatch's outcome names why. When the session tier is the fast tier, rungs 2 and 3 raise effort
 instead. A pin keeps its model and climbs effort only; a pool's rung 3 moves one entry up, or climbs
 effort where the ceiling holds both on one model. A task reviewer runs on the fast tier at the base
-effort, and on the session tier when the round it reviews ran there or above the fast tier (above the session: that model, capping a knob). `walkthroughModel` and `branchReviewModel` have no ladder — both judge — so a pool on
-either resolves to its top entry, still under the ceiling.
+effort, and on the session tier when the round it reviews ran there or above the fast tier. Only a current
+approval (**The ceiling** below) lifts it above the session, when that round ran above it: to the round's model,
+never above the approved one, and a set `taskReviewerModel` is held at or below that. `walkthroughModel` and
+`branchReviewModel` have no ladder — both judge — so a pool on either resolves to its top entry, still under the ceiling.
 
 **Research and exploration dispatches** (`references/delegation.md` § Research dispatches) take the
 fast tier, always — read-only work whose output is a map rather than a judgment. The session tier
