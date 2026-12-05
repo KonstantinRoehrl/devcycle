@@ -11,25 +11,29 @@ import {
   CURRENT_FORMAT, MIGRATIONS, contractErrors, formatStopMessage, formatVerdict, isPendingRename, liveLedgerPatterns, settleFormat, stampFormat,
 } from "../../scripts/cycle-format.mjs";
 import { checkState } from "../../scripts/resume-check.mjs";
-import { ledgerPlan, parseLedgerLine } from "../../scripts/task-ledger.mjs";
+import { ledgerPlan, parseLedgerLine, rejectedOutcome, taskEntries, verifiedFailures } from "../../scripts/task-ledger.mjs";
+import { classStepOf } from "../../scripts/model-policy.mjs";
 import { ledgerSlotState } from "../../scripts/ledger-slot.mjs";
 import { acquireDriveLock, releaseDriveLock } from "../../scripts/drive-lock.mjs";
 
-const FROZEN = join(process.cwd(), "tests/fixtures/cycle-format/format-0");
+const frozenDir = (format) => join(process.cwd(), `tests/fixtures/cycle-format/format-${format}`);
 
-// A throwaway repo holding the frozen state file and one of the frozen ledgers.
-function frozenCycle(ledgerName = "ledger.md") {
+// A throwaway repo holding a frozen format's state file and one of its ledgers.
+function frozenCycle(ledgerName = "ledger.md", format = 0) {
   const repo = realpathSync(makeRepo());
   mkdirSync(join(repo, ".devcycle"), { recursive: true });
   writeInto(repo, "docs/plan.md", "# plan\n");
   const statePath = join(repo, ".devcycle/state.md");
-  const text = readFileSync(join(FROZEN, "state.md"), "utf8").replace("- root: /repo", `- root: ${repo}`).replace("- branch: feat/old-cycle (cut from dev at 0000000)", "- branch: main");
+  const text = readFileSync(join(frozenDir(format), "state.md"), "utf8").replace("- root: /repo", `- root: ${repo}`).replace("- branch: feat/old-cycle (cut from dev at 0000000)", "- branch: main");
   writeFileSync(statePath, text);
-  if (ledgerName) copyFileSync(join(FROZEN, ledgerName), join(repo, ".devcycle/ledger.md"));
+  if (ledgerName) copyFileSync(join(frozenDir(format), ledgerName), join(repo, ".devcycle/ledger.md"));
   return { repo, statePath, ledgerPath: join(repo, ".devcycle/ledger.md") };
 }
 const settle = (c, opts = {}) => settleFormat(c.statePath, { checked: checkState(c.statePath), ...opts });
 const read = (p) => readFileSync(p, "utf8");
+const CURRENT_ROW = new RegExp(`^- format: ${CURRENT_FORMAT}$`, "m");
+// A reviewer rejection as format 1 wrote it, rewritten the way the migration leaves it.
+const counted = (ledger) => ledger.replaceAll(" outcome=rejected ref=", ` outcome=${rejectedOutcome(1)} ref=`);
 
 test("the verdict: no row is format 0, equal, newer, unparseable", () => {
   assert.deepEqual(formatVerdict("# devcycle state\n- stage: planning\n"), { verdict: "older", from: 0 });
@@ -54,7 +58,7 @@ test("a state with only the row to add crosses silently, with no backup", () => 
   const r = settle(c);
   assert.equal(r.status, "migrated");
   assert.deepEqual(r.report, []);
-  assert.match(read(c.statePath), /^- format: 1$/m);
+  assert.match(read(c.statePath), CURRENT_ROW);
   assert.equal(existsSync(join(c.repo, ".devcycle/format-backup-0")), false);
 });
 
@@ -87,7 +91,7 @@ test("a headerless ledger asks, changes nothing until answered, and each answer 
   const no = frozenCycle("ledger-headerless.md");
   assert.equal(settle(no, { answer: "no" }).status, "migrated");
   assert.equal(ledgerPlan(no.ledgerPath), null);
-  assert.match(read(no.statePath), /^- format: 1$/m);
+  assert.match(read(no.statePath), CURRENT_ROW);
   assert.equal(ledgerSlotState({ root: no.repo, plan: "docs/plan.md", run: null }), "stale");
 });
 
@@ -123,6 +127,45 @@ test("the frozen cycle resolves to the same position after migrating", () => {
   assert.deepEqual(lines.map((l) => [l.task, l.event]), [["1", "dispatched"], ["1", "committed"]]);
   assert.equal(ledgerSlotState({ root: c.repo, plan: "docs/plan.md", run: "00000000000000a1" }), "fresh");
   assert.equal(checkState(c.statePath).format.verdict, "equal");
+});
+
+test("a format-1 cycle keeps the failures its uncounted rejections recorded", () => {
+  const c = frozenCycle("ledger.md", 1);
+  const original = read(c.ledgerPath);
+  const r = settle(c);
+  assert.equal(verifiedFailures(taskEntries(c.ledgerPath, "1")), 2, "both of task 1's rejections count again");
+  assert.equal(verifiedFailures(taskEntries(c.ledgerPath, "2")), 1, "the green-gate red counts, the missing findings file does not");
+  assert.equal(r.status, "migrated");
+  assert.equal(read(c.ledgerPath), counted(original), "only the uncounted rejections changed");
+  assert.equal(read(join(c.repo, ".devcycle/format-backup-1/ledger.md")), original);
+  assert.ok(r.report.some((l) => /^ledger\.md: 2 reviewer rejections /.test(l)), r.report.join("\n"));
+  assert.match(read(c.statePath), CURRENT_ROW);
+  const pooled = taskEntries(c.ledgerPath, "1").findLast((e) => e.event === "dispatched");
+  assert.equal(classStepOf(pooled.outcome), 1, "a format-1 pooled round above the fast tier keeps its reviewer above it");
+
+  const migrated = read(c.ledgerPath);
+  writeFileSync(c.statePath, read(c.statePath).replace(CURRENT_ROW, "- format: 1"));
+  assert.deepEqual(settle(c).report, [], "a second run of the step reported again");
+  assert.equal(read(c.ledgerPath), migrated);
+});
+
+test("a ledger whose header names another plan keeps its rejections as written", () => {
+  const c = frozenCycle("ledger.md", 1);
+  writeFileSync(c.ledgerPath, read(c.ledgerPath).replace("Plan: `docs/plan.md`", "Plan: `docs/older.md`"));
+  const before = read(c.ledgerPath);
+  const r = settle(c);
+  assert.equal(r.status, "migrated");
+  assert.deepEqual(r.report, []);
+  assert.equal(read(c.ledgerPath), before);
+});
+
+test("a format-0 cycle runs both steps, so its repaired header also gets its rejection counted", () => {
+  const c = frozenCycle("ledger-unbackticked.md");
+  writeFileSync(c.ledgerPath, `${read(c.ledgerPath)}- [2026-08-01T00:20:00Z] task=2 event=review-verdict outcome=rejected ref=none\n`);
+  const r = settle(c);
+  assert.equal(r.status, "migrated");
+  assert.equal(verifiedFailures(taskEntries(c.ledgerPath, "2")), 1);
+  assert.ok(r.report.some((l) => /^ledger\.md: 1 reviewer rejection /.test(l)), r.report.join("\n"));
 });
 
 test("a live driver blocks the settle, unless this session is that driver's", () => {
@@ -187,7 +230,7 @@ test("a stage a pending step renames is rewritten, and does not read as stale fi
   assert.equal(isPendingRename("planning", 0, steps), false);
   const c = frozenCycle(null);
   writeFileSync(c.statePath, read(c.statePath).replace("- stage: execution", "- stage: old-stage"));
-  const r = settleFormat(c.statePath, { checked: { ok: true, stage: "old-stage", format: { verdict: "older", from: 0 } }, migrations: steps });
+  const r = settleFormat(c.statePath, { checked: { ok: true, stage: "old-stage", format: { verdict: "older", from: 0 } }, migrations: steps, current: 1 });
   assert.equal(r.status, "migrated");
   assert.match(read(c.statePath), /^- stage: planning$/m);
 });

@@ -46,7 +46,7 @@ model id written here, because ids in playbook prose rot as models change:
 
 **The ladder.** An implementer attempt runs on rung 1 plus its task's verified failures, which
 `verifiedFailures` in `scripts/task-ledger.mjs` counts: blocking review findings, or a red green gate
-that is not also red on the gate commit's parent. Rung 1 is the fast tier at the base effort, rung 2
+that is not environmental. Rung 1 is the fast tier at the base effort, rung 2
 the fast tier one level of `EFFORT_LEVELS` (`scripts/claude-settings.mjs`) up, capped at `EFFORT_CAP`
 (`scripts/model-policy.mjs`), rung 3 the session tier at the base effort. The ladder adds no round:
 a rejection in review round `ROUND_CAP` (`scripts/review-loop.mjs`) ends the task
@@ -82,8 +82,9 @@ silent. The only path above the ceiling is a driven task the user allowed at the
 
 A pinned or ceiling id is dispatched as its family's alias, the only form the Agent tool takes (the
 `agent-model-aliases` row of `references/platform-sources.md` § Facts), and the dispatch row records
-the `--model` value, else a set knob's whole value (a pool's list included), as `requestedModel`. An
-id no alias matches dispatches with no model override, the form that cannot exceed the orchestrator.
+that alias as `dispatchModel`, and the `--model` value, else a set knob's whole value (a pool's list
+included), as `requestedModel`. An id no alias matches dispatches with no model override, the form
+that cannot exceed the orchestrator.
 
 **Resolving a configured knob.** `scripts/task-dispatch.mjs` resolves `implementerModel` and
 `taskReviewerModel` per dispatch. The branch review and the on-device walkthrough are not dispatched

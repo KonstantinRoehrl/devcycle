@@ -27,7 +27,7 @@ import { isMain } from "./is-main.mjs";
 import { matchedLessons } from "./lesson-match.mjs";
 import { fieldText } from "./md-field.mjs";
 import { loadTable, parsePool, rank } from "./model-pool.mjs";
-import { cappedOutcome, ceilingFrom, classStepOf, escalationPlanHash, escalationTarget, loadPolicy, parseAdvisor, parseEscalateToken, resolveRole } from "./model-policy.mjs";
+import { cappedOutcome, ceilingFrom, classStepOf, escalationPlanHash, escalationTarget, loadPolicy, parseEscalateToken, resolveRole, runAdvisor } from "./model-policy.mjs";
 import { installedVersion } from "./platform-sources.mjs";
 import { PLANNING_DEFAULT_MODELS } from "./pricing.mjs";
 import { writeResetFigures } from "./reset-figures.mjs";
@@ -88,16 +88,19 @@ export const roundFindingsPath = (task, round) => `.devcycle/findings/${task}-ro
 
 const dispatchRecordPath = (task, role, round, retry) => `.devcycle/dispatch/${task}-${role}-${round}-${retry}.json`;
 
-// What a dispatch was routed on, or null with no record or one written without it.
-export function readDispatchFacts(root, { task, role, round, retry }) {
+// A dispatch's start record, or null with none.
+export function readDispatchRecord(root, { task, role, round, retry }) {
   const record = join(root, dispatchRecordPath(task, role, round, retry));
-  return existsSync(record) ? (JSON.parse(readFileSync(record, "utf8")).routing ?? null) : null;
+  return existsSync(record) ? JSON.parse(readFileSync(record, "utf8")) : null;
 }
+
+// What a dispatch was routed on, or null with no record or one written without it.
+export const readDispatchFacts = (root, key) => readDispatchRecord(root, key)?.routing ?? null;
 
 // When the dispatch behind a keyed `dispatched` line started: its record's time, else the line's own.
 export function implementerStartedAt(root, task, { round, retry, stamp }) {
-  const record = join(root, dispatchRecordPath(task, "implementer", round, retry));
-  return existsSync(record) ? JSON.parse(readFileSync(record, "utf8")).startedAt : stamp;
+  const record = readDispatchRecord(root, { task, role: "implementer", round, retry });
+  return record ? record.startedAt : stamp;
 }
 
 // Whether the file at `rel` can be the work of an agent dispatched at `startedAt`: an older one is an
@@ -291,9 +294,9 @@ export function routeDispatch({ role, root, ledger, task, orchestrator, stepsUns
   const asked = requested || (parsePool(knob).kind === "unset" ? undefined : knob);
   const routing = {
     role, ...(rung === null ? {} : { rung }), tier, effort, ceiling,
-    ...(driven ? { advisor: parseAdvisor(driveRow) ?? "none" } : {}),
+    ...(driven ? { advisor: runAdvisor(driveRow, env).advisor ?? "none" } : {}),
     ...(asked ? { requestedModel: asked } : {}),
-    model, ...planned, stepsUnspecified,
+    model, ...(dispatch ? { dispatchModel: dispatch } : {}), ...planned, stepsUnspecified,
     ...(role === "reviewer" ? measuredDiff(root, files) : {}),
   };
   return { model, dispatchModel: dispatch, effort, rung, modelOutcome: cappedNote({ policyRole, ceiling, driven, knob, facts, escalation, token, planHash, model, outcome, targetKnob: recordedKnobs[roles.implementer.knob] }), routing };

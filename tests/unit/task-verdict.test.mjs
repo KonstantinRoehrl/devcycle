@@ -533,10 +533,12 @@ test("a reviewer's verdict writes its dispatch row, with the facts its dispatch 
 
 test("a missing findings file is a rejected reviewer dispatch; a reviewer with no dispatch record gets no row", () => {
   const f = fixture();
-  reviewerRecord(f, { ...REVIEW_ROUTING, model: "claude-sonnet-5-5", tier: "fast" });
-  verdict(f);
+  reviewerRecord(f, { ...REVIEW_ROUTING, model: "claude-sonnet-4-5", requestedModel: "claude-sonnet-4-5", dispatchModel: "sonnet", tier: "knob" });
+  const r = verdict(f);
+  assert.equal(r.status, 0, JSON.stringify(r.out));
   const [row] = rows(f).filter((x) => x.kind === "dispatch");
-  assert.deepEqual([row.outcome, row.model, row.modelSource], ["rejected", "claude-sonnet-5-5", "explicit"]);
+  assert.deepEqual([row.outcome, row.model, row.modelSource, row.requestedModel, row.dispatchModel],
+    ["rejected", "claude-sonnet-4-5", "explicit", "claude-sonnet-4-5", "sonnet"]);
   const bare = fixture();
   writeInto(bare.repo, ".devcycle/findings/5-round-1.md", ACCEPT);
   verdict(bare);

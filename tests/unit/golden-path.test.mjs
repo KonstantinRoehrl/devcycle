@@ -7,6 +7,7 @@
 // across the whole surface — commands, playbooks, references, agents and workflows — and
 // belong to no single script. Adding new scenario assertions here is the intended path:
 // they go in this file rather than a parallel golden-path suite.
+import { CURRENT_FORMAT } from "../../scripts/cycle-format.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, existsSync, readdirSync } from "node:fs";
@@ -828,7 +829,7 @@ test("harvested: executing-waves/model-routing — the ladder's climb and the le
   const topRung = ladderRung(Number.MAX_SAFE_INTEGER);
   for (const clause of [
     "An implementer attempt runs on rung 1 plus its task's verified failures, which `verifiedFailures` in `scripts/task-ledger.mjs` counts",
-    "blocking review findings, or a red green gate that is not also red on the gate commit's parent",
+    "blocking review findings, or a red green gate that is not environmental.",
     "Rung 1 is the fast tier at the base effort",
     "capped at `EFFORT_CAP` (`scripts/model-policy.mjs`)",
     `rung ${topRung} the session tier at the base effort`,
@@ -2933,7 +2934,7 @@ test("/devcycle:continue routes every format outcome to the section that owns it
   assert.match(t, /formatReport/);
   assert.match(t, /cycle-format/);
   const resume = read("references/resume.md");
-  assert.match(resume, /^- format: 1$/m);
+  assert.match(resume, new RegExp(`^- format: ${CURRENT_FORMAT}$`, "m"));
   assert.match(resume, /^## The format row$/m);
   const drive = read("references/drive.md");
   assert.match(drive, /`plugin-updated`/);

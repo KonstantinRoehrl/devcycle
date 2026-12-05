@@ -19,7 +19,7 @@ import { ROUND_CAP, exhaustReviewLoop } from "./review-loop.mjs";
 import { validateCulprit } from "./run-record.mjs";
 import { now } from "./stamp.mjs";
 import { commitArgs, taskCommit } from "./task-commit.mjs";
-import { readDispatchFacts } from "./task-dispatch.mjs";
+import { readDispatchRecord } from "./task-dispatch.mjs";
 import {
   MISSING_FINDINGS, RESET_CAP, RESET_OUTCOME, UsageError, appendLedgerLine, appendRunRecordOnce, checkIds, countFlag, isNoVerdict,
   latestKeyed, ledgerKey, nextRetry, parseLedgerLine, rejectedBlocking, rejectedOutcome, resetCount, resetOutcome, retryCount,
@@ -128,10 +128,9 @@ function noVerdictResult(ledger, task, base, parsed, appended) {
 
 // The reviewer's `dispatch` row, or null with no routing record: its model is then unknown.
 function reviewerDispatch(root, task, { round, retry, stamp }, outcome) {
-  const routing = readDispatchFacts(root, { task, role: "reviewer", round, retry });
-  if (!routing) return null;
-  const { model, ...facts } = routing;
-  const record = JSON.parse(readFileSync(join(root, `.devcycle/dispatch/${task}-reviewer-${round}-${retry}.json`), "utf8"));
+  const record = readDispatchRecord(root, { task, role: "reviewer", round, retry });
+  if (!record?.routing) return null;
+  const { model, ...facts } = record.routing;
   return {
     taskId: task, agentType: "devcycle:task-reviewer", model: model ?? facts.ceiling, modelSource: model ? "explicit" : "inherited",
     startedAt: record.startedAt ?? stamp, endedAt: now(), outcome, reviewRound: round, retryIndex: retry, role: "reviewer", ...facts,

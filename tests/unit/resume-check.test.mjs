@@ -6,6 +6,7 @@ import { spawnSync } from "node:child_process";
 import { gitToplevel, hashSession, repoSlug } from "../../scripts/run-record.mjs";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { checkState, ownershipOf } from "../../scripts/resume-check.mjs";
+import { CURRENT_FORMAT } from "../../scripts/cycle-format.mjs";
 import { commitAll, makeFakeBin, makeRepo, sh, writeInto } from "./helpers.mjs";
 
 const SCRIPT = join(process.cwd(), "scripts/resume-check.mjs");
@@ -590,7 +591,7 @@ test("an older state file gains the row and prints nothing extra when nothing el
   const r = run(state);
   assert.equal(r.status, 0, r.stderr);
   assert.doesNotMatch(r.stdout, /format-/);
-  assert.match(readFileSync(state, "utf8"), /^- format: 1$/m);
+  assert.match(readFileSync(state, "utf8"), new RegExp(`^- format: ${CURRENT_FORMAT}$`, "m"));
 });
 
 test("a stale older file is reported as stale and never stamped", () => {
@@ -642,7 +643,7 @@ test("an unparseable format row with an unknown stage gets the row message, not 
 
 test("a stage nothing explains still reads as stale under a current format row", () => {
   const dir = makeTempDir("resume-check-");
-  const r = run(makeState(dir, ["- format: 1", "- stage: a-stage-from-the-future"]));
+  const r = run(makeState(dir, [`- format: ${CURRENT_FORMAT}`, "- stage: a-stage-from-the-future"]));
   assert.equal(r.status, 1);
   assert.match(r.stderr, /stale/);
   assert.match(r.stderr, /not a valid devcycle stage/);

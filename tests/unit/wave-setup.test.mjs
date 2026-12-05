@@ -11,7 +11,7 @@ import { fileURLToPath } from "node:url";
 import { once } from "node:events";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { makeRepo, sh, writeInto } from "./helpers.mjs";
-import { MIGRATIONS, settleFormat, stampFormat } from "../../scripts/cycle-format.mjs";
+import { CURRENT_FORMAT, MIGRATIONS, settleFormat, stampFormat } from "../../scripts/cycle-format.mjs";
 import { checkState } from "../../scripts/resume-check.mjs";
 import { isLiveHolder } from "../../scripts/file-lock.mjs";
 import { RETRY_CAP, pluginUpdateDetail, taskPosition, waveSetup } from "../../scripts/wave-setup.mjs";
@@ -744,13 +744,14 @@ test("overview: waves, tasks and committed counts from the Dispatch Map, for par
 });
 
 const stateOf = (c) => readFileSync(c.statePath, "utf8");
+const CURRENT_ROW = new RegExp(`^- format: ${CURRENT_FORMAT}$`, "m");
 
 test("format: an older cycle gains the row silently and resumes where it was", () => {
   const c = cycle({ ledger: [committed(1)] });
   const r = setup(c);
   assert.equal(r.action, "resume");
   assert.deepEqual([r.formatReport, r.formatQuestion], [[], null]);
-  assert.match(stateOf(c), /^- format: 1$/m);
+  assert.match(stateOf(c), CURRENT_ROW);
   assert.equal(r.overview.committed, 1);
 });
 
@@ -874,7 +875,7 @@ test("format: a stage a pending migration renames to execution is migrated first
     assert.equal(r.state.stage, "execution");
     assert.match(r.formatReport.join("\n"), /retired-stage is now execution/);
     assert.match(stateOf(c), /^- stage: execution$/m);
-    assert.match(stateOf(c), /^- format: 1$/m);
+    assert.match(stateOf(c), CURRENT_ROW);
     assert.equal(r.overview.committed, 1);
   });
 });
@@ -900,7 +901,7 @@ test("format: a driven session migrates a renamed stage before it reads it, once
 });
 
 test("format: a current-format cycle is read exactly as before, and its file is not touched", () => {
-  const c = cycle({ state: ["- format: 1"], ledger: [committed(1)] });
+  const c = cycle({ state: [`- format: ${CURRENT_FORMAT}`], ledger: [committed(1)] });
   const before = stateOf(c);
   const r = setup(c);
   assert.equal(r.action, "resume");
@@ -921,7 +922,7 @@ test("format: beside a running driver an interactive resume attaches and changes
 test("format: a driven session migrates under its own driver, and a driven question stops needs-user", () => {
   const plain = cycle({ state: [DRIVE_ROW], ledger: [] });
   withLock(plain, () => assert.notEqual(driven(plain).stopReason, "cycle-format"));
-  assert.match(stateOf(plain), /^- format: 1$/m);
+  assert.match(stateOf(plain), CURRENT_ROW);
 
   const headerless = cycle({ state: [DRIVE_ROW] });
   writeFileSync(headerless.ledgerPath, `${committed(1)}\n`);
@@ -1067,7 +1068,7 @@ test("a stopped row is reported on state, with the record's position and left li
 });
 
 function drivenWithLock(env, opts = {}) {
-  const c = cycle({ state: [DRIVE_ROW, "- format: 1"], ledger: [] });
+  const c = cycle({ state: [DRIVE_ROW, `- format: ${CURRENT_FORMAT}`], ledger: [] });
   const before = readFileSync(c.statePath, "utf8");
   let r;
   withLock(c, () => { r = setup(c, { drive: true, env: { DEVCYCLE_DRIVE_TOKEN: TOKEN, ...env }, ...opts }); });
@@ -1180,12 +1181,12 @@ test("format: the session a live driver started migrates, and a provably dead lo
     assert.equal(r.action, "resume", r.stopDetail);
     assert.deepEqual(r.formatReport, []);
   });
-  assert.match(stateOf(c), /^- format: 1$/m);
+  assert.match(stateOf(c), CURRENT_ROW);
 
   const dead = deadLock(cycle({ ledger: [committed(1)] }));
   const r = setup(dead);
   assert.deepEqual(r.formatReport, []);
-  assert.match(stateOf(dead), /^- format: 1$/m);
+  assert.match(stateOf(dead), CURRENT_ROW);
 });
 
 test("format: a resume that waited while another session migrated reads the migrated files", async () => {

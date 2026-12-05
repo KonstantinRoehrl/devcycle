@@ -126,6 +126,16 @@ export function advisorUnavailable(env = process.env) {
   return off ? `feature flags off (${off})` : null;
 }
 
+// What a driven run's sessions get of the row's `advisor=` answer: the alias the driver passes as
+// `--advisor`, or why a named one is withheld. The driver and each dispatch row both ask here, in
+// environments that agree on every variable read.
+export function runAdvisor(driveRow, env = process.env) {
+  const alias = parseAdvisor(driveRow);
+  if (alias === null || alias === "none") return { advisor: null, withheld: null };
+  const why = ADVISOR_ALIASES.includes(alias) ? advisorUnavailable(env) : `not one of ${ADVISOR_ALIASES.join(", ")}`;
+  return why ? { advisor: null, withheld: { alias, why } } : { advisor: alias, withheld: null };
+}
+
 // The one family a user can be asked to approve: the next ranked one above the session's that can be
 // dispatched and priced. A knob whose last entry already ranks higher names the family instead.
 export function escalationTarget({ ceiling, knob, table = loadTable(), pricing = PRICING }) {

@@ -29,7 +29,7 @@ import { follow, statusReport, WATCH_LEVELS, waitForEnd } from "./drive-watch.mj
 import { atomicWrite } from "./atomic-write.mjs";
 import { rejectedLimit, resetWaitMs, textLimit } from "./usage-limit.mjs";
 import { isMain } from "./is-main.mjs";
-import { ADVISOR_ALIASES, advisorUnavailable, describeEscalation, escalationPlanHash, parseAdvisor, resolveRole } from "./model-policy.mjs";
+import { describeEscalation, escalationPlanHash, resolveRole, runAdvisor } from "./model-policy.mjs";
 import { UNREADABLE_PLUGIN_VERSION, installedVersion } from "./verification.mjs";
 import { field } from "./md-field.mjs";
 import { gitToplevel, hashSession } from "./run-record.mjs";
@@ -327,12 +327,6 @@ function driveEffort(root, state, opts, model) {
   return effort;
 }
 
-// The advisor the user allowed on the drive row, and only where a session handed this environment can run it.
-function driveAdvisor(state) {
-  const alias = parseAdvisor(state.driveRow);
-  return ADVISOR_ALIASES.includes(alias) && advisorUnavailable(process.env) === null ? alias : null;
-}
-
 function checkEnvironment(root, state, opts) {
   if (!state.opted)
     throw new Exit(3, "the state file has no `drive: auto` row — run /devcycle:continue and answer Start unattended");
@@ -364,7 +358,9 @@ function checkEnvironment(root, state, opts) {
   if (unavailable) throw new Exit(3, unavailable);
   if (sandboxed()) throw new Exit(3, SANDBOX_REFUSAL);
   const escalationNote = describeEscalation({ driveRow: state.driveRow ?? "", planHash: escalationPlanHash(planText) });
-  return { ceiling, model, effort, advisor: driveAdvisor(state), planText, plan: state.plan, run: state.run, leftAlone, escalationNote };
+  const { advisor, withheld } = runAdvisor(state.driveRow);
+  const advisorNote = advisor ? `, advisor ${advisor}` : withheld ? `, advisor ${withheld.alias} not passed: ${withheld.why}` : "";
+  return { ceiling, model, effort, advisor, advisorNote, planText, plan: state.plan, run: state.run, leftAlone, escalationNote };
 }
 
 function release(ctx) {
@@ -1053,7 +1049,7 @@ async function walk(ctx, opts, log, trap, runState) {
     const startedAt = now();
     Object.assign(runState, { state: "running", session: n, sessionStartedAt: startedAt, waitUntil: null, waitWhat: null });
     if (n === 1 && ctx.surface.note) log(ctx.surface.note);
-    log(`session ${n} starts — wave ${waveAtStart ?? "?"}, model ${ctx.model} (ceiling ${ctx.ceiling}${ctx.escalationNote}), effort ${ctx.effort}${ctx.advisor ? `, advisor ${ctx.advisor}` : ""}, plugins ${ctx.surface.plugins}, mcp ${ctx.surface.mcp}`);
+    log(`session ${n} starts — wave ${waveAtStart ?? "?"}, model ${ctx.model} (ceiling ${ctx.ceiling}${ctx.escalationNote}), effort ${ctx.effort}${ctx.advisorNote}, plugins ${ctx.surface.plugins}, mcp ${ctx.surface.mcp}`);
     const s = await runSession(ctx, opts.bin, sessionArgs(ctx, opts, spent), log, n);
     runState.sessionStartedAt = null;
     const entriesAfter = ledgerEntries(ctx.root, ctx.plan);

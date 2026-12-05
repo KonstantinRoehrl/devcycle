@@ -40,7 +40,8 @@ in; no agent opts in, answers a gate for you, or starts a driver outside
 ranks above the fast tier, the next family up when your model is the fast tier. The start asks once,
 **Allow** or **No advisor**, and keeps the answer on the `drive:` row. Advisor tokens bill at that
 family's rates and are counted inside each driven session's reported cost. It is not offered where
-`advisorUnavailable` in the same script gives a reason. The facts are the `advisor-*` rows of
+`advisorUnavailable` in the same script gives a reason. A driver that cannot pass an allowed advisor
+runs without it and says why on each session's start line in `.devcycle/drive.log`. The facts are the `advisor-*` rows of
 [`references/platform-sources.md`](../../../references/platform-sources.md) § Facts.
 
 **A stronger model than yours.** No dispatch of an unattended run goes above the model you opted in

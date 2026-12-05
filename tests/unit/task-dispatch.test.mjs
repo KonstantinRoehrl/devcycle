@@ -6,7 +6,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { makeFakeBin, makeRepo, PLUGIN_DIR, sh, spacedPluginCopy, writeInto } from "./helpers.mjs";
 import { CONTINUATION_HEADING, briefPathFor, continuationPathFor, readDispatchFacts } from "../../scripts/task-dispatch.mjs";
-import { escalationPlanHash } from "../../scripts/model-policy.mjs";
+import { advisorUnavailable, escalationPlanHash } from "../../scripts/model-policy.mjs";
 import { isNoVerdict, retryCount, taskEntries, unparseableFindings, ENVIRONMENTAL_MARK, MISSING_FINDINGS, RESET_CAP, RESET_OUTCOME } from "../../scripts/task-ledger.mjs";
 import { FIGURES_FILE } from "../../scripts/reset-rule.mjs";
 import { PLANNING_DEFAULT_MODELS } from "../../scripts/pricing.mjs";
@@ -496,7 +496,7 @@ test("an implementer climbs one rung per verified failure, and records the facts
   assert.equal(first.status, 0, first.stderr);
   assert.deepEqual([first.out.model, first.out.effort, first.out.rung, first.out.modelOutcome], [SONNET, "inherit", 1, `model fast:${SONNET} (rung 1)`]);
   assert.deepEqual(routingOf(repo, "implementer", 0, 0), {
-    role: "implementer", rung: 1, tier: "fast", effort: "inherit", ceiling: OPUS, model: SONNET,
+    role: "implementer", rung: 1, tier: "fast", effort: "inherit", ceiling: OPUS, model: SONNET, dispatchModel: "sonnet",
     files: 2, newFiles: 0, deps: true, depCount: 1, steps: 0, stepsUnspecified: false, evidenceClass: "red-green",
   });
   verdictLine(repo, "rejected (missing findings file)", 1, 0);
@@ -510,6 +510,7 @@ test("an implementer climbs one rung per verified failure, and records the facts
   const third = dispatch(repo, [...implementer, "--round", "2", "--orchestrator", OPUS], undefined, env);
   assert.deepEqual([third.out.model, third.out.effort, third.out.rung, third.out.modelOutcome], [null, "inherit", 3, "model session (rung 3)"]);
   assert.deepEqual([routingOf(repo, "implementer", 2, 4).tier, routingOf(repo, "implementer", 2, 4).model], ["session", null]);
+  assert.equal("dispatchModel" in routingOf(repo, "implementer", 2, 4), false, "a dispatch with no override records no alias");
 });
 
 test("rung 2 is skipped when the session's Claude Code cannot take a per-dispatch effort", () => {
@@ -530,7 +531,7 @@ test("a reviewer follows the class its implementer's round ran on, and records t
   assert.equal(r.status, 0, r.stderr);
   assert.deepEqual([r.out.model, r.out.rung, r.out.modelOutcome], [SONNET, null, `model fast:${SONNET} (review, class step 0)`]);
   assert.deepEqual(routingOf(repo, "reviewer", 1, 0), {
-    role: "reviewer", tier: "fast", effort: "inherit", ceiling: OPUS, model: SONNET,
+    role: "reviewer", tier: "fast", effort: "inherit", ceiling: OPUS, model: SONNET, dispatchModel: "sonnet",
     files: 2, newFiles: 0, deps: false, depCount: 0, steps: 0, stepsUnspecified: false, evidenceClass: "red-green",
     diffLines: 2, diffFiles: 1, diffMeasured: true,
   });
@@ -550,18 +551,51 @@ test("a reviewer follows the class its implementer's round ran on, and records t
   assert.equal(routingOf(unreadable, "reviewer", 1, 0)?.diffMeasured, false);
 });
 
-test("a driven dispatch records the advisor its row allows, and a requested model is recorded as asked", () => {
-  for (const [extra, advisor] of [[" advisor=opus", "opus"], ["", "none"]]) {
+// Empties every variable that would withhold the advisor, so an inherited opt-out decides no case.
+function advisorClearEnv() {
+  const env = { ...process.env };
+  const cleared = {};
+  for (let why; (why = advisorUnavailable(env)); ) {
+    const name = why.match(/[A-Z_]{8,}/)[0];
+    delete env[name];
+    cleared[name] = "";
+  }
+  return cleared;
+}
+
+test("a driven dispatch records the advisor the driver passes, and none where it withholds the row's", () => {
+  for (const [extra, env, advisor] of [
+    [" advisor=opus", {}, "opus"],
+    ["", {}, "none"],
+    [" advisor=none", {}, "none"],
+    [" advisor=opus", { DISABLE_TELEMETRY: "1" }, "none"],
+    [" advisor=opus", { CLAUDE_CODE_DISABLE_ADVISOR_TOOL: "1" }, "none"],
+    [" advisor=opus", { CLAUDE_CODE_USE_BEDROCK: "1" }, "none"],
+    [" advisor=haiku", {}, "none"],
+  ]) {
     const repo = repoWithState([`- drive: auto model=${OPUS} effort=high opted=2026-12-05T09:00:00Z via=answer${extra}`]);
     writeInto(repo, "docs/plan.md", "### Task 5: T\n**Files:**\n- Modify: `src/a.mjs`\n**Dependencies:** none\n**Evidence:** red-green\n");
-    const r = withDriveLock(repo, () => dispatch(repo, [...implementer, "--orchestrator", SONNET], undefined, { DEVCYCLE_DRIVE_TOKEN: TOKEN }));
-    assert.equal(r.status, 0, r.stderr);
-    assert.deepEqual([routingOf(repo, "implementer", 0, 0).ceiling, routingOf(repo, "implementer", 0, 0).advisor], [OPUS, advisor]);
+    const session = { ...advisorClearEnv(), ...env, DEVCYCLE_DRIVE_TOKEN: TOKEN };
+    for (const [role, args, round] of [["implementer", implementer, 0], ["reviewer", reviewer, 1]]) {
+      const r = withDriveLock(repo, () => dispatch(repo, [...args, "--orchestrator", SONNET], undefined, session));
+      assert.equal(r.status, 0, r.stderr);
+      assert.deepEqual([routingOf(repo, role, round, 0).ceiling, routingOf(repo, role, round, 0).advisor], [OPUS, advisor],
+        `${role}${extra} ${JSON.stringify(env)}`);
+    }
   }
+});
+
+test("a requested model is recorded as asked, and a pinned older id beside the alias dispatched for it", () => {
   const asked = routedRepo();
   dispatch(asked, [...implementer, "--orchestrator", OPUS, "--model", SONNET]);
   assert.equal(routingOf(asked, "implementer", 0, 0).requestedModel, SONNET);
   assert.equal("advisor" in routingOf(asked, "implementer", 0, 0), false, "an interactive dispatch records no advisor");
+  const older = "claude-sonnet-4-5";
+  const pinned = routedRepo();
+  const r = dispatch(pinned, [...implementer, "--orchestrator", OPUS, "--model", older]);
+  assert.equal(r.status, 0, r.stderr);
+  const facts = routingOf(pinned, "implementer", 0, 0);
+  assert.deepEqual([facts.requestedModel, facts.model, facts.dispatchModel], [older, older, "sonnet"]);
 });
 
 test("an implementer dispatch resolves its model from the plan's facts and records the policy's outcome", () => {

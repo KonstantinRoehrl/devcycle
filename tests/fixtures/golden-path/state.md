@@ -1,5 +1,5 @@
 # devcycle state
-- format: 1
+- format: 2
 - stage: scoping
 - root: /repo
 - branch: topic/example
