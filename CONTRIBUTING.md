@@ -53,6 +53,8 @@ it denies (a reserved-word spelling, a process substitution, a missing argument)
 hook is the documented exception: the platform gives it no deny channel, so exit 0 with no output
 is its only correct response to input it cannot act on (`docs/platform-notes.md`).
 
+**A routing rule needs the bar.** A rule enters `references/model-policy.json`'s `qualifiedRules` only with an `evaluation` that cites a run of `node scripts/routing-bar.mjs --rule '<the rule as JSON>'` meeting the bar the 2026-12-04 reliability-bar decision froze (`docs/decisions/README.md`), and `node scripts/routing-bar.mjs --shipped` judges the set as shipped. The labelled rows in `tests/fixtures/routing-tasks.csv` are fit-only: they can show a rule fails, never that it passes.
+
 ### Give a script a shebang only if it is a CLI
 
 Add `#!/usr/bin/env node` to a `scripts/*.mjs` file only when something outside it invokes it

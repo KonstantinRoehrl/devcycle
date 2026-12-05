@@ -2319,6 +2319,79 @@ test("the four derivable events are derived from verdict and dispatch lines", ()
   assert.deepEqual(derived, ["escalation", "first-round-accept", "re-dispatch", "review-reject"]);
 });
 
+test("deriveEvents reads re-dispatch and escalation from implementer rows; a rung climb is not an escalation", () => {
+  const at = "2026-12-05T10:00:00Z";
+  const d = (fields) => ({ taskId: "1", agentType: "devcycle:implementer", model: "claude-sonnet-5-5", startedAt: at, retryIndex: 0, ...fields });
+  const events = (dispatches) => deriveEvents({ verdicts: [], dispatches, stages: [], events: [] }).map((e) => e.event);
+  assert.deepEqual(events([
+    d({ role: "implementer", tier: "fast", rung: 1 }),
+    d({ role: "implementer", tier: "session", rung: 3, model: "claude-opus-5-5", retryIndex: 1 }),
+  ]), ["re-dispatch"]);
+  assert.deepEqual(events([
+    d({ role: "implementer", tier: "fast", rung: 1 }),
+    d({ role: "reviewer", agentType: "devcycle:task-reviewer", tier: "session", model: "claude-opus-5-5", retryIndex: 1 }),
+  ]), []);
+  assert.deepEqual(events([
+    d({ role: "implementer", tier: "escalated", rung: 1, model: "claude-fable-5-2" }),
+    d({ role: "implementer", tier: "escalated", rung: 2, model: "claude-fable-5-2", retryIndex: 1 }),
+  ]), ["re-dispatch", "escalation"]);
+  assert.deepEqual(events([d({}), d({ model: "claude-opus-5-5", retryIndex: 1 })]), ["re-dispatch", "escalation"]);
+});
+
+// One run's record without and with the rows scripts/task-verdict.mjs writes for its reviewers: a
+// findings file that was missing once, so the reviewer was dispatched again, on an inherited model.
+function recordsWithAndWithoutReviewerRows() {
+  const row = (fields) => ({
+    taskId: "1", agentType: "devcycle:implementer", model: "claude-sonnet-5-5", modelSource: "explicit", role: "implementer",
+    startedAt: "2026-12-05T10:05:00Z", endedAt: "2026-12-05T10:10:00Z", outcome: "complete", reviewRound: 0, retryIndex: 0, ...fields,
+  });
+  const reviewer = (fields) => row({
+    agentType: "devcycle:task-reviewer", role: "reviewer", model: "claude-opus-5-5", modelSource: "inherited",
+    startedAt: "2026-12-05T10:15:00Z", endedAt: "2026-12-05T10:20:00Z", reviewRound: 1, ...fields,
+  });
+  const without = {
+    stages: [{ stage: "execution", startedAt: "2026-12-05T10:00:00Z", endedAt: "2026-12-05T11:00:00Z" }],
+    dispatches: [row({}), row({ taskId: "2", modelSource: "inherited", outcome: "blocked", retryIndex: 1 })],
+    verdicts: [{ taskId: "1", round: 1, blockingCount: 0, conformance: "pass" }],
+    events: [{ event: "gate-fail", stage: "execution", task: "1", ts: "2026-12-05T10:30:00Z" }],
+  };
+  const reviewers = [reviewer({ outcome: "rejected" }), reviewer({ retryIndex: 1 })];
+  return { without, withRows: { ...without, dispatches: [...without.dispatches, ...reviewers] } };
+}
+
+test("a reviewer dispatch row leaves a stage's attributed cost and impact scores unchanged", () => {
+  const { without, withRows } = recordsWithAndWithoutReviewerRows();
+  assert.equal(attributedCost("execution", withRows, { execution: 6.0 }), 3.0);
+  assert.deepEqual(impactScores(withRows, { execution: 6.0 }), impactScores(without, { execution: 6.0 }));
+});
+
+test("a reviewer dispatch row adds no retry and no task to a run's quality signals", () => {
+  const { without, withRows } = recordsWithAndWithoutReviewerRows();
+  assert.equal(qualitySignals(withRows).retries, 1);
+  const orphan = { ...withRows, dispatches: [...withRows.dispatches, { taskId: "9", role: "reviewer", retryIndex: 0 }] };
+  assert.deepEqual(qualitySignals(orphan), qualitySignals(without));
+});
+
+test("a reviewer dispatch row adds nothing to a run's blocked and retried execution counts", () => {
+  const { without, withRows } = recordsWithAndWithoutReviewerRows();
+  const rows = (record) => {
+    const hash = createHash("sha256").update("sess-reviewer-rows").digest("hex");
+    return summarizeSession("sess-reviewer-rows", [turn({ timestamp: "2026-12-05T10:15:00Z" })], new Map([[hash, record]])).planningRows;
+  };
+  const blockedReviewer = { ...withRows, dispatches: [...withRows.dispatches, { taskId: "1", role: "reviewer", outcome: "blocked", retryIndex: 0 }] };
+  assert.deepEqual([rows(blockedReviewer).blocked, rows(blockedReviewer).retried], [1, 1]);
+  assert.deepEqual(rows(blockedReviewer), rows(without));
+});
+
+test("a reviewer dispatch row is outside the self-reported compliance counts", () => {
+  const { without, withRows } = recordsWithAndWithoutReviewerRows();
+  const flag = emitComplianceCandidates([], withRows).find((c) => c.type === "inherited-model");
+  assert.deepEqual([flag.inherited, flag.total], [1, 2]);
+  const search = (record) => emitComplianceCandidates([], { ...record, dispatches: [...record.dispatches, { taskId: "3", agentType: "general-purpose" }] })
+    .find((c) => c.type === "general-purpose-search");
+  assert.deepEqual(search(withRows), search(without));
+});
+
 test("a round the green gate rejects after the reviewer passed it scores as a reject, not a win", () => {
   const record = {
     stages: [{ stage: "execution", startedAt: "2026-08-12T10:00:00Z", endedAt: "2026-08-12T11:00:00Z" }],

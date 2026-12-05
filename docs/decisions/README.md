@@ -5,6 +5,102 @@ reversal have somewhere to point. Newest first. Each entry: the decision, why, a
 supersedes. Historical documents (the dry-run report, platform notes, the founding spec)
 are evidence of their moment — they get a forward pointer here, never a rewrite.
 
+## 2026-12-05 — the routing reference says when a task reviewer goes above the session (#533)
+
+**Decision:** `references/model-routing.md` § Model tiers spells out what a current approval does to a task reviewer and to a set `taskReviewerModel`. The ceilings that grow to fit it, and those this branch had left above the measured size, are set to the measured figures; they replace the figures in the entries below.
+
+**Why:** the shortened sentence did not say that a lift needs an approval, or that the reviewer never goes above the approved model.
+
+**Budgets:**
+
+```text
+budget: context-budget.json commands/continue.md 91032
+budget: context-budget.json commands/cycle.md 103636
+budget: context-budget.json playbooks/executing-waves.md 133310
+budget: context-budget.json playbooks/maintaining-the-repo.md 95606
+budget: context-budget.json playbooks/receiving-review.md 132539
+budget: context-budget.json playbooks/reviewing-code.md 108113
+budget: context-budget.json playbooks/reviewing-the-branch.md 63449
+budget: context-budget.json playbooks/sweeping-mechanical-changes.md 92480
+budget: context-budget.json playbooks/taking-the-fast-path.md 56871
+budget: context-budget.json references/model-routing.md 10315
+budget: surface-budget.json surfaceTotal 7985
+```
+
+## 2026-12-05 — the environmental-red rule reads `--cwd` and `--dir` and leaves rarer path forms as limits (#533)
+
+**Decision:** the rule in `references/ledger.md` § Task scripts also reads the directory a `--cwd` or `--dir` gives, and counts the directories above a **Files:** entry that was never written. It names as limits `pushd`, a `cd` opening a `bash -c` or `sh -c` script, a chained `cd`, a brace pattern and a Python dotted module name, and says which red gates reject no round. A missing file that neither the task's commit nor its **Files:** holds does not disqualify an environmental red.
+
+**Why:** a task's own red gate read environmental, so its ladder did not climb. The rarer forms stay unread by user decision: each needs shell parsing for a case seldom written in a gate.
+
+**Budgets:**
+
+```text
+budget: context-budget.json commands/cycle.md 103646
+budget: context-budget.json playbooks/executing-waves.md 133145
+budget: surface-budget.json surfaceTotal 7983
+```
+
+## 2026-12-05 — the ledger reference spells out the environmental red and its run-record rows (#533)
+
+**Decision:** `references/ledger.md` § Task scripts is the one statement of when a red green gate is environmental; `references/model-routing.md` points at it. Its `dispatch` and `agent-cost` run-record rows are written in full sentences, and two context ceilings move to fit them.
+
+**Why:** the compressed rows could not be read without the code, and the short form of the rule did not say what the code does: only a missing path the task's commit or **Files:** holds disqualifies.
+
+**Budgets:**
+
+```text
+budget: context-budget.json commands/continue.md 91040
+budget: context-budget.json commands/cycle.md 103444
+```
+
+## 2026-12-04 — implementers climb a ladder on verified failures, and no pre-dispatch fact routes a task (#533, #521)
+
+**Decision:** an implementer attempt runs on rung 1 plus its task's verified failures (`verifiedFailures` in `scripts/task-ledger.mjs`): the fast tier at the base effort, then the fast tier one effort level up (capped at `EFFORT_CAP`), then the session tier, skipping the effort rung where it cannot raise anything; a rejection in review round `ROUND_CAP` still ends the task in the `exhausted-unresolved` decision. A task reviewer starts on the fast tier and follows its implementer's class. The four pre-dispatch signals (more than five files, a declared dependency, unspecified steps, a prior rejection) and the reviewer's line and file limits are removed; a rule may route a task before dispatch only once it passes the bar of the 2026-12-04 reliability-bar entry, and the shipped set (`qualifiedRules` in `references/model-policy.json`) is empty. A driven run may consult an advisor after one start question, of the session model's family, or of the next family up when that model is on the fast tier (`advisorFamily` in `scripts/model-policy.mjs`). A change to the drive row's `model=` clears `advisor=` and `escalate=`, and an `escalate=` token is bound to the ceiling family it was answered under, departing from #521's "`escalate=` left as it was".
+
+**Why:** `docs/audits/2026-12-04-model-routing-signals.md` found no evidence for any pre-dispatch signal: on the committed fixture the dependency signal has a risk ratio of 1.23 at a 46% flagged share and the more-than-five-files signal 1.53 at 31%, both failing the bar. Escalating after a verified failure and an advisor are what the cited research supports, and a kept token would grant a family two above a lowered ceiling.
+
+**Budgets:** the ladder's prose replaced the signal prose; the figures that still moved:
+
+```text
+budget: context-budget.json commands/continue.md 90605
+budget: context-budget.json commands/cycle.md 102221
+budget: context-budget.json playbooks/maintaining-the-repo.md 95510
+budget: context-budget.json playbooks/receiving-review.md 132455
+budget: context-budget.json playbooks/reviewing-code.md 108017
+budget: context-budget.json playbooks/reviewing-the-branch.md 63353
+budget: context-budget.json playbooks/sweeping-mechanical-changes.md 92492
+budget: context-budget.json playbooks/taking-the-fast-path.md 56775
+budget: context-budget.json references/model-routing.md 10219
+```
+
+## 2026-12-04 — the advisor and per-dispatch effort are stamped platform facts (#533)
+
+**Decision:** `references/platform-sources.md` § Facts gains the rows `agent-effort-parameter`, `advisor-flag`, `advisor-availability` and `advisor-pairing`; the escalation ladder's effort step and the driven run's advisor cite them instead of restating Claude Code's behaviour. The driver no longer exports `CLAUDE_CODE_EFFORT_LEVEL` to a driven session and removes an inherited one, so `--effort` alone sets the session's level; this supersedes that part of the 2026-10-25 driven-run economy entry and of platform note § (s).
+
+**Why:** both were settled by probes on Claude Code 2.1.287, 2.1.332 and 2.1.336 during #533's planning: a per-dispatch effort reached a subagent only while `CLAUDE_CODE_EFFORT_LEVEL` was unset, on 2.1.332 and 2.1.336 and not on 2.1.287, and `--advisor` works on every pinned version though `--help` omits it.
+
+**Budgets:** the four rows grow the runtime surface:
+
+```text
+budget: surface-budget.json surfaceTotal 7982
+```
+
+## 2026-12-04 — routing rules must pass a reliability bar frozen before any rule is fitted (#533)
+
+**Decision:** a pre-dispatch fact may move a task off the escalation ladder's first rung, or list it for approval above the session's model, only as a rule in `references/model-policy.json`'s `qualifiedRules` that cites an evaluation passing this bar. The measure and the threshold are fixed here, before any rule is evaluated:
+
+- **Measure:** the F2 rate of flagged minus unflagged fast-tier tasks (F2: round-1 blocking findings, or a conformance fail, green-gate red included), Mantel-Haenszel stratified within cycle (primary) and by repo × month (secondary), with 95% intervals from a cycle bootstrap (2000 resamples, seed 533); F1 (round-1 blocking findings) and F3 (F2, or a blocked or rejected dispatch, more than one round, or never committed) alongside; compared with random escalation at the same flagged share.
+- **Effect clauses:** a Mantel-Haenszel risk ratio of at least 2 whose interval's lower bound is above 1.5, with at most 20% of fast-tier tasks flagged.
+- **Sample clause (held-out only):** at least 200 flagged and 200 unflagged fast-tier tasks from cycles started after the rule was committed, with at least 30 flagged failures.
+- **A start rule** (rung 3 from the first attempt) must meet the effect clauses and the sample clause.
+- **An above-session rule** must also show, from a randomised comparison, that the stronger class removes more failure than its price premium divided by the retry cost. Randomised assignment is a non-goal of #533, so no rule can meet this clause today and the above-session list stays empty until a later decision provides that evidence.
+- **The empty rule set** is judged by its own clause, not by the bar: it flags nothing, so its only claim is that no pre-dispatch fact moves a task off rung 1 or above the session.
+
+The labelled data is `tests/fixtures/routing-tasks.csv`: 1463 first-round implementer tasks from devcycle's history, anonymised to ordinals. Every row was looked at during the audit, so it is fit-only: it can show that a rule fails the effect clauses, never that it meets the sample clause. The held-out judgement needs cycles started after this entry; #533 does not wait for it.
+
+**Why:** the audit (`docs/audits/2026-12-04-model-routing-signals.md`) found no source or measurement behind the more-than-5-files, any-dependency and 400-line thresholds, and on 1463 labelled tasks neither main signal predicted that a stronger class helps. A rule chosen after looking at the data would pass any bar set afterwards, so the bar is set first.
+
 ## 2026-12-04 — the plugin ships no bin/ folder: plugin scripts are named by their own root (#280)
 
 **Decision:** `bin/devcycle-root` and the `"$(devcycle-root)/…"` spelling are gone. Agent definitions

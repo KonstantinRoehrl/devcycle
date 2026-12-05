@@ -7,6 +7,7 @@
 // across the whole surface — commands, playbooks, references, agents and workflows — and
 // belong to no single script. Adding new scenario assertions here is the intended path:
 // they go in this file rather than a parallel golden-path suite.
+import { CURRENT_FORMAT } from "../../scripts/cycle-format.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, existsSync, readdirSync } from "node:fs";
@@ -19,6 +20,7 @@ import { PLUGIN_ROOT_PLACEHOLDER } from "../../scripts/citation-grammar.mjs";
 import { sentences } from "../../scripts/citation-grammar.mjs";
 import { sectionText } from "../../scripts/md-sections.mjs";
 import { STAGE_TOOL_CALLS, STAGE_FILES_READ } from "../../scripts/depth-bands.mjs";
+import { EFFORT_CAP, fastTierId, ladderRung, loadPolicy, newestPricedId, resolveRole } from "../../scripts/model-policy.mjs";
 
 const root = process.cwd();
 const read = (p) => readFileSync(join(root, p), "utf8");
@@ -794,7 +796,7 @@ test("harvested: executing-waves/green-gate-discipline — the gate is the coord
   const t = read("playbooks/executing-waves.md");
   assert.match(t, /\*\*Green gate \(REQUIRED, deterministic\)\.\*\*/);
   assert.match(t, /re-runs the test command itself and reads the exit status — never the implementer's word/);
-  assert.ok(read("scripts/task-commit.mjs").includes('"rejected (green gate:"'), "the gate's rejection ledger shape changed");
+  assert.ok(read("scripts/task-ledger.mjs").includes('"rejected (green gate:"'), "the gate's rejection ledger shape changed");
   assert.match(t, /The dispatch prompt must NEVER\s+instruct the implementer to commit, stage, or push/);
   assert.match(read("agents/implementer.md"), /NEVER run `git commit`, stage a commit, or push/);
 });
@@ -822,18 +824,33 @@ test("harvested: executing-waves/handoff-block-shape — seven fields, and only 
   assert.match(t, /Compaction hint: Keep <X>\. Drop <Y>\./);
 });
 
-test("harvested: executing-waves/model-routing — every escalation trigger and the ledger's audit shape are pinned", () => {
-  const t = read("references/model-routing.md");
-  assert.match(t, /\*\*Files:\*\*` block lists\s+more than 5 files/);
-  assert.match(t, /`\*\*Dependencies:\*\*` is anything other than `none`/);
-  assert.match(t, /any step fails to name its file and expected behavior/);
-  assert.match(t, /a prior review\s+round on this task returned blocking findings \(escalate on retry, never on\s+the first attempt\)/);
-  assert.ok(t.includes("outcome=model session (auto: escalated on files=9)"), "the derived-escalation audit shape changed");
-  assert.ok(t.includes("outcome=model <id> (pinned)"), "the pinned audit shape changed");
-  assert.ok(t.includes("`outcome=model session (auto)`"), "Auditability omits the outcome scripts/model-pool.mjs prints for an unset knob (#296)");
-  assert.ok(t.includes("outcome=model session:<ceiling id> (auto: escalated on files=9)"), "Auditability omits the driven escalation form, which names the ceiling");
-  assert.ok(t.includes("outcome=model fast:<id> (auto: session tier is the fast tier; signals files=9)"), "Auditability omits the same-tier form, which records no escalation");
-  assert.match(t, /escalation always names the signal that fired/);
+test("harvested: executing-waves/model-routing — the ladder's climb and the ledger's audit shape are pinned", () => {
+  const t = read("references/model-routing.md").replace(/\s+/g, " ");
+  const topRung = ladderRung(Number.MAX_SAFE_INTEGER);
+  for (const clause of [
+    "An implementer attempt runs on rung 1 plus its task's verified failures, which `verifiedFailures` in `scripts/task-ledger.mjs` counts",
+    "blocking review findings, or a red green gate that is not environmental.",
+    "Rung 1 is the fast tier at the base effort",
+    "capped at `EFFORT_CAP` (`scripts/model-policy.mjs`)",
+    `rung ${topRung} the session tier at the base effort`,
+    "The ladder adds no round: a rejection in review round `ROUND_CAP` (`scripts/review-loop.mjs`) ends the task `exhausted-unresolved`, whatever its rung",
+    "Rung 2 is skipped when the effort is at the cap, unknown, or cannot reach the subagent",
+    "A pin keeps its model and climbs effort only",
+    "A task reviewer runs on the fast tier at the base effort, and on the session tier when the round it reviews ran there",
+    "`resolveRole` in `scripts/model-policy.mjs` owns every form",
+  ]) assert.ok(t.includes(clause), `references/model-routing.md no longer says: ${clause}`);
+
+  const ceiling = newestPricedId("opus");
+  const example = (role, facts) => resolveRole(role, { ceiling, facts }).outcome.replace(fastTierId(ceiling), "<id>");
+  for (const outcome of [
+    example("implementer", { failures: 0 }),
+    example("implementer", { failures: 1, baseEffort: EFFORT_CAP, effortReachable: true }),
+    example("task-reviewer", { classStep: 0 }),
+  ]) assert.ok(t.includes(`\`${outcome}\``), `Auditability omits an outcome resolveRole prints: ${outcome}`);
+
+  assert.deepEqual(loadPolicy().qualifiedRules, [], "a rule shipped while the prose still says the set is empty");
+  assert.ok(t.includes("the shipped set is empty, so nothing is listed today"));
+  assert.doesNotMatch(t, /escalated on/, "the pre-dispatch signal outcomes are back");
 });
 
 test("harvested: executing-waves/return-envelopes — a dispatch returns counts and paths, never the report body", () => {
@@ -2917,7 +2934,7 @@ test("/devcycle:continue routes every format outcome to the section that owns it
   assert.match(t, /formatReport/);
   assert.match(t, /cycle-format/);
   const resume = read("references/resume.md");
-  assert.match(resume, /^- format: 1$/m);
+  assert.match(resume, new RegExp(`^- format: ${CURRENT_FORMAT}$`, "m"));
   assert.match(resume, /^## The format row$/m);
   const drive = read("references/drive.md");
   assert.match(drive, /`plugin-updated`/);

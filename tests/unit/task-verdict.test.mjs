@@ -59,6 +59,7 @@ test("a needs-changes verdict: rejected, a failing verdict row and a review-reje
   const [verdictRow, event] = rows(f);
   assert.equal(verdictRow.conformance, "fail");
   assert.equal(verdictRow.blockingCount, 2);
+  assert.match(ledgerTail(f), / outcome=rejected \(blocking 2\) /);
   assert.deepEqual({ ...event, ts: "<stamp>" }, {
     kind: "event", runId: RUN, event: "review-reject", stage: "execution", task: "5",
     culprit: "novel:missing-edge-case", attributedBy: "coordinator", ts: "<stamp>",
@@ -89,6 +90,24 @@ test("a later round's rejection with the same culprit still lands", () => {
   writeInto(f.repo, ".devcycle/findings/5-round-2.md", REJECT);
   assert.deepEqual(verdict(f, 2).out.appended, ["5/review-verdict/2/1", "rr:verdict", "rr:event"]);
   assert.equal(rows(f).filter((r) => r.kind === "event").length, 2);
+});
+
+test("a round's findings file read again writes no second review-reject event", () => {
+  const f = fixture();
+  writeInto(f.repo, ".devcycle/findings/5-round-1.md", REJECT.replace("[critical]", "[low]"));
+  verdict(f);
+  // The first read as an earlier minute left it, so the second line's stamp differs from it.
+  const stamp = ledgerTail(f).slice(3, 23);
+  const [slug] = readdirSync(f.runsDir);
+  for (const p of [ledgerPath(f), join(f.runsDir, slug, `${RUN}.jsonl`)])
+    writeFileSync(p, readFileSync(p, "utf8").replaceAll(stamp, "2026-10-08T10:05:00Z"));
+  writeInto(f.repo, ".devcycle/findings/5-round-1.md", REJECT);
+  assert.deepEqual(verdict(f).out.appended, ["5/review-verdict/1/1"]);
+  writeInto(f.repo, ".devcycle/findings/5-round-1.md", ACCEPT);
+  verdict(f);
+  writeInto(f.repo, ".devcycle/findings/5-round-1.md", REJECT);
+  verdict(f);
+  assert.deepEqual(rows(f).filter((r) => r.kind === "event").map((r) => r.ts), ["2026-10-08T10:05:00Z"]);
 });
 
 // The green gate's rejection closes round 1, so the re-review after the fix is round 2 (task-dispatch
@@ -281,7 +300,7 @@ test("a round-3 rejection whose status cannot be written appends no rejection li
   rmSync(statusPath, { recursive: true });
   const again = verdict(f, 3);
   assert.equal(again.out.action, "needs-user");
-  assert.match(ledgerTail(f), / outcome=rejected ref=\.devcycle\/findings\/5-round-3\.md key=5\/review-verdict\/3\/0$/);
+  assert.match(ledgerTail(f), / outcome=rejected \(blocking 2\) ref=\.devcycle\/findings\/5-round-3\.md key=5\/review-verdict\/3\/0$/);
 });
 
 test("an accepted round 3 is not exhausted", () => {
@@ -507,4 +526,59 @@ test("a reset beside another verdict word is a conflicting file, re-dispatched a
   writeInto(f.repo, ".devcycle/findings/5-round-1.md", "Verdict: reset\nVerdict: accept\n");
   const r = verdict(f);
   assert.deepEqual([r.out.action, r.out.reason], ["missing-findings", "conflicting verdicts"]);
+});
+
+const REVIEW_ROUTING = { role: "reviewer", tier: "session", effort: "inherit", ceiling: "claude-opus-5-5", model: null,
+  files: 2, newFiles: 0, deps: false, depCount: 0, steps: 4, stepsUnspecified: false, evidenceClass: "red-green", diffLines: 40, diffFiles: 2, diffMeasured: true };
+const reviewerRecord = (f, routing = REVIEW_ROUTING) =>
+  writeInto(f.repo, ".devcycle/dispatch/5-reviewer-1-0.json", JSON.stringify({ startedAt: "2026-10-08T10:00:05Z", routing }) + "\n");
+
+test("a reviewer's verdict writes its dispatch row, with the facts its dispatch was routed on", () => {
+  const f = fixture();
+  reviewerRecord(f);
+  writeInto(f.repo, ".devcycle/findings/5-round-1.md", REJECT);
+  const r = verdict(f);
+  assert.equal(r.status, 0, r.stderr);
+  assert.ok(r.out.appended.includes("rr:dispatch"), JSON.stringify(r.out.appended));
+  const [row] = rows(f).filter((x) => x.kind === "dispatch");
+  assert.deepEqual({ ...row, endedAt: "<now>" }, {
+    kind: "dispatch", runId: RUN, taskId: "5", agentType: "devcycle:task-reviewer", model: "claude-opus-5-5", modelSource: "inherited",
+    startedAt: "2026-10-08T10:00:05Z", endedAt: "<now>", outcome: "complete", reviewRound: 1, retryIndex: 0,
+    role: "reviewer", tier: "session", effort: "inherit", ceiling: "claude-opus-5-5",
+    files: 2, newFiles: 0, deps: false, depCount: 0, steps: 4, stepsUnspecified: false, evidenceClass: "red-green", diffLines: 40, diffFiles: 2, diffMeasured: true,
+  });
+});
+
+test("a missing findings file is a rejected reviewer dispatch; a reviewer with no dispatch record gets no row", () => {
+  const f = fixture();
+  reviewerRecord(f, { ...REVIEW_ROUTING, model: "claude-sonnet-4-5", requestedModel: "claude-sonnet-4-5", dispatchModel: "sonnet", tier: "knob" });
+  const r = verdict(f);
+  assert.equal(r.status, 0, JSON.stringify(r.out));
+  const [row] = rows(f).filter((x) => x.kind === "dispatch");
+  assert.deepEqual([row.outcome, row.model, row.modelSource, row.requestedModel, row.dispatchModel],
+    ["rejected", "claude-sonnet-4-5", "explicit", "claude-sonnet-4-5", "sonnet"]);
+  const bare = fixture();
+  writeInto(bare.repo, ".devcycle/findings/5-round-1.md", ACCEPT);
+  verdict(bare);
+  assert.equal(rows(bare).filter((x) => x.kind === "dispatch").length, 0);
+});
+
+test("an implementer's row of the same task, round and retry does not drop the reviewer's, and a re-run adds none", () => {
+  const f = fixture();
+  reviewerRecord(f);
+  writeInto(f.repo, ".devcycle/findings/5-round-1.md", ACCEPT);
+  verdict(f);
+  assert.deepEqual(verdict(f).out.appended, []);
+  const [slug] = readdirSync(f.runsDir);
+  const record = join(f.runsDir, slug, `${RUN}.jsonl`);
+  writeFileSync(record, readFileSync(record, "utf8").replace('"role":"reviewer"', '"role":"implementer"'));
+  assert.deepEqual(verdict(f).out.appended, ["rr:dispatch"]);
+});
+
+test("a reset verdict writes no reviewer dispatch row", () => {
+  const f = fixture();
+  reviewerRecord(f);
+  writeInto(f.repo, ".devcycle/findings/5-round-1.md", RESET);
+  assert.equal(verdict(f).out.action, "reattempt-reset");
+  assert.deepEqual(rows(f), []);
 });

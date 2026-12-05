@@ -27,8 +27,8 @@ graphify-out/
 # contents out of every commit. Among the files re-included by name: the v0.12 disposition register,
 # a closure ledger docs/decisions/README.md cites; docs/audits/2026-11-26-unattended-execution.md,
 # tracked as evidence because the model policy cites it for the coordinator default
-# (CONTRIBUTING.md § What belongs in docs/); and the reset research, because the cost-based reset
-# decision cites it.
+# (CONTRIBUTING.md § What belongs in docs/); the reset research, because the cost-based reset
+# decision cites it; and the routing-signals audit, because the reliability-bar decision cites it.
 docs/*
 !docs/*.md
 !docs/comparisons/
@@ -46,6 +46,7 @@ docs/audits/*
 !docs/audits/2026-11-26-unattended-execution.md
 !docs/audits/2026-12-02-context-depth-bands.md
 !docs/audits/2026-12-03-context-reset-research.md
+!docs/audits/2026-12-04-model-routing-signals.md
 # docs/devcycle/ tracks only devcycle's own record stores, each re-included by name, so per-run
 # output written beside them (reports/, advisories) stays local — the same shape as docs/audits/
 # above: the directory is re-included so its named children can be, and docs/devcycle/* re-ignores

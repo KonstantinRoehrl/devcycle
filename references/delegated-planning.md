@@ -61,10 +61,10 @@ with the template's `--scan`, marked every load-bearing claim it makes, and pinn
 detail level asks of it. Before returning it runs the per-draft gate, `references/plan-task-format.md`
 § Per-task checks' last item. Its envelope is the
 result-file shape, with any `Blast-radius override` it wrote as the summary. The coordinator picks each
-drafter's tier from the task cut it already holds (its estimated file count, whether the cut marks the
-task `code-pinned`, whether it adds an abstraction or crosses packages) by
+drafter's tier from the task cut it already holds, by
 `node "${CLAUDE_PLUGIN_ROOT}/scripts/model-policy.mjs" --role drafter --ceiling <this session's own model id> --facts '{"codePinned":…,"newAbstraction":…,"maxFiles":…,"crossPackage":…}'`,
-and a repair takes `--role repair --facts '{"drafterTier":"<fast|session>"}'`; it falls back as `references/model-routing.md` § Model tiers says.
+and ends the drafter's description with the printed `factsTag`;
+a repair takes `--role repair --facts '{"drafterTier":"<fast|session>"}'`. Both fall back as `references/model-routing.md` § Model tiers says.
 
 A drafter whose summary begins `stopped: <what pin cannot hold>` wrote no draft. The coordinator, who
 owns Interfaces, decides that pin and re-dispatches the task, or drafts it inline.
@@ -73,7 +73,7 @@ owns Interfaces, decides that pin and re-dispatches the task, or drafts it inlin
 
 Under `grouped`, `plan-strategy.mjs` returns `rounds`: one per wave, each a list of groups of at most three
 tasks, at most four dispatched at once (its `batches`). Rounds run in wave order. A group is one drafter, briefed
-as § Drafters says for every task it holds, described `plan-drafter: Tasks <a>, <b>`, at the group's `tier`; it
+as § Drafters says for every task it holds, described `plan-drafter: Tasks <a>, <b> <factsTag>`, at the group's `tier`; it
 writes one `tasks/task-<n>.md` per task. The coordinator logs `plan-draft-<n>` per task and `plan-group-<k>` per group, the latter with the group's
 `agentId`.
 

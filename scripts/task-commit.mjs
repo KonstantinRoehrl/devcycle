@@ -9,7 +9,7 @@
 // Each commit carries a `Devcycle-Task: <run>/<task>` trailer, so a re-run after a crash finds it
 // and appends only the ledger and run-record lines still missing instead of committing twice.
 import { readFileSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { dirname, join, posix, resolve } from "node:path";
 import { spawnSync } from "node:child_process";
 import { requireValue } from "./cli-flags.mjs";
 import { taskFileMap } from "./task-files.mjs";
@@ -23,13 +23,12 @@ import { isMain } from "./is-main.mjs";
 import { INTEGRATION_BRANCHES, defaultBranches } from "./branch-names.mjs";
 import { ROUND_CAP, exhaustReviewLoop, pendingReviewLoop, reviewLoopId } from "./review-loop.mjs";
 import {
-  UsageError, appendLedgerLine, appendRunRecordOnce, checkIds, isNoVerdict, latestKeyed, ledgerKey, nextRetry,
-  runTaskScript, taskEntries, taskFlags, workTreeRoot,
+  ENVIRONMENTAL_MARK, GATE_RED_OPENING, UsageError, appendLedgerLine, appendRunRecordOnce, checkIds, isNoVerdict, latestKeyed,
+  ledgerKey, nextRetry, runTaskScript, taskEntries, taskFlags, workTreeRoot,
 } from "./task-ledger.mjs";
 
 const TRAILER_KEY = "Devcycle-Task";
 const TRAILER_LINE = /^[A-Za-z][A-Za-z0-9-]*: \S/;
-const GATE_FAIL_PREFIX = "rejected (green gate:";
 // Read, never written: a ledger from before the per-commit proof can still hold one.
 const DEFERRED_OUTCOME = "deferred (concurrent sibling edits)";
 // One call proves at a time, from its commit through any undo. A second one returns `busy` rather
@@ -200,7 +199,7 @@ function reconcileGateRows(ctx) {
   const { ledgerPath, task, culprit } = ctx;
   const specs = [];
   for (const e of taskEntries(ledgerPath, task)) {
-    if (e.event !== "review-verdict" || !e.key || !e.outcome.startsWith(GATE_FAIL_PREFIX)) continue;
+    if (e.event !== "review-verdict" || !e.key || !e.outcome.startsWith(GATE_RED_OPENING)) continue;
     specs.push(["event", { event: "gate-fail", stage: "execution", task, culprit, attributedBy: "coordinator", ts: e.stamp }, ["event", "task", "ts"]]);
     const round = Number(e.key.split("/")[2]);
     // Only a round whose own reviewer wrote conformance=pass gets the gate's conformance=fail line.
@@ -211,10 +210,46 @@ function reconcileGateRows(ctx) {
   return appendRows(ctx, specs);
 }
 
-function recordGate(ctx, status, evidenceRef, round) {
+// The directory a `cd`, `--prefix`, `-C`, `--cwd` or `--dir` gives, quoted or bare.
+const GATE_DIRECTORY = /(?:(?:^|[;&|(])\s*cd\s+|(?:^|\s)(?:--prefix|-C|--cwd|--dir)(?:\s+|=))("[^"]*"|'[^']*'|[^\s;&|()'"]+)/g;
+
+// What a gate command may name: each of its words — split at blanks, quotes and shell operators,
+// without a `--flag=` or `VAR=` opening or a `::test` or `:line` selector, a Go `dir/...` pattern
+// read as its directory — read from the root and from each such directory, one at a time, never
+// chained. A Python dotted module name (`tests.test_new`) is not read as a path.
+function gatePaths(testCmd) {
+  const words = testCmd.split(/[\s;&|()<>'"`]+/).map((w) => w.replace(/^[^=]*=/, "").replace(/(::.*|(:\d+)+)$/, "")).filter(Boolean);
+  const bases = ["", ...[...testCmd.matchAll(GATE_DIRECTORY)].map((m) => m[1].replace(/^["']|["']$/g, ""))];
+  return bases.flatMap((base) => words.map((w) => posix.join(base, w).replace(/\/+$/, "").replace(/\/\.\.\.$/, "")));
+}
+
+// A path with every directory above it, as `ls-tree -t` lists a commit's.
+const withDirectories = (path) => path.split("/").map((_, i, parts) => parts.slice(0, i + 1).join("/"));
+
+// Whether the gate command names a file or directory the task has — in its commit, or in or above
+// an entry of its **Files:** though never written — that `parent` lacks. A wildcard is lacking when
+// it matches nothing there.
+function namesMissingPath(ctx, sha, parent) {
+  const tree = (commit) => gitOut(ctx.root, ["ls-tree", "-r", "-t", "-z", "--name-only", commit]).split("\0").filter(Boolean);
+  const own = [...tree(sha), ...[...ctx.files].flatMap(withDirectories)];
+  const base = tree(parent);
+  const holds = (paths, name) => (/[*?]/.test(name) ? paths.some((p) => posix.matchesGlob(p, name)) : paths.includes(name));
+  return gatePaths(ctx.testCmd).some((name) => holds(own, name) && !holds(base, name));
+}
+
+// Whether a red gate is environmental, not the task's own: the parent lacks nothing the task has
+// that the command names, and is red without the task's change too. A run that could not happen
+// says nothing.
+function environmentalRed(ctx, sha, parent) {
+  if (parent === "none" || namesMissingPath(ctx, sha, parent)) return false;
+  const { run, unrunnable } = proveCommit(ctx.root, parent, ctx.testCmd);
+  return run.status !== 0 && !unrunnable;
+}
+
+function recordGate(ctx, status, evidenceRef, round, environmental) {
   const { ledgerPath, task } = ctx;
   const retry = nextRetry(ledgerPath, task, "review-verdict");
-  const outcome = `${GATE_FAIL_PREFIX} exit ${status})`;
+  const outcome = `${GATE_RED_OPENING} exit ${status}${environmental ? `, ${ENVIRONMENTAL_MARK}` : ""})`;
   const line = appendLedgerLine(ledgerPath, { task, event: "review-verdict", outcome, ref: evidenceRef, round, retry });
   return [...(line.appended ? [ledgerKey({ task, event: "review-verdict", round, retry })] : []), ...reconcileGateRows(ctx)];
 }
@@ -262,19 +297,20 @@ function proveAndRecord(ctx, sha, action, result) {
   if (!undoCommit(root, ctx.branchName, sha)) return result("unproven-commit", { gate: "fail", sha, appended: [] });
   // A proof that never ran rejects no round: the user decides, and the accept still stands.
   if (unrunnable) return result("proof-unrunnable", { gate: "fail", reason: run.output.trim(), appended: [] });
+  const environmental = environmentalRed(ctx, sha, proof.parent);
   const round = latestKeyed(ctx.ledgerPath, task, "review-round")?.round ?? 0;
   // A red gate rejects the round its reviewer accepted, so it counts toward the review loop's cap;
   // past it, the red gate is the one item left unresolved. The status goes before the gate's line,
   // so that line never stands without it as one more fix round; a crash between them leaves the
   // accept to gate again.
   const loopId = round >= ROUND_CAP ? exhaustReviewLoop(root, task, round, 1) : null;
-  const appended = recordGate(ctx, run.status, evidenceRef, round);
+  const appended = recordGate(ctx, run.status, evidenceRef, round, environmental);
   if (!loopId) return result("gate-fail", { gate: "fail", appended });
   return result("needs-user", { gate: "fail", reason: "review loop exhausted-unresolved", loopId, appended });
 }
 
-function commitTask(ctx, files, branch, result) {
-  const { root, task, run } = ctx;
+function commitTask(ctx, branch, result) {
+  const { root, task, run, files } = ctx;
   const found = findTaskCommit(root, sinceCut(root, branch.cut), `${run}/${task}`, files);
   if (found) {
     if (provenAlready(root, task, found)) return result("already-committed", { gate: "pass", sha: found, appended: recordCommit(ctx, found) });
@@ -309,11 +345,11 @@ export function taskCommit(argv, cwd = process.cwd()) {
   if (!files?.size) throw new UsageError(`task ${args.task} has no **Files:** block in ${args.plan}`);
   const branch = recordedBranch(readText(join(root, ".devcycle", "state.md"), "state file"));
   if (!branch.name) throw new Error("the state file records no branch: line");
-  const ctx = { ...args, root, branchName: branch.name, toplevel: gitToplevel(root), ledgerPath };
+  const ctx = { ...args, root, files, branchName: branch.name, toplevel: gitToplevel(root), ledgerPath };
   const result = (action, extra) => ({ action, task: args.task, ...extra });
   const lockTarget = join(dirname(ledgerPath), "task-commit");
   try {
-    return withFileLock(lockTarget, () => commitTask(ctx, files, branch, result), { timeoutMs: PROOF_LOCK_WAIT_MS });
+    return withFileLock(lockTarget, () => commitTask(ctx, branch, result), { timeoutMs: PROOF_LOCK_WAIT_MS });
   } catch (err) {
     if (err instanceof LockTimeoutError && err.lockPath === `${lockTarget}.lock`) return result("busy", { appended: [] });
     throw err;

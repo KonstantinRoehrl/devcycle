@@ -19,6 +19,7 @@ import {
   isTestPath,
   fencedBlocks,
   lineFences,
+  planTaskFacts,
 } from "../../scripts/task-files.mjs";
 
 test("normalizeFileToken strips ranges, backticks, and rejects non-paths", () => {
@@ -731,4 +732,20 @@ test("nonTestFenceShare exempts only the red-green task's own fences", () => {
   const second = taskOf(2, "green-green (behavior-preserving)", fenceOf("js", TEST_BODY));
   const plan = `# Plan\n\n${taskOf(1, "red-green", fenceOf("js", TEST_BODY))}\n${second}`;
   assert.equal(nonTestFenceShare(plan), share(Buffer.byteLength(fenceOf("js", TEST_BODY)), plan));
+});
+
+test("planTaskFacts: a task's file, new-file, dependency and step counts and its evidence class", () => {
+  const plan = [
+    "# P", "",
+    "### Task 1: First", "**Files:**", "- Create: `src/new.mjs`, `src/other.mjs`", "- Modify: `src/a.mjs`", "- Test: `tests/a.test.mjs`",
+    "**Dependencies:** none (completely independent)", "**Evidence:** red-green", "", "- [ ] Step 1: a", "- [ ] Step 2: b", "- [x] Step 3: c", "",
+    "### Task 2: Second", "**Files:**", "- Modify: `src/b.mjs`", "**Dependencies:** Tasks 1+3 committed (needs Task 4 too)",
+    "**Evidence:** convention (`node scripts/validate.mjs`)", "", "- [ ] Step 1: only", "",
+    "### Task 3: No fields", "", "Prose only.", "",
+    "## Dispatch Map", "", "- [ ] not a step of Task 3", "- Wave 1: Task 1", "",
+  ].join("\n");
+  assert.deepEqual(planTaskFacts(plan, 1), { files: 4, newFiles: 2, deps: false, depCount: 0, steps: 3, evidenceClass: "red-green" });
+  assert.deepEqual(planTaskFacts(plan, "2"), { files: 1, newFiles: 0, deps: true, depCount: 2, steps: 1, evidenceClass: "convention" });
+  assert.deepEqual(planTaskFacts(plan, 3), { files: 0, newFiles: 0, deps: false, depCount: 0, steps: 0, evidenceClass: null });
+  assert.equal(planTaskFacts(plan, 9), null);
 });

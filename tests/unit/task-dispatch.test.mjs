@@ -1,13 +1,13 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 import { spawn, spawnSync } from "node:child_process";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
-import { makeRepo, PLUGIN_DIR, spacedPluginCopy, writeInto } from "./helpers.mjs";
-import { CONTINUATION_HEADING, briefPathFor, continuationPathFor } from "../../scripts/task-dispatch.mjs";
-import { escalationPlanHash } from "../../scripts/model-policy.mjs";
-import { isNoVerdict, retryCount, taskDependencyLine, taskEntries, unparseableFindings, MISSING_FINDINGS, RESET_CAP, RESET_OUTCOME } from "../../scripts/task-ledger.mjs";
+import { makeFakeBin, makeRepo, PLUGIN_DIR, sh, spacedPluginCopy, writeInto } from "./helpers.mjs";
+import { CONTINUATION_HEADING, briefPathFor, continuationPathFor, readDispatchFacts } from "../../scripts/task-dispatch.mjs";
+import { advisorToken, advisorUnavailable, escalationPlanHash, CAPPED_OUTCOME_RE } from "../../scripts/model-policy.mjs";
+import { isNoVerdict, retryCount, taskEntries, unparseableFindings, ENVIRONMENTAL_MARK, MISSING_FINDINGS, RESET_CAP, RESET_OUTCOME } from "../../scripts/task-ledger.mjs";
 import { FIGURES_FILE } from "../../scripts/reset-rule.mjs";
 import { PLANNING_DEFAULT_MODELS } from "../../scripts/pricing.mjs";
 import { deathsOf } from "../../scripts/dispatch-health.mjs";
@@ -51,7 +51,7 @@ test("an implementer dispatch writes the brief, its start time and the dispatche
   assert.deepEqual(r.out, {
     ok: true, appended: ["5/dispatched/0/0"], action: "dispatch", task: "5", role: "implementer", round: 0, retry: 0,
     briefPath: ".devcycle/briefs/5-implementer.md", lessons: null, depthBand: "unknown", depthReset: { action: "unknown", rule: "unknown" },
-    model: null, dispatchModel: null, effort: "inherit", modelOutcome: "model session (ceiling: unknown unranked)",
+    model: null, dispatchModel: null, effort: "inherit", rung: 1, modelOutcome: "model session (ceiling: unknown unranked)",
   });
   assert.equal(readFileSync(join(repo, ".devcycle/briefs/5-implementer.md"), "utf8"), continued("# Brief for task 5\n", ".devcycle/briefs/5-implementer.md"));
   const { startedAt } = JSON.parse(readFileSync(join(repo, ".devcycle/dispatch/5-implementer-0-0.json"), "utf8"));
@@ -74,7 +74,7 @@ test("a reviewer dispatch appends review-round for its round; a re-dispatch of t
   const first = dispatch(repo, ["--run", RUN, "--task", "5", "--role", "reviewer", "--round", "1"]);
   const again = dispatch(repo, ["--run", RUN, "--task", "5", "--role", "reviewer", "--round", "1"]);
   assert.deepEqual([first.out.appended, again.out.appended], [["5/review-round/1/0"], ["5/review-round/1/1"]]);
-  assert.match(ledgerLines(repo)[0], / task=5 event=review-round outcome=model session \(auto: no file list\) ref=\.devcycle\/briefs\/5-reviewer-round-1\.md key=5\/review-round\/1\/0$/);
+  assert.match(ledgerLines(repo)[0], / task=5 event=review-round outcome=model session \(ceiling: unknown unranked\) ref=\.devcycle\/briefs\/5-reviewer-round-1\.md key=5\/review-round\/1\/0$/);
 });
 
 // A verdict closes its round — the reviewer's, or the green gate's after an accept — so a findings
@@ -467,6 +467,7 @@ test("an extra attempt line moves neither the prefix retry caps, the no-verdict 
 
 const OPUS = "claude-opus-5-5";
 const SONNET = "claude-sonnet-5-5";
+const HAIKU = "claude-haiku-5-5";
 // A plan whose task 5 lists `files` and declares `deps`, named by the ledger's preamble.
 function routedRepo({ files = ["src/a.mjs"], deps = "none (completely independent)", state = null } = {}) {
   const repo = repoWithLedger();
@@ -479,10 +480,126 @@ function routedRepo({ files = ["src/a.mjs"], deps = "none (completely independen
 const outcomeOf = (line) => line.match(/ outcome=(.*) ref=/)[1];
 const reviewer = ["--run", RUN, "--task", "5", "--role", "reviewer", "--round", "1"];
 
-test("taskDependencyLine reads the task's Dependencies value up to its reason", () => {
-  assert.equal(taskDependencyLine(join(routedRepo(), ".devcycle/ledger.md"), "5"), "none");
-  assert.equal(taskDependencyLine(join(routedRepo({ deps: "Tasks 1+4 committed" }), ".devcycle/ledger.md"), "5"), "Tasks 1+4 committed");
-  assert.equal(taskDependencyLine(join(repoWithLedger(), ".devcycle/ledger.md"), "5"), null);
+// A `claude` on PATH that reports the given version, so a test decides whether per-dispatch effort reaches a subagent.
+const claudeAt = (version) => ({
+  PATH: `${makeFakeBin("claude", `console.log(${JSON.stringify(`${version} (Claude Code)`)});\n`)}${delimiter}${process.env.PATH}`,
+  CLAUDE_EFFORT: "high", CLAUDE_CODE_EFFORT_LEVEL: "",
+});
+const verdictLine = (repo, outcome, round, retry) => appendFileSync(join(repo, ".devcycle/ledger.md"),
+  `- [2026-12-05T10:00:0${retry}Z] task=5 event=review-verdict outcome=${outcome} ref=.devcycle/findings/5-round-${round}.md key=5/review-verdict/${round}/${retry}\n`);
+const routingOf = (repo, role, round, retry) => readDispatchFacts(repo, { task: "5", role, round, retry });
+
+test("an implementer climbs one rung per verified failure, and records the facts it was routed on", () => {
+  const repo = routedRepo({ files: ["src/a.mjs", "src/b.mjs"], deps: "Task 2 (consumes its X interface)" });
+  const env = claudeAt("2.1.336");
+  const first = dispatch(repo, [...implementer, "--orchestrator", OPUS], undefined, env);
+  assert.equal(first.status, 0, first.stderr);
+  assert.deepEqual([first.out.model, first.out.effort, first.out.rung, first.out.modelOutcome], [SONNET, "inherit", 1, `model fast:${SONNET} (rung 1)`]);
+  assert.deepEqual(routingOf(repo, "implementer", 0, 0), {
+    role: "implementer", rung: 1, tier: "fast", effort: "inherit", ceiling: OPUS, model: SONNET, dispatchModel: "sonnet",
+    files: 2, newFiles: 0, deps: true, depCount: 1, steps: 0, stepsUnspecified: false, evidenceClass: "red-green",
+  });
+  verdictLine(repo, "rejected (missing findings file)", 1, 0);
+  assert.equal(dispatch(repo, [...implementer, "--round", "1", "--orchestrator", OPUS], undefined, env).out.rung, 1, "a missing findings file does not climb");
+  verdictLine(repo, "rejected (blocking 2)", 1, 1);
+  const second = dispatch(repo, [...implementer, "--round", "1", "--orchestrator", OPUS], undefined, env);
+  assert.deepEqual([second.out.effort, second.out.rung, second.out.modelOutcome], ["xhigh", 2, `model fast:${SONNET} (rung 2, effort xhigh)`]);
+  verdictLine(repo, `rejected (green gate: exit 1, ${ENVIRONMENTAL_MARK})`, 1, 2);
+  assert.equal(dispatch(repo, [...implementer, "--round", "1", "--orchestrator", OPUS], undefined, env).out.rung, 2, "an environmental red does not climb");
+  verdictLine(repo, "rejected (green gate: exit 1)", 2, 3);
+  const third = dispatch(repo, [...implementer, "--round", "2", "--orchestrator", OPUS], undefined, env);
+  assert.deepEqual([third.out.model, third.out.effort, third.out.rung, third.out.modelOutcome], [null, "inherit", 3, "model session (rung 3)"]);
+  assert.deepEqual([routingOf(repo, "implementer", 2, 4).tier, routingOf(repo, "implementer", 2, 4).model], ["session", null]);
+  assert.equal("dispatchModel" in routingOf(repo, "implementer", 2, 4), false, "a dispatch with no override records no alias");
+});
+
+test("rung 2 is skipped when the session's Claude Code cannot take a per-dispatch effort", () => {
+  for (const env of [claudeAt("2.1.287"), { ...claudeAt("2.1.336"), CLAUDE_CODE_EFFORT_LEVEL: "high" }]) {
+    const repo = routedRepo();
+    verdictLine(repo, "rejected (blocking 1)", 1, 0);
+    const r = dispatch(repo, [...implementer, "--round", "1", "--orchestrator", OPUS], undefined, env);
+    assert.equal(r.status, 0, r.stderr);
+    assert.equal(r.out.modelOutcome, "model session (rung 3, rung 2 skipped: effort not reachable)");
+  }
+});
+
+test("a reviewer follows the class its implementer's round ran on, and records the diff it measured", () => {
+  const repo = routedRepo({ files: ["src/a.mjs", "src/b.mjs"] });
+  writeInto(repo, "src/a.mjs", "a\nb\n");
+  dispatch(repo, [...implementer, "--orchestrator", OPUS], undefined, claudeAt("2.1.336"));
+  const r = dispatch(repo, [...reviewer, "--orchestrator", OPUS]);
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual([r.out.model, r.out.rung, r.out.modelOutcome], [SONNET, null, `model fast:${SONNET} (review, class step 0)`]);
+  assert.deepEqual(routingOf(repo, "reviewer", 1, 0), {
+    role: "reviewer", tier: "fast", effort: "inherit", ceiling: OPUS, model: SONNET, dispatchModel: "sonnet",
+    files: 2, newFiles: 0, deps: false, depCount: 0, steps: 0, stepsUnspecified: false, evidenceClass: "red-green",
+    diffLines: 2, diffFiles: 1, diffMeasured: true,
+  });
+  const session = routedRepo();
+  appendFileSync(join(session, ".devcycle/ledger.md"),
+    "- [2026-12-05T10:00:00Z] task=5 event=dispatched outcome=model session (rung 3) ref=.devcycle/briefs/5-implementer-round-2.md key=5/dispatched/2/0\n");
+  assert.equal(dispatch(session, [...reviewer, "--orchestrator", OPUS]).out.modelOutcome, "model session (review, class step 1)");
+  const unmeasured = repoWithLedger();
+  dispatch(unmeasured, [...reviewer, "--orchestrator", OPUS]);
+  assert.equal(routingOf(unmeasured, "reviewer", 1, 0).diffMeasured, false);
+  assert.equal("diffLines" in routingOf(unmeasured, "reviewer", 1, 0), false);
+  assert.equal(readDispatchFacts(unmeasured, { task: "5", role: "implementer", round: 0, retry: 0 }), null);
+  // With no HEAD commit there is nothing to diff against, which must not read as an empty diff.
+  const unreadable = routedRepo();
+  sh("git", ["update-ref", "-d", "HEAD"], { cwd: unreadable });
+  assert.equal(dispatch(unreadable, [...reviewer, "--orchestrator", OPUS]).status, 0);
+  assert.equal(routingOf(unreadable, "reviewer", 1, 0)?.diffMeasured, false);
+});
+
+// Empties every variable that would withhold the advisor, so an inherited opt-out decides no case.
+function advisorClearEnv() {
+  const env = { ...process.env };
+  const cleared = {};
+  for (let why; (why = advisorUnavailable(env)); ) {
+    const name = why.match(/[A-Z_]{8,}/)[0];
+    delete env[name];
+    cleared[name] = "";
+  }
+  return cleared;
+}
+
+const answered = (alias, ceiling = OPUS) => ` ${advisorToken({ alias, ceiling })}`;
+test("a driven dispatch records the advisor the driver passes, and none where it withholds the row's", () => {
+  for (const [extra, env, advisor] of [
+    [answered("opus"), {}, "opus"],
+    ["", {}, "none"],
+    [answered("none"), {}, "none"],
+    [answered("opus"), { DISABLE_TELEMETRY: "1" }, "none"],
+    [answered("opus"), { CLAUDE_CODE_DISABLE_ADVISOR_TOOL: "1" }, "none"],
+    [answered("opus"), { CLAUDE_CODE_USE_BEDROCK: "1" }, "none"],
+    [answered("opus"), { ANTHROPIC_BASE_URL: "https://gateway.example.com" }, "none"],
+    [answered("opus", SONNET), {}, "none"],
+    [" advisor=opus", {}, "none"],
+    [answered("haiku"), {}, "none"],
+  ]) {
+    const repo = repoWithState([`- drive: auto model=${OPUS} effort=high opted=2026-12-05T09:00:00Z via=answer${extra}`]);
+    writeInto(repo, "docs/plan.md", "### Task 5: T\n**Files:**\n- Modify: `src/a.mjs`\n**Dependencies:** none\n**Evidence:** red-green\n");
+    const session = { ...advisorClearEnv(), ...env, DEVCYCLE_DRIVE_TOKEN: TOKEN };
+    for (const [role, args, round] of [["implementer", implementer, 0], ["reviewer", reviewer, 1]]) {
+      const r = withDriveLock(repo, () => dispatch(repo, [...args, "--orchestrator", SONNET], undefined, session));
+      assert.equal(r.status, 0, r.stderr);
+      assert.deepEqual([routingOf(repo, role, round, 0).ceiling, routingOf(repo, role, round, 0).advisor], [OPUS, advisor],
+        `${role}${extra} ${JSON.stringify(env)}`);
+    }
+  }
+});
+
+test("a requested model is recorded as asked, and a pinned older id beside the alias dispatched for it", () => {
+  const asked = routedRepo();
+  dispatch(asked, [...implementer, "--orchestrator", OPUS, "--model", SONNET]);
+  assert.equal(routingOf(asked, "implementer", 0, 0).requestedModel, SONNET);
+  assert.equal("advisor" in routingOf(asked, "implementer", 0, 0), false, "an interactive dispatch records no advisor");
+  const older = "claude-sonnet-4-5";
+  const pinned = routedRepo();
+  const r = dispatch(pinned, [...implementer, "--orchestrator", OPUS, "--model", older]);
+  assert.equal(r.status, 0, r.stderr);
+  const facts = routingOf(pinned, "implementer", 0, 0);
+  assert.deepEqual([facts.requestedModel, facts.model, facts.dispatchModel], [older, older, "sonnet"]);
 });
 
 test("an implementer dispatch resolves its model from the plan's facts and records the policy's outcome", () => {
@@ -490,41 +607,33 @@ test("an implementer dispatch resolves its model from the plan's facts and recor
   const r = dispatch(repo, [...implementer, "--orchestrator", OPUS]);
   assert.equal(r.status, 0, r.stderr);
   assert.deepEqual([r.out.model, r.out.dispatchModel, r.out.effort, r.out.modelOutcome],
-    [SONNET, "sonnet", "inherit", `model fast:${SONNET} (auto: files=1, deps=none, steps=specified)`]);
+    [SONNET, "sonnet", "inherit", `model fast:${SONNET} (rung 1)`]);
   assert.equal(outcomeOf(ledgerLines(repo)[0]), r.out.modelOutcome);
 });
 
-test("an implementer escalates on its files, its dependencies, unspecified steps and a rejected round", () => {
-  const six = ["1", "2", "3", "4", "5", "6"].map((n) => `src/${n}.mjs`);
-  const repo = routedRepo({ files: six, deps: "Task 2 (consumes its X interface)" });
-  appendFileSync(join(repo, ".devcycle/ledger.md"),
-    "- [2026-11-26T10:00:00Z] task=5 event=review-verdict outcome=rejected ref=.devcycle/findings/5-round-1.md key=5/review-verdict/1/0\n");
-  const r = dispatch(repo, [...implementer, "--round", "1", "--orchestrator", OPUS, "--steps-unspecified"]);
-  assert.equal(r.status, 0, r.stderr);
-  assert.deepEqual([r.out.model, r.out.dispatchModel, r.out.modelOutcome],
-    [null, null, "model session (auto: escalated on files=6, deps=Task 2, steps=unspecified, retry=prior-rejection)"]);
-});
-
-test("a reviewer dispatch measures the task's diff itself: fast within the limits, session past them or with no file list", () => {
+test("a reviewer dispatch records the policy's review outcome", () => {
   const repo = routedRepo({ files: ["src/a.mjs", "src/b.mjs"] });
   writeInto(repo, "src/a.mjs", "a\nb\n");
   const r = dispatch(repo, [...reviewer, "--orchestrator", OPUS]);
   assert.equal(r.status, 0, r.stderr);
-  assert.deepEqual([r.out.model, r.out.dispatchModel, r.out.modelOutcome], [SONNET, "sonnet", `model fast:${SONNET} (auto: lines=2, files=1)`]);
+  assert.deepEqual([r.out.model, r.out.dispatchModel, r.out.modelOutcome], [SONNET, "sonnet", `model fast:${SONNET} (review, class step 0)`]);
   assert.equal(outcomeOf(ledgerLines(repo)[0]), r.out.modelOutcome);
-  const big = routedRepo();
-  writeInto(big, "src/a.mjs", "x\n".repeat(401));
-  assert.equal(dispatch(big, [...reviewer, "--orchestrator", OPUS]).out.modelOutcome, "model session (auto: escalated on lines=401)");
-  assert.equal(dispatch(repoWithLedger(), [...reviewer, "--orchestrator", OPUS]).out.modelOutcome, "model session (auto: no file list)");
 });
 
-test("a driven dispatch's ceiling is the drive row's model, and an escalation names it", () => {
+// A dispatch from a session the live driver started, the only one that reads the row's model=.
+const drivenDispatch = (repo, args) => withDriveLock(repo, () => dispatch(repo, args, undefined, { DEVCYCLE_DRIVE_TOKEN: TOKEN }));
+
+test("a driven dispatch resolves under the drive row's model", () => {
   const state = ["# devcycle state", "- stage: branch-review", `- run: ${RUN}`,
     `- drive: auto model=${OPUS} opted=2026-11-26T09:00:00Z via=answer`].join("\n") + "\n";
   const repo = routedRepo({ files: ["1", "2", "3", "4", "5", "6"].map((n) => `src/${n}.mjs`), state });
-  const r = dispatch(repo, [...implementer, "--orchestrator", SONNET]);
+  const r = drivenDispatch(repo, [...implementer, "--orchestrator", HAIKU]);
   assert.equal(r.status, 0, r.stderr);
-  assert.deepEqual([r.out.model, r.out.dispatchModel, r.out.modelOutcome], [OPUS, "opus", `model session:${OPUS} (auto: escalated on files=6)`]);
+  assert.deepEqual([r.out.model, r.out.dispatchModel, r.out.modelOutcome], [SONNET, "sonnet", `model fast:${SONNET} (rung 1)`]);
+  const leftover = dispatch(repo, [...implementer, "--orchestrator", HAIKU]);
+  assert.equal(leftover.status, 0, leftover.stderr);
+  assert.deepEqual([leftover.out.model, leftover.out.modelOutcome], [HAIKU, `model fast:${HAIKU} (rung 1)`],
+    "with no live driver the row is a leftover, and --orchestrator sets the ceiling");
 });
 
 // A driven Sonnet session whose drive row ends in token(hash), the hash being the plan's own.
@@ -536,65 +645,15 @@ function approvedRepo({ files = ["src/a.mjs"], token }) {
   return repo;
 }
 const SIX = ["1", "2", "3", "4", "5", "6"].map((n) => `src/${n}.mjs`);
-const QUIET_SONNET = `model fast:${SONNET} (auto: files=1, deps=none, steps=specified)`;
-const CAPPED_SONNET = `model fast:${SONNET} (auto: session tier is the fast tier; signals files=6, capped: opus not approved)`;
-
-test("an approved task's escalating dispatch runs on the approved family, and its small dispatch where it always ran", () => {
-  const big = approvedRepo({ files: SIX, token: (h) => `escalate=opus:5@${h}` });
-  const r = dispatch(big, implementer);
-  assert.equal(r.status, 0, r.stderr);
-  assert.deepEqual([r.out.model, r.out.dispatchModel, r.out.modelOutcome], [OPUS, "opus", `model escalated:${OPUS} (auto: approved escalation on files=6)`]);
-  assert.equal(outcomeOf(ledgerLines(big)[0]), r.out.modelOutcome);
-  const small = approvedRepo({ token: (h) => `escalate=opus:5@${h}` });
-  const s = dispatch(small, implementer);
-  assert.equal(s.status, 0, s.stderr);
-  assert.deepEqual([s.out.model, s.out.modelOutcome], [SONNET, QUIET_SONNET]);
-});
-
-test("an approved task's reviewer escalates on its own diff", () => {
-  const repo = approvedRepo({ token: (h) => `escalate=opus:5@${h}` });
-  writeInto(repo, "src/a.mjs", "x\n".repeat(401));
-  const r = dispatch(repo, reviewer);
-  assert.equal(r.status, 0, r.stderr);
-  assert.deepEqual([r.out.model, r.out.modelOutcome], [OPUS, `model escalated:${OPUS} (auto: approved escalation on lines=401)`]);
-});
-
-test("a driven dispatch the user did not approve is capped at the session's model, and its outcome says so", () => {
-  for (const token of [(h) => `escalate=opus:3@${h}`, (h) => `escalate=none@${h}`]) {
-    const repo = approvedRepo({ files: SIX, token });
-    const r = dispatch(repo, implementer);
-    assert.equal(r.status, 0, r.stderr);
-    assert.deepEqual([r.out.model, r.out.modelOutcome], [SONNET, CAPPED_SONNET]);
-    assert.equal(outcomeOf(ledgerLines(repo)[0]), CAPPED_SONNET);
-  }
-  const quiet = approvedRepo({ token: (h) => `escalate=none@${h}` });
-  assert.equal(dispatch(quiet, implementer).out.modelOutcome, QUIET_SONNET);
-});
-
-test("both roles' capped notes name the family the implementer knob would have been asked about", () => {
-  const repo = approvedRepo({ files: SIX, token: (h) => `escalate=opus:3@${h}` });
-  appendFileSync(join(repo, ".devcycle/state.md"), `- knobs: implementerModel=${SONNET},claude-fable-5-2\n`);
-  writeInto(repo, "src/1.mjs", "x\n".repeat(401));
-  assert.match(dispatch(repo, implementer).out.modelOutcome, /, capped: fable not approved\)$/);
-  assert.match(dispatch(repo, reviewer).out.modelOutcome, /, capped: fable not approved\)$/);
-});
-
-test("an approval for another plan grants nothing and notes nothing", () => {
-  const repo = approvedRepo({ files: SIX, token: () => "escalate=opus:5@ffffffffffff" });
-  const r = dispatch(repo, implementer);
-  assert.equal(r.status, 0, r.stderr);
-  assert.deepEqual([r.out.model, r.out.modelOutcome], [SONNET, `model fast:${SONNET} (auto: session tier is the fast tier; signals files=6)`]);
-});
-
 test("--model may name the approved family for an approved task, and is refused above it or above the session's model otherwise", () => {
-  const approved = approvedRepo({ files: SIX, token: (h) => `escalate=opus:5@${h}` });
-  const pinned = dispatch(approved, [...implementer, "--model", OPUS]);
+  const approved = approvedRepo({ files: SIX, token: (h) => `escalate=opus:5@${h}~sonnet` });
+  const pinned = drivenDispatch(approved, [...implementer, "--model", OPUS]);
   assert.equal(pinned.status, 0, pinned.stderr);
-  assert.deepEqual([pinned.out.model, pinned.out.modelOutcome], [OPUS, `model ${OPUS} (pinned)`]);
-  const higher = dispatch(approvedRepo({ files: SIX, token: (h) => `escalate=opus:5@${h}` }), [...implementer, "--model", "claude-fable-5-2"]);
+  assert.deepEqual([pinned.out.model, pinned.out.modelOutcome], [SONNET, `model ${SONNET} (pinned, clamped from ${OPUS}, rung 1)`]);
+  const higher = drivenDispatch(approvedRepo({ files: SIX, token: (h) => `escalate=opus:5@${h}~sonnet` }), [...implementer, "--model", "claude-fable-5-2"]);
   assert.equal(higher.status, 3);
   assert.match(higher.out.error, /--model claude-fable-5-2 is above claude-opus-5-5, the model task 5 may escalate to/);
-  const other = dispatch(approvedRepo({ files: SIX, token: (h) => `escalate=opus:3@${h}` }), [...implementer, "--model", OPUS]);
+  const other = drivenDispatch(approvedRepo({ files: SIX, token: (h) => `escalate=opus:3@${h}~sonnet` }), [...implementer, "--model", OPUS]);
   assert.equal(other.status, 3);
   assert.match(other.out.error, /--model claude-opus-5-5 is above this cycle's ceiling claude-sonnet-5-5/);
 });
@@ -609,16 +668,16 @@ test("an explicit --model above the ceiling exits 3 and writes nothing; at or be
   assert.equal(existsSync(join(repo, ".devcycle/dispatch")), false);
   const under = dispatch(repo, [...implementer, "--orchestrator", OPUS, "--model", SONNET]);
   assert.equal(under.status, 0, under.stderr);
-  assert.deepEqual([under.out.model, under.out.dispatchModel, under.out.modelOutcome], [SONNET, "sonnet", `model ${SONNET} (pinned)`]);
-  assert.equal(outcomeOf(ledgerLines(repo)[0]), `model ${SONNET} (pinned)`);
+  assert.deepEqual([under.out.model, under.out.dispatchModel, under.out.modelOutcome], [SONNET, "sonnet", `model ${SONNET} (pinned, rung 1)`]);
+  assert.equal(outcomeOf(ledgerLines(repo)[0]), `model ${SONNET} (pinned, rung 1)`);
 });
 
 test("an explicit --model equal to the ceiling is recorded as a pin, not refused", () => {
   const repo = routedRepo();
   const equal = dispatch(repo, [...implementer, "--orchestrator", SONNET, "--model", SONNET]);
   assert.equal(equal.status, 0, equal.stderr);
-  assert.deepEqual([equal.out.model, equal.out.dispatchModel, equal.out.modelOutcome], [SONNET, "sonnet", `model ${SONNET} (pinned)`]);
-  assert.equal(outcomeOf(ledgerLines(repo)[0]), `model ${SONNET} (pinned)`);
+  assert.deepEqual([equal.out.model, equal.out.dispatchModel, equal.out.modelOutcome], [SONNET, "sonnet", `model ${SONNET} (pinned, rung 1)`]);
+  assert.equal(outcomeOf(ledgerLines(repo)[0]), `model ${SONNET} (pinned, rung 1)`);
 });
 
 test("an explicit --model under a ceiling that has no tier is not refused, since nothing can rank above it", () => {
@@ -633,14 +692,77 @@ test("an explicit --model under a ceiling that has no tier is not refused, since
   assert.equal(ledgerLines(unknown).length, 1);
 });
 
-test("--model-decision is gone, and --steps-unspecified is an implementer signal only", () => {
+test("a reviewer's row, and a re-attempt's, carry the steps fact the implementer dispatch recorded", () => {
+  const repo = routedRepo();
+  dispatch(repo, [...implementer, "--orchestrator", OPUS, "--steps-unspecified"]);
+  dispatch(repo, [...reviewer, "--orchestrator", OPUS]);
+  assert.equal(routingOf(repo, "reviewer", 1, 0).stepsUnspecified, true);
+  dispatch(repo, [...implementer, "--reattempt", "--orchestrator", OPUS], "");
+  assert.equal(routingOf(repo, "implementer", 0, 1).stepsUnspecified, true, "the re-sent brief is the same brief");
+  verdictLine(repo, "rejected (blocking 1)", 1, 0);
+  dispatch(repo, [...implementer, "--round", "1", "--orchestrator", OPUS], undefined, claudeAt("2.1.336"));
+  dispatch(repo, ["--run", RUN, "--task", "5", "--role", "reviewer", "--round", "2", "--orchestrator", OPUS]);
+  assert.equal(routingOf(repo, "reviewer", 2, 1).stepsUnspecified, false, "a fix pass sends its own brief");
+});
+
+// The implementer's and then the reviewer's dispatch in a driven run, under a plugin copy whose list
+// rule catches every task: the shipped rule set lists none. Each of `failures` is a rejected round before them.
+// A retry asks Claude Code for its version, and the copy holds no CI pin to fall back on, so the run brings its own.
+function listedRound(token, { knobs: set, failures = 0 } = {}) {
+  const plugin = spacedPluginCopy();
+  const policyPath = join(plugin, "references/model-policy.json");
+  const policy = JSON.parse(readFileSync(policyPath, "utf8"));
+  policy.qualifiedRules = [{ id: "test-list", kind: "list", reason: "touches a file", evaluation: "test", when: [{ fact: "files", op: ">=", value: 1 }] }];
+  writeFileSync(policyPath, JSON.stringify(policy));
+  const repo = approvedRepo({ token });
+  if (set) appendFileSync(join(repo, ".devcycle/state.md"), `- knobs: ${set}\n`);
+  for (let n = 1; n <= failures; n++) {
+    appendFileSync(join(repo, ".devcycle/ledger.md"), `- [2026-12-05T09:00:0${n}Z] task=5 event=review-round outcome=round ${n} ref=none key=5/review-round/${n}/0\n`);
+    verdictLine(repo, "rejected (blocking 1)", n, 0);
+  }
+  const run = (args) => {
+    const ran = withDriveLock(repo, () => spawnSync(process.execPath, [join(plugin, "scripts/task-dispatch.mjs"), ...args],
+      { cwd: repo, input: "# b\n", encoding: "utf8", env: { ...childEnv(), ...claudeAt("2.1.336"), DEVCYCLE_DRIVE_TOKEN: TOKEN } }));
+    assert.equal(ran.status, 0, ran.stdout + ran.stderr);
+    return JSON.parse(ran.stdout);
+  };
+  const round = String(failures + 1);
+  return [run(failures ? [...implementer, "--round", String(failures)] : implementer),
+    run(["--run", RUN, "--task", "5", "--role", "reviewer", "--round", round])];
+}
+
+test("a driven reviewer of an approved task's escalated round runs the approved model", () => {
+  assert.deepEqual(listedRound((h) => `escalate=opus:5@${h}~sonnet`).map((sent) => sent.model), [OPUS, OPUS]);
+});
+
+test("a listed task the user did not allow is noted capped on its implementer's row and its reviewer's", () => {
+  for (const sent of listedRound((h) => `escalate=opus:3@${h}~sonnet`))
+    assert.match(sent.modelOutcome, /, capped: opus not approved\)$/);
+});
+
+const POOL = `${SONNET},${OPUS},claude-fable-5-2`;
+
+test("a driven reviewer of a pooled round an approval ran above the session runs on that round's model", () => {
+  const sent = listedRound((h) => `escalate=fable:5@${h}~sonnet`, { knobs: `implementerModel=${POOL}`, failures: 2 });
+  assert.deepEqual(sent.map((one) => one.model), [OPUS, OPUS]);
+});
+
+test("a capped reviewer row is noted exactly where allowing the task would have run that reviewer higher", () => {
+  const noted = (opts) => listedRound((h) => `escalate=fable:3@${h}~sonnet`, opts).map((sent) => CAPPED_OUTCOME_RE.test(sent.modelOutcome));
+  assert.deepEqual(noted({ knobs: `implementerModel=${POOL}`, failures: 2 }), [true, true], "allowed, both would run Opus");
+  assert.deepEqual(noted({ knobs: `implementerModel=${POOL} taskReviewerModel=${SONNET},claude-fable-5-2`, failures: 2 }), [true, false],
+    "allowed, the round would run Opus, under which that reviewer pool holds Sonnet");
+  assert.deepEqual(noted({ knobs: `taskReviewerModel=${SONNET},${OPUS}` }), [true, true], "allowed, the round would run above the fast tier");
+});
+
+test("--model-decision is gone, and --steps-unspecified goes with an implementer dispatch only", () => {
   const repo = routedRepo();
   const old = dispatch(repo, [...implementer, "--model-decision", "fast (auto: files=1)"]);
   assert.equal(old.status, 2);
   assert.match(old.out.error, /unrecognised flag --model-decision/);
   const steps = dispatch(repo, [...reviewer, "--steps-unspecified"]);
   assert.equal(steps.status, 2);
-  assert.match(steps.out.error, /--steps-unspecified is an implementer signal/);
+  assert.match(steps.out.error, /--steps-unspecified goes with an implementer dispatch/);
   assert.equal(ledgerLines(repo).length, 0);
 });
 

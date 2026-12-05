@@ -24,10 +24,9 @@ Read this stage's lessons: `node "${CLAUDE_PLUGIN_ROOT}/scripts/dream.mjs" --les
      alongside the list it produced;
    - the **verifyCommand**: the repo's own documented verification convention (test suite, linter, build).
      The script hard-requires one; if the repo documents none, the user supplies one at gate 2;
-   - the **model**: resolve `DEVCYCLE_SWEEP_MODEL` from the `knobs:` line's `implementerModel` per
-     `${CLAUDE_PLUGIN_ROOT}/references/model-routing.md` — a sweep edit is single-file mechanical, the fast tier's
-     ideal case. One route-specific departure: where that reference falls back to the session tier, leave
-     the variable unset instead so the CLI's default applies, since an environment variable cannot inherit
+   - the **model**: set `DEVCYCLE_SWEEP_MODEL` to the `model` that
+     `node "${CLAUDE_PLUGIN_ROOT}/scripts/model-policy.mjs" --role implementer --ceiling <this session's own model id> --knob "<implementerModel>"`
+     prints, leaving it unset when `model` is `null`, since an environment variable cannot inherit
      the session model the way a dispatch can;
    - **clean targets**: every target must be tracked AND clean — `git ls-files --error-unmatch` matches it
      and `git status --porcelain` prints nothing for it. Both checks are needed: `status` is equally silent
@@ -37,8 +36,8 @@ Read this stage's lessons: `node "${CLAUDE_PLUGIN_ROOT}/scripts/dream.mjs" --les
      from unrelated work depend on the sweep's own edits being the only dirty state on a target.
 3. **Confirm the blast radius (gate 2).** Write the derived parameters to `.devcycle/sweep-plan.md` —
    instruction, verifyCommand, derivation command, the full file list with its count, the clean-targets
-   check with its result, and the model in the audit shape `${CLAUDE_PLUGIN_ROOT}/references/model-routing.md`
-   defines or this path's own `model unset (auto: no fast-tier id resolved; CLI default applies)`, since a bare
+   check with its result, and that command's `outcome` verbatim or this path's own
+   `model unset (auto: no fast-tier id resolved; CLI default applies)`, since a bare
    name hides which path chose it. Then ask ONE AskUserQuestion presenting exactly that blast radius, model
    included: confirm / adjust (re-run the clean-targets check over the adjusted list, rewrite the plan
    file, re-present) / abort (closed out per **State file** below). Nothing runs and no agent edits anything

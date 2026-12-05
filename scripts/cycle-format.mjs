@@ -9,11 +9,11 @@ import { LockTimeoutError, withFileLock } from "./file-lock.mjs";
 import { driverMayRun } from "./drive-result.mjs";
 import { field } from "./md-field.mjs";
 import { CLOSED_STAGE } from "./stage-entry.mjs";
-import { LEDGER_LINE_RE, LEDGER_PLAN_RE, parseLedgerLine } from "./task-ledger.mjs";
+import { LEDGER_LINE_RE, LEDGER_PLAN_RE, parseLedgerLine, rejectedOutcome } from "./task-ledger.mjs";
 import { LEDGER_RUN_RE } from "./ledger-slot.mjs";
 import { KNOB_RENAMES } from "./resolve-knobs.mjs";
 
-export const CURRENT_FORMAT = 1;
+export const CURRENT_FORMAT = 2;
 
 const STATE = "state.md";
 const LEDGER = "ledger.md";
@@ -23,13 +23,14 @@ const BARE_PLAN_HEADER = /^Plan:[ \t]*([^`\s]+)[ \t]*$/m;
 const EVENT_SHAPED = /^- \[/;
 
 const eventLines = (text) => text.split("\n").filter((line) => parseLedgerLine(line));
+const planOf = (state) => (field(state, "plan") ?? "").split(/\s+/)[0];
 
 // Format 0 covers every cycle written before the row existed, including ledgers whose `Plan:` header
 // has no backticks or is missing. A script cannot prove a headerless ledger is this cycle's, and
 // adopting a previous cycle's lines would skip real work, so that one case is the user's answer.
 function migrateZeroToOne(files, { answer }) {
   const ledger = files[LEDGER];
-  const plan = (field(files[STATE], "plan") ?? "").split(/\s+/)[0];
+  const plan = planOf(files[STATE]);
   if (ledger === null || UNSET.has(plan)) return { files, notes: [] };
   const bare = ledger.match(BARE_PLAN_HEADER);
   if (bare) {
@@ -44,9 +45,30 @@ function migrateZeroToOne(files, { answer }) {
   return { files: { ...files, [LEDGER]: `Plan: \`${plan}\`\n${ledger}` }, notes: [`${LEDGER}: gained a Plan: header naming ${plan}, as you confirmed`] };
 }
 
+// Format 1 wrote a reviewer's rejection without its blocking count, which now reads as no failure.
+// The count was never recorded, and the release that wrote the line escalated on every rejection, so
+// each gets a count of one. Only this cycle's own ledger is rewritten.
+function migrateOneToTwo(files) {
+  const ledger = files[LEDGER];
+  if (ledger === null || ledger.match(LEDGER_PLAN_RE)?.[1] !== planOf(files[STATE])) return { files, notes: [] };
+  let uncounted = 0;
+  const lines = ledger.split("\n").map((line) => {
+    const entry = parseLedgerLine(line);
+    if (entry?.event !== "review-verdict" || entry.outcome !== "rejected") return line;
+    uncounted++;
+    return line.replace(" outcome=rejected ref=", ` outcome=${rejectedOutcome(1)} ref=`);
+  });
+  if (uncounted === 0) return { files, notes: [] };
+  const what = `${uncounted} reviewer rejection${uncounted === 1 ? "" : "s"} recorded without a finding count`;
+  return { files: { ...files, [LEDGER]: lines.join("\n") }, notes: [`${LEDGER}: ${what} now ${uncounted === 1 ? "counts" : "count"} as blocking, so a retried task can still move to a stronger model`] };
+}
+
 // No gaps from 0, and never retired, so every older format always has a path. `renames` maps a
 // retired stage name to its replacement: the settle rewrites the row, and validate check 29 reads it.
-export const MIGRATIONS = [{ from: 0, to: 1, renames: {}, migrate: migrateZeroToOne }];
+export const MIGRATIONS = [
+  { from: 0, to: 1, renames: {}, migrate: migrateZeroToOne },
+  { from: 1, to: 2, renames: {}, migrate: migrateOneToTwo },
+];
 
 export function formatVerdict(text, current = CURRENT_FORMAT) {
   const raw = field(text, "format");

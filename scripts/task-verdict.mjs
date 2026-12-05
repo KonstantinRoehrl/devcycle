@@ -1,8 +1,9 @@
 #!/usr/bin/env node
 // Called once the reviewer's envelope returns: reads the findings file's verdict block, telling an
 // absent file from one with no usable verdict (references/evidence.md § Reviewer verdicts), then writes the `review-verdict`
-// ledger line, the `verdict` run-record row and, on needs-changes, the `review-reject` event row —
-// all against the round's `review-round` line, so a re-run after a crash adds nothing twice.
+// ledger line, the reviewer's `dispatch` run-record row, the `verdict` row and, on needs-changes, the
+// `review-reject` event row — all against the round's `review-round` line, so a re-run after a crash
+// adds nothing twice.
 // A rejected round 3 is the review loop's exhaustion: its status file is written per
 // references/loops.md and the task becomes a user decision (references/resume.md). task-commit.mjs
 // writes the same status when the green gate rejects round 3's acceptance.
@@ -16,11 +17,13 @@ import { gitToplevel } from "./git-identity.mjs";
 import { isMain } from "./is-main.mjs";
 import { ROUND_CAP, exhaustReviewLoop } from "./review-loop.mjs";
 import { validateCulprit } from "./run-record.mjs";
+import { now } from "./stamp.mjs";
 import { commitArgs, taskCommit } from "./task-commit.mjs";
+import { readDispatchRecord } from "./task-dispatch.mjs";
 import {
-  MISSING_FINDINGS, RESET_CAP, RESET_OUTCOME, UsageError, appendLedgerLine, appendRunRecordOnce, checkIds, countFlag, isNoVerdict,
-  latestKeyed, ledgerKey, nextRetry, parseLedgerLine, resetCount, resetOutcome, retryCount, runTaskScript, taskFlags, unparseableFindings,
-  workTreeRoot,
+  MISSING_FINDINGS, RESET_CAP, RESET_OUTCOME, UsageError, appendLedgerLine, appendRunRecordOnce, checkIds, countFlag, distinctRejections, isNoVerdict,
+  latestKeyed, ledgerKey, nextRetry, parseLedgerLine, rejectedBlocking, rejectedOutcome, resetCount, resetOutcome, retryCount,
+  runTaskScript, taskFlags, unparseableFindings, workTreeRoot,
 } from "./task-ledger.mjs";
 
 const FLAGS = {
@@ -34,8 +37,9 @@ const COMMIT_REQUIRED = ["--plan", "--test-cmd", "--subject"];
 const EVIDENCE_CLASSES = new Set(["red-green", "green-green", "convention"]);
 const RETRY_CAP = 2;
 // The verdict outcomes this script writes, beside its no-verdict (isNoVerdict) and reset ones;
-// task-commit.mjs's green-gate lines share the event.
-const OWN_OUTCOMES = new Set(["accepted", "rejected"]);
+// task-commit.mjs's green-gate lines share the event. A bare `rejected` predates the blocking count.
+const isOwnRejection = (outcome) => outcome === "rejected" || rejectedBlocking(outcome) !== null;
+const isOwnVerdict = (outcome) => outcome === "accepted" || isOwnRejection(outcome);
 const isReset = (outcome) => outcome.startsWith(RESET_OUTCOME);
 // Blocking-ness is derived from severity (references/findings.md § Severity): critical and high block.
 const BLOCKING_RE = /^\s*\d+\.\s*\[(critical|high)\]/i;
@@ -111,7 +115,7 @@ function readVerdict(findingsAbs) {
 
 function verdictOutcome(parsed) {
   if (!parsed.verdict) return parsed.absent ? MISSING_FINDINGS : unparseableFindings(parsed.reason);
-  return parsed.verdict === "accept" ? "accepted" : "rejected";
+  return parsed.verdict === "accept" ? "accepted" : rejectedOutcome(parsed.blocking);
 }
 
 // A round with no verdict re-dispatches its reviewer, saying what the file lacked and what it should
@@ -121,6 +125,17 @@ function noVerdictResult(ledger, task, base, parsed, appended) {
   return retryCount(ledger, task, isNoVerdict) > RETRY_CAP
     ? { ...result, action: "needs-user", reason: `retry cap: a third findings file with no verdict (${parsed.reason})` }
     : { ...result, action: "missing-findings" };
+}
+
+// The reviewer's `dispatch` row, or null with no routing record: its model is then unknown.
+function reviewerDispatch(root, task, { round, retry, stamp }, outcome) {
+  const record = readDispatchRecord(root, { task, role: "reviewer", round, retry });
+  if (!record?.routing) return null;
+  const { model, ...facts } = record.routing;
+  return {
+    taskId: task, agentType: "devcycle:task-reviewer", model: model ?? facts.ceiling, modelSource: model ? "explicit" : "inherited",
+    startedAt: record.startedAt ?? stamp, endedAt: now(), outcome, reviewRound: round, retryIndex: retry, role: "reviewer", ...facts,
+  };
 }
 
 // The task's ledger lines after the round's review-round line, in file order.
@@ -201,7 +216,7 @@ export function verdict(argv, cwd = process.cwd()) {
   const recordedAt = later.findIndex((e) => e.event === "review-verdict" && !isNoVerdict(e.outcome) && !isReset(e.outcome));
   const closing = later.find((e, i) => e.event !== DISPATCH_ENDED
     && !(e.event === "user-decision" && (recordedAt < 0 || i < recordedAt))
-    && !(e.event === "review-verdict" && (OWN_OUTCOMES.has(e.outcome) || isNoVerdict(e.outcome) || isReset(e.outcome))));
+    && !(e.event === "review-verdict" && (isOwnVerdict(e.outcome) || isNoVerdict(e.outcome) || isReset(e.outcome))));
   // A commit call re-run once the round's accept committed: the accept stands as the ledger holds it,
   // and task-commit.mjs's own re-run adds only what the commit still lacks.
   const accept = commit && closing?.event === "committed" && later.findLast((e) => e.event === "review-verdict" && e.outcome === "accepted");
@@ -225,9 +240,18 @@ export function verdict(argv, cwd = process.cwd()) {
     return parseLedgerLine(r.line);
   };
   const base = { task, round, retry, findingsPath: findingsRel };
+  const toplevel = gitToplevel(root);
+  const row = (kind, fields, matchKeys) => {
+    if (appendRunRecordOnce({ toplevel, run, kind, fields, matchKeys }).appended) appended.push(`rr:${kind}`);
+  };
+  const dispatchRow = (rowOutcome) => {
+    const fields = reviewerDispatch(root, task, reviewRound, rowOutcome);
+    if (fields) row("dispatch", fields, ["taskId", "role", "reviewRound", "retryIndex"]);
+  };
 
   if (!parsed.verdict) {
     ledgerLine();
+    dispatchRow("rejected");
     return noVerdictResult(ledger, task, base, parsed, appended);
   }
 
@@ -245,10 +269,7 @@ export function verdict(argv, cwd = process.cwd()) {
   // would read as one more fix to make. A crash between the two leaves the round to read again.
   const loopId = !accepted && round >= ROUND_CAP ? exhaustReviewLoop(root, task, round, parsed.blocking) : null;
   const line = ledgerLine();
-  const toplevel = gitToplevel(root);
-  const row = (kind, fields, matchKeys) => {
-    if (appendRunRecordOnce({ toplevel, run, kind, fields, matchKeys }).appended) appended.push(`rr:${kind}`);
-  };
+  dispatchRow("complete");
   row("verdict", { taskId: task, round, blockingCount: parsed.blocking, evidenceClass, conformance: accepted ? "pass" : "fail" },
     ["taskId", "round", "conformance"]);
   const result = { ...base, verdict: parsed.verdict, culprit: parsed.culprit, blocking: parsed.blocking, appended };
@@ -257,10 +278,11 @@ export function verdict(argv, cwd = process.cwd()) {
       ? committed(commit, cwd, { verdict: parsed.verdict, round, retry, findingsPath: findingsRel, blocking: parsed.blocking, culprit: parsed.culprit }, appended)
       : { ...result, action: "accepted" };
 
-  // The ledger line's own stamp is the event's time, so a re-run that finds that line writes the
-  // same row and is skipped, while a later round's rejection — a new line, a review round later and
-  // so never within the same second — is not.
-  row("event", { event: "review-reject", stage: "execution", task, culprit: parsed.culprit, attributedBy: "coordinator", ts: line.stamp },
+  // The event's time is the stamp of the line that first rejected the round, so a re-run after a
+  // crash, or the findings file read again, matches the row and is skipped, while a later round's
+  // rejection — a review round later and so never within the same second — is not.
+  const [first] = distinctRejections([...later, line], isOwnRejection);
+  row("event", { event: "review-reject", stage: "execution", task, culprit: parsed.culprit, attributedBy: "coordinator", ts: first.stamp },
     ["event", "task", "ts"]);
   if (!loopId) return { ...result, action: "rejected" };
   return { ...result, action: "needs-user", reason: "review loop exhausted-unresolved", loopId };

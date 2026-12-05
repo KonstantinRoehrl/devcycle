@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
-import { parseLedgerLine, RESET_CAP, RESET_OUTCOME } from "../../scripts/task-ledger.mjs";
+import { ENVIRONMENTAL_MARK, parseLedgerLine, RESET_CAP, RESET_OUTCOME } from "../../scripts/task-ledger.mjs";
 import { buildProgress, PRODUCIBLE_ROUTING_LABELS, PROGRESS_REL, removeProgress, ROUTING_FORMS, routingLabel, writeProgress } from "../../scripts/drive-progress.mjs";
 import { windowFor } from "../../scripts/depth-bands.mjs";
 import { planProgress, taskPosition } from "../../scripts/wave-setup.mjs";
@@ -81,6 +81,16 @@ test("a task's round is its latest review round, and its rejections count review
     ] }, noVerdict);
     assert.match(updatedAt, ISO);
   }
+});
+
+test("the band counts a review round's rejection once, whether its findings file is read again or its gate then runs red", () => {
+  const verdict = (round, retry, outcome) => entry(9, "review-verdict", outcome, `9/review-verdict/${round}/${retry}`);
+  const first = [verdict(1, 0, "rejected (blocking 1)"), verdict(1, 1, "rejected (blocking 2)")];
+  assert.equal(stepOf(first).rejections, 1);
+  const gated = [...first, verdict(1, 2, "accepted"), verdict(1, 3, "rejected (green gate: exit 1)")];
+  assert.equal(stepOf(gated).rejections, 1);
+  assert.equal(stepOf([...gated, verdict(2, 4, `rejected (green gate: exit 1, ${ENVIRONMENTAL_MARK})`),
+    entry(9, "report-received", "rejected (intake bounce)", "9/report-received/2/0")]).rejections, 3);
 });
 
 // The step buildProgress reports for one task whose ledger lines are `entries`, positioned as wave-setup positions them.
@@ -178,17 +188,16 @@ test("a task the heartbeat measured carries its health; the rest are unchanged",
 
 test("routingLabel maps each ledger routing outcome to its band label and drops every other form", () => {
   const cases = [
-    ["model fast:claude-haiku-5-5 (auto: lines=40, files=2)", "fast"],
-    ["model fast (auto: lines=40, files=2)", "fast"],
-    ["model model fast:claude-haiku-5-5 (auto: lines=40, files=2)", "fast"],
-    ["model session (auto: escalated on deps=Tasks 1+3)", "esc deps=Tasks 1+3"],
-    ["model session (auto: escalated on lines=520, files=7)", "esc lines=520, files=7"],
+    ["model fast:claude-haiku-5-5 (rung 1)", "fast"],
+    ["model fast (rung 1)", "fast"],
+    ["model model fast:claude-haiku-5-5 (rung 1)", "fast"],
+    ["model session (rung 3)", "session"],
     ["model session (auto)", "session"],
-    ["model session (auto: no file list)", "session"],
-    ["model claude-sonnet-5-5 (pinned)", "pinned"],
-    ["model claude-sonnet-5-5 (pinned, clamped from claude-opus-5-5)", "pinned, clamped"],
-    ["model claude-sonnet-5-5 (pooled: rung 2/3)", "pool 2/3"],
-    ["model claude-sonnet-5-5 (pooled: rung 2/3, clamped from claude-opus-5-5)", "pool 2/3 + clamped"],
+    ["model session (auto: no file list)", null],
+    ["model claude-sonnet-5-5 (pinned, rung 1)", "pinned"],
+    ["model claude-sonnet-5-5 (pinned, clamped from claude-opus-5-5, rung 1)", "pinned, clamped"],
+    ["model claude-sonnet-5-5 (pooled: entry 2/3, rung 2)", "pool 2/3"],
+    ["model claude-sonnet-5-5 (pooled: entry 2/3, clamped from claude-opus-5-5, rung 2)", "pool 2/3 + clamped"],
     ["model session (ceiling: claude-foo-9 unranked)", "ceiling"],
     ["model session (ceiling: no rung at or below claude-opus-5-5)", "ceiling"],
     ["model session (escalated, unreachable and unranked)", null],
@@ -226,10 +235,10 @@ test("with no watcher the driver row is the drive row's model and effort, and a 
 
 test("a running or quiet dispatch carries its model, effort, depth and the routing of its role's latest line; any other health carries none", () => {
   const root = makeRoot({ lines: [
-    "task=1 event=dispatched outcome=model fast:claude-haiku-5-5 (auto: lines=40, files=2) ref=none",
-    "task=2 event=dispatched outcome=model session (auto) ref=none",
+    "task=1 event=dispatched outcome=model fast:claude-haiku-5-5 (rung 1) ref=none",
+    "task=2 event=dispatched outcome=model fast:claude-haiku-5-5 (rung 1) ref=none",
     "task=2 event=report-received outcome=complete ref=none",
-    "task=2 event=review-round outcome=model session (auto: escalated on lines=520, files=7) ref=none key=2/review-round/1/0",
+    "task=2 event=review-round outcome=model session (review, class step 1) ref=none key=2/review-round/1/0",
   ] });
   const plan = planProgress({ root, statePath: join(root, ".devcycle/state.md") });
   const live = (state, role, over = {}) => ({ state, elapsedMs: 180_000, toolUses: 9, sinceActivityMs: 4000, role,
@@ -237,9 +246,9 @@ test("a running or quiet dispatch carries its model, effort, depth and the routi
   const [one, two] = buildProgress({ run: RUN, plan, health: new Map([["1", live("running", "implementer")], ["2", live("quiet", "reviewer")]]) }).waves[0].tasks;
   assert.deepEqual(one.health, { state: "running", elapsedMs: 180_000, toolUses: 9, sinceActivityMs: 4000 });
   assert.deepEqual(one.dispatch, { role: "implementer", model: "claude-sonnet-5-5", effort: "high", tokens: 36_000, window: windowOf("claude-sonnet-5-5"), routing: "fast" });
-  assert.equal(two.dispatch.routing, "esc lines=520, files=7");
+  assert.equal(two.dispatch.routing, "session");
   const unrouted = buildProgress({ run: RUN, plan, health: new Map([["2", live("running", "reviewer", { model: null, effort: null, tokens: null })]]) }).waves[0].tasks[1];
-  assert.deepEqual(unrouted.dispatch, { role: "reviewer", routing: "esc lines=520, files=7" });
+  assert.deepEqual(unrouted.dispatch, { role: "reviewer", routing: "session" });
   for (const state of ["ended-with-output", "ended-without-output", "unbound"]) {
     const t = buildProgress({ run: RUN, plan, health: new Map([["1", live(state, "implementer")]]) }).waves[0].tasks[0];
     assert.equal("dispatch" in t, false, state);
@@ -251,7 +260,7 @@ test("a reviewer whose latest review-round line carries no routing decision draw
   const root = makeRoot({ lines: [
     "task=1 event=dispatched outcome=model session (auto) ref=none",
     "task=1 event=report-received outcome=complete ref=none",
-    "task=1 event=review-round outcome=model fast (auto: lines=10, files=1) ref=none key=1/review-round/1/0",
+    "task=1 event=review-round outcome=model fast (review, class step 0) ref=none key=1/review-round/1/0",
     "task=1 event=review-verdict outcome=rejected ref=none key=1/review-verdict/1/0",
     "task=1 event=review-round outcome=round 2 ref=none key=1/review-round/2/0",
   ] });
@@ -300,18 +309,18 @@ test("a dispatch is carried only while the task's step is its role's: implementi
 });
 
 test("a driven dispatch's session forms, which name the ceiling, read as their interactive labels", () => {
-  assert.equal(routingLabel("model session:claude-opus-5-5 (auto: escalated on files=6)"), "esc files=6");
+  assert.equal(routingLabel("model session:claude-opus-5-5 (rung 3)"), "session");
   assert.equal(routingLabel("model session:claude-opus-5-5 (auto)"), "session");
-  assert.equal(routingLabel("model session:claude-opus-5-5 (auto: no file list)"), "session");
-  assert.equal(routingLabel("model fast:claude-sonnet-5-5 (auto: session tier is the fast tier; signals files=9)"), "fast");
+  assert.equal(routingLabel("model session:claude-opus-5-5 (review, class step 1)"), "session");
+  assert.equal(routingLabel("model fast:claude-sonnet-5-5 (rung 1)"), "fast");
   assert.equal(routingLabel("model session:claude-opus-5-5 (escalated, unreachable and unranked)"), null);
 });
 
 test("a reset re-dispatch, whose outcome opens with the reset, keeps its routing label and any capped or approved note", () => {
   const reset = (n, audit) => `${RESET_OUTCOME} ${n} of ${RESET_CAP}: ${audit}`;
   assert.equal(routingLabel(reset(1, "model session:claude-opus-5-5 (auto)")), "session");
-  assert.equal(routingLabel(reset(2, "model fast:claude-sonnet-5-5 (auto: session tier is the fast tier; signals files=9, capped: opus not approved)")), "capped opus");
-  assert.equal(routingLabel(reset(1, "model escalated:claude-opus-5-5 (auto: approved escalation on files=9)")), "approved files=9");
+  assert.equal(routingLabel(reset(2, "model fast:claude-sonnet-5-5 (rung 1, capped: opus not approved)")), "capped opus");
+  assert.equal(routingLabel(reset(1, "model escalated:claude-opus-5-5 (approved escalation)")), "approved");
   assert.equal(routingLabel(`${RESET_OUTCOME} 1 of ${RESET_CAP}`), null, "the report line's reset carries no routing");
 });
 
@@ -321,16 +330,64 @@ test("the documented routing vocabulary is exactly the band's producible labels"
   const documented = [...list.matchAll(/`([^`]+)`/g)].map((m) => m[1]);
   assert.deepEqual([...documented].sort(), [...PRODUCIBLE_ROUTING_LABELS].sort());
   assert.equal(PRODUCIBLE_ROUTING_LABELS.length, ROUTING_FORMS.length);
-  assert.deepEqual(PRODUCIBLE_ROUTING_LABELS, ["capped <family>", "approved <signals>", "fast", "esc <signals>", "session", "ceiling", "pinned", "pinned, clamped", "pool <n>/<len>", "pool <n>/<len> + clamped"]);
+  assert.deepEqual(PRODUCIBLE_ROUTING_LABELS, ["capped <family>", "approved", "start <rule>", "session, <why rung 2 was skipped>", "fast",
+    "fast, effort <level>", "fast, at its limit", "session", "ceiling", "pinned", "pinned, effort <level>", "pinned, clamped",
+    "pool <i>/<len>", "pool <i>/<len>, effort <level>", "pool <i>/<len> + clamped", "environmental red"]);
+});
+
+test("every ladder outcome reads as its label; a form with no producer reads as none", () => {
+  const S = "claude-sonnet-5-5";
+  const O = "claude-opus-5-5";
+  for (const [outcome, label] of [
+    [`model fast:${S} (rung 1)`, "fast"], [`model fast:${S} (review, class step 0)`, "fast"], [`model fast:${S} (review, class step 1)`, "fast"],
+    [`model fast:${S} (rung 2, effort xhigh)`, "fast, effort xhigh"], [`model fast:${S} (rung 3, effort xhigh)`, "fast, effort xhigh"],
+    [`model fast:${S} (rung 3, no stronger tier or effort)`, "fast, at its limit"],
+    ["model session (rung 3)", "session"], [`model session:${O} (rung 3)`, "session"], ["model session (review, class step 1)", "session"], ["model session (auto)", "session"],
+    ["model session (rung 3, rung 2 skipped: effort not reachable)", "session, effort not reachable"],
+    [`model session:${O} (rung 3, rung 2 skipped: effort at cap)`, "session, effort at cap"],
+    ["model session (rung 3, start rule test-start)", "start test-start"],
+    [`model escalated:claude-fable-5-2 (approved escalation)`, "approved"],
+    [`model fast:${S} (rung 1, capped: fable not approved)`, "capped fable"],
+    ["model session (ceiling: claude-nova-1 unranked)", "ceiling"],
+    [`model ${S} (pinned, rung 1)`, "pinned"], [`model ${S} (pinned, review)`, "pinned"], [`model ${S} (pinned, rung 3, no stronger tier or effort)`, "pinned"],
+    [`model ${S} (pinned, rung 2, effort xhigh)`, "pinned, effort xhigh"],
+    [`model ${S} (pinned, clamped from ${O}, rung 1)`, "pinned, clamped"],
+    [`model ${S} (pooled: entry 1/2, rung 1)`, "pool 1/2"], [`model ${O} (pooled: entry 2/2, review)`, "pool 2/2"],
+    [`model ${S} (pooled: entry 1/2, rung 2, effort xhigh)`, "pool 1/2, effort xhigh"],
+    [`model ${S} (pooled: entry 2/2, clamped from ${O}, rung 3)`, "pool 2/2 + clamped"],
+  ]) assert.equal(routingLabel(outcome), label, outcome);
+  for (const old of [`model fast:${S} (auto: files=1, deps=none, steps=specified)`, "model session (auto: escalated on files=9)",
+    `model escalated:${O} (auto: approved escalation on files=9)`, `model ${S} (pooled: rung 1/2)`])
+    assert.equal(routingLabel(old), null, old);
+  assert.equal(routingLabel(`${RESET_OUTCOME} 1 of ${RESET_CAP}: model fast:${S} (rung 2, effort xhigh)`), "fast, effort xhigh");
+});
+
+test("a fix pass answering a gate that was red on its base too says so after its routing label", () => {
+  const red = (mark) => `rejected (green gate: exit 1${mark})`;
+  assert.equal(routingLabel(red(`, ${ENVIRONMENTAL_MARK}`)), "environmental red");
+  assert.equal(routingLabel(red("")), null);
+  const routingAfter = (verdict) => {
+    const entries = [
+      entry(1, "dispatched", "model fast (rung 1)"), entry(1, "report-received", "complete"),
+      entry(1, "review-round", "round 1", "1/review-round/1/0"), entry(1, "review-verdict", verdict, "1/review-verdict/1/0"),
+      entry(1, "dispatched", "model fast (rung 1)", "1/dispatched/2/0"),
+    ];
+    const plan = {
+      overview: { waves: 1, tasks: 1, committed: 0, nextWave: 1, perWave: [{ wave: 1, tasks: ["1"], committed: 0 }] },
+      positions: new Map([["1", taskPosition(entries)]]), entries: new Map([["1", entries]]),
+    };
+    const health = new Map([["1", { state: "running", elapsedMs: 1000, toolUses: 1, sinceActivityMs: 0, role: "implementer" }]]);
+    return buildProgress({ run: RUN, plan, health }).waves[0].tasks[0].dispatch.routing;
+  };
+  assert.equal(routingAfter(red(`, ${ENVIRONMENTAL_MARK}`)), "fast, environmental red");
+  assert.equal(routingAfter(red("")), "fast");
 });
 
 test("an approved escalation and a capped one read as their own labels, ahead of the forms they extend", () => {
-  assert.equal(routingLabel("model escalated:claude-opus-5-5 (auto: approved escalation on files=9)"), "approved files=9");
-  assert.equal(routingLabel("model escalated:claude-opus-5-5 (auto: approved escalation on files=9, deps=Task 2)"), "approved files=9, deps=Task 2");
-  assert.equal(routingLabel("model escalated:claude-fable-5-2 (auto: approved escalation on lines=900)"), "approved lines=900");
-  assert.equal(routingLabel("model fast:claude-sonnet-5-5 (auto: session tier is the fast tier; signals files=9, capped: opus not approved)"), "capped opus");
-  assert.equal(routingLabel("model session:claude-opus-5-5 (auto: escalated on files=9, capped: fable not approved)"), "capped fable");
-  assert.equal(routingLabel("model claude-sonnet-5-5 (pooled: rung 2/2, clamped from claude-opus-5-5, capped: opus not approved)"), "capped opus");
+  assert.equal(routingLabel("model escalated:claude-opus-5-5 (approved escalation)"), "approved");
+  assert.equal(routingLabel("model fast:claude-sonnet-5-5 (rung 1, capped: opus not approved)"), "capped opus");
+  assert.equal(routingLabel("model session:claude-opus-5-5 (rung 3, capped: fable not approved)"), "capped fable");
+  assert.equal(routingLabel("model claude-sonnet-5-5 (pooled: entry 2/2, clamped from claude-opus-5-5, rung 3, capped: opus not approved)"), "capped opus");
   assert.equal(routingLabel("model escalated:claude-opus-5-5 (auto)"), null);
-  assert.equal(routingLabel("model session:claude-opus-5-5 (auto: escalated on files=9)"), "esc files=9");
+  assert.equal(routingLabel("model session:claude-opus-5-5 (rung 3)"), "session");
 });

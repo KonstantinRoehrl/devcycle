@@ -193,11 +193,15 @@ review, so this option never comes into play there.
 
 The four **model options** trade cost against capability per role. They default to
 `auto`: for implementers and task reviewers devcycle's dispatch script derives the model per task
-from what the plan makes observable (task size, dependency count, diff size), through the
-one role table in [`references/model-policy.json`](../../references/model-policy.json), and
-records each derivation in the ledger — the session's own model where judgment matters, a fast
-one where the task is narrow and fully specified; the branch review and the walkthrough
-inherit the session's model ([`references/model-routing.md`](../../references/model-routing.md)
+through the one role table in [`references/model-policy.json`](../../references/model-policy.json),
+and records each derivation in the ledger. An implementer starts on a fast model and moves up only
+after a verified failure, first to a higher effort where one can be set, then to your session's
+model, then to you. A task reviewer starts on the fast model too, never gets a raised effort, and
+takes your session's model when the implementer round it reviews ran there. When your approval let a
+round run above your session's model, its reviewer runs on that round's model, and a reviewer model
+you set is held at or below it. The branch review and
+the walkthrough inherit the session's model
+([`references/model-routing.md`](../../references/model-routing.md)
 § Roles owns the table). Research and exploration dispatches
 always take the fast tier, whatever the stage: their output is a map rather than a
 judgment, and the roles that must judge — review, diagnosis, design — are the ones that
@@ -216,14 +220,6 @@ model and effort overrides from each session's environment (`SCRUBBED_ENV` in
 [`scripts/drive-execution.mjs`](../../scripts/drive-execution.mjs)), and every session-tier
 dispatch there names the cycle's ceiling — the model you opted in on — explicitly. If you
 have set one, expect every role in an interactive run that would take the session tier to run at that default
-instead: the resolver can name the coordinator's own model id explicitly rather than
-inherit, but nothing in the pipeline asks it to yet, so the caveat stands. That escape
-hatch is also narrower than the caveat: it reaches only a role you set to a pool, never one
-left at `auto`, and among the four roles only the implementer and the task reviewer even
-then — the branch review and the walkthrough have no complexity predicate, so a pool on
-either jumps straight to its top rung without a signal firing, and it is the firing the hatch
-keys on. So a role on the default stays uncovered even once something asks for it.
+instead.
 The rule is owned by
-[`references/model-routing.md`](../../references/model-routing.md) § Model tiers, and the
-escape hatch's bounds by `sessionTierUnreachable` in
-[`scripts/model-pool.mjs`](../../scripts/model-pool.mjs).
+[`references/model-routing.md`](../../references/model-routing.md) § Model tiers.

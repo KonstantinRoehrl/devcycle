@@ -7,7 +7,7 @@ that needs any of this names this file and does not restate it.
 
 For one key over one window:
 
-    attributed(event) = costByStage[stage] / (dispatches whose startedAt falls in that stage's window)
+    attributed(event) = costByStage[stage] / (non-reviewer dispatches whose startedAt falls in that stage's window)
     impact            = Σ attributed(event), over every event matching the key
 
 `impact` is money: the summed cost of every occurrence. It already scales with frequency, so it
@@ -92,8 +92,8 @@ round is one event, not two (the same collapse `qualitySignals` documents and bo
 | --- | --- | --- |
 | `review-reject` | a `verdict` line with `blockingCount > 0` or `conformance = "fail"` | `"execution"` |
 | `first-round-accept` | a `verdict` line with `round = 1`, `blockingCount = 0`, `conformance = "pass"` | `"execution"` |
-| `re-dispatch` | a `dispatch` line with `retryIndex > 0`; each event carries `cause` — `fix-pass` (the previous attempt of the same task and agent type has a `dispatch` row), `redo` (it has none) or `unknown` (a run older than `REDISPATCH_CAUSE_SINCE` in `scripts/doctor.mjs`); both causes score, and the report prints the split with the vintage break | the stage active at `startedAt`, else `"unattributed"` |
-| `escalation` | `dispatch.model` differing across any two dispatches of one `taskId` | the first dispatch's stage, else `"unattributed"` |
+| `re-dispatch` | a non-reviewer `dispatch` line with `retryIndex > 0`; each event carries `cause` — `fix-pass` (the previous attempt of the same task and agent type has a `dispatch` row), `redo` (it has none) or `unknown` (a run older than `REDISPATCH_CAUSE_SINCE` in `scripts/doctor.mjs`); both causes score, and the report prints the split with the vintage break | the stage active at `startedAt`, else `"unattributed"` |
+| `escalation` | among one `taskId`'s non-reviewer `dispatch` lines: any with `tier = "escalated"`, or, where none records a `tier`, `model` differing across them | the stage of the first of those lines, else `"unattributed"` |
 
 `"unattributed"` is a sentinel, not a member of the schema's stage enum or a `costByStage` key —
 no stage window ever matches it, so `attributedCost` finds no dispatches and the event scores as

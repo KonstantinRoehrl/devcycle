@@ -10,6 +10,7 @@ import { fileURLToPath } from "node:url";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { processStartTime } from "../../scripts/file-lock.mjs";
 import { gitToplevel, repoSlug } from "../../scripts/run-record.mjs";
+import { ENVIRONMENTAL_MARK, taskEntries, verifiedFailures } from "../../scripts/task-ledger.mjs";
 import { makeRepo, commitAll, writeInto, sh } from "./helpers.mjs";
 
 const SCRIPT = fileURLToPath(new URL("../../scripts/task-commit.mjs", import.meta.url));
@@ -243,7 +244,7 @@ test("a crash before a red proof: the re-run undoes the trailer commit and rejec
     writeInto(fx.dir, "src/a.txt", "a1\n");
     const parent = head(fx);
     git(fx, "commit", "--quiet", "-m", "feat: land task one", "--trailer", `Devcycle-Task: ${RUN}/1`, "--", "src/a.txt");
-    const { out } = commitTask(fx, { testCmd: "exit 1" });
+    const { out } = commitTask(fx, { testCmd: "grep -q a0 src/a.txt" });
     assert.equal(out.action, "gate-fail", JSON.stringify(out));
     assert.equal(head(fx), parent);
     assert.equal(git(fx, "diff", "--name-only"), "src/a.txt", "the task's edit stays in the work tree");
@@ -383,14 +384,14 @@ test("a red gate on a clean tree is the task's own: gate-fail, no commit, culpri
   try {
     writeInto(fx.dir, "src/a.txt", "a1\n");
     const before = head(fx);
-    const { status, out } = commitTask(fx, { testCmd: "exit 1" });
+    const { status, out } = commitTask(fx, { testCmd: "grep -q a0 src/a.txt" });
     assert.equal(status, 0, "a red gate is a normal result, not an error");
     assert.equal(out.action, "gate-fail");
     assert.equal(out.gate, "fail");
     assert.equal(head(fx), before);
     assert.match(ledgerLines(fx).at(-1),
       /^- \[[^\]]+\] task=1 event=review-verdict outcome=rejected \(green gate: exit 1\) ref=\.devcycle\/evidence\/1-gate\.txt key=1\/review-verdict\/1\/1$/);
-    assert.match(readFileSync(join(fx.dir, ".devcycle/evidence/1-gate.txt"), "utf8"), /^# devcycle-cmd: exit 1\n/);
+    assert.match(readFileSync(join(fx.dir, ".devcycle/evidence/1-gate.txt"), "utf8"), /^# devcycle-cmd: grep -q a0 src\/a\.txt\n/);
     const gateFail = rows(fx).find((r) => r.kind === "event" && r.event === "gate-fail");
     assert.equal(gateFail.culprit, "gate-caught-regression");
     assert.equal(gateFail.attributedBy, "coordinator");
@@ -399,6 +400,157 @@ test("a red gate on a clean tree is the task's own: gate-fail, no commit, culpri
     cleanup(fx);
   }
 });
+
+test("a gate red on the gate commit's parent too is environmental: the round is still rejected, the line says why", () => {
+  const fx = fixture();
+  try {
+    writeInto(fx.dir, "src/a.txt", "a1\n");
+    const before = head(fx);
+    const { status, out } = commitTask(fx, { testCmd: "exit 1" });
+    assert.equal(status, 0);
+    assert.equal(out.action, "gate-fail");
+    assert.equal(head(fx), before);
+    assert.match(ledgerLines(fx).at(-1), new RegExp(
+      `^- \\[[^\\]]+\\] task=1 event=review-verdict outcome=rejected \\(green gate: exit 1, ${ENVIRONMENTAL_MARK}\\) ref=\\.devcycle/evidence/1-gate\\.txt key=1/review-verdict/1/1$`));
+    assert.equal(verifiedFailures(taskEntries(join(fx.dir, ".devcycle/ledger.md"), "1")), 0);
+    assert.ok(rows(fx).some((r) => r.kind === "event" && r.event === "gate-fail"));
+  } finally {
+    cleanup(fx);
+  }
+});
+
+test("a gate red only on the task's own commit is a verified failure, with no environmental mark", () => {
+  const fx = fixture();
+  try {
+    writeInto(fx.dir, "src/a.txt", "a1\n");
+    commitTask(fx, { testCmd: "grep -q a0 src/a.txt" });
+    assert.match(ledgerLines(fx).at(-1), /outcome=rejected \(green gate: exit 1\) ref=/);
+    assert.doesNotMatch(ledgerLines(fx).at(-1), /environmental/);
+    assert.equal(verifiedFailures(taskEntries(join(fx.dir, ".devcycle/ledger.md"), "1")), 1,
+      "the ledger's reader counts the line this script wrote");
+  } finally {
+    cleanup(fx);
+  }
+});
+
+// Task 1 with one more entry in its Files; checks/ is a directory the parent commit does not have.
+const planWith = (fx, path) => writeInto(fx.dir, "docs/plan.md", PLAN.replace("- Modify: src/a.txt", `- Modify: src/a.txt\n- Create: ${path}`));
+const createFile = (fx, path) => {
+  planWith(fx, path);
+  writeInto(fx.dir, path, "bad\n");
+  git(fx, "add", "-N", path);
+};
+
+// The parent is red for want of the file, which says nothing about the task commit's own red.
+for (const [label, testCmd] of [
+  ["a file", "grep -q good checks/new.txt"],
+  ["a directory", "grep -rq good checks"],
+  ["a wildcard only new files match", "cat checks/*.txt | grep -q good"],
+  ["a file after a cd", "cd checks && grep -q good new.txt"],
+  ["a flag value with a ./ prefix and a test selector", "true --config=./checks/new.txt::case; exit 1"],
+]) {
+  test(`a red gate naming ${label} the task creates is the task's own, though the parent is red too`, () => {
+    const fx = fixture();
+    try {
+      writeInto(fx.dir, "src/a.txt", "a1\n");
+      createFile(fx, "checks/new.txt");
+      const { out } = commitTask(fx, { testCmd });
+      assert.equal(out.action, "gate-fail", JSON.stringify(out));
+      assert.match(ledgerLines(fx).at(-1), /outcome=rejected \(green gate: exit \d+\) ref=/);
+      assert.equal(verifiedFailures(taskEntries(join(fx.dir, ".devcycle/ledger.md"), "1")), 1);
+    } finally {
+      cleanup(fx);
+    }
+  });
+}
+
+// Here the parent holds the directory the command names, so only reading the new file from it finds it.
+for (const [label, path, testCmd] of [
+  ["after a double-quoted cd", "src/new.txt", 'cd "src" && grep -q good new.txt'],
+  ["after a single-quoted cd", "src/new.txt", "cd 'src' && grep -q good new.txt"],
+  ["under --prefix", "src/new.txt", "true --prefix src new.txt; exit 1"],
+  ["under a quoted --prefix=", "src/new.txt", 'true --prefix="src" new.txt; exit 1'],
+  ["under -C, as a variable's value", "src/new.txt", "true -C src FILE=new.txt; exit 1"],
+  ["under --cwd", "src/new.txt", "true --cwd src new.txt; exit 1"],
+  ["under --dir", "src/new.txt", "true --dir src new.txt; exit 1"],
+  ["through a Go package pattern", "src/newpkg/new.go", "true ./src/newpkg/...; exit 1"],
+  ["through a Go package pattern after a cd", "src/newpkg/new.go", "cd src && true ./newpkg/...; exit 1"],
+]) {
+  test(`a red gate naming a created file ${label} is the task's own`, () => {
+    const fx = fixture();
+    try {
+      writeInto(fx.dir, "src/a.txt", "a1\n");
+      createFile(fx, path);
+      const { out } = commitTask(fx, { testCmd });
+      assert.equal(out.action, "gate-fail", JSON.stringify(out));
+      assert.match(ledgerLines(fx).at(-1), /outcome=rejected \(green gate: exit \d+\) ref=/);
+    } finally {
+      cleanup(fx);
+    }
+  });
+}
+
+test("a red gate naming a task file that was never created is the task's own", () => {
+  const fx = fixture();
+  try {
+    writeInto(fx.dir, "src/a.txt", "a1\n");
+    planWith(fx, "checks/never.txt");
+    commitTask(fx, { testCmd: "test -f checks/never.txt" });
+    assert.match(ledgerLines(fx).at(-1), /outcome=rejected \(green gate: exit 1\) ref=/);
+  } finally {
+    cleanup(fx);
+  }
+});
+
+// The directories above a never-written Files entry are as missing from the parent as the entry.
+for (const [label, testCmd] of [
+  ["its directory", "ls pkg/newpkg"],
+  ["its directory as a Go package pattern", "ls ./pkg/newpkg/..."],
+  ["a directory further above it", "ls pkg"],
+]) {
+  test(`a red gate naming only ${label}, for a task file never created, is the task's own`, () => {
+    const fx = fixture();
+    try {
+      writeInto(fx.dir, "src/a.txt", "a1\n");
+      planWith(fx, "pkg/newpkg/x_test.go");
+      commitTask(fx, { testCmd });
+      assert.match(ledgerLines(fx).at(-1), /outcome=rejected \(green gate: exit \d+\) ref=/);
+    } finally {
+      cleanup(fx);
+    }
+  });
+}
+
+test("a gate naming a directory the parent holds above a never-created task file stays environmental", () => {
+  const fx = fixture();
+  try {
+    writeInto(fx.dir, "src/a.txt", "a1\n");
+    planWith(fx, "src/never.txt");
+    commitTask(fx, { testCmd: "ls src && exit 1" });
+    assert.ok(ledgerLines(fx).at(-1).includes(`outcome=rejected (green gate: exit 1, ${ENVIRONMENTAL_MARK}) ref=`), ledgerLines(fx).at(-1));
+  } finally {
+    cleanup(fx);
+  }
+});
+
+for (const [label, testCmd] of [
+  ["only files the parent holds", "grep -q nope src/a.txt"],
+  ["a wildcard that also matches a file the parent holds", "grep -q nope src/*.txt"],
+  ["a file the parent holds after a quoted cd", 'cd "src" && grep -q nope a.txt'],
+  ["a Go package pattern over a directory the parent holds", "true -C src ./...; exit 1"],
+]) {
+  test(`a gate naming ${label} and red on the parent too stays environmental beside a created file`, () => {
+    const fx = fixture();
+    try {
+      writeInto(fx.dir, "src/a.txt", "a1\n");
+      createFile(fx, "src/new.txt");
+      commitTask(fx, { testCmd });
+      assert.ok(ledgerLines(fx).at(-1).includes(`outcome=rejected (green gate: exit 1, ${ENVIRONMENTAL_MARK}) ref=`), ledgerLines(fx).at(-1));
+    } finally {
+      cleanup(fx);
+    }
+  });
+}
 
 // One review round is a reviewer dispatch plus the fix pass it triggers (references/loops.md); a red
 // gate after a round's acceptance rejects that round, so after round 3 no round is left.
@@ -411,7 +563,7 @@ test("a red gate after round 3's acceptance exhausts the review loop: a user dec
       "",
     ].join("\n"));
     writeInto(fx.dir, "src/a.txt", "a1\n");
-    const { status, out } = commitTask(fx, { testCmd: "exit 1" });
+    const { status, out } = commitTask(fx, { testCmd: "grep -q a0 src/a.txt" });
     assert.equal(status, 0);
     assert.deepEqual([out.action, out.gate, out.loopId], ["needs-user", "fail", "task-1-review"]);
     assert.match(ledgerLines(fx).at(-1), / outcome=rejected \(green gate: exit 1\) ref=\.devcycle\/evidence\/1-gate\.txt key=1\/review-verdict\/3\/2$/);
@@ -444,7 +596,7 @@ test("a red proof undoes its commit: the branch is back at the parent and the ed
   try {
     writeInto(fx.dir, "src/a.txt", "a1\n");
     const before = head(fx);
-    const { out } = commitTask(fx, { testCmd: "grep -q done src/a.txt" });
+    const { out } = commitTask(fx, { testCmd: "grep -q a0 src/a.txt" });
     assert.equal(out.action, "gate-fail");
     assert.equal(head(fx), before);
     assert.equal(git(fx, "diff", "--name-only"), "src/a.txt");
@@ -474,7 +626,7 @@ test("a proof that could not run undoes the commit, spends no round and is the u
     assert.deepEqual(ledgerLines(fx), linesBefore, "no review-verdict line");
     assert.deepEqual(events(fx), []);
     rmSync(join(fx.dir, ".git/worktrees"));
-    const red = commitTask(fx, { testCmd: "exit 1" });
+    const red = commitTask(fx, { testCmd: "grep -q a0 src/a.txt" });
     assert.equal(red.out.action, "gate-fail");
     assert.match(ledgerLines(fx).at(-1), /outcome=rejected \(green gate: exit 1\) .* key=1\/review-verdict\/1\/1$/);
   } finally {
