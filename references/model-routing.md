@@ -18,9 +18,7 @@ resolves the same way:
   only to the ceiling below;
 - a value with one or more commas → a **pool**: an ordered list of ids,
   ascending by capability, position declaring order. Entries are trimmed and
-  empties dropped, so a pool that parses to one id is a pin. A pool cannot be
-  an array in the manifest — `userConfig` types are `string | number | boolean |
-  directory | file` — so the comma is the ordering, not a workaround.
+  empties dropped, so a pool that parses to one id is a pin.
 
 Derivation picks between two tiers — defined by capability, never by a
 model id written here, because ids in playbook prose rot as models change:
@@ -56,9 +54,9 @@ a rejection in review round `ROUND_CAP` (`scripts/review-loop.mjs`) ends the tas
 or cannot reach the subagent (`perDispatchEffort` in `scripts/claude-settings.mjs`, the
 `agent-effort-parameter` row of `references/platform-sources.md` § Facts), and an `auto`
 dispatch's outcome names why. When the session tier is the fast tier, rungs 2 and 3 raise effort
-instead. A pin keeps its model and climbs effort only; a pool's rung 3 moves one entry up. A task
-reviewer runs on the fast tier at the base effort, and on the session tier when the round it reviews
-ran there. `walkthroughModel` and `branchReviewModel` have no ladder — both judge — so a pool on
+instead. A pin keeps its model and climbs effort only; a pool's rung 3 moves one entry up, or climbs
+effort where the ceiling holds both on one model. A task reviewer runs on the fast tier at the base
+effort, and on the session tier when the round it reviews ran there or above the fast tier. `walkthroughModel` and `branchReviewModel` have no ladder — both judge — so a pool on
 either resolves to its top entry, still under the ceiling.
 
 **Research and exploration dispatches** (`references/delegation.md` § Research dispatches) take the

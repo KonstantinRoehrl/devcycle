@@ -333,6 +333,11 @@ test("verifiedFailures counts blocking rejections and non-environmental red gate
   ]), 0);
 });
 
+test("the red-gate ledger opening has one owner: its writer imports it from the reader", () => {
+  const literals = (name) => readFileSync(new URL(`../../scripts/${name}`, import.meta.url), "utf8").split('"rejected (green gate:"').length - 1;
+  assert.deepEqual(["task-ledger.mjs", "task-commit.mjs"].map(literals), [1, 0]);
+});
+
 test("taskFacts reads a task's routing facts through the ledger's plan", () => {
   const dir = makeTempDir("task-facts-");
   mkdirSync(join(dir, ".devcycle"), { recursive: true });

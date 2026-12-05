@@ -88,7 +88,7 @@ test("a pool's class step picks its entry; effort climbs inside an entry", () =>
   assert.deepEqual(pick(impl(0, { knob: two })), [SONNET, "sonnet", "inherit", "knob", `model ${SONNET} (pooled: entry 1/2, rung 1)`, 1]);
   assert.equal(impl(1, { knob: two }).outcome, `model ${SONNET} (pooled: entry 1/2, rung 2, effort xhigh)`);
   assert.deepEqual(pick(impl(2, { knob: two })), [OPUS, "opus", "inherit", "knob", `model ${OPUS} (pooled: entry 2/2, rung 3)`, 3]);
-  assert.equal(impl(2, { ceiling: SONNET, knob: two }).outcome, `model ${SONNET} (pooled: entry 2/2, clamped from ${OPUS}, rung 3)`);
+  assert.equal(impl(2, { ceiling: SONNET, knob: two }).outcome, `model ${SONNET} (pooled: entry 2/2, clamped from ${OPUS}, rung 3, effort xhigh)`);
   assert.equal(impl(2, { knob: `${HAIKU},${SONNET}` }).outcome, `model ${SONNET} (pooled: entry 2/2, rung 3)`);
 });
 
@@ -127,11 +127,12 @@ test("a task reviewer follows its implementer's class step, with no line or file
   assert.equal(resolveRole("task-reviewer", { ceiling: OPUS, policy, facts: {} }).outcome, `model fast:${SONNET} (review, class step 0)`);
 });
 
-test("classStepOf reads the class step back from a dispatched outcome", () => {
+test("classStepOf reads from a dispatched outcome whether the round ran above the fast tier", () => {
   for (const [outcome, step] of [
     [`model fast:${SONNET} (rung 1)`, 0], [`model fast:${SONNET} (rung 2, effort xhigh)`, 0],
     ["model session (rung 3)", 1], [`model session:${OPUS} (rung 3)`, 1], [`model escalated:${FABLE} (approved escalation)`, 1],
-    [`model ${OPUS} (pooled: entry 2/2, rung 3)`, 1], [`model ${OPUS} (pooled: entry 3/3, rung 3)`, 2],
+    [`model ${OPUS} (pooled: entry 2/2, rung 3)`, 1], [`model ${OPUS} (pooled: entry 3/3, rung 3)`, 1], [`model ${SONNET} (pooled: entry 2/2, rung 3)`, 0],
+    [`model ${OPUS} (pinned, rung 1)`, 1], ["", 0],
     [`model ${SONNET} (pinned, rung 2, effort xhigh)`, 0], [`model session (ceiling: ${UNRANKED} unranked)`, 1],
   ]) assert.equal(classStepOf(outcome), step, outcome);
 });

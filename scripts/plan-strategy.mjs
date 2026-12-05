@@ -9,7 +9,8 @@
 import { readFileSync } from "node:fs";
 import { isMain } from "./is-main.mjs";
 import { parseFlags } from "./cli-flags.mjs";
-import { PLANNING_MODELS, PROFILE, draftTier, planningModels, projectPlanning, taskTokens, taskWeight } from "./plan-cost.mjs";
+import { PLANNING_MODELS, PROFILE, draftTier, drafterFacts, planningModels, projectPlanning, taskTokens, taskWeight } from "./plan-cost.mjs";
+import { drafterFactsTag } from "./model-policy.mjs";
 import { canonicalModelId } from "./depth-bands.mjs";
 import { parseModelId, priceFor } from "./pricing.mjs";
 
@@ -53,6 +54,7 @@ function closeGroup(tasks) {
     tasks: tasks.map((task) => task.num),
     est: groupBaseTokens() + tasks.reduce((sum, task) => sum + taskTokens(task), 0),
     tier: draftTier(tasks),
+    factsTag: drafterFactsTag(drafterFacts(tasks)),
   };
 }
 

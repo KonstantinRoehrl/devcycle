@@ -5,8 +5,9 @@ import { existsSync, readFileSync } from "node:fs";
 import {
   ADVISOR_ALIASES, CAPPED_OUTCOME_RE, ESCALATE_HASH_LENGTH, POLICY_PATH, ROLES, ROLES_TABLE_HEAD, advisorFamily, advisorUnavailable, cappedOutcome, ceilingFamily, ceilingFrom,
   describeEscalation, dispatchAlias, escalateToken, escalationPlanHash, escalationTarget, familyOf, fastTierId, listedTasks, loadPolicy, newestPricedId,
-  parseAdvisor, parseEscalateToken, resolveRole, rolesTableErrors, rolesTableRows,
+  parseAdvisor, parseEscalateToken, resolveRole, rolesTableErrors, rolesTableRows, classStepOf, drafterFactsTag, parseDrafterFactsTag,
 } from "../../scripts/model-policy.mjs";
+import { routingLabel } from "../../scripts/drive-progress.mjs";
 import { sha256Hex } from "../../scripts/plan-assemble.mjs";
 
 const SCRIPT = new URL("../../scripts/model-policy.mjs", import.meta.url).pathname;
@@ -349,4 +350,46 @@ test("describeEscalation names the approval for the driver log, or nothing when 
   assert.equal(describeEscalation({ driveRow: row(`escalate=none@${HASH}~sonnet`), planHash: HASH }), ", no escalation approved");
   assert.equal(describeEscalation({ driveRow: row(`escalate=opus:3@${HASH}~sonnet`), planHash: "ffffffffffff" }), "");
   assert.equal(describeEscalation({ driveRow: row(), planHash: HASH }), "");
+});
+
+const climbing = (failures, knob, { ceiling = SONNET, baseEffort = "high", effortReachable = true } = {}) =>
+  role("implementer", { ceiling, knob, facts: { failures, baseEffort, effortReachable } });
+
+test("a pool the ceiling holds on one model has no stronger class, so every climb is effort", () => {
+  for (const [first, second] of [[SONNET, OPUS], [HAIKU, OPUS]]) {
+    const knob = `${first},${second}`;
+    const clamped = `model ${first} (pooled: entry 2/2, clamped from ${second}, rung 3`;
+    const rung3 = climbing(2, knob);
+    assert.deepEqual([rung3.model, rung3.effort, rung3.outcome], [first, climbing(1, knob).effort, `${clamped}, effort xhigh)`]);
+    assert.equal(climbing(1, knob, { baseEffort: "medium" }).effort, "high");
+    assert.equal(climbing(2, knob, { baseEffort: "medium" }).effort, "xhigh");
+    assert.equal(climbing(2, knob, { baseEffort: "xhigh" }).outcome, `${clamped}, no stronger tier or effort)`);
+    assert.equal(climbing(1, knob, { effortReachable: false }).outcome, `${clamped}, no stronger tier or effort)`);
+    assert.equal(routingLabel(rung3.outcome), "pool 2/2, effort xhigh");
+    assert.equal(routingLabel(climbing(2, knob, { baseEffort: "xhigh" }).outcome), "pool 2/2 + clamped");
+  }
+  const twice = climbing(2, `${SONNET},${SONNET}`, { baseEffort: "xhigh" }).outcome;
+  assert.equal(routingLabel(twice), "pool 2/2", twice);
+});
+
+test("a review follows the tier its implementer's round ran on, not the knob position that chose it", () => {
+  const reviewOf = (implemented, ceiling = OPUS) => role("task-reviewer", { ceiling, facts: { classStep: classStepOf(implemented.outcome) } }).tier;
+  assert.equal(reviewOf(climbing(0, OPUS, { ceiling: OPUS })), "session", "a pin above the fast tier");
+  assert.equal(reviewOf(climbing(0, `${OPUS},${FABLE}`, { ceiling: OPUS })), "session", "pool entry 1 above the fast tier");
+  assert.equal(reviewOf(climbing(0, OPUS, { ceiling: FABLE }), FABLE), "session", "between the fast tier and the session");
+  assert.equal(reviewOf(climbing(2, `${HAIKU},${SONNET}`, { ceiling: OPUS })), "fast", "pool entry 2 on the fast family");
+  assert.equal(reviewOf(climbing(0, SONNET, { ceiling: OPUS })), "fast");
+  assert.equal(reviewOf(climbing(2, undefined, { ceiling: OPUS })), "session");
+});
+
+test("a drafter resolution carries its facts as a description tag that reads back", () => {
+  const facts = { codePinned: true, newAbstraction: false, maxFiles: 7, crossPackage: false };
+  const { factsTag } = role("drafter", { ceiling: OPUS, facts });
+  assert.equal(factsTag, drafterFactsTag(facts));
+  assert.deepEqual(parseDrafterFactsTag(`plan-drafter: Task 3 ${factsTag}`), facts);
+  assert.deepEqual(parseDrafterFactsTag(role("drafter", { ceiling: OPUS }).factsTag),
+    { codePinned: false, newAbstraction: false, maxFiles: 0, crossPackage: false }, "an omitted fact is recorded as it was routed on");
+  assert.equal(parseDrafterFactsTag("plan-drafter: Task 3"), null);
+  assert.equal(parseDrafterFactsTag(undefined), null);
+  assert.equal(role("research", { ceiling: OPUS }).factsTag, undefined);
 });

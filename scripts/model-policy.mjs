@@ -216,10 +216,28 @@ export function listedTasks(tasks, policy = loadPolicy()) {
   });
 }
 
-export function classStepOf(outcome) {
-  if (/^model (session|escalated)\b/.test(outcome)) return 1;
-  const entry = /\(pooled: entry (\d+)\//.exec(outcome)?.[1];
-  return entry ? Number(entry) - 1 : 0;
+// The class step a round's review takes: 1 when the round ran above the fast tier. The model that ran
+// decides, never the pool position or rung that chose it.
+export function classStepOf(outcome, { policy = loadPolicy(), table = loadTable() } = {}) {
+  const ran = /^model (\S+)/.exec(outcome)?.[1] ?? "";
+  if (/^(session|escalated)\b/.test(ran)) return 1;
+  if (ran.startsWith("fast:")) return 0;
+  return rank(ran, table) > rank(policy.fastFamily, table) ? 1 : 0;
+}
+
+// A drafter's facts travel on its dispatch description, which is where hooks/dispatch-sensor.mjs
+// reads them back onto the agent-cost row.
+const DRAFTER_TAG_RE = /\[codePinned=(true|false) newAbstraction=(true|false) maxFiles=(\d+) crossPackage=(true|false)\]/;
+
+export function drafterFactsTag({ codePinned, newAbstraction, maxFiles = 0, crossPackage } = {}) {
+  return `[codePinned=${Boolean(codePinned)} newAbstraction=${Boolean(newAbstraction)} maxFiles=${maxFiles} crossPackage=${Boolean(crossPackage)}]`;
+}
+
+export function parseDrafterFactsTag(description) {
+  const match = typeof description === "string" ? DRAFTER_TAG_RE.exec(description) : null;
+  if (!match) return null;
+  const [, codePinned, newAbstraction, maxFiles, crossPackage] = match;
+  return { codePinned: codePinned === "true", newAbstraction: newAbstraction === "true", maxFiles: Number(maxFiles), crossPackage: crossPackage === "true" };
 }
 
 function rungTwoSkip({ baseEffort, effortReachable }) {
@@ -236,7 +254,8 @@ function classLadder(rung, facts) {
   return { rung, classStep: 0, effort: rung === 2 ? stepEffort(facts.baseEffort, 1).effort : null, skipped };
 }
 
-// With no stronger class (a pin, or a fast tier that is the session tier): every climb is effort.
+// With no stronger class (a pin, a pool the ceiling holds on one model, or a fast tier that is the
+// session tier): every climb is effort.
 function effortLadder(rung, { baseEffort, effortReachable }) {
   if (rung === 1) return { rung, effort: null, note: `rung ${rung}` };
   const { effort, stepped } = effortReachable ? stepEffort(baseEffort, rung - 1) : { stepped: 0 };
@@ -284,14 +303,14 @@ export function resolveRole(role, { ceiling, driven = false, knob, facts = {}, e
     const lifted = escalation && rules.some((rule) => rule.kind === "list") ? escalation : null;
 
     if (setKnob) {
-      const { kind, entries } = parsePool(knob);
-      const climb = kind === "pin" ? effortLadder(rung, effortFacts) : classLadder(rung, effortFacts);
-      const pooled = resolveModel({ value: knob, classStep: climb.classStep, orchestratorId: lifted?.id ?? ceiling, table });
+      const at = (classStep) => resolveModel({ value: knob, classStep, orchestratorId: lifted?.id ?? ceiling, table });
+      // A pin's two class steps always resolve alike, as do a pool's once the ceiling holds both on one model.
+      const climb = at(0).model === at(1).model ? effortLadder(rung, effortFacts) : classLadder(rung, effortFacts);
+      // Rung 3 still asks for the next entry when it climbs by effort, so the outcome logs its clamp.
+      const pooled = at(climb.classStep ?? Number(climb.rung === TOP_RUNG));
       if (pooled.model === null) return fromKnob(pooled, pooled.outcome, { rung: climb.rung });
-      // A pool entry the ceiling clamped is not the one the ladder asked for, so it gets no effort step.
-      const effort = kind === "pool" && pooled.model !== entries[Math.min(climb.classStep, entries.length - 1)] ? null : climb.effort;
-      const note = climb.note ?? `rung ${climb.rung}${effort ? `, effort ${effort}` : ""}`;
-      return fromKnob(pooled, noted(pooled.outcome, note), { effort, rung: climb.rung });
+      const note = climb.note ?? `rung ${climb.rung}${climb.effort ? `, effort ${climb.effort}` : ""}`;
+      return fromKnob(pooled, noted(pooled.outcome, note), { effort: climb.effort, rung: climb.rung });
     }
     if (fast === null) return unranked({ rung });
     if (lifted) return result(lifted.id, "escalated", `model escalated:${lifted.id} (approved escalation)`, { rung });
@@ -353,9 +372,10 @@ export function resolveRole(role, { ceiling, driven = false, knob, facts = {}, e
       if (newAbstraction) reasons.push("new-abstraction");
       if (maxFiles > entry.limits.maxFiles) reasons.push(`files=${maxFiles}`);
       if (crossPackage) reasons.push("cross-package");
-      return reasons.length
+      const resolved = reasons.length
         ? sessionNamed("drafter", `session tier on ${reasons.join(", ")}`)
         : planningTier("drafter", "fast tier");
+      return { ...resolved, factsTag: drafterFactsTag(facts) };
     }
     case "repair":
       return facts.drafterTier === "fast" && fast !== null

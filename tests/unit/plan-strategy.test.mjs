@@ -126,6 +126,11 @@ test("a group is fast only when every task is small and interface-pinned", () =>
   assert.equal(tier(task(1, 1, { files: ["a", "b", "c", "d", "e", "f"] })), "session");
 });
 
+test("a group carries the facts its drafter's tier was picked on, as the tag its description ends with", () => {
+  const [group] = groupCut([task(1, 1, { codePinned: true }), task(2, 1, { files: ["a", "b", "c"], crossPackage: true })]).rounds[0].groups;
+  assert.equal(group.factsTag, "[codePinned=true newAbstraction=false maxFiles=3 crossPackage=true]");
+});
+
 test("at most four groups of a round run at once", () => {
   assert.deepEqual(groupCut(wideCut([13])).rounds[0].batches, [[0, 1, 2, 3], [4]]);
 });

@@ -433,6 +433,66 @@ test("a gate red only on the task's own commit is a verified failure, with no en
   }
 });
 
+// Task 1 with one more entry in its Files; checks/ is a directory the parent commit does not have.
+const planWith = (fx, path) => writeInto(fx.dir, "docs/plan.md", PLAN.replace("- Modify: src/a.txt", `- Modify: src/a.txt\n- Create: ${path}`));
+const createFile = (fx, path) => {
+  planWith(fx, path);
+  writeInto(fx.dir, path, "bad\n");
+  git(fx, "add", "-N", path);
+};
+
+// The parent is red for want of the file, which says nothing about the task commit's own red.
+for (const [label, testCmd] of [
+  ["a file", "grep -q good checks/new.txt"],
+  ["a directory", "grep -rq good checks"],
+  ["a wildcard only new files match", "cat checks/*.txt | grep -q good"],
+  ["a file after a cd", "cd checks && grep -q good new.txt"],
+  ["a flag value with a ./ prefix and a test selector", "true --config=./checks/new.txt::case; exit 1"],
+]) {
+  test(`a red gate naming ${label} the task creates is the task's own, though the parent is red too`, () => {
+    const fx = fixture();
+    try {
+      writeInto(fx.dir, "src/a.txt", "a1\n");
+      createFile(fx, "checks/new.txt");
+      const { out } = commitTask(fx, { testCmd });
+      assert.equal(out.action, "gate-fail", JSON.stringify(out));
+      assert.match(ledgerLines(fx).at(-1), /outcome=rejected \(green gate: exit \d+\) ref=/);
+      assert.equal(verifiedFailures(taskEntries(join(fx.dir, ".devcycle/ledger.md"), "1")), 1);
+    } finally {
+      cleanup(fx);
+    }
+  });
+}
+
+test("a red gate naming a task file that was never created is the task's own", () => {
+  const fx = fixture();
+  try {
+    writeInto(fx.dir, "src/a.txt", "a1\n");
+    planWith(fx, "checks/never.txt");
+    commitTask(fx, { testCmd: "test -f checks/never.txt" });
+    assert.match(ledgerLines(fx).at(-1), /outcome=rejected \(green gate: exit 1\) ref=/);
+  } finally {
+    cleanup(fx);
+  }
+});
+
+for (const [label, testCmd] of [
+  ["only files the parent holds", "grep -q nope src/a.txt"],
+  ["a wildcard that also matches a file the parent holds", "grep -q nope src/*.txt"],
+]) {
+  test(`a gate naming ${label} and red on the parent too stays environmental beside a created file`, () => {
+    const fx = fixture();
+    try {
+      writeInto(fx.dir, "src/a.txt", "a1\n");
+      createFile(fx, "src/new.txt");
+      commitTask(fx, { testCmd });
+      assert.ok(ledgerLines(fx).at(-1).includes(`outcome=rejected (green gate: exit 1, ${ENVIRONMENTAL_MARK}) ref=`), ledgerLines(fx).at(-1));
+    } finally {
+      cleanup(fx);
+    }
+  });
+}
+
 // One review round is a reviewer dispatch plus the fix pass it triggers (references/loops.md); a red
 // gate after a round's acceptance rejects that round, so after round 3 no round is left.
 test("a red gate after round 3's acceptance exhausts the review loop: a user decision, never another fix", () => {

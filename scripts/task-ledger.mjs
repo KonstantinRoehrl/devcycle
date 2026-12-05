@@ -116,8 +116,8 @@ export function rejectedBlocking(outcome) {
 }
 
 export const ENVIRONMENTAL_MARK = "environmental: red on base";
-// How task-commit.mjs opens a red gate's line.
-const GATE_RED_OPENING = "rejected (green gate:";
+// How a red gate's line opens: task-commit.mjs writes it, verifiedFailures reads it.
+export const GATE_RED_OPENING = "rejected (green gate:";
 
 // The failures an escalation ladder climbs on, spec § 3's two kinds: a reviewer's rejection with a
 // blocking finding, and a red green gate that is not environmental.

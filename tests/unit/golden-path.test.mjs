@@ -795,7 +795,7 @@ test("harvested: executing-waves/green-gate-discipline — the gate is the coord
   const t = read("playbooks/executing-waves.md");
   assert.match(t, /\*\*Green gate \(REQUIRED, deterministic\)\.\*\*/);
   assert.match(t, /re-runs the test command itself and reads the exit status — never the implementer's word/);
-  assert.ok(read("scripts/task-commit.mjs").includes('"rejected (green gate:"'), "the gate's rejection ledger shape changed");
+  assert.ok(read("scripts/task-ledger.mjs").includes('"rejected (green gate:"'), "the gate's rejection ledger shape changed");
   assert.match(t, /The dispatch prompt must NEVER\s+instruct the implementer to commit, stage, or push/);
   assert.match(read("agents/implementer.md"), /NEVER run `git commit`, stage a commit, or push/);
 });

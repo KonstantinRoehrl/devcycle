@@ -59,9 +59,9 @@ export const ROUTING_FORMS = Object.freeze([
   [/^\S+ \(pinned(?:, rung \d(?:, no stronger tier or effort)?|, review)\)$/, () => "pinned", "pinned"],
   [/^\S+ \(pinned(?:, clamped from \S+)?, rung \d, effort (\S+)\)$/, (m) => `pinned, effort ${m[1]}`, "pinned, effort <level>"],
   [/^\S+ \(pinned, clamped from \S+(?:, rung \d(?:, no stronger tier or effort)?|, review)?\)$/, () => "pinned, clamped", "pinned, clamped"],
-  [/^\S+ \(pooled: entry (\d+\/\d+)(?:, rung \d|, review)\)$/, (m) => `pool ${m[1]}`, "pool <i>/<len>"],
-  [/^\S+ \(pooled: entry (\d+\/\d+), rung \d, effort (\S+)\)$/, (m) => `pool ${m[1]}, effort ${m[2]}`, "pool <i>/<len>, effort <level>"],
-  [/^\S+ \(pooled: entry (\d+\/\d+), clamped from \S+(?:, rung \d|, review)\)$/, (m) => `pool ${m[1]} + clamped`, "pool <i>/<len> + clamped"],
+  [/^\S+ \(pooled: entry (\d+\/\d+)(?:, rung \d(?:, no stronger tier or effort)?|, review)\)$/, (m) => `pool ${m[1]}`, "pool <i>/<len>"],
+  [/^\S+ \(pooled: entry (\d+\/\d+)(?:, clamped from \S+)?, rung \d, effort (\S+)\)$/, (m) => `pool ${m[1]}, effort ${m[2]}`, "pool <i>/<len>, effort <level>"],
+  [/^\S+ \(pooled: entry (\d+\/\d+), clamped from \S+(?:, rung \d(?:, no stronger tier or effort)?|, review)\)$/, (m) => `pool ${m[1]} + clamped`, "pool <i>/<len> + clamped"],
 ]);
 export const PRODUCIBLE_ROUTING_LABELS = Object.freeze(ROUTING_FORMS.map(([, , template]) => template));
 
