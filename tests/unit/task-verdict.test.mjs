@@ -92,6 +92,24 @@ test("a later round's rejection with the same culprit still lands", () => {
   assert.equal(rows(f).filter((r) => r.kind === "event").length, 2);
 });
 
+test("a round's findings file read again writes no second review-reject event", () => {
+  const f = fixture();
+  writeInto(f.repo, ".devcycle/findings/5-round-1.md", REJECT.replace("[critical]", "[low]"));
+  verdict(f);
+  // The first read as an earlier minute left it, so the second line's stamp differs from it.
+  const stamp = ledgerTail(f).slice(3, 23);
+  const [slug] = readdirSync(f.runsDir);
+  for (const p of [ledgerPath(f), join(f.runsDir, slug, `${RUN}.jsonl`)])
+    writeFileSync(p, readFileSync(p, "utf8").replaceAll(stamp, "2026-10-08T10:05:00Z"));
+  writeInto(f.repo, ".devcycle/findings/5-round-1.md", REJECT);
+  assert.deepEqual(verdict(f).out.appended, ["5/review-verdict/1/1"]);
+  writeInto(f.repo, ".devcycle/findings/5-round-1.md", ACCEPT);
+  verdict(f);
+  writeInto(f.repo, ".devcycle/findings/5-round-1.md", REJECT);
+  verdict(f);
+  assert.deepEqual(rows(f).filter((r) => r.kind === "event").map((r) => r.ts), ["2026-10-08T10:05:00Z"]);
+});
+
 // The green gate's rejection closes round 1, so the re-review after the fix is round 2 (task-dispatch
 // refuses round 1 again): round 1's accept is never read for it, even when round 2's reviewer dies.
 test("a re-review after a green-gate rejection is the next round, on the next review-verdict retry", () => {

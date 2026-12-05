@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { atomicWrite } from "./atomic-write.mjs";
 import { windowFor } from "./depth-bands.mjs";
 import { now } from "./stamp.mjs";
-import { ENVIRONMENTAL_MARK, GATE_RED_OPENING, isNoVerdict, nextReviewRound, routingAudit } from "./task-ledger.mjs";
+import { ENVIRONMENTAL_MARK, GATE_RED_OPENING, distinctRejections, nextReviewRound, routingAudit } from "./task-ledger.mjs";
 
 export const PROGRESS_REL = ".devcycle/drive-progress.json";
 const INTAKE_BOUNCE = "rejected (intake bounce)";
@@ -33,11 +33,10 @@ function roundOf(entries) {
   return last < 0 ? 0 : nextReviewRound(entries.slice(0, last + 1));
 }
 
-// Rounds spent, which the band warns about. The ladder climbs on a different count, owned by
-// `verifiedFailures` in scripts/task-ledger.mjs.
-const rejectionsOf = (entries) => entries.filter((e) =>
-  (e.event === "review-verdict" && e.outcome.startsWith("rejected") && !isNoVerdict(e.outcome)) ||
-  e.outcome.startsWith(INTAKE_BOUNCE)).length;
+// Rounds spent and reports bounced, which the band warns about. The ladder climbs on a narrower
+// count, `verifiedFailures` in scripts/task-ledger.mjs.
+const rejectionsOf = (entries) => distinctRejections(entries).length +
+  entries.filter((e) => e.outcome.startsWith(INTAKE_BOUNCE)).length;
 
 const literal = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 // The green-gate line scripts/task-commit.mjs writes for a red that its parent commit shares.
@@ -47,8 +46,8 @@ const ENVIRONMENTAL_RED_FORM = new RegExp(`^${literal(GATE_RED_OPENING)} exit \\
 // environmental red gate; for a routing decision scripts/model-policy.mjs, through
 // scripts/task-dispatch.mjs, and scripts/model-pool.mjs for a set knob, whose outcome the policy closes
 // with its rung or review note, and a reset re-dispatch puts its reset ahead of it. A driven dispatch names the ceiling after `session:`. Released plugins up to 0.34.0 write the
-// prefix twice ("model model fast…"), so every leading "model " is stripped, and any form that is not a
-// routing decision reads as null: the band then draws no routing. Each form carries its documented
+// prefix twice ("model model fast…"), so every leading "model " is stripped, and any form that is neither
+// a routing decision nor that red gate reads as null: the band then draws no routing. Each form carries its documented
 // label template, which docs/playbooks/executing-waves/unattended.md lists and a test keeps equal.
 // A capped note can close any form, so it is matched first.
 export const ROUTING_FORMS = Object.freeze([

@@ -27,7 +27,7 @@ import { isMain } from "./is-main.mjs";
 import { matchedLessons } from "./lesson-match.mjs";
 import { fieldText } from "./md-field.mjs";
 import { loadTable, parsePool, rank } from "./model-pool.mjs";
-import { cappedOutcome, ceilingFrom, classStepOf, escalationPlanHash, escalationTarget, loadPolicy, parseEscalateToken, resolveRole, runAdvisor } from "./model-policy.mjs";
+import { CAPPED_OUTCOME_RE, cappedOutcome, ceilingFrom, classStepOf, escalationPlanHash, escalationTarget, loadPolicy, parseEscalateToken, ranModelOf, resolveRole, runAdvisor } from "./model-policy.mjs";
 import { installedVersion } from "./platform-sources.mjs";
 import { PLANNING_DEFAULT_MODELS } from "./pricing.mjs";
 import { writeResetFigures } from "./reset-figures.mjs";
@@ -238,9 +238,13 @@ function implementerFacts({ ledger, task, planned, ceiling, env, cwd }) {
   };
 }
 
+// What a reviewer is routed on, read off the audit of the implementer round it reviews.
+const roundFacts = (audit) => ({ classStep: classStepOf(audit), ranModel: ranModelOf(audit) });
+
 function reviewerFacts(ledger, task, planned) {
   const sent = latestKeyed(ledger, task, "dispatched");
-  return { classStep: classStepOf(sent ? routingAudit(sent.outcome) : ""), task: planned };
+  const audit = sent ? routingAudit(sent.outcome) : "";
+  return { ...roundFacts(audit), capped: CAPPED_OUTCOME_RE.test(audit), task: planned };
 }
 
 // Whether the task's latest implementer dispatch was sent with --steps-unspecified: its reviewer's row,
@@ -282,9 +286,8 @@ export function routeDispatch({ role, root, ledger, task, orchestrator, stepsUns
   const files = [...(taskFiles(ledger, task) ?? [])];
   const planned = taskFacts(ledger, task)
     ?? { files: files.length, newFiles: 0, deps: false, depCount: 0, steps: 0, evidenceClass: null };
-  const facts = role === "implementer"
-    ? implementerFacts({ ledger, task, planned, ceiling, env, cwd })
-    : reviewerFacts(ledger, task, planned);
+  const asImplementer = () => implementerFacts({ ledger, task, planned, ceiling, env, cwd });
+  const facts = role === "implementer" ? asImplementer() : reviewerFacts(ledger, task, planned);
   const recordedKnobs = parseRecordedLine(fieldText(stateText, "knobs"));
   const { roles } = loadPolicy();
   let knob = recordedKnobs[roles[policyRole].knob];
@@ -307,19 +310,24 @@ export function routeDispatch({ role, root, ledger, task, orchestrator, stepsUns
     stepsUnspecified: role === "reviewer" ? sentStepsUnspecified(root, ledger, task) : stepsUnspecified,
     ...(role === "reviewer" ? measuredDiff(root, files) : {}),
   };
-  return { model, dispatchModel: dispatch, effort, rung, modelOutcome: cappedNote({ policyRole, ceiling, driven, knob, facts, escalation, token, planHash, model, outcome, targetKnob: recordedKnobs[roles.implementer.knob] }), routing };
+  return { model, dispatchModel: dispatch, effort, rung, modelOutcome: cappedNote({ policyRole, ceiling, driven, knob, facts, escalation, token, planHash, model, outcome, targetKnob: recordedKnobs[roles.implementer.knob], asImplementer }), routing };
 }
 
 // An unlisted task's outcome says which family the approval would have lifted it to: asked of the policy
 // itself, so "would have gone higher" is its answer and no second routing rule exists here. The family is
 // the one the user was asked about, which wave-setup derives from the implementer knob, so it is derived
 // from that knob for either role.
-function cappedNote({ policyRole, ceiling, driven, knob, facts, escalation, token, planHash, model, outcome, targetKnob }) {
+function cappedNote({ policyRole, ceiling, driven, knob, facts, escalation, token, planHash, model, outcome, targetKnob, asImplementer }) {
   if (!driven || escalation || !token || token.planHash !== planHash) return outcome;
   const target = escalationTarget({ ceiling, knob: targetKnob });
   if (!target) return outcome;
   const table = loadTable();
-  const lifted = resolveRole(policyRole, { ceiling, driven, knob, facts, escalation: target });
+  // A capped round's reviewer is asked about the round the approval would have run, which need not be
+  // on the approved family.
+  const allowed = facts.capped
+    ? { ...facts, ...roundFacts(resolveRole("implementer", { ceiling, driven, knob: targetKnob, facts: asImplementer(), escalation: target }).outcome) }
+    : facts;
+  const lifted = resolveRole(policyRole, { ceiling, driven, knob, facts: allowed, escalation: target });
   return rank(lifted.model ?? ceiling, table) > rank(model ?? ceiling, table) ? cappedOutcome(outcome, target.family) : outcome;
 }
 

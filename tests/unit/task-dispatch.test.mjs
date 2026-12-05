@@ -6,7 +6,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { makeFakeBin, makeRepo, PLUGIN_DIR, sh, spacedPluginCopy, writeInto } from "./helpers.mjs";
 import { CONTINUATION_HEADING, briefPathFor, continuationPathFor, readDispatchFacts } from "../../scripts/task-dispatch.mjs";
-import { advisorToken, advisorUnavailable, escalationPlanHash } from "../../scripts/model-policy.mjs";
+import { advisorToken, advisorUnavailable, escalationPlanHash, CAPPED_OUTCOME_RE } from "../../scripts/model-policy.mjs";
 import { isNoVerdict, retryCount, taskEntries, unparseableFindings, ENVIRONMENTAL_MARK, MISSING_FINDINGS, RESET_CAP, RESET_OUTCOME } from "../../scripts/task-ledger.mjs";
 import { FIGURES_FILE } from "../../scripts/reset-rule.mjs";
 import { PLANNING_DEFAULT_MODELS } from "../../scripts/pricing.mjs";
@@ -705,19 +705,53 @@ test("a reviewer's row, and a re-attempt's, carry the steps fact the implementer
   assert.equal(routingOf(repo, "reviewer", 2, 1).stepsUnspecified, false, "a fix pass sends its own brief");
 });
 
-test("a driven reviewer of an approved task's escalated round runs the approved model", () => {
+// The implementer's and then the reviewer's dispatch in a driven run, under a plugin copy whose list
+// rule catches every task: the shipped rule set lists none. Each of `failures` is a rejected round before them.
+function listedRound(token, { knobs: set, failures = 0 } = {}) {
   const plugin = spacedPluginCopy();
   const policyPath = join(plugin, "references/model-policy.json");
   const policy = JSON.parse(readFileSync(policyPath, "utf8"));
   policy.qualifiedRules = [{ id: "test-list", kind: "list", reason: "touches a file", evaluation: "test", when: [{ fact: "files", op: ">=", value: 1 }] }];
   writeFileSync(policyPath, JSON.stringify(policy));
-  const repo = approvedRepo({ token: (h) => `escalate=opus:5@${h}~sonnet` });
-  const run = (args) => withDriveLock(repo, () => spawnSync(process.execPath, [join(plugin, "scripts/task-dispatch.mjs"), ...args],
-    { cwd: repo, input: "# b\n", encoding: "utf8", env: { ...childEnv(), DEVCYCLE_DRIVE_TOKEN: TOKEN } }));
-  const built = run(implementer);
-  assert.equal(built.status, 0, built.stdout + built.stderr);
-  assert.equal(JSON.parse(built.stdout).model, OPUS);
-  assert.equal(JSON.parse(run(reviewer).stdout).model, OPUS);
+  const repo = approvedRepo({ token });
+  if (set) appendFileSync(join(repo, ".devcycle/state.md"), `- knobs: ${set}\n`);
+  for (let n = 1; n <= failures; n++) {
+    appendFileSync(join(repo, ".devcycle/ledger.md"), `- [2026-12-05T09:00:0${n}Z] task=5 event=review-round outcome=round ${n} ref=none key=5/review-round/${n}/0\n`);
+    verdictLine(repo, "rejected (blocking 1)", n, 0);
+  }
+  const run = (args) => {
+    const ran = withDriveLock(repo, () => spawnSync(process.execPath, [join(plugin, "scripts/task-dispatch.mjs"), ...args],
+      { cwd: repo, input: "# b\n", encoding: "utf8", env: { ...childEnv(), DEVCYCLE_DRIVE_TOKEN: TOKEN } }));
+    assert.equal(ran.status, 0, ran.stdout + ran.stderr);
+    return JSON.parse(ran.stdout);
+  };
+  const round = String(failures + 1);
+  return [run(failures ? [...implementer, "--round", String(failures)] : implementer),
+    run(["--run", RUN, "--task", "5", "--role", "reviewer", "--round", round])];
+}
+
+test("a driven reviewer of an approved task's escalated round runs the approved model", () => {
+  assert.deepEqual(listedRound((h) => `escalate=opus:5@${h}~sonnet`).map((sent) => sent.model), [OPUS, OPUS]);
+});
+
+test("a listed task the user did not allow is noted capped on its implementer's row and its reviewer's", () => {
+  for (const sent of listedRound((h) => `escalate=opus:3@${h}~sonnet`))
+    assert.match(sent.modelOutcome, /, capped: opus not approved\)$/);
+});
+
+const POOL = `${SONNET},${OPUS},claude-fable-5-2`;
+
+test("a driven reviewer of a pooled round an approval ran above the session runs on that round's model", () => {
+  const sent = listedRound((h) => `escalate=fable:5@${h}~sonnet`, { knobs: `implementerModel=${POOL}`, failures: 2 });
+  assert.deepEqual(sent.map((one) => one.model), [OPUS, OPUS]);
+});
+
+test("a capped reviewer row is noted exactly where allowing the task would have run that reviewer higher", () => {
+  const noted = (opts) => listedRound((h) => `escalate=fable:3@${h}~sonnet`, opts).map((sent) => CAPPED_OUTCOME_RE.test(sent.modelOutcome));
+  assert.deepEqual(noted({ knobs: `implementerModel=${POOL}`, failures: 2 }), [true, true], "allowed, both would run Opus");
+  assert.deepEqual(noted({ knobs: `implementerModel=${POOL} taskReviewerModel=${SONNET},claude-fable-5-2`, failures: 2 }), [true, false],
+    "allowed, the round would run Opus, under which that reviewer pool holds Sonnet");
+  assert.deepEqual(noted({ knobs: `taskReviewerModel=${SONNET},${OPUS}` }), [true, true], "allowed, the round would run above the fast tier");
 });
 
 test("--model-decision is gone, and --steps-unspecified goes with an implementer dispatch only", () => {

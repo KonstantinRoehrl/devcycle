@@ -83,6 +83,16 @@ test("a task's round is its latest review round, and its rejections count review
   }
 });
 
+test("the band counts a review round's rejection once, whether its findings file is read again or its gate then runs red", () => {
+  const verdict = (round, retry, outcome) => entry(9, "review-verdict", outcome, `9/review-verdict/${round}/${retry}`);
+  const first = [verdict(1, 0, "rejected (blocking 1)"), verdict(1, 1, "rejected (blocking 2)")];
+  assert.equal(stepOf(first).rejections, 1);
+  const gated = [...first, verdict(1, 2, "accepted"), verdict(1, 3, "rejected (green gate: exit 1)")];
+  assert.equal(stepOf(gated).rejections, 1);
+  assert.equal(stepOf([...gated, verdict(2, 4, `rejected (green gate: exit 1, ${ENVIRONMENTAL_MARK})`),
+    entry(9, "report-received", "rejected (intake bounce)", "9/report-received/2/0")]).rejections, 3);
+});
+
 // The step buildProgress reports for one task whose ledger lines are `entries`, positioned as wave-setup positions them.
 const stepOf = (entries) => {
   const plan = {

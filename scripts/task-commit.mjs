@@ -210,8 +210,8 @@ function reconcileGateRows(ctx) {
   return appendRows(ctx, specs);
 }
 
-// The directory a `cd`, `--prefix` or `-C` gives, quoted or bare.
-const GATE_DIRECTORY = /(?:(?:^|[;&|(])\s*cd\s+|(?:^|\s)(?:--prefix|-C)(?:\s+|=))("[^"]*"|'[^']*'|[^\s;&|()'"]+)/g;
+// The directory a `cd`, `--prefix`, `-C`, `--cwd` or `--dir` gives, quoted or bare.
+const GATE_DIRECTORY = /(?:(?:^|[;&|(])\s*cd\s+|(?:^|\s)(?:--prefix|-C|--cwd|--dir)(?:\s+|=))("[^"]*"|'[^']*'|[^\s;&|()'"]+)/g;
 
 // What a gate command may name: each of its words — split at blanks, quotes and shell operators,
 // without a `--flag=` or `VAR=` opening or a `::test` or `:line` selector, a Go `dir/...` pattern
@@ -223,12 +223,15 @@ function gatePaths(testCmd) {
   return bases.flatMap((base) => words.map((w) => posix.join(base, w).replace(/\/+$/, "").replace(/\/\.\.\.$/, "")));
 }
 
-// Whether the gate command names a file or directory the task has — in its commit, or in its
-// **Files:** though never written — that `parent` lacks. A wildcard is lacking when it matches
-// nothing there.
+// A path with every directory above it, as `ls-tree -t` lists a commit's.
+const withDirectories = (path) => path.split("/").map((_, i, parts) => parts.slice(0, i + 1).join("/"));
+
+// Whether the gate command names a file or directory the task has — in its commit, or in or above
+// an entry of its **Files:** though never written — that `parent` lacks. A wildcard is lacking when
+// it matches nothing there.
 function namesMissingPath(ctx, sha, parent) {
   const tree = (commit) => gitOut(ctx.root, ["ls-tree", "-r", "-t", "-z", "--name-only", commit]).split("\0").filter(Boolean);
-  const own = [...tree(sha), ...ctx.files];
+  const own = [...tree(sha), ...[...ctx.files].flatMap(withDirectories)];
   const base = tree(parent);
   const holds = (paths, name) => (/[*?]/.test(name) ? paths.some((p) => posix.matchesGlob(p, name)) : paths.includes(name));
   return gatePaths(ctx.testCmd).some((name) => holds(own, name) && !holds(base, name));

@@ -197,7 +197,9 @@ through the one role table in [`references/model-policy.json`](../../references/
 and records each derivation in the ledger. An implementer starts on a fast model and moves up only
 after a verified failure, first to a higher effort where one can be set, then to your session's
 model, then to you. A task reviewer starts on the fast model too, never gets a raised effort, and
-takes your session's model when the implementer round it reviews ran there. The branch review and
+takes your session's model when the implementer round it reviews ran there. When your approval let a
+round run above your session's model, its reviewer runs on that round's model, and a reviewer model
+you set is held at or below it. The branch review and
 the walkthrough inherit the session's model
 ([`references/model-routing.md`](../../references/model-routing.md)
 § Roles owns the table). Research and exploration dispatches

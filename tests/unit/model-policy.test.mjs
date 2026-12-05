@@ -5,7 +5,7 @@ import { existsSync, readFileSync } from "node:fs";
 import {
   ADVISOR_ALIASES, advisorToken, CAPPED_OUTCOME_RE, ESCALATE_HASH_LENGTH, POLICY_PATH, ROLES, ROLES_TABLE_HEAD, advisorFamily, advisorUnavailable, cappedOutcome, ceilingFamily, ceilingFrom,
   describeEscalation, dispatchAlias, escalateToken, escalationPlanHash, escalationTarget, familyOf, fastTierId, listedTasks, loadPolicy, newestPricedId,
-  parseAdvisor, parseEscalateToken, resolveRole, runAdvisor, rolesTableErrors, rolesTableRows, classStepOf, drafterFactsTag, parseDrafterFactsTag,
+  parseAdvisor, parseEscalateToken, resolveRole, runAdvisor, rolesTableErrors, rolesTableRows, classStepOf, drafterFactsTag, parseDrafterFactsTag, ranModelOf,
 } from "../../scripts/model-policy.mjs";
 import { routingLabel } from "../../scripts/drive-progress.mjs";
 import { sha256Hex } from "../../scripts/plan-assemble.mjs";
@@ -346,16 +346,71 @@ test("a set knob is lifted by an approval only under a list rule", () => {
   assert.deepEqual(shape(role("implementer", { ...pin, policy: listed })), [OPUS, "opus", "knob", `model ${OPUS} (pinned, rung 1)`]);
 });
 
-test("the reviewer of a round that ran above the fast tier follows the task's approved model", () => {
-  const listed = { ...policy, qualifiedRules: [{ id: "test-list", kind: "list", reason: "touches a file", evaluation: "test", when: [{ fact: "files", op: ">=", value: 1 }] }] };
-  const facts = { classStep: 1, task: { files: 1 } };
-  const approved = { ceiling: SONNET, driven: true, escalation: OPUS_UP, policy: listed, facts };
+const everyFileListed = { ...policy, qualifiedRules: [{ id: "test-list", kind: "list", reason: "touches a file", evaluation: "test", when: [{ fact: "files", op: ">=", value: 1 }] }] };
+const reviewOfRound = (implemented, opts) => role("task-reviewer",
+  { ...opts, facts: { classStep: classStepOf(implemented.outcome), ranModel: ranModelOf(implemented.outcome), task: { files: 1 } } });
+
+test("the reviewer of a round that ran on the task's approved model follows it", () => {
+  const facts = { classStep: 1, ranModel: OPUS, task: { files: 1 } };
+  const approved = { ceiling: SONNET, driven: true, escalation: OPUS_UP, policy: everyFileListed, facts };
   assert.deepEqual(shape(role("task-reviewer", approved)), [OPUS, "opus", "escalated", `model escalated:${OPUS} (approved escalation)`]);
   assert.equal(routingLabel(role("task-reviewer", approved).outcome), "approved");
   assert.deepEqual(shape(role("task-reviewer", { ...approved, knob: OPUS })), [OPUS, "opus", "knob", `model ${OPUS} (pinned, review)`]);
-  assert.equal(role("task-reviewer", { ...approved, facts: { ...facts, classStep: 0 } }).model, SONNET, "a fast-tier round is reviewed on the fast tier");
+  assert.equal(role("task-reviewer", { ...approved, facts: { ...facts, classStep: 0, ranModel: SONNET } }).model, SONNET, "a fast-tier round is reviewed on the fast tier");
   assert.equal(role("task-reviewer", { ...approved, policy }).model, SONNET, "no list rule, no lift");
   assert.equal(role("task-reviewer", { ...approved, escalation: null }).model, SONNET);
+});
+
+const FABLE_UP = { family: "fable", id: FABLE };
+const twiceFailed = { failures: 2, baseEffort: "high", effortReachable: true, task: { files: 1 } };
+
+test("a round an approval ran above the session is reviewed on its model, even short of the approved family", () => {
+  const opts = { ceiling: SONNET, driven: true, escalation: FABLE_UP, policy: everyFileListed };
+  const implemented = role("implementer", { ...opts, knob: `${SONNET},${OPUS},${FABLE}`, facts: twiceFailed });
+  assert.equal(implemented.model, OPUS);
+  assert.deepEqual(shape(reviewOfRound(implemented, opts)), [OPUS, "opus", "escalated", `model escalated:${OPUS} (approved escalation)`]);
+  const older = "claude-opus-4-1";
+  assert.equal(reviewOfRound(role("implementer", { ...opts, knob: older, facts: { task: { files: 1 } } }), opts).model, older, "the very id a pin ran");
+});
+
+test("a set reviewer knob is held to the model the lifted round ran on", () => {
+  const opts = { ceiling: SONNET, driven: true, escalation: FABLE_UP, policy: everyFileListed };
+  const implemented = role("implementer", { ...opts, knob: OPUS, facts: { task: { files: 1 } } });
+  for (const [knob, model] of [[FABLE, OPUS], [SONNET, SONNET], [`${SONNET},${OPUS},${FABLE}`, OPUS], [`${SONNET},${FABLE}`, SONNET]])
+    assert.equal(reviewOfRound(implemented, { ...opts, knob }).model, model, knob);
+});
+
+test("no reviewer is lifted above the approval, whatever its round ran on", () => {
+  const facts = { classStep: 1, ranModel: FABLE, task: { files: 1 } };
+  assert.equal(role("task-reviewer", { ceiling: SONNET, driven: true, escalation: OPUS_UP, policy: everyFileListed, facts }).model, OPUS);
+});
+
+test("a round that stayed at or below the session lifts no reviewer above the ceiling", () => {
+  const opts = { ceiling: OPUS, driven: true, escalation: FABLE_UP, policy: everyFileListed };
+  const implemented = role("implementer", { ...opts, knob: `${SONNET},${OPUS},${FABLE}`, facts: twiceFailed });
+  assert.equal(implemented.model, OPUS);
+  assert.deepEqual(shape(reviewOfRound(implemented, opts)), [OPUS, "opus", "session", `model session:${OPUS} (review, class step 1)`]);
+  for (const knob of [FABLE, `${SONNET},${FABLE}`])
+    assert.notEqual(reviewOfRound(implemented, { ...opts, knob }).model, FABLE, knob);
+});
+
+test("a round pinned to an approved model of the fast family is reviewed on it", () => {
+  const opts = { ceiling: HAIKU, driven: true, escalation: { family: "sonnet", id: SONNET }, policy: everyFileListed };
+  const implemented = role("implementer", { ...opts, knob: SONNET, facts: { task: { files: 1 } } });
+  assert.equal(implemented.model, SONNET);
+  assert.equal(reviewOfRound(implemented, opts).model, SONNET);
+});
+
+test("ranModelOf names the model a dispatched round ran on, and none for the session tier", () => {
+  for (const [outcome, model] of [
+    [`model escalated:${FABLE} (approved escalation)`, FABLE],
+    [`model ${OPUS} (pooled: entry 2/3, rung 3)`, OPUS],
+    [`model fast:${SONNET} (rung 1, capped: opus not approved)`, SONNET],
+    ["model session (rung 3)", null],
+    [`model session:${SONNET} (review, class step 1)`, null],
+    [`model session (ceiling: ${UNRANKED} unranked)`, null],
+    ["", null],
+  ]) assert.equal(ranModelOf(outcome), model, outcome);
 });
 
 test("roles outside the per-task dispatches ignore an escalation", () => {

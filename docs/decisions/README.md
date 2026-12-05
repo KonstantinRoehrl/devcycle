@@ -5,6 +5,20 @@ reversal have somewhere to point. Newest first. Each entry: the decision, why, a
 supersedes. Historical documents (the dry-run report, platform notes, the founding spec)
 are evidence of their moment — they get a forward pointer here, never a rewrite.
 
+## 2026-12-05 — the environmental-red rule reads `--cwd` and `--dir` and leaves rarer path forms as limits (#533)
+
+**Decision:** the rule in `references/ledger.md` § Task scripts also reads the directory a `--cwd` or `--dir` gives, and counts the directories above a **Files:** entry that was never written. It names as limits `pushd`, a `cd` opening a `bash -c` or `sh -c` script, a chained `cd`, a brace pattern and a Python dotted module name, and says which red gates reject no round. A missing file that neither the task's commit nor its **Files:** holds does not disqualify an environmental red.
+
+**Why:** a task's own red gate read environmental, so its ladder did not climb. The rarer forms stay unread by user decision: each needs shell parsing for a case seldom written in a gate.
+
+**Budgets:**
+
+```text
+budget: context-budget.json commands/cycle.md 103646
+budget: context-budget.json playbooks/executing-waves.md 133145
+budget: surface-budget.json surfaceTotal 7983
+```
+
 ## 2026-12-05 — the ledger reference spells out the environmental red and its run-record rows (#533)
 
 **Decision:** `references/ledger.md` § Task scripts is the one statement of when a red green gate is environmental; `references/model-routing.md` points at it. Its `dispatch` and `agent-cost` run-record rows are written in full sentences, and two context ceilings move to fit them.

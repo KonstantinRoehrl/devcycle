@@ -324,13 +324,17 @@ test("verifiedFailures counts blocking rejections and non-environmental red gate
   ]), 0);
 });
 
-test("verifiedFailures counts a round's blocking rejection once, however often its findings file is read", () => {
+test("verifiedFailures counts a review round once, whichever of its lines reject it", () => {
   const line = (round, retry, outcome) =>
     parseLedgerLine(`- [2026-12-05T10:00:00Z] task=1 event=review-verdict outcome=${outcome} ref=none key=1/review-verdict/${round}/${retry}`);
   const reread = [line(1, 0, rejectedOutcome(1)), line(1, 1, rejectedOutcome(2))];
   assert.equal(verifiedFailures(reread), 1);
   assert.equal(verifiedFailures([...reread, line(2, 2, rejectedOutcome(1))]), 2, "the next round's rejection is its own failure");
-  assert.equal(verifiedFailures([...reread, line(1, 2, "rejected (green gate: exit 1)")]), 2, "a red gate counts beside its round's rejection");
+  const red = "rejected (green gate: exit 1)";
+  assert.equal(verifiedFailures([line(1, 0, rejectedOutcome(1)), line(1, 1, "accepted"), line(1, 2, red)]), 1, "rejected, re-read as accepted, then a red gate");
+  assert.equal(verifiedFailures([line(1, 0, rejectedOutcome(0)), line(1, 1, "accepted"), line(1, 2, red)]), 1, "a rejection that did not climb leaves the red gate to count");
+  assert.equal(verifiedFailures([...reread, line(2, 2, red)]), 2, "another round's red gate is its own failure");
+  assert.equal(verifiedFailures([line(0, 0, red), line(0, 1, red)]), 2, "a red gate before any review names no round");
 });
 
 test("the red-gate ledger opening has one owner: its writer imports it from the reader", () => {

@@ -21,7 +21,7 @@ import { now } from "./stamp.mjs";
 import { commitArgs, taskCommit } from "./task-commit.mjs";
 import { readDispatchRecord } from "./task-dispatch.mjs";
 import {
-  MISSING_FINDINGS, RESET_CAP, RESET_OUTCOME, UsageError, appendLedgerLine, appendRunRecordOnce, checkIds, countFlag, isNoVerdict,
+  MISSING_FINDINGS, RESET_CAP, RESET_OUTCOME, UsageError, appendLedgerLine, appendRunRecordOnce, checkIds, countFlag, distinctRejections, isNoVerdict,
   latestKeyed, ledgerKey, nextRetry, parseLedgerLine, rejectedBlocking, rejectedOutcome, resetCount, resetOutcome, retryCount,
   runTaskScript, taskFlags, unparseableFindings, workTreeRoot,
 } from "./task-ledger.mjs";
@@ -38,7 +38,8 @@ const EVIDENCE_CLASSES = new Set(["red-green", "green-green", "convention"]);
 const RETRY_CAP = 2;
 // The verdict outcomes this script writes, beside its no-verdict (isNoVerdict) and reset ones;
 // task-commit.mjs's green-gate lines share the event. A bare `rejected` predates the blocking count.
-const isOwnVerdict = (outcome) => outcome === "accepted" || outcome === "rejected" || rejectedBlocking(outcome) !== null;
+const isOwnRejection = (outcome) => outcome === "rejected" || rejectedBlocking(outcome) !== null;
+const isOwnVerdict = (outcome) => outcome === "accepted" || isOwnRejection(outcome);
 const isReset = (outcome) => outcome.startsWith(RESET_OUTCOME);
 // Blocking-ness is derived from severity (references/findings.md § Severity): critical and high block.
 const BLOCKING_RE = /^\s*\d+\.\s*\[(critical|high)\]/i;
@@ -277,10 +278,11 @@ export function verdict(argv, cwd = process.cwd()) {
       ? committed(commit, cwd, { verdict: parsed.verdict, round, retry, findingsPath: findingsRel, blocking: parsed.blocking, culprit: parsed.culprit }, appended)
       : { ...result, action: "accepted" };
 
-  // The ledger line's own stamp is the event's time, so a re-run that finds that line writes the
-  // same row and is skipped, while a later round's rejection — a new line, a review round later and
-  // so never within the same second — is not.
-  row("event", { event: "review-reject", stage: "execution", task, culprit: parsed.culprit, attributedBy: "coordinator", ts: line.stamp },
+  // The event's time is the stamp of the line that first rejected the round, so a re-run after a
+  // crash, or the findings file read again, matches the row and is skipped, while a later round's
+  // rejection — a review round later and so never within the same second — is not.
+  const [first] = distinctRejections([...later, line], isOwnRejection);
+  row("event", { event: "review-reject", stage: "execution", task, culprit: parsed.culprit, attributedBy: "coordinator", ts: first.stamp },
     ["event", "task", "ts"]);
   if (!loopId) return { ...result, action: "rejected" };
   return { ...result, action: "needs-user", reason: "review loop exhausted-unresolved", loopId };

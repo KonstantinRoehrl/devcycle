@@ -111,19 +111,32 @@ export const ENVIRONMENTAL_MARK = "environmental: red on base";
 // How a red gate's line opens: task-commit.mjs writes it, verifiedFailures reads it.
 export const GATE_RED_OPENING = "rejected (green gate:";
 
-// The failures the escalation ladder climbs on: a review round rejected with a blocking finding,
-// once however often its findings file is read, and each red green gate that is not environmental.
-export function verifiedFailures(entries) {
-  const rejectedRounds = new Set();
-  let redGates = 0;
+// A review-verdict outcome that rejects: the reviewer's or the green gate's, never a findings file
+// with no verdict.
+export const isRejection = (outcome) => outcome.startsWith("rejected") && !isNoVerdict(outcome);
+
+// What the rejections of one review round share, so that they count once however often its findings
+// file is read and whether or not its gate then runs red. Null for a line naming no round (keyless,
+// or a red gate before any review), which counts on its own.
+export const rejectedRound = (task, round) => (Number(round) > 0 ? `${task}/${Number(round)}` : null);
+
+// The first line of each distinct rejection among the `review-verdict` lines whose outcome `counts`.
+export function distinctRejections(entries, counts = isRejection) {
+  const first = new Map();
   for (const e of entries) {
-    if (e.event !== "review-verdict") continue;
-    // A line without a key names no round, so it counts on its own.
-    if (rejectedBlocking(e.outcome) > 0) rejectedRounds.add(e.key?.split("/")[2] ?? e);
-    else if (e.outcome.startsWith(GATE_RED_OPENING) && !e.outcome.includes(ENVIRONMENTAL_MARK)) redGates += 1;
+    if (e.event !== "review-verdict" || !counts(e.outcome)) continue;
+    const id = rejectedRound(e.task, e.key?.split("/")[2]) ?? e;
+    if (!first.has(id)) first.set(id, e);
   }
-  return rejectedRounds.size + redGates;
+  return [...first.values()];
 }
+
+const climbs = (outcome) => rejectedBlocking(outcome) > 0 ||
+  (outcome.startsWith(GATE_RED_OPENING) && !outcome.includes(ENVIRONMENTAL_MARK));
+
+// The failures the escalation ladder climbs on: rejections with a blocking review finding or a red
+// green gate that is not environmental.
+export const verifiedFailures = (entries) => distinctRejections(entries, climbs).length;
 
 // The round a task's next reviewer dispatch takes, from its ledger lines in file order. A verdict —
 // the reviewer's, or the green gate's after an accept — closes its round, so the review after it is

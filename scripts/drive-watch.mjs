@@ -9,6 +9,7 @@ import { parseFlags, requireCount, requireValue } from "./cli-flags.mjs";
 import { cappedTasks, classifyDrive, LOG_REL } from "./drive-result.mjs";
 import { registerWatcher, unregisterWatcher } from "./drive-watcher.mjs";
 import { isMain } from "./is-main.mjs";
+import { GATE_RED_OPENING, isRejection, rejectedRound } from "./task-ledger.mjs";
 
 export const LOG_TAIL_LINES = 40;
 export const WATCH_LEVELS = ["end", "wave", "all"];
@@ -69,19 +70,24 @@ export function reportedLine(rawLine, level = "all") {
   return entry && (REPORTED_EVENTS.has(entry[2]) || entry[4].startsWith("rejected (intake bounce)")) ? message : null;
 }
 
-// One follow's memory: a repeated `wait:` line is printed once, and at `all` a task's accepted
-// verdict is held and its commit line says how many review rounds this follow saw. A follow that
-// joined after the task's round 1 cannot count them, so its commit line carries no count.
+// One follow's memory: a repeated `wait:` line is printed once, and at `all` a review round's
+// rejection is printed once, save a red green gate, which is always news; a task's accepted verdict
+// is held and its commit line says how many review rounds this follow saw. A follow that joined
+// after the task's round 1 cannot count them, so its commit line carries no count.
 export function createRelay(level = "all") {
   if (!WATCH_LEVELS.includes(level))
     throw new Error(`unknown watch level ${JSON.stringify(level)}: expected one of ${WATCH_LEVELS.join(", ")}`);
   let lastWait = null;
   const rounds = new Map();
+  const rejected = new Set();
   const batched = (message) => {
     const entry = message.match(LEDGER_LINE);
     if (!entry) return message;
-    const [, task, event, , outcome] = entry;
+    const [, task, event, round, outcome] = entry;
     if (event === "review-verdict" && outcome.startsWith("accepted")) return null;
+    const rejection = event === "review-verdict" && isRejection(outcome) ? rejectedRound(task, round) : null;
+    if (rejected.has(rejection) && !outcome.startsWith(GATE_RED_OPENING)) return null;
+    if (rejection) rejected.add(rejection);
     if (event !== "committed") return message;
     const seen = rounds.get(task);
     rounds.delete(task);

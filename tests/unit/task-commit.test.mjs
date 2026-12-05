@@ -471,6 +471,8 @@ for (const [label, path, testCmd] of [
   ["under --prefix", "src/new.txt", "true --prefix src new.txt; exit 1"],
   ["under a quoted --prefix=", "src/new.txt", 'true --prefix="src" new.txt; exit 1'],
   ["under -C, as a variable's value", "src/new.txt", "true -C src FILE=new.txt; exit 1"],
+  ["under --cwd", "src/new.txt", "true --cwd src new.txt; exit 1"],
+  ["under --dir", "src/new.txt", "true --dir src new.txt; exit 1"],
   ["through a Go package pattern", "src/newpkg/new.go", "true ./src/newpkg/...; exit 1"],
   ["through a Go package pattern after a cd", "src/newpkg/new.go", "cd src && true ./newpkg/...; exit 1"],
 ]) {
@@ -495,6 +497,37 @@ test("a red gate naming a task file that was never created is the task's own", (
     planWith(fx, "checks/never.txt");
     commitTask(fx, { testCmd: "test -f checks/never.txt" });
     assert.match(ledgerLines(fx).at(-1), /outcome=rejected \(green gate: exit 1\) ref=/);
+  } finally {
+    cleanup(fx);
+  }
+});
+
+// The directories above a never-written Files entry are as missing from the parent as the entry.
+for (const [label, testCmd] of [
+  ["its directory", "ls pkg/newpkg"],
+  ["its directory as a Go package pattern", "ls ./pkg/newpkg/..."],
+  ["a directory further above it", "ls pkg"],
+]) {
+  test(`a red gate naming only ${label}, for a task file never created, is the task's own`, () => {
+    const fx = fixture();
+    try {
+      writeInto(fx.dir, "src/a.txt", "a1\n");
+      planWith(fx, "pkg/newpkg/x_test.go");
+      commitTask(fx, { testCmd });
+      assert.match(ledgerLines(fx).at(-1), /outcome=rejected \(green gate: exit \d+\) ref=/);
+    } finally {
+      cleanup(fx);
+    }
+  });
+}
+
+test("a gate naming a directory the parent holds above a never-created task file stays environmental", () => {
+  const fx = fixture();
+  try {
+    writeInto(fx.dir, "src/a.txt", "a1\n");
+    planWith(fx, "src/never.txt");
+    commitTask(fx, { testCmd: "ls src && exit 1" });
+    assert.ok(ledgerLines(fx).at(-1).includes(`outcome=rejected (green gate: exit 1, ${ENVIRONMENTAL_MARK}) ref=`), ledgerLines(fx).at(-1));
   } finally {
     cleanup(fx);
   }

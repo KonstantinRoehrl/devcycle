@@ -161,6 +161,24 @@ test("createRelay counts review rounds from a keyed line's round=, whatever its 
   assert.equal(reportedLine(STAMP + bounce), bounce);
 });
 
+test("createRelay prints one findings rejection per task's review round, every red green gate and every findings file with no verdict", () => {
+  const relay = createRelay("all");
+  const verdict = (task, round, outcome) => `session 1 · 6 tool calls · task=${task} event=review-verdict round=${round} outcome=${outcome}`;
+  const cases = [
+    [verdict(1, 1, "rejected (missing findings file)"), true],
+    [verdict(1, 1, "rejected (blocking 1)"), true],
+    [verdict(1, 1, "rejected (blocking 2)"), false],
+    [verdict(1, 1, "rejected (green gate: exit 1)"), true],
+    [verdict(1, 1, "rejected (blocking 2)"), false],
+    [verdict(2, 1, "rejected (blocking 1)"), true],
+    [verdict(1, 2, "rejected (green gate: exit 1, environmental: red on base)"), true],
+    [verdict(1, 2, "rejected (blocking 1)"), false],
+    [verdict(3, 0, "rejected (green gate: exit 1)"), true],
+    [verdict(3, 0, "rejected (green gate: exit 1)"), true],
+  ];
+  assert.deepEqual(cases.map(([message]) => relay.push(STAMP + message)), cases.map(([message, printed]) => (printed ? message : null)));
+});
+
 test("createRelay prints a wait: line only when it differs from the last one it printed", () => {
   const usage = "wait: usage limit until its reset — resuming at 2026-10-13T05:01:00.000Z";
   const transient = "wait: transient failure (api-error), attempt 2 — resuming at 2026-10-13T05:03:00.000Z";

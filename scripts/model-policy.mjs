@@ -246,13 +246,30 @@ export function listedTasks(tasks, policy = loadPolicy()) {
   });
 }
 
+const ranWord = (outcome) => /^model (\S+)/.exec(outcome)?.[1] ?? "";
+
 // The class step a round's review takes: 1 when the round ran above the fast tier. The model that ran
 // decides, never the pool position or rung that chose it.
 export function classStepOf(outcome, { policy = loadPolicy(), table = loadTable() } = {}) {
-  const ran = /^model (\S+)/.exec(outcome)?.[1] ?? "";
+  const ran = ranWord(outcome);
   if (/^(session|escalated)\b/.test(ran)) return 1;
   if (ran.startsWith("fast:")) return 0;
   return rank(ran, table) > rank(policy.fastFamily, table) ? 1 : 0;
+}
+
+// The model a round ran on. An interactive session tier names none, and a driven one names the
+// ceiling, which lifts nothing: both read null.
+export function ranModelOf(outcome) {
+  const ran = ranWord(outcome).replace(/^(fast|escalated):/, "");
+  return !ran || /^session\b/.test(ran) ? null : ran;
+}
+
+// What an approval lifts a reviewer to: the model its round ran on where that is above the session,
+// and never above the approval.
+function reviewLift(approval, ran, ceiling, table) {
+  const ranRank = rank(ran ?? "", table);
+  if (!approval || ranRank === null || ranRank <= (rank(ceiling, table) ?? 0)) return null;
+  return ranRank > rank(approval.family, table) ? approval : { id: ran };
 }
 
 // A drafter's facts travel on its dispatch description, which is where hooks/dispatch-sensor.mjs
@@ -360,9 +377,9 @@ export function resolveRole(role, { ceiling, driven = false, knob, facts = {}, e
   };
 
   const taskReviewer = () => {
-    const { classStep = 0, task = {} } = facts;
-    // An approval follows the round it lifted: a reviewer is never weaker than what it judges.
-    const lifted = classStep > 0 ? liftFor(qualifiedRules(task, policy)) : null;
+    const { classStep = 0, ranModel = null, task = {} } = facts;
+    // The lift is also the ceiling a set knob is held to.
+    const lifted = reviewLift(liftFor(qualifiedRules(task, policy)), ranModel, ceiling, table);
     if (setKnob) {
       const pooled = resolveModel({ value: knob, classStep, orchestratorId: lifted?.id ?? ceiling, table });
       return fromKnob(pooled, pooled.model === null ? pooled.outcome : noted(pooled.outcome, "review"));
