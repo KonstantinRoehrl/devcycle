@@ -836,3 +836,6 @@ effort key, so dropping it would move every subagent to the model default. It re
 `CLAUDE_CODE_SUBAGENT_MODEL`, `CLAUDE_CODE_SUBAGENT_MODEL_FORCE` and `CLAUDE_CODE_SUBAGENT_EFFORT` from a
 driven session's environment, so a configured default cannot reroute a resolved dispatch
 (`docs/playbooks/executing-waves/unattended.md` § What the driver does).
+
+[Superseded 2026-12-04: the driver no longer exports `CLAUDE_CODE_EFFORT_LEVEL` — see the
+decision log, `docs/decisions/README.md`.]

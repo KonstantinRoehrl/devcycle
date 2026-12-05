@@ -27,7 +27,7 @@ budget: context-budget.json references/model-routing.md 10219
 
 ## 2026-12-04 — the advisor and per-dispatch effort are stamped platform facts (#533)
 
-**Decision:** `references/platform-sources.md` § Facts gains the rows `agent-effort-parameter`, `advisor-flag`, `advisor-availability` and `advisor-pairing`; the escalation ladder's effort step and the driven run's advisor cite them instead of restating Claude Code's behaviour.
+**Decision:** `references/platform-sources.md` § Facts gains the rows `agent-effort-parameter`, `advisor-flag`, `advisor-availability` and `advisor-pairing`; the escalation ladder's effort step and the driven run's advisor cite them instead of restating Claude Code's behaviour. The driver no longer exports `CLAUDE_CODE_EFFORT_LEVEL` to a driven session and removes an inherited one, so `--effort` alone sets the session's level; this supersedes that part of the 2026-10-25 driven-run economy entry and of platform note § (s).
 
 **Why:** both were settled by probes on Claude Code 2.1.287, 2.1.332 and 2.1.336 during #533's planning: a per-dispatch effort reached a subagent only while `CLAUDE_CODE_EFFORT_LEVEL` was unset, on 2.1.332 and 2.1.336 and not on 2.1.287, and `--advisor` works on every pinned version though `--help` omits it.
 
