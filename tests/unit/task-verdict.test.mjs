@@ -509,3 +509,56 @@ test("a reset beside another verdict word is a conflicting file, re-dispatched a
   const r = verdict(f);
   assert.deepEqual([r.out.action, r.out.reason], ["missing-findings", "conflicting verdicts"]);
 });
+
+const REVIEW_ROUTING = { role: "reviewer", tier: "session", effort: "inherit", ceiling: "claude-opus-5-5", model: null,
+  files: 2, newFiles: 0, deps: false, depCount: 0, steps: 4, stepsUnspecified: false, evidenceClass: "red-green", diffLines: 40, diffFiles: 2, diffMeasured: true };
+const reviewerRecord = (f, routing = REVIEW_ROUTING) =>
+  writeInto(f.repo, ".devcycle/dispatch/5-reviewer-1-0.json", JSON.stringify({ startedAt: "2026-10-08T10:00:05Z", routing }) + "\n");
+
+test("a reviewer's verdict writes its dispatch row, with the facts its dispatch was routed on", () => {
+  const f = fixture();
+  reviewerRecord(f);
+  writeInto(f.repo, ".devcycle/findings/5-round-1.md", REJECT);
+  const r = verdict(f);
+  assert.equal(r.status, 0, r.stderr);
+  assert.ok(r.out.appended.includes("rr:dispatch"), JSON.stringify(r.out.appended));
+  const [row] = rows(f).filter((x) => x.kind === "dispatch");
+  assert.deepEqual({ ...row, endedAt: "<now>" }, {
+    kind: "dispatch", runId: RUN, taskId: "5", agentType: "devcycle:task-reviewer", model: "claude-opus-5-5", modelSource: "inherited",
+    startedAt: "2026-10-08T10:00:05Z", endedAt: "<now>", outcome: "complete", reviewRound: 1, retryIndex: 0,
+    role: "reviewer", tier: "session", effort: "inherit", ceiling: "claude-opus-5-5",
+    files: 2, newFiles: 0, deps: false, depCount: 0, steps: 4, stepsUnspecified: false, evidenceClass: "red-green", diffLines: 40, diffFiles: 2, diffMeasured: true,
+  });
+});
+
+test("a missing findings file is a rejected reviewer dispatch; a reviewer with no dispatch record gets no row", () => {
+  const f = fixture();
+  reviewerRecord(f, { ...REVIEW_ROUTING, model: "claude-sonnet-5-5", tier: "fast" });
+  verdict(f);
+  const [row] = rows(f).filter((x) => x.kind === "dispatch");
+  assert.deepEqual([row.outcome, row.model, row.modelSource], ["rejected", "claude-sonnet-5-5", "explicit"]);
+  const bare = fixture();
+  writeInto(bare.repo, ".devcycle/findings/5-round-1.md", ACCEPT);
+  verdict(bare);
+  assert.equal(rows(bare).filter((x) => x.kind === "dispatch").length, 0);
+});
+
+test("an implementer's row of the same task, round and retry does not drop the reviewer's, and a re-run adds none", () => {
+  const f = fixture();
+  reviewerRecord(f);
+  writeInto(f.repo, ".devcycle/findings/5-round-1.md", ACCEPT);
+  verdict(f);
+  assert.deepEqual(verdict(f).out.appended, []);
+  const [slug] = readdirSync(f.runsDir);
+  const record = join(f.runsDir, slug, `${RUN}.jsonl`);
+  writeFileSync(record, readFileSync(record, "utf8").replace('"role":"reviewer"', '"role":"implementer"'));
+  assert.deepEqual(verdict(f).out.appended, ["rr:dispatch"]);
+});
+
+test("a reset verdict writes no reviewer dispatch row", () => {
+  const f = fixture();
+  reviewerRecord(f);
+  writeInto(f.repo, ".devcycle/findings/5-round-1.md", RESET);
+  assert.equal(verdict(f).out.action, "reattempt-reset");
+  assert.deepEqual(rows(f), []);
+});

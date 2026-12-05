@@ -17,7 +17,7 @@ import { isMain } from "./is-main.mjs";
 import { field } from "./md-field.mjs";
 import { PLUGIN_ROOT } from "./stage-entry.mjs";
 import { now } from "./stamp.mjs";
-import { dispatch, implementerStartedAt, roundFindingsPath, routeDispatch, writtenSince } from "./task-dispatch.mjs";
+import { dispatch, implementerStartedAt, readDispatchFacts, roundFindingsPath, routeDispatch, writtenSince } from "./task-dispatch.mjs";
 import {
   RESET_CAP, RESET_OUTCOME, UsageError, appendLedgerLine, appendRunRecordOnce, checkIds, latestKeyed, ledgerKey,
   nextReviewRound, resetCount, resetOutcome, retryCount, runTaskScript, taskEntries, taskFiles, taskFlags, taskGate, workTreeRoot,
@@ -169,13 +169,15 @@ export function intake(argv, cwd = process.cwd()) {
   };
   const startedAt = implementerStartedAt(root, task, dispatched);
   const dispatchRow = (outcome) => {
+    // The routed model is dropped: the row's is --model, which is what ran.
+    const { model: _routed, ...facts } = readDispatchFacts(root, { task, role: "implementer", round, retry }) ?? {};
     const fields = {
       taskId: task, agentType: flags["--agent-type"], model: flags["--model"], modelSource, startedAt, endedAt: now(),
-      outcome, reviewRound: round, retryIndex: retry,
+      outcome, reviewRound: round, retryIndex: retry, role: "implementer", ...facts,
       ...(flags["--agent-id"] ? { agentId: flags["--agent-id"] } : {}),
     };
     const toplevel = gitToplevel(root);
-    if (appendRunRecordOnce({ toplevel, run, kind: "dispatch", fields, matchKeys: ["taskId", "reviewRound", "retryIndex"] }).appended)
+    if (appendRunRecordOnce({ toplevel, run, kind: "dispatch", fields, matchKeys: ["taskId", "role", "reviewRound", "retryIndex"] }).appended)
       appended.push("rr:dispatch");
   };
   const capped = (prefix) => retryCount(ledger, task, prefix) > RETRY_CAP;

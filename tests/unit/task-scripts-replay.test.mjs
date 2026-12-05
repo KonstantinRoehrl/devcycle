@@ -433,7 +433,7 @@ test("fold 3: the folded verdict-and-commit writes the ledger lines and run-reco
       assert.equal(apart.action, action);
       assert.equal(together.action, action);
       assert.deepEqual(together.verdict, { verdict: "accept", round: 1, retry: 0, findingsPath: ".devcycle/findings/1-round-1.md", blocking: 0, culprit: null });
-      assert.deepEqual(together.appended, ["1/review-verdict/1/0", "rr:verdict", ...apart.appended]);
+      assert.deepEqual(together.appended, ["1/review-verdict/1/0", "rr:dispatch", "rr:verdict", ...apart.appended]);
       const bare = (out) => (l) => (out.sha ? l.replace(out.sha, "<sha>") : l);
       assert.deepEqual(ledger(folded, "1").map(bare(together)), ledger(unfolded, "1").map(bare(apart)));
       assert.deepEqual(runRecordRows(folded, together.sha), runRecordRows(unfolded, apart.sha));

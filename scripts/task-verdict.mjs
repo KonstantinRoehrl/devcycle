@@ -1,8 +1,9 @@
 #!/usr/bin/env node
 // Called once the reviewer's envelope returns: reads the findings file's verdict block, telling an
 // absent file from one with no usable verdict (references/evidence.md § Reviewer verdicts), then writes the `review-verdict`
-// ledger line, the `verdict` run-record row and, on needs-changes, the `review-reject` event row —
-// all against the round's `review-round` line, so a re-run after a crash adds nothing twice.
+// ledger line, the reviewer's `dispatch` run-record row, the `verdict` row and, on needs-changes, the
+// `review-reject` event row — all against the round's `review-round` line, so a re-run after a crash
+// adds nothing twice.
 // A rejected round 3 is the review loop's exhaustion: its status file is written per
 // references/loops.md and the task becomes a user decision (references/resume.md). task-commit.mjs
 // writes the same status when the green gate rejects round 3's acceptance.
@@ -16,7 +17,9 @@ import { gitToplevel } from "./git-identity.mjs";
 import { isMain } from "./is-main.mjs";
 import { ROUND_CAP, exhaustReviewLoop } from "./review-loop.mjs";
 import { validateCulprit } from "./run-record.mjs";
+import { now } from "./stamp.mjs";
 import { commitArgs, taskCommit } from "./task-commit.mjs";
+import { readDispatchFacts } from "./task-dispatch.mjs";
 import {
   MISSING_FINDINGS, RESET_CAP, RESET_OUTCOME, UsageError, appendLedgerLine, appendRunRecordOnce, checkIds, countFlag, isNoVerdict,
   latestKeyed, ledgerKey, nextRetry, parseLedgerLine, rejectedBlocking, rejectedOutcome, resetCount, resetOutcome, retryCount,
@@ -123,6 +126,18 @@ function noVerdictResult(ledger, task, base, parsed, appended) {
     : { ...result, action: "missing-findings" };
 }
 
+// The reviewer's `dispatch` row, or null with no routing record: its model is then unknown.
+function reviewerDispatch(root, task, { round, retry, stamp }, outcome) {
+  const routing = readDispatchFacts(root, { task, role: "reviewer", round, retry });
+  if (!routing) return null;
+  const { model, ...facts } = routing;
+  const record = JSON.parse(readFileSync(join(root, `.devcycle/dispatch/${task}-reviewer-${round}-${retry}.json`), "utf8"));
+  return {
+    taskId: task, agentType: "devcycle:task-reviewer", model: model ?? facts.ceiling, modelSource: model ? "explicit" : "inherited",
+    startedAt: record.startedAt ?? stamp, endedAt: now(), outcome, reviewRound: round, retryIndex: retry, role: "reviewer", ...facts,
+  };
+}
+
 // The task's ledger lines after the round's review-round line, in file order.
 function linesSince(ledger, task, reviewRound) {
   const entries = (existsSync(ledger) ? readFileSync(ledger, "utf8") : "").split("\n").map(parseLedgerLine).filter(Boolean);
@@ -225,9 +240,18 @@ export function verdict(argv, cwd = process.cwd()) {
     return parseLedgerLine(r.line);
   };
   const base = { task, round, retry, findingsPath: findingsRel };
+  const toplevel = gitToplevel(root);
+  const row = (kind, fields, matchKeys) => {
+    if (appendRunRecordOnce({ toplevel, run, kind, fields, matchKeys }).appended) appended.push(`rr:${kind}`);
+  };
+  const dispatchRow = (rowOutcome) => {
+    const fields = reviewerDispatch(root, task, reviewRound, rowOutcome);
+    if (fields) row("dispatch", fields, ["taskId", "role", "reviewRound", "retryIndex"]);
+  };
 
   if (!parsed.verdict) {
     ledgerLine();
+    dispatchRow("rejected");
     return noVerdictResult(ledger, task, base, parsed, appended);
   }
 
@@ -245,10 +269,7 @@ export function verdict(argv, cwd = process.cwd()) {
   // would read as one more fix to make. A crash between the two leaves the round to read again.
   const loopId = !accepted && round >= ROUND_CAP ? exhaustReviewLoop(root, task, round, parsed.blocking) : null;
   const line = ledgerLine();
-  const toplevel = gitToplevel(root);
-  const row = (kind, fields, matchKeys) => {
-    if (appendRunRecordOnce({ toplevel, run, kind, fields, matchKeys }).appended) appended.push(`rr:${kind}`);
-  };
+  dispatchRow("complete");
   row("verdict", { taskId: task, round, blockingCount: parsed.blocking, evidenceClass, conformance: accepted ? "pass" : "fail" },
     ["taskId", "round", "conformance"]);
   const result = { ...base, verdict: parsed.verdict, culprit: parsed.culprit, blocking: parsed.blocking, appended };

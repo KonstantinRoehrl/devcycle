@@ -61,7 +61,7 @@ test("a clean report: report-received complete and a dispatch row carrying every
   assert.deepEqual({ ...row, endedAt: "<now>" }, {
     kind: "dispatch", runId: RUN, taskId: "5", agentType: "devcycle:implementer", model: "claude-sonnet-5-5",
     modelSource: "explicit", startedAt: STARTED, endedAt: "<now>", outcome: "complete", reviewRound: 0, retryIndex: 0,
-    agentId: "agent-a12394549e76f104a",
+    role: "implementer", agentId: "agent-a12394549e76f104a",
   });
   assert.match(row.endedAt, /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/);
 });
@@ -527,4 +527,30 @@ test("a continuation file written before the dispatch started is no proof of its
       ["needs-user", `reset report without its continuation file ${CONTINUATION}: the one there predates this dispatch`], `record ${record}`);
     assert.match(ledgerTail(f), / event=report-received outcome=blocked reset without its continuation file ref=none /);
   }
+});
+
+test("the implementer's dispatch row carries the facts its dispatch was routed on, keyed by role", () => {
+  const f = fixture();
+  const routing = { role: "implementer", rung: 2, tier: "fast", effort: "xhigh", ceiling: "claude-opus-5-5", model: "claude-sonnet-5-5",
+    files: 2, newFiles: 1, deps: true, depCount: 1, steps: 6, stepsUnspecified: false, evidenceClass: "red-green" };
+  writeInto(f.repo, ".devcycle/dispatch/5-implementer-0-0.json", JSON.stringify({ startedAt: STARTED, routing }) + "\n");
+  writeInto(f.repo, ".devcycle/reports/5.md", report());
+  const r = intake(f);
+  assert.equal(r.status, 0, r.stderr);
+  const [row] = rows(f).filter((x) => x.kind === "dispatch");
+  const { model: _resolved, ...facts } = routing;
+  assert.deepEqual(Object.fromEntries(Object.keys(facts).map((k) => [k, row[k]])), facts);
+  assert.equal(row.model, "claude-sonnet-5-5");
+  assert.equal(intake(f).out.appended.includes("rr:dispatch"), false, "a re-run adds no second row");
+});
+
+test("a reviewer's row of the same task, round and retry does not drop the implementer's", () => {
+  const f = fixture();
+  writeInto(f.repo, ".devcycle/reports/5.md", report());
+  intake(f);
+  const [slug] = readdirSync(f.runsDir);
+  const record = join(f.runsDir, slug, `${RUN}.jsonl`);
+  writeFileSync(record, readFileSync(record, "utf8").replace('"role":"implementer"', '"role":"reviewer"'));
+  assert.deepEqual(intake(f).out.appended, ["rr:dispatch"]);
+  assert.deepEqual(rows(f).map((row) => row.role), ["reviewer", "implementer"]);
 });
