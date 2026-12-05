@@ -14,7 +14,7 @@ are evidence of their moment — they get a forward pointer here, never a rewrit
 **Budgets:** the ladder's prose replaced the signal prose; the figures that still moved:
 
 ```text
-budget: context-budget.json commands/continue.md 90423
+budget: context-budget.json commands/continue.md 90605
 budget: context-budget.json commands/cycle.md 102221
 budget: context-budget.json playbooks/maintaining-the-repo.md 95510
 budget: context-budget.json playbooks/receiving-review.md 132455

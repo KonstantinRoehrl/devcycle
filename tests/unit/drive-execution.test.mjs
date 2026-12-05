@@ -280,6 +280,12 @@ test("effort comes from --effort, else the drive row's effort=, else the setting
   assert.equal(flagged.calls[0].effort, null);
 });
 
+test("the driver reads the row's model= and effort= by name, never a field that merely ends in either", () => {
+  const r = dryRun(makeCycle({ drive: `- drive: auto sub-model=claude-haiku-4-5 sub-effort=turbo model=${MODEL} effort=high opted=2026-10-08T00:00:00Z via=answer` }));
+  assert.equal(r.code, 0, r.out);
+  assert.deepEqual(JSON.parse(r.out.trim().split("\n").at(-1)).command.slice(3, 7), ["--model", MODEL, "--effort", "high"]);
+});
+
 test("a max in the settings is not an effort the launching session runs at, so a row without effort= starts at the default", async () => {
   const root = makeCycle();
   writeInto(root, ".claude/settings.json", JSON.stringify({ effortLevel: "max" }));

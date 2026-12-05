@@ -1,18 +1,18 @@
 #!/usr/bin/env node
-// Owns the fields of the state file's `drive:` row: reading any one, and writing `model=`, `effort=`,
-// `advisor=` and `escalate=`. references/drive.md owns when the row is written.
+// Owns the fields of the state file's `drive:` row: reading any one (through drive-row-core.mjs,
+// re-exported here), and writing `model=`, `effort=`, `advisor=` and `escalate=`.
+// references/drive.md owns when the row is written.
 import { readFileSync } from "node:fs";
 import { atomicWrite } from "./atomic-write.mjs";
-import { EFFORT_LEVELS } from "./claude-settings.mjs";
+import { EFFORT_CHOICES } from "./claude-settings.mjs";
 import { parseFlags, requireValue } from "./cli-flags.mjs";
+import { fieldRe, rowField } from "./drive-row-core.mjs";
 import { withStateRow } from "./handoff-mark.mjs";
 import { isMain } from "./is-main.mjs";
 import { field } from "./md-field.mjs";
 import { ADVISOR_ALIASES, ceilingFamily, escalateToken, parseEscalateToken } from "./model-policy.mjs";
 
-const fieldRe = (key) => new RegExp(`(?<!\\S)${key}=(\\S*)`);
-
-export const rowField = (row, key) => fieldRe(key).exec(row)?.[1] || null;
+export { rowField };
 
 const setField = (row, key, value) =>
   fieldRe(key).test(row) ? row.replace(fieldRe(key), () => `${key}=${value}`) : `${row} ${key}=${value}`;
@@ -40,9 +40,8 @@ function editedRow(row, flags) {
   const effort = requireValue(flags, "--effort", "a level");
   if ((name === "--ceiling") !== (effort !== undefined)) throw new Error("--ceiling and --effort go together");
   if (name === "--ceiling") {
-    const choices = [...EFFORT_LEVELS, "default"];
     if (/\s/.test(value)) throw new Error("--ceiling takes one model id");
-    if (!choices.includes(effort)) throw new Error(`--effort takes one of ${choices.join(", ")}`);
+    if (!EFFORT_CHOICES.includes(effort)) throw new Error(`--effort takes one of ${EFFORT_CHOICES.join(", ")}`);
     return rewriteCeiling(row, { model: value, effort });
   }
   if (name === "--advisor") {

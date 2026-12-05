@@ -5,6 +5,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { rewriteCeiling, rowField, setAdvisor, setEscalate } from "../../scripts/drive-row.mjs";
+import { ceilingFrom, describeEscalation, parseAdvisor, parseEscalateToken } from "../../scripts/model-policy.mjs";
 
 const SCRIPT = new URL("../../scripts/drive-row.mjs", import.meta.url).pathname;
 const HASH = "0123456789ab";
@@ -15,6 +16,16 @@ test("rowField reads one field of the row, never a field that merely ends in the
   assert.equal(rowField(ROW, "advisor"), "opus");
   assert.equal(rowField(`auto xmodel=a model=b`, "model"), "b");
   assert.equal(rowField("auto opted=x", "advisor"), null);
+});
+
+test("the model policy reads each field of the row by rowField's rule, never one that merely ends in the key", () => {
+  const row = `auto x-model=claude-haiku-4-5 model=claude-opus-5-5 x-advisor=sonnet advisor=opus x-escalate=opus:1@${HASH}~haiku escalate=none@${HASH}~opus`;
+  assert.deepEqual({
+    ceiling: ceilingFrom({ driveRow: row, callerDriven: true }).ceiling,
+    advisor: parseAdvisor(row),
+    tokenCeiling: parseEscalateToken(row)?.ceilingFamily,
+    escalation: describeEscalation({ driveRow: row, planHash: HASH }),
+  }, { ceiling: "claude-opus-5-5", advisor: "opus", tokenCeiling: "opus", escalation: ", no escalation approved" });
 });
 
 test("rewriteCeiling sets model= and effort= and clears every answer given under the old ceiling", () => {

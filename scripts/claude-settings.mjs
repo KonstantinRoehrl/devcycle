@@ -8,6 +8,8 @@ import { cmpSemver, SEMVER_RE } from "./semver.mjs";
 // The model effort levels of the model configuration page, https://code.claude.com/docs/en/model-config.md
 // verified against Claude Code 2.1.334 on 2026-12-02
 export const EFFORT_LEVELS = ["low", "medium", "high", "xhigh", "max"];
+// A driven run's effort: "default", resolveEffort's answer when nothing sets a level, passes no --effort.
+export const EFFORT_CHOICES = Object.freeze([...EFFORT_LEVELS, "default"]);
 // Claude Code's settings schema takes only these four: a "max" in a file is dropped as if unset, while
 // --effort and CLAUDE_EFFORT (the active turn's effort) can carry it.
 const SETTINGS_EFFORT_LEVELS = EFFORT_LEVELS.filter((level) => level !== "max");

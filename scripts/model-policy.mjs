@@ -16,6 +16,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { EFFORT_LEVELS } from "./claude-settings.mjs";
 import { parseFlags, requireValue } from "./cli-flags.mjs";
+import { rowField } from "./drive-row-core.mjs";
 import { isMain } from "./is-main.mjs";
 import { sectionText } from "./md-sections.mjs";
 import { loadTable, parsePool, rank, resolveModel } from "./model-pool.mjs";
@@ -75,13 +76,12 @@ export function fastTierId(ceiling, { table = loadTable(), pricing = PRICING } =
 
 export const ESCALATE_HASH_LENGTH = 12;
 export const CAPPED_OUTCOME_RE = /, capped: (\S+) not approved\)$/;
-const ESCALATE_TOKEN_RE = /\bescalate=(?:none|([a-z]+):(\d+(?:,\d+)*))@([0-9a-f]+)~([a-z]+)(?=\s|$)/;
-const rowModel = (driveRow) => /\bmodel=(\S+)/.exec(driveRow ?? "")?.[1] ?? null;
+const ESCALATE_VALUE_RE = /^(?:none|([a-z]+):(\d+(?:,\d+)*))@([0-9a-f]+)~([a-z]+)$/;
 
 export const escalationPlanHash = (planText) => sha256Hex(planText).slice(0, ESCALATE_HASH_LENGTH);
 
 export function parseEscalateToken(driveRow) {
-  const match = ESCALATE_TOKEN_RE.exec(driveRow ?? "");
+  const match = ESCALATE_VALUE_RE.exec(rowField(driveRow, "escalate") ?? "");
   if (!match) return null;
   const [, family, tasks, planHash, boundTo] = match;
   return { family: family ?? null, tasks: tasks ? tasks.split(",") : [], planHash, ceilingFamily: boundTo };
@@ -93,7 +93,7 @@ export function escalateToken({ family, tasks, planHash, ceiling }) {
 }
 
 export function parseAdvisor(driveRow) {
-  return /\badvisor=(\S+)/.exec(driveRow ?? "")?.[1] ?? null;
+  return rowField(driveRow, "advisor");
 }
 
 // The families row `advisor-pairing` of references/platform-sources.md § Facts names by alias.
@@ -163,13 +163,13 @@ export function cappedOutcome(outcome, family) {
 
 export function describeEscalation({ driveRow, planHash }) {
   const token = parseEscalateToken(driveRow);
-  if (!token || token.planHash !== planHash || token.ceilingFamily !== ceilingFamily(rowModel(driveRow))) return "";
+  if (!token || token.planHash !== planHash || token.ceilingFamily !== ceilingFamily(rowField(driveRow, "model"))) return "";
   return token.family === null ? ", no escalation approved" : `, ${token.family} approved for tasks ${token.tasks.join(", ")}`;
 }
 
 export function ceilingFrom({ driveRow = "", callerDriven = false, orchestrator, transcriptModel, task, planHash, table = loadTable() } = {}) {
   // Outside a driven run an `auto` row is a leftover, so it sets no ceiling.
-  const driven = callerDriven && /^auto\s/.test(driveRow) ? rowModel(driveRow) : null;
+  const driven = callerDriven && /^auto\s/.test(driveRow) ? rowField(driveRow, "model") : null;
   if (driven) return { ceiling: driven, driven: true, escalation: approvedEscalation({ driveRow, task, planHash, ceiling: driven, table }) };
   if (orchestrator) return { ceiling: orchestrator, driven: false, escalation: null };
   let fromTranscript;

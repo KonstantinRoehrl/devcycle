@@ -14,13 +14,14 @@ import { spawn, spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import agentCli from "../workflows/lib/agent-cli.js";
 import { defaultBranches, isProtectedBranch } from "./branch-names.mjs";
-import { EFFORT_LEVELS, resolveEffort } from "./claude-settings.mjs";
+import { EFFORT_CHOICES, resolveEffort } from "./claude-settings.mjs";
 import { parseFlags, requireCount, requireValue } from "./cli-flags.mjs";
 import { contextDepth, OVER_BUDGET, windowFor } from "./depth-bands.mjs";
 import { claudeProjectsDir, resolveReset, SYNTHETIC_MODEL } from "./depth-probe.mjs";
 import { DISPATCH_ENDED, dispatchHealth, recordDeath, sessionSlugDir } from "./dispatch-health.mjs";
 import { acquireDriveLock, DRIVE_LOCK_REL, driveLockUnavailable, driveTokenHash, lockNamesState, readDriveLockHolder, readLiveDriveLock, releaseDriveLock } from "./drive-lock.mjs";
 import { buildProgress, removeProgress, writeProgress } from "./drive-progress.mjs";
+import { rowField } from "./drive-row.mjs";
 import { driverTier } from "./drive-watcher.mjs";
 import { holderLiveness, LOG_REL, markResultHandled, noProgressEndsAfter, RESULT_REL, STOP_REQUEST_REL, writeCrashedResult, writeDriveResult } from "./drive-result.mjs";
 import { readPluginList, surfaceArgs } from "./drive-surface.mjs";
@@ -129,9 +130,6 @@ const KNOWN_FLAGS = {
 // The drivePlugins knob's own check, so the flag the start path passes reads exactly as the knob does.
 const DRIVE_PLUGINS = ROSTER.find(({ key }) => key === "drivePlugins");
 
-// "default" leaves the effort to Claude Code: no --effort.
-const EFFORT_CHOICES = [...EFFORT_LEVELS, "default"];
-
 class Exit extends Error {
   constructor(code, message) {
     super(message);
@@ -193,8 +191,8 @@ function readState(statePath) {
     plan: first("plan"),
     run: first("run"),
     opted: /^auto\b/.test(drive),
-    model: drive.match(/\bmodel=(\S+)/)?.[1] ?? null,
-    effort: drive.match(/\beffort=(\S+)/)?.[1] ?? null,
+    model: rowField(drive, "model"),
+    effort: rowField(drive, "effort"),
     driveRow: drive,
   };
 }
