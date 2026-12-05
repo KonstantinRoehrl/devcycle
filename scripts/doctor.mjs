@@ -360,8 +360,12 @@ export const PER_LENS_SINGLE_SINCE = "0.32.2";
 // split explains.
 export const REDISPATCH_CAUSE_SINCE = "0.34.1";
 
-// Only task-intake.mjs writes dispatch rows, so a previous attempt with a row reached intake: this
-// attempt is a fix pass. One without was killed, interrupted or ended without output: a redo. The
+// Doctor's dispatch figures leave reviewer rows out: counted, they would move each figure from the
+// release that began writing them with no change in behaviour. A row with no role predates the field.
+const nonReviewerDispatches = (record) => (record.dispatches ?? []).filter((d) => d.role !== "reviewer");
+
+// Only task-intake.mjs writes implementer dispatch rows, so a previous attempt with a row reached intake:
+// this attempt is a fix pass. One without was killed, interrupted or ended without output: a redo. The
 // previous attempt may sit in an earlier session window of the same run, so the search ranges over the run.
 export function redispatchCause(record, d) {
   const v = record.pluginVersion;
@@ -849,7 +853,7 @@ export function emitComplianceCandidates(turns, record) {
   // C2: the rule exists at references/delegation.md:59; this makes the gap measurable.
   // Observed where the hooks module traced this window's governed subagents, self-reported (the
   // coordinator's own `dispatch.modelSource`) where it did not. The two are separate figures, never summed.
-  const dispatches = record.dispatches ?? [];
+  const dispatches = nonReviewerDispatches(record);
   const observed = observedInheritance(record.agentTraces ?? [], dispatches);
   if (observed) {
     // Emitted for every observed window, inherited or not: the cohort's observedTotal is the denominator,
@@ -1280,7 +1284,7 @@ export function resetReport(summaries) {
 // flawless work rather than as no data.
 export function qualitySignals(record) {
   if (!record) return null;
-  const dispatches = record.dispatches ?? [];
+  const dispatches = nonReviewerDispatches(record);
   const verdicts = collapseVerdicts(record.verdicts);
   const tasks = new Set([...dispatches, ...verdicts].map((d) => d.taskId)).size;
   const reviewRounds = verdicts.length;
@@ -1339,14 +1343,15 @@ function culpritsByKey(record) {
 function planningRowsOf(record) {
   if (!record) return null;
   const planning = (record.stages ?? []).filter((s) => s.stage === "planning");
+  const dispatches = nonReviewerDispatches(record);
   return {
     hasPlanning: planning.length > 0,
     planningMs: planning.reduce((n, s) => n + (Date.parse(s.endedAt) - Date.parse(s.startedAt)), 0),
     agentCosts: record.agentCosts ?? [],
     planStats: record.planStats ?? [],
     events: journalEvents(record),
-    blocked: (record.dispatches ?? []).filter((d) => d.outcome === "blocked").length,
-    retried: (record.dispatches ?? []).filter((d) => (d.retryIndex ?? 0) > 0).length,
+    blocked: dispatches.filter((d) => d.outcome === "blocked").length,
+    retried: dispatches.filter((d) => (d.retryIndex ?? 0) > 0).length,
   };
 }
 
@@ -2176,9 +2181,7 @@ export function deriveEvents(record) {
     }
   }
   const byTask = new Map();
-  for (const d of record.dispatches ?? []) {
-    // Both signals describe the implementer; a row with no role predates the field and is one.
-    if (d.role === "reviewer") continue;
+  for (const d of nonReviewerDispatches(record)) {
     if (d.retryIndex > 0)
       out.push({ event: "re-dispatch", stage: stageOf(Date.parse(d.startedAt)), task: d.taskId, ts: d.startedAt, cause: redispatchCause(record, d) });
     if (!byTask.has(d.taskId)) byTask.set(d.taskId, []);
@@ -2201,7 +2204,7 @@ export function attributedCost(stage, record, costByStage) {
   const occurrences = (record.stages ?? []).filter((s) => s.stage === stage);
   if (!occurrences.length) return null;
   const within = (t, a, b) => t >= Date.parse(a) && t < Date.parse(b);
-  const n = (record.dispatches ?? []).filter((d) =>
+  const n = nonReviewerDispatches(record).filter((d) =>
     occurrences.some((s) => within(Date.parse(d.startedAt), s.startedAt, s.endedAt))
   ).length;
   const cost = costByStage?.[stage];
