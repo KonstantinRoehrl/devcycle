@@ -1,5 +1,15 @@
 # Changelog
 
+devcycle now ends a session or subagent when carrying its context has cost more than starting fresh would, instead of at a fixed share of the window.
+
+**Cost-based reset (#531, #487, #535).** A session or subagent keeps going until the extra cache-read cost it has carried, past the depth a fresh replacement would start at, reaches the cost of a reset, and never past 35% of its context window. One owner, `scripts/reset-rule.mjs`, answers for the depth probe, the hooks module's subagent limiter, the task scripts and wave setup. Reset cost and restart depth are measured per repository and stage from run records, with labelled fallback figures until five rows exist. When a price, window or reset cost is unknown, the previous 15% and 20% bands apply and the answer says so. Handoffs that clear to save context follow the rule; clears for bias control or a fresh session stay fixed, and the stage tool-call counters now only mean "delegate the rest".
+
+**Subagent resets.** A subagent that resets writes a continuation file and is re-dispatched with it, outside the retry caps and at most twice per task per round. Under `subagentBudget: enforce`, reads are refused at 35% of the window, or at 20% on the fallback. Every session records which rule ended it, and `doctor` reports review rejects by implementer depth and session end rules.
+
+**What this does not show.** The research behind the rule is in `docs/audits/2026-12-03-context-reset-research.md`. No paid replay benchmark has yet tested whether quality holds at the greater depths.
+
+**Claude Code 2.1.336 (#535, #534).** Its strict plugin validation rejects a plugin with files in `bin/`, so `bin/devcycle-root` is gone and plugin scripts are named by their own root. CI now tests against 2.1.336.
+
 ## 0.38.0 — 2026-12-03
 
 - feat(platform): stamp volatile Claude Code facts and judge subagent depth against its own window
