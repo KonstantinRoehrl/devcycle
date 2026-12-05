@@ -5,6 +5,25 @@ reversal have somewhere to point. Newest first. Each entry: the decision, why, a
 supersedes. Historical documents (the dry-run report, platform notes, the founding spec)
 are evidence of their moment — they get a forward pointer here, never a rewrite.
 
+## 2026-12-05 — brainstorm proposes source-backed research and asks first (#526)
+
+**Decision:** `references/brainstorm-research.md` owns it. On a task whose design rests on outside facts, brainstorm proposes research before it lays out approaches and runs it only on a yes. `devcycle:researcher` gathers the sources and `devcycle:citation-checker` re-fetches every citation before the spec is approved.
+
+**Why:** propose-and-ask is the trigger, so an unsuitable or declined task costs no dispatch and no fetch, and an accepted one has a cost the user saw. The agents use Claude's own web tools under the user's permission rules, instead of a wider host list for a fetch script that could not foresee a target repo's stack docs and would bypass those rules. Both agents read untrusted pages, so their tool list holds no shell, no file writes and only read-only documentation MCP servers.
+
+**Budgets:**
+
+```text
+budget: context-budget.json playbooks/executing-waves.md 133541
+budget: context-budget.json playbooks/maintaining-the-repo.md 95837
+budget: context-budget.json playbooks/receiving-review.md 132770
+budget: context-budget.json playbooks/reviewing-code.md 108344
+budget: context-budget.json playbooks/reviewing-the-branch.md 63680
+budget: context-budget.json playbooks/taking-the-fast-path.md 57102
+budget: context-budget.json references/model-routing.md 10546
+budget: surface-budget.json surfaceTotal 8222
+```
+
 ## 2026-12-05 — the routing reference says when a task reviewer goes above the session (#533)
 
 **Decision:** `references/model-routing.md` § Model tiers spells out what a current approval does to a task reviewer and to a set `taskReviewerModel`. The ceilings that grow to fit it, and those this branch had left above the measured size, are set to the measured figures; they replace the figures in the entries below.

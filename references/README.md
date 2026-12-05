@@ -6,6 +6,7 @@ one line per entry; the hub (`README.md`) mirrors this roster in its surface tab
 | File | What it owns |
 | --- | --- |
 | `abstraction-and-strengths.md` | The Abstraction criterion and the Strengths rule — applied by audit runs (`/devcycle:review` or the audit stage, any scope) and `/devcycle:maintain` only. |
+| `brainstorm-research.md` | Source-backed research in brainstorm — when it is offered, the research dispatch, conflicts between sources, the spec's source record, the citation check and offline behaviour. |
 | `branch.md` | Branch discipline — the rule every committing path follows and the derivation every branch-scoped stage runs to turn a branch into a file set. |
 | `checklist.md` | The on-device checklist contract — applicability, paths, header lines, item shape, dimensions, tiers, the `(auto)` boundary, the launch contract and the verdicts — shared by every stage that generates, walks or skips a checklist. |
 | `commit-convention.md` | How a devcycle-driven commit's subject matches the target repo's own commit-message rules — deriving and recording them. |
