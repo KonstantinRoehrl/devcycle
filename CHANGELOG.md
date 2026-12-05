@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.39.0 — 2026-12-05
+
+- feat(depth): reset sessions and subagents only once staying has cost more than a reset
+
 devcycle now ends a session or subagent when carrying its context has cost more than starting fresh would, instead of at a fixed share of the window.
 
 **Cost-based reset (#531, #487, #535).** A session or subagent keeps going until the extra cache-read cost it has carried, past the depth a fresh replacement would start at, reaches the cost of a reset, and never past 35% of its context window. One owner, `scripts/reset-rule.mjs`, answers for the depth probe, the hooks module's subagent limiter, the task scripts and wave setup. Reset cost and restart depth are measured per repository and stage from run records, with labelled fallback figures until five rows exist. When a price, window or reset cost is unknown, the previous 15% and 20% bands apply and the answer says so. Handoffs that clear to save context follow the rule; clears for bias control or a fresh session stay fixed, and the stage tool-call counters now only mean "delegate the rest".
