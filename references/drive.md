@@ -7,7 +7,7 @@ state file's `drive:` row and who writes them. The authority rules are the decis
 (`docs/decisions/README.md`, 2026-10-13 — Unattended execution).
 
 An Other answer to any question in this file appends `user-correction-at-gate` to the cycle's run
-record, except at the start path's escalation question (step 3), where Other is how the user picks
+record, except at the start path's escalation question (step 5), where Other is how the user picks
 tasks; `references/ledger.md` owns the rule.
 
 ## Drive actions
@@ -18,7 +18,7 @@ action, answer the gates § Execution resume names first, then act on `drive.act
 
 | `drive.action` | What this session does |
 | --- | --- |
-| `attach` | A driver is running this cycle (`drive.lock` names its pid and log). Run steps 5–7 of the start path, with `--follow` given no `--since`, so it starts at the log's current end. |
+| `attach` | A driver is running this cycle (`drive.lock` names its pid and log). Run steps 7–9 of the start path, with `--follow` given no `--since`, so it starts at the log's current end. |
 | `ask` | One AskUserQuestion — how execution runs: **Start unattended** · **Walk the waves manually**. Write the row from the answer with `via=answer`, then run the start path or act as `manual`. |
 | `start` | When `drive.writeRow` is `auto`, first write the `auto` row with `via=knob`. Then, when `drive.confirm` is true and this session has not already answered a start question, ask the start confirm, ONE AskUserQuestion: **Resume unattended** · **Walk the waves manually** · **Leave it stopped**, the last two as § Answering a stopped run says. Then run the start path. |
 | `gate` | The last run stopped for a person. A settled stop with `drive.confirm` false asks nothing: write the `auto` row with `via=knob` when `drive.writeRow` is `auto`, then run the start path. Otherwise ask the stopped run's question; unless the answer left unattended, write the `auto` row first when the state file has none, then run the start path. |
@@ -33,7 +33,7 @@ load each only when its action needs it.
 
 **The `drive:` row.** It takes exactly one of two forms:
 
-- `- drive: auto model=<id> effort=<level|default> opted=<stamp> via=<answer|knob>[ escalate=<family>:<n>[,<n>…]@<hash>|none@<hash>]` — the waves run unattended;
+- `- drive: auto model=<id> effort=<level|default> opted=<stamp> via=<answer|knob>[ advisor=<alias|none>][ escalate=<family>:<n>[,<n>…]@<hash>~<ceilingFamily>|none@<hash>~<ceilingFamily>]` — the waves run unattended;
 - `- drive: manual chosen=<stamp> via=<answer|knob>` — they are walked in an interactive session.
 
 `<id>` and `<level>` are the `model` and `effort` that
@@ -44,13 +44,18 @@ A row without `effort=` stays valid: the driver resolves it at each start and ne
 row through `drive.writeRow`: a `manual` row, or an `auto` row when the knob is `unattended`
 (`docs/decisions/README.md`, 2026-10-29 — The unattended knob starts the driver).
 
-`escalate=` records the start path's escalation answer (step 3): `<family>:<n>,…` names the tasks whose escalated dispatches may run on that model family, one above `model=`'s, and `none` that the user allowed none; `<hash>` is the plan file's `escalationPlanHash` (`scripts/model-policy.mjs` owns the token's grammar and the hash). A token for another plan grants nothing, and the next start asks again; no token means not asked yet. `model=` keeps its meaning: an approval never replaces it.
+`escalate=` records the start path's escalation answer (step 5): `<family>:<n>,…` names the tasks whose escalated dispatches may run on that model family, one above `model=`'s, and `none` that the user allowed none; `<hash>` is the plan file's `escalationPlanHash` (`scripts/model-policy.mjs` owns the token's grammar and the hash). A token for another plan grants nothing, and the next start asks again; no token means not asked yet. `~<ceilingFamily>` binds the token to the family of the `model=` it was answered under, so a token under another ceiling, or one written without it, grants nothing. `model=` keeps its meaning: an approval never replaces it.
+
+`advisor=` records the start path's advisor answer (step 4): `<alias>` is the family the run may consult, which the driver passes as `--advisor` (the `advisor-flag` row of `references/platform-sources.md` § Facts), `none` that the user declined; absent means not asked yet.
 
 Only these write
 the row: `drive.writeRow`; `ask`'s answer; an answer that starts the driver on a state file with no
 `auto` row first writes the `auto` row with `via=answer` (**Resume unattended**, **Restart
 unattended**); and **Walk the waves manually** — at a start confirm, at a stopped run, at an unavailable lock, or when the
-start's sandbox approval is refused or a permission check denies it, each rewriting an `auto` row to `manual`; and the escalation question, which rewrites the `auto` row with its `escalate=` token and nothing else. Write it by rewriting
+start's sandbox approval is refused or a permission check denies it, each rewriting an `auto` row to `manual`; and the three start questions (§ The start path), which write through
+`node "${CLAUDE_PLUGIN_ROOT}/scripts/drive-row.mjs"`, the one writer of an existing `auto` row's
+`model=`, `effort=`, `advisor=` and `escalate=`; any change to `model=` clears `advisor=` and
+`escalate=`. Otherwise write it by rewriting
 the state file in full with the row added; every other rewrite carries it forward
 (`references/resume.md` § The state file). A row decides whether the waves run unattended: once it
 exists, a changed `executionMode` no longer changes that, but its live value still sets
@@ -95,20 +100,27 @@ In this order, never dispatching a task from this session:
    `node "${CLAUDE_PLUGIN_ROOT}/scripts/ledger-slot.mjs" --state .devcycle/state.md --reset` and
    name the archive it prints. When it reported `state.stopped`, run
    `node "${CLAUDE_PLUGIN_ROOT}/scripts/stop-cycle.mjs" resume --state .devcycle/state.md`.
-3. **Ask which tasks may use a stronger model.** When `wave-setup.mjs`'s `drive.escalation` is not
-   null, ask ONE AskUserQuestion, whatever `drive.confirm` says: it is a cost decision the knob
-   cannot answer. Name the session's model family (`drive.escalation.sessionModel`), the stronger
-   one (`drive.escalation.family`), and each of `drive.escalation.tasks` with its `reasons` in plain
-   words — `files=<n>` as "touches <n> files", `deps=<line>` as "depends on <line>" — for example
-   *These tasks are large enough that they'd normally use a stronger model than this session's
-   (Sonnet). May they run on Opus when they need it? Task 3: touches nine files. Task 7: depends on
-   tasks 2 and 5.* Options: **Allow all** · **Allow none** · and, with no more than two candidates,
-   **Allow task <n> only** for each; with more, Other takes task numbers. Rewrite the `auto` row with
-   `escalate=<drive.escalation.family>:<the allowed tasks, comma-separated>@<drive.escalation.planHash>`,
-   or `escalate=none@<drive.escalation.planHash>` when it allows none, replacing any earlier token and
-   rewriting the state file in full as § Drive actions says; a number Other names that is not a
-   candidate is left out.
-4. **Start the driver.** Run `node "${CLAUDE_PLUGIN_ROOT}/scripts/drive-execution.mjs" --check-sandbox`
+3. **Settle the ceiling.** When `drive.ceilingMismatch` is not null, ask ONE AskUserQuestion,
+   whatever `drive.confirm` says: **Run under <live>** runs
+   `node "${CLAUDE_PLUGIN_ROOT}/scripts/drive-row.mjs" --state .devcycle/state.md --ceiling <drive.ceilingMismatch.live> --effort <the depth probe's effort>`
+   and reruns `wave-setup.mjs` as § Execution resume runs it; a `null` effort stops the start
+   instead, the row unchanged, as § Drive actions says. **Keep <row>** leaves the row. When
+   `live` ranks above `row`, the question says the run will cost more.
+4. **Ask about the advisor.** When `drive.advisorOffer` is not null, ask ONE AskUserQuestion: may the
+   run consult a `<drive.advisorOffer.family>` advisor, whose tokens bill at that family's rates (the
+   `advisor-availability` row of `references/platform-sources.md` § Facts)? **Allow** runs
+   `node "${CLAUDE_PLUGIN_ROOT}/scripts/drive-row.mjs" --state .devcycle/state.md --advisor <drive.advisorOffer.family>`,
+   **No advisor** the same with `--advisor none`.
+5. **Ask which tasks may use a stronger model.** `wave-setup.mjs`'s `drive.escalation` is not null
+   only when a qualified rule lists a task. Then ask ONE AskUserQuestion, whatever `drive.confirm`
+   says: it is a cost decision the knob cannot answer. Name the session's model family
+   (`drive.escalation.sessionModel`), the stronger one (`drive.escalation.family`), and each of
+   `drive.escalation.tasks` with its `reasons`, the rules' plain words. Options: **Allow all** ·
+   **Allow none** · and, with no more than two candidates, **Allow task <n> only** for each; with
+   more, Other takes task numbers, and a number that is not a candidate is left out. Run
+   `node "${CLAUDE_PLUGIN_ROOT}/scripts/drive-row.mjs" --state .devcycle/state.md --escalate <drive.escalation.family>:<the allowed tasks, comma-separated>@<drive.escalation.planHash>`,
+   or `--escalate none@<drive.escalation.planHash>` when it allows none.
+6. **Start the driver.** Run `node "${CLAUDE_PLUGIN_ROOT}/scripts/drive-execution.mjs" --check-sandbox`
    first. When it prints `{"sandboxed":true}`, run the start below outside the sandbox through the
    Bash tool's sandbox override, which asks the user to approve it. The start, `<drive.plugins>`
    being `wave-setup.mjs`'s `drive.plugins`:
@@ -126,13 +138,13 @@ In this order, never dispatching a task from this session:
      `! node "<absolute plugin root>/scripts/drive-execution.mjs" --state "<absolute state path>" --detach --plugins <drive.plugins>`,
      say that a command typed with `!` runs as the user's own, and offer **Walk the waves
      manually**. When the user runs it, its JSON lands in the conversation: take `logOffset` from
-     it, mark the handoff ready as above, and continue at step 5.
+     it, mark the handoff ready as above, and continue at step 7.
    - Any non-zero exit: report its message (exit 3 is a refusal, and it names the remedy) and stop.
      The result stays, so the next `/devcycle:continue` retries or asks again.
-5. **Print the overview** from `wave-setup.mjs`'s `overview`:
+7. **Print the overview** from `wave-setup.mjs`'s `overview`:
    `<W> waves · <T> tasks · <C> committed — next: wave <w>`, then one line per wave,
    `wave <w>: tasks <ids> (<c>/<n> committed)`.
-6. **Arm the watches.** The end:
+8. **Arm the watches.** The end:
    `node "${CLAUDE_PLUGIN_ROOT}/scripts/drive-execution.mjs" --wait --state .devcycle/state.md`
    as a background Bash task; when it returns, follow
    `node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/drive.md when-the-run-ends`.
@@ -144,7 +156,7 @@ In this order, never dispatching a task from this session:
    without its ` @<offset>` tail; a `wait:` line names when the run resumes, and is relayed once.
    On each expiry, re-arm it with `--since` set to the last line's `@<offset>`. Where neither tool
    exists, print `tail -f .devcycle/drive.log` and that Ctrl-C stops watching, never the driver.
-7. **Stand down.** Edit no file, commit nothing, walk no wave. An `/effort` change after the start
+9. **Stand down.** Edit no file, commit nothing, walk no wave. An `/effort` change after the start
    does not reach the run. When the user asks where the run is, run
    `node "${CLAUDE_PLUGIN_ROOT}/scripts/drive-execution.mjs" --status --state .devcycle/state.md`
    and summarise it. When the user asks to stop the run, run
@@ -156,7 +168,7 @@ In this order, never dispatching a task from this session:
 
 ## When the run ends
 
-When the `--wait` task returns, stop any follow monitor. When its JSON's `capped` lists tasks, tell the user in one line that they ran on the session's model because they were not allowed a stronger one, e.g. *Tasks 4 and 6 would have used Opus but ran on Sonnet.* Then act on the `next` its JSON carries:
+When the `--wait` task returns, stop any follow monitor. When its JSON's `capped` lists tasks, tell the user in one line that they ran on the session's model because they were not allowed a stronger one, e.g. *Tasks 4 and 6 would have used a stronger model but ran on the session's.* Then act on the `next` its JSON carries:
 
 - `branch-review` — the run is complete. Read `${CLAUDE_PLUGIN_ROOT}/references/handoff.md`, emit its
   execution → branch-review block, then

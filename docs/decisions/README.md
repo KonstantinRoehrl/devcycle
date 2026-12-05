@@ -5,6 +5,26 @@ reversal have somewhere to point. Newest first. Each entry: the decision, why, a
 supersedes. Historical documents (the dry-run report, platform notes, the founding spec)
 are evidence of their moment — they get a forward pointer here, never a rewrite.
 
+## 2026-12-04 — implementers climb a ladder on verified failures, and no pre-dispatch fact routes a task (#533, #521)
+
+**Decision:** an implementer attempt runs on rung 1 plus its task's verified failures (`verifiedFailures` in `scripts/task-ledger.mjs`): the fast tier at the base effort, then the fast tier one effort level up (capped at `EFFORT_CAP`), then the session tier, skipping the effort rung where it cannot raise anything; a rejection in review round `ROUND_CAP` still ends the task in the `exhausted-unresolved` decision. A task reviewer starts on the fast tier and follows its implementer's class. The four pre-dispatch signals (more than five files, a declared dependency, unspecified steps, a prior rejection) and the reviewer's line and file limits are removed; a rule may route a task before dispatch only once it passes the bar of the 2026-12-04 reliability-bar entry, and the shipped set (`qualifiedRules` in `references/model-policy.json`) is empty. A driven run may consult an advisor after one start question, of the session model's family, or of the next family up when that model is on the fast tier (`advisorFamily` in `scripts/model-policy.mjs`). A change to the drive row's `model=` clears `advisor=` and `escalate=`, and an `escalate=` token is bound to the ceiling family it was answered under, departing from #521's "`escalate=` left as it was".
+
+**Why:** `docs/audits/2026-12-04-model-routing-signals.md` found no evidence for any pre-dispatch signal: on the committed fixture the dependency signal has a risk ratio of 1.23 at a 46% flagged share and the more-than-five-files signal 1.53 at 31%, both failing the bar. Escalating after a verified failure and an advisor are what the cited research supports, and a kept token would grant a family two above a lowered ceiling.
+
+**Budgets:** the ladder's prose replaced the signal prose; the figures that still moved:
+
+```text
+budget: context-budget.json commands/continue.md 90423
+budget: context-budget.json commands/cycle.md 102221
+budget: context-budget.json playbooks/maintaining-the-repo.md 95510
+budget: context-budget.json playbooks/receiving-review.md 132455
+budget: context-budget.json playbooks/reviewing-code.md 108017
+budget: context-budget.json playbooks/reviewing-the-branch.md 63353
+budget: context-budget.json playbooks/sweeping-mechanical-changes.md 92492
+budget: context-budget.json playbooks/taking-the-fast-path.md 56775
+budget: context-budget.json references/model-routing.md 10219
+```
+
 ## 2026-12-04 — the advisor and per-dispatch effort are stamped platform facts (#533)
 
 **Decision:** `references/platform-sources.md` § Facts gains the rows `agent-effort-parameter`, `advisor-flag`, `advisor-availability` and `advisor-pairing`; the escalation ladder's effort step and the driven run's advisor cite them instead of restating Claude Code's behaviour.

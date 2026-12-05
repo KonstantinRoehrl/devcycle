@@ -1145,9 +1145,9 @@ test("check 13 rule 2 fails when no surface instruction names --knob for the kno
   // (--knobs, wave-setup.mjs's flag) must not be waved through. Same byte count, so no budget trips.
   const failDir = makeTempDir("validate13e-fail-");
   cpSync(REPO_ROOT, failDir, { recursive: true, filter: (s) => !s.includes("/.git/") });
-  // references/model-routing.md § Roles shows model-policy.mjs's `[--knob <value>]` flag, which names
-  // --knob too, so it is rewritten with cycle.md.
-  for (const rel of ["commands/cycle.md", "references/model-routing.md"]) {
+  // references/model-routing.md § Roles and the sweep playbook pass model-policy.mjs's `--knob`, which
+  // names --knob too, so both are rewritten with cycle.md.
+  for (const rel of ["commands/cycle.md", "references/model-routing.md", "playbooks/sweeping-mechanical-changes.md"]) {
     const path = join(failDir, rel);
     writeFileSync(path, readFileSync(path, "utf8").replaceAll("--knob ", "--knobs"));
   }

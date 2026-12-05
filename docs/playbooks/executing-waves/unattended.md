@@ -17,7 +17,12 @@ or the planning session going straight on into it — and that asks one question
 - **Start unattended** — the session records
   `- drive: auto model=<id> effort=<level|default> opted=<stamp> via=answer` in `.devcycle/state.md`
   (the model you opted in on, which becomes the cycle's ceiling, and the effort, as the depth probe reads them), starts the driver and watches it.
-  Both are fixed for the cycle: a later `/model` or `/effort` does not reach the run.
+  A later `/effort` on its own does not reach the run. If you switch `/model` to another model
+  family before a later start, the start asks whether to run under the new model or keep the
+  recorded one. Running under the new model also records the effort the depth probe reads then,
+  and drops any advisor or stronger-model answer, which is asked again where it still applies;
+  keeping leaves the row as it is. A switch within one family asks nothing, and the run stays on
+  the recorded model.
 - **Walk the waves manually** — it records `- drive: manual chosen=<stamp> via=answer` and walks
   the waves in that session, as before.
 
@@ -30,17 +35,21 @@ only decides whether a start is confirmed. Only your answer or the `unattended` 
 in; no agent opts in, answers a gate for you, or starts a driver outside
 `/devcycle:continue`.
 
-**A stronger model for large tasks.** No dispatch of an unattended run goes above the model you opted
-in on. When the plan holds tasks big enough that they would normally use a stronger model (many
-files, or work that depends on other tasks), the start asks one more question before the driver
-starts, under any `executionMode`: may those tasks run one model family up (Haiku to Sonnet, Sonnet
-to Opus, Opus to Fable) when they need it? Answer **Allow all**, **Allow none**, or name the tasks.
-The answer is kept on the `drive:` row with a fingerprint of the plan, so later sessions do not ask
-again, and a changed plan asks afresh. An allowed task's small dispatches run where they always
-did. A task you did not allow keeps the session's model, its ledger line says it was capped, and
-the end of the run names it. Which family the question offers is the rule of `escalationTarget` in
-[`scripts/model-policy.mjs`](../../../scripts/model-policy.mjs) over the family ranks in
-[`references/model-tiers.json`](../../../references/model-tiers.json).
+**The advisor.** A driven run may consult an advisor model of the family `advisorFamily` in
+[`scripts/model-policy.mjs`](../../../scripts/model-policy.mjs) picks: your model's family when it
+ranks above the fast tier, the next family up when your model is the fast tier. The start asks once,
+**Allow** or **No advisor**, and keeps the answer on the `drive:` row. Advisor tokens bill at that
+family's rates and are counted inside each driven session's reported cost. It is not offered where
+`advisorUnavailable` in the same script gives a reason. The facts are the `advisor-*` rows of
+[`references/platform-sources.md`](../../../references/platform-sources.md) § Facts.
+
+**A stronger model than yours.** No dispatch of an unattended run goes above the model you opted in
+on unless a rule in [`references/model-policy.json`](../../../references/model-policy.json)'s
+`qualifiedRules` lists the task and you allow it at the start, which lifts that task's implementer
+only. The advisor above is not a dispatch and has its own question. The list is empty until a rule
+passes the bar [`scripts/routing-bar.mjs`](../../../scripts/routing-bar.mjs) judges, so the
+stronger-model question does not appear today. A task you did not allow is reported capped at the
+end.
 
 ## What /devcycle:continue does
 

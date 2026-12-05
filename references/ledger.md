@@ -50,7 +50,7 @@ two logs never merge. One row per write site, not a restatement of `tests/fixtur
 | `run` | once, after config resolution, before the first confirmation | `commands/cycle.md` |
 | `session` | once per real Claude Code session — cycle start, and the top of every `/devcycle:continue`; `driven` (`--driven`, stamped from the drive token when not passed) says whether a driver started it, and `scripts/doctor.mjs` expects a `session-end` row only where it is false | `commands/cycle.md`, `commands/continue.md` |
 | `stage` | at every stage boundary | `references/handoff.md` |
-| `dispatch` | once per implementer dispatch, at step 4 (report received), a missing report included (`outcome: rejected`) — never at step 3 (dispatch), since `endedAt`/`outcome`/round/retry are unknown until the envelope returns | `scripts/task-intake.mjs` |
+| `dispatch` | once per implementer dispatch, at step 4 (report received), a missing report included (`outcome: rejected`), and once per reviewer dispatch, at step 5 (verdict read) — never at dispatch, since `endedAt`/`outcome` are unknown until the envelope returns; a reset writes none. `role` says which. Both carry the dispatch's routing facts (`tier`, `effort`, `ceiling`, the task facts `files`, `newFiles`, `deps`, `depCount`, `steps`, `stepsUnspecified`, `evidenceClass`); only an implementer's has `rung`, only a reviewer's `diffMeasured` (`diffLines`, `diffFiles` when true), only a driven run's `advisor`, and `requestedModel` needs a `--model` or set knob; typed by `tests/fixtures/run-record.schema.json`; a row duplicates only one with the same task, role, round and retry | `scripts/task-intake.mjs`, `scripts/task-verdict.mjs` |
 | `verdict` | once per review round, at step 5 (after `event=review-verdict`) — never at step 4, since `round`/`blockingCount`/`conformance` are unknown until review runs | `scripts/task-verdict.mjs`, `scripts/task-commit.mjs` |
 | `commit` | once per task commit, at step 7 | `scripts/task-commit.mjs`, run in-process by `scripts/task-verdict.mjs` on an accepted verdict |
 | `drive` | once per driven session, at its end, carrying the session's resolved `effort` and its `costUsd` as reported, or `costUsdEstimated` when the session reported none; read by `scripts/doctor.mjs`; `endRule` names what ended the session — `table` at the wave boundary, the reset rule (`ceiling` or `fallback`) at a valve exit or a `depth-at-start` stop, else its exit reason | `scripts/drive-execution.mjs` |
@@ -79,7 +79,7 @@ flag at once; `--help` answers `action: "usage"` with the script's `required` an
   from the task's matched lessons), appends `dispatched` or `review-round`, each recording the policy's audit string as
   `outcome=model <…>` (`references/model-routing.md` § Roles), with that path as `ref=`, and keeps the dispatch's start
   time, which an implementer's `dispatch` row takes. A reviewer dispatch refuses any round but the
-  task's next, and first moves aside a findings file already at that round's path. An explicit `--model` above the cycle's ceiling exits 3 and writes nothing. The result's routing fields are `model`, `dispatchModel`, `effort` and `modelOutcome`. `--reattempt` reads no
+  task's next, and first moves aside a findings file already at that round's path. An explicit `--model` above the cycle's ceiling exits 3 and writes nothing. The result's routing fields are `model`, `dispatchModel`, `effort` (`inherit`, or the level to pass to the Agent tool), `rung` (null for a reviewer) and `modelOutcome`. `--reattempt` reads no
   stdin: it re-sends the brief already saved for the task's open round (a reviewer) or its latest
   `dispatched` round (an implementer) at the next retry, adding no lessons and no gate tail. With
   `--continuation <path>` (a reset's, either role) it replaces the brief's
@@ -133,9 +133,11 @@ flag at once; `--help` answers `action: "usage"` with the script's `required` an
   a `Verdict: reset` appends `review-verdict outcome=reset <k> of <RESET_CAP>` with the findings
   file as `ref=` and no run-record row (action `reattempt-reset`; `needs-user` past the cap);
   else `outcome=accepted`
-  or `rejected`, the `verdict` row and, on `needs-changes`, the `review-reject` event row (`accepted` /
+  or `rejected (blocking <n>)`, the `verdict` row and, on `needs-changes`, the `review-reject` event row (`accepted` /
   `rejected`). A rejected round 3 writes the exhausted-unresolved status `references/resume.md` reads;
   either script returns `needs-user` at a retry cap. Given the task commit's `--plan`, `--test-cmd`
   and `--subject` (`references/commit-convention.md` § The task commit), an `accepted` verdict runs
   that commit in-process and prints its result, the verdict's own fields under `verdict`; part of
-  that set is a usage error.
+  that set is a usage error. A red green gate there (`scripts/task-commit.mjs`) that is also red on
+  the gate commit's parent reads `rejected (green gate: exit <s>, environmental: red on base)`: it
+  spends its round but does not climb the ladder (`verifiedFailures` in `scripts/task-ledger.mjs`).
