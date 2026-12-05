@@ -5,6 +5,19 @@ reversal have somewhere to point. Newest first. Each entry: the decision, why, a
 supersedes. Historical documents (the dry-run report, platform notes, the founding spec)
 are evidence of their moment — they get a forward pointer here, never a rewrite.
 
+## 2026-12-05 — the ledger reference spells out the environmental red and its run-record rows (#533)
+
+**Decision:** `references/ledger.md` § Task scripts is the one statement of when a red green gate is environmental; `references/model-routing.md` points at it. Its `dispatch` and `agent-cost` run-record rows are written in full sentences, and two context ceilings move to fit them.
+
+**Why:** the compressed rows could not be read without the code, and the short form of the rule did not say what the code does: only a missing path the task's commit or **Files:** holds disqualifies.
+
+**Budgets:**
+
+```text
+budget: context-budget.json commands/continue.md 91040
+budget: context-budget.json commands/cycle.md 103444
+```
+
 ## 2026-12-04 — implementers climb a ladder on verified failures, and no pre-dispatch fact routes a task (#533, #521)
 
 **Decision:** an implementer attempt runs on rung 1 plus its task's verified failures (`verifiedFailures` in `scripts/task-ledger.mjs`): the fast tier at the base effort, then the fast tier one effort level up (capped at `EFFORT_CAP`), then the session tier, skipping the effort rung where it cannot raise anything; a rejection in review round `ROUND_CAP` still ends the task in the `exhausted-unresolved` decision. A task reviewer starts on the fast tier and follows its implementer's class. The four pre-dispatch signals (more than five files, a declared dependency, unspecified steps, a prior rejection) and the reviewer's line and file limits are removed; a rule may route a task before dispatch only once it passes the bar of the 2026-12-04 reliability-bar entry, and the shipped set (`qualifiedRules` in `references/model-policy.json`) is empty. A driven run may consult an advisor after one start question, of the session model's family, or of the next family up when that model is on the fast tier (`advisorFamily` in `scripts/model-policy.mjs`). A change to the drive row's `model=` clears `advisor=` and `escalate=`, and an `escalate=` token is bound to the ceiling family it was answered under, departing from #521's "`escalate=` left as it was".

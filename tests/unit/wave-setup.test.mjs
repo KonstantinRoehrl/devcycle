@@ -639,7 +639,7 @@ test("drive.escalation: computed on ask, start and gate; null on manual, with no
   withLock(attached, () => assert.equal("escalation" in setup(attached).drive, false));
 });
 
-const OPUS_ROW = `- drive: auto model=claude-opus-5-5 effort=high opted=2026-12-05T09:00:00Z via=answer escalate=none@${escalationPlanHash(PLAN)}~opus advisor=opus`;
+const OPUS_ROW = `- drive: auto model=claude-opus-5-5 effort=high opted=2026-12-05T09:00:00Z via=answer escalate=none@${escalationPlanHash(PLAN)}~opus advisor=opus~opus`;
 const DRIVE_ROW_SCRIPT = fileURLToPath(new URL("../../scripts/drive-row.mjs", import.meta.url));
 
 test("drive.ceilingMismatch: a /model switch after the row exists is reported, and the run-under-live answer clears every old approval", () => {
@@ -666,7 +666,9 @@ test("drive.advisorOffer: asked once, for the family the ceiling pairs with, whe
   const opus = "- drive: auto model=claude-opus-5-5 effort=high opted=2026-12-05T09:00:00Z via=answer";
   assert.deepEqual(offer([opus]), { family: "opus" });
   assert.deepEqual(offer([DRIVE_ROW]), { family: "sonnet" }, "a Haiku session is offered the family above it");
-  assert.equal(offer([`${opus} advisor=none`]), null, "an answered row asks nothing again");
+  assert.equal(offer([`${opus} advisor=none~opus`]), null, "an answered row asks nothing again");
+  for (const stale of ["advisor=none~sonnet", "advisor=opus"])
+    assert.deepEqual(offer([`${opus} ${stale}`]), { family: "opus" }, `${stale} answers nothing under this ceiling`);
   assert.equal(offer([opus], { CLAUDE_CODE_DISABLE_ADVISOR_TOOL: "1" }), null);
   assert.equal(offer([opus], { CLAUDE_CODE_USE_BEDROCK: "1" }), null);
   assert.equal(offer([MANUAL_ROW]), null);

@@ -32,11 +32,11 @@ test("EFFORT_LEVELS are the five levels claude --effort accepts", () => {
 });
 
 test("perDispatchEffort: reachable from 2.1.332 while CLAUDE_CODE_EFFORT_LEVEL is unset", () => {
-  const no = { reachable: false, why: "effort not reachable" };
+  const no = { reachable: false };
   assert.equal(PER_DISPATCH_EFFORT_SINCE, "2.1.332");
-  assert.deepEqual(perDispatchEffort({ env: {}, version: "2.1.332" }), { reachable: true, why: null });
-  assert.deepEqual(perDispatchEffort({ env: {}, version: "2.1.336" }), { reachable: true, why: null });
-  assert.deepEqual(perDispatchEffort({ env: { CLAUDE_CODE_EFFORT_LEVEL: "" }, version: "2.2.0" }), { reachable: true, why: null });
+  assert.deepEqual(perDispatchEffort({ env: {}, version: "2.1.332" }), { reachable: true });
+  assert.deepEqual(perDispatchEffort({ env: {}, version: "2.1.336" }), { reachable: true });
+  assert.deepEqual(perDispatchEffort({ env: { CLAUDE_CODE_EFFORT_LEVEL: "" }, version: "2.2.0" }), { reachable: true });
   assert.deepEqual(perDispatchEffort({ env: {}, version: "2.1.287" }), no);
   assert.deepEqual(perDispatchEffort({ env: { CLAUDE_CODE_EFFORT_LEVEL: "high" }, version: "2.1.336" }), no);
   assert.deepEqual(perDispatchEffort({ env: {}, version: null }), no);

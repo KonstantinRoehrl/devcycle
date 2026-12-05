@@ -210,13 +210,17 @@ function reconcileGateRows(ctx) {
   return appendRows(ctx, specs);
 }
 
+// The directory a `cd`, `--prefix` or `-C` gives, quoted or bare.
+const GATE_DIRECTORY = /(?:(?:^|[;&|(])\s*cd\s+|(?:^|\s)(?:--prefix|-C)(?:\s+|=))("[^"]*"|'[^']*'|[^\s;&|()'"]+)/g;
+
 // What a gate command may name: each of its words — split at blanks, quotes and shell operators,
-// without a `--flag=` or `VAR=` opening or a `::test` or `:line` selector — read from the root and
-// from each directory the command `cd`s into.
+// without a `--flag=` or `VAR=` opening or a `::test` or `:line` selector, a Go `dir/...` pattern
+// read as its directory — read from the root and from each such directory, one at a time, never
+// chained. A Python dotted module name (`tests.test_new`) is not read as a path.
 function gatePaths(testCmd) {
   const words = testCmd.split(/[\s;&|()<>'"`]+/).map((w) => w.replace(/^[^=]*=/, "").replace(/(::.*|(:\d+)+)$/, "")).filter(Boolean);
-  const bases = ["", ...[...testCmd.matchAll(/(?:^|[;&|(])\s*cd\s+([^\s;&|()'"]+)/g)].map((m) => m[1])];
-  return bases.flatMap((base) => words.map((w) => posix.join(base, w).replace(/\/+$/, "")));
+  const bases = ["", ...[...testCmd.matchAll(GATE_DIRECTORY)].map((m) => m[1].replace(/^["']|["']$/g, ""))];
+  return bases.flatMap((base) => words.map((w) => posix.join(base, w).replace(/\/+$/, "").replace(/\/\.\.\.$/, "")));
 }
 
 // Whether the gate command names a file or directory the task has — in its commit, or in its
@@ -230,8 +234,9 @@ function namesMissingPath(ctx, sha, parent) {
   return gatePaths(ctx.testCmd).some((name) => holds(own, name) && !holds(base, name));
 }
 
-// Whether a red gate is environmental, not the task's own: the parent holds everything the command
-// names and is red without the task's change too. A run that could not happen says nothing.
+// Whether a red gate is environmental, not the task's own: the parent lacks nothing the task has
+// that the command names, and is red without the task's change too. A run that could not happen
+// says nothing.
 function environmentalRed(ctx, sha, parent) {
   if (parent === "none" || namesMissingPath(ctx, sha, parent)) return false;
   const { run, unrunnable } = proveCommit(ctx.root, parent, ctx.testCmd);

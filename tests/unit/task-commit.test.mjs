@@ -464,6 +464,30 @@ for (const [label, testCmd] of [
   });
 }
 
+// Here the parent holds the directory the command names, so only reading the new file from it finds it.
+for (const [label, path, testCmd] of [
+  ["after a double-quoted cd", "src/new.txt", 'cd "src" && grep -q good new.txt'],
+  ["after a single-quoted cd", "src/new.txt", "cd 'src' && grep -q good new.txt"],
+  ["under --prefix", "src/new.txt", "true --prefix src new.txt; exit 1"],
+  ["under a quoted --prefix=", "src/new.txt", 'true --prefix="src" new.txt; exit 1'],
+  ["under -C, as a variable's value", "src/new.txt", "true -C src FILE=new.txt; exit 1"],
+  ["through a Go package pattern", "src/newpkg/new.go", "true ./src/newpkg/...; exit 1"],
+  ["through a Go package pattern after a cd", "src/newpkg/new.go", "cd src && true ./newpkg/...; exit 1"],
+]) {
+  test(`a red gate naming a created file ${label} is the task's own`, () => {
+    const fx = fixture();
+    try {
+      writeInto(fx.dir, "src/a.txt", "a1\n");
+      createFile(fx, path);
+      const { out } = commitTask(fx, { testCmd });
+      assert.equal(out.action, "gate-fail", JSON.stringify(out));
+      assert.match(ledgerLines(fx).at(-1), /outcome=rejected \(green gate: exit \d+\) ref=/);
+    } finally {
+      cleanup(fx);
+    }
+  });
+}
+
 test("a red gate naming a task file that was never created is the task's own", () => {
   const fx = fixture();
   try {
@@ -479,6 +503,8 @@ test("a red gate naming a task file that was never created is the task's own", (
 for (const [label, testCmd] of [
   ["only files the parent holds", "grep -q nope src/a.txt"],
   ["a wildcard that also matches a file the parent holds", "grep -q nope src/*.txt"],
+  ["a file the parent holds after a quoted cd", 'cd "src" && grep -q nope a.txt'],
+  ["a Go package pattern over a directory the parent holds", "true -C src ./...; exit 1"],
 ]) {
   test(`a gate naming ${label} and red on the parent too stays environmental beside a created file`, () => {
     const fx = fixture();

@@ -238,9 +238,16 @@ function implementerFacts({ ledger, task, planned, ceiling, env, cwd }) {
   };
 }
 
-function reviewerFacts(ledger, task) {
+function reviewerFacts(ledger, task, planned) {
   const sent = latestKeyed(ledger, task, "dispatched");
-  return { classStep: classStepOf(sent ? routingAudit(sent.outcome) : "") };
+  return { classStep: classStepOf(sent ? routingAudit(sent.outcome) : ""), task: planned };
+}
+
+// Whether the task's latest implementer dispatch was sent with --steps-unspecified: its reviewer's row,
+// and a re-attempt of the same brief, record what it recorded.
+function sentStepsUnspecified(root, ledger, task) {
+  const sent = latestKeyed(ledger, task, "dispatched");
+  return Boolean(sent && readDispatchFacts(root, { task, role: "implementer", round: sent.round, retry: sent.retry })?.stepsUnspecified);
 }
 
 const POLICY_ROLES = { implementer: "implementer", reviewer: "task-reviewer" };
@@ -277,7 +284,7 @@ export function routeDispatch({ role, root, ledger, task, orchestrator, stepsUns
     ?? { files: files.length, newFiles: 0, deps: false, depCount: 0, steps: 0, evidenceClass: null };
   const facts = role === "implementer"
     ? implementerFacts({ ledger, task, planned, ceiling, env, cwd })
-    : reviewerFacts(ledger, task);
+    : reviewerFacts(ledger, task, planned);
   const recordedKnobs = parseRecordedLine(fieldText(stateText, "knobs"));
   const { roles } = loadPolicy();
   let knob = recordedKnobs[roles[policyRole].knob];
@@ -296,7 +303,8 @@ export function routeDispatch({ role, root, ledger, task, orchestrator, stepsUns
     role, ...(rung === null ? {} : { rung }), tier, effort, ceiling,
     ...(driven ? { advisor: runAdvisor(driveRow, env).advisor ?? "none" } : {}),
     ...(asked ? { requestedModel: asked } : {}),
-    model, ...(dispatch ? { dispatchModel: dispatch } : {}), ...planned, stepsUnspecified,
+    model, ...(dispatch ? { dispatchModel: dispatch } : {}), ...planned,
+    stepsUnspecified: role === "reviewer" ? sentStepsUnspecified(root, ledger, task) : stepsUnspecified,
     ...(role === "reviewer" ? measuredDiff(root, files) : {}),
   };
   return { model, dispatchModel: dispatch, effort, rung, modelOutcome: cappedNote({ policyRole, ceiling, driven, knob, facts, escalation, token, planHash, model, outcome, targetKnob: recordedKnobs[roles.implementer.knob] }), routing };
@@ -329,7 +337,7 @@ export function dispatch(argv, brief, cwd = process.cwd()) {
     throw new UsageError("--continuation goes with --reattempt: it carries a reset agent's continuation into the brief the re-attempt re-sends");
   const roundFlag = reattempt ? undefined : countFlag(flags, "--round", role === "reviewer" ? 1 : 0);
   if (!reattempt && role === "reviewer" && roundFlag === undefined) throw new UsageError("--round is required for a reviewer dispatch");
-  if (flags["--steps-unspecified"] && role !== "implementer") throw new UsageError("--steps-unspecified is an implementer signal");
+  if (flags["--steps-unspecified"] && role !== "implementer") throw new UsageError("--steps-unspecified goes with an implementer dispatch: a reviewer's row takes it from there");
   if (captureCmd !== undefined && (role !== "implementer" || /\n/.test(captureCmd) || !captureCmd.trim()))
     throw new UsageError("--capture-cmd takes one line, on an implementer dispatch only");
   if (!reattempt && !brief.trim()) throw new UsageError("the brief text on stdin is empty");
@@ -344,7 +352,8 @@ export function dispatch(argv, brief, cwd = process.cwd()) {
     if (round !== expected) throw new UsageError(`task ${task}'s next review is round ${expected}, not ${round}`);
   }
   const { routing, ...routed } = routeDispatch({
-    role, root, ledger, task, orchestrator: flags["--orchestrator"], stepsUnspecified: flags["--steps-unspecified"] === true,
+    role, root, ledger, task, orchestrator: flags["--orchestrator"],
+    stepsUnspecified: flags["--steps-unspecified"] === true || (reattempt && sentStepsUnspecified(root, ledger, task)),
     requested: flags["--model"], cwd,
   });
   const retry = nextRetry(ledger, task, event);

@@ -6,7 +6,8 @@
 // (pin, pool, class step, ceiling) and is called here for a set `*Model` knob;
 // references/model-routing.md states the policy in prose for the reader. It also owns the `escalate=` token a driven run's drive row
 // can carry (what the user approved above the session's model, bound to the ceiling family it was
-// answered under), the row's `advisor=` answer and the capped note a refused escalation records.
+// answered under), the `advisor=` token bound the same way, and the capped note a refused escalation
+// records.
 //
 // `model: null` is the session tier's interactive form: dispatch with no override and inherit the
 // orchestrator. A driven run names the ceiling instead, because there the implicit inherit is not
@@ -92,8 +93,21 @@ export function escalateToken({ family, tasks, planHash, ceiling }) {
   return `escalate=${answer}@${planHash}~${ceilingFamily(ceiling)}`;
 }
 
+export function advisorToken({ alias, ceiling }) {
+  return `advisor=${alias}~${ceilingFamily(ceiling)}`;
+}
+
+function advisorAnswer(driveRow) {
+  const value = rowField(driveRow, "advisor");
+  if (value === null) return null;
+  const [alias, boundTo] = value.split("~");
+  return { alias, bound: boundTo === ceilingFamily(rowField(driveRow, "model")) };
+}
+
+// The row's answer, or null when none was given under the ceiling family its `model=` now names.
 export function parseAdvisor(driveRow) {
-  return rowField(driveRow, "advisor");
+  const answer = advisorAnswer(driveRow);
+  return answer?.bound ? answer.alias : null;
 }
 
 // The families row `advisor-pairing` of references/platform-sources.md § Facts names by alias.
@@ -117,11 +131,15 @@ const ADVISORLESS_PROVIDERS = ["CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTE
 const FEATURE_FLAG_SWITCHES = [
   "CLAUDE_CODE_DISABLE_FEATURE_FLAGS", "DISABLE_TELEMETRY", "DO_NOT_TRACK", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC",
 ];
+// A gateway behind any other ANTHROPIC_BASE_URL may serve any provider.
+const ANTHROPIC_API_URL = "https://api.anthropic.com/";
+const customBaseUrl = (url) => Boolean(url) && URL.parse(url)?.href !== ANTHROPIC_API_URL;
 
 export function advisorUnavailable(env = process.env) {
   if (env.CLAUDE_CODE_DISABLE_ADVISOR_TOOL) return "CLAUDE_CODE_DISABLE_ADVISOR_TOOL is set";
   const provider = ADVISORLESS_PROVIDERS.find((name) => env[name]);
   if (provider) return `provider ${provider}`;
+  if (customBaseUrl(env.ANTHROPIC_BASE_URL)) return "custom ANTHROPIC_BASE_URL";
   const off = FEATURE_FLAG_SWITCHES.find((name) => env[name]);
   return off ? `feature flags off (${off})` : null;
 }
@@ -130,9 +148,11 @@ export function advisorUnavailable(env = process.env) {
 // `--advisor`, or why a named one is withheld. The driver and each dispatch row both ask here, in
 // environments that agree on every variable read.
 export function runAdvisor(driveRow, env = process.env) {
-  const alias = parseAdvisor(driveRow);
-  if (alias === null || alias === "none") return { advisor: null, withheld: null };
-  const why = ADVISOR_ALIASES.includes(alias) ? advisorUnavailable(env) : `not one of ${ADVISOR_ALIASES.join(", ")}`;
+  const answer = advisorAnswer(driveRow);
+  if (answer === null || answer.alias === "none") return { advisor: null, withheld: null };
+  const { alias, bound } = answer;
+  const why = !ADVISOR_ALIASES.includes(alias) ? `not one of ${ADVISOR_ALIASES.join(", ")}`
+    : bound ? advisorUnavailable(env) : "not approved under this ceiling";
   return why ? { advisor: null, withheld: { alias, why } } : { advisor: alias, withheld: null };
 }
 
@@ -303,6 +323,8 @@ export function resolveRole(role, { ceiling, driven = false, knob, facts = {}, e
   const sessionNamed = (label, why) => result(named, "session", `model ${ceiling} (${label}: ${why})`);
 
   const setKnob = Boolean(entry.knob) && parsePool(knob).kind !== "unset";
+  const liftFor = (rules) => (escalation && rules.some((rule) => rule.kind === "list") ? escalation : null);
+  const approved = ({ id }, extra) => result(id, "escalated", `model escalated:${id} (approved escalation)`, extra);
 
   const implementer = () => {
     const { failures = 0, baseEffort = null, effortReachable = false, task = {} } = facts;
@@ -310,7 +332,7 @@ export function resolveRole(role, { ceiling, driven = false, knob, facts = {}, e
     const rules = qualifiedRules(task, policy);
     const startRule = rules.find((rule) => rule.kind === "start");
     const rung = startRule ? TOP_RUNG : ladderRung(failures);
-    const lifted = escalation && rules.some((rule) => rule.kind === "list") ? escalation : null;
+    const lifted = liftFor(rules);
 
     if (setKnob) {
       const at = (classStep) => resolveModel({ value: knob, classStep, orchestratorId: lifted?.id ?? ceiling, table });
@@ -323,7 +345,7 @@ export function resolveRole(role, { ceiling, driven = false, knob, facts = {}, e
       return fromKnob(pooled, noted(pooled.outcome, note), { effort: climb.effort, rung: climb.rung });
     }
     if (fast === null) return unranked({ rung });
-    if (lifted) return result(lifted.id, "escalated", `model escalated:${lifted.id} (approved escalation)`, { rung });
+    if (lifted) return approved(lifted, { rung });
     if (sameTier) {
       const climb = effortLadder(rung, effortFacts);
       return result(fast, "fast", `model fast:${fast} (${climb.note})`, climb);
@@ -338,12 +360,15 @@ export function resolveRole(role, { ceiling, driven = false, knob, facts = {}, e
   };
 
   const taskReviewer = () => {
-    const { classStep = 0 } = facts;
+    const { classStep = 0, task = {} } = facts;
+    // An approval follows the round it lifted: a reviewer is never weaker than what it judges.
+    const lifted = classStep > 0 ? liftFor(qualifiedRules(task, policy)) : null;
     if (setKnob) {
-      const pooled = resolveModel({ value: knob, classStep, orchestratorId: ceiling, table });
+      const pooled = resolveModel({ value: knob, classStep, orchestratorId: lifted?.id ?? ceiling, table });
       return fromKnob(pooled, pooled.model === null ? pooled.outcome : noted(pooled.outcome, "review"));
     }
     if (fast === null) return unranked();
+    if (lifted) return approved(lifted);
     const outcome = `(review, class step ${classStep})`;
     return classStep > 0 && !sameTier ? sessionTier(`model session ${outcome}`) : result(fast, "fast", `model fast:${fast} ${outcome}`);
   };

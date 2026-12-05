@@ -20,7 +20,7 @@ import { parseHandoff } from "./handoff-mark.mjs";
 import { compareKnobs, parseRecordedLine, resolveKnobs } from "./resolve-knobs.mjs";
 import { resolveDepth } from "./depth-probe.mjs";
 import {
-  advisorFamily, advisorUnavailable, ceilingFamily, escalationPlanHash, escalationTarget, familyOf, listedTasks, loadPolicy, parseEscalateToken, resolveRole,
+  advisorFamily, advisorUnavailable, ceilingFamily, escalationPlanHash, escalationTarget, familyOf, listedTasks, loadPolicy, parseAdvisor, parseEscalateToken, resolveRole,
 } from "./model-policy.mjs";
 import { loadTable, rank } from "./model-pool.mjs";
 import { rowField } from "./drive-row.mjs";
@@ -155,7 +155,8 @@ const liveKnobs = (knobsLine) => resolveKnobs(knobsLine ? parseRecordedLine(knob
 // The reported drive status.
 function driveStatus(root, statePath, stateText, lines, knobsLine) {
   const row = field(stateText, "drive") ?? "";
-  const [model, recordedVia, escalate, advisor] = ["model", "via", "escalate", "advisor"].map((key) => rowField(row, key));
+  const [model, recordedVia, escalate] = ["model", "via", "escalate"].map((key) => rowField(row, key));
+  const advisor = parseAdvisor(row);
   // A row recorded before the knob existed carries no via=, and every such row was an answer.
   const via = recordedVia ?? (row ? "answer" : undefined);
   const live = readLiveDriveLock(root);

@@ -6,7 +6,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { makeFakeBin, makeRepo, PLUGIN_DIR, sh, spacedPluginCopy, writeInto } from "./helpers.mjs";
 import { CONTINUATION_HEADING, briefPathFor, continuationPathFor, readDispatchFacts } from "../../scripts/task-dispatch.mjs";
-import { advisorUnavailable, escalationPlanHash } from "../../scripts/model-policy.mjs";
+import { advisorToken, advisorUnavailable, escalationPlanHash } from "../../scripts/model-policy.mjs";
 import { isNoVerdict, retryCount, taskEntries, unparseableFindings, ENVIRONMENTAL_MARK, MISSING_FINDINGS, RESET_CAP, RESET_OUTCOME } from "../../scripts/task-ledger.mjs";
 import { FIGURES_FILE } from "../../scripts/reset-rule.mjs";
 import { PLANNING_DEFAULT_MODELS } from "../../scripts/pricing.mjs";
@@ -563,15 +563,19 @@ function advisorClearEnv() {
   return cleared;
 }
 
+const answered = (alias, ceiling = OPUS) => ` ${advisorToken({ alias, ceiling })}`;
 test("a driven dispatch records the advisor the driver passes, and none where it withholds the row's", () => {
   for (const [extra, env, advisor] of [
-    [" advisor=opus", {}, "opus"],
+    [answered("opus"), {}, "opus"],
     ["", {}, "none"],
-    [" advisor=none", {}, "none"],
-    [" advisor=opus", { DISABLE_TELEMETRY: "1" }, "none"],
-    [" advisor=opus", { CLAUDE_CODE_DISABLE_ADVISOR_TOOL: "1" }, "none"],
-    [" advisor=opus", { CLAUDE_CODE_USE_BEDROCK: "1" }, "none"],
-    [" advisor=haiku", {}, "none"],
+    [answered("none"), {}, "none"],
+    [answered("opus"), { DISABLE_TELEMETRY: "1" }, "none"],
+    [answered("opus"), { CLAUDE_CODE_DISABLE_ADVISOR_TOOL: "1" }, "none"],
+    [answered("opus"), { CLAUDE_CODE_USE_BEDROCK: "1" }, "none"],
+    [answered("opus"), { ANTHROPIC_BASE_URL: "https://gateway.example.com" }, "none"],
+    [answered("opus", SONNET), {}, "none"],
+    [" advisor=opus", {}, "none"],
+    [answered("haiku"), {}, "none"],
   ]) {
     const repo = repoWithState([`- drive: auto model=${OPUS} effort=high opted=2026-12-05T09:00:00Z via=answer${extra}`]);
     writeInto(repo, "docs/plan.md", "### Task 5: T\n**Files:**\n- Modify: `src/a.mjs`\n**Dependencies:** none\n**Evidence:** red-green\n");
@@ -688,14 +692,42 @@ test("an explicit --model under a ceiling that has no tier is not refused, since
   assert.equal(ledgerLines(unknown).length, 1);
 });
 
-test("--model-decision is gone, and --steps-unspecified is an implementer signal only", () => {
+test("a reviewer's row, and a re-attempt's, carry the steps fact the implementer dispatch recorded", () => {
+  const repo = routedRepo();
+  dispatch(repo, [...implementer, "--orchestrator", OPUS, "--steps-unspecified"]);
+  dispatch(repo, [...reviewer, "--orchestrator", OPUS]);
+  assert.equal(routingOf(repo, "reviewer", 1, 0).stepsUnspecified, true);
+  dispatch(repo, [...implementer, "--reattempt", "--orchestrator", OPUS], "");
+  assert.equal(routingOf(repo, "implementer", 0, 1).stepsUnspecified, true, "the re-sent brief is the same brief");
+  verdictLine(repo, "rejected (blocking 1)", 1, 0);
+  dispatch(repo, [...implementer, "--round", "1", "--orchestrator", OPUS], undefined, claudeAt("2.1.336"));
+  dispatch(repo, ["--run", RUN, "--task", "5", "--role", "reviewer", "--round", "2", "--orchestrator", OPUS]);
+  assert.equal(routingOf(repo, "reviewer", 2, 1).stepsUnspecified, false, "a fix pass sends its own brief");
+});
+
+test("a driven reviewer of an approved task's escalated round runs the approved model", () => {
+  const plugin = spacedPluginCopy();
+  const policyPath = join(plugin, "references/model-policy.json");
+  const policy = JSON.parse(readFileSync(policyPath, "utf8"));
+  policy.qualifiedRules = [{ id: "test-list", kind: "list", reason: "touches a file", evaluation: "test", when: [{ fact: "files", op: ">=", value: 1 }] }];
+  writeFileSync(policyPath, JSON.stringify(policy));
+  const repo = approvedRepo({ token: (h) => `escalate=opus:5@${h}~sonnet` });
+  const run = (args) => withDriveLock(repo, () => spawnSync(process.execPath, [join(plugin, "scripts/task-dispatch.mjs"), ...args],
+    { cwd: repo, input: "# b\n", encoding: "utf8", env: { ...childEnv(), DEVCYCLE_DRIVE_TOKEN: TOKEN } }));
+  const built = run(implementer);
+  assert.equal(built.status, 0, built.stdout + built.stderr);
+  assert.equal(JSON.parse(built.stdout).model, OPUS);
+  assert.equal(JSON.parse(run(reviewer).stdout).model, OPUS);
+});
+
+test("--model-decision is gone, and --steps-unspecified goes with an implementer dispatch only", () => {
   const repo = routedRepo();
   const old = dispatch(repo, [...implementer, "--model-decision", "fast (auto: files=1)"]);
   assert.equal(old.status, 2);
   assert.match(old.out.error, /unrecognised flag --model-decision/);
   const steps = dispatch(repo, [...reviewer, "--steps-unspecified"]);
   assert.equal(steps.status, 2);
-  assert.match(steps.out.error, /--steps-unspecified is an implementer signal/);
+  assert.match(steps.out.error, /--steps-unspecified goes with an implementer dispatch/);
   assert.equal(ledgerLines(repo).length, 0);
 });
 

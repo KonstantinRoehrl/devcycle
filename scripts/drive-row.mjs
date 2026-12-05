@@ -10,7 +10,7 @@ import { fieldRe, rowField } from "./drive-row-core.mjs";
 import { withStateRow } from "./handoff-mark.mjs";
 import { isMain } from "./is-main.mjs";
 import { field } from "./md-field.mjs";
-import { ADVISOR_ALIASES, ceilingFamily, escalateToken, parseEscalateToken } from "./model-policy.mjs";
+import { ADVISOR_ALIASES, advisorToken, ceilingFamily, escalateToken, parseEscalateToken } from "./model-policy.mjs";
 
 export { rowField };
 
@@ -24,9 +24,9 @@ export function rewriteCeiling(row, { model, effort }) {
   return fieldRe("effort").test(named) ? setField(named, "effort", effort) : named.replace(fieldRe("model"), (found) => `${found} effort=${effort}`);
 }
 
-export const setAdvisor = (row, value) => setField(row, "advisor", value);
+// `token` is the whole field, as advisorToken and escalateToken write it.
+export const setAdvisor = (row, token) => setField(row, "advisor", token.slice("advisor=".length));
 
-// `token` is the whole field, as escalateToken writes it.
 export const setEscalate = (row, token) => setField(row, "escalate", token.slice("escalate=".length));
 
 const FLAGS = { "--state": "value", "--ceiling": "value", "--effort": "value", "--advisor": "value", "--escalate": "value" };
@@ -47,7 +47,7 @@ function editedRow(row, flags) {
   if (name === "--advisor") {
     const choices = [...ADVISOR_ALIASES, "none"];
     if (!choices.includes(value)) throw new Error(`--advisor takes one of ${choices.join(", ")}`);
-    return setAdvisor(row, value);
+    return setAdvisor(row, advisorToken({ alias: value, ceiling: rowField(row, "model") }));
   }
   // The answer arrives without the ceiling it is bound to; the whole token must read back unchanged.
   const ceiling = rowField(row, "model");

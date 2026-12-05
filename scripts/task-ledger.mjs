@@ -11,7 +11,7 @@ import { now } from "./stamp.mjs";
 import { parseFlags, requireCount } from "./cli-flags.mjs";
 import { recordPath, subSchemaFor, validate, validateCulprit, writeLine } from "./run-record.mjs";
 import { resolveReset } from "./depth-probe.mjs";
-import { fieldValue, gateCommand, planTaskFacts, taskBlocks, taskFileMap } from "./task-files.mjs";
+import { gateCommand, planTaskFacts, taskFileMap } from "./task-files.mjs";
 
 const SCHEMA_PATH = new URL("../tests/fixtures/run-record.schema.json", import.meta.url);
 export const LEDGER_LINE_RE = /^- \[([^\]]+)\] task=(\S+) event=(\S+) outcome=(.*?) ref=(\S+)(?: key=(\S+))?$/;
@@ -82,14 +82,6 @@ export function taskFacts(ledgerPath, task) {
   return text === null ? null : planTaskFacts(text, task);
 }
 
-// A task's **Dependencies:** value in plan text: its first line, cut at the first `(` that opens a
-// reason. Null when the plan has no such task or the task declares none.
-export function planDependencyLine(planText, task) {
-  const block = taskBlocks(planText).find((b) => b.num === Number(task));
-  const line = (block && fieldValue(block.text, "Dependencies"))?.split("\n")[0].split("(")[0].trim();
-  return line || null;
-}
-
 export const MISSING_FINDINGS = "rejected (missing findings file)";
 const UNPARSEABLE_FINDINGS = "rejected (unparseable findings file: ";
 
@@ -119,11 +111,18 @@ export const ENVIRONMENTAL_MARK = "environmental: red on base";
 // How a red gate's line opens: task-commit.mjs writes it, verifiedFailures reads it.
 export const GATE_RED_OPENING = "rejected (green gate:";
 
-// The failures an escalation ladder climbs on, spec § 3's two kinds: a reviewer's rejection with a
-// blocking finding, and a red green gate that is not environmental.
+// The failures the escalation ladder climbs on: a review round rejected with a blocking finding,
+// once however often its findings file is read, and each red green gate that is not environmental.
 export function verifiedFailures(entries) {
-  return entries.filter(({ event, outcome }) => event === "review-verdict" && (rejectedBlocking(outcome) > 0
-    || (outcome.startsWith(GATE_RED_OPENING) && !outcome.includes(ENVIRONMENTAL_MARK)))).length;
+  const rejectedRounds = new Set();
+  let redGates = 0;
+  for (const e of entries) {
+    if (e.event !== "review-verdict") continue;
+    // A line without a key names no round, so it counts on its own.
+    if (rejectedBlocking(e.outcome) > 0) rejectedRounds.add(e.key?.split("/")[2] ?? e);
+    else if (e.outcome.startsWith(GATE_RED_OPENING) && !e.outcome.includes(ENVIRONMENTAL_MARK)) redGates += 1;
+  }
+  return rejectedRounds.size + redGates;
 }
 
 // The round a task's next reviewer dispatch takes, from its ledger lines in file order. A verdict —

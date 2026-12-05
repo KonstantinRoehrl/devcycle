@@ -21,7 +21,7 @@ export const PER_DISPATCH_EFFORT_SINCE = "2.1.332";
 
 export function perDispatchEffort({ env = process.env, version }) {
   const reachable = !env.CLAUDE_CODE_EFFORT_LEVEL && SEMVER_RE.test(version) && cmpSemver(version, PER_DISPATCH_EFFORT_SINCE) >= 0;
-  return { reachable, why: reachable ? null : "effort not reachable" };
+  return { reachable };
 }
 
 export function claudeConfigHome(env = process.env) {

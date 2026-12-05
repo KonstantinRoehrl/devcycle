@@ -9,7 +9,7 @@ comma-separated pool the resolver has already normalized.
 
 ## Model tiers
 
-Model names are configuration, not prose. Each stage's `*Model` knob
+Each stage's `*Model` knob
 (`implementerModel`, `taskReviewerModel`, `walkthroughModel`, `branchReviewModel`)
 resolves the same way:
 
@@ -46,7 +46,7 @@ model id written here, because ids in playbook prose rot as models change:
 
 **The ladder.** An implementer attempt runs on rung 1 plus its task's verified failures, which
 `verifiedFailures` in `scripts/task-ledger.mjs` counts: blocking review findings, or a red green gate
-that is not environmental. Rung 1 is the fast tier at the base effort, rung 2
+that is not environmental. `references/ledger.md` § Task scripts says when it is. Rung 1 is the fast tier at the base effort, rung 2
 the fast tier one level of `EFFORT_LEVELS` (`scripts/claude-settings.mjs`) up, capped at `EFFORT_CAP`
 (`scripts/model-policy.mjs`), rung 3 the session tier at the base effort. The ladder adds no round:
 a rejection in review round `ROUND_CAP` (`scripts/review-loop.mjs`) ends the task
@@ -56,7 +56,7 @@ or cannot reach the subagent (`perDispatchEffort` in `scripts/claude-settings.mj
 dispatch's outcome names why. When the session tier is the fast tier, rungs 2 and 3 raise effort
 instead. A pin keeps its model and climbs effort only; a pool's rung 3 moves one entry up, or climbs
 effort where the ceiling holds both on one model. A task reviewer runs on the fast tier at the base
-effort, and on the session tier when the round it reviews ran there or above the fast tier. `walkthroughModel` and `branchReviewModel` have no ladder — both judge — so a pool on
+effort, and on the session tier when the round it reviews ran there or above the fast tier (an approved task: the approved model). `walkthroughModel` and `branchReviewModel` have no ladder — both judge — so a pool on
 either resolves to its top entry, still under the ceiling.
 
 **Research and exploration dispatches** (`references/delegation.md` § Research dispatches) take the
@@ -66,8 +66,7 @@ remains for dispatches that must judge: review, diagnosis, design.
 **The ceiling.** No dispatch, by any path — `auto`, a pool, or a pin — resolves
 to a model above the orchestrator's own tier. In a driven run the orchestrator's tier is the
 ceiling's, the model the cycle was opted in on, not the coordinator's. Ordering is by family, held in
-`${CLAUDE_PLUGIN_ROOT}/references/model-tiers.json` rather than in this text, for
-the reason this section already gives about ids in prose; a newer model of a
+`${CLAUDE_PLUGIN_ROOT}/references/model-tiers.json` rather than in this text; a newer model of a
 weaker family does not outrank an older model of a stronger one. A pick above the
 ceiling clamps to the highest entry at or below it; a pin has no lower entry to
 fall to, so a pin above the ceiling clamps to the orchestrator's own id, dispatched
@@ -76,7 +75,7 @@ id or an orchestrator the table cannot rank, or a pool whose every rung sits abo
 the orchestrator — resolution dispatches with no model override at all, the one
 form that cannot exceed the orchestrator by construction. A clamp is logged, never
 silent. The only path above the ceiling is a driven task the user allowed at the start (`references/drive.md`
-§ The start path), for its implementer alone, listed only by a rule in `references/model-policy.json`'s
+§ The start path), for its implementer and reviewer, listed only by a rule in `references/model-policy.json`'s
 `qualifiedRules` that passed the bar `scripts/routing-bar.mjs` judges (the bar is set in
 `docs/decisions/README.md`, 2026-12-04); the shipped set is empty, so nothing is listed today.
 

@@ -3,9 +3,9 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import {
-  ADVISOR_ALIASES, CAPPED_OUTCOME_RE, ESCALATE_HASH_LENGTH, POLICY_PATH, ROLES, ROLES_TABLE_HEAD, advisorFamily, advisorUnavailable, cappedOutcome, ceilingFamily, ceilingFrom,
+  ADVISOR_ALIASES, advisorToken, CAPPED_OUTCOME_RE, ESCALATE_HASH_LENGTH, POLICY_PATH, ROLES, ROLES_TABLE_HEAD, advisorFamily, advisorUnavailable, cappedOutcome, ceilingFamily, ceilingFrom,
   describeEscalation, dispatchAlias, escalateToken, escalationPlanHash, escalationTarget, familyOf, fastTierId, listedTasks, loadPolicy, newestPricedId,
-  parseAdvisor, parseEscalateToken, resolveRole, rolesTableErrors, rolesTableRows, classStepOf, drafterFactsTag, parseDrafterFactsTag,
+  parseAdvisor, parseEscalateToken, resolveRole, runAdvisor, rolesTableErrors, rolesTableRows, classStepOf, drafterFactsTag, parseDrafterFactsTag,
 } from "../../scripts/model-policy.mjs";
 import { routingLabel } from "../../scripts/drive-progress.mjs";
 import { sha256Hex } from "../../scripts/plan-assemble.mjs";
@@ -283,11 +283,17 @@ test("describeEscalation says nothing for a token answered under another ceiling
   assert.equal(describeEscalation({ driveRow: row(`escalate=opus:1@${HASH}`), planHash: HASH }), "");
 });
 
-test("parseAdvisor reads the row's advisor= answer", () => {
-  assert.equal(parseAdvisor(row("advisor=opus")), "opus");
-  assert.equal(parseAdvisor(row("advisor=none")), "none");
-  assert.equal(parseAdvisor(row()), null);
-  assert.equal(parseAdvisor(""), null);
+test("an advisor answer is bound to the ceiling family it was answered under; under another, or unbound, it is not an answer", () => {
+  const bound = (alias, ceiling = SONNET) => row(advisorToken({ alias, ceiling }));
+  assert.equal(advisorToken({ alias: "opus", ceiling: SONNET }), "advisor=opus~sonnet");
+  assert.equal(parseAdvisor(bound("opus")), "opus");
+  assert.equal(parseAdvisor(bound("none")), "none");
+  for (const stale of [bound("opus", OPUS), bound("none", OPUS), row("advisor=opus"), row("advisor=opus~"), row(), ""])
+    assert.equal(parseAdvisor(stale), null, stale);
+  assert.deepEqual(runAdvisor(bound("opus"), {}), { advisor: "opus", withheld: null });
+  for (const stale of [bound("opus", OPUS), row("advisor=opus")])
+    assert.deepEqual(runAdvisor(stale, {}), { advisor: null, withheld: { alias: "opus", why: "not approved under this ceiling" } }, stale);
+  assert.deepEqual(runAdvisor(bound("none", OPUS), {}), { advisor: null, withheld: null });
 });
 
 test("advisorFamily: the ceiling's own family above the fast tier, the next one up at the fast tier, none it cannot pair", () => {
@@ -308,6 +314,13 @@ test("advisorUnavailable: the first reason the advisor cannot run here, else nul
     assert.equal(advisorUnavailable({ [name]: "1", DO_NOT_TRACK: "1" }), `provider ${name}`);
   for (const name of ["CLAUDE_CODE_DISABLE_FEATURE_FLAGS", "DISABLE_TELEMETRY", "DO_NOT_TRACK", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC"])
     assert.equal(advisorUnavailable({ [name]: "1" }), `feature flags off (${name})`);
+});
+
+test("advisorUnavailable: a gateway behind a custom ANTHROPIC_BASE_URL cannot be told to be Anthropic-managed", () => {
+  for (const url of ["", "https://api.anthropic.com", "https://api.anthropic.com/"])
+    assert.equal(advisorUnavailable({ ANTHROPIC_BASE_URL: url }), null, url);
+  for (const url of ["https://gateway.example.com", "http://api.anthropic.com", "https://api.anthropic.com/proxy", "https://api.anthropic.com.example.com", "not a url"])
+    assert.equal(advisorUnavailable({ ANTHROPIC_BASE_URL: url }), "custom ANTHROPIC_BASE_URL", url);
 });
 
 test("listedTasks: the tasks a list rule places above the session, with each rule's reason; none under the shipped policy", () => {
@@ -331,6 +344,18 @@ test("a set knob is lifted by an approval only under a list rule", () => {
   const pin = { ceiling: SONNET, driven: true, knob: OPUS, escalation: OPUS_UP, facts: { task: { files: 1 } } };
   assert.deepEqual(shape(role("implementer", pin)), [SONNET, "sonnet", "knob", `model ${SONNET} (pinned, clamped from ${OPUS}, rung 1)`]);
   assert.deepEqual(shape(role("implementer", { ...pin, policy: listed })), [OPUS, "opus", "knob", `model ${OPUS} (pinned, rung 1)`]);
+});
+
+test("the reviewer of a round that ran above the fast tier follows the task's approved model", () => {
+  const listed = { ...policy, qualifiedRules: [{ id: "test-list", kind: "list", reason: "touches a file", evaluation: "test", when: [{ fact: "files", op: ">=", value: 1 }] }] };
+  const facts = { classStep: 1, task: { files: 1 } };
+  const approved = { ceiling: SONNET, driven: true, escalation: OPUS_UP, policy: listed, facts };
+  assert.deepEqual(shape(role("task-reviewer", approved)), [OPUS, "opus", "escalated", `model escalated:${OPUS} (approved escalation)`]);
+  assert.equal(routingLabel(role("task-reviewer", approved).outcome), "approved");
+  assert.deepEqual(shape(role("task-reviewer", { ...approved, knob: OPUS })), [OPUS, "opus", "knob", `model ${OPUS} (pinned, review)`]);
+  assert.equal(role("task-reviewer", { ...approved, facts: { ...facts, classStep: 0 } }).model, SONNET, "a fast-tier round is reviewed on the fast tier");
+  assert.equal(role("task-reviewer", { ...approved, policy }).model, SONNET, "no list rule, no lift");
+  assert.equal(role("task-reviewer", { ...approved, escalation: null }).model, SONNET);
 });
 
 test("roles outside the per-task dispatches ignore an escalation", () => {
