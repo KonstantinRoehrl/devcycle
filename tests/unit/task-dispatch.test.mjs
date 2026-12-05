@@ -707,6 +707,7 @@ test("a reviewer's row, and a re-attempt's, carry the steps fact the implementer
 
 // The implementer's and then the reviewer's dispatch in a driven run, under a plugin copy whose list
 // rule catches every task: the shipped rule set lists none. Each of `failures` is a rejected round before them.
+// A retry asks Claude Code for its version, and the copy holds no CI pin to fall back on, so the run brings its own.
 function listedRound(token, { knobs: set, failures = 0 } = {}) {
   const plugin = spacedPluginCopy();
   const policyPath = join(plugin, "references/model-policy.json");
@@ -721,7 +722,7 @@ function listedRound(token, { knobs: set, failures = 0 } = {}) {
   }
   const run = (args) => {
     const ran = withDriveLock(repo, () => spawnSync(process.execPath, [join(plugin, "scripts/task-dispatch.mjs"), ...args],
-      { cwd: repo, input: "# b\n", encoding: "utf8", env: { ...childEnv(), DEVCYCLE_DRIVE_TOKEN: TOKEN } }));
+      { cwd: repo, input: "# b\n", encoding: "utf8", env: { ...childEnv(), ...claudeAt("2.1.336"), DEVCYCLE_DRIVE_TOKEN: TOKEN } }));
     assert.equal(ran.status, 0, ran.stdout + ran.stderr);
     return JSON.parse(ran.stdout);
   };
