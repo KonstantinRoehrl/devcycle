@@ -148,11 +148,17 @@ see `docs/design/`.
    root-cause report that the fix's design builds on. A fix is never designed for an
    undiagnosed problem.
 4. **Brainstorm** — collaborative design (upstream `superpowers:brainstorming`); ends with a
-   spec you approve. Before you are asked to approve it, an independent reviewer checks the spec's
-   claims about your repo against your code. After the reviewer's last pass, brainstorm saves its
-   Verified list and stamps it with `scripts/spec-claims.mjs write` (spec hash and HEAD) into
-   `.devcycle/spec-claims.md`, so planning's feasibility gate re-verifies only claims whose files
-   changed.
+   spec you approve. When the task rests on facts from outside your repo — a platform limit, a
+   third-party API, security or accessibility practice, model behaviour, or a choice among known
+   techniques — you are offered research first, with the questions it would answer, the kinds of
+   sources it would read and its rough cost. Nothing runs without your yes. If you accept, the spec
+   gets a table of sources, and every citation is checked separately before you are asked to
+   approve; a source that cannot be reached is listed as unchecked.
+   Before you are asked to approve the spec, an independent reviewer checks its
+   claims about your repo against your code. After the reviewer's last pass, and after the citation
+   check if research ran, brainstorm saves the reviewer's Verified list and stamps it with
+   `scripts/spec-claims.mjs write` (spec hash and HEAD) into `.devcycle/spec-claims.md`, so
+   planning's feasibility gate re-verifies only claims whose files changed.
 5. **Planning** — a feasibility check, then an implementation plan that doubles as the
    execution strategy: the work is cut into small, self-contained tasks — each implementable
    from its own brief alone, so every subagent works with a small context — dependencies are

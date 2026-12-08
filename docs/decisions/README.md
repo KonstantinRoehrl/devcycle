@@ -5,6 +5,69 @@ reversal have somewhere to point. Newest first. Each entry: the decision, why, a
 supersedes. Historical documents (the dry-run report, platform notes, the founding spec)
 are evidence of their moment — they get a forward pointer here, never a rewrite.
 
+## 2026-12-06 — the spec-claims stamp follows the citation check (#526)
+
+**Decision:** `commands/cycle.md`'s brainstorm step writes the spec-claims stamp after the reviewer's last pass and, when research ran, after the citation check's last edit to the spec. The ceilings below are the measured sizes; they replace the figures in the two 2026-12-05 #526 entries below, which disagree on `playbooks/executing-waves.md` and `surfaceTotal`, among others.
+
+**Why:** the citation check edits the spec after the reviewer, so a stamp written before it made `scripts/spec-claims.mjs` return `stale-spec` and planning re-verified every claim instead of only what changed. The ordering sentence adds to `commands/cycle.md`'s context size.
+
+**Budgets:**
+
+```text
+budget: context-budget.json commands/cycle.md 113229
+budget: context-budget.json playbooks/executing-waves.md 133876
+budget: context-budget.json playbooks/maintaining-the-repo.md 95964
+budget: context-budget.json playbooks/receiving-review.md 132897
+budget: context-budget.json playbooks/reviewing-code.md 108471
+budget: context-budget.json playbooks/reviewing-the-branch.md 63885
+budget: surface-budget.json surfaceTotal 8228
+```
+
+## 2026-12-05 — the brainstorm entry points at the research rule (#526)
+
+**Decision:** `commands/cycle.md`'s brainstorm entry prints the suitability and offer section of `references/brainstorm-research.md`; `references/delegation.md`, `references/ledger.md` and `references/stage-log.md` point at that owner. Ceilings move to the measured sizes.
+
+**Why:** the rule only runs if the stage that starts brainstorm reads it. A section read keeps the rule in one file, and the whole file is read only after a yes. The context ceiling of `commands/cycle.md` counts that conditional read in full, so it grows by more than the entry itself.
+
+**Budgets:**
+
+```text
+budget: context-budget.json commands/continue.md 91240
+budget: context-budget.json commands/cycle.md 113150
+budget: context-budget.json playbooks/executing-waves.md 133876
+budget: context-budget.json playbooks/learning-from-sessions.md 67857
+budget: context-budget.json playbooks/maintaining-the-repo.md 95964
+budget: context-budget.json playbooks/planning-waves.md 76875
+budget: context-budget.json playbooks/receiving-review.md 132897
+budget: context-budget.json playbooks/reviewing-code.md 108471
+budget: context-budget.json playbooks/reviewing-the-branch.md 63885
+budget: context-budget.json playbooks/scoping-the-request.md 39787
+budget: context-budget.json playbooks/sweeping-mechanical-changes.md 92607
+budget: context-budget.json playbooks/triaging-issues.md 27217
+budget: context-budget.json playbooks/verifying-on-device.md 69143
+budget: context-budget.json references/delegation.md 13910
+budget: surface-budget.json surfaceTotal 8228
+```
+
+## 2026-12-05 — brainstorm proposes source-backed research and asks first (#526)
+
+**Decision:** `references/brainstorm-research.md` owns it. On a task whose design rests on outside facts, brainstorm proposes research before it lays out approaches and runs it only on a yes. `devcycle:researcher` gathers the sources and `devcycle:citation-checker` re-fetches every citation before the spec is approved.
+
+**Why:** propose-and-ask is the trigger, so an unsuitable or declined task costs no dispatch and no fetch, and an accepted one has a cost the user saw. The agents use Claude's own web tools under the user's permission rules, instead of a wider host list for a fetch script that could not foresee a target repo's stack docs and would bypass those rules. Both agents read untrusted pages, so their tool list holds no shell, no file writes and only read-only documentation MCP servers.
+
+**Budgets:**
+
+```text
+budget: context-budget.json playbooks/executing-waves.md 133541
+budget: context-budget.json playbooks/maintaining-the-repo.md 95837
+budget: context-budget.json playbooks/receiving-review.md 132770
+budget: context-budget.json playbooks/reviewing-code.md 108344
+budget: context-budget.json playbooks/reviewing-the-branch.md 63680
+budget: context-budget.json playbooks/taking-the-fast-path.md 57102
+budget: context-budget.json references/model-routing.md 10546
+budget: surface-budget.json surfaceTotal 8222
+```
+
 ## 2026-12-05 — the routing reference says when a task reviewer goes above the session (#533)
 
 **Decision:** `references/model-routing.md` § Model tiers spells out what a current approval does to a task reviewer and to a set `taskReviewerModel`. The ceilings that grow to fit it, and those this branch had left above the measured size, are set to the measured figures; they replace the figures in the entries below.
