@@ -5,6 +5,24 @@ reversal have somewhere to point. Newest first. Each entry: the decision, why, a
 supersedes. Historical documents (the dry-run report, platform notes, the founding spec)
 are evidence of their moment — they get a forward pointer here, never a rewrite.
 
+## 2026-12-06 — the spec-claims stamp follows the citation check (#526)
+
+**Decision:** `commands/cycle.md`'s brainstorm step writes the spec-claims stamp after the reviewer's last pass and, when research ran, after the citation check's last edit to the spec. The ceilings below are the measured sizes; they replace the figures in the two 2026-12-05 #526 entries below, which disagree on `playbooks/executing-waves.md` and `surfaceTotal`, among others.
+
+**Why:** the citation check edits the spec after the reviewer, so a stamp written before it made `scripts/spec-claims.mjs` return `stale-spec` and planning re-verified every claim instead of only what changed. The ordering sentence adds to `commands/cycle.md`'s context size.
+
+**Budgets:**
+
+```text
+budget: context-budget.json commands/cycle.md 113240
+budget: context-budget.json playbooks/executing-waves.md 133876
+budget: context-budget.json playbooks/maintaining-the-repo.md 95964
+budget: context-budget.json playbooks/receiving-review.md 132897
+budget: context-budget.json playbooks/reviewing-code.md 108471
+budget: context-budget.json playbooks/reviewing-the-branch.md 63885
+budget: surface-budget.json surfaceTotal 8228
+```
+
 ## 2026-12-05 — the brainstorm entry points at the research rule (#526)
 
 **Decision:** `commands/cycle.md`'s brainstorm entry prints the suitability and offer section of `references/brainstorm-research.md`; `references/delegation.md`, `references/ledger.md` and `references/stage-log.md` point at that owner. Ceilings move to the measured sizes.

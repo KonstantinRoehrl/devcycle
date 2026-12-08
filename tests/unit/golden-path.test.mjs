@@ -2495,6 +2495,17 @@ test("cycle.md's brainstorm step sends outside facts through the research rule's
     assert.ok(ledger.includes(`\`${event}\``), `ledger.md's event row must name ${event}`);
 });
 
+// #526: the citation check edits the spec, so the spec-claims stamp must follow it or planning sees stale-spec.
+test("cycle.md's brainstorm step stamps the spec-claims hash after the citation check", () => {
+  const text = read("commands/cycle.md");
+  const step = text.slice(text.indexOf("4. **brainstorm**"), text.indexOf("5. **planning**"));
+  const stamp = step.indexOf('spec-claims.mjs" write');
+  assert.ok(stamp >= 0, "step 4 must write the spec-claims stamp");
+  const ordering = step.slice(step.lastIndexOf("After", stamp), stamp);
+  assert.match(ordering, /citation\s+check/, "the sentence that orders the stamp must name the citation check");
+  assert.match(ordering, /brainstorm-research\.md/, "the ordering must point at the owner of the citation check");
+});
+
 test("the browser guard is named by DESIGN.md's blueprint and the hub's inventory", () => {
   assert.match(read(DESIGN_DOC), /^├── hooks\//m, "DESIGN.md §3's tree must list hooks/");
   assert.match(
