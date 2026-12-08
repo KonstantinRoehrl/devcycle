@@ -136,11 +136,11 @@ test("renderReport: the depth disclosure and the bins appendix say the bins are 
   assert.doesNotMatch(report, /^#+ .*context.depth bands/im);
 });
 
-test("impactScores: research-offer and citation-check are neutral markers, never impact rows", () => {
+test("impactScores: research-verdict is a neutral marker, never an impact row", () => {
   const record = {
     events: [
-      { kind: "event", event: "research-offer", stage: "brainstorm", offerVerdict: "declined", culprit: null, ts: "2026-12-05T07:00:00Z" },
-      { kind: "event", event: "citation-check", stage: "brainstorm", result: "fail", culprit: null, ts: "2026-12-05T07:05:00Z" },
+      { kind: "event", event: "research-verdict", stage: "brainstorm", researchVerdict: "dispatched", signals: "prior-art", culprit: null, ts: "2026-12-08T07:00:00Z" },
+      { kind: "event", event: "research-verdict", stage: "brainstorm", researchVerdict: "stopped", culprit: null, ts: "2026-12-08T07:05:00Z" },
     ],
     stages: [],
   };

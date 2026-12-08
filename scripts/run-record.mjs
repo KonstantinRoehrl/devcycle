@@ -260,8 +260,7 @@ function main() {
     "steps", "peakDepth", "window", "toolResultChars", "warned", "refused",
     "inputTokens", "cacheWriteTokens", "cacheReadTokens", "outputTokens", "turns", "continuationOf",
     "specBytes", "planBytes", "tasks", "waves", "drafters", "sourcePrints",
-    "verified", "suspected", "cleared", "depth", "restartDepth", "maxFiles",
-    "confirmed", "contradicted", "notFound", "unconfirmable"]);
+    "verified", "suspected", "cleared", "depth", "restartDepth", "maxFiles"]);
   const floatFields = new Set(["cost", "usd", "fenceShare", "nonTestFenceShare", "subagentUsd",
     "estUsd", "coordinatorDepthPct", "carried", "resetCost", "closeOutUSD", "startUpUSD", "costBeforeFirstEdit"]);
   const boolFields = new Set(["background", "fork", "windowAssumed", "isAborted", "explicitModel",

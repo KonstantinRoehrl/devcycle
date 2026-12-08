@@ -1267,27 +1267,25 @@ test("drive and agent-trace rows accept the optional end-rule fields", () => {
   assert.equal(validate({ ...trace, costBeforeFirstEdit: -1 }, traceSub).length, 1);
 });
 
-test("append: research-offer carries the offer verdict and the matched signal ids", () => {
+test("append: research-verdict carries the verdict and the matched signal ids", () => {
   const runs = makeTempDir("runs-");
-  const runId = newRun(runs, "/tmp/demo-research-offer");
-  const ev = (...extra) => run(["append", "--run", runId, "--repo", "/tmp/demo-research-offer", "--kind", "event", "--stage", "brainstorm", "--event", "research-offer", ...extra], runs);
-  assert.strictEqual(ev("--offerVerdict", "accepted", "--signals", "platform-behaviour,llm-behaviour").status, 0);
-  const line = lastLine("/tmp/demo-research-offer", runId);
-  assert.strictEqual(line.offerVerdict, "accepted");
-  assert.strictEqual(line.signals, "platform-behaviour,llm-behaviour");
-  assert.strictEqual(ev("--offerVerdict", "unsuitable").status, 0);
-  assert.notStrictEqual(ev("--offerVerdict", "skipped").status, 0);
-  assert.notStrictEqual(ev("--offerVerdict", "declined", "--signals", "Platform Behaviour").status, 0);
+  const runId = newRun(runs, "/tmp/demo-research-verdict");
+  const ev = (...extra) => run(["append", "--run", runId, "--repo", "/tmp/demo-research-verdict", "--kind", "event", "--stage", "brainstorm", "--event", ...extra], runs);
+  const ok = ev("research-verdict", "--researchVerdict", "dispatched", "--signals", "prior-art,outside-fact");
+  assert.strictEqual(ok.status, 0, ok.stderr);
+  const line = lastLine("/tmp/demo-research-verdict", runId);
+  assert.strictEqual(line.researchVerdict, "dispatched");
+  assert.strictEqual(line.signals, "prior-art,outside-fact");
+  assert.strictEqual(ev("research-verdict", "--researchVerdict", "skipped").status, 0);
+  assert.strictEqual(ev("research-verdict", "--researchVerdict", "stopped", "--signals", "user-request").status, 0);
+  assert.notStrictEqual(ev("research-verdict", "--researchVerdict", "accepted").status, 0);
+  assert.notStrictEqual(ev("research-verdict", "--researchVerdict", "skipped", "--signals", "Prior Art").status, 0);
 });
 
-test("append: citation-check carries a pass|fail result and an integer count per verdict", () => {
+test("append: the retired research-offer and citation-check events are rejected", () => {
   const runs = makeTempDir("runs-");
-  const runId = newRun(runs, "/tmp/demo-citation-check");
-  const ev = (...extra) => run(["append", "--run", runId, "--repo", "/tmp/demo-citation-check", "--kind", "event", "--stage", "brainstorm", "--event", "citation-check", ...extra], runs);
-  const ok = ev("--result", "fail", "--confirmed", "3", "--contradicted", "1", "--notFound", "0", "--unconfirmable", "2");
-  assert.strictEqual(ok.status, 0, ok.stderr);
-  const line = lastLine("/tmp/demo-citation-check", runId);
-  assert.deepStrictEqual([line.confirmed, line.contradicted, line.notFound, line.unconfirmable], [3, 1, 0, 2]);
-  assert.notStrictEqual(ev("--result", "fail", "--contradicted", "-1").status, 0);
-  assert.notStrictEqual(ev("--result", "fail", "--notFound", "some").status, 0);
+  const runId = newRun(runs, "/tmp/demo-research-retired");
+  const ev = (...extra) => run(["append", "--run", runId, "--repo", "/tmp/demo-research-retired", "--kind", "event", "--stage", "brainstorm", "--event", ...extra], runs);
+  assert.notStrictEqual(ev("research-offer", "--researchVerdict", "skipped").status, 0);
+  assert.notStrictEqual(ev("citation-check", "--result", "pass").status, 0);
 });

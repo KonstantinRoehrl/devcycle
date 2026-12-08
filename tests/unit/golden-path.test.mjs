@@ -2480,33 +2480,27 @@ test("cycle.md's brainstorm step dispatches the spec-claims reviewer at the sess
     "the reviewer's Verified line must be the shape spec-claims.mjs parseVerified reads");
 });
 
-// #526: brainstorm's outside facts go through research the user accepted, owned by one reference.
+// #526, #550: brainstorm's outside facts go through its one research dispatch, owned by one reference.
 test("cycle.md's brainstorm step sends outside facts through the research rule's owner", () => {
   const text = read("commands/cycle.md");
   const step = text.slice(text.indexOf("4. **brainstorm**"), text.indexOf("5. **planning**"));
-  assert.match(step, /read-section\.mjs"\s+references\/brainstorm-research\.md\s+suitability-and-the-offer/,
-    "step 4 must print the suitability and offer rule from its owner");
+  assert.match(step, /read-section\.mjs"\s+references\/brainstorm-research\.md\s+when-research-runs/,
+    "step 4 must print the when-research-runs rule from its owner");
   assert.ok(step.indexOf("brainstorm-research.md") < step.indexOf("authored-claims-check.mjs"),
     "the research rule comes before the spec checks");
   const research = read("references/delegation.md").split("\n## Research dispatches\n")[1].split("\n## ")[0];
   assert.match(research, /references\/brainstorm-research\.md/, "research dispatches must name the external-research owner");
   const ledger = read("references/ledger.md");
-  for (const event of ["research-offer", "citation-check"])
+  for (const event of ["research-verdict"])
     assert.ok(ledger.includes(`\`${event}\``), `ledger.md's event row must name ${event}`);
 });
 
-// #526: the citation check edits the spec, so the spec-claims stamp must follow it or planning sees stale-spec.
-test("cycle.md's brainstorm step stamps the spec-claims hash after the citation check", () => {
+// #550: the citation check is gone, so the spec-claims stamp no longer waits on it.
+test("cycle.md's brainstorm step names no citation check", () => {
   const text = read("commands/cycle.md");
   const step = text.slice(text.indexOf("4. **brainstorm**"), text.indexOf("5. **planning**"));
-  const stamp = step.indexOf('spec-claims.mjs" write');
-  assert.ok(stamp >= 0, "step 4 must write the spec-claims stamp");
-  const ordering = step.slice(step.lastIndexOf("After", stamp), stamp);
-  assert.match(
-    ordering,
-    /\bafter\s+`references\/brainstorm-research\.md`\s+§\s+The\s+citation\s+check\b/i,
-    "the sentence that orders the stamp must put it after the citation check, pointing at that check's owner"
-  );
+  assert.doesNotMatch(step, /citation check/i, "step 4 must not order anything after the removed citation check");
+  assert.doesNotMatch(step, /research the user accepted/, "research no longer waits for the user's yes");
 });
 
 test("the browser guard is named by DESIGN.md's blueprint and the hub's inventory", () => {
