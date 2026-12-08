@@ -5,6 +5,14 @@ reversal have somewhere to point. Newest first. Each entry: the decision, why, a
 supersedes. Historical documents (the dry-run report, platform notes, the founding spec)
 are evidence of their moment — they get a forward pointer here, never a rewrite.
 
+## 2026-12-08 — brainstorm researches prior art after its own approaches, without asking (#550)
+
+**Decision:** `references/brainstorm-research.md` is rewritten as the one owner. Research runs without asking when a `prior-art`, `outside-fact` or `user-request` signal matches; brainstorm says so in one line and the user can stop it. It runs only after brainstorm has written and logged its own approaches (`own-approaches`). One blind `devcycle:researcher` surveys how others solved the problem across docs, papers, repositories, forums and blogs, compares the approaches and recommends none; brainstorm revisits its own approaches with reasons and makes the recommendation. `devcycle:citation-checker` is removed, and the `research-offer` and `citation-check` events give way to one `research-verdict` event. No budget ceiling moves: every measured size stays inside check 15's tolerance below its ceiling, so validate reports none.
+
+**Why:** the user's requirement that research adds to brainstorming and never substitutes for it. Retrieval before ideation narrows it: the design spec's sources S3 and S7 put ideas before retrieval, and S4 and S8 show retrieved or early material narrowing what LLMs generate. #551 was never released, so no run record holds the old event names.
+
+**Supersedes:** the 2026-12-05 "brainstorm proposes source-backed research and asks first" entry's offer and citation check, and the 2026-12-06 entry's ordering of the spec-claims stamp after the citation check.
+
 ## 2026-12-06 — the spec-claims stamp follows the citation check (#526)
 
 **Decision:** `commands/cycle.md`'s brainstorm step writes the spec-claims stamp after the reviewer's last pass and, when research ran, after the citation check's last edit to the spec. The ceilings below are the measured sizes; they replace the figures in the two 2026-12-05 #526 entries below, which disagree on `playbooks/executing-waves.md` and `surfaceTotal`, among others.

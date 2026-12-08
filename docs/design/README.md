@@ -126,8 +126,7 @@ devcycle/                (public GitHub repo)
 │   ├── history-inspector.md      # read-only git-history lens for /devcycle:maintain; bounded traversal
 │   ├── spec-reviewer.md          # read-only spec-claims check against live code, before brainstorm's approval question
 │   ├── plan-drafter.md           # drafts plan tasks from planning's context pack; writes only its own draft files
-│   ├── researcher.md             # brainstorm's accepted research, from fetched sources; no shell, no file writes
-│   ├── citation-checker.md       # re-fetches a brainstorm spec's outside citations before approval; no shell, no file writes
+│   ├── researcher.md             # surveys prior solutions and fact questions for brainstorm, from fetched sources; no shell, no file writes
 │   └── on-device-driver.md       # drives claude-in-chrome for the on-device stage, choosing the
 │                                 # browser on this computer; the only origin the browser guard below permits
 ├── hooks/                        # L4 — the hooks that ship (docs/decisions/README.md, 2026-08-20, 2026-09-02, 2026-09-05, 2026-10-07, 2026-10-30)
@@ -391,8 +390,7 @@ gated by `userConfig.crossModelReview`.
   `devcycle:<name>`, so a playbook name is never a user-typed string.
 - Agents: `devcycle:implementer`, `devcycle:task-reviewer`,
   `devcycle:red-team-reviewer`, `devcycle:on-device-driver`, `devcycle:history-inspector`,
-  `devcycle:spec-reviewer`, `devcycle:plan-drafter`, `devcycle:researcher`,
-  `devcycle:citation-checker`. The plugin id is not decoration:
+  `devcycle:spec-reviewer`, `devcycle:plan-drafter`, `devcycle:researcher`. The plugin id is not decoration:
   the harness passes `<plugin>:<name>` as a subagent's `agent_type`, which is the spelling the
   browser guard's allowlist must carry (`docs/platform-notes.md` § (e)).
 - Hooks: seven settings hooks and one hooks module — three guards, `block-main-thread-browser`, `block-destructive-git` and `stop-guard`, named for

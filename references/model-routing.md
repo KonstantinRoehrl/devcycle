@@ -130,9 +130,8 @@ row of `references/platform-sources.md` § Facts), `effort` and `outcome`.
 | `drafter` | planning subagent | fast tier; session tier on a code-pinned task, a new abstraction, too many files or cross-package scope (an unproven default) | none |
 | `repair` | planning subagent | the tier of the drafter it repairs | none |
 
-Brainstorm's `devcycle:researcher` and `devcycle:citation-checker` have no role row, because each runs
-at the session tier as `references/brainstorm-research.md` says, an exception to § Model tiers' rule
-for research dispatches.
+Brainstorm's `devcycle:researcher` has no role row, because it runs at the session tier as
+`references/brainstorm-research.md` says, an exception to § Model tiers' rule for research dispatches.
 
 Planning names the model of every dispatch it makes (`--role research|spike|drafter|repair|checker`,
 with the drafter's facts `codePinned`, `newAbstraction`, `maxFiles` and `crossPackage`): a fast-tier
