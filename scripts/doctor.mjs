@@ -2221,8 +2221,8 @@ export function journalEvents(record) {
 }
 
 // Markers that a gate, review or check ran, or which review engine ran: none is friction, whatever
-// its result. A stop request between driven sessions and a research offer's verdict are markers too.
-const NEUTRAL_EVENTS = new Set(["gate-ran", "spec-review", "review-depth", "stop-request", "research-offer", "citation-check"]);
+// its result. A stop request between driven sessions and a brainstorm's research verdict are markers too.
+const NEUTRAL_EVENTS = new Set(["gate-ran", "spec-review", "review-depth", "stop-request", "research-verdict"]);
 
 export function impactScores(record, costByStage) {
   const all = journalEvents(record);
