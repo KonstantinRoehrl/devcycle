@@ -2502,8 +2502,11 @@ test("cycle.md's brainstorm step stamps the spec-claims hash after the citation 
   const stamp = step.indexOf('spec-claims.mjs" write');
   assert.ok(stamp >= 0, "step 4 must write the spec-claims stamp");
   const ordering = step.slice(step.lastIndexOf("After", stamp), stamp);
-  assert.match(ordering, /citation\s+check/, "the sentence that orders the stamp must name the citation check");
-  assert.match(ordering, /brainstorm-research\.md/, "the ordering must point at the owner of the citation check");
+  assert.match(
+    ordering,
+    /\bafter\s+`references\/brainstorm-research\.md`\s+§\s+The\s+citation\s+check\b/i,
+    "the sentence that orders the stamp must put it after the citation check, pointing at that check's owner"
+  );
 });
 
 test("the browser guard is named by DESIGN.md's blueprint and the hub's inventory", () => {

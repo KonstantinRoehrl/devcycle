@@ -14,7 +14,7 @@ are evidence of their moment — they get a forward pointer here, never a rewrit
 **Budgets:**
 
 ```text
-budget: context-budget.json commands/cycle.md 113240
+budget: context-budget.json commands/cycle.md 113229
 budget: context-budget.json playbooks/executing-waves.md 133876
 budget: context-budget.json playbooks/maintaining-the-repo.md 95964
 budget: context-budget.json playbooks/receiving-review.md 132897
