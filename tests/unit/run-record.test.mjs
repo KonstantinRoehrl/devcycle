@@ -1286,6 +1286,6 @@ test("append: the retired research-offer and citation-check events are rejected"
   const runs = makeTempDir("runs-");
   const runId = newRun(runs, "/tmp/demo-research-retired");
   const ev = (...extra) => run(["append", "--run", runId, "--repo", "/tmp/demo-research-retired", "--kind", "event", "--stage", "brainstorm", "--event", ...extra], runs);
-  assert.notStrictEqual(ev("research-offer", "--offerVerdict", "accepted").status, 0);
-  assert.notStrictEqual(ev("citation-check", "--result", "pass", "--confirmed", "1").status, 0);
+  assert.notStrictEqual(ev("research-offer", "--researchVerdict", "skipped").status, 0);
+  assert.notStrictEqual(ev("citation-check", "--result", "pass").status, 0);
 });

@@ -65,6 +65,11 @@ test("research runs without asking: signal ids, skip classes, one-line notice, s
   assert.match(s, /Mechanical changes/);
   assert.match(s, /--event research-verdict --researchVerdict <dispatched\|skipped\|stopped>/);
   assert.match(s, /`research-verdict`/);
+  assert.match(s, /except through § The research dispatch/);
+  assert.match(s, /A link the user supplies may be read/);
+  assert.match(s, /after the agent returned changes nothing/);
+  assert.match(s, /a later request is still honoured/);
+  assert.match(s, /spec cites nothing from that dispatch/);
 });
 
 test("own approaches come first: at least two, one off the obvious, logged before the dispatch", () => {
@@ -73,6 +78,7 @@ test("own approaches come first: at least two, one off the obvious, logged befor
   assert.match(s, /departs from the obvious/);
   assert.match(s, /`own-approaches`/);
   assert.match(s, /before the research dispatch/);
+  assert.match(s, /question batches/);
 });
 
 test("the dispatch is one blind, session-tier researcher over five source kinds, comparing without a pick", () => {
@@ -86,6 +92,8 @@ test("the dispatch is one blind, session-tier researcher over five source kinds,
   assert.match(s, /at least two approaches/);
   assert.match(s, /recommend none/);
   assert.match(s, /verbatim quote/);
+  assert.match(s, /repository or forum source/);
+  assert.match(s, /for each source, its URL, kind, date read, how far it transfers/);
 });
 
 test("the revisit adds to brainstorm and never narrows it", () => {
@@ -93,6 +101,8 @@ test("the revisit adds to brainstorm and never narrows it", () => {
   assert.match(s, /with a reason/);
   assert.match(s, /no prior art stays valid/);
   assert.match(s, /never the candidate list/);
+  assert.match(s, /not ranked lower/);
+  assert.match(s, /puts that choice or section to the user again before the approval question/);
 });
 
 test("the spec's record shows each approach's origin and what research changed or confirmed", () => {

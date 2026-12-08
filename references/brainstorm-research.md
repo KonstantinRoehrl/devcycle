@@ -36,13 +36,17 @@ research unless a signal matches.
   this session's model; say stop to skip it."
 - **No research:** say why in one sentence, before the first question batch.
 - **A late request** for research after a skip is honoured any time before the approval question,
-  once per cycle. Own approaches not yet logged are written and logged first (§ Own approaches first).
-- **A stop** before the dispatch, or one that interrupts it, ends research for the cycle; the spec
-  cites nothing from an interrupted dispatch. A stop after the agent returned changes nothing.
+  once per cycle; its results go through § The revisit. Own approaches not yet logged are written and
+  logged first (§ Own approaches first).
+- **A stop** before the dispatch is a skip, and a later request is still honoured. A stop that
+  interrupts the dispatch appends `stopped`, and the spec cites nothing from that dispatch. A stop
+  after the agent returned changes nothing: no row is appended and the spec keeps its sources.
 
-After a skip or a stop, the spec cites no outside source, except a link the user supplied.
+Unless a request dispatches, a skip or an interrupted dispatch leaves the spec with no outside
+source, except a link the user supplied.
 
-**Record the verdict.** When it settles, and again on a later stop or request, log the stage-log key
+**Record the verdict.** When it settles, and again when a request or a stop before or during the
+dispatch changes it, log the stage-log key
 `research-verdict` with the verdict and the signal ids in `--data` (`references/stage-log.md` owns
 the logging rule). When a run record exists, also run this, leaving `--signals` off when no signal
 matched:
@@ -60,6 +64,8 @@ When research runs, read `${CLAUDE_PLUGIN_ROOT}/references/brainstorm-research.m
 Before any research result is read, brainstorm writes its own candidate approaches — at least two,
 and at least one that departs from the obvious — to `.devcycle/research/own-approaches.md`, and
 logs the stage-log key `own-approaches` with `--ref` set to that path, before the research dispatch.
+It writes them once its question batches have settled what the user wants, right after recon when it
+asks none, so they and the blind brief rest on the answers.
 
 ## The research dispatch
 
@@ -94,8 +100,8 @@ unanswered, and the stage carries on.
 - at least two approaches where two exist, including a repository or forum source where one exists;
   for each, what it is, who uses it (a link), what worked, what failed and how well it fits this
   repo. Compare, recommend none: the approaches come back unranked;
-- for each source, its URL, kind, date read and a short verbatim quote per claim taken from it; for
-  a `paper`, its publication status (preprint or peer-reviewed) and how far it transfers;
+- for each source, its URL, kind, date read, how far it transfers and a short verbatim quote per
+  claim taken from it; for a `paper`, also its publication status (preprint or peer-reviewed);
 - answers to the fact questions, with any local evidence in the repo that bears on them;
 - the questions left open, and each kind that yielded nothing, with why.
 
@@ -118,12 +124,16 @@ the candidate list: the approaches message draws on the own approaches and this 
 and brainstorm makes the recommendation. Failure modes the survey reports are mapped onto the
 approaches still standing.
 
+A late request's results go through this revisit too. When they change an approach already chosen
+or a section already approved, brainstorm puts that choice or section to the user again before the
+approval question.
+
 When research ran, the design doc is always written, on upstream's short-design path too.
 
 ## Conflicts
 
 - **Local evidence against a published source** — the user's run records or repo measurements on one
-  side: ask the user each time, at the revisit, before the approaches message. Neither side outranks
+  side: ask the user each time, at the revisit. Neither side outranks
   the other by default.
 - **Two published sources:** write the conflict down, weighing them by § The research dispatch's
   rules, and ask the user only when the answer would change a decision.
