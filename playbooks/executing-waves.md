@@ -178,8 +178,16 @@ what comes next, `depthBand` is this session's band and `depthReset` the reset r
    round 3, `needs-user`. `busy`: another call holds the gate; call again once it returns.
    `proof-unrunnable`: the proof could not run (its `reason` says why); the commit is undone,
    unless the ledger already records it, and no round is spent → the user decides (driven: a
-   `needs-user` stop). Calling again after `busy` or `proof-unrunnable`, or for a review loop the
-   user decided, runs `task-commit.mjs` alone with the same flags.
+   `needs-user` stop). A red is rerun once before anything is recorded. `gate-environmental`: the gate
+   was red on the task commit and on its parent, the commit is undone, the accept stands and no round
+   is spent → the user decides (driven: a `needs-user` stop) among three answers, each logged as a
+   `user-decision` line naming `task-<n>-review` before its call: **fix the environment** →
+   `task-commit.mjs` alone with the same flags; **narrow the gate** → the decision line's outcome ends
+   with `task-<n>-review narrow gate: <cmd>` (`narrowDecision`, `scripts/review-loop.mjs`), then the
+   same flags plus `--narrow-test-cmd "<cmd>"`; **the red is the task's own** → the same flags plus
+   `--book-held`, whose `gate-fail` or `needs-user` is handled as any red gate's. What each line writes
+   is `references/ledger.md` § Task scripts'. Calling again after `busy` or `proof-unrunnable`, or for a
+   review loop the user decided, runs `task-commit.mjs` alone with the same flags.
 7. **Branch re-check, then commit.** The same call re-runs
    `git rev-parse --abbrev-ref HEAD` against the recorded `branch:` line immediately before
    committing — `branch-mismatch` stops the run rather than committing or undoing on the wrong

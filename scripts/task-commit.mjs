@@ -21,10 +21,12 @@ import { eachRecord } from "./jsonl.mjs";
 import { gitToplevel, recordPath, validateCulprit } from "./run-record.mjs";
 import { isMain } from "./is-main.mjs";
 import { INTEGRATION_BRANCHES, defaultBranches } from "./branch-names.mjs";
-import { ROUND_CAP, exhaustReviewLoop, pendingReviewLoop, reviewLoopId } from "./review-loop.mjs";
 import {
-  ENVIRONMENTAL_MARK, GATE_RED_OPENING, UsageError, appendLedgerLine, appendRunRecordOnce, checkIds, isNoVerdict, latestKeyed,
-  ledgerKey, nextRetry, runTaskScript, taskEntries, taskFlags, workTreeRoot,
+  ROUND_CAP, exhaustReviewLoop, narrowCommandProblem, narrowDecision, narrowingDecided, pendingReviewLoop, reviewLoopId,
+} from "./review-loop.mjs";
+import {
+  GATE_EVENT, GATE_RED_OPENING, GATE_RETRIED_OUTCOME, UsageError, appendLedgerLine, appendRunRecordOnce, checkIds, gateHeldOutcome,
+  gateNarrowedOutcome, heldStatus, isNoVerdict, latestKeyed, ledgerKey, nextRetry, runTaskScript, taskEntries, taskFlags, workTreeRoot,
 } from "./task-ledger.mjs";
 
 const TRAILER_KEY = "Devcycle-Task";
@@ -36,7 +38,7 @@ const DEFERRED_OUTCOME = "deferred (concurrent sibling edits)";
 const PROOF_LOCK_WAIT_MS = 2000;
 const FLAGS = {
   "--run": "value", "--task": "value", "--plan": "value", "--test-cmd": "value", "--subject": "value",
-  "--culprit": "value", "--trailers": "value", "--ledger": "value",
+  "--culprit": "value", "--trailers": "value", "--ledger": "value", "--narrow-test-cmd": "value", "--book-held": "none",
 };
 const REQUIRED = ["--run", "--task", "--plan", "--test-cmd", "--subject"];
 
@@ -59,12 +61,17 @@ export function commitArgs(argv) {
     culprit: optionalFlag(flags, "--culprit", "a culprit slug") ?? "gate-caught-regression",
     trailers: (optionalFlag(flags, "--trailers", "trailer lines") ?? "").split("\n").map((l) => l.trim()).filter(Boolean),
     ledger: optionalFlag(flags, "--ledger"),
+    narrowTestCmd: optionalFlag(flags, "--narrow-test-cmd", "a narrowed gate command"),
+    bookHeld: flags["--book-held"] === true,
   };
   checkIds(args);
   if (/[\r\n]/.test(args.subject)) throw new UsageError("--subject must be a single line");
   for (const t of args.trailers)
     if (!TRAILER_LINE.test(t) || t.toLowerCase().startsWith(`${TRAILER_KEY.toLowerCase()}:`))
       throw new UsageError(`--trailers line "${t}" is not a "Key: value" trailer other than ${TRAILER_KEY}`);
+  if (args.bookHeld && args.narrowTestCmd !== undefined) throw new UsageError("--narrow-test-cmd and --book-held cannot be given together");
+  const narrowProblem = args.narrowTestCmd === undefined ? null : narrowCommandProblem(args.narrowTestCmd);
+  if (narrowProblem) throw new UsageError(`--narrow-test-cmd ${narrowProblem}`);
   const culpritErrors = validateCulprit(args.culprit);
   if (culpritErrors.length) throw new UsageError(culpritErrors.join("; "));
   return args;
@@ -121,6 +128,9 @@ function findTaskCommit(cwd, range, value, files) {
 const currentBranch = (root) => gitOut(root, ["rev-parse", "--abbrev-ref", "HEAD"]).trim();
 
 const gateCapture = (task) => `.devcycle/evidence/${task}-gate.txt`;
+const PARENT_PREFIX = "# devcycle-proof-parent:";
+const PARENT_CMD_PREFIX = "# devcycle-proof-parent-cmd:";
+const NARROWED_PREFIX = "# devcycle-proof-narrowed:";
 
 function provenAlready(root, task, sha) {
   try {
@@ -234,22 +244,41 @@ function namesMissingPath(ctx, sha, parent) {
   const own = [...tree(sha), ...[...ctx.files].flatMap(withDirectories)];
   const base = tree(parent);
   const holds = (paths, name) => (/[*?]/.test(name) ? paths.some((p) => posix.matchesGlob(p, name)) : paths.includes(name));
-  return gatePaths(ctx.testCmd).some((name) => holds(own, name) && !holds(base, name));
+  return gatePaths(ctx.proofCmd).some((name) => holds(own, name) && !holds(base, name));
 }
 
 // Whether a red gate is environmental, not the task's own: the parent lacks nothing the task has
 // that the command names, and is red without the task's change too. A run that could not happen
-// says nothing.
+// says nothing. `parentRun` is the parent's run, null when none happened.
 function environmentalRed(ctx, sha, parent) {
-  if (parent === "none" || namesMissingPath(ctx, sha, parent)) return false;
-  const { run, unrunnable } = proveCommit(ctx.root, parent, ctx.testCmd);
-  return run.status !== 0 && !unrunnable;
+  if (parent === "none" || namesMissingPath(ctx, sha, parent)) return { environmental: false, parentRun: null };
+  const { run, unrunnable } = proveCommit(ctx.root, parent, ctx.proofCmd);
+  return { environmental: run.status !== 0 && !unrunnable, parentRun: run };
 }
 
-function recordGate(ctx, status, evidenceRef, round, environmental) {
+// The parent's run, labelled as such and written after the proof line, with no `# exit` line of its
+// own: the line before the proof line stays the task commit's own exit, so a held capture proves nothing.
+const parentFooter = (parent, run) => [
+  `${PARENT_PREFIX} parent=${parent} exit ${run.status}`,
+  `${PARENT_CMD_PREFIX} ${run.cmd}`,
+  ...run.output.replace(/\n$/, "").split("\n"),
+];
+
+const latestRound = (ledgerPath, task) => latestKeyed(ledgerPath, task, "review-round")?.round ?? 0;
+
+// A gate line is no verdict on the round, so the accept stands past it.
+function recordGateNote(ctx, outcome, evidenceRef) {
+  const { ledgerPath, task } = ctx;
+  const round = latestRound(ledgerPath, task);
+  const retry = nextRetry(ledgerPath, task, GATE_EVENT);
+  const line = appendLedgerLine(ledgerPath, { task, event: GATE_EVENT, outcome, ref: evidenceRef, round, retry });
+  return line.appended ? [ledgerKey({ task, event: GATE_EVENT, round, retry })] : [];
+}
+
+function recordGate(ctx, status, evidenceRef, round) {
   const { ledgerPath, task } = ctx;
   const retry = nextRetry(ledgerPath, task, "review-verdict");
-  const outcome = `${GATE_RED_OPENING} exit ${status}${environmental ? `, ${ENVIRONMENTAL_MARK}` : ""})`;
+  const outcome = `${GATE_RED_OPENING} exit ${status})`;
   const line = appendLedgerLine(ledgerPath, { task, event: "review-verdict", outcome, ref: evidenceRef, round, retry });
   return [...(line.appended ? [ledgerKey({ task, event: "review-verdict", round, retry })] : []), ...reconcileGateRows(ctx)];
 }
@@ -279,16 +308,29 @@ function recordCommit(ctx, sha) {
   return [...appended, ...reconcileGateRows(ctx)];
 }
 
-// The gate: `sha` proven in its own worktree, the capture naming the tree it ran against. Green records
-// the commit; red undoes it and rejects the accepted round, unless the branch has moved past it or the
-// ledger already records it, whose `committed` line would then name a sha the branch no longer has. An
-// undo resets the checked-out branch's index, so with another branch checked out a red stops at
-// `branch-mismatch` and the commit stays.
+// The gate: `sha` proven in its own worktree, the capture naming the tree it ran against. A red runs once
+// more. Green records the commit; red twice undoes it and, unless the parent is red too, rejects the
+// accepted round — or stops when the branch has moved past the commit or the ledger already records it,
+// whose `committed` line would then name a sha the branch no longer has. An undo resets the checked-out
+// branch's index, so with another branch checked out a red stops at `branch-mismatch` and the commit stays.
 function proveAndRecord(ctx, sha, action, result) {
   const { root, task } = ctx;
-  const { run, proof, limits, unrunnable } = proveCommit(root, sha, ctx.testCmd);
-  const evidenceRef = writeCapture(root, gateCapture(task), [run], [proofLine(proof), ...limits.map((l) => `${LIMIT_PREFIX} ${l}`)]);
-  if (run.status === 0) return result(action, { gate: "pass", sha, appended: recordCommit(ctx, sha) });
+  const first = proveCommit(root, sha, ctx.proofCmd);
+  // A runnable red runs once more: one the rerun turns green was the machine's, never the task's.
+  const rerun = first.run.status !== 0 && !first.unrunnable ? proveCommit(root, sha, ctx.proofCmd) : null;
+  const { run, proof, limits, unrunnable } = rerun ?? first;
+  const runs = rerun ? [first.run, rerun.run] : [first.run];
+  const footer = [
+    proofLine(proof),
+    ...(ctx.narrowTestCmd === undefined ? [] : [`${NARROWED_PREFIX} plan gate=${ctx.testCmd}`]),
+    ...limits.map((l) => `${LIMIT_PREFIX} ${l}`),
+  ];
+  const evidenceRef = writeCapture(root, gateCapture(task), runs, footer);
+  if (run.status === 0) {
+    const retried = rerun ? recordGateNote(ctx, GATE_RETRIED_OUTCOME, evidenceRef) : [];
+    const narrowed = ctx.narrowTestCmd === undefined ? [] : recordGateNote(ctx, gateNarrowedOutcome(ctx.testCmd), evidenceRef);
+    return result(action, { gate: "pass", sha, ...(rerun && { retried: true }), appended: [...retried, ...narrowed, ...recordCommit(ctx, sha)] });
+  }
   if (latestKeyed(ctx.ledgerPath, task, "committed")?.ref === sha)
     return result(unrunnable ? "proof-unrunnable" : "unproven-commit", { gate: "fail", sha, ...(unrunnable && { reason: run.output.trim() }), appended: [] });
   const current = currentBranch(root);
@@ -297,20 +339,48 @@ function proveAndRecord(ctx, sha, action, result) {
   if (!undoCommit(root, ctx.branchName, sha)) return result("unproven-commit", { gate: "fail", sha, appended: [] });
   // A proof that never ran rejects no round: the user decides, and the accept still stands.
   if (unrunnable) return result("proof-unrunnable", { gate: "fail", reason: run.output.trim(), appended: [] });
-  const environmental = environmentalRed(ctx, sha, proof.parent);
-  const round = latestKeyed(ctx.ledgerPath, task, "review-round")?.round ?? 0;
-  // A red gate rejects the round its reviewer accepted, so it counts toward the review loop's cap;
-  // past it, the red gate is the one item left unresolved. The status goes before the gate's line,
-  // so that line never stands without it as one more fix round; a crash between them leaves the
-  // accept to gate again.
+  const { environmental, parentRun } = environmentalRed(ctx, sha, proof.parent);
+  // A red the parent shares is no verdict on the task: a gate line, not a review-verdict, so the accept,
+  // any decision after it and the round all stand, and the user decides.
+  if (environmental) {
+    writeCapture(root, gateCapture(task), runs, [...footer, ...parentFooter(proof.parent, parentRun)]);
+    const appended = recordGateNote(ctx, gateHeldOutcome(run.status), evidenceRef);
+    return result("gate-environmental", { gate: "fail", status: run.status, evidence: evidenceRef, appended });
+  }
+  return rejectRound(ctx, run.status, evidenceRef, result);
+}
+
+// A red gate rejects the round its reviewer accepted, so it counts toward the review loop's cap;
+// past it, the red gate is the one item left unresolved. The status goes before the gate's line,
+// so that line never stands without it as one more fix round; a crash between them leaves the
+// accept to gate again.
+function rejectRound(ctx, status, evidenceRef, result) {
+  const { root, task } = ctx;
+  const round = latestRound(ctx.ledgerPath, task);
   const loopId = round >= ROUND_CAP ? exhaustReviewLoop(root, task, round, 1) : null;
-  const appended = recordGate(ctx, run.status, evidenceRef, round, environmental);
+  const appended = recordGate(ctx, status, evidenceRef, round);
   if (!loopId) return result("gate-fail", { gate: "fail", appended });
   return result("needs-user", { gate: "fail", reason: "review loop exhausted-unresolved", loopId, appended });
 }
 
+// The user's call that a held red is the task's own: the hold becomes today's rejection.
+function bookHeld(ctx, result) {
+  const { task } = ctx;
+  const entries = taskEntries(ctx.ledgerPath, task);
+  const held = entries.findLast((e) => e.event === GATE_EVENT);
+  const status = held ? heldStatus(held.outcome) : null;
+  if (typeof status !== "number" || entries.indexOf(held) < entries.findLastIndex((e) => e.event === "review-verdict"))
+    throw new UsageError(`task ${task} has no held gate to book (a gate line "held (environmental: …)" after its latest verdict)`);
+  if (entries.indexOf(held) < entries.findLastIndex((e) => e.event === "committed"))
+    throw new UsageError(`task ${task} has no held gate to book: it committed after the hold`);
+  return rejectRound(ctx, status, held.ref, result);
+}
+
 function commitTask(ctx, branch, result) {
   const { root, task, run, files } = ctx;
+  if (ctx.narrowTestCmd !== undefined && !narrowingDecided(taskEntries(ctx.ledgerPath, task), task, ctx.narrowTestCmd))
+    throw new UsageError(`a narrowed gate needs a user-decision line newer than task ${task}'s latest verdict, its outcome ending with: ${narrowDecision(task, ctx.narrowTestCmd)}`);
+  if (ctx.bookHeld) return bookHeld(ctx, result);
   const found = findTaskCommit(root, sinceCut(root, branch.cut), `${run}/${task}`, files);
   if (found) {
     if (provenAlready(root, task, found)) return result("already-committed", { gate: "pass", sha: found, appended: recordCommit(ctx, found) });
@@ -321,7 +391,7 @@ function commitTask(ctx, branch, result) {
   if (waiting) return result("needs-user", { reason: "review loop exhausted-unresolved", loopId: waiting, appended: [] });
   const blocker = unaccepted(entries, task);
   if (blocker)
-    throw new UsageError(`task ${task} has no open accept to commit (its latest verdict: ${blocker}) — a fix after a red gate needs the next round's review first`);
+    throw new UsageError(`task ${task} has no open accept to commit (its latest verdict: ${blocker}) — a fix after a red gate needs the next round's review first, or a user-decision line naming ${reviewLoopId(task)}`);
 
   const current = currentBranch(root);
   if (current !== branch.name) return result("branch-mismatch", { recorded: branch.name, current, appended: [] });
@@ -345,7 +415,7 @@ export function taskCommit(argv, cwd = process.cwd()) {
   if (!files?.size) throw new UsageError(`task ${args.task} has no **Files:** block in ${args.plan}`);
   const branch = recordedBranch(readText(join(root, ".devcycle", "state.md"), "state file"));
   if (!branch.name) throw new Error("the state file records no branch: line");
-  const ctx = { ...args, root, files, branchName: branch.name, toplevel: gitToplevel(root), ledgerPath };
+  const ctx = { ...args, proofCmd: args.narrowTestCmd ?? args.testCmd, root, files, branchName: branch.name, toplevel: gitToplevel(root), ledgerPath };
   const result = (action, extra) => ({ action, task: args.task, ...extra });
   const lockTarget = join(dirname(ledgerPath), "task-commit");
   try {

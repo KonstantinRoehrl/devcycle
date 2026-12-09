@@ -265,7 +265,7 @@ test("SC4 replay: after a green-gate failure neither the closed round's verdict 
   const fx = fixture();
   try {
     acceptedTask(fx, "1", "src/a.txt");
-    assert.equal(commitTask(fx, "1", "exit 1").action, "gate-fail");
+    assert.equal(commitTask(fx, "1", TASK_RED).action, "gate-fail");
     dispatchImplementer(fx, "1", 1);
     assert.equal(intake(fx, "1", implement(fx, "1", "src/a.txt")).action, "review");
     const head = sh("git", ["rev-parse", "HEAD"], { cwd: fx.dir }).trim();
@@ -421,7 +421,7 @@ const runRecordRows = (fx, sha) =>
     .map((l) => JSON.parse(l)).map(({ ts, startedAt, endedAt, ...row }) => (sha && row.sha === sha ? { ...row, sha: "<sha>" } : row));
 
 test("fold 3: the folded verdict-and-commit writes the ledger lines and run-record rows the two calls write", () => {
-  for (const [testCmd, action] of [["true", "committed"], ["exit 1", "gate-fail"]]) {
+  for (const [testCmd, action] of [["true", "committed"], [TASK_RED, "gate-fail"]]) {
     const unfolded = fixture();
     const folded = fixture();
     try {

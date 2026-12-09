@@ -5,6 +5,26 @@ reversal have somewhere to point. Newest first. Each entry: the decision, why, a
 supersedes. Historical documents (the dry-run report, platform notes, the founding spec)
 are evidence of their moment — they get a forward pointer here, never a rewrite.
 
+## 2026-12-09 — the green-gate hold, its three answers and the gate event are documented (#543)
+
+**Decision:** `references/ledger.md` § Task scripts owns the `gate` event: a red proof is rerun once, a red the parent commit shares is held for the user with the accept kept, and `--narrow-test-cmd` and `--book-held` are the two answers besides fixing the environment. `references/resume.md`, `references/commit-convention.md` and `playbooks/executing-waves.md` step 6 point at it. Ceilings move to the measured sizes of the seven entry points whose cited references grew.
+
+**Why:** the hold, the retry and the narrowing each write a ledger line a resuming session must read, and the user's three answers live in the one step that handles a red gate. Documenting them where the coordinator already reads costs bytes in every entry point that cites those files.
+
+**Supersedes:** the 2026-12-05 #533 rule that a red gate the parent also fails is "environmental" and rejects no round, with its `, environmental: red on base` suffix and `environmental red` band label. A red the parent shares now writes a `gate` line `held (environmental: red on base, …)` and no verdict; the suffix on a rejection's outcome and the band label are gone, and `--book-held` turns a hold into the ordinary rejection.
+
+**Budgets:**
+
+```text
+budget: context-budget.json commands/continue.md 91615
+budget: context-budget.json commands/cycle.md 114725
+budget: context-budget.json playbooks/executing-waves.md 136044
+budget: context-budget.json playbooks/learning-from-sessions.md 68124
+budget: context-budget.json playbooks/onboarding-a-repo.md 31909
+budget: context-budget.json playbooks/receiving-review.md 133317
+budget: context-budget.json playbooks/sweeping-mechanical-changes.md 93298
+```
+
 ## 2026-12-08 — brainstorm researches prior art after its own approaches, without asking (#550)
 
 **Decision:** `references/brainstorm-research.md` is rewritten as the one owner. Research runs without asking when a `prior-art`, `outside-fact` or `user-request` signal matches; brainstorm says so in one line and the user can stop it. It runs only after brainstorm has written and logged its own approaches (`own-approaches`). One blind `devcycle:researcher` surveys how others solved the problem across docs, papers, repositories, forums and blogs, compares the approaches and recommends none; brainstorm revisits its own approaches with reasons and makes the recommendation. `devcycle:citation-checker` is removed, and the `research-offer` and `citation-check` events give way to one `research-verdict` event. No budget ceiling moves: every measured size stays inside check 15's tolerance below its ceiling, so validate reports none. Branch review round 1 sharpened the stop and order rules: a stop before the dispatch is a skip, a stop after the agent returned keeps its sources, and brainstorm writes its own approaches once its question batches have settled.
@@ -100,6 +120,8 @@ budget: surface-budget.json surfaceTotal 7985
 
 ## 2026-12-05 — the environmental-red rule reads `--cwd` and `--dir` and leaves rarer path forms as limits (#533)
 
+*(Superseded 2026-12-09, above: a red the parent shares is held for the user, not an environmental rejection of no round; the path-reading rules below still decide it.)*
+
 **Decision:** the rule in `references/ledger.md` § Task scripts also reads the directory a `--cwd` or `--dir` gives, and counts the directories above a **Files:** entry that was never written. It names as limits `pushd`, a `cd` opening a `bash -c` or `sh -c` script, a chained `cd`, a brace pattern and a Python dotted module name, and says which red gates reject no round. A missing file that neither the task's commit nor its **Files:** holds does not disqualify an environmental red.
 
 **Why:** a task's own red gate read environmental, so its ladder did not climb. The rarer forms stay unread by user decision: each needs shell parsing for a case seldom written in a gate.
@@ -113,6 +135,8 @@ budget: surface-budget.json surfaceTotal 7983
 ```
 
 ## 2026-12-05 — the ledger reference spells out the environmental red and its run-record rows (#533)
+
+*(Superseded 2026-12-09, above: `references/ledger.md` § Task scripts now states the hold, not an environmental rejection; the `, environmental: red on base` suffix and the `environmental red` band label are retired.)*
 
 **Decision:** `references/ledger.md` § Task scripts is the one statement of when a red green gate is environmental; `references/model-routing.md` points at it. Its `dispatch` and `agent-cost` run-record rows are written in full sentences, and two context ceilings move to fit them.
 

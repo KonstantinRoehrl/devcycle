@@ -543,6 +543,8 @@ test("sessions that add ledger lines but no report, verdict or commit are churn:
   const reported = await drive(makeCycle(), [dying, dying, { ledger: [line(1, "report-received")] }, dying, dying, dying], { flags: ["--max-churn", "3"] });
   assert.equal(reported.code, 5, reported.out);
   assert.equal(reported.calls.length, 6, "a report resets the churn count");
+  const held = await drive(makeCycle(), [dying, dying, { ledger: [line(1, "gate")] }, dying, dying, dying], { flags: ["--max-churn", "3"] });
+  assert.equal(held.calls.length, 6, "a gate line resets the churn count");
   const two = await drive(makeCycle(), [dying], { flags: ["--max-churn", "2"] });
   assert.equal(two.calls.length, 2);
 });

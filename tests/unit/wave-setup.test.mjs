@@ -18,7 +18,7 @@ import { RETRY_CAP, pluginUpdateDetail, taskPosition, waveSetup } from "../../sc
 import { UNREADABLE_PLUGIN_VERSION, installedVersion } from "../../scripts/verification.mjs";
 import { DRIVE_LOCK_REL, acquireDriveLock, driveTokenHash, releaseDriveLock } from "../../scripts/drive-lock.mjs";
 import { RESULT_REL, holderLiveness } from "../../scripts/drive-result.mjs";
-import { parseLedgerLine, RESET_CAP, RESET_OUTCOME } from "../../scripts/task-ledger.mjs";
+import { GATE_RETRIED_OUTCOME, gateHeldOutcome, gateNarrowedOutcome, parseLedgerLine, RESET_CAP, RESET_OUTCOME } from "../../scripts/task-ledger.mjs";
 import { reviewLoopId } from "../../scripts/review-loop.mjs";
 import { escalationPlanHash, loadPolicy } from "../../scripts/model-policy.mjs";
 import { gitToplevel, hashSession, repoSlug } from "../../scripts/run-record.mjs";
@@ -1338,4 +1338,11 @@ test("a cycle read from the worktree that holds its branch stops foreign-state a
   assert.match(r.stopDetail, /your checkout holds the recorded branch/);
   assert.doesNotMatch(r.stopDetail, /does not hold/);
   assert.match(r.stopDetail, /^[^;&|`\n]+$/, "one line a drive-mode stop can print");
+});
+
+test("a gate line holds the task for the user only when it is a hold; a retry or narrowing note resumes at the commit", () => {
+  const at = (outcome) => taskPosition([entry(2, "review-verdict", "accepted"), entry(2, "gate", outcome)].map(parseLedgerLine));
+  assert.deepEqual(at(gateHeldOutcome(1)), { position: "gate-held", next: "needs-user" });
+  assert.deepEqual(at(GATE_RETRIED_OUTCOME), { position: "gate-noted", next: "commit" });
+  assert.deepEqual(at(gateNarrowedOutcome("node --test tests/unit/a.test.mjs")), { position: "gate-noted", next: "commit" });
 });

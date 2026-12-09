@@ -9,7 +9,7 @@ import { parseFlags, requireCount, requireValue } from "./cli-flags.mjs";
 import { cappedTasks, classifyDrive, LOG_REL } from "./drive-result.mjs";
 import { registerWatcher, unregisterWatcher } from "./drive-watcher.mjs";
 import { isMain } from "./is-main.mjs";
-import { GATE_RED_OPENING, isRejection, rejectedRound } from "./task-ledger.mjs";
+import { GATE_EVENT, GATE_RED_OPENING, isRejection, rejectedRound } from "./task-ledger.mjs";
 
 export const LOG_TAIL_LINES = 40;
 export const WATCH_LEVELS = ["end", "wave", "all"];
@@ -18,7 +18,7 @@ const TAIL_BYTES = 64 * 1024;
 const DRIVER_PREFIX = /^\[drive [^\]]*\] /;
 const ERROR_PREFIX = "drive-execution: ";
 const LEDGER_LINE = /^session \d+ · \d+ tool calls · task=(\S+) event=(\S+)(?: round=(\d+))? outcome=(.*)$/;
-const REPORTED_EVENTS = new Set(["committed", "review-verdict", "user-decision"]);
+const REPORTED_EVENTS = new Set(["committed", "review-verdict", "user-decision", GATE_EVENT]);
 // An unkeyed line carries no round=, so its review round is its `round N` outcome.
 const REVIEW_ROUND = /^round (\d+)$/;
 const USAGE =

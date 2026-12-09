@@ -8,7 +8,8 @@ import {
   ledgerKey, parseLedgerLine, appendLedgerLine, nextRetry, retryCount, latestKeyed, appendRunRecordOnce, depthReading, resetCount, RESET_CAP, RESET_OUTCOME,
   checkTaskId, ledgerPlan, taskFiles, taskGate, UsageError,
   HelpRequest, taskFlags, usageLine, unparseableFindings, isNoVerdict, noVerdictReason, nextReviewRound, MISSING_FINDINGS,
-  ENVIRONMENTAL_MARK, rejectedOutcome, taskFacts, verifiedFailures,
+  rejectedOutcome, taskFacts, verifiedFailures,
+  GATE_EVENT, GATE_RETRIED_OUTCOME, gateHeldOutcome, heldStatus, gateNarrowedOutcome,
 } from "../../scripts/task-ledger.mjs";
 
 const LEDGER_MODULE = new URL("../../scripts/task-ledger.mjs", import.meta.url).href;
@@ -302,10 +303,9 @@ test("nextReviewRound keeps a round open across a reset verdict", () => {
   assert.equal(nextReviewRound(entries), 1);
 });
 
-test("verifiedFailures counts blocking rejections and non-environmental red gates, nothing else", () => {
+test("verifiedFailures counts blocking rejections and red gates, nothing else", () => {
   const v = (outcome) => ({ event: "review-verdict", outcome });
   assert.equal(rejectedOutcome(2), "rejected (blocking 2)");
-  assert.equal(ENVIRONMENTAL_MARK, "environmental: red on base");
   assert.equal(verifiedFailures([]), 0);
   assert.equal(verifiedFailures([
     v("rejected (blocking 2)"),
@@ -315,7 +315,6 @@ test("verifiedFailures counts blocking rejections and non-environmental red gate
   assert.equal(verifiedFailures([
     v("rejected (blocking 0)"),
     v("rejected"),
-    v(`rejected (green gate: exit 1, ${ENVIRONMENTAL_MARK})`),
     v("rejected (missing findings file)"),
     v("rejected (unparseable findings file: no verdict line)"),
     v("rejected (intake bounce)"),
@@ -353,4 +352,14 @@ test("taskFacts reads a task's routing facts through the ledger's plan", () => {
   assert.equal(taskFacts(join(dir, ".devcycle/ledger.md"), "9"), null);
   writeFileSync(join(dir, ".devcycle/ledger.md"), "no preamble\n");
   assert.equal(taskFacts(join(dir, ".devcycle/ledger.md"), "5"), null);
+});
+
+test("the gate event's outcomes are owned here and the held exit status reads back", () => {
+  assert.equal(GATE_EVENT, "gate");
+  assert.equal(GATE_RETRIED_OUTCOME, "retried (red, then green)");
+  assert.equal(gateHeldOutcome(1), "held (environmental: red on base, exit 1)");
+  assert.equal(heldStatus(gateHeldOutcome(127)), 127);
+  assert.equal(heldStatus("rejected (green gate: exit 1)"), null);
+  assert.equal(heldStatus(GATE_RETRIED_OUTCOME), null);
+  assert.equal(gateNarrowedOutcome("node --test tests/unit/a.test.mjs"), "narrowed (plan gate: node --test tests/unit/a.test.mjs)");
 });
