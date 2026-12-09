@@ -42,3 +42,24 @@ export function pendingReviewLoop(root, task, entries) {
   const decided = entries.findLastIndex((e) => e.event === "user-decision" && e.outcome.includes(loopId));
   return entries.findLastIndex(exhausts) > decided ? loopId : null;
 }
+
+// The user decision that lets a task's held gate run narrowed to exactly `cmd`.
+export const narrowDecision = (task, cmd) => `${reviewLoopId(task)} narrow gate: ${cmd}`;
+
+// Why `cmd` cannot be a narrowed gate command, or null: it must be non-blank and cannot hold a line
+// break or ` ref=`, either of which would split the ledger line that records it.
+export function narrowCommandProblem(cmd) {
+  if (!cmd.trim()) return "the narrowed command is empty";
+  if (/[\r\n]/.test(cmd)) return "the narrowed command spans more than one line";
+  if (cmd.includes(" ref=")) return "the narrowed command contains \" ref=\", which would split its ledger line";
+  return null;
+}
+
+// Whether the user's narrowing decision for `cmd` is the latest word: it comes after the last verdict.
+// `entries` are the task's ledger lines in file order; a findings file with no verdict closes nothing.
+export function narrowingDecided(entries, task, cmd) {
+  const decision = narrowDecision(task, cmd);
+  const verdict = entries.findLastIndex((e) => e.event === "review-verdict" && !isNoVerdict(e.outcome));
+  const decided = entries.findLastIndex((e) => e.event === "user-decision" && e.outcome.endsWith(decision));
+  return decided > verdict;
+}

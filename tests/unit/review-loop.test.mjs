@@ -6,7 +6,7 @@ import { readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { parseLedgerLine } from "../../scripts/task-ledger.mjs";
-import { ROUND_CAP, exhaustReviewLoop, pendingReviewLoop, reviewLoopId } from "../../scripts/review-loop.mjs";
+import { ROUND_CAP, exhaustReviewLoop, pendingReviewLoop, reviewLoopId, narrowDecision, narrowCommandProblem, narrowingDecided } from "../../scripts/review-loop.mjs";
 import { writeInto } from "./helpers.mjs";
 
 const STATUS = "status: exhausted-unresolved rounds: 3/3 residue: 2 carried-to: none\n";
@@ -50,4 +50,28 @@ test("pendingReviewLoop holds the task only for an exhaustion this ledger holds 
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
+});
+
+test("a narrowing decision names the review loop and the exact command, and counts only until the next verdict", () => {
+  const cmd = "node --test tests/unit/a.test.mjs";
+  assert.equal(narrowDecision(4, cmd), `task-4-review narrow gate: ${cmd}`);
+  const accepted = entry("review-verdict", "accepted", "4/review-verdict/1/0");
+  const held = entry("gate", "held (environmental: red on base, exit 1)", "4/gate/1/0");
+  const decided = entry("user-decision", narrowDecision(4, cmd), "4/user-decision/0/0");
+  assert.equal(narrowingDecided([accepted, held, decided], 4, cmd), true);
+  assert.equal(narrowingDecided([accepted, held, decided, held], 4, cmd), true, "a gate line is not a verdict");
+  assert.equal(narrowingDecided([accepted, decided], 4, `${cmd} --other`), false, "another command");
+  assert.equal(narrowingDecided([accepted, decided], 4, "a.test.mjs"), false, "a suffix of the command is not the command");
+  assert.equal(narrowingDecided([accepted, decided], 5, cmd), false, "another task's loop");
+  assert.equal(narrowingDecided([decided, accepted], 4, cmd), false, "older than the latest verdict");
+  assert.equal(narrowingDecided([decided, entry("review-verdict", "rejected (missing findings file)", "4/review-verdict/1/1")], 4, cmd), true,
+    "a findings file with no verdict is not a verdict");
+  assert.equal(narrowingDecided([accepted, entry("user-decision", `commit as it stands (task-4-review)`, "4/user-decision/0/0")], 4, cmd), false);
+});
+
+test("a narrowed command that would break a ledger line is refused with a reason", () => {
+  for (const good of ["node --test tests/unit/a.test.mjs", "grep -q x src/ref=a.txt"])
+    assert.equal(narrowCommandProblem(good), null, good);
+  for (const bad of ["", "   ", "a\nb", "a\rb", "true ref=x"])
+    assert.equal(typeof narrowCommandProblem(bad), "string", JSON.stringify(bad));
 });

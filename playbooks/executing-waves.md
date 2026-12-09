@@ -113,21 +113,22 @@ what comes next, `depthBand` is this session's band and `depthReset` the reset r
      renamed-away Files path itself. Any other git write, `git rm --cached` included, is never a brief
      command, and a brief never nests git in `$(…)` or backticks: `hooks/block-destructive-git.mjs`
      denies an implementer all of them.
-3. **Dispatch devcycle:implementer** with that brief only, never accumulated session history or other
-   tasks' reports, on the `dispatchModel` that `task-dispatch.mjs` prints (no model override when it is `null`), which
-   `references/model-routing.md` § Roles resolves, in a response that holds no
+3. **Dispatch devcycle:implementer** with that brief only, never session history or other tasks'
+   reports, on the `dispatchModel` `task-dispatch.mjs` prints (no override when `null`) and, unless its
+   `effort` is `inherit`, with that as the Agent tool's `effort` (`agent-effort-parameter` row;
+   `references/model-routing.md` § Roles), in a response with no
    `Bash` call (`references/delegation.md` § One Bash call per response). The dispatch prompt must NEVER
    instruct the implementer to commit, stage, or push. Immediately before it, give the brief to
    `task-dispatch.mjs --role implementer` (a fix pass adds
    `--round <n>`; add `--steps-unspecified` when a step fails to name its file and expected behavior) on stdin as a quoted heredoc (`<<'EOF'`) — one `node` call, nothing chained to it,
-   no `$(…)` in its flags: the one form the git guard reads as data. Dispatch the file at the
-   `briefPath` it prints, gate line appended, never the piped text. The dispatch prompt names that
+   no `$(…)` in its flags: the one form the git guard reads as data. Dispatch the file at its
+   `briefPath`, never the piped text. Its prompt names that
    path verbatim: `dispatch-health.mjs` binds the agent to its dispatch by it. While the wave setup's
    `dispatchable` list holds another uncommitted task, or another task is in flight, add
    `--capture-cmd "<testCmd>"` (none when `testCmd` is null): the implementer captures its own tests,
    and the whole gate runs at commit (`references/evidence.md` § File-backed evidence). The
-   implementer returns the envelope `references/delegation.md` defines — never the report body — and that envelope's
-   on-device count is what triggers the checklist below.
+   implementer returns the envelope `references/delegation.md` defines, never the report body; its
+   on-device count triggers the checklist below.
 4. **Intake.** `task-intake.mjs`, given the envelope's `report:` path and `status:` and the task
    notification's agent id as `--agent-id`, and as `--model` the dispatch's model id (the `model` task-dispatch printed, or
    this session's own id when it printed `null`), checks the report against its evidence class and lints
@@ -151,7 +152,7 @@ what comes next, `depthBand` is this session's band and `depthReset` the reset r
    `missing-findings` re-dispatch, the `dispatch-reviewer` resume position), give its brief to
    `task-dispatch.mjs --role reviewer --round <n>` the same way
    first (a `missing-findings` re-dispatch uses `--reattempt` in place of `--round` and the brief). The
-   script measures the diff and resolves the reviewer itself, so a resumed position dispatches the same way; dispatch on the `dispatchModel` it prints. Read the verdict with
+   script resolves the reviewer (`references/model-routing.md` § Model tiers), resumed or not; dispatch on the `dispatchModel` it prints. Read the verdict with
    `task-verdict.mjs --round <n> --findings <that path> --evidence-class <evidenceClass> --plan <plan> --test-cmd "<gateCmd>" --subject "<subject>"`
    (plus `--trailers` when the convention carries any), which commits an accepted task in-process.
    The wave setup's `tasks[]` gives each uncommitted task its `reviewRound`, `evidenceClass`, `testCmd`
@@ -177,8 +178,16 @@ what comes next, `depthBand` is this session's band and `depthReset` the reset r
    round 3, `needs-user`. `busy`: another call holds the gate; call again once it returns.
    `proof-unrunnable`: the proof could not run (its `reason` says why); the commit is undone,
    unless the ledger already records it, and no round is spent → the user decides (driven: a
-   `needs-user` stop). Calling again after `busy` or `proof-unrunnable`, or for a review loop the
-   user decided, runs `task-commit.mjs` alone with the same flags.
+   `needs-user` stop). A red is rerun once before anything is recorded. `gate-environmental`: the gate
+   was red on the task commit and on its parent, the commit is undone, the accept stands and no round
+   is spent → the user decides (driven: a `needs-user` stop) among three answers, each logged as a
+   `user-decision` line naming `task-<n>-review` before its call: **fix the environment** →
+   `task-commit.mjs` alone with the same flags; **narrow the gate** → the decision line's outcome ends
+   with `task-<n>-review narrow gate: <cmd>` (`narrowDecision`, `scripts/review-loop.mjs`), then the
+   same flags plus `--narrow-test-cmd "<cmd>"`; **the red is the task's own** → the same flags plus
+   `--book-held`, whose `gate-fail` or `needs-user` is handled as any red gate's. What each line writes
+   is `references/ledger.md` § Task scripts'. Calling again after `busy` or `proof-unrunnable`, or for a
+   review loop the user decided, runs `task-commit.mjs` alone with the same flags.
 7. **Branch re-check, then commit.** The same call re-runs
    `git rev-parse --abbrev-ref HEAD` against the recorded `branch:` line immediately before
    committing — `branch-mismatch` stops the run rather than committing or undoing on the wrong

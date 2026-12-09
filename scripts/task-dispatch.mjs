@@ -11,30 +11,33 @@
 // with `--continuation` it carries a reset agent's continuation into that brief and counts against the
 // reset cap, not the retry caps. A file at an implementer's continuation path never outlives the next
 // dispatch, and a plain re-attempt first carries one the agent it re-attempts wrote.
-// The dispatch also resolves its own model through scripts/model-policy.mjs, from the facts it
-// derives (the plan's file list and dependencies, the ledger's rejections, the reviewer's diff) and
-// the cycle's ceiling, and records the policy's audit string as the ledger line's outcome.
+// The dispatch also resolves its own model through scripts/model-policy.mjs: it passes the cycle's
+// ceiling, the task's verified-failure count and plan facts and, for a reviewer, its implementer's
+// class step. The policy's audit string is the ledger line's outcome; the facts go in the dispatch record.
 // Contract: references/ledger.md § Task scripts.
 import { existsSync, mkdirSync, readFileSync, renameSync, statSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import { spawnSync } from "node:child_process";
 import { atomicWrite } from "./atomic-write.mjs";
 import { PLUGIN_ROOT_PLACEHOLDER } from "./citation-grammar.mjs";
+import { perDispatchEffort, resolveEffort } from "./claude-settings.mjs";
 import { resolveDepth } from "./depth-probe.mjs";
 import { holdsDriveToken } from "./drive-lock.mjs";
 import { isMain } from "./is-main.mjs";
 import { matchedLessons } from "./lesson-match.mjs";
 import { fieldText } from "./md-field.mjs";
-import { loadTable, rank } from "./model-pool.mjs";
-import { cappedOutcome, ceilingFrom, escalationPlanHash, escalationTarget, loadPolicy, parseEscalateToken, resolveRole } from "./model-policy.mjs";
+import { loadTable, parsePool, rank } from "./model-pool.mjs";
+import { CAPPED_OUTCOME_RE, cappedOutcome, ceilingFrom, classStepOf, escalationPlanHash, escalationTarget, loadPolicy, parseEscalateToken, ranModelOf, resolveRole, runAdvisor } from "./model-policy.mjs";
+import { installedVersion } from "./platform-sources.mjs";
 import { PLANNING_DEFAULT_MODELS } from "./pricing.mjs";
 import { writeResetFigures } from "./reset-figures.mjs";
 import { parseRecordedLine } from "./resolve-knobs.mjs";
 import { CLOSED_STAGE, PLUGIN_ROOT, loadStages } from "./stage-entry.mjs";
 import { now } from "./stamp.mjs";
 import {
-  RESET_CAP, UsageError, appendLedgerLine, checkIds, countFlag, isNoVerdict, latestKeyed, ledgerKey, nextReviewRound,
-  nextRetry, resetCount, resetOutcome, runTaskScript, taskDependencyLine, taskEntries, taskFiles, taskFlags, taskGate, workTreeRoot,
+  RESET_CAP, UsageError, appendLedgerLine, checkIds, countFlag, latestKeyed, ledgerKey, nextReviewRound,
+  nextRetry, resetCount, resetOutcome, routingAudit, runTaskScript, taskEntries, taskFacts, taskFiles, taskFlags, taskGate,
+  verifiedFailures, workTreeRoot,
 } from "./task-ledger.mjs";
 
 const FLAGS = {
@@ -85,10 +88,19 @@ export const roundFindingsPath = (task, round) => `.devcycle/findings/${task}-ro
 
 const dispatchRecordPath = (task, role, round, retry) => `.devcycle/dispatch/${task}-${role}-${round}-${retry}.json`;
 
+// A dispatch's start record, or null with none.
+export function readDispatchRecord(root, { task, role, round, retry }) {
+  const record = join(root, dispatchRecordPath(task, role, round, retry));
+  return existsSync(record) ? JSON.parse(readFileSync(record, "utf8")) : null;
+}
+
+// What a dispatch was routed on, or null with no record or one written without it.
+export const readDispatchFacts = (root, key) => readDispatchRecord(root, key)?.routing ?? null;
+
 // When the dispatch behind a keyed `dispatched` line started: its record's time, else the line's own.
 export function implementerStartedAt(root, task, { round, retry, stamp }) {
-  const record = join(root, dispatchRecordPath(task, "implementer", round, retry));
-  return existsSync(record) ? JSON.parse(readFileSync(record, "utf8")).startedAt : stamp;
+  const record = readDispatchRecord(root, { task, role: "implementer", round, retry });
+  return record ? record.startedAt : stamp;
 }
 
 // Whether the file at `rel` can be the work of an agent dispatched at `startedAt`: an older one is an
@@ -183,7 +195,11 @@ function reattemptRound(ledger, task, role) {
 // The task's uncommitted diff over its own files, as the reviewer will see it: tracked edits from
 // numstat, plus each new (untracked) file's lines, since diff cannot see a file the index lacks.
 export function diffStat(root, files) {
-  const git = (args) => spawnSync("git", ["-C", root, ...args, "--", ...files], { encoding: "utf8" }).stdout ?? "";
+  const git = (args) => {
+    const r = spawnSync("git", ["-C", root, ...args, "--", ...files], { encoding: "utf8" });
+    if (r.status !== 0) throw new Error(`git ${args.join(" ")} failed in ${root}: ${r.stderr ?? r.error?.message}`);
+    return r.stdout;
+  };
   let lines = 0;
   let changed = 0;
   for (const row of git(["diff", "--numstat", "HEAD"]).split("\n").filter(Boolean)) {
@@ -197,6 +213,45 @@ export function diffStat(root, files) {
     lines += (text.match(/\n/g)?.length ?? 0) + (text && !text.endsWith("\n") ? 1 : 0);
   }
   return { lines, files: changed };
+}
+
+// The diff a reviewer is sent to, for the record only: it never changes the model.
+function measuredDiff(root, files) {
+  if (!files.length) return { diffMeasured: false };
+  try {
+    const { lines, files: changed } = diffStat(root, files);
+    return { diffLines: lines, diffFiles: changed, diffMeasured: true };
+  } catch {
+    return { diffMeasured: false };
+  }
+}
+
+function implementerFacts({ ledger, task, planned, ceiling, env, cwd }) {
+  const failures = verifiedFailures(taskEntries(ledger, task));
+  // Only a retry can use them, so no first attempt pays for a `claude --version`.
+  const retried = failures > 0;
+  return {
+    failures,
+    task: planned,
+    baseEffort: retried ? resolveEffort({ env, cwd, model: ceiling }).effort : null,
+    effortReachable: retried && perDispatchEffort({ env, version: installedVersion().version }).reachable,
+  };
+}
+
+// What a reviewer is routed on, read off the audit of the implementer round it reviews.
+const roundFacts = (audit) => ({ classStep: classStepOf(audit), ranModel: ranModelOf(audit) });
+
+function reviewerFacts(ledger, task, planned) {
+  const sent = latestKeyed(ledger, task, "dispatched");
+  const audit = sent ? routingAudit(sent.outcome) : "";
+  return { ...roundFacts(audit), capped: CAPPED_OUTCOME_RE.test(audit), task: planned };
+}
+
+// Whether the task's latest implementer dispatch was sent with --steps-unspecified: its reviewer's row,
+// and a re-attempt of the same brief, record what it recorded.
+function sentStepsUnspecified(root, ledger, task) {
+  const sent = latestKeyed(ledger, task, "dispatched");
+  return Boolean(sent && readDispatchFacts(root, { task, role: "implementer", round: sent.round, retry: sent.retry })?.stepsUnspecified);
 }
 
 const POLICY_ROLES = { implementer: "implementer", reviewer: "task-reviewer" };
@@ -213,9 +268,10 @@ function planHashOf(stateText, statePath) {
 }
 
 // The model a dispatch runs on, resolved through the policy. The ceiling is the state file's drive row
-// (a driven run's recorded model), else --orchestrator, else the running session's transcript; a
-// `requested` model above it is refused, and one at or below it is the policy's pin. An `escalate=` token
-// on the drive row lifts a listed task's escalations to its approved family, and notes an unlisted task's capped one.
+// (a driven run's recorded model, read only by a session holding the live driver's token), else
+// --orchestrator, else the running session's transcript; a `requested` model above it is refused, and one
+// at or below it is the policy's pin. An `escalate=` token on that row lifts a listed task's escalations to
+// its approved family, and notes an unlisted task's capped one.
 export function routeDispatch({ role, root, ledger, task, orchestrator, stepsUnspecified = false, requested, env = process.env, cwd = process.cwd() }) {
   const statePath = join(dirname(resolve(cwd, ledger)), "state.md");
   const stateText = existsSync(statePath) ? readFileSync(statePath, "utf8") : "";
@@ -223,16 +279,15 @@ export function routeDispatch({ role, root, ledger, task, orchestrator, stepsUns
   const token = parseEscalateToken(driveRow);
   const planHash = token ? planHashOf(stateText, statePath) : null;
   const { ceiling, driven, escalation } = ceilingFrom({
-    driveRow, orchestrator, transcriptModel: () => resolveDepth(env, cwd, {}).model, task, planHash,
+    driveRow, callerDriven: holdsDriveToken(dirname(dirname(statePath)), statePath, env.DEVCYCLE_DRIVE_TOKEN),
+    orchestrator, transcriptModel: () => resolveDepth(env, cwd, {}).model, task, planHash,
   });
   const policyRole = POLICY_ROLES[role];
   const files = [...(taskFiles(ledger, task) ?? [])];
-  const facts = role === "implementer"
-    ? {
-        files: files.length, deps: taskDependencyLine(ledger, task) ?? "none", stepsUnspecified,
-        priorRejected: taskEntries(ledger, task).some((e) => e.event === "review-verdict" && e.outcome.startsWith("rejected") && !isNoVerdict(e.outcome)),
-      }
-    : { stat: files.length ? diffStat(root, files) : null };
+  const planned = taskFacts(ledger, task)
+    ?? { files: files.length, newFiles: 0, deps: false, depCount: 0, steps: 0, evidenceClass: null };
+  const asImplementer = () => implementerFacts({ ledger, task, planned, ceiling, env, cwd });
+  const facts = role === "implementer" ? asImplementer() : reviewerFacts(ledger, task, planned);
   const recordedKnobs = parseRecordedLine(fieldText(stateText, "knobs"));
   const { roles } = loadPolicy();
   let knob = recordedKnobs[roles[policyRole].knob];
@@ -245,20 +300,34 @@ export function routeDispatch({ role, root, ledger, task, orchestrator, stepsUns
         : `--model ${requested} is above this cycle's ceiling ${ceiling}: request a model at or below it, or drop --model to dispatch on the policy's choice`);
     knob = requested;
   }
-  const { model, dispatch, effort, outcome } = resolveRole(policyRole, { ceiling, driven, knob, facts, escalation });
-  return { model, dispatchModel: dispatch, effort, modelOutcome: cappedNote({ policyRole, ceiling, driven, knob, facts, escalation, token, planHash, model, outcome, targetKnob: recordedKnobs[roles.implementer.knob] }) };
+  const { model, dispatch, effort, tier, rung, outcome } = resolveRole(policyRole, { ceiling, driven, knob, facts, escalation });
+  const asked = requested || (parsePool(knob).kind === "unset" ? undefined : knob);
+  const routing = {
+    role, ...(rung === null ? {} : { rung }), tier, effort, ceiling,
+    ...(driven ? { advisor: runAdvisor(driveRow, env).advisor ?? "none" } : {}),
+    ...(asked ? { requestedModel: asked } : {}),
+    model, ...(dispatch ? { dispatchModel: dispatch } : {}), ...planned,
+    stepsUnspecified: role === "reviewer" ? sentStepsUnspecified(root, ledger, task) : stepsUnspecified,
+    ...(role === "reviewer" ? measuredDiff(root, files) : {}),
+  };
+  return { model, dispatchModel: dispatch, effort, rung, modelOutcome: cappedNote({ policyRole, ceiling, driven, knob, facts, escalation, token, planHash, model, outcome, targetKnob: recordedKnobs[roles.implementer.knob], asImplementer }), routing };
 }
 
 // An unlisted task's outcome says which family the approval would have lifted it to: asked of the policy
 // itself, so "would have gone higher" is its answer and no second routing rule exists here. The family is
 // the one the user was asked about, which wave-setup derives from the implementer knob, so it is derived
 // from that knob for either role.
-function cappedNote({ policyRole, ceiling, driven, knob, facts, escalation, token, planHash, model, outcome, targetKnob }) {
+function cappedNote({ policyRole, ceiling, driven, knob, facts, escalation, token, planHash, model, outcome, targetKnob, asImplementer }) {
   if (!driven || escalation || !token || token.planHash !== planHash) return outcome;
   const target = escalationTarget({ ceiling, knob: targetKnob });
   if (!target) return outcome;
   const table = loadTable();
-  const lifted = resolveRole(policyRole, { ceiling, driven, knob, facts, escalation: target });
+  // A capped round's reviewer is asked about the round the approval would have run, which need not be
+  // on the approved family.
+  const allowed = facts.capped
+    ? { ...facts, ...roundFacts(resolveRole("implementer", { ceiling, driven, knob: targetKnob, facts: asImplementer(), escalation: target }).outcome) }
+    : facts;
+  const lifted = resolveRole(policyRole, { ceiling, driven, knob, facts: allowed, escalation: target });
   return rank(lifted.model ?? ceiling, table) > rank(model ?? ceiling, table) ? cappedOutcome(outcome, target.family) : outcome;
 }
 
@@ -276,7 +345,7 @@ export function dispatch(argv, brief, cwd = process.cwd()) {
     throw new UsageError("--continuation goes with --reattempt: it carries a reset agent's continuation into the brief the re-attempt re-sends");
   const roundFlag = reattempt ? undefined : countFlag(flags, "--round", role === "reviewer" ? 1 : 0);
   if (!reattempt && role === "reviewer" && roundFlag === undefined) throw new UsageError("--round is required for a reviewer dispatch");
-  if (flags["--steps-unspecified"] && role !== "implementer") throw new UsageError("--steps-unspecified is an implementer signal");
+  if (flags["--steps-unspecified"] && role !== "implementer") throw new UsageError("--steps-unspecified goes with an implementer dispatch: a reviewer's row takes it from there");
   if (captureCmd !== undefined && (role !== "implementer" || /\n/.test(captureCmd) || !captureCmd.trim()))
     throw new UsageError("--capture-cmd takes one line, on an implementer dispatch only");
   if (!reattempt && !brief.trim()) throw new UsageError("the brief text on stdin is empty");
@@ -290,8 +359,9 @@ export function dispatch(argv, brief, cwd = process.cwd()) {
     const expected = nextReviewRound(taskEntries(ledger, task));
     if (round !== expected) throw new UsageError(`task ${task}'s next review is round ${expected}, not ${round}`);
   }
-  const routed = routeDispatch({
-    role, root, ledger, task, orchestrator: flags["--orchestrator"], stepsUnspecified: flags["--steps-unspecified"] === true,
+  const { routing, ...routed } = routeDispatch({
+    role, root, ledger, task, orchestrator: flags["--orchestrator"],
+    stepsUnspecified: flags["--steps-unspecified"] === true || (reattempt && sentStepsUnspecified(root, ledger, task)),
     requested: flags["--model"], cwd,
   });
   const retry = nextRetry(ledger, task, event);
@@ -332,7 +402,8 @@ export function dispatch(argv, brief, cwd = process.cwd()) {
       // Not worth failing a dispatch: with no file the hooks module falls back to the labelled figures.
     }
   }
-  atomicWrite(join(root, dispatchRecordPath(task, role, round, retry)),JSON.stringify({ startedAt: now(), sessionId: process.env.CLAUDE_CODE_SESSION_ID || null }) + "\n");
+  atomicWrite(join(root, dispatchRecordPath(task, role, round, retry)),
+    JSON.stringify({ startedAt: now(), sessionId: process.env.CLAUDE_CODE_SESSION_ID || null, routing }) + "\n");
   const outcome = reset ? resetOutcome(reset.n, routed.modelOutcome) : routed.modelOutcome;
   const { appended } = appendLedgerLine(ledger, { task, event, outcome, ref: briefPath, round, retry });
   // Moved aside only once the line is written: until then a re-run of this call reads it again.

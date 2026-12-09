@@ -148,11 +148,20 @@ see `docs/design/`.
    root-cause report that the fix's design builds on. A fix is never designed for an
    undiagnosed problem.
 4. **Brainstorm** — collaborative design (upstream `superpowers:brainstorming`); ends with a
-   spec you approve. Before you are asked to approve it, an independent reviewer checks the spec's
-   claims about your repo against your code. After the reviewer's last pass, brainstorm saves its
-   Verified list and stamps it with `scripts/spec-claims.mjs write` (spec hash and HEAD) into
-   `.devcycle/spec-claims.md`, so planning's feasibility gate re-verifies only claims whose files
-   changed.
+   spec you approve. When others have likely solved the problem, or the design rests on facts from
+   outside your repo — a platform limit, a third-party API, model behaviour, security or
+   accessibility practice — brainstorm tells you in one line that it will research, without asking,
+   and you can say stop. It first writes down its own approaches, then sends one research agent to
+   repositories, forums, blogs, official docs and papers, and revisits its approaches with what
+   came back; research adds ideas and never replaces brainstorm's own. The spec's approaches table
+   shows where each approach came from and what research changed or confirmed, beside a table of
+   sources; there is no separate citation check, and a source that cannot be reached is listed as
+   unchecked.
+   Before you are asked to approve the spec, an independent reviewer checks its
+   claims about your repo against your code. After the reviewer's last pass, brainstorm saves the
+   reviewer's Verified list and stamps it with
+   `scripts/spec-claims.mjs write` (spec hash and HEAD) into `.devcycle/spec-claims.md`, so
+   planning's feasibility gate re-verifies only claims whose files changed.
 5. **Planning** — a feasibility check, then an implementation plan that doubles as the
    execution strategy: the work is cut into small, self-contained tasks — each implementable
    from its own brief alone, so every subagent works with a small context — dependencies are

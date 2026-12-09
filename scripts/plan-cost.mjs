@@ -51,15 +51,15 @@ export const taskWeight = (task) => (task.files.length + task.produces) * (task.
 
 export const taskTokens = (task) => PROFILE.taskBaseTokens + PROFILE.tokensPerWeight * taskWeight(task);
 
-export const draftTier = (tasks, policy = loadPolicy()) => {
-  const facts = {
-    codePinned: tasks.some((task) => task.codePinned),
-    newAbstraction: tasks.some((task) => task.newAbstraction),
-    maxFiles: Math.max(0, ...tasks.map((task) => task.files.length)),
-    crossPackage: false,
-  };
-  return resolveRole("drafter", { ceiling: PLANNING_MODELS.session, facts, policy }).tier === "fast" ? "fast" : "session";
-};
+export const drafterFacts = (tasks) => ({
+  codePinned: tasks.some((task) => task.codePinned),
+  newAbstraction: tasks.some((task) => task.newAbstraction),
+  maxFiles: Math.max(0, ...tasks.map((task) => task.files.length)),
+  crossPackage: tasks.some((task) => task.crossPackage),
+});
+
+export const draftTier = (tasks, policy = loadPolicy()) =>
+  resolveRole("drafter", { ceiling: PLANNING_MODELS.session, facts: drafterFacts(tasks), policy }).tier === "fast" ? "fast" : "session";
 
 export function isCalibrated(calibration = CALIBRATION) {
   return calibration.passes.filter((pass) => Math.abs(pass.errorPct) <= calibration.maxErrorPct).length >= 2;

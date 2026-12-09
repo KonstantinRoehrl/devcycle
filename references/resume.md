@@ -18,7 +18,7 @@ transition, in this shape:
 
 ```markdown
 # devcycle state
-- format: 1
+- format: 2
 - stage: <the stage to RESUME at; the enum lives in commands/cycle.md>
 - root: <absolute repo toplevel this cycle belongs to>
 - branch: <git branch> (cut from <base> at <sha>)
@@ -285,11 +285,13 @@ and takes the generic rows.
 | `review-round` (no verdict after it) | the reviewer's run may have died: re-attempt it for that round |
 | `dispatch-ended outcome=without output (implementer)` or `(reviewer)` | the dispatch ended without its report or findings file: re-attempt that role — a reviewer at the same round — within the cap below |
 | `review-verdict outcome=accepted` | run the green gate, commit |
-| `review-verdict outcome=rejected` or `rejected (green gate: …)` | re-dispatch the implementer with the findings or gate evidence — on a sweep-marked task, a fresh dispatch briefed per the rejection bullet, never a sweep re-run; the next review is the next round |
+| `review-verdict outcome=rejected (blocking <n>)` or `rejected (green gate: …)` | re-dispatch the implementer with the findings or gate evidence — on a sweep-marked task, a fresh dispatch briefed per the rejection bullet, never a sweep re-run; the next review is the next round |
 | `review-verdict outcome=rejected (missing findings file)` or `rejected (unparseable findings file: …)` | re-dispatch the **reviewer** for that round, not the implementer |
 | `review-verdict outcome=deferred (concurrent sibling edits)` | commit again; the proof no longer defers (a record from before the per-commit proof) |
 | `committed` | task done — move to the next task |
 | `user-decision` | carry out the decision its `outcome=` records (`next: "follow-decision"`) |
+| `gate outcome=held (environmental: red on base, exit <s>)` | the gate was red on the task commit and its parent: the accept and any decision stand and no round is spent; the user decides (`playbooks/executing-waves.md` step 6), driven a `needs-user` stop |
+| `gate outcome=retried (…)` or `narrowed (…)` as the latest line | the proof was green and the `committed` line is missing: call `task-commit.mjs` again |
 | `dispatched outcome=sweep …` | no brief to re-dispatch: re-run the sweep bullets from the clean-targets check |
 | any other sweep-token outcome (`applied-none`, `dirty-targets`, `sweep hard stop: …`) | a decision was pending when the run died: re-present the fallback, never an automatic dispatch. Reasons come from the saved report, or for `dirty-targets` from the files the event names; a hard stop also carries its applied-files disclosure |
 

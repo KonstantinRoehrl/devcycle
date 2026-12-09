@@ -117,7 +117,7 @@ Anthropic Engineering, "Harness design for long-running application development"
 | --- | --- | --- | --- | --- |
 | `/goal` | https://code.claude.com/docs/en/goal.md | verified against Claude Code 2.1.333 on 2026-12-01 | overlap | A-5 |
 | Dynamic workflows (devcycle's `workflows/`) | https://code.claude.com/docs/en/workflows.md | verified against Claude Code 2.1.333 on 2026-12-01 | adopted | — |
-| Advisor tool | https://code.claude.com/docs/en/advisor.md | verified against Claude Code 2.1.333 on 2026-12-01 | overlap | A-2 |
+| Advisor tool | https://code.claude.com/docs/en/advisor.md | verified against Claude Code 2.1.336 on 2026-12-05 | adopted | — |
 | Agent view | https://code.claude.com/docs/en/agent-view.md | verified against Claude Code 2.1.333 on 2026-12-01 | overlap | A-5 |
 | Agent teams | https://code.claude.com/docs/en/agent-teams.md | verified against Claude Code 2.1.333 on 2026-12-01 | overlap | A-3, A-5 |
 | Cross-session messaging | https://code.claude.com/docs/en/cross-session-messaging.md | verified against Claude Code 2.1.333 on 2026-12-01 | overlap | A-5 |

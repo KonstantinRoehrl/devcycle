@@ -23,6 +23,7 @@ import { holdStop, holdTurnEnd, markEnded, markStopped } from "../scripts/dispat
 import { holdsDriveToken } from "../scripts/drive-lock.mjs";
 import { isMain } from "../scripts/is-main.mjs";
 import { eachRecord } from "../scripts/jsonl.mjs";
+import { parseDrafterFactsTag } from "../scripts/model-policy.mjs";
 import { retireProcess } from "../scripts/process-registry.mjs";
 import { gitToplevel, recordPath } from "../scripts/run-record.mjs";
 import { now } from "../scripts/stamp.mjs";
@@ -170,6 +171,7 @@ function main() {
     const named = roleOf(sidecar.description);
     const role = named === "drafter" && earlier.length > 0 ? "repair" : named;
     const round = role === "checker" ? roundOf(sidecar.description) : null;
+    const routed = role === "drafter" ? parseDrafterFactsTag(sidecar.description) : null;
     const priced = priceTranscript(transcriptPath);
     // A planning dispatch also records what it read; `reads` is written even when empty, so its
     // presence says the row was measured.
@@ -182,6 +184,7 @@ function main() {
       "--model", model,
       ...(round !== null ? ["--round", String(round)] : []),
       ...(role ? ["--role", role, "--sourcePrints", String(cost.sourcePrints), "--reads", JSON.stringify(cost.reads)] : []),
+      ...Object.entries(routed ?? {}).flatMap(([fact, value]) => [`--${fact}`, String(value)]),
       "--explicitModel", String(namesModel(sidecar)),
       "--inputTokens", String(cost.inputTokens), "--cacheWriteTokens", String(cost.cacheWriteTokens),
       "--cacheReadTokens", String(cost.cacheReadTokens), "--outputTokens", String(cost.outputTokens),

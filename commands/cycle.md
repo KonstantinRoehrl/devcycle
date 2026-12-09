@@ -154,10 +154,13 @@ Diagnosis and brainstorm have no playbook to say so: read `${CLAUDE_PLUGIN_ROOT}
    on the `diagnosis:` line, and pinned precisely enough for planning to turn the reproduction into
    the fix task's failing test. How to fix it belongs to brainstorm, which takes the report as its
    context; if diagnosis overturns the confirmed scope, return to scoping.
-4. **brainstorm** — `superpowers:brainstorming` (upstream, unmodified) with four notes on top. Ask
+4. **brainstorm** — `superpowers:brainstorming` (upstream, unmodified) with five notes on top. Ask
    in AskUserQuestion batches (the `ask-user-question-limits` row of
    `references/platform-sources.md` § Facts) with concrete options plus Other, not upstream's one at
-   a time. And gate upstream's "commit the design document to git" step per
+   a time. Outside facts and prior art are searched only through brainstorm's one research dispatch,
+   judged after recon, before the first batch, as `node
+   "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/brainstorm-research.md
+   when-research-runs` prints. And gate upstream's "commit the design document to git" step per
    `${CLAUDE_PLUGIN_ROOT}/references/config.md` § Doc tracking: read `docTrackingPolicy` from the
    `knobs:` line first, then `git check-ignore` the spec's path — write the file and skip the commit
    unless both permit it; a permitted commit follows `${CLAUDE_PLUGIN_ROOT}/references/branch.md`
@@ -167,14 +170,13 @@ Diagnosis and brainstorm have no playbook to say so: read `${CLAUDE_PLUGIN_ROOT}
    `(verified: <cmd>)` or `(assumption)` marker on the same or an adjacent line. Once that lint
    passes, dispatch `devcycle:spec-reviewer` on the spec path at the **session tier**, alongside
    upstream's builder check: that check takes the spec's repo claims on trust, while this one checks
-   them against live code, so neither replaces the other. Fix its findings in the spec and rerun the
-   lint; a finding only the user can settle joins the builder check's questions in the one message that
-   ends with the approval question. After its last pass, write its **Verified** list to
-   `.devcycle/spec-verified.md` and run `node "${CLAUDE_PLUGIN_ROOT}/scripts/spec-claims.mjs" write
-   --spec <spec-path> --verified .devcycle/spec-verified.md`, so planning re-verifies only what changed. Record the result on the state file's `spec:` line in the annotation
-   `references/resume.md` defines and, when a run record exists, as the `spec-review` event
-   `references/ledger.md` defines (`run-record.mjs append --kind event --stage brainstorm`).
-   An approved spec transitions to planning below, never directly to upstream's writing-plans.
+   them against live code, so neither replaces the other. Fix its findings in the spec and rerun the lint; a finding only
+   the user can settle joins the builder check's questions in the one message that ends with the approval question. After
+   its last pass, write its **Verified** list to `.devcycle/spec-verified.md` and run `node "${CLAUDE_PLUGIN_ROOT}/scripts/spec-claims.mjs" write
+   --spec <spec-path> --verified .devcycle/spec-verified.md`, so planning re-verifies only what changed. Record the result
+   on the state file's `spec:` line in the annotation `references/resume.md` defines and, when a run record exists, as the
+   `spec-review` event `references/ledger.md` defines (`run-record.mjs append --kind event --stage brainstorm`). An approved
+   spec transitions to planning below, never directly to upstream's writing-plans.
 5. **planning** — wave-based plan.
 6. **execution**.
 7. **branch-review**.

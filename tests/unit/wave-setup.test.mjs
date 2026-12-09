@@ -11,16 +11,16 @@ import { fileURLToPath } from "node:url";
 import { once } from "node:events";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { makeRepo, sh, writeInto } from "./helpers.mjs";
-import { MIGRATIONS, settleFormat, stampFormat } from "../../scripts/cycle-format.mjs";
+import { CURRENT_FORMAT, MIGRATIONS, settleFormat, stampFormat } from "../../scripts/cycle-format.mjs";
 import { checkState } from "../../scripts/resume-check.mjs";
 import { isLiveHolder } from "../../scripts/file-lock.mjs";
 import { RETRY_CAP, pluginUpdateDetail, taskPosition, waveSetup } from "../../scripts/wave-setup.mjs";
 import { UNREADABLE_PLUGIN_VERSION, installedVersion } from "../../scripts/verification.mjs";
 import { DRIVE_LOCK_REL, acquireDriveLock, driveTokenHash, releaseDriveLock } from "../../scripts/drive-lock.mjs";
 import { RESULT_REL, holderLiveness } from "../../scripts/drive-result.mjs";
-import { parseLedgerLine, RESET_CAP, RESET_OUTCOME } from "../../scripts/task-ledger.mjs";
+import { GATE_RETRIED_OUTCOME, gateHeldOutcome, gateNarrowedOutcome, parseLedgerLine, RESET_CAP, RESET_OUTCOME } from "../../scripts/task-ledger.mjs";
 import { reviewLoopId } from "../../scripts/review-loop.mjs";
-import { escalationPlanHash } from "../../scripts/model-policy.mjs";
+import { escalationPlanHash, loadPolicy } from "../../scripts/model-policy.mjs";
 import { gitToplevel, hashSession, repoSlug } from "../../scripts/run-record.mjs";
 import { ROSTER, formatKnobsLine, resolveKnobs } from "../../scripts/resolve-knobs.mjs";
 
@@ -591,46 +591,99 @@ test("drive.via: the row's via= token is exposed; a row without one reads as an 
   assert.equal(setup(cycle(), { knobsLine: KNOBS }).drive.via, undefined, "with no row there is no via");
 });
 
-// The fixture plan with Task 2 widened to six files, so its implementer escalates on files=6 as Task 3's does on its dependencies.
+// The fixture plan with Task 2 widened to six files. The shipped policy has no list rule, so only the
+// injected one makes it an escalation candidate.
 const WIDE = PLAN.replace("- Modify: src/b.mjs\n", ["c", "d", "e", "f", "b"].map((n) => `- Modify: src/${n}.mjs\n`).join(""));
+const WIDE_POLICY = { ...loadPolicy(), qualifiedRules: [
+  { id: "wide", kind: "list", reason: "touches more than five files", evaluation: "test", when: [{ fact: "files", op: ">", value: 5 }] },
+] };
 // DRIVE_ROW's Haiku session: one family up is Sonnet.
 const SONNET_UP = (plan, tasks) => ({ family: "sonnet", model: "claude-sonnet-5-5", sessionModel: "claude-haiku-4-5", planHash: escalationPlanHash(plan), tasks });
-const TASK_2 = { task: "2", reasons: ["files=6"] };
-const TASK_3 = { task: "3", reasons: ["deps=Tasks 1+2 committed"] };
+const TASK_2 = { task: "2", reasons: ["touches more than five files"] };
+const listing = (c, opts = {}) => setup(c, { knobsLine: KNOBS, policy: WIDE_POLICY, ...opts });
 
 test("drive.escalation: the uncommitted tasks whose implementer would escalate above the session's model, the family they would get and why", () => {
-  const r = setup(cycle({ state: [DRIVE_ROW], plan: WIDE }), { knobsLine: KNOBS });
+  const r = listing(cycle({ state: [DRIVE_ROW], plan: WIDE }));
   assert.equal(r.drive.action, "start");
-  assert.deepEqual(r.drive.escalation, SONNET_UP(WIDE, [TASK_2, TASK_3]));
-  const one = setup(cycle({ state: [DRIVE_ROW], plan: WIDE, ledger: [committed(2)] }), { knobsLine: KNOBS });
-  assert.deepEqual(one.drive.escalation, SONNET_UP(WIDE, [TASK_3]), "a committed task is no candidate");
-  const none = setup(cycle({ state: [DRIVE_ROW], plan: WIDE, ledger: [committed(1), committed(2), committed(3)] }), { knobsLine: KNOBS });
+  assert.deepEqual(r.drive.escalation, SONNET_UP(WIDE, [TASK_2]));
+  const one = listing(cycle({ state: [DRIVE_ROW], plan: WIDE, ledger: [committed(2)] }));
+  assert.equal(one.drive.escalation, null, "a committed task is no candidate");
+  const none = listing(cycle({ state: [DRIVE_ROW], plan: WIDE, ledger: [committed(1), committed(2), committed(3)] }));
   assert.equal(none.drive.escalation, null, "no uncommitted candidate asks nothing");
+  const pinned = cycle({ state: [DRIVE_ROW, `- ${KNOBS.replace("implementerModel=auto", "implementerModel=claude-haiku-4-5")}`], plan: WIDE });
+  assert.equal(listing(pinned, { knobsLine: null }).drive.escalation, null, "a pin that keeps the task at the session's model leaves nothing to approve");
 });
 
 test("drive.escalation: a token for this plan asks nothing again, one for another plan asks afresh, and drive.escalate carries the raw value", () => {
-  const hash = escalationPlanHash(PLAN);
-  const answered = setup(cycle({ state: [`${DRIVE_ROW} escalate=none@${hash}`] }), { knobsLine: KNOBS });
-  assert.deepEqual([answered.drive.escalate, answered.drive.escalation], [`none@${hash}`, null]);
-  const stale = setup(cycle({ state: [`${DRIVE_ROW} escalate=sonnet:3@ffffffffffff`] }), { knobsLine: KNOBS });
-  assert.deepEqual([stale.drive.escalate, stale.drive.escalation], ["sonnet:3@ffffffffffff", SONNET_UP(PLAN, [TASK_3])]);
-  assert.equal("escalate" in setup(cycle({ state: [DRIVE_ROW] }), { knobsLine: KNOBS }).drive, false, "a row with no token has no escalate");
+  const hash = escalationPlanHash(WIDE);
+  const answered = listing(cycle({ state: [`${DRIVE_ROW} escalate=none@${hash}~haiku`], plan: WIDE }));
+  assert.deepEqual([answered.drive.escalate, answered.drive.escalation], [`none@${hash}~haiku`, null]);
+  const stale = listing(cycle({ state: [`${DRIVE_ROW} escalate=sonnet:3@ffffffffffff~haiku`], plan: WIDE }));
+  assert.deepEqual([stale.drive.escalate, stale.drive.escalation], ["sonnet:3@ffffffffffff~haiku", SONNET_UP(WIDE, [TASK_2])]);
+  assert.equal("escalate" in listing(cycle({ state: [DRIVE_ROW], plan: WIDE })).drive, false, "a row with no token has no escalate");
 });
 
 test("drive.escalation: computed on ask, start and gate; null on manual, with no session model or no family above it; absent on attach", () => {
-  const ask = cycle();
-  const asked = withEmptyRuns(() => setup(ask, { knobsLine: KNOBS, env: sessionEnv(ask.repo, "claude-sonnet-5-5") }));
+  const ask = cycle({ plan: WIDE });
+  const asked = withEmptyRuns(() => listing(ask, { env: sessionEnv(ask.repo, "claude-sonnet-5-5") }));
   assert.equal(asked.drive.action, "ask");
   assert.deepEqual(asked.drive.escalation,
-    { family: "opus", model: "claude-opus-5-5", sessionModel: "claude-sonnet-5-5", planHash: escalationPlanHash(PLAN), tasks: [TASK_3] });
-  assert.equal(setup(cycle(), { knobsLine: KNOBS }).drive.escalation, null, "a session model that cannot be read asks nothing");
-  const gated = setup(ended(cycle({ state: [DRIVE_ROW] }), runEnd("stalled", { code: 5 })), { knobsLine: KNOBS });
-  assert.deepEqual([gated.drive.action, gated.drive.escalation], ["gate", SONNET_UP(PLAN, [TASK_3])]);
-  assert.equal(setup(cycle({ state: [MANUAL_ROW] }), { knobsLine: KNOBS }).drive.escalation, null);
+    { family: "opus", model: "claude-opus-5-5", sessionModel: "claude-sonnet-5-5", planHash: escalationPlanHash(WIDE), tasks: [TASK_2] });
+  assert.equal(listing(cycle({ plan: WIDE })).drive.escalation, null, "a session model that cannot be read asks nothing");
+  const gated = listing(ended(cycle({ state: [DRIVE_ROW], plan: WIDE }), runEnd("stalled", { code: 5 })));
+  assert.deepEqual([gated.drive.action, gated.drive.escalation], ["gate", SONNET_UP(WIDE, [TASK_2])]);
+  assert.equal(listing(cycle({ state: [MANUAL_ROW], plan: WIDE })).drive.escalation, null);
   const fable = "- drive: auto model=claude-fable-5-2 opted=2026-11-29T10:00:00Z via=answer";
-  assert.equal(setup(cycle({ state: [fable] }), { knobsLine: KNOBS }).drive.escalation, null, "no priced family ranks above Fable");
-  const attached = cycle({ state: [DRIVE_ROW], ledger: [committed(1)] });
+  assert.equal(listing(cycle({ state: [fable], plan: WIDE })).drive.escalation, null, "no priced family ranks above Fable");
+  const attached = cycle({ state: [DRIVE_ROW], ledger: [committed(1)], plan: WIDE });
   withLock(attached, () => assert.equal("escalation" in setup(attached).drive, false));
+});
+
+const OPUS_ROW = `- drive: auto model=claude-opus-5-5 effort=high opted=2026-12-05T09:00:00Z via=answer escalate=none@${escalationPlanHash(PLAN)}~opus advisor=opus~opus`;
+const DRIVE_ROW_SCRIPT = fileURLToPath(new URL("../../scripts/drive-row.mjs", import.meta.url));
+
+test("drive.ceilingMismatch: a /model switch after the row exists is reported, and the run-under-live answer clears every old approval", () => {
+  const c = cycle({ state: [OPUS_ROW] });
+  const switched = withEmptyRuns(() => setup(c, { knobsLine: KNOBS, env: sessionEnv(c.repo, "claude-sonnet-5-5") }));
+  assert.equal(switched.drive.action, "start");
+  assert.deepEqual(switched.drive.ceilingMismatch, { row: "claude-opus-5-5", live: "claude-sonnet-5-5" });
+  assert.deepEqual([switched.drive.escalate, switched.drive.advisor], [`none@${escalationPlanHash(PLAN)}~opus`, "opus"]);
+  const same = cycle({ state: [OPUS_ROW] });
+  assert.equal(withEmptyRuns(() => setup(same, { knobsLine: KNOBS, env: sessionEnv(same.repo, "claude-opus-5-5") })).drive.ceilingMismatch, null);
+  assert.equal(setup(cycle({ state: [OPUS_ROW] }), { knobsLine: KNOBS }).drive.ceilingMismatch, null, "an unreadable live model reports nothing");
+  const answered = spawnSync(process.execPath, [DRIVE_ROW_SCRIPT, "--state", c.statePath, "--ceiling", "claude-sonnet-5-5", "--effort", "high"], { encoding: "utf8" });
+  assert.equal(answered.status, 0, answered.stderr);
+  const after = withEmptyRuns(() => setup(c, { knobsLine: KNOBS, env: sessionEnv(c.repo, "claude-sonnet-5-5") }));
+  assert.equal(after.drive.ceilingMismatch, null);
+  assert.equal(after.drive.model, "claude-sonnet-5-5");
+  assert.deepEqual(["escalate" in after.drive, "advisor" in after.drive], [false, false]);
+  const attached = cycle({ state: [OPUS_ROW], ledger: [committed(1)] });
+  withLock(attached, () => assert.equal("ceilingMismatch" in setup(attached, { env: sessionEnv(attached.repo, "claude-sonnet-5-5") }).drive, false));
+});
+
+test("drive.advisorOffer: asked once, for the family the ceiling pairs with, wherever the advisor can run", () => {
+  const offer = (state, env = {}) => setup(cycle({ state }), { knobsLine: KNOBS, env }).drive.advisorOffer;
+  const opus = "- drive: auto model=claude-opus-5-5 effort=high opted=2026-12-05T09:00:00Z via=answer";
+  assert.deepEqual(offer([opus]), { family: "opus" });
+  assert.deepEqual(offer([DRIVE_ROW]), { family: "sonnet" }, "a Haiku session is offered the family above it");
+  assert.equal(offer([`${opus} advisor=none~opus`]), null, "an answered row asks nothing again");
+  for (const stale of ["advisor=none~sonnet", "advisor=opus"])
+    assert.deepEqual(offer([`${opus} ${stale}`]), { family: "opus" }, `${stale} answers nothing under this ceiling`);
+  assert.equal(offer([opus], { CLAUDE_CODE_DISABLE_ADVISOR_TOOL: "1" }), null);
+  assert.equal(offer([opus], { CLAUDE_CODE_USE_BEDROCK: "1" }), null);
+  assert.equal(offer([MANUAL_ROW]), null);
+});
+
+test("drive.escalation: only a qualified list rule makes a candidate, with its own reason; the shipped policy makes none", () => {
+  assert.equal(setup(cycle({ state: [DRIVE_ROW], plan: WIDE }), { knobsLine: KNOBS }).drive.escalation, null,
+    "files and dependencies no longer list a task");
+  const r = listing(cycle({ state: [DRIVE_ROW], plan: WIDE }));
+  assert.deepEqual(r.drive.escalation, SONNET_UP(WIDE, [TASK_2]));
+  const answered = `${DRIVE_ROW} escalate=none@${escalationPlanHash(WIDE)}~haiku`;
+  assert.equal(listing(cycle({ state: [answered], plan: WIDE })).drive.escalation, null);
+  const otherCeiling = `${DRIVE_ROW} escalate=none@${escalationPlanHash(WIDE)}~opus`;
+  assert.notEqual(listing(cycle({ state: [otherCeiling], plan: WIDE })).drive.escalation, null,
+    "an answer given under another ceiling is asked again");
 });
 
 test("drive.action: an auto style starts on no result, a resumable end or a crash, and gates on an end that needs an answer", () => {
@@ -693,13 +746,14 @@ test("overview: waves, tasks and committed counts from the Dispatch Map, for par
 });
 
 const stateOf = (c) => readFileSync(c.statePath, "utf8");
+const CURRENT_ROW = new RegExp(`^- format: ${CURRENT_FORMAT}$`, "m");
 
 test("format: an older cycle gains the row silently and resumes where it was", () => {
   const c = cycle({ ledger: [committed(1)] });
   const r = setup(c);
   assert.equal(r.action, "resume");
   assert.deepEqual([r.formatReport, r.formatQuestion], [[], null]);
-  assert.match(stateOf(c), /^- format: 1$/m);
+  assert.match(stateOf(c), CURRENT_ROW);
   assert.equal(r.overview.committed, 1);
 });
 
@@ -823,7 +877,7 @@ test("format: a stage a pending migration renames to execution is migrated first
     assert.equal(r.state.stage, "execution");
     assert.match(r.formatReport.join("\n"), /retired-stage is now execution/);
     assert.match(stateOf(c), /^- stage: execution$/m);
-    assert.match(stateOf(c), /^- format: 1$/m);
+    assert.match(stateOf(c), CURRENT_ROW);
     assert.equal(r.overview.committed, 1);
   });
 });
@@ -849,7 +903,7 @@ test("format: a driven session migrates a renamed stage before it reads it, once
 });
 
 test("format: a current-format cycle is read exactly as before, and its file is not touched", () => {
-  const c = cycle({ state: ["- format: 1"], ledger: [committed(1)] });
+  const c = cycle({ state: [`- format: ${CURRENT_FORMAT}`], ledger: [committed(1)] });
   const before = stateOf(c);
   const r = setup(c);
   assert.equal(r.action, "resume");
@@ -870,7 +924,7 @@ test("format: beside a running driver an interactive resume attaches and changes
 test("format: a driven session migrates under its own driver, and a driven question stops needs-user", () => {
   const plain = cycle({ state: [DRIVE_ROW], ledger: [] });
   withLock(plain, () => assert.notEqual(driven(plain).stopReason, "cycle-format"));
-  assert.match(stateOf(plain), /^- format: 1$/m);
+  assert.match(stateOf(plain), CURRENT_ROW);
 
   const headerless = cycle({ state: [DRIVE_ROW] });
   writeFileSync(headerless.ledgerPath, `${committed(1)}\n`);
@@ -1016,7 +1070,7 @@ test("a stopped row is reported on state, with the record's position and left li
 });
 
 function drivenWithLock(env, opts = {}) {
-  const c = cycle({ state: [DRIVE_ROW, "- format: 1"], ledger: [] });
+  const c = cycle({ state: [DRIVE_ROW, `- format: ${CURRENT_FORMAT}`], ledger: [] });
   const before = readFileSync(c.statePath, "utf8");
   let r;
   withLock(c, () => { r = setup(c, { drive: true, env: { DEVCYCLE_DRIVE_TOKEN: TOKEN, ...env }, ...opts }); });
@@ -1129,12 +1183,12 @@ test("format: the session a live driver started migrates, and a provably dead lo
     assert.equal(r.action, "resume", r.stopDetail);
     assert.deepEqual(r.formatReport, []);
   });
-  assert.match(stateOf(c), /^- format: 1$/m);
+  assert.match(stateOf(c), CURRENT_ROW);
 
   const dead = deadLock(cycle({ ledger: [committed(1)] }));
   const r = setup(dead);
   assert.deepEqual(r.formatReport, []);
-  assert.match(stateOf(dead), /^- format: 1$/m);
+  assert.match(stateOf(dead), CURRENT_ROW);
 });
 
 test("format: a resume that waited while another session migrated reads the migrated files", async () => {
@@ -1284,4 +1338,11 @@ test("a cycle read from the worktree that holds its branch stops foreign-state a
   assert.match(r.stopDetail, /your checkout holds the recorded branch/);
   assert.doesNotMatch(r.stopDetail, /does not hold/);
   assert.match(r.stopDetail, /^[^;&|`\n]+$/, "one line a drive-mode stop can print");
+});
+
+test("a gate line holds the task for the user only when it is a hold; a retry or narrowing note resumes at the commit", () => {
+  const at = (outcome) => taskPosition([entry(2, "review-verdict", "accepted"), entry(2, "gate", outcome)].map(parseLedgerLine));
+  assert.deepEqual(at(gateHeldOutcome(1)), { position: "gate-held", next: "needs-user" });
+  assert.deepEqual(at(GATE_RETRIED_OUTCOME), { position: "gate-noted", next: "commit" });
+  assert.deepEqual(at(gateNarrowedOutcome("node --test tests/unit/a.test.mjs")), { position: "gate-noted", next: "commit" });
 });

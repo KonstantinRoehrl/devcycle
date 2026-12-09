@@ -43,6 +43,12 @@ test("a drafter is fast only when every task is small and interface-pinned", () 
   assert.equal(draftTier([task(1, 1, { files: ["a", "b", "c", "d", "e", "f"] })]), "session");
 });
 
+test("draftTier prices a cross-package drafter on the session tier, as its real dispatch runs", () => {
+  assert.equal(draftTier([task(1, 1, { files: ["a.mjs"], produces: 1 })]), "fast");
+  assert.equal(draftTier([task(1, 1, { files: ["a.mjs"], produces: 1, crossPackage: true })]), "session");
+  assert.equal(draftTier([task(1, 1, { files: ["a.mjs"] }), task(2, 1, { files: ["b.mjs"], crossPackage: true })]), "session");
+});
+
 test("calibration takes two passes within the error bound", () => {
   assert.equal(isCalibrated(), false);
   assert.equal(isCalibrated({ passes: [{ id: "a", errorPct: 12 }], maxErrorPct: 35 }), false);

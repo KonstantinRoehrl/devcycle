@@ -5,6 +5,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { spawnSync } from "node:child_process";
 import { roleOf, roundOf, costDelta, namesModel, depthClass } from "../../hooks/dispatch-sensor.mjs";
+import { drafterFactsTag } from "../../scripts/model-policy.mjs";
 import { recordAgentWindow } from "../../hooks/lib/agent-windows.mjs";
 import { HARD_STOP, OVER_BUDGET, windowFor } from "../../scripts/depth-bands.mjs";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
@@ -600,6 +601,23 @@ test("a resumed checker stays checker: only a continued drafter is repair work",
   appendTurn(fx);
   callHook(fx);
   assert.deepEqual(costRows(fx).map((r) => [r.role, r.continuationOf]), [["checker", 0], ["checker", 1]]);
+});
+
+test("a drafter's row records the routing facts its description tags; its repair row and an untagged row carry none", () => {
+  const facts = { codePinned: false, newAbstraction: true, maxFiles: 4, crossPackage: false };
+  const fx = fixture();
+  writeSidecar(fx, { agentType: "devcycle:plan-drafter", description: `plan-drafter: Task 3 ${drafterFactsTag(facts)}`, model: "sonnet" });
+  callHook(fx);
+  appendTurn(fx);
+  callHook(fx);
+  const [first, repair] = costRows(fx);
+  const recorded = (row) => Object.fromEntries(Object.keys(facts).filter((key) => key in row).map((key) => [key, row[key]]));
+  assert.deepEqual(recorded(first), facts);
+  assert.deepEqual(recorded(repair), {});
+  const untagged = fixture();
+  writeSidecar(untagged, { agentType: "devcycle:plan-drafter", description: "plan-drafter: Task 3", model: "sonnet" });
+  callHook(untagged);
+  assert.deepEqual(recorded(costRows(untagged)[0]), {});
 });
 
 test("namesModel: a named model is explicit; none, empty or inherit is not", () => {

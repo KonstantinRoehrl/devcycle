@@ -9,18 +9,16 @@ comma-separated pool the resolver has already normalized.
 
 ## Model tiers
 
-Model names are configuration, not prose. Each stage's `*Model` knob
+Each stage's `*Model` knob
 (`implementerModel`, `taskReviewerModel`, `walkthroughModel`, `branchReviewModel`)
 resolves the same way:
 
-- the value `auto` → derive the model per the predicates below;
+- the value `auto` → derive the model as below;
 - a value with no comma → a pin: use it verbatim for every dispatch, subject
   only to the ceiling below;
 - a value with one or more commas → a **pool**: an ordered list of ids,
   ascending by capability, position declaring order. Entries are trimmed and
-  empties dropped, so a pool that parses to one id is a pin. A pool cannot be
-  an array in the manifest — `userConfig` types are `string | number | boolean |
-  directory | file` — so the comma is the ordering, not a workaround.
+  empties dropped, so a pool that parses to one id is a pin.
 
 Derivation picks between two tiers — defined by capability, never by a
 model id written here, because ids in playbook prose rot as models change:
@@ -40,45 +38,37 @@ model id written here, because ids in playbook prose rot as models change:
   interactive run outside planning nothing mitigates that today**: every dispatch that resolves to
   this tier runs at that default, while its `dispatch` row records the session's own id. In a driven
   run the caveat does not apply: the driver removes the variables `SCRUBBED_ENV` in
-  `scripts/drive-execution.mjs` lists, and every session-tier dispatch names the ceiling. An
-  escape hatch exists, unwired and narrower than this caveat; `sessionTierUnreachable` in
-  `scripts/model-pool.mjs` owns what it covers.
+  `scripts/drive-execution.mjs` lists, and every session-tier dispatch names the ceiling.
 - **fast tier** — the newest fast/small Claude model available to this
   session (the current Sonnet-class generation). If no such id can be
   resolved with confidence, fall back to the session tier — a stronger
   model is never the wrong direction.
 
-Derivation predicates (dispatch-time-observable inputs only):
+**The ladder.** An implementer attempt runs on rung 1 plus its task's verified failures, which
+`verifiedFailures` in `scripts/task-ledger.mjs` counts: blocking review findings, or a red green gate.
+A red the gate commit's parent shares is a `gate` line, not a rejection (`references/ledger.md` § Task scripts). Rung 1 is the fast tier at the base effort, rung 2
+the fast tier one level of `EFFORT_LEVELS` (`scripts/claude-settings.mjs`) up, capped at `EFFORT_CAP`
+(`scripts/model-policy.mjs`), rung 3 the session tier at the base effort. The ladder adds no round:
+a rejection in review round `ROUND_CAP` (`scripts/review-loop.mjs`) ends the task
+`exhausted-unresolved`, whatever its rung. Rung 2 is skipped when the effort is at the cap, unknown,
+or cannot reach the subagent (`perDispatchEffort` in `scripts/claude-settings.mjs`, the
+`agent-effort-parameter` row of `references/platform-sources.md` § Facts), and an `auto`
+dispatch's outcome names why. When the session tier is the fast tier, rungs 2 and 3 raise effort
+instead. A pin keeps its model and climbs effort only; a pool's rung 3 moves one entry up, or climbs
+effort where the ceiling holds both on one model. A task reviewer runs on the fast tier at the base
+effort, and on the session tier when the round it reviews ran there or above the fast tier. Only a current
+approval (**The ceiling** below) lifts it above the session, when that round ran above it: to the round's model,
+never above the approved one, and a set `taskReviewerModel` is held at or below that. `walkthroughModel` and
+`branchReviewModel` have no ladder — both judge — so a pool on either resolves to its top entry, still under the ceiling.
 
-- **implementer**: **fast tier by default.** Escalate to session tier only
-  on a dispatch-time-observable signal — the task's `**Files:**` block lists
-  more than 5 files; or `**Dependencies:**` is anything other than `none`; or
-  any step fails to name its file and expected behavior; or a prior review
-  round on this task returned blocking findings (escalate on retry, never on
-  the first attempt). Measured, fast-tier implementers did the same raw work
-  as session-tier ones (785k vs 794k context units, 18k vs 20k output tokens
-  per run) at the lower per-token rates `scripts/pricing.mjs` holds, and a wrong cheap guess
-  costs at most one review round. `scripts/task-dispatch.mjs` derives all four signals but the
-  unnamed-step one, which the coordinator passes as `--steps-unspecified`.
-- **task-reviewer**: fast tier iff the task diff is ≤400 changed lines
-  and ≤5 files; else session tier. `scripts/task-dispatch.mjs` applies it through `scripts/model-policy.mjs`, which holds both limits.
-- **research / exploration dispatch** (`references/delegation.md` §
-  Research dispatches): fast tier, always — read-only work whose output is a
-  map rather than a judgment. Session tier remains for dispatches that must
-  judge: review, diagnosis, design.
-
-**The ladder.** A pool uses the same predicates as `auto`, counted rather than
-thresholded: `rung = 1 + the number of escalation signals that fired`, clamped
-to the pool's length. Zero signals is rung 1, which is why leaving a knob unset
-behaves exactly as it does today. `walkthroughModel` and `branchReviewModel`
-have no complexity predicate — both judge — so a pool on either saturates the
-ladder and resolves to its top rung, still under the ceiling below.
+**Research and exploration dispatches** (`references/delegation.md` § Research dispatches) take the
+fast tier, always — read-only work whose output is a map rather than a judgment. The session tier
+remains for dispatches that must judge: review, diagnosis, design.
 
 **The ceiling.** No dispatch, by any path — `auto`, a pool, or a pin — resolves
 to a model above the orchestrator's own tier. In a driven run the orchestrator's tier is the
 ceiling's, the model the cycle was opted in on, not the coordinator's. Ordering is by family, held in
-`${CLAUDE_PLUGIN_ROOT}/references/model-tiers.json` rather than in this text, for
-the reason this section already gives about ids in prose; a newer model of a
+`${CLAUDE_PLUGIN_ROOT}/references/model-tiers.json` rather than in this text; a newer model of a
 weaker family does not outrank an older model of a stronger one. A pick above the
 ceiling clamps to the highest entry at or below it; a pin has no lower entry to
 fall to, so a pin above the ceiling clamps to the orchestrator's own id, dispatched
@@ -86,43 +76,30 @@ as an explicit override. Where nothing qualifies — an
 id or an orchestrator the table cannot rank, or a pool whose every rung sits above
 the orchestrator — resolution dispatches with no model override at all, the one
 form that cannot exceed the orchestrator by construction. A clamp is logged, never
-silent. One exception, in a driven run only: a task the user allowed a stronger model at the start (`references/drive.md` § The start path, the row's `escalate=` token) escalates to that family, one above the ceiling, instead of to the ceiling. Only its escalations move, its implementer's and its task reviewer's, each on its own signals; its other dispatches, every other task and the fast tier stay where the ceiling puts them, and `model=` is never changed.
+silent. The only path above the ceiling is a driven task the user allowed at the start (`references/drive.md`
+§ The start path), for its implementer and reviewer, listed only by a rule in `references/model-policy.json`'s
+`qualifiedRules` that passed the bar `scripts/routing-bar.mjs` judges (the bar is set in
+`docs/decisions/README.md`, 2026-12-04); the shipped set is empty, so nothing is listed today.
+
+A pinned or ceiling id is dispatched as its family's alias, the only form the Agent tool takes (the
+`agent-model-aliases` row of `references/platform-sources.md` § Facts), and the dispatch row records
+that alias as `dispatchModel`, and the `--model` value, else a set knob's whole value (a pool's list
+included), as `requestedModel`. An id no alias matches dispatches with no model override, the form
+that cannot exceed the orchestrator.
 
 **Resolving a configured knob.** `scripts/task-dispatch.mjs` resolves `implementerModel` and
 `taskReviewerModel` per dispatch. The branch review and the on-device walkthrough are not dispatched
 through it, so a caller resolves `branchReviewModel` and `walkthroughModel` with § Roles'
 `model-policy.mjs --role branch-review|walkthrough --knob "<the knob's value>"`. It runs the pin,
-pool, ladder and ceiling arithmetic of `scripts/model-pool.mjs`, giving a pool the saturating
-`Infinity` signal, and prints `model`, `dispatch`, `effort` and `outcome`. Dispatch on `model`, with
+pool and ceiling arithmetic of `scripts/model-pool.mjs`, and prints `model`, `dispatch`, `effort` and `outcome`. Dispatch on `model`, with
 `null` meaning dispatch with no model override at all, and record `outcome` verbatim as the ledger
-event's `outcome=` field: it is already written in every form the Auditability paragraph below
-enumerates. Nothing runs `model-pool.mjs` by hand.
+event's `outcome=` field. Nothing runs `model-pool.mjs` by hand.
 
-Upstream's Model Selection tiers are background only; these predicates
-decide. Auditability: every dispatch's ledger event records the decision and
-its inputs — `outcome=model fast:<resolved id> (auto: files=3, deps=none,
-steps=specified)` or `outcome=model session (auto: escalated on files=9)` for
-derived choices, `outcome=model session (auto)` for an unset knob passed to the module
-anyway, `outcome=model fast:<resolved id> (auto: lines=40, files=2)` for a task reviewer, `outcome=model <id> (pinned)` for explicit config.
-In a driven run a session-tier outcome names the ceiling, as in
-`outcome=model session:<ceiling id> (auto: escalated on files=9)`. An escalation whose session
-and fast tiers share a family records
-`outcome=model fast:<id> (auto: session tier is the fast tier; signals files=9)`, never an
-escalation. An allowed escalation records `outcome=model escalated:<id> (auto: approved escalation on files=9)`. Under an `escalate=` token for the current plan, a driven dispatch the approval did not cover, which would have gone higher, keeps its form and gains `, capped: <family> not approved` before the closing parenthesis, as in `outcome=model fast:<id> (auto: session tier is the fast tier; signals files=9, capped: opus not approved)`. The coordinator's start records `model <id> (coordinator: fast tier under <ceiling id>)`
-or `model <id> (coordinator: ceiling)`. A pooled
-pick records `outcome=model <id> (pooled: rung <n>/<len>)`, gaining
-`, clamped from <requested-id>` when the ceiling moved it; a clamped pin records
-`outcome=model <id> (pinned, clamped from <requested-id>)`; a fall-through to no
-override records `outcome=model session (ceiling: <id> unranked)` or
-`outcome=model session (ceiling: no rung at or below <orchestrator-id>)`. Two further forms are
-implemented but have no producer yet. With `--session-tier-unreachable` set, an escalation that
-lands on the session tier records, naming the orchestrator's own id,
-`outcome=model <id> (escalated, session unreachable: explicit override)`, or
-`outcome=model session (escalated, unreachable and unranked)` when that id cannot be ranked. Both
-forms need an escalation: a pin that falls through instead records
-`outcome=model session (ceiling: <id> unranked)`. `sessionTierUnreachable` in
-`scripts/model-pool.mjs` owns what counts as an escalation; no caller passes that flag, so neither form can appear in a
-ledger this version writes. An escalation always names the signal that fired. Research dispatches
+Upstream's Model Selection tiers are background only; this policy decides. Auditability: every
+dispatch's ledger line records `resolveRole`'s `outcome` verbatim (examples:
+`model fast:<id> (rung 1)`, `model session (rung 3, rung 2 skipped: effort at cap)`,
+`model fast:<id> (review, class step 0)`). `resolveRole` in `scripts/model-policy.mjs` owns every
+form, and `ROUTING_FORMS` in `scripts/drive-progress.mjs` labels them for the band. Research dispatches
 that run before any ledger exists log nothing; where a ledger exists, same shape.
 
 ## Roles
@@ -142,16 +119,19 @@ row of `references/platform-sources.md` § Facts), `effort` and `outcome`.
 | `starter` | interactive session that starts the driver | the user's own model; hands off, no relayed turns at driveWatch=end | none |
 | `driver` | Node script | none: model-free | none |
 | `coordinator` | driven claude -p, one per wave | fast tier, capped at the ceiling | none |
-| `implementer` | subagent | fast tier; session tier on the existing signals | `implementerModel` |
-| `task-reviewer` | subagent | fast tier within the line and file limits, else session tier | `taskReviewerModel` |
+| `implementer` | subagent | fast tier; a verified failure raises its effort, then the session tier | `implementerModel` |
+| `task-reviewer` | subagent | fast tier; the session tier when its implementer's round ran there | `taskReviewerModel` |
 | `branch-review` | subagent | session tier | `branchReviewModel` |
 | `walkthrough` | subagent | session tier | `walkthroughModel` |
 | `planning-session` | session or a later driven session | session tier | none |
 | `research` | planning subagent | fast tier | none |
 | `spike` | planning subagent | fast tier | none |
 | `checker` | planning subagent | fast tier | none |
-| `drafter` | planning subagent | fast tier; session tier on a code-pinned task, a new abstraction, too many files or cross-package scope | none |
+| `drafter` | planning subagent | fast tier; session tier on a code-pinned task, a new abstraction, too many files or cross-package scope (an unproven default) | none |
 | `repair` | planning subagent | the tier of the drafter it repairs | none |
+
+Brainstorm's `devcycle:researcher` has no role row, because it runs at the session tier as
+`references/brainstorm-research.md` says, an exception to § Model tiers' rule for research dispatches.
 
 Planning names the model of every dispatch it makes (`--role research|spike|drafter|repair|checker`,
 with the drafter's facts `codePinned`, `newAbstraction`, `maxFiles` and `crossPackage`): a fast-tier

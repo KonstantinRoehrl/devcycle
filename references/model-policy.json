@@ -1,6 +1,7 @@
 {
   "dispatchForm": "alias",
   "fastFamily": "sonnet",
+  "qualifiedRules": [],
   "roles": {
     "starter": {
       "layer": "interactive session that starts the driver",
@@ -25,19 +26,17 @@
     },
     "implementer": {
       "layer": "subagent",
-      "default": "fast tier; session tier on the existing signals",
+      "default": "fast tier; a verified failure raises its effort, then the session tier",
       "tier": "auto",
       "knob": "implementerModel",
-      "effort": "inherit",
-      "limits": { "maxFiles": 5 }
+      "effort": "inherit"
     },
     "task-reviewer": {
       "layer": "subagent",
-      "default": "fast tier within the line and file limits, else session tier",
+      "default": "fast tier; the session tier when its implementer's round ran there",
       "tier": "auto",
       "knob": "taskReviewerModel",
-      "effort": "inherit",
-      "limits": { "maxLines": 400, "maxFiles": 5 }
+      "effort": "inherit"
     },
     "branch-review": {
       "layer": "subagent",
@@ -83,7 +82,7 @@
     },
     "drafter": {
       "layer": "planning subagent",
-      "default": "fast tier; session tier on a code-pinned task, a new abstraction, too many files or cross-package scope",
+      "default": "fast tier; session tier on a code-pinned task, a new abstraction, too many files or cross-package scope (an unproven default)",
       "tier": "auto",
       "knob": null,
       "effort": "inherit",

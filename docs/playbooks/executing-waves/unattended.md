@@ -17,7 +17,12 @@ or the planning session going straight on into it — and that asks one question
 - **Start unattended** — the session records
   `- drive: auto model=<id> effort=<level|default> opted=<stamp> via=answer` in `.devcycle/state.md`
   (the model you opted in on, which becomes the cycle's ceiling, and the effort, as the depth probe reads them), starts the driver and watches it.
-  Both are fixed for the cycle: a later `/model` or `/effort` does not reach the run.
+  A later `/effort` on its own does not reach the run. If you switch `/model` to another model
+  family before a later start, the start asks whether to run under the new model or keep the
+  recorded one. Running under the new model also records the effort the depth probe reads then,
+  and drops any advisor or stronger-model answer, which is asked again where it still applies;
+  keeping leaves the row as it is. A switch within one family asks nothing, and the run stays on
+  the recorded model.
 - **Walk the waves manually** — it records `- drive: manual chosen=<stamp> via=answer` and walks
   the waves in that session, as before.
 
@@ -30,17 +35,23 @@ only decides whether a start is confirmed. Only your answer or the `unattended` 
 in; no agent opts in, answers a gate for you, or starts a driver outside
 `/devcycle:continue`.
 
-**A stronger model for large tasks.** No dispatch of an unattended run goes above the model you opted
-in on. When the plan holds tasks big enough that they would normally use a stronger model (many
-files, or work that depends on other tasks), the start asks one more question before the driver
-starts, under any `executionMode`: may those tasks run one model family up (Haiku to Sonnet, Sonnet
-to Opus, Opus to Fable) when they need it? Answer **Allow all**, **Allow none**, or name the tasks.
-The answer is kept on the `drive:` row with a fingerprint of the plan, so later sessions do not ask
-again, and a changed plan asks afresh. An allowed task's small dispatches run where they always
-did. A task you did not allow keeps the session's model, its ledger line says it was capped, and
-the end of the run names it. Which family the question offers is the rule of `escalationTarget` in
-[`scripts/model-policy.mjs`](../../../scripts/model-policy.mjs) over the family ranks in
-[`references/model-tiers.json`](../../../references/model-tiers.json).
+**The advisor.** A driven run may consult an advisor model of the family `advisorFamily` in
+[`scripts/model-policy.mjs`](../../../scripts/model-policy.mjs) picks: your model's family when it
+ranks above the fast tier, the next family up when your model is the fast tier. The start asks once,
+**Allow** or **No advisor**, and keeps the answer on the `drive:` row. Advisor tokens bill at that
+family's rates and are counted inside each driven session's reported cost. It is not offered where
+`advisorUnavailable` in the same script gives a reason. A driver that cannot pass an allowed advisor
+runs without it and says why on each session's start line in `.devcycle/drive.log`. The facts are the `advisor-*` rows of
+[`references/platform-sources.md`](../../../references/platform-sources.md) § Facts.
+
+**A stronger model than yours.** No dispatch of an unattended run goes above the model you opted in
+on unless a rule in [`references/model-policy.json`](../../../references/model-policy.json)'s
+`qualifiedRules` lists the task and you allow it at the start, which lifts that task's implementer.
+A round that then runs above your model is reviewed on the model it ran on, and a `taskReviewerModel`
+you set is held at or below it. The advisor above is not a dispatch and has its own question. The list is empty until a rule
+passes the bar [`scripts/routing-bar.mjs`](../../../scripts/routing-bar.mjs) judges, so the
+stronger-model question does not appear today. A task you did not allow is reported capped at the
+end.
 
 ## What /devcycle:continue does
 
@@ -99,14 +110,15 @@ attaches or picks up the end.
    request. A refused start, like `--dry-run`, leaves both where they are.
 2. **One session per wave.** While the state is at `stage: execution` it starts
    `claude -p "/devcycle:continue --drive .devcycle/state.md"` with `--model <coordinator>`, `--effort <level>`
-   (left out at `default`, with `CLAUDE_CODE_EFFORT_LEVEL` set to the same level or removed),
+   (left out at `default`),
    `--permission-mode auto`, `--output-format stream-json`, `--verbose` and the lean surface below
-   (plus `--max-budget-usd` when you set `--max-usd`), with `DEVCYCLE_NESTED_RUN`, `CLAUDECODE` and
-   the subagent model and effort overrides (`SCRUBBED_ENV` in
+   (plus `--max-budget-usd` when you set `--max-usd`), with `DEVCYCLE_NESTED_RUN`, `CLAUDECODE`,
+   `CLAUDE_CODE_EFFORT_LEVEL` and the subagent model and effort overrides (`SCRUBBED_ENV` in
    [`scripts/drive-execution.mjs`](../../../scripts/drive-execution.mjs); what each does is the
    `subagent-model-precedence` row of
    [`references/platform-sources.md`](../../../references/platform-sources.md) § Facts) removed
-   from the session's environment so devcycle's hooks module stays active and no configured default
+   from the session's environment so devcycle's hooks module stays active, a dispatch can carry its
+   own effort (the `agent-effort-parameter` row there) and no configured default
    reroutes a dispatch the scripts resolved, and this run's token in
    `DEVCYCLE_DRIVE_TOKEN`, and `CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0`, so headless mode never stops its
    running subagents 10 minutes after a turn ends. The session resumes from the files
@@ -181,7 +193,7 @@ before effort was recorded is resolved at each start from `CLAUDE_EFFORT` and yo
   the driver waits 5 minutes, charged to `--max-backoff` like a transient failure, and judges its
   ledger lines as it would an ended session's — a subagent can work silently for longer than 30
   minutes: no line beyond a dispatch's start (an implementer's `dispatched`, a reviewer's `review-round`) or
-  its recorded ending (`dispatch-ended`) counts as a stall, and such lines but no report, verdict or commit count as churn.
+  its recorded ending (`dispatch-ended`) counts as a stall, and such lines but no report, verdict (a `gate` line counts as one here) or commit count as churn.
   `--max-stalls` or `--max-churn` such sessions in a row end the run (exit 5).
 - **A dead dispatch.** On each 30 s heartbeat the driver checks the session's dispatches. Once one
   has ended without its report or findings file (or gone quiet for 15 minutes), stayed so for 5
@@ -233,7 +245,7 @@ Your own terminal is not guarded. To work on something else meanwhile, use anoth
   turn. Its header names the driver session — the session whose `--wait` is live, which registers itself in `.devcycle/drive-watcher.json` — with its model, effort, context use (`ctx NN%`), the run's elapsed time and its tokens, or `no watcher` and the drive row's model when no live wait is registered; while a driven session runs, a `session <n>` row below it shows that session the same way, with its own elapsed time; a strip shows each wave's
   committed count (`✓` done, `●` current, `○` pending) and the total; one row per task of the
   current wave shows its step — pending, implementing, reviewing, fixing, committing or
-  needs-user, with the review round and any rejections — or `✓ committed`. A running task's row adds the model its dispatch runs on, its effort and `ctx`, the routing outcome that picked the model (`fast`, `esc <signals>`, `approved <signals>` for a task you allowed a stronger model, `capped <family>` for one that would have used a family you did not allow, `session`, `ceiling`, `pinned`, `pinned, clamped`, `pool <n>/<len>` or `pool <n>/<len> + clamped`), its elapsed time, tool count and tokens; on a narrow terminal a row drops its tokens, then its `ctx`, before it cuts its step, round or rejection warning, and a band taller than the prompt area allows folds the wave's committed and pending rows into one; a quiet one shows `? … silent <m>` and one that ended without its output
+  needs-user, with the review round and any rejections — or `✓ committed`. A running task's row adds the model its dispatch runs on, its effort and `ctx`, the routing outcome that picked the model (`fast`, `fast, effort <level>` after a failure raised its effort, `fast, at its limit`, `session`, `session, <why rung 2 was skipped>`, `start <rule>`, `approved` for a task you allowed a stronger model, `capped <family>` for one that would have used a family you did not allow, `ceiling`, `pinned`, `pinned, effort <level>`, `pinned, clamped`, `pool <i>/<len>`, `pool <i>/<len>, effort <level>` or `pool <i>/<len> + clamped`), its elapsed time, tool count and tokens; on a narrow terminal a row drops its tokens, then its `ctx`, before it cuts its step, round or rejection warning, and a band taller than the prompt area allows folds the wave's committed and pending rows into one; a quiet one shows `? … silent <m>` and one that ended without its output
   `↻ … ended before reporting — redispatching`, both in warning. A driven dispatch that names the
   cycle's ceiling reads with the same routing labels. A wait shows `⏸ <what> — resumes <time>`, a stop for you
   `✖ stopped for you — <detail>`, and the end `✓ run complete` or `✖ run ended: <outcome>`, each
@@ -271,7 +283,7 @@ Your own terminal is not guarded. To work on something else meanwhile, use anoth
 | --- | --- | --- |
 | `--state <path>` | required | The cycle's `.devcycle/state.md`. |
 | `--model <id>` | the coordinator under the `drive:` row's model | Runs every session's coordinator on this model instead. The ceiling, which every dispatch the scripts resolve stays under, is still the `drive:` row's model. |
-| `--effort <level>` | the `drive:` row's effort | Runs every session at another level instead, one of `EFFORT_LEVELS` in [`scripts/claude-settings.mjs`](../../../scripts/claude-settings.mjs); `default` passes no `--effort` and removes `CLAUDE_CODE_EFFORT_LEVEL`. |
+| `--effort <level>` | the `drive:` row's effort | Runs every session at another level instead, one of `EFFORT_LEVELS` in [`scripts/claude-settings.mjs`](../../../scripts/claude-settings.mjs); `default` passes no `--effort`. |
 | `--plugins <names>` | `none` | The plugins a session keeps beside devcycle and superpowers: `none`, a comma-separated list of names, or `all` for the full surface with MCP servers. `/devcycle:continue` passes the `drivePlugins` setting. |
 | `--max-usd <n>` | none | Total dollar cap across sessions; each session gets the remainder as `--max-budget-usd`. On a subscription plan the cost is an estimate; a session that reports no cost is charged one priced from its streamed usage and its transcripts. |
 | `--max-stalls <n>` | 2 | Consecutive sessions that add no ledger line beyond a dispatch's start or recorded ending before the driver gives up (exit 5). |
@@ -280,7 +292,7 @@ Your own terminal is not guarded. To work on something else meanwhile, use anoth
 | `--detach` | off | Runs the pre-flight, starts the driver as a new session's leader writing to `.devcycle/drive.log`, and returns once the driver holds its lock — however long that takes — printing `{"pid":<n>,"log":".devcycle/drive.log","logOffset":<n>}`; a driver that refuses instead has its message relayed and its exit code returned. Closing the terminal does not stop it. |
 | `--stop` | off | With `--state`: asks the running driver to stop (exit 130, result `stopped`) and prints `{"stopped":true,"pid":<n>}`; exits 3 when no driver runs for that state, and 1 (POSIX only) when the driver cannot be signalled, leaving the request for it to find. |
 | `--status` | off | With `--state`: prints the run's state as JSON — running, the last run's outcome and its next step — with the log's last 40 lines. |
-| `--follow` | off | With `--state`: prints one line per reported event (session start, commit, rejected verdict, user decision, intake bounce, finished wave, wait, stop), each ending ` @<offset>`, and a `drive ended: …` line when the driver stops. `--since <bytes>` resumes from an offset. `--level <level>` (default `all`) picks the lines: `end` only driver errors and the end, `wave` adds session starts, finished waves, waits and stops, and `all` adds the rest, a task's accepted verdict and commit printed as one `task <id> committed (<n> review rounds)` line. |
+| `--follow` | off | With `--state`: prints one line per reported event (session start, commit, rejected verdict, user decision, intake bounce, finished wave, wait, stop), each ending ` @<offset>`, and a `drive ended: …` line when the driver stops. `--since <bytes>` resumes from an offset. `--level <level>` (default `all`) picks the lines: `end` only driver errors and the end, `wave` adds session starts, finished waves, waits and stops, and `all` also adds user decisions, intake bounces, every review verdict line but an acceptance (a round's rejection once, a red green gate every time), and a task's accepted verdict and commit as one `task <id> committed (<n> review rounds)` line. |
 | `--wait` | off | With `--state`: blocks until no driver runs, then prints `--status`. |
 | `--mark-handled` | off | With `--state`: removes the drive band's `.devcycle/drive-progress.json`, renames `.devcycle/drive-result.json` to `.devcycle/drive-result.handled.json` and prints `{"handled":<true|false>}` — `/devcycle:continue` runs it once it has acted on a run's end without starting a driver, a completed run's handoff included. |
 | `--dry-run` | off | Runs the pre-flight and prints the session command; starts nothing, takes no lock, and leaves the last run's result and any stop request as they are. |

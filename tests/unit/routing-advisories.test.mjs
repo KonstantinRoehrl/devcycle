@@ -161,6 +161,16 @@ test("acceptance is rework-free: a retried task is not accepted, though round 1 
   assert.equal(c.accepted, 1, "a clean round-1 verdict on a retried task is not rework-free acceptance");
 });
 
+test("acceptance is rework-free per implementer: a reviewer's retry on the task does not disqualify it", () => {
+  const dispatches = [row("h1", "1", "claude-sonnet-5", 1)];
+  const runRecords = records([["h1", {
+    requestKind: "feature", verdicts: [clean("1")],
+    dispatches: [{ taskId: "1", retryIndex: 0, outcome: "complete" }, { taskId: "1", role: "reviewer", retryIndex: 1, outcome: "complete" }],
+  }]]);
+  const a = routingAdvisories({ dispatches, runRecords, ...CONF });
+  assert.equal(a.cells.find((x) => x.model === "claude-sonnet-5").accepted, 1);
+});
+
 test("acceptance is rework-free: a blocked dispatch on the task also disqualifies it", () => {
   const dispatches = [row("h1", "1", "claude-sonnet-5", 1)];
   const runRecords = records([["h1", {

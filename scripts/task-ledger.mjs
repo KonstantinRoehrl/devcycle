@@ -11,7 +11,7 @@ import { now } from "./stamp.mjs";
 import { parseFlags, requireCount } from "./cli-flags.mjs";
 import { recordPath, subSchemaFor, validate, validateCulprit, writeLine } from "./run-record.mjs";
 import { resolveReset } from "./depth-probe.mjs";
-import { fieldValue, gateCommand, taskBlocks, taskFileMap } from "./task-files.mjs";
+import { gateCommand, planTaskFacts, taskFileMap } from "./task-files.mjs";
 
 const SCHEMA_PATH = new URL("../tests/fixtures/run-record.schema.json", import.meta.url);
 export const LEDGER_LINE_RE = /^- \[([^\]]+)\] task=(\S+) event=(\S+) outcome=(.*?) ref=(\S+)(?: key=(\S+))?$/;
@@ -75,18 +75,11 @@ export function taskFiles(ledgerPath, task) {
   return text === null ? null : (taskFileMap(text).get(Number(task)) ?? null);
 }
 
-// A task's **Dependencies:** value in plan text: its first line, cut at the first `(` that opens a
-// reason. Null when the plan has no such task or the task declares none.
-export function planDependencyLine(planText, task) {
-  const block = taskBlocks(planText).find((b) => b.num === Number(task));
-  const line = (block && fieldValue(block.text, "Dependencies"))?.split("\n")[0].split("(")[0].trim();
-  return line || null;
-}
-
-// A task's **Dependencies:** value through the ledger's plan, or null when there is no plan to read.
-export function taskDependencyLine(ledgerPath, task) {
+// A task's routing facts through the ledger's plan, or null when there is no plan to read or it has
+// no such task.
+export function taskFacts(ledgerPath, task) {
   const text = taskPlanText(ledgerPath, task);
-  return text === null ? null : planDependencyLine(text, task);
+  return text === null ? null : planTaskFacts(text, task);
 }
 
 export const MISSING_FINDINGS = "rejected (missing findings file)";
@@ -102,6 +95,60 @@ export const isNoVerdict = (outcome) => outcome.startsWith(MISSING_FINDINGS) || 
 
 export const noVerdictReason = (outcome) =>
   outcome.startsWith(UNPARSEABLE_FINDINGS) ? outcome.slice(UNPARSEABLE_FINDINGS.length, -1) : "absent file";
+
+const BLOCKING_OUTCOME_RE = /^rejected \(blocking (\d+)\)$/;
+// A reviewer's needs-changes verdict, with its count of blocking findings.
+export function rejectedOutcome(blocking) {
+  return `rejected (blocking ${blocking})`;
+}
+// That count read back, or null for any other outcome.
+export function rejectedBlocking(outcome) {
+  const m = BLOCKING_OUTCOME_RE.exec(outcome);
+  return m ? Number(m[1]) : null;
+}
+
+// How a red gate's line opens: task-commit.mjs writes it, verifiedFailures reads it.
+export const GATE_RED_OPENING = "rejected (green gate:";
+
+// The event for a gate run that is not a verdict, and the outcomes it carries: a red on base that
+// held the commit, a red that went green on a rerun, and a gate narrowed to a decided command.
+export const GATE_EVENT = "gate";
+export const GATE_RETRIED_OUTCOME = "retried (red, then green)";
+const HELD_OPENING = "held (environmental: red on base, exit ";
+export const gateHeldOutcome = (status) => `${HELD_OPENING}${status})`;
+// The exit status a gateHeldOutcome text carries, else null.
+export function heldStatus(outcome) {
+  if (!outcome.startsWith(HELD_OPENING)) return null;
+  const m = /^(\d+)\)$/.exec(outcome.slice(HELD_OPENING.length));
+  return m ? Number(m[1]) : null;
+}
+export const gateNarrowedOutcome = (planCmd) => `narrowed (plan gate: ${planCmd})`;
+
+// A review-verdict outcome that rejects: the reviewer's or the green gate's, never a findings file
+// with no verdict.
+export const isRejection = (outcome) => outcome.startsWith("rejected") && !isNoVerdict(outcome);
+
+// What the rejections of one review round share, so that they count once however often its findings
+// file is read and whether or not its gate then runs red. Null for a line naming no round (keyless,
+// or a red gate before any review), which counts on its own.
+export const rejectedRound = (task, round) => (Number(round) > 0 ? `${task}/${Number(round)}` : null);
+
+// The first line of each distinct rejection among the `review-verdict` lines whose outcome `counts`.
+export function distinctRejections(entries, counts = isRejection) {
+  const first = new Map();
+  for (const e of entries) {
+    if (e.event !== "review-verdict" || !counts(e.outcome)) continue;
+    const id = rejectedRound(e.task, e.key?.split("/")[2]) ?? e;
+    if (!first.has(id)) first.set(id, e);
+  }
+  return [...first.values()];
+}
+
+const climbs = (outcome) => rejectedBlocking(outcome) > 0 || outcome.startsWith(GATE_RED_OPENING);
+
+// The failures the escalation ladder climbs on: rejections with a blocking review finding or a red
+// green gate (a red its parent shares is a `gate` line, never a rejection).
+export const verifiedFailures = (entries) => distinctRejections(entries, climbs).length;
 
 // The round a task's next reviewer dispatch takes, from its ledger lines in file order. A verdict —
 // the reviewer's, or the green gate's after an accept — closes its round, so the review after it is

@@ -70,7 +70,25 @@
         "endedAt": { "type": "string", "format": "date-time" },
         "outcome": { "enum": ["complete", "blocked", "rejected"] },
         "reviewRound": { "type": "integer", "minimum": 0 },
-        "retryIndex": { "type": "integer", "minimum": 0 }
+        "retryIndex": { "type": "integer", "minimum": 0 },
+        "role": { "enum": ["implementer", "reviewer"] },
+        "rung": { "type": "integer", "minimum": 1 },
+        "tier": { "type": "string" },
+        "effort": { "type": "string" },
+        "ceiling": { "type": "string" },
+        "advisor": { "type": "string" },
+        "requestedModel": { "type": "string" },
+        "dispatchModel": { "type": "string" },
+        "files":{ "type": "integer", "minimum": 0 },
+        "newFiles": { "type": "integer", "minimum": 0 },
+        "deps": { "type": "boolean" },
+        "depCount": { "type": "integer", "minimum": 0 },
+        "steps": { "type": "integer", "minimum": 0 },
+        "stepsUnspecified": { "type": "boolean" },
+        "evidenceClass": { "type": "string" },
+        "diffLines": { "type": "integer", "minimum": 0 },
+        "diffFiles": { "type": "integer", "minimum": 0 },
+        "diffMeasured": { "type": "boolean" }
       },
       "required": [
         "kind", "runId", "taskId", "agentType", "model", "modelSource",
@@ -125,7 +143,7 @@
       "properties": {
         "kind": { "const": "event" },
         "runId": { "type": "string", "pattern": "^[0-9a-f]{16}$" },
-        "event": { "enum": ["gate-fail", "gate-pass-clean", "gate-deferred-foreign-change", "user-correction-at-gate", "review-reject", "depth-breach", "gate-ran", "spec-review", "review-depth", "stop-request"] },
+        "event": { "enum": ["gate-fail", "gate-pass-clean", "gate-deferred-foreign-change", "user-correction-at-gate", "review-reject", "depth-breach", "gate-ran", "spec-review", "review-depth", "stop-request", "research-verdict"] },
         "stage": {
           "enum": [
             "scoping", "audit", "diagnosis", "brainstorm", "planning", "execution",
@@ -141,6 +159,8 @@
         "consent": { "enum": ["none", "panel", "single"] },
         "legs": { "type": "string", "pattern": "^[A-Za-z]+(,[A-Za-z]+)*$" },
         "planDigest": { "type": "string", "pattern": "^[0-9a-f]{12}$" },
+        "researchVerdict": { "enum": ["dispatched", "skipped", "stopped"] },
+        "signals": { "type": "string", "pattern": "^[a-z0-9-]+(,[a-z0-9-]+)*$" },
         "ts": { "type": "string", "format": "date-time" }
       },
       "required": ["kind", "runId", "event", "stage", "ts"],
@@ -265,6 +285,10 @@
         "model": { "type": "string", "pattern": "^[A-Za-z0-9:_.@\\[\\]-]{1,80}$" },
         "role": { "enum": ["spike", "research", "drafter", "checker", "repair"] },
         "round": { "type": "integer", "minimum": 1 },
+        "codePinned": { "type": "boolean" },
+        "newAbstraction": { "type": "boolean" },
+        "maxFiles": { "type": "integer", "minimum": 0 },
+        "crossPackage": { "type": "boolean" },
         "inputTokens": { "type": "integer", "minimum": 0 },
         "cacheWriteTokens": { "type": "integer", "minimum": 0 },
         "cacheReadTokens": { "type": "integer", "minimum": 0 },

@@ -169,6 +169,7 @@ The read-only or single-task subagents a stage dispatches.
 | [`history-inspector`](../agents/history-inspector.md) | Read-only git-history lens for `/devcycle:maintain`. |
 | [`spec-reviewer`](../agents/spec-reviewer.md) | Read-only check of a written spec's repo claims against live code, before the brainstorm approval question. |
 | [`plan-drafter`](../agents/plan-drafter.md) | Drafts delegated planning's tasks from the context pack and `references/plan-task-format.md`; writes only its own draft files, never commits. |
+| [`researcher`](../agents/researcher.md) | Surveys how others solved brainstorm's problem and answers its fact questions from sources it fetched; recommends none; has no shell and cannot write files. |
 
 ## References
 

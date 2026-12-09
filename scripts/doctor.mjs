@@ -360,8 +360,12 @@ export const PER_LENS_SINGLE_SINCE = "0.32.2";
 // split explains.
 export const REDISPATCH_CAUSE_SINCE = "0.34.1";
 
-// Only task-intake.mjs writes dispatch rows, so a previous attempt with a row reached intake: this
-// attempt is a fix pass. One without was killed, interrupted or ended without output: a redo. The
+// Doctor's dispatch figures leave reviewer rows out: counted, they would move each figure from the
+// release that began writing them with no change in behaviour. A row with no role predates the field.
+const nonReviewerDispatches = (record) => (record.dispatches ?? []).filter((d) => d.role !== "reviewer");
+
+// Only task-intake.mjs writes implementer dispatch rows, so a previous attempt with a row reached intake:
+// this attempt is a fix pass. One without was killed, interrupted or ended without output: a redo. The
 // previous attempt may sit in an earlier session window of the same run, so the search ranges over the run.
 export function redispatchCause(record, d) {
   const v = record.pluginVersion;
@@ -849,7 +853,7 @@ export function emitComplianceCandidates(turns, record) {
   // C2: the rule exists at references/delegation.md:59; this makes the gap measurable.
   // Observed where the hooks module traced this window's governed subagents, self-reported (the
   // coordinator's own `dispatch.modelSource`) where it did not. The two are separate figures, never summed.
-  const dispatches = record.dispatches ?? [];
+  const dispatches = nonReviewerDispatches(record);
   const observed = observedInheritance(record.agentTraces ?? [], dispatches);
   if (observed) {
     // Emitted for every observed window, inherited or not: the cohort's observedTotal is the denominator,
@@ -1280,7 +1284,7 @@ export function resetReport(summaries) {
 // flawless work rather than as no data.
 export function qualitySignals(record) {
   if (!record) return null;
-  const dispatches = record.dispatches ?? [];
+  const dispatches = nonReviewerDispatches(record);
   const verdicts = collapseVerdicts(record.verdicts);
   const tasks = new Set([...dispatches, ...verdicts].map((d) => d.taskId)).size;
   const reviewRounds = verdicts.length;
@@ -1339,14 +1343,15 @@ function culpritsByKey(record) {
 function planningRowsOf(record) {
   if (!record) return null;
   const planning = (record.stages ?? []).filter((s) => s.stage === "planning");
+  const dispatches = nonReviewerDispatches(record);
   return {
     hasPlanning: planning.length > 0,
     planningMs: planning.reduce((n, s) => n + (Date.parse(s.endedAt) - Date.parse(s.startedAt)), 0),
     agentCosts: record.agentCosts ?? [],
     planStats: record.planStats ?? [],
     events: journalEvents(record),
-    blocked: (record.dispatches ?? []).filter((d) => d.outcome === "blocked").length,
-    retried: (record.dispatches ?? []).filter((d) => (d.retryIndex ?? 0) > 0).length,
+    blocked: dispatches.filter((d) => d.outcome === "blocked").length,
+    retried: dispatches.filter((d) => (d.retryIndex ?? 0) > 0).length,
   };
 }
 
@@ -2176,15 +2181,18 @@ export function deriveEvents(record) {
     }
   }
   const byTask = new Map();
-  for (const d of record.dispatches ?? []) {
+  for (const d of nonReviewerDispatches(record)) {
     if (d.retryIndex > 0)
       out.push({ event: "re-dispatch", stage: stageOf(Date.parse(d.startedAt)), task: d.taskId, ts: d.startedAt, cause: redispatchCause(record, d) });
     if (!byTask.has(d.taskId)) byTask.set(d.taskId, []);
     byTask.get(d.taskId).push(d);
   }
   for (const [taskId, ds] of byTask) {
-    const models = new Set(ds.map((d) => d.model));
-    if (ds.length > 1 && models.size > 1)
+    // Where tiers are recorded, a model change alone may be the ladder's own fast-to-session climb.
+    const escalated = ds.some((d) => d.tier)
+      ? ds.some((d) => d.tier === "escalated")
+      : new Set(ds.map((d) => d.model)).size > 1;
+    if (escalated)
       out.push({ event: "escalation", stage: stageOf(Date.parse(ds[0].startedAt)), task: taskId, ts: ds[0].startedAt });
   }
   return out;
@@ -2196,7 +2204,7 @@ export function attributedCost(stage, record, costByStage) {
   const occurrences = (record.stages ?? []).filter((s) => s.stage === stage);
   if (!occurrences.length) return null;
   const within = (t, a, b) => t >= Date.parse(a) && t < Date.parse(b);
-  const n = (record.dispatches ?? []).filter((d) =>
+  const n = nonReviewerDispatches(record).filter((d) =>
     occurrences.some((s) => within(Date.parse(d.startedAt), s.startedAt, s.endedAt))
   ).length;
   const cost = costByStage?.[stage];
@@ -2212,9 +2220,9 @@ export function journalEvents(record) {
   return [...(record.events ?? []), ...deriveEvents(record)];
 }
 
-// Markers that a gate or review ran, or which review engine ran: none is friction, whatever its
-// result. A stop request between driven sessions is a marker too.
-const NEUTRAL_EVENTS = new Set(["gate-ran", "spec-review", "review-depth", "stop-request"]);
+// Markers that a gate, review or check ran, or which review engine ran: none is friction, whatever
+// its result. A stop request between driven sessions and a brainstorm's research verdict are markers too.
+const NEUTRAL_EVENTS = new Set(["gate-ran", "spec-review", "review-depth", "stop-request", "research-verdict"]);
 
 export function impactScores(record, costByStage) {
   const all = journalEvents(record);

@@ -6,8 +6,10 @@ import { spawn } from "node:child_process";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import {
   ledgerKey, parseLedgerLine, appendLedgerLine, nextRetry, retryCount, latestKeyed, appendRunRecordOnce, depthReading, resetCount, RESET_CAP, RESET_OUTCOME,
-  checkTaskId, ledgerPlan, planDependencyLine, taskFiles, taskGate, UsageError,
+  checkTaskId, ledgerPlan, taskFiles, taskGate, UsageError,
   HelpRequest, taskFlags, usageLine, unparseableFindings, isNoVerdict, noVerdictReason, nextReviewRound, MISSING_FINDINGS,
+  rejectedOutcome, taskFacts, verifiedFailures,
+  GATE_EVENT, GATE_RETRIED_OUTCOME, gateHeldOutcome, heldStatus, gateNarrowedOutcome,
 } from "../../scripts/task-ledger.mjs";
 
 const LEDGER_MODULE = new URL("../../scripts/task-ledger.mjs", import.meta.url).href;
@@ -301,11 +303,63 @@ test("nextReviewRound keeps a round open across a reset verdict", () => {
   assert.equal(nextReviewRound(entries), 1);
 });
 
-test("planDependencyLine: a task's Dependencies value from plan text, cut before its reason; null for no such task or field", () => {
-  const plan = ["### Task 1: A", "**Dependencies:** none (completely independent)", "", "### Task 2: B", "**Dependencies:** Tasks 1+4 committed", "",
-    "### Task 3: C", "**Files:**", "- Create: a.mjs", ""].join("\n");
-  assert.equal(planDependencyLine(plan, 1), "none");
-  assert.equal(planDependencyLine(plan, "2"), "Tasks 1+4 committed");
-  assert.equal(planDependencyLine(plan, 3), null);
-  assert.equal(planDependencyLine(plan, 9), null);
+test("verifiedFailures counts blocking rejections and red gates, nothing else", () => {
+  const v = (outcome) => ({ event: "review-verdict", outcome });
+  assert.equal(rejectedOutcome(2), "rejected (blocking 2)");
+  assert.equal(verifiedFailures([]), 0);
+  assert.equal(verifiedFailures([
+    v("rejected (blocking 2)"),
+    v("rejected (green gate: exit 1)"),
+    v("accepted"),
+  ]), 2);
+  assert.equal(verifiedFailures([
+    v("rejected (blocking 0)"),
+    v("rejected"),
+    v("rejected (missing findings file)"),
+    v("rejected (unparseable findings file: no verdict line)"),
+    v("rejected (intake bounce)"),
+    v("reset 1 of 2: continuation"),
+    { event: "dispatched", outcome: "rejected (blocking 3)" },
+  ]), 0);
+});
+
+test("verifiedFailures counts a review round once, whichever of its lines reject it", () => {
+  const line = (round, retry, outcome) =>
+    parseLedgerLine(`- [2026-12-05T10:00:00Z] task=1 event=review-verdict outcome=${outcome} ref=none key=1/review-verdict/${round}/${retry}`);
+  const reread = [line(1, 0, rejectedOutcome(1)), line(1, 1, rejectedOutcome(2))];
+  assert.equal(verifiedFailures(reread), 1);
+  assert.equal(verifiedFailures([...reread, line(2, 2, rejectedOutcome(1))]), 2, "the next round's rejection is its own failure");
+  const red = "rejected (green gate: exit 1)";
+  assert.equal(verifiedFailures([line(1, 0, rejectedOutcome(1)), line(1, 1, "accepted"), line(1, 2, red)]), 1, "rejected, re-read as accepted, then a red gate");
+  assert.equal(verifiedFailures([line(1, 0, rejectedOutcome(0)), line(1, 1, "accepted"), line(1, 2, red)]), 1, "a rejection that did not climb leaves the red gate to count");
+  assert.equal(verifiedFailures([...reread, line(2, 2, red)]), 2, "another round's red gate is its own failure");
+  assert.equal(verifiedFailures([line(0, 0, red), line(0, 1, red)]), 2, "a red gate before any review names no round");
+});
+
+test("the red-gate ledger opening has one owner: its writer imports it from the reader", () => {
+  const literals = (name) => readFileSync(new URL(`../../scripts/${name}`, import.meta.url), "utf8").split('"rejected (green gate:"').length - 1;
+  assert.deepEqual(["task-ledger.mjs", "task-commit.mjs"].map(literals), [1, 0]);
+});
+
+test("taskFacts reads a task's routing facts through the ledger's plan", () => {
+  const dir = makeTempDir("task-facts-");
+  mkdirSync(join(dir, ".devcycle"), { recursive: true });
+  writeFileSync(join(dir, ".devcycle/ledger.md"), "Plan: `docs/plan.md`\n");
+  mkdirSync(join(dir, "docs"), { recursive: true });
+  writeFileSync(join(dir, "docs/plan.md"), ["### Task 5: T", "**Files:**", "- Create: `src/n.mjs`", "- Modify: `src/a.mjs`",
+    "**Dependencies:** Task 2 (consumes X)", "**Evidence:** red-green", "", "- [ ] Step 1: a", ""].join("\n"));
+  assert.deepEqual(taskFacts(join(dir, ".devcycle/ledger.md"), "5"), { files: 2, newFiles: 1, deps: true, depCount: 1, steps: 1, evidenceClass: "red-green" });
+  assert.equal(taskFacts(join(dir, ".devcycle/ledger.md"), "9"), null);
+  writeFileSync(join(dir, ".devcycle/ledger.md"), "no preamble\n");
+  assert.equal(taskFacts(join(dir, ".devcycle/ledger.md"), "5"), null);
+});
+
+test("the gate event's outcomes are owned here and the held exit status reads back", () => {
+  assert.equal(GATE_EVENT, "gate");
+  assert.equal(GATE_RETRIED_OUTCOME, "retried (red, then green)");
+  assert.equal(gateHeldOutcome(1), "held (environmental: red on base, exit 1)");
+  assert.equal(heldStatus(gateHeldOutcome(127)), 127);
+  assert.equal(heldStatus("rejected (green gate: exit 1)"), null);
+  assert.equal(heldStatus(GATE_RETRIED_OUTCOME), null);
+  assert.equal(gateNarrowedOutcome("node --test tests/unit/a.test.mjs"), "narrowed (plan gate: node --test tests/unit/a.test.mjs)");
 });

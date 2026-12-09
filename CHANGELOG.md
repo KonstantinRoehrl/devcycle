@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.40.0 — 2026-12-09
+
+- feat(routing): climb to a stronger model only after a verified failure
+
+devcycle now routes a task to a stronger model only after a verified failure, researches prior art in brainstorm, and holds a gate red that comes from the environment instead of rejecting good work.
+
+**Escalation after a verified failure (#533, #521, #537).** Implementers no longer get a stronger model because a task lists many files or declares a dependency. They start on the fast tier and climb only after a verified failure: one effort level up, then the session tier, then your decision. Task reviewers start on the fast tier and follow their implementer's class. A rule may route a task before dispatch only if it passes a reliability bar frozen before any rule was fitted; the shipped rule set is empty, because the audit in `docs/audits/2026-12-04-model-routing-signals.md` found no evidence for the old signals. A driven run may consult an advisor after one question at the start. Changing the unattended run's model ceiling now clears the earlier advisor and escalation answers.
+
+**Brainstorm researches prior art (#526, #550, #551, #552).** After brainstorm's own questions settle what you want, it writes at least two candidate approaches of its own, one of which departs from the obvious, and logs them. It then dispatches one `devcycle:researcher`, without asking, whose brief never contains those approaches. The researcher surveys how others solved the problem, labels each source (`docs`, `paper`, `repository`, `forum`, `blog`), quotes each claim and recommends nothing. Brainstorm revisits each approach, its own and found, with a reason, and the spec's Approaches table shows each one's origin and what research changed. The run record gains one `research-verdict` event (`dispatched`, `skipped` or `stopped`). No paid run has yet exercised this end to end, so the first brainstorm that researches is its first live test.
+
+**Environmental gate reds are held, not rejected (#524, #543, #555).** A red green-gate is rerun once with a timeout. A red the parent commit shares is now a hold: the task keeps its accept and decision, and the ledger gets a `gate` line `held (environmental: red on base, …)` instead of a rejection. You answer a hold one of three ways: fix the environment, narrow the gate to the tests the decision names with `--narrow-test-cmd`, or turn the hold into an ordinary rejection with `--book-held`. Booking a hold is refused once the task has committed, and a held capture keeps its parent run. `wave-setup` and the driver read the gate event, and the `, environmental: red on base` suffix on a rejection and its `environmental red` band label are gone. Free-disk and load checks before the proof, and a gate run on the untouched base at pre-flight, were left out of this change on purpose.
+
 ## 0.39.0 — 2026-12-05
 
 - feat(depth): reset sessions and subagents only once staying has cost more than a reset

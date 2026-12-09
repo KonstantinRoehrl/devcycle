@@ -19,11 +19,14 @@ import { settleFormat } from "./cycle-format.mjs";
 import { parseHandoff } from "./handoff-mark.mjs";
 import { compareKnobs, parseRecordedLine, resolveKnobs } from "./resolve-knobs.mjs";
 import { resolveDepth } from "./depth-probe.mjs";
-import { escalationPlanHash, escalationTarget, implementerSignals, loadPolicy, parseEscalateToken, resolveRole } from "./model-policy.mjs";
-import { loadTable, rank } from "./model-pool.mjs";
-import { TEST_FILE_SUFFIXES, fieldValue, gateCommand, parseDispatchMap, taskBlocks, taskDependencies, taskFileMap } from "./task-files.mjs";
 import {
-  RESET_CAP, RESET_OUTCOME, depthReading, isNoVerdict, ledgerPlan, nextReviewRound, noVerdictReason, parseLedgerLine, planDependencyLine, retryCount, runTaskScript, taskFlags, workTreeRoot, UsageError,
+  advisorFamily, advisorUnavailable, ceilingFamily, escalationPlanHash, escalationTarget, familyOf, listedTasks, loadPolicy, parseAdvisor, parseEscalateToken, resolveRole,
+} from "./model-policy.mjs";
+import { loadTable, rank } from "./model-pool.mjs";
+import { rowField } from "./drive-row.mjs";
+import { TEST_FILE_SUFFIXES, fieldValue, gateCommand, parseDispatchMap, planTaskFacts, taskBlocks, taskDependencies, taskFileMap } from "./task-files.mjs";
+import {
+  GATE_EVENT, RESET_CAP, RESET_OUTCOME, depthReading, heldStatus, isNoVerdict, ledgerPlan, nextReviewRound, noVerdictReason, parseLedgerLine, retryCount, runTaskScript, taskFlags, workTreeRoot, UsageError,
 } from "./task-ledger.mjs";
 import { ledgerSlotState } from "./ledger-slot.mjs";
 import { pendingReviewLoop, reviewLoopId } from "./review-loop.mjs";
@@ -80,6 +83,7 @@ export function taskPosition(lines, { pendingLoop = null, retries = () => 0 } = 
   // references/sweep-execution.md logs a dirty target as a user-decision line before anyone answers it.
   if (outcome.startsWith("sweep dirty-targets")) return { position: "sweep-decision", next: "needs-user" };
   if (event === "user-decision") return { position: "user-decision", next: "follow-decision" };
+  if (event === GATE_EVENT) return heldStatus(outcome) === null ? { position: "gate-noted", next: "commit" } : { position: "gate-held", next: "needs-user" };
   if (event === "dispatched" && outcome.startsWith("sweep")) return { position: "sweep-dispatched", next: "rerun-sweep" };
   if (SWEEP_TOKEN.test(outcome)) return { position: "sweep-decision", next: "needs-user" };
   if (event === DISPATCH_ENDED) {
@@ -152,17 +156,17 @@ const liveKnobs = (knobsLine) => resolveKnobs(knobsLine ? parseRecordedLine(knob
 // The reported drive status.
 function driveStatus(root, statePath, stateText, lines, knobsLine) {
   const row = field(stateText, "drive") ?? "";
-  const model = row.match(/\bmodel=(\S+)/)?.[1];
+  const [model, recordedVia, escalate] = ["model", "via", "escalate"].map((key) => rowField(row, key));
+  const advisor = parseAdvisor(row);
   // A row recorded before the knob existed carries no via=, and every such row was an answer.
-  const via = row.match(/\bvia=(\S+)/)?.[1] ?? (row ? "answer" : undefined);
-  const escalate = row.match(/\bescalate=(\S+)/)?.[1];
+  const via = recordedVia ?? (row ? "answer" : undefined);
   const live = readLiveDriveLock(root);
   const holder = live && lockNamesState(root, live, statePath) ? live : null;
   const optInLogged = lines.some((l) => l.task === "drive" && l.event === "user-decision");
   const lock = holder ? { pid: holder.pid, log: holder.log } : null;
   const { executionMode: mode, driveWatch: watch, drivePlugins: plugins } = liveKnobs(knobsLine);
-  return { opted: /^auto\b/.test(row), ...(model ? { model } : {}), ...(via ? { via } : {}), ...(escalate ? { escalate } : {}), lock, optInLogged, row: row.match(/^(auto|manual)\b/)?.[1] ?? null,
-    mode, watch, plugins };
+  return { opted: /^auto\b/.test(row), ...(model ? { model } : {}), ...(via ? { via } : {}), ...(escalate ? { escalate } : {}), ...(advisor ? { advisor } : {}),
+    lock, optInLogged, row: row.match(/^(auto|manual)\b/)?.[1] ?? null, mode, watch, plugins };
 }
 
 // A recorded row decides whether the waves run unattended or are walked; with no row the live knob
@@ -295,41 +299,58 @@ const stateTextAt = (path) => {
 };
 
 // The start path's escalation question reads this (references/drive.md): which uncommitted tasks'
-// implementers would escalate above the session's model. It reads the plan, not the ledger, whose
-// preamble may not exist yet on a first start. It decides no model: every model it reports is resolveRole's.
-function predictEscalation({ planText, map, stateText, recordedKnobs, drive, env, cwd }) {
-  let sessionModel = null;
-  if (drive.row === "auto") sessionModel = drive.model ?? null;
-  else {
-    try {
-      sessionModel = resolveDepth(env, cwd, {}).model ?? null;
-    } catch {
-      sessionModel = null;
-    }
-  }
+// implementers a qualified list rule would place above the session's model. It reads the plan, not the
+// ledger, whose preamble may not exist yet on a first start. It decides no model: every model it reports
+// is resolveRole's.
+function predictEscalation({ planText, map, stateText, recordedKnobs, sessionModel, policy }) {
   if (!sessionModel) return null;
+  const planHash = escalationPlanHash(planText);
   const answered = parseEscalateToken(field(stateText, "drive") ?? "");
-  if (answered && answered.planHash === escalationPlanHash(planText)) return null;
-  const knob = parseRecordedLine(recordedKnobs ?? "")[loadPolicy().roles.implementer.knob];
+  if (answered?.planHash === planHash && answered.ceilingFamily === ceilingFamily(sessionModel)) return null;
+  const knob = parseRecordedLine(recordedKnobs ?? "")[policy.roles.implementer.knob];
   const target = escalationTarget({ ceiling: sessionModel, knob });
   if (!target) return null;
   const table = loadTable();
-  const files = taskFileMap(planText);
-  const tasks = [];
-  for (const [task, { position }] of map.positions) {
-    if (position === "committed") continue;
-    const facts = { files: files.get(Number(task))?.size ?? 0, deps: planDependencyLine(planText, task) ?? "none", stepsUnspecified: false, priorRejected: false };
-    const { model } = resolveRole("implementer", { ceiling: sessionModel, driven: true, knob, facts, escalation: target });
-    if (rank(model, table) > rank(sessionModel, table)) tasks.push({ task, reasons: implementerSignals(facts) });
+  const facts = new Map([...map.positions].filter(([, { position }]) => position !== "committed")
+    .map(([task]) => [task, planTaskFacts(planText, task) ?? {}]));
+  // A pinned knob can hold a listed task at or below the session, where there is nothing to approve.
+  const tasks = listedTasks([...facts].map(([task, own]) => ({ task, facts: own })), policy).filter(({ task }) => {
+    const { model } = resolveRole("implementer", { ceiling: sessionModel, driven: true, knob, facts: { task: facts.get(task) }, escalation: target, policy });
+    return rank(model, table) > rank(sessionModel, table);
+  });
+  return tasks.length ? { family: target.family, model: target.id, sessionModel, planHash, tasks } : null;
+}
+
+// The interactive session's model, or null when its transcript cannot be read.
+function liveModel(env, cwd) {
+  try {
+    return resolveDepth(env, cwd, {}).model ?? null;
+  } catch {
+    return null;
   }
-  return tasks.length ? { family: target.family, model: target.id, sessionModel, planHash: escalationPlanHash(planText), tasks } : null;
+}
+
+const NO_START_QUESTIONS = { escalation: null, ceilingMismatch: null, advisorOffer: null };
+
+// What a driver start may have to ask a person first (references/drive.md).
+function startQuestions({ drive, env, cwd, ...plan }) {
+  const live = liveModel(env, cwd);
+  const recorded = drive.row === "auto" ? drive.model ?? null : null;
+  const sessionModel = drive.row === "auto" ? recorded : live;
+  const switched = recorded && live && familyOf(live) !== familyOf(recorded);
+  const family = sessionModel && !drive.advisor && !advisorUnavailable(env) ? advisorFamily(sessionModel) : null;
+  return {
+    escalation: predictEscalation({ ...plan, sessionModel }),
+    ceilingMismatch: switched ? { row: recorded, live } : null,
+    advisorOffer: family ? { family } : null,
+  };
 }
 
 // `settle(checked)` is the format settle (see waveSetup): given the state's resume-check verdict it
 // returns scripts/cycle-format.mjs's settleFormat result, and null skips it.
 function readSetup(opts) {
   const { statePath, drive = false, knobsLine = null, ledgerPath = null, env = process.env, cwd = process.cwd(), pluginVersion = installedVersion(), settle = null,
-    lockUnavailable = driveLockUnavailable } = opts;
+    lockUnavailable = driveLockUnavailable, policy = loadPolicy() } = opts;
   const abs = resolve(cwd, statePath);
   let stateText;
   try {
@@ -440,9 +461,9 @@ function readSetup(opts) {
     // The not-ready question becomes the recovery gate when the session before this one ended uncontrolled.
     const interrupted = ask ? uncontrolledStop({ statePath: abs, env }) : null;
     const uncontrolled = interrupted && { since: interrupted.since, label: interrupted.label };
-    const escalation = DRIVER_STARTS.has(decision.action)
-      ? predictEscalation({ planText, map, stateText, recordedKnobs, drive: result.drive, env, cwd }) : null;
-    return { ...result, ...walk, handoff: { ...result.handoff, ask, uncontrolled }, drive: decided({ ...decision, escalation }) };
+    const questions = DRIVER_STARTS.has(decision.action)
+      ? startQuestions({ planText, map, stateText, recordedKnobs, drive: result.drive, env, cwd, policy }) : NO_START_QUESTIONS;
+    return { ...result, ...walk, handoff: { ...result.handoff, ask, uncontrolled }, drive: decided({ ...decision, ...questions }) };
   }
 
   // Drive mode: every gate continue would ask about is a stop (spec 4.B.3).
