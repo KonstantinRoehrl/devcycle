@@ -1472,7 +1472,7 @@ test("configDrift refuses a changelog it parsed nothing from instead of returnin
   }
 });
 
-test("findTranscriptFiles raises an unreadable directory instead of reporting it as no transcripts", () => {
+test("findTranscriptFiles raises an unreadable directory instead of reporting it as no transcripts", { skip: process.platform === "win32" && "POSIX only: a directory mode of 0 does not deny reading on Windows" }, () => {
   const dir = makeTempDir("doctor-unreadable-");
   const locked = join(dir, "locked");
   mkdirSync(locked);

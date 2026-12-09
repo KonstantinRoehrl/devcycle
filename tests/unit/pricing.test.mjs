@@ -228,7 +228,7 @@ test("refresh CLI: refuses to write an empty snapshot when the corpus yields no 
 // findTranscriptFiles re-throws a permissions or I/O failure rather than reading it as an empty
 // corpus, so main has to report it in the script's own voice like every other failure path here.
 test("refresh CLI: an unreadable corpus reports the script's prefixed error, not a stack trace", {
-  skip: process.getuid?.() === 0 ? "root reads a directory whose permission bits forbid it" : false,
+  skip: process.getuid?.() === 0 ? "root reads a directory whose permission bits forbid it" : process.platform === "win32" && "POSIX only: a directory mode of 0 does not deny reading on Windows",
 }, () => {
   const root = makeTempDir("observed-models-");
   const locked = join(root, "corpus", "repo-slug");

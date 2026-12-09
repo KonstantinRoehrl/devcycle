@@ -13,6 +13,7 @@ import { PLANNING_DEFAULT_MODELS } from "../../scripts/pricing.mjs";
 import { deathsOf } from "../../scripts/dispatch-health.mjs";
 import { acquireDriveLock, driveTokenHash, releaseDriveLock } from "../../scripts/drive-lock.mjs";
 import { fileURLToPath } from "node:url";
+import platform from "../../workflows/lib/platform.js";
 
 const SCRIPT = fileURLToPath(new URL("../../scripts/task-dispatch.mjs", import.meta.url));
 const RUN = "0123456789abcdef";
@@ -788,7 +789,8 @@ test("under a plugin root containing a space, the quoted placeholder becomes a c
   assert.equal(r.status, 0, r.stderr);
   const saved = briefAt(repo, ".devcycle/briefs/5-implementer.md");
   assert.equal(saved, continued(command.replace("{{devcycle-root}}", plugin), ".devcycle/briefs/5-implementer.md"));
-  const run = spawnSync("/bin/sh", ["-c", saved.split("\n")[0]], { cwd: repo, encoding: "utf8" });
+  const sh = platform.shCommand(saved.split("\n")[0]);
+  const run = spawnSync(sh.file, sh.args, { cwd: repo, encoding: "utf8", windowsHide: true });
   assert.equal(run.status, 0, run.stderr);
 });
 

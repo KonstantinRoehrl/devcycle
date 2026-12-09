@@ -232,6 +232,12 @@ export function runValidate(cwd) {
   return spawnSync(process.execPath, [VALIDATE_SCRIPT], { cwd, encoding: "utf8" });
 }
 
+function systemBins() {
+  return platformLayer.isWindows()
+    ? [dirname(platformLayer.resolveCommand("git")), dirname(platformLayer.msysTool("sh"))]
+    : ["/usr/bin", "/bin"];
+}
+
 // Runs a workflow script as a subprocess, exactly as a playbook would invoke it,
 // with fake CLI dirs prepended to PATH.
 //
@@ -240,11 +246,12 @@ export function runValidate(cwd) {
 // and falls through to the developer's real `claude`, which then makes a live
 // model call. A test that needs `claude` to be unreachable therefore has to
 // remove it from PATH entirely. The replacement keeps the running node's own
-// directory (the fake bins' `#!/usr/bin/env node` shebang needs it) plus
-// /usr/bin and /bin (for `git` and `/bin/sh`).
+// directory (the fake bins' `#!/usr/bin/env node` shebang needs it) plus git
+// and the shell: /usr/bin and /bin off Windows, git's own directory and Git
+// for Windows' usr/bin on it. Neither holds a `claude`.
 export function runScript(scriptPath, jsonArgs, { cwd, binDirs = [], isolatePath = false } = {}) {
   const PATH = isolatePath
-    ? [...binDirs, dirname(process.execPath), "/usr/bin", "/bin"].join(delimiter)
+    ? [...binDirs, dirname(process.execPath), ...systemBins()].join(delimiter)
     : [...binDirs, process.env.PATH].join(delimiter);
   return spawnSync(process.execPath, [scriptPath, JSON.stringify(jsonArgs)], {
     cwd,

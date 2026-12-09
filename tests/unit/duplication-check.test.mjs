@@ -247,7 +247,7 @@ test("a --dir with no value fails instead of reporting a clean corpus", () => {
   }
 });
 
-test("an unreadable subdirectory fails instead of being skipped in silence", () => {
+test("an unreadable subdirectory fails instead of being skipped in silence", { skip: process.platform === "win32" && "POSIX only: a directory mode of 0 does not deny reading on Windows" }, () => {
   const dir = makeFixture({ "a.md": "# A\n", "sub/b.md": "# B\n" });
   chmodSync(join(dir, "sub"), 0o000);
   try {

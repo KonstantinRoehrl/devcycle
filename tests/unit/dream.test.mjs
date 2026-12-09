@@ -2498,12 +2498,14 @@ function sealCorpus(projectsDir) {
   };
   seal(projectsDir);
   assert.ok(shadow.size, "sealing an empty corpus would make every assertion below vacuous");
-  // root reads a 0-mode file regardless, which silently weakens the seal to the call counter
-  // alone: assert it bites where it can, and say so out loud where it cannot, rather than letting
-  // a container running as uid 0 report a green suite for a guarantee it never tested.
-  if (process.getuid?.() === 0)
-    console.error("WARNING: running as uid 0 — a 0-mode transcript is still readable, so the sealed " +
+  // root, and Windows, read a 0-mode file regardless, which silently weakens the seal to the call
+  // counter alone: assert it bites where it can, and say so out loud where it cannot, rather than
+  // letting a container running as uid 0 report a green suite for a guarantee it never tested.
+  if (process.getuid?.() === 0 || process.platform === "win32") {
+    const cause = process.getuid?.() === 0 ? "running as uid 0" : "on Windows, where a 0-mode file is still readable";
+    console.error(`WARNING: ${cause} — a 0-mode transcript is still readable, so the sealed ` +
       "corpus cannot prove a stray read did not happen; every assertion resting on it is weaker here.");
+  }
   else
     assert.throws(() => readFileSync([...shadow.keys()][0]), /EACCES/,
       "the seal must actually block a direct read, or a bypassing pass goes unnoticed");
