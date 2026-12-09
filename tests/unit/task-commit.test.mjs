@@ -11,6 +11,7 @@ import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { processStartTime } from "../../scripts/file-lock.mjs";
 import { gitToplevel, repoSlug } from "../../scripts/run-record.mjs";
 import { taskEntries, verifiedFailures } from "../../scripts/task-ledger.mjs";
+import { provesGreen } from "../../scripts/commit-proof.mjs";
 import { makeRepo, commitAll, writeInto, sh } from "./helpers.mjs";
 
 const SCRIPT = fileURLToPath(new URL("../../scripts/task-commit.mjs", import.meta.url));
@@ -434,7 +435,8 @@ test("a gate red twice on the task commit and red on its parent is held: no verd
   try {
     writeInto(fx.dir, "src/a.txt", "a1\n");
     const before = head(fx);
-    const { status, out } = commitTask(fx, { testCmd: "exit 1" });
+    // The gate prints the commit it runs on, so each run's output says whose run it is.
+    const { status, out } = commitTask(fx, { testCmd: "git rev-parse HEAD; exit 1" });
     assert.equal(status, 0);
     assert.deepEqual([out.action, out.gate, out.status, out.evidence], ["gate-environmental", "fail", 1, ".devcycle/evidence/1-gate.txt"], JSON.stringify(out));
     assert.equal(head(fx), before, "the commit is undone");
@@ -443,7 +445,15 @@ test("a gate red twice on the task commit and red on its parent is held: no verd
     assert.equal(ledgerLines(fx).filter((l) => l.includes("event=review-verdict")).length, 1, "only the reviewer's accept");
     assert.equal(verifiedFailures(taskEntries(join(fx.dir, ".devcycle/ledger.md"), "1")), 0);
     assert.ok(!events(fx).includes("gate-fail"));
-    assert.match(readFileSync(join(fx.dir, ".devcycle/evidence/1-gate.txt"), "utf8"), /^# devcycle-proof-parent: parent=[0-9a-f]{40} exit 1$/m);
+    const capture = readFileSync(join(fx.dir, ".devcycle/evidence/1-gate.txt"), "utf8");
+    const [, taskSha, parentSha] = capture.match(/^# devcycle-proof: sha=([0-9a-f]{40}) tree=\S+ parent=([0-9a-f]{40})$/m);
+    assert.match(capture, new RegExp(`^# devcycle-proof-parent: parent=${parentSha} exit 1$`, "m"));
+    const [taskRuns, parentRun] = capture.split(/^# devcycle-proof-parent-cmd: /m);
+    assert.equal(taskRuns.split(`${taskSha}\n`).length - 1, 2, "both runs on the task commit print its sha");
+    assert.ok(!taskRuns.split("\n").includes(parentSha), "the parent's output is no part of the task's runs");
+    assert.match(parentRun, new RegExp(`^git rev-parse HEAD; exit 1\\n${parentSha}\\n$`), "the parent run's command and output close the capture");
+    assert.deepEqual(capture.match(/^# exit \d+$/gm), ["# exit 1", "# exit 1"], "the parent run adds no exit line of its own");
+    assert.equal(provesGreen(capture, taskSha), false, "a held capture proves nothing");
     const again = commitTask(fx);
     assert.equal(again.out.action, "committed", "the accept stands: no new review or decision is needed");
   } finally {
@@ -1105,6 +1115,24 @@ test("--book-held turns a hold into today's rejection: the round is spent, the l
     assert.equal(verifiedFailures(taskEntries(join(fx.dir, ".devcycle/ledger.md"), "1")), 1);
     assert.equal(commitTask(fx).status, 2, "the fix needs the next round's review");
     assert.equal(commitTask(fx, { testCmd: "exit 1", extra: ["--book-held"] }).status, 2, "a booked hold cannot be booked twice");
+  } finally {
+    cleanup(fx);
+  }
+});
+
+test("--book-held after the task committed past its hold is a usage error and appends nothing", () => {
+  const fx = fixture();
+  try {
+    writeInto(fx.dir, "src/a.txt", "a1\n");
+    assert.equal(commitTask(fx, { testCmd: "exit 1" }).out.action, "gate-environmental");
+    decide(fx, "the environment is fixed (task-1-review)");
+    assert.equal(commitTask(fx).out.action, "committed", "a green first run writes no gate line");
+    const ledger = ledgerLines(fx);
+    const recorded = rows(fx);
+    const { status } = commitTask(fx, { testCmd: "exit 1", extra: ["--book-held"] });
+    assert.equal(status, 2);
+    assert.deepEqual(ledgerLines(fx), ledger, "no rejection is written after the committed line");
+    assert.deepEqual(rows(fx), recorded, "no gate-fail or conformance row is written");
   } finally {
     cleanup(fx);
   }

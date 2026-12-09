@@ -129,6 +129,7 @@ const currentBranch = (root) => gitOut(root, ["rev-parse", "--abbrev-ref", "HEAD
 
 const gateCapture = (task) => `.devcycle/evidence/${task}-gate.txt`;
 const PARENT_PREFIX = "# devcycle-proof-parent:";
+const PARENT_CMD_PREFIX = "# devcycle-proof-parent-cmd:";
 const NARROWED_PREFIX = "# devcycle-proof-narrowed:";
 
 function provenAlready(root, task, sha) {
@@ -248,12 +249,20 @@ function namesMissingPath(ctx, sha, parent) {
 
 // Whether a red gate is environmental, not the task's own: the parent lacks nothing the task has
 // that the command names, and is red without the task's change too. A run that could not happen
-// says nothing.
+// says nothing. `parentRun` is the parent's run, null when none happened.
 function environmentalRed(ctx, sha, parent) {
-  if (parent === "none" || namesMissingPath(ctx, sha, parent)) return { environmental: false, parentStatus: null };
+  if (parent === "none" || namesMissingPath(ctx, sha, parent)) return { environmental: false, parentRun: null };
   const { run, unrunnable } = proveCommit(ctx.root, parent, ctx.proofCmd);
-  return { environmental: run.status !== 0 && !unrunnable, parentStatus: run.status };
+  return { environmental: run.status !== 0 && !unrunnable, parentRun: run };
 }
+
+// The parent's run, labelled as such and written after the proof line, with no `# exit` line of its
+// own: the line before the proof line stays the task commit's own exit, so a held capture proves nothing.
+const parentFooter = (parent, run) => [
+  `${PARENT_PREFIX} parent=${parent} exit ${run.status}`,
+  `${PARENT_CMD_PREFIX} ${run.cmd}`,
+  ...run.output.replace(/\n$/, "").split("\n"),
+];
 
 const latestRound = (ledgerPath, task) => latestKeyed(ledgerPath, task, "review-round")?.round ?? 0;
 
@@ -330,11 +339,11 @@ function proveAndRecord(ctx, sha, action, result) {
   if (!undoCommit(root, ctx.branchName, sha)) return result("unproven-commit", { gate: "fail", sha, appended: [] });
   // A proof that never ran rejects no round: the user decides, and the accept still stands.
   if (unrunnable) return result("proof-unrunnable", { gate: "fail", reason: run.output.trim(), appended: [] });
-  const { environmental, parentStatus } = environmentalRed(ctx, sha, proof.parent);
+  const { environmental, parentRun } = environmentalRed(ctx, sha, proof.parent);
   // A red the parent shares is no verdict on the task: a gate line, not a review-verdict, so the accept,
   // any decision after it and the round all stand, and the user decides.
   if (environmental) {
-    writeCapture(root, gateCapture(task), runs, [...footer, `${PARENT_PREFIX} parent=${proof.parent} exit ${parentStatus}`]);
+    writeCapture(root, gateCapture(task), runs, [...footer, ...parentFooter(proof.parent, parentRun)]);
     const appended = recordGateNote(ctx, gateHeldOutcome(run.status), evidenceRef);
     return result("gate-environmental", { gate: "fail", status: run.status, evidence: evidenceRef, appended });
   }
@@ -362,6 +371,8 @@ function bookHeld(ctx, result) {
   const status = held ? heldStatus(held.outcome) : null;
   if (typeof status !== "number" || entries.indexOf(held) < entries.findLastIndex((e) => e.event === "review-verdict"))
     throw new UsageError(`task ${task} has no held gate to book (a gate line "held (environmental: …)" after its latest verdict)`);
+  if (entries.indexOf(held) < entries.findLastIndex((e) => e.event === "committed"))
+    throw new UsageError(`task ${task} has no held gate to book: it committed after the hold`);
   return rejectRound(ctx, status, held.ref, result);
 }
 

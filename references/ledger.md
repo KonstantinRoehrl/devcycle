@@ -147,7 +147,9 @@ is the task's own. It is held instead when the same command also runs red on the
 and it names nothing that the task's commit or **Files:** holds and that parent lacks: the script writes
 `gate outcome=held (environmental: red on base, exit <s>)`, returns action `gate-environmental` and writes
 no `review-verdict` line, so the accept, any user decision after it and the round all stand, and the
-capture ends with a `# devcycle-proof-parent:` line. A missing path neither of those holds does not
+capture keeps the parent's run after the proof line: a `# devcycle-proof-parent:` line, a
+`# devcycle-proof-parent-cmd:` line and its output, so the proof line still follows the task commit's
+own `# exit` line and a held capture proves nothing. A missing path neither of those holds does not
 count. A command names each of its words, split at blanks, quotes and shell operators, without a
 `--flag=` or `VAR=` opening or a `::test` or `:line` selector, read from the root and from each
 directory a `cd`, `--prefix`, `-C`, `--cwd` or `--dir` gives, one at a time. A directory counts, also one
@@ -155,7 +157,8 @@ above a **Files:** entry, a Go `dir/...` pattern names its directory, and a wild
 it matches nothing on the parent. Not read, so a new file named only that way can read environmental:
 `pushd`, a `cd` opening a `bash -c` or `sh -c` script, a chained `cd a && cd b`, a brace pattern and a
 Python dotted module (`tests.test_new`). Called alone after a hold, `--book-held` turns the task's
-latest hold into that rejection, round-3 exhaustion included. `--narrow-test-cmd "<cmd>"` runs only
+latest hold into that rejection, round-3 exhaustion included; a usage error once the task has
+committed since the hold. `--narrow-test-cmd "<cmd>"` runs only
 while a `user-decision` line whose outcome ends with `narrowDecision`'s text (`scripts/review-loop.mjs`)
 is newer than the task's latest verdict; it writes `gate outcome=narrowed (plan gate: <the plan's gate
 command>)` before `committed`, and its capture carries a `# devcycle-proof-narrowed: plan gate=<the

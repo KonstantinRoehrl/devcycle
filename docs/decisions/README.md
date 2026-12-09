@@ -11,12 +11,14 @@ are evidence of their moment — they get a forward pointer here, never a rewrit
 
 **Why:** the hold, the retry and the narrowing each write a ledger line a resuming session must read, and the user's three answers live in the one step that handles a red gate. Documenting them where the coordinator already reads costs bytes in every entry point that cites those files.
 
+**Supersedes:** the 2026-12-05 #533 rule that a red gate the parent also fails is "environmental" and rejects no round, with its `, environmental: red on base` suffix and `environmental red` band label. A red the parent shares now writes a `gate` line `held (environmental: red on base, …)` and no verdict; the suffix on a rejection's outcome and the band label are gone, and `--book-held` turns a hold into the ordinary rejection.
+
 **Budgets:**
 
 ```text
 budget: context-budget.json commands/continue.md 91615
-budget: context-budget.json commands/cycle.md 114475
-budget: context-budget.json playbooks/executing-waves.md 135794
+budget: context-budget.json commands/cycle.md 114725
+budget: context-budget.json playbooks/executing-waves.md 136044
 budget: context-budget.json playbooks/learning-from-sessions.md 68124
 budget: context-budget.json playbooks/onboarding-a-repo.md 31909
 budget: context-budget.json playbooks/receiving-review.md 133317
@@ -118,6 +120,8 @@ budget: surface-budget.json surfaceTotal 7985
 
 ## 2026-12-05 — the environmental-red rule reads `--cwd` and `--dir` and leaves rarer path forms as limits (#533)
 
+*(Superseded 2026-12-09, above: a red the parent shares is held for the user, not an environmental rejection of no round; the path-reading rules below still decide it.)*
+
 **Decision:** the rule in `references/ledger.md` § Task scripts also reads the directory a `--cwd` or `--dir` gives, and counts the directories above a **Files:** entry that was never written. It names as limits `pushd`, a `cd` opening a `bash -c` or `sh -c` script, a chained `cd`, a brace pattern and a Python dotted module name, and says which red gates reject no round. A missing file that neither the task's commit nor its **Files:** holds does not disqualify an environmental red.
 
 **Why:** a task's own red gate read environmental, so its ladder did not climb. The rarer forms stay unread by user decision: each needs shell parsing for a case seldom written in a gate.
@@ -131,6 +135,8 @@ budget: surface-budget.json surfaceTotal 7983
 ```
 
 ## 2026-12-05 — the ledger reference spells out the environmental red and its run-record rows (#533)
+
+*(Superseded 2026-12-09, above: `references/ledger.md` § Task scripts now states the hold, not an environmental rejection; the `, environmental: red on base` suffix and the `environmental red` band label are retired.)*
 
 **Decision:** `references/ledger.md` § Task scripts is the one statement of when a red green gate is environmental; `references/model-routing.md` points at it. Its `dispatch` and `agent-cost` run-record rows are written in full sentences, and two context ceilings move to fit them.
 
