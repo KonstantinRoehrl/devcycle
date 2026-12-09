@@ -14,8 +14,8 @@
 "use strict";
 
 const { spawn, spawnSync } = require("node:child_process");
-const { statSync } = require("node:fs");
 const path = require("node:path");
+const { spawnSpec, quoteCmdShimArg, systemRoot } = require("./platform.js");
 
 const AGENT_TIMEOUT_MS = 15 * 60 * 1000;
 const WINDOWS = process.platform === "win32";
@@ -81,7 +81,8 @@ function killGroup(child) {
   }
 }
 
-// Spawn a child as the leader of its own process group, buffer its output, SIGKILL the group after
+// Spawn a child as the leader of its own process group (on Windows, which has none, attached with a
+// hidden console: a detached child there loses its output, see spawnStreaming), buffer its output, SIGKILL the group after
 // timeoutMs. Settles on the child's `exit`, draining for DRAIN_GRACE_MS, not on `close`. Settling
 // ends the call by contract, so it destroys the stdio pipes on every path and, where a survivor is
 // still holding them, sweeps the group first: a grandchild that inherited those pipes would
@@ -92,7 +93,15 @@ function killGroup(child) {
 function run(cmd, args, { cwd, env, timeoutMs, maxBufferBytes = 10 * 1024 * 1024 } = {}) {
   return new Promise((resolve) => {
     hookSignals();
-    const child = spawn(cmd, args, { cwd, env, stdio: ["pipe", "pipe", "pipe"], detached: true });
+    let spec;
+    try {
+      spec = spawnSpec(cmd, args, { env: env ?? process.env });
+    } catch (err) {
+      // The test-runner guard refuses a real CLI by throwing; run() never rejects, so it is reported the way a binary that cannot start is.
+      resolve({ code: null, stdout: "", stderr: String(err), timedOut: false, spawnError: err });
+      return;
+    }
+    const child = spawn(spec.file, spec.args, { cwd, env, stdio: ["pipe", "pipe", "pipe"], detached: !WINDOWS, windowsHide: true, ...spec.options });
     live.add(child);
     let stdout = "";
     let stderr = "";
@@ -167,56 +176,6 @@ function lineReader(stream, onLine) {
   };
 }
 
-// cmd.exe's metacharacters. ^ escapes one outside quotes, and a ^-escaped quote does not open one, so
-// escaping every one of them leaves cmd nothing to interpret.
-const CMD_META = /([()\][%!^"`<>&|;, *?])/g;
-
-// A copied env object is no longer case-insensitive the way process.env is on Windows.
-const envValue = (env, name) => env[Object.keys(env).find((key) => key.toUpperCase() === name) ?? name];
-const systemRoot = (env) => envValue(env, "SYSTEMROOT") || "C:\\Windows";
-
-const isFile = (p) => {
-  try {
-    return statSync(p).isFile();
-  } catch {
-    return false;
-  }
-};
-
-// The file cmd.exe would run for `cmd`: a name with a directory is looked up beside it, a bare name
-// along PATH, each with every PATHEXT extension when it has none. The current directory is never
-// searched, so a checkout cannot plant its own `claude.cmd`.
-function resolveWindowsCommand(cmd, env) {
-  const exts = (envValue(env, "PATHEXT") || ".COM;.EXE;.BAT;.CMD").split(";").filter(Boolean);
-  const named = (base) => (path.win32.extname(base) ? [base] : exts.map((ext) => base + ext));
-  const dirs = /[\\/]/.test(cmd) ? [""] : (envValue(env, "PATH") || "").split(";").filter(Boolean);
-  for (const dir of dirs) for (const candidate of named(dir ? path.win32.join(dir, cmd) : cmd)) if (isFile(candidate)) return candidate;
-  return null;
-}
-
-// C-runtime quoting — backslashes doubled before a quote and at the end — then every metacharacter
-// escaped twice: cmd /c strips one level, and the shim's `%*` is parsed again (npm's claude.cmd ends in
-// `"…\claude.exe" %*`).
-function quoteCmdShimArg(arg) {
-  const quoted = `"${String(arg).replace(/(\\*)"/g, '$1$1\\"').replace(/(\\*)$/, "$1$1")}"`;
-  return quoted.replace(CMD_META, "^$1").replace(CMD_META, "^$1");
-}
-
-// How to start `cmd`: as given off Windows. On Windows a .exe or .com runs by its resolved path, and a
-// .cmd or .bat — which Node refuses to spawn without a shell (EINVAL) — through cmd.exe.
-function spawnSpec(cmd, args, env = process.env) {
-  if (!WINDOWS) return { file: cmd, args, options: {} };
-  const resolved = resolveWindowsCommand(cmd, env);
-  if (!resolved) return { file: cmd, args, options: {} };
-  if (!/\.(cmd|bat)$/i.test(resolved)) return { file: resolved, args, options: {} };
-  const line = [resolved.replace(CMD_META, "^$1"), ...args.map(quoteCmdShimArg)].join(" ");
-  return {
-    file: path.win32.join(systemRoot(env), "System32", "cmd.exe"),
-    args: ["/d", "/s", "/c", `"${line}"`],
-    options: { windowsVerbatimArguments: true },
-  };
-}
-
 // Windows has no process groups: taskkill /T follows parent pids down from the child. Only while the
 // child is unreaped, the same evidence rule as the POSIX branch, since afterwards its pid may be a
 // stranger's. A grandchild whose own parent already exited is missed (docs/known-issues.md).
@@ -240,7 +199,7 @@ function killTree(child, env = process.env) {
 // sweep of a group a survivor still holds — and resolves { code, signal }; both are null only when the
 // binary never started, because a process that ran always exits with one or the other.
 function spawnStreaming(cmd, args, { cwd, env, onStdoutLine, onStderrLine } = {}) {
-  const spec = spawnSpec(cmd, args, env ?? process.env);
+  const spec = spawnSpec(cmd, args, { env: env ?? process.env });
   const child = spawn(spec.file, spec.args, { cwd, env, stdio: ["ignore", "pipe", "pipe"], detached: !WINDOWS, windowsHide: true, ...spec.options });
   const flushes = [lineReader(child.stdout, onStdoutLine), lineReader(child.stderr, onStderrLine)];
   const done = new Promise((resolve) => {

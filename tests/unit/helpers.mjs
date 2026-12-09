@@ -8,7 +8,9 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { DECISIONS_DOC } from "../../scripts/doc-paths.mjs";
 import { closure } from "../../scripts/context-closure.mjs";
+import platformLayer from "../../workflows/lib/platform.js";
 
+const { FAKE_BIN_MARKER } = platformLayer;
 const GIT_IDENT = ["-c", "user.name=devcycle-test", "-c", "user.email=test@devcycle.invalid"];
 const VALIDATE_SCRIPT = fileURLToPath(new URL("../../scripts/validate.mjs", import.meta.url));
 const CONTEXT_BUDGET = "tests/fixtures/context-budget.json";
@@ -74,6 +76,8 @@ export function makeFakeBin(name, body) {
   const p = join(dir, name);
   writeFileSync(p, `#!/usr/bin/env node\n${body}`);
   chmodSync(p, 0o755);
+  // spawnSpec refuses a real claude, gh or codex under the test runner; this marks the dir as a fake.
+  writeFileSync(join(dir, FAKE_BIN_MARKER), "");
   // Node cannot spawn a shebang script on Windows: a .cmd beside it runs the same file with this node,
   // the shape npm gives a global CLI.
   if (process.platform === "win32") writeFileSync(`${p}.cmd`, `@"${process.execPath}" "%~dp0${name}" %*\r\n`);

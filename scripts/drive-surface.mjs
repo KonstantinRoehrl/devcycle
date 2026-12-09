@@ -20,7 +20,7 @@ const nameOf = (id) => id.split("@")[0];
 export function readPluginList({ env = process.env, bin, cwd }) {
   let parsed;
   try {
-    const spec = spawnSpec(bin, ["plugin", "list", "--json"], env);
+    const spec = spawnSpec(bin, ["plugin", "list", "--json"], { env });
     const text = env.DEVCYCLE_DRIVE_PLUGIN_LIST
       ? readFileSync(env.DEVCYCLE_DRIVE_PLUGIN_LIST, "utf8")
       : execFileSync(spec.file, spec.args, { cwd, env, encoding: "utf8", timeout: 15000, stdio: ["ignore", "pipe", "ignore"], windowsHide: true, ...spec.options });

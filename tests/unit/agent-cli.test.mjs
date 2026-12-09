@@ -3,12 +3,12 @@ import assert from "node:assert/strict";
 import { readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join, dirname, delimiter } from "node:path";
 import { fileURLToPath } from "node:url";
-import { spawn, spawnSync } from "node:child_process";
+import { spawn } from "node:child_process";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import agentCli from "../../workflows/lib/agent-cli.js";
 import { makeFakeBin } from "./helpers.mjs";
 
-const { run, claudeStructured, makeLogger, spawnSpec, quoteCmdShimArg, killGroup, spawnStreaming } = agentCli;
+const { run, claudeStructured, makeLogger, killGroup, spawnStreaming } = agentCli;
 
 // A PATH with no `claude` on it anywhere. Prepending a deliberately broken fake
 // does NOT work: PATH lookup skips a non-executable file and falls through to
@@ -622,41 +622,6 @@ setTimeout(() => {}, 10000);
 test("spawnStreaming resolves a binary that cannot start as code and signal both null", async () => {
   const { done } = agentCli.spawnStreaming("devcycle-no-such-binary", []);
   assert.deepEqual(await done, { code: null, signal: null });
-});
-
-test("quoteCmdShimArg quotes for the C runtime, then escapes every cmd.exe metacharacter twice: once for cmd /c, once for the shim's %*", () => {
-  assert.equal(quoteCmdShimArg("plain"), '^^^"plain^^^"');
-  assert.equal(quoteCmdShimArg("a b"), '^^^"a^^^ b^^^"');
-  assert.equal(quoteCmdShimArg('{"mcpServers":{}}'), '^^^"{\\^^^"mcpServers\\^^^":{}}^^^"');
-  assert.equal(quoteCmdShimArg("back\\slash\\"), '^^^"back\\slash\\\\^^^"');
-  assert.equal(quoteCmdShimArg(""), '^^^"^^^"');
-});
-
-test("spawnSpec leaves a command as given off Windows", { skip: process.platform === "win32" && "the Windows branch is tested below" }, () => {
-  assert.deepEqual(spawnSpec("claude", ["-p", "x"]), { file: "claude", args: ["-p", "x"], options: {} });
-});
-
-// npm installs claude on Windows as a claude.cmd shim, which re-parses its arguments through cmd.exe's
-// `%*`; each list must reach the program unchanged, by explicit path and by a bare name on PATH.
-test("spawnSpec hands a .cmd shim every argument unchanged, by path and by bare name on PATH", { skip: process.platform !== "win32" && "Windows only" }, () => {
-  const dir = makeFakeBin("claude", "process.stdout.write(JSON.stringify(process.argv.slice(2)))");
-  const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => key.toUpperCase() !== "PATH"));
-  env.PATH = dir;
-  const lists = [
-    ["-p", "/devcycle:continue --drive .devcycle/state.md", "--model", "claude-opus-5-5"],
-    ["--strict-mcp-config", "--mcp-config", '{"mcpServers":{}}'],
-    ["--settings", JSON.stringify({ enabledPlugins: { "a@b": false, "c@d e": false } })],
-    ["", "a b", 'q"uote', "back\\slash\\", 'tr\\"icky', "%PATH%", "^caret", "a&b", "a|b", "<x>", "(paren)", "!bang!", "semi;colon", "com,ma", "C:\\Program Files\\x"],
-  ];
-  for (const cmd of [join(dir, "claude"), "claude"]) {
-    for (const args of lists) {
-      const spec = spawnSpec(cmd, args, env);
-      assert.match(spec.file, /cmd\.exe$/i, `${cmd} must run through cmd.exe`);
-      const r = spawnSync(spec.file, spec.args, { ...spec.options, env, encoding: "utf8", windowsHide: true });
-      assert.equal(r.status, 0, `${cmd} ${JSON.stringify(args)}: ${r.error ?? r.stderr}`);
-      assert.deepEqual(JSON.parse(r.stdout), args, `${cmd} must receive ${JSON.stringify(args)}`);
-    }
-  }
 });
 
 // The grandchild is detached because node puts a plain child in a kill-on-close job, which would end
