@@ -16,11 +16,12 @@ import agentCli from "../workflows/lib/agent-cli.js";
 import { defaultBranches, isProtectedBranch } from "./branch-names.mjs";
 import { EFFORT_CHOICES, resolveEffort } from "./claude-settings.mjs";
 import { parseFlags, requireCount, requireValue } from "./cli-flags.mjs";
+import { ADVISOR_CAP_REASON, advisorCapDetail, advisorEndPart, advisorUseOfRun, consultationLine, createAdvisorTally } from "./advisor-use.mjs";
 import { contextDepth, OVER_BUDGET, windowFor } from "./depth-bands.mjs";
 import { claudeProjectsDir, resolveReset, SYNTHETIC_MODEL } from "./depth-probe.mjs";
 import { DISPATCH_ENDED, dispatchHealth, recordDeath, sessionSlugDir } from "./dispatch-health.mjs";
 import { acquireDriveLock, DRIVE_LOCK_REL, driveLockUnavailable, driveTokenHash, lockNamesState, readDriveLockHolder, readLiveDriveLock, releaseDriveLock } from "./drive-lock.mjs";
-import { buildProgress, removeProgress, writeProgress } from "./drive-progress.mjs";
+import { buildProgress, removeProgress, WAIT_KIND, writeProgress } from "./drive-progress.mjs";
 import { rowField } from "./drive-row.mjs";
 import { driverTier } from "./drive-watcher.mjs";
 import { holderLiveness, LOG_REL, markResultHandled, noProgressEndsAfter, RESULT_REL, STOP_REQUEST_REL, writeCrashedResult, writeDriveResult } from "./drive-result.mjs";
@@ -33,7 +34,7 @@ import { isMain } from "./is-main.mjs";
 import { describeEscalation, escalationPlanHash, resolveRole, runAdvisor } from "./model-policy.mjs";
 import { UNREADABLE_PLUGIN_VERSION, installedVersion } from "./verification.mjs";
 import { field } from "./md-field.mjs";
-import { gitToplevel, hashSession } from "./run-record.mjs";
+import { gitToplevel, hashSession, runRows } from "./run-record.mjs";
 import { eachRecord } from "./jsonl.mjs";
 import { costUSD, PRICING, provisionalCostUSD } from "./pricing.mjs";
 import { allowedSet, inSet, ROSTER } from "./resolve-knobs.mjs";
@@ -325,6 +326,14 @@ function driveEffort(root, state, opts, model) {
   return effort;
 }
 
+// What the next session is passed, given what the run's earlier sessions have already used of the cap.
+function sessionAdvisor(driveRow, root, run) {
+  const use = advisorUseOfRun(runRows(root, run));
+  const { advisor, withheld, cap, capReached } = runAdvisor(driveRow, process.env, { used: use.used });
+  const advisorNote = advisor ? `, advisor ${advisor}` : withheld ? `, advisor ${withheld.alias} not passed: ${withheld.why}` : "";
+  return { advisor, advisorNote, cap, capReached, use };
+}
+
 function checkEnvironment(root, state, opts) {
   if (!state.opted)
     throw new Exit(3, "the state file has no `drive: auto` row — run /devcycle:continue and answer Start unattended");
@@ -356,8 +365,7 @@ function checkEnvironment(root, state, opts) {
   if (unavailable) throw new Exit(3, unavailable);
   if (sandboxed()) throw new Exit(3, SANDBOX_REFUSAL);
   const escalationNote = describeEscalation({ driveRow: state.driveRow ?? "", planHash: escalationPlanHash(planText) });
-  const { advisor, withheld } = runAdvisor(state.driveRow);
-  const advisorNote = advisor ? `, advisor ${advisor}` : withheld ? `, advisor ${withheld.alias} not passed: ${withheld.why}` : "";
+  const { advisor, advisorNote } = sessionAdvisor(state.driveRow, root, state.run);
   return { ceiling, model, effort, advisor, advisorNote, planText, plan: state.plan, run: state.run, leftAlone, escalationNote };
 }
 
@@ -553,8 +561,8 @@ function markProgressed(ctx) {
 }
 
 function runSession(ctx, bin, args, log, n) {
-  const s = { sessionId: null, environment: null, result: null, limit: null, silent: false, tools: 0, depthTokens: null, model: null, requests: new Map(),
-    pending: new Set(), deadDispatch: null };
+  const s = { sessionId: null, environment: null, result: null, limit: null, limitEvent: false, silent: false, tools: 0, depthTokens: null, model: null, requests: new Map(),
+    pending: new Set(), deadDispatch: null, advisorTally: ctx.advisor ? createAdvisorTally({ alias: ctx.advisor }) : null, advisorUse: null };
   let seen = ledgerEntries(ctx.root, ctx.plan).length;
   return new Promise((settle, fail) => {
     let handle;
@@ -595,6 +603,7 @@ function runSession(ctx, bin, args, log, n) {
         for (const c of e.message?.content ?? []) if (c?.type === "tool_result") s.pending.delete(c.tool_use_id);
       } else if (rejectedLimit(e)) {
         s.limit = rejectedLimit(e);
+        s.limitEvent = true;
       } else if (e.type === "result") {
         s.result = e;
       }
@@ -617,6 +626,9 @@ function runSession(ctx, bin, args, log, n) {
         if (!NO_PROGRESS_EVENTS.has(entry.event)) markProgressed(ctx);
       }
       seen = Math.max(seen, entries.length);
+      const lastTask = String(entries.at(-1)?.task ?? "");
+      for (const { ordinal, outcome, subagent } of s.advisorTally?.see(event) ?? [])
+        log(consultationLine({ session: n, alias: ctx.advisor, ordinal, outcome, task: /^\d+$/.test(lastTask) ? lastTask : null, subagent }));
     };
     // This runs inside the stream's data handler, where a throw would end the driver with no result.
     const onStdoutLine = (line) => {
@@ -668,13 +680,28 @@ function readStop(root) {
   }
 }
 
+// A rejected event followed by a non-error result means the session carried on, whatever the unprobed
+// fields say; the last rejected event decides, since credits running out later arrive as a further one.
+const limitHolds = (s) => Boolean(s.limit) && s.limit.credits !== "in-use" && (s.result === null || s.result.is_error === true);
+
+function holdReason(limit) {
+  if (limit.credits !== "unavailable") return "no usage credits reported";
+  return limit.reason ? `credits unavailable: ${limit.reason}` : "credits unavailable";
+}
+
+function limitSignalPart(s) {
+  const signal = s.silent ? "idle" : s.result?.is_error && textLimit(s.resultText) ? "result text" : "rate_limit_event";
+  const info = Object.entries(s.limit.info ?? {}).map(([key, value]) => `${key}=${value}`).join(" ");
+  return `; limit signal ${signal}: ${info}`;
+}
+
 const backoffMs = (attempt) => BACKOFF_MINUTES[Math.min(attempt, BACKOFF_MINUTES.length) - 1] * 60_000;
 
 // A limit with no reset time, an API error that passes, or a session that ended with no result and no ledger
 // line (a connection lost across a sleep): the next session is likely to get further once it
 // passes, so it is backed off and never counted as a stall or churn.
 function transientKind(s, before, after) {
-  if (s.limit && !s.limit.resetAt) return "usage-limit";
+  if (limitHolds(s) && !s.limit.resetAt) return "usage-limit";
   if (s.result?.is_error && apiFailure(s.resultText) === "transient") return "api-error";
   if (s.result === null && !s.environment && !s.silent && !s.deadDispatch && after.lines === before.lines) return "no-result";
   return null;
@@ -712,15 +739,15 @@ function judge({ ctx, opts, s, before, after, stalls, churn, spent, waited, atte
   if (stop) return verdict("stopped", 4, `stopped for you — ${stop.reason}: ${stop.detail}`, { stopReason: stop.reason, stop });
   const overBudget = opts.maxUsd !== undefined && spent >= opts.maxUsd;
   const transient = transientKind(s, before, after);
-  const counts = progressCounts(before, after, { stalls, churn }, Boolean(s.limit || transient));
+  const counts = progressCounts(before, after, { stalls, churn }, limitHolds(s) || Boolean(transient));
   const budgetSpent = () => verdict("budget", 6, `spent $${spent.toFixed(2)} of --max-usd ${opts.maxUsd}`, { ...counts, reason: "max-usd" });
   const said = `The last session said:\n${s.resultText || "(no result)"}`;
   const stalled = (how = "") => verdict("stalled", 5, `stalled: ${counts.stalls} sessions in a row added no ledger line beyond a dispatch's start or ending${how}. ${said}`, counts);
   const churned = () => verdict("stalled", 5, `stalled: ${counts.churn} sessions in a row added ledger lines but no report, verdict or commit. ${said}`, counts);
-  if (s.limit?.resetAt) {
+  if (limitHolds(s) && s.limit.resetAt) {
     if (overBudget) return budgetSpent();
     const ms = resetWaitMs(s.limit.resetAt, clockNow());
-    return verdict("budget", null, null, { ...counts, wait: { ms, what: "usage limit until its reset", charged: false } });
+    return verdict("budget", null, null, { ...counts, wait: { ms, what: `usage limit until its reset (${holdReason(s.limit)})`, charged: false, kind: WAIT_KIND.usageLimit } });
   }
   if (transient) {
     if (overBudget) return budgetSpent();
@@ -730,7 +757,7 @@ function judge({ ctx, opts, s, before, after, stalls, churn, spent, waited, atte
       return verdict("budget", 6,
         `transient failure (${transient}), attempt ${attempt}: backing off ${ms / 60_000} more min would pass --max-backoff — the next /devcycle:continue restarts the run`,
         { ...counts, reason: "wait-cap" });
-    return verdict("transient", null, null, { ...counts, attempts: attempt, wait: { ms, what: `transient failure (${transient}), attempt ${attempt}`, charged: true } });
+    return verdict("transient", null, null, { ...counts, attempts: attempt, wait: { ms, what: `transient failure (${transient === "usage-limit" ? `usage-limit; ${holdReason(s.limit)}` : transient}), attempt ${attempt}`, charged: true, kind: transient === "usage-limit" ? WAIT_KIND.usageLimit : WAIT_KIND.backoff } });
   }
   if (s.silent) {
     // Silence with no usage-limit signal may be a limit — or a session that hangs every time, so it
@@ -740,7 +767,7 @@ function judge({ ctx, opts, s, before, after, stalls, churn, spent, waited, atte
     if (overBudget) return budgetSpent();
     if (waited + DEFAULT_BACKOFF_MS > opts.maxBackoffMs)
       return verdict("budget", 6, "a silent session: waiting it out would pass --max-backoff — the next /devcycle:continue restarts the run", { ...counts, reason: "wait-cap" });
-    return verdict("budget", null, null, { ...counts, wait: { ms: DEFAULT_BACKOFF_MS, what: "silent session", charged: true } });
+    return verdict("budget", null, null, { ...counts, wait: { ms: DEFAULT_BACKOFF_MS, what: "silent session", charged: true, kind: WAIT_KIND.backoff } });
   }
   if (s.deadDispatch) {
     if (counts.stalls >= opts.maxStalls) return stalled("; the last was stopped by the watchdog on a dispatch that ended without its output or went quiet");
@@ -798,12 +825,17 @@ function writeRecord(ctx, s, r, n) {
   else fields.costUsdEstimated = s.spentUsd;
   if (s.depthTokens !== null) fields.depthTokens = s.depthTokens;
   if (r.waveAtStart !== null) fields.waveAtStart = r.waveAtStart;
+  if (s.advisorUse) {
+    if (s.advisorUse.calls !== null) fields.advisorCalls = s.advisorUse.calls;
+    if (s.advisorUse.costUsd !== null) fields.advisorCostUsd = s.advisorUse.costUsd;
+    if (s.advisorUse.countUnknown) fields.advisorCountUnknown = true;
+  }
   appendRunRecordOnce({ toplevel: gitToplevel(ctx.root), run: ctx.run, kind: "drive", fields, matchKeys: ["sessionHash"] });
 }
 
 // A stop found between sessions ended no session, so it leaves an event row, never a drive row.
-function recordStopRequest(ctx) {
-  const fields = { event: "stop-request", stage: "execution", ts: now() };
+function recordDriverStop(ctx, event) {
+  const fields = { event, stage: "execution", ts: now() };
   appendRunRecordOnce({ toplevel: gitToplevel(ctx.root), run: ctx.run, kind: "event", fields, matchKeys: ["event", "ts"] });
 }
 
@@ -961,7 +993,7 @@ function watchdogBeat(ctx, log) {
 // comes from the stream the driver already parses.
 function trackProgress(ctx, beat = () => null) {
   const run = { state: "running", session: 0, model: ctx.ceiling, effort: ctx.effort, startedAt: ctx.startedAt, sessionStartedAt: null,
-    waitUntil: null, waitWhat: null, stopDetail: null, outcome: null };
+    waitUntil: null, waitWhat: null, waitKind: null, stopDetail: null, outcome: null };
   let health = null;
   const readDriver = () => {
     try {
@@ -999,7 +1031,7 @@ function trackProgress(ctx, beat = () => null) {
     // A stop for the user is `stopped`, with the line the log printed; every other end is `ended`, with
     // the outcome the result file records.
     end: (end, outcome) => {
-      Object.assign(run, { waitUntil: null, waitWhat: null },
+      Object.assign(run, { waitUntil: null, waitWhat: null, waitKind: null },
         end.outcome === "gate-stop" ? { state: "stopped", stopDetail: `${end.reason}: ${end.detail}` } : { state: "ended", outcome });
       write();
     },
@@ -1027,7 +1059,7 @@ async function walk(ctx, opts, log, trap, runState) {
     if (requested || trap.interrupted) {
       if (requested) {
         log("a --stop request is on disk; stopping before the next session");
-        recordStopRequest(ctx);
+        recordDriverStop(ctx, "stop-request");
       }
       return ended(130, "interrupted");
     }
@@ -1041,15 +1073,26 @@ async function walk(ctx, opts, log, trap, runState) {
       return ended(1, "left-execution", `the state left execution for stage ${stage}`);
     }
     rmSync(join(ctx.root, STOP_REL), { force: true });
+    const sessionAdvice = sessionAdvisor(readState(ctx.statePath).driveRow, ctx.root, ctx.run);
+    Object.assign(ctx, { advisor: sessionAdvice.advisor, advisorNote: sessionAdvice.advisorNote });
+    if (sessionAdvice.capReached) {
+      const detail = advisorCapDetail({ cap: sessionAdvice.cap, use: sessionAdvice.use });
+      recordDriverStop(ctx, ADVISOR_CAP_REASON);
+      log(`stopped for you — ${ADVISOR_CAP_REASON}: ${detail}`);
+      return { code: 4, outcome: "gate-stop", reason: ADVISOR_CAP_REASON, detail, task: null };
+    }
     const entriesBefore = ledgerEntries(ctx.root, ctx.plan);
     const before = progressOf(entriesBefore);
     const waveAtStart = inFlightFiles(ctx.planText, entriesBefore).wave;
     const startedAt = now();
-    Object.assign(runState, { state: "running", session: n, sessionStartedAt: startedAt, waitUntil: null, waitWhat: null });
+    Object.assign(runState, { state: "running", session: n, sessionStartedAt: startedAt, waitUntil: null, waitWhat: null, waitKind: null });
     if (n === 1 && ctx.surface.note) log(ctx.surface.note);
     log(`session ${n} starts — wave ${waveAtStart ?? "?"}, model ${ctx.model} (ceiling ${ctx.ceiling}${ctx.escalationNote}), effort ${ctx.effort}${ctx.advisorNote}, plugins ${ctx.surface.plugins}, mcp ${ctx.surface.mcp}`);
     const s = await runSession(ctx, opts.bin, sessionArgs(ctx, opts, spent), log, n);
     runState.sessionStartedAt = null;
+    s.advisorUse = s.advisorTally?.end(s.result) ?? null;
+    for (const { ordinal, subagent } of s.advisorUse?.unclosed ?? [])
+      log(consultationLine({ session: n, alias: ctx.advisor, ordinal, outcome: "unknown", subagent }));
     const entriesAfter = ledgerEntries(ctx.root, ctx.plan);
     const after = progressOf(entriesAfter);
     if (after.advanced > before.advanced) {
@@ -1063,13 +1106,14 @@ async function walk(ctx, opts, log, trap, runState) {
     attempts = verdict.attempts ?? 0;
     writeRecord(ctx, s, { startedAt, before, after, waveAtStart, ...verdict }, n);
     const cost = s.costUsd !== null ? `, $${s.costUsd.toFixed(2)}` : s.spentUsd > 0 ? `, ~$${s.spentUsd.toFixed(2)} estimated` : "";
-    log(`session ${n} ended — ${verdict.exitReason}; ledger +${after.lines - before.lines}, commits +${after.committed - before.committed}${cost}`);
+    if (s.limitEvent && !limitHolds(s)) log(`session ${n} · usage limit reached, continuing on usage credits`);
+    log(`session ${n} ended — ${verdict.exitReason}; ledger +${after.lines - before.lines}, commits +${after.committed - before.committed}${cost}${s.advisorUse ? advisorEndPart(s.advisorUse) : ""}${s.limitEvent ? limitSignalPart(s) : ""}`);
     for (const waveEnd of waveEnds(ctx.planText, waveAtStart, inFlightFiles(ctx.planText, entriesAfter).wave)) log(waveEnd);
     if (verdict.message) log(verdict.message);
     if (verdict.code !== null) return endOf(verdict);
     if (verdict.wait) {
       const deadline = clockNow() + verdict.wait.ms;
-      Object.assign(runState, { state: "waiting", waitUntil: new Date(deadline).toISOString(), waitWhat: verdict.wait.what });
+      Object.assign(runState, { state: "waiting", waitUntil: new Date(deadline).toISOString(), waitWhat: verdict.wait.what, waitKind: verdict.wait.kind });
       log(`wait: ${verdict.wait.what} — resuming at ${runState.waitUntil}`);
       await waitUntil(trap, deadline, ctx.root);
       if (verdict.wait.charged) waited += verdict.wait.ms;

@@ -3,7 +3,9 @@
 // is when the window reopens, and (b) an error result whose text names the limit, the reset being
 // its `|<epoch seconds>` suffix. The unattended driver and the planning benchmark both wait one
 // out, so both read it here. The same pattern also labels an interactive session's API-error text
-// (`stopLabel`) for /devcycle:continue's recovery gate.
+// (`stopLabel`) for /devcycle:continue's recovery gate. The overage fields of a rejected event are
+// documented by the Agent SDK's `SDKRateLimitEvent`, not probed, so an absent field reads as
+// `unknown` (the `rate-limit-event` row of `references/platform-sources.md` § Facts).
 
 // What a result's or an interactive API error's text says when a usage limit ended the session. No
 // probe recorded this wording: docs/platform-notes.md § (k) covers only the structured
@@ -14,16 +16,36 @@ export const USAGE_LIMIT_TEXT = /usage limit|rate limit|hit your (?:[\w-]+ )?lim
 // session the instant the window reopens.
 export const RESET_MARGIN_MS = 60_000;
 
+// The rate-limit fields a rejected event may carry into a log line, in log order; any other field
+// (an account identifier among them) never leaves `rejectedLimit`.
+export const LIMIT_INFO_FIELDS = Object.freeze([
+  "status", "resetsAt", "rateLimitType", "overageStatus", "overageResetsAt", "overageDisabledReason", "errorCode", "overageEnabled",
+]);
+
+const present = (value) => typeof value === "string" && value !== "";
+
 /**
  * The limit a stream-json event reports.
  * @param {object} event one parsed stream-json line
- * @returns {{resetAt: number|null}|null} the reset in epoch seconds (null when the event gives none)
- *   for a rejected `rate_limit_event`; null for any other event
+ * @returns {{resetAt: number|null, credits: "in-use"|"unavailable"|"unknown", reason: string|null, info: object}|null}
+ *   for a rejected `rate_limit_event`: the reset in epoch seconds (null when the event gives none);
+ *   whether usage credits carry the session on (`unavailable` when credits are required, overage is rejected
+ *   or disabled, checked first; `in-use` when overage is allowed; `unknown` when the event says neither);
+ *   the disabled reason or error code behind it (null when it has none); and the documented
+ *   `LIMIT_INFO_FIELDS` the event carries. null for any other event
  */
 export function rejectedLimit(event) {
   if (event?.type !== "rate_limit_event" || event.rate_limit_info?.status !== "rejected") return null;
-  const resetAt = event.rate_limit_info.resetsAt;
-  return { resetAt: typeof resetAt === "number" ? resetAt : null };
+  const raw = event.rate_limit_info;
+  const resetAt = raw.resetsAt;
+  const unavailable = raw.errorCode === "credits_required" || raw.overageStatus === "rejected" || present(raw.overageDisabledReason);
+  const spending = raw.overageStatus === "allowed" || raw.overageStatus === "allowed_warning";
+  return {
+    resetAt: typeof resetAt === "number" ? resetAt : null,
+    credits: unavailable ? "unavailable" : spending ? "in-use" : "unknown",
+    reason: present(raw.overageDisabledReason) ? raw.overageDisabledReason : present(raw.errorCode) ? raw.errorCode : null,
+    info: Object.fromEntries(LIMIT_INFO_FIELDS.filter((field) => field in raw).map((field) => [field, raw[field]])),
+  };
 }
 
 /**

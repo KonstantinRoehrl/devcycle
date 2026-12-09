@@ -17,6 +17,7 @@ export type DriveRun = {
   updatedAt: string;
   waitUntil: string | null;
   waitWhat: string | null;
+  waitKind?: 'usage-limit' | 'backoff' | null;
   stopDetail: string | null;
   outcome: string | null;
   currentWave: number | null;

@@ -13,7 +13,7 @@ import { parseHandoff } from "./handoff-mark.mjs";
 import { ledgerSlotState } from "./ledger-slot.mjs";
 import { field } from "./md-field.mjs";
 import { readProcesses } from "./process-registry.mjs";
-import { gitToplevel, hashSession, recordPath } from "./run-record.mjs";
+import { hashSession, runRows } from "./run-record.mjs";
 import { lastSession } from "./run-transcripts.mjs";
 import { readStage } from "./stage-log.mjs";
 import { isoSeconds } from "./stamp.mjs";
@@ -30,11 +30,6 @@ export const orElse = (read, fallback) => {
   }
 };
 
-export const runRows = (root, run) => {
-  if (!run) return [];
-  const text = orElse(() => readFileSync(recordPath(gitToplevel(root), run), "utf8"), "");
-  return text.split("\n").map((line) => orElse(() => JSON.parse(line), null)).filter(Boolean);
-};
 export const sessionHashes = (rows, kind) => [...new Set(rows.filter((row) => row.kind === kind && row.sessionHash).map((row) => row.sessionHash))];
 
 // A state row's recorded value: its first word, or null for a row left `none` or `<tbd>`.

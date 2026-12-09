@@ -15,6 +15,7 @@ import { WATCHER_FILE } from "../../scripts/drive-watcher.mjs";
 import { windowFor } from "../../scripts/depth-bands.mjs";
 import { childEnv, classifyTrackedChanges, inFlightFiles, pickCoordinator, SCRUBBED_ENV, SESSION_START_TOKENS, stopDriver } from "../../scripts/drive-execution.mjs";
 import { rowField } from "../../scripts/drive-row-core.mjs";
+import { costUSD } from "../../scripts/pricing.mjs";
 import { ADVISOR_ALIASES, advisorToken, advisorUnavailable, escalationPlanHash } from "../../scripts/model-policy.mjs";
 import { classifyDrive, HANDLED_REL, readDriveResult, readHandledResult, RESULT_REL, STOP_REQUEST_REL } from "../../scripts/drive-result.mjs";
 import { commitAll, makeFakeBin, makeRepo, sh, writeInto } from "./helpers.mjs";
@@ -370,6 +371,79 @@ test("the driver passes the advisor the row allows, and where it withholds one t
   }
 });
 
+const ADVISOR_ITER = { type: "advisor_message", model: "claude-opus-5-5", input_tokens: 22708, output_tokens: 296, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 };
+const advisorRow = () => `${effortRow("high")} ${advisorToken({ alias: "opus", ceiling: rowField(effortRow("high"), "model") })}`;
+const advisorCall = (id, { parent = null } = {}) => [
+  { type: "assistant", parent_tool_use_id: parent, message: { id: `msg_${id}`, content: [{ type: "server_tool_use", id, name: "advisor", input: {} }], usage: { input_tokens: 1, iterations: [ADVISOR_ITER] } } },
+  { type: "assistant", parent_tool_use_id: parent, message: { id: `msg_${id}`, content: [{ type: "advisor_tool_result", tool_use_id: id, content: { type: "advisor_redacted_result", encrypted_content: "x" } }], usage: { input_tokens: 1, iterations: [ADVISOR_ITER] } } },
+];
+
+test("each advisor consultation is a log line, and the session's end line and drive row carry its count and cost", async () => {
+  const root = makeCycle({ drive: advisorRow() });
+  const r = await drive(root, [{ ledger: DONE, stage: "branch-review", events: [...advisorCall("srv_1"), ...advisorCall("srv_2", { parent: "toolu_1" })] }]);
+  assert.equal(r.code, 0, r.out);
+  const log = readFileSync(join(root, ".devcycle", "drive.log"), "utf8");
+  assert.match(log, /\] session 1 · advisor opus consulted \(1\) · reviewed · task=2\n/);
+  assert.match(log, /\] session 1 · advisor opus consulted \(2\) · reviewed · task=2 · subagent\n/);
+  const cost = 2 * costUSD(ADVISOR_ITER, ADVISOR_ITER.model);
+  assert.match(log, new RegExp(`session 1 ended — [^\\n]*; advisor opus: 2 consultations, \\$${cost.toFixed(2).replace(".", "\\.")}\\n`));
+  assert.equal(r.records[0].advisorCalls, 2);
+  assert.equal(r.records[0].advisorCostUsd, cost);
+  assert.equal(r.records[0].advisorCountUnknown, undefined);
+});
+
+test("a session started with --advisor that never consulted says so; one without --advisor prints and records nothing of it", async () => {
+  const quiet = makeCycle({ drive: advisorRow() });
+  const q = await drive(quiet, [{ ledger: DONE, stage: "branch-review" }]);
+  assert.equal(q.code, 0, q.out);
+  assert.match(readFileSync(join(quiet, ".devcycle", "drive.log"), "utf8"), /session 1 ended — [^\n]*; advisor opus: not consulted\n/);
+  assert.deepEqual([q.records[0].advisorCalls, q.records[0].advisorCostUsd], [0, 0]);
+  const none = makeCycle({ drive: effortRow("high") });
+  const n = await drive(none, [{ ledger: DONE, stage: "branch-review", events: advisorCall("srv_1") }]);
+  assert.equal(n.code, 0, n.out);
+  assert.doesNotMatch(readFileSync(join(none, ".devcycle", "drive.log"), "utf8"), /advisor/);
+  assert.deepEqual(Object.keys(n.records[0]).filter((k) => k.startsWith("advisor")), []);
+});
+
+test("an advisor seen only in the result's modelUsage is logged as used with its count unknown", async () => {
+  const root = makeCycle({ drive: advisorRow() });
+  const r = await drive(root, [{ ledger: DONE, stage: "branch-review", modelUsage: { "claude-opus-5-5": { costUSD: 0.2 } } }]);
+  assert.equal(r.code, 0, r.out);
+  assert.match(readFileSync(join(root, ".devcycle", "drive.log"), "utf8"), /session 1 ended — [^\n]*; advisor opus: used, count unknown\n/);
+  assert.equal(r.records[0].advisorCountUnknown, true);
+  assert.deepEqual([r.records[0].advisorCalls, r.records[0].advisorCostUsd], [undefined, undefined]);
+});
+
+test("a run that reached its advisor cap stops between sessions to ask; below it the next session still gets --advisor", async () => {
+  const capped = (cap) => `${effortRow("high")} ${advisorToken({ alias: "opus", ceiling: rowField(effortRow("high"), "model"), cap })}`;
+  const twice = { ledger: [line(1, "report-received")], events: [...advisorCall("srv_1"), ...advisorCall("srv_2")] };
+  const reached = makeCycle({ drive: capped(2) });
+  const h = harness([twice, { ledger: DONE, stage: "branch-review" }]);
+  const r = await startDriver(reached, h).result();
+  assert.equal(r.code, 4, r.out);
+  assert.equal(calls(h).length, 1, "no session starts once the cap is reached");
+  assert.deepEqual(calls(h)[0].argv.slice(4, 8), ["--effort", "high", "--advisor", "opus"]);
+  const cost = (2 * costUSD(ADVISOR_ITER, ADVISOR_ITER.model)).toFixed(2);
+  assert.ok(driveLogOf(reached).includes(`stopped for you — advisor-cap: advisor cap of 2 reached after at least 2 consultations ($${cost})\n`), driveLogOf(reached));
+  assert.deepEqual([readDriveResult(reached).outcome, readDriveResult(reached).reason], ["gate-stop", "advisor-cap"]);
+  assert.equal(classifyDrive({ statePath: join(reached, ".devcycle", "state.md") }).next, "answer-gate");
+  assert.deepEqual(rowsOf(h, "event").map((e) => e.event), ["advisor-cap"]);
+  assert.equal(records(h).length, 1, "the stop wrote no drive row of its own");
+
+  const below = makeCycle({ drive: capped(3) });
+  const b = await drive(below, [twice, { ledger: DONE, stage: "branch-review" }]);
+  assert.equal(b.code, 0, b.out);
+  assert.deepEqual(b.calls.map((c) => c.argv.includes("--advisor")), [true, true]);
+});
+
+test("an uncountable advisor reaches any cap, and the stop says the count is unknown", async () => {
+  const root = makeCycle({ drive: `${effortRow("high")} ${advisorToken({ alias: "opus", ceiling: rowField(effortRow("high"), "model"), cap: 10 })}` });
+  const r = await drive(root, [{ ledger: [line(1, "report-received")], modelUsage: { "claude-opus-5-5": {} } }, { ledger: DONE, stage: "branch-review" }]);
+  assert.equal(r.code, 4, r.out);
+  assert.equal(r.calls.length, 1);
+  assert.match(driveLogOf(root), /stopped for you — advisor-cap: advisor cap of 10 reached: a session used the advisor and its consultations could not be counted/);
+});
+
 test("an effort the driver cannot use refuses the start with exit 3 naming where it came from; a bad --effort is a usage error", () => {
   const unusable = makeCycle();
   writeInto(unusable, ".claude/settings.json", JSON.stringify({ effortLevel: "turbo" }));
@@ -647,7 +721,7 @@ test("a usage limit or a silent session still ends the driver once --max-usd is 
   assert.equal(limited.code, 6, limited.out);
   assert.equal(limited.calls.length, 1, "the driver waited out the limit with the cap already spent");
   assert.match(limited.out, /spent \$2\.00 of --max-usd 1/);
-  assert.match(limited.out, /session 1 ended — budget; [^\n]*, \$2\.00\n/);
+  assert.match(limited.out, /session 1 ended — budget; [^\n]*, \$2\.00; limit signal rate_limit_event: status=rejected resetsAt=\d+\n/);
 
   // The session must stream its usage before it is stopped, so it gets the slow-start allowance.
   const silent = await drive(makeCycle(), [{ hangMs: 60000, usage: { input_tokens: 600_000 } }],
@@ -1482,8 +1556,9 @@ test("the driver keeps .devcycle/drive-progress.json on the run: running per ses
     const waiting = readProgress(root);
     assert.equal(waiting?.state, "waiting", JSON.stringify(waiting));
     assert.equal(waiting.session, null, "a waiting run has no live driven session");
-    assert.equal(waiting.waitWhat, "usage limit until its reset");
-    assert.equal(waiting.waitUntil, driveLogOf(root).match(/wait: usage limit until its reset — resuming at (\S+)/)[1]);
+    assert.equal(waiting.waitWhat, "usage limit until its reset (no usage credits reported)");
+    assert.equal(waiting.waitKind, "usage-limit", "a held usage limit is a usage-limit wait");
+    assert.equal(waiting.waitUntil, driveLogOf(root).match(/wait: usage limit until its reset \(no usage credits reported\) — resuming at (\S+)/)[1]);
     assert.equal(Date.parse(waiting.waitUntil), t0 + 120_000, "the deadline is the limit's reset plus the driver's one-minute margin");
     assert.deepEqual(waiting.waves[0].tasks, [{ task: "1", step: "implementing", round: 0, rejections: 0 }]);
     // The clock stands still, so nothing is logged while it waits: only the heartbeat can move updatedAt.
@@ -1506,7 +1581,7 @@ test("the driver keeps .devcycle/drive-progress.json on the run: running per ses
     const [atSession1, atSession2, ...more] = readFileSync(snaps, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l));
     assert.deepEqual(more, [], "a fake claude ran more than twice");
     const driverRow = { model: MODEL, ...(effort === "default" ? {} : { effort }), watcher: false };
-    const pending = { v: 2, state: "running", driver: driverRow, session: null, waitUntil: null, waitWhat: null, stopDetail: null, outcome: null, total: 2 };
+    const pending = { v: 2, state: "running", driver: driverRow, session: null, waitUntil: null, waitWhat: null, waitKind: null, stopDetail: null, outcome: null, total: 2 };
     const sessionRow = (n) => ({ n, model: MODEL, ...(effort === "default" ? {} : { effort }) });
     const untimed = (p) => ({ ...timeless(p), session: p.session && (({ startedAt: _t, ...rest }) => rest)(p.session) });
     for (const snap of [atSession1, atSession2]) assert.match(snap.session?.startedAt ?? "", PROGRESS_ISO, "a running session's row has its start stamp");

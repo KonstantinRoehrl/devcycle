@@ -1,8 +1,10 @@
 #!/usr/bin/env node
 // Owns the fields of the state file's `drive:` row: reading any one (through drive-row-core.mjs,
-// re-exported here), and writing `model=`, `effort=`, `advisor=` and `escalate=`.
+// re-exported here), and writing `model=`, `effort=`, `advisor=` (which may carry a cap) and `escalate=`.
 // references/drive.md owns when the row is written.
 import { readFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
+import { advisorUseOfRun } from "./advisor-use.mjs";
 import { atomicWrite } from "./atomic-write.mjs";
 import { EFFORT_CHOICES } from "./claude-settings.mjs";
 import { parseFlags, requireValue } from "./cli-flags.mjs";
@@ -11,6 +13,7 @@ import { withStateRow } from "./handoff-mark.mjs";
 import { isMain } from "./is-main.mjs";
 import { field } from "./md-field.mjs";
 import { ADVISOR_ALIASES, advisorToken, ceilingFamily, escalateToken, parseEscalateToken } from "./model-policy.mjs";
+import { runRows } from "./run-record.mjs";
 
 export { rowField };
 
@@ -29,10 +32,12 @@ export const setAdvisor = (row, token) => setField(row, "advisor", token.slice("
 
 export const setEscalate = (row, token) => setField(row, "escalate", token.slice("escalate=".length));
 
-const FLAGS = { "--state": "value", "--ceiling": "value", "--effort": "value", "--advisor": "value", "--escalate": "value" };
+const FLAGS = { "--state": "value", "--ceiling": "value", "--effort": "value", "--advisor": "value", "--advisor-cap": "value", "--escalate": "value" };
 const EDITS = ["--ceiling", "--advisor", "--escalate"];
 
-function editedRow(row, flags) {
+function editedRow(row, flags, used) {
+  const cap = requireValue(flags, "--advisor-cap", "a number");
+  if ("--advisor-cap" in flags && !("--advisor" in flags)) throw new Error("--advisor-cap goes with --advisor <alias>");
   const given = EDITS.filter((name) => name in flags);
   if (given.length !== 1) throw new Error(`pass exactly one of ${EDITS.join(", ")}`);
   const [name] = given;
@@ -47,7 +52,13 @@ function editedRow(row, flags) {
   if (name === "--advisor") {
     const choices = [...ADVISOR_ALIASES, "none"];
     if (!choices.includes(value)) throw new Error(`--advisor takes one of ${choices.join(", ")}`);
-    return setAdvisor(row, advisorToken({ alias: value, ceiling: rowField(row, "model") }));
+    const ceiling = rowField(row, "model");
+    if (cap === undefined) return setAdvisor(row, advisorToken({ alias: value, ceiling }));
+    if (value === "none") throw new Error("--advisor-cap takes an advisor alias, not none");
+    if (!/^[1-9]\d*$/.test(cap)) throw new Error(`--advisor-cap takes a positive whole number, got ${JSON.stringify(cap)}`);
+    if (!Number.isFinite(used))
+      throw new Error("the run's advisor consultations could not be counted: answer --advisor <alias> without a cap, or --advisor none");
+    return setAdvisor(row, advisorToken({ alias: value, ceiling, cap: used + Number(cap) }));
   }
   // The answer arrives without the ceiling it is bound to; the whole token must read back unchanged.
   const ceiling = rowField(row, "model");
@@ -65,7 +76,8 @@ function cli(argv) {
   const text = readFileSync(statePath, "utf8");
   const row = field(text, "drive") ?? "";
   if (!/^auto\b/.test(row)) throw new Error("the state file has no auto drive row");
-  const next = editedRow(row, flags);
+  const used = "--advisor-cap" in flags ? advisorUseOfRun(runRows(dirname(dirname(resolve(statePath))), field(text, "run"))).used : 0;
+  const next = editedRow(row, flags, used);
   atomicWrite(statePath, withStateRow(text, "drive", next));
   return { ok: true, row: next };
 }

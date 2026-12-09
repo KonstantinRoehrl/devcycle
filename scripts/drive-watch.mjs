@@ -2,13 +2,17 @@
 // What a session watching an unattended driver reads: one status report, a stream of the log lines
 // worth relaying, or a wait for the run's end. What a run's state means is classifyDrive's alone
 // (scripts/drive-result.mjs); this file only reads the log beside it.
-import { closeSync, existsSync, fstatSync, openSync, readSync, statSync } from "node:fs";
+import { closeSync, existsSync, fstatSync, openSync, readFileSync, readSync, statSync } from "node:fs";
 import { constants } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { parseFlags, requireCount, requireValue } from "./cli-flags.mjs";
+import { advisorUseOfRun, CONSULTATION_LINE } from "./advisor-use.mjs";
 import { cappedTasks, classifyDrive, LOG_REL } from "./drive-result.mjs";
-import { registerWatcher, unregisterWatcher } from "./drive-watcher.mjs";
+import { PROGRESS_REL, WAIT_KIND } from "./drive-progress.mjs";
+import { CACHE_LIFETIME_MS, cacheWindow, registerWatcher, sessionTranscript, unregisterWatcher } from "./drive-watcher.mjs";
 import { isMain } from "./is-main.mjs";
+import { field } from "./md-field.mjs";
+import { runRows } from "./run-record.mjs";
 import { GATE_EVENT, GATE_RED_OPENING, isRejection, rejectedRound } from "./task-ledger.mjs";
 
 export const LOG_TAIL_LINES = 40;
@@ -24,7 +28,11 @@ const REVIEW_ROUND = /^round (\d+)$/;
 const USAGE =
   "drive-watch: usage: drive-watch.mjs (--status | --follow [--since <bytes>] [--level <end|wave|all>] | --wait) --state <path>";
 
-const logOf = (statePath) => join(dirname(dirname(resolve(statePath))), LOG_REL);
+// Room for one 30 s poll, the session's turn to take the keep-alive, and clock skew.
+export const KEEPALIVE_MARGIN_MS = 180_000;
+
+const rootOf = (statePath) => dirname(dirname(resolve(statePath)));
+const logOf = (statePath) => join(rootOf(statePath), LOG_REL);
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
 
 function logSize(path) {
@@ -60,12 +68,13 @@ const isMilestone = (message) => /^session \d+ starts — /.test(message) || /^w
   message.startsWith("wait: ") || message.startsWith("stopped for you — ");
 
 // `end` relays only the driver's own errors (follow adds the end line), `wave` adds the run's
-// milestones, and `all` adds each task's outcomes.
+// milestones, and `all` adds each task's outcomes and each advisor consultation.
 export function reportedLine(rawLine, level = "all") {
   if (rawLine.startsWith(ERROR_PREFIX)) return rawLine;
   const message = level === "end" ? null : driverMessage(rawLine);
   if (message === null) return null;
   if (isMilestone(message)) return message;
+  if (level === "all" && CONSULTATION_LINE.test(message)) return message;
   const entry = level === "all" && message.match(LEDGER_LINE);
   return entry && (REPORTED_EVENTS.has(entry[2]) || entry[4].startsWith("rejected (intake bounce)")) ? message : null;
 }
@@ -126,8 +135,15 @@ function logTail(path) {
 
 const withTail = (run, statePath) => ({ ...run, logTail: logTail(logOf(statePath)), capped: cappedTasks(statePath) });
 
+// The advisor total of the run the state file names; absent when no session of it passed an advisor.
+function advisorOf(statePath) {
+  const root = rootOf(statePath);
+  const { passed, calls, costUsd, countUnknown } = advisorUseOfRun(runRows(root, field(readFileSync(statePath, "utf8"), "run")));
+  return passed ? { advisor: { calls, costUsd, countUnknown } } : {};
+}
+
 export function statusReport({ statePath }) {
-  return withTail(classifyDrive({ statePath }), statePath);
+  return { ...withTail(classifyDrive({ statePath }), statePath), ...advisorOf(statePath) };
 }
 
 export async function follow({ statePath, since = null, pollMs = 2000, level = "all", write = (s) => process.stdout.write(s) }) {
@@ -158,10 +174,39 @@ export async function follow({ statePath, since = null, pollMs = 2000, level = "
   }
 }
 
-async function pollForEnd(statePath, pollMs) {
+export function progressLine(progress) {
+  if (!(progress?.total > 0)) return "running";
+  const tasks = `${progress.committed}/${progress.total} tasks committed`;
+  return progress.currentWave === null ? tasks : `wave ${progress.currentWave}, ${tasks}`;
+}
+
+function readProgress(statePath) {
+  try {
+    return JSON.parse(readFileSync(join(rootOf(statePath), PROGRESS_REL), "utf8"));
+  } catch {
+    return null;
+  }
+}
+
+// The session's 1-hour prompt cache is kept warm only while it still holds: a 5-minute cache is too short to
+// outlast a poll, an expired one would pay the full write, and a usage-limit wait shares the session's limit.
+export function keepAliveDue({ statePath, sessionId, env = process.env, nowMs = Date.now() }) {
+  const window = cacheWindow(sessionTranscript(sessionId, env));
+  if (window?.lifetimeMs !== CACHE_LIFETIME_MS.oneHour) return null;
+  const expiry = window.anchorMs + window.lifetimeMs;
+  if (nowMs >= expiry || nowMs < expiry - KEEPALIVE_MARGIN_MS) return null;
+  const progress = readProgress(statePath);
+  if (progress?.state === "waiting" && progress.waitKind === WAIT_KIND.usageLimit) return null;
+  return { deadline: new Date(expiry).toISOString(), progress: progressLine(progress) };
+}
+
+// The end is judged first on every poll, so a run that ended returns its end result even when a keep-alive is due.
+async function pollForEnd(statePath, pollMs, keepAlive = () => null) {
   for (;;) {
     const run = classifyDrive({ statePath });
     if (!run.running) return withTail(run, statePath);
+    const due = keepAlive();
+    if (due) return { keepalive: true, running: true, progress: due.progress, deadline: due.deadline };
     await sleep(pollMs);
   }
 }
@@ -178,7 +223,7 @@ const bestEffort = (action) => {
 };
 
 // The waiting session is the driver session the band shows.
-export async function waitForEnd({ statePath, pollMs = 30_000, env = process.env }) {
+export async function waitForEnd({ statePath, pollMs = 30_000, env = process.env, now = Date.now }) {
   const sessionId = env.CLAUDE_CODE_SESSION_ID;
   if (!sessionId) return pollForEnd(statePath, pollMs);
   const handlers = WAIT_SIGNALS.map((signal) => {
@@ -190,8 +235,15 @@ export async function waitForEnd({ statePath, pollMs = 30_000, env = process.env
     return [signal, handler];
   });
   bestEffort(() => registerWatcher({ statePath, sessionId }));
+  const keepAlive = () => {
+    try {
+      return keepAliveDue({ statePath, sessionId, env, nowMs: now() });
+    } catch {
+      return null;
+    }
+  };
   try {
-    return await pollForEnd(statePath, pollMs);
+    return await pollForEnd(statePath, pollMs, keepAlive);
   } finally {
     for (const [signal, handler] of handlers) process.off(signal, handler);
     bestEffort(() => unregisterWatcher({ statePath }));

@@ -1,16 +1,38 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { RESET_MARGIN_MS, rejectedLimit, resetWaitMs, stopLabel, textLimit } from "../../scripts/usage-limit.mjs";
+import { LIMIT_INFO_FIELDS, RESET_MARGIN_MS, rejectedLimit, resetWaitMs, stopLabel, textLimit } from "../../scripts/usage-limit.mjs";
 
 test("rejectedLimit reads a rejected rate_limit_event's reset, and no other event", () => {
   const limit = (info) => rejectedLimit({ type: "rate_limit_event", rate_limit_info: info });
-  assert.deepEqual(limit({ status: "rejected", resetsAt: 1795273200 }), { resetAt: 1795273200 });
-  assert.deepEqual(limit({ status: "rejected" }), { resetAt: null });
-  assert.deepEqual(limit({ status: "rejected", resetsAt: "4pm" }), { resetAt: null });
+  assert.deepEqual(limit({ status: "rejected", resetsAt: 1795273200 }),
+    { resetAt: 1795273200, credits: "unknown", reason: null, info: { status: "rejected", resetsAt: 1795273200 } });
+  assert.equal(limit({ status: "rejected" }).resetAt, null);
+  assert.equal(limit({ status: "rejected", resetsAt: "4pm" }).resetAt, null);
   assert.equal(limit({ status: "allowed", resetsAt: 1795273200 }), null);
   assert.equal(limit({ status: "allowed_warning", resetsAt: 1795273200 }), null);
   assert.equal(rejectedLimit({ type: "result", rate_limit_info: { status: "rejected", resetsAt: 1 } }), null);
   assert.equal(rejectedLimit(null), null);
+});
+
+test("rejectedLimit says whether usage credits carry the session on, and keeps only the documented fields", () => {
+  const limit = (extra) => rejectedLimit({ type: "rate_limit_event", rate_limit_info: { status: "rejected", resetsAt: 1795273200, ...extra } });
+  assert.equal(limit({ overageStatus: "allowed" }).credits, "in-use");
+  assert.equal(limit({ overageStatus: "allowed_warning", rateLimitType: "five_hour" }).credits, "in-use");
+  assert.deepEqual(limit({ errorCode: "credits_required" }), {
+    resetAt: 1795273200, credits: "unavailable", reason: "credits_required",
+    info: { status: "rejected", resetsAt: 1795273200, errorCode: "credits_required" },
+  });
+  assert.equal(limit({ overageStatus: "rejected" }).credits, "unavailable");
+  assert.deepEqual(
+    [limit({ overageDisabledReason: "org_disabled" }).credits, limit({ overageDisabledReason: "org_disabled" }).reason],
+    ["unavailable", "org_disabled"]);
+  assert.equal(limit({ overageStatus: "allowed", errorCode: "credits_required" }).credits, "unavailable", "a contradiction never reads as spending");
+  assert.equal(limit({ rateLimitType: "seven_day" }).credits, "unknown");
+  assert.deepEqual(Object.keys(limit({ accountUuid: "x", overageEnabled: true, rateLimitType: "overage" }).info),
+    ["status", "resetsAt", "rateLimitType", "overageEnabled"], "an undocumented field never reaches the log");
+  assert.deepEqual(LIMIT_INFO_FIELDS,
+    ["status", "resetsAt", "rateLimitType", "overageStatus", "overageResetsAt", "overageDisabledReason", "errorCode", "overageEnabled"]);
+  assert.ok(Object.isFrozen(LIMIT_INFO_FIELDS));
 });
 
 test("textLimit reads a limit from a result's text, and the reset from its |<epoch seconds> suffix", () => {

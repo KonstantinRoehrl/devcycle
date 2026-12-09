@@ -1,9 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
+import { makeRepo } from "./helpers.mjs";
+import { gitToplevel, repoSlug } from "../../scripts/run-record.mjs";
 import { rewriteCeiling, rowField, setAdvisor, setEscalate } from "../../scripts/drive-row.mjs";
 import { ceilingFrom, describeEscalation, parseAdvisor, parseEscalateToken } from "../../scripts/model-policy.mjs";
 
@@ -66,4 +68,42 @@ test("the CLI rewrites only the state file's auto row, binding an escalation ans
   }
   write("manual chosen=2026-12-05T09:00:00Z via=answer");
   assert.equal(run("--advisor", "opus").status, 2);
+});
+
+test("--advisor-cap writes the run's used consultations plus N, and refuses none, no alias, a bad N or an uncountable run", () => {
+  const root = makeRepo();
+  const runs = makeTempDir("drive-row-runs-");
+  const statePath = join(root, ".devcycle", "state.md");
+  mkdirSync(dirname(statePath), { recursive: true });
+  writeFileSync(statePath, ["# devcycle state", "- stage: execution", "- drive: auto model=claude-sonnet-5-5 effort=high opted=x via=answer", "- run: 0123456789abcdef", ""].join("\n"));
+  const record = join(runs, repoSlug(gitToplevel(root)), "0123456789abcdef.jsonl");
+  const rows = (...r) => {
+    mkdirSync(dirname(record), { recursive: true });
+    writeFileSync(record, r.map((x) => JSON.stringify(x)).join("\n") + "\n");
+  };
+  const run = (...args) => spawnSync(process.execPath, [SCRIPT, "--state", statePath, ...args], { encoding: "utf8", env: { ...process.env, DEVCYCLE_RUNS_DIR: runs } });
+  const driveRow = () => readFileSync(statePath, "utf8").match(/^- drive: (.*)$/m)[1];
+  const ok = (...args) => {
+    const r = run(...args);
+    assert.equal(r.status, 0, `${args.join(" ")}: ${r.stderr}`);
+  };
+  ok("--advisor", "opus", "--advisor-cap", "5");
+  assert.match(driveRow(), / advisor=opus:5~sonnet$/);
+  assert.equal(parseAdvisor(driveRow()), "opus");
+  rows({ kind: "drive", advisorCalls: 3, advisorCostUsd: 0.3 }, { kind: "drive", advisorCalls: 2, advisorCostUsd: 0.2 });
+  ok("--advisor", "opus", "--advisor-cap", "4");
+  assert.match(driveRow(), / advisor=opus:9~sonnet$/, "N more than the run already used");
+  ok("--advisor", "opus");
+  assert.match(driveRow(), / advisor=opus~sonnet$/, "an uncapped answer drops the cap");
+  for (const bad of [["--advisor", "none", "--advisor-cap", "3"], ["--advisor-cap", "3"], ["--advisor", "opus", "--advisor-cap", "0"],
+    ["--advisor", "opus", "--advisor-cap", "x"], ["--ceiling", "claude-opus-5-5", "--effort", "high", "--advisor-cap", "2"]]) {
+    const b = run(...bad);
+    assert.equal(b.status, 2, bad.join(" "));
+    assert.match(b.stderr, /^drive-row: /);
+  }
+  rows({ kind: "drive", advisorCalls: 1, advisorCostUsd: 0.1 }, { kind: "drive", advisorCountUnknown: true });
+  const unknown = run("--advisor", "opus", "--advisor-cap", "2");
+  assert.equal(unknown.status, 2);
+  assert.match(unknown.stderr, /^drive-row: the run's advisor consultations could not be counted/);
+  assert.match(driveRow(), / advisor=opus~sonnet$/, "a refused answer leaves the row as it was");
 });
