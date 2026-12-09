@@ -8,7 +8,10 @@ import platform from "../../workflows/lib/platform.js";
 import agentCli from "../../workflows/lib/agent-cli.js";
 import { makeFakeBin } from "./helpers.mjs";
 
-const { resolveCommand, spawnSpec, quoteCmdShimArg, projectSlug, toPosixPath, repoPath, FAKE_BIN_MARKER, GUARDED_TOOLS } = platform;
+const {
+  resolveCommand, spawnSpec, quoteCmdShimArg, projectSlug, toPosixPath, repoPath, isWindows, processStartTime, startTimeMatches, holderAlive, gitRootFromExecPath, msysTool,
+  FAKE_BIN_MARKER, GUARDED_TOOLS,
+} = platform;
 const WINDOWS = process.platform === "win32";
 
 // A bin dir holding an executable `name` that prints "real", with no fake-bin marker: stands in for an installed CLI.
@@ -129,4 +132,50 @@ test("toPosixPath turns backslashes into slashes on win32 and nowhere else", () 
 test("repoPath is the forward-slash path relative to the repo root, on either platform", () => {
   assert.equal(repoPath("C:\\r", "C:\\r\\.devcycle\\reports\\1.md", { platform: "win32" }), ".devcycle/reports/1.md");
   assert.equal(repoPath("/r", "/r/.devcycle/reports/1.md", { platform: "linux" }), ".devcycle/reports/1.md");
+});
+
+test("isWindows answers for the platform it is given", () => {
+  assert.equal(isWindows({ platform: "win32" }), true);
+  assert.equal(isWindows({ platform: "darwin" }), false);
+});
+
+test("startTimeMatches: no readable process never matches; an unrecorded start is the caller's call", () => {
+  const t = "Mon Jan  1 00:00:00 2024";
+  assert.equal(startTimeMatches(null, t, { whenUnknown: true }), false);
+  assert.equal(startTimeMatches(t, null, { whenUnknown: true }), true);
+  assert.equal(startTimeMatches(t, null, { whenUnknown: false }), false);
+  assert.equal(startTimeMatches("Mon Jan  1 00:00:02 2024", t, { whenUnknown: false }), true);
+  assert.equal(startTimeMatches("Mon Jan  1 00:00:03 2024", t, { whenUnknown: true }), false);
+  assert.equal(startTimeMatches("garbled", "garbled", { whenUnknown: false }), true);
+  assert.equal(startTimeMatches("garbled", "other", { whenUnknown: true }), false);
+});
+
+test("gitRootFromExecPath finds Git for Windows' root from any of its toolchain layouts", () => {
+  assert.equal(gitRootFromExecPath("C:/Program Files/Git/ucrt64/libexec/git-core"), "C:/Program Files/Git");
+  assert.equal(gitRootFromExecPath("C:\\Program Files\\Git\\mingw64\\libexec\\git-core"), "C:\\Program Files\\Git");
+  assert.equal(gitRootFromExecPath("/usr/lib/git-core"), null);
+});
+
+test("msysTool off Windows is the bare tool name", () => {
+  assert.equal(msysTool("ps", { platform: "linux" }), "ps");
+});
+
+test("msysTool on Windows finds sh, ps and kill under Git for Windows' usr/bin", { skip: process.platform !== "win32" && "Windows only: it checks files on this machine" }, () => {
+  for (const name of ["sh", "ps", "kill"]) assert.match(msysTool(name), new RegExp(`[\\\\/]usr[\\\\/]bin[\\\\/]${name}\\.exe$`, "i"));
+});
+
+test("msysTool on Windows names the tool and Git for Windows when it cannot find it", { skip: process.platform !== "win32" && "Windows only: it checks files on this machine" }, () => {
+  const fakeRoot = makeTempDir("devcycle-test-gitroot-");
+  assert.throws(() => msysTool("kill", { platform: "win32", env: {}, execPath: join(fakeRoot, "ucrt64", "libexec", "git-core") }),
+    /devcycle on Windows needs Git for Windows: kill\.exe was not found under .+ — install Git for Windows, or set CLAUDE_CODE_GIT_BASH_PATH/);
+});
+
+test("processStartTime reads this process's start time in the ps lstart shape", () => {
+  assert.match(processStartTime(process.pid) ?? "", /^[A-Z][a-z]{2} [A-Z][a-z]{2} [ \d]\d \d\d:\d\d:\d\d \d{4}$/);
+});
+
+test("holderAlive: this process with its own start is alive; with another start it is not", () => {
+  const own = processStartTime(process.pid);
+  assert.equal(holderAlive(process.pid, own), true);
+  assert.equal(holderAlive(process.pid, "Mon Jan  1 00:00:00 2001"), false);
 });
