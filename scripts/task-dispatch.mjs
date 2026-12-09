@@ -16,7 +16,8 @@
 // class step. The policy's audit string is the ledger line's outcome; the facts go in the dispatch record.
 // Contract: references/ledger.md § Task scripts.
 import { existsSync, mkdirSync, readFileSync, renameSync, statSync } from "node:fs";
-import { dirname, join, relative, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
+import platform from "../workflows/lib/platform.js";
 import { spawnSync } from "node:child_process";
 import { atomicWrite } from "./atomic-write.mjs";
 import { PLUGIN_ROOT_PLACEHOLDER } from "./citation-grammar.mjs";
@@ -119,7 +120,7 @@ function setAside(root, rel, retry) {
 
 // The reset a `--continuation` re-attempt carries: the file, and which reset of the round this is.
 function carriedReset(path, { root, ledger, task, round, cwd }) {
-  const rel = relative(root, resolve(cwd, path));
+  const rel = platform.repoPath(root, resolve(cwd, path));
   if (rel.startsWith("..") || !statSync(join(root, rel), { throwIfNoEntry: false })?.isFile())
     throw new UsageError(`no continuation file at ${path}`);
   const spent = resetCount(ledger, task, round);

@@ -7,9 +7,10 @@
 // task-dispatch resolves the reviewer's model from the task's diff, so the coordinator never reads it.
 // Contract: references/ledger.md § Task scripts; resume rows and retry caps: references/resume.md.
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
-import { join, relative, resolve } from "node:path";
+import { join, resolve } from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import platform from "../workflows/lib/platform.js";
 import { atomicWrite } from "./atomic-write.mjs";
 import { authoredClaimsLeg } from "./authored-claims-check.mjs";
 import { gitToplevel } from "./git-identity.mjs";
@@ -158,7 +159,7 @@ export function intake(argv, cwd = process.cwd()) {
   const dispatched = latestKeyed(ledger, task, "dispatched");
   if (!dispatched) throw new Error(`no dispatched line for task ${task} in ${ledger} — dispatch through task-dispatch.mjs first`);
   const { round, retry } = dispatched;
-  const reportRel = relative(root, resolve(cwd, flags["--report"]));
+  const reportRel = platform.repoPath(root, resolve(cwd, flags["--report"]));
   const reportAbs = join(root, reportRel);
   const text = existsSync(reportAbs) ? readFileSync(reportAbs, "utf8") : "";
 

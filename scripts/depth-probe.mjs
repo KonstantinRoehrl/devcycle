@@ -55,7 +55,7 @@
 // compactMetadata.trigger — depth-probe.mjs
 // subtype, compactMetadata.trigger verified against Claude Code 2.1.310 on 2026-12-03
 import { existsSync, readFileSync, readdirSync } from "node:fs";
-import { basename, isAbsolute, join, relative, resolve } from "node:path";
+import { basename, isAbsolute, join, resolve } from "node:path";
 import platform from "../workflows/lib/platform.js";
 import { claudeConfigHome, resolveEffort } from "./claude-settings.mjs";
 import { parseFlags, requireValue } from "./cli-flags.mjs";
@@ -269,7 +269,7 @@ const resultText = (content) => (typeof content === "string" ? content
 function readKey(path, cwd) {
   if (typeof cwd !== "string" || !cwd) return path;
   const absolute = resolve(cwd, path);
-  const inside = relative(cwd, absolute);
+  const inside = platform.repoPath(cwd, absolute);
   return inside && !inside.startsWith("..") && !isAbsolute(inside) ? inside : absolute;
 }
 

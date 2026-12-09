@@ -42,21 +42,21 @@ test("next hands out the date-named file, then -2, -3 once a same-day report exi
   const dir = makeTempDir("triage-");
   const reports = join(dir, "reports");
   const next = () => run(dir, "next", "--dir", "reports", "--date", "2026-11-22");
-  assert.equal(next().stdout, join("reports", "2026-11-22-issue-triage.md") + "\n", "a missing directory still names the first file");
+  assert.equal(next().stdout, "reports/2026-11-22-issue-triage.md" + "\n", "a missing directory still names the first file");
   mkdirSync(reports);
-  assert.equal(next().stdout, join("reports", "2026-11-22-issue-triage.md") + "\n");
+  assert.equal(next().stdout, "reports/2026-11-22-issue-triage.md" + "\n");
   writeFileSync(join(reports, "2026-11-22-issue-triage.md"), "x\n");
-  assert.equal(next().stdout, join("reports", "2026-11-22-issue-triage-2.md") + "\n");
+  assert.equal(next().stdout, "reports/2026-11-22-issue-triage-2.md" + "\n");
   writeFileSync(join(reports, "2026-11-22-issue-triage-2.md"), "x\n");
-  assert.equal(next().stdout, join("reports", "2026-11-22-issue-triage-3.md") + "\n");
+  assert.equal(next().stdout, "reports/2026-11-22-issue-triage-3.md" + "\n");
   writeFileSync(join(reports, "2026-11-23-issue-triage.md"), "x\n");
-  assert.equal(next().stdout, join("reports", "2026-11-22-issue-triage-3.md") + "\n", "another day's report does not move today's name");
+  assert.equal(next().stdout, "reports/2026-11-22-issue-triage-3.md" + "\n", "another day's report does not move today's name");
 });
 
 test("next without --date uses today's UTC date, and a malformed --date is refused", () => {
   const dir = makeTempDir("triage-");
   const today = new Date().toISOString().slice(0, 10);
-  assert.equal(run(dir, "next", "--dir", "r").stdout, join("r", `${today}-issue-triage.md`) + "\n");
+  assert.equal(run(dir, "next", "--dir", "r").stdout, `r/${today}-issue-triage.md` + "\n");
   const bad = run(dir, "next", "--dir", "r", "--date", "yesterday");
   assert.equal(bad.status, 1);
   assert.match(bad.stderr, /issue-triage: --date must be YYYY-MM-DD/);
@@ -70,7 +70,7 @@ test("previous never returns the path next hands out, and a same-day pair shows 
   assert.equal(run(dir, "remember", "--report-dir", "reports", "--roadmap", "none").status, 0);
   const earlier = JSON.parse(run(dir, "previous").stdout).previous;
   const fresh = run(dir, "next", "--dir", "reports", "--date", "2026-11-22").stdout.trim();
-  assert.equal(earlier, join("reports", "2026-11-22-issue-triage.md"));
+  assert.equal(earlier, "reports/2026-11-22-issue-triage.md");
   assert.notEqual(fresh, earlier);
   writeFileSync(join(dir, fresh), block(data([issue(1, "high", "low"), issue(2, "low", "low")])));
   assert.equal(JSON.parse(run(dir, "previous").stdout).previous, fresh, "once written, the second run is the newest");
@@ -167,7 +167,7 @@ test("previous falls back to the checkout's own pointer, then to a scan of main 
   writeInto(wt, ".devcycle/issue-triage.json", JSON.stringify({ reportDir: "r", roadmap: "none" }));
   writeInto(wt, "r/2026-11-21-issue-triage.md", "x\n");
   const local = JSON.parse(run(wt, "previous").stdout);
-  assert.deepEqual([local.reportDir, local.previous, local.source], ["r", join("r", "2026-11-21-issue-triage.md"), "pointer:local"]);
+  assert.deepEqual([local.reportDir, local.previous, local.source], ["r", "r/2026-11-21-issue-triage.md", "pointer:local"]);
   const { clone: c2, wt: w2 } = worktreeFixture();
   writeInto(w2, "reports/2026-11-18-issue-triage.md", "x\n");
   assert.deepEqual([JSON.parse(run(w2, "previous").stdout).source, JSON.parse(run(w2, "previous").stdout).reportDir], ["scan", "reports"]);
@@ -208,10 +208,10 @@ test("previous falls through a main pointer whose report directory is gone, to t
   assert.equal(JSON.parse(run(clone, "previous").stdout).source, "pointer:main", "the report directory exists for now");
   sh("git", ["-C", clone, "worktree", "remove", "--force", wt], { env: cleanEnv() });
   const scanned = JSON.parse(run(clone, "previous").stdout);
-  assert.deepEqual([scanned.source, scanned.reportDir, scanned.previous], ["scan", "docs/triage", join("docs/triage", "2026-11-19-issue-triage.md")]);
+  assert.deepEqual([scanned.source, scanned.reportDir, scanned.previous], ["scan", "docs/triage", "docs/triage/2026-11-19-issue-triage.md"]);
   assert.equal(scanned.roadmap, "R.md", "the dangling pointer still names the roadmap");
   const local = JSON.parse(run(other, "previous").stdout);
-  assert.deepEqual([local.source, local.reportDir, local.previous], ["pointer:local", "r", join("r", "2026-11-21-issue-triage.md")]);
+  assert.deepEqual([local.source, local.reportDir, local.previous], ["pointer:local", "r", "r/2026-11-21-issue-triage.md"]);
 });
 
 test("previous keeps a pointer whose report directory exists but holds no report yet, or is not created yet", () => {

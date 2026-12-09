@@ -116,3 +116,12 @@ test("default mode scans .claude/skills/<id>/SKILL.md", () => {
     assert.match(res.stdout, /\.claude\/skills\/release\/SKILL\.md/);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
+
+test("a finding names its file by a forward-slash repo-relative path on every platform (#419 RC7)", () => {
+  const dir = makeFixture({ "playbooks/p.md": "See `${CLAUDE_PLUGIN_ROOT}/references/gone.md`.\n" });
+  try {
+    const res = run(["--dir", dir], dir);
+    assert.equal(res.status, 0, res.stderr);
+    assert.match(res.stdout, /playbooks\/p\.md:1 → /);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});

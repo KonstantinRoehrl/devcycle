@@ -11,7 +11,8 @@
 // Output is order-stable: directories and files are walked in sorted order, so the same
 // tree always reports the same pairs in the same order.
 import { readFileSync, readdirSync, statSync, existsSync } from "node:fs";
-import { join, relative } from "node:path";
+import { join } from "node:path";
+import platform from "../workflows/lib/platform.js";
 import { parseFlags, requireValue } from "./cli-flags.mjs";
 import { DESIGN_DOC } from "./doc-paths.mjs";
 
@@ -214,7 +215,7 @@ for (let i = 0; i < entries.length; i++) {
     const contentSim = jaccard(a.content, b.content);
     if (sim >= THRESHOLD || contentSim >= CONTENT_THRESHOLD) {
       fail(
-        `${relative(root, a.file)}:paragraph ${a.idx + 1} ~= ${relative(root, b.file)}:paragraph ${b.idx + 1}` +
+        `${platform.repoPath(root, a.file)}:paragraph ${a.idx + 1} ~= ${platform.repoPath(root, b.file)}:paragraph ${b.idx + 1}` +
           ` (shingle ${Math.round(sim * 100)}%, content-word ${Math.round(contentSim * 100)}%)`
       );
     }

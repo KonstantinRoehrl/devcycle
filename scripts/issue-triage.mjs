@@ -16,8 +16,9 @@
 //   carry --intake <file> [--previous <report>] [--base <ref>] [--out <path>] [--generated-at <iso>]
 //                                                    -> the draft block: ranks, fragments and clusters carried forward
 import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
-import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
+import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { parseFlags, requireValue } from "./cli-flags.mjs";
+import platform from "../workflows/lib/platform.js";
 import { isMain } from "./is-main.mjs";
 import { REPORT_NAME, anchorChanged, carryForward, clusterAnchors, loadTriageReport, normaliseAnchor, renderDelta } from "./issue-triage-data.mjs";
 import { createTriageGit } from "./issue-triage-git.mjs";
@@ -51,7 +52,7 @@ const isDir = (path) => existsSync(path) && statSync(path).isDirectory();
 
 // The path relative to `root` when it sits under it, the absolute path otherwise.
 function under(root, path) {
-  const rel = relative(root, path);
+  const rel = platform.repoPath(root, path);
   if (rel === "") return ".";
   return rel.startsWith("..") || isAbsolute(rel) ? path : rel;
 }
@@ -135,7 +136,7 @@ function next(argv) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new Error("--date must be YYYY-MM-DD");
   const today = reportsIn(dir).filter((r) => r.date === date);
   const n = today.length === 0 ? 1 : today[today.length - 1].n + 1;
-  return join(dir, `${date}-issue-triage${n === 1 ? "" : `-${n}`}.md`) + "\n";
+  return platform.toPosixPath(join(dir, `${date}-issue-triage${n === 1 ? "" : `-${n}`}.md`)) + "\n";
 }
 
 function remember(argv, { cwd, git }) {

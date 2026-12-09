@@ -74,6 +74,7 @@ const { execFileSync } = require("node:child_process");
 const { readFileSync, existsSync, mkdtempSync, rmSync } = require("node:fs");
 const { join, resolve } = require("node:path");
 const os = require("node:os");
+const platform = require("./lib/platform.js");
 const { makeLogger, run, claudeStructured: claudeStructuredCli } = require("./lib/agent-cli.js");
 const {
   RESULT_DIR_SHAPE, SAVED_ARGS_FILE, REFUTATION_FILE, contentKey, lensResultFile, refutationKey, readJsonObject, createResultStore,
@@ -145,13 +146,13 @@ function parseArgs() {
     fatal("argv[2] must be a JSON object: { scope, specPath?, lenses?, crossModel?, decisionPath }");
   }
   if (args.resultDir !== undefined) {
-    if (typeof args.resultDir !== "string" || !RESULT_DIR_SHAPE.test(resolve(args.resultDir))) {
+    if (typeof args.resultDir !== "string" || !RESULT_DIR_SHAPE.test(platform.toPosixPath(resolve(args.resultDir)))) {
       fatal(`args.resultDir, when given, must name a directory directly under .devcycle/review/ (got ${JSON.stringify(args.resultDir)})`);
     }
     if (args.scope === undefined) {
       const savedPath = join(args.resultDir, SAVED_ARGS_FILE);
       const saved = readJsonObject(savedPath);
-      if (!saved) fatal(`no saved arguments at ${savedPath}: pass the full arguments for a round that never started`);
+      if (!saved) fatal(`no saved arguments at ${platform.toPosixPath(savedPath)}: pass the full arguments for a round that never started`);
       args = { ...saved, resultDir: args.resultDir };
     }
   }
