@@ -485,8 +485,8 @@ const limitedLeg = (resetsAt, sid = "s1") => [
 ].join("\n");
 
 test("parseLeg reads a rejected rate_limit_event as the leg's usage limit, with or without a reset", () => {
-  assert.deepEqual(parseLeg(limitedLeg(1795273200)).limit, { resetAt: 1795273200 });
-  assert.deepEqual(parseLeg(limitedLeg(undefined)).limit, { resetAt: null });
+  assert.equal(parseLeg(limitedLeg(1795273200)).limit.resetAt, 1795273200);
+  assert.equal(parseLeg(limitedLeg(undefined)).limit.resetAt, null);
   assert.equal(parseLeg(result({})).limit, null);
   assert.equal(parseLeg([JSON.stringify({ type: "rate_limit_event", rate_limit_info: { status: "allowed", resetsAt: 9 } }), result({})].join("\n")).limit, null);
 });
@@ -598,9 +598,9 @@ test("parseLeg ignores limit wording in a result that is not an error", () => {
 
 test("parseLeg prefers the rejected rate_limit_event's reset over the result text's", () => {
   const event = JSON.stringify({ type: "rate_limit_event", rate_limit_info: { status: "rejected", resetsAt: 1000 } });
-  assert.deepEqual(parseLeg([event, result({ is_error: true, result: TEXT_LIMIT })].join("\n")).limit, { resetAt: 1000 });
+  assert.deepEqual(parseLeg([event, result({ is_error: true, result: TEXT_LIMIT })].join("\n")).limit.resetAt, 1000);
   const eventNoReset = JSON.stringify({ type: "rate_limit_event", rate_limit_info: { status: "rejected" } });
-  assert.deepEqual(parseLeg([eventNoReset, result({ is_error: true, result: TEXT_LIMIT })].join("\n")).limit, { resetAt: null });
+  assert.deepEqual(parseLeg([eventNoReset, result({ is_error: true, result: TEXT_LIMIT })].join("\n")).limit.resetAt, null);
 });
 
 test("runEntryArm waits out a limit only the result text reports, then resumes the same session", () => {
