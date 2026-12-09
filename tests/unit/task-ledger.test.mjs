@@ -9,6 +9,7 @@ import {
   checkTaskId, ledgerPlan, taskFiles, taskGate, UsageError,
   HelpRequest, taskFlags, usageLine, unparseableFindings, isNoVerdict, noVerdictReason, nextReviewRound, MISSING_FINDINGS,
   ENVIRONMENTAL_MARK, rejectedOutcome, taskFacts, verifiedFailures,
+  GATE_EVENT, GATE_RETRIED_OUTCOME, gateHeldOutcome, heldStatus, gateNarrowedOutcome,
 } from "../../scripts/task-ledger.mjs";
 
 const LEDGER_MODULE = new URL("../../scripts/task-ledger.mjs", import.meta.url).href;
@@ -353,4 +354,14 @@ test("taskFacts reads a task's routing facts through the ledger's plan", () => {
   assert.equal(taskFacts(join(dir, ".devcycle/ledger.md"), "9"), null);
   writeFileSync(join(dir, ".devcycle/ledger.md"), "no preamble\n");
   assert.equal(taskFacts(join(dir, ".devcycle/ledger.md"), "5"), null);
+});
+
+test("the gate event's outcomes are owned here and the held exit status reads back", () => {
+  assert.equal(GATE_EVENT, "gate");
+  assert.equal(GATE_RETRIED_OUTCOME, "retried (red, then green)");
+  assert.equal(gateHeldOutcome(1), "held (environmental: red on base, exit 1)");
+  assert.equal(heldStatus(gateHeldOutcome(127)), 127);
+  assert.equal(heldStatus("rejected (green gate: exit 1)"), null);
+  assert.equal(heldStatus(GATE_RETRIED_OUTCOME), null);
+  assert.equal(gateNarrowedOutcome("node --test tests/unit/a.test.mjs"), "narrowed (plan gate: node --test tests/unit/a.test.mjs)");
 });
