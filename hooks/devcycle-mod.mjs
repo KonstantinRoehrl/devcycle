@@ -16,6 +16,7 @@
 import { CEILING, HARD_STOP, OVER_BUDGET, STAGE_FILES_READ, STAGE_TOOL_CALLS, budgetBand, canonicalModelId, contextDepth, resolveWindow, wholePercent } from "../scripts/depth-bands.mjs";
 import { costUSD } from "../scripts/pricing.mjs";
 import { FIGURES_FILE, fallbackFigures, resetAnswer, scaleResetCost } from "../scripts/reset-rule.mjs";
+import { fileUrlPath } from "./lib/file-url-path.mjs";
 import { activeRun } from "./lib/run-scope.mjs";
 import { cells, fitRow, joinDot, tierParts, width } from "./lib/row-format.mjs";
 
@@ -23,7 +24,7 @@ import { cells, fitRow, joinDot, tierParts, width } from "./lib/row-format.mjs";
 // early-access API differs, so the module stays inert (docs/platform-notes.md § (j)).
 const MIN_CLAUDE_CODE = [2, 1, 287];
 // A module's environment has no CLAUDE_PLUGIN_ROOT; its own file URL is the anchor.
-const SINK = decodeURIComponent(new URL("./mod-sink.mjs", import.meta.url).pathname);
+const SINK = fileUrlPath(new URL("./mod-sink.mjs", import.meta.url));
 const STATE_REL = ".devcycle/state.md";
 const MAX_WALK = 64;
 // The drive band's file, beside the state file. scripts/drive-progress.mjs owns its shape and writes it
