@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { appendFileSync, chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { hostname } from "node:os";
 import { delimiter, join } from "node:path";
@@ -77,7 +77,7 @@ test("request records who joined, reports what each session owns, and refuses a 
   const result = await requestStop({ state, env: ENV, ...fakeTime() });
   assert.equal(result.requested, true);
   assert.deepEqual(result.driver, { exit: 3, detail: "no driver was running" });
-  assert.deepEqual(result.onDevice, { stopped: 0, alreadyGone: 0, skipped: [] });
+  assert.deepEqual(result.onDevice, { stopped: 0, alreadyGone: 0, mismatched: [], left: [] });
   assert.deepEqual(result.owned, [{ id: "aself", kind: "subagent" }, { id: "bself", kind: "shell" }]);
   assert.deepEqual(result.otherSessions, [{ id: "aother", kind: "subagent", session: hashSession(OTHER) }]);
   const request = JSON.parse(readFileSync(join(dir, "stop-request"), "utf8"));
@@ -284,7 +284,7 @@ test("a driver that refuses the signal is reported with its manual advice and no
   assert.ok(!result.driver.detail.includes(root), "the detail carries a machine path");
 });
 
-test("request stops the launched on-device app and reports a broken launch record instead of failing", { skip: process.platform === "win32" && "Windows: outside the driver path (#419)" }, async () => {
+test("request stops the launched on-device app and reports a broken launch record instead of failing", async () => {
   const { root, state } = cycle();
   startProcess({ cmd: "sleep 30", dir: root });
   const { pid } = readRecord(root).processes[0];
@@ -321,7 +321,7 @@ test("an unreadable or corrupt launch record reaches the report and the record w
 });
 
 test("a launch record the file mode denies keeps its full path out of the report and the record", {
-  skip: (process.platform === "win32" && "Windows: outside the driver path (#419)") || (process.getuid?.() === 0 ? "runs as root, where mode 0 does not deny access" : false),
+  skip: (process.platform === "win32" && "POSIX only: a file mode of 0 does not deny reading on Windows") || (process.getuid?.() === 0 ? "runs as root, where mode 0 does not deny access" : false),
 }, async () => {
   const { root, state, dir } = cycle();
   writeFileSync(join(dir, "on-device-launch.json"), "{}");
@@ -330,6 +330,22 @@ test("a launch record the file mode denies keeps its full path out of the report
   assert.equal(onDevice.error, "could not read the launch record (EACCES)");
   await finalizeStop({ state, env: ENV, ...fakeTime() });
   assert.ok(!readFileSync(join(dir, "stop.json"), "utf8").includes(root), "the record carries a machine path");
+});
+
+test("request lists each launched pid the stop could not end under left, with what to do", async () => {
+  const { state, dir } = cycle();
+  const stranger = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { detached: true, stdio: "ignore", windowsHide: true });
+  try {
+    writeFileSync(join(dir, "on-device-launch.json"), JSON.stringify({ processes: [{ pid: stranger.pid, cmd: "x", log: ".devcycle/on-device-launch-1.log", startedAt: "2026-10-24T00:00:00Z" }] }));
+    const result = await requestStop({ state, env: ENV, ...fakeTime() });
+    assert.deepEqual(result.onDevice.left.map(({ pid, reason }) => [pid, reason]), [[stranger.pid, "unconfirmed"]]);
+    const { left } = await finalizeStop({ state, env: ENV, ...fakeTime() });
+    const app = left.find(({ id }) => id === `pid ${stranger.pid}`);
+    assert.ok(app, `left names pid ${stranger.pid}`);
+    assert.match(app.reason, /^cannot confirm it is the process the launch started, so it was not signalled/);
+  } finally {
+    try { process.kill(stranger.pid, "SIGKILL"); } catch { /* already gone */ }
+  }
 });
 
 test("a repeated request keeps the first stop's time, sessions and results", async () => {

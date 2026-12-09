@@ -88,12 +88,11 @@ async function stopTheDriver(statePath, root, { kill, sleep, now }) {
 }
 
 async function stopTheApp(root) {
-  const skipped = [];
   try {
-    const { stopped, alreadyGone } = await stopAll(root, { onSkipped: (pid, reason) => skipped.push({ pid, reason }) });
-    return { stopped, alreadyGone, skipped };
+    const { stopped, alreadyGone, mismatched, left } = await stopAll(root);
+    return { stopped, alreadyGone, mismatched, left };
   } catch (err) {
-    return { stopped: 0, alreadyGone: 0, skipped, error: launchFailure(err) };
+    return { stopped: 0, alreadyGone: 0, mismatched: [], left: [], error: launchFailure(err) };
   }
 }
 
@@ -113,7 +112,9 @@ const mergedActions = (earlier, driver, onDevice) => {
     onDevice: {
       stopped: before.stopped + onDevice.stopped,
       alreadyGone: onDevice.alreadyGone,
-      skipped: [...before.skipped, ...onDevice.skipped],
+      // The later stop retried every entry the earlier one left, so its left list is the whole account.
+      mismatched: [...(before.mismatched ?? []), ...onDevice.mismatched],
+      left: onDevice.left,
       ...((onDevice.error ?? before.error) ? { error: onDevice.error ?? before.error } : {}),
     },
   };
@@ -245,10 +246,8 @@ export async function finalizeStop({ state, env = process.env, sleep = defaultSl
   const left = uniqueBy([
     ...(prior?.left ?? []).filter(({ kind }) => kind === "app"),
     ...(driver?.exit === 1 ? [{ id: "driver", kind: "driver", reason: driver.detail }] : []),
-    ...(onDevice?.skipped ?? []).map(({ pid, reason }) => ({
-      id: `pid ${pid}`, kind: "app",
-      reason: reason === "mismatch" ? "it is not the process the launch started, so it was left alone" : "could not confirm it is the process the launch started, so it was left alone",
-    })),
+    ...(onDevice?.mismatched ?? []).map((pid) => ({ id: `pid ${pid}`, kind: "app", reason: "it is not the process the launch started, so it was left alone" })),
+    ...(onDevice?.left ?? []).map(({ pid, detail }) => ({ id: `pid ${pid}`, kind: "app", reason: detail })),
     ...(onDevice?.error ? [{ id: "on-device app", kind: "app", reason: onDevice.error }] : []),
     ...[...(run ? openProcesses(devcycleDir, { run, now: now() }) : []), ...subagents.listed]
       .map((p) => ({ id: p.id, kind: p.kind, reason: leftReason(p, caller) })),
