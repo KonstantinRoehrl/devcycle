@@ -9,6 +9,7 @@ import { hashSession, recordPath } from "../../scripts/run-record.mjs";
 import { logStep } from "../../scripts/stage-log.mjs";
 import { planStats, planningEstimate, coordinatorDepth, planningActual, planningLine } from "../../scripts/plan-stats.mjs";
 import { fileURLToPath } from "node:url";
+import platform from "../../workflows/lib/platform.js";
 
 const SCRIPT = fileURLToPath(new URL("../../scripts/plan-stats.mjs", import.meta.url));
 const RUN_RECORD = fileURLToPath(new URL("../../scripts/run-record.mjs", import.meta.url));
@@ -24,7 +25,7 @@ const turn = (over) => ({ sessionId: SESSION, isSidechain: false, type: "assista
 // The session's transcript and one subagent's, plus a second session's transcript in the same project.
 function projectsDir(cwd) {
   const projects = makeTempDir("plan-stats-projects");
-  const slug = cwd.replaceAll("/", "-");
+  const slug = platform.projectSlug(cwd);
   writeInto(projects, `${slug}/${SESSION}.jsonl`, JSON.stringify(turn()) + "\n");
   writeInto(projects, `${slug}/${SESSION}/subagents/agent-a1.jsonl`, JSON.stringify(turn({ isSidechain: true, agentId: "a1" })) + "\n");
   writeInto(projects, `${slug}/sess-other.jsonl`, JSON.stringify(turn({ sessionId: "sess-other" })) + "\n");

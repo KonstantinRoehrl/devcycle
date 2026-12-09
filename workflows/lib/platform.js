@@ -92,4 +92,22 @@ function spawnSpec(cmd, args, { platform = process.platform, env = process.env }
   };
 }
 
-module.exports = { resolveCommand, spawnSpec, quoteCmdShimArg, systemRoot, FAKE_BIN_MARKER, GUARDED_TOOLS };
+// Claude Code's directory name under ~/.claude/projects for a working directory: every character that is
+// not a letter or digit becomes `-`. A Windows drive path therefore gains `--` and `.`/`_` are replaced too.
+function projectSlug(absPath) {
+  return absPath.replace(/[^A-Za-z0-9]/g, "-");
+}
+
+// A path as persisted or printed: forward slashes. Only Windows converts, because a backslash is a legal
+// character in a POSIX file name.
+function toPosixPath(p, { platform = process.platform } = {}) {
+  return platform === "win32" ? p.replaceAll("\\", "/") : p;
+}
+
+// `p` relative to the repo `root`, forward-slashed: the form every persisted or printed repo path takes.
+function repoPath(root, p, { platform = process.platform } = {}) {
+  const pathApi = platform === "win32" ? path.win32 : path.posix;
+  return toPosixPath(pathApi.relative(root, p), { platform });
+}
+
+module.exports = { resolveCommand, spawnSpec, quoteCmdShimArg, systemRoot, projectSlug, toPosixPath, repoPath, FAKE_BIN_MARKER, GUARDED_TOOLS };

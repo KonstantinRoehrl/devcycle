@@ -38,6 +38,7 @@ import { repoSlug, hashSession } from "../../scripts/run-record.mjs";
 import { readPolicy } from "../../scripts/reinforcement-policy.mjs";
 import { recordMaintenanceFinding } from "../../scripts/maintenance-findings.mjs";
 import { fileURLToPath } from "node:url";
+import platform from "../../workflows/lib/platform.js";
 
 const SCRIPT = fileURLToPath(new URL("../../scripts/dream.mjs", import.meta.url));
 // This repo itself, for the criteria that must run against its real promotion records.
@@ -53,7 +54,7 @@ const reportAt = (res, root) => readFileSync(join(root, res.stdout.trim()), "utf
 // convention fix 1 scopes planCorpus to), not an arbitrary slug.
 function projects(repoRoot, sessions) {
   const dir = makeTempDir("dream-proj-");
-  const slug = join(dir, repoRoot.replaceAll("/", "-"));
+  const slug = join(dir, platform.projectSlug(repoRoot));
   mkdirSync(slug, { recursive: true });
   for (const [id, ts] of sessions) {
     const rec = { timestamp: ts, type: "assistant", message: { content: [] } };
@@ -71,12 +72,6 @@ const run = (args, cwd, env = {}) =>
     env: { ...process.env, CLAUDE_DREAM_PROJECTS: makeTempDir("dream-cli-empty-"), ...env },
   });
 
-// Claude Code's real project-directory convention (verified on this machine): every
-// character that is not alphanumeric becomes its own "-", not merely "/". Mirrors the
-// escaping rule fix 2 gives `planCorpus`; `plain `.replaceAll("/", "-")` above still
-// matches it for the plain-name fixtures the pre-existing tests use.
-const escapedSlug = (root) => root.replace(/[^A-Za-z0-9]/g, "-");
-
 const fakeGit = (root) => (cmd, args) => {
   if (args.includes("worktree")) return { status: 0, stdout: `worktree ${root}\n` };
   // gitToplevel asks for --git-common-dir and returns dirname() of what it gets, so the fixture
@@ -88,7 +83,7 @@ const fakeGit = (root) => (cmd, args) => {
 const seedPrimary = () => {
   const root = makeTempDir("dream-repo-");
   const projectsDir = makeTempDir("dream-projects-");
-  const slug = join(projectsDir, root.replace(/[^A-Za-z0-9]/g, "-"));
+  const slug = join(projectsDir, platform.projectSlug(root));
   mkdirSync(slug, { recursive: true });
   writeFileSync(join(slug, "s.jsonl"),
     JSON.stringify({ cwd: root, timestamp: "2026-09-01T00:00:00Z", message: { role: "user", content: "hi" } }) + "\n");
@@ -168,7 +163,7 @@ test("planCorpus reads only this repo's own transcripts, not every project under
     join(otherSlug, "other.jsonl"),
     JSON.stringify({ timestamp: "2026-08-06T00:00:00Z", type: "assistant", message: { content: [] } }) + "\n",
   );
-  const ownSlug = join(projectsDir, root.replaceAll("/", "-"));
+  const ownSlug = join(projectsDir, platform.projectSlug(root));
   mkdirSync(ownSlug, { recursive: true });
   writeFileSync(
     join(ownSlug, "own.jsonl"),
@@ -195,7 +190,7 @@ test("planCorpus tolerates a missing project directory under an existing project
 test("planCorpus mines sessions for a repo whose path contains underscores and dots", () => {
   const repoRoot = "/srv/code/my_project.site";
   const projectsDir = makeTempDir("dream-underscore-");
-  const slug = join(projectsDir, escapedSlug(repoRoot));
+  const slug = join(projectsDir, platform.projectSlug(repoRoot));
   mkdirSync(slug, { recursive: true });
   writeFileSync(
     join(slug, "sess.jsonl"),
@@ -209,7 +204,7 @@ test("planCorpus mines sessions for a repo whose path contains underscores and d
 test("planCorpus mines sessions for a repo whose path is a bare dotted name like site.com", () => {
   const repoRoot = "/srv/code/site.com";
   const projectsDir = makeTempDir("dream-dotted-");
-  const slug = join(projectsDir, escapedSlug(repoRoot));
+  const slug = join(projectsDir, platform.projectSlug(repoRoot));
   mkdirSync(slug, { recursive: true });
   writeFileSync(
     join(slug, "sess.jsonl"),
@@ -238,7 +233,7 @@ test("planCorpus falls back to a cwd-matched search when the expected slug direc
       message: { content: [] },
     }) + "\n",
   );
-  const otherSlug = join(projectsDir, escapedSlug("/srv/code/other-project"));
+  const otherSlug = join(projectsDir, platform.projectSlug("/srv/code/other-project"));
   mkdirSync(otherSlug, { recursive: true });
   writeFileSync(
     join(otherSlug, "other.jsonl"),
@@ -261,7 +256,7 @@ test("planCorpus falls back to a cwd-matched search when the expected slug direc
 test("planCorpus throws instead of silently returning an empty corpus when the project directory is unreadable", () => {
   const root = repo();
   const projectsDir = makeTempDir("dream-unreadable-");
-  const slug = join(projectsDir, root.replaceAll("/", "-"));
+  const slug = join(projectsDir, platform.projectSlug(root));
   writeFileSync(slug, "not a directory\n");
   assert.throws(() => planCorpus({ repoRoot: root, projectsDir, since: null, cap: 100 }));
 });
@@ -274,7 +269,7 @@ test("cli: --plan fails loudly instead of printing an empty manifest when the pr
   // which directory the escaped-cwd rule even points at.
   const realRoot = realpathSync(root);
   const projectsDir = makeTempDir("dream-cli-unreadable-");
-  const slug = join(projectsDir, realRoot.replaceAll("/", "-"));
+  const slug = join(projectsDir, platform.projectSlug(realRoot));
   writeFileSync(slug, "not a directory\n");
   const res = run(["--plan"], root, { CLAUDE_DREAM_PROJECTS: projectsDir });
   assert.notEqual(res.status, 0);
@@ -385,7 +380,7 @@ const plainRecord = (ts) => ({ timestamp: ts, type: "assistant", message: { cont
 function projectsWith(repoRoot, entries) {
   const dir = makeTempDir("dream-proj-");
   // Same escaping rule the engine uses: every non-alphanumeric character becomes "-".
-  const slug = join(dir, repoRoot.replace(/[^A-Za-z0-9]/g, "-"));
+  const slug = join(dir, platform.projectSlug(repoRoot));
   mkdirSync(slug, { recursive: true });
   for (const [id, records] of entries) {
     writeFileSync(
@@ -425,7 +420,7 @@ function corpusRecord({ role = "user", ts, text, toolResult }) {
 function corpusWithSession({ text, records, padding = 0 } = {}) {
   const root = realpathSync(repo());
   const dir = makeTempDir("dream-proj-");
-  const slug = join(dir, root.replace(/[^A-Za-z0-9]/g, "-"));
+  const slug = join(dir, platform.projectSlug(root));
   mkdirSync(slug, { recursive: true });
   const file = join(slug, `${CORPUS_SESSION_ID}.jsonl`);
   const entries = records ?? [{ role: "user", ts: "2026-08-05T12:00:00Z", text }];
@@ -569,7 +564,7 @@ test("memoryDir follows the escaped-cwd rule, not basename", () => {
 test("cli: --plan reads sessions and names the memory store under CLAUDE_CONFIG_DIR when it is set", () => {
   const root = repo();
   const config = makeTempDir("dream-config-");
-  const slug = join(config, "projects", realpathSync(root).replace(/[^A-Za-z0-9]/g, "-"));
+  const slug = join(config, "projects", platform.projectSlug(realpathSync(root)));
   mkdirSync(slug, { recursive: true });
   writeFileSync(join(slug, "s-config.jsonl"), JSON.stringify({ timestamp: "2026-08-10T00:00:00Z", type: "assistant", message: { content: [] } }) + "\n");
   const res = run(["--plan"], root, { CLAUDE_DREAM_PROJECTS: "", CLAUDE_CONFIG_DIR: config, HOME: makeTempDir("dream-home-") });
@@ -582,7 +577,7 @@ test("cli: --plan reads sessions and names the memory store under CLAUDE_CONFIG_
 test("the manifest leaks no message text and no branch name", () => {
   const root = repo();
   const dir = makeTempDir("dream-secret-");
-  const slug = join(dir, root.replaceAll("/", "-"));
+  const slug = join(dir, platform.projectSlug(root));
   mkdirSync(slug, { recursive: true });
   writeFileSync(
     join(slug, "s1.jsonl"),
@@ -606,7 +601,7 @@ test("the manifest leaks no message text and no branch name", () => {
 test("planCorpus excludes devcycle's own dreaming/doctor sessions only when asked", () => {
   const root = repo();
   const dir = makeTempDir("dream-self-");
-  const slug = join(dir, root.replaceAll("/", "-"));
+  const slug = join(dir, platform.projectSlug(root));
   mkdirSync(slug, { recursive: true });
   writeFileSync(
     join(slug, "self-session.jsonl"),
@@ -631,7 +626,7 @@ test("planCorpus excludes devcycle's own dreaming/doctor sessions only when aske
 test("planCorpus excludes a session attributed to the learn command as one of devcycle's own", () => {
   const root = repo();
   const dir = makeTempDir("dream-self-learn-");
-  const slug = join(dir, root.replaceAll("/", "-"));
+  const slug = join(dir, platform.projectSlug(root));
   mkdirSync(slug, { recursive: true });
   writeFileSync(
     join(slug, "learn-session.jsonl"),
@@ -2175,13 +2170,13 @@ test("--plan-landing is guarded against being combined with another subcommand",
 });
 
 // Seeds an unmined-session corpus under root's own escaped-cwd project dir (matching
-// escapeProjectPath, so --staleness's candidate count actually sees them) and returns the dir to
+// platform.projectSlug, so --staleness's candidate count actually sees them) and returns the dir to
 // hand back via CLAUDE_DREAM_PROJECTS. Sessions timestamped after last-run count as unmined.
 // A null timestamp seeds a transcript that Phase A counts from metadata and that any
 // content-reading plan reports as no session at all — the fixture that tells the two apart.
 const seedStaleCorpus = (root, sessions) => {
   const dir = makeTempDir("dream-stale-proj-");
-  const slug = join(dir, escapedSlug(root));
+  const slug = join(dir, platform.projectSlug(root));
   mkdirSync(slug, { recursive: true });
   for (const [id, ts] of sessions) {
     const record = { type: "assistant", message: { content: [] } };
@@ -2255,17 +2250,15 @@ test("--staleness reports not-stale when neither threshold is crossed (L1)", () 
 
 // --- Wave 2 Task 5: worktree-aware corpus + sibling-project exclusion ---
 
-const wtSlug = (p) => p.replace(/[^A-Za-z0-9]/g, "-");
-
-// Match a slug as a full path SEGMENT, never a substring: wtSlug("/x/repo")="-x-repo" is a
-// substring of wtSlug("/x/repo-wt")="-x-repo-wt", so a bare `f.includes(wtSlug(main))` is
+// Match a slug as a full path SEGMENT, never a substring: platform.projectSlug("/x/repo")="-x-repo" is a
+// substring of platform.projectSlug("/x/repo-wt")="-x-repo-wt", so a bare `f.includes(platform.projectSlug(main))` is
 // satisfied by the worktree file alone and could not catch repoRoot's own slug being dropped.
 const ownsSlug = (files, absCwd) =>
-  [...files].some((f) => String(f).split("/").includes(wtSlug(absCwd)));
+  [...files].some((f) => String(f).split("/").includes(platform.projectSlug(absCwd)));
 
 // dirName defaults to the slug Claude Code would give absCwd; a different name seeds a session
 // whose project directory no longer matches its checkout (a moved or renamed repo).
-function seedProject(projectsDir, absCwd, dirName = wtSlug(absCwd)) {
+function seedProject(projectsDir, absCwd, dirName = platform.projectSlug(absCwd)) {
   const dir = join(projectsDir, dirName);
   mkdirSync(dir, { recursive: true });
   writeFileSync(join(dir, "s.jsonl"),
@@ -2352,7 +2345,7 @@ test("the fallback scan memoizes gitToplevel per cwd (spec Component 3: one git 
     seedProject(projectsDir, main, "moved-main");
     // A sibling project whose single transcript holds TWO records sharing one cwd: without per-cwd
     // memoization the fallback filter resolves gitToplevel(other) once per record, not once per cwd.
-    const otherDir = join(projectsDir, wtSlug(other));
+    const otherDir = join(projectsDir, platform.projectSlug(other));
     mkdirSync(otherDir, { recursive: true });
     const rec = (i) => JSON.stringify({ cwd: other, timestamp: "2026-08-29T00:00:00Z",
       message: { role: "user", content: `m${i}` }, sessionId: "o" });
@@ -2430,7 +2423,7 @@ test("resolveProjectFiles finds the corpus through a symlinked repo root", () =>
   symlinkSync(realRoot, linkedRoot);
   const projectsDir = makeTempDir("dream-projects-");
   // The slug directory exists only under the REAL path's escaping.
-  const slug = join(projectsDir, realRoot.replace(/[^A-Za-z0-9]/g, "-"));
+  const slug = join(projectsDir, platform.projectSlug(realRoot));
   mkdirSync(slug, { recursive: true });
   writeFileSync(join(slug, "s.jsonl"),
     JSON.stringify({ cwd: realRoot, timestamp: "2026-09-01T00:00:00Z", message: { role: "user", content: "hi" } }) + "\n");
@@ -2450,7 +2443,7 @@ test("resolveProjectFiles finds the corpus through a symlinked repo root", () =>
 const seedMany = (count, { bytesPerSession = 200, timestamps = true, subagentFiles = 0 } = {}) => {
   const root = makeTempDir("dream-repo-");
   const projectsDir = makeTempDir("dream-projects-");
-  const slug = join(projectsDir, root.replace(/[^A-Za-z0-9]/g, "-"));
+  const slug = join(projectsDir, platform.projectSlug(root));
   mkdirSync(slug, { recursive: true });
   const baseSeconds = Date.UTC(2026, 0, 1) / 1000;
   // Explicit, strictly increasing mtimes. Written in a tight loop these files can land on the
@@ -2634,7 +2627,7 @@ function seedOversized(t, file, record) {
 
 test("planCorpus skips an oversized session without reading it and reports it", (t) => {
   const { root, projectsDir } = seedMany(2);
-  const slug = join(projectsDir, root.replace(/[^A-Za-z0-9]/g, "-"));
+  const slug = join(projectsDir, platform.projectSlug(root));
   const big = join(slug, "huge.jsonl");
   seedOversized(t, big, { cwd: root, timestamp: "2026-06-01T00:00:00Z", message: { role: "user", content: "y" } });
 
@@ -2649,7 +2642,7 @@ test("planCorpus skips an oversized session without reading it and reports it", 
 // mined cannot also be on it.
 test("planCorpus --include-oversized mines the session rather than listing it as skipped", (t) => {
   const { root, projectsDir } = seedMany(1);
-  const slug = join(projectsDir, escapedSlug(root));
+  const slug = join(projectsDir, platform.projectSlug(root));
   const big = join(slug, "huge.jsonl");
   seedOversized(t, big, { cwd: root, timestamp: "2026-06-01T00:00:00Z", message: { role: "user", content: "y" } });
 
@@ -2672,7 +2665,7 @@ test("planCorpus --include-oversized mines the session rather than listing it as
 // on its own and would otherwise sit in the gate's question forever.
 test("planCandidates reports only the oversized sessions the ceiling actually kept out", (t) => {
   const { root, projectsDir } = seedMany(1);
-  const slug = join(projectsDir, escapedSlug(root));
+  const slug = join(projectsDir, platform.projectSlug(root));
   const big = join(slug, "huge.jsonl");
   seedOversized(t, big, { cwd: root, timestamp: "2026-01-01T00:00:00Z", message: { role: "user", content: "y" } });
   const stale = Date.UTC(2026, 0, 1) / 1000;
@@ -2785,7 +2778,7 @@ test("--extract falls through to a live resolve when the cache names a different
 function planThroughCli() {
   const root = realpathSync(makeTempDir("dream-repo-"));
   const projectsDir = makeTempDir("dream-projects-");
-  const slug = join(projectsDir, escapedSlug(root));
+  const slug = join(projectsDir, platform.projectSlug(root));
   mkdirSync(slug, { recursive: true });
   for (const id of ["s0", "s1"])
     writeFileSync(join(slug, `${id}.jsonl`),
@@ -2860,7 +2853,7 @@ test("--plan still accepts the --run-checks modifier now that the branch parses 
 
 test("extractSession refuses an oversized session unless told otherwise", (t) => {
   const { root, projectsDir } = seedMany(1);
-  const slug = join(projectsDir, root.replace(/[^A-Za-z0-9]/g, "-"));
+  const slug = join(projectsDir, platform.projectSlug(root));
   const big = join(slug, "huge.jsonl");
   seedOversized(t, big, { cwd: root, timestamp: "2026-06-01T00:00:00Z", message: { role: "user", content: "y" } });
 
@@ -2912,7 +2905,7 @@ function documentedExtractArgv(sessionId) {
 test("the playbook's documented --extract dispatch mines a session --plan admitted as oversized", (t) => {
   const root = realpathSync(makeTempDir("dream-repo-"));
   const projectsDir = makeTempDir("dream-projects-");
-  const slug = join(projectsDir, escapedSlug(root));
+  const slug = join(projectsDir, platform.projectSlug(root));
   mkdirSync(slug, { recursive: true });
   const big = join(slug, "huge.jsonl");
   seedOversized(t, big, { cwd: root, timestamp: "2026-09-01T00:00:00Z", message: { role: "user", content: "hi" } });
@@ -2941,7 +2934,7 @@ test("the playbook's documented --extract dispatch mines a session --plan admitt
 test("--extract carries --include-oversized from the command line into the read", (t) => {
   const root = realpathSync(makeTempDir("dream-repo-"));
   const projectsDir = makeTempDir("dream-projects-");
-  const slug = join(projectsDir, escapedSlug(root));
+  const slug = join(projectsDir, platform.projectSlug(root));
   mkdirSync(slug, { recursive: true });
   const big = join(slug, "huge.jsonl");
   seedOversized(t, big, {
@@ -3109,7 +3102,7 @@ function ledgerFixtureRepo({ period = [], baseline = [], win, winObserves = [], 
     promotions: [{ culpritId: win, rung: "r2", landed: "2026-01-01", verify: "journal-reinforcement" }],
     events: [{ culprit: win, ts: "2026-02-01T00:00:00Z", runId: "a".repeat(16) }],
   });
-  const projectSlug = join(projects, root.replace(/[^A-Za-z0-9]/g, "-"));
+  const projectSlug = join(projects, platform.projectSlug(root));
   const journalDir = join(runsDir, repoSlug(root));
   period.forEach((row, i) =>
     writePricedSession({ projectSlug, journalDir, id: `ledger-period-${i}`, day: LEDGER_PERIOD_DAY, row }));

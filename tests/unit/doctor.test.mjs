@@ -26,6 +26,7 @@ import {
 import { PRICING, costUSD, provisionalCostUSD } from "../../scripts/pricing.mjs";
 import { usd } from "../../scripts/doctor-format.mjs";
 import { fileURLToPath } from "node:url";
+import platform from "../../workflows/lib/platform.js";
 
 const SCRIPT = fileURLToPath(new URL("../../scripts/doctor.mjs", import.meta.url));
 
@@ -989,7 +990,7 @@ function turnWithUsage(model, u) {
 function depthFixture(sessionId, records) {
   const root = makeTempDir("doctor-depth-");
   const cwd = makeTempDir("doctor-cwd-");
-  const slug = join(root, cwd.replaceAll("/", "-"));
+  const slug = join(root, platform.projectSlug(cwd));
   mkdirSync(slug, { recursive: true });
   writeFileSync(join(slug, `${sessionId}.jsonl`), records.map((r) => JSON.stringify(r)).join("\n") + "\n");
   return { root, cwd, slug };

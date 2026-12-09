@@ -8,7 +8,7 @@ import platform from "../../workflows/lib/platform.js";
 import agentCli from "../../workflows/lib/agent-cli.js";
 import { makeFakeBin } from "./helpers.mjs";
 
-const { resolveCommand, spawnSpec, quoteCmdShimArg, FAKE_BIN_MARKER, GUARDED_TOOLS } = platform;
+const { resolveCommand, spawnSpec, quoteCmdShimArg, projectSlug, toPosixPath, repoPath, FAKE_BIN_MARKER, GUARDED_TOOLS } = platform;
 const WINDOWS = process.platform === "win32";
 
 // A bin dir holding an executable `name` that prints "real", with no fake-bin marker: stands in for an installed CLI.
@@ -114,4 +114,19 @@ test("agent-cli's run() resolves its command through spawnSpec, so a fake first 
   const res = await agentCli.run("claude", [], { env: { ...process.env, PATH: [fake, process.env.PATH].join(delimiter) }, timeoutMs: 30000 });
   assert.equal(res.spawnError, undefined, String(res.stderr));
   assert.equal(res.stdout, "fake");
+});
+
+test("projectSlug is Claude Code's project-directory name: every non-alphanumeric character becomes -", () => {
+  assert.equal(projectSlug("C:\\work\\my_repo.v2"), "C--work-my-repo-v2");
+  assert.equal(projectSlug("/srv/my_repo.v2"), "-srv-my-repo-v2");
+});
+
+test("toPosixPath turns backslashes into slashes on win32 and nowhere else", () => {
+  assert.equal(toPosixPath(".devcycle\\reports\\1.md", { platform: "win32" }), ".devcycle/reports/1.md");
+  assert.equal(toPosixPath("odd\\name.md", { platform: "linux" }), "odd\\name.md");
+});
+
+test("repoPath is the forward-slash path relative to the repo root, on either platform", () => {
+  assert.equal(repoPath("C:\\r", "C:\\r\\.devcycle\\reports\\1.md", { platform: "win32" }), ".devcycle/reports/1.md");
+  assert.equal(repoPath("/r", "/r/.devcycle/reports/1.md", { platform: "linux" }), ".devcycle/reports/1.md");
 });

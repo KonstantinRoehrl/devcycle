@@ -1,13 +1,15 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { mkdirSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
+import platform from "../../workflows/lib/platform.js";
+import { writeInto } from "./helpers.mjs";
 import { repoSlug } from "../../scripts/run-record.mjs";
 import { MIN_ROWS } from "../../scripts/reset-rule.mjs";
-import { transcriptReads, transcriptStats, transcriptDepths, resolveDepth, windowFor, depthLine, ASSUMED_WINDOW } from "../../scripts/depth-probe.mjs";
+import { resolveTranscript, transcriptReads, transcriptStats, transcriptDepths, resolveDepth, windowFor, depthLine, ASSUMED_WINDOW } from "../../scripts/depth-probe.mjs";
 
 const SCRIPT = fileURLToPath(new URL("../../scripts/depth-probe.mjs", import.meta.url));
 const usage = (i, cc, cr, o) => ({ input_tokens: i, cache_creation_input_tokens: cc, cache_read_input_tokens: cr, output_tokens: o });
@@ -99,7 +101,7 @@ test("cli: an older model of a priced family exits 1 with its depth unbanded", (
 test("resolveDepth: --agent resolves <session>/subagents/agent-<id>.jsonl under the cwd slug", () => {
   const root = makeTempDir("depth-probe-root");
   const cwd = "/work/repo";
-  const sessionDir = join(root, cwd.replaceAll("/", "-"), "sess-1", "subagents");
+  const sessionDir = join(root, platform.projectSlug(cwd), "sess-1", "subagents");
   mkdirSync(sessionDir, { recursive: true });
   writeJsonl(join(sessionDir, "agent-abc123.jsonl"), [assistant("claude-opus-5", usage(100, 200, 300, 5), "2026-10-07T07:00:00Z")]);
   const r = resolveDepth({ CLAUDE_CODE_SESSION_ID: "sess-1", CLAUDE_DOCTOR_PROJECTS: root }, cwd, { agentId: "abc123" });
@@ -390,4 +392,15 @@ test("cli: --transcript prices the reset with this repo's measured figures once 
   assert.equal(reset.resetCostSource, "measured");
   assert.ok(Math.abs(reset.resetCost - 0.6) < 1e-9);
   assert.ok(Math.abs(reset.carried - 50_000 * 0.2 / 1e6) < 1e-12);
+});
+
+test("resolveTranscript finds a session under Claude's project-directory name for a cwd with . and _ in it", () => {
+  const root = makeTempDir("devcycle-test-projects-");
+  const cwd = join(makeTempDir("devcycle-test-cwd-"), "my_repo.v2");
+  const right = join(root, platform.projectSlug(cwd), "sess-9.jsonl");
+  writeInto(dirname(right), "sess-9.jsonl", "{}\n");
+  // Before the fix the probe looked under cwd with only "/" replaced; plant a decoy there off Windows,
+  // where that name is a valid directory, so a regression returns the decoy instead of scanning.
+  if (process.platform !== "win32") writeInto(join(root, cwd.replaceAll("/", "-")), "sess-9.jsonl", "{}\n");
+  assert.equal(resolveTranscript({ CLAUDE_CODE_SESSION_ID: "sess-9", CLAUDE_DOCTOR_PROJECTS: root }, cwd), right);
 });

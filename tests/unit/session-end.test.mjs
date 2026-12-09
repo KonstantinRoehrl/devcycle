@@ -7,6 +7,7 @@ import { costUSD } from "../../scripts/pricing.mjs";
 import { FALLBACK_FIGURES, carriedCost, fallbackFigures } from "../../scripts/reset-rule.mjs";
 import { hashSession, recordPath } from "../../scripts/run-record.mjs";
 import { recordSessionEnd, sessionCosts } from "../../scripts/session-end.mjs";
+import platform from "../../workflows/lib/platform.js";
 
 process.env.DEVCYCLE_RUNS_DIR = makeTempDir("session-end-runs-");
 
@@ -129,7 +130,7 @@ function cycle(stage, sids, lines = null, run = RUN) {
   const advance = (to) => writeFileSync(statePath, `# devcycle state\n- stage: ${to}\n- run: ${run}\n`);
   advance(stage);
   const projects = makeTempDir("session-end-projects-");
-  const slug = join(projects, root.replaceAll("/", "-"));
+  const slug = join(projects, platform.projectSlug(root));
   mkdirSync(slug, { recursive: true });
   const transcribe = (sid, resumedInto = stage) => writeFileSync(join(slug, `${sid}.jsonl`), (lines ?? resumedAt(resumedInto)).map((l) => JSON.stringify(l)).join("\n") + "\n");
   sids.forEach((sid) => transcribe(sid));
