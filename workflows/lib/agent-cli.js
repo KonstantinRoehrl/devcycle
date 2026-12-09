@@ -13,12 +13,10 @@
 
 "use strict";
 
-const { spawn, spawnSync } = require("node:child_process");
-const path = require("node:path");
-const { spawnSpec, quoteCmdShimArg, systemRoot } = require("./platform.js");
+const { spawn } = require("node:child_process");
+const { spawnSpec, quoteCmdShimArg, isWindows, treeTarget, killChildTree } = require("./platform.js");
 
 const AGENT_TIMEOUT_MS = 15 * 60 * 1000;
-const WINDOWS = process.platform === "win32";
 
 // Tagged stderr logging. Each engine makes its own pair so its lines stay
 // attributable: makeLogger("review-panel"), makeLogger("mechanical-sweep").
@@ -53,44 +51,26 @@ function hookSignals() {
   }
 }
 
-// Kill the child's whole process group (audit H5: a grandchild that inherited the stdio pipes —
-// `sh -c "sleep 4; echo done"`, a backgrounded server in a verify command — survived a kill of the
-// direct child).
-//
-// `-pid` names a process group, not this child, and once the leader has been reaped that number is
-// only still this run's while the group still has a member: POSIX will not recycle a pid that is an
-// existing group's pgid, but the moment the group empties the kernel may hand the pid to a stranger
-// who leads a group of their own. Asking the kernel does not separate the two — `kill(-pid, 0)`
-// answers "some group has this pgid", which the stranger answers as well as we do — so the evidence
-// has to come from the caller: call this only while the child is unreaped (timeout, overflow, the
-// signal sweep), or while something is still demonstrably holding the group open (see settle()).
-// The fallback to the direct child covers ESRCH in the window before the child has finished
-// becoming its own group leader; after the reap its pid is no safer a target than its pgid, so the
-// fallback stays on the unreaped side of the same rule.
+// How to end each child's whole tree, recorded at spawn: finding an sh's MSYS group needs the child
+// alive, and killGroup is called from places (a timeout, a signal) that no longer know how it was started.
+const targets = new WeakMap();
+
+// End the child's whole process tree. The evidence rule for when that may be signalled lives with
+// killChildTree: call this only while the child is unreaped, or while something still holds its pipes.
 function killGroup(child) {
-  if (WINDOWS) {
-    if (child.exitCode === null && child.signalCode === null) killTree(child);
-    return;
-  }
-  try {
-    process.kill(-child.pid, "SIGKILL");
-  } catch {
-    if (child.exitCode === null && child.signalCode === null) {
-      try { child.kill("SIGKILL"); } catch { /* already exited */ }
-    }
-  }
+  killChildTree(child, targets.get(child));
 }
 
-// Spawn a child as the leader of its own process group (on Windows, which has none, attached with a
-// hidden console: a detached child there loses its output, see spawnStreaming), buffer its output, SIGKILL the group after
-// timeoutMs. Settles on the child's `exit`, draining for DRAIN_GRACE_MS, not on `close`. Settling
+// Spawn a child as the leader of its own process group (where there are none, attached with a hidden
+// console: see spawnStreaming), buffer its output, SIGKILL its whole tree after timeoutMs. `viaMsysSh`
+// says `cmd` is the layer's shCommand file, so the tree to kill is the shell's MSYS group. Settles on the child's `exit`, draining for DRAIN_GRACE_MS, not on `close`. Settling
 // ends the call by contract, so it destroys the stdio pipes on every path and, where a survivor is
 // still holding them, sweeps the group first: a grandchild that inherited those pipes would
 // otherwise hold the parent's event loop open long after the promise resolved (the engine writes
 // its report and then hangs). Never rejects:
 // transport failures come back on the resolved value as { spawnError } or { timedOut } so callers
 // branch on them instead of catching.
-function run(cmd, args, { cwd, env, timeoutMs, maxBufferBytes = 10 * 1024 * 1024 } = {}) {
+function run(cmd, args, { cwd, env, timeoutMs, maxBufferBytes = 10 * 1024 * 1024, viaMsysSh = false } = {}) {
   return new Promise((resolve) => {
     hookSignals();
     let spec;
@@ -101,7 +81,17 @@ function run(cmd, args, { cwd, env, timeoutMs, maxBufferBytes = 10 * 1024 * 1024
       resolve({ code: null, stdout: "", stderr: String(err), timedOut: false, spawnError: err });
       return;
     }
-    const child = spawn(spec.file, spec.args, { cwd, env, stdio: ["pipe", "pipe", "pipe"], detached: !WINDOWS, windowsHide: true, ...spec.options });
+    const child = spawn(spec.file, spec.args, { cwd, env, stdio: ["pipe", "pipe", "pipe"], detached: !isWindows(), windowsHide: true, ...spec.options });
+    if (child.pid) {
+      try {
+        targets.set(child, treeTarget(child, { viaMsysSh }));
+      } catch (err) {
+        child.kill("SIGKILL");
+        for (const stream of [child.stdout, child.stderr, child.stdin]) stream?.destroy();
+        resolve({ code: null, stdout: "", stderr: String(err), timedOut: false, spawnError: err });
+        return;
+      }
+    }
     live.add(child);
     let stdout = "";
     let stderr = "";
@@ -176,18 +166,6 @@ function lineReader(stream, onLine) {
   };
 }
 
-// Windows has no process groups: taskkill /T follows parent pids down from the child. Only while the
-// child is unreaped, the same evidence rule as the POSIX branch, since afterwards its pid may be a
-// stranger's. A grandchild whose own parent already exited is missed (docs/known-issues.md).
-function killTree(child, env = process.env) {
-  if (!child.pid) return;
-  const r = spawnSync(path.win32.join(systemRoot(env), "System32", "taskkill.exe"), ["/PID", String(child.pid), "/T", "/F"],
-    { windowsHide: true, stdio: "ignore", timeout: 10_000 });
-  if (r.error) {
-    try { child.kill(); } catch { /* already exited */ }
-  }
-}
-
 // Spawn a long-running child — the unattended driver's `claude -p` session — as the leader of its
 // own process group and stream its output line by line. On Windows, which has no process groups, it
 // is spawned attached instead: a detached child gets no console, so every console program it starts
@@ -200,7 +178,8 @@ function killTree(child, env = process.env) {
 // binary never started, because a process that ran always exits with one or the other.
 function spawnStreaming(cmd, args, { cwd, env, onStdoutLine, onStderrLine } = {}) {
   const spec = spawnSpec(cmd, args, { env: env ?? process.env });
-  const child = spawn(spec.file, spec.args, { cwd, env, stdio: ["ignore", "pipe", "pipe"], detached: !WINDOWS, windowsHide: true, ...spec.options });
+  const child = spawn(spec.file, spec.args, { cwd, env, stdio: ["ignore", "pipe", "pipe"], detached: !isWindows(), windowsHide: true, ...spec.options });
+  if (child.pid) targets.set(child, treeTarget(child, { viaMsysSh: false }));
   const flushes = [lineReader(child.stdout, onStdoutLine), lineReader(child.stderr, onStderrLine)];
   const done = new Promise((resolve) => {
     let settled = false;

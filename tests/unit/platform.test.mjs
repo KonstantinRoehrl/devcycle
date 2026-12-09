@@ -2,14 +2,14 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, writeFileSync } from "node:fs";
 import { delimiter, join } from "node:path";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import platform from "../../workflows/lib/platform.js";
 import agentCli from "../../workflows/lib/agent-cli.js";
 import { makeFakeBin } from "./helpers.mjs";
 
 const {
-  resolveCommand, spawnSpec, quoteCmdShimArg, projectSlug, toPosixPath, repoPath, isWindows, processStartTime, startTimeMatches, holderAlive, gitRootFromExecPath, msysTool,
+  resolveCommand, spawnSpec, quoteCmdShimArg, projectSlug, toPosixPath, repoPath, isWindows, shCommand, parseMsysPs, treeTarget, signalTree, treeAlive, killChildTree, processStartTime, startTimeMatches, holderAlive, gitRootFromExecPath, msysTool,
   FAKE_BIN_MARKER, GUARDED_TOOLS,
 } = platform;
 const WINDOWS = process.platform === "win32";
@@ -178,4 +178,161 @@ test("holderAlive: this process with its own start is alive; with another start 
   const own = processStartTime(process.pid);
   assert.equal(holderAlive(process.pid, own), true);
   assert.equal(holderAlive(process.pid, "Mon Jan  1 00:00:00 2001"), false);
+});
+
+const MSYS_HEADER = "      PID    PPID    PGID     WINPID   TTY         UID    STIME COMMAND\n";
+const msysRow = (pid, ppid, pgid, winpid, command = "/usr/bin/sh") =>
+  `${String(pid).padStart(9)} ${String(ppid).padStart(7)} ${String(pgid).padStart(7)} ${String(winpid).padStart(10)}  ?         197615 16:12:32 ${command}`;
+
+// Stands in for every OS call the tree functions make, and records each one.
+function fakeOs({ rows = [], psFails = false, kill = {}, msysKill = 0, taskkill = 0 } = {}) {
+  const calls = [];
+  const spawnSync = (file, args) => {
+    calls.push([file, ...args]);
+    if (file === "PS") return psFails ? { status: 1, stdout: "", stderr: "ps: broken\n" } : { status: 0, stdout: MSYS_HEADER + rows.join("\n") + "\n", stderr: "" };
+    if (file === "KILL") return { status: msysKill, stdout: "", stderr: msysKill ? "kill: No such process\n" : "" };
+    if (/taskkill\.exe$/i.test(file)) return { status: taskkill, stdout: "", stderr: "" };
+    throw new Error(`unexpected spawn of ${file}`);
+  };
+  const killFn = (pid, sig) => {
+    calls.push(["kill", pid, sig]);
+    if (kill[pid]) throw Object.assign(new Error(kill[pid]), { code: kill[pid] });
+    return true;
+  };
+  const opts = (platform) => ({ platform, env: { SystemRoot: "C:\\Windows" }, spawnSync, kill: killFn, tool: (name) => name.toUpperCase(), waitMs: 100 });
+  return { calls, opts };
+}
+const fakeChild = (pid, { reaped = false } = {}) => {
+  const killed = [];
+  return { pid, exitCode: reaped ? 0 : null, signalCode: null, killed, kill: (sig) => killed.push(sig) };
+};
+
+test("parseMsysPs reads Git for Windows' ps -l, including a status flag, a date STIME and a command with spaces", () => {
+  const text = MSYS_HEADER + [
+    "     5327       1    5266      28052  ?         197615 15:15:00 /usr/bin/bash",
+    "     5329    5327    5266      21028  ?         197615 15:15:00 /c/Program Files/nodejs/node",
+    "I    6001    6000    6000      30000  pty0      197615   Dec 08 /usr/bin/bash",
+  ].join("\n") + "\n";
+  assert.deepEqual(parseMsysPs(text), [
+    { pid: 5327, ppid: 1, pgid: 5266, winpid: 28052, tty: "?", command: "/usr/bin/bash" },
+    { pid: 5329, ppid: 5327, pgid: 5266, winpid: 21028, tty: "?", command: "/c/Program Files/nodejs/node" },
+    { pid: 6001, ppid: 6000, pgid: 6000, winpid: 30000, tty: "pty0", command: "/usr/bin/bash" },
+  ]);
+});
+
+test("treeTarget: a POSIX group, a native Windows tree, or the MSYS group of an sh found by its Windows pid", () => {
+  const os = fakeOs({ rows: [msysRow(700, 1, 700, 4242), msysRow(701, 700, 700, 4300, "/c/node")] });
+  assert.deepEqual(treeTarget(fakeChild(4242), { viaMsysSh: true }, os.opts("linux")), { kind: "posix", pid: 4242, pgid: 4242 });
+  assert.deepEqual(treeTarget(fakeChild(4242), { viaMsysSh: false }, os.opts("win32")), { kind: "native", pid: 4242, pgid: 4242 });
+  assert.deepEqual(treeTarget(fakeChild(4242), { viaMsysSh: true }, os.opts("win32")), { kind: "msys", pid: 4242, pgid: 700 });
+});
+
+test("treeTarget: an sh already gone has an unknown group; a failed or silent listing throws", () => {
+  const gone = fakeOs({ kill: { 4242: "ESRCH" } });
+  assert.deepEqual(treeTarget(fakeChild(4242), { viaMsysSh: true }, gone.opts("win32")), { kind: "msys", pid: 4242, pgid: null });
+  assert.throws(() => treeTarget(fakeChild(4242), { viaMsysSh: true }, fakeOs({ psFails: true }).opts("win32")), /cannot list processes with PS -l: ps: broken/);
+  assert.throws(() => treeTarget(fakeChild(4242), { viaMsysSh: true }, fakeOs().opts("win32")), /cannot find the MSYS process group of sh \(Windows pid 4242\)/);
+});
+
+test("signalTree on POSIX signals the group: delivered, gone on ESRCH, and any other error thrown", () => {
+  const target = { kind: "posix", pid: 42, pgid: 42 };
+  const ok = fakeOs();
+  assert.equal(signalTree(target, "SIGTERM", ok.opts("linux")), "delivered");
+  assert.deepEqual(ok.calls, [["kill", -42, "SIGTERM"]]);
+  assert.equal(signalTree(target, "SIGKILL", fakeOs({ kill: { [-42]: "ESRCH" } }).opts("linux")), "gone");
+  assert.throws(() => signalTree(target, "SIGKILL", fakeOs({ kill: { [-42]: "EPERM" } }).opts("linux")), /EPERM/);
+});
+
+test("signalTree on a native Windows tree runs taskkill /T /F: exit 0 delivered, 128 gone, anything else thrown", () => {
+  const target = { kind: "native", pid: 4242, pgid: 4242 };
+  const ok = fakeOs();
+  assert.equal(signalTree(target, "SIGTERM", ok.opts("win32")), "delivered");
+  assert.match(ok.calls[0][0], /System32[\\/]taskkill\.exe$/i);
+  assert.deepEqual(ok.calls[0].slice(1), ["/PID", "4242", "/T", "/F"]);
+  assert.equal(signalTree(target, "SIGKILL", fakeOs({ taskkill: 128 }).opts("win32")), "gone");
+  assert.throws(() => signalTree(target, "SIGKILL", fakeOs({ taskkill: 1 }).opts("win32")), /taskkill \/PID 4242 \/T \/F exited 1/);
+});
+
+test("signalTree on an MSYS group runs Git for Windows' kill, and calls a failure gone only when no member is left", () => {
+  const target = { kind: "msys", pid: 4242, pgid: 700 };
+  const ok = fakeOs();
+  assert.equal(signalTree(target, "SIGTERM", ok.opts("win32")), "delivered");
+  assert.deepEqual(ok.calls, [["KILL", "-TERM", "--", "-700"]]);
+  assert.equal(signalTree(target, "SIGKILL", fakeOs({ msysKill: 1 }).opts("win32")), "gone");
+  assert.throws(() => signalTree(target, "SIGKILL", fakeOs({ msysKill: 1, rows: [msysRow(701, 1, 700, 4300)] }).opts("win32")), /KILL -KILL -- -700 failed/);
+  assert.throws(() => signalTree(target, "SIGKILL", fakeOs({ msysKill: 1, psFails: true }).opts("win32")), /KILL -KILL -- -700 failed/);
+  assert.throws(() => signalTree({ kind: "msys", pid: 4242, pgid: null }, "SIGKILL", fakeOs().opts("win32")), /MSYS process group of Windows pid 4242 is unknown/);
+});
+
+test("treeAlive answers yes, no, or cannot tell, and never reads an unreadable tree as gone", () => {
+  const posix = { kind: "posix", pid: 42, pgid: 42 };
+  assert.equal(treeAlive(posix, fakeOs().opts("linux")), true);
+  assert.equal(treeAlive(posix, fakeOs({ kill: { [-42]: "ESRCH" } }).opts("linux")), false);
+  assert.equal(treeAlive(posix, fakeOs({ kill: { [-42]: "EPERM" } }).opts("linux")), true);
+  assert.equal(treeAlive(posix, fakeOs({ kill: { [-42]: "EINVAL" } }).opts("linux")), null);
+  assert.equal(treeAlive({ kind: "native", pid: 4242, pgid: 4242 }, fakeOs({ kill: { 4242: "ESRCH" } }).opts("win32")), false);
+  const msys = { kind: "msys", pid: 4242, pgid: 700 };
+  assert.equal(treeAlive(msys, fakeOs({ rows: [msysRow(701, 1, 700, 4300)] }).opts("win32")), true);
+  assert.equal(treeAlive(msys, fakeOs({ rows: [msysRow(800, 1, 800, 4400)] }).opts("win32")), false);
+  assert.equal(treeAlive(msys, fakeOs({ psFails: true }).opts("win32")), null);
+  assert.equal(treeAlive({ kind: "msys", pid: 4242, pgid: null }, fakeOs().opts("win32")), null);
+});
+
+test("killChildTree keeps the evidence rule: off POSIX a reaped child's ids are never signalled", () => {
+  const posix = fakeOs();
+  killChildTree(fakeChild(42, { reaped: true }), { kind: "posix", pid: 42, pgid: 42 }, posix.opts("linux"));
+  assert.deepEqual(posix.calls, [["kill", -42, "SIGKILL"]], "a POSIX group still holding the pipes is still swept after the reap");
+  for (const target of [{ kind: "msys", pid: 4242, pgid: 700 }, { kind: "native", pid: 4242, pgid: 4242 }]) {
+    const os = fakeOs();
+    const child = fakeChild(4242, { reaped: true });
+    killChildTree(child, target, os.opts("win32"));
+    assert.deepEqual([os.calls, child.killed], [[], []], `a reaped ${target.kind} child must not be signalled`);
+  }
+  const msys = fakeOs();
+  killChildTree(fakeChild(4242), { kind: "msys", pid: 4242, pgid: 700 }, msys.opts("win32"));
+  assert.deepEqual(msys.calls, [["KILL", "-KILL", "--", "-700"]]);
+  const failing = fakeOs({ taskkill: 1 });
+  const child = fakeChild(4242);
+  killChildTree(child, { kind: "native", pid: 4242, pgid: 4242 }, failing.opts("win32"));
+  assert.deepEqual(child.killed, ["SIGKILL"], "an undelivered tree kill falls back to the unreaped child itself");
+});
+
+test("shCommand runs a script through the layer's sh and keeps its exit status", () => {
+  const { file, args } = shCommand("exit 7");
+  if (WINDOWS) {
+    assert.match(file, /[\\/]usr[\\/]bin[\\/]sh\.exe$/i);
+    assert.deepEqual(args, ["-c", "exit 7\nexit $?"]);
+  } else {
+    assert.deepEqual({ file, args }, { file: "sh", args: ["-c", "exit 7"] });
+  }
+  assert.equal(spawnSync(file, args, { windowsHide: true }).status, 7);
+});
+
+const PRINT_BACKGROUND_PID = "{ cat /proc/$!/winpid 2>/dev/null || echo $!; }"; // a Windows pid under MSYS, a POSIX pid elsewhere
+const gone = (pid) => { try { process.kill(pid, 0); return false; } catch (e) { return e.code === "ESRCH"; } };
+async function until(check, ms) {
+  for (const end = Date.now() + ms; Date.now() < end; await new Promise((r) => setTimeout(r, 50))) if (check()) return true;
+  return check();
+}
+
+test("an sh started through shCommand is one tree: signalTree ends it with its grandchild, and treeAlive then says so", async () => {
+  const node = process.execPath.replaceAll("\\", "/");
+  const { file, args } = shCommand(`"${node}" -e "setInterval(() => {}, 1000)" & ${PRINT_BACKGROUND_PID}; wait`);
+  const child = spawn(file, args, { stdio: ["ignore", "pipe", "ignore"], detached: !WINDOWS, windowsHide: true });
+  const grandchild = await new Promise((resolve) => {
+    let out = "";
+    child.stdout.on("data", (d) => { out += d; if (out.includes("\n")) resolve(Number(out.trim())); });
+  });
+  try {
+    const target = treeTarget(child, { viaMsysSh: true });
+    assert.equal(target.kind, WINDOWS ? "msys" : "posix");
+    assert.equal(treeAlive(target), true);
+    assert.equal(signalTree(target, "SIGKILL"), "delivered");
+    assert.equal(await until(() => gone(grandchild), 3000), true, "the grandchild must die with its group");
+    assert.equal(await until(() => treeAlive(target) === false, 3000), true, "treeAlive must see the group gone");
+    assert.equal(signalTree(target, "SIGKILL"), "gone");
+  } finally {
+    try { process.kill(grandchild, "SIGKILL"); } catch { /* already gone */ }
+    try { child.kill("SIGKILL"); } catch { /* already gone */ }
+  }
 });

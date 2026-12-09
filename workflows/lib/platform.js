@@ -2,7 +2,8 @@
 //
 // What a command name means, how a child is started, and which tools a test may never start for real
 // differ between Windows and POSIX, as do when a process started, whether a lock's holder still runs, the
-// machine's identity, and where Git for Windows keeps `sh`, `ps` and `kill`. They are answered here,
+// machine's identity, where Git for Windows keeps `sh`, `ps` and `kill`, and how a child's whole process
+// tree is found, signalled and checked for survivors. They are answered here,
 // once, so the rest of the plugin asks this module instead of checking `process.platform` itself or
 // spawning a bare `claude`/`gh`/`codex`.
 //
@@ -274,8 +275,142 @@ function msysTool(name, { platform = process.platform, env = process.env, execPa
   return found;
 }
 
+// How long treeTarget waits for an sh it just started to appear in MSYS's process list.
+const MSYS_GROUP_WAIT_MS = 3000;
+// One `ps -l` row: an optional status flag, PID PPID PGID WINPID TTY UID, STIME as a time or a date, COMMAND.
+const MSYS_PS_ROW = /^\s*(?:[A-Z]\s+)?(\d+)\s+(\d+)\s+(\d+)\s+(\d+)\s+(\S+)\s+\d+\s+(?:\d\d:\d\d:\d\d|[A-Z][a-z]{2}\s+\d{1,2})\s+(.*?)\s*$/;
+// taskkill's exit code for "no such process". Its message is localized, so only the code is read.
+const TASKKILL_NOT_FOUND = 128;
+
+const sleepSync = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+
+// The OS calls the tree functions make, each replaceable so a test runs both branches on any OS.
+function processOpts({ platform = process.platform, env = process.env, spawnSync: run = spawnSync,
+  kill = (pid, sig) => process.kill(pid, sig), tool, waitMs = MSYS_GROUP_WAIT_MS } = {}) {
+  return { platform, env, spawnSync: run, kill, waitMs, tool: tool ?? ((name) => msysTool(name, { platform, env })) };
+}
+
+// On Windows the script is followed by `exit $?`, so the shell never execs its last command: an exec
+// moves the shell's MSYS row to the new process's Windows pid, and treeTarget finds the group by the
+// shell's own Windows pid.
+function shCommand(script, opts = {}) {
+  return { file: msysTool("sh", opts), args: ["-c", isWindows(opts) ? `${script}\nexit $?` : script] };
+}
+
+function parseMsysPs(text) {
+  return text.split("\n").flatMap((line) => {
+    const m = MSYS_PS_ROW.exec(line);
+    return m ? [{ pid: Number(m[1]), ppid: Number(m[2]), pgid: Number(m[3]), winpid: Number(m[4]), tty: m[5], command: m[6] }] : [];
+  });
+}
+
+function msysRows(o) {
+  const ps = o.tool("ps");
+  const r = o.spawnSync(ps, ["-l"], { encoding: "utf8", windowsHide: true, timeout: 10_000 });
+  if (r.error || r.status !== 0) throw new Error(`cannot list processes with ${ps} -l: ${r.error?.message ?? (r.stderr || `exit ${r.status}`).trim()}`);
+  return parseMsysPs(r.stdout);
+}
+
+// Signal 0: true when the pid answers (EPERM is someone else's live process), false on ESRCH, else cannot tell.
+function pidAnswer(o, pid) {
+  try {
+    o.kill(pid, 0);
+    return true;
+  } catch (e) {
+    if (e.code === "ESRCH") return false;
+    return e.code === "EPERM" ? true : null;
+  }
+}
+
+function treeTarget(child, { viaMsysSh = false } = {}, opts) {
+  const o = processOpts(opts);
+  if (o.platform !== "win32") return { kind: "posix", pid: child.pid, pgid: child.pid };
+  if (!viaMsysSh) return { kind: "native", pid: child.pid, pgid: child.pid };
+  // An sh started from a non-MSYS parent leads its own MSYS group, and its descendants join it.
+  for (const deadline = Date.now() + o.waitMs; ; sleepSync(50)) {
+    const row = msysRows(o).find((r) => r.winpid === child.pid);
+    if (row) return { kind: "msys", pid: child.pid, pgid: row.pgid };
+    if (pidAnswer(o, child.pid) === false) return { kind: "msys", pid: child.pid, pgid: null };
+    if (Date.now() >= deadline) {
+      throw new Error(`cannot find the MSYS process group of sh (Windows pid ${child.pid}) after ${o.waitMs} ms, so the processes it starts could not be stopped: check that ${o.tool("ps")} -l lists it`);
+    }
+  }
+}
+
+function signalTree(target, signal, opts) {
+  const o = processOpts(opts);
+  if (target.kind === "posix") {
+    try {
+      o.kill(-target.pgid, signal);
+      return "delivered";
+    } catch (e) {
+      if (e.code === "ESRCH") return "gone";
+      throw e;
+    }
+  }
+  if (target.kind === "native") {
+    // A native tree has no group to signal: taskkill /T follows parent pids, and /F is the only stop it has.
+    const r = o.spawnSync(path.win32.join(systemRoot(o.env), "System32", "taskkill.exe"), ["/PID", String(target.pid), "/T", "/F"],
+      { windowsHide: true, stdio: "ignore", timeout: 10_000 });
+    if (r.error) throw r.error;
+    if (r.status === 0) return "delivered";
+    if (r.status === TASKKILL_NOT_FOUND) return "gone";
+    throw new Error(`taskkill /PID ${target.pid} /T /F exited ${r.status}: end that process tree yourself, from Task Manager or an administrator's taskkill`);
+  }
+  if (target.pgid === null) throw new Error(`the MSYS process group of Windows pid ${target.pid} is unknown, so its processes cannot be signalled`);
+  const kill = o.tool("kill");
+  const name = String(signal).replace(/^SIG/, "");
+  const r = o.spawnSync(kill, [`-${name}`, "--", `-${target.pgid}`], { encoding: "utf8", windowsHide: true, timeout: 10_000 });
+  if (!r.error && r.status === 0) return "delivered";
+  if (treeAlive(target, opts) === false) return "gone";
+  throw new Error(`${kill} -${name} -- -${target.pgid} failed: ${r.error?.message ?? (r.stderr || `exit ${r.status}`).trim()}; run that kill yourself from Git Bash`);
+}
+
+function treeAlive(target, opts) {
+  const o = processOpts(opts);
+  if (target.kind === "posix") return pidAnswer(o, -target.pgid);
+  if (target.kind === "native") return pidAnswer(o, target.pid);
+  if (target.pgid === null) return null;
+  try {
+    return msysRows(o).some((r) => r.pgid === target.pgid);
+  } catch {
+    return null;
+  }
+}
+
+// End a child's whole tree (audit H5: a grandchild that inherited the stdio pipes — `sh -c "sleep 4;
+// echo done"`, a backgrounded server in a verify command — survived a kill of the direct child).
+//
+// A group id names a group, not this child, and once the leader has been reaped that number is only
+// still this run's while the group still has a member: POSIX will not recycle a pid that is an existing
+// group's pgid, but the moment the group empties the kernel may hand the pid to a stranger who leads a
+// group of their own. Asking the kernel does not separate the two — `kill(-pid, 0)` answers "some group
+// has this pgid", which the stranger answers as well as we do — so the evidence has to come from the
+// caller: call this only while the child is unreaped (timeout, overflow, the signal sweep), or while
+// something is still demonstrably holding the group open (see agent-cli's settle()). The POSIX branch
+// keeps sweeping a reaped leader's group only because the kernel never recycles a live group's pgid;
+// MSYS does not promise that (Cygwin's `create_cygwin_pid`, in msys2-runtime's process-info source,
+// skips only pids that a live process holds), and Windows reuses pids too, so off POSIX only an
+// unreaped child is evidence. The fallback to the direct child covers a tree signal that was not
+// delivered, and stays on the unreaped side of the same rule.
+function killChildTree(child, target, opts) {
+  if (!child.pid) return;
+  const t = target ?? treeTarget(child, { viaMsysSh: false }, opts);
+  const unreaped = child.exitCode === null && child.signalCode === null;
+  if (t.kind !== "posix" && !unreaped) return;
+  let outcome;
+  try {
+    outcome = signalTree(t, "SIGKILL", opts);
+  } catch {
+    outcome = "failed";
+  }
+  if (outcome !== "delivered" && unreaped) {
+    try { child.kill("SIGKILL"); } catch { /* already exited */ }
+  }
+}
+
 module.exports = {
   resolveCommand, spawnSpec, quoteCmdShimArg, systemRoot, projectSlug, toPosixPath, repoPath,
-  isWindows, processStartTime, lstartFromTicks, startTimeMatches, holderAlive, readMachineId, readBootId, gitRootFromExecPath, msysTool,
+  isWindows, shCommand, parseMsysPs, treeTarget, signalTree, treeAlive, killChildTree, processStartTime, lstartFromTicks, startTimeMatches, holderAlive, readMachineId, readBootId, gitRootFromExecPath, msysTool,
   FAKE_BIN_MARKER, GUARDED_TOOLS,
 };

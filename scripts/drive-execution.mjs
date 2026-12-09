@@ -64,7 +64,7 @@ const WATCHDOG_GRACE_MS = Number(process.env.DEVCYCLE_DRIVE_WATCHDOG_GRACE_MS) |
 const DEAD_STATES = new Set(["ended-without-output", "quiet"]);
 const DEFAULT_BACKOFF_MS = 5 * 60_000;
 export const SIGNAL_GRACE_MS = 10_000;
-const { isWindows, repoPath } = platformLayer;
+const { isWindows, repoPath, signalTree, treeTarget } = platformLayer;
 // Windows has no signal a --stop can send (process.kill there is TerminateProcess, which would leave the
 // session running), so the driver reads the stop request itself this often, in a session and a wait alike.
 const STOP_POLL_MS = 1000;
@@ -835,11 +835,13 @@ function trapSignals(ctx) {
       return;
     }
     if (!handle) return;
+    let outcome;
     try {
-      process.kill(-handle.child.pid, sig);
+      outcome = signalTree(treeTarget(handle.child, { viaMsysSh: false }), sig);
     } catch {
-      stopSession(handle);
+      outcome = "failed";
     }
+    if (outcome !== "delivered") stopSession(handle);
     setTimeout(() => {
       if (ctx.session === handle) stopSession(handle);
     }, SIGNAL_GRACE_MS).unref();

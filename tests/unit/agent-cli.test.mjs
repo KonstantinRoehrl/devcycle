@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import { spawn } from "node:child_process";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import agentCli from "../../workflows/lib/agent-cli.js";
+import platform from "../../workflows/lib/platform.js";
 import { makeFakeBin } from "./helpers.mjs";
 
 const { run, claudeStructured, makeLogger, killGroup, spawnStreaming } = agentCli;
@@ -63,7 +64,7 @@ test("run surfaces a missing binary as spawnError instead of rejecting", async (
   assert.equal(res.code, null);
 });
 
-test("run kills a child that outlives timeoutMs and reports timedOut", { skip: process.platform === "win32" && "Windows: outside the driver path (#419)" }, async () => {
+test("run kills a child that outlives timeoutMs and reports timedOut", async () => {
   const bin = makeFakeBin("sleeper", `Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 5000);`);
   const res = await run(join(bin, "sleeper"), [], { timeoutMs: 100 });
   assert.equal(res.timedOut, true);
@@ -89,7 +90,7 @@ test("run() completes normally under the cap with no overflow flag", async () =>
   assert.equal(res.stdout, "hello");
 });
 
-test("claudeStructured pins --tools with the equals form and plumbs cwd, model and permission mode", { skip: process.platform === "win32" && "Windows: outside the driver path (#419)" }, async () => {
+test("claudeStructured pins --tools with the equals form and plumbs cwd, model and permission mode", async () => {
   const argvLog = join(makeTempDir("devcycle-agent-cli-"), "argv.json");
   const bin = makeFakeBin(
     "claude",
@@ -124,7 +125,7 @@ process.stdout.write(JSON.stringify({ is_error: false, structured_output: { ok: 
   assert.equal(realpathSync(seen.cwd), realpathSync(cwd), "the subagent runs in the cwd it was given");
 });
 
-test("claudeStructured makes exactly `attempts` calls and labels the failure with the caller's vocabulary", { skip: process.platform === "win32" && "Windows: outside the driver path (#419)" }, async () => {
+test("claudeStructured makes exactly `attempts` calls and labels the failure with the caller's vocabulary", async () => {
   const tries = join(makeTempDir("devcycle-agent-cli-tries-"), "tries.log");
   const bin = makeFakeBin(
     "claude",
@@ -162,7 +163,7 @@ test("claudeStructured reports an unreachable CLI with the shared not-runnable m
   assert.match(res.error, /^claude CLI not runnable: .*ENOENT/);
 });
 
-test("claudeStructured reports an agent that outlives its timeout in the caller's vocabulary", { skip: process.platform === "win32" && "Windows: outside the driver path (#419)" }, async () => {
+test("claudeStructured reports an agent that outlives its timeout in the caller's vocabulary", async () => {
   const bin = await makeStalledClaude();
   const res = await withPath(isolatedPath([bin]), () =>
     withShortAgentTimeout(50, () =>
@@ -186,7 +187,7 @@ test("claudeStructured reports an agent that outlives its timeout in the caller'
 // margin is deliberately ~30x that baseline rather than a snug one: a loaded
 // runner that misses the window makes a correct retry loop fail the count. The
 // cost of that headroom is ~3s of suite time, two attempts of 1500ms each.
-test("claudeStructured retries a timed-out agent and reports the timeout after the last attempt", { skip: process.platform === "win32" && "Windows: outside the driver path (#419)" }, async () => {
+test("claudeStructured retries a timed-out agent and reports the timeout after the last attempt", async () => {
   const tries = join(makeTempDir("devcycle-agent-cli-timeout-tries-"), "tries.log");
   const bin = await makeStalledClaude(`require("node:fs").appendFileSync(${JSON.stringify(tries)}, "x");`);
   const res = await withPath(isolatedPath([bin]), () =>
@@ -205,7 +206,7 @@ test("claudeStructured retries a timed-out agent and reports the timeout after t
   assert.equal(readFileSync(tries, "utf8").length, 2, "a timeout is retried, and only the last attempt returns the error");
 });
 
-test("claudeStructured surfaces total_cost_usd from the envelope as cost", { skip: process.platform === "win32" && "Windows: outside the driver path (#419)" }, async () => {
+test("claudeStructured surfaces total_cost_usd from the envelope as cost", async () => {
   const bin = makeFakeBin(
     "claude",
     `process.stdout.write(JSON.stringify({ is_error: false, structured_output: { ok: true }, total_cost_usd: 0.0123 }));`
@@ -290,17 +291,21 @@ setTimeout(() => {}, 4000);
 // shape of a verify command that starts a server — hands its inherited pipes to a grandchild that
 // outlives it. This is the path H5's own symptom runs on, and the one the timeout tests never touch:
 // there the group dies, so `close` fires at once and the drain window never matters.
-const BACKGROUNDS_A_GRANDCHILD = "sleep 10 & echo $!; exit 0";
+// The pid it prints is the one the tests process.kill: a Windows pid under MSYS, where /proc/$!/winpid maps it.
+const BACKGROUNDS_A_GRANDCHILD = "sleep 10 & { cat /proc/$!/winpid 2>/dev/null || echo $!; }; exit 0";
 
 // Branch review round 1: settling resolved the promise but never released the child, so the
 // surviving grandchild kept the PARENT's event loop alive on the still-ref'd pipe handles — the
 // engine wrote its report and then hung until the grandchild died. Asserting that the promise
 // settled passes against that bug; only the parent's own exit discriminates it.
-test("the parent process exits promptly once run() settles, even with a grandchild still holding the pipes", { skip: process.platform === "win32" && "Windows: outside the driver path (#419)" }, async () => {
-  const agentCliPath = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "workflows", "lib", "agent-cli.js");
+test("the parent process exits promptly once run() settles, even with a grandchild still holding the pipes", async () => {
+  const libDir = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "workflows", "lib");
+  const agentCliPath = join(libDir, "agent-cli.js");
+  const platformPath = join(libDir, "platform.js");
   const runner = `
 const { run } = require(${JSON.stringify(agentCliPath)});
-run("/bin/sh", ["-c", ${JSON.stringify(BACKGROUNDS_A_GRANDCHILD)}]).then((res) => {
+const sh = require(${JSON.stringify(platformPath)}).shCommand(${JSON.stringify(BACKGROUNDS_A_GRANDCHILD)});
+run(sh.file, sh.args, { viaMsysSh: true }).then((res) => {
   process.stdout.write("SETTLED " + res.stdout.trim() + "\\n");
 });
 `;
@@ -325,8 +330,9 @@ run("/bin/sh", ["-c", ${JSON.stringify(BACKGROUNDS_A_GRANDCHILD)}]).then((res) =
   assert.ok(exited, `the parent was still running ${elapsed}ms after run() settled: settling must release the child instead of leaving a grandchild holding the parent's event loop open`);
 });
 
-test("run() leaves nothing alive in the child's group once it has settled, and still returns the buffered output", { skip: process.platform === "win32" && "Windows: outside the driver path (#419)" }, async () => {
-  const res = await run("/bin/sh", ["-c", BACKGROUNDS_A_GRANDCHILD]);
+test("run() leaves nothing alive in the child's group once it has settled, and still returns the buffered output", { skip: process.platform === "win32" && "POSIX only: a group is swept after its leader exits only where the kernel never reuses a live group's pgid, which MSYS does not promise" }, async () => {
+  const sh = platform.shCommand(BACKGROUNDS_A_GRANDCHILD);
+  const res = await run(sh.file, sh.args, { viaMsysSh: true });
   const pid = Number(res.stdout.trim());
   try {
     assert.equal(res.code, 0);
@@ -410,10 +416,11 @@ test("run() does not escalate to a group SIGKILL when a cleanly exited child's p
   );
 });
 
-test("run() still kills the group at settle while a grandchild is holding it open", { skip: process.platform === "win32" && "Windows: outside the driver path (#419)" }, async () => {
+test("run() still kills the group at settle while a grandchild is holding it open", { skip: process.platform === "win32" && "POSIX only: a group is swept after its leader exits only where the kernel never reuses a live group's pgid, which MSYS does not promise" }, async () => {
   let res;
   const calls = await recordKills(async () => {
-    res = await run("/bin/sh", ["-c", BACKGROUNDS_A_GRANDCHILD]);
+    const sh = platform.shCommand(BACKGROUNDS_A_GRANDCHILD);
+    res = await run(sh.file, sh.args, { viaMsysSh: true });
   });
   const pid = Number(res.stdout.trim());
   try {
@@ -430,9 +437,10 @@ test("run() still kills the group at settle while a grandchild is holding it ope
 // The timeout timer used to be cleared only inside settle, so a child that exited on its own but
 // whose `close` was delayed into the drain window had the timeout fire mid-drain and flip the
 // resolved value to timedOut: true — a timeout reported for a child that exited cleanly.
-test("a child that exits cleanly is never reported as timedOut when its timeout falls inside the drain window", { skip: process.platform === "win32" && "Windows: outside the driver path (#419)" }, async () => {
+test("a child that exits cleanly is never reported as timedOut when its timeout falls inside the drain window", async () => {
   const timeoutMs = agentCli.DRAIN_GRACE_MS - 300;
-  const res = await run("/bin/sh", ["-c", BACKGROUNDS_A_GRANDCHILD], { timeoutMs });
+  const sh = platform.shCommand(BACKGROUNDS_A_GRANDCHILD);
+  const res = await run(sh.file, sh.args, { timeoutMs, viaMsysSh: true });
   const pid = Number(res.stdout.trim());
   try {
     assert.equal(res.timedOut, false, "the child exited on its own well inside the timeout; only the delayed close ran past it");
@@ -445,7 +453,7 @@ test("a child that exits cleanly is never reported as timedOut when its timeout 
 // A detached child no longer receives the terminal's Ctrl-C, so the parent's own SIGTERM must reach
 // every live group before the parent dies — otherwise a killed panel leaves claude subprocesses
 // orphaned. The runner is a separate node process so the signal can be sent for real.
-test("a parent taking SIGTERM kills every live child group before exiting", { skip: process.platform === "win32" && "Windows: outside the driver path (#419)" }, async () => {
+test("a parent taking SIGTERM kills every live child group before exiting", { skip: process.platform === "win32" && "POSIX only: Windows cannot deliver SIGTERM, so the parent's handler never runs" }, async () => {
   const pidFile = join(makeTempDir("devcycle-agent-cli-signal-"), "child.pid");
   const runner = `
 const { run } = require(${JSON.stringify(join(dirname(fileURLToPath(import.meta.url)), "..", "..", "workflows", "lib", "agent-cli.js"))});
@@ -462,7 +470,7 @@ run(process.execPath, ["-e", 'require("node:fs").writeFileSync(${JSON.stringify(
 // Audit 2026-09-05 L3: a `structured_output: null` envelope came back { ok: true, value: null } and the
 // panel reconciler dereferenced it. Every schema both engines pass is an object schema, so a
 // non-object is a validation failure and takes the retry path.
-test("claudeStructured rejects a null structured_output as a validation failure after the last attempt", { skip: process.platform === "win32" && "Windows: outside the driver path (#419)" }, async () => {
+test("claudeStructured rejects a null structured_output as a validation failure after the last attempt", async () => {
   const tries = join(makeTempDir("devcycle-agent-cli-null-"), "tries.log");
   const bin = makeFakeBin(
     "claude",
@@ -478,7 +486,7 @@ process.stdout.write(JSON.stringify({ is_error: false, structured_output: null }
   assert.equal(readFileSync(tries, "utf8").length, 2, "a non-object output is retried like any validation failure");
 });
 
-test("claudeStructured rejects array and primitive structured_output the same way, and keeps accepting objects", { skip: process.platform === "win32" && "Windows: outside the driver path (#419)" }, async () => {
+test("claudeStructured rejects array and primitive structured_output the same way, and keeps accepting objects", async () => {
   for (const bad of ["[1,2]", '"text"', "42"]) {
     const bin = makeFakeBin("claude", `process.stdout.write(JSON.stringify({ is_error: false, structured_output: ${bad} }));`);
     const res = await withPath(isolatedPath([bin]), () =>
@@ -513,7 +521,7 @@ test("makeLogger tags every line with its engine's name", () => {
 // Its exit code and stderr shape are pinned end to end by the fatal test in
 // tests/unit/mechanical-sweep.test.mjs.
 
-test("claudeStructured marks its claude child as devcycle's own; run() leaves every other child's environment alone", { skip: process.platform === "win32" && "Windows: outside the driver path (#419)" }, async () => {
+test("claudeStructured marks its claude child as devcycle's own; run() leaves every other child's environment alone", async () => {
   const envLog = join(makeTempDir("devcycle-agent-cli-env-"), "env.json");
   const bin = makeFakeBin(
     "claude",
@@ -658,4 +666,18 @@ test("spawnStreaming on Windows starts a .cmd shim, streams its stdout lines and
   const { done } = spawnStreaming(join(dir, "claude"), ["first line", 'second "line"'], { onStdoutLine: (line) => out.push(line.replace(/\r$/, "")) });
   assert.deepEqual(await done, { code: 0, signal: null });
   assert.deepEqual(out, ["first line", 'second "line"']);
+});
+
+test("run() kills the whole group of an sh child on timeout, grandchildren included", async () => {
+  const node = process.execPath.replaceAll("\\", "/");
+  const sh = platform.shCommand(`"${node}" -e "setInterval(() => {}, 1000)" & { cat /proc/$!/winpid 2>/dev/null || echo $!; }; wait`);
+  const res = await run(sh.file, sh.args, { timeoutMs: 1500, viaMsysSh: true });
+  const pid = Number(res.stdout.trim());
+  try {
+    assert.equal(res.timedOut, true);
+    assert.ok(Number.isInteger(pid) && pid > 0, `the grandchild's pid must come back; got ${JSON.stringify(res.stdout)}`);
+    assert.equal(await waitForExit(pid, 3000), true, "the grandchild must die with its group");
+  } finally {
+    try { process.kill(pid, "SIGKILL"); } catch { /* already gone */ }
+  }
 });
