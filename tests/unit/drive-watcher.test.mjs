@@ -6,7 +6,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { processStartTime } from "../../scripts/file-lock.mjs";
-import { WATCHER_FILE, driverTier, liveWatcher, registerWatcher, unregisterWatcher, watcherPath } from "../../scripts/drive-watcher.mjs";
+import { CACHE_LIFETIME_MS, WATCHER_FILE, cacheWindow, driverTier, liveWatcher, registerWatcher, sessionTranscript, unregisterWatcher, watcherPath } from "../../scripts/drive-watcher.mjs";
 
 const deadPid = () => Number(spawnSync(process.execPath, ["-e", "process.stdout.write(String(process.pid))"], { encoding: "utf8" }).stdout);
 function cycle() {
@@ -111,4 +111,62 @@ test("driverTier is null with no live watcher, no transcript for it, or no usage
   const noUsage = cycle();
   registerWatcher({ statePath: noUsage, sessionId: "watch-3" });
   assert.equal(driverTier({ statePath: noUsage, env: transcript("watch-3", [JSON.stringify({ type: "user", message: { content: "hi" } })]) }), null);
+});
+
+const rec = (fields) => JSON.stringify(fields);
+const ONE_HOUR_WRITE = { ephemeral_1h_input_tokens: 900, ephemeral_5m_input_tokens: 0 };
+const FIVE_MINUTE_WRITE = { ephemeral_1h_input_tokens: 0, ephemeral_5m_input_tokens: 900 };
+const NO_WRITE = { ephemeral_1h_input_tokens: 0, ephemeral_5m_input_tokens: 0 };
+const reply = (iso, id, written, extra = {}) => rec({ type: "assistant", ...(iso ? { timestamp: iso } : {}), ...extra,
+  message: { id, role: "assistant", model: "claude-opus-5-5", content: [], usage: { input_tokens: 1, ...(written ? { cache_creation: written } : {}) } } });
+const prompt = (iso) => rec({ type: "user", timestamp: iso, message: { role: "user", content: "go" } });
+const windowOf = (sessionId, lines) => cacheWindow(sessionTranscript(sessionId, transcript(sessionId, lines)));
+
+test("sessionTranscript names the session's main transcript, and null when no project holds it", () => {
+  const env = transcript("watch-7", [prompt("2026-12-09T10:00:00.000Z")]);
+  assert.equal(sessionTranscript("watch-7", env), join(env.CLAUDE_CONFIG_DIR, "projects", "-w", "watch-7.jsonl"));
+  assert.equal(sessionTranscript("watch-8", env), null, "no project holds it");
+  assert.equal(sessionTranscript("../escape", env), null, "not a session id");
+});
+
+test("cacheWindow anchors on the first record of the last response, past late and unstamped records, and takes the lifetime from the latest cache write", () => {
+  const window = windowOf("watch-4", [
+    prompt("2026-12-09T10:00:00.000Z"),
+    reply("2026-12-09T10:00:05.000Z", "msg_1", ONE_HOUR_WRITE),
+    rec({ type: "user", timestamp: "2026-12-09T10:00:06.000Z", message: { role: "user", content: [{ type: "tool_result", tool_use_id: "t1" }] } }),
+    rec({ type: "queue-operation", timestamp: "2026-12-09T10:00:07.000Z" }),
+    rec({ type: "api-request-route" }),
+    reply("2026-12-09T10:00:09.000Z", "msg_2", NO_WRITE),
+    rec({ type: "tools-used" }),
+    reply("2026-12-09T10:00:21.000Z", "msg_2", NO_WRITE),
+    rec({ type: "attachment", timestamp: "2026-12-09T10:00:21.500Z" }),
+    reply("2026-12-09T10:00:30.000Z", "msg_side", ONE_HOUR_WRITE, { isSidechain: true }),
+    rec({ type: "system", timestamp: "2026-12-09T10:00:31.000Z" }),
+  ]);
+  assert.deepEqual(window, { anchorMs: Date.parse("2026-12-09T10:00:09.000Z"), lifetimeMs: CACHE_LIFETIME_MS.oneHour });
+  assert.deepEqual(CACHE_LIFETIME_MS, { oneHour: 3_600_000, fiveMinutes: 300_000 });
+});
+
+test("cacheWindow takes the lifetime the latest write chose, and anchors on a response with no request before it", () => {
+  assert.deepEqual(windowOf("watch-5", [reply("2026-12-09T10:00:05.000Z", "msg_1", FIVE_MINUTE_WRITE)]),
+    { anchorMs: Date.parse("2026-12-09T10:00:05.000Z"), lifetimeMs: CACHE_LIFETIME_MS.fiveMinutes });
+  assert.equal(windowOf("watch-6", [
+    reply("2026-12-09T10:00:05.000Z", "msg_1", FIVE_MINUTE_WRITE), prompt("2026-12-09T10:01:00.000Z"),
+    reply("2026-12-09T10:01:02.000Z", "msg_2", ONE_HOUR_WRITE),
+  ])?.lifetimeMs, CACHE_LIFETIME_MS.oneHour);
+  assert.equal(windowOf("watch-9", [
+    reply("2026-12-09T10:00:05.000Z", "msg_1", ONE_HOUR_WRITE), prompt("2026-12-09T10:01:00.000Z"),
+    reply("2026-12-09T10:01:02.000Z", "msg_2", FIVE_MINUTE_WRITE),
+  ])?.lifetimeMs, CACHE_LIFETIME_MS.fiveMinutes);
+});
+
+test("cacheWindow is null with no cache write, no stamped response, no transcript, or one it cannot read", () => {
+  assert.equal(windowOf("watch-10", [prompt("2026-12-09T10:00:00.000Z"), reply("2026-12-09T10:00:05.000Z", "msg_1", NO_WRITE)]), null, "no write");
+  assert.equal(windowOf("watch-11", [prompt("2026-12-09T10:00:00.000Z"), reply("2026-12-09T10:00:05.000Z", "msg_1")]), null, "no cache split");
+  assert.equal(windowOf("watch-12", [prompt("2026-12-09T10:00:00.000Z")]), null, "no response");
+  assert.equal(windowOf("watch-13", [reply(null, "msg_1", ONE_HOUR_WRITE)]), null, "no timestamp");
+  assert.equal(cacheWindow(null), null);
+  const dir = makeTempDir("drive-watcher-unreadable-");
+  assert.equal(cacheWindow(join(dir, "missing.jsonl")), null, "missing");
+  assert.equal(cacheWindow(dir), null, "a directory, which cannot be read as a file");
 });
