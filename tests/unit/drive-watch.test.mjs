@@ -9,7 +9,7 @@ import { DRIVE_LOCK_REL } from "../../scripts/drive-lock.mjs";
 import { RESULT_REL } from "../../scripts/drive-result.mjs";
 import { WATCHER_FILE } from "../../scripts/drive-watcher.mjs";
 import { processStartTime } from "../../scripts/file-lock.mjs";
-import { createRelay, follow, LOG_TAIL_LINES, reportedLine, statusReport, waitForEnd, WATCH_LEVELS } from "../../scripts/drive-watch.mjs";
+import { createRelay, follow, LOG_TAIL_LINES, progressLine, reportedLine, statusReport, waitForEnd, WATCH_LEVELS } from "../../scripts/drive-watch.mjs";
 import { gitToplevel, repoSlug } from "../../scripts/run-record.mjs";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { makeRepo, writeInto } from "./helpers.mjs";
@@ -509,4 +509,103 @@ test("statusReport carries the run's advisor total and cost when an advisor was 
     if (prior === undefined) delete process.env.DEVCYCLE_RUNS_DIR;
     else process.env.DEVCYCLE_RUNS_DIR = prior;
   }
+});
+
+const HOUR = 3_600_000;
+const NOW = Date.parse("2026-12-09T12:00:00.000Z");
+const iso = (ms) => new Date(ms).toISOString();
+const ONE_HOUR_WRITE = { ephemeral_1h_input_tokens: 900, ephemeral_5m_input_tokens: 0 };
+const FIVE_MINUTE_WRITE = { ephemeral_1h_input_tokens: 0, ephemeral_5m_input_tokens: 900 };
+const NO_WRITE = { ephemeral_1h_input_tokens: 0, ephemeral_5m_input_tokens: 0 };
+const asked = (ms) => ({ type: "user", timestamp: iso(ms), message: { role: "user", content: "go" } });
+const answered = (ms, id, written = ONE_HOUR_WRITE) => ({ type: "assistant", timestamp: iso(ms),
+  message: { id, role: "assistant", model: "claude-opus-5-5", content: [], usage: { input_tokens: 1, cache_creation: written } } });
+// A session whose last request was sent at `sentMs`, its transcript in a throwaway Claude config dir.
+function watchingSession(sessionId, records) {
+  const config = makeTempDir("drive-watch-config-");
+  mkdirSync(join(config, "projects", "-w"), { recursive: true });
+  writeFileSync(join(config, "projects", "-w", `${sessionId}.jsonl`), records.map((r) => JSON.stringify(r)).join("\n") + "\n");
+  return { ...WITHOUT_SESSION, CLAUDE_CONFIG_DIR: config, CLAUDE_CODE_SESSION_ID: sessionId };
+}
+const dueSession = (sessionId, sentMs = NOW - HOUR + 2 * 60_000) => watchingSession(sessionId, [asked(sentMs - 1000), answered(sentMs, "msg_a")]);
+const writeProgressFile = (c, fields) => writeInto(c.root, ".devcycle/drive-progress.json", typeof fields === "string" ? fields : JSON.stringify({ v: 2, ...fields }));
+
+// The wait's first result within `ms`, or "no return"; the run is ended afterwards either way, so no wait outlives its test.
+async function firstReturn(c, opts, ms = 2000) {
+  try {
+    return await Promise.race([waitForEnd({ statePath: c.statePath, pollMs: 20, now: () => NOW, ...opts }), pause(ms).then(() => "no return")]);
+  } finally {
+    writeResult(c.root);
+    releaseLock(c.root);
+  }
+}
+
+test("progressLine names the wave and the committed count, drops the wave once every task is committed, and says running without a plan", () => {
+  assert.equal(progressLine({ currentWave: 2, committed: 3, total: 7 }), "wave 2, 3/7 tasks committed");
+  assert.equal(progressLine({ currentWave: null, committed: 7, total: 7 }), "7/7 tasks committed");
+  assert.equal(progressLine({ currentWave: null, committed: 0, total: 0 }), "running");
+  assert.equal(progressLine(null), "running");
+});
+
+test("waitForEnd returns a keep-alive within one poll once the session's 1-hour cache nears expiry, and releases its registration", async () => {
+  const c = makeCycle();
+  liveLock(c.root);
+  writeProgressFile(c, { state: "running", currentWave: 2, committed: 3, total: 7 });
+  const sent = NOW - HOUR + 2 * 60_000;
+  const kept = await firstReturn(c, { env: dueSession("keep-1", sent) });
+  assert.deepEqual(kept, { keepalive: true, running: true, progress: "wave 2, 3/7 tasks committed", deadline: iso(sent + HOUR) });
+  assert.deepEqual(Object.keys(kept), ["keepalive", "running", "progress", "deadline"]);
+  assert.equal(existsSync(watcherFile(c)), false, "the registration is released on a keep-alive return too");
+
+  const unreadable = makeCycle();
+  liveLock(unreadable.root);
+  writeProgressFile(unreadable, "{not json");
+  assert.equal((await firstReturn(unreadable, { env: dueSession("keep-2") })).progress, "running", "an unreadable progress file");
+});
+
+test("the run's end wins over a due keep-alive", async () => {
+  const c = makeCycle();
+  writeResult(c.root, { code: 0, outcome: "complete" });
+  const ended = await firstReturn(c, { env: dueSession("keep-3") });
+  assert.equal(ended.keepalive, undefined);
+  assert.equal(ended.running, false);
+  assert.equal(ended.outcome, "complete");
+});
+
+test("no keep-alive under a 5-minute cache, an expired or not-yet-due one, a newer turn, no session id or transcript, or a usage-limit wait", async () => {
+  const cases = [
+    ["5-minute cache", watchingSession("keep-5m", [asked(NOW - 4 * 60_000 - 1000), answered(NOW - 4 * 60_000, "msg_a", FIVE_MINUTE_WRITE)])],
+    ["already expired", dueSession("keep-cold", NOW - HOUR - 60_000)],
+    ["not yet due", dueSession("keep-early", NOW - 30 * 60_000)],
+    ["a newer turn moved the deadline", watchingSession("keep-newer", [
+      asked(NOW - HOUR + 60_000), answered(NOW - HOUR + 2 * 60_000, "msg_a"),
+      asked(NOW - 10 * 60_000), answered(NOW - 10 * 60_000 + 2000, "msg_b", NO_WRITE),
+    ])],
+    ["no session id", (({ CLAUDE_CODE_SESSION_ID: _id, ...env }) => env)(dueSession("keep-anon"))],
+    ["no transcript", { ...dueSession("keep-other"), CLAUDE_CODE_SESSION_ID: "keep-missing" }],
+  ];
+  for (const [label, env] of cases) {
+    const c = makeCycle();
+    liveLock(c.root);
+    assert.equal(await firstReturn(c, { env }, 200), "no return", label);
+  }
+  const limited = makeCycle();
+  liveLock(limited.root);
+  writeProgressFile(limited, { state: "waiting", waitKind: "usage-limit", currentWave: 1, committed: 0, total: 2 });
+  assert.equal(await firstReturn(limited, { env: dueSession("keep-limit") }, 200), "no return", "a usage-limit wait");
+  const backoff = makeCycle();
+  liveLock(backoff.root);
+  writeProgressFile(backoff, { state: "waiting", waitKind: "backoff", currentWave: 1, committed: 0, total: 2 });
+  assert.equal((await firstReturn(backoff, { env: dueSession("keep-backoff") })).keepalive, true, "another kind of wait still keeps the cache warm");
+});
+
+test("the driver's --wait forwards a keep-alive as one JSON line and exits 0", () => {
+  const c = makeCycle();
+  liveLock(c.root);
+  const sent = Date.now() - HOUR + 60_000;
+  const env = { ...dueSession("keep-cli", sent), DEVCYCLE_DRIVE_POLL_MS: "20" };
+  const r = spawnSync(process.execPath, [DRIVER, "--wait", "--state", c.statePath], { env, encoding: "utf8", timeout: 5000 });
+  releaseLock(c.root);
+  assert.equal(r.status, 0, r.stderr || "the wait did not return");
+  assert.deepEqual(JSON.parse(r.stdout), { keepalive: true, running: true, progress: "running", deadline: iso(sent + HOUR) });
 });
