@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.40.1 — 2026-12-09
+
+- fix(drive): keep the watching session's cache warm and show advisor use and usage credits
+
 An unattended run now keeps the watching session's prompt cache warm, shows what its advisor did, and no longer waits out a usage limit it can continue through.
 
 **Keep-alive for the watching session (#549, #561).** The session that starts an unattended run waits on `drive-execution.mjs --wait` and takes no turn, so on the 1-hour prompt-cache lifetime the cache expired and the turn that handled the run's end re-read the whole context uncached. `--wait` now returns early with `{"keepalive":true,…}` about 3 minutes before the cache would expire, and the session relays one line and re-arms it. The lifetime is read from the session's own latest cache write, not configured. The run's end always wins over a keep-alive, a read error never fails the wait, and it stays off under a 5-minute lifetime, without a session transcript, and while the driver waits out a usage limit. There is no new knob. The keep-alive firing against a live cache is unverified; no hours-long run has exercised it. A driver started before this update does not write the `waitKind` field, so its usage-limit wait is not suppressed.
