@@ -6,14 +6,14 @@ import { existsSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { parseLedgerLine, RESET_CAP, RESET_OUTCOME } from "../../scripts/task-ledger.mjs";
-import { buildProgress, PRODUCIBLE_ROUTING_LABELS, PROGRESS_REL, removeProgress, ROUTING_FORMS, routingLabel, writeProgress } from "../../scripts/drive-progress.mjs";
+import { buildProgress, PRODUCIBLE_ROUTING_LABELS, PROGRESS_REL, removeProgress, ROUTING_FORMS, routingLabel, WAIT_KIND, writeProgress } from "../../scripts/drive-progress.mjs";
 import { windowFor } from "../../scripts/depth-bands.mjs";
 import { planProgress, taskPosition } from "../../scripts/wave-setup.mjs";
 import { writeInto } from "./helpers.mjs";
 
 const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/;
 const RUN = { state: "running", session: 4, model: "claude-opus-5-5", effort: "high", startedAt: "2026-10-25T08:00:00Z",
-  waitUntil: null, waitWhat: null, stopDetail: null, outcome: null };
+  waitUntil: null, waitWhat: null, waitKind: null, stopDetail: null, outcome: null };
 const { session: _session, model: _model, effort: _effort, ...RUN_HEAD } = RUN;
 const FALLBACK_DRIVER = { model: "claude-opus-5-5", effort: "high", watcher: false };
 const windowOf = (model) => windowFor(model).window;
@@ -376,4 +376,15 @@ test("an approved escalation and a capped one read as their own labels, ahead of
   assert.equal(routingLabel("model claude-sonnet-5-5 (pooled: entry 2/2, clamped from claude-opus-5-5, rung 3, capped: opus not approved)"), "capped opus");
   assert.equal(routingLabel("model escalated:claude-opus-5-5 (auto)"), null);
   assert.equal(routingLabel("model session:claude-opus-5-5 (rung 3)"), "session");
+});
+
+test("buildProgress carries the run's wait kind, and null for a run that names none", () => {
+  const { waitKind: _kind, ...older } = RUN;
+  assert.equal(buildProgress({ run: older, plan: null }).waitKind, null, "a run object without the key");
+  const waiting = buildProgress({ run: { ...RUN, state: "waiting", waitUntil: "2026-10-25T09:00:00Z",
+    waitWhat: "usage limit until its reset (no usage credits reported)", waitKind: WAIT_KIND.usageLimit }, plan: null });
+  assert.equal(waiting.waitKind, "usage-limit");
+  assert.deepEqual(Object.keys(waiting).slice(0, 8), ["v", "state", "startedAt", "updatedAt", "waitUntil", "waitWhat", "waitKind", "stopDetail"]);
+  assert.deepEqual(WAIT_KIND, { usageLimit: "usage-limit", backoff: "backoff" });
+  assert.ok(Object.isFrozen(WAIT_KIND));
 });

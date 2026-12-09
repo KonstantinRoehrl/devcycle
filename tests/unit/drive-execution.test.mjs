@@ -1557,6 +1557,7 @@ test("the driver keeps .devcycle/drive-progress.json on the run: running per ses
     assert.equal(waiting?.state, "waiting", JSON.stringify(waiting));
     assert.equal(waiting.session, null, "a waiting run has no live driven session");
     assert.equal(waiting.waitWhat, "usage limit until its reset (no usage credits reported)");
+    assert.equal(waiting.waitKind, "usage-limit", "a held usage limit is a usage-limit wait");
     assert.equal(waiting.waitUntil, driveLogOf(root).match(/wait: usage limit until its reset \(no usage credits reported\) — resuming at (\S+)/)[1]);
     assert.equal(Date.parse(waiting.waitUntil), t0 + 120_000, "the deadline is the limit's reset plus the driver's one-minute margin");
     assert.deepEqual(waiting.waves[0].tasks, [{ task: "1", step: "implementing", round: 0, rejections: 0 }]);
@@ -1580,7 +1581,7 @@ test("the driver keeps .devcycle/drive-progress.json on the run: running per ses
     const [atSession1, atSession2, ...more] = readFileSync(snaps, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l));
     assert.deepEqual(more, [], "a fake claude ran more than twice");
     const driverRow = { model: MODEL, ...(effort === "default" ? {} : { effort }), watcher: false };
-    const pending = { v: 2, state: "running", driver: driverRow, session: null, waitUntil: null, waitWhat: null, stopDetail: null, outcome: null, total: 2 };
+    const pending = { v: 2, state: "running", driver: driverRow, session: null, waitUntil: null, waitWhat: null, waitKind: null, stopDetail: null, outcome: null, total: 2 };
     const sessionRow = (n) => ({ n, model: MODEL, ...(effort === "default" ? {} : { effort }) });
     const untimed = (p) => ({ ...timeless(p), session: p.session && (({ startedAt: _t, ...rest }) => rest)(p.session) });
     for (const snap of [atSession1, atSession2]) assert.match(snap.session?.startedAt ?? "", PROGRESS_ISO, "a running session's row has its start stamp");

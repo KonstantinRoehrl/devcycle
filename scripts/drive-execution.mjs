@@ -21,7 +21,7 @@ import { contextDepth, OVER_BUDGET, windowFor } from "./depth-bands.mjs";
 import { claudeProjectsDir, resolveReset, SYNTHETIC_MODEL } from "./depth-probe.mjs";
 import { DISPATCH_ENDED, dispatchHealth, recordDeath, sessionSlugDir } from "./dispatch-health.mjs";
 import { acquireDriveLock, DRIVE_LOCK_REL, driveLockUnavailable, driveTokenHash, lockNamesState, readDriveLockHolder, readLiveDriveLock, releaseDriveLock } from "./drive-lock.mjs";
-import { buildProgress, removeProgress, writeProgress } from "./drive-progress.mjs";
+import { buildProgress, removeProgress, WAIT_KIND, writeProgress } from "./drive-progress.mjs";
 import { rowField } from "./drive-row.mjs";
 import { driverTier } from "./drive-watcher.mjs";
 import { holderLiveness, LOG_REL, markResultHandled, noProgressEndsAfter, RESULT_REL, STOP_REQUEST_REL, writeCrashedResult, writeDriveResult } from "./drive-result.mjs";
@@ -747,7 +747,7 @@ function judge({ ctx, opts, s, before, after, stalls, churn, spent, waited, atte
   if (limitHolds(s) && s.limit.resetAt) {
     if (overBudget) return budgetSpent();
     const ms = resetWaitMs(s.limit.resetAt, clockNow());
-    return verdict("budget", null, null, { ...counts, wait: { ms, what: `usage limit until its reset (${holdReason(s.limit)})`, charged: false } });
+    return verdict("budget", null, null, { ...counts, wait: { ms, what: `usage limit until its reset (${holdReason(s.limit)})`, charged: false, kind: WAIT_KIND.usageLimit } });
   }
   if (transient) {
     if (overBudget) return budgetSpent();
@@ -757,7 +757,7 @@ function judge({ ctx, opts, s, before, after, stalls, churn, spent, waited, atte
       return verdict("budget", 6,
         `transient failure (${transient}), attempt ${attempt}: backing off ${ms / 60_000} more min would pass --max-backoff — the next /devcycle:continue restarts the run`,
         { ...counts, reason: "wait-cap" });
-    return verdict("transient", null, null, { ...counts, attempts: attempt, wait: { ms, what: `transient failure (${transient === "usage-limit" ? `usage-limit; ${holdReason(s.limit)}` : transient}), attempt ${attempt}`, charged: true } });
+    return verdict("transient", null, null, { ...counts, attempts: attempt, wait: { ms, what: `transient failure (${transient === "usage-limit" ? `usage-limit; ${holdReason(s.limit)}` : transient}), attempt ${attempt}`, charged: true, kind: transient === "usage-limit" ? WAIT_KIND.usageLimit : WAIT_KIND.backoff } });
   }
   if (s.silent) {
     // Silence with no usage-limit signal may be a limit — or a session that hangs every time, so it
@@ -767,7 +767,7 @@ function judge({ ctx, opts, s, before, after, stalls, churn, spent, waited, atte
     if (overBudget) return budgetSpent();
     if (waited + DEFAULT_BACKOFF_MS > opts.maxBackoffMs)
       return verdict("budget", 6, "a silent session: waiting it out would pass --max-backoff — the next /devcycle:continue restarts the run", { ...counts, reason: "wait-cap" });
-    return verdict("budget", null, null, { ...counts, wait: { ms: DEFAULT_BACKOFF_MS, what: "silent session", charged: true } });
+    return verdict("budget", null, null, { ...counts, wait: { ms: DEFAULT_BACKOFF_MS, what: "silent session", charged: true, kind: WAIT_KIND.backoff } });
   }
   if (s.deadDispatch) {
     if (counts.stalls >= opts.maxStalls) return stalled("; the last was stopped by the watchdog on a dispatch that ended without its output or went quiet");
@@ -993,7 +993,7 @@ function watchdogBeat(ctx, log) {
 // comes from the stream the driver already parses.
 function trackProgress(ctx, beat = () => null) {
   const run = { state: "running", session: 0, model: ctx.ceiling, effort: ctx.effort, startedAt: ctx.startedAt, sessionStartedAt: null,
-    waitUntil: null, waitWhat: null, stopDetail: null, outcome: null };
+    waitUntil: null, waitWhat: null, waitKind: null, stopDetail: null, outcome: null };
   let health = null;
   const readDriver = () => {
     try {
@@ -1031,7 +1031,7 @@ function trackProgress(ctx, beat = () => null) {
     // A stop for the user is `stopped`, with the line the log printed; every other end is `ended`, with
     // the outcome the result file records.
     end: (end, outcome) => {
-      Object.assign(run, { waitUntil: null, waitWhat: null },
+      Object.assign(run, { waitUntil: null, waitWhat: null, waitKind: null },
         end.outcome === "gate-stop" ? { state: "stopped", stopDetail: `${end.reason}: ${end.detail}` } : { state: "ended", outcome });
       write();
     },
@@ -1085,7 +1085,7 @@ async function walk(ctx, opts, log, trap, runState) {
     const before = progressOf(entriesBefore);
     const waveAtStart = inFlightFiles(ctx.planText, entriesBefore).wave;
     const startedAt = now();
-    Object.assign(runState, { state: "running", session: n, sessionStartedAt: startedAt, waitUntil: null, waitWhat: null });
+    Object.assign(runState, { state: "running", session: n, sessionStartedAt: startedAt, waitUntil: null, waitWhat: null, waitKind: null });
     if (n === 1 && ctx.surface.note) log(ctx.surface.note);
     log(`session ${n} starts — wave ${waveAtStart ?? "?"}, model ${ctx.model} (ceiling ${ctx.ceiling}${ctx.escalationNote}), effort ${ctx.effort}${ctx.advisorNote}, plugins ${ctx.surface.plugins}, mcp ${ctx.surface.mcp}`);
     const s = await runSession(ctx, opts.bin, sessionArgs(ctx, opts, spent), log, n);
@@ -1113,7 +1113,7 @@ async function walk(ctx, opts, log, trap, runState) {
     if (verdict.code !== null) return endOf(verdict);
     if (verdict.wait) {
       const deadline = clockNow() + verdict.wait.ms;
-      Object.assign(runState, { state: "waiting", waitUntil: new Date(deadline).toISOString(), waitWhat: verdict.wait.what });
+      Object.assign(runState, { state: "waiting", waitUntil: new Date(deadline).toISOString(), waitWhat: verdict.wait.what, waitKind: verdict.wait.kind });
       log(`wait: ${verdict.wait.what} — resuming at ${runState.waitUntil}`);
       await waitUntil(trap, deadline, ctx.root);
       if (verdict.wait.charged) waited += verdict.wait.ms;
