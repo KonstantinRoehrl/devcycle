@@ -5,19 +5,19 @@
 
 // No docs page describes the session transcript, so this list owns the undocumented fields devcycle
 // reads, checked by key presence in transcripts the installed Claude Code wrote.
-// type — depth-probe.mjs, request-collapse.mjs, dispatch-health.mjs, doctor.mjs, dream.mjs, drive-execution.mjs
-// timestamp — depth-probe.mjs, dispatch-health.mjs, doctor.mjs, dream.mjs
+// type — depth-probe.mjs, request-collapse.mjs, dispatch-health.mjs, doctor.mjs, dream.mjs, drive-execution.mjs, drive-watcher.mjs
+// timestamp — depth-probe.mjs, dispatch-health.mjs, doctor.mjs, dream.mjs, drive-watcher.mjs
 // cwd — depth-probe.mjs, dream.mjs
 // sessionId — doctor.mjs
 // agentId — doctor.mjs
 // requestId — depth-probe.mjs, request-collapse.mjs
-// isSidechain — depth-probe.mjs, request-collapse.mjs, doctor.mjs, session-end.mjs
+// isSidechain — depth-probe.mjs, request-collapse.mjs, doctor.mjs, session-end.mjs, drive-watcher.mjs
 // toolEndsTurn — dispatch-health.mjs
 // effort — dispatch-health.mjs, drive-watcher.mjs
 // attributionSkill — doctor.mjs, dream.mjs
 // attributionAgent — doctor.mjs
 // message — depth-probe.mjs, request-collapse.mjs, dispatch-health.mjs, doctor.mjs, dream.mjs, drive-execution.mjs, drive-watcher.mjs
-// message.id — depth-probe.mjs, request-collapse.mjs, drive-execution.mjs
+// message.id — depth-probe.mjs, request-collapse.mjs, drive-execution.mjs, drive-watcher.mjs
 // message.role — dream.mjs
 // message.model — depth-probe.mjs, request-collapse.mjs, dispatch-health.mjs, doctor.mjs, drive-execution.mjs, drive-watcher.mjs
 // message.stop_reason — dispatch-health.mjs
@@ -27,9 +27,9 @@
 // usage.output_tokens — pricing.mjs, request-collapse.mjs, drive-execution.mjs
 // usage.cache_read_input_tokens — depth-bands.mjs, pricing.mjs
 // usage.cache_creation_input_tokens — depth-bands.mjs, pricing.mjs, doctor.mjs
-// usage.cache_creation — pricing.mjs, doctor.mjs
-// usage.cache_creation.ephemeral_1h_input_tokens — pricing.mjs, doctor.mjs
-// usage.cache_creation.ephemeral_5m_input_tokens — pricing.mjs, doctor.mjs
+// usage.cache_creation — pricing.mjs, doctor.mjs, drive-watcher.mjs
+// usage.cache_creation.ephemeral_1h_input_tokens — pricing.mjs, doctor.mjs, drive-watcher.mjs
+// usage.cache_creation.ephemeral_5m_input_tokens — pricing.mjs, doctor.mjs, drive-watcher.mjs
 // content[].type — depth-probe.mjs, dispatch-health.mjs, doctor.mjs, dream.mjs, session-end.mjs
 // content[].content — depth-probe.mjs, dream.mjs, session-end.mjs
 // content[].name — depth-probe.mjs, dispatch-health.mjs, doctor.mjs, dream.mjs, session-end.mjs

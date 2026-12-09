@@ -1,7 +1,7 @@
 // .devcycle/drive-progress.json, the drive band's one data file (docs/decisions/README.md, 2026-10-25):
 // the driver writes it from scripts/wave-setup.mjs's planProgress before every log line and on a
 // heartbeat, the beat adding each in-flight dispatch's health from scripts/dispatch-health.mjs, and
-// hooks/devcycle-mod.mjs reads nothing else.
+// hooks/devcycle-mod.mjs reads nothing else. waitKind says what a waiting run waits on (WAIT_KIND).
 // Schema v 2: the driver session, the driven session and each running dispatch are their own tiers (docs/decisions/README.md).
 import { rmSync } from "node:fs";
 import { join } from "node:path";
@@ -11,6 +11,7 @@ import { now } from "./stamp.mjs";
 import { distinctRejections, nextReviewRound, routingAudit } from "./task-ledger.mjs";
 
 export const PROGRESS_REL = ".devcycle/drive-progress.json";
+export const WAIT_KIND = Object.freeze({ usageLimit: "usage-limit", backoff: "backoff" });
 const INTAKE_BOUNCE = "rejected (intake bounce)";
 
 // A task's step on the band, from its wave-setup.mjs position. Every position missing here waits on
@@ -95,13 +96,13 @@ function tier({ model, effort, tokens, ...rest }) {
 }
 
 export function buildProgress({ run, plan, health = null, tiers = null }) {
-  const { state, session, model, effort, startedAt, waitUntil, waitWhat, stopDetail, outcome } = run;
+  const { state, session, model, effort, startedAt, waitUntil, waitWhat, waitKind, stopDetail, outcome } = run;
   const driver = tiers?.driver ? tier(tiers.driver) : tier({ model, effort, watcher: false });
   const driven = tiers?.session
     ? tier({ n: session, startedAt: tiers.session.startedAt, model: tiers.session.model ?? model,
       effort: tiers.session.effort ?? effort, tokens: tiers.session.tokens })
     : null;
-  const head = { v: 2, state, startedAt, updatedAt: now(), waitUntil, waitWhat, stopDetail, outcome, driver, session: driven };
+  const head = { v: 2, state, startedAt, updatedAt: now(), waitUntil, waitWhat, waitKind: waitKind ?? null, stopDetail, outcome, driver, session: driven };
   if (!plan) return { ...head, currentWave: null, committed: 0, total: 0, waves: [] };
   const dispatchOf = (live, entries) => {
     const labelOf = (event) => routingLabel(entries.findLast((e) => e.event === event)?.outcome);
