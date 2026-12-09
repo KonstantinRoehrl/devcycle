@@ -58,6 +58,24 @@ export function recordPath(toplevel, runId) {
   return join(runsDirForRepo(toplevel), `${runId}.jsonl`);
 }
 
+// The per-run reader every caller of a run's rows shares.
+export function runRows(root, run) {
+  if (!run) return [];
+  let text;
+  try {
+    text = readFileSync(recordPath(gitToplevel(root), run), "utf8");
+  } catch {
+    return [];
+  }
+  return text.split("\n").flatMap((line) => {
+    try {
+      return [JSON.parse(line)];
+    } catch {
+      return [];
+    }
+  }).filter(Boolean);
+}
+
 export function subSchemaFor(schema, kind) {
   return (schema.oneOf ?? []).find((s) => s.properties?.kind?.const === kind) ?? null;
 }
