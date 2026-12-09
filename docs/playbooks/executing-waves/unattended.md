@@ -193,7 +193,7 @@ before effort was recorded is resolved at each start from `CLAUDE_EFFORT` and yo
   the driver waits 5 minutes, charged to `--max-backoff` like a transient failure, and judges its
   ledger lines as it would an ended session's — a subagent can work silently for longer than 30
   minutes: no line beyond a dispatch's start (an implementer's `dispatched`, a reviewer's `review-round`) or
-  its recorded ending (`dispatch-ended`) counts as a stall, and such lines but no report, verdict or commit count as churn.
+  its recorded ending (`dispatch-ended`) counts as a stall, and such lines but no report, verdict (a `gate` line counts as one here) or commit count as churn.
   `--max-stalls` or `--max-churn` such sessions in a row end the run (exit 5).
 - **A dead dispatch.** On each 30 s heartbeat the driver checks the session's dispatches. Once one
   has ended without its report or findings file (or gone quiet for 15 minutes), stayed so for 5

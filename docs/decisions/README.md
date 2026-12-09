@@ -5,6 +5,24 @@ reversal have somewhere to point. Newest first. Each entry: the decision, why, a
 supersedes. Historical documents (the dry-run report, platform notes, the founding spec)
 are evidence of their moment — they get a forward pointer here, never a rewrite.
 
+## 2026-12-09 — the green-gate hold, its three answers and the gate event are documented (#543)
+
+**Decision:** `references/ledger.md` § Task scripts owns the `gate` event: a red proof is rerun once, a red the parent commit shares is held for the user with the accept kept, and `--narrow-test-cmd` and `--book-held` are the two answers besides fixing the environment. `references/resume.md`, `references/commit-convention.md` and `playbooks/executing-waves.md` step 6 point at it. Ceilings move to the measured sizes of the seven entry points whose cited references grew.
+
+**Why:** the hold, the retry and the narrowing each write a ledger line a resuming session must read, and the user's three answers live in the one step that handles a red gate. Documenting them where the coordinator already reads costs bytes in every entry point that cites those files.
+
+**Budgets:**
+
+```text
+budget: context-budget.json commands/continue.md 91615
+budget: context-budget.json commands/cycle.md 114475
+budget: context-budget.json playbooks/executing-waves.md 135794
+budget: context-budget.json playbooks/learning-from-sessions.md 68124
+budget: context-budget.json playbooks/onboarding-a-repo.md 31909
+budget: context-budget.json playbooks/receiving-review.md 133317
+budget: context-budget.json playbooks/sweeping-mechanical-changes.md 93298
+```
+
 ## 2026-12-08 — brainstorm researches prior art after its own approaches, without asking (#550)
 
 **Decision:** `references/brainstorm-research.md` is rewritten as the one owner. Research runs without asking when a `prior-art`, `outside-fact` or `user-request` signal matches; brainstorm says so in one line and the user can stop it. It runs only after brainstorm has written and logged its own approaches (`own-approaches`). One blind `devcycle:researcher` surveys how others solved the problem across docs, papers, repositories, forums and blogs, compares the approaches and recommends none; brainstorm revisits its own approaches with reasons and makes the recommendation. `devcycle:citation-checker` is removed, and the `research-offer` and `citation-check` events give way to one `research-verdict` event. No budget ceiling moves: every measured size stays inside check 15's tolerance below its ceiling, so validate reports none. Branch review round 1 sharpened the stop and order rules: a stop before the dispatch is a skip, a stop after the agent returned keeps its sources, and brainstorm writes its own approaches once its question batches have settled.
