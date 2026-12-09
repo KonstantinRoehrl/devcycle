@@ -10,7 +10,7 @@ import { fileURLToPath } from "node:url";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { processStartTime } from "../../scripts/file-lock.mjs";
 import { gitToplevel, repoSlug } from "../../scripts/run-record.mjs";
-import { ENVIRONMENTAL_MARK, taskEntries, verifiedFailures } from "../../scripts/task-ledger.mjs";
+import { taskEntries, verifiedFailures } from "../../scripts/task-ledger.mjs";
 import { makeRepo, commitAll, writeInto, sh } from "./helpers.mjs";
 
 const SCRIPT = fileURLToPath(new URL("../../scripts/task-commit.mjs", import.meta.url));
@@ -89,6 +89,10 @@ const acceptRound = (fx, round, roundRetry, verdictRetry) => appendFileSync(join
   `- [2026-01-01T00:0${round + 3}:00Z] task=1 event=review-verdict outcome=accepted ref=.devcycle/findings/1-round-${round}.md key=1/review-verdict/${round}/${verdictRetry}`,
   "",
 ].join("\n"));
+
+// A gate step that commits on top of the proven commit, once: the rerun of a red gate must not stack a second one.
+const commitOnTopOnce = (fx) =>
+  `f='${join(fx.home, "on-top")}'; [ -e "$f" ] || { touch "$f"; git -C '${fx.dir}' commit --quiet --allow-empty -m 'chore: on top'; }`;
 
 const git = (fx, ...args) => sh("git", args, { cwd: fx.dir }).trim();
 const head = (fx) => git(fx, "rev-parse", "HEAD");
@@ -262,7 +266,7 @@ test("a red re-proof of a commit with another on top is the user's decision, nev
     git(fx, "commit", "--quiet", "-m", "feat: land task one", "--trailer", `Devcycle-Task: ${RUN}/1`, "--", "src/a.txt");
     const sha = head(fx);
     git(fx, "commit", "--quiet", "--allow-empty", "-m", "chore: on top");
-    const { out } = commitTask(fx, { testCmd: "exit 1" });
+    const { out } = commitTask(fx, { testCmd: "grep -q a0 src/a.txt" });
     assert.deepEqual([out.action, out.sha], ["unproven-commit", sha]);
     assert.equal(git(fx, "rev-parse", "HEAD~1"), sha);
   } finally {
@@ -297,7 +301,7 @@ test("a deterministically red commit with a fix committed on top keeps returning
   try {
     writeInto(fx.dir, "src/a.txt", "broken\n");
     const gate = `test "$(cat src/a.txt)" = fixed`;
-    const red = commitTask(fx, { testCmd: `git -C '${fx.dir}' commit --quiet --allow-empty -m 'chore: on top'; ${gate}` });
+    const red = commitTask(fx, { testCmd: `${commitOnTopOnce(fx)}; ${gate}` });
     assert.equal(red.out.action, "unproven-commit", JSON.stringify(red.out));
     writeInto(fx.dir, "src/a.txt", "fixed\n");
     git(fx, "commit", "--quiet", "-m", "fix: the task's red", "--", "src/a.txt");
@@ -401,19 +405,105 @@ test("a red gate on a clean tree is the task's own: gate-fail, no commit, culpri
   }
 });
 
-test("a gate red on the gate commit's parent too is environmental: the round is still rejected, the line says why", () => {
+// A gate that fails its first run and passes every later one: the marker lives outside the proof worktree.
+const redOnce = (fx) => `f=${join(fx.home, "ran-once")}; [ -e "$f" ] && exit 0; touch "$f"; exit 1`;
+const gateLines = (fx) => ledgerLines(fx).filter((l) => l.includes(" event=gate "));
+
+test("a gate red once and green on its rerun commits, with the retry on the ledger and both runs in the capture", () => {
+  const fx = fixture();
+  try {
+    writeInto(fx.dir, "src/a.txt", "a1\n");
+    const { status, out } = commitTask(fx, { testCmd: redOnce(fx) });
+    assert.equal(status, 0);
+    assert.deepEqual([out.action, out.gate, out.retried], ["committed", "pass", true], JSON.stringify(out));
+    assert.equal(out.sha, head(fx));
+    const lines = ledgerLines(fx);
+    assert.match(lines.at(-2), /^- \[[^\]]+\] task=1 event=gate outcome=retried \(red, then green\) ref=\.devcycle\/evidence\/1-gate\.txt key=1\/gate\/1\/0$/);
+    assert.match(lines.at(-1), / event=committed outcome=green gate passed /);
+    assert.equal(lines.filter((l) => l.includes("outcome=rejected")).length, 0);
+    const capture = readFileSync(join(fx.dir, ".devcycle/evidence/1-gate.txt"), "utf8");
+    assert.deepEqual(capture.match(/^# exit \d+$/gm), ["# exit 1", "# exit 0"]);
+    assert.match(capture, new RegExp(`\\n# exit 0\\n# devcycle-proof: sha=${out.sha} `));
+  } finally {
+    cleanup(fx);
+  }
+});
+
+test("a gate red twice on the task commit and red on its parent is held: no verdict line, no round, the accept still commits", () => {
   const fx = fixture();
   try {
     writeInto(fx.dir, "src/a.txt", "a1\n");
     const before = head(fx);
     const { status, out } = commitTask(fx, { testCmd: "exit 1" });
     assert.equal(status, 0);
-    assert.equal(out.action, "gate-fail");
-    assert.equal(head(fx), before);
-    assert.match(ledgerLines(fx).at(-1), new RegExp(
-      `^- \\[[^\\]]+\\] task=1 event=review-verdict outcome=rejected \\(green gate: exit 1, ${ENVIRONMENTAL_MARK}\\) ref=\\.devcycle/evidence/1-gate\\.txt key=1/review-verdict/1/1$`));
+    assert.deepEqual([out.action, out.gate, out.status, out.evidence], ["gate-environmental", "fail", 1, ".devcycle/evidence/1-gate.txt"], JSON.stringify(out));
+    assert.equal(head(fx), before, "the commit is undone");
+    assert.match(ledgerLines(fx).at(-1),
+      /^- \[[^\]]+\] task=1 event=gate outcome=held \(environmental: red on base, exit 1\) ref=\.devcycle\/evidence\/1-gate\.txt key=1\/gate\/1\/0$/);
+    assert.equal(ledgerLines(fx).filter((l) => l.includes("event=review-verdict")).length, 1, "only the reviewer's accept");
     assert.equal(verifiedFailures(taskEntries(join(fx.dir, ".devcycle/ledger.md"), "1")), 0);
-    assert.ok(rows(fx).some((r) => r.kind === "event" && r.event === "gate-fail"));
+    assert.ok(!events(fx).includes("gate-fail"));
+    assert.match(readFileSync(join(fx.dir, ".devcycle/evidence/1-gate.txt"), "utf8"), /^# devcycle-proof-parent: parent=[0-9a-f]{40} exit 1$/m);
+    const again = commitTask(fx);
+    assert.equal(again.out.action, "committed", "the accept stands: no new review or decision is needed");
+  } finally {
+    cleanup(fx);
+  }
+});
+
+test("a hold leaves an earlier task-<n>-review decision in force", () => {
+  const fx = fixture();
+  try {
+    appendFileSync(join(fx.dir, ".devcycle/ledger.md"), [
+      "- [2026-01-01T00:02:00Z] task=1 event=review-verdict outcome=rejected (green gate: exit 1) ref=.devcycle/evidence/1-gate.txt key=1/review-verdict/1/1",
+      "- [2026-01-01T00:03:00Z] task=1 event=user-decision outcome=retry the commit (task-1-review) ref=none",
+      "",
+    ].join("\n"));
+    writeInto(fx.dir, "src/a.txt", "a1\n");
+    assert.equal(commitTask(fx, { testCmd: "exit 1" }).out.action, "gate-environmental");
+    assert.equal(commitTask(fx).out.action, "committed", "no fresh decision is needed after a hold");
+  } finally {
+    cleanup(fx);
+  }
+});
+
+test("a hold after round 3's accept does not exhaust the review loop, and a second hold writes its own line", () => {
+  const fx = fixture();
+  try {
+    acceptRound(fx, 3, 1, 1);
+    writeInto(fx.dir, "src/a.txt", "a1\n");
+    assert.equal(commitTask(fx, { testCmd: "exit 1" }).out.action, "gate-environmental");
+    assert.equal(commitTask(fx, { testCmd: "exit 1" }).out.action, "gate-environmental");
+    assert.ok(!existsSync(join(fx.dir, ".devcycle/findings/task-1-review-status.md")));
+    assert.deepEqual(gateLines(fx).map((l) => l.split(" key=")[1]), ["1/gate/3/0", "1/gate/3/1"]);
+  } finally {
+    cleanup(fx);
+  }
+});
+
+test("a gate red twice on the task commit and green on its parent is still the task's own rejection", () => {
+  const fx = fixture();
+  try {
+    writeInto(fx.dir, "src/a.txt", "a1\n");
+    const { out } = commitTask(fx, { testCmd: "grep -q a0 src/a.txt" });
+    assert.equal(out.action, "gate-fail");
+    assert.match(ledgerLines(fx).at(-1), / event=review-verdict outcome=rejected \(green gate: exit 1\) ref=/);
+    assert.deepEqual(gateLines(fx), []);
+    assert.deepEqual(readFileSync(join(fx.dir, ".devcycle/evidence/1-gate.txt"), "utf8").match(/^# exit \d+$/gm), ["# exit 1", "# exit 1"]);
+  } finally {
+    cleanup(fx);
+  }
+});
+
+test("a commit refused for want of an open accept names the decision token that would open it", () => {
+  const fx = fixture();
+  try {
+    writeInto(fx.dir, "src/a.txt", "a1\n");
+    commitTask(fx, { testCmd: "grep -q a0 src/a.txt" });
+    const { status, out } = commitTask(fx);
+    assert.equal(status, 2);
+    assert.match(out.error, /no open accept/);
+    assert.match(out.error, /user-decision line naming task-1-review/);
   } finally {
     cleanup(fx);
   }
@@ -526,8 +616,8 @@ test("a gate naming a directory the parent holds above a never-created task file
   try {
     writeInto(fx.dir, "src/a.txt", "a1\n");
     planWith(fx, "src/never.txt");
-    commitTask(fx, { testCmd: "ls src && exit 1" });
-    assert.ok(ledgerLines(fx).at(-1).includes(`outcome=rejected (green gate: exit 1, ${ENVIRONMENTAL_MARK}) ref=`), ledgerLines(fx).at(-1));
+    assert.equal(commitTask(fx, { testCmd: "ls src && exit 1" }).out.action, "gate-environmental");
+    assert.match(ledgerLines(fx).at(-1), / event=gate outcome=held \(environmental: red on base, exit 1\) ref=/);
   } finally {
     cleanup(fx);
   }
@@ -544,8 +634,8 @@ for (const [label, testCmd] of [
     try {
       writeInto(fx.dir, "src/a.txt", "a1\n");
       createFile(fx, "src/new.txt");
-      commitTask(fx, { testCmd });
-      assert.ok(ledgerLines(fx).at(-1).includes(`outcome=rejected (green gate: exit 1, ${ENVIRONMENTAL_MARK}) ref=`), ledgerLines(fx).at(-1));
+      assert.equal(commitTask(fx, { testCmd }).out.action, "gate-environmental");
+      assert.match(ledgerLines(fx).at(-1), / event=gate outcome=held \(environmental: red on base, exit 1\) ref=/);
     } finally {
       cleanup(fx);
     }
@@ -638,7 +728,7 @@ test("a proof that could not run undoes the commit, spends no round and is the u
 // commit row would then name a sha the branch no longer has.
 for (const [why, breakProof, testCmd, action] of [
   ["could not run", (fx) => writeFileSync(join(fx.dir, ".git/worktrees"), "a file where git keeps worktree registrations\n"), "true", "proof-unrunnable"],
-  ["is red", () => {}, "exit 1", "unproven-commit"],
+  ["is red", () => {}, "grep -q a0 src/a.txt", "unproven-commit"],
 ])
   test(`a re-proof of an already-recorded commit that ${why} leaves the branch, index, ledger and run record alone`, () => {
     const fx = fixture();
@@ -667,7 +757,7 @@ test("a file the undone commit added is intent-to-add again, as the implementer 
     writeInto(fx.dir, "docs/plan.md", PLAN.replace("- Modify: src/a.txt", "- Modify: src/a.txt\n- Create: src/new.txt"));
     writeInto(fx.dir, "src/new.txt", "new\n");
     git(fx, "add", "-N", "src/new.txt");
-    const { out } = commitTask(fx, { testCmd: "exit 1" });
+    const { out } = commitTask(fx, { testCmd: "grep -q a0 src/new.txt" });
     assert.equal(out.action, "gate-fail");
     assert.equal(git(fx, "ls-files", "src/new.txt"), "src/new.txt");
     assert.equal(git(fx, "diff", "--name-only", "--", "src"), "src/new.txt");
@@ -681,7 +771,7 @@ test("a red proof the branch has moved past is the user's decision: the commit s
   try {
     writeInto(fx.dir, "src/a.txt", "a1\n");
     const linesBefore = ledgerLines(fx);
-    const { out } = commitTask(fx, { testCmd: `git -C '${fx.dir}' commit --quiet --allow-empty -m 'chore: on top'; exit 1` });
+    const { out } = commitTask(fx, { testCmd: `${commitOnTopOnce(fx)}; exit 1` });
     assert.equal(out.action, "unproven-commit", JSON.stringify(out));
     assert.equal(out.gate, "fail");
     assert.equal(git(fx, "rev-parse", "HEAD~1"), out.sha, "the unproven commit stays under the one made on top");
@@ -696,7 +786,7 @@ test("gate rows a crash cut off after their ledger line are written by the task'
   const fx = fixture();
   try {
     writeInto(fx.dir, "src/a.txt", "a1\n");
-    assert.equal(commitTask(fx, { testCmd: "exit 1" }).out.action, "gate-fail");
+    assert.equal(commitTask(fx, { testCmd: "grep -q a0 src/a.txt" }).out.action, "gate-fail");
     writeFileSync(fx.record, rows(fx).filter((r) => r.conformance === "pass").map((r) => JSON.stringify(r) + "\n").join(""));
     acceptRound(fx, 2, 1, 2);
     const { out } = commitTask(fx);
@@ -740,7 +830,7 @@ test("an unparseable findings file after an accept neither blocks the commit nor
 // A red gate closes the round its reviewer accepted: whatever fixes the red has had no review yet.
 test("a commit is refused unless the task's latest verdict is an open accept: not after a red gate, not with no accept", () => {
   for (const [name, arrange] of [
-    ["after a red gate", (fx) => assert.equal(commitTask(fx, { testCmd: "exit 1" }).out.action, "gate-fail")],
+    ["after a red gate", (fx) => assert.equal(commitTask(fx, { testCmd: "grep -q a0 src/a.txt" }).out.action, "gate-fail")],
     ["with no accept", (fx) => writeInto(fx.dir, ".devcycle/ledger.md",
       readFileSync(join(fx.dir, ".devcycle/ledger.md"), "utf8").replace(/^.*event=review-verdict.*\n/m, ""))],
   ]) {
@@ -835,7 +925,7 @@ test("a round-3 red gate whose status cannot be written appends no gate-fail lin
     mkdirSync(join(fx.dir, ".devcycle/findings/task-1-review-status.md/blocker"), { recursive: true });
     writeInto(fx.dir, "src/a.txt", "a1\n");
     const before = head(fx);
-    const { status, out } = commitTask(fx, { testCmd: "exit 1" });
+    const { status, out } = commitTask(fx, { testCmd: "grep -q a0 src/a.txt" });
     assert.equal(status, 3, JSON.stringify(out));
     assert.equal(head(fx), before, "the red commit is undone before the status is written");
     assert.ok(!ledgerLines(fx).some((l) => l.includes("green gate")), "no gate-fail line without its status");
