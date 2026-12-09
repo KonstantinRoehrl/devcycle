@@ -10,6 +10,7 @@ import { makeFakeBin } from "./helpers.mjs";
 
 const {
   resolveCommand, spawnSpec, quoteCmdShimArg, projectSlug, toPosixPath, repoPath, isWindows, shCommand, parseMsysPs, treeTarget, signalTree, treeAlive, killChildTree, processStartTime, startTimeMatches, holderAlive, gitRootFromExecPath, msysTool,
+  listProcesses, parseCimProcesses, joinWindowsRows,
   FAKE_BIN_MARKER, GUARDED_TOOLS,
 } = platform;
 const WINDOWS = process.platform === "win32";
@@ -335,4 +336,75 @@ test("an sh started through shCommand is one tree: signalTree ends it with its g
     try { process.kill(grandchild, "SIGKILL"); } catch { /* already gone */ }
     try { child.kill("SIGKILL"); } catch { /* already gone */ }
   }
+});
+
+// The listing's OS calls, faked so every branch runs on any OS.
+function fakeListing({ ps = { status: 0, stdout: "", stderr: "" }, msys = { status: 0, stdout: MSYS_HEADER, stderr: "" }, cim = { status: 0, stdout: "", stderr: "" } } = {}) {
+  const calls = [];
+  const spawnSync = (file, args) => {
+    calls.push([file, ...args]);
+    if (file === "ps" || file === "/x/fake-ps") return ps;
+    if (file === "PS") return msys;
+    if (/powershell/i.test(file)) return cim;
+    throw new Error(`unexpected spawn of ${file}`);
+  };
+  const opts = (platform, env = {}) => ({ platform, env: { SystemRoot: "C:\\Windows", ...env }, spawnSync, tool: (name) => name.toUpperCase() });
+  return { calls, opts };
+}
+
+test("parseCimProcesses reads the clock line and one tab-separated row per process", () => {
+  const text = "now\t639324257374071700\r\n21028\t639324225009839990\t1875000\t\"C:\\Program Files\\nodejs\\node.exe\" -e x\r\n4\t639322397612658390\t8378906250\t\r\nnot a row\r\n";
+  assert.deepEqual(parseCimProcesses(text), {
+    nowTicks: 639324257374071700n,
+    rows: [
+      { winpid: 21028, startTicks: 639324225009839990n, cpuTicks: 1875000n, command: "\"C:\\Program Files\\nodejs\\node.exe\" -e x" },
+      { winpid: 4, startTicks: 639322397612658390n, cpuTicks: 8378906250n, command: "" },
+    ],
+  });
+});
+
+test("joinWindowsRows gives each MSYS process its age, its lifetime CPU share and its command line", () => {
+  const msys = [
+    { pid: 5329, ppid: 1, pgid: 5266, winpid: 21028, tty: "?", command: "/c/node" },
+    { pid: 5400, ppid: 1, pgid: 5400, winpid: 999, tty: "?", command: "/usr/bin/sh" },
+  ];
+  const nowTicks = 10_000_000_000n;
+  const cim = { nowTicks, rows: [{ winpid: 21028, startTicks: nowTicks - 1_200_000_000n, cpuTicks: 600_000_000n, command: "node.exe x" }] };
+  assert.deepEqual(joinWindowsRows(msys, cim), [
+    { pid: 5329, ppid: 1, pgid: 5266, tty: "?", ageSeconds: 120, cpu: 50, command: "node.exe x" },
+    { pid: 5400, ppid: 1, pgid: 5400, tty: "?", ageSeconds: 0, cpu: 0, command: "/usr/bin/sh" },
+  ]);
+});
+
+test("listProcesses off Windows runs ps and parses it, and a failing ps is unavailable, never empty", () => {
+  const ok = fakeListing({ ps: { status: 0, stdout: "42 1 42 ?? 01:00 98.0 node x\n", stderr: "" } });
+  assert.deepEqual(listProcesses(ok.opts("linux")), { ok: true, rows: [{ pid: 42, ppid: 1, pgid: 42, tty: "??", ageSeconds: 60, cpu: 98, command: "node x" }] });
+  assert.deepEqual(ok.calls, [["ps", "-axww", "-o", "pid=,ppid=,pgid=,tty=,etime=,pcpu=,command="]]);
+  const failing = fakeListing({ ps: { status: 1, stdout: "", stderr: "ps: unknown option -- x\n" } });
+  assert.deepEqual(listProcesses(failing.opts("linux")), { ok: false, reason: "ps exited 1: ps: unknown option -- x" });
+});
+
+test("listProcesses on Windows joins MSYS ps -l with the CIM listing on the Windows pid", () => {
+  const nowTicks = 10_000_000_000n;
+  const os = fakeListing({
+    msys: { status: 0, stdout: MSYS_HEADER + msysRow(5329, 1, 5266, 21028, "/c/node") + "\n", stderr: "" },
+    cim: { status: 0, stdout: `now\t${nowTicks}\r\n21028\t${nowTicks - 1_200_000_000n}\t600000000\tnode.exe x\r\n`, stderr: "" },
+  });
+  assert.deepEqual(listProcesses(os.opts("win32")), { ok: true, rows: [{ pid: 5329, ppid: 1, pgid: 5266, tty: "?", ageSeconds: 120, cpu: 50, command: "node.exe x" }] });
+  assert.deepEqual(os.calls[0], ["PS", "-l"]);
+  assert.match(os.calls[1].at(-1), /Get-CimInstance Win32_Process/);
+});
+
+test("listProcesses on Windows is unavailable when PowerShell or Git for Windows' ps fails, naming what failed", () => {
+  const cimFails = fakeListing({ cim: { status: 1, stdout: "", stderr: "Zugriff verweigert\r\n" } });
+  assert.deepEqual(listProcesses(cimFails.opts("win32")), { ok: false, reason: "Get-CimInstance Win32_Process through PowerShell exited 1: Zugriff verweigert" });
+  const noGit = fakeListing();
+  const opts = { ...noGit.opts("win32"), tool: () => { throw new Error("devcycle on Windows needs Git for Windows: ps.exe was not found"); } };
+  assert.deepEqual(listProcesses(opts), { ok: false, reason: "devcycle on Windows needs Git for Windows: ps.exe was not found" });
+});
+
+test("DEVCYCLE_PS replaces the listing with a POSIX-format fake on any OS", () => {
+  const os = fakeListing({ ps: { status: 0, stdout: "7 1 7 ?? 00:05 0.0 fake\n", stderr: "" } });
+  assert.equal(listProcesses(os.opts("linux", { DEVCYCLE_PS: "/x/fake-ps" })).rows[0].command, "fake");
+  assert.equal(os.calls[0][0], "/x/fake-ps");
 });

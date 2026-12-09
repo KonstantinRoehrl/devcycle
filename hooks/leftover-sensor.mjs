@@ -5,7 +5,8 @@
 // small .devcycle file whose modification time is also the throttle. A leak must be 60 seconds old to
 // count, so a 30-second throttle loses almost nothing, and no shape check excludes most Bash calls the
 // way process-sensor's does: everything past the throttle, and its git and ps spawns, loads lazily.
-// Observe-only: any error, malformed input or missing ps exits 0 with no stdout.
+// A listing that fails is reported once per run, never read as no leftovers. Observe-only: any error or
+// malformed input exits 0 with no stdout.
 import { existsSync, readFileSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { findStateFile } from "./lib/find-state-file.mjs";
@@ -20,13 +21,15 @@ function stamp(path, nowMs) {
   if (existsSync(path)) utimesSync(path, new Date(nowMs), new Date(nowMs));
   else writeFileSync(path, "{}\n");
 }
-// The groups already reported for this run; another run's list, or an unreadable file, is none.
+// What was already reported for this run: the groups, and whether an unavailable listing was; another
+// run's record, or an unreadable file, is nothing.
 function reportedFor(path, run) {
   try {
     const saved = JSON.parse(readFileSync(path, "utf8"));
-    return saved.run === run && Array.isArray(saved.reported) ? saved.reported : [];
+    if (saved.run !== run) return { reported: [], unavailable: false };
+    return { reported: Array.isArray(saved.reported) ? saved.reported : [], unavailable: saved.unavailable === true };
   } catch {
-    return [];
+    return { reported: [], unavailable: false };
   }
 }
 
@@ -43,15 +46,24 @@ async function main() {
   const { runContext, sessionJoined } = await import("./lib/run-context.mjs");
   const context = runContext(cwd);
   if (!context || !sessionJoined(context, input.session_id)) return;
-  const [{ formatReport, scanLeftovers }, { atomicWrite }] = await Promise.all([
+  const [{ formatReport, formatUnavailable, scanLeftovers }, { atomicWrite }] = await Promise.all([
     import("../scripts/leftover-processes.mjs"), import("../scripts/atomic-write.mjs"),
   ]);
-  const reported = reportedFor(path, context.run);
-  const fresh = scanLeftovers().filter((group) => !reported.includes(group.pgid));
-  atomicWrite(path, `${JSON.stringify({ run: context.run, reported: [...reported, ...fresh.map((group) => group.pgid)] })}\n`);
-  if (!fresh.length) return;
+  const { reported, unavailable } = reportedFor(path, context.run);
+  const scan = scanLeftovers();
+  const save = (record) => atomicWrite(path, `${JSON.stringify({ run: context.run, ...record })}\n`);
+  let additionalContext;
+  if (scan.ok) {
+    const fresh = scan.groups.filter((group) => !reported.includes(group.pgid));
+    save({ reported: [...reported, ...fresh.map((group) => group.pgid)], unavailable });
+    additionalContext = formatReport(fresh);
+  } else {
+    save({ reported, unavailable: true });
+    additionalContext = unavailable ? "" : formatUnavailable(scan.reason);
+  }
+  if (!additionalContext) return;
   process.stdout.write(JSON.stringify({
-    hookSpecificOutput: { hookEventName: "PostToolUse", additionalContext: formatReport(fresh) },
+    hookSpecificOutput: { hookEventName: "PostToolUse", additionalContext },
   }));
 }
 

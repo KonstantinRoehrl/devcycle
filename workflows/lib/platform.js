@@ -3,9 +3,13 @@
 // What a command name means, how a child is started, and which tools a test may never start for real
 // differ between Windows and POSIX, as do when a process started, whether a lock's holder still runs, the
 // machine's identity, where Git for Windows keeps `sh`, `ps` and `kill`, and how a child's whole process
-// tree is found, signalled and checked for survivors. They are answered here,
-// once, so the rest of the plugin asks this module instead of checking `process.platform` itself or
-// spawning a bare `claude`/`gh`/`codex`.
+// tree is found, signalled and checked for survivors, and how the machine's processes are listed. They are
+// answered here, once, so the rest of the plugin asks this module instead of checking `process.platform`
+// itself or spawning a bare `claude`/`gh`/`codex`.
+//
+// Two environment variables are test hooks: DEVCYCLE_POWERSHELL replaces the PowerShell a Windows query
+// runs, and DEVCYCLE_PS replaces the process listing on every OS with a program that prints POSIX `ps`
+// rows.
 //
 // CommonJS because the Node that runs the plugin is not pinned and nothing here may `require()` an ES
 // module. Every function takes an injectable `{ platform, env }`, so a test runs the Windows and the
@@ -409,7 +413,93 @@ function killChildTree(child, target, opts) {
   }
 }
 
+const POSIX_PS_ARGS = ["-axww", "-o", "pid=,ppid=,pgid=,tty=,etime=,pcpu=,command="];
+const POSIX_PS_ROW = /^\s*(\d+)\s+(\d+)\s+(\d+)\s+(\S+)\s+((?:\d+-)?(?:\d+:)?\d+:\d+)\s+([\d.,]+)\s+(.*)$/;
+const POSIX_LISTING_TIMEOUT_MS = 2000;
+// The leftover hook has five seconds in all, and a warm query takes about half a second.
+const WINDOWS_LISTING_TIMEOUT_MS = 4000;
+// One line of .NET ticks for "now", then pid, creation ticks, kernel+user CPU (100 ns units) and command
+// line per process, tab-separated. WMIC is gone from Windows 11 24H2, so CIM it is.
+const CIM_LISTING = "[Console]::OutputEncoding = [Text.Encoding]::UTF8; \"now`t\" + [DateTime]::UtcNow.Ticks; " +
+  "Get-CimInstance Win32_Process | ForEach-Object { '' + $_.ProcessId + \"`t\" + $_.CreationDate.ToUniversalTime().Ticks + \"`t\" + " +
+  "($_.KernelModeTime + $_.UserModeTime) + \"`t\" + ($_.CommandLine -replace '[\\r\\n\\t]', ' ') }";
+const TICKS_PER_SECOND = 10_000_000;
+
+function etimeSeconds(etime) {
+  const [days, clock] = etime.includes("-") ? etime.split("-") : ["0", etime];
+  const seconds = clock.split(":").reduce((total, part) => total * 60 + Number(part), 0);
+  return Number(days) * 86400 + seconds;
+}
+
+function parsePosixPs(text) {
+  return text.split("\n").flatMap((line) => {
+    const m = POSIX_PS_ROW.exec(line);
+    if (!m) return [];
+    return [{
+      pid: Number(m[1]), ppid: Number(m[2]), pgid: Number(m[3]), tty: m[4],
+      ageSeconds: etimeSeconds(m[5]), cpu: Number(m[6].replace(",", ".")), command: m[7],
+    }];
+  });
+}
+
+const failed = (what, r) =>
+  r.error ? `${what} failed: ${r.error.message}` : `${what} exited ${r.status}${(r.stderr ?? "").trim() ? `: ${r.stderr.trim().split(/\r?\n/)[0]}` : ""}`;
+
+function parseCimProcesses(text) {
+  let nowTicks = null;
+  const rows = [];
+  for (const line of text.split(/\r?\n/)) {
+    const clock = /^now\t(\d+)$/.exec(line);
+    if (clock) {
+      nowTicks = BigInt(clock[1]);
+      continue;
+    }
+    const m = /^(\d+)\t(\d+)\t(\d+)\t(.*)$/.exec(line);
+    if (m) rows.push({ winpid: Number(m[1]), startTicks: BigInt(m[2]), cpuTicks: BigInt(m[3]), command: m[4] });
+  }
+  return { nowTicks, rows };
+}
+
+function joinWindowsRows(msysRows, { nowTicks, rows }) {
+  const byWinpid = new Map(rows.map((r) => [r.winpid, r]));
+  return msysRows.map(({ pid, ppid, pgid, winpid, tty, command }) => {
+    const cim = byWinpid.get(winpid);
+    const elapsed = cim && nowTicks !== null ? Number(nowTicks - cim.startTicks) : 0;
+    return {
+      pid, ppid, pgid, tty,
+      ageSeconds: elapsed > 0 ? Math.floor(elapsed / TICKS_PER_SECOND) : 0,
+      cpu: elapsed > 0 ? (Number(cim.cpuTicks) / elapsed) * 100 : 0,
+      command: cim?.command || command,
+    };
+  });
+}
+
+// Every process on the machine as { pid, ppid, pgid, tty, ageSeconds, cpu, command }, or why it cannot be
+// listed: an unreadable listing is never an empty one. On Windows the pids and pgids are MSYS ones, the
+// numbers Git for Windows' `kill -- -<pgid>` takes, so a group reported here can be signalled as reported.
+function listProcesses(opts) {
+  const o = processOpts(opts);
+  try {
+    if (o.env.DEVCYCLE_PS || o.platform !== "win32") {
+      const spec = o.env.DEVCYCLE_PS
+        ? spawnSpec(o.env.DEVCYCLE_PS, POSIX_PS_ARGS, { platform: o.platform, env: o.env })
+        : { file: "ps", args: POSIX_PS_ARGS, options: {} };
+      const r = o.spawnSync(spec.file, spec.args,
+        { ...spec.options, encoding: "utf8", windowsHide: true, timeout: POSIX_LISTING_TIMEOUT_MS, maxBuffer: 64 * 1024 * 1024 });
+      return r.error || r.status !== 0 ? { ok: false, reason: failed("ps", r) } : { ok: true, rows: parsePosixPs(r.stdout) };
+    }
+    const msys = msysRows(o);
+    const r = o.spawnSync(powershell(o.env), ["-NoProfile", "-NonInteractive", "-Command", CIM_LISTING],
+      { encoding: "utf8", windowsHide: true, timeout: WINDOWS_LISTING_TIMEOUT_MS, maxBuffer: 64 * 1024 * 1024 });
+    if (r.error || r.status !== 0) return { ok: false, reason: failed("Get-CimInstance Win32_Process through PowerShell", r) };
+    return { ok: true, rows: joinWindowsRows(msys, parseCimProcesses(r.stdout)) };
+  } catch (err) {
+    return { ok: false, reason: err.message };
+  }
+}
+
 module.exports = {
+  listProcesses, parsePosixPs, parseCimProcesses, joinWindowsRows,
   resolveCommand, spawnSpec, quoteCmdShimArg, systemRoot, projectSlug, toPosixPath, repoPath,
   isWindows, shCommand, parseMsysPs, treeTarget, signalTree, treeAlive, killChildTree, processStartTime, lstartFromTicks, startTimeMatches, holderAlive, readMachineId, readBootId, gitRootFromExecPath, msysTool,
   FAKE_BIN_MARKER, GUARDED_TOOLS,
