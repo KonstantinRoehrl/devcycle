@@ -6,7 +6,7 @@
 import { existsSync, readFileSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { atomicWrite } from "./atomic-write.mjs";
-import { contextDepth, lastUsageOf } from "./depth-probe.mjs";
+import { SYNTHETIC_MODEL, contextDepth, lastUsageOf } from "./depth-probe.mjs";
 import { sessionSlugDir } from "./dispatch-health.mjs";
 import { isLiveHolder, processStartTime } from "./file-lock.mjs";
 import { lastRecord } from "./jsonl.mjs";
@@ -32,7 +32,8 @@ const lifetimeOf = (usage) => {
 // The cache lifetime counts from a request's start, but a response is written as several records, each
 // stamped as its block completes, and the records around it are unstamped or stamped late. The first
 // record of the last response is the closest stamp to the send, seconds after it. A record that wrote no
-// cache says nothing of the lifetime, so the scan goes back to the latest one that did.
+// cache says nothing of the lifetime, so the scan goes back to the latest one that did. A synthetic record
+// (an API error or rate-limit message) sent no request, so it neither anchors nor refreshes the cache.
 export function cacheWindow(transcriptPath) {
   if (!transcriptPath) return null;
   let responseId = null;
@@ -41,7 +42,7 @@ export function cacheWindow(transcriptPath) {
   let lifetimeMs = null;
   const scan = (rec) => {
     if (rec.isSidechain) return null;
-    const response = rec.type === "assistant" && typeof rec.message?.id === "string";
+    const response = rec.type === "assistant" && typeof rec.message?.id === "string" && rec.message.model !== SYNTHETIC_MODEL;
     if (!anchored && response && (responseId === null || rec.message.id === responseId)) {
       responseId = rec.message.id;
       const at = Date.parse(rec.timestamp ?? "");

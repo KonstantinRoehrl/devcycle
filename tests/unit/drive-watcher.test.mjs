@@ -5,6 +5,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
+import { SYNTHETIC_MODEL } from "../../scripts/depth-probe.mjs";
 import { processStartTime } from "../../scripts/file-lock.mjs";
 import { CACHE_LIFETIME_MS, WATCHER_FILE, cacheWindow, driverTier, liveWatcher, registerWatcher, sessionTranscript, unregisterWatcher, watcherPath } from "../../scripts/drive-watcher.mjs";
 
@@ -158,6 +159,17 @@ test("cacheWindow takes the lifetime the latest write chose, and anchors on a re
     reply("2026-12-09T10:00:05.000Z", "msg_1", ONE_HOUR_WRITE), prompt("2026-12-09T10:01:00.000Z"),
     reply("2026-12-09T10:01:02.000Z", "msg_2", FIVE_MINUTE_WRITE),
   ])?.lifetimeMs, CACHE_LIFETIME_MS.fiveMinutes);
+});
+
+test("cacheWindow ignores a synthetic assistant record, which sent no request and refreshed no cache", () => {
+  const synthetic = rec({ type: "assistant", timestamp: "2026-12-09T10:50:00.000Z",
+    message: { id: "msg_synthetic", role: "assistant", model: SYNTHETIC_MODEL, content: [], usage: { input_tokens: 0, output_tokens: 0 } } });
+  assert.deepEqual(windowOf("watch-14", [
+    prompt("2026-12-09T10:00:00.000Z"),
+    reply("2026-12-09T10:00:05.000Z", "msg_1", ONE_HOUR_WRITE),
+    synthetic,
+  ]), { anchorMs: Date.parse("2026-12-09T10:00:05.000Z"), lifetimeMs: CACHE_LIFETIME_MS.oneHour });
+  assert.equal(windowOf("watch-15", [prompt("2026-12-09T10:00:00.000Z"), synthetic]), null, "a synthetic record alone anchors nothing");
 });
 
 test("cacheWindow is null with no cache write, no stamped response, no transcript, or one it cannot read", () => {
