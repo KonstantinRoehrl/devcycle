@@ -4,6 +4,7 @@ import { mkdirSync, readFileSync, writeFileSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { spawnSync } from "node:child_process";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
+import { gitInit } from "./helpers.mjs";
 
 const SCRIPT = join(process.cwd(), "scripts/evidence-completeness-check.mjs");
 
@@ -850,7 +851,7 @@ function gatedCheckout(t, { cmd = "npm run gate", header = cmd, beforeHeader = h
   evidence = "red-green", reportClass = evidence.split(" ")[0], git = false } = {}) {
   const dir = makeTempDir("evidence-completeness-gate-");
   t.after(() => rmSync(dir, { recursive: true, force: true }));
-  if (git) spawnSync("git", ["init", "-q"], { cwd: dir });
+  if (git) gitInit(dir);
   const write = (rel, content) => {
     mkdirSync(dirname(join(dir, rel)), { recursive: true });
     writeFileSync(join(dir, rel), content);

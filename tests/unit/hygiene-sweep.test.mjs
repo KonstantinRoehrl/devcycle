@@ -5,6 +5,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
+import { gitInit } from "./helpers.mjs";
 import { loadRegistry } from "../../scripts/hygiene-registry.mjs";
 import { SCANNERS } from "../../scripts/hygiene-scanners.mjs";
 import { CHURN_WINDOW, churnByFile, clusterCandidates, detectStacks, finalizeSweep, resolveCommand, runSweep, selectTools } from "../../scripts/hygiene-sweep.mjs";
@@ -179,7 +180,7 @@ test("the CLI sweeps a git repo, reads the staleTodoDays override, and refuses a
   const repo = repoWith({ "a.js": "// TODO: old\n" });
   const gitEnv = { ...process.env, GIT_AUTHOR_DATE: "2020-01-01T00:00:00Z", GIT_COMMITTER_DATE: "2020-01-01T00:00:00Z" };
   const g = (...a) => execFileSync("git", ["-C", repo, "-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", ...a], { env: gitEnv });
-  g("init", "-q"); g("add", "."); g("commit", "-q", "-m", "init");
+  gitInit(repo); g("add", "."); g("commit", "-q", "-m", "init");
   const out = join(makeTempDir("hyg-out-"), "s");
   const summary = JSON.parse(execFileSync("node", [SCRIPT, "run", "--out", out, "--repo", repo], { encoding: "utf8" }));
   assert.equal(summary.candidates, 1);
@@ -198,7 +199,7 @@ const gitRepo = (files) => {
   const repo = repoWith(files);
   const g = (...a) => execFileSync("git", ["-C", repo, "-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", ...a],
     { env: { ...process.env, GIT_AUTHOR_DATE: "2020-01-01T00:00:00Z", GIT_COMMITTER_DATE: "2020-01-01T00:00:00Z" } });
-  g("init", "-q"); g("add", "."); g("commit", "-q", "-m", "init");
+  gitInit(repo); g("add", "."); g("commit", "-q", "-m", "init");
   return repo;
 };
 const sweepOnly = (repo, over = {}) => runSweep({ repoRoot: repo, outDir: join(makeTempDir("hyg-out-"), "s"), registry: { ...registry(), tools: [] },
@@ -440,7 +441,7 @@ test("churnByFile counts commits and lines changed per file inside the one windo
   assert.deepEqual(CHURN_WINDOW, ["--since=6 months ago", "-n", "500"]);
   const repo = repoWith({ "a.js": "one\ntwo\nthree\n", "b.png": "\u0000\u0001" });
   const g = (...a) => execFileSync("git", ["-C", repo, "-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", ...a]);
-  g("init", "-q"); g("add", "."); g("commit", "-q", "-m", "init");
+  gitInit(repo); g("add", "."); g("commit", "-q", "-m", "init");
   writeFileSync(join(repo, "a.js"), "one\n2\nthree\n");
   g("commit", "-q", "-am", "edit");
   const { churn, lines, commits, error } = churnByFile(repo);

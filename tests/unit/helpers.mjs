@@ -30,10 +30,17 @@ export function sh(cmd, args, opts = {}) {
   return execFileSync(cmd, args, { encoding: "utf8", ...opts });
 }
 
+// `git init` for a throwaway repo. Git for Windows' system config sets core.autocrlf=true, which a
+// fresh repo would inherit and then rewrite fixture line endings (#419 RC8); `false` keeps LF.
+export function gitInit(dir, args = []) {
+  sh("git", ["init", "-q", ...args], { cwd: dir });
+  sh("git", ["config", "core.autocrlf", "false"], { cwd: dir });
+}
+
 // Throwaway git repo with one empty root commit on main.
 export function makeRepo() {
   const dir = makeTempDir("devcycle-test-repo-");
-  sh("git", ["init", "-q", "-b", "main"], { cwd: dir });
+  gitInit(dir, ["-b", "main"]);
   sh("git", [...GIT_IDENT, "commit", "--allow-empty", "-qm", "init"], { cwd: dir });
   return dir;
 }
@@ -55,6 +62,7 @@ export function behindClone() {
   commitAll(origin, "feat: add a (#7)");
   const clone = join(realpathSync(makeTempDir("triage-clone-")), "c");
   sh("git", ["clone", "-q", origin, clone], { env: cleanEnv() });
+  sh("git", ["-C", clone, "config", "core.autocrlf", "false"], { env: cleanEnv() });
   writeInto(origin, "scripts/b.mjs", "b\n");
   commitAll(origin, "fix: add b (#8)");
   sh("git", ["-C", clone, "fetch", "-q"], { env: cleanEnv() });

@@ -7,7 +7,7 @@ import { gitToplevel, hashSession, repoSlug } from "../../scripts/run-record.mjs
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { checkState, ownershipOf } from "../../scripts/resume-check.mjs";
 import { CURRENT_FORMAT } from "../../scripts/cycle-format.mjs";
-import { commitAll, makeFakeBin, makeRepo, sh, writeInto } from "./helpers.mjs";
+import { commitAll, gitInit, makeFakeBin, makeRepo, sh, writeInto } from "./helpers.mjs";
 import { fileURLToPath } from "node:url";
 
 const SCRIPT = join(process.cwd(), "scripts/resume-check.mjs");
@@ -160,7 +160,7 @@ test("a matching root: passes when it is written in Windows 8.3 short form, whic
   try {
     const long = join(realpathSync.native(repo), "a-directory-name-longer-than-eight-characters");
     mkdirSync(join(long, ".devcycle"), { recursive: true });
-    sh("git", ["init", "-q"], { cwd: long });
+    gitInit(long);
     const short = windowsShortPath(long);
     if (short === null) return t.skip("this volume has 8.3 short names disabled");
     const state = join(long, ".devcycle", "state.md");
@@ -975,7 +975,7 @@ test("merged: ancestry still fires when the topic's reflog is gone", () => {
 // A bare repository to push to and pull from, and a topic branch deleted and recreated at the cut.
 const bareRemote = () => {
   const remote = makeTempDir("resume-check-remote-");
-  sh("git", ["init", "-q", "--bare"], { cwd: remote });
+  gitInit(remote, ["--bare"]);
   return remote;
 };
 const recreateTopicAtCut = (c) => {

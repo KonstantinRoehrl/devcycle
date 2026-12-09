@@ -11,6 +11,7 @@ import { uncontrolledStop } from "../../scripts/cycle-position.mjs";
 import { processStartTime } from "../../scripts/file-lock.mjs";
 import { gitToplevel, hashSession, recordPath } from "../../scripts/run-record.mjs";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
+import { gitInit } from "./helpers.mjs";
 import { fileURLToPath } from "node:url";
 
 process.env.DEVCYCLE_RUNS_DIR = makeTempDir("cycle-position-runs-");
@@ -29,7 +30,7 @@ const lastStampOf = (name) =>
 // main transcript, a copy of `transcript` (null: none) last written at `mtime`.
 function world({ handoff = "pending 2026-10-30T08:00:00Z", updated = UPDATED, extra = [], transcript = "api-error", mtime = HOUR_AGO } = {}) {
   const root = realpathSync.native(makeTempDir("cycle-position-"));
-  execFileSync("git", ["init", "-q", root]);
+  gitInit(root);
   mkdirSync(join(root, ".devcycle"));
   const statePath = join(root, ".devcycle", "state.md");
   writeFileSync(statePath, [

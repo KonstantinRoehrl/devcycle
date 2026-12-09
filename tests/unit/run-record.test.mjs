@@ -5,7 +5,7 @@ import { readFileSync, readdirSync, writeFileSync, existsSync, realpathSync, mkd
 import { join, dirname } from "node:path";
 import { createHash } from "node:crypto";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
-import { makeRepo } from "./helpers.mjs";
+import { gitInit, makeRepo } from "./helpers.mjs";
 import { repoSlug, hashSession, recordPath, gitToplevel, diffStats } from "../../scripts/run-record.mjs";
 
 const SCRIPT = fileURLToPath(new URL("../../scripts/run-record.mjs", import.meta.url));
@@ -270,7 +270,7 @@ test("new derives repoSlug from the real git toplevel, not the invoking cwd", ()
   // nested subdir's path.
   const tempRepo = realpathSync(makeTempDir("temp-repo-"));
   // Initialize git repo in temp directory
-  spawnSync("git", ["init", "-q"], { cwd: tempRepo });
+  gitInit(tempRepo);
   // Create nested subdirectory and spawn from there
   const nestedDir = join(tempRepo, "nested", "subdir");
   mkdirSync(nestedDir, { recursive: true });
@@ -294,7 +294,7 @@ test("new derives repoSlug from the real git toplevel, not the invoking cwd", ()
 
 test("gitToplevel resolves a nested subdirectory to the real git repo root", () => {
   const tempRepo = realpathSync(makeTempDir("temp-repo-"));
-  spawnSync("git", ["init", "-q"], { cwd: tempRepo });
+  gitInit(tempRepo);
   const nestedDir = join(tempRepo, "nested", "subdir");
   mkdirSync(nestedDir, { recursive: true });
 
@@ -545,7 +545,7 @@ test("the workload subcommand computes real git diff stats and writes a schema-v
   // repo under tmpdir(), not the fixture-string "/tmp/demo" paths the non-git tests use, because
   // diffStats shells out to real `git diff` against it.
   const tempRepo = realpathSync(makeTempDir("temp-repo-workload-"));
-  spawnSync("git", ["init", "-q"], { cwd: tempRepo });
+  gitInit(tempRepo);
   spawnSync("git", ["config", "user.email", "test@example.com"], { cwd: tempRepo });
   spawnSync("git", ["config", "user.name", "Test"], { cwd: tempRepo });
   writeFileSync(join(tempRepo, "base.txt"), "base\n");
@@ -660,7 +660,7 @@ test("gate-deferred-foreign-change stays a valid run-record event, so records wr
 
 test("gitToplevel canonicalizes a linked worktree to the main checkout (#104)", () => {
   const tempRepo = realpathSync(makeTempDir("temp-repo-"));
-  spawnSync("git", ["init", "-q"], { cwd: tempRepo });
+  gitInit(tempRepo);
   spawnSync("git", ["-C", tempRepo, "config", "user.email", "t@e.st"]);
   spawnSync("git", ["-C", tempRepo, "config", "user.name", "t"]);
   writeFileSync(join(tempRepo, "f"), "x");

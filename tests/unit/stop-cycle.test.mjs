@@ -11,7 +11,7 @@ import { logStep } from "../../scripts/stage-log.mjs";
 import { processStartTime } from "../../scripts/file-lock.mjs";
 import { finalizeStop, listCandidates, requestStop, resumeStopped, waitForQuiet } from "../../scripts/stop-cycle.mjs";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
-import { commitAll, makeFakeBin, makeRepo, sh, writeInto } from "./helpers.mjs";
+import { commitAll, gitInit, makeFakeBin, makeRepo, sh, writeInto } from "./helpers.mjs";
 
 process.env.DEVCYCLE_RUNS_DIR = makeTempDir("stop-cycle-runs-");
 const SCRIPT = join(process.cwd(), "scripts/stop-cycle.mjs");
@@ -23,7 +23,7 @@ const OLD = "2026-10-30T09:00:00Z";
 
 function cycle({ stage = "planning", run = RUN, root: recordedRoot } = {}) {
   const root = realpathSync.native(makeTempDir("stop-cycle-"));
-  execFileSync("git", ["init", "-q", root]);
+  gitInit(root);
   mkdirSync(join(root, ".devcycle"));
   const state = join(root, ".devcycle/state.md");
   writeFileSync(state, [

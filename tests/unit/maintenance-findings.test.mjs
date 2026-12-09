@@ -5,6 +5,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
+import { gitInit } from "./helpers.mjs";
 import {
   maintDir, findingId, validateMaintenanceFinding, recordMaintenanceFinding,
   readMaintenanceFindings, findMaintenanceFindingById, rankByTrending,
@@ -315,7 +316,7 @@ test("apply-pass: --root targets that tree, not the cwd", () => {
 test("apply-pass: --dry-run --ref reads the store as committed at that ref", () => {
   const r = root();
   const git = (...args) => execFileSync("git", args, { cwd: r, encoding: "utf8" });
-  git("init", "-q");
+  gitInit(r);
   apply(r, [entry()], "2026-09-01");
   assert.equal(readMaintenanceFindings(r).length, 1, "the pass wrote the record the commit captures");
   git("add", ".");
@@ -399,7 +400,7 @@ const GH_DOWN = "exit 1";
 const storeRepo = () => {
   const r = root();
   const g = (...args) => execFileSync("git", args, { cwd: r, encoding: "utf8" }).trim();
-  g("init", "-q", "-b", "dev");
+  gitInit(r, ["-b", "dev"]);
   g("config", "user.email", "t@example.com");
   g("config", "user.name", "t");
   g("config", "commit.gpgsign", "false");
