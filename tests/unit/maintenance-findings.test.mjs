@@ -2,10 +2,10 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
-import { gitInit } from "./helpers.mjs";
+import { gitInit, makeFakeBin } from "./helpers.mjs";
 import {
   maintDir, findingId, validateMaintenanceFinding, recordMaintenanceFinding,
   readMaintenanceFindings, findMaintenanceFindingById, rankByTrending,
@@ -391,12 +391,8 @@ test("dismiss: a legacy github-issue record is refused, left for --resolve", () 
 });
 
 // stranded runs on real temp repos; gh is stubbed so no test reaches the network.
-const ghStub = (script) => {
-  const bin = makeTempDir("gh-stub-");
-  writeFileSync(join(bin, "gh"), `#!/bin/sh\n${script}\n`, { mode: 0o755 });
-  return { ...process.env, PATH: `${bin}:${process.env.PATH}` };
-};
-const GH_DOWN = "exit 1";
+const ghStub = (script) => ({ ...process.env, PATH: `${makeFakeBin("gh", script)}${delimiter}${process.env.PATH}` });
+const GH_DOWN = "process.exit(1);";
 const storeRepo = () => {
   const r = root();
   const g = (...args) => execFileSync("git", args, { cwd: r, encoding: "utf8" }).trim();
@@ -446,7 +442,7 @@ test("stranded: a merged PR reported by gh counts as landed", () => {
   g("switch", "-q", "-c", "chore/maintenance-findings-2026-09-20");
   commitRecord(ACTIVE, "store");
   g("switch", "-q", "dev");
-  const res = stranded(r, ghStub(`echo '[{"number":7}]'`));
+  const res = stranded(r, ghStub(`process.stdout.write('[{"number":7}]\\n');`));
   assert.equal(res.status, 0, res.stderr);
   assert.equal(res.stdout, "");
 });

@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import platform from "../workflows/lib/platform.js";
 import { runsObserved, isIso } from "./journal.mjs";
 import { cmpSemver, SEMVER_RE } from "./semver.mjs";
 import { readPolicy, severityPercentile, derivedSeverityThreshold } from "./reinforcement-policy.mjs";
@@ -62,7 +63,8 @@ export function defaultRunCheck(verifyVal, opts = {}) {
   // verify → unmeasurable, never a stat-only "held".
   if (!argv) return { status: "unrunnable", detail: "unrunnable: check did not execute" };
   try {
-    const r = spawnSync(argv[0], argv.slice(1), { cwd: root, timeout: timeoutMs, maxBuffer });
+    const spec = platform.spawnSpec(argv[0], argv.slice(1));
+    const r = spawnSync(spec.file, spec.args, { cwd: root, timeout: timeoutMs, maxBuffer, ...spec.options, windowsHide: true });
     // A timeout (ETIMEDOUT), an output overflow (ENOBUFS) or a spawn failure is a broken harness,
     // not a measurement: reporting it as unmeasurable files it as a missing run instead.
     if (r.error) return { status: "errored", detail: `errored: ${r.error.code ?? r.error.message}` };

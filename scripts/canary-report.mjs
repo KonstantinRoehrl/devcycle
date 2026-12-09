@@ -6,6 +6,7 @@
 // therefore bumps dev's pin, read from the fetched dev branch, and not the pin of the main it tested.
 import { appendFileSync, mkdirSync, writeFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
+import platform from "../workflows/lib/platform.js";
 import { dirname, join } from "node:path";
 import { parseFlags, requireValue } from "./cli-flags.mjs";
 import { isMain } from "./is-main.mjs";
@@ -169,7 +170,10 @@ function main([command, ...rest]) {
   }
   if (command === "report") {
     const { flags } = parseFlags(rest, { "--verdict": "value", "--version": "value", "--step": "value", "--run-url": "value" });
-    const gh = (args) => execFileSync("gh", args, { encoding: "utf8" });
+    const gh = (args) => {
+      const spec = platform.spawnSpec("gh", args);
+      return execFileSync(spec.file, spec.args, { encoding: "utf8", ...spec.options, windowsHide: true });
+    };
     const git = (args) => execFileSync("git", args, { encoding: "utf8" });
     const version = requireValue(flags, "--version");
     const action = report({ verdict: requireValue(flags, "--verdict"), version, step: flags["--step"] ?? "", runUrl: requireValue(flags, "--run-url"), gh, git, token: process.env.GH_TOKEN, repo: process.env.GH_REPO });

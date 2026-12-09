@@ -47,7 +47,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync, rmSync
 import { dirname, join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { parseFlags, requireValue } from "./cli-flags.mjs";
-import { djb2, normalizeBody } from "./pr-review-intake.mjs";
+import { djb2, execViaLayer, normalizeBody } from "./pr-review-intake.mjs";
 import { makeTempDir } from "./temp-dir.mjs";
 
 export const FOOTER_MARKER = "🤖 Posted by Claude Code on behalf of";
@@ -115,7 +115,7 @@ function normalizePendingReview(data, reviewId) {
   };
 }
 
-export const defaultPostRunner = (exec = execFileSync) => {
+export const defaultPostRunner = (exec = execViaLayer) => {
   const api = (args) => exec("gh", args, { encoding: "utf8", timeout: 5000, stdio: ["ignore", "pipe", "pipe"] });
   return {
     whoami: () => api(["api", "user", "--jq", ".login"]).trim(),

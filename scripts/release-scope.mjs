@@ -14,6 +14,7 @@
 //   --repo <owner/name>  the repository whose PRs to read; defaults to $GITHUB_REPOSITORY, then to `gh repo view`
 //   --release-pr <n>     also diff this release PR's closing list against the PRs' own
 import { execFileSync } from "node:child_process";
+import platform from "../workflows/lib/platform.js";
 import { parseFlags } from "./cli-flags.mjs";
 import { isMain } from "./is-main.mjs";
 import { closingIssues, collectPulls, commitEntries, proseOf, readPull, unreleasedCommits } from "./release-closing-refs.mjs";
@@ -77,11 +78,13 @@ function checkVersion({ "--version": version, "--release-pr": releasePr }) {
   if (!VERSION_FORM.test(version)) throw new Error(`--version "${version}" must look like X.Y.Z, without a v prefix`);
 }
 
+function ghRepoView() {
+  const spec = platform.spawnSpec("gh", ["repo", "view", "--json", "nameWithOwner", "--jq", ".nameWithOwner"]);
+  return execFileSync(spec.file, spec.args, { encoding: "utf8", ...spec.options, windowsHide: true }).trim();
+}
+
 function resolveRepo(flagValue) {
-  const repo =
-    flagValue ??
-    process.env.GITHUB_REPOSITORY ??
-    execFileSync("gh", ["repo", "view", "--json", "nameWithOwner", "--jq", ".nameWithOwner"], { encoding: "utf8" }).trim();
+  const repo = flagValue ?? process.env.GITHUB_REPOSITORY ?? ghRepoView();
   if (!repo) throw new Error("could not determine the repository; pass --repo");
   return repo;
 }
