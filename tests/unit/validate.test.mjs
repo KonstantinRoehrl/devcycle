@@ -13,7 +13,7 @@ import { recordStoreTrackingErrors, docsSubdirTrackingErrors } from "../../scrip
 import { closure } from "../../scripts/context-closure.mjs";
 import { ROLES_TABLE_HEAD, rolesTableRows } from "../../scripts/model-policy.mjs";
 
-const REPO_ROOT = new URL("../..", import.meta.url).pathname;
+const REPO_ROOT = fileURLToPath(new URL("../..", import.meta.url));
 
 // The routing table check 6 reads. `cycle` is confirm-first, so the table has to
 // name its justification; helpers.mjs's base table predates that arm and is owned

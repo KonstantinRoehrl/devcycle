@@ -3,8 +3,9 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { HANDLER_NAMES, selectSubcommand } from "../../scripts/dream.mjs";
+import { fileURLToPath } from "node:url";
 
-const REPO_ROOT = new URL("../../", import.meta.url).pathname;
+const REPO_ROOT = fileURLToPath(new URL("../../", import.meta.url));
 const read = (p) => readFileSync(join(REPO_ROOT, p), "utf8");
 
 // Parsed from source, the way golden-path's C3 leg 1 reads it: the literal list is what the

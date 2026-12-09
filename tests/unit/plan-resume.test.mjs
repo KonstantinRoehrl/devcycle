@@ -9,8 +9,8 @@ import { logStep } from "../../scripts/stage-log.mjs";
 import { pathInsideRoot, planPosition, readPlanPosition } from "../../scripts/plan-resume.mjs";
 import { writeInto } from "./helpers.mjs";
 
-const SCRIPT = new URL("../../scripts/plan-resume.mjs", import.meta.url).pathname;
-const ASSEMBLE = new URL("../../scripts/plan-assemble.mjs", import.meta.url).pathname;
+const SCRIPT = fileURLToPath(new URL("../../scripts/plan-resume.mjs", import.meta.url));
+const ASSEMBLE = fileURLToPath(new URL("../../scripts/plan-assemble.mjs", import.meta.url));
 const RUN = "00000000000000c5";
 const WORK = `.devcycle/plan-work/${RUN}`;
 const STATE = `# devcycle state\n- stage: planning\n- run: ${RUN}\n`;

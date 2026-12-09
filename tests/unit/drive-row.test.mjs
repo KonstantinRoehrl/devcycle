@@ -6,8 +6,9 @@ import { join } from "node:path";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { rewriteCeiling, rowField, setAdvisor, setEscalate } from "../../scripts/drive-row.mjs";
 import { ceilingFrom, describeEscalation, parseAdvisor, parseEscalateToken } from "../../scripts/model-policy.mjs";
+import { fileURLToPath } from "node:url";
 
-const SCRIPT = new URL("../../scripts/drive-row.mjs", import.meta.url).pathname;
+const SCRIPT = fileURLToPath(new URL("../../scripts/drive-row.mjs", import.meta.url));
 const HASH = "0123456789ab";
 const ROW = `auto model=claude-opus-5-5 effort=high opted=2026-12-05T09:00:00Z via=answer escalate=fable:2@${HASH}~opus advisor=opus~opus`;
 

@@ -37,10 +37,11 @@ import { readPromotions, recordPromotion } from "../../scripts/promotions.mjs";
 import { repoSlug, hashSession } from "../../scripts/run-record.mjs";
 import { readPolicy } from "../../scripts/reinforcement-policy.mjs";
 import { recordMaintenanceFinding } from "../../scripts/maintenance-findings.mjs";
+import { fileURLToPath } from "node:url";
 
-const SCRIPT = new URL("../../scripts/dream.mjs", import.meta.url).pathname;
+const SCRIPT = fileURLToPath(new URL("../../scripts/dream.mjs", import.meta.url));
 // This repo itself, for the criteria that must run against its real promotion records.
-const REPO_ROOT = new URL("../../", import.meta.url).pathname;
+const REPO_ROOT = fileURLToPath(new URL("../../", import.meta.url));
 
 const repo = () => makeTempDir("dream-repo-");
 

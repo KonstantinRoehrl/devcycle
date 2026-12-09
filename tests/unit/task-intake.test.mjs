@@ -7,8 +7,9 @@ import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { commitAll, makeRepo, PLUGIN_DIR, spacedPluginCopy, writeInto } from "./helpers.mjs";
 import { acquireDriveLock, driveTokenHash, releaseDriveLock } from "../../scripts/drive-lock.mjs";
 import { RESET_CAP, RESET_OUTCOME } from "../../scripts/task-ledger.mjs";
+import { fileURLToPath } from "node:url";
 
-const SCRIPT = new URL("../../scripts/task-intake.mjs", import.meta.url).pathname;
+const SCRIPT = fileURLToPath(new URL("../../scripts/task-intake.mjs", import.meta.url));
 const RUN = "0123456789abcdef";
 const PREAMBLE = "Plan: `docs/plan.md`\nBranch: `feat/x` (cut from `dev` at `abc1234`)\nProfile: `standard` (evidence tail 20 lines)\n";
 const STARTED = "2026-10-08T10:00:00Z";

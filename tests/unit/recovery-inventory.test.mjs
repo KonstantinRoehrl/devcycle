@@ -8,9 +8,10 @@ import { logStep } from "../../scripts/stage-log.mjs";
 import { gitToplevel, hashSession, recordPath } from "../../scripts/run-record.mjs";
 import { ADAPTERS, adapterFor, recoveryInventory, resolveAmbiguous } from "../../scripts/recovery-inventory.mjs";
 import { commitAll, makeRepo, writeInto } from "./helpers.mjs";
+import { fileURLToPath } from "node:url";
 
-const SCRIPT = new URL("../../scripts/recovery-inventory.mjs", import.meta.url).pathname;
-const API_ERROR = new URL("../fixtures/dispatch-health/api-error.jsonl", import.meta.url).pathname;
+const SCRIPT = fileURLToPath(new URL("../../scripts/recovery-inventory.mjs", import.meta.url));
+const API_ERROR = fileURLToPath(new URL("../fixtures/dispatch-health/api-error.jsonl", import.meta.url));
 const RUN = "00000000000000e6";
 const OTHER_RUN = "00000000000000e7";
 const WORK = `.devcycle/plan-work/${RUN}`;

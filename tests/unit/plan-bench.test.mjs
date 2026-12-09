@@ -10,8 +10,9 @@ import {
   benchKnobs, benchSettings, preflight,
 } from "../../scripts/plan-bench.mjs";
 import { PLANNING_RATES, EXECUTION_RATE } from "../../scripts/plan-cost.mjs";
+import { fileURLToPath } from "node:url";
 
-const SCRIPT = new URL("../../scripts/plan-bench.mjs", import.meta.url).pathname;
+const SCRIPT = fileURLToPath(new URL("../../scripts/plan-bench.mjs", import.meta.url));
 const entry = (over) => ({ id: "small-1", size: "small", repoPath: "/repo", baseSha: "71cc4ff", specPath: "docs/s.md", ...over });
 
 test("the default arms are status-quo and inline, two more are opt-in, and the default task counts and rates are pinned", () => {

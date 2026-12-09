@@ -5,8 +5,9 @@ import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { findingId, maintDir, recordMaintenanceFinding } from "../../scripts/maintenance-findings.mjs";
+import { fileURLToPath } from "node:url";
 
-const SCRIPT = new URL("../../scripts/hygiene-sweep.mjs", import.meta.url).pathname;
+const SCRIPT = fileURLToPath(new URL("../../scripts/hygiene-sweep.mjs", import.meta.url));
 const source = (name) => `export function ${name}(value) {\n  return value + 1;\n}\n`;
 
 // A committed repo whose history makes `b` the biggest cluster by blast radius and `a` the one that changes together most:

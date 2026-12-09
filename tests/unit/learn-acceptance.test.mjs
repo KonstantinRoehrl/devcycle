@@ -6,10 +6,11 @@ import { join } from "node:path";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { repoSlug } from "../../scripts/run-record.mjs";
 import { verify, installedVersion } from "../../scripts/verification.mjs";
+import { fileURLToPath } from "node:url";
 
-const SCRIPT = new URL("../../scripts/dream.mjs", import.meta.url).pathname;
-const DOCTOR = new URL("../../scripts/doctor.mjs", import.meta.url).pathname;
-const FIXTURES = new URL("../fixtures/learn/", import.meta.url).pathname;
+const SCRIPT = fileURLToPath(new URL("../../scripts/dream.mjs", import.meta.url));
+const DOCTOR = fileURLToPath(new URL("../../scripts/doctor.mjs", import.meta.url));
+const FIXTURES = fileURLToPath(new URL("../fixtures/learn/", import.meta.url));
 
 // A whole repo, journal and lesson store on disk, driven only through the CLI.
 function world({ journal = true } = {}) {
@@ -207,7 +208,7 @@ test("acceptance (C, module-level per R-T9-a): resolved-in recurs once installed
 // against constructed cohorts in doctor-report.test.mjs.
 test("acceptance (D, per R-T9-c): the doctor revert sidecar is produced and correctly empty over the fixture", () => {
   const { root, env } = world();
-  const projects = new URL("../fixtures/learn/doctor-projects/", import.meta.url).pathname;
+  const projects = fileURLToPath(new URL("../fixtures/learn/doctor-projects/", import.meta.url));
   const res = spawnSync(process.execPath, [DOCTOR, "--dir", projects],
     { cwd: root, encoding: "utf8", env: { ...process.env, ...env } });
   assert.equal(res.status, 0, res.stderr);

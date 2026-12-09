@@ -5,8 +5,9 @@ import { join } from "node:path";
 import { spawnSync } from "node:child_process";
 import { DEFAULT_CLAIMS_PATH, checkClaims, parseClaims, parseVerified, renderClaims } from "../../scripts/spec-claims.mjs";
 import { commitAll, makeRepo, writeInto } from "./helpers.mjs";
+import { fileURLToPath } from "node:url";
 
-const SCRIPT = new URL("../../scripts/spec-claims.mjs", import.meta.url).pathname;
+const SCRIPT = fileURLToPath(new URL("../../scripts/spec-claims.mjs", import.meta.url));
 const SPEC = "docs/spec.md";
 const VERIFIED = [
   "Verified:",

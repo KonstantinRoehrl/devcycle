@@ -8,8 +8,8 @@ import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { makeRepo } from "./helpers.mjs";
 import { repoSlug, hashSession, recordPath, gitToplevel, diffStats } from "../../scripts/run-record.mjs";
 
-const SCRIPT = new URL("../../scripts/run-record.mjs", import.meta.url).pathname;
-const REPO_ROOT = new URL("../..", import.meta.url).pathname;
+const SCRIPT = fileURLToPath(new URL("../../scripts/run-record.mjs", import.meta.url));
+const REPO_ROOT = fileURLToPath(new URL("../..", import.meta.url));
 
 // Both fixtures below are assembled from fragments so this file — which is tracked and so
 // scanned by scripts/redaction-check.mjs — carries no literal the check matches. Same idiom as
@@ -478,6 +478,7 @@ test("runsDirForRepo falls back to ~/.claude/devcycle/runs when the env var is u
 });
 
 import { validate, validateCulprit, subSchemaFor } from "../../scripts/run-record.mjs";
+import { fileURLToPath } from "node:url";
 
 test("validate reports every violation of a sub-schema", () => {
   const sub = {
@@ -1013,7 +1014,7 @@ test("a cycle-start mint with one --knob per knob still records every knob", () 
   assert.deepEqual(row.knobs, knobs);
 });
 
-const RR = new URL("../../scripts/run-record.mjs", import.meta.url).pathname;
+const RR = fileURLToPath(new URL("../../scripts/run-record.mjs", import.meta.url));
 const rr = (args, env = {}) => spawnSync(process.execPath, [RR, ...args],
   { encoding: "utf8", env: { ...process.env, DEVCYCLE_RUNS_DIR: makeTempDir("run-record-help-"), ...env } });
 

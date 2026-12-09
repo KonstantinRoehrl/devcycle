@@ -7,8 +7,9 @@ import { spawnSync } from "node:child_process";
 import { SOURCES_JSON, isAllowedUrl, sourcesErrors, readSources, installedVersion, stampStatus, digestFreshness, fetchSource } from "../../scripts/platform-sources.mjs";
 import { readVersions } from "../../scripts/claude-code-versions.mjs";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
+import { fileURLToPath } from "node:url";
 
-const REPO_ROOT = new URL("../..", import.meta.url).pathname;
+const REPO_ROOT = fileURLToPath(new URL("../..", import.meta.url));
 const HOSTS = ["code.claude.com", "platform.claude.com"];
 const realRegistry = () => JSON.parse(readFileSync(join(REPO_ROOT, SOURCES_JSON), "utf8"));
 const mutated = (edit) => {

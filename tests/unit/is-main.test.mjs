@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { symlinkSync, writeFileSync, realpathSync } from "node:fs";
 import { join } from "node:path";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { spawnSync } from "node:child_process";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { isMain } from "../../scripts/is-main.mjs";
@@ -26,10 +26,10 @@ test("isMain: an entry reached through a symlink still counts as main (#147)", (
 });
 
 test("isMain: no entry, an unresolvable entry, or another file is not main", () => {
-  const here = pathToFileURL(realpathSync(new URL(import.meta.url).pathname)).href;
+  const here = pathToFileURL(realpathSync(fileURLToPath(new URL(import.meta.url)))).href;
   assert.equal(isMain(here, undefined), false);
   assert.equal(isMain(here, "/nonexistent/entry.mjs"), false);
-  assert.equal(isMain(here, new URL("../../scripts/is-main.mjs", import.meta.url).pathname), false);
+  assert.equal(isMain(here, fileURLToPath(new URL("../../scripts/is-main.mjs", import.meta.url))), false);
 });
 
 // That flag keeps import.meta.url on the symlink path, so resolving only the entry side never matches.

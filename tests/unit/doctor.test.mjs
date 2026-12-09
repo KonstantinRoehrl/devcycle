@@ -25,8 +25,9 @@ import {
 } from "../../scripts/doctor.mjs";
 import { PRICING, costUSD, provisionalCostUSD } from "../../scripts/pricing.mjs";
 import { usd } from "../../scripts/doctor-format.mjs";
+import { fileURLToPath } from "node:url";
 
-const SCRIPT = new URL("../../scripts/doctor.mjs", import.meta.url).pathname;
+const SCRIPT = fileURLToPath(new URL("../../scripts/doctor.mjs", import.meta.url));
 
 const usage = (i, cw, cr, o) => ({
   input_tokens: i, cache_creation_input_tokens: cw,
@@ -1306,7 +1307,7 @@ function importClosure(scriptsDir, entry) {
   return [...seen].sort();
 }
 
-const SCRIPTS_DIR = new URL("../../scripts/", import.meta.url).pathname;
+const SCRIPTS_DIR = fileURLToPath(new URL("../../scripts/", import.meta.url));
 
 test("importClosure follows imports, re-exports and cycles, and each module once", () => {
   const dir = makeTempDir("doctor-closure-");
@@ -1489,7 +1490,7 @@ test("doctor.mjs is importable when process.argv[1] is undefined", () => {
   const r = spawnSync(process.execPath, [
     "-e",
     'import("./scripts/doctor.mjs").then(() => process.exit(0), () => process.exit(1))',
-  ], { cwd: new URL("../../", import.meta.url).pathname, encoding: "utf8" });
+  ], { cwd: fileURLToPath(new URL("../../", import.meta.url)), encoding: "utf8" });
   assert.equal(r.status, 0, "importing must not throw when argv[1] is undefined");
 });
 
@@ -2783,7 +2784,7 @@ test("complianceIssueBody: an inherited-model draft body screens clean through r
     const bodyFile = join(tmp, "draft-body.md");
     writeFileSync(bodyFile, d.body);
     const res = spawnSync(process.execPath,
-      [new URL("../../scripts/redaction-check.mjs", import.meta.url).pathname, "--file", bodyFile],
+      [fileURLToPath(new URL("../../scripts/redaction-check.mjs", import.meta.url)), "--file", bodyFile],
       { encoding: "utf8" });
     assert.equal(res.status, 0, `redaction screen flagged the compliance draft body:\n${res.stdout}${res.stderr}`);
   } finally { rmSync(tmp, { recursive: true, force: true }); }

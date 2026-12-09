@@ -8,9 +8,10 @@ import { makeRepo, writeInto } from "./helpers.mjs";
 import { hashSession, recordPath } from "../../scripts/run-record.mjs";
 import { logStep } from "../../scripts/stage-log.mjs";
 import { planStats, planningEstimate, coordinatorDepth, planningActual, planningLine } from "../../scripts/plan-stats.mjs";
+import { fileURLToPath } from "node:url";
 
-const SCRIPT = new URL("../../scripts/plan-stats.mjs", import.meta.url).pathname;
-const RUN_RECORD = new URL("../../scripts/run-record.mjs", import.meta.url).pathname;
+const SCRIPT = fileURLToPath(new URL("../../scripts/plan-stats.mjs", import.meta.url));
+const RUN_RECORD = fileURLToPath(new URL("../../scripts/run-record.mjs", import.meta.url));
 
 const MAP = "## Dispatch Map\n\n- Wave 1: Task 1, Task 2 (file-disjoint)\n- Wave 2: Task 3 (needs Task 1)\n";
 const cost = (over) => ({ kind: "agent-cost", stage: "planning", role: "drafter", agentId: "a1", usd: 0.5, ...over });

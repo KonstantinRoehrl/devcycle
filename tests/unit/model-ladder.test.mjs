@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { EFFORT_CAP, classStepOf, ladderRung, loadPolicy, qualifiedRules, resolveRole, stepEffort } from "../../scripts/model-policy.mjs";
 import * as pool from "../../scripts/model-pool.mjs";
+import { fileURLToPath } from "node:url";
 
 const OPUS = "claude-opus-5-5";
 const SONNET = "claude-sonnet-5-5";
@@ -11,7 +12,7 @@ const FABLE = "claude-fable-5-2";
 const UNRANKED = "claude-nova-1";
 const policy = loadPolicy();
 const table = pool.loadTable();
-const POOL_CLI = new URL("../../scripts/model-pool.mjs", import.meta.url).pathname;
+const POOL_CLI = fileURLToPath(new URL("../../scripts/model-pool.mjs", import.meta.url));
 const impl = (failures, opts = {}) => resolveRole("implementer", {
   ceiling: OPUS, policy, ...opts,
   facts: { failures, baseEffort: "high", effortReachable: true, ...(opts.facts ?? {}) },

@@ -4,8 +4,9 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { isPollLoop } from "../../hooks/lib/poll-guard.mjs";
+import { fileURLToPath } from "node:url";
 
-const HOOK = new URL("../../hooks/block-destructive-git.mjs", import.meta.url).pathname;
+const HOOK = fileURLToPath(new URL("../../hooks/block-destructive-git.mjs", import.meta.url));
 const POLL = 'until grep -q "^# exit" .devcycle/evidence/5-after.txt; do sleep 5; done';
 const LOOP_FORMS = [POLL, "while ! test -f x; do sleep 1; done", "while true\ndo\n  sleep 30\ndone"];
 

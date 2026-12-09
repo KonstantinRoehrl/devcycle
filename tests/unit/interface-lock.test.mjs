@@ -7,8 +7,9 @@ import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { writeInto } from "./helpers.mjs";
 import { extractLock, renderLock, parseLock, mergeLock, checkLock } from "../../scripts/interface-lock.mjs";
 import { codeSpans } from "../../scripts/cross-task-check.mjs";
+import { fileURLToPath } from "node:url";
 
-const SCRIPT = new URL("../../scripts/interface-lock.mjs", import.meta.url).pathname;
+const SCRIPT = fileURLToPath(new URL("../../scripts/interface-lock.mjs", import.meta.url));
 const block = (n, { consumes = [], produces = [] } = {}) => [
   `### Task ${n}: T${n}`, "", "**Interfaces:**",
   ...consumes.map(([from, text]) => `- Consumes (Task ${from}): ${text}`),

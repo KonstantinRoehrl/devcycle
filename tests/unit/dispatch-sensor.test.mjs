@@ -14,7 +14,7 @@ import { repoSlug, gitToplevel, hashSession } from "../../scripts/run-record.mjs
 import { readProcesses, recordProcess } from "../../scripts/process-registry.mjs";
 import { acquireDriveLock, driveTokenHash, releaseDriveLock } from "../../scripts/drive-lock.mjs";
 
-const HOOK = new URL("../../hooks/dispatch-sensor.mjs", import.meta.url).pathname;
+const HOOK = fileURLToPath(new URL("../../hooks/dispatch-sensor.mjs", import.meta.url));
 const SCHEMA = JSON.parse(readFileSync(new URL("../fixtures/run-record.schema.json", import.meta.url), "utf8"));
 const ROW_SCHEMA = SCHEMA.oneOf.find((b) => b.title === "agent-depth").properties;
 const RUN = "00000000000000a1";

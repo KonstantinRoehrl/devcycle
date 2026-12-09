@@ -4,9 +4,10 @@ import { existsSync, mkdirSync, readFileSync, utimesSync, writeFileSync } from "
 import { join } from "node:path";
 import { spawn, spawnSync } from "node:child_process";
 import { makeRepo, writeInto } from "./helpers.mjs";
+import { fileURLToPath } from "node:url";
 
-const SCRIPT = new URL("../../scripts/capture-evidence.mjs", import.meta.url).pathname;
-const CHECK = new URL("../../scripts/evidence-completeness-check.mjs", import.meta.url).pathname;
+const SCRIPT = fileURLToPath(new URL("../../scripts/capture-evidence.mjs", import.meta.url));
+const CHECK = fileURLToPath(new URL("../../scripts/evidence-completeness-check.mjs", import.meta.url));
 const GATE = `node -e "console.log('ℹ pass 1')"`;
 const PLAN = ["# P", "", `**Verification gate:** \`${GATE}\``, "",
   "### Task 3: T", "**Files:**", "- Modify: a.mjs", "**Evidence:** green-green (behavior-preserving)", "**Quality constraints:** none", "",

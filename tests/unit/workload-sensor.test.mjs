@@ -6,8 +6,9 @@ import { join } from "node:path";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { makeRepo, commitAll, writeInto, sh } from "./helpers.mjs";
 import { repoSlug, gitToplevel } from "../../scripts/run-record.mjs";
+import { fileURLToPath } from "node:url";
 
-const HOOK = new URL("../../hooks/workload-sensor.mjs", import.meta.url).pathname;
+const HOOK = fileURLToPath(new URL("../../hooks/workload-sensor.mjs", import.meta.url));
 
 function stateMd({ stage = "execution", kind = "feature", run = "00000000000000a1", base }) {
   return [

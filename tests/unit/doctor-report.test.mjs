@@ -24,6 +24,7 @@ import { verify, releaseDates, defaultRunCheck, installedVersion } from "../../s
 import { readPolicy } from "../../scripts/reinforcement-policy.mjs";
 import { PRICING } from "../../scripts/pricing.mjs";
 import { usd } from "../../scripts/doctor-format.mjs";
+import { fileURLToPath } from "node:url";
 
 const sha256 = (s) => createHash("sha256").update(s).digest("hex");
 
@@ -1683,7 +1684,7 @@ test("the stale banner reads PARTLY STALE when the newest occurrence is the inst
 // Everything above exercises the draft as a value. The flag itself prints it, and what a filer
 // pastes into gh is that printed form — which nothing read until this test: the comment above
 // issueDraftLines claims the printed form is pinned by a test rather than by nothing.
-const SCRIPT = new URL("../../scripts/doctor.mjs", import.meta.url).pathname;
+const SCRIPT = fileURLToPath(new URL("../../scripts/doctor.mjs", import.meta.url));
 
 // One transcript carrying a devcycle attribution, and the run record that gives its cost a stage
 // and names a culprit — the smallest corpus in which a culprit is rankable and so draftable.

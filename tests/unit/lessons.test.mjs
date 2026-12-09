@@ -12,6 +12,7 @@ import {
   WIN_VERIFY, lessonKind, isConsolidated, planConsolidation,
 } from "../../scripts/lessons.mjs";
 import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 
 function storeFile(text) {
   const p = join(makeTempDir("devcycle-lessons-"), "lessons.md");
@@ -185,7 +186,7 @@ test("a line whose id has neither a recurrence nor a landed date sorts oldest-fi
 });
 
 test("STAGES matches the stage enum the run-record schema declares, in the same order", () => {
-  const schema = JSON.parse(readFileSync(new URL("../fixtures/run-record.schema.json", import.meta.url).pathname, "utf8"));
+  const schema = JSON.parse(readFileSync(fileURLToPath(new URL("../fixtures/run-record.schema.json", import.meta.url)), "utf8"));
   const declared = schema.oneOf.find((s) => s.properties?.kind?.const === "stage").properties.stage.enum;
   assert.deepEqual(STAGES, declared,
     "this module restates the enum because the schema is a JSON fixture, not a module — so the two must be pinned to each other");

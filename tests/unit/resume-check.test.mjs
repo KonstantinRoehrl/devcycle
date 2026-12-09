@@ -8,6 +8,7 @@ import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { checkState, ownershipOf } from "../../scripts/resume-check.mjs";
 import { CURRENT_FORMAT } from "../../scripts/cycle-format.mjs";
 import { commitAll, makeFakeBin, makeRepo, sh, writeInto } from "./helpers.mjs";
+import { fileURLToPath } from "node:url";
 
 const SCRIPT = join(process.cwd(), "scripts/resume-check.mjs");
 const run = (statePath) => spawnSync("node", [SCRIPT, "--state", statePath], { encoding: "utf8" });
@@ -669,7 +670,7 @@ test("a newer-format file whose plan or branch is gone is still reported stale f
 // Claude config dir holding the earlier session's main transcript: a copy of a dispatch-health fixture
 // last written at `mtime`, or none. The child gets both fixture dirs, so it never reads the real ~/.claude.
 const UNCONTROLLED_RUN = "0123456789abcdef";
-const FIXTURE = (name) => new URL(`../fixtures/dispatch-health/${name}.jsonl`, import.meta.url).pathname;
+const FIXTURE = (name) => fileURLToPath(new URL(`../fixtures/dispatch-health/${name}.jsonl`, import.meta.url));
 function interrupted({ stage = "planning", handoff = "pending 2026-10-30T08:00:00Z", transcript = "api-error", mtime = Date.now() - 60 * 60_000 } = {}) {
   const repo = realpathSync.native(makeRepo());
   mkdirSync(join(repo, ".devcycle"));

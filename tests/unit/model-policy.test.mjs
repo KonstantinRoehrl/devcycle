@@ -9,8 +9,9 @@ import {
 } from "../../scripts/model-policy.mjs";
 import { routingLabel } from "../../scripts/drive-progress.mjs";
 import { sha256Hex } from "../../scripts/plan-assemble.mjs";
+import { fileURLToPath } from "node:url";
 
-const SCRIPT = new URL("../../scripts/model-policy.mjs", import.meta.url).pathname;
+const SCRIPT = fileURLToPath(new URL("../../scripts/model-policy.mjs", import.meta.url));
 const OPUS = "claude-opus-5-5";
 const SONNET = "claude-sonnet-5-5";
 const HAIKU = "claude-haiku-5-5";

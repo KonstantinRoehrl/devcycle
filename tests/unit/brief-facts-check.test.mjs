@@ -7,8 +7,9 @@ import { spawnSync } from "node:child_process";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { makeRepo, writeInto } from "./helpers.mjs";
 import { briefFactsLeg } from "../../scripts/brief-facts-check.mjs";
+import { fileURLToPath } from "node:url";
 
-const SCRIPT = new URL("../../scripts/brief-facts-check.mjs", import.meta.url).pathname;
+const SCRIPT = fileURLToPath(new URL("../../scripts/brief-facts-check.mjs", import.meta.url));
 const TEN = "1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n";
 const task = (n, body) => `### Task ${n}: Thing ${n}\n\n${body}\n\n`;
 

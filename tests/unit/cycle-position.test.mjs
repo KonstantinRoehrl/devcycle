@@ -11,6 +11,7 @@ import { uncontrolledStop } from "../../scripts/cycle-position.mjs";
 import { processStartTime } from "../../scripts/file-lock.mjs";
 import { gitToplevel, hashSession, recordPath } from "../../scripts/run-record.mjs";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
+import { fileURLToPath } from "node:url";
 
 process.env.DEVCYCLE_RUNS_DIR = makeTempDir("cycle-position-runs-");
 const RUN = "0123456789abcdef";
@@ -19,7 +20,7 @@ const ME = "sess-me";
 const WORKER = "sess-worker";
 const UPDATED = "2026-10-30T09:00:00Z";
 const HOUR_AGO = Date.now() - 60 * 60_000;
-const FIX = (name) => new URL(`../fixtures/dispatch-health/${name}.jsonl`, import.meta.url).pathname;
+const FIX = (name) => fileURLToPath(new URL(`../fixtures/dispatch-health/${name}.jsonl`, import.meta.url));
 // The fixture's last record's stamp, to the second: what `since` reports for that transcript.
 const lastStampOf = (name) =>
   new Date(JSON.parse(readFileSync(FIX(name), "utf8").trim().split("\n").at(-1)).timestamp).toISOString().replace(/\.\d{3}Z$/, "Z");
