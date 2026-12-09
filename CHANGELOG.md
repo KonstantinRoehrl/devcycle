@@ -1,9 +1,5 @@
 # Changelog
 
-## 0.39.1 — 2026-12-09
-
-- chore(release): prepare v0.40.0
-
 ## 0.40.0 — 2026-12-09
 
 - feat(routing): climb to a stronger model only after a verified failure
