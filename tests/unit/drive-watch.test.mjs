@@ -55,6 +55,7 @@ test("reportedLine reports session starts, task outcomes, wave ends, waits, stop
     "session 1 · 14 tool calls · task=2 event=review-verdict outcome=approved",
     "session 2 · 3 tool calls · task=drive event=user-decision outcome=keep going",
     "session 2 · 5 tool calls · task=3 event=intake outcome=rejected (intake bounce)",
+    "session 2 · 9 tool calls · task=1 event=gate outcome=held (environmental: red on base, exit 1)",
     "wave 1 of 3 complete",
     "wait: usage limit until its reset — resuming at 2026-10-13T05:01:00.000Z",
     "wait: transient failure (api-error), attempt 2 — resuming at 2026-10-13T05:03:00.000Z",

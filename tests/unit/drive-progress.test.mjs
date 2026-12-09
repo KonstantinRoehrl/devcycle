@@ -102,6 +102,13 @@ const stepOf = (entries) => {
   return buildProgress({ run: RUN, plan }).waves[0].tasks[0];
 };
 
+test("a held gate shows as needs-user and a retry note waiting on its commit as committing", () => {
+  const accepted = [entry(9, "review-round", "round 1", "9/review-round/1/0"), entry(9, "review-verdict", "accepted", "9/review-verdict/1/0")];
+  assert.equal(stepOf([...accepted, entry(9, "gate", "held (environmental: red on base, exit 1)", "9/gate/1/0")]).step, "needs-user");
+  assert.equal(stepOf([...accepted, entry(9, "gate", "retried (red, then green)", "9/gate/1/0")]).step, "committing");
+  assert.equal(stepOf([...accepted, entry(9, "gate", "held (environmental: red on base, exit 1)", "9/gate/1/0")]).rejections, 0);
+});
+
 test("an implementer dispatched after a rejection or an intake bounce is a fix pass, fixing for its whole run; a first dispatch stays implementing", () => {
   const reviewed = [
     entry(9, "dispatched", "model sonnet"), entry(9, "report-received", "complete"),

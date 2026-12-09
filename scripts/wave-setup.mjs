@@ -26,7 +26,7 @@ import { loadTable, rank } from "./model-pool.mjs";
 import { rowField } from "./drive-row.mjs";
 import { TEST_FILE_SUFFIXES, fieldValue, gateCommand, parseDispatchMap, planTaskFacts, taskBlocks, taskDependencies, taskFileMap } from "./task-files.mjs";
 import {
-  RESET_CAP, RESET_OUTCOME, depthReading, isNoVerdict, ledgerPlan, nextReviewRound, noVerdictReason, parseLedgerLine, retryCount, runTaskScript, taskFlags, workTreeRoot, UsageError,
+  GATE_EVENT, RESET_CAP, RESET_OUTCOME, depthReading, heldStatus, isNoVerdict, ledgerPlan, nextReviewRound, noVerdictReason, parseLedgerLine, retryCount, runTaskScript, taskFlags, workTreeRoot, UsageError,
 } from "./task-ledger.mjs";
 import { ledgerSlotState } from "./ledger-slot.mjs";
 import { pendingReviewLoop, reviewLoopId } from "./review-loop.mjs";
@@ -83,6 +83,7 @@ export function taskPosition(lines, { pendingLoop = null, retries = () => 0 } = 
   // references/sweep-execution.md logs a dirty target as a user-decision line before anyone answers it.
   if (outcome.startsWith("sweep dirty-targets")) return { position: "sweep-decision", next: "needs-user" };
   if (event === "user-decision") return { position: "user-decision", next: "follow-decision" };
+  if (event === GATE_EVENT) return heldStatus(outcome) === null ? { position: "gate-noted", next: "commit" } : { position: "gate-held", next: "needs-user" };
   if (event === "dispatched" && outcome.startsWith("sweep")) return { position: "sweep-dispatched", next: "rerun-sweep" };
   if (SWEEP_TOKEN.test(outcome)) return { position: "sweep-decision", next: "needs-user" };
   if (event === DISPATCH_ENDED) {

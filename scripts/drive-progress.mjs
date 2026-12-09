@@ -20,7 +20,7 @@ const STEPS = {
   "report-received": "reviewing", "review-round": "reviewing", "missing-findings": "reviewing",
   "dead-implementer": "implementing", "dead-reviewer": "reviewing",
   "reset-implementer": "implementing", "reset-reviewer": "reviewing",
-  rejected: "fixing", "intake-bounce": "fixing", accepted: "committing", deferred: "committing", committed: "committed",
+  rejected: "fixing", "intake-bounce": "fixing", accepted: "committing", deferred: "committing", "gate-noted": "committing", committed: "committed",
 };
 
 // An implementer dispatched after a rejection or an intake bounce is a fix pass: it writes a fresh

@@ -39,7 +39,7 @@ import { costUSD, PRICING, provisionalCostUSD } from "./pricing.mjs";
 import { allowedSet, inSet, ROSTER } from "./resolve-knobs.mjs";
 import { now } from "./stamp.mjs";
 import { parseDispatchMap, taskFileMap } from "./task-files.mjs";
-import { appendRunRecordOnce, ledgerPlan, parseLedgerLine } from "./task-ledger.mjs";
+import { GATE_EVENT, appendRunRecordOnce, ledgerPlan, parseLedgerLine } from "./task-ledger.mjs";
 import { planProgress } from "./wave-setup.mjs";
 
 const { spawnStreaming, killGroup } = agentCli;
@@ -95,7 +95,7 @@ const AUTH_TEXT = /\/login|not logged in|invalid api key|authentication_error|oa
 const BACKOFF_MINUTES = [1, 2, 4, 8, 16, 30];
 const MID_WAVE_LABEL = "Session ended mid-wave:";
 // The ledger events that mean a task moved: a session that adds lines but none of these is churn.
-const OUTCOME_EVENTS = new Set(["committed", "report-received", "review-verdict"]);
+const OUTCOME_EVENTS = new Set(["committed", "report-received", "review-verdict", GATE_EVENT]);
 // An implementer's and a reviewer's dispatch: a session whose only lines are these made no progress,
 // it sent work out and never saw it back.
 const DISPATCH_EVENTS = new Set(["dispatched", "review-round"]);
