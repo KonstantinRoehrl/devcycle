@@ -554,7 +554,7 @@ function markProgressed(ctx) {
 }
 
 function runSession(ctx, bin, args, log, n) {
-  const s = { sessionId: null, environment: null, result: null, limit: null, silent: false, tools: 0, depthTokens: null, model: null, requests: new Map(),
+  const s = { sessionId: null, environment: null, result: null, limit: null, limitEvent: false, silent: false, tools: 0, depthTokens: null, model: null, requests: new Map(),
     pending: new Set(), deadDispatch: null, advisorTally: ctx.advisor ? createAdvisorTally({ alias: ctx.advisor }) : null, advisorUse: null };
   let seen = ledgerEntries(ctx.root, ctx.plan).length;
   return new Promise((settle, fail) => {
@@ -596,6 +596,7 @@ function runSession(ctx, bin, args, log, n) {
         for (const c of e.message?.content ?? []) if (c?.type === "tool_result") s.pending.delete(c.tool_use_id);
       } else if (rejectedLimit(e)) {
         s.limit = rejectedLimit(e);
+        s.limitEvent = true;
       } else if (e.type === "result") {
         s.result = e;
       }
@@ -672,13 +673,28 @@ function readStop(root) {
   }
 }
 
+// A rejected event followed by a non-error result means the session carried on, whatever the unprobed
+// fields say; the last rejected event decides, since credits running out later arrive as a further one.
+const limitHolds = (s) => Boolean(s.limit) && s.limit.credits !== "in-use" && (s.result === null || s.result.is_error === true);
+
+function holdReason(limit) {
+  if (limit.credits !== "unavailable") return "no usage credits reported";
+  return limit.reason ? `credits unavailable: ${limit.reason}` : "credits unavailable";
+}
+
+function limitSignalPart(s) {
+  const signal = s.silent ? "idle" : s.result?.is_error && textLimit(s.resultText) ? "result text" : "rate_limit_event";
+  const info = Object.entries(s.limit.info ?? {}).map(([key, value]) => `${key}=${value}`).join(" ");
+  return `; limit signal ${signal}: ${info}`;
+}
+
 const backoffMs = (attempt) => BACKOFF_MINUTES[Math.min(attempt, BACKOFF_MINUTES.length) - 1] * 60_000;
 
 // A limit with no reset time, an API error that passes, or a session that ended with no result and no ledger
 // line (a connection lost across a sleep): the next session is likely to get further once it
 // passes, so it is backed off and never counted as a stall or churn.
 function transientKind(s, before, after) {
-  if (s.limit && !s.limit.resetAt) return "usage-limit";
+  if (limitHolds(s) && !s.limit.resetAt) return "usage-limit";
   if (s.result?.is_error && apiFailure(s.resultText) === "transient") return "api-error";
   if (s.result === null && !s.environment && !s.silent && !s.deadDispatch && after.lines === before.lines) return "no-result";
   return null;
@@ -716,15 +732,15 @@ function judge({ ctx, opts, s, before, after, stalls, churn, spent, waited, atte
   if (stop) return verdict("stopped", 4, `stopped for you — ${stop.reason}: ${stop.detail}`, { stopReason: stop.reason, stop });
   const overBudget = opts.maxUsd !== undefined && spent >= opts.maxUsd;
   const transient = transientKind(s, before, after);
-  const counts = progressCounts(before, after, { stalls, churn }, Boolean(s.limit || transient));
+  const counts = progressCounts(before, after, { stalls, churn }, limitHolds(s) || Boolean(transient));
   const budgetSpent = () => verdict("budget", 6, `spent $${spent.toFixed(2)} of --max-usd ${opts.maxUsd}`, { ...counts, reason: "max-usd" });
   const said = `The last session said:\n${s.resultText || "(no result)"}`;
   const stalled = (how = "") => verdict("stalled", 5, `stalled: ${counts.stalls} sessions in a row added no ledger line beyond a dispatch's start or ending${how}. ${said}`, counts);
   const churned = () => verdict("stalled", 5, `stalled: ${counts.churn} sessions in a row added ledger lines but no report, verdict or commit. ${said}`, counts);
-  if (s.limit?.resetAt) {
+  if (limitHolds(s) && s.limit.resetAt) {
     if (overBudget) return budgetSpent();
     const ms = resetWaitMs(s.limit.resetAt, clockNow());
-    return verdict("budget", null, null, { ...counts, wait: { ms, what: "usage limit until its reset", charged: false } });
+    return verdict("budget", null, null, { ...counts, wait: { ms, what: `usage limit until its reset (${holdReason(s.limit)})`, charged: false } });
   }
   if (transient) {
     if (overBudget) return budgetSpent();
@@ -734,7 +750,7 @@ function judge({ ctx, opts, s, before, after, stalls, churn, spent, waited, atte
       return verdict("budget", 6,
         `transient failure (${transient}), attempt ${attempt}: backing off ${ms / 60_000} more min would pass --max-backoff — the next /devcycle:continue restarts the run`,
         { ...counts, reason: "wait-cap" });
-    return verdict("transient", null, null, { ...counts, attempts: attempt, wait: { ms, what: `transient failure (${transient}), attempt ${attempt}`, charged: true } });
+    return verdict("transient", null, null, { ...counts, attempts: attempt, wait: { ms, what: `transient failure (${transient === "usage-limit" ? `usage-limit; ${holdReason(s.limit)}` : transient}), attempt ${attempt}`, charged: true } });
   }
   if (s.silent) {
     // Silence with no usage-limit signal may be a limit — or a session that hangs every time, so it
@@ -1075,7 +1091,8 @@ async function walk(ctx, opts, log, trap, runState) {
     attempts = verdict.attempts ?? 0;
     writeRecord(ctx, s, { startedAt, before, after, waveAtStart, ...verdict }, n);
     const cost = s.costUsd !== null ? `, $${s.costUsd.toFixed(2)}` : s.spentUsd > 0 ? `, ~$${s.spentUsd.toFixed(2)} estimated` : "";
-    log(`session ${n} ended — ${verdict.exitReason}; ledger +${after.lines - before.lines}, commits +${after.committed - before.committed}${cost}${s.advisorUse ? advisorEndPart(s.advisorUse) : ""}`);
+    if (s.limitEvent && !limitHolds(s)) log(`session ${n} · usage limit reached, continuing on usage credits`);
+    log(`session ${n} ended — ${verdict.exitReason}; ledger +${after.lines - before.lines}, commits +${after.committed - before.committed}${cost}${s.advisorUse ? advisorEndPart(s.advisorUse) : ""}${s.limitEvent ? limitSignalPart(s) : ""}`);
     for (const waveEnd of waveEnds(ctx.planText, waveAtStart, inFlightFiles(ctx.planText, entriesAfter).wave)) log(waveEnd);
     if (verdict.message) log(verdict.message);
     if (verdict.code !== null) return endOf(verdict);

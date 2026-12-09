@@ -12,7 +12,8 @@
 // `pluginErrors`, `ledger` (lines appended after a `- [<stamp>] ` prefix), `stage` (rewrites the
 // state's `- stage:` row), `stop` ({ reason, detail } written as drive-stop.json), `rateLimitInSec`
 // (a rejected rate_limit_event resetting that many seconds from now),
-// `rateLimitNoReset` (a rejected rate_limit_event that names no reset time), `result`, `isError`,
+// `rateLimitNoReset` (a rejected rate_limit_event that names no reset time; either ends with an error
+// result, as a session a usage limit stopped does, unless `isError` is false), `result`, `isError`,
 // `costUsd`, `denials`, `usage` (the assistant event's usage block), `model` (its `message.model`), `messageId` and `repeat` (that
 // event's message id, and how many times it is streamed, as Claude Code streams one event per
 // content block), `toolUseId` (the id of that event's `tool_use` block) and `toolResult` (a main-thread
@@ -113,10 +114,11 @@ for (const event of step.events ?? []) emit(event);
 const finish = () => {
   process.exitCode = step.exitCode ?? 0;
   if (step.noResult) return;
+  const isError = step.isError ?? (step.rateLimitInSec !== undefined || Boolean(step.rateLimitNoReset));
   emit({
     type: "result",
-    subtype: step.isError ? "error_during_execution" : "success",
-    is_error: Boolean(step.isError),
+    subtype: isError ? "error_during_execution" : "success",
+    is_error: isError,
     result: step.result ?? "done",
     total_cost_usd: step.costUsd ?? 0.01,
     ...(step.modelUsage ? { modelUsage: step.modelUsage } : {}),

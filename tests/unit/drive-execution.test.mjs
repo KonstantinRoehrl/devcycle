@@ -691,7 +691,7 @@ test("a usage limit or a silent session still ends the driver once --max-usd is 
   assert.equal(limited.code, 6, limited.out);
   assert.equal(limited.calls.length, 1, "the driver waited out the limit with the cap already spent");
   assert.match(limited.out, /spent \$2\.00 of --max-usd 1/);
-  assert.match(limited.out, /session 1 ended — budget; [^\n]*, \$2\.00\n/);
+  assert.match(limited.out, /session 1 ended — budget; [^\n]*, \$2\.00; limit signal rate_limit_event: status=rejected resetsAt=\d+\n/);
 
   // The session must stream its usage before it is stopped, so it gets the slow-start allowance.
   const silent = await drive(makeCycle(), [{ hangMs: 60000, usage: { input_tokens: 600_000 } }],
@@ -1526,8 +1526,8 @@ test("the driver keeps .devcycle/drive-progress.json on the run: running per ses
     const waiting = readProgress(root);
     assert.equal(waiting?.state, "waiting", JSON.stringify(waiting));
     assert.equal(waiting.session, null, "a waiting run has no live driven session");
-    assert.equal(waiting.waitWhat, "usage limit until its reset");
-    assert.equal(waiting.waitUntil, driveLogOf(root).match(/wait: usage limit until its reset — resuming at (\S+)/)[1]);
+    assert.equal(waiting.waitWhat, "usage limit until its reset (no usage credits reported)");
+    assert.equal(waiting.waitUntil, driveLogOf(root).match(/wait: usage limit until its reset \(no usage credits reported\) — resuming at (\S+)/)[1]);
     assert.equal(Date.parse(waiting.waitUntil), t0 + 120_000, "the deadline is the limit's reset plus the driver's one-minute margin");
     assert.deepEqual(waiting.waves[0].tasks, [{ task: "1", step: "implementing", round: 0, rejections: 0 }]);
     // The clock stands still, so nothing is logged while it waits: only the heartbeat can move updatedAt.
