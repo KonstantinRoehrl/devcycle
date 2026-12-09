@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { writeFileSync, readFileSync, mkdirSync, rmSync, existsSync } from "node:fs";
-import { join, dirname, basename } from "node:path";
+import { join, dirname, basename, delimiter } from "node:path";
 import { fileURLToPath } from "node:url";
 import { execFileSync } from "node:child_process";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
@@ -885,4 +885,23 @@ test("a stale worktree registration from a killed sweep is pruned, not tripped o
   assert.deepEqual(JSON.parse(res.stdout).applied, ["a.js"]);
   const list = execFileSync("git", ["worktree", "list", "--porcelain"], { cwd: repo, encoding: "utf8" });
   assert.ok(!list.includes(basename(staleParent)), `the stale registration must be pruned:\n${list}`);
+});
+
+// PATH without any directory holding an sh.exe: Git for Windows' usr/bin and bin go, its cmd (git.exe) stays.
+async function withoutShOnPath(fn) {
+  const saved = process.env.PATH;
+  process.env.PATH = saved.split(delimiter).filter((dir) => !existsSync(join(dir, "sh.exe"))).join(delimiter);
+  try {
+    return await fn();
+  } finally {
+    process.env.PATH = saved;
+  }
+}
+
+test("the verify command runs through Git for Windows' sh even with no sh on PATH", { skip: process.platform !== "win32" && "Windows only: off Windows sh comes from PATH, as before" }, async () => {
+  const dir = makeTempDir("mechanical-sweep-verify-");
+  await withoutShOnPath(async () => {
+    assert.deepEqual(await sweep.runVerify("true", dir), { ok: true });
+    assert.deepEqual(await sweep.runVerify("echo failing >&2; exit 3", dir), { ok: false, detail: "exit 3: failing" });
+  });
 });
