@@ -21,12 +21,15 @@
 // `hangAfterResultMs` (stay alive and silent after it), `noResult` (exit without a result event, as a
 // crashed session does), `noInit` (exit before even the init event, as a `claude` that fails at
 // startup does; exit code 1 unless `exitCode` says otherwise), `exitCode`, `synthetic` (after the tool
-// use, one `<synthetic>` assistant event with an all-zero usage block, as an API-error turn writes).
+// use, one `<synthetic>` assistant event with an all-zero usage block, as an API-error turn writes),
+// `events` (an array of raw stream-json events, emitted as given) and `modelUsage` (the result event's
+// `modelUsage` object).
 //
 // A step plays in this order: the init event; its `tool_use` event(s) when it sets `toolUseId`, since
 // in a real session the main-thread tool call is already pending while it writes the ledger; the file
 // writes (`ledger`, `stage`, `stop`) and `pauseAfterWritesMs`; the rate-limit events; the `assistant`
-// event(s) when it sets no `toolUseId`; the `tool_result` event when `toolResult` is set; the result.
+// event(s) when it sets no `toolUseId`; the `tool_result` event when `toolResult` is set; the `events`, in
+// order; the result.
 import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -105,6 +108,7 @@ if (step.synthetic)
   });
 if (step.toolUseId && step.toolResult)
   emit({ type: "user", parent_tool_use_id: null, message: { role: "user", content: [{ type: "tool_result", tool_use_id: step.toolUseId }] } });
+for (const event of step.events ?? []) emit(event);
 
 const finish = () => {
   process.exitCode = step.exitCode ?? 0;
@@ -115,6 +119,7 @@ const finish = () => {
     is_error: Boolean(step.isError),
     result: step.result ?? "done",
     total_cost_usd: step.costUsd ?? 0.01,
+    ...(step.modelUsage ? { modelUsage: step.modelUsage } : {}),
     permission_denials: Array.from({ length: step.denials ?? 0 }, () => ({ tool_name: "Bash" })),
   });
   if (step.hangAfterResultMs) setTimeout(() => {}, step.hangAfterResultMs);

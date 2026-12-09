@@ -15,6 +15,7 @@ import { WATCHER_FILE } from "../../scripts/drive-watcher.mjs";
 import { windowFor } from "../../scripts/depth-bands.mjs";
 import { childEnv, classifyTrackedChanges, inFlightFiles, pickCoordinator, SCRUBBED_ENV, SESSION_START_TOKENS, stopDriver } from "../../scripts/drive-execution.mjs";
 import { rowField } from "../../scripts/drive-row-core.mjs";
+import { costUSD } from "../../scripts/pricing.mjs";
 import { ADVISOR_ALIASES, advisorToken, advisorUnavailable, escalationPlanHash } from "../../scripts/model-policy.mjs";
 import { classifyDrive, HANDLED_REL, readDriveResult, readHandledResult, RESULT_REL, STOP_REQUEST_REL } from "../../scripts/drive-result.mjs";
 import { commitAll, makeFakeBin, makeRepo, sh, writeInto } from "./helpers.mjs";
@@ -368,6 +369,49 @@ test("the driver passes the advisor the row allows, and where it withholds one t
     const line = startsLine(root);
     assert.ok(line.includes(`, effort high${note}, plugins `), line);
   }
+});
+
+const ADVISOR_ITER = { type: "advisor_message", model: "claude-opus-5-5", input_tokens: 22708, output_tokens: 296, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 };
+const advisorRow = () => `${effortRow("high")} ${advisorToken({ alias: "opus", ceiling: rowField(effortRow("high"), "model") })}`;
+const advisorCall = (id, { parent = null } = {}) => [
+  { type: "assistant", parent_tool_use_id: parent, message: { id: `msg_${id}`, content: [{ type: "server_tool_use", id, name: "advisor", input: {} }], usage: { input_tokens: 1, iterations: [ADVISOR_ITER] } } },
+  { type: "assistant", parent_tool_use_id: parent, message: { id: `msg_${id}`, content: [{ type: "advisor_tool_result", tool_use_id: id, content: { type: "advisor_redacted_result", encrypted_content: "x" } }], usage: { input_tokens: 1, iterations: [ADVISOR_ITER] } } },
+];
+
+test("each advisor consultation is a log line, and the session's end line and drive row carry its count and cost", async () => {
+  const root = makeCycle({ drive: advisorRow() });
+  const r = await drive(root, [{ ledger: DONE, stage: "branch-review", events: [...advisorCall("srv_1"), ...advisorCall("srv_2", { parent: "toolu_1" })] }]);
+  assert.equal(r.code, 0, r.out);
+  const log = readFileSync(join(root, ".devcycle", "drive.log"), "utf8");
+  assert.match(log, /\] session 1 · advisor opus consulted \(1\) · reviewed · task=2\n/);
+  assert.match(log, /\] session 1 · advisor opus consulted \(2\) · reviewed · task=2 · subagent\n/);
+  const cost = 2 * costUSD(ADVISOR_ITER, ADVISOR_ITER.model);
+  assert.match(log, new RegExp(`session 1 ended — [^\\n]*; advisor opus: 2 consultations, \\$${cost.toFixed(2).replace(".", "\\.")}\\n`));
+  assert.equal(r.records[0].advisorCalls, 2);
+  assert.equal(r.records[0].advisorCostUsd, cost);
+  assert.equal(r.records[0].advisorCountUnknown, undefined);
+});
+
+test("a session started with --advisor that never consulted says so; one without --advisor prints and records nothing of it", async () => {
+  const quiet = makeCycle({ drive: advisorRow() });
+  const q = await drive(quiet, [{ ledger: DONE, stage: "branch-review" }]);
+  assert.equal(q.code, 0, q.out);
+  assert.match(readFileSync(join(quiet, ".devcycle", "drive.log"), "utf8"), /session 1 ended — [^\n]*; advisor opus: not consulted\n/);
+  assert.deepEqual([q.records[0].advisorCalls, q.records[0].advisorCostUsd], [0, 0]);
+  const none = makeCycle({ drive: effortRow("high") });
+  const n = await drive(none, [{ ledger: DONE, stage: "branch-review", events: advisorCall("srv_1") }]);
+  assert.equal(n.code, 0, n.out);
+  assert.doesNotMatch(readFileSync(join(none, ".devcycle", "drive.log"), "utf8"), /advisor/);
+  assert.deepEqual(Object.keys(n.records[0]).filter((k) => k.startsWith("advisor")), []);
+});
+
+test("an advisor seen only in the result's modelUsage is logged as used with its count unknown", async () => {
+  const root = makeCycle({ drive: advisorRow() });
+  const r = await drive(root, [{ ledger: DONE, stage: "branch-review", modelUsage: { "claude-opus-5-5": { costUSD: 0.2 } } }]);
+  assert.equal(r.code, 0, r.out);
+  assert.match(readFileSync(join(root, ".devcycle", "drive.log"), "utf8"), /session 1 ended — [^\n]*; advisor opus: used, count unknown\n/);
+  assert.equal(r.records[0].advisorCountUnknown, true);
+  assert.deepEqual([r.records[0].advisorCalls, r.records[0].advisorCostUsd], [undefined, undefined]);
 });
 
 test("an effort the driver cannot use refuses the start with exit 3 naming where it came from; a bad --effort is a usage error", () => {

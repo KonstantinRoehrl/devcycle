@@ -16,6 +16,7 @@ import agentCli from "../workflows/lib/agent-cli.js";
 import { defaultBranches, isProtectedBranch } from "./branch-names.mjs";
 import { EFFORT_CHOICES, resolveEffort } from "./claude-settings.mjs";
 import { parseFlags, requireCount, requireValue } from "./cli-flags.mjs";
+import { advisorEndPart, consultationLine, createAdvisorTally } from "./advisor-use.mjs";
 import { contextDepth, OVER_BUDGET, windowFor } from "./depth-bands.mjs";
 import { claudeProjectsDir, resolveReset, SYNTHETIC_MODEL } from "./depth-probe.mjs";
 import { DISPATCH_ENDED, dispatchHealth, recordDeath, sessionSlugDir } from "./dispatch-health.mjs";
@@ -554,7 +555,7 @@ function markProgressed(ctx) {
 
 function runSession(ctx, bin, args, log, n) {
   const s = { sessionId: null, environment: null, result: null, limit: null, silent: false, tools: 0, depthTokens: null, model: null, requests: new Map(),
-    pending: new Set(), deadDispatch: null };
+    pending: new Set(), deadDispatch: null, advisorTally: ctx.advisor ? createAdvisorTally({ alias: ctx.advisor }) : null, advisorUse: null };
   let seen = ledgerEntries(ctx.root, ctx.plan).length;
   return new Promise((settle, fail) => {
     let handle;
@@ -617,6 +618,9 @@ function runSession(ctx, bin, args, log, n) {
         if (!NO_PROGRESS_EVENTS.has(entry.event)) markProgressed(ctx);
       }
       seen = Math.max(seen, entries.length);
+      const lastTask = String(entries.at(-1)?.task ?? "");
+      for (const { ordinal, outcome, subagent } of s.advisorTally?.see(event) ?? [])
+        log(consultationLine({ session: n, alias: ctx.advisor, ordinal, outcome, task: /^\d+$/.test(lastTask) ? lastTask : null, subagent }));
     };
     // This runs inside the stream's data handler, where a throw would end the driver with no result.
     const onStdoutLine = (line) => {
@@ -798,6 +802,11 @@ function writeRecord(ctx, s, r, n) {
   else fields.costUsdEstimated = s.spentUsd;
   if (s.depthTokens !== null) fields.depthTokens = s.depthTokens;
   if (r.waveAtStart !== null) fields.waveAtStart = r.waveAtStart;
+  if (s.advisorUse) {
+    if (s.advisorUse.calls !== null) fields.advisorCalls = s.advisorUse.calls;
+    if (s.advisorUse.costUsd !== null) fields.advisorCostUsd = s.advisorUse.costUsd;
+    if (s.advisorUse.countUnknown) fields.advisorCountUnknown = true;
+  }
   appendRunRecordOnce({ toplevel: gitToplevel(ctx.root), run: ctx.run, kind: "drive", fields, matchKeys: ["sessionHash"] });
 }
 
@@ -1050,6 +1059,9 @@ async function walk(ctx, opts, log, trap, runState) {
     log(`session ${n} starts — wave ${waveAtStart ?? "?"}, model ${ctx.model} (ceiling ${ctx.ceiling}${ctx.escalationNote}), effort ${ctx.effort}${ctx.advisorNote}, plugins ${ctx.surface.plugins}, mcp ${ctx.surface.mcp}`);
     const s = await runSession(ctx, opts.bin, sessionArgs(ctx, opts, spent), log, n);
     runState.sessionStartedAt = null;
+    s.advisorUse = s.advisorTally?.end(s.result) ?? null;
+    for (const { ordinal, subagent } of s.advisorUse?.unclosed ?? [])
+      log(consultationLine({ session: n, alias: ctx.advisor, ordinal, outcome: "unknown", subagent }));
     const entriesAfter = ledgerEntries(ctx.root, ctx.plan);
     const after = progressOf(entriesAfter);
     if (after.advanced > before.advanced) {
@@ -1063,7 +1075,7 @@ async function walk(ctx, opts, log, trap, runState) {
     attempts = verdict.attempts ?? 0;
     writeRecord(ctx, s, { startedAt, before, after, waveAtStart, ...verdict }, n);
     const cost = s.costUsd !== null ? `, $${s.costUsd.toFixed(2)}` : s.spentUsd > 0 ? `, ~$${s.spentUsd.toFixed(2)} estimated` : "";
-    log(`session ${n} ended — ${verdict.exitReason}; ledger +${after.lines - before.lines}, commits +${after.committed - before.committed}${cost}`);
+    log(`session ${n} ended — ${verdict.exitReason}; ledger +${after.lines - before.lines}, commits +${after.committed - before.committed}${cost}${s.advisorUse ? advisorEndPart(s.advisorUse) : ""}`);
     for (const waveEnd of waveEnds(ctx.planText, waveAtStart, inFlightFiles(ctx.planText, entriesAfter).wave)) log(waveEnd);
     if (verdict.message) log(verdict.message);
     if (verdict.code !== null) return endOf(verdict);

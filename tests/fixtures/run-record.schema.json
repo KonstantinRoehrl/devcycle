@@ -459,6 +459,9 @@
         "depthTokens": { "type": "integer", "minimum": 0 },
         "guardDenials": { "type": "integer", "minimum": 0 },
         "waveAtStart": { "type": "integer", "minimum": 1 },
+        "advisorCalls": { "type": "integer", "minimum": 0 },
+        "advisorCostUsd": { "type": "number", "minimum": 0 },
+        "advisorCountUnknown": { "const": true },
         "endRule": {
           "enum": [
             "ceiling", "fallback", "table", "stopped", "handoff", "valve", "stalled", "budget", "transient",
