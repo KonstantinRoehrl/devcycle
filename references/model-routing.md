@@ -45,8 +45,8 @@ model id written here, because ids in playbook prose rot as models change:
   model is never the wrong direction.
 
 **The ladder.** An implementer attempt runs on rung 1 plus its task's verified failures, which
-`verifiedFailures` in `scripts/task-ledger.mjs` counts: blocking review findings, or a red green gate
-that is not environmental. `references/ledger.md` § Task scripts says when it is. Rung 1 is the fast tier at the base effort, rung 2
+`verifiedFailures` in `scripts/task-ledger.mjs` counts: blocking review findings, or a red green gate.
+A red the gate commit's parent shares is a `gate` line, not a rejection (`references/ledger.md` § Task scripts). Rung 1 is the fast tier at the base effort, rung 2
 the fast tier one level of `EFFORT_LEVELS` (`scripts/claude-settings.mjs`) up, capped at `EFFORT_CAP`
 (`scripts/model-policy.mjs`), rung 3 the session tier at the base effort. The ladder adds no round:
 a rejection in review round `ROUND_CAP` (`scripts/review-loop.mjs`) ends the task

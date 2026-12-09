@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
-import { ENVIRONMENTAL_MARK, parseLedgerLine, RESET_CAP, RESET_OUTCOME } from "../../scripts/task-ledger.mjs";
+import { parseLedgerLine, RESET_CAP, RESET_OUTCOME } from "../../scripts/task-ledger.mjs";
 import { buildProgress, PRODUCIBLE_ROUTING_LABELS, PROGRESS_REL, removeProgress, ROUTING_FORMS, routingLabel, writeProgress } from "../../scripts/drive-progress.mjs";
 import { windowFor } from "../../scripts/depth-bands.mjs";
 import { planProgress, taskPosition } from "../../scripts/wave-setup.mjs";
@@ -89,7 +89,7 @@ test("the band counts a review round's rejection once, whether its findings file
   assert.equal(stepOf(first).rejections, 1);
   const gated = [...first, verdict(1, 2, "accepted"), verdict(1, 3, "rejected (green gate: exit 1)")];
   assert.equal(stepOf(gated).rejections, 1);
-  assert.equal(stepOf([...gated, verdict(2, 4, `rejected (green gate: exit 1, ${ENVIRONMENTAL_MARK})`),
+  assert.equal(stepOf([...gated, verdict(2, 4, "rejected (green gate: exit 1)"),
     entry(9, "report-received", "rejected (intake bounce)", "9/report-received/2/0")]).rejections, 3);
 });
 
@@ -339,7 +339,7 @@ test("the documented routing vocabulary is exactly the band's producible labels"
   assert.equal(PRODUCIBLE_ROUTING_LABELS.length, ROUTING_FORMS.length);
   assert.deepEqual(PRODUCIBLE_ROUTING_LABELS, ["capped <family>", "approved", "start <rule>", "session, <why rung 2 was skipped>", "fast",
     "fast, effort <level>", "fast, at its limit", "session", "ceiling", "pinned", "pinned, effort <level>", "pinned, clamped",
-    "pool <i>/<len>", "pool <i>/<len>, effort <level>", "pool <i>/<len> + clamped", "environmental red"]);
+    "pool <i>/<len>", "pool <i>/<len>, effort <level>", "pool <i>/<len> + clamped"]);
 });
 
 test("every ladder outcome reads as its label; a form with no producer reads as none", () => {
@@ -367,27 +367,6 @@ test("every ladder outcome reads as its label; a form with no producer reads as 
     `model escalated:${O} (auto: approved escalation on files=9)`, `model ${S} (pooled: rung 1/2)`])
     assert.equal(routingLabel(old), null, old);
   assert.equal(routingLabel(`${RESET_OUTCOME} 1 of ${RESET_CAP}: model fast:${S} (rung 2, effort xhigh)`), "fast, effort xhigh");
-});
-
-test("a fix pass answering a gate that was red on its base too says so after its routing label", () => {
-  const red = (mark) => `rejected (green gate: exit 1${mark})`;
-  assert.equal(routingLabel(red(`, ${ENVIRONMENTAL_MARK}`)), "environmental red");
-  assert.equal(routingLabel(red("")), null);
-  const routingAfter = (verdict) => {
-    const entries = [
-      entry(1, "dispatched", "model fast (rung 1)"), entry(1, "report-received", "complete"),
-      entry(1, "review-round", "round 1", "1/review-round/1/0"), entry(1, "review-verdict", verdict, "1/review-verdict/1/0"),
-      entry(1, "dispatched", "model fast (rung 1)", "1/dispatched/2/0"),
-    ];
-    const plan = {
-      overview: { waves: 1, tasks: 1, committed: 0, nextWave: 1, perWave: [{ wave: 1, tasks: ["1"], committed: 0 }] },
-      positions: new Map([["1", taskPosition(entries)]]), entries: new Map([["1", entries]]),
-    };
-    const health = new Map([["1", { state: "running", elapsedMs: 1000, toolUses: 1, sinceActivityMs: 0, role: "implementer" }]]);
-    return buildProgress({ run: RUN, plan, health }).waves[0].tasks[0].dispatch.routing;
-  };
-  assert.equal(routingAfter(red(`, ${ENVIRONMENTAL_MARK}`)), "fast, environmental red");
-  assert.equal(routingAfter(red("")), "fast");
 });
 
 test("an approved escalation and a capped one read as their own labels, ahead of the forms they extend", () => {

@@ -829,7 +829,7 @@ test("harvested: executing-waves/model-routing — the ladder's climb and the le
   const topRung = ladderRung(Number.MAX_SAFE_INTEGER);
   for (const clause of [
     "An implementer attempt runs on rung 1 plus its task's verified failures, which `verifiedFailures` in `scripts/task-ledger.mjs` counts",
-    "blocking review findings, or a red green gate that is not environmental.",
+    "blocking review findings, or a red green gate.",
     "Rung 1 is the fast tier at the base effort",
     "capped at `EFFORT_CAP` (`scripts/model-policy.mjs`)",
     `rung ${topRung} the session tier at the base effort`,

@@ -172,7 +172,7 @@ test("createRelay prints one findings rejection per task's review round, every r
     [verdict(1, 1, "rejected (green gate: exit 1)"), true],
     [verdict(1, 1, "rejected (blocking 2)"), false],
     [verdict(2, 1, "rejected (blocking 1)"), true],
-    [verdict(1, 2, "rejected (green gate: exit 1, environmental: red on base)"), true],
+    [verdict(1, 2, "rejected (green gate: exit 1)"), true],
     [verdict(1, 2, "rejected (blocking 1)"), false],
     [verdict(3, 0, "rejected (green gate: exit 1)"), true],
     [verdict(3, 0, "rejected (green gate: exit 1)"), true],

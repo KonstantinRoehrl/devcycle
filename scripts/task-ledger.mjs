@@ -107,7 +107,6 @@ export function rejectedBlocking(outcome) {
   return m ? Number(m[1]) : null;
 }
 
-export const ENVIRONMENTAL_MARK = "environmental: red on base";
 // How a red gate's line opens: task-commit.mjs writes it, verifiedFailures reads it.
 export const GATE_RED_OPENING = "rejected (green gate:";
 
@@ -115,7 +114,7 @@ export const GATE_RED_OPENING = "rejected (green gate:";
 // held the commit, a red that went green on a rerun, and a gate narrowed to a decided command.
 export const GATE_EVENT = "gate";
 export const GATE_RETRIED_OUTCOME = "retried (red, then green)";
-const HELD_OPENING = `held (${ENVIRONMENTAL_MARK}, exit `;
+const HELD_OPENING = "held (environmental: red on base, exit ";
 export const gateHeldOutcome = (status) => `${HELD_OPENING}${status})`;
 // The exit status a gateHeldOutcome text carries, else null.
 export function heldStatus(outcome) {
@@ -145,11 +144,10 @@ export function distinctRejections(entries, counts = isRejection) {
   return [...first.values()];
 }
 
-const climbs = (outcome) => rejectedBlocking(outcome) > 0 ||
-  (outcome.startsWith(GATE_RED_OPENING) && !outcome.includes(ENVIRONMENTAL_MARK));
+const climbs = (outcome) => rejectedBlocking(outcome) > 0 || outcome.startsWith(GATE_RED_OPENING);
 
 // The failures the escalation ladder climbs on: rejections with a blocking review finding or a red
-// green gate that is not environmental.
+// green gate (a red its parent shares is a `gate` line, never a rejection).
 export const verifiedFailures = (entries) => distinctRejections(entries, climbs).length;
 
 // The round a task's next reviewer dispatch takes, from its ledger lines in file order. A verdict —

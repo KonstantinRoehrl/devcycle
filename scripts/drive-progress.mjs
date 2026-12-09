@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { atomicWrite } from "./atomic-write.mjs";
 import { windowFor } from "./depth-bands.mjs";
 import { now } from "./stamp.mjs";
-import { ENVIRONMENTAL_MARK, GATE_RED_OPENING, distinctRejections, nextReviewRound, routingAudit } from "./task-ledger.mjs";
+import { distinctRejections, nextReviewRound, routingAudit } from "./task-ledger.mjs";
 
 export const PROGRESS_REL = ".devcycle/drive-progress.json";
 const INTAKE_BOUNCE = "rejected (intake bounce)";
@@ -38,16 +38,11 @@ function roundOf(entries) {
 const rejectionsOf = (entries) => distinctRejections(entries).length +
   entries.filter((e) => e.outcome.startsWith(INTAKE_BOUNCE)).length;
 
-const literal = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-// The green-gate line scripts/task-commit.mjs writes for a red that its parent commit shares.
-const ENVIRONMENTAL_RED_FORM = new RegExp(`^${literal(GATE_RED_OPENING)} exit \\d+, ${literal(ENVIRONMENTAL_MARK)}\\)$`);
-
-// The band's routing label for a ledger `outcome=` text. Producers: scripts/task-commit.mjs for an
-// environmental red gate; for a routing decision scripts/model-policy.mjs, through
+// The band's routing label for a ledger `outcome=` text. Producers: scripts/model-policy.mjs, through
 // scripts/task-dispatch.mjs, and scripts/model-pool.mjs for a set knob, whose outcome the policy closes
 // with its rung or review note, and a reset re-dispatch puts its reset ahead of it. A driven dispatch names the ceiling after `session:`. Released plugins up to 0.34.0 write the
-// prefix twice ("model model fast…"), so every leading "model " is stripped, and any form that is neither
-// a routing decision nor that red gate reads as null: the band then draws no routing. Each form carries its documented
+// prefix twice ("model model fast…"), so every leading "model " is stripped, and any form that is not
+// a routing decision reads as null: the band then draws no routing. Each form carries its documented
 // label template, which docs/playbooks/executing-waves/unattended.md lists and a test keeps equal.
 // A capped note can close any form, so it is matched first.
 export const ROUTING_FORMS = Object.freeze([
@@ -66,7 +61,6 @@ export const ROUTING_FORMS = Object.freeze([
   [/^\S+ \(pooled: entry (\d+\/\d+)(?:, rung \d(?:, no stronger tier or effort)?|, review)\)$/, (m) => `pool ${m[1]}`, "pool <i>/<len>"],
   [/^\S+ \(pooled: entry (\d+\/\d+)(?:, clamped from \S+)?, rung \d, effort (\S+)\)$/, (m) => `pool ${m[1]}, effort ${m[2]}`, "pool <i>/<len>, effort <level>"],
   [/^\S+ \(pooled: entry (\d+\/\d+), clamped from \S+(?:, rung \d(?:, no stronger tier or effort)?|, review)\)$/, (m) => `pool ${m[1]} + clamped`, "pool <i>/<len> + clamped"],
-  [ENVIRONMENTAL_RED_FORM, () => "environmental red", "environmental red"],
 ]);
 export const PRODUCIBLE_ROUTING_LABELS = Object.freeze(ROUTING_FORMS.map(([, , template]) => template));
 
@@ -112,9 +106,7 @@ export function buildProgress({ run, plan, health = null, tiers = null }) {
   const dispatchOf = (live, entries) => {
     const labelOf = (event) => routingLabel(entries.findLast((e) => e.event === event)?.outcome);
     const event = ROUTING_EVENT[live.role];
-    // A fix pass answering an environmental red climbed nothing for it, so its label says why.
-    const answered = live.role === "implementer" ? labelOf("review-verdict") : null;
-    const routing = [event ? labelOf(event) : null, answered].filter(Boolean).join(", ") || null;
+    const routing = event ? labelOf(event) : null;
     const dispatch = tier({ role: live.role, model: live.model, effort: live.effort, tokens: live.tokens, routing });
     return Object.keys(dispatch).length > 0 ? dispatch : null;
   };

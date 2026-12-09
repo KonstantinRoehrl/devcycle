@@ -7,7 +7,7 @@ import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { makeFakeBin, makeRepo, PLUGIN_DIR, sh, spacedPluginCopy, writeInto } from "./helpers.mjs";
 import { CONTINUATION_HEADING, briefPathFor, continuationPathFor, readDispatchFacts } from "../../scripts/task-dispatch.mjs";
 import { advisorToken, advisorUnavailable, escalationPlanHash, CAPPED_OUTCOME_RE } from "../../scripts/model-policy.mjs";
-import { isNoVerdict, retryCount, taskEntries, unparseableFindings, ENVIRONMENTAL_MARK, MISSING_FINDINGS, RESET_CAP, RESET_OUTCOME } from "../../scripts/task-ledger.mjs";
+import { isNoVerdict, retryCount, taskEntries, unparseableFindings, MISSING_FINDINGS, RESET_CAP, RESET_OUTCOME } from "../../scripts/task-ledger.mjs";
 import { FIGURES_FILE } from "../../scripts/reset-rule.mjs";
 import { PLANNING_DEFAULT_MODELS } from "../../scripts/pricing.mjs";
 import { deathsOf } from "../../scripts/dispatch-health.mjs";
@@ -504,13 +504,11 @@ test("an implementer climbs one rung per verified failure, and records the facts
   verdictLine(repo, "rejected (blocking 2)", 1, 1);
   const second = dispatch(repo, [...implementer, "--round", "1", "--orchestrator", OPUS], undefined, env);
   assert.deepEqual([second.out.effort, second.out.rung, second.out.modelOutcome], ["xhigh", 2, `model fast:${SONNET} (rung 2, effort xhigh)`]);
-  verdictLine(repo, `rejected (green gate: exit 1, ${ENVIRONMENTAL_MARK})`, 1, 2);
-  assert.equal(dispatch(repo, [...implementer, "--round", "1", "--orchestrator", OPUS], undefined, env).out.rung, 2, "an environmental red does not climb");
   verdictLine(repo, "rejected (green gate: exit 1)", 2, 3);
   const third = dispatch(repo, [...implementer, "--round", "2", "--orchestrator", OPUS], undefined, env);
   assert.deepEqual([third.out.model, third.out.effort, third.out.rung, third.out.modelOutcome], [null, "inherit", 3, "model session (rung 3)"]);
-  assert.deepEqual([routingOf(repo, "implementer", 2, 4).tier, routingOf(repo, "implementer", 2, 4).model], ["session", null]);
-  assert.equal("dispatchModel" in routingOf(repo, "implementer", 2, 4), false, "a dispatch with no override records no alias");
+  assert.deepEqual([routingOf(repo, "implementer", 2, 3).tier, routingOf(repo, "implementer", 2, 3).model], ["session", null]);
+  assert.equal("dispatchModel" in routingOf(repo, "implementer", 2, 3), false, "a dispatch with no override records no alias");
 });
 
 test("rung 2 is skipped when the session's Claude Code cannot take a per-dispatch effort", () => {
