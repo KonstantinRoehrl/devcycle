@@ -21,10 +21,12 @@ import { eachRecord } from "./jsonl.mjs";
 import { gitToplevel, recordPath, validateCulprit } from "./run-record.mjs";
 import { isMain } from "./is-main.mjs";
 import { INTEGRATION_BRANCHES, defaultBranches } from "./branch-names.mjs";
-import { ROUND_CAP, exhaustReviewLoop, pendingReviewLoop, reviewLoopId } from "./review-loop.mjs";
+import {
+  ROUND_CAP, exhaustReviewLoop, narrowCommandProblem, narrowDecision, narrowingDecided, pendingReviewLoop, reviewLoopId,
+} from "./review-loop.mjs";
 import {
   GATE_EVENT, GATE_RED_OPENING, GATE_RETRIED_OUTCOME, UsageError, appendLedgerLine, appendRunRecordOnce, checkIds, gateHeldOutcome,
-  isNoVerdict, latestKeyed, ledgerKey, nextRetry, runTaskScript, taskEntries, taskFlags, workTreeRoot,
+  gateNarrowedOutcome, heldStatus, isNoVerdict, latestKeyed, ledgerKey, nextRetry, runTaskScript, taskEntries, taskFlags, workTreeRoot,
 } from "./task-ledger.mjs";
 
 const TRAILER_KEY = "Devcycle-Task";
@@ -36,7 +38,7 @@ const DEFERRED_OUTCOME = "deferred (concurrent sibling edits)";
 const PROOF_LOCK_WAIT_MS = 2000;
 const FLAGS = {
   "--run": "value", "--task": "value", "--plan": "value", "--test-cmd": "value", "--subject": "value",
-  "--culprit": "value", "--trailers": "value", "--ledger": "value",
+  "--culprit": "value", "--trailers": "value", "--ledger": "value", "--narrow-test-cmd": "value", "--book-held": "none",
 };
 const REQUIRED = ["--run", "--task", "--plan", "--test-cmd", "--subject"];
 
@@ -59,12 +61,17 @@ export function commitArgs(argv) {
     culprit: optionalFlag(flags, "--culprit", "a culprit slug") ?? "gate-caught-regression",
     trailers: (optionalFlag(flags, "--trailers", "trailer lines") ?? "").split("\n").map((l) => l.trim()).filter(Boolean),
     ledger: optionalFlag(flags, "--ledger"),
+    narrowTestCmd: optionalFlag(flags, "--narrow-test-cmd", "a narrowed gate command"),
+    bookHeld: flags["--book-held"] === true,
   };
   checkIds(args);
   if (/[\r\n]/.test(args.subject)) throw new UsageError("--subject must be a single line");
   for (const t of args.trailers)
     if (!TRAILER_LINE.test(t) || t.toLowerCase().startsWith(`${TRAILER_KEY.toLowerCase()}:`))
       throw new UsageError(`--trailers line "${t}" is not a "Key: value" trailer other than ${TRAILER_KEY}`);
+  if (args.bookHeld && args.narrowTestCmd !== undefined) throw new UsageError("--narrow-test-cmd and --book-held cannot be given together");
+  const narrowProblem = args.narrowTestCmd === undefined ? null : narrowCommandProblem(args.narrowTestCmd);
+  if (narrowProblem) throw new UsageError(`--narrow-test-cmd ${narrowProblem}`);
   const culpritErrors = validateCulprit(args.culprit);
   if (culpritErrors.length) throw new UsageError(culpritErrors.join("; "));
   return args;
@@ -122,6 +129,7 @@ const currentBranch = (root) => gitOut(root, ["rev-parse", "--abbrev-ref", "HEAD
 
 const gateCapture = (task) => `.devcycle/evidence/${task}-gate.txt`;
 const PARENT_PREFIX = "# devcycle-proof-parent:";
+const NARROWED_PREFIX = "# devcycle-proof-narrowed:";
 
 function provenAlready(root, task, sha) {
   try {
@@ -235,7 +243,7 @@ function namesMissingPath(ctx, sha, parent) {
   const own = [...tree(sha), ...[...ctx.files].flatMap(withDirectories)];
   const base = tree(parent);
   const holds = (paths, name) => (/[*?]/.test(name) ? paths.some((p) => posix.matchesGlob(p, name)) : paths.includes(name));
-  return gatePaths(ctx.testCmd).some((name) => holds(own, name) && !holds(base, name));
+  return gatePaths(ctx.proofCmd).some((name) => holds(own, name) && !holds(base, name));
 }
 
 // Whether a red gate is environmental, not the task's own: the parent lacks nothing the task has
@@ -243,7 +251,7 @@ function namesMissingPath(ctx, sha, parent) {
 // says nothing.
 function environmentalRed(ctx, sha, parent) {
   if (parent === "none" || namesMissingPath(ctx, sha, parent)) return { environmental: false, parentStatus: null };
-  const { run, unrunnable } = proveCommit(ctx.root, parent, ctx.testCmd);
+  const { run, unrunnable } = proveCommit(ctx.root, parent, ctx.proofCmd);
   return { environmental: run.status !== 0 && !unrunnable, parentStatus: run.status };
 }
 
@@ -298,16 +306,21 @@ function recordCommit(ctx, sha) {
 // branch's index, so with another branch checked out a red stops at `branch-mismatch` and the commit stays.
 function proveAndRecord(ctx, sha, action, result) {
   const { root, task } = ctx;
-  const first = proveCommit(root, sha, ctx.testCmd);
+  const first = proveCommit(root, sha, ctx.proofCmd);
   // A runnable red runs once more: one the rerun turns green was the machine's, never the task's.
-  const rerun = first.run.status !== 0 && !first.unrunnable ? proveCommit(root, sha, ctx.testCmd) : null;
+  const rerun = first.run.status !== 0 && !first.unrunnable ? proveCommit(root, sha, ctx.proofCmd) : null;
   const { run, proof, limits, unrunnable } = rerun ?? first;
   const runs = rerun ? [first.run, rerun.run] : [first.run];
-  const footer = [proofLine(proof), ...limits.map((l) => `${LIMIT_PREFIX} ${l}`)];
+  const footer = [
+    proofLine(proof),
+    ...(ctx.narrowTestCmd === undefined ? [] : [`${NARROWED_PREFIX} plan gate=${ctx.testCmd}`]),
+    ...limits.map((l) => `${LIMIT_PREFIX} ${l}`),
+  ];
   const evidenceRef = writeCapture(root, gateCapture(task), runs, footer);
   if (run.status === 0) {
     const retried = rerun ? recordGateNote(ctx, GATE_RETRIED_OUTCOME, evidenceRef) : [];
-    return result(action, { gate: "pass", sha, ...(rerun && { retried: true }), appended: [...retried, ...recordCommit(ctx, sha)] });
+    const narrowed = ctx.narrowTestCmd === undefined ? [] : recordGateNote(ctx, gateNarrowedOutcome(ctx.testCmd), evidenceRef);
+    return result(action, { gate: "pass", sha, ...(rerun && { retried: true }), appended: [...retried, ...narrowed, ...recordCommit(ctx, sha)] });
   }
   if (latestKeyed(ctx.ledgerPath, task, "committed")?.ref === sha)
     return result(unrunnable ? "proof-unrunnable" : "unproven-commit", { gate: "fail", sha, ...(unrunnable && { reason: run.output.trim() }), appended: [] });
@@ -325,19 +338,38 @@ function proveAndRecord(ctx, sha, action, result) {
     const appended = recordGateNote(ctx, gateHeldOutcome(run.status), evidenceRef);
     return result("gate-environmental", { gate: "fail", status: run.status, evidence: evidenceRef, appended });
   }
+  return rejectRound(ctx, run.status, evidenceRef, result);
+}
+
+// A red gate rejects the round its reviewer accepted, so it counts toward the review loop's cap;
+// past it, the red gate is the one item left unresolved. The status goes before the gate's line,
+// so that line never stands without it as one more fix round; a crash between them leaves the
+// accept to gate again.
+function rejectRound(ctx, status, evidenceRef, result) {
+  const { root, task } = ctx;
   const round = latestRound(ctx.ledgerPath, task);
-  // A red gate rejects the round its reviewer accepted, so it counts toward the review loop's cap;
-  // past it, the red gate is the one item left unresolved. The status goes before the gate's line,
-  // so that line never stands without it as one more fix round; a crash between them leaves the
-  // accept to gate again.
   const loopId = round >= ROUND_CAP ? exhaustReviewLoop(root, task, round, 1) : null;
-  const appended = recordGate(ctx, run.status, evidenceRef, round);
+  const appended = recordGate(ctx, status, evidenceRef, round);
   if (!loopId) return result("gate-fail", { gate: "fail", appended });
   return result("needs-user", { gate: "fail", reason: "review loop exhausted-unresolved", loopId, appended });
 }
 
+// The user's call that a held red is the task's own: the hold becomes today's rejection.
+function bookHeld(ctx, result) {
+  const { task } = ctx;
+  const entries = taskEntries(ctx.ledgerPath, task);
+  const held = entries.findLast((e) => e.event === GATE_EVENT);
+  const status = held ? heldStatus(held.outcome) : null;
+  if (typeof status !== "number" || entries.indexOf(held) < entries.findLastIndex((e) => e.event === "review-verdict"))
+    throw new UsageError(`task ${task} has no held gate to book (a gate line "held (environmental: …)" after its latest verdict)`);
+  return rejectRound(ctx, status, held.ref, result);
+}
+
 function commitTask(ctx, branch, result) {
   const { root, task, run, files } = ctx;
+  if (ctx.narrowTestCmd !== undefined && !narrowingDecided(taskEntries(ctx.ledgerPath, task), task, ctx.narrowTestCmd))
+    throw new UsageError(`a narrowed gate needs a user-decision line newer than task ${task}'s latest verdict, its outcome ending with: ${narrowDecision(task, ctx.narrowTestCmd)}`);
+  if (ctx.bookHeld) return bookHeld(ctx, result);
   const found = findTaskCommit(root, sinceCut(root, branch.cut), `${run}/${task}`, files);
   if (found) {
     if (provenAlready(root, task, found)) return result("already-committed", { gate: "pass", sha: found, appended: recordCommit(ctx, found) });
@@ -372,7 +404,7 @@ export function taskCommit(argv, cwd = process.cwd()) {
   if (!files?.size) throw new UsageError(`task ${args.task} has no **Files:** block in ${args.plan}`);
   const branch = recordedBranch(readText(join(root, ".devcycle", "state.md"), "state file"));
   if (!branch.name) throw new Error("the state file records no branch: line");
-  const ctx = { ...args, root, files, branchName: branch.name, toplevel: gitToplevel(root), ledgerPath };
+  const ctx = { ...args, proofCmd: args.narrowTestCmd ?? args.testCmd, root, files, branchName: branch.name, toplevel: gitToplevel(root), ledgerPath };
   const result = (action, extra) => ({ action, task: args.task, ...extra });
   const lockTarget = join(dirname(ledgerPath), "task-commit");
   try {

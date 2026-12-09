@@ -1025,3 +1025,102 @@ test("a brace-list Files path commits every file it expands to, and a re-run fin
     cleanup(fx);
   }
 });
+
+const decide = (fx, outcome) =>
+  appendFileSync(join(fx.dir, ".devcycle/ledger.md"), `- [2026-01-01T00:09:00Z] task=1 event=user-decision outcome=${outcome} ref=none\n`);
+const NARROW = "grep -q a1 src/a.txt";
+
+test("a narrowed gate with no decision naming that exact command runs nothing and says which line it needs", () => {
+  const fx = fixture();
+  try {
+    writeInto(fx.dir, "src/a.txt", "a1\n");
+    decide(fx, "task-1-review narrow gate: grep -q a1");
+    const before = head(fx);
+    const linesBefore = ledgerLines(fx);
+    const { status, out } = commitTask(fx, { testCmd: "exit 1", extra: ["--narrow-test-cmd", NARROW] });
+    assert.equal(status, 2, JSON.stringify(out));
+    assert.ok(out.error.includes(`task-1-review narrow gate: ${NARROW}`), out.error);
+    assert.equal(head(fx), before);
+    assert.deepEqual(ledgerLines(fx), linesBefore);
+    assert.ok(!existsSync(join(fx.dir, ".devcycle/evidence/1-gate.txt")), "no gate ran");
+  } finally {
+    cleanup(fx);
+  }
+});
+
+test("a narrowing decision older than the task's latest verdict no longer counts", () => {
+  const fx = fixture();
+  try {
+    decide(fx, `task-1-review narrow gate: ${NARROW}`);
+    acceptRound(fx, 2, 1, 1);
+    writeInto(fx.dir, "src/a.txt", "a1\n");
+    assert.equal(commitTask(fx, { testCmd: "exit 1", extra: ["--narrow-test-cmd", NARROW] }).status, 2);
+  } finally {
+    cleanup(fx);
+  }
+});
+
+test("a narrowed gate a current decision names runs in the proof worktree, and the ledger and capture show both gates", () => {
+  const fx = fixture();
+  try {
+    writeInto(fx.dir, "src/a.txt", "a1\n");
+    decide(fx, `task-1-review narrow gate: ${NARROW}`);
+    const { status, out } = commitTask(fx, { testCmd: "exit 1", extra: ["--narrow-test-cmd", NARROW] });
+    assert.equal(status, 0);
+    assert.equal(out.action, "committed", JSON.stringify(out));
+    const lines = ledgerLines(fx);
+    assert.match(lines.at(-2), /^- \[[^\]]+\] task=1 event=gate outcome=narrowed \(plan gate: exit 1\) ref=\.devcycle\/evidence\/1-gate\.txt key=1\/gate\/1\/0$/);
+    assert.match(lines.at(-1), / event=committed outcome=green gate passed ref=/);
+    const capture = readFileSync(join(fx.dir, ".devcycle/evidence/1-gate.txt"), "utf8");
+    assert.ok(capture.startsWith(`# devcycle-cmd: ${NARROW}\n`), capture);
+    assert.match(capture, /^# devcycle-proof-narrowed: plan gate=exit 1$/m);
+  } finally {
+    cleanup(fx);
+  }
+});
+
+test("a narrowed command that would break the ledger line is refused before anything runs", () => {
+  const fx = fixture();
+  try {
+    writeInto(fx.dir, "src/a.txt", "a1\n");
+    assert.equal(commitTask(fx, { extra: ["--narrow-test-cmd", "true ref=x"] }).status, 2);
+    assert.equal(commitTask(fx, { extra: ["--narrow-test-cmd", "true", "--book-held"] }).status, 2, "narrowing and booking together");
+  } finally {
+    cleanup(fx);
+  }
+});
+
+test("--book-held turns a hold into today's rejection: the round is spent, the ladder climbs, an unreviewed fix cannot commit", () => {
+  const fx = fixture();
+  try {
+    writeInto(fx.dir, "src/a.txt", "a1\n");
+    assert.equal(commitTask(fx, { testCmd: "exit 1" }).out.action, "gate-environmental");
+    decide(fx, "the red is the task's own (task-1-review)");
+    const { status, out } = commitTask(fx, { testCmd: "exit 1", extra: ["--book-held"] });
+    assert.equal(status, 0);
+    assert.equal(out.action, "gate-fail", JSON.stringify(out));
+    assert.match(ledgerLines(fx).at(-1),
+      /^- \[[^\]]+\] task=1 event=review-verdict outcome=rejected \(green gate: exit 1\) ref=\.devcycle\/evidence\/1-gate\.txt key=1\/review-verdict\/1\/1$/);
+    assert.ok(events(fx).includes("gate-fail"));
+    assert.equal(verifiedFailures(taskEntries(join(fx.dir, ".devcycle/ledger.md"), "1")), 1);
+    assert.equal(commitTask(fx).status, 2, "the fix needs the next round's review");
+    assert.equal(commitTask(fx, { testCmd: "exit 1", extra: ["--book-held"] }).status, 2, "a booked hold cannot be booked twice");
+  } finally {
+    cleanup(fx);
+  }
+});
+
+test("--book-held after round 3's accept exhausts the loop, and with no hold it is a usage error", () => {
+  const fx = fixture();
+  try {
+    writeInto(fx.dir, "src/a.txt", "a1\n");
+    assert.equal(commitTask(fx, { extra: ["--book-held"] }).status, 2, "nothing held");
+    acceptRound(fx, 3, 1, 1);
+    commitTask(fx, { testCmd: "exit 1" });
+    const { out } = commitTask(fx, { testCmd: "exit 1", extra: ["--book-held"] });
+    assert.deepEqual([out.action, out.loopId], ["needs-user", "task-1-review"]);
+    assert.ok(existsSync(join(fx.dir, ".devcycle/findings/task-1-review-status.md")));
+  } finally {
+    cleanup(fx);
+  }
+});
