@@ -414,6 +414,36 @@ test("an advisor seen only in the result's modelUsage is logged as used with its
   assert.deepEqual([r.records[0].advisorCalls, r.records[0].advisorCostUsd], [undefined, undefined]);
 });
 
+test("a run that reached its advisor cap stops between sessions to ask; below it the next session still gets --advisor", async () => {
+  const capped = (cap) => `${effortRow("high")} ${advisorToken({ alias: "opus", ceiling: rowField(effortRow("high"), "model"), cap })}`;
+  const twice = { ledger: [line(1, "report-received")], events: [...advisorCall("srv_1"), ...advisorCall("srv_2")] };
+  const reached = makeCycle({ drive: capped(2) });
+  const h = harness([twice, { ledger: DONE, stage: "branch-review" }]);
+  const r = await startDriver(reached, h).result();
+  assert.equal(r.code, 4, r.out);
+  assert.equal(calls(h).length, 1, "no session starts once the cap is reached");
+  assert.deepEqual(calls(h)[0].argv.slice(4, 8), ["--effort", "high", "--advisor", "opus"]);
+  const cost = (2 * costUSD(ADVISOR_ITER, ADVISOR_ITER.model)).toFixed(2);
+  assert.ok(driveLogOf(reached).includes(`stopped for you — advisor-cap: advisor cap of 2 reached after at least 2 consultations ($${cost})\n`), driveLogOf(reached));
+  assert.deepEqual([readDriveResult(reached).outcome, readDriveResult(reached).reason], ["gate-stop", "advisor-cap"]);
+  assert.equal(classifyDrive({ statePath: join(reached, ".devcycle", "state.md") }).next, "answer-gate");
+  assert.deepEqual(rowsOf(h, "event").map((e) => e.event), ["advisor-cap"]);
+  assert.equal(records(h).length, 1, "the stop wrote no drive row of its own");
+
+  const below = makeCycle({ drive: capped(3) });
+  const b = await drive(below, [twice, { ledger: DONE, stage: "branch-review" }]);
+  assert.equal(b.code, 0, b.out);
+  assert.deepEqual(b.calls.map((c) => c.argv.includes("--advisor")), [true, true]);
+});
+
+test("an uncountable advisor reaches any cap, and the stop says the count is unknown", async () => {
+  const root = makeCycle({ drive: `${effortRow("high")} ${advisorToken({ alias: "opus", ceiling: rowField(effortRow("high"), "model"), cap: 10 })}` });
+  const r = await drive(root, [{ ledger: [line(1, "report-received")], modelUsage: { "claude-opus-5-5": {} } }, { ledger: DONE, stage: "branch-review" }]);
+  assert.equal(r.code, 4, r.out);
+  assert.equal(r.calls.length, 1);
+  assert.match(driveLogOf(root), /stopped for you — advisor-cap: advisor cap of 10 reached: a session used the advisor and its consultations could not be counted/);
+});
+
 test("an effort the driver cannot use refuses the start with exit 3 naming where it came from; a bad --effort is a usage error", () => {
   const unusable = makeCycle();
   writeInto(unusable, ".claude/settings.json", JSON.stringify({ effortLevel: "turbo" }));

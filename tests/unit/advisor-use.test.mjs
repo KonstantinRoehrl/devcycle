@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { CONSULTATION_LINE, advisorBlocks, advisorEndPart, advisorUseOfRun, consultationLine, countsTowardCap, createAdvisorTally } from "../../scripts/advisor-use.mjs";
+import { ADVISOR_CAP_REASON, CONSULTATION_LINE, advisorBlocks, advisorCapDetail, advisorEndPart, advisorUseOfRun, consultationLine, countsTowardCap, createAdvisorTally } from "../../scripts/advisor-use.mjs";
 import { costUSD } from "../../scripts/pricing.mjs";
 
 // The shapes the 2026-12-04 probe transcripts hold: one consultation as two assistant entries of one message.
@@ -74,4 +74,12 @@ test("the consultation and session-end lines", () => {
   assert.equal(advisorEndPart({ alias: "opus", calls: 1, costUsd: 0, countUnknown: false }), "; advisor opus: 1 consultation, $0.00");
   assert.equal(advisorEndPart({ alias: "opus", calls: null, costUsd: null, countUnknown: true }), "; advisor opus: used, count unknown");
   assert.equal(advisorEndPart({ alias: "opus", calls: 0, costUsd: 0, countUnknown: false }), "; advisor opus: not consulted");
+});
+
+test("the advisor-cap stop's reason and detail", () => {
+  assert.equal(ADVISOR_CAP_REASON, "advisor-cap");
+  assert.equal(advisorCapDetail({ cap: 5, use: { calls: 6, costUsd: 0.734, countUnknown: false } }),
+    "advisor cap of 5 reached after at least 6 consultations ($0.73)");
+  assert.equal(advisorCapDetail({ cap: 5, use: { calls: 1, costUsd: 0.1, countUnknown: true } }),
+    "advisor cap of 5 reached: a session used the advisor and its consultations could not be counted (at least 1 counted, $0.10)");
 });

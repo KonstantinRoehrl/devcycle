@@ -106,3 +106,14 @@ export function advisorEndPart({ alias, calls, costUsd, countUnknown }) {
   if (countUnknown) return `; advisor ${alias}: used, count unknown`;
   return `; advisor ${alias}: not consulted`;
 }
+
+// The driver's own stop reason: it ends a run between sessions, so it never reaches a session's stop file.
+export const ADVISOR_CAP_REASON = "advisor-cap";
+
+// "At least": a session that broke the driver writes no `drive` row, so its consultations are missing here.
+export function advisorCapDetail({ cap, use }) {
+  const dollars = `$${use.costUsd.toFixed(2)}`;
+  return use.countUnknown
+    ? `advisor cap of ${cap} reached: a session used the advisor and its consultations could not be counted (at least ${use.calls} counted, ${dollars})`
+    : `advisor cap of ${cap} reached after at least ${use.calls} consultations (${dollars})`;
+}

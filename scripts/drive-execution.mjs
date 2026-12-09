@@ -16,7 +16,7 @@ import agentCli from "../workflows/lib/agent-cli.js";
 import { defaultBranches, isProtectedBranch } from "./branch-names.mjs";
 import { EFFORT_CHOICES, resolveEffort } from "./claude-settings.mjs";
 import { parseFlags, requireCount, requireValue } from "./cli-flags.mjs";
-import { advisorEndPart, consultationLine, createAdvisorTally } from "./advisor-use.mjs";
+import { ADVISOR_CAP_REASON, advisorCapDetail, advisorEndPart, advisorUseOfRun, consultationLine, createAdvisorTally } from "./advisor-use.mjs";
 import { contextDepth, OVER_BUDGET, windowFor } from "./depth-bands.mjs";
 import { claudeProjectsDir, resolveReset, SYNTHETIC_MODEL } from "./depth-probe.mjs";
 import { DISPATCH_ENDED, dispatchHealth, recordDeath, sessionSlugDir } from "./dispatch-health.mjs";
@@ -34,7 +34,7 @@ import { isMain } from "./is-main.mjs";
 import { describeEscalation, escalationPlanHash, resolveRole, runAdvisor } from "./model-policy.mjs";
 import { UNREADABLE_PLUGIN_VERSION, installedVersion } from "./verification.mjs";
 import { field } from "./md-field.mjs";
-import { gitToplevel, hashSession } from "./run-record.mjs";
+import { gitToplevel, hashSession, runRows } from "./run-record.mjs";
 import { eachRecord } from "./jsonl.mjs";
 import { costUSD, PRICING, provisionalCostUSD } from "./pricing.mjs";
 import { allowedSet, inSet, ROSTER } from "./resolve-knobs.mjs";
@@ -326,6 +326,14 @@ function driveEffort(root, state, opts, model) {
   return effort;
 }
 
+// What the next session is passed, given what the run's earlier sessions have already used of the cap.
+function sessionAdvisor(driveRow, root, run) {
+  const use = advisorUseOfRun(runRows(root, run));
+  const { advisor, withheld, cap, capReached } = runAdvisor(driveRow, process.env, { used: use.used });
+  const advisorNote = advisor ? `, advisor ${advisor}` : withheld ? `, advisor ${withheld.alias} not passed: ${withheld.why}` : "";
+  return { advisor, advisorNote, cap, capReached, use };
+}
+
 function checkEnvironment(root, state, opts) {
   if (!state.opted)
     throw new Exit(3, "the state file has no `drive: auto` row — run /devcycle:continue and answer Start unattended");
@@ -357,8 +365,7 @@ function checkEnvironment(root, state, opts) {
   if (unavailable) throw new Exit(3, unavailable);
   if (sandboxed()) throw new Exit(3, SANDBOX_REFUSAL);
   const escalationNote = describeEscalation({ driveRow: state.driveRow ?? "", planHash: escalationPlanHash(planText) });
-  const { advisor, withheld } = runAdvisor(state.driveRow);
-  const advisorNote = advisor ? `, advisor ${advisor}` : withheld ? `, advisor ${withheld.alias} not passed: ${withheld.why}` : "";
+  const { advisor, advisorNote } = sessionAdvisor(state.driveRow, root, state.run);
   return { ceiling, model, effort, advisor, advisorNote, planText, plan: state.plan, run: state.run, leftAlone, escalationNote };
 }
 
@@ -827,8 +834,8 @@ function writeRecord(ctx, s, r, n) {
 }
 
 // A stop found between sessions ended no session, so it leaves an event row, never a drive row.
-function recordStopRequest(ctx) {
-  const fields = { event: "stop-request", stage: "execution", ts: now() };
+function recordDriverStop(ctx, event) {
+  const fields = { event, stage: "execution", ts: now() };
   appendRunRecordOnce({ toplevel: gitToplevel(ctx.root), run: ctx.run, kind: "event", fields, matchKeys: ["event", "ts"] });
 }
 
@@ -1052,7 +1059,7 @@ async function walk(ctx, opts, log, trap, runState) {
     if (requested || trap.interrupted) {
       if (requested) {
         log("a --stop request is on disk; stopping before the next session");
-        recordStopRequest(ctx);
+        recordDriverStop(ctx, "stop-request");
       }
       return ended(130, "interrupted");
     }
@@ -1066,6 +1073,14 @@ async function walk(ctx, opts, log, trap, runState) {
       return ended(1, "left-execution", `the state left execution for stage ${stage}`);
     }
     rmSync(join(ctx.root, STOP_REL), { force: true });
+    const sessionAdvice = sessionAdvisor(readState(ctx.statePath).driveRow, ctx.root, ctx.run);
+    Object.assign(ctx, { advisor: sessionAdvice.advisor, advisorNote: sessionAdvice.advisorNote });
+    if (sessionAdvice.capReached) {
+      const detail = advisorCapDetail({ cap: sessionAdvice.cap, use: sessionAdvice.use });
+      recordDriverStop(ctx, ADVISOR_CAP_REASON);
+      log(`stopped for you — ${ADVISOR_CAP_REASON}: ${detail}`);
+      return { code: 4, outcome: "gate-stop", reason: ADVISOR_CAP_REASON, detail, task: null };
+    }
     const entriesBefore = ledgerEntries(ctx.root, ctx.plan);
     const before = progressOf(entriesBefore);
     const waveAtStart = inFlightFiles(ctx.planText, entriesBefore).wave;
