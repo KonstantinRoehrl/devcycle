@@ -1,5 +1,13 @@
 # Changelog
 
+An unattended run now keeps the watching session's prompt cache warm, shows what its advisor did, and no longer waits out a usage limit it can continue through.
+
+**Keep-alive for the watching session (#549, #561).** The session that starts an unattended run waits on `drive-execution.mjs --wait` and takes no turn, so on the 1-hour prompt-cache lifetime the cache expired and the turn that handled the run's end re-read the whole context uncached. `--wait` now returns early with `{"keepalive":true,…}` about 3 minutes before the cache would expire, and the session relays one line and re-arms it. The lifetime is read from the session's own latest cache write, not configured. The run's end always wins over a keep-alive, a read error never fails the wait, and it stays off under a 5-minute lifetime, without a session transcript, and while the driver waits out a usage limit. There is no new knob. The keep-alive firing against a live cache is unverified; no hours-long run has exercised it. A driver started before this update does not write the `waitKind` field, so its usage-limit wait is not suppressed.
+
+**Advisor use and cap (#557, #558, #559).** Each advisor consultation in a driven session is now a `drive.log` line, and the session-end line, `--status` and the run record say how many consultations the session made and, where attributable, what they cost. The start-path advisor question gains **Allow up to N**: a run-wide cap. Once it is reached, later sessions start without `--advisor` and the run stops between sessions to ask whether to extend. The cap is checked between sessions, never mid-session, because the advisor runs server-side inside the same API request. #558 stays open for its remaining part.
+
+**Usage credits (#520, #559).** A rejected usage limit no longer makes the driver wait when the session carried on to a result or the account is using credits, and the log says so. A limit without credits waits as before, and the log names why. Only the `overageStatus` signal is read, not `rateLimitType: overage`. The stream shapes come from documentation; no paid run has confirmed them.
+
 ## 0.40.0 — 2026-12-09
 
 - feat(routing): climb to a stronger model only after a verified failure
