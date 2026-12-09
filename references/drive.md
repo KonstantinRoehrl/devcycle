@@ -23,7 +23,7 @@ action, answer the gates § Execution resume names first, then act on `drive.act
 | `start` | When `drive.writeRow` is `auto`, first write the `auto` row with `via=knob`. Then, when `drive.confirm` is true and this session has not already answered a start question, ask the start confirm, ONE AskUserQuestion: **Resume unattended** · **Walk the waves manually** · **Leave it stopped**, the last two as § Answering a stopped run says. Then run the start path. |
 | `gate` | The last run stopped for a person. A settled stop with `drive.confirm` false asks nothing: write the `auto` row with `via=knob` when `drive.writeRow` is `auto`, then run the start path. Otherwise ask the stopped run's question; unless the answer left unattended, write the `auto` row first when the state file has none, then run the start path. |
 | `manual` | Write a `manual` row with `via=knob` when `drive.writeRow` is `manual`. Whenever this session writes a `manual` row, here or on a **Walk the waves manually** answer, it re-runs `wave-setup.mjs` and takes only `tasks`, `dispatchable`, `wave` and `entryLines` from it, its gates already answered. Then walk the waves in this session: the rest of § Execution resume, as without a driver. |
-| `unavailable` | This machine cannot take the driver's lock, so no driver can start; only Windows reports it, and `drive.reason` says why. ONE AskUserQuestion naming `drive.reason`: **Walk the waves manually** · **Leave it stopped**. **Walk the waves manually** writes the `manual` row with `via=answer` (rewriting an `auto` row), marks the result handled as § Answering a stopped run says, then acts as `manual`. **Leave it stopped** ends the session with nothing written. |
+| `unavailable` | This machine cannot take the driver's lock, so no driver can start; only Windows reports it, and `drive.reason` says why. ONE AskUserQuestion naming `drive.reason`: **Walk the waves manually** · **Leave it stopped**. **Walk the waves manually** writes the `manual` row with `via=answer`, marks the result handled as § Answering a stopped run says, then acts as `manual`. **Leave it stopped** ends the session with nothing written. |
 | `none` | A driven session (`--drive`): `commands/continue.md` § Drive mode governs, and nothing here applies. |
 
 The start path is `node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/drive.md the-start-path`
@@ -44,9 +44,9 @@ A row without `effort=` stays valid: the driver resolves it at each start and ne
 row through `drive.writeRow`: a `manual` row, or an `auto` row when the knob is `unattended`
 (`docs/decisions/README.md`, 2026-10-29 — The unattended knob starts the driver).
 
-`escalate=` records the start path's escalation answer (step 5): `<family>:<n>,…` names the tasks whose escalated dispatches may run on that model family, one above `model=`'s, and `none` that the user allowed none; `<hash>` is the plan file's `escalationPlanHash` (`scripts/model-policy.mjs` owns the token's grammar and the hash). A token for another plan grants nothing, and the next start asks again; no token means not asked yet. `~<ceilingFamily>` binds the token to the family of the `model=` it was answered under, so a token under another ceiling, or one written without it, grants nothing. `model=` keeps its meaning: an approval never replaces it.
+`escalate=` records the start path's escalation answer (step 5): `<family>:<n>,…` names the tasks whose escalated dispatches may run on that model family, one above `model=`'s, and `none` that the user allowed none; `<hash>` is the plan file's `escalationPlanHash` (`scripts/model-policy.mjs` owns the token's grammar and the hash). A token for another plan grants nothing, and the next start asks again; no token means not asked yet. `~<ceilingFamily>` binds the token to the family of the `model=` it was answered under, so a token under another ceiling, or one written without it, grants nothing.
 
-`advisor=` records the start path's advisor answer (step 4): `<alias>` is the family the run may consult, which the driver passes as `--advisor` (the `advisor-flag` row of `references/platform-sources.md` § Facts), `none` that the user declined. `<n>` is the run's consultation total at which later sessions start without `--advisor` and the driver stops `advisor-cap`, checked between sessions only (`scripts/model-policy.mjs` owns the grammar). `~<ceilingFamily>` binds either as in `escalate=`; unbound means not asked. The driver withholds an unknown, unbound or unavailable alias (`runAdvisor` in `scripts/model-policy.mjs`), saying why.
+`advisor=` records the start path's advisor answer (step 4): `<alias>` is the family the run may consult, which the driver passes as `--advisor` (the `advisor-flag` row of `references/platform-sources.md` § Facts), `none` that the user declined. `<n>` is the run's consultation total at which later sessions start without `--advisor` and the driver stops `advisor-cap`, checked between sessions only (`scripts/model-policy.mjs` owns the grammar). `~<ceilingFamily>` binds either as in `escalate=`; unbound means not asked.
 
 Only these write
 the row: `drive.writeRow`; `ask`'s answer; an answer that starts the driver on a state file with no
@@ -80,10 +80,9 @@ left unhandled, so the next `/devcycle:continue` asks again.
 | `cycle-format` | The stop's `detail`, with **Restart unattended** first once its cause is fixed. `references/resume.md` § The format row says what each message asks for. Never settled. |
 | `stopped` | **Resume unattended** first. The user stopped the run with `--stop` or `/devcycle:stop`; it never restarts unasked. When `state.stopped` is set, the question also names its `position` and each `left` entry. |
 | `advisor-cap` | The stop's `detail` as the question, never settled: **Allow N more** (`node "${CLAUDE_PLUGIN_ROOT}/scripts/drive-row.mjs" --state .devcycle/state.md --advisor <the row's alias> --advisor-cap <N>`, N 5 unless Other gives one) and **Continue without the advisor** (`--advisor none`) first. When the detail says the consultations could not be counted, **Allow without a cap** (`--advisor <the row's alias>`) replaces **Allow N more**, since `drive-row.mjs` refuses a cap on an uncountable run. Record `task=drive event=user-decision outcome=<answer>`. |
-| `stalled`, `no-progress`, `environment`, `max-usd` | The stop's `detail` — for `stalled` the last session's text (a session the watchdog stopped when a dispatch ended without output, nothing else live, ends `dead-dispatch` and counts toward it), for `no-progress` that two restarts in a row added no ledger line beyond a dispatch's start or ending — with **Restart unattended** first. |
+| `stalled`, `no-progress`, `environment`, `max-usd` | The stop's `detail` — for `stalled` the last session's text, for `no-progress` that two restarts in a row added no ledger line beyond a dispatch's start or ending — with **Restart unattended** first. |
 
-Append each record as one ledger line, `- [<stamp>] <the record above> ref=.devcycle/state.md`, in
-the shape `node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/ledger.md the-event-line`
+Append each record as one ledger line with `ref=.devcycle/state.md`, in the shape `node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/ledger.md the-event-line`
 prints. **Resume unattended**, **Restart unattended**, **Allow N more**, **Allow without a cap**, **Continue without the advisor**, a settled stop and an answered `needs-user`
 or `sweep-fallback` then run the start path, whose `--detach` marks the result handled. Every other
 answer but **Leave it stopped** — **Walk the waves manually**, the `scope-change` answer — marks it
@@ -105,7 +104,7 @@ In this order, never dispatching a task from this session:
    whatever `drive.confirm` says: **Run under <live>** runs
    `node "${CLAUDE_PLUGIN_ROOT}/scripts/drive-row.mjs" --state .devcycle/state.md --ceiling <drive.ceilingMismatch.live> --effort <the depth probe's effort>`
    and reruns `wave-setup.mjs` as § Execution resume runs it; a `null` effort stops the start
-   instead, the row unchanged, as § Drive actions says. **Keep <row>** leaves the row. When
+   instead, as the row's note says. **Keep <row>** leaves the row. When
    `live` ranks above `row`, the question says the run will cost more.
 4. **Ask about the advisor.** When `drive.advisorOffer` is not null, ask ONE AskUserQuestion: may the
    run consult a `<drive.advisorOffer.family>` advisor, whose tokens bill at that family's rates (the
@@ -149,7 +148,7 @@ In this order, never dispatching a task from this session:
    `wave <w>: tasks <ids> (<c>/<n> committed)`.
 8. **Arm the watches.** The end:
    `node "${CLAUDE_PLUGIN_ROOT}/scripts/drive-execution.mjs" --wait --state .devcycle/state.md`
-   as a background Bash task; when it returns, follow
+   as a background Bash task; when it returns, early on a keep-alive or at the end, follow
    `node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/drive.md when-the-run-ends`.
    Progress, per `wave-setup.mjs`'s `drive.watch`: at `end`, arm nothing more and tell the user in
    one line that the band above the prompt shows the run, and `driveWatch` `wave` or `all` relays it
@@ -165,13 +164,17 @@ In this order, never dispatching a task from this session:
    and summarise it; it carries the run's advisor total and cost under `advisor`. When the user asks to stop the run, run
    `node "${CLAUDE_PLUGIN_ROOT}/scripts/drive-execution.mjs" --stop --state .devcycle/state.md`:
    the run ends `stopped`. Exit 1 means the signal was not delivered: report its message — the
-   driver stops before its next session. On Windows `--stop` sends no signal: the driver reads the
-   request within a second, then ends its session once no tool call or dispatch is running, or after
-   10 s.
+   driver stops before its next session.
 
 ## When the run ends
 
-When the `--wait` task returns, stop any follow monitor. When its JSON's `capped` lists tasks, tell the user in one line that they ran on the session's model because they were not allowed a stronger one, e.g. *Tasks 4 and 6 would have used a stronger model but ran on the session's.* Then act on the `next` its JSON carries:
+When the `--wait` JSON carries `"keepalive": true`, the run is still going and only the prompt
+cache needed a turn: relay one line, *Run still going: <progress>*, re-arm the identical
+`--wait` as a background Bash task and do nothing else (no follow restart, no handoff mark, no state
+write, no question, no `wave-setup.mjs`), at every `driveWatch` level. `scripts/drive-watch.mjs`
+owns when it fires.
+
+Otherwise, when the `--wait` task returns, stop any follow monitor. When its JSON's `capped` lists tasks, tell the user in one line that they ran on the session's model because they were not allowed a stronger one, e.g. *Tasks 4 and 6 would have used a stronger model but ran on the session's.* Then act on the `next` its JSON carries:
 
 - `branch-review` — the run is complete. Read `${CLAUDE_PLUGIN_ROOT}/references/handoff.md`, emit its
   execution → branch-review block, then
@@ -186,7 +189,7 @@ When the `--wait` task returns, stop any follow monitor. When its JSON's `capped
   `${CLAUDE_PLUGIN_ROOT}/references/handoff.md` and relay the `notify:` lines as it says. After a
   `--stop` this session ran, report it and end instead; the next `/devcycle:continue` asks.
 
-**Watching shares the account's limits.** Every `Monitor` expiry and relayed line is a turn, and
-one the usage limit rejects can leave the follow unarmed or the `--wait` unhandled. The driver runs
+**Watching shares the account's limits.** Every `Monitor` expiry, relayed line and keep-alive (about
+one an hour while the run goes on, none while the driver waits out a usage limit) is a turn, and one the usage limit rejects can leave the follow unarmed or the `--wait` unhandled. The driver runs
 on; the next `/devcycle:continue` resumes it. A long wait for a usage-limit reset is reported once,
 with its resume time, never polled.

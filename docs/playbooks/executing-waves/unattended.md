@@ -262,7 +262,7 @@ Your own terminal is not guarded. To work on something else meanwhile, use anoth
   `? drive silent since <time>`. The band reads only `.devcycle/drive-progress.json`, which the
   driver rewrites on every log line and every 30 seconds and `--mark-handled` removes. The
   `/devcycle:continue` session that started or attached to the driver relays what `driveWatch` asks
-  for. From anywhere, `node <plugin root>/scripts/drive-execution.mjs --status --state
+  for, and takes one short turn about once an hour on the `--wait`'s keep-alive, so the turn that handles the run's end reads a warm cache. From anywhere, `node <plugin root>/scripts/drive-execution.mjs --status --state
   .devcycle/state.md` prints whether it runs, how its last run ended, the run's advisor total and cost (`advisor`) and the log's last 40 lines;
   `--follow` streams the reported lines (`--level` picks which; `all` includes each advisor consultation), and `tail -f .devcycle/drive.log`
   shows everything.
@@ -302,7 +302,7 @@ Your own terminal is not guarded. To work on something else meanwhile, use anoth
 | `--stop` | off | With `--state`: asks the running driver to stop (exit 130, result `stopped`) and prints `{"stopped":true,"pid":<n>}`; exits 3 when no driver runs for that state, and 1 (POSIX only) when the driver cannot be signalled, leaving the request for it to find. |
 | `--status` | off | With `--state`: prints the run's state as JSON — running, the last run's outcome and its next step — with the log's last 40 lines. |
 | `--follow` | off | With `--state`: prints one line per reported event (session start, commit, rejected verdict, user decision, intake bounce, finished wave, wait, stop), each ending ` @<offset>`, and a `drive ended: …` line when the driver stops. `--since <bytes>` resumes from an offset. `--level <level>` (default `all`) picks the lines: `end` only driver errors and the end, `wave` adds session starts, finished waves, waits and stops, and `all` also adds user decisions, intake bounces, every review verdict line but an acceptance (a round's rejection once, a red green gate every time), and a task's accepted verdict and commit as one `task <id> committed (<n> review rounds)` line. |
-| `--wait` | off | With `--state`: blocks until no driver runs, then prints `--status`. |
+| `--wait` | off | With `--state`: blocks until no driver runs, then prints `--status`; returns early with `{"keepalive":true,"running":true,"progress":…,"deadline":…}` when the watching session's 1-hour prompt cache would otherwise expire before the run ends (never under a 5-minute cache, after the cache already expired, or during a usage-limit wait), and the session relays one line and re-arms it. |
 | `--mark-handled` | off | With `--state`: removes the drive band's `.devcycle/drive-progress.json`, renames `.devcycle/drive-result.json` to `.devcycle/drive-result.handled.json` and prints `{"handled":<true|false>}` — `/devcycle:continue` runs it once it has acted on a run's end without starting a driver, a completed run's handoff included. |
 | `--dry-run` | off | Runs the pre-flight and prints the session command; starts nothing, takes no lock, and leaves the last run's result and any stop request as they are. |
 | `--check-sandbox` | off | Prints `{"sandboxed":<true|false>}` and exits — `/devcycle:continue` asks this before starting the driver. |
