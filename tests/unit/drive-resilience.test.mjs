@@ -207,7 +207,7 @@ test("a usage limit with a known reset is waited out past 360 minutes, never cap
   assert.equal(r.code, 0, r.out);
   assert.equal(r.calls.length, 2);
   assert.deepEqual(r.records.map((x) => [x.exitReason, x.stallCount]), [["budget", 0], ["handoff", 0]]);
-  assert.match(r.log, /wait: usage limit until its reset — resuming at /);
+  assert.match(r.log, /wait: usage limit until its reset \(no usage credits reported\) — resuming at /);
   const [resume] = resumesOf(r.log);
   assert.ok(resume - r.calls[0].clock >= 400 * MINUTE, "the wait ended before the reset");
   assert.ok(r.calls[1].clock >= resume, "the next session started before the reset plus its margin");
@@ -219,13 +219,42 @@ test("a usage limit with a known reset is waited out past 360 minutes, never cap
   assert.deepEqual(fromText.records.map((x) => x.exitReason), ["budget", "handoff"]);
 });
 
+test("a rejected usage limit is waited out only when no usage credits carry the session, and the log says which", TIMEOUT, async () => {
+  const resetAt = Math.floor((Date.now() + 600 * MINUTE) / 1000);
+  const rejected = (extra = {}) => ({ type: "rate_limit_event", rate_limit_info: { status: "rejected", resetsAt: resetAt, ...extra } });
+  const progress = [line(1, "report-received")];
+  const next = { ledger: DONE, stage: "branch-review" };
+
+  const carried = await drive(makeCycle(), [{ events: [rejected()], ledger: progress }, next], ["--max-backoff", "1"]);
+  assert.equal(carried.code, 0, carried.out);
+  assert.deepEqual(carried.records.map((x) => x.exitReason), ["handoff", "handoff"]);
+  assert.doesNotMatch(carried.log, /wait: /);
+  assert.match(carried.log, /session 1 · usage limit reached, continuing on usage credits\n/);
+  assert.match(carried.log, new RegExp(`session 1 ended — [^\\n]*; limit signal rate_limit_event: status=rejected resetsAt=${resetAt}\\n`));
+
+  const credits = await drive(makeCycle(), [{ events: [rejected({ overageStatus: "allowed_warning" })], isError: true, result: "boom", ledger: progress }, next], ["--max-backoff", "1"]);
+  assert.equal(credits.code, 0, credits.out);
+  assert.doesNotMatch(credits.log, /wait: /);
+  assert.match(credits.log, /session 1 · usage limit reached, continuing on usage credits\n/);
+  assert.match(credits.log, /; limit signal rate_limit_event: status=rejected resetsAt=\d+ overageStatus=allowed_warning\n/);
+
+  const unavailable = await drive(makeCycle(), [{ events: [rejected({ errorCode: "credits_required" })], isError: true }, next], ["--max-backoff", "1"]);
+  assert.equal(unavailable.code, 0, unavailable.out);
+  assert.deepEqual(unavailable.records.map((x) => x.exitReason), ["budget", "handoff"]);
+  assert.match(unavailable.log, /wait: usage limit until its reset \(credits unavailable: credits_required\) — resuming at /);
+  assert.doesNotMatch(unavailable.log, /continuing on usage credits/);
+
+  const later = await drive(makeCycle(), [{ events: [rejected({ overageStatus: "allowed" }), rejected({ overageStatus: "rejected" })], isError: true }, next], ["--max-backoff", "1"]);
+  assert.match(later.log, /wait: usage limit until its reset \(credits unavailable\) — resuming at /, "the last rejected event decides");
+});
+
 test("the backoff charge resets when a session makes progress; exhausting it exits 6 as wait-cap", TIMEOUT, async () => {
   const noReset = { rateLimitNoReset: true };
   const r = await drive(makeCycle(), [noReset, noReset, { ledger: [line(1, "report-received")] }, noReset, noReset, noReset], ["--max-backoff", "3"]);
   assert.equal(r.code, 6, r.out);
   assert.equal(r.calls.length, 6, "the progress session did not reset the backoff charge");
   assert.deepEqual(r.records.map((x) => x.exitReason), ["transient", "transient", "handoff", "transient", "transient", "budget"]);
-  assert.match(r.log, /wait: transient failure \(usage-limit\), attempt 2 — resuming at /);
+  assert.match(r.log, /wait: transient failure \(usage-limit; no usage credits reported\), attempt 2 — resuming at /);
   assert.match(r.out, /would pass --max-backoff/);
 });
 

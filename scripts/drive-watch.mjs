@@ -2,13 +2,16 @@
 // What a session watching an unattended driver reads: one status report, a stream of the log lines
 // worth relaying, or a wait for the run's end. What a run's state means is classifyDrive's alone
 // (scripts/drive-result.mjs); this file only reads the log beside it.
-import { closeSync, existsSync, fstatSync, openSync, readSync, statSync } from "node:fs";
+import { closeSync, existsSync, fstatSync, openSync, readFileSync, readSync, statSync } from "node:fs";
 import { constants } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { parseFlags, requireCount, requireValue } from "./cli-flags.mjs";
+import { advisorUseOfRun, CONSULTATION_LINE } from "./advisor-use.mjs";
 import { cappedTasks, classifyDrive, LOG_REL } from "./drive-result.mjs";
 import { registerWatcher, unregisterWatcher } from "./drive-watcher.mjs";
 import { isMain } from "./is-main.mjs";
+import { field } from "./md-field.mjs";
+import { runRows } from "./run-record.mjs";
 import { GATE_EVENT, GATE_RED_OPENING, isRejection, rejectedRound } from "./task-ledger.mjs";
 
 export const LOG_TAIL_LINES = 40;
@@ -60,12 +63,13 @@ const isMilestone = (message) => /^session \d+ starts — /.test(message) || /^w
   message.startsWith("wait: ") || message.startsWith("stopped for you — ");
 
 // `end` relays only the driver's own errors (follow adds the end line), `wave` adds the run's
-// milestones, and `all` adds each task's outcomes.
+// milestones, and `all` adds each task's outcomes and each advisor consultation.
 export function reportedLine(rawLine, level = "all") {
   if (rawLine.startsWith(ERROR_PREFIX)) return rawLine;
   const message = level === "end" ? null : driverMessage(rawLine);
   if (message === null) return null;
   if (isMilestone(message)) return message;
+  if (level === "all" && CONSULTATION_LINE.test(message)) return message;
   const entry = level === "all" && message.match(LEDGER_LINE);
   return entry && (REPORTED_EVENTS.has(entry[2]) || entry[4].startsWith("rejected (intake bounce)")) ? message : null;
 }
@@ -126,8 +130,15 @@ function logTail(path) {
 
 const withTail = (run, statePath) => ({ ...run, logTail: logTail(logOf(statePath)), capped: cappedTasks(statePath) });
 
+// The advisor total of the run the state file names; absent when no session of it passed an advisor.
+function advisorOf(statePath) {
+  const root = dirname(dirname(resolve(statePath)));
+  const { passed, calls, costUsd, countUnknown } = advisorUseOfRun(runRows(root, field(readFileSync(statePath, "utf8"), "run")));
+  return passed ? { advisor: { calls, costUsd, countUnknown } } : {};
+}
+
 export function statusReport({ statePath }) {
-  return withTail(classifyDrive({ statePath }), statePath);
+  return { ...withTail(classifyDrive({ statePath }), statePath), ...advisorOf(statePath) };
 }
 
 export async function follow({ statePath, since = null, pollMs = 2000, level = "all", write = (s) => process.stdout.write(s) }) {

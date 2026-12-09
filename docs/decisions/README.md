@@ -5,6 +5,22 @@ reversal have somewhere to point. Newest first. Each entry: the decision, why, a
 supersedes. Historical documents (the dry-run report, platform notes, the founding spec)
 are evidence of their moment — they get a forward pointer here, never a rewrite.
 
+## 2026-12-09 — the advisor's cap, its start and stop questions and the run-record fields are documented (#557, #558, #520)
+
+**Decision:** `references/drive.md` owns the advisor's cap: the start path's **Allow up to N** question, the `advisor-cap` stop and its three answers (**Allow N more**, **Allow without a cap**, **Continue without the advisor**), and the `advisor=<alias>[:<n>]` row grammar. `references/ledger.md` § The run record names the `drive` row's `advisorCalls`, `advisorCostUsd` and `advisorCountUnknown` and the `advisor-cap` event, and `references/platform-sources.md` § Facts gains the advisor's observed transcript shape and the `rate-limit-event` row. `docs/playbooks/executing-waves/unattended.md` describes the consultation lines, the usage-credits continuation and `--status`'s `advisor` field. `advisor-cap` is the driver's own stop reason: it never joins a session's `STOP_REASONS`. Ceilings move to the measured sizes of the three entry points whose cited references grew.
+
+**Why:** the start question, the stop's answers and the run-record fields each change what a resuming session must ask or read, and the one step that handles a stopped run is in `references/drive.md`, which `commands/continue.md` and `commands/cycle.md` cite, as `playbooks/executing-waves.md` cites the unattended playbook.
+
+**Supersedes:** nothing reversed; the advisor's single **Allow** answer remains and the cap is an addition to it.
+
+**Budgets:**
+
+```text
+budget: context-budget.json commands/continue.md 93247
+budget: context-budget.json commands/cycle.md 115071
+budget: context-budget.json playbooks/executing-waves.md 136390
+```
+
 ## 2026-12-09 — the green-gate hold, its three answers and the gate event are documented (#543)
 
 **Decision:** `references/ledger.md` § Task scripts owns the `gate` event: a red proof is rerun once, a red the parent commit shares is held for the user with the accept kept, and `--narrow-test-cmd` and `--book-held` are the two answers besides fixing the environment. `references/resume.md`, `references/commit-convention.md` and `playbooks/executing-waves.md` step 6 point at it. Ceilings move to the measured sizes of the seven entry points whose cited references grew.

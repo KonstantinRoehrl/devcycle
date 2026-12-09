@@ -1,15 +1,17 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
-import { appendFileSync, chmodSync, existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { hostname } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { DRIVE_LOCK_REL } from "../../scripts/drive-lock.mjs";
 import { RESULT_REL } from "../../scripts/drive-result.mjs";
 import { WATCHER_FILE } from "../../scripts/drive-watcher.mjs";
 import { processStartTime } from "../../scripts/file-lock.mjs";
 import { createRelay, follow, LOG_TAIL_LINES, reportedLine, statusReport, waitForEnd, WATCH_LEVELS } from "../../scripts/drive-watch.mjs";
+import { gitToplevel, repoSlug } from "../../scripts/run-record.mjs";
+import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { makeRepo, writeInto } from "./helpers.mjs";
 
 const WATCH = fileURLToPath(new URL("../../scripts/drive-watch.mjs", import.meta.url));
@@ -478,4 +480,33 @@ test("statusReport and --wait name the run's capped tasks beside the verdict", a
     "- [2026-11-29T10:00:00Z] task=2 event=dispatched outcome=model session:claude-opus-5-5 (auto: escalated on files=9, capped: fable not approved) ref=.devcycle/briefs/2-implementer.md key=2/dispatched/0/0\n");
   assert.deepEqual(statusReport({ statePath: c.statePath }).capped, ["2"]);
   assert.deepEqual((await waitForEnd({ statePath: c.statePath, pollMs: 20, env: {} })).capped, ["2"]);
+});
+
+test("an advisor consultation line is relayed at all, and at no lower level", () => {
+  const raw = `${STAMP}session 2 · advisor opus consulted (1) · reviewed · task=3`;
+  assert.equal(reportedLine(raw, "all"), "session 2 · advisor opus consulted (1) · reviewed · task=3");
+  assert.equal(reportedLine(raw, "wave"), null);
+  assert.equal(reportedLine(raw, "end"), null);
+  assert.equal(createRelay("all").push(raw), "session 2 · advisor opus consulted (1) · reviewed · task=3");
+  assert.equal(reportedLine(`${STAMP}session 2 ended — handoff; ledger +1, commits +0; advisor opus: 1 consultation, $0.10`, "all"), null);
+});
+
+test("statusReport carries the run's advisor total and cost when an advisor was passed, and nothing otherwise", () => {
+  const c = makeCycle("execution");
+  const runs = makeTempDir("drive-watch-runs-");
+  const prior = process.env.DEVCYCLE_RUNS_DIR;
+  process.env.DEVCYCLE_RUNS_DIR = runs;
+  try {
+    assert.equal("advisor" in statusReport({ statePath: c.statePath }), false, "no record");
+    const record = join(runs, repoSlug(gitToplevel(c.root)), "0123456789abcdef.jsonl");
+    mkdirSync(dirname(record), { recursive: true });
+    writeFileSync(record, [{ kind: "drive", sessionHash: "a" }].map((x) => JSON.stringify(x)).join("\n") + "\n");
+    assert.equal("advisor" in statusReport({ statePath: c.statePath }), false, "no session passed an advisor");
+    writeFileSync(record, [{ kind: "drive", advisorCalls: 2, advisorCostUsd: 0.25 }, { kind: "drive", advisorCalls: 1, advisorCostUsd: 0.5 }]
+      .map((x) => JSON.stringify(x)).join("\n") + "\n");
+    assert.deepEqual(statusReport({ statePath: c.statePath }).advisor, { calls: 3, costUsd: 0.75, countUnknown: false });
+  } finally {
+    if (prior === undefined) delete process.env.DEVCYCLE_RUNS_DIR;
+    else process.env.DEVCYCLE_RUNS_DIR = prior;
+  }
 });
