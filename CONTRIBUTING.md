@@ -243,6 +243,12 @@ weekly as a `ci(deps-dev): …` PR into `dev`. The floor moves only with a `docs
 entry carrying a `claude-code-floor:` line, and `scripts/validate.mjs` check 31 fails when the floor,
 one of its restatements (the hooks module's `MIN_CLAUDE_CODE`, the README's requirement line,
 `docs/README.md`'s hooks-module row, doctor's `mod-inactive` message) or a workflow disagrees.
+The floor rises only when devcycle comes to depend on a Claude Code feature or fix newer than the
+floor. `claude plugin validate --strict` runs on both versions and is never relaxed: a release that
+adds a `--strict` warning turns its own bump PR red, and that PR changes the plugin to clear the
+warning instead of holding the pin back. When the only fix the current version accepts is one the
+floor rejects, devcycle now depends on the newer Claude Code, so the floor rises in the same PR, with
+its decisions entry.
 
 `.github/workflows/canary.yml` runs `claude plugin validate`, the hooks tests, a real install and the golden-path suite against the latest Claude Code once a day. On a suspected break it opens a bump PR into `dev` to that release, labelled `canary`, or comments on an open PR that already bumps to it, and it closes its own PR once a later release passes. It dispatches `validate.yml` on its branch, and the PR body links the canary run as the evidence. It is not a required check. A manual run on a branch never touches a PR, and the schedule runs only from `main`, so a change to it takes effect after the next release.
 

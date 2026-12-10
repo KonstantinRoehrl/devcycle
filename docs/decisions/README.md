@@ -5,6 +5,14 @@ reversal have somewhere to point. Newest first. Each entry: the decision, why, a
 supersedes. Historical documents (the dry-run report, platform notes, the founding spec)
 are evidence of their moment — they get a forward pointer here, never a rewrite.
 
+## 2026-12-10 — The always-on token cost is a per-PR warning against the base, not a budget (#463)
+
+**Decision:** `scripts/always-on-cost.mjs` reads the plugin's always-on token cost from `claude --plugin-dir <dir> plugin details`, run with an empty `CLAUDE_CONFIG_DIR`, and `--diff <ref>` compares it with `<ref>`. The `plugin-load` job in `.github/workflows/validate.yml` runs it on the current version's leg of every pull request against `HEAD^1`, writes the figures to the job summary and emits one warning when the figure grew; it never fails. No fixture stores the figure, so no `budget:` line moves with it. `DESCRIPTION_BUDGET_TOTAL` stays: it guards devcycle's share of the skill listing all plugins share, a different limit. The floor-raise rule and the `--strict` bump policy settled with it live in `CONTRIBUTING.md`, in the paragraph on `.github/claude-code/package.json`.
+
+**Why:** #463 asked for a stored budget and a check that fails on a regression. The maintainer chose a warning against each PR's own base instead: a hard-coded limit needs a decisions entry for every intended growth, and the figure comes from an undocumented estimator with no machine-readable output. Measured 2026-12-10: a signed-in, online CLI reports ~1,367 tok for this plugin and an unauthenticated one ~991 tok (Claude Code 2.1.341; ~991 on 2.1.287 and 2.1.336 too), so every measurement runs unauthenticated and counts the same way on a developer's machine and on CI.
+
+**Supersedes:** #463's definition of done ("a CI-run check fails on an always-on cost regression"); nothing in this log.
+
 ## 2026-12-09 — One platform layer (#419)
 
 **Decision:** `workflows/lib/platform.js`, a CommonJS module beside `agent-cli.js`, owns every operating-system difference: command resolution and spawn specs, Git for Windows' `sh`/`ps`/`kill`, process start times, machine identity, process listing, process-tree signals and liveness, `projectSlug` and `repoPath`. Each function takes an injectable `{ platform, env }`. Git for Windows is a Windows prerequisite; a missing tool fails naming it. A tree started through the layer's `sh` is signalled as its MSYS process group (`kill -- -<pgid>`), a native child (the driver's session) keeps `taskkill /T /F`. On Windows the layer's `sh` runs its script with `exit $?` appended, so bash never execs its last command and moves the group's MSYS row to another Windows pid (measured). While Node's test runner runs, the layer refuses to start `claude`, `gh` or `codex` unless the resolved file is a fake `makeFakeBin` made. `tests/unit/platform-ownership.test.mjs` pins the layer as the only owner. The Windows CI job runs the whole unit suite; `claude plugin test .` stays on Linux.
