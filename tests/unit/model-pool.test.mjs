@@ -5,6 +5,7 @@ import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { parsePool, rank, resolveModel, loadTable } from "../../scripts/model-pool.mjs";
+import { fileURLToPath } from "node:url";
 
 const TABLE = [
   { family: "haiku", rank: 1, match: "haiku" },
@@ -108,7 +109,7 @@ test("the shipped table loads and ranks the families the ceiling rule names", ()
   assert.ok(rank("claude-opus-5", shipped) < rank("claude-fable-5-2", shipped));
 });
 
-const CLI = new URL("../../scripts/model-pool.mjs", import.meta.url).pathname;
+const CLI = fileURLToPath(new URL("../../scripts/model-pool.mjs", import.meta.url));
 const cli = (...args) => spawnSync(process.execPath, [CLI, ...args], { encoding: "utf8" });
 
 // The module is the ceiling policy's only implementation; until it had a CLI, nothing could

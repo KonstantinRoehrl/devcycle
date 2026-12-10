@@ -4,7 +4,8 @@
 // nobody opens on the strength of the mention. Pure rule functions scripts/validate.mjs calls, and
 // a CLI that prints every hit as a worklist.
 import { readFileSync, readdirSync, existsSync, statSync } from "node:fs";
-import { isAbsolute, join, relative, resolve } from "node:path";
+import { isAbsolute, join, resolve } from "node:path";
+import platform from "../workflows/lib/platform.js";
 import { pathToFileURL } from "node:url";
 import { parseFlags } from "./cli-flags.mjs";
 
@@ -347,7 +348,7 @@ function main(argv) {
   const root = process.cwd();
   // Every rule keys on the root-relative path, so `./references/x.md` or an absolute path must
   // reach them as `references/x.md`, or back-edge never sees the reference.
-  const named = parsed.positionals.map((p) => ({ p, rel: relative(root, resolve(root, p)) }));
+  const named = parsed.positionals.map((p) => ({ p, rel: platform.repoPath(root, resolve(root, p)) }));
   const outside = named.filter(({ rel }) => rel.startsWith("..") || isAbsolute(rel)).map(({ p }) => p);
   if (outside.length) {
     console.error(`citation-grammar: outside the plugin root: ${outside.join(", ")}`);

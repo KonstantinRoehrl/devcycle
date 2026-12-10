@@ -7,6 +7,7 @@
 import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, readlinkSync, realpathSync, rmSync, symlinkSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative } from "node:path";
 import { spawnSync } from "node:child_process";
+import platform from "../workflows/lib/platform.js";
 import { makeTempDir } from "./temp-dir.mjs";
 import { runShell } from "./evidence-capture.mjs";
 
@@ -53,7 +54,7 @@ function workspaceLinks(realRoot, nodeModules) {
   const links = new Map();
   const visit = (rel) => {
     for (const entry of readdirSync(join(nodeModules, rel), { withFileTypes: true })) {
-      const entryRel = join(rel, entry.name);
+      const entryRel = platform.toPosixPath(join(rel, entry.name));
       if (!rel && entry.isDirectory() && entry.name.startsWith("@")) visit(entryRel);
       else if (entry.isSymbolicLink()) {
         const inside = checkoutRelative(realRoot, join(nodeModules, entryRel));
@@ -77,7 +78,7 @@ function linkNodeModules(realRoot, worktree, source, target) {
   const build = (rel) => {
     mkdirSync(join(target, rel), { recursive: true });
     for (const entry of readdirSync(join(source, rel), { withFileTypes: true })) {
-      const entryRel = join(rel, entry.name);
+      const entryRel = platform.toPosixPath(join(rel, entry.name));
       if (links.has(entryRel)) symlinkSync(join(worktree, links.get(entryRel)), join(target, entryRel));
       else if (!rel && (scopes.has(entry.name) || (entry.name === ".bin" && entry.isDirectory()))) build(entryRel);
       else if (rel === ".bin" && entry.isSymbolicLink()) symlinkSync(readlinkSync(join(source, entryRel)), join(target, entryRel));
@@ -102,7 +103,7 @@ function editableInstalls(realRoot, root, venvRel) {
       if (!lstatSync(file).isFile()) continue;
       const text = readFileSync(file, "utf8");
       if (text.includes(realRoot) || text.includes(root))
-        limits.push(`editable install ${relative(root, file)} points into the shared checkout`);
+        limits.push(`editable install ${platform.repoPath(root, file)} points into the shared checkout`);
     }
   return limits;
 }

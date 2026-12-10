@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { rmSync } from "node:fs";
+import { delimiter } from "node:path";
 import { CUT_RE, GH_TIMEOUT_MS, contentLanded, mergedPrAt, parseCut } from "../../scripts/branch-landed.mjs";
 import { commitAll, makeFakeBin, makeRepo, sh, writeInto } from "./helpers.mjs";
 
@@ -9,11 +10,11 @@ const rev = (repo, what) => sh("git", ["rev-parse", what], { cwd: repo }).trim()
 const ghAnswering = (json) => {
   const bin = makeFakeBin("gh", `const a = process.argv.slice(2).join(" ");
 process.stdout.write(a === "pr list --state merged --head feat/t --json number,headRefOid --limit 1" ? ${JSON.stringify(json)} : "[]");`);
-  return { bin, env: { ...process.env, PATH: `${bin}:${process.env.PATH}` } };
+  return { bin, env: { ...process.env, PATH: `${bin}${delimiter}${process.env.PATH}` } };
 };
 const ghFailing = () => {
   const bin = makeFakeBin("gh", "process.exit(1);");
-  return { bin, env: { ...process.env, PATH: `${bin}:${process.env.PATH}` } };
+  return { bin, env: { ...process.env, PATH: `${bin}${delimiter}${process.env.PATH}` } };
 };
 
 test("GH_TIMEOUT_MS is the short resume timeout", () => {

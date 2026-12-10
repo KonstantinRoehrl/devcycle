@@ -4,6 +4,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { mkdirSync, readFileSync, readlinkSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import platform from "../../workflows/lib/platform.js";
 import { LIMIT_PREFIX, proofLine, proveCommit, provesGreen } from "../../scripts/commit-proof.mjs";
 import { writeCapture } from "../../scripts/evidence-capture.mjs";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
@@ -61,7 +62,7 @@ test("a proof whose worktree cannot be made is a failed run carrying git's reaso
   }
 });
 
-test("a proof that cannot even make its temp directory is a failed run, never a throw", () => {
+test("a proof that cannot even make its temp directory is a failed run, never a throw", { skip: process.platform === "win32" && "POSIX only: TMPDIR names the temp directory, and Windows reads TEMP" }, () => {
   const dir = repo();
   const saved = process.env.TMPDIR;
   try {
@@ -137,7 +138,7 @@ test("a workspace link in node_modules, top-level or scoped, is pointed at the w
     writeInto(dir, "packages/p/index.txt", "uncommitted p\n");
     const { run } = proveCommit(dir, rev(dir, "HEAD"), "cat node_modules/p/index.txt node_modules/@s/p/index.txt node_modules/k/index.txt");
     assert.deepEqual([run.status, run.output], [0, "committed p\ncommitted p\ndep\n"]);
-    assert.equal(readlinkSync(join(dir, "node_modules/p")), "../packages/p", "the shared checkout's own link is untouched");
+    assert.equal(platform.toPosixPath(readlinkSync(join(dir, "node_modules/p"))), "../packages/p", "the shared checkout's own link is untouched");
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -155,7 +156,7 @@ test("a node_modules/.bin link into a workspace package resolves to the worktree
     writeInto(dir, "packages/p/i.txt", "uncommitted p\n");
     const { run } = proveCommit(dir, rev(dir, "HEAD"), "cat node_modules/.bin/pbin");
     assert.deepEqual([run.status, run.output], [0, "committed p\n"]);
-    assert.equal(readlinkSync(join(dir, "node_modules/.bin/pbin")), "../p/i.txt", "the shared checkout's own bin link is untouched");
+    assert.equal(platform.toPosixPath(readlinkSync(join(dir, "node_modules/.bin/pbin"))), "../p/i.txt", "the shared checkout's own bin link is untouched");
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

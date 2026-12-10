@@ -8,7 +8,7 @@ import { agentWindowsPath, platformWindowFor, recordAgentWindow } from "../../ho
 const RUN = "00000000000000a1";
 
 test("agentWindowsPath: one file per run under agent-windows/", () => {
-  assert.equal(agentWindowsPath("/r/.devcycle", RUN), `/r/.devcycle/agent-windows/${RUN}.jsonl`);
+  assert.equal(agentWindowsPath("/r/.devcycle", RUN), join("/r/.devcycle", "agent-windows", `${RUN}.jsonl`));
 });
 
 test("recordAgentWindow appends one line per call, creating the directory", () => {

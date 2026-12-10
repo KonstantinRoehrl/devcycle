@@ -78,6 +78,8 @@ near-identical prose, and a second pass over content words catches a fair share 
 rule restated in different words, but neither pass judges whether the surviving copy is the
 right owner.
 
+Operating-system differences have one owner as well: `workflows/lib/platform.js`. Product code outside it never checks `process.platform` and never launches `claude`, `gh`, `codex`, `sh`, `ps` or `kill` by bare name; it asks the layer, whose functions take the platform as an argument so a test can run the Windows branch on Linux and the reverse. `tests/unit/platform-ownership.test.mjs` enforces this; a new wrapper that takes a tool name goes on its `WRAPPERS` list by hand.
+
 ## Citations
 
 A `${CLAUDE_PLUGIN_ROOT}`-prefixed path is a read: the citing step opens that file there. A bare

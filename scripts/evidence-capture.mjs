@@ -1,16 +1,24 @@
 // One owner for running a verification command and writing its capture, in the shape
 // references/evidence.md § File-backed evidence pins: `# devcycle-cmd: <the string run>`, the output,
-// then `# exit <n>`. The header is the very string handed to the shell, so a capture cannot name a
-// command other than the one it ran.
+// then `# exit <n>`. The header is exactly the command given, so a capture cannot name a command other
+// than the one it ran; on Windows the layer follows the command with `exit $?`, which changes nothing
+// the command does.
 import { mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { spawnSync } from "node:child_process";
 import { atomicWrite } from "./atomic-write.mjs";
+import platform from "../workflows/lib/platform.js";
 
 // The command runs through the shell exactly as typed; its output goes to the capture, never to the
 // caller's stdout.
 export function runShell(cwd, cmd) {
-  const r = spawnSync("sh", ["-c", cmd], { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], maxBuffer: 256 * 1024 * 1024 });
+  let sh;
+  try {
+    sh = platform.shCommand(cmd);
+  } catch (e) {
+    throw new Error(`cannot run "${cmd}": ${e.message}`);
+  }
+  const r = spawnSync(sh.file, sh.args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], maxBuffer: 256 * 1024 * 1024, windowsHide: true });
   if (r.error) throw new Error(`cannot run "${cmd}": ${r.error.message}`);
   return { cmd, status: r.status ?? 1, output: `${r.stdout ?? ""}${r.stderr ?? ""}` };
 }

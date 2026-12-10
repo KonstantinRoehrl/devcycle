@@ -8,8 +8,9 @@ import { makeRepo, writeInto } from "./helpers.mjs";
 import { repoSlug, gitToplevel, hashSession } from "../../scripts/run-record.mjs";
 import { agentWindowsPath } from "../../hooks/lib/agent-windows.mjs";
 import { WINDOW_SOURCES } from "../../scripts/depth-bands.mjs";
+import { fileURLToPath } from "node:url";
 
-const SINK = new URL("../../hooks/mod-sink.mjs", import.meta.url).pathname;
+const SINK = fileURLToPath(new URL("../../hooks/mod-sink.mjs", import.meta.url));
 const RUN = "00000000000000a1";
 const SESSION = "cycle-session-mod";
 const RECORD = {

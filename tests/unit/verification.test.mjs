@@ -1,9 +1,11 @@
+import "./helpers.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { verify, defaultRunCheck, skipRunCheck, VERIFY_TIMEOUT_MS, retirementEligibility } from "../../scripts/verification.mjs";
+import platform from "../../workflows/lib/platform.js";
 import { readPolicy } from "../../scripts/reinforcement-policy.mjs";
 
 const ev = (culprit, ts, runId) => ({ event: "gate-fail", culprit, ts, runId });
@@ -294,7 +296,7 @@ test("verify() maps a non-runnable r3 verify: path to unmeasurable", () => {
 test("F1: verify() executes nothing by default — a hostile verify: line has no side effect", () => {
   const root = makeTempDir("verif-f1-");
   const promotions = [{
-    culpritId: "friction:hostile", rung: "r3", verify: `touch ${join(root, "pwned")}`,
+    culpritId: "friction:hostile", rung: "r3", verify: `touch ${platform.toPosixPath(join(root, "pwned"))}`,
     landed: "2026-01-01", aliases: [], lifecycle: null,
   }];
   const { scoreboard } = verify(promotions, [], "0.14.0", { root });
@@ -306,7 +308,7 @@ test("F1: verify() executes nothing by default — a hostile verify: line has no
 test("F1: passing defaultRunCheck explicitly opts back into execution", () => {
   const root = makeTempDir("verif-f1-optin-");
   const promotions = [{
-    culpritId: "friction:hostile", rung: "r3", verify: `touch ${join(root, "pwned")}`,
+    culpritId: "friction:hostile", rung: "r3", verify: `touch ${platform.toPosixPath(join(root, "pwned"))}`,
     landed: "2026-01-01", aliases: [], lifecycle: null,
   }];
   const { scoreboard } = verify(promotions, [], "0.14.0", { root, runCheck: defaultRunCheck });

@@ -11,6 +11,7 @@ import { spawnSync } from "node:child_process";
 import { accessSync, closeSync, constants, existsSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, statSync, writeFileSync } from "node:fs";
 import { basename, delimiter, dirname, extname, join, matchesGlob, normalize, relative, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
+import platform from "../workflows/lib/platform.js";
 import { parseFlags } from "./cli-flags.mjs";
 import { kindIndex, loadRegistry, sourcedKinds } from "./hygiene-registry.mjs";
 import { ADAPTERS, ignoreGlobs } from "./hygiene-adapters.mjs";
@@ -135,9 +136,10 @@ export function orderForVerification(clusters, sweepOrder) {
 }
 
 export function defaultRunTool({ argv, cwd, env }) {
-  const r = spawnSync(argv[0], argv.slice(1), {
+  const spec = platform.spawnSpec(argv[0], argv.slice(1), { env });
+  const r = spawnSync(spec.file, spec.args, {
     cwd, env, encoding: "utf8", shell: false, stdio: ["ignore", "pipe", "pipe"],
-    timeout: 600_000, maxBuffer: 64 * 1024 * 1024, windowsHide: true,
+    timeout: 600_000, maxBuffer: 64 * 1024 * 1024, ...spec.options, windowsHide: true,
   });
   return { status: r.status, stdout: r.stdout ?? "", stderr: r.stderr ?? "", error: r.error ? r.error.message : null };
 }

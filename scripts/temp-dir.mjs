@@ -9,7 +9,7 @@
 //
 // What this does NOT cover: a process killed uncatchably (kill -9) runs no exit handler, so a
 // fixture leaked that way stays leaked.
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -41,7 +41,9 @@ export function makeTempDir(prefix) {
     process.on("exit", removeAll);
     armed = true;
   }
-  const dir = mkdtempSync(join(tmpdir(), prefix));
+  // The canonical path, not the 8.3 short form (`RUNNER~1`) a Windows runner's tmpdir() can hold: git
+  // and the platform layer report the long one, so a fixture path compared with either never matches.
+  const dir = realpathSync.native(mkdtempSync(join(tmpdir(), prefix)));
   pending.push(dir);
   return dir;
 }

@@ -9,9 +9,11 @@ import { linkSync, mkdirSync, readFileSync, readlinkSync, realpathSync, rmSync, 
 import { createHash } from "node:crypto";
 import { dirname, join, resolve } from "node:path";
 import { hostname, uptime } from "node:os";
-import { spawnSync } from "node:child_process";
-import { isLiveHolder, processStartTime } from "./file-lock.mjs";
+import platformLayer from "../workflows/lib/platform.js";
+import { isLiveHolder } from "./file-lock.mjs";
 import { sleepSync } from "./sleep.mjs";
+
+const { isWindows, processStartTime, readBootId, readMachineId } = platformLayer;
 
 export const DRIVE_LOCK_REL = ".devcycle/drive.lock";
 const RECLAIM_WAIT_MS = 2000;
@@ -40,26 +42,6 @@ function parseHolder(raw) {
   }
 }
 
-// macOS renames a host with the network it joins, so a lock a crash left before a reboot can name
-// another host than this machine now does. The lock also names the machine by an id that survives
-// that — systemd's machine-id, or the Mac's platform UUID — kept only as a hash like the token.
-function readMachineId() {
-  for (const path of ["/etc/machine-id", "/var/lib/dbus/machine-id"]) {
-    const id = readRaw(path)?.trim();
-    if (id) return id;
-  }
-  if (process.platform !== "darwin") return null;
-  const ioreg = spawnSync("ioreg", ["-rd1", "-c", "IOPlatformExpertDevice"], { encoding: "utf8" });
-  return ioreg.stdout?.match(/"IOPlatformUUID" = "([^"]+)"/)?.[1] ?? null;
-}
-
-// The kernel instance: each boot draws a new one, so a clone of this machine running beside it, with
-// the same machine id, has another.
-function readBootId() {
-  if (process.platform !== "darwin") return readRaw("/proc/sys/kernel/random/boot_id")?.trim() || null;
-  return spawnSync("sysctl", ["-n", "kern.bootsessionuuid"], { encoding: "utf8" }).stdout?.trim() || null;
-}
-
 // Linux only: containers on one kernel share its boot id, and those from one image its machine id,
 // but a pid names a process only inside its own pid namespace.
 function readPidNamespace() {
@@ -78,6 +60,7 @@ function startTicks(pid) {
   return stat?.slice(stat.lastIndexOf(")") + 2).split(" ")[19] ?? null;
 }
 
+// The machine and boot ids are kept only as a hash, like the token.
 const hashed = (id) => (id ? createHash("sha256").update(id).digest("hex") : null);
 const once = (read) => {
   let value;
@@ -152,12 +135,12 @@ function reclaim(path, staleRaw, self) {
   return true;
 }
 
-// Windows reads a start time through PowerShell (scripts/file-lock.mjs), which can be missing or
+// Windows reads a start time through PowerShell (workflows/lib/platform.js), which can be missing or
 // refuse; then no lock can be taken, so /devcycle:continue and the driver's pre-flight say so before
 // a `drive: auto` row is written. Elsewhere the lock itself reports it: a ps that the Bash sandbox
 // cannot run says nothing about a driver started outside it.
-export function driveLockUnavailable({ platform = process.platform, startTime = () => processStartTime(process.pid) } = {}) {
-  if (platform !== "win32" || startTime() !== null) return null;
+export function driveLockUnavailable({ platform, startTime = () => processStartTime(process.pid) } = {}) {
+  if (!isWindows({ platform }) || startTime() !== null) return null;
   return "Windows PowerShell cannot read this process's start time, so the driver cannot take its lock";
 }
 

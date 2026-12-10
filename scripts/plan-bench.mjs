@@ -294,7 +294,7 @@ function run(argv, root) {
     settingsFor: (arm) => benchSettings({ plugins: list.plugins, knobs: benchKnobs(arm, { implementerModel }) }),
     projectsRoot: claudeProjectsDir(),
     spawn: (args, { cwd, env }) => {
-      const spec = spawnSpec(claude, args, env);
+      const spec = spawnSpec(claude, args, { env });
       const r = spawnSync(spec.file, spec.args, {
         cwd, env, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], maxBuffer: 1 << 30, windowsHide: true,
         timeout: legTimeoutSeconds * 1000, killSignal: "SIGKILL", ...spec.options,

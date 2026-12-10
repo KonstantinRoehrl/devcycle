@@ -5,6 +5,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import platform from "../../workflows/lib/platform.js";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { writeInto } from "./helpers.mjs";
 import { PLUGIN_ROOT, loadStages, stageEntry, entryLines } from "../../scripts/stage-entry.mjs";
@@ -19,7 +20,7 @@ test("the shipped table has an entry for every stage in the enum except done", (
 
 test("a playbook entry prints as an absolute path that exists, with an empty note shown as none", () => {
   const e = stageEntry("planning");
-  assert.ok(e.entry.endsWith(join("playbooks", "planning-waves.md")));
+  assert.ok(e.entry.endsWith("playbooks/planning-waves.md"), e.entry);
   assert.ok(existsSync(e.entry), e.entry);
   assert.deepEqual(entryLines(e), [`entry: ${e.entry}`, "note: none"]);
 });
@@ -27,14 +28,14 @@ test("a playbook entry prints as an absolute path that exists, with an empty not
 test("a skill entry prints verbatim and a surface path in the note prints absolute", () => {
   const e = stageEntry("brainstorm");
   assert.equal(e.entry, "superpowers:brainstorming");
-  assert.ok(e.note.includes(join(PLUGIN_ROOT, "commands/cycle.md")), e.note);
+  assert.ok(e.note.includes(platform.toPosixPath(join(PLUGIN_ROOT, "commands/cycle.md"))), e.note);
 });
 
 test("a surface path in a note prints absolute whatever its name's case or punctuation", () => {
   const dir = makeTempDir("stage-entry-");
   try {
     const path = writeInto(dir, "stages.json", JSON.stringify({ planning: { entry: "playbooks/planning-waves.md", note: "see references/README.md first" } }));
-    assert.equal(stageEntry("planning", { path, root: "/plugin" }).note, `see ${join("/plugin", "references/README.md")} first`);
+    assert.equal(stageEntry("planning", { path, root: "/plugin" }).note, `see ${platform.toPosixPath(join("/plugin", "references/README.md"))} first`);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

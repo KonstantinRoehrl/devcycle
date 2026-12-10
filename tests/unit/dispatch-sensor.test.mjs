@@ -2,19 +2,20 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, mkdirSync, readdirSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { spawnSync } from "node:child_process";
 import { roleOf, roundOf, costDelta, namesModel, depthClass } from "../../hooks/dispatch-sensor.mjs";
 import { drafterFactsTag } from "../../scripts/model-policy.mjs";
 import { recordAgentWindow } from "../../hooks/lib/agent-windows.mjs";
 import { HARD_STOP, OVER_BUDGET, windowFor } from "../../scripts/depth-bands.mjs";
+import platform from "../../workflows/lib/platform.js";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { makeRepo, writeInto } from "./helpers.mjs";
 import { repoSlug, gitToplevel, hashSession } from "../../scripts/run-record.mjs";
 import { readProcesses, recordProcess } from "../../scripts/process-registry.mjs";
 import { acquireDriveLock, driveTokenHash, releaseDriveLock } from "../../scripts/drive-lock.mjs";
 
-const HOOK = new URL("../../hooks/dispatch-sensor.mjs", import.meta.url).pathname;
+const HOOK = fileURLToPath(new URL("../../hooks/dispatch-sensor.mjs", import.meta.url));
 const SCHEMA = JSON.parse(readFileSync(new URL("../fixtures/run-record.schema.json", import.meta.url), "utf8"));
 const ROW_SCHEMA = SCHEMA.oneOf.find((b) => b.title === "agent-depth").properties;
 const RUN = "00000000000000a1";
@@ -197,7 +198,7 @@ test("an agent_id with nothing schema-valid left in it writes the row without an
 
 test("importing the hook exposes depthClass without reading stdin or exiting the importer", () => {
   const r = spawnSync(process.execPath, ["--input-type=module", "-e",
-    `const m = await import(${JSON.stringify(HOOK)}); console.log(typeof m.depthClass, m.depthClass(1, null), m.depthClass(${breachAt}, ${HAIKU_WINDOW}));`],
+    `const m = await import(${JSON.stringify(pathToFileURL(HOOK).href)}); console.log(typeof m.depthClass, m.depthClass(1, null), m.depthClass(${breachAt}, ${HAIKU_WINDOW}));`],
   { input: "", encoding: "utf8" });
   assert.equal(r.status, 0, r.stderr);
   assert.equal(r.stdout.trim(), "function unknown breach");
@@ -383,7 +384,7 @@ test("Stop: the driver's own session is held while a dispatch works, with the fo
   assert.equal(out.decision, "block");
   assert.match(out.reason, /task 5 implementer in flight.*dispatch-health\.mjs" --record --wait 590000.*Bash tool's `timeout: 600000`/);
   const plugin = fileURLToPath(new URL("../..", import.meta.url)).replace(/[\\/]$/, "");
-  assert.ok(out.reason.includes(`\`node "${plugin}/scripts/dispatch-health.mjs" --record`), out.reason);
+  assert.ok(out.reason.includes(`\`node "${platform.toPosixPath(plugin)}/scripts/dispatch-health.mjs" --record`), out.reason);
 });
 
 test("Stop: a walked session, a wrong token or no lock is never held", () => {

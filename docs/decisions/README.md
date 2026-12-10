@@ -5,6 +5,20 @@ reversal have somewhere to point. Newest first. Each entry: the decision, why, a
 supersedes. Historical documents (the dry-run report, platform notes, the founding spec)
 are evidence of their moment — they get a forward pointer here, never a rewrite.
 
+## 2026-12-09 — One platform layer (#419)
+
+**Decision:** `workflows/lib/platform.js`, a CommonJS module beside `agent-cli.js`, owns every operating-system difference: command resolution and spawn specs, Git for Windows' `sh`/`ps`/`kill`, process start times, machine identity, process listing, process-tree signals and liveness, `projectSlug` and `repoPath`. Each function takes an injectable `{ platform, env }`. Git for Windows is a Windows prerequisite; a missing tool fails naming it. A tree started through the layer's `sh` is signalled as its MSYS process group (`kill -- -<pgid>`), a native child (the driver's session) keeps `taskkill /T /F`. On Windows the layer's `sh` runs its script with `exit $?` appended, so bash never execs its last command and moves the group's MSYS row to another Windows pid (measured). While Node's test runner runs, the layer refuses to start `claude`, `gh` or `codex` unless the resolved file is a fake `makeFakeBin` made. `tests/unit/platform-ownership.test.mjs` pins the layer as the only owner. The Windows CI job runs the whole unit suite; `claude plugin test .` stays on Linux.
+
+**Why:** #417 made the driver work on Windows and stopped there: `/devcycle:stop` left an on-device app running and exited 0, the leftover sensor never found anything, and on a developer machine the suite started the real, signed-in `claude`, because Node skips a `.cmd` fake on PATH. A leaderless MSYS group is never signalled because MSYS can reuse its pgid: msys2-runtime 3.6.5's `create_cygwin_pid` (`winsup/cygwin/pinfo.cc`) hands out any pid no live process holds, wrapping at 4194304, and consults no group membership. So the on-device stop refuses and prints `kill -- -<pgid>` instead. Job Objects were rejected (no addon-free route from Node), and so was a native listing binary (it lacks command lines and start times on Windows).
+
+**Supersedes:** the 2026-11-07 #417 entry's `process.platform === "win32"` selection in each file, and its "the rest of the suite on Windows is #419".
+
+**Budgets:**
+
+```text
+budget: context-budget.json playbooks/verifying-on-device.md 69307
+```
+
 ## 2026-12-09 — the advisor's cap, its start and stop questions and the run-record fields are documented (#557, #558, #520)
 
 **Decision:** `references/drive.md` owns the advisor's cap: the start path's **Allow up to N** question, the `advisor-cap` stop and its three answers (**Allow N more**, **Allow without a cap**, **Continue without the advisor**), and the `advisor=<alias>[:<n>]` row grammar. `references/ledger.md` § The run record names the `drive` row's `advisorCalls`, `advisorCostUsd` and `advisorCountUnknown` and the `advisor-cap` event, and `references/platform-sources.md` § Facts gains the advisor's observed transcript shape and the `rate-limit-event` row. `docs/playbooks/executing-waves/unattended.md` describes the consultation lines, the usage-credits continuation and `--status`'s `advisor` field. `advisor-cap` is the driver's own stop reason: it never joins a session's `STOP_REASONS`. Ceilings move to the measured sizes of the three entry points whose cited references grew.

@@ -2,9 +2,10 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
+import { gitInit, makeFakeBin } from "./helpers.mjs";
 import {
   maintDir, findingId, validateMaintenanceFinding, recordMaintenanceFinding,
   readMaintenanceFindings, findMaintenanceFindingById, rankByTrending,
@@ -315,7 +316,7 @@ test("apply-pass: --root targets that tree, not the cwd", () => {
 test("apply-pass: --dry-run --ref reads the store as committed at that ref", () => {
   const r = root();
   const git = (...args) => execFileSync("git", args, { cwd: r, encoding: "utf8" });
-  git("init", "-q");
+  gitInit(r);
   apply(r, [entry()], "2026-09-01");
   assert.equal(readMaintenanceFindings(r).length, 1, "the pass wrote the record the commit captures");
   git("add", ".");
@@ -390,16 +391,12 @@ test("dismiss: a legacy github-issue record is refused, left for --resolve", () 
 });
 
 // stranded runs on real temp repos; gh is stubbed so no test reaches the network.
-const ghStub = (script) => {
-  const bin = makeTempDir("gh-stub-");
-  writeFileSync(join(bin, "gh"), `#!/bin/sh\n${script}\n`, { mode: 0o755 });
-  return { ...process.env, PATH: `${bin}:${process.env.PATH}` };
-};
-const GH_DOWN = "exit 1";
+const ghStub = (script) => ({ ...process.env, PATH: `${makeFakeBin("gh", script)}${delimiter}${process.env.PATH}` });
+const GH_DOWN = "process.exit(1);";
 const storeRepo = () => {
   const r = root();
   const g = (...args) => execFileSync("git", args, { cwd: r, encoding: "utf8" }).trim();
-  g("init", "-q", "-b", "dev");
+  gitInit(r, ["-b", "dev"]);
   g("config", "user.email", "t@example.com");
   g("config", "user.name", "t");
   g("config", "commit.gpgsign", "false");
@@ -445,7 +442,7 @@ test("stranded: a merged PR reported by gh counts as landed", () => {
   g("switch", "-q", "-c", "chore/maintenance-findings-2026-09-20");
   commitRecord(ACTIVE, "store");
   g("switch", "-q", "dev");
-  const res = stranded(r, ghStub(`echo '[{"number":7}]'`));
+  const res = stranded(r, ghStub(`process.stdout.write('[{"number":7}]\\n');`));
   assert.equal(res.status, 0, res.stderr);
   assert.equal(res.stdout, "");
 });

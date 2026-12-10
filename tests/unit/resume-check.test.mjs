@@ -1,13 +1,15 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { appendFileSync, copyFileSync, writeFileSync, mkdirSync, rmSync, readFileSync, realpathSync, utimesSync } from "node:fs";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 import { spawnSync } from "node:child_process";
+import platform from "../../workflows/lib/platform.js";
 import { gitToplevel, hashSession, repoSlug } from "../../scripts/run-record.mjs";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { checkState, ownershipOf } from "../../scripts/resume-check.mjs";
 import { CURRENT_FORMAT } from "../../scripts/cycle-format.mjs";
-import { commitAll, makeFakeBin, makeRepo, sh, writeInto } from "./helpers.mjs";
+import { commitAll, gitInit, makeFakeBin, makeRepo, sh, writeInto } from "./helpers.mjs";
+import { fileURLToPath } from "node:url";
 
 const SCRIPT = join(process.cwd(), "scripts/resume-check.mjs");
 const run = (statePath) => spawnSync("node", [SCRIPT, "--state", statePath], { encoding: "utf8" });
@@ -159,7 +161,7 @@ test("a matching root: passes when it is written in Windows 8.3 short form, whic
   try {
     const long = join(realpathSync.native(repo), "a-directory-name-longer-than-eight-characters");
     mkdirSync(join(long, ".devcycle"), { recursive: true });
-    sh("git", ["init", "-q"], { cwd: long });
+    gitInit(long);
     const short = windowsShortPath(long);
     if (short === null) return t.skip("this volume has 8.3 short names disabled");
     const state = join(long, ".devcycle", "state.md");
@@ -470,7 +472,7 @@ test("a broken stages table prints no entry line, says why, and leaves the verdi
     const r = runWithEnv(state, { DEVCYCLE_STAGES_PATH: broken });
     assert.equal(r.status, 0, r.stderr + r.stdout);
     assert.doesNotMatch(r.stdout, /^entry:/m);
-    const fallback = join(process.cwd(), "references", "resume.md");
+    const fallback = platform.toPosixPath(join(process.cwd(), "references", "resume.md"));
     assert.ok(r.stdout.includes(`fall back to ${fallback} § Resuming at the recorded stage`), r.stdout);
     assert.match(r.stdout, /resume-check: no entry line — .*is not valid JSON/);
   } finally {
@@ -669,7 +671,7 @@ test("a newer-format file whose plan or branch is gone is still reported stale f
 // Claude config dir holding the earlier session's main transcript: a copy of a dispatch-health fixture
 // last written at `mtime`, or none. The child gets both fixture dirs, so it never reads the real ~/.claude.
 const UNCONTROLLED_RUN = "0123456789abcdef";
-const FIXTURE = (name) => new URL(`../fixtures/dispatch-health/${name}.jsonl`, import.meta.url).pathname;
+const FIXTURE = (name) => fileURLToPath(new URL(`../fixtures/dispatch-health/${name}.jsonl`, import.meta.url));
 function interrupted({ stage = "planning", handoff = "pending 2026-10-30T08:00:00Z", transcript = "api-error", mtime = Date.now() - 60 * 60_000 } = {}) {
   const repo = realpathSync.native(makeRepo());
   mkdirSync(join(repo, ".devcycle"));
@@ -867,7 +869,7 @@ function landedRepo({ annotate = true, extra = [] } = {}) {
 }
 const ghPrAt = (headRefOid) => {
   const bin = makeFakeBin("gh", `process.stdout.write(${JSON.stringify(JSON.stringify([{ number: 7, headRefOid }]))});`);
-  return { ...process.env, PATH: `${bin}:${process.env.PATH}` };
+  return { ...process.env, PATH: `${bin}${delimiter}${process.env.PATH}` };
 };
 
 test("merged: a fast-forward merge into the base is caught by ancestry (R1)", () => {
@@ -974,7 +976,7 @@ test("merged: ancestry still fires when the topic's reflog is gone", () => {
 // A bare repository to push to and pull from, and a topic branch deleted and recreated at the cut.
 const bareRemote = () => {
   const remote = makeTempDir("resume-check-remote-");
-  sh("git", ["init", "-q", "--bare"], { cwd: remote });
+  gitInit(remote, ["--bare"]);
   return remote;
 };
 const recreateTopicAtCut = (c) => {

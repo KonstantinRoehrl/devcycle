@@ -87,14 +87,14 @@ jobs:
           echo "${GITLEAKS_SHA256}  ${asset}" | sha256sum -c -
           tar -xzf "$asset" gitleaks
           ./gitleaks git --no-banner --redact --exit-code 1 .
-  windows-driver:
-    name: Unattended-driver tests pass on Windows
-    # The unattended driver works on Windows (#417): these are the files that cover its path — the
-    # file and drive locks, the session spawn, the tree kill, the stop and the up-front lock check.
-    # The rest of the unit suite does not pass on Windows yet (#419); a test in these files that fails
-    # there for a reason outside the driver path is skipped on win32 with a reason naming that issue.
+  windows:
+    name: Unit tests pass on Windows
+    # The whole unit suite, on Windows with Git for Windows, which devcycle needs there. Every OS
+    # difference lives in workflows/lib/platform.js. A test skipped on win32 names the POSIX-only
+    # behaviour it exercises, or the follow-up issue its failure belongs to.
     runs-on: windows-2025
-    timeout-minutes: 15
+    # Process spawns are several times slower on Windows than on the Linux job's 10 minutes.
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -103,14 +103,9 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: ".nvmrc"
-      - name: Driver-path unit tests on Windows (stubbed CLIs — no model call, no API key)
+      - name: Unit tests on Windows (node --test, stubbed CLIs — no model call, no API key)
         shell: bash
-        run: >-
-          node --test
-          tests/unit/file-lock.test.mjs tests/unit/drive-lock.test.mjs tests/unit/drive-result.test.mjs
-          tests/unit/drive-watch.test.mjs tests/unit/drive-execution.test.mjs tests/unit/drive-resilience.test.mjs
-          tests/unit/drive-surface.test.mjs tests/unit/agent-cli.test.mjs tests/unit/wave-setup.test.mjs
-          tests/unit/stop-cycle.test.mjs
+        run: node --test tests/unit/*.test.mjs
   versions:
     name: Read the Claude Code versions CI tests against
     runs-on: ubuntu-24.04

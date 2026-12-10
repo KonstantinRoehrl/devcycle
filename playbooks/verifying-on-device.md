@@ -77,7 +77,7 @@ holds the recorded lines and the new ones.
    and follow it from the checkout this stage runs in, through
    `node "${CLAUDE_PLUGIN_ROOT}/scripts/on-device-launch.mjs"`: first `stop`, which ends whatever
    an earlier session left running, then `start --cmd '<command>'` once per `Launch:` line, then
-   `ready` with the checklist's `Ready:` check (`--url <url>` or `--log-match <regex>`). When
+   `ready` with the checklist's `Ready:` check (`--url <url>` or `--log-match <regex>`). When `stop` exits non-zero, it names each pid it could not stop and what to do: hand that output to the human as a human-required step, and run `start` only once they say those processes are stopped. When
    `start` or `ready` fails, show the human its output and have them start the app; continue
    once they say it is up.
 2. **Agent pass** (`auto`, `auto-ok`). Dispatch `devcycle:on-device-driver` with the launched URL

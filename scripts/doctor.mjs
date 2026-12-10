@@ -4,6 +4,7 @@
 // Read-only by default — it emits counts, dollars, model ids, tool names, and skill names only,
 // and runs no promotion `- verify:` check unless invoked with --run-checks.
 import { execFileSync } from "node:child_process";
+import platform from "../workflows/lib/platform.js";
 import { createHash } from "node:crypto";
 import { mkdirSync, readdirSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
@@ -2795,8 +2796,10 @@ const titleSlug = (title) =>
 
 // gh's stdout, or a thrown error. Short timeout: a hanging gh must not hang a report, and the
 // caller degrades to "unavailable" on any throw.
-const defaultGhRunner = (args) =>
-  execFileSync("gh", args, { encoding: "utf8", timeout: 5000, stdio: ["ignore", "pipe", "ignore"] });
+const defaultGhRunner = (args) => {
+  const spec = platform.spawnSpec("gh", args);
+  return execFileSync(spec.file, spec.args, { encoding: "utf8", timeout: 5000, stdio: ["ignore", "pipe", "ignore"], ...spec.options, windowsHide: true });
+};
 
 // `vocabOverride` is injected on the same principle as `ghRunner`: the resolved and turnaround
 // arithmetic below keys off `resolved-in:`, which no shipped vocabulary entry carries yet, so

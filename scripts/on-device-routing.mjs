@@ -8,6 +8,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
+import platform from "../workflows/lib/platform.js";
 import { countFlag, parseLedgerLine, runTaskScript, taskFlags } from "./task-ledger.mjs";
 import { field } from "./md-field.mjs";
 
@@ -15,7 +16,7 @@ export const ROUTING_TASK = "on-device";
 // The ledger outcome the on-device stage writes when the user hands the walk to the probes.
 export const DELEGATED_WALK = "delegated-walk (auto-ok)";
 // The results report sits beside its checklist (references/checklist.md § Paths), so no state row names it.
-export const resultsPathFor = (checklistPath) => join(dirname(checklistPath), "on-device-results.md");
+export const resultsPathFor = (checklistPath) => platform.toPosixPath(join(dirname(checklistPath), "on-device-results.md"));
 
 // A report line is `- #<n> <item>: <verdict> — …`. The verdict is the first verdict word after an item
 // separator that is followed by punctuation or the end of the line, so `FAILED badge is red` inside an

@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
-import { delimiter, dirname, join } from "node:path";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { gitToplevel, hashSession, repoSlug } from "../../scripts/run-record.mjs";
@@ -29,7 +29,7 @@ function fire(fx, { ps = "", bin = FAKE_PS, ...input } = {}) {
     : JSON.stringify({ hook_event_name: "PostToolUse", tool_name: "Bash", cwd: fx.repo, session_id: SESSION, ...input });
   const r = spawnSync("node", [HOOK], {
     input: body, encoding: "utf8",
-    env: { ...process.env, DEVCYCLE_RUNS_DIR: fx.runsDir, FAKE_PS: ps, PATH: `${bin}${delimiter}${process.env.PATH}` },
+    env: { ...process.env, DEVCYCLE_RUNS_DIR: fx.runsDir, FAKE_PS: ps, DEVCYCLE_PS: join(bin, "ps") },
   });
   assert.equal(r.status, 0, r.stderr);
   return r.stdout;
@@ -96,7 +96,7 @@ test("a new run id discards the reported list", () => {
 test("no command line reaches the disk", () => {
   const fx = fixture();
   fire(fx, { ps: leak(500) });
-  assert.deepEqual(JSON.parse(readFileSync(fx.stamp, "utf8")), { run: RUN, reported: [500] });
+  assert.deepEqual(JSON.parse(readFileSync(fx.stamp, "utf8")), { run: RUN, reported: [500], unavailable: false });
 });
 
 test("a corrupt state file reads as nothing reported", () => {
@@ -106,11 +106,19 @@ test("a corrupt state file reads as nothing reported", () => {
   assert.match(contextOf(fire(fx, { ps: leak(500) })), /group 500/);
 });
 
-test("malformed input and a failing ps exit 0 with no output", () => {
+test("malformed input exits 0 with no output", () => {
   const fx = fixture();
   assert.equal(fire(fx, { raw: "{not json" }), "");
   assert.equal(fire(fx, { raw: "[]" }), "");
-  assert.equal(fire(fixture(), { bin: FAILING_PS, ps: leak(500) }), "");
+});
+
+test("a listing that fails is reported once per run, and never read as no leftovers", () => {
+  const fx = fixture();
+  assert.match(contextOf(fire(fx, { bin: FAILING_PS })), /^devcycle: this machine's processes cannot be listed, so leftover process groups cannot be checked: ps exited 1\. Nothing was killed\.$/);
+  expireThrottle(fx);
+  assert.equal(fire(fx, { bin: FAILING_PS }), "", "the same run hears it once");
+  expireThrottle(fx);
+  assert.match(contextOf(fire(fx, { ps: leak(500) })), /- group 500: 1 process, 98% CPU/, "a listing that works again still reports");
 });
 
 test("the sensor is registered on PostToolUse over Bash with a five-second timeout", () => {

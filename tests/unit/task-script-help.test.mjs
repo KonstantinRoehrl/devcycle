@@ -3,9 +3,10 @@ import assert from "node:assert/strict";
 import { rmSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
+import { fileURLToPath } from "node:url";
 
 const TASK_SCRIPTS = ["task-intake", "task-commit", "task-verdict", "task-dispatch", "wave-setup", "ledger-slot", "on-device-routing"];
-const scriptPath = (name) => new URL(`../../scripts/${name}.mjs`, import.meta.url).pathname;
+const scriptPath = (name) => fileURLToPath(new URL(`../../scripts/${name}.mjs`, import.meta.url));
 const run = (name, args, cwd) => spawnSync(process.execPath, [scriptPath(name), ...args], { cwd, encoding: "utf8", input: "" });
 
 function scratch(t) {

@@ -9,6 +9,7 @@
 // { available: false, reason } rather than failing the run. Redaction reuses
 // scripts/redaction-check.mjs (--auto-redact --dir) exactly as issue-intake.mjs does.
 import { execFileSync } from "node:child_process";
+import platform from "../workflows/lib/platform.js";
 import { pathToFileURL, fileURLToPath } from "node:url";
 import { join, dirname } from "node:path";
 import { readFileSync, writeFileSync, mkdirSync, readdirSync, existsSync } from "node:fs";
@@ -143,7 +144,13 @@ export function priorKeysFrom(dirEntries) {
   return keys;
 }
 
-export const defaultGhRunner = (repo, pr, exec = execFileSync) => {
+// The default launcher resolves `gh` through the layer; an injected `exec` still receives `("gh", args, …)`.
+export const execViaLayer = (cmd, args, options) => {
+  const spec = platform.spawnSpec(cmd, args);
+  return execFileSync(spec.file, spec.args, { ...options, ...spec.options, windowsHide: true });
+};
+
+export const defaultGhRunner = (repo, pr, exec = execViaLayer) => {
   const [owner, name] = String(repo ?? "").split("/");
   // No inner catch: a failed read (gh missing / unauthenticated / rate-limited / offline) must THROW
   // so intake degrades to { available:false, reason }. Swallowing it to null/[] would fabricate a

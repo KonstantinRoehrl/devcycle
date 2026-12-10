@@ -8,12 +8,12 @@ import { spawnSync, execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { DECISIONS_DOC, ASSUMPTIONS_DOC } from "../../scripts/doc-paths.mjs";
-import { makePluginFixture as makeBaseFixture, writeInto, runValidate, recordBudgets, rebaseline, FIXTURE_PLAYBOOK_HEAD } from "./helpers.mjs";
+import { gitInit, makePluginFixture as makeBaseFixture, writeInto, runValidate, recordBudgets, rebaseline, FIXTURE_PLAYBOOK_HEAD } from "./helpers.mjs";
 import { recordStoreTrackingErrors, docsSubdirTrackingErrors } from "../../scripts/validate.mjs";
 import { closure } from "../../scripts/context-closure.mjs";
 import { ROLES_TABLE_HEAD, rolesTableRows } from "../../scripts/model-policy.mjs";
 
-const REPO_ROOT = new URL("../..", import.meta.url).pathname;
+const REPO_ROOT = fileURLToPath(new URL("../..", import.meta.url));
 
 // The routing table check 6 reads. `cycle` is confirm-first, so the table has to
 // name its justification; helpers.mjs's base table predates that arm and is owned
@@ -1835,7 +1835,7 @@ test("changelog dates: a heading date that is not a real calendar date fails", (
 
 test("recordStoreTrackingErrors flags a re-ignored learn store, passes when tracked", () => {
   const root = makeTempDir("track-");
-  execFileSync("git", ["init", "-q"], { cwd: root });
+  gitInit(root);
   mkdirSync(join(root, "docs/devcycle/promotions"), { recursive: true });
   writeFileSync(join(root, "docs/devcycle/lessons.md"), "# Lessons\n");
   writeFileSync(join(root, ".gitignore"), "docs/devcycle/lessons.md\ndocs/devcycle/promotions/\n");
@@ -1850,7 +1850,7 @@ test("recordStoreTrackingErrors still fires when the store is tracked AND re-ign
   // regardless of index state (--no-index). Reproduce the tracked-and-re-ignored state and
   // assert the guard still fires.
   const root = makeTempDir("track-indexed-");
-  execFileSync("git", ["init", "-q"], { cwd: root });
+  gitInit(root);
   mkdirSync(join(root, "docs/devcycle/promotions"), { recursive: true });
   writeFileSync(join(root, "docs/devcycle/lessons.md"), "# Lessons\n");
   writeFileSync(join(root, "docs/devcycle/promotions/p.md"), "# A promotion\n");
@@ -1864,7 +1864,7 @@ const ALLOWLIST = "docs/*\n!docs/devcycle/\ndocs/devcycle/*\n!docs/devcycle/prom
 
 test("recordStoreTrackingErrors flags a re-ignored maintenance-findings store", () => {
   const root = makeTempDir("track-maint-");
-  execFileSync("git", ["init", "-q"], { cwd: root });
+  gitInit(root);
   writeFileSync(join(root, ".gitignore"), "docs/devcycle/maintenance-findings/\n");
   assert.ok(recordStoreTrackingErrors(root).some((e) => e.includes("docs/devcycle/maintenance-findings/")));
 });
@@ -1873,7 +1873,7 @@ test("recordStoreTrackingErrors accepts the allowlist shape even when the stores
   // Under `docs/devcycle/*` a bare directory path reads as ignored once nothing sits in it, so the
   // guard must probe a file path inside each store, which the re-include keeps visible.
   const root = makeTempDir("track-allow-");
-  execFileSync("git", ["init", "-q"], { cwd: root });
+  gitInit(root);
   writeFileSync(join(root, ".gitignore"), ALLOWLIST);
   assert.deepEqual(recordStoreTrackingErrors(root), []);
 });
@@ -1898,7 +1898,7 @@ const LOCAL_AUDITS_IGNORE = "docs/*\n!docs/*.md\n!docs/audits/\ndocs/audits/*\n"
 // before the ignore rules are written, the way a tracked file predates the pattern that hides it.
 const trackedDocsRepo = (body, tracked = ["docs/audits/report.md"]) => {
   const root = makeTempDir("docs-tracking-");
-  execFileSync("git", ["init", "-q"], { cwd: root });
+  gitInit(root);
   for (const p of tracked) {
     mkdirSync(join(root, dirname(p)), { recursive: true });
     writeFileSync(join(root, p), "# Report\n");
@@ -1958,7 +1958,7 @@ test("this repo's .gitignore keeps a new audit report local, as the doc-tracking
 
 test("check 25 is wired into validate: a tracked docs file the ignore rules hide fails the run", () => {
   const dir = makePluginFixture();
-  execFileSync("git", ["init", "-q"], { cwd: dir });
+  gitInit(dir);
   writeInto(dir, "docs/audits/report.md", "# Report\n");
   execFileSync("git", ["add", "docs/audits/report.md"], { cwd: dir });
   // `!docs/devcycle/` keeps the learn-store guard quiet, so check 25 is the one thing broken here.

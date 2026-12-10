@@ -4,8 +4,9 @@ import { spawnSync } from "node:child_process";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { writeInto } from "./helpers.mjs";
 import { fitRow, roleKey, fitRoles, readRows, ratesReport } from "../../scripts/cost-model-fit.mjs";
+import { fileURLToPath } from "node:url";
 
-const SCRIPT = new URL("../../scripts/cost-model-fit.mjs", import.meta.url).pathname;
+const SCRIPT = fileURLToPath(new URL("../../scripts/cost-model-fit.mjs", import.meta.url));
 
 // A dispatch the model describes exactly: floor F, reads r, output o over t turns, so
 // X = F + r + o and cacheRead = t * (F + (r + o) / 2).
@@ -194,7 +195,7 @@ test("cli refuses --rates with --runs, neither and an unknown flag with exit 2, 
   const missing = `${dir}/absent`;
   const r = spawnSync(process.execPath, [SCRIPT, "--rates", missing], { encoding: "utf8" });
   assert.equal(r.status, 1);
-  assert.match(r.stderr, new RegExp(`^cost-model-fit: cannot read ${missing}: ENOENT`));
+  assert.ok(r.stderr.startsWith(`cost-model-fit: cannot read ${missing}: ENOENT`), r.stderr);
 });
 
 test("ratesReport: a tie between opposite-sign misses goes to the positive one, whichever comes first", () => {

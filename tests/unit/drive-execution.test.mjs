@@ -19,6 +19,7 @@ import { costUSD } from "../../scripts/pricing.mjs";
 import { ADVISOR_ALIASES, advisorToken, advisorUnavailable, escalationPlanHash } from "../../scripts/model-policy.mjs";
 import { classifyDrive, HANDLED_REL, readDriveResult, readHandledResult, RESULT_REL, STOP_REQUEST_REL } from "../../scripts/drive-result.mjs";
 import { commitAll, makeFakeBin, makeRepo, sh, writeInto } from "./helpers.mjs";
+import platform from "../../workflows/lib/platform.js";
 
 const DRIVER = fileURLToPath(new URL("../../scripts/drive-execution.mjs", import.meta.url));
 const STUB_URL = new URL("../fixtures/stub-claude.mjs", import.meta.url).href;
@@ -548,7 +549,7 @@ const transcriptAt = (model, depth) => JSON.stringify({ type: "assistant", times
     usage: { input_tokens: 10_000, cache_creation_input_tokens: 0, cache_read_input_tokens: depth - 10_000, output_tokens: 5 } } }) + "\n";
 // The transcript of the stub's session `n`, under the harness's HOME.
 const writeTranscript = (h, root, n, text) =>
-  writeInto(join(h.env.HOME, ".claude", "projects", root.replace(/[^A-Za-z0-9]/g, "-")), `stub-session-${n}.jsonl`, text);
+  writeInto(join(h.env.HOME, ".claude", "projects", platform.projectSlug(root)), `stub-session-${n}.jsonl`, text);
 
 test("a valve's endRule is the rule the ended session's transcript reads, ceiling or fallback; without a transcript it stays valve", async () => {
   const VALVE = "## Handoff\n- Session ended mid-wave: 0 of 1 tasks done (stage: execution)";
@@ -677,7 +678,7 @@ test("a session that ends without a result event is also charged its subagents' 
   // One content block whose JSON is exactly `chars` characters long.
   const blockOf = (chars) => [{ type: "text", text: "x".repeat(chars - JSON.stringify([{ type: "text", text: "" }]).length) }];
   const transcriptsFor = (projects, root, sessions, files) => {
-    const slug = join(projects, root.replace(/[^A-Za-z0-9]/g, "-"));
+    const slug = join(projects, platform.projectSlug(root));
     for (let n = 1; n <= sessions; n++)
       for (const [rel, lines] of Object.entries(files))
         writeInto(slug, rel.replace("<sid>", `stub-session-${n}`), lines.map((l) => l.replace("<sid>", `stub-session-${n}`)).join("\n") + "\n");
@@ -783,7 +784,7 @@ test("a session stopped for silence is judged on the same progress as one that e
 
 // A signal Node sends a Windows process is TerminateProcess, which no handler sees: there the stop
 // arrives through the stop request file instead.
-const WINDOWS_STOP_INSTEAD = { skip: process.platform === "win32" && 'POSIX-only: a Windows driver is stopped through its request file, covered by "Windows: a --stop while the session is idle ends it within a few seconds"' };
+const WINDOWS_STOP_INSTEAD = { skip: process.platform === "win32" && 'POSIX only: a Windows driver is stopped through its request file, covered by "Windows: a --stop while the session is idle ends it within a few seconds"' };
 
 test("SIGINT stops the running session, writes its record, releases the lock and exits 130", WINDOWS_STOP_INSTEAD, async () => {
   const root = makeCycle();
@@ -1372,7 +1373,7 @@ test("--stop keeps the stop request and says so when the driver cannot be signal
 // pid. The watcher may trust it; a signal must not, since it would land on that other process. A
 // PATH with no ps in it stands in for such a sandbox.
 test("--stop sends no signal when ps cannot confirm the pid is still the driver: the stop request stays and it says so",
-  { skip: process.platform === "win32" && 'POSIX-only: a Windows stop signals nothing, covered by "stopDriver on Windows writes the stop request and signals nothing"' }, (t) => {
+  { skip: process.platform === "win32" && 'POSIX only: a Windows stop signals nothing, covered by "stopDriver on Windows writes the stop request and signals nothing"' }, (t) => {
   const root = makeCycle();
   writeLock(root, { pid: process.pid, startTime: processStartTime(process.pid) });
   const said = [];
@@ -1684,7 +1685,7 @@ const DISPATCHED_1 = "task=1 event=dispatched outcome=model x ref=.devcycle/brie
 // fixture's prompt names task 5's brief, rewritten to task 1's.
 function seedDispatch(root, home, fixture) {
   writeFileSync(join(root, ".devcycle/dispatch/1-implementer-0-0.json"), JSON.stringify({ startedAt: "2026-10-28T08:00:00Z", sessionId: "stub-session-1" }) + "\n");
-  const slug = join(home, ".claude", "projects", root.replace(/[^A-Za-z0-9]/g, "-"));
+  const slug = join(home, ".claude", "projects", platform.projectSlug(root));
   mkdirSync(join(slug, "stub-session-1", "subagents"), { recursive: true });
   writeFileSync(join(slug, "stub-session-1.jsonl"), "");
   writeFileSync(join(slug, "stub-session-1", "subagents", "agent-a1.jsonl"),
@@ -1743,7 +1744,7 @@ test("the watchdog never acts while a sibling dispatch is running", async () => 
   ], { env, beforeStart: (h) => {
     seedDispatch(root, h.env.HOME, "interrupted");
     writeFileSync(join(root, ".devcycle/dispatch/2-implementer-0-0.json"), JSON.stringify({ startedAt: "2026-10-28T08:00:00Z", sessionId: "stub-session-1" }) + "\n");
-    const slug = join(h.env.HOME, ".claude", "projects", root.replace(/[^A-Za-z0-9]/g, "-"));
+    const slug = join(h.env.HOME, ".claude", "projects", platform.projectSlug(root));
     writeFileSync(join(slug, "stub-session-1", "subagents", "agent-a2.jsonl"),
       readFileSync(HEALTH_FIX("pending-tool"), "utf8").replaceAll("5-implementer.md", "2-implementer.md"));
   } });

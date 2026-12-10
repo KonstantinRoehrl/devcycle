@@ -197,7 +197,7 @@ test("an explicit plan path that is a directory exits 1 naming the path, with no
 
 // mode 0o000 is not enforced for root, so the read would succeed and the test could not discriminate.
 const isRoot = typeof process.getuid === "function" && process.getuid() === 0;
-test("an explicit plan path that exists but cannot be read exits 1 naming the path, with no stack trace", { skip: isRoot ? "mode 0o000 is not enforced for root" : false }, () => {
+test("an explicit plan path that exists but cannot be read exits 1 naming the path, with no stack trace", { skip: isRoot ? "mode 0o000 is not enforced for root" : process.platform === "win32" && "POSIX only: a file mode of 0 does not deny reading on Windows" }, () => {
   const dir = makeFixture({ "elsewhere/my-plan.md": "# Plan\n\n```js\nconst x = 1;\n```\n" });
   const plan = join(dir, "elsewhere/my-plan.md");
   try {

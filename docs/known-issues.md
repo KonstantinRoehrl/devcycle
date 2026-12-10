@@ -61,17 +61,17 @@ Limits of unattended execution, recorded with why each was left rather than fixe
 The driver runs on Windows with these limits beside macOS and Linux.
 
 A session's process tree is ended with `taskkill /T`, which follows parent pids down from the
-session (`killTree` in `workflows/lib/agent-cli.js`), so it misses a grandchild whose own parent
+session (the native branch of `signalTree` in `workflows/lib/platform.js`), so it misses a grandchild whose own parent
 already exited, such as a server backgrounded from the session's shell. Once the session has exited
 its pid may be a stranger's, so the sweep of a survivor still holding the pipes does nothing on
 Windows. A Job Object would close both; nothing in devcycle creates one.
 
 The lock names the machine by its hostname alone: Windows has no machine id or boot id that the
-lock reads (`scripts/drive-lock.mjs`), the same as a Linux host without `/etc/machine-id`, so a
+lock reads (`readMachineId` and `readBootId` in `workflows/lib/platform.js`), the same as a Linux host without `/etc/machine-id`, so a
 lock left behind across a rename of the host needs removing by hand.
 
 Reading another process's start time launches PowerShell and costs ~300 ms, seconds on a loaded
-machine (`scripts/file-lock.mjs`). The git guard pays it on every main-thread Bash call while a lock
+machine (`processStartTime` in `workflows/lib/platform.js`). The git guard pays it on every main-thread Bash call while a lock
 exists, and so do the watcher and a contended file-lock reclaim. A process's own start time is
 cached; another's is read each time, since its pid may by then be a later process's.
 
@@ -194,6 +194,18 @@ session's agent transcripts, its dispatches stay `unbound` and wait for the end 
 recorded dead, and so does a first dispatch that never started. If they stay readable but a shape
 changes, a dispatch that ended reads `running` until it goes quiet (15 minutes), then is stopped
 and redispatched.
+
+## Platform layer — `workflows/lib/platform.js`
+
+Limits of devcycle on Windows outside the driver, recorded with why each was left rather than fixed.
+
+### On Windows, the on-device stop leaves a launch whose shell already exited (low)
+
+A launcher that starts a server in the background and exits leaves a process group with no leader. On macOS and Linux the stop signals what remains, since the kernel never gives a live group's id to another process. Git for Windows gives no such guarantee: it hands out any pid no live process holds, the old group's id included. So on Windows `scripts/on-device-launch.mjs stop` signals nothing there: it keeps the entry, exits non-zero, and prints the `kill -- -<pgid>` to run from Git Bash once you have checked the group is your app's.
+
+### On Windows, a sweep's verify command can leave a background process running until the sweep ends (low)
+
+A verify command that starts a process in the background and exits leaves it in a group with no leader. `run()` in `workflows/lib/agent-cli.js` ends the command's group only while its shell is alive, for the reason above, so what remains runs on until `workflows/mechanical-sweep.js` exits and Windows ends the processes Node started without `detached`.
 
 ## Git guard — `hooks/block-destructive-git.mjs`
 

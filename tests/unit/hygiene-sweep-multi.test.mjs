@@ -10,6 +10,7 @@ import { loadRegistry } from "../../scripts/hygiene-registry.mjs";
 import { SCANNERS } from "../../scripts/hygiene-scanners.mjs";
 import { findingId, maintDir, recordMaintenanceFinding } from "../../scripts/maintenance-findings.mjs";
 import { gitToplevel, runsDirForRepo } from "../../scripts/run-record.mjs";
+import { gitInit } from "./helpers.mjs";
 
 // Every shipped sweep but duplication, so these tests pin the spine and not the duplication sweep's scanners and tools.
 function withoutDuplication() {
@@ -153,7 +154,7 @@ function repoWithRecordOnlyAtBase() {
   const id = findingId("judged-twin", "pair f,g");
   recordMaintenanceFinding(repo, judgedRecord(id, "f and g"));
   const vcs = (...a) => execFileSync("git", ["-C", repo, "-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", ...a]);
-  vcs("init", "-q"); vcs("add", "."); vcs("commit", "-q", "-m", "base"); vcs("branch", "base");
+  gitInit(repo); vcs("add", "."); vcs("commit", "-q", "-m", "base"); vcs("branch", "base");
   rmSync(maintDir(repo), { recursive: true });
   return { repo, id };
 }

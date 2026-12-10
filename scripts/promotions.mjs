@@ -2,7 +2,8 @@
 // docs/devcycle/promotions/. Lives here rather than in dream.mjs because doctor.mjs reads these
 // records too, and importing them from dream.mjs made the two scripts a cycle.
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join, relative, isAbsolute } from "node:path";
+import { join, isAbsolute } from "node:path";
+import platform from "../workflows/lib/platform.js";
 import { fieldText, readRecordDir } from "./md-field.mjs";
 
 export const promoDir = (root) => join(root, "docs", "devcycle", "promotions");
@@ -165,7 +166,7 @@ export function readPromotions(repoRoot) {
   return readRecordDir(dir).map(({ file, text, title }) => {
     const orNull = (key) => field(text, key) || null;
     return {
-      path: relative(repoRoot, join(dir, file)),
+      path: platform.repoPath(repoRoot, join(dir, file)),
       title,
       promotionType: field(text, "promotion-type"),
       clusterSignature: field(text, "cluster-signature"),

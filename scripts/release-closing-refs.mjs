@@ -18,6 +18,7 @@
 //   --version <X.Y.Z>   the release being prepared; its own prepare commit is not the lower bound
 //   --repo <owner/name> the repository whose PRs to read; defaults to $GITHUB_REPOSITORY
 import { execFileSync } from "node:child_process";
+import platform from "../workflows/lib/platform.js";
 import { parseFlags } from "./cli-flags.mjs";
 import { isMain } from "./is-main.mjs";
 
@@ -76,10 +77,13 @@ export function pullsOfCommit(associated, subject) {
 function ghApi(path, what, notFound) {
   let stdout;
   try {
-    stdout = execFileSync("gh", ["api", path], {
+    const spec = platform.spawnSpec("gh", ["api", path]);
+    stdout = execFileSync(spec.file, spec.args, {
       encoding: "utf8",
       stdio: ["ignore", "pipe", "pipe"],
       maxBuffer: 64 * 1024 * 1024,
+      ...spec.options,
+      windowsHide: true,
     });
   } catch (error) {
     const stderr = String(error.stderr ?? "");

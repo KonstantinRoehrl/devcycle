@@ -2,8 +2,9 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { now } from "../../scripts/stamp.mjs";
+import { fileURLToPath } from "node:url";
 
-const SCRIPT = new URL("../../scripts/stamp.mjs", import.meta.url).pathname;
+const SCRIPT = fileURLToPath(new URL("../../scripts/stamp.mjs", import.meta.url));
 
 test("now() returns a millisecond-stripped ISO-8601 UTC instant", () => {
   assert.match(now(), /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/);

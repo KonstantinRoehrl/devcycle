@@ -3,7 +3,7 @@
 // with no terminal, and the group as a whole is busy and old enough to count. CPU is summed over the
 // group, since the incident's loops ran at about 11% each. The signature cannot prove who started a
 // group, so this only ever reports. hooks/leftover-sensor.mjs and the finish stage read it.
-import { spawnSync } from "node:child_process";
+import platform from "../workflows/lib/platform.js";
 import { isMain } from "./is-main.mjs";
 
 export const MIN_GROUP_CPU = 50;
@@ -12,29 +12,9 @@ export const MIN_AGE_SECONDS = 60;
 // runs it and pins every copy.
 export const BOUNDED_FORM = `set --; work & set -- "$@" $!; trap 'kill "$@" 2>/dev/null' EXIT`;
 
-const PS_ARGS = ["-axww", "-o", "pid=,ppid=,pgid=,tty=,etime=,pcpu=,command="];
-const PS_ROW = /^\s*(\d+)\s+(\d+)\s+(\d+)\s+(\S+)\s+((?:\d+-)?(?:\d+:)?\d+:\d+)\s+([\d.,]+)\s+(.*)$/;
 const COMMAND_WIDTH = 80;
 
-function etimeSeconds(etime) {
-  const [days, clock] = etime.includes("-") ? etime.split("-") : ["0", etime];
-  const seconds = clock.split(":").reduce((total, part) => total * 60 + Number(part), 0);
-  return Number(days) * 86400 + seconds;
-}
-
-export function parsePs(text) {
-  return text.split("\n").flatMap((line) => {
-    const m = PS_ROW.exec(line);
-    if (!m) return [];
-    return [{
-      pid: Number(m[1]), ppid: Number(m[2]), pgid: Number(m[3]), tty: m[4],
-      ageSeconds: etimeSeconds(m[5]), cpu: Number(m[6].replace(",", ".")), command: m[7],
-    }];
-  });
-}
-
-export function leftoverGroups(psOutput) {
-  const rows = parsePs(psOutput);
+export function leftoverGroups(rows) {
   const pids = new Set(rows.map((p) => p.pid));
   const byGroup = Map.groupBy(rows.filter((p) => p.pgid > 1 && !pids.has(p.pgid)), (p) => p.pgid);
   const groups = [];
@@ -73,12 +53,16 @@ export function formatReport(groups) {
   ].join("\n");
 }
 
-export function scanLeftovers() {
-  const { status, stdout } = spawnSync("ps", PS_ARGS, { encoding: "utf8", timeout: 2000, maxBuffer: 64 * 1024 * 1024 });
-  return status === 0 ? leftoverGroups(stdout) : [];
+export const formatUnavailable = (reason) =>
+  `devcycle: this machine's processes cannot be listed, so leftover process groups cannot be checked: ${reason}. Nothing was killed.`;
+
+export function scanLeftovers(opts) {
+  const listing = platform.listProcesses(opts);
+  return listing.ok ? { ok: true, groups: leftoverGroups(listing.rows) } : { ok: false, reason: listing.reason };
 }
 
 if (isMain(import.meta.url, process.argv[1])) {
-  const report = formatReport(scanLeftovers());
+  const scan = scanLeftovers();
+  const report = scan.ok ? formatReport(scan.groups) : formatUnavailable(scan.reason);
   if (report) console.log(report);
 }

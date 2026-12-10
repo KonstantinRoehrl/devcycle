@@ -11,7 +11,7 @@ import { gitToplevel } from "./run-record.mjs";
 import { parseDispatchMap } from "./task-files.mjs";
 import { BENCH_DIR, DEFAULT_TASKS, validateManifest } from "./plan-bench.mjs";
 
-const SPECS_DIR = join("docs", "superpowers", "specs");
+const SPECS_DIR = "docs/superpowers/specs";
 
 /** small up to 4 planned tasks, medium 5-8, large 9 and more. */
 export const sizeOf = (tasks) => (tasks <= 4 ? "small" : tasks <= 8 ? "medium" : "large");
@@ -48,7 +48,7 @@ export function pairSpec(planRel, planText, specNames) {
   const match = specNames
     .filter((n) => { const s = /^(\d{4}-\d{2}-\d{2})-(.+?)(-design)?\.md$/.exec(n); return s && s[2] === topic && s[1] <= date; })
     .sort().at(-1);
-  return match ? join(SPECS_DIR, match) : null;
+  return match ? `${SPECS_DIR}/${match}` : null;
 }
 
 /**
