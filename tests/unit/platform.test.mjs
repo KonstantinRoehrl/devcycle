@@ -73,6 +73,31 @@ test("on Windows a fake .cmd first on PATH wins over a real .exe later on it (#4
   assert.equal(r.stdout, "fake");
 });
 
+// A Windows shell that names the variable `Path` gives process.env a `Path`, and `{ ...process.env, PATH: fake }`
+// then holds both spellings. Node starts the child with the first key in code-unit order, so a lookup that
+// picks another spelling resolves a different PATH than the child will run with.
+test("an env holding PATH and Path under win32 is read as Node starts a child with it: the first key in code-unit order", { skip: !WINDOWS && "Windows only: it resolves files on this machine" }, () => {
+  const fake = makeFakeBin("claude", "process.stdout.write('fake')");
+  const real = realLookingBin("claude");
+  const env = { Path: real, PATH: fake, NODE_TEST_CONTEXT: "child-v8" };
+  assert.equal(resolveCommand("claude", { platform: "win32", env }).toLowerCase(), join(fake, "claude.cmd").toLowerCase());
+  assert.doesNotThrow(() => spawnSpec("claude", [], { platform: "win32", env }));
+  assert.equal(resolveCommand("claude", { platform: "win32", env: { PATH: real, Path: fake } }).toLowerCase(), join(real, "claude.cmd").toLowerCase());
+});
+
+test("an env that spells PATH only as Path still resolves through it under win32", { skip: !WINDOWS && "Windows only: it resolves files on this machine" }, () => {
+  const fake = makeFakeBin("claude", "process.stdout.write('fake')");
+  const env = { Path: fake, NODE_TEST_CONTEXT: "child-v8" };
+  assert.equal(resolveCommand("claude", { platform: "win32", env }).toLowerCase(), join(fake, "claude.cmd").toLowerCase());
+  assert.doesNotThrow(() => spawnSpec("claude", [], { platform: "win32", env }));
+});
+
+test("systemRoot reads the first of several spellings in code-unit order, whatever the host OS", () => {
+  assert.equal(platform.systemRoot({ SystemRoot: "C:\\Stale", SYSTEMROOT: "D:\\Win" }), "D:\\Win");
+  assert.equal(platform.systemRoot({ SystemRoot: "D:\\Win" }), "D:\\Win");
+  assert.equal(platform.systemRoot({}), "C:\\Windows");
+});
+
 test("spawnSpec leaves a command as given off Windows", () => {
   assert.deepEqual(spawnSpec("mytool", ["-p", "x"], { platform: "linux", env: { PATH: "" } }), { file: "mytool", args: ["-p", "x"], options: {} });
 });

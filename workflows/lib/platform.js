@@ -31,8 +31,10 @@ const GUARDED_TOOLS = Object.freeze(["claude", "gh", "codex"]);
 // escaping every one of them leaves cmd nothing to interpret.
 const CMD_META = /([()\][%!^"`<>&|;, *?])/g;
 
-// A copied env object is no longer case-insensitive the way process.env is on Windows.
-const envValue = (env, name) => env[Object.keys(env).find((key) => key.toUpperCase() === name) ?? name];
+// A copied env object is no longer case-insensitive the way process.env is on Windows, and one built as
+// `{ ...process.env, PATH: x }` under a shell that spells it `Path` holds both. Node starts a child with the
+// first of such spellings in code-unit order, so that is the one read.
+const envValue = (env, name) => env[Object.keys(env).filter((key) => key.toUpperCase() === name).sort()[0] ?? name];
 const systemRoot = (env = process.env) => envValue(env, "SYSTEMROOT") || "C:\\Windows";
 
 const isFile = (p) => {
