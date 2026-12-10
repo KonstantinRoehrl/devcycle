@@ -1080,7 +1080,7 @@ test("cli: --depth --json emits the machine shape", () => {
 });
 
 test("cli: --depth failure exits non-zero with a one-line reason on stderr", () => {
-  const out = run(["--depth"], { CLAUDE_DOCTOR_PROJECTS: "/nonexistent" }, "/tmp");
+  const out = run(["--depth"], { CLAUDE_DOCTOR_PROJECTS: "/nonexistent" }, makeTempDir("doctor-depth-"));
   assert.notEqual(out.status, 0);
   assert.equal(out.stderr.trim().split("\n").length, 1);
   assert.match(out.stderr, /CLAUDE_CODE_SESSION_ID/);
