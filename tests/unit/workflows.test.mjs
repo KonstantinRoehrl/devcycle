@@ -125,3 +125,24 @@ test("validate: the closure-delta report runs on a pull request even after an ea
     "the report step keeps the implicit success() — an over-budget closure fails Validate and hides the table that explains it"
   );
 });
+
+test("validate: the always-on token cost report warns on the current version's leg of a pull request only", () => {
+  const jobs = parseJobs(read(VALIDATE));
+  const versions = jobs.versions.join("\n");
+  assert.match(versions, /^ {6}current: \$\{\{ steps\.read\.outputs\.current \}\}$/m, "the versions job does not output the current version");
+  assert.match(versions, /echo "current=\$\(node scripts\/claude-code-versions\.mjs current\)" >> "\$GITHUB_OUTPUT"/);
+  const load = jobs["plugin-load"].join("\n") + "\n";
+  assert.match(load, /^ {10}fetch-depth: 2$/m, "a shallow checkout has no HEAD^1 to measure the PR base from");
+  const step = load.match(/- name: Report the plugin's always-on token cost against the PR base \(warning only\)\n((?: {8}.*\n)+)/);
+  assert.ok(step, "no always-on cost report step in the plugin-load job");
+  assert.match(
+    step[1],
+    /^ {8}if: \$\{\{ !cancelled\(\) && github\.event_name == 'pull_request' && matrix\.cli == needs\.versions\.outputs\.current \}\}$/m,
+    "the report runs on more than the current version's leg of a pull request"
+  );
+  assert.match(
+    step[1],
+    /^ {8}run: node scripts\/always-on-cost\.mjs --diff HEAD\^1 --summary "\$GITHUB_STEP_SUMMARY"$/m,
+    "stdout must stay unredirected, or the warning lands in the summary as text"
+  );
+});
