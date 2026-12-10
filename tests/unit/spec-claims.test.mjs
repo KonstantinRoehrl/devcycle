@@ -206,7 +206,7 @@ test("check: a stamped claim citing a glob path is re-verified even though nothi
   }
 });
 
-test("write: a claim whose cited path sits under a regular file is dropped without crashing", () => {
+test("write: a claim whose cited path sits under a regular file is dropped without crashing", { skip: process.platform === "win32" && "POSIX only: a path under a regular file fails with ENOTDIR, which Windows reports as an absent path" }, () => {
   const repo = reviewedRepo();
   const r = writeVerified(repo, [claimOn("legs has a child", "lib/legs.mjs/x"), claimOn("probe is stable", "scripts/probe.mjs")]);
   assert.equal(r.status, 0, r.stderr);

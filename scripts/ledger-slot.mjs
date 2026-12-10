@@ -3,7 +3,8 @@
 // left by another plan or another run belong to a previous cycle, and are archived before this run
 // writes its own. One JSON object on stdout, per scripts/task-ledger.mjs's runTaskScript.
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync } from "node:fs";
-import { dirname, join, relative, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
+import platform from "../workflows/lib/platform.js";
 import { isMain } from "./is-main.mjs";
 import { field } from "./md-field.mjs";
 import { ledgerPlan, runTaskScript, taskFlags } from "./task-ledger.mjs";
@@ -74,15 +75,15 @@ export function resetLedgerSlot({ root, today = new Date().toISOString().slice(0
     // Only a copy already archived may go: every other file is moved, so none is ever lost.
     if (hasArchivedCopy(previous, src, rel)) {
       rmSync(src);
-      removed.push(relative(root, src));
+      removed.push(platform.repoPath(root, src));
       continue;
     }
     const dest = join(archive, rel);
     mkdirSync(dirname(dest), { recursive: true });
     renameSync(src, dest);
-    moved.push(relative(root, src));
+    moved.push(platform.repoPath(root, src));
   }
-  return { archive: relative(root, archive), moved, removed };
+  return { archive: platform.repoPath(root, archive), moved, removed };
 }
 
 // A state field's value without its annotation (`docs/plan.md (committed)`), or null when unset —

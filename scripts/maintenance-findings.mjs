@@ -8,8 +8,9 @@
 import { existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { execFileSync, spawnSync } from "node:child_process";
-import { join, relative } from "node:path";
+import { join } from "node:path";
 import { pathToFileURL } from "node:url";
+import platform from "../workflows/lib/platform.js";
 import { field, slugify, oneLine, isValidCalendarDate, CULPRIT_ID_RE } from "./promotions.mjs";
 import { readRecordDir, recordTitle } from "./md-field.mjs";
 import { fileMatchesGlob } from "./lessons.mjs";
@@ -130,7 +131,7 @@ export function parseMaintenanceFinding(text, path) {
 
 export function readMaintenanceFindings(root) {
   const dir = maintDir(root);
-  return readRecordDir(dir).map(({ file, text }) => parseMaintenanceFinding(text, relative(root, join(dir, file))));
+  return readRecordDir(dir).map(({ file, text }) => parseMaintenanceFinding(text, platform.repoPath(root, join(dir, file))));
 }
 
 // Two-tier, mirroring findPromotionById minus its synonym tier: exact finding-id → filename slug.
@@ -295,10 +296,10 @@ export function applyPass({ root, ref = null, entries, date, resolve = false, dr
     summary.gaps = gaps.filter((g) => ids.has(g.id));
   }
   if (!dryRun) {
-    for (const rec of toWrite) summary.written.push(relative(root, recordMaintenanceFinding(root, rec)));
+    for (const rec of toWrite) summary.written.push(platform.repoPath(root, recordMaintenanceFinding(root, rec)));
     for (const r of resolved) {
       const removed = removeMaintenanceFinding(root, r.findingId);
-      if (removed) summary.deleted.push(relative(root, removed));
+      if (removed) summary.deleted.push(platform.repoPath(root, removed));
     }
   }
   return summary;
@@ -320,7 +321,7 @@ export function dismissFinding(root, { id, reason = null, revoke = false, title 
     lifecycle: revoke ? null : "dismissed",
     dismissedReason: revoke ? null : oneLine(reason),
   };
-  return relative(root, recordMaintenanceFinding(root, next));
+  return platform.repoPath(root, recordMaintenanceFinding(root, next));
 }
 
 const STORE_BRANCHES = ["refs/heads/chore/maintenance-findings-*", "refs/remotes/origin/chore/maintenance-findings-*"];

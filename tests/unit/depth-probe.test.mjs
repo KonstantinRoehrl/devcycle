@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { mkdirSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
@@ -152,7 +152,7 @@ test("cli: --json adds the effort resolved for the probed model", () => {
   assert.equal(probe({}).effort, "default");
   const unresolvable = probe({ effortLevel: "turbo" });
   assert.equal(unresolvable.effort, null, "an unresolvable effort is printed as null, not refused");
-  assert.match(unresolvable.effortProblem, /^effortLevel in \S+\/\.claude\/settings\.json is "turbo", not one of low, medium, high, xhigh$/);
+  assert.match(unresolvable.effortProblem, /^effortLevel in \S+[\\/]\.claude[\\/]settings\.json is "turbo", not one of low, medium, high, xhigh$/);
 });
 
 test("depthLine: an assumed window is labelled with the file that would fix it", () => {
@@ -301,7 +301,7 @@ test("transcriptReads: Read results and Bash source prints become per-path token
   ]);
   assert.deepEqual(transcriptReads(file), {
     sourcePrints: 4,
-    reads: { "scripts/a.mjs": 103, "scripts/b.mjs": 2, "scripts/c.mjs": 1, "notes.txt": 3, "/elsewhere/x.md": 2, "scripts/e.mjs": 2 },
+    reads: { "scripts/a.mjs": 103, "scripts/b.mjs": 2, "scripts/c.mjs": 1, "notes.txt": 3, [resolve("/elsewhere/x.md")]: 2, "scripts/e.mjs": 2 },
   });
 });
 

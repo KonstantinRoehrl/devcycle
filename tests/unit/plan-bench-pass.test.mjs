@@ -248,7 +248,8 @@ test("cutClone checks out a clone on the bench base branch at baseSha, with the 
   assert.equal(specRel, "docs/superpowers/specs/s-design.md");
   assert.equal(sh("git", ["rev-parse", "--abbrev-ref", "HEAD"], { cwd: dir }).trim(), BENCH_BASE_BRANCH);
   assert.equal(sh("git", ["rev-parse", "HEAD"], { cwd: dir }).trim(), base);
-  assert.equal(readFileSync(join(dir, "a.txt"), "utf8"), "one\n");
+  // A Windows checkout may rewrite line endings (core.autocrlf), so compare the content, not the bytes.
+  assert.equal(readFileSync(join(dir, "a.txt"), "utf8").replaceAll("\r\n", "\n"), "one\n");
   assert.equal(readFileSync(join(dir, specRel), "utf8"), "# spec\n");
   assert.equal(sh("git", ["remote"], { cwd: dir }).trim(), "", "the clone keeps no remote to push to");
   sh("git", ["switch", "-qc", "feat/x"], { cwd: dir });

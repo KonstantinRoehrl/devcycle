@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { spawnSync } from "node:child_process";
+import platform from "../../workflows/lib/platform.js";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { commitAll, makeRepo, PLUGIN_DIR, spacedPluginCopy, writeInto } from "./helpers.mjs";
 import { acquireDriveLock, driveTokenHash, releaseDriveLock } from "../../scripts/drive-lock.mjs";
@@ -202,7 +203,7 @@ test("--compose-review writes the reviewer brief and dispatches the task's next 
   assert.deepEqual(r.out.appended, ["5/report-received/0/0", "rr:dispatch", "5/review-round/1/0"]);
   assert.match(ledgerTail(f), / task=5 event=review-round outcome=model fast:claude-sonnet-5-5 \(review, class step 0\) ref=\.devcycle\/briefs\/5-reviewer-round-1\.md key=5\/review-round\/1\/0$/);
   // The scripts resolve the root through the git toplevel, which resolves symlinks.
-  const findingsAbs = join(realpathSync(f.repo), ".devcycle/findings/5-round-1.md");
+  const findingsAbs = platform.toPosixPath(join(realpathSync(f.repo), ".devcycle/findings/5-round-1.md"));
   const brief = readFileSync(join(f.repo, r.out.reviewBriefPath), "utf8");
   assert.match(brief, /The file is required: an unwritten one, or one with no verdict line that shape admits, costs this round a re-dispatch\. Run `ls -la [^`]+5-round-1\.md` before you return/);
   assert.equal(brief, [
@@ -225,7 +226,7 @@ test("--compose-review writes the reviewer brief and dispatches the task's next 
       "invisible to diff, then `git diff -U10 HEAD -- <the files above>`. Other tasks may be in flight in this working " +
       "tree; judge only these files.",
     "",
-    `Write your verdict block to \`${findingsAbs}\` in the shape \`"${PLUGIN_DIR}/references/evidence.md"\` ` +
+    `Write your verdict block to \`${findingsAbs}\` in the shape \`"${platform.toPosixPath(PLUGIN_DIR)}/references/evidence.md"\` ` +
       "§ Reviewer verdicts defines. The file is required: an unwritten one, or one with no verdict line that shape admits, " +
       `costs this round a re-dispatch. Run \`ls -la ${findingsAbs}\` before you return, and return only the task-reviewer envelope.`,
     "",
@@ -296,7 +297,7 @@ test("a later round's brief names the fix-pass brief and the rejection, and keep
   assert.match(brief, /^- The latest fix-pass brief: `\.devcycle\/briefs\/5-implementer-round-1\.md`$/m);
   assert.match(brief, /^- Round 1 was rejected by `\.devcycle\/findings\/5-round-1\.md`: confirm each blocking finding there is resolved$/m);
   assert.match(brief, /^Write your verdict block to `[^`]+\/\.devcycle\/findings\/5-round-2\.md` /m);
-  assert.ok(brief.includes(`\`${join(realpathSync(f.repo), ".devcycle/findings/5-round-2.md")}\``));
+  assert.ok(brief.includes(`\`${platform.toPosixPath(join(realpathSync(f.repo), ".devcycle/findings/5-round-2.md"))}\``));
   assert.match(brief, /^- QC1 — Reuse the repo's owners\.$/m);
 });
 
@@ -483,7 +484,7 @@ test("under a plugin root containing a space, the reviewer brief names the verdi
   const f = planned();
   const r = intake(f, ["--compose-review"], "complete", {}, join(plugin, "scripts/task-intake.mjs"));
   assert.equal(r.status, 0, r.stderr);
-  assert.ok(readFileSync(join(f.repo, r.out.reviewBriefPath), "utf8").includes(`\`"${plugin}/references/evidence.md"\``));
+  assert.ok(readFileSync(join(f.repo, r.out.reviewBriefPath), "utf8").includes(`\`"${platform.toPosixPath(plugin)}/references/evidence.md"\``));
 });
 
 const resetDispatchedLine = (retry, round = 0) =>

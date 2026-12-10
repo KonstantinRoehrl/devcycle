@@ -1,8 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { appendFileSync, copyFileSync, writeFileSync, mkdirSync, rmSync, readFileSync, realpathSync, utimesSync } from "node:fs";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 import { spawnSync } from "node:child_process";
+import platform from "../../workflows/lib/platform.js";
 import { gitToplevel, hashSession, repoSlug } from "../../scripts/run-record.mjs";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { checkState, ownershipOf } from "../../scripts/resume-check.mjs";
@@ -471,7 +472,7 @@ test("a broken stages table prints no entry line, says why, and leaves the verdi
     const r = runWithEnv(state, { DEVCYCLE_STAGES_PATH: broken });
     assert.equal(r.status, 0, r.stderr + r.stdout);
     assert.doesNotMatch(r.stdout, /^entry:/m);
-    const fallback = join(process.cwd(), "references", "resume.md");
+    const fallback = platform.toPosixPath(join(process.cwd(), "references", "resume.md"));
     assert.ok(r.stdout.includes(`fall back to ${fallback} § Resuming at the recorded stage`), r.stdout);
     assert.match(r.stdout, /resume-check: no entry line — .*is not valid JSON/);
   } finally {
@@ -868,7 +869,7 @@ function landedRepo({ annotate = true, extra = [] } = {}) {
 }
 const ghPrAt = (headRefOid) => {
   const bin = makeFakeBin("gh", `process.stdout.write(${JSON.stringify(JSON.stringify([{ number: 7, headRefOid }]))});`);
-  return { ...process.env, PATH: `${bin}:${process.env.PATH}` };
+  return { ...process.env, PATH: `${bin}${delimiter}${process.env.PATH}` };
 };
 
 test("merged: a fast-forward merge into the base is caught by ancestry (R1)", () => {

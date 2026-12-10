@@ -1348,6 +1348,9 @@ function installDoctor(changelog, scriptsDir = SCRIPTS_DIR) {
   mkdirSync(join(dir, "scripts"), { recursive: true });
   for (const name of importClosure(scriptsDir, "doctor.mjs"))
     copyFileSync(join(scriptsDir, name), join(dir, "scripts", name));
+  // The scripts import the platform layer from workflows/lib, which no script lists as a neighbour.
+  mkdirSync(join(dir, "workflows", "lib"), { recursive: true });
+  copyFileSync(join(SCRIPTS_DIR, "..", "workflows", "lib", "platform.js"), join(dir, "workflows", "lib", "platform.js"));
   if (changelog !== null) {
     mkdirSync(join(dir, "docs", "configuration"), { recursive: true });
     writeFileSync(join(dir, "docs", "configuration", "config-changelog.md"), changelog, "utf8");
@@ -2432,7 +2435,7 @@ test("cli: a hostile promotion verify: line does not execute without --run-check
       "- commit: abc",
       "- culprit-id: friction:hostile",
       "- rung: r3",
-      `- verify: touch ${join(repo, "pwned")}`,
+      `- verify: touch ${platform.toPosixPath(join(repo, "pwned"))}`,
       "",
     ].join("\n"),
   );

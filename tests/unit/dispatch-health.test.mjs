@@ -6,6 +6,7 @@ import { spawnSync } from "node:child_process";
 import { copyFileSync, mkdirSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import platform from "../../workflows/lib/platform.js";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { nextReviewRound, parseLedgerLine, taskEntries } from "../../scripts/task-ledger.mjs";
 import {
@@ -324,7 +325,7 @@ test("the hold reason names the await command for a running background capture, 
   const running = [{ id: "b1", type: "shell", status: "running", command: 'node "/x/scripts/capture-evidence.mjs" --task 5 --phase after' }];
   assert.match(holdReason({ task: "5", holds: 1, backgroundTasks: running }),
     /\.devcycle\/reports\/5\.md.*hold 1 of 3.*capture-evidence\.mjs" --await --task 5 --phase after/);
-  assert.ok(holdReason({ task: "5", holds: 1, backgroundTasks: running }).includes(`\`node "${PLUGIN_DIR}/scripts/capture-evidence.mjs" --await`));
+  assert.ok(holdReason({ task: "5", holds: 1, backgroundTasks: running }).includes(`\`node "${platform.toPosixPath(PLUGIN_DIR)}/scripts/capture-evidence.mjs" --await`));
   const plain = holdReason({ task: "5", holds: 2, backgroundTasks: [{ ...running[0], status: "completed" }] });
   assert.doesNotMatch(plain, /--await/);
   assert.match(plain, /write the report, or write a report whose status says why/);
@@ -462,5 +463,5 @@ test("a hold names its command by this plugin's own root, quoted so a root conta
   const spaced = await import(pathToFileURL(join(plugin, "scripts/dispatch-health.mjs")).href);
   const backgroundTasks = [{ id: "b1", type: "shell", status: "running", command: 'node "/x/scripts/capture-evidence.mjs" --task 5 --phase after' }];
   const command = spaced.holdReason({ task: "5", holds: 1, backgroundTasks }).match(/`(node [^`]+)`/)[1];
-  assert.equal(command, `node "${plugin}/scripts/capture-evidence.mjs" --await --task 5 --phase after`);
+  assert.equal(command, `node "${platform.toPosixPath(plugin)}/scripts/capture-evidence.mjs" --await --task 5 --phase after`);
 });

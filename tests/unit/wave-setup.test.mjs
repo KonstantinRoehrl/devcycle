@@ -1163,7 +1163,7 @@ function unverifiableLock(c) {
 }
 
 test("format: a holder no check can prove dead counts as a live driver, so an interactive resume attaches and migrates nothing",
-  { skip: process.platform === "win32" && 'POSIX-only: Windows reads start times through PowerShell, not ps, covered by "holderLiveness: on Windows a PowerShell that cannot run leaves a live pid unverified, and a finished one gone" in drive-result.test.mjs' }, () => {
+  { skip: process.platform === "win32" && 'POSIX only: Windows reads start times through PowerShell, not ps, covered by "holderLiveness: on Windows a PowerShell that cannot run leaves a live pid unverified, and a finished one gone" in drive-result.test.mjs' }, () => {
   const c = cycle({ ledger: [committed(1)] });
   const holder = unverifiableLock(c);
   const before = [stateOf(c), readFileSync(c.ledgerPath, "utf8")];

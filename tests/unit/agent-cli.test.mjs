@@ -608,7 +608,7 @@ test("spawnStreaming installs no signal handlers", async () => {
   assert.deepEqual(counts(), before);
 });
 
-test("spawnStreaming's child leads its own process group, and the exported killGroup ends it with its grandchild", { skip: process.platform === "win32" && "POSIX process groups; the Windows tree kill is tested below" }, async () => {
+test("spawnStreaming's child leads its own process group, and the exported killGroup ends it with its grandchild", { skip: process.platform === "win32" && "POSIX only: process groups; the Windows tree kill is tested below" }, async () => {
   const child = `
 const { spawn } = require("node:child_process");
 const g = spawn(process.execPath, ["-e", "setTimeout(() => {}, 10000)"], { stdio: "inherit" });

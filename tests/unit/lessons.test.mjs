@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
+import platform from "../../workflows/lib/platform.js";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import {
   SECTION_CAP, STAGES, repoStorePath, userRepoStorePath, userGlobalStorePath,
@@ -198,9 +199,9 @@ test("STAGES recognizes the maintain stage", () => {
 
 test("the user store paths sit under the learnings root, mirroring the runs store", () => {
   process.env.DEVCYCLE_LEARNINGS_DIR = "/tmp/learnings";
-  assert.match(userRepoStorePath("/tmp/fake-repo"), /^\/tmp\/learnings\/fake-repo-[0-9a-f]{8}\/lessons\.md$/);
-  assert.equal(userGlobalStorePath(), "/tmp/learnings/global/lessons.md");
-  assert.match(repoStorePath("/tmp/fake-repo"), /\/tmp\/fake-repo\/docs\/devcycle\/lessons\.md$/);
+  assert.match(platform.toPosixPath(userRepoStorePath("/tmp/fake-repo")), /^\/tmp\/learnings\/fake-repo-[0-9a-f]{8}\/lessons\.md$/);
+  assert.equal(platform.toPosixPath(userGlobalStorePath()), "/tmp/learnings/global/lessons.md");
+  assert.match(platform.toPosixPath(repoStorePath("/tmp/fake-repo")), /\/tmp\/fake-repo\/docs\/devcycle\/lessons\.md$/);
 });
 
 // Spec §7: the always-loaded byte budget refuses growth past the aggregate ceiling unless the

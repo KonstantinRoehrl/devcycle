@@ -6,6 +6,7 @@ import { join, dirname } from "node:path";
 import { createHash } from "node:crypto";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { gitInit, makeRepo } from "./helpers.mjs";
+import platform from "../../workflows/lib/platform.js";
 import { repoSlug, hashSession, recordPath, gitToplevel, diffStats } from "../../scripts/run-record.mjs";
 
 const SCRIPT = fileURLToPath(new URL("../../scripts/run-record.mjs", import.meta.url));
@@ -285,11 +286,11 @@ test("new derives repoSlug from the real git toplevel, not the invoking cwd", ()
   process.env.DEVCYCLE_RUNS_DIR = runs;
   // Script invoked from nestedDir, but gitToplevel should resolve to tempRepo (the real toplevel)
   const written = JSON.parse(
-    readFileSync(recordPath(tempRepo, runId), "utf8").split("\n")[0]
+    readFileSync(recordPath(platform.toPosixPath(tempRepo), runId), "utf8").split("\n")[0]
   );
   // Verify the slug is derived from the real git toplevel (tempRepo), not the nested dir
   assert.notStrictEqual(written.repoSlug, repoSlug(nestedDir));
-  assert.strictEqual(written.repoSlug, repoSlug(tempRepo));
+  assert.strictEqual(written.repoSlug, repoSlug(platform.toPosixPath(tempRepo)));
 });
 
 test("gitToplevel resolves a nested subdirectory to the real git repo root", () => {
@@ -298,7 +299,8 @@ test("gitToplevel resolves a nested subdirectory to the real git repo root", () 
   const nestedDir = join(tempRepo, "nested", "subdir");
   mkdirSync(nestedDir, { recursive: true });
 
-  assert.strictEqual(gitToplevel(nestedDir), tempRepo);
+  // Git prints forward slashes on Windows, and gitToplevel returns what git printed.
+  assert.strictEqual(gitToplevel(nestedDir), platform.toPosixPath(tempRepo));
   assert.notStrictEqual(gitToplevel(nestedDir), nestedDir);
 });
 
@@ -456,8 +458,8 @@ test("runsDirForRepo honours DEVCYCLE_RUNS_DIR and composes with recordPath", as
   const prev = process.env.DEVCYCLE_RUNS_DIR;
   try {
     process.env.DEVCYCLE_RUNS_DIR = "/custom/runs";
-    assert.equal(runsDirForRepo(top), `/custom/runs/${repoSlug(top)}`);
-    assert.equal(recordPath(top, "abc123"), `/custom/runs/${repoSlug(top)}/abc123.jsonl`);
+    assert.equal(runsDirForRepo(top), join("/custom/runs", repoSlug(top)));
+    assert.equal(recordPath(top, "abc123"), join("/custom/runs", repoSlug(top), "abc123.jsonl"));
   } finally {
     if (prev === undefined) delete process.env.DEVCYCLE_RUNS_DIR;
     else process.env.DEVCYCLE_RUNS_DIR = prev;
@@ -669,8 +671,8 @@ test("gitToplevel canonicalizes a linked worktree to the main checkout (#104)", 
   const wt = realpathSync(makeTempDir("wt-")) + "/w";
   spawnSync("git", ["-C", tempRepo, "worktree", "add", "-q", "--detach", wt, "HEAD"]);
   try {
-    assert.strictEqual(gitToplevel(wt), tempRepo, "worktree did not resolve to the main root");
-    assert.strictEqual(repoSlug(gitToplevel(wt)), repoSlug(tempRepo), "slug split across worktree");
+    assert.strictEqual(gitToplevel(wt), platform.toPosixPath(tempRepo), "worktree did not resolve to the main root");
+    assert.strictEqual(repoSlug(gitToplevel(wt)), repoSlug(platform.toPosixPath(tempRepo)), "slug split across worktree");
   } finally {
     spawnSync("git", ["-C", tempRepo, "worktree", "remove", "--force", wt]);
   }

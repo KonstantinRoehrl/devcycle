@@ -57,7 +57,7 @@ test("--confirm copies the run-scoped files and ignored artifacts, rewrites root
     assert.equal(r.status, 0, r.stderr);
     assert.deepEqual([r.out.ok, r.out.dryRun, r.out.from, r.out.to], [true, false, c.repo, c.wt]);
     const moved = readFileSync(join(c.wt, ".devcycle/state.md"), "utf8");
-    assert.match(moved, new RegExp(`^- root: ${c.wt}$`, "m"));
+    assert.ok(moved.split("\n").includes(`- root: ${c.wt}`), moved);
     assert.match(moved, /^- branch: feat\/b \(cut from main at 0000000\)$/m);
     for (const rel of [".devcycle/ledger.md", `.devcycle/stage-log/${RUN}.jsonl`, ".devcycle/briefs/1.md", "docs/superpowers/specs/s.md"])
       assert.equal(readFileSync(join(c.wt, rel), "utf8"), readFileSync(join(c.repo, rel), "utf8"), rel);

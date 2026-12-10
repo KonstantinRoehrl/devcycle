@@ -2090,7 +2090,7 @@ test("C3 leg 2: every module-only script has a non-test importer", () => {
 // start writing by a one-flag edit. tests/unit/pr-review-intake.test.mjs pins this for one script;
 // this scans every gh-spawning script under scripts/ and hooks/ so a new caller inherits the guard.
 // scripts/pr-review-post.mjs is the one sanctioned writer; its own suite owns its posting contract.
-const GH_SPAWN = /\b(?:execFileSync|execFile|spawnSync|spawn|exec)\(\s*"gh"/;
+const GH_SPAWN = /\b(?:execFileSync|execFile|spawnSync|spawn|exec|spawnSpec)\(\s*"gh"/;
 const GH_BODY_WRITE = /-(?:f|F|-field|-raw-field)\s+["']?body=/;
 test("every gh-spawning script except the sanctioned poster is free of field-flagged body= writes", () => {
   const candidates = [

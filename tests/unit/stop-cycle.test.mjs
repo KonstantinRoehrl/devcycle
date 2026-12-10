@@ -243,7 +243,7 @@ test("finalize carries resume: hold while a subagent, shell, monitor or workflow
   assert.equal(named.resume, "name");
 });
 
-const WINDOWS_SENDS_NO_SIGNAL = { skip: process.platform === "win32" && 'POSIX-only: a Windows stop signals nothing, covered by "stopDriver on Windows writes the stop request and signals nothing" in drive-execution.test.mjs' };
+const WINDOWS_SENDS_NO_SIGNAL = { skip: process.platform === "win32" && 'POSIX only: a Windows stop signals nothing, covered by "stopDriver on Windows writes the stop request and signals nothing" in drive-execution.test.mjs' };
 
 test("request signals a live driver and waits for its lock to clear before it returns", WINDOWS_SENDS_NO_SIGNAL, async () => {
   const { root, state } = cycle();

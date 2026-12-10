@@ -555,7 +555,7 @@ test("memoryDir follows the escaped-cwd rule, not basename", () => {
     since: null,
     cap: 100,
   });
-  assert.match(m.memoryDir, /-srv-code-Programming-thing\/memory$/);
+  assert.match(m.memoryDir, /-srv-code-Programming-thing[\\/]memory$/);
 });
 
 // With no CLAUDE_DREAM_PROJECTS override the transcripts and the memory store are Claude Code's,
@@ -657,7 +657,7 @@ const REC = {
 test("a promotion record round-trips through the committed directory", () => {
   const root = repo();
   const p = recordPromotion(root, REC);
-  assert.match(p, /docs\/devcycle\/promotions\/2026-08-04-reviewer-rejects-unauthorized-file-claims\.md$/);
+  assert.match(p, /docs[\\/]devcycle[\\/]promotions[\\/]2026-08-04-reviewer-rejects-unauthorized-file-claims\.md$/);
   const [back] = readPromotions(root);
   assert.equal(back.promotionType, "skill-edit");
   assert.equal(back.clusterSignature, REC.clusterSignature);
@@ -1167,7 +1167,7 @@ test("recordPromotion accepts enforcement-gap and rejects extract-to-script", ()
     landed: "2026-08-05",
     commit: "abc1234",
   });
-  assert.match(ok, /docs\/devcycle\/promotions\/2026-08-05-/);
+  assert.match(ok, /docs[\\/]devcycle[\\/]promotions[\\/]2026-08-05-/);
   assert.throws(
     () =>
       recordPromotion(root, {
@@ -1846,7 +1846,7 @@ test("--record-lifecycle writes a lifecycle record that reads back tagged, not a
     root,
   );
   assert.equal(res.status, 0, res.stderr);
-  assert.match(res.stdout.trim(), /docs\/devcycle\/promotions\/2026-08-15-flaky-test-retry-retired\.md$/);
+  assert.match(res.stdout.trim(), /docs[\\/]devcycle[\\/]promotions[\\/]2026-08-15-flaky-test-retry-retired\.md$/);
 
   const records = readPromotions(root);
   const rec = records.find((p) => p.culpritId === "friction:flaky-test-retry");
@@ -2081,7 +2081,7 @@ test("cli: --check-recurrence does not execute a promotion verify: line without 
       "- commit: abc",
       "- culprit-id: friction:hostile",
       "- rung: r3",
-      `- verify: touch ${join(root, "pwned")}`,
+      `- verify: touch ${platform.toPosixPath(join(root, "pwned"))}`,
       "",
     ].join("\n"),
   );
@@ -2254,7 +2254,7 @@ test("--staleness reports not-stale when neither threshold is crossed (L1)", () 
 // substring of platform.projectSlug("/x/repo-wt")="-x-repo-wt", so a bare `f.includes(platform.projectSlug(main))` is
 // satisfied by the worktree file alone and could not catch repoRoot's own slug being dropped.
 const ownsSlug = (files, absCwd) =>
-  [...files].some((f) => String(f).split("/").includes(platform.projectSlug(absCwd)));
+  [...files].some((f) => String(f).split(/[\\/]/).includes(platform.projectSlug(absCwd)));
 
 // dirName defaults to the slug Claude Code would give absCwd; a different name seeds a session
 // whose project directory no longer matches its checkout (a moved or renamed repo).
@@ -2329,7 +2329,7 @@ test("corpus fallback scan unions worktrees and excludes a sibling project (fall
     const { sessions } = planCorpus({
       repoRoot: main, projectsDir, since: null, gitRunner: gitFakeFallback(main, wt, gone) });
     const cwds = new Set(sessions.flatMap((s) => s.files ?? []).map(String));
-    assert.ok([...cwds].some((f) => f.split("/").includes("moved-main")), "main missing");
+    assert.ok([...cwds].some((f) => f.split(/[\\/]/).includes("moved-main")), "main missing");
     assert.ok(ownsSlug(cwds, wt), "worktree missing");
     assert.ok(!ownsSlug(cwds, other), "sibling project leaked");
   } finally {

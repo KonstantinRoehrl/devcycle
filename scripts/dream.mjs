@@ -6,7 +6,7 @@
 // copy: journal.mjs (run records), promotions.mjs (landed lessons), lessons.mjs (the three
 // capped stores), learn-report.mjs (the report).
 import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
-import { basename, dirname, join, relative } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { createHash } from "node:crypto";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import platform from "../workflows/lib/platform.js";
@@ -295,7 +295,7 @@ export function commitCheckpoint(repoRoot, iso) {
   if (!isIsoInstant(iso)) throw new Error(`invalid ISO-8601 timestamp: ${JSON.stringify(iso ?? null)}`);
   const prev = readCheckpoint(repoRoot);
   const latest = latestArtifactFile(repoRoot);
-  const lastArtifact = latest ? relative(repoRoot, latest) : prev.lastArtifact;
+  const lastArtifact = latest ? platform.repoPath(repoRoot, latest) : prev.lastArtifact;
   writeCheckpoint(repoRoot, { lastDreamedThrough: iso, lastArtifact });
   return { lastDreamedThrough: iso, lastArtifact };
 }
@@ -1122,7 +1122,7 @@ const HANDLERS = {
       const file = join(dreamDir(root), `${reportDate(flags["--render-report"])}-dream${outcome ? "-outcome" : ""}.md`);
       mkdirSync(dreamDir(root), { recursive: true });
       atomicWrite(file, report);
-      process.stdout.write(`${relative(root, file)}\n`);
+      process.stdout.write(`${platform.repoPath(root, file)}\n`);
     },
   },
 

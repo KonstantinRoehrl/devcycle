@@ -8,6 +8,7 @@
 // whether to hold an implementer's early stop (`holdStop`, at most HOLD_CAP per dispatch record, counted in its `holds` / `heldAt`).
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
+import platform from "../workflows/lib/platform.js";
 import { atomicWrite } from "./atomic-write.mjs";
 import { claudeProjectsDir, contextDepth, lastUsageOf } from "./depth-probe.mjs";
 import { isMain } from "./is-main.mjs";
@@ -19,8 +20,9 @@ import { briefPathFor, roundFindingsPath } from "./task-dispatch.mjs";
 import { HelpRequest, UsageError, appendLedgerLine, nextRetry, parseLedgerLine, taskEntries, taskFlags, usageLine, workTreeRoot } from "./task-ledger.mjs";
 
 export const DISPATCH_ENDED = "dispatch-ended";
-// A hold reason is run in a shell that has no plugin-root variable, so its commands name this copy.
-const ownScript = (name) => `node "${join(PLUGIN_ROOT, "scripts", name)}"`;
+// A hold reason is run in a shell that has no plugin-root variable, so its commands name this copy, with
+// forward slashes: a POSIX shell reads a backslash in a path as an escape.
+const ownScript = (name) => `node "${platform.toPosixPath(join(PLUGIN_ROOT, "scripts", name))}"`;
 // One redispatch per role per task, counted across sessions: a second death of the same role on the
 // same task is systematic, so it is the user's to decide.
 export const DEATH_CAP = 1;

@@ -6,6 +6,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import platform from "../workflows/lib/platform.js";
 import { parseFlags } from "./cli-flags.mjs";
 import { BARE } from "./citation-grammar.mjs";
 
@@ -40,14 +41,15 @@ export function loadStages(path = stagesPath()) {
 }
 
 // The session reading these lines runs in the user's repo, where a plugin-relative path resolves
-// to nothing — so a playbook entry, and any surface path in the note, prints absolute.
+// to nothing — so a playbook entry, and any surface path in the note, prints absolute. A printed path
+// is forward-slashed: the session pastes it into a shell command, where a backslash is an escape.
 export function stageEntry(stage, { path = stagesPath(), root = PLUGIN_ROOT } = {}) {
   const table = loadStages(path);
   if (!Object.hasOwn(table, stage)) throw new Error(`no entry for stage "${stage}" in ${path}`);
   const { entry, note } = table[stage];
   return {
-    entry: entry.startsWith("playbooks/") ? join(root, entry) : entry,
-    note: note.replace(BARE, (m) => join(root, m)),
+    entry: entry.startsWith("playbooks/") ? platform.toPosixPath(join(root, entry)) : entry,
+    note: note.replace(BARE, (m) => platform.toPosixPath(join(root, m))),
   };
 }
 
@@ -58,7 +60,7 @@ export const entryLines = ({ entry, note }) => [`entry: ${entry}`, `note: ${note
 export const CLOSED_STAGE = "done";
 export const CLOSED_LINE = "closed: this cycle is done — nothing to resume; /devcycle:cycle reuses its state file";
 // Where a session reads the dispatch when no entry line printed; absolute for the same reason as an entry.
-export const FALLBACK = `${join(PLUGIN_ROOT, "references/resume.md")} § Resuming at the recorded stage`;
+export const FALLBACK = `${platform.toPosixPath(join(PLUGIN_ROOT, "references/resume.md"))} § Resuming at the recorded stage`;
 
 function main(argv) {
   let positionals;

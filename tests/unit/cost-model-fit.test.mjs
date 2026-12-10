@@ -195,7 +195,7 @@ test("cli refuses --rates with --runs, neither and an unknown flag with exit 2, 
   const missing = `${dir}/absent`;
   const r = spawnSync(process.execPath, [SCRIPT, "--rates", missing], { encoding: "utf8" });
   assert.equal(r.status, 1);
-  assert.match(r.stderr, new RegExp(`^cost-model-fit: cannot read ${missing}: ENOENT`));
+  assert.ok(r.stderr.startsWith(`cost-model-fit: cannot read ${missing}: ENOENT`), r.stderr);
 });
 
 test("ratesReport: a tie between opposite-sign misses goes to the positive one, whichever comes first", () => {

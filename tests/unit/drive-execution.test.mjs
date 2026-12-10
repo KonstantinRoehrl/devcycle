@@ -710,7 +710,7 @@ test("a session stopped for silence is judged on the same progress as one that e
 
 // A signal Node sends a Windows process is TerminateProcess, which no handler sees: there the stop
 // arrives through the stop request file instead.
-const WINDOWS_STOP_INSTEAD = { skip: process.platform === "win32" && 'POSIX-only: a Windows driver is stopped through its request file, covered by "Windows: a --stop while the session is idle ends it within a few seconds"' };
+const WINDOWS_STOP_INSTEAD = { skip: process.platform === "win32" && 'POSIX only: a Windows driver is stopped through its request file, covered by "Windows: a --stop while the session is idle ends it within a few seconds"' };
 
 test("SIGINT stops the running session, writes its record, releases the lock and exits 130", WINDOWS_STOP_INSTEAD, async () => {
   const root = makeCycle();
@@ -1299,7 +1299,7 @@ test("--stop keeps the stop request and says so when the driver cannot be signal
 // pid. The watcher may trust it; a signal must not, since it would land on that other process. A
 // PATH with no ps in it stands in for such a sandbox.
 test("--stop sends no signal when ps cannot confirm the pid is still the driver: the stop request stays and it says so",
-  { skip: process.platform === "win32" && 'POSIX-only: a Windows stop signals nothing, covered by "stopDriver on Windows writes the stop request and signals nothing"' }, (t) => {
+  { skip: process.platform === "win32" && 'POSIX only: a Windows stop signals nothing, covered by "stopDriver on Windows writes the stop request and signals nothing"' }, (t) => {
   const root = makeCycle();
   writeLock(root, { pid: process.pid, startTime: processStartTime(process.pid) });
   const said = [];

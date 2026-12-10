@@ -5,6 +5,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
+import platform from "../../workflows/lib/platform.js";
 import { gitInit } from "./helpers.mjs";
 import { loadRegistry } from "../../scripts/hygiene-registry.mjs";
 import { SCANNERS } from "../../scripts/hygiene-scanners.mjs";
@@ -133,7 +134,8 @@ test("every tool that cannot run is a named row, and an unconsented executing to
     consent: { executing: true, coverage: false } });
   const cargo = spawned.find((s) => s.argv[0] === "cargo" && !s.argv.includes("--version"));
   assert.deepEqual(cargo.argv, ["cargo", "check", "--locked", "--all-targets", "--message-format=short"]);
-  assert.equal(cargo.env.CARGO_TARGET_DIR, join(outDir, "tools", "cargo-check", "target"));
+  // The registry writes {scratch}/target with a forward slash; either separator names the same directory.
+  assert.equal(platform.toPosixPath(cargo.env.CARGO_TARGET_DIR), platform.toPosixPath(join(outDir, "tools", "cargo-check", "target")));
 });
 
 test("coverage names the stacks with no tool, the kinds left open, and missing dependencies", () => {

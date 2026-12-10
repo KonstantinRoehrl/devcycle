@@ -154,7 +154,8 @@ function seededRepo() {
   writeInto(repo, "spec.md", "# Spec\n");
   return { repo, runsDir, runId };
 }
-const rows = (repo, runId) => readFileSync(recordPath(repo, runId), "utf8").trim().split("\n").map((l) => JSON.parse(l));
+// The script keys the record on git's toplevel, which git prints with forward slashes on Windows.
+const rows = (repo, runId) => readFileSync(recordPath(platform.toPosixPath(repo), runId), "utf8").trim().split("\n").map((l) => JSON.parse(l));
 
 test("CLI appends one plan-stats row for the state file's run and prints its fields as JSON, then the planning line", () => {
   const { repo, runsDir, runId } = seededRepo();
