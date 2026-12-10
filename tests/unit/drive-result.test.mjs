@@ -209,6 +209,7 @@ test("classifyDrive maps each outcome to its next step, copying the result's rea
     ["execution", { outcome: "failed" }, "restart", null],
     ["execution", { code: 6, outcome: "budget", reason: "wait-cap" }, "restart", "wait-cap"],
     ["execution", { code: 4, outcome: "gate-stop", reason: "needs-user" }, "answer-gate", "needs-user"],
+    ["execution", { code: 4, outcome: "gate-stop", reason: "advisor-cap" }, "answer-gate", "advisor-cap"],
     ["execution", { code: 5, outcome: "stalled" }, "answer-gate", "stalled"],
     ["execution", { code: 3, outcome: "environment" }, "answer-gate", "environment"],
     ["execution", { code: 6, outcome: "budget", reason: "max-usd" }, "answer-gate", "max-usd"],

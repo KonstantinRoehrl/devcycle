@@ -7,7 +7,7 @@ import { createHash } from "node:crypto";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { gitInit, makeRepo } from "./helpers.mjs";
 import platform from "../../workflows/lib/platform.js";
-import { repoSlug, hashSession, recordPath, gitToplevel, diffStats } from "../../scripts/run-record.mjs";
+import { repoSlug, hashSession, recordPath, gitToplevel, diffStats, runRows } from "../../scripts/run-record.mjs";
 
 const SCRIPT = fileURLToPath(new URL("../../scripts/run-record.mjs", import.meta.url));
 const REPO_ROOT = fileURLToPath(new URL("../..", import.meta.url));
@@ -1291,4 +1291,22 @@ test("append: the retired research-offer and citation-check events are rejected"
   const ev = (...extra) => run(["append", "--run", runId, "--repo", "/tmp/demo-research-retired", "--kind", "event", "--stage", "brainstorm", "--event", ...extra], runs);
   assert.notStrictEqual(ev("research-offer", "--researchVerdict", "skipped").status, 0);
   assert.notStrictEqual(ev("citation-check", "--result", "pass").status, 0);
+});
+
+test("runRows reads one run's record from the repo's runs dir, skipping a torn line, and nothing for no run", () => {
+  const root = makeRepo();
+  const prior = process.env.DEVCYCLE_RUNS_DIR;
+  process.env.DEVCYCLE_RUNS_DIR = makeTempDir("run-rows-");
+  try {
+    const path = recordPath(gitToplevel(root), "0123456789abcdef");
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, '{"kind":"run","n":1}\n{"kind":"drive","n":2}\n{"kind":"dri');
+    assert.deepEqual(runRows(root, "0123456789abcdef"), [{ kind: "run", n: 1 }, { kind: "drive", n: 2 }]);
+    assert.deepEqual(runRows(root, "fedcba9876543210"), [], "a run with no record");
+    assert.deepEqual(runRows(root, null), []);
+    assert.deepEqual(runRows(root, undefined), []);
+  } finally {
+    if (prior === undefined) delete process.env.DEVCYCLE_RUNS_DIR;
+    else process.env.DEVCYCLE_RUNS_DIR = prior;
+  }
 });

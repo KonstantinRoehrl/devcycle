@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import {
-  ADVISOR_ALIASES, advisorToken, CAPPED_OUTCOME_RE, ESCALATE_HASH_LENGTH, POLICY_PATH, ROLES, ROLES_TABLE_HEAD, advisorFamily, advisorUnavailable, cappedOutcome, ceilingFamily, ceilingFrom,
+  ADVISOR_ALIASES, advisorCapReachedWhy, advisorToken, CAPPED_OUTCOME_RE, ESCALATE_HASH_LENGTH, POLICY_PATH, ROLES, ROLES_TABLE_HEAD, advisorFamily, advisorUnavailable, cappedOutcome, ceilingFamily, ceilingFrom,
   describeEscalation, dispatchAlias, escalateToken, escalationPlanHash, escalationTarget, familyOf, fastTierId, listedTasks, loadPolicy, newestPricedId,
   parseAdvisor, parseEscalateToken, resolveRole, runAdvisor, rolesTableErrors, rolesTableRows, classStepOf, drafterFactsTag, parseDrafterFactsTag, ranModelOf,
 } from "../../scripts/model-policy.mjs";
@@ -291,10 +291,33 @@ test("an advisor answer is bound to the ceiling family it was answered under; un
   assert.equal(parseAdvisor(bound("none")), "none");
   for (const stale of [bound("opus", OPUS), bound("none", OPUS), row("advisor=opus"), row("advisor=opus~"), row(), ""])
     assert.equal(parseAdvisor(stale), null, stale);
-  assert.deepEqual(runAdvisor(bound("opus"), {}), { advisor: "opus", withheld: null });
+  assert.deepEqual(runAdvisor(bound("opus"), {}), { advisor: "opus", withheld: null, cap: null, capReached: false });
   for (const stale of [bound("opus", OPUS), row("advisor=opus")])
-    assert.deepEqual(runAdvisor(stale, {}), { advisor: null, withheld: { alias: "opus", why: "not approved under this ceiling" } }, stale);
-  assert.deepEqual(runAdvisor(bound("none", OPUS), {}), { advisor: null, withheld: null });
+    assert.deepEqual(runAdvisor(stale, {}), { advisor: null, withheld: { alias: "opus", why: "not approved under this ceiling" }, cap: null, capReached: false }, stale);
+  assert.deepEqual(runAdvisor(bound("none", OPUS), {}), { advisor: null, withheld: null, cap: null, capReached: false });
+});
+
+test("a capped advisor answer passes the alias below its run total and withholds it at or above, naming the cap", () => {
+  const capped = (cap, ceiling = SONNET) => row(advisorToken({ alias: "opus", ceiling, cap }));
+  assert.equal(advisorToken({ alias: "opus", ceiling: SONNET, cap: 5 }), "advisor=opus:5~sonnet");
+  assert.equal(advisorToken({ alias: "opus", ceiling: SONNET, cap: null }), "advisor=opus~sonnet");
+  assert.equal(parseAdvisor(capped(5)), "opus", "a capped answer is an answer");
+  assert.equal(parseAdvisor(capped(5, OPUS)), null);
+  assert.deepEqual(runAdvisor(capped(5), {}), { advisor: "opus", withheld: null, cap: 5, capReached: false });
+  assert.deepEqual(runAdvisor(capped(5), {}, { used: 4 }), { advisor: "opus", withheld: null, cap: 5, capReached: false });
+  assert.deepEqual(runAdvisor(capped(5), {}, { used: 5 }),
+    { advisor: null, withheld: { alias: "opus", why: "cap of 5 consultations reached" }, cap: 5, capReached: true });
+  assert.equal(runAdvisor(capped(5), {}, { used: Infinity }).capReached, true, "an uncountable run reaches any cap");
+  assert.equal(advisorCapReachedWhy(3), "cap of 3 consultations reached");
+  assert.deepEqual(runAdvisor(row(advisorToken({ alias: "opus", ceiling: SONNET })), {}, { used: 99 }),
+    { advisor: "opus", withheld: null, cap: null, capReached: false }, "an uncapped answer ignores used");
+  for (const bad of ["0", "-1", "2.5", "x", ""])
+    assert.deepEqual(runAdvisor(row(`advisor=opus:${bad}~sonnet`), {}),
+      { advisor: null, withheld: { alias: "opus", why: `cap "${bad}" is not a positive whole number` }, cap: null, capReached: false }, bad);
+  assert.deepEqual(runAdvisor(capped(5, OPUS), {}, { used: 9 }),
+    { advisor: null, withheld: { alias: "opus", why: "not approved under this ceiling" }, cap: 5, capReached: false }, "an unbound answer is not a reached cap");
+  assert.deepEqual(runAdvisor(capped(5), { CLAUDE_CODE_DISABLE_ADVISOR_TOOL: "1" }, { used: 9 }).withheld,
+    { alias: "opus", why: "CLAUDE_CODE_DISABLE_ADVISOR_TOOL is set" }, "unavailability is named before the cap");
 });
 
 test("advisorFamily: the ceiling's own family above the fast tier, the next one up at the fast tier, none it cannot pair", () => {

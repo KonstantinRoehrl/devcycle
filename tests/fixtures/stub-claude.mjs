@@ -12,7 +12,8 @@
 // `pluginErrors`, `ledger` (lines appended after a `- [<stamp>] ` prefix), `stage` (rewrites the
 // state's `- stage:` row), `stop` ({ reason, detail } written as drive-stop.json), `rateLimitInSec`
 // (a rejected rate_limit_event resetting that many seconds from now),
-// `rateLimitNoReset` (a rejected rate_limit_event that names no reset time), `result`, `isError`,
+// `rateLimitNoReset` (a rejected rate_limit_event that names no reset time; either ends with an error
+// result, as a session a usage limit stopped does, unless `isError` is false), `result`, `isError`,
 // `costUsd`, `denials`, `usage` (the assistant event's usage block), `model` (its `message.model`), `messageId` and `repeat` (that
 // event's message id, and how many times it is streamed, as Claude Code streams one event per
 // content block), `toolUseId` (the id of that event's `tool_use` block) and `toolResult` (a main-thread
@@ -21,12 +22,15 @@
 // `hangAfterResultMs` (stay alive and silent after it), `noResult` (exit without a result event, as a
 // crashed session does), `noInit` (exit before even the init event, as a `claude` that fails at
 // startup does; exit code 1 unless `exitCode` says otherwise), `exitCode`, `synthetic` (after the tool
-// use, one `<synthetic>` assistant event with an all-zero usage block, as an API-error turn writes).
+// use, one `<synthetic>` assistant event with an all-zero usage block, as an API-error turn writes),
+// `events` (an array of raw stream-json events, emitted as given) and `modelUsage` (the result event's
+// `modelUsage` object).
 //
 // A step plays in this order: the init event; its `tool_use` event(s) when it sets `toolUseId`, since
 // in a real session the main-thread tool call is already pending while it writes the ledger; the file
 // writes (`ledger`, `stage`, `stop`) and `pauseAfterWritesMs`; the rate-limit events; the `assistant`
-// event(s) when it sets no `toolUseId`; the `tool_result` event when `toolResult` is set; the result.
+// event(s) when it sets no `toolUseId`; the `tool_result` event when `toolResult` is set; the `events`, in
+// order; the result.
 import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -105,16 +109,19 @@ if (step.synthetic)
   });
 if (step.toolUseId && step.toolResult)
   emit({ type: "user", parent_tool_use_id: null, message: { role: "user", content: [{ type: "tool_result", tool_use_id: step.toolUseId }] } });
+for (const event of step.events ?? []) emit(event);
 
 const finish = () => {
   process.exitCode = step.exitCode ?? 0;
   if (step.noResult) return;
+  const isError = step.isError ?? (step.rateLimitInSec !== undefined || Boolean(step.rateLimitNoReset));
   emit({
     type: "result",
-    subtype: step.isError ? "error_during_execution" : "success",
-    is_error: Boolean(step.isError),
+    subtype: isError ? "error_during_execution" : "success",
+    is_error: isError,
     result: step.result ?? "done",
     total_cost_usd: step.costUsd ?? 0.01,
+    ...(step.modelUsage ? { modelUsage: step.modelUsage } : {}),
     permission_denials: Array.from({ length: step.denials ?? 0 }, () => ({ tool_name: "Bash" })),
   });
   if (step.hangAfterResultMs) setTimeout(() => {}, step.hangAfterResultMs);

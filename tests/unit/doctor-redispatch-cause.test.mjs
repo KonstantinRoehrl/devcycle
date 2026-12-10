@@ -59,6 +59,11 @@ test("a stop-request event is neutral: it is never scored", () => {
   assert.deepEqual(impactScores(record, {}), []);
 });
 
+test("an advisor-cap event is neutral: a stop the person chose is never scored as friction", () => {
+  const record = { pluginVersion: "0.40.0", stages: [], dispatches: [], events: [{ event: "advisor-cap", stage: "execution", ts: "2026-12-09T08:00:00Z" }] };
+  assert.deepEqual(impactScores(record, {}), []);
+});
+
 test("the report prints the corpus's re-dispatch split by cause and names the vintage break", () => {
   const sha256 = (s) => createHash("sha256").update(s).digest("hex");
   const dir = makeTempDir("doctor-redispatch-cause");

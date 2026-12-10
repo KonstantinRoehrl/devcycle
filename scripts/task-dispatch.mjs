@@ -19,6 +19,7 @@ import { existsSync, mkdirSync, readFileSync, renameSync, statSync } from "node:
 import { dirname, join, resolve } from "node:path";
 import platform from "../workflows/lib/platform.js";
 import { spawnSync } from "node:child_process";
+import { advisorUseOfRun } from "./advisor-use.mjs";
 import { atomicWrite } from "./atomic-write.mjs";
 import { PLUGIN_ROOT_PLACEHOLDER } from "./citation-grammar.mjs";
 import { perDispatchEffort, resolveEffort } from "./claude-settings.mjs";
@@ -33,6 +34,7 @@ import { installedVersion } from "./platform-sources.mjs";
 import { PLANNING_DEFAULT_MODELS } from "./pricing.mjs";
 import { writeResetFigures } from "./reset-figures.mjs";
 import { parseRecordedLine } from "./resolve-knobs.mjs";
+import { runRows } from "./run-record.mjs";
 import { CLOSED_STAGE, PLUGIN_ROOT, loadStages } from "./stage-entry.mjs";
 import { now } from "./stamp.mjs";
 import {
@@ -257,6 +259,11 @@ function sentStepsUnspecified(root, ledger, task) {
 
 const POLICY_ROLES = { implementer: "implementer", reviewer: "task-reviewer" };
 
+// The advisor calls the run has used so far, read from its record; Infinity where they cannot be counted.
+function advisorUsedBy(statePath, stateText) {
+  return advisorUseOfRun(runRows(dirname(dirname(statePath)), fieldText(stateText, "run"))).used;
+}
+
 // The hash of the plan the state file names, or null when it names none or the file does not read.
 function planHashOf(stateText, statePath) {
   const planPath = fieldText(stateText, "plan").split(/\s+/)[0];
@@ -305,7 +312,7 @@ export function routeDispatch({ role, root, ledger, task, orchestrator, stepsUns
   const asked = requested || (parsePool(knob).kind === "unset" ? undefined : knob);
   const routing = {
     role, ...(rung === null ? {} : { rung }), tier, effort, ceiling,
-    ...(driven ? { advisor: runAdvisor(driveRow, env).advisor ?? "none" } : {}),
+    ...(driven ? { advisor: runAdvisor(driveRow, env, { used: advisorUsedBy(statePath, stateText) }).advisor ?? "none" } : {}),
     ...(asked ? { requestedModel: asked } : {}),
     model, ...(dispatch ? { dispatchModel: dispatch } : {}), ...planned,
     stepsUnspecified: role === "reviewer" ? sentStepsUnspecified(root, ledger, task) : stepsUnspecified,

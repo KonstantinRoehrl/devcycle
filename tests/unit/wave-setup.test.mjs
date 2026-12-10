@@ -722,6 +722,7 @@ test("drive.action: a gate whose reason continue's own gates just answered is se
     [runEnd("gate-stop", { code: 4, reason: "needs-user", task: "2" }), "needs-user"],
     [runEnd("gate-stop", { code: 4, reason: "sweep-fallback" }), "sweep-fallback"],
     [runEnd("gate-stop", { code: 4, reason: "scope-change" }), "scope-change"],
+    [runEnd("gate-stop", { code: 4, reason: "advisor-cap" }), "advisor-cap"],
     [runEnd("stalled", { code: 5 }), "stalled"],
     [runEnd("environment", { code: 3 }), "environment"],
     [runEnd("budget", { code: 6, reason: "max-usd" }), "max-usd"],

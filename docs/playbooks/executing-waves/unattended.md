@@ -38,8 +38,13 @@ in; no agent opts in, answers a gate for you, or starts a driver outside
 **The advisor.** A driven run may consult an advisor model of the family `advisorFamily` in
 [`scripts/model-policy.mjs`](../../../scripts/model-policy.mjs) picks: your model's family when it
 ranks above the fast tier, the next family up when your model is the fast tier. The start asks once,
-**Allow** or **No advisor**, and keeps the answer on the `drive:` row. Advisor tokens bill at that
-family's rates and are counted inside each driven session's reported cost. It is not offered where
+**Allow**, **Allow up to N** or **No advisor**, and keeps the answer on the `drive:` row. **Allow up
+to N** caps the run's consultations: once the run's total reaches the cap, the next session starts
+without the advisor and the driver stops `advisor-cap` between sessions, so the cap bounds the bill
+to at most one session's overshoot (`references/drive.md` owns the row and the stop's answers).
+Advisor tokens bill at that family's rates and are counted inside each driven session's reported
+cost. Each consultation is one log line, `session <n> · advisor <alias> consulted (<k>) · <outcome>`,
+and a session's end line names the advisor's consultations and cost. It is not offered where
 `advisorUnavailable` in the same script gives a reason. A driver that cannot pass an allowed advisor
 runs without it and says why on each session's start line in `.devcycle/drive.log`. The facts are the `advisor-*` rows of
 [`references/platform-sources.md`](../../../references/platform-sources.md) § Facts.
@@ -173,8 +178,11 @@ before effort was recorded is resolved at each start from `CLAUDE_EFFORT` and yo
 ## Usage limits, failures and silent sessions
 
 - **A usage limit with a known reset** (a rejected rate-limit event's reset time, or the reset in
-  the result text) is waited out to that time plus a minute, however long. It is no stall and is
-  not charged to `--max-backoff`.
+  the result text) is waited out to that time plus a minute, however long, unless usage credits
+  carry the session on. It is no stall and is not charged to `--max-backoff`. The session-end line
+  names the signal and the limit's fields; a session that carried on logs
+  `usage limit reached, continuing on usage credits`. The event's fields are the
+  `rate-limit-event` row of `references/platform-sources.md` § Facts.
 - **A transient failure** — a usage limit with no reset time, an API error with a 5xx, 408 or 429
   status or none, an overload, connection or timeout error, or a session that ended with no result and no new ledger line — backs off 1, 2,
   4, 8 and 16 minutes, then 30 per further attempt. It is no stall, and its waiting is charged to
@@ -213,6 +221,7 @@ wait.
   The reasons are `needs-user` (the catch-all: exhausted review rounds, a blocked implementer, a
   retry cap, any gate not named here), `knob-drift`, `foreign-state`, `resume-check`, `branch`,
   `depth-at-start`, `sweep-fallback`, `scope-change`, `no-driver`, `not-opted-in`, `cycle-format` and `plugin-updated`.
+  The driver adds one of its own between sessions, `advisor-cap`; a session never signals it.
 - **Run across a plugin update.** A running driver keeps its old code, so a session that starts on a newer plugin does no work and stops `plugin-updated`, telling you to restart Claude Code and run `/devcycle:continue`. A driver from before this check existed stops the same way under `needs-user`.
 - **Go past execution.** It ends at the branch-review handoff (exit 0); branch review, on-device
   verification and finish stay with you.
@@ -253,9 +262,9 @@ Your own terminal is not guarded. To work on something else meanwhile, use anoth
   `? drive silent since <time>`. The band reads only `.devcycle/drive-progress.json`, which the
   driver rewrites on every log line and every 30 seconds and `--mark-handled` removes. The
   `/devcycle:continue` session that started or attached to the driver relays what `driveWatch` asks
-  for. From anywhere, `node <plugin root>/scripts/drive-execution.mjs --status --state
-  .devcycle/state.md` prints whether it runs, how its last run ended and the log's last 40 lines;
-  `--follow` streams the reported lines (`--level` picks which), and `tail -f .devcycle/drive.log`
+  for, and takes one short turn about once an hour on the `--wait`'s keep-alive, so the turn that handles the run's end reads a warm cache. From anywhere, `node <plugin root>/scripts/drive-execution.mjs --status --state
+  .devcycle/state.md` prints whether it runs, how its last run ended, the run's advisor total and cost (`advisor`) and the log's last 40 lines;
+  `--follow` streams the reported lines (`--level` picks which; `all` includes each advisor consultation), and `tail -f .devcycle/drive.log`
   shows everything.
 - **Stop:** ask the driver session to stop it, or run
   `node <plugin root>/scripts/drive-execution.mjs --stop --state .devcycle/state.md`. The driver
@@ -293,7 +302,7 @@ Your own terminal is not guarded. To work on something else meanwhile, use anoth
 | `--stop` | off | With `--state`: asks the running driver to stop (exit 130, result `stopped`) and prints `{"stopped":true,"pid":<n>}`; exits 3 when no driver runs for that state, and 1 (POSIX only) when the driver cannot be signalled, leaving the request for it to find. |
 | `--status` | off | With `--state`: prints the run's state as JSON — running, the last run's outcome and its next step — with the log's last 40 lines. |
 | `--follow` | off | With `--state`: prints one line per reported event (session start, commit, rejected verdict, user decision, intake bounce, finished wave, wait, stop), each ending ` @<offset>`, and a `drive ended: …` line when the driver stops. `--since <bytes>` resumes from an offset. `--level <level>` (default `all`) picks the lines: `end` only driver errors and the end, `wave` adds session starts, finished waves, waits and stops, and `all` also adds user decisions, intake bounces, every review verdict line but an acceptance (a round's rejection once, a red green gate every time), and a task's accepted verdict and commit as one `task <id> committed (<n> review rounds)` line. |
-| `--wait` | off | With `--state`: blocks until no driver runs, then prints `--status`. |
+| `--wait` | off | With `--state`: blocks until no driver runs, then prints `--status`; returns early with `{"keepalive":true,"running":true,"progress":…,"deadline":…}` when the watching session's 1-hour prompt cache would otherwise expire before the run ends (never under a 5-minute cache, after the cache already expired, or during a usage-limit wait), and the session relays one line and re-arms it. |
 | `--mark-handled` | off | With `--state`: removes the drive band's `.devcycle/drive-progress.json`, renames `.devcycle/drive-result.json` to `.devcycle/drive-result.handled.json` and prints `{"handled":<true|false>}` — `/devcycle:continue` runs it once it has acted on a run's end without starting a driver, a completed run's handoff included. |
 | `--dry-run` | off | Runs the pre-flight and prints the session command; starts nothing, takes no lock, and leaves the last run's result and any stop request as they are. |
 | `--check-sandbox` | off | Prints `{"sandboxed":<true|false>}` and exits — `/devcycle:continue` asks this before starting the driver. |

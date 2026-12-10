@@ -93,15 +93,25 @@ export function escalateToken({ family, tasks, planHash, ceiling }) {
   return `escalate=${answer}@${planHash}~${ceilingFamily(ceiling)}`;
 }
 
-export function advisorToken({ alias, ceiling }) {
-  return `advisor=${alias}~${ceilingFamily(ceiling)}`;
+export const advisorCapReachedWhy = (cap) => `cap of ${cap} consultations reached`;
+
+// `<alias>` or `<alias>:<n>`; <n> is the run total at which the advisor stops being passed.
+const ADVISOR_CAP_RE = /^[1-9]\d*$/;
+
+export function advisorToken({ alias, ceiling, cap = null }) {
+  return `advisor=${alias}${cap === null ? "" : `:${cap}`}~${ceilingFamily(ceiling)}`;
 }
 
 function advisorAnswer(driveRow) {
   const value = rowField(driveRow, "advisor");
   if (value === null) return null;
-  const [alias, boundTo] = value.split("~");
-  return { alias, bound: boundTo === ceilingFamily(rowField(driveRow, "model")) };
+  const [answer, boundTo] = value.split("~");
+  const colon = answer.indexOf(":");
+  const alias = colon === -1 ? answer : answer.slice(0, colon);
+  const raw = colon === -1 ? null : answer.slice(colon + 1);
+  const malformedCap = raw !== null && !ADVISOR_CAP_RE.test(raw) ? raw : null;
+  const cap = raw === null || malformedCap !== null ? null : Number(raw);
+  return { alias, cap, malformedCap, bound: boundTo === ceilingFamily(rowField(driveRow, "model")) };
 }
 
 // The row's answer, or null when none was given under the ceiling family its `model=` now names.
@@ -145,15 +155,21 @@ export function advisorUnavailable(env = process.env) {
 }
 
 // What a driven run's sessions get of the row's `advisor=` answer: the alias the driver passes as
-// `--advisor`, or why a named one is withheld. The driver and each dispatch row both ask here, in
+// `--advisor`, or why a named one is withheld. A capped answer is passed only below its cap, `used`
+// being the run's consultations so far. The driver and each dispatch row both ask here, in
 // environments that agree on every variable read.
-export function runAdvisor(driveRow, env = process.env) {
+export function runAdvisor(driveRow, env = process.env, { used = 0 } = {}) {
   const answer = advisorAnswer(driveRow);
-  if (answer === null || answer.alias === "none") return { advisor: null, withheld: null };
-  const { alias, bound } = answer;
-  const why = !ADVISOR_ALIASES.includes(alias) ? `not one of ${ADVISOR_ALIASES.join(", ")}`
-    : bound ? advisorUnavailable(env) : "not approved under this ceiling";
-  return why ? { advisor: null, withheld: { alias, why } } : { advisor: alias, withheld: null };
+  if (answer === null || answer.alias === "none") return { advisor: null, withheld: null, cap: null, capReached: false };
+  const { alias, cap, malformedCap, bound } = answer;
+  const withheld = (why, capReached = false) => ({ advisor: null, withheld: { alias, why }, cap, capReached });
+  if (malformedCap !== null) return withheld(`cap "${malformedCap}" is not a positive whole number`);
+  if (!ADVISOR_ALIASES.includes(alias)) return withheld(`not one of ${ADVISOR_ALIASES.join(", ")}`);
+  if (!bound) return withheld("not approved under this ceiling");
+  const unavailable = advisorUnavailable(env);
+  if (unavailable) return withheld(unavailable);
+  if (cap !== null && used >= cap) return withheld(advisorCapReachedWhy(cap), true);
+  return { advisor: alias, withheld: null, cap, capReached: false };
 }
 
 // The one family a user can be asked to approve: the next ranked one above the session's that can be

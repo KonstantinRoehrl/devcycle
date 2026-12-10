@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
-import { delimiter, join } from "node:path";
+import { delimiter, dirname, join } from "node:path";
 import { spawn, spawnSync } from "node:child_process";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { makeFakeBin, makeRepo, PLUGIN_DIR, sh, spacedPluginCopy, writeInto } from "./helpers.mjs";
@@ -11,6 +11,7 @@ import { isNoVerdict, retryCount, taskEntries, unparseableFindings, MISSING_FIND
 import { FIGURES_FILE } from "../../scripts/reset-rule.mjs";
 import { PLANNING_DEFAULT_MODELS } from "../../scripts/pricing.mjs";
 import { deathsOf } from "../../scripts/dispatch-health.mjs";
+import { gitToplevel, repoSlug } from "../../scripts/run-record.mjs";
 import { acquireDriveLock, driveTokenHash, releaseDriveLock } from "../../scripts/drive-lock.mjs";
 import { fileURLToPath } from "node:url";
 import platform from "../../workflows/lib/platform.js";
@@ -586,6 +587,26 @@ test("a driven dispatch records the advisor the driver passes, and none where it
       assert.deepEqual([routingOf(repo, role, round, 0).ceiling, routingOf(repo, role, round, 0).advisor], [OPUS, advisor],
         `${role}${extra} ${JSON.stringify(env)}`);
     }
+  }
+});
+
+test("a driven dispatch records no advisor once the run has used its cap, or used it uncountably", () => {
+  for (const [rows, advisor] of [
+    [[], "opus"],
+    [[{ kind: "drive", advisorCalls: 1, advisorCostUsd: 0.1 }], "opus"],
+    [[{ kind: "drive", advisorCalls: 1, advisorCostUsd: 0.1 }, { kind: "drive", advisorCalls: 1, advisorCostUsd: 0.1 }], "none"],
+    [[{ kind: "drive", advisorCountUnknown: true }], "none"],
+  ]) {
+    const repo = repoWithState([`- drive: auto model=${OPUS} effort=high opted=2026-12-05T09:00:00Z via=answer ${advisorToken({ alias: "opus", ceiling: OPUS, cap: 2 })}`]);
+    writeInto(repo, "docs/plan.md", "### Task 5: T\n**Files:**\n- Modify: `src/a.mjs`\n**Dependencies:** none\n**Evidence:** red-green\n");
+    const runs = makeTempDir("task-dispatch-cap-runs-");
+    const record = join(runs, repoSlug(gitToplevel(repo)), `${RUN}.jsonl`);
+    mkdirSync(dirname(record), { recursive: true });
+    writeFileSync(record, rows.map((row) => JSON.stringify(row)).join("\n") + "\n");
+    const session = { ...advisorClearEnv(), DEVCYCLE_DRIVE_TOKEN: TOKEN, DEVCYCLE_RUNS_DIR: runs };
+    const r = withDriveLock(repo, () => dispatch(repo, [...implementer, "--orchestrator", SONNET], undefined, session));
+    assert.equal(r.status, 0, r.stderr);
+    assert.equal(routingOf(repo, "implementer", 0, 0).advisor, advisor, JSON.stringify(rows));
   }
 });
 
