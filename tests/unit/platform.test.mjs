@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { existsSync, writeFileSync } from "node:fs";
 import { delimiter, join } from "node:path";
 import { spawn, spawnSync } from "node:child_process";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import platform from "../../workflows/lib/platform.js";
 import agentCli from "../../workflows/lib/agent-cli.js";
@@ -14,6 +15,7 @@ const {
   FAKE_BIN_MARKER, GUARDED_TOOLS,
 } = platform;
 const WINDOWS = process.platform === "win32";
+const REPO_ROOT = fileURLToPath(new URL("../..", import.meta.url));
 
 // A bin dir holding an executable `name` that prints "real", with no fake-bin marker: stands in for an installed CLI.
 function realLookingBin(name) {
@@ -48,9 +50,61 @@ test("under the test runner, spawnSpec allows a fake, an unguarded tool, and a g
   assert.doesNotThrow(() => spawnSpec("gh", [], { env: underTest(makeTempDir("devcycle-test-emptybin-")) }));
 });
 
+// A probe test file that asks the layer for a real-looking, unmarked claude. It fails unless the layer
+// refuses, and prints REFUSED only after it did. Importing the helpers is what every unit test file does.
+function writeGuardProbe() {
+  const dir = makeTempDir("devcycle-test-probe-");
+  const file = join(dir, "probe.test.mjs");
+  const url = (rel) => JSON.stringify(pathToFileURL(join(REPO_ROOT, rel)).href);
+  writeFileSync(file, [
+    `import test from "node:test";`,
+    `import assert from "node:assert/strict";`,
+    `import platform from ${url("workflows/lib/platform.js")};`,
+    `import ${url("tests/unit/helpers.mjs")};`,
+    `test("probe", () => {`,
+    `  const env = { ...process.env, PATH: ${JSON.stringify(realLookingBin("claude"))} };`,
+    `  assert.throws(() => platform.spawnSpec("claude", [], { env }), /refusing to start the real claude/);`,
+    `  console.log("REFUSED");`,
+    `});`,
+  ].join("\n"));
+  return file;
+}
+
+// The environment of a test file started by hand: nothing the runner or a helper would have set.
+function bareEnv() {
+  const env = { ...process.env };
+  for (const key of Object.keys(env)) if (/^(NODE_TEST_CONTEXT|DEVCYCLE_TEST_HARNESS)$/i.test(key)) delete env[key];
+  return env;
+}
+
+for (const [label, flags] of [
+  ["node --test", ["--test"]],
+  ["node with no runner", []],
+  ["node --test --test-isolation=none", ["--test", "--test-isolation=none"]],
+]) {
+  test(`spawnSpec refuses an unmarked real claude in a test file started with ${label}`, () => {
+    const r = spawnSync(process.execPath, [...flags, writeGuardProbe()], { env: bareEnv(), encoding: "utf8" });
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    assert.match(r.stdout, /REFUSED/, r.stdout + r.stderr);
+  });
+}
+
+test("a test file imports the helpers, which turn the guard on in this process and in what it launches", () => {
+  assert.equal(process.env.DEVCYCLE_TEST_HARNESS, "1");
+  assert.throws(() => spawnSpec("gh", [], { env: { ...process.env, PATH: realLookingBin("gh") } }), /refusing to start the real gh/);
+});
+
+test("under node --test, the runner still marks a test file that does not import the helpers", () => {
+  const probe = join(makeTempDir("devcycle-test-probe-"), "marked.test.mjs");
+  writeFileSync(probe, `import test from "node:test";\nimport assert from "node:assert/strict";\ntest("marked", () => assert.ok(process.env.NODE_TEST_CONTEXT, "node --test no longer sets NODE_TEST_CONTEXT"));\n`);
+  const r = spawnSync(process.execPath, ["--test", probe], { env: bareEnv(), encoding: "utf8" });
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+});
+
 test("outside the test runner, spawnSpec never refuses", () => {
   const env = { ...underTest(realLookingBin("gh")) };
   delete env.NODE_TEST_CONTEXT;
+  delete env.DEVCYCLE_TEST_HARNESS;
   assert.doesNotThrow(() => spawnSpec("gh", ["--version"], { env }));
 });
 

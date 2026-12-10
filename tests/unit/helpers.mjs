@@ -11,6 +11,9 @@ import { closure } from "../../scripts/context-closure.mjs";
 import platformLayer from "../../workflows/lib/platform.js";
 
 const { FAKE_BIN_MARKER } = platformLayer;
+// Turns on the layer's refusal to start a real claude, gh or codex in this process and, through the
+// inherited environment, in every script it launches — also when the file is not run by `node --test`.
+process.env.DEVCYCLE_TEST_HARNESS = "1";
 const GIT_IDENT = ["-c", "user.name=devcycle-test", "-c", "user.email=test@devcycle.invalid"];
 const VALIDATE_SCRIPT = fileURLToPath(new URL("../../scripts/validate.mjs", import.meta.url));
 const CONTEXT_BUDGET = "tests/fixtures/context-budget.json";

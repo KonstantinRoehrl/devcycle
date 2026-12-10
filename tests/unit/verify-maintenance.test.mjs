@@ -1,3 +1,4 @@
+import "./helpers.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { verifyMaintenance } from "../../scripts/verification.mjs";

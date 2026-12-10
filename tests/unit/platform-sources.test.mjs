@@ -1,4 +1,5 @@
 // scripts/platform-sources.mjs: the live-source list's shape and the host allow-list every fetch passes.
+import "./helpers.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";

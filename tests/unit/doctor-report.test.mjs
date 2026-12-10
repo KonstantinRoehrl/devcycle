@@ -1,6 +1,7 @@
 // The report layer of scripts/doctor.mjs: the table seams, the markdown renderer, and the
 // issue draft. Split from doctor.test.mjs, which is already 1882 lines and covers the metric
 // computation underneath. No real session transcript is ever read and no test touches gh.
+import "./helpers.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";

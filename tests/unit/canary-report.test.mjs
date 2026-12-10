@@ -1,4 +1,5 @@
 // scripts/canary-report.mjs: which failures are a Claude Code break, and what the bump PR into dev does.
+import "./helpers.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, readFileSync, rmSync } from "node:fs";

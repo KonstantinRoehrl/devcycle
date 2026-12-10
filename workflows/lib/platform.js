@@ -74,10 +74,13 @@ function quoteCmdShimArg(arg) {
   return quoted.replace(CMD_META, "^$1").replace(CMD_META, "^$1");
 }
 
-// Under the node test runner a guarded tool may only resolve to a fake. Keyed on `env` alone so a test
-// can turn the guard off by leaving NODE_TEST_CONTEXT out of it.
+// Under a test a guarded tool may only resolve to a fake. NODE_TEST_CONTEXT is set only by the runner's
+// per-file children, so tests/unit/helpers.mjs also sets DEVCYCLE_TEST_HARNESS: a test file started
+// without the runner still carries a mark, and so do the scripts it launches. Keyed on `env` alone so a
+// test can turn the guard off by leaving both out of it.
+const TEST_MARKS = ["NODE_TEST_CONTEXT", "DEVCYCLE_TEST_HARNESS"];
 function refuseRealTool(cmd, { platform, env }) {
-  if (!Object.keys(env).some((key) => key.toUpperCase() === "NODE_TEST_CONTEXT")) return;
+  if (!Object.keys(env).some((key) => TEST_MARKS.includes(key.toUpperCase()))) return;
   const p = platform === "win32" ? path.win32 : path.posix;
   const tool = p.parse(cmd).name.toLowerCase();
   if (!GUARDED_TOOLS.includes(tool)) return;

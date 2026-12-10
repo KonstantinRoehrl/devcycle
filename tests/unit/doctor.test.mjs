@@ -1,5 +1,6 @@
 // Metric computation and safety rules in scripts/doctor.mjs, exercised
 // against synthetic transcripts. No real session transcript is ever read.
+import "./helpers.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, mkdtempSync, mkdirSync, writeFileSync, appendFileSync, rmSync, copyFileSync, chmodSync, readFileSync, realpathSync } from "node:fs";
