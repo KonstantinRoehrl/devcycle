@@ -121,6 +121,7 @@ node scripts/stop-cycle.mjs list      # the cycles /devcycle:stop can stop, each
 node scripts/stage-log.mjs read --state .devcycle/state.md --stage <stage>   # what a stage logged as finished, which is what a resume skips — local
 node scripts/citation-grammar.mjs     # the citation grammar's worklist (back-edge, owner-sentence, bare-read, bare-exists; --references: references nothing reads); exits 1 while any remain — local
 node scripts/context-report.mjs       # per command and playbook: refs-only and all-hops closure words; --diff <ref> lists citations that lost their prefix; --diff <ref> --markdown prints per-entry-point byte deltas (CI writes them to every PR run's job summary, even when Validate fails) — local
+node scripts/always-on-cost.mjs       # the plugin's always-on token cost from claude plugin details, offline; --diff <ref> compares it with <ref> and warns, never fails, when it grew (CI reports each PR against its base in the job summary) — CI
 node scripts/risk-calibration.mjs --repo <label>,<ref>,<path>…   # the built-in risk signals' ask-rate per repo; --write regenerates tests/fixtures/risk-calibration.json, required after any scripts/risk-signals.mjs edit — local
 node scripts/plan-bench.mjs estimate   # the planning benchmark's spend estimate for one pass over .devcycle/plan-bench/manifest.json; `run --go-ahead <token>` replays it (paid: only on the user's go-ahead) and `score` re-scores a finished pass — local
 node scripts/cost-model-fit.mjs --runs <dir>   # the planning cost model's F, t, r and o per role, fitted from the agent-cost rows of a runs directory — local
@@ -242,6 +243,12 @@ weekly as a `ci(deps-dev): …` PR into `dev`. The floor moves only with a `docs
 entry carrying a `claude-code-floor:` line, and `scripts/validate.mjs` check 31 fails when the floor,
 one of its restatements (the hooks module's `MIN_CLAUDE_CODE`, the README's requirement line,
 `docs/README.md`'s hooks-module row, doctor's `mod-inactive` message) or a workflow disagrees.
+The floor rises only when devcycle comes to depend on a Claude Code feature or fix newer than the
+floor. `claude plugin validate --strict` runs on both versions and is never relaxed: a release that
+adds a `--strict` warning turns its own bump PR red, and that PR changes the plugin to clear the
+warning instead of holding the pin back. When the only fix the current version accepts is one the
+floor rejects, devcycle now depends on the newer Claude Code, so the floor rises in the same PR, with
+its decisions entry.
 
 `.github/workflows/canary.yml` runs `claude plugin validate`, the hooks tests, a real install and the golden-path suite against the latest Claude Code once a day. On a suspected break it opens a bump PR into `dev` to that release, labelled `canary`, or comments on an open PR that already bumps to it, and it closes its own PR once a later release passes. It dispatches `validate.yml` on its branch, and the PR body links the canary run as the evidence. It is not a required check. A manual run on a branch never touches a PR, and the schedule runs only from `main`, so a change to it takes effect after the next release.
 

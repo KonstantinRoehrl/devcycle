@@ -112,6 +112,7 @@ jobs:
     timeout-minutes: 5
     outputs:
       matrix: ${{ steps.read.outputs.matrix }}
+      current: ${{ steps.read.outputs.current }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -123,7 +124,9 @@ jobs:
           node-version-file: ".nvmrc"
       - name: Read the floor and the current version from .github/claude-code/package.json
         id: read
-        run: echo "matrix=$(node scripts/claude-code-versions.mjs matrix)" >> "$GITHUB_OUTPUT"
+        run: |
+          echo "matrix=$(node scripts/claude-code-versions.mjs matrix)" >> "$GITHUB_OUTPUT"
+          echo "current=$(node scripts/claude-code-versions.mjs current)" >> "$GITHUB_OUTPUT"
   plugin-load:
     name: Plugin loads under Claude Code ${{ matrix.cli }}'s real validator and its hooks module passes its tests
     needs: versions
@@ -156,9 +159,10 @@ jobs:
           # Same ref as the `validate` job: workflow_call callers (prepare-release.yml) pass the
           # bumped sha in inputs.ref, so this validates THAT commit's manifest, not the run's
           # pre-bump github.sha. Every other trigger leaves inputs.ref empty and falls back to
-          # github.ref. Shallow checkout (default depth) is enough — this reads the manifest, not
-          # git history.
+          # github.ref. Two commits deep: on a pull request the tip is GitHub's merge commit, and the
+          # always-on cost report below measures its first parent, the PR's base, as HEAD^1.
           ref: ${{ inputs.ref || github.ref }}
+          fetch-depth: 2
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
@@ -182,6 +186,12 @@ jobs:
         env:
           CI: "true"
         run: claude plugin test . < /dev/null
+      # A report, never a gate: it warns when the PR grew the always-on token cost against its base
+      # and stays green. It runs on the current version's leg only, so a PR gets one warning, not
+      # one per leg. The summary goes to its own file so stdout stays free for the warning.
+      - name: Report the plugin's always-on token cost against the PR base (warning only)
+        if: ${{ !cancelled() && github.event_name == 'pull_request' && matrix.cli == needs.versions.outputs.current }}
+        run: node scripts/always-on-cost.mjs --diff HEAD^1 --summary "$GITHUB_STEP_SUMMARY"
   pr-title:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-24.04
