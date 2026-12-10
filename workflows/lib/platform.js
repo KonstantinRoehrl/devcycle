@@ -18,8 +18,12 @@
 "use strict";
 
 const { readFileSync, statSync } = require("node:fs");
-const { spawnSync } = require("node:child_process");
+const childProcess = require("node:child_process");
 const path = require("node:path");
+
+// Looked up at each call, so a test that replaces child_process.spawnSync after this module loaded
+// still intercepts the layer's own spawns.
+const spawnSync = (...args) => childProcess.spawnSync(...args);
 
 // A test that spawns one of these must put a fake first on PATH: a real, signed-in CLI would spend
 // the developer's quota and act on their account. The marker is how spawnSpec tells a fake's bin
