@@ -422,7 +422,7 @@ function runScanners(registry, stacks, ctx, { scanners, hotspots, blameCap, tool
 function fullKinds(sweepKinds, rows, registry, dependenciesInstalled) {
   const tools = new Map(registry.tools.map((t) => [t.id, t]));
   return sweepKinds.filter((kind) => {
-    const sources = rows.filter((r) => r.status !== "not-applicable" && r.kinds.includes(kind));
+    const sources = rows.filter((r) => r.status !== "not-applicable" && r.method !== "extra" && r.kinds.includes(kind));
     return sources.length > 0 && sources.every((r) =>
       r.status === "ran" && !(tools.get(r.source)?.needsDependencies && !dependenciesInstalled));
   });
@@ -468,9 +468,31 @@ function judgmentInputs({ repoRoot, storeRef, kinds, candidates, material, degra
 // and two clone families can start on one line.
 const candidateId = (c) => `${c.source}:${c.file}:${c.line ?? 0}:${c.symbol ?? ""}${c.clusterKey === undefined ? "" : `:${c.kind}:${c.clusterKey}`}`;
 
+// Candidates a caller supplies from another script's output are dead-code candidates: the one sweep whose findings another sweep's kinds depend on.
+const EXTRA_SWEEP = "dead-code";
+
+function tagExtraCandidates(extraCandidates, extraSource, registry) {
+  const kinds = Object.keys(registry.sweeps[EXTRA_SWEEP].kinds);
+  return extraCandidates.map((c, i) => {
+    if (!kinds.includes(c?.kind)) throw new Error(`extra candidate ${i}: kind must be one of ${kinds.join(", ")}`);
+    return { ...c, source: `extra:${extraSource}`, sweep: EXTRA_SWEEP };
+  });
+}
+
+function withIds(raw) {
+  const seen = new Set();
+  const candidates = [];
+  for (const c of raw) {
+    const cand = { line: null, symbol: null, noisy: false, cleared: null, ...c };
+    cand.id = candidateId(cand);
+    if (!seen.has(cand.id)) { seen.add(cand.id); candidates.push(cand); }
+  }
+  return candidates;
+}
+
 export function runSweep({ repoRoot, outDir, consent = { executing: false, coverage: false }, registry = loadRegistry(),
   runTool = defaultRunTool, files, churn, lines = new Map(), commits = [], now = Date.now(), onPath = onPathDefault, hotspots = null,
-  storeRef = null, scanners = SCANNERS, adapters = ADAPTERS, blameCap = BLAME_CAP_FILES }) {
+  storeRef = null, scanners = SCANNERS, adapters = ADAPTERS, blameCap = BLAME_CAP_FILES, extraCandidates = [], extraSource = "extra" }) {
   outDir = resolve(outDir);
   mkdirSync(outDir, { recursive: true });
   if (!files) {
@@ -516,17 +538,16 @@ export function runSweep({ repoRoot, outDir, consent = { executing: false, cover
     raw.push(...candidates);
     toolNotes.set(sel.tool.sweep, [...(toolNotes.get(sel.tool.sweep) ?? []), ...notes]);
   }
+  const extras = tagExtraCandidates(extraCandidates, extraSource, registry);
+  raw.push(...extras);
+  const toolCandidates = withIds(raw);
   const hotspotSet = pickHotspots({ list: hotspots, files, churn, cap: registry.config.hotspotCap });
-  const scanned = runScanners(registry, stacks, { repoRoot, files, read, now, config }, { scanners, hotspots: hotspotSet, blameCap, toolRows: rows });
+  const scanned = runScanners(registry, stacks, { repoRoot, files, read, now, config, toolCandidates }, { scanners, hotspots: hotspotSet, blameCap, toolRows: rows });
   rows.push(...scanned.rows);
-  raw.push(...scanned.candidates);
-  const seen = new Set();
-  const candidates = [];
-  for (const c of raw) {
-    const cand = { line: null, symbol: null, noisy: false, cleared: null, ...c };
-    cand.id = candidateId(cand);
-    if (!seen.has(cand.id)) { seen.add(cand.id); candidates.push(cand); }
-  }
+  if (extras.length)
+    rows.push({ source: `extra:${extraSource}`, sweep: EXTRA_SWEEP, kinds: [...new Set(extras.map((c) => c.kind))], class: "static", status: "ran",
+      method: "extra", downloaded: false, version: null, note: `${extras.length} candidates from ${extraSource}` });
+  const candidates = withIds([...toolCandidates, ...scanned.candidates]);
   const kinds = kindIndex(registry);
   const clusters = clusterCandidates(candidates, churn, commits).map((cl) => ({ ...cl, route: kinds.get(cl.kind)?.route ?? "verification" }));
   const judgment = judgmentInputs({ repoRoot, storeRef, kinds, candidates, material: scanned.material, degraded });
@@ -540,6 +561,9 @@ export function runSweep({ repoRoot, outDir, consent = { executing: false, cover
       fullKinds: judgment.storeReadable ? complete : complete.filter((k) => kinds.get(k).route !== "judgment") };
   }
   const union = (field) => Object.values(sweeps).flatMap((s) => s[field]);
+  const completeKinds = new Set(union("fullKinds"));
+  for (const s of Object.values(sweeps))
+    s.fullKinds = s.fullKinds.filter((k) => (kinds.get(k).dependsOnKinds ?? []).every((d) => completeKinds.has(d)));
   const coverage = { stacks, dependenciesInstalled, consent, config, hotspots: hotspotSet, degraded, rows, sweeps,
     sweepKinds: union("sweepKinds"), sourcedKinds: union("sourcedKinds"), fullKinds: union("fullKinds") };
   const churned = Object.fromEntries([...churn].filter(([, n]) => n > 0).sort(([a], [b]) => (a < b ? -1 : 1)));
@@ -787,6 +811,15 @@ export function finalizeSweep({ outDir, verdicts, judgments = null, depth = "sta
     const fixCommits = byHistory && kind.history && o.outcome !== "cleared" ? byHistory.get(anchorOf.get(c.id))?.fixCommits ?? 0 : 0;
     outcomes.set(c.id, { ...(fixCommits > 0 ? raisedByFixCommits(o, kind, fixCommits) : o), uncovered: lcovFiles !== null && isUncovered(lcovFiles, c) });
   }
+  // A candidate whose subject was cleared goes with it, whatever its own verdict said.
+  for (const c of candidates) {
+    const linked = (c.links ?? []).map((id) => outcomes.get(id));
+    if (linked.length && linked.every((o) => o?.outcome === "cleared"))
+      outcomes.set(c.id, { ...outcomes.get(c.id), outcome: "cleared", note: `subject cleared: ${linked[0].note}` });
+  }
+  const goesWith = new Map();
+  for (const c of candidates.filter((x) => outcomes.get(x.id).outcome !== "cleared"))
+    for (const id of c.links ?? []) goesWith.set(id, [...(goesWith.get(id) ?? []), c.symbol === null ? c.file : `${c.file}#${c.symbol}`]);
   coverage.rows = [...coverage.rows.filter((r) => r.source !== "coverage-run"), lcovRow(lcovFiles, coverage.consent)];
 
   const counts = { sweeps: {} }, sections = {}, trending = {}, ratchet = {};
@@ -813,11 +846,15 @@ export function finalizeSweep({ outDir, verdicts, judgments = null, depth = "sta
       const title = `${live.length} ${cl.kind} ${live.length === 1 ? "item" : "items"} in ${cl.anchor}`;
       own.push({ culpritKind: cl.kind, canonicalLocation: cl.anchor, title, severity, confidence,
         affectedFiles: [...new Set(live.map((c) => c.file))].sort() });
-      blocks.push(`### ${title}\n\n${severity}, ${confidence}; blast radius ${cl.blastRadius}\n\n` + live.map((c) => {
+      const tests = [...new Set(cl.candidates.flatMap((id) => goesWith.get(id) ?? []))].sort();
+      blocks.push(`### ${title}\n\n${severity}, ${confidence}; blast radius ${cl.blastRadius}\n\n` + live.map((c, i) => {
         const o = outcomes.get(c.id);
         const where = `\`${c.file}${c.line === null ? "" : `:${c.line}`}\`${c.symbol === null ? "" : ` \`${c.symbol}\``}`;
+        const dead = [...new Set((c.links ?? []).filter((id) => outcomes.get(id)?.outcome !== "cleared").map((id) => anchorOf.get(id)).filter(Boolean))];
         return [`- ${where}: ${o.outcome}${o.note ? ` (${o.note})` : ""}${o.uncovered ? ", uncovered" : ""}`,
-          ...(c.evidence ?? []).map((line) => `  - ${line}`)].join("\n");
+          ...(c.evidence ?? []).map((line) => `  - ${line}`),
+          ...dead.map((anchor) => `  - subject reported dead: \`${anchor}\``),
+          ...(i === 0 && tests.length ? [`  - tests that go with it: ${tests.join(", ")}`] : [])].join("\n");
       }).join("\n"));
     }
     entries.push(...own);
@@ -856,7 +893,7 @@ export function finalizeSweep({ outDir, verdicts, judgments = null, depth = "sta
   return { entries, counts, sections, trending, ratchet };
 }
 
-const USAGE = "usage: hygiene-sweep.mjs run --out <dir> [--repo <root>] [--consent-executing] [--consent-coverage] [--hotspots <file>] [--ref <ref>]\n" +
+const USAGE = "usage: hygiene-sweep.mjs run --out <dir> [--repo <root>] [--consent-executing] [--consent-coverage] [--hotspots <file>] [--extra-candidates <file>] [--ref <ref>]\n" +
   "       hygiene-sweep.mjs finalize --dir <dir> --verdicts <file> [--judgments <file>] [--depth lean|standard|thorough] [--lcov <file>] [--history <file>] [--run <runId>] [--repo <root>]";
 
 function mainFinalize(rest) {
@@ -893,7 +930,7 @@ function main(argv) {
   const [sub, ...rest] = argv;
   if (sub === "finalize") return mainFinalize(rest);
   if (sub !== "run") throw new Error(USAGE);
-  const { flags } = parseFlags(rest, { "--out": "value", "--repo": "value", "--consent-executing": "none", "--consent-coverage": "none", "--hotspots": "value", "--ref": "value" },
+  const { flags } = parseFlags(rest, { "--out": "value", "--repo": "value", "--consent-executing": "none", "--consent-coverage": "none", "--hotspots": "value", "--extra-candidates": "value", "--ref": "value" },
     { requireValues: "nonEmpty" });
   if (!flags["--out"]) throw new Error(`--out is required; ${USAGE}`);
   const repoRoot = resolve(flags["--repo"] ?? process.cwd());
@@ -903,7 +940,15 @@ function main(argv) {
     try { hotspots = readFileSync(flags["--hotspots"], "utf8").split("\n").map((l) => l.trim()).filter(Boolean); }
     catch (err) { throw new Error(`cannot read ${flags["--hotspots"]}: ${err.message}`); }
   }
-  const { candidates, clusters, coverage } = runSweep({ repoRoot, outDir: flags["--out"], consent, hotspots, storeRef: flags["--ref"] ?? null });
+  let extraCandidates = [];
+  const extraFile = flags["--extra-candidates"];
+  if (extraFile) {
+    try { extraCandidates = JSON.parse(readFileSync(extraFile, "utf8")); }
+    catch (err) { throw new Error(`--extra-candidates ${extraFile}: ${err.message}`); }
+    if (!Array.isArray(extraCandidates)) throw new Error(`--extra-candidates ${extraFile}: must hold a JSON array of candidates`);
+  }
+  const { candidates, clusters, coverage } = runSweep({ repoRoot, outDir: flags["--out"], consent, hotspots, storeRef: flags["--ref"] ?? null,
+    extraCandidates, extraSource: extraFile ? basename(extraFile) : undefined });
   const count = (s) => coverage.rows.filter((r) => r.status === s).length;
   process.stdout.write(JSON.stringify({ out: resolve(flags["--out"]), candidates: candidates.length, clusters: clusters.length,
     ran: count("ran"), partial: count("partial"), failed: count("failed"), unavailable: count("unavailable"), needsConsent: count("needs-consent"),

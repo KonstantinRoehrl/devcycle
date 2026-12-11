@@ -122,3 +122,17 @@ test("run --ref reads the findings store as committed at the ref, and a ref that
   assert.match(coverage.degraded.join("\n"), /findings store unreadable \(.*no-such-ref/);
   assert.ok(!coverage.fullKinds.includes("semantic-duplicate"));
 });
+
+test("run --extra-candidates refuses an unreadable or non-array file", () => {
+  const repo = gitRepo(FILES, []);
+  const dir = makeTempDir("hyg-cli-extra-");
+  const bad = join(dir, "bad.json");
+  writeFileSync(bad, "{}");
+  const runWith = (file) => spawnSync("node", [SCRIPT, "run", "--out", join(dir, "sweep"), "--repo", repo, "--extra-candidates", file], { encoding: "utf8" });
+  const notArray = runWith(bad);
+  assert.equal(notArray.status, 1);
+  assert.match(notArray.stderr, /hygiene-sweep: --extra-candidates .*bad\.json: /);
+  const missing = runWith(join(dir, "missing.json"));
+  assert.equal(missing.status, 1);
+  assert.match(missing.stderr, /hygiene-sweep: --extra-candidates .*missing\.json: /);
+});
