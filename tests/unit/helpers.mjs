@@ -95,6 +95,11 @@ export function makeFakeBin(name, body) {
   return dir;
 }
 
+// Reads the prompt as the real CLI does: the whole of stdin when any arrived (a Windows .cmd shim gets
+// it there, #562), otherwise the last argument. A makeFakeBin body interpolates it as ${FAKE_CLAUDE_PROMPT}.
+export const FAKE_CLAUDE_PROMPT =
+  'const prompt = (() => { let piped = ""; try { piped = require("node:fs").readFileSync(0, "utf8"); } catch { /* no readable stdin: the prompt is on argv */ } return piped || process.argv[process.argv.length - 1]; })();';
+
 // Writes `text` to `dir/relPath`, creating parent directories as needed.
 export function writeInto(dir, relPath, text) {
   const p = join(dir, relPath);
