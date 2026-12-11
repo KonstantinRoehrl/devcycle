@@ -1,0 +1,34 @@
+{
+    "tests_by_mangled_function_name": {
+        "calc.x_add": [
+            "tests/test_calc.py::test_adds"
+        ],
+        "calc.x_is_adult": [
+            "tests/test_calc.py::test_checks_age"
+        ]
+    },
+    "duration_by_test": {
+        "tests/test_calc.py::test_adds": 6.129100074758753e-05,
+        "tests/test_calc.py::test_checks_age": 4.199999966658652e-05
+    },
+    "stats_time": 0.25438099999999997,
+    "function_hashes": {
+        "calc.x_add": "69377952c761",
+        "calc.x_is_adult": "dd6ff989fd38"
+    },
+    "function_dependencies": {},
+    "config_fingerprint": {
+        "test_execution": "2e38e77b22c3",
+        "test_selection": "2e38e77b22c3",
+        "timeout": "d3052321fdc3",
+        "type_check": "2e38e77b22c3",
+        "mutant_generation": "2e38e77b22c3"
+    },
+    "watched_file_hashes": {
+        "pyproject.toml": "1c6e4d045672"
+    },
+    "git_commit": null,
+    "test_file_hashes": {
+        "tests/test_calc.py": "85cc96212fb1"
+    }
+}

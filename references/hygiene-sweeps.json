@@ -461,6 +461,19 @@
       "adapter": "radon", "version": "6.0.1", "fallbackFor": "lizard", "okExit": [0],
       "command": { "path": "radon", "fetch": ["uvx", "radon@6.0.1"], "versionArgs": ["--version"] },
       "modes": { "static": { "invocations": [ { "id": "main", "args": ["cc", "-j", "."] } ] } }
+    },
+    {
+      "id": "stryker", "sweep": "test-hygiene", "stacks": ["js-ts"], "kinds": ["mutation-blind-test"],
+      "adapter": "stryker", "version": "10.1.1",
+      "when": { "packageDependency": ["vitest", "jest", "mocha"] },
+      "command": { "local": "node_modules/.bin/stryker" },
+      "modes": { "mutation": { "invocations": [ { "id": "default", "args": ["run", "{scratch}/stryker.config.json"] } ] } }
+    },
+    {
+      "id": "mutmut", "sweep": "test-hygiene", "stacks": ["python"], "kinds": ["mutation-blind-test"],
+      "adapter": "mutmut", "version": "3.10.0",
+      "command": { "path": "mutmut", "versionArgs": ["--version"] },
+      "modes": { "mutation": { "invocations": [ { "id": "default", "args": ["run"] } ] } }
     }
   ]
 }
