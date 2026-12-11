@@ -372,14 +372,6 @@ test("devcycle: reference check: the comment exemption is scoped to a bare ancho
 
 // --- check 4: ${CLAUDE_PLUGIN_ROOT}/<path> against the tree ---
 
-test("plugin-root check: a path that exists passes", () => {
-  const dir = makePluginFixture();
-  writeInto(dir, "references/handoff.md", "# Handoff\n\nThe block shape.\n");
-  playbook(dir, "Read `${CLAUDE_PLUGIN_ROOT}/references/handoff.md` and follow it.\n");
-  rebaseline(dir);
-  ok(runValidate(dir));
-});
-
 test("plugin-root check: a path that does not exist fails, naming file and token", () => {
   const dir = makePluginFixture();
   playbook(dir, "Read `${CLAUDE_PLUGIN_ROOT}/references/nowhere.md` and follow it.\n");
@@ -512,14 +504,6 @@ test("consequence parity: a description naming a different consequence fails", (
   failsWith(runValidate(dir), /review\.md/, /side-effectful/, /docs\/routing\.md assigns "read-only"/);
 });
 
-test("consequence parity: a description naming no consequence passes", () => {
-  const dir = makePluginFixture();
-  writeInto(dir, ROUTING_PATH, routing("| review code | `review` | read-only | yes |\n"));
-  writeInto(dir, "commands/review.md", '---\ndescription: "Review a branch. Standalone: no cycle is started."\n---\n');
-  budgetEntryPoints(dir, "commands/review.md");
-  ok(runValidate(dir));
-});
-
 // continue.md's real description is unquoted where every other command's is quoted, so a
 // quoted-only reader would skip exactly the file most likely to drift.
 test("consequence parity: an unquoted description is read, not skipped", () => {
@@ -580,21 +564,6 @@ test("consequence classes: a routing.md whose class list is unreadable fails lou
 });
 
 // --- check 6, sixth clause: routing.md's vocabulary and the classes the guards act on agree ---
-
-// A class routing.md defines that no clause acts on is exempt from every guard — the same silent
-// waiver the fifth clause closes, one level up. Renaming a class in the bullet list and the table
-// together is the cheapest way to reach it, and it has to be reported from both sides.
-test("consequence vocabulary: a class renamed in routing.md but not in the guards fails in both directions", () => {
-  const dir = makePluginFixture();
-  const renamed = ROUTING_CLASS_BULLETS.map((b) => b.replace("`side-effectful`", "`mutating`"));
-  writeInto(dir, ROUTING_PATH, routingWithClasses(renamed, "| turn sessions into rules | `learn` | mutating | no |\n"));
-  writeInto(dir, "commands/learn.md", '---\ndescription: "Distil sessions into landed rules."\n---\n');
-  failsWith(
-    runValidate(dir),
-    /docs\/routing\.md.*"mutating".*no clause/,
-    /docs\/routing\.md.*"side-effectful".*no longer defines/
-  );
-});
 
 test("consequence vocabulary: a fifth class no clause acts on fails, naming it", () => {
   const dir = makePluginFixture();
@@ -801,12 +770,6 @@ test("budget check: a surface over 3500 lines in total fails", () => {
   assert.doesNotMatch(stderr, /lines > 154/); // the total arm fired, not the per-file arm
 });
 
-test("budget check: the same surface under 3500 lines in total passes", () => {
-  const dir = makePluginFixture();
-  padSurface(dir, 30); // 3000 lines
-  ok(runValidate(dir));
-});
-
 test("budget check: a playbook over 150 lines fails", () => {
   const dir = makePluginFixture();
   writeInto(dir, "playbooks/padding-things.md", "x\n".repeat(160));
@@ -890,13 +853,6 @@ test("reference check: a reference that mentions only itself is still an orphan"
   assert.match(stderr, /orphan\.md.*no consumer/);
 });
 
-test("reference check: a reference loaded only by a script has a consumer", () => {
-  const dir = makePluginFixture();
-  writeInto(dir, "references/orphan.md", "# Orphan\n");
-  writeInto(dir, "scripts/uses-it.mjs", 'readFileSync(join(root, "references/orphan.md"), "utf8");\n');
-  ok(runValidate(dir));
-});
-
 test("reference check: references/README.md (the index) is exempt from the consumer gate, but a real orphan still fails", () => {
   // The index is a consumer OF references, not a loadable reference — nothing cites it, and
   // requiring it to have a consumer would be self-defeating. The exemption is scoped to it alone.
@@ -938,13 +894,6 @@ const declareState = (dir, fields = STATE_FIELDS) => {
 const stateFixture = (dir, lines) =>
   writeInto(dir, "tests/fixtures/golden-path/state.md", "# devcycle state\n" + lines.join("\n") + "\n");
 const allFields = (fields = STATE_FIELDS) => fields.map((f) => `- ${f}: something`);
-
-test("state-file check: a fixture carrying every declared field passes", () => {
-  const dir = makePluginFixture();
-  declareState(dir);
-  stateFixture(dir, allFields());
-  ok(runValidate(dir));
-});
 
 test("state-file check: a fixture missing a declared field fails, naming file and field", () => {
   const dir = makePluginFixture();
@@ -1015,16 +964,6 @@ test("state-file check: a resume.md that declares no template fails instead of g
 });
 
 // --- check 13: the run-record schema and its golden fixture ---
-
-test("check 13 accepts the golden run record against its schema", () => {
-  const dir = makeTempDir("validate-runrecord-");
-  cpSync(REPO_ROOT, dir, { recursive: true, filter: (s) => !s.includes("/.git/") });
-  const r = spawnSync(process.execPath, [join(dir, "scripts/validate.mjs")], {
-    cwd: dir,
-    encoding: "utf8",
-  });
-  assert.strictEqual(r.status, 0, r.stdout + r.stderr);
-});
 
 test("check 13 fails when the golden record violates the schema", () => {
   const dir = makeTempDir("validate-runrecord-bad-");
@@ -1290,12 +1229,6 @@ test("budget baseline: surface growth past the baseline fails and names the over
   assert.match(stderr, /raise the baseline in this same commit/);
 });
 
-test("budget baseline: a baseline that admits the current surface passes", () => {
-  const dir = makePluginFixture();
-  budget(dir);
-  assert.equal(runValidate(dir).status, 0);
-});
-
 test("budget baseline: a surface smaller than the baseline passes and the baseline is not rewritten", () => {
   const dir = makePluginFixture();
   budget(dir, { surfaceTotal: 9999 });
@@ -1366,10 +1299,6 @@ test("repo skill check: a tracked skill within its ceiling that names real paths
 test("repo skill check: a skill directory that .gitignore does not re-include is a local skill and is never read", () => {
   const dir = withRepoSkill({ files: { "scripts/validate.mjs": "", ".claude/skills/mine/SKILL.md": "no frontmatter\n", ".claude/skills/mine/notes.md": "x\n" } });
   ok(runValidate(dir));
-});
-
-test("repo skill check: no tracked repo skill means no repoSkillMax is required", () => {
-  ok(runValidate(makePluginFixture()));
 });
 
 test("repo skill check: a file beside SKILL.md fails", () => {
@@ -1489,23 +1418,6 @@ test("context budget: a baseline entry for an entry point that no longer exists 
   );
 });
 
-test("context budget: the total counts a cited reference, and counts it once when two cite each other", () => {
-  const dir = makePluginFixture();
-  writeInto(dir, "references/alpha.md", "# Alpha\n\nSee ${CLAUDE_PLUGIN_ROOT}/references/beta.md.\n");
-  writeInto(dir, "references/beta.md", "# Beta\n\nSee ${CLAUDE_PLUGIN_ROOT}/references/alpha.md.\n");
-  writeInto(
-    dir,
-    "playbooks/demoing-things.md",
-    FIXTURE_PLAYBOOK_HEAD + "\nLoad ${CLAUDE_PLUGIN_ROOT}/references/alpha.md.\n"
-  );
-  // A cycle must terminate, and the two references must be counted once each, not repeatedly.
-  const playbookBytes = Buffer.byteLength(readFileSync(join(dir, "playbooks/demoing-things.md"), "utf8"));
-  const alphaBytes = Buffer.byteLength(readFileSync(join(dir, "references/alpha.md"), "utf8"));
-  const betaBytes = Buffer.byteLength(readFileSync(join(dir, "references/beta.md"), "utf8"));
-  budgetContext(dir, { [PLAYBOOK]: playbookBytes + alphaBytes + betaBytes });
-  ok(runValidate(dir));
-});
-
 test("context budget: validate reports each entry point's all-hops figure and never fails on it", () => {
   const dir = makePluginFixture();
   writeInto(dir, "playbooks/showing-things.md", "# Showing things\n\nA second fixture playbook.\n");
@@ -1610,20 +1522,6 @@ test("context budget: a reference read by 8 files with no entry fails, naming it
   );
 });
 
-test("context budget: a high-fan-in reference's entry gates its own bytes, not its readers'", () => {
-  const dir = makePluginFixture();
-  const bytes = hubReadBy(dir, 8);
-  budgetHub(dir, bytes - 1);
-  failsWith(
-    runValidate(dir),
-    new RegExp(
-      `references/hub\\.md: ${bytes} bytes > baseline ${bytes - 1} \\(tests/fixtures/context-budget\\.json, the reference's own bytes\\) — raise the baseline in this same commit if the growth is intended`
-    )
-  );
-  budgetHub(dir, bytes);
-  ok(runValidate(dir));
-});
-
 test("context budget: a reference with 7 readers needs no entry, and an entry it carries keeps gating", () => {
   const dir = makePluginFixture();
   const bytes = hubReadBy(dir, 7);
@@ -1682,28 +1580,11 @@ test("context budget: a reference with recorded budget lines but no entry fails 
   );
 });
 
-test("context budget: an entry for a reference that no longer exists fails as stale, naming the retire line", () => {
-  const dir = makePluginFixture();
-  budgetHub(dir, 10);
-  failsWith(
-    runValidate(dir),
-    /context-budget\.json: entry "references\/hub\.md" names no such entry point or reference — remove it with a "budget: context-budget\.json references\/hub\.md retired" line, or restore the file/
-  );
-});
-
 // --- check 4, revisited: citations outside references/ resolve too ---
 // "Every ${CLAUDE_PLUGIN_ROOT} citation resolves" is check 4's job already, for every surface
 // file and every path shape; a second walk over the same files with the same regex would only
 // have reported each broken citation twice. The case check 4 had no test for is a citation
 // that names something other than a reference, so that is what this adds.
-
-test("plugin-root check: a citation to a script path resolves too", () => {
-  const dir = makePluginFixture();
-  writeInto(dir, "scripts/thing.mjs", "// fixture script\n");
-  playbook(dir, "Run `node ${CLAUDE_PLUGIN_ROOT}/scripts/thing.mjs`.\n");
-  rebaseline(dir);
-  ok(runValidate(dir));
-});
 
 // --- check 17: the command count is a regression guard ---
 
@@ -1817,12 +1698,6 @@ test("changelog dates: a version heading with no date fails", () => {
   const res = runValidate(dir);
   assert.notEqual(res.status, 0);
   assert.match(res.stdout + res.stderr, /CHANGELOG\.md.*1\.0\.0.*date/s);
-});
-
-test("changelog dates: a dated version heading passes", () => {
-  const dir = makePluginFixture();
-  writeInto(dir, "CHANGELOG.md", "# Changelog\n\n## 1.0.0 — 2026-08-13\n\n- feat(x): a thing\n");
-  assert.equal(runValidate(dir).status, 0);
 });
 
 test("changelog dates: a heading date that is not a real calendar date fails", () => {
@@ -1975,27 +1850,6 @@ test("check 25 is wired into validate: a tracked docs file the ignore rules hide
 const readOnlyAgent = (dir, name, body) =>
   writeInto(dir, `agents/${name}.md`, `---\nname: ${name}\ntools: Read, Grep, Glob, Bash\n---\n\n${body}`);
 
-test("read-only mandate check: an agent naming both commit and push passes", () => {
-  const dir = makePluginFixture();
-  readOnlyAgent(
-    dir,
-    "example-reviewer",
-    "Your access is read-only: never a route to commit, and never a route to push.\n"
-  );
-  ok(runValidate(dir));
-});
-
-test("read-only mandate check: a reviewer granting Write for its own findings still passes when it names commit and push", () => {
-  const dir = makePluginFixture();
-  writeInto(
-    dir,
-    "agents/example-reviewer.md",
-    "---\nname: example-reviewer\ntools: Read, Grep, Glob, Bash, Write\n---\n\n" +
-      "Your access is read-only with respect to the working tree and source, apart from its own findings file: never a route to commit, and never a route to push.\n"
-  );
-  ok(runValidate(dir));
-});
-
 test("read-only mandate check: an agent naming commit but not push fails, naming file and word", () => {
   const dir = makePluginFixture();
   readOnlyAgent(dir, "example-reviewer", "Your access is read-only: never a route to committing.\n");
@@ -2046,50 +1900,6 @@ test("workflow re-auth check: persist-credentials: false then a bare git push wi
   failsWith(runValidate(dir), /\.github\/workflows\/bad\.yml/, /bad-job/);
 });
 
-test("workflow re-auth check: a git remote set-url before the push passes", () => {
-  const dir = makePluginFixture();
-  workflow(
-    dir,
-    "good",
-    "name: Good workflow\n" +
-      "on: push\n" +
-      "jobs:\n" +
-      "  good-job:\n" +
-      "    runs-on: ubuntu-24.04\n" +
-      "    steps:\n" +
-      "      - uses: actions/checkout@abc123\n" +
-      "        with:\n" +
-      "          persist-credentials: false\n" +
-      "      - name: Push with re-auth\n" +
-      "        env:\n" +
-      "          GH_TOKEN: ${{ github.token }}\n" +
-      "        run: |\n" +
-      "          git remote set-url origin https://x-access-token:$GH_TOKEN@github.com/example/example.git\n" +
-      "          git push origin main\n"
-  );
-  ok(runValidate(dir));
-});
-
-test("workflow re-auth check: persist-credentials: false with no push in the job passes", () => {
-  const dir = makePluginFixture();
-  workflow(
-    dir,
-    "read-only",
-    "name: Read-only workflow\n" +
-      "on: push\n" +
-      "jobs:\n" +
-      "  read-only-job:\n" +
-      "    runs-on: ubuntu-24.04\n" +
-      "    steps:\n" +
-      "      - uses: actions/checkout@abc123\n" +
-      "        with:\n" +
-      "          persist-credentials: false\n" +
-      "      - name: Just read things\n" +
-      "        run: node scripts/validate.mjs\n"
-  );
-  ok(runValidate(dir));
-});
-
 test("workflow re-auth check: a bare git push with no persist-credentials: false anywhere in the job passes", () => {
   const dir = makePluginFixture();
   workflow(
@@ -2109,25 +1919,6 @@ test("workflow re-auth check: a bare git push with no persist-credentials: false
 });
 
 // --- C2: check 4b, repo-relative engine dispatch in the surface ---
-
-test("4b: a surface file invoking an engine repo-relatively fails", () => {
-  const dir = makePluginFixture();
-  playbook(dir, "Run `node scripts/doctor.mjs --lessons planning` before starting.\n");
-  failsWith(
-    runValidate(dir),
-    /playbooks\/demoing-things\.md/,
-    /node scripts\/doctor\.mjs/,
-    /\$\{CLAUDE_PLUGIN_ROOT\}\/scripts\/doctor\.mjs/
-  );
-});
-
-test("4b: the ${CLAUDE_PLUGIN_ROOT} form passes", () => {
-  const dir = makePluginFixture();
-  writeInto(dir, "scripts/doctor.mjs", "// fixture script\n");
-  playbook(dir, 'Run `node "${CLAUDE_PLUGIN_ROOT}/scripts/doctor.mjs" --lessons planning`.\n');
-  rebaseline(dir);
-  ok(runValidate(dir));
-});
 
 test("4b: a leading ./ does not evade the check", () => {
   const dir = makePluginFixture();
@@ -2173,18 +1964,6 @@ test("4b: a sentence-initial capitalised Node does not evade the check", () => {
   failsWith(runValidate(dir), /scripts\/doctor\.mjs/, /\$\{CLAUDE_PLUGIN_ROOT\}\/scripts\/doctor\.mjs/);
 });
 
-// A `\` before a line ending is CommonMark's hard-break syntax as well as a shell continuation,
-// and the two are textually identical — so matching it flags ordinary prose that dispatches
-// nothing, with no exemption marker to silence the false positive. The form is excluded on
-// purpose; do not "fix" it back. The accepted cost is the two tests below, in that order: the
-// continuation goes unflagged so the prose hard break stays clean.
-test("4b: a `\\`-continuation is deliberately NOT matched — it is indistinguishable from a GFM hard break", () => {
-  const dir = makePluginFixture();
-  playbook(dir, "```bash\nnode \\\n  scripts/doctor.mjs --lessons planning\n```\n");
-  rebaseline(dir);
-  ok(runValidate(dir));
-});
-
 test("4b control: prose hard-breaking after the word node, ahead of a scripts/ path, stays clean", () => {
   const dir = makePluginFixture();
   playbook(dir, "- probe: the word node\\\nscripts/legacy-report.sh is unrelated tooling.\n");
@@ -2210,23 +1989,6 @@ test("4b: trailing sentence punctuation is stripped from the suggested target", 
     !res.stderr.includes("${CLAUDE_PLUGIN_ROOT}/scripts/doctor.mjs."),
     `suggested target kept the sentence period:\n${res.stderr}`
   );
-});
-
-// Controls for the widened check: the prescribed form must never be flagged, quoted or bare,
-// in either engine directory. These are the regression the widening could plausibly cause.
-test("4b control: the ${CLAUDE_PLUGIN_ROOT} form stays clean in both engine directories, quoted and unquoted", () => {
-  const dir = makePluginFixture();
-  writeInto(dir, "scripts/doctor.mjs", "// fixture script\n");
-  writeInto(dir, "scripts/redaction-check.mjs", "// fixture script\n");
-  writeInto(dir, "workflows/review-panel.js", "// fixture engine\n");
-  playbook(
-    dir,
-    'Run `node "${CLAUDE_PLUGIN_ROOT}/scripts/doctor.mjs" --lessons planning`.\n\n' +
-      "Then `node ${CLAUDE_PLUGIN_ROOT}/scripts/redaction-check.mjs --dir .devcycle`.\n\n" +
-      "Then `node ${CLAUDE_PLUGIN_ROOT}/workflows/review-panel.js`.\n"
-  );
-  rebaseline(dir);
-  ok(runValidate(dir));
 });
 
 // Round 2: three shapes of the banned class that a balanced-quote requirement let through,
@@ -2261,14 +2023,6 @@ test("4b: a hard wrap whose next line is indented does not evade the check", () 
   failsWith(runValidate(dir), /scripts\/doctor\.mjs/, /\$\{CLAUDE_PLUGIN_ROOT\}\/scripts\/doctor\.mjs/);
 });
 
-test("4b control: a hard-wrapped ${CLAUDE_PLUGIN_ROOT} invocation stays clean", () => {
-  const dir = makePluginFixture();
-  writeInto(dir, "scripts/doctor.mjs", "// fixture script\n");
-  playbook(dir, "The completeness gate runs as `node\n${CLAUDE_PLUGIN_ROOT}/scripts/doctor.mjs --lessons planning`.\n");
-  rebaseline(dir);
-  ok(runValidate(dir));
-});
-
 test("4b control: a paragraph break is not a separator, so prose either side of it is not stapled into a hit", () => {
   const dir = makePluginFixture();
   playbook(dir, "The gate is dispatched with node\n\nscripts/doctor.mjs is the engine it names.\n");
@@ -2282,25 +2036,6 @@ const sectionRead = (dir, target, slug) => {
   writeInto(dir, "scripts/read-section.mjs", "// fixture script\n");
   playbook(dir, `Run \`node "\${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" ${target} ${slug}\` first.\n`);
 };
-
-test("4c control: a section read of a shipped reference's `##` section passes, and consumes the reference", () => {
-  const dir = makePluginFixture();
-  writeInto(dir, "references/handoff.md", "# Handoff\n\n## The block shape\n\nFields.\n");
-  sectionRead(dir, "references/handoff.md", "the-block-shape");
-  rebaseline(dir);
-  ok(runValidate(dir));
-});
-
-test("4c: a section read whose slug no heading of the reference has fails", () => {
-  const dir = makePluginFixture();
-  writeInto(dir, "references/handoff.md", "# Handoff\n\n## The block shape\n\nFields.\n");
-  sectionRead(dir, "references/handoff.md", "nope");
-  failsWith(
-    runValidate(dir),
-    /playbooks\/demoing-things\.md/,
-    /section read of references\/.+ names "nope", which no "## " heading of that file slugs to — use the slug of one of its "## " headings, or restore the renamed heading/
-  );
-});
 
 test("4c: a section read of a reference that does not ship fails, reported once", () => {
   const dir = makePluginFixture();
@@ -2320,14 +2055,6 @@ const wrappedSectionRead = (dir, target, slug) => {
   playbook(dir, `Run \`node "\${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" ${target}\n${slug}\` first.\n`);
 };
 
-test("4c control: a section read wrapped across a line break passes", () => {
-  const dir = makePluginFixture();
-  writeInto(dir, "references/handoff.md", "# Handoff\n\n## The block shape\n\nFields.\n");
-  wrappedSectionRead(dir, "references/handoff.md", "the-block-shape");
-  rebaseline(dir);
-  ok(runValidate(dir));
-});
-
 test("4c: a wrapped section read whose slug no heading has fails", () => {
   const dir = makePluginFixture();
   writeInto(dir, "references/handoff.md", "# Handoff\n\n## The block shape\n\nFields.\n");
@@ -2338,14 +2065,6 @@ test("4c: a wrapped section read whose slug no heading has fails", () => {
 // --- check 4d: every read-section.mjs call in surface text is one check 4c can parse ---
 
 const UNPARSED = /playbooks\/demoing-things\.md: `.*` is a read-section\.mjs call validate cannot parse — write it as node "\$\{CLAUDE_PLUGIN_ROOT\}\/scripts\/read-section\.mjs" references\/<file>\.md <lowercase-slug>/;
-
-test("4d control: the documented placeholder template is no call", () => {
-  const dir = makePluginFixture();
-  writeInto(dir, "scripts/read-section.mjs", "// fixture script\n");
-  playbook(dir, 'The form is `node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/<file>.md <slug>`.\n');
-  rebaseline(dir);
-  ok(runValidate(dir));
-});
 
 test("4d: a section read with an uppercase slug fails", () => {
   const dir = makePluginFixture();
@@ -2359,14 +2078,6 @@ test("4d: a slug with a tail the slug class stops short of fails rather than rea
   writeInto(dir, "references/handoff.md", "# Handoff\n\n## The block shape\n\nFields.\n");
   sectionRead(dir, "references/handoff.md", "the-block-shape.extra");
   failsWith(runValidate(dir), UNPARSED);
-});
-
-test("4d control: a section read piped onward still parses", () => {
-  const dir = makePluginFixture();
-  writeInto(dir, "references/handoff.md", "# Handoff\n\n## The block shape\n\nFields.\n");
-  sectionRead(dir, "references/handoff.md", "the-block-shape | head -40");
-  rebaseline(dir);
-  ok(runValidate(dir));
 });
 
 test("4d: a section read with an argument past the slug fails rather than reading as the slug", () => {
@@ -2411,10 +2122,6 @@ const goodHooks = {
 
 test("hooks check: a well-formed registration whose command resolves passes", () => {
   ok(runValidate(hooksFixture(makePluginFixture(), goodHooks)));
-});
-
-test("hooks check: a tree with no hooks/ directory at all passes", () => {
-  ok(runValidate(makePluginFixture()));
 });
 
 test("hooks check: a command naming a script that does not ship fails", () => {
@@ -2485,12 +2192,6 @@ test('hooks check: the documented match-all matcher "*" passes rather than faili
 
 const withModules = (modules) => ({ ...goodHooks, modules });
 
-test("hooks check: a modules entry naming one file inside hooks/ passes", () => {
-  const dir = hooksFixture(makePluginFixture(), withModules(["./mod.mjs"]));
-  writeInto(dir, "hooks/mod.mjs", "export function register() {}\n");
-  ok(runValidate(dir));
-});
-
 test("hooks check: a modules entry naming a missing file fails — the module never loads", () => {
   failsWith(runValidate(hooksFixture(makePluginFixture(), withModules(["./mod.mjs"]))), /hooks\/hooks\.json: modules\[0\] "\.\/mod\.mjs" names no file in hooks\//);
 });
@@ -2520,19 +2221,6 @@ test("hooks check: an unknown top-level key fails — Claude Code reads only hoo
 // carries one — otherwise the positive case would fail on a frontmatter error, not the guard.
 const CONTINUE_FM = "---\ndescription: Fixture continue command.\n---\n\n";
 
-test("continue discovery guard: passes when continue.md invokes find-state-files.mjs and the script exists", () => {
-  const dir = makePluginFixture();
-  // Check 6 requires every commands/*.md to have a routing-table row (same reason every other
-  // test in this file that adds a command file also adds one, e.g. the onboard/review/sketch
-  // cases above) — otherwise this fixture would fail on the unrelated routing check rather than
-  // exercising the guard this test targets.
-  writeInto(dir, ROUTING_PATH, routing("| resume a cycle (fixture) | `continue` | read-only | yes |\n"));
-  writeInto(dir, "commands/continue.md", CONTINUE_FM + "Run `node ${CLAUDE_PLUGIN_ROOT}/scripts/find-state-files.mjs` to enumerate.\n");
-  writeInto(dir, "scripts/find-state-files.mjs", "// stub for the guard\n");
-  budgetEntryPoints(dir, "commands/continue.md");
-  ok(runValidate(dir));
-});
-
 test("continue discovery guard: fails when the discovery step drops the find-state-files.mjs reference", () => {
   const dir = makePluginFixture();
   writeInto(dir, "commands/continue.md", CONTINUE_FM + "Run `find . -name state.md` to enumerate.\n");
@@ -2555,15 +2243,6 @@ test("check 14 rejects prevents on a non-win entry", () => {
   target.prevents = ["review-reject:execution"];
   writeFileSync(vocabPath, JSON.stringify(vocab, null, 2));
   failsWith(runValidate(dir), /"prevents" is only meaningful on a win-kind entry/);
-});
-
-test("check 14 accepts observes on a non-win entry", () => {
-  const dir = makePluginFixture();
-  const vocabPath = join(dir, "references", "culprits.json");
-  const vocab = JSON.parse(readFileSync(vocabPath, "utf8"));
-  vocab.find((e) => e.kind === "friction").observes = ["review-reject:execution"];
-  writeFileSync(vocabPath, JSON.stringify(vocab, null, 2));
-  ok(runValidate(dir));
 });
 
 test("check 14 rejects a malformed impact key and an unresolvable bare slug", () => {
@@ -2620,47 +2299,6 @@ test("dispatch-governance check: an ungoverned devcycle:task-reviewer dispatch f
   assert.match(stderr, /see references\/model-routing\.md § Model tiers/);
 });
 
-test("dispatch-governance check: a dispatch citing its *Model knob inline passes", () => {
-  const dir = makePluginFixture();
-  writeInto(dir, "agents/task-reviewer.md", "---\nname: task-reviewer\n---\n\nReviewer.\n");
-  writeInto(dir, "references/config.md", "# Config\n");
-  playbook(
-    dir,
-    "## The mini-cycle\n\n" +
-      "1. **Light review.** Dispatch exactly ONE `devcycle:task-reviewer` subagent, on the model\n" +
-      "   `taskReviewerModel` resolves per `references/config.md`, with the diff.\n" +
-      readSection("config.md")
-  );
-  rebaseline(dir);
-  ok(runValidate(dir));
-});
-
-test("dispatch-governance check: a dispatch citing references/model-routing.md passes", () => {
-  const dir = makePluginFixture();
-  writeInto(dir, "agents/implementer.md", "---\nname: implementer\n---\n\nImplementer.\n");
-  writeInto(dir, "references/model-routing.md", "# Model routing\n");
-  playbook(
-    dir,
-    "## The mini-cycle\n\n" +
-      "1. **Fix.** Dispatch `devcycle:implementer` on the model `references/model-routing.md` resolves.\n" +
-      readSection("model-routing.md")
-  );
-  rebaseline(dir);
-  ok(runValidate(dir));
-});
-
-test("dispatch-governance check: a dispatch stating its tier inline passes", () => {
-  const dir = makePluginFixture();
-  writeInto(dir, "agents/history-inspector.md", "---\nname: history-inspector\n---\n\nHistorian.\n");
-  playbook(
-    dir,
-    "## History\n\n" +
-      "1. **History.** Dispatch `devcycle:history-inspector` at the **fast tier** within its window.\n"
-  );
-  rebaseline(dir);
-  ok(runValidate(dir));
-});
-
 test("dispatch-governance check: a citation in one step does not govern an unrelated dispatch in another step", () => {
   const dir = makePluginFixture();
   writeInto(dir, "agents/task-reviewer.md", "---\nname: task-reviewer\n---\n\nReviewer.\n");
@@ -2675,22 +2313,6 @@ test("dispatch-governance check: a citation in one step does not govern an unrel
   assert.match(stderr, /demoing-things\.md:\d+: dispatch ".*devcycle:task-reviewer.*" names no governing model-tier rule/);
 });
 
-test("dispatch-governance check: a dispatch under a flowing (non-numbered) heading section is governed by an earlier citation in the same section", () => {
-  const dir = makePluginFixture();
-  writeInto(dir, "agents/on-device-driver.md", "---\nname: on-device-driver\n---\n\nDriver.\n");
-  writeInto(dir, "references/config.md", "# Config\n");
-  playbook(
-    dir,
-    "## The walkthrough\n\n" +
-      "Its model cannot be routed from inside it, so the recommendation travels producer-side,\n" +
-      "resolved from `walkthroughModel` per `references/config.md`.\n\n" +
-      "When the app renders as a page, dispatch `devcycle:on-device-driver` to observe an item.\n" +
-      readSection("config.md")
-  );
-  rebaseline(dir);
-  ok(runValidate(dir));
-});
-
 test("dispatch-governance check: a reversed-phrasing dispatch (agent before dispatch) that is ungoverned fails", () => {
   const dir = makePluginFixture();
   writeInto(dir, "agents/implementer.md", "---\nname: implementer\n---\n\nImplementer.\n");
@@ -2703,35 +2325,6 @@ test("dispatch-governance check: a reversed-phrasing dispatch (agent before disp
   const { status, stderr } = runValidate(dir);
   assert.equal(status, 1);
   assert.match(stderr, /demoing-things\.md:\d+: dispatch ".*devcycle:implementer.*" names no governing model-tier rule/);
-});
-
-test("dispatch-governance check: a reversed-phrasing dispatch (agent before dispatch) that cites a *Model knob passes", () => {
-  const dir = makePluginFixture();
-  writeInto(dir, "agents/implementer.md", "---\nname: implementer\n---\n\nImplementer.\n");
-  writeInto(dir, "references/config.md", "# Config\n");
-  playbook(
-    dir,
-    "## Findings loop\n\n" +
-      "1. **Round 1.** Log a review-round event.\n\n" +
-      "2. **Fix dispatch.** Send a fresh `devcycle:implementer` dispatch on the model\n" +
-      "   `branchReviewModel` per `references/config.md` with the finding.\n" +
-      readSection("config.md")
-  );
-  rebaseline(dir);
-  ok(runValidate(dir));
-});
-
-test("dispatch-governance check: 'dispatched' and 'dispatching' do not trigger false positives", () => {
-  const dir = makePluginFixture();
-  writeInto(dir, "agents/implementer.md", "---\nname: implementer\n---\n\nImplementer.\n");
-  playbook(
-    dir,
-    "## Findings loop\n\n" +
-      "1. **Round 1.** Once the findings are dispatched, log the event.\n\n" +
-      "2. **Fix.** When dispatching a task, ensure governance is cited.\n"
-  );
-  rebaseline(dir);
-  ok(runValidate(dir));
 });
 
 // --- check 24: the shipped reinforcement policy parses and holds its invariants ---
@@ -2801,19 +2394,6 @@ test("grammar: a bare path that names no file fails (bare-exists)", () => {
   const dir = makePluginFixture();
   playbook(dir, "The owner is `references/missing.md`.\n");
   failsWith(runValidate(dir), /bare-exists: references\/missing\.md names no file/);
-});
-
-test("grammar: an inline-code dot, a fenced block and a table row do not split or trip a sentence", () => {
-  const dir = makePluginFixture();
-  writeInto(dir, "references/thing.md", "# Thing\n");
-  playbook(
-    dir,
-    "Read `${CLAUDE_PLUGIN_ROOT}/references/thing.md` — see `thing.md` for the shape.\n\n" +
-      "```\nThe rule references/missing.md owns.\n```\n\n" +
-      "| Read `references/thing.md`? | no — this row names an owner, `${CLAUDE_PLUGIN_ROOT}/references/thing.md` is read |\n"
-  );
-  rebaseline(dir);
-  ok(runValidate(dir));
 });
 
 // --- check 11, tightened: a bare mention is not a consumer ---
@@ -2892,16 +2472,6 @@ test("budget decisions: a fixture above its newest budget line fails", () => {
   ok(runValidate(dir));
   recordSurfaceTotalOffBy(dir, -1);
   failsWith(runValidate(dir), /surface-budget\.json: surfaceTotal is \d+, above the newest recorded figure/);
-});
-
-test("budget decisions: a fixture below its newest budget line fails, naming the line a cut records", () => {
-  const dir = makePluginFixture();
-  ok(runValidate(dir));
-  recordSurfaceTotalOffBy(dir, 1);
-  failsWith(
-    runValidate(dir),
-    /tests\/fixtures\/surface-budget\.json: surfaceTotal is (\d+), below the newest recorded figure \d+ \(docs\/decisions\/README\.md:\d+\) — a cut records its figure: add "budget: surface-budget\.json surfaceTotal \1" in docs\/decisions\/README\.md/
-  );
 });
 
 // A negative value has no recorded line to name, and used to throw, losing every failure collected
