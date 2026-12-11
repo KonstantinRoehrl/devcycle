@@ -4,7 +4,7 @@
 // It returns candidates for verification to judge, never findings. The id, kinds and stacks are
 // `references/hygiene-sweeps.json`'s `scanners`; the framework vocabulary the rules read through
 // lives in `hygiene-test-units.mjs`, and which paths are test files in `generated-paths.mjs`.
-import { extname } from "node:path";
+import { extname, posix } from "node:path";
 import { exclusionCategory, testFileClass } from "./generated-paths.mjs";
 import { declarationsIn, literalsIn } from "./hygiene-scanners-duplication.mjs";
 import { SOURCE_EXTENSIONS } from "./hygiene-scanners.mjs";
@@ -18,6 +18,14 @@ const DEPRECATION_MARKER = /@[Dd]eprecated\b|\/\/\s*Deprecated:|#\[deprecated|\[
 const PY_DEPRECATION_WARNING = /DeprecationWarning/;
 // A line that is only a comment, a decorator or an attribute: no code after a closed block comment, none after a decorator or attribute.
 const ATTACHED_LINE = /^\s*(?:\/\/|#|\*(?!\/\s*\S)|\/\*(?!.*\*\/\s*\S)|@[^;{}]*$|\[[^\]]*\]\s*$)/;
+// Prose that mentions a script without running it.
+const DOCUMENT_EXTENSIONS = new Set([".md", ".mdx", ".markdown", ".rst", ".adoc", ".txt"]);
+const JS_FILE = /\.(?:[cm]?[jt]sx?)$/;
+const JS_DEFAULT_IMPORT = /\bimport\s+(?:type\s+)?([A-Za-z_$][\w$]*\s*(?:,\s*\{[^}]*\})?|\{[^}]*\bdefault\b[^}]*\}|\*\s*as\s+[\w$]+)\s*from\s*["']([^"']+)["']/g;
+const JS_DEFAULT_REEXPORT = /\bexport\s*\{[^}]*\bdefault\b[^}]*\}\s*from\s*["']([^"']+)["']/g;
+const JS_WHOLE_LOAD = /\b(?:require|import)\(\s*["']([^"']+)["']\s*\)/g;
+const DECORATOR = /^\s*@/;
+const OTHER_MEMBER = /^\s*(?:(?:async\s+)?def\s+(?!__init__\b)|class\s)/;
 const DECLARING_KEYWORD = /\b(?:function|class|const|let|var|def|func|fn|struct|enum|trait|type|interface|record|static|public|private|protected|internal|abstract)\b/;
 
 function disabledReason(d) {
@@ -101,13 +109,53 @@ function hasLiveReference(subject, files, read) {
     && (read(f) ?? "").split("\n").some((line, i) => name.test(line) && !(f === subject.file && i === at)));
 }
 
+// Any tracked file that is not a test, a document or a generated, vendored or lock file can run a script: source, shell, CI and task-runner configs, Dockerfiles, launchers.
+const runsOrImports = (f) => !testFileClass(f) && !exclusionCategory(f) && !DOCUMENT_EXTENSIONS.has(extname(f).toLowerCase());
+
+// Whether another tracked file that is not a test or a document names the file: its path or basename as a script argument or a step, or its module name as an import.
+function hasLiveFileReference(file, files, read) {
+  const base = posix.basename(file);
+  const stem = base.slice(0, base.length - extname(base).length);
+  const escaped = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const named = new RegExp(`(?<![\\w-])${escaped(base)}(?![\\w-]|\\.\\w)|(?<![\\w.-])${escaped(file)}(?![\\w-]|\\.\\w)|["'][^"'\\s]*/${escaped(stem)}["']`);
+  return files.some((f) => f !== file && runsOrImports(f) && named.test(read(f) ?? ""));
+}
+
+// The module a JS import specifier names, as a candidate path without its extension: relative to the importing file, or an alias such as @/ rooted at the repo.
+function specifierTarget(from, spec) {
+  if (spec.startsWith(".")) return posix.join(posix.dirname(from), spec);
+  return /^(?:[@~]\/|#\/?)/.test(spec) ? spec.replace(/^(?:[@~]\/|#\/?)/, "") : null;
+}
+
+function namesModule(from, spec, file) {
+  const target = specifierTarget(from, spec);
+  if (target === null) return false;
+  const bare = (p) => p.replace(/\/index$/, "").replace(/\.[cm]?[jt]sx?$/, "");
+  return bare(target) === bare(file) || (!spec.startsWith(".") && bare(file).endsWith(`/${bare(target)}`));
+}
+
+// Whether another tracked non-test JS file loads the module's default: a default or namespace import, a default re-export, or a whole-module require or dynamic import.
+function hasLiveDefaultImport(file, files, read) {
+  return files.some((f) => {
+    if (f === file || !JS_FILE.test(f) || testFileClass(f)) return false;
+    const text = read(f) ?? "";
+    const specs = [...[...text.matchAll(JS_DEFAULT_IMPORT)].map((m) => m[2]), ...[...text.matchAll(JS_DEFAULT_REEXPORT)].map((m) => m[1]),
+      ...[...text.matchAll(JS_WHOLE_LOAD)].map((m) => m[1])];
+    return specs.some((spec) => namesModule(f, spec, file));
+  });
+}
+
 function obsoleteCandidates(file, units, toolCandidates, { files, read }) {
   const dead = toolCandidates.filter((c) => DEAD_KINDS.has(c.kind));
   const live = new Map();
+  const liveReference = (c) => {
+    if (!c.symbol) return hasLiveFileReference(c.file, files, read);
+    if (c.symbol === "default") return JS_FILE.test(c.file) && hasLiveDefaultImport(c.file, files, read);
+    return hasLiveReference(c, files, read);
+  };
   const isLive = (c) => {
-    if (!c.symbol || c.symbol === "default") return false;
     const key = subjectKey(c);
-    if (!live.has(key)) live.set(key, hasLiveReference(c, files, read));
+    if (!live.has(key)) live.set(key, liveReference(c));
     return live.get(key);
   };
   const out = [];
@@ -137,9 +185,31 @@ function pythonBody(lines, at) {
   return body;
 }
 
+// A Python class's own lines: its body and constructor, without the other methods and nested classes (and the decorators above them), whose warnings deprecate those alone.
+function pythonClassOwnLines(body) {
+  const indent = (l) => /^\s*/.exec(l)[0].length;
+  const first = body.find((l) => l.trim());
+  const chunks = [];
+  for (const line of body) {
+    const continuation = !line.trim() || indent(line) > indent(first) || /^\s*[)\]}]/.test(line);
+    if (!continuation) chunks.push([line]);
+    else chunks.at(-1)?.push(line);
+  }
+  const own = [];
+  let decorators = [];
+  for (const chunk of chunks) {
+    if (DECORATOR.test(chunk[0])) { decorators.push(...chunk); continue; }
+    if (!OTHER_MEMBER.test(chunk[0])) own.push(...decorators, ...chunk);
+    decorators = [];
+  }
+  return own;
+}
+
 function carriesDeprecation(subject, lines, at) {
   if (attachedAbove(lines, at).some((l) => DEPRECATION_MARKER.test(l))) return true;
-  return subject.file.endsWith(".py") && pythonBody(lines, at).some((l) => PY_DEPRECATION_WARNING.test(l));
+  if (!subject.file.endsWith(".py")) return false;
+  const body = pythonBody(lines, at);
+  return (/^\s*class\b/.test(lines[at]) ? pythonClassOwnLines(body) : body).some((l) => PY_DEPRECATION_WARNING.test(l));
 }
 
 function onlyTestsUseDeprecated(subject, files, read) {

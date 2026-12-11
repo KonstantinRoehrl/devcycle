@@ -7,7 +7,7 @@ are evidence of their moment — they get a forward pointer here, never a rewrit
 
 ## 2026-12-11 — The obsolete and legacy test rules never call a live subject dead or deprecated (#484)
 
-**Decision:** An `obsolete-test` needs every subject to be reported dead and none of them referenced by a tracked non-test source file outside its declaration, the same word-bounded search `legacy-test` already used. A test that reaches a source module as a namespace import, a whole-module `require` or a dynamic `import()` has no resolved subjects and is never obsolete, legacy or redundant. A deprecation marker counts only on the comment, decorator or attribute run directly above the subject's declaration, or, in Python, inside its own body. `obsolete-test` is full only when a registry `symbolLevel` dead-code source applied and every one ran in full; the registry owns which sources count through `symbolLevel` and `needsSymbolLevelSource`. A candidate id always carries its kind. `references/hygiene-sweeps.md` § Test hygiene says so, which moves the two figures below.
+**Decision:** An `obsolete-test` needs every subject to be reported dead and none of them referenced by a tracked non-test source file outside its declaration, the same word-bounded search `legacy-test` already used; a spawned script is referenced when another tracked file that is not a test or a document (a CI or task-runner config, a Dockerfile, a script) names its path or file name, a default export when another module imports it. A Python class is deprecated only by its own body or constructor, never by another method's warning. A test that reaches a source module as a namespace import, a whole-module `require` or a dynamic `import()` has no resolved subjects and is never obsolete, legacy or redundant. A deprecation marker counts only on the comment, decorator or attribute run directly above the subject's declaration, or, in Python, inside its own body. `obsolete-test` is full only when a registry `symbolLevel` dead-code source applied and every one ran in full; the registry owns which sources count through `symbolLevel` and `needsSymbolLevelSource`. A candidate id always carries its kind. `references/hygiene-sweeps.md` § Test hygiene says so, which moves the two figures below.
 
 **Why:** The spec's live-but-rare guard forbids calling a subject with a non-test reference dead or deprecated. The checker classes a function production code calls as test-only, a namespace import hid the live half of a test, a marker three lines up belonged to the neighbouring function, a repo with no dead-code tool got a vacuously full `obsolete-test`, and a test both hollow and obsolete lost one of its candidates to an id collision.
 
@@ -18,7 +18,7 @@ The hollow-test helper rule also reaches every shape a test can call a helper th
 **Budgets:**
 
 ```text
-budget: context-budget.json playbooks/maintaining-the-repo.md 101113
+budget: context-budget.json playbooks/maintaining-the-repo.md 101333
 budget: surface-budget.json surfaceTotal 8273
 ```
 

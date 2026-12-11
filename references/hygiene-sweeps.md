@@ -245,14 +245,14 @@ scripts the test file spawns. Its kinds:
 
 - `obsolete-test` — every subject is a `dead-code` or `test-only-code` candidate of this pass and no
   tracked non-test source file references it outside its own declaration: a subject production code
-  still calls is live, however rarely it runs, and its test is never obsolete. The test and that cluster
+  still calls is live, however rarely it runs, and its test is never obsolete; so is a spawned script another file that is not a test or a document (a CI or task-runner config, a Dockerfile, a script) names, or a default export another module imports. The test and that cluster
   link to each other in both sections and clear together. The kind is full only when `dead-code` is and
   at least one source that finds symbol-level dead code (a registry `symbolLevel` tool) applied and
   every such source ran in full; the file-level static-assets scanner does not count, and an
   `--extra-candidates` source never makes the kind full on its own.
 - `legacy-test` — a subject is deprecated and no non-test file references it. The marker must belong
   to the subject's own declaration: a comment, decorator or attribute run directly above it (it stops at
-  the first blank or code line), or, in Python, a `DeprecationWarning` inside the function's own body.
+  the first blank or code line), or, in Python, a `DeprecationWarning` inside the function's own body (a class's: its own body and constructor only).
 - A test that reaches a source module as a namespace import, a whole-module `require` or a dynamic
   `import()` has no resolved subjects, so it is never obsolete, legacy or compared for redundancy.
 - `redundant-test` — its assertions are a subset of another test's over the same subjects.

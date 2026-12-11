@@ -127,6 +127,7 @@ const MATH = {
     + 'test("sum", () => {\n  assert.equal(sum(1, 1), 2);\n});\n\n'
     + 'test("limit", () => {\n  assert.equal(LIMIT, 5);\n});\n',
 };
+const kindsOf = (found) => found.map((c) => c.kind);
 const GONE = { id: "knip:src/math.mjs:4:gone", kind: "dead-code", file: "src/math.mjs", line: 4, symbol: "gone", noisy: false };
 
 test("redundant, obsolete, legacy and restated-constant tests, and nothing for a live deprecated subject", () => {
@@ -151,6 +152,77 @@ test("an obsolete test inherits its subject's noise, and a spawned dead script m
   assert.deepEqual(found.map((c) => [c.kind, c.symbol, c.links]), [["obsolete-test", "runs", [dead.id]]]);
 });
 
+const SPAWN_TEST = NODE_HEAD + 'import { spawnSync } from "node:child_process";\n\ntest("runs", () => {\n  assert.equal(spawnSync("node", ["scripts/run.mjs"]).status, 0);\n});\n';
+const RUN_DEAD = { id: "knip:scripts/run.mjs:0:", kind: "dead-code", file: "scripts/run.mjs", line: null, symbol: null, noisy: false };
+const RUN_FILES = (more = {}) => ({ "scripts/run.mjs": "console.log(1);\n", "tests/run.test.mjs": SPAWN_TEST, ...more });
+
+test("a script a test spawns is live when a source file, a package script or a CI workflow still runs it, whatever the dead-code tool says of the whole file", () => {
+  const runners = {
+    "a workflow step naming the path": { ".github/workflows/ci.yml": "jobs:\n  b:\n    steps:\n      - run: node scripts/run.mjs\n" },
+    "a workflow step naming the basename": { ".github/workflows/ci.yml": "      - run: cd scripts && node run.mjs\n" },
+    "a script argument in a source file": { "src/cli.mjs": 'import { spawnSync } from "node:child_process";\nspawnSync("node", ["scripts/run.mjs"]);\n' },
+    "an import": { "scripts/main.mjs": 'import "./run.mjs";\n' },
+    "an extensionless import": { "scripts/main.mjs": 'import "./run";\n' },
+    "a package script": { "package.json": '{"scripts":{"run":"node ./scripts/run.mjs"}}\n' },
+    "a CircleCI step": { ".circleci/config.yml": "jobs:\n  build:\n    steps:\n      - run: node scripts/run.mjs\n" },
+    "a Jenkinsfile stage": { Jenkinsfile: "pipeline {\n  stages {\n    stage('x') { steps { sh 'node scripts/run.mjs' } }\n  }\n}\n" },
+    "a composite action step": { ".github/actions/setup/action.yml": "runs:\n  using: composite\n  steps:\n    - run: node scripts/run.mjs\n      shell: bash\n" },
+    "an Azure Pipelines step": { "azure-pipelines.yml": "steps:\n  - script: node scripts/run.mjs\n" },
+    "a justfile recipe": { justfile: "check:\n    node scripts/run.mjs\n" },
+    "a Dockerfile step": { Dockerfile: "FROM node:22\nRUN node scripts/run.mjs\n" },
+    "a Taskfile task": { "Taskfile.yml": "tasks:\n  check:\n    cmds:\n      - node scripts/run.mjs\n" },
+    "an extensionless launcher": { "bin/run": "#!/usr/bin/env node\nawait import(\"../scripts/run.mjs\");\n" },
+  };
+  for (const [name, more] of Object.entries(runners)) assert.deepEqual(kindsOf(scanWith(RUN_FILES(more), [RUN_DEAD])), [], name);
+});
+
+test("a script only tests, docs, its own text or a look-alike name mention is still dead, and so is its spawning test", () => {
+  const mentions = {
+    nothing: {},
+    "a doc": { "README.md": "Run node scripts/run.mjs by hand.\n" },
+    "another test-side file": { "tests/helper.mjs": 'export const RUN = "scripts/run.mjs";\n' },
+    "a text document": { "docs/usage.txt": "Run node scripts/run.mjs by hand.\n" },
+    "a vendored script": { "vendor/ci/run.sh": "node scripts/run.mjs\n" },
+    "a generated config": { "dist/ci.yml": "      - run: node scripts/run.mjs\n" },
+    "its own text": { "scripts/run.mjs": "// scripts/run.mjs\nconsole.log(1);\n" },
+    "a look-alike name": { ".github/workflows/ci.yml": "      - run: node scripts/rerun.mjs && node scripts/run.mjs.bak\n" },
+  };
+  for (const [name, more] of Object.entries(mentions)) assert.deepEqual(kindsOf(scanWith(RUN_FILES(more), [RUN_DEAD])), ["obsolete-test"], name);
+});
+
+const UTIL_SRC = "export default function util() {\n  return 1;\n}\n";
+const UTIL_TEST = NODE_HEAD + 'import util from "../src/util.mjs";\n\ntest("util", () => {\n  assert.equal(util(), 1);\n});\n';
+const UTIL_DEAD = { id: "knip:src/util.mjs:1:default", kind: "dead-code", file: "src/util.mjs", line: 1, symbol: "default", noisy: false };
+const UTIL_FILES = (more = {}) => ({ "src/util.mjs": UTIL_SRC, "tests/util.test.mjs": UTIL_TEST, ...more });
+
+test("a default export another module imports is live, in every import shape", () => {
+  const importers = {
+    "a default import": { "src/cli.mjs": 'import util from "./util.mjs";\nutil();\n' },
+    "a default and a named import": { "src/cli.mjs": 'import util, { other } from "./util.mjs";\nutil(other);\n' },
+    "a default imported by name": { "src/cli.mjs": 'import { default as util } from "./util.mjs";\nutil();\n' },
+    "an extensionless import": { "src/cli.mjs": 'import util from "./util";\nutil();\n' },
+    "an import from another directory": { "lib/cli.mjs": 'import util from "../src/util.mjs";\nutil();\n' },
+    "an alias import": { "lib/cli.mjs": 'import util from "@/src/util.mjs";\nutil();\n' },
+    "a default re-export": { "src/index.mjs": 'export { default } from "./util.mjs";\n' },
+    "a renamed default re-export": { "src/index.mjs": 'export { default as util } from "./util.mjs";\n' },
+    "a whole-module require": { "src/cli.cjs": 'const util = require("./util.mjs");\nutil();\n' },
+    "a dynamic import": { "src/cli.mjs": 'const util = (await import("./util.mjs")).default;\nutil();\n' },
+    "a namespace import": { "src/cli.mjs": 'import * as util from "./util.mjs";\nutil.default();\n' },
+  };
+  for (const [name, more] of Object.entries(importers)) assert.deepEqual(kindsOf(scanWith(UTIL_FILES(more), [UTIL_DEAD])), [], name);
+});
+
+test("a default export only tests, named imports or another directory's same-named module reach is still dead", () => {
+  const importers = {
+    nothing: {},
+    "a named import": { "src/cli.mjs": 'import { other } from "./util.mjs";\nother();\n' },
+    "another test-side file": { "tests/helper.mjs": 'import util from "../src/util.mjs";\nexport default util;\n' },
+    "the same name in another directory": { "lib/cli.mjs": 'import util from "./util.mjs";\nutil();\n' },
+    "a look-alike name": { "src/cli.mjs": 'import util from "./util-extra.mjs";\nutil();\n' },
+  };
+  for (const [name, more] of Object.entries(importers)) assert.deepEqual(kindsOf(scanWith(UTIL_FILES(more), [UTIL_DEAD])), ["obsolete-test"], name);
+});
+
 test("a test with no subject is never redundant, obsolete or legacy", () => {
   const files = { "tests/none.test.mjs": NODE_HEAD + 'test("a", () => {\n  assert.ok(1);\n});\n\ntest("b", () => {\n  assert.ok(1);\n  assert.ok(2);\n});\n' };
   assert.deepEqual(scanWith(files, [GONE]), []);
@@ -166,7 +238,6 @@ test("a python test calling a helper imported from a sibling test module is a no
 const LIB = "export function helper() {\n  return 1;\n}\nexport function main() {\n  return helper();\n}\n";
 const LIB_TEST = NODE_HEAD + 'import { helper } from "../src/lib.mjs";\n\ntest("helper", () => {\n  assert.equal(helper(), 1);\n});\n';
 const HELPER = { id: "dead-export-check:src/lib.mjs:1:helper", kind: "test-only-code", file: "src/lib.mjs", line: 1, symbol: "helper", noisy: false };
-const kindsOf = (found) => found.map((c) => c.kind);
 
 test("a symbol production code still calls is live, however the checker classed it, and its test is not obsolete", () => {
   const files = { "src/lib.mjs": LIB, "src/cli.mjs": 'import { main } from "./lib.mjs";\nmain();\n', "tests/lib.test.mjs": LIB_TEST };
@@ -234,6 +305,24 @@ test("a python deprecation warning counts only inside the function that raises i
   assert.deepEqual(legacyNames(PY_LEGACY("def old():\n    return 1\n\n\ndef fresh():\n    return 2\n")), []);
   assert.deepEqual(legacyNames(PY_LEGACY("@deprecated\ndef old():\n    return 1\n\n\ndef fresh():\n    return 2\n")), ["test_old"]);
   assert.deepEqual(legacyNames(PY_LEGACY("@deprecated\ndef old():\n    return 1\n\ndef fresh():\n    return 2\n")), ["test_old"]);
+});
+
+const PY_CLASS = (src) => ({ "app/client.py": "import warnings\n\n\n" + src, "tests/test_client.py": "from app.client import Client\n\n\ndef test_fresh():\n    assert Client().fresh() == 2\n" });
+const WARN = '        warnings.warn("going away", DeprecationWarning)\n';
+
+test("a python class is deprecated by its own body, not by one deprecated method", () => {
+  const methods = "    def old(self):\n" + WARN + "        return 1\n\n    def fresh(self):\n        return 2\n";
+  assert.deepEqual(legacyNames(PY_CLASS("class Client:\n" + methods)), [], "a warning in one method deprecates that method only");
+  assert.deepEqual(legacyNames(PY_CLASS("class Client:\n    def fresh(self):\n        return 2\n\n    def old(self):\n" + WARN + "        return 1\n")), [], "whichever method comes last");
+  assert.deepEqual(legacyNames(PY_CLASS("class Client:\n    @deprecated(category=DeprecationWarning)\n    def old(self):\n        return 1\n\n    def fresh(self):\n        return 2\n")), [], "a decorator on a method belongs to the method");
+  assert.deepEqual(legacyNames(PY_CLASS("class Client:\n    def __init__(self):\n" + WARN + "\n    def fresh(self):\n        return 2\n")), ["test_fresh"], "a constructor warning deprecates the class");
+  assert.deepEqual(legacyNames(PY_CLASS("class Client:\n" + WARN.replace("        ", "    ") + "\n    def fresh(self):\n        return 2\n")), ["test_fresh"], "a class-body warning deprecates the class");
+  assert.deepEqual(legacyNames(PY_CLASS("@deprecated\nclass Client:\n    def fresh(self):\n        return 2\n")), ["test_fresh"], "a decorator on the class deprecates it");
+});
+
+test("a python function is still deprecated by a warning anywhere in its body", () => {
+  const files = { "app/client.py": "import warnings\n\n\ndef old():\n    def inner():\n" + WARN + "    return inner\n", "tests/test_old.py": "from app.client import old\n\n\ndef test_old():\n    assert old()\n" };
+  assert.deepEqual(legacyNames(files), ["test_old"]);
 });
 
 const PAIR_SRC = "export function dead() {\n  return 1;\n}\nexport function used() {\n  return 2;\n}\n";
