@@ -138,6 +138,7 @@ function optionalFieldErrors(path, tool) {
     }
   }
   if (tool.needsDependencies !== undefined && typeof tool.needsDependencies !== "boolean") errors.push(`${path}.needsDependencies: must be a boolean`);
+  if (tool.symbolLevel !== undefined && typeof tool.symbolLevel !== "boolean") errors.push(`${path}.symbolLevel: must be a boolean`);
   if (tool.outputFormat !== undefined && (!OUTPUT_FORMATS.includes(tool.outputFormat) || tool.adapter !== "raw"))
     errors.push(`${path}.outputFormat: must be one of ${OUTPUT_FORMATS.join(", ")}, and only on a raw-adapter tool`);
   if (tool.projects !== undefined) {
@@ -193,7 +194,12 @@ function dependsOnErrors(sweeps) {
     if (!isObject(sweep?.kinds)) continue;
     const others = new Set(Object.entries(sweeps).filter(([n, s]) => n !== name && isObject(s?.kinds)).flatMap(([, s]) => Object.keys(s.kinds)));
     for (const [kind, def] of Object.entries(sweep.kinds)) {
-      if (!isObject(def) || def.dependsOnKinds === undefined) continue;
+      if (!isObject(def)) continue;
+      if (def.needsSymbolLevelSource !== undefined && typeof def.needsSymbolLevelSource !== "boolean")
+        errors.push(`sweeps.${name}.kinds.${kind}.needsSymbolLevelSource: must be a boolean`);
+      else if (def.needsSymbolLevelSource && def.dependsOnKinds === undefined)
+        errors.push(`sweeps.${name}.kinds.${kind}.needsSymbolLevelSource: needs dependsOnKinds`);
+      if (def.dependsOnKinds === undefined) continue;
       if (!isNonEmptyStringArray(def.dependsOnKinds) || !def.dependsOnKinds.every((k) => others.has(k)))
         errors.push(`sweeps.${name}.kinds.${kind}.dependsOnKinds: must name kinds of other sweeps`);
     }
@@ -299,6 +305,7 @@ function scannerErrors(scanners, stackKeys, sweeps, tools) {
     if (!sweepKinds) errors.push(`${path}.sweep: ${JSON.stringify(scanner.sweep)} is not a sweep`);
     if (!isNonEmptyStringArray(scanner.kinds) || (sweepKinds && !subsetOf(scanner.kinds, sweepKinds))) errors.push(`${path}.kinds: must be a non-empty subset of its sweep's kinds`);
     if (scanner.stacks !== null && (!isStringArray(scanner.stacks) || !subsetOf(scanner.stacks, stackKeys))) errors.push(`${path}.stacks: must be null or a subset of the stacks`);
+    if (scanner.symbolLevel !== undefined && typeof scanner.symbolLevel !== "boolean") errors.push(`${path}.symbolLevel: must be a boolean`);
     if (scanner.scope !== undefined && scanner.scope !== "hotspots") errors.push(`${path}.scope: must be "hotspots" when set`);
     if (scanner.excludePathsOf !== undefined && !tools.some((t) => isObject(t) && t.id === scanner.excludePathsOf && sharesIgnoreList(t)))
       errors.push(`${path}.excludePathsOf: must name a registered tool whose invocation passes --ignore`);
@@ -376,6 +383,7 @@ export function kindIndex(registry) {
         route: def.route ?? "verification",
         history: def.history ?? false,
         ...(def.dependsOnKinds && { dependsOnKinds: def.dependsOnKinds }),
+        ...(def.needsSymbolLevelSource && { needsSymbolLevelSource: true }),
       });
   return index;
 }

@@ -17,17 +17,18 @@ const EXTRA = [{ kind: "test-only-code", file: "scripts/math.mjs", line: GONE_LI
 const KINDS = ["obsolete-test", "legacy-test", "redundant-test", "hollow-test", "disabled-test"];
 
 // Runs one sweep over the written tree and hands the result to `inspect`; the scratch directory is gone afterwards.
-function withSweep(inspect) {
+// `options` replaces the tree, the extra candidates and the tool runner; the default runner finds no tool installed.
+function withSweep(inspect, { tree = TREE, extraCandidates = EXTRA, onPath = () => false, runTool = () => ({ status: 127, stdout: "", stderr: "", error: "no tools here" }) } = {}) {
   const root = makeTempDir("test-hygiene-fixture-");
   try {
     const repo = join(root, "repo");
-    for (const [rel, body] of Object.entries(TREE)) {
+    for (const [rel, body] of Object.entries(tree)) {
       mkdirSync(dirname(join(repo, rel)), { recursive: true });
       writeFileSync(join(repo, rel), body);
     }
     const outDir = join(root, "out");
-    const result = runSweep({ repoRoot: repo, outDir, files: Object.keys(TREE), churn: new Map(), onPath: () => false,
-      runTool: () => ({ status: 127, stdout: "", stderr: "", error: "no tools here" }), extraCandidates: EXTRA, extraSource: "dead-exports.json" });
+    const result = runSweep({ repoRoot: repo, outDir, files: Object.keys(tree), churn: new Map(), onPath, runTool,
+      extraCandidates, extraSource: "dead-exports.json" });
     return inspect({ ...result, repo, outDir });
   } finally {
     rmSync(root, { recursive: true, force: true });
@@ -61,4 +62,40 @@ test("the obsolete test is linked to its dead subject, and finalize renders the 
     assert.match(sections["dead-code"], /tests that go with it: tests\/math\.test\.mjs#gone/);
     for (const kind of KINDS) assert.equal(counts.sweeps["test-hygiene"].categories[kind].verified, 1, kind);
   });
+});
+
+const HOLLOW_OBSOLETE = {
+  "src/dead.mjs": "export function deadFn() {\n  return 1;\n}\n",
+  "tests/dead.test.mjs": 'import { test } from "node:test";\nimport { deadFn } from "../src/dead.mjs";\n\ntest("calls it", () => {\n  deadFn();\n});\n',
+};
+const DEAD_FN = [{ kind: "test-only-code", file: "src/dead.mjs", line: 1, symbol: "deadFn", detail: "dead-export-check: imported only by tests" }];
+
+test("a test that is both hollow and obsolete keeps both candidates, each with its own id", () => {
+  withSweep(({ candidates }) => {
+    const mine = candidates.filter((c) => c.sweep === "test-hygiene");
+    assert.deepEqual(mine.map((c) => c.kind).sort(), ["hollow-test", "obsolete-test"]);
+    const extra = candidates.find((c) => c.source === "extra:dead-exports.json");
+    assert.deepEqual(mine.find((c) => c.kind === "obsolete-test").links, [extra.id]);
+    assert.equal(new Set(candidates.map((c) => c.id)).size, candidates.length);
+  }, { tree: HOLLOW_OBSOLETE, extraCandidates: DEAD_FN });
+});
+
+test("the obsolete kind is not full when only the stack-less static-assets scanner could have found dead code", () => {
+  withSweep(({ coverage }) => {
+    assert.ok(coverage.fullKinds.includes("dead-code"), "static-assets ran, so dead-code is full");
+    assert.ok(!coverage.fullKinds.includes("obsolete-test"), "no source of symbol-level dead code applied");
+  }, { tree: HOLLOW_OBSOLETE, extraCandidates: DEAD_FN });
+});
+
+test("the obsolete kind is full once a symbol-level dead-code tool applied and ran in full, and not when it failed", () => {
+  const tree = { "pyproject.toml": "", "app.py": "def f():\n    return 1\n", "tests/test_app.py": "from app import f\n\n\ndef test_f():\n    assert f() == 1\n" };
+  const ok = (stdout = "", status = 0) => ({ status, stdout, stderr: "", error: null });
+  const vulture = (status) => ({ argv }) => (argv.includes("--version") ? ok("vulture 2.16\n") : ok("", status));
+  withSweep(({ coverage }) => {
+    assert.ok(coverage.fullKinds.includes("obsolete-test"));
+  }, { tree, extraCandidates: [], onPath: () => true, runTool: vulture(0) });
+  withSweep(({ coverage }) => {
+    assert.equal(coverage.rows.find((r) => r.source === "vulture").status, "failed");
+    assert.ok(!coverage.fullKinds.includes("obsolete-test"));
+  }, { tree, extraCandidates: [], onPath: () => true, runTool: vulture(2) });
 });

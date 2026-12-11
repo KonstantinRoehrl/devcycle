@@ -162,3 +162,76 @@ test("a python test calling a helper imported from a sibling test module is a no
   assert.deepEqual(rest, []);
   assert.deepEqual([c.symbol, c.noisy, c.detail], ["test_via_helper", true, "no assertion; assertion helper not recognized"]);
 });
+
+const LIB = "export function helper() {\n  return 1;\n}\nexport function main() {\n  return helper();\n}\n";
+const LIB_TEST = NODE_HEAD + 'import { helper } from "../src/lib.mjs";\n\ntest("helper", () => {\n  assert.equal(helper(), 1);\n});\n';
+const HELPER = { id: "dead-export-check:src/lib.mjs:1:helper", kind: "test-only-code", file: "src/lib.mjs", line: 1, symbol: "helper", noisy: false };
+const kindsOf = (found) => found.map((c) => c.kind);
+
+test("a symbol production code still calls is live, however the checker classed it, and its test is not obsolete", () => {
+  const files = { "src/lib.mjs": LIB, "src/cli.mjs": 'import { main } from "./lib.mjs";\nmain();\n', "tests/lib.test.mjs": LIB_TEST };
+  assert.deepEqual(scanWith(files, [HELPER]), []);
+  const unreferenced = { ...files, "src/lib.mjs": "export function helper() {\n  return 1;\n}\n" };
+  assert.deepEqual(kindsOf(scanWith(unreferenced, [HELPER])), ["obsolete-test"]);
+});
+
+test("a reference in a test file or in the declaration's own line does not make the subject live", () => {
+  const files = { "src/lib.mjs": "export function helper() {\n  return 1;\n}\n", "tests/lib.test.mjs": LIB_TEST, "tests/other.test.mjs": LIB_TEST };
+  assert.deepEqual(kindsOf(scanWith(files, [HELPER])), ["obsolete-test", "obsolete-test"]);
+});
+
+const DEAD_SRC = "export function deadFn() {\n  return 1;\n}\n";
+const DEAD = { id: "knip:src/dead.mjs:1:deadFn", kind: "dead-code", file: "src/dead.mjs", line: 1, symbol: "deadFn", noisy: false };
+const LIVE_SRC = "export function f(v) {\n  return v;\n}\n";
+const NAMESPACE_BODY = 'test("namespaced", () => {\n  assert.equal(live.f(deadFn()), 1);\n});\n';
+
+test("a test that reaches a module through a namespace, a whole-module require or a dynamic import has no resolved subjects", () => {
+  const dead = 'import { deadFn } from "../src/dead.mjs";\n';
+  const variants = {
+    namespace: dead + 'import * as live from "../src/live.mjs";\n',
+    require: dead + 'const live = require("../src/live.cjs");\n',
+    dynamic: dead + 'const live = await import("../src/live.mjs");\n',
+    destructured: dead + 'const { f } = await import("../src/live.mjs");\n',
+    inline: dead + NAMESPACE_BODY.replace("live.f", '(await import("../src/live.mjs")).f'),
+  };
+  for (const [name, head] of Object.entries(variants)) {
+    const body = name === "inline" ? "" : name === "destructured" ? NAMESPACE_BODY.replace("live.f", "f") : NAMESPACE_BODY;
+    const files = { "src/dead.mjs": DEAD_SRC, "src/live.mjs": LIVE_SRC, "src/live.cjs": LIVE_SRC, "tests/n.test.mjs": NODE_HEAD + head + "\n" + body };
+    assert.deepEqual(scanWith(files, [DEAD]), [], name);
+  }
+  const plain = { "src/dead.mjs": DEAD_SRC, "tests/n.test.mjs": NODE_HEAD + dead + "\n" + NAMESPACE_BODY.replace("live.f(deadFn())", "deadFn()") };
+  assert.deepEqual(kindsOf(scanWith(plain, [DEAD])), ["obsolete-test"], "the same test without the namespace is obsolete");
+});
+
+test("a test with an unresolved subject set is never legacy or compared for redundancy", () => {
+  const src = "/** @deprecated use add */\nexport function plus(a, b) {\n  return a + b;\n}\n";
+  const head = NODE_HEAD + 'import { plus } from "../src/plus.mjs";\nimport * as live from "../src/live.mjs";\n\n';
+  const big = 'test("big", () => {\n  const n = live.f(1);\n  assert.equal(n, 1);\n  assert.equal(plus(1, 1), 2);\n  assert.equal(plus(2, 2), 4);\n});\n';
+  const small = 'test("small", () => {\n  assert.equal(plus(1, 1), 2);\n});\n';
+  const files = { "src/plus.mjs": src, "src/live.mjs": LIVE_SRC, "tests/p.test.mjs": head + big + "\n" + small };
+  assert.deepEqual(kindsOf(scanWith(files, [])), ["legacy-test"], "only the test that names plus alone is legacy; big stays unresolved");
+  const redundant = { ...files, "src/plus.mjs": "export function plus(a, b) {\n  return a + b;\n}\n" };
+  assert.deepEqual(scanWith(redundant, []), [], "an unresolved test is neither the subset nor the superset");
+});
+
+const JS_LEGACY = (src) => ({ "src/old.mjs": src, "tests/old.test.mjs": NODE_HEAD + 'import { fresh, old } from "../src/old.mjs";\n\ntest("old", () => {\n  assert.equal(old(), 1);\n});\n\ntest("fresh", () => {\n  assert.equal(fresh(), 2);\n});\n' });
+const legacyNames = (files) => scanWith(files, []).filter((c) => c.kind === "legacy-test").map((c) => c.symbol);
+
+test("a deprecation marker counts only for the declaration it sits directly above", () => {
+  assert.deepEqual(legacyNames(JS_LEGACY("/** @deprecated */\nexport function old() {\n  return 1;\n}\nexport function fresh() {\n  return 2;\n}\n")), ["old"]);
+  assert.deepEqual(legacyNames(JS_LEGACY("/** @deprecated */ export function old() { return 1; }\nexport function fresh() { return 2; }\n")), []);
+  assert.deepEqual(legacyNames(JS_LEGACY("/**\n * Old way.\n * @deprecated use fresh\n */\nexport function old() {\n  return 1;\n}\nexport function fresh() {\n  return 2;\n}\n")), ["old"]);
+  assert.deepEqual(legacyNames(JS_LEGACY("/** @deprecated */\n\nexport function old() {\n  return 1;\n}\nexport function fresh() {\n  return 2;\n}\n")), [], "a blank line detaches the marker");
+  assert.deepEqual(legacyNames(JS_LEGACY("export function old() {\n  return 1;\n}\n// @deprecated\nexport function fresh() {\n  return 2;\n}\n")), ["fresh"]);
+});
+
+const PY_LEGACY = (src) => ({ "app/old.py": src, "tests/test_old.py": "from app.old import fresh, old\n\n\ndef test_old():\n    assert old() == 1\n\n\ndef test_fresh():\n    assert fresh() == 2\n" });
+
+test("a python deprecation warning counts only inside the function that raises it, and a decorator only directly above it", () => {
+  const warns = 'import warnings\n\n\ndef old():\n    warnings.warn("going away", DeprecationWarning)\n    return 1\n';
+  assert.deepEqual(legacyNames(PY_LEGACY(warns + "\n\ndef fresh():\n    return 2\n")), ["test_old"]);
+  assert.deepEqual(legacyNames(PY_LEGACY('import warnings\n\n\ndef fresh():\n    return 2\n\n\ndef old():\n    warnings.warn("going away", DeprecationWarning)\n    return 1\n')), ["test_old"]);
+  assert.deepEqual(legacyNames(PY_LEGACY("def old():\n    return 1\n\n\ndef fresh():\n    return 2\n")), []);
+  assert.deepEqual(legacyNames(PY_LEGACY("@deprecated\ndef old():\n    return 1\n\n\ndef fresh():\n    return 2\n")), ["test_old"]);
+  assert.deepEqual(legacyNames(PY_LEGACY("@deprecated\ndef old():\n    return 1\n\ndef fresh():\n    return 2\n")), ["test_old"]);
+});

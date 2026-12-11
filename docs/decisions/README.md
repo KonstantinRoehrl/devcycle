@@ -5,6 +5,21 @@ reversal have somewhere to point. Newest first. Each entry: the decision, why, a
 supersedes. Historical documents (the dry-run report, platform notes, the founding spec)
 are evidence of their moment — they get a forward pointer here, never a rewrite.
 
+## 2026-12-11 — The obsolete and legacy test rules never call a live subject dead or deprecated (#484)
+
+**Decision:** An `obsolete-test` needs every subject to be reported dead and none of them referenced by a tracked non-test source file outside its declaration, the same word-bounded search `legacy-test` already used. A test that reaches a source module as a namespace import, a whole-module `require` or a dynamic `import()` has no resolved subjects and is never obsolete, legacy or redundant. A deprecation marker counts only on the comment, decorator or attribute run directly above the subject's declaration, or, in Python, inside its own body. `obsolete-test` is full only when a registry `symbolLevel` dead-code source applied and every one ran in full; the registry owns which sources count through `symbolLevel` and `needsSymbolLevelSource`. A candidate id always carries its kind. `references/hygiene-sweeps.md` § Test hygiene says so, which moves the two figures below.
+
+**Why:** The spec's live-but-rare guard forbids calling a subject with a non-test reference dead or deprecated. The checker classes a function production code calls as test-only, a namespace import hid the live half of a test, a marker three lines up belonged to the neighbouring function, a repo with no dead-code tool got a vacuously full `obsolete-test`, and a test both hollow and obsolete lost one of its candidates to an id collision.
+
+**Supersedes:** nothing reversed.
+
+**Budgets:**
+
+```text
+budget: context-budget.json playbooks/maintaining-the-repo.md 100173
+budget: surface-budget.json surfaceTotal 8263
+```
+
 ## 2026-12-11 — The hollow-test rule treats an imported assertion helper as unrecognized (#484)
 
 **Decision:** A test with no recognized assertion that calls a helper imported from a test-side module, or an imported function whose own body asserts, is a noisy `hollow-test` candidate noted "assertion helper not recognized", the same `suspected` mechanism a helper named like an assertion already used. Named imports from `node:assert` and a trailing `.expect(` chain count as assertions, and identical operands that call something are no longer a tautology. `references/hygiene-sweeps.md` § Test hygiene says so, which moves the two figures below.

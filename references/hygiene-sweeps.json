@@ -65,7 +65,7 @@
       "title": "Test hygiene",
       "noun": "test-hygiene",
       "kinds": {
-        "obsolete-test": { "severity": "medium", "dependsOnKinds": ["dead-code"] },
+        "obsolete-test": { "severity": "medium", "dependsOnKinds": ["dead-code"], "needsSymbolLevelSource": true },
         "legacy-test": { "severity": "medium" },
         "hollow-test": { "severity": "medium" },
         "redundant-test": { "severity": "low" },
@@ -141,7 +141,7 @@
   },
   "tools": [
     {
-      "id": "knip", "sweep": "dead-code", "stacks": ["js-ts"], "kinds": ["dead-code", "test-only-code", "over-exported"],
+      "id": "knip", "sweep": "dead-code", "symbolLevel": true, "stacks": ["js-ts"], "kinds": ["dead-code", "test-only-code", "over-exported"],
       "adapter": "knip", "version": "6.44.2", "needsDependencies": true,
       "command": { "fetch": ["npx", "-y", "knip@6.44.2"] },
       "modes": {
@@ -367,7 +367,7 @@
       }
     },
     {
-      "id": "tsc", "sweep": "dead-code", "stacks": ["js-ts"], "kinds": ["dead-code"],
+      "id": "tsc", "sweep": "dead-code", "symbolLevel": true, "stacks": ["js-ts"], "kinds": ["dead-code"],
       "adapter": "tsc", "version": "6.0.3", "needsDependencies": true, "okExit": [0, 2],
       "when": { "anyFile": ["tsconfig.json"] }, "projects": { "config": "tsconfig.json", "cap": 20 },
       "command": { "local": "node_modules/.bin/tsc", "fetch": ["npx", "-y", "-p", "typescript@6.0.3", "tsc"], "versionArgs": ["--version"] },
@@ -380,25 +380,25 @@
       }
     },
     {
-      "id": "vulture", "sweep": "dead-code", "stacks": ["python"], "kinds": ["dead-code"],
+      "id": "vulture", "sweep": "dead-code", "symbolLevel": true, "stacks": ["python"], "kinds": ["dead-code"],
       "adapter": "raw", "version": "2.16", "okExit": [0, 3],
       "command": { "path": "vulture", "versionArgs": ["--version"] },
       "modes": { "static": { "invocations": [ { "id": "main", "args": [".", "--min-confidence", "60", "--sort-by-size"] } ] } }
     },
     {
-      "id": "staticcheck", "sweep": "dead-code", "stacks": ["go"], "kinds": ["dead-code"],
+      "id": "staticcheck", "sweep": "dead-code", "symbolLevel": true, "stacks": ["go"], "kinds": ["dead-code"],
       "adapter": "raw", "version": "v0.8.2", "okExit": [0, 1], "lineFilter": "\\(U1000\\)",
       "command": { "fetch": ["go", "run", "honnef.co/go/tools/cmd/staticcheck@v0.8.2"] },
       "modes": { "static": { "invocations": [ { "id": "main", "args": ["-checks", "U1000", "./..."] } ] } }
     },
     {
-      "id": "deadcode", "sweep": "dead-code", "stacks": ["go"], "kinds": ["dead-code"],
+      "id": "deadcode", "sweep": "dead-code", "symbolLevel": true, "stacks": ["go"], "kinds": ["dead-code"],
       "adapter": "raw", "version": "v0.52.0", "okExit": [0],
       "command": { "fetch": ["go", "run", "golang.org/x/tools/cmd/deadcode@v0.52.0"] },
       "modes": { "static": { "invocations": [ { "id": "main", "args": ["-test", "./..."] } ] } }
     },
     {
-      "id": "cargo-check", "sweep": "dead-code", "stacks": ["rust"], "kinds": ["dead-code"],
+      "id": "cargo-check", "sweep": "dead-code", "symbolLevel": true, "stacks": ["rust"], "kinds": ["dead-code"],
       "adapter": "raw", "version": "repo-toolchain", "okExit": [0], "lineFilter": "never used|never read|never constructed|unused",
       "command": { "path": "cargo", "versionArgs": ["--version"] },
       "modes": {
@@ -415,7 +415,7 @@
       "modes": { "static": { "invocations": [ { "id": "main", "args": ["."] } ] } }
     },
     {
-      "id": "dotnet-build", "sweep": "dead-code", "stacks": ["dotnet"], "kinds": ["dead-code"],
+      "id": "dotnet-build", "sweep": "dead-code", "symbolLevel": true, "stacks": ["dotnet"], "kinds": ["dead-code"],
       "adapter": "raw", "version": "repo-toolchain", "okExit": [0], "lineFilter": "IDE0051|IDE0052|CS0162",
       "command": { "path": "dotnet", "versionArgs": ["--version"] },
       "modes": {
@@ -438,7 +438,7 @@
       "modes": { "static": { "invocations": [ { "id": "main", "args": ["--css", "**/*.css", "--content", "**/*.{html,js,ts,jsx,tsx,vue,svelte}", "--rejected"] } ] } }
     },
     {
-      "id": "eslint", "sweep": "dead-code", "stacks": ["js-ts"], "kinds": ["dead-code"],
+      "id": "eslint", "sweep": "dead-code", "symbolLevel": true, "stacks": ["js-ts"], "kinds": ["dead-code"],
       "adapter": "raw", "version": "10.14.0", "okExit": [0, 1], "lineFilter": "no-unused-|no-unreachable",
       "when": { "anyFile": ["eslint.config.js", "eslint.config.mjs", "eslint.config.cjs", "eslint.config.ts", ".eslintrc.json", ".eslintrc.js"] },
       "command": { "local": "node_modules/.bin/eslint", "versionArgs": ["--version"] },

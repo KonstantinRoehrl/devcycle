@@ -434,13 +434,31 @@ function runScanners(registry, stacks, ctx, { scanners, hotspots, blameCap, tool
   return { rows, candidates, material, excluded };
 }
 
+const ranInFull = (row, tools, dependenciesInstalled) =>
+  row.status === "ran" && !(tools.get(row.source)?.needsDependencies && !dependenciesInstalled);
+
 function fullKinds(sweepKinds, rows, registry, dependenciesInstalled) {
   const tools = new Map(registry.tools.map((t) => [t.id, t]));
   return sweepKinds.filter((kind) => {
     const sources = rows.filter((r) => r.status !== "not-applicable" && r.method !== "extra" && r.kinds.includes(kind));
-    return sources.length > 0 && sources.every((r) =>
-      r.status === "ran" && !(tools.get(r.source)?.needsDependencies && !dependenciesInstalled));
+    return sources.length > 0 && sources.every((r) => ranInFull(r, tools, dependenciesInstalled));
   });
+}
+
+// Whether the sources that find symbol-level dead code, across every sweep, applied and all ran in full. A kind that reasons
+// from symbol-level dead code (`needsSymbolLevelSource`) is never full on sources that only look at files, or on none at all.
+function symbolLevelSourceComplete(rows, registry, dependenciesInstalled) {
+  const tools = new Map(registry.tools.map((t) => [t.id, t]));
+  const symbolLevel = new Set([...registry.tools.filter((t) => t.symbolLevel).map((t) => t.id),
+    ...Object.entries(registry.scanners).filter(([, sc]) => sc.symbolLevel).map(([id]) => id)]);
+  const sources = rows.filter((r) => r.status !== "not-applicable" && r.method !== "extra" && symbolLevel.has(r.source));
+  return sources.length > 0 && sources.every((r) => ranInFull(r, tools, dependenciesInstalled));
+}
+
+// A full kind stays full only when the kinds it depends on are full and, when it needs one, a symbol-level dead-code source ran in full.
+function dependenciesComplete(kindDef, completeKinds, rows, registry, dependenciesInstalled) {
+  return (kindDef.dependsOnKinds ?? []).every((d) => completeKinds.has(d))
+    && (!kindDef.needsSymbolLevelSource || symbolLevelSourceComplete(rows, registry, dependenciesInstalled));
 }
 
 // The repo-root package.json a `when.packageDependency` tool is judged against; null when it is absent or not a JSON object.
@@ -479,9 +497,9 @@ function judgmentInputs({ repoRoot, storeRef, kinds, candidates, material, degra
   return { items: items.sort(byIdAsc), storeReadable };
 }
 
-// A candidate that names a cluster is told apart by its kind and cluster as well: one line can feed two clusters,
-// and two clone families can start on one line.
-const candidateId = (c) => `${c.source}:${c.file}:${c.line ?? 0}:${c.symbol ?? ""}${c.clusterKey === undefined ? "" : `:${c.kind}:${c.clusterKey}`}`;
+// A candidate is told apart by its kind as well as its place: one test can be both hollow and obsolete, and one line can feed two
+// clusters or start two clone families, so a candidate that names a cluster carries that too.
+const candidateId = (c) => `${c.source}:${c.file}:${c.line ?? 0}:${c.symbol ?? ""}:${c.kind}${c.clusterKey === undefined ? "" : `:${c.clusterKey}`}`;
 
 // Candidates a caller supplies from another script's output are dead-code candidates: the one sweep whose findings another sweep's kinds depend on.
 const EXTRA_SWEEP = "dead-code";
@@ -576,7 +594,7 @@ export function runSweep({ repoRoot, outDir, consent = { executing: false, cover
   const union = (field) => Object.values(sweeps).flatMap((s) => s[field]);
   const completeKinds = new Set(union("fullKinds"));
   for (const s of Object.values(sweeps))
-    s.fullKinds = s.fullKinds.filter((k) => (kinds.get(k).dependsOnKinds ?? []).every((d) => completeKinds.has(d)));
+    s.fullKinds = s.fullKinds.filter((k) => dependenciesComplete(kinds.get(k), completeKinds, rows, registry, dependenciesInstalled));
   const coverage = { stacks, dependenciesInstalled, consent, config, hotspots: hotspotSet, degraded, rows, sweeps,
     sweepKinds: union("sweepKinds"), sourcedKinds: union("sourcedKinds"), fullKinds: union("fullKinds") };
   const churned = Object.fromEntries([...churn].filter(([, n]) => n > 0).sort(([a], [b]) => (a < b ? -1 : 1)));
@@ -664,7 +682,7 @@ export function mutateSweep({ repoRoot, outDir, consentMutation, registry = load
     const { sweep } = kinds.get(kind);
     const block = coverage.sweeps[sweep];
     const complete = fullKinds([kind], coverage.rows.filter((r) => r.sweep === sweep), registry, coverage.dependenciesInstalled).length > 0 &&
-      (kinds.get(kind).dependsOnKinds ?? []).every((d) => coverage.fullKinds.includes(d));
+      dependenciesComplete(kinds.get(kind), new Set(coverage.fullKinds), coverage.rows, registry, coverage.dependenciesInstalled);
     if (!complete) continue;
     if (!block.fullKinds.includes(kind)) block.fullKinds.push(kind);
     if (!coverage.fullKinds.includes(kind)) coverage.fullKinds.push(kind);

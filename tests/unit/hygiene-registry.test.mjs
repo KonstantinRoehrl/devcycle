@@ -279,3 +279,21 @@ test("the test-hygiene scanner is registered for every stack, with its five kind
   assert.deepEqual(loadRegistry().scanners["test-hygiene"],
     { sweep: "test-hygiene", kinds: ["obsolete-test", "legacy-test", "hollow-test", "redundant-test", "disabled-test"], stacks: null });
 });
+
+test("the registry marks which dead-code sources find symbol-level dead code, and which kind waits on them", () => {
+  const reg = loadRegistry();
+  const symbolLevel = reg.tools.filter((t) => t.symbolLevel).map((t) => t.id).sort();
+  assert.deepEqual(symbolLevel, ["cargo-check", "deadcode", "dotnet-build", "eslint", "knip", "staticcheck", "tsc", "vulture"].sort());
+  assert.equal(Object.values(reg.scanners).some((s) => s.symbolLevel), false, "no built-in scanner finds symbol-level dead code");
+  assert.equal(kindIndex(reg).get("obsolete-test").needsSymbolLevelSource, true);
+  assert.equal(kindIndex(reg).get("legacy-test").needsSymbolLevelSource, undefined);
+});
+
+test("symbolLevel is a boolean on a tool or scanner, and needsSymbolLevelSource needs dependsOnKinds", () => {
+  expectError((reg) => { tool(reg, "knip").symbolLevel = "yes"; }, /tools\[knip\]\.symbolLevel: must be a boolean/);
+  expectError((reg) => { reg.scanners["static-assets"].symbolLevel = 1; }, /scanners\.static-assets\.symbolLevel: must be a boolean/);
+  expectError((reg) => { reg.sweeps["test-hygiene"].kinds["obsolete-test"].needsSymbolLevelSource = "yes"; },
+    /sweeps\.test-hygiene\.kinds\.obsolete-test\.needsSymbolLevelSource: must be a boolean/);
+  expectError((reg) => { reg.sweeps["test-hygiene"].kinds["legacy-test"].needsSymbolLevelSource = true; },
+    /sweeps\.test-hygiene\.kinds\.legacy-test\.needsSymbolLevelSource: needs dependsOnKinds/);
+});

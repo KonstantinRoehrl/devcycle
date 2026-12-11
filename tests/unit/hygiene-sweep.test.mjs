@@ -101,7 +101,7 @@ test("a raw tool's lines become noisy candidates for tracked files, and its vers
   const v = candidates.filter((c) => c.source === "vulture");
   assert.equal(v.length, 1);
   assert.deepEqual({ file: v[0].file, line: v[0].line, kind: v[0].kind, noisy: v[0].noisy, id: v[0].id },
-    { file: "app.py", line: 1, kind: "dead-code", noisy: true, id: "vulture:app.py:1:" });
+    { file: "app.py", line: 1, kind: "dead-code", noisy: true, id: "vulture:app.py:1::dead-code" });
   assert.deepEqual({ status: row(coverage, "vulture").status, method: row(coverage, "vulture").method, version: row(coverage, "vulture").version },
     { status: "ran", method: "tool-raw", version: "vulture 2.16" });
   assert.deepEqual(calls.at(-1), ["vulture", ".", "--min-confidence", "60", "--sort-by-size"]);

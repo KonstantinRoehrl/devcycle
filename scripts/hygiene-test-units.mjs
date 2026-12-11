@@ -902,6 +902,10 @@ const TS_EXTS = [".ts", ".tsx", ".mts", ".cts"];
 const JS_EXTS = [".js", ".mjs", ".cjs", ".jsx"];
 const JS_IMPORT = /import\s+(?:type\s+)?([^'";]*?)\s+from\s*["']([^"']+)["']/g;
 const JS_REQUIRE = /(?:const|let|var)\s*\{([^}]*)\}\s*=\s*require\(\s*["']([^"']+)["']\s*\)/g;
+const JS_NAMESPACE = /import\s+(?:type\s+)?\*\s+as\s+([\w$]+)\s+from\s*["']([^"']+)["']/g;
+const JS_WHOLE_MODULE = /(?:const|let|var)\s+([\w$]+)\s*=\s*(?:await\s+)?(?:require|import)\(\s*["']([^"']+)["']\s*\)/g;
+const JS_DESTRUCTURED_IMPORT = /(?:const|let|var)\s*\{([^}]*)\}\s*=\s*(?:await\s+)?import\(\s*["']([^"']+)["']\s*\)/g;
+const JS_INLINE_LOAD = /(?<![\w$.])(?:require|import)\(\s*["']([^"']+)["']\s*\)/g;
 const PY_IMPORT = /^[ \t]*from\s+(\.*[\w.]*)\s+import\s+(\([^)]*\)|[^\n#]+)/gm;
 const JAVA_PACKAGE = /^\s*package\s+([\w.]+)\s*;/m;
 const JAVA_IMPORT = /^\s*import\s+([\w.]+)\.(\w+)\s*;/gm;
@@ -949,6 +953,19 @@ function jsImports(text) {
     }
   }
   return found;
+}
+
+// The locals of a JS test file bound to a source module without a named static import (namespace import, whole-module require or dynamic import, destructured dynamic import), which the test reaches without naming the module's symbols. A destructured require is a named binding already.
+function wholeModuleLocals(file, text, tracked) {
+  const bound = [
+    ...[...text.matchAll(JS_NAMESPACE), ...text.matchAll(JS_WHOLE_MODULE)].map(([, local, spec]) => ({ locals: [local], spec })),
+    ...[...text.matchAll(JS_DESTRUCTURED_IMPORT)].map(([, names, spec]) => ({ locals: names.split(",").map((item) => /([\w$]+)\s*$/.exec(item)?.[1]).filter(Boolean), spec })),
+  ];
+  return bound.filter(({ spec }) => spec.startsWith(".") && resolveRelative(file, spec, tracked)).flatMap(({ locals }) => locals);
+}
+
+function loadsSourceInline(file, body, tracked) {
+  return [...body.matchAll(JS_INLINE_LOAD)].some(([, spec]) => spec.startsWith(".") && resolveRelative(file, spec, tracked));
 }
 
 function jsBindings(file, text, tracked) {
@@ -1117,6 +1134,8 @@ export function resolveSubjects(file, text, units, { files, read }) {
   const bindings = lang ? bindingsFor(lang, file, text, { files, read }, tracked) : [];
   const fileSubjects = (lang === "js" || lang === "py") && SUBPROCESS_CALL.test(text) ? spawnedFiles(file, text, files, tracked) : [];
   const imports = relativeImports(lang, file, text, { files }, tracked);
+  const wholeModules = lang === "js" ? wholeModuleLocals(file, text, tracked) : [];
+  const unresolved = (unit) => lang === "js" && (wholeModules.some((local) => mentions(unit.body, local)) || loadsSourceInline(file, unit.body, tracked));
   const asserting = new Map();
   const unrecognizedHelpers = (unit) => {
     if (unit.kind !== "test" || unit.assertions.length) return unit.unknownHelpers;
@@ -1129,7 +1148,7 @@ export function resolveSubjects(file, text, units, { files, read }) {
     const named = new Map();
     for (const b of bindings) if (mentions(unit.body, b.local)) named.set(`${b.file}#${b.symbol}`, { symbol: b.symbol, file: b.file });
     const subjects = [...named.values()].sort((a, b) => byText(a.file, b.file) || byText(a.symbol, b.symbol));
-    return { ...unit, subjects, fileSubjects, unknownHelpers: unrecognizedHelpers(unit) };
+    return { ...unit, subjects, fileSubjects, unresolved: unresolved(unit), unknownHelpers: unrecognizedHelpers(unit) };
   });
 }
 

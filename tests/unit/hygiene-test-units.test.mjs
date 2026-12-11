@@ -68,3 +68,30 @@ test("a tautology is identical operands without a call in either", () => {
   for (const line of ["assert.equal(f(1), f(1));", "assert.equal(hashTree(d).digest, hashTree(d).digest);", "expect(f()).toBe(f());", "assert f(1) == f(1)", "assert.equal(x, y);"]) assert.equal(isTautology(line), false, line);
   assert.equal(isTautology('assert.equal("a(b", "a(b");'), true);
 });
+
+test("a unit that reaches a source module as a namespace, a whole-module require or a dynamic import has an unresolved subject set", () => {
+  const head = 'import { test } from "node:test";\nimport assert from "node:assert/strict";\nimport { add } from "../src/math.mjs";\n';
+  const body = (call) => `\ntest("t", () => {\n  assert.equal(${call}, 3);\n});\n\ntest("plain", () => {\n  assert.equal(add(1, 2), 3);\n});\n`;
+  const sources = { "src/math.mjs": "export function add() {}\n", "src/live.mjs": "export function f() {}\n", "src/live.cjs": "module.exports = {};\n" };
+  const cases = {
+    namespace: [head + 'import * as live from "../src/live.mjs";\n' + body("live.f(add(1, 2))")],
+    require: [head + 'const live = require("../src/live.cjs");\n' + body("live.f(add(1, 2))")],
+    dynamic: [head + 'const live = await import("../src/live.mjs");\n' + body("live.f(add(1, 2))")],
+    "destructured dynamic": [head + 'const { f } = await import("../src/live.mjs");\n' + body("f(add(1, 2))")],
+    "renamed destructured dynamic": [head + 'const { f: live } = await import("../src/live.mjs");\n' + body("live(add(1, 2))")],
+    inline: [head + body('(await import("../src/live.mjs")).f(add(1, 2))')],
+    "inline require": [head + body('require("../src/live.cjs").f(add(1, 2))')],
+  };
+  for (const [name, [text]] of Object.entries(cases)) {
+    const file = "tests/u.test.mjs";
+    const units = resolveSubjects(file, text, extractTestUnits(file, text), tree({ ...sources, [file]: text })).filter((u) => u.kind === "test");
+    assert.deepEqual(units.map((u) => u.unresolved), [true, false], name);
+    assert.deepEqual(units[0].subjects, [{ symbol: "add", file: "src/math.mjs" }], `${name}: named subjects are still listed`);
+  }
+  const unusedLocal = head + 'const { f } = await import("../src/live.mjs");\n' + body("add(1, 2)");
+  const unused = resolveSubjects("tests/u.test.mjs", unusedLocal, extractTestUnits("tests/u.test.mjs", unusedLocal), tree({ ...sources, "tests/u.test.mjs": unusedLocal }));
+  assert.ok(unused.filter((u) => u.kind === "test").every((u) => u.unresolved === false), "a destructured local the unit never mentions leaves it resolved");
+  const text = head + 'import * as path from "node:path";\nconst fs = require("node:fs");\n' + body("path.join(String(add(1, 2)))");
+  const units = resolveSubjects("tests/u.test.mjs", text, extractTestUnits("tests/u.test.mjs", text), tree({ ...sources, "tests/u.test.mjs": text }));
+  assert.ok(units.filter((u) => u.kind === "test").every((u) => u.unresolved === false), "a namespace of a node builtin is not a source module");
+});
