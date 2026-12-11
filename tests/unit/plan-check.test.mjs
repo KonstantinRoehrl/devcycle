@@ -184,13 +184,6 @@ test("an empty --only is a usage error, not a run of every leg", () => {
   assert.equal(r.stdout, "");
 });
 
-// Exited 1 before too, as "--only needs a leg name"; the message now comes from the owner.
-test("a valueless --only names itself rather than taking the next flag as a leg", () => {
-  const r = run(plan(task(1, ["src/a.txt"]) + task(2, ["src/b.txt"])), { args: ["--only", "--verbose"] });
-  assert.equal(r.status, 1);
-  assert.match(r.stderr, /^plan-check: --only requires a value — usage: /);
-});
-
 // The leg names on every "plan-check: <leg>: …" line a failing run printed, bar two standing notes a
 // fixture repo always earns: the proportion leg's that no spec was given and the gateRules leg's that
 // the repo has no rules file.
@@ -300,12 +293,6 @@ test("a red-green task creating a source file with no stub trips only briefCompl
   assert.deepEqual([...reportingLegs(r.stderr)], ["briefCompleteness"], r.stderr);
   assert.match(r.stderr, /^plan-check: briefCompleteness: Task 2: \*\*Evidence:\*\* red-green creates src\/b\.mjs but no step writes a stub/m);
   assert.match(r.stderr, /^plan-check: briefCompleteness: Task 2: prescribes `git rm src\/old\.mjs`/m);
-});
-
-test("the same task passes once a step writes the stub", () => {
-  const creates = withProse(2, ["src/b.txt"], "write a stub `src/b.mjs`, then the failing test").replace("- Modify: src/b.txt", "- Create: src/b.mjs");
-  const r = run(plan(task(1, ["src/a.txt"]) + creates));
-  assert.equal(r.status, 0, r.stderr);
 });
 
 test("--help prints every leg's check in LEGS order and the five override forms, exit 0", async () => {

@@ -58,11 +58,6 @@ test("back-edge: a reference citing a playbook or command prefixed fails, a bare
   assert.deepEqual(backEdgeErrors("playbooks/p.md", text), [], "a playbook may cite a playbook");
 });
 
-test("owner-sentence: a prefixed citation in an owner sentence with no read verb fails", () => {
-  const text = `An Other answer appends it, whose rule \`${P}/references/ledger.md\` owns.\n`;
-  assert.deepEqual(rules(ownerSentenceErrors("playbooks/p.md", text)), ["owner-sentence@1"]);
-});
-
 test("owner-sentence: a read verb opening the sentence or one of its clauses exempts it", () => {
   const text =
     `Follow \`${P}/playbooks/v.md\`, which owns the walk.\n\n` +

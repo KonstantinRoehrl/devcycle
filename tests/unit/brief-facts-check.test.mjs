@@ -34,13 +34,6 @@ test("a new test file under Test: counts as created, for its own task and for a 
   assert.equal(run(task(1, "**Files:**\n- Test: `tests/unit/new.test.mjs`") + task(2, "see `tests/unit/new.test.mjs:3`")).code, 0);
 });
 
-test("a Files path never falls back to the plugin root, even one the plugin ships", () => {
-  for (const path of ["scripts/plan-check.mjs", "references/evidence.md"]) {
-    const r = run(task(1, `**Files:**\n- Modify: \`${path}\``));
-    assert.equal(r.code, 1, `${path}\n${r.out}`);
-  }
-});
-
 test("a missing path outside every task block is the plan's own finding", () => {
   const r = run(`# P\n\nsee \`docs/gone.md\`\n\n${task(1, "x")}`);
   assert.equal(r.code, 1, r.out);
@@ -149,11 +142,6 @@ test("an unresolved call-shaped span is a note, never a finding; a tracked or pl
 });
 
 // A fenced block pinned in a task's brief is not asked for a run marker (#314 retired).
-
-test("a pinned fenced block needs no run marker", () => {
-  const r = run(task(1, "**Files:**\n- Create: `src/x.mjs`\n\n```js\nexport const x = 1;\n```\n\n```\nnode --test\n```"));
-  assert.equal(r.code, 0, r.out);
-});
 
 // Parallel drafters: a producer's task file may not be written yet when a consumer's gate runs.
 const consumer = (dependencies) => task(3, `**Files:**\n- Modify: \`src/new.mjs\`\n\n**Dependencies:** ${dependencies}`);

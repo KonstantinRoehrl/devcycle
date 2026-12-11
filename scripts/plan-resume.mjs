@@ -26,7 +26,7 @@ const BATCH_FILE = /^batch-\d+\.md$/;
 const SECTION_PREFIX = "plan-section-";
 // The edge checker's batch size, as references/delegated-planning.md § Edge checker runs it.
 const CHECKER_BATCH = 8;
-const CHECKER_STRATEGIES = new Set(["delegated", "grouped", "grouped-fork"]);
+const CHECKER_STRATEGIES = new Set(["delegated", "grouped"]);
 
 const ascending = (a, b) => a - b;
 const numbersOf = (rows, pattern) => [...new Set(rows.map(({ key }) => key.match(pattern)).filter(Boolean).map((m) => Number(m[1])))].sort(ascending);

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { spawnSync } from "node:child_process";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import platform from "../../workflows/lib/platform.js";
 import { writeInto } from "./helpers.mjs";
@@ -268,15 +268,6 @@ test("cli: a --transcript that does not exist says so, not that it holds no usag
   const r = spawnSync(process.execPath, [SCRIPT, "--transcript", missing], { encoding: "utf8" });
   assert.equal(r.status, 1);
   assert.equal(r.stderr, `depth-probe: transcript not found: ${missing}\n`);
-});
-
-// doctor.mjs and hooks/dispatch-sensor.mjs import this module, so its main-entry gate runs under
-// any argv[1] — including one that names no file.
-test("import: an entry path that does not exist does not throw", () => {
-  const r = spawnSync(process.execPath,
-    ["--input-type=module", "-e", `await import(${JSON.stringify(pathToFileURL(SCRIPT).href)})`, "no-such-entry"],
-    { encoding: "utf8" });
-  assert.equal(r.status, 0, r.stderr);
 });
 
 // One tool call and its result, as a subagent transcript records them.

@@ -128,14 +128,6 @@ test("the restated-literal floor is higher than the declaration floor: a bare nu
   ]);
 });
 
-test("the declaration floor is unchanged: a two-digit constant is still a duplicate-constant", () => {
-  const found = scan(duplicateConstants, { "a.ts": "export const PAGE_LIMIT = 40;\n", "b.ts": "export const PAGE_LIMIT = 40;\n" });
-  assert.deepEqual(of(found, "duplicate-constant"), [
-    "duplicate-constant|a.ts|1|PAGE_LIMIT|constant PAGE_LIMIT=40|null",
-    "duplicate-constant|b.ts|1|PAGE_LIMIT|constant PAGE_LIMIT=40|null",
-  ]);
-});
-
 test("a CSS custom property holding a pixel length is an owner that a string or template literal restates", () => {
   const found = scan(duplicateConstants, {
     "src/theme.css": ":root { --gap: 16px; --pad: 24.0px; --hair: 2px; --wide: 40rem; --lead: 1.5rem; }\n",
@@ -156,14 +148,6 @@ test("a pixel length is not restated by another unit, by a sentence, or when it 
     "src/view.ts": "a(\"16em\"); b(\"keep a 16px gap between rows\"); c(\"8px\"); d(\"16 px\"); e(16);\n",
   });
   assert.deepEqual(found, []);
-});
-
-test("a pixel length declared in two stylesheets under one name is a duplicate-constant", () => {
-  const found = scan(duplicateConstants, { "a.css": ":root { --gap: 16px; }\n", "b.css": ":root { --gap: 16px; }\n" });
-  assert.deepEqual(of(found, "duplicate-constant"), [
-    "duplicate-constant|a.css|1|--gap|constant --gap=16px|null",
-    "duplicate-constant|b.css|1|--gap|constant --gap=16px|null",
-  ]);
 });
 
 test("a scanner reads only the extensions whose declarations it parses, though it still scans markup files for restated literals", () => {

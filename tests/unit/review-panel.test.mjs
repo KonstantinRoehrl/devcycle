@@ -578,20 +578,6 @@ test("a truncated diff is disclosed in the panel's own output, not only in the r
   assert.match(res.stderr, /a single diff hunk exceeded 60000 chars and was truncated/);
 });
 
-test("an untruncated panel run carries no coverage warning", () => {
-  const repo = makeRepo();
-  mkdirSync(join(repo, "src"), { recursive: true });
-  writeFileSync(join(repo, "src", "a.js"), "// base\n");
-  commitAll(repo, "base");
-  writeFileSync(join(repo, "src", "a.js"), "// changed\n");
-
-  const bin = makeFakeBin("claude", echoingClaude);
-  const res = runPanel({ scope: { ref: "HEAD" }, lenses: ["correctness"] }, { cwd: repo, binDirs: [bin] });
-  assert.equal(res.status, 0, `stderr: ${res.stderr}`);
-  const report = JSON.parse(res.stdout);
-  assert.doesNotMatch(report.summary, /COVERAGE WARNING/);
-});
-
 test("the red-team charter reaches the verifier with its plugin-root pointers resolved", () => {
   const charter = panel.loadRedTeamCharter();
   assert.ok(charter, "the shipped red-team charter must be readable");

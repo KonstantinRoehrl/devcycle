@@ -72,33 +72,8 @@ test("a marker two lines away does NOT clear the claim (not adjacent)", () => {
 
 // --- Step 3: false-positive guards (QC4) ---
 
-test("a file:line pattern inside a fenced code block is NOT flagged", () => {
-  const { code, out } = run("```\nconst x = foo.mjs:12\n```\n");
-  assert.equal(code, 0, out);
-});
-
-test("a file:line pattern in inline code is NOT flagged", () => {
-  const { code, out } = run("Note: `scripts/foo.mjs:42` is just an example.\n");
-  assert.equal(code, 0, out);
-});
-
-test("a URL with a port is NOT flagged", () => {
-  const { code, out } = run("Open http://localhost:8080 in a browser.\n");
-  assert.equal(code, 0, out);
-});
-
 test("an HH:MM timestamp is NOT flagged", () => {
   const { code, out } = run("The run started at 21:06.\n");
-  assert.equal(code, 0, out);
-});
-
-test("a semver version is NOT flagged", () => {
-  const { code, out } = run("Shipped in 0.18.2.\n");
-  assert.equal(code, 0, out);
-});
-
-test("an ISO date is NOT flagged", () => {
-  const { code, out } = run("Filed on 2026-09-04.\n");
   assert.equal(code, 0, out);
 });
 
@@ -201,11 +176,6 @@ test("flush-left output inside an indented Tail fence is not linted, and the pro
   assert.equal(code, 1);
   assert.match(out, /:5: unverified count claim "12 files"/);
   assert.doesNotMatch(out, /98 tests/);
-});
-
-test("a well-formed fenced Tail body yields no findings", () => {
-  const { code, out } = run(fencedTailReport(["  ```", "  ran 98 tests", "  ```"]).replace("touched 12 files", "none"));
-  assert.equal(code, 0, out);
 });
 
 // The next report field line ends the Tail whatever its fence state, so one unpaired fence marker

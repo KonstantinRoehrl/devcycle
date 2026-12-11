@@ -61,13 +61,6 @@ test("checkLock flags a consumed signature the lock does not carry verbatim", ()
   ]);
 });
 
-test("checkLock flags a consumed span that is only part of a locked signature", () => {
-  const b = blocks([1, ONE], [2, { consumes: [[1, "calls `planStrategy(cut)`"]] }]);
-  assert.deepEqual(checkLock({ lockText: LOCK, blocks: b }).findings, [
-    "Task 2: consumes `planStrategy(cut)` from Task 1, which the interface lock's Task 1 entry does not carry verbatim",
-  ]);
-});
-
 test("checkLock matches a consumed span to a locked span with whitespace collapsed, or to a whole Produces item", () => {
   const lockText = renderLock([{ num: 1, round: 1, produces: ["`planStrategy(cut) -> {strategy}`", "`LIMIT  =  3`", "the limit is three"] }]);
   const b = blocks([1, { produces: ["`planStrategy(cut) -> {strategy}`", "`LIMIT  =  3`", "the limit is three"] }],

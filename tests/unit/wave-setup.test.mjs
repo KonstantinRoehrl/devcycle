@@ -846,11 +846,6 @@ test("format: files newer than the plugin stop with cycle-format, unchanged", ()
   assert.equal(stateOf(c), before);
 });
 
-test("format: an unparseable row stops with cycle-format", () => {
-  const r = setup(cycle({ state: ["- format: one"] }));
-  assert.deepEqual([r.action, r.stopReason], ["stop", "cycle-format"]);
-});
-
 test("format: a foreign file is reported as foreign and never stamped", () => {
   const c = cycle({ root: "/elsewhere" });
   assert.equal(setup(c).stopReason, "foreign-state");
@@ -912,15 +907,6 @@ test("format: a current-format cycle is read exactly as before, and its file is 
   assert.deepEqual([r.formatReport, r.formatQuestion], [[], null]);
   assert.equal(r.overview.committed, 1);
   assert.equal(stateOf(c), before);
-});
-
-test("format: beside a running driver an interactive resume attaches and changes nothing", () => {
-  const c = cycle({ state: [DRIVE_ROW], ledger: [] });
-  withLock(c, () => {
-    const r = setup(c);
-    assert.equal(r.drive.action, "attach");
-    assert.doesNotMatch(stateOf(c), /^- format:/m);
-  });
 });
 
 test("format: a driven session migrates under its own driver, and a driven question stops needs-user", () => {

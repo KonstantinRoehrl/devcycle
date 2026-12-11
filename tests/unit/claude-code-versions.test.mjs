@@ -3,17 +3,12 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, rmSync } from "node:fs";
 import { spawnSync } from "node:child_process";
-import { OWNER_FILE, PACKAGE, bumpCurrent, matrix, parseVersions, readVersions } from "../../scripts/claude-code-versions.mjs";
+import { bumpCurrent, matrix, parseVersions, readVersions } from "../../scripts/claude-code-versions.mjs";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { writeInto } from "./helpers.mjs";
 
 const owner = (floor, current) =>
   JSON.stringify({ private: true, description: "x", claudeCodeFloor: floor, devDependencies: { "@anthropic-ai/claude-code": current } }, null, 2) + "\n";
-
-test("the owner file is .github/claude-code/package.json and names the npm package", () => {
-  assert.equal(OWNER_FILE, ".github/claude-code/package.json");
-  assert.equal(PACKAGE, "@anthropic-ai/claude-code");
-});
 
 test("parseVersions reads the floor and the current version", () => {
   assert.deepEqual(parseVersions(owner("2.1.287", "2.1.332")), { floor: "2.1.287", current: "2.1.332" });

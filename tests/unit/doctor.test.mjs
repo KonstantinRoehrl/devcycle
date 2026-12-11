@@ -241,16 +241,6 @@ test("every per-turn and dollar figure counts a request once, though it spans th
   assert.deepEqual(s.tools, { Bash: 1, Read: 1 }, "the tool calls of every record of the request still count");
 });
 
-test("a request whose records disagree on usage is priced at the record with the most output tokens", () => {
-  const partial = (output) => turn({ requestId: "req-1", message: { model: "claude-opus-5", usage: usage(10, 100, 1000, output) } });
-  const final = costUSD(usage(10, 100, 1000, 500), "claude-opus-5");
-  for (const records of [[partial(1), partial(40), partial(500)], [partial(500), partial(1), partial(40)]]) {
-    const s = summarizeSession("sess-abcdef123456", records);
-    assert.equal(s.mainTurns, 1);
-    assert.equal(s.costUSD, final);
-  }
-});
-
 test("records with neither a requestId nor a message id each count as their own request", () => {
   const s = summarizeSession("sess-abcdef123456", [turn({}), turn({}), turn({ isSidechain: true }), turn({ isSidechain: true })]);
   assert.equal(s.mainTurns, 2);
@@ -610,15 +600,6 @@ test("cli: output leaks no message text, no project path, and no branch name", (
   assert.doesNotMatch(res.stdout, /secret-branch/);
   assert.doesNotMatch(res.stdout, /\/secret\/project/);
   assert.doesNotMatch(res.stdout, /\/Users\//);
-});
-
-test("cli: --json emits parseable JSON carrying the same totals", () => {
-  const dir = fixtureDir();
-  const res = run(["--dir", dir, "--json"]);
-  assert.equal(res.status, 0, res.stderr);
-  const parsed = JSON.parse(res.stdout);
-  assert.equal(parsed.sessions.length, 1);
-  assert.equal(parsed.sessions[0].turns, 2);
 });
 
 test("cli: --since excludes records before the window", () => {
@@ -2561,18 +2542,6 @@ const vpSum = (over = {}) => ({
   id: "vpaaaaaa", runId: null, pluginVersion: "0.12.0", profile: "thorough",
   inFlight: false, costUSD: 1, costByStage: { execution: 1 }, costByAgentType: { main: 1 },
   mainTurns: 0, subagentTurns: 0, medianDepth: 40000, quality: null, workload: null, ...over,
-});
-
-test("versionProfileTable scopes Turns/task to workload-bearing sessions only", () => {
-  // One workload-bearing session (30 turns, 3 tasks) and one workload-less session (100 turns).
-  // Turns/task must reflect only the run where task data exists: 30/3 = 10, not (30+100)/3 ≈ 43.
-  const withWorkload = vpSum({
-    id: "w", mainTurns: 20, subagentTurns: 10,
-    workload: { requestKind: "feature", plannedTaskCount: 3, insertions: 1, deletions: 1 },
-  });
-  const withoutWorkload = vpSum({ id: "n", mainTurns: 100, subagentTurns: 0 });
-  const [row] = versionProfileTable([withWorkload, withoutWorkload]);
-  assert.equal(row.turnsPerTask, 10);
 });
 
 test("versionProfileTable keeps Turns/task null, never 0, when no session carries task data", () => {

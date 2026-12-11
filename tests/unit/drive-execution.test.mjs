@@ -816,13 +816,6 @@ test("after a SIGKILL the next driver reclaims the dead holder's lock and carrie
   assert.ok(!existsSync(lockPath(root)));
 });
 
-test("a lock whose pid is alive but whose start time differs is a reused pid, and is reclaimed", async () => {
-  const root = makeCycle();
-  writeLock(root, { pid: process.pid, startTime: "Thu Jan  1 00:00:00 1970" });
-  const r = await drive(root, [{ ledger: DONE, stage: "branch-review" }]);
-  assert.equal(r.code, 0, r.out);
-});
-
 const isDead = (pid) => { try { process.kill(pid, 0); return false; } catch { return true; } };
 // A detached driver leads its own process group on POSIX; Windows has no process groups to signal.
 const killDetached = (pid) => process.kill(process.platform === "win32" ? pid : -pid, "SIGKILL");

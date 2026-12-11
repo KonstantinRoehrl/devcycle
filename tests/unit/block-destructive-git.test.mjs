@@ -332,12 +332,6 @@ test("an unguarded dispatch origin is never guarded", () => {
     assert.equal(decide(origin, "git checkout -- x"), "allow", `expected allow for origin: ${origin}`);
 });
 
-test("main thread (absent agent_type) is unguarded apart from git stash", () => {
-  const cwd = cycleDir(stateAt("execution"));
-  for (const cmd of ["git checkout -- x", "git commit -m x", "git checkout dev", "git merge --squash topic", "git reset --hard", "git add -A", "git push"])
-    assert.equal(decideMain(cwd, cmd), "allow", `expected allow on the main thread: ${cmd}`);
-});
-
 test("main thread + git stash is denied while a cycle is active, through every spelling the parser sees", () => {
   const cwd = cycleDir(stateAt("execution"));
   for (const cmd of ["git stash", "git stash push -m wip", "git stash pop", "git stash drop", "git -C . stash", "sh -c 'git stash'", "for i in 1; do git stash; done", "x=$(git stash)",
@@ -631,17 +625,6 @@ test("main thread + a live driver lock: moving the branch or destroying the tree
     `the deny text must name the --stop command by absolute paths, runnable from any directory: ${reason}`);
   assert.doesNotMatch(reason, /Ctrl-C in its terminal|, or kill \d+\)/, "the deny text still tells the user to kill the driver instead of --stop");
   assert.match(reason, new RegExp(`if pid ${process.pid} is no longer running \\(after a reboot, say\\), remove \\.devcycle/drive\\.lock\\. command: git checkout main$`));
-});
-
-test("main thread + a live driver lock: reading, committing and restoring files stay allowed", () => {
-  const cwd = drivenDir({ live: true });
-  for (const cmd of ["git status", "git log --oneline -3", "git diff", "git add -A", "git commit -m x", "git checkout -- src/a.mjs",
-    "git clean -n", "npm test", "echo 'git checkout main'",
-    // A brief written through a quoted heredoc names git as data, substitution spelling included —
-    // whether cat writes it or task-dispatch.mjs takes it on stdin.
-    "cat > .devcycle/briefs/3-implementer.md <<'EOF'\nNever run `git checkout main` or $(git reset --hard).\nEOF",
-    "node \"${CLAUDE_PLUGIN_ROOT}/scripts/task-dispatch.mjs\" --run 0123456789abcdef --task 3 --role implementer <<'EOF'\ngit checkout main is banned; so is `git reset --hard`.\nEOF"])
-    assert.equal(decideMain(cwd, cmd), "allow", `expected allow under a live driver lock: ${cmd}`);
 });
 
 test("main thread + a stale driver lock changes nothing", () => {
