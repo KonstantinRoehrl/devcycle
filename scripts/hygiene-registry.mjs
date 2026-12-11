@@ -19,6 +19,9 @@ const MODES = ["static", "executing", "mutation"];
 const FORBIDDEN_ARGS = ["--fix", "--write", "--with-metadata", "--output-file", "--generate-badge", "-o", "--output_file", "--inPlace", "apply"];
 // A flag whose value is a location the tool writes to: it must sit under {scratch}/, never in the repo.
 const OUTPUT_ARGS = ["--output", "--output-dir", "--out-dir", "--report-dir", "--target-dir"];
+// inPlace set to true in any config syntax (JSON, JS, YAML, TOML): optional quotes around the key, `:` or `=`, optional quotes around the value.
+const IN_PLACE_TRUE_RE = /(?<![\w$])["']?inPlace["']?\s*[:=]\s*["']?true\b/;
+const IN_PLACE_FALSY_VALUES = ["", "false", "0", "no", "off"];
 const ROUTES = ["verification", "judgment", "watch"];
 export const METRICS = ["ccn", "cognitive", "nesting", "params", "nloc", "fileLines"];
 const WHEN_KEYS = ["anyFile", "packageDependency"];
@@ -43,7 +46,9 @@ function placeholderErrors(path, value, allowProject = false) {
 function argErrors(path, args) {
   const errors = [];
   args.forEach((arg, i) => {
-    if (FORBIDDEN_ARGS.includes(arg)) errors.push(`${path}: forbidden arg ${arg}; an invocation must stay read-only`);
+    const inPlaceValue = arg.startsWith("--inPlace=") ? arg.slice("--inPlace=".length).toLowerCase() : undefined;
+    if (FORBIDDEN_ARGS.includes(arg) || (inPlaceValue !== undefined && !IN_PLACE_FALSY_VALUES.includes(inPlaceValue)))
+      errors.push(`${path}: forbidden arg ${arg}; an invocation must stay read-only`);
     if (arg === "--cache" && !(args[i + 1] === "--cache-location" && String(args[i + 2]).startsWith("{scratch}/")))
       errors.push(`${path}: --cache must be followed by --cache-location {scratch}/..., or the tool writes its cache into the repo`);
     for (const flag of OUTPUT_ARGS) {
@@ -52,6 +57,12 @@ function argErrors(path, args) {
     }
   });
   return errors;
+}
+
+// A string is searched as written; an object through its JSON and through each string it holds, whose quotes JSON escapes.
+function writesInPlace(content) {
+  if (typeof content === "string") return IN_PLACE_TRUE_RE.test(content);
+  return IN_PLACE_TRUE_RE.test(JSON.stringify(content)) || Object.values(content).some((v) => (typeof v === "string" || (v !== null && typeof v === "object")) && writesInPlace(v));
 }
 
 function modeErrors(path, mode, hasProjects) {
@@ -78,7 +89,7 @@ function modeErrors(path, mode, hasProjects) {
     else {
       errors.push(...placeholderErrors(`${path}.files`, files));
       for (const [name, content] of Object.entries(files))
-        if (/"?inPlace"?\s*:\s*true/.test(JSON.stringify(content)))
+        if (writesInPlace(content))
           errors.push(`${path}.files.${name}: inPlace rewrites the repo's sources; a mutation tool must run in a scratch copy`);
     }
   }

@@ -275,6 +275,28 @@ test("a mutation mode is a known mode, and inPlace and apply are forbidden", () 
     /files\.stryker\.config\.json: inPlace rewrites the repo's sources/);
 });
 
+test("inPlace is rejected in every written config form and every argument form", () => {
+  const mutationTool = (reg, mode) => reg.tools.push({ ...structuredClone(tool(reg, "knip")), id: "mut", modes: { mutation: mode } });
+  const withFiles = (files) => (reg) => mutationTool(reg, { invocations: [{ id: "default", args: ["run"] }], files });
+  const withArgs = (...args) => (reg) => mutationTool(reg, { invocations: [{ id: "default", args }] });
+  const inPlaceFile = /files\.cfg: inPlace rewrites the repo's sources/;
+  for (const text of ['{"inPlace": true}', "{'inPlace': true}", "inPlace = true", "inPlace: true", '{"inPlace":"true"}', "module.exports = { inPlace: true };"])
+    expectError(withFiles({ cfg: text }), inPlaceFile);
+  expectError(withFiles({ cfg: { inPlace: true } }), inPlaceFile);
+  expectError(withFiles({ cfg: { nested: { inPlace: true } } }), inPlaceFile);
+  expectError(withFiles({ cfg: { json: '{"inPlace": true}' } }), inPlaceFile);
+  expectError(withArgs("run", "--inPlace=true"), /forbidden arg --inPlace=true/);
+  expectError(withArgs("run", "--inPlace=1"), /forbidden arg --inPlace=1/);
+  expectError(withArgs("run", "--inPlace", "true"), /forbidden arg --inPlace/);
+
+  const okFiles = fresh();
+  withFiles({ a: '{"inPlace": false}', b: "inPlace = false", c: '{"inPlaceX": true}', d: { inPlace: false }, e: '{"enabled": true}', f: "notinPlace: true" })(okFiles);
+  assert.deepEqual(validateRegistry(okFiles), []);
+  const okArgs = fresh();
+  withArgs("run", "--inPlace=false", "--inPlaceMode=true")(okArgs);
+  assert.deepEqual(validateRegistry(okArgs), []);
+});
+
 test("the test-hygiene scanner is registered for every stack, with its five kinds", () => {
   assert.deepEqual(loadRegistry().scanners["test-hygiene"],
     { sweep: "test-hygiene", kinds: ["obsolete-test", "legacy-test", "hollow-test", "redundant-test", "disabled-test"], stacks: null });

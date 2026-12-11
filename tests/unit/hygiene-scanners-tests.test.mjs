@@ -235,3 +235,55 @@ test("a python deprecation warning counts only inside the function that raises i
   assert.deepEqual(legacyNames(PY_LEGACY("@deprecated\ndef old():\n    return 1\n\n\ndef fresh():\n    return 2\n")), ["test_old"]);
   assert.deepEqual(legacyNames(PY_LEGACY("@deprecated\ndef old():\n    return 1\n\ndef fresh():\n    return 2\n")), ["test_old"]);
 });
+
+const PAIR_SRC = "export function dead() {\n  return 1;\n}\nexport function used() {\n  return 2;\n}\n";
+const PAIR_FILES = (body) => ({ "src/pair.mjs": PAIR_SRC, "src/cli.mjs": 'import { used } from "./pair.mjs";\nused();\n',
+  "tests/pair.test.mjs": NODE_HEAD + 'import { dead, used } from "../src/pair.mjs";\n\ntest("pair", () => {\n' + body + "});\n" });
+const PAIR_DEAD = [
+  { id: "knip:src/pair.mjs:1:dead", kind: "dead-code", file: "src/pair.mjs", line: 1, symbol: "dead", noisy: false },
+  { id: "knip:src/pair.mjs:4:used", kind: "test-only-code", file: "src/pair.mjs", line: 4, symbol: "used", noisy: false },
+];
+
+test("a test is obsolete only when every subject is dead: one live or unreported subject keeps it", () => {
+  const both = PAIR_FILES("  assert.equal(dead(), 1);\n  assert.equal(used(), 2);\n");
+  assert.deepEqual(kindsOf(scanWith(both, PAIR_DEAD)), [], "used() is still called by production code");
+  assert.deepEqual(kindsOf(scanWith(both, PAIR_DEAD.slice(0, 1))), [], "used() is not reported dead at all");
+  const onlyDead = PAIR_FILES("  assert.equal(dead(), 1);\n");
+  assert.deepEqual(kindsOf(scanWith(onlyDead, PAIR_DEAD)), ["obsolete-test"], "the same test naming just the dead symbol is obsolete");
+});
+
+const MATH_HEAD = NODE_HEAD + 'import { add } from "../src/math.mjs";\n\n';
+const MATH_SRC = { "src/math.mjs": "export function add(a, b) {\n  return a + b;\n}\n" };
+const redundantNames = (body) => scanWith({ ...MATH_SRC, "tests/m.test.mjs": MATH_HEAD + body }, []).filter((c) => c.kind === "redundant-test").map((c) => c.symbol);
+
+test("a test is redundant only when its assertions are a strict subset of one other test's, on the same subjects", () => {
+  const t = (name, ...asserts) => `test("${name}", () => {\n${asserts.map((a) => `  assert.equal(add(${a}), ${a.split(", ").reduce((x, y) => x + Number(y), 0)});\n`).join("")}});\n\n`;
+  assert.deepEqual(redundantNames(t("one", "1, 2") + t("two", "1, 2")), [], "equal assertion sets are not redundant");
+  assert.deepEqual(redundantNames(t("small", "1, 2", "5, 5") + t("big", "1, 2", "2, 2", "3, 3")), [], "one assertion the other lacks keeps the test");
+  assert.deepEqual(redundantNames(t("small", "1, 2") + t("big", "1, 2", "2, 2")), ["small"]);
+});
+
+test("a test with one mock-interaction assertion and one real assertion is not hollow", () => {
+  const mixed = 'import { run } from "./run";\ntest("mixed", () => {\n  const fn = jest.fn();\n  const out = run(fn);\n  expect(fn).toHaveBeenCalled();\n  expect(out).toBe(3);\n});\n';
+  assert.deepEqual(scan({ "src/run.test.js": mixed }), []);
+});
+
+test("a test restating only some of its assertions as subject constants is not hollow", () => {
+  const files = { ...MATH, "tests/math.test.mjs": NODE_HEAD + 'import { LIMIT, add } from "../src/math.mjs";\n\ntest("limit and add", () => {\n  assert.equal(LIMIT, 5);\n  assert.equal(add(1, 2), 3);\n});\n' };
+  assert.deepEqual(scanWith(files, []), []);
+});
+
+test("a commented-out assertion does not save a hollow test", () => {
+  const files = { "tests/c.test.mjs": NODE_HEAD + 'test("commented", () => {\n  // assert.equal(1 + 1, 3);\n  run();\n});\n' };
+  assert.deepEqual(scan(files).map((c) => [c.symbol, c.detail]), [["commented", "no assertion"]]);
+});
+
+test("a Go subtest is judged on its own and its parent is not", () => {
+  const go = 'package pkg\n\nimport "testing"\n\nfunc TestAdd(t *testing.T) {\n\tt.Run("small", func(t *testing.T) {\n\t\tif Add(1, 2) != 3 {\n\t\t\tt.Error("bad")\n\t\t}\n\t})\n\tt.Run("empty", func(t *testing.T) {\n\t\tAdd(0, 0)\n\t})\n}\n';
+  assert.deepEqual(brief(scan({ "pkg/add_test.go": go })), [["hollow-test", "pkg/add_test.go", "empty"]]);
+});
+
+test("an xunit Theory is scanned like a Fact: hollow when it asserts nothing, disabled when skipped", () => {
+  const cs = 'using Xunit;\n\npublic class T\n{\n    [Theory]\n    [InlineData(1)]\n    public void Param(int x)\n    {\n        Run(x);\n    }\n\n    [Theory(Skip = "flaky")]\n    public void Off(int x)\n    {\n        Assert.Equal(1, x);\n    }\n}\n';
+  assert.deepEqual(brief(scan({ "T.Tests/T.cs": cs })), [["hollow-test", "T.Tests/T.cs", "Param"], ["disabled-test", "T.Tests/T.cs", "Off"]]);
+});

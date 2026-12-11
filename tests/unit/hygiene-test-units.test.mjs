@@ -95,3 +95,37 @@ test("a unit that reaches a source module as a namespace, a whole-module require
   const units = resolveSubjects("tests/u.test.mjs", text, extractTestUnits("tests/u.test.mjs", text), tree({ ...sources, "tests/u.test.mjs": text }));
   assert.ok(units.filter((u) => u.kind === "test").every((u) => u.unresolved === false), "a namespace of a node builtin is not a source module");
 });
+
+const GO_SUBTESTS = 'package pkg\n\nimport "testing"\n\nfunc TestAdd(t *testing.T) {\n\tt.Run("small", func(t *testing.T) {\n\t\tif Add(1, 2) != 3 {\n\t\t\tt.Error("bad")\n\t\t}\n\t})\n\tt.Run("empty", func(t *testing.T) {\n\t\tAdd(0, 0)\n\t})\n}\n';
+const spans = (file, text) => extractTestUnits(file, text).map((u) => [u.name, u.line, u.endLine]);
+
+test("a unit reports the first and last line it spans", () => {
+  assert.deepEqual(spans("a.test.js", 'test("a", () => {\n  expect(1).toBe(1);\n  expect(2).toBe(2);\n});\ntest("b", () => { expect(1).toBe(1); });\n'), [["a", 1, 4], ["b", 5, 5]]);
+  assert.deepEqual(spans("test_a.py", "def test_a():\n    assert 1\n    assert 2\n\n\ndef test_b():\n    assert 1\n"), [["test_a", 1, 3], ["test_b", 6, 7]]);
+  assert.deepEqual(spans("add_test.go", GO_SUBTESTS), [["TestAdd", 5, 14], ["small", 6, 10], ["empty", 11, 13]]);
+  const skipped = 'import pytest\n\npytestmark = pytest.mark.skip(reason="later")\n\n\ndef test_a():\n    assert 1\n';
+  assert.deepEqual(extractTestUnits("test_m.py", skipped).filter((u) => u.kind === "group").map((u) => [u.line, u.endLine]), [[1, 7]], "a module-level group ends on the file's last line, not the empty one after it");
+});
+
+test("a t.Run call inside a Go test is a test unit of its own", () => {
+  const units = extractTestUnits("add_test.go", GO_SUBTESTS);
+  assert.deepEqual(units.map((u) => [u.kind, u.name]), [["test", "TestAdd"], ["test", "small"], ["test", "empty"]]);
+  assert.deepEqual(units.map((u) => u.assertions.length > 0), [true, true, false]);
+});
+
+test("a commented-out assertion is not an assertion, in each language that has line comments", () => {
+  const js = 'test("c", () => {\n  // expect(1).toBe(2);\n  run();\n});\n';
+  const py = "def test_c():\n    # assert 1 == 2\n    run()\n";
+  const go = 'package pkg\n\nimport "testing"\n\nfunc TestC(t *testing.T) {\n\t// t.Error("bad")\n\trun()\n}\n';
+  for (const [file, text] of [["a.test.js", js], ["test_c.py", py], ["c_test.go", go]]) {
+    const [unit] = extractTestUnits(file, text).filter((u) => u.kind === "test");
+    assert.deepEqual(unit.assertions, [], file);
+  }
+});
+
+test("an xunit Theory is a test and a skipped Theory is disabled", () => {
+  const text = 'using Xunit;\n\npublic class T\n{\n    [Theory]\n    [InlineData(1)]\n    public void Param(int x)\n    {\n        Assert.Equal(1, x);\n    }\n\n'
+    + '    [Theory(Skip = "flaky")]\n    public void Off(int x)\n    {\n        Assert.Equal(1, x);\n    }\n}\n';
+  const units = extractTestUnits("T.cs", text).filter((u) => u.kind === "test");
+  assert.deepEqual(units.map((u) => [u.name, u.framework, u.disabled?.reason ?? null]), [["Param", "xunit", null], ["Off", "xunit", "flaky"]]);
+});
