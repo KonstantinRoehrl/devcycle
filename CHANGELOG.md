@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.41.0 — 2026-12-11
+
+- feat: Windows support outside the driver, a test-hygiene sweep and an always-on cost report
+
 devcycle now runs on Windows outside the unattended driver, `/devcycle:maintain` can find weak tests in any repo, and every pull request reports what it adds to the plugin's always-on token cost.
 
 **Windows outside the driver (#565, #570, #419, #562).** Every OS difference is now owned once, by `workflows/lib/platform.js`: process listing, process-tree signalling through Git for Windows' MSYS tools, command resolution and the Windows code that four modules each held. Scripts, hooks and workflows that spawned processes or built paths by hand go through it. The whole unit suite runs in the Windows CI job, and each remaining POSIX-only test skips with a reason that names the behaviour or the tracking issue. Git for Windows is a prerequisite, and a missing MSYS tool is reported by name. A tree kill never signals a pid whose start time it cannot confirm, and an unreadable listing reads as unknown, never as success. When `claude` resolves to an npm `.cmd` or `.bat` shim, its prompt now goes to the child on stdin: cmd.exe cut a multi-line prompt at its first newline and refused one over 8191 characters, so sweeps and review panels got a one-line prompt or none, with no error naming the cause. Known residue is recorded in `docs/known-issues.md`: a Windows SIGKILL stop can leave native grandchildren running, and the review panel's optional cross-model lens still passes its prompt to `codex` as an argument (#571).
