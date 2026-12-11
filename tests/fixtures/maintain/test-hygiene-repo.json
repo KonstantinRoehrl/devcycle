@@ -1,0 +1,5 @@
+{
+  "scripts/math.mjs": "export function add(a, b) {\n  return a + b;\n}\n\nexport function gone() {\n  return 0;\n}\n\n/** @deprecated use add */\nexport function plus(a, b) {\n  return a + b;\n}\n\nexport function rare() {\n  return 42;\n}\n",
+  "scripts/cli.mjs": "import { add, rare } from \"./math.mjs\";\n\nif (process.argv[2] === \"--rare\") console.log(rare());\nconsole.log(add(1, 2));\n",
+  "tests/math.test.mjs": "import { test } from \"node:test\";\nimport assert from \"node:assert/strict\";\nimport { add, gone, plus, rare } from \"../scripts/math.mjs\";\n\ntest(\"adds small\", () => {\n  assert.equal(add(1, 2), 3);\n});\n\ntest(\"adds\", () => {\n  assert.equal(add(1, 2), 3);\n  assert.equal(add(2, 2), 4);\n});\n\ntest(\"gone\", () => {\n  assert.equal(gone(), 0);\n});\n\ntest(\"plus\", () => {\n  assert.equal(plus(1, 1), 2);\n});\n\ntest(\"hollow\", () => {\n  add(1, 2);\n});\n\ntest(\"skipped\", { skip: \"waiting on #12\" }, () => {\n  assert.equal(add(1, 2), 3);\n});\n\ntest(\"rare\", () => {\n  assert.equal(rare(), 42);\n});\n"
+}

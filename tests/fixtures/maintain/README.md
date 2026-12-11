@@ -4,7 +4,9 @@ Data for the `/devcycle:maintain` hygiene sweep's suites. `dead-code-repo.json` 
 map of a small JS/Angular repo with known dead code and decoys; `hygiene-sweep-fixture.test.mjs`
 writes it out per test. `complexity-repo.json` is the same shape for the complexity sweep: one hotspot
 and three decoys (a marked generated file, a large cohesive table, a complex file nobody changes);
-`hygiene-sweep-complexity-fixture.test.mjs` writes it out per test. `graph-repo/`, `no-graph-repo/` and `issues/` feed the graph and issue folds.
+`hygiene-sweep-complexity-fixture.test.mjs` writes it out per test. `test-hygiene-repo.json` is the same shape for the test-hygiene
+sweep: one obsolete, one legacy, one redundant, one hollow and one disabled test, and the test of a live but rarely used function that stays unflagged;
+`hygiene-sweep-test-hygiene-fixture.test.mjs` writes it out per test. `graph-repo/`, `no-graph-repo/` and `issues/` feed the graph and issue folds.
 
 ## Recorded tool output
 
