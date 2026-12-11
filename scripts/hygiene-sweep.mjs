@@ -6,18 +6,21 @@
 // The verification dispatch, not this script, decides what is a finding. `finalize` folds that
 // dispatch's verdicts (verification-routed kinds) and the judgment dispatch's judgments
 // (judgment-routed kinds) into one section, entry list and count set per sweep.
+// `mutate` runs the mutation-class tools, on their own consent, in a scratch copy of the tracked files and merges what they report.
 // `references/hygiene-sweeps.json` owns every pin, invocation, kind and severity read here.
 import { spawnSync } from "node:child_process";
-import { accessSync, closeSync, constants, existsSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, statSync, writeFileSync } from "node:fs";
+import { accessSync, closeSync, constants, copyFileSync, existsSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, readlinkSync, readSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { basename, delimiter, dirname, extname, join, matchesGlob, normalize, relative, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import platform from "../workflows/lib/platform.js";
 import { parseFlags } from "./cli-flags.mjs";
 import { kindIndex, loadRegistry, sourcedKinds } from "./hygiene-registry.mjs";
 import { ADAPTERS, ignoreGlobs } from "./hygiene-adapters.mjs";
+import { STRYKER_RUNNERS, strykerConfig, withMutantsDir } from "./hygiene-mutation.mjs";
 import { SCANNERS, SOURCE_EXTENSIONS } from "./hygiene-scanners.mjs";
 import { readMaintenanceFindings, readMaintenanceFindingsAtRef } from "./maintenance-findings.mjs";
 import { gitToplevel, recordPath, runsDirForRepo, writeLine } from "./run-record.mjs";
+import { makeTempDir } from "./temp-dir.mjs";
 
 // The sweep an lcov report is evidence for: it shows which dead-code candidates no test reaches.
 const LCOV_SWEEP = "dead-code";
@@ -29,6 +32,12 @@ const BINARY_EXTS = new Set([".png", ".jpg", ".jpeg", ".gif", ".webp", ".avif", 
   ".eot", ".mp3", ".mp4", ".webm", ".ogg", ".wav", ".mov", ".pdf", ".zip", ".gz", ".wasm"]);
 const git = (repoRoot, args) =>
   spawnSync("git", ["-C", repoRoot, ...args], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024, windowsHide: true });
+
+function trackedFiles(repoRoot) {
+  const listed = git(repoRoot, ["ls-files", "-z"]);
+  if (listed.status !== 0) throw new Error(`git ls-files failed in ${repoRoot}: ${listed.error?.message ?? firstLine(listed.stderr)}`);
+  return listed.stdout.split("\0").filter(Boolean);
+}
 
 export function detectStacks(files, registry) {
   // A manifest under .github/ declares CI tooling (such as the Claude Code versions Dependabot bumps), not a stack the project is written in.
@@ -287,6 +296,12 @@ function expandProjects(tool, repoRoot) {
   return { projects: leaves.slice(0, cap), incomplete, note: solutionRoot ? `solution ${config}: ${Math.min(leaves.length, cap)} referenced projects` : null };
 }
 
+// The root manifests of a tool's stacks that the repo tracks, shallowest first.
+function anchorFilesOf(tool, files, registry) {
+  const signals = new Set(tool.stacks.flatMap((st) => registry.stacks[st].signals));
+  return files.filter((f) => signals.has(basename(f))).sort((a, b) => a.split("/").length - b.split("/").length);
+}
+
 function runOneTool({ tool, mode }, { repoRoot, outDir, files, read, dependenciesInstalled, runTool, onPath, anchorFiles, churn, lines, config, registry, stacks, adapters }) {
   const row = { source: tool.id, sweep: tool.sweep, kinds: tool.kinds, class: mode, method: tool.adapter === "raw" ? "tool-raw" : "tool",
     downloaded: false, version: tool.version, note: null };
@@ -490,16 +505,15 @@ function withIds(raw) {
   return candidates;
 }
 
+const NEEDS_CONSENT_NOTE = { executing: "executing class: needs this pass's consent",
+  mutation: "mutation class: needs this pass's mutation consent, then hygiene-sweep.mjs mutate" };
+
 export function runSweep({ repoRoot, outDir, consent = { executing: false, coverage: false }, registry = loadRegistry(),
   runTool = defaultRunTool, files, churn, lines = new Map(), commits = [], now = Date.now(), onPath = onPathDefault, hotspots = null,
   storeRef = null, scanners = SCANNERS, adapters = ADAPTERS, blameCap = BLAME_CAP_FILES, extraCandidates = [], extraSource = "extra" }) {
   outDir = resolve(outDir);
   mkdirSync(outDir, { recursive: true });
-  if (!files) {
-    const listed = git(repoRoot, ["ls-files", "-z"]);
-    if (listed.status !== 0) throw new Error(`git ls-files failed in ${repoRoot}: ${listed.error?.message ?? firstLine(listed.stderr)}`);
-    files = listed.stdout.split("\0").filter(Boolean);
-  }
+  files ??= trackedFiles(repoRoot);
   const degraded = [];
   if (!churn) {
     const measured = churnByFile(repoRoot);
@@ -522,7 +536,7 @@ export function runSweep({ repoRoot, outDir, consent = { executing: false, cover
   // A fallback tool is judged after every other selection, against the row its primary already earned.
   for (const sel of [...selections.filter((s) => !s.tool.fallbackFor), ...selections.filter((s) => s.tool.fallbackFor)]) {
     if (sel.status !== "run") {
-      rows.push(rowOf(sel, sel.status, sel.status === "needs-consent" ? "executing class: needs this pass's consent" : sel.note ?? null));
+      rows.push(rowOf(sel, sel.status, sel.status === "needs-consent" ? NEEDS_CONSENT_NOTE[sel.mode] : sel.note ?? null));
       continue;
     }
     const primary = sel.tool.fallbackFor && rows.find((r) => r.source === sel.tool.fallbackFor);
@@ -530,8 +544,7 @@ export function runSweep({ repoRoot, outDir, consent = { executing: false, cover
       rows.push(rowOf(sel, "not-applicable", `superseded by ${sel.tool.fallbackFor}`));
       continue;
     }
-    const signals = new Set(sel.tool.stacks.flatMap((st) => registry.stacks[st].signals));
-    const anchorFiles = files.filter((f) => signals.has(basename(f))).sort((a, b) => a.split("/").length - b.split("/").length);
+    const anchorFiles = anchorFilesOf(sel.tool, files, registry);
     const { row, candidates, notes = [] } = runOneTool(sel, { repoRoot, outDir, files, read, dependenciesInstalled, runTool, onPath, anchorFiles,
       churn, lines, config, registry, stacks, adapters });
     rows.push(row);
@@ -572,6 +585,96 @@ export function runSweep({ repoRoot, outDir, consent = { executing: false, cover
   writeFileSync(join(outDir, "coverage.json"), JSON.stringify(coverage, null, 2) + "\n");
   writeFileSync(join(outDir, "judgment-inputs.json"), JSON.stringify({ items: judgment.items }, null, 2) + "\n");
   return { candidates, clusters: ordered, coverage };
+}
+
+// A symlink stays a symlink and anything that is neither a file nor a link is left out; a tracked path deleted from the checkout is skipped.
+function copyTracked(repoRoot, files, copy) {
+  const copied = [];
+  for (const rel of files) {
+    const from = join(repoRoot, rel), to = join(copy, rel);
+    let stat;
+    try { stat = lstatSync(from); } catch { continue; }
+    if (!stat.isFile() && !stat.isSymbolicLink()) continue;
+    mkdirSync(dirname(to), { recursive: true });
+    if (stat.isSymbolicLink()) symlinkSync(readlinkSync(from), to);
+    else copyFileSync(from, to);
+    copied.push(rel);
+  }
+  return copied;
+}
+
+// Each returns the reason the copy could not be prepared, or null.
+const MUTATION_PREPARE = {
+  stryker({ tool, copy, scratch, rootPackage, runTool }) {
+    const declared = { ...rootPackage?.dependencies, ...rootPackage?.devDependencies };
+    const runner = Object.keys(STRYKER_RUNNERS).find((name) => name in declared);
+    writeFileSync(join(scratch, "stryker.config.json"), JSON.stringify(strykerConfig({ runner, scratch }), null, 2) + "\n");
+    const installed = runTool({ argv: ["npm", "install", "--no-save", "--no-audit", "--no-fund", `@stryker-mutator/core@${tool.version}`,
+      `${STRYKER_RUNNERS[runner]}@${tool.version}`], cwd: copy, env: process.env });
+    return installed.error || installed.status !== 0 ? `install failed: ${installed.error ?? firstLine(installed.stderr)}` : null;
+  },
+  mutmut({ copy, scratch }) {
+    const pyproject = join(copy, "pyproject.toml");
+    writeFileSync(pyproject, withMutantsDir(existsSync(pyproject) ? readFileSync(pyproject, "utf8") : "", join(scratch, "mutants")));
+    return null;
+  },
+};
+
+// Mutation testing runs only here, in a throwaway copy of the tracked files, so the tools can install, write and litter freely
+// while the repo stays as it was. Everything the tools report goes under `outDir`.
+export function mutateSweep({ repoRoot, outDir, consentMutation, registry = loadRegistry(), runTool = defaultRunTool, onPath = onPathDefault, adapters = ADAPTERS }) {
+  if (!consentMutation) throw new Error("mutate needs --consent-mutation");
+  outDir = resolve(outDir);
+  for (const name of ["candidates.json", "coverage.json"])
+    if (!existsSync(join(outDir, name))) throw new Error(`mutate runs after run: ${join(outDir, name)} not found`);
+  const found = readJson(join(outDir, "candidates.json"));
+  const coverage = readJson(join(outDir, "coverage.json"));
+  const files = trackedFiles(repoRoot);
+  const rootPackage = readRootPackage(repoRoot, files);
+  const churn = new Map(Object.entries(found.churn ?? {}));
+  const selected = selectTools(registry, { stacks: coverage.stacks, files, consent: { executing: false, coverage: false }, rootPackage })
+    .filter((sel) => sel.mode === "mutation");
+  const rows = [], raw = [];
+  for (const sel of selected) {
+    const { tool } = sel;
+    const scratch = join(outDir, "tools", tool.id);
+    const copy = makeTempDir("hygiene-mutate-");
+    try {
+      mkdirSync(scratch, { recursive: true });
+      const copied = copyTracked(repoRoot, files, copy);
+      const failure = MUTATION_PREPARE[tool.adapter]?.({ tool, copy, scratch, rootPackage, runTool }) ?? null;
+      if (failure) {
+        rows.push({ source: tool.id, sweep: tool.sweep, kinds: tool.kinds, class: "mutation", method: "tool", downloaded: false, version: tool.version, status: "failed", note: failure });
+        continue;
+      }
+      const { row, candidates } = runOneTool(sel, { repoRoot: copy, outDir, files: copied, read: makeReader(copy), dependenciesInstalled: true, runTool, onPath,
+        anchorFiles: anchorFilesOf(tool, copied, registry), churn, lines: new Map(), config: sweepConfig(repoRoot, registry), registry, stacks: coverage.stacks, adapters });
+      rows.push(row);
+      raw.push(...candidates);
+    } finally {
+      rmSync(copy, { recursive: true, force: true });
+    }
+  }
+  const known = new Set(found.candidates.map((c) => c.id));
+  const added = withIds(raw).filter((c) => !known.has(c.id));
+  const kinds = kindIndex(registry);
+  const ran = new Map(rows.map((r) => [r.source, r]));
+  coverage.rows = [...coverage.rows.map((r) => ran.get(r.source) ?? r), ...rows.filter((r) => !coverage.rows.some((x) => x.source === r.source))];
+  for (const kind of new Set(rows.flatMap((r) => r.kinds))) {
+    const { sweep } = kinds.get(kind);
+    const block = coverage.sweeps[sweep];
+    const complete = fullKinds([kind], coverage.rows.filter((r) => r.sweep === sweep), registry, coverage.dependenciesInstalled).length > 0 &&
+      (kinds.get(kind).dependsOnKinds ?? []).every((d) => coverage.fullKinds.includes(d));
+    if (!complete) continue;
+    if (!block.fullKinds.includes(kind)) block.fullKinds.push(kind);
+    if (!coverage.fullKinds.includes(kind)) coverage.fullKinds.push(kind);
+  }
+  const clusters = withAddedClusters(found.clusters, found.candidates, added, found.churn ?? {})
+    .map((cl) => ({ ...cl, route: kinds.get(cl.kind)?.route ?? "verification" }));
+  writeFileSync(join(outDir, "candidates.json"), JSON.stringify({ candidates: [...found.candidates, ...added],
+    clusters: orderForVerification(clusters, Object.keys(registry.sweeps)), churn: found.churn }, null, 2) + "\n");
+  writeFileSync(join(outDir, "coverage.json"), JSON.stringify(coverage, null, 2) + "\n");
+  return { candidates: added, rows };
 }
 
 const SEVERITY_ORDER = ["low", "medium", "high", "critical"];
@@ -894,6 +997,7 @@ export function finalizeSweep({ outDir, verdicts, judgments = null, depth = "sta
 }
 
 const USAGE = "usage: hygiene-sweep.mjs run --out <dir> [--repo <root>] [--consent-executing] [--consent-coverage] [--hotspots <file>] [--extra-candidates <file>] [--ref <ref>]\n" +
+  "       hygiene-sweep.mjs mutate --out <dir> [--repo <root>] --consent-mutation\n" +
   "       hygiene-sweep.mjs finalize --dir <dir> --verdicts <file> [--judgments <file>] [--depth lean|standard|thorough] [--lcov <file>] [--history <file>] [--run <runId>] [--repo <root>]";
 
 function mainFinalize(rest) {
@@ -926,9 +1030,18 @@ function mainFinalize(rest) {
     verified: total("verified"), suspected: total("suspected"), cleared: total("cleared"), ratchet }) + "\n");
 }
 
+function mainMutate(rest) {
+  const { flags } = parseFlags(rest, { "--out": "value", "--repo": "value", "--consent-mutation": "none" }, { requireValues: "nonEmpty" });
+  if (!flags["--out"]) throw new Error(`--out is required; ${USAGE}`);
+  const { candidates, rows } = mutateSweep({ repoRoot: resolve(flags["--repo"] ?? process.cwd()), outDir: flags["--out"], consentMutation: Boolean(flags["--consent-mutation"]) });
+  process.stdout.write(JSON.stringify({ out: resolve(flags["--out"]), added: candidates.length,
+    rows: rows.map(({ source, status, note }) => ({ source, status, note })) }) + "\n");
+}
+
 function main(argv) {
   const [sub, ...rest] = argv;
   if (sub === "finalize") return mainFinalize(rest);
+  if (sub === "mutate") return mainMutate(rest);
   if (sub !== "run") throw new Error(USAGE);
   const { flags } = parseFlags(rest, { "--out": "value", "--repo": "value", "--consent-executing": "none", "--consent-coverage": "none", "--hotspots": "value", "--extra-candidates": "value", "--ref": "value" },
     { requireValues: "nonEmpty" });
