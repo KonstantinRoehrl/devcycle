@@ -1,10 +1,12 @@
 // The test-hygiene sweep's one reader of test files: the framework vocabulary table and an extractor
-// that cuts a test file into units (tests and disabled groups) with their markers and assertions.
+// that cuts a test file into units (tests and disabled groups) with their markers and assertions,
+// and a resolver that names each unit's subjects: the symbols and files its test file reaches in source.
 // The vocabulary (openers, skip forms, assertion and mock-interaction patterns) lives only here;
 // `hygiene-scanners-tests.mjs` applies the rules to what this returns and never names a framework.
 // No parser dependency: a masking pass blanks comments and string contents, then a line-and-brace
 // scan (indentation for Python, attributes and annotations read above a method) finds the spans.
-import { extname } from "node:path";
+import { extname, posix } from "node:path";
+import { testFileClass } from "./generated-paths.mjs";
 
 const LANGUAGE_BY_EXT = {
   ".js": "js", ".mjs": "js", ".cjs": "js", ".jsx": "js", ".ts": "js", ".tsx": "js", ".mts": "js", ".cts": "js",
@@ -859,4 +861,205 @@ export function isTautology(line) {
     if (sides.length === 2) verdicts.push(sameText(sides[0], sides[1]));
   }
   return verdicts.length > 0 && verdicts.every(Boolean);
+}
+
+
+// ---- subjects: the source symbols and files a test reaches ----
+
+const byText = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
+export const wordRegex = (name, flags = "") => new RegExp(`(?<![\\w$])${escapeRe(name)}(?![\\w$])`, flags);
+const mentions = (text, name) => wordRegex(name).test(text);
+const TS_EXTS = [".ts", ".tsx", ".mts", ".cts"];
+const JS_EXTS = [".js", ".mjs", ".cjs", ".jsx"];
+const JS_IMPORT = /import\s+(?:type\s+)?([^'";]*?)\s+from\s*["']([^"']+)["']/g;
+const JS_REQUIRE = /(?:const|let|var)\s*\{([^}]*)\}\s*=\s*require\(\s*["']([^"']+)["']\s*\)/g;
+const PY_IMPORT = /^[ \t]*from\s+(\.*[\w.]*)\s+import\s+(\([^)]*\)|[^\n#]+)/gm;
+const JAVA_PACKAGE = /^\s*package\s+([\w.]+)\s*;/m;
+const JAVA_IMPORT = /^\s*import\s+([\w.]+)\.(\w+)\s*;/gm;
+const DOTNET_USING = /^\s*using\s+([\w.]+)\s*;/gm;
+const DOTNET_NAMESPACE = /^\s*namespace\s+([\w.]+)/gm;
+const DOTNET_TYPE = /\b(?:class|record|struct|interface|enum)\s+(\w+)/g;
+const GO_DECLARATION = /^(?:func|type|var|const)\s+([A-Za-z_]\w*)/gm;
+const GO_GROUP_OPEN = /^(?:var|const|type)\s*\(\s*$/;
+const RUST_TEST_MODULE = /#\[cfg\(test\)\]\s*(?:#\[[^\]]*\]\s*)*(?:pub\s+)?mod\s+\w+\s*\{/g;
+const RUST_DECLARATION = /^\s*(?:pub(?:\([^)]*\))?\s+)?(?:(?:const|async|unsafe)\s+)*(?:fn|struct|enum|static(?:\s+mut)?|const)\s+(\w+)/gm;
+const SUBPROCESS_CALL = /(?<![\w$.])(?:spawn|spawnSync|execFile|execFileSync|fork|exec|execSync)\s*\(|\b(?:child_process|cp)\.(?:spawn|spawnSync|execFile|execFileSync|fork|exec|execSync)\s*\(|\bsubprocess\.(?:run|Popen|check_output|call)\s*\(/;
+const STRING_TOKEN = /"((?:[^"\\\n]|\\.)*)"|'((?:[^'\\\n]|\\.)*)'/g;
+const MAX_PATH_LITERAL = 200;
+
+const isSource = (f) => testFileClass(f) === null;
+const tail = (files, path) => files.filter((f) => f === path || f.endsWith(`/${path}`)).sort(byText);
+
+function jsFamilies(file) {
+  return TS_EXTS.includes(extname(file)) ? [TS_EXTS, JS_EXTS] : [JS_EXTS, TS_EXTS];
+}
+
+function resolveRelative(file, spec, tracked) {
+  const base = posix.join(posix.dirname(file), spec);
+  const tries = [base, ...jsFamilies(file).flat().map((e) => base + e), ...jsFamilies(file).flat().map((e) => `${base}/index${e}`)];
+  return tries.find((t) => tracked.has(t) && isSource(t)) ?? null;
+}
+
+function jsBindings(file, text, tracked) {
+  const found = [];
+  const add = (spec, symbol, local) => {
+    const target = spec.startsWith(".") ? resolveRelative(file, spec, tracked) : null;
+    if (target) found.push({ file: target, symbol, local });
+  };
+  for (const [, clause, spec] of text.matchAll(JS_IMPORT)) {
+    const braces = /\{([^}]*)\}/.exec(clause);
+    const lead = clause.slice(0, braces ? braces.index : undefined).replace(/,\s*$/, "").trim();
+    if (/^[A-Za-z_$][\w$]*$/.test(lead)) add(spec, "default", lead);
+    for (const item of (braces?.[1] ?? "").split(",")) {
+      const m = /^\s*(?:type\s+)?([\w$]+)(?:\s+as\s+([\w$]+))?\s*$/.exec(item);
+      if (m) add(spec, m[1], m[2] ?? m[1]);
+    }
+  }
+  for (const [, names, spec] of text.matchAll(JS_REQUIRE)) {
+    for (const item of names.split(",")) {
+      const m = /^\s*([\w$]+)(?:\s*:\s*([\w$]+))?\s*$/.exec(item);
+      if (m) add(spec, m[1], m[2] ?? m[1]);
+    }
+  }
+  return found;
+}
+
+function pyModuleFile(file, mod, files) {
+  const dots = /^\.*/.exec(mod)[0].length;
+  const path = mod.slice(dots).split(".").filter(Boolean).join("/");
+  if (!path) return null;
+  const candidates = [`${path}.py`, `${path}/__init__.py`];
+  if (dots) {
+    let dir = posix.dirname(file);
+    for (let i = 1; i < dots; i++) dir = posix.dirname(dir);
+    return candidates.map((c) => posix.join(dir, c)).find((c) => files.includes(c) && isSource(c)) ?? null;
+  }
+  return candidates.flatMap((c) => tail(files, c)).find(isSource) ?? null;
+}
+
+function pyBindings(file, text, files) {
+  const found = [];
+  for (const [, mod, names] of text.matchAll(PY_IMPORT)) {
+    const target = pyModuleFile(file, mod, files);
+    if (!target) continue;
+    for (const item of names.replace(/[()]/g, "").split(",")) {
+      const m = /^\s*(\w+)(?:\s+as\s+(\w+))?\s*$/.exec(item);
+      if (m) found.push({ file: target, symbol: m[1], local: m[2] ?? m[1] });
+    }
+  }
+  return found;
+}
+
+function goDeclarations(text) {
+  const names = [...text.matchAll(GO_DECLARATION)].map((m) => m[1]);
+  let group = false;
+  for (const line of text.split("\n")) {
+    if (group && /^\)/.test(line)) group = false;
+    const member = group ? /^\s+([A-Za-z_]\w*)/.exec(line) : null;
+    if (member) names.push(member[1]);
+    if (GO_GROUP_OPEN.test(line)) group = true;
+  }
+  return names;
+}
+
+function outsideTestModules(text) {
+  let rest = "", from = 0, usesSuper = false;
+  for (const m of text.matchAll(RUST_TEST_MODULE)) {
+    if (m.index < from) continue;
+    let depth = 0, end = m.index + m[0].length - 1;
+    for (; end < text.length; end++) {
+      if (text[end] === "{") depth++;
+      else if (text[end] === "}" && --depth === 0) break;
+    }
+    usesSuper ||= /use\s+super::\*/.test(text.slice(m.index, end));
+    rest += text.slice(from, m.index);
+    from = end + 1;
+  }
+  return usesSuper ? rest + text.slice(from) : null;
+}
+
+function declaredBindings(files, read, accept, names) {
+  return files.filter(accept).flatMap((f) => names(read(f) ?? "", f).map((symbol) => ({ file: f, symbol, local: symbol })));
+}
+
+function javaBindings(file, text, files) {
+  const found = [];
+  for (const [, pkg, name] of text.matchAll(JAVA_IMPORT)) {
+    const target = tail(files, `${pkg.replaceAll(".", "/")}/${name}.java`).find(isSource);
+    if (target) found.push({ file: target, symbol: name, local: name });
+  }
+  const pkg = JAVA_PACKAGE.exec(text)?.[1].replaceAll(".", "/");
+  if (pkg) {
+    for (const f of files) {
+      if (f !== file && f.endsWith(".java") && isSource(f) && (posix.dirname(f) === pkg || posix.dirname(f).endsWith(`/${pkg}`))) {
+        found.push({ file: f, symbol: posix.basename(f, ".java"), local: posix.basename(f, ".java") });
+      }
+    }
+  }
+  return found;
+}
+
+function dotnetBindings(text, files, read) {
+  const used = new Set([...text.matchAll(DOTNET_USING)].map((m) => m[1]));
+  const inUsed = (src) => [...src.matchAll(DOTNET_NAMESPACE)].some((m) => used.has(m[1]));
+  return declaredBindings(files, read, (f) => f.endsWith(".cs") && isSource(f) && inUsed(read(f) ?? ""),
+    (src) => [...src.matchAll(DOTNET_TYPE)].map((m) => m[1]));
+}
+
+function bindingsFor(lang, file, text, { files, read }, tracked) {
+  switch (lang) {
+    case "js": return jsBindings(file, text, tracked);
+    case "py": return pyBindings(file, text, files);
+    case "go": return declaredBindings(files, read, (f) => f.endsWith(".go") && isSource(f) && posix.dirname(f) === posix.dirname(file), goDeclarations);
+    case "rs": {
+      const outside = outsideTestModules(text);
+      return outside === null ? [] : [...outside.matchAll(RUST_DECLARATION)].map((m) => ({ file, symbol: m[1], local: m[1] }));
+    }
+    case "java": return javaBindings(file, text, files);
+    case "cs": return dotnetBindings(text, files, read);
+    default: return [];
+  }
+}
+
+// String literals that name a tracked source file: as a path (beside the test, then from the repo root) or as a bare file name only one file carries.
+function spawnedFiles(file, text, files, tracked) {
+  const names = Map.groupBy(files.filter(isSource), (f) => posix.basename(f));
+  const found = new Set();
+  for (const m of text.matchAll(STRING_TOKEN)) {
+    const value = m[1] ?? m[2];
+    if (!value || value.length > MAX_PATH_LITERAL || /\s/.test(value)) continue;
+    const hit = [posix.join(posix.dirname(file), value), posix.normalize(value)].find((p) => tracked.has(p) && isSource(p))
+      ?? (names.get(value)?.length === 1 ? names.get(value)[0] : null);
+    if (hit) found.add(hit);
+  }
+  return [...found].sort(byText);
+}
+
+export function resolveSubjects(file, text, units, { files, read }) {
+  const lang = LANGUAGE_BY_EXT[extname(file)];
+  const tracked = new Set(files);
+  const bindings = lang ? bindingsFor(lang, file, text, { files, read }, tracked) : [];
+  const fileSubjects = (lang === "js" || lang === "py") && SUBPROCESS_CALL.test(text) ? spawnedFiles(file, text, files, tracked) : [];
+  return units.map((unit) => {
+    const named = new Map();
+    for (const b of bindings) if (mentions(unit.body, b.local)) named.set(`${b.file}#${b.symbol}`, { symbol: b.symbol, file: b.file });
+    const subjects = [...named.values()].sort((a, b) => byText(a.file, b.file) || byText(a.symbol, b.symbol));
+    return { ...unit, subjects, fileSubjects };
+  });
+}
+
+const LOCAL_DECLARATIONS = {
+  js: /\b(?:const|let|var)\s+([A-Za-z_$][\w$]*)/g,
+  py: /^[ \t]*([A-Za-z_]\w*)\s*=(?!=)/gm,
+  go: /^[ \t]*([A-Za-z_]\w*(?:\s*,\s*[A-Za-z_]\w*)*)\s*:=/gm,
+  rs: /\blet\s+(?:mut\s+)?([A-Za-z_]\w*)/g,
+  java: /\bvar\s+(\w+)\s*=/g,
+  cs: /\bvar\s+(\w+)\s*=/g,
+};
+
+// A unit's assertion lines with its own local variables blanked to `_` and whitespace removed, so two tests that assert the same thing compare equal.
+export function normalizedAssertions(file, unit) {
+  const declaration = LOCAL_DECLARATIONS[LANGUAGE_BY_EXT[extname(file)]];
+  const locals = declaration ? [...unit.body.matchAll(declaration)].flatMap((m) => m[1].split(",").map((n) => n.trim())) : [];
+  return unit.assertions.map((line) => locals.reduce((acc, name) => acc.replace(wordRegex(name, "g"), "_"), line).replace(/\s+/g, ""));
 }

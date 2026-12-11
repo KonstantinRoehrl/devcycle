@@ -1,5 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+// The scanner imports SOURCE_EXTENSIONS from the module that lists it in SCANNERS; loading that module first is the only order that resolves the cycle.
+import "../../scripts/hygiene-scanners.mjs";
 import { testHygiene } from "../../scripts/hygiene-scanners-tests.mjs";
 import { ROWS } from "./test-hygiene-fixture.mjs";
 
@@ -76,4 +78,48 @@ test("fixture paths and non-test files are out of scope", () => {
   const hollow = NODE_HEAD + 'test("h", () => {\n  1 + 1;\n});\n';
   assert.deepEqual(brief(scan({ "tests/fixtures/repo/a.test.mjs": hollow, "src/a.mjs": hollow, "tests/a.test.mjs": hollow })),
     [["hollow-test", "tests/a.test.mjs", "h"]]);
+});
+
+const scanWith = (files, toolCandidates) =>
+  testHygiene.scan({ files: Object.keys(files), read: (f) => files[f] ?? null, blame: () => null, now: NOW, config: {}, toolCandidates, repoRoot: "/nowhere" });
+
+const MATH = {
+  "src/math.mjs": "export function add(a, b) {\n  return a + b;\n}\nexport function gone() {\n  return 0;\n}\n/** @deprecated use add */\nexport function plus(a, b) {\n  return a + b;\n}\n"
+    + "/** @deprecated use add */\nexport function sum(a, b) {\n  return a + b;\n}\nexport const LIMIT = 5;\n",
+  "src/app.mjs": 'import { add, sum } from "./math.mjs";\nconsole.log(add(1, 2), sum(1, 2));\n',
+  "tests/math.test.mjs": NODE_HEAD + 'import { LIMIT, add, gone, plus, sum } from "../src/math.mjs";\n\n'
+    + 'test("adds small", () => {\n  const n = add(1, 2);\n  assert.equal(n, 3);\n});\n\n'
+    + 'test("adds", () => {\n  const total = add(1, 2);\n  assert.equal(total, 3);\n  assert.equal(add(2, 2), 4);\n});\n\n'
+    + 'test("gone", () => {\n  assert.equal(gone(), 0);\n});\n\n'
+    + 'test("plus", () => {\n  assert.equal(plus(1, 1), 2);\n});\n\n'
+    + 'test("sum", () => {\n  assert.equal(sum(1, 1), 2);\n});\n\n'
+    + 'test("limit", () => {\n  assert.equal(LIMIT, 5);\n});\n',
+};
+const GONE = { id: "knip:src/math.mjs:4:gone", kind: "dead-code", file: "src/math.mjs", line: 4, symbol: "gone", noisy: false };
+
+test("redundant, obsolete, legacy and restated-constant tests, and nothing for a live deprecated subject", () => {
+  const found = scanWith(MATH, [GONE]);
+  assert.deepEqual(found.map((c) => [c.kind, c.symbol]), [
+    ["redundant-test", "adds small"], ["obsolete-test", "gone"], ["legacy-test", "plus"], ["hollow-test", "limit"],
+  ]);
+  const [redundant, obsolete, legacy, hollow] = found;
+  assert.deepEqual(redundant.evidence, ["superset: tests/math.test.mjs#adds (line 10)"]);
+  assert.equal(redundant.anchor, "redundant tests/math.test.mjs#adds small");
+  assert.deepEqual([obsolete.links, obsolete.noisy], [[GONE.id], false]);
+  assert.deepEqual([legacy.anchor, legacy.detail], ["legacy src/math.mjs#plus", "plus in src/math.mjs is deprecated and only tests use it"]);
+  assert.equal(hollow.detail, "only restates constants of the subject module");
+});
+
+test("an obsolete test inherits its subject's noise, and a spawned dead script makes its tests obsolete", () => {
+  const [noisy] = scanWith(MATH, [{ ...GONE, noisy: true }]).filter((c) => c.kind === "obsolete-test");
+  assert.equal(noisy.noisy, true);
+  const spawned = NODE_HEAD + 'import { spawnSync } from "node:child_process";\n\ntest("runs", () => {\n  assert.equal(spawnSync("node", ["scripts/run.mjs"]).status, 0);\n});\n';
+  const dead = { id: "knip:scripts/run.mjs:0:", kind: "dead-code", file: "scripts/run.mjs", line: null, symbol: null, noisy: false };
+  const found = scanWith({ "scripts/run.mjs": "console.log(1);\n", "tests/run.test.mjs": spawned }, [dead]);
+  assert.deepEqual(found.map((c) => [c.kind, c.symbol, c.links]), [["obsolete-test", "runs", [dead.id]]]);
+});
+
+test("a test with no subject is never redundant, obsolete or legacy", () => {
+  const files = { "tests/none.test.mjs": NODE_HEAD + 'test("a", () => {\n  assert.ok(1);\n});\n\ntest("b", () => {\n  assert.ok(1);\n  assert.ok(2);\n});\n' };
+  assert.deepEqual(scanWith(files, [GONE]), []);
 });
