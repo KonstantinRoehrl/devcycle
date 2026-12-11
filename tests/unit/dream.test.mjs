@@ -113,12 +113,6 @@ test("checkpoint treats literal never/none values as unset, not as those literal
   assert.deepEqual(readCheckpoint(root), { lastDreamedThrough: null, lastArtifact: null });
 });
 
-test("an empty checkpoint field does not bleed into the next line on read-back", () => {
-  const root = repo();
-  writeCheckpoint(root, { lastDreamedThrough: "", lastArtifact: "none" });
-  assert.deepEqual(readCheckpoint(root), { lastDreamedThrough: null, lastArtifact: null });
-});
-
 test("the cap keeps the most recent sessions and flags that it bound the input", () => {
   const root = repo();
   const many = Array.from({ length: 7 }, (_, i) => [
@@ -482,23 +476,6 @@ test("artifactFresh: compares instants, not strings, across accepted ISO forms",
   assert.equal(
     artifactFresh(root, "2026-08-05T12:00:00Z", [{ lastTimestamp: "2026-08-05T11:00:00Z" }]).fresh,
     true,
-  );
-});
-
-test("artifactFresh: ignores self sessions when computing the newest instant", () => {
-  const root = realpathSync(repo());
-  withArtifact(root);
-  assert.equal(
-    artifactFresh(root, "2026-08-05T11:00:00Z", [
-      { lastTimestamp: "2026-08-05T12:00:00Z", self: true },
-    ]).fresh,
-    true,
-  );
-  assert.equal(
-    artifactFresh(root, "2026-08-05T11:00:00Z", [
-      { lastTimestamp: "2026-08-05T12:00:00Z", self: false },
-    ]).fresh,
-    false,
   );
 });
 

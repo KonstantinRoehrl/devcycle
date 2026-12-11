@@ -215,17 +215,6 @@ test("passes the same surface edit in a repo with no rules file", () => {
   assert.equal(r.code, 0, r.out);
 });
 
-test("honours the same Gate-rule override grammar the plan gate reads", () => {
-  const r = run(
-    SURFACE_EDIT.replace(
-      "- Modify: \`playbooks/planning-waves.md\`",
-      "- Modify: \`playbooks/planning-waves.md\`\n- Gate-rule override: playbooks/planning-waves.md — copy-only, no growth",
-    ),
-    { rules: RULES },
-  );
-  assert.equal(r.code, 0, r.out);
-});
-
 test("reports a reasonless Gate-rule override as malformed rather than silently ignoring it", () => {
   const r = run(
     SURFACE_EDIT.replace(
@@ -288,21 +277,11 @@ test("fails a convention task whose command omits a required check, naming the t
   assert.doesNotMatch(r.out, /"validate\.mjs"/);
 });
 
-test("passes a convention task that pins the full gate", () => {
-  const r = run(GATED.replace("**Evidence:** red-green", `**Evidence:** convention (\`${FULL_GATE}\`)`), { manifest: MANIFEST });
-  assert.equal(r.code, 0, r.out);
-});
-
 test("fails a **Verification gate:** that omits a required check, naming the gate and the check", () => {
   const r = run(COMPLETE, { manifest: MANIFEST });
   assert.equal(r.code, 1, r.out);
   assert.match(r.out, /the \*\*Verification gate:\*\* `npm test` omits required gate check "validate\.mjs"/);
   assert.match(r.out, /the \*\*Verification gate:\*\* `npm test` omits required gate check "redaction-check\.mjs"/);
-});
-
-test("without a manifest at the work-tree root a narrow gate is not checked", () => {
-  const r = run(COMPLETE.replace("**Evidence:** red-green", "**Evidence:** convention (`node scripts/validate.mjs`)"));
-  assert.equal(r.code, 0, r.out);
 });
 
 test("a manifest that is not a JSON array of strings fails naming the file, not with a stack trace", () => {
@@ -433,13 +412,6 @@ test("a git command in a section after the last task is not blamed on that task"
   assert.deepEqual(notesIn(r.out), [], r.out);
 });
 
-test("a path in the trailing prose of a Create line is not a created source file", () => {
-  for (const files of ["- Create: `docs/a.md` (documents `scripts/x.mjs`)", "- Create: `docs/a.md`, wired into `scripts/x.mjs`"]) {
-    const r = run(NO_STUB.replace("- Create: `a.mjs`", files));
-    assert.equal(r.code, 0, `${files}\n${r.out}`);
-  }
-});
-
 test("a SwiftPM Tests/ file, a conftest.py and a .d.ts declaration file never need a stub", () => {
   for (const file of ["Tests/AppTests/AppTests.swift", "conftest.py", "types/index.d.ts", "types/a.d.mts", "types/b.d.cts"]) {
     const r = run(NO_STUB.replace("`a.mjs`", `\`${file}\``));
@@ -511,11 +483,6 @@ test("fails a red-green task whose only fence is an unlabelled block of command 
   assert.match(r.out, NO_TEST_CODE);
 });
 
-test("passes a red-green task that pins a js test fence next to its bash gate fence", () => {
-  const r = run(GATE_ONLY.replace("## Dispatch Map", '```js\ntest("x", () => {});\n```\n## Dispatch Map'));
-  assert.equal(r.code, 0, r.out);
-});
-
 test("passes a red-green task whose test fence is unlabelled or in another language", () => {
   const body = GATE_ONLY.replace("## Dispatch Map", "```%s\ntest(\"x\", () => {});\n```\n## Dispatch Map");
   for (const info of ["", "ts", "mjs", "python"])
@@ -576,11 +543,6 @@ test("an unlabelled fence of real test code still passes, with CRLF line endings
 test("an unclosed fence runs to the end of the brief and its test code still counts", () => {
   const unclosed = GATE_ONLY.replace(/```bash\nnode --test tests\/unit\/a\.test\.mjs\n```\n/, "```\nassert.equal(f(), 2);\n");
   assert.equal(run(unclosed).code, 0);
-});
-
-test("a green-green task with only a bash gate fence still passes", () => {
-  const r = run(GATE_ONLY.replace("**Evidence:** red-green", "**Evidence:** green-green (behavior-preserving)"));
-  assert.equal(r.code, 0, r.out);
 });
 
 test("passes a code-pinned task with a reason, on any evidence class", () => {

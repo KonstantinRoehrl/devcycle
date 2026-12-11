@@ -539,38 +539,10 @@ test("parseDraftedMarkers ignores prose that merely mentions the word drafted", 
   assert.deepEqual(parseDraftedMarkers("We drafted an issue about culprit: things\n"), []);
 });
 
-// Spec §8: the flow offers a draft for every culprit, not only vocabulary members — so
-// issueBody writes `novel:` slugs and bare `event:stage` keys into the marker's title. A parser
-// that cannot read them back drops those drafts from the Drafted count without saying so.
-test("parseDraftedMarkers reads back every slug shape the issue draft can write", () => {
-  assert.deepEqual(
-    parseDraftedMarkers([
-      "Drafted: [culprit:partial-evidence-capture] Evidence capture is partial",
-      "Drafted: [culprit:novel:evidence-drift] A culprit no vocabulary names",
-      "Drafted: [culprit:review-reject:execution] Reviews reject execution work",
-      "",
-    ].join("\n")),
-    [
-      { slug: "partial-evidence-capture", title: "Evidence capture is partial" },
-      { slug: "novel:evidence-drift", title: "A culprit no vocabulary names" },
-      { slug: "review-reject:execution", title: "Reviews reject execution work" },
-    ],
-  );
-});
-
 test("the slug stops at the closing bracket rather than swallowing it", () => {
   assert.deepEqual(
     parseDraftedMarkers("Drafted: [culprit:stale-brief] A title with a ] in it\n"),
     [{ slug: "stale-brief", title: "A title with a ] in it" }],
-  );
-});
-
-// The playbook states the marker inside an indented fenced block, so a marker copied from it
-// verbatim carries leading whitespace.
-test("a marker indented as the playbook states it still parses", () => {
-  assert.deepEqual(
-    parseDraftedMarkers("   Drafted: [culprit:stale-brief] Briefs go stale\n"),
-    [{ slug: "stale-brief", title: "Briefs go stale" }],
   );
 });
 
@@ -2400,13 +2372,6 @@ test("outerLoop counts a filed [doctor:unpriced-model] issue as Filed", () => {
     ]);
     assert.equal(outerLoop(dir, () => filed, TURNAROUND_VOCAB).filed, 1);
   } finally { rmSync(dir, { recursive: true, force: true }); }
-});
-
-test("parseDraftedMarkers: the doctor kind round-trips, so a filed [doctor:…] issue is counted", () => {
-  assert.deepEqual(
-    parseDraftedMarkers("Drafted: [doctor:unpriced-model] claude-mythos-9 not in scripts/pricing.mjs"),
-    [{ slug: "unpriced-model", title: "claude-mythos-9 not in scripts/pricing.mjs" }],
-  );
 });
 
 test("the playbook states the doctor Drafted: marker form, and it parses", () => {

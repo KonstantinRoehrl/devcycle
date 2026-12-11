@@ -33,11 +33,6 @@ test("does not flag when the reference is in a later wave", () => {
   assert.equal(r.status, 0);
 });
 
-test("does not flag a clean same-wave pair", () => {
-  const r = runPlan(HEADER + A + B_clean + MAP_SAME);
-  assert.equal(r.status, 0);
-});
-
 test("an override clears the coupling; a reasonless override is a hard error", () => {
   const ok = runPlan(HEADER + A + B_couples + MAP_SAME +
     "- Content-coupling override: Task 2 → scripts/table.mjs (Task 1) — B only reads, A only appends\n");

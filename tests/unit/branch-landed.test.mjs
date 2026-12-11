@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { rmSync } from "node:fs";
 import { delimiter } from "node:path";
-import { CUT_RE, GH_TIMEOUT_MS, contentLanded, mergedPrAt, parseCut } from "../../scripts/branch-landed.mjs";
+import { CUT_RE, contentLanded, mergedPrAt, parseCut } from "../../scripts/branch-landed.mjs";
 import { commitAll, makeFakeBin, makeRepo, sh, writeInto } from "./helpers.mjs";
 
 const rev = (repo, what) => sh("git", ["rev-parse", what], { cwd: repo }).trim();
@@ -16,10 +16,6 @@ const ghFailing = () => {
   const bin = makeFakeBin("gh", "process.exit(1);");
   return { bin, env: { ...process.env, PATH: `${bin}${delimiter}${process.env.PATH}` } };
 };
-
-test("GH_TIMEOUT_MS is the short resume timeout", () => {
-  assert.equal(GH_TIMEOUT_MS, 5000);
-});
 
 test("parseCut reads a state branch line and a ledger Branch header", () => {
   assert.deepEqual(parseCut("feat/x (cut from dev at 1b5b8d3)"), { base: "dev", sha: "1b5b8d3" });

@@ -5,7 +5,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import platform from "../workflows/lib/platform.js";
 
 // Short, because an offline or unauthenticated gh must not hold a session resume up.
-export const GH_TIMEOUT_MS = 5000;
+const GH_TIMEOUT_MS = 5000;
 
 // `(cut from <base> at <sha>)`, with backticks optional: a state file's `branch:` line writes it bare,
 // a ledger's `Branch:` header wraps the names in backticks.

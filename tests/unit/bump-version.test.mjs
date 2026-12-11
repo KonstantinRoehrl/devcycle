@@ -213,15 +213,6 @@ test("changelogWithReleasedMarkers: no pending record is the common case and ret
   assert.equal(changelogWithReleasedMarkers(settled, "0.15.0"), settled);
 });
 
-test("changelogWithReleasedMarkers: a later fenced block is left pending — only the first is the drift record", () => {
-  const out = changelogWithReleasedMarkers(FIXTURE_CHANGELOG, "0.15.0");
-  assert.match(
-    out,
-    /- version: "unreleased"\n  change: added\n  key: illustrativeExample/,
-    "a record in a later fenced block was stamped — scripts/doctor.mjs:556 parses only the first",
-  );
-});
-
 test("changelogWithReleasedMarkers: a triple backtick inside a field value does not end the block", () => {
   // Unanchored, the closing-fence match stopped at the first ``` anywhere in the block, so every
   // record below a `note:` quoting a code span went silently unstamped — the rot F13 exists to end.

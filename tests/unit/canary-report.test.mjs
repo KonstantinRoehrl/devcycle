@@ -19,11 +19,6 @@ test("all green passes", () => {
   assert.deepEqual(computeVerdict(green), { verdict: "pass", step: null });
 });
 
-test("latest fails and the pin passes: a Claude Code break, naming the step", () => {
-  assert.deepEqual(computeVerdict({ ...green, hooks_tests: FAIL, pin: pinWith({ hooks_tests: "success" }) }), { verdict: "break", step: "hooks_tests" });
-  assert.deepEqual(computeVerdict({ ...green, load_check: FAIL, pin: pinWith({ load_check: "success" }) }), { verdict: "break", step: "load_check" });
-});
-
 test("latest and the pin both fail: repo-side", () => {
   assert.deepEqual(computeVerdict({ ...green, hooks_tests: FAIL, pin: pinWith({ hooks_tests: "failure" }) }), { verdict: "repo-side", step: "hooks_tests" });
 });

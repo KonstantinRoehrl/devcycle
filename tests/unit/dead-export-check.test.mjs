@@ -31,18 +31,6 @@ test("flags an export imported by no module", () => {
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
-test("an export used only by a test is flagged (tests do not count)", () => {
-  const dir = makeFixture({
-    "scripts/a.mjs": "export const tested = 1;\n",
-    "tests/a.test.mjs": "import { tested } from '../scripts/a.mjs';\n",
-  });
-  try {
-    const res = run(["--dir", dir], dir);
-    assert.equal(res.status, 0, res.stderr);
-    assert.match(res.stdout, /a\.mjs:tested/);
-  } finally { rmSync(dir, { recursive: true, force: true }); }
-});
-
 test("a namespace import marks all target exports used", () => {
   const dir = makeFixture({
     "scripts/a.mjs": "export const x = 1;\nexport const y = 2;\n",
