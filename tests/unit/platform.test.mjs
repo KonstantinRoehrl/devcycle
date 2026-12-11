@@ -10,7 +10,7 @@ import agentCli from "../../workflows/lib/agent-cli.js";
 import { makeFakeBin } from "./helpers.mjs";
 
 const {
-  resolveCommand, spawnSpec, quoteCmdShimArg, projectSlug, toPosixPath, repoPath, isWindows, shCommand, parseMsysPs, treeTarget, signalTree, treeAlive, killChildTree, processStartTime, startTimeMatches, holderAlive, gitRootFromExecPath, msysTool,
+  resolveCommand, spawnSpec, promptArgs, quoteCmdShimArg, projectSlug, toPosixPath, repoPath, isWindows, shCommand, parseMsysPs, treeTarget, signalTree, treeAlive, killChildTree, processStartTime, startTimeMatches, holderAlive, gitRootFromExecPath, msysTool,
   listProcesses, parseCimProcesses, joinWindowsRows,
   FAKE_BIN_MARKER, GUARDED_TOOLS,
 } = platform;
@@ -154,6 +154,27 @@ test("systemRoot reads the first of several spellings in code-unit order, whatev
 
 test("spawnSpec leaves a command as given off Windows", () => {
   assert.deepEqual(spawnSpec("mytool", ["-p", "x"], { platform: "linux", env: { PATH: "" } }), { file: "mytool", args: ["-p", "x"], options: {} });
+});
+
+// A shim's command line ends at its first newline and cannot pass 8191 characters (#562), so a prompt
+// reaches a .cmd or .bat on stdin. A path with its extension resolves as given, so this runs on any OS.
+test("promptArgs hands a .cmd or .bat shim its prompt on stdin under win32, and every other command its prompt as the last argument", () => {
+  const dir = makeTempDir("devcycle-test-promptargs-");
+  for (const name of ["claude.cmd", "claude.BAT", "claude.exe"]) writeFileSync(join(dir, name), "");
+  const prompt = `line one\nline "two" %PATH% ^caret ${"x".repeat(9000)}`;
+  const args = ["-p", "--model", "m"];
+  for (const shim of ["claude.cmd", "claude.BAT"]) {
+    assert.deepEqual(promptArgs(join(dir, shim), args, prompt, { platform: "win32", env: {} }), { args: ["-p", "--model", "m"], input: prompt }, `${shim} must get the prompt on stdin`);
+  }
+  assert.deepEqual(promptArgs(join(dir, "claude.exe"), args, prompt, { platform: "win32", env: {} }), { args: [...args, prompt], input: undefined });
+  assert.deepEqual(promptArgs(join(dir, "claude.cmd"), args, prompt, { platform: "linux", env: {} }), { args: [...args, prompt], input: undefined });
+  assert.deepEqual(args, ["-p", "--model", "m"], "the caller's array must not change");
+});
+
+test("promptArgs passes an unresolvable command its prompt as an argument, and never refuses a real CLI itself", () => {
+  assert.deepEqual(promptArgs("no-such-tool-562", ["-p"], "q", { platform: "win32", env: { PATH: "" } }), { args: ["-p", "q"], input: undefined });
+  // The guard stays in spawnSpec, inside run()'s try, so a refused claude still comes back as { ok: false }.
+  assert.doesNotThrow(() => promptArgs("claude", ["-p"], "q", { env: underTest(realLookingBin("claude")) }));
 });
 
 test("quoteCmdShimArg quotes for the C runtime, then escapes every cmd.exe metacharacter twice: once for cmd /c, once for the shim's %*", () => {

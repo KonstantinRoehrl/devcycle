@@ -14,7 +14,7 @@
 "use strict";
 
 const { spawn } = require("node:child_process");
-const { spawnSpec, quoteCmdShimArg, isWindows, treeTarget, killChildTree } = require("./platform.js");
+const { spawnSpec, promptArgs, quoteCmdShimArg, isWindows, treeTarget, killChildTree } = require("./platform.js");
 
 const AGENT_TIMEOUT_MS = 15 * 60 * 1000;
 
@@ -67,10 +67,11 @@ function killGroup(child) {
 // ends the call by contract, so it destroys the stdio pipes on every path and, where a survivor is
 // still holding them, sweeps the group first: a grandchild that inherited those pipes would
 // otherwise hold the parent's event loop open long after the promise resolved (the engine writes
-// its report and then hangs). Never rejects:
+// its report and then hangs). `input`, when given, is written to the child's stdin, which is then ended.
+// Never rejects:
 // transport failures come back on the resolved value as { spawnError } or { timedOut } so callers
 // branch on them instead of catching.
-function run(cmd, args, { cwd, env, timeoutMs, maxBufferBytes = 10 * 1024 * 1024, viaMsysSh = false } = {}) {
+function run(cmd, args, { cwd, env, timeoutMs, maxBufferBytes = 10 * 1024 * 1024, viaMsysSh = false, input } = {}) {
   return new Promise((resolve) => {
     hookSignals();
     let spec;
@@ -145,7 +146,10 @@ function run(cmd, args, { cwd, env, timeoutMs, maxBufferBytes = 10 * 1024 * 1024
       drainTimer = setTimeout(() => settle(result(code)), DRAIN_GRACE_MS);
       child.once("close", () => { closed = true; settle(result(code)); });
     });
-    child.stdin.end();
+    // A child that exits without reading its stdin fails this write with EPIPE; its exit code and output
+    // still decide the result, so the error is not one.
+    child.stdin.on("error", () => {});
+    child.stdin.end(input);
   });
 }
 
@@ -222,7 +226,10 @@ function spawnStreaming(cmd, args, { cwd, env, onStdoutLine, onStderrLine } = {}
 // form ("--tools", value) it greedily consumes following positionals, so if
 // its value is the last thing before the prompt, the prompt is swallowed
 // into the tools list and the call fails. The equals-form pins exactly one
-// value to the flag — never change this back to the two-element form.
+// value to the flag — never change this back to the two-element form. On Windows a .cmd shim gets the
+// prompt on stdin instead (#562: cmd.exe ends a command line at the first newline and caps it at 8191
+// characters), but the equals form stays, since every other `claude` still takes the prompt as the final
+// positional.
 const isPlainObject = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 
 async function claudeStructured({ prompt, tools, schema, model, cwd, permissionMode, attempts = 1, errors }) {
@@ -235,12 +242,13 @@ async function claudeStructured({ prompt, tools, schema, model, cwd, permissionM
   ];
   if (permissionMode) argv.push("--permission-mode", permissionMode);
   if (model) argv.push("--model", model);
-  argv.push(prompt);
+  // Marks the child as devcycle's own `claude -p`, where the hooks module (hooks/devcycle-mod.mjs)
+  // stays inert; codex and /bin/sh children go through run() without it.
+  const env = { ...process.env, DEVCYCLE_NESTED_RUN: "1" };
+  const { args, input } = promptArgs("claude", argv, prompt, { env });
 
   for (let attempt = 1; attempt <= attempts; attempt++) {
-    // Marks the child as devcycle's own `claude -p`, where the hooks module (hooks/devcycle-mod.mjs)
-    // stays inert; codex and /bin/sh children go through run() without it.
-    const res = await run("claude", argv, { cwd, env: { ...process.env, DEVCYCLE_NESTED_RUN: "1" } });
+    const res = await run("claude", args, { cwd, env, input });
     if (res.spawnError) return { ok: false, error: `claude CLI not runnable: ${res.stderr}` };
     if (res.timedOut) {
       if (attempt === attempts) return { ok: false, error: `${errors.agent} timed out` };

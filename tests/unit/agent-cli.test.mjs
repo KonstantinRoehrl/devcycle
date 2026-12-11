@@ -7,7 +7,7 @@ import { spawn } from "node:child_process";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import agentCli from "../../workflows/lib/agent-cli.js";
 import platform from "../../workflows/lib/platform.js";
-import { makeFakeBin } from "./helpers.mjs";
+import { makeFakeBin, FAKE_CLAUDE_PROMPT } from "./helpers.mjs";
 
 const { run, claudeStructured, makeLogger, killGroup, spawnStreaming } = agentCli;
 
@@ -90,13 +90,35 @@ test("run() completes normally under the cap with no overflow flag", async () =>
   assert.equal(res.stdout, "hello");
 });
 
+test("run() writes input to the child's stdin, and ends stdin at once without it", async () => {
+  const bin = makeFakeBin("claude", 'process.stdout.write(JSON.stringify(require("node:fs").readFileSync(0, "utf8")));');
+  const piped = await withPath(isolatedPath([bin]), () => run("claude", [], { input: "a\nb", timeoutMs: 30000 }));
+  assert.equal(piped.spawnError, undefined, String(piped.stderr));
+  assert.equal(JSON.parse(piped.stdout), "a\nb");
+  const bare = await withPath(isolatedPath([bin]), () => run("claude", [], { timeoutMs: 30000 }));
+  assert.equal(JSON.parse(bare.stdout), "");
+});
+
+// On Windows the fake is the .cmd makeFakeBin writes, whose command line ends at the first newline and
+// cannot pass 8191 characters (#562); elsewhere this passes either way.
+test("claudeStructured delivers a prompt with newlines, quotes, cmd.exe metacharacters and 9000+ characters byte for byte (#562)", async () => {
+  const bin = makeFakeBin("claude", `${FAKE_CLAUDE_PROMPT}\nprocess.stdout.write(JSON.stringify({ is_error: false, structured_output: { prompt } }));`);
+  const prompt = `first line\nfile: x "quoted" %PATH% ^caret & | < > ( ) !bang!\r\n${"y".repeat(9000)}\nlast line`;
+  const res = await withPath(isolatedPath([bin]), () =>
+    claudeStructured({ prompt, tools: "Read", schema: { type: "object" }, attempts: 1, errors: { agent: "test agent", output: "test", cap: 100 } })
+  );
+  assert.equal(res.ok, true, res.error);
+  assert.equal(res.value.prompt, prompt);
+});
+
 test("claudeStructured pins --tools with the equals form and plumbs cwd, model and permission mode", async () => {
   const argvLog = join(makeTempDir("devcycle-agent-cli-"), "argv.json");
   const bin = makeFakeBin(
     "claude",
     `
 const fs = require("node:fs");
-fs.writeFileSync(${JSON.stringify(argvLog)}, JSON.stringify({ argv: process.argv.slice(2), cwd: process.cwd() }));
+${FAKE_CLAUDE_PROMPT}
+fs.writeFileSync(${JSON.stringify(argvLog)}, JSON.stringify({ argv: process.argv.slice(2), cwd: process.cwd(), prompt }));
 process.stdout.write(JSON.stringify({ is_error: false, structured_output: { ok: true } }));
 `
   );
@@ -118,8 +140,9 @@ process.stdout.write(JSON.stringify({ is_error: false, structured_output: { ok: 
   const seen = JSON.parse(readFileSync(argvLog, "utf8"));
   assert.ok(seen.argv.includes("--tools=Read,Edit"), `--tools must be the equals form; got: ${seen.argv.join(" ")}`);
   assert.ok(!seen.argv.includes("--tools"), "the two-element form swallows the prompt and must never come back");
-  assert.equal(seen.argv[seen.argv.length - 1], "the prompt", "the prompt stays the final positional");
-  assert.deepEqual(seen.argv.slice(-3), ["--model", "some-model", "the prompt"]);
+  assert.equal(seen.prompt, "the prompt", "the fake must receive the prompt, on argv or on stdin");
+  assert.ok(!seen.argv.includes("the prompt") || seen.argv.at(-1) === "the prompt", "a prompt on argv stays the final positional");
+  assert.deepEqual(seen.argv.filter((arg) => arg !== "the prompt").slice(-2), ["--model", "some-model"]);
   assert.ok(seen.argv.includes("--permission-mode"));
   assert.ok(seen.argv.includes("acceptEdits"));
   assert.equal(realpathSync(seen.cwd), realpathSync(cwd), "the subagent runs in the cwd it was given");
