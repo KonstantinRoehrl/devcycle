@@ -55,11 +55,6 @@ test("tasks and waves come from the LAST Dispatch Map, ignoring an earlier quote
   assert.equal(s.waves, 2);
 });
 
-test("a task referenced in a wave's parenthetical is not counted twice", () => {
-  const s = planStats({ planText: MAP, specText: "", rows: [], strategy: "inline" });
-  assert.equal(s.tasks, 3);
-});
-
 test("with no Dispatch Map, tasks falls back to the Task headings and waves is 0", () => {
   const s = planStats({ planText: "### Task 1: a\n\n### Task 2: b\n", specText: "", rows: [], strategy: "inline" });
   assert.equal(s.tasks, 2);

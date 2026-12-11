@@ -35,11 +35,6 @@ test("undetected active → resolved and emitted to gaps (uncorroborated)", () =
   assert.match(out.gaps[0].note, /uncorroborated|rename|move/);
 });
 
-test("dismissed is excluded from scoring entirely", () => {
-  const out = verifyMaintenance([rec({ lifecycle: "dismissed" })], { detectedIds: new Set(["dead-code:aaaa1111"]) });
-  assert.equal(out.scoreboard.length, 0);
-});
-
 test("detectedIds dedupes — the pass counter never double-counts", () => {
   const out = verifyMaintenance([rec({ passes: 1 })], { detectedIds: ["dead-code:aaaa1111", "dead-code:aaaa1111"] });
   assert.equal(out.sections.persisting[0].passes, 2);

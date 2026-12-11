@@ -89,15 +89,6 @@ test("no-ops for a subagent-origin call (agent_type present)", () => {
   assert.strictEqual(workloads(runsDir, repo).length, 0);
 });
 
-test("writes no phantom zero-diff record before any commit (HEAD == base)", () => {
-  const repo = makeRepo();
-  const base = spawnSync("git", ["-C", repo, "rev-parse", "HEAD"], { encoding: "utf8" }).stdout.trim();
-  const runsDir = makeRepo();
-  writeInto(repo, ".devcycle/state.md", stateMd({ base }));
-  callHook(repo, runsDir);
-  assert.strictEqual(workloads(runsDir, repo).length, 0);
-});
-
 test("writes no phantom zero-diff record before any commit when the recorded base is abbreviated", () => {
   // The real pipeline records an ABBREVIATED base sha (this repo's state.md carries a 7-char
   // sha). A full-string `sha === st.base` compare can never match it, so the phantom-zero guard

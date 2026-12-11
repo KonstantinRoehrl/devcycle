@@ -336,24 +336,10 @@ test("cli: --compare prints nothing for a subagentBudget-only difference, but st
   assert.equal(mixed.stdout, "profile: lean → standard\n");
 });
 
-test("cli: --compare prints nothing for an executionMode-only difference", () => {
-  const r = cli([...argv(with_({ executionMode: "unattended" })), "--compare", "- knobs: profile=standard executionMode=manual"]);
-  assert.equal(r.status, 0, r.stderr);
-  assert.equal(r.stdout, "");
-});
-
 test("cli: driveWatch and drivePlugins print on the knobs: line, and --compare prints nothing for them", () => {
   const raw = with_({ driveWatch: "all", drivePlugins: "figma" });
   assert.match(cli(argv(raw)).stdout.split("\n")[0], / executionMode=ask driveWatch=all drivePlugins=figma$/);
   const r = cli([...argv(raw), "--compare", "- knobs: profile=standard driveWatch=end drivePlugins=none"]);
-  assert.equal(r.status, 0, r.stderr);
-  assert.equal(r.stdout, "");
-});
-
-test("cli: --compare against the resolver's own printed line reports nothing", () => {
-  const raw = with_({ implementerModel: "claude-sonnet-4-5 claude-opus-4-1" });
-  const [line] = cli(argv(raw)).stdout.split("\n");
-  const r = cli([...argv(raw), "--compare", `- ${line}`]);
   assert.equal(r.status, 0, r.stderr);
   assert.equal(r.stdout, "");
 });

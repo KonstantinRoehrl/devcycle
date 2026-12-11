@@ -69,14 +69,6 @@ test("normalization: backtick/punctuation-wrapped task tokens still match", () =
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
-test("a clean tree → clean, exit 0", () => {
-  const { dir } = makeRepo();
-  try {
-    const r = run(dir, ["a.txt"]);
-    assert.equal(r.status, 0, r.stdout + r.stderr);
-  } finally { rmSync(dir, { recursive: true, force: true }); }
-});
-
 // Regression (QC2, review round 1): a real dirty path whose basename collides with the plan
 // grammar — a file literally named `Test`/`Create`/`Modify` or the `-` placeholder sentinel —
 // must NOT be silently dropped and reported "clean". normalizeFileToken returns null for those

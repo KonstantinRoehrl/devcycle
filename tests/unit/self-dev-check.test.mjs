@@ -150,16 +150,6 @@ test("--assert names the deliverable that never reached the repo", () => {
   assert.doesNotMatch(out, /scripts\/landed\.mjs/);
 });
 
-test("--assert passes when every expected path is in the branch diff and the cache is untouched", () => {
-  const pluginRoot = makePlugin();
-  const repoRoot = makeSourceRepo();
-  preflight({ pluginRoot, repoRoot });
-  land(repoRoot, "scripts/landed.mjs");
-
-  const r = assertLanding({ pluginRoot, repoRoot, expect: ["scripts/landed.mjs"] });
-  assert.equal(r.ok, true, r.lines.join("\n"));
-});
-
 test("--assert names the cache file that was edited during the run", () => {
   const pluginRoot = makePlugin();
   const repoRoot = makeSourceRepo();

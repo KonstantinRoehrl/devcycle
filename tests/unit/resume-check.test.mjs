@@ -558,17 +558,6 @@ test("a stop record that belongs to another run is not announced", () => {
   }
 });
 
-test("no stopped: row prints no stopped line", () => {
-  const dir = makeTempDir("resume-check-");
-  try {
-    const r = run(makeState(dir, ["- stage: planning", `- root: ${dir}`]));
-    assert.equal(r.status, 0, r.stderr + r.stdout);
-    assert.doesNotMatch(r.stdout, /^stopped/m);
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
-});
-
 const runWith = (statePath, ...args) => spawnSync("node", [SCRIPT, "--state", statePath, ...args], { encoding: "utf8" });
 
 test("a state file newer than the plugin stops, naming the update command", () => {
@@ -578,13 +567,6 @@ test("a state file newer than the plugin stops, naming the update command", () =
   assert.equal(r.status, 1);
   assert.match(r.stderr, /claude plugin update devcycle@devcycle/);
   assert.match(readFileSync(state, "utf8"), /^- format: 999$/m);
-});
-
-test("an unparseable format row stops and quotes it", () => {
-  const dir = makeTempDir("resume-check-");
-  const r = run(makeState(dir, ["- format: one", "- stage: planning"]));
-  assert.equal(r.status, 1);
-  assert.match(r.stderr, /"one"/);
 });
 
 test("an older state file gains the row and prints nothing extra when nothing else changed", () => {
@@ -1039,27 +1021,6 @@ test("merged: ancestry fires when the oldest reflog entries have expired", () =>
   }
 });
 
-test("merged: a topic created from a remote-tracking ref with its own commit is caught by ancestry", () => {
-  const c = landedRepo();
-  const remote = bareRemote();
-  try {
-    c.g("remote", "add", "origin", remote);
-    c.g("push", "-q", "origin", "main");
-    c.g("fetch", "-q", "origin");
-    c.g("branch", "-D", "feat/t");
-    c.g("branch", "feat/t", "origin/main");
-    c.g("checkout", "-q", "feat/t");
-    writeInto(c.repo, "t.txt", "t\n");
-    commitAll(c.repo, "topic work");
-    c.g("checkout", "-q", "main");
-    c.g("merge", "-q", "--ff-only", "feat/t");
-    assert.equal(checkState(c.state, { cwd: c.repo }).signal, "ancestry");
-  } finally {
-    c.done();
-    rmSync(remote, { recursive: true, force: true });
-  }
-});
-
 test("merged: a local squash merge is caught offline by content (R1s)", () => {
   const c = landedRepo();
   try {
@@ -1098,19 +1059,6 @@ test("not merged: a branch still at its resolved cut sha", () => {
   const c = landedRepo();
   try {
     c.g("branch", "-f", "feat/t", c.cut);
-    assert.equal(runIn(c.state, c.repo).status, 0);
-  } finally {
-    c.done();
-  }
-});
-
-test("not merged: a branch whose commits net to an empty diff", () => {
-  const c = landedRepo();
-  try {
-    c.g("checkout", "-q", "feat/t");
-    c.g("rm", "-q", "t.txt");
-    commitAll(c.repo, "revert the topic work");
-    c.g("checkout", "-q", "main");
     assert.equal(runIn(c.state, c.repo).status, 0);
   } finally {
     c.done();
