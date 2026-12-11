@@ -197,3 +197,34 @@ test("verification clears coincidental equality and deliberate divergence, one i
   assert.match(verification, /`deliberate\s+divergence`/);
   assert.match(verification, /clears one instance of a cluster clears every\s+instance of it/);
 });
+
+test("the sweep consent records the mutation answer beside the other two", () => {
+  assert.match(step2, /--consentExecuting true\|false --consentCoverage true\|false --consentMutation true\|false/);
+  assert.match(step2, /all three answers/);
+});
+
+test("step 4 feeds the dead exports to run, and runs mutate on the mutation yes before verification", () => {
+  assert.match(step4, /dead code, duplication, complexity and test hygiene/);
+  assert.match(step4, /dead-export-check\.mjs" --json > \.devcycle\/maintain\/sweep-<date>\/dead-exports\.json/);
+  assert.match(step4, /--extra-candidates \.devcycle\/maintain\/sweep-<date>\/dead-exports\.json/);
+  const mutate = step4.indexOf('hygiene-sweep.mjs" mutate --out <dir> --consent-mutation');
+  assert.ok(mutate > step4.indexOf('hygiene-sweep.mjs" run --out'), "mutate comes after run");
+  assert.ok(mutate < step4.indexOf("**Verify the sweep.**"), "mutate comes before the verification dispatch");
+});
+
+test("step 8 lists the test-hygiene section heading", () => {
+  assert.match(step8, /\*\*Test hygiene\*\*/);
+});
+
+test("the sweep contract carries the test-hygiene method, the mutation consent and its safety rule", () => {
+  const consent = between(sweeps, "## Classes and consent", "## Verification");
+  assert.match(consent, /`consentMutation`/);
+  assert.match(consent, /scratch copy/);
+  assert.match(between(sweeps, "## Flow", "## Classes and consent"), /--extra-candidates <file>/);
+  const method = sweeps.slice(sweeps.indexOf("## Test hygiene"));
+  for (const kind of ["obsolete-test", "legacy-test", "redundant-test", "hollow-test", "disabled-test", "mutation-blind-test"])
+    assert.match(method, new RegExp(`\`${kind}\``), kind);
+  assert.match(method, /assertion helper not recognized/);
+  assert.match(method, /node:test/);
+  assert.match(between(sweeps, "## Safety", "## Dead code"), /`mutmut apply`/);
+});

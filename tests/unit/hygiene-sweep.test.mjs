@@ -101,7 +101,7 @@ test("a raw tool's lines become noisy candidates for tracked files, and its vers
   const v = candidates.filter((c) => c.source === "vulture");
   assert.equal(v.length, 1);
   assert.deepEqual({ file: v[0].file, line: v[0].line, kind: v[0].kind, noisy: v[0].noisy, id: v[0].id },
-    { file: "app.py", line: 1, kind: "dead-code", noisy: true, id: "vulture:app.py:1:" });
+    { file: "app.py", line: 1, kind: "dead-code", noisy: true, id: "vulture:app.py:1::dead-code" });
   assert.deepEqual({ status: row(coverage, "vulture").status, method: row(coverage, "vulture").method, version: row(coverage, "vulture").version },
     { status: "ran", method: "tool-raw", version: "vulture 2.16" });
   assert.deepEqual(calls.at(-1), ["vulture", ".", "--min-confidence", "60", "--sort-by-size"]);
@@ -465,4 +465,15 @@ test("sweepConfig reads a hotCommits override beside staleTodoDays, each judged 
   assert.deepEqual(config({ hotCommits: 7 }), { staleTodoDays: reg.config.staleTodoDays, hotCommits: 7, source: ".devcycle-hygiene.json" });
   assert.deepEqual(config({ staleTodoDays: 9, hotCommits: 0 }),
     { staleTodoDays: 9, hotCommits: 4, source: "registry (invalid .devcycle-hygiene.json ignored)" });
+});
+
+test("selectTools never runs a mutation-class tool, whatever the consent", () => {
+  const reg = structuredClone(loadRegistry());
+  const knip = reg.tools.find((t) => t.id === "knip");
+  reg.tools = [{ ...knip, id: "mut", when: undefined, modes: { mutation: { invocations: [{ id: "default", args: ["run"] }] } } }];
+  for (const consent of [{ executing: false, coverage: false }, { executing: true, coverage: true }]) {
+    const [sel] = selectTools(reg, { stacks: ["js-ts"], files: ["package.json"], consent });
+    assert.equal(sel.mode, "mutation");
+    assert.equal(sel.status, "needs-consent");
+  }
 });

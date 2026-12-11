@@ -88,7 +88,7 @@ function parseLiteral(rhs) {
   return literalOf(type, m[3] ?? m[4] ?? m[5]);
 }
 
-function declarationsIn(file, lines) {
+export function declarationsIn(file, lines) {
   const ext = extname(file);
   const out = [];
   const add = (line, name, rhs, exported) => {
@@ -131,6 +131,19 @@ function declarationsIn(file, lines) {
   });
   return out;
 }
+
+// The raw token stays beside its normalized literal because a restatement's detail quotes it.
+function literalTokens(file, text) {
+  const out = [];
+  for (const m of text.matchAll(extname(file) === ".py" ? HASH_TOKENS : SLASH_TOKENS)) {
+    if (m[1] === undefined && m[2] === undefined && m[3] === undefined) continue;
+    const type = m[1] !== undefined ? "string" : m[2] !== undefined ? "hex" : "number";
+    out.push({ raw: m[0], ...literalOf(type, m[0]) });
+  }
+  return out;
+}
+
+export const literalsIn = (file, text) => literalTokens(file, text).map(({ type, value }) => ({ type, value }));
 
 const hasDeliberateCopyNote = (lines, line) => lines.slice(Math.max(0, line - 1 - COMMENT_LOOKBACK), line).some((text) => {
   const comment = COMMENT_TEXT.exec(text)?.[1];
@@ -187,15 +200,12 @@ export const duplicateConstants = {
     for (const { file, lines, declared } of restatingLines) {
       lines.forEach((text, i) => {
         if (declared.has(i + 1) || COMMENT_START.test(text)) return;
-        for (const m of text.matchAll(extname(file) === ".py" ? HASH_TOKENS : SLASH_TOKENS)) {
-          if (m[1] === undefined && m[2] === undefined && m[3] === undefined) continue;
-          const type = m[1] !== undefined ? "string" : m[2] !== undefined ? "hex" : "number";
-          const literal = literalOf(type, m[0]);
+        for (const { raw, ...literal } of literalTokens(file, text)) {
           if (isTrivial(literal, true)) continue;
           const owner = ownersByValue.get(literal.value)?.find((o) => o.file !== file);
           if (!owner) continue;
           const key = `${owner.file}#${owner.name}`;
-          out.push({ kind: "restated-literal", file, line: i + 1, symbol: owner.name, detail: `${m[0]} restates ${key}`, clusterKey: key, anchor: key });
+          out.push({ kind: "restated-literal", file, line: i + 1, symbol: owner.name, detail: `${raw} restates ${key}`, clusterKey: key, anchor: key });
         }
       });
     }

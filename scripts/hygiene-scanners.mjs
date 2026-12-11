@@ -6,6 +6,7 @@
 import { basename, extname } from "node:path";
 import { duplicateConstants, scatteredEnvReads } from "./hygiene-scanners-duplication.mjs";
 import { sameBodyHelpers, semanticIndex } from "./hygiene-scanners-clones.mjs";
+import { testHygiene } from "./hygiene-scanners-tests.mjs";
 
 const SLASH_COMMENT_EXTS = new Set([".js", ".mjs", ".cjs", ".ts", ".tsx", ".jsx", ".go", ".rs", ".cs", ".java"]);
 const HASH_COMMENT_EXTS = new Set([".py", ".rb", ".sh"]);
@@ -277,4 +278,4 @@ export const SOURCE_EXTENSIONS = new Set([".js", ".mjs", ".cjs", ".jsx", ".ts", 
   ".fs", ".java", ".kt", ".kts", ".scala", ".groovy", ".rb", ".php", ".swift", ".m", ".c", ".h", ".cc", ".cpp", ".hpp", ".dart", ".lua", ".pl", ".r",
   ".jl", ".ex", ".exs", ".erl", ".hs", ".clj", ".sh", ".bash", ".ps1"]);
 
-export const SCANNERS = [commentedOutCode, staleTodo, unusedEnvVar, cssCustomProperties, cssClassesKeyframes, angularIo, staticAssets, duplicateConstants, scatteredEnvReads, sameBodyHelpers, semanticIndex];
+export const SCANNERS = [commentedOutCode, staleTodo, unusedEnvVar, cssCustomProperties, cssClassesKeyframes, angularIo, staticAssets, duplicateConstants, scatteredEnvReads, sameBodyHelpers, semanticIndex, testHygiene];

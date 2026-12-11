@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { duplicateConstants, scatteredEnvReads } from "../../scripts/hygiene-scanners-duplication.mjs";
+import { declarationsIn, duplicateConstants, literalsIn, scatteredEnvReads } from "../../scripts/hygiene-scanners-duplication.mjs";
 
 const scan = (scanner, tree) => scanner.scan({ files: Object.keys(tree), read: (f) => tree[f] ?? null });
 const brief = (c) => `${c.kind}|${c.file}|${c.line}|${c.symbol}|${c.clusterKey}|${c.cleared ?? null}`;
@@ -174,4 +174,11 @@ test("a scanner reads only the extensions whose declarations it parses, though i
     "src/Panel.vue": "<script>\nsetTimeout(done, 30000);\n</script>\n",
   });
   assert.deepEqual(of(found, "restated-literal"), ["restated-literal|src/Panel.vue|2|BRAND_TIMEOUT_MS|src/limits.ts#BRAND_TIMEOUT_MS|null"]);
+});
+
+test("declarationsIn and literalsIn read a constant and a restating line the same way", () => {
+  const [decl] = declarationsIn("src/a.mjs", ["export const RETRIES = 1_000;"]);
+  assert.deepEqual([decl.name, decl.type, decl.value, decl.exported], ["RETRIES", "number", "1000", true]);
+  assert.deepEqual(literalsIn("src/b.mjs", 'retry(1000, "a") // 99'), [{ type: "number", value: "1000" }, { type: "string", value: "a" }]);
+  assert.deepEqual(literalsIn("src/b.py", "retry(5)  # 99"), [{ type: "number", value: "5" }]);
 });

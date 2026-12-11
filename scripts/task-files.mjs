@@ -6,14 +6,9 @@ const LABELS = new Set(["Create", "Modify", "Test"]);
 // (narrow-selector detection) and blast-radius-check.mjs (which extends it with a few more).
 export const TEST_FILE_SUFFIXES = [".test.mjs", ".test.js", ".test.ts", "_test.py"];
 
-// Wider than TEST_FILE_SUFFIXES, whose readers stay as they are: a plan check that fails host-repo
-// plans must know a test file in any language, and anything under a test directory.
-const TEST_NAME_RE = /(?:\.(?:test|spec)\.[A-Za-z0-9]+|_test\.(?:go|py)|_spec\.rb)$/;
-const PY_TEST_PREFIX_RE = /(?:^|\/)test_[^/]*\.py$/;
-const TEST_DIR_RE = /(?:^|\/)(?:tests|test|__tests__|spec)\//i;
-const PY_CONFTEST_RE = /(?:^|\/)conftest\.py$/;
-export const isTestPath = (path) =>
-  TEST_NAME_RE.test(path) || PY_TEST_PREFIX_RE.test(path) || PY_CONFTEST_RE.test(path) || TEST_DIR_RE.test(path);
+// isTestPath is wider than TEST_FILE_SUFFIXES (any language, anything under a test directory); it and
+// its regexes live in generated-paths.mjs, re-exported here so every importer keeps its import line.
+export { isTestPath } from "./generated-paths.mjs";
 
 // `trusted` skips the path-shape gate and the character denylist — used by the explicit --files CSV,
 // where the caller has already asserted every token is a file, so a top-level extensionless name

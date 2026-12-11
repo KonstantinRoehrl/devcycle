@@ -19,7 +19,9 @@ test("evidence.md owns the form, and each copy matches it byte for byte", () => 
 
 for (const shell of ["zsh", "bash", "dash", "sh"]) {
   const missing = spawnSync(shell, ["-c", "exit 0"]).status !== 0;
-  test(`the form leaves two helpers dead and exits 0 under ${shell}`, { skip: missing && `${shell} is not installed` }, async () => {
+  const skip = (missing && `${shell} is not installed`)
+    || (process.platform === "win32" && "POSIX only: the helpers' pids are MSYS pids, which process.kill reads as Windows pids and rounds down to a multiple of four, so it reports an unrelated live process");
+  test(`the form leaves two helpers dead and exits 0 under ${shell}`, { skip }, async () => {
     const [, setup, helper, trap] = FORM.match(/^(set --; )(work & set -- "\$@" \$!; )(trap .*)$/);
     const script = `${setup}${helper.replace("work", "sleep 20").repeat(2)}${trap}; echo "$@"`;
     const r = spawnSync(shell, ["-c", script], { encoding: "utf8", timeout: 15_000 });

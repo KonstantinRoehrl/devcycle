@@ -1,4 +1,4 @@
-// Owns which paths are generated, vendored, lockfiles or test fixtures; review-depth and the hygiene sweeps import it, never restate it.
+// Owns which paths are generated, vendored, lockfiles, test fixtures or test files; review-depth, task-files and the hygiene sweeps import it, never restate it.
 
 export const LOCKFILES = new Set([
   "package-lock.json", "npm-shrinkwrap.json", "yarn.lock", "pnpm-lock.yaml", "bun.lockb", "Cargo.lock",
@@ -62,4 +62,23 @@ export function matchesAttribute(pattern, path) {
     return globToRegExp(`${base}/**`).test(path);
   }
   return globToRegExp(body).test(body.includes("/") ? path : path.slice(path.lastIndexOf("/") + 1));
+}
+
+// Wider than TEST_FILE_SUFFIXES, whose readers stay as they are: a plan check that fails host-repo
+// plans must know a test file in any language, and anything under a test directory.
+const TEST_NAME_RE = /(?:\.(?:test|spec)\.[A-Za-z0-9]+|_test\.(?:go|py)|_spec\.rb)$/;
+const PY_TEST_PREFIX_RE = /(?:^|\/)test_[^/]*\.py$/;
+const TEST_DIR_RE = /(?:^|\/)(?:tests|test|__tests__|spec)\//i;
+const PY_CONFTEST_RE = /(?:^|\/)conftest\.py$/;
+export const isTestPath = (path) =>
+  TEST_NAME_RE.test(path) || PY_TEST_PREFIX_RE.test(path) || PY_CONFTEST_RE.test(path) || TEST_DIR_RE.test(path);
+
+const JAVA_TEST_RE = /(?:Test|Tests|IT)\.java$/;
+const DOTNET_TEST_DIR_RE = /\.(?:Unit|Integration)?Tests?$/;
+const RUST_INLINE_TESTS_RE = /#\[cfg\(test\)\]/;
+
+export function testFileClass(path, { text = null } = {}) {
+  if (isTestPath(path) || JAVA_TEST_RE.test(path) || path.split("/").some((s) => DOTNET_TEST_DIR_RE.test(s))) return "test-file";
+  if (path.endsWith(".rs") && text !== null && RUST_INLINE_TESTS_RE.test(text)) return "inline-tests";
+  return null;
 }

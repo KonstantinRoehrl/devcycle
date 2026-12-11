@@ -498,7 +498,8 @@
         "kind": { "const": "sweep-consent" },
         "runId": { "type": "string", "pattern": "^[0-9a-f]{16}$" },
         "consentExecuting": { "type": "boolean" },
-        "consentCoverage": { "type": "boolean" }
+        "consentCoverage": { "type": "boolean" },
+        "consentMutation": { "type": "boolean" }
       },
       "required": ["kind", "runId", "consentExecuting", "consentCoverage"],
       "additionalProperties": false

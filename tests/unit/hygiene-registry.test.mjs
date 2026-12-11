@@ -245,3 +245,87 @@ test("the complexity block validates its defaults and config key map", () => {
   expectComplexity((r) => { delete tool(r, "eslint").when; }, /complexity\.configKeys\.eslint\.files: "eslint-row" needs an eslint tool with when\.anyFile/);
   expectComplexity((r) => { r.complexity.configKeys.python.keys = { "max-complexity": "depth" }; }, /complexity\.configKeys\.python\.keys: must map config keys to metrics/);
 });
+
+test("the registry ships the test-hygiene sweep and a java stack", () => {
+  const reg = loadRegistry();
+  assert.deepEqual(reg.stacks.java, { signals: ["pom.xml", "build.gradle", "build.gradle.kts"] });
+  assert.deepEqual(Object.keys(reg.sweeps["test-hygiene"].kinds),
+    ["obsolete-test", "legacy-test", "hollow-test", "redundant-test", "disabled-test", "mutation-blind-test"]);
+  assert.deepEqual(reg.sweeps["test-hygiene"].kinds["obsolete-test"].dependsOnKinds, ["dead-code"]);
+  assert.equal(kindIndex(reg).get("obsolete-test").dependsOnKinds[0], "dead-code");
+  assert.equal(kindIndex(reg).get("legacy-test").dependsOnKinds, undefined);
+  assert.deepEqual(validateRegistry(reg), []);
+});
+
+test("dependsOnKinds must name kinds of another sweep", () => {
+  expectError((reg) => { reg.sweeps["test-hygiene"].kinds["obsolete-test"].dependsOnKinds = ["legacy-test"]; },
+    /sweeps\.test-hygiene\.kinds\.obsolete-test\.dependsOnKinds: must name kinds of other sweeps/);
+  expectError((reg) => { reg.sweeps["test-hygiene"].kinds["obsolete-test"].dependsOnKinds = ["no-such-kind"]; },
+    /dependsOnKinds: must name kinds of other sweeps/);
+});
+
+test("a mutation mode is a known mode, and inPlace and apply are forbidden", () => {
+  const mutationTool = (reg, mode) => reg.tools.push({ ...structuredClone(tool(reg, "knip")), id: "mut", modes: { mutation: mode } });
+  const ok = fresh();
+  mutationTool(ok, { invocations: [{ id: "default", args: ["run"] }] });
+  assert.deepEqual(validateRegistry(ok), []);
+  expectError((reg) => mutationTool(reg, { invocations: [{ id: "default", args: ["run", "--inPlace"] }] }), /forbidden arg --inPlace/);
+  expectError((reg) => mutationTool(reg, { invocations: [{ id: "default", args: ["apply", "x"] }] }), /forbidden arg apply/);
+  expectError((reg) => mutationTool(reg, { invocations: [{ id: "default", args: ["run"] }], files: { "stryker.config.json": { inPlace: true } } }),
+    /files\.stryker\.config\.json: inPlace rewrites the repo's sources/);
+});
+
+test("inPlace is rejected in every written config form and every argument form", () => {
+  const mutationTool = (reg, mode) => reg.tools.push({ ...structuredClone(tool(reg, "knip")), id: "mut", modes: { mutation: mode } });
+  const withFiles = (files) => (reg) => mutationTool(reg, { invocations: [{ id: "default", args: ["run"] }], files });
+  const withArgs = (...args) => (reg) => mutationTool(reg, { invocations: [{ id: "default", args }] });
+  const inPlaceFile = /files\.cfg: inPlace rewrites the repo's sources/;
+  for (const text of ['{"inPlace": true}', "{'inPlace': true}", "inPlace = true", "inPlace: true", '{"inPlace":"true"}', "module.exports = { inPlace: true };"])
+    expectError(withFiles({ cfg: text }), inPlaceFile);
+  expectError(withFiles({ cfg: { inPlace: true } }), inPlaceFile);
+  expectError(withFiles({ cfg: { nested: { inPlace: true } } }), inPlaceFile);
+  expectError(withFiles({ cfg: { json: '{"inPlace": true}' } }), inPlaceFile);
+  expectError(withArgs("run", "--inPlace=true"), /forbidden arg --inPlace=true/);
+  expectError(withArgs("run", "--inPlace=1"), /forbidden arg --inPlace=1/);
+  expectError(withArgs("run", "--inPlace", "true"), /forbidden arg --inPlace/);
+
+  const okFiles = fresh();
+  withFiles({ a: '{"inPlace": false}', b: "inPlace = false", c: '{"inPlaceX": true}', d: { inPlace: false }, e: '{"enabled": true}', f: "notinPlace: true" })(okFiles);
+  assert.deepEqual(validateRegistry(okFiles), []);
+  const okArgs = fresh();
+  withArgs("run", "--inPlace=false", "--inPlaceMode=true")(okArgs);
+  assert.deepEqual(validateRegistry(okArgs), []);
+});
+
+test("the test-hygiene scanner is registered for every stack, with its five kinds", () => {
+  assert.deepEqual(loadRegistry().scanners["test-hygiene"],
+    { sweep: "test-hygiene", kinds: ["obsolete-test", "legacy-test", "hollow-test", "redundant-test", "disabled-test"], stacks: null });
+});
+
+test("the registry marks which dead-code sources find symbol-level dead code, and which kind waits on them", () => {
+  const reg = loadRegistry();
+  const symbolLevel = reg.tools.filter((t) => t.symbolLevel).map((t) => t.id).sort();
+  assert.deepEqual(symbolLevel, ["knip"], "only a tool that names an exported symbol only tests use is symbol-level");
+  assert.equal(Object.values(reg.scanners).some((s) => s.symbolLevel), false, "no built-in scanner finds symbol-level dead code");
+  assert.equal(kindIndex(reg).get("obsolete-test").needsSymbolLevelSource, true);
+  assert.equal(kindIndex(reg).get("legacy-test").needsSymbolLevelSource, undefined);
+});
+
+test("symbolLevel is only claimed by a tool or scanner whose kinds include test-only-code", () => {
+  for (const id of ["tsc", "eslint", "dotnet-build", "vulture"]) {
+    expectError((reg) => { tool(reg, id).symbolLevel = true; }, new RegExp(`tools\\[${id}\\]\\.symbolLevel: .*test-only-code`));
+  }
+  expectError((reg) => { reg.scanners["static-assets"].symbolLevel = true; }, /scanners\.static-assets\.symbolLevel: .*test-only-code/);
+  const reg = fresh();
+  tool(reg, "knip").symbolLevel = true;
+  assert.deepEqual(validateRegistry(reg), []);
+});
+
+test("symbolLevel is a boolean on a tool or scanner, and needsSymbolLevelSource needs dependsOnKinds", () => {
+  expectError((reg) => { tool(reg, "knip").symbolLevel = "yes"; }, /tools\[knip\]\.symbolLevel: must be a boolean/);
+  expectError((reg) => { reg.scanners["static-assets"].symbolLevel = 1; }, /scanners\.static-assets\.symbolLevel: must be a boolean/);
+  expectError((reg) => { reg.sweeps["test-hygiene"].kinds["obsolete-test"].needsSymbolLevelSource = "yes"; },
+    /sweeps\.test-hygiene\.kinds\.obsolete-test\.needsSymbolLevelSource: must be a boolean/);
+  expectError((reg) => { reg.sweeps["test-hygiene"].kinds["legacy-test"].needsSymbolLevelSource = true; },
+    /sweeps\.test-hygiene\.kinds\.legacy-test\.needsSymbolLevelSource: needs dependsOnKinds/);
+});

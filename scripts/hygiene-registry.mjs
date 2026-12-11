@@ -15,10 +15,13 @@ const VERSION_RE = /^v?\d+(\.\d+)*$/;
 const SEVERITIES = ["critical", "high", "medium", "low"];
 const ADAPTERS = Object.keys(ADAPTER_IMPLEMENTATIONS);
 const OUTPUT_FORMATS = ["lines", "cargo-machete", "purgecss-json"];
-const MODES = ["static", "executing"];
-const FORBIDDEN_ARGS = ["--fix", "--write", "--with-metadata", "--output-file", "--generate-badge", "-o", "--output_file"];
+const MODES = ["static", "executing", "mutation"];
+const FORBIDDEN_ARGS = ["--fix", "--write", "--with-metadata", "--output-file", "--generate-badge", "-o", "--output_file", "--inPlace", "apply"];
 // A flag whose value is a location the tool writes to: it must sit under {scratch}/, never in the repo.
 const OUTPUT_ARGS = ["--output", "--output-dir", "--out-dir", "--report-dir", "--target-dir"];
+// inPlace set to true in any config syntax (JSON, JS, YAML, TOML): optional quotes around the key, `:` or `=`, optional quotes around the value.
+const IN_PLACE_TRUE_RE = /(?<![\w$])["']?inPlace["']?\s*[:=]\s*["']?true\b/;
+const IN_PLACE_FALSY_VALUES = ["", "false", "0", "no", "off"];
 const ROUTES = ["verification", "judgment", "watch"];
 export const METRICS = ["ccn", "cognitive", "nesting", "params", "nloc", "fileLines"];
 const WHEN_KEYS = ["anyFile", "packageDependency"];
@@ -43,7 +46,9 @@ function placeholderErrors(path, value, allowProject = false) {
 function argErrors(path, args) {
   const errors = [];
   args.forEach((arg, i) => {
-    if (FORBIDDEN_ARGS.includes(arg)) errors.push(`${path}: forbidden arg ${arg}; an invocation must stay read-only`);
+    const inPlaceValue = arg.startsWith("--inPlace=") ? arg.slice("--inPlace=".length).toLowerCase() : undefined;
+    if (FORBIDDEN_ARGS.includes(arg) || (inPlaceValue !== undefined && !IN_PLACE_FALSY_VALUES.includes(inPlaceValue)))
+      errors.push(`${path}: forbidden arg ${arg}; an invocation must stay read-only`);
     if (arg === "--cache" && !(args[i + 1] === "--cache-location" && String(args[i + 2]).startsWith("{scratch}/")))
       errors.push(`${path}: --cache must be followed by --cache-location {scratch}/..., or the tool writes its cache into the repo`);
     for (const flag of OUTPUT_ARGS) {
@@ -52,6 +57,12 @@ function argErrors(path, args) {
     }
   });
   return errors;
+}
+
+// A string is searched as written; an object through its JSON and through each string it holds, whose quotes JSON escapes.
+function writesInPlace(content) {
+  if (typeof content === "string") return IN_PLACE_TRUE_RE.test(content);
+  return IN_PLACE_TRUE_RE.test(JSON.stringify(content)) || Object.values(content).some((v) => (typeof v === "string" || (v !== null && typeof v === "object")) && writesInPlace(v));
 }
 
 function modeErrors(path, mode, hasProjects) {
@@ -75,7 +86,12 @@ function modeErrors(path, mode, hasProjects) {
   }
   if (files !== undefined) {
     if (!isObject(files) || !Object.values(files).every((v) => typeof v === "string" || isObject(v))) errors.push(`${path}.files: must be an object of strings or objects`);
-    else errors.push(...placeholderErrors(`${path}.files`, files));
+    else {
+      errors.push(...placeholderErrors(`${path}.files`, files));
+      for (const [name, content] of Object.entries(files))
+        if (writesInPlace(content))
+          errors.push(`${path}.files.${name}: inPlace rewrites the repo's sources; a mutation tool must run in a scratch copy`);
+    }
   }
   if (env !== undefined) {
     if (!isObject(env) || !Object.values(env).every((v) => typeof v === "string")) errors.push(`${path}.env: must be an object of strings`);
@@ -111,6 +127,16 @@ function commandErrors(path, tool) {
   return errors;
 }
 
+// `symbolLevel` means the source can name an exported or module-level symbol with no non-test use, which is what
+// `needsSymbolLevelSource` kinds read. Locals-only linters and compilers never do, so a source that claims it must report `test-only-code`.
+function symbolLevelErrors(path, entry) {
+  if (entry.symbolLevel === undefined) return [];
+  if (typeof entry.symbolLevel !== "boolean") return [`${path}.symbolLevel: must be a boolean`];
+  if (entry.symbolLevel && !(Array.isArray(entry.kinds) && entry.kinds.includes("test-only-code")))
+    return [`${path}.symbolLevel: a source that names an exported symbol only tests use must report test-only-code`];
+  return [];
+}
+
 function optionalFieldErrors(path, tool) {
   const errors = [];
   if (tool.when !== undefined) {
@@ -133,6 +159,7 @@ function optionalFieldErrors(path, tool) {
     }
   }
   if (tool.needsDependencies !== undefined && typeof tool.needsDependencies !== "boolean") errors.push(`${path}.needsDependencies: must be a boolean`);
+  errors.push(...symbolLevelErrors(path, tool));
   if (tool.outputFormat !== undefined && (!OUTPUT_FORMATS.includes(tool.outputFormat) || tool.adapter !== "raw"))
     errors.push(`${path}.outputFormat: must be one of ${OUTPUT_FORMATS.join(", ")}, and only on a raw-adapter tool`);
   if (tool.projects !== undefined) {
@@ -179,6 +206,25 @@ function kindErrors(path, def) {
   }
   if (def.route !== undefined && !ROUTES.includes(def.route)) errors.push(`${path}.route: must be one of ${ROUTES.join(", ")}`);
   if (def.history !== undefined && typeof def.history !== "boolean") errors.push(`${path}.history: must be a boolean`);
+  return errors;
+}
+
+function dependsOnErrors(sweeps) {
+  const errors = [];
+  for (const [name, sweep] of Object.entries(sweeps)) {
+    if (!isObject(sweep?.kinds)) continue;
+    const others = new Set(Object.entries(sweeps).filter(([n, s]) => n !== name && isObject(s?.kinds)).flatMap(([, s]) => Object.keys(s.kinds)));
+    for (const [kind, def] of Object.entries(sweep.kinds)) {
+      if (!isObject(def)) continue;
+      if (def.needsSymbolLevelSource !== undefined && typeof def.needsSymbolLevelSource !== "boolean")
+        errors.push(`sweeps.${name}.kinds.${kind}.needsSymbolLevelSource: must be a boolean`);
+      else if (def.needsSymbolLevelSource && def.dependsOnKinds === undefined)
+        errors.push(`sweeps.${name}.kinds.${kind}.needsSymbolLevelSource: needs dependsOnKinds`);
+      if (def.dependsOnKinds === undefined) continue;
+      if (!isNonEmptyStringArray(def.dependsOnKinds) || !def.dependsOnKinds.every((k) => others.has(k)))
+        errors.push(`sweeps.${name}.kinds.${kind}.dependsOnKinds: must name kinds of other sweeps`);
+    }
+  }
   return errors;
 }
 
@@ -280,6 +326,7 @@ function scannerErrors(scanners, stackKeys, sweeps, tools) {
     if (!sweepKinds) errors.push(`${path}.sweep: ${JSON.stringify(scanner.sweep)} is not a sweep`);
     if (!isNonEmptyStringArray(scanner.kinds) || (sweepKinds && !subsetOf(scanner.kinds, sweepKinds))) errors.push(`${path}.kinds: must be a non-empty subset of its sweep's kinds`);
     if (scanner.stacks !== null && (!isStringArray(scanner.stacks) || !subsetOf(scanner.stacks, stackKeys))) errors.push(`${path}.stacks: must be null or a subset of the stacks`);
+    errors.push(...symbolLevelErrors(path, scanner));
     if (scanner.scope !== undefined && scanner.scope !== "hotspots") errors.push(`${path}.scope: must be "hotspots" when set`);
     if (scanner.excludePathsOf !== undefined && !tools.some((t) => isObject(t) && t.id === scanner.excludePathsOf && sharesIgnoreList(t)))
       errors.push(`${path}.excludePathsOf: must name a registered tool whose invocation passes --ignore`);
@@ -301,7 +348,7 @@ export function validateRegistry(registry) {
     const ok = isObject(stack) && isNonEmptyStringArray(stack.signals) && stack.signals.every((s) => SIGNAL_RE.test(s));
     if (!ok) errors.push(`stacks.${name}.signals: must be a non-empty array of bare file names or *.ext patterns`);
   }
-  errors.push(...sweepErrors(sweeps));
+  errors.push(...sweepErrors(sweeps), ...dependsOnErrors(sweeps));
   const stackKeys = Object.keys(stacks);
   if (isObject(registry.scanners)) errors.push(...scannerErrors(registry.scanners, stackKeys, sweeps, Array.isArray(registry.tools) ? registry.tools : []));
   const config = registry.config;
@@ -356,6 +403,8 @@ export function kindIndex(registry) {
         raiseBeyondCapWhen: def.raiseBeyondCapWhen ?? [],
         route: def.route ?? "verification",
         history: def.history ?? false,
+        ...(def.dependsOnKinds && { dependsOnKinds: def.dependsOnKinds }),
+        ...(def.needsSymbolLevelSource && { needsSymbolLevelSource: true }),
       });
   return index;
 }

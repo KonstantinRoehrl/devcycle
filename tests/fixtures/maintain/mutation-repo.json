@@ -1,0 +1,8 @@
+{
+  "package.json": "{\n  \"name\": \"mutation-fixture\",\n  \"private\": true,\n  \"type\": \"module\",\n  \"scripts\": {\n    \"test\": \"vitest run\"\n  },\n  \"devDependencies\": {\n    \"vitest\": \"5.1.2\"\n  }\n}\n",
+  "src/calc.js": "export function add(a, b) {\n  return a + b;\n}\n\nexport function isAdult(age) {\n  return age >= 18;\n}\n",
+  "src/calc.test.js": "import { expect, test } from \"vitest\";\nimport { add, isAdult } from \"./calc.js\";\n\ntest(\"adds\", () => {\n  expect(add(2, 3)).toBe(5);\n});\n\ntest(\"checks age\", () => {\n  isAdult(20);\n});\n",
+  "pyproject.toml": "[project]\nname = \"mutation-fixture\"\nversion = \"0.0.0\"\n\n[tool.pytest.ini_options]\ntestpaths = [\"tests\"]\npythonpath = [\".\"]\n",
+  "calc.py": "def add(a, b):\n    return a + b\n\n\ndef is_adult(age):\n    return age >= 18\n",
+  "tests/test_calc.py": "from calc import add, is_adult\n\n\ndef test_adds():\n    assert add(2, 3) == 5\n\n\ndef test_checks_age():\n    is_adult(20)\n"
+}
