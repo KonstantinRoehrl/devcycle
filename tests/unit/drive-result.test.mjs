@@ -126,7 +126,7 @@ test("holderLiveness: on Windows a PowerShell that cannot run leaves a live pid 
 
 // A PATH with no ps in it stands in for a sandbox that cannot run ps. The hand-written locks carry no
 // machine or boot id, so judging them spawns nothing else either.
-test("holderRunning: where ps cannot run it trusts a live pid, unless the lock's clock ticks can judge it", { skip: process.platform === "win32" && "Windows reads start times through PowerShell, which the PATH does not hide; the Windows case is the test above" }, () => {
+test("holderRunning: where ps cannot run it trusts a live pid, unless the lock's clock ticks can judge it", { skip: process.platform === "win32" && "POSIX only: Windows reads start times through PowerShell, which the PATH does not hide; the Windows case is the test above" }, () => {
   const { root } = cycle();
   const ticked = { ...live(), ticks: "1" };
   writeLock(root, ticked);

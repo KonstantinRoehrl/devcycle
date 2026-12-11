@@ -15,9 +15,10 @@ function devcycle(files = {}) {
 }
 
 test("every stop file sits in the directory it is given", () => {
+  const at = (name) => join("/x/.devcycle", name);
   assert.deepEqual(stopPaths("/x/.devcycle"), {
-    request: "/x/.devcycle/stop-request", ack: "/x/.devcycle/stop-ack", record: "/x/.devcycle/stop.json",
-    processes: "/x/.devcycle/processes.jsonl", history: "/x/.devcycle/stop-history",
+    request: at("stop-request"), ack: at("stop-ack"), record: at("stop.json"),
+    processes: at("processes.jsonl"), history: at("stop-history"),
   });
 });
 

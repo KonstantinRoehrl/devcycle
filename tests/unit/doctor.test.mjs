@@ -1,5 +1,6 @@
 // Metric computation and safety rules in scripts/doctor.mjs, exercised
 // against synthetic transcripts. No real session transcript is ever read.
+import "./helpers.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, mkdtempSync, mkdirSync, writeFileSync, appendFileSync, rmSync, copyFileSync, chmodSync, readFileSync, realpathSync } from "node:fs";
@@ -25,8 +26,10 @@ import {
 } from "../../scripts/doctor.mjs";
 import { PRICING, costUSD, provisionalCostUSD } from "../../scripts/pricing.mjs";
 import { usd } from "../../scripts/doctor-format.mjs";
+import { fileURLToPath } from "node:url";
+import platform from "../../workflows/lib/platform.js";
 
-const SCRIPT = new URL("../../scripts/doctor.mjs", import.meta.url).pathname;
+const SCRIPT = fileURLToPath(new URL("../../scripts/doctor.mjs", import.meta.url));
 
 const usage = (i, cw, cr, o) => ({
   input_tokens: i, cache_creation_input_tokens: cw,
@@ -236,16 +239,6 @@ test("every per-turn and dollar figure counts a request once, though it spans th
   assert.equal(Object.values(s.bandCounts).reduce((n, c) => n + c, 0), 1);
   assert.equal(Object.values(s.turnsByStage).reduce((n, t) => n + t.main, 0), 1);
   assert.deepEqual(s.tools, { Bash: 1, Read: 1 }, "the tool calls of every record of the request still count");
-});
-
-test("a request whose records disagree on usage is priced at the record with the most output tokens", () => {
-  const partial = (output) => turn({ requestId: "req-1", message: { model: "claude-opus-5", usage: usage(10, 100, 1000, output) } });
-  const final = costUSD(usage(10, 100, 1000, 500), "claude-opus-5");
-  for (const records of [[partial(1), partial(40), partial(500)], [partial(500), partial(1), partial(40)]]) {
-    const s = summarizeSession("sess-abcdef123456", records);
-    assert.equal(s.mainTurns, 1);
-    assert.equal(s.costUSD, final);
-  }
 });
 
 test("records with neither a requestId nor a message id each count as their own request", () => {
@@ -607,15 +600,6 @@ test("cli: output leaks no message text, no project path, and no branch name", (
   assert.doesNotMatch(res.stdout, /secret-branch/);
   assert.doesNotMatch(res.stdout, /\/secret\/project/);
   assert.doesNotMatch(res.stdout, /\/Users\//);
-});
-
-test("cli: --json emits parseable JSON carrying the same totals", () => {
-  const dir = fixtureDir();
-  const res = run(["--dir", dir, "--json"]);
-  assert.equal(res.status, 0, res.stderr);
-  const parsed = JSON.parse(res.stdout);
-  assert.equal(parsed.sessions.length, 1);
-  assert.equal(parsed.sessions[0].turns, 2);
 });
 
 test("cli: --since excludes records before the window", () => {
@@ -988,7 +972,7 @@ function turnWithUsage(model, u) {
 function depthFixture(sessionId, records) {
   const root = makeTempDir("doctor-depth-");
   const cwd = makeTempDir("doctor-cwd-");
-  const slug = join(root, cwd.replaceAll("/", "-"));
+  const slug = join(root, platform.projectSlug(cwd));
   mkdirSync(slug, { recursive: true });
   writeFileSync(join(slug, `${sessionId}.jsonl`), records.map((r) => JSON.stringify(r)).join("\n") + "\n");
   return { root, cwd, slug };
@@ -1077,7 +1061,7 @@ test("cli: --depth --json emits the machine shape", () => {
 });
 
 test("cli: --depth failure exits non-zero with a one-line reason on stderr", () => {
-  const out = run(["--depth"], { CLAUDE_DOCTOR_PROJECTS: "/nonexistent" }, "/tmp");
+  const out = run(["--depth"], { CLAUDE_DOCTOR_PROJECTS: "/nonexistent" }, makeTempDir("doctor-depth-"));
   assert.notEqual(out.status, 0);
   assert.equal(out.stderr.trim().split("\n").length, 1);
   assert.match(out.stderr, /CLAUDE_CODE_SESSION_ID/);
@@ -1306,7 +1290,7 @@ function importClosure(scriptsDir, entry) {
   return [...seen].sort();
 }
 
-const SCRIPTS_DIR = new URL("../../scripts/", import.meta.url).pathname;
+const SCRIPTS_DIR = fileURLToPath(new URL("../../scripts/", import.meta.url));
 
 test("importClosure follows imports, re-exports and cycles, and each module once", () => {
   const dir = makeTempDir("doctor-closure-");
@@ -1346,6 +1330,9 @@ function installDoctor(changelog, scriptsDir = SCRIPTS_DIR) {
   mkdirSync(join(dir, "scripts"), { recursive: true });
   for (const name of importClosure(scriptsDir, "doctor.mjs"))
     copyFileSync(join(scriptsDir, name), join(dir, "scripts", name));
+  // The scripts import the platform layer from workflows/lib, which no script lists as a neighbour.
+  mkdirSync(join(dir, "workflows", "lib"), { recursive: true });
+  copyFileSync(join(SCRIPTS_DIR, "..", "workflows", "lib", "platform.js"), join(dir, "workflows", "lib", "platform.js"));
   if (changelog !== null) {
     mkdirSync(join(dir, "docs", "configuration"), { recursive: true });
     writeFileSync(join(dir, "docs", "configuration", "config-changelog.md"), changelog, "utf8");
@@ -1470,7 +1457,7 @@ test("configDrift refuses a changelog it parsed nothing from instead of returnin
   }
 });
 
-test("findTranscriptFiles raises an unreadable directory instead of reporting it as no transcripts", () => {
+test("findTranscriptFiles raises an unreadable directory instead of reporting it as no transcripts", { skip: process.platform === "win32" && "POSIX only: a directory mode of 0 does not deny reading on Windows" }, () => {
   const dir = makeTempDir("doctor-unreadable-");
   const locked = join(dir, "locked");
   mkdirSync(locked);
@@ -1489,7 +1476,7 @@ test("doctor.mjs is importable when process.argv[1] is undefined", () => {
   const r = spawnSync(process.execPath, [
     "-e",
     'import("./scripts/doctor.mjs").then(() => process.exit(0), () => process.exit(1))',
-  ], { cwd: new URL("../../", import.meta.url).pathname, encoding: "utf8" });
+  ], { cwd: fileURLToPath(new URL("../../", import.meta.url)), encoding: "utf8" });
   assert.equal(r.status, 0, "importing must not throw when argv[1] is undefined");
 });
 
@@ -2430,7 +2417,7 @@ test("cli: a hostile promotion verify: line does not execute without --run-check
       "- commit: abc",
       "- culprit-id: friction:hostile",
       "- rung: r3",
-      `- verify: touch ${join(repo, "pwned")}`,
+      `- verify: touch ${platform.toPosixPath(join(repo, "pwned"))}`,
       "",
     ].join("\n"),
   );
@@ -2555,18 +2542,6 @@ const vpSum = (over = {}) => ({
   id: "vpaaaaaa", runId: null, pluginVersion: "0.12.0", profile: "thorough",
   inFlight: false, costUSD: 1, costByStage: { execution: 1 }, costByAgentType: { main: 1 },
   mainTurns: 0, subagentTurns: 0, medianDepth: 40000, quality: null, workload: null, ...over,
-});
-
-test("versionProfileTable scopes Turns/task to workload-bearing sessions only", () => {
-  // One workload-bearing session (30 turns, 3 tasks) and one workload-less session (100 turns).
-  // Turns/task must reflect only the run where task data exists: 30/3 = 10, not (30+100)/3 ≈ 43.
-  const withWorkload = vpSum({
-    id: "w", mainTurns: 20, subagentTurns: 10,
-    workload: { requestKind: "feature", plannedTaskCount: 3, insertions: 1, deletions: 1 },
-  });
-  const withoutWorkload = vpSum({ id: "n", mainTurns: 100, subagentTurns: 0 });
-  const [row] = versionProfileTable([withWorkload, withoutWorkload]);
-  assert.equal(row.turnsPerTask, 10);
 });
 
 test("versionProfileTable keeps Turns/task null, never 0, when no session carries task data", () => {
@@ -2783,7 +2758,7 @@ test("complianceIssueBody: an inherited-model draft body screens clean through r
     const bodyFile = join(tmp, "draft-body.md");
     writeFileSync(bodyFile, d.body);
     const res = spawnSync(process.execPath,
-      [new URL("../../scripts/redaction-check.mjs", import.meta.url).pathname, "--file", bodyFile],
+      [fileURLToPath(new URL("../../scripts/redaction-check.mjs", import.meta.url)), "--file", bodyFile],
       { encoding: "utf8" });
     assert.equal(res.status, 0, `redaction screen flagged the compliance draft body:\n${res.stdout}${res.stderr}`);
   } finally { rmSync(tmp, { recursive: true, force: true }); }

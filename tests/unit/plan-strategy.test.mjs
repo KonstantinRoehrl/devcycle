@@ -5,8 +5,9 @@ import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { writeInto } from "./helpers.mjs";
 import { THRESHOLDS, PROFILE, taskWeight, cutMetrics, groupCut, chooseStrategy, parseCut } from "../../scripts/plan-strategy.mjs";
 import * as planCost from "../../scripts/plan-cost.mjs";
+import { fileURLToPath } from "node:url";
 
-const SCRIPT = new URL("../../scripts/plan-strategy.mjs", import.meta.url).pathname;
+const SCRIPT = fileURLToPath(new URL("../../scripts/plan-strategy.mjs", import.meta.url));
 const task = (num, wave, { deps = [], files = [`f${num}.mjs`, `t${num}.mjs`, `g${num}.mjs`], produces = 2, ...flags } = {}) =>
   ({ num, wave, deps, files, produces, ...flags });
 // Tasks numbered consecutively, `sizes[i]` of them in wave i + 1; each later-wave task depends on the first task of the wave before.

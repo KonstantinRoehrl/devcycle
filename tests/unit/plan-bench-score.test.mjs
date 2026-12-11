@@ -7,8 +7,9 @@ import { createHash } from "node:crypto";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { makeRepo, writeInto } from "./helpers.mjs";
 import { RUBRIC_IDS, cell, replayBreakdowns, scoreReplay, resultsMarkdown, scorePass, armCheck } from "../../scripts/plan-bench-score.mjs";
+import { fileURLToPath } from "node:url";
 
-const SCRIPT = new URL("../../scripts/plan-bench.mjs", import.meta.url).pathname;
+const SCRIPT = fileURLToPath(new URL("../../scripts/plan-bench.mjs", import.meta.url));
 const RUN = "0f1e2d3c4b5a6978";
 const SESSION = "sess-plan-bench-1";
 const TS = "2026-10-07T07:05:00Z";

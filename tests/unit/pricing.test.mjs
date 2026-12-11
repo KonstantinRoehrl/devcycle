@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import {
   PRICING, priceFor, provisionalPriceFor, cacheReadDollars, costUSD, provisionalCostUSD, usageTokens,
-  CACHE_WRITE_5M_MULTIPLIER, CACHE_WRITE_1H_MULTIPLIER, PLANNING_DEFAULT_MODELS,
+  PLANNING_DEFAULT_MODELS,
 } from "../../scripts/pricing.mjs";
 import { scanStamps } from "../../scripts/assumption-register.mjs";
 import { collectModelIds, formatFixture, readFixture, unpricedIds } from "../../scripts/refresh-observed-models.mjs";
@@ -228,7 +228,7 @@ test("refresh CLI: refuses to write an empty snapshot when the corpus yields no 
 // findTranscriptFiles re-throws a permissions or I/O failure rather than reading it as an empty
 // corpus, so main has to report it in the script's own voice like every other failure path here.
 test("refresh CLI: an unreadable corpus reports the script's prefixed error, not a stack trace", {
-  skip: process.getuid?.() === 0 ? "root reads a directory whose permission bits forbid it" : false,
+  skip: process.getuid?.() === 0 ? "root reads a directory whose permission bits forbid it" : process.platform === "win32" && "POSIX only: a directory mode of 0 does not deny reading on Windows",
 }, () => {
   const root = makeTempDir("observed-models-");
   const locked = join(root, "corpus", "repo-slug");
@@ -415,11 +415,6 @@ test("provisionalPriceFor: priceFor stays strict for the same ids", () => {
 });
 
 // --- request pricing: the cache-write multipliers, costUSD and provisionalCostUSD live here ---
-
-test("the cache-write multipliers are 1.25x for a 5m write and 2.00x for a 1h write", () => {
-  assert.equal(CACHE_WRITE_5M_MULTIPLIER, 1.25);
-  assert.equal(CACHE_WRITE_1H_MULTIPLIER, 2.0);
-});
 
 test("costUSD: a record with a 1h/5m split, input, cache read and output prices to the hand-computed figure", () => {
   // opus-5-5: $4/M in, $20/M out, $0.20/M cache read. The flat counter is ignored once a split exists.

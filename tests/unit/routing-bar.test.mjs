@@ -3,8 +3,9 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { BAR, FIXTURE_PATH, evaluateRule, judgeEmptySet, loadFixture } from "../../scripts/routing-bar.mjs";
 import { loadPolicy } from "../../scripts/model-policy.mjs";
+import { fileURLToPath } from "node:url";
 
-const SCRIPT = new URL("../../scripts/routing-bar.mjs", import.meta.url).pathname;
+const SCRIPT = fileURLToPath(new URL("../../scripts/routing-bar.mjs", import.meta.url));
 const rows = loadFixture(FIXTURE_PATH);
 const rule = (id, when, kind = "start") => ({ id, kind, reason: id, evaluation: "test", when });
 const DEPS = rule("dependency declared", [{ fact: "deps", op: "==", value: true }]);

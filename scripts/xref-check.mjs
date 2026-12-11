@@ -11,7 +11,8 @@
 // reserved for abort() (corpus unreadable). Do NOT change this to exit 1 on findings to match
 // duplication-check.mjs — that script is a gate; this one is a fact-gatherer.
 import { readFileSync, readdirSync, statSync, existsSync } from "node:fs";
-import { join, relative, resolve, dirname } from "node:path";
+import { join, resolve, dirname } from "node:path";
+import platform from "../workflows/lib/platform.js";
 import { parseFlags, requireValue } from "./cli-flags.mjs";
 import { DESIGN_DOC } from "./doc-paths.mjs";
 import { slug } from "./md-sections.mjs";
@@ -97,7 +98,7 @@ for (const f of files) {
       templateCount++;
       const rel = m[1].replace(/\.+$/, ""); // drop a trailing sentence period
       if (!existsSync(join(scanRoot, rel)))
-        findings.template.push(`${relative(root, f)}:${lineNo} → \${CLAUDE_PLUGIN_ROOT}/${rel}`);
+        findings.template.push(`${platform.repoPath(root, f)}:${lineNo} → \${CLAUDE_PLUGIN_ROOT}/${rel}`);
     }
     for (const m of line.matchAll(LINK_RE)) {
       const target = m[1].trim();
@@ -108,14 +109,14 @@ for (const f of files) {
       linkCount++;
       const abs = resolve(dirname(f), path);
       if (!existsSync(abs))
-        findings.link.push(`${relative(root, f)}:${lineNo} → ${target} (missing file)`);
+        findings.link.push(`${platform.repoPath(root, f)}:${lineNo} → ${target} (missing file)`);
       else if (anchor && headingsByFile.has(abs) && !headingsByFile.get(abs).has(anchor))
-        findings.link.push(`${relative(root, f)}:${lineNo} → ${target} (missing anchor #${anchor})`);
+        findings.link.push(`${platform.repoPath(root, f)}:${lineNo} → ${target} (missing anchor #${anchor})`);
     }
     for (const m of line.matchAll(LABEL_RE)) {
       labelCount++;
       if (!definedLabels.has(m[1]))
-        findings.label.push(`${relative(root, f)}:${lineNo} → §M${m[1]} (no definition in surface)`);
+        findings.label.push(`${platform.repoPath(root, f)}:${lineNo} → §M${m[1]} (no definition in surface)`);
     }
   });
 }

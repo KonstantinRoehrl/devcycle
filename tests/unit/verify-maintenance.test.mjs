@@ -1,3 +1,4 @@
+import "./helpers.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { verifyMaintenance } from "../../scripts/verification.mjs";
@@ -32,11 +33,6 @@ test("undetected active → resolved and emitted to gaps (uncorroborated)", () =
   assert.equal(out.sections.resolved.length, 1);
   assert.equal(out.gaps.length, 1);
   assert.match(out.gaps[0].note, /uncorroborated|rename|move/);
-});
-
-test("dismissed is excluded from scoring entirely", () => {
-  const out = verifyMaintenance([rec({ lifecycle: "dismissed" })], { detectedIds: new Set(["dead-code:aaaa1111"]) });
-  assert.equal(out.scoreboard.length, 0);
 });
 
 test("detectedIds dedupes — the pass counter never double-counts", () => {

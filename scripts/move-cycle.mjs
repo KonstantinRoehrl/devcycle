@@ -8,6 +8,7 @@
 import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, rmdirSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { dirname, isAbsolute, join, normalize, relative, resolve } from "node:path";
 import { spawnSync } from "node:child_process";
+import platform from "../workflows/lib/platform.js";
 import { parseFlags, requireValue } from "./cli-flags.mjs";
 import { gitToplevel } from "./git-identity.mjs";
 import { isMain } from "./is-main.mjs";
@@ -42,13 +43,13 @@ function runScopedFiles({ state, devcycleDir, from }) {
   const ledgerValue = fieldPath(state, "ledger");
   const ledgerAbs = ledgerValue ? resolve(from, ledgerValue) : null;
   const underDevcycle = ledgerAbs !== null && !relative(devcycleDir, ledgerAbs).startsWith("..") && !isAbsolute(relative(devcycleDir, ledgerAbs));
-  const ledger = underDevcycle ? relative(devcycleDir, ledgerAbs) : "ledger.md";
+  const ledger = underDevcycle ? platform.repoPath(devcycleDir, ledgerAbs) : "ledger.md";
   const run = field(state, "run");
   const candidates = [
     "state.md",
     ledger,
-    ...(run ? [relative(devcycleDir, stageLogPath(devcycleDir, run))] : []),
-    ...PER_TASK_DIRS.flatMap((dir) => filesUnder(join(devcycleDir, dir)).map((rel) => join(dir, rel))),
+    ...(run ? [platform.repoPath(devcycleDir, stageLogPath(devcycleDir, run))] : []),
+    ...PER_TASK_DIRS.flatMap((dir) => filesUnder(join(devcycleDir, dir)).map((rel) => platform.toPosixPath(join(dir, rel)))),
   ];
   return candidates.filter((rel) => existsSync(join(devcycleDir, rel)));
 }

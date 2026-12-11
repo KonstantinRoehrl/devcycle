@@ -6,8 +6,9 @@ import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { makeRepo } from "./helpers.mjs";
 import { recordPath, hashSession } from "../../scripts/run-record.mjs";
 import { readRunRecords, summarizeSession } from "../../scripts/doctor.mjs";
+import { fileURLToPath } from "node:url";
 
-const SCRIPT = new URL("../../scripts/run-record.mjs", import.meta.url).pathname;
+const SCRIPT = fileURLToPath(new URL("../../scripts/run-record.mjs", import.meta.url));
 
 function runRecord(args, runsDir) {
   return spawnSync(process.execPath, [SCRIPT, ...args], {

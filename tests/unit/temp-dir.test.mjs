@@ -50,7 +50,7 @@ test("many calls arm exactly one exit listener", () => {
   assert.equal(r.stderr.includes("MaxListenersExceededWarning"), false, r.stderr);
 });
 
-test("an unremovable directory does not change the exit status", { skip: process.getuid?.() === 0 ? "runs as root, where mode 0 does not deny access" : false }, () => {
+test("an unremovable directory does not change the exit status", { skip: process.getuid?.() === 0 ? "runs as root, where mode 0 does not deny access" : process.platform === "win32" && "POSIX only: a directory mode of 0 does not stop its removal on Windows" }, () => {
   const r = runChild(`
     import { mkdirSync, chmodSync } from "node:fs";
     import { join } from "node:path";

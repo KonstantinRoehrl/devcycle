@@ -5,6 +5,83 @@ reversal have somewhere to point. Newest first. Each entry: the decision, why, a
 supersedes. Historical documents (the dry-run report, platform notes, the founding spec)
 are evidence of their moment — they get a forward pointer here, never a rewrite.
 
+## 2026-12-11 — The obsolete and legacy test rules never call a live subject dead or deprecated (#484)
+
+**Decision:** An `obsolete-test` needs every subject to be reported dead and none of them referenced by a tracked non-test source file outside its declaration, the same word-bounded search `legacy-test` already used; a spawned script is referenced when another tracked file that is not a test or a document (a CI or task-runner config, a Dockerfile, a script) names its path or file name, a default export when another module imports it. A Python class is deprecated only by its own body or constructor, never by another method's warning. A test that reaches a source module as a namespace import, a whole-module `require` or a dynamic `import()` has no resolved subjects and is never obsolete, legacy or redundant. A deprecation marker counts only on the comment, decorator or attribute run directly above the subject's declaration, or, in Python, inside its own body. `obsolete-test` is full only when a registry `symbolLevel` dead-code source applied and every one ran in full; the registry owns which sources count through `symbolLevel` and `needsSymbolLevelSource`. A candidate id always carries its kind. `references/hygiene-sweeps.md` § Test hygiene says so, which moves the two figures below.
+
+**Why:** The spec's live-but-rare guard forbids calling a subject with a non-test reference dead or deprecated. The checker classes a function production code calls as test-only, a namespace import hid the live half of a test, a marker three lines up belonged to the neighbouring function, a repo with no dead-code tool got a vacuously full `obsolete-test`, and a test both hollow and obsolete lost one of its candidates to an id collision.
+
+The hollow-test helper rule also reaches every shape a test can call a helper through (namespace, whole-module, default, inline and re-exported imports, aliases and packages, Python absolute imports, Go sibling files, Java and Rust static imports) and suspects any hollow reason, not only "no assertion", which moved the two figures below.
+
+Only a tool that reports `test-only-code` is `symbolLevel` (knip): `tsc`, eslint and `dotnet-build` report unused locals and private members, and `vulture`, `staticcheck`, `deadcode` and `cargo-check` count a test's use as a use, so none of them sees an exported symbol only tests call and none may make `obsolete-test` full. The registry validator enforces it and the sweep docs say so, which moved the figures again.
+
+**Supersedes:** nothing reversed.
+
+**Budgets:**
+
+```text
+budget: context-budget.json playbooks/maintaining-the-repo.md 101716
+budget: surface-budget.json surfaceTotal 8279
+```
+
+## 2026-12-11 — The hollow-test rule treats an imported assertion helper as unrecognized (#484)
+
+**Decision:** A test with no recognized assertion that calls a helper imported from a test-side module, or an imported function whose own body asserts, is a noisy `hollow-test` candidate noted "assertion helper not recognized", the same `suspected` mechanism a helper named like an assertion already used. Named imports from `node:assert` and a trailing `.expect(` chain count as assertions, and identical operands that call something are no longer a tautology. `references/hygiene-sweeps.md` § Test hygiene says so, which moves the two figures below.
+
+**Why:** The spec's first anti-goal forbids a verified hollow test whose only fault is an assertion vocabulary the rules do not know. Imported helpers such as `runCase`, bare `strictEqual(...)` and a supertest chain slipped past the name pattern and ranked as verified.
+
+**Supersedes:** nothing reversed.
+
+**Budgets:**
+
+```text
+budget: context-budget.json playbooks/maintaining-the-repo.md 99297
+budget: surface-budget.json surfaceTotal 8255
+```
+
+## 2026-12-11 — The test-hygiene sweep (#484)
+
+**Decision:** The hygiene-sweep registry gains a fourth sweep, `test-hygiene`, with the kinds `obsolete-test`, `legacy-test`, `hollow-test`, `redundant-test`, `disabled-test` and `mutation-blind-test`. Its scanner reads thirteen test frameworks' vocabulary from one table. `hygiene-sweep.mjs mutate` runs StrykerJS (Jest, Vitest, Mocha) and mutmut (pytest) in a scratch copy of the tracked files, on a third consent asked every pass and recorded as `consentMutation` on the `sweep-consent` row; `run` never runs a mutation-class tool. `run --extra-candidates <file>` takes dead-code candidates from a repo-specific source, which the maintain playbook feeds from `dead-export-check.mjs --json` in devcycle's own source.
+
+**Why:** #484 asked for tests that no longer earn their place to be found the way dead code is. Mutation testing executes repo code against modified source, so it gets its own consent and never touches the working tree. Following the spec's raise-only-what-is-exceeded rule, only the `playbooks/maintaining-the-repo.md` closure, the one that holds `references/hygiene-sweeps.md`, and `surfaceTotal` moved.
+
+**Supersedes:** nothing reversed; the dead-code, duplication and complexity sweeps are unchanged.
+
+**Budgets:**
+
+```text
+budget: context-budget.json playbooks/maintaining-the-repo.md 99092
+budget: surface-budget.json surfaceTotal 8253
+```
+
+## 2026-12-11 — A prompt reaches a Windows .cmd or .bat shim on stdin (#562)
+
+**Decision:** On Windows, when `claude` resolves to a `.cmd` or `.bat` shim, `claudeStructured` (`workflows/lib/agent-cli.js`) writes the prompt to the child's stdin instead of passing it as the last `claude -p` argument. `promptArgs` in `workflows/lib/platform.js` makes that choice, so the caller has no OS branch. A `.exe`, and every other operating system, keep the prompt as the last argument.
+
+**Why:** a shim starts through `cmd.exe /d /s /c "<line>"`, and cmd.exe ends that line at its first newline and refuses one over 8191 characters before any quoting applies, so a multi-line sweep or review-panel prompt arrived cut to its first line, or the tool never started, with no error saying why. No escaping gets past either limit. `claude -p` with no positional prompt reads it from stdin, which cmd.exe hands to the shim's child untouched. A prompt file was rejected because `claude -p` has no prompt-file flag, and stdin on every platform because it would change `.exe` and non-Windows behaviour for a limit only shims have.
+
+## 2026-12-10 — The always-on token cost is a per-PR warning against the base, not a budget (#463)
+
+**Decision:** `scripts/always-on-cost.mjs` reads the plugin's always-on token cost from `claude --plugin-dir <dir> plugin details`, run with an empty `CLAUDE_CONFIG_DIR`, and `--diff <ref>` compares it with `<ref>`. The `plugin-load` job in `.github/workflows/validate.yml` runs it on the current version's leg of every pull request against `HEAD^1`, writes the figures to the job summary and emits one warning when the figure grew; it never fails. No fixture stores the figure, so no `budget:` line moves with it. `DESCRIPTION_BUDGET_TOTAL` stays: it guards devcycle's share of the skill listing all plugins share, a different limit. The floor-raise rule and the `--strict` bump policy settled with it live in `CONTRIBUTING.md`, in the paragraph on `.github/claude-code/package.json`.
+
+**Why:** #463 asked for a stored budget and a check that fails on a regression. The maintainer chose a warning against each PR's own base instead: a hard-coded limit needs a decisions entry for every intended growth, and the figure comes from an undocumented estimator with no machine-readable output. Measured 2026-12-10: a signed-in, online CLI reports ~1,367 tok for this plugin and an unauthenticated one ~991 tok (Claude Code 2.1.341; ~991 on 2.1.287 and 2.1.336 too), so every measurement runs unauthenticated and counts the same way on a developer's machine and on CI.
+
+**Supersedes:** #463's definition of done ("a CI-run check fails on an always-on cost regression"); nothing in this log.
+
+## 2026-12-09 — One platform layer (#419)
+
+**Decision:** `workflows/lib/platform.js`, a CommonJS module beside `agent-cli.js`, owns every operating-system difference: command resolution and spawn specs, Git for Windows' `sh`/`ps`/`kill`, process start times, machine identity, process listing, process-tree signals and liveness, `projectSlug` and `repoPath`. Each function takes an injectable `{ platform, env }`. Git for Windows is a Windows prerequisite; a missing tool fails naming it. A tree started through the layer's `sh` is signalled as its MSYS process group (`kill -- -<pgid>`), a native child (the driver's session) keeps `taskkill /T /F`. On Windows the layer's `sh` runs its script with `exit $?` appended, so bash never execs its last command and moves the group's MSYS row to another Windows pid (measured). While Node's test runner runs, the layer refuses to start `claude`, `gh` or `codex` unless the resolved file is a fake `makeFakeBin` made. `tests/unit/platform-ownership.test.mjs` pins the layer as the only owner. The Windows CI job runs the whole unit suite; `claude plugin test .` stays on Linux.
+
+**Why:** #417 made the driver work on Windows and stopped there: `/devcycle:stop` left an on-device app running and exited 0, the leftover sensor never found anything, and on a developer machine the suite started the real, signed-in `claude`, because Node skips a `.cmd` fake on PATH. A leaderless MSYS group is never signalled because MSYS can reuse its pgid: msys2-runtime 3.6.5's `create_cygwin_pid` (`winsup/cygwin/pinfo.cc`) hands out any pid no live process holds, wrapping at 4194304, and consults no group membership. So the on-device stop refuses and prints `kill -- -<pgid>` instead. Job Objects were rejected (no addon-free route from Node), and so was a native listing binary (it lacks command lines and start times on Windows).
+
+**Supersedes:** the 2026-11-07 #417 entry's `process.platform === "win32"` selection in each file, and its "the rest of the suite on Windows is #419".
+
+**Budgets:**
+
+```text
+budget: context-budget.json playbooks/verifying-on-device.md 69307
+```
+
 ## 2026-12-09 — the advisor's cap, its start and stop questions and the run-record fields are documented (#557, #558, #520)
 
 **Decision:** `references/drive.md` owns the advisor's cap: the start path's **Allow up to N** question, the `advisor-cap` stop and its three answers (**Allow N more**, **Allow without a cap**, **Continue without the advisor**), and the `advisor=<alias>[:<n>]` row grammar. `references/ledger.md` § The run record names the `drive` row's `advisorCalls`, `advisorCostUsd` and `advisorCountUnknown` and the `advisor-cap` event, and `references/platform-sources.md` § Facts gains the advisor's observed transcript shape and the `rate-limit-event` row. `docs/playbooks/executing-waves/unattended.md` describes the consultation lines, the usage-credits continuation and `--status`'s `advisor` field. `advisor-cap` is the driver's own stop reason: it never joins a session's `STOP_REASONS`. Ceilings move to the measured sizes of the three entry points whose cited references grew.

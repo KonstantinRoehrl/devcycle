@@ -8,7 +8,12 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { DECISIONS_DOC } from "../../scripts/doc-paths.mjs";
 import { closure } from "../../scripts/context-closure.mjs";
+import platformLayer from "../../workflows/lib/platform.js";
 
+const { FAKE_BIN_MARKER } = platformLayer;
+// Turns on the layer's refusal to start a real claude, gh or codex in this process and, through the
+// inherited environment, in every script it launches — also when the file is not run by `node --test`.
+process.env.DEVCYCLE_TEST_HARNESS = "1";
 const GIT_IDENT = ["-c", "user.name=devcycle-test", "-c", "user.email=test@devcycle.invalid"];
 const VALIDATE_SCRIPT = fileURLToPath(new URL("../../scripts/validate.mjs", import.meta.url));
 const CONTEXT_BUDGET = "tests/fixtures/context-budget.json";
@@ -28,10 +33,17 @@ export function sh(cmd, args, opts = {}) {
   return execFileSync(cmd, args, { encoding: "utf8", ...opts });
 }
 
+// `git init` for a throwaway repo. Git for Windows' system config sets core.autocrlf=true, which a
+// fresh repo would inherit and then rewrite fixture line endings (#419 RC8); `false` keeps LF.
+export function gitInit(dir, args = []) {
+  sh("git", ["init", "-q", ...args], { cwd: dir });
+  sh("git", ["config", "core.autocrlf", "false"], { cwd: dir });
+}
+
 // Throwaway git repo with one empty root commit on main.
 export function makeRepo() {
   const dir = makeTempDir("devcycle-test-repo-");
-  sh("git", ["init", "-q", "-b", "main"], { cwd: dir });
+  gitInit(dir, ["-b", "main"]);
   sh("git", [...GIT_IDENT, "commit", "--allow-empty", "-qm", "init"], { cwd: dir });
   return dir;
 }
@@ -53,6 +65,7 @@ export function behindClone() {
   commitAll(origin, "feat: add a (#7)");
   const clone = join(realpathSync(makeTempDir("triage-clone-")), "c");
   sh("git", ["clone", "-q", origin, clone], { env: cleanEnv() });
+  sh("git", ["-C", clone, "config", "core.autocrlf", "false"], { env: cleanEnv() });
   writeInto(origin, "scripts/b.mjs", "b\n");
   commitAll(origin, "fix: add b (#8)");
   sh("git", ["-C", clone, "fetch", "-q"], { env: cleanEnv() });
@@ -74,11 +87,18 @@ export function makeFakeBin(name, body) {
   const p = join(dir, name);
   writeFileSync(p, `#!/usr/bin/env node\n${body}`);
   chmodSync(p, 0o755);
+  // spawnSpec refuses a real claude, gh or codex under the test runner; this marks the dir as a fake.
+  writeFileSync(join(dir, FAKE_BIN_MARKER), "");
   // Node cannot spawn a shebang script on Windows: a .cmd beside it runs the same file with this node,
   // the shape npm gives a global CLI.
   if (process.platform === "win32") writeFileSync(`${p}.cmd`, `@"${process.execPath}" "%~dp0${name}" %*\r\n`);
   return dir;
 }
+
+// Reads the prompt as the real CLI does: the whole of stdin when any arrived (a Windows .cmd shim gets
+// it there, #562), otherwise the last argument. A makeFakeBin body interpolates it as ${FAKE_CLAUDE_PROMPT}.
+export const FAKE_CLAUDE_PROMPT =
+  'const prompt = (() => { let piped = ""; try { piped = require("node:fs").readFileSync(0, "utf8"); } catch { /* no readable stdin: the prompt is on argv */ } return piped || process.argv[process.argv.length - 1]; })();';
 
 // Writes `text` to `dir/relPath`, creating parent directories as needed.
 export function writeInto(dir, relPath, text) {
@@ -220,6 +240,12 @@ export function runValidate(cwd) {
   return spawnSync(process.execPath, [VALIDATE_SCRIPT], { cwd, encoding: "utf8" });
 }
 
+function systemBins() {
+  return platformLayer.isWindows()
+    ? [dirname(platformLayer.resolveCommand("git")), dirname(platformLayer.msysTool("sh"))]
+    : ["/usr/bin", "/bin"];
+}
+
 // Runs a workflow script as a subprocess, exactly as a playbook would invoke it,
 // with fake CLI dirs prepended to PATH.
 //
@@ -228,11 +254,12 @@ export function runValidate(cwd) {
 // and falls through to the developer's real `claude`, which then makes a live
 // model call. A test that needs `claude` to be unreachable therefore has to
 // remove it from PATH entirely. The replacement keeps the running node's own
-// directory (the fake bins' `#!/usr/bin/env node` shebang needs it) plus
-// /usr/bin and /bin (for `git` and `/bin/sh`).
+// directory (the fake bins' `#!/usr/bin/env node` shebang needs it) plus git
+// and the shell: /usr/bin and /bin off Windows, git's own directory and Git
+// for Windows' usr/bin on it. Neither holds a `claude`.
 export function runScript(scriptPath, jsonArgs, { cwd, binDirs = [], isolatePath = false } = {}) {
   const PATH = isolatePath
-    ? [...binDirs, dirname(process.execPath), "/usr/bin", "/bin"].join(delimiter)
+    ? [...binDirs, dirname(process.execPath), ...systemBins()].join(delimiter)
     : [...binDirs, process.env.PATH].join(delimiter);
   return spawnSync(process.execPath, [scriptPath, JSON.stringify(jsonArgs)], {
     cwd,

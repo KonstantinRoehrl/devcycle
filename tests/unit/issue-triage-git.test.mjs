@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { sh, makeRepo, cleanEnv, behindClone } from "./helpers.mjs";
 import { createTriageGit } from "../../scripts/issue-triage-git.mjs";
+import platform from "../../workflows/lib/platform.js";
 
 const at = (cwd, extra = {}) => createTriageGit({ cwd, env: cleanEnv(), ...extra });
 
@@ -12,7 +13,8 @@ test("roots maps a linked worktree to its main checkout, and outside git both ar
   const { clone } = behindClone();
   const wt = join(realpathSync(makeTempDir("triage-wt-")), "w");
   sh("git", ["-C", clone, "worktree", "add", "-q", "-b", "topic", wt], { env: cleanEnv() });
-  assert.deepEqual(at(wt).roots(), { main: clone, checkout: wt });
+  // Git prints forward slashes on Windows, so a root it reports is in that form.
+  assert.deepEqual(at(wt).roots(), { main: platform.toPosixPath(clone), checkout: platform.toPosixPath(wt) });
   assert.equal(at(wt).currentBranch(), "topic");
   assert.match(at(wt).head(), /^[0-9a-f]{7,}$/);
   const bare = realpathSync(makeTempDir("triage-nogit-"));

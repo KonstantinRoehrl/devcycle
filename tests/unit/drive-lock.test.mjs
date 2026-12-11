@@ -92,7 +92,7 @@ test("an unreadable lock file is stale; another host's lock counts as live", () 
 
 // macOS renames a host with the network it joins, so a lock a crash left before a reboot can carry
 // another hostname than this machine now reports; the machine id it also records does not drift.
-test("a dead holder on this machine is stale even after the hostname drifted; another machine's lock stays live", { skip: process.platform === "win32" && "Windows records no machine id or boot id, so its lock is judged by hostname and pid" }, () => {
+test("a dead holder on this machine is stale even after the hostname drifted; another machine's lock stays live", { skip: process.platform === "win32" && "POSIX only: Windows records no machine id or boot id, so its lock is judged by hostname and pid" }, () => {
   const probe = makeTempDir("drive-lock-");
   const own = acquireDriveLock(probe, paths(probe));
   releaseDriveLock(probe, own.lock);
@@ -131,7 +131,7 @@ test("a holder in another pid namespace of this machine and boot counts as live,
 
 // Another boot of the same machine id is this machine rebooted since, or a clone of it running
 // beside it. Only a process that started before this boot can belong to the former.
-test("a lock from another boot of this machine is stale when its process predates this boot, and live otherwise", { skip: process.platform === "win32" && "Windows records no machine id or boot id, so its lock is judged by hostname and pid" }, () => {
+test("a lock from another boot of this machine is stale when its process predates this boot, and live otherwise", { skip: process.platform === "win32" && "POSIX only: Windows records no machine id or boot id, so its lock is judged by hostname and pid" }, () => {
   const own = ownIdentity();
   assert.match(own.boot ?? "", /^[0-9a-f]{64}$/, "the lock records no boot id");
   const rebooted = makeTempDir("drive-lock-");

@@ -1,12 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { writeFileSync, readFileSync, mkdirSync, rmSync, existsSync } from "node:fs";
-import { join, dirname, basename } from "node:path";
+import { join, dirname, basename, delimiter } from "node:path";
 import { fileURLToPath } from "node:url";
 import { execFileSync } from "node:child_process";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import sweep from "../../workflows/mechanical-sweep.js";
-import { makeRepo, commitAll, makeFakeBin, runScript } from "./helpers.mjs";
+import { makeRepo, commitAll, makeFakeBin, runScript, FAKE_CLAUDE_PROMPT } from "./helpers.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const SCRIPT = join(here, "..", "..", "workflows", "mechanical-sweep.js");
@@ -22,7 +22,7 @@ function cleanup(...paths) {
 // the prompt — the behavior of a well-behaved editor agent.
 const WELL_BEHAVED_EDITOR = `
 const fs = require("node:fs");
-const prompt = process.argv[process.argv.length - 1];
+${FAKE_CLAUDE_PROMPT}
 const target = prompt.match(/^file: (.+)$/m)[1];
 fs.appendFileSync(target, "// swept\\n");
 process.stdout.write(JSON.stringify({ is_error: false, structured_output: { changed: true, note: "appended marker" } }));
@@ -122,7 +122,7 @@ test("deletions are never applied", () => {
     "claude",
     `
 const fs = require("node:fs");
-const prompt = process.argv[process.argv.length - 1];
+${FAKE_CLAUDE_PROMPT}
 const target = prompt.match(/^file: (.+)$/m)[1];
 fs.unlinkSync(target);
 process.stdout.write(JSON.stringify({ is_error: false, structured_output: { changed: true, note: "deleted it" } }));
@@ -264,8 +264,8 @@ test("the editor agent is invoked with the equals form of --tools", () => {
     "claude",
     `
 const fs = require("node:fs");
-fs.writeFileSync(${JSON.stringify(argvLog)}, JSON.stringify(process.argv.slice(2)));
-const prompt = process.argv[process.argv.length - 1];
+${FAKE_CLAUDE_PROMPT}
+fs.writeFileSync(${JSON.stringify(argvLog)}, JSON.stringify({ argv: process.argv.slice(2), prompt }));
 const target = prompt.match(/^file: (.+)$/m)[1];
 fs.appendFileSync(target, "// swept\\n");
 process.stdout.write(JSON.stringify({ is_error: false, structured_output: { changed: true, note: "ok" } }));
@@ -277,14 +277,15 @@ process.stdout.write(JSON.stringify({ is_error: false, structured_output: { chan
     { cwd: repo, binDirs: [bin] }
   );
   assert.equal(res.status, 0, `stderr: ${res.stderr}`);
-  const argv = JSON.parse(readFileSync(argvLog, "utf8"));
+  const { argv, prompt } = JSON.parse(readFileSync(argvLog, "utf8"));
   assert.ok(
     argv.includes("--tools=Read,Grep,Glob,Edit,Write"),
     `--tools must use the equals form or the variadic flag swallows the prompt; got: ${argv.join(" ")}`
   );
   assert.ok(!argv.includes("--tools"), "the bare two-element --tools form must never come back");
-  // The whole point of the equals form: the prompt survives as the final positional.
-  assert.match(argv[argv.length - 1], /^You are performing one step of a mechanical sweep/);
+  assert.match(prompt, /^You are performing one step of a mechanical sweep/, "the editor must receive the sweep prompt, on argv or on stdin");
+  // The point of the equals form: a prompt on argv survives as the final positional.
+  assert.ok(!argv.includes(prompt) || argv.at(-1) === prompt, "a prompt on argv stays the final positional");
 });
 
 // Audit 2026-09-05 L4 (1): `git add -A` honoured .gitignore, so an ignored target never entered the
@@ -322,7 +323,7 @@ test("a collateral file the editor creates under an ignored path reverts the att
     "claude",
     `
 const fs = require("node:fs");
-const prompt = process.argv[process.argv.length - 1];
+${FAKE_CLAUDE_PROMPT}
 const target = prompt.match(/^file: (.+)$/m)[1];
 fs.appendFileSync(target, "// swept\\n");
 fs.mkdirSync("gen", { recursive: true });
@@ -393,7 +394,7 @@ test("agent collateral under an ignored path reverts that attempt only — the r
     "claude",
     `
 const fs = require("node:fs");
-const prompt = process.argv[process.argv.length - 1];
+${FAKE_CLAUDE_PROMPT}
 const target = prompt.match(/^file: (.+)$/m)[1];
 fs.appendFileSync(target, "// swept\\n");
 if (target === "a.js") {
@@ -430,7 +431,7 @@ const VERIFY_MAKES_IGNORED_DIR = "mkdir -p gen && touch gen/build.out";
 // Edits its target, and while editing b.js also drops a file INSIDE the directory the verify made.
 const COLLATERAL_INTO_VERIFY_DIR_EDITOR = `
 const fs = require("node:fs");
-const prompt = process.argv[process.argv.length - 1];
+${FAKE_CLAUDE_PROMPT}
 const target = prompt.match(/^file: (.+)$/m)[1];
 fs.appendFileSync(target, "// swept\\n");
 if (target === "b.js") fs.writeFileSync("gen/collateral.js", "collateral\\n");
@@ -515,7 +516,7 @@ const VERIFY_SEEDS_IGNORED_FILES = (listing) =>
 // Edits its target, and while editing b.js overwrites two ignored files the verify seeded earlier.
 const OVERWRITE_IGNORED_EDITOR = `
 const fs = require("node:fs");
-const prompt = process.argv[process.argv.length - 1];
+${FAKE_CLAUDE_PROMPT}
 const target = prompt.match(/^file: (.+)$/m)[1];
 fs.appendFileSync(target, "// swept\\n");
 if (target === "b.js") {
@@ -634,7 +635,7 @@ test("an ignored artifact the verify wrote after the purity pass is not deleted 
     "claude",
     `
 const fs = require("node:fs");
-const prompt = process.argv[process.argv.length - 1];
+${FAKE_CLAUDE_PROMPT}
 const target = prompt.match(/^file: (.+)$/m)[1];
 fs.appendFileSync(target, "// swept\\n");
 if (target === "c.js") fs.writeFileSync(${JSON.stringify(flag)}, "");
@@ -683,7 +684,7 @@ process.stdout.write(JSON.stringify({ is_error: false, structured_output: { chan
 // failure skips one file and the run would otherwise carry on.
 const EDITOR_FAILING_AFTER = (body, others = "") => `
 const fs = require("node:fs");
-const prompt = process.argv[process.argv.length - 1];
+${FAKE_CLAUDE_PROMPT}
 const target = prompt.match(/^file: (.+)$/m)[1];
 if (target === "d.js") {
   ${body}
@@ -839,7 +840,7 @@ test("collateral inside an ignored directory with a non-ASCII name is caught, no
     "claude",
     `
 const fs = require("node:fs");
-const prompt = process.argv[process.argv.length - 1];
+${FAKE_CLAUDE_PROMPT}
 const target = prompt.match(/^file: (.+)$/m)[1];
 fs.appendFileSync(target, "// swept\\n");
 if (target === "b.js") fs.writeFileSync("café/collateral.js", "collateral\\n");
@@ -885,4 +886,23 @@ test("a stale worktree registration from a killed sweep is pruned, not tripped o
   assert.deepEqual(JSON.parse(res.stdout).applied, ["a.js"]);
   const list = execFileSync("git", ["worktree", "list", "--porcelain"], { cwd: repo, encoding: "utf8" });
   assert.ok(!list.includes(basename(staleParent)), `the stale registration must be pruned:\n${list}`);
+});
+
+// PATH without any directory holding an sh.exe: Git for Windows' usr/bin and bin go, its cmd (git.exe) stays.
+async function withoutShOnPath(fn) {
+  const saved = process.env.PATH;
+  process.env.PATH = saved.split(delimiter).filter((dir) => !existsSync(join(dir, "sh.exe"))).join(delimiter);
+  try {
+    return await fn();
+  } finally {
+    process.env.PATH = saved;
+  }
+}
+
+test("the verify command runs through Git for Windows' sh even with no sh on PATH", { skip: process.platform !== "win32" && "Windows only: off Windows sh comes from PATH, as before" }, async () => {
+  const dir = makeTempDir("mechanical-sweep-verify-");
+  await withoutShOnPath(async () => {
+    assert.deepEqual(await sweep.runVerify("true", dir), { ok: true });
+    assert.deepEqual(await sweep.runVerify("echo failing >&2; exit 3", dir), { ok: false, detail: "exit 3: failing" });
+  });
 });

@@ -5,7 +5,8 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { copyFileSync, mkdirSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import platform from "../../workflows/lib/platform.js";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { nextReviewRound, parseLedgerLine, taskEntries } from "../../scripts/task-ledger.mjs";
 import {
@@ -59,7 +60,7 @@ test("a reviewer death leaves its round open, so the redispatch reviews the same
 });
 
 const SID = "sess-abcdef123456";
-const FIX = (name) => new URL(`../fixtures/dispatch-health/${name}.jsonl`, import.meta.url).pathname;
+const FIX = (name) => fileURLToPath(new URL(`../fixtures/dispatch-health/${name}.jsonl`, import.meta.url));
 const T0 = Date.parse("2026-10-28T08:00:00Z");
 const DISPATCHED = "- [2026-10-28T08:00:00Z] task=5 event=dispatched outcome=model x ref=.devcycle/briefs/5-implementer.md key=5/dispatched/0/0\n";
 
@@ -192,7 +193,7 @@ test("a dispatch no agent transcript of the session binds, with the session's ag
 test("the CLI without a session id fails loudly instead of reporting nothing to classify", () => {
   const w = world();
   for (const args of [[], ["--json"]]) {
-    const r = spawnSync(process.execPath, [new URL("../../scripts/dispatch-health.mjs", import.meta.url).pathname, ...args],
+    const r = spawnSync(process.execPath, [fileURLToPath(new URL("../../scripts/dispatch-health.mjs", import.meta.url)), ...args],
       { cwd: w.root, encoding: "utf8", env: { ...w.env, CLAUDE_CODE_SESSION_ID: "" } });
     assert.equal(r.status, 1, args.join(" "));
     assert.match(r.stderr, /CLAUDE_CODE_SESSION_ID/);
@@ -223,7 +224,7 @@ test("--record records a death once and prints the route; quiet asks for a stop,
 
 test("the CLI prints one compact line per dispatch and never transcript content", () => {
   const w = world({ agents: { a1: "interrupted" } });
-  const r = spawnSync(process.execPath, [new URL("../../scripts/dispatch-health.mjs", import.meta.url).pathname, "--record"],
+  const r = spawnSync(process.execPath, [fileURLToPath(new URL("../../scripts/dispatch-health.mjs", import.meta.url)), "--record"],
     { cwd: w.root, encoding: "utf8", env: { ...w.env, CLAUDE_CODE_SESSION_ID: SID } });
   assert.equal(r.status, 0, r.stderr);
   assert.match(r.stdout, /^task 5 implementer round 0 · ended-without-output · \d+m · 2 tools · idle \d+m · last Bash → redispatch-implementer \(recorded\)\n$/);
@@ -324,7 +325,7 @@ test("the hold reason names the await command for a running background capture, 
   const running = [{ id: "b1", type: "shell", status: "running", command: 'node "/x/scripts/capture-evidence.mjs" --task 5 --phase after' }];
   assert.match(holdReason({ task: "5", holds: 1, backgroundTasks: running }),
     /\.devcycle\/reports\/5\.md.*hold 1 of 3.*capture-evidence\.mjs" --await --task 5 --phase after/);
-  assert.ok(holdReason({ task: "5", holds: 1, backgroundTasks: running }).includes(`\`node "${PLUGIN_DIR}/scripts/capture-evidence.mjs" --await`));
+  assert.ok(holdReason({ task: "5", holds: 1, backgroundTasks: running }).includes(`\`node "${platform.toPosixPath(PLUGIN_DIR)}/scripts/capture-evidence.mjs" --await`));
   const plain = holdReason({ task: "5", holds: 2, backgroundTasks: [{ ...running[0], status: "completed" }] });
   assert.doesNotMatch(plain, /--await/);
   assert.match(plain, /write the report, or write a report whose status says why/);
@@ -386,7 +387,7 @@ test("--wait returns at once on an actionable dispatch or on none in flight", ()
 });
 
 test("the CLI's --wait takes 1 to WAIT_MAX_MS milliseconds and prints the same lines as a plain check", () => {
-  const cli = new URL("../../scripts/dispatch-health.mjs", import.meta.url).pathname;
+  const cli = fileURLToPath(new URL("../../scripts/dispatch-health.mjs", import.meta.url));
   const w = world({ agents: { a1: "interrupted" } });
   const env = { ...w.env, CLAUDE_CODE_SESSION_ID: SID };
   for (const bad of ["0", String(WAIT_MAX_MS + 1), "soon"]) {
@@ -462,5 +463,5 @@ test("a hold names its command by this plugin's own root, quoted so a root conta
   const spaced = await import(pathToFileURL(join(plugin, "scripts/dispatch-health.mjs")).href);
   const backgroundTasks = [{ id: "b1", type: "shell", status: "running", command: 'node "/x/scripts/capture-evidence.mjs" --task 5 --phase after' }];
   const command = spaced.holdReason({ task: "5", holds: 1, backgroundTasks }).match(/`(node [^`]+)`/)[1];
-  assert.equal(command, `node "${plugin}/scripts/capture-evidence.mjs" --await --task 5 --phase after`);
+  assert.equal(command, `node "${platform.toPosixPath(plugin)}/scripts/capture-evidence.mjs" --await --task 5 --phase after`);
 });

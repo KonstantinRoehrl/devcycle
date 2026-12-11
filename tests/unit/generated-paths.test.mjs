@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { GENERATED_MARKER, HEAD_LINES, exclusionCategory, isExcluded, linguistAttributes, matchesAttribute } from "../../scripts/generated-paths.mjs";
+import { GENERATED_MARKER, HEAD_LINES, exclusionCategory, isExcluded, isTestPath, linguistAttributes, matchesAttribute, testFileClass } from "../../scripts/generated-paths.mjs";
+import { isTestPath as taskFilesIsTestPath } from "../../scripts/task-files.mjs";
 import { isExcluded as reviewDepthIsExcluded } from "../../scripts/review-depth.mjs";
 
 test("review-depth re-exports the one isExcluded", () => {
@@ -59,4 +60,27 @@ test("matchesAttribute follows gitattributes globbing", () => {
   assert.equal(matchesAttribute("third_party/", "third_party/x/y.c"), true);
   assert.equal(matchesAttribute("third_party/", "src/third_party.c"), false);
   assert.equal(matchesAttribute("x?.js", "xa.js"), true);
+});
+
+test("task-files re-exports the one isTestPath", () => {
+  assert.equal(taskFilesIsTestPath, isTestPath);
+});
+
+test("testFileClass knows test files in every registry stack, Java and .NET included", () => {
+  for (const p of ["a.test.mjs", "src/a.spec.ts", "tests/helper.py", "pkg/x_test.go", "lib/test_x.py",
+    "src/test/java/com/acme/UserTest.java", "src/com/acme/UserTests.java", "src/com/acme/UserIT.java",
+    "Acme.Tests/UserTests.cs", "src/Acme.UnitTests/User.cs", "src/Acme.IntegrationTests/Db.cs", "Acme.Test/X.cs"]) {
+    assert.equal(testFileClass(p), "test-file", p);
+  }
+  for (const p of ["src/a.mjs", "src/com/acme/Testing.java", "src/com/acme/Contest.java", "Acme.Testing/X.cs", "src/lib.rs"]) {
+    assert.equal(testFileClass(p), null, p);
+  }
+});
+
+test("testFileClass reads a Rust file's content for an inline test module", () => {
+  const inline = "pub fn add(a: i32, b: i32) -> i32 { a + b }\n\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn adds() { assert_eq!(super::add(1, 2), 3); }\n}\n";
+  assert.equal(testFileClass("src/lib.rs", { text: inline }), "inline-tests");
+  assert.equal(testFileClass("src/lib.rs", { text: "pub fn add() {}\n" }), null);
+  assert.equal(testFileClass("src/lib.rs"), null, "no text, no content rule");
+  assert.equal(testFileClass("tests/integration.rs", { text: inline }), "test-file", "a test file stays a test file");
 });

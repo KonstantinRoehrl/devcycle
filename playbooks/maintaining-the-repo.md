@@ -48,9 +48,9 @@ land or delete that branch first, or to proceed knowingly. `skipped` lines are r
    `run-record.mjs append --run <runId> --kind session --sessionId "$CLAUDE_CODE_SESSION_ID"`.
 2. **Scoping gate (mandatory, before any dispatch).** Run `reviewing-code.md` § 1's criteria
    interview and resolve knobs — the batched AskUserQuestion gate, which also asks this pass's sweep
-   consent per `${CLAUDE_PLUGIN_ROOT}/references/hygiene-sweeps.md` § Classes and consent. Hard STOP until the user
-   replies, then record both answers:
-   `run-record.mjs append --run <runId> --kind sweep-consent --consentExecuting true|false --consentCoverage true|false`.
+   consent per `${CLAUDE_PLUGIN_ROOT}/references/hygiene-sweeps.md` § Classes and consent, mutation testing
+   included. Hard STOP until the user replies, then record all three answers:
+   `run-record.mjs append --run <runId> --kind sweep-consent --consentExecuting true|false --consentCoverage true|false --consentMutation true|false`.
 3. **Orientation — one shared digest, graph-first.** Compute graph availability with
    `node "${CLAUDE_PLUGIN_ROOT}/scripts/graph-availability.mjs" --repo . --skills "<comma-separated session skills, e.g. graphify,token-optimizer>" --plugin-root "${CLAUDE_PLUGIN_ROOT}"`
    (the `resolveGraphAvailability` predicate as a CLI, printing `{available,reason}`; `--skills`
@@ -63,10 +63,15 @@ land or delete that branch first, or to proceed knowingly. `skipped` lines are r
    line, to `.devcycle/maintain/sweep-<date>/hotspots.txt` before step 4, the file `run --hotspots` reads.
 4. **Deterministic-facts pre-pass.** Gather what tooling establishes exactly — dependency audit,
    lint, the hygiene sweep — and hand the lenses those facts as evidence.
-   The hygiene sweep runs first, covering every sweep `${CLAUDE_PLUGIN_ROOT}/references/hygiene-sweeps.json` registers (dead code, duplication and complexity) in one pass: `node "${CLAUDE_PLUGIN_ROOT}/scripts/hygiene-sweep.mjs" run --out .devcycle/maintain/sweep-<date> --hotspots .devcycle/maintain/sweep-<date>/hotspots.txt`
+   The hygiene sweep runs first, covering every sweep `${CLAUDE_PLUGIN_ROOT}/references/hygiene-sweeps.json` registers (dead code, duplication, complexity and test hygiene) in one pass: `node "${CLAUDE_PLUGIN_ROOT}/scripts/hygiene-sweep.mjs" run --out .devcycle/maintain/sweep-<date> --hotspots .devcycle/maintain/sweep-<date>/hotspots.txt`
    writes candidate clusters and coverage rows — tooling facts like the others — and its `finalize` (step 8) writes one section per registered sweep. Its contract is `${CLAUDE_PLUGIN_ROOT}/references/hygiene-sweeps.md`.
    Add `--consent-executing` and `--consent-coverage` for each step 2 yes, `--ref "$base"` whenever
-   step 8's doc-tracking veto does not apply, and omit `--hotspots` when step 3 yields no list. It runs at every depth,
+   step 8's doc-tracking veto does not apply, and omit `--hotspots` when step 3 yields no list. In devcycle's
+   own source (`node "${CLAUDE_PLUGIN_ROOT}/scripts/self-dev-check.mjs" --is-source` prints `source`), first write
+   `node "${CLAUDE_PLUGIN_ROOT}/scripts/dead-export-check.mjs" --json > .devcycle/maintain/sweep-<date>/dead-exports.json`
+   and add `--extra-candidates .devcycle/maintain/sweep-<date>/dead-exports.json` to `run`. On step 2's mutation
+   yes, run `node "${CLAUDE_PLUGIN_ROOT}/scripts/hygiene-sweep.mjs" mutate --out <dir> --consent-mutation` after
+   `run` and before the verification dispatch. It runs at every depth,
    and a `<concern>` narrows the lens criteria, never the sweep. `<dir>` below is its `--out`.
    - **Verify the sweep.** One dispatch per `references/hygiene-sweeps.md` § Verification reads
      `<dir>/candidates.json` and verifies the clusters whose `route` is `verification`; save the verdicts array it returns as `<dir>/verdicts.json`. On the
@@ -138,7 +143,7 @@ land or delete that branch first, or to proceed knowingly. `skipped` lines are r
      judged, `--lcov <file>` when step 4's coverage run produced one and, at `thorough`,
      `--history <dir>/history.json` from step 5. Each `<dir>/section-<sweep>.md` becomes its own section
      of the findings document, under the heading it carries (**Dead code**, **Duplication / single source of truth**,
-     **Complexity hotspots**), and `<dir>/entries.json`'s entries join the pass file.
+     **Complexity hotspots**, **Test hygiene**), and `<dir>/entries.json`'s entries join the pass file.
    - **Write the pass file.** Write `.devcycle/maintain/pass-<date>.json`, `<date>` the pass
      document's own: a JSON array with one `{ culpritKind, canonicalLocation, title, severity,
      confidence, affectedFiles, verify? }` entry per ranked finding except an `Origin: github-issue`

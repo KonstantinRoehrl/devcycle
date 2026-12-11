@@ -6,9 +6,10 @@
 // copy: journal.mjs (run records), promotions.mjs (landed lessons), lessons.mjs (the three
 // capped stores), learn-report.mjs (the report).
 import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
-import { basename, dirname, join, relative } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { createHash } from "node:crypto";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import platform from "../workflows/lib/platform.js";
 import { findTranscriptFiles, owningSession, inWindow, summarizeSession, readRecords, readRunRecords } from "./doctor.mjs";
 import { claudeProjectsDir } from "./depth-probe.mjs";
 import { aggregateKeys, culpritCostByKey, periodLedger } from "./impact-ledger.mjs";
@@ -294,7 +295,7 @@ export function commitCheckpoint(repoRoot, iso) {
   if (!isIsoInstant(iso)) throw new Error(`invalid ISO-8601 timestamp: ${JSON.stringify(iso ?? null)}`);
   const prev = readCheckpoint(repoRoot);
   const latest = latestArtifactFile(repoRoot);
-  const lastArtifact = latest ? relative(repoRoot, latest) : prev.lastArtifact;
+  const lastArtifact = latest ? platform.repoPath(repoRoot, latest) : prev.lastArtifact;
   writeCheckpoint(repoRoot, { lastDreamedThrough: iso, lastArtifact });
   return { lastDreamedThrough: iso, lastArtifact };
 }
@@ -423,12 +424,6 @@ export function extractSession({ repoRoot, projectsDir, sessionId, gitRunner, in
   return defaultReadText({ files });
 }
 
-// Claude Code's real project-directory convention: every character that is not
-// alphanumeric becomes its own "-", not just "/" — a repo path containing "_" or "."
-// (e.g. "Hobby_Programming", "site.com") previously computed a slug that never existed,
-// mining zero sessions and reporting success as if none had ever run.
-const escapeProjectPath = (p) => p.replace(/[^A-Za-z0-9]/g, "-");
-
 // Mirrors scripts/doctor.mjs's own `findTranscriptFiles` contract at its one caller
 // (`run()`, doctor.mjs:622-625): `null` (missing or unreadable) is not silently the same
 // as an empty result. A path that simply does not exist yet is "nothing mined here
@@ -493,7 +488,7 @@ function resolveUncached(repoRoot, projectsDir, gitRunner) {
   // /private/tmp), while the union can only ever find more.
   const roots = [...new Set(worktreeRoots(repoRoot, gitRunner).flatMap((r) => [r, realpathOr(r)]))];
   const primary = [...new Set(roots.flatMap((r) =>
-    readTranscriptsOrFail(join(projectsDir, escapeProjectPath(r)), "project directory") ?? []))];
+    readTranscriptsOrFail(join(projectsDir, platform.projectSlug(r)), "project directory") ?? []))];
   if (primary.length) return { files: primary, corpusResolution: "primary" };
 
   const all = readTranscriptsOrFail(projectsDir, "projects root");
@@ -685,7 +680,7 @@ export function planCorpus({ repoRoot, projectsDir, since, cap = CAP, excludeSel
     // Same escaping as the transcript project directory above: every non-alphanumeric
     // character becomes "-". Replacing only "/" points at a store that does not exist
     // for any repo path containing "." or "_".
-    memoryDir: join(claudeProjectsDir(), escapeProjectPath(repoRoot), "memory"),
+    memoryDir: join(claudeProjectsDir(), platform.projectSlug(repoRoot), "memory"),
     artifactFresh: fresh,
     artifactPath: path,
     // D3 step 1: the journal is already structured, so it is read directly rather than mined —
@@ -708,7 +703,7 @@ const resolveProjectsRoot = () => process.env.CLAUDE_DREAM_PROJECTS || claudePro
 // section and the standalone artifact come through here, so the two can never disagree.
 function advisoriesFor(repoRoot, projectsDir, policy) {
   const roots = [...new Set(worktreeRoots(repoRoot).flatMap((r) => [r, realpathOr(r)]))];
-  const dispatches = roots.flatMap((r) => pricedDispatches(join(projectsDir, escapeProjectPath(r))));
+  const dispatches = roots.flatMap((r) => pricedDispatches(join(projectsDir, platform.projectSlug(r))));
   return routingAdvisories({
     dispatches,
     runRecords: readRunRecords(),
@@ -1127,7 +1122,7 @@ const HANDLERS = {
       const file = join(dreamDir(root), `${reportDate(flags["--render-report"])}-dream${outcome ? "-outcome" : ""}.md`);
       mkdirSync(dreamDir(root), { recursive: true });
       atomicWrite(file, report);
-      process.stdout.write(`${relative(root, file)}\n`);
+      process.stdout.write(`${platform.repoPath(root, file)}\n`);
     },
   },
 

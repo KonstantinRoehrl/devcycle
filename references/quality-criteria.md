@@ -2,7 +2,7 @@
 
 The single owner of what any devcycle review or plan measures against, and where those
 standards come from. `playbooks/reviewing-code.md` reads it at discovery and again when it
-builds review lenses, and `playbooks/planning-waves.md` reads it when it derives a plan's quality
+builds review lenses, and `playbooks/planning-waves.md` when it derives a plan's quality
 constraints — neither restates it. Nothing here
 chooses criteria: at an audit the user does, at that playbook's criteria interview, and
 planning filters by the confirmed scope.
@@ -13,12 +13,11 @@ Binding, and cited per finding:
 
 1. **The repo's own documented convention** — `CONTRIBUTING.md`, `ARCHITECTURE.md`,
    `CLAUDE.md` / `AGENTS.md`, ADRs, style guides, linter/formatter/CI config. A repo that
-   has decided something outranks generic advice that disagrees, including advice that is
-   more fashionable.
+   has decided something outranks generic advice that disagrees, however fashionable.
 2. **The vendor's or project's current official documentation** for the stack in question.
 3. **Community standards** with broad adoption.
-4. **Anything else** — a blog post, a remembered rule of thumb — the weakest source, and
-   named as such when it is the only one.
+4. **Anything else** — a blog post, a rule of thumb — the weakest source, named as such
+   when it is the only one.
 
 Every finding names what it is measured against: a repo convention, or a named external
 source. **A finding measured against neither is an unsupported opinion and is not reported.**
@@ -39,8 +38,7 @@ Apply regardless of stack:
   default, which `references/hygiene-sweeps.json` names);
 - **undocumented code** — code that fails the Documentation standard below (measured against: its sources);
 - docs-vs-reality drift — documentation that exists and is wrong: a README flag, endpoint,
-  or setup step the code no longer honours (distinct from undocumented code above, which is
-  documentation that is missing);
+  or setup step the code no longer honours (undocumented code above is documentation that is missing);
 - **duplicated logic** — identical or near-identical functions, a helper re-implemented under
   another name, copy-pasted blocks that have drifted apart; a deliberate exemption (generated
   code, test fixtures, divergent by design) states its reason where it lives (Fowler's
@@ -48,7 +46,7 @@ Apply regardless of stack:
 - architecture and separation of concerns — layering violations, leaked responsibilities,
   and boundaries crossed by code that should not know what is on the other side;
 - error handling and failure modes — swallowed exceptions, missing retries or timeouts
-  where warranted, inconsistent error shapes;
+  where warranted, mismatched error shapes;
 - concurrency and race conditions;
 - resource leaks;
 - performance — algorithmic complexity, avoidable work on hot paths, chatty or repeated
@@ -58,7 +56,7 @@ Apply regardless of stack:
   boundaries, secrets in code or config, unsafe deserialization, vulnerable dependencies;
 - data contracts, including migration and versioning safety;
 - config and environment handling;
-- testing coverage *and* whether the existing tests are meaningful;
+- **testing** — coverage, and tests that exercise needed behaviour, can fail and repeat no other (measured against: the repo's convention, else framework docs);
 - accessibility, for any UI in scope;
 - observability — logging quality, error traceability, adherence to the observability
   stack already in use;
@@ -66,8 +64,8 @@ Apply regardless of stack:
 - token and context cost, wherever a repo's content is read by an agent — prompts, skills,
   instruction files: restated content, context loaded wholesale for a narrow decision,
   duplication across files that then has to be kept in sync;
-- conformance to the project's own stated conventions — the documents in Precedence rule 1
-  above, audited as a subject rather than only used as a yardstick.
+- conformance to the project's own stated conventions — Precedence rule 1's documents,
+  audited as a subject, not only used as a yardstick.
 
 Audit runs (`/devcycle:review` or the audit stage, any scope) may also select **Abstraction**,
 whose method `references/abstraction-and-strengths.md` owns.
@@ -76,7 +74,7 @@ whose method `references/abstraction-and-strengths.md` owns.
 
 Derived per detected stack, never assumed. The examples below are illustrative anchors,
 **explicitly not an exhaustive list** and not a menu to pick from — a stack absent here still
-gets its own criteria, derived from its own conventions and official documentation:
+gets its own criteria, from its own conventions and official documentation:
 
 - **ML / data science** — data leakage between train and evaluation, reproducibility
   (seeds, pinned data versions, deterministic pipelines), silent label/schema drift.

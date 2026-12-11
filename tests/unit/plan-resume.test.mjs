@@ -9,8 +9,8 @@ import { logStep } from "../../scripts/stage-log.mjs";
 import { pathInsideRoot, planPosition, readPlanPosition } from "../../scripts/plan-resume.mjs";
 import { writeInto } from "./helpers.mjs";
 
-const SCRIPT = new URL("../../scripts/plan-resume.mjs", import.meta.url).pathname;
-const ASSEMBLE = new URL("../../scripts/plan-assemble.mjs", import.meta.url).pathname;
+const SCRIPT = fileURLToPath(new URL("../../scripts/plan-resume.mjs", import.meta.url));
+const ASSEMBLE = fileURLToPath(new URL("../../scripts/plan-assemble.mjs", import.meta.url));
 const RUN = "00000000000000c5";
 const WORK = `.devcycle/plan-work/${RUN}`;
 const STATE = `# devcycle state\n- stage: planning\n- run: ${RUN}\n`;
@@ -184,7 +184,7 @@ test("inline: the assembly is done only when it follows every draft and still ma
 });
 
 test("checker path: a round is done when every batch file is filled, and findings add a repair that a re-assembly closes", () => {
-  for (const strategy of ["delegated", "grouped", "grouped-fork"])
+  for (const strategy of ["delegated", "grouped"])
     assert.deepEqual(Object.keys(view(after(drafted(strategy))).steps), ["plan-assembled", "checker-round-1", "plan-gate"], strategy);
   const assembled = [...drafted("grouped"), row("plan-assembled", 2, { sha256: "h" })];
   const checked = (findings) => [...assembled, row("checker-round-1", 3, { findings })];

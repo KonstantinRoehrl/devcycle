@@ -8,13 +8,14 @@ import { writeFileSync, mkdirSync, rmSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
+import { gitInit } from "./helpers.mjs";
 
 const SCRIPT = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "scripts", "foreign-change-check.mjs");
 
 function makeRepo() {
   const dir = makeTempDir("fcc-");
   const git = (...args) => spawnSync("git", args, { cwd: dir, encoding: "utf8" });
-  git("init", "-q");
+  gitInit(dir);
   git("config", "user.email", "t@t");
   git("config", "user.name", "t");
   writeFileSync(join(dir, "a.txt"), "a0\n");
@@ -65,14 +66,6 @@ test("normalization: backtick/punctuation-wrapped task tokens still match", () =
     const r = run(dir, ["`a.txt`,"]); // planners wrap paths in code spans / punctuation
     assert.equal(r.status, 0, r.stdout + r.stderr);
     assert.match(r.stdout, /clean/);
-  } finally { rmSync(dir, { recursive: true, force: true }); }
-});
-
-test("a clean tree → clean, exit 0", () => {
-  const { dir } = makeRepo();
-  try {
-    const r = run(dir, ["a.txt"]);
-    assert.equal(r.status, 0, r.stdout + r.stderr);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 

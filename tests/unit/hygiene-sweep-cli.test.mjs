@@ -5,8 +5,10 @@ import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { findingId, maintDir, recordMaintenanceFinding } from "../../scripts/maintenance-findings.mjs";
+import { fileURLToPath } from "node:url";
+import { gitInit } from "./helpers.mjs";
 
-const SCRIPT = new URL("../../scripts/hygiene-sweep.mjs", import.meta.url).pathname;
+const SCRIPT = fileURLToPath(new URL("../../scripts/hygiene-sweep.mjs", import.meta.url));
 const source = (name) => `export function ${name}(value) {\n  return value + 1;\n}\n`;
 
 // A committed repo whose history makes `b` the biggest cluster by blast radius and `a` the one that changes together most:
@@ -14,7 +16,7 @@ const source = (name) => `export function ${name}(value) {\n  return value + 1;\
 function gitRepo(files, commits) {
   const repo = makeTempDir("hyg-cli-");
   const vcs = (...a) => execFileSync("git", ["-C", repo, "-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", ...a]);
-  vcs("init", "-q");
+  gitInit(repo);
   const write = (rel, text) => {
     mkdirSync(dirname(join(repo, rel)), { recursive: true });
     writeFileSync(join(repo, rel), text);
@@ -110,7 +112,7 @@ test("run --ref reads the findings store as committed at the ref, and a ref that
   const id = findingId("semantic-duplicate", "pair fetchA1,fetchA2");
   recordMaintenanceFinding(repo, { findingKind: "maintenance-finding", findingId: id, culpritKind: "semantic-duplicate", title: "fetchA1 and fetchA2",
     severity: "low", confidence: "verified", affectedFiles: ["src/a1.js"], firstSeen: "2026-11-01", lastSeen: "2026-11-01", passes: 1, verify: "none" });
-  vcs("init", "-q"); vcs("add", "."); vcs("commit", "-q", "-m", "base"); vcs("branch", "base");
+  gitInit(repo); vcs("add", "."); vcs("commit", "-q", "-m", "base"); vcs("branch", "base");
   rmSync(maintDir(repo), { recursive: true });
   const records = (extra) => read(run(repo, ...extra).out, "judgment-inputs.json").items.filter((i) => i.type === "record").map((i) => i.id);
   assert.deepEqual(records([]), []);
@@ -119,4 +121,18 @@ test("run --ref reads the findings store as committed at the ref, and a ref that
   const coverage = read(broken.out, "coverage.json");
   assert.match(coverage.degraded.join("\n"), /findings store unreadable \(.*no-such-ref/);
   assert.ok(!coverage.fullKinds.includes("semantic-duplicate"));
+});
+
+test("run --extra-candidates refuses an unreadable or non-array file", () => {
+  const repo = gitRepo(FILES, []);
+  const dir = makeTempDir("hyg-cli-extra-");
+  const bad = join(dir, "bad.json");
+  writeFileSync(bad, "{}");
+  const runWith = (file) => spawnSync("node", [SCRIPT, "run", "--out", join(dir, "sweep"), "--repo", repo, "--extra-candidates", file], { encoding: "utf8" });
+  const notArray = runWith(bad);
+  assert.equal(notArray.status, 1);
+  assert.match(notArray.stderr, /hygiene-sweep: --extra-candidates .*bad\.json: /);
+  const missing = runWith(join(dir, "missing.json"));
+  assert.equal(missing.status, 1);
+  assert.match(missing.stderr, /hygiene-sweep: --extra-candidates .*missing\.json: /);
 });

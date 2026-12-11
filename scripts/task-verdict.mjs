@@ -11,7 +11,8 @@
 // call, and the result is the commit's with this verdict under `verdict`.
 // Contract: references/ledger.md § Task scripts.
 import { existsSync, readFileSync } from "node:fs";
-import { join, relative, resolve } from "node:path";
+import { join, resolve } from "node:path";
+import platform from "../workflows/lib/platform.js";
 import { DISPATCH_ENDED } from "./dispatch-health.mjs";
 import { gitToplevel } from "./git-identity.mjs";
 import { isMain } from "./is-main.mjs";
@@ -225,7 +226,7 @@ export function verdict(argv, cwd = process.cwd()) {
       { verdict: "accept", round, retry: Number(accept.key.split("/")[3]), findingsPath: accept.ref, blocking: 0, culprit: null }, []);
   if (closing)
     throw new UsageError(`round ${round} of task ${task} is closed: its verdict was acted on (${closing.event} ${closing.outcome})`);
-  const findingsRel = relative(root, resolve(cwd, flags["--findings"]));
+  const findingsRel = platform.repoPath(root, resolve(cwd, flags["--findings"]));
   const findingsAbs = join(root, findingsRel);
   const parsed = readVerdict(findingsAbs);
   const accepted = parsed.verdict === "accept";

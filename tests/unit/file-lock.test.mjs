@@ -198,7 +198,7 @@ test("withFileLock: a fresh reclaim guard leaves a stale lock alone until the wa
   assert.equal(existsSync(lock), true);
 });
 
-test("isLiveHolder: a holder is not called dead when ps cannot run or its own start time went unrecorded", { skip: process.platform === "win32" && "Windows reads start times through PowerShell, which the PATH does not hide; the Windows case is the test above" }, () => {
+test("isLiveHolder: a holder is not called dead when ps cannot run or its own start time went unrecorded", { skip: process.platform === "win32" && "POSIX only: Windows reads start times through PowerShell, which the PATH does not hide; the Windows case is the test above" }, () => {
   const dead = { pid: deadPid(), startTime: "Mon Jan  1 00:00:00 1990" };
   assert.equal(isLiveHolder({ pid: process.pid, startTime: null }), true);
   assert.equal(isLiveHolder({ ...dead, startTime: null }), false);

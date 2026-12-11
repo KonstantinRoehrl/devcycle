@@ -3,7 +3,8 @@
 // it. scripts/resume-check.mjs's checkState stays pure and reports the verdict, and the two callers
 // that may write -- its CLI and scripts/wave-setup.mjs -- settle here.
 import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname, join, relative } from "node:path";
+import { dirname, join } from "node:path";
+import platform from "../workflows/lib/platform.js";
 import { atomicWrite } from "./atomic-write.mjs";
 import { LockTimeoutError, withFileLock } from "./file-lock.mjs";
 import { driverMayRun } from "./drive-result.mjs";
@@ -171,11 +172,11 @@ function migrateLocked(statePath, ledgerPath, { answer, migrations, current, wri
       try { write(pathOf(name), originals[name]); return false; } catch { return true; }
     });
     if (unrestored.length) {
-      const where = unrestored.map((name) => relative(rootOf, pathOf(name))).join(", ");
+      const where = unrestored.map((name) => platform.repoPath(rootOf, pathOf(name))).join(", ");
       const failure = `Migrating the cycle's files failed (${err.message}), and ${where} could not be put back.`;
       try {
         const restore = setAsideOriginals(dir, verdict.from, unrestored, originals, "restore");
-        return { status: "failed", report: [], detail: `${failure} The copies from before the migration are in ${relative(rootOf, restore)}/: copy ${unrestored.join(" and ")} from there back into .devcycle/, then run /devcycle:continue again.` };
+        return { status: "failed", report: [], detail: `${failure} The copies from before the migration are in ${platform.repoPath(rootOf, restore)}/: copy ${unrestored.join(" and ")} from there back into .devcycle/, then run /devcycle:continue again.` };
       } catch (saveErr) {
         return { status: "failed", report: [], detail: `${failure} A copy from before the migration could not be saved either (${saveErr.message}). Check ${where} by hand before running /devcycle:continue again.` };
       }
@@ -185,9 +186,9 @@ function migrateLocked(statePath, ledgerPath, { answer, migrations, current, wri
   const report = [
     ...applied.notes,
     ...(rejected ? [`${LEDGER}: ${rejected} event-shaped line${rejected === 1 ? "" : "s"} can't be read and stay ignored, as before`] : []),
-    ...(saved.length ? [`originals of ${saved.join(" and ")} are in ${relative(rootOf, backupDir)}/`] : []),
-    ...(kept.length ? [`${relative(rootOf, backupDir)}/ already held ${kept.join(" and ")} from an earlier run, and they were kept as they were`,
-      `originals of ${kept.join(" and ")} are in ${relative(rootOf, aside)}/`] : []),
+    ...(saved.length ? [`originals of ${saved.join(" and ")} are in ${platform.repoPath(rootOf, backupDir)}/`] : []),
+    ...(kept.length ? [`${platform.repoPath(rootOf, backupDir)}/ already held ${kept.join(" and ")} from an earlier run, and they were kept as they were`,
+      `originals of ${kept.join(" and ")} are in ${platform.repoPath(rootOf, aside)}/`] : []),
   ];
   return { status: "migrated", report };
 }

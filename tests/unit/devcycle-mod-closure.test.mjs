@@ -25,8 +25,8 @@ function closureOf(entry) {
 }
 
 test("the hooks module's import closure is the node-free leaves and nothing else", () => {
-  assert.deepEqual(closureOf(ENTRY).map((f) => relative(ROOT, f)).sort(), [
-    "hooks/devcycle-mod.mjs", "hooks/lib/row-format.mjs", "hooks/lib/run-scope.mjs", "scripts/depth-bands.mjs", "scripts/md-field-core.mjs", "scripts/pricing.mjs",
+  assert.deepEqual(closureOf(ENTRY).map((f) => relative(ROOT, f).replaceAll("\\", "/")).sort(), [
+    "hooks/devcycle-mod.mjs", "hooks/lib/file-url-path.mjs", "hooks/lib/row-format.mjs", "hooks/lib/run-scope.mjs", "scripts/depth-bands.mjs", "scripts/md-field-core.mjs", "scripts/pricing.mjs",
     "scripts/reset-rule.mjs",
   ]);
 });

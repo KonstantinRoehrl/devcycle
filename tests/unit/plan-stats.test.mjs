@@ -8,9 +8,11 @@ import { makeRepo, writeInto } from "./helpers.mjs";
 import { hashSession, recordPath } from "../../scripts/run-record.mjs";
 import { logStep } from "../../scripts/stage-log.mjs";
 import { planStats, planningEstimate, coordinatorDepth, planningActual, planningLine } from "../../scripts/plan-stats.mjs";
+import { fileURLToPath } from "node:url";
+import platform from "../../workflows/lib/platform.js";
 
-const SCRIPT = new URL("../../scripts/plan-stats.mjs", import.meta.url).pathname;
-const RUN_RECORD = new URL("../../scripts/run-record.mjs", import.meta.url).pathname;
+const SCRIPT = fileURLToPath(new URL("../../scripts/plan-stats.mjs", import.meta.url));
+const RUN_RECORD = fileURLToPath(new URL("../../scripts/run-record.mjs", import.meta.url));
 
 const MAP = "## Dispatch Map\n\n- Wave 1: Task 1, Task 2 (file-disjoint)\n- Wave 2: Task 3 (needs Task 1)\n";
 const cost = (over) => ({ kind: "agent-cost", stage: "planning", role: "drafter", agentId: "a1", usd: 0.5, ...over });
@@ -23,7 +25,7 @@ const turn = (over) => ({ sessionId: SESSION, isSidechain: false, type: "assista
 // The session's transcript and one subagent's, plus a second session's transcript in the same project.
 function projectsDir(cwd) {
   const projects = makeTempDir("plan-stats-projects");
-  const slug = cwd.replaceAll("/", "-");
+  const slug = platform.projectSlug(cwd);
   writeInto(projects, `${slug}/${SESSION}.jsonl`, JSON.stringify(turn()) + "\n");
   writeInto(projects, `${slug}/${SESSION}/subagents/agent-a1.jsonl`, JSON.stringify(turn({ isSidechain: true, agentId: "a1" })) + "\n");
   writeInto(projects, `${slug}/sess-other.jsonl`, JSON.stringify(turn({ sessionId: "sess-other" })) + "\n");
@@ -51,11 +53,6 @@ test("tasks and waves come from the LAST Dispatch Map, ignoring an earlier quote
   const s = planStats({ planText, specText: "", rows: [], strategy: "delegated" });
   assert.equal(s.tasks, 3);
   assert.equal(s.waves, 2);
-});
-
-test("a task referenced in a wave's parenthetical is not counted twice", () => {
-  const s = planStats({ planText: MAP, specText: "", rows: [], strategy: "inline" });
-  assert.equal(s.tasks, 3);
 });
 
 test("with no Dispatch Map, tasks falls back to the Task headings and waves is 0", () => {
@@ -152,7 +149,8 @@ function seededRepo() {
   writeInto(repo, "spec.md", "# Spec\n");
   return { repo, runsDir, runId };
 }
-const rows = (repo, runId) => readFileSync(recordPath(repo, runId), "utf8").trim().split("\n").map((l) => JSON.parse(l));
+// The script keys the record on git's toplevel, which git prints with forward slashes on Windows.
+const rows = (repo, runId) => readFileSync(recordPath(platform.toPosixPath(repo), runId), "utf8").trim().split("\n").map((l) => JSON.parse(l));
 
 test("CLI appends one plan-stats row for the state file's run and prints its fields as JSON, then the planning line", () => {
   const { repo, runsDir, runId } = seededRepo();

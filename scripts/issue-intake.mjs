@@ -13,6 +13,7 @@
 // gh is wrapped like doctor.mjs's defaultGhRunner, and any throw degrades to { available:false }
 // rather than failing the pass.
 import { execFileSync } from "node:child_process";
+import platform from "../workflows/lib/platform.js";
 import { mkdirSync, writeFileSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -40,10 +41,12 @@ export function openIssueTotalArgs(repo) {
     "--jq", ".data.repository.issues.totalCount"];
 }
 
-export const defaultGhRunner = (args) =>
-  execFileSync("gh", args, {
-    encoding: "utf8", timeout: GH_TIMEOUT_MS, maxBuffer: GH_MAX_BUFFER, stdio: ["ignore", "pipe", "ignore"],
+export const defaultGhRunner = (args) => {
+  const spec = platform.spawnSpec("gh", args);
+  return execFileSync(spec.file, spec.args, {
+    encoding: "utf8", timeout: GH_TIMEOUT_MS, maxBuffer: GH_MAX_BUFFER, stdio: ["ignore", "pipe", "ignore"], ...spec.options, windowsHide: true,
   });
+};
 
 export const defaultRedactRunner = (dir) =>
   execFileSync("node", [join(SCRIPT_DIR, "redaction-check.mjs"), "--auto-redact", "--dir", dir], {

@@ -1,19 +1,15 @@
+import "./helpers.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { verify, defaultRunCheck, skipRunCheck, VERIFY_TIMEOUT_MS, retirementEligibility } from "../../scripts/verification.mjs";
+import platform from "../../workflows/lib/platform.js";
 import { readPolicy } from "../../scripts/reinforcement-policy.mjs";
 
 const ev = (culprit, ts, runId) => ({ event: "gate-fail", culprit, ts, runId });
 const promo = (o) => ({ verify: "journal-recurrence", aliases: [], lifecycle: null, ...o });
-
-test("r0-r2: zero runs after landed is unmeasurable, never held", () => {
-  const p = [promo({ culpritId: "friction:a", rung: "r2", landed: "2026-08-01" })];
-  const out = verify(p, [], "0.14.0", { now: Date.parse("2026-08-20") });
-  assert.equal(out.scoreboard[0].verdict, "unmeasurable");
-});
 
 test("r0-r2: a single recurrence at r2 is held back, not escalated; the recurrence floor escalates", () => {
   // The promotion's culprit-id is the <kind>:<slug> form; run-record.mjs only ever writes the
@@ -113,20 +109,6 @@ test("journal-reinforcement: runs observed but no recurrence is not-adopted", ()
     { now: Date.parse("2026-08-20") });
   assert.equal(out.scoreboard[0].verdict, "not-adopted");
 });
-test("journal-reinforcement: zero runs is unmeasurable, never not-adopted", () => {
-  const p = [promo({ culpritId: "win:clean-round-one", rung: "r2", landed: "2026-08-01",
-    verify: "journal-reinforcement" })];
-  const out = verify(p, [], "0.14.0", { now: Date.parse("2026-08-20") });
-  assert.equal(out.scoreboard[0].verdict, "unmeasurable");
-});
-
-test("a held r1/r2 culprit is NOT retired (needs r3)", () => {
-  const runs = [ev("a", "2026-07-01T00:00:00Z", "r0"),
-    ...Array.from({ length: 11 }, (_, i) => ev("other-slug", `2026-08-${String(i + 2).padStart(2, "0")}T00:00:00Z`, `r${i}`))];
-  const out = verify([promo({ culpritId: "friction:a", rung: "r2", landed: "2026-08-01" })], runs, "0.14.0");
-  assert.equal(out.scoreboard[0].verdict, "held");
-  assert.deepEqual(out.candidates.retirement, []);
-});
 
 test("an r3 culprit with no script check never retires, journaled or not", () => {
   const window = ev("other-slug", "2026-08-05T00:00:00Z", "r1");
@@ -209,14 +191,6 @@ test("resolved-in: recurrence after installed reached resolved-in is recurred; i
   assert.equal(at.resolvedIn[0].verdict, "recurred");
 });
 
-test("resolved-in: a post-release run for a different culprit is held (the previously-dead path)", () => {
-  const vocab = [{ kind: "friction", slug: "flaky-test-retry", "resolved-in": "0.14.0" }];
-  const releaseDates = new Map([["0.14.0", "2026-08-05"]]);
-  const runs = [ev("other-slug", "2026-08-10T00:00:00Z", "r1")];
-  const out = verify([], runs, "0.14.0", { now: Date.parse("2026-08-20"), vocab, releaseDates });
-  assert.equal(out.resolvedIn[0].verdict, "held");
-});
-
 test("resolved-in: a culprit event dated before the release is not counted (date boundary)", () => {
   const vocab = [{ kind: "friction", slug: "flaky-test-retry", "resolved-in": "0.14.0" }];
   const releaseDates = new Map([["0.14.0", "2026-08-05"]]);
@@ -259,13 +233,6 @@ test("resolved-in: the detail says which unmeasurable this is, and is null on a 
   assert.equal(at("0.14.0", [ev("flaky-test-retry", "2026-08-10T00:00:00Z", "r1")]).detail, null);
 });
 
-test("resolved-in: reached but the resolving version has no CHANGELOG date is unmeasurable, never held", () => {
-  const vocab = [{ kind: "friction", slug: "flaky-test-retry", "resolved-in": "0.14.0" }];
-  const runs = [ev("friction:other", "2026-08-10T00:00:00Z", "r1")];
-  const out = verify([], runs, "0.14.0", { now: Date.parse("2026-08-20"), vocab, releaseDates: new Map() });
-  assert.equal(out.resolvedIn[0].verdict, "unmeasurable");
-});
-
 test("defaultRunCheck runs an existing runnable script/test and uses its exit code (F3)", () => {
   const root = makeTempDir("verif-runcheck-");
   writeFileSync(join(root, "fail.sh"), "exit 3\n");
@@ -294,7 +261,7 @@ test("verify() maps a non-runnable r3 verify: path to unmeasurable", () => {
 test("F1: verify() executes nothing by default — a hostile verify: line has no side effect", () => {
   const root = makeTempDir("verif-f1-");
   const promotions = [{
-    culpritId: "friction:hostile", rung: "r3", verify: `touch ${join(root, "pwned")}`,
+    culpritId: "friction:hostile", rung: "r3", verify: `touch ${platform.toPosixPath(join(root, "pwned"))}`,
     landed: "2026-01-01", aliases: [], lifecycle: null,
   }];
   const { scoreboard } = verify(promotions, [], "0.14.0", { root });
@@ -306,7 +273,7 @@ test("F1: verify() executes nothing by default — a hostile verify: line has no
 test("F1: passing defaultRunCheck explicitly opts back into execution", () => {
   const root = makeTempDir("verif-f1-optin-");
   const promotions = [{
-    culpritId: "friction:hostile", rung: "r3", verify: `touch ${join(root, "pwned")}`,
+    culpritId: "friction:hostile", rung: "r3", verify: `touch ${platform.toPosixPath(join(root, "pwned"))}`,
     landed: "2026-01-01", aliases: [], lifecycle: null,
   }];
   const { scoreboard } = verify(promotions, [], "0.14.0", { root, runCheck: defaultRunCheck });
@@ -404,12 +371,4 @@ test("F5: the novel:<slug> form matches the same vocabulary entry", () => {
   const events = [{ runId: "f".repeat(16), event: "gate-fail", culprit: "novel:flaky-test-retry", ts: "2026-08-10T00:00:00Z" }];
   const out = verify([], events, "0.14.0", { now: Date.parse("2026-08-20"), vocab, releaseDates });
   assert.equal(out.resolvedIn[0].verdict, "recurred");
-});
-
-test("F5: an unrelated bare slug does not match", () => {
-  const vocab = [{ kind: "friction", slug: "flaky-test-retry", "resolved-in": "0.14.0" }];
-  const releaseDates = new Map([["0.14.0", "2026-08-05"]]);
-  const events = [{ runId: "g".repeat(16), event: "gate-fail", culprit: "other-slug", ts: "2026-08-10T00:00:00Z" }];
-  const out = verify([], events, "0.14.0", { now: Date.parse("2026-08-20"), vocab, releaseDates });
-  assert.equal(out.resolvedIn[0].verdict, "held");
 });

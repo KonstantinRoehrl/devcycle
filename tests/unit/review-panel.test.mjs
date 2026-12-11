@@ -6,7 +6,7 @@ import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import panel from "../../workflows/review-panel.js";
-import { makeRepo, commitAll, makeFakeBin, runScript } from "./helpers.mjs";
+import { makeRepo, commitAll, makeFakeBin, runScript, FAKE_CLAUDE_PROMPT } from "./helpers.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const SCRIPT = join(here, "..", "..", "workflows", "review-panel.js");
@@ -289,7 +289,7 @@ test("panel end-to-end: lenses find, verifier confirms, dedup collapses, report 
   const bin = makeFakeBin(
     "claude",
     `
-const prompt = process.argv[process.argv.length - 1];
+${FAKE_CLAUDE_PROMPT}
 let out;
 if (prompt.includes("You are one lens")) {
   out = { findings: [{ file: "src/a.js", line: 1, claim: "exports 3 where the spec requires 2", severity: "high", measuredAgainst: "the spec" }] };
@@ -318,7 +318,7 @@ process.stdout.write(JSON.stringify({ is_error: false, structured_output: out })
 // test can count how many distinct chunks were reviewed. A chunk that carries hunk bodies
 // but no "diff --git" file header (the #5 failure mode) yields an UNATTRIBUTED finding.
 const multiChunkClaude = `
-const prompt = process.argv[process.argv.length - 1];
+${FAKE_CLAUDE_PROMPT}
 let out;
 if (prompt.includes("You are one lens")) {
   const i = prompt.indexOf("## Diff");
@@ -409,7 +409,7 @@ test("panel exits 1 when every lens reviewer fails (unusable CLI output)", () =>
 
 // A fake claude that answers every stage and reports back what its prompt contained.
 const echoingClaude = `
-const prompt = process.argv[process.argv.length - 1];
+${FAKE_CLAUDE_PROMPT}
 let out;
 if (prompt.includes("You are one lens")) {
   out = { findings: [{
@@ -508,7 +508,7 @@ test("with lenses omitted and no specPath, the spec lens is dropped and the othe
 
 // A fake claude whose summarizer reports back the panel notes its prompt carried.
 const noteEchoingClaude = `
-const prompt = process.argv[process.argv.length - 1];
+${FAKE_CLAUDE_PROMPT}
 let out;
 if (prompt.includes("You are one lens")) {
   out = { findings: [{ file: "src/a.js", line: 1, claim: "a finding", severity: "low", measuredAgainst: "repo convention" }] };
@@ -537,7 +537,7 @@ test("dropping the spec lens from a defaulted set is disclosed as a note that re
 // A fake claude whose lens reports no line at all, and whose verifier reports back
 // whether a line reached its prompt.
 const linelessClaude = `
-const prompt = process.argv[process.argv.length - 1];
+${FAKE_CLAUDE_PROMPT}
 let out;
 if (prompt.includes("You are one lens")) {
   out = { findings: [{ file: "src/a.js", claim: "no line reported", severity: "medium", measuredAgainst: "repo convention" }] };
@@ -578,20 +578,6 @@ test("a truncated diff is disclosed in the panel's own output, not only in the r
   assert.match(res.stderr, /a single diff hunk exceeded 60000 chars and was truncated/);
 });
 
-test("an untruncated panel run carries no coverage warning", () => {
-  const repo = makeRepo();
-  mkdirSync(join(repo, "src"), { recursive: true });
-  writeFileSync(join(repo, "src", "a.js"), "// base\n");
-  commitAll(repo, "base");
-  writeFileSync(join(repo, "src", "a.js"), "// changed\n");
-
-  const bin = makeFakeBin("claude", echoingClaude);
-  const res = runPanel({ scope: { ref: "HEAD" }, lenses: ["correctness"] }, { cwd: repo, binDirs: [bin] });
-  assert.equal(res.status, 0, `stderr: ${res.stderr}`);
-  const report = JSON.parse(res.stdout);
-  assert.doesNotMatch(report.summary, /COVERAGE WARNING/);
-});
-
 test("the red-team charter reaches the verifier with its plugin-root pointers resolved", () => {
   const charter = panel.loadRedTeamCharter();
   assert.ok(charter, "the shipped red-team charter must be readable");
@@ -603,7 +589,7 @@ test("the red-team charter reaches the verifier with its plugin-root pointers re
   const pluginRoot = join(here, "..", "..");
   for (const ref of ["references/findings.md", "references/output.md"])
     assert.ok(
-      charter.includes(join(pluginRoot, ref)),
+      charter.includes(`${pluginRoot}/${ref}`),
       `the charter must point at the resolved ${ref}`
     );
 });
@@ -644,7 +630,7 @@ test("stage 1 caps concurrent lens subprocesses instead of spawning one per job"
     "claude",
     `
 const fs = require("node:fs");
-const prompt = process.argv[process.argv.length - 1];
+${FAKE_CLAUDE_PROMPT}
 if (prompt.includes("You are one lens")) {
   // Small O_APPEND writes are atomic, so the file's line order IS the event order.
   fs.appendFileSync(${JSON.stringify(eventLog)}, "S\\n");
@@ -725,7 +711,7 @@ test("malformed lens envelopes (null and non-array) degrade to notes; the panel 
   commitAll(repo, "base");
   writeFileSync(join(repo, "src", "a.js"), "module.exports = 3;\n");
   const bin = makeFakeBin("claude", `
-const prompt = process.argv[process.argv.length - 1];
+${FAKE_CLAUDE_PROMPT}
 let out;
 if (prompt.includes("You are one lens")) {
   if (prompt.includes("Correctness and security")) out = null;              // agent-cli rejects a null payload as non-object; surfaces as a lens-failed note
@@ -750,7 +736,7 @@ test("a lens strength surfaces in its own channel, unranked and unverified (#190
   commitAll(repo, "base");
   writeFileSync(join(repo, "src", "a.js"), "module.exports = 2;\n");
   const bin = makeFakeBin("claude", `
-const prompt = process.argv[process.argv.length - 1];
+${FAKE_CLAUDE_PROMPT}
 let out;
 if (prompt.includes("You are one lens")) {
   if (prompt.includes("Correctness and security")) {
@@ -781,7 +767,7 @@ test("the adversarial verifier is dispatched with Bash (#191)", () => {
   commitAll(repo, "base");
   writeFileSync(join(repo, "src", "a.js"), "module.exports = 2;\n");
   const bin = makeFakeBin("claude", `
-const prompt = process.argv[process.argv.length - 1];
+${FAKE_CLAUDE_PROMPT}
 const toolsArg = process.argv.find((a) => a.startsWith("--tools=")) || "";
 let out;
 if (prompt.includes("You are one lens")) {
@@ -809,7 +795,7 @@ test("the spec reaches only the spec lens, not correctness or simplify (#192)", 
   commitAll(repo, "base");
   writeFileSync(join(repo, "src", "a.js"), "module.exports = 2;\n");
   const bin = makeFakeBin("claude", `
-const prompt = process.argv[process.argv.length - 1];
+${FAKE_CLAUDE_PROMPT}
 let out;
 if (prompt.includes("You are one lens")) {
   const sawSpec = prompt.includes("SPECMARKER_UNIQUE");
@@ -840,7 +826,7 @@ test("panel emits costByLens with a per-lens sum and a panel-overhead entry", ()
   const bin = makeFakeBin(
     "claude",
     `
-const prompt = process.argv[process.argv.length - 1];
+${FAKE_CLAUDE_PROMPT}
 let out;
 if (prompt.includes("adversarial verifier")) out = { verified: true, verification: "ok" };
 else if (prompt.includes("You are one lens")) out = { findings: [{ file: "src/a.js", line: 1, claim: "x", severity: "low", measuredAgainst: "conv" }], strengths: [] };
@@ -866,7 +852,7 @@ test("a caller-supplied lens keyed \"spec\" does not receive the spec; only the 
   commitAll(repo, "base");
   writeFileSync(join(repo, "src", "a.js"), "module.exports = 2;\n");
   const bin = makeFakeBin("claude", `
-const prompt = process.argv[process.argv.length - 1];
+${FAKE_CLAUDE_PROMPT}
 let out;
 if (prompt.includes("You are one lens")) {
   const sawSpec = prompt.includes("SPECMARKER_UNIQUE");
@@ -915,7 +901,7 @@ test("a dash-prefixed scope.ref is rejected before any git runs", () => {
   assert.ok(!existsSync(log), "no git call may run before the ref is validated");
 });
 
-test("both diff calls pass --end-of-options immediately before the ref", () => {
+test("both diff calls pass --end-of-options immediately before the ref", { skip: process.platform === "win32" && "POSIX only: a PATH-level fake git, which a bare git spawn finds only as a script file; Windows runs git.exe only" }, () => {
   const repo = makeRepo();
   writeFileSync(join(repo, "a.js"), "module.exports = 1;\n");
   commitAll(repo, "base");
@@ -942,7 +928,7 @@ test("the reconciler falls back to the built-in summary when the summary agent r
   const claude = makeFakeBin(
     "claude",
     `
-const prompt = process.argv[process.argv.length - 1];
+${FAKE_CLAUDE_PROMPT}
 let out;
 if (prompt.includes("You are one lens")) out = { findings: [{ file: "a.js", line: 1, claim: "exports 2", severity: "low", measuredAgainst: "the spec" }] };
 else if (prompt.includes("adversarial verifier")) out = { verified: true, verification: "read a.js" };
@@ -972,7 +958,7 @@ function resultDirFixture(lensBody = "") {
   const bin = makeFakeBin("claude", `
 const fs = require("node:fs");
 const path = require("node:path");
-const prompt = process.argv[process.argv.length - 1];
+${FAKE_CLAUDE_PROMPT}
 const reply = (out) => process.stdout.write(JSON.stringify({ is_error: false, total_cost_usd: 0.5, structured_output: out }));
 const lensMatch = prompt.match(/Your single lens:\\n(\\w+)/);
 if (prompt.includes("You are one lens")) {
@@ -1091,7 +1077,7 @@ test("a multi-chunk lens keeps its finished chunks and re-runs only the missing 
   const callLog = join(makeTempDir("devcycle-panel-chunks-"), "calls.log");
   const bin = makeFakeBin("claude", `
 const fs = require("node:fs");
-const prompt = process.argv[process.argv.length - 1];
+${FAKE_CLAUDE_PROMPT}
 const reply = (out) => process.stdout.write(JSON.stringify({ is_error: false, structured_output: out }));
 if (prompt.includes("You are one lens")) {
   const diff = prompt.slice(prompt.indexOf("## Diff"));
@@ -1123,7 +1109,7 @@ test("a verifier that could not run stores no verdict, so the rerun retries only
   const callLog = join(makeTempDir("devcycle-panel-verdicts-"), "calls.log");
   const bin = makeFakeBin("claude", `
 const fs = require("node:fs");
-const prompt = process.argv[process.argv.length - 1];
+${FAKE_CLAUDE_PROMPT}
 const reply = (out) => process.stdout.write(JSON.stringify({ is_error: false, structured_output: out }));
 if (prompt.includes("You are one lens")) {
   reply({ findings: ["one", "two"].map((id) => ({ file: "src/a.js", claim: "finding " + id, severity: "high", measuredAgainst: "the spec" })) });

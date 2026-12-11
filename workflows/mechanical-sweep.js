@@ -70,6 +70,7 @@ const { existsSync, copyFileSync, mkdirSync, mkdtempSync, readdirSync, rmSync, l
 const { join, dirname, resolve, relative, isAbsolute, sep } = require("node:path");
 const os = require("node:os");
 const { makeLogger, run, claudeStructured } = require("./lib/agent-cli.js");
+const { shCommand } = require("./lib/platform.js");
 
 const VERIFY_TIMEOUT_MS = 15 * 60 * 1000;
 const PILOT_MAX = 3;
@@ -281,7 +282,9 @@ function revertAttempt(worktree, changed) {
 }
 
 async function runVerify(verifyCommand, worktree) {
-  const res = await run("/bin/sh", ["-c", verifyCommand], { cwd: worktree, timeoutMs: VERIFY_TIMEOUT_MS });
+  const sh = shCommand(verifyCommand);
+  const res = await run(sh.file, sh.args, { cwd: worktree, timeoutMs: VERIFY_TIMEOUT_MS, viaMsysSh: true });
+  if (res.spawnError) return { ok: false, detail: `verify command could not start: ${res.stderr}` };
   if (res.timedOut) return { ok: false, detail: "verify command timed out" };
   if (res.code === 0) return { ok: true };
   const tail = (res.stderr || res.stdout).trim().split("\n").slice(-5).join(" | ").slice(0, 400);
@@ -389,11 +392,13 @@ async function main() {
   const targets = []; // { input, rel } — rel is repo-root-relative
   for (const input of args.files) {
     const abs = resolve(process.cwd(), input);
-    const rel = relative(repoRoot, abs);
-    if (isAbsolute(rel) || rel.startsWith(`..${sep}`) || rel === "..") {
+    const relNative = relative(repoRoot, abs);
+    if (isAbsolute(relNative) || relNative.startsWith(`..${sep}`) || relNative === "..") {
       skip(input, "outside the repository");
       continue;
     }
+    // Git reports paths with forward slashes on every platform; the later comparisons need the same form.
+    const rel = relNative.split(sep).join("/");
     if (seen.has(rel)) {
       skip(input, `duplicate of ${rel} already in the list`);
       continue;
@@ -526,4 +531,4 @@ if (require.main === module) {
 // exported rather than only `revertWorktree` so that test drives the production filter instead of
 // restating it — a restated filter leaves the one line that can destroy a pre-existing artifact
 // untested (branch review round 8, F3).
-module.exports = { changedPaths, knownPaths, openWindow, revertAttempt, revertWorktree };
+module.exports = { changedPaths, knownPaths, openWindow, revertAttempt, revertWorktree, runVerify };

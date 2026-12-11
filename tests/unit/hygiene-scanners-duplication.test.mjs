@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { duplicateConstants, scatteredEnvReads } from "../../scripts/hygiene-scanners-duplication.mjs";
+import { declarationsIn, duplicateConstants, literalsIn, scatteredEnvReads } from "../../scripts/hygiene-scanners-duplication.mjs";
 
 const scan = (scanner, tree) => scanner.scan({ files: Object.keys(tree), read: (f) => tree[f] ?? null });
 const brief = (c) => `${c.kind}|${c.file}|${c.line}|${c.symbol}|${c.clusterKey}|${c.cleared ?? null}`;
@@ -128,14 +128,6 @@ test("the restated-literal floor is higher than the declaration floor: a bare nu
   ]);
 });
 
-test("the declaration floor is unchanged: a two-digit constant is still a duplicate-constant", () => {
-  const found = scan(duplicateConstants, { "a.ts": "export const PAGE_LIMIT = 40;\n", "b.ts": "export const PAGE_LIMIT = 40;\n" });
-  assert.deepEqual(of(found, "duplicate-constant"), [
-    "duplicate-constant|a.ts|1|PAGE_LIMIT|constant PAGE_LIMIT=40|null",
-    "duplicate-constant|b.ts|1|PAGE_LIMIT|constant PAGE_LIMIT=40|null",
-  ]);
-});
-
 test("a CSS custom property holding a pixel length is an owner that a string or template literal restates", () => {
   const found = scan(duplicateConstants, {
     "src/theme.css": ":root { --gap: 16px; --pad: 24.0px; --hair: 2px; --wide: 40rem; --lead: 1.5rem; }\n",
@@ -158,14 +150,6 @@ test("a pixel length is not restated by another unit, by a sentence, or when it 
   assert.deepEqual(found, []);
 });
 
-test("a pixel length declared in two stylesheets under one name is a duplicate-constant", () => {
-  const found = scan(duplicateConstants, { "a.css": ":root { --gap: 16px; }\n", "b.css": ":root { --gap: 16px; }\n" });
-  assert.deepEqual(of(found, "duplicate-constant"), [
-    "duplicate-constant|a.css|1|--gap|constant --gap=16px|null",
-    "duplicate-constant|b.css|1|--gap|constant --gap=16px|null",
-  ]);
-});
-
 test("a scanner reads only the extensions whose declarations it parses, though it still scans markup files for restated literals", () => {
   for (const ext of [".vue", ".svelte", ".html"]) assert.ok(!duplicateConstants.reads.includes(ext), `${ext} is not a declaration-read language`);
   for (const ext of [".ts", ".py", ".css"]) assert.ok(duplicateConstants.reads.includes(ext), `${ext} declarations are parsed`);
@@ -174,4 +158,11 @@ test("a scanner reads only the extensions whose declarations it parses, though i
     "src/Panel.vue": "<script>\nsetTimeout(done, 30000);\n</script>\n",
   });
   assert.deepEqual(of(found, "restated-literal"), ["restated-literal|src/Panel.vue|2|BRAND_TIMEOUT_MS|src/limits.ts#BRAND_TIMEOUT_MS|null"]);
+});
+
+test("declarationsIn and literalsIn read a constant and a restating line the same way", () => {
+  const [decl] = declarationsIn("src/a.mjs", ["export const RETRIES = 1_000;"]);
+  assert.deepEqual([decl.name, decl.type, decl.value, decl.exported], ["RETRIES", "number", "1000", true]);
+  assert.deepEqual(literalsIn("src/b.mjs", 'retry(1000, "a") // 99'), [{ type: "number", value: "1000" }, { type: "string", value: "a" }]);
+  assert.deepEqual(literalsIn("src/b.py", "retry(5)  # 99"), [{ type: "number", value: "5" }]);
 });

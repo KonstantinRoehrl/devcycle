@@ -109,6 +109,8 @@ automatically from the official Claude Code plugin directory; afterwards
 Requires Claude Code 2.1.287 or later — earlier releases reject the manifest's `userConfig` pick-lists
 (before 2.1.271) or run an earlier hooks-module API, under which devcycle's hooks module stays off.
 
+On Windows, devcycle also needs [Git for Windows](https://gitforwindows.org/): its commands run in the Bash tool, the on-device stage launches the app through Git for Windows' `sh`, and stopping or listing processes uses its `ps` and `kill`. When devcycle cannot find one of them, it stops and names the missing tool; set `CLAUDE_CODE_GIT_BASH_PATH` to Git for Windows' `bin\bash.exe` if it is installed somewhere unusual.
+
 CI tests every change on two exact Claude Code versions, the floor above and a current release, both
 declared in `.github/claude-code/package.json`. Dependabot proposes each new release weekly, and the
 daily canary opens a bump PR when one breaks devcycle; see
@@ -275,7 +277,7 @@ plugin ships. Start there.
   fallback) against the repo's own linter thresholds and ranks files by complexity × churn; a
   complex but stable file goes on a watch list rather than being verified, and at `thorough` the
   history inspector's churn table (`finalize --history`) re-ranks the hotspots and raises those with
-  fix commits. The plugin-only checks run only in devcycle's own source (`self-dev-check.mjs --is-source`).
+  fix commits. The test-hygiene sweep reports disabled, hollow, redundant, obsolete and legacy tests, and `hygiene-sweep.mjs mutate` adds the tests StrykerJS or mutmut show would not notice the code changing, in a scratch copy of the tracked files on a separate consent. The plugin-only checks run only in devcycle's own source (`self-dev-check.mjs --is-source`).
 - The evidence-and-verification contract's gates: planning runs `scripts/plan-check.mjs` in its
   self-review — one fail-closed gate over ten legs, including the gate-rules and
   authored-claims checks, which also runs on each drafted task and on the plan assembled from them — and `/devcycle:cycle` runs

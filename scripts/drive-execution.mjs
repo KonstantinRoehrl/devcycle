@@ -9,10 +9,11 @@
 import { appendFileSync, closeSync, existsSync, fstatSync, mkdirSync, openSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { randomBytes } from "node:crypto";
-import { basename, dirname, join, relative, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { spawn, spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import agentCli from "../workflows/lib/agent-cli.js";
+import platformLayer from "../workflows/lib/platform.js";
 import { defaultBranches, isProtectedBranch } from "./branch-names.mjs";
 import { EFFORT_CHOICES, resolveEffort } from "./claude-settings.mjs";
 import { parseFlags, requireCount, requireValue } from "./cli-flags.mjs";
@@ -64,7 +65,7 @@ const WATCHDOG_GRACE_MS = Number(process.env.DEVCYCLE_DRIVE_WATCHDOG_GRACE_MS) |
 const DEAD_STATES = new Set(["ended-without-output", "quiet"]);
 const DEFAULT_BACKOFF_MS = 5 * 60_000;
 export const SIGNAL_GRACE_MS = 10_000;
-const WINDOWS = process.platform === "win32";
+const { isWindows, repoPath, signalTree, treeTarget } = platformLayer;
 // Windows has no signal a --stop can send (process.kill there is TerminateProcess, which would leave the
 // session running), so the driver reads the stop request itself this often, in a session and a wait alike.
 const STOP_POLL_MS = 1000;
@@ -374,10 +375,6 @@ function release(ctx) {
   ctx.lock = null;
 }
 
-// The path goes into each session's prompt, which a driven session pastes unquoted into Git Bash, where
-// a backslash is an escape; lockNamesState resolves either form.
-const driveStatePath = (root, statePath) => (WINDOWS ? relative(root, statePath).replaceAll("\\", "/") : relative(root, statePath));
-
 // Fail closed: every refusal exits 3 and leaves no lock behind — and leaves the last run's result and
 // a stop request where they are, since only a run that starts supersedes them. The checks come
 // before the lock, so a lock naming a driver means its pre-flight passed, which detach relies on.
@@ -392,7 +389,9 @@ function preflight(opts, { readList = true } = {}) {
   const root = dirname(dirname(statePath));
   // The token proves to wave-setup.mjs that a session was started by this driver; the lock keeps
   // only its hash, and only the sessions this driver starts are handed the token itself.
-  const ctx = { root, statePath, stateRel: driveStatePath(root, statePath), lock: null, session: null, progressed: false, token: randomBytes(16).toString("hex") };
+  // stateRel goes into each session's prompt, which a driven session pastes unquoted into Git Bash, where
+  // a backslash is an escape; lockNamesState resolves either form.
+  const ctx = { root, statePath, stateRel: repoPath(root, statePath), lock: null, session: null, progressed: false, token: randomBytes(16).toString("hex") };
   const holder = readLiveDriveLock(root);
   if (holder) throw new Exit(3, heldBy(holder));
   Object.assign(ctx, checkEnvironment(root, readState(statePath), opts));
@@ -868,11 +867,13 @@ function trapSignals(ctx) {
       return;
     }
     if (!handle) return;
+    let outcome;
     try {
-      process.kill(-handle.child.pid, sig);
+      outcome = signalTree(treeTarget(handle.child, { viaMsysSh: false }), sig);
     } catch {
-      stopSession(handle);
+      outcome = "failed";
     }
+    if (outcome !== "delivered") stopSession(handle);
     setTimeout(() => {
       if (ctx.session === handle) stopSession(handle);
     }, SIGNAL_GRACE_MS).unref();
@@ -892,7 +893,7 @@ function trapSignals(ctx) {
       }
     }, IDLE_POLL_MS);
   };
-  const poll = WINDOWS ? setInterval(onStopRequest, STOP_POLL_MS) : null;
+  const poll = isWindows() ? setInterval(onStopRequest, STOP_POLL_MS) : null;
   poll?.unref();
   const names = ["SIGINT", "SIGTERM", "SIGHUP"];
   for (const name of names) process.on(name, onSignal);
@@ -1229,7 +1230,7 @@ async function detach(opts, argv) {
 // The way to stop a driver on purpose: the request on disk is what makes its 130 read as stopped,
 // which /devcycle:continue never restarts unasked. out and say take what it says, for a caller whose
 // own stdout is one JSON object (scripts/stop-cycle.mjs).
-export function stopDriver(state, { kill = (pid, signal) => process.kill(pid, signal), out = console.log, say = console.error, platform = process.platform } = {}) {
+export function stopDriver(state, { kill = (pid, signal) => process.kill(pid, signal), out = console.log, say = console.error, platform } = {}) {
   const statePath = resolve(state);
   const root = dirname(dirname(statePath));
   const request = join(root, STOP_REQUEST_REL);
@@ -1246,7 +1247,7 @@ export function stopDriver(state, { kill = (pid, signal) => process.kill(pid, si
   atomicWrite(request, `${now()}\n`);
   // Windows: process.kill would be TerminateProcess, which ends the driver and leaves its session
   // running, so the request alone is the stop; the driver polls for it (trapSignals).
-  if (platform === "win32") {
+  if (isWindows({ platform })) {
     out(JSON.stringify({ stopped: true, pid: holder.pid }));
     return 0;
   }

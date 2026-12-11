@@ -4,7 +4,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
-import { commitAll, makeRepo, sh, writeInto } from "./helpers.mjs";
+import { commitAll, gitInit, makeRepo, sh, writeInto } from "./helpers.mjs";
 import { DECISION_FILES, MAX_CHUNKS, PANEL_USD_PER_LENS_JOB, decide, estimate, isExcluded, rangeChanges } from "../../scripts/review-depth.mjs";
 
 const SCRIPT = join(process.cwd(), "scripts/review-depth.mjs");
@@ -99,7 +99,7 @@ test("select auto: an invalid risk file is single, naming the file", () => {
 
 test("select auto at repo scope is single with the panel note and no scan", () => {
   const notARepo = makeTempDir("review-depth-repo-");
-  sh("git", ["init", "-q"], { cwd: notARepo });
+  gitInit(notARepo);
   const out = json(run(["select", "--reviewDepth", "auto", "--scope", "repo", "--profile", "standard", "--caller", "standalone"], notARepo));
   assert.deepEqual([out.verdict, out.depthLine, out.note],
     ["single", "Depth: auto → single (whole-repo scope; reviewDepth=panel available)", "reviewDepth=panel is available for a whole-repo review"]);

@@ -2,6 +2,7 @@
 // Where authoritative live Claude Code facts may be fetched from. references/platform-sources.json is the list; this module owns its shape (validate check 36) and the host allow-list every fetch passes.
 // As a CLI, `staleness` compares a file's verified stamps with the installed Claude Code and `fetch` reads one source, falling back with a notice when it cannot.
 import { execFileSync } from "node:child_process";
+import platform from "../workflows/lib/platform.js";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -87,7 +88,10 @@ export function readSources(root = PLUGIN_ROOT) {
   return JSON.parse(readFileSync(join(root, SOURCES_JSON), "utf8"));
 }
 
-const claudeVersionOutput = () => execFileSync("claude", ["--version"], { encoding: "utf8", timeout: 10000, stdio: ["ignore", "pipe", "ignore"] });
+const claudeVersionOutput = () => {
+  const spec = platform.spawnSpec("claude", ["--version"]);
+  return execFileSync(spec.file, spec.args, { encoding: "utf8", timeout: 10000, stdio: ["ignore", "pipe", "ignore"], ...spec.options, windowsHide: true });
+};
 
 // The installed Claude Code version, or the CI pin's when the binary is absent or unreadable.
 export function installedVersion({ run = claudeVersionOutput, root = PLUGIN_ROOT } = {}) {

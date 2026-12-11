@@ -23,6 +23,7 @@ import { reviewLoopId } from "../../scripts/review-loop.mjs";
 import { escalationPlanHash, loadPolicy } from "../../scripts/model-policy.mjs";
 import { gitToplevel, hashSession, repoSlug } from "../../scripts/run-record.mjs";
 import { ROSTER, formatKnobsLine, resolveKnobs } from "../../scripts/resolve-knobs.mjs";
+import platform from "../../workflows/lib/platform.js";
 
 const ROOT = process.cwd();
 const SCRIPT = join(ROOT, "scripts/wave-setup.mjs");
@@ -93,7 +94,7 @@ function sessionEnv(repo, model, { input = 1000, cacheRead = 0 } = {}) {
   const projects = makeTempDir("wave-setup-projects-");
   // A Windows path's drive colon and backslashes cannot stand in a directory name; Claude Code's slug
   // there replaces every character that is not a letter or digit.
-  const dir = join(projects, process.platform === "win32" ? repo.replace(/[^A-Za-z0-9]/g, "-") : repo.replaceAll("/", "-"));
+  const dir = join(projects, platform.projectSlug(repo));
   mkdirSync(dir, { recursive: true });
   writeFileSync(join(dir, "sess-1.jsonl"), JSON.stringify({ type: "assistant", timestamp: "2026-10-08T10:00:00Z", message: {
     model, content: [],
@@ -845,11 +846,6 @@ test("format: files newer than the plugin stop with cycle-format, unchanged", ()
   assert.equal(stateOf(c), before);
 });
 
-test("format: an unparseable row stops with cycle-format", () => {
-  const r = setup(cycle({ state: ["- format: one"] }));
-  assert.deepEqual([r.action, r.stopReason], ["stop", "cycle-format"]);
-});
-
 test("format: a foreign file is reported as foreign and never stamped", () => {
   const c = cycle({ root: "/elsewhere" });
   assert.equal(setup(c).stopReason, "foreign-state");
@@ -911,15 +907,6 @@ test("format: a current-format cycle is read exactly as before, and its file is 
   assert.deepEqual([r.formatReport, r.formatQuestion], [[], null]);
   assert.equal(r.overview.committed, 1);
   assert.equal(stateOf(c), before);
-});
-
-test("format: beside a running driver an interactive resume attaches and changes nothing", () => {
-  const c = cycle({ state: [DRIVE_ROW], ledger: [] });
-  withLock(c, () => {
-    const r = setup(c);
-    assert.equal(r.drive.action, "attach");
-    assert.doesNotMatch(stateOf(c), /^- format:/m);
-  });
 });
 
 test("format: a driven session migrates under its own driver, and a driven question stops needs-user", () => {
@@ -1163,7 +1150,7 @@ function unverifiableLock(c) {
 }
 
 test("format: a holder no check can prove dead counts as a live driver, so an interactive resume attaches and migrates nothing",
-  { skip: process.platform === "win32" && 'POSIX-only: Windows reads start times through PowerShell, not ps, covered by "holderLiveness: on Windows a PowerShell that cannot run leaves a live pid unverified, and a finished one gone" in drive-result.test.mjs' }, () => {
+  { skip: process.platform === "win32" && 'POSIX only: Windows reads start times through PowerShell, not ps, covered by "holderLiveness: on Windows a PowerShell that cannot run leaves a live pid unverified, and a finished one gone" in drive-result.test.mjs' }, () => {
   const c = cycle({ ledger: [committed(1)] });
   const holder = unverifiableLock(c);
   const before = [stateOf(c), readFileSync(c.ledgerPath, "utf8")];

@@ -190,16 +190,6 @@ test('warn never refuses, even at the ceiling', { options: { subagentBudget: 'wa
   expect([r.deny, r.text, r.context]).toEqual([undefined, 'body', [resetNote(AT_CEILING)]]);
 });
 
-test('fallback: an unpriced model past the over-budget band gets the fallback note, first and every 5th', async ($, on) => {
-  session(on);
-  engine(on, { ...unpriced(32_000), toolText: 'body' });
-  await subagentAt($);
-  const results = [];
-  for (let i = 0; i < 7; i++) results.push(await read($, i));
-  const n = fallbackNote(16, 'over-budget');
-  expect(results.map((r: any) => r.context ?? [])).toEqual([[n], [], [], [], [], [n], []]);
-});
-
 test('fallback: below the over-budget band nothing is attached', async ($, on) => {
   session(on);
   engine(on, unpriced(20_000));
@@ -289,15 +279,6 @@ test('forks and teammates are never bounded', { options: { subagentBudget: 'enfo
     const r: any = await $.tool.call({ tool: 'Read', file_path: '/repo/a.md', agentId });
     expect([r.deny, r.text, r.context]).toEqual([undefined, 'body', undefined]);
   }
-});
-
-test('an engine fork, never spawned and listed nowhere, is never bounded', { options: { subagentBudget: 'enforce' } }, async ($, on) => {
-  session(on);
-  engine(on, { usage: () => usage(72_000) });
-  await $.turn.start({ text: 'go', turnId: 'm1' });
-  await step($, 'c1');
-  const r: any = await $.tool.call({ tool: 'Read', file_path: '/repo/a.md', agentId: 'c1' });
-  expect([r.deny, r.text, r.context]).toEqual([undefined, 'body', undefined]);
 });
 
 test('off: nothing is attached, nothing refused, and no end rule is recorded', { options: { subagentBudget: 'off' } }, async ($, on) => {

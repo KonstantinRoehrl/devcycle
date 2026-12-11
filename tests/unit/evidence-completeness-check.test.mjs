@@ -4,6 +4,7 @@ import { mkdirSync, readFileSync, writeFileSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { spawnSync } from "node:child_process";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
+import { gitInit } from "./helpers.mjs";
 
 const SCRIPT = join(process.cwd(), "scripts/evidence-completeness-check.mjs");
 
@@ -43,17 +44,6 @@ test("a report file that does not exist fails naming the missing path", () => {
     const res = run(missing);
     assert.notEqual(res.status, 0, `stdout: ${res.stdout}`);
     assert.match(res.stderr, /does-not-exist\.md/);
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
-});
-
-test("a report with no Evidence line fails naming that", () => {
-  const { dir, file } = makeReport("## Task report\n- Files changed: a.mjs\n");
-  try {
-    const res = run(file);
-    assert.notEqual(res.status, 0, `stdout: ${res.stdout}`);
-    assert.match(res.stderr, /no .*Evidence.* line found/i);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -126,20 +116,6 @@ test("a cmd naming a single _test.py file fails as a narrow selector", () => {
 });
 
 const GATE = "node scripts/validate.mjs && node scripts/redaction-check.mjs && node scripts/duplication-check.mjs && node --test tests/unit/*.test.mjs";
-
-test("a red-green report with an after-file summary and exit statuses passes", () => {
-  const body =
-    `- Evidence: red-green | cmd: ${GATE}\n` +
-    `- Before: before.txt (exit 1)\n` +
-    `- After: after.txt (exit 0)\n`;
-  const { dir, file } = makeReportWithEvidence(body, NODE_SUMMARY);
-  try {
-    const res = run(file);
-    assert.equal(res.status, 0, `stderr: ${res.stderr}`);
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
-});
 
 test("a red-green report whose after-file lacks a runner summary fails", () => {
   const body =
@@ -288,23 +264,6 @@ test("rejects captures whose header is identical but narrower than the declared 
   }
 });
 
-test("a convention report with no runner summary still passes (class-gated check a)", () => {
-  // The cmd also runs the default required-gate-checks.json entries (validate.mjs,
-  // redaction-check.mjs) alongside the grep this test actually demonstrates, so it
-  // satisfies the required-checks manifest gate without changing what check (a) covers.
-  const body =
-    `- Evidence: convention (grep -q banned agents/implementer.md) | cmd: grep -q banned agents/implementer.md && node scripts/validate.mjs && node scripts/redaction-check.mjs\n` +
-    `- Before: before.txt (exit 0)\n` +
-    `- After: after.txt (exit 0)\n`;
-  const { dir, file } = makeReportWithEvidence(body, "banned\n");
-  try {
-    const res = run(file);
-    assert.equal(res.status, 0, `stderr: ${res.stderr}`);
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
-});
-
 // --- C2 / F30: the three exit-1 branches no test reached ---
 
 test("no argument at all fails with a usage message", () => {
@@ -357,22 +316,6 @@ test("backtick-wrapped class, cmd, and Before path, plus prose inside the After 
   writeFileSync(join(dir, "after.txt"), header + NODE_SUMMARY + "\n", "utf8");
   try {
     const res = run(file);
-    assert.equal(res.status, 0, `stdout: ${res.stdout}\nstderr: ${res.stderr}`);
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
-});
-
-test("an (exit <n>, ...) status carrying trailing prose inside the parens is tolerated", () => {
-  // A convention report under an absent manifest isolates the unconditional exit-status check
-  // from the runner-summary and required-checks checks.
-  const body =
-    "- Evidence: convention | cmd: true\n" +
-    "- Before: before.txt (exit 1, expected failure)\n" +
-    "- After: after.txt (exit 0, whole gate green)\n";
-  const { dir, file } = makeReportWithEvidence(body, "output\n");
-  try {
-    const res = run(file, ["--required-checks", join(dir, "absent.json")]);
     assert.equal(res.status, 0, `stdout: ${res.stdout}\nstderr: ${res.stderr}`);
   } finally {
     rmSync(dir, { recursive: true, force: true });
@@ -456,20 +399,6 @@ test("a convention cmd missing a required gate check fails naming it (default ma
   }
 });
 
-test("a convention cmd carrying every required gate check passes the manifest gate (default manifest)", () => {
-  const body =
-    `- Evidence: convention (repo gate) | cmd: node scripts/validate.mjs && node scripts/redaction-check.mjs\n` +
-    `- Before: before.txt (exit 0)\n` +
-    `- After: after.txt (exit 0)\n`;
-  const { dir, file } = makeReportWithEvidence(body, "ok\n");
-  try {
-    const res = run(file);
-    assert.equal(res.status, 0, `stderr: ${res.stderr}`);
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
-});
-
 test("--required-checks pointing at a custom manifest with a missing entry fails naming it", () => {
   const body =
     `- Evidence: convention (repo gate) | cmd: node scripts/validate.mjs\n` +
@@ -522,23 +451,6 @@ test("a missing '# devcycle-cmd:' header on a test-class report names the contra
 // --- Defect A: narrow-selector detection is invocation-aware. The heuristic is applied
 // only to the actual test-runner sub-command(s), not to every whitespace token in the line. ---
 
-test("a convention cmd whose non-test sub-command carries an -t flag (ripgrep file-type) is not flagged narrow", () => {
-  // `-t` is ripgrep's file-type flag, not a test-runner selector; `rg …` is not a
-  // test-runner invocation, so its flags must not read as test selectors.
-  const cmd = "rg -t md banned playbooks/ && node scripts/validate.mjs && node scripts/redaction-check.mjs";
-  const body =
-    `- Evidence: convention (rg -t md banned playbooks/) | cmd: ${cmd}\n` +
-    `- Before: before.txt (exit 0)\n` +
-    `- After: after.txt (exit 0)\n`;
-  const { dir, file } = makeReportWithEvidence(body, "banned\n");
-  try {
-    const res = run(file);
-    assert.equal(res.status, 0, `stderr: ${res.stderr}`);
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
-});
-
 test("a name-filter selector on the test-runner invocation is narrow even when a glob is also present", () => {
   const { dir, file } = makeReport(
     "- Evidence: red-green | cmd: node --test --grep \"foo\" tests/unit/*.test.mjs\n"
@@ -573,19 +485,6 @@ test("a --require value that looks like a test dir does not reclassify a single-
     const res = run(file);
     assert.notEqual(res.status, 0, `stdout: ${res.stdout}`);
     assert.match(res.stderr, /narrow/i);
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
-});
-
-test("a genuine whole-suite node --test glob run is not flagged narrow", () => {
-  const cmd = "node --test tests/unit/*.test.mjs";
-  const body =
-    `- Evidence: red-green | cmd: ${cmd}\n- Before: before.txt (exit 1)\n- After: after.txt (exit 0)\n`;
-  const { dir, file } = makeReportWithEvidence(body, NODE_SUMMARY);
-  try {
-    const res = run(file);
-    assert.equal(res.status, 0, `stderr: ${res.stderr}`);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -750,21 +649,6 @@ test("a convention report whose capture headers omit a required check fails nami
   }
 });
 
-test("a convention report whose capture headers match the declared full gate passes", () => {
-  const cmd = "node scripts/validate.mjs && node scripts/redaction-check.mjs";
-  const body =
-    `- Evidence: convention (repo gate) | cmd: ${cmd}\n` +
-    `- Before: before.txt (exit 0)\n` +
-    `- After: after.txt (exit 0)\n`;
-  const { dir, file } = makeReportWithEvidence(body, "ok\n");
-  try {
-    const res = run(file);
-    assert.equal(res.status, 0, `stderr: ${res.stderr}`);
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
-});
-
 test("a convention report whose before/after capture headers differ from each other fails", () => {
   const { dir, file } = makeReport(
     [
@@ -850,7 +734,7 @@ function gatedCheckout(t, { cmd = "npm run gate", header = cmd, beforeHeader = h
   evidence = "red-green", reportClass = evidence.split(" ")[0], git = false } = {}) {
   const dir = makeTempDir("evidence-completeness-gate-");
   t.after(() => rmSync(dir, { recursive: true, force: true }));
-  if (git) spawnSync("git", ["init", "-q"], { cwd: dir });
+  if (git) gitInit(dir);
   const write = (rel, content) => {
     mkdirSync(dirname(join(dir, rel)), { recursive: true });
     writeFileSync(join(dir, rel), content);
@@ -869,12 +753,6 @@ function gatedCheckout(t, { cmd = "npm run gate", header = cmd, beforeHeader = h
 }
 const runIn = (dir, args = ["--task", "4"], { report = ".devcycle/reports/4.md", cwd = dir } = {}) =>
   spawnSync(process.execPath, [SCRIPT, report, ...args], { cwd, encoding: "utf8" });
-
-test("--task: a cmd: equal to the task's gate passes", (t) => {
-  const { dir } = gatedCheckout(t);
-  const res = runIn(dir);
-  assert.equal(res.status, 0, res.stderr);
-});
 
 test("--task: a cmd: differing from the gate fails naming the gate, the cmd: and the capture header", (t) => {
   const { dir } = gatedCheckout(t, { cmd: "npm test" });

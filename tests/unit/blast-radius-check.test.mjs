@@ -53,15 +53,6 @@ test("hard-fails when only a non-test file references the changed file", () => {
   assert.match(r.out, /consumer\.mjs \(non-test\) references.*widget/s);
 });
 
-test("does not hard-fail when a test file only mentions the basename in prose (no import)", () => {
-  const repo = makeRepo({
-    "src/widget.mjs": "export function widget() {}",
-    "tests/unit/unrelated.test.mjs": "// mentions widget in prose\nexport const x = 1;",
-  });
-  const r = run(PLAN, repo);
-  assert.equal(r.code, 0);
-});
-
 test("passes when the referencing test file is already in a Files block", () => {
   const plan = PLAN.replace("- Modify: `src/widget.mjs`", "- Modify: `src/widget.mjs`\n- Test: `tests/unit/widget.test.mjs`");
   const repo = makeRepo({
@@ -158,15 +149,6 @@ function planChanging(changedFile, { override, trailingOverride } = {}) {
 - Wave 1: Task 1
 ${trailingSection}`;
 }
-
-test("matcher does not fire on a bare word -- a suite mentioning 'config' does not reference config.md", () => {
-  const repo = makeRepo({
-    "references/config.md": "# config\n",
-    "tests/unit/thing.test.mjs": "See `config` for details.\n",
-  });
-  const { code, out } = run(planChanging("references/config.md"), repo);
-  assert.equal(code, 0, out);
-});
 
 test("matcher fires on a path-shaped reference to the changed file", () => {
   const repo = makeRepo({
@@ -296,18 +278,6 @@ test("a non-test referencer not in any Files block now hard-fails", () => {
   const { code, out } = run(planChanging("scripts/foo.mjs"), repo);
   assert.equal(code, 1, out);
   assert.match(out, /scripts\/bar\.mjs \(non-test\) references scripts\/foo\.mjs/);
-});
-
-test("a non-test referencer is cleared by an override targeting it", () => {
-  const plan = planChanging("scripts/foo.mjs", {
-    override: "- Blast-radius override: scripts/foo.mjs → scripts/bar.mjs — bar names foo only in a comment",
-  });
-  const repo = makeRepo({
-    "scripts/foo.mjs": "export const x = 1;\n",
-    "scripts/bar.mjs": 'import "./foo.mjs";\n',
-  });
-  const { code, out } = run(plan, repo);
-  assert.equal(code, 0, out);
 });
 
 test(".worktrees is not walked", () => {

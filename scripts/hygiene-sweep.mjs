@@ -6,17 +6,21 @@
 // The verification dispatch, not this script, decides what is a finding. `finalize` folds that
 // dispatch's verdicts (verification-routed kinds) and the judgment dispatch's judgments
 // (judgment-routed kinds) into one section, entry list and count set per sweep.
+// `mutate` runs the mutation-class tools, on their own consent, in a scratch copy of the tracked files and merges what they report.
 // `references/hygiene-sweeps.json` owns every pin, invocation, kind and severity read here.
 import { spawnSync } from "node:child_process";
-import { accessSync, closeSync, constants, existsSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, statSync, writeFileSync } from "node:fs";
+import { accessSync, closeSync, constants, copyFileSync, existsSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, readlinkSync, readSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { basename, delimiter, dirname, extname, join, matchesGlob, normalize, relative, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
+import platform from "../workflows/lib/platform.js";
 import { parseFlags } from "./cli-flags.mjs";
 import { kindIndex, loadRegistry, sourcedKinds } from "./hygiene-registry.mjs";
 import { ADAPTERS, ignoreGlobs } from "./hygiene-adapters.mjs";
+import { STRYKER_RUNNERS, strykerConfig, withMutantsDir } from "./hygiene-mutation.mjs";
 import { SCANNERS, SOURCE_EXTENSIONS } from "./hygiene-scanners.mjs";
 import { readMaintenanceFindings, readMaintenanceFindingsAtRef } from "./maintenance-findings.mjs";
 import { gitToplevel, recordPath, runsDirForRepo, writeLine } from "./run-record.mjs";
+import { makeTempDir } from "./temp-dir.mjs";
 
 // The sweep an lcov report is evidence for: it shows which dead-code candidates no test reaches.
 const LCOV_SWEEP = "dead-code";
@@ -28,6 +32,12 @@ const BINARY_EXTS = new Set([".png", ".jpg", ".jpeg", ".gif", ".webp", ".avif", 
   ".eot", ".mp3", ".mp4", ".webm", ".ogg", ".wav", ".mov", ".pdf", ".zip", ".gz", ".wasm"]);
 const git = (repoRoot, args) =>
   spawnSync("git", ["-C", repoRoot, ...args], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024, windowsHide: true });
+
+function trackedFiles(repoRoot) {
+  const listed = git(repoRoot, ["ls-files", "-z"]);
+  if (listed.status !== 0) throw new Error(`git ls-files failed in ${repoRoot}: ${listed.error?.message ?? firstLine(listed.stderr)}`);
+  return listed.stdout.split("\0").filter(Boolean);
+}
 
 export function detectStacks(files, registry) {
   // A manifest under .github/ declares CI tooling (such as the Claude Code versions Dependabot bumps), not a stack the project is written in.
@@ -49,6 +59,7 @@ export function selectTools(registry, { stacks, files, consent, rootPackage = nu
     if (configs && !configs.some((f) => !f.includes("/")))
       return { tool, mode: null, status: "unavailable",
         note: `config only at ${configs.slice(0, 3).join(", ")}, not at the repo root; the tool runs from the root only` };
+    if (tool.modes.mutation) return { tool, mode: "mutation", status: "needs-consent" };
     if (consent.executing && tool.modes.executing) return { tool, mode: "executing", status: "run" };
     if (tool.modes.static) return { tool, mode: "static", status: "run" };
     return { tool, mode: "executing", status: "needs-consent" };
@@ -135,9 +146,10 @@ export function orderForVerification(clusters, sweepOrder) {
 }
 
 export function defaultRunTool({ argv, cwd, env }) {
-  const r = spawnSync(argv[0], argv.slice(1), {
+  const spec = platform.spawnSpec(argv[0], argv.slice(1), { env });
+  const r = spawnSync(spec.file, spec.args, {
     cwd, env, encoding: "utf8", shell: false, stdio: ["ignore", "pipe", "pipe"],
-    timeout: 600_000, maxBuffer: 64 * 1024 * 1024, windowsHide: true,
+    timeout: 600_000, maxBuffer: 64 * 1024 * 1024, ...spec.options, windowsHide: true,
   });
   return { status: r.status, stdout: r.stdout ?? "", stderr: r.stderr ?? "", error: r.error ? r.error.message : null };
 }
@@ -284,6 +296,12 @@ function expandProjects(tool, repoRoot) {
   return { projects: leaves.slice(0, cap), incomplete, note: solutionRoot ? `solution ${config}: ${Math.min(leaves.length, cap)} referenced projects` : null };
 }
 
+// The root manifests of a tool's stacks that the repo tracks, shallowest first.
+function anchorFilesOf(tool, files, registry) {
+  const signals = new Set(tool.stacks.flatMap((st) => registry.stacks[st].signals));
+  return files.filter((f) => signals.has(basename(f))).sort((a, b) => a.split("/").length - b.split("/").length);
+}
+
 function runOneTool({ tool, mode }, { repoRoot, outDir, files, read, dependenciesInstalled, runTool, onPath, anchorFiles, churn, lines, config, registry, stacks, adapters }) {
   const row = { source: tool.id, sweep: tool.sweep, kinds: tool.kinds, class: mode, method: tool.adapter === "raw" ? "tool-raw" : "tool",
     downloaded: false, version: tool.version, note: null };
@@ -416,13 +434,31 @@ function runScanners(registry, stacks, ctx, { scanners, hotspots, blameCap, tool
   return { rows, candidates, material, excluded };
 }
 
+const ranInFull = (row, tools, dependenciesInstalled) =>
+  row.status === "ran" && !(tools.get(row.source)?.needsDependencies && !dependenciesInstalled);
+
 function fullKinds(sweepKinds, rows, registry, dependenciesInstalled) {
   const tools = new Map(registry.tools.map((t) => [t.id, t]));
   return sweepKinds.filter((kind) => {
-    const sources = rows.filter((r) => r.status !== "not-applicable" && r.kinds.includes(kind));
-    return sources.length > 0 && sources.every((r) =>
-      r.status === "ran" && !(tools.get(r.source)?.needsDependencies && !dependenciesInstalled));
+    const sources = rows.filter((r) => r.status !== "not-applicable" && r.method !== "extra" && r.kinds.includes(kind));
+    return sources.length > 0 && sources.every((r) => ranInFull(r, tools, dependenciesInstalled));
   });
+}
+
+// Whether the sources that find symbol-level dead code, across every sweep, applied and all ran in full. A kind that reasons
+// from symbol-level dead code (`needsSymbolLevelSource`) is never full on sources that only look at files, or on none at all.
+function symbolLevelSourceComplete(rows, registry, dependenciesInstalled) {
+  const tools = new Map(registry.tools.map((t) => [t.id, t]));
+  const symbolLevel = new Set([...registry.tools.filter((t) => t.symbolLevel).map((t) => t.id),
+    ...Object.entries(registry.scanners).filter(([, sc]) => sc.symbolLevel).map(([id]) => id)]);
+  const sources = rows.filter((r) => r.status !== "not-applicable" && r.method !== "extra" && symbolLevel.has(r.source));
+  return sources.length > 0 && sources.every((r) => ranInFull(r, tools, dependenciesInstalled));
+}
+
+// A full kind stays full only when the kinds it depends on are full and, when it needs one, a symbol-level dead-code source ran in full.
+function dependenciesComplete(kindDef, completeKinds, rows, registry, dependenciesInstalled) {
+  return (kindDef.dependsOnKinds ?? []).every((d) => completeKinds.has(d))
+    && (!kindDef.needsSymbolLevelSource || symbolLevelSourceComplete(rows, registry, dependenciesInstalled));
 }
 
 // The repo-root package.json a `when.packageDependency` tool is judged against; null when it is absent or not a JSON object.
@@ -461,20 +497,41 @@ function judgmentInputs({ repoRoot, storeRef, kinds, candidates, material, degra
   return { items: items.sort(byIdAsc), storeReadable };
 }
 
-// A candidate that names a cluster is told apart by its kind and cluster as well: one line can feed two clusters,
-// and two clone families can start on one line.
-const candidateId = (c) => `${c.source}:${c.file}:${c.line ?? 0}:${c.symbol ?? ""}${c.clusterKey === undefined ? "" : `:${c.kind}:${c.clusterKey}`}`;
+// A candidate is told apart by its kind as well as its place: one test can be both hollow and obsolete, and one line can feed two
+// clusters or start two clone families, so a candidate that names a cluster carries that too.
+const candidateId = (c) => `${c.source}:${c.file}:${c.line ?? 0}:${c.symbol ?? ""}:${c.kind}${c.clusterKey === undefined ? "" : `:${c.clusterKey}`}`;
+
+// Candidates a caller supplies from another script's output are dead-code candidates: the one sweep whose findings another sweep's kinds depend on.
+const EXTRA_SWEEP = "dead-code";
+
+function tagExtraCandidates(extraCandidates, extraSource, registry) {
+  const kinds = Object.keys(registry.sweeps[EXTRA_SWEEP].kinds);
+  return extraCandidates.map((c, i) => {
+    if (!kinds.includes(c?.kind)) throw new Error(`extra candidate ${i}: kind must be one of ${kinds.join(", ")}`);
+    return { ...c, source: `extra:${extraSource}`, sweep: EXTRA_SWEEP };
+  });
+}
+
+function withIds(raw) {
+  const seen = new Set();
+  const candidates = [];
+  for (const c of raw) {
+    const cand = { line: null, symbol: null, noisy: false, cleared: null, ...c };
+    cand.id = candidateId(cand);
+    if (!seen.has(cand.id)) { seen.add(cand.id); candidates.push(cand); }
+  }
+  return candidates;
+}
+
+const NEEDS_CONSENT_NOTE = { executing: "executing class: needs this pass's consent",
+  mutation: "mutation class: needs this pass's mutation consent, then hygiene-sweep.mjs mutate" };
 
 export function runSweep({ repoRoot, outDir, consent = { executing: false, coverage: false }, registry = loadRegistry(),
   runTool = defaultRunTool, files, churn, lines = new Map(), commits = [], now = Date.now(), onPath = onPathDefault, hotspots = null,
-  storeRef = null, scanners = SCANNERS, adapters = ADAPTERS, blameCap = BLAME_CAP_FILES }) {
+  storeRef = null, scanners = SCANNERS, adapters = ADAPTERS, blameCap = BLAME_CAP_FILES, extraCandidates = [], extraSource = "extra" }) {
   outDir = resolve(outDir);
   mkdirSync(outDir, { recursive: true });
-  if (!files) {
-    const listed = git(repoRoot, ["ls-files", "-z"]);
-    if (listed.status !== 0) throw new Error(`git ls-files failed in ${repoRoot}: ${listed.error?.message ?? firstLine(listed.stderr)}`);
-    files = listed.stdout.split("\0").filter(Boolean);
-  }
+  files ??= trackedFiles(repoRoot);
   const degraded = [];
   if (!churn) {
     const measured = churnByFile(repoRoot);
@@ -497,7 +554,7 @@ export function runSweep({ repoRoot, outDir, consent = { executing: false, cover
   // A fallback tool is judged after every other selection, against the row its primary already earned.
   for (const sel of [...selections.filter((s) => !s.tool.fallbackFor), ...selections.filter((s) => s.tool.fallbackFor)]) {
     if (sel.status !== "run") {
-      rows.push(rowOf(sel, sel.status, sel.status === "needs-consent" ? "executing class: needs this pass's consent" : sel.note ?? null));
+      rows.push(rowOf(sel, sel.status, sel.status === "needs-consent" ? NEEDS_CONSENT_NOTE[sel.mode] : sel.note ?? null));
       continue;
     }
     const primary = sel.tool.fallbackFor && rows.find((r) => r.source === sel.tool.fallbackFor);
@@ -505,25 +562,23 @@ export function runSweep({ repoRoot, outDir, consent = { executing: false, cover
       rows.push(rowOf(sel, "not-applicable", `superseded by ${sel.tool.fallbackFor}`));
       continue;
     }
-    const signals = new Set(sel.tool.stacks.flatMap((st) => registry.stacks[st].signals));
-    const anchorFiles = files.filter((f) => signals.has(basename(f))).sort((a, b) => a.split("/").length - b.split("/").length);
+    const anchorFiles = anchorFilesOf(sel.tool, files, registry);
     const { row, candidates, notes = [] } = runOneTool(sel, { repoRoot, outDir, files, read, dependenciesInstalled, runTool, onPath, anchorFiles,
       churn, lines, config, registry, stacks, adapters });
     rows.push(row);
     raw.push(...candidates);
     toolNotes.set(sel.tool.sweep, [...(toolNotes.get(sel.tool.sweep) ?? []), ...notes]);
   }
+  const extras = tagExtraCandidates(extraCandidates, extraSource, registry);
+  raw.push(...extras);
+  const toolCandidates = withIds(raw);
   const hotspotSet = pickHotspots({ list: hotspots, files, churn, cap: registry.config.hotspotCap });
-  const scanned = runScanners(registry, stacks, { repoRoot, files, read, now, config }, { scanners, hotspots: hotspotSet, blameCap, toolRows: rows });
+  const scanned = runScanners(registry, stacks, { repoRoot, files, read, now, config, toolCandidates }, { scanners, hotspots: hotspotSet, blameCap, toolRows: rows });
   rows.push(...scanned.rows);
-  raw.push(...scanned.candidates);
-  const seen = new Set();
-  const candidates = [];
-  for (const c of raw) {
-    const cand = { line: null, symbol: null, noisy: false, cleared: null, ...c };
-    cand.id = candidateId(cand);
-    if (!seen.has(cand.id)) { seen.add(cand.id); candidates.push(cand); }
-  }
+  if (extras.length)
+    rows.push({ source: `extra:${extraSource}`, sweep: EXTRA_SWEEP, kinds: [...new Set(extras.map((c) => c.kind))], class: "static", status: "ran",
+      method: "extra", downloaded: false, version: null, note: `${extras.length} candidates from ${extraSource}` });
+  const candidates = withIds([...toolCandidates, ...scanned.candidates]);
   const kinds = kindIndex(registry);
   const clusters = clusterCandidates(candidates, churn, commits).map((cl) => ({ ...cl, route: kinds.get(cl.kind)?.route ?? "verification" }));
   const judgment = judgmentInputs({ repoRoot, storeRef, kinds, candidates, material: scanned.material, degraded });
@@ -537,6 +592,9 @@ export function runSweep({ repoRoot, outDir, consent = { executing: false, cover
       fullKinds: judgment.storeReadable ? complete : complete.filter((k) => kinds.get(k).route !== "judgment") };
   }
   const union = (field) => Object.values(sweeps).flatMap((s) => s[field]);
+  const completeKinds = new Set(union("fullKinds"));
+  for (const s of Object.values(sweeps))
+    s.fullKinds = s.fullKinds.filter((k) => dependenciesComplete(kinds.get(k), completeKinds, rows, registry, dependenciesInstalled));
   const coverage = { stacks, dependenciesInstalled, consent, config, hotspots: hotspotSet, degraded, rows, sweeps,
     sweepKinds: union("sweepKinds"), sourcedKinds: union("sourcedKinds"), fullKinds: union("fullKinds") };
   const churned = Object.fromEntries([...churn].filter(([, n]) => n > 0).sort(([a], [b]) => (a < b ? -1 : 1)));
@@ -545,6 +603,96 @@ export function runSweep({ repoRoot, outDir, consent = { executing: false, cover
   writeFileSync(join(outDir, "coverage.json"), JSON.stringify(coverage, null, 2) + "\n");
   writeFileSync(join(outDir, "judgment-inputs.json"), JSON.stringify({ items: judgment.items }, null, 2) + "\n");
   return { candidates, clusters: ordered, coverage };
+}
+
+// A symlink stays a symlink and anything that is neither a file nor a link is left out; a tracked path deleted from the checkout is skipped.
+function copyTracked(repoRoot, files, copy) {
+  const copied = [];
+  for (const rel of files) {
+    const from = join(repoRoot, rel), to = join(copy, rel);
+    let stat;
+    try { stat = lstatSync(from); } catch { continue; }
+    if (!stat.isFile() && !stat.isSymbolicLink()) continue;
+    mkdirSync(dirname(to), { recursive: true });
+    if (stat.isSymbolicLink()) symlinkSync(readlinkSync(from), to);
+    else copyFileSync(from, to);
+    copied.push(rel);
+  }
+  return copied;
+}
+
+// Each returns the reason the copy could not be prepared, or null.
+const MUTATION_PREPARE = {
+  stryker({ tool, copy, scratch, rootPackage, runTool }) {
+    const declared = { ...rootPackage?.dependencies, ...rootPackage?.devDependencies };
+    const runner = Object.keys(STRYKER_RUNNERS).find((name) => name in declared);
+    writeFileSync(join(scratch, "stryker.config.json"), JSON.stringify(strykerConfig({ runner, scratch }), null, 2) + "\n");
+    const installed = runTool({ argv: ["npm", "install", "--no-save", "--no-audit", "--no-fund", `@stryker-mutator/core@${tool.version}`,
+      `${STRYKER_RUNNERS[runner]}@${tool.version}`], cwd: copy, env: process.env });
+    return installed.error || installed.status !== 0 ? `install failed: ${installed.error ?? firstLine(installed.stderr)}` : null;
+  },
+  mutmut({ copy, scratch }) {
+    const pyproject = join(copy, "pyproject.toml");
+    writeFileSync(pyproject, withMutantsDir(existsSync(pyproject) ? readFileSync(pyproject, "utf8") : "", join(scratch, "mutants")));
+    return null;
+  },
+};
+
+// Mutation testing runs only here, in a throwaway copy of the tracked files, so the tools can install, write and litter freely
+// while the repo stays as it was. Everything the tools report goes under `outDir`.
+export function mutateSweep({ repoRoot, outDir, consentMutation, registry = loadRegistry(), runTool = defaultRunTool, onPath = onPathDefault, adapters = ADAPTERS }) {
+  if (!consentMutation) throw new Error("mutate needs --consent-mutation");
+  outDir = resolve(outDir);
+  for (const name of ["candidates.json", "coverage.json"])
+    if (!existsSync(join(outDir, name))) throw new Error(`mutate runs after run: ${join(outDir, name)} not found`);
+  const found = readJson(join(outDir, "candidates.json"));
+  const coverage = readJson(join(outDir, "coverage.json"));
+  const files = trackedFiles(repoRoot);
+  const rootPackage = readRootPackage(repoRoot, files);
+  const churn = new Map(Object.entries(found.churn ?? {}));
+  const selected = selectTools(registry, { stacks: coverage.stacks, files, consent: { executing: false, coverage: false }, rootPackage })
+    .filter((sel) => sel.mode === "mutation");
+  const rows = [], raw = [];
+  for (const sel of selected) {
+    const { tool } = sel;
+    const scratch = join(outDir, "tools", tool.id);
+    const copy = makeTempDir("hygiene-mutate-");
+    try {
+      mkdirSync(scratch, { recursive: true });
+      const copied = copyTracked(repoRoot, files, copy);
+      const failure = MUTATION_PREPARE[tool.adapter]?.({ tool, copy, scratch, rootPackage, runTool }) ?? null;
+      if (failure) {
+        rows.push({ source: tool.id, sweep: tool.sweep, kinds: tool.kinds, class: "mutation", method: "tool", downloaded: false, version: tool.version, status: "failed", note: failure });
+        continue;
+      }
+      const { row, candidates } = runOneTool(sel, { repoRoot: copy, outDir, files: copied, read: makeReader(copy), dependenciesInstalled: true, runTool, onPath,
+        anchorFiles: anchorFilesOf(tool, copied, registry), churn, lines: new Map(), config: sweepConfig(repoRoot, registry), registry, stacks: coverage.stacks, adapters });
+      rows.push(row);
+      raw.push(...candidates);
+    } finally {
+      rmSync(copy, { recursive: true, force: true });
+    }
+  }
+  const known = new Set(found.candidates.map((c) => c.id));
+  const added = withIds(raw).filter((c) => !known.has(c.id));
+  const kinds = kindIndex(registry);
+  const ran = new Map(rows.map((r) => [r.source, r]));
+  coverage.rows = [...coverage.rows.map((r) => ran.get(r.source) ?? r), ...rows.filter((r) => !coverage.rows.some((x) => x.source === r.source))];
+  for (const kind of new Set(rows.flatMap((r) => r.kinds))) {
+    const { sweep } = kinds.get(kind);
+    const block = coverage.sweeps[sweep];
+    const complete = fullKinds([kind], coverage.rows.filter((r) => r.sweep === sweep), registry, coverage.dependenciesInstalled).length > 0 &&
+      dependenciesComplete(kinds.get(kind), new Set(coverage.fullKinds), coverage.rows, registry, coverage.dependenciesInstalled);
+    if (!complete) continue;
+    if (!block.fullKinds.includes(kind)) block.fullKinds.push(kind);
+    if (!coverage.fullKinds.includes(kind)) coverage.fullKinds.push(kind);
+  }
+  const clusters = withAddedClusters(found.clusters, found.candidates, added, found.churn ?? {})
+    .map((cl) => ({ ...cl, route: kinds.get(cl.kind)?.route ?? "verification" }));
+  writeFileSync(join(outDir, "candidates.json"), JSON.stringify({ candidates: [...found.candidates, ...added],
+    clusters: orderForVerification(clusters, Object.keys(registry.sweeps)), churn: found.churn }, null, 2) + "\n");
+  writeFileSync(join(outDir, "coverage.json"), JSON.stringify(coverage, null, 2) + "\n");
+  return { candidates: added, rows };
 }
 
 const SEVERITY_ORDER = ["low", "medium", "high", "critical"];
@@ -784,6 +932,15 @@ export function finalizeSweep({ outDir, verdicts, judgments = null, depth = "sta
     const fixCommits = byHistory && kind.history && o.outcome !== "cleared" ? byHistory.get(anchorOf.get(c.id))?.fixCommits ?? 0 : 0;
     outcomes.set(c.id, { ...(fixCommits > 0 ? raisedByFixCommits(o, kind, fixCommits) : o), uncovered: lcovFiles !== null && isUncovered(lcovFiles, c) });
   }
+  // A candidate whose subject was cleared goes with it, whatever its own verdict said.
+  for (const c of candidates) {
+    const linked = (c.links ?? []).map((id) => outcomes.get(id));
+    if (linked.length && linked.every((o) => o?.outcome === "cleared"))
+      outcomes.set(c.id, { ...outcomes.get(c.id), outcome: "cleared", note: `subject cleared: ${linked[0].note}` });
+  }
+  const goesWith = new Map();
+  for (const c of candidates.filter((x) => outcomes.get(x.id).outcome !== "cleared"))
+    for (const id of c.links ?? []) goesWith.set(id, [...(goesWith.get(id) ?? []), c.symbol === null ? c.file : `${c.file}#${c.symbol}`]);
   coverage.rows = [...coverage.rows.filter((r) => r.source !== "coverage-run"), lcovRow(lcovFiles, coverage.consent)];
 
   const counts = { sweeps: {} }, sections = {}, trending = {}, ratchet = {};
@@ -810,11 +967,15 @@ export function finalizeSweep({ outDir, verdicts, judgments = null, depth = "sta
       const title = `${live.length} ${cl.kind} ${live.length === 1 ? "item" : "items"} in ${cl.anchor}`;
       own.push({ culpritKind: cl.kind, canonicalLocation: cl.anchor, title, severity, confidence,
         affectedFiles: [...new Set(live.map((c) => c.file))].sort() });
-      blocks.push(`### ${title}\n\n${severity}, ${confidence}; blast radius ${cl.blastRadius}\n\n` + live.map((c) => {
+      const tests = [...new Set(cl.candidates.flatMap((id) => goesWith.get(id) ?? []))].sort();
+      blocks.push(`### ${title}\n\n${severity}, ${confidence}; blast radius ${cl.blastRadius}\n\n` + live.map((c, i) => {
         const o = outcomes.get(c.id);
         const where = `\`${c.file}${c.line === null ? "" : `:${c.line}`}\`${c.symbol === null ? "" : ` \`${c.symbol}\``}`;
+        const dead = [...new Set((c.links ?? []).filter((id) => outcomes.get(id)?.outcome !== "cleared").map((id) => anchorOf.get(id)).filter(Boolean))];
         return [`- ${where}: ${o.outcome}${o.note ? ` (${o.note})` : ""}${o.uncovered ? ", uncovered" : ""}`,
-          ...(c.evidence ?? []).map((line) => `  - ${line}`)].join("\n");
+          ...(c.evidence ?? []).map((line) => `  - ${line}`),
+          ...dead.map((anchor) => `  - subject reported dead: \`${anchor}\``),
+          ...(i === 0 && tests.length ? [`  - tests that go with it: ${tests.join(", ")}`] : [])].join("\n");
       }).join("\n"));
     }
     entries.push(...own);
@@ -853,7 +1014,8 @@ export function finalizeSweep({ outDir, verdicts, judgments = null, depth = "sta
   return { entries, counts, sections, trending, ratchet };
 }
 
-const USAGE = "usage: hygiene-sweep.mjs run --out <dir> [--repo <root>] [--consent-executing] [--consent-coverage] [--hotspots <file>] [--ref <ref>]\n" +
+const USAGE = "usage: hygiene-sweep.mjs run --out <dir> [--repo <root>] [--consent-executing] [--consent-coverage] [--hotspots <file>] [--extra-candidates <file>] [--ref <ref>]\n" +
+  "       hygiene-sweep.mjs mutate --out <dir> [--repo <root>] --consent-mutation\n" +
   "       hygiene-sweep.mjs finalize --dir <dir> --verdicts <file> [--judgments <file>] [--depth lean|standard|thorough] [--lcov <file>] [--history <file>] [--run <runId>] [--repo <root>]";
 
 function mainFinalize(rest) {
@@ -886,11 +1048,20 @@ function mainFinalize(rest) {
     verified: total("verified"), suspected: total("suspected"), cleared: total("cleared"), ratchet }) + "\n");
 }
 
+function mainMutate(rest) {
+  const { flags } = parseFlags(rest, { "--out": "value", "--repo": "value", "--consent-mutation": "none" }, { requireValues: "nonEmpty" });
+  if (!flags["--out"]) throw new Error(`--out is required; ${USAGE}`);
+  const { candidates, rows } = mutateSweep({ repoRoot: resolve(flags["--repo"] ?? process.cwd()), outDir: flags["--out"], consentMutation: Boolean(flags["--consent-mutation"]) });
+  process.stdout.write(JSON.stringify({ out: resolve(flags["--out"]), added: candidates.length,
+    rows: rows.map(({ source, status, note }) => ({ source, status, note })) }) + "\n");
+}
+
 function main(argv) {
   const [sub, ...rest] = argv;
   if (sub === "finalize") return mainFinalize(rest);
+  if (sub === "mutate") return mainMutate(rest);
   if (sub !== "run") throw new Error(USAGE);
-  const { flags } = parseFlags(rest, { "--out": "value", "--repo": "value", "--consent-executing": "none", "--consent-coverage": "none", "--hotspots": "value", "--ref": "value" },
+  const { flags } = parseFlags(rest, { "--out": "value", "--repo": "value", "--consent-executing": "none", "--consent-coverage": "none", "--hotspots": "value", "--extra-candidates": "value", "--ref": "value" },
     { requireValues: "nonEmpty" });
   if (!flags["--out"]) throw new Error(`--out is required; ${USAGE}`);
   const repoRoot = resolve(flags["--repo"] ?? process.cwd());
@@ -900,7 +1071,15 @@ function main(argv) {
     try { hotspots = readFileSync(flags["--hotspots"], "utf8").split("\n").map((l) => l.trim()).filter(Boolean); }
     catch (err) { throw new Error(`cannot read ${flags["--hotspots"]}: ${err.message}`); }
   }
-  const { candidates, clusters, coverage } = runSweep({ repoRoot, outDir: flags["--out"], consent, hotspots, storeRef: flags["--ref"] ?? null });
+  let extraCandidates = [];
+  const extraFile = flags["--extra-candidates"];
+  if (extraFile) {
+    try { extraCandidates = JSON.parse(readFileSync(extraFile, "utf8")); }
+    catch (err) { throw new Error(`--extra-candidates ${extraFile}: ${err.message}`); }
+    if (!Array.isArray(extraCandidates)) throw new Error(`--extra-candidates ${extraFile}: must hold a JSON array of candidates`);
+  }
+  const { candidates, clusters, coverage } = runSweep({ repoRoot, outDir: flags["--out"], consent, hotspots, storeRef: flags["--ref"] ?? null,
+    extraCandidates, extraSource: extraFile ? basename(extraFile) : undefined });
   const count = (s) => coverage.rows.filter((r) => r.status === s).length;
   process.stdout.write(JSON.stringify({ out: resolve(flags["--out"]), candidates: candidates.length, clusters: clusters.length,
     ran: count("ran"), partial: count("partial"), failed: count("failed"), unavailable: count("unavailable"), needsConsent: count("needs-consent"),

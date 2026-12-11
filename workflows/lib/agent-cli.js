@@ -13,12 +13,10 @@
 
 "use strict";
 
-const { spawn, spawnSync } = require("node:child_process");
-const { statSync } = require("node:fs");
-const path = require("node:path");
+const { spawn } = require("node:child_process");
+const { spawnSpec, promptArgs, quoteCmdShimArg, isWindows, treeTarget, killChildTree } = require("./platform.js");
 
 const AGENT_TIMEOUT_MS = 15 * 60 * 1000;
-const WINDOWS = process.platform === "win32";
 
 // Tagged stderr logging. Each engine makes its own pair so its lines stay
 // attributable: makeLogger("review-panel"), makeLogger("mechanical-sweep").
@@ -53,46 +51,48 @@ function hookSignals() {
   }
 }
 
-// Kill the child's whole process group (audit H5: a grandchild that inherited the stdio pipes —
-// `sh -c "sleep 4; echo done"`, a backgrounded server in a verify command — survived a kill of the
-// direct child).
-//
-// `-pid` names a process group, not this child, and once the leader has been reaped that number is
-// only still this run's while the group still has a member: POSIX will not recycle a pid that is an
-// existing group's pgid, but the moment the group empties the kernel may hand the pid to a stranger
-// who leads a group of their own. Asking the kernel does not separate the two — `kill(-pid, 0)`
-// answers "some group has this pgid", which the stranger answers as well as we do — so the evidence
-// has to come from the caller: call this only while the child is unreaped (timeout, overflow, the
-// signal sweep), or while something is still demonstrably holding the group open (see settle()).
-// The fallback to the direct child covers ESRCH in the window before the child has finished
-// becoming its own group leader; after the reap its pid is no safer a target than its pgid, so the
-// fallback stays on the unreaped side of the same rule.
+// How to end each child's whole tree, recorded at spawn: finding an sh's MSYS group needs the child
+// alive, and killGroup is called from places (a timeout, a signal) that no longer know how it was started.
+const targets = new WeakMap();
+
+// End the child's whole process tree. The evidence rule for when that may be signalled lives with
+// killChildTree: call this only while the child is unreaped, or while something still holds its pipes.
 function killGroup(child) {
-  if (WINDOWS) {
-    if (child.exitCode === null && child.signalCode === null) killTree(child);
-    return;
-  }
-  try {
-    process.kill(-child.pid, "SIGKILL");
-  } catch {
-    if (child.exitCode === null && child.signalCode === null) {
-      try { child.kill("SIGKILL"); } catch { /* already exited */ }
-    }
-  }
+  killChildTree(child, targets.get(child));
 }
 
-// Spawn a child as the leader of its own process group, buffer its output, SIGKILL the group after
-// timeoutMs. Settles on the child's `exit`, draining for DRAIN_GRACE_MS, not on `close`. Settling
+// Spawn a child as the leader of its own process group (where there are none, attached with a hidden
+// console: see spawnStreaming), buffer its output, SIGKILL its whole tree after timeoutMs. `viaMsysSh`
+// says `cmd` is the layer's shCommand file, so the tree to kill is the shell's MSYS group. Settles on the child's `exit`, draining for DRAIN_GRACE_MS, not on `close`. Settling
 // ends the call by contract, so it destroys the stdio pipes on every path and, where a survivor is
 // still holding them, sweeps the group first: a grandchild that inherited those pipes would
 // otherwise hold the parent's event loop open long after the promise resolved (the engine writes
-// its report and then hangs). Never rejects:
+// its report and then hangs). `input`, when given, is written to the child's stdin, which is then ended.
+// Never rejects:
 // transport failures come back on the resolved value as { spawnError } or { timedOut } so callers
 // branch on them instead of catching.
-function run(cmd, args, { cwd, env, timeoutMs, maxBufferBytes = 10 * 1024 * 1024 } = {}) {
+function run(cmd, args, { cwd, env, timeoutMs, maxBufferBytes = 10 * 1024 * 1024, viaMsysSh = false, input } = {}) {
   return new Promise((resolve) => {
     hookSignals();
-    const child = spawn(cmd, args, { cwd, env, stdio: ["pipe", "pipe", "pipe"], detached: true });
+    let spec;
+    try {
+      spec = spawnSpec(cmd, args, { env: env ?? process.env });
+    } catch (err) {
+      // The test-runner guard refuses a real CLI by throwing; run() never rejects, so it is reported the way a binary that cannot start is.
+      resolve({ code: null, stdout: "", stderr: String(err), timedOut: false, spawnError: err });
+      return;
+    }
+    const child = spawn(spec.file, spec.args, { cwd, env, stdio: ["pipe", "pipe", "pipe"], detached: !isWindows(), windowsHide: true, ...spec.options });
+    if (child.pid) {
+      try {
+        targets.set(child, treeTarget(child, { viaMsysSh }));
+      } catch (err) {
+        child.kill("SIGKILL");
+        for (const stream of [child.stdout, child.stderr, child.stdin]) stream?.destroy();
+        resolve({ code: null, stdout: "", stderr: String(err), timedOut: false, spawnError: err });
+        return;
+      }
+    }
     live.add(child);
     let stdout = "";
     let stderr = "";
@@ -146,7 +146,10 @@ function run(cmd, args, { cwd, env, timeoutMs, maxBufferBytes = 10 * 1024 * 1024
       drainTimer = setTimeout(() => settle(result(code)), DRAIN_GRACE_MS);
       child.once("close", () => { closed = true; settle(result(code)); });
     });
-    child.stdin.end();
+    // A child that exits without reading its stdin fails this write with EPIPE; its exit code and output
+    // still decide the result, so the error is not one.
+    child.stdin.on("error", () => {});
+    child.stdin.end(input);
   });
 }
 
@@ -167,68 +170,6 @@ function lineReader(stream, onLine) {
   };
 }
 
-// cmd.exe's metacharacters. ^ escapes one outside quotes, and a ^-escaped quote does not open one, so
-// escaping every one of them leaves cmd nothing to interpret.
-const CMD_META = /([()\][%!^"`<>&|;, *?])/g;
-
-// A copied env object is no longer case-insensitive the way process.env is on Windows.
-const envValue = (env, name) => env[Object.keys(env).find((key) => key.toUpperCase() === name) ?? name];
-const systemRoot = (env) => envValue(env, "SYSTEMROOT") || "C:\\Windows";
-
-const isFile = (p) => {
-  try {
-    return statSync(p).isFile();
-  } catch {
-    return false;
-  }
-};
-
-// The file cmd.exe would run for `cmd`: a name with a directory is looked up beside it, a bare name
-// along PATH, each with every PATHEXT extension when it has none. The current directory is never
-// searched, so a checkout cannot plant its own `claude.cmd`.
-function resolveWindowsCommand(cmd, env) {
-  const exts = (envValue(env, "PATHEXT") || ".COM;.EXE;.BAT;.CMD").split(";").filter(Boolean);
-  const named = (base) => (path.win32.extname(base) ? [base] : exts.map((ext) => base + ext));
-  const dirs = /[\\/]/.test(cmd) ? [""] : (envValue(env, "PATH") || "").split(";").filter(Boolean);
-  for (const dir of dirs) for (const candidate of named(dir ? path.win32.join(dir, cmd) : cmd)) if (isFile(candidate)) return candidate;
-  return null;
-}
-
-// C-runtime quoting — backslashes doubled before a quote and at the end — then every metacharacter
-// escaped twice: cmd /c strips one level, and the shim's `%*` is parsed again (npm's claude.cmd ends in
-// `"…\claude.exe" %*`).
-function quoteCmdShimArg(arg) {
-  const quoted = `"${String(arg).replace(/(\\*)"/g, '$1$1\\"').replace(/(\\*)$/, "$1$1")}"`;
-  return quoted.replace(CMD_META, "^$1").replace(CMD_META, "^$1");
-}
-
-// How to start `cmd`: as given off Windows. On Windows a .exe or .com runs by its resolved path, and a
-// .cmd or .bat — which Node refuses to spawn without a shell (EINVAL) — through cmd.exe.
-function spawnSpec(cmd, args, env = process.env) {
-  if (!WINDOWS) return { file: cmd, args, options: {} };
-  const resolved = resolveWindowsCommand(cmd, env);
-  if (!resolved) return { file: cmd, args, options: {} };
-  if (!/\.(cmd|bat)$/i.test(resolved)) return { file: resolved, args, options: {} };
-  const line = [resolved.replace(CMD_META, "^$1"), ...args.map(quoteCmdShimArg)].join(" ");
-  return {
-    file: path.win32.join(systemRoot(env), "System32", "cmd.exe"),
-    args: ["/d", "/s", "/c", `"${line}"`],
-    options: { windowsVerbatimArguments: true },
-  };
-}
-
-// Windows has no process groups: taskkill /T follows parent pids down from the child. Only while the
-// child is unreaped, the same evidence rule as the POSIX branch, since afterwards its pid may be a
-// stranger's. A grandchild whose own parent already exited is missed (docs/known-issues.md).
-function killTree(child, env = process.env) {
-  if (!child.pid) return;
-  const r = spawnSync(path.win32.join(systemRoot(env), "System32", "taskkill.exe"), ["/PID", String(child.pid), "/T", "/F"],
-    { windowsHide: true, stdio: "ignore", timeout: 10_000 });
-  if (r.error) {
-    try { child.kill(); } catch { /* already exited */ }
-  }
-}
-
 // Spawn a long-running child — the unattended driver's `claude -p` session — as the leader of its
 // own process group and stream its output line by line. On Windows, which has no process groups, it
 // is spawned attached instead: a detached child gets no console, so every console program it starts
@@ -240,8 +181,9 @@ function killTree(child, env = process.env) {
 // sweep of a group a survivor still holds — and resolves { code, signal }; both are null only when the
 // binary never started, because a process that ran always exits with one or the other.
 function spawnStreaming(cmd, args, { cwd, env, onStdoutLine, onStderrLine } = {}) {
-  const spec = spawnSpec(cmd, args, env ?? process.env);
-  const child = spawn(spec.file, spec.args, { cwd, env, stdio: ["ignore", "pipe", "pipe"], detached: !WINDOWS, windowsHide: true, ...spec.options });
+  const spec = spawnSpec(cmd, args, { env: env ?? process.env });
+  const child = spawn(spec.file, spec.args, { cwd, env, stdio: ["ignore", "pipe", "pipe"], detached: !isWindows(), windowsHide: true, ...spec.options });
+  if (child.pid) targets.set(child, treeTarget(child, { viaMsysSh: false }));
   const flushes = [lineReader(child.stdout, onStdoutLine), lineReader(child.stderr, onStderrLine)];
   const done = new Promise((resolve) => {
     let settled = false;
@@ -284,7 +226,10 @@ function spawnStreaming(cmd, args, { cwd, env, onStdoutLine, onStderrLine } = {}
 // form ("--tools", value) it greedily consumes following positionals, so if
 // its value is the last thing before the prompt, the prompt is swallowed
 // into the tools list and the call fails. The equals-form pins exactly one
-// value to the flag — never change this back to the two-element form.
+// value to the flag — never change this back to the two-element form. On Windows a .cmd shim gets the
+// prompt on stdin instead (#562: cmd.exe ends a command line at the first newline and caps it at 8191
+// characters), but the equals form stays, since every other `claude` still takes the prompt as the final
+// positional.
 const isPlainObject = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 
 async function claudeStructured({ prompt, tools, schema, model, cwd, permissionMode, attempts = 1, errors }) {
@@ -297,12 +242,13 @@ async function claudeStructured({ prompt, tools, schema, model, cwd, permissionM
   ];
   if (permissionMode) argv.push("--permission-mode", permissionMode);
   if (model) argv.push("--model", model);
-  argv.push(prompt);
+  // Marks the child as devcycle's own `claude -p`, where the hooks module (hooks/devcycle-mod.mjs)
+  // stays inert; codex and /bin/sh children go through run() without it.
+  const env = { ...process.env, DEVCYCLE_NESTED_RUN: "1" };
+  const { args, input } = promptArgs("claude", argv, prompt, { env });
 
   for (let attempt = 1; attempt <= attempts; attempt++) {
-    // Marks the child as devcycle's own `claude -p`, where the hooks module (hooks/devcycle-mod.mjs)
-    // stays inert; codex and /bin/sh children go through run() without it.
-    const res = await run("claude", argv, { cwd, env: { ...process.env, DEVCYCLE_NESTED_RUN: "1" } });
+    const res = await run("claude", args, { cwd, env, input });
     if (res.spawnError) return { ok: false, error: `claude CLI not runnable: ${res.stderr}` };
     if (res.timedOut) {
       if (attempt === attempts) return { ok: false, error: `${errors.agent} timed out` };

@@ -1,8 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { writeFileSync, chmodSync, existsSync, mkdirSync, readdirSync } from "node:fs";
-import { join, dirname } from "node:path";
+import { writeFileSync, existsSync, mkdirSync, readdirSync } from "node:fs";
+import { delimiter, join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import {
@@ -15,13 +15,10 @@ const SCRIPT = fileURLToPath(new URL("../../scripts/pr-review-post.mjs", import.
 
 // Spawn the real CLI dispatch path with a fake `gh` on PATH so no network is touched — by default
 // the fake exits 0 and prints `[]` (a valid empty listReplies payload); a test that needs other gh
-// output passes its own shell body. This exercises the argument gate exactly as an operator would,
+// output passes its own Node program body. This exercises the argument gate exactly as an operator would,
 // which is the surface the unit tests calling runReply directly miss.
-function runCli(args, ghScript = "echo '[]'") {
-  const ghDir = makeTempDir("fakegh-");
-  const ghPath = join(ghDir, "gh");
-  writeFileSync(ghPath, `#!/bin/sh\n${ghScript}\nexit 0\n`);
-  chmodSync(ghPath, 0o755);
+function runCli(args, ghScript = `process.stdout.write("[]\\n");`) {
+  const ghDir = makeFakeBin("gh", ghScript);
   const bodyFile = join(makeTempDir("prbody-"), "body.md");
   writeFileSync(bodyFile, "Fixed in abc123: intake now carries thread_id.");
   const commentsFile = join(makeTempDir("prcomments-"), "comments.json");
@@ -32,7 +29,7 @@ function runCli(args, ghScript = "echo '[]'") {
     return a;
   })], {
     encoding: "utf8",
-    env: { ...process.env, PATH: `${ghDir}:${process.env.PATH}` },
+    env: { ...process.env, PATH: `${ghDir}${delimiter}${process.env.PATH}` },
   });
 }
 
@@ -152,7 +149,7 @@ test("CLI reply reports a skipped identical reply in words, not as a hash", () =
   const stored = JSON.stringify([
     { in_reply_to_id: 5, body: withFooter("Fixed in abc123: intake now carries thread_id.", "octocat") },
   ]);
-  const ghScript = `if [ "$2" = user ]; then echo octocat; else cat <<'JSON'\n${stored}\nJSON\nfi`;
+  const ghScript = `if (process.argv[3] === "user") process.stdout.write("octocat\\n");\nelse process.stdout.write(${JSON.stringify(`${stored}\n`)});`;
   const res = runCli([
     "reply", "--repo", "o/n", "--pr", "7", "--comment-id", "5", "--body-file", "@body",
   ], ghScript);
@@ -811,7 +808,7 @@ function runParkCli(extraArgs, { failPost = false, truncateRestore = false } = {
     "--commit-id", "abc", "--event", "COMMENT", "--body-file", bodyFile, "--comments-file", commentsFile,
     ...extraArgs], {
     cwd, encoding: "utf8",
-    env: { ...process.env, PATH: `${ghDir}:${process.env.PATH}`, ...(failPost ? { FAKE_GH_FAIL_POST: "1" } : {}),
+    env: { ...process.env, PATH: `${ghDir}${delimiter}${process.env.PATH}`, ...(failPost ? { FAKE_GH_FAIL_POST: "1" } : {}),
       ...(truncateRestore ? { FAKE_GH_TRUNCATE_RESTORE: "1" } : {}) },
   });
   return { res, cwd };

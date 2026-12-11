@@ -7,6 +7,7 @@ import { spawnSync } from "node:child_process";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import platform from "../../workflows/lib/platform.js";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { processStartTime } from "../../scripts/file-lock.mjs";
 import { gitToplevel, repoSlug } from "../../scripts/run-record.mjs";
@@ -407,7 +408,7 @@ test("a red gate on a clean tree is the task's own: gate-fail, no commit, culpri
 });
 
 // A gate that fails its first run and passes every later one: the marker lives outside the proof worktree.
-const redOnce = (fx) => `f=${join(fx.home, "ran-once")}; [ -e "$f" ] && exit 0; touch "$f"; exit 1`;
+const redOnce = (fx) => `f=${platform.toPosixPath(join(fx.home, "ran-once"))}; [ -e "$f" ] && exit 0; touch "$f"; exit 1`;
 const gateLines = (fx) => ledgerLines(fx).filter((l) => l.includes(" event=gate "));
 
 test("a gate red once and green on its rerun commits, with the retry on the ledger and both runs in the capture", () => {

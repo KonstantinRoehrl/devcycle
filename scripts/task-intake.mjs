@@ -7,9 +7,10 @@
 // task-dispatch resolves the reviewer's model from the task's diff, so the coordinator never reads it.
 // Contract: references/ledger.md § Task scripts; resume rows and retry caps: references/resume.md.
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
-import { join, relative, resolve } from "node:path";
+import { join, resolve } from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import platform from "../workflows/lib/platform.js";
 import { atomicWrite } from "./atomic-write.mjs";
 import { authoredClaimsLeg } from "./authored-claims-check.mjs";
 import { gitToplevel } from "./git-identity.mjs";
@@ -80,7 +81,7 @@ const evidenceFile = (report, key) => field(report, key)?.split(/\s+/)[0].replac
 
 // The reviewer's instruction to write its verdict, and to confirm the file exists before it returns.
 const verdictParagraph = (code, findingsAbs) =>
-  `Write your verdict block to ${code(findingsAbs)} in the shape \`"${join(PLUGIN_ROOT, "references/evidence.md")}"\` ` +
+  `Write your verdict block to ${code(findingsAbs)} in the shape \`"${platform.toPosixPath(join(PLUGIN_ROOT, "references/evidence.md"))}"\` ` +
   "§ Reviewer verdicts defines. The file is required: an unwritten one, or one with no verdict line that shape admits, " +
   `costs this round a re-dispatch. Run \`ls -la ${findingsAbs}\` before you return, and return only the task-reviewer envelope.`;
 
@@ -96,7 +97,8 @@ function reviewerBrief({ root, ledger, task, round, reportRel, report, findingsP
   const rejected = round > 1 ? latestKeyed(ledger, task, "review-verdict", { round: round - 1 }) : null;
   const evidence = ["Before", "After"].map((key) => evidenceFile(report, key)).filter(Boolean);
   const code = (path) => `\`${path}\``;
-  const findingsAbs = join(root, findingsPath);
+  // The reviewer runs `ls -la` on it in a POSIX shell, where a backslash is an escape.
+  const findingsAbs = platform.toPosixPath(join(root, findingsPath));
   return [
     `# Task-reviewer brief — Task ${task}, round ${round}`,
     "",
@@ -158,7 +160,7 @@ export function intake(argv, cwd = process.cwd()) {
   const dispatched = latestKeyed(ledger, task, "dispatched");
   if (!dispatched) throw new Error(`no dispatched line for task ${task} in ${ledger} — dispatch through task-dispatch.mjs first`);
   const { round, retry } = dispatched;
-  const reportRel = relative(root, resolve(cwd, flags["--report"]));
+  const reportRel = platform.repoPath(root, resolve(cwd, flags["--report"]));
   const reportAbs = join(root, reportRel);
   const text = existsSync(reportAbs) ? readFileSync(reportAbs, "utf8") : "";
 

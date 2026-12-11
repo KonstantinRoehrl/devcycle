@@ -10,8 +10,9 @@ import {
   LIMIT_RESUME_PROMPT, LIMIT_WAITS, MAX_LIMIT_WAIT_MS, countCheckpoints,
 } from "../../scripts/plan-bench-pass.mjs";
 import { DEFAULT_ANSWERS } from "../../scripts/plan-bench.mjs";
+import { fileURLToPath } from "node:url";
 
-const SCRIPT = new URL("../../scripts/plan-bench.mjs", import.meta.url).pathname;
+const SCRIPT = fileURLToPath(new URL("../../scripts/plan-bench.mjs", import.meta.url));
 const state = (rows) => `# devcycle state\n${Object.entries(rows).map(([k, v]) => `- ${k}: ${v}`).join("\n")}\n`;
 const leg = (text, isError = false) => ({ isError, text });
 const result = (over) => JSON.stringify({ type: "result", session_id: "s1", total_cost_usd: 0.5, result: "ok", is_error: false, permission_denials: [], ...over });
@@ -247,7 +248,8 @@ test("cutClone checks out a clone on the bench base branch at baseSha, with the 
   assert.equal(specRel, "docs/superpowers/specs/s-design.md");
   assert.equal(sh("git", ["rev-parse", "--abbrev-ref", "HEAD"], { cwd: dir }).trim(), BENCH_BASE_BRANCH);
   assert.equal(sh("git", ["rev-parse", "HEAD"], { cwd: dir }).trim(), base);
-  assert.equal(readFileSync(join(dir, "a.txt"), "utf8"), "one\n");
+  // A Windows checkout may rewrite line endings (core.autocrlf), so compare the content, not the bytes.
+  assert.equal(readFileSync(join(dir, "a.txt"), "utf8").replaceAll("\r\n", "\n"), "one\n");
   assert.equal(readFileSync(join(dir, specRel), "utf8"), "# spec\n");
   assert.equal(sh("git", ["remote"], { cwd: dir }).trim(), "", "the clone keeps no remote to push to");
   sh("git", ["switch", "-qc", "feat/x"], { cwd: dir });

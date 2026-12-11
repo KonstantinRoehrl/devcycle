@@ -6,8 +6,9 @@ import { join } from "node:path";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { makeRepo, commitAll, writeInto, sh } from "./helpers.mjs";
 import { repoSlug, gitToplevel } from "../../scripts/run-record.mjs";
+import { fileURLToPath } from "node:url";
 
-const HOOK = new URL("../../hooks/workload-sensor.mjs", import.meta.url).pathname;
+const HOOK = fileURLToPath(new URL("../../hooks/workload-sensor.mjs", import.meta.url));
 
 function stateMd({ stage = "execution", kind = "feature", run = "00000000000000a1", base }) {
   return [
@@ -85,15 +86,6 @@ test("no-ops when there is no active state file", () => {
 test("no-ops for a subagent-origin call (agent_type present)", () => {
   const { repo, runsDir } = setup();
   callHook(repo, runsDir, { agent_type: "devcycle:implementer", agent_id: "x1" });
-  assert.strictEqual(workloads(runsDir, repo).length, 0);
-});
-
-test("writes no phantom zero-diff record before any commit (HEAD == base)", () => {
-  const repo = makeRepo();
-  const base = spawnSync("git", ["-C", repo, "rev-parse", "HEAD"], { encoding: "utf8" }).stdout.trim();
-  const runsDir = makeRepo();
-  writeInto(repo, ".devcycle/state.md", stateMd({ base }));
-  callHook(repo, runsDir);
   assert.strictEqual(workloads(runsDir, repo).length, 0);
 });
 

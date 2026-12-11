@@ -57,7 +57,7 @@ test("--confirm copies the run-scoped files and ignored artifacts, rewrites root
     assert.equal(r.status, 0, r.stderr);
     assert.deepEqual([r.out.ok, r.out.dryRun, r.out.from, r.out.to], [true, false, c.repo, c.wt]);
     const moved = readFileSync(join(c.wt, ".devcycle/state.md"), "utf8");
-    assert.match(moved, new RegExp(`^- root: ${c.wt}$`, "m"));
+    assert.ok(moved.split("\n").includes(`- root: ${c.wt}`), moved);
     assert.match(moved, /^- branch: feat\/b \(cut from main at 0000000\)$/m);
     for (const rel of [".devcycle/ledger.md", `.devcycle/stage-log/${RUN}.jsonl`, ".devcycle/briefs/1.md", "docs/superpowers/specs/s.md"])
       assert.equal(readFileSync(join(c.wt, rel), "utf8"), readFileSync(join(c.repo, rel), "utf8"), rel);
@@ -147,8 +147,11 @@ test("a symlink to a directory is a valid target ancestor", () => {
 });
 
 // A read-only directory passes the preview and then makes the briefs write throw after the others succeeded.
-const writable = process.platform !== "win32" && process.getuid?.() !== 0;
-test("a copy that fails midway leaves no state file and none of its files, and a retry succeeds", { skip: !writable }, () => {
+test("a copy that fails midway leaves no state file and none of its files, and a retry succeeds", {
+  skip: process.platform === "win32"
+    ? "POSIX only: a read-only directory mode does not stop writes on Windows"
+    : process.getuid?.() === 0 && "runs as root, where a read-only mode does not stop writes",
+}, () => {
   const c = twoCheckouts();
   try {
     const briefs = join(c.wt, ".devcycle/briefs");

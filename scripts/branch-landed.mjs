@@ -2,9 +2,10 @@
 // state file or ledger records, the merged-PR lookup, and the squash-aware content comparison.
 // Each caller composes the signals it needs; this module draws no verdict of its own.
 import { execFileSync, spawnSync } from "node:child_process";
+import platform from "../workflows/lib/platform.js";
 
 // Short, because an offline or unauthenticated gh must not hold a session resume up.
-export const GH_TIMEOUT_MS = 5000;
+const GH_TIMEOUT_MS = 5000;
 
 // `(cut from <base> at <sha>)`, with backticks optional: a state file's `branch:` line writes it bare,
 // a ledger's `Branch:` header wraps the names in backticks.
@@ -17,8 +18,8 @@ export function parseCut(text) {
 
 // null when gh cannot answer (missing, unauthenticated, offline), so the caller falls back to history.
 export function mergedPrAt(root, head, { timeout = GH_TIMEOUT_MS, env = process.env } = {}) {
-  const r = spawnSync("gh", ["pr", "list", "--state", "merged", "--head", head, "--json", "number,headRefOid", "--limit", "1"],
-    { cwd: root, encoding: "utf8", timeout, env });
+  const spec = platform.spawnSpec("gh", ["pr", "list", "--state", "merged", "--head", head, "--json", "number,headRefOid", "--limit", "1"], { env });
+  const r = spawnSync(spec.file, spec.args, { cwd: root, encoding: "utf8", timeout, env, ...spec.options, windowsHide: true });
   if (r.error || r.status !== 0) return null;
   try {
     const prs = JSON.parse(r.stdout);

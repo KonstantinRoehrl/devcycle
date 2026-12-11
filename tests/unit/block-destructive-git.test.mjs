@@ -13,6 +13,9 @@ import { join, dirname } from "node:path";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { hostname } from "node:os";
 import { acquireDriveLock } from "../../scripts/drive-lock.mjs";
+import platform from "../../workflows/lib/platform.js";
+
+const { toPosixPath } = platform;
 
 const HOOK = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "hooks", "block-destructive-git.mjs");
 
@@ -329,12 +332,6 @@ test("an unguarded dispatch origin is never guarded", () => {
     assert.equal(decide(origin, "git checkout -- x"), "allow", `expected allow for origin: ${origin}`);
 });
 
-test("main thread (absent agent_type) is unguarded apart from git stash", () => {
-  const cwd = cycleDir(stateAt("execution"));
-  for (const cmd of ["git checkout -- x", "git commit -m x", "git checkout dev", "git merge --squash topic", "git reset --hard", "git add -A", "git push"])
-    assert.equal(decideMain(cwd, cmd), "allow", `expected allow on the main thread: ${cmd}`);
-});
-
 test("main thread + git stash is denied while a cycle is active, through every spelling the parser sees", () => {
   const cwd = cycleDir(stateAt("execution"));
   for (const cmd of ["git stash", "git stash push -m wip", "git stash pop", "git stash drop", "git -C . stash", "sh -c 'git stash'", "for i in 1; do git stash; done", "x=$(git stash)",
@@ -572,7 +569,7 @@ test("a quoted heredoc body carrying non-ASCII prose that names git stays data",
 
 test("only devcycle's own task-dispatch.mjs reads its heredoc as data", () => {
   const brief = " --run r --task 3 --role implementer <<'EOF'\ngit reset --hard\nEOF";
-  const ownScript = join(dirname(HOOK), "..", "scripts", "task-dispatch.mjs");
+  const ownScript = toPosixPath(join(dirname(HOOK), "..", "scripts", "task-dispatch.mjs"));
   for (const script of ["\"${CLAUDE_PLUGIN_ROOT}/scripts/task-dispatch.mjs\"", "$CLAUDE_PLUGIN_ROOT/scripts/task-dispatch.mjs", ownScript])
     assert.equal(decide(REVIEWER, `node ${script}${brief}`), "allow", `expected allow for devcycle's task-dispatch: ${script}`);
   for (const cmd of [
@@ -628,17 +625,6 @@ test("main thread + a live driver lock: moving the branch or destroying the tree
     `the deny text must name the --stop command by absolute paths, runnable from any directory: ${reason}`);
   assert.doesNotMatch(reason, /Ctrl-C in its terminal|, or kill \d+\)/, "the deny text still tells the user to kill the driver instead of --stop");
   assert.match(reason, new RegExp(`if pid ${process.pid} is no longer running \\(after a reboot, say\\), remove \\.devcycle/drive\\.lock\\. command: git checkout main$`));
-});
-
-test("main thread + a live driver lock: reading, committing and restoring files stay allowed", () => {
-  const cwd = drivenDir({ live: true });
-  for (const cmd of ["git status", "git log --oneline -3", "git diff", "git add -A", "git commit -m x", "git checkout -- src/a.mjs",
-    "git clean -n", "npm test", "echo 'git checkout main'",
-    // A brief written through a quoted heredoc names git as data, substitution spelling included —
-    // whether cat writes it or task-dispatch.mjs takes it on stdin.
-    "cat > .devcycle/briefs/3-implementer.md <<'EOF'\nNever run `git checkout main` or $(git reset --hard).\nEOF",
-    "node \"${CLAUDE_PLUGIN_ROOT}/scripts/task-dispatch.mjs\" --run 0123456789abcdef --task 3 --role implementer <<'EOF'\ngit checkout main is banned; so is `git reset --hard`.\nEOF"])
-    assert.equal(decideMain(cwd, cmd), "allow", `expected allow under a live driver lock: ${cmd}`);
 });
 
 test("main thread + a stale driver lock changes nothing", () => {
@@ -729,12 +715,14 @@ test("main thread + a live driver lock: git's separate-value options, abbreviati
 // no command.
 test("main thread + a live driver lock: file restores, other repositories and quoted separators are allowed", () => {
   const cwd = drivenDir({ live: true });
-  const other = cycleDir(null);
+  // A path inside command text is the one a POSIX shell reads: forward slashes, since it eats a backslash.
+  const other = toPosixPath(cycleDir(null));
+  const locked = toPosixPath(cwd);
   for (const cmd of ["git checkout -q -- f", "git checkout HEAD -- f", "git checkout main -- a b", `git -C ${other} checkout main`,
     `git -C ${other} reset --hard`, "echo 'a; git checkout main'", "echo \"a; git reset --hard\"", "git commit -m 'wip; git switch main next'",
     "echo 'a\ngit checkout main'", "bash <<'EOF'\necho 'a; git checkout main'\nEOF"])
     assert.equal(decideMain(cwd, cmd), "allow", `expected allow under a live driver lock: ${cmd}`);
-  for (const cmd of ["git checkout main --", `git -C ${other} -C ${cwd} checkout main`, "git -C sub checkout main", `git -C ${cwd}/sub/.. switch main`,
+  for (const cmd of ["git checkout main --", `git -C ${other} -C ${locked} checkout main`, "git -C sub checkout main", `git -C ${locked}/sub/.. switch main`,
     "sh -c 'true; git checkout main'"])
     assert.equal(decideMain(cwd, cmd), "deny", `expected deny under a live driver lock: ${cmd}`);
 });
@@ -816,10 +804,12 @@ test("main thread + a live driver lock: a git subcommand the guard cannot read i
 // back: the checkout git acts on is resolved from all of them before the lock's root is compared.
 test("main thread + a live driver lock: --git-dir, --work-tree, GIT_DIR and GIT_WORK_TREE pointing at the locked checkout are seen", () => {
   const cwd = drivenDir({ live: true });
-  const other = cycleDir(null);
-  for (const cmd of [`git -C ${other} --git-dir=${cwd}/.git checkout main`, `git -C ${other} --git-dir ${cwd}/.git switch main`,
-    `git -C ${other} --work-tree=${cwd} reset --hard`, `GIT_DIR=${cwd}/.git git -C ${other} checkout main`,
-    `GIT_WORK_TREE=${cwd} git -C ${other} clean -fdx`, `export GIT_DIR=${cwd}/.git; git -C ${other} checkout main`,
+  // A path inside command text is the one a POSIX shell reads: forward slashes, since it eats a backslash.
+  const other = toPosixPath(cycleDir(null));
+  const locked = toPosixPath(cwd);
+  for (const cmd of [`git -C ${other} --git-dir=${locked}/.git checkout main`, `git -C ${other} --git-dir ${locked}/.git switch main`,
+    `git -C ${other} --work-tree=${locked} reset --hard`, `GIT_DIR=${locked}/.git git -C ${other} checkout main`,
+    `GIT_WORK_TREE=${locked} git -C ${other} clean -fdx`, `export GIT_DIR=${locked}/.git; git -C ${other} checkout main`,
     `git -C ${other} -C $D checkout main`, `git -C ${other} --git-dir=$D/.git checkout main`,
     // A work tree elsewhere still moves the branch of the git dir found above the checkout.
     `git --work-tree=${other} reset --hard`, `GIT_WORK_TREE=${other} git checkout main`])

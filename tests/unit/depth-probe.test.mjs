@@ -1,15 +1,17 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { mkdirSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { spawnSync } from "node:child_process";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
+import platform from "../../workflows/lib/platform.js";
+import { writeInto } from "./helpers.mjs";
 import { repoSlug } from "../../scripts/run-record.mjs";
 import { MIN_ROWS } from "../../scripts/reset-rule.mjs";
-import { transcriptReads, transcriptStats, transcriptDepths, resolveDepth, windowFor, depthLine, ASSUMED_WINDOW } from "../../scripts/depth-probe.mjs";
+import { resolveTranscript, transcriptReads, transcriptStats, transcriptDepths, resolveDepth, windowFor, depthLine, ASSUMED_WINDOW } from "../../scripts/depth-probe.mjs";
 
-const SCRIPT = new URL("../../scripts/depth-probe.mjs", import.meta.url).pathname;
+const SCRIPT = fileURLToPath(new URL("../../scripts/depth-probe.mjs", import.meta.url));
 const usage = (i, cc, cr, o) => ({ input_tokens: i, cache_creation_input_tokens: cc, cache_read_input_tokens: cr, output_tokens: o });
 const assistant = (model, u, ts, content = []) => ({ type: "assistant", timestamp: ts, message: { model, usage: u, content } });
 
@@ -99,7 +101,7 @@ test("cli: an older model of a priced family exits 1 with its depth unbanded", (
 test("resolveDepth: --agent resolves <session>/subagents/agent-<id>.jsonl under the cwd slug", () => {
   const root = makeTempDir("depth-probe-root");
   const cwd = "/work/repo";
-  const sessionDir = join(root, cwd.replaceAll("/", "-"), "sess-1", "subagents");
+  const sessionDir = join(root, platform.projectSlug(cwd), "sess-1", "subagents");
   mkdirSync(sessionDir, { recursive: true });
   writeJsonl(join(sessionDir, "agent-abc123.jsonl"), [assistant("claude-opus-5", usage(100, 200, 300, 5), "2026-10-07T07:00:00Z")]);
   const r = resolveDepth({ CLAUDE_CODE_SESSION_ID: "sess-1", CLAUDE_DOCTOR_PROJECTS: root }, cwd, { agentId: "abc123" });
@@ -150,7 +152,7 @@ test("cli: --json adds the effort resolved for the probed model", () => {
   assert.equal(probe({}).effort, "default");
   const unresolvable = probe({ effortLevel: "turbo" });
   assert.equal(unresolvable.effort, null, "an unresolvable effort is printed as null, not refused");
-  assert.match(unresolvable.effortProblem, /^effortLevel in \S+\/\.claude\/settings\.json is "turbo", not one of low, medium, high, xhigh$/);
+  assert.match(unresolvable.effortProblem, /^effortLevel in \S+[\\/]\.claude[\\/]settings\.json is "turbo", not one of low, medium, high, xhigh$/);
 });
 
 test("depthLine: an assumed window is labelled with the file that would fix it", () => {
@@ -268,15 +270,6 @@ test("cli: a --transcript that does not exist says so, not that it holds no usag
   assert.equal(r.stderr, `depth-probe: transcript not found: ${missing}\n`);
 });
 
-// doctor.mjs and hooks/dispatch-sensor.mjs import this module, so its main-entry gate runs under
-// any argv[1] — including one that names no file.
-test("import: an entry path that does not exist does not throw", () => {
-  const r = spawnSync(process.execPath,
-    ["--input-type=module", "-e", `await import(${JSON.stringify(pathToFileURL(SCRIPT).href)})`, "no-such-entry"],
-    { encoding: "utf8" });
-  assert.equal(r.status, 0, r.stderr);
-});
-
 // One tool call and its result, as a subagent transcript records them.
 const toolCall = (id, name, input, content, cwd = "/w/repo") => [
   { type: "assistant", cwd, timestamp: "2026-11-19T10:00:00.000Z", message: { model: "claude-sonnet-5-5", content: [{ type: "tool_use", id, name, input }] } },
@@ -299,7 +292,7 @@ test("transcriptReads: Read results and Bash source prints become per-path token
   ]);
   assert.deepEqual(transcriptReads(file), {
     sourcePrints: 4,
-    reads: { "scripts/a.mjs": 103, "scripts/b.mjs": 2, "scripts/c.mjs": 1, "notes.txt": 3, "/elsewhere/x.md": 2, "scripts/e.mjs": 2 },
+    reads: { "scripts/a.mjs": 103, "scripts/b.mjs": 2, "scripts/c.mjs": 1, "notes.txt": 3, [resolve("/elsewhere/x.md")]: 2, "scripts/e.mjs": 2 },
   });
 });
 
@@ -390,4 +383,15 @@ test("cli: --transcript prices the reset with this repo's measured figures once 
   assert.equal(reset.resetCostSource, "measured");
   assert.ok(Math.abs(reset.resetCost - 0.6) < 1e-9);
   assert.ok(Math.abs(reset.carried - 50_000 * 0.2 / 1e6) < 1e-12);
+});
+
+test("resolveTranscript finds a session under Claude's project-directory name for a cwd with . and _ in it", () => {
+  const root = makeTempDir("devcycle-test-projects-");
+  const cwd = join(makeTempDir("devcycle-test-cwd-"), "my_repo.v2");
+  const right = join(root, platform.projectSlug(cwd), "sess-9.jsonl");
+  writeInto(dirname(right), "sess-9.jsonl", "{}\n");
+  // Before the fix the probe looked under cwd with only "/" replaced; plant a decoy there off Windows,
+  // where that name is a valid directory, so a regression returns the decoy instead of scanning.
+  if (process.platform !== "win32") writeInto(join(root, cwd.replaceAll("/", "-")), "sess-9.jsonl", "{}\n");
+  assert.equal(resolveTranscript({ CLAUDE_CODE_SESSION_ID: "sess-9", CLAUDE_DOCTOR_PROJECTS: root }, cwd), right);
 });

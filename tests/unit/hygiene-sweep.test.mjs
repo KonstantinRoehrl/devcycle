@@ -5,6 +5,8 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
+import platform from "../../workflows/lib/platform.js";
+import { gitInit } from "./helpers.mjs";
 import { loadRegistry } from "../../scripts/hygiene-registry.mjs";
 import { SCANNERS } from "../../scripts/hygiene-scanners.mjs";
 import { CHURN_WINDOW, churnByFile, clusterCandidates, detectStacks, finalizeSweep, resolveCommand, runSweep, selectTools } from "../../scripts/hygiene-sweep.mjs";
@@ -99,7 +101,7 @@ test("a raw tool's lines become noisy candidates for tracked files, and its vers
   const v = candidates.filter((c) => c.source === "vulture");
   assert.equal(v.length, 1);
   assert.deepEqual({ file: v[0].file, line: v[0].line, kind: v[0].kind, noisy: v[0].noisy, id: v[0].id },
-    { file: "app.py", line: 1, kind: "dead-code", noisy: true, id: "vulture:app.py:1:" });
+    { file: "app.py", line: 1, kind: "dead-code", noisy: true, id: "vulture:app.py:1::dead-code" });
   assert.deepEqual({ status: row(coverage, "vulture").status, method: row(coverage, "vulture").method, version: row(coverage, "vulture").version },
     { status: "ran", method: "tool-raw", version: "vulture 2.16" });
   assert.deepEqual(calls.at(-1), ["vulture", ".", "--min-confidence", "60", "--sort-by-size"]);
@@ -132,7 +134,8 @@ test("every tool that cannot run is a named row, and an unconsented executing to
     consent: { executing: true, coverage: false } });
   const cargo = spawned.find((s) => s.argv[0] === "cargo" && !s.argv.includes("--version"));
   assert.deepEqual(cargo.argv, ["cargo", "check", "--locked", "--all-targets", "--message-format=short"]);
-  assert.equal(cargo.env.CARGO_TARGET_DIR, join(outDir, "tools", "cargo-check", "target"));
+  // The registry writes {scratch}/target with a forward slash; either separator names the same directory.
+  assert.equal(platform.toPosixPath(cargo.env.CARGO_TARGET_DIR), platform.toPosixPath(join(outDir, "tools", "cargo-check", "target")));
 });
 
 test("coverage names the stacks with no tool, the kinds left open, and missing dependencies", () => {
@@ -179,7 +182,7 @@ test("the CLI sweeps a git repo, reads the staleTodoDays override, and refuses a
   const repo = repoWith({ "a.js": "// TODO: old\n" });
   const gitEnv = { ...process.env, GIT_AUTHOR_DATE: "2020-01-01T00:00:00Z", GIT_COMMITTER_DATE: "2020-01-01T00:00:00Z" };
   const g = (...a) => execFileSync("git", ["-C", repo, "-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", ...a], { env: gitEnv });
-  g("init", "-q"); g("add", "."); g("commit", "-q", "-m", "init");
+  gitInit(repo); g("add", "."); g("commit", "-q", "-m", "init");
   const out = join(makeTempDir("hyg-out-"), "s");
   const summary = JSON.parse(execFileSync("node", [SCRIPT, "run", "--out", out, "--repo", repo], { encoding: "utf8" }));
   assert.equal(summary.candidates, 1);
@@ -198,7 +201,7 @@ const gitRepo = (files) => {
   const repo = repoWith(files);
   const g = (...a) => execFileSync("git", ["-C", repo, "-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", ...a],
     { env: { ...process.env, GIT_AUTHOR_DATE: "2020-01-01T00:00:00Z", GIT_COMMITTER_DATE: "2020-01-01T00:00:00Z" } });
-  g("init", "-q"); g("add", "."); g("commit", "-q", "-m", "init");
+  gitInit(repo); g("add", "."); g("commit", "-q", "-m", "init");
   return repo;
 };
 const sweepOnly = (repo, over = {}) => runSweep({ repoRoot: repo, outDir: join(makeTempDir("hyg-out-"), "s"), registry: { ...registry(), tools: [] },
@@ -440,7 +443,7 @@ test("churnByFile counts commits and lines changed per file inside the one windo
   assert.deepEqual(CHURN_WINDOW, ["--since=6 months ago", "-n", "500"]);
   const repo = repoWith({ "a.js": "one\ntwo\nthree\n", "b.png": "\u0000\u0001" });
   const g = (...a) => execFileSync("git", ["-C", repo, "-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", ...a]);
-  g("init", "-q"); g("add", "."); g("commit", "-q", "-m", "init");
+  gitInit(repo); g("add", "."); g("commit", "-q", "-m", "init");
   writeFileSync(join(repo, "a.js"), "one\n2\nthree\n");
   g("commit", "-q", "-am", "edit");
   const { churn, lines, commits, error } = churnByFile(repo);
@@ -462,4 +465,15 @@ test("sweepConfig reads a hotCommits override beside staleTodoDays, each judged 
   assert.deepEqual(config({ hotCommits: 7 }), { staleTodoDays: reg.config.staleTodoDays, hotCommits: 7, source: ".devcycle-hygiene.json" });
   assert.deepEqual(config({ staleTodoDays: 9, hotCommits: 0 }),
     { staleTodoDays: 9, hotCommits: 4, source: "registry (invalid .devcycle-hygiene.json ignored)" });
+});
+
+test("selectTools never runs a mutation-class tool, whatever the consent", () => {
+  const reg = structuredClone(loadRegistry());
+  const knip = reg.tools.find((t) => t.id === "knip");
+  reg.tools = [{ ...knip, id: "mut", when: undefined, modes: { mutation: { invocations: [{ id: "default", args: ["run"] }] } } }];
+  for (const consent of [{ executing: false, coverage: false }, { executing: true, coverage: true }]) {
+    const [sel] = selectTools(reg, { stacks: ["js-ts"], files: ["package.json"], consent });
+    assert.equal(sel.mode, "mutation");
+    assert.equal(sel.status, "needs-consent");
+  }
 });

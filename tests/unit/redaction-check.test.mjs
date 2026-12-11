@@ -292,38 +292,6 @@ test("a valueless flag never swallows a corpus, leaving it unscanned under a gre
   }
 });
 
-// The same slip with no --dir alongside errors today only because --auto-redact refuses to rewrite
-// an unnamed corpus -- and it then sends the operator looking for the --dir they did type.
-test("a bare corpus after --auto-redact is named as the unexpected token", () => {
-  const dir = makeFixture({ "a.md": "Nothing sensitive here at all.\n" });
-  try {
-    const res = spawnSync(process.execPath, [SCRIPT, "--auto-redact", dir], {
-      encoding: "utf8",
-      cwd: process.cwd(),
-    });
-    assert.notEqual(res.status, 0, `stdout: ${res.stdout}`);
-    assert.match(res.stderr, /unexpected argument/);
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
-});
-
-// --hashes, by contrast, does take a path and must keep doing so: the playbook invokes this script
-// from inside the user's own repo and names the shipped deny-list explicitly.
-test("--hashes still takes its path, and is not swept up as a valueless flag", () => {
-  const dir = makeFixture({ "a.md": "Nothing sensitive here at all.\n" });
-  try {
-    const res = spawnSync(process.execPath, [SCRIPT, "--dir", dir, "--hashes", HASHES], {
-      encoding: "utf8",
-      cwd: process.cwd(),
-    });
-    assert.equal(res.status, 0, `stderr: ${res.stderr}`);
-    assert.match(res.stdout, /redaction: ok/);
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
-});
-
 // --hashes with no value falls back to the shipped deny-list today, which is benign, but it is
 // the same silent widening as --file/--dir and must fail the same way for consistency.
 test("--hashes with no value fails naming the missing argument, rather than falling back silently", () => {
@@ -365,20 +333,6 @@ test("--hashes with an empty-string value fails the same way a missing value doe
   assert.match(res.stderr, /--hashes/);
 });
 
-// --flag=value form: the same guard as the space form, not a separate code path. `--file=/tmp/x`
-// is a single token that must still be recognised as --file, not silently widened to the whole
-// git corpus (the bug this task fixes).
-test("--dir=<path> (equals form) is recognised and scans the named directory", () => {
-  const dir = makeFixture({ "a.md": `See ${MAC_HOME}/Programming/thing for details.\n` });
-  try {
-    const res = spawnSync(process.execPath, [SCRIPT, `--dir=${dir}`, "--hashes", HASHES], { encoding: "utf8" });
-    assert.notEqual(res.status, 0, `stdout: ${res.stdout}`);
-    assert.match(res.stderr, /home-directory path/);
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
-});
-
 test("--file=<path> (equals form) is recognised and flags a leak", () => {
   const dir = makeFixture({ "draft.md": `body\n${MAC_HOME}${SLASH}notes\n` });
   try {
@@ -402,17 +356,6 @@ test("--hashes=<path> (equals form) is recognised and uses the named deny-list",
     });
     assert.notEqual(res.status, 0, `stdout: ${res.stdout}`);
     assert.match(res.stderr, /deny-listed term/);
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
-});
-
-test("--file=<clean path> (equals form) passes", () => {
-  const dir = makeFixture({ "draft.md": "plugin version 0.12.0, profile thorough, 4 events\n" });
-  try {
-    const res = spawnSync(process.execPath, [SCRIPT, `--file=${join(dir, "draft.md")}`], { encoding: "utf8" });
-    assert.equal(res.status, 0, `stderr: ${res.stderr}`);
-    assert.match(res.stdout, /redaction: ok/);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

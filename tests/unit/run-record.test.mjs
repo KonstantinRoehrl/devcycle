@@ -5,11 +5,12 @@ import { readFileSync, readdirSync, writeFileSync, existsSync, realpathSync, mkd
 import { join, dirname } from "node:path";
 import { createHash } from "node:crypto";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
-import { makeRepo } from "./helpers.mjs";
+import { gitInit, makeRepo } from "./helpers.mjs";
+import platform from "../../workflows/lib/platform.js";
 import { repoSlug, hashSession, recordPath, gitToplevel, diffStats, runRows } from "../../scripts/run-record.mjs";
 
-const SCRIPT = new URL("../../scripts/run-record.mjs", import.meta.url).pathname;
-const REPO_ROOT = new URL("../..", import.meta.url).pathname;
+const SCRIPT = fileURLToPath(new URL("../../scripts/run-record.mjs", import.meta.url));
+const REPO_ROOT = fileURLToPath(new URL("../..", import.meta.url));
 
 // Both fixtures below are assembled from fragments so this file — which is tracked and so
 // scanned by scripts/redaction-check.mjs — carries no literal the check matches. Same idiom as
@@ -270,7 +271,7 @@ test("new derives repoSlug from the real git toplevel, not the invoking cwd", ()
   // nested subdir's path.
   const tempRepo = realpathSync(makeTempDir("temp-repo-"));
   // Initialize git repo in temp directory
-  spawnSync("git", ["init", "-q"], { cwd: tempRepo });
+  gitInit(tempRepo);
   // Create nested subdirectory and spawn from there
   const nestedDir = join(tempRepo, "nested", "subdir");
   mkdirSync(nestedDir, { recursive: true });
@@ -285,20 +286,21 @@ test("new derives repoSlug from the real git toplevel, not the invoking cwd", ()
   process.env.DEVCYCLE_RUNS_DIR = runs;
   // Script invoked from nestedDir, but gitToplevel should resolve to tempRepo (the real toplevel)
   const written = JSON.parse(
-    readFileSync(recordPath(tempRepo, runId), "utf8").split("\n")[0]
+    readFileSync(recordPath(platform.toPosixPath(tempRepo), runId), "utf8").split("\n")[0]
   );
   // Verify the slug is derived from the real git toplevel (tempRepo), not the nested dir
   assert.notStrictEqual(written.repoSlug, repoSlug(nestedDir));
-  assert.strictEqual(written.repoSlug, repoSlug(tempRepo));
+  assert.strictEqual(written.repoSlug, repoSlug(platform.toPosixPath(tempRepo)));
 });
 
 test("gitToplevel resolves a nested subdirectory to the real git repo root", () => {
   const tempRepo = realpathSync(makeTempDir("temp-repo-"));
-  spawnSync("git", ["init", "-q"], { cwd: tempRepo });
+  gitInit(tempRepo);
   const nestedDir = join(tempRepo, "nested", "subdir");
   mkdirSync(nestedDir, { recursive: true });
 
-  assert.strictEqual(gitToplevel(nestedDir), tempRepo);
+  // Git prints forward slashes on Windows, and gitToplevel returns what git printed.
+  assert.strictEqual(gitToplevel(nestedDir), platform.toPosixPath(tempRepo));
   assert.notStrictEqual(gitToplevel(nestedDir), nestedDir);
 });
 
@@ -456,8 +458,8 @@ test("runsDirForRepo honours DEVCYCLE_RUNS_DIR and composes with recordPath", as
   const prev = process.env.DEVCYCLE_RUNS_DIR;
   try {
     process.env.DEVCYCLE_RUNS_DIR = "/custom/runs";
-    assert.equal(runsDirForRepo(top), `/custom/runs/${repoSlug(top)}`);
-    assert.equal(recordPath(top, "abc123"), `/custom/runs/${repoSlug(top)}/abc123.jsonl`);
+    assert.equal(runsDirForRepo(top), join("/custom/runs", repoSlug(top)));
+    assert.equal(recordPath(top, "abc123"), join("/custom/runs", repoSlug(top), "abc123.jsonl"));
   } finally {
     if (prev === undefined) delete process.env.DEVCYCLE_RUNS_DIR;
     else process.env.DEVCYCLE_RUNS_DIR = prev;
@@ -478,6 +480,7 @@ test("runsDirForRepo falls back to ~/.claude/devcycle/runs when the env var is u
 });
 
 import { validate, validateCulprit, subSchemaFor } from "../../scripts/run-record.mjs";
+import { fileURLToPath } from "node:url";
 
 test("validate reports every violation of a sub-schema", () => {
   const sub = {
@@ -544,7 +547,7 @@ test("the workload subcommand computes real git diff stats and writes a schema-v
   // repo under tmpdir(), not the fixture-string "/tmp/demo" paths the non-git tests use, because
   // diffStats shells out to real `git diff` against it.
   const tempRepo = realpathSync(makeTempDir("temp-repo-workload-"));
-  spawnSync("git", ["init", "-q"], { cwd: tempRepo });
+  gitInit(tempRepo);
   spawnSync("git", ["config", "user.email", "test@example.com"], { cwd: tempRepo });
   spawnSync("git", ["config", "user.name", "Test"], { cwd: tempRepo });
   writeFileSync(join(tempRepo, "base.txt"), "base\n");
@@ -659,7 +662,7 @@ test("gate-deferred-foreign-change stays a valid run-record event, so records wr
 
 test("gitToplevel canonicalizes a linked worktree to the main checkout (#104)", () => {
   const tempRepo = realpathSync(makeTempDir("temp-repo-"));
-  spawnSync("git", ["init", "-q"], { cwd: tempRepo });
+  gitInit(tempRepo);
   spawnSync("git", ["-C", tempRepo, "config", "user.email", "t@e.st"]);
   spawnSync("git", ["-C", tempRepo, "config", "user.name", "t"]);
   writeFileSync(join(tempRepo, "f"), "x");
@@ -668,8 +671,8 @@ test("gitToplevel canonicalizes a linked worktree to the main checkout (#104)", 
   const wt = realpathSync(makeTempDir("wt-")) + "/w";
   spawnSync("git", ["-C", tempRepo, "worktree", "add", "-q", "--detach", wt, "HEAD"]);
   try {
-    assert.strictEqual(gitToplevel(wt), tempRepo, "worktree did not resolve to the main root");
-    assert.strictEqual(repoSlug(gitToplevel(wt)), repoSlug(tempRepo), "slug split across worktree");
+    assert.strictEqual(gitToplevel(wt), platform.toPosixPath(tempRepo), "worktree did not resolve to the main root");
+    assert.strictEqual(repoSlug(gitToplevel(wt)), repoSlug(platform.toPosixPath(tempRepo)), "slug split across worktree");
   } finally {
     spawnSync("git", ["-C", tempRepo, "worktree", "remove", "--force", wt]);
   }
@@ -1013,7 +1016,7 @@ test("a cycle-start mint with one --knob per knob still records every knob", () 
   assert.deepEqual(row.knobs, knobs);
 });
 
-const RR = new URL("../../scripts/run-record.mjs", import.meta.url).pathname;
+const RR = fileURLToPath(new URL("../../scripts/run-record.mjs", import.meta.url));
 const rr = (args, env = {}) => spawnSync(process.execPath, [RR, ...args],
   { encoding: "utf8", env: { ...process.env, DEVCYCLE_RUNS_DIR: makeTempDir("run-record-help-"), ...env } });
 

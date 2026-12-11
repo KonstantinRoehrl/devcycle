@@ -5,8 +5,9 @@ import { join } from "node:path";
 import { spawnSync } from "node:child_process";
 import { DEFAULT_CLAIMS_PATH, checkClaims, parseClaims, parseVerified, renderClaims } from "../../scripts/spec-claims.mjs";
 import { commitAll, makeRepo, writeInto } from "./helpers.mjs";
+import { fileURLToPath } from "node:url";
 
-const SCRIPT = new URL("../../scripts/spec-claims.mjs", import.meta.url).pathname;
+const SCRIPT = fileURLToPath(new URL("../../scripts/spec-claims.mjs", import.meta.url));
 const SPEC = "docs/spec.md";
 const VERIFIED = [
   "Verified:",
@@ -205,7 +206,7 @@ test("check: a stamped claim citing a glob path is re-verified even though nothi
   }
 });
 
-test("write: a claim whose cited path sits under a regular file is dropped without crashing", () => {
+test("write: a claim whose cited path sits under a regular file is dropped without crashing", { skip: process.platform === "win32" && "POSIX only: a path under a regular file fails with ENOTDIR, which Windows reports as an absent path" }, () => {
   const repo = reviewedRepo();
   const r = writeVerified(repo, [claimOn("legs has a child", "lib/legs.mjs/x"), claimOn("probe is stable", "scripts/probe.mjs")]);
   assert.equal(r.status, 0, r.stderr);

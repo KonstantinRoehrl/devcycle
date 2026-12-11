@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import platform from "../workflows/lib/platform.js";
 import { runsObserved, isIso } from "./journal.mjs";
 import { cmpSemver, SEMVER_RE } from "./semver.mjs";
 import { readPolicy, severityPercentile, derivedSeverityThreshold } from "./reinforcement-policy.mjs";
@@ -57,12 +58,13 @@ export function defaultRunCheck(verifyVal, opts = {}) {
   const { root = process.cwd(), timeoutMs = VERIFY_TIMEOUT_MS, maxBuffer = VERIFY_MAX_BUFFER } = opts;
   const target = join(root, verifyVal);
   const isCommand = verifyVal.includes(" ") || !existsSafe(target);
-  const argv = isCommand ? ["/bin/sh", "-c", verifyVal] : runnableCheck(verifyVal, target);
-  // Present but not runnable-as-a-check (a data file, statted rather than executed): cannot
-  // verify → unmeasurable, never a stat-only "held".
-  if (!argv) return { status: "unrunnable", detail: "unrunnable: check did not execute" };
   try {
-    const r = spawnSync(argv[0], argv.slice(1), { cwd: root, timeout: timeoutMs, maxBuffer });
+    const argv = isCommand ? shellCommandArgv(verifyVal) : runnableCheck(verifyVal, target);
+    // Present but not runnable-as-a-check (a data file, statted rather than executed): cannot
+    // verify → unmeasurable, never a stat-only "held".
+    if (!argv) return { status: "unrunnable", detail: "unrunnable: check did not execute" };
+    const spec = platform.spawnSpec(argv[0], argv.slice(1));
+    const r = spawnSync(spec.file, spec.args, { cwd: root, timeout: timeoutMs, maxBuffer, ...spec.options, windowsHide: true });
     // A timeout (ETIMEDOUT), an output overflow (ENOBUFS) or a spawn failure is a broken harness,
     // not a measurement: reporting it as unmeasurable files it as a missing run instead.
     if (r.error) return { status: "errored", detail: `errored: ${r.error.code ?? r.error.message}` };
@@ -77,8 +79,14 @@ export function defaultRunCheck(verifyVal, opts = {}) {
 function runnableCheck(verifyVal, target) {
   if (/\.test\.m?js$/.test(verifyVal)) return ["node", "--test", target];
   if (/\.m?js$/.test(verifyVal)) return ["node", target];
-  if (/\.sh$/.test(verifyVal)) return ["/bin/sh", target];
+  if (/\.sh$/.test(verifyVal)) return shellCommandArgv(`sh '${platform.toPosixPath(target).replaceAll("'", "'\\''")}'`);
   return null;
+}
+// Windows has no /bin/sh: the layer finds Git for Windows' sh, or throws when there is none, which the
+// caller reports as errored and never as a held check.
+function shellCommandArgv(script) {
+  const { file, args } = platform.shCommand(script);
+  return [file, ...args];
 }
 function existsSafe(p) { try { readFileSync(p); return true; } catch { return false; } }
 

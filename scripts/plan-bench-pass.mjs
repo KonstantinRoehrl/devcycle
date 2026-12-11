@@ -252,7 +252,7 @@ export function cutClone({ repoPath, baseSha, specPath, parent }) {
   git(["-C", dir, "checkout", "--quiet", "-B", BENCH_BASE_BRANCH, baseSha]);
   // A replay must not be able to push to, or fetch from, the repo it was cut from.
   git(["-C", dir, "remote", "remove", "origin"]);
-  const specRel = isAbsolute(specPath) ? join("docs", "superpowers", "specs", basename(specPath)) : specPath;
+  const specRel = isAbsolute(specPath) ? `docs/superpowers/specs/${basename(specPath)}` : specPath;
   const source = specSource({ repoPath, specPath });
   mkdirSync(join(dir, specRel, ".."), { recursive: true });
   cpSync(source, join(dir, specRel));

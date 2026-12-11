@@ -2,6 +2,7 @@
 // each degrading to a named reason instead of throwing, so a caller reports what it could not
 // learn rather than guessing. scripts/issue-triage.mjs is its CLI. Every `gh` call is a read.
 import { spawnSync } from "node:child_process";
+import platform from "../workflows/lib/platform.js";
 import { existsSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { gitToplevel } from "./git-identity.mjs";
@@ -10,7 +11,13 @@ const TREE_DIR = ".devcycle/issue-triage/base";
 const CLOSED_LIMIT = 1000;
 const firstLine = (text) => String(text ?? "").split("\n").map((l) => l.trim()).find(Boolean);
 
-export function createTriageGit({ cwd = process.cwd(), env = process.env, run = spawnSync } = {}) {
+// The default launcher resolves the command through the layer; an injected `run` still receives it by name.
+const spawnViaLayer = (cmd, args, options) => {
+  const spec = platform.spawnSpec(cmd, args, { env: options.env });
+  return spawnSync(spec.file, spec.args, { ...options, ...spec.options, windowsHide: true });
+};
+
+export function createTriageGit({ cwd = process.cwd(), env = process.env, run = spawnViaLayer } = {}) {
   // A runner that throws is treated as one that could not start the command.
   const exec = (cmd, args, options = {}) => {
     try {

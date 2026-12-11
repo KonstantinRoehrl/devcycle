@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.41.0 — 2026-12-11
+
+- feat: Windows support outside the driver, a test-hygiene sweep and an always-on cost report
+
+devcycle now runs on Windows outside the unattended driver, `/devcycle:maintain` can find weak tests in any repo, and every pull request reports what it adds to the plugin's always-on token cost.
+
+**Windows outside the driver (#565, #570, #419, #562).** Every OS difference is now owned once, by `workflows/lib/platform.js`: process listing, process-tree signalling through Git for Windows' MSYS tools, command resolution and the Windows code that four modules each held. Scripts, hooks and workflows that spawned processes or built paths by hand go through it. The whole unit suite runs in the Windows CI job, and each remaining POSIX-only test skips with a reason that names the behaviour or the tracking issue. Git for Windows is a prerequisite, and a missing MSYS tool is reported by name. A tree kill never signals a pid whose start time it cannot confirm, and an unreadable listing reads as unknown, never as success. When `claude` resolves to an npm `.cmd` or `.bat` shim, its prompt now goes to the child on stdin: cmd.exe cut a multi-line prompt at its first newline and refused one over 8191 characters, so sweeps and review panels got a one-line prompt or none, with no error naming the cause. Known residue is recorded in `docs/known-issues.md`: a Windows SIGKILL stop can leave native grandchildren running, and the review panel's optional cross-model lens still passes its prompt to `codex` as an argument (#571).
+
+**Test-hygiene sweep for `/devcycle:maintain` (#484, #572).** The maintain pass gains a `test-hygiene` sweep over thirteen test frameworks. It reports disabled and hollow tests, and, from the dead-code pass's candidates, obsolete and legacy tests. A test's subject is never called obsolete or deprecated while anything but tests still uses it. Redundant and restated-constant tests are reported too. An optional mutation mode runs StrykerJS or mutmut in a scratch copy only, under a third consent answer that a normal run never selects, and reports `mutation-blind-test` candidates. `scripts/generated-paths.mjs` becomes the single owner of test-path classification.
+
+**devcycle's own test cleanup (#480, #573).** Running the sweep on devcycle itself deleted 124 tests that other tests already pin, dropped the dead `grouped-fork` entry from the plan-resume checker strategies, and corrected the planning spend in the planning-waves page to $38.21. The one pin lost is the short timeout of the merged-PR lookup used when a session resumes; it is accepted residue.
+
+**Always-on token cost on every pull request (#463, #566).** `scripts/always-on-cost.mjs` measures the plugin's always-on token cost from `claude plugin details`, with an empty `CLAUDE_CONFIG_DIR` so a laptop and CI count alike, and the plugin-load job compares the pull request's head with its base. The figures go to the job summary and one warning appears when the head is higher. It never fails a build and no figure is stored: #463 asked for a failing check against a stored budget, and the maintainer chose a warning against the base instead. The Claude Code floor-raise and `--strict` bump policy is now written in `CONTRIBUTING.md`. The baseline is about 991 tokens offline.
+
 ## 0.40.1 — 2026-12-09
 
 - fix(drive): keep the watching session's cache warm and show advisor use and usage credits

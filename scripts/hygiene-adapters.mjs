@@ -7,9 +7,10 @@
 // output stays in the tool's scratch directory for verification to read. The jscpd adapter reads
 // the report file the tool wrote under its scratch directory, not the run's output.
 import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { complexityResult } from "./hygiene-complexity.mjs";
+import { mutmutBlind, strykerBlind } from "./hygiene-mutation.mjs";
 
 const LOCATION = /^(.+?)[:(](\d+)/;
 const PATH_TOKEN = /[^\s"'`()[\]<>:,;]+/g;
@@ -360,4 +361,40 @@ export const radon = {
   },
 };
 
-export const ADAPTERS = { raw, knip, tsc, jscpd, lizard, radon };
+// The mutation tools write their reports under the scratch directory; the adapters read them there.
+// A mutation-blind test is one that covers mutants and sees every one survive (hygiene-mutation.mjs).
+function blindCandidates(blind, ctx, describe) {
+  if (!ctx.tool.kinds.includes("mutation-blind-test")) throw new Error('registry row lacks kind "mutation-blind-test"');
+  return blind.map((b) => ({ kind: "mutation-blind-test", file: b.file, line: b.line, symbol: b.test, detail: describe(b),
+    clusterKey: b.file, anchor: `mutation-blind ${b.file}` }));
+}
+
+export const stryker = {
+  normalize(runs, ctx) {
+    let blind;
+    try { blind = strykerBlind(JSON.parse(readFileSync(join(ctx.scratch, "mutation.json"), "utf8"))); } catch (err) {
+      return { ok: false, candidates: [], note: `stryker report missing or unreadable: ${err.message}` };
+    }
+    return { ok: true, candidates: blindCandidates(blind, ctx, (b) => `covers ${b.covered} mutants and every one survived`), note: null };
+  },
+};
+
+export const mutmut = {
+  normalize(runs, ctx) {
+    const dir = join(ctx.scratch, "mutants");
+    let stats;
+    try { stats = JSON.parse(readFileSync(join(dir, "mutmut-stats.json"), "utf8")); } catch (err) {
+      return { ok: false, candidates: [], note: `mutmut stats missing or unreadable: ${err.message}` };
+    }
+    const names = readdirSync(dir, { recursive: true }).filter((name) => name.endsWith(".meta")).sort();
+    if (!names.length) return { ok: false, candidates: [], note: "mutmut wrote no .meta files; a src/__init__.py layout fails this way" };
+    let metas;
+    try { metas = names.map((name) => JSON.parse(readFileSync(join(dir, name), "utf8"))); } catch (err) {
+      return { ok: false, candidates: [], note: `mutmut .meta unreadable: ${err.message}` };
+    }
+    const candidates = blindCandidates(mutmutBlind({ metas, stats }), ctx, (b) => `reaches ${b.covered} mutants and every one survived (function-level)`);
+    return { ok: true, candidates, note: null };
+  },
+};
+
+export const ADAPTERS = { raw, knip, tsc, jscpd, lizard, radon, stryker, mutmut };

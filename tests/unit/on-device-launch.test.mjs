@@ -6,8 +6,13 @@ import { join } from "node:path";
 import { execFile, spawn, spawnSync } from "node:child_process";
 import { setTimeout as sleep } from "node:timers/promises";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
-import { processFingerprint, readRecord, startProcess, stopAll, waitReady } from "../../scripts/on-device-launch.mjs";
+import platform from "../../workflows/lib/platform.js";
+import { readRecord, startProcess, stopAll, waitReady } from "../../scripts/on-device-launch.mjs";
 
+const { processStartTime } = platform;
+const WINDOWS = process.platform === "win32";
+// On Windows a record names its MSYS group, or stop cannot tell the group is gone; no process leads this one.
+const emptyGroup = (pid) => (WINDOWS ? { kind: "msys", pid, pgid: 2147483000 } : undefined);
 const SCRIPT = join(process.cwd(), "scripts/on-device-launch.mjs");
 const RECORD = ".devcycle/on-device-launch.json";
 // Async on purpose: a spawnSync would block this process's event loop, and with it the in-test
@@ -43,7 +48,7 @@ test("readRecord reads an absent record as no processes", () => {
 
 test("startProcess records a detached process group, and stopAll stops all of it and removes the record", async () => {
   const dir = makeTempDir("on-device-launch-");
-  const cmd = "sleep 30 & echo $! > child.pid; wait";
+  const cmd = "sleep 30 & { cat /proc/$!/winpid 2>/dev/null || echo $!; } > child.pid; wait";
   try {
     const { pid, log } = startProcess({ cmd, dir });
     assert.equal(log, ".devcycle/on-device-launch-1.log");
@@ -51,10 +56,11 @@ test("startProcess records a detached process group, and stopAll stops all of it
     const [entry] = readRecord(dir).processes;
     assert.deepEqual({ pid: entry.pid, cmd: entry.cmd, log: entry.log }, { pid, cmd, log });
     assert.match(entry.startedAt, /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/);
-    assert.equal(entry.fingerprint, processFingerprint(pid), "the record carries the process's start-time fingerprint");
+    assert.equal(entry.fingerprint, processStartTime(pid), "the record carries the process's start-time fingerprint");
     assert.ok(entry.fingerprint, "the fingerprint is not empty");
+    assert.equal(entry.target.kind, WINDOWS ? "msys" : "posix");
     const grandchild = await readPidFile(join(dir, "child.pid"));
-    assert.deepEqual(await stopAll(dir), { stopped: 1, alreadyGone: 0 });
+    assert.deepEqual(await stopAll(dir), { stopped: 1, alreadyGone: 0, mismatched: [], left: [] });
     assert.ok(await gone(pid), "the launched shell outlived stop");
     assert.ok(await gone(grandchild), "a process the launch command started outlived stop — the whole group must be signalled");
     assert.equal(existsSync(join(dir, RECORD)), false, "stop removes the record");
@@ -72,7 +78,7 @@ test("waitReady with logMatch is ready once any recorded log matches, and each s
     const r = await waitReady({ dir, logMatch: "Local:\\s+http", timeoutMs: 5000, intervalMs: 50 });
     assert.equal(r.ready, true);
     assert.match(r.detail, /on-device-launch-2\.log matched/);
-    assert.deepEqual(await stopAll(dir), { stopped: 2, alreadyGone: 0 });
+    assert.deepEqual(await stopAll(dir), { stopped: 2, alreadyGone: 0, mismatched: [], left: [] });
   } finally {
     await stopAll(dir);
   }
@@ -111,12 +117,12 @@ test("waitReady refuses both or neither of url and logMatch", async () => {
 
 test("stopAll counts a recorded process that already exited as gone, and removes the record", async () => {
   const dir = makeTempDir("on-device-launch-");
-  const { pid } = spawnSync("true");
+  const { pid } = spawnSync(process.execPath, ["-e", ""], { windowsHide: true });
   mkdirSync(join(dir, ".devcycle"));
   writeFileSync(join(dir, RECORD), JSON.stringify({
-    processes: [{ pid, cmd: "true", log: ".devcycle/on-device-launch-1.log", startedAt: "2026-10-24T00:00:00Z" }],
+    processes: [{ pid, cmd: "true", log: ".devcycle/on-device-launch-1.log", startedAt: "2026-10-24T00:00:00Z", target: emptyGroup(pid) }],
   }));
-  assert.deepEqual(await stopAll(dir), { stopped: 0, alreadyGone: 1 });
+  assert.deepEqual(await stopAll(dir), { stopped: 0, alreadyGone: 1, mismatched: [], left: [] });
   assert.equal(existsSync(join(dir, RECORD)), false);
 });
 
@@ -138,60 +144,48 @@ test("stopAll reads EPERM while a group is dying as still exiting, not as a fail
     if (++probes === 1) throw errno("EPERM");
     throw errno("ESRCH");
   };
-  assert.deepEqual(await stopAll(dir, { kill, fingerprint: () => FINGERPRINT, leaderAlive: () => true }), { stopped: 1, alreadyGone: 0 });
+  assert.deepEqual(await stopAll(dir, { kill, fingerprint: () => FINGERPRINT, leaderAlive: () => true, os: { platform: "linux" } }), { stopped: 1, alreadyGone: 0, mismatched: [], left: [] });
   assert.equal(sent[0], "SIGTERM");
   assert.ok(probes >= 2, "the EPERM probe was followed by another one");
   assert.ok(!sent.includes("SIGKILL"), "the group left on its own, so nothing was force-killed");
   assert.equal(existsSync(join(dir, RECORD)), false);
 });
 
-test("stopAll still refuses a group it cannot signal at SIGTERM (EPERM: someone else's group)", async () => {
-  const dir = makeTempDir("on-device-launch-");
-  writeRecord(dir, [{ pid: 424242, cmd: "x", log: ".devcycle/on-device-launch-1.log", startedAt: "2026-10-24T00:00:00Z", fingerprint: FINGERPRINT }]);
-  const kill = (target, signal) => { if (signal === "SIGTERM") throw errno("EPERM"); };
-  await assert.rejects(stopAll(dir, { kill, fingerprint: () => FINGERPRINT, leaderAlive: () => true }), /cannot signal process group 424242 \(EPERM\)/);
-  assert.ok(existsSync(join(dir, RECORD)), "the record stays so the user can see what was left");
-});
-
 test("stopAll leaves alone a live process whose start time is not the recorded one, and says it is a mismatch", async () => {
   const dir = makeTempDir("on-device-launch-");
-  const stranger = spawn("sleep", ["30"], { detached: true, stdio: "ignore" });
+  const stranger = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { detached: true, stdio: "ignore", windowsHide: true });
   try {
-    writeRecord(dir, [{ pid: stranger.pid, cmd: "x", log: ".devcycle/on-device-launch-1.log", startedAt: "2026-10-24T00:00:00Z", fingerprint: "Thu Jan  1 00:00:00 1970" }]);
-    const skipped = [];
-    assert.deepEqual(await stopAll(dir, { onSkipped: (pid, reason) => skipped.push([pid, reason]) }), { stopped: 0, alreadyGone: 1 });
-    assert.deepEqual(skipped, [[stranger.pid, "mismatch"]]);
+    writeRecord(dir, [{ pid: stranger.pid, cmd: "x", log: ".devcycle/on-device-launch-1.log", startedAt: "2026-10-24T00:00:00Z", fingerprint: "Thu Jan  1 00:00:00 1970", target: emptyGroup(stranger.pid) }]);
+    assert.deepEqual(await stopAll(dir), { stopped: 0, alreadyGone: 1, mismatched: [stranger.pid], left: [] });
     assert.ok(alive(stranger.pid), "a process that is not the recorded one must not be signalled");
     assert.equal(existsSync(join(dir, RECORD)), false);
   } finally {
-    process.kill(-stranger.pid, "SIGKILL");
+    try { process.kill(stranger.pid, "SIGKILL"); } catch { /* already gone */ }
   }
 });
 
-test("stopAll never signals blind: a live leader whose start time cannot be read is left alone as unconfirmed", async () => {
+test("stopAll never signals blind: a live leader whose start time cannot be read is left as unconfirmed", async () => {
   const dir = makeTempDir("on-device-launch-");
   writeRecord(dir, [{ pid: 424242, cmd: "x", log: ".devcycle/on-device-launch-1.log", startedAt: "2026-10-24T00:00:00Z", fingerprint: FINGERPRINT }]);
   const sent = [];
-  const skipped = [];
   const kill = (target, signal) => { sent.push(signal); };
-  assert.deepEqual(
-    await stopAll(dir, { kill, fingerprint: () => null, leaderAlive: () => true, onSkipped: (pid, reason) => skipped.push([pid, reason]) }),
-    { stopped: 0, alreadyGone: 1 });
-  assert.deepEqual(skipped, [[424242, "unconfirmed"]]);
+  const result = await stopAll(dir, { kill, fingerprint: () => null, leaderAlive: () => true, os: { platform: "linux" } });
+  assert.deepEqual({ ...result, left: result.left.map(({ pid, reason }) => ({ pid, reason })) },
+    { stopped: 0, alreadyGone: 0, mismatched: [], left: [{ pid: 424242, reason: "unconfirmed" }] });
   assert.deepEqual(sent, [], "nothing was signalled");
+  assert.ok(existsSync(join(dir, RECORD)), "the record keeps the entry");
 });
 
-test("stopAll leaves alone a live leader whose record has no fingerprint (an older record), as unconfirmed", async () => {
+test("stopAll leaves a live leader whose record has no fingerprint (an older record) as unconfirmed", async () => {
   const dir = makeTempDir("on-device-launch-");
   writeRecord(dir, [{ pid: 424242, cmd: "x", log: ".devcycle/on-device-launch-1.log", startedAt: "2026-10-24T00:00:00Z" }]);
   const sent = [];
-  const skipped = [];
   const kill = (target, signal) => { sent.push(signal); };
-  assert.deepEqual(
-    await stopAll(dir, { kill, fingerprint: () => FINGERPRINT, leaderAlive: () => true, onSkipped: (pid, reason) => skipped.push([pid, reason]) }),
-    { stopped: 0, alreadyGone: 1 });
-  assert.deepEqual(skipped, [[424242, "unconfirmed"]]);
+  const result = await stopAll(dir, { kill, fingerprint: () => FINGERPRINT, leaderAlive: () => true, os: { platform: "linux" } });
+  assert.deepEqual({ ...result, left: result.left.map(({ pid, reason }) => ({ pid, reason })) },
+    { stopped: 0, alreadyGone: 0, mismatched: [], left: [{ pid: 424242, reason: "unconfirmed" }] });
   assert.deepEqual(sent, [], "nothing was signalled");
+  assert.ok(existsSync(join(dir, RECORD)), "the record keeps the entry");
 });
 
 test("stopAll signals the group of a recorded leader that is gone but whose group still runs, and says nothing about a reused pid", async () => {
@@ -204,25 +198,23 @@ test("stopAll signals the group of a recorded leader that is gone but whose grou
     if (!groupUp) throw errno("ESRCH");
     if (signal === "SIGTERM") groupUp = false;
   };
-  const skipped = [];
   assert.deepEqual(
-    await stopAll(dir, { kill, fingerprint: () => null, leaderAlive: () => false, onSkipped: (pid) => skipped.push(pid) }),
-    { stopped: 1, alreadyGone: 0 });
+    await stopAll(dir, { kill, fingerprint: () => null, leaderAlive: () => false, os: { platform: "linux" } }),
+    { stopped: 1, alreadyGone: 0, mismatched: [], left: [] });
   assert.deepEqual(sent.find(([, signal]) => signal === "SIGTERM"), [-424242, "SIGTERM"]);
-  assert.deepEqual(skipped, []);
 });
 
-test("stopAll stops what a launch left running after its shell leader exited (a backgrounded server)", async () => {
+test("stopAll stops what a launch left running after its shell leader exited (a backgrounded server)", {
+  skip: WINDOWS && "POSIX only: a group whose leader has exited is signalled only where the kernel never reuses a live group's pgid; the Windows test below pins the refusal",
+}, async () => {
   const dir = makeTempDir("on-device-launch-");
   let sleeper;
   try {
-    const { pid } = startProcess({ cmd: "sleep 300 & echo $! > child.pid", dir });
+    const { pid } = startProcess({ cmd: "sleep 300 & { cat /proc/$!/winpid 2>/dev/null || echo $!; } > child.pid", dir });
     sleeper = await readPidFile(join(dir, "child.pid"));
     assert.ok(await gone(pid), "the launch leader should have exited");
     assert.ok(alive(sleeper), "the backgrounded process is still running");
-    const skipped = [];
-    assert.deepEqual(await stopAll(dir, { onSkipped: (p) => skipped.push(p) }), { stopped: 1, alreadyGone: 0 });
-    assert.deepEqual(skipped, []);
+    assert.deepEqual(await stopAll(dir), { stopped: 1, alreadyGone: 0, mismatched: [], left: [] });
     assert.ok(await gone(sleeper), "stop abandoned a process the launch left running");
   } finally {
     if (sleeper) try { process.kill(sleeper, "SIGKILL"); } catch { /* already gone */ }
@@ -232,10 +224,8 @@ test("stopAll stops what a launch left running after its shell leader exited (a 
 test("stopAll does not mention a recorded pid that is simply gone", async () => {
   const dir = makeTempDir("on-device-launch-");
   writeRecord(dir, [{ pid: 424242, cmd: "x", log: ".devcycle/on-device-launch-1.log", startedAt: "2026-10-24T00:00:00Z", fingerprint: FINGERPRINT }]);
-  const skipped = [];
   const kill = () => { throw errno("ESRCH"); };
-  assert.deepEqual(await stopAll(dir, { kill, fingerprint: () => null, onSkipped: (pid) => skipped.push(pid) }), { stopped: 0, alreadyGone: 1 });
-  assert.deepEqual(skipped, []);
+  assert.deepEqual(await stopAll(dir, { kill, fingerprint: () => null, os: { platform: "linux" } }), { stopped: 0, alreadyGone: 1, mismatched: [], left: [] });
 });
 
 test("waitReady fails at once when the launched process exited, even if another server answers the url", async () => {
@@ -263,14 +253,14 @@ test("waitReady fails fast with the log tail when the launched process crashes b
   assert.match(r.detail, /launched process exited — TypeError: cannot read config/);
 });
 
-test("processFingerprint reads the same start time whatever TZ the session runs in", () => {
+test("processStartTime reads the same start time whatever TZ the session runs in", () => {
   const savedTz = process.env.TZ;
   try {
     process.env.TZ = "Pacific/Auckland";
-    const auckland = processFingerprint(process.pid);
+    const auckland = processStartTime(process.pid);
     process.env.TZ = "America/Los_Angeles";
     assert.ok(auckland);
-    assert.equal(processFingerprint(process.pid), auckland);
+    assert.equal(processStartTime(process.pid), auckland);
   } finally {
     if (savedTz === undefined) delete process.env.TZ;
     else process.env.TZ = savedTz;
@@ -290,10 +280,8 @@ test("stopAll matches a start time to the second, tolerates a 1s drift and rejec
       if (termSent) throw errno("ESRCH");
       if (signal === "SIGTERM") termSent = true;
     };
-    const skipped = [];
-    const result = await stopAll(dir, { kill, fingerprint: () => current, leaderAlive: () => true, onSkipped: (pid, reason) => skipped.push(reason) });
-    assert.deepEqual(result, ours ? { stopped: 1, alreadyGone: 0 } : { stopped: 0, alreadyGone: 1 }, current);
-    assert.deepEqual(skipped, ours ? [] : ["mismatch"], current);
+    const result = await stopAll(dir, { kill, fingerprint: () => current, leaderAlive: () => true, os: { platform: "linux" } });
+    assert.deepEqual(result, ours ? { stopped: 1, alreadyGone: 0, mismatched: [], left: [] } : { stopped: 0, alreadyGone: 1, mismatched: [424242], left: [] }, current);
   }
 });
 
@@ -348,8 +336,8 @@ test("waitReady fails at once, with the log tail, when the launcher exited non-z
 
 test("waitReady fails at once when the launch leader is gone and left no exit status (killed by a signal)", async () => {
   const dir = makeTempDir("on-device-launch-");
-  const { pid } = spawnSync("true");
-  writeRecord(dir, [{ pid, cmd: "x", log: ".devcycle/on-device-launch-1.log", exit: ".devcycle/on-device-launch-1.exit", startedAt: "2026-10-24T00:00:00Z" }]);
+  const { pid } = spawnSync(process.execPath, ["-e", ""], { windowsHide: true });
+  writeRecord(dir, [{ pid, cmd: "x", log: ".devcycle/on-device-launch-1.log", exit: ".devcycle/on-device-launch-1.exit", startedAt: "2026-10-24T00:00:00Z", target: emptyGroup(pid) }]);
   const r = await waitReady({ dir, url: `http://127.0.0.1:${await closedPort()}/`, timeoutMs: 10000, intervalMs: 50 });
   assert.equal(r.ready, false);
   assert.ok(r.waitedMs < 2000, `took ${r.waitedMs} ms of a 10000 ms timeout`);
@@ -391,27 +379,14 @@ test("the CLI starts, reports readiness and stops; a second stop has nothing to 
 
 test("the CLI's stop names a recorded pid it left alone because it is not the process the launch started", async () => {
   const dir = makeTempDir("on-device-launch-");
-  const stranger = spawn("sleep", ["30"], { detached: true, stdio: "ignore" });
+  const stranger = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { detached: true, stdio: "ignore", windowsHide: true });
   try {
-    writeRecord(dir, [{ pid: stranger.pid, cmd: "x", log: ".devcycle/on-device-launch-1.log", startedAt: "2026-10-24T00:00:00Z", fingerprint: "Thu Jan  1 00:00:00 1970" }]);
+    writeRecord(dir, [{ pid: stranger.pid, cmd: "x", log: ".devcycle/on-device-launch-1.log", startedAt: "2026-10-24T00:00:00Z", fingerprint: "Thu Jan  1 00:00:00 1970", target: emptyGroup(stranger.pid) }]);
     const stop = await run(["stop", "--dir", dir]);
     assert.deepEqual([stop.status, stop.stdout], [0, `nothing to stop\nleft ${stranger.pid} alone: it is not the process the launch started\n`]);
     assert.ok(alive(stranger.pid));
   } finally {
-    process.kill(-stranger.pid, "SIGKILL");
-  }
-});
-
-test("the CLI's stop says it cannot confirm a live leader whose record has no fingerprint, and leaves it running", async () => {
-  const dir = makeTempDir("on-device-launch-");
-  const stranger = spawn("sleep", ["30"], { detached: true, stdio: "ignore" });
-  try {
-    writeRecord(dir, [{ pid: stranger.pid, cmd: "x", log: ".devcycle/on-device-launch-1.log", startedAt: "2026-10-24T00:00:00Z" }]);
-    const stop = await run(["stop", "--dir", dir]);
-    assert.deepEqual([stop.status, stop.stdout], [0, `nothing to stop\nleft ${stranger.pid} alone: cannot confirm it is the process the launch started\n`]);
-    assert.ok(alive(stranger.pid));
-  } finally {
-    process.kill(-stranger.pid, "SIGKILL");
+    try { process.kill(stranger.pid, "SIGKILL"); } catch { /* already gone */ }
   }
 });
 
@@ -434,5 +409,108 @@ test("the CLI refuses an unknown subcommand, a start without --cmd, a ready with
     assert.equal(r.status, 1, args.join(" "));
     assert.match(r.stderr, message);
     assert.match(r.stderr, /usage: on-device-launch\.mjs start --cmd/);
+  }
+});
+
+const MSYS_HEADER = "      PID    PPID    PGID     WINPID   TTY         UID    STIME COMMAND\n";
+const msysRow = (pid, pgid, winpid) => `${String(pid).padStart(9)}       1 ${String(pgid).padStart(7)} ${String(winpid).padStart(10)}  ?         197615 16:12:32 /usr/bin/sleep`;
+// Git for Windows' ps and kill, faked so the MSYS branch runs on any OS.
+function fakeMsys({ rows = () => [], psFails = false } = {}) {
+  const calls = [];
+  const spawnSync = (file, args) => {
+    calls.push([file, ...args]);
+    if (file === "PS") return psFails ? { status: 1, stdout: "", stderr: "ps: broken" } : { status: 0, stdout: MSYS_HEADER + rows().join("\n") + "\n", stderr: "" };
+    if (file === "KILL") return { status: 0, stdout: "", stderr: "" };
+    throw new Error(`unexpected spawn of ${file}`);
+  };
+  return { calls, os: { platform: "win32", spawnSync, tool: (name) => name.toUpperCase(), waitMs: 100 } };
+}
+const entry = (extra = {}) => ({ pid: 424242, cmd: "x", log: ".devcycle/on-device-launch-1.log", startedAt: "2026-10-24T00:00:00Z", fingerprint: FINGERPRINT, ...extra });
+
+test("stopAll keeps an entry it could not stop, marked left, and start refuses until a stop ends it", async () => {
+  const dir = makeTempDir("on-device-launch-");
+  writeRecord(dir, [entry()]);
+  const result = await stopAll(dir, { kill: () => {}, fingerprint: () => null, leaderAlive: () => true, os: { platform: "linux" } });
+  assert.deepEqual({ ...result, left: result.left.map(({ pid, reason }) => ({ pid, reason })) },
+    { stopped: 0, alreadyGone: 0, mismatched: [], left: [{ pid: 424242, reason: "unconfirmed" }] });
+  assert.match(result.left[0].detail, /^cannot confirm it is the process the launch started, so it was not signalled: check what runs as 424242; once nothing the launch started runs, delete \.devcycle\/on-device-launch\.json$/);
+  assert.equal(readRecord(dir).processes[0].left, "unconfirmed", "the record keeps the entry, marked left");
+  assert.throws(() => startProcess({ cmd: "true", dir }), /an earlier stop could not stop pid 424242: run on-device-launch\.mjs stop and follow what it says, then start again/);
+  const again = await stopAll(dir, { kill: () => { throw errno("ESRCH"); }, fingerprint: () => null, leaderAlive: () => false, os: { platform: "linux" } });
+  assert.deepEqual(again, { stopped: 0, alreadyGone: 1, mismatched: [], left: [] });
+  assert.equal(existsSync(join(dir, RECORD)), false, "a later stop that finds it gone drops it");
+});
+
+test("stopAll never signals an MSYS group whose leader is gone, and names the kill for the user", async () => {
+  const dir = makeTempDir("on-device-launch-");
+  writeRecord(dir, [entry({ pid: 4242, target: { kind: "msys", pid: 4242, pgid: 700 } })]);
+  const msys = fakeMsys({ rows: () => [msysRow(701, 700, 5000)] });
+  const result = await stopAll(dir, { kill: () => {}, fingerprint: () => FINGERPRINT, leaderAlive: () => false, os: msys.os });
+  assert.deepEqual(result.left.map(({ pid, reason }) => [pid, reason]), [[4242, "leaderless"]]);
+  assert.match(result.left[0].detail, /Git for Windows may have given its process group 700 to another process, so the group was not signalled: .*run kill -- -700, then run stop again$/);
+  assert.deepEqual(msys.calls.filter(([file]) => file === "KILL"), [], "nothing was signalled");
+  assert.equal(readRecord(dir).processes[0].left, "leaderless");
+});
+
+test("stopAll never counts a group it cannot see as gone: a failed listing, or an old Windows record with no target", async () => {
+  const dir = makeTempDir("on-device-launch-");
+  writeRecord(dir, [entry({ pid: 4242, target: { kind: "msys", pid: 4242, pgid: 700 } })]);
+  const broken = await stopAll(dir, { kill: () => {}, fingerprint: () => FINGERPRINT, leaderAlive: () => false, os: fakeMsys({ psFails: true }).os });
+  assert.deepEqual(broken.left.map(({ reason }) => reason), ["unknown"]);
+  const old = makeTempDir("on-device-launch-");
+  writeRecord(old, [entry({ pid: 4243, fingerprint: null })]);
+  const legacy = await stopAll(old, { kill: () => { throw errno("ESRCH"); }, fingerprint: () => null, leaderAlive: () => false, os: fakeMsys().os });
+  assert.deepEqual(legacy.left.map(({ pid, reason }) => [pid, reason]), [[4243, "unknown"]], "on Windows an untargeted record's group cannot be named, so it is never gone");
+});
+
+test("stopAll leaves an entry whose group refuses the signal, and says why without a machine path", async () => {
+  const dir = makeTempDir("on-device-launch-");
+  writeRecord(dir, [entry()]);
+  const kill = (target, signal) => { if (signal === "SIGTERM") throw errno("EPERM"); };
+  const result = await stopAll(dir, { kill, fingerprint: () => FINGERPRINT, leaderAlive: () => true, os: { platform: "linux" } });
+  assert.deepEqual(result.left, [{ pid: 424242, reason: "failed", detail: "could not signal its process group (EPERM): stop it yourself, then run stop again" }]);
+  assert.ok(existsSync(join(dir, RECORD)), "the record stays so the user can see what was left");
+});
+
+test("stopAll stops an MSYS group whose leader is alive and confirmed, through Git for Windows' kill", async () => {
+  const dir = makeTempDir("on-device-launch-");
+  writeRecord(dir, [entry({ pid: 4242, target: { kind: "msys", pid: 4242, pgid: 700 } })]);
+  let up = true;
+  const msys = fakeMsys({ rows: () => (up ? [msysRow(700, 700, 4242)] : []) });
+  const spawnSync = (file, args) => { const r = msys.os.spawnSync(file, args); if (file === "KILL") up = false; return r; };
+  const result = await stopAll(dir, { kill: () => {}, fingerprint: () => FINGERPRINT, leaderAlive: () => true, os: { ...msys.os, spawnSync } });
+  assert.deepEqual(result, { stopped: 1, alreadyGone: 0, mismatched: [], left: [] });
+  assert.deepEqual(msys.calls.find(([file]) => file === "KILL"), ["KILL", "-TERM", "--", "-700"]);
+  assert.equal(existsSync(join(dir, RECORD)), false);
+});
+
+test("the CLI's stop exits 1 and names each pid it could not stop", async () => {
+  const dir = makeTempDir("on-device-launch-");
+  const stranger = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { detached: true, stdio: "ignore", windowsHide: true });
+  try {
+    writeRecord(dir, [entry({ pid: stranger.pid, fingerprint: undefined })]);
+    const stop = await run(["stop", "--dir", dir]);
+    assert.deepEqual([stop.status, stop.stdout],
+      [1, `left ${stranger.pid}: cannot confirm it is the process the launch started, so it was not signalled: check what runs as ${stranger.pid}; once nothing the launch started runs, delete .devcycle/on-device-launch.json\n`]);
+    assert.ok(alive(stranger.pid));
+  } finally {
+    try { process.kill(stranger.pid, "SIGKILL"); } catch { /* already gone */ }
+  }
+});
+
+test("on Windows a launch whose shell exited is left for the user, with the MSYS kill to run", { skip: !WINDOWS && "Windows only: MSYS process groups" }, async () => {
+  const dir = makeTempDir("on-device-launch-");
+  let sleeper;
+  try {
+    const { pid } = startProcess({ cmd: "sleep 300 & { cat /proc/$!/winpid 2>/dev/null || echo $!; } > child.pid", dir });
+    sleeper = Number(await readPidFile(join(dir, "child.pid")));
+    assert.ok(await gone(pid), "the launch leader should have exited");
+    const { pgid } = readRecord(dir).processes[0].target;
+    const result = await stopAll(dir);
+    assert.deepEqual(result.left.map(({ reason }) => reason), ["leaderless"]);
+    assert.match(result.left[0].detail, new RegExp(`run kill -- -${pgid}, then run stop again$`));
+    assert.ok(alive(sleeper), "a leaderless MSYS group must not be signalled");
+  } finally {
+    if (sleeper) try { process.kill(sleeper, "SIGKILL"); } catch { /* already gone */ }
   }
 });

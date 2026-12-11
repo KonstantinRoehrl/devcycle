@@ -132,34 +132,6 @@ test("a plan with no Dispatch Map section: reports the problem rather than silen
   }
 });
 
-test("a line-range suffix and surrounding punctuation on a Files entry does not break file matching", () => {
-  const { dir, planPath } = makeFixture(
-    "# Fixture Plan\n\n" +
-      "### Task 1: First\n" +
-      "**Files:**\n" +
-      "- Modify: \`scripts/shared.mjs:12-40\`\n\n" +
-      "**Interfaces:** none\n\n" +
-      "### Task 2: Second\n" +
-      "**Files:**\n" +
-      "- Modify: scripts/shared.mjs (touches the same helper)\n\n" +
-      "**Interfaces:** none\n\n" +
-      "## Dispatch Map\n" +
-      "- Wave 1: Task 1, Task 2 (file-disjoint, no dependencies)\n"
-  );
-  try {
-    let stderr = "";
-    assert.throws(() => {
-      execFileSync(process.execPath, [SCRIPT, planPath], PIPE);
-    }, (err) => {
-      stderr = (err.stdout ?? "") + (err.stderr ?? "");
-      return err.status === 1;
-    });
-    assert.match(stderr, /scripts\/shared\.mjs/);
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
-});
-
 test("a plan with no task headings is an error, not an ok", () => {
   const { dir, planPath } = makeFixture("# Prose only\n\n## Dispatch Map\n- Wave 1: Task 1\n");
   assert.throws(

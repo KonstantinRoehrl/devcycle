@@ -55,7 +55,8 @@
 // compactMetadata.trigger — depth-probe.mjs
 // subtype, compactMetadata.trigger verified against Claude Code 2.1.310 on 2026-12-03
 import { existsSync, readFileSync, readdirSync } from "node:fs";
-import { basename, isAbsolute, join, relative, resolve } from "node:path";
+import { basename, isAbsolute, join, resolve } from "node:path";
+import platform from "../workflows/lib/platform.js";
 import { claudeConfigHome, resolveEffort } from "./claude-settings.mjs";
 import { parseFlags, requireValue } from "./cli-flags.mjs";
 import { eachRecord } from "./jsonl.mjs";
@@ -268,7 +269,7 @@ const resultText = (content) => (typeof content === "string" ? content
 function readKey(path, cwd) {
   if (typeof cwd !== "string" || !cwd) return path;
   const absolute = resolve(cwd, path);
-  const inside = relative(cwd, absolute);
+  const inside = platform.repoPath(cwd, absolute);
   return inside && !inside.startsWith("..") && !isAbsolute(inside) ? inside : absolute;
 }
 
@@ -308,7 +309,7 @@ export function resolveTranscript(env, cwd, { agentId } = {}) {
   const name = agentId ? `agent-${agentId}.jsonl` : `${id}.jsonl`;
 
   // 1. cwd slug, 2. a filename search for a session whose cwd moved after it started.
-  const slugDir = join(root, cwd.replaceAll("/", "-"));
+  const slugDir = join(root, platform.projectSlug(cwd));
   const direct = agentId ? join(slugDir, id, "subagents", name) : join(slugDir, name);
   const file = existsSync(direct) ? direct : (findTranscriptFiles(root) ?? []).find((f) => basename(f) === name);
   if (!file) throw new Error(`no transcript found for ${agentId ? `agent ${agentId} of ` : ""}session ${id} under ${root}`);

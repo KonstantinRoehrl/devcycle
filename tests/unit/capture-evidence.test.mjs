@@ -1,12 +1,15 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, mkdirSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 import { spawn, spawnSync } from "node:child_process";
 import { makeRepo, writeInto } from "./helpers.mjs";
+import { runShell } from "../../scripts/evidence-capture.mjs";
+import { makeTempDir } from "../../scripts/temp-dir.mjs";
+import { fileURLToPath } from "node:url";
 
-const SCRIPT = new URL("../../scripts/capture-evidence.mjs", import.meta.url).pathname;
-const CHECK = new URL("../../scripts/evidence-completeness-check.mjs", import.meta.url).pathname;
+const SCRIPT = fileURLToPath(new URL("../../scripts/capture-evidence.mjs", import.meta.url));
+const CHECK = fileURLToPath(new URL("../../scripts/evidence-completeness-check.mjs", import.meta.url));
 const GATE = `node -e "console.log('ℹ pass 1')"`;
 const PLAN = ["# P", "", `**Verification gate:** \`${GATE}\``, "",
   "### Task 3: T", "**Files:**", "- Modify: a.mjs", "**Evidence:** green-green (behavior-preserving)", "**Quality constraints:** none", "",
@@ -129,4 +132,14 @@ test("--await refuses a capture never run, an earlier dispatch's capture, and a 
   assert.equal(stale.status, 1);
   assert.match(stale.stderr, /predates this dispatch/);
   assert.match(capture(repo, ["--await", "--task", "3", "--phase", "after", "--cmd", "true"]).stderr, /--await .*takes no --cmd/);
+});
+
+test("runShell runs through Git for Windows' sh even with no sh on PATH", { skip: process.platform !== "win32" && "Windows only: off Windows sh comes from PATH, as before" }, () => {
+  const saved = process.env.PATH;
+  process.env.PATH = saved.split(delimiter).filter((dir) => !existsSync(join(dir, "sh.exe"))).join(delimiter);
+  try {
+    assert.deepEqual(runShell(makeTempDir("capture-evidence-sh-"), "echo out; exit 7"), { cmd: "echo out; exit 7", status: 7, output: "out\n" });
+  } finally {
+    process.env.PATH = saved;
+  }
 });
