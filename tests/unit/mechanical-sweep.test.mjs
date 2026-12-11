@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import { execFileSync } from "node:child_process";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import sweep from "../../workflows/mechanical-sweep.js";
-import { makeRepo, commitAll, makeFakeBin, runScript } from "./helpers.mjs";
+import { makeRepo, commitAll, makeFakeBin, runScript, FAKE_CLAUDE_PROMPT } from "./helpers.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const SCRIPT = join(here, "..", "..", "workflows", "mechanical-sweep.js");
@@ -22,7 +22,7 @@ function cleanup(...paths) {
 // the prompt — the behavior of a well-behaved editor agent.
 const WELL_BEHAVED_EDITOR = `
 const fs = require("node:fs");
-const prompt = process.argv[process.argv.length - 1];
+${FAKE_CLAUDE_PROMPT}
 const target = prompt.match(/^file: (.+)$/m)[1];
 fs.appendFileSync(target, "// swept\\n");
 process.stdout.write(JSON.stringify({ is_error: false, structured_output: { changed: true, note: "appended marker" } }));
@@ -38,7 +38,7 @@ function repoWithJsFiles() {
 
 const SYNTAX_VERIFY = 'for f in *.js; do node --check "$f" || exit 1; done';
 
-test("sweep applies verified edits back to the real tree", { skip: process.platform === "win32" && "Windows: a prompt passed to a .cmd shim as one argument is cut at its first newline and fails past 8191 characters, #562" }, () => {
+test("sweep applies verified edits back to the real tree", () => {
   const repo = repoWithJsFiles();
   const bin = makeFakeBin("claude", WELL_BEHAVED_EDITOR);
   const res = runScript(
@@ -54,7 +54,7 @@ test("sweep applies verified edits back to the real tree", { skip: process.platf
   assert.match(readFileSync(join(repo, "b.js"), "utf8"), /\/\/ swept/);
 });
 
-test("pilot verification failure hard-stops the sweep and leaves the real tree untouched", { skip: process.platform === "win32" && "Windows: a prompt passed to a .cmd shim as one argument is cut at its first newline and fails past 8191 characters, #562" }, () => {
+test("pilot verification failure hard-stops the sweep and leaves the real tree untouched", () => {
   const repo = repoWithJsFiles();
   const bin = makeFakeBin("claude", WELL_BEHAVED_EDITOR);
   // Baseline green (no marker anywhere); after the first edit the marker
@@ -73,7 +73,7 @@ test("pilot verification failure hard-stops the sweep and leaves the real tree u
   assert.ok(!readFileSync(join(repo, "a.js"), "utf8").includes("swept"), "real tree must be untouched");
 });
 
-test("file-list normalization: duplicates, missing files, and paths outside the repo are skipped with reasons", { skip: process.platform === "win32" && "Windows: a prompt passed to a .cmd shim as one argument is cut at its first newline and fails past 8191 characters, #562" }, () => {
+test("file-list normalization: duplicates, missing files, and paths outside the repo are skipped with reasons", () => {
   const repo = repoWithJsFiles();
   const bin = makeFakeBin("claude", WELL_BEHAVED_EDITOR);
   const res = runScript(
@@ -116,13 +116,13 @@ process.stdout.write(JSON.stringify({ is_error: false, structured_output: { chan
   assert.ok(!readFileSync(join(repo, "a.js"), "utf8").includes("swept"));
 });
 
-test("deletions are never applied", { skip: process.platform === "win32" && "Windows: a prompt passed to a .cmd shim as one argument is cut at its first newline and fails past 8191 characters, #562" }, () => {
+test("deletions are never applied", () => {
   const repo = repoWithJsFiles();
   const bin = makeFakeBin(
     "claude",
     `
 const fs = require("node:fs");
-const prompt = process.argv[process.argv.length - 1];
+${FAKE_CLAUDE_PROMPT}
 const target = prompt.match(/^file: (.+)$/m)[1];
 fs.unlinkSync(target);
 process.stdout.write(JSON.stringify({ is_error: false, structured_output: { changed: true, note: "deleted it" } }));
@@ -257,15 +257,15 @@ test("an editor that reports no change skips the file with its reason and does n
 // the two-element form, surviving only because --permission-mode happened to
 // follow it. This test makes the invariant hold for the sweep by assertion, not
 // by argument order.
-test("the editor agent is invoked with the equals form of --tools", { skip: process.platform === "win32" && "Windows: a prompt passed to a .cmd shim as one argument is cut at its first newline and fails past 8191 characters, #562" }, () => {
+test("the editor agent is invoked with the equals form of --tools", () => {
   const repo = repoWithJsFiles();
   const argvLog = join(makeTempDir("devcycle-sweep-argv-"), "argv.json");
   const bin = makeFakeBin(
     "claude",
     `
 const fs = require("node:fs");
-fs.writeFileSync(${JSON.stringify(argvLog)}, JSON.stringify(process.argv.slice(2)));
-const prompt = process.argv[process.argv.length - 1];
+${FAKE_CLAUDE_PROMPT}
+fs.writeFileSync(${JSON.stringify(argvLog)}, JSON.stringify({ argv: process.argv.slice(2), prompt }));
 const target = prompt.match(/^file: (.+)$/m)[1];
 fs.appendFileSync(target, "// swept\\n");
 process.stdout.write(JSON.stringify({ is_error: false, structured_output: { changed: true, note: "ok" } }));
@@ -277,14 +277,15 @@ process.stdout.write(JSON.stringify({ is_error: false, structured_output: { chan
     { cwd: repo, binDirs: [bin] }
   );
   assert.equal(res.status, 0, `stderr: ${res.stderr}`);
-  const argv = JSON.parse(readFileSync(argvLog, "utf8"));
+  const { argv, prompt } = JSON.parse(readFileSync(argvLog, "utf8"));
   assert.ok(
     argv.includes("--tools=Read,Grep,Glob,Edit,Write"),
     `--tools must use the equals form or the variadic flag swallows the prompt; got: ${argv.join(" ")}`
   );
   assert.ok(!argv.includes("--tools"), "the bare two-element --tools form must never come back");
-  // The whole point of the equals form: the prompt survives as the final positional.
-  assert.match(argv[argv.length - 1], /^You are performing one step of a mechanical sweep/);
+  assert.match(prompt, /^You are performing one step of a mechanical sweep/, "the editor must receive the sweep prompt, on argv or on stdin");
+  // The point of the equals form: a prompt on argv survives as the final positional.
+  assert.ok(!argv.includes(prompt) || argv.at(-1) === prompt, "a prompt on argv stays the final positional");
 });
 
 // Audit 2026-09-05 L4 (1): `git add -A` honoured .gitignore, so an ignored target never entered the
@@ -299,7 +300,7 @@ function repoWithIgnoredTarget() {
   return repo;
 }
 
-test("a gitignored target is edited and applied like any other", { skip: process.platform === "win32" && "Windows: a prompt passed to a .cmd shim as one argument is cut at its first newline and fails past 8191 characters, #562" }, () => {
+test("a gitignored target is edited and applied like any other", () => {
   const repo = repoWithIgnoredTarget();
   const bin = makeFakeBin("claude", WELL_BEHAVED_EDITOR);
   const res = runScript(
@@ -316,13 +317,13 @@ test("a gitignored target is edited and applied like any other", { skip: process
 
 // L4 (2): a collateral file the editor creates under an ignored path was invisible to the purity
 // check; `--ignored=matching` makes it a foreign change that reverts the attempt.
-test("a collateral file the editor creates under an ignored path reverts the attempt", { skip: process.platform === "win32" && "Windows: a prompt passed to a .cmd shim as one argument is cut at its first newline and fails past 8191 characters, #562" }, () => {
+test("a collateral file the editor creates under an ignored path reverts the attempt", () => {
   const repo = repoWithIgnoredTarget();
   const bin = makeFakeBin(
     "claude",
     `
 const fs = require("node:fs");
-const prompt = process.argv[process.argv.length - 1];
+${FAKE_CLAUDE_PROMPT}
 const target = prompt.match(/^file: (.+)$/m)[1];
 fs.appendFileSync(target, "// swept\\n");
 fs.mkdirSync("gen", { recursive: true });
@@ -363,7 +364,7 @@ function repoWithThreeTargetsAndIgnores() {
   return repoWithTargetsAndIgnores(["a.js", "b.js", "c.js"]);
 }
 
-test("gitignored output written by the verify command itself never counts as the editor's collateral", { skip: process.platform === "win32" && "Windows: a prompt passed to a .cmd shim as one argument is cut at its first newline and fails past 8191 characters, #562" }, () => {
+test("gitignored output written by the verify command itself never counts as the editor's collateral", () => {
   const repo = repoWithThreeTargetsAndIgnores();
   const bin = makeFakeBin("claude", WELL_BEHAVED_EDITOR);
   const res = runScript(
@@ -387,13 +388,13 @@ test("gitignored output written by the verify command itself never counts as the
   }
 });
 
-test("agent collateral under an ignored path reverts that attempt only — the remaining targets still apply", { skip: process.platform === "win32" && "Windows: a prompt passed to a .cmd shim as one argument is cut at its first newline and fails past 8191 characters, #562" }, () => {
+test("agent collateral under an ignored path reverts that attempt only — the remaining targets still apply", () => {
   const repo = repoWithThreeTargetsAndIgnores();
   const bin = makeFakeBin(
     "claude",
     `
 const fs = require("node:fs");
-const prompt = process.argv[process.argv.length - 1];
+${FAKE_CLAUDE_PROMPT}
 const target = prompt.match(/^file: (.+)$/m)[1];
 fs.appendFileSync(target, "// swept\\n");
 if (target === "a.js") {
@@ -430,14 +431,14 @@ const VERIFY_MAKES_IGNORED_DIR = "mkdir -p gen && touch gen/build.out";
 // Edits its target, and while editing b.js also drops a file INSIDE the directory the verify made.
 const COLLATERAL_INTO_VERIFY_DIR_EDITOR = `
 const fs = require("node:fs");
-const prompt = process.argv[process.argv.length - 1];
+${FAKE_CLAUDE_PROMPT}
 const target = prompt.match(/^file: (.+)$/m)[1];
 fs.appendFileSync(target, "// swept\\n");
 if (target === "b.js") fs.writeFileSync("gen/collateral.js", "collateral\\n");
 process.stdout.write(JSON.stringify({ is_error: false, structured_output: { changed: true, note: "edited" } }));
 `;
 
-test("collateral written inside a verify-created ignored directory is caught, not hidden by the baselined directory", { skip: process.platform === "win32" && "Windows: a prompt passed to a .cmd shim as one argument is cut at its first newline and fails past 8191 characters, #562" }, () => {
+test("collateral written inside a verify-created ignored directory is caught, not hidden by the baselined directory", () => {
   const repo = repoWithThreeTargetsAndIgnores();
   const bin = makeFakeBin("claude", COLLATERAL_INTO_VERIFY_DIR_EDITOR);
   const res = runScript(
@@ -462,7 +463,7 @@ test("collateral written inside a verify-created ignored directory is caught, no
   assert.match(readFileSync(join(repo, "c.js"), "utf8"), /\/\/ swept/);
 });
 
-test("a rejected attempt's ignored collateral is deleted while the verify command's own artifact survives", { skip: process.platform === "win32" && "Windows: a prompt passed to a .cmd shim as one argument is cut at its first newline and fails past 8191 characters, #562" }, () => {
+test("a rejected attempt's ignored collateral is deleted while the verify command's own artifact survives", () => {
   const repo = repoWithThreeTargetsAndIgnores();
   const bin = makeFakeBin("claude", COLLATERAL_INTO_VERIFY_DIR_EDITOR);
   // The sweep worktree is removed before the run returns, so the verify command — which runs inside
@@ -515,7 +516,7 @@ const VERIFY_SEEDS_IGNORED_FILES = (listing) =>
 // Edits its target, and while editing b.js overwrites two ignored files the verify seeded earlier.
 const OVERWRITE_IGNORED_EDITOR = `
 const fs = require("node:fs");
-const prompt = process.argv[process.argv.length - 1];
+${FAKE_CLAUDE_PROMPT}
 const target = prompt.match(/^file: (.+)$/m)[1];
 fs.appendFileSync(target, "// swept\\n");
 if (target === "b.js") {
@@ -530,7 +531,7 @@ process.stdout.write(JSON.stringify({ is_error: false, structured_output: { chan
 // user's real repository — so a run that continues asks a verify it cannot trust to authorize that
 // write. The sweep now stops at the overwrite: the attempt is skipped with a reason that says what
 // could not be restored, and every remaining target is reported as not attempted.
-test("an ignored file the agent overwrites stops the sweep — no later verify, and no later apply, in a tree it cannot restore", { skip: process.platform === "win32" && "Windows: a prompt passed to a .cmd shim as one argument is cut at its first newline and fails past 8191 characters, #562" }, () => {
+test("an ignored file the agent overwrites stops the sweep — no later verify, and no later apply, in a tree it cannot restore", () => {
   const repo = repoWithThreeTargetsAndIgnores();
   const bin = makeFakeBin("claude", OVERWRITE_IGNORED_EDITOR);
   const listingDir = makeTempDir("devcycle-sweep-overwrite-");
@@ -624,7 +625,7 @@ test("the revert deletes the ignored paths an attempt created and leaves on disk
 // attempt's `known`, so an agent overwriting it was read as having created it and the revert deleted a
 // pre-existing artifact the sweep never held — the exact destruction the created/overwrote split
 // exists to prevent — while the skip reason called the attempt "reverted".
-test("an ignored artifact the verify wrote after the purity pass is not deleted as the next attempt's own creation", { skip: process.platform === "win32" && "Windows: a prompt passed to a .cmd shim as one argument is cut at its first newline and fails past 8191 characters, #562" }, () => {
+test("an ignored artifact the verify wrote after the purity pass is not deleted as the next attempt's own creation", () => {
   const repo = repoWithTargetsAndIgnores(["a.js", "b.js", "c.js", "d.js", "e.js"]);
   const flagDir = makeTempDir("devcycle-sweep-late-");
   // The verify writes gen/late.txt on the first run after c.js's editor — i.e. after c.js's purity
@@ -634,7 +635,7 @@ test("an ignored artifact the verify wrote after the purity pass is not deleted 
     "claude",
     `
 const fs = require("node:fs");
-const prompt = process.argv[process.argv.length - 1];
+${FAKE_CLAUDE_PROMPT}
 const target = prompt.match(/^file: (.+)$/m)[1];
 fs.appendFileSync(target, "// swept\\n");
 if (target === "c.js") fs.writeFileSync(${JSON.stringify(flag)}, "");
@@ -683,7 +684,7 @@ process.stdout.write(JSON.stringify({ is_error: false, structured_output: { chan
 // failure skips one file and the run would otherwise carry on.
 const EDITOR_FAILING_AFTER = (body, others = "") => `
 const fs = require("node:fs");
-const prompt = process.argv[process.argv.length - 1];
+${FAKE_CLAUDE_PROMPT}
 const target = prompt.match(/^file: (.+)$/m)[1];
 if (target === "d.js") {
   ${body}
@@ -697,7 +698,7 @@ if (target === "d.js") {
 
 const SIX_TARGETS = ["a.js", "b.js", "c.js", "d.js", "e.js", "f.js"];
 
-test("an ignored file a failed editor created is deleted, so no later verify runs in a tree carrying it", { skip: process.platform === "win32" && "Windows: a prompt passed to a .cmd shim as one argument is cut at its first newline and fails past 8191 characters, #562" }, () => {
+test("an ignored file a failed editor created is deleted, so no later verify runs in a tree carrying it", () => {
   const repo = repoWithTargetsAndIgnores(SIX_TARGETS);
   const bin = makeFakeBin("claude", EDITOR_FAILING_AFTER(`fs.writeFileSync("gen/agent-junk.txt", "junk\\n");`));
   const listingDir = makeTempDir("devcycle-sweep-failed-created-");
@@ -734,7 +735,7 @@ test("an ignored file a failed editor created is deleted, so no later verify run
   }
 });
 
-test("an ignored file a failed editor overwrote stops the sweep — the untried targets never reach the real repository", { skip: process.platform === "win32" && "Windows: a prompt passed to a .cmd shim as one argument is cut at its first newline and fails past 8191 characters, #562" }, () => {
+test("an ignored file a failed editor overwrote stops the sweep — the untried targets never reach the real repository", () => {
   const repo = repoWithTargetsAndIgnores(SIX_TARGETS);
   const bin = makeFakeBin("claude", EDITOR_FAILING_AFTER(`fs.writeFileSync("gen/keep.txt", "clobbered\\n");`));
   const listingDir = makeTempDir("devcycle-sweep-failed-overwrote-");
@@ -782,7 +783,7 @@ test("an ignored file a failed editor overwrote stops the sweep — the untried 
 // Now the failed attempt's own creation is deleted before the next attempt opens its window, so
 // e.js writing the same path CREATES it, is charged as ordinary collateral, and the revert removes
 // it — the run continues because the tree really was restored.
-test("a failed editor's ignored residue is gone before the next attempt, which is charged with creating the same path", { skip: process.platform === "win32" && "Windows: a prompt passed to a .cmd shim as one argument is cut at its first newline and fails past 8191 characters, #562" }, () => {
+test("a failed editor's ignored residue is gone before the next attempt, which is charged with creating the same path", () => {
   const repo = repoWithTargetsAndIgnores(SIX_TARGETS);
   const bin = makeFakeBin(
     "claude",
@@ -833,13 +834,13 @@ function repoWithNonAsciiIgnoredDir() {
   return repo;
 }
 
-test("collateral inside an ignored directory with a non-ASCII name is caught, not cloaked by git's quoting", { skip: process.platform === "win32" && "Windows: a prompt passed to a .cmd shim as one argument is cut at its first newline and fails past 8191 characters, #562" }, () => {
+test("collateral inside an ignored directory with a non-ASCII name is caught, not cloaked by git's quoting", () => {
   const repo = repoWithNonAsciiIgnoredDir();
   const bin = makeFakeBin(
     "claude",
     `
 const fs = require("node:fs");
-const prompt = process.argv[process.argv.length - 1];
+${FAKE_CLAUDE_PROMPT}
 const target = prompt.match(/^file: (.+)$/m)[1];
 fs.appendFileSync(target, "// swept\\n");
 if (target === "b.js") fs.writeFileSync("café/collateral.js", "collateral\\n");
@@ -869,7 +870,7 @@ process.stdout.write(JSON.stringify({ is_error: false, structured_output: { chan
 
 // L4 (3): a previous sweep SIGKILLed mid-run leaves a worktree registration whose directory is gone;
 // `git worktree prune` before `worktree add` removes it instead of tripping over it.
-test("a stale worktree registration from a killed sweep is pruned, not tripped over", { skip: process.platform === "win32" && "Windows: a prompt passed to a .cmd shim as one argument is cut at its first newline and fails past 8191 characters, #562" }, () => {
+test("a stale worktree registration from a killed sweep is pruned, not tripped over", () => {
   const repo = repoWithJsFiles();
   const staleParent = makeTempDir("devcycle-stale-wt-");
   const stale = join(staleParent, "wt");

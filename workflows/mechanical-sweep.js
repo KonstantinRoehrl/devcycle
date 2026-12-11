@@ -392,11 +392,13 @@ async function main() {
   const targets = []; // { input, rel } — rel is repo-root-relative
   for (const input of args.files) {
     const abs = resolve(process.cwd(), input);
-    const rel = relative(repoRoot, abs);
-    if (isAbsolute(rel) || rel.startsWith(`..${sep}`) || rel === "..") {
+    const relNative = relative(repoRoot, abs);
+    if (isAbsolute(relNative) || relNative.startsWith(`..${sep}`) || relNative === "..") {
       skip(input, "outside the repository");
       continue;
     }
+    // Git reports paths with forward slashes on every platform; the later comparisons need the same form.
+    const rel = relNative.split(sep).join("/");
     if (seen.has(rel)) {
       skip(input, `duplicate of ${rel} already in the list`);
       continue;
