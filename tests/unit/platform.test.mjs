@@ -265,7 +265,7 @@ test("msysTool on Windows finds sh, ps and kill under Git for Windows' usr/bin",
   for (const name of ["sh", "ps", "kill"]) assert.match(msysTool(name), new RegExp(`[\\\\/]usr[\\\\/]bin[\\\\/]${name}\\.exe$`, "i"));
 });
 
-test("msysTool on Windows names the tool and Git for Windows when it cannot find it", { skip: process.platform !== "win32" && "Windows only: it checks files on this machine" }, () => {
+test("msysTool on Windows names the tool and Git for Windows when it cannot find it", () => {
   const fakeRoot = makeTempDir("devcycle-test-gitroot-");
   assert.throws(() => msysTool("kill", { platform: "win32", env: {}, execPath: join(fakeRoot, "ucrt64", "libexec", "git-core") }),
     /devcycle on Windows needs Git for Windows: kill\.exe was not found under .+ — install Git for Windows, or set CLAUDE_CODE_GIT_BASH_PATH/);
