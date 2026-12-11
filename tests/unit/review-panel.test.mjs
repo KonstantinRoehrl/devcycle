@@ -6,7 +6,7 @@ import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import panel from "../../workflows/review-panel.js";
-import { makeRepo, commitAll, makeFakeBin, runScript } from "./helpers.mjs";
+import { makeRepo, commitAll, makeFakeBin, runScript, FAKE_CLAUDE_PROMPT } from "./helpers.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const SCRIPT = join(here, "..", "..", "workflows", "review-panel.js");
@@ -289,7 +289,7 @@ test("panel end-to-end: lenses find, verifier confirms, dedup collapses, report 
   const bin = makeFakeBin(
     "claude",
     `
-const prompt = process.argv[process.argv.length - 1];
+${FAKE_CLAUDE_PROMPT}
 let out;
 if (prompt.includes("You are one lens")) {
   out = { findings: [{ file: "src/a.js", line: 1, claim: "exports 3 where the spec requires 2", severity: "high", measuredAgainst: "the spec" }] };
@@ -318,7 +318,7 @@ process.stdout.write(JSON.stringify({ is_error: false, structured_output: out })
 // test can count how many distinct chunks were reviewed. A chunk that carries hunk bodies
 // but no "diff --git" file header (the #5 failure mode) yields an UNATTRIBUTED finding.
 const multiChunkClaude = `
-const prompt = process.argv[process.argv.length - 1];
+${FAKE_CLAUDE_PROMPT}
 let out;
 if (prompt.includes("You are one lens")) {
   const i = prompt.indexOf("## Diff");
@@ -347,7 +347,7 @@ process.stdout.write(JSON.stringify({ is_error: false, structured_output: out })
 // #4: exercise main()'s diffChunks fan-out, its totalClaudeLensJobs guard, and cross-chunk
 // finding flattening in their n>1 form. The diff is many files, each well under the cap but
 // together over it, so whole-file packing yields >=2 chunks with no single-hunk truncation.
-test("panel fans out over a multi-chunk diff: all findings merge, correctly attributed, no coverage warning (#4)", { skip: process.platform === "win32" && "Windows: a prompt passed to a .cmd shim as one argument is cut at its first newline and fails past 8191 characters, #562" }, () => {
+test("panel fans out over a multi-chunk diff: all findings merge, correctly attributed, no coverage warning (#4)", () => {
   const repo = makeRepo();
   mkdirSync(join(repo, "src"), { recursive: true });
   const names = ["f1.js", "f2.js", "f3.js", "f4.js"];
@@ -376,7 +376,7 @@ test("panel fans out over a multi-chunk diff: all findings merge, correctly attr
   for (const f of report.findings) assert.ok(f.claim.includes(f.file), `finding misattributed: ${JSON.stringify(f)}`);
 });
 
-test("panel caps stage-1 fan-out at maxChunks and discloses the deferred chunks (F1)", { skip: process.platform === "win32" && "Windows: a prompt passed to a .cmd shim as one argument is cut at its first newline and fails past 8191 characters, #562" }, () => {
+test("panel caps stage-1 fan-out at maxChunks and discloses the deferred chunks (F1)", () => {
   const repo = makeRepo();
   mkdirSync(join(repo, "src"), { recursive: true });
   const names = ["f1.js", "f2.js", "f3.js", "f4.js"];
@@ -409,7 +409,7 @@ test("panel exits 1 when every lens reviewer fails (unusable CLI output)", () =>
 
 // A fake claude that answers every stage and reports back what its prompt contained.
 const echoingClaude = `
-const prompt = process.argv[process.argv.length - 1];
+${FAKE_CLAUDE_PROMPT}
 let out;
 if (prompt.includes("You are one lens")) {
   out = { findings: [{
@@ -442,7 +442,7 @@ test("scope {paths} reviews a file list with no spec and no diff", () => {
   assert.equal(report.findings[0].measuredAgainst, "repo convention");
 });
 
-test("a custom {key, charter} lens runs alongside a built-in key", { skip: process.platform === "win32" && "Windows: a prompt passed to a .cmd shim as one argument is cut at its first newline and fails past 8191 characters, #562" }, () => {
+test("a custom {key, charter} lens runs alongside a built-in key", () => {
   const repo = makeRepo();
   mkdirSync(join(repo, "src"), { recursive: true });
   writeFileSync(join(repo, "src", "a.js"), "module.exports = 1;\n");
@@ -508,7 +508,7 @@ test("with lenses omitted and no specPath, the spec lens is dropped and the othe
 
 // A fake claude whose summarizer reports back the panel notes its prompt carried.
 const noteEchoingClaude = `
-const prompt = process.argv[process.argv.length - 1];
+${FAKE_CLAUDE_PROMPT}
 let out;
 if (prompt.includes("You are one lens")) {
   out = { findings: [{ file: "src/a.js", line: 1, claim: "a finding", severity: "low", measuredAgainst: "repo convention" }] };
@@ -521,7 +521,7 @@ if (prompt.includes("You are one lens")) {
 process.stdout.write(JSON.stringify({ is_error: false, structured_output: out }));
 `;
 
-test("dropping the spec lens from a defaulted set is disclosed as a note that reaches the summary", { skip: process.platform === "win32" && "Windows: a prompt passed to a .cmd shim as one argument is cut at its first newline and fails past 8191 characters, #562" }, () => {
+test("dropping the spec lens from a defaulted set is disclosed as a note that reaches the summary", () => {
   const repo = makeRepo();
   mkdirSync(join(repo, "src"), { recursive: true });
   writeFileSync(join(repo, "src", "a.js"), "module.exports = 1;\n");
@@ -537,7 +537,7 @@ test("dropping the spec lens from a defaulted set is disclosed as a note that re
 // A fake claude whose lens reports no line at all, and whose verifier reports back
 // whether a line reached its prompt.
 const linelessClaude = `
-const prompt = process.argv[process.argv.length - 1];
+${FAKE_CLAUDE_PROMPT}
 let out;
 if (prompt.includes("You are one lens")) {
   out = { findings: [{ file: "src/a.js", claim: "no line reported", severity: "medium", measuredAgainst: "repo convention" }] };
@@ -552,7 +552,7 @@ if (prompt.includes("You are one lens")) {
 process.stdout.write(JSON.stringify({ is_error: false, structured_output: out }));
 `;
 
-test("a truncated diff is disclosed in the panel's own output, not only in the reviewer prompts", { skip: process.platform === "win32" && "Windows: a prompt passed to a .cmd shim as one argument is cut at its first newline and fails past 8191 characters, #562" }, () => {
+test("a truncated diff is disclosed in the panel's own output, not only in the reviewer prompts", () => {
   const repo = makeRepo();
   mkdirSync(join(repo, "src"), { recursive: true });
   writeFileSync(join(repo, "src", "a.js"), "// base\n");
@@ -644,7 +644,7 @@ test("stage 1 caps concurrent lens subprocesses instead of spawning one per job"
     "claude",
     `
 const fs = require("node:fs");
-const prompt = process.argv[process.argv.length - 1];
+${FAKE_CLAUDE_PROMPT}
 if (prompt.includes("You are one lens")) {
   // Small O_APPEND writes are atomic, so the file's line order IS the event order.
   fs.appendFileSync(${JSON.stringify(eventLog)}, "S\\n");
@@ -717,7 +717,7 @@ process.stdout.write(JSON.stringify({ is_error: false, structured_output: { find
 // ---------- §4 engine fixes ----------
 
 // #189 — a null payload and a non-array `findings` each degrade to a note; the panel survives.
-test("malformed lens envelopes (null and non-array) degrade to notes; the panel survives (#189)", { skip: process.platform === "win32" && "Windows: a prompt passed to a .cmd shim as one argument is cut at its first newline and fails past 8191 characters, #562" }, () => {
+test("malformed lens envelopes (null and non-array) degrade to notes; the panel survives (#189)", () => {
   const repo = makeRepo();
   mkdirSync(join(repo, "src"), { recursive: true });
   writeFileSync(join(repo, "src", "a.js"), "module.exports = 1;\n");
@@ -725,7 +725,7 @@ test("malformed lens envelopes (null and non-array) degrade to notes; the panel 
   commitAll(repo, "base");
   writeFileSync(join(repo, "src", "a.js"), "module.exports = 3;\n");
   const bin = makeFakeBin("claude", `
-const prompt = process.argv[process.argv.length - 1];
+${FAKE_CLAUDE_PROMPT}
 let out;
 if (prompt.includes("You are one lens")) {
   if (prompt.includes("Correctness and security")) out = null;              // agent-cli rejects a null payload as non-object; surfaces as a lens-failed note
@@ -743,14 +743,14 @@ process.stdout.write(JSON.stringify({ is_error: false, structured_output: out })
 });
 
 // #190 — a lens strength surfaces in its own channel, unranked and unverified.
-test("a lens strength surfaces in its own channel, unranked and unverified (#190)", { skip: process.platform === "win32" && "Windows: a prompt passed to a .cmd shim as one argument is cut at its first newline and fails past 8191 characters, #562" }, () => {
+test("a lens strength surfaces in its own channel, unranked and unverified (#190)", () => {
   const repo = makeRepo();
   mkdirSync(join(repo, "src"), { recursive: true });
   writeFileSync(join(repo, "src", "a.js"), "module.exports = 1;\n");
   commitAll(repo, "base");
   writeFileSync(join(repo, "src", "a.js"), "module.exports = 2;\n");
   const bin = makeFakeBin("claude", `
-const prompt = process.argv[process.argv.length - 1];
+${FAKE_CLAUDE_PROMPT}
 let out;
 if (prompt.includes("You are one lens")) {
   if (prompt.includes("Correctness and security")) {
@@ -774,14 +774,14 @@ process.stdout.write(JSON.stringify({ is_error: false, structured_output: out })
 });
 
 // #191 — the adversarial verifier is dispatched with Bash in its --tools.
-test("the adversarial verifier is dispatched with Bash (#191)", { skip: process.platform === "win32" && "Windows: a prompt passed to a .cmd shim as one argument is cut at its first newline and fails past 8191 characters, #562" }, () => {
+test("the adversarial verifier is dispatched with Bash (#191)", () => {
   const repo = makeRepo();
   mkdirSync(join(repo, "src"), { recursive: true });
   writeFileSync(join(repo, "src", "a.js"), "module.exports = 1;\n");
   commitAll(repo, "base");
   writeFileSync(join(repo, "src", "a.js"), "module.exports = 2;\n");
   const bin = makeFakeBin("claude", `
-const prompt = process.argv[process.argv.length - 1];
+${FAKE_CLAUDE_PROMPT}
 const toolsArg = process.argv.find((a) => a.startsWith("--tools=")) || "";
 let out;
 if (prompt.includes("You are one lens")) {
@@ -801,7 +801,7 @@ process.stdout.write(JSON.stringify({ is_error: false, structured_output: out })
 });
 
 // #192 — the spec reaches only the spec lens.
-test("the spec reaches only the spec lens, not correctness or simplify (#192)", { skip: process.platform === "win32" && "Windows: a prompt passed to a .cmd shim as one argument is cut at its first newline and fails past 8191 characters, #562" }, () => {
+test("the spec reaches only the spec lens, not correctness or simplify (#192)", () => {
   const repo = makeRepo();
   mkdirSync(join(repo, "src"), { recursive: true });
   writeFileSync(join(repo, "src", "a.js"), "module.exports = 1;\n");
@@ -809,7 +809,7 @@ test("the spec reaches only the spec lens, not correctness or simplify (#192)", 
   commitAll(repo, "base");
   writeFileSync(join(repo, "src", "a.js"), "module.exports = 2;\n");
   const bin = makeFakeBin("claude", `
-const prompt = process.argv[process.argv.length - 1];
+${FAKE_CLAUDE_PROMPT}
 let out;
 if (prompt.includes("You are one lens")) {
   const sawSpec = prompt.includes("SPECMARKER_UNIQUE");
@@ -840,7 +840,7 @@ test("panel emits costByLens with a per-lens sum and a panel-overhead entry", ()
   const bin = makeFakeBin(
     "claude",
     `
-const prompt = process.argv[process.argv.length - 1];
+${FAKE_CLAUDE_PROMPT}
 let out;
 if (prompt.includes("adversarial verifier")) out = { verified: true, verification: "ok" };
 else if (prompt.includes("You are one lens")) out = { findings: [{ file: "src/a.js", line: 1, claim: "x", severity: "low", measuredAgainst: "conv" }], strengths: [] };
@@ -858,7 +858,7 @@ process.stdout.write(JSON.stringify({ is_error: false, structured_output: out, t
 // #192 follow-up — the spec reaches the BUILT-IN spec lens only. A caller-supplied
 // { key, charter } lens defaults wantsSpec=false regardless of its key, so a custom
 // lens keyed "spec" does not receive the spec (opting in is out of scope, per the design).
-test("a caller-supplied lens keyed \"spec\" does not receive the spec; only the built-in spec lens does (#192)", { skip: process.platform === "win32" && "Windows: a prompt passed to a .cmd shim as one argument is cut at its first newline and fails past 8191 characters, #562" }, () => {
+test("a caller-supplied lens keyed \"spec\" does not receive the spec; only the built-in spec lens does (#192)", () => {
   const repo = makeRepo();
   mkdirSync(join(repo, "src"), { recursive: true });
   writeFileSync(join(repo, "src", "a.js"), "module.exports = 1;\n");
@@ -866,7 +866,7 @@ test("a caller-supplied lens keyed \"spec\" does not receive the spec; only the 
   commitAll(repo, "base");
   writeFileSync(join(repo, "src", "a.js"), "module.exports = 2;\n");
   const bin = makeFakeBin("claude", `
-const prompt = process.argv[process.argv.length - 1];
+${FAKE_CLAUDE_PROMPT}
 let out;
 if (prompt.includes("You are one lens")) {
   const sawSpec = prompt.includes("SPECMARKER_UNIQUE");
@@ -942,7 +942,7 @@ test("the reconciler falls back to the built-in summary when the summary agent r
   const claude = makeFakeBin(
     "claude",
     `
-const prompt = process.argv[process.argv.length - 1];
+${FAKE_CLAUDE_PROMPT}
 let out;
 if (prompt.includes("You are one lens")) out = { findings: [{ file: "a.js", line: 1, claim: "exports 2", severity: "low", measuredAgainst: "the spec" }] };
 else if (prompt.includes("adversarial verifier")) out = { verified: true, verification: "read a.js" };
@@ -972,7 +972,7 @@ function resultDirFixture(lensBody = "") {
   const bin = makeFakeBin("claude", `
 const fs = require("node:fs");
 const path = require("node:path");
-const prompt = process.argv[process.argv.length - 1];
+${FAKE_CLAUDE_PROMPT}
 const reply = (out) => process.stdout.write(JSON.stringify({ is_error: false, total_cost_usd: 0.5, structured_output: out }));
 const lensMatch = prompt.match(/Your single lens:\\n(\\w+)/);
 if (prompt.includes("You are one lens")) {
@@ -993,14 +993,14 @@ if (prompt.includes("You are one lens")) {
 
 const threeLenses = ["alpha", "beta", "gamma"].map((key) => ({ key, charter: `${key} review.` }));
 
-test("with no resultDir the panel writes nothing", { skip: process.platform === "win32" && "Windows: a prompt passed to a .cmd shim as one argument is cut at its first newline and fails past 8191 characters, #562" }, () => {
+test("with no resultDir the panel writes nothing", () => {
   const { repo, bin } = resultDirFixture();
   const res = runPanel({ scope: { ref: "HEAD" }, lenses: threeLenses }, { cwd: repo, binDirs: [bin] });
   assert.equal(res.status, 0, `stderr: ${res.stderr}`);
   assert.equal(existsSync(join(repo, ".devcycle")), false);
 });
 
-test("a lens's result file lands as the lens resolves, not when the panel ends", { skip: process.platform === "win32" && "Windows: a prompt passed to a .cmd shim as one argument is cut at its first newline and fails past 8191 characters, #562" }, () => {
+test("a lens's result file lands as the lens resolves, not when the panel ends", () => {
   // gamma waits for alpha's and beta's files, so it can only pass while the panel is still running.
   const { repo, bin, calls } = resultDirFixture(`
   if (lens === "gamma") {
@@ -1019,7 +1019,7 @@ test("a lens's result file lands as the lens resolves, not when the panel ends",
   assert.equal(calls().filter((c) => c === "lens gamma").length, 1, "gamma passed its barrier on the first attempt");
 });
 
-test("a rerun over the same directory runs only the lens with no result file", { skip: process.platform === "win32" && "Windows: a prompt passed to a .cmd shim as one argument is cut at its first newline and fails past 8191 characters, #562" }, () => {
+test("a rerun over the same directory runs only the lens with no result file", () => {
   // The two-attempt retry means gamma fails twice in the first run; the flag file lifts that.
   const { repo, bin, calls } = resultDirFixture(`
   if (lens === "gamma" && !fs.existsSync("gamma-may-pass")) process.exit(1);`);
@@ -1047,7 +1047,7 @@ test("a rerun over the same directory runs only the lens with no result file", {
   assert.deepEqual([cost.alpha, cost.beta, cost.gamma], [0, 0, 0.5], "costByLens is this run's spend");
 });
 
-test("a finished round replays with no lens and no verifier, from its directory alone", { skip: process.platform === "win32" && "Windows: a prompt passed to a .cmd shim as one argument is cut at its first newline and fails past 8191 characters, #562" }, () => {
+test("a finished round replays with no lens and no verifier, from its directory alone", () => {
   const { repo, bin, calls } = resultDirFixture();
   const first = runPanel({ scope: { ref: "HEAD" }, lenses: threeLenses, resultDir: ROUND_DIR }, { cwd: repo, binDirs: [bin] });
   assert.equal(first.status, 0, `stderr: ${first.stderr}`);
@@ -1067,7 +1067,7 @@ test("a directory with no saved arguments is a fatal error naming the file", () 
   assert.match(res.stderr, /no saved arguments at \.devcycle\/review\/round-1\/_args\.json/);
 });
 
-test("a moved diff re-runs its lenses and verifiers instead of replaying them", { skip: process.platform === "win32" && "Windows: a prompt passed to a .cmd shim as one argument is cut at its first newline and fails past 8191 characters, #562" }, () => {
+test("a moved diff re-runs its lenses and verifiers instead of replaying them", () => {
   const { repo, bin, calls } = resultDirFixture();
   const args = { scope: { ref: "HEAD" }, lenses: threeLenses, resultDir: ROUND_DIR };
   assert.equal(runPanel(args, { cwd: repo, binDirs: [bin] }).status, 0);
@@ -1081,7 +1081,7 @@ test("a moved diff re-runs its lenses and verifiers instead of replaying them", 
   assert.equal(added.filter((c) => c === "verify").length, 3);
 });
 
-test("a multi-chunk lens keeps its finished chunks and re-runs only the missing one", { skip: process.platform === "win32" && "Windows: a prompt passed to a .cmd shim as one argument is cut at its first newline and fails past 8191 characters, #562" }, () => {
+test("a multi-chunk lens keeps its finished chunks and re-runs only the missing one", () => {
   const repo = makeRepo();
   mkdirSync(join(repo, "src"), { recursive: true });
   const names = ["f1.js", "f2.js", "f3.js", "f4.js"];
@@ -1091,7 +1091,7 @@ test("a multi-chunk lens keeps its finished chunks and re-runs only the missing 
   const callLog = join(makeTempDir("devcycle-panel-chunks-"), "calls.log");
   const bin = makeFakeBin("claude", `
 const fs = require("node:fs");
-const prompt = process.argv[process.argv.length - 1];
+${FAKE_CLAUDE_PROMPT}
 const reply = (out) => process.stdout.write(JSON.stringify({ is_error: false, structured_output: out }));
 if (prompt.includes("You are one lens")) {
   const diff = prompt.slice(prompt.indexOf("## Diff"));
@@ -1114,7 +1114,7 @@ if (prompt.includes("You are one lens")) {
   assert.deepEqual(added, ["f4"]);
 });
 
-test("a verifier that could not run stores no verdict, so the rerun retries only that finding", { skip: process.platform === "win32" && "Windows: a prompt passed to a .cmd shim as one argument is cut at its first newline and fails past 8191 characters, #562" }, () => {
+test("a verifier that could not run stores no verdict, so the rerun retries only that finding", () => {
   const repo = makeRepo();
   mkdirSync(join(repo, "src"), { recursive: true });
   writeFileSync(join(repo, "src", "a.js"), "module.exports = 1;\n");
@@ -1123,7 +1123,7 @@ test("a verifier that could not run stores no verdict, so the rerun retries only
   const callLog = join(makeTempDir("devcycle-panel-verdicts-"), "calls.log");
   const bin = makeFakeBin("claude", `
 const fs = require("node:fs");
-const prompt = process.argv[process.argv.length - 1];
+${FAKE_CLAUDE_PROMPT}
 const reply = (out) => process.stdout.write(JSON.stringify({ is_error: false, structured_output: out }));
 if (prompt.includes("You are one lens")) {
   reply({ findings: ["one", "two"].map((id) => ({ file: "src/a.js", claim: "finding " + id, severity: "high", measuredAgainst: "the spec" })) });
@@ -1159,7 +1159,7 @@ test("resultDir outside .devcycle/review/ is rejected before anything is written
   assert.equal(existsSync(join(repo, ".devcycle")), false);
 });
 
-test("a caller-supplied lens key cannot leave the result directory", { skip: process.platform === "win32" && "Windows: a prompt passed to a .cmd shim as one argument is cut at its first newline and fails past 8191 characters, #562" }, () => {
+test("a caller-supplied lens key cannot leave the result directory", () => {
   assert.equal(panel.lensResultFile("../../escape"), "..%2F..%2Fescape.json");
   assert.equal(panel.lensResultFile(".."), "...json");
   const { repo, bin } = resultDirFixture();
@@ -1169,7 +1169,7 @@ test("a caller-supplied lens key cannot leave the result directory", { skip: pro
   assert.equal(existsSync(join(repo, ".devcycle", "escape.json")), false);
 });
 
-test("a result file that cannot be written leaves the review intact", { skip: process.platform === "win32" && "Windows: a prompt passed to a .cmd shim as one argument is cut at its first newline and fails past 8191 characters, #562" }, () => {
+test("a result file that cannot be written leaves the review intact", () => {
   const { repo, bin } = resultDirFixture();
   mkdirSync(join(repo, ".devcycle"));
   writeFileSync(join(repo, ".devcycle", "review"), "a file where the directory belongs");
@@ -1212,7 +1212,7 @@ for (const [name, path, stderr, status, state] of REFUSALS)
     assert.equal(res.stdout, "");
   });
 
-test("the guard starts a cycle's approved panel, and a standalone panel next to a single state file", { skip: process.platform === "win32" && "Windows: a prompt passed to a .cmd shim as one argument is cut at its first newline and fails past 8191 characters, #562" }, () => {
+test("the guard starts a cycle's approved panel, and a standalone panel next to a single state file", () => {
   const approved = guardRepo();
   const ok = runScript(SCRIPT, { scope: { ref: "HEAD" }, lenses: threeLenses, decisionPath: decisionFile(cycleRecord()) }, { cwd: approved.repo, binDirs: [approved.bin] });
   assert.equal(ok.status, 0, ok.stderr);
@@ -1221,7 +1221,7 @@ test("the guard starts a cycle's approved panel, and a standalone panel next to 
   assert.equal(standalone.status, 0, `a paused single cycle must not block a standalone panel: ${standalone.stderr}`);
 });
 
-test("a resume through _args.json re-checks the saved decision record", { skip: process.platform === "win32" && "Windows: a prompt passed to a .cmd shim as one argument is cut at its first newline and fails past 8191 characters, #562" }, () => {
+test("a resume through _args.json re-checks the saved decision record", () => {
   const { repo, bin } = guardRepo();
   const record = decisionFile(cycleRecord());
   const first = runScript(SCRIPT, { scope: { ref: "HEAD" }, lenses: threeLenses, resultDir: ROUND_DIR, decisionPath: record }, { cwd: repo, binDirs: [bin] });
