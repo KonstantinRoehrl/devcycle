@@ -127,6 +127,16 @@ function commandErrors(path, tool) {
   return errors;
 }
 
+// `symbolLevel` means the source can name an exported or module-level symbol with no non-test use, which is what
+// `needsSymbolLevelSource` kinds read. Locals-only linters and compilers never do, so a source that claims it must report `test-only-code`.
+function symbolLevelErrors(path, entry) {
+  if (entry.symbolLevel === undefined) return [];
+  if (typeof entry.symbolLevel !== "boolean") return [`${path}.symbolLevel: must be a boolean`];
+  if (entry.symbolLevel && !(Array.isArray(entry.kinds) && entry.kinds.includes("test-only-code")))
+    return [`${path}.symbolLevel: a source that names an exported symbol only tests use must report test-only-code`];
+  return [];
+}
+
 function optionalFieldErrors(path, tool) {
   const errors = [];
   if (tool.when !== undefined) {
@@ -149,7 +159,7 @@ function optionalFieldErrors(path, tool) {
     }
   }
   if (tool.needsDependencies !== undefined && typeof tool.needsDependencies !== "boolean") errors.push(`${path}.needsDependencies: must be a boolean`);
-  if (tool.symbolLevel !== undefined && typeof tool.symbolLevel !== "boolean") errors.push(`${path}.symbolLevel: must be a boolean`);
+  errors.push(...symbolLevelErrors(path, tool));
   if (tool.outputFormat !== undefined && (!OUTPUT_FORMATS.includes(tool.outputFormat) || tool.adapter !== "raw"))
     errors.push(`${path}.outputFormat: must be one of ${OUTPUT_FORMATS.join(", ")}, and only on a raw-adapter tool`);
   if (tool.projects !== undefined) {
@@ -316,7 +326,7 @@ function scannerErrors(scanners, stackKeys, sweeps, tools) {
     if (!sweepKinds) errors.push(`${path}.sweep: ${JSON.stringify(scanner.sweep)} is not a sweep`);
     if (!isNonEmptyStringArray(scanner.kinds) || (sweepKinds && !subsetOf(scanner.kinds, sweepKinds))) errors.push(`${path}.kinds: must be a non-empty subset of its sweep's kinds`);
     if (scanner.stacks !== null && (!isStringArray(scanner.stacks) || !subsetOf(scanner.stacks, stackKeys))) errors.push(`${path}.stacks: must be null or a subset of the stacks`);
-    if (scanner.symbolLevel !== undefined && typeof scanner.symbolLevel !== "boolean") errors.push(`${path}.symbolLevel: must be a boolean`);
+    errors.push(...symbolLevelErrors(path, scanner));
     if (scanner.scope !== undefined && scanner.scope !== "hotspots") errors.push(`${path}.scope: must be "hotspots" when set`);
     if (scanner.excludePathsOf !== undefined && !tools.some((t) => isObject(t) && t.id === scanner.excludePathsOf && sharesIgnoreList(t)))
       errors.push(`${path}.excludePathsOf: must name a registered tool whose invocation passes --ignore`);

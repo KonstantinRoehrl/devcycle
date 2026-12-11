@@ -249,7 +249,9 @@ scripts the test file spawns. Its kinds:
   link to each other in both sections and clear together. The kind is full only when `dead-code` is and
   at least one source that finds symbol-level dead code (a registry `symbolLevel` tool) applied and
   every such source ran in full; the file-level static-assets scanner does not count, and an
-  `--extra-candidates` source never makes the kind full on its own.
+  `--extra-candidates` source never makes the kind full on its own. `symbolLevel` means the tool can name an
+  exported or module-level symbol with no non-test use, so it must report `test-only-code` (the registry validator
+  enforces it); only knip does, not a locals-only tool (`tsc`, eslint, `dotnet-build`) or one that counts a test's use as a use.
 - `legacy-test` — a subject is deprecated and no non-test file references it. The marker must belong
   to the subject's own declaration: a comment, decorator or attribute run directly above it (it stops at
   the first blank or code line), or, in Python, a `DeprecationWarning` inside the function's own body (a class's: its own body and constructor only).

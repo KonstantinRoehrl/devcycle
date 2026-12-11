@@ -13,13 +13,15 @@ are evidence of their moment — they get a forward pointer here, never a rewrit
 
 The hollow-test helper rule also reaches every shape a test can call a helper through (namespace, whole-module, default, inline and re-exported imports, aliases and packages, Python absolute imports, Go sibling files, Java and Rust static imports) and suspects any hollow reason, not only "no assertion", which moved the two figures below.
 
+Only a tool that reports `test-only-code` is `symbolLevel` (knip): `tsc`, eslint and `dotnet-build` report unused locals and private members, and `vulture`, `staticcheck`, `deadcode` and `cargo-check` count a test's use as a use, so none of them sees an exported symbol only tests call and none may make `obsolete-test` full. The registry validator enforces it and the sweep docs say so, which moved the figures again.
+
 **Supersedes:** nothing reversed.
 
 **Budgets:**
 
 ```text
-budget: context-budget.json playbooks/maintaining-the-repo.md 101333
-budget: surface-budget.json surfaceTotal 8273
+budget: context-budget.json playbooks/maintaining-the-repo.md 101618
+budget: surface-budget.json surfaceTotal 8275
 ```
 
 ## 2026-12-11 — The hollow-test rule treats an imported assertion helper as unrecognized (#484)

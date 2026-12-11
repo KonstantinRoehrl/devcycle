@@ -305,10 +305,20 @@ test("the test-hygiene scanner is registered for every stack, with its five kind
 test("the registry marks which dead-code sources find symbol-level dead code, and which kind waits on them", () => {
   const reg = loadRegistry();
   const symbolLevel = reg.tools.filter((t) => t.symbolLevel).map((t) => t.id).sort();
-  assert.deepEqual(symbolLevel, ["cargo-check", "deadcode", "dotnet-build", "eslint", "knip", "staticcheck", "tsc", "vulture"].sort());
+  assert.deepEqual(symbolLevel, ["knip"], "only a tool that names an exported symbol only tests use is symbol-level");
   assert.equal(Object.values(reg.scanners).some((s) => s.symbolLevel), false, "no built-in scanner finds symbol-level dead code");
   assert.equal(kindIndex(reg).get("obsolete-test").needsSymbolLevelSource, true);
   assert.equal(kindIndex(reg).get("legacy-test").needsSymbolLevelSource, undefined);
+});
+
+test("symbolLevel is only claimed by a tool or scanner whose kinds include test-only-code", () => {
+  for (const id of ["tsc", "eslint", "dotnet-build", "vulture"]) {
+    expectError((reg) => { tool(reg, id).symbolLevel = true; }, new RegExp(`tools\\[${id}\\]\\.symbolLevel: .*test-only-code`));
+  }
+  expectError((reg) => { reg.scanners["static-assets"].symbolLevel = true; }, /scanners\.static-assets\.symbolLevel: .*test-only-code/);
+  const reg = fresh();
+  tool(reg, "knip").symbolLevel = true;
+  assert.deepEqual(validateRegistry(reg), []);
 });
 
 test("symbolLevel is a boolean on a tool or scanner, and needsSymbolLevelSource needs dependsOnKinds", () => {

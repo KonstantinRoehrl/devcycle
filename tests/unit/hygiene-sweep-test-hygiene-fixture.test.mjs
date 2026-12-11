@@ -87,15 +87,37 @@ test("the obsolete kind is not full when only the stack-less static-assets scann
   }, { tree: HOLLOW_OBSOLETE, extraCandidates: DEAD_FN });
 });
 
-test("the obsolete kind is full once a symbol-level dead-code tool applied and ran in full, and not when it failed", () => {
-  const tree = { "pyproject.toml": "", "app.py": "def f():\n    return 1\n", "tests/test_app.py": "from app import f\n\n\ndef test_f():\n    assert f() == 1\n" };
-  const ok = (stdout = "", status = 0) => ({ status, stdout, stderr: "", error: null });
-  const vulture = (status) => ({ argv }) => (argv.includes("--version") ? ok("vulture 2.16\n") : ok("", status));
+const okRun = (stdout = "", status = 0) => ({ status, stdout, stderr: "", error: null });
+
+// A tool that reports only unused locals or private members, or only what nothing at all uses, never sees an exported
+// symbol that only tests call, so "no obsolete tests" claimed on its run alone would be vacuous.
+const LOCALS_ONLY_REPOS = [
+  ["vulture", { "pyproject.toml": "", "app.py": "def f():\n    return 1\n", "tests/test_app.py": "from app import f\n\n\ndef test_f():\n    assert f() == 1\n" },
+    ({ argv }) => (argv.includes("--version") ? okRun("vulture 2.16\n") : okRun())],
+  ["staticcheck", { "go.mod": "module m\n", "m.go": "package m\n\nfunc F() int { return 1 }\n", "m_test.go": "package m\n\nimport \"testing\"\n\nfunc TestF(t *testing.T) {\n\tif F() != 1 {\n\t\tt.Fatal()\n\t}\n}\n" },
+    () => okRun()],
+];
+
+for (const [id, tree, runTool] of LOCALS_ONLY_REPOS) {
+  test(`the obsolete kind is not full when only ${id}, a tool that cannot see an exported symbol only tests call, ran in full`, () => {
+    withSweep(({ coverage }) => {
+      assert.equal(coverage.rows.find((r) => r.source === id).status, "ran");
+      assert.ok(coverage.fullKinds.includes("dead-code"), "the tool ran in full, so dead-code is full");
+      assert.ok(!coverage.fullKinds.includes("obsolete-test"));
+    }, { tree, extraCandidates: [], onPath: () => true, runTool });
+  });
+}
+
+test("the obsolete kind is full once knip, a symbol-level tool, ran in full, and not when it failed", () => {
+  const tree = { "package.json": "{}", "node_modules/dep/index.js": "", "app.mjs": "export function f() {\n  return 1;\n}\n",
+    "app.test.mjs": 'import { test } from "node:test";\nimport assert from "node:assert/strict";\nimport { f } from "./app.mjs";\n\ntest("f", () => {\n  assert.equal(f(), 1);\n});\n' };
+  const knip = (stdout) => ({ argv }) => (argv.some((a) => a.startsWith("knip@")) ? okRun(stdout) : okRun());
   withSweep(({ coverage }) => {
+    assert.equal(coverage.rows.find((r) => r.source === "knip").status, "ran");
     assert.ok(coverage.fullKinds.includes("obsolete-test"));
-  }, { tree, extraCandidates: [], onPath: () => true, runTool: vulture(0) });
+  }, { tree, extraCandidates: [], onPath: () => true, runTool: knip('{"issues":[]}') });
   withSweep(({ coverage }) => {
-    assert.equal(coverage.rows.find((r) => r.source === "vulture").status, "failed");
+    assert.equal(coverage.rows.find((r) => r.source === "knip").status, "failed");
     assert.ok(!coverage.fullKinds.includes("obsolete-test"));
-  }, { tree, extraCandidates: [], onPath: () => true, runTool: vulture(2) });
+  }, { tree, extraCandidates: [], onPath: () => true, runTool: knip("not json") });
 });
