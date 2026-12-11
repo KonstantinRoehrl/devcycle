@@ -194,3 +194,31 @@ test("#183: no workflows/ directory, no not-covered line", () => {
     assert.doesNotMatch(run(["--dir", dir], dir).stdout, /not covered/);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
+
+test("--json prints the dead and the test-only exports as sweep candidates", () => {
+  const dir = makeFixture({
+    "scripts/a.mjs": "export const used = 1;\n\nexport function orphan() {}\nexport const tested = 3;\n",
+    "scripts/b.mjs": "import { used } from './a.mjs';\nconsole.log(used);\n",
+    "tests/a.test.mjs": "import { tested } from '../scripts/a.mjs';\n",
+  });
+  try {
+    const res = run(["--json", "--dir", dir], dir);
+    assert.equal(res.status, 0, res.stderr);
+    assert.deepEqual(JSON.parse(res.stdout), [
+      { kind: "dead-code", file: "scripts/a.mjs", line: 3, symbol: "orphan", detail: "dead-export-check: no importer" },
+      { kind: "test-only-code", file: "scripts/a.mjs", line: 4, symbol: "tested", detail: "dead-export-check: imported only by tests" },
+    ]);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("--json counts a test's namespace import as test use", () => {
+  const dir = makeFixture({
+    "scripts/a.mjs": "export const x = 1;\n",
+    "tests/a.test.mjs": "import * as a from '../scripts/a.mjs';\nconsole.log(a);\n",
+  });
+  try {
+    const res = run(["--json", "--dir", dir], dir);
+    assert.equal(res.status, 0, res.stderr);
+    assert.deepEqual(JSON.parse(res.stdout).map((c) => [c.symbol, c.kind]), [["x", "test-only-code"]]);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});

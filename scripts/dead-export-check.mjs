@@ -13,6 +13,9 @@
 // We flag exported SYMBOLS, never whole modules, so a CLI entry point invoked as
 // `node scripts/x.mjs` (never imported) is never itself flagged; only its individual exports
 // unused by production code are reported. Orphan-file detection is out of scope.
+//
+// `--json` prints the findings as one JSON array, splitting test-only exports from dead ones, for
+// `hygiene-sweep.mjs run --extra-candidates` to read.
 import { readFileSync, readdirSync, lstatSync, existsSync } from "node:fs";
 import { join, relative, resolve, dirname, sep } from "node:path";
 import { parseFlags, requireValue } from "./cli-flags.mjs";
@@ -20,13 +23,15 @@ import { parseFlags, requireValue } from "./cli-flags.mjs";
 // workflows/ holds CommonJS .js, which this script does not parse; it is named as not covered at the end.
 const EXPORT_DIRS = ["scripts"];
 const args = process.argv.slice(2);
-const KNOWN_FLAGS = { "--dir": "value" };
+const KNOWN_FLAGS = { "--dir": "value", "--json": "none" };
 const root = process.cwd();
 
 let explicitDir = null;
+let asJson = false;
 try {
   const { flags } = parseFlags(args, KNOWN_FLAGS);
   explicitDir = requireValue(flags, "--dir") ?? null;
+  asJson = Boolean(flags["--json"]);
 } catch (err) {
   console.error(`dead-export-check: ${err.message}`);
   process.exit(1);
@@ -76,7 +81,7 @@ const PRUNED_USE_DIRS = new Set(["tests", ".git", "node_modules", ".devcycle"]);
 
 // Sorted recursive walk of *.mjs under dir, skipping PRUNED_USE_DIRS; used to build the
 // repo-wide use-site corpus.
-function collectUseSites(dir) {
+function collectUseSites(dir, pruned = PRUNED_USE_DIRS) {
   const out = [];
   let names;
   try {
@@ -87,8 +92,8 @@ function collectUseSites(dir) {
   for (const name of names) {
     const p = join(dir, name);
     if (isRegularDir(p)) {
-      if (PRUNED_USE_DIRS.has(name)) continue;
-      out.push(...collectUseSites(p));
+      if (pruned.has(name)) continue;
+      out.push(...collectUseSites(p, pruned));
     } else if (isRegularMjs(p)) out.push(p);
   }
   return out;
@@ -167,9 +172,15 @@ if (exportSites.length === 0)
 
 const useSites = collectUseSites(scanRoot).filter((file) => !isTest(file));
 
-const modules = new Map(); // absPath -> { names, namespaceUsed, usedNames } — export sites only
+const modules = new Map(); // absPath -> { names, namespaceUsed, usedNames, testNamespaceUsed, testUsedNames } — export sites only
 for (const file of exportSites)
-  modules.set(file, { names: parseExports(readFileSync(file, "utf8")), namespaceUsed: false, usedNames: new Set() });
+  modules.set(file, {
+    names: parseExports(readFileSync(file, "utf8")),
+    namespaceUsed: false,
+    usedNames: new Set(),
+    testNamespaceUsed: false,
+    testUsedNames: new Set(),
+  });
 
 const notes = [];
 for (const file of useSites) {
@@ -186,11 +197,66 @@ for (const file of useSites) {
   }
 }
 
-const dead = [];
+const deadExports = [];
 for (const [file, mod] of [...modules].sort((a, b) => a[0].localeCompare(b[0]))) {
   if (mod.namespaceUsed) continue;
   for (const name of [...mod.names].sort())
-    if (!mod.usedNames.has(name)) dead.push(`${relative(root, file)}:${name}`);
+    if (!mod.usedNames.has(name)) deadExports.push({ file, name });
+}
+const dead = deadExports.map(({ file, name }) => `${relative(root, file)}:${name}`);
+
+// 1-based line of the first declaration of `name`, matched the way parseExports matched it.
+function declarationLine(src, name) {
+  const lines = src.split("\n");
+  const escaped = name.replace(/\$/g, "\\$");
+  const patterns =
+    name === "default"
+      ? [/^\s*export\s+default\b/]
+      : [
+          new RegExp(`^\\s*export\\s+(?:async\\s+)?(?:function\\*?|const|let|var|class)\\s+${escaped}(?![\\w$])`),
+          new RegExp(`^\\s*export\\s+\\{[^}]*(?<![\\w$])${escaped}(?![\\w$])`),
+        ];
+  for (const re of patterns) {
+    const i = lines.findIndex((l) => re.test(l));
+    if (i !== -1) return i + 1;
+  }
+  return null;
+}
+
+const byFileThenSymbol = (a, b) =>
+  a.file < b.file ? -1 : a.file > b.file ? 1 : a.symbol < b.symbol ? -1 : a.symbol > b.symbol ? 1 : 0;
+
+// Test files sit under tests/, which the production use-site walk prunes, so they get their own walk.
+function sweepCandidates() {
+  const prunedForTests = new Set([...PRUNED_USE_DIRS].filter((d) => d !== "tests"));
+  for (const file of collectUseSites(scanRoot, prunedForTests).filter(isTest)) {
+    for (const imp of parseImports(readFileSync(file, "utf8"))) {
+      const target = resolveSpec(dirname(file), imp.spec);
+      if (!target || !modules.has(target)) continue;
+      const mod = modules.get(target);
+      if (imp.namespace) mod.testNamespaceUsed = true;
+      else for (const n of imp.names) mod.testUsedNames.add(n);
+    }
+  }
+  return deadExports
+    .map(({ file, name }) => {
+      const mod = modules.get(file);
+      const testOnly = mod.testNamespaceUsed || mod.testUsedNames.has(name);
+      return {
+        kind: testOnly ? "test-only-code" : "dead-code",
+        file: relative(scanRoot, file).split(sep).join("/"),
+        line: declarationLine(readFileSync(file, "utf8"), name),
+        symbol: name,
+        detail: testOnly ? "dead-export-check: imported only by tests" : "dead-export-check: no importer",
+      };
+    })
+    .sort(byFileThenSymbol);
+}
+
+if (asJson) {
+  // Wait for the write before exiting: a pipe reader gets only the first 64 KiB otherwise.
+  await new Promise((done) => process.stdout.write(`${JSON.stringify(sweepCandidates(), null, 2)}\n`, done));
+  process.exit(0);
 }
 
 // True when dir holds a .js file at any depth; symlinks are not followed, as in collectSources.
