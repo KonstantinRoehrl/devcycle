@@ -5,6 +5,7 @@
 // `hygiene-scanners-tests.mjs` applies the rules to what this returns and never names a framework.
 // No parser dependency: a masking pass blanks comments and string contents, then a line-and-brace
 // scan (indentation for Python, attributes and annotations read above a method) finds the spans.
+import { isBuiltin } from "node:module";
 import { extname, posix } from "node:path";
 import { testFileClass } from "./generated-paths.mjs";
 
@@ -905,16 +906,27 @@ const JS_REQUIRE = /(?:const|let|var)\s*\{([^}]*)\}\s*=\s*require\(\s*["']([^"']
 const JS_NAMESPACE = /import\s+(?:type\s+)?\*\s+as\s+([\w$]+)\s+from\s*["']([^"']+)["']/g;
 const JS_WHOLE_MODULE = /(?:const|let|var)\s+([\w$]+)\s*=\s*(?:await\s+)?(?:require|import)\(\s*["']([^"']+)["']\s*\)/g;
 const JS_DESTRUCTURED_IMPORT = /(?:const|let|var)\s*\{([^}]*)\}\s*=\s*(?:await\s+)?import\(\s*["']([^"']+)["']\s*\)/g;
+const JS_INLINE_MEMBER = /(?<![\w$.])(?:require|import)\(\s*["']([^"']+)["']\s*\)\)?\s*\.\s*([\w$]+)\s*\(/g;
+const JS_REEXPORT_NAMED = /export\s+(?:type\s+)?\{([^}]*)\}\s*from\s*["']([^"']+)["']/g;
+const JS_REEXPORT_NAMESPACE = /export\s+\*\s+as\s+([\w$]+)\s+from\s*["']([^"']+)["']/g;
+const JS_REEXPORT_STAR = /export\s+\*\s+from\s*["']([^"']+)["']|module\.exports\s*=\s*require\(\s*["']([^"']+)["']\s*\)/g;
 const JS_INLINE_LOAD = /(?<![\w$.])(?:require|import)\(\s*["']([^"']+)["']\s*\)/g;
+const PY_PLAIN_IMPORT = /^[ \t]*import\s+([\w.]+)(?:\s+as\s+(\w+))?[ \t]*$/gm;
 const PY_IMPORT = /^[ \t]*from\s+(\.*[\w.]*)\s+import\s+(\([^)]*\)|[^\n#]+)/gm;
 const JAVA_PACKAGE = /^\s*package\s+([\w.]+)\s*;/m;
+const JAVA_STATIC_IMPORT = /^\s*import\s+static\s+([\w.]+)\.(\w+|\*)\s*;/gm;
 const JAVA_IMPORT = /^\s*import\s+([\w.]+)\.(\w+)\s*;/gm;
 const DOTNET_USING = /^\s*using\s+([\w.]+)\s*;/gm;
 const DOTNET_NAMESPACE = /^\s*namespace\s+([\w.]+)/gm;
 const DOTNET_TYPE = /\b(?:class|record|struct|interface|enum)\s+(\w+)/g;
 const GO_DECLARATION = /^(?:func|type|var|const)\s+([A-Za-z_]\w*)/gm;
+const GO_FUNCTION = /^func\s+([A-Za-z_]\w*)\s*[(\[]/gm;
 const GO_GROUP_OPEN = /^(?:var|const|type)\s*\(\s*$/;
 const RUST_TEST_MODULE = /#\[cfg\(test\)\]\s*(?:#\[[^\]]*\]\s*)*(?:pub\s+)?mod\s+\w+\s*\{/g;
+const RUST_USE = /^\s*(?:pub\s+)?use\s+([\w:]+)::(\{[^}]*\}|\w+(?:\s+as\s+\w+)?|\*)\s*;/gm;
+const RUST_MOD = /^\s*(?:pub\s+)?mod\s+(\w+)\s*;/gm;
+const RUST_STD_CRATES = new Set(["std", "core", "alloc"]);
+const RUST_LOCAL_ROOTS = new Set(["crate", "super", "self"]);
 const RUST_DECLARATION = /^\s*(?:pub(?:\([^)]*\))?\s+)?(?:(?:const|async|unsafe)\s+)*(?:fn|struct|enum|static(?:\s+mut)?|const)\s+(\w+)/gm;
 const SUBPROCESS_CALL = /(?<![\w$.])(?:spawn|spawnSync|execFile|execFileSync|fork|exec|execSync)\s*\(|\b(?:child_process|cp)\.(?:spawn|spawnSync|execFile|execFileSync|fork|exec|execSync)\s*\(|\bsubprocess\.(?:run|Popen|check_output|call)\s*\(/;
 const STRING_TOKEN = /"((?:[^"\\\n]|\\.)*)"|'((?:[^'\\\n]|\\.)*)'/g;
@@ -1006,42 +1018,187 @@ function pyBindings(file, text, files) {
   return found;
 }
 
-// ---- helpers a test imports: a call the test file's own text cannot show asserts or not ----
+// ---- helpers a test reaches: a call the test file's own text cannot show asserts or not ----
 
-// Relative imports of a JS or Python test file as { local, symbol, source, testSide }: `source` the tracked source file it resolves to, `testSide` whether it is a test-side module, by tracked file or by path.
-function relativeImports(lang, file, text, { files }, tracked) {
-  if (lang === "js") {
-    return jsImports(text).filter((i) => i.spec.startsWith(".")).map(({ spec, symbol, local }) => {
-      const source = resolveRelative(file, spec, tracked);
-      const joined = posix.join(posix.dirname(file), spec);
-      const testSide = !source && Boolean(resolveRelative(file, spec, tracked, (t) => !isSource(t)) || testFileClass(joined) || testFileClass(joined + extname(file)));
-      return { local, symbol, source, testSide };
-    });
+const JS_FRAMEWORK_PACKAGE = /^(?:vitest|mocha|chai|sinon|jest|@jest\/globals)$/;
+const ALIAS_PREFIX = /^(?:[@~]\/|#\/?)/;
+const DEFAULT_EXPORT_NAME = [
+  /export\s+default\s+(?:async\s+)?function\s*\*?\s*([A-Za-z_$][\w$]*)\s*\(/,
+  /export\s+default\s+([A-Za-z_$][\w$]*)\s*;?\s*$/m,
+  /module\.exports\s*=\s*(?:async\s+)?(?:function\s*\*?\s*)?([A-Za-z_$][\w$]*)\s*[;(]/,
+];
+
+// Where a JS module specifier leads, as { source, testSide, unreadable }: a tracked source file, a test-side module, or a package or alias no tracked file backs (unreadable). Null for what no helper comes from: a node builtin, a test framework, a relative path nothing tracked backs.
+function jsTarget(file, spec, ctx) {
+  if (spec.startsWith(".")) {
+    const source = resolveRelative(file, spec, ctx.tracked);
+    const joined = posix.join(posix.dirname(file), spec);
+    const testSide = !source && Boolean(resolveRelative(file, spec, ctx.tracked, (t) => !isSource(t)) || testFileClass(joined) || testFileClass(joined + extname(file)));
+    return source || testSide ? { source, testSide, unreadable: false } : null;
   }
-  if (lang !== "py") return [];
-  return [...text.matchAll(PY_IMPORT)].flatMap(([, mod, names]) => {
-    const candidates = pyRelativeCandidates(file, mod);
-    if (!candidates.length) return [];
-    const source = pyModuleFile(file, mod, files);
-    const testSide = !source && candidates.some((c) => tracked.has(c) || testFileClass(c));
-    return names.replace(/[()]/g, "").split(",").flatMap((item) => {
-      const m = /^\s*(\w+)(?:\s+as\s+(\w+))?\s*$/.exec(item);
-      return m ? [{ local: m[2] ?? m[1], symbol: m[1], source, testSide }] : [];
-    });
-  });
+  if (isBuiltin(spec) || JS_FRAMEWORK_PACKAGE.test(spec)) return null;
+  const base = spec.replace(ALIAS_PREFIX, "");
+  const hit = [base, ...jsFamilies(file).flat().flatMap((e) => [base + e, `${base}/index${e}`])].flatMap((c) => tail(ctx.files, c))[0];
+  return hit ? { source: isSource(hit) ? hit : null, testSide: !isSource(hit), unreadable: false } : { source: null, testSide: false, unreadable: true };
 }
 
-// Whether `symbol` is a function of a source file whose body asserts, so a test calling it may assert through it.
-function sourceHelperAsserts(target, symbol, row, read, cache) {
-  const key = `${target}\0${row.id}`;
-  if (!cache.has(key)) {
-    const text = read(target);
+// Where a Python module leads, absolute or relative: a tracked source file or a tracked test-side module. Null for the standard library and installed packages.
+function pyTarget(file, mod, ctx) {
+  const dots = /^\.*/.exec(mod)[0].length;
+  const path = mod.slice(dots).split(".").filter(Boolean).join("/");
+  if (!path) return null;
+  const source = pyModuleFile(file, mod, ctx.files);
+  const candidates = dots ? pyRelativeCandidates(file, mod) : [`${path}.py`, `${path}/__init__.py`];
+  const testSide = !source && (dots ? candidates.some((c) => ctx.tracked.has(c) || testFileClass(c)) : candidates.some((c) => tail(ctx.files, c).length > 0));
+  return source || testSide ? { source, testSide, unreadable: false } : null;
+}
+
+const fileTarget = (target) => ({ source: target && isSource(target) ? target : null, testSide: Boolean(target) && !isSource(target), unreadable: !target });
+
+function jsHelperBindings(file, text, ctx) {
+  const out = [];
+  const add = (spec, local, symbol, member) => {
+    const target = jsTarget(file, spec, ctx);
+    if (target) out.push({ local, symbol, member, ...target });
+  };
+  for (const { spec, symbol, local } of jsImports(text)) add(spec, local, symbol, false);
+  for (const [, local, spec] of [...text.matchAll(JS_NAMESPACE), ...text.matchAll(JS_WHOLE_MODULE)]) add(spec, local, null, true);
+  for (const [, names, spec] of text.matchAll(JS_DESTRUCTURED_IMPORT)) {
+    for (const item of names.split(",")) {
+      const m = /^\s*([\w$]+)(?:\s*:\s*([\w$]+))?\s*$/.exec(item);
+      if (m) add(spec, m[2] ?? m[1], m[1], false);
+    }
+  }
+  return out;
+}
+
+// `from pkg import helpers` binds a submodule when `pkg/helpers.py` is tracked, so a call through it is a member call on that module.
+function pyHelperBindings(file, text, ctx) {
+  const out = [];
+  for (const [, mod, names] of text.matchAll(PY_IMPORT)) {
+    const target = pyTarget(file, mod, ctx);
+    for (const item of names.replace(/[()]/g, "").split(",")) {
+      const m = /^\s*(\w+)(?:\s+as\s+(\w+))?\s*$/.exec(item);
+      if (!m) continue;
+      const submodule = pyTarget(file, mod.endsWith(".") ? mod + m[1] : `${mod}.${m[1]}`, ctx);
+      if (submodule) out.push({ local: m[2] ?? m[1], symbol: null, member: true, ...submodule });
+      else if (target) out.push({ local: m[2] ?? m[1], symbol: m[1], member: false, ...target });
+    }
+  }
+  for (const [, mod, alias] of text.matchAll(PY_PLAIN_IMPORT)) {
+    const target = alias || !mod.includes(".") ? pyTarget(file, mod, ctx) : null;
+    if (target) out.push({ local: alias ?? mod, symbol: null, member: true, ...target });
+  }
+  return out;
+}
+
+// Every package-level function another file of the Go package declares: a test-side one is a helper the sweep never reads.
+function goHelperBindings(file, ctx) {
+  return ctx.files.filter((f) => f !== file && f.endsWith(".go") && posix.dirname(f) === posix.dirname(file)).flatMap((f) =>
+    [...(ctx.read(f) ?? "").matchAll(GO_FUNCTION)].map((m) => ({ local: m[1], symbol: m[1], member: false, ...fileTarget(f) })));
+}
+
+const methodNames = (text, lang) => [...new Set(definitionSpans(prepare(text, lang)).map((s) => s.name))];
+
+function javaHelperBindings(file, text, ctx) {
+  const out = [];
+  for (const [, owner, name] of text.matchAll(JAVA_STATIC_IMPORT)) {
+    const target = tail(ctx.files, `${owner.replaceAll(".", "/")}.java`)[0];
+    if (!target && /^javax?\./.test(owner)) continue;
+    for (const symbol of name === "*" ? (target ? methodNames(ctx.read(target) ?? "", "java") : []) : [name]) out.push({ local: symbol, symbol, member: false, ...fileTarget(target) });
+  }
+  for (const b of javaBindings(file, text, ctx.files, () => true)) out.push({ local: b.local, symbol: null, member: true, ...fileTarget(b.file) });
+  return out;
+}
+
+function rustModuleFile(file, name, ctx) {
+  const own = [posix.join(posix.dirname(file), `${name}.rs`), posix.join(posix.dirname(file), name, "mod.rs")].find((c) => ctx.tracked.has(c));
+  return own ?? [`${name}.rs`, `${name}/mod.rs`].flatMap((c) => tail(ctx.files, c))[0] ?? null;
+}
+
+function rustHelperBindings(file, text, ctx) {
+  const out = [];
+  const declared = new Set([...text.matchAll(RUST_MOD)].map((m) => m[1]));
+  for (const name of declared) {
+    const target = rustModuleFile(file, name, ctx);
+    if (target) out.push({ local: name, symbol: null, member: true, sep: "::", ...fileTarget(target) });
+  }
+  for (const [, path, item] of text.matchAll(RUST_USE)) {
+    const segments = path.split("::");
+    if (RUST_STD_CRATES.has(segments[0])) continue;
+    const owner = segments.filter((s) => !RUST_LOCAL_ROOTS.has(s)).at(-1);
+    const target = owner ? rustModuleFile(file, owner, ctx) : null;
+    if (!target && (RUST_LOCAL_ROOTS.has(segments[0]) || declared.has(segments[0]))) continue;
+    const items = item === "*" ? (target ? methodNames(ctx.read(target) ?? "", "rs").map((n) => [n, n]) : [])
+      : item.replace(/[{}]/g, "").split(",").flatMap((i) => { const m = /^\s*(\w+)(?:\s+as\s+(\w+))?\s*$/.exec(i); return m && m[1] !== "self" ? [[m[1], m[2] ?? m[1]]] : []; });
+    for (const [symbol, local] of items) out.push({ local, symbol, member: false, sep: "::", ...fileTarget(target) });
+  }
+  return out;
+}
+
+function helperBindingsFor(lang, file, text, ctx) {
+  switch (lang) {
+    case "js": return jsHelperBindings(file, text, ctx);
+    case "py": return pyHelperBindings(file, text, ctx);
+    case "go": return goHelperBindings(file, ctx);
+    case "java": return javaHelperBindings(file, text, ctx);
+    case "rs": return rustHelperBindings(file, text, ctx);
+    default: return [];
+  }
+}
+
+function sourceInfo(target, ctx) {
+  const key = `${target}\0${ctx.row.id}`;
+  if (!ctx.cache.has(key)) {
+    const text = ctx.read(target);
     const lang = LANGUAGE_BY_EXT[extname(target)];
     const src = text == null || !lang ? null : { ...prepare(text, lang), importedAssert: lang === "js" ? importedAssertCall(text) : null };
-    cache.set(key, src ? assertingHelpers(src, row, new Set()) : new Set());
+    ctx.cache.set(key, src && { text, lang, asserting: assertingHelpers(src, ctx.row, new Set()), defined: new Set(definitionSpans(src).map((s) => s.name)), fileAsserts: assertsIn(src, ctx.row, src.masked) });
   }
-  return cache.get(key).has(symbol);
+  return ctx.cache.get(key);
 }
+
+// The modules a source file takes `name` from instead of defining it: named and star re-exports, and an import it passes on.
+function forwardsOf(info, name) {
+  const out = [];
+  if (info.lang === "js") {
+    for (const [, clause, spec] of info.text.matchAll(JS_REEXPORT_NAMED)) {
+      for (const item of clause.split(",")) {
+        const m = /^\s*(?:type\s+)?([\w$]+)(?:\s+as\s+([\w$]+))?\s*$/.exec(item);
+        if (m && (m[2] ?? m[1]) === name) out.push({ spec, symbol: m[1] });
+      }
+    }
+    for (const [, star, whole] of info.text.matchAll(JS_REEXPORT_STAR)) out.push({ spec: star ?? whole, symbol: name });
+    for (const [, namespace, spec] of info.text.matchAll(JS_REEXPORT_NAMESPACE)) if (namespace === name) out.push({ spec, symbol: "*" });
+    for (const i of jsImports(info.text)) if (i.local === name) out.push({ spec: i.spec, symbol: i.symbol });
+  } else if (info.lang === "py") {
+    for (const [, mod, names] of info.text.matchAll(PY_IMPORT)) {
+      for (const item of names.replace(/[()]/g, "").split(",")) {
+        const m = /^\s*(\w+)(?:\s+as\s+(\w+))?\s*$/.exec(item);
+        if (m && (m[2] ?? m[1]) === name) out.push({ spec: mod, symbol: m[1] });
+      }
+    }
+  }
+  return out;
+}
+
+// Whether a call to `name`, exported by the tracked source file `target`, may assert: its body does, it forwards to a module that may, or the file asserts somewhere and `name` has no body the sweep can read.
+function exportReaches(target, name, ctx, seen) {
+  const key = `${target}\0${name}`;
+  if (seen.has(key)) return false;
+  seen.add(key);
+  const info = sourceInfo(target, ctx);
+  if (!info) return true;
+  const own = name === "default" ? DEFAULT_EXPORT_NAME.map((re) => re.exec(info.text)?.[1]).find(Boolean) ?? name : name;
+  if (info.asserting.has(name) || info.asserting.has(own)) return true;
+  const resolve = info.lang === "py" ? pyTarget : jsTarget;
+  if (forwardsOf(info, own).some((f) => { const next = resolve(target, f.spec, ctx); return next && reaches(next, f.symbol, ctx, seen); })) return true;
+  return info.fileAsserts && !info.defined.has(own);
+}
+
+const reaches = (target, name, ctx, seen) => target.testSide || target.unreadable || (Boolean(target.source) && exportReaches(target.source, name, ctx, seen));
+
+const callPattern = (b) => new RegExp(`(?<![\\w$.${b.sep ? ":" : ""}])${escapeRe(b.local)}((?:${escapeRe(b.sep ?? ".")}[\\w$]+)*)\\s*\\(`, "g");
 
 function goDeclarations(text) {
   const names = [...text.matchAll(GO_DECLARATION)].map((m) => m[1]);
@@ -1075,16 +1232,16 @@ function declaredBindings(files, read, accept, names) {
   return files.filter(accept).flatMap((f) => names(read(f) ?? "", f).map((symbol) => ({ file: f, symbol, local: symbol })));
 }
 
-function javaBindings(file, text, files) {
+function javaBindings(file, text, files, accept = isSource) {
   const found = [];
   for (const [, pkg, name] of text.matchAll(JAVA_IMPORT)) {
-    const target = tail(files, `${pkg.replaceAll(".", "/")}/${name}.java`).find(isSource);
+    const target = tail(files, `${pkg.replaceAll(".", "/")}/${name}.java`).find(accept);
     if (target) found.push({ file: target, symbol: name, local: name });
   }
   const pkg = JAVA_PACKAGE.exec(text)?.[1].replaceAll(".", "/");
   if (pkg) {
     for (const f of files) {
-      if (f !== file && f.endsWith(".java") && isSource(f) && (posix.dirname(f) === pkg || posix.dirname(f).endsWith(`/${pkg}`))) {
+      if (f !== file && f.endsWith(".java") && accept(f) && (posix.dirname(f) === pkg || posix.dirname(f).endsWith(`/${pkg}`))) {
         found.push({ file: f, symbol: posix.basename(f, ".java"), local: posix.basename(f, ".java") });
       }
     }
@@ -1133,16 +1290,34 @@ export function resolveSubjects(file, text, units, { files, read }) {
   const tracked = new Set(files);
   const bindings = lang ? bindingsFor(lang, file, text, { files, read }, tracked) : [];
   const fileSubjects = (lang === "js" || lang === "py") && SUBPROCESS_CALL.test(text) ? spawnedFiles(file, text, files, tracked) : [];
-  const imports = relativeImports(lang, file, text, { files }, tracked);
   const wholeModules = lang === "js" ? wholeModuleLocals(file, text, tracked) : [];
   const unresolved = (unit) => lang === "js" && (wholeModules.some((local) => mentions(unit.body, local)) || loadsSourceInline(file, unit.body, tracked));
-  const asserting = new Map();
+  const ctx = { files, read, tracked, cache: new Map() };
+  const helperBindings = lang ? helperBindingsFor(lang, file, text, ctx) : [];
+  // The helpers a unit calls whose body the sweep cannot read: the file's own helpers by name, and every import, member call or sibling declaration that leads to a test-side module, an unreadable package or a source function that may assert.
   const unrecognizedHelpers = (unit) => {
-    if (unit.kind !== "test" || unit.assertions.length) return unit.unknownHelpers;
+    if (unit.kind !== "test") return unit.unknownHelpers;
     const row = byId(unit.framework);
-    const called = imports.filter((i) => new RegExp(`(?<![\\w$.])${escapeRe(i.local)}\\s*\\(`).test(unit.body)
-      && (i.testSide || (i.source && i.symbol !== "default" && sourceHelperAsserts(i.source, i.symbol, row, read, asserting))));
-    return [...new Set([...unit.unknownHelpers, ...called.map((i) => i.local)])];
+    const rowCtx = { ...ctx, row };
+    const called = new Set(unit.unknownHelpers);
+    const frameworkNames = new Set([...(row.tests ?? []), ...(row.groups ?? [])]);
+    const recognised = (call) => row.assertion.test(call) || (row.mock?.test(call) ?? false);
+    for (const b of helperBindings) {
+      if (frameworkNames.has(b.local)) continue;
+      const sep = b.sep ?? ".";
+      for (const m of unit.body.matchAll(callPattern(b))) {
+        if (recognised(m[0])) continue;
+        const member = m[1] ? m[1].slice(sep.length).split(sep)[0] : null;
+        if (reaches(b, b.member ? member ?? "default" : b.symbol, rowCtx, new Set())) { called.add(b.local); break; }
+      }
+    }
+    if (lang === "js") {
+      for (const [, spec, member] of unit.body.matchAll(JS_INLINE_MEMBER)) {
+        const target = jsTarget(file, spec, ctx);
+        if (target && reaches(target, member, rowCtx, new Set())) called.add(`${spec}.${member}`);
+      }
+    }
+    return [...called];
   };
   return units.map((unit) => {
     const named = new Map();

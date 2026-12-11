@@ -257,10 +257,20 @@ scripts the test file spawns. Its kinds:
   `import()` has no resolved subjects, so it is never obsolete, legacy or compared for redundancy.
 - `redundant-test` — its assertions are a subset of another test's over the same subjects.
 - `hollow-test` — no assertion, only mock-interaction or tautological assertions, or only restated
-  constants of its subject. A test with no recognized assertion that calls a helper the vocabulary does
-  not know (by name, imported from a test-side module, or an imported function whose body asserts) is
-  noisy, noted "assertion helper not recognized", and never ranks as verified. Identical operands
-  that call something are a determinism check, not a tautology.
+  constants of its subject. A hollow test that also calls a helper the vocabulary does not know is
+  noisy, noted "assertion helper not recognized", and never ranks as verified, whichever of those
+  reasons applies. A helper counts when it is named like an assertion, or the call reaches a test-side
+  module, a package or alias no tracked file backs, or a source function whose body asserts or that
+  forwards to one: by a named, default, namespace, whole-module, inline or re-exported (`export {…} from`,
+  `export * from`, `export * as ns from`) import in JavaScript and TypeScript; a `from` import of a tracked
+  module or of a tracked submodule (`from pkg import helpers`, `from . import helpers`) or an aliased or
+  undotted plain import of one in Python; a function of a
+  sibling file of the Go package; a static import or an imported class in Java; a `use` or `mod`
+  path in Rust. Calls the sweep does not trace leave the candidate verified unless the helper is named like
+  an assertion: C# helper classes, Go helpers of other packages, Python helpers from an installed package
+  or reached by `import *` or an unaliased dotted `import pkg.mod`, and a JavaScript namespace import
+  passed on by `export { ns }`. Identical operands that call something are a determinism check, not a
+  tautology.
 - `disabled-test` — one per skip or todo marker, with its age and reason. A conditional skip is noisy;
   an expected-failure marker is not a disabled test, and a node:test `.only` is not flagged.
 - `mutation-blind-test` — a test that covers a mutant and sees every one survive, from `mutate`:

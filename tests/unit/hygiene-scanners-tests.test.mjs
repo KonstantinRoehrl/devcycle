@@ -287,3 +287,114 @@ test("an xunit Theory is scanned like a Fact: hollow when it asserts nothing, di
   const cs = 'using Xunit;\n\npublic class T\n{\n    [Theory]\n    [InlineData(1)]\n    public void Param(int x)\n    {\n        Run(x);\n    }\n\n    [Theory(Skip = "flaky")]\n    public void Off(int x)\n    {\n        Assert.Equal(1, x);\n    }\n}\n';
   assert.deepEqual(brief(scan({ "T.Tests/T.cs": cs })), [["hollow-test", "T.Tests/T.cs", "Param"], ["disabled-test", "T.Tests/T.cs", "Off"]]);
 });
+
+const SUSPECT = "no assertion; assertion helper not recognized";
+const hollowOf = (files) => scan(files).filter((c) => c.kind === "hollow-test");
+const CJS_HEAD = 'const { test } = require("node:test");\n';
+const ASSERTING_LIB = 'import assert from "node:assert/strict";\n\nexport function runCase(v) {\n  assert.equal(v, 1);\n}\n';
+const PLAIN_LIB = "export function runCase(v) {\n  return v;\n}\n";
+const viaHelper = (head, importLine, call) => `${head}${importLine}\n\ntest("via helper", () => {\n  ${call}\n});\n`;
+
+// Every way a hollow-looking test can reach a helper whose body asserts, each as [name, files]: the sweep must call the candidate suspected, never verified.
+const SUSPECT_SHAPES = {
+  "namespace import of a test-side module": { "tests/h.test.mjs": viaHelper(NODE_HEAD, 'import * as h from "./helpers.mjs";', "h.runCase(1);"), "tests/helpers.mjs": ASSERTING_LIB },
+  "namespace import of a source module whose member asserts": { "tests/h.test.mjs": viaHelper(NODE_HEAD, 'import * as h from "../src/lib.mjs";', "h.runCase(1);"), "src/lib.mjs": ASSERTING_LIB },
+  "whole-module require": { "tests/h.test.cjs": viaHelper(CJS_HEAD, 'const h = require("../src/lib.cjs");', "h.runCase(1);"),
+    "src/lib.cjs": 'const assert = require("node:assert");\n\nfunction runCase(v) {\n  assert.equal(v, 1);\n}\nmodule.exports = { runCase };\n' },
+  "inline require member call": { "tests/h.test.cjs": viaHelper(CJS_HEAD, "", 'require("../src/lib.cjs").runCase(1);'),
+    "src/lib.cjs": 'const assert = require("node:assert");\n\nfunction runCase(v) {\n  assert.equal(v, 1);\n}\nmodule.exports = { runCase };\n' },
+  "default import of an asserting source function": { "tests/h.test.mjs": viaHelper(NODE_HEAD, 'import runCase from "../src/lib.mjs";', "runCase(1);"),
+    "src/lib.mjs": 'import assert from "node:assert/strict";\n\nexport default function runCase(v) {\n  assert.equal(v, 1);\n}\n' },
+  "default import of an anonymous asserting function": { "tests/h.test.mjs": viaHelper(NODE_HEAD, 'import runCase from "../src/lib.mjs";', "runCase(1);"),
+    "src/lib.mjs": 'import assert from "node:assert/strict";\n\nexport default function (v) {\n  assert.equal(v, 1);\n}\n' },
+  "named re-export": { "tests/h.test.mjs": viaHelper(NODE_HEAD, 'import { runCase } from "../src/index.mjs";', "runCase(1);"),
+    "src/index.mjs": 'export { runCase } from "./lib.mjs";\n', "src/lib.mjs": ASSERTING_LIB },
+  "star re-export": { "tests/h.test.mjs": viaHelper(NODE_HEAD, 'import { runCase } from "../src/index.mjs";', "runCase(1);"),
+    "src/index.mjs": 'export * from "./lib.mjs";\n', "src/lib.mjs": ASSERTING_LIB },
+  "re-export of an import": { "tests/h.test.mjs": viaHelper(NODE_HEAD, 'import { runCase } from "../src/index.mjs";', "runCase(1);"),
+    "src/index.mjs": 'import { runCase } from "./lib.mjs";\nexport { runCase };\n', "src/lib.mjs": ASSERTING_LIB },
+  "alias specifier resolving to a tracked test-side file": { "tests/h.test.mjs": viaHelper(NODE_HEAD, 'import { runCase } from "@/tests/helpers.mjs";', "runCase(1);"), "tests/helpers.mjs": PLAIN_LIB },
+  "alias specifier resolving to a tracked asserting source file": { "tests/h.test.mjs": viaHelper(NODE_HEAD, 'import { runCase } from "@/src/lib.mjs";', "runCase(1);"), "src/lib.mjs": ASSERTING_LIB },
+  "package specifier no tracked file backs": { "tests/h.test.mjs": viaHelper(NODE_HEAD, 'import { runCase } from "@acme/testing";', "runCase(1);") },
+  "member call through a package import": { "tests/h.test.mjs": viaHelper(NODE_HEAD, 'import * as kit from "@acme/testing";', "kit.runCase(1);") },
+  "python absolute import of a tracked module": { "tests/test_h.py": "from helpers import run_case\n\n\ndef test_via_helper():\n    run_case(1)\n", "helpers.py": "def run_case(v):\n    assert v == 1\n" },
+  "python module import called by member": { "tests/test_h.py": "import helpers\n\n\ndef test_via_helper():\n    helpers.run_case(1)\n", "helpers.py": "def run_case(v):\n    assert v == 1\n" },
+  "python re-export through a package": { "tests/test_h.py": "from helpers import run_case\n\n\ndef test_via_helper():\n    run_case(1)\n",
+    "helpers/__init__.py": "from .impl import run_case\n", "helpers/impl.py": "def run_case(v):\n    assert v == 1\n" },
+  "python from-import of a tracked submodule": { "tests/test_h.py": "from pkg import helpers\n\n\ndef test_via_helper():\n    helpers.run_case(1)\n", "pkg/__init__.py": "", "pkg/helpers.py": "def run_case(v):\n    assert v == 1\n" },
+  "python aliased from-import of a tracked submodule": { "tests/test_h.py": "from pkg import helpers as h\n\n\ndef test_via_helper():\n    h.run_case(1)\n", "pkg/__init__.py": "", "pkg/helpers.py": "def run_case(v):\n    assert v == 1\n" },
+  "python relative from-import of a sibling module": { "tests/test_h.py": "from . import helpers\n\n\ndef test_via_helper():\n    helpers.run_case(1)\n", "tests/__init__.py": "", "tests/helpers.py": "def run_case(v):\n    assert v == 1\n" },
+  "python relative from-import of a parent-package source module": { "pkg/tests/test_h.py": "from .. import helpers\n\n\ndef test_via_helper():\n    helpers.run_case(1)\n", "pkg/__init__.py": "", "pkg/helpers.py": "def run_case(v):\n    assert v == 1\n" },
+  "namespace re-export": { "tests/h.test.mjs": viaHelper(NODE_HEAD, 'import { h } from "../src/index.mjs";', "h.runCase(1);"),
+    "src/index.mjs": 'export * as h from "./lib.mjs";\n', "src/lib.mjs": ASSERTING_LIB },
+  "go helper declared in a sibling test file": { "pkg/add_test.go": 'package pkg\n\nimport "testing"\n\nfunc TestVia(t *testing.T) {\n\trunCase(t, 1)\n}\n',
+    "pkg/helpers_test.go": 'package pkg\n\nimport "testing"\n\nfunc runCase(t *testing.T, v int) {\n\tt.Helper()\n\tif v != 1 {\n\t\tt.Fatal("bad")\n\t}\n}\n' },
+  "java static import of a tracked helper class": { "src/test/java/acme/ViaTest.java": "package acme;\n\nimport static acme.TestHelpers.runCase;\nimport org.junit.Test;\n\npublic class ViaTest {\n    @Test\n    public void viaHelper() {\n        runCase(1);\n    }\n}\n",
+    "src/test/java/acme/TestHelpers.java": "package acme;\n\npublic class TestHelpers {\n    public static void runCase(int v) {\n        org.junit.Assert.assertEquals(1, v);\n    }\n}\n" },
+  "java static import no tracked file backs": { "src/test/java/acme/ViaTest.java": "package acme;\n\nimport static com.vendor.kit.Cases.runCase;\nimport org.junit.Test;\n\npublic class ViaTest {\n    @Test\n    public void viaHelper() {\n        runCase(1);\n    }\n}\n" },
+  "java call through an imported helper class": { "src/test/java/acme/ViaTest.java": "package acme;\n\nimport acme.support.Cases;\nimport org.junit.Test;\n\npublic class ViaTest {\n    @Test\n    public void viaHelper() {\n        Cases.runCase(1);\n    }\n}\n",
+    "src/test/java/acme/support/Cases.java": "package acme.support;\n\npublic class Cases {\n    public static void runCase(int v) {\n        org.junit.Assert.assertEquals(1, v);\n    }\n}\n" },
+  "rust function used from a test module file": { "tests/it.rs": "mod common;\nuse common::run_case;\n\n#[test]\nfn via_helper() {\n    run_case(1);\n}\n",
+    "tests/common/mod.rs": "pub fn run_case(v: i32) {\n    assert_eq!(v, 1);\n}\n" },
+  "rust path call through a module": { "tests/it.rs": "mod common;\n\n#[test]\nfn via_helper() {\n    common::run_case(1);\n}\n", "tests/common/mod.rs": "pub fn run_case(v: i32) {\n    assert_eq!(v, 1);\n}\n" },
+  "rust function from an external crate": { "tests/it.rs": "use kit::run_case;\n\n#[test]\nfn via_helper() {\n    run_case(1);\n}\n" },
+};
+
+test("a hollow-looking test is suspected, never verified, whichever way it reaches a helper whose body it cannot see", () => {
+  for (const [name, files] of Object.entries(SUSPECT_SHAPES)) {
+    const found = hollowOf(files);
+    assert.equal(found.length, 1, `${name}: ${JSON.stringify(found)}`);
+    assert.deepEqual([found[0].noisy, found[0].detail], [true, SUSPECT], name);
+  }
+});
+
+test("a helper whose body is readable and does not assert leaves the candidate verified, through each shape", () => {
+  const cases = {
+    namespace: { "tests/h.test.mjs": viaHelper(NODE_HEAD, 'import * as h from "../src/lib.mjs";', "h.runCase(1);"), "src/lib.mjs": PLAIN_LIB },
+    "whole-module require": { "tests/h.test.cjs": viaHelper(CJS_HEAD, 'const h = require("../src/lib.cjs");', "h.runCase(1);"), "src/lib.cjs": "function runCase(v) {\n  return v;\n}\nmodule.exports = { runCase };\n" },
+    default: { "tests/h.test.mjs": viaHelper(NODE_HEAD, 'import runCase from "../src/lib.mjs";', "runCase(1);"), "src/lib.mjs": "export default function runCase(v) {\n  return v;\n}\n" },
+    "re-export": { "tests/h.test.mjs": viaHelper(NODE_HEAD, 'import { runCase } from "../src/index.mjs";', "runCase(1);"), "src/index.mjs": 'export { runCase } from "./lib.mjs";\n', "src/lib.mjs": PLAIN_LIB },
+    "python absolute": { "tests/test_h.py": "from helpers import run_case\n\n\ndef test_via_helper():\n    run_case(1)\n", "helpers.py": "def run_case(v):\n    return v\n" },
+    "python from-import of a submodule": { "tests/test_h.py": "from pkg import helpers\n\n\ndef test_via_helper():\n    helpers.run_case(1)\n", "pkg/__init__.py": "", "pkg/helpers.py": "def run_case(v):\n    return v\n" },
+    "python relative from-import of a submodule": { "pkg/tests/test_h.py": "from .. import helpers\n\n\ndef test_via_helper():\n    helpers.run_case(1)\n", "pkg/__init__.py": "", "pkg/helpers.py": "def run_case(v):\n    return v\n" },
+    "namespace re-export": { "tests/h.test.mjs": viaHelper(NODE_HEAD, 'import { h } from "../src/index.mjs";', "h.runCase(1);"), "src/index.mjs": 'export * as h from "./lib.mjs";\n', "src/lib.mjs": PLAIN_LIB },
+    "go sibling source": { "pkg/add_test.go": 'package pkg\n\nimport "testing"\n\nfunc TestVia(t *testing.T) {\n\trunCase(1)\n}\n', "pkg/lib.go": "package pkg\n\nfunc runCase(v int) int {\n\treturn v\n}\n" },
+    "java static import of a source class": { "src/test/java/acme/ViaTest.java": "package acme;\n\nimport static acme.Lib.runCase;\nimport org.junit.Test;\n\npublic class ViaTest {\n    @Test\n    public void viaHelper() {\n        runCase(1);\n    }\n}\n",
+      "src/main/java/acme/Lib.java": "package acme;\n\npublic class Lib {\n    public static int runCase(int v) {\n        return v;\n    }\n}\n" },
+    "node builtin namespace": { "tests/h.test.mjs": viaHelper(NODE_HEAD, 'import * as path from "node:path";', "path.join(\"a\", \"b\");") },
+  };
+  for (const [name, files] of Object.entries(cases)) {
+    const found = hollowOf(files);
+    assert.equal(found.length, 1, `${name}: ${JSON.stringify(found)}`);
+    assert.deepEqual([found[0].noisy, found[0].detail], [undefined, "no assertion"], name);
+  }
+});
+
+test("a unit that asserts for real stays unflagged beside a helper call, and a recognised assertion library is no helper", () => {
+  const real = viaHelper(NODE_HEAD, 'import { runCase } from "./helpers.mjs";', "assert.equal(1 + 1, 2);\n  runCase(1);");
+  const chai = 'import { assert } from "chai";\nimport * as kit from "@acme/testing";\n\ndescribe("c", function () {\n  it("real", function () {\n    assert.equal(kit.value(), 1);\n  });\n});\n';
+  const same = 'import { expect } from "@jest/globals";\n\ntest("same", () => {\n  expect(1).toBe(1);\n});\n';
+  assert.deepEqual(hollowOf({ "tests/r.test.mjs": real, "tests/helpers.mjs": ASSERTING_LIB, "test/c.spec.js": chai }), []);
+  const [tautology] = hollowOf({ "tests/same.test.js": same });
+  assert.deepEqual([tautology.noisy, tautology.detail], [undefined, "only tautological assertions"]);
+});
+
+// One test per reason: a hollow reason other than "no assertion" is suspected too when the test calls a helper it cannot see.
+test("a tautology, a mock interaction or a restated constant is suspected when the test also calls an imported helper", () => {
+  const helpers = { "tests/helpers.mjs": ASSERTING_LIB };
+  const tautology = viaHelper(NODE_HEAD, 'import { runCase } from "./helpers.mjs";', "assert.ok(true);\n  runCase(1);");
+  const mock = 'import { runCase } from "./helpers.mjs";\n\ntest("mocked", () => {\n  const fn = jest.fn();\n  runCase(fn);\n  expect(fn).toHaveBeenCalled();\n});\n';
+  const restated = { "src/consts.mjs": "export const LIMIT = 5;\n", "tests/limit.test.mjs": NODE_HEAD + 'import { runCase } from "./helpers.mjs";\nimport { LIMIT } from "../src/consts.mjs";\n\ntest("limit", () => {\n  assert.equal(LIMIT, 5);\n  runCase(LIMIT);\n});\n' };
+  const reasons = [
+    [{ ...helpers, "tests/t.test.mjs": tautology }, "only tautological assertions"],
+    [{ ...helpers, "tests/m.test.js": mock }, "only mock-interaction assertions"],
+    [{ ...helpers, ...restated }, "only restates constants of the subject module"],
+  ];
+  for (const [files, reason] of reasons) {
+    const found = hollowOf(files);
+    assert.equal(found.length, 1, `${reason}: ${JSON.stringify(found)}`);
+    assert.deepEqual([found[0].noisy, found[0].detail], [true, `${reason}; assertion helper not recognized`], reason);
+    const without = hollowOf(Object.fromEntries(Object.entries(files).map(([f, t]) => [f, t.replace(/\n {2}runCase\([^)]*\);/, "")])));
+    assert.deepEqual([without[0]?.noisy, without[0]?.detail], [undefined, reason], `${reason}: the same test without the helper call is verified`);
+  }
+});

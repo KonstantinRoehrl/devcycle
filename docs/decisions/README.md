@@ -11,13 +11,15 @@ are evidence of their moment — they get a forward pointer here, never a rewrit
 
 **Why:** The spec's live-but-rare guard forbids calling a subject with a non-test reference dead or deprecated. The checker classes a function production code calls as test-only, a namespace import hid the live half of a test, a marker three lines up belonged to the neighbouring function, a repo with no dead-code tool got a vacuously full `obsolete-test`, and a test both hollow and obsolete lost one of its candidates to an id collision.
 
+The hollow-test helper rule also reaches every shape a test can call a helper through (namespace, whole-module, default, inline and re-exported imports, aliases and packages, Python absolute imports, Go sibling files, Java and Rust static imports) and suspects any hollow reason, not only "no assertion", which moved the two figures below.
+
 **Supersedes:** nothing reversed.
 
 **Budgets:**
 
 ```text
-budget: context-budget.json playbooks/maintaining-the-repo.md 100173
-budget: surface-budget.json surfaceTotal 8263
+budget: context-budget.json playbooks/maintaining-the-repo.md 101113
+budget: surface-budget.json surfaceTotal 8273
 ```
 
 ## 2026-12-11 — The hollow-test rule treats an imported assertion helper as unrecognized (#484)
