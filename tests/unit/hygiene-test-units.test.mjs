@@ -129,3 +129,94 @@ test("an xunit Theory is a test and a skipped Theory is disabled", () => {
   const units = extractTestUnits("T.cs", text).filter((u) => u.kind === "test");
   assert.deepEqual(units.map((u) => [u.name, u.framework, u.disabled?.reason ?? null]), [["Param", "xunit", null], ["Off", "xunit", "flaky"]]);
 });
+
+// A tracked-file list whose every array walk is counted, so a test asserts on the work a scan does rather than on elapsed time.
+function countedFiles(paths) {
+  const files = [...paths];
+  const walks = { count: 0 };
+  for (const name of ["filter", "find", "findIndex", "some", "every", "includes", "indexOf", "map", "flatMap", "forEach", "reduce"]) {
+    const original = Array.prototype[name];
+    files[name] = (...args) => { walks.count++; return original.apply(files, args); };
+  }
+  files[Symbol.iterator] = () => { walks.count++; return Array.prototype[Symbol.iterator].call(files); };
+  return { files, walks };
+}
+
+const PACKAGES = { js: ["react", "lodash", "zod", "express", "chalk", "yargs", "dayjs", "axios"], py: ["os", "json", "typing", "pathlib", "re", "sys", "numpy", "requests"] };
+
+function scanWalks(lang, testFileCount) {
+  const sources = Array.from({ length: 30 }, (_, i) => (lang === "js" ? `src/mod${i}.js` : `src/mod${i}.py`));
+  const tests = Array.from({ length: testFileCount }, (_, i) => (lang === "js" ? `tests/t${i}.test.js` : `tests/test_t${i}.py`));
+  const texts = Object.fromEntries(tests.map((f) => [f, lang === "js"
+    ? `${PACKAGES.js.map((p) => `import ${p} from "${p}";`).join("\n")}\nimport { thing } from "../src/mod1.js";\ntest("t", () => { thing(); });\n`
+    : `${PACKAGES.py.map((p) => `import ${p}`).join("\n")}\nfrom ${PACKAGES.py[0]} import path\n\ndef test_t():\n    path()\n`]));
+  const { files, walks } = countedFiles([...sources, ...tests]);
+  const read = (f) => texts[f] ?? "";
+  for (const file of tests) resolveSubjects(file, texts[file], extractTestUnits(file, texts[file]), { files, read });
+  return walks.count;
+}
+
+for (const lang of ["js", "py"]) {
+  test(`${lang}: resolving the same packages in more test files walks the tracked-file list no more often`, () => {
+    const few = scanWalks(lang, 2);
+    const many = scanWalks(lang, 40);
+    assert.ok(many <= few, `${many} walks for 40 test files against ${few} for 2`);
+    assert.ok(many < 40, `${many} walks for 40 test files`);
+  });
+}
+
+test("a specifier resolves to the same helper target as before the lookup, for every shape", () => {
+  const pass = "export function helper() { return 1; }\n";
+  const asserts = "export function helper() { expect(1).toBe(1); }\n";
+  const files = {
+    "src/util.js": pass, "src/util.mjs": asserts, "src/bare.js": pass, "src/lib/index.js": asserts,
+    "a/pkg/mod.js": pass, "b/pkg/mod.js": asserts, "x/shared/dup.js": asserts, "y/shared/dup.js": pass,
+    "tests/helpers/fixture.js": pass, "src/dir/index.ts": pass, "src/dir/index.js": asserts,
+  };
+  // A call to `helper` is recognised as a possible assertion when its target is a source file that asserts, a test-side module or a package nothing tracked backs.
+  const reachable = {
+    "./util": false, "./util.js": false, "./util.mjs": true, "./bare": false, "./lib": true, "./lib/index.js": true,
+    "./missing": false, "./helpers/fixture": false, "./dir": true,
+    "pkg/mod": false, "shared/dup": true, "helpers/fixture": true, "zod": true, "@/util": false, "node:fs": false, "vitest": false,
+  };
+  for (const [spec, expected] of Object.entries(reachable)) {
+    const file = "src/app.test.mjs";
+    const text = `import { helper } from "${spec}";\ntest("t", () => { helper(); });\n`;
+    const [unit] = resolveSubjects(file, text, extractTestUnits(file, text), tree({ ...files, [file]: text })).filter((u) => u.kind === "test");
+    assert.equal(unit.unknownHelpers.includes("helper"), expected, spec);
+  }
+});
+
+test("a Python module resolves to the same helper target as before the lookup, for every shape", () => {
+  const pass = "def helper():\n    return 1\n";
+  const asserts = "def helper():\n    assert 1 == 1\n";
+  const files = {
+    "a/pkg/mod.py": pass, "b/pkg/mod.py": asserts, "x/shared/dup.py": asserts, "y/shared/dup.py": pass, "tests/support.py": pass,
+    "src/rel.py": pass, "src/sub/__init__.py": asserts, "src/sub/leaf.py": pass, "src/pk/__init__.py": pass, "src/pk/leaf.py": asserts,
+  };
+  const reachable = [
+    ["pkg.mod", "helper", false], ["shared.dup", "helper", true], ["support", "helper", true], ["os", "path", false], ["json", "dumps", false],
+    [".rel", "helper", false], [".sub", "helper", true], [".missing", "helper", false], [".", "rel", false], [".", "missing", false],
+    ["pk", "leaf", true], [".pk", "leaf", true],
+  ];
+  for (const [mod, name, expected] of reachable) {
+    const file = "src/test_app.py";
+    const text = `from ${mod} import ${name}\n\ndef test_t():\n    ${name}()\n`;
+    const [unit] = resolveSubjects(file, text, extractTestUnits(file, text), tree({ ...files, [file]: text })).filter((u) => u.kind === "test");
+    assert.equal(unit.unknownHelpers.includes(name), expected, `from ${mod} import ${name}`);
+  }
+});
+
+test("a tracked file added to the list after a resolution is seen by the next one", () => {
+  const file = "src/app.test.js";
+  const text = 'import { helper } from "pkg/mod";\ntest("t", () => { helper(); });\n';
+  const contents = { [file]: text, "a/pkg/mod.js": "export function helper() { return 1; }\n", "b/pkg/mod.js": "export function helper() { expect(1).toBe(1); }\n" };
+  const files = [file];
+  const read = (f) => contents[f] ?? null;
+  const helperCalled = () => resolveSubjects(file, text, extractTestUnits(file, text), { files, read }).find((u) => u.kind === "test").unknownHelpers.includes("helper");
+  assert.equal(helperCalled(), true, "a package nothing tracked backs is unreadable");
+  files.push("b/pkg/mod.js");
+  assert.equal(helperCalled(), true, "the asserting match is found");
+  files.push("a/pkg/mod.js");
+  assert.equal(helperCalled(), false, "the earlier path now wins and does not assert");
+});

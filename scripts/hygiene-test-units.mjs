@@ -933,7 +933,33 @@ const STRING_TOKEN = /"((?:[^"\\\n]|\\.)*)"|'((?:[^'\\\n]|\\.)*)'/g;
 const MAX_PATH_LITERAL = 200;
 
 const isSource = (f) => testFileClass(f) === null;
-const tail = (files, path) => files.filter((f) => f === path || f.endsWith(`/${path}`)).sort(byText);
+const lastSegment = (path) => path.slice(path.lastIndexOf("/") + 1);
+
+// What one scan learns about its tracked-file list once, so a specifier never walks the whole list: the sorted paths grouped by file name (a path that ends in another shares its file name), the set of paths, and the targets already resolved. Keyed on the list itself; a list that has grown or shrunk since is indexed again.
+const fileIndexes = new WeakMap();
+function fileIndex(files) {
+  const known = fileIndexes.get(files);
+  if (known?.count === files.length) return known;
+  const sorted = [...files].sort(byText);
+  const byName = new Map();
+  for (const f of sorted) {
+    const name = lastSegment(f);
+    if (byName.has(name)) byName.get(name).push(f);
+    else byName.set(name, [f]);
+  }
+  const index = { count: files.length, tracked: new Set(sorted), byName, targets: new Map() };
+  fileIndexes.set(files, index);
+  return index;
+}
+
+const tail = (files, path) => (fileIndex(files).byName.get(lastSegment(path)) ?? []).filter((f) => f === path || f.endsWith(`/${path}`));
+
+// A resolution that depends only on the specifier, the importing directory and the importing file's extension is computed once per scan.
+function resolvedOnce(ctx, key, resolve) {
+  const { targets } = fileIndex(ctx.files);
+  if (!targets.has(key)) targets.set(key, resolve());
+  return targets.get(key);
+}
 
 function jsFamilies(file) {
   return TS_EXTS.includes(extname(file)) ? [TS_EXTS, JS_EXTS] : [JS_EXTS, TS_EXTS];
@@ -1000,7 +1026,7 @@ function pyModuleFile(file, mod, files) {
   const dots = /^\.*/.exec(mod)[0].length;
   const path = mod.slice(dots).split(".").filter(Boolean).join("/");
   if (!path) return null;
-  if (dots) return pyRelativeCandidates(file, mod).find((c) => files.includes(c) && isSource(c)) ?? null;
+  if (dots) return pyRelativeCandidates(file, mod).find((c) => fileIndex(files).tracked.has(c) && isSource(c)) ?? null;
   const candidates = [`${path}.py`, `${path}/__init__.py`];
   return candidates.flatMap((c) => tail(files, c)).find(isSource) ?? null;
 }
@@ -1029,7 +1055,9 @@ const DEFAULT_EXPORT_NAME = [
 ];
 
 // Where a JS module specifier leads, as { source, testSide, unreadable }: a tracked source file, a test-side module, or a package or alias no tracked file backs (unreadable). Null for what no helper comes from: a node builtin, a test framework, a relative path nothing tracked backs.
-function jsTarget(file, spec, ctx) {
+const jsTarget = (file, spec, ctx) => resolvedOnce(ctx, `js\0${extname(file)}\0${posix.dirname(file)}\0${spec}`, () => resolveJsTarget(file, spec, ctx));
+
+function resolveJsTarget(file, spec, ctx) {
   if (spec.startsWith(".")) {
     const source = resolveRelative(file, spec, ctx.tracked);
     const joined = posix.join(posix.dirname(file), spec);
@@ -1043,7 +1071,9 @@ function jsTarget(file, spec, ctx) {
 }
 
 // Where a Python module leads, absolute or relative: a tracked source file or a tracked test-side module. Null for the standard library and installed packages.
-function pyTarget(file, mod, ctx) {
+const pyTarget = (file, mod, ctx) => resolvedOnce(ctx, `py\0${posix.dirname(file)}\0${mod}`, () => resolvePyTarget(file, mod, ctx));
+
+function resolvePyTarget(file, mod, ctx) {
   const dots = /^\.*/.exec(mod)[0].length;
   const path = mod.slice(dots).split(".").filter(Boolean).join("/");
   if (!path) return null;
@@ -1147,6 +1177,13 @@ function helperBindingsFor(lang, file, text, ctx) {
   }
 }
 
+// What a source file's text yields, kept for every test file of a scan that reaches it: one reader is one scan.
+const sourceInfoCaches = new WeakMap();
+function sourceInfos(read) {
+  if (!sourceInfoCaches.has(read)) sourceInfoCaches.set(read, new Map());
+  return sourceInfoCaches.get(read);
+}
+
 function sourceInfo(target, ctx) {
   const key = `${target}\0${ctx.row.id}`;
   if (!ctx.cache.has(key)) {
@@ -1160,26 +1197,34 @@ function sourceInfo(target, ctx) {
 
 // The modules a source file takes `name` from instead of defining it: named and star re-exports, and an import it passes on.
 function forwardsOf(info, name) {
-  const out = [];
+  info.forwards ??= forwardsByKind(info);
+  const { reexports, stars, namespaces, imports } = info.forwards;
+  return [...(reexports.get(name) ?? []), ...stars.map((spec) => ({ spec, symbol: name })), ...(namespaces.get(name) ?? []), ...(imports.get(name) ?? [])];
+}
+
+// Every forward of a source file in the order `forwardsOf` lists them, parsed once: each kept under the name it exports or binds.
+function forwardsByKind(info) {
+  const forwards = { reexports: new Map(), stars: [], namespaces: new Map(), imports: new Map() };
+  const add = (kind, name, forward) => forwards[kind].set(name, [...(forwards[kind].get(name) ?? []), forward]);
   if (info.lang === "js") {
     for (const [, clause, spec] of info.text.matchAll(JS_REEXPORT_NAMED)) {
       for (const item of clause.split(",")) {
         const m = /^\s*(?:type\s+)?([\w$]+)(?:\s+as\s+([\w$]+))?\s*$/.exec(item);
-        if (m && (m[2] ?? m[1]) === name) out.push({ spec, symbol: m[1] });
+        if (m) add("reexports", m[2] ?? m[1], { spec, symbol: m[1] });
       }
     }
-    for (const [, star, whole] of info.text.matchAll(JS_REEXPORT_STAR)) out.push({ spec: star ?? whole, symbol: name });
-    for (const [, namespace, spec] of info.text.matchAll(JS_REEXPORT_NAMESPACE)) if (namespace === name) out.push({ spec, symbol: "*" });
-    for (const i of jsImports(info.text)) if (i.local === name) out.push({ spec: i.spec, symbol: i.symbol });
+    for (const [, star, whole] of info.text.matchAll(JS_REEXPORT_STAR)) forwards.stars.push(star ?? whole);
+    for (const [, namespace, spec] of info.text.matchAll(JS_REEXPORT_NAMESPACE)) add("namespaces", namespace, { spec, symbol: "*" });
+    for (const i of jsImports(info.text)) add("imports", i.local, { spec: i.spec, symbol: i.symbol });
   } else if (info.lang === "py") {
     for (const [, mod, names] of info.text.matchAll(PY_IMPORT)) {
       for (const item of names.replace(/[()]/g, "").split(",")) {
         const m = /^\s*(\w+)(?:\s+as\s+(\w+))?\s*$/.exec(item);
-        if (m && (m[2] ?? m[1]) === name) out.push({ spec: mod, symbol: m[1] });
+        if (m) add("imports", m[2] ?? m[1], { spec: mod, symbol: m[1] });
       }
     }
   }
-  return out;
+  return forwards;
 }
 
 // Whether a call to `name`, exported by the tracked source file `target`, may assert: its body does, it forwards to a module that may, or the file asserts somewhere and `name` has no body the sweep can read.
@@ -1287,12 +1332,12 @@ function spawnedFiles(file, text, files, tracked) {
 
 export function resolveSubjects(file, text, units, { files, read }) {
   const lang = LANGUAGE_BY_EXT[extname(file)];
-  const tracked = new Set(files);
+  const { tracked } = fileIndex(files);
   const bindings = lang ? bindingsFor(lang, file, text, { files, read }, tracked) : [];
   const fileSubjects = (lang === "js" || lang === "py") && SUBPROCESS_CALL.test(text) ? spawnedFiles(file, text, files, tracked) : [];
   const wholeModules = lang === "js" ? wholeModuleLocals(file, text, tracked) : [];
   const unresolved = (unit) => lang === "js" && (wholeModules.some((local) => mentions(unit.body, local)) || loadsSourceInline(file, unit.body, tracked));
-  const ctx = { files, read, tracked, cache: new Map() };
+  const ctx = { files, read, tracked, cache: sourceInfos(read) };
   const helperBindings = lang ? helperBindingsFor(lang, file, text, ctx) : [];
   // The helpers a unit calls whose body the sweep cannot read: the file's own helpers by name, and every import, member call or sibling declaration that leads to a test-side module, an unreadable package or a source function that may assert.
   const unrecognizedHelpers = (unit) => {
@@ -1305,7 +1350,7 @@ export function resolveSubjects(file, text, units, { files, read }) {
     for (const b of helperBindings) {
       if (frameworkNames.has(b.local)) continue;
       const sep = b.sep ?? ".";
-      for (const m of unit.body.matchAll(callPattern(b))) {
+      for (const m of unit.body.matchAll((b.pattern ??= callPattern(b)))) {
         if (recognised(m[0])) continue;
         const member = m[1] ? m[1].slice(sep.length).split(sep)[0] : null;
         if (reaches(b, b.member ? member ?? "default" : b.symbol, rowCtx, new Set())) { called.add(b.local); break; }
