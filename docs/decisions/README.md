@@ -5,6 +5,21 @@ reversal have somewhere to point. Newest first. Each entry: the decision, why, a
 supersedes. Historical documents (the dry-run report, platform notes, the founding spec)
 are evidence of their moment — they get a forward pointer here, never a rewrite.
 
+## 2026-12-11 — The hollow-test rule treats an imported assertion helper as unrecognized (#484)
+
+**Decision:** A test with no recognized assertion that calls a helper imported from a test-side module, or an imported function whose own body asserts, is a noisy `hollow-test` candidate noted "assertion helper not recognized", the same `suspected` mechanism a helper named like an assertion already used. Named imports from `node:assert` and a trailing `.expect(` chain count as assertions, and identical operands that call something are no longer a tautology. `references/hygiene-sweeps.md` § Test hygiene says so, which moves the two figures below.
+
+**Why:** The spec's first anti-goal forbids a verified hollow test whose only fault is an assertion vocabulary the rules do not know. Imported helpers such as `runCase`, bare `strictEqual(...)` and a supertest chain slipped past the name pattern and ranked as verified.
+
+**Supersedes:** nothing reversed.
+
+**Budgets:**
+
+```text
+budget: context-budget.json playbooks/maintaining-the-repo.md 99297
+budget: surface-budget.json surfaceTotal 8255
+```
+
 ## 2026-12-11 — The test-hygiene sweep (#484)
 
 **Decision:** The hygiene-sweep registry gains a fourth sweep, `test-hygiene`, with the kinds `obsolete-test`, `legacy-test`, `hollow-test`, `redundant-test`, `disabled-test` and `mutation-blind-test`. Its scanner reads thirteen test frameworks' vocabulary from one table. `hygiene-sweep.mjs mutate` runs StrykerJS (Jest, Vitest, Mocha) and mutmut (pytest) in a scratch copy of the tracked files, on a third consent asked every pass and recorded as `consentMutation` on the `sweep-consent` row; `run` never runs a mutation-class tool. `run --extra-candidates <file>` takes dead-code candidates from a repo-specific source, which the maintain playbook feeds from `dead-export-check.mjs --json` in devcycle's own source.

@@ -74,6 +74,38 @@ test("an unknown assertion helper makes a hollow candidate suspect, and an asser
   assert.deepEqual([c.symbol, c.noisy, c.detail], ["via helper", true, "no assertion; assertion helper not recognized"]);
 });
 
+const HOLLOW_VIA_HELPER = NODE_HEAD + 'import { runCase } from "./helpers.mjs";\n\ntest("via imported helper", () => {\n  runCase(live(1));\n});\n';
+const ASSERTING_HELPER = 'import assert from "node:assert/strict";\n\nexport function runCase(v) {\n  assert.equal(v, 1);\n}\n';
+
+test("a test calling a helper imported from a test-side module is a noisy hollow candidate, tracked or not", () => {
+  for (const extra of [{ "tests/helpers.mjs": ASSERTING_HELPER }, { "tests/helpers.mjs": "export function runCase(v) {\n  return v;\n}\n" }, {}]) {
+    const [c, ...rest] = scan({ "tests/h.test.mjs": HOLLOW_VIA_HELPER, ...extra });
+    assert.deepEqual(rest, []);
+    assert.deepEqual([c.kind, c.symbol, c.noisy, c.detail], ["hollow-test", "via imported helper", true, "no assertion; assertion helper not recognized"], JSON.stringify(extra));
+  }
+});
+
+test("a test calling an imported source function whose own body asserts is a noisy hollow candidate, and one whose body does not is plainly hollow", () => {
+  const test = NODE_HEAD + 'import { runCase } from "../src/lib.mjs";\n\ntest("via source helper", () => {\n  runCase(1);\n});\n';
+  const [asserting] = scan({ "tests/s.test.mjs": test, "src/lib.mjs": ASSERTING_HELPER });
+  assert.deepEqual([asserting.noisy, asserting.detail], [true, "no assertion; assertion helper not recognized"]);
+  const [plain] = scan({ "tests/s.test.mjs": test, "src/lib.mjs": "export function runCase(v) {\n  return v;\n}\n" });
+  assert.deepEqual([plain.noisy, plain.detail], [undefined, "no assertion"]);
+});
+
+test("a named import from node:assert and a supertest expect chain are assertions", () => {
+  const named = 'import { test } from "node:test";\nimport { strictEqual, ok as truthy } from "node:assert/strict";\nimport { add } from "../src/add.mjs";\n\n'
+    + 'test("named", () => {\n  strictEqual(add(1, 2), 3);\n});\n\ntest("aliased", () => {\n  truthy(add(1, 2));\n});\n';
+  const supertest = 'import request from "supertest";\nimport { app } from "./app";\n\ntest("serves", async () => {\n  await request(app)\n    .get("/")\n    .expect(200);\n});\n';
+  assert.deepEqual(scan({ "tests/n.test.mjs": named, "src/app.test.js": supertest }), []);
+});
+
+test("equal operands that call something are a determinism check, not a tautology", () => {
+  const same = NODE_HEAD + 'import { hash } from "../src/hash.mjs";\n\ntest("deterministic", () => {\n  assert.equal(hash(1).digest, hash(1).digest);\n});\n\n'
+    + 'test("constant", () => {\n  assert.equal(1, 1);\n});\n';
+  assert.deepEqual(scan({ "tests/d.test.mjs": same }).map((c) => [c.symbol, c.detail]), [["constant", "only tautological assertions"]]);
+});
+
 test("fixture paths and non-test files are out of scope", () => {
   const hollow = NODE_HEAD + 'test("h", () => {\n  1 + 1;\n});\n';
   assert.deepEqual(brief(scan({ "tests/fixtures/repo/a.test.mjs": hollow, "src/a.mjs": hollow, "tests/a.test.mjs": hollow })),
@@ -122,4 +154,11 @@ test("an obsolete test inherits its subject's noise, and a spawned dead script m
 test("a test with no subject is never redundant, obsolete or legacy", () => {
   const files = { "tests/none.test.mjs": NODE_HEAD + 'test("a", () => {\n  assert.ok(1);\n});\n\ntest("b", () => {\n  assert.ok(1);\n  assert.ok(2);\n});\n' };
   assert.deepEqual(scanWith(files, [GONE]), []);
+});
+
+test("a python test calling a helper imported from a sibling test module is a noisy hollow candidate", () => {
+  const py = "from .helpers import run_case\nfrom app.add import add\n\n\ndef test_via_helper():\n    run_case(add(1, 2))\n";
+  const [c, ...rest] = scan({ "tests/test_h.py": py, "tests/helpers.py": "def run_case(v):\n    assert v == 3\n", "app/add.py": "def add(a, b):\n    return a + b\n" });
+  assert.deepEqual(rest, []);
+  assert.deepEqual([c.symbol, c.noisy, c.detail], ["test_via_helper", true, "no assertion; assertion helper not recognized"]);
 });

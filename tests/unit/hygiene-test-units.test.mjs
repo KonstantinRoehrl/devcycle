@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { FRAMEWORKS, extractTestUnits, resolveSubjects } from "../../scripts/hygiene-test-units.mjs";
+import { FRAMEWORKS, extractTestUnits, isTautology, resolveSubjects } from "../../scripts/hygiene-test-units.mjs";
 import { ROWS, SOURCES } from "./test-hygiene-fixture.mjs";
 
 test("every framework row is sourced, and the rows are the pinned set", () => {
@@ -61,4 +61,10 @@ test("a script the test file spawns is a file-level subject", () => {
   const files = { "scripts/run.mjs": "console.log(1);\n", "scripts/other.mjs": "console.log(2);\n", "tests/run.test.mjs": text };
   const [unit] = resolveSubjects("tests/run.test.mjs", text, extractTestUnits("tests/run.test.mjs", text), tree(files));
   assert.deepEqual([unit.subjects, unit.fileSubjects], [[], ["scripts/run.mjs"]]);
+});
+
+test("a tautology is identical operands without a call in either", () => {
+  for (const line of ["assert.equal(x, x);", "assert.equal(1, 1);", "assert.ok(true);", "expect(a.b).toBe(a.b);", "assert x == x"]) assert.equal(isTautology(line), true, line);
+  for (const line of ["assert.equal(f(1), f(1));", "assert.equal(hashTree(d).digest, hashTree(d).digest);", "expect(f()).toBe(f());", "assert f(1) == f(1)", "assert.equal(x, y);"]) assert.equal(isTautology(line), false, line);
+  assert.equal(isTautology('assert.equal("a(b", "a(b");'), true);
 });

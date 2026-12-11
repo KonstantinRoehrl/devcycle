@@ -249,8 +249,10 @@ scripts the test file spawns. Its kinds:
 - `legacy-test` — a subject is deprecated and no non-test file references it.
 - `redundant-test` — its assertions are a subset of another test's over the same subjects.
 - `hollow-test` — no assertion, only mock-interaction or tautological assertions, or only restated
-  constants of its subject. A test calling a helper the vocabulary does not know is noisy, noted
-  "assertion helper not recognized", and never ranks as verified.
+  constants of its subject. A test with no recognized assertion that calls a helper the vocabulary does
+  not know (by name, imported from a test-side module, or an imported function whose body asserts) is
+  noisy, noted "assertion helper not recognized", and never ranks as verified. Identical operands
+  that call something are a determinism check, not a tautology.
 - `disabled-test` — one per skip or todo marker, with its age and reason. A conditional skip is noisy;
   an expected-failure marker is not a disabled test, and a node:test `.only` is not flagged.
 - `mutation-blind-test` — a test that covers a mutant and sees every one survive, from `mutate`:

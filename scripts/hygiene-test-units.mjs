@@ -32,13 +32,13 @@ export const FRAMEWORKS = [
     uses: /[\s\S]*/,
     tests: ["test", "it", "xit", "xtest", "fit"], groups: ["describe", "xdescribe", "fdescribe"],
     skipAliases: ["xit", "xtest", "xdescribe"], focusAliases: ["fit", "fdescribe"], focusMods: ["only"], todoMods: ["todo"],
-    assertion: /(?<![\w$.])expect(?:\.(?:assertions|hasAssertions))?\s*\(/, mock: MOCK_JEST },
+    assertion: /(?<![\w$.])expect(?:\.(?:assertions|hasAssertions))?\s*\(|\.expect\s*\(/, mock: MOCK_JEST }, // `.expect(` is a supertest chain call
   { ...JS_ROW, id: "vitest", docs: ["https://vitest.dev/api/test.html", "https://vitest.dev/api/expect.html"],
     uses: /(?:from\s*|require\(\s*|import\s*)["']vitest(?:\/[^"']*)?["']/,
     tests: ["test", "it"], groups: ["describe"], focusMods: ["only"], todoMods: ["todo"], condMods: ["skipIf", "runIf"],
     skipOption: true, noBodyTodo: true,
     bodySkip: [{ re: /(?<![\w$.])(?:context|ctx)\.skip\s*\(/g, form: "context.skip", shape: "condReason" }],
-    assertion: /(?<![\w$.])expect(?:\.(?:soft|poll|assertions|hasAssertions|unreachable))?\s*\(|(?<![\w$.])assert(?:\.\w+)+\s*\(/,
+    assertion: /(?<![\w$.])expect(?:\.(?:soft|poll|assertions|hasAssertions|unreachable))?\s*\(|\.expect\s*\(|(?<![\w$.])assert(?:\.\w+)+\s*\(/,
     mock: /\.(?:toHaveBeenCalled\w*|toHaveBeenLastCalledWith|toHaveBeenNthCalledWith)\s*\(/ },
   { ...JS_ROW, id: "mocha", docs: ["https://mochajs.org/declaring/inclusive-tests", "https://mochajs.org/declaring/pending-tests",
     "https://www.chaijs.com/api/assert/", "https://sinonjs.org/releases/latest/assertions/"],
@@ -46,7 +46,7 @@ export const FRAMEWORKS = [
     tests: ["it", "specify", "xit"], groups: ["describe", "context", "xdescribe"], // unconfirmed: specify, context, xit, xdescribe
     skipAliases: ["xit", "xdescribe"], focusMods: ["only"], noBodyTodo: true,
     bodySkip: [{ re: /(?<![\w$.])this\.skip\s*\(/g, form: "this.skip()", shape: "none" }],
-    assertion: /(?<![\w$.])(?:assert(?:\.\w+)+|expect)\s*\(|\.should\b|(?<![\w$])sinon\.assert\.\w+\s*\(/,
+    assertion: /(?<![\w$.])(?:assert(?:\.\w+)+|expect)\s*\(|\.expect\s*\(|\.should\b|(?<![\w$])sinon\.assert\.\w+\s*\(/,
     mock: /(?<![\w$])sinon\.assert\.(?:called\w*|callCount|notCalled|neverCalledWith\w*|alwaysCalledWith\w*|callOrder)\s*\(/ },
   { id: "pytest", lang: "py", docs: ["https://docs.pytest.org/en/stable/how-to/skipping.html", "https://docs.python.org/3/library/unittest.mock.html"],
     skipAttrs: [{ re: /^(?:pytest\.)?mark\.skip$/, shape: "kw" }, { re: /^(?:pytest\.)?mark\.skipif$/, shape: "cond" }],
@@ -688,10 +688,34 @@ function definitionSpans(src) {
   return spans;
 }
 
+// ---- assertions imported by name from node:assert: `strictEqual(...)` beside `assert.strictEqual(...)` ----
+
+const ASSERT_MODULE = String.raw`["'](?:node:)?assert(?:/strict)?["']`;
+const ASSERT_IMPORT = new RegExp(String.raw`import\s+([^'";]*?)\s+from\s*${ASSERT_MODULE}`, "g");
+const ASSERT_REQUIRE = new RegExp(String.raw`(?:const|let|var)\s*(\{[^}]*\}|[\w$]+)\s*=\s*require\(\s*${ASSERT_MODULE}\s*\)`, "g");
+
+// The call pattern of every local name the file binds to node:assert, or null: a named import is called directly, a default or namespace import by member.
+function importedAssertCall(text) {
+  const direct = [], member = [];
+  for (const [, clause] of [...text.matchAll(ASSERT_IMPORT), ...text.matchAll(ASSERT_REQUIRE)]) {
+    const braces = /\{([^}]*)\}/.exec(clause);
+    const lead = clause.slice(0, braces ? braces.index : undefined).replace(/,\s*$/, "").replace(/^\*\s*as\s+/, "").trim();
+    if (/^[A-Za-z_$][\w$]*$/.test(lead)) member.push(lead);
+    for (const item of (braces?.[1] ?? "").split(",")) {
+      const m = /^\s*([\w$]+)(?:\s*(?:as|:)\s*([\w$]+))?\s*$/.exec(item);
+      if (m) direct.push(m[2] ?? m[1]);
+    }
+  }
+  const alternatives = [...direct.map((n) => `${escapeRe(n)}\\s*\\(`), ...member.map((n) => `${escapeRe(n)}(?:\\.\\w+)*\\s*\\(`)];
+  return alternatives.length ? new RegExp(`(?<![\\w$.])(?:${alternatives.join("|")})`) : null;
+}
+
+const assertsIn = (src, row, slice) => row.assertion.test(slice) || (row.mock?.test(slice) ?? false) || (src.importedAssert?.test(slice) ?? false);
+
 function assertingHelpers(src, row, unitNames) {
   const spans = definitionSpans(src).filter((s) => !unitNames.has(s.name));
   const names = new Set();
-  const asserts = (s) => row.assertion.test(src.masked.slice(s.from, s.to)) || row.mock?.test(src.masked.slice(s.from, s.to));
+  const asserts = (s) => assertsIn(src, row, src.masked.slice(s.from, s.to));
   for (const s of spans) if (asserts(s)) names.add(s.name);
   for (let pass = 0; pass < 3; pass++) {
     const before = names.size;
@@ -739,7 +763,7 @@ function scanBody(src, unit, helpers) {
     const lineStart = src.starts[n - 1];
     const seg = src.masked.slice(Math.max(lineStart, unit.bodyStart), Math.min(lineStart + src.maskedLines[n - 1].length, unit.end));
     const isMock = row.mock?.test(seg) ?? false;
-    if (isMock || row.assertion.test(seg) || helperCall?.test(seg)) assertions.push(src.lines[n - 1].trim());
+    if (isMock || row.assertion.test(seg) || src.importedAssert?.test(seg) || helperCall?.test(seg)) assertions.push(src.lines[n - 1].trim());
     if (isMock) mockAssertions.push(src.lines[n - 1].trim());
   }
   for (const m of src.masked.slice(unit.bodyStart, unit.end).matchAll(CALL)) {
@@ -785,6 +809,7 @@ export function extractTestUnits(file, text) {
   const row = lang ? rowFor(lang, file, text) : null;
   if (!row) return [];
   const src = { ...prepare(text, lang), fileName: file.split("/").pop() };
+  if (lang === "js") src.importedAssert = importedAssertCall(text);
   const raws = { js: () => jsUnits(src, row), py: () => pyUnits(src), go: () => goUnits(src),
     rs: () => attributedUnits(src, row), cs: () => attributedUnits(src, row), java: () => attributedUnits(src, row) }[lang]();
   return assemble(src, raws);
@@ -834,9 +859,13 @@ function callArgs(line, open) {
   return close < 0 ? null : { args: topLevelSplit(line.slice(open + 1, close), ","), close };
 }
 
-const sameText = (a, b) => a !== undefined && b !== undefined && squash(a) !== "" && squash(a) === squash(b);
+const QUOTED_STRING = /"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|`(?:[^`\\]|\\.)*`/g;
+const CALL_EXPRESSION = /[\w$)\]]\s*\(/;
+const hasCall = (operand) => CALL_EXPRESSION.test(operand.replace(QUOTED_STRING, '""'));
+// Two identical operands cannot differ only while neither calls anything: `equal(f(x), f(x))` is a determinism check.
+const sameText = (a, b) => a !== undefined && b !== undefined && squash(a) !== "" && squash(a) === squash(b) && !hasCall(a);
 
-// Whether every assertion on a source line is an equality of identical text or a truth of the literal true.
+// Whether every assertion on a source line is an equality of identical call-free text or a truth of the literal true.
 export function isTautology(line) {
   const verdicts = [];
   for (const re of EQUALITY_CALLS) {
@@ -894,18 +923,16 @@ function jsFamilies(file) {
   return TS_EXTS.includes(extname(file)) ? [TS_EXTS, JS_EXTS] : [JS_EXTS, TS_EXTS];
 }
 
-function resolveRelative(file, spec, tracked) {
+function resolveRelative(file, spec, tracked, accept = isSource) {
   const base = posix.join(posix.dirname(file), spec);
   const tries = [base, ...jsFamilies(file).flat().map((e) => base + e), ...jsFamilies(file).flat().map((e) => `${base}/index${e}`)];
-  return tries.find((t) => tracked.has(t) && isSource(t)) ?? null;
+  return tries.find((t) => tracked.has(t) && accept(t)) ?? null;
 }
 
-function jsBindings(file, text, tracked) {
+// Every named, default or destructured-require binding of a JS file: the module specifier, the exported name and the local name.
+function jsImports(text) {
   const found = [];
-  const add = (spec, symbol, local) => {
-    const target = spec.startsWith(".") ? resolveRelative(file, spec, tracked) : null;
-    if (target) found.push({ file: target, symbol, local });
-  };
+  const add = (spec, symbol, local) => found.push({ spec, symbol, local });
   for (const [, clause, spec] of text.matchAll(JS_IMPORT)) {
     const braces = /\{([^}]*)\}/.exec(clause);
     const lead = clause.slice(0, braces ? braces.index : undefined).replace(/,\s*$/, "").trim();
@@ -924,16 +951,28 @@ function jsBindings(file, text, tracked) {
   return found;
 }
 
+function jsBindings(file, text, tracked) {
+  return jsImports(text).flatMap(({ spec, symbol, local }) => {
+    const target = spec.startsWith(".") ? resolveRelative(file, spec, tracked) : null;
+    return target ? [{ file: target, symbol, local }] : [];
+  });
+}
+
+function pyRelativeCandidates(file, mod) {
+  const dots = /^\.*/.exec(mod)[0].length;
+  const path = mod.slice(dots).split(".").filter(Boolean).join("/");
+  if (!dots || !path) return [];
+  let dir = posix.dirname(file);
+  for (let i = 1; i < dots; i++) dir = posix.dirname(dir);
+  return [`${path}.py`, `${path}/__init__.py`].map((c) => posix.join(dir, c));
+}
+
 function pyModuleFile(file, mod, files) {
   const dots = /^\.*/.exec(mod)[0].length;
   const path = mod.slice(dots).split(".").filter(Boolean).join("/");
   if (!path) return null;
+  if (dots) return pyRelativeCandidates(file, mod).find((c) => files.includes(c) && isSource(c)) ?? null;
   const candidates = [`${path}.py`, `${path}/__init__.py`];
-  if (dots) {
-    let dir = posix.dirname(file);
-    for (let i = 1; i < dots; i++) dir = posix.dirname(dir);
-    return candidates.map((c) => posix.join(dir, c)).find((c) => files.includes(c) && isSource(c)) ?? null;
-  }
   return candidates.flatMap((c) => tail(files, c)).find(isSource) ?? null;
 }
 
@@ -948,6 +987,43 @@ function pyBindings(file, text, files) {
     }
   }
   return found;
+}
+
+// ---- helpers a test imports: a call the test file's own text cannot show asserts or not ----
+
+// Relative imports of a JS or Python test file as { local, symbol, source, testSide }: `source` the tracked source file it resolves to, `testSide` whether it is a test-side module, by tracked file or by path.
+function relativeImports(lang, file, text, { files }, tracked) {
+  if (lang === "js") {
+    return jsImports(text).filter((i) => i.spec.startsWith(".")).map(({ spec, symbol, local }) => {
+      const source = resolveRelative(file, spec, tracked);
+      const joined = posix.join(posix.dirname(file), spec);
+      const testSide = !source && Boolean(resolveRelative(file, spec, tracked, (t) => !isSource(t)) || testFileClass(joined) || testFileClass(joined + extname(file)));
+      return { local, symbol, source, testSide };
+    });
+  }
+  if (lang !== "py") return [];
+  return [...text.matchAll(PY_IMPORT)].flatMap(([, mod, names]) => {
+    const candidates = pyRelativeCandidates(file, mod);
+    if (!candidates.length) return [];
+    const source = pyModuleFile(file, mod, files);
+    const testSide = !source && candidates.some((c) => tracked.has(c) || testFileClass(c));
+    return names.replace(/[()]/g, "").split(",").flatMap((item) => {
+      const m = /^\s*(\w+)(?:\s+as\s+(\w+))?\s*$/.exec(item);
+      return m ? [{ local: m[2] ?? m[1], symbol: m[1], source, testSide }] : [];
+    });
+  });
+}
+
+// Whether `symbol` is a function of a source file whose body asserts, so a test calling it may assert through it.
+function sourceHelperAsserts(target, symbol, row, read, cache) {
+  const key = `${target}\0${row.id}`;
+  if (!cache.has(key)) {
+    const text = read(target);
+    const lang = LANGUAGE_BY_EXT[extname(target)];
+    const src = text == null || !lang ? null : { ...prepare(text, lang), importedAssert: lang === "js" ? importedAssertCall(text) : null };
+    cache.set(key, src ? assertingHelpers(src, row, new Set()) : new Set());
+  }
+  return cache.get(key).has(symbol);
 }
 
 function goDeclarations(text) {
@@ -1040,11 +1116,20 @@ export function resolveSubjects(file, text, units, { files, read }) {
   const tracked = new Set(files);
   const bindings = lang ? bindingsFor(lang, file, text, { files, read }, tracked) : [];
   const fileSubjects = (lang === "js" || lang === "py") && SUBPROCESS_CALL.test(text) ? spawnedFiles(file, text, files, tracked) : [];
+  const imports = relativeImports(lang, file, text, { files }, tracked);
+  const asserting = new Map();
+  const unrecognizedHelpers = (unit) => {
+    if (unit.kind !== "test" || unit.assertions.length) return unit.unknownHelpers;
+    const row = byId(unit.framework);
+    const called = imports.filter((i) => new RegExp(`(?<![\\w$.])${escapeRe(i.local)}\\s*\\(`).test(unit.body)
+      && (i.testSide || (i.source && i.symbol !== "default" && sourceHelperAsserts(i.source, i.symbol, row, read, asserting))));
+    return [...new Set([...unit.unknownHelpers, ...called.map((i) => i.local)])];
+  };
   return units.map((unit) => {
     const named = new Map();
     for (const b of bindings) if (mentions(unit.body, b.local)) named.set(`${b.file}#${b.symbol}`, { symbol: b.symbol, file: b.file });
     const subjects = [...named.values()].sort((a, b) => byText(a.file, b.file) || byText(a.symbol, b.symbol));
-    return { ...unit, subjects, fileSubjects };
+    return { ...unit, subjects, fileSubjects, unknownHelpers: unrecognizedHelpers(unit) };
   });
 }
 
