@@ -1,7 +1,7 @@
 # Hygiene sweeps
 
-The contract every `/devcycle:maintain` hygiene sweep follows, and the dead-code, duplication and complexity
-sweeps' methods.
+The contract every `/devcycle:maintain` hygiene sweep follows, and the dead-code, duplication, complexity and
+test-hygiene sweeps' methods.
 Audit-only: maintain reads it; planning never does. What is judged is
 `references/quality-criteria.md`'s; this file owns how a sweep finds, verifies and reports it.
 Stacks, tool pins, invocations, classes, culprit kinds and default severities live only in
@@ -26,7 +26,10 @@ turns verdicts (`--judgments` for judgment-routed kinds) into pass-file entries,
 takes `--ref <ref>`, meaning what it does for `apply-pass --ref` (`finalize` reads the `judgment-inputs.json`
 `run` wrote and takes none): the open judgment records are
 read from the findings store committed at that ref, a failed read makes the judgment kinds partial with a
-degraded note, and with no flag the working-tree store is read.
+degraded note, and with no flag the working-tree store is read. `run --extra-candidates <file>` takes a JSON
+array of dead-code-sweep candidates from a repo-specific source, tags them `extra:<basename>` and gives
+them a coverage row of their own that never makes a kind full. `hygiene-sweep.mjs mutate --out <dir>
+--consent-mutation` runs after `run` and before verification, adding its candidates to `candidates.json`.
 
 ## Classes and consent
 
@@ -35,7 +38,10 @@ loaders, build scripts) and runs only on this pass's consent; without it the too
 static mode, else its row reads `needs-consent`. The coverage run (the repo's documented test command
 with coverage, its lcov passed to `finalize --lcov`) is executing too. Both answers are asked every
 pass and recorded as a `sweep-consent` row (`consentExecuting`, `consentCoverage`); nothing persists
-that could later run repo code without a fresh yes. A tool fetched on demand is reported as
+that could later run repo code without a fresh yes. A `mutation` mode mutates source and runs the tests against each mutant. `run` never runs one:
+`mutate` does, in a scratch copy of the tracked files, on a third answer asked every pass and recorded
+as `consentMutation` on the same `sweep-consent` row. Without it the mutation tools' rows read
+`needs-consent` and `mutation-blind-test` is not covered. A tool fetched on demand is reported as
 downloaded.
 
 ## Verification
@@ -129,7 +135,8 @@ a clean pass. It clears by covering the language with a registered tool or by ex
 
 Read-only: output only in scratch, no `--fix`, no formatter in write mode, tsc's build info and
 dotnet's home directories pointed at scratch, never `cargo machete --with-metadata`, every tool
-spawned from an argv array without a shell. The registry's validation pins the forbidden flags.
+spawned from an argv array without a shell. The registry's validation pins the forbidden flags. A mutation
+tool never gets `mutmut apply` or Stryker `inPlace`: it writes only into the scratch copy and under `--out`.
 
 ## Dead code
 
@@ -226,3 +233,26 @@ lizard skips a byte-identical copy of a file it read, and a file over the 1 MiB 
 header read and no length; the coverage notes state both.
 
 Verification reads the file: `verified` if the complexity is real, else a `cohesive` clear.
+
+## Test hygiene
+
+The test-hygiene sweep finds tests that no longer earn their place. Its scanner is
+`scripts/hygiene-scanners-tests.mjs`; the per-framework vocabulary (openers, skip forms, assertion
+and mock-interaction patterns) lives only in `scripts/hygiene-test-units.mjs`. It reads test files
+(by `scripts/generated-paths.mjs`'s test classification), skips fixture paths, and cuts each into
+tests. A test's subjects are the imported or same-package symbols defined in non-test files, and the
+scripts the test file spawns. Its kinds:
+
+- `obsolete-test` — every subject is a `dead-code` or `test-only-code` candidate of this pass. The test
+  and that cluster link to each other in both sections and clear together; the kind is full only when
+  `dead-code` is.
+- `legacy-test` — a subject is deprecated and no non-test file references it.
+- `redundant-test` — its assertions are a subset of another test's over the same subjects.
+- `hollow-test` — no assertion, only mock-interaction or tautological assertions, or only restated
+  constants of its subject. A test calling a helper the vocabulary does not know is noisy, noted
+  "assertion helper not recognized", and never ranks as verified.
+- `disabled-test` — one per skip or todo marker, with its age and reason. A conditional skip is noisy;
+  an expected-failure marker is not a disabled test, and a node:test `.only` is not flagged.
+- `mutation-blind-test` — a test that covers a mutant and sees every one survive, from `mutate`:
+  StrykerJS per test for Jest, Vitest and Mocha, mutmut per function for pytest. node:test, Go,
+  Rust, .NET and Java are not covered, as the registry's `notCovered` lists.

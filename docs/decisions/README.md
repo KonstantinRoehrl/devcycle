@@ -5,6 +5,21 @@ reversal have somewhere to point. Newest first. Each entry: the decision, why, a
 supersedes. Historical documents (the dry-run report, platform notes, the founding spec)
 are evidence of their moment — they get a forward pointer here, never a rewrite.
 
+## 2026-12-11 — The test-hygiene sweep (#484)
+
+**Decision:** The hygiene-sweep registry gains a fourth sweep, `test-hygiene`, with the kinds `obsolete-test`, `legacy-test`, `hollow-test`, `redundant-test`, `disabled-test` and `mutation-blind-test`. Its scanner reads thirteen test frameworks' vocabulary from one table. `hygiene-sweep.mjs mutate` runs StrykerJS (Jest, Vitest, Mocha) and mutmut (pytest) in a scratch copy of the tracked files, on a third consent asked every pass and recorded as `consentMutation` on the `sweep-consent` row; `run` never runs a mutation-class tool. `run --extra-candidates <file>` takes dead-code candidates from a repo-specific source, which the maintain playbook feeds from `dead-export-check.mjs --json` in devcycle's own source.
+
+**Why:** #484 asked for tests that no longer earn their place to be found the way dead code is. Mutation testing executes repo code against modified source, so it gets its own consent and never touches the working tree. Following the spec's raise-only-what-is-exceeded rule, only the `playbooks/maintaining-the-repo.md` closure, the one that holds `references/hygiene-sweeps.md`, and `surfaceTotal` moved.
+
+**Supersedes:** nothing reversed; the dead-code, duplication and complexity sweeps are unchanged.
+
+**Budgets:**
+
+```text
+budget: context-budget.json playbooks/maintaining-the-repo.md 99092
+budget: surface-budget.json surfaceTotal 8253
+```
+
 ## 2026-12-10 — The always-on token cost is a per-PR warning against the base, not a budget (#463)
 
 **Decision:** `scripts/always-on-cost.mjs` reads the plugin's always-on token cost from `claude --plugin-dir <dir> plugin details`, run with an empty `CLAUDE_CONFIG_DIR`, and `--diff <ref>` compares it with `<ref>`. The `plugin-load` job in `.github/workflows/validate.yml` runs it on the current version's leg of every pull request against `HEAD^1`, writes the figures to the job summary and emits one warning when the figure grew; it never fails. No fixture stores the figure, so no `budget:` line moves with it. `DESCRIPTION_BUDGET_TOTAL` stays: it guards devcycle's share of the skill listing all plugins share, a different limit. The floor-raise rule and the `--strict` bump policy settled with it live in `CONTRIBUTING.md`, in the paragraph on `.github/claude-code/package.json`.
