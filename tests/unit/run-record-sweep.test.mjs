@@ -69,3 +69,20 @@ test("sweep-count stores whether its category was swept completely, and refuses 
     "--verified", "0", "--suspected", "0", "--cleared", "0", "--complete", "maybe", "--repo", repo], runsDir);
   assert.notEqual(wrong.status, 0);
 });
+
+test("append --kind sweep-consent stores the mutation answer as a boolean when given", () => {
+  const runsDir = makeTempDir("runs-"), repo = makeTempDir("repo-");
+  const id = newRun(repo, runsDir);
+  run(["append", "--run", id, "--kind", "sweep-consent", "--consentExecuting", "true", "--consentCoverage", "false",
+    "--consentMutation", "true", "--repo", repo], runsDir);
+  const row = lines(runsDir).find((o) => o.kind === "sweep-consent");
+  assert.deepEqual(row, { kind: "sweep-consent", runId: id, consentExecuting: true, consentCoverage: false, consentMutation: true });
+});
+
+test("sweep-consent rejects a non-boolean mutation answer", () => {
+  const runsDir = makeTempDir("runs-"), repo = makeTempDir("repo-");
+  const id = newRun(repo, runsDir);
+  const r = tryRun(["append", "--run", id, "--kind", "sweep-consent", "--consentExecuting", "false",
+    "--consentCoverage", "false", "--consentMutation", "yes", "--repo", repo], runsDir);
+  assert.notEqual(r.status, 0);
+});

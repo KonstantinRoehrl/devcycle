@@ -282,7 +282,7 @@ function main() {
   const floatFields = new Set(["cost", "usd", "fenceShare", "nonTestFenceShare", "subagentUsd",
     "estUsd", "coordinatorDepthPct", "carried", "resetCost", "closeOutUSD", "startUpUSD", "costBeforeFirstEdit"]);
   const boolFields = new Set(["background", "fork", "windowAssumed", "isAborted", "explicitModel",
-    "consentExecuting", "consentCoverage", "complete", "compacted", "againstContinue", "driven",
+    "consentExecuting", "consentCoverage", "consentMutation", "complete", "compacted", "againstContinue", "driven",
     "codePinned", "newAbstraction", "crossPackage"]);
   const objectFields = new Set(["reads"]);
 
