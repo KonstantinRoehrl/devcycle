@@ -5,6 +5,12 @@ reversal have somewhere to point. Newest first. Each entry: the decision, why, a
 supersedes. Historical documents (the dry-run report, platform notes, the founding spec)
 are evidence of their moment — they get a forward pointer here, never a rewrite.
 
+## 2026-12-11 — A prompt reaches a Windows .cmd or .bat shim on stdin (#562)
+
+**Decision:** On Windows, when `claude` resolves to a `.cmd` or `.bat` shim, `claudeStructured` (`workflows/lib/agent-cli.js`) writes the prompt to the child's stdin instead of passing it as the last `claude -p` argument. `promptArgs` in `workflows/lib/platform.js` makes that choice, so the caller has no OS branch. A `.exe`, and every other operating system, keep the prompt as the last argument.
+
+**Why:** a shim starts through `cmd.exe /d /s /c "<line>"`, and cmd.exe ends that line at its first newline and refuses one over 8191 characters before any quoting applies, so a multi-line sweep or review-panel prompt arrived cut to its first line, or the tool never started, with no error saying why. No escaping gets past either limit. `claude -p` with no positional prompt reads it from stdin, which cmd.exe hands to the shim's child untouched. A prompt file was rejected because `claude -p` has no prompt-file flag, and stdin on every platform because it would change `.exe` and non-Windows behaviour for a limit only shims have.
+
 ## 2026-12-10 — The always-on token cost is a per-PR warning against the base, not a budget (#463)
 
 **Decision:** `scripts/always-on-cost.mjs` reads the plugin's always-on token cost from `claude --plugin-dir <dir> plugin details`, run with an empty `CLAUDE_CONFIG_DIR`, and `--diff <ref>` compares it with `<ref>`. The `plugin-load` job in `.github/workflows/validate.yml` runs it on the current version's leg of every pull request against `HEAD^1`, writes the figures to the job summary and emits one warning when the figure grew; it never fails. No fixture stores the figure, so no `budget:` line moves with it. `DESCRIPTION_BUDGET_TOTAL` stays: it guards devcycle's share of the skill listing all plugins share, a different limit. The floor-raise rule and the `--strict` bump policy settled with it live in `CONTRIBUTING.md`, in the paragraph on `.github/claude-code/package.json`.

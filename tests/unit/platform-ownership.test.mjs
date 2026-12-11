@@ -24,7 +24,7 @@ const lineOf = (text, index) => text.slice(0, index).split("\n").length;
 
 function offenders(file, text) {
   const body = code(text);
-  const allowed = ["spawnSpec", ...(WRAPPERS[file]?.callees ?? [])]; // spawnSpec is the layer's own resolver, never a bare launch
+  const allowed = ["spawnSpec", "promptArgs", ...(WRAPPERS[file]?.callees ?? [])]; // both are layer functions that resolve a command and never launch it
   const found = [];
   for (const m of body.matchAll(PLATFORM_READ)) found.push([lineOf(body, m.index), m[0].includes("import") ? "platform from node:os" : m[0]]);
   for (const m of body.matchAll(TOOL_CALL)) {
@@ -56,6 +56,14 @@ test("the scanner finds a platform check, a direct tool launch and a tool handed
     "scripts/x.mjs:5: platform from node:os",
     'scripts/x.mjs:7: execFileSync("/bin/sh")',
   ]);
+});
+
+test("a tool name handed to the layer's promptArgs is allowed, like one handed to spawnSpec", () => {
+  const text = [
+    'const { args, input } = promptArgs("claude", argv, prompt, { env });',
+    'const spec = platform.spawnSpec("gh", ["api"]);',
+  ].join("\n");
+  assert.deepEqual(offenders("workflows/lib/x.js", text), []);
 });
 
 test("a listed wrapper may take a tool name in its own file, and nowhere else", () => {

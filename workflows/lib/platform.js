@@ -1,6 +1,6 @@
 // platform.js — every OS difference in devcycle.
 //
-// What a command name means, how a child is started, and which tools a test may never start for real
+// What a command name means, how a child is started, how a prompt reaches it, and which tools a test may never start for real
 // differ between Windows and POSIX, as do when a process started, whether a lock's holder still runs, the
 // machine's identity, where Git for Windows keeps `sh`, `ps` and `kill`, and how a child's whole process
 // tree is found, signalled and checked for survivors, and how the machine's processes are listed. They are
@@ -93,6 +93,8 @@ function refuseRealTool(cmd, { platform, env }) {
   throw new Error(`refusing to start the real ${tool} (${resolved}) under the test runner: put a fake first on PATH with makeFakeBin (tests/unit/helpers.mjs)`);
 }
 
+const isCmdShim = (file) => /\.(cmd|bat)$/i.test(file);
+
 // How to start `cmd`: as given off Windows. On Windows a .exe or .com runs by its resolved path, and a
 // .cmd or .bat — which Node refuses to spawn without a shell (EINVAL) — through cmd.exe.
 function spawnSpec(cmd, args, { platform = process.platform, env = process.env } = {}) {
@@ -100,13 +102,23 @@ function spawnSpec(cmd, args, { platform = process.platform, env = process.env }
   if (platform !== "win32") return { file: cmd, args, options: {} };
   const resolved = resolveCommand(cmd, { platform, env });
   if (!resolved) return { file: cmd, args, options: {} };
-  if (!/\.(cmd|bat)$/i.test(resolved)) return { file: resolved, args, options: {} };
+  if (!isCmdShim(resolved)) return { file: resolved, args, options: {} };
   const line = [resolved.replace(CMD_META, "^$1"), ...args.map(quoteCmdShimArg)].join(" ");
   return {
     file: path.win32.join(systemRoot(env), "System32", "cmd.exe"),
     args: ["/d", "/s", "/c", `"${line}"`],
     options: { windowsVerbatimArguments: true },
   };
+}
+
+// Where a prompt for `cmd` goes: the last argument, or, for a Windows .cmd or .bat shim, the child's stdin
+// (`input`, which the caller writes). A shim starts through `cmd.exe /c`, whose command line ends at its
+// first newline and cannot pass 8191 characters whatever the quoting, while cmd.exe hands its own stdin to
+// the shim's child untouched. Only resolves, never refuses: spawnSpec holds the real-tool guard, inside the
+// caller's try.
+function promptArgs(cmd, args, prompt, { platform = process.platform, env = process.env } = {}) {
+  const resolved = platform === "win32" ? resolveCommand(cmd, { platform, env }) : null;
+  return resolved && isCmdShim(resolved) ? { args: [...args], input: prompt } : { args: [...args, prompt], input: undefined };
 }
 
 // Claude Code's directory name under ~/.claude/projects for a working directory: every character that is
@@ -509,7 +521,7 @@ function listProcesses(opts) {
 
 module.exports = {
   listProcesses, parsePosixPs, parseCimProcesses, joinWindowsRows,
-  resolveCommand, spawnSpec, quoteCmdShimArg, systemRoot, projectSlug, toPosixPath, repoPath,
+  resolveCommand, spawnSpec, promptArgs, quoteCmdShimArg, systemRoot, projectSlug, toPosixPath, repoPath,
   isWindows, shCommand, parseMsysPs, treeTarget, signalTree, treeAlive, killChildTree, processStartTime, lstartFromTicks, startTimeMatches, holderAlive, readMachineId, readBootId, gitRootFromExecPath, msysTool,
   FAKE_BIN_MARKER, GUARDED_TOOLS,
 };
