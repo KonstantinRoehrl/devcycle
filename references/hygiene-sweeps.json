@@ -7,7 +7,8 @@
     "rust": { "signals": ["Cargo.toml"] },
     "dotnet": { "signals": ["*.csproj", "*.fsproj", "*.sln"] },
     "web": { "signals": ["*.css", "*.scss", "*.less", "*.html", "*.vue", "*.svelte"] },
-    "angular": { "signals": ["angular.json"] }
+    "angular": { "signals": ["angular.json"] },
+    "java": { "signals": ["pom.xml", "build.gradle", "build.gradle.kts"] }
   },
   "sweeps": {
     "dead-code": {
@@ -58,6 +59,24 @@
         "CSS, SCSS and Less stylesheets",
         "HTML and Angular templates",
         "Svelte components"
+      ]
+    },
+    "test-hygiene": {
+      "title": "Test hygiene",
+      "noun": "test-hygiene",
+      "kinds": {
+        "obsolete-test": { "severity": "medium", "dependsOnKinds": ["dead-code"] },
+        "legacy-test": { "severity": "medium" },
+        "hollow-test": { "severity": "medium" },
+        "redundant-test": { "severity": "low" },
+        "disabled-test": { "severity": "low" },
+        "mutation-blind-test": { "severity": "low" }
+      },
+      "notCovered": [
+        "mutation testing for Go, Rust, .NET and Java (cargo-mutants, PIT)",
+        "mutation testing for node:test (Stryker's tap runner gives per-file ids and misreports kills)",
+        "test frameworks outside the vocabulary table",
+        "behaviour pinned only through snapshot files"
       ]
     }
   },

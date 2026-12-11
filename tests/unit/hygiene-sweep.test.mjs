@@ -466,3 +466,14 @@ test("sweepConfig reads a hotCommits override beside staleTodoDays, each judged 
   assert.deepEqual(config({ staleTodoDays: 9, hotCommits: 0 }),
     { staleTodoDays: 9, hotCommits: 4, source: "registry (invalid .devcycle-hygiene.json ignored)" });
 });
+
+test("selectTools never runs a mutation-class tool, whatever the consent", () => {
+  const reg = structuredClone(loadRegistry());
+  const knip = reg.tools.find((t) => t.id === "knip");
+  reg.tools = [{ ...knip, id: "mut", when: undefined, modes: { mutation: { invocations: [{ id: "default", args: ["run"] }] } } }];
+  for (const consent of [{ executing: false, coverage: false }, { executing: true, coverage: true }]) {
+    const [sel] = selectTools(reg, { stacks: ["js-ts"], files: ["package.json"], consent });
+    assert.equal(sel.mode, "mutation");
+    assert.equal(sel.status, "needs-consent");
+  }
+});

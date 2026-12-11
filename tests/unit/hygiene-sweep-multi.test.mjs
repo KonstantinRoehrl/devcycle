@@ -12,19 +12,20 @@ import { findingId, maintDir, recordMaintenanceFinding } from "../../scripts/mai
 import { gitToplevel, runsDirForRepo } from "../../scripts/run-record.mjs";
 import { gitInit } from "./helpers.mjs";
 
-// Every shipped sweep but duplication, so these tests pin the spine and not the duplication sweep's scanners and tools.
-function withoutDuplication() {
+// Every shipped sweep but duplication and test hygiene, so these tests pin the spine and not those sweeps' scanners and tools.
+const OFF_SPINE = new Set(["duplication", "test-hygiene"]);
+function spineSweeps() {
   const reg = structuredClone(loadRegistry());
-  delete reg.sweeps.duplication;
-  reg.scanners = Object.fromEntries(Object.entries(reg.scanners).filter(([, s]) => s.sweep !== "duplication"));
-  reg.tools = reg.tools.filter((t) => t.sweep !== "duplication");
+  for (const sweep of OFF_SPINE) delete reg.sweeps[sweep];
+  reg.scanners = Object.fromEntries(Object.entries(reg.scanners).filter(([, s]) => !OFF_SPINE.has(s.sweep)));
+  reg.tools = reg.tools.filter((t) => !OFF_SPINE.has(t.sweep));
   return reg;
 }
 
 // A second sweep beside dead code: one verification kind fed by a whole-tree scanner and a raw
 // tool, one judgment kind fed by a hotspot-scoped scanner that also hands the judgment material.
 function twoSweeps() {
-  const reg = withoutDuplication();
+  const reg = spineSweeps();
   reg.sweeps.twins = { title: "Twins", noun: "twins", notCovered: ["twins across languages"],
     kinds: { twin: { severity: "medium" }, "judged-twin": { severity: "low", route: "judgment" } } };
   reg.scanners["twin-scan"] = { sweep: "twins", kinds: ["twin"], stacks: null };

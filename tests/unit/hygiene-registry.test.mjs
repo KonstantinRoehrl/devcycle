@@ -245,3 +245,32 @@ test("the complexity block validates its defaults and config key map", () => {
   expectComplexity((r) => { delete tool(r, "eslint").when; }, /complexity\.configKeys\.eslint\.files: "eslint-row" needs an eslint tool with when\.anyFile/);
   expectComplexity((r) => { r.complexity.configKeys.python.keys = { "max-complexity": "depth" }; }, /complexity\.configKeys\.python\.keys: must map config keys to metrics/);
 });
+
+test("the registry ships the test-hygiene sweep and a java stack", () => {
+  const reg = loadRegistry();
+  assert.deepEqual(reg.stacks.java, { signals: ["pom.xml", "build.gradle", "build.gradle.kts"] });
+  assert.deepEqual(Object.keys(reg.sweeps["test-hygiene"].kinds),
+    ["obsolete-test", "legacy-test", "hollow-test", "redundant-test", "disabled-test", "mutation-blind-test"]);
+  assert.deepEqual(reg.sweeps["test-hygiene"].kinds["obsolete-test"].dependsOnKinds, ["dead-code"]);
+  assert.equal(kindIndex(reg).get("obsolete-test").dependsOnKinds[0], "dead-code");
+  assert.equal(kindIndex(reg).get("legacy-test").dependsOnKinds, undefined);
+  assert.deepEqual(validateRegistry(reg), []);
+});
+
+test("dependsOnKinds must name kinds of another sweep", () => {
+  expectError((reg) => { reg.sweeps["test-hygiene"].kinds["obsolete-test"].dependsOnKinds = ["legacy-test"]; },
+    /sweeps\.test-hygiene\.kinds\.obsolete-test\.dependsOnKinds: must name kinds of other sweeps/);
+  expectError((reg) => { reg.sweeps["test-hygiene"].kinds["obsolete-test"].dependsOnKinds = ["no-such-kind"]; },
+    /dependsOnKinds: must name kinds of other sweeps/);
+});
+
+test("a mutation mode is a known mode, and inPlace and apply are forbidden", () => {
+  const mutationTool = (reg, mode) => reg.tools.push({ ...structuredClone(tool(reg, "knip")), id: "mut", modes: { mutation: mode } });
+  const ok = fresh();
+  mutationTool(ok, { invocations: [{ id: "default", args: ["run"] }] });
+  assert.deepEqual(validateRegistry(ok), []);
+  expectError((reg) => mutationTool(reg, { invocations: [{ id: "default", args: ["run", "--inPlace"] }] }), /forbidden arg --inPlace/);
+  expectError((reg) => mutationTool(reg, { invocations: [{ id: "default", args: ["apply", "x"] }] }), /forbidden arg apply/);
+  expectError((reg) => mutationTool(reg, { invocations: [{ id: "default", args: ["run"] }], files: { "stryker.config.json": { inPlace: true } } }),
+    /files\.stryker\.config\.json: inPlace rewrites the repo's sources/);
+});

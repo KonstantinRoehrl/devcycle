@@ -50,6 +50,7 @@ export function selectTools(registry, { stacks, files, consent, rootPackage = nu
     if (configs && !configs.some((f) => !f.includes("/")))
       return { tool, mode: null, status: "unavailable",
         note: `config only at ${configs.slice(0, 3).join(", ")}, not at the repo root; the tool runs from the root only` };
+    if (tool.modes.mutation) return { tool, mode: "mutation", status: "needs-consent" };
     if (consent.executing && tool.modes.executing) return { tool, mode: "executing", status: "run" };
     if (tool.modes.static) return { tool, mode: "static", status: "run" };
     return { tool, mode: "executing", status: "needs-consent" };

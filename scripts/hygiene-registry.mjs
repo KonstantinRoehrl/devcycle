@@ -15,8 +15,8 @@ const VERSION_RE = /^v?\d+(\.\d+)*$/;
 const SEVERITIES = ["critical", "high", "medium", "low"];
 const ADAPTERS = Object.keys(ADAPTER_IMPLEMENTATIONS);
 const OUTPUT_FORMATS = ["lines", "cargo-machete", "purgecss-json"];
-const MODES = ["static", "executing"];
-const FORBIDDEN_ARGS = ["--fix", "--write", "--with-metadata", "--output-file", "--generate-badge", "-o", "--output_file"];
+const MODES = ["static", "executing", "mutation"];
+const FORBIDDEN_ARGS = ["--fix", "--write", "--with-metadata", "--output-file", "--generate-badge", "-o", "--output_file", "--inPlace", "apply"];
 // A flag whose value is a location the tool writes to: it must sit under {scratch}/, never in the repo.
 const OUTPUT_ARGS = ["--output", "--output-dir", "--out-dir", "--report-dir", "--target-dir"];
 const ROUTES = ["verification", "judgment", "watch"];
@@ -75,7 +75,12 @@ function modeErrors(path, mode, hasProjects) {
   }
   if (files !== undefined) {
     if (!isObject(files) || !Object.values(files).every((v) => typeof v === "string" || isObject(v))) errors.push(`${path}.files: must be an object of strings or objects`);
-    else errors.push(...placeholderErrors(`${path}.files`, files));
+    else {
+      errors.push(...placeholderErrors(`${path}.files`, files));
+      for (const [name, content] of Object.entries(files))
+        if (/"?inPlace"?\s*:\s*true/.test(JSON.stringify(content)))
+          errors.push(`${path}.files.${name}: inPlace rewrites the repo's sources; a mutation tool must run in a scratch copy`);
+    }
   }
   if (env !== undefined) {
     if (!isObject(env) || !Object.values(env).every((v) => typeof v === "string")) errors.push(`${path}.env: must be an object of strings`);
@@ -179,6 +184,20 @@ function kindErrors(path, def) {
   }
   if (def.route !== undefined && !ROUTES.includes(def.route)) errors.push(`${path}.route: must be one of ${ROUTES.join(", ")}`);
   if (def.history !== undefined && typeof def.history !== "boolean") errors.push(`${path}.history: must be a boolean`);
+  return errors;
+}
+
+function dependsOnErrors(sweeps) {
+  const errors = [];
+  for (const [name, sweep] of Object.entries(sweeps)) {
+    if (!isObject(sweep?.kinds)) continue;
+    const others = new Set(Object.entries(sweeps).filter(([n, s]) => n !== name && isObject(s?.kinds)).flatMap(([, s]) => Object.keys(s.kinds)));
+    for (const [kind, def] of Object.entries(sweep.kinds)) {
+      if (!isObject(def) || def.dependsOnKinds === undefined) continue;
+      if (!isNonEmptyStringArray(def.dependsOnKinds) || !def.dependsOnKinds.every((k) => others.has(k)))
+        errors.push(`sweeps.${name}.kinds.${kind}.dependsOnKinds: must name kinds of other sweeps`);
+    }
+  }
   return errors;
 }
 
@@ -301,7 +320,7 @@ export function validateRegistry(registry) {
     const ok = isObject(stack) && isNonEmptyStringArray(stack.signals) && stack.signals.every((s) => SIGNAL_RE.test(s));
     if (!ok) errors.push(`stacks.${name}.signals: must be a non-empty array of bare file names or *.ext patterns`);
   }
-  errors.push(...sweepErrors(sweeps));
+  errors.push(...sweepErrors(sweeps), ...dependsOnErrors(sweeps));
   const stackKeys = Object.keys(stacks);
   if (isObject(registry.scanners)) errors.push(...scannerErrors(registry.scanners, stackKeys, sweeps, Array.isArray(registry.tools) ? registry.tools : []));
   const config = registry.config;
@@ -356,6 +375,7 @@ export function kindIndex(registry) {
         raiseBeyondCapWhen: def.raiseBeyondCapWhen ?? [],
         route: def.route ?? "verification",
         history: def.history ?? false,
+        ...(def.dependsOnKinds && { dependsOnKinds: def.dependsOnKinds }),
       });
   return index;
 }
