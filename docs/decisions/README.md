@@ -20,8 +20,8 @@ Only a tool that reports `test-only-code` is `symbolLevel` (knip): `tsc`, eslint
 **Budgets:**
 
 ```text
-budget: context-budget.json playbooks/maintaining-the-repo.md 101618
-budget: surface-budget.json surfaceTotal 8275
+budget: context-budget.json playbooks/maintaining-the-repo.md 101716
+budget: surface-budget.json surfaceTotal 8279
 ```
 
 ## 2026-12-11 — The hollow-test rule treats an imported assertion helper as unrecognized (#484)

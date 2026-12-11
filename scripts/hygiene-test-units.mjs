@@ -713,8 +713,10 @@ function importedAssertCall(text) {
 
 const assertsIn = (src, row, slice) => row.assertion.test(slice) || (row.mock?.test(slice) ?? false) || (src.importedAssert?.test(slice) ?? false);
 
+const spansOf = (src) => (src.spans ??= definitionSpans(src));
+
 function assertingHelpers(src, row, unitNames) {
-  const spans = definitionSpans(src).filter((s) => !unitNames.has(s.name));
+  const spans = spansOf(src).filter((s) => !unitNames.has(s.name));
   const names = new Set();
   const asserts = (s) => assertsIn(src, row, src.masked.slice(s.from, s.to));
   for (const s of spans) if (asserts(s)) names.add(s.name);
@@ -728,6 +730,26 @@ function assertingHelpers(src, row, unitNames) {
     if (names.size === before) break;
   }
   return names;
+}
+
+// Every name a text mentions as a bare identifier, or as a member of `self` or `this`: what it could call or pass on.
+const IDENTIFIER = /(?<![\w$.])(?:(?:self|this)\.)?([A-Za-z_$][\w$]*)/g;
+const identifiers = (text) => new Set([...text.matchAll(IDENTIFIER)].map((m) => m[1]));
+
+// The text of the file's own functions a body names, and those they name in turn: a helper that asserts nothing itself may still call, through an import, one that does.
+function reachedLocalText(src, byName, maskedBody) {
+  if (!byName.size) return { raw: "", masked: "" };
+  byName.named ??= new RegExp(`(?<![\\w$.])(?:(?:self|this)\\.)?(${[...byName.keys()].map(escapeRe).join("|")})(?![\\w$])`, "g");
+  const { named } = byName;
+  const done = new Set(), raw = [], masked = [], todo = [maskedBody];
+  while (todo.length) {
+    for (const [, id] of todo.pop().matchAll(named)) {
+      if (done.has(id)) continue;
+      done.add(id);
+      for (const s of byName.get(id)) { raw.push(src.text.slice(s.from, s.to)); masked.push(src.masked.slice(s.from, s.to)); todo.push(masked.at(-1)); }
+    }
+  }
+  return { raw: raw.join("\n"), masked: masked.join("\n") };
 }
 
 // ---- unit assembly: group, markers inside bodies, assertions ----
@@ -784,6 +806,8 @@ function assemble(src, raws) {
     if (!helperSets.has(row.id)) helperSets.set(row.id, assertingHelpers(src, row, names));
     return helperSets.get(row.id);
   };
+  let localFunctions = null;
+  const localFunctionsOf = () => (localFunctions ??= Map.groupBy(spansOf(src).filter((s) => !names.has(s.name)), (s) => s.name));
   const units = [];
   for (const u of raws) {
     const nested = tests.filter((o) => o !== u && o.start >= u.start && o.end <= u.end && (o.start > u.start || o.end < u.end));
@@ -792,8 +816,10 @@ function assemble(src, raws) {
     const disabled = u.disabled ?? (u.kind === "test" ? bodyMarker(src, u, nested) : null);
     if (u.kind === "group" && !disabled) continue;
     const scanned = u.kind === "test" ? scanBody(src, u, helpersFor(u.row)) : { assertions: [], mockAssertions: [], unknownHelpers: [] };
+    const maskedBody = src.masked.slice(u.start, u.end);
+    const helper = u.kind === "test" ? reachedLocalText(src, localFunctionsOf(), maskedBody) : { raw: "", masked: "" };
     units.push({ framework: u.row.id, kind: u.kind, name: u.name, group: enclosing?.name ?? null, line: src.lineOf(u.start),
-      endLine: src.lineOf(Math.max(u.start, u.end - 1)), body: src.text.slice(u.start, u.end), ...scanned, disabled });
+      endLine: src.lineOf(Math.max(u.start, u.end - 1)), body: src.text.slice(u.start, u.end), maskedBody, helperBody: helper.raw, maskedHelperBody: helper.masked, ...scanned, disabled });
   }
   return units;
 }
@@ -906,7 +932,6 @@ const JS_REQUIRE = /(?:const|let|var)\s*\{([^}]*)\}\s*=\s*require\(\s*["']([^"']
 const JS_NAMESPACE = /import\s+(?:type\s+)?\*\s+as\s+([\w$]+)\s+from\s*["']([^"']+)["']/g;
 const JS_WHOLE_MODULE = /(?:const|let|var)\s+([\w$]+)\s*=\s*(?:await\s+)?(?:require|import)\(\s*["']([^"']+)["']\s*\)/g;
 const JS_DESTRUCTURED_IMPORT = /(?:const|let|var)\s*\{([^}]*)\}\s*=\s*(?:await\s+)?import\(\s*["']([^"']+)["']\s*\)/g;
-const JS_INLINE_MEMBER = /(?<![\w$.])(?:require|import)\(\s*["']([^"']+)["']\s*\)\)?\s*\.\s*([\w$]+)\s*\(/g;
 const JS_REEXPORT_NAMED = /export\s+(?:type\s+)?\{([^}]*)\}\s*from\s*["']([^"']+)["']/g;
 const JS_REEXPORT_NAMESPACE = /export\s+\*\s+as\s+([\w$]+)\s+from\s*["']([^"']+)["']/g;
 const JS_REEXPORT_STAR = /export\s+\*\s+from\s*["']([^"']+)["']|module\.exports\s*=\s*require\(\s*["']([^"']+)["']\s*\)/g;
@@ -916,11 +941,16 @@ const PY_IMPORT = /^[ \t]*from\s+(\.*[\w.]*)\s+import\s+(\([^)]*\)|[^\n#]+)/gm;
 const JAVA_PACKAGE = /^\s*package\s+([\w.]+)\s*;/m;
 const JAVA_STATIC_IMPORT = /^\s*import\s+static\s+([\w.]+)\.(\w+|\*)\s*;/gm;
 const JAVA_IMPORT = /^\s*import\s+([\w.]+)\.(\w+)\s*;/gm;
+const JAVA_WILDCARD_IMPORT = /^\s*import\s+(?!static\b)([\w.]+)\.\*\s*;/gm;
+const JAVA_FRAMEWORK_PACKAGE = /^(?:javax?|org\.junit|org\.mockito|org\.hamcrest|org\.opentest4j)(?:\.|$)/;
+const JAVA_LANG_CLASSES = new Set(["String", "StringBuilder", "Math", "Integer", "Long", "Short", "Byte", "Double", "Float", "Boolean", "Character", "Number", "System", "Thread", "Object", "Class", "Runtime", "Enum"]);
+const JAVA_CLASS = /\b(?:class|interface|enum|record)\s+(\w+)/g;
 const DOTNET_USING = /^\s*using\s+([\w.]+)\s*;/gm;
 const DOTNET_NAMESPACE = /^\s*namespace\s+([\w.]+)/gm;
 const DOTNET_TYPE = /\b(?:class|record|struct|interface|enum)\s+(\w+)/g;
 const GO_DECLARATION = /^(?:func|type|var|const)\s+([A-Za-z_]\w*)/gm;
 const GO_FUNCTION = /^func\s+([A-Za-z_]\w*)\s*[(\[]/gm;
+const GO_METHOD = /^func\s+\(\s*(?:\w+\s+)?\*?\s*[A-Za-z_]\w*(?:\[[^\]]*\])?\s*\)\s*([A-Za-z_]\w*)\s*[(\[]/gm;
 const GO_GROUP_OPEN = /^(?:var|const|type)\s*\(\s*$/;
 const RUST_TEST_MODULE = /#\[cfg\(test\)\]\s*(?:#\[[^\]]*\]\s*)*(?:pub\s+)?mod\s+\w+\s*\{/g;
 const RUST_USE = /^\s*(?:pub\s+)?use\s+([\w:]+)::(\{[^}]*\}|\w+(?:\s+as\s+\w+)?|\*)\s*;/gm;
@@ -1122,10 +1152,14 @@ function pyHelperBindings(file, text, ctx) {
   return out;
 }
 
-// Every package-level function another file of the Go package declares: a test-side one is a helper the sweep never reads.
+// Every package-level function and every method another file of the Go package declares: a test-side one is a helper the sweep never reads. A method is called on a value, so it binds by its name after a dot.
 function goHelperBindings(file, ctx) {
-  return ctx.files.filter((f) => f !== file && f.endsWith(".go") && posix.dirname(f) === posix.dirname(file)).flatMap((f) =>
-    [...(ctx.read(f) ?? "").matchAll(GO_FUNCTION)].map((m) => ({ local: m[1], symbol: m[1], member: false, ...fileTarget(f) })));
+  return ctx.files.filter((f) => f !== file && f.endsWith(".go") && posix.dirname(f) === posix.dirname(file)).flatMap((f) => {
+    const text = ctx.read(f) ?? "";
+    const methods = [...new Set([...text.matchAll(GO_METHOD)].map((m) => m[1]))];
+    return [...[...text.matchAll(GO_FUNCTION)].map((m) => ({ local: m[1], symbol: m[1], member: false, ...fileTarget(f) })),
+      ...methods.map((name) => ({ local: name, symbol: name, member: false, method: true, ...fileTarget(f) }))];
+  });
 }
 
 const methodNames = (text, lang) => [...new Set(definitionSpans(prepare(text, lang)).map((s) => s.name))];
@@ -1137,8 +1171,29 @@ function javaHelperBindings(file, text, ctx) {
     if (!target && /^javax?\./.test(owner)) continue;
     for (const symbol of name === "*" ? (target ? methodNames(ctx.read(target) ?? "", "java") : []) : [name]) out.push({ local: symbol, symbol, member: false, ...fileTarget(target) });
   }
-  for (const b of javaBindings(file, text, ctx.files, () => true)) out.push({ local: b.local, symbol: null, member: true, ...fileTarget(b.file) });
+  const tracked = javaBindings(file, text, ctx.files, () => true);
+  for (const b of tracked) out.push({ local: b.local, symbol: null, member: true, ...fileTarget(b.file) });
+  for (const [, pkg, name] of text.matchAll(JAVA_IMPORT)) {
+    if (!JAVA_FRAMEWORK_PACKAGE.test(pkg) && !tracked.some((b) => b.local === name)) out.push({ local: name, symbol: null, member: true, ...fileTarget(undefined) });
+  }
+  const wildcards = [];
+  for (const [, pkg] of text.matchAll(JAVA_WILDCARD_IMPORT)) {
+    if (JAVA_FRAMEWORK_PACKAGE.test(pkg)) continue;
+    const classes = javaPackageFiles(pkg, ctx);
+    if (classes.length) for (const f of classes) out.push({ local: posix.basename(f, ".java"), symbol: null, member: true, ...fileTarget(f) });
+    else wildcards.push(pkg);
+  }
+  if (wildcards.length) {
+    const known = new Set([...JAVA_LANG_CLASSES, ...out.map((b) => b.local), ...[...text.matchAll(JAVA_CLASS)].map((m) => m[1])]);
+    out.push({ local: `${wildcards[0]}.*`, any: true, known, ...fileTarget(undefined) });
+  }
   return out;
+}
+
+// The tracked Java files whose directory is the package's, wherever the source root sits.
+function javaPackageFiles(pkg, ctx) {
+  const dir = pkg.replaceAll(".", "/");
+  return resolvedOnce(ctx, `java\0${dir}`, () => ctx.files.filter((f) => f.endsWith(".java") && (posix.dirname(f) === dir || posix.dirname(f).endsWith(`/${dir}`))));
 }
 
 function rustModuleFile(file, name, ctx) {
@@ -1190,7 +1245,7 @@ function sourceInfo(target, ctx) {
     const text = ctx.read(target);
     const lang = LANGUAGE_BY_EXT[extname(target)];
     const src = text == null || !lang ? null : { ...prepare(text, lang), importedAssert: lang === "js" ? importedAssertCall(text) : null };
-    ctx.cache.set(key, src && { text, lang, asserting: assertingHelpers(src, ctx.row, new Set()), defined: new Set(definitionSpans(src).map((s) => s.name)), fileAsserts: assertsIn(src, ctx.row, src.masked) });
+    ctx.cache.set(key, src && { text, lang, masked: src.masked, spans: spansOf(src), asserting: assertingHelpers(src, ctx.row, new Set()), defined: new Set(spansOf(src).map((s) => s.name)), fileAsserts: assertsIn(src, ctx.row, src.masked) });
   }
   return ctx.cache.get(key);
 }
@@ -1227,23 +1282,149 @@ function forwardsByKind(info) {
   return forwards;
 }
 
-// Whether a call to `name`, exported by the tracked source file `target`, may assert: its body does, it forwards to a module that may, or the file asserts somewhere and `name` has no body the sweep can read.
+// Every module a source file takes names from instead of defining them, whichever name: all its forwards, the star ones as the whole module.
+function allForwards(info) {
+  info.forwards ??= forwardsByKind(info);
+  const { reexports, stars, namespaces, imports } = info.forwards;
+  return [...[...reexports.values()].flat(), ...stars.map((spec) => ({ spec, symbol: "*" })), ...[...namespaces.values()].flat(), ...[...imports.values()].flat()];
+}
+
+// The text a source file declares `name` with when it is no function the sweep reads: a constant or a module-level name bound to an expression, which may be an import passed on.
+const ALIAS_DECLARATION = {
+  js: (name) => new RegExp(`(?<![\\w$.])(?:const|let|var)\\s+${escapeRe(name)}\\s*(?::[^=]+)?=\\s*([^;\\n]*)`),
+  py: (name) => new RegExp(`^${escapeRe(name)}\\s*=\\s*(.*)$`, "m"),
+};
+
+// The bodies of a source file's function `name`, as masked text for what it names and raw text for the specifiers it loads.
+function bodiesOf(info, name) {
+  const spans = (info.spansByName ??= Map.groupBy(info.spans, (s) => s.name)).get(name) ?? [];
+  if (spans.length) return spans.map((s) => ({ masked: info.masked.slice(s.from, s.to), raw: info.text.slice(s.from, s.to) }));
+  const alias = ALIAS_DECLARATION[info.lang]?.(name).exec(info.masked);
+  return alias ? [{ masked: alias[1], raw: info.text.slice(alias.index, alias.index + alias[0].length) }] : [];
+}
+
+const recognisedBy = (row) => (call) => row.assertion.test(call) || (row.mock?.test(call) ?? false);
+
+// A source file's own imports and sibling declarations, and what each of its functions does with them, read again when the tracked-file list has changed since.
+function bindingsOf(target, info, ctx) {
+  const index = fileIndex(ctx.files);
+  if (info.bindingsIndex !== index) { info.bindings = helperBindingsFor(info.lang, target, info.text, ctx); info.bindingsIndex = index; info.facts = new Map(); }
+  return info.bindings;
+}
+
+// What the bodies of a source file's function `name` use: each import or module loaded in place with the member used, and the functions of the same file they name.
+function factsOf(target, info, name, ctx) {
+  const bindings = bindingsOf(target, info, ctx);
+  if (info.facts.has(name)) return info.facts.get(name);
+  const recognised = recognisedBy(ctx.row);
+  const facts = { uses: [], locals: new Set() };
+  for (const { masked, raw } of bodiesOf(info, name)) {
+    for (const b of bindings) for (const use of bindingUses(b, masked, recognised)) facts.uses.push({ target: b, use });
+    for (const load of inlineLoads(target, raw, ctx)) facts.uses.push({ target: load.target, use: load.member });
+    for (const id of identifiers(masked)) if (info.defined.has(id)) facts.locals.add(id);
+  }
+  info.facts.set(name, facts);
+  return facts;
+}
+
+// Whether the body of `name`, or of a function of the same file it names, uses an import that may assert: the call that leaves the file is where a helper of a source module reaches an assertion the test never sees.
+function bodyReaches(target, info, name, ctx, seen) {
+  const done = new Set(), todo = [name];
+  while (todo.length) {
+    const next = todo.pop();
+    if (done.has(next)) continue;
+    done.add(next);
+    const { uses, locals } = factsOf(target, info, next, ctx);
+    if (uses.some((u) => reaches(u.target, u.use, ctx, seen))) return true;
+    todo.push(...locals);
+  }
+  return false;
+}
+
+// Whether a use of a tracked source file's export `name` (or "*", any of them) may assert: its body does, it forwards to or calls into a module that may, or the file asserts somewhere and `name` has no body the sweep can read. A name met again on the way is a cycle and adds nothing.
 function exportReaches(target, name, ctx, seen) {
   const key = `${target}\0${name}`;
   if (seen.has(key)) return false;
   seen.add(key);
   const info = sourceInfo(target, ctx);
   if (!info) return true;
+  const resolve = info.lang === "py" ? pyTarget : jsTarget;
+  const through = (f) => { const next = resolve(target, f.spec, ctx); return next && reaches(next, f.symbol, ctx, seen); };
+  if (name === "*") return info.fileAsserts || allForwards(info).some(through) || bodyReachesAny(target, info, ctx, seen);
   const own = name === "default" ? DEFAULT_EXPORT_NAME.map((re) => re.exec(info.text)?.[1]).find(Boolean) ?? name : name;
   if (info.asserting.has(name) || info.asserting.has(own)) return true;
-  const resolve = info.lang === "py" ? pyTarget : jsTarget;
-  if (forwardsOf(info, own).some((f) => { const next = resolve(target, f.spec, ctx); return next && reaches(next, f.symbol, ctx, seen); })) return true;
+  if (forwardsOf(info, own).some(through) || bodyReaches(target, info, own, ctx, seen)) return true;
   return info.fileAsserts && !info.defined.has(own);
+}
+
+// Whether any function of a source file uses an import that may assert.
+function bodyReachesAny(target, info, ctx, seen) {
+  return [...info.defined].some((name) => bodyReaches(target, info, name, ctx, seen));
 }
 
 const reaches = (target, name, ctx, seen) => target.testSide || target.unreadable || (Boolean(target.source) && exportReaches(target.source, name, ctx, seen));
 
-const callPattern = (b) => new RegExp(`(?<![\\w$.${b.sep ? ":" : ""}])${escapeRe(b.local)}((?:${escapeRe(b.sep ?? ".")}[\\w$]+)*)\\s*\\(`, "g");
+// A whole query from a test file, answered once per scan for each export it asks about: the visited set only cuts cycles, so a query that starts fresh gives the same answer every time.
+const reachesOnce = (target, name, ctx) => (target.source
+  ? resolvedOnce(ctx, `reach\0${ctx.row.id}\0${target.source}\0${name}`, () => reaches(target, name, ctx, new Set()))
+  : reaches(target, name, ctx, new Set()));
+
+// How a text uses a binding: the members it reads through it, "*" for the whole of it (passed on, aliased or indexed by a computed key), and nothing when it never names it. A call the language row recognises as an assertion is no use. A direct call and a mention that is not one count alike: a callee the sweep cannot follow may be the one that asserts.
+function bindingUses(b, text, recognised) {
+  if (b.any) return anyQualifiedCall(b, text, recognised) ? ["*"] : [];
+  if (!text.includes(b.local)) return [];
+  const local = escapeRe(b.local), sep = escapeRe(b.sep ?? ".");
+  if (b.method) return (b.methodCall ??= new RegExp(`(?<!(?:^|[^\\w$])[tb])\\.\\s*${local}\\s*\\(`)).test(text) ? [b.symbol] : [];
+  b.mention ??= new RegExp(`(?<![\\w$.${b.sep ? ":" : ""}])${local}(?![\\w$])`, "g");
+  b.chain ??= new RegExp(`((?:\\??${sep}[\\w$]+)*)\\s*\\(`, "y");
+  b.read ??= new RegExp(`\\s*\\??${sep}\\s*([\\w$]+)`, "y");
+  b.index ??= /\s*\??\.?\s*\[\s*(?:["']([\w$]+)["']\s*\])?/y;
+  const members = new Set();
+  for (const m of text.matchAll(b.mention)) {
+    const end = m.index + m[0].length;
+    b.chain.lastIndex = end;
+    const call = b.chain.exec(text);
+    const parts = call ? call[1].replaceAll("?", "").split(b.sep ?? ".").filter(Boolean) : [];
+    if (call && recognised(`${b.local}${parts.map((p) => `${b.sep ?? "."}${p}`).join("")}(`)) continue;
+    if (!b.member) members.add(b.symbol);
+    else if (call) members.add(parts[0] ?? "default");
+    else {
+      b.read.lastIndex = end;
+      b.index.lastIndex = end;
+      members.add((b.read.exec(text) ?? b.index.exec(text))?.[1] ?? "*");
+    }
+  }
+  return [...members];
+}
+
+// Every `Name.member(` call in a text that no binding of the file and no class it declares accounts for: the calls a wildcard import of a package the sweep cannot read may stand for.
+const QUALIFIED_CALL = /(?<![\w$.])([A-Z][\w$]*)\.[\w$]+\s*\(/g;
+const anyQualifiedCall = (b, text, recognised) => [...text.matchAll(QUALIFIED_CALL)].some((m) => !b.known.has(m[1]) && !recognised(m[0]));
+
+// A module loaded in place, not bound to a name: `require("./g").inner(v)`, `(await import("./g")).inner`. One bound to a name is read through that binding.
+const INLINE_LOAD_USE = /(?<![\w$.])(?:require|import)\(\s*["']([^"']+)["']\s*\)\)?(?:\s*\.\s*([\w$]+))?/g;
+function inlineLoads(file, text, ctx) {
+  const loads = [];
+  for (const m of text.matchAll(INLINE_LOAD_USE)) {
+    if (/=\s*(?:await\s+)?\(?\s*$/.test(text.slice(Math.max(0, m.index - 40), m.index))) continue;
+    const target = jsTarget(file, m[1], ctx);
+    if (target) loads.push({ spec: m[1], member: m[2] ?? "*", target });
+  }
+  return loads;
+}
+
+// A Rust call through a path with no `use`: `super::helpers::run_case(1)`. The module that path names is the one the call reaches; a path that names no module file stands for this file or its parent, which the sweep reads only when it declares the function.
+const RUST_INLINE_PATH = /(?<![\w:])(?:crate|super|self)((?:::[A-Za-z_]\w*)*)::([A-Za-z_]\w*)\s*\(/g;
+function rustInlinePaths(file, maskedText, text, ctx) {
+  const reached = [];
+  for (const m of maskedText.matchAll(RUST_INLINE_PATH)) {
+    const owner = m[1].split("::").filter((p) => p && !RUST_LOCAL_ROOTS.has(p)).at(-1);
+    const target = owner ? rustModuleFile(file, owner, ctx) : null;
+    const known = target ? fileTarget(target) : methodNames(text, "rs").includes(m[2]) ? null : fileTarget(null);
+    if (known && reachesOnce(known, m[2], ctx)) reached.push(`${owner ? `${owner}::` : ""}${m[2]}`);
+  }
+  return reached;
+}
 
 function goDeclarations(text) {
   const names = [...text.matchAll(GO_DECLARATION)].map((m) => m[1]);
@@ -1339,28 +1520,25 @@ export function resolveSubjects(file, text, units, { files, read }) {
   const unresolved = (unit) => lang === "js" && (wholeModules.some((local) => mentions(unit.body, local)) || loadsSourceInline(file, unit.body, tracked));
   const ctx = { files, read, tracked, cache: sourceInfos(read) };
   const helperBindings = lang ? helperBindingsFor(lang, file, text, ctx) : [];
-  // The helpers a unit calls whose body the sweep cannot read: the file's own helpers by name, and every import, member call or sibling declaration that leads to a test-side module, an unreadable package or a source function that may assert.
+  // The helpers a unit uses whose body the sweep cannot read: the file's own helpers by name, and every import, alias, member, wildcard, qualified path or sibling declaration it uses that leads to a test-side module, an unreadable package or a source body that may assert, or that calls into one. A name nothing in the file binds is a language or framework built-in and is not followed.
   const unrecognizedHelpers = (unit) => {
     if (unit.kind !== "test") return unit.unknownHelpers;
     const row = byId(unit.framework);
     const rowCtx = { ...ctx, row };
     const called = new Set(unit.unknownHelpers);
     const frameworkNames = new Set([...(row.tests ?? []), ...(row.groups ?? [])]);
-    const recognised = (call) => row.assertion.test(call) || (row.mock?.test(call) ?? false);
+    const recognised = recognisedBy(row);
+    const raw = unit.helperBody ? `${unit.body}\n${unit.helperBody}` : unit.body;
+    const masked = unit.helperBody ? `${unit.maskedBody}\n${unit.maskedHelperBody}` : unit.maskedBody;
     for (const b of helperBindings) {
-      if (frameworkNames.has(b.local)) continue;
-      const sep = b.sep ?? ".";
-      for (const m of unit.body.matchAll((b.pattern ??= callPattern(b)))) {
-        if (recognised(m[0])) continue;
-        const member = m[1] ? m[1].slice(sep.length).split(sep)[0] : null;
-        if (reaches(b, b.member ? member ?? "default" : b.symbol, rowCtx, new Set())) { called.add(b.local); break; }
-      }
+      if (frameworkNames.has(b.local) || (!b.any && !raw.includes(b.local))) continue;
+      if (bindingUses(b, masked, recognised).some((use) => reachesOnce(b, use, rowCtx))) called.add(b.local);
     }
     if (lang === "js") {
-      for (const [, spec, member] of unit.body.matchAll(JS_INLINE_MEMBER)) {
-        const target = jsTarget(file, spec, ctx);
-        if (target && reaches(target, member, rowCtx, new Set())) called.add(`${spec}.${member}`);
-      }
+      for (const load of inlineLoads(file, raw, ctx)) if (reachesOnce(load.target, load.member, rowCtx)) called.add(`${load.spec}.${load.member}`);
+    }
+    if (lang === "rs") {
+      for (const fn of rustInlinePaths(file, masked, text, rowCtx)) called.add(fn);
     }
     return [...called];
   };

@@ -487,3 +487,161 @@ test("a tautology, a mock interaction or a restated constant is suspected when t
     assert.deepEqual([without[0]?.noisy, without[0]?.detail], [undefined, reason], `${reason}: the same test without the helper call is verified`);
   }
 });
+
+// Runs every shape and names each one that is not judged as expected, so a failure lists all of them rather than the first.
+function judged(shapes, expected) {
+  const wrong = [];
+  for (const [name, files] of Object.entries(shapes)) {
+    const found = hollowOf(files);
+    const verdict = found.length === 1 ? [found[0].noisy, found[0].detail] : `${found.length} candidates`;
+    if (JSON.stringify(verdict) !== JSON.stringify(expected)) wrong.push(`${name}: ${JSON.stringify(verdict)}`);
+  }
+  return wrong;
+}
+
+const INNER_ASSERTS = 'import assert from "node:assert/strict";\n\nexport function inner(v) {\n  assert.equal(v, 1);\n}\n';
+const INNER_PLAIN = "export function inner(v) {\n  return v;\n}\n";
+const CJS_INNER_ASSERTS = 'const assert = require("node:assert");\n\nfunction inner(v) {\n  assert.equal(v, 1);\n}\nmodule.exports = { inner };\n';
+const CJS_INNER_PLAIN = "function inner(v) {\n  return v;\n}\nmodule.exports = { inner };\n";
+const callsOuter = (outerSource, ...more) => ({ "tests/h.test.mjs": viaHelper(NODE_HEAD, 'import { outer } from "../src/h.mjs";', "outer(1);"), "src/h.mjs": outerSource, ...Object.assign({}, ...more) });
+const GO_TEST = 'package pkg\n\nimport "testing"\n\nfunc TestVia(t *testing.T) {\n\tCALL\n}\n';
+const GO_ASSERTS = (name) => `package pkg\n\nimport "testing"\n\nfunc ${name}(t *testing.T, v int) {\n\tt.Helper()\n\tif v != 1 {\n\t\tt.Fatal("bad")\n\t}\n}\n`;
+const JAVA_TEST = (imports, call) => `package acme;\n\n${imports}\nimport org.junit.Test;\n\npublic class ViaTest {\n    @Test\n    public void viaHelper() {\n        ${call}\n    }\n}\n`;
+const JAVA_CASES = "public class Cases {\n    public static void runCase(int v) {\n        org.junit.Assert.assertEquals(1, v);\n    }\n}\n";
+const RUST_HELPERS = "pub fn run_case(v: i32) {\n    assert_eq!(v, 1);\n}\n";
+const rustTest = (call) => `#[test]\nfn via_helper() {\n    ${call}\n}\n`;
+
+test("a source helper that only calls into another module is suspected when that module may assert, whatever the call shape", () => {
+  const imports = 'import { inner } from "./g.mjs";\n\n';
+  const shapes = {
+    "named import called": callsOuter(`${imports}export function outer(v) {\n  inner(v);\n}\n`, { "src/g.mjs": INNER_ASSERTS }),
+    "namespace import called by member": callsOuter('import * as g from "./g.mjs";\n\nexport function outer(v) {\n  g.inner(v);\n}\n', { "src/g.mjs": INNER_ASSERTS }),
+    "default import": callsOuter('import inner from "./g.mjs";\n\nexport function outer(v) {\n  inner(v);\n}\n', { "src/g.mjs": INNER_ASSERTS.replace("export function inner", "export default function inner") }),
+    "named import passed by reference": callsOuter(`${imports}export function outer(v) {\n  [v].forEach(inner);\n}\n`, { "src/g.mjs": INNER_ASSERTS }),
+    "reached through a local function": callsOuter(`${imports}function step(v) {\n  inner(v);\n}\n\nexport function outer(v) {\n  step(v);\n}\n`, { "src/g.mjs": INNER_ASSERTS }),
+    "exported alias of an import": callsOuter(`${imports}export const outer = inner;\n`, { "src/g.mjs": INNER_ASSERTS }),
+    "a chain of three modules": callsOuter(`${imports}export function outer(v) {\n  inner(v);\n}\n`,
+      { "src/g.mjs": 'import { last } from "./k.mjs";\n\nexport function inner(v) {\n  last(v);\n}\n', "src/k.mjs": INNER_ASSERTS.replace("inner", "last") }),
+    "a two-file cycle that also reaches an assertion": callsOuter(`${imports}export function outer(v) {\n  inner(v);\n}\n`,
+      { "src/g.mjs": 'import { outer } from "./h.mjs";\nimport { last } from "./k.mjs";\n\nexport function inner(v) {\n  outer(v);\n  last(v);\n}\n', "src/k.mjs": INNER_ASSERTS.replace("inner", "last") }),
+    "a callee from a package no tracked file backs": callsOuter('import { z } from "zod";\n\nexport function outer(v) {\n  z(v);\n}\n'),
+    "a callee from a test-side module": callsOuter('import { inner } from "./g.test.mjs";\n\nexport function outer(v) {\n  inner(v);\n}\n', { "src/g.test.mjs": INNER_PLAIN }),
+    "destructured require": { "tests/h.test.cjs": viaHelper(CJS_HEAD, 'const { outer } = require("../src/h.cjs");', "outer(1);"),
+      "src/h.cjs": 'const { inner } = require("./g.cjs");\n\nfunction outer(v) {\n  inner(v);\n}\nmodule.exports = { outer };\n', "src/g.cjs": CJS_INNER_ASSERTS },
+    "whole-module require": { "tests/h.test.cjs": viaHelper(CJS_HEAD, 'const { outer } = require("../src/h.cjs");', "outer(1);"),
+      "src/h.cjs": 'const g = require("./g.cjs");\n\nfunction outer(v) {\n  g.inner(v);\n}\nmodule.exports = { outer };\n', "src/g.cjs": CJS_INNER_ASSERTS },
+    "inline require": { "tests/h.test.cjs": viaHelper(CJS_HEAD, 'const { outer } = require("../src/h.cjs");', "outer(1);"),
+      "src/h.cjs": 'function outer(v) {\n  require("./g.cjs").inner(v);\n}\nmodule.exports = { outer };\n', "src/g.cjs": CJS_INNER_ASSERTS },
+    "python source helper importing another module": { "tests/test_h.py": "from helpers import run_case\n\n\ndef test_via_helper():\n    run_case(1)\n",
+      "helpers.py": "from .checks import check\n\n\ndef run_case(v):\n    check(v)\n", "checks.py": "def check(v):\n    assert v == 1\n" },
+    "python source helper using a module by member": { "tests/test_h.py": "from helpers import run_case\n\n\ndef test_via_helper():\n    run_case(1)\n",
+      "helpers.py": "import checks\n\n\ndef run_case(v):\n    checks.check(v)\n", "checks.py": "def check(v):\n    assert v == 1\n" },
+    "go source function calling a sibling source function": { "pkg/add_test.go": GO_TEST.replace("CALL", "outer(1)"),
+      "pkg/lib.go": "package pkg\n\nfunc outer(v int) {\n\tinner(v)\n}\n", "pkg/inner.go": 'package pkg\n\nimport "github.com/stretchr/testify/assert"\n\nfunc inner(v int) {\n\tassert.Equal(nil, 1, v)\n}\n' },
+    "test-file helper that calls an imported asserting function": { "tests/h.test.mjs": NODE_HEAD + 'import { inner } from "../src/g.mjs";\n\nfunction run(v) {\n  inner(v);\n}\n\ntest("via local", () => {\n  run(1);\n});\n', "src/g.mjs": INNER_ASSERTS },
+  };
+  assert.deepEqual(judged(shapes, [true, SUSPECT]), []);
+});
+
+test("a source helper whose calls all end in readable bodies that do not assert leaves the candidate verified, and a cycle of them terminates", () => {
+  const imports = 'import { inner } from "./g.mjs";\n\n';
+  const shapes = {
+    "named import called": callsOuter(`${imports}export function outer(v) {\n  inner(v);\n}\n`, { "src/g.mjs": INNER_PLAIN }),
+    "chain of three modules": callsOuter(`${imports}export function outer(v) {\n  inner(v);\n}\n`, { "src/g.mjs": 'import { last } from "./k.mjs";\n\nexport function inner(v) {\n  last(v);\n}\n', "src/k.mjs": INNER_PLAIN.replace("inner", "last") }),
+    "two-file cycle": callsOuter(`${imports}export function outer(v) {\n  inner(v);\n}\n`, { "src/g.mjs": 'import { outer } from "./h.mjs";\n\nexport function inner(v) {\n  outer(v);\n}\n' }),
+    "self-recursive helper": callsOuter("export function outer(v) {\n  return v ? outer(v - 1) : 0;\n}\n"),
+    "node builtin and a framework-free utility": callsOuter('import { join } from "node:path";\n\nexport function outer(v) {\n  return join("a", String(v));\n}\n'),
+    "passed by reference but readable and plain": { "tests/h.test.mjs": viaHelper(NODE_HEAD, 'import { inner } from "../src/g.mjs";', "[1].forEach(inner);"), "src/g.mjs": INNER_PLAIN },
+    "python chain of plain modules": { "tests/test_h.py": "from helpers import run_case\n\n\ndef test_via_helper():\n    run_case(1)\n",
+      "helpers.py": "from .checks import check\n\n\ndef run_case(v):\n    check(v)\n", "checks.py": "def check(v):\n    return v\n" },
+    "python stdlib call in a source helper": { "tests/test_h.py": "from helpers import run_case\n\n\ndef test_via_helper():\n    run_case(1)\n", "helpers.py": "import os\n\n\ndef run_case(v):\n    os.path.join('a', str(v))\n" },
+  };
+  assert.deepEqual(judged(shapes, [undefined, "no assertion"]), []);
+});
+
+test("an imported helper used other than by a direct call is still a helper the sweep cannot see", () => {
+  const lib = { "src/lib.mjs": ASSERTING_LIB };
+  const named = (call) => ({ "tests/h.test.mjs": viaHelper(NODE_HEAD, 'import { runCase } from "../src/lib.mjs";', call), ...lib });
+  const member = (call) => ({ "tests/h.test.mjs": viaHelper(NODE_HEAD, 'import * as h from "../src/lib.mjs";', call), ...lib });
+  const shapes = {
+    "passed as an argument": named("[1].forEach(runCase);"),
+    "assigned to a local then called": named("const r = runCase;\n  r(1);"),
+    "member assigned to a local then called": member("const r = h.runCase;\n  r(1);"),
+    "bracket member call": member('h["runCase"](1);'),
+    "optional member call": member("h?.runCase(1);"),
+    "optional bracket member call": member('h?.["runCase"](1);'),
+    "computed bracket member call": member("const key = \"runCase\";\n  h[key](1);"),
+    "namespace destructured": member("const { runCase } = h;\n  runCase(1);"),
+    "namespace passed on whole": member("[h].forEach((m) => m.runCase(1));"),
+    "member passed as an argument": member("[1].forEach(h.runCase);"),
+    "call with a method of the function": named("runCase.call(null, 1);"),
+    "a test-side helper passed by reference": { "tests/h.test.mjs": viaHelper(NODE_HEAD, 'import { runCase } from "./helpers.mjs";', "[1].forEach(runCase);"), "tests/helpers.mjs": ASSERTING_LIB },
+    "a package helper passed by reference": { "tests/h.test.mjs": viaHelper(NODE_HEAD, 'import { runCase } from "@acme/testing";', "[1].forEach(runCase);") },
+    "python helper passed by reference": { "tests/test_h.py": "from helpers import run_case\n\n\ndef test_via_helper():\n    list(map(run_case, [1]))\n", "helpers.py": "def run_case(v):\n    assert v == 1\n" },
+    "python module aliased then called": { "tests/test_h.py": "import helpers\n\n\ndef test_via_helper():\n    h = helpers\n    h.run_case(1)\n", "helpers.py": "def run_case(v):\n    assert v == 1\n" },
+  };
+  assert.deepEqual(judged(shapes, [true, SUSPECT]), []);
+});
+
+test("a Java wildcard import is a helper the sweep cannot see, as is a single-class import no tracked file backs", () => {
+  const helperClass = (pkg) => `package ${pkg};\n\n${JAVA_CASES}`;
+  const shapes = {
+    "wildcard of a tracked package": { "src/test/java/acme/ViaTest.java": JAVA_TEST("import acme.support.*;", "Cases.runCase(1);"), "src/test/java/acme/support/Cases.java": helperClass("acme.support") },
+    "wildcard of a package no tracked file backs": { "src/test/java/acme/ViaTest.java": JAVA_TEST("import com.vendor.*;", "Helpers.runCase(1);") },
+    "single-class import no tracked file backs": { "src/test/java/acme/ViaTest.java": JAVA_TEST("import com.vendor.Helpers;", "Helpers.runCase(1);") },
+    "wildcard of a tracked package, class passed as a method reference": { "src/test/java/acme/ViaTest.java": JAVA_TEST("import acme.support.*;", "java.util.List.of(1).forEach(Cases::runCase);"), "src/test/java/acme/support/Cases.java": helperClass("acme.support") },
+  };
+  assert.deepEqual(judged(shapes, [true, SUSPECT]), []);
+  const verified = {
+    "wildcard of a tracked package whose class does not assert": { "src/test/java/acme/ViaTest.java": JAVA_TEST("import acme.support.*;", "Cases.runCase(1);"),
+      "src/main/java/acme/support/Cases.java": helperClass("acme.support").replace("org.junit.Assert.assertEquals(1, v);", "return;") },
+    "wildcard of the JDK and a test framework": { "src/test/java/acme/ViaTest.java": JAVA_TEST("import java.util.*;\nimport org.junit.*;", "List.of(1);") },
+  };
+  assert.deepEqual(judged(verified, [undefined, "no assertion"]), []);
+});
+
+test("a Rust path through crate, super or self with no use is a helper the sweep cannot see, whether or not its file is tracked", () => {
+  const shapes = {};
+  for (const root of ["super", "crate", "self"]) {
+    shapes[`${root}:: path to a tracked module`] = { "tests/it.rs": rustTest(`${root}::helpers::run_case(1);`), "tests/helpers.rs": RUST_HELPERS };
+    shapes[`${root}:: path to a module no tracked file backs`] = { "tests/it.rs": rustTest(`${root}::helpers::run_case(1);`) };
+  }
+  shapes["super:: path to a function with no module"] = { "tests/it.rs": rustTest("super::run_case(1);") };
+  assert.deepEqual(judged(shapes, [true, SUSPECT]), []);
+  const verified = {
+    "path to a tracked module whose function does not assert": { "tests/it.rs": rustTest("super::helpers::run_case(1);"), "src/helpers.rs": "pub fn run_case(v: i32) -> i32 {\n    v\n}\n" },
+    "path to a function of the same file": { "tests/it.rs": `fn run_case(v: i32) -> i32 {\n    v\n}\n\n${rustTest("self::run_case(1);")}` },
+    "standard library and associated functions": { "tests/it.rs": rustTest("let v: Vec<i32> = Vec::new();\n    println!(\"{:?}\", std::mem::size_of_val(&v));") },
+  };
+  assert.deepEqual(judged(verified, [undefined, "no assertion"]), []);
+});
+
+test("a Go method declared in a sibling test file and called on a value is a helper the sweep cannot see", () => {
+  const shapes = {
+    "method called on a composite literal": { "pkg/add_test.go": GO_TEST.replace("CALL", "H{}.runCase(t, 1)"),
+      "pkg/helpers_test.go": `${GO_ASSERTS("runCase").replace("func runCase", "func (H) runCase")}\ntype H struct{}\n` },
+    "method called on a variable": { "pkg/add_test.go": GO_TEST.replace("CALL", "h := H{}\n\th.runCase(t, 1)"),
+      "pkg/helpers_test.go": `${GO_ASSERTS("runCase").replace("func runCase", "func (h *H) runCase")}\ntype H struct{}\n` },
+    "method of a generic type": { "pkg/add_test.go": GO_TEST.replace("CALL", "h.runCase(t, 1)"),
+      "pkg/helpers_test.go": `${GO_ASSERTS("runCase").replace("func runCase", "func (h H[T]) runCase")}\ntype H[T any] struct{}\n` },
+  };
+  assert.deepEqual(judged(shapes, [true, SUSPECT]), []);
+  const verified = {
+    "a method of a sibling source file that does not assert": { "pkg/add_test.go": GO_TEST.replace("CALL", "H{}.runCase(1)"), "pkg/lib.go": "package pkg\n\ntype H struct{}\n\nfunc (H) runCase(v int) int {\n\treturn v\n}\n" },
+    "the testing.T methods beside a test-side method of the same name": { "pkg/add_test.go": GO_TEST.replace("CALL", "t.Log(1)\n\tt.Run(\"x\", func(t *testing.T) {})"),
+      "pkg/helpers_test.go": 'package pkg\n\nimport "testing"\n\ntype H struct{}\n\nfunc (H) Log(t *testing.T) {\n\tt.Fatal("bad")\n}\n\nfunc (H) Run(t *testing.T) {\n\tt.Fatal("bad")\n}\n' },
+  };
+  const wrong = judged(verified, [undefined, "no assertion"]);
+  assert.deepEqual(wrong.filter((w) => !w.startsWith("the testing.T")), []);
+});
+
+test("a call to a built-in or the test framework is no helper, in each language", () => {
+  const shapes = {
+    "javascript built-ins": { "tests/b.test.mjs": NODE_HEAD + '\ntest("builtins", () => {\n  console.log(JSON.stringify([1].map((x) => Math.max(x, 2))), "a".toUpperCase(), new Map().size);\n});\n' },
+    "python built-ins": { "tests/test_b.py": "import os\n\n\ndef test_builtins():\n    print(len([1]), os.path.join('a', 'b'), sorted({1}))\n" },
+    "go testing methods": { "pkg/b_test.go": GO_TEST.replace("CALL", 't.Log("x")\n\tt.Helper()\n\tt.Run("sub", func(t *testing.T) {})') },
+    "rust macros": { "tests/b.rs": rustTest('println!("{}", format!("{}", 1));\n    let v: Vec<i32> = Vec::new();') },
+  };
+  const wrong = judged(shapes, [undefined, "no assertion"]);
+  assert.deepEqual(wrong.filter((w) => !w.startsWith("go testing methods")), []);
+});

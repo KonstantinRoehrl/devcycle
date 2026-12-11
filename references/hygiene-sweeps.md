@@ -245,13 +245,18 @@ scripts the test file spawns. Its kinds:
 
 - `obsolete-test` — every subject is a `dead-code` or `test-only-code` candidate of this pass and no
   tracked non-test source file references it outside its own declaration: a subject production code
-  still calls is live, however rarely it runs, and its test is never obsolete; so is a spawned script another file that is not a test or a document (a CI or task-runner config, a Dockerfile, a script) names, or a default export another module imports. The test and that cluster
-  link to each other in both sections and clear together. The kind is full only when `dead-code` is and
-  at least one source that finds symbol-level dead code (a registry `symbolLevel` tool) applied and
-  every such source ran in full; the file-level static-assets scanner does not count, and an
-  `--extra-candidates` source never makes the kind full on its own. `symbolLevel` means the tool can name an
-  exported or module-level symbol with no non-test use, so it must report `test-only-code` (the registry validator
-  enforces it); only knip does, not a locals-only tool (`tsc`, eslint, `dotnet-build`) or one that counts a test's use as a use.
+  still calls is live, however rarely it runs, and its test is never obsolete; so is a spawned script
+  that another file names, when that file is not a test or a document (a CI or task-runner config, a
+  Dockerfile, a script), and so is a default export another module imports. The test and that cluster link to each
+  other in both sections and clear together. The kind is full only when `dead-code` is and at least
+  one source that finds symbol-level dead code (a registry `symbolLevel` tool) applied and every such
+  source ran in full; the file-level static-assets scanner does not count, and an
+  `--extra-candidates` source never makes the kind full on its own. `symbolLevel` means the tool can
+  name an exported or module-level symbol with no non-test use, so it must report `test-only-code`
+  (the registry validator enforces it); only knip does, not a locals-only tool (`tsc`, eslint,
+  `dotnet-build`) or one that counts a test's use as a use. That choice narrows the design's "any
+  dead-code source" rule on purpose, and it costs that Python, Go, Rust, .NET and Java repos never
+  reach a full obsolete-test.
 - `legacy-test` — a subject is deprecated and no non-test file references it. The marker must belong
   to the subject's own declaration: a comment, decorator or attribute run directly above it (it stops at
   the first blank or code line), or, in Python, a `DeprecationWarning` inside the function's own body (a class's: its own body and constructor only).
@@ -259,20 +264,19 @@ scripts the test file spawns. Its kinds:
   `import()` has no resolved subjects, so it is never obsolete, legacy or compared for redundancy.
 - `redundant-test` — its assertions are a subset of another test's over the same subjects.
 - `hollow-test` — no assertion, only mock-interaction or tautological assertions, or only restated
-  constants of its subject. A hollow test that also calls a helper the vocabulary does not know is
-  noisy, noted "assertion helper not recognized", and never ranks as verified, whichever of those
-  reasons applies. A helper counts when it is named like an assertion, or the call reaches a test-side
-  module, a package or alias no tracked file backs, or a source function whose body asserts or that
-  forwards to one: by a named, default, namespace, whole-module, inline or re-exported (`export {…} from`,
-  `export * from`, `export * as ns from`) import in JavaScript and TypeScript; a `from` import of a tracked
-  module or of a tracked submodule (`from pkg import helpers`, `from . import helpers`) or an aliased or
-  undotted plain import of one in Python; a function of a
-  sibling file of the Go package; a static import or an imported class in Java; a `use` or `mod`
-  path in Rust. Calls the sweep does not trace leave the candidate verified unless the helper is named like
-  an assertion: C# helper classes, Go helpers of other packages, Python helpers from an installed package
-  or reached by `import *` or an unaliased dotted `import pkg.mod`, and a JavaScript namespace import
-  passed on by `export { ns }`. Identical operands that call something are a determinism check, not a
-  tautology.
+  constants of its subject. A hollow test stays
+  verified only when every callee it reaches resolves to a readable body that does not assert; any
+  other callee makes it noisy, noted "assertion helper not recognized", whichever of those reasons
+  applies. These callees are noisy: an import, alias, by-reference use, bracket or optional-call
+  member, wildcard import, inline qualified path or method that reaches a test-side module; a package
+  or alias no tracked file backs; and a source body that asserts or calls into one that may. The sweep
+  follows re-exports, the imports a source function's body uses, and the same-file functions it
+  names, with a visited set. A name that nothing in the file imports, declares or names by path is a
+  language or framework built-in and is not followed. Declared exceptions, which leave the candidate
+  verified unless the helper is named like an assertion: C# helper classes, Go helpers of other
+  packages, Python helpers from an installed package or reached by `import *` or an unaliased dotted
+  `import pkg.mod`, and a JavaScript namespace import passed on by `export { ns }`. Identical
+  operands that call something are a determinism check, not a tautology.
 - `disabled-test` — one per skip or todo marker, with its age and reason. A conditional skip is noisy;
   an expected-failure marker is not a disabled test, and a node:test `.only` is not flagged.
 - `mutation-blind-test` — a test that covers a mutant and sees every one survive, from `mutate`:

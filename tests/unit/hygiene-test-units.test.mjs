@@ -220,3 +220,32 @@ test("a tracked file added to the list after a resolution is seen by the next on
   files.push("a/pkg/mod.js");
   assert.equal(helperCalled(), false, "the earlier path now wins and does not assert");
 });
+
+test("a helper reached through a cycle of source modules ends the walk, and each source file is read once however many tests reach it", () => {
+  const file = "tests/cycle.test.mjs";
+  const body = Array.from({ length: 5 }, (_, i) => `test("t${i}", () => { outer(${i}); });\n`).join("");
+  const text = `import { outer } from "../src/a.mjs";\n\n${body}`;
+  const contents = {
+    [file]: text,
+    "src/a.mjs": 'import { b } from "./b.mjs";\n\nexport function outer(v) {\n  b(v);\n}\n',
+    "src/b.mjs": 'import { outer } from "./a.mjs";\nimport { leaf } from "./c.mjs";\n\nexport function b(v) {\n  outer(v);\n  leaf(v);\n}\n',
+    "src/c.mjs": "export function leaf(v) {\n  expect(v).toBe(1);\n}\n",
+  };
+  const reads = new Map();
+  const read = (f) => { reads.set(f, (reads.get(f) ?? 0) + 1); return contents[f] ?? null; };
+  const units = resolveSubjects(file, text, extractTestUnits(file, text), { files: Object.keys(contents), read }).filter((u) => u.kind === "test");
+  assert.deepEqual(units.map((u) => u.unknownHelpers), units.map(() => ["outer"]));
+  for (const path of ["src/a.mjs", "src/b.mjs", "src/c.mjs"]) assert.equal(reads.get(path), 1, `${path} read ${reads.get(path)} times`);
+});
+
+test("an imported helper named other than by a call is a helper the unit uses", () => {
+  const file = "tests/ref.test.mjs";
+  const contents = { "src/lib.mjs": "export function runCase(v) {\n  expect(v).toBe(1);\n}\n" };
+  const helpers = (body) => {
+    const text = `import { runCase } from "../src/lib.mjs";\n\ntest("t", () => {\n  ${body}\n});\n`;
+    const [unit] = resolveSubjects(file, text, extractTestUnits(file, text), { files: [file, ...Object.keys(contents)], read: (f) => contents[f] ?? null }).filter((u) => u.kind === "test");
+    return unit.unknownHelpers;
+  };
+  for (const use of ["[1].forEach(runCase);", "const r = runCase;\n  r(1);", "runCase.call(null, 1);", "runCase(1);"]) assert.deepEqual(helpers(use), ["runCase"], use);
+  for (const none of ['const label = "runCase";', "// runCase is covered elsewhere", "const x = 1;"]) assert.deepEqual(helpers(none), [], none);
+});
