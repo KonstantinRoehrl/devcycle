@@ -91,7 +91,8 @@
     "duplicate-constants": { "sweep": "duplication", "kinds": ["duplicate-constant", "restated-literal", "missing-owner"], "stacks": null, "excludePathsOf": "jscpd" },
     "scattered-env-reads": { "sweep": "duplication", "kinds": ["scattered-env-read"], "stacks": null, "excludePathsOf": "jscpd" },
     "same-body-helpers": { "sweep": "duplication", "kinds": ["duplicate-logic"], "stacks": null, "excludePathsOf": "jscpd" },
-    "semantic-index": { "sweep": "duplication", "kinds": ["semantic-duplicate"], "stacks": null, "scope": "hotspots", "excludePathsOf": "jscpd" }
+    "semantic-index": { "sweep": "duplication", "kinds": ["semantic-duplicate"], "stacks": null, "scope": "hotspots", "excludePathsOf": "jscpd" },
+    "test-hygiene": { "sweep": "test-hygiene", "kinds": ["obsolete-test", "legacy-test", "hollow-test", "redundant-test", "disabled-test"], "stacks": null }
   },
   "config": { "staleTodoDays": 365, "configFile": ".devcycle-hygiene.json", "hotspotCap": 30, "hotCommits": 3 },
   "complexity": {

@@ -274,3 +274,8 @@ test("a mutation mode is a known mode, and inPlace and apply are forbidden", () 
   expectError((reg) => mutationTool(reg, { invocations: [{ id: "default", args: ["run"] }], files: { "stryker.config.json": { inPlace: true } } }),
     /files\.stryker\.config\.json: inPlace rewrites the repo's sources/);
 });
+
+test("the test-hygiene scanner is registered for every stack, with its five kinds", () => {
+  assert.deepEqual(loadRegistry().scanners["test-hygiene"],
+    { sweep: "test-hygiene", kinds: ["obsolete-test", "legacy-test", "hollow-test", "redundant-test", "disabled-test"], stacks: null });
+});
