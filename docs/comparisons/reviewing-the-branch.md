@@ -79,8 +79,8 @@ Unless a line says otherwise, it holds at every profile.
   panel failed, never that findings exist, and it is never a verdict. The stage falls back
   to the full `single` engine and says so as `panel→single (panel unavailable: <reason>)`.
   A fallback presented silently as a panel run would make the gate unauditable.
-- **Engine named in the report, from a closed set of five values** (`single`,
-  `single + user-run code-review`, `panel`, `panel [+ cross-model lens]`,
+- **Engine named in the report, from a closed set of four values** (`single`,
+  `single + user-run code-review`, `panel`,
   `panel→single (panel unavailable: <reason>)`), so a degraded run can never masquerade as
   an engine run.
 - **Spec-compliance layer.** Review against the spec FILE, not just the diff: enumerate
@@ -104,7 +104,7 @@ Unless a line says otherwise, it holds at every profile.
 - **A handoff even on `fixes-required`.** The stop IS the stage result: the block is
   emitted with the outstanding findings as carry-overs and `stage: branch-review` kept in
   `.devcycle/state.md` so the cycle resumes here.
-- **Config and model routing** through `references/config.md` (`crossModelReview` and the
+- **Config and model routing** through `references/config.md` (the
   unset-placeholder rule) and `references/model-routing.md` (`branchReviewModel`) — plus one
   panel-specific mechanic:
   when `branchReviewModel` resolves to an explicit id it is exported as

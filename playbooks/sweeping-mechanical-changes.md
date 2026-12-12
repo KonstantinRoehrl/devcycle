@@ -96,7 +96,7 @@ Read this stage's lessons: `node "${CLAUDE_PLUGIN_ROOT}/scripts/dream.mjs" --les
    confirm the commit was never pushed: `git branch -r --contains <the recorded sweepCommit sha>` must print
    nothing. Empty → `git commit --amend --no-edit -- <the confirmed target files>`, then rewrite the
    `sweepCommit:` line to the new sha immediately, as in step 5. Non-empty (the commit is on a remote) → do
-   not amend; commit the fix as a separate follow-up. No panel, no cross-model lens, no red-team here.
+   not amend; commit the fix as a separate follow-up. No panel, no red-team here.
 
    Cap: 2 rounds. One round is one reviewer dispatch, its fix, and the verifyCommand re-run.
    Write and report its exit status as `${CLAUDE_PLUGIN_ROOT}/references/loops.md` defines.

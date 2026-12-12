@@ -913,7 +913,7 @@ test("harvested: fast-path/mini-cycle — the fast path keeps its evidence files
   assert.ok(t.includes(".devcycle/evidence/fast-after.txt"), "fast-path after-evidence path missing");
   assert.match(t, /Dispatch exactly ONE `devcycle:task-reviewer`/);
   assert.match(t, /one-reviewer floor is never profile-conditional/);
-  assert.match(t, /No review panel, no\s+cross-model lens, no red-team/);
+  assert.match(t, /No review panel, no\s+red-team/);
   assert.match(t, /\*\*Escalation valve\.\*\*/);
   assert.match(t, /No step is optional because the change is small/);
 });
@@ -1066,9 +1066,9 @@ test("harvested: reviewing-the-branch/bounded-review-loop — the ledger counts 
 
 test("harvested: reviewing-the-branch/engine-selection — the report's engine value comes from a closed set", () => {
   const t = read("playbooks/reviewing-the-branch.md");
-  assert.ok(t.includes("- Engine: <single | single + user-run code-review | panel | panel [+ cross-model lens] | panel→single (panel unavailable: <reason>)>"), "the engine line's value set changed");
+  assert.ok(t.includes("- Engine: <single | single + user-run code-review | panel | panel→single (panel unavailable: <reason>)>"), "the engine line's value set changed");
   assert.ok(t.includes("- Rounds: <n> of <cap>"), "the rounds line changed");
-  assert.match(t, /its value is one of the five above — no\s+variants/);
+  assert.match(t, /its value is one of the four above — no\s+variants/);
   assert.match(t, /Start the fresh\s+session on <model>\./);
   assert.ok(t.includes("checklist: none — trace found a rendered surface (<surfaces>); on-device generates one"), "the trace-found checklist marker is gone");
   assert.ok(!t.includes("on-device stage will judge applicability"), "branch review still leaves the on-device decision to the on-device stage");

@@ -144,12 +144,12 @@ goes in the depth line.
 **`panel`** runs the constructed lenses through the workflow:
 
 ```bash
-node "${CLAUDE_PLUGIN_ROOT}/workflows/review-panel.js" '{"scope":{"ref":"<base>..<branch>"},"specPath":"<path>","lenses":[{"key":"<key>","charter":"<charter>"}],"crossModel":<crossModelReview>,"maxChunks":<maxChunks>,"decisionPath":"<recordPath>"}'
+node "${CLAUDE_PLUGIN_ROOT}/workflows/review-panel.js" '{"scope":{"ref":"<base>..<branch>"},"specPath":"<path>","lenses":[{"key":"<key>","charter":"<charter>"}],"maxChunks":<maxChunks>,"decisionPath":"<recordPath>"}'
 ```
 
 One JSON argv: `scope` carries exactly one of `ref` or `paths`, `specPath` is omitted when no spec
-governs the scope, `lenses` mixes built-in keys and `{key, charter}` objects, and `crossModel`
-mirrors `crossModelReview`. `resultDir`, which only the branch-review stage passes, names a directory
+governs the scope, `lenses` mixes built-in keys and `{key, charter}` objects.
+`resultDir`, which only the branch-review stage passes, names a directory
 directly under `.devcycle/review/`: the panel writes each lens's result and each refutation verdict
 there as it resolves, and a rerun over that directory runs only what has no result, or, given
 `{"resultDir":"<dir>"}` alone, does so with the arguments the directory saved. The JSON report is stdout ONLY — progress goes to stderr. When
@@ -252,8 +252,8 @@ dependency in the finding itself; the findings document carries it into its orde
 
 **The branch-review stage returns exactly this and stops**, never reading the findings document
 playbook: findings in `references/findings.md`'s shape plus an **engine line** naming what ran —
-`single`, `single + user-run code-review`, `panel`, `panel [+ cross-model lens]` when the
-cross-model lens ran, or `panel→single (panel unavailable: <reason>)` — recorded verbatim, no
+`single`, `single + user-run code-review`, `panel`, or
+`panel→single (panel unavailable: <reason>)` — recorded verbatim, no
 variants — and a **depth line**, the `depthLine` the last `review-depth.mjs` call printed, verbatim:
 `Depth: single (set)`, `Depth: panel (set)`, `Depth: auto → single (no risk signal)`,
 `Depth: auto → single (whole-repo scope; reviewDepth=panel available)`,
