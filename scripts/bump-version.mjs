@@ -16,7 +16,8 @@
 //   --subject <s>      the release PR title; decides the bump level and the CHANGELOG entry
 //   --dry-run          print "<level> <version>" and change nothing
 //   --notes-for <ver>  print that version's CHANGELOG section and exit (used at tag time)
-//   --subject-for <ver>  print that version's first CHANGELOG bullet and exit (the release PR title)
+//   --subject-for <ver>  print that version's first CHANGELOG bullet and exit (the release PR title);
+//                        a bullet that is not a Conventional Commit is refused, as --subject is
 //   --date <YYYY-MM-DD>  the release date stamped on the CHANGELOG heading; defaults to today (UTC)
 //
 // --notes-for and --subject-for are each their own mode and take no other flag. Every other flag is
@@ -33,6 +34,12 @@ const CC = /^(feat|fix|perf|docs|chore|ci|refactor|style|test|build)(\([a-z0-9-]
 /** Subjects a release counts. A subject that is not a Conventional Commit is invisible to
  *  versioning, which is why CI rejects a malformed PR title: it would ship no release. */
 export const releasingSubjects = (subjects) => subjects.filter((s) => CC.test(s));
+
+// Refused rather than silently treated as a patch: a title outside the convention is
+// invisible to versioning, so the release would ship with no bump and no entry.
+const assertReleaseTitle = (title) => {
+  if (!CC.test(title)) throw new Error(`release title "${title}" is not a Conventional Commit`);
+};
 
 /** major on any `!` subject, minor on any feat, else patch. A `BREAKING CHANGE:` trailer is
  *  deliberately NOT a trigger: the bump takes the release title as its only input and
@@ -137,16 +144,14 @@ function main() {
     const version = flags["--subject-for"];
     const title = subjectForVersion(readFileSync(CHANGELOG_PATH, "utf8"), version);
     if (!title) throw new Error(`CHANGELOG.md has no subject bullet for ${version}`);
+    assertReleaseTitle(title);
     console.log(title);
     return;
   }
 
   const subject = flags["--subject"];
   if (!subject) throw new Error("--subject requires the release PR title");
-  // Refused rather than silently treated as a patch: a title outside the convention is
-  // invisible to versioning, so the release would ship with no bump and no entry.
-  if (!releasingSubjects([subject]).length)
-    throw new Error(`release title "${subject}" is not a Conventional Commit`);
+  assertReleaseTitle(subject);
 
   // Defaults to today in UTC. The flag exists so tests pin a date instead of depending on
   // when they run; the release workflow leaves it off and stamps the day it stages the release.

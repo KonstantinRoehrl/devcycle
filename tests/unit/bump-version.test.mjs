@@ -339,3 +339,13 @@ test("--subject-for prints the title alone, and fails naming a version that has 
   assert.equal(missing.status, 1);
   assert.equal(missing.stderr, "bump-version: CHANGELOG.md has no subject bullet for 9.9.9\n");
 });
+
+// `--subject` refused this at bump time, but the bullet can be hand-edited before the release PR is opened.
+test("--subject-for refuses a title that is not a Conventional Commit, naming it", () => {
+  const { dir } = releaseFixture();
+  writeFileSync(join(dir, "CHANGELOG.md"), "# Changelog\n\n## 0.14.0 — 2026-08-19\n\n- Add the title\n- fix: more\n");
+  const r = bump(dir, ["--subject-for", "0.14.0"]);
+  assert.equal(r.status, 1);
+  assert.equal(r.stderr, 'bump-version: release title "Add the title" is not a Conventional Commit\n');
+  assert.equal(r.stdout, "");
+});

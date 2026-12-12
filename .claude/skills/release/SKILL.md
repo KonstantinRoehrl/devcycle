@@ -42,7 +42,7 @@ Why each step exists: `CONTRIBUTING.md` § Releasing.
 1. Scope by the `chore(release): prepare vX.Y.Z` line in `origin/dev`'s oneline log, never a ref range.
 2. Pick the version from the commit types since that line.
 3. Draft the CHANGELOG prose headless at the top of `CHANGELOG.md`, in a temporary worktree off `origin/dev`. Run `node scripts/validate.mjs` there first, and start from `release-scope.mjs`'s changelog lines.
-4. In that worktree, on a topic branch, run `node scripts/bump-version.mjs --subject "<release title>"`, commit `.claude-plugin/plugin.json`, `CHANGELOG.md` and `docs/configuration/config-changelog.md` as `chore(release): prepare vX.Y.Z`, and open the prep PR into `dev` with that subject as its title and `No issue` in its body.
+4. In that worktree, on a topic branch, run `node scripts/bump-version.mjs --subject "<release title>"`, then commit and open the prep PR into `dev` as `CONTRIBUTING.md` § Releasing says.
 5. Wait for `CI passed` on the prep PR: `gh pr checks <n> --watch`.
 6. Squash-merge it: `gh pr merge <n> --squash --subject "chore(release): prepare vX.Y.Z"`.
 7. The release PR opens itself; find it with `gh pr list --base main --head dev --limit 100 --json number,isCrossRepository --jq 'map(select(.isCrossRepository == false))[0].number // empty'`. Never take one from a plain `--head dev` list: it also matches a fork's branch named `dev`.

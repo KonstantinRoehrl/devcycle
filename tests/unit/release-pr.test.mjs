@@ -1,8 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
+import { chmodSync, cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { read, parseJobs } from "./workflow-yaml.mjs";
 import { commitEntries, unreleasedCommits } from "../../scripts/release-closing-refs.mjs";
+import { makeTempDir } from "../../scripts/temp-dir.mjs";
 
 const RELEASE_PR = ".github/workflows/release-pr.yml";
 const RUNBOOK = ".claude/skills/release/SKILL.md";
@@ -88,4 +91,39 @@ test("release-pr: a fork's PR from its own `dev` branch is never taken for the r
 
 test("release-pr: an already-open release PR has its body refreshed, not left stale", () => {
   assert.match(parseJobs(read(RELEASE_PR))["open-pr"].join("\n"), /gh pr edit "\$OPEN" --body "\$BODY"/);
+});
+
+/**
+ * Runs the real "Open the release PR" script against a CHANGELOG whose first bullet is `title`, with `gh`
+ * stubbed to record what it is asked to do and to answer the lookup with `openPr`.
+ */
+function runOpenStep(title, openPr) {
+  const dir = makeTempDir("release-pr-");
+  cpSync("scripts", join(dir, "scripts"), { recursive: true });
+  writeFileSync(join(dir, "CHANGELOG.md"), `# Changelog\n\n## 0.1.0 — 2026-01-01\n\n- ${title}\n`);
+  mkdirSync(join(dir, "bin"));
+  writeFileSync(join(dir, "bin", "gh"), '#!/bin/sh\necho "$1 $2" >> gh-calls\n[ "$2" = list ] && echo "$OPEN_PR"\nexit 0\n');
+  chmodSync(join(dir, "bin", "gh"), 0o755);
+  const step = runScripts(parseJobs(read(RELEASE_PR))["open-pr"].join("\n")).find((script) => script.includes("gh pr create"));
+  const [, ...lines] = step.split("\n");
+  const indent = lines[0].search(/\S/);
+  const result = spawnSync("bash", ["-e", "-c", lines.map((line) => line.slice(indent)).join("\n")], {
+    cwd: dir,
+    encoding: "utf8",
+    env: { PATH: `${join(dir, "bin")}:${process.env.PATH}`, HOME: dir, V: "0.1.0", CLOSES: "", OPEN_PR: openPr },
+  });
+  const log = join(dir, "gh-calls");
+  return { ...result, calls: existsSync(log) ? readFileSync(log, "utf8").trim().split("\n") : [] };
+}
+
+test("release-pr: a title that is not a Conventional Commit fails the step before a PR is opened or refreshed", () => {
+  for (const [openPr, write] of [["", "pr create"], ["7", "pr edit"]]) {
+    const good = runOpenStep("feat: support Windows", openPr);
+    assert.equal(good.status, 0, good.stderr);
+    assert.deepEqual(good.calls, ["pr list", write]);
+    const bad = runOpenStep("Support Windows", openPr);
+    assert.equal(bad.status, 1, bad.stderr);
+    assert.match(bad.stderr, /release title "Support Windows" is not a Conventional Commit/);
+    assert.deepEqual(bad.calls, []);
+  }
 });
