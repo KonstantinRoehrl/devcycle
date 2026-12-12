@@ -250,3 +250,27 @@ jobs:
             fi
           done < <(git log --format=%s "$BASE_SHA".."$HEAD_SHA")
           exit "$fail"
+  # The one check to require on a branch. It must never report green after a failure, so it runs
+  # `if: always()` (a skipped required check counts as passed) and scripts/ci-gate.mjs lets only the
+  # jobs it names skip.
+  ci-passed:
+    name: CI passed
+    if: always()
+    needs: [validate, windows, versions, plugin-load, pr-title, pr-issue-reference, commit-convention]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The same ref as the jobs it judges, so a workflow_call caller's bumped sha is used.
+          ref: ${{ inputs.ref || github.ref }}
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: ".nvmrc"
+      - name: Require every needed job to have succeeded or been allowed to skip
+        env:
+          NEEDS_JSON: ${{ toJSON(needs) }}
+          # Windows never skips yet: no job decides that it may.
+          WINDOWS_REQUIRED: "true"
+        run: node scripts/ci-gate.mjs

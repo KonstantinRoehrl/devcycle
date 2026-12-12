@@ -1,7 +1,8 @@
 // Structural, deterministic checks against the two release workflows that had no suite,
-// back-merge.yml and bump-version.yml, and against validate.yml's PR-only report step. Same approach as prepare-release.test.mjs — raw text plus
-// regex, no YAML parser, no workflow execution. What these pin is the contract CONTRIBUTING.md
-// § Releasing states: back-merge is green and silent on a clean merge, red only on a genuine
+// back-merge.yml and bump-version.yml, and against validate.yml's PR-only report steps (validate.yml's
+// `CI passed` gate is pinned in ci-gate.test.mjs). Same approach as prepare-release.test.mjs — raw
+// text plus regex, no YAML parser, no workflow execution. For the release workflows, what these pin
+// is the contract CONTRIBUTING.md § Releasing states: back-merge is green and silent on a clean merge, red only on a genuine
 // conflict, and opens a fallback PR only on a push event; Release refuses to re-tag.
 import test from "node:test";
 import assert from "node:assert/strict";
