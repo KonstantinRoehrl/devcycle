@@ -5731,3 +5731,4 @@ vocabulary; evaluating the plugin required reading DESIGN.md and skill sources.
 rewrite README for comprehension").
 
 <!-- probe #576: dispatched checks on a PR head; this PR is closed unmerged -->
+<!-- probe #576 second commit -->
