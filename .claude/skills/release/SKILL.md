@@ -45,7 +45,7 @@ Why each step exists: `CONTRIBUTING.md` § Releasing.
 4. In that worktree, on a topic branch, run `node scripts/bump-version.mjs --subject "<release title>"`, commit `.claude-plugin/plugin.json`, `CHANGELOG.md` and `docs/configuration/config-changelog.md` as `chore(release): prepare vX.Y.Z`, and open the prep PR into `dev` with that subject as its title and `No issue` in its body.
 5. Wait for `CI passed` on the prep PR: `gh pr checks <n> --watch`.
 6. Squash-merge it: `gh pr merge <n> --squash --subject "chore(release): prepare vX.Y.Z"`.
-7. The release PR opens itself; find it with `gh pr list --base main --head dev`.
+7. The release PR opens itself; find it with `gh pr list --base main --head dev --limit 100 --json number,isCrossRepository --jq 'map(select(.isCrossRepository == false))[0].number // empty'`. Never take one from a plain `--head dev` list: it also matches a fork's branch named `dev`.
 8. `git fetch origin dev`, then `node scripts/release-scope.mjs --version <X.Y.Z> --release-pr <n>` (it reads `origin/dev`). Exit 1 means a `missing` issue; fix the release PR's body before merging.
 9. Squash-merge with the exact release title and a `Closes` body: `gh pr merge <n> --squash`. Wait for `Release` and `Back-merge` (`gh run watch`), then click **Approve workflows to run** on the back-merge PR and wait until it has merged itself.
 10. Verify:

@@ -1,9 +1,26 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { read, parseJobs } from "./workflow-yaml.mjs";
 import { commitEntries, unreleasedCommits } from "../../scripts/release-closing-refs.mjs";
 
 const RELEASE_PR = ".github/workflows/release-pr.yml";
+const RUNBOOK = ".claude/skills/release/SKILL.md";
+
+/**
+ * What the release-PR lookup written in `path` prints when `listed` PRs match its `--base` and `--head`:
+ * the list is cut to `--limit` (30 when unset) and each PR to the `--json` fields, as `gh` does, and the
+ * real `--jq` expression runs over what is left.
+ */
+function releasePrFound(path, listed) {
+  const lookups = read(path).match(/gh pr list --base main --head dev\b[^\n]*/g) ?? [];
+  assert.equal(lookups.length, 1, `${path}: expected one release PR lookup`);
+  const [, fields, filter] = lookups[0].match(/--json (\S+) --jq '([^']+)'/) ?? [];
+  assert.ok(filter, `${path}: the lookup has no --json and --jq filter: ${lookups[0]}`);
+  const limit = Number(lookups[0].match(/--limit (\d+)/)?.[1] ?? 30);
+  const answer = listed.slice(0, limit).map((pr) => Object.fromEntries(fields.split(",").map((field) => [field, pr[field]])));
+  return execFileSync("jq", ["-r", filter], { input: JSON.stringify(answer), encoding: "utf8" }).trim();
+}
 
 /** Every `run:` script in a job, `run: |` block bodies included: the lines indented past the key. */
 const runScripts = (job) => job.replace(/^( *)- /gm, "$1  ").match(/^( *)run:.*(?:\n(?:\1 .*|))*/gm) ?? [];
@@ -55,6 +72,18 @@ test("release-pr: the title comes from the CHANGELOG subject, and the body carri
   const scripts = runScripts(job);
   assert.ok(scripts.some((script) => script.includes("gh pr create")), "the `run: |` block bodies were not read");
   for (const script of scripts) assert.ok(!script.includes("${{"), `event text is interpolated into a shell command:\n${script}`);
+});
+
+// `--head` matches a branch name alone, so a fork's branch named `dev` is listed too, and newer PRs come first.
+test("release-pr: a fork's PR from its own `dev` branch is never taken for the release PR", () => {
+  const fork = { number: 9, isCrossRepository: true };
+  const own = { number: 7, isCrossRepository: false };
+  for (const path of [RELEASE_PR, RUNBOOK]) {
+    assert.equal(releasePrFound(path, [fork, own]), "7", `${path}: the release PR was not the one picked beside a fork's`);
+    assert.equal(releasePrFound(path, [fork]), "", `${path}: a fork's PR alone counted as the release PR`);
+    assert.equal(releasePrFound(path, []), "", `${path}: an empty list did not come out empty`);
+    assert.equal(releasePrFound(path, [...Array(40).fill(fork), own]), "7", `${path}: forks pushed the release PR off the list`);
+  }
 });
 
 test("release-pr: an already-open release PR has its body refreshed, not left stale", () => {

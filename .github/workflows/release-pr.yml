@@ -72,7 +72,9 @@ jobs:
 
           $CLOSES"
           fi
-          OPEN=$(gh pr list --base main --head dev --state open --json number --jq '.[0].number // empty')
+          # --head matches the branch name alone, so a fork's PR from its own `dev` branch is listed too.
+          # --jq runs after --limit, so the limit has to outsize them.
+          OPEN=$(gh pr list --base main --head dev --state open --limit 100 --json number,isCrossRepository --jq 'map(select(.isCrossRepository == false))[0].number // empty')
           if [ -n "$OPEN" ]; then
             # Only a push headed by a prepare commit starts this job, so PRs merged to dev afterwards
             # are not added to this body until another prepare commit is pushed.
