@@ -7,7 +7,7 @@ import { createHash } from "node:crypto";
 import { dirname, join } from "node:path";
 import { spawnSync } from "node:child_process";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
-import { makeRepo } from "./helpers.mjs";
+import { makeRepo, slowTier } from "./helpers.mjs";
 
 const ROOT = process.cwd();
 const SCRIPT = join(ROOT, "scripts/drive-signal.mjs");
@@ -82,7 +82,7 @@ test("with no --state the signal goes to the repo's .devcycle; outside a repo it
 
 // In drive mode continue passes wave-setup.mjs's stopReason straight to this script, so every reason
 // wave-setup stops a driven session with must be one it accepts.
-test("every reason wave-setup.mjs stops a driven session with is one drive-signal.mjs accepts", () => {
+test("every reason wave-setup.mjs stops a driven session with is one drive-signal.mjs accepts", slowTier(), () => {
   const accepted = new Set(JSON.parse(readFileSync(SCRIPT, "utf8").match(/const STOP_REASONS = (\[[^\]]*\]);/)[1]));
   const driven = new Set([...readFileSync(join(ROOT, "scripts/wave-setup.mjs"), "utf8").matchAll(/\bstop\("([a-z-]+)"/g)]
     .map((m) => m[1]));

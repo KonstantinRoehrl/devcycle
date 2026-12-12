@@ -4,7 +4,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { delimiter, join } from "node:path";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
-import { makeFakeBin, makeRepo, commitAll, writeInto, sh } from "./helpers.mjs";
+import { makeFakeBin, makeRepo, commitAll, writeInto, sh, slowTier } from "./helpers.mjs";
 import {
   LEG_CAPS, legCapFor, STALL_LEGS, progressKey, BENCH_BASE_BRANCH, classifyLeg, pickAnswer, legArgs, parseLeg, runEntryArm, runPass, collectTranscripts, cutClone, planPrompt,
   LIMIT_RESUME_PROMPT, LIMIT_WAITS, MAX_LIMIT_WAIT_MS, countCheckpoints,
@@ -43,7 +43,7 @@ test("pickAnswer takes the first unused case-insensitive match", () => {
   assert.equal(pickAnswer(answers, new Set(), "Trim surrounding WHITESPACE?"), 1);
 });
 
-test("legArgs is the driver's headless flag set plus the settings, resume and spend cap", () => {
+test("legArgs is the driver's headless flag set plus the settings, resume and spend cap", slowTier(), () => {
   const settings = { pluginConfigs: { "devcycle@inline": { options: { planningStrategy: "inline" } } } };
   assert.deepEqual(legArgs({ prompt: "Confirm.", resume: "s1", pluginDir: "/p", settings, model: "claude-opus-5-5", maxBudgetUsd: 12.345 }), [
     "-p", "Confirm.", "--resume", "s1", "--plugin-dir", "/p", "--settings", JSON.stringify(settings),

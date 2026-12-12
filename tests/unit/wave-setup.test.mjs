@@ -10,7 +10,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { once } from "node:events";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
-import { makeRepo, sh, writeInto } from "./helpers.mjs";
+import { makeRepo, sh, slowTier, writeInto } from "./helpers.mjs";
 import { CURRENT_FORMAT, MIGRATIONS, settleFormat, stampFormat } from "../../scripts/cycle-format.mjs";
 import { checkState } from "../../scripts/resume-check.mjs";
 import { isLiveHolder } from "../../scripts/file-lock.mjs";
@@ -1122,7 +1122,7 @@ test("driver version: an interactive resume is never asked about it", () => {
   assert.notEqual(setup(cycle({ ledger: [] }), { pluginVersion: "1.3.0" }).stopReason, "plugin-updated");
 });
 
-test("plugin-updated and cycle-format stay out of the reasons that restart on their own", () => {
+test("plugin-updated and cycle-format stay out of the reasons that restart on their own", slowTier(), () => {
   const source = readFileSync(SCRIPT, "utf8");
   const settled = source.match(/const SETTLED_REASONS = new Set\(\[([^\]]*)\]\)/)[1];
   assert.doesNotMatch(settled, /plugin-updated|cycle-format/);
@@ -1150,7 +1150,7 @@ function unverifiableLock(c) {
 }
 
 test("format: a holder no check can prove dead counts as a live driver, so an interactive resume attaches and migrates nothing",
-  { skip: process.platform === "win32" && 'POSIX only: Windows reads start times through PowerShell, not ps, covered by "holderLiveness: on Windows a PowerShell that cannot run leaves a live pid unverified, and a finished one gone" in drive-result.test.mjs' }, () => {
+  { skip: process.platform === "win32" && 'POSIX only: Windows reads start times through PowerShell, not ps, covered by "holderLiveness: on Windows a PowerShell that cannot run leaves a live pid unverified, and a finished one gone" in drive-result.test.mjs', ...slowTier() }, () => {
   const c = cycle({ ledger: [committed(1)] });
   const holder = unverifiableLock(c);
   const before = [stateOf(c), readFileSync(c.ledgerPath, "utf8")];
@@ -1273,7 +1273,7 @@ test("drive.action: lockUnavailable returning null leaves start, auto, ask, gate
   assert.deepEqual(decide(cycle({ state: [MANUAL_ROW], ledger }), {}), ["resume", "manual", null]);
 });
 
-test("references/drive.md's Drive actions table has an unavailable row", () => {
+test("references/drive.md's Drive actions table has an unavailable row", slowTier(), () => {
   assert.match(readFileSync(join(ROOT, "references/drive.md"), "utf8"), /^\| `unavailable` \| /m);
 });
 

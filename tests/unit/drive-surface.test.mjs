@@ -5,18 +5,18 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { KEEP_PLUGINS, readPluginList, surfaceArgs } from "../../scripts/drive-surface.mjs";
-import { makeFakeBin } from "./helpers.mjs";
+import { makeFakeBin, slowTier } from "./helpers.mjs";
 
 const FIXTURE = fileURLToPath(new URL("../fixtures/plugin-list.json", import.meta.url));
 const NO_MCP = ["--strict-mcp-config", "--mcp-config", '{"mcpServers":{}}'];
 const fromFixture = () => readPluginList({ env: { DEVCYCLE_DRIVE_PLUGIN_LIST: FIXTURE }, bin: "unused", cwd: process.cwd() });
 const disabledBy = (args) => JSON.parse(args[args.indexOf("--settings") + 1]).enabledPlugins;
 
-test("the keep set is devcycle and the superpowers plugin devcycle's manifest depends on", () => {
+test("the keep set is devcycle and the superpowers plugin devcycle's manifest depends on", slowTier(), () => {
   assert.deepEqual(KEEP_PLUGINS, ["devcycle", "superpowers"]);
 });
 
-test("readPluginList reads the DEVCYCLE_DRIVE_PLUGIN_LIST file in place of the CLI, keeping id and both enabled flags", () => {
+test("readPluginList reads the DEVCYCLE_DRIVE_PLUGIN_LIST file in place of the CLI, keeping id and both enabled flags", slowTier(), () => {
   const list = fromFixture();
   assert.equal(list.ok, true);
   assert.deepEqual(list.plugins[0], { id: "devcycle@devcycle", enabled: true, projectEnabled: false });
@@ -51,12 +51,12 @@ test("readPluginList is { ok: false } for a missing file, unparseable text, a no
   assert.deepEqual(readPluginList({ env: { PATH: process.env.PATH }, bin: join(dir, "no-such-claude"), cwd: dir }), { ok: false });
 });
 
-test("surfaceArgs at `all` restores today's surface: no MCP restriction, no plugin override", () => {
+test("surfaceArgs at `all` restores today's surface: no MCP restriction, no plugin override", slowTier(), () => {
   assert.deepEqual(surfaceArgs({ drivePlugins: "all", list: fromFixture() }), { args: [], plugins: "all", mcp: "all", note: null });
   assert.deepEqual(surfaceArgs({ drivePlugins: "all", list: { ok: false } }), { args: [], plugins: "all", mcp: "all", note: null });
 });
 
-test("surfaceArgs at `none` restricts MCP and disables every listed-on plugin outside the keep set", () => {
+test("surfaceArgs at `none` restricts MCP and disables every listed-on plugin outside the keep set", slowTier(), () => {
   const s = surfaceArgs({ drivePlugins: "none", list: fromFixture() });
   assert.deepEqual(s.args.slice(0, 3), NO_MCP);
   assert.equal(s.args[3], "--settings");
@@ -69,7 +69,7 @@ test("surfaceArgs at `none` restricts MCP and disables every listed-on plugin ou
   assert.equal(s.note, null);
 });
 
-test("surfaceArgs keeps drivePlugins' names, matched before the @, and disables a project-enabled-only plugin", () => {
+test("surfaceArgs keeps drivePlugins' names, matched before the @, and disables a project-enabled-only plugin", slowTier(), () => {
   const list = fromFixture();
   list.plugins.push({ id: "local-tools@workspace", enabled: false, projectEnabled: true });
   const s = surfaceArgs({ drivePlugins: "impeccable,engineering", list });
@@ -77,7 +77,7 @@ test("surfaceArgs keeps drivePlugins' names, matched before the @, and disables 
   assert.equal(s.plugins, "devcycle,impeccable,superpowers,engineering", "kept names in list order, each once");
 });
 
-test("surfaceArgs omits --settings when nothing is disabled, and an unreadable list keeps the MCP restriction with the full plugin surface", () => {
+test("surfaceArgs omits --settings when nothing is disabled, and an unreadable list keeps the MCP restriction with the full plugin surface", slowTier(), () => {
   const kept = surfaceArgs({ drivePlugins: "none", list: { ok: true, plugins: [{ id: "devcycle@devcycle", enabled: true, projectEnabled: false }] } });
   assert.deepEqual(kept, { args: NO_MCP, plugins: "devcycle", mcp: "none", note: null });
   assert.deepEqual(surfaceArgs({ drivePlugins: "none", list: { ok: true, plugins: [] } }), { args: NO_MCP, plugins: "none", mcp: "none", note: null });

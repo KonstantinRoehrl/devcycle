@@ -18,7 +18,7 @@ import { rowField } from "../../scripts/drive-row-core.mjs";
 import { costUSD } from "../../scripts/pricing.mjs";
 import { ADVISOR_ALIASES, advisorToken, advisorUnavailable, escalationPlanHash } from "../../scripts/model-policy.mjs";
 import { classifyDrive, HANDLED_REL, readDriveResult, readHandledResult, RESULT_REL, STOP_REQUEST_REL } from "../../scripts/drive-result.mjs";
-import { commitAll, makeFakeBin, makeRepo, sh, writeInto } from "./helpers.mjs";
+import { commitAll, makeFakeBin, makeRepo, sh, slowTier, writeInto } from "./helpers.mjs";
 import platform from "../../workflows/lib/platform.js";
 
 const DRIVER = fileURLToPath(new URL("../../scripts/drive-execution.mjs", import.meta.url));
@@ -490,7 +490,7 @@ test("each session is told the plugin version its driver started on, overriding 
   assert.equal(second.driverVersion, installedVersion());
 });
 
-test("a driver that cannot read its own plugin version says so, rather than leaving the variable out", () => {
+test("a driver that cannot read its own plugin version says so, rather than leaving the variable out", slowTier(), () => {
   const ctx = { token: "t", effort: "default" };
   const inherited = process.env.DEVCYCLE_DRIVER_PLUGIN_VERSION;
   process.env.DEVCYCLE_DRIVER_PLUGIN_VERSION = "0.0.0-inherited";
@@ -505,7 +505,7 @@ test("a driver that cannot read its own plugin version says so, rather than leav
 
 // #404: headless -p stops a session's background subagents 10 minutes after its last turn unless
 // this ceiling is 0 (docs/platform-notes.md § (p)); an inherited value never shortens it again.
-test("a driven session lifts the headless background-task ceiling, overriding an inherited one", () => {
+test("a driven session lifts the headless background-task ceiling, overriding an inherited one", slowTier(), () => {
   const inherited = process.env.CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS;
   process.env.CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS = "600000";
   try {
@@ -786,7 +786,7 @@ test("a session stopped for silence is judged on the same progress as one that e
 // arrives through the stop request file instead.
 const WINDOWS_STOP_INSTEAD = { skip: process.platform === "win32" && 'POSIX only: a Windows driver is stopped through its request file, covered by "Windows: a --stop while the session is idle ends it within a few seconds"' };
 
-test("SIGINT stops the running session, writes its record, releases the lock and exits 130", WINDOWS_STOP_INSTEAD, async () => {
+test("SIGINT stops the running session, writes its record, releases the lock and exits 130", { ...WINDOWS_STOP_INSTEAD, ...slowTier() }, async () => {
   const root = makeCycle();
   const h = harness([{ ledger: [line(1, "dispatched")], hangMs: 60000 }]);
   const d = startDriver(root, h);
@@ -1065,7 +1065,7 @@ test("tracked changes no remaining task writes — outside the plan, or only in 
   assert.ok(log.indexOf("left alone") < log.indexOf("session 1 starts"), "the left-alone list was not logged before the first session");
 });
 
-test("classifyTrackedChanges allows in-flight Files, refuses a remaining task's file naming the lowest such task, and leaves every other path alone", () => {
+test("classifyTrackedChanges allows in-flight Files, refuses a remaining task's file naming the lowest such task, and leaves every other path alone", slowTier(), () => {
   const plan = [
     "### Task 1: one", "", "**Files:**", "- Modify: src/a.txt", "",
     "### Task 2: two", "", "**Files:**", "- Modify: src/b.txt", "- Modify: shared.txt", "",
@@ -1133,7 +1133,7 @@ test("--check-sandbox answers {sandboxed} alone, in a Claude Code session too, a
     assert.equal(run(args).status, 2, `expected a usage error for ${JSON.stringify(args)}`);
 });
 
-test("inFlightFiles names the first wave with an uncommitted task and only its uncommitted tasks' files", () => {
+test("inFlightFiles names the first wave with an uncommitted task and only its uncommitted tasks' files", slowTier(), () => {
   const entry = (task, event) => ({ task: String(task), event });
   assert.deepEqual(inFlightFiles(PLAN, []), { wave: 1, files: new Set(["src/a.txt"]) });
   assert.deepEqual(inFlightFiles(PLAN, [entry(1, "dispatched")]), { wave: 1, files: new Set(["src/a.txt"]) });
@@ -1201,7 +1201,7 @@ test("a budget end records why: max-usd over the dollar cap, wait-cap past --max
   assert.equal(classifyDrive({ statePath: statePathOf(capped) }).next, "restart");
 });
 
-test("SIGINT with no stop request records interrupted, which the next continue restarts", WINDOWS_STOP_INSTEAD, async () => {
+test("SIGINT with no stop request records interrupted, which the next continue restarts", { ...WINDOWS_STOP_INSTEAD, ...slowTier() }, async () => {
   await withHungDriver(async ({ root, d }) => {
     d.child.kill("SIGINT");
     const r = await d.result();
@@ -1366,7 +1366,7 @@ test("--stop keeps the stop request and says so when the driver cannot be signal
 // pid. The watcher may trust it; a signal must not, since it would land on that other process. A
 // PATH with no ps in it stands in for such a sandbox.
 test("--stop sends no signal when ps cannot confirm the pid is still the driver: the stop request stays and it says so",
-  { skip: process.platform === "win32" && 'POSIX only: a Windows stop signals nothing, covered by "stopDriver on Windows writes the stop request and signals nothing"' }, (t) => {
+  { skip: process.platform === "win32" && 'POSIX only: a Windows stop signals nothing, covered by "stopDriver on Windows writes the stop request and signals nothing"', ...slowTier() }, (t) => {
   const root = makeCycle();
   writeLock(root, { pid: process.pid, startTime: processStartTime(process.pid) });
   const said = [];
@@ -1614,7 +1614,7 @@ test("--mark-handled clears the band of a run that ended complete and keeps the 
 
 // The band says "run /devcycle:continue" for an ended run until continue handles it; the two ends that
 // hand off to a later stage are handled by the handoff itself, so the doc must run the command there.
-test("references/drive.md, read as the When the run ends section alone, carries the full command that marks a completed run's end handled", () => {
+test("references/drive.md, read as the When the run ends section alone, carries the full command that marks a completed run's end handled", slowTier(), () => {
   const ends = readSection("references/drive.md", "when-the-run-ends");
   const bullets = ends.split(/^- /m);
   const branchReview = bullets.find((b) => b.startsWith("`branch-review`"));
@@ -1628,7 +1628,7 @@ test("references/drive.md, read as the When the run ends section alone, carries 
   assert.match(resumeStage, /--mark-handled|same command/, "the `resume-stage` bullet never marks the end handled, so the band keeps saying the run is waiting for continue");
 });
 
-test("references/drive.md marks the previous result handled when a refused sandbox approval ends in Walk the waves manually", () => {
+test("references/drive.md marks the previous result handled when a refused sandbox approval ends in Walk the waves manually", slowTier(), () => {
   const refused = readSection("references/drive.md", "the-start-path")
     .split(/^ {3}- /m)
     .find((b) => b.startsWith("The approval is refused"));
@@ -1930,7 +1930,7 @@ test("the coordinator's effort is read from the settings for the coordinator's m
   assert.match(startsLine(root), /model claude-sonnet-5-5 \(ceiling claude-opus-5-5\), effort xhigh/);
 });
 
-test("pickCoordinator falls back to the ceiling when the fast tier is refused, and reports a refused ceiling", () => {
+test("pickCoordinator falls back to the ceiling when the fast tier is refused, and reports a refused ceiling", slowTier(), () => {
   assert.deepEqual(pickCoordinator({ ceiling: "claude-opus-5-5", refuse: () => null }), { model: "claude-sonnet-5-5", refusal: null });
   assert.deepEqual(pickCoordinator({ ceiling: "claude-opus-5-5", refuse: (m) => (m === "claude-sonnet-5-5" ? "no window" : null) }),
     { model: "claude-opus-5-5", refusal: null });
@@ -1940,7 +1940,7 @@ test("pickCoordinator falls back to the ceiling when the fast tier is refused, a
   assert.deepEqual(pickCoordinator({ ceiling: "claude-fable-5-2", refuse: () => null }), { model: "claude-sonnet-5-5", refusal: null });
 });
 
-test("a driven session's env holds none of the subagent model or effort overrides, whatever the driver's env held", () => {
+test("a driven session's env holds none of the subagent model or effort overrides, whatever the driver's env held", slowTier(), () => {
   assert.deepEqual([...SCRUBBED_ENV], ["CLAUDE_CODE_SUBAGENT_MODEL", "CLAUDE_CODE_SUBAGENT_MODEL_FORCE", "CLAUDE_CODE_SUBAGENT_EFFORT"]);
   const saved = Object.fromEntries(SCRUBBED_ENV.map((k) => [k, process.env[k]]));
   for (const k of SCRUBBED_ENV) process.env[k] = "claude-haiku-5-5";

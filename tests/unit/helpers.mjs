@@ -29,6 +29,12 @@ export function spacedPluginCopy() {
   return root;
 }
 
+// `DEVCYCLE_TEST_TIER=pr` skips the slow tier; CONTRIBUTING.md § Before opening a PR owns the tiers.
+export const slowTier = () =>
+  process.env.DEVCYCLE_TEST_TIER === "pr"
+    ? { skip: "slow tier: runs on Windows only in the weekly and release runs (DEVCYCLE_TEST_TIER=pr)" }
+    : {};
+
 export function sh(cmd, args, opts = {}) {
   return execFileSync(cmd, args, { encoding: "utf8", ...opts });
 }

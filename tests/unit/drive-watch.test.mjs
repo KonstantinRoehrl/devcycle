@@ -12,7 +12,7 @@ import { processStartTime } from "../../scripts/file-lock.mjs";
 import { createRelay, follow, LOG_TAIL_LINES, progressLine, reportedLine, statusReport, waitForEnd, WATCH_LEVELS } from "../../scripts/drive-watch.mjs";
 import { gitToplevel, repoSlug } from "../../scripts/run-record.mjs";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
-import { makeRepo, writeInto } from "./helpers.mjs";
+import { makeRepo, slowTier, writeInto } from "./helpers.mjs";
 
 const WATCH = fileURLToPath(new URL("../../scripts/drive-watch.mjs", import.meta.url));
 const DRIVER = fileURLToPath(new URL("../../scripts/drive-execution.mjs", import.meta.url));
@@ -50,7 +50,7 @@ async function waitFor(predicate, ms = 5000) {
   }
 }
 
-test("reportedLine reports session starts, task outcomes, wave ends, waits, stops and driver errors, and nothing else", () => {
+test("reportedLine reports session starts, task outcomes, wave ends, waits, stops and driver errors, and nothing else", slowTier(), () => {
   const reported = [
     "session 1 starts — wave 1, model claude-sonnet-5-5",
     "session 1 · 12 tool calls · task=1 event=committed outcome=ok",
@@ -79,7 +79,7 @@ test("reportedLine reports session starts, task outcomes, wave ends, waits, stop
   assert.equal(reportedLine(""), null);
 });
 
-test("reportedLine relays by level: end only the driver's errors, wave the run's milestones, all each task's outcomes too", () => {
+test("reportedLine relays by level: end only the driver's errors, wave the run's milestones, all each task's outcomes too", slowTier(), () => {
   const error = "drive-execution: the plan docs/plan.md cannot be read";
   const milestones = [
     "session 2 starts — wave 1, model claude-sonnet-5-5, effort high",
@@ -101,7 +101,7 @@ test("reportedLine relays by level: end only the driver's errors, wave the run's
   for (const message of [...milestones, ...outcomes]) assert.equal(reportedLine(STAMP + message, "all"), message);
 });
 
-test("createRelay at all folds a task's accepted verdict into its commit line, counting the review rounds it saw", () => {
+test("createRelay at all folds a task's accepted verdict into its commit line, counting the review rounds it saw", slowTier(), () => {
   const relay = createRelay("all");
   const lines = [
     "session 1 · 4 tool calls · task=1 event=review-round outcome=round 1",
@@ -140,7 +140,7 @@ test("createRelay at all folds a task's accepted verdict into its commit line, c
   assert.throws(() => createRelay("loud"), /unknown watch level "loud": expected one of end, wave, all/);
 });
 
-test("createRelay counts review rounds from a keyed line's round=, whatever its outcome says", () => {
+test("createRelay counts review rounds from a keyed line's round=, whatever its outcome says", slowTier(), () => {
   const relay = createRelay("all");
   const lines = [
     "session 1 · 4 tool calls · task=1 event=review-round round=1 outcome=model fast (auto: lines=40, files=2)",
@@ -164,7 +164,7 @@ test("createRelay counts review rounds from a keyed line's round=, whatever its 
   assert.equal(reportedLine(STAMP + bounce), bounce);
 });
 
-test("createRelay prints one findings rejection per task's review round, every red green gate and every findings file with no verdict", () => {
+test("createRelay prints one findings rejection per task's review round, every red green gate and every findings file with no verdict", slowTier(), () => {
   const relay = createRelay("all");
   const verdict = (task, round, outcome) => `session 1 · 6 tool calls · task=${task} event=review-verdict round=${round} outcome=${outcome}`;
   const cases = [
@@ -182,7 +182,7 @@ test("createRelay prints one findings rejection per task's review round, every r
   assert.deepEqual(cases.map(([message]) => relay.push(STAMP + message)), cases.map(([message, printed]) => (printed ? message : null)));
 });
 
-test("createRelay prints a wait: line only when it differs from the last one it printed", () => {
+test("createRelay prints a wait: line only when it differs from the last one it printed", slowTier(), () => {
   const usage = "wait: usage limit until its reset — resuming at 2026-10-13T05:01:00.000Z";
   const transient = "wait: transient failure (api-error), attempt 2 — resuming at 2026-10-13T05:03:00.000Z";
   const start = "session 3 starts — wave 2, model m";
@@ -460,7 +460,7 @@ test("waitForEnd with no session id registers nothing", async () => {
 });
 
 for (const [name, script] of [["drive-watch.mjs", WATCH], ["drive-execution.mjs", DRIVER]])
-  test(`${name} --wait removes its registration on SIGTERM and exits 143`, { skip: process.platform === "win32" && "POSIX only: a SIGTERM handler runs; on Windows child.kill() ends a process without running its signal handlers" }, async () => {
+  test(`${name} --wait removes its registration on SIGTERM and exits 143`, { skip: process.platform === "win32" && "POSIX only: a SIGTERM handler runs; on Windows child.kill() ends a process without running its signal handlers", ...slowTier() }, async () => {
     const c = makeCycle();
     liveLock(c.root);
     const child = spawn(process.execPath, [script, "--wait", "--state", c.statePath], { env: { ...POLL_ENV, CLAUDE_CODE_SESSION_ID: "watch-1" } });
@@ -482,7 +482,7 @@ test("statusReport and --wait name the run's capped tasks beside the verdict", a
   assert.deepEqual((await waitForEnd({ statePath: c.statePath, pollMs: 20, env: {} })).capped, ["2"]);
 });
 
-test("an advisor consultation line is relayed at all, and at no lower level", () => {
+test("an advisor consultation line is relayed at all, and at no lower level", slowTier(), () => {
   const raw = `${STAMP}session 2 · advisor opus consulted (1) · reviewed · task=3`;
   assert.equal(reportedLine(raw, "all"), "session 2 · advisor opus consulted (1) · reviewed · task=3");
   assert.equal(reportedLine(raw, "wave"), null);
@@ -540,7 +540,7 @@ async function firstReturn(c, opts, ms = 2000) {
   }
 }
 
-test("progressLine names the wave and the committed count, drops the wave once every task is committed, and says running without a plan", () => {
+test("progressLine names the wave and the committed count, drops the wave once every task is committed, and says running without a plan", slowTier(), () => {
   assert.equal(progressLine({ currentWave: 2, committed: 3, total: 7 }), "wave 2, 3/7 tasks committed");
   assert.equal(progressLine({ currentWave: null, committed: 7, total: 7 }), "7/7 tasks committed");
   assert.equal(progressLine({ currentWave: null, committed: 0, total: 0 }), "running");
