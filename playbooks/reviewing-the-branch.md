@@ -21,7 +21,6 @@ Read every knob and the profile from the `knobs:` line per
 here. What this stage consumes:
 
 - `reviewDepth` — picks the engine, by the rule `playbooks/reviewing-code.md` § 3 owns.
-- `crossModelReview` — `true` | `false`.
 - `branchReviewModel` — routed per `${CLAUDE_PLUGIN_ROOT}/references/model-routing.md`. What it
   resolves to — an explicit model id, binding, or the session tier — is what every rule below
   means by "the branch-review model".
@@ -147,7 +146,7 @@ unconditional — it holds at every profile, and the cap's own value never softe
 
 ```markdown
 ## Branch review report
-- Engine: <single | single + user-run code-review | panel | panel [+ cross-model lens] | panel→single (panel unavailable: <reason>)>
+- Engine: <single | single + user-run code-review | panel | panel→single (panel unavailable: <reason>)>
 - Depth: <the depth line `playbooks/reviewing-code.md` § 4 names>
 - Signals: <the select call's note, or none>
 - Branch: <base>..<branch>
@@ -159,7 +158,7 @@ unconditional — it holds at every profile, and the cap's own value never softe
 - Verdict: <one of `${CLAUDE_PLUGIN_ROOT}/references/loops.md`'s three values — never an ad-hoc `pass`>
 ```
 
-The engine line records what actually ran, and its value is one of the five above — no
+The engine line records what actually ran, and its value is one of the four above — no
 variants. The depth line says how that engine was picked, worded per
 `playbooks/reviewing-code.md` § 4. `[severity]` is one of the four values `references/findings.md` defines; the
 carry-overs line holds exactly the non-blocking ones. Findings in plain everyday language,

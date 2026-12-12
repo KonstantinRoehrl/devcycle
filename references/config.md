@@ -37,7 +37,7 @@ loads, never in a file a stage opens with Read (`docs/platform-notes.md` § (a))
 stages through one channel:
 
 - **Commands resolve.** Every entry command except `/devcycle:doctor`, which consumes no knob,
-  runs `node "${CLAUDE_PLUGIN_ROOT}/scripts/resolve-knobs.mjs"` with all twenty rendered
+  runs `node "${CLAUDE_PLUGIN_ROOT}/scripts/resolve-knobs.mjs"` with all nineteen rendered
   placeholders as its first configuration step. That invocation is the only place a
   `${user_config.<key>}` may appear; `scripts/validate.mjs` fails one anywhere else. It prints
   `knobs: <key>=<value> …` in roster order and `explicit: <keys>`, listing a key when its accepted
@@ -85,7 +85,6 @@ carry the same keys; without it the copies drift one release at a time.
 | `gitPolicy` | `playbooks/finishing-the-cycle.md` | `local-commits-only` |
 | `docTrackingPolicy` | § Doc tracking, below | `standard` |
 | `reviewDepth` | `playbooks/reviewing-the-branch.md` | `auto` — risk-based, asks before a panel, per `playbooks/reviewing-code.md` § 3 |
-| `crossModelReview` | `playbooks/reviewing-the-branch.md` | `false` |
 | `onDeviceGate` | `playbooks/verifying-on-device.md` | `auto` — agent first, per `playbooks/verifying-on-device.md` § The gate, where an in-session delegation overrides it for the cycle |
 | `implementerModel` | `playbooks/executing-waves.md` | `auto` — `references/model-routing.md` derives it per task |
 | `taskReviewerModel` | `playbooks/executing-waves.md` | `auto` — `references/model-routing.md` derives it per task |
@@ -129,7 +128,7 @@ Which column applies, and when a knob overrides it, is the resolution order abov
 this table supplies the values, not the rule for choosing them.
 
 Per lens, `single` runs one reviewer, plus one refutation reader in all; `panel` one job per diff
-chunk, plus the cross-model lens and per-finding refutation (`playbooks/reviewing-code.md` § 3).
+chunk, plus per-finding refutation (`playbooks/reviewing-code.md` § 3).
 
 The learn depth column controls how deep a run mines, staged densest signal
 first: **journal → memory → archives/findings/ledgers → user-correction turns → raw transcript text**.

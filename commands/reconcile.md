@@ -18,7 +18,6 @@ node "${CLAUDE_PLUGIN_ROOT}/scripts/resolve-knobs.mjs" \
   --gitPolicy '${user_config.gitPolicy}' \
   --docTrackingPolicy '${user_config.docTrackingPolicy}' \
   --reviewDepth '${user_config.reviewDepth}' \
-  --crossModelReview '${user_config.crossModelReview}' \
   --onDeviceGate '${user_config.onDeviceGate}' \
   --implementerModel '${user_config.implementerModel}' \
   --taskReviewerModel '${user_config.taskReviewerModel}' \

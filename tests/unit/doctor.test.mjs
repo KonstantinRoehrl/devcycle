@@ -1250,6 +1250,19 @@ test("configDrift flags a stale superseded key with its exact line and replaceme
   }
 });
 
+test("the shipped changelog marks crossModelReview removed, so drift flags a leftover mention", () => {
+  const dir = makeTempDir("doctor-drift-retired-");
+  const targetPath = join(dir, "settings.json");
+  writeFileSync(targetPath, '{\n  "crossModelReview": true\n}\n', "utf8");
+  try {
+    const { findings } = configDrift(targetPath);
+    assert.deepEqual(findings.map((f) => [f.line, f.key]), [[2, "crossModelReview"]]);
+    assert.match(findings[0].supersededBy, /#594/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("configDrift returns no findings for a target file with no stale references", () => {
   const dir = makeTempDir("doctor-drift-clean-");
   const changelogPath = join(dir, "config-changelog.md");

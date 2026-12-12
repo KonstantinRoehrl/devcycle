@@ -18,7 +18,7 @@ every stage:
   that asks before a costlier panel when a risk signal matches.
 - **`lean`** — fewer review rounds, shorter evidence tails.
 - **`thorough`** — upstream overlays, review panel, deepest audits.
-- **customize individual knobs** — take the five-knob path below instead.
+- **customize individual knobs** — take the four-knob path below instead.
 
 On a profile answer, write **only** the profile —
 `claude plugin install devcycle@devcycle --config profile=<value>` — and nothing else:
@@ -27,14 +27,14 @@ knob beats the profile verbatim for as long as it stays configured (`references/
 § Knob resolution), so the profile could never move it again. Report each install command's
 exit status — `/devcycle:cycle` re-resolves with only the values whose install exited 0.
 
-### The five-knob customize path
+### The four-knob customize path
 
-Ask the five knobs in one AskUserQuestion batch — one line of meaning each, the default
+Ask the four knobs in one AskUserQuestion batch — one line of meaning each, the default
 marked "(recommended)" — then write ONLY the knobs whose answer differs from the offered
 default, one `--config` per changed knob. A knob the user simply accepted at its
 "(recommended)" value is left unwritten — same rationale as the walkthrough above: writing
 it would make that knob explicitly configured forever. If every
-answer matches its default, nothing is written. The five:
+answer matches its default, nothing is written. The four:
 
 - `gitPolicy` — what the finish stage may do with the branch (`local-commits-only`
   recommended · `push-allowed` · `open-pr`).
@@ -43,8 +43,6 @@ answer matches its default, nothing is written. The five:
   Outside the profile matrix, like `gitPolicy`.
 - `reviewDepth` — branch review engine (`auto` recommended — risk-based: it offers the panel only when the branch touches a sensitive area, and asks first ·
   `profile` · `single` · `panel`).
-- `crossModelReview` — add a cross-model lens to the review panel (`false` recommended ·
-  `true`).
 - `onDeviceGate` — who judges the on-device checklist (`auto` recommended — the agent
   checks first, you judge the rest · `human-required` · `auto-ok`).
 

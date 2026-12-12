@@ -1,6 +1,6 @@
 // Shared helpers for the deterministic workflow-script tests.
-// Everything here is keyless: the `claude`/`codex` CLIs are stubbed with fake
-// executables placed first on PATH — no model call ever happens.
+// Everything here is keyless: the `claude` CLI is stubbed with a fake
+// executable placed first on PATH — no model call ever happens.
 import { mkdirSync, writeFileSync, readFileSync, chmodSync, cpSync, existsSync, realpathSync } from "node:fs";
 import { join, dirname, delimiter, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -11,7 +11,7 @@ import { closure } from "../../scripts/context-closure.mjs";
 import platformLayer from "../../workflows/lib/platform.js";
 
 const { FAKE_BIN_MARKER } = platformLayer;
-// Turns on the layer's refusal to start a real claude, gh or codex in this process and, through the
+// Turns on the layer's refusal to start a real claude or gh in this process and, through the
 // inherited environment, in every script it launches — also when the file is not run by `node --test`.
 process.env.DEVCYCLE_TEST_HARNESS = "1";
 const GIT_IDENT = ["-c", "user.name=devcycle-test", "-c", "user.email=test@devcycle.invalid"];
@@ -93,7 +93,7 @@ export function makeFakeBin(name, body) {
   const p = join(dir, name);
   writeFileSync(p, `#!/usr/bin/env node\n${body}`);
   chmodSync(p, 0o755);
-  // spawnSpec refuses a real claude, gh or codex under the test runner; this marks the dir as a fake.
+  // spawnSpec refuses a real claude or gh under the test runner; this marks the dir as a fake.
   writeFileSync(join(dir, FAKE_BIN_MARKER), "");
   // Node cannot spawn a shebang script on Windows: a .cmd beside it runs the same file with this node,
   // the shape npm gives a global CLI.
