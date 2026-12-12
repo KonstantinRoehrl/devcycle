@@ -149,6 +149,18 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: ".nvmrc"
+      - name: Put the temp directories on a Dev Drive
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $vhd = Join-Path $env:RUNNER_TEMP 'devdrive.vhdx'
+          New-VHD -Path $vhd -SizeBytes 8GB -Dynamic | Out-Null
+          $disk = Mount-VHD -Path $vhd -Passthru | Initialize-Disk -PartitionStyle GPT -PassThru
+          $part = $disk | New-Partition -AssignDriveLetter -UseMaximumSize
+          $part | Format-Volume -DevDrive -Confirm:$false -Force | Out-Null
+          $tmp = "$($part.DriveLetter):\tmp"
+          New-Item -ItemType Directory -Path $tmp | Out-Null
+          "TMPDIR=$tmp", "TEMP=$tmp", "TMP=$tmp" >> $env:GITHUB_ENV
       - name: Unit tests on Windows (node --test, stubbed CLIs — no model call, no API key)
         shell: bash
         env:
