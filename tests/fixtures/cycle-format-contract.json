@@ -1,6 +1,6 @@
 {
   "format": 2,
-  "retiredKnobs": [],
+  "retiredKnobs": ["crossModelReview"],
   "stages": [
     "scoping",
     "audit",

@@ -199,6 +199,10 @@ marker with the version the change lands in, since only the release computes tha
   key: planningBudgetUSD
   default: 0
   note: "a dollar ceiling on the planning stage's projected cost; above it planning asks proceed, switch strategy or reduce scope; 0 sets no budget"
+- version: "unreleased"
+  change: removed
+  key: crossModelReview
+  note: "the cross-model review lens and Codex support were removed (#594); a stored value is ignored and can be deleted from settings.json"
 ```
 
 ## Root cause — `devcycle:continue` cost regression at 0.12.0 (#82)

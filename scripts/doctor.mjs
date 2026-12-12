@@ -915,8 +915,7 @@ export function emitComplianceCandidates(turns, record) {
 // with no stale references apart from a changelog that yielded no stale keys to look for.
 // Every input failure throws — a changelog it could not read or parse is a broken run, and
 // reporting that as an empty findings list is the same as reporting the target clean.
-// No shipped record carries a removable kind (deprecated/renamed/removed) yet — every record is
-// `added` — so drift cannot fire until one is written; the drift mode's "nothing to check" line says so.
+// A deprecated, renamed or removed record is what drift looks for; when the changelog carries none, the drift mode's "nothing to check" line says so.
 export function configDrift(targetPath, changelogPath = CHANGELOG_PATH) {
   const changelogText = read(changelogPath, "config changelog");
   const yamlMatch = changelogText.match(/```yaml\n([\s\S]*?)```/);

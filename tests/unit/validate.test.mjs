@@ -303,7 +303,6 @@ test("manifest check: fixed-set options matching the resolver pass, and knobs ou
   const dir = makePluginFixture();
   withUserConfig(dir, {
     ...fixedSetKnobs(),
-    crossModelReview: { type: "boolean", title: "b", default: false, description: "d" },
     implementerModel: stringKnob({ default: "auto" }),
     learnSessionCap: { type: "number", title: "n", default: 100, description: "d" },
   });
