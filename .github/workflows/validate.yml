@@ -39,6 +39,43 @@ concurrency:
   group: validate-${{ github.ref }}
   cancel-in-progress: true
 jobs:
+  # Decides whether this run needs the Windows tests and at which tier (scripts/ci-changes.mjs): a
+  # docs-only change skips them, and so does a tree an earlier run already passed them on.
+  changes:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      # The tree lookup reads earlier runs and their jobs. A workflow calling this one has to grant it.
+      actions: read
+    outputs:
+      tier: ${{ steps.decide.outputs.tier }}
+      windows: ${{ steps.decide.outputs.windows }}
+      reuse-key: ${{ steps.decide.outputs.reuse-key }}
+      reused-run: ${{ steps.decide.outputs.reused-run }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref || github.ref }}
+          # Full history: the diff base and the executed workflow's commit must both be present.
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: ".nvmrc"
+      - name: Decide whether the Windows tests run, and at which tier
+        id: decide
+        env:
+          EVENT: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          BASE_REF: ${{ github.base_ref }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          BEFORE_SHA: ${{ github.event.before }}
+          WORKFLOW_SHA: ${{ job.workflow_sha || github.workflow_sha }}
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: node scripts/ci-changes.mjs
   validate:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -92,6 +129,8 @@ jobs:
     # The whole unit suite, on Windows with Git for Windows, which devcycle needs there. Every OS
     # difference lives in workflows/lib/platform.js. A test skipped on win32 names the POSIX-only
     # behaviour it exercises, or the follow-up issue its failure belongs to.
+    needs: changes
+    if: needs.changes.outputs.windows == 'run'
     runs-on: windows-2025
     # Process spawns are several times slower on Windows than on the Linux job's 10 minutes.
     timeout-minutes: 30
@@ -256,7 +295,7 @@ jobs:
   ci-passed:
     name: CI passed
     if: always()
-    needs: [validate, windows, versions, plugin-load, pr-title, pr-issue-reference, commit-convention]
+    needs: [changes, validate, windows, versions, plugin-load, pr-title, pr-issue-reference, commit-convention]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -271,6 +310,5 @@ jobs:
       - name: Require every needed job to have succeeded or been allowed to skip
         env:
           NEEDS_JSON: ${{ toJSON(needs) }}
-          # Windows never skips yet: no job decides that it may.
-          WINDOWS_REQUIRED: "true"
+          WINDOWS_REQUIRED: ${{ needs.changes.outputs.windows == 'run' }}
         run: node scripts/ci-gate.mjs
