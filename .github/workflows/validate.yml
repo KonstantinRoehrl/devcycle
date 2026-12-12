@@ -101,7 +101,7 @@ jobs:
       - name: Check that temp directories are created through the self-cleaning helper
         run: node scripts/temp-dir-check.mjs
       - name: Check cross-references between docs and code
-        run: node scripts/xref-check.mjs
+        run: node scripts/xref-check.mjs --strict
       - name: Unit tests (node --test, stubbed CLIs — no model call, no API key)
         run: node --test tests/unit/*.test.mjs
       - name: Report each entry point's context closure change against the PR base
