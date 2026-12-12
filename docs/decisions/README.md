@@ -5729,3 +5729,5 @@ costs length.
 vocabulary; evaluating the plugin required reading DESIGN.md and skill sources.
 **Supersedes:** The earlier brevity-first README style (rewritten in v0.3.0, "docs:
 rewrite README for comprehension").
+
+<!-- probe #576: dispatched checks on a PR head; this PR is closed unmerged -->
