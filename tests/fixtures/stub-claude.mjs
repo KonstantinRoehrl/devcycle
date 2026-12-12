@@ -1,5 +1,5 @@
-// A stand-in for the `claude` CLI that tests/unit/drive-execution.test.mjs and
-// tests/unit/drive-resilience.test.mjs hand the driver through `--claude`; it never calls a model.
+// A stand-in for the `claude` CLI that tests/unit/drive-execution.test.mjs,
+// drive-execution-sessions.test.mjs and drive-resilience.test.mjs hand the driver through `--claude`; it never calls a model.
 // Each invocation plays the next step of the JSON array named by STUB_CLAUDE_SCENARIO — editing the
 // state file, the ledger and drive-stop.json the way a driven session would, and printing
 // stream-json events — and first appends what it was given (its argv, whether DEVCYCLE_NESTED_RUN

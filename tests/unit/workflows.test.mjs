@@ -182,5 +182,5 @@ test("validate: a weekly run validates dev at the full tier, and its concurrency
 });
 
 test("validate: the cross-reference check runs in the validate job", () => {
-  assert.match(parseJobs(read(VALIDATE)).validate.join("\n"), /^ {8}run: node scripts\/xref-check\.mjs$/m);
+  assert.match(parseJobs(read(VALIDATE)).validate.join("\n"), /^ {8}run: node scripts\/xref-check\.mjs --strict$/m);
 });

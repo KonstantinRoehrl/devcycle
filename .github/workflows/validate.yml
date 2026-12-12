@@ -101,7 +101,7 @@ jobs:
       - name: Check that temp directories are created through the self-cleaning helper
         run: node scripts/temp-dir-check.mjs
       - name: Check cross-references between docs and code
-        run: node scripts/xref-check.mjs
+        run: node scripts/xref-check.mjs --strict
       - name: Unit tests (node --test, stubbed CLIs — no model call, no API key)
         run: node --test tests/unit/*.test.mjs
       - name: Report each entry point's context closure change against the PR base
@@ -123,7 +123,7 @@ jobs:
           tar -xzf "$asset" gitleaks
           ./gitleaks git --no-banner --redact --exit-code 1 .
   windows:
-    name: Windows unit tests (${{ needs.changes.outputs.tier }}, ${{ matrix.shard }}/3, tree ${{ needs.changes.outputs.reuse-key }})
+    name: Windows unit tests (${{ needs.changes.outputs.tier }}, ${{ matrix.shard }}/4, tree ${{ needs.changes.outputs.reuse-key }})
     # The unit suite, on Windows with Git for Windows, which devcycle needs there, split by test
     # file into shards. Tier `full` runs every test and tier `pr` skips the slow tier
     # (tests/unit/helpers.mjs). The job name is the record the tree lookup reads to reuse a green
@@ -133,12 +133,12 @@ jobs:
     needs: changes
     if: needs.changes.outputs.windows == 'run'
     runs-on: windows-2025
-    # Process spawns are several times slower on Windows than on the Linux job's 10 minutes.
-    timeout-minutes: 30
+    # The slowest measured shard (442 s) plus half, rounded up to whole minutes.
+    timeout-minutes: 12
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3]
+        shard: [1, 2, 3, 4]
     env:
       DEVCYCLE_TEST_TIER: ${{ needs.changes.outputs.tier }}
     steps:
@@ -153,7 +153,7 @@ jobs:
         shell: bash
         env:
           SHARD: ${{ matrix.shard }}
-        run: node --test --test-shard="$SHARD/3" tests/unit/*.test.mjs
+        run: node --test --test-shard="$SHARD/4" tests/unit/*.test.mjs
   versions:
     name: Read the Claude Code versions CI tests against
     runs-on: ubuntu-24.04
