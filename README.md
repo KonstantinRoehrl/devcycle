@@ -296,3 +296,5 @@ plugin ships. Start there.
   [`references/evidence.md`](references/evidence.md).
 
 [superpowers]: https://github.com/obra/superpowers
+
+<!-- probe: a docs-only change -->
