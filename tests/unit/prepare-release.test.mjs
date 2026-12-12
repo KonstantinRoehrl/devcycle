@@ -88,7 +88,7 @@ test("validate.yml: the validate job's checkout step falls back from `inputs.ref
   assert.ok(checkoutStep, "no checkout step found in the validate job");
   assert.match(
     checkoutStep,
-    /ref:\s*\$\{\{\s*inputs\.ref\s*\|\|\s*github\.ref\s*\}\}/,
+    /ref:\s*\$\{\{\s*github\.event_name == 'schedule' && 'dev' \|\|\s*inputs\.ref\s*\|\|\s*github\.ref\s*\}\}/,
     "the validate job's checkout step does not fall back from `inputs.ref` to `github.ref`"
   );
 });

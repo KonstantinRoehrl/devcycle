@@ -147,3 +147,41 @@ test("validate: the always-on token cost report warns on the current version's l
     "stdout must stay unredirected, or the warning lands in the summary as text"
   );
 });
+
+test("validate: the Windows job runs as file shards whose names carry the tier and the checked-out tree", () => {
+  const windows = parseJobs(read(VALIDATE)).windows.join("\n");
+  assert.match(windows, /^ {4}name: Windows unit tests \(\$\{\{ needs\.changes\.outputs\.tier \}\}, \$\{\{ matrix\.shard \}\}\/(\d+), tree \$\{\{ needs\.changes\.outputs\.reuse-key \}\}\)$/m);
+  const total = Number(windows.match(/\}\}\/(\d+), tree/)[1]);
+  const shards = windows.match(/^ {8}shard: \[([\d, ]+)\]$/m)?.[1].split(",").map(Number);
+  assert.deepEqual(shards, Array.from({ length: total }, (_, i) => i + 1), "the matrix and the name disagree on the shard count");
+  assert.match(windows, /^ {6}fail-fast: false$/m, "one failing shard cancels the others and hides their results");
+  assert.match(windows, new RegExp(`node --test --test-shard="\\$SHARD/${total}" tests/unit/\\*\\.test\\.mjs`));
+  assert.match(windows, /SHARD: \$\{\{ matrix\.shard \}\}/);
+  assert.match(windows, /DEVCYCLE_TEST_TIER: \$\{\{ needs\.changes\.outputs\.tier \}\}/);
+});
+
+test("validate: each shard checks out the commit whose tree the changes job read", () => {
+  const jobs = parseJobs(read(VALIDATE));
+  const changes = jobs.changes.join("\n");
+  const step = changes.match(/^ {6}commit: \$\{\{ steps\.(\w+)\.outputs\.commit \}\}$/m)?.[1];
+  assert.ok(step, "the changes job does not output the commit it checked out, so a moved ref is tested under the old tree's name");
+  assert.match(changes, new RegExp(`id: ${step}\\n {8}run: echo "commit=\\$\\(git rev-parse HEAD\\)" >> "\\$GITHUB_OUTPUT"`));
+  assert.match(jobs.windows.join("\n"), /^ {10}ref: \$\{\{ needs\.changes\.outputs\.commit \|\| /m);
+});
+
+test("validate: a weekly run validates dev at the full tier, and its concurrency group is its own", () => {
+  const yaml = read(VALIDATE);
+  assert.match(yaml, /^ {2}schedule:\n {4}- cron: "[^"]+"$/m, "no weekly schedule");
+  assert.match(yaml, /^ {2}group: validate-\$\{\{ github\.event_name \}\}-\$\{\{ github\.ref \}\}$/m,
+    "a scheduled run and Release's in-line call would share validate-refs/heads/main and cancel each other");
+  const jobs = parseJobs(yaml);
+  for (const [id, body] of Object.entries(jobs)) {
+    for (const ref of body.join("\n").matchAll(/^ {10}ref: (.+)$/gm)) {
+      assert.match(ref[1], /github\.event_name == 'schedule' && 'dev'/, `${id} checks out main's tree on the weekly run`);
+    }
+  }
+});
+
+test("validate: the cross-reference check runs in the validate job", () => {
+  assert.match(parseJobs(read(VALIDATE)).validate.join("\n"), /^ {8}run: node scripts\/xref-check\.mjs$/m);
+});
