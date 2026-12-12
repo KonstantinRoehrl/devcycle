@@ -7,9 +7,8 @@
 // owning file; its "definition" heuristic is "a §M<n> in a heading line or a bold-led list
 // item", so an oddly-formatted real definition could be missed and over-flag a citation.
 //
-// ADVISORY, NOT A GATE. Findings print to stdout and the script exits 0; a non-zero exit is
-// reserved for abort() (corpus unreadable). Do NOT change this to exit 1 on findings to match
-// duplication-check.mjs — that script is a gate; this one is a fact-gatherer.
+// ADVISORY BY DEFAULT: findings print to stdout and the script exits 0; a non-zero exit is
+// reserved for abort() (corpus unreadable). `--strict`, which CI passes, also exits 1 on findings.
 import { readFileSync, readdirSync, statSync, existsSync } from "node:fs";
 import { join, resolve, dirname } from "node:path";
 import platform from "../workflows/lib/platform.js";
@@ -20,13 +19,15 @@ import { slug } from "./md-sections.mjs";
 const DIRS = [".claude/skills", "agents", "commands", "playbooks", "references", "skills"];
 const ROOT_FILES = [DESIGN_DOC, "CONTRIBUTING.md"];
 const args = process.argv.slice(2);
-const KNOWN_FLAGS = { "--dir": "value" };
+const KNOWN_FLAGS = { "--dir": "value", "--strict": "none" };
 const root = process.cwd();
 
 let explicitDir = null;
+let strict = false;
 try {
   const { flags } = parseFlags(args, KNOWN_FLAGS);
   explicitDir = requireValue(flags, "--dir") ?? null;
+  strict = "--strict" in flags;
 } catch (err) {
   console.error(`xref-check: ${err.message}`);
   process.exit(1);
@@ -135,4 +136,4 @@ if (total) {
     `xref-check: ok (${templateCount} template ref(s), ${linkCount} md link(s), ${labelCount} §-label cite(s) checked; 0 broken)`
   );
 }
-process.exit(0);
+process.exit(strict && total ? 1 : 0);

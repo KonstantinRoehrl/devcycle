@@ -3,7 +3,7 @@
 useDefault = true
 
 [[allowlists]]
-description = "Synthetic drive token in tests/unit/wave-setup.test.mjs — a fixture, not a credential"
+description = "Synthetic drive token in tests/unit/wave-setup-harness.mjs — a fixture, not a credential"
 regexes = ['''0f1e2d3c4b5a69788796a5b4c3d2e1f0''']
 
 [[allowlists]]
