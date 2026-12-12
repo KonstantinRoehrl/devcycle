@@ -1,6 +1,6 @@
 name: Release
 # Tags and publishes whatever version main already carries. The bump itself arrives through
-# the release PR (see `Prepare release`), so this workflow never writes to main — which is
+# the release PR (the prep PR puts it on `dev`), so this workflow never writes to main — which is
 # what lets a ruleset require every change there to come through a checked pull request.
 # Blast radius: this workflow tags the repository and publishes a release. It is the only
 # workflow with write access to tags and releases. A failure here can publish a version that
@@ -21,6 +21,11 @@ jobs:
   # run it is waiting for.
   validate:
     uses: ./.github/workflows/validate.yml
+    # A called workflow's jobs get no more than the caller grants, and the tree lookup in its
+    # `changes` job needs `actions: read`.
+    permissions:
+      contents: read
+      actions: read
   release:
     needs: validate
     runs-on: ubuntu-24.04

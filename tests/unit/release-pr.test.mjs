@@ -1,0 +1,62 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { read, parseJobs } from "./workflow-yaml.mjs";
+import { commitEntries, unreleasedCommits } from "../../scripts/release-closing-refs.mjs";
+
+const RELEASE_PR = ".github/workflows/release-pr.yml";
+
+/** Every `run:` script in a job, `run: |` block bodies included: the lines indented past the key. */
+const runScripts = (job) => job.replace(/^( *)- /gm, "$1  ").match(/^( *)run:.*(?:\n(?:\1 .*|))*/gm) ?? [];
+
+// The prep PR is squash-merged, so GitHub appends its number to the prepare subject.
+test("unreleasedCommits: a squash-merged prepare commit still bounds the release by its version", () => {
+  const log = [
+    "a1 chore(release): prepare v0.43.0 (#20)",
+    "b2 fix: newer (#19)",
+    "c3 chore(release): prepare v0.42.0 (#12)",
+    "d4 fix: already released (#11)",
+  ].join("\n");
+  assert.deepEqual(unreleasedCommits(commitEntries(log), "0.43.0").map((e) => e.sha), ["a1", "b2"]);
+});
+
+test("release-pr: runs on a push to dev and opens the PR only for a prepare commit", () => {
+  const yaml = read(RELEASE_PR);
+  assert.match(yaml, /^on:\n {2}push:\n {4}branches: \[dev\]$/m);
+  const job = parseJobs(yaml)["open-pr"]?.join("\n");
+  assert.ok(job, "no open-pr job");
+  // Quoted: the `: ` in the prepare subject ends an unquoted YAML value, and GitHub rejects the file.
+  assert.match(job, /^ {4}if: "startsWith\(github\.event\.head_commit\.message, 'chore\(release\): prepare v'\)"$/m);
+  assert.match(job, /^ {6}pull-requests: write$/m);
+  assert.match(yaml, /^permissions:\n {2}contents: read$/m);
+});
+
+test("release-pr: the closing-issue walk checks out dev's full history at the pushed commit", () => {
+  const job = parseJobs(read(RELEASE_PR))["open-pr"].join("\n");
+  assert.match(job, /^ {10}fetch-depth: 0$/m);
+  assert.match(job, /^ {10}persist-credentials: false$/m);
+  assert.match(job, /node scripts\/release-closing-refs\.mjs --version "\$V"/);
+});
+
+test("release-pr: setup-node matches validate.yml's pin and reads .nvmrc", () => {
+  const pin = (y) => y.match(/uses: actions\/setup-node@([0-9a-f]{40})/)?.[1];
+  assert.ok(pin(read(RELEASE_PR)));
+  assert.equal(pin(read(RELEASE_PR)), pin(read(".github/workflows/validate.yml")));
+  assert.match(read(RELEASE_PR), /node-version-file: "\.nvmrc"/);
+});
+
+test("release-pr: the title comes from the CHANGELOG subject, and the body carries the closing keywords", () => {
+  const job = parseJobs(read(RELEASE_PR))["open-pr"].join("\n");
+  assert.match(job, /node scripts\/bump-version\.mjs --subject-for "\$V"/);
+  assert.match(job, /\$CLOSES/);
+  const collectAt = job.indexOf("node scripts/release-closing-refs.mjs");
+  const createAt = job.indexOf("gh pr create");
+  assert.ok(collectAt !== -1 && collectAt < createAt, "the closing issues are not collected before the PR is opened");
+  assert.match(job, /gh pr create [^\n]*--body "\$BODY"/, "the PR is not created from the body that holds the closing keywords");
+  const scripts = runScripts(job);
+  assert.ok(scripts.some((script) => script.includes("gh pr create")), "the `run: |` block bodies were not read");
+  for (const script of scripts) assert.ok(!script.includes("${{"), `event text is interpolated into a shell command:\n${script}`);
+});
+
+test("release-pr: an already-open release PR has its body refreshed, not left stale", () => {
+  assert.match(parseJobs(read(RELEASE_PR))["open-pr"].join("\n"), /gh pr edit "\$OPEN" --body "\$BODY"/);
+});

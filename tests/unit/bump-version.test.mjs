@@ -12,6 +12,7 @@ import {
   changelogWithSection,
   changelogWithReleasedMarkers,
   releasingSubjects,
+  subjectForVersion,
 } from "../../scripts/bump-version.mjs";
 
 test("bumpLevel: a feat subject promotes to minor", () => {
@@ -26,8 +27,8 @@ test("bumpLevel: a `!` subject promotes to major even alongside a feat", () => {
   assert.equal(bumpLevel(["feat(a): x", "fix(b)!: y"]), "major");
 });
 
-// `Prepare release` passes ONE thing to this script: the PR title (.github/workflows/
-// prepare-release.yml:66-71). The two tests below drive that real path via a subprocess, which pins
+// The bump takes ONE thing from the release: its title, passed as `--subject`. The two tests below
+// drive that real path via a subprocess, which pins
 // its input contract — not the removal of bumpLevel's `bodies` parameter, which no subprocess test
 // can see, because main() has always called bumpLevel([subject]) with a single argument. The
 // direct-call test after them is the one that discriminates the removal.
@@ -51,8 +52,8 @@ test("release path: a `!` title is the major trigger, end to end", () => {
 });
 
 test("release path: a BREAKING CHANGE trailer is NOT a trigger — no body reaches versioning", () => {
-  // The release PR's body is authored by the workflow itself (gh pr create --body, prepare-release.yml
-  // :140-147), so no body text exists for the script to read. A title without `!` stays a patch even
+  // The release PR's body is authored by release-pr.yml (`gh pr create --body`), after the bump, so
+  // no body text exists for the script to read. A title without `!` stays a patch even
   // when the words appear in it. CONTRIBUTING.md documents `!` as the sole trigger for this reason.
   const dir = bumpFixture();
   const r = spawnSync(
@@ -318,4 +319,23 @@ test("a malformed --date is refused before plugin.json is rewritten", () => {
   assert.equal(r.status, 1);
   assert.equal(r.stderr, 'bump-version: release date "2026-1-1" is not a YYYY-MM-DD date\n');
   assert.deepEqual(snapshot(), before);
+});
+
+test("subjectForVersion reads the release title from the version's first CHANGELOG bullet", () => {
+  const log = "# Changelog\n\n## 0.42.0 — 2026-12-20\n\n- feat: one validation per tree\n\nProse.\n\n## 0.41.0 — 2026-12-11\n\n- feat: older\n";
+  assert.equal(subjectForVersion(log, "0.42.0"), "feat: one validation per tree");
+  assert.equal(subjectForVersion(log, "0.41.0"), "feat: older");
+  assert.equal(subjectForVersion(log, "0.40.0"), null);
+  assert.equal(subjectForVersion("# Changelog\n\n## 0.42.0 — 2026-12-20\n\nProse only.\n", "0.42.0"), null);
+});
+
+test("--subject-for prints the title alone, and fails naming a version that has none", () => {
+  const { dir } = releaseFixture();
+  writeFileSync(join(dir, "CHANGELOG.md"), "# Changelog\n\n## 0.14.0 — 2026-08-19\n\n- feat: the title\n- fix: more\n");
+  const ok = bump(dir, ["--subject-for", "0.14.0"]);
+  assert.equal(ok.status, 0, ok.stderr);
+  assert.equal(ok.stdout, "feat: the title\n");
+  const missing = bump(dir, ["--subject-for", "9.9.9"]);
+  assert.equal(missing.status, 1);
+  assert.equal(missing.stderr, "bump-version: CHANGELOG.md has no subject bullet for 9.9.9\n");
 });

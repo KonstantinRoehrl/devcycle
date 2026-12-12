@@ -3,9 +3,9 @@
 //
 // GitHub closes an issue only when a closing keyword reaches the default branch. Work lands on dev
 // first, so a `Closes #n` in a feature PR closes nothing, and the release PR (main <- dev) is the one
-// place the keyword can take effect. `Prepare release` therefore collects the keywords from the PRs
-// squashed into dev since the previous release and writes them into the release PR's body, so the
-// issues close when the fix actually ships rather than when it merges to dev.
+// place the keyword can take effect. `release-pr.yml`, which opens the release PR, therefore collects
+// the keywords from the PRs squashed into dev since the previous release and writes them into its
+// body, so the issues close when the fix actually ships rather than when it merges to dev.
 //
 // A PR is found through the pull request GitHub associates with each commit on dev, so a squash
 // subject that ends in an issue number (#509's did) still reaches the PR that closes it. A subject's
@@ -22,7 +22,8 @@ import platform from "../workflows/lib/platform.js";
 import { parseFlags } from "./cli-flags.mjs";
 import { isMain } from "./is-main.mjs";
 
-const PREPARE_SUBJECT = /^chore\(release\): prepare v(\S+)$/;
+// The optional `(#n)` is what GitHub appends when the prep PR is squash-merged.
+const PREPARE_SUBJECT = /^chore\(release\): prepare v(\S+)(?: \(#\d+\))?$/;
 const SQUASHED_PR = /\(#(\d+)\)\s*$/;
 // GitHub's own keyword list. The colon is optional; a cross-repo `owner/repo#n` is not matched,
 // because this repository's release can only close this repository's issues.

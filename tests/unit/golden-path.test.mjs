@@ -284,8 +284,8 @@ test("executing-waves runs the green gate before the commit step, not after it",
 });
 
 // The no-direct-push invariant: no workflow may push to the release branch. `main` is the
-// release branch — `.github/workflows/prepare-release.yml` states that nothing may push
-// straight to it, and the version bump travels in the dev → main PR instead.
+// release branch — `.github/workflows/bump-version.yml`'s header states that it never writes to
+// main, and the version bump travels in the dev → main PR instead.
 const RELEASE_BRANCH = "main";
 
 // Every `git push` in a shell snippet, reduced to the branches it would write. What matters is

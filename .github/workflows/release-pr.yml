@@ -1,0 +1,87 @@
+name: Release PR
+# Opens the dev -> main release PR once the prep PR, which carries the version bump and the CHANGELOG
+# entry, has merged. It runs here because that merge is a person's push to `dev`: the push's
+# `Validate` run gives the release PR its checks with no close-and-reopen.
+on:
+  push:
+    branches: [dev]
+permissions:
+  contents: read
+concurrency:
+  group: release-pr
+  cancel-in-progress: false
+jobs:
+  open-pr:
+    if: "startsWith(github.event.head_commit.message, 'chore(release): prepare v')"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The closing-issue walk reads dev's log from the pushed commit back to the last release.
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: ".nvmrc"
+
+      - name: Read the version dev carries
+        id: v
+        run: echo "version=$(node -p "require('./.claude-plugin/plugin.json').version")" >> "$GITHUB_OUTPUT"
+
+      - name: Collect the issues this release closes
+        id: closes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          V: ${{ steps.v.outputs.version }}
+        run: |
+          set -euo pipefail
+          # A closing keyword only closes an issue once it reaches main, and feature PRs land on dev,
+          # so the keywords are gathered from those PRs and written into this release PR's body.
+          {
+            echo "lines<<EOF"
+            node scripts/release-closing-refs.mjs --version "$V"
+            echo "EOF"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Open the release PR
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          V: ${{ steps.v.outputs.version }}
+          CLOSES: ${{ steps.closes.outputs.lines }}
+        run: |
+          set -euo pipefail
+          TITLE=$(node scripts/bump-version.mjs --subject-for "$V")
+          BODY="Release **v$V**, staged by the prep PR.
+
+          \`.claude-plugin/plugin.json\` and \`CHANGELOG.md\` are already bumped in this PR, so
+          merging it needs no push to \`main\`. On merge, \`Release\` tags \`devcycle--v$V\` and
+          publishes the GitHub release from the CHANGELOG section.
+
+          Squash-merge with this exact title — it becomes main's commit subject."
+          if [ -n "$CLOSES" ]; then
+            BODY="$BODY
+
+          Merging closes the issues that the PRs in this release marked with a closing keyword:
+
+          $CLOSES"
+          fi
+          OPEN=$(gh pr list --base main --head dev --state open --json number --jq '.[0].number // empty')
+          if [ -n "$OPEN" ]; then
+            # Only a push headed by a prepare commit starts this job, so PRs merged to dev afterwards
+            # are not added to this body until another prepare commit is pushed.
+            gh pr edit "$OPEN" --body "$BODY"
+            echo "Release PR #$OPEN already open; body refreshed."; exit 0
+          fi
+          if ! gh pr create --base main --head dev --title "$TITLE" --body "$BODY"; then
+            echo "::error::Could not create the release PR. Enable it in the repository settings:"
+            echo "::error::Settings -> Actions -> General -> Allow GitHub Actions to create and approve pull requests"
+            echo "::error::The version bump is already on dev; re-run this workflow after enabling it."
+            exit 1
+          fi

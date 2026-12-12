@@ -1,9 +1,9 @@
 // Structural, deterministic checks against the two release workflows that had no suite,
 // back-merge.yml and bump-version.yml, and against validate.yml's PR-only report steps (validate.yml's
-// `CI passed` gate is pinned in ci-gate.test.mjs). Same approach as prepare-release.test.mjs — raw
-// text plus regex, no YAML parser, no workflow execution. For the release workflows, what these pin
-// is the contract CONTRIBUTING.md § Releasing states: back-merge is green and silent on a clean merge, red only on a genuine
-// conflict, and opens a fallback PR only on a push event; Release refuses to re-tag.
+// `CI passed` gate is pinned in ci-gate.test.mjs). Raw text plus regex, no YAML parser, no workflow
+// execution (workflow-yaml.mjs). For the release workflows, what these pin is the contract: back-merge
+// goes through one PR that merges itself and is red only on a genuine conflict; Release refuses to
+// re-tag.
 import test from "node:test";
 import assert from "node:assert/strict";
 import { read, parseJobs } from "./workflow-yaml.mjs";
@@ -12,36 +12,15 @@ const BACK_MERGE = ".github/workflows/back-merge.yml";
 const RELEASE = ".github/workflows/bump-version.yml";
 const VALIDATE = ".github/workflows/validate.yml";
 
-test("back-merge: the fallback PR opens only on a push event", () => {
-  const yaml = read(BACK_MERGE);
-  const guard = yaml.match(/if \[ "\$EVENT" = "push" \]; then\n([\s\S]*?)\n\s*fi\n/);
-  assert.ok(guard, 'no `if [ "$EVENT" = "push" ]` guard found in back-merge.yml');
-  assert.match(
-    guard[1],
-    /gh pr create/,
-    "the `gh pr create` fallback is outside the push guard — a scheduled or dispatched run would open a PR"
-  );
-  assert.equal(
-    (yaml.match(/gh pr create/g) ?? []).length,
-    1,
-    "more than one `gh pr create` in back-merge.yml — only the guarded fallback may create a PR"
-  );
-});
-
 test("back-merge: a conflict aborts the half-done merge before escalating", () => {
-  const yaml = read(BACK_MERGE);
-  const abortAt = yaml.indexOf("git merge --abort");
-  const errorAt = yaml.indexOf("::error::");
+  // The conflict path is what follows the trial merge's `if` block; the success path aborts too.
+  const conflict = read(BACK_MERGE).split(/^( +)if git merge [^\n]*\n[\s\S]*?^\1fi$/m)[2];
+  assert.ok(conflict, "no `if git merge … fi` block — the conflict path cannot be located");
+  const abortAt = conflict.indexOf("git merge --abort");
+  const errorAt = conflict.indexOf("::error::");
   assert.ok(abortAt !== -1, "no `git merge --abort` — a conflicted merge would be left in the tree");
   assert.ok(errorAt !== -1, "no `::error::` escalation on the conflict path");
   assert.ok(abortAt < errorAt, "`git merge --abort` must run before the escalation, not after");
-});
-
-test("back-merge: the push retries with a rebase pull and gives up after three attempts", () => {
-  const yaml = read(BACK_MERGE);
-  assert.match(yaml, /until git push origin HEAD:dev; do/, "no retry loop around the push to dev");
-  assert.match(yaml, /if \[ "\$n" -ge 3 \]/, "the retry loop has no attempt cap");
-  assert.match(yaml, /git pull --rebase origin dev/, "the retry loop does not rebase before retrying");
 });
 
 test("back-merge: a clean run exits 0 without touching anything when dev already has main", () => {
@@ -60,14 +39,34 @@ test("back-merge: permissions are least-privilege — read at the top, elevated 
   const job = parseJobs(yaml)["back-merge"];
   assert.ok(job, "no `back-merge` job found");
   const body = job.join("\n");
-  assert.match(body, /^ {6}contents: write/m, "the job does not elevate to `contents: write` to push");
-  assert.match(body, /^ {6}pull-requests: write/m, "the job cannot open the fallback PR");
+  assert.match(body, /^ {6}contents: write/m, "the job does not elevate to `contents: write`, which enabling auto-merge needs");
+  assert.match(body, /^ {6}pull-requests: write/m, "the job cannot open the back-merge PR or enable auto-merge on it");
 });
 
 test("back-merge: concurrent runs queue rather than cancel each other", () => {
   const yaml = read(BACK_MERGE);
   assert.match(yaml, /^concurrency:\n {2}group: back-merge\n {2}cancel-in-progress: false$/m,
     "back-merge has no serialized concurrency group — a cancelled merge could leave dev behind");
+});
+
+test("back-merge: opens one main-into-dev PR and enables auto-merge with a merge commit, never pushing", () => {
+  const yaml = read(BACK_MERGE);
+  assert.doesNotMatch(yaml, /git push/, "back-merge still pushes to dev");
+  assert.equal((yaml.match(/gh pr create --base dev --head main/g) ?? []).length, 1);
+  assert.match(yaml, /OPEN=\$\(gh pr list --base dev --head main --state open/, "a second run would open a second PR");
+  assert.match(yaml, /gh pr merge "\$PR" --auto --merge/);
+});
+
+test("release: the in-line validate call grants the tree lookup actions: read", () => {
+  const job = parseJobs(read(RELEASE)).validate.join("\n");
+  assert.match(job, /^ {6}actions: read$/m);
+  assert.match(job, /^ {6}contents: read$/m);
+});
+
+test("validate: no workflow_call input remains once Prepare release is gone", () => {
+  const yaml = read(VALIDATE);
+  assert.match(yaml, /^ {2}workflow_call:$/m);
+  assert.doesNotMatch(yaml, /inputs\.ref/);
 });
 
 test("release: an existing tag means nothing to release, and exits 0 rather than failing", () => {

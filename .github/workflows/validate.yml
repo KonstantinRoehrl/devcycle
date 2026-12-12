@@ -5,7 +5,7 @@ on:
   push:
     # `dev` is listed so human and merge-API commits landing there get a check suite at push
     # time. It does NOT cover commits pushed with the implicit token — GitHub does not trigger
-    # workflows from it — so the release workflows call this one directly via workflow_call.
+    # workflows from it.
     #
     # `main` is deliberately ABSENT. Every push to `main` is a release-PR squash-merge, and
     # `Release` (bump-version.yml, on: push: branches: [main]) already validates that exact
@@ -22,21 +22,9 @@ on:
   # checkout below takes `dev`, and it runs at the full tier.
   schedule:
     - cron: "0 5 * * 1"
-  # Called in-line by the release workflows: the release commit is pushed with the implicit token,
-  # and GitHub does not trigger workflows from it, so the push-triggered suite below never fires
-  # for the one commit that most needs it. Calling this workflow directly runs the check before
-  # the push instead of hoping for one after.
+  # `Release` calls this workflow in-line, so the commit it is about to tag is validated by the run
+  # that tags it.
   workflow_call:
-    inputs:
-      ref:
-        # A calling job's own `github.sha`/`github.ref` is fixed at whatever commit the run
-        # started on — it does not follow a commit a prior job in the same run pushes later.
-        # Callers that create a new commit mid-run (prepare-release.yml) pass its sha here so
-        # the checkout below validates THAT commit; every other trigger leaves this empty and
-        # falls back to the normal default (the weekly run takes `dev` first).
-        description: 'Commit to validate — defaults to github.ref when omitted'
-        required: false
-        type: string
 permissions:
   contents: read
 concurrency:
@@ -61,7 +49,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.event_name == 'schedule' && 'dev' || inputs.ref || github.ref }}
+          ref: ${{ github.event_name == 'schedule' && 'dev' || github.ref }}
           # Full history: the diff base and the executed workflow's commit must both be present.
           fetch-depth: 0
           persist-credentials: false
@@ -92,10 +80,8 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # The weekly run takes `dev`. Otherwise inputs.ref is empty/falsy on every trigger except
-          # workflow_call callers that pass one explicitly, so this falls back to the normal default
-          # (push, pull_request, workflow_dispatch, manual re-run) unchanged.
-          ref: ${{ github.event_name == 'schedule' && 'dev' || inputs.ref || github.ref }}
+          # The weekly run takes `dev`; every other trigger takes the ref it ran on.
+          ref: ${{ github.event_name == 'schedule' && 'dev' || github.ref }}
           # Full history: the secret scan below reads every commit, not just the tip. A secret
           # committed and removed one commit later stays fetchable, so scanning the tip alone
           # reports green on a repository that is still leaking.
@@ -158,7 +144,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ needs.changes.outputs.commit || github.event_name == 'schedule' && 'dev' || inputs.ref || github.ref }}
+          ref: ${{ needs.changes.outputs.commit || github.event_name == 'schedule' && 'dev' || github.ref }}
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
@@ -178,8 +164,8 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # The same ref as every other job, so a workflow_call caller's bumped sha reads its own versions.
-          ref: ${{ github.event_name == 'schedule' && 'dev' || inputs.ref || github.ref }}
+          # The same ref as every other job, so the weekly run reads the versions of the tree it tests.
+          ref: ${{ github.event_name == 'schedule' && 'dev' || github.ref }}
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
@@ -197,10 +183,9 @@ jobs:
     # past it in 0.17.0 and the plugin failed to load on update. This job runs Claude Code's
     # ACTUAL validator, on the marketplace (.) and on the plugin manifest, and the hooks module's
     # TypeScript tests (tests/mod/) through `claude plugin test`, so what the real loader would
-    # reject fails CI here instead of after a release ships. It gates all three surfaces at once:
-    # every PR, the pre-merge check `Prepare release` calls (prepare-release.yml -> validate), and
-    # the pre-publish check `Release` calls (bump-version.yml -> validate) — both `uses:` this
-    # workflow, and a reusable-workflow call is green only if all its jobs are.
+    # reject fails CI here instead of after a release ships. It gates both surfaces at once: every
+    # PR, and the pre-publish check `Release` calls (bump-version.yml -> validate), which `uses:`
+    # this workflow, and a reusable-workflow call is green only if all its jobs are.
     # None of it needs an ANTHROPIC_API_KEY or a model call.
     # Two exact, blocking versions, both read from .github/claude-code/package.json by the
     # `versions` job: the FLOOR (`claudeCodeFloor`), the oldest Claude Code devcycle supports, which
@@ -218,13 +203,10 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # Same ref as the `validate` job: workflow_call callers (prepare-release.yml) pass the
-          # bumped sha in inputs.ref, so this validates THAT commit's manifest, not the run's
-          # pre-bump github.sha. Every other trigger leaves inputs.ref empty and falls back to
-          # github.ref, except the weekly run, which takes `dev`. Two commits deep: on a pull request
-          # the tip is GitHub's merge commit, and the always-on cost report below measures its first
-          # parent, the PR's base, as HEAD^1.
-          ref: ${{ github.event_name == 'schedule' && 'dev' || inputs.ref || github.ref }}
+          # Same ref as the `validate` job. Two commits deep: on a pull request the tip is GitHub's
+          # merge commit, and the always-on cost report below measures its first parent, the PR's
+          # base, as HEAD^1.
+          ref: ${{ github.event_name == 'schedule' && 'dev' || github.ref }}
           fetch-depth: 2
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -325,8 +307,8 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # The same ref as the jobs it judges, so a workflow_call caller's bumped sha is used.
-          ref: ${{ github.event_name == 'schedule' && 'dev' || inputs.ref || github.ref }}
+          # The same ref as the jobs it judges.
+          ref: ${{ github.event_name == 'schedule' && 'dev' || github.ref }}
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
