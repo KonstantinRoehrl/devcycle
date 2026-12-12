@@ -5,6 +5,48 @@ reversal have somewhere to point. Newest first. Each entry: the decision, why, a
 supersedes. Historical documents (the dry-run report, platform notes, the founding spec)
 are evidence of their moment — they get a forward pointer here, never a rewrite.
 
+## 2026-12-12 — What CI must contain, and how it is run (#576)
+
+**Decision:** CI is held to the criteria below, each backed by a source from **Sources** or marked as judgment.
+
+Structure:
+
+- S-1 Every change is validated before it can merge; each branch that takes merges requires at least one status check — S10.
+- S-2 One required check, `CI passed`, is an aggregate job that needs every job and runs `if: always()`; a `skipped` counts as a pass only for a job allowed to skip — S1, S2.
+- S-3 Path gating happens at job level, never with `on: paths:` on a required workflow — S1.
+- S-4 A tree is validated once per tier: a later trigger on an identical tree, run by the same workflow file, reuses an attempt-1 green Windows result no older than 14 days; the Linux gates always re-run before a tag — judgment, S5 for the mechanism.
+- S-5 The slow Windows suite runs in parallel with the fast jobs and is sharded by file so no required job exceeds the target — judgment, S4.
+- S-6 A weekly full Windows run on `dev` is the backstop for what path rules miss — judgment, S9.
+
+Content:
+
+- C-1 Every code change runs the full unit suite on Linux, and on Windows when a path outside the Markdown-only allowlist changed — S10.
+- C-2 Never skipped: manifest, playbook and fence validation with its cross-reference section (`scripts/validate.mjs`), the redaction guard, the duplication check, `scripts/xref-check.mjs`, the temp-dir check, the full-history secret scan, the plugin-load and hooks-module matrix on the pinned Claude Code versions, and on pull requests the title, commit-subject and PR-body checks — judgment.
+- C-3 Fast enough: the median Validate run on a typical code PR takes at most 517 s, half of the measured 1,034 s median — judgment (no `docs` or `paper` source gives a figure; S9 describes Google's 11-minute average and sets no target).
+- C-4 Flakes are fixed or quarantined with an issue, never retried silently; a shard green only on a rerun does not count toward reuse — S9.
+- C-5 Least privilege: `contents: read` by default, more only on the job that needs it; the tree lookup needs `actions: read` — S8, S10.
+- C-6 Supply chain: actions pinned by SHA, downloaded tools pinned by version and digest, Dependabot on actions, no `pull_request_target` or `workflow_run` running PR code — S8, S10.
+- C-7 Secrets: CI needs none; the secret scan covers full history — judgment.
+
+**Sources** (all read 2026-12-12):
+
+- S1 [GitHub Docs, troubleshooting required status checks](https://docs.github.com/en/enterprise-cloud@latest/pull-requests/how-tos/merge-and-close-pull-requests/troubleshooting-required-status-checks), docs — Enterprise Cloud copy, assumed identical to github.com.
+- S2 [re-actors/alls-green](https://github.com/re-actors/alls-green), repository — inspiration only.
+- S3 [GitHub Docs, GitHub-hosted runners](https://docs.github.com/en/actions/reference/runners/github-hosted-runners), docs — public-repo specs only.
+- S4 [Node.js test runner docs](https://nodejs.org/api/test.html), docs — partly read; CLI concurrency default unconfirmed.
+- S5 [fkirc/skip-duplicate-actions](https://github.com/fkirc/skip-duplicate-actions), repository — mechanism only, not adopted.
+- S6 [Microsoft Learn, Dev Drive](https://learn.microsoft.com/en-us/windows/dev-drive/), docs — written for desktops, not verified on runner images.
+- S7 [samypr100/setup-dev-drive](https://github.com/samypr100/setup-dev-drive), repository — speed-up figure unbenchmarked.
+- S8 [GitHub Docs, secure use of Actions](https://docs.github.com/en/actions/reference/security/secure-use), docs — silent on result reuse.
+- S9 [Software Engineering at Google, ch. 23](https://abseil.io/resources/swe-book/html/ch23.html), blog — Google-scale monorepo, used alongside judgment.
+- S10 [OpenSSF Scorecard checks](https://github.com/ossf/scorecard/blob/main/docs/checks.md), docs — the standard's own definitions.
+
+**Why:** Measured on 2026-12-12, the Windows unit-test job took 879-1,307 s against 166-248 s for the Linux `validate` job (run 48889398316 and the 12 runs before it, one of which has no jobs). The median Validate run took 1,034 s, over the 13 successful runs before that one. One release, v0.41.0, ran the Windows suite four times, three of them on an identical tree. CI had grown one check at a time, with no standard to cut against. `main` required only `validate` and `pr-title`, and `dev` had no rules.
+
+Open items, and how each is settled: a `workflow_call` job shows as `<caller job> / <job>` in the run view; whether a required check matches that name is checked on the first run. SLSA's position on reusing a result was not fetched. Whether Defender scans the runner is settled by the Dev Drive trial. A planning probe (PR #577, closed unmerged) showed that `workflow_dispatch` checks never satisfy a PR's required checks, which is why the release is reshaped.
+
+**Supersedes:** nothing reversed; the overhaul's own entry (#576, later) records the structural changes this standard drove.
+
 ## 2026-12-11 — The obsolete and legacy test rules never call a live subject dead or deprecated (#484)
 
 **Decision:** An `obsolete-test` needs every subject to be reported dead and none of them referenced by a tracked non-test source file outside its declaration, the same word-bounded search `legacy-test` already used; a spawned script is referenced when another tracked file that is not a test or a document (a CI or task-runner config, a Dockerfile, a script) names its path or file name, a default export when another module imports it. A Python class is deprecated only by its own body or constructor, never by another method's warning. A test that reaches a source module as a namespace import, a whole-module `require` or a dynamic `import()` has no resolved subjects and is never obsolete, legacy or redundant. A deprecation marker counts only on the comment, decorator or attribute run directly above the subject's declaration, or, in Python, inside its own body. `obsolete-test` is full only when a registry `symbolLevel` dead-code source applied and every one ran in full; the registry owns which sources count through `symbolLevel` and `needsSymbolLevelSource`. A candidate id always carries its kind. `references/hygiene-sweeps.md` § Test hygiene says so, which moves the two figures below.
