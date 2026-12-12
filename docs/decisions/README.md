@@ -5,6 +5,38 @@ reversal have somewhere to point. Newest first. Each entry: the decision, why, a
 supersedes. Historical documents (the dry-run report, platform notes, the founding spec)
 are evidence of their moment — they get a forward pointer here, never a rewrite.
 
+## 2026-12-12 — CI is one gated workflow that validates each tree once (#576)
+
+**Decision:**
+
+- **Jobs:** `validate.yml` holds every CI job: `changes`, `validate`, `windows` (four shards), `versions`, `plugin-load`, `pr-title`, `pr-issue-reference`, `commit-convention` and `ci-passed`.
+- **Gate:** `CI passed` needs all the others and runs `if: always()`. `scripts/ci-gate.mjs` lets only `windows` and the three PR-only jobs skip, and fails a `windows` skip that `changes` did not allow.
+- **Tiers:** `scripts/ci-changes.mjs` picks `full` (every test) for the weekly run, a manual run, a PR into `main`, a push to `main` and a `chore(release): prepare v…` head commit, and `pr` (no slow tier) otherwise. A `pr` change that is only Markdown outside `tests/` skips Windows.
+- **Tree reuse:** Windows is skipped when every shard of one tier, at or above the needed one, already passed on the identical tree. The key is the tree the run checked out, written into each shard's job name, and is `no-reuse` when the executed `validate.yml` differs from that tree's. Only a same-repository run's first attempt counts, and only for 14 days, which bounds runner-image drift. The Linux gates always run.
+- **Weekly backstop:** a scheduled run every Monday tests `dev` at tier `full`.
+- **Release:** a prep PR into `dev` carries the CHANGELOG prose and the bump; merging it makes `release-pr.yml` open the release PR; `Release` re-runs the Linux gates and reuses Windows by tree; `Back-merge` opens a PR that merges itself after one approval click. The `Prepare release` workflow is retired.
+
+**Why:** [What CI must contain, and how it is run](#2026-12-12--what-ci-must-contain-and-how-it-is-run-576) sets the criteria. The Windows speed levers were then measured, as the slowest shard's wall time in seconds over two runs:
+
+| Lever | Run 1 / run 2 | Outcome |
+| --- | --- | --- |
+| 2 shards | 911 / 889 | dropped |
+| 3 shards, test files unsplit | 523 / 470 | replaced by the split |
+| 4 shards, test files unsplit | 498 / 809 | dropped |
+| Dev Drive, 3 shards | 631 / 661, against 523 / 470 | dropped |
+| `--test-concurrency=4`, 3 shards (default 3 on 4 vCPU) | 672 / 664, against 523 / 470 | dropped |
+| 4 shards with `drive-execution.test.mjs` and `wave-setup.test.mjs` each split | 442 / 339 | kept |
+
+With the split, the whole run took 506 / 396 s, against 592 / 528 s before it. Two runs are not the ten-run median that C-3 holds to 517 s; that measurement is still to come on #576. A shard times out after 12 minutes: 442 s plus half, rounded up. CI also runs `scripts/xref-check.mjs --strict`, so a broken cross-reference fails the build instead of only being reported.
+
+**Repository settings** (the user applies these by hand, in this order: the `dev` ruleset only once this change is on `dev`):
+
+1. `main` ruleset: add `CI passed` to the required checks. Drop `validate` and `pr-title` after one green release.
+2. A new `dev` ruleset: pull request required, `CI passed` required, squash and merge commits allowed (the back-merge needs a merge commit), no bypass actors.
+3. Switch "Allow auto-merge" on.
+
+**Supersedes:** [A release closes the issues its PRs name](#2026-11-01--a-release-closes-the-issues-its-prs-name), only in who writes the closing keywords: `release-pr.yml` does, not `Prepare release`. Also the release runbook's close-and-reopen step.
+
 ## 2026-12-12 — Each Windows driver test is kept, moved to a slow tier, replaced or deleted by a recorded rule (#576)
 
 **Decision:** Each driver test gets one outcome from what only Windows can break in it: `keep` where it drives a real spawn, lock, signal or path form, `slow tier` where nothing Windows-specific can break, and `delete` or `replace` only with a named test that pins the same logic. Across 357 rows: 256 `keep`, 101 `slow tier`, 0 `replace`, 0 `delete`. Per behaviour cluster, as `keep` / `slow tier`: lock 55 / 7, row 19 / 7, stop reasons 53 / 13, detach 5 / 0, dispatch 22 / 9, signal 21 / 7, session 41 / 12, report 40 / 46; replay has no rows. The full rules and every row are in [2026-12-windows-driver-tests.md](2026-12-windows-driver-tests.md).
