@@ -6,6 +6,7 @@
 // re-tag.
 import test from "node:test";
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { read, parseJobs } from "./workflow-yaml.mjs";
 
 const BACK_MERGE = ".github/workflows/back-merge.yml";
@@ -55,6 +56,31 @@ test("back-merge: opens one main-into-dev PR and enables auto-merge with a merge
   assert.equal((yaml.match(/gh pr create --base dev --head main/g) ?? []).length, 1);
   assert.match(yaml, /OPEN=\$\(gh pr list --base dev --head main --state open/, "a second run would open a second PR");
   assert.match(yaml, /gh pr merge "\$PR" --auto --merge/);
+});
+
+// Replays the lookup: gh lists the newest PRs first, cuts them to `--limit` (30 by default), keeps
+// only the `--json` fields and applies `--jq`.
+function pickBackMergePr(openPrs) {
+  const lookup = read(BACK_MERGE).match(/OPEN=\$\(gh pr list ([^\n]*?) --json (\S+) --jq '([^']*)'\)/);
+  assert.ok(lookup, "no `OPEN=$(gh pr list … --json … --jq '…')` lookup found");
+  const [, flags, fields, expression] = lookup;
+  const limit = Number(flags.match(/--limit (\d+)/)?.[1] ?? 30);
+  const listed = openPrs.slice(0, limit)
+    .map((pr) => Object.fromEntries(fields.split(",").map((field) => [field, pr[field]])));
+  return execFileSync("jq", ["-r", expression], { input: JSON.stringify(listed), encoding: "utf8" }).trim();
+}
+
+const OWN_PR = { number: 7, isCrossRepository: false };
+const forkPr = (number) => ({ number, isCrossRepository: true });
+
+test("back-merge: a fork's PR from its own main is never taken for the back-merge PR", () => {
+  assert.equal(pickBackMergePr([forkPr(9), OWN_PR]), "7");
+  assert.equal(pickBackMergePr([forkPr(9), forkPr(8)]), "", "with only fork PRs open, the job must open its own");
+});
+
+test("back-merge: newer fork PRs cannot push the real back-merge PR out of the lookup", () => {
+  const forks = Array.from({ length: 40 }, (_, i) => forkPr(100 + i));
+  assert.equal(pickBackMergePr([...forks, OWN_PR]), "7");
 });
 
 test("release: the in-line validate call grants the tree lookup actions: read", () => {

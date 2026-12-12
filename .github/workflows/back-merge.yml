@@ -52,7 +52,9 @@ jobs:
             exit 0
           fi
 
-          OPEN=$(gh pr list --base dev --head main --state open --json number --jq '.[0].number // empty')
+          # `--head` matches the branch name alone, so a fork's PR from its own `main` is listed too
+          # and must never be merged. `--jq` runs after `--limit`, so the limit has to outsize them.
+          OPEN=$(gh pr list --base dev --head main --state open --limit 100 --json number,isCrossRepository --jq 'map(select(.isCrossRepository == false)) | .[0].number // empty')
           if [ -n "$OPEN" ]; then
             PR="$OPEN"
           else
