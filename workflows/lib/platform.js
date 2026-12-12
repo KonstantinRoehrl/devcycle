@@ -130,7 +130,7 @@ function projectSlug(absPath) {
 // A path as persisted or printed: forward slashes. Only Windows converts, because a backslash is a legal
 // character in a POSIX file name.
 function toPosixPath(p, { platform = process.platform } = {}) {
-  return platform === "win32" ? p.replaceAll("\\", "/") : p;
+  return platform === "win32" && process.platform !== "win32" ? p.replaceAll("\\", "/") : p;
 }
 
 // `p` relative to the repo `root`, forward-slashed: the form every persisted or printed repo path takes.
