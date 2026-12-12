@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Decides validate.yml's `CI passed` check from the results of the jobs it needs. Reads
 // $NEEDS_JSON (`toJSON(needs)`) and $WINDOWS_REQUIRED from the environment.
-import { pathToFileURL } from "node:url";
+import { isMain } from "./is-main.mjs";
 
 /** The jobs whose `skipped` result can count as a pass. */
 export const SKIPPABLE = Object.freeze(["windows", "pr-title", "pr-issue-reference", "commit-convention"]);
@@ -18,7 +18,7 @@ export function gateVerdict(needs, { windowsRequired }) {
   return { ok: failures.length === 0, failures };
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (isMain(import.meta.url, process.argv[1])) {
   const { ok, failures } = gateVerdict(JSON.parse(process.env.NEEDS_JSON), {
     windowsRequired: process.env.WINDOWS_REQUIRED !== "false",
   });

@@ -22,8 +22,10 @@ import platform from "../workflows/lib/platform.js";
 import { parseFlags } from "./cli-flags.mjs";
 import { isMain } from "./is-main.mjs";
 
+/** What the subject of a release's prep commit starts with; the version follows. */
+export const PREPARE_SUBJECT = "chore(release): prepare v";
 // The optional `(#n)` is what GitHub appends when the prep PR is squash-merged.
-const PREPARE_SUBJECT = /^chore\(release\): prepare v(\S+)(?: \(#\d+\))?$/;
+const PREPARED_VERSION = /^(\S+)(?: \(#\d+\))?$/;
 const SQUASHED_PR = /\(#(\d+)\)\s*$/;
 // GitHub's own keyword list. The colon is optional; a cross-repo `owner/repo#n` is not matched,
 // because this repository's release can only close this repository's issues.
@@ -45,7 +47,9 @@ export function commitEntries(logText) {
 export function unreleasedCommits(entries, version) {
   const window = [];
   for (const entry of entries) {
-    const prepared = entry.subject.match(PREPARE_SUBJECT)?.[1];
+    const prepared = entry.subject.startsWith(PREPARE_SUBJECT)
+      ? entry.subject.slice(PREPARE_SUBJECT.length).match(PREPARED_VERSION)?.[1]
+      : undefined;
     if (prepared !== undefined && prepared !== version) break;
     window.push(entry);
   }

@@ -32,7 +32,8 @@ concurrency:
   cancel-in-progress: true
 jobs:
   # Decides whether this run needs the Windows tests and at which tier (scripts/ci-changes.mjs): a
-  # docs-only change skips them, and so does a tree an earlier run already passed them on.
+  # tree an earlier run already passed them on skips them, and so does a docs-only change (a PR
+  # against its base, a push against the newest tree that passed them).
   changes:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -44,7 +45,6 @@ jobs:
       tier: ${{ steps.decide.outputs.tier }}
       windows: ${{ steps.decide.outputs.windows }}
       reuse-key: ${{ steps.decide.outputs.reuse-key }}
-      reused-run: ${{ steps.decide.outputs.reused-run }}
       commit: ${{ steps.checkout.outputs.commit }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -69,7 +69,6 @@ jobs:
           BASE_REF: ${{ github.base_ref }}
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
-          BEFORE_SHA: ${{ github.event.before }}
           WORKFLOW_SHA: ${{ job.workflow_sha || github.workflow_sha }}
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}

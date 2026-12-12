@@ -1,7 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
+import { symlinkSync } from "node:fs";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { SKIPPABLE, gateVerdict } from "../../scripts/ci-gate.mjs";
+import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { read, parseJobs } from "./workflow-yaml.mjs";
 
 const ok = (...ids) => Object.fromEntries(ids.map((id) => [id, { result: "success" }]));
@@ -42,16 +46,34 @@ test("an unknown result fails the gate rather than passing it", () => {
   assert.deepEqual(gateVerdict({ ...ok(...ALL), validate: { result: "neutral" } }, { windowsRequired: true }).failures, ["validate: neutral"]);
 });
 
+const CLI = fileURLToPath(new URL("../../scripts/ci-gate.mjs", import.meta.url));
+const run = (needs, required, entry = CLI) => spawnSync(process.execPath, [entry], {
+  encoding: "utf8", env: { ...process.env, NEEDS_JSON: JSON.stringify(needs), WINDOWS_REQUIRED: required },
+});
+
 test("the CLI exits 1 with each failure on stderr, and 0 with one line on stdout", () => {
-  const run = (needs, required) => spawnSync(process.execPath, ["scripts/ci-gate.mjs"], {
-    encoding: "utf8", env: { ...process.env, NEEDS_JSON: JSON.stringify(needs), WINDOWS_REQUIRED: required },
-  });
   const red = run({ ...ok(...ALL), versions: { result: "failure" } }, "true");
   assert.equal(red.status, 1);
   assert.match(red.stderr, /^versions: failure$/m);
   const green = run(ok(...ALL), "false");
   assert.equal(green.status, 0, green.stderr);
   assert.equal(green.stdout.trim(), "CI passed: every needed job succeeded or was allowed to skip");
+});
+
+test("the CLI takes whether Windows was required from WINDOWS_REQUIRED", () => {
+  const skipped = { ...ok(...ALL), windows: { result: "skipped" } };
+  const required = run(skipped, "true");
+  assert.equal(required.status, 1);
+  assert.match(required.stderr, /^windows: skipped, but the changes job said Windows must run$/m);
+  assert.equal(run(skipped, "false").status, 0);
+});
+
+test("the CLI still judges the jobs when reached through a symlink", () => {
+  const link = join(makeTempDir("devcycle-ci-gate-"), "ci-gate.mjs");
+  symlinkSync(CLI, link);
+  const red = run({ ...ok(...ALL), validate: { result: "failure" } }, "true", link);
+  assert.equal(red.status, 1, "a symlinked entry exited green without reading any job result");
+  assert.match(red.stderr, /^validate: failure$/m);
 });
 
 test("validate.yml: CI passed needs every other job, always runs, and hands needs to the script through env", () => {

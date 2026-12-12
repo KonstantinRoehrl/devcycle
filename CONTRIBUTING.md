@@ -150,8 +150,11 @@ Windows and PR-only jobs skip.
   and Linux runs every test. CI picks `full` for the weekly run on `dev`, a manual run, a PR into
   `main`, a push to `main` and a head commit titled `chore(release): prepare v…`, and `pr` otherwise.
 - A change that would get tier `pr` skips Windows when every changed path is Markdown outside
-  `tests/`. A change at either tier skips Windows when a run at most 14 days old already passed that
-  tier or a higher one on the identical tree, under the same `validate.yml`.
+  `tests/`, counted against the base for a PR. A push to `dev` counts from its newest first-parent
+  ancestor whose tree already passed Windows, not from the previous push, whose run this one may have
+  cancelled; with no such ancestor Windows runs. A change at either tier skips Windows when a run at
+  most 14 days old already passed that tier or a higher one on the identical tree, under the same
+  `validate.yml`.
 - One Windows shard, locally: `DEVCYCLE_TEST_TIER=pr node --test --test-shard=1/4 tests/unit/*.test.mjs`.
 - `scripts/ci-changes.mjs` (CI only) writes the `changes` job's Windows decision and tier.
 - `scripts/ci-gate.mjs` (CI only) decides `CI passed` from the other jobs' results.
