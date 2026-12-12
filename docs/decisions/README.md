@@ -5,6 +5,14 @@ reversal have somewhere to point. Newest first. Each entry: the decision, why, a
 supersedes. Historical documents (the dry-run report, platform notes, the founding spec)
 are evidence of their moment — they get a forward pointer here, never a rewrite.
 
+## 2026-12-12 — Each Windows driver test is kept, moved to a slow tier, replaced or deleted by a recorded rule (#576)
+
+**Decision:** Each driver test gets one outcome from what only Windows can break in it: `keep` where it drives a real spawn, lock, signal or path form, `slow tier` where nothing Windows-specific can break, and `delete` or `replace` only with a named test that pins the same logic. Across 357 rows: 256 `keep`, 101 `slow tier`, 0 `replace`, 0 `delete`. Per behaviour cluster, as `keep` / `slow tier`: lock 55 / 7, row 19 / 7, stop reasons 53 / 13, detach 5 / 0, dispatch 22 / 9, signal 21 / 7, session 41 / 12, report 40 / 46; replay has no rows. The full rules and every row are in [2026-12-windows-driver-tests.md](2026-12-windows-driver-tests.md).
+
+**Why:** The record keeps every test that exercises a Windows-only path. The `slow tier` rows cost almost no Windows time, so these outcomes alone do not shorten the Windows run. An earlier estimate, matching tests to the driver by file name or test name, gave about 833 s of the 2,413 s Windows per-test total. The record selects tests by behaviour instead, so its `keep` rows, about 910 s, are a different selection and not a subset of that 833 s.
+
+**Supersedes:** nothing reversed.
+
 ## 2026-12-12 — What CI must contain, and how it is run (#576)
 
 **Decision:** CI is held to the criteria below, each backed by a source from **Sources** or marked as judgment.
