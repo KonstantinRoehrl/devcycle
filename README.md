@@ -80,7 +80,11 @@ Two of the standalone commands form a review write-back path around a pull reque
 `/devcycle:review` **produces** a ranked findings document and can **file** those findings back
 onto an open PR, and `/devcycle:reconcile` **responds** to a PR's own review comments — triaging
 them into fixes and consent-gated replies. Both post through one shared comment-body shape, so
-what Claude files and what it replies look the same on the PR.
+what Claude files and what it replies look the same on the PR. Run on the whole repository with
+`mode:assess`, `/devcycle:review` assesses it instead of auditing it: which features, settings,
+rules and instructions have earned their place, per subsystem and component. Only if you pick
+slices at its interview are the findings also grouped into one-cycle tickets that name any open
+issue they match.
 
 The two skills work in whichever repo you are in: `write-issue` drafts a verified, screened issue
 in the repo it belongs to and files it only on your confirmation, and `triage-issues` turns a
