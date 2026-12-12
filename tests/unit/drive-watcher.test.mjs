@@ -8,6 +8,7 @@ import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { SYNTHETIC_MODEL } from "../../scripts/depth-probe.mjs";
 import { processStartTime } from "../../scripts/file-lock.mjs";
 import { CACHE_LIFETIME_MS, WATCHER_FILE, cacheWindow, driverTier, liveWatcher, registerWatcher, sessionTranscript, unregisterWatcher, watcherPath } from "../../scripts/drive-watcher.mjs";
+import { slowTier } from "./helpers.mjs";
 
 const deadPid = () => Number(spawnSync(process.execPath, ["-e", "process.stdout.write(String(process.pid))"], { encoding: "utf8" }).stdout);
 function cycle() {
@@ -32,7 +33,7 @@ function transcript(sessionId, lines) {
   return { ...process.env, CLAUDE_CONFIG_DIR: config };
 }
 
-test("the watcher file sits beside the state file", () => {
+test("the watcher file sits beside the state file", slowTier(), () => {
   const statePath = cycle();
   assert.equal(watcherPath(statePath), join(statePath, "..", WATCHER_FILE));
 });
@@ -123,14 +124,14 @@ const reply = (iso, id, written, extra = {}) => rec({ type: "assistant", ...(iso
 const prompt = (iso) => rec({ type: "user", timestamp: iso, message: { role: "user", content: "go" } });
 const windowOf = (sessionId, lines) => cacheWindow(sessionTranscript(sessionId, transcript(sessionId, lines)));
 
-test("sessionTranscript names the session's main transcript, and null when no project holds it", () => {
+test("sessionTranscript names the session's main transcript, and null when no project holds it", slowTier(), () => {
   const env = transcript("watch-7", [prompt("2026-12-09T10:00:00.000Z")]);
   assert.equal(sessionTranscript("watch-7", env), join(env.CLAUDE_CONFIG_DIR, "projects", "-w", "watch-7.jsonl"));
   assert.equal(sessionTranscript("watch-8", env), null, "no project holds it");
   assert.equal(sessionTranscript("../escape", env), null, "not a session id");
 });
 
-test("cacheWindow anchors on the first record of the last response, past late and unstamped records, and takes the lifetime from the latest cache write", () => {
+test("cacheWindow anchors on the first record of the last response, past late and unstamped records, and takes the lifetime from the latest cache write", slowTier(), () => {
   const window = windowOf("watch-4", [
     prompt("2026-12-09T10:00:00.000Z"),
     reply("2026-12-09T10:00:05.000Z", "msg_1", ONE_HOUR_WRITE),
@@ -148,7 +149,7 @@ test("cacheWindow anchors on the first record of the last response, past late an
   assert.deepEqual(CACHE_LIFETIME_MS, { oneHour: 3_600_000, fiveMinutes: 300_000 });
 });
 
-test("cacheWindow takes the lifetime the latest write chose, and anchors on a response with no request before it", () => {
+test("cacheWindow takes the lifetime the latest write chose, and anchors on a response with no request before it", slowTier(), () => {
   assert.deepEqual(windowOf("watch-5", [reply("2026-12-09T10:00:05.000Z", "msg_1", FIVE_MINUTE_WRITE)]),
     { anchorMs: Date.parse("2026-12-09T10:00:05.000Z"), lifetimeMs: CACHE_LIFETIME_MS.fiveMinutes });
   assert.equal(windowOf("watch-6", [
@@ -161,7 +162,7 @@ test("cacheWindow takes the lifetime the latest write chose, and anchors on a re
   ])?.lifetimeMs, CACHE_LIFETIME_MS.fiveMinutes);
 });
 
-test("cacheWindow ignores a synthetic assistant record, which sent no request and refreshed no cache", () => {
+test("cacheWindow ignores a synthetic assistant record, which sent no request and refreshed no cache", slowTier(), () => {
   const synthetic = rec({ type: "assistant", timestamp: "2026-12-09T10:50:00.000Z",
     message: { id: "msg_synthetic", role: "assistant", model: SYNTHETIC_MODEL, content: [], usage: { input_tokens: 0, output_tokens: 0 } } });
   assert.deepEqual(windowOf("watch-14", [
@@ -172,7 +173,7 @@ test("cacheWindow ignores a synthetic assistant record, which sent no request an
   assert.equal(windowOf("watch-15", [prompt("2026-12-09T10:00:00.000Z"), synthetic]), null, "a synthetic record alone anchors nothing");
 });
 
-test("cacheWindow is null with no cache write, no stamped response, no transcript, or one it cannot read", () => {
+test("cacheWindow is null with no cache write, no stamped response, no transcript, or one it cannot read", slowTier(), () => {
   assert.equal(windowOf("watch-10", [prompt("2026-12-09T10:00:00.000Z"), reply("2026-12-09T10:00:05.000Z", "msg_1", NO_WRITE)]), null, "no write");
   assert.equal(windowOf("watch-11", [prompt("2026-12-09T10:00:00.000Z"), reply("2026-12-09T10:00:05.000Z", "msg_1")]), null, "no cache split");
   assert.equal(windowOf("watch-12", [prompt("2026-12-09T10:00:00.000Z")]), null, "no response");

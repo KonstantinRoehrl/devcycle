@@ -11,7 +11,7 @@ import { logStep } from "../../scripts/stage-log.mjs";
 import { processStartTime } from "../../scripts/file-lock.mjs";
 import { finalizeStop, listCandidates, requestStop, resumeStopped, waitForQuiet } from "../../scripts/stop-cycle.mjs";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
-import { commitAll, gitInit, makeFakeBin, makeRepo, sh, writeInto } from "./helpers.mjs";
+import { commitAll, gitInit, makeFakeBin, makeRepo, sh, writeInto, slowTier } from "./helpers.mjs";
 
 process.env.DEVCYCLE_RUNS_DIR = makeTempDir("stop-cycle-runs-");
 const SCRIPT = join(process.cwd(), "scripts/stop-cycle.mjs");
@@ -245,7 +245,7 @@ test("finalize carries resume: hold while a subagent, shell, monitor or workflow
 
 const WINDOWS_SENDS_NO_SIGNAL = { skip: process.platform === "win32" && 'POSIX only: a Windows stop signals nothing, covered by "stopDriver on Windows writes the stop request and signals nothing" in drive-execution.test.mjs' };
 
-test("request signals a live driver and waits for its lock to clear before it returns", WINDOWS_SENDS_NO_SIGNAL, async () => {
+test("request signals a live driver and waits for its lock to clear before it returns", { ...WINDOWS_SENDS_NO_SIGNAL, ...slowTier() }, async () => {
   const { root, state } = cycle();
   writeLock(root, { pid: process.pid, startTime: processStartTime(process.pid) });
   const signalled = [];
@@ -274,7 +274,7 @@ test("request bounds the wait for a driver that never exits, and reports it", as
   assert.match(result.driver.detail, /had not exited after 15 s/);
 });
 
-test("a driver that refuses the signal is reported with its manual advice and no machine path", WINDOWS_SENDS_NO_SIGNAL, async () => {
+test("a driver that refuses the signal is reported with its manual advice and no machine path", { ...WINDOWS_SENDS_NO_SIGNAL, ...slowTier() }, async () => {
   const { root, state } = cycle();
   writeLock(root, { pid: process.pid, startTime: processStartTime(process.pid) });
   const refuse = () => { throw Object.assign(new Error("no"), { code: "EPERM" }); };

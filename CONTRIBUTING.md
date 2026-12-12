@@ -109,14 +109,15 @@ Adding a stage, knob or state row needs no bump, only the contract fixture updat
 ## Before opening a PR
 
 Run the validators and the unit suite locally. CI (`.github/workflows/validate.yml`)
-runs everything except `doctor.mjs` — that one is local-only, so it's the one a reviewer won't
-catch for you:
+runs the commands marked CI below. The ones marked local never run there, so a reviewer won't
+catch them for you — `doctor.mjs` above all:
 
 ```
 node scripts/validate.mjs             # manifests, command/skill frontmatter, description budget, routing table (incl. description/consequence parity), fences, tracked docs the ignore rules veto — CI
 node scripts/redaction-check.mjs      # no machine paths, session ids, or deny-listed terms — CI
 node scripts/duplication-check.mjs    # duplicated prose across commands/skills/playbooks/agents/references, and within a file — CI
 node scripts/temp-dir-check.mjs       # temp dirs created outside makeTempDir, which owns removing them — CI
+node scripts/xref-check.mjs --strict  # broken cross-references between docs and code; without --strict it only reports — CI
 node scripts/stop-cycle.mjs list      # the cycles /devcycle:stop can stop, each with its stage and branch — local
 node scripts/stage-log.mjs read --state .devcycle/state.md --stage <stage>   # what a stage logged as finished, which is what a resume skips — local
 node scripts/citation-grammar.mjs     # the citation grammar's worklist (back-edge, owner-sentence, bare-read, bare-exists; --references: references nothing reads); exits 1 while any remain — local
@@ -138,6 +139,25 @@ Pass the test files as a glob, exactly as above and as CI does: a bare `tests/un
 argument fails spuriously. A session started with `--plugin-dir` on this checkout gets the hooks
 module's type declarations written into `.claude-plugin/types/` at every load; `.gitignore` keeps
 them out of commits.
+
+**What CI runs where.** The `changes` job decides whether the Windows tests run, and at which tier.
+Every other job runs on Linux, the whole unit suite included; the title, commit-subject and PR-body
+checks run on PRs only. The Windows unit tests run in four shards. `CI passed` is the one check to
+require on a branch: it needs every other job, reports even after a failure, and lets only the
+Windows and PR-only jobs skip.
+
+- Tier `full` runs every test and tier `pr` skips the slow tier; `DEVCYCLE_TEST_TIER` sets the tier,
+  and Linux runs every test. CI picks `full` for the weekly run on `dev`, a manual run, a PR into
+  `main`, a push to `main` and a head commit titled `chore(release): prepare v…`, and `pr` otherwise.
+- A change that would get tier `pr` skips Windows when every changed path is Markdown outside
+  `tests/`, counted against the base for a PR. A push to `dev` counts from its newest first-parent
+  ancestor whose tree already passed Windows, not from the previous push, whose run this one may have
+  cancelled; with no such ancestor Windows runs. A change at either tier skips Windows when a run at
+  most 14 days old already passed that tier or a higher one on the identical tree, under the same
+  `validate.yml`.
+- One Windows shard, locally: `DEVCYCLE_TEST_TIER=pr node --test --test-shard=1/4 tests/unit/*.test.mjs`.
+- `scripts/ci-changes.mjs` (CI only) writes the `changes` job's Windows decision and tier.
+- `scripts/ci-gate.mjs` (CI only) decides `CI passed` from the other jobs' results.
 
 When a playbook, command, agent or reference edit trips a size budget (lines for the surface; bytes
 for each entry point's context closure and for each reference read by at least eight files — agents
@@ -170,8 +190,9 @@ blocks a local run, `node scripts/redaction-check.mjs --auto-redact --dir <path>
 <path>`) rewrites the flagged spans in place — it refuses to run without an explicit
 `--dir`/`--file`, so it never rewrites the whole tracked tree.
 
-`.gitleaks.toml` extends gitleaks' default rules and waives one value, the synthetic drive token in
-`tests/unit/wave-setup.test.mjs`. A waiver is a value match rather than a commit fingerprint, so it
+`.gitleaks.toml` extends gitleaks' default rules and waives two fixture values: the synthetic drive
+token in `tests/unit/wave-setup-harness.mjs` and the synthetic `apiKey` in
+`tests/unit/risk-signals.test.mjs`. A waiver is a value match rather than a commit fingerprint, so it
 survives a rebase or squash-merge; add another only for a value that is plainly a fixture.
 
 The commands above use the repo-relative form (`node scripts/<engine>.mjs`), correct for
@@ -230,9 +251,9 @@ merge gate.
 
 **Closing issues.** Write `Closes #n` (or `Fixes`/`Resolves`) in the PR body for each issue the PR fully
 fixes, and `Refs #n` for one it only advances. GitHub acts on a closing keyword only once it reaches
-`main`, so a feature PR into `dev` closes nothing on its own; `Prepare release` collects the keywords from
-the PRs in the release and writes them into the release PR's body, and the issues close when that PR is
-merged. A keyword inside a code span is ignored, so a PR can explain the syntax without using it.
+`main`, so a feature PR into `dev` closes nothing on its own; `.github/workflows/release-pr.yml` collects
+the keywords from the PRs in the release and writes them into the release PR's body, and the issues close
+when that PR is merged. A keyword inside a code span is ignored, so a PR can explain the syntax without using it.
 CI enforces the convention: a PR into `dev` fails `PR body names an issue or says there is none` unless its body has a
 closing keyword, a `Refs #n`, or a line reading `No issue`.
 
@@ -281,34 +302,56 @@ its report only.
 
 ## Releasing
 
-Run the **Prepare release** workflow from `dev`, giving it the release PR title. The title is
-the whole input: it must be a Conventional Commit, its type sets the bump (`feat` → minor,
-`fix`/`perf` → patch, `!` → major — a `BREAKING CHANGE:` trailer is not a trigger, because the
-release PR's body is written by the workflow and never reaches versioning), and it becomes both the
-`CHANGELOG.md` entry and — because the PR is squash-merged — `main`'s commit subject. A title
-outside the convention is refused rather than treated as a patch, since it would ship no bump.
+A release starts with a **prep PR** into `dev`, titled `chore(release): prepare v<V>`, that carries
+the CHANGELOG prose and the version bump. On a branch off `origin/dev`, write the prose, run
+`node scripts/bump-version.mjs --subject "<release title>"`, and commit `.claude-plugin/plugin.json`,
+`CHANGELOG.md` and `docs/configuration/config-changelog.md`. Give the commit the PR's title, because
+CI and the release PR workflow both read commit subjects, and write `No issue` in the PR body.
+
+The release title is the bump's whole input: it must be a Conventional Commit, its type sets the bump
+(`feat` → minor, `fix`/`perf` → patch, `!` → major — a `BREAKING CHANGE:` trailer is not a trigger,
+because the release PR's body is written by a workflow and never reaches versioning), and it becomes
+both the `CHANGELOG.md` entry and — because the release PR is squash-merged — `main`'s commit
+subject. A title outside the convention is refused rather than treated as a patch, since it would
+ship no bump.
 
 Prose written ahead of a release goes directly under `# Changelog` with **no heading of its own**.
-`Prepare release` inserts the `## X.Y.Z — <date>` heading immediately after `# Changelog`, above
+`bump-version.mjs` inserts the `## X.Y.Z — <date>` heading immediately after `# Changelog`, above
 whatever sits there, so headingless prose becomes the released section's body — and anything under
 a hand-written `## Unreleased` lands outside it, where the release notes stop short of it and the
 stray heading stays in the file for good. Do not hand-write the version's subject bullet either;
-the release takes that from the PR title. `docs/decisions/README.md` records why.
+the bump takes that from `--subject`. `docs/decisions/README.md` records why.
 
-Prepare commits `chore(release): prepare vX.Y.Z` to `dev` and opens the `main` ← `dev` PR. Its body lists `Closes #n` for every issue the release's PRs named (see § Closing issues), refreshed whenever the workflow is re-run while the PR is open. The PRs are found through the pull request GitHub associates with each commit since the previous prepare line; the subject's trailing `(#n)` is only the fallback. `node scripts/release-scope.mjs --version <X.Y.Z> --release-pr <n>` (it reads the fetched `origin/dev`, or `--ref <rev>`, and needs `--version` with `--release-pr`) lists the PRs the release carries and exits 1 when a PR's closing keyword is missing from the release PR's body, so run it before merging the release PR. [`.claude/skills/release/SKILL.md`](.claude/skills/release/SKILL.md) is the maintainer runbook that walks these steps in order and does the issue and roadmap bookkeeping around them.
-Squash-merge it **with that same title** once checks pass. `Release` then tags
-`devcycle--vX.Y.Z` and publishes the GitHub release from that version's CHANGELOG section.
-After every release, `main` has to be merged back into `dev`. The `Back-merge` workflow does this
-for you: on each push to `main` it merges `main` into `dev` and pushes — no PR, no manual step —
-and the run is green. It only turns **red** when `main` cannot be merged into `dev` without a
-conflict, which is the one case a human must resolve; on a release push it also opens a fallback
-PR so the resolution has somewhere to land. A weekly run re-checks and heals (or, on a conflict,
-alarms) in case a push-time run was ever missed.
+Squash-merge the prep PR under that same title once `CI passed` is green. The push to `dev` starts
+`.github/workflows/release-pr.yml`, which opens the `main` ← `dev` release PR under the release
+title; that push's `Validate` run is the release PR's checks. Its body lists `Closes #n` for every
+issue the release's PRs named (see § Closing issues). Only a push headed by a prepare commit starts
+the workflow, so a PR merged into `dev` after the prep PR ships in the release without being added to
+that body. The PRs are found through the pull request GitHub associates with each commit since the
+previous prepare line; the subject's trailing `(#n)` is only the fallback.
+`node scripts/release-scope.mjs --version <X.Y.Z> --release-pr <n>` (it reads the fetched
+`origin/dev`, or `--ref <rev>`, and needs `--version` with `--release-pr`) lists the PRs the release
+carries and exits 1 when a PR's closing keyword is missing from the release PR's body, so run it
+before merging the release PR.
+[`.claude/skills/release/SKILL.md`](.claude/skills/release/SKILL.md) is the maintainer runbook that
+walks these steps in order and does the issue and roadmap bookkeeping around them.
 
-`Prepare release` opens its own PR, which requires **Settings → Actions → General → Allow GitHub
-Actions to create and approve pull requests** to be enabled. Without it the workflow fails after
-pushing the bump, with that instruction in its log; re-running it once the setting is on opens the
-missing PR without bumping again.
+Squash-merge the release PR **with its own title** once checks pass. `Release` re-runs the Linux
+gates on `main`, reuses the Windows result when that exact tree has already passed (and runs the
+Windows tests otherwise), then tags `devcycle--vX.Y.Z` and publishes the GitHub release from that
+version's CHANGELOG section.
+
+After every release, `main` has to be merged back into `dev`. On each push to `main` the
+`Back-merge` workflow opens a `main` → `dev` PR and turns on auto-merge with a merge commit. GitHub
+holds the checks of a workflow-opened PR until a person clicks **Approve workflows to run** on it;
+after that one click the PR merges itself once `CI passed` is green. The `Back-merge` run turns
+**red** when `main` cannot be merged into `dev` without a conflict, which is the case a human must
+resolve, in that PR. A weekly run re-checks in case a push-time run was ever missed.
+
+Both workflows open their PR with the implicit token, which requires **Settings → Actions → General →
+Allow GitHub Actions to create and approve pull requests** to be enabled; without it they fail with
+that instruction in their log, and re-running once the setting is on opens the missing PR. The
+back-merge also needs **Settings → General → Allow auto-merge**.
 
 **Nothing pushes to `main`.** The version bump arrives inside the release PR, so `main` only
 ever changes through a checked pull request — which is what lets a ruleset require exactly

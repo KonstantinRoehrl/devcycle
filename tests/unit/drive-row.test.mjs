@@ -4,7 +4,7 @@ import { spawnSync } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
-import { makeRepo } from "./helpers.mjs";
+import { makeRepo, slowTier } from "./helpers.mjs";
 import { gitToplevel, repoSlug } from "../../scripts/run-record.mjs";
 import { rewriteCeiling, rowField, setAdvisor, setEscalate } from "../../scripts/drive-row.mjs";
 import { ceilingFrom, describeEscalation, parseAdvisor, parseEscalateToken } from "../../scripts/model-policy.mjs";
@@ -14,14 +14,14 @@ const SCRIPT = fileURLToPath(new URL("../../scripts/drive-row.mjs", import.meta.
 const HASH = "0123456789ab";
 const ROW = `auto model=claude-opus-5-5 effort=high opted=2026-12-05T09:00:00Z via=answer escalate=fable:2@${HASH}~opus advisor=opus~opus`;
 
-test("rowField reads one field of the row, never a field that merely ends in the key", () => {
+test("rowField reads one field of the row, never a field that merely ends in the key", slowTier(), () => {
   assert.equal(rowField(ROW, "model"), "claude-opus-5-5");
   assert.equal(rowField(ROW, "advisor"), "opus~opus");
   assert.equal(rowField(`auto xmodel=a model=b`, "model"), "b");
   assert.equal(rowField("auto opted=x", "advisor"), null);
 });
 
-test("the model policy reads each field of the row by rowField's rule, never one that merely ends in the key", () => {
+test("the model policy reads each field of the row by rowField's rule, never one that merely ends in the key", slowTier(), () => {
   const row = `auto x-model=claude-haiku-4-5 model=claude-opus-5-5 x-advisor=sonnet advisor=opus~opus x-escalate=opus:1@${HASH}~haiku escalate=none@${HASH}~opus`;
   assert.deepEqual({
     ceiling: ceilingFrom({ driveRow: row, callerDriven: true }).ceiling,
@@ -31,14 +31,14 @@ test("the model policy reads each field of the row by rowField's rule, never one
   }, { ceiling: "claude-opus-5-5", advisor: "opus", tokenCeiling: "opus", escalation: ", no escalation approved" });
 });
 
-test("rewriteCeiling sets model= and effort= and clears every answer given under the old ceiling", () => {
+test("rewriteCeiling sets model= and effort= and clears every answer given under the old ceiling", slowTier(), () => {
   assert.equal(rewriteCeiling(ROW, { model: "claude-sonnet-5-5", effort: "medium" }),
     "auto model=claude-sonnet-5-5 effort=medium opted=2026-12-05T09:00:00Z via=answer");
   assert.equal(rewriteCeiling("auto model=claude-opus-5-5 opted=x via=knob", { model: "claude-sonnet-5-5", effort: "default" }),
     "auto model=claude-sonnet-5-5 effort=default opted=x via=knob");
 });
 
-test("setAdvisor and setEscalate replace their own field, or append it", () => {
+test("setAdvisor and setEscalate replace their own field, or append it", slowTier(), () => {
   assert.equal(setAdvisor(ROW, "advisor=none~opus"), ROW.replace("advisor=opus~opus", "advisor=none~opus"));
   assert.equal(setAdvisor("auto model=m via=answer", "advisor=opus~unranked"), "auto model=m via=answer advisor=opus~unranked");
   const token = `escalate=none@${HASH}~opus`;

@@ -5,7 +5,7 @@ import { readFileSync, readdirSync, writeFileSync, existsSync, realpathSync, mkd
 import { join, dirname } from "node:path";
 import { createHash } from "node:crypto";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
-import { gitInit, makeRepo } from "./helpers.mjs";
+import { gitInit, makeRepo, slowTier } from "./helpers.mjs";
 import platform from "../../workflows/lib/platform.js";
 import { repoSlug, hashSession, recordPath, gitToplevel, diffStats, runRows } from "../../scripts/run-record.mjs";
 
@@ -891,7 +891,7 @@ const DRIVE_ROW = {
   stallCount: 0,
 };
 
-test("the drive kind accepts a session-end row with its optional fields and rejects an unknown exitReason", () => {
+test("the drive kind accepts a session-end row with its optional fields and rejects an unknown exitReason", slowTier(), () => {
   const schema = JSON.parse(readFileSync(join(REPO_ROOT, "tests/fixtures/run-record.schema.json"), "utf8"));
   const sub = subSchemaFor(schema, "drive");
   assert.ok(sub, "the schema must declare a drive kind");
@@ -1258,7 +1258,7 @@ test("append rejects a session-end rule or action the schema does not permit", (
   assert.equal(readFileSync(recordPath(repo, runId), "utf8").trim().split("\n").length, 1);
 });
 
-test("drive and agent-trace rows accept the optional end-rule fields", () => {
+test("drive and agent-trace rows accept the optional end-rule fields", slowTier(), () => {
   const drive = GOLDEN.find((o) => o.kind === "drive");
   const trace = GOLDEN.find((o) => o.kind === "agent-trace");
   const driveSub = subSchemaFor(SCHEMA, "drive");

@@ -1,4 +1,4 @@
-import "./helpers.mjs";
+import { slowTier } from "./helpers.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { mkdirSync, writeFileSync } from "node:fs";
@@ -50,7 +50,7 @@ test("rejectsByDepthBand joins each review to its implementer's worst depth band
   });
 });
 
-test("resetReport: the join spans a run's session windows; only a walked session that another followed is a missing row", () => {
+test("resetReport: the join spans a run's session windows; only a walked session that another followed is a missing row", slowTier(), () => {
   const dir = runsDir({
     [RUN]: [
       runLine(RUN),

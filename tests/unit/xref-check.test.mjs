@@ -32,6 +32,20 @@ test("flags a dangling template path, passes a resolving one", () => {
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
+test("--strict exits 1 on a broken reference and 0 on a clean tree", () => {
+  const broken = makeFixture({ "b.md": "[badfile](missing.md)\n" });
+  const clean = makeFixture({ "a.md": "# Heading\n", "b.md": "[ok](a.md#heading)\n" });
+  try {
+    const failed = run(["--strict", "--dir", broken], broken);
+    assert.equal(failed.status, 1, failed.stderr);
+    assert.match(failed.stdout, /missing\.md \(missing file\)/);
+    assert.equal(run(["--strict", "--dir", clean], clean).status, 0);
+  } finally {
+    rmSync(broken, { recursive: true, force: true });
+    rmSync(clean, { recursive: true, force: true });
+  }
+});
+
 test("flags a dangling relative markdown link and a bad anchor", () => {
   const dir = makeFixture({
     "a.md": "# Heading One\n\n## Sub Section\n",
