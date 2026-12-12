@@ -6,13 +6,12 @@ import { fileURLToPath } from "node:url";
 
 const ROOT = fileURLToPath(new URL("../..", import.meta.url));
 const LAYER = "workflows/lib/platform.js";
-const TOOL_CALL = /([A-Za-z_$][\w$.]*)\(\s*["'`](claude|gh|codex|sh|ps|kill|\/bin\/sh)["'`]\s*[,)]/g;
+const TOOL_CALL = /([A-Za-z_$][\w$.]*)\(\s*["'`](claude|gh|sh|ps|kill|\/bin\/sh)["'`]\s*[,)]/g;
 const PLATFORM_READ = /\bprocess\.platform\b|\bos\.platform\(\)|import\s*\{[^}]*\bplatform\b[^}]*\}\s*from\s*["'](?:node:)?os["']/g;
 // A call that hands a tool name to one of these wrappers is allowed: each resolves its command
 // through the layer's spawnSpec in `home` (its default launcher, where a test can inject another).
 const WRAPPERS = {
   "workflows/lib/agent-cli.js": { callees: ["run"], home: "workflows/lib/agent-cli.js" },
-  "workflows/review-panel.js": { callees: ["run"], home: "workflows/lib/agent-cli.js" },
   "scripts/pr-review-post.mjs": { callees: ["exec"], home: "scripts/pr-review-intake.mjs" },
   "scripts/pr-review-intake.mjs": { callees: ["exec"], home: "scripts/pr-review-intake.mjs" },
   "scripts/issue-triage-git.mjs": { callees: ["call"], home: "scripts/issue-triage-git.mjs" },

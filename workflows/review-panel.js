@@ -11,7 +11,6 @@
 //   { scope: {ref: string} | {paths: string[]},   // exactly one of the two
 //     specPath?: string,
 //     lenses?: (string | {key: string, charter: string})[],
-//     crossModel?: boolean,
 //     decisionPath: string,  // the decision record engine selection wrote; see "Launcher guard"
 //     resultDir?: string }  // a directory directly under .devcycle/review/, see "Result files"
 // Output (stdout, JSON):
@@ -30,19 +29,17 @@
 // Stages: 1) read-only lens reviewers in parallel — the caller's lenses when
 // `lenses` is given, the three built-ins (spec, correctness, simplify)
 // otherwise, minus the spec lens when no specPath is given (dropped, and
-// disclosed in `notes`); cross-model codex lens only when crossModel ->
-// 2) adversarial per-finding verification, its method spliced from
-// agents/red-team-reviewer.md (unverified findings are marked, never
-// dropped) -> 3) dedup by file+claim -> 4) reconciler ranks confirmed
+// disclosed in `notes`) -> 2) adversarial per-finding verification, its method
+// spliced from agents/red-team-reviewer.md (unverified findings are marked,
+// never dropped) -> 3) dedup by file+claim -> 4) reconciler ranks confirmed
 // findings by severity.
 //
 // READ-ONLY toward the reviewed code: the script itself only runs `git diff`/`git rev-parse`;
 // the lens reviewers get --tools "Read,Grep,Glob"; the adversarial verifier
 // additionally gets Bash so it can re-run and recompute a claim (still read-only
-// in intent — no --permission-mode is passed, so nothing grants writes); the
-// codex lens runs with --sandbox read-only. Nothing here mutates tracked files or git. The one
-// write is the result files below, only when `resultDir` is given, and only under the gitignored
-// .devcycle/review/.
+// in intent — no --permission-mode is passed, so nothing grants writes).
+// Nothing here mutates tracked files or git. The one write is the result files below, only when
+// `resultDir` is given, and only under the gitignored .devcycle/review/.
 //
 // Result files: with `resultDir`, `<resultDir>/<lens>.json` takes each lens job's result as it
 // resolves, `_refutation.json` each finding's verdict, `_args.json` the arguments, so a stopped
@@ -71,11 +68,10 @@
 "use strict";
 
 const { execFileSync } = require("node:child_process");
-const { readFileSync, existsSync, mkdtempSync, rmSync } = require("node:fs");
+const { readFileSync, existsSync } = require("node:fs");
 const { join, resolve } = require("node:path");
-const os = require("node:os");
 const platform = require("./lib/platform.js");
-const { makeLogger, run, claudeStructured: claudeStructuredCli } = require("./lib/agent-cli.js");
+const { makeLogger, claudeStructured: claudeStructuredCli } = require("./lib/agent-cli.js");
 const {
   RESULT_DIR_SHAPE, SAVED_ARGS_FILE, REFUTATION_FILE, contentKey, lensResultFile, refutationKey, readJsonObject, createResultStore,
 } = require("./lib/result-store.js");
@@ -84,8 +80,8 @@ const DIFF_CHAR_CAP = 60_000;
 const SPEC_CHAR_CAP = 30_000;
 const VERIFY_CONCURRENCY = 4;
 // Stage 1 fans out lenses x diff-chunks; an oversize diff split into N chunks
-// would otherwise spawn lenses*N claude processes at once, plus one codex per
-// chunk under crossModel. Same cap as stage 2's verification, same reason.
+// would otherwise spawn lenses*N claude processes at once. Same cap as stage 2's
+// verification, same reason.
 const LENS_CONCURRENCY = 4;
 const SEVERITIES = ["critical", "high", "medium", "low"];
 const DECISION_REFUSED_EXIT = 3;
@@ -143,7 +139,7 @@ function parseArgs() {
   try {
     args = JSON.parse(process.argv[2] ?? "");
   } catch {
-    fatal("argv[2] must be a JSON object: { scope, specPath?, lenses?, crossModel?, decisionPath }");
+    fatal("argv[2] must be a JSON object: { scope, specPath?, lenses?, decisionPath }");
   }
   if (args.resultDir !== undefined) {
     if (typeof args.resultDir !== "string" || !RESULT_DIR_SHAPE.test(platform.toPosixPath(resolve(args.resultDir)))) {
@@ -219,7 +215,6 @@ function parseArgs() {
     specPath: typeof args.specPath === "string" ? args.specPath : null,
     lenses: selected,
     specLensDropped,
-    crossModel: args.crossModel === true,
     maxChunks: Number.isInteger(args.maxChunks) ? args.maxChunks : null,
     decisionPath: args.decisionPath,
     resultDir: resultDir ?? null,
@@ -499,49 +494,6 @@ async function runClaudeLens(lens, ctx, model) {
   return { lens: lens.key, findings, strengths, note: null, cost: res.cost ?? null };
 }
 
-// Cross-model lens via the codex CLI (read-only sandbox). Degrades gracefully:
-// if codex is unavailable or its output is unusable, the lens is skipped with
-// a note in the summary — the panel itself still succeeds.
-async function runCrossModelLens(ctx) {
-  const outDir = mkdtempSync(join(os.tmpdir(), "devcycle-panel-"));
-  const outFile = join(outDir, "last-message.txt");
-  try {
-    const prompt = [
-      lensPrompt(LENS_CHARTERS.correctness, ctx),
-      ``,
-      `Cross-model pass: you are a second, independent model auditing this diff for`,
-      `anything the primary reviewers may have missed (any lens). Respond with ONLY a`,
-      `JSON object: {"findings":[{"file":string,"line":integer|null,"claim":string,`,
-      `"severity":"critical"|"high"|"medium"|"low","measuredAgainst":string}]}. No prose`,
-      `outside the JSON.`,
-    ].join("\n");
-    const res = await run("codex", [
-      "exec", "--sandbox", "read-only", "--skip-git-repo-check",
-      "-o", outFile, prompt,
-    ]);
-    if (res.spawnError) return { lens: "cross-model", findings: [], note: "cross-model lens skipped: codex CLI not available", cost: null };
-    if (res.timedOut) return { lens: "cross-model", findings: [], note: "cross-model lens skipped: codex timed out", cost: null };
-    // Overflow is a transport failure like timedOut/spawnError (agent-cli run() SIGKILLs the
-    // child and truncates the buffer): skip the lens rather than parse the truncated output.
-    if (res.overflow) return { lens: "cross-model", findings: [], note: "cross-model lens skipped: codex output exceeded the buffer cap", cost: null };
-    let message = "";
-    try {
-      message = readFileSync(outFile, "utf8");
-    } catch {
-      message = res.stdout;
-    }
-    const jsonMatch = message.match(/\{[\s\S]*\}/);
-    if (!jsonMatch) return { lens: "cross-model", findings: [], note: "cross-model lens skipped: no JSON in codex output", cost: null };
-    const parsed = JSON.parse(jsonMatch[0]);
-    const findings = (parsed.findings ?? []).filter(hasFileAndClaim).map((f) => normalizeFinding(f, "cross-model"));
-    return { lens: "cross-model", findings, note: null, cost: null };
-  } catch (e) {
-    return { lens: "cross-model", findings: [], note: `cross-model lens skipped: ${String(e).slice(0, 200)}`, cost: null };
-  } finally {
-    rmSync(outDir, { recursive: true, force: true });
-  }
-}
-
 // ---------- stage 2: adversarial verification ----------
 
 // The verifier's adversarial method is the plugin's red-team-reviewer agent
@@ -671,10 +623,9 @@ const SUMMARY_SCHEMA = {
 };
 
 // Per-lens cost rollup (§M7). Stage-1 lens jobs carry a per-call cost (res.cost from
-// claudeStructured; null when the CLI omitted total_cost_usd, and for the codex cross-model
-// lens which has no claude envelope). Sum by lens.key; verify + reconcile are not per-lens, so
-// they fold into one panel-overhead entry. A zero-cost lens is still emitted so the run record
-// shows the lens ran.
+// claudeStructured; null when the CLI omitted total_cost_usd). Sum by lens.key; verify +
+// reconcile are not per-lens, so they fold into one panel-overhead entry. A zero-cost lens is
+// still emitted so the run record shows the lens ran.
 function aggregateLensCosts({ lensResults, verifyCost = 0, reconcileCost = 0 }) {
   const byLens = new Map();
   for (const r of lensResults) {
@@ -738,9 +689,9 @@ async function reconcile(findings, notes, model) {
 
 // Build the stage-1 job descriptors: the spec lens (wantsSpec) runs once over the whole diff
 // (scope "full-diff", no chunk), every other lens runs once per reviewed chunk (scope "chunk",
-// carrying its chunk), and — when crossModel — a cross-model job per reviewed chunk.
-// Pure and deterministic; main() maps each descriptor to its runGuarded(...) job.
-function buildLensJobs({ lenses, reviewedChunks, crossModel }) {
+// carrying its chunk). Pure and deterministic; main() maps each descriptor to its
+// runGuarded(...) job.
+function buildLensJobs({ lenses, reviewedChunks }) {
   const descriptors = [];
   for (const lens of lenses) {
     if (lens.wantsSpec) {
@@ -749,11 +700,6 @@ function buildLensJobs({ lenses, reviewedChunks, crossModel }) {
       for (const chunk of reviewedChunks) {
         descriptors.push({ lensKey: lens.key, kind: "claude-lens", scope: "chunk", chunk, lens });
       }
-    }
-  }
-  if (crossModel) {
-    for (const chunk of reviewedChunks) {
-      descriptors.push({ lensKey: "cross-model", kind: "cross-model", scope: "chunk", chunk });
     }
   }
   return descriptors;
@@ -852,20 +798,10 @@ async function main() {
   const verifyCtx = { scopeLabel, specPath: args.specPath, spec: spec.text, diff: null, fileList };
 
   // Stage 1: the spec lens reviews the whole diff once; every other lens reviews each reviewed
-  // chunk; cross-model runs per reviewed chunk. buildLensJobs is the pure descriptor builder;
-  // here each descriptor becomes its runGuarded(...) job, with the spec lens carrying the whole
-  // (truncated) diff + spec text, and per-chunk lenses carrying their chunk with no spec.
-  const lensJobs = buildLensJobs({ lenses: args.lenses, reviewedChunks: diffChunks, crossModel: args.crossModel }).map((desc) => {
-    if (desc.kind === "cross-model") {
-      const cmCtx = { scopeLabel, specPath: args.specPath, diff: desc.chunk, fileList, spec: null };
-      const jobKey = contentKey("cross-model", lensPrompt(LENS_CHARTERS.correctness, cmCtx));
-      return { kind: "cross-model", run: () =>
-        runGuarded(
-          () => reuseOrRunLens(store, "cross-model", jobKey, () => runCrossModelLens(cmCtx)),
-          (msg) => ({ lens: "cross-model", findings: [], strengths: [], note: `cross-model lens crashed: ${msg}` }),
-        ),
-      };
-    }
+  // chunk. buildLensJobs is the pure descriptor builder; here each descriptor becomes its
+  // runGuarded(...) job, with the spec lens carrying the whole (truncated) diff + spec text,
+  // and per-chunk lenses carrying their chunk with no spec.
+  const lensJobs = buildLensJobs({ lenses: args.lenses, reviewedChunks: diffChunks }).map((desc) => {
     const lens = desc.lens;
     let ctx;
     if (desc.scope === "full-diff") {
@@ -876,17 +812,16 @@ async function main() {
       ctx = { scopeLabel, specPath: args.specPath, diff: desc.chunk, fileList, spec: null };
     }
     const jobKey = contentKey("claude-lens", lensPrompt(lens.charter, ctx));
-    return { kind: "claude-lens", run: () =>
+    return () =>
       runGuarded(
         () => reuseOrRunLens(store, lens.key, jobKey, () => runClaudeLens(lens, ctx, model)),
         (msg) => ({ lens: lens.key, findings: [], strengths: [], note: `lens "${lens.key}" crashed: ${msg}` }),
-      ),
-    };
+      );
   });
   const lensResults = await mapLimit(
     lensJobs,
     LENS_CONCURRENCY,
-    (job) => job.run(),
+    (job) => job(),
     `stage 1: ${diffChunks.length} chunk(s) × ${args.lenses.length} lens(es) → ${lensJobs.length} job(s)`,
   );
 
@@ -895,9 +830,7 @@ async function main() {
   for (const r of lensResults) if (r.note) notes.push(r.note);
   const reusedJobs = lensResults.filter((r) => r.reused).length;
   if (reusedJobs) notes.push(`resumed round: reused ${reusedJobs} of ${lensJobs.length} lens job(s) from ${args.resultDir}`);
-  const claudeLensJobCount = lensJobs.filter((j) => j.kind === "claude-lens").length;
-  const failedClaudeLenses = lensResults.filter((r, i) => r.note && lensJobs[i].kind === "claude-lens").length;
-  if (claudeLensJobCount > 0 && failedClaudeLenses === claudeLensJobCount) {
+  if (lensResults.length > 0 && lensResults.every((r) => r.note)) {
     fatal(`all lens reviewers failed: ${notes.join("; ")}`);
   }
 

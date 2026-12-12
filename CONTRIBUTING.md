@@ -37,8 +37,8 @@ say in the PR how you did; the prose scenario harness that used to hold it was r
 ## Deterministic tests for the scripts and workflows
 
 The Node code under `scripts/` and `workflows/` has ordinary unit tests in `tests/unit/`, one
-suite per script. The two workflow engines are run end to end with fake `claude`/`codex`
-executables placed first on `PATH`, so a full pipeline is exercised without a model call. If
+suite per script. The two workflow engines are run end to end with a fake `claude`
+executable placed first on `PATH`, so a full pipeline is exercised without a model call. If
 you change `review-panel.js`, `mechanical-sweep.js`, or any `scripts/*.mjs`, extend that
 script's suite with the behavior you changed.
 
@@ -78,7 +78,7 @@ near-identical prose, and a second pass over content words catches a fair share 
 rule restated in different words, but neither pass judges whether the surviving copy is the
 right owner.
 
-Operating-system differences have one owner as well: `workflows/lib/platform.js`. Product code outside it never checks `process.platform` and never launches `claude`, `gh`, `codex`, `sh`, `ps` or `kill` by bare name; it asks the layer, whose functions take the platform as an argument so a test can run the Windows branch on Linux and the reverse. `tests/unit/platform-ownership.test.mjs` enforces this; a new wrapper that takes a tool name goes on its `WRAPPERS` list by hand.
+Operating-system differences have one owner as well: `workflows/lib/platform.js`. Product code outside it never checks `process.platform` and never launches `claude`, `gh`, `sh`, `ps` or `kill` by bare name; it asks the layer, whose functions take the platform as an argument so a test can run the Windows branch on Linux and the reverse. `tests/unit/platform-ownership.test.mjs` enforces this; a new wrapper that takes a tool name goes on its `WRAPPERS` list by hand.
 
 ## Citations
 

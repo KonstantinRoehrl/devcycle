@@ -5,7 +5,7 @@
 // machine's identity, where Git for Windows keeps `sh`, `ps` and `kill`, and how a child's whole process
 // tree is found, signalled and checked for survivors, and how the machine's processes are listed. They are
 // answered here, once, so the rest of the plugin asks this module instead of checking `process.platform`
-// itself or spawning a bare `claude`/`gh`/`codex`.
+// itself or spawning a bare `claude`/`gh`.
 //
 // Two environment variables are test hooks: DEVCYCLE_POWERSHELL replaces the PowerShell a Windows query
 // runs, and DEVCYCLE_PS replaces the process listing on every OS with a program that prints POSIX `ps`
@@ -29,7 +29,7 @@ const spawnSync = (...args) => childProcess.spawnSync(...args);
 // the developer's quota and act on their account. The marker is how spawnSpec tells a fake's bin
 // directory from an installed CLI's.
 const FAKE_BIN_MARKER = ".devcycle-fake-bin";
-const GUARDED_TOOLS = Object.freeze(["claude", "gh", "codex"]);
+const GUARDED_TOOLS = Object.freeze(["claude", "gh"]);
 
 // cmd.exe's metacharacters. ^ escapes one outside quotes, and a ^-escaped quote does not open one, so
 // escaping every one of them leaves cmd nothing to interpret.

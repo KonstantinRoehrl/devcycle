@@ -27,7 +27,7 @@ function realLookingBin(name) {
 const underTest = (PATH) => ({ ...process.env, PATH, NODE_TEST_CONTEXT: "child-v8" });
 
 test("GUARDED_TOOLS names the CLIs a test must never reach for real", () => {
-  assert.deepEqual([...GUARDED_TOOLS], ["claude", "gh", "codex"]);
+  assert.deepEqual([...GUARDED_TOOLS], ["claude", "gh"]);
   assert.ok(Object.isFrozen(GUARDED_TOOLS));
 });
 
