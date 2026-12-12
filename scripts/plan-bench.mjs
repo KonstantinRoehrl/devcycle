@@ -131,7 +131,7 @@ export function goAheadToken({ manifestText, answersTexts, arms, passId, budget,
  * everything else fixed so arms differ only in planningStrategy.
  * @param {string} arm one of ARMS
  * @param {{implementerModel: string}} opts
- * @returns {Record<string, string|boolean>} each value typed as .claude-plugin/plugin.json declares its knob
+ * @returns {Record<string, string>} each value typed as .claude-plugin/plugin.json declares its knob
  */
 export function benchKnobs(arm, { implementerModel }) {
   return {

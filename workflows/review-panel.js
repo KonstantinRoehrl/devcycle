@@ -695,10 +695,10 @@ function buildLensJobs({ lenses, reviewedChunks }) {
   const descriptors = [];
   for (const lens of lenses) {
     if (lens.wantsSpec) {
-      descriptors.push({ lensKey: lens.key, kind: "claude-lens", scope: "full-diff", lens });
+      descriptors.push({ lensKey: lens.key, scope: "full-diff", lens });
     } else {
       for (const chunk of reviewedChunks) {
-        descriptors.push({ lensKey: lens.key, kind: "claude-lens", scope: "chunk", chunk, lens });
+        descriptors.push({ lensKey: lens.key, scope: "chunk", chunk, lens });
       }
     }
   }

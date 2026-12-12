@@ -5,7 +5,7 @@ Set options with `/plugin configure devcycle@devcycle` (or
 `gitPolicy`, `docTrackingPolicy`, `reviewDepth` and `onDeviceGate` are pick-lists with their
 default preselected. Everything has a working default; configure nothing and the pipeline still
 runs. The first time `/devcycle:cycle` runs with nothing configured, it asks one question — which
-`profile` to run — and never asks again; answer *customize* instead and it asks the five
+`profile` to run — and never asks again; answer *customize* instead and it asks the four
 behavioral options in one batch.
 
 The knob history — every `userConfig` addition, rename, and deprecation and the version each

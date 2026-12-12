@@ -281,7 +281,7 @@ test("buildLensJobs builds claude lens jobs only, even when a caller still passe
     reviewedChunks: ["chunkA"],
     crossModel: true,
   });
-  assert.deepEqual(jobs.map((j) => j.kind), ["claude-lens"]);
+  assert.deepEqual(jobs.map((j) => j.lensKey), ["correctness"]);
 });
 
 // ---------- end-to-end against a stubbed claude CLI ----------
