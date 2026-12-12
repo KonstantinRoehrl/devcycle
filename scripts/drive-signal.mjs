@@ -71,3 +71,6 @@ function main(argv) {
 }
 
 if (isMain(import.meta.url, process.argv[1])) main(process.argv.slice(2));
+
+// probe: a platform check outside its owner
+export const probeIsWindows = process.platform === "win32";
