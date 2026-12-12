@@ -332,3 +332,5 @@ keep arriving post-release, the fix did not hold across the userbase even though
 This is a maintainer habit, not a script. Automating it would need issue-tracker credentials no
 local run has, and would be one more surface to keep honest for a signal only a human should
 weigh.
+
+Probe: see [the probe page](docs/probe-does-not-exist.md) and `scripts/probe-does-not-exist.mjs`.
