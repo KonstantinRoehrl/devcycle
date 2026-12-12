@@ -461,6 +461,42 @@ test("--detach returns only once the driver it started has handed off the previo
   }
 });
 
+// A preload in the detaching parent alone holds its first timer after the spawn until the driver it
+// started has exited, so its next check finds the run over and the lock released, as a short run that
+// falls between two polls does. The file it writes shows the timer was held.
+test("--detach reports a driver that finished between two of its checks as started", async () => {
+  const root = makeCycle();
+  const h = harness([{ ledger: DONE, stage: "branch-review" }]);
+  const preload = join(dirname(h.callsPath), "late-poll.cjs");
+  const held = join(dirname(h.callsPath), "held-pid.txt");
+  writeFileSync(preload, [
+    'const cp = require("node:child_process");',
+    'if (process.argv.includes("--detach")) {',
+    "  const { spawn } = cp;",
+    "  const timeout = globalThis.setTimeout;",
+    "  cp.spawn = (cmd, args, opts) => {",
+    "    const child = spawn(cmd, args, opts);",
+    "    if (opts?.detached) globalThis.setTimeout = (fn, ms) => {",
+    "      globalThis.setTimeout = timeout;",
+    `      require("node:fs").writeFileSync(${JSON.stringify(held)}, String(child.pid));`,
+    '      if (child.exitCode === null) child.once("exit", () => timeout(fn, ms));',
+    "      else timeout(fn, ms);",
+    "    };",
+    "    return child;",
+    "  };",
+    '  require("node:module").syncBuiltinESMExports();',
+    "}",
+  ].join("\n"));
+  const env = { ...h.env, NODE_OPTIONS: `${h.env.NODE_OPTIONS ?? ""} --require "${preload.replaceAll("\\", "/")}"` };
+  const r = spawnSync(process.execPath, [DRIVER, "--state", join(root, ".devcycle", "state.md"), "--claude", h.bin, "--detach"], { cwd: root, env, encoding: "utf8", timeout: 60000 });
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.ok(existsSync(held), "the parent's poll timer was never held, so this run proves nothing");
+  assert.match(r.stdout, /^\{"pid":\d+,/, `a driver that ran to its end was not reported as started: ${r.stderr}`);
+  assert.equal(JSON.parse(r.stdout).pid, Number(readFileSync(held, "utf8")));
+  assert.ok(!existsSync(lockPath(root)), "the driver had not finished when --detach returned");
+  assert.deepEqual(records(h).map((x) => x.exitReason), ["handoff"]);
+});
+
 // The fake claude notes the pid of whoever ran `plugin list`: its parent, which is the driver. On
 // Windows its parent is the cmd.exe that runs its .cmd shim, so the driver is that one's parent.
 const READER_PID = process.platform === "win32"
