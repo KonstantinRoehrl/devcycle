@@ -123,7 +123,7 @@ jobs:
           tar -xzf "$asset" gitleaks
           ./gitleaks git --no-banner --redact --exit-code 1 .
   windows:
-    name: Windows unit tests (${{ needs.changes.outputs.tier }}, ${{ matrix.shard }}/3, tree ${{ needs.changes.outputs.reuse-key }})
+    name: Windows unit tests (${{ needs.changes.outputs.tier }}, ${{ matrix.shard }}/2, tree ${{ needs.changes.outputs.reuse-key }})
     # The unit suite, on Windows with Git for Windows, which devcycle needs there, split by test
     # file into shards. Tier `full` runs every test and tier `pr` skips the slow tier
     # (tests/unit/helpers.mjs). The job name is the record the tree lookup reads to reuse a green
@@ -138,7 +138,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3]
+        shard: [1, 2]
     env:
       DEVCYCLE_TEST_TIER: ${{ needs.changes.outputs.tier }}
     steps:
@@ -153,7 +153,7 @@ jobs:
         shell: bash
         env:
           SHARD: ${{ matrix.shard }}
-        run: node --test --test-shard="$SHARD/3" tests/unit/*.test.mjs
+        run: node --test --test-shard="$SHARD/2" tests/unit/*.test.mjs
   versions:
     name: Read the Claude Code versions CI tests against
     runs-on: ubuntu-24.04
