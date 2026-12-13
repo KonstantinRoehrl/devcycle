@@ -388,3 +388,12 @@ test("buildProgress carries the run's wait kind, and null for a run that names n
   assert.deepEqual(WAIT_KIND, { usageLimit: "usage-limit", backoff: "backoff" });
   assert.ok(Object.isFrozen(WAIT_KIND));
 });
+
+test("buildProgress writes the run's advisor total when there is one, with a plan or without, and no advisor key otherwise", slowTier(), () => {
+  const advisor = { alias: "opus", calls: 12, costUsd: 5.77, unmeasured: 1, countUnknown: false };
+  const plan = { overview: { waves: 0, tasks: 0, committed: 0, nextWave: null, perWave: [] }, positions: new Map(), entries: new Map() };
+  for (const p of [null, plan]) {
+    assert.deepEqual(buildProgress({ run: RUN, plan: p, advisor }).advisor, advisor);
+    assert.equal("advisor" in buildProgress({ run: RUN, plan: p }), false);
+  }
+});

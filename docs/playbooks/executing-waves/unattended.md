@@ -44,7 +44,12 @@ without the advisor and the driver stops `advisor-cap` between sessions, so the 
 to at most one session's overshoot (`references/drive.md` owns the row and the stop's answers).
 Advisor tokens bill at that family's rates and are counted inside each driven session's reported
 cost. Each consultation is one log line, `session <n> · advisor <alias> consulted (<k>) · <outcome>`,
-and a session's end line names the advisor's consultations and cost. It is not offered where
+and a session's end line names the advisor's consultations and cost. That cost is measured from the
+session's transcripts: it reads `at least $X` when only part of it could be priced, and `cost unknown`
+when none could, as for a new model [`scripts/pricing.mjs`](../../../scripts/pricing.mjs) does not
+list yet, never `$0.00`. The band's header and `--status` show the run's advisor total while it runs,
+and the `advisor-cap` stop detail uses the same wording, its `at least $X` naming how many sessions
+are unmeasured. It is not offered where
 `advisorUnavailable` in the same script gives a reason. A driver that cannot pass an allowed advisor
 runs without it and says why on each session's start line in `.devcycle/drive.log`. The facts are the `advisor-*` rows of
 [`references/platform-sources.md`](../../../references/platform-sources.md) § Facts.
