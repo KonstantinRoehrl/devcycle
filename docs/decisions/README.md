@@ -13,6 +13,15 @@ are evidence of their moment — they get a forward pointer here, never a rewrit
 
 **Supersedes:** nothing reversed. It extends the 2026-11-25 narrow-fit decision (`The drive band shows each tier's model, effort and context`), which orders only a task row's drops.
 
+**Budgets:** the drive docs' wording for the run's advisor total and for the unmeasured-cost field grows the closures that load `references/drive.md` and `references/ledger.md`, the planning closure among them.
+
+```text
+budget: context-budget.json commands/continue.md 93606
+budget: context-budget.json playbooks/executing-waves.md 136482
+budget: surface-budget.json surfaceTotal 8480
+budget: surface-budget.json allHopsBytes:playbooks/planning-waves.md 151626
+```
+
 ## 2026-12-12 — /devcycle:review gains an assessment mode (#595)
 
 **Decision:** `/devcycle:review` takes a `mode:assess` token, and a plain whole-repo review asks `review or assess?`. An assessment run judges whether each part of a repository has earned its place, and how well it works. Both verdicts sit on a tree that follows the repository's own containment, from the whole repository down, opened only where a part could be judged differently from the one holding it. Its rules live in `references/assessment.md`, which only `commands/review.md` reads. The all-hops closures of `playbooks/reviewing-the-branch.md` and `playbooks/planning-waves.md` get byte ceilings in `surface-budget.json`, which `tests/unit/review-assessment.test.mjs` measures.

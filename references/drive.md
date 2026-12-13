@@ -149,8 +149,8 @@ In this order, never dispatching a task from this session:
    as a background Bash task; when it returns, early on a keep-alive or at the end, follow
    `node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/drive.md when-the-run-ends`.
    Progress, per `wave-setup.mjs`'s `drive.watch`: at `end`, arm nothing more and tell the user in
-   one line that the band above the prompt shows the run, and `driveWatch` `wave` or `all` relays it
-   here instead. Otherwise arm
+   one line that the band above the prompt shows the run (its header carries step 9's advisor total),
+   and `driveWatch` `wave` or `all` relays it here instead. Otherwise arm
    `node "${CLAUDE_PLUGIN_ROOT}/scripts/drive-execution.mjs" --follow --state .devcycle/state.md --since <logOffset> --level <drive.watch>`
    under `Monitor` with its maximum timeout. Relay each line it prints to the user as one line,
    without its ` @<offset>` tail; a `wait:` line names when the run resumes, and is relayed once; at `--level all` that includes each advisor consultation line.
@@ -158,7 +158,9 @@ In this order, never dispatching a task from this session:
    exists, print `tail -f .devcycle/drive.log` and that Ctrl-C stops watching, never the driver.
 9. **Stand down.** Edit no file, commit nothing, walk no wave. When the user asks where the run is, run
    `node "${CLAUDE_PLUGIN_ROOT}/scripts/drive-execution.mjs" --status --state .devcycle/state.md`
-   and summarise it; it carries the run's advisor total and cost under `advisor`. When the user asks to stop the run, run
+   and summarise it; its `advisor` is the run's live total, finished sessions plus the running one (from
+   `.devcycle/drive-progress.json` while that holds one, else the run record): `calls`, `costUsd`,
+   `unmeasured` (sessions not fully measured) and `countUnknown`. When the user asks to stop the run, run
    `node "${CLAUDE_PLUGIN_ROOT}/scripts/drive-execution.mjs" --stop --state .devcycle/state.md`:
    the run ends `stopped`. Exit 1 means the signal was not delivered: report its message — the
    driver stops before its next session.
