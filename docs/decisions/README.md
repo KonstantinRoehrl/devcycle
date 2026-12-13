@@ -16,8 +16,8 @@ are evidence of their moment — they get a forward pointer here, never a rewrit
 **Budgets:**
 
 ```text
-budget: context-budget.json commands/review.md 32731
-budget: surface-budget.json surfaceTotal 8401
+budget: context-budget.json commands/review.md 33453
+budget: surface-budget.json surfaceTotal 8410
 ```
 
 ## 2026-12-12 — CI is one gated workflow that validates each tree once (#576)

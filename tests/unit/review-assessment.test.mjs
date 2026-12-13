@@ -2,8 +2,9 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { dirname, join } from "node:path";
+import { dirname, join, relative, sep } from "node:path";
 import { closure } from "../../scripts/context-closure.mjs";
+import { maintDir } from "../../scripts/maintenance-findings.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const read = (rel) => (existsSync(join(root, rel)) ? readFileSync(join(root, rel), "utf8") : "");
@@ -18,6 +19,7 @@ const section = (heading) => {
   const next = text.indexOf("\n## ", start + 1);
   return text.slice(start, next < 0 ? undefined : next);
 };
+const prose = (heading) => section(heading).replace(/\s+/g, " ");
 
 const HEADINGS = [
   "Promises",
@@ -71,6 +73,22 @@ test("neither the branch-review nor the planning closure reaches the assessment"
   }
 });
 
+// Every cycle loads these two closures, so raising a figure is a deliberate change.
+const CLOSURE_CEILINGS = {
+  "playbooks/reviewing-the-branch.md": 164523,
+  "playbooks/planning-waves.md": 151208,
+};
+
+test("the branch-review and planning closures do not grow", () => {
+  for (const [entry, ceiling] of Object.entries(CLOSURE_CEILINGS)) {
+    const { bytes } = closure(entry, { follow: "all", root });
+    assert.ok(
+      bytes <= ceiling,
+      `${entry}: the all-hops closure is ${bytes} bytes, over its ceiling of ${ceiling}. Cut what grew it; raising the figure is a deliberate decision, not a way to turn this test green`
+    );
+  }
+});
+
 test("earned place names its five points, the shared verdict words and the harm rule", () => {
   const text = section("Earned place");
   for (const point of [/serves a named promise/i, /evidence of need/i, /no simpler or built-in route/i, /proportionate/i, /test that fails without it/i]) {
@@ -110,4 +128,49 @@ test("the interview fits one call and keeps the core parts always on", () => {
   const text = section("The interview");
   assert.match(text, /four questions/i);
   assert.match(text, /earned-place test and the per-level verdicts always run/i);
+});
+
+test("lenses report findings and strengths, and the coordinator builds the rest", () => {
+  const text = prose("Lenses");
+  assert.match(text, /each non-`KEEP` verdict is a finding, with the five points in its claim/i);
+  assert.match(text, /each defended `KEEP` is a strength/i);
+  assert.match(text, /coordinator builds the concept inventory, the verdicts per level, the leads and the earlier-audit marks/i);
+  assert.match(text, /Every `REMOVE` and `CONSOLIDATE` the document prints is a finding that passed refutation/);
+});
+
+test("earlier audits name the store's folder and open only the records in scope", () => {
+  const store = `${relative(root, maintDir(root)).split(sep).join("/")}/`;
+  const text = prose("Earlier audits as leads");
+  assert.ok(text.includes(`\`${store}\``), `the section does not name ${store}`);
+  assert.match(text, /only the records whose affected files fall in the run's scope/i);
+  assert.doesNotMatch(text, /exports/);
+});
+
+test("optional parts reach the lenses, the document and the run's end only when picked", () => {
+  assert.match(prose("Lenses"), /earned place and any picked parts/i);
+  assert.match(prose("The document"), /for each part picked, the concept inventory, the earlier-audit table/i);
+  assert.match(prose("Slices"), /when slices were picked/i);
+});
+
+test("picked slices are grouped before the document, and the run starts no cycle", () => {
+  const text = prose("Slices");
+  assert.match(text, /grouped[^.]*before the document is written/i);
+  assert.match(text, /stops as that playbook does and never starts a cycle/i);
+});
+
+test("a failed point does not decide the verdict alone", () => {
+  assert.match(prose("Earned place"), /A failed point does not by itself mean `REMOVE`: the verdict is chosen on the whole case/);
+});
+
+test("research feeds the criteria question", () => {
+  const text = prose("Research before the interview");
+  assert.match(text, /criteria question/i);
+  assert.doesNotMatch(text, /slot-1/);
+});
+
+test("point 5 is tested by naming the test, and the deletion test informs point 4", () => {
+  const text = prose("Earned place");
+  assert.match(text, /Test point 5 by naming the test that would fail without the thing/);
+  assert.match(text, /never edit the tree to try it/i);
+  assert.match(text, /deletion test informs point 4/i);
 });
