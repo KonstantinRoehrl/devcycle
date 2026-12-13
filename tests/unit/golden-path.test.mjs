@@ -1607,6 +1607,10 @@ const DESCRIBES_NOT_GATES = [
 // structure. Guarded below: an entry that stops gating, or flips to affirmative, fails.
 const RUNLESS_SECTIONS = [
   "playbooks/writing-the-findings-document.md § ## Filing the findings to the PR — standalone `/devcycle:review`, `branch` scope, open PR only",
+  // The assessment runs only on standalone `/devcycle:review`, which mints no run record.
+  "commands/review.md § # /devcycle:review",
+  "references/assessment.md § ## The interview",
+  "references/assessment.md § ## The verdict tree",
 ];
 
 // A gate that runs before any run record exists must say so, rather than claim an append that
