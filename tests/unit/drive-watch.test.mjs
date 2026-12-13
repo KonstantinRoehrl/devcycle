@@ -504,7 +504,32 @@ test("statusReport carries the run's advisor total and cost when an advisor was 
     assert.equal("advisor" in statusReport({ statePath: c.statePath }), false, "no session passed an advisor");
     writeFileSync(record, [{ kind: "drive", advisorCalls: 2, advisorCostUsd: 0.25 }, { kind: "drive", advisorCalls: 1, advisorCostUsd: 0.5 }]
       .map((x) => JSON.stringify(x)).join("\n") + "\n");
-    assert.deepEqual(statusReport({ statePath: c.statePath }).advisor, { calls: 3, costUsd: 0.75, countUnknown: false });
+    assert.deepEqual(statusReport({ statePath: c.statePath }).advisor, { calls: 3, costUsd: 0.75, unmeasured: 0, countUnknown: false });
+  } finally {
+    if (prior === undefined) delete process.env.DEVCYCLE_RUNS_DIR;
+    else process.env.DEVCYCLE_RUNS_DIR = prior;
+  }
+});
+
+test("statusReport prefers the progress file's live advisor total, and falls back to the run record without one", () => {
+  const c = makeCycle("execution");
+  const runs = makeTempDir("drive-watch-runs-");
+  const prior = process.env.DEVCYCLE_RUNS_DIR;
+  process.env.DEVCYCLE_RUNS_DIR = runs;
+  try {
+    const record = join(runs, repoSlug(gitToplevel(c.root)), "0123456789abcdef.jsonl");
+    mkdirSync(dirname(record), { recursive: true });
+    writeFileSync(record, [{ kind: "drive", advisorCalls: 9, advisorCostUsd: 0 }].map((x) => JSON.stringify(x)).join("\n") + "\n");
+    assert.deepEqual(statusReport({ statePath: c.statePath }).advisor, { calls: 9, costUsd: 0, unmeasured: 1, countUnknown: false },
+      "a pre-fix $0 row is an unmeasured session");
+    const progress = join(c.root, ".devcycle", "drive-progress.json");
+    writeFileSync(progress, JSON.stringify({ v: 2, state: "running", advisor: { alias: "opus", calls: 10, costUsd: 0.4, unmeasured: 1, countUnknown: false } }) + "\n");
+    assert.deepEqual(statusReport({ statePath: c.statePath }).advisor, { calls: 10, costUsd: 0.4, unmeasured: 1, countUnknown: false },
+      "the running session's consultation is in the live total");
+    writeFileSync(progress, JSON.stringify({ v: 2, state: "running" }) + "\n");
+    assert.equal(statusReport({ statePath: c.statePath }).advisor.calls, 9, "a progress file without an advisor total falls back to the record");
+    writeFileSync(progress, "{ not json");
+    assert.equal(statusReport({ statePath: c.statePath }).advisor.calls, 9, "an unreadable progress file falls back too");
   } finally {
     if (prior === undefined) delete process.env.DEVCYCLE_RUNS_DIR;
     else process.env.DEVCYCLE_RUNS_DIR = prior;

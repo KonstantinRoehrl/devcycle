@@ -112,11 +112,16 @@ function logTail(path) {
 
 const withTail = (run, statePath) => ({ ...run, logTail: logTail(logOf(statePath)), capped: cappedTasks(statePath) });
 
-// The advisor total of the run the state file names; absent when no session of it passed an advisor.
+// The driver's live total from the progress file, which counts the running session too; without one,
+// the finished sessions of the run the state file names. Absent when no session of it passed an advisor.
 function advisorOf(statePath) {
-  const root = rootOf(statePath);
-  const { passed, calls, costUsd, countUnknown } = advisorUseOfRun(runRows(root, field(readFileSync(statePath, "utf8"), "run")));
-  return passed ? { advisor: { calls, costUsd, countUnknown } } : {};
+  let total = readProgress(statePath)?.advisor;
+  if (!total) {
+    total = advisorUseOfRun(runRows(rootOf(statePath), field(readFileSync(statePath, "utf8"), "run")));
+    if (!total.passed) return {};
+  }
+  const { calls, costUsd, unmeasured, countUnknown } = total;
+  return { advisor: { calls, costUsd, unmeasured, countUnknown } };
 }
 
 export function statusReport({ statePath }) {
