@@ -16,8 +16,8 @@ are evidence of their moment — they get a forward pointer here, never a rewrit
 **Budgets:**
 
 ```text
-budget: context-budget.json commands/review.md 34123
-budget: surface-budget.json surfaceTotal 8416
+budget: context-budget.json commands/review.md 34184
+budget: surface-budget.json surfaceTotal 8417
 budget: surface-budget.json allHopsBytes:playbooks/reviewing-the-branch.md 164523
 budget: surface-budget.json allHopsBytes:playbooks/planning-waves.md 151208
 ```

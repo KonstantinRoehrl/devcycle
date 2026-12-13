@@ -145,6 +145,10 @@ test("the coordinator only assembles what reviewers returned", () => {
   assert.ok(text.includes("`references/delegation.md` § Coordinator duties"), "the dispatch rule's owner is not named");
 });
 
+test("forced and generated copies and settled earlier findings reach the coordinator", () => {
+  assert.match(prose("Lenses"), /each `forced` or `generated` copy and each `fixed` or `moot` earlier finding is a strength that names it/i);
+});
+
 test("an unverified removal is marked, not dropped", () => {
   const text = prose("Lenses");
   assert.match(text, /`REMOVE` and `CONSOLIDATE` goes through the engine's verification/);
@@ -156,7 +160,8 @@ test("earlier audits name the store's folder and open only the records they need
   const store = `${relative(root, maintDir(root)).split(sep).join("/")}/`;
   const text = prose("Earlier audits as leads");
   assert.ok(text.includes(`\`${store}\``), `the section does not name ${store}`);
-  assert.match(text, /opens a record only when its `affected-files` include a component under a non-`KEEP` verdict or a finding under check/);
+  assert.match(text, /opens a record only when its `affected-files` include a file under check/);
+  assert.doesNotMatch(text, /non-`KEEP` verdict/);
   assert.match(text, /skips a record the user dismissed \(`lifecycle: dismissed`\)/);
   assert.doesNotMatch(text, /exports/);
 });
