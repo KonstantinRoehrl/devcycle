@@ -2,7 +2,7 @@
 // run's `drive` rows — and owns the consultation log line's shape. The block shape is the
 // `advisor-flag` row of references/platform-sources.md § Facts. Library, no CLI: the driver
 // (scripts/drive-execution.mjs) is its caller.
-import { accessSync, constants, existsSync } from "node:fs";
+import { accessSync, constants, existsSync, statSync } from "node:fs";
 import { advisorCostText } from "./advisor-cost-text.mjs";
 import { appendedLines } from "./byte-tail.mjs";
 import { familyOf } from "./model-policy.mjs";
@@ -46,8 +46,9 @@ function createTranscriptUse(transcripts) {
     if (path === null) return null;
     const file = files.get(path);
     try {
-      // byte-tail reads a file it cannot open as empty.
+      // byte-tail reads a file it cannot open as empty, and on Windows a directory too.
       accessSync(path, constants.R_OK);
+      if (!statSync(path).isFile()) return null;
       const next = appendedLines(path, file?.offset ?? 0, file?.size);
       files.set(path, { offset: next.offset, size: next.size });
       return next.lines;
