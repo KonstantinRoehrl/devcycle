@@ -5,9 +5,10 @@ import { readFileSync, readdirSync, writeFileSync, existsSync, realpathSync, mkd
 import { join, dirname } from "node:path";
 import { createHash } from "node:crypto";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
-import { gitInit, makeRepo } from "./helpers.mjs";
+import { gitInit, makeRepo, slowTier } from "./helpers.mjs";
 import platform from "../../workflows/lib/platform.js";
 import { repoSlug, hashSession, recordPath, gitToplevel, diffStats, runRows } from "../../scripts/run-record.mjs";
+import { readRunRecords } from "../../scripts/doctor.mjs";
 
 const SCRIPT = fileURLToPath(new URL("../../scripts/run-record.mjs", import.meta.url));
 const REPO_ROOT = fileURLToPath(new URL("../..", import.meta.url));
@@ -891,7 +892,7 @@ const DRIVE_ROW = {
   stallCount: 0,
 };
 
-test("the drive kind accepts a session-end row with its optional fields and rejects an unknown exitReason", () => {
+test("the drive kind accepts a session-end row with its optional fields and rejects an unknown exitReason", slowTier(), () => {
   const schema = JSON.parse(readFileSync(join(REPO_ROOT, "tests/fixtures/run-record.schema.json"), "utf8"));
   const sub = subSchemaFor(schema, "drive");
   assert.ok(sub, "the schema must declare a drive kind");
@@ -1005,7 +1006,7 @@ test("a value flag followed by another flag names the valueless one", () => {
 test("a cycle-start mint with one --knob per knob still records every knob", () => {
   const runs = makeTempDir("runs-");
   const knobs = {
-    gitPolicy: "open-pr", reviewDepth: "auto", crossModelReview: "false", onDeviceGate: "auto",
+    gitPolicy: "open-pr", reviewDepth: "auto", onDeviceGate: "auto",
     implementerModel: "auto", taskReviewerModel: "auto", branchReviewModel: "auto",
     walkthroughModel: "auto", subagentBudget: "warn",
   };
@@ -1014,6 +1015,20 @@ test("a cycle-start mint with one --knob per knob still records every knob", () 
   assert.equal(r.status, 0, r.stderr);
   const row = JSON.parse(readFileSync(recordPath("/tmp/demo-flags9", r.stdout.trim()), "utf8"));
   assert.deepEqual(row.knobs, knobs);
+});
+
+test("a run minted before crossModelReview was retired still records it and reads back", () => {
+  const runs = makeTempDir("runs-");
+  const r = run([...MINT, "--repo", "/tmp/demo-flags-retired", "--knob", "crossModelReview=false", "--knob", "reviewDepth=auto"], runs);
+  assert.equal(r.status, 0, r.stderr);
+  const row = JSON.parse(readFileSync(recordPath("/tmp/demo-flags-retired", r.stdout.trim()), "utf8"));
+  assert.deepEqual(row.knobs, { crossModelReview: "false", reviewDepth: "auto" });
+  // readRunRecords keys a run by its session rows, so a bare mint reads back as nothing.
+  const session = run(["append", "--run", r.stdout.trim(), "--repo", "/tmp/demo-flags-retired",
+    "--kind", "session", "--sessionId", "s"], runs);
+  assert.equal(session.status, 0, session.stderr);
+  const record = readRunRecords(runs).get(hashSession("s"));
+  assert.deepEqual(record?.knobs, { crossModelReview: "false", reviewDepth: "auto" });
 });
 
 const RR = fileURLToPath(new URL("../../scripts/run-record.mjs", import.meta.url));
@@ -1258,7 +1273,7 @@ test("append rejects a session-end rule or action the schema does not permit", (
   assert.equal(readFileSync(recordPath(repo, runId), "utf8").trim().split("\n").length, 1);
 });
 
-test("drive and agent-trace rows accept the optional end-rule fields", () => {
+test("drive and agent-trace rows accept the optional end-rule fields", slowTier(), () => {
   const drive = GOLDEN.find((o) => o.kind === "drive");
   const trace = GOLDEN.find((o) => o.kind === "agent-trace");
   const driveSub = subSchemaFor(SCHEMA, "drive");

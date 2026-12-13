@@ -277,7 +277,7 @@ const INVOCATION =
   "```\n" +
   'node "${CLAUDE_PLUGIN_ROOT}/scripts/resolve-knobs.mjs" \\\n' +
   [
-    "profile", "gitPolicy", "docTrackingPolicy", "reviewDepth", "crossModelReview", "onDeviceGate",
+    "profile", "gitPolicy", "docTrackingPolicy", "reviewDepth", "onDeviceGate",
     "implementerModel", "taskReviewerModel", "branchReviewModel", "walkthroughModel",
     "learnStalenessSessions", "learnStalenessDays", "learnSessionCap",
   ].map((k) => `  --${k} '\${user_config.${k}}'`).join(" \\\n") +

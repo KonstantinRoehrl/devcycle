@@ -1214,7 +1214,8 @@ async function detach(opts, argv) {
     exited = { code };
   });
   for (;;) {
-    if (readDriveLockHolder(root)?.pid === child.pid && (staleResult === null || resultIno() !== staleResult)) {
+    // A short run can begin and end between two polls, its lock already released: exit 0 says it ran.
+    if (exited?.code === 0 || (readDriveLockHolder(root)?.pid === child.pid && (staleResult === null || resultIno() !== staleResult))) {
       child.unref();
       console.log(JSON.stringify({ pid: child.pid, log: LOG_REL, logOffset }));
       return 0;

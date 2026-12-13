@@ -1,4 +1,4 @@
-import "./helpers.mjs";
+import { slowTier } from "./helpers.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -38,7 +38,7 @@ const corpus = () => runsDir({
   [MANUAL]: [runLine(MANUAL), sessionLine(MANUAL, "sess-m1")],
 });
 
-test("readRunRecords: a run with any drive row is cohort auto in every window; its rows ride on the first window only", () => {
+test("readRunRecords: a run with any drive row is cohort auto in every window; its rows ride on the first window only", slowTier(), () => {
   const records = readRunRecords(corpus());
   const [d1, d2, d3, m1] = ["sess-d1", "sess-d2", "sess-d3", "sess-m1"].map((s) => records.get(sha256(s)));
   assert.deepEqual([d1.drive, d2.drive, d3.drive, m1.drive], ["auto", "auto", "auto", "manual"]);
@@ -47,7 +47,7 @@ test("readRunRecords: a run with any drive row is cohort auto in every window; i
   assert.deepEqual([d2.driveRuns, d3.driveRuns, m1.driveRuns.flatMap((r) => r.rows)], [[], [], []]);
 });
 
-test("summarizeSession carries the run's drive cohort and drive rows; a session with no record has neither", () => {
+test("summarizeSession carries the run's drive cohort and drive rows; a session with no record has neither", slowTier(), () => {
   const records = readRunRecords(corpus());
   const turn = (sessionId) => ({ sessionId, isSidechain: false, type: "assistant", timestamp: "2026-10-08T08:05:00.000Z",
     message: { model: "claude-opus-5", usage: { input_tokens: 10, cache_creation_input_tokens: 100, cache_read_input_tokens: 1000, output_tokens: 20 } } });
@@ -81,7 +81,7 @@ function glanceCorpus() {
 const glanceOf = (report) => report.slice(report.indexOf("## At a glance"), report.indexOf("## Highlights"));
 const CTX = { repo: "devcycle", today: "2026-10-08", scope: "every devcycle-tagged session" };
 
-test("renderReport: At a glance shows the driven and manual cohorts as separate rows, never one pooled step", () => {
+test("renderReport: At a glance shows the driven and manual cohorts as separate rows, never one pooled step", slowTier(), () => {
   const { vOld, vNew, summaries } = glanceCorpus();
   const glance = glanceOf(renderReport(summaries, CTX));
   assert.match(glance, /^\| Drive \| Step \| matchKey \|/m);
@@ -90,7 +90,7 @@ test("renderReport: At a glance shows the driven and manual cohorts as separate 
   assert.doesNotMatch(glance, /\+35\.0%/, "a pooled step would read +35%");
 });
 
-test("renderReport: At a glance surfaces driven-session exits, stops by reason and stalls", () => {
+test("renderReport: At a glance surfaces driven-session exits, stops by reason and stalls", slowTier(), () => {
   const records = readRunRecords(corpus());
   const summaries = ["sess-d1", "sess-d2", "sess-d3", "sess-m1"].map((s) => {
     const rec = records.get(sha256(s));
@@ -104,7 +104,7 @@ test("renderReport: At a glance surfaces driven-session exits, stops by reason a
   assert.match(glance, /^Stalls \(observed\): 1 driven session\(s\) ended stalled; longest stall run 1\.$/m);
 });
 
-test("renderReport: a corpus with no driven run prints no drive lines", () => {
+test("renderReport: a corpus with no driven run prints no drive lines", slowTier(), () => {
   const glance = glanceOf(renderReport(glanceCorpus().summaries.filter((s) => s.drive === "manual"), CTX));
   assert.doesNotMatch(glance, /Drive cohorts|drive: auto/);
 });

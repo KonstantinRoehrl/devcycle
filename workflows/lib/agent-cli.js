@@ -243,7 +243,7 @@ async function claudeStructured({ prompt, tools, schema, model, cwd, permissionM
   if (permissionMode) argv.push("--permission-mode", permissionMode);
   if (model) argv.push("--model", model);
   // Marks the child as devcycle's own `claude -p`, where the hooks module (hooks/devcycle-mod.mjs)
-  // stays inert; codex and /bin/sh children go through run() without it.
+  // stays inert; /bin/sh children go through run() without it.
   const env = { ...process.env, DEVCYCLE_NESTED_RUN: "1" };
   const { args, input } = promptArgs("claude", argv, prompt, { env });
 

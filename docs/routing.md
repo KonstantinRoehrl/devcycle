@@ -21,8 +21,9 @@ any consequence.
 - `read-only` — never modifies the repo's source and starts no cycle; its writes are confined to
   its own report and the devcycle-owned records that same pass derives
   (`${CLAUDE_PLUGIN_ROOT}/references/config.md` § Doc tracking owns which of those are committed).
-  Anything it writes beyond those — `review`'s PR comments, `doctor`'s filed issues, `maintain`'s
-  findings-store branch and PR — is an opt-in step it confirms first, never automatic.
+  Anything it writes beyond those — `review`'s PR comments and an assessment's issue drafts (filed
+  only after the user confirms each), `doctor`'s filed issues, `maintain`'s findings-store branch
+  and PR — is an opt-in step it confirms first, never automatic.
   Must **not** carry `disable-model-invocation`.
 - `confirm-first` — may write, but takes no irreversible action before its first user
   confirmation. The deliberate exception class; each member names its justification below.

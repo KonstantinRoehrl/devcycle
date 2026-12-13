@@ -13,6 +13,7 @@ import {
   cappedTasks, classifyDrive, driverMayRun, HANDLED_REL, holderLiveness, holderRunning, markResultHandled, noProgressEndsAfter, readDriveResult,
   readHandledResult, RESULT_REL, RESUMABLE, writeCrashedResult, writeDriveResult,
 } from "../../scripts/drive-result.mjs";
+import { slowTier } from "./helpers.mjs";
 
 function cycle(stage = "execution") {
   const root = makeTempDir("drive-result-");
@@ -44,7 +45,7 @@ test("readDriveLockHolder returns the lock as written, a dead holder's included,
   assert.equal(readDriveLockHolder(root), null);
 });
 
-test("writeDriveResult writes atomically, and both readers treat a missing or unparsable file as absent", () => {
+test("writeDriveResult writes atomically, and both readers treat a missing or unparsable file as absent", slowTier(), () => {
   const { root } = cycle();
   assert.equal(readDriveResult(root), null);
   const r = result({ code: 4, outcome: "gate-stop", reason: "needs-user", task: "3", detail: "which file?" });
@@ -59,7 +60,7 @@ test("writeDriveResult writes atomically, and both readers treat a missing or un
   }
 });
 
-test("markResultHandled renames the result over any earlier handled one and says whether there was one", () => {
+test("markResultHandled renames the result over any earlier handled one and says whether there was one", slowTier(), () => {
   const { root } = cycle();
   assert.equal(markResultHandled(root), false);
   writeDriveResult(root, result({ detail: "first" }));
@@ -71,7 +72,7 @@ test("markResultHandled renames the result over any earlier handled one and says
   assert.equal(readHandledResult(root).detail, "second");
 });
 
-test("noProgressEndsAfter counts consecutive resumable ends without progress, chained through the handled result", () => {
+test("noProgressEndsAfter counts consecutive resumable ends without progress, chained through the handled result", slowTier(), () => {
   assert.deepEqual([...RESUMABLE].sort(), ["crashed", "failed", "interrupted", "wait-cap"]);
   const { root } = cycle();
   const after = (progressed = false) => noProgressEndsAfter(root, { progressed, outcome: "interrupted", reason: null });
@@ -126,7 +127,7 @@ test("holderLiveness: on Windows a PowerShell that cannot run leaves a live pid 
 
 // A PATH with no ps in it stands in for a sandbox that cannot run ps. The hand-written locks carry no
 // machine or boot id, so judging them spawns nothing else either.
-test("holderRunning: where ps cannot run it trusts a live pid, unless the lock's clock ticks can judge it", { skip: process.platform === "win32" && "POSIX only: Windows reads start times through PowerShell, which the PATH does not hide; the Windows case is the test above" }, () => {
+test("holderRunning: where ps cannot run it trusts a live pid, unless the lock's clock ticks can judge it", { skip: process.platform === "win32" && "POSIX only: Windows reads start times through PowerShell, which the PATH does not hide; the Windows case is the test above", ...slowTier() }, () => {
   const { root } = cycle();
   const ticked = { ...live(), ticks: "1" };
   writeLock(root, ticked);
@@ -142,7 +143,7 @@ test("holderRunning: where ps cannot run it trusts a live pid, unless the lock's
 
 // ps derives a process's start time from the wall clock, so a clock step (a resume from suspend, an
 // NTP correction) moves the time it prints; the start in ticks since boot does not move.
-test("holderRunning: on Linux a live driver whose ps start time a clock step moved still runs", { skip: process.platform !== "linux" && "only a Linux lock carries /proc start ticks" }, () => {
+test("holderRunning: on Linux a live driver whose ps start time a clock step moved still runs", { skip: process.platform !== "linux" && "only a Linux lock carries /proc start ticks", ...slowTier() }, () => {
   const { root, statePath } = cycle();
   const { ok, lock } = acquireDriveLock(root, { statePath: ".devcycle/state.md", logPath: ".devcycle/drive.log" });
   assert.ok(ok && typeof lock.ticks === "string", JSON.stringify(lock));
@@ -201,7 +202,7 @@ test("driverMayRun protects a driver of this cycle only: the lock must name this
   assert.equal(driverMayRun(root, statePath), false, "a lock naming no state file is no driver of this cycle");
 });
 
-test("classifyDrive maps each outcome to its next step, copying the result's reason, task and detail", () => {
+test("classifyDrive maps each outcome to its next step, copying the result's reason, task and detail", slowTier(), () => {
   const cases = [
     ["branch-review", { code: 0, outcome: "complete" }, "branch-review", null],
     ["planning", { outcome: "left-execution" }, "resume-stage", null],
@@ -223,7 +224,7 @@ test("classifyDrive maps each outcome to its next step, copying the result's rea
   }
 });
 
-test("classifyDrive: complete or left-execution with the state back at execution is a rewind, and reads as none", () => {
+test("classifyDrive: complete or left-execution with the state back at execution is a rewind, and reads as none", slowTier(), () => {
   for (const outcome of ["complete", "left-execution"]) {
     const { root, statePath } = cycle("branch-review");
     writeDriveResult(root, result({ outcome }));
@@ -233,7 +234,7 @@ test("classifyDrive: complete or left-execution with the state back at execution
   }
 });
 
-test("classifyDrive: a second resumable end without progress turns restart into the no-progress question", () => {
+test("classifyDrive: a second resumable end without progress turns restart into the no-progress question", slowTier(), () => {
   for (const fields of [{ outcome: "interrupted" }, { outcome: "failed" }, { outcome: "budget", reason: "wait-cap" }]) {
     const { root, statePath } = cycle();
     writeDriveResult(root, result({ ...fields, noProgressEnds: 1 }));
@@ -273,7 +274,7 @@ test("classifyDrive: crashes count toward the no-progress bound, whether the dea
   assert.deepEqual([c.outcome, c.noProgressEnds, c.next, c.reason], ["crashed", 2, "answer-gate", "no-progress"]);
 });
 
-test("classifyDrive: no result, a handled result and an unparsable result all read as none", () => {
+test("classifyDrive: no result, a handled result and an unparsable result all read as none", slowTier(), () => {
   const { root, statePath } = cycle();
   assert.equal(classify(statePath).next, "none");
   writeDriveResult(root, result({ code: 4, outcome: "gate-stop", reason: "needs-user" }));
@@ -284,7 +285,7 @@ test("classifyDrive: no result, a handled result and an unparsable result all re
   assert.deepEqual([classify(statePath).outcome, classify(statePath).next], [null, "none"]);
 });
 
-test("cappedTasks lists each task whose dispatch or review was capped, once and in task order, and nothing without a ledger", () => {
+test("cappedTasks lists each task whose dispatch or review was capped, once and in task order, and nothing without a ledger", slowTier(), () => {
   const { root, statePath } = cycle();
   assert.deepEqual(cappedTasks(statePath), []);
   const capped = "model fast:claude-sonnet-5-5 (auto: session tier is the fast tier; signals files=9, capped: opus not approved)";
@@ -299,7 +300,7 @@ test("cappedTasks lists each task whose dispatch or review was capped, once and 
   assert.deepEqual(cappedTasks(statePath), ["3", "10"]);
 });
 
-test("cappedTasks counts a task capped only on its reviewer's round", () => {
+test("cappedTasks counts a task capped only on its reviewer's round", slowTier(), () => {
   const { root, statePath } = cycle();
   writeFileSync(join(root, ".devcycle", "ledger.md"), [
     "Plan: `docs/plan.md`", "",

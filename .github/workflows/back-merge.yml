@@ -1,14 +1,15 @@
 name: Back-merge
 # After every release, `main` gets a commit `dev` does not have (the version bump lives on
 # `dev`, but the release PR is squash-merged into `main`), so `dev` falls one commit behind.
-# This workflow closes that gap automatically: it merges `main` back into `dev` and pushes, with
-# no PR and no manual step. Skipping the back-merge is what left the 0.12.0 release PR conflicting
-# across four files — every conflict a squash artifact — so keeping `dev` current matters.
+# This workflow closes that gap through a PR that merges `main` into `dev`: a person clicks
+# "Approve workflows to run" on it once, and it merges itself when `CI passed` is green. Skipping
+# the back-merge is what left the 0.12.0 release PR conflicting across four files — every conflict
+# a squash artifact — so keeping `dev` current matters.
 #
-# A clean back-merge is GREEN and silent. The run only turns RED when `main` cannot be merged into
-# `dev` without conflict — a genuinely stuck state that needs a human. That is the alarm; a routine
-# post-release run is not one. The weekly schedule re-checks and heals (or alarms) if a push-time
-# run was ever missed.
+# The run only turns RED when `main` cannot be merged into `dev` without conflict — a genuinely
+# stuck state that needs a human, with the PR left open for the resolution. That is the alarm; a
+# routine post-release run is not one. The weekly schedule re-checks and heals (or alarms) if a
+# push-time run was ever missed.
 on:
   push:
     branches: [main]
@@ -25,22 +26,20 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
-      contents: write        # pushes the merge commit to dev
-      pull-requests: write    # only used on the conflict fallback below
+      contents: write        # enabling auto-merge needs it
+      pull-requests: write    # opens the PR and enables auto-merge on it
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: dev
           fetch-depth: 0
-          # No stored push credential — the push below authenticates explicitly, so the token
-          # is never written into .git/config where a later step could read it.
+          # The merge below is only a local trial, so no push credential is stored.
           persist-credentials: false
 
-      - name: Merge main into dev, or alarm if it conflicts
+      - name: Open the back-merge PR, or alarm if it conflicts
         env:
           GH_TOKEN: ${{ github.token }}
-          REPO: ${{ github.repository }}
-          EVENT: ${{ github.event_name }}
+          GH_REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
           git config user.name "github-actions[bot]"
@@ -53,29 +52,34 @@ jobs:
             exit 0
           fi
 
+          # `--head` matches the branch name alone, so a fork's PR from its own `main` is listed too
+          # and must never be merged. `--jq` runs after `--limit`, so the limit has to outsize them.
+          OPEN=$(gh pr list --base dev --head main --state open --limit 100 --json number,isCrossRepository --jq 'map(select(.isCrossRepository == false)) | .[0].number // empty')
+          if [ -n "$OPEN" ]; then
+            PR="$OPEN"
+          else
+            if ! URL=$(gh pr create --base dev --head main \
+              --title "chore: merge the release back into dev" \
+              --body "Merges the release on main back into dev, as CONTRIBUTING.md requires after every release. Click \"Approve workflows to run\" once; this PR then merges itself when CI passed is green."); then
+              echo "::error::Could not open the back-merge PR — enable Settings -> Actions -> General -> Allow GitHub Actions to create and approve pull requests."
+              exit 1
+            fi
+            PR="${URL##*/}"
+          fi
+
           # The release PR was squashed onto main, so main's tree already lives on dev as its
-          # granular history: this merge is normally a clean, content-empty merge commit.
-          git remote set-url origin "https://x-access-token:$GH_TOKEN@github.com/$REPO.git"
-          if git merge --no-ff origin/main -m "chore: merge the release back into dev"; then
-            n=0
-            until git push origin HEAD:dev; do
-              n=$((n+1))
-              if [ "$n" -ge 3 ]; then echo "push to dev failed after $n rebase retries"; exit 1; fi
-              git pull --rebase origin dev
-            done
-            echo "Merged main into dev and pushed."
+          # granular history: the merge is normally a clean, content-empty merge commit. The trial
+          # only finds out whether it is; GitHub makes the real one.
+          if git merge --no-ff --no-commit origin/main; then
+            git merge --abort
+            # The subject is set here: GitHub's default for a merge commit is not a Conventional Commit.
+            gh pr merge "$PR" --auto --merge --subject "chore: merge the release back into dev"
+            echo "PR #$PR merges itself once CI passed is green."
             exit 0
           fi
 
           # A real conflict is the one state a human must resolve — the only red this workflow
-          # should ever show. Abort the half-done merge, escalate, and (on a release push) open a
-          # PR so the resolution has somewhere to happen.
+          # should ever show.
           git merge --abort || true
-          echo "::error::main could not be merged into dev without conflict — resolve it manually."
-          if [ "$EVENT" = "push" ]; then
-            gh pr create --base dev --head main \
-              --title "chore: merge the release back into dev" \
-              --body "The automatic back-merge hit a conflict. Resolve it here and merge; CONTRIBUTING.md requires main to be merged back into dev after every release." \
-              || echo "::error::Could not open the fallback PR either — enable Settings -> Actions -> General -> Allow GitHub Actions to create and approve pull requests."
-          fi
+          echo "::error::main could not be merged into dev without conflict — resolve it in PR #$PR."
           exit 1

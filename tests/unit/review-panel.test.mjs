@@ -267,13 +267,21 @@ test("buildLensJobs runs the spec lens once over the whole diff, others per chun
   const jobs = panel.buildLensJobs({
     lenses: [{ key: "spec", wantsSpec: true }, { key: "correctness", wantsSpec: false }],
     reviewedChunks: ["chunkA", "chunkB"],
-    crossModel: false,
   });
   const spec = jobs.filter((j) => j.lensKey === "spec");
   const corr = jobs.filter((j) => j.lensKey === "correctness");
   assert.equal(spec.length, 1);
   assert.equal(spec[0].scope, "full-diff");
   assert.equal(corr.length, 2); // one per reviewed chunk
+});
+
+test("buildLensJobs builds claude lens jobs only, even when a caller still passes crossModel", () => {
+  const jobs = panel.buildLensJobs({
+    lenses: [{ key: "correctness", wantsSpec: false }],
+    reviewedChunks: ["chunkA"],
+    crossModel: true,
+  });
+  assert.deepEqual(jobs.map((j) => j.lensKey), ["correctness"]);
 });
 
 // ---------- end-to-end against a stubbed claude CLI ----------

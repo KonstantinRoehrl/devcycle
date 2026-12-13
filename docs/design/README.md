@@ -249,8 +249,7 @@ Suitability per stage:
 
 `review-panel.js` shape: 2–3 lens reviewers (spec compliance / correctness+security / simplification) →
 adversarial verify per finding (the `red-team-reviewer` charter is spliced into each verifier prompt) →
-dedup → reconciler ranks confirmed findings; optional cross-model (Codex) lens
-gated by `userConfig.crossModelReview`.
+dedup → reconciler ranks confirmed findings.
 
 ---
 
@@ -262,7 +261,6 @@ gated by `userConfig.crossModelReview`.
   "gitPolicy": "local-commits-only | push-allowed | open-pr",
   "docTrackingPolicy": "standard | all-local | all-tracked",
   "reviewDepth": "auto | profile | single | panel",
-  "crossModelReview": false,
   "onDeviceGate": "auto | human-required | auto-ok",
   "implementerModel": "auto | <model id>",
   "taskReviewerModel": "auto | <model id>",
@@ -301,7 +299,7 @@ gated by `userConfig.crossModelReview`.
   `reviewDepth: profile` keeps the profile's branch-review row; `onDeviceGate` has no profile
   row (decision log, 2026-10-24).
 - Shipped defaults: `gitPolicy: local-commits-only` (most conservative), `reviewDepth: auto`
-  and `onDeviceGate: auto`, `crossModelReview: false`, all four model options `auto`.
+  and `onDeviceGate: auto`, all four model options `auto`.
 - Values reach stages through one channel (added 2026-09-29): every entry command except
   `/devcycle:doctor` runs `scripts/resolve-knobs.mjs` with the rendered placeholders and stages
   read the `knobs:` line it prints (`references/config.md` § Knob channel).

@@ -5,50 +5,82 @@ on:
   push:
     # `dev` is listed so human and merge-API commits landing there get a check suite at push
     # time. It does NOT cover commits pushed with the implicit token — GitHub does not trigger
-    # workflows from it — so the release workflows call this one directly via workflow_call.
+    # workflows from it.
     #
     # `main` is deliberately ABSENT. Every push to `main` is a release-PR squash-merge, and
     # `Release` (bump-version.yml, on: push: branches: [main]) already validates that exact
     # commit in-line via workflow_call. A standalone push-on-`main` run would only duplicate
-    # that — and, because a called `validate.yml` inherits the caller's `github.ref`
-    # (`refs/heads/main`), both would land in the same concurrency group `validate-refs/heads/main`
-    # and `cancel-in-progress` below would cancel the standalone one, painting `main` with a red
+    # that — and, because a called `validate.yml` inherits the caller's event and `github.ref`,
+    # both would land in the same concurrency group `validate-push-refs/heads/main` and
+    # `cancel-in-progress` below would cancel the standalone one, painting `main` with a red
     # ✗ for a run that never added coverage. Leaving `main` out removes that false failure; the
     # `Release` run keeps `main` fully validated.
     branches: [dev]
   # Manual re-run, for requesting a suite without inventing a commit.
   workflow_dispatch:
-  # Called in-line by the release workflows: the release commit is pushed with the implicit token,
-  # and GitHub does not trigger workflows from it, so the push-triggered suite below never fires
-  # for the one commit that most needs it. Calling this workflow directly runs the check before
-  # the push instead of hoping for one after.
+  # Weekly, the backstop for what the path rules miss. GitHub runs it from `main`, but every
+  # checkout below takes `dev`, and it runs at the full tier.
+  schedule:
+    - cron: "0 5 * * 1"
+  # `Release` calls this workflow in-line, so the commit it is about to tag is validated by the run
+  # that tags it.
   workflow_call:
-    inputs:
-      ref:
-        # A calling job's own `github.sha`/`github.ref` is fixed at whatever commit the run
-        # started on — it does not follow a commit a prior job in the same run pushes later.
-        # Callers that create a new commit mid-run (prepare-release.yml) pass its sha here so
-        # the checkout below validates THAT commit; every other trigger leaves this empty and
-        # falls back to the normal default.
-        description: 'Commit to validate — defaults to github.ref when omitted'
-        required: false
-        type: string
 permissions:
   contents: read
 concurrency:
-  group: validate-${{ github.ref }}
+  group: validate-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
 jobs:
+  # Decides whether this run needs the Windows tests and at which tier (scripts/ci-changes.mjs): a
+  # tree an earlier run already passed them on skips them, and so does a docs-only change (a PR
+  # against its base, a push against the newest tree that passed them).
+  changes:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      # The tree lookup reads earlier runs and their jobs. A workflow calling this one has to grant it.
+      actions: read
+    outputs:
+      tier: ${{ steps.decide.outputs.tier }}
+      windows: ${{ steps.decide.outputs.windows }}
+      reuse-key: ${{ steps.decide.outputs.reuse-key }}
+      commit: ${{ steps.checkout.outputs.commit }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event_name == 'schedule' && 'dev' || github.ref }}
+          # Full history: the diff base and the executed workflow's commit must both be present.
+          fetch-depth: 0
+          persist-credentials: false
+      # The ref can move before a later job checks it out, and the reuse key names this checkout's
+      # tree, so the Windows shards check out this exact commit.
+      - name: Record the checked-out commit
+        id: checkout
+        run: echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: ".nvmrc"
+      - name: Decide whether the Windows tests run, and at which tier
+        id: decide
+        env:
+          EVENT: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          BASE_REF: ${{ github.base_ref }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          WORKFLOW_SHA: ${{ job.workflow_sha || github.workflow_sha }}
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: node scripts/ci-changes.mjs
   validate:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # inputs.ref is empty/falsy on every trigger except workflow_call callers that pass
-          # one explicitly, so this falls back to the normal default (push, pull_request,
-          # workflow_dispatch, manual re-run) unchanged.
-          ref: ${{ inputs.ref || github.ref }}
+          # The weekly run takes `dev`; every other trigger takes the ref it ran on.
+          ref: ${{ github.event_name == 'schedule' && 'dev' || github.ref }}
           # Full history: the secret scan below reads every commit, not just the tip. A secret
           # committed and removed one commit later stays fetchable, so scanning the tip alone
           # reports green on a repository that is still leaking.
@@ -67,6 +99,8 @@ jobs:
         run: node scripts/duplication-check.mjs
       - name: Check that temp directories are created through the self-cleaning helper
         run: node scripts/temp-dir-check.mjs
+      - name: Check cross-references between docs and code
+        run: node scripts/xref-check.mjs --strict
       - name: Unit tests (node --test, stubbed CLIs — no model call, no API key)
         run: node --test tests/unit/*.test.mjs
       - name: Report each entry point's context closure change against the PR base
@@ -88,24 +122,37 @@ jobs:
           tar -xzf "$asset" gitleaks
           ./gitleaks git --no-banner --redact --exit-code 1 .
   windows:
-    name: Unit tests pass on Windows
-    # The whole unit suite, on Windows with Git for Windows, which devcycle needs there. Every OS
-    # difference lives in workflows/lib/platform.js. A test skipped on win32 names the POSIX-only
-    # behaviour it exercises, or the follow-up issue its failure belongs to.
+    name: Windows unit tests (${{ needs.changes.outputs.tier }}, ${{ matrix.shard }}/4, tree ${{ needs.changes.outputs.reuse-key }})
+    # The unit suite, on Windows with Git for Windows, which devcycle needs there, split by test
+    # file into shards. Tier `full` runs every test and tier `pr` skips the slow tier
+    # (tests/unit/helpers.mjs). The job name is the record the tree lookup reads to reuse a green
+    # run, so it keeps the shape scripts/ci-changes.mjs parses. Every OS difference lives in
+    # workflows/lib/platform.js. A test skipped on win32 names the POSIX-only behaviour it
+    # exercises, or the follow-up issue its failure belongs to.
+    needs: changes
+    if: needs.changes.outputs.windows == 'run'
     runs-on: windows-2025
-    # Process spawns are several times slower on Windows than on the Linux job's 10 minutes.
-    timeout-minutes: 30
+    # The slowest measured shard (442 s) plus half, rounded up to whole minutes.
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    env:
+      DEVCYCLE_TEST_TIER: ${{ needs.changes.outputs.tier }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ inputs.ref || github.ref }}
+          ref: ${{ needs.changes.outputs.commit || github.event_name == 'schedule' && 'dev' || github.ref }}
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: ".nvmrc"
       - name: Unit tests on Windows (node --test, stubbed CLIs — no model call, no API key)
         shell: bash
-        run: node --test tests/unit/*.test.mjs
+        env:
+          SHARD: ${{ matrix.shard }}
+        run: node --test --test-shard="$SHARD/4" tests/unit/*.test.mjs
   versions:
     name: Read the Claude Code versions CI tests against
     runs-on: ubuntu-24.04
@@ -116,8 +163,8 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # The same ref as every other job, so a workflow_call caller's bumped sha reads its own versions.
-          ref: ${{ inputs.ref || github.ref }}
+          # The same ref as every other job, so the weekly run reads the versions of the tree it tests.
+          ref: ${{ github.event_name == 'schedule' && 'dev' || github.ref }}
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
@@ -135,10 +182,9 @@ jobs:
     # past it in 0.17.0 and the plugin failed to load on update. This job runs Claude Code's
     # ACTUAL validator, on the marketplace (.) and on the plugin manifest, and the hooks module's
     # TypeScript tests (tests/mod/) through `claude plugin test`, so what the real loader would
-    # reject fails CI here instead of after a release ships. It gates all three surfaces at once:
-    # every PR, the pre-merge check `Prepare release` calls (prepare-release.yml -> validate), and
-    # the pre-publish check `Release` calls (bump-version.yml -> validate) — both `uses:` this
-    # workflow, and a reusable-workflow call is green only if all its jobs are.
+    # reject fails CI here instead of after a release ships. It gates both surfaces at once: every
+    # PR, and the pre-publish check `Release` calls (bump-version.yml -> validate), which `uses:`
+    # this workflow, and a reusable-workflow call is green only if all its jobs are.
     # None of it needs an ANTHROPIC_API_KEY or a model call.
     # Two exact, blocking versions, both read from .github/claude-code/package.json by the
     # `versions` job: the FLOOR (`claudeCodeFloor`), the oldest Claude Code devcycle supports, which
@@ -156,12 +202,10 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # Same ref as the `validate` job: workflow_call callers (prepare-release.yml) pass the
-          # bumped sha in inputs.ref, so this validates THAT commit's manifest, not the run's
-          # pre-bump github.sha. Every other trigger leaves inputs.ref empty and falls back to
-          # github.ref. Two commits deep: on a pull request the tip is GitHub's merge commit, and the
-          # always-on cost report below measures its first parent, the PR's base, as HEAD^1.
-          ref: ${{ inputs.ref || github.ref }}
+          # Same ref as the `validate` job. Two commits deep: on a pull request the tip is GitHub's
+          # merge commit, and the always-on cost report below measures its first parent, the PR's
+          # base, as HEAD^1.
+          ref: ${{ github.event_name == 'schedule' && 'dev' || github.ref }}
           fetch-depth: 2
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -250,3 +294,26 @@ jobs:
             fi
           done < <(git log --format=%s "$BASE_SHA".."$HEAD_SHA")
           exit "$fail"
+  # The one check to require on a branch. It must never report green after a failure, so it runs
+  # `if: always()` (a skipped required check counts as passed) and scripts/ci-gate.mjs lets only the
+  # jobs it names skip.
+  ci-passed:
+    name: CI passed
+    if: always()
+    needs: [changes, validate, windows, versions, plugin-load, pr-title, pr-issue-reference, commit-convention]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The same ref as the jobs it judges.
+          ref: ${{ github.event_name == 'schedule' && 'dev' || github.ref }}
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: ".nvmrc"
+      - name: Require every needed job to have succeeded or been allowed to skip
+        env:
+          NEEDS_JSON: ${{ toJSON(needs) }}
+          WINDOWS_REQUIRED: ${{ needs.changes.outputs.windows == 'run' }}
+        run: node scripts/ci-gate.mjs

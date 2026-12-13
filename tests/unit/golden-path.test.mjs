@@ -284,8 +284,8 @@ test("executing-waves runs the green gate before the commit step, not after it",
 });
 
 // The no-direct-push invariant: no workflow may push to the release branch. `main` is the
-// release branch — `.github/workflows/prepare-release.yml` states that nothing may push
-// straight to it, and the version bump travels in the dev → main PR instead.
+// release branch — `.github/workflows/bump-version.yml`'s header states that it never writes to
+// main, and the version bump travels in the dev → main PR instead.
 const RELEASE_BRANCH = "main";
 
 // Every `git push` in a shell snippet, reduced to the branches it would write. What matters is
@@ -913,7 +913,7 @@ test("harvested: fast-path/mini-cycle — the fast path keeps its evidence files
   assert.ok(t.includes(".devcycle/evidence/fast-after.txt"), "fast-path after-evidence path missing");
   assert.match(t, /Dispatch exactly ONE `devcycle:task-reviewer`/);
   assert.match(t, /one-reviewer floor is never profile-conditional/);
-  assert.match(t, /No review panel, no\s+cross-model lens, no red-team/);
+  assert.match(t, /No review panel, no\s+red-team/);
   assert.match(t, /\*\*Escalation valve\.\*\*/);
   assert.match(t, /No step is optional because the change is small/);
 });
@@ -1066,9 +1066,9 @@ test("harvested: reviewing-the-branch/bounded-review-loop — the ledger counts 
 
 test("harvested: reviewing-the-branch/engine-selection — the report's engine value comes from a closed set", () => {
   const t = read("playbooks/reviewing-the-branch.md");
-  assert.ok(t.includes("- Engine: <single | single + user-run code-review | panel | panel [+ cross-model lens] | panel→single (panel unavailable: <reason>)>"), "the engine line's value set changed");
+  assert.ok(t.includes("- Engine: <single | single + user-run code-review | panel | panel→single (panel unavailable: <reason>)>"), "the engine line's value set changed");
   assert.ok(t.includes("- Rounds: <n> of <cap>"), "the rounds line changed");
-  assert.match(t, /its value is one of the five above — no\s+variants/);
+  assert.match(t, /its value is one of the four above — no\s+variants/);
   assert.match(t, /Start the fresh\s+session on <model>\./);
   assert.ok(t.includes("checklist: none — trace found a rendered surface (<surfaces>); on-device generates one"), "the trace-found checklist marker is gone");
   assert.ok(!t.includes("on-device stage will judge applicability"), "branch review still leaves the on-device decision to the on-device stage");
@@ -1607,6 +1607,10 @@ const DESCRIBES_NOT_GATES = [
 // structure. Guarded below: an entry that stops gating, or flips to affirmative, fails.
 const RUNLESS_SECTIONS = [
   "playbooks/writing-the-findings-document.md § ## Filing the findings to the PR — standalone `/devcycle:review`, `branch` scope, open PR only",
+  // The assessment runs only on standalone `/devcycle:review`, which mints no run record.
+  "commands/review.md § # /devcycle:review",
+  "references/assessment.md § ## The interview",
+  "references/assessment.md § ## The verdict tree",
 ];
 
 // A gate that runs before any run record exists must say so, rather than claim an append that

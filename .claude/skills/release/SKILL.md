@@ -42,20 +42,18 @@ Why each step exists: `CONTRIBUTING.md` § Releasing.
 1. Scope by the `chore(release): prepare vX.Y.Z` line in `origin/dev`'s oneline log, never a ref range.
 2. Pick the version from the commit types since that line.
 3. Draft the CHANGELOG prose headless at the top of `CHANGELOG.md`, in a temporary worktree off `origin/dev`. Run `node scripts/validate.mjs` there first, and start from `release-scope.mjs`'s changelog lines.
-4. Wait for every `Validate` run on `dev` to pass: `gh run list --branch dev`.
-5. Push nothing to `dev` while `Prepare release` runs, and never re-dispatch it once anything sits on the prepare commit.
-6. `gh workflow run "Prepare release" --ref dev -f title=<conventional title>`. Without `--ref dev` it targets `main`.
-7. Fire the release PR's checks, because the implicit token opens it with none: `gh pr close <n>` then `gh pr reopen <n>`, without `-q`.
+4. In that worktree, on a topic branch, run `node scripts/bump-version.mjs --subject "<release title>"`, then commit and open the prep PR into `dev` as `CONTRIBUTING.md` § Releasing says.
+5. Wait for `CI passed` on the prep PR: `gh pr checks <n> --watch`.
+6. Squash-merge it: `gh pr merge <n> --squash --subject "chore(release): prepare vX.Y.Z"`.
+7. The release PR opens itself; find it with `gh pr list --base main --head dev --limit 100 --json number,isCrossRepository --jq 'map(select(.isCrossRepository == false))[0].number // empty'`. Never take one from a plain `--head dev` list: it also matches a fork's branch named `dev`.
 8. `git fetch origin dev`, then `node scripts/release-scope.mjs --version <X.Y.Z> --release-pr <n>` (it reads `origin/dev`). Exit 1 means a `missing` issue; fix the release PR's body before merging.
-9. Squash-merge with the exact release title and a `Closes` body: `gh pr merge <n> --squash`. Wait for `Release` and `Back-merge` (`gh run watch`).
+9. Squash-merge with the exact release title and a `Closes` body: `gh pr merge <n> --squash`. Wait for `Release` and `Back-merge` (`gh run watch`), then click **Approve workflows to run** on the back-merge PR and wait until it has merged itself.
 10. Verify:
     - the tag `devcycle--vX.Y.Z` and the GitHub release exist (`gh release view`);
     - `git diff --stat origin/main origin/dev` is empty;
     - `main` is 0 commits behind `dev`.
 
     Then close the issues (§ Issue bookkeeping), mark the roadmap (§ Roadmap bookkeeping) and remove the worktree.
-
-`tests/unit/drive-execution.test.mjs` is a known flake: rerun with `gh run rerun --failed` and say so in the report.
 
 ## Never
 
@@ -64,7 +62,4 @@ Why each step exists: `CONTRIBUTING.md` § Releasing.
 
 ## Pitfalls seen
 
-- `Prepare release` bumps twice if re-dispatched after anything landed on the prepare commit.
-- The release PR opens with zero checks (step 7).
-- `gh workflow run` defaults to `main` (step 6).
 - A closing keyword lost because a squash subject ended in an issue number. The collector now follows each commit's associated PR; step 8 is the second line of defence.

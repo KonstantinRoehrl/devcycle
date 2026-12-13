@@ -16,10 +16,12 @@
 //   --subject <s>      the release PR title; decides the bump level and the CHANGELOG entry
 //   --dry-run          print "<level> <version>" and change nothing
 //   --notes-for <ver>  print that version's CHANGELOG section and exit (used at tag time)
+//   --subject-for <ver>  print that version's first CHANGELOG bullet and exit (the release PR title);
+//                        a bullet that is not a Conventional Commit is refused, as --subject is
 //   --date <YYYY-MM-DD>  the release date stamped on the CHANGELOG heading; defaults to today (UTC)
 //
-// --notes-for is its own mode and takes no other flag. Every other flag is refused as unrecognised,
-// and a flag with no value (or a blank one) is refused too, each with exit 1.
+// --notes-for and --subject-for are each their own mode and take no other flag. Every other flag is
+// refused as unrecognised, and a flag with no value (or a blank one) is refused too, each with exit 1.
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import { parseFlags } from "./cli-flags.mjs";
@@ -33,10 +35,16 @@ const CC = /^(feat|fix|perf|docs|chore|ci|refactor|style|test|build)(\([a-z0-9-]
  *  versioning, which is why CI rejects a malformed PR title: it would ship no release. */
 export const releasingSubjects = (subjects) => subjects.filter((s) => CC.test(s));
 
+// Refused rather than silently treated as a patch: a title outside the convention is
+// invisible to versioning, so the release would ship with no bump and no entry.
+const assertReleaseTitle = (title) => {
+  if (!CC.test(title)) throw new Error(`release title "${title}" is not a Conventional Commit`);
+};
+
 /** major on any `!` subject, minor on any feat, else patch. A `BREAKING CHANGE:` trailer is
- *  deliberately NOT a trigger: `Prepare release` takes the PR title as its only input and authors the
- *  release PR's body itself, so no body text ever reaches versioning. `!` in the title says the same
- *  thing and is the one signal this path can actually read. */
+ *  deliberately NOT a trigger: the bump takes the release title as its only input and
+ *  `release-pr.yml` authors the release PR's body, so no body text ever reaches versioning. `!` in
+ *  the title says the same thing and is the one signal this path can actually read. */
 export function bumpLevel(subjects) {
   const releasing = releasingSubjects(subjects);
   if (releasing.some((s) => CC.exec(s)[3] === "!")) return "major";
@@ -70,6 +78,12 @@ export function notesForVersion(changelog, version) {
   return body || null;
 }
 
+/** The release PR title: the first bullet of that version's section, without its `- `. */
+export function subjectForVersion(changelog, version) {
+  const bullet = notesForVersion(changelog, version)?.match(/^- (.+)$/m);
+  return bullet ? bullet[1].trim() : null;
+}
+
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 // Refused rather than written: a malformed date produces a heading that check 19 rejects and
@@ -101,17 +115,22 @@ export function changelogWithReleasedMarkers(text, version) {
   return text.slice(0, fence.index) + stamped + text.slice(fence.index + fence[0].length);
 }
 
-// --notes-for is a mode of its own and takes no other flag: the tag-time call passes it alone, so
-// anything beside it is a typo rather than a modifier. A misspelled --dry-run in release mode is the
-// costly one -- it used to be ignored, and the "dry run" rewrote plugin.json and CHANGELOG.md.
+// --notes-for and --subject-for are modes of their own and take no other flag: the workflows pass each
+// alone, so anything beside one is a typo rather than a modifier. A misspelled --dry-run in release
+// mode is the costly one -- it used to be ignored, and the "dry run" rewrote plugin.json and
+// CHANGELOG.md.
 const NOTES_FLAGS = { "--notes-for": "value" };
+const SUBJECT_FOR_FLAGS = { "--subject-for": "value" };
 const RELEASE_FLAGS = { "--subject": "value", "--date": "value", "--dry-run": "none" };
 
 function main() {
   const argv = process.argv.slice(2);
-  const notesMode = argv.some((a) => a === "--notes-for" || a.startsWith("--notes-for="));
+  const passes = (flag) => argv.some((a) => a === flag || a.startsWith(`${flag}=`));
+  const notesMode = passes("--notes-for");
+  const subjectMode = !notesMode && passes("--subject-for");
+  const accepted = notesMode ? NOTES_FLAGS : subjectMode ? SUBJECT_FOR_FLAGS : RELEASE_FLAGS;
   // "nonEmpty": an unset shell variable (`--date "$day"`) must fail here, before any file is written.
-  const { flags } = parseFlags(argv, notesMode ? NOTES_FLAGS : RELEASE_FLAGS, { requireValues: "nonEmpty" });
+  const { flags } = parseFlags(argv, accepted, { requireValues: "nonEmpty" });
 
   if (notesMode) {
     const version = flags["--notes-for"];
@@ -121,12 +140,18 @@ function main() {
     return;
   }
 
+  if (subjectMode) {
+    const version = flags["--subject-for"];
+    const title = subjectForVersion(readFileSync(CHANGELOG_PATH, "utf8"), version);
+    if (!title) throw new Error(`CHANGELOG.md has no subject bullet for ${version}`);
+    assertReleaseTitle(title);
+    console.log(title);
+    return;
+  }
+
   const subject = flags["--subject"];
   if (!subject) throw new Error("--subject requires the release PR title");
-  // Refused rather than silently treated as a patch: a title outside the convention is
-  // invisible to versioning, so the release would ship with no bump and no entry.
-  if (!releasingSubjects([subject]).length)
-    throw new Error(`release title "${subject}" is not a Conventional Commit`);
+  assertReleaseTitle(subject);
 
   // Defaults to today in UTC. The flag exists so tests pin a date instead of depending on
   // when they run; the release workflow leaves it off and stamps the day it stages the release.

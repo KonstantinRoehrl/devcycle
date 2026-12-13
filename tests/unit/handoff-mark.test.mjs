@@ -6,6 +6,7 @@ import { spawnSync } from "node:child_process";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { markHandoff, notifyLines, notificationKnob, parseHandoff, withHandoffRow } from "../../scripts/handoff-mark.mjs";
 import { recordPath } from "../../scripts/run-record.mjs";
+import { slowTier } from "./helpers.mjs";
 
 process.env.DEVCYCLE_RUNS_DIR = makeTempDir("handoff-mark-runs-");
 
@@ -171,7 +172,7 @@ test("cli usage errors exit 1 naming what is wrong, and leave the file alone", (
   assert.equal(readFileSync(p, "utf8"), STATE);
 });
 
-test("the script never writes a drive: row", () => {
+test("the script never writes a drive: row", slowTier(), () => {
   assert.ok(!readFileSync(SCRIPT, "utf8").includes("- drive:"), "handoff-mark.mjs names a drive: row");
 });
 

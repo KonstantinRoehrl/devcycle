@@ -21,9 +21,9 @@ the default, a review is `single` unless `scripts/review-depth.mjs` finds a risk
 change, and then you are asked before any panel runs; a whole-repo review is always `single`;
 the playbook's § 3 owns the rule, and the report's `Depth:` line shows the pick): `panel`
 dispatches every charter through `workflows/review-panel.js` as one JSON argument (`scope`,
-`specPath`, a `lenses` array of `{key, charter}` objects, a `crossModel` flag that adds a
-non-Claude lens via the `codex` CLI, and, from branch review, a `resultDir` under `.devcycle/review/`
-where each result lands as it resolves, so a rerun runs only what is missing); `single` instead gives each charter its own fresh read-only
+`specPath`, a `lenses` array of `{key, charter}` objects, and, from branch review, a `resultDir`
+under `.devcycle/review/` where each result lands as it resolves, so a rerun runs only what is
+missing); `single` instead gives each charter its own fresh read-only
 reviewer, then one refutation reader checks every finding, and on branch review keeps each lens's result
 in the same round directory — a complete review in its own right, not a degraded panel. A non-zero or
 missing `review-panel.js` degrades to `single`, disclosed verbatim in the engine line rather
@@ -37,6 +37,13 @@ check-mode only). Only an audit run goes on to the findings document, which
 `docs/audits/YYYY-MM-DD-<topic>.md`. A branch-review run returns findings and an engine line and
 stops there — the rounds-and-cap loop, the ledger cross-check, and the handoff belong to that
 stage, not this one.
+
+An **assessment** is an audit run of `/devcycle:review` at repo scope, selected by `mode:assess` or
+by answering "assess" to the `review or assess?` question. It runs this same engine with the
+additions [`references/assessment.md`](../../../references/assessment.md) owns: promises drafted
+before the interview and confirmed in it, earned-place lenses, and a document that adds leads and a
+tree of earned-place and quality verdicts from the whole repository down, plus the concept inventory, re-checked earlier audits and slices when picked at the
+interview. The branch-review stage never reads that file.
 
 A standalone `/devcycle:review` audit run over a `branch` scope with an open PR can also opt in to
 **filing** its findings onto that PR — the **file** arm of the review write-back path, described in
@@ -55,16 +62,13 @@ A standalone `/devcycle:review` audit run over a `branch` scope with an open PR 
 ```mermaid
 ---
 title: reviewing-code — lens construction through the findings hand-off
-accDescr: Playbook-internal flowchart of the review engine, from criteria selection through lens-charter grouping, parallel per-charter dispatch with an optional cross-model lens, aggregation, and either an audit run's findings document or a branch-review's inline return.
+accDescr: Playbook-internal flowchart of the review engine, from criteria selection through lens-charter grouping, parallel per-charter dispatch, aggregation, and either an audit run's findings document or a branch-review's inline return.
 ---
 flowchart TD
     CRIT("Criteria selected — an audit run's interview, or a branch-review's inherited spec criteria"):::stage
     CRIT --> CHARTER("Group into 2–5 lens charters, by kind"):::stage
     CHARTER --> DISPATCH("Dispatch each lens charter in parallel"):::stage
-    DISPATCH --> XM{"crossModel set?"}:::stage
-    XM -->|yes| XMLENS("+ one non-Claude lens via the codex CLI"):::stage
-    XM -->|no| AGG
-    XMLENS --> AGG
+    DISPATCH --> AGG
     AGG("Refute each finding, dedup across lenses, rank"):::stage
     AGG --> CALLER{"audit run or branch-review?"}:::stage
     CALLER -->|"audit run"| DOC[("docs/audits/YYYY-MM-DD-&lt;topic&gt;.md")]:::structural

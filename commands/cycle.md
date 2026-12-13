@@ -35,7 +35,6 @@ node "${CLAUDE_PLUGIN_ROOT}/scripts/resolve-knobs.mjs" \
   --gitPolicy '${user_config.gitPolicy}' \
   --docTrackingPolicy '${user_config.docTrackingPolicy}' \
   --reviewDepth '${user_config.reviewDepth}' \
-  --crossModelReview '${user_config.crossModelReview}' \
   --onDeviceGate '${user_config.onDeviceGate}' \
   --implementerModel '${user_config.implementerModel}' \
   --taskReviewerModel '${user_config.taskReviewerModel}' \
@@ -55,7 +54,7 @@ node "${CLAUDE_PLUGIN_ROOT}/scripts/resolve-knobs.mjs" \
 
 2. **First-run test.** Only when the state file's `configured:` reads `no` **and** the `explicit:`
    line names none of `profile`, `gitPolicy`, `docTrackingPolicy`, `reviewDepth`,
-   `crossModelReview`, `onDeviceGate`, read and run
+   `onDeviceGate`, read and run
    `${CLAUDE_PLUGIN_ROOT}/references/first-run-config.md`; otherwise skip it unread. After it,
    rerun step 1's command with each value whose `claude plugin install --config` exited 0 in place
    of that knob's placeholder — install writes reach only later sessions' rendered text. A failed
@@ -66,7 +65,7 @@ node "${CLAUDE_PLUGIN_ROOT}/scripts/resolve-knobs.mjs" \
 5. **Mint**: `node ${CLAUDE_PLUGIN_ROOT}/scripts/run-record.mjs new --plugin-version <this plugin's
    plugin.json version> --plugin-sha <node "${CLAUDE_PLUGIN_ROOT}/scripts/self-dev-check.mjs"
    --plugin-digest> --profile <profile> --knob gitPolicy=<value> --knob reviewDepth=<value>
-   --knob crossModelReview=<value> --knob onDeviceGate=<value> --knob implementerModel=<value>
+   --knob onDeviceGate=<value> --knob implementerModel=<value>
    --knob taskReviewerModel=<value> --knob branchReviewModel=<value> --knob walkthroughModel=<value>
    --knob subagentBudget=<value>`,
    every value read off the `knobs:` line, its id on the `run:` row. That content digest is the

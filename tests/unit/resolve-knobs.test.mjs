@@ -19,13 +19,13 @@ const cli = (args, home = makeTempDir("knob-cli-")) =>
 
 const STANDARD_DEFAULTS =
   "knobs: profile=standard gitPolicy=local-commits-only docTrackingPolicy=standard reviewDepth=auto " +
-  "crossModelReview=false onDeviceGate=auto implementerModel=auto taskReviewerModel=auto " +
+  "onDeviceGate=auto implementerModel=auto taskReviewerModel=auto " +
   "branchReviewModel=auto walkthroughModel=auto planningStrategy=auto planningBudgetUSD=0 learnStalenessSessions=5 learnStalenessDays=14 learnSessionCap=100 subagentBudget=warn " +
   "handoffNotification=off executionMode=ask driveWatch=end drivePlugins=none";
 
-test("the roster carries the 20 shipped knobs in config.md's roster order", () => {
+test("the roster carries the 19 shipped knobs in config.md's roster order", () => {
   assert.deepEqual(ROSTER.map(({ key }) => key), [
-    "profile", "gitPolicy", "docTrackingPolicy", "reviewDepth", "crossModelReview", "onDeviceGate",
+    "profile", "gitPolicy", "docTrackingPolicy", "reviewDepth", "onDeviceGate",
     "implementerModel", "taskReviewerModel", "branchReviewModel", "walkthroughModel", "planningStrategy", "planningBudgetUSD",
     "learnStalenessSessions", "learnStalenessDays", "learnSessionCap", "subagentBudget", "handoffNotification", "executionMode",
     "driveWatch", "drivePlugins",
@@ -147,13 +147,6 @@ test("count knobs: thresholds accept 0, the session cap refuses it, non-integers
   ]);
 });
 
-test("crossModelReview accepts only true and false", () => {
-  assert.equal(resolveKnobs(with_({ crossModelReview: "true" })).knobs.crossModelReview, "true");
-  const bad = resolveKnobs(with_({ crossModelReview: "yes" }));
-  assert.equal(bad.knobs.crossModelReview, "false");
-  assert.deepEqual(bad.warnings, ["crossModelReview=yes is not one of true | false; using false"]);
-});
-
 test("a *Model knob takes a single id or a pool, normalized; auto stays unset", () => {
   const { knobs, explicit } = resolveKnobs(with_({ implementerModel: "claude-a, claude-b ,", taskReviewerModel: "claude-x", branchReviewModel: "auto" }));
   assert.equal(knobs.implementerModel, "claude-a,claude-b");
@@ -185,7 +178,7 @@ test("a printed knobs: line round-trips to no change over the out-of-set and edg
     with_({ profile: "thorough", reviewDepth: "single", gitPolicy: "open-pr" }),
     with_({ profile: "thorough", reviewDepth: "deep" }),
     with_({ profile: "thorough", reviewDepth: "profile", onDeviceGate: "auto-ok" }),
-    with_({ profile: "extreme", gitPolicy: "yolo", crossModelReview: "yes" }),
+    with_({ profile: "extreme", gitPolicy: "yolo" }),
     with_({ learnStalenessSessions: "0", learnStalenessDays: "007" }),
     with_({ learnSessionCap: "0", learnStalenessDays: "2.5" }),
     with_({ implementerModel: "claude-a, claude-b ,", taskReviewerModel: "claude-x", branchReviewModel: "auto" }),
@@ -210,6 +203,20 @@ test("a recorded line yields only roster key=value tokens", () => {
   assert.deepEqual(parseRecordedLine("- knobs: profile=lean gitPolicy=open-pr implementerModel=a,b"), { profile: "lean", gitPolicy: "open-pr", implementerModel: "a,b" });
   assert.deepEqual(parseRecordedLine("2026-08-06 gitPolicy=open-pr, reviewDepth=auto · profile-asked"), { gitPolicy: "open-pr", reviewDepth: "auto" });
   assert.deepEqual(parseRecordedLine("defaults"), {});
+});
+
+test("a knobs: line recorded before crossModelReview was retired resumes with no knob change", () => {
+  const OLD_LINE =
+    "knobs: profile=standard gitPolicy=local-commits-only docTrackingPolicy=standard reviewDepth=auto " +
+    "crossModelReview=false onDeviceGate=auto implementerModel=auto taskReviewerModel=auto " +
+    "branchReviewModel=auto walkthroughModel=auto planningStrategy=auto planningBudgetUSD=0 learnStalenessSessions=5 learnStalenessDays=14 learnSessionCap=100 subagentBudget=warn " +
+    "handoffNotification=off executionMode=ask driveWatch=end drivePlugins=none";
+  const recorded = parseRecordedLine(OLD_LINE);
+  assert.equal(Object.hasOwn(recorded, "crossModelReview"), false);
+  assert.deepEqual(compareKnobs(recorded, resolveKnobs(UNSET).knobs), []);
+  const res = cli([...argv(UNSET), "--compare", OLD_LINE]);
+  assert.equal(res.status, 0, res.stderr);
+  assert.equal(res.stdout, "");
 });
 
 test("compare reports exactly the differing keys, and nothing on agreement", () => {

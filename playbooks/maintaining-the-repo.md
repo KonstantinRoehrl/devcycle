@@ -204,8 +204,8 @@ land or delete that branch first, or to proceed knowingly. `skipped` lines are r
      title; on *commit only*, report the pass as **not landed**, naming the branch. Offer `git
      worktree remove`. On *don't commit*, write nothing.
    - **Per-lens cost rollup (§M7).** Read the panel's emitted `costByLens` array — one
-     `{ lens, cost }` entry per lens plus a trailing `panel-overhead` row (the codex cross-model lens
-     contributes an unpriced `0` row) — and append one `lens-cost` row per entry to step 1's run:
+     `{ lens, cost }` entry per lens plus a trailing `panel-overhead` row — and append one
+     `lens-cost` row per entry to step 1's run:
      `run-record.mjs append --kind lens-cost --stage maintain --lens <slug> --cost <dollars> --run
      <runId>`. Maintenance emits **no** `workload` record, so its cost stays on doctor's
      workload-independent `## Cost by stage` / `### Cost by lens` tables only.

@@ -5,6 +5,105 @@ reversal have somewhere to point. Newest first. Each entry: the decision, why, a
 supersedes. Historical documents (the dry-run report, platform notes, the founding spec)
 are evidence of their moment — they get a forward pointer here, never a rewrite.
 
+## 2026-12-12 — /devcycle:review gains an assessment mode (#595)
+
+**Decision:** `/devcycle:review` takes a `mode:assess` token, and a plain whole-repo review asks `review or assess?`. An assessment run judges whether each part of a repository has earned its place, and how well it works. Both verdicts sit on a tree that follows the repository's own containment, from the whole repository down, opened only where a part could be judged differently from the one holding it. Its rules live in `references/assessment.md`, which only `commands/review.md` reads. The all-hops closures of `playbooks/reviewing-the-branch.md` and `playbooks/planning-waves.md` get byte ceilings in `surface-budget.json`, which `tests/unit/review-assessment.test.mjs` measures.
+
+**Why:** A review ranks defects and cannot say what a repository should remove. Keeping the rules in one reference that only the command reads leaves what the branch-review stage and planning load unchanged.
+
+**Supersedes:** nothing reversed.
+
+**Budgets:**
+
+```text
+budget: context-budget.json commands/review.md 38757
+budget: surface-budget.json surfaceTotal 8478
+budget: surface-budget.json allHopsBytes:playbooks/reviewing-the-branch.md 164523
+budget: surface-budget.json allHopsBytes:playbooks/planning-waves.md 151208
+```
+
+## 2026-12-12 — CI is one gated workflow that validates each tree once (#576)
+
+**Decision:**
+
+- **Jobs:** `validate.yml` holds every CI job: `changes`, `validate`, `windows` (four shards), `versions`, `plugin-load`, `pr-title`, `pr-issue-reference`, `commit-convention` and `ci-passed`.
+- **Gate:** `CI passed` needs all the others and runs `if: always()`. `scripts/ci-gate.mjs` lets only `windows` and the three PR-only jobs skip, and fails a `windows` skip that `changes` did not allow.
+- **Tiers:** `scripts/ci-changes.mjs` picks `full` (every test) for the weekly run, a manual run, a PR into `main`, a push to `main` and a `chore(release): prepare v…` head commit, and `pr` (no slow tier) otherwise. A `pr` change that is only Markdown outside `tests/` skips Windows: a PR is diffed against its base, and a push to `dev` against its newest first-parent ancestor whose tree already passed Windows, because `cancel-in-progress` cancels the previous push's run. With no such ancestor, Windows runs.
+- **Tree reuse:** Windows is skipped when every shard of one tier, at or above the needed one, already passed on the identical tree. The key is the tree the run checked out, written into each shard's job name, and is `no-reuse` when the executed `validate.yml` differs from that tree's. Only a same-repository run's first attempt counts, and only for 14 days, which bounds runner-image drift. The Linux gates always run.
+- **Weekly backstop:** a scheduled run every Monday tests `dev` at tier `full`.
+- **Release:** a prep PR into `dev` carries the CHANGELOG prose and the bump; merging it makes `release-pr.yml` open the release PR; `Release` re-runs the Linux gates and reuses Windows by tree; `Back-merge` opens a PR that merges itself after one approval click. The `Prepare release` workflow is retired.
+
+**Why:** [What CI must contain, and how it is run](#2026-12-12--what-ci-must-contain-and-how-it-is-run-576) sets the criteria. The Windows speed levers were then measured, as the slowest shard's wall time in seconds over two runs:
+
+| Lever | Run 1 / run 2 | Outcome |
+| --- | --- | --- |
+| 2 shards | 911 / 889 | dropped |
+| 3 shards, test files unsplit | 523 / 470 | replaced by the split |
+| 4 shards, test files unsplit | 498 / 809 | dropped |
+| Dev Drive, 3 shards | 631 / 661, against 523 / 470 | dropped |
+| `--test-concurrency=4`, 3 shards (default 3 on 4 vCPU) | 672 / 664, against 523 / 470 | dropped |
+| 4 shards with `drive-execution.test.mjs` and `wave-setup.test.mjs` each split | 442 / 339 | kept |
+
+With the split, the whole run took 506 / 396 s, against 592 / 528 s before it. Two runs are not the ten-run median that C-3 holds to 517 s; that measurement is still to come on #576. A shard times out after 12 minutes: 442 s plus half, rounded up. CI also runs `scripts/xref-check.mjs --strict`, so a broken cross-reference fails the build instead of only being reported.
+
+**Repository settings** (the user applies these by hand, in this order: the `dev` ruleset only once this change is on `dev`):
+
+1. `main` ruleset: add `CI passed` to the required checks. Drop `validate` and `pr-title` after one green release.
+2. A new `dev` ruleset: pull request required, `CI passed` required, squash and merge commits allowed (the back-merge needs a merge commit), no bypass actors.
+3. Switch "Allow auto-merge" on.
+
+**Supersedes:** [A release closes the issues its PRs name](#2026-11-01--a-release-closes-the-issues-its-prs-name), only in who writes the closing keywords: `release-pr.yml` does, not `Prepare release`. Also the release runbook's close-and-reopen step.
+
+## 2026-12-12 — Each Windows driver test is kept, moved to a slow tier, replaced or deleted by a recorded rule (#576)
+
+**Decision:** Each driver test gets one outcome from what only Windows can break in it: `keep` where it drives a real spawn, lock, signal or path form, `slow tier` where nothing Windows-specific can break, and `delete` or `replace` only with a named test that pins the same logic. Across 358 rows: 257 `keep`, 101 `slow tier`, 0 `replace`, 0 `delete`. Per behaviour cluster, as `keep` / `slow tier`: lock 55 / 7, row 19 / 7, stop reasons 53 / 13, detach 6 / 0, dispatch 22 / 9, signal 21 / 7, session 41 / 12, report 40 / 46; replay has no rows. The full rules and every row are in [2026-12-windows-driver-tests.md](2026-12-windows-driver-tests.md).
+
+**Why:** The record keeps every test that exercises a Windows-only path. The `slow tier` rows cost almost no Windows time, so these outcomes alone do not shorten the Windows run. An earlier estimate, matching tests to the driver by file name or test name, gave about 833 s of the 2,413 s Windows per-test total. The record selects tests by behaviour instead, so its `keep` rows, about 910 s, are a different selection and not a subset of that 833 s.
+
+**Supersedes:** nothing reversed.
+
+## 2026-12-12 — What CI must contain, and how it is run (#576)
+
+**Decision:** CI is held to the criteria below, each backed by a source from **Sources** or marked as judgment.
+
+Structure:
+
+- S-1 Every change is validated before it can merge; each branch that takes merges requires at least one status check — S10.
+- S-2 One required check, `CI passed`, is an aggregate job that needs every job and runs `if: always()`; a `skipped` counts as a pass only for a job allowed to skip — S1, S2.
+- S-3 Path gating happens at job level, never with `on: paths:` on a required workflow — S1.
+- S-4 A tree is validated once per tier: a later trigger on an identical tree, run by the same workflow file, reuses an attempt-1 green Windows result no older than 14 days; the Linux gates always re-run before a tag — judgment, S5 for the mechanism.
+- S-5 The slow Windows suite runs in parallel with the fast jobs and is sharded by file so no required job exceeds the target — judgment, S4.
+- S-6 A weekly full Windows run on `dev` is the backstop for what path rules miss — judgment, S9.
+
+Content:
+
+- C-1 Every code change runs the full unit suite on Linux, and on Windows when a path outside the Markdown-only allowlist changed — S10.
+- C-2 Never skipped: manifest, playbook and fence validation with its cross-reference section (`scripts/validate.mjs`), the redaction guard, the duplication check, `scripts/xref-check.mjs`, the temp-dir check, the full-history secret scan, the plugin-load and hooks-module matrix on the pinned Claude Code versions, and on pull requests the title, commit-subject and PR-body checks — judgment.
+- C-3 Fast enough: the median Validate run on a typical code PR takes at most 517 s, half of the measured 1,034 s median — judgment (no `docs` or `paper` source gives a figure; S9 describes Google's 11-minute average and sets no target).
+- C-4 Flakes are fixed or quarantined with an issue, never retried silently; a shard green only on a rerun does not count toward reuse — S9.
+- C-5 Least privilege: `contents: read` by default, more only on the job that needs it; the tree lookup needs `actions: read` — S8, S10.
+- C-6 Supply chain: actions pinned by SHA, downloaded tools pinned by version and digest, Dependabot on actions, no `pull_request_target` or `workflow_run` running PR code — S8, S10.
+- C-7 Secrets: CI needs none; the secret scan covers full history — judgment.
+
+**Sources** (all read 2026-12-12):
+
+- S1 [GitHub Docs, troubleshooting required status checks](https://docs.github.com/en/enterprise-cloud@latest/pull-requests/how-tos/merge-and-close-pull-requests/troubleshooting-required-status-checks), docs — Enterprise Cloud copy, assumed identical to github.com.
+- S2 [re-actors/alls-green](https://github.com/re-actors/alls-green), repository — inspiration only.
+- S3 [GitHub Docs, GitHub-hosted runners](https://docs.github.com/en/actions/reference/runners/github-hosted-runners), docs — public-repo specs only.
+- S4 [Node.js test runner docs](https://nodejs.org/api/test.html), docs — partly read; CLI concurrency default unconfirmed.
+- S5 [fkirc/skip-duplicate-actions](https://github.com/fkirc/skip-duplicate-actions), repository — mechanism only, not adopted.
+- S6 [Microsoft Learn, Dev Drive](https://learn.microsoft.com/en-us/windows/dev-drive/), docs — written for desktops, not verified on runner images.
+- S7 [samypr100/setup-dev-drive](https://github.com/samypr100/setup-dev-drive), repository — speed-up figure unbenchmarked.
+- S8 [GitHub Docs, secure use of Actions](https://docs.github.com/en/actions/reference/security/secure-use), docs — silent on result reuse.
+- S9 [Software Engineering at Google, ch. 23](https://abseil.io/resources/swe-book/html/ch23.html), blog — Google-scale monorepo, used alongside judgment.
+- S10 [OpenSSF Scorecard checks](https://github.com/ossf/scorecard/blob/main/docs/checks.md), docs — the standard's own definitions.
+
+**Why:** Measured on 2026-12-12, the Windows unit-test job took 879-1,307 s against 166-248 s for the Linux `validate` job (run 48889398316 and the 12 runs before it, one of which has no jobs). The median Validate run took 1,034 s, over the 13 successful runs before that one. One release, v0.41.0, ran the Windows suite four times, three of them on an identical tree. CI had grown one check at a time, with no standard to cut against. `main` required only `validate` and `pr-title`, and `dev` had no rules.
+
+Open items, and how each is settled: a `workflow_call` job shows as `<caller job> / <job>` in the run view; whether a required check matches that name is checked on the first run. SLSA's position on reusing a result was not fetched. Whether Defender scans the runner is settled by the Dev Drive trial. A planning probe (PR #577, closed unmerged) showed that `workflow_dispatch` checks never satisfy a PR's required checks, which is why the release is reshaped.
+
+**Supersedes:** nothing reversed; the overhaul's own entry (#576, later) records the structural changes this standard drove.
+
 ## 2026-12-11 — The obsolete and legacy test rules never call a live subject dead or deprecated (#484)
 
 **Decision:** An `obsolete-test` needs every subject to be reported dead and none of them referenced by a tracked non-test source file outside its declaration, the same word-bounded search `legacy-test` already used; a spawned script is referenced when another tracked file that is not a test or a document (a CI or task-runner config, a Dockerfile, a script) names its path or file name, a default export when another module imports it. A Python class is deprecated only by its own body or constructor, never by another method's warning. A test that reaches a source module as a namespace import, a whole-module `require` or a dynamic `import()` has no resolved subjects and is never obsolete, legacy or redundant. A deprecation marker counts only on the comment, decorator or attribute run directly above the subject's declaration, or, in Python, inside its own body. `obsolete-test` is full only when a registry `symbolLevel` dead-code source applied and every one ran in full; the registry owns which sources count through `symbolLevel` and `needsSymbolLevelSource`. A candidate id always carries its kind. `references/hygiene-sweeps.md` § Test hygiene says so, which moves the two figures below.

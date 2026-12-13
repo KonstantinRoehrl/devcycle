@@ -27,7 +27,15 @@ never guessed to be a branch, even in a repo that happens to have a branch by th
 `/devcycle:review security` reviews the whole repo for security. A `branch:` or `base:` value
 that fails the validate-then-quote rule in `${CLAUDE_PLUGIN_ROOT}/references/branch.md`, or that
 resolves to no ref once spelled as that reference spells it, stops the run with that error
-rather than falling back to treating it as a concern.
+rather than falling back to treating it as a concern. A `mode:assess` token anywhere in the
+string selects the assessment; it is an explicit token like `branch:` and `base:`, and only at repo
+scope. With a `branch:` token or with paths, the run stops with this error:
+`` `mode:assess` reviews the whole repository; it cannot be combined with `branch:` or with paths ``
+
+A plain whole-repo review, with no token and no concern, first asks one question,
+`review or assess?`, before discovery. Picking assess makes it an assessment run. An Other answer to
+it appends nothing: a standalone run has no record for `user-correction-at-gate`
+(`references/ledger.md` owns that condition).
 
 Resolve knobs first, per `${CLAUDE_PLUGIN_ROOT}/references/config.md` § Knob channel — run this exactly as rendered:
 
@@ -37,7 +45,6 @@ node "${CLAUDE_PLUGIN_ROOT}/scripts/resolve-knobs.mjs" \
   --gitPolicy '${user_config.gitPolicy}' \
   --docTrackingPolicy '${user_config.docTrackingPolicy}' \
   --reviewDepth '${user_config.reviewDepth}' \
-  --crossModelReview '${user_config.crossModelReview}' \
   --onDeviceGate '${user_config.onDeviceGate}' \
   --implementerModel '${user_config.implementerModel}' \
   --taskReviewerModel '${user_config.taskReviewerModel}' \
@@ -54,6 +61,8 @@ node "${CLAUDE_PLUGIN_ROOT}/scripts/resolve-knobs.mjs" \
   --driveWatch '${user_config.driveWatch}' \
   --drivePlugins '${user_config.drivePlugins}'
 ```
+
+An assessment run reads `${CLAUDE_PLUGIN_ROOT}/references/assessment.md` first.
 
 Follow `${CLAUDE_PLUGIN_ROOT}/playbooks/reviewing-code.md`. It starts no cycle and writes no
 state file.

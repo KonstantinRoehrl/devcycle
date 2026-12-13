@@ -9,7 +9,7 @@ import { parseLedgerLine, RESET_CAP, RESET_OUTCOME } from "../../scripts/task-le
 import { buildProgress, PRODUCIBLE_ROUTING_LABELS, PROGRESS_REL, removeProgress, ROUTING_FORMS, routingLabel, WAIT_KIND, writeProgress } from "../../scripts/drive-progress.mjs";
 import { windowFor } from "../../scripts/depth-bands.mjs";
 import { planProgress, taskPosition } from "../../scripts/wave-setup.mjs";
-import { writeInto } from "./helpers.mjs";
+import { slowTier, writeInto } from "./helpers.mjs";
 
 const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/;
 const RUN = { state: "running", session: 4, model: "claude-opus-5-5", effort: "high", startedAt: "2026-10-25T08:00:00Z",
@@ -38,7 +38,7 @@ function makeRoot({ ledgerPlan = "docs/plan.md", plan = PLAN, statePlan = "docs/
   return root;
 }
 
-test("each wave-setup position reads as its band step, and every other position as needs-user", () => {
+test("each wave-setup position reads as its band step, and every other position as needs-user", slowTier(), () => {
   const steps = {
     "not-dispatched": "pending", dispatched: "implementing", "missing-report": "implementing",
     "report-received": "reviewing", "review-round": "reviewing", "missing-findings": "reviewing",
@@ -58,7 +58,7 @@ test("each wave-setup position reads as its band step, and every other position 
   assert.deepEqual(progress.waves.flatMap((w) => w.tasks.map((t) => t.step)), Object.values(steps));
 });
 
-test("a task's round is its latest review round, and its rejections count reviewer and gate rejections and intake bounces, never a findings file with no verdict", () => {
+test("a task's round is its latest review round, and its rejections count reviewer and gate rejections and intake bounces, never a findings file with no verdict", slowTier(), () => {
   for (const noVerdict of ["rejected (missing findings file)", UNPARSEABLE]) {
     const seven = [
       entry(7, "dispatched", "model sonnet"), entry(7, "report-received", "complete"),
@@ -83,7 +83,7 @@ test("a task's round is its latest review round, and its rejections count review
   }
 });
 
-test("the band counts a review round's rejection once, whether its findings file is read again or its gate then runs red", () => {
+test("the band counts a review round's rejection once, whether its findings file is read again or its gate then runs red", slowTier(), () => {
   const verdict = (round, retry, outcome) => entry(9, "review-verdict", outcome, `9/review-verdict/${round}/${retry}`);
   const first = [verdict(1, 0, "rejected (blocking 1)"), verdict(1, 1, "rejected (blocking 2)")];
   assert.equal(stepOf(first).rejections, 1);
@@ -102,14 +102,14 @@ const stepOf = (entries) => {
   return buildProgress({ run: RUN, plan }).waves[0].tasks[0];
 };
 
-test("a held gate shows as needs-user and a retry note waiting on its commit as committing", () => {
+test("a held gate shows as needs-user and a retry note waiting on its commit as committing", slowTier(), () => {
   const accepted = [entry(9, "review-round", "round 1", "9/review-round/1/0"), entry(9, "review-verdict", "accepted", "9/review-verdict/1/0")];
   assert.equal(stepOf([...accepted, entry(9, "gate", "held (environmental: red on base, exit 1)", "9/gate/1/0")]).step, "needs-user");
   assert.equal(stepOf([...accepted, entry(9, "gate", "retried (red, then green)", "9/gate/1/0")]).step, "committing");
   assert.equal(stepOf([...accepted, entry(9, "gate", "held (environmental: red on base, exit 1)", "9/gate/1/0")]).rejections, 0);
 });
 
-test("an implementer dispatched after a rejection or an intake bounce is a fix pass, fixing for its whole run; a first dispatch stays implementing", () => {
+test("an implementer dispatched after a rejection or an intake bounce is a fix pass, fixing for its whole run; a first dispatch stays implementing", slowTier(), () => {
   const reviewed = [
     entry(9, "dispatched", "model sonnet"), entry(9, "report-received", "complete"),
     entry(9, "review-round", "round 1", "9/review-round/1/0"), entry(9, "review-verdict", "rejected", "9/review-verdict/1/0"),
@@ -124,13 +124,13 @@ test("an implementer dispatched after a rejection or an intake bounce is a fix p
     entry(9, "report-received", `${RESET_OUTCOME} 1 of ${RESET_CAP}`, "9/report-received/2/0")]).step, "fixing", "a reset after a rejection is still the fix pass");
 });
 
-test("with no usable plan the file still carries the run state, with no waves", () => {
+test("with no usable plan the file still carries the run state, with no waves", slowTier(), () => {
   const { updatedAt, ...progress } = buildProgress({ run: { ...RUN, state: "ended", outcome: "complete" }, plan: null });
   assert.deepEqual(progress, { v: 2, ...RUN_HEAD, driver: FALLBACK_DRIVER, session: null, state: "ended", outcome: "complete", currentWave: null, committed: 0, total: 0, waves: [] });
   assert.match(updatedAt, ISO);
 });
 
-test("writeProgress writes the object and a newline into .devcycle with no temp file left, and removeProgress removes it, present or not", () => {
+test("writeProgress writes the object and a newline into .devcycle with no temp file left, and removeProgress removes it, present or not", slowTier(), () => {
   const root = makeTempDir("devcycle-drive-progress-");
   try {
     writeInto(root, ".devcycle/state.md", "# devcycle state\n");
@@ -149,7 +149,7 @@ test("writeProgress writes the object and a newline into .devcycle with no temp 
   }
 });
 
-test("planProgress is wave-setup's overview with every Dispatch Map task's position and ledger lines", () => {
+test("planProgress is wave-setup's overview with every Dispatch Map task's position and ledger lines", slowTier(), () => {
   const root = makeRoot({ lines: ["task=1 event=committed outcome=green gate passed ref=abc1234", "task=2 event=dispatched outcome=model sonnet ref=none"] });
   try {
     const plan = planProgress({ root, statePath: join(root, ".devcycle", "state.md") });
@@ -163,7 +163,7 @@ test("planProgress is wave-setup's overview with every Dispatch Map task's posit
   }
 });
 
-test("planProgress is null for a ledger another plan wrote, a state naming no plan, or a plan with no Dispatch Map", () => {
+test("planProgress is null for a ledger another plan wrote, a state naming no plan, or a plan with no Dispatch Map", slowTier(), () => {
   const roots = [
     makeRoot({ ledgerPlan: "docs/other-plan.md" }),
     makeRoot({ statePlan: "none" }),
@@ -176,7 +176,7 @@ test("planProgress is null for a ledger another plan wrote, a state naming no pl
   }
 });
 
-test("a dispatch that ended without its output shows its role's step until it is redispatched; past the cap it waits on a person", () => {
+test("a dispatch that ended without its output shows its role's step until it is redispatched; past the cap it waits on a person", slowTier(), () => {
   const dispatched = entry(5, "dispatched", "model x", "5/dispatched/0/0");
   const dead = (role, retry) => entry(5, "dispatch-ended", `without output (${role})`, `5/dispatch-ended/0/${retry}`);
   assert.equal(stepOf([dispatched, dead("implementer", 0)]).step, "implementing");
@@ -184,7 +184,7 @@ test("a dispatch that ended without its output shows its role's step until it is
   assert.equal(stepOf([dispatched, dead("implementer", 0), dead("implementer", 1)]).step, "needs-user");
 });
 
-test("a task the heartbeat measured carries its health; the rest are unchanged", () => {
+test("a task the heartbeat measured carries its health; the rest are unchanged", slowTier(), () => {
   const root = makeRoot({ lines: ["task=1 event=dispatched outcome=model x ref=none key=1/dispatched/0/0"] });
   const health = new Map([["1", { state: "quiet", elapsedMs: 900_000, toolUses: 4, sinceActivityMs: 880_000 }]]);
   const p = buildProgress({ run: RUN, plan: planProgress({ root, statePath: join(root, ".devcycle/state.md") }), health });
@@ -193,7 +193,7 @@ test("a task the heartbeat measured carries its health; the rest are unchanged",
   assert.equal("health" in two, false);
 });
 
-test("routingLabel maps each ledger routing outcome to its band label and drops every other form", () => {
+test("routingLabel maps each ledger routing outcome to its band label and drops every other form", slowTier(), () => {
   const cases = [
     ["model fast:claude-haiku-5-5 (rung 1)", "fast"],
     ["model fast (rung 1)", "fast"],
@@ -215,7 +215,7 @@ test("routingLabel maps each ledger routing outcome to its band label and drops 
   for (const [outcome, label] of cases) assert.equal(routingLabel(outcome), label, String(outcome));
 });
 
-test("v2 carries the driver session and the live driven session as their own tiers, a window only where windowFor knows one", () => {
+test("v2 carries the driver session and the live driven session as their own tiers, a window only where windowFor knows one", slowTier(), () => {
   const p = buildProgress({ run: RUN, plan: null, tiers: {
     driver: { watcher: true, model: "claude-opus-5-5", effort: "xhigh", tokens: 230_100 },
     session: { startedAt: "2026-10-25T08:10:00Z", model: "claude-sonnet-5-5", tokens: 182_400 },
@@ -232,7 +232,7 @@ test("v2 carries the driver session and the live driven session as their own tie
   assert.deepEqual(bare.driver, { model: "claude-opus-5-5", watcher: true });
 });
 
-test("with no watcher the driver row is the drive row's model and effort, and a default effort is left out", () => {
+test("with no watcher the driver row is the drive row's model and effort, and a default effort is left out", slowTier(), () => {
   const none = buildProgress({ run: RUN, plan: null });
   assert.deepEqual([none.driver, none.session], [FALLBACK_DRIVER, null]);
   const dflt = buildProgress({ run: { ...RUN, effort: "default" }, plan: null, tiers: { driver: null, session: { startedAt: "2026-10-25T08:10:00Z" } } });
@@ -240,7 +240,7 @@ test("with no watcher the driver row is the drive row's model and effort, and a 
   assert.deepEqual(dflt.session, { n: 4, startedAt: "2026-10-25T08:10:00Z", model: "claude-opus-5-5" });
 });
 
-test("a running or quiet dispatch carries its model, effort, depth and the routing of its role's latest line; any other health carries none", () => {
+test("a running or quiet dispatch carries its model, effort, depth and the routing of its role's latest line; any other health carries none", slowTier(), () => {
   const root = makeRoot({ lines: [
     "task=1 event=dispatched outcome=model fast:claude-haiku-5-5 (rung 1) ref=none",
     "task=2 event=dispatched outcome=model fast:claude-haiku-5-5 (rung 1) ref=none",
@@ -263,7 +263,7 @@ test("a running or quiet dispatch carries its model, effort, depth and the routi
   }
 });
 
-test("a reviewer whose latest review-round line carries no routing decision draws no routing, even after one that did", () => {
+test("a reviewer whose latest review-round line carries no routing decision draws no routing, even after one that did", slowTier(), () => {
   const root = makeRoot({ lines: [
     "task=1 event=dispatched outcome=model session (auto) ref=none",
     "task=1 event=report-received outcome=complete ref=none",
@@ -278,7 +278,7 @@ test("a reviewer whose latest review-round line carries no routing decision draw
 });
 
 // A task that has left its dispatch still has the last beat's health, so the step decides whether that health's dispatch is drawn.
-test("a dispatch is carried only while the task's step is its role's: implementing or fixing for an implementer, reviewing for a reviewer", () => {
+test("a dispatch is carried only while the task's step is its role's: implementing or fixing for an implementer, reviewing for a reviewer", slowTier(), () => {
   const dispatched = entry(1, "dispatched", "model sonnet"), received = entry(1, "report-received", "complete");
   const round = entry(1, "review-round", "round 1", "1/review-round/1/0");
   const rejected = entry(1, "review-verdict", "rejected", "1/review-verdict/1/0");
@@ -315,7 +315,7 @@ test("a dispatch is carried only while the task's step is its role's: implementi
   assert.deepEqual([waiting.step, "dispatch" in waiting], ["needs-user", false]);
 });
 
-test("a driven dispatch's session forms, which name the ceiling, read as their interactive labels", () => {
+test("a driven dispatch's session forms, which name the ceiling, read as their interactive labels", slowTier(), () => {
   assert.equal(routingLabel("model session:claude-opus-5-5 (rung 3)"), "session");
   assert.equal(routingLabel("model session:claude-opus-5-5 (auto)"), "session");
   assert.equal(routingLabel("model session:claude-opus-5-5 (review, class step 1)"), "session");
@@ -323,7 +323,7 @@ test("a driven dispatch's session forms, which name the ceiling, read as their i
   assert.equal(routingLabel("model session:claude-opus-5-5 (escalated, unreachable and unranked)"), null);
 });
 
-test("a reset re-dispatch, whose outcome opens with the reset, keeps its routing label and any capped or approved note", () => {
+test("a reset re-dispatch, whose outcome opens with the reset, keeps its routing label and any capped or approved note", slowTier(), () => {
   const reset = (n, audit) => `${RESET_OUTCOME} ${n} of ${RESET_CAP}: ${audit}`;
   assert.equal(routingLabel(reset(1, "model session:claude-opus-5-5 (auto)")), "session");
   assert.equal(routingLabel(reset(2, "model fast:claude-sonnet-5-5 (rung 1, capped: opus not approved)")), "capped opus");
@@ -331,7 +331,7 @@ test("a reset re-dispatch, whose outcome opens with the reset, keeps its routing
   assert.equal(routingLabel(`${RESET_OUTCOME} 1 of ${RESET_CAP}`), null, "the report line's reset carries no routing");
 });
 
-test("the documented routing vocabulary is exactly the band's producible labels", () => {
+test("the documented routing vocabulary is exactly the band's producible labels", slowTier(), () => {
   const doc = readFileSync(new URL("../../docs/playbooks/executing-waves/unattended.md", import.meta.url), "utf8");
   const list = doc.match(/the routing outcome that picked the model \(([^)]*)\)/)?.[1] ?? "";
   const documented = [...list.matchAll(/`([^`]+)`/g)].map((m) => m[1]);
@@ -342,7 +342,7 @@ test("the documented routing vocabulary is exactly the band's producible labels"
     "pool <i>/<len>", "pool <i>/<len>, effort <level>", "pool <i>/<len> + clamped"]);
 });
 
-test("every ladder outcome reads as its label; a form with no producer reads as none", () => {
+test("every ladder outcome reads as its label; a form with no producer reads as none", slowTier(), () => {
   const S = "claude-sonnet-5-5";
   const O = "claude-opus-5-5";
   for (const [outcome, label] of [
@@ -369,7 +369,7 @@ test("every ladder outcome reads as its label; a form with no producer reads as 
   assert.equal(routingLabel(`${RESET_OUTCOME} 1 of ${RESET_CAP}: model fast:${S} (rung 2, effort xhigh)`), "fast, effort xhigh");
 });
 
-test("an approved escalation and a capped one read as their own labels, ahead of the forms they extend", () => {
+test("an approved escalation and a capped one read as their own labels, ahead of the forms they extend", slowTier(), () => {
   assert.equal(routingLabel("model escalated:claude-opus-5-5 (approved escalation)"), "approved");
   assert.equal(routingLabel("model fast:claude-sonnet-5-5 (rung 1, capped: opus not approved)"), "capped opus");
   assert.equal(routingLabel("model session:claude-opus-5-5 (rung 3, capped: fable not approved)"), "capped fable");
@@ -378,7 +378,7 @@ test("an approved escalation and a capped one read as their own labels, ahead of
   assert.equal(routingLabel("model session:claude-opus-5-5 (rung 3)"), "session");
 });
 
-test("buildProgress carries the run's wait kind, and null for a run that names none", () => {
+test("buildProgress carries the run's wait kind, and null for a run that names none", slowTier(), () => {
   const { waitKind: _kind, ...older } = RUN;
   assert.equal(buildProgress({ run: older, plan: null }).waitKind, null, "a run object without the key");
   const waiting = buildProgress({ run: { ...RUN, state: "waiting", waitUntil: "2026-10-25T09:00:00Z",

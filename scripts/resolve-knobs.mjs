@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Resolves devcycle's userConfig knobs from the placeholders an entry command renders. Only command
 // text is templated -- a playbook or reference a stage opens with Read never sees a substituted
-// value -- so every entry command passes all twenty rendered placeholders here and stages read the
+// value -- so every entry command passes every rendered placeholder here and stages read the
 // printed `knobs:` line. references/config.md states the resolution order; this file is its
 // executable form, and ROSTER is the roster's fifth hand-kept copy that golden-path holds in parity.
 // Its enum `values` own each fixed set: validate.mjs holds plugin.json's `options` lists to them.
@@ -22,7 +22,6 @@ export const ROSTER = [
   { key: "gitPolicy", kind: "enum", values: ["local-commits-only", "push-allowed", "open-pr"], fallback: "local-commits-only" },
   { key: "docTrackingPolicy", kind: "enum", values: ["all-local", "standard", "all-tracked"], fallback: "standard" },
   { key: "reviewDepth", kind: "enum", values: ["auto", "profile", "single", "panel"], fallback: "auto", profileRow: profileRow("single", "single", "panel") },
-  { key: "crossModelReview", kind: "boolean", fallback: "false" },
   { key: "onDeviceGate", kind: "enum", values: ["auto", "human-required", "auto-ok"], fallback: "auto" },
   { key: "implementerModel", kind: "model", fallback: "auto" },
   { key: "taskReviewerModel", kind: "model", fallback: "auto" },
@@ -91,8 +90,6 @@ export function inSet(entry, value) {
   switch (entry.kind) {
     case "enum":
       return entry.values.includes(v) ? v : null;
-    case "boolean":
-      return v === "true" || v === "false" ? v : null;
     case "count":
       return /^\d+$/.test(v) && Number(v) >= entry.min ? String(Number(v)) : null;
     case "usd":
@@ -116,8 +113,6 @@ export function allowedSet(entry) {
   switch (entry.kind) {
     case "enum":
       return entry.values.join(" | ");
-    case "boolean":
-      return "true | false";
     case "count":
       return `a whole number of at least ${entry.min}`;
     case "usd":

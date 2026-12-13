@@ -5,7 +5,7 @@ Set options with `/plugin configure devcycle@devcycle` (or
 `gitPolicy`, `docTrackingPolicy`, `reviewDepth` and `onDeviceGate` are pick-lists with their
 default preselected. Everything has a working default; configure nothing and the pipeline still
 runs. The first time `/devcycle:cycle` runs with nothing configured, it asks one question — which
-`profile` to run — and never asks again; answer *customize* instead and it asks the five
+`profile` to run — and never asks again; answer *customize* instead and it asks the four
 behavioral options in one batch.
 
 The knob history — every `userConfig` addition, rename, and deprecation and the version each
@@ -44,7 +44,7 @@ forever. Set `profile: thorough` on top of that and the branch review stays `sin
 nothing to tell you why.
 
 Only `reviewDepth` can shadow a profile, because it is the one option with a row in the profile
-matrix `references/config.md` owns. (`gitPolicy`, `crossModelReview` and `onDeviceGate` are
+matrix `references/config.md` owns. (`gitPolicy` and `onDeviceGate` are
 outside the profile, so an explicit value there shadows nothing; an old explicit
 `onDeviceGate: human-required` still makes every item yours, and `auto` is what puts the agent
 first.) Hand `reviewDepth` back to the profile's row by setting it to `profile`:
@@ -92,7 +92,6 @@ and silently runs every knob at its fallback. [`docs/platform-notes.md`](../plat
 | `gitPolicy` | What the finish stage may do with git | `local-commits-only` / `push-allowed` / `open-pr` | `local-commits-only` |
 | `docTrackingPolicy` | What devcycle attempts to commit (the repo's `.gitignore` still decides what lands) | `standard` / `all-local` / `all-tracked` | `standard` |
 | `reviewDepth` | How the branch review runs | `auto` / `profile` / `single` / `panel` | `auto` (risk-based at every profile: `single` unless a risk signal matches, then it asks before a panel; `profile` takes the profile's row) |
-| `crossModelReview` | Adds a second-model lens to the panel | `true` / `false` | `false` |
 | `onDeviceGate` | Who settles the on-device checklist | `auto` / `human-required` / `auto-ok` | `auto` (the agent checks first; you judge the rest) |
 | `implementerModel` | Model for implementer subagents | `auto` / model id / comma-separated pool | `auto` (derived per task; set a model id to pin) |
 | `taskReviewerModel` | Model for per-task reviewers | `auto` / model id / comma-separated pool | `auto` (derived per task; set a model id to pin) |
@@ -111,7 +110,7 @@ and silently runs every knob at its fallback. [`docs/platform-notes.md`](../plat
 
 ## Other options
 
-The remaining nineteen knobs above are secondary to `profile` — most runs never touch them.
+The remaining eighteen knobs above are secondary to `profile` — most runs never touch them.
 
 **`gitPolicy`** is the pipeline's blast radius: `local-commits-only` means it only ever
 commits on a local branch and hands it to you (never pushes); `push-allowed` lets it push
@@ -147,9 +146,7 @@ code-review`. `panel` runs `review-panel.js` instead: two to five read-only revi
 each with a lens built from the criteria the review is measuring against (spec compliance
 when a spec governs the branch, then groupings drawn from `quality-criteria.md` and the
 repo's own conventions), whose findings are adversarially re-verified against the code and
-merged into one report — slower and more expensive, harder to fool. With
-`crossModelReview: true` the panel adds one more lens run by a non-Claude model via the
-`codex` CLI, if installed — a hedge against blind spots one model family might share.
+merged into one report — slower and more expensive, harder to fool.
 
 ### The risk file: `.claude/devcycle-risk.json`
 
