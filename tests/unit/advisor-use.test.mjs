@@ -165,6 +165,25 @@ test("a transcript that was not read leaves the cost unmeasured, never $0, until
   assert.deepEqual(figures(tally.read()), [0, 0, false], "the file that appeared is no longer flagged");
 });
 
+test("a running session adds nothing to the run total until it has consulted or has a transcript on disk", () => {
+  const dir = makeTempDir("devcycle-advisor-tally-");
+  const file = join(dir, "main.jsonl");
+  let paths = [];
+  const tally = createAdvisorTally({ alias: "opus", transcripts: () => paths });
+  assert.equal(tally.read({ running: true }), null, "before the init event");
+  paths = [file];
+  assert.equal(tally.read({ running: true }), null, "before the transcript file exists");
+  writeFileSync(file, "");
+  assert.deepEqual(figures(tally.read({ running: true })), [0, 0, false]);
+  for (const unreadable of [dir, null]) {
+    const flagged = createAdvisorTally({ alias: "opus", transcripts: () => [unreadable] });
+    assert.deepEqual(figures(flagged.read({ running: true })), [0, null, true], `${unreadable}`);
+  }
+  const streamed = createAdvisorTally({ alias: "opus" });
+  streamed.see(assistant([use("s1")]));
+  assert.deepEqual(figures(streamed.read({ running: true })), [1, null, true], "the stream saw a consultation");
+});
+
 test("an unreadable subagent transcript beside a priced main one makes the cost a floor", () => {
   const unreadable = makeTempDir("devcycle-advisor-tally-");
   const end = endOfTranscripts(FX("main.jsonl"), unreadable);

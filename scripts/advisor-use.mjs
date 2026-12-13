@@ -39,6 +39,7 @@ function createTranscriptUse(transcripts) {
   const results = new Set();
   const messages = new Map();
   let readAll = false;
+  let onDisk = false;
 
   // Null stands for a transcript that could not be read, which is not an empty one.
   const unread = (path) => {
@@ -84,6 +85,8 @@ function createTranscriptUse(transcripts) {
     read() {
       const paths = transcripts();
       let failed = paths.length === 0;
+      // A null path is a folder that is there and could not be listed.
+      onDisk = paths.some((path) => path === null || existsSync(path));
       for (const path of paths) {
         const lines = unread(path);
         if (lines === null) failed = true;
@@ -113,7 +116,7 @@ function createTranscriptUse(transcripts) {
         covering += priced - Math.min(errored, Math.max(0, priced - counted));
       }
       const traced = results.size > 0 || pricedCount > 0 || unpriceable;
-      return { consultations, covering, pricedCount, pricedUsd, unpriceable, readAll, traced };
+      return { consultations, covering, pricedCount, pricedUsd, unpriceable, readAll, onDisk, traced };
     },
   };
 }
@@ -125,9 +128,12 @@ export function createAdvisorTally({ alias, transcripts = () => [] }) {
   const recorded = createTranscriptUse(transcripts);
   let ordinal = 0;
 
-  const read = () => {
+  // With `running`, null while the session has nothing to add to the run's total: a transcript not yet
+  // written is not one that could not be read.
+  const read = ({ running = false } = {}) => {
     recorded.read();
-    const { consultations, covering, pricedCount, pricedUsd, unpriceable, readAll } = recorded.totals();
+    const { consultations, covering, pricedCount, pricedUsd, unpriceable, readAll, onDisk, traced } = recorded.totals();
+    if (running && !onDisk && !traced && !open.size && !closed.length) return null;
     const calls = Math.max(closed.filter(countsTowardCap).length + open.size, consultations);
     const costUnmeasured = !readAll || unpriceable || covering < calls;
     const costUsd = costUnmeasured && pricedCount === 0 ? null : pricedUsd;

@@ -1033,7 +1033,7 @@ function trackProgress(ctx, beat = () => null) {
     try {
       health = beat();
       const tally = ctx.live?.s.advisorTally;
-      if (tally) ctx.advisorTotal = runAdvisorTotal({ alias: ctx.advisor, run: ctx.advisorRun, session: tally.read() });
+      if (tally) ctx.advisorTotal = runAdvisorTotal({ alias: ctx.advisor, run: ctx.advisorRun, session: tally.read({ running: true }) });
     } catch {
       health = null;
     }

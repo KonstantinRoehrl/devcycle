@@ -87,6 +87,29 @@ test("while a session runs, the progress file carries the run's advisor total, t
   assert.equal(ended.advisor.calls, 1, "the ended session is still in the total after its row is written");
 });
 
+test("a running session with no consultation and no transcript yet is a measured $0 in the progress file", async () => {
+  const root = makeCycle({ drive: advisorRow() });
+  const h = harness([{ ledger: DONE, stage: "branch-review", hangMs: 1500 }], { DEVCYCLE_DRIVE_HEARTBEAT_MS: "50" });
+  const progressPath = join(root, ".devcycle", "drive-progress.json");
+  const live = [];
+  const poll = setInterval(() => {
+    try {
+      const p = JSON.parse(readFileSync(progressPath, "utf8"));
+      if (p.session && p.advisor) live.push(p.advisor);
+    } catch {
+      // Not written yet.
+    }
+  }, 20);
+  const r = await startDriver(root, h).result();
+  clearInterval(poll);
+  assert.equal(r.code, 0, r.out);
+  assert.ok(live.length > 0, "the progress file was read while the session ran");
+  const nothing = { alias: "opus", calls: 0, costUsd: 0, unmeasured: 0, countUnknown: false };
+  assert.deepEqual(live.filter((a) => a.unmeasured !== 0), [], "no heartbeat flags the running session");
+  assert.deepEqual(live.at(0), nothing);
+  assert.equal(progressTotal(root).unmeasured, 1, "a transcript still missing at the end leaves the cost unmeasured");
+});
+
 test("a second session's total starts from the first session's drive row, not from zero", async () => {
   const root = makeCycle({ drive: advisorRow() });
   const r = await drive(root, [
