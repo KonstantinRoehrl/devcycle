@@ -5,6 +5,14 @@ reversal have somewhere to point. Newest first. Each entry: the decision, why, a
 supersedes. Historical documents (the dry-run report, platform notes, the founding spec)
 are evidence of their moment — they get a forward pointer here, never a rewrite.
 
+## 2026-12-13 — The drive band's header carries the run's advisor total, dropped first when narrow (#578)
+
+**Decision:** the header line ends with `advisor <alias> <n>× <cost>`, its cost rendered by `scripts/advisor-cost-text.mjs` (`≥ $X` when partly measured, `cost unknown` when unmeasured). On a narrow terminal the segment is dropped whole before the elapsed time is cut.
+
+**Why:** the figure is the run's, the header is the run's line and is never folded away, and an advisor cost is a cost decision that a cut-off figure would misstate.
+
+**Supersedes:** nothing reversed. It extends the 2026-11-25 narrow-fit decision (`The drive band shows each tier's model, effort and context`), which orders only a task row's drops.
+
 ## 2026-12-12 — /devcycle:review gains an assessment mode (#595)
 
 **Decision:** `/devcycle:review` takes a `mode:assess` token, and a plain whole-repo review asks `review or assess?`. An assessment run judges whether each part of a repository has earned its place, and how well it works. Both verdicts sit on a tree that follows the repository's own containment, from the whole repository down, opened only where a part could be judged differently from the one holding it. Its rules live in `references/assessment.md`, which only `commands/review.md` reads. The all-hops closures of `playbooks/reviewing-the-branch.md` and `playbooks/planning-waves.md` get byte ceilings in `surface-budget.json`, which `tests/unit/review-assessment.test.mjs` measures.
