@@ -217,38 +217,90 @@ test("the verdict tree follows the repo's own containment, with no fixed levels"
   assert.match(text, /inside a file its functions, settings, rules, checks and instructions/);
   assert.match(text, /no fixed number or names/i);
   assert.match(text, /branches may differ in depth/i);
-  assert.match(text, /smallest node is a part that cannot be kept or removed on its own/i);
+  assert.match(text, /Each verdict carries a one-line reason/);
   assert.doesNotMatch(assessment(), /\bper[- ](level|subsystem|component)/i);
 });
 
-test("descent is adaptive, and what stays closed is listed", () => {
+test("the smallest node is the smallest part that can be kept or removed on its own", () => {
   const text = prose("The verdict tree");
-  assert.match(text, /open a node's children when a child could get a different verdict than its parent on either scale/i);
-  assert.match(text, /riskiest branches first/i);
-  assert.match(text, /Every branch not opened is listed under "Not checked"/);
+  assert.match(text, /smallest node is the smallest part that can be kept or removed on its own/i);
+  assert.match(text, /a fragment that cannot is judged with the node holding it/);
 });
 
-test("the quality verdict is the worst verified finding at or below the node", () => {
+test("an unverified finding keeps a node from sound and marks its verdict", () => {
   const text = prose("The verdict tree");
-  assert.match(text, /Each verdict carries a one-line reason/);
-  assert.match(text, /Quality verdict:\*\* the highest severity[^;]*verified findings against the confirmed quality criteria at or below the node/);
+  assert.match(text, /only a finding a reader actually refuted is left out of the tree/i);
+  assert.match(text, /`verified: false` for a failed verifier too, so read `verification`/);
+  assert.match(text, /worst severity, or whose earned-place word, rests on an unverified finding is marked, as in `high \(unverified\)`/);
+  assert.match(text, /`sound` only when the node was checked and has no such finding, verified or not/);
+});
+
+test("a node is checked on quality only when every quality lens named it", () => {
+  const text = prose("The verdict tree");
+  assert.match(text, /checked only when every quality lens named it, or closed it under a node it named/);
+  assert.match(text, /names the criteria not checked \(all of a failed lens's\)/);
+  assert.match(text, /`not checked` when no quality lens named it/);
+});
+
+test("unopened parts rule out plain sound, and closed branches are not unreached", () => {
+  const text = prose("The verdict tree");
+  assert.match(text, /with an unreached part below it, `sound where opened`/);
+  assert.match(text, /closed because no child could differ takes its node's verdict and is not unreached/);
+});
+
+test("a branch a lens cannot open goes to a further reader, within the profile's audit depth", () => {
+  const text = prose("The verdict tree");
+  assert.match(text, /child is opened on a sign seen in its parent that it could differ on either scale, riskiest first/i);
+  assert.match(text, /cannot open a branch itself names it in an item whose claim says so/);
+  assert.match(text, /dispatches a further reader of the same lens[^.]*until none remain or the profile's audit depth is reached/);
+  assert.ok(text.includes("`references/config.md` § The profile"), "the audit depth's owner is not named");
+  assert.match(text, /exceed the engine's lens count, an exception this file owns/);
+  assert.match(text, /stays unreached is `not checked` and listed under "Not checked"/);
+  assert.doesNotMatch(prose("Lenses"), /unopened|could not open/);
+});
+
+test("a merge across parts gives each part the verdict", () => {
+  const text = prose("The verdict tree");
+  assert.match(text, /`CONSOLIDATE` or harmful-copy finding names every part it covers/);
+  assert.match(text, /each gets `CONSOLIDATE` naming the others, and the node containing them is judged on its own/);
+});
+
+test("a node has one earned-place word, and a disagreement shows both", () => {
+  const text = prose("The verdict tree");
+  assert.match(text, /five verdict words, the Abstraction criterion's included, always belong here, one per node/);
+  assert.match(text, /print both, marked `disputed`/);
+});
+
+test("the quality verdict is the worst finding at or below the node", () => {
+  const text = prose("The verdict tree");
+  assert.match(text, /Quality verdict:\*\* the highest severity[^;]*findings against the confirmed quality criteria at or below the node/);
   assert.ok(text.includes("`references/findings.md` § Severity"), "the severity words' owner is not named");
   assert.doesNotMatch(text, /critical|medium/);
-  assert.match(text, /`sound` when the node was checked and has none; `not checked` otherwise/);
   assert.match(text, /spanning several parts sits at the lowest node containing all of them/);
   assert.match(text, /Earned-place verdict:\*\* judged for the node itself, never computed from its children/);
+  assert.match(text, /A node with no word is `not checked`/);
 });
 
 test("every lens names its nodes and descends itself, so the coordinator can assemble the tree", () => {
   const text = prose("Lenses");
   assert.match(text, /Every lens charter, quality lenses too/);
   assert.match(text, /upper levels from the confirmed audit plan/);
+  assert.match(text, /states the node and descent rules of `## The verdict tree`/);
   assert.match(text, /descend itself/);
-  assert.match(text, /open each claim with its node: its path, plus `#` and the symbol or rule for a node inside a file/);
+  assert.match(text, /open each claim with its node, after any `LEAD:` or `CHECKED:` marker: its path, plus `#` and the symbol or rule for a node inside a file/);
   assert.match(text, /at least one finding or strength for every node it judged/);
-  assert.match(text, /which of the node's parts it left unopened/);
   assert.match(text, /Each verdict claim, strengths included, states its verdict word/);
-  assert.match(text, /a node no lens of that scale named is `not checked`/);
+});
+
+test("a lead arrives marked, and stays out of the ranking and the node verdicts", () => {
+  const text = prose("Leads, not findings");
+  assert.match(text, /Every lens charter asks for one as a finding whose claim starts `LEAD:`/);
+  assert.match(text, /moves those to Leads and leaves them out of the ranking and the node verdicts/);
+});
+
+test("a clean node feeds the tree without filling Strengths", () => {
+  const text = prose("Lenses");
+  assert.match(text, /`strengths` entry whose claim starts `CHECKED:` and names the criteria that held; it feeds only the tree and is not listed under Strengths/);
 });
 
 test("the plan question shows the tree, and the document prints it with both verdicts", () => {

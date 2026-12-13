@@ -104,9 +104,10 @@ Only `harmful` copies become findings.
 
 ## Leads, not findings
 
-Adds to step 4. A metric-only observation (size, churn, a similarity score, a count) goes in the
-document's Leads section, never in the ranked findings, until a consequence or deletion test
-confirms it.
+Adds to steps 2 and 4. A metric-only observation (size, churn, a similarity score, a count) goes in
+the document's Leads section, never in the ranked findings, until a consequence or deletion test
+confirms it. Every lens charter asks for one as a finding whose claim starts `LEAD:`; the
+coordinator moves those to Leads and leaves them out of the ranking and the node verdicts.
 
 ## The verdict tree
 
@@ -114,17 +115,34 @@ Adds to step 4. The tree is the repository's own containment: the whole reposito
 node's children are the parts the repo itself divides it into (workspaces or packages, services,
 directories, modules, files, and inside a file its functions, settings, rules, checks and
 instructions). Levels have no fixed number or names, and branches may differ in depth. The smallest
-node is a part that cannot be kept or removed on its own.
+node is the smallest part that can be kept or removed on its own; a fragment that cannot is judged
+with the node holding it. Each verdict carries a one-line reason.
 
-- **Descent:** open a node's children when a child could get a different verdict than its parent on
-  either scale, riskiest branches first. Every branch not opened is listed under "Not checked".
-- Each verdict carries a one-line reason.
-- **Quality verdict:** the highest severity (`references/findings.md` § Severity) among the verified
-  findings against the confirmed quality criteria at or below the node; `sound` when the node was
-  checked and has none; `not checked` otherwise. A finding spanning several parts sits at the lowest
+- **Descent:** a child is opened on a sign seen in its parent that it could differ on either scale,
+  riskiest first. A branch closed because no child could differ takes its node's verdict and is not
+  unreached.
+- **Further readers:** a lens that cannot open a branch itself names it in an item whose claim says
+  so. The coordinator dispatches a further reader of the same lens, on the same engine, for that
+  branch, riskiest first, until none remain or the profile's audit depth is reached
+  (`references/config.md` § The profile owns it). These may exceed the engine's lens count, an
+  exception this file owns. What stays unreached is `not checked` and listed under "Not checked".
+- **Refuted and unverified:** only a finding a reader actually refuted is left out of the tree. The
+  panel sets `verified: false` for a failed verifier too, so read `verification`. A verdict whose
+  worst severity, or whose earned-place word, rests on an unverified finding is marked, as in
+  `high (unverified)`.
+- **Quality verdict:** the highest severity (`references/findings.md` § Severity) among the findings
+  against the confirmed quality criteria at or below the node. `sound` only when the node was checked
+  and has no such finding, verified or not; with an unreached part below it, `sound where opened`. A
+  node is checked only when every quality lens named it, or closed it under a node it named.
+  Otherwise the verdict names the criteria not checked (all of a failed lens's), and is
+  `not checked` when no quality lens named it. A finding spanning several parts sits at the lowest
   node containing all of them.
 - **Earned-place verdict:** judged for the node itself, never computed from its children: a node can
-  be kept while a child is removed.
+  be kept while a child is removed. The five verdict words, the Abstraction criterion's included,
+  always belong here, one per node; when lenses disagree, print both, marked `disputed`. A
+  `CONSOLIDATE` or harmful-copy finding names every part it covers: each gets `CONSOLIDATE` naming
+  the others, and the node containing them is judged on its own. A node with no word is
+  `not checked`.
 
 ## Lenses
 
@@ -138,21 +156,22 @@ Every lens charter, quality lenses too, carries the upper levels from the confir
 states the node and descent rules of `## The verdict tree`, and asks the lens to:
 
 - descend itself;
-- open each claim with its node: its path, plus `#` and the symbol or rule for a node inside a file,
-  or `.` for the whole repository (`file` and `line` still point at the evidence);
-- return at least one finding or strength for every node it judged, where a node with nothing wrong
-  is a strength saying what held;
-- say in that claim which of the node's parts it left unopened.
+- open each claim with its node, after any `LEAD:` or `CHECKED:` marker: its path, plus `#` and the
+  symbol or rule for a node inside a file, or `.` for the whole repository (`file` and `line` still
+  point at the evidence);
+- return at least one finding or strength for every node it judged. For a node with nothing to
+  report, leads aside, that is a `strengths` entry whose claim starts `CHECKED:` and names the
+  criteria that held; it feeds only the tree and is not listed under Strengths.
 
 A lens returns only findings and strengths. Every harmful copy and every `SIMPLIFY`, `REMOVE` and
 `CONSOLIDATE` verdict, at any level, is a finding; each defended `KEEP` is a strength, and so is
 each `WATCH`, with its condition. Each `forced` or `generated` copy and each `fixed` or `moot`
 earlier finding is a strength that names it. The coordinator only assembles the verdict tree, the
 leads and, for the parts picked, the concept inventory and the earlier-audit marks from what
-reviewers returned: on each scale, a node no lens of that scale named is `not checked`. It reads no
-source itself: any extra reading, such as re-checking an earlier finding, is a dispatch
-(`references/delegation.md` § Coordinator duties). Each `REMOVE` and `CONSOLIDATE` goes through the
-engine's verification like every finding, and an unverified one is marked, never dropped.
+reviewers returned. It reads no source itself: any extra reading, such as re-checking an earlier
+finding, is a dispatch (`references/delegation.md` § Coordinator duties). Each `REMOVE` and
+`CONSOLIDATE` goes through the engine's verification like every finding, and an unverified one is
+marked, never dropped.
 
 ## The document
 
