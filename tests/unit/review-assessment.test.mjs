@@ -9,6 +9,7 @@ import { maintDir } from "../../scripts/maintenance-findings.mjs";
 const root = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const read = (rel) => (existsSync(join(root, rel)) ? readFileSync(join(root, rel), "utf8") : "");
 const ASSESSMENT = "references/assessment.md";
+const CYCLE_ENTRIES = ["playbooks/reviewing-the-branch.md", "playbooks/planning-waves.md"];
 const READ_REF = "${CLAUDE_PLUGIN_ROOT}/" + ASSESSMENT;
 const assessment = () => read(ASSESSMENT);
 const review = () => read("commands/review.md");
@@ -64,7 +65,7 @@ test("only commands/review.md reads the assessment reference", () => {
 });
 
 test("neither the branch-review nor the planning closure reaches the assessment", () => {
-  for (const entry of ["playbooks/reviewing-the-branch.md", "playbooks/planning-waves.md"]) {
+  for (const entry of CYCLE_ENTRIES) {
     const { files } = closure(entry, { follow: "all", root });
     assert.ok(files.length > 1, `${entry}: closure walked nothing, so this check would pass vacuously`);
     for (const leak of [ASSESSMENT, "commands/review.md"]) {
@@ -73,14 +74,14 @@ test("neither the branch-review nor the planning closure reaches the assessment"
   }
 });
 
-// Every cycle loads these two closures, so raising a figure is a deliberate change.
-const CLOSURE_CEILINGS = {
-  "playbooks/reviewing-the-branch.md": 164523,
-  "playbooks/planning-waves.md": 151208,
-};
-
+// Every cycle loads these two closures. Their ceilings sit in a budget fixture, so raising one needs
+// a decisions entry (scripts/validate.mjs check 28).
 test("the branch-review and planning closures do not grow", () => {
-  for (const [entry, ceiling] of Object.entries(CLOSURE_CEILINGS)) {
+  const budgetPath = "tests/fixtures/surface-budget.json";
+  const budgets = JSON.parse(read(budgetPath));
+  for (const entry of CYCLE_ENTRIES) {
+    const ceiling = budgets[`allHopsBytes:${entry}`];
+    assert.ok(Number.isInteger(ceiling), `${budgetPath} holds no all-hops ceiling for ${entry}`);
     const { bytes } = closure(entry, { follow: "all", root });
     assert.ok(
       bytes <= ceiling,
@@ -130,31 +131,51 @@ test("the interview fits one call and keeps the core parts always on", () => {
   assert.match(text, /earned-place test and the per-level verdicts always run/i);
 });
 
-test("lenses report findings and strengths, and the coordinator builds the rest", () => {
+test("lenses report every verdict that changes something, and keep KEEP and WATCH as strengths", () => {
   const text = prose("Lenses");
-  assert.match(text, /each non-`KEEP` verdict is a finding, with the five points in its claim/i);
-  assert.match(text, /each defended `KEEP` is a strength/i);
-  assert.match(text, /coordinator builds the concept inventory, the verdicts per level, the leads and the earlier-audit marks/i);
-  assert.match(text, /Every `REMOVE` and `CONSOLIDATE` the document prints is a finding that passed refutation/);
+  assert.match(text, /Every harmful copy and every `SIMPLIFY`, `REMOVE` and `CONSOLIDATE` verdict, at any level, is a finding/);
+  assert.match(text, /each defended `KEEP` is a strength, and so is each `WATCH`, with its condition/i);
+  assert.match(text, /charter asks for the five points, one short clause each[^.]*claim[^.]*overrides the claim length/i);
 });
 
-test("earlier audits name the store's folder and open only the records in scope", () => {
+test("the coordinator only assembles what reviewers returned", () => {
+  const text = prose("Lenses");
+  assert.match(text, /coordinator only assembles[^.]*from what reviewers returned/i);
+  assert.match(text, /reads no source itself: any extra reading[^.]*is a dispatch/i);
+  assert.ok(text.includes("`references/delegation.md` § Coordinator duties"), "the dispatch rule's owner is not named");
+});
+
+test("an unverified removal is marked, not dropped", () => {
+  const text = prose("Lenses");
+  assert.match(text, /`REMOVE` and `CONSOLIDATE` goes through the engine's verification/);
+  assert.match(text, /an unverified one is marked, never dropped/);
+  assert.doesNotMatch(text, /passed refutation/);
+});
+
+test("earlier audits name the store's folder and open only the records they need", () => {
   const store = `${relative(root, maintDir(root)).split(sep).join("/")}/`;
   const text = prose("Earlier audits as leads");
   assert.ok(text.includes(`\`${store}\``), `the section does not name ${store}`);
-  assert.match(text, /only the records whose affected files fall in the run's scope/i);
+  assert.match(text, /opens a record only when its `affected-files` include a component under a non-`KEEP` verdict or a finding under check/);
+  assert.match(text, /skips a record the user dismissed \(`lifecycle: dismissed`\)/);
   assert.doesNotMatch(text, /exports/);
 });
 
-test("optional parts reach the lenses, the document and the run's end only when picked", () => {
-  assert.match(prose("Lenses"), /earned place and any picked parts/i);
+test("a part not picked neither runs nor appears", () => {
+  assert.match(prose("The interview"), /A part not picked neither runs nor appears/);
+  assert.match(prose("Lenses"), /for the parts picked, the concept inventory and the earlier-audit marks/i);
   assert.match(prose("The document"), /for each part picked, the concept inventory, the earlier-audit table/i);
   assert.match(prose("Slices"), /when slices were picked/i);
 });
 
-test("picked slices are grouped before the document, and the run starts no cycle", () => {
+test("slices are not a lens", () => {
+  assert.match(prose("Lenses"), /earned place and the picked parts other than slices become/i);
+});
+
+test("picked slices are grouped and checked before the document, and the run starts no cycle", () => {
   const text = prose("Slices");
-  assert.match(text, /grouped[^.]*before the document is written/i);
+  assert.match(text, /grouped[^.]*checked against the repo's open issues[^.]*both before the document is written/i);
+  assert.match(text, /Only the draft offer follows the document/);
   assert.match(text, /stops as that playbook does and never starts a cycle/i);
 });
 
