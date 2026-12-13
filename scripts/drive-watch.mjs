@@ -7,7 +7,7 @@ import { constants } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { parseFlags, requireCount, requireValue } from "./cli-flags.mjs";
 import { advisorUseOfRun, CONSULTATION_LINE } from "./advisor-use.mjs";
-import { fileSize, readFrom } from "./byte-tail.mjs";
+import { appendedLines, fileSize, readFrom } from "./byte-tail.mjs";
 import { cappedTasks, classifyDrive, LOG_REL, readDriveResult } from "./drive-result.mjs";
 import { PROGRESS_REL, WAIT_KIND } from "./drive-progress.mjs";
 import { CACHE_LIFETIME_MS, cacheWindow, registerWatcher, sessionTranscript, unregisterWatcher } from "./drive-watcher.mjs";
@@ -137,16 +137,12 @@ export async function follow({ statePath, since = null, pollMs = 2000, level = "
   const relay = createRelay(level);
   let offset = since ?? fileSize(path);
   const drain = () => {
-    if (fileSize(path) < offset) offset = 0;
-    const bytes = readFrom(path, offset);
-    let start = 0;
-    for (let nl = bytes.indexOf(0x0a); nl !== -1; nl = bytes.indexOf(0x0a, start)) {
-      const message = relay.push(bytes.toString("utf8", start, nl));
-      start = nl + 1;
-      if (message !== null) write(`${message} @${offset + start}\n`);
+    const next = appendedLines(path, offset);
+    for (const { text, end } of next.lines) {
+      const message = relay.push(text);
+      if (message !== null) write(`${message} @${end}\n`);
     }
-    // A partial last line stays unread until its newline arrives.
-    offset += start;
+    offset = next.offset;
   };
   for (;;) {
     // Judged before the read: the driver writes its last line before it releases the lock.

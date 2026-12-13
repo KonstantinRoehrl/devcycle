@@ -191,17 +191,39 @@ test("a session whose transcripts were not found records no $0: its cost is unkn
   assert.deepEqual([r.records[0].advisorCalls, r.records[0].advisorCostUsd, r.records[0].advisorCostUnmeasured], [0, undefined, true]);
 });
 
-test("a subagents folder that cannot be listed makes the session's cost a floor", async () => {
+// The session's folder under the harness's HOME, holding its subagents/ transcripts.
+const sessionDir = (h, root, n) => join(h.env.HOME, ".claude", "projects", platform.projectSlug(root), `stub-session-${n}`);
+// A Workflow's agents (an `Execution: sweep` task) are written one level further down, a folder per run.
+const WORKFLOW_RUN = "subagents/workflows/wf_1";
+
+test("a consultation only a workflow agent's transcript records is counted and priced", async () => {
   const root = makeCycle({ drive: advisorRow() });
   const r = await drive(root, [{ ledger: DONE, stage: "branch-review", events: advisorCall("srv_1") }], {
     beforeStart: (h) => {
       writeTranscript(h, root, 1, advisorTranscript("srv_1"));
-      // A file where the folder belongs fails to list with ENOTDIR.
-      writeInto(join(h.env.HOME, ".claude", "projects", platform.projectSlug(root), "stub-session-1"), "subagents", "");
+      writeInto(sessionDir(h, root, 1), `${WORKFLOW_RUN}/agent-w1.jsonl`, advisorTranscript("srv_2"));
+      // Finder leaves a file beside the run folders, which is no run and no listing failure.
+      writeInto(sessionDir(h, root, 1), "subagents/workflows/.DS_Store", "");
     },
   });
   assert.equal(r.code, 0, r.out);
-  assert.deepEqual([r.records[0].advisorCostUsd, r.records[0].advisorCostUnmeasured], [costUSD(ADVISOR_ITER, ADVISOR_ITER.model), true]);
+  const row = r.records[0];
+  assert.deepEqual([row.advisorCalls, row.advisorCostUsd, row.advisorCostUnmeasured], [2, 2 * costUSD(ADVISOR_ITER, ADVISOR_ITER.model), undefined]);
+});
+
+test("a subagents folder, or a workflows folder, that cannot be listed makes the session's cost a floor", async () => {
+  for (const unlistable of ["subagents", "subagents/workflows"]) {
+    const root = makeCycle({ drive: advisorRow() });
+    const r = await drive(root, [{ ledger: DONE, stage: "branch-review", events: advisorCall("srv_1") }], {
+      beforeStart: (h) => {
+        writeTranscript(h, root, 1, advisorTranscript("srv_1"));
+        // A file where the folder belongs fails to list with ENOTDIR.
+        writeInto(sessionDir(h, root, 1), unlistable, "");
+      },
+    });
+    assert.equal(r.code, 0, r.out);
+    assert.deepEqual([r.records[0].advisorCostUsd, r.records[0].advisorCostUnmeasured], [costUSD(ADVISOR_ITER, ADVISOR_ITER.model), true], unlistable);
+  }
 });
 
 test("a billed errored consultation shows its spend on the end line and never reaches the cap", async () => {
@@ -419,6 +441,14 @@ test("a session that ends without a result event is also charged its subagents' 
   const fromConfig = await startDriver(moved, hm, ["--max-usd", "1"]).result();
   assert.equal(fromConfig.code, 6, fromConfig.out);
   assert.deepEqual(calls(hm).map(budgetOf), ["1.00", "0.40"], "the transcripts under CLAUDE_CONFIG_DIR were not read");
+
+  const nested = makeCycle();
+  // The last session finishes the cycle, so an uncharged run ends instead of crashing forever.
+  const wf = harness([crashing, crashing, { ledger: DONE, stage: "branch-review" }], {});
+  transcriptsFor(join(wf.env.HOME, ".claude", "projects"), nested, 3, { "<sid>.jsonl": [], [`<sid>/${WORKFLOW_RUN}/agent-w1.jsonl`]: subagent });
+  const workflow = await startDriver(nested, wf, ["--max-usd", "1"]).result();
+  assert.equal(workflow.code, 6, workflow.out);
+  assert.deepEqual(calls(wf).map(budgetOf), ["1.00", "0.40"], "a workflow agent's spend was not charged");
 
   // Both carry the request's 120 content blocks, the stub's 35-character one: 300k input tokens
   // ($0.60) and 2,100 output tokens ($0.02, or $0.04 with the characters counted twice).

@@ -2,9 +2,9 @@
 // run's `drive` rows — and owns the consultation log line's shape. The block shape is the
 // `advisor-flag` row of references/platform-sources.md § Facts. Library, no CLI: the driver
 // (scripts/drive-execution.mjs) is its caller.
-import { accessSync, constants } from "node:fs";
+import { accessSync, constants, existsSync } from "node:fs";
 import { advisorCostText } from "./advisor-cost-text.mjs";
-import { fileSize, readFrom } from "./byte-tail.mjs";
+import { appendedLines } from "./byte-tail.mjs";
 import { familyOf } from "./model-policy.mjs";
 import { costUSD } from "./pricing.mjs";
 
@@ -40,23 +40,21 @@ function createTranscriptUse(transcripts) {
   const messages = new Map();
   let readAll = false;
 
-  const appendedLines = (path) => {
+  // Null stands for a transcript that could not be read, which is not an empty one.
+  const unread = (path) => {
     if (path === null) return null;
-    let file = files.get(path);
-    if (!file || fileSize(path) < file.offset) files.set(path, (file = { offset: 0, rest: Buffer.alloc(0) }));
-    let added;
+    const file = files.get(path);
     try {
-      // readFrom reads a file it cannot open as empty.
+      // byte-tail reads a file it cannot open as empty.
       accessSync(path, constants.R_OK);
-      added = readFrom(path, file.offset);
+      const next = appendedLines(path, file?.offset ?? 0, file?.size);
+      files.set(path, { offset: next.offset, size: next.size });
+      return next.lines;
     } catch {
+      // One that is gone is read from its start if it returns.
+      if (!existsSync(path)) files.delete(path);
       return null;
     }
-    file.offset += added.length;
-    const bytes = Buffer.concat([file.rest, added]);
-    const complete = bytes.lastIndexOf(0x0a) + 1;
-    file.rest = bytes.subarray(complete);
-    return bytes.toString("utf8", 0, complete).split("\n");
   };
 
   const see = (line) => {
@@ -87,9 +85,9 @@ function createTranscriptUse(transcripts) {
       const paths = transcripts();
       let failed = paths.length === 0;
       for (const path of paths) {
-        const lines = appendedLines(path);
+        const lines = unread(path);
         if (lines === null) failed = true;
-        else for (const line of lines) see(line);
+        else for (const { text } of lines) see(text);
       }
       readAll = !failed;
     },

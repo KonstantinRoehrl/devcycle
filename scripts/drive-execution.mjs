@@ -475,20 +475,25 @@ function tallyRequest(requests, message) {
   requests.set(key, request);
 }
 
-// <projects>/<slug>/<session>.jsonl and <projects>/<slug>/<session>/subagents/agent-<id>.jsonl. The
+// A missing folder means no such agent ran; null stands for one that could not be listed.
+function listed(dir, pick) {
+  try {
+    return readdirSync(dir, { withFileTypes: true }).filter(pick).map((entry) => join(dir, entry.name));
+  } catch (err) {
+    return err.code === "ENOENT" ? [] : [null];
+  }
+}
+
+// <projects>/<slug>/<session>.jsonl, then each agent's agent-<id>.jsonl: a subagent's in
+// <session>/subagents/, a Workflow agent's in <session>/subagents/workflows/<run>/. The
 // slug is found by the session id rather than derived from the checkout's path, whose escaping
 // is Claude Code's to change.
 function sessionTranscripts(sessionId, slugDir = sessionSlugDir(sessionId)) {
   if (!slugDir) return [];
   const agents = join(slugDir, sessionId, "subagents");
-  let subagents;
-  try {
-    subagents = readdirSync(agents).filter((f) => f.endsWith(".jsonl")).map((f) => join(agents, f));
-  } catch (err) {
-    // A missing folder means no subagent ran; null stands for transcripts that could not be listed.
-    subagents = err.code === "ENOENT" ? [] : [null];
-  }
-  return [join(slugDir, `${sessionId}.jsonl`), ...subagents];
+  const folders = [agents, ...listed(join(agents, "workflows"), (entry) => entry.isDirectory())];
+  const transcript = (entry) => entry.name.startsWith("agent-") && entry.name.endsWith(".jsonl");
+  return [join(slugDir, `${sessionId}.jsonl`), ...folders.flatMap((dir) => (dir === null ? [null] : listed(dir, transcript)))];
 }
 
 // The transcripts of a session still running: the scan over every project folder repeats only until
@@ -500,8 +505,8 @@ function runningTranscripts(s) {
 }
 
 // Claude Code appends these transcripts as a session runs, so they outlive a killed one, and they
-// hold what the stream lacks: the main session's final output counts, and any subagent request the
-// stream did not carry. A request is logged once per content block. A subagent's rows carry the
+// hold what the stream lacks: the main session's final output counts, and any subagent or Workflow
+// agent request the stream did not carry. A request is logged once per content block. A subagent's rows carry the
 // output count from before it generated anything (Claude Code 2.1.296), so, as for the stream, the
 // characters it logged are what floor its output.
 function tallyTranscripts(requests, sessionId) {
