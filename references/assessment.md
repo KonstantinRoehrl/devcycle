@@ -1,4 +1,4 @@
-# Assessment — earned place, concept inventory and verdicts per level
+# Assessment — earned place, concept inventory and the verdict tree
 
 This file is the single owner of how an assessment run differs from an audit run. It is read only
 from `commands/review.md`, and it adds to the steps of `playbooks/reviewing-code.md` and
@@ -38,6 +38,16 @@ output), the run reads it as evidence of need. Usage never decides a verdict on 
 used safety guard falls under the harm rule in `## Earned place`. When no record exists, the coverage
 statement says so.
 
+## Criteria
+
+Adds to step 1. Every judged node of `## The verdict tree` gets a verdict from each of two sets:
+
+- **Earned place** (should it stay): the five points and verdict words of `## Earned place`. It always
+  runs.
+- **Quality** (how well it works): the criteria the user confirms in the interview's criteria
+  question, drawn from `## Research before the interview` and `references/quality-criteria.md`, with
+  the Abstraction criterion of `references/abstraction-and-strengths.md` where picked.
+
 ## The interview
 
 Adds to step 1. The assessment's batch is one AskUserQuestion call with four questions, within the
@@ -46,13 +56,14 @@ Adds to step 1. The assessment's batch is one AskUserQuestion call with four que
 - the drafted promises;
 - the optional parts, as a multi-select: concept inventory, earlier-audit re-checks, usage evidence,
   slices;
-- the criteria set, whose Other covers a missing criterion;
-- the audit plan.
+- the quality criteria set, whose Other covers a missing criterion;
+- the audit plan, which shows the upper levels of the verdict tree as discovery drafts them, riskiest
+  first.
 
 A part not picked neither runs nor appears.
-The earned-place test and the per-level verdicts always run. Step 1 draws criteria from
-`references/quality-criteria.md` alone; on an assessment run this file's criteria join that catalog,
-as an exception this file owns. The hard STOP after the batch is the engine's, unchanged.
+The verdict tree always runs. Step 1 draws criteria from `references/quality-criteria.md` alone; on
+an assessment run the earned-place test and the researched criteria join that catalog, as an
+exception this file owns. The hard STOP after the batch is the engine's, unchanged.
 
 ## Earned place
 
@@ -97,34 +108,60 @@ Adds to step 4. A metric-only observation (size, churn, a similarity score, a co
 document's Leads section, never in the ranked findings, until a consequence or deletion test
 confirms it.
 
-## Verdict per level
+## The verdict tree
 
-Adds to step 4. One verdict for the whole repository, one per subsystem ("stage" in a pipeline repo),
-and one per component. Each is an earned-place verdict with a one-line reason. The levels come from
-the confirmed scope and the repo's own structure, not from a fixed taxonomy.
+Adds to step 4. The tree is the repository's own containment: the whole repository is the root, and a
+node's children are the parts the repo itself divides it into (workspaces or packages, services,
+directories, modules, files, and inside a file its functions, settings, rules, checks and
+instructions). Levels have no fixed number or names, and branches may differ in depth. The smallest
+node is a part that cannot be kept or removed on its own.
+
+- **Descent:** open a node's children when a child could get a different verdict than its parent on
+  either scale, riskiest branches first. Every branch not opened is listed under "Not checked".
+- Each verdict carries a one-line reason.
+- **Quality verdict:** the highest severity (`references/findings.md` § Severity) among the verified
+  findings against the confirmed quality criteria at or below the node; `sound` when the node was
+  checked and has none; `not checked` otherwise. A finding spanning several parts sits at the lowest
+  node containing all of them.
+- **Earned-place verdict:** judged for the node itself, never computed from its children: a node can
+  be kept while a child is removed.
 
 ## Lenses
 
 Adds to step 2. Earned place and the picked parts other than slices become one or two earned-place
-lenses inside the engine's existing 2–5 lens rule. The Strengths rule binds them as it binds every
-lens. Their charter asks for the five points, one short clause each, in the claim of each verdict
-finding, and this overrides the claim length.
+lenses inside the engine's existing 2–5 lens rule, and the quality criteria make up the others. The
+Strengths rule binds them as it binds every lens. Their charter asks for the five points, one short
+clause each, in the claim of each verdict finding, and this overrides the claim length. Each verdict
+claim, strengths included, states its verdict word.
+
+Every lens charter, quality lenses too, carries the upper levels from the confirmed audit plan,
+states the node and descent rules of `## The verdict tree`, and asks the lens to:
+
+- descend itself;
+- open each claim with its node: its path, plus `#` and the symbol or rule for a node inside a file,
+  or `.` for the whole repository (`file` and `line` still point at the evidence);
+- return at least one finding or strength for every node it judged, where a node with nothing wrong
+  is a strength saying what held;
+- say in that claim which of the node's parts it left unopened.
 
 A lens returns only findings and strengths. Every harmful copy and every `SIMPLIFY`, `REMOVE` and
-`CONSOLIDATE` verdict, at any level, is a finding; each defended `KEEP` is a strength, and so is each
-`WATCH`, with its condition. Each `forced` or `generated` copy and each `fixed` or `moot` earlier
-finding is a strength that names it. The coordinator only assembles the level verdicts, the leads
-and, for the parts picked, the concept inventory and the earlier-audit marks from what reviewers
-returned. It reads no source itself: any extra reading, such as re-checking an earlier finding, is a
-dispatch (`references/delegation.md` § Coordinator duties). Each `REMOVE` and `CONSOLIDATE` goes
-through the engine's verification like every finding, and an unverified one is marked, never dropped.
+`CONSOLIDATE` verdict, at any level, is a finding; each defended `KEEP` is a strength, and so is
+each `WATCH`, with its condition. Each `forced` or `generated` copy and each `fixed` or `moot`
+earlier finding is a strength that names it. The coordinator only assembles the verdict tree, the
+leads and, for the parts picked, the concept inventory and the earlier-audit marks from what
+reviewers returned: on each scale, a node no lens of that scale named is `not checked`. It reads no
+source itself: any extra reading, such as re-checking an earlier finding, is a dispatch
+(`references/delegation.md` § Coordinator duties). Each `REMOVE` and `CONSOLIDATE` goes through the
+engine's verification like every finding, and an unverified one is marked, never dropped.
 
 ## The document
 
 Adds to what `playbooks/writing-the-findings-document.md` writes. On top of the normal document come
-the confirmed promises, the verdicts per level and a Leads section, plus, for each part picked, the
-concept inventory, the earlier-audit table (each finding with its mark) and the slices. The coverage
-statement ends with a "Not checked" line.
+the confirmed promises, the verdict tree and a Leads section, plus, for each part picked, the
+concept inventory, the earlier-audit table (each finding with its mark) and the slices. The
+verdicts print as an indented tree, both verdicts and their reasons per node; a chain of nodes with
+one child and the same verdicts prints as one line. The coverage statement ends with a "Not checked"
+line.
 
 ## Slices
 

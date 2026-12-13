@@ -6,7 +6,7 @@ one line per entry; the hub (`README.md`) mirrors this roster in its surface tab
 | File | What it owns |
 | --- | --- |
 | `abstraction-and-strengths.md` | The Abstraction criterion and the Strengths rule — read by every caller of the review engine; the Abstraction criterion applies on audit runs (`/devcycle:review` or the audit stage, any scope) and `/devcycle:maintain`. |
-| `assessment.md` | How an assessment run of `/devcycle:review` differs from an audit run — promises, earned place, the concept inventory, verdicts per level, leads, earlier audits, usage evidence and slices; read only from `commands/review.md`. |
+| `assessment.md` | How an assessment run of `/devcycle:review` differs from an audit run — promises, the earned-place and quality criteria, the verdict tree, the concept inventory, leads, earlier audits, usage evidence and slices; read only from `commands/review.md`. |
 | `brainstorm-research.md` | Prior-art and outside-fact research in brainstorm — when it runs, own approaches first, the research dispatch, the revisit, conflicts, the spec's record and offline behaviour. |
 | `branch.md` | Branch discipline — the rule every committing path follows and the derivation every branch-scoped stage runs to turn a branch into a file set. |
 | `checklist.md` | The on-device checklist contract — applicability, paths, header lines, item shape, dimensions, tiers, the `(auto)` boundary, the launch contract and the verdicts — shared by every stage that generates, walks or skips a checklist. |

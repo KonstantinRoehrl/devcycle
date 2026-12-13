@@ -82,7 +82,8 @@ onto an open PR, and `/devcycle:reconcile` **responds** to a PR's own review com
 them into fixes and consent-gated replies. Both post through one shared comment-body shape, so
 what Claude files and what it replies look the same on the PR. Run on the whole repository with
 `mode:assess`, `/devcycle:review` assesses it instead of auditing it: which features, settings,
-rules and instructions have earned their place, per subsystem and component. Only if you pick
+rules and instructions have earned their place, and how well each part works, judged from the whole
+repository down to the smallest part worth a separate verdict. Only if you pick
 slices at its interview are the findings also grouped into one-cycle tickets that name any open
 issue they match.
 

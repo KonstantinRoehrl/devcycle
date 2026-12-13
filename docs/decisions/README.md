@@ -7,7 +7,7 @@ are evidence of their moment — they get a forward pointer here, never a rewrit
 
 ## 2026-12-12 — /devcycle:review gains an assessment mode (#595)
 
-**Decision:** `/devcycle:review` takes a `mode:assess` token, and a plain whole-repo review asks `review or assess?`. An assessment run judges whether each part of a repository has earned its place. Its rules live in `references/assessment.md`, which only `commands/review.md` reads. The all-hops closures of `playbooks/reviewing-the-branch.md` and `playbooks/planning-waves.md` get byte ceilings in `surface-budget.json`, which `tests/unit/review-assessment.test.mjs` measures.
+**Decision:** `/devcycle:review` takes a `mode:assess` token, and a plain whole-repo review asks `review or assess?`. An assessment run judges whether each part of a repository has earned its place, and how well it works. Both verdicts sit on a tree that follows the repository's own containment, from the whole repository down, opened only where a part could be judged differently from the one holding it. Its rules live in `references/assessment.md`, which only `commands/review.md` reads. The all-hops closures of `playbooks/reviewing-the-branch.md` and `playbooks/planning-waves.md` get byte ceilings in `surface-budget.json`, which `tests/unit/review-assessment.test.mjs` measures.
 
 **Why:** A review ranks defects and cannot say what a repository should remove. Keeping the rules in one reference that only the command reads leaves what the branch-review stage and planning load unchanged.
 
@@ -16,8 +16,8 @@ are evidence of their moment — they get a forward pointer here, never a rewrit
 **Budgets:**
 
 ```text
-budget: context-budget.json commands/review.md 34184
-budget: surface-budget.json surfaceTotal 8417
+budget: context-budget.json commands/review.md 36567
+budget: surface-budget.json surfaceTotal 8454
 budget: surface-budget.json allHopsBytes:playbooks/reviewing-the-branch.md 164523
 budget: surface-budget.json allHopsBytes:playbooks/planning-waves.md 151208
 ```

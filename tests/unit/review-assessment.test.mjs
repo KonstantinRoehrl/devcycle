@@ -27,17 +27,18 @@ const HEADINGS = [
   "Research before the interview",
   "Earlier audits as leads",
   "Usage evidence",
+  "Criteria",
   "The interview",
   "Earned place",
   "Concept inventory",
   "Leads, not findings",
-  "Verdict per level",
+  "The verdict tree",
   "Lenses",
   "The document",
   "Slices",
 ];
 
-test("references/assessment.md carries its twelve sections in order", () => {
+test("references/assessment.md carries its thirteen sections in order", () => {
   const text = assessment();
   const found = HEADINGS.map((h) => text.indexOf(`\n## ${h}\n`));
   assert.ok(found.every((i) => i >= 0), `missing sections: ${HEADINGS.filter((_, k) => found[k] < 0).join(", ")}`);
@@ -115,10 +116,8 @@ test("metric-only observations are leads, and earlier audits are re-verified", (
   for (const mark of ["`holds`", "`fixed`", "`moot`"]) assert.ok(audits.includes(mark), `no ${mark} mark`);
 });
 
-test("usage never decides alone, levels are three, and slices name a matching issue", () => {
+test("usage never decides alone, and slices name a matching issue", () => {
   assert.match(section("Usage evidence"), /never decides a verdict on its own/i);
-  const levels = section("Verdict per level");
-  for (const level of [/whole repository/i, /subsystem/i, /component/i]) assert.match(levels, level);
   const slices = section("Slices");
   assert.match(slices, /\*\*Then stop\.\*\*/);
   assert.match(slices, /names that issue/i);
@@ -128,7 +127,7 @@ test("usage never decides alone, levels are three, and slices name a matching is
 test("the interview fits one call and keeps the core parts always on", () => {
   const text = section("The interview");
   assert.match(text, /four questions/i);
-  assert.match(text, /earned-place test and the per-level verdicts always run/i);
+  assert.match(text, /verdict tree always runs/i);
 });
 
 test("lenses report every verdict that changes something, and keep KEEP and WATCH as strengths", () => {
@@ -199,4 +198,62 @@ test("point 5 is tested by naming the test, and the deletion test informs point 
   assert.match(text, /Test point 5 by naming the test that would fail without the thing/);
   assert.match(text, /never edit the tree to try it/i);
   assert.match(text, /deletion test informs point 4/i);
+});
+
+test("the two criteria sets are named, and each gives its own verdict", () => {
+  const text = prose("Criteria");
+  assert.match(text, /every judged node[^.]*gets a verdict from each/i);
+  assert.match(text, /\*\*Earned place\*\* \(should it stay\)[^.]*five points[^.]*\. It always runs/);
+  assert.match(text, /\*\*Quality\*\* \(how well it works\): the criteria the user confirms in the interview's criteria question/);
+  for (const source of ["`references/quality-criteria.md`", "`references/abstraction-and-strengths.md`", "`## Research before the interview`"]) {
+    assert.ok(text.includes(source), `the quality set does not name ${source}`);
+  }
+});
+
+test("the verdict tree follows the repo's own containment, with no fixed levels", () => {
+  const text = prose("The verdict tree");
+  assert.match(text, /whole repository is the root/i);
+  assert.match(text, /children are the parts the repo itself divides it into/);
+  assert.match(text, /inside a file its functions, settings, rules, checks and instructions/);
+  assert.match(text, /no fixed number or names/i);
+  assert.match(text, /branches may differ in depth/i);
+  assert.match(text, /smallest node is a part that cannot be kept or removed on its own/i);
+  assert.doesNotMatch(assessment(), /\bper[- ](level|subsystem|component)/i);
+});
+
+test("descent is adaptive, and what stays closed is listed", () => {
+  const text = prose("The verdict tree");
+  assert.match(text, /open a node's children when a child could get a different verdict than its parent on either scale/i);
+  assert.match(text, /riskiest branches first/i);
+  assert.match(text, /Every branch not opened is listed under "Not checked"/);
+});
+
+test("the quality verdict is the worst verified finding at or below the node", () => {
+  const text = prose("The verdict tree");
+  assert.match(text, /Each verdict carries a one-line reason/);
+  assert.match(text, /Quality verdict:\*\* the highest severity[^;]*verified findings against the confirmed quality criteria at or below the node/);
+  assert.ok(text.includes("`references/findings.md` § Severity"), "the severity words' owner is not named");
+  assert.doesNotMatch(text, /critical|medium/);
+  assert.match(text, /`sound` when the node was checked and has none; `not checked` otherwise/);
+  assert.match(text, /spanning several parts sits at the lowest node containing all of them/);
+  assert.match(text, /Earned-place verdict:\*\* judged for the node itself, never computed from its children/);
+});
+
+test("every lens names its nodes and descends itself, so the coordinator can assemble the tree", () => {
+  const text = prose("Lenses");
+  assert.match(text, /Every lens charter, quality lenses too/);
+  assert.match(text, /upper levels from the confirmed audit plan/);
+  assert.match(text, /descend itself/);
+  assert.match(text, /open each claim with its node: its path, plus `#` and the symbol or rule for a node inside a file/);
+  assert.match(text, /at least one finding or strength for every node it judged/);
+  assert.match(text, /which of the node's parts it left unopened/);
+  assert.match(text, /Each verdict claim, strengths included, states its verdict word/);
+  assert.match(text, /a node no lens of that scale named is `not checked`/);
+});
+
+test("the plan question shows the tree, and the document prints it with both verdicts", () => {
+  assert.match(prose("The interview"), /audit plan[^.]*upper levels of the verdict tree as discovery drafts them, riskiest first/i);
+  const doc = prose("The document");
+  assert.match(doc, /indented tree[^.]*both verdicts/i);
+  assert.match(doc, /chain of nodes with one child and the same verdicts prints as one line/i);
 });

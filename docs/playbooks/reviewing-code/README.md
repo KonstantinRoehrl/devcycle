@@ -41,8 +41,8 @@ stage, not this one.
 An **assessment** is an audit run of `/devcycle:review` at repo scope, selected by `mode:assess` or
 by answering "assess" to the `review or assess?` question. It runs this same engine with the
 additions [`references/assessment.md`](../../../references/assessment.md) owns: promises drafted
-before the interview and confirmed in it, earned-place lenses, and a document that adds verdicts per
-level and leads, plus the concept inventory, re-checked earlier audits and slices when picked at the
+before the interview and confirmed in it, earned-place lenses, and a document that adds leads and a
+tree of earned-place and quality verdicts from the whole repository down, plus the concept inventory, re-checked earlier audits and slices when picked at the
 interview. The branch-review stage never reads that file.
 
 A standalone `/devcycle:review` audit run over a `branch` scope with an open PR can also opt in to
