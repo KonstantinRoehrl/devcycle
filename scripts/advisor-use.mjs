@@ -2,6 +2,7 @@
 // run's `drive` rows — and owns the consultation log line's shape. The block shape is the
 // `advisor-flag` row of references/platform-sources.md § Facts. Library, no CLI: the driver
 // (scripts/drive-execution.mjs) is its caller.
+import { accessSync, constants } from "node:fs";
 import { advisorCostText } from "./advisor-cost-text.mjs";
 import { fileSize, readFrom } from "./byte-tail.mjs";
 import { familyOf } from "./model-policy.mjs";
@@ -32,20 +33,24 @@ export const countsTowardCap = (outcome) => !String(outcome).startsWith("unavail
 
 // What the session's transcripts record: the stream's assistant events carry no iterations, and the
 // stream can miss a subagent's blocks. Each read takes only the bytes appended since the last one.
+// `transcripts` returns their paths, with a null for any it could not list.
 function createTranscriptUse(transcripts) {
   const files = new Map();
   const results = new Set();
-  const iterations = new Map();
-  let consultations = 0;
+  const messages = new Map();
+  let readAll = false;
 
   const appendedLines = (path) => {
+    if (path === null) return null;
     let file = files.get(path);
     if (!file || fileSize(path) < file.offset) files.set(path, (file = { offset: 0, rest: Buffer.alloc(0) }));
     let added;
     try {
+      // readFrom reads a file it cannot open as empty.
+      accessSync(path, constants.R_OK);
       added = readFrom(path, file.offset);
     } catch {
-      return [];
+      return null;
     }
     file.offset += added.length;
     const bytes = Buffer.concat([file.rest, added]);
@@ -61,34 +66,56 @@ function createTranscriptUse(transcripts) {
     } catch {
       return;
     }
-    if (record?.type !== "assistant") return;
+    if (record?.type !== "assistant" || !record.message) return;
+    const key = record.message.id || record.message;
+    const message = messages.get(key) ?? { advised: [], counted: 0, errored: 0 };
+    messages.set(key, message);
     for (const { id, outcome } of advisorBlocks(record).closes) {
       if (results.has(id)) continue;
       results.add(id);
-      if (countsTowardCap(outcome)) consultations += 1;
+      message[countsTowardCap(outcome) ? "counted" : "errored"] += 1;
     }
-    const list = record.message?.usage?.iterations;
+    const list = record.message.usage?.iterations;
     if (!Array.isArray(list)) return;
     const advised = list.filter((iteration) => iteration?.type === "advisor_message");
     // Every entry of one message repeats that message's list, so only its longest one counts.
-    const key = record.message.id || record.message;
-    if (advised.length > (iterations.get(key)?.length ?? 0)) iterations.set(key, advised);
+    if (advised.length > message.advised.length) message.advised = advised;
   };
 
   return {
     read() {
-      for (const path of transcripts()) for (const line of appendedLines(path)) see(line);
+      const paths = transcripts();
+      let failed = paths.length === 0;
+      for (const path of paths) {
+        const lines = appendedLines(path);
+        if (lines === null) failed = true;
+        else for (const line of lines) see(line);
+      }
+      readAll = !failed;
     },
     totals() {
+      let consultations = 0;
+      let covering = 0;
       let pricedCount = 0;
       let pricedUsd = 0;
-      for (const iteration of [...iterations.values()].flat()) {
-        const dollars = costUSD(iteration, iteration.model);
-        if (dollars === null) continue;
-        pricedCount += 1;
-        pricedUsd += dollars;
+      let unpriceable = false;
+      for (const { advised, counted, errored } of messages.values()) {
+        let priced = 0;
+        for (const iteration of advised) {
+          const dollars = costUSD(iteration, iteration.model);
+          if (dollars === null) unpriceable = true;
+          else {
+            priced += 1;
+            pricedUsd += dollars;
+          }
+        }
+        consultations += counted;
+        pricedCount += priced;
+        // What a message holds beyond its counted consultations is its errored ones' own.
+        covering += priced - Math.min(errored, Math.max(0, priced - counted));
       }
-      return { consultations, pricedCount, pricedUsd };
+      const traced = results.size > 0 || pricedCount > 0 || unpriceable;
+      return { consultations, covering, pricedCount, pricedUsd, unpriceable, readAll, traced };
     },
   };
 }
@@ -100,20 +127,17 @@ export function createAdvisorTally({ alias, transcripts = () => [] }) {
   const recorded = createTranscriptUse(transcripts);
   let ordinal = 0;
 
-  const snapshot = () => {
-    const { consultations, pricedCount, pricedUsd } = recorded.totals();
-    const calls = Math.max(closed.filter(countsTowardCap).length + open.size, consultations);
-    const costUsd = calls > 0 && pricedCount === 0 ? null : pricedUsd;
-    return { alias, calls, costUsd, costUnmeasured: pricedCount < calls, countUnknown: false };
-  };
   const read = () => {
     recorded.read();
-    return snapshot();
+    const { consultations, covering, pricedCount, pricedUsd, unpriceable, readAll } = recorded.totals();
+    const calls = Math.max(closed.filter(countsTowardCap).length + open.size, consultations);
+    const costUnmeasured = !readAll || unpriceable || covering < calls;
+    const costUsd = costUnmeasured && pricedCount === 0 ? null : pricedUsd;
+    return { alias, calls, costUsd, costUnmeasured, countUnknown: false };
   };
 
   return {
     read,
-    snapshot,
     see(event) {
       if (event?.type !== "assistant") return [];
       const subagent = Boolean(event.parent_tool_use_id);
@@ -131,11 +155,12 @@ export function createAdvisorTally({ alias, transcripts = () => [] }) {
       const use = read();
       const unclosed = [...open.values()].map(({ ordinal: o, subagent }) => ({ ordinal: o, subagent }));
       const usage = result?.modelUsage;
-      const uncountable = use.calls === 0 && usage && typeof usage === "object" &&
+      // An errored consultation counts no call, yet explains the advisor's modelUsage entry.
+      const traced = closed.length > 0 || recorded.totals().traced;
+      const uncountable = use.calls === 0 && !traced && usage && typeof usage === "object" &&
         Object.keys(usage).some((key) => familyOf(key) === alias && !models.has(key));
       if (!uncountable) return { ...use, unclosed };
-      const costUsd = recorded.totals().pricedCount > 0 ? use.costUsd : null;
-      return { ...use, calls: null, costUsd, costUnmeasured: true, countUnknown: true, unclosed };
+      return { ...use, calls: null, costUsd: null, costUnmeasured: true, countUnknown: true, unclosed };
     },
   };
 }
@@ -186,7 +211,8 @@ export function consultationLine({ session, alias, ordinal, outcome, task = null
 }
 
 export function advisorEndPart({ alias, calls, costUsd, costUnmeasured, countUnknown }) {
-  if (calls > 0) {
+  // With no call counted, spend or a cost that could not be read still shows.
+  if (calls > 0 || (calls === 0 && (costUnmeasured || costUsd > 0))) {
     const cost = advisorCostText({ costUsd, unmeasured: costUnmeasured ? 1 : 0 }, "session");
     return `; advisor ${alias}: ${calls} consultation${calls === 1 ? "" : "s"}, ${cost}`;
   }

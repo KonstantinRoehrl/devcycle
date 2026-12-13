@@ -475,16 +475,16 @@ function tallyRequest(requests, message) {
 // slug is found by the session id rather than derived from the checkout's path, whose escaping
 // is Claude Code's to change.
 function sessionTranscripts(sessionId, slugDir = sessionSlugDir(sessionId)) {
-  const listing = (dir) => {
-    try {
-      return readdirSync(dir);
-    } catch {
-      return [];
-    }
-  };
   if (!slugDir) return [];
   const agents = join(slugDir, sessionId, "subagents");
-  return [join(slugDir, `${sessionId}.jsonl`), ...listing(agents).filter((f) => f.endsWith(".jsonl")).map((f) => join(agents, f))];
+  let subagents;
+  try {
+    subagents = readdirSync(agents).filter((f) => f.endsWith(".jsonl")).map((f) => join(agents, f));
+  } catch (err) {
+    // A missing folder means no subagent ran; null stands for transcripts that could not be listed.
+    subagents = err.code === "ENOENT" ? [] : [null];
+  }
+  return [join(slugDir, `${sessionId}.jsonl`), ...subagents];
 }
 
 // The transcripts of a session still running: the scan over every project folder repeats only until
@@ -506,7 +506,7 @@ function tallyTranscripts(requests, sessionId) {
   const visit = (r) => {
     if (r.type === "assistant" && r.message?.id) tallyRequest(logged, r.message);
   };
-  for (const file of sessionTranscripts(sessionId)) {
+  for (const file of sessionTranscripts(sessionId).filter(Boolean)) {
     try {
       eachRecord(file, visit, { lineFilter: (line) => line.includes('"usage"') });
     } catch {

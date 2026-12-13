@@ -82,7 +82,7 @@ test("the transcript read is incremental: a half-written line waits, a repeated 
   assert.equal(live.calls, 1, "the repeated entries count once");
   assert.equal(live.costUsd, costUSD(MAIN_ITER, MAIN_ITER.model));
   assert.equal(live.costUnmeasured, false);
-  assert.deepEqual(tally.snapshot(), live);
+  assert.deepEqual(Object.keys(tally).sort(), ["end", "read", "see"]);
   assert.equal(createAdvisorTally({ alias: "opus", transcripts: () => [join(dir, "missing.jsonl")] }).read().calls, 0, "a missing file is no lines");
 });
 
@@ -127,7 +127,9 @@ test("an errored consultation never counts, but its priced iteration is spend; n
   writeFileSync(file, transcriptEntry("m1", [result("s1", { type: "advisor_tool_result_error", error_code: "overloaded" })], [OWN, ITER]));
   const errored = createAdvisorTally({ alias: "opus", transcripts: () => [file] }).end(null);
   assert.deepEqual([errored.calls, errored.costUsd, errored.costUnmeasured], [0, costUSD(ITER, ITER.model), false]);
-  const quiet = createAdvisorTally({ alias: "opus" }).end(null);
+  const empty = join(dir, "quiet.jsonl");
+  writeFileSync(empty, "");
+  const quiet = createAdvisorTally({ alias: "opus", transcripts: () => [empty] }).end(null);
   assert.deepEqual(quiet, { alias: "opus", calls: 0, costUsd: 0, costUnmeasured: false, countUnknown: false, unclosed: [] });
   assert.equal(advisorEndPart(quiet), "; advisor opus: not consulted");
   const unseen = createAdvisorTally({ alias: "opus" });
@@ -140,6 +142,63 @@ test("an errored consultation never counts, but its priced iteration is spend; n
   const open = createAdvisorTally({ alias: "opus" });
   open.see(assistant([use("s9")], { id: "m9" }));
   assert.deepEqual(open.end(null).unclosed, [{ ordinal: 1, subagent: false }]);
+});
+
+const ERRORED = { type: "advisor_tool_result_error", error_code: "overloaded" };
+const transcriptOf = (...entries) => {
+  const file = join(makeTempDir("devcycle-advisor-tally-"), "t.jsonl");
+  writeFileSync(file, entries.join(""));
+  return file;
+};
+const endOfTranscripts = (...paths) => createAdvisorTally({ alias: "opus", transcripts: () => paths }).end(null);
+const figures = ({ calls, costUsd, costUnmeasured }) => [calls, costUsd, costUnmeasured];
+
+test("a transcript that was not read leaves the cost unmeasured, never $0, until a later read recovers it", () => {
+  const dir = makeTempDir("devcycle-advisor-tally-");
+  const file = join(dir, "main.jsonl");
+  assert.deepEqual(figures(endOfTranscripts()), [0, null, true], "no transcript was found");
+  assert.deepEqual(figures(endOfTranscripts(file)), [0, null, true], "the main transcript is missing");
+  assert.equal(advisorEndPart(endOfTranscripts()), "; advisor opus: 0 consultations, cost unknown");
+  const tally = createAdvisorTally({ alias: "opus", transcripts: () => [file] });
+  assert.deepEqual(figures(tally.read()), [0, null, true]);
+  writeFileSync(file, "");
+  assert.deepEqual(figures(tally.read()), [0, 0, false], "the file that appeared is no longer flagged");
+});
+
+test("an unreadable subagent transcript beside a priced main one makes the cost a floor", () => {
+  const unreadable = makeTempDir("devcycle-advisor-tally-");
+  const end = endOfTranscripts(FX("main.jsonl"), unreadable);
+  assert.deepEqual(figures(end), [1, costUSD(MAIN_ITER, MAIN_ITER.model), true]);
+  assert.match(advisorEndPart(end), /^; advisor opus: 1 consultation, at least \$/);
+});
+
+test("any unpriceable iteration flags the cost, an errored consultation's own included", () => {
+  const stranger = { ...ITER, model: "claude-mystery-1" };
+  assert.deepEqual(figures(endOfTranscripts(transcriptOf(transcriptEntry("m1", [result("s1", ERRORED)], [stranger])))), [0, null, true]);
+  const beside = transcriptOf(transcriptEntry("m1", [result("s1", ERRORED)], [ITER, stranger]), transcriptEntry("m1", [result("s2")], [ITER, stranger]));
+  assert.deepEqual(figures(endOfTranscripts(beside)), [1, costUSD(ITER, ITER.model), true]);
+});
+
+test("an errored consultation's priced iteration never covers for a counted one", () => {
+  const spent = costUSD(ITER, ITER.model);
+  const uncovered = transcriptOf(transcriptEntry("m1", [result("s1", ERRORED)], [ITER]), transcriptEntry("m2", [result("s2")], []));
+  assert.deepEqual(figures(endOfTranscripts(uncovered)), [1, spent, true]);
+  const apart = transcriptOf(transcriptEntry("m1", [result("s1", ERRORED)], []), transcriptEntry("m2", [result("s2")], [ITER]));
+  assert.deepEqual(figures(endOfTranscripts(apart)), [1, spent, false]);
+  const together = transcriptOf(transcriptEntry("m1", [result("s1", ERRORED), result("s2")], [ITER]));
+  assert.deepEqual(figures(endOfTranscripts(together)), [1, spent, false]);
+});
+
+test("billed errored consultations show their spend on the end line and are no uncountable use", () => {
+  const usage = { type: "result", modelUsage: { "claude-opus-5-5": {} } };
+  const billed = transcriptOf(transcriptEntry("m1", [result("s1", ERRORED)], [ITER]));
+  const end = createAdvisorTally({ alias: "opus", transcripts: () => [billed] }).end(usage);
+  assert.deepEqual([...figures(end), end.countUnknown], [0, costUSD(ITER, ITER.model), false, false]);
+  assert.equal(advisorEndPart(end), `; advisor opus: 0 consultations, $${costUSD(ITER, ITER.model).toFixed(2)}`);
+  const streamed = createAdvisorTally({ alias: "opus" });
+  streamed.see(assistant([use("s1")]));
+  streamed.see(assistant([result("s1", ERRORED)]));
+  assert.equal(streamed.end(usage).countUnknown, false, "the stream saw the consultation");
 });
 
 test("advisorUseOfRun sums measured cost and counts unmeasured sessions, an old $0 row among them", () => {

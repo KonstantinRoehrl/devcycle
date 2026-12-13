@@ -100,7 +100,7 @@ test("a second session's total starts from the first session's drive row, not fr
 
 test("a session started with --advisor that never consulted says so; one without --advisor prints and records nothing of it", async () => {
   const quiet = makeCycle({ drive: advisorRow() });
-  const q = await drive(quiet, [{ ledger: DONE, stage: "branch-review" }]);
+  const q = await drive(quiet, [{ ledger: DONE, stage: "branch-review" }], { beforeStart: (h) => writeTranscript(h, quiet, 1, "") });
   assert.equal(q.code, 0, q.out);
   assert.match(readFileSync(join(quiet, ".devcycle", "drive.log"), "utf8"), /session 1 ended — [^\n]*; advisor opus: not consulted\n/);
   assert.deepEqual([q.records[0].advisorCalls, q.records[0].advisorCostUsd], [0, 0]);
@@ -118,6 +118,41 @@ test("an advisor seen only in the result's modelUsage is logged as used with its
   assert.match(readFileSync(join(root, ".devcycle", "drive.log"), "utf8"), /session 1 ended — [^\n]*; advisor opus: used, count unknown\n/);
   assert.equal(r.records[0].advisorCountUnknown, true);
   assert.deepEqual([r.records[0].advisorCalls, r.records[0].advisorCostUsd], [undefined, undefined]);
+});
+
+test("a session whose transcripts were not found records no $0: its cost is unknown, and the run goes on", async () => {
+  const root = makeCycle({ drive: advisorRow() });
+  const r = await drive(root, [{ ledger: DONE, stage: "branch-review" }]);
+  assert.equal(r.code, 0, r.out);
+  assert.match(readFileSync(join(root, ".devcycle", "drive.log"), "utf8"), /session 1 ended — [^\n]*; advisor opus: 0 consultations, cost unknown\n/);
+  assert.deepEqual([r.records[0].advisorCalls, r.records[0].advisorCostUsd, r.records[0].advisorCostUnmeasured], [0, undefined, true]);
+});
+
+test("a subagents folder that cannot be listed makes the session's cost a floor", async () => {
+  const root = makeCycle({ drive: advisorRow() });
+  const r = await drive(root, [{ ledger: DONE, stage: "branch-review", events: advisorCall("srv_1") }], {
+    beforeStart: (h) => {
+      writeTranscript(h, root, 1, advisorTranscript("srv_1"));
+      // A file where the folder belongs fails to list with ENOTDIR.
+      writeInto(join(h.env.HOME, ".claude", "projects", platform.projectSlug(root), "stub-session-1"), "subagents", "");
+    },
+  });
+  assert.equal(r.code, 0, r.out);
+  assert.deepEqual([r.records[0].advisorCostUsd, r.records[0].advisorCostUnmeasured], [costUSD(ADVISOR_ITER, ADVISOR_ITER.model), true]);
+});
+
+test("a billed errored consultation shows its spend on the end line and never reaches the cap", async () => {
+  const root = makeCycle({ drive: `${effortRow("high")} ${advisorToken({ alias: "opus", ceiling: rowField(effortRow("high"), "model"), cap: 1 })}` });
+  const errored = JSON.stringify({ type: "assistant", message: { id: "msg_e", model: MODEL, usage: { input_tokens: 1, iterations: [ADVISOR_ITER] },
+    content: [{ type: "advisor_tool_result", tool_use_id: "srv_e", content: { type: "advisor_tool_result_error", error_code: "overloaded" } }] } }) + "\n";
+  const r = await drive(root, [
+    { ledger: [line(1, "report-received")], modelUsage: { "claude-opus-5-5": {} } },
+    { ledger: DONE, stage: "branch-review" },
+  ], { beforeStart: (h) => { writeTranscript(h, root, 1, errored); writeTranscript(h, root, 2, ""); } });
+  assert.equal(r.code, 0, r.out);
+  assert.equal(r.calls.length, 2);
+  const cost = costUSD(ADVISOR_ITER, ADVISOR_ITER.model).toFixed(2);
+  assert.ok(driveLogOf(root).includes(`; advisor opus: 0 consultations, $${cost}\n`), driveLogOf(root));
 });
 
 test("a run that reached its advisor cap stops between sessions to ask; below it the next session still gets --advisor", async () => {
