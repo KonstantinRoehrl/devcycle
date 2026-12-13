@@ -351,7 +351,9 @@ resolve, in that PR. A weekly run re-checks in case a push-time run was ever mis
 Both workflows open their PR with the implicit token, which requires **Settings → Actions → General →
 Allow GitHub Actions to create and approve pull requests** to be enabled; without it they fail with
 that instruction in their log, and re-running once the setting is on opens the missing PR. The
-back-merge also needs **Settings → General → Allow auto-merge**.
+back-merge also needs **Settings → General → Allow auto-merge** and a ruleset on `dev` that
+requires `CI passed`: GitHub refuses auto-merge on a branch with no required check, and the run
+turns red. That ruleset also requires a pull request, so nothing pushes to `dev` directly.
 
 **Nothing pushes to `main`.** The version bump arrives inside the release PR, so `main` only
 ever changes through a checked pull request — which is what lets a ruleset require exactly
