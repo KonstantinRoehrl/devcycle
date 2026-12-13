@@ -17,7 +17,7 @@ import platformLayer from "../workflows/lib/platform.js";
 import { defaultBranches, isProtectedBranch } from "./branch-names.mjs";
 import { EFFORT_CHOICES, resolveEffort } from "./claude-settings.mjs";
 import { parseFlags, requireCount, requireValue } from "./cli-flags.mjs";
-import { ADVISOR_CAP_REASON, advisorCapDetail, advisorEndPart, advisorRowFields, advisorUseOfRun, consultationLine, createAdvisorTally } from "./advisor-use.mjs";
+import { ADVISOR_CAP_REASON, advisorCapDetail, advisorEndPart, advisorRowFields, advisorUseOfRun, consultationLine, createAdvisorTally, runAdvisorTotal } from "./advisor-use.mjs";
 import { contextDepth, OVER_BUDGET, windowFor } from "./depth-bands.mjs";
 import { claudeProjectsDir, resolveReset, SYNTHETIC_MODEL } from "./depth-probe.mjs";
 import { DISPATCH_ENDED, dispatchHealth, recordDeath, sessionSlugDir } from "./dispatch-health.mjs";
@@ -995,7 +995,8 @@ function watchdogBeat(ctx, log) {
 // The drive band's data (scripts/drive-progress.mjs), rewritten before every log line and on a
 // heartbeat. The band is a view of the run: a write that fails never stops it, and the next line or
 // beat writes it again. The driver session's tier is read on the heartbeat only, the driven session's
-// comes from the stream the driver already parses.
+// comes from the stream the driver already parses. The run's advisor total is cached in
+// ctx.advisorTotal, so that a write reads no transcript and no run record.
 function trackProgress(ctx, beat = () => null) {
   const run = { state: "running", session: 0, model: ctx.ceiling, effort: ctx.effort, startedAt: ctx.startedAt, sessionStartedAt: null,
     waitUntil: null, waitWhat: null, waitKind: null, stopDetail: null, outcome: null };
@@ -1014,7 +1015,7 @@ function trackProgress(ctx, beat = () => null) {
       ? { startedAt: run.sessionStartedAt, model: ctx.live?.s.model ?? ctx.model, effort: ctx.effort, tokens: ctx.live?.s.depthTokens ?? null }
       : null;
     try {
-      writeProgress(ctx.root, buildProgress({ run, plan: planProgress({ root: ctx.root, statePath: ctx.statePath }), health, tiers: { driver, session } }));
+      writeProgress(ctx.root, buildProgress({ run, plan: planProgress({ root: ctx.root, statePath: ctx.statePath }), health, tiers: { driver, session }, advisor: ctx.advisorTotal ?? null }));
     } catch {
       // Left as it was.
     }
@@ -1022,6 +1023,8 @@ function trackProgress(ctx, beat = () => null) {
   const heartbeat = setInterval(() => {
     try {
       health = beat();
+      const tally = ctx.live?.s.advisorTally;
+      if (tally) ctx.advisorTotal = runAdvisorTotal({ alias: ctx.advisor, run: ctx.advisorRun, session: tally.read() });
     } catch {
       health = null;
     }
@@ -1080,6 +1083,10 @@ async function walk(ctx, opts, log, trap, runState) {
     rmSync(join(ctx.root, STOP_REL), { force: true });
     const sessionAdvice = sessionAdvisor(readState(ctx.statePath).driveRow, ctx.root, ctx.run);
     Object.assign(ctx, { advisor: sessionAdvice.advisor, advisorNote: sessionAdvice.advisorNote });
+    if (sessionAdvice.advisor) {
+      ctx.advisorRun = sessionAdvice.use;
+      ctx.advisorTotal = runAdvisorTotal({ alias: sessionAdvice.advisor, run: ctx.advisorRun });
+    }
     if (sessionAdvice.capReached) {
       const detail = advisorCapDetail({ cap: sessionAdvice.cap, use: sessionAdvice.use });
       recordDriverStop(ctx, ADVISOR_CAP_REASON);
@@ -1096,6 +1103,8 @@ async function walk(ctx, opts, log, trap, runState) {
     const s = await runSession(ctx, opts.bin, sessionArgs(ctx, opts, spent), log, n);
     runState.sessionStartedAt = null;
     s.advisorUse = s.advisorTally?.end(s.result) ?? null;
+    // Carries the ended session until the next one's start re-reads the rows, its own among them.
+    if (s.advisorUse) ctx.advisorTotal = runAdvisorTotal({ alias: ctx.advisor, run: ctx.advisorRun, session: s.advisorUse });
     for (const { ordinal, subagent } of s.advisorUse?.unclosed ?? [])
       log(consultationLine({ session: n, alias: ctx.advisor, ordinal, outcome: "unknown", subagent }));
     const entriesAfter = ledgerEntries(ctx.root, ctx.plan);

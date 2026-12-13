@@ -61,6 +61,43 @@ test("consultations the stream shows but no transcript prices are a cost unknown
   assert.equal(r.records[0].advisorCostUnmeasured, true);
 });
 
+test("while a session runs, the progress file carries the run's advisor total, the running session's consultation included", async () => {
+  const root = makeCycle({ drive: advisorRow() });
+  const h = harness([{ ledger: DONE, stage: "branch-review", events: advisorCall("srv_1"), hangMs: 1500 }], { DEVCYCLE_DRIVE_HEARTBEAT_MS: "50" });
+  writeTranscript(h, root, 1, advisorTranscript("srv_1"));
+  const progressPath = join(root, ".devcycle", "drive-progress.json");
+  const live = [];
+  const poll = setInterval(() => {
+    try {
+      const p = JSON.parse(readFileSync(progressPath, "utf8"));
+      // The session tier is present only while a session runs, so the end line's write does not count.
+      if (p.session && p.advisor) live.push(p.advisor);
+    } catch {
+      // Not written yet.
+    }
+  }, 20);
+  const r = await startDriver(root, h).result();
+  clearInterval(poll);
+  assert.equal(r.code, 0, r.out);
+  const cost = costUSD(ADVISOR_ITER, ADVISOR_ITER.model);
+  const counted = live.find((a) => a.calls === 1 && a.costUsd === cost);
+  assert.deepEqual(counted, { alias: "opus", calls: 1, costUsd: cost, unmeasured: 0, countUnknown: false }, JSON.stringify(live));
+  const ended = JSON.parse(readFileSync(progressPath, "utf8"));
+  assert.equal(ended.advisor.calls, 1, "the ended session is still in the total after its row is written");
+});
+
+test("a second session's total starts from the first session's drive row, not from zero", async () => {
+  const root = makeCycle({ drive: advisorRow() });
+  const r = await drive(root, [
+    { ledger: [line(1, "report-received")], events: advisorCall("srv_1") },
+    { ledger: DONE, stage: "branch-review", events: advisorCall("srv_2") },
+  ], { beforeStart: (h) => { writeTranscript(h, root, 1, advisorTranscript("srv_1")); writeTranscript(h, root, 2, advisorTranscript("srv_2")); } });
+  assert.equal(r.code, 0, r.out);
+  assert.equal(r.calls.length, 2);
+  const p = JSON.parse(readFileSync(join(root, ".devcycle", "drive-progress.json"), "utf8"));
+  assert.deepEqual(p.advisor, { alias: "opus", calls: 2, costUsd: 2 * costUSD(ADVISOR_ITER, ADVISOR_ITER.model), unmeasured: 0, countUnknown: false });
+});
+
 test("a session started with --advisor that never consulted says so; one without --advisor prints and records nothing of it", async () => {
   const quiet = makeCycle({ drive: advisorRow() });
   const q = await drive(quiet, [{ ledger: DONE, stage: "branch-review" }]);
