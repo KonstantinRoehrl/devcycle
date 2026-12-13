@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.41.2 — 2026-12-13
+
+- fix: measure the advisor's cost in driven runs and show it live
+
+A driven run with an advisor now reports what the consultations cost, and shows the total while the run is still going.
+
+**Advisor cost in driven runs (#578, #615).** The driver reported `$0.00` while counting the consultations, because the stream it read carries no token usage for the advisor. The cost now comes from the session transcripts, subagents and workflow agents included. A cost that cannot be measured reads `cost unknown` or `at least $X`, never `$0.00`, and run records written by earlier versions with consultations and a zero cost read as unmeasured. The drive band's header and `drive-execution.mjs --status` show the run's advisor total while sessions are running. The figures are proven against a recorded capture; they were not watched on a new real driven run. If Claude Code's project folder cannot be read, the live total reads `$0` until the session ends.
+
 ## 0.41.1 — 2026-12-13
 
 - fix: assess a repository in /devcycle:review, remove Codex support and put CI behind one gate
