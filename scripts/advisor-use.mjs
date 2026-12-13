@@ -2,6 +2,7 @@
 // result, one run's `drive` rows — and owns the consultation log line's shape. The block shape is the
 // `advisor-flag` row of references/platform-sources.md § Facts. Library, no CLI: the driver
 // (scripts/drive-execution.mjs) is its caller.
+import { advisorCostText } from "./advisor-cost-text.mjs";
 import { familyOf } from "./model-policy.mjs";
 import { costUSD, provisionalCostUSD } from "./pricing.mjs";
 
@@ -102,7 +103,7 @@ export function consultationLine({ session, alias, ordinal, outcome, task = null
 }
 
 export function advisorEndPart({ alias, calls, costUsd, countUnknown }) {
-  if (calls > 0) return `; advisor ${alias}: ${calls} consultation${calls === 1 ? "" : "s"}, $${costUsd.toFixed(2)}`;
+  if (calls > 0) return `; advisor ${alias}: ${calls} consultation${calls === 1 ? "" : "s"}, ${advisorCostText({ costUsd, unmeasured: 0 }, "session")}`;
   if (countUnknown) return `; advisor ${alias}: used, count unknown`;
   return `; advisor ${alias}: not consulted`;
 }
@@ -112,7 +113,7 @@ export const ADVISOR_CAP_REASON = "advisor-cap";
 
 // "At least": a session that broke the driver writes no `drive` row, so its consultations are missing here.
 export function advisorCapDetail({ cap, use }) {
-  const dollars = `$${use.costUsd.toFixed(2)}`;
+  const dollars = advisorCostText({ costUsd: use.costUsd, unmeasured: 0 }, "run");
   return use.countUnknown
     ? `advisor cap of ${cap} reached: a session used the advisor and its consultations could not be counted (at least ${use.calls} counted, ${dollars})`
     : `advisor cap of ${cap} reached after at least ${use.calls} consultations (${dollars})`;
