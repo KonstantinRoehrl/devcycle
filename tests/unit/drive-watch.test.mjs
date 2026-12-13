@@ -513,6 +513,8 @@ test("statusReport carries the run's advisor total and cost when an advisor was 
 
 test("statusReport prefers the progress file's live advisor total, and falls back to the run record without one", () => {
   const c = makeCycle("execution");
+  liveLock(c.root);
+  writeResult(c.root, { outcome: "crashed" });
   const runs = makeTempDir("drive-watch-runs-");
   const prior = process.env.DEVCYCLE_RUNS_DIR;
   process.env.DEVCYCLE_RUNS_DIR = runs;
@@ -523,13 +525,42 @@ test("statusReport prefers the progress file's live advisor total, and falls bac
     assert.deepEqual(statusReport({ statePath: c.statePath }).advisor, { calls: 9, costUsd: 0, unmeasured: 1, countUnknown: false },
       "a pre-fix $0 row is an unmeasured session");
     const progress = join(c.root, ".devcycle", "drive-progress.json");
-    writeFileSync(progress, JSON.stringify({ v: 2, state: "running", advisor: { alias: "opus", calls: 10, costUsd: 0.4, unmeasured: 1, countUnknown: false } }) + "\n");
+    writeFileSync(progress, JSON.stringify({ v: 2, state: "running", startedAt: RESULT.startedAt, advisor: { alias: "opus", calls: 10, costUsd: 0.4, unmeasured: 1, countUnknown: false } }) + "\n");
     assert.deepEqual(statusReport({ statePath: c.statePath }).advisor, { calls: 10, costUsd: 0.4, unmeasured: 1, countUnknown: false },
       "the running session's consultation is in the live total");
     writeFileSync(progress, JSON.stringify({ v: 2, state: "running" }) + "\n");
     assert.equal(statusReport({ statePath: c.statePath }).advisor.calls, 9, "a progress file without an advisor total falls back to the record");
     writeFileSync(progress, "{ not json");
     assert.equal(statusReport({ statePath: c.statePath }).advisor.calls, 9, "an unreadable progress file falls back too");
+  } finally {
+    if (prior === undefined) delete process.env.DEVCYCLE_RUNS_DIR;
+    else process.env.DEVCYCLE_RUNS_DIR = prior;
+  }
+});
+
+test("statusReport ignores a progress file's advisor total unless the live driver wrote it", () => {
+  const c = makeCycle("execution");
+  const runs = makeTempDir("drive-watch-runs-");
+  const prior = process.env.DEVCYCLE_RUNS_DIR;
+  process.env.DEVCYCLE_RUNS_DIR = runs;
+  try {
+    const record = join(runs, repoSlug(gitToplevel(c.root)), "0123456789abcdef.jsonl");
+    mkdirSync(dirname(record), { recursive: true });
+    writeFileSync(record, JSON.stringify({ kind: "drive", advisorCalls: 2, advisorCostUsd: 0.25 }) + "\n");
+    const recorded = { calls: 2, costUsd: 0.25, unmeasured: 0, countUnknown: false };
+    const leftover = { alias: "opus", calls: 7, costUsd: 3.5, unmeasured: 0, countUnknown: false };
+    writeInto(c.root, ".devcycle/drive-progress.json", JSON.stringify({ v: 2, state: "running", startedAt: RESULT.startedAt, advisor: leftover }));
+    const advisor = () => statusReport({ statePath: c.statePath }).advisor;
+
+    assert.deepEqual(advisor(), recorded, "no driver is running");
+    writeResult(c.root, { outcome: "crashed" });
+    writeLock(c.root, { pid: deadPid(), startTime: "Thu Jan  1 00:00:00 1970" });
+    assert.deepEqual(advisor(), recorded, "the driver that wrote the file was killed");
+    liveLock(c.root);
+    writeResult(c.root, { outcome: "crashed", startedAt: "2026-10-14T00:00:00Z" });
+    assert.deepEqual(advisor(), recorded, "an earlier run's file under a newly started driver");
+    rmSync(join(c.root, RESULT_REL));
+    assert.deepEqual(advisor(), recorded, "a starting driver that has not recorded its run yet");
   } finally {
     if (prior === undefined) delete process.env.DEVCYCLE_RUNS_DIR;
     else process.env.DEVCYCLE_RUNS_DIR = prior;

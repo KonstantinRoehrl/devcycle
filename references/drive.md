@@ -158,9 +158,9 @@ In this order, never dispatching a task from this session:
    exists, print `tail -f .devcycle/drive.log` and that Ctrl-C stops watching, never the driver.
 9. **Stand down.** Edit no file, commit nothing, walk no wave. When the user asks where the run is, run
    `node "${CLAUDE_PLUGIN_ROOT}/scripts/drive-execution.mjs" --status --state .devcycle/state.md`
-   and summarise it; its `advisor` is the run's live total, finished sessions plus the running one (from
-   `.devcycle/drive-progress.json` while that holds one, else the run record): `calls`, `costUsd`,
-   `unmeasured` (sessions not fully measured) and `countUnknown`. When the user asks to stop the run, run
+   and summarise it. Its `advisor` totals the run (the running session only while live): `calls`,
+   `countUnknown`, `costUsd`, `unmeasured` (sessions not fully measured). If `unmeasured` > 0, `costUsd`
+   0 is cost unknown (never say $0.00), else say "at least". When the user asks to stop the run, run
    `node "${CLAUDE_PLUGIN_ROOT}/scripts/drive-execution.mjs" --stop --state .devcycle/state.md`:
    the run ends `stopped`. Exit 1 means the signal was not delivered: report its message — the
    driver stops before its next session.

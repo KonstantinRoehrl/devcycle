@@ -8,7 +8,7 @@ import { dirname, join, resolve } from "node:path";
 import { parseFlags, requireCount, requireValue } from "./cli-flags.mjs";
 import { advisorUseOfRun, CONSULTATION_LINE } from "./advisor-use.mjs";
 import { fileSize, readFrom } from "./byte-tail.mjs";
-import { cappedTasks, classifyDrive, LOG_REL } from "./drive-result.mjs";
+import { cappedTasks, classifyDrive, LOG_REL, readDriveResult } from "./drive-result.mjs";
 import { PROGRESS_REL, WAIT_KIND } from "./drive-progress.mjs";
 import { CACHE_LIFETIME_MS, cacheWindow, registerWatcher, sessionTranscript, unregisterWatcher } from "./drive-watcher.mjs";
 import { isMain } from "./is-main.mjs";
@@ -112,10 +112,13 @@ function logTail(path) {
 
 const withTail = (run, statePath) => ({ ...run, logTail: logTail(logOf(statePath)), capped: cappedTasks(statePath) });
 
-// The driver's live total from the progress file, which counts the running session too; without one,
+// The running driver's total from the progress file, which counts the running session too; otherwise
 // the finished sessions of the run the state file names. Absent when no session of it passed an advisor.
-function advisorOf(statePath) {
-  let total = readProgress(statePath)?.advisor;
+function advisorOf(statePath, running) {
+  const progress = running ? readProgress(statePath) : null;
+  // An earlier driver's file stays until the new one's first write. Only the running driver's file
+  // carries the start stamp that its result file holds.
+  let total = progress?.startedAt && progress.startedAt === readDriveResult(rootOf(statePath))?.startedAt ? progress.advisor : null;
   if (!total) {
     total = advisorUseOfRun(runRows(rootOf(statePath), field(readFileSync(statePath, "utf8"), "run")));
     if (!total.passed) return {};
@@ -125,7 +128,8 @@ function advisorOf(statePath) {
 }
 
 export function statusReport({ statePath }) {
-  return { ...withTail(classifyDrive({ statePath }), statePath), ...advisorOf(statePath) };
+  const run = classifyDrive({ statePath });
+  return { ...withTail(run, statePath), ...advisorOf(statePath, run.running) };
 }
 
 export async function follow({ statePath, since = null, pollMs = 2000, level = "all", write = (s) => process.stdout.write(s) }) {
