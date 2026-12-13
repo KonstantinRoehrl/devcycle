@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.41.1 — 2026-12-13
+
+- fix: assess a repository in /devcycle:review, remove Codex support and put CI behind one gate
+
+devcycle's review can now assess a repository as a whole, Codex support is gone, and CI reports through one gate.
+
+**Repository assessment (#595).** `/devcycle:review mode:assess` judges every part of a repository twice: whether it has earned its place (keep, watch, simplify, remove or consolidate), and how well it works against the criteria you confirm. The verdicts follow the repository's own tree, from the whole repository down to the smallest part that can be removed on its own, and go deeper only where a child could differ. Before reading branches the first pass could not open, the run asks, because each further round costs more. It can also inventory concepts with their owner and copies, re-check earlier audits and group findings into one-cycle tickets. The rules are in `references/assessment.md`; branch review and planning load nothing new. No assessment has been run yet, so #595 stays open until it is proven on a real repository.
+
+**Codex support removed (#594).** The cross-model review and the `crossModelReview` setting no longer exist. A value still stored in `settings.json` is ignored, older state files and run records keep loading, and `/devcycle:doctor <file>` flags leftover mentions of the key. There is nothing to migrate.
+
+**One CI gate (#576).** `CI passed` now reports on every pull request and push. Windows tests run on four shards, the slow driver tests run only weekly and on release runs, and a tree that already passed on Windows is not run there again. A merged prep pull request opens the release pull request by itself, and the back-merge goes through a pull request. A driver that finished before `--detach` checked on it is now reported correctly. The CI standard and the decision for each Windows driver test are recorded in `docs/decisions/`.
+
 ## 0.41.0 — 2026-12-11
 
 - feat: Windows support outside the driver, a test-hygiene sweep and an always-on cost report
