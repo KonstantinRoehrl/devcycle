@@ -17,7 +17,7 @@ import platformLayer from "../workflows/lib/platform.js";
 import { defaultBranches, isProtectedBranch } from "./branch-names.mjs";
 import { EFFORT_CHOICES, resolveEffort } from "./claude-settings.mjs";
 import { parseFlags, requireCount, requireValue } from "./cli-flags.mjs";
-import { ADVISOR_CAP_REASON, advisorCapDetail, advisorEndPart, advisorUseOfRun, consultationLine, createAdvisorTally } from "./advisor-use.mjs";
+import { ADVISOR_CAP_REASON, advisorCapDetail, advisorEndPart, advisorRowFields, advisorUseOfRun, consultationLine, createAdvisorTally } from "./advisor-use.mjs";
 import { contextDepth, OVER_BUDGET, windowFor } from "./depth-bands.mjs";
 import { claudeProjectsDir, resolveReset, SYNTHETIC_MODEL } from "./depth-probe.mjs";
 import { DISPATCH_ENDED, dispatchHealth, recordDeath, sessionSlugDir } from "./dispatch-health.mjs";
@@ -474,7 +474,7 @@ function tallyRequest(requests, message) {
 // <projects>/<slug>/<session>.jsonl and <projects>/<slug>/<session>/subagents/agent-<id>.jsonl. The
 // slug is found by the session id rather than derived from the checkout's path, whose escaping
 // is Claude Code's to change.
-function sessionTranscripts(sessionId) {
+function sessionTranscripts(sessionId, slugDir = sessionSlugDir(sessionId)) {
   const listing = (dir) => {
     try {
       return readdirSync(dir);
@@ -482,10 +482,17 @@ function sessionTranscripts(sessionId) {
       return [];
     }
   };
-  const slugDir = sessionSlugDir(sessionId);
   if (!slugDir) return [];
   const agents = join(slugDir, sessionId, "subagents");
   return [join(slugDir, `${sessionId}.jsonl`), ...listing(agents).filter((f) => f.endsWith(".jsonl")).map((f) => join(agents, f))];
+}
+
+// The transcripts of a session still running: the scan over every project folder repeats only until
+// one holds the session, while its subagents are listed anew on each call.
+function runningTranscripts(s) {
+  if (s.sessionId === null) return [];
+  s.slugDir ??= sessionSlugDir(s.sessionId);
+  return sessionTranscripts(s.sessionId, s.slugDir);
 }
 
 // Claude Code appends these transcripts as a session runs, so they outlive a killed one, and they
@@ -560,8 +567,9 @@ function markProgressed(ctx) {
 }
 
 function runSession(ctx, bin, args, log, n) {
-  const s = { sessionId: null, environment: null, result: null, limit: null, limitEvent: false, silent: false, tools: 0, depthTokens: null, model: null, requests: new Map(),
-    pending: new Set(), deadDispatch: null, advisorTally: ctx.advisor ? createAdvisorTally({ alias: ctx.advisor }) : null, advisorUse: null };
+  const s = { sessionId: null, slugDir: null, environment: null, result: null, limit: null, limitEvent: false, silent: false, tools: 0, depthTokens: null, model: null, requests: new Map(),
+    pending: new Set(), deadDispatch: null, advisorTally: null, advisorUse: null };
+  if (ctx.advisor) s.advisorTally = createAdvisorTally({ alias: ctx.advisor, transcripts: () => runningTranscripts(s) });
   let seen = ledgerEntries(ctx.root, ctx.plan).length;
   return new Promise((settle, fail) => {
     let handle;
@@ -824,11 +832,7 @@ function writeRecord(ctx, s, r, n) {
   else fields.costUsdEstimated = s.spentUsd;
   if (s.depthTokens !== null) fields.depthTokens = s.depthTokens;
   if (r.waveAtStart !== null) fields.waveAtStart = r.waveAtStart;
-  if (s.advisorUse) {
-    if (s.advisorUse.calls !== null) fields.advisorCalls = s.advisorUse.calls;
-    if (s.advisorUse.costUsd !== null) fields.advisorCostUsd = s.advisorUse.costUsd;
-    if (s.advisorUse.countUnknown) fields.advisorCountUnknown = true;
-  }
+  if (s.advisorUse) Object.assign(fields, advisorRowFields(s.advisorUse));
   appendRunRecordOnce({ toplevel: gitToplevel(ctx.root), run: ctx.run, kind: "drive", fields, matchKeys: ["sessionHash"] });
 }
 

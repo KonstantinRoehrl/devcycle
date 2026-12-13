@@ -21,13 +21,22 @@ const STOP_REASONS = ["needs-user", "knob-drift", "foreign-state", "resume-check
 const ADVISOR_ITER = { type: "advisor_message", model: "claude-opus-5-5", input_tokens: 22708, output_tokens: 296, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 };
 const advisorRow = () => `${effortRow("high")} ${advisorToken({ alias: "opus", ceiling: rowField(effortRow("high"), "model") })}`;
 const advisorCall = (id, { parent = null } = {}) => [
-  { type: "assistant", parent_tool_use_id: parent, message: { id: `msg_${id}`, content: [{ type: "server_tool_use", id, name: "advisor", input: {} }], usage: { input_tokens: 1, iterations: [ADVISOR_ITER] } } },
-  { type: "assistant", parent_tool_use_id: parent, message: { id: `msg_${id}`, content: [{ type: "advisor_tool_result", tool_use_id: id, content: { type: "advisor_redacted_result", encrypted_content: "x" } }], usage: { input_tokens: 1, iterations: [ADVISOR_ITER] } } },
+  { type: "assistant", parent_tool_use_id: parent, message: { id: `msg_${id}`, content: [{ type: "server_tool_use", id, name: "advisor", input: {} }], usage: { input_tokens: 1 } } },
+  { type: "assistant", parent_tool_use_id: parent, message: { id: `msg_${id}`, content: [{ type: "advisor_tool_result", tool_use_id: id, content: { type: "advisor_redacted_result", encrypted_content: "x" } }], usage: { input_tokens: 1 } } },
 ];
+// The transcript entries of one consultation, as Claude Code writes them: every entry of the message repeats the final iterations.
+const advisorTranscript = (id) => [
+  { type: "assistant", message: { id: `msg_${id}`, model: MODEL, content: [{ type: "server_tool_use", id, name: "advisor", input: {} }], usage: { input_tokens: 1, iterations: [ADVISOR_ITER] } } },
+  { type: "assistant", message: { id: `msg_${id}`, model: MODEL, content: [{ type: "advisor_tool_result", tool_use_id: id, content: { type: "advisor_redacted_result", encrypted_content: "x" } }], usage: { input_tokens: 1, iterations: [ADVISOR_ITER] } } },
+].map((e) => JSON.stringify(e) + "\n").join("");
+// The transcript of the stub's session `n`, under the harness's HOME.
+const writeTranscript = (h, root, n, text) =>
+  writeInto(join(h.env.HOME, ".claude", "projects", platform.projectSlug(root)), `stub-session-${n}.jsonl`, text);
 
-test("each advisor consultation is a log line, and the session's end line and drive row carry its count and cost", async () => {
+test("each advisor consultation is a log line, and the session's end line and drive row carry its count and the transcripts' cost", async () => {
   const root = makeCycle({ drive: advisorRow() });
-  const r = await drive(root, [{ ledger: DONE, stage: "branch-review", events: [...advisorCall("srv_1"), ...advisorCall("srv_2", { parent: "toolu_1" })] }]);
+  const r = await drive(root, [{ ledger: DONE, stage: "branch-review", events: [...advisorCall("srv_1"), ...advisorCall("srv_2", { parent: "toolu_1" })] }],
+    { beforeStart: (h) => writeTranscript(h, root, 1, advisorTranscript("srv_1") + advisorTranscript("srv_2")) });
   assert.equal(r.code, 0, r.out);
   const log = readFileSync(join(root, ".devcycle", "drive.log"), "utf8");
   assert.match(log, /\] session 1 · advisor opus consulted \(1\) · reviewed · task=2\n/);
@@ -36,7 +45,20 @@ test("each advisor consultation is a log line, and the session's end line and dr
   assert.match(log, new RegExp(`session 1 ended — [^\\n]*; advisor opus: 2 consultations, \\$${cost.toFixed(2).replace(".", "\\.")}\\n`));
   assert.equal(r.records[0].advisorCalls, 2);
   assert.equal(r.records[0].advisorCostUsd, cost);
+  assert.equal(r.records[0].advisorCostUnmeasured, undefined);
   assert.equal(r.records[0].advisorCountUnknown, undefined);
+});
+
+test("consultations the stream shows but no transcript prices are a cost unknown, never $0.00, in the log and the drive row", async () => {
+  const root = makeCycle({ drive: advisorRow() });
+  const r = await drive(root, [{ ledger: DONE, stage: "branch-review", events: advisorCall("srv_1") }]);
+  assert.equal(r.code, 0, r.out);
+  const log = readFileSync(join(root, ".devcycle", "drive.log"), "utf8");
+  assert.match(log, /session 1 ended — [^\n]*; advisor opus: 1 consultation, cost unknown\n/);
+  assert.doesNotMatch(log, /advisor opus: 1 consultation, \$0\.00/);
+  assert.equal(r.records[0].advisorCalls, 1);
+  assert.equal(r.records[0].advisorCostUsd, undefined);
+  assert.equal(r.records[0].advisorCostUnmeasured, true);
 });
 
 test("a session started with --advisor that never consulted says so; one without --advisor prints and records nothing of it", async () => {
@@ -66,6 +88,7 @@ test("a run that reached its advisor cap stops between sessions to ask; below it
   const twice = { ledger: [line(1, "report-received")], events: [...advisorCall("srv_1"), ...advisorCall("srv_2")] };
   const reached = makeCycle({ drive: capped(2) });
   const h = harness([twice, { ledger: DONE, stage: "branch-review" }]);
+  writeTranscript(h, reached, 1, advisorTranscript("srv_1") + advisorTranscript("srv_2"));
   const r = await startDriver(reached, h).result();
   assert.equal(r.code, 4, r.out);
   assert.equal(calls(h).length, 1, "no session starts once the cap is reached");
@@ -106,9 +129,6 @@ test("a session that ends mid-wave is respawned, and the safety valve's label is
 const transcriptAt = (model, depth) => JSON.stringify({ type: "assistant", timestamp: "2026-12-03T10:00:00Z",
   message: { id: "msg_1", model, content: [],
     usage: { input_tokens: 10_000, cache_creation_input_tokens: 0, cache_read_input_tokens: depth - 10_000, output_tokens: 5 } } }) + "\n";
-// The transcript of the stub's session `n`, under the harness's HOME.
-const writeTranscript = (h, root, n, text) =>
-  writeInto(join(h.env.HOME, ".claude", "projects", platform.projectSlug(root)), `stub-session-${n}.jsonl`, text);
 
 test("a valve's endRule is the rule the ended session's transcript reads, ceiling or fallback; without a transcript it stays valve", async () => {
   const VALVE = "## Handoff\n- Session ended mid-wave: 0 of 1 tasks done (stage: execution)";

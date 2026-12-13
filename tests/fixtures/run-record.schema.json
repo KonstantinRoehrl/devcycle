@@ -462,6 +462,7 @@
         "advisorCalls": { "type": "integer", "minimum": 0 },
         "advisorCostUsd": { "type": "number", "minimum": 0 },
         "advisorCountUnknown": { "const": true },
+        "advisorCostUnmeasured": { "const": true },
         "endRule": {
           "enum": [
             "ceiling", "fallback", "table", "stopped", "handoff", "valve", "stalled", "budget", "transient",
