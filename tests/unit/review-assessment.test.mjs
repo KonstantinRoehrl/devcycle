@@ -248,14 +248,18 @@ test("unopened parts rule out plain sound, and closed branches are not unreached
   assert.match(text, /closed because no child could differ takes its node's verdict and is not unreached/);
 });
 
-test("a branch a lens cannot open goes to a further reader, within the profile's audit depth", () => {
+test("no further reader is dispatched until the user answers for that round", () => {
   const text = prose("The verdict tree");
   assert.match(text, /child is opened on a sign seen in its parent that it could differ on either scale, riskiest first/i);
   assert.match(text, /cannot open a branch itself names it in an item whose claim says so/);
-  assert.match(text, /dispatches a further reader of the same lens[^.]*until none remain or the profile's audit depth is reached/);
-  assert.ok(text.includes("`references/config.md` § The profile"), "the audit depth's owner is not named");
+  assert.match(text, /After each pass that leaves branches unopened[^.]*before any further reader is dispatched[^.]*one AskUserQuestion[^.]*`ask-user-question-limits`/);
+  assert.match(text, /unopened branches riskiest first[^.]*readers opening them takes[^.]*a further round costs more/);
+  assert.match(text, /open all, the riskiest few, or none \(Other names branches\)/);
+  assert.match(text, /Nothing is dispatched without an answer/);
+  assert.match(text, /further reader of the same lens, on the same engine/);
   assert.match(text, /exceed the engine's lens count, an exception this file owns/);
-  assert.match(text, /stays unreached is `not checked` and listed under "Not checked"/);
+  assert.match(text, /branch not chosen is `not checked` and listed under "Not checked"/);
+  assert.doesNotMatch(text, /audit depth/i);
   assert.doesNotMatch(prose("Lenses"), /unopened|could not open/);
 });
 
@@ -301,6 +305,12 @@ test("a lead arrives marked, and stays out of the ranking and the node verdicts"
 test("a clean node feeds the tree without filling Strengths", () => {
   const text = prose("Lenses");
   assert.match(text, /`strengths` entry whose claim starts `CHECKED:` and names the criteria that held; it feeds only the tree and is not listed under Strengths/);
+});
+
+test("only a KEEP that survived a suspicion is listed under Strengths", () => {
+  const text = prose("Lenses");
+  assert.match(text, /defended `KEEP` is one that survived a concrete removal or simplification suspicion/);
+  assert.match(text, /`KEEP` with nothing under challenge is a `CHECKED:` entry stating `KEEP`/);
 });
 
 test("the plan question shows the tree, and the document prints it with both verdicts", () => {

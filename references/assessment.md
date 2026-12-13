@@ -122,10 +122,13 @@ with the node holding it. Each verdict carries a one-line reason.
   riskiest first. A branch closed because no child could differ takes its node's verdict and is not
   unreached.
 - **Further readers:** a lens that cannot open a branch itself names it in an item whose claim says
-  so. The coordinator dispatches a further reader of the same lens, on the same engine, for that
-  branch, riskiest first, until none remain or the profile's audit depth is reached
-  (`references/config.md` § The profile owns it). These may exceed the engine's lens count, an
-  exception this file owns. What stays unreached is `not checked` and listed under "Not checked".
+  so. After each pass that leaves branches unopened, and before any further reader is dispatched, the
+  coordinator asks one AskUserQuestion, apart from the interview and within
+  `ask-user-question-limits`: it lists the unopened branches riskiest first with how many readers
+  opening them takes, says a further round costs more, and offers to open all, the riskiest few, or
+  none (Other names branches). Nothing is dispatched without an answer. A chosen branch gets a
+  further reader of the same lens, on the same engine; these may exceed the engine's lens count, an
+  exception this file owns. A branch not chosen is `not checked` and listed under "Not checked".
 - **Refuted and unverified:** only a finding a reader actually refuted is left out of the tree. The
   panel sets `verified: false` for a failed verifier too, so read `verification`. A verdict whose
   worst severity, or whose earned-place word, rests on an unverified finding is marked, as in
@@ -165,7 +168,9 @@ states the node and descent rules of `## The verdict tree`, and asks the lens to
 
 A lens returns only findings and strengths. Every harmful copy and every `SIMPLIFY`, `REMOVE` and
 `CONSOLIDATE` verdict, at any level, is a finding; each defended `KEEP` is a strength, and so is
-each `WATCH`, with its condition. Each `forced` or `generated` copy and each `fixed` or `moot`
+each `WATCH`, with its condition. A defended `KEEP` is one that survived a concrete removal or
+simplification suspicion; a `KEEP` with nothing under challenge is a `CHECKED:` entry stating
+`KEEP`. Each `forced` or `generated` copy and each `fixed` or `moot`
 earlier finding is a strength that names it. The coordinator only assembles the verdict tree, the
 leads and, for the parts picked, the concept inventory and the earlier-audit marks from what
 reviewers returned. It reads no source itself: any extra reading, such as re-checking an earlier

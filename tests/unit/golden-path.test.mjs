@@ -1610,6 +1610,7 @@ const RUNLESS_SECTIONS = [
   // The assessment runs only on standalone `/devcycle:review`, which mints no run record.
   "commands/review.md § # /devcycle:review",
   "references/assessment.md § ## The interview",
+  "references/assessment.md § ## The verdict tree",
 ];
 
 // A gate that runs before any run record exists must say so, rather than claim an append that
