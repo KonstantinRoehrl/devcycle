@@ -256,6 +256,39 @@ test('v2: the driver row, the live session row and each running dispatch with it
   await ui.unmount();
 });
 
+const ADVISOR = { alias: 'opus', calls: 22, costUsd: 9.8, unmeasured: 0, countUnknown: false };
+const PLAIN_HEADER = '⠙ devcycle drive · driver Opus-5.5 (high) · ctx 23% · 1h02m · 230.1k tok';
+
+test('v2: the header carries the run\'s advisor count and cost after the elapsed time', async ($, on) => {
+  const { ui } = await drawn($, on, { progress: progressV2({ advisor: ADVISOR }) }, AT('2026-10-25T09:12:10Z'), { columns: 140 });
+  expect((await lines(ui))[0]).toBe('⠙ devcycle drive · driver Opus-5.5 (high) · ctx 23% · 1h02m · advisor opus 22× $9.80 · 230.1k tok');
+  await ui.unmount();
+});
+
+test('v2: an unmeasured advisor cost reads cost unknown, never $0.00', async ($, on) => {
+  const { ui } = await drawn($, on, { progress: progressV2({ advisor: { ...ADVISOR, calls: 9, costUsd: 0, unmeasured: 1 } }) }, AT('2026-10-25T09:12:10Z'), { columns: 140 });
+  expect((await lines(ui))[0]).toBe('⠙ devcycle drive · driver Opus-5.5 (high) · ctx 23% · 1h02m · advisor opus 9× cost unknown · 230.1k tok');
+  await ui.unmount();
+});
+
+test('v2: a partly measured advisor cost reads as a floor', async ($, on) => {
+  const { ui } = await drawn($, on, { progress: progressV2({ advisor: { ...ADVISOR, costUsd: 4.27, unmeasured: 1 } }) }, AT('2026-10-25T09:12:10Z'), { columns: 140 });
+  expect((await lines(ui))[0]).toBe('⠙ devcycle drive · driver Opus-5.5 (high) · ctx 23% · 1h02m · advisor opus 22× ≥ $4.27 · 230.1k tok');
+  await ui.unmount();
+});
+
+test('v2: a header with no room for the advisor drops it whole and keeps the elapsed time', async ($, on) => {
+  const { ui } = await drawn($, on, { progress: progressV2({ advisor: ADVISOR }) }, AT('2026-10-25T09:12:10Z'), { columns: PLAIN_HEADER.length });
+  expect((await lines(ui))[0]).toBe(PLAIN_HEADER);
+  await ui.unmount();
+});
+
+test('v2: no advisor key, no advisor segment', async ($, on) => {
+  const { ui } = await drawn($, on, { progress: progressV2() }, AT('2026-10-25T09:12:10Z'), { columns: 140 });
+  expect((await lines(ui))[0]).toBe(PLAIN_HEADER);
+  await ui.unmount();
+});
+
 test('v2: ctx runs green to amber to red across its two halves and clamps past the red end', async ($, on) => {
   const hot = progressV2({
     driver: { model: 'claude-opus-5-5', effort: 'high', tokens: 800_000, window: 1_000_000, watcher: true },

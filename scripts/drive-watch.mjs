@@ -2,12 +2,13 @@
 // What a session watching an unattended driver reads: one status report, a stream of the log lines
 // worth relaying, or a wait for the run's end. What a run's state means is classifyDrive's alone
 // (scripts/drive-result.mjs); this file only reads the log beside it.
-import { closeSync, existsSync, fstatSync, openSync, readFileSync, readSync, statSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { constants } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { parseFlags, requireCount, requireValue } from "./cli-flags.mjs";
 import { advisorUseOfRun, CONSULTATION_LINE } from "./advisor-use.mjs";
-import { cappedTasks, classifyDrive, LOG_REL } from "./drive-result.mjs";
+import { appendedLines, fileSize, readFrom } from "./byte-tail.mjs";
+import { cappedTasks, classifyDrive, LOG_REL, readDriveResult } from "./drive-result.mjs";
 import { PROGRESS_REL, WAIT_KIND } from "./drive-progress.mjs";
 import { CACHE_LIFETIME_MS, cacheWindow, registerWatcher, sessionTranscript, unregisterWatcher } from "./drive-watcher.mjs";
 import { isMain } from "./is-main.mjs";
@@ -34,30 +35,6 @@ export const KEEPALIVE_MARGIN_MS = 180_000;
 const rootOf = (statePath) => dirname(dirname(resolve(statePath)));
 const logOf = (statePath) => join(rootOf(statePath), LOG_REL);
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
-
-function logSize(path) {
-  try {
-    return statSync(path).size;
-  } catch {
-    return 0;
-  }
-}
-
-// The log's bytes from `start` to its current end; a missing log reads as empty.
-function readFrom(path, start) {
-  let fd;
-  try {
-    fd = openSync(path, "r");
-  } catch {
-    return Buffer.alloc(0);
-  }
-  try {
-    const bytes = Buffer.alloc(Math.max(fstatSync(fd).size - start, 0));
-    return bytes.subarray(0, readSync(fd, bytes, 0, bytes.length, start));
-  } finally {
-    closeSync(fd);
-  }
-}
 
 function driverMessage(rawLine) {
   const prefix = rawLine.match(DRIVER_PREFIX);
@@ -125,7 +102,7 @@ export function createRelay(level = "all") {
 }
 
 function logTail(path) {
-  const start = Math.max(logSize(path) - TAIL_BYTES, 0);
+  const start = Math.max(fileSize(path) - TAIL_BYTES, 0);
   const lines = readFrom(path, start).toString("utf8").split("\n");
   // A read that starts mid-file starts mid-line, and the text after the last newline is "".
   if (start > 0) lines.shift();
@@ -135,32 +112,37 @@ function logTail(path) {
 
 const withTail = (run, statePath) => ({ ...run, logTail: logTail(logOf(statePath)), capped: cappedTasks(statePath) });
 
-// The advisor total of the run the state file names; absent when no session of it passed an advisor.
-function advisorOf(statePath) {
-  const root = rootOf(statePath);
-  const { passed, calls, costUsd, countUnknown } = advisorUseOfRun(runRows(root, field(readFileSync(statePath, "utf8"), "run")));
-  return passed ? { advisor: { calls, costUsd, countUnknown } } : {};
+// The running driver's total from the progress file, which counts the running session too; otherwise
+// the finished sessions of the run the state file names. Absent when no session of it passed an advisor.
+function advisorOf(statePath, running) {
+  const progress = running ? readProgress(statePath) : null;
+  // An earlier driver's file stays until the new one's first write. Only the running driver's file
+  // carries the start stamp that its result file holds.
+  let total = progress?.startedAt && progress.startedAt === readDriveResult(rootOf(statePath))?.startedAt ? progress.advisor : null;
+  if (!total) {
+    total = advisorUseOfRun(runRows(rootOf(statePath), field(readFileSync(statePath, "utf8"), "run")));
+    if (!total.passed) return {};
+  }
+  const { calls, costUsd, unmeasured, countUnknown } = total;
+  return { advisor: { calls, costUsd, unmeasured, countUnknown } };
 }
 
 export function statusReport({ statePath }) {
-  return { ...withTail(classifyDrive({ statePath }), statePath), ...advisorOf(statePath) };
+  const run = classifyDrive({ statePath });
+  return { ...withTail(run, statePath), ...advisorOf(statePath, run.running) };
 }
 
 export async function follow({ statePath, since = null, pollMs = 2000, level = "all", write = (s) => process.stdout.write(s) }) {
   const path = logOf(statePath);
   const relay = createRelay(level);
-  let offset = since ?? logSize(path);
+  let offset = since ?? fileSize(path);
   const drain = () => {
-    if (logSize(path) < offset) offset = 0;
-    const bytes = readFrom(path, offset);
-    let start = 0;
-    for (let nl = bytes.indexOf(0x0a); nl !== -1; nl = bytes.indexOf(0x0a, start)) {
-      const message = relay.push(bytes.toString("utf8", start, nl));
-      start = nl + 1;
-      if (message !== null) write(`${message} @${offset + start}\n`);
+    const next = appendedLines(path, offset);
+    for (const { text, end } of next.lines) {
+      const message = relay.push(text);
+      if (message !== null) write(`${message} @${end}\n`);
     }
-    // A partial last line stays unread until its newline arrives.
-    offset += start;
+    offset = next.offset;
   };
   for (;;) {
     // Judged before the read: the driver writes its last line before it releases the lock.
