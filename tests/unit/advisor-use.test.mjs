@@ -203,13 +203,15 @@ test("billed errored consultations show their spend on the end line and are no u
 
 test("advisorUseOfRun sums measured cost and counts unmeasured sessions, an old $0 row among them", () => {
   const drive = (fields) => ({ kind: "drive", sessionHash: "h", ...fields });
-  assert.deepEqual(advisorUseOfRun([{ kind: "run" }, drive({})]), { passed: false, calls: 0, costUsd: 0, unmeasured: 0, countUnknown: false, used: 0 });
+  assert.deepEqual(advisorUseOfRun([{ kind: "run" }, drive({})]), { passed: false, alias: null, calls: 0, costUsd: 0, unmeasured: 0, countUnknown: false, used: 0 });
   assert.deepEqual(advisorUseOfRun([drive({ advisorCalls: 2, advisorCostUsd: 0.25 }), drive({ advisorCalls: 0, advisorCostUsd: 0 }), { kind: "dispatch", advisorCalls: 9 }]),
-    { passed: true, calls: 2, costUsd: 0.25, unmeasured: 0, countUnknown: false, used: 2 });
+    { passed: true, alias: null, calls: 2, costUsd: 0.25, unmeasured: 0, countUnknown: false, used: 2 });
   assert.deepEqual(advisorUseOfRun([drive({ advisorCalls: 9, advisorCostUsd: 0 }), drive({ advisorCalls: 1, advisorCostUnmeasured: true }), drive({ advisorCalls: 2, advisorCostUsd: 0.5 })]),
-    { passed: true, calls: 12, costUsd: 0.5, unmeasured: 2, countUnknown: false, used: 12 }, "the pre-fix row and the flagged row are unmeasured");
+    { passed: true, alias: null, calls: 12, costUsd: 0.5, unmeasured: 2, countUnknown: false, used: 12 }, "the pre-fix row and the flagged row are unmeasured");
   assert.deepEqual(advisorUseOfRun([drive({ advisorCalls: 1, advisorCostUsd: 0.1 }), drive({ advisorCountUnknown: true, advisorCostUnmeasured: true })]),
-    { passed: true, calls: 1, costUsd: 0.1, unmeasured: 1, countUnknown: true, used: Infinity });
+    { passed: true, alias: null, calls: 1, costUsd: 0.1, unmeasured: 1, countUnknown: true, used: Infinity });
+  const named = [drive({ advisorAlias: "sonnet", advisorCalls: 1 }), drive({ advisorAlias: "opus", advisorCalls: 1 }), drive({ advisorCalls: 1 })];
+  assert.equal(advisorUseOfRun(named).alias, "opus", "the newest row that names one");
 });
 
 test("runAdvisorTotal adds the running session to the finished ones; advisorRowFields writes only what is known", () => {
@@ -219,10 +221,11 @@ test("runAdvisorTotal adds the running session to the finished ones; advisorRowF
   assert.deepEqual(runAdvisorTotal({ alias: "opus", run, session: { ...session, costUsd: null, costUnmeasured: true } }),
     { alias: "opus", calls: 12, costUsd: 4.27, unmeasured: 1, countUnknown: false });
   assert.deepEqual(runAdvisorTotal({ alias: "opus", run }), { alias: "opus", calls: 9, costUsd: 4.27, unmeasured: 0, countUnknown: false });
-  assert.deepEqual(advisorRowFields({ alias: "opus", calls: 2, costUsd: 0.25, costUnmeasured: false, countUnknown: false, unclosed: [] }), { advisorCalls: 2, advisorCostUsd: 0.25 });
-  assert.deepEqual(advisorRowFields({ alias: "opus", calls: 2, costUsd: null, costUnmeasured: true, countUnknown: false, unclosed: [] }), { advisorCalls: 2, advisorCostUnmeasured: true });
-  assert.deepEqual(advisorRowFields({ alias: "opus", calls: null, costUsd: null, costUnmeasured: true, countUnknown: true, unclosed: [] }), { advisorCostUnmeasured: true, advisorCountUnknown: true });
-  assert.deepEqual(advisorRowFields({ alias: "opus", calls: 0, costUsd: 0, costUnmeasured: false, countUnknown: false, unclosed: [] }), { advisorCalls: 0, advisorCostUsd: 0 });
+  assert.deepEqual(runAdvisorTotal({ alias: null, run }), { calls: 9, costUsd: 4.27, unmeasured: 0, countUnknown: false });
+  assert.deepEqual(advisorRowFields({ alias: "opus", calls: 2, costUsd: 0.25, costUnmeasured: false, countUnknown: false, unclosed: [] }), { advisorAlias: "opus", advisorCalls: 2, advisorCostUsd: 0.25 });
+  assert.deepEqual(advisorRowFields({ alias: "opus", calls: 2, costUsd: null, costUnmeasured: true, countUnknown: false, unclosed: [] }), { advisorAlias: "opus", advisorCalls: 2, advisorCostUnmeasured: true });
+  assert.deepEqual(advisorRowFields({ alias: "opus", calls: null, costUsd: null, costUnmeasured: true, countUnknown: true, unclosed: [] }), { advisorAlias: "opus", advisorCostUnmeasured: true, advisorCountUnknown: true });
+  assert.deepEqual(advisorRowFields({ alias: "opus", calls: 0, costUsd: 0, costUnmeasured: false, countUnknown: false, unclosed: [] }), { advisorAlias: "opus", advisorCalls: 0, advisorCostUsd: 0 });
 });
 
 test("the session-end part and the advisor-cap detail word measured, partial and unknown costs", () => {

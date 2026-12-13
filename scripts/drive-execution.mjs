@@ -327,12 +327,14 @@ function driveEffort(root, state, opts, model) {
   return effort;
 }
 
-// What the next session is passed, given what the run's earlier sessions have already used of the cap.
+// What the next session is passed, given what the run's earlier sessions have already used of the cap,
+// and the run's advisor total so far: null for a run that never passed one.
 function sessionAdvisor(driveRow, root, run) {
   const use = advisorUseOfRun(runRows(root, run));
   const { advisor, withheld, cap, capReached } = runAdvisor(driveRow, process.env, { used: use.used });
   const advisorNote = advisor ? `, advisor ${advisor}` : withheld ? `, advisor ${withheld.alias} not passed: ${withheld.why}` : "";
-  return { advisor, advisorNote, cap, capReached, use };
+  const total = advisor || use.passed ? runAdvisorTotal({ alias: advisor ?? use.alias, run: use }) : null;
+  return { advisor, advisorNote, cap, capReached, use, total };
 }
 
 function checkEnvironment(root, state, opts) {
@@ -366,8 +368,10 @@ function checkEnvironment(root, state, opts) {
   if (unavailable) throw new Exit(3, unavailable);
   if (sandboxed()) throw new Exit(3, SANDBOX_REFUSAL);
   const escalationNote = describeEscalation({ driveRow: state.driveRow ?? "", planHash: escalationPlanHash(planText) });
-  const { advisor, advisorNote } = sessionAdvisor(state.driveRow, root, state.run);
-  return { ceiling, model, effort, advisor, advisorNote, planText, plan: state.plan, run: state.run, leftAlone, escalationNote };
+  const { advisor, advisorNote, use, total } = sessionAdvisor(state.driveRow, root, state.run);
+  // A driver that ends before its first session still reports what earlier ones spent.
+  const advisorTotal = use.passed ? total : null;
+  return { ceiling, model, effort, advisor, advisorNote, advisorTotal, planText, plan: state.plan, run: state.run, leftAlone, escalationNote };
 }
 
 function release(ctx) {
@@ -1082,11 +1086,7 @@ async function walk(ctx, opts, log, trap, runState) {
     }
     rmSync(join(ctx.root, STOP_REL), { force: true });
     const sessionAdvice = sessionAdvisor(readState(ctx.statePath).driveRow, ctx.root, ctx.run);
-    Object.assign(ctx, { advisor: sessionAdvice.advisor, advisorNote: sessionAdvice.advisorNote });
-    if (sessionAdvice.advisor) {
-      ctx.advisorRun = sessionAdvice.use;
-      ctx.advisorTotal = runAdvisorTotal({ alias: sessionAdvice.advisor, run: ctx.advisorRun });
-    }
+    Object.assign(ctx, { advisor: sessionAdvice.advisor, advisorNote: sessionAdvice.advisorNote, advisorRun: sessionAdvice.use, advisorTotal: sessionAdvice.total });
     if (sessionAdvice.capReached) {
       const detail = advisorCapDetail({ cap: sessionAdvice.cap, use: sessionAdvice.use });
       recordDriverStop(ctx, ADVISOR_CAP_REASON);

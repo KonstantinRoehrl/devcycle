@@ -32,7 +32,7 @@ export type DriveProgressV1 = DriveRun & {
   waves: DriveWave<DriveTaskV1>[];
 };
 // The advisor's consultations over the whole run; `unmeasured` counts sessions whose cost is not fully measured.
-export type DriveAdvisorTotal = { alias: string; calls: number; costUsd: number; unmeasured: number; countUnknown: boolean };
+export type DriveAdvisorTotal = { alias?: string; calls: number; costUsd: number; unmeasured: number; countUnknown: boolean };
 export type DriveProgressV2 = DriveRun & {
   v: 2;
   advisor?: DriveAdvisorTotal;

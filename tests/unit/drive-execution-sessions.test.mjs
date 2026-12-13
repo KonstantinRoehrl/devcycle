@@ -3,7 +3,8 @@
 
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { rowField } from "../../scripts/drive-row-core.mjs";
@@ -12,7 +13,7 @@ import { advisorToken } from "../../scripts/model-policy.mjs";
 import { classifyDrive, readDriveResult } from "../../scripts/drive-result.mjs";
 import { writeInto } from "./helpers.mjs";
 import platform from "../../workflows/lib/platform.js";
-import { MODEL, line, DONE, makeCycle, harness, calls, rowsOf, records, startDriver, drive, effortRow, statePathOf, resultOf, driveLogOf, HEALTH_FIX, seedDispatch } from "./drive-execution-harness.mjs";
+import { DRIVER, MODEL, line, DONE, makeCycle, harness, calls, rowsOf, records, startDriver, drive, effortRow, statePathOf, resultOf, driveLogOf, HEALTH_FIX, seedDispatch } from "./drive-execution-harness.mjs";
 
 // scripts/drive-signal.mjs's reasons, pinned verbatim: the driver passes each one through untouched.
 const STOP_REASONS = ["needs-user", "knob-drift", "foreign-state", "resume-check", "branch", "depth-at-start",
@@ -98,6 +99,64 @@ test("a second session's total starts from the first session's drive row, not fr
   assert.deepEqual(p.advisor, { alias: "opus", calls: 2, costUsd: 2 * costUSD(ADVISOR_ITER, ADVISOR_ITER.model), unmeasured: 0, countUnknown: false });
 });
 
+const cappedToken = (alias, cap = null) => advisorToken({ alias, ceiling: rowField(effortRow("high"), "model"), cap });
+const progressTotal = (root) => JSON.parse(readFileSync(join(root, ".devcycle", "drive-progress.json"), "utf8")).advisor;
+// --mark-handled removes the progress file, as /devcycle:continue does before it restarts a stopped run.
+const driverFlag = (root, h, flag) => spawnSync(process.execPath, [DRIVER, "--state", statePathOf(root), flag], { cwd: root, env: h.env, encoding: "utf8" }).stdout;
+const ONE_CONSULTATION = { alias: "opus", calls: 1, costUsd: costUSD(ADVISOR_ITER, ADVISOR_ITER.model), unmeasured: 0, countUnknown: false };
+
+test("a later driver of the run that passes no advisor still carries the run's advisor total, the same one --status reports", async () => {
+  const root = makeCycle({ drive: `${effortRow("high")} ${cappedToken("opus", 1)}` });
+  const h = harness([{ ledger: [line(1, "report-received")], events: advisorCall("srv_1") }, { ledger: DONE, stage: "branch-review" }]);
+  writeTranscript(h, root, 1, advisorTranscript("srv_1"));
+  const restart = () => {
+    driverFlag(root, h, "--mark-handled");
+    // The total comes from the run's rows alone.
+    rmSync(join(root, ".devcycle", "drive.log"));
+    return startDriver(root, h).result();
+  };
+  assert.equal((await startDriver(root, h).result()).code, 4);
+  assert.equal(records(h)[0].advisorAlias, "opus");
+
+  assert.equal((await restart()).code, 4, "the reached cap stops the next driver before any session");
+  assert.deepEqual(progressTotal(root), ONE_CONSULTATION);
+
+  // A row written before drive rows named the alias: the figures stay, without the alias.
+  const { alias: _alias, ...figures } = ONE_CONSULTATION;
+  const [slug] = readdirSync(h.runsDir);
+  const record = join(h.runsDir, slug, readdirSync(join(h.runsDir, slug)).find((n) => n.endsWith(".jsonl")));
+  writeFileSync(record, readFileSync(record, "utf8").replace('"advisorAlias":"opus",', ""));
+  assert.equal(records(h)[0].advisorAlias, undefined);
+  assert.equal((await restart()).code, 4);
+  assert.deepEqual(progressTotal(root), figures);
+
+  writeFileSync(statePathOf(root), readFileSync(statePathOf(root), "utf8").replace(cappedToken("opus", 1), cappedToken("none")));
+  const r = await restart();
+  assert.equal(r.code, 0, r.out);
+  assert.equal(calls(h).at(-1).argv.includes("--advisor"), false);
+  assert.deepEqual(progressTotal(root), figures);
+  assert.deepEqual(JSON.parse(driverFlag(root, h, "--status")).advisor, figures);
+});
+
+test("a driver that ends before its first session still carries the run's advisor total", async () => {
+  const root = makeCycle({ drive: `${effortRow("high")} ${cappedToken("opus", 1)}` });
+  const flag = join(root, ".devcycle", "leave-execution");
+  const state = JSON.stringify(statePathOf(root));
+  // The plugin list is read after pre-flight and before the first session: the state leaves execution there.
+  const prelude = `if (process.argv[2] === "plugin") { const fs = require("node:fs"); if (fs.existsSync(${JSON.stringify(flag)})) ` +
+    `fs.writeFileSync(${state}, fs.readFileSync(${state}, "utf8").replace("- stage: execution", "- stage: branch-review")); }\n`;
+  const h = harness([{ ledger: [line(1, "report-received")], events: advisorCall("srv_1") }], {}, { prelude });
+  writeTranscript(h, root, 1, advisorTranscript("srv_1"));
+  assert.equal((await startDriver(root, h).result()).code, 4);
+
+  driverFlag(root, h, "--mark-handled");
+  writeFileSync(flag, "");
+  const r = await startDriver(root, h).result();
+  assert.equal(r.code, 0, r.out);
+  assert.equal(calls(h).length, 1, "no session started");
+  assert.deepEqual(progressTotal(root), ONE_CONSULTATION);
+});
+
 test("a session started with --advisor that never consulted says so; one without --advisor prints and records nothing of it", async () => {
   const quiet = makeCycle({ drive: advisorRow() });
   const q = await drive(quiet, [{ ledger: DONE, stage: "branch-review" }], { beforeStart: (h) => writeTranscript(h, quiet, 1, "") });
@@ -105,10 +164,14 @@ test("a session started with --advisor that never consulted says so; one without
   assert.match(readFileSync(join(quiet, ".devcycle", "drive.log"), "utf8"), /session 1 ended — [^\n]*; advisor opus: not consulted\n/);
   assert.deepEqual([q.records[0].advisorCalls, q.records[0].advisorCostUsd], [0, 0]);
   const none = makeCycle({ drive: effortRow("high") });
+  // An earlier run's log in the same checkout names an advisor; this run never passed one.
+  const earlier = "[drive 2026-10-01T00:00:00Z] session 1 starts — wave 1, model m (ceiling m), effort high, advisor opus, plugins all, mcp all\n";
+  writeInto(none, ".devcycle/drive.log", earlier);
   const n = await drive(none, [{ ledger: DONE, stage: "branch-review", events: advisorCall("srv_1") }]);
   assert.equal(n.code, 0, n.out);
-  assert.doesNotMatch(readFileSync(join(none, ".devcycle", "drive.log"), "utf8"), /advisor/);
+  assert.doesNotMatch(readFileSync(join(none, ".devcycle", "drive.log"), "utf8").slice(earlier.length), /advisor/);
   assert.deepEqual(Object.keys(n.records[0]).filter((k) => k.startsWith("advisor")), []);
+  assert.equal(JSON.parse(readFileSync(join(none, ".devcycle", "drive-progress.json"), "utf8")).advisor, undefined);
 });
 
 test("an advisor seen only in the result's modelUsage is logged as used with its count unknown", async () => {

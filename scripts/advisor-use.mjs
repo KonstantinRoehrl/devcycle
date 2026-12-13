@@ -180,14 +180,15 @@ export function advisorUseOfRun(rows) {
   const countUnknown = advised.some((row) => row.advisorCountUnknown === true);
   const calls = sum("advisorCalls");
   return {
-    passed: advised.length > 0, calls, costUsd: sum("advisorCostUsd"), unmeasured: advised.filter(isUnmeasured).length,
+    passed: advised.length > 0, alias: advised.findLast((row) => row.advisorAlias)?.advisorAlias ?? null,
+    calls, costUsd: sum("advisorCostUsd"), unmeasured: advised.filter(isUnmeasured).length,
     countUnknown, used: countUnknown ? Infinity : calls,
   };
 }
 
 export function runAdvisorTotal({ alias, run, session = null }) {
   return {
-    alias,
+    ...(alias ? { alias } : {}),
     calls: run.calls + (session?.calls ?? 0),
     costUsd: run.costUsd + (session?.costUsd ?? 0),
     unmeasured: run.unmeasured + (session?.costUnmeasured ? 1 : 0),
@@ -195,8 +196,8 @@ export function runAdvisorTotal({ alias, run, session = null }) {
   };
 }
 
-export function advisorRowFields({ calls, costUsd, costUnmeasured, countUnknown }) {
-  const fields = {};
+export function advisorRowFields({ alias, calls, costUsd, costUnmeasured, countUnknown }) {
+  const fields = { advisorAlias: alias };
   if (calls !== null) fields.advisorCalls = calls;
   if (costUsd !== null) fields.advisorCostUsd = costUsd;
   if (costUnmeasured) fields.advisorCostUnmeasured = true;

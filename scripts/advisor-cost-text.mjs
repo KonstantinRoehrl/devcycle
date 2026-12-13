@@ -11,5 +11,5 @@ export function advisorCostText({ costUsd, unmeasured }, form = "run") {
 }
 
 export function advisorBandSegment({ alias, calls, costUsd, unmeasured, countUnknown }) {
-  return `advisor ${alias} ${countUnknown ? "≥" : ""}${calls}× ${advisorCostText({ costUsd, unmeasured }, "band")}`;
+  return `advisor ${alias ? `${alias} ` : ""}${countUnknown ? "≥" : ""}${calls}× ${advisorCostText({ costUsd, unmeasured }, "band")}`;
 }

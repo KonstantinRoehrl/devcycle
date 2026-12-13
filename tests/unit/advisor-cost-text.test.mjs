@@ -32,6 +32,10 @@ test("the band segment names the alias, the count and the short cost", () => {
   assert.equal(advisorBandSegment({ alias: "opus", calls: 3, costUsd: null, unmeasured: 1, countUnknown: true }), "advisor opus ≥3× cost unknown");
 });
 
+test("a total whose alias no drive row named keeps its figures, without the alias word", () => {
+  assert.equal(advisorBandSegment({ calls: 2, costUsd: 0.5, unmeasured: 0, countUnknown: false }), "advisor 2× $0.50");
+});
+
 test("the module imports nothing, so the hooks module may import it", async () => {
   const { readFileSync } = await import("node:fs");
   const text = readFileSync(new URL("../../scripts/advisor-cost-text.mjs", import.meta.url), "utf8");
