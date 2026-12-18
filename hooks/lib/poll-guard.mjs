@@ -184,3 +184,12 @@ function scanScript(text, depth) {
 export const POLL_DENY_TAIL =
   `poll in an until/while loop that sleeps — run a capture in the foreground with the Bash tool's timeout: ${BASH_TIMEOUT_CEILING_MS}, ` +
   "or in the background and then wait on it with capture-evidence.mjs --await; never poll an evidence file";
+
+// capture-evidence.mjs --await waits only on an implementer's evidence capture, and a reviewer has neither that capture nor Monitor (#542).
+export const REVIEWER_POLL_DENY_TAIL =
+  `poll in an until/while loop that sleeps — run the command in the foreground with the Bash tool's timeout: ${BASH_TIMEOUT_CEILING_MS}; ` +
+  "a command that can outlive that is not re-run: report the check as unverified and name the command";
+
+export function pollDenyTail(agentType) {
+  return agentType === "implementer" || agentType === "devcycle:implementer" ? POLL_DENY_TAIL : REVIEWER_POLL_DENY_TAIL;
+}

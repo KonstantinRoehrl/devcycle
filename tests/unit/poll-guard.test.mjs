@@ -3,7 +3,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { isPollLoop } from "../../hooks/lib/poll-guard.mjs";
+import { isPollLoop, pollDenyTail, POLL_DENY_TAIL, REVIEWER_POLL_DENY_TAIL } from "../../hooks/lib/poll-guard.mjs";
 import { fileURLToPath } from "node:url";
 
 const HOOK = fileURLToPath(new URL("../../hooks/block-destructive-git.mjs", import.meta.url));
@@ -125,4 +125,19 @@ test("a 200 KB command full of loop keywords gets the hook's answer within secon
   const command = "while a; do b; ".repeat(14_000);
   assert.ok(command.length >= 200_000);
   assert.equal(hook("devcycle:implementer", command, { timeout: 5_000 }), null);
+});
+
+test("a reviewer's poll-loop denial names the foreground form, never capture-evidence", () => {
+  for (const origin of ["devcycle:task-reviewer", "devcycle:red-team-reviewer", "devcycle:spec-reviewer", "task-reviewer"]) {
+    const reason = hook(origin, POLL).permissionDecisionReason;
+    assert.doesNotMatch(reason, /capture-evidence/, origin);
+    assert.match(reason, /foreground with the Bash tool's timeout: 600000; a command that can outlive that is not re-run: report the check as unverified/, origin);
+  }
+});
+
+test("pollDenyTail picks the implementer's tail only for the implementer", () => {
+  assert.equal(pollDenyTail("implementer"), POLL_DENY_TAIL);
+  assert.equal(pollDenyTail("devcycle:implementer"), POLL_DENY_TAIL);
+  for (const origin of ["devcycle:task-reviewer", "red-team-reviewer", "devcycle:spec-reviewer"])
+    assert.equal(pollDenyTail(origin), REVIEWER_POLL_DENY_TAIL, origin);
 });

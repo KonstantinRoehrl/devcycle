@@ -69,7 +69,7 @@ import { readFileSync, realpathSync } from "node:fs";
 import { dirname, isAbsolute, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { findStateFile } from "./lib/find-state-file.mjs";
-import { POLL_DENY_TAIL, isPollLoop } from "./lib/poll-guard.mjs";
+import { pollDenyTail, isPollLoop } from "./lib/poll-guard.mjs";
 import { DRIVE_LOCK_REL, readLiveDriveLock } from "../scripts/drive-lock.mjs";
 
 let input = {};
@@ -155,7 +155,7 @@ const denyReason = (guardedTail, mainThreadTail) =>
 // An error inside that guard reads as "not a poll loop", so it can never crash the hook.
 let pollLoop = false;
 try { pollLoop = guarded && isPollLoop(command); } catch { /* not a poll loop */ }
-if (pollLoop) deny(denyReason(POLL_DENY_TAIL, ""));
+if (pollLoop) deny(denyReason(pollDenyTail(agentType), ""));
 
 // Clearly read-only git subcommands (unconditional).
 const READ_ONLY = new Set([
