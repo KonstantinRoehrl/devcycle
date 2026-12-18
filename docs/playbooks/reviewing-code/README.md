@@ -25,7 +25,9 @@ dispatches every charter through `workflows/review-panel.js` as one JSON argumen
 under `.devcycle/review/` where each result lands as it resolves, so a rerun runs only what is
 missing); `single` instead gives each charter its own fresh read-only
 reviewer, then one refutation reader checks every finding, and on branch review keeps each lens's result
-in the same round directory — a complete review in its own right, not a degraded panel. A non-zero or
+in the same round directory — a complete review in its own right, not a degraded panel. For a small
+one-package diff with no risk signal (`select`'s `lensPlan: combined`), `single` dispatches one
+combined-lens reviewer, and the refutation reader only when it returned findings. A non-zero or
 missing `review-panel.js` degrades to `single`, disclosed verbatim in the engine line rather
 than silently substituted. Every finding is then adversarially refuted by a second reader,
 deduplicated across lenses, and ranked before anything is reported.

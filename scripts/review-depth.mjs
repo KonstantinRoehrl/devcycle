@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Decides the branch-review engine from the reviewDepth knob and writes the decision record the panel's launcher guard checks; under auto it scans the change for risk signals, never its size. Its `scan` subcommand runs that scan alone, adds the change's package roots, and writes no record.
-// playbooks/reviewing-code.md § 3 owns when it runs; this file owns the depth-line forms, the decision record, the risk scan, the package rule and .claude/devcycle-risk.json's format.
+// playbooks/reviewing-code.md § 3 owns when it runs; this file owns the depth-line forms, the decision record, the risk scan, the package rule, the lens-plan rule (`select`'s `lensPlan`) and .claude/devcycle-risk.json's format.
 // scripts/risk-signals.mjs holds the built-in signal data.
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, readdirSync } from "node:fs";
@@ -204,6 +204,17 @@ export function scanRisk({ scope, base, branch, paths, cwd = process.cwd() }) {
   return { ...matchSignals(files, { signals: [...BUILTIN_SIGNALS, ...repo.signals], quiet: repo.quiet }), files };
 }
 
+// A design value (assumption) until tuned against recorded single-review costs.
+export const SMALL_DIFF_LINES = 400;
+
+// The lens-plan rule: one combined-charter reviewer replaces the per-lens reviewers only for a small, one-package
+// diff that a completed scan found no risk signal in.
+export function lensPlanFor({ verdict, scanned, matched, files, root, force }) {
+  if (force === "full" || verdict !== "single" || !scanned || matched.length) return "full";
+  const changed = files.reduce((sum, f) => sum + f.added.length + f.removed.length, 0);
+  return changed <= SMALL_DIFF_LINES && packageRoots(files.map((f) => f.path), root).length === 1 ? "combined" : "full";
+}
+
 const KNOBS = ["auto", "single", "panel"];
 const SCOPES = ["branch", "files", "repo"];
 const CALLERS = ["cycle", "standalone"];
@@ -280,7 +291,8 @@ function select(flags, cwd) {
   if (knob === "auto" && scope !== "repo" && !(Number.isInteger(lenses) && lenses > 0)) usage("auto needs --lenses <n> for the cost estimate");
   if (scope === "branch")
     for (const name of [base, branch]) if (!isValidRefName(name, cwd)) usage(`"${name}" is not a valid ref name`);
-  let signals = { matched: [], quieted: [] }, scanError = null;
+  const force = "--lensPlan" in flags ? oneOf(flags, "--lensPlan", ["full"]) : null;
+  let signals = { matched: [], quieted: [], files: [] }, scanError = null;
   if (knob !== "panel" && scope !== "repo") {
     try {
       signals = scanRisk({ scope, base, branch, paths, cwd });
@@ -303,7 +315,9 @@ function select(flags, cwd) {
     signals: [...signals.matched.map((h) => ({ ...h, quieted: false, reason: null })), ...signals.quieted.map((h) => ({ ...h, quieted: true }))],
     depthLine: decision.depthLine, at: new Date().toISOString(),
   });
-  return { ...decision, signals: signals.matched, quieted: signals.quieted, estimate: est,
+  const lensPlan = lensPlanFor({ verdict: decision.verdict, scanned: knob !== "panel" && scope !== "repo" && !scanError,
+    matched: signals.matched, files: signals.files, root: toplevel(cwd), force });
+  return { ...decision, lensPlan, signals: signals.matched, quieted: signals.quieted, estimate: est,
     maxChunks: MAX_CHUNKS[profile], recordPath: DECISION_FILES[caller] };
 }
 
@@ -332,7 +346,7 @@ function consent(flags, cwd) {
 
 const FLAGS = {
   "--reviewDepth": "value", "--scope": "value", "--profile": "value", "--caller": "value", "--run": "value",
-  "--base": "value", "--branch": "value", "--paths": "repeat", "--lenses": "value", "--answer": "value", "--worktree": "none",
+  "--base": "value", "--branch": "value", "--paths": "repeat", "--lenses": "value", "--answer": "value", "--worktree": "none", "--lensPlan": "value",
 };
 
 function main(argv) {

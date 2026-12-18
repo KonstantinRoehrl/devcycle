@@ -5,6 +5,29 @@ reversal have somewhere to point. Newest first. Each entry: the decision, why, a
 supersedes. Historical documents (the dry-run report, platform notes, the founding spec)
 are evidence of their moment — they get a forward pointer here, never a rewrite.
 
+## 2026-12-18 — single review scales its lenses to the diff (#625)
+
+**Decision:** `scripts/review-depth.mjs` owns a lens-plan rule: `select` returns `lensPlan: combined` when the verdict is `single`, the risk scan ran and matched nothing (a quieted signal does not count), and the diff is one package within `SMALL_DIFF_LINES` added and removed lines; every other case, and `--lensPlan full`, returns `full`. Under `combined` the `single` engine dispatches one reviewer carrying every lens's charter, and the refutation reader only when it returned findings. `SMALL_DIFF_LINES` is 400, a design value to tune against recorded single-review costs, not a measured one. The `review-depth` event row gains the optional `lensPlan` property.
+
+**Why:** a small, one-package change with no risk signal does not need one reviewer per lens; the full review stays one flag away and is the answer wherever the scan or the size says the change is not small. The combined-lens paragraph grew the branch-review all-hops closure by 329 bytes, and the `lensPlan` property named in the ledger's event row grew the planning closure by 66, deliberate rises recorded here rather than trimmed.
+
+**Supersedes:** nothing reversed. A diff past the cap, across packages or with a signal keeps one reviewer per lens plus the refutation reader.
+
+**Budgets:** the lens-plan paragraph grows `playbooks/reviewing-code.md` and every closure that loads it; the sentence `references/config.md` no longer restates shrinks the closures that load it. Task 7's bytes may shift these figures at commit time.
+
+```text
+budget: context-budget.json commands/continue.md 93945
+budget: context-budget.json commands/learn.md 17571
+budget: context-budget.json commands/maintain.md 18808
+budget: context-budget.json commands/onboard.md 17859
+budget: context-budget.json commands/reconcile.md 25296
+budget: context-budget.json commands/verify.md 25024
+budget: context-budget.json playbooks/reviewing-code.md 108533
+budget: context-budget.json playbooks/taking-the-fast-path.md 58551
+budget: surface-budget.json allHopsBytes:playbooks/reviewing-the-branch.md 164852
+budget: surface-budget.json allHopsBytes:playbooks/planning-waves.md 151965
+```
+
 ## 2026-12-18 — A ready ticket is its own spec (#629)
 
 **Decision:** a ticket whose readiness check passes and whose size is not routine skips the drafted spec: brainstorm copies it verbatim as the spec under a `Spec source: ticket` first line, checks the repo paths and symbols it names, and asks only the decisions it leaves open. The pass is owned by `references/brainstorm-ticket.md`; the `spec-review` event gains an optional `specSource` and the `spec:` annotation gains `ticket`.

@@ -5,7 +5,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { commitAll, gitInit, makeRepo, sh, writeInto } from "./helpers.mjs";
-import { DECISION_FILES, MAX_CHUNKS, PANEL_USD_PER_LENS_JOB, decide, estimate, isExcluded, packageRoots, rangeChanges } from "../../scripts/review-depth.mjs";
+import { DECISION_FILES, MAX_CHUNKS, PANEL_USD_PER_LENS_JOB, SMALL_DIFF_LINES, decide, estimate, isExcluded, packageRoots, rangeChanges } from "../../scripts/review-depth.mjs";
 
 const SCRIPT = join(process.cwd(), "scripts/review-depth.mjs");
 const run = (args, cwd) => spawnSync("node", [SCRIPT, ...args], { cwd, encoding: "utf8" });
@@ -289,4 +289,49 @@ test("packageRoots: the nearest manifest directory wins, the repo root counts as
   writeInto(dir, "README.md", "");
   assert.deepEqual(packageRoots(["web/app/deep/x.ts", "svc/Program.cs", "README.md", "web/package.json"], dir), [".", "svc", "web"]);
   assert.deepEqual(packageRoots(["gone/dir/file.py"], dir), ["."]);
+});
+
+function commitsRepo(commits) {
+  const dir = makeRepo();
+  writeInto(dir, "old.txt", lines(5));
+  commitAll(dir, "base");
+  sh("git", ["checkout", "-qb", "topic"], { cwd: dir });
+  commits.forEach((files, i) => { for (const [p, text] of Object.entries(files)) writeInto(dir, p, text); commitAll(dir, `c${i}`); });
+  sh("git", ["checkout", "-q", "main"], { cwd: dir });
+  return dir;
+}
+const FOUR_SMALL = [{ "src/a.js": lines(50) }, { "src/b.js": lines(50) }, { "src/a.js": lines(60) }, { "src/c.js": lines(40) }];
+
+test("select single: a 4-commit one-package diff within SMALL_DIFF_LINES and no signal gets lensPlan combined", () => {
+  const out = json(select(commitsRepo(FOUR_SMALL), "--reviewDepth", "single"));
+  assert.deepEqual([out.verdict, out.lensPlan], ["single", "combined"]);
+  assert.equal(json(select(commitsRepo(FOUR_SMALL), "--reviewDepth", "auto")).lensPlan, "combined");
+});
+
+test("select: past SMALL_DIFF_LINES, across two packages, or with a signal the lens plan is full", () => {
+  assert.equal(SMALL_DIFF_LINES, 400);
+  const big = commitsRepo([{ "src/a.js": lines(SMALL_DIFF_LINES + 1) }]);
+  assert.equal(json(select(big, "--reviewDepth", "single")).lensPlan, "full");
+  const exact = commitsRepo([{ "src/a.js": lines(SMALL_DIFF_LINES) }]);
+  assert.equal(json(select(exact, "--reviewDepth", "single")).lensPlan, "combined");
+  // packageRoots reads manifests from the working tree, so the branch under review is checked out.
+  const twoPackages = onTopic(commitsRepo([{ "web/package.json": "{}\n", "web/x.js": lines(5), "root.js": lines(5) }]));
+  assert.equal(json(select(twoPackages, "--reviewDepth", "single")).lensPlan, "full");
+  const signal = commitsRepo([{ "hooks/guard.mjs": "export {};\n" }]);
+  assert.equal(json(select(signal, "--reviewDepth", "single")).lensPlan, "full");
+});
+
+test("select: a quieted signal does not block combined; panel and --lensPlan full force full", () => {
+  const dir = commitsRepo([{ "hooks/guard.mjs": "export {};\n" }]);
+  // The risk file is read from the working tree, which is main here.
+  writeInto(dir, ".claude/devcycle-risk.json", JSON.stringify({ quiet: [{ signal: "hooks-guards", reason: "core" }] }));
+  assert.equal(json(select(dir, "--reviewDepth", "single")).lensPlan, "combined");
+  assert.equal(json(select(dir, "--reviewDepth", "single", "--lensPlan", "full")).lensPlan, "full");
+  assert.equal(json(select(dir, "--reviewDepth", "panel")).lensPlan, "full");
+});
+
+test("select: --lensPlan accepts only full", () => {
+  const r = select(commitsRepo(FOUR_SMALL), "--reviewDepth", "single", "--lensPlan", "combined");
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /^review-depth: --lensPlan must be one of full/);
 });

@@ -3089,3 +3089,14 @@ test("ticket as the spec: one owner, cited from brainstorm, recorded as its own 
   assert.ok(step.includes("${CLAUDE_PLUGIN_ROOT}/references/brainstorm-ticket.md"), "step 4 must cite the ticket-as-spec owner");
   assert.match(read("references/README.md"), /^\| `brainstorm-ticket\.md` \|/m);
 });
+
+test("single scales to the diff: the combined lens plan is documented where single is, and recorded", () => {
+  const code = read("playbooks/reviewing-code.md");
+  const s3 = code.slice(code.indexOf("## 3. Engine selection"), code.indexOf("## 4. "));
+  assert.match(s3, /Under `lensPlan: combined`/);
+  assert.match(s3, /refutation reader runs only when it returned findings/);
+  assert.ok(s3.includes("[--lensPlan full]"));
+  assert.ok(read("playbooks/reviewing-the-branch.md").includes("--consent <none|panel|single> --lensPlan <combined|full>"));
+  assert.match(read("references/ledger.md"), /`lensPlan: combined\|full`/);
+  assert.ok(read("playbooks/taking-the-fast-path.md").includes("--lensPlan full"));
+});

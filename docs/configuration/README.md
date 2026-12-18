@@ -139,7 +139,7 @@ ran that the knob did not allow. [`playbooks/reviewing-code.md`](../../playbooks
 § 3 owns the rule, and the review report's `Depth:` line says which engine was picked and why.
 `single` gives each of the review's two to five criteria lenses its own fresh read-only
 reviewer, then one more reader re-verifies every finding against the code: one reviewer per lens
-plus one, and a complete review in its own right, not a degraded panel. No review is planned around
+plus one, and a complete review in its own right, not a degraded panel. For a small one-package diff with no risk signal, `single` runs one combined-lens reviewer instead, and the refutation reader only when it found something. No review is planned around
 Claude Code's built-in `code-review` skill (entry A-8 of the
 [assumption register](../platform-assumptions/README.md) says why); if you have run it on the branch yourself, its findings are folded in and the engine line says `single + user-run
 code-review`. `panel` runs `review-panel.js` instead: two to five read-only reviewers,

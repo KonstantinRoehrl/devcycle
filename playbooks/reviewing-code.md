@@ -120,7 +120,7 @@ once, before any engine, passing `--caller cycle --run <state.run>` when a state
 hand and `--caller standalone` otherwise:
 
 ```bash
-node "${CLAUDE_PLUGIN_ROOT}/scripts/review-depth.mjs" select --reviewDepth <knob> --scope <branch|files|repo> --profile <profile> --caller <cycle|standalone> [--run <id>] --lenses <lens count> [--base "$base" --branch "$branch" | --paths <path>…]
+node "${CLAUDE_PLUGIN_ROOT}/scripts/review-depth.mjs" select --reviewDepth <knob> --scope <branch|files|repo> --profile <profile> --caller <cycle|standalone> [--run <id>] --lenses <lens count> [--base "$base" --branch "$branch" | --paths <path>…] [--lensPlan full]
 ```
 
 It prints one JSON object and writes the decision record at its `recordPath`. `single` and `panel`
@@ -169,6 +169,7 @@ file list.
 **`single`** dispatches one fresh-context `devcycle:red-team-reviewer` per lens, in parallel, then one
 refutation reader: one reviewer dispatch per lens plus one, and a complete review in its own right,
 not a degraded panel.
+Under `lensPlan: combined` — `select` returns it for a small one-package diff with no risk signal, a rule `scripts/review-depth.mjs` owns — the lens reviewers are one: a single reviewer whose charter is every lens's charter as one lens, keyed `combined`, and step 3's refutation reader runs only when it returned findings. Under `full`, each lens is its own reviewer.
 
 1. **Lens reviewers.** Each gets § 4's payload narrowed to its own lens charter, plus the matched
    lessons and, when the caller supplied them, § 2's orientation digest and hotspot list. The prompt

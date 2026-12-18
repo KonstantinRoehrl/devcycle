@@ -67,7 +67,7 @@ Read only when `.devcycle/state.md` carries `- size: routine`; every step above 
 
 - **Commits** go one per logical slice, each as step 4 says.
 - **Risk scan**, before the first commit and again before step 5: `node "${CLAUDE_PLUGIN_ROOT}/scripts/review-depth.mjs" scan --base <the base the branch was cut from> --worktree`. A non-empty `signals`, or more than one entry in `packages`, stops the work for one AskUserQuestion: **escalate to the full cycle** (rewrite `.devcycle/state.md` to `stage: brainstorm`; the branch and its diff are brainstorm's context) or **stay routine with the full lens review**. The scan knows only the built-in signals and `.claude/devcycle-risk.json`: an area with no signal (tenant isolation, locked records, synced or offline data) is held by triage's refusal and by the repo declaring its paths and patterns in that file.
-- **Review** is step 5's one task reviewer; under **stay routine with the full lens review** run `${CLAUDE_PLUGIN_ROOT}/playbooks/reviewing-code.md` § 3 inline from this stage with `--reviewDepth single --scope branch --caller cycle` instead: no stage change, no handoff row, no new resume state. Step 5's status file records its outcome.
+- **Review** is step 5's one task reviewer; under **stay routine with the full lens review** run `${CLAUDE_PLUGIN_ROOT}/playbooks/reviewing-code.md` § 3 inline from this stage with `--reviewDepth single --scope branch --caller cycle --lensPlan full` instead: no stage change, no handoff row, no new resume state. Step 5's status file records its outcome.
 - **Stage counters**: the closing sentence of § Delegation does not apply; this tier's escalation triggers are the risk scan, a second package, and step 3's valve. The counters still delegate exploration.
 
 ## State file

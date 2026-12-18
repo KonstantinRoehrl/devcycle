@@ -127,8 +127,7 @@ of knob values; `references/resume.md` owns its forms.
 Which column applies, and when a knob overrides it, is the resolution order above —
 this table supplies the values, not the rule for choosing them.
 
-Per lens, `single` runs one reviewer, plus one refutation reader in all; `panel` one job per diff
-chunk, plus per-finding refutation (`playbooks/reviewing-code.md` § 3).
+How many reviewers each engine dispatches is `playbooks/reviewing-code.md` § 3's.
 
 The learn depth column controls how deep a run mines, staged densest signal
 first: **journal → memory → archives/findings/ledgers → user-correction turns → raw transcript text**.
