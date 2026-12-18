@@ -12,9 +12,13 @@
 // classify as read-only — a destructive subcommand,
 // git behind a RECOGNIZED shell/exec wrapper (sh -c, xargs, eval, ssh, or a process/privilege/
 // scheduling launcher in the bounded WRAPPERS set: setsid/sudo/exec/taskset/…), run by find's -exec
-// or by an interpreter's -e/-c code, a `{ … }` group or `( … )` subshell, a substitution that may run
-// or feed a git, or a write-capable option (git diff --output=<file>) — is denied, and so is any git
-// in text the guard cannot parse. The WRAPPERS
+// or by an interpreter's -e/-c code, a `{ … }` group or `( … )` subshell, a substitution it cannot
+// classify as read-only, or a write-capable option (git diff --output=<file>) — is denied, and so is
+// any git in text the guard cannot parse. A substitution body is classified for a guarded dispatch
+// (#276): `$(…)`, backticks, `<(…)`, `>(…)` and `=(…)` holding only read-only gits (and inert commands
+// after one in a pipeline) pass when their own text passes and their output is not run as code or
+// made a git's command, subcommand or options (`$(git merge-base …)` as a read-only git's argument
+// passes). The WRAPPERS
 // set is a bounded launcher denylist: a git behind an UNLISTED head-position launcher is allowed, the
 // accepted bound per the 2026-09-02 design spec's § Parser robustness. Shell reserved
 // words and process substitution are NOT a bound: a head that is a reserved word (`if`, `!`,
@@ -45,8 +49,8 @@
 // dispatch running a plain destructive git, not a complete parser hardened against an adversary
 // crafting evasions — the origins guarded here are Claude dispatches following a read-only contract,
 // not a hostile shell. So the guard denies plain, quoted, wrapped, reserved-word and process-
-// substitution spellings — the process-substitution family it denies is `<(`, `>(` and zsh's `=(` —
-// and leaves these classes as ALLOW, each needing the shell itself to resolve: a shell EXPANSION
+// substitution spellings of a git it cannot classify as read-only — the process-substitution family
+// is `<(`, `>(` and zsh's `=(` — and leaves these classes as ALLOW, each needing the shell itself to resolve: a shell EXPANSION
 // that assembles the word `git` (`G=git; $G reset --hard`, `${x}git …`, `git${IFS}reset …`, zsh's
 // `=git` EQUALS form), an ANSI-C `$'…'` body that spells it (`$'\x67it' …`), a shell FUNCTION or
 // `case` label that hides it (`f(){ git reset; }; f`, `case x in *) git reset;; esac`), a
@@ -54,9 +58,11 @@
 // quote INSIDE a substitution (`` `gi\t reset` ``, `$(g\it reset)`) — the substitution detector is a
 // raw-text `\bgit\b` tripwire, so it sees the plain spelling but not the broken-up one — and a script
 // or git configuration that a heredoc writes and git itself then runs (an alias, `core.pager`), a
-// script that `echo`/`printf` writes and a shell then runs (`echo 'git reset --hard' > s; sh s`), or
-// devcycle's own task-dispatch.mjs rewritten before the call that feeds it a brief, which the Write
-// tool or a second Bash call could write just as well. Closing any
+// script that `echo`/`printf` writes and a shell then runs (`echo 'git reset --hard' > s; sh s`),
+// a read-only git's output being a writing option (trusted not to be, in the cooperative-dispatch
+// model), repo content piped into a shell (`git show HEAD:x.sh | sh`, `| tee >(sh)`, already
+// allowed), or devcycle's own task-dispatch.mjs rewritten before the call that feeds it a brief,
+// which the Write tool or a second Bash call could write just as well. Closing any
 // of these needs a shell-grade tokenizer, whose maintenance cost outweighs the evasion it stops for
 // this threat model; if the origins ever stop being cooperative, that trade is what to revisit.
 import { readFileSync, realpathSync } from "node:fs";
@@ -978,6 +984,51 @@ function harmlessSubstitution(text, scan, sub) {
   return !scan.complex && sub.top && !/\bgit\b/.test(sub.inner) && feedsNoGit(text, scan.segments[sub.segment]);
 }
 
+// A dispatch's substitution that names git is classified instead of denied on sight (#276) when it
+// only reads: its body is read-only gits, each pipeline led by one and continued by inert commands
+// (`$(git diff --name-only | head -1)`), and its own text, nesting included, passes the guard.
+function readOnlyBody(inner) {
+  const scan = scanShell(inner);
+  if (!scan || scan.complex || scan.heredocs.length) return false;
+  let fedByGit = false;
+  return scan.segments.every((segment, j) => {
+    const { tokens: words, assigns } = scannedTokens(inner, segment);
+    const tokens = withoutRedirections(words);
+    if (assigns) return false;
+    if (!tokens.length) return true;
+    const continuesPipeline = j > 0 && PIPES.has(scan.segments[j - 1].sep);
+    if (!continuesPipeline) fedByGit = false;
+    if (normalizeHead(tokens[0]) !== "git") return continuesPipeline && fedByGit && isInert(tokens);
+    fedByGit = READ_ONLY.has(normalizeHead(tokens[gitSubcommand(tokens).i] ?? "")) && gitIsInert(tokens);
+    return fedByGit;
+  });
+}
+// Stands for the substitution in its segment, so the words around it can be read.
+const SUBSTITUTED = "\u0001";
+// Whether the substitution's output is run as code or becomes a git's command, subcommand or options
+// before the subcommand: the segment holding it, read with the substitution as one opaque word, must
+// not be headed by it, by eval/source/./a launcher or an interpreter's code option, and a git
+// holding it must have a read-only subcommand in front of it. A process substitution a redirect
+// feeds (`> >(…)`, `< <(…)`) is not read as one.
+function outputStaysData(text, scan, sub) {
+  const segment = scan.segments[sub.segment];
+  const line = text.slice(segment.start, sub.start) + SUBSTITUTED + text.slice(sub.end, segment.end);
+  if (/^[<>]\(/.test(text.slice(sub.start)) && /[<>]\s*$/.test(text.slice(segment.start, sub.start))) return false;
+  const raw = withoutRedirections(line.split(SHELL_BLANKS).filter(Boolean));
+  const stripped = stripLeading(raw);
+  const tokens = unwrapRtk(stripped);
+  if (!tokens.length) return true;
+  if (raw.slice(0, raw.length - stripped.length).some((word) => word.includes(SUBSTITUTED))) return false;
+  const head = normalizeHead(tokens[0]);
+  if (tokens[0].includes(SUBSTITUTED) || head === "eval" || head === "source" || head === "." || WRAPPERS.has(head) || launchesCommand(tokens)) return false;
+  if (head !== "git") return true;
+  const { i } = gitSubcommand(tokens);
+  return !tokens.slice(0, i + 1).some((word) => word.includes(SUBSTITUTED)) && READ_ONLY.has(normalizeHead(tokens[i] ?? "")) && gitIsInert(tokens);
+}
+function readOnlySubstitution(text, scan, sub) {
+  return guarded && !scan.complex && sub.top && verdict(sub.inner) === null && readOnlyBody(sub.inner) && outputStaysData(text, scan, sub);
+}
+
 const segmentAt = (scan, position) => scan.segments.find((segment) => segment.start <= position && position < segment.end);
 // What a quoted span's command would receive: single-quoted text as written, double-quoted text with
 // its backslash escapes resolved. An ANSI-C `$'…'` body is not decoded.
@@ -1088,13 +1139,15 @@ function verdict(text) {
   const inert = lineIsInert(text, scan);
   const dataDocs = inert ? scan.heredocs.filter((doc) => (doc.quoted || doc.top) && readOnlyAsData(text, scan, doc.segment)) : [];
   const dataBodies = dataDocs.map((doc) => [doc.start, doc.end, ""]);
+  const readOnlySubs = inert ? [] : scan.substitutions.filter((sub) => readOnlySubstitution(text, scan, sub)).map((sub) => [sub.start, sub.end, ""]);
   const ignored = inert
     ? [...dataBodies, ...scan.singleQuotes.map(([start, end]) => [start, end, "''"])]
     : [...scan.substitutions.filter((sub) => harmlessSubstitution(text, scan, sub)).map((sub) => [sub.start, sub.end, ""]),
+      ...readOnlySubs,
       ...scan.singleQuotes.filter((span) => singleQuotedIsData(text, scan, span))
         .map(([start, end]) => [start, end, text.slice(start, end).replace(SUBSTITUTION_TOKENS, " ")])];
   const shellJoins = shellJoinSpans(text, scan, 0, (doc) => dataDocs.includes(doc));
-  return substitutionTripwire(replaceSpans(text, ignored)) ?? classifySegments(replaceSpans(text, [...dataBodies, ...shellJoins]));
+  return substitutionTripwire(replaceSpans(text, ignored)) ?? classifySegments(replaceSpans(text, [...dataBodies, ...shellJoins, ...readOnlySubs]));
 }
 
 // The segment classifier splits on raw separators; these spans make it end a command only where the

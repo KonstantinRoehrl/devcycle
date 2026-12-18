@@ -263,11 +263,13 @@ test("reviewer + destructive git behind a shell reserved word is denied", () => 
     assert.equal(decide(REVIEWER, cmd), "deny", `expected deny for reserved-word git: ${cmd}`);
 });
 
-test("reviewer + git inside a process substitution is denied regardless of subcommand", () => {
-  // The family is <( , >( and zsh's =( ; all three are denied when a git token is present.
-  for (const cmd of ["cat <(git stash drop)", "echo x | tee >(git checkout -- x)", "cat <(git log -1)",
-    "cat =(git reset --hard)", "diff =(git checkout -- x) f", "cat =(git log -1)"])
+test("reviewer + a destructive git inside a process substitution is denied, a read-only one allowed (#276)", () => {
+  // The family is <( , >( and zsh's =( ; each is classified like $( … ).
+  for (const cmd of ["cat <(git stash drop)", "echo x | tee >(git checkout -- x)",
+    "cat =(git reset --hard)", "diff =(git checkout -- x) f"])
     assert.equal(decide(REVIEWER, cmd), "deny", `expected deny for process substitution: ${cmd}`);
+  for (const cmd of ["cat <(git log -1)", "cat =(git log -1)"])
+    assert.equal(decide(REVIEWER, cmd), "allow", `expected allow for process substitution: ${cmd}`);
 });
 
 // `=(` is anchored to word start / whitespace so the process-substitution spelling is caught without
@@ -1001,4 +1003,64 @@ test("#395: outside a cycle, and under a driver lock alone, the main thread is n
   const lock = acquireDriveLock(locked, { statePath: join(locked, ".devcycle", "state.md"), logPath: join(locked, ".devcycle", "drive.log") });
   assert.equal(lock.ok, true);
   assert.equal(decideMain(locked, "kill $(jobs -p)"), "allow");
+});
+
+// #276: a read-only git inside a command substitution is classified, not denied on sight.
+test("reviewer: a read-only git inside a substitution is allowed", () => {
+  for (const c of [
+    "X=$(git rev-parse HEAD); echo $X",
+    "for f in $(git diff --name-only); do echo $f; done",
+    "diff <(git show HEAD:a) a",
+    "echo `git log -1`",
+    "echo \"base: $(git merge-base HEAD origin/dev)\"",
+    "N=$(git diff --name-only | head -1); echo $N",
+  ]) assert.equal(decide(REVIEWER, c), "allow", c);
+});
+
+test("reviewer: a read-only git may take a read-only git's output as an argument", () => {
+  for (const c of [
+    "git diff $(git merge-base HEAD origin/dev)..HEAD",
+    "git log $(git rev-parse HEAD)",
+    "git show --stat $(git rev-list -1 HEAD)",
+  ]) assert.equal(decide(REVIEWER, c), "allow", c);
+});
+
+test("reviewer: a destructive or unreadable git in a substitution stays denied", () => {
+  for (const c of [
+    "echo $(git reset --hard)",
+    "echo `git stash`",
+    "X=$(git checkout -- f)",
+    "echo $(git diff --output=/tmp/x)",
+    "echo $(echo $(git clean -fd))",
+  ]) assert.equal(decide(REVIEWER, c), "deny", c);
+});
+
+test("reviewer: a substitution that becomes a git's command, subcommand or options stays denied", () => {
+  for (const c of [
+    "$(which git) reset --hard",
+    "git $(echo reset) --hard",
+    "git diff $(cat f)",
+    "git reset $(git rev-parse HEAD)",
+  ]) assert.equal(decide(REVIEWER, c), "deny", c);
+});
+
+test("reviewer: a read-only git's output run as code stays denied", () => {
+  for (const c of [
+    "eval $(git show HEAD:x.sh)",
+    "source <(git show HEAD:x.sh)",
+    ". <(git show HEAD:x.sh)",
+    "bash <(git show HEAD:x.sh)",
+    "sh -c \"$(git show HEAD:x.sh)\"",
+  ]) assert.equal(decide(REVIEWER, c), "deny", c);
+});
+
+test("reviewer: git archive and git clone stay denied", () => {
+  for (const c of ["git archive HEAD | tar -x", "git archive --remote=. --exec=true HEAD", "git clone . /tmp/x"])
+    assert.equal(decide(REVIEWER, c), "deny", c);
+});
+
+test("every guarded origin gets the substitution rule, an unguarded one is untouched", () => {
+  for (const origin of ["devcycle:implementer", "devcycle:red-team-reviewer", "devcycle:spec-reviewer"])
+    assert.equal(decide(origin, "git diff $(git merge-base HEAD origin/dev)..HEAD"), "allow", origin);
+  assert.equal(decide("Explore", "echo $(git reset --hard)"), "allow");
 });
