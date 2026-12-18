@@ -162,6 +162,9 @@ see `docs/design/`.
    reviewer's Verified list and stamps it with
    `scripts/spec-claims.mjs write` (spec hash and HEAD) into `.devcycle/spec-claims.md`, so
    planning's feasibility gate re-verifies only claims whose files changed.
+   A ready ticket that is not routine skips the drafted spec: the ticket's own copy is the spec, and
+   brainstorm checks the repo paths and symbols it names against your code before you approve it
+   (`references/brainstorm-ticket.md`).
 5. **Planning** — a feasibility check, then an implementation plan that doubles as the
    execution strategy: the work is cut into small, self-contained tasks — each implementable
    from its own brief alone, so every subagent works with a small context — dependencies are

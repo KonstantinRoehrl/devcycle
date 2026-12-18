@@ -2489,7 +2489,7 @@ test("cycle.md's brainstorm step dispatches the spec-claims reviewer at the sess
   assert.match(step, /builder check/, "the review must run alongside upstream's builder check");
   assert.match(step, /`spec-review` event\s+`references\/ledger\.md`/, "the result must be recorded as the spec-review run-record event ledger.md owns");
   assert.match(step, /`spec:` line in the annotation\s+`references\/resume\.md`/, "the result must be recorded on the spec: line in the annotation resume.md owns");
-  assert.match(read("references/resume.md"), /- spec: <path or none> \[\(spec review: clean\|findings\)/, "resume.md's state template must define the spec: annotation");
+  assert.match(read("references/resume.md"), /- spec: <path or none> \[\(spec review: clean\|findings\|ticket\)/, "resume.md's state template must define the spec: annotation");
   assert.ok(
     step.indexOf("authored-claims-check.mjs") < step.indexOf("devcycle:spec-reviewer"),
     "the spec-claims review must be ordered after the authored-claims lint"
@@ -3076,4 +3076,16 @@ test("the planning checkpoint and the run-record table follow the reset rule", (
   for (const kind of ["session-end", "reset-cost"]) assert.ok(ledger.includes(`| \`${kind}\` |`), `no run-record row for ${kind}`);
   assert.ok(ledger.includes("`endRule`"), "the drive and agent-trace rows do not name endRule");
   assert.ok(ledger.includes("`costBeforeFirstEdit`"), "the agent-trace row does not name costBeforeFirstEdit");
+});
+
+test("ticket as the spec: one owner, cited from brainstorm, recorded as its own annotation", () => {
+  const ref = read("references/brainstorm-ticket.md");
+  for (const needle of ["ticket-readiness", "Spec source: ticket", "authored-claims-check.mjs", "spec-claims.mjs\" write",
+    "devcycle:spec-reviewer", "unresolved", "## Decisions at the gate", "(spec review: ticket)", "--specSource ticket"])
+    assert.ok(ref.includes(needle), `references/brainstorm-ticket.md lost: ${needle}`);
+  assert.match(ref, /No builder check/);
+  const cycle = read("commands/cycle.md");
+  const step = cycle.slice(cycle.indexOf("4. **brainstorm**"), cycle.indexOf("5. **planning**"));
+  assert.ok(step.includes("${CLAUDE_PLUGIN_ROOT}/references/brainstorm-ticket.md"), "step 4 must cite the ticket-as-spec owner");
+  assert.match(read("references/README.md"), /^\| `brainstorm-ticket\.md` \|/m);
 });

@@ -28,7 +28,7 @@ transition, in this shape:
 - scope: <path or none>
 - audit: <path or none>
 - diagnosis: <path or none>
-- spec: <path or none> [(spec review: clean|findings) — only once brainstorm's review ran]
+- spec: <path or none> [(spec review: clean|findings|ticket) — only once brainstorm's review ran; `ticket` — the spec is a ticket copy (`references/brainstorm-ticket.md`)]
 - plan: <path or none>
 - plan-counts: planned=<n> waves=<n>
 - ledger: .devcycle/ledger.md

@@ -155,6 +155,7 @@
         "culprit": { "type": ["string", "null"] },
         "attributedBy": { "enum": ["coordinator", "distillation"] },
         "result": { "enum": ["pass", "fail"] },
+        "specSource": { "enum": ["drafted", "ticket"] },
         "reviewDepth": { "enum": ["single", "panel"] },
         "depthKnob": { "enum": ["auto", "single", "panel"] },
         "consent": { "enum": ["none", "panel", "single"] },

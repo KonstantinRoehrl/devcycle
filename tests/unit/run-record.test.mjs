@@ -1342,3 +1342,19 @@ test("runRows reads one run's record from the repo's runs dir, skipping a torn l
     else process.env.DEVCYCLE_RUNS_DIR = prior;
   }
 });
+
+test("append --kind event spec-review carries specSource, and refuses an unknown source", () => {
+  const runs = makeTempDir("runs-spec-source-");
+  const runId = run(["new", "--plugin-version", "0.0.0", "--plugin-sha", "abcdef1",
+    "--profile", "standard"], runs).stdout.trim();
+  const ok = run(["append", "--run", runId, "--kind", "event", "--event", "spec-review",
+    "--stage", "brainstorm", "--result", "pass", "--specSource", "ticket"], runs);
+  assert.strictEqual(ok.status, 0, ok.stderr);
+  const row = readFileSync(recordPath(gitToplevel(process.cwd()), runId), "utf8")
+    .split("\n").filter(Boolean).map(JSON.parse).find((o) => o.event === "spec-review");
+  assert.deepStrictEqual([row.result, row.specSource], ["pass", "ticket"]);
+  const bad = run(["append", "--run", runId, "--kind", "event", "--event", "spec-review",
+    "--stage", "brainstorm", "--result", "pass", "--specSource", "email"], runs);
+  assert.notStrictEqual(bad.status, 0);
+  assert.match(bad.stderr, /specSource/);
+});

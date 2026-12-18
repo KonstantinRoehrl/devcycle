@@ -5,6 +5,26 @@ reversal have somewhere to point. Newest first. Each entry: the decision, why, a
 supersedes. Historical documents (the dry-run report, platform notes, the founding spec)
 are evidence of their moment — they get a forward pointer here, never a rewrite.
 
+## 2026-12-18 — A ready ticket is its own spec (#629)
+
+**Decision:** a ticket whose readiness check passes and whose size is not routine skips the drafted spec: brainstorm copies it verbatim as the spec under a `Spec source: ticket` first line, checks the repo paths and symbols it names, and asks only the decisions it leaves open. The pass is owned by `references/brainstorm-ticket.md`; the `spec-review` event gains an optional `specSource` and the `spec:` annotation gains `ticket`.
+
+**Why:** a ticket that already carries acceptance criteria and names the repo paths it builds on needs validating, not redrafting; the claims check keeps the one thing a verbatim copy could get wrong, a false file claim, in front of the user before planning.
+
+**Supersedes:** nothing reversed. A `<tbd>` ticket and a routine ticket take the paths they took before.
+
+**Budgets:** the new reference grows the closures that load `commands/cycle.md`; the step 4 sentence stays inside `commandMax`.
+
+```text
+budget: context-budget.json commands/continue.md 93879
+budget: context-budget.json commands/cycle.md 118684
+budget: context-budget.json playbooks/executing-waves.md 136599
+budget: context-budget.json playbooks/receiving-review.md 133385
+budget: context-budget.json playbooks/sweeping-mechanical-changes.md 93439
+budget: surface-budget.json surfaceTotal 8514
+budget: surface-budget.json allHopsBytes:playbooks/planning-waves.md 151899
+```
+
 ## 2026-12-18 — Triage gains a routine size verdict (#625)
 
 **Decision:** triage's size axis gains a **routine** verdict beside trivial and bulk-mechanical: a ticket whose readiness check passes, inside one package, with no open design decision and no risk area, takes the fast path's routine tier. Triage records the confirmed short path as the state file's `- size:` row and the triage run-record row's optional `size`; the tier adds a risk scan before each commit and the review, which asks to escalate to the full cycle or stay routine with the full lens review.
