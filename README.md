@@ -284,7 +284,7 @@ plugin ships. Start there.
   history inspector's churn table (`finalize --history`) re-ranks the hotspots and raises those with
   fix commits. The test-hygiene sweep reports disabled, hollow, redundant, obsolete and legacy tests, and `hygiene-sweep.mjs mutate` adds the tests StrykerJS or mutmut show would not notice the code changing, in a scratch copy of the tracked files on a separate consent. The plugin-only checks run only in devcycle's own source (`self-dev-check.mjs --is-source`).
 - The evidence-and-verification contract's gates: planning runs `scripts/plan-check.mjs` in its
-  self-review — one fail-closed gate over ten legs, including the gate-rules and
+  self-review — one fail-closed gate over eleven legs, including the gate-rules and
   authored-claims checks, which also runs on each drafted task and on the plan assembled from them — and `/devcycle:cycle` runs
   `scripts/contract-staleness-check.mjs` as an advisory preflight that warns when a cached plugin's
   contract predates the target repo's. A host repo can declare plan-time gate rules in

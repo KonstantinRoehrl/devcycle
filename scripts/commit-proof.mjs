@@ -1,6 +1,6 @@
 // Proves one commit green where no sibling's uncommitted edit can reach it (#324, #336): the gate
 // command runs in a scratch worktree detached at the commit, so a red there is the commit's own and
-// a green is a green of the commit that landed. scripts/task-commit.mjs is its one caller, and running
+// a green is a green of the commit that landed. scripts/task-commit.mjs is its one proving caller (gate-resolve-check.mjs borrows only the worktree), and running
 // the gate, committing and the ledger are coordinator duties (references/delegation.md § Coordinator
 // duties), never a dispatch's. A worktree a crash leaves registered names a directory makeTempDir's
 // exit handler removes, and git's own gc prunes such registrations (gc.worktreePruneExpire).
@@ -131,27 +131,38 @@ export function linkDependencyDirs(root, worktree) {
   return limits;
 }
 
-// Runs `testCmd` in a scratch worktree detached at `sha` and always removes it again. A proof that
-// cannot run — no worktree, temp dir, link or spawn — is a failed run carrying the reason and marked
-// `unrunnable`, never a throw: the caller undoes the commit either way, but a gate that never ran
-// says nothing about the task.
-export function proveCommit(root, sha, testCmd) {
-  const [tree, parent = "none"] = gitOut(root, ["show", "-s", "--format=%T %P", sha]).trim().split(" ");
-  const proof = { sha, tree, parent };
+// Runs `fn(dir, limits)` in a scratch worktree detached at `ref` and always removes it again. `limits`
+// are the known gaps of that worktree (submodules, linked dependency directories). A worktree that
+// cannot be added is `{ added: false, error }`; whatever the setup or `fn` throws propagates, the
+// worktree removed first.
+export function withDetachedWorktree(root, ref, fn, { prefix = "devcycle-proof-" } = {}) {
   let dir = null;
   try {
-    dir = makeTempDir("devcycle-proof-");
-    const add = git(root, ["worktree", "add", "--quiet", "--detach", dir, sha]);
-    if (add.status !== 0)
-      return { proof, limits: [], unrunnable: true, run: { cmd: testCmd, status: add.status ?? 1, output: `devcycle: the proof worktree could not be made: ${(add.stderr ?? "").trim()}\n` } };
+    dir = makeTempDir(prefix);
+    const add = git(root, ["worktree", "add", "--quiet", "--detach", dir, ref]);
+    if (add.status !== 0) return { added: false, error: (add.stderr ?? "").trim() };
     const limits = [...(existsSync(join(dir, ".gitmodules")) ? [SUBMODULE_LIMIT] : []), ...linkDependencyDirs(root, dir)];
-    return { proof, limits, unrunnable: false, run: runShell(dir, testCmd) };
-  } catch (err) {
-    return { proof, limits: [], unrunnable: true, run: { cmd: testCmd, status: 1, output: `devcycle: the proof could not run: ${err.message}\n` } };
+    return { added: true, value: fn(dir, limits) };
   } finally {
     if (dir) {
       git(root, ["worktree", "remove", "--force", dir]);
       rmSync(dir, { recursive: true, force: true });
     }
+  }
+}
+
+// Runs `testCmd` in a scratch worktree detached at `sha`. A proof that cannot run — no worktree, temp
+// dir, link or spawn — is a failed run carrying the reason and marked `unrunnable`, never a throw: the
+// caller undoes the commit either way, but a gate that never ran says nothing about the task.
+export function proveCommit(root, sha, testCmd) {
+  const [tree, parent = "none"] = gitOut(root, ["show", "-s", "--format=%T %P", sha]).trim().split(" ");
+  const proof = { sha, tree, parent };
+  try {
+    const proved = withDetachedWorktree(root, sha, (dir, limits) => ({ limits, unrunnable: false, run: runShell(dir, testCmd) }));
+    if (!proved.added)
+      return { proof, limits: [], unrunnable: true, run: { cmd: testCmd, status: 1, output: `devcycle: the proof worktree could not be made: ${proved.error}\n` } };
+    return { proof, ...proved.value };
+  } catch (err) {
+    return { proof, limits: [], unrunnable: true, run: { cmd: testCmd, status: 1, output: `devcycle: the proof could not run: ${err.message}\n` } };
   }
 }

@@ -82,7 +82,7 @@ function namesInTree(names, { repoRoot, planPath }) {
 }
 
 // A Test path counts as created: a new test file is listed under Test:, not Create:.
-const createdByTasks = (planText) => taskBlocks(planText).flatMap(({ text }) => {
+export const createdByTasks = (planText) => taskBlocks(planText).flatMap(({ text }) => {
   const files = filesFieldValue(text) ?? "";
   return [...createdFiles(files), ...testFiles(files)];
 });
