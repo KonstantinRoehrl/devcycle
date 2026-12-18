@@ -770,7 +770,14 @@ evidence stays outside version control, in `.devcycle/diagnosis.md` § 2.
 
 **Consequence.** `references/delegation.md` § One Bash call per response owns the rule. A response
 that holds a `Bash` call holds no other tool call, and a call refused this way is
-reissued once, verbatim, alone. `playbooks/executing-waves.md` and `agents/on-device-driver.md` point to it.
+reissued once, alone, with the input the refusal quotes. `hooks/rewrite-hook-notice.mjs` delivers the
+rule to the main thread of every session whose settings register a known rewriter (#620).
+`playbooks/executing-waves.md` and `agents/on-device-driver.md` point to it.
+
+**2026-12-18.** The refusal text read "The hook produced this input: {…}. In your next response, issue
+the Bash call once more with exactly that input", so a verbatim reissue of the original is rewritten
+again. The main-thread scan of 2026-12-11 to 2026-12-18 found 106 refusals in 64 sessions, 55 of them
+collateral from parallel Bash calls (verified: transcript scan in `.devcycle/diagnosis.md`).
 
 ## (r) Driving headless planning through its gates
 

@@ -5,6 +5,25 @@ reversal have somewhere to point. Newest first. Each entry: the decision, why, a
 supersedes. Historical documents (the dry-run report, platform notes, the founding spec)
 are evidence of their moment — they get a forward pointer here, never a rewrite.
 
+## 2026-12-18 — A conditional SessionStart notice delivers the one-Bash rule (#620)
+
+**Decision:** `hooks/rewrite-hook-notice.mjs`, registered on `SessionStart`, adds `references/delegation.md` § One Bash call per response to a session's context when the user's or the project's settings register a known Bash-rewriting `PreToolUse` hook (RTK's `rtk hook claude`), and adds nothing otherwise. The reissue wording becomes "once, alone, with the input the refusal quotes". The guard reads a read-only git inside a command substitution like any other git (#276), and `archive`, `clone` and `checkout --` stay denied.
+
+**Why:** A transcript scan of the main thread from 2026-12-11 to 2026-12-18 found 106 refusals in 64 sessions, 55 of them collateral from parallel Bash calls, and 31 of 34 reissues passed (verified: transcript scan in `.devcycle/diagnosis.md`). The rule works when followed, but only the executing-waves playbook and the on-device driver pointed at it, so ordinary sessions never met it. A notice gated on a detected rewriter reaches those sessions, including ones outside a cycle, and costs a user without RTK nothing; always-on command text would charge every user for a rule only some need, and the command files were being edited by another cycle. Detection is bounded to the files `scripts/claude-settings.mjs` reads, so a rewriter registered in another plugin, in managed settings or through `--settings` is not seen. The refusal itself quotes the input to issue, and a verbatim reissue of the original is rewritten again, so the wording changed. For #276, `archive` can run a command (`--exec`) or overwrite tracked files through `| tar -x`, `clone` widens the guard's surface for little gain, and `checkout --` wipes another implementer's edits, so none is allowed.
+
+**Supersedes:** nothing reversed. It changes the reissue wording of `references/delegation.md` § One Bash call per response, which read "verbatim".
+
+**Budgets:** the wording and the reviewer line grow the closures that load `references/delegation.md`, `playbooks/executing-waves.md` and the reviewer agents.
+
+```text
+budget: context-budget.json playbooks/executing-waves.md 136496
+budget: context-budget.json playbooks/sweeping-mechanical-changes.md 93302
+budget: context-budget.json playbooks/triaging-issues.md 27241
+budget: context-budget.json references/delegation.md 13934
+budget: surface-budget.json surfaceTotal 8488
+budget: surface-budget.json allHopsBytes:playbooks/reviewing-the-branch.md 164548
+```
+
 ## 2026-12-13 — The drive band's header carries the run's advisor total, dropped first when narrow (#578)
 
 **Decision:** the header line ends with `advisor <alias> <n>× <cost>`, its cost rendered by `scripts/advisor-cost-text.mjs` (`≥ $X` when partly measured, `cost unknown` when unmeasured). On a narrow terminal the segment is dropped whole before the elapsed time is cut.
