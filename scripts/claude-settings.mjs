@@ -29,7 +29,7 @@ export function claudeConfigHome(env = process.env) {
 }
 
 // Local, then project, then user settings; a missing or unparseable file is skipped.
-function settingsFiles(env, cwd) {
+export function settingsFiles(env, cwd) {
   const paths = [join(cwd, ".claude", "settings.local.json"), join(cwd, ".claude", "settings.json"), join(claudeConfigHome(env), "settings.json")];
   return paths.flatMap((path) => {
     try {
