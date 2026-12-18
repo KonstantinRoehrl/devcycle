@@ -61,7 +61,12 @@
 // script that `echo`/`printf` writes and a shell then runs (`echo 'git reset --hard' > s; sh s`),
 // a read-only git's output being a writing option (trusted not to be, in the cooperative-dispatch
 // model), repo content piped into a shell (`git show HEAD:x.sh | sh`, `| tee >(sh)`, already
-// allowed), or devcycle's own task-dispatch.mjs rewritten before the call that feeds it a brief,
+// allowed), a substitution's output run as code by something the guard does not judge as a git —
+// sent through a pipe (`echo $(git show HEAD:x.sh) | sh`), stored and run later
+// (`X=$(git show HEAD:x.sh); eval "$X"`), or run by an unlisted launcher or interpreter
+// (`builtin eval $(git show HEAD:x.sh)`, `python3 <(git show HEAD:x.py)`), each allowed under
+// the cooperative-dispatch model for the same reason as `git show HEAD:x.sh | sh` (#276), or
+// devcycle's own task-dispatch.mjs rewritten before the call that feeds it a brief,
 // which the Write tool or a second Bash call could write just as well. Closing any
 // of these needs a shell-grade tokenizer, whose maintenance cost outweighs the evasion it stops for
 // this threat model; if the origins ever stop being cooperative, that trade is what to revisit.

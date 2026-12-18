@@ -770,14 +770,17 @@ evidence stays outside version control, in `.devcycle/diagnosis.md` § 2.
 
 **Consequence.** `references/delegation.md` § One Bash call per response owns the rule. A response
 that holds a `Bash` call holds no other tool call, and a call refused this way is
-reissued once, alone, with the input the refusal quotes. `hooks/rewrite-hook-notice.mjs` delivers the
+reissued once, alone, as the refusal directs. `hooks/rewrite-hook-notice.mjs` delivers the
 rule to the main thread of every session whose settings register a known rewriter (#620).
 `playbooks/executing-waves.md` and `agents/on-device-driver.md` point to it.
 
-**2026-12-18.** The refusal text read "The hook produced this input: {…}. In your next response, issue
-the Bash call once more with exactly that input", so a verbatim reissue of the original is rewritten
-again. The main-thread scan of 2026-12-11 to 2026-12-18 found 106 refusals in 64 sessions, 55 of them
-collateral from parallel Bash calls (verified: transcript scan in `.devcycle/diagnosis.md`).
+**2026-12-18.** The refusal text varies between Claude Code versions. One read "The hook produced this
+input: {…}. In your next response, issue the Bash call once more with exactly that input"; another
+read "Issue the Bash call again in a response of its own, exactly as this conversation records it". So
+the reissue follows the refusal's own instruction, and whether a verbatim reissue is rewritten again
+is unproven: 3 of the 34 reissues were refused again, and the cause was not separated (verified:
+`.devcycle/diagnosis.md` § 1). The main-thread scan of 2026-12-11 to 2026-12-18 found 106 refusals
+in 64 sessions, 55 of them collateral from parallel Bash calls (verified: transcript scan in `.devcycle/diagnosis.md`).
 
 ## (r) Driving headless planning through its gates
 
