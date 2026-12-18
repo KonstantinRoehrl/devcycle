@@ -15,10 +15,12 @@ constraint — kept in its own `## Quality Constraints` section, never merged wi
 verbatim `## Global Constraints`, so the precedence between "the spec said so" and "the criteria
 catalog derived this" stays visible.
 
-Task boundaries are then drawn to two goals held together, not traded off: maximize parallelism
-(file-disjoint, dependency-free tracks) and minimize each implementer's context (every brief
+Task boundaries are then drawn to three considerations: maximize parallelism
+(file-disjoint, dependency-free tracks), minimize each implementer's context (every brief
 self-contained, with exact interfaces pinned so concurrent implementers never need each other's
-history). Every task is drafted per `references/plan-task-format.md` under every engine: it owns the
+history; when a brief cannot be made self-contained, the smaller context wins), and keep waves
+few and large (every wave boundary is a session restart under unattended drive, so each wave
+line after the first says in parentheses why it waits). Every task is drafted per `references/plan-task-format.md` under every engine: it owns the
 template (`Files`, `Interfaces`, the `Quality constraints` line and the three per-task declaration
 lines: `Dependencies` derived from what's actually consumed, `Evidence` in one of the three classes
 evidence.md owns, and an optional `Execution: sweep` marker for one uniform edit rule), No
@@ -115,13 +117,13 @@ policy and whether the plan's path is git-ignored.
 ```mermaid
 ---
 title: planning-waves — from feasibility gate to the Dispatch Map
-accDescr: Playbook-internal flowchart of the planning stage, from the feasibility gate's GO/NO-GO verdict through quality-constraint derivation, task cutting to the twin goals of parallelism and minimal context, the Dispatch Map, the seven-item self-review ending in the plan gate, and the handoff to execution.
+accDescr: Playbook-internal flowchart of the planning stage, from the feasibility gate's GO/NO-GO verdict through quality-constraint derivation, task cutting to the three considerations of parallelism, minimal context and few waves, the Dispatch Map, the seven-item self-review ending in the plan gate, and the handoff to execution.
 ---
 flowchart TD
     FEAS{"Feasibility gate — GO or NO-GO?"}:::stage
     FEAS -->|"NO-GO — blocking unknown"| REPORT("Report the blocker for a user decision; no detailed plan written"):::stage
     FEAS -->|GO| QC("Derive Quality Constraints from the criteria catalog, filtered to scope"):::stage
-    QC --> CUT("Cut tasks to twin goals: maximize parallelism, minimize each brief's context"):::stage
+    QC --> CUT("Cut tasks to three considerations: maximize parallelism, minimize each brief's context, keep waves few"):::stage
     CUT --> TASK("Each task gets Files · Interfaces · Dependencies · Evidence class · Quality constraints · Lessons"):::stage
     TASK --> MAP[("Dispatch Map — tasks grouped into file-disjoint waves")]:::structural
     MAP --> SELFREVIEW("Self-review items 1–6, fixed inline as it goes"):::stage

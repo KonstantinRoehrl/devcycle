@@ -222,8 +222,9 @@ decisive: the month's most expensive session sat at 39% *after* `/compact` and w
 largest line item. Clearing is the only action that actually returns the context, and files already
 carry everything the next stage needs.
 
-The execution→review boundary is **bias control**, not just cost hygiene: a reviewer that watched the code being
-written inherits the implementer's assumptions. Context loss there is the point.
+Bias control at the execution→review boundary lives in the fresh-context reviewers, not in a clear: a reviewer that
+watched the code being written inherits the implementer's assumptions, so every lens reviewer and the refutation reader
+starts without the authoring conversation, and the reset rule decides that boundary like any other.
 
 ---
 

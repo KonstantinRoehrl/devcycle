@@ -632,7 +632,7 @@ test("harvested: delegation/boundary-stop — the context action has three value
   assert.ok(t.includes("`Continue`, `Clear + /devcycle:continue`, `Fresh session`"), "the action enum changed");
   assert.doesNotMatch(t, /Compact with hint/, "the retired `Compact with hint` action is back");
   assert.ok(t.includes("| wave → wave (within execution) | Reset rule |"), "the walked wave boundary is no longer the reset rule's");
-  assert.ok(t.includes("| execution → branch-review | Clear + `/devcycle:continue` |"), "the bias-control clear is no longer fixed");
+  assert.ok(t.includes("| execution → branch-review | Reset rule |"), "the execution → branch-review row is the reset rule's");
   assert.match(t, /\*\*What a `Reset rule` row does\.\*\*/);
   assert.match(t, /^## The ceiling overrides the table$/m);
   assert.doesNotMatch(t, /When `Continue` is permitted instead/, "the three-condition test is back beside the reset rule");
@@ -3099,4 +3099,14 @@ test("single scales to the diff: the combined lens plan is documented where sing
   assert.ok(read("playbooks/reviewing-the-branch.md").includes("--consent <none|panel|single> --lensPlan <combined|full>"));
   assert.match(read("references/ledger.md"), /`lensPlan: combined\|full`/);
   assert.ok(read("playbooks/taking-the-fast-path.md").includes("--lensPlan full"));
+});
+
+test("a resume names its stage on the session row; planning asks for fewer, larger waves", () => {
+  const cont = read("commands/continue.md");
+  assert.ok(cont.includes('--kind session --sessionId "$CLAUDE_CODE_SESSION_ID" --stage <the state file\'s stage:>'));
+  assert.ok(cont.includes('--kind session --sessionId "$CLAUDE_CODE_SESSION_ID" --stage execution'));
+  assert.match(read("references/handoff.md"), /Bias control at branch review lives in `playbooks\/reviewing-code\.md` § 4/);
+  const waves = read("playbooks/planning-waves.md");
+  assert.match(waves, /\*\*Fewer, larger waves\.\*\*/);
+  assert.match(waves, /When a brief cannot be made self-contained, prefer the smaller context: a longer wave sequence beats a stuffed brief\./);
 });

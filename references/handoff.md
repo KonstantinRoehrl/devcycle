@@ -94,7 +94,7 @@ fixed row gives its own; a `Reset rule` row takes the one the reset rule picks, 
 | brainstorm → planning (spec approved) | Reset rule | n/a — clears | n/a — clears |
 | planning → execution (plan approved) | Reset rule | n/a — clears | n/a — clears |
 | wave → wave (within execution) | Reset rule | n/a — clears (unattended: the driver's next session is the clear, never the rule's) | n/a — clears |
-| execution → branch-review | Clear + `/devcycle:continue` | n/a — clears | n/a — clears |
+| execution → branch-review | Reset rule | n/a — clears | n/a — clears |
 | branch-review → on-device | Fresh session | n/a — clears | n/a — clears |
 | branch-review → finish (no rendered surface) | Reset rule | n/a — clears | n/a — clears |
 | fast-path → finish | Reset rule | branch, what changed | the implementation conversation |
@@ -106,9 +106,7 @@ fixed row gives its own; a `Reset rule` row takes the one the reset rule picks, 
 | receiving-review → brainstorm (reopen recommended) | Reset rule | `.devcycle/reopen-request.md` | the triage and reply conversation |
 | finish → (end) | Continue | — | — |
 
-`execution → branch-review` resets rather than carries: the clear is bias control, per
-`playbooks/reviewing-code.md` § Fresh context. That row, the two `Fresh session` rows and the two
-`Continue` rows are fixed: the reset rule never decides them.
+Bias control at branch review lives in `playbooks/reviewing-code.md` § 4: every lens reviewer and the refutation reader is a fresh-context subagent, so the session that ran execution only orchestrates, and the reset rule decides `execution → branch-review` like any `Reset rule` row. The two `Fresh session` rows (the app and browser environment, not cost) and the two `Continue` rows are fixed: the reset rule never decides them.
 
 **What a `Reset rule` row does.** The depth probe's `reset:` answer, priced for the next stage
 (`scripts/reset-rule.mjs` owns the rule), picks the row's action: `Continue` when it answers

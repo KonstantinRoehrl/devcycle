@@ -5,6 +5,31 @@ reversal have somewhere to point. Newest first. Each entry: the decision, why, a
 supersedes. Historical documents (the dry-run report, platform notes, the founding spec)
 are evidence of their moment — they get a forward pointer here, never a rewrite.
 
+## 2026-12-18 — The reset rule decides execution → branch-review; resumes name their stage (#625)
+
+**Decision:** the `execution → branch-review` row of `references/handoff.md` is a `Reset rule` row, no longer a fixed `Clear + /devcycle:continue`. `commands/continue.md` appends its session row with `--stage <the state file's stage:>` (`--stage execution` in § Execution resume) so a resumed session's cost is charged to the stage it resumed. `playbooks/planning-waves.md` § Execution strategy gains a third consideration, fewer and larger waves, and `scripts/brief-completeness-check.mjs` notes each `## Dispatch Map` wave line after the first that carries no parenthesised reason.
+
+**Why:** bias control at branch review lives in the fresh-context reviewers (`playbooks/reviewing-code.md` § 4: every lens reviewer and the refutation reader is a fresh-context subagent), so the session that ran execution only orchestrates and a forced clear buys no independence; the reset rule prices it like any other boundary. A wave boundary is a session restart under unattended drive, so a plan asks for fewer, larger waves and says why each later wave waits. The handoff paragraph, the third consideration and the `--stage` clauses grew the closures that load them, deliberate rises recorded here rather than trimmed.
+
+**Supersedes:** the `execution → branch-review` row's fixed clear and the sentence calling that clear bias control. A plan whose waves carry no reason is noted, never failed.
+
+**Budgets:** `commands/continue.md` stays 186 lines inside `commandMax`; the byte figures below are what `node scripts/validate.mjs` measures, and the two all-hops closures `tests/unit/review-assessment.test.mjs` gates, after this change.
+
+```text
+budget: context-budget.json commands/continue.md 94163
+budget: context-budget.json commands/cycle.md 118828
+budget: context-budget.json playbooks/executing-waves.md 136743
+budget: context-budget.json playbooks/planning-waves.md 77343
+budget: context-budget.json playbooks/receiving-review.md 133463
+budget: context-budget.json playbooks/scoping-the-request.md 39916
+budget: context-budget.json playbooks/sweeping-mechanical-changes.md 93605
+budget: context-budget.json playbooks/taking-the-fast-path.md 58717
+budget: context-budget.json playbooks/writing-the-findings-document.md 70836
+budget: context-budget.json references/handoff.md 12796
+budget: surface-budget.json allHopsBytes:playbooks/reviewing-the-branch.md 165018
+budget: surface-budget.json allHopsBytes:playbooks/planning-waves.md 152525
+```
+
 ## 2026-12-18 — single review scales its lenses to the diff (#625)
 
 **Decision:** `scripts/review-depth.mjs` owns a lens-plan rule: `select` returns `lensPlan: combined` when the verdict is `single`, the risk scan ran and matched nothing (a quieted signal does not count), and the diff is one package within `SMALL_DIFF_LINES` added and removed lines; every other case, and `--lensPlan full`, returns `full`. Under `combined` the `single` engine dispatches one reviewer carrying every lens's charter, and the refutation reader only when it returned findings. `SMALL_DIFF_LINES` is 400, a design value to tune against recorded single-review costs, not a measured one. The `review-depth` event row gains the optional `lensPlan` property.
