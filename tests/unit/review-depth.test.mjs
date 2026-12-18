@@ -5,7 +5,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { commitAll, gitInit, makeRepo, sh, writeInto } from "./helpers.mjs";
-import { DECISION_FILES, MAX_CHUNKS, PANEL_USD_PER_LENS_JOB, decide, estimate, isExcluded, rangeChanges } from "../../scripts/review-depth.mjs";
+import { DECISION_FILES, MAX_CHUNKS, PANEL_USD_PER_LENS_JOB, decide, estimate, isExcluded, packageRoots, rangeChanges } from "../../scripts/review-depth.mjs";
 
 const SCRIPT = join(process.cwd(), "scripts/review-depth.mjs");
 const run = (args, cwd) => spawnSync("node", [SCRIPT, ...args], { cwd, encoding: "utf8" });
@@ -233,4 +233,60 @@ test("select: a ref name that fails the name gate stays a usage error under ever
     assert.match(r.stderr, /^review-depth: "main;rm" is not a valid ref name/, knob);
     assert.ok(!existsSync(join(dir, DECISION_FILES.standalone)), knob);
   }
+});
+
+const scan = (dir, ...extra) => run(["scan", "--base", "main", ...extra], dir);
+
+function topicCheckout(committed) {
+  const dir = makeRepo();
+  writeInto(dir, "old.txt", lines(5));
+  commitAll(dir, "base");
+  sh("git", ["checkout", "-qb", "topic"], { cwd: dir });
+  for (const [path, text] of Object.entries(committed)) writeInto(dir, path, text);
+  commitAll(dir, "topic work");
+  return dir;
+}
+
+test("scan: matches the committed range from the merge base, prints the package roots, writes no decision record", () => {
+  const dir = topicCheckout({ "hooks/guard.mjs": "export {};\n" });
+  const out = json(scan(dir));
+  assert.deepEqual([out.signals.map((h) => h.id), out.packages], [["hooks-guards"], ["."]]);
+  assert.equal(existsSync(join(dir, DECISION_FILES.cycle)), false);
+  assert.equal(existsSync(join(dir, DECISION_FILES.standalone)), false);
+});
+
+test("scan --worktree also sees staged, unstaged and untracked changes; without it they are not seen", () => {
+  const dir = topicCheckout({ "src/a.js": "export const a = 1;\n", "pkg/package.json": "{}\n" });
+  writeInto(dir, "src/a.js", "export const a = 2;\n");
+  writeInto(dir, "hooks/guard.mjs", "export {};\n");
+  writeInto(dir, "pkg/lib.js", "export {};\n");
+  sh("git", ["add", "pkg/lib.js"], { cwd: dir });
+  const seen = json(scan(dir, "--worktree"));
+  assert.deepEqual([seen.signals.map((h) => h.id), seen.packages], [["hooks-guards"], [".", "pkg"]]);
+  assert.deepEqual(json(scan(dir)).signals, []);
+});
+
+test("scan honours the repo risk file's quiet list", () => {
+  const dir = topicCheckout({ "hooks/guard.mjs": "export {};\n" });
+  writeInto(dir, ".claude/devcycle-risk.json", JSON.stringify({ quiet: [{ signal: "hooks-guards", reason: "core" }] }));
+  const out = json(scan(dir, "--worktree"));
+  assert.deepEqual([out.signals, out.quieted.map((h) => h.id)], [[], ["hooks-guards"]]);
+});
+
+test("scan needs --base", () => {
+  const dir = topicCheckout({ "a.txt": "x\n" });
+  const r = run(["scan"], dir);
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /^review-depth: scan needs --base/);
+});
+
+test("packageRoots: the nearest manifest directory wins, the repo root counts as one, *.csproj matches by extension", () => {
+  const dir = makeRepo();
+  writeInto(dir, "web/package.json", "{}\n");
+  writeInto(dir, "web/app/deep/x.ts", "");
+  writeInto(dir, "svc/Api.csproj", "<Project/>\n");
+  writeInto(dir, "svc/Program.cs", "");
+  writeInto(dir, "README.md", "");
+  assert.deepEqual(packageRoots(["web/app/deep/x.ts", "svc/Program.cs", "README.md", "web/package.json"], dir), [".", "svc", "web"]);
+  assert.deepEqual(packageRoots(["gone/dir/file.py"], dir), ["."]);
 });

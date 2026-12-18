@@ -1,9 +1,9 @@
 #!/usr/bin/env node
-// Decides the branch-review engine from the reviewDepth knob and writes the decision record the panel's launcher guard checks; under auto it scans the change for risk signals, never its size.
-// playbooks/reviewing-code.md § 3 owns when it runs; this file owns the depth-line forms, the decision record, the risk scan and .claude/devcycle-risk.json's format.
+// Decides the branch-review engine from the reviewDepth knob and writes the decision record the panel's launcher guard checks; under auto it scans the change for risk signals, never its size. Its `scan` subcommand runs that scan alone, adds the change's package roots, and writes no record.
+// playbooks/reviewing-code.md § 3 owns when it runs; this file owns the depth-line forms, the decision record, the risk scan, the package rule and .claude/devcycle-risk.json's format.
 // scripts/risk-signals.mjs holds the built-in signal data.
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { atomicWrite } from "./atomic-write.mjs";
@@ -49,9 +49,14 @@ export class RiskFileError extends Error {}
 export function rangeChanges({ base, branch, cwd = process.cwd() }) {
   const from = resolveRef(base, cwd);
   const to = resolveRef(branch, cwd);
-  const mergeBase = git(["merge-base", from, to], cwd).trim();
+  return diffChanges(git(["merge-base", from, to], cwd).trim(), to, cwd);
+}
+
+// Diffs the merge base against `to`, or against the working tree (staged and unstaged) when `to` is omitted.
+function diffChanges(mergeBase, to, cwd) {
+  const ends = to ? [mergeBase, to] : [mergeBase];
   const files = new Map();
-  const fields = git(["diff", "--name-status", "-z", "-M", mergeBase, to], cwd).split("\0");
+  const fields = git(["diff", "--name-status", "-z", "-M", ...ends], cwd).split("\0");
   for (let i = 0; i < fields.length; i++) {
     const code = fields[i];
     if (!code) continue;
@@ -61,7 +66,7 @@ export function rangeChanges({ base, branch, cwd = process.cwd() }) {
     if (!isExcluded(path)) files.set(path, { path, status: renamed ? "R" : code[0], added: [], removed: [] });
   }
   const patch = git(["-c", "core.quotePath=false", "diff", "-U0", "--no-color", "--no-ext-diff", "-M",
-    "--src-prefix=a/", "--dst-prefix=b/", mergeBase, to], cwd, { maxBuffer: Infinity });
+    "--src-prefix=a/", "--dst-prefix=b/", ...ends], cwd, { maxBuffer: Infinity });
   const headerPath = (line) => line.slice(6).replace(/\t$/, "");
   let current = null, oldPath = null, inHeader = false;
   for (const line of patch.split("\n")) {
@@ -86,6 +91,43 @@ export function pathChanges({ paths, cwd = process.cwd() }) {
     const text = readFileSync(path.join(cwd, p), "utf8");
     return { path: p, status: "M", added: text.includes("\0") ? [] : text.replace(/\n$/, "").split("\n"), removed: [] };
   });
+}
+
+// The merge base against the working tree: staged, unstaged and untracked (not ignored) files all count.
+export function worktreeChanges({ base, cwd = process.cwd() }) {
+  const mergeBase = git(["merge-base", resolveRef(base, cwd), "HEAD"], cwd).trim();
+  const files = diffChanges(mergeBase, null, cwd);
+  const root = toplevel(cwd);
+  for (const p of git(["ls-files", "--others", "--exclude-standard", "-z"], cwd).split("\0").filter(Boolean)) {
+    if (isExcluded(p)) continue;
+    const text = readFileSync(path.join(root, p), "utf8");
+    files.push({ path: p, status: "A", added: text.includes("\0") || !text ? [] : text.replace(/\n$/, "").split("\n"), removed: [] });
+  }
+  return files;
+}
+
+// This file's own list, deliberately separate from scripts/risk-signals.mjs's dependency-manifest glob, which also names lockfile-like inputs (requirements*.txt) that are not package roots.
+export const PACKAGE_MANIFESTS = Object.freeze(["package.json", "pyproject.toml", "setup.py", "Cargo.toml", "go.mod", "Gemfile", "composer.json", "pom.xml", "build.gradle", "build.gradle.kts", "Package.swift", "pubspec.yaml", "mix.exs", "*.csproj"]);
+
+const holdsManifest = (dir) => {
+  let names;
+  try {
+    names = readdirSync(dir);
+  } catch {
+    return false;
+  }
+  return names.some((n) => PACKAGE_MANIFESTS.some((m) => (m.startsWith("*.") ? n.endsWith(m.slice(1)) : n === m)));
+};
+
+// A file's package root is the nearest ancestor directory holding a manifest, checked on disk under `root`; the repo root counts as one.
+export function packageRoots(files, root) {
+  const roots = new Set();
+  for (const file of files) {
+    let dir = path.posix.dirname(file);
+    while (dir !== "." && !holdsManifest(path.join(root, dir))) dir = path.posix.dirname(dir);
+    roots.add(dir);
+  }
+  return [...roots].sort();
 }
 
 export function loadRepoRisk(root) {
@@ -157,8 +199,9 @@ export function matchSignals(files, { signals = BUILTIN_SIGNALS, quiet = new Map
 export function scanRisk({ scope, base, branch, paths, cwd = process.cwd() }) {
   if (typeof path.matchesGlob !== "function") throw new Error("this Node has no path.matchesGlob, which the risk scan needs");
   const repo = loadRepoRisk(git(["rev-parse", "--show-toplevel"], cwd).trim());
-  const files = scope === "branch" ? rangeChanges({ base, branch, cwd }) : pathChanges({ paths, cwd });
-  return matchSignals(files, { signals: [...BUILTIN_SIGNALS, ...repo.signals], quiet: repo.quiet });
+  const files = scope === "branch" ? rangeChanges({ base, branch, cwd })
+    : scope === "worktree" ? worktreeChanges({ base, cwd }) : pathChanges({ paths, cwd });
+  return { ...matchSignals(files, { signals: [...BUILTIN_SIGNALS, ...repo.signals], quiet: repo.quiet }), files };
 }
 
 const KNOBS = ["auto", "single", "panel"];
@@ -216,7 +259,7 @@ function writeRecord(cwd, caller, record) {
   atomicWrite(file, JSON.stringify(record, null, 2) + "\n");
 }
 
-const USAGE = "run review-depth.mjs select|consent — see playbooks/reviewing-code.md § 3";
+const USAGE = "run review-depth.mjs select|consent|scan — see playbooks/reviewing-code.md § 3";
 class UsageError extends Error {}
 const usage = (message) => { throw new UsageError(message); };
 const oneOf = (flags, name, allowed, hint = "") => allowed.includes(flags[name])
@@ -264,6 +307,16 @@ function select(flags, cwd) {
     maxChunks: MAX_CHUNKS[profile], recordPath: DECISION_FILES[caller] };
 }
 
+// The routine tier's risk scan: reads the change and writes no decision record.
+function scan(flags, cwd) {
+  const base = flags["--base"] ?? usage("scan needs --base");
+  if (!isValidRefName(base, cwd)) usage(`"${base}" is not a valid ref name`);
+  const { matched, quieted, files } = flags["--worktree"]
+    ? scanRisk({ scope: "worktree", base, cwd })
+    : scanRisk({ scope: "branch", base, branch: "HEAD", cwd });
+  return { signals: matched, quieted, packages: packageRoots(files.map((f) => f.path), toplevel(cwd)) };
+}
+
 function consent(flags, cwd) {
   const caller = oneOf(flags, "--caller", CALLERS);
   const answer = ["panel", "single"].includes(flags["--answer"]) ? flags["--answer"] : usage("--answer must be panel or single");
@@ -279,14 +332,14 @@ function consent(flags, cwd) {
 
 const FLAGS = {
   "--reviewDepth": "value", "--scope": "value", "--profile": "value", "--caller": "value", "--run": "value",
-  "--base": "value", "--branch": "value", "--paths": "repeat", "--lenses": "value", "--answer": "value",
+  "--base": "value", "--branch": "value", "--paths": "repeat", "--lenses": "value", "--answer": "value", "--worktree": "none",
 };
 
 function main(argv) {
   try {
     const { flags, positionals } = parseFlags(argv, FLAGS, { allowPositionals: true, requireValues: "nonEmpty" });
     const [sub] = positionals;
-    const commands = { select, consent };
+    const commands = { select, consent, scan };
     if (!commands[sub]) usage(`unknown subcommand ${JSON.stringify(sub ?? null)} — ${USAGE}`);
     console.log(JSON.stringify(commands[sub](flags, process.cwd())));
   } catch (e) {
