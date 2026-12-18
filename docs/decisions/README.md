@@ -5,6 +5,32 @@ reversal have somewhere to point. Newest first. Each entry: the decision, why, a
 supersedes. Historical documents (the dry-run report, platform notes, the founding spec)
 are evidence of their moment — they get a forward pointer here, never a rewrite.
 
+## 2026-12-18 — The subagent budget is removed: it failed its pre-registered keep rule (#609, #625)
+
+**Decision:** remove the limiter, its budget notes and denies, the hand-over protocol (`status: reset`, `Verdict: reset`, the continuation file and the reset cap) and the `subagentBudget` knob (the knob in a later commit of this PR). Doctor's `### Task-review rejects by implementer depth band (observed)` section goes with them; its session-end table stays, and doctor keeps parsing the old `agent-trace` rows and `reset k of n` ledger lines. The session-side reset rule, `scripts/reset-rule.mjs` and the depth probe are untouched, and so is the coordinator's stage budget.
+
+**Why:** the rule was frozen before measuring: keep the budget only if its net saving is at least 20% of the predecessors' cost and its damage at most 5% of hand-overs. Over every run record and subagent transcript on disk: 86 cost-rule agents, 55 of 61 implementers handed over, 36 successors matched, net saving 23.1% (12.3% when the restart is priced as the successor's cost before its first edit), damage 6 of 66 hand-overs = 9.1%, four of them the Workflow losses #609 documents. Damage is over the bar, so discard. (assumption) for any reader without that local corpus, which is not in the repository. #540, if pursued, designs its own checkpoint for a dispatch that dies.
+
+**Supersedes:** the subagent parts of `## 2026-10-07 — Fifth hook-like component: the function-hook module` (the `subagentBudget` tiers and the budget notes) and of `## 2026-12-03 — cost-based reset replaces the fixed 15/20 bands where cost is known (#531, #487)` (the subagent reset, its continuation file, the reset cap and the `Verdict: reset` form).
+
+**Budgets:** every cut below is a ratchet figure `node scripts/validate.mjs` reports after this change.
+
+```text
+budget: context-budget.json commands/continue.md 92998
+budget: context-budget.json commands/cycle.md 116434
+budget: context-budget.json playbooks/executing-waves.md 133832
+budget: context-budget.json playbooks/learning-from-sessions.md 67339
+budget: context-budget.json playbooks/profiling-sessions.md 44571
+budget: context-budget.json playbooks/receiving-review.md 131808
+budget: context-budget.json playbooks/scoping-the-request.md 39313
+budget: context-budget.json playbooks/sweeping-mechanical-changes.md 91950
+budget: context-budget.json playbooks/taking-the-fast-path.md 57835
+budget: context-budget.json playbooks/triaging-issues.md 26613
+budget: context-budget.json playbooks/writing-the-findings-document.md 69954
+budget: context-budget.json references/delegation.md 13306
+budget: context-budget.json references/evidence.md 14671
+```
+
 ## 2026-12-18 — The reset rule decides execution → branch-review; resumes name their stage (#625)
 
 **Decision:** the `execution → branch-review` row of `references/handoff.md` is a `Reset rule` row, no longer a fixed `Clear + /devcycle:continue`. `commands/continue.md` appends its session row with `--stage <the state file's stage:>` (`--stage execution` in § Execution resume) so a resumed session's cost is charged to the stage it resumed. `playbooks/planning-waves.md` § Execution strategy gains a third consideration, fewer and larger waves, and `scripts/brief-completeness-check.mjs` notes each `## Dispatch Map` wave line after the first that carries no parenthesised reason.

@@ -78,9 +78,8 @@ what comes next, `depthBand` is this session's band and `depthReset` the reset r
 `{ action, rule }` for it; a red gate, a bounce or a cap is an `action`, exit 2 or 3 a stop.
 
 1. **Position first.** The wave setup `/devcycle:continue` ran gives each task its `next` action; a
-   committed task is done — never re-dispatch it. At `reset-implementer` or `reset-reviewer` the
-   re-dispatch carries the continuation, the `ref=` of the task's last ledger line, as step 4 or 5
-   does at `reattempt-reset`.
+   committed task is done — never re-dispatch it. An old ledger's `reset-implementer` or `reset-reviewer` re-dispatches
+   from the saved brief, as `dispatched` does.
 2. **Slice the brief**, carrying exactly: the task's id (the plan's task number); `**Files:**`
    (create/modify/test); `**Interfaces:**` (consumes/produces, exact signatures); `**Dependencies:**`; the
    `**Evidence:**` class from the plan; an `**Evidence tail:** <N>` line, `<N>` from the profile; the
@@ -137,9 +136,6 @@ what comes next, `depthBand` is this session's band and `depthReset` the reset r
    `review-round` line, and prints `reviewBriefPath`, `findingsPath` and `reviewRound`. `review` →
    step 5. `bounce` or `missing-report` → back to the implementer with its `findings`, no reviewer
    dispatch. `needs-user` → the user decides (driven: a `needs-user` stop).
-   `reattempt-reset` (the envelope's `status: reset`) → re-dispatch a fresh implementer with
-   `task-dispatch.mjs --role implementer --reattempt --continuation <continuationPath>`, no brief on
-   stdin: it spends no retry, only the reset cap (`references/resume.md` § Retry caps).
    The coordinator neither produces nor reads the task diff; step 5 does both.
 5. **Dispatch devcycle:task-reviewer** (read-only apart from its own findings file), on intake's
    `reviewDispatchModel`, no override when it is `null` (`references/model-routing.md` § Roles), with the brief, the report path, the task's file list, the
@@ -161,9 +157,6 @@ what comes next, `depthBand` is this session's band and `depthReset` the reset r
    next round's review. `missing-findings` (an absent or unparseable findings file, named by
    `reason`) → re-dispatch the reviewer for the same round with that `reason` (and `expected`, the
    verdict form, when `task-verdict.mjs` returned it), no verdict acted on. `needs-user` → the user decides (driven: a `needs-user` stop).
-   `reattempt-reset` (the findings file's `Verdict: reset`) → re-dispatch the reviewer for the same
-   round with `task-dispatch.mjs --role reviewer --reattempt --continuation <continuationPath>`,
-   that findings file being its continuation.
    Cap: 3 rounds per task; one round is one reviewer dispatch plus the implementer's fix pass, and a
    failed green gate rejects its round too. A task that reaches round 3 without a commit exits
    `exhausted-unresolved` — `task-verdict.mjs` or `task-commit.mjs` writes that status — and is

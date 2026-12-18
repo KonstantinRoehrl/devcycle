@@ -25,9 +25,6 @@ const SITES = [
   ["docs/design/README.md", `or it reaches ${C}% of its context window`],
   ["docs/design/README.md", `a budget note from ${OB}% when the cost cannot be priced`],
   ["docs/design/README.md", `refuses reads at ${C}%, or ${HS}% on the fallback`],
-  ["docs/README.md", `or reaches ${C}% of its window`],
-  ["docs/README.md", `a budget note from ${OB}% when the cost cannot be priced`],
-  ["docs/README.md", "refuses `Read`/`Grep`/`Glob`/`WebFetch`/`WebSearch` at " + `${C}%, or ${HS}% on the fallback`],
   ["docs/README.md", `marking \`warn\` from ${OB}% and \`breach\` from ${HS}% of the subagent's context window`],
 ];
 

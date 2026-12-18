@@ -916,13 +916,6 @@ test("harvested: task-reviewer/owns-its-findings-file — the reviewer has Write
   assert.match(e, /`missing-findings`[^→]*→ re-dispatch the reviewer for the same round(?:(?!\.\s)[\s\S]){0,200}?no verdict\s+acted on/);
 });
 
-test("both bounded task agents know their own form of the reset the hooks module asks for", () => {
-  assert.match(read("agents/task-reviewer.md"), /findings file with a `Verdict: reset` line/);
-  const implementer = read("agents/implementer.md");
-  assert.match(implementer, /`Continuation file:` line/);
-  assert.match(implementer, /`status: reset`[\s\S]{0,120}?skips both checks/);
-});
-
 test("harvested: fast-path/mini-cycle — the fast path keeps its evidence files and its one-reviewer floor", () => {
   const t = read("playbooks/taking-the-fast-path.md");
   assert.ok(t.includes(".devcycle/evidence/fast-before.txt"), "fast-path before-evidence path missing");
@@ -2817,22 +2810,14 @@ test("the run-record table says a resume that goes straight to the driver record
   assert.match(row ?? "", /a resume that goes straight to the driver runs no mark and does no work, so it leaves only its `session-end` row/);
 });
 
-test("a reset hands back through the envelope or the verdict and is re-dispatched with its continuation inside the reset cap", () => {
-  const delegation = read("references/delegation.md");
-  assert.match(delegation, /^status: complete \| blocked \| reset$/m);
-  assert.match(delegation, /`status: reset` answers the hooks module's reset note/);
-  assert.match(read("references/evidence.md"), /^Verdict: accept \| needs-changes \| reset$/m);
-  const waves = read("playbooks/executing-waves.md");
-  assert.match(waves, /task-dispatch\.mjs --role implementer --reattempt --continuation <continuationPath>/);
-  assert.match(waves, /task-dispatch\.mjs --role reviewer --reattempt --continuation <continuationPath>/);
-  assert.match(waves, /`reset-implementer` or `reset-reviewer`/);
-  const cap = read("references/resume.md").match(/\*\*Reset cap\.\*\*[\s\S]*?\n\n/)?.[0] ?? "";
-  assert.match(cap, /counts against none of the caps above/);
-  assert.match(cap, /`RESET_CAP` \(`scripts\/task-ledger\.mjs`\)/);
-  assert.doesNotMatch(cap, /\b(?:two|2) (?:resets|re-dispatches)\b/, "the reset cap restates RESET_CAP");
-  assert.match(read("references/resume.md"), /\| `report-received outcome=reset <k> of <cap>` or `review-verdict outcome=reset <k> of <cap>` \|/);
-  assert.match(read("references/ledger.md"), /--status complete\|blocked\|reset/);
-  assert.match(read("references/ledger.md"), /\[--round <n> \| --reattempt \[--continuation <path>\]\]/);
+test("no subagent budget: no agent, reference or playbook tells a subagent about budget notes or a reset hand-over", () => {
+  for (const p of ["agents/implementer.md", "agents/task-reviewer.md", "agents/researcher.md", "references/delegation.md",
+    "references/evidence.md", "references/resume.md", "playbooks/executing-waves.md"]) {
+    const t = read(p);
+    for (const gone of ["status: reset", "Verdict: reset", "Continuation file:", "--continuation", "budget note", "Reset cap", "subagentBudget"])
+      assert.ok(!t.includes(gone), `${p} still says ${gone}`);
+  }
+  assert.doesNotMatch(read("references/evidence.md"), /^Verdict: accept \| needs-changes \| reset$/m);
 });
 
 // Opt-in integrity: an agent never opts a cycle into drive mode. The `drive:` state row is written

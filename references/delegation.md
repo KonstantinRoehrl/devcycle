@@ -44,9 +44,7 @@ govern what the coordinator does itself; the reset rule below governs when the s
 over budget alone never stops a stage at its next boundary.
 A boundary arrives only once every dispatch in flight has handed back: neither the counters nor the
 rule shortens that wait, and a stage never pauses mid-flight. Keep both counts yourself: the hooks
-module's stage meter shows them only on the human's status line. A subagent's budget is the
-`subagentBudget` knob's tier: `warn`, the default, only adds a reset note to its tool results;
-only `enforce` also refuses its reads; `off` does neither.
+module's stage meter shows them only on the human's status line.
 
 A third figure is measured rather than estimated: **context depth**, which a running session
 reads off its own transcript —
@@ -162,19 +160,13 @@ the content itself. `references/evidence.md` owns the report shape and
 **Implementer** — the dispatch's entire final output:
 
 ```
-status: complete | blocked | reset
+status: complete | blocked
 report: .devcycle/reports/<task-id>.md
 files: <comma-separated paths>
 on-device items: <count> | none
 deviations: <count> | none
 lessons: <N matched / M read>
 ```
-
-`status: reset` answers the hooks module's reset note: the implementer wrote what is done, what is
-left and the files it touched to the continuation file its brief's `Continuation file:` line names,
-then its report, and `scripts/task-intake.mjs` turns it into a re-dispatch of a fresh implementer
-with that file. A task reviewer resets through its verdict instead (`references/evidence.md`
-§ Reviewer verdicts).
 
 **Task reviewer** — the dispatch's entire final output:
 

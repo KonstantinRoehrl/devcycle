@@ -29,8 +29,7 @@ must come back.
 
 ## Report
 
-You cannot write files, so the complete report is your reply. If a budget note arrives, stop
-gathering and send what you have, marking every unanswered question as open.
+You cannot write files, so the complete report is your reply.
 
 Return what `The research dispatch` lists under **What it returns**, shaped per
 `${CLAUDE_PLUGIN_ROOT}/references/output.md`.

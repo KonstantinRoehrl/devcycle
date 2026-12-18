@@ -60,7 +60,7 @@ two logs never merge. One row per write site, not a restatement of `tests/fixtur
 | `agent-depth` | once per subagent, on its unheld `SubagentStop`, from a session with a `session` row in the run `.devcycle/state.md` names — a kind of its own, separate from `dispatch`, so an implementer dispatch is never counted twice; `depth` is classed by the bands `scripts/depth-bands.mjs` owns against the subagent's window: the one Claude Code reported (the hooks module hands it over through `hooks/mod-sink.mjs` in `.devcycle/agent-windows/<run>.jsonl`), else the pricing table's or assumed one for the model, else the class is `unknown`, which writes no `depth-breach` event; optional `window` and `windowSource` (`platform`, `pricing`, `assumed`) record the window used | `hooks/dispatch-sensor.mjs` |
 | `agent-cost` | one row per released `SubagentStop`, under the same agentId as the agent's `agent-depth` row. The token fields and `usd` cover only what the agent spent since its earlier `agent-cost` rows in the run, and `continuationOf` is the number of those rows. `usd` is null when that spend cannot be priced, and only then does `measurement` say why: `unpriced-model:<id>`, `no-priced-turns` or `missing-transcript` for this transcript, `earlier-row-unpriced` when only an earlier row lacked a price. A planning agent's row (one with a `role`) also carries `sourcePrints`, the number of its Bash calls that printed a source file, and `reads`, the estimated tokens it read per path. A drafter's row may carry `codePinned`, `newAbstraction`, `maxFiles` and `crossPackage`, taken from the `factsTag` in its description. A checker's row may carry `round`, read from a `plan-checker: round <n> — …` description, which doctor's P9 uses | `hooks/dispatch-sensor.mjs` |
 | `plan-stats` | once, at the planning handoff — spec and plan byte sizes, `fenceShare` and `nonTestFenceShare`, task and wave counts, the plan `strategy`, drafter count, `subagentUsd`, `specReview`, `estUsd` and `coordinatorDepthPct` | `playbooks/planning-waves.md` |
-| `agent-trace` | once per finished subagent turn in a session with a `session` row in the run — the hooks module's view of that subagent, under the same agentId as its `agent-depth` row; a continued agent writes another; `windowSource` is as on `agent-depth`, null when no window is known; `peakBand` is null then, and for a turn with no measured step; `endRule` is the reset rule of the last budget note or refused read (null when none), and `costBeforeFirstEdit` the priced steps of an agent's first turn before its first edit other than its continuation file, report or findings file (null on a continuation turn), which `scripts/reset-figures.mjs` takes the subagent reset cost from | `hooks/devcycle-mod.mjs`, through `hooks/mod-sink.mjs` |
+| `agent-trace` | once per finished subagent turn in a session with a `session` row in the run — the hooks module's view of that subagent, under the same agentId as its `agent-depth` row; a continued agent writes another; `windowSource` is as on `agent-depth`, null when no window is known; `peakBand` is null then, and for a turn with no measured step; rows written before 2026-12-18 may carry `warned`, `refused`, `endRule` and `costBeforeFirstEdit`, which nothing reads now | `hooks/devcycle-mod.mjs`, through `hooks/mod-sink.mjs` |
 | `event` | `gate-fail` / `gate-pass-clean` once per green-gate run that rejects the round or records the commit, at step 6 (a record from before the per-commit proof may also carry the retired `gate-deferred-foreign-change`); `review-reject` once per `needs-changes` round, at step 5, carrying that round's first `Culprit` slug and `--attributedBy coordinator`; `user-correction-at-gate` at any AskUserQuestion the user answers via "Other", carrying `--culprit <the nearest culprits.json slug, else novel:<slug>> --attributedBy coordinator` chosen by the coordinator from what the correction was about — the stage and the slug only, never the typed text; `depth-breach` alongside every `agent-depth` row marked `breach`; `gate-ran` once per `scripts/plan-check.mjs` run, carrying `result: pass|fail`, on `fail` `legs` — the failing plan-check legs as a comma list — and `planDigest`, the first 12 hex of the checked plan's sha256, by which doctor's P9 skips an identical re-run; `spec-review` once per brainstorm spec-claims review, carrying `result: pass` for a clean report and `fail` for findings, and `specSource: drafted|ticket` for where the spec came from; `review-depth` once per in-cycle branch review, once round 1's engine returns, carrying `reviewDepth: single|panel` for the engine that ran, `depthKnob: auto|single|panel` for the knob that allowed it and `consent: none|panel|single` for the answer to `auto`'s question and `lensPlan: combined|full` for the lens plan `select` returned; `stop-request` once per stop request the driver finds on disk before starting a session, with no `drive` row, since no session ran; `advisor-cap` once per driver stop between sessions at the advisor cap, likewise with no `drive` row; `research-verdict` when brainstorm's research verdict settles, and again on a later stop or request. **A gate appends it exactly when a run record exists at that moment.** Everything else follows: a run-bearing command's stages append (`commands/cycle.md` mints the record, `commands/continue.md` resumes it), a standalone command's gates have no run to append to, a gate reached before the mint has none yet, and a surface reachable both ways appends only on the entry where the run exists — so a run carrying no `user-correction-at-gate` event says nothing about gates outside that boundary | `scripts/task-commit.mjs`, `scripts/task-verdict.mjs`, and every in-cycle surface that asks; `hooks/dispatch-sensor.mjs` (`depth-breach`); `scripts/plan-check.mjs` (`gate-ran`); `commands/cycle.md` (`spec-review`); `scripts/drive-execution.mjs` (`stop-request`, `advisor-cap`); `references/brainstorm-research.md` (`research-verdict`); `playbooks/reviewing-the-branch.md` (`review-depth`) |
 
 ## Task scripts
@@ -73,7 +73,7 @@ Each prints one JSON object (`ok`, `action`, `appended` — the keys it wrote an
 run-record row — `depthBand` and `depthReset`) and exits non-zero only on a usage (2) or environment (3) error. A usage error names every missing required
 flag at once; `--help` answers `action: "usage"` with the script's `required` and `optional` flags, exit 0.
 
-- `node "${CLAUDE_PLUGIN_ROOT}/scripts/task-dispatch.mjs" --run <run-id> --task <id> --role implementer|reviewer [--round <n> | --reattempt [--continuation <path>]] [--steps-unspecified] [--orchestrator <id>] [--model <alias|id>]`,
+- `node "${CLAUDE_PLUGIN_ROOT}/scripts/task-dispatch.mjs" --run <run-id> --task <id> --role implementer|reviewer [--round <n> | --reattempt] [--steps-unspecified] [--orchestrator <id>] [--model <alias|id>]`,
   the brief on stdin, immediately before each dispatch: writes it to
   `.devcycle/briefs/<id>-<role>[-round-<n>].md` (an implementer's with its `**Lessons:**` line filled
   from the task's matched lessons), appends `dispatched` or `review-round`, each recording the policy's audit string as
@@ -81,15 +81,7 @@ flag at once; `--help` answers `action: "usage"` with the script's `required` an
   time, which an implementer's `dispatch` row takes. A reviewer dispatch refuses any round but the
   task's next, and first moves aside a findings file already at that round's path. An explicit `--model` above the cycle's ceiling exits 3 and writes nothing. The result's routing fields are `model`, `dispatchModel`, `effort` (`inherit`, or the level to pass to the Agent tool), `rung` (null for a reviewer) and `modelOutcome`. `--reattempt` reads no
   stdin: it re-sends the brief already saved for the task's open round (a reviewer) or its latest
-  `dispatched` round (an implementer) at the next retry, adding no lessons and no gate tail. With
-  `--continuation <path>` (a reset's, either role) it replaces the brief's
-  `## Where the agent before you stopped` section with that file, opens the line's outcome with
-  `reset <n> of <RESET_CAP>` and, once the line is written, moves the file aside to
-  `<path minus .md>.stale-<retry>.md`, refusing once the round has spent `RESET_CAP` resets. Every
-  fresh implementer brief ends with a `Continuation file:` line. Every implementer dispatch moves a
-  file at that path aside the same way; a plain `--reattempt` first carries one written since the
-  dispatch it re-attempts started, spending no reset. Every implementer dispatch writes
-  `.devcycle/reset-figures.json` for the hooks module. An implementer
+  `dispatched` round (an implementer) at the next retry, adding no lessons and no gate tail. A reset's outcome `reset k of n` is read only in ledgers written before 2026-12-18. An implementer
   brief whose task resolves a gate ends with its `**Gate command:**` line, which cites
   `references/evidence.md` § File-backed evidence for the before/after rule. The dispatch record also
   names the session (`sessionId`), and `--capture-cmd "<cmd>"` (implementer only) ends the brief with
@@ -107,17 +99,13 @@ flag at once; `--help` answers `action: "usage"` with the script's `required` an
   dispatch that ended without its output, a quiet one `--stopped` names, or one that never started.
   `--wait <ms>` (1 to 590000, under the Bash tool's maximum timeout) prints once a line's action is
   not `wait`, nothing is in flight or `<ms>` has passed.
-- `node "${CLAUDE_PLUGIN_ROOT}/scripts/task-intake.mjs" --run <run-id> --task <id> --report <path> --status complete|blocked|reset --agent-type <type> --model <id> --model-source explicit|inherited [--agent-id <id>] [--compose-review]`
+- `node "${CLAUDE_PLUGIN_ROOT}/scripts/task-intake.mjs" --run <run-id> --task <id> --report <path> --status complete|blocked --agent-type <type> --model <id> --model-source explicit|inherited [--agent-id <id>] [--compose-review]`
   (`--model` an id, never a tier word) once the implementer's envelope returns, against the task's latest `dispatched` line:
   `status: blocked` appends `report-received outcome=blocked` (action `needs-user`);
-  `status: reset` appends `report-received outcome=reset <k> of <RESET_CAP>` with the continuation
-  file its brief's `Continuation file:` line names as `ref=` (action `reattempt-reset` with
-  `continuationPath`; `needs-user` past the cap, and an `outcome=blocked` line when that line or
-  file is missing or the file predates the dispatch), and writes no `dispatch` row; a missing report,
-  or one with no `- Evidence:` line, appends `outcome=rejected (missing report file)` (`missing-report`);
+  a missing report, or one with no `- Evidence:` line, appends `outcome=rejected (missing report file)` (`missing-report`);
   a report failing `authored-claims-check.mjs` or `evidence-completeness-check.mjs --task <id>` (its
   `cmd:` held to the task's gate through this ledger's plan) appends `outcome=rejected (intake bounce)` with its findings file as `ref=` (`bounce`); a clean one appends
-  `outcome=complete` (`review`), whose result carries the reviewer's `reviewModel`, `reviewDispatchModel` and `reviewDecision`. Each of these but `status: reset` writes the `dispatch` row. With
+  `outcome=complete` (`review`), whose result carries the reviewer's `reviewModel`, `reviewDispatchModel` and `reviewDecision`. Each of these writes the `dispatch` row. With
   `--compose-review`, `review` also composes the reviewer brief and runs the reviewer dispatch above
   in-process, adding `reviewBriefPath`, `findingsPath` and `reviewRound`; a `review-round` for that
   round already after the latest `report-received` makes it write nothing and print those paths.
@@ -130,8 +118,6 @@ flag at once; `--help` answers `action: "usage"` with the script's `required` an
   `outcome=rejected (unparseable findings file: <reason>)`, `<reason>` one of `no verdict line`,
   `conflicting verdicts`, `needs-changes without a valid culprit`, `accept lists a blocking finding`;
   both answer `missing-findings` with that `reason` and the `expected` verdict form;
-  a `Verdict: reset` appends `review-verdict outcome=reset <k> of <RESET_CAP>` with the findings
-  file as `ref=` and no run-record row (action `reattempt-reset`; `needs-user` past the cap);
   else `outcome=accepted`
   or `rejected (blocking <n>)`, the `verdict` row and, on `needs-changes`, the `review-reject` event row (`accepted` /
   `rejected`). A rejected round 3 writes the exhausted-unresolved status `references/resume.md` reads;
