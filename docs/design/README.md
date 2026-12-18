@@ -144,7 +144,7 @@ devcycle/                (public GitHub repo)
 │   ├── lib/agent-windows.mjs          # the per-run .devcycle/agent-windows/<run>.jsonl: the module's sink appends a subagent's reported context window, the depth-sensor reads it
 │   ├── workload-sensor.mjs       # PostToolUse(Bash) commit-sensor: re-derives the run's workload record (#139)
 │   ├── dispatch-sensor.mjs       # SubagentStop depth-sensor: one agent-depth record and one agent-cost record per finished subagent; holds an implementer that stops before its report; on a released stop marks its dispatch record ended and retires it in the process registry; on Stop holds the live driver's turn while a dispatch works
-│   ├── devcycle-mod.mjs          # the hooks module (in-process, no Node): agent-trace observer, subagentBudget limiter, stage meter, handoff notification relay, drive band
+│   ├── devcycle-mod.mjs          # the hooks module (in-process, no Node): agent-trace observer, stage meter, handoff notification relay, drive band
 │   └── mod-sink.mjs              # the module's Node side: the joined check, agent-trace writes and the window write
 ├── references/                   # L3 — one owner per convention; enumerated in §15.1
 ├── scripts/                      # L4 — validate.mjs, doctor.mjs, dream.mjs, the checkers, bump-version.mjs
@@ -272,7 +272,6 @@ dedup → reconciler ranks confirmed findings.
   "learnStalenessSessions": 5,
   "learnStalenessDays": 14,
   "learnSessionCap": 100,
-  "subagentBudget": "off | warn | enforce",
   "handoffNotification": "off | terminal | push | both",
   "executionMode": "ask | manual | unattended",
   "driveWatch": "end | wave | all",
@@ -326,12 +325,6 @@ dedup → reconciler ranks confirmed findings.
   whole-root scan did), and the read counters `readSessions` / `readFiles` (resolution and
   ownership, including this knob's floor, in `references/config.md` § Learn staleness).
 - Once encoded, corresponding personal memories (e.g. never-local-merge-to-dev) are deleted.
-- `subagentBudget` (added 2026-10-07) is the hooks module's limiter tier: `warn`, the default,
-  adds a reset note to a subagent's next tool result once carrying its context costs more than a
-  fresh agent would or it reaches 35% of its context window, then to every fifth one, and
-  a budget note from 15% when the cost cannot be priced; `enforce` also
-  refuses reads at 35%, or 20% on the fallback; `off` does neither. A fork or a
-  teammate is never limited. It is profile-independent, so it takes no `auto`.
 - `handoffNotification` (added 2026-10-16) is whether devcycle tells the user that a handoff is
   safe to clear, and that an unattended run stopped for them: `off`, the default; `terminal`, raised
   by the hooks module through Claude Code's own notification channel; `push`, a push notification;

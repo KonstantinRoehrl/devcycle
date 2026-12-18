@@ -2820,6 +2820,14 @@ test("no subagent budget: no agent, reference or playbook tells a subagent about
   assert.doesNotMatch(read("references/evidence.md"), /^Verdict: accept \| needs-changes \| reset$/m);
 });
 
+test("subagentBudget is retired: a changelog notice, a retired contract knob, and no surface copy left", () => {
+  assert.match(read("docs/configuration/config-changelog.md"), /change: removed\n  key: subagentBudget\n  note: "[^"]+"/);
+  assert.ok(JSON.parse(read("tests/fixtures/cycle-format-contract.json")).retiredKnobs.includes("subagentBudget"));
+  for (const p of [".claude-plugin/plugin.json", "commands/cycle.md", "commands/continue.md", "references/config.md",
+    "docs/configuration/README.md", "docs/design/README.md", "docs/platform-notes.md"])
+    assert.ok(!read(p).includes("subagentBudget"), `${p} still names subagentBudget`);
+});
+
 // Opt-in integrity: an agent never opts a cycle into drive mode. The `drive:` state row is written
 // only by /devcycle:continue at execution start (references/drive.md owns its forms and writers;
 // references/resume.md only names the row), and the opt-in ledger line only by the first driven session,

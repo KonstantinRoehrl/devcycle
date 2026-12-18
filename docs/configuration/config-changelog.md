@@ -203,6 +203,10 @@ marker with the version the change lands in, since only the release computes tha
   change: removed
   key: crossModelReview
   note: "the cross-model review lens and Codex support were removed (#594); a stored value is ignored and can be deleted from settings.json"
+- version: "0.42.0"
+  change: removed
+  key: subagentBudget
+  note: "the subagent budget was removed after failing its pre-registered keep rule (#609, #625): no budget note or deny reaches a subagent; a stored value is ignored and can be deleted from settings.json"
 ```
 
 ## Root cause — `devcycle:continue` cost regression at 0.12.0 (#82)

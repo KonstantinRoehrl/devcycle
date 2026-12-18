@@ -16,15 +16,6 @@ const C = wholePercent(CEILING);
 const SITES = [
   ["references/delegation.md", `over budget at ≥${OB}% of the window, hard stop at ≥${HS}%`],
   ["references/delegation.md", `always at ≥${C}% of the window`],
-  [".claude-plugin/plugin.json", `or once it reaches ${C}% of its context window`],
-  [".claude-plugin/plugin.json", `falls back to a budget note from ${OB}%`],
-  [".claude-plugin/plugin.json", `refuses Read, Grep, Glob, WebFetch and WebSearch at ${C}%, or at ${HS}% on the fallback`],
-  ["docs/configuration/README.md", `or it reaches ${C}% of its window`],
-  ["docs/configuration/README.md", `unpriced, a budget note from ${OB}%`],
-  ["docs/configuration/README.md", `refuses reads at ${C}%, or ${HS}% on the fallback`],
-  ["docs/design/README.md", `or it reaches ${C}% of its context window`],
-  ["docs/design/README.md", `a budget note from ${OB}% when the cost cannot be priced`],
-  ["docs/design/README.md", `refuses reads at ${C}%, or ${HS}% on the fallback`],
   ["docs/README.md", `marking \`warn\` from ${OB}% and \`breach\` from ${HS}% of the subagent's context window`],
 ];
 

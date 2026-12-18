@@ -134,17 +134,6 @@
       "default": 100,
       "description": "How many sessions a single /devcycle:learn run may mine. Planning ranks candidates by recency and reads only this many, so raising it raises the run's cost proportionally. Minimum 1 — a cap of 0 is refused rather than silently mining nothing. Default: 100."
     },
-    "subagentBudget": {
-      "type": "string",
-      "title": "Subagent budget",
-      "default": "warn",
-      "options": [
-        "off",
-        "warn",
-        "enforce"
-      ],
-      "description": "What devcycle's hooks module does when a subagent of a devcycle run goes past its context budget. One of: off (nothing), warn (adds a reset note to the subagent's next tool result once carrying its context costs more than a fresh agent would, or once it reaches 35% of its context window, and then to every fifth one; when the cost cannot be priced it falls back to a budget note from 15%), enforce (warn, and also refuses Read, Grep, Glob, WebFetch and WebSearch at 35%, or at 20% on the fallback; never Write, Edit or Bash). A fork or a teammate is never limited. Profile-independent. Default: warn."
-    },
     "executionMode": {
       "type": "string",
       "title": "Execution mode",

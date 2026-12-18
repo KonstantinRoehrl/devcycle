@@ -5,6 +5,29 @@ reversal have somewhere to point. Newest first. Each entry: the decision, why, a
 supersedes. Historical documents (the dry-run report, platform notes, the founding spec)
 are evidence of their moment — they get a forward pointer here, never a rewrite.
 
+## 2026-12-18 — The subagentBudget knob is retired (#609)
+
+**Decision:** the `subagentBudget` knob leaves `userConfig`, `ROSTER`, `references/config.md`'s roster, the option table and the design spec's § 7, and no command passes it to the resolver or mints it into a run record. The contract keeps it under `retiredKnobs` and `knobs`, `docs/configuration/config-changelog.md` carries its `change: removed` entry, the resolver ignores it in an old `knobs:` line, and `run-record` still accepts it in an old `knob` map.
+
+**Why:** the limiter it set is gone, so the knob configures nothing. For the reason the limiter went, see `## 2026-12-18 — The subagent budget is removed: it failed its pre-registered keep rule (#609, #625)`.
+
+**Supersedes:** the `subagentBudget` row of the knob roster and its `live` exception in `references/config.md`.
+
+**Budgets:** every cut below is a ratchet figure `node scripts/validate.mjs` reports after this change.
+
+```text
+budget: context-budget.json commands/learn.md 17255
+budget: context-budget.json commands/maintain.md 18492
+budget: context-budget.json commands/onboard.md 17543
+budget: context-budget.json commands/reconcile.md 24980
+budget: context-budget.json commands/review.md 38353
+budget: context-budget.json commands/verify.md 24708
+budget: context-budget.json playbooks/maintaining-the-repo.md 100607
+budget: context-budget.json playbooks/onboarding-a-repo.md 31702
+budget: context-budget.json playbooks/reviewing-code.md 107388
+budget: context-budget.json references/config.md 14723
+```
+
 ## 2026-12-18 — The subagent budget is removed: it failed its pre-registered keep rule (#609, #625)
 
 **Decision:** remove the limiter, its budget notes and denies, the hand-over protocol (`status: reset`, `Verdict: reset`, the continuation file and the reset cap) and the `subagentBudget` knob (the knob in a later commit of this PR). Doctor's `### Task-review rejects by implementer depth band (observed)` section goes with them; its session-end table stays, and doctor keeps parsing the old `agent-trace` rows and `reset k of n` ledger lines. The session-side reset rule, `scripts/reset-rule.mjs` and the depth probe are untouched, and so is the coordinator's stage budget.

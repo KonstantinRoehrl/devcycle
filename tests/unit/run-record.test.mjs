@@ -1041,7 +1041,7 @@ test("a cycle-start mint with one --knob per knob still records every knob", () 
   const knobs = {
     gitPolicy: "open-pr", reviewDepth: "auto", onDeviceGate: "auto",
     implementerModel: "auto", taskReviewerModel: "auto", branchReviewModel: "auto",
-    walkthroughModel: "auto", subagentBudget: "warn",
+    walkthroughModel: "auto",
   };
   const r = run([...MINT, "--repo", "/tmp/demo-flags9",
     ...Object.entries(knobs).flatMap(([k, v]) => ["--knob", `${k}=${v}`])], runs);
@@ -1062,6 +1062,14 @@ test("a run minted before crossModelReview was retired still records it and read
   assert.equal(session.status, 0, session.stderr);
   const record = readRunRecords(runs).get(hashSession("s"));
   assert.deepEqual(record?.knobs, { crossModelReview: "false", reviewDepth: "auto" });
+});
+
+test("a run minted before subagentBudget was retired still records it and reads back", () => {
+  const runs = makeTempDir("runs-");
+  const r = run([...MINT, "--repo", "/tmp/demo-flags-retired-budget", "--knob", "subagentBudget=warn", "--knob", "reviewDepth=auto"], runs);
+  assert.equal(r.status, 0, r.stderr);
+  const row = JSON.parse(readFileSync(recordPath("/tmp/demo-flags-retired-budget", r.stdout.trim()), "utf8"));
+  assert.deepEqual(row.knobs, { subagentBudget: "warn", reviewDepth: "auto" });
 });
 
 const RR = fileURLToPath(new URL("../../scripts/run-record.mjs", import.meta.url));

@@ -37,7 +37,7 @@ loads, never in a file a stage opens with Read (`docs/platform-notes.md` § (a))
 stages through one channel:
 
 - **Commands resolve.** Every entry command except `/devcycle:doctor`, which consumes no knob,
-  runs `node "${CLAUDE_PLUGIN_ROOT}/scripts/resolve-knobs.mjs"` with all nineteen rendered
+  runs `node "${CLAUDE_PLUGIN_ROOT}/scripts/resolve-knobs.mjs"` with all eighteen rendered
   placeholders as its first configuration step. That invocation is the only place a
   `${user_config.<key>}` may appear; `scripts/validate.mjs` fails one anywhere else. It prints
   `knobs: <key>=<value> …` in roster order and `explicit: <keys>`, listing a key when its accepted
@@ -53,11 +53,9 @@ stages through one channel:
   cycle's values over changed global ones. A stage that finds neither stops and asks for its entry
   command to be re-run (`/devcycle:continue` inside a cycle); it never falls back to defaults on
   its own. Profile-row values — round cap, evidence tail, engine, audit, learn and maintenance
-  depth — are looked up in § The profile under the `knobs:` line's `profile`. Four values are read
+  depth — are looked up in § The profile under the `knobs:` line's `profile`. Three values are read
   elsewhere, and their `ROSTER` entries are `live`, so `--compare` leaves them out:
-  `subagentBudget`, which the hooks module (`hooks/devcycle-mod.mjs`) takes from the `options`
-  Claude Code hands its `register`, never from the `knobs:` line, which still prints it for the
-  state file; and `executionMode`, `driveWatch` and `drivePlugins`, which `scripts/wave-setup.mjs`
+  `executionMode`, `driveWatch` and `drivePlugins`, which `scripts/wave-setup.mjs`
   takes from the fresh line its `--knobs` argument carries — `executionMode` choosing the run's mode
   only while the state file has no `drive:` row, and whether a start is confirmed throughout
   (`references/drive.md` § Drive actions).
@@ -95,7 +93,6 @@ carry the same keys; without it the copies drift one release at a time.
 | `learnStalenessSessions` | § Learn staleness | `5` |
 | `learnStalenessDays` | § Learn staleness | `14` |
 | `learnSessionCap` | § Learn staleness | `100` |
-| `subagentBudget` | `hooks/devcycle-mod.mjs` | `warn` |
 | `handoffNotification` | `references/handoff.md` | `off` |
 | `executionMode` | `references/drive.md` | `ask` |
 | `driveWatch` | `references/drive.md` | `end` |

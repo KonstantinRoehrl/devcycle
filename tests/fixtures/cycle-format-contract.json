@@ -1,6 +1,6 @@
 {
   "format": 2,
-  "retiredKnobs": ["crossModelReview"],
+  "retiredKnobs": ["crossModelReview", "subagentBudget"],
   "stages": [
     "scoping",
     "audit",

@@ -423,8 +423,8 @@ the plugin's minimum Claude Code version and the version CI pins. Only the valid
 bisected, not how each release renders the pick-list.
 
 **Consequence.** `profile`, `gitPolicy`, `docTrackingPolicy`, `reviewDepth`, `onDeviceGate`,
-`subagentBudget`, `handoffNotification`, `executionMode` and `driveWatch` declare `options`. `scripts/validate.mjs` fails a malformed list
-the same way the loader would, and holds each of the nine to exactly `scripts/resolve-knobs.mjs`'s `ROSTER` values, in
+`handoffNotification`, `executionMode` and `driveWatch` declare `options`. `scripts/validate.mjs` fails a malformed list
+the same way the loader would, and holds each of the eight to exactly `scripts/resolve-knobs.mjs`'s `ROSTER` values, in
 order.
 
 ## (h) A `--plugin-dir` load sees no configured values
