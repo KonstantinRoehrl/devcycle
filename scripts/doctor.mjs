@@ -998,7 +998,7 @@ function transcriptOf(r) {
 // that transcript's end or the next tag — a turn with no tag anywhere earlier in its own
 // transcript stays unattributed. An entry tag is not a stage, so it fills a stage read off the
 // turns themselves (stageSignal) instead of the tag's own name.
-function attributeForwardFill(turns) {
+function attributeForwardFill(turns, { resumedStage = null } = {}) {
   const byTranscript = new Map();
   turns.forEach((r, i) => {
     const key = transcriptOf(r);
@@ -1016,7 +1016,9 @@ function attributeForwardFill(turns) {
         // From the signal turn onward the stage is the signal's stage, until a different
         // tag or the next signal; turns before any signal are labelled unknown, never guessed.
         signalled = stageSignal(turns[i]) ?? signalled;
-        effective[i] = signalled ?? UNKNOWN_STAGE[current];
+        // A /devcycle:continue session's own row names the stage it resumed, so its turns before any
+        // signal are that stage rather than unknown.
+        effective[i] = signalled ?? (current === "devcycle:continue" ? resumedStage : null) ?? UNKNOWN_STAGE[current];
       } else {
         effective[i] = current;
       }
@@ -1079,7 +1081,9 @@ export function readRunRecords(dir = process.env.DEVCYCLE_RUNS_DIR ??
           current = o.sessionHash;
           if (o.driven === false) walked.add(current);
           if (!windows.has(current))
-            windows.set(current, { stages: [], dispatches: [], verdicts: [], events: [], workloads: [], lensCosts: [], commits: [], agentDepths: [], agentTraces: [], agentCosts: [], planStats: [], sessionEnds: [] });
+            windows.set(current, { resumedStage: null, stages: [], dispatches: [], verdicts: [], events: [], workloads: [], lensCosts: [], commits: [], agentDepths: [], agentTraces: [], agentCosts: [], planStats: [], sessionEnds: [] });
+          // The stage a resume names rides on the session's first row that carries one.
+          windows.get(current).resumedStage ??= o.stage || null;
         } else if (o.kind === "stage") { if (current) windows.get(current).stages.push(o); }
         else if (o.kind === "dispatch") { if (current) windows.get(current).dispatches.push(o); }
         else if (o.kind === "verdict") { if (current) windows.get(current).verdicts.push(o); }
@@ -1157,6 +1161,7 @@ export function readRunRecords(dir = process.env.DEVCYCLE_RUNS_DIR ??
               driveRuns: [...prior.driveRuns, ...rec.driveRuns],
               drive: prior.drive === "auto" || rec.drive === "auto" ? "auto" : "manual",
               triage: rec.triage ?? prior.triage ?? null,
+              resumedStage: rec.resumedStage ?? prior.resumedStage ?? null,
               resolvedReviewDepth: rec.resolvedReviewDepth ?? prior.resolvedReviewDepth ?? null,
               resolvedDepthKnob: rec.resolvedDepthKnob ?? prior.resolvedDepthKnob ?? null,
               resolvedConsent: rec.resolvedConsent ?? prior.resolvedConsent ?? null,
@@ -1188,7 +1193,7 @@ export function attributeFromRecord(turns, record) {
     const dispatch = record.dispatches.find((d) => within(t, d.startedAt, d.endedAt) && !turn.agentId);
     return {
       ...turn,
-      stage: stage ? stage.stage : "unattributed",
+      stage: stage ? stage.stage : (record.resumedStage ?? "unattributed"),
       taskId: dispatch ? dispatch.taskId : null,
       attributionSource: dispatch || !turn.agentId ? "record" : "inferred",
     };
@@ -1400,7 +1405,7 @@ export function summarizeSession(sessionId, records, runRecords = new Map()) {
   // reads as absent, never an error.
   const knobs = record?.knobs ?? null;
   const attributed = attributeFromRecord(blocks, attributionRecord) ??
-    attributeForwardFill(blocks).map((skill, i) => ({ ...blocks[i], stage: skill, attributionSource: "forward-filled" }));
+    attributeForwardFill(blocks, { resumedStage: record?.resumedStage }).map((skill, i) => ({ ...blocks[i], stage: skill, attributionSource: "forward-filled" }));
   // Attribution runs over the records, so a stage signal in a later block is not read back onto an
   // earlier one; the request then lands in the stage its first record was attributed to.
   const turns = collapseRequests(attributed);

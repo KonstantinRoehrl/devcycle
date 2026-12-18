@@ -3775,3 +3775,35 @@ test("formatComplianceCandidate: a mixed cohort says its ran-on list covers the 
     sessions_sampled: 1, inheritedByModel: { "claude-opus-5": 3 } });
   assert.match(selfReportedOnly, / — ran on: claude-opus-5 ×3 /);
 });
+
+test("readRunRecords carries the stage a session row names as resumedStage", () => {
+  const dir = makeTempDir("runs-resumed-");
+  const slug = mkdtempSync(join(dir, "repo-"));
+  const hash = createHash("sha256").update("sess-resumed").digest("hex");
+  writeFileSync(join(slug, "abc.jsonl"), [
+    { kind: "run", runId: "abc", schemaVersion: 1, pluginVersion: "0.42.0" },
+    { kind: "session", runId: "abc", sessionHash: hash, stage: "execution" },
+  ].map((o) => JSON.stringify(o)).join("\n") + "\n");
+  assert.strictEqual(readRunRecords(dir).get(hash).resumedStage, "execution");
+});
+
+test("a turn outside every stage window is charged to the session row's stage, not unattributed", () => {
+  const record = { runId: "abc", resumedStage: "execution", dispatches: [],
+    stages: [{ stage: "branch-review", startedAt: "2026-08-07T10:30:00Z", endedAt: "2026-08-07T11:00:00Z" }] };
+  const out = attributeFromRecord([{ timestamp: "2026-08-07T10:05:00Z" }, { timestamp: "2026-08-07T10:40:00Z" }], record);
+  assert.deepEqual(out.map((t) => t.stage), ["execution", "branch-review"]);
+  const old = attributeFromRecord([{ timestamp: "2026-08-07T10:05:00Z" }], { ...record, resumedStage: null });
+  assert.strictEqual(old[0].stage, "unattributed");
+});
+
+test("a resumed cycle whose record has no stage rows lands on the session row's stage: no stage-unknown bucket above 5%", () => {
+  const hash = createHash("sha256").update("sess-abcdef123456").digest("hex");
+  const record = { runId: "abc", resumedStage: "planning", stages: [], dispatches: [], verdicts: [], events: [] };
+  const s = summarizeSession("sess-abcdef123456", [
+    turn({ attributionSkill: "devcycle:continue" }), turn({}), turn({}),
+  ], new Map([[hash, record]]));
+  const total = Object.values(s.costByStage).reduce((a, b) => a + b, 0);
+  assert.ok(total > 0);
+  assert.ok((s.costByStage["resumed (stage unknown)"] ?? 0) <= total * 0.05, JSON.stringify(s.costByStage));
+  assert.ok(s.costByStage.planning > total * 0.95);
+});

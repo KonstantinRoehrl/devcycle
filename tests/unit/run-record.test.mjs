@@ -1074,7 +1074,7 @@ test("#275: --help and append --help answer on stdout with exit 0", () => {
   assert.equal(dispatch.status, 0, dispatch.stderr);
   assert.match(dispatch.stdout, /^append --kind dispatch\n  required: .*--taskId\b.*\n  optional: /);
   assert.doesNotMatch(dispatch.stdout, /append --kind session/);
-  assert.match(rr(["append", "--help", "--kind=session"]).stdout, /^append --kind session\n  required: --sessionId\n  optional: --driven$/m);
+  assert.match(rr(["append", "--help", "--kind=session"]).stdout, /^append --kind session\n  required: --sessionId\n  optional: --driven --stage$/m);
   assert.match(rr(["append", "--help"]).stdout, /append --kind event\n/);
   const unknown = rr(["append", "--help", "--kind", "nope"]);
   assert.equal(unknown.status, 1);
@@ -1357,4 +1357,17 @@ test("append --kind event spec-review carries specSource, and refuses an unknown
     "--stage", "brainstorm", "--result", "pass", "--specSource", "email"], runs);
   assert.notStrictEqual(bad.status, 0);
   assert.match(bad.stderr, /specSource/);
+});
+
+test("append --kind session records the stage a resume names, and refuses one outside the enum", () => {
+  const runs = makeTempDir("runs-session-stage-");
+  const runId = run(["new", "--plugin-version", "0.0.0", "--plugin-sha", "abcdef1",
+    "--profile", "standard"], runs).stdout.trim();
+  const ok = run(["append", "--run", runId, "--kind", "session", "--sessionId", "s-1", "--stage", "execution"], runs);
+  assert.strictEqual(ok.status, 0, ok.stderr);
+  const row = readFileSync(recordPath(gitToplevel(process.cwd()), runId), "utf8")
+    .split("\n").filter(Boolean).map(JSON.parse).filter((o) => o.kind === "session").at(-1);
+  assert.strictEqual(row.stage, "execution");
+  const bad = run(["append", "--run", runId, "--kind", "session", "--sessionId", "s-2", "--stage", "lunch"], runs);
+  assert.notStrictEqual(bad.status, 0);
 });

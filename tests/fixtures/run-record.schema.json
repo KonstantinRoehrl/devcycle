@@ -31,7 +31,13 @@
         "kind": { "const": "session" },
         "runId": { "type": "string", "pattern": "^[0-9a-f]{16}$" },
         "sessionHash": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
-        "driven": { "type": "boolean" }
+        "driven": { "type": "boolean" },
+        "stage": {
+          "enum": [
+            "scoping", "audit", "diagnosis", "brainstorm", "planning", "execution",
+            "branch-review", "on-device", "fast-path", "sweep", "receiving-review", "finish", "maintain"
+          ]
+        }
       },
       "required": ["kind", "runId", "sessionHash"],
       "additionalProperties": false
