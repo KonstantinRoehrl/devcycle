@@ -382,7 +382,7 @@
       "required": [
         "kind", "runId", "stage", "agentId", "agentType", "requestedModel", "resolvedModel", "parentAgentId",
         "background", "fork", "steps", "peakDepth", "window", "windowAssumed", "peakBand", "toolResultChars",
-        "warned", "refused", "reason", "isAborted", "ts"
+        "reason", "isAborted", "ts"
       ],
       "additionalProperties": false
     },

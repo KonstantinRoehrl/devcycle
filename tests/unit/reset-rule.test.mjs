@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { CEILING, HARD_STOP, OVER_BUDGET } from "../../scripts/depth-bands.mjs";
 import { PLANNING_DEFAULT_MODELS } from "../../scripts/pricing.mjs";
-import { FALLBACK_FIGURES, MIN_ROWS, FIGURES_FILE, carriedCost, fallbackFigures, resetAnswer, scaleResetCost } from "../../scripts/reset-rule.mjs";
+import { FALLBACK_FIGURES, MIN_ROWS, carriedCost, fallbackFigures, resetAnswer, scaleResetCost } from "../../scripts/reset-rule.mjs";
 
 const OPUS = "claude-opus-5-5"; // cacheRead $0.2 per million
 const SONNET = "claude-sonnet-5-5"; // cacheRead $0.1 per million
@@ -14,7 +14,6 @@ const ask = (over) => resetAnswer({ depths: [100_000], restartDepth: 100_000, re
 test("the constants are the ones the spec fixes", () => {
   assert.equal(CEILING, 0.35);
   assert.equal(MIN_ROWS, 5);
-  assert.equal(FIGURES_FILE, ".devcycle/reset-figures.json");
   assert.equal(FALLBACK_FIGURES.model, PLANNING_DEFAULT_MODELS.session);
   assert.equal(FALLBACK_FIGURES.subagent.model, PLANNING_DEFAULT_MODELS.implementer);
   assert.ok(Object.isFrozen(FALLBACK_FIGURES) && Object.isFrozen(FALLBACK_FIGURES.resetCost) && Object.isFrozen(FALLBACK_FIGURES.subagent));

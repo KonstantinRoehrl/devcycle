@@ -19,12 +19,11 @@ import { recordAgentWindow } from "./lib/agent-windows.mjs";
 import { AGENT_ID_CHARS, AGENT_TYPE_CHARS, MODEL_CHARS, clean, runContext, sessionJoined } from "./lib/run-context.mjs";
 
 const RUN_RECORD = fileURLToPath(new URL("../scripts/run-record.mjs", import.meta.url));
-const COUNTS = ["steps", "peakDepth", "toolResultChars", "warned", "refused"];
+const COUNTS = ["steps", "peakDepth", "toolResultChars"];
 const FLAGS = ["background", "fork", "windowAssumed", "isAborted"];
 const BANDS = new Set(["ok", "over-budget", "hard-stop"]);
 const SOURCES = new Set(WINDOW_SOURCES);
 const REASONS = new Set(["answer", "aborted", "refusal", "error"]);
-const END_RULES = new Set(["cost", "ceiling", "fallback"]);
 
 // The run this session joined, or null: the state file above `cwd` names `run` as its active run,
 // and the run record carries a session row for `session`.
@@ -52,8 +51,6 @@ function traceArgs(stage, record) {
     "--window", Number.isInteger(record.window) && record.window > 0 ? String(record.window) : "null",
     "--windowSource", SOURCES.has(record.windowSource) ? record.windowSource : "null",
     "--peakBand", BANDS.has(record.peakBand) ? record.peakBand : "null",
-    "--endRule", END_RULES.has(record.endRule) ? record.endRule : "null",
-    "--costBeforeFirstEdit", Number.isFinite(record.costBeforeFirstEdit) && record.costBeforeFirstEdit >= 0 ? String(record.costBeforeFirstEdit) : "null",
     "--reason", record.reason];
 }
 

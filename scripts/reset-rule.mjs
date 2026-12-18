@@ -1,12 +1,9 @@
 // The one reset rule sessions and subagents ask: keep going while the extra cache-read cost carried past
 // the depth a fresh replacement would restart at is under the cost of a reset, reset once it reaches it,
 // never continue past the ceiling. The greedy TCP-acknowledgment rule, 2-competitive with no forecast
-// (docs/audits/2026-12-03-context-reset-research.md § 1). No Node import: the hooks module asks it too.
+// (docs/audits/2026-12-03-context-reset-research.md § 1).
 import { CEILING, budgetBand, canonicalModelId, wholePercent } from "./depth-bands.mjs";
 import { PLANNING_DEFAULT_MODELS, cacheReadDollars, priceFor } from "./pricing.mjs";
-
-// Where scripts/reset-figures.mjs writes the subagent figures the hooks module reads.
-export const FIGURES_FILE = ".devcycle/reset-figures.json";
 
 // Fewer measured rows than this and a figure is the fallback below.
 export const MIN_ROWS = 5;

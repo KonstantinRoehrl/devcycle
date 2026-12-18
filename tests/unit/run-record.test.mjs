@@ -860,6 +860,22 @@ test("append: an agent-trace row coerces counts and booleans, writes null where 
   assert.deepEqual(line, expectedTrace(runId));
 });
 
+test("append: an agent-trace row without the retired budget fields validates and is written without them", () => {
+  const { warned: _w, refused: _r, ...bare } = TRACE;
+  assert.deepEqual(validate(bare, traceSub()), []);
+  const runs = makeTempDir("runs-");
+  const runId = newRun(runs, "/tmp/demo-trace-bare");
+  const r = run(["append", "--run", runId, "--repo", "/tmp/demo-trace-bare", "--kind", "agent-trace", "--stage", "execution",
+    "--agentId", "a27cbd72da7b3b62f", "--agentType", "devcycle:implementer", "--requestedModel", "null",
+    "--resolvedModel", "claude-sonnet-5-5", "--parentAgentId", "null", "--background", "false", "--fork", "false",
+    "--steps", "14", "--peakDepth", "152340", "--window", "1000000", "--windowAssumed", "false",
+    "--peakBand", "over-budget", "--toolResultChars", "48211", "--reason", "answer", "--isAborted", "false"], runs);
+  assert.strictEqual(r.status, 0, r.stderr);
+  const { ts: _ts, ...line } = lastLine("/tmp/demo-trace-bare", runId);
+  const { ts: _bareTs, ...expected } = bare;
+  assert.deepEqual(line, { ...expected, runId });
+});
+
 test("append: an agent-trace row with no known window carries null window and band", () => {
   const runs = makeTempDir("runs-");
   const runId = newRun(runs, "/tmp/demo-trace-nowin");
