@@ -26,7 +26,7 @@ import { loadTable, rank } from "./model-pool.mjs";
 import { rowField } from "./drive-row.mjs";
 import { TEST_FILE_SUFFIXES, fieldValue, gateCommand, parseDispatchMap, planTaskFacts, taskBlocks, taskDependencies, taskFileMap } from "./task-files.mjs";
 import {
-  GATE_EVENT, RESET_CAP, RESET_OUTCOME, depthReading, heldStatus, isNoVerdict, ledgerPlan, nextReviewRound, noVerdictReason, parseLedgerLine, retryCount, runTaskScript, taskFlags, workTreeRoot, UsageError,
+  GATE_EVENT, RESET_OUTCOME, depthReading, heldStatus, isNoVerdict, ledgerPlan, nextReviewRound, noVerdictReason, parseLedgerLine, retryCount, runTaskScript, taskFlags, workTreeRoot, UsageError,
 } from "./task-ledger.mjs";
 import { ledgerSlotState } from "./ledger-slot.mjs";
 import { pendingReviewLoop, reviewLoopId } from "./review-loop.mjs";
@@ -46,8 +46,9 @@ const known = (raw) => {
 // outcome is the user's decision.
 export const RETRY_CAP = 2;
 const CAPPED_OUTCOMES = ["rejected (intake bounce)", "rejected (missing report file)"];
-const RESET_REPORT_RE = new RegExp(`^${RESET_OUTCOME} (\\d+) of \\d+`);
-// The events a reset report is written under, and the role each one re-attempts.
+const RESET_REPORT_RE = new RegExp(`^${RESET_OUTCOME} \\d+ of \\d+`);
+// The events a reset report was written under, and the role each one re-attempts: a ledger written
+// before the hand-over protocol was removed still carries them, and reads as a fresh attempt from the brief.
 const RESET_REPORT_ROLE = { "report-received": "implementer", "review-verdict": "reviewer" };
 const SWEEP_TOKEN = /\bsweep\b|\bapplied-none\b|\bdirty-targets\b/;
 const IMPLEMENTER_NEXT = new Set(["dispatch-implementer", "redispatch-implementer", "fix"]);
@@ -94,9 +95,7 @@ export function taskPosition(lines, { pendingLoop = null, retries = () => 0 } = 
   const reset = Object.hasOwn(RESET_REPORT_ROLE, event) ? RESET_REPORT_RE.exec(outcome) : null;
   if (reset) {
     const role = RESET_REPORT_ROLE[event];
-    return Number(reset[1]) > RESET_CAP
-      ? { position: "reset-cap", next: "needs-user" }
-      : { position: `reset-${role}`, next: `redispatch-${role}` };
+    return { position: `reset-${role}`, next: `redispatch-${role}` };
   }
   const cappedAt = cappedPosition(outcome, retries);
   if (cappedAt) return cappedAt;

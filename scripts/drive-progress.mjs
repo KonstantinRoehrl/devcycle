@@ -41,7 +41,7 @@ const rejectionsOf = (entries) => distinctRejections(entries).length +
 
 // The band's routing label for a ledger `outcome=` text. Producers: scripts/model-policy.mjs, through
 // scripts/task-dispatch.mjs, and scripts/model-pool.mjs for a set knob, whose outcome the policy closes
-// with its rung or review note, and a reset re-dispatch puts its reset ahead of it. A driven dispatch names the ceiling after `session:`. Released plugins up to 0.34.0 write the
+// with its rung or review note; a ledger from before the hand-over protocol was removed also has a reset re-dispatch's reset ahead of it. A driven dispatch names the ceiling after `session:`. Released plugins up to 0.34.0 write the
 // prefix twice ("model model fast…"), so every leading "model " is stripped, and any form that is not
 // a routing decision reads as null: the band then draws no routing. Each form carries its documented
 // label template, which docs/playbooks/executing-waves/unattended.md lists and a test keeps equal.
