@@ -27,7 +27,7 @@ flowchart TD
     TRIAGE -->|"rough idea"| SCOPING
     TRIAGE -. "mature input — scoping skipped" .-> BRAINSTORM
     TRIAGE -->|"audit-shaped request"| AUDIT
-    TRIAGE -. "trivial, after you confirm" .-> FAST
+    TRIAGE -. "trivial or routine, after you confirm" .-> FAST
     TRIAGE -. "bulk mechanical, after two gates" .-> SWEEP
 
     SCOPING("Scoping<br/>batched interview · dispatched repo research · confirm the picture · hard stop"):::stage
@@ -215,6 +215,10 @@ the walk begins. devcycle announces that verdict and asks; only if you confirm d
 the **fast path** instead: the change is implemented in the session you're already in, under the
 same evidence discipline a planned task gets, checked by one task-reviewer pass, then handed to
 the normal finish stage. Decline, and the full pipeline runs as if the question had never come up.
+A routine request — a ticket whose acceptance criteria and named files check out, inside one
+package, with no open design decision and no risk area — takes the same fast path with a risk scan
+before each commit and review; a hit asks you to escalate to the full cycle or stay routine with
+the full lens review.
 Bulk-mechanical requests — one uniform edit rule across many files — take an analogous sweep
 path: after two confirmation gates the change runs through the pilot-first mechanical-sweep
 workflow instead of implementer waves.

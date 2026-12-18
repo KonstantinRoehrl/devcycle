@@ -621,6 +621,23 @@ test("append --kind triage rejects a requestKind outside the enum", () => {
   assert.match(r.stderr, /requestKind/);
 });
 
+test("append --kind triage records size when a short path was confirmed, and refuses an unknown size", () => {
+  const runs = makeTempDir("runs-triage-size-");
+  const runId = run(["new", "--plugin-version", "0.0.0", "--plugin-sha", "abcdef1",
+    "--profile", "standard"], runs).stdout.trim();
+  const ok = run(["append", "--run", runId, "--kind", "triage",
+    "--requestKind", "feature", "--entryStage", "fast-path", "--size", "routine"], runs);
+  assert.strictEqual(ok.status, 0, ok.stderr);
+  const lines = readFileSync(recordPath(gitToplevel(process.cwd()), runId), "utf8")
+    .split("\n").filter(Boolean).map(JSON.parse);
+  assert.deepStrictEqual(lines.find((o) => o.kind === "triage"),
+    { kind: "triage", runId, requestKind: "feature", entryStage: "fast-path", size: "routine" });
+  const bad = run(["append", "--run", runId, "--kind", "triage",
+    "--requestKind", "feature", "--entryStage", "fast-path", "--size", "huge"], runs);
+  assert.notStrictEqual(bad.status, 0);
+  assert.match(bad.stderr, /size/);
+});
+
 test("append --kind review-writeback writes a schema-valid marker line (documented filing step)", () => {
   const runs = makeTempDir("runs-review-writeback-");
   const runId = run(

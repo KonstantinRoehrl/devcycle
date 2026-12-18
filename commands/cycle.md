@@ -103,10 +103,16 @@ known cause enters at **diagnosis**. **Feature** and **refactor** skip diagnosis
 **Size** may offer a short path. **Trivial** (`fast-path`): fully specified by the request
 itself, no design decisions and no new interfaces, a blast radius of roughly two files and a few
 lines, an evidence class already determinable, and for a bug a root cause already evident.
+**Routine** (`fast-path`, routine tier): `node "${CLAUDE_PLUGIN_ROOT}/scripts/ticket-readiness.mjs" .devcycle/ticket.md`
+reports `ready` (cite its output; every `unresolved` entry is a file the request says it creates), every
+change sits inside one package (`scripts/review-depth.mjs` owns the package rule), no design decision is
+left open, and the request names no risk area: none of the built-in risk signals or the repo's
+`.claude/devcycle-risk.json`, nor tenant isolation, locked records or synced/offline data.
 **Bulk-mechanical** (`sweep`): one uniform edit rule applied with no per-file judgment, fully
 specified, many affected files (beyond fast-path scale) discoverable by search, success
-checkable by one command. Both need every criterion — any doubt disqualifies the verdict, and
-trivial beats bulk-mechanical; an undiagnosed bug is never either.
+checkable by one command. Every verdict needs every criterion — any doubt disqualifies the verdict;
+trivial beats routine, routine beats bulk-mechanical, and an undiagnosed bug is never any of them.
+Triage first writes the request text (the issue body, for an issue) to `.devcycle/ticket.md`.
 
 **The confirmation, one question, always.** No verdict is ever acted on automatically. State in
 the question itself the entry stage the maturity verdict picked **and why**, the kind verdict,
@@ -116,13 +122,14 @@ the table · **run the full pipeline**. Declined → the verdict is discarded, t
 maturity/kind walk applies, and nothing extra is recorded.
 
 Once confirmed, write `- kind: <the confirmed requestKind>` onto `.devcycle/state.md` — the exact
-form `- kind: <feature|bug|refactor|audit|docs|chore>` — and append the triage run-record line:
-`run-record.mjs append --run <runId> --kind triage --requestKind <feature|bug|refactor|audit|docs|chore> --entryStage <the confirmed entry stage>`.
-This is what makes `requestKind` available to doctor independently of the workload record — the
-non-circular signal the `missing-workload` compliance check needs — written once per cycle.
+form `- kind: <feature|bug|refactor|audit|docs|chore>` — and `- size: <trivial|routine|bulk|none>`
+(the confirmed short path), and append the triage run-record line:
+`run-record.mjs append --run <runId> --kind triage --requestKind <feature|bug|refactor|audit|docs|chore> --entryStage <the confirmed entry stage> [--size <trivial|routine|bulk>]`
+(`--size` only when a short path was confirmed). This is what makes `requestKind` available to doctor
+independently of the workload record — the non-circular signal the `missing-workload` compliance check needs — written once per cycle.
 
-On a confirmed short path, rewrite the state file with `stage: fast-path`, `stage: sweep`, or
-`stage: audit` and enter that playbook from the walk below. For the sweep this is gate 1 of a
+On a confirmed short path, rewrite the state file with `stage: fast-path` (trivial or routine),
+`stage: sweep`, or `stage: audit` and enter that playbook from the walk below. For the sweep this is gate 1 of a
 two-step confirm; the second gate is the concrete file list and verify command, which the sweep
 playbook owns and runs before any agent edits.
 

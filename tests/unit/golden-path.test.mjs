@@ -538,7 +538,7 @@ test("harvested: commands/bulk-mechanical-triage — the sweep verdict has a che
   const t = read("commands/cycle.md");
   assert.match(t, /one uniform edit rule applied with no per-file judgment/);
   assert.match(t, /many affected files \(beyond fast-path scale\) discoverable by search, success\s+checkable by one command/);
-  assert.match(t, /trivial beats bulk-mechanical/);
+  assert.match(t, /routine beats bulk-mechanical/);
   assert.match(t, /For the sweep this is gate 1 of a\s+two-step confirm; the second gate is the concrete file list and verify command/);
 });
 
@@ -587,8 +587,8 @@ test("harvested: commands/state-file-resume — the state file's shape and owner
   const t = read("references/resume.md");
   const template = t.match(/```markdown\n# devcycle state\n([\s\S]*?)```/)?.[1] ?? "";
   const lines = template.trim().split("\n");
-  assert.equal(lines.length, 18, "the state template is no longer 18 lines");
-  for (const field of ["format", "stage", "root", "branch", "request", "kind", "scope", "audit", "diagnosis", "spec", "plan", "plan-counts", "ledger", "checklist", "run", "configured", "knobs", "updated"])
+  assert.equal(lines.length, 19, "the state template is no longer 19 lines");
+  for (const field of ["format", "stage", "root", "branch", "request", "kind", "size", "scope", "audit", "diagnosis", "spec", "plan", "plan-counts", "ledger", "checklist", "run", "configured", "knobs", "updated"])
     assert.ok(lines.some((l) => l.startsWith(`- ${field}:`)), `state field missing: ${field}`);
   assert.ok(template.includes("- ledger: .devcycle/ledger.md"), "the ledger path is not pinned");
   assert.match(t, /The ownership check, run before trusting anything else in the file/);
@@ -608,7 +608,23 @@ test("harvested: commands/trivial-triage — the trivial verdict needs every con
   assert.match(t, /no design decisions and no new interfaces/);
   assert.match(t, /a blast radius of roughly two files/);
   assert.match(t, /an evidence class already determinable/);
-  assert.match(t, /Both need every criterion — any doubt disqualifies the verdict/);
+  assert.match(t, /Every verdict needs every criterion — any doubt disqualifies the verdict/);
+});
+
+test("routine: one verdict in triage, its tier in the fast-path playbook", () => {
+  const cycle = read("commands/cycle.md");
+  assert.match(cycle, /\*\*Routine\*\* \(`fast-path`, routine tier\)/);
+  assert.ok(cycle.includes('node "${CLAUDE_PLUGIN_ROOT}/scripts/ticket-readiness.mjs" .devcycle/ticket.md'));
+  assert.match(cycle, /trivial beats routine, routine beats bulk-mechanical/);
+  assert.match(cycle, /--size <trivial\|routine\|bulk>/);
+  const fast = read("playbooks/taking-the-fast-path.md");
+  const tier = sectionText(fast, "routine-tier");
+  assert.ok(tier, "playbooks/taking-the-fast-path.md has no ## Routine tier section");
+  assert.match(tier, /- size: routine/);
+  assert.ok(tier.includes('node "${CLAUDE_PLUGIN_ROOT}/scripts/review-depth.mjs" scan --base'));
+  assert.match(tier, /\*\*escalate to the full cycle\*\*/);
+  assert.match(tier, /\*\*stay routine with the full lens review\*\*/);
+  assert.match(read("references/resume.md"), /^- size: <trivial\|routine\|bulk\|none/m);
 });
 
 test("harvested: delegation/boundary-stop — the context action has three values and the block is not permission to run on", () => {

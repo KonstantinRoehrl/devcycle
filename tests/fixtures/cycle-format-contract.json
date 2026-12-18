@@ -45,6 +45,7 @@
     "branch",
     "request",
     "kind",
+    "size",
     "scope",
     "audit",
     "diagnosis",

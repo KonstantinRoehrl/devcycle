@@ -33,8 +33,12 @@ paths `references/delegation.md` exempts from delegate-by-default (alongside
 an implementer subagent — is the entire point of taking it.
 
 ## How it fits
-- Up: [the pipeline](../../pipeline/README.md) — triage's "trivial, after you confirm" branch,
-  the short-path alternative to full-pipeline execution.
+- Up: [the pipeline](../../pipeline/README.md) — triage's "trivial or routine, after you confirm"
+  branch, the short-path alternative to full-pipeline execution.
+- Routine tier: when triage records `size: routine`, the same steps run with one commit per
+  logical slice and a risk scan before the first commit and again before the review. A scan hit,
+  or a second package, asks you to escalate to the full cycle or stay routine with the full lens
+  review.
 - Source: [`playbooks/taking-the-fast-path.md`](../../../playbooks/taking-the-fast-path.md) — the
   behavior spec this page summarizes.
 </content>

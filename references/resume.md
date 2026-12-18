@@ -24,6 +24,7 @@ transition, in this shape:
 - branch: <git branch> (cut from <base> at <sha>)
 - request: <one line: what this cycle is building/fixing>
 - kind: <feature|bug|refactor|audit|docs|chore>
+- size: <trivial|routine|bulk|none — triage's confirmed short path>
 - scope: <path or none>
 - audit: <path or none>
 - diagnosis: <path or none>
@@ -45,7 +46,7 @@ cycle appends to the same record rather than starting a second one.
 `references/config.md` § Knob channel owns who reads it. Only
 `/devcycle:cycle`, `/devcycle:continue`'s knob-change question, and `/devcycle:continue` on a
 state file that has no `knobs:` line yet write it; every other stage rewrite carries it forward
-unchanged, like `kind:` and `plan-counts:`. `configured:` is carried forward the
+unchanged, like `kind:`, `size:` and `plan-counts:`. `configured:` is carried forward the
 same way; the next section owns its forms.
 Five optional rows sit outside the template. Only `/devcycle:continue`'s knob comparison and the
 knob-change question it gates write or drop the two `knobs-` rows, only `/devcycle:continue` at

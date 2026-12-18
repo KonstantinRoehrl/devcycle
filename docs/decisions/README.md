@@ -5,6 +5,28 @@ reversal have somewhere to point. Newest first. Each entry: the decision, why, a
 supersedes. Historical documents (the dry-run report, platform notes, the founding spec)
 are evidence of their moment — they get a forward pointer here, never a rewrite.
 
+## 2026-12-18 — Triage gains a routine size verdict (#625)
+
+**Decision:** triage's size axis gains a **routine** verdict beside trivial and bulk-mechanical: a ticket whose readiness check passes, inside one package, with no open design decision and no risk area, takes the fast path's routine tier. Triage records the confirmed short path as the state file's `- size:` row and the triage run-record row's optional `size`; the tier adds a risk scan before each commit and the review, which asks to escalate to the full cycle or stay routine with the full lens review.
+
+**Why:** the #625 benchmark ran a ticket-ready request down both paths: neither path missed an acceptance criterion, and the full cycle cost 3-4 times as much.
+
+**Supersedes:** nothing reversed. The fast path was trivial-only; the routine tier extends it and every other verdict keeps its criteria.
+
+**Budgets:** the verdict, the tier and the state row grow `commands/cycle.md` (so `commandMax` rises to its measured 192) and the closures that load it, the fast-path playbook and the resume reference.
+
+```text
+budget: context-budget.json commands/continue.md 93733
+budget: context-budget.json commands/cycle.md 115904
+budget: context-budget.json playbooks/executing-waves.md 136536
+budget: context-budget.json playbooks/onboarding-a-repo.md 32053
+budget: context-budget.json playbooks/sweeping-mechanical-changes.md 93356
+budget: context-budget.json playbooks/taking-the-fast-path.md 58535
+budget: surface-budget.json surfaceTotal 8499
+budget: surface-budget.json commandMax 192
+budget: surface-budget.json allHopsBytes:playbooks/planning-waves.md 151753
+```
+
 ## 2026-12-13 — The drive band's header carries the run's advisor total, dropped first when narrow (#578)
 
 **Decision:** the header line ends with `advisor <alias> <n>× <cost>`, its cost rendered by `scripts/advisor-cost-text.mjs` (`≥ $X` when partly measured, `cost unknown` when unmeasured). On a narrow terminal the segment is dropped whole before the elapsed time is cut.
