@@ -53,9 +53,9 @@ reads off its own transcript —
 node "${CLAUDE_PLUGIN_ROOT}/scripts/depth-probe.mjs"
 ```
 
-— which prints the depth, the fraction of the running model's context window, the band, and the
-answer of the **reset rule** (`scripts/reset-rule.mjs`, which sessions and subagents both ask):
-reset once the context carried past the restart depth has cost as much as a reset, and
+— which prints the depth, the fraction of the window, and the **reset rule**'s answer (`scripts/reset-rule.mjs`,
+which sessions and subagents both ask) worded for the rule that decided, with the band only on a
+fallback: reset once the context carried past the restart depth has cost as much as a reset, and
 always at ≥35% of the window, the ceiling. When the price, the window or the reset cost is
 unknown, the rule falls back to the bands and says so:
 **over budget at ≥15% of the window, hard stop at ≥20%**. `references/handoff.md` owns what a

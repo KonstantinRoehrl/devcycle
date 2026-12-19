@@ -632,7 +632,7 @@ test("harvested: delegation/boundary-stop — the context action has three value
   const t = read("references/handoff.md");
   assert.ok(t.includes("`Continue`, `Clear + /devcycle:continue`, `Fresh session`"), "the action enum changed");
   assert.doesNotMatch(t, /Compact with hint/, "the retired `Compact with hint` action is back");
-  assert.ok(t.includes("| wave → wave (within execution) | Reset rule |"), "the walked wave boundary is no longer the reset rule's");
+  assert.ok(t.includes("| wave → wave (within execution) | Reset rule ("), "the walked wave boundary is no longer the reset rule's");
   assert.ok(t.includes("| execution → branch-review | Reset rule |"), "the execution → branch-review row is the reset rule's");
   assert.match(t, /\*\*What a `Reset rule` row does\.\*\*/);
   assert.match(t, /^## The ceiling overrides the table$/m);
@@ -818,13 +818,14 @@ test("harvested: executing-waves/green-gate-discipline — the gate is the coord
   assert.match(read("agents/implementer.md"), /NEVER run `git commit`, stage a commit, or push/);
 });
 
-test("harvested: executing-waves/handoff-block-shape — seven fields, and only four sanctioned first-field labels", () => {
+test("harvested: executing-waves/handoff-block-shape — six fields, a lead line, and only four sanctioned first-field labels", () => {
   const t = read("references/handoff.md");
   // Derive the template rows rather than hardcoding, so the test tracks its owner.
-  const block = t.match(/```markdown\n## Handoff\n([\s\S]*?)```/)?.[1] ?? "";
+  const [, lead = "", block = ""] = t.match(/```markdown\n([^\n]*)\n\n## Handoff\n([\s\S]*?)```/) ?? [];
+  assert.match(lead, /handoff-mark\.mjs printed, verbatim/, "the block no longer opens with the lead line");
   const labels = [...block.matchAll(/^- ([^:]+):/gm)].map((m) => m[1]);
-  assert.equal(labels.length, 7, `handoff template no longer has seven rows: ${labels.join(", ")}`);
-  for (const label of ["Stage completed", "Artifacts", "Lessons read", "Carry-overs", "Context depth", "Context action", "Compaction hint"])
+  assert.equal(labels.length, 6, `handoff template no longer has six rows: ${labels.join(", ")}`);
+  for (const label of ["Stage completed", "Artifacts", "Lessons read", "Carry-overs", "Context depth", "Context action"])
     assert.ok(labels.includes(label), `handoff template row missing: ${label}`);
   for (const label of labels)
     assert.ok(t.includes(`- ${label}:`), `handoff field missing from the block: ${label}`);
@@ -832,13 +833,13 @@ test("harvested: executing-waves/handoff-block-shape — seven fields, and only 
   const dropped = block.replace(/^- Context depth:.*\n/m, "");
   assert.notEqual(dropped, block, "the Context depth row wording changed — this discrimination check tests nothing");
   const droppedLabels = [...dropped.matchAll(/^- ([^:]+):/gm)].map((m) => m[1]);
-  assert.equal(droppedLabels.length, 6, "removing a template row must reduce the derived label count");
-  // The four sanctioned first-field labels and the Compaction-hint shape stay pinned.
+  assert.equal(droppedLabels.length, 5, "removing a template row must reduce the derived label count");
+  // The four sanctioned first-field labels stay pinned.
   assert.match(t, /Wave completed: <n> of\s+<m> \(stage: execution\)/);
   assert.ok(t.includes("`Session ended mid-wave: <k> of <n> tasks done (stage: execution)`"), "the safety valve's mid-wave label changed");
   assert.ok(t.includes("`Session ended mid-planning: group <k> of <m>`"), "the planning checkpoint's mid-stage label changed");
   assert.match(t, /these are the\s+only four sanctioned first-field labels/);
-  assert.match(t, /Compaction hint: Keep <X>\. Drop <Y>\./);
+  assert.ok(!t.includes("Compaction hint"), "the compaction hint is retired");
 });
 
 test("harvested: executing-waves/model-routing — the ladder's climb and the ledger's audit shape are pinned", () => {
@@ -1118,7 +1119,7 @@ test("branch review skips on-device only when no checklist exists and nothing re
   );
   assert.match(h, /zero-width\s+window/, "the skipped stage's zero-width stage line is gone from the boundary rule");
   assert.ok(
-    h.includes("| branch-review → finish (no rendered surface) | Reset rule | n/a — clears | n/a — clears |"),
+    h.includes("| branch-review → finish (no rendered surface) | Reset rule |"),
     "the skip boundary's row is gone"
   );
 

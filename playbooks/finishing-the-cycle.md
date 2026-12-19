@@ -206,4 +206,3 @@ Emit the block per `${CLAUDE_PLUGIN_ROOT}/references/handoff.md`, with:
   pushes to it are not allowed`, or both joined with `; ` if both signals fired.
 - `Carry-overs:` whatever is genuinely left open, § On-device decisions' `carried` items included, or `none`.
 - `Context action:` Continue — the cycle is over, nothing follows.
-- `Compaction hint:` Keep nothing. The cycle is done.

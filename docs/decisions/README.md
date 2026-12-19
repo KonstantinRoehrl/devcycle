@@ -5,6 +5,31 @@ reversal have somewhere to point. Newest first. Each entry: the decision, why, a
 supersedes. Historical documents (the dry-run report, platform notes, the founding spec)
 are evidence of their moment — they get a forward pointer here, never a rewrite.
 
+## 2026-12-19 — a Continue boundary reads as one: a lead line, the deciding rule's verdict, no compaction hint (#560)
+
+**Decision:** a ready handoff block opens with the lead line `scripts/handoff-mark.mjs` prints, so its first line says whether the reader must act. The depth probe prints the deciding rule's verdict worded for that rule, and a band only when the rule falls back to it. No block carries a compaction hint, and the action table drops its Keep and Drop columns. A `Stop` hook, `hooks/proceed-guard.mjs`, sends a walked session that ends its turn after a `Continue` ready mark back to work once.
+
+**Why:** #560: a reader took `band: over-budget` beside `reset: continue` as "clear now", and the block that followed read like a session-end summary. A plugin cannot run `/compact`, so the hint was an instruction nobody could act on.
+
+**Supersedes:** the 2026-07-31 entry's retained Keep/Drop compaction hint.
+
+**Budgets:** every figure below is a ratchet or budget `node scripts/validate.mjs` reports after this change.
+
+```text
+budget: context-budget.json commands/cycle.md 115686
+budget: context-budget.json playbooks/finishing-the-cycle.md 53791
+budget: context-budget.json playbooks/planning-waves.md 76264
+budget: context-budget.json playbooks/reviewing-code.md 95098
+budget: context-budget.json playbooks/reviewing-the-branch.md 61915
+budget: context-budget.json playbooks/scoping-the-request.md 38654
+budget: context-budget.json playbooks/taking-the-fast-path.md 58227
+budget: context-budget.json playbooks/triaging-issues.md 26791
+budget: context-budget.json playbooks/verifying-on-device.md 67578
+budget: context-budget.json playbooks/writing-the-findings-document.md 69925
+budget: context-budget.json references/delegation.md 13484
+budget: context-budget.json references/handoff.md 11995
+```
+
 ## 2026-12-19 — The risk-lens question replaces the review depth (#626)
 
 **Decision:** a matched risk signal in the branch review asks one question, whether to add lenses (**Add** or **Skip**), where it used to set a depth line; an unattended run adds them without asking. The script is `scripts/review-risk.mjs` (it was `scripts/review-depth.mjs`), the report carries a `Risk:` line in place of `Depth:`, and the run-record event keeps its name, `review-depth`, with `riskLenses` in place of `reviewDepth` and `depthKnob`.

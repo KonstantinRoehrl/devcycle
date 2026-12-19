@@ -239,4 +239,3 @@ same contents:
   (DOM dumps, console output, screenshots) lives under `.devcycle/evidence/`.
 - `Carry-overs:` waived and accepted failed items with severity and the results report path,
   unverified residue under `auto-ok` (re-walked fixes included), the skip reason when skipped, or `none`.
-- `Compaction hint:` n/a — clears. Failed items already carry via `Carry-overs:`.
