@@ -94,13 +94,25 @@ export function pathChanges({ paths, cwd = process.cwd() }) {
 }
 
 // The merge base against the working tree: staged, unstaged and untracked (not ignored) files all count.
-export function worktreeChanges({ base, cwd = process.cwd() }) {
+export function worktreeChanges({ base, cwd = process.cwd(), lstat = lstatSync }) {
   const mergeBase = git(["merge-base", resolveRef(base, cwd), "HEAD"], cwd).trim();
   const files = diffChanges(mergeBase, null, cwd);
-  // From the toplevel, git lists every untracked path repo-relative; a symlink, a directory or a nested repo it lists is not a file to read.
+  // From the toplevel, git lists every untracked path repo-relative; a directory or nested repo it lists (`dir/`) is skipped, and a symlink is kept by path alone.
   const root = toplevel(cwd);
   for (const p of git(["ls-files", "--others", "--exclude-standard", "-z"], root).split("\0").filter(Boolean)) {
-    if (isExcluded(p) || !lstatSync(path.join(root, p)).isFile()) continue;
+    if (isExcluded(p) || p.endsWith("/")) continue;
+    let stat;
+    try {
+      stat = lstat(path.join(root, p));
+    } catch (error) {
+      if (error.code === "ENOENT") continue; // deleted between git's listing and this stat
+      throw error;
+    }
+    if (stat.isDirectory()) continue;
+    if (!stat.isFile()) {
+      files.push({ path: p, status: "A", added: [], removed: [] }); // a symlink still counts by its path, and is never followed
+      continue;
+    }
     const text = readFileSync(path.join(root, p), "utf8");
     files.push({ path: p, status: "A", added: text.includes("\0") || !text ? [] : text.replace(/\n$/, "").split("\n"), removed: [] });
   }

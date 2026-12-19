@@ -1,11 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, symlinkSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, readFileSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { commitAll, gitInit, makeRepo, sh, writeInto } from "./helpers.mjs";
-import { DECISION_FILES, MAX_CHUNKS, PANEL_USD_PER_LENS_JOB, SMALL_DIFF_LINES, decide, estimate, isExcluded, packageRoots, rangeChanges } from "../../scripts/review-depth.mjs";
+import { DECISION_FILES, MAX_CHUNKS, PANEL_USD_PER_LENS_JOB, SMALL_DIFF_LINES, decide, estimate, isExcluded, packageRoots, rangeChanges, worktreeChanges } from "../../scripts/review-depth.mjs";
 
 const SCRIPT = join(process.cwd(), "scripts/review-depth.mjs");
 const run = (args, cwd) => spawnSync("node", [SCRIPT, ...args], { cwd, encoding: "utf8" });
@@ -273,7 +273,7 @@ test("scan --worktree returns the same signals from any subdirectory and sees un
   assert.deepEqual([ids(dir), ids(join(dir, "src")), ids(join(dir, "hooks"))], [["hooks-guards"], ["hooks-guards"], ["hooks-guards"]]);
 });
 
-test("scan --worktree skips an untracked symlink, directory symlink and nested repo instead of crashing", () => {
+test("scan --worktree neither follows nor crashes on an untracked symlink, directory symlink or nested repo", () => {
   const dir = topicCheckout({ "src/a.js": "export const a = 1;\n" });
   writeInto(dir, "hooks/guard.mjs", "export {};\n");
   symlinkSync(join(dir, "src"), join(dir, "linked-dir"), "dir");
@@ -284,6 +284,26 @@ test("scan --worktree skips an untracked symlink, directory symlink and nested r
   writeInto(nested, "inner.txt", "x\n");
   commitAll(nested, "inner");
   assert.deepEqual(json(scan(dir, "--worktree")).signals.map((h) => h.id), ["hooks-guards"]);
+});
+
+test("scan --worktree flags an untracked symlink under a risk path by its path alone", () => {
+  const dir = topicCheckout({ "src/a.js": "export const a = 1;\n" });
+  mkdirSync(join(dir, "hooks"));
+  symlinkSync(join(dir, "src", "a.js"), join(dir, "hooks", "guard.mjs"));
+  assert.deepEqual(json(scan(dir, "--worktree")).signals.map((h) => h.id), ["hooks-guards"]);
+});
+
+test("worktreeChanges skips an untracked file that vanishes between the listing and the stat", () => {
+  const dir = topicCheckout({ "src/a.js": "export const a = 1;\n" });
+  writeInto(dir, "gone.txt", "x\n");
+  writeInto(dir, "kept.txt", "y\n");
+  const lstat = (p) => {
+    if (p.endsWith("gone.txt")) throw Object.assign(new Error("ENOENT: no such file"), { code: "ENOENT" });
+    return lstatSync(p);
+  };
+  assert.deepEqual(worktreeChanges({ base: "main", cwd: dir, lstat }).map((f) => f.path).filter((p) => p.endsWith(".txt")), ["kept.txt"]);
+  const denied = (p) => { throw Object.assign(new Error("EACCES"), { code: "EACCES" }); };
+  assert.throws(() => worktreeChanges({ base: "main", cwd: dir, lstat: denied }), /EACCES/);
 });
 
 test("scan honours the repo risk file's quiet list", () => {

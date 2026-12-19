@@ -93,3 +93,20 @@ test("the CLI prints one JSON line and exits 0; an unreadable ticket exits 2", (
   assert.equal(bad.status, 2);
   assert.match(bad.stderr, /^ticket-readiness: /);
 });
+
+test("a negated open-question phrase is not a marker, an affirmative one still is", () => {
+  const dir = repoWith({ "src/fetch.js": "export function fetchOnce() {}\n" });
+  const markers = (extra) => readiness(READY + extra, { repoRoot: dir }).openMarkers;
+  for (const clean of ["No open questions remain.", "There are none open questions.", "Zero open question left.", "Every resolved open question is closed.", "Shipped without open questions."])
+    assert.deepEqual(markers(clean), [], clean);
+  assert.deepEqual(markers("One open question remains."), ["open question"]);
+  assert.deepEqual(markers("No decision yet; open question: which retry count?"), ["open question"]);
+  assert.equal(readiness(READY + "No open questions remain.", { repoRoot: dir }).ready, true);
+});
+
+test("a prose host path is not a named repo path, while a repo directory that looks like a host still is", () => {
+  const dir = repoWith({ "src/fetch.js": "export function fetchOnce() {}\n", "docs.io/guide/index.html": "<p></p>\n" });
+  const out = readiness(READY + "See example.com/guide/index.html and `docs.io/guide/index.html`.\n", { repoRoot: dir });
+  assert.deepEqual(out.namedPaths, ["src/fetch.js", "fetchOnce", "docs.io/guide/index.html"]);
+  assert.deepEqual(out.unresolved, []);
+});

@@ -9,7 +9,7 @@
 // `mutate` runs the mutation-class tools, on their own consent, in a scratch copy of the tracked files and merges what they report.
 // `references/hygiene-sweeps.json` owns every pin, invocation, kind and severity read here.
 import { spawnSync } from "node:child_process";
-import { closeSync, copyFileSync, existsSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, readlinkSync, readSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { accessSync, closeSync, constants, copyFileSync, existsSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, readlinkSync, readSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { basename, dirname, extname, join, matchesGlob, normalize, relative, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import platform from "../workflows/lib/platform.js";
@@ -66,7 +66,17 @@ export function selectTools(registry, { stacks, files, consent, rootPackage = nu
   });
 }
 
-const onPathDefault = (name) => platform.resolveCommand(name) !== null;
+// platform.resolveCommand only checks that the PATH entry is a file; X_OK adds the executable bit (on Windows Node treats it as an existence check).
+const onPathDefault = (name) => {
+  const found = platform.resolveCommand(name);
+  if (found === null) return false;
+  try {
+    accessSync(found, constants.X_OK);
+    return true;
+  } catch {
+    return false;
+  }
+};
 
 export function resolveCommand(tool, { repoRoot, onPath = onPathDefault }) {
   const { local, path, fetch } = tool.command;

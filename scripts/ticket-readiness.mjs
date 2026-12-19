@@ -17,6 +17,9 @@ const SYMBOL_RE = /^([A-Za-z_$][\w$]*)(?:\(\))?$/;
 // stays a word, not a marker; matches are merged back into line order.
 const PHRASE_MARKER_RE = /<tbd>|open question|decide at/gi;
 const WORD_MARKER_RE = /\b(?:TBD|TODO)\b/g;
+// "No open questions remain" states there are none: a negation earlier in the same clause cancels the phrase.
+const NEGATED_RE = /\b(?:no|none|zero|resolved|without)\b[^.;:!?]*$/i;
+const HOSTNAME_RE = /^[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}$/;
 
 const hasExtension = (token) => /\.[A-Za-z0-9]+$/.test(token.slice(token.lastIndexOf("/") + 1));
 
@@ -71,7 +74,10 @@ function openMarkersOf(text) {
   for (const { line, heading, isHeading } of proseLines(text)) {
     if (isHeading) continue;
     const matches = [...line.matchAll(PHRASE_MARKER_RE), ...line.matchAll(WORD_MARKER_RE)];
-    for (const match of matches.sort((a, b) => a.index - b.index)) markers.push(match[0]);
+    for (const match of matches.sort((a, b) => a.index - b.index)) {
+      if (match[0].toLowerCase() === "open question" && NEGATED_RE.test(line.slice(0, match.index))) continue;
+      markers.push(match[0]);
+    }
     if (/open|questions/i.test(heading) && line.trimEnd().endsWith("?")) markers.push(line.trim());
   }
   return markers;
@@ -87,9 +93,15 @@ function resolvesAtHead(repoRoot, token) {
   return git(repoRoot, ["--literal-pathspecs", "ls-files", "--", token]).stdout.trim() !== "";
 }
 
+// `example.com/guide/index.html` names a web page, not a repo file, unless the repo really has a directory by that name.
+function isHostPath(repoRoot, token) {
+  const [first, ...rest] = token.split("/");
+  return rest.length > 0 && HOSTNAME_RE.test(first) && git(repoRoot, ["--literal-pathspecs", "ls-files", "--", `${first}/`]).stdout.trim() === "";
+}
+
 export function readiness(ticketText, { repoRoot }) {
   const criteria = countCriteria(ticketText);
-  const namedPaths = namedPathsOf(ticketText);
+  const namedPaths = namedPathsOf(ticketText).filter((token) => !isHostPath(repoRoot, token));
   const openMarkers = openMarkersOf(ticketText);
   return {
     ready: criteria >= 1 && namedPaths.length >= 1 && openMarkers.length === 0,

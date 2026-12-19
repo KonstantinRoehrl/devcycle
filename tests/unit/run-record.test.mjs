@@ -1072,6 +1072,15 @@ test("a run minted before subagentBudget was retired still records it and reads 
   assert.deepEqual(row.knobs, { subagentBudget: "warn", reviewDepth: "auto" });
 });
 
+test("a session row for a resumed closed cycle records stage done", () => {
+  const runs = makeTempDir("runs-");
+  const r = run(["append", "--run", "0f1e2d3c4b5a6978", "--repo", "/tmp/demo-session-done", "--kind", "session", "--sessionId", "s", "--stage", "done"], runs);
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(JSON.parse(readFileSync(recordPath("/tmp/demo-session-done", "0f1e2d3c4b5a6978"), "utf8").trim().split("\n").at(-1)).stage, "done");
+  const stageRow = run(["append", "--run", "0f1e2d3c4b5a6978", "--repo", "/tmp/demo-session-done", "--kind", "stage", "--stage", "done"], runs);
+  assert.equal(stageRow.status, 1, "a stage row still refuses done: only the session row mirrors the state file's stage");
+});
+
 const RR = fileURLToPath(new URL("../../scripts/run-record.mjs", import.meta.url));
 const rr = (args, env = {}) => spawnSync(process.execPath, [RR, ...args],
   { encoding: "utf8", env: { ...process.env, DEVCYCLE_RUNS_DIR: makeTempDir("run-record-help-"), ...env } });
