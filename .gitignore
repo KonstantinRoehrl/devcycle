@@ -29,7 +29,8 @@ graphify-out/
 # tracked as evidence because the model policy cites it for the coordinator default
 # (CONTRIBUTING.md § What belongs in docs/); the reset research, because the cost-based reset
 # decision cites it; the routing-signals audit, because the reliability-bar decision cites it; and the
-# #596 assessment, because the overhaul decision cites it as the answer key for #597–#608.
+# #596 assessment, because the overhaul decision cites it as the answer key for #597–#608 (#608
+# removes it, with this line).
 docs/*
 !docs/*.md
 !docs/comparisons/
