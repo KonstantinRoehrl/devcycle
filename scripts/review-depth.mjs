@@ -3,7 +3,7 @@
 // playbooks/reviewing-code.md § 3 owns when it runs; this file owns the depth-line forms, the decision record, the risk scan, the package rule, the lens-plan rule (`select`'s `lensPlan`) and .claude/devcycle-risk.json's format.
 // scripts/risk-signals.mjs holds the built-in signal data.
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, readdirSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { atomicWrite } from "./atomic-write.mjs";
@@ -97,9 +97,10 @@ export function pathChanges({ paths, cwd = process.cwd() }) {
 export function worktreeChanges({ base, cwd = process.cwd() }) {
   const mergeBase = git(["merge-base", resolveRef(base, cwd), "HEAD"], cwd).trim();
   const files = diffChanges(mergeBase, null, cwd);
+  // From the toplevel, git lists every untracked path repo-relative; a symlink, a directory or a nested repo it lists is not a file to read.
   const root = toplevel(cwd);
-  for (const p of git(["ls-files", "--others", "--exclude-standard", "-z"], cwd).split("\0").filter(Boolean)) {
-    if (isExcluded(p)) continue;
+  for (const p of git(["ls-files", "--others", "--exclude-standard", "-z"], root).split("\0").filter(Boolean)) {
+    if (isExcluded(p) || !lstatSync(path.join(root, p)).isFile()) continue;
     const text = readFileSync(path.join(root, p), "utf8");
     files.push({ path: p, status: "A", added: text.includes("\0") || !text ? [] : text.replace(/\n$/, "").split("\n"), removed: [] });
   }

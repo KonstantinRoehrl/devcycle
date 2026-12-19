@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { commitAll, gitInit, makeRepo, sh, writeInto } from "./helpers.mjs";
@@ -264,6 +264,26 @@ test("scan --worktree also sees staged, unstaged and untracked changes; without 
   const seen = json(scan(dir, "--worktree"));
   assert.deepEqual([seen.signals.map((h) => h.id), seen.packages], [["hooks-guards"], [".", "pkg"]]);
   assert.deepEqual(json(scan(dir)).signals, []);
+});
+
+test("scan --worktree returns the same signals from any subdirectory and sees untracked files elsewhere in the repo", () => {
+  const dir = topicCheckout({ "src/a.js": "export const a = 1;\n" });
+  writeInto(dir, "hooks/guard.mjs", "export {};\n");
+  const ids = (cwd) => json(scan(cwd, "--worktree")).signals.map((h) => h.id);
+  assert.deepEqual([ids(dir), ids(join(dir, "src")), ids(join(dir, "hooks"))], [["hooks-guards"], ["hooks-guards"], ["hooks-guards"]]);
+});
+
+test("scan --worktree skips an untracked symlink, directory symlink and nested repo instead of crashing", () => {
+  const dir = topicCheckout({ "src/a.js": "export const a = 1;\n" });
+  writeInto(dir, "hooks/guard.mjs", "export {};\n");
+  symlinkSync(join(dir, "src"), join(dir, "linked-dir"), "dir");
+  symlinkSync(join(dir, "hooks", "guard.mjs"), join(dir, "linked-file.mjs"));
+  const nested = join(dir, "nested");
+  mkdirSync(nested);
+  gitInit(nested);
+  writeInto(nested, "inner.txt", "x\n");
+  commitAll(nested, "inner");
+  assert.deepEqual(json(scan(dir, "--worktree")).signals.map((h) => h.id), ["hooks-guards"]);
 });
 
 test("scan honours the repo risk file's quiet list", () => {

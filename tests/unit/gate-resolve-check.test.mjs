@@ -42,6 +42,14 @@ test("npm test resolves through package.json; a missing script is a finding, or 
   assert.deepEqual([pending.findings.length, pending.notes.length >= 1], [0, true]);
 });
 
+test("a gate's own first token is a note when a task edits package.json, and still a finding when none does", () => {
+  const dir = repo({ "package.json": JSON.stringify({ scripts: {} }) });
+  const pending = gateResolveLeg(plan(`${MISSING} run`, task(1, ["- Modify: package.json"])), { repoRoot: dir });
+  assert.deepEqual([pending.findings.length, pending.notes.some((n) => n.includes(`runs \`${MISSING}\``))], [0, true]);
+  const bare = gateResolveLeg(plan(`${MISSING} run`, task(1, ["- Modify: a.txt"])), { repoRoot: dir });
+  assert.equal(bare.findings.length, 1);
+});
+
 test("a tool some task creates resolves; a convention task's own gate is checked and named", () => {
   const dir = repo({ "a.txt": "x\n" });
   assert.deepEqual(gateResolveLeg(plan("./scripts/new-check.sh", task(1, ["- Create: scripts/new-check.sh"])), { repoRoot: dir }).findings, []);

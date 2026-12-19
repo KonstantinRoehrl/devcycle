@@ -105,7 +105,7 @@ export function gateResolveLeg(planText, { repoRoot = process.cwd(), draft = fal
     const unresolved = (label, cmd, token, via) => `${label}: gate \`${cmd}\` runs \`${token}\`${via}, which a scratch worktree at HEAD does not resolve (no builtin, path, PATH binary or node_modules/.bin entry)`;
     for (const [cmd, label] of gates) {
       for (const words of commandSegments(cmd)) {
-        if (!resolves(words[0], ctx)) findings.push(unresolved(label, cmd, words[0], ""));
+        if (!resolves(words[0], ctx)) report(unresolved(label, cmd, words[0], ""));
         const script = packageScript(words);
         if (script === null) continue;
         if (!(script in scripts)) {
