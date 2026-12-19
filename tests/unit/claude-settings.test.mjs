@@ -4,7 +4,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
-import { claudeConfigHome, EFFORT_LEVELS, PER_DISPATCH_EFFORT_SINCE, perDispatchEffort, resolveEffort } from "../../scripts/claude-settings.mjs";
+import { claudeConfigHome, EFFORT_LEVELS, PER_DISPATCH_EFFORT_SINCE, perDispatchEffort, resolveEffort, settingsFiles } from "../../scripts/claude-settings.mjs";
 
 const MODEL = "claude-sonnet-5-5";
 const LEVELS = "not one of low, medium, high, xhigh, max";
@@ -98,4 +98,12 @@ test("a value outside the levels is unresolvable, naming where it was found, and
   assert.deepEqual(effortIn(user), { effort: null, source: "effortLevel", problem: `effortLevel in ${user.files.user} is 3, ${FILE_LEVELS}` });
   assert.equal(effortIn(world({ local: { effortLevel: "low" }, user: perModel("turbo") })).effort, null,
     "a later file's valid effortLevel stood in for the first modelSettings value found");
+});
+
+test("settingsFiles: local, project, then user, skipping a missing or torn file", () => {
+  const w = world({ local: { a: 1 }, project: "{torn", user: { c: 3 } });
+  assert.deepEqual(settingsFiles(w.env, w.cwd), [
+    { path: w.files.local, settings: { a: 1 } },
+    { path: w.files.user, settings: { c: 3 } },
+  ]);
 });

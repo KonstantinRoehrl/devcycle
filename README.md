@@ -139,6 +139,8 @@ model, effort and context use; to know the driver session, each `--wait` writes 
 pid and process start time to `.devcycle/drive-watcher.json` beside the state file and removes
 them when it exits.
 
+At every session start a settings hook (`hooks/rewrite-hook-notice.mjs`) reads your Claude Code settings files, user and project, locally to detect a Bash-rewriting hook such as RTK's; it sends nothing anywhere and adds a short rule to the session only when it finds one.
+
 For the on-device verification stage's agent pass, also install the claude-in-chrome
 plugin — Claude Code's integration with your own Chrome (without it, the stage still launches
 the app, but every checklist item falls to you).

@@ -383,12 +383,13 @@ dedup → reconciler ranks confirmed findings.
   `devcycle:spec-reviewer`, `devcycle:plan-drafter`, `devcycle:researcher`. The plugin id is not decoration:
   the harness passes `<plugin>:<name>` as a subagent's `agent_type`, which is the spelling the
   browser guard's allowlist must carry (`docs/platform-notes.md` § (e)).
-- Hooks: seven settings hooks and one hooks module — three guards, `block-main-thread-browser`, `block-destructive-git` and `stop-guard`, named for
+- Hooks: eight settings hooks and one hooks module — three guards, `block-main-thread-browser`, `block-destructive-git` and `stop-guard`, named for
   what they deny rather than whom they guard (the git guard was `block-reviewer-git-write` until it
   grew past reviewers, #235); and four sensors, `workload-sensor`, `dispatch-sensor`, `process-sensor` and `leftover-sensor`, named for
-  what they watch rather than for the record they write. They are the only surface components not
-  loaded by a command: each fires on a matched tool call, or when a subagent or a turn stops, instead
-  (`docs/README.md` § Hooks). The hooks module, `devcycle-mod`, is named for the plugin it serves
+  what they watch rather than for the record they write; and a notice, `rewrite-hook-notice`, neither
+  a guard nor a sensor, named for what it gives the session. They are the only surface components not
+  loaded by a command: each fires on a matched tool call, at session start, or when a subagent or a
+  turn stops, instead (`docs/README.md` § Hooks). The hooks module, `devcycle-mod`, is named for the plugin it serves
   rather than one behaviour, since it observes, bounds and displays; its Node side is `mod-sink`.
 
 ## 15. Compaction — the reference layer, profiles, and the audit stage (added 2026-07-26)

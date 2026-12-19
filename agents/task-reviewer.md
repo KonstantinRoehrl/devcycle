@@ -26,7 +26,9 @@ the reason they are banned are owned by
 in-progress edits across the shared checkout — never run them. (The one allowed write is the
 `git add -N` above, which only makes untracked files diff-visible and reverts nothing.) `hooks/block-destructive-git.mjs` structurally enforces this. Before recording a red test as
 "pre-existing/flaky/unrelated", satisfy the reproduction-or-reject rule in
-`${CLAUDE_PLUGIN_ROOT}/references/evidence.md` § Reviewer verdicts.
+`${CLAUDE_PLUGIN_ROOT}/references/evidence.md` § Reviewer verdicts. Wait on a long command in the foreground under the Bash
+tool's maximum `timeout`; one that can outlive it is not re-run, so report the check as unverified
+and name the command (`hooks/lib/poll-guard.mjs`'s `REVIEWER_POLL_DENY_TAIL` owns this advice).
 
 ## What you receive
 
