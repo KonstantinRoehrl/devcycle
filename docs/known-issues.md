@@ -278,6 +278,30 @@ judges which checkout a git touches by its `-C`/`--git-dir`/`--work-tree` option
 driver runs. It is unchanged since the lock rule landed. Stop the driver before running git against
 another repository with a `core.worktree` override.
 
+## Hold answers — `hooks/answer-recorder.mjs`
+
+### Another plugin's PreToolUse hook can pre-answer the question (low)
+
+A `PreToolUse` hook registered by another plugin can answer an `AskUserQuestion` call itself, and the
+recorder then writes that answer as the user's. It is left because devcycle cannot see which hooks
+other plugins register, and a user who installs such a hook has chosen to answer for themselves.
+
+### A Bash write to the answers file is not stopped (low)
+
+The hook denies a `Write` or `Edit` of `.devcycle/answers.jsonl`, not a deliberate shell redirect into
+it, so an agent set on narrowing a gate can still forge an answer. It is left because the hook's
+matcher does not cover `Bash`, and a check over every shell command would cost every Bash call to
+stop a deliberate act; the cooperative-dispatch model already assumes agents do not act that way.
+
+## Proof worktree — `scripts/commit-proof.mjs`
+
+### Junction creation without Developer Mode, and teardown of a real junction, are unverified on Windows (low)
+
+On win32 a directory link is a junction. Creating one without Developer Mode, and tearing down a
+proof worktree that holds a real junction, are unverified on a stock (non-admin) Windows account:
+the `windows-2025` CI leg runs as an admin. An `EPERM` still surfaces as `proof-unrunnable`. It is left
+because no stock Windows account is available to run it.
+
 ## Plugin validation — `scripts/validate.mjs`
 
 ### Unknown frontmatter keys pass strict plugin validation (low)

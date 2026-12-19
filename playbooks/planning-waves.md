@@ -131,6 +131,7 @@ for agentic workers naming `playbooks/executing-waves.md` as the REQUIRED
 executor and noting checkbox (`- [ ]`) step syntax; `**Goal:**` (one sentence); `**Architecture:**`
 (2–3 sentences); `**Tech Stack:**`; `**Verification gate:**` (the repo's whole verification gate as one
 exact shell command in one code span; `references/evidence.md` § File-backed evidence says which tasks run it);
+an optional `**Proof paths:**` for the ignored paths the gate needs in the proof worktree, which that section owns;
 `## Global Constraints` (the spec's project-wide requirements —
 version floors, dependency limits, naming and copy rules, platform requirements — one line each,
 copied verbatim, implicitly part of every task's requirements); and `## Quality Constraints` above.

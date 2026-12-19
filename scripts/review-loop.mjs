@@ -5,6 +5,7 @@
 import { mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { atomicWrite } from "./atomic-write.mjs";
+import { shellHazards, shellSegments } from "./shell-words.mjs";
 import { isNoVerdict } from "./task-ledger.mjs";
 
 export const ROUND_CAP = 3;
@@ -47,12 +48,27 @@ export function pendingReviewLoop(root, task, entries) {
 export const narrowDecision = (task, cmd) => `${reviewLoopId(task)} narrow gate: ${cmd}`;
 
 // Why `cmd` cannot be a narrowed gate command, or null: it must be non-blank and cannot hold a line
-// break or ` ref=`, either of which would split the ledger line that records it.
-export function narrowCommandProblem(cmd) {
+// break or ` ref=`, either of which would split the ledger line that records it. Given the plan gate's
+// `planCmd`, it must also narrow it: every shell segment keeps or extends a segment of the plan gate (a
+// dropped plan segment is the narrowing), and it adds no substitution or redirect the plan gate lacks (one the plan gate has, word for word, may stay).
+// This is no sandbox; the user's recorded answer stays the authority.
+export function narrowCommandProblem(cmd, planCmd) {
   if (!cmd.trim()) return "the narrowed command is empty";
   if (/[\r\n]/.test(cmd)) return "the narrowed command spans more than one line";
   if (cmd.includes(" ref=")) return "the narrowed command contains \" ref=\", which would split its ledger line";
-  return null;
+  if (planCmd === undefined) return null;
+  const plan = shellSegments(planCmd);
+  const segs = shellSegments(cmd);
+  if (segs.length === 0) return "the narrowed command cannot be split into shell segments";
+  const stray = segs.find((s) => !plan.some((p) => s.length >= p.length && p.every((w, i) => s[i] === w)));
+  if (stray) return `the narrowed segment "${stray.join(" ")}" neither keeps nor extends a segment of the plan gate`;
+  const planHazards = shellHazards(planCmd).map((h) => h.text);
+  const added = shellHazards(cmd).find((h) => {
+    const at = planHazards.indexOf(h.text);
+    if (at >= 0) planHazards.splice(at, 1);
+    return at < 0;
+  });
+  return added ? `the narrowed command adds a ${added.kind} (${added.text}) the plan gate does not have` : null;
 }
 
 // Whether the user's narrowing decision for `cmd` is the latest word: it comes after the last verdict.

@@ -141,6 +141,8 @@ them when it exits.
 
 At every session start a settings hook (`hooks/rewrite-hook-notice.mjs`) reads your Claude Code settings files, user and project, locally to detect a Bash-rewriting hook such as RTK's; it sends nothing anywhere and adds a short rule to the session only when it finds one.
 
+In a session whose repo has an active devcycle cycle, a hook (`hooks/answer-recorder.mjs`) records your answers to the questions the agent asks you. After each `AskUserQuestion` call it appends the question text and your answer, typed text included, to `.devcycle/answers.jsonl` beside the state file, and, in the cycle's ledger, writes the decision line when a question about a held task gate names that task and your answer is one of its three options (a narrowing also needs its command). It sends nothing anywhere, and the file stays in the gitignored `.devcycle/`. It also refuses an agent's `Write` or `Edit` to that file.
+
 For the on-device verification stage's agent pass, also install the claude-in-chrome
 plugin — Claude Code's integration with your own Chrome (without it, the stage still launches
 the app, but every checklist item falls to you).

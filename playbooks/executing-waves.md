@@ -173,12 +173,13 @@ what comes next, `depthBand` is this session's band and `depthReset` the reset r
    unless the ledger already records it, and no round is spent → the user decides (driven: a
    `needs-user` stop). A red is rerun once before anything is recorded. `gate-environmental`: the gate
    was red on the task commit and on its parent, the commit is undone, the accept stands and no round
-   is spent → the user decides (driven: a `needs-user` stop) among three answers, each logged as a
-   `user-decision` line naming `task-<n>-review` before its call: **fix the environment** →
-   `task-commit.mjs` alone with the same flags; **narrow the gate** → the decision line's outcome ends
-   with `task-<n>-review narrow gate: <cmd>` (`narrowDecision`, `scripts/review-loop.mjs`), then the
-   same flags plus `--narrow-test-cmd "<cmd>"`; **the red is the task's own** → the same flags plus
-   `--book-held`, whose `gate-fail` or `needs-user` is handled as any red gate's. What each line writes
+   is spent → the user decides (driven: a `needs-user` stop) in one AskUserQuestion whose question names
+   `task-<n>-review` and whose options are `Fix the environment`, `Narrow the gate: <cmd>` and `The red is
+   the task's own`; `hooks/answer-recorder.mjs` records the answer and writes its `user-decision` line, so
+   you append none. An Other answer appends `user-correction-at-gate` (`references/ledger.md` owns the condition). **Fix the environment** (a `**Proof paths:**` line can complete it) →
+   `task-commit.mjs` alone with the same flags; **narrow the gate** → the same flags plus
+   `--narrow-test-cmd "<cmd>"`, `<cmd>` the answer's command; **the red is the task's own** → the same
+   flags plus `--book-held`, whose `gate-fail` or `needs-user` is handled as any red gate's. What each line writes
    is `references/ledger.md` § Task scripts'. Calling again after `busy` or `proof-unrunnable`, or for a
    review loop the user decided, runs `task-commit.mjs` alone with the same flags.
 7. **Branch re-check, then commit.** The same call re-runs
