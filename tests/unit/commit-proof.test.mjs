@@ -2,10 +2,10 @@
 // a throwaway repo; nothing reads this repo's own checkout.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, readFileSync, readlinkSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, readFileSync, readlinkSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import platform from "../../workflows/lib/platform.js";
-import { LIMIT_PREFIX, proofLine, proveCommit, provesGreen } from "../../scripts/commit-proof.mjs";
+import { LIMIT_PREFIX, linkPath, proofLine, proveCommit, provesGreen, removeProofLinks } from "../../scripts/commit-proof.mjs";
 import { writeCapture } from "../../scripts/evidence-capture.mjs";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { makeRepo, commitAll, writeInto, sh } from "./helpers.mjs";
@@ -200,6 +200,75 @@ test("a linked vendor directory carries a known-limit note: a Composer path repo
     const { run, limits } = proveCommit(dir, rev(dir, "HEAD"), "test -L vendor");
     assert.equal(run.status, 0);
     assert.deepEqual(limits, ["vendor is linked whole: a Composer path repository in it can read the shared checkout"]);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("on win32 a directory link is a junction to its absolute target and a file link is a copy of what it resolves to", () => {
+  const dir = makeTempDir("commit-proof-link-");
+  try {
+    writeInto(dir, "src/pkg/index.js", "pkg\n");
+    writeInto(dir, "src/tool.js", "tool\n");
+    mkdirSync(join(dir, "out"));
+    const calls = [];
+    const symlink = (...args) => calls.push(args);
+    linkPath(join(dir, "src/pkg"), join(dir, "out/pkg"), { os: "win32", symlink });
+    linkPath("../src/tool.js", join(dir, "out/tool"), { os: "win32", symlink, resolved: join(dir, "src/tool.js") });
+    assert.deepEqual(calls, [[join(dir, "src/pkg"), join(dir, "out/pkg"), "junction"]]);
+    assert.ok(lstatSync(join(dir, "out/tool")).isFile(), "a file link becomes a regular file");
+    assert.equal(readFileSync(join(dir, "out/tool"), "utf8"), "tool\n");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("off win32 a link is the same untyped symlink call as before", () => {
+  const calls = [];
+  const symlink = (...args) => calls.push(args);
+  linkPath("../p/i.txt", "/x/node_modules/.bin/pbin", { os: "linux", symlink, resolved: "/elsewhere" });
+  linkPath("/abs/dir", "/x/dir", { os: "darwin", symlink });
+  assert.deepEqual(calls, [["../p/i.txt", "/x/node_modules/.bin/pbin"], ["/abs/dir", "/x/dir"]]);
+});
+
+test("removeProofLinks removes every link under the untracked and ignored paths without following one", () => {
+  const dir = repo();
+  const outside = makeTempDir("commit-proof-target-");
+  try {
+    writeInto(dir, ".gitignore", "node_modules/\n");
+    commitAll(dir, "chore: ignore node_modules");
+    writeInto(outside, "dep/index.js", "dep\n");
+    writeInto(outside, "venv/bin/python", "py\n");
+    symlinkSync(join(outside, "venv"), join(dir, ".venv"));
+    mkdirSync(join(dir, "node_modules/@s"), { recursive: true });
+    symlinkSync(join(outside, "dep"), join(dir, "node_modules/dep"));
+    symlinkSync(join(outside, "dep"), join(dir, "node_modules/@s/dep"));
+    writeInto(dir, "node_modules/.package-lock.json", "{}\n");
+    assert.deepEqual(removeProofLinks(dir), [".venv", "node_modules/@s/dep", "node_modules/dep"]);
+    assert.equal(existsSync(join(dir, ".venv")), false);
+    assert.equal(existsSync(join(dir, "node_modules/dep")), false);
+    assert.ok(existsSync(join(dir, "node_modules/.package-lock.json")), "a regular file stays");
+    assert.equal(readFileSync(join(outside, "dep/index.js"), "utf8"), "dep\n", "a link's target keeps its files");
+    assert.equal(readFileSync(join(outside, "venv/bin/python"), "utf8"), "py\n");
+    assert.deepEqual(removeProofLinks(dir), [], "a second call finds nothing");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+    rmSync(outside, { recursive: true, force: true });
+  }
+});
+
+test("after a proof the shared checkout's linked node_modules and .venv still hold their files", () => {
+  const dir = repo();
+  try {
+    writeInto(dir, ".gitignore", "node_modules/\n.venv/\n");
+    commitAll(dir, "chore: ignore dependencies");
+    writeInto(dir, "node_modules/dep/index.js", "dep\n");
+    writeInto(dir, ".venv/bin/python", "py\n");
+    const { run } = proveCommit(dir, rev(dir, "HEAD"), "cat node_modules/dep/index.js .venv/bin/python");
+    assert.deepEqual([run.status, run.output], [0, "dep\npy\n"]);
+    assert.equal(readFileSync(join(dir, "node_modules/dep/index.js"), "utf8"), "dep\n");
+    assert.equal(readFileSync(join(dir, ".venv/bin/python"), "utf8"), "py\n");
+    assert.equal(worktrees(dir), 1, "the proof worktree is removed");
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

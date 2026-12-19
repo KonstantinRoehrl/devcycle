@@ -4,8 +4,8 @@
 // the gate, committing and the ledger are coordinator duties (references/delegation.md § Coordinator
 // duties), never a dispatch's. A worktree a crash leaves registered names a directory makeTempDir's
 // exit handler removes, and git's own gc prunes such registrations (gc.worktreePruneExpire).
-import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, readlinkSync, realpathSync, rmSync, symlinkSync } from "node:fs";
-import { basename, dirname, isAbsolute, join, relative } from "node:path";
+import { copyFileSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, readlinkSync, realpathSync, rmSync, rmdirSync, statSync, symlinkSync, unlinkSync } from "node:fs";
+import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { spawnSync } from "node:child_process";
 import platform from "../workflows/lib/platform.js";
 import { makeTempDir } from "./temp-dir.mjs";
@@ -37,10 +37,10 @@ export function provesGreen(captureText, sha) {
 
 // The path inside the shared checkout a symlink resolves to, or null when it resolves outside it or
 // nowhere.
-function checkoutRelative(realRoot, linkPath) {
+function checkoutRelative(realRoot, link) {
   let real;
   try {
-    real = realpathSync(linkPath);
+    real = realpathSync(link);
   } catch {
     return null;
   }
@@ -73,16 +73,16 @@ function workspaceLinks(realRoot, nodeModules) {
 // retargeted package links rather than through the shared checkout's.
 function linkNodeModules(realRoot, worktree, source, target) {
   const links = workspaceLinks(realRoot, source);
-  if (!links.size) return symlinkSync(source, target);
+  if (!links.size) return linkPath(source, target);
   const scopes = new Set([...links.keys()].filter((k) => k.includes("/")).map((k) => k.split("/")[0]));
   const build = (rel) => {
     mkdirSync(join(target, rel), { recursive: true });
     for (const entry of readdirSync(join(source, rel), { withFileTypes: true })) {
       const entryRel = platform.toPosixPath(join(rel, entry.name));
-      if (links.has(entryRel)) symlinkSync(join(worktree, links.get(entryRel)), join(target, entryRel));
+      if (links.has(entryRel)) linkPath(join(worktree, links.get(entryRel)), join(target, entryRel));
       else if (!rel && (scopes.has(entry.name) || (entry.name === ".bin" && entry.isDirectory()))) build(entryRel);
-      else if (rel === ".bin" && entry.isSymbolicLink()) symlinkSync(readlinkSync(join(source, entryRel)), join(target, entryRel));
-      else symlinkSync(join(source, entryRel), join(target, entryRel));
+      else if (rel === ".bin" && entry.isSymbolicLink()) linkPath(readlinkSync(join(source, entryRel)), join(target, entryRel), { resolved: join(source, entryRel) });
+      else linkPath(join(source, entryRel), join(target, entryRel));
     }
   };
   build("");
@@ -123,12 +123,46 @@ export function linkDependencyDirs(root, worktree) {
     if (existsSync(target) || !existsSync(dirname(target))) continue;
     if (basename(rel) === "node_modules") linkNodeModules(realRoot, worktree, join(root, rel), target);
     else {
-      symlinkSync(join(root, rel), target);
+      linkPath(join(root, rel), target);
       if (basename(rel) === "vendor") limits.push(`${rel} is linked whole: a Composer path repository in it can read the shared checkout`);
       else limits.push(...editableInstalls(realRoot, root, rel));
     }
   }
   return limits;
+}
+
+// One link of the proof worktree. Everywhere but win32 it is a plain symlink to `target`. A win32
+// symlink needs a privilege a developer account often lacks, so there a directory becomes a junction
+// (absolute target, which need not exist yet) and a file a copy of what `resolved` leads to; `resolved`
+// is `target` unless `target` is relative to somewhere the link is not. `os` names a platform for a test;
+// left out, the platform layer reads the real one.
+export function linkPath(target, path, { os, symlink = symlinkSync, resolved = target } = {}) {
+  if (!platform.isWindows({ platform: os })) return symlink(target, path);
+  if (statSync(resolved).isDirectory()) symlink(resolve(dirname(path), target), path, "junction");
+  else copyFileSync(realpathSync(resolved), path);
+}
+
+// Removes every symlink or junction in the worktree's untracked and ignored paths and returns their
+// worktree-relative POSIX paths, sorted. Nothing is read through a link, so a link's target keeps its
+// files: a recursive removal that followed a junction would delete the shared checkout's dependencies.
+export function removeProofLinks(worktree) {
+  const removed = [];
+  const visit = (rel) => {
+    const path = join(worktree, rel);
+    const stat = lstatSync(path);
+    if (stat.isSymbolicLink()) {
+      try {
+        unlinkSync(path);
+      } catch (err) {
+        if (err.code !== "EPERM" && err.code !== "EISDIR") throw err;
+        rmdirSync(path);
+      }
+      removed.push(rel);
+    } else if (stat.isDirectory()) for (const name of readdirSync(path)) visit(`${rel}/${name}`);
+  };
+  for (const entry of gitOut(worktree, ["ls-files", "-z", "--others", "--directory"]).split("\0").filter(Boolean))
+    visit(platform.toPosixPath(entry.replace(/\/$/, "")));
+  return removed.sort();
 }
 
 // Runs `fn(dir, limits)` in a scratch worktree detached at `ref` and always removes it again. `limits`
@@ -145,6 +179,9 @@ export function withDetachedWorktree(root, ref, fn, { prefix = "devcycle-proof-"
     return { added: true, value: fn(dir, limits) };
   } finally {
     if (dir) {
+      try {
+        removeProofLinks(dir);
+      } catch {}
       git(root, ["worktree", "remove", "--force", dir]);
       rmSync(dir, { recursive: true, force: true });
     }
