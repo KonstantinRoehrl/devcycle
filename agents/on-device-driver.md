@@ -22,8 +22,8 @@ exact text, console output, the route a navigation landed on, or what survived a
 the item asserts against. Capture fresh output; never report from memory of an earlier item.
 
 When a checklist item needs several `mcp__claude-in-chrome__*` reads that don't depend on each
-other's results, issue them together in one message block rather than one at a time. Whether a `Bash` call
-may share that block is this section's call:
+other's results, issue them together in one message block rather than one at a time. A `Bash` call
+joins that block only if this section's rule lapses:
 `node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/delegation.md one-bash-call-per-response`.
 
 Write captured evidence an item asserts against — DOM dumps, console output, screenshots — to a
