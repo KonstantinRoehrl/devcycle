@@ -18,6 +18,7 @@ import { writeCapture } from "./evidence-capture.mjs";
 import { LIMIT_PREFIX, proofLine, proveCommit, provesGreen } from "./commit-proof.mjs";
 import { LockTimeoutError, withFileLock } from "./file-lock.mjs";
 import { eachRecord } from "./jsonl.mjs";
+import { ANSWERS_FILE, narrowingAnswered, readAnswerRecords } from "./hold-answers.mjs";
 import { gitToplevel, recordPath, validateCulprit } from "./run-record.mjs";
 import { isMain } from "./is-main.mjs";
 import { INTEGRATION_BRANCHES, defaultBranches } from "./branch-names.mjs";
@@ -70,7 +71,7 @@ export function commitArgs(argv) {
     if (!TRAILER_LINE.test(t) || t.toLowerCase().startsWith(`${TRAILER_KEY.toLowerCase()}:`))
       throw new UsageError(`--trailers line "${t}" is not a "Key: value" trailer other than ${TRAILER_KEY}`);
   if (args.bookHeld && args.narrowTestCmd !== undefined) throw new UsageError("--narrow-test-cmd and --book-held cannot be given together");
-  const narrowProblem = args.narrowTestCmd === undefined ? null : narrowCommandProblem(args.narrowTestCmd);
+  const narrowProblem = args.narrowTestCmd === undefined ? null : narrowCommandProblem(args.narrowTestCmd, args.testCmd);
   if (narrowProblem) throw new UsageError(`--narrow-test-cmd ${narrowProblem}`);
   const culpritErrors = validateCulprit(args.culprit);
   if (culpritErrors.length) throw new UsageError(culpritErrors.join("; "));
@@ -378,10 +379,20 @@ function bookHeld(ctx, result) {
   return rejectRound(ctx, status, held.ref, result);
 }
 
+// A narrowing runs only on the user's recorded answer, newer than the task's latest verdict, plus the
+// decision line the answer recorder wrote from it; a hand-appended ledger line alone unlocks nothing.
+function checkNarrowing({ root, task, ledgerPath, narrowTestCmd: cmd }) {
+  const entries = taskEntries(ledgerPath, task);
+  if (!narrowingDecided(entries, task, cmd))
+    throw new UsageError(`a narrowed gate needs a user-decision line newer than task ${task}'s latest verdict, its outcome ending with: ${narrowDecision(task, cmd)}`);
+  const verdict = entries.findLast((e) => e.event === "review-verdict" && !isNoVerdict(e.outcome));
+  if (!narrowingAnswered(readAnswerRecords(root), task, cmd, verdict?.stamp ?? ""))
+    throw new UsageError(`a narrowed gate needs a recorded answer newer than task ${task}'s latest verdict: an AskUserQuestion question naming ${reviewLoopId(task)} answered "Narrow the gate: ${cmd}" (${ANSWERS_FILE}, written by hooks/answer-recorder.mjs)`);
+}
+
 function commitTask(ctx, branch, result) {
   const { root, task, run, files } = ctx;
-  if (ctx.narrowTestCmd !== undefined && !narrowingDecided(taskEntries(ctx.ledgerPath, task), task, ctx.narrowTestCmd))
-    throw new UsageError(`a narrowed gate needs a user-decision line newer than task ${task}'s latest verdict, its outcome ending with: ${narrowDecision(task, ctx.narrowTestCmd)}`);
+  if (ctx.narrowTestCmd !== undefined) checkNarrowing(ctx);
   if (ctx.bookHeld) return bookHeld(ctx, result);
   const found = findTaskCommit(root, sinceCut(root, branch.cut), `${run}/${task}`, files);
   if (found) {
