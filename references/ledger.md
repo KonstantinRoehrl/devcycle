@@ -146,7 +146,14 @@ Python dotted module (`tests.test_new`). Called alone after a hold, `--book-held
 latest hold into that rejection, round-3 exhaustion included; a usage error once the task has
 committed since the hold. `--narrow-test-cmd "<cmd>"` runs only
 while a `user-decision` line whose outcome ends with `narrowDecision`'s text (`scripts/review-loop.mjs`)
-is newer than the task's latest verdict; it writes `gate outcome=narrowed (plan gate: <the plan's gate
+is newer than the task's latest verdict. It also needs an answer `hooks/answer-recorder.mjs` recorded in
+`.devcycle/answers.jsonl` after that verdict, its question naming `task-<n>-review` and its answer
+`Narrow the gate: <cmd>`, and a `<cmd>` that keeps or extends the plan gate's segments
+(`narrowCommandProblem`, `scripts/review-loop.mjs`); a hand-appended line alone unlocks nothing. The hook appends one record per
+AskUserQuestion call and, for a hold's answer, the keyed `user-decision` line `task-<n>-review: <label>`
+(a narrowing's ending with `narrowDecision`'s text), `ref=.devcycle/answers.jsonl`; `scripts/hold-answers.mjs`
+owns which answers decide. Limits: another plugin's PreToolUse hook can pre-answer AskUserQuestion, and
+a deliberate Bash write to the answers file is not stopped (the hook denies only Write and Edit). A narrowed run writes `gate outcome=narrowed (plan gate: <the plan's gate
 command>)` before `committed`, and its capture carries a `# devcycle-proof-narrowed: plan gate=<the
 plan's gate command>` line. The escalation ladder climbs on every rejection a red gate writes, and
 counts a review round once (`distinctRejections` in `scripts/task-ledger.mjs`).

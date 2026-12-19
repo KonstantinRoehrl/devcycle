@@ -5,6 +5,32 @@ reversal have somewhere to point. Newest first. Each entry: the decision, why, a
 supersedes. Historical documents (the dry-run report, platform notes, the founding spec)
 are evidence of their moment — they get a forward pointer here, never a rewrite.
 
+## 2026-12-19 — A hook, not the coordinator, writes a hold's decision (#543)
+
+**Decision:** `hooks/answer-recorder.mjs` records every AskUserQuestion answer in `.devcycle/answers.jsonl` and writes a hold's `user-decision` line itself. `--narrow-test-cmd` also needs that recorded answer and a command that is a real narrowing of the plan gate. A plan header's `**Proof paths:**` line completes the proof environment, and `copy node_modules` is the opt-in root fix for #554. On win32 a directory link is a junction and a file link a copy.
+
+**Why:** The 2026-12-17 issue comment reports that 8 sessions could not write the decision line, and that one agent wrote a narrowing with no human decision (counts as the comment states them; assumption). A script run by the coordinator could be denied the same way, and a line the coordinator writes proves no human answered; a hook sees the answer itself.
+
+**Supersedes:** the manual `user-decision` append in `playbooks/executing-waves.md` step 6.
+
+**Budgets:** the new step-6 wording, the proof-paths text and the ledger sentence grow the closures that load `playbooks/executing-waves.md`, `playbooks/planning-waves.md` and `references/evidence.md`.
+
+```text
+budget: context-budget.json commands/cycle.md 117097
+budget: context-budget.json playbooks/executing-waves.md 135454
+budget: context-budget.json playbooks/planning-waves.md 77343
+budget: context-budget.json playbooks/profiling-sessions.md 45305
+budget: context-budget.json playbooks/receiving-review.md 132416
+budget: context-budget.json playbooks/reviewing-code.md 108272
+budget: context-budget.json playbooks/sweeping-mechanical-changes.md 92821
+budget: context-budget.json playbooks/taking-the-fast-path.md 58888
+budget: context-budget.json playbooks/writing-the-findings-document.md 70675
+budget: context-budget.json references/evidence.md 15405
+budget: surface-budget.json surfaceTotal 8514
+budget: surface-budget.json allHopsBytes:playbooks/reviewing-the-branch.md 165018
+budget: surface-budget.json allHopsBytes:playbooks/planning-waves.md 152525
+```
+
 ## 2026-12-19 — Merging dev's one-Bash notice into the routine-path branch (#625, #620)
 
 **Decision:** the merge of `dev` into `fix/routine-path-625` keeps both sides' wording in `references/delegation.md` and the reviewer agents, so each closure that loads `references/delegation.md` is a few bytes above this branch's figure before the merge.

@@ -110,8 +110,16 @@ content cannot. Evidence is never profile-conditional; only `<N>` varies.
 - A `<task-id>-gate.txt` ends `# devcycle-proof: sha=<sha> tree=<tree> parent=<parent>`, then one
   `# devcycle-proof-limit: <note>` per known limit: an editable install in a linked `.venv`/`venv`
   or a linked `vendor` (a Composer path repository) reads the shared checkout, and submodules are
-  never populated in the proof worktree. A `node_modules/.bin` link with an absolute target into
-  the shared checkout reads it too, with no note.
+  never populated in the proof worktree. Every linked `node_modules` adds `<rel> dependency links
+  resolve outside the worktree`. A `node_modules/.bin` link with an absolute target into the
+  shared checkout reads it too, with no note.
+- A plan header line `**Proof paths:** <entry>; <entry>`, each entry `link <glob>` or `copy <glob>`
+  over the shared tree's git-ignored paths (`scripts/task-files.mjs` `proofPaths` parses it,
+  `scripts/commit-proof.mjs` applies it), links or copies those paths into the proof worktree, each
+  with its limit line. A `copy` of a dependency directory wins over its default link; a glob matching
+  nothing is a limit, never an error. The capture then carries `# devcycle-proof-paths: <entries>`.
+  On win32 a directory link is a junction and a file link a copy. `copy node_modules` is the opt-in
+  for a test tool that checks real paths (#554).
 - A repo may own a required-checks manifest at `tests/fixtures/required-gate-checks.json`: a JSON
   array of substrings that every whole-gate `cmd:` must contain, enforced by
   `evidence-completeness-check.mjs` (overridable via `--required-checks <path>`) and, on a plan's
