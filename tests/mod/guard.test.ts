@@ -177,3 +177,14 @@ test('a continue resume at stage execution joins on its own session append, neve
   await complete($, 'a2');
   expect([joinedChecks(seen), appended(seen).length]).toEqual([3, 1]);
 });
+
+test('#620: a Bash call reaches the tool with the input it was issued with, main loop and subagent alike', async ($, on) => {
+  session(on, {});
+  const reached: { tool: string; command?: string }[] = [];
+  engine(on, { onTool: (e) => { reached.push({ tool: e.tool, command: e.command }); } });
+  await $.turn.start({ text: 'go', turnId: 'm1' });
+  await bash($, 'git status --short');
+  await spawn($);
+  await $.tool.call({ tool: 'Bash', command: 'ls -la', agentId: 'a1' });
+  expect(reached.filter((e) => e.tool === 'Bash').map((e) => e.command)).toEqual(['git status --short', 'ls -la']);
+});
