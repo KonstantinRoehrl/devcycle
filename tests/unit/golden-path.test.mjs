@@ -1594,9 +1594,6 @@ const DESCRIBES_NOT_GATES = [
   // step 3, its named reference implementation, carries the real AskUserQuestion. This table owns
   // what each policy commits, not a gate of its own.
   "references/config.md § ## Doc tracking — what each policy commits",
-  // Names each knob's default; the scan itself runs in `playbooks/reviewing-code.md` § 3.
-  // This table only lists knobs.
-  "references/config.md § ## The knob roster",
   // A descriptive review criterion — the judgment method a maintenance/review lens runs over
   // evidence — not a cycle-run gate with a write site. Its outcome vocabulary trips the gate
   // matcher, but nothing in a run writes against it; the section states as much ("No dedicated

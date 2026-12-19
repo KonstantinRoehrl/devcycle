@@ -82,7 +82,7 @@ carry the same keys; without it the copies drift one release at a time.
 | `profile` | § The profile, below | `standard` |
 | `gitPolicy` | `playbooks/finishing-the-cycle.md` | `local-commits-only` |
 | `docTrackingPolicy` | § Doc tracking, below | `standard` |
-| `reviewDepth` | `playbooks/reviewing-the-branch.md` | `auto` — risk-based, asks before a panel, per `playbooks/reviewing-code.md` § 3 |
+| `reviewDepth` | `playbooks/reviewing-the-branch.md` | `auto` — risk-based, names risk signals, per `playbooks/reviewing-code.md` § 3 |
 | `onDeviceGate` | `playbooks/verifying-on-device.md` | `auto` — agent first, per `playbooks/verifying-on-device.md` § The gate, where an in-session delegation overrides it for the cycle |
 | `implementerModel` | `playbooks/executing-waves.md` | `auto` — `references/model-routing.md` derives it per task |
 | `taskReviewerModel` | `playbooks/executing-waves.md` | `auto` — `references/model-routing.md` derives it per task |
@@ -114,7 +114,7 @@ of knob values; `references/resume.md` owns its forms.
 | | `lean` | `standard` | `thorough` |
 | --- | --- | --- | --- |
 | planning / execution engine | devcycle-native compact | devcycle-native compact | upstream overlays |
-| branch review engine (`reviewDepth`) | `single` | `single` | `panel` |
+| branch review engine (`reviewDepth`) | `single` | `single` | `single` |
 | evidence tail in reports | 10 lines | 20 lines | 50 lines |
 | branch-review round cap | 2 | 3 | 5 |
 | audit depth | named criteria, ranked findings | full criteria sweep | full sweep + adversarial verification |

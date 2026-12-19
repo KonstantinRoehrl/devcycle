@@ -80,8 +80,8 @@ test("an all-unset invocation resolves every knob to its standard fallback, noth
 
 test("reviewDepth and onDeviceGate list auto first and fall back to it; no knob falls back to a profile row", () => {
   assert.deepEqual(ROSTER.find((e) => e.key === "reviewDepth"), {
-    key: "reviewDepth", kind: "enum", values: ["auto", "profile", "single", "panel"], fallback: "auto",
-    profileRow: { lean: "single", standard: "single", thorough: "panel" },
+    key: "reviewDepth", kind: "enum", values: ["auto", "profile", "single"], fallback: "auto",
+    profileRow: { lean: "single", standard: "single", thorough: "single" },
   });
   assert.deepEqual(ROSTER.find((e) => e.key === "onDeviceGate"),
     { key: "onDeviceGate", kind: "enum", values: ["auto", "human-required", "auto-ok"], fallback: "auto" });
@@ -98,7 +98,7 @@ test("reviewDepth and onDeviceGate resolve to auto on every profile when unset",
 });
 
 test("reviewDepth=profile is explicit and resolves to the profile's branch-review row", () => {
-  for (const [profile, reviewDepth] of Object.entries({ lean: "single", standard: "single", thorough: "panel" })) {
+  for (const [profile, reviewDepth] of Object.entries({ lean: "single", standard: "single", thorough: "single" })) {
     const { knobs, explicit, warnings } = resolveKnobs(with_({ profile, reviewDepth: "profile" }), { stored: { profile } });
     assert.equal(knobs.reviewDepth, reviewDepth, profile);
     assert.deepEqual(explicit, ["profile", "reviewDepth"]);
@@ -124,7 +124,14 @@ test("an out-of-set value warns naming knob, value, allowed set and fallback, th
   const { knobs, explicit, warnings } = resolveKnobs(with_({ profile: "thorough", reviewDepth: "deep" }));
   assert.equal(knobs.reviewDepth, "auto");
   assert.deepEqual(explicit, ["profile"]);
-  assert.deepEqual(warnings, ["reviewDepth=deep is not one of auto | profile | single | panel; using auto"]);
+  assert.deepEqual(warnings, ["reviewDepth=deep is not one of auto | profile | single; using auto"]);
+});
+
+test("a stored reviewDepth of panel, a value since removed, warns and resolves to auto", () => {
+  const { knobs, explicit, warnings } = resolveKnobs(with_({ profile: "thorough", reviewDepth: "panel" }));
+  assert.equal(knobs.reviewDepth, "auto");
+  assert.deepEqual(explicit, ["profile"]);
+  assert.deepEqual(warnings, ["reviewDepth=panel is not one of auto | profile | single; using auto"]);
 });
 
 test("an invalid profile falls back to standard with a warning", () => {
@@ -226,9 +233,9 @@ test("compare reports exactly the differing keys, and nothing on agreement", () 
 });
 
 test("compare skips a recorded auto only on a knob whose resolution never prints auto", () => {
-  const { knobs } = resolveKnobs(with_({ implementerModel: "claude-x", reviewDepth: "panel", gitPolicy: "open-pr" }));
+  const { knobs } = resolveKnobs(with_({ implementerModel: "claude-x", reviewDepth: "single", gitPolicy: "open-pr" }));
   assert.deepEqual(compareKnobs({ gitPolicy: "auto", reviewDepth: "auto", onDeviceGate: "auto", implementerModel: "auto" }, knobs), [
-    { key: "reviewDepth", old: "auto", new: "panel" },
+    { key: "reviewDepth", old: "auto", new: "single" },
     { key: "implementerModel", old: "auto", new: "claude-x" },
   ]);
 });
