@@ -1,0 +1,35 @@
+#!/usr/bin/env node
+// Two events, one record. PostToolUse(AskUserQuestion): writes the user's answers to
+// .devcycle/answers.jsonl and, for a hold's answer, its user-decision ledger line (scripts/hold-answers.mjs
+// owns what counts); observe-only, so any error or malformed input exits 0 with no stdout.
+// PreToolUse(Write|Edit): denies a write to that record, which only this hook may make, and allows
+// everything else, an error included.
+import { readFileSync } from "node:fs";
+import { basename, dirname, resolve } from "node:path";
+
+const DENY_REASON = "devcycle: .devcycle/answers.jsonl is written only by hooks/answer-recorder.mjs, from AskUserQuestion answers";
+
+async function main() {
+  const input = JSON.parse(readFileSync(0, "utf8") || "{}");
+  const cwd = typeof input.cwd === "string" && input.cwd ? input.cwd : process.cwd();
+  if (input.hook_event_name === "PostToolUse" && input.tool_name === "AskUserQuestion") {
+    const answers = input.tool_response?.answers;
+    if (!answers || typeof answers !== "object" || Array.isArray(answers)) return;
+    const [{ runContext }, { recordAnswers }] = await Promise.all([import("./lib/run-context.mjs"), import("../scripts/hold-answers.mjs")]);
+    const context = runContext(cwd);
+    if (context) recordAnswers(context.repoRoot, { toolUseId: input.tool_use_id ?? null, answers });
+    return;
+  }
+  if (input.hook_event_name === "PreToolUse" && (input.tool_name === "Write" || input.tool_name === "Edit")) {
+    const file = input.tool_input?.file_path;
+    if (typeof file !== "string") return;
+    const path = resolve(cwd, file);
+    if (basename(path) !== "answers.jsonl" || basename(dirname(path)) !== ".devcycle") return;
+    process.stdout.write(JSON.stringify({
+      hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: DENY_REASON },
+    }));
+  }
+}
+
+try { await main(); } catch { /* observe-only and allow-by-default: any failure is a silent no-op */ }
+process.exit(0);
