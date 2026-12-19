@@ -5,6 +5,21 @@ reversal have somewhere to point. Newest first. Each entry: the decision, why, a
 supersedes. Historical documents (the dry-run report, platform notes, the founding spec)
 are evidence of their moment — they get a forward pointer here, never a rewrite.
 
+## 2026-12-19 — The panel leaves the review prose (#626)
+
+**Decision:** `playbooks/reviewing-code.md` § 3 runs one review engine whatever `reviewDepth` says: the consent question, the `panel` engine block and the `panel→single` degradation are gone, and § 3 step 1 owns the per-finding JSON shape that `scripts/lens-results.mjs` validates. The depth line has five forms and the engine line two. The playbooks, references, agent and contributor guide that named the panel no longer do.
+
+**Why:** the panel engine is being removed (#626), so prose that tells a reader to run it, to ask before it or to expect its degradation describes a path nothing takes.
+
+**Supersedes:** the panel paragraphs of the same files; the 2026-12-19 (#543) entry's figures for the two files below.
+
+**Budgets:** the deleted panel prose shrinks the closures that load `playbooks/reviewing-code.md` and `playbooks/reviewing-the-branch.md`.
+
+```text
+budget: context-budget.json playbooks/reviewing-code.md 94105
+budget: context-budget.json playbooks/reviewing-the-branch.md 62888
+```
+
 ## 2026-12-19 — A hook, not the coordinator, writes a hold's decision (#543)
 
 **Decision:** `hooks/answer-recorder.mjs` records every AskUserQuestion answer in `.devcycle/answers.jsonl` and writes a hold's `user-decision` line itself. `--narrow-test-cmd` also needs that recorded answer and a command that is a real narrowing of the plan gate. A plan header's `**Proof paths:**` line completes the proof environment, and `copy node_modules` is the opt-in root fix for #554. On win32 a directory link is a junction and a file link a copy.

@@ -1,7 +1,7 @@
 # Findings — severity, fields, evidence, hygiene, and shape
 
 The single owner of how a devcycle finding is expressed, wherever it is raised: the audit,
-the branch review, the shared review engine, the review panel, and the per-task reviewers.
+the branch review, the shared review engine, and the per-task reviewers.
 A consumer names this file and does not restate it.
 
 Nothing here decides *what* is worth flagging — `references/quality-criteria.md`
@@ -45,7 +45,7 @@ unreadable.
 
 The `Confidence` field is this file's instance of the Authored-claims contract that `evidence.md` owns: a `verified` finding carries the traced path or command that proves it; `suspected` is the labeled-assumption form.
 
-A surface with a compact output shape (a verdict list, the panel's JSON) carries these
+A surface with a compact output shape (a verdict list, the lens result JSON) carries these
 fields in its own shape rather than as headed prose; the fields themselves are not
 optional.
 
@@ -134,12 +134,11 @@ False-positive guards, binding on every reviewing surface, to be read before jud
   Severity alone decides what blocks (§ Severity); Impact never does.
   Strengths (above) are never mixed into this ordering — they hold their own section,
   unranked against defects.
-- **Machine form** (the panel's report): confirmed first, then severity, then file.
+- **Machine form** (the lens results): confirmed first, then severity, then file.
 
 ## Machine shape
 
-`workflows/review-panel.js` owns the per-finding JSON shape — it declares the schema, prompts
-the lenses with it, and coerces what comes back — so the shape is read there and not restated
-here. How that shape carries the fields above: `verified` IS the Confidence field (`true` →
+`playbooks/reviewing-code.md` § 3 step 1 owns the per-finding JSON shape and `scripts/lens-results.mjs` validates it, so the shape is read there and not restated here.
+How that shape carries the fields above: the refutation reader's `verified` verdict IS the Confidence field (`true` →
 `verified`, `false` → `suspected`), and `claim` carries Title, What's wrong and Why it's wrong
 in one to two sentences, symptom first. Unverified findings are marked, never dropped.

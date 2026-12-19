@@ -39,7 +39,7 @@ say in the PR how you did; the prose scenario harness that used to hold it was r
 The Node code under `scripts/` and `workflows/` has ordinary unit tests in `tests/unit/`, one
 suite per script. The two workflow engines are run end to end with a fake `claude`
 executable placed first on `PATH`, so a full pipeline is exercised without a model call. If
-you change `review-panel.js`, `mechanical-sweep.js`, or any `scripts/*.mjs`, extend that
+you change `mechanical-sweep.js` or any `scripts/*.mjs`, extend that
 script's suite with the behavior you changed.
 
 Fixtures recorded from a real tool carry their provenance next to them:

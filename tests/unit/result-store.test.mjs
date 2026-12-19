@@ -6,13 +6,8 @@ import { join } from "node:path";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { atomicWrite } from "../../scripts/atomic-write.mjs";
 import store from "../../workflows/lib/result-store.js";
-import panel from "../../workflows/review-panel.js";
 
 const quiet = { atomicWrite, log() {} };
-
-test("the panel re-exports the store's lensResultFile rather than keeping its own", () => {
-  assert.equal(panel.lensResultFile, store.lensResultFile);
-});
 
 test("the file names both engines share are fixed", () => {
   assert.deepEqual(

@@ -12,6 +12,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
+import { spawnSync } from "node:child_process";
 import { DESIGN_DOC } from "../../scripts/doc-paths.mjs";
 import { PLAYBOOK_STAGE } from "../../scripts/doctor.mjs";
 import { ROSTER } from "../../scripts/resolve-knobs.mjs";
@@ -577,7 +578,6 @@ test("harvested: commands/git-policy-reconciliation — the clamp is narrated in
 test("harvested: commands/profile-resolution — an explicit knob beats the profile and does not drag the rest", () => {
   const t = read("references/config.md");
   assert.match(t, /An explicitly configured value wins, verbatim/);
-  assert.ok(t.includes("| branch review engine (`reviewDepth`) | `single` | `single` | `panel` |"), "engine row changed");
   assert.ok(t.includes("| branch-review round cap | 2 | 3 | 5 |"), "round-cap row changed");
   assert.match(t, /`profile` ∈ `lean \| standard \| thorough`, default `standard`/);
   assert.match(read("references/resume.md"), /· profile-asked/, "the legacy profile-asked marker must stay documented as accepted on read");
@@ -1046,20 +1046,11 @@ test("a planning session that goes on into execution enters through /devcycle:co
   assert.match(resume, /`drive\.action` then decides/);
 });
 
-test("harvested: reviewing-code/engine-delegation — one JSON argv, and exit 1 is the panel failing", () => {
-  const t = read("playbooks/reviewing-code.md");
-  assert.ok(t.includes('\'{"scope":{"ref":"<base>..<branch>"},"specPath":"<path>"'), "the panel argv shape changed");
-  assert.match(t, /`scope` carries exactly one of `ref` or `paths`, `specPath` is omitted when no spec\s+governs the scope/);
-  assert.match(t, /exit 1 means the panel failed, never that findings\s+exist, and is never a review verdict/);
-  assert.ok(t.includes("panel→single (panel unavailable: <reason>)"), "the degradation string changed");
-  assert.match(t, /export it \(`DEVCYCLE_PANEL_MODEL=<id> node \.\.\.`\) or\s+the CLI's default silently replaces the user's binding choice; on the session tier omit it/);
-});
-
 test("harvested: reviewing-code/lens-construction — 2-5 charters, never one criterion wide, each measured against something", () => {
   const t = read("playbooks/reviewing-code.md");
   assert.match(t, /\*\*2[–-]5 lens charters\*\*, \*\*by kind, not by count\*\*/);
   assert.match(t, /a lens is never one\s+criterion wide/);
-  assert.match(t, /Below two it stops being a panel; above five each charter thins/);
+  assert.match(t, /Below two it stops being a multi-lens review; above five each charter thins/);
   assert.match(t, /Each charter names\s+what it measures against/);
   assert.match(t, /With a `specPath`, one lens is spec compliance/);
 });
@@ -1076,18 +1067,16 @@ test("harvested: reviewing-the-branch/bounded-review-loop — the ledger counts 
 
 test("harvested: reviewing-the-branch/engine-selection — the report's engine value comes from a closed set", () => {
   const t = read("playbooks/reviewing-the-branch.md");
-  assert.ok(t.includes("- Engine: <single | single + user-run code-review | panel | panel→single (panel unavailable: <reason>)>"), "the engine line's value set changed");
+  assert.ok(t.includes("- Engine: <single | single + user-run code-review>"), "the engine line's value set changed");
   assert.ok(t.includes("- Rounds: <n> of <cap>"), "the rounds line changed");
-  assert.match(t, /its value is one of the four above — no\s+variants/);
+  assert.match(t, /its value is one of the two above — no\s+variants/);
   assert.match(t, /Start the fresh\s+session on <model>\./);
   assert.ok(t.includes("checklist: none — trace found a rendered surface (<surfaces>); on-device generates one"), "the trace-found checklist marker is gone");
   assert.ok(!t.includes("on-device stage will judge applicability"), "branch review still leaves the on-device decision to the on-device stage");
 });
 
-test("harvested: reviewing-the-branch/graceful-degradation — the fallback is disclosed and recorded verbatim", () => {
+test("harvested: reviewing-the-branch/engine-line — the engine line is recorded verbatim", () => {
   assert.match(read("playbooks/reviewing-the-branch.md"), /record the engine line it returns \*\*verbatim\*\*/);
-  assert.match(read("playbooks/reviewing-code.md"), /\*\*`panel→single` degradation is a first-class path, not an apology\.\*\*/);
-  assert.match(read("playbooks/reviewing-code.md"), /a\s+fallback presented as a panel run makes the review unauditable/);
 });
 
 test("#438: the single engine dispatches one reviewer per lens and keeps each lens's result", () => {
@@ -1144,36 +1133,48 @@ test("branch review skips on-device only when no checklist exists and nothing re
   );
 });
 
-test("reviewing-code § 3 binds reviewDepth through review-depth.mjs, and branch review records knob, consent and engine", () => {
+test("reviewing-code § 3 runs one engine through review-depth.mjs, and branch review records the knob and the lens plan", () => {
   const code = read("playbooks/reviewing-code.md");
   const engine = code.slice(code.indexOf("## 3. Engine selection"), code.indexOf("## 4. "));
-  assert.ok(engine.includes('node "${CLAUDE_PLUGIN_ROOT}/scripts/review-depth.mjs" select --reviewDepth <knob> --scope <branch|files|repo> --profile <profile> --caller <cycle|standalone>'),
-    "§ 3 no longer selects the engine through review-depth.mjs select");
-  assert.ok(engine.includes('node "${CLAUDE_PLUGIN_ROOT}/scripts/review-depth.mjs" consent --answer <panel|single> --caller <cycle|standalone>'),
-    "§ 3 lost the consent write");
-  assert.ok(engine.includes('"decisionPath":"<recordPath>"'), "the panel invocation lost its decision record");
-  assert.ok(engine.includes('"maxChunks":<maxChunks>'), "the panel no longer takes the script's chunk ceiling");
-  assert.match(engine, /can be expensive/, "the consent question lost its cost warning");
-  assert.match(engine, /`\[review-panel\] REFUSED:`/, "§ 3 no longer tells a refusal from the panel→single degradation");
-  assert.doesNotMatch(engine, /changed[- ]lines?|threshold|`thorough` always `panel`|profile's branch-review row/, "§ 3 still sizes the engine by volume or by profile");
-  for (const form of ["Depth: single (set)", "Depth: panel (set)", "Depth: auto → single (no risk signal)",
-    "Depth: auto → single (whole-repo scope; reviewDepth=panel available)", "Depth: auto → single (declined; signals: <labels>)",
-    "Depth: auto → panel (approved; signals: <labels>)", "Depth: auto → single (scan failed: <why>)", "Depth: single (launcher refused: <why>)"])
+  assert.ok(engine.includes('node "${CLAUDE_PLUGIN_ROOT}/scripts/review-depth.mjs" select --reviewDepth <knob> --scope <branch|files|repo> --caller <cycle|standalone>'),
+    "§ 3 no longer selects through review-depth.mjs select");
+  for (const gone of ["review-panel", "DEVCYCLE_PANEL_MODEL", "consent --answer", "maxChunks", "--profile <profile>", "can be expensive"])
+    assert.ok(!code.includes(gone), `reviewing-code.md still names ${gone}`);
+  assert.doesNotMatch(code, /\bpanel\b/i, "reviewing-code.md still names the panel");
+  assert.doesNotMatch(engine, /changed[- ]lines?|threshold|profile's branch-review row/, "§ 3 still sizes the engine by volume or by profile");
+  for (const form of ["Depth: single (set)", "Depth: auto → single (no risk signal)", "Depth: auto → single (whole-repo scope)",
+    "Depth: auto → single (risk signals: <labels>)", "Depth: auto → single (scan failed: <why>)"])
     assert.ok(code.includes("`" + form + "`"), `§ 4 lost the depth-line form ${form}`);
   const branch = read("playbooks/reviewing-the-branch.md");
-  assert.ok(!branch.includes("- `reviewDepth` — `single` | `panel`"), "§ Configuration still enumerates what § 3 owns");
+  assert.doesNotMatch(branch, /\bpanel\b|_args\.json/, "reviewing-the-branch.md still names the panel");
   assert.match(branch, /- `reviewDepth` — [^\n]*`playbooks\/reviewing-code\.md` § 3/);
   assert.ok(branch.includes("- Depth: <the depth line `playbooks/reviewing-code.md` § 4 names>"), "the report template has no depth line");
   assert.ok(branch.includes("- Signals: <the select call's note, or none>"), "the report template has no signals line");
-  assert.ok(branch.includes("--kind event --event review-depth --stage branch-review --reviewDepth <single|panel> --depthKnob <auto|single|panel> --consent <none|panel|single>"),
-    "branch review no longer records the knob, the consent and the engine that ran");
+  assert.ok(branch.includes("--kind event --event review-depth --stage branch-review --reviewDepth single --depthKnob <auto|single> --lensPlan <combined|full>"),
+    "branch review no longer records the knob and the lens plan");
   assert.ok(branch.includes("`.devcycle/review/decision.json`"), "branch review no longer names the cycle's decision record");
-  assert.ok(read("playbooks/verifying-on-device.md").includes("`.devcycle/review/decision.json`"), "the on-device fix round no longer passes the decision record");
+  assert.ok(read("playbooks/verifying-on-device.md").includes("`.devcycle/review/decision.json`"), "the on-device fix round no longer names the decision record");
   const row = read("references/ledger.md").split("\n").find((l) => l.startsWith("| `event` |"));
-  assert.match(row, /`review-depth` once per in-cycle branch review.*`depthKnob: auto\|single\|panel`.*`consent: none\|panel\|single`/);
+  assert.match(row, /`review-depth` once per in-cycle branch review.*`depthKnob: auto\|single`/);
+  assert.ok(row.includes("an older record may also carry `panel` and `consent`"), "the ledger row no longer says what an old record may carry");
   assert.match(row, /`playbooks\/reviewing-the-branch\.md` \(`review-depth`\) \|$/);
-  assert.match(read("references/config.md"), /\| `reviewDepth` \| `playbooks\/reviewing-the-branch\.md` \| `auto` — risk-based, asks before a panel, per `playbooks\/reviewing-code\.md` § 3 \|/);
-  assert.match(read("references/config.md"), /`\.claude\/devcycle-risk\.json`[^\n]*`scripts\/review-depth\.mjs`/);
+  assert.match(read("references/findings.md"), /`playbooks\/reviewing-code\.md` § 3[^\n]*owns the per-finding JSON shape/);
+  for (const p of ["playbooks/maintaining-the-repo.md", "references/findings.md", "references/README.md", "references/assessment.md",
+    "references/stage-log.md", "references/first-run-config.md", "agents/red-team-reviewer.md", "CONTRIBUTING.md", "playbooks/verifying-on-device.md",
+    "playbooks/writing-the-findings-document.md"])
+    assert.doesNotMatch(read(p), /review-panel|DEVCYCLE_PANEL_MODEL|\bpanel\b/i, `${p} still names the panel`);
+});
+
+test("the panel workflow is gone, and no live file names it or its model variable", () => {
+  assert.ok(!existsSync(join(root, "workflows/review-panel.js")), "workflows/review-panel.js still exists");
+  assert.ok(!existsSync(join(root, "tests/unit/review-panel.test.mjs")), "its test file still exists");
+  const out = spawnSync("git", ["grep", "-l", "-E", "review-panel|DEVCYCLE_PANEL_MODEL", "--", ".",
+    ":!CHANGELOG.md", ":!docs/devcycle", ":!docs/audits", ":!docs/decisions", ":!docs/design/historical-*",
+    ":!docs/platform-notes.md", ":!docs/configuration/config-changelog.md", ":!tests/unit/golden-path.test.mjs",
+    ":!tests/unit/result-store.test.mjs", ":!tests/unit/lens-results.test.mjs", ":!tests/unit/pr-diff-anchor.test.mjs",
+    ":!tests/unit/mechanical-sweep.test.mjs", ":!workflows/lib/result-store.js", ":!workflows/lib/agent-cli.js"],
+  { cwd: root, encoding: "utf8" });
+  assert.deepEqual(out.stdout.split("\n").filter(Boolean), [], "live files still name the panel workflow");
 });
 
 test("harvested: scoping-interview/batched-questions — research precedes the batch, and the fallback keeps its shape", () => {
@@ -1594,8 +1595,8 @@ const DESCRIBES_NOT_GATES = [
   // step 3, its named reference implementation, carries the real AskUserQuestion. This table owns
   // what each policy commits, not a gate of its own.
   "references/config.md § ## Doc tracking — what each policy commits",
-  // Names `reviewDepth`'s default ("asks before a panel"); the question itself runs in
-  // `playbooks/reviewing-code.md` § 3, which cites the write site. This table only lists knobs.
+  // Names each knob's default; the scan itself runs in `playbooks/reviewing-code.md` § 3.
+  // This table only lists knobs.
   "references/config.md § ## The knob roster",
   // A descriptive review criterion — the judgment method a maintenance/review lens runs over
   // evidence — not a cycle-run gate with a write site. Its outcome vocabulary trips the gate
@@ -2201,9 +2202,8 @@ test("C3 leg 4: a shebang means the file has a CLI, and only a CLI file carries 
 // Legs 1-4 scope every check to `scripts/*.mjs` through scriptFiles(), but `workflows/*.js`
 // and `agents/*.md` ship the same way and were uncovered: nothing above would have caught an
 // orphaned workflow engine or an orphaned agent definition dropped into the tree. There is no
-// live orphan today — both workflow files are named from the surface and
-// `agents/red-team-reviewer.md` is reached through workflows/review-panel.js's charter loader as
-// well as by name from the surface — so these two legs close the guarantee gap rather than any currently-hidden dead code.
+// live orphan today — the workflow files are named from the surface and
+// `agents/red-team-reviewer.md` is named by the surface — so these two legs close the guarantee gap rather than any currently-hidden dead code.
 
 const workflowFiles = () => readdirSync(join(root, "workflows")).filter((f) => f.endsWith(".js"));
 const workflowLibFiles = () => readdirSync(join(root, "workflows/lib")).filter((f) => f.endsWith(".js"));
@@ -2231,8 +2231,7 @@ test("C3 leg 5: every workflows/*.js is invoked from the surface or imported by 
 });
 
 test("C3 leg 6: every agents/*.md is named by the surface or read by a workflow file", () => {
-  // An agent spliced into a prompt by a workflow at runtime (agents/red-team-reviewer.md via
-  // workflows/review-panel.js's charter loader) is reachable even though no surface file ever
+  // An agent spliced into a prompt by a workflow at runtime is reachable even though no surface file ever
   // names its path — the splice IS the invocation, so a workflow file reading the agent's
   // filename counts exactly like a surface mention does.
   //
@@ -3090,7 +3089,7 @@ test("single scales to the diff: the combined lens plan is documented where sing
   assert.match(s3, /Under `lensPlan: combined`/);
   assert.match(s3, /refutation reader runs only when it returned findings/);
   assert.ok(s3.includes("[--lensPlan full]"));
-  assert.ok(read("playbooks/reviewing-the-branch.md").includes("--consent <none|panel|single> --lensPlan <combined|full>"));
+  assert.ok(read("playbooks/reviewing-the-branch.md").includes("--depthKnob <auto|single> --lensPlan <combined|full>"));
   assert.match(read("references/ledger.md"), /`lensPlan: combined\|full`/);
   assert.ok(read("playbooks/taking-the-fast-path.md").includes("--lensPlan full"));
 });

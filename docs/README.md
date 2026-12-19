@@ -82,7 +82,6 @@ run locally.
 
 | Component | What it does |
 | --- | --- |
-| [`workflows/review-panel.js`](../workflows/review-panel.js) | Multi-lens read-only review engine that runs when the review depth is `panel`, set, or approved under `reviewDepth: auto`; it refuses to start without a decision record that allows it. |
 | [`workflows/mechanical-sweep.js`](../workflows/mechanical-sweep.js) | Pilot-first bulk edit engine behind the sweep path. |
 | [`workflows/lib/agent-cli.js`](../workflows/lib/agent-cli.js) | The subprocess layer both workflow engines share to drive `claude` in print mode. |
 | [`workflows/lib/platform.js`](../workflows/lib/platform.js) | The one owner of every operating-system difference: resolving and spawning a command (with the guard that keeps a test run from starting a real `claude` or `gh`) and handing a `.cmd` or `.bat` shim its prompt on stdin, Git for Windows' `sh`, `ps` and `kill`, process start times, machine identity, process listing, process-tree signals, and the project-directory and repo-relative path forms. Every function takes an injectable platform, so both branches run under test on any OS; `tests/unit/platform-ownership.test.mjs` fails on a platform check or a bare-name tool launch anywhere else. |
