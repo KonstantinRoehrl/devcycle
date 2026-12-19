@@ -42,7 +42,7 @@ test("no PreToolUse hook that sees Bash answers with updatedInput, for the main 
         const payload = { session_id: "s", transcript_path: "/dev/null", cwd, hook_event_name: "PreToolUse",
           permission_mode: "auto", tool_name: "Bash", tool_input: { command: bash, description: "d" }, tool_use_id: "t",
           ...(agent_type ? { agent_type, agent_id: "a1" } : {}) };
-        const r = spawnSync("/bin/sh", ["-c", command], { input: JSON.stringify(payload), cwd, encoding: "utf8",
+        const r = spawnSync("sh", ["-c", command], { input: JSON.stringify(payload), cwd, encoding: "utf8",
           env: { ...process.env, CLAUDE_PLUGIN_ROOT: ROOT } });
         assert.equal(r.status, 0, `${command} exited ${r.status} on ${bash}: ${r.stderr}`);
         const out = r.stdout.trim() ? JSON.parse(r.stdout) : {};
