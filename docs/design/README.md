@@ -222,9 +222,7 @@ decisive: the month's most expensive session sat at 39% *after* `/compact` and w
 largest line item. Clearing is the only action that actually returns the context, and files already
 carry everything the next stage needs.
 
-Bias control at the execution→review boundary lives in the fresh-context reviewers, not in a clear: a reviewer that
-watched the code being written inherits the implementer's assumptions, so every lens reviewer and the refutation reader
-starts without the authoring conversation, and the reset rule decides that boundary like any other.
+Bias control at the execution→review boundary lives in the fresh-context reviewers, not in a clear; `references/handoff.md` owns the rule.
 
 ---
 

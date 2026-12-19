@@ -223,6 +223,7 @@ reported.
 ## The short paths
 
 `playbooks/taking-the-fast-path.md` and `playbooks/sweeping-mechanical-changes.md` are in-session by design. The
-**delegation default does not apply to them**; the **counters do**. A short path that reaches
-the budget means triage judged the change trivial and was wrong: say so and escalate to the
-full pipeline. It is a signal, not a licence to keep going.
+**delegation default does not apply to them**; the **counters do**. A trivial-tier short path that
+reaches the budget means triage judged the change trivial and was wrong: say so and escalate to
+the full pipeline. It is a signal, not a licence to keep going. The routine tier escalates on its
+own triggers (`playbooks/taking-the-fast-path.md` § Routine tier), not on the counters.

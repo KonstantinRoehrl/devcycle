@@ -5,6 +5,26 @@ reversal have somewhere to point. Newest first. Each entry: the decision, why, a
 supersedes. Historical documents (the dry-run report, platform notes, the founding spec)
 are evidence of their moment — they get a forward pointer here, never a rewrite.
 
+## 2026-12-19 — The branch review's fix passes grow the stage-counter owner by one pointer (#625)
+
+**Decision:** `references/delegation.md` § The short paths says the escalate-on-counters rule covers the trivial tier and points the routine tier at its own triggers in `playbooks/taking-the-fast-path.md`; the fast-path playbook's escalation step also deletes the state file's `size:` row; `commands/cycle.md`'s confirmation paragraph says a ready ticket will be the spec.
+
+**Why:** the whole-branch review found the stage-budget owner contradicting the routine tier, an escalated routine ticket stranded on `size: routine`, and a ticket-as-spec choice the user was never told about. Each fix is a pointer or one sentence, and the rule stays in one file.
+
+**Supersedes:** nothing reversed; the figures below replace the ones the earlier #625 entries name for the same files.
+
+**Budgets:** the pointer in `references/delegation.md` grows every closure that loads it. The figures are what `node scripts/validate.mjs` reports at this entry's commit.
+
+```text
+budget: context-budget.json playbooks/maintaining-the-repo.md 100743
+budget: context-budget.json playbooks/reviewing-code.md 107524
+budget: context-budget.json playbooks/scoping-the-request.md 39436
+budget: context-budget.json playbooks/sweeping-mechanical-changes.md 92073
+budget: context-budget.json playbooks/taking-the-fast-path.md 58155
+budget: context-budget.json playbooks/triaging-issues.md 26749
+budget: context-budget.json references/delegation.md 13442
+```
+
 ## 2026-12-18 — The subagentBudget knob is retired (#609)
 
 **Decision:** the `subagentBudget` knob leaves `userConfig`, `ROSTER`, `references/config.md`'s roster, the option table and the design spec's § 7, and no command passes it to the resolver or mints it into a run record. The contract keeps it under `retiredKnobs` and `knobs`, `docs/configuration/config-changelog.md` carries its `change: removed` entry, the resolver ignores it in an old `knobs:` line, and `run-record` still accepts it in an old `knob` map.
@@ -30,7 +50,7 @@ budget: context-budget.json references/config.md 14723
 
 ## 2026-12-18 — The subagent budget is removed: it failed its pre-registered keep rule (#609, #625)
 
-**Decision:** remove the limiter, its budget notes and denies, the hand-over protocol (`status: reset`, `Verdict: reset`, the continuation file and the reset cap) and the `subagentBudget` knob (the knob in a later commit of this PR). Doctor's `### Task-review rejects by implementer depth band (observed)` section goes with them; its session-end table stays, and doctor keeps parsing the old `agent-trace` rows and `reset k of n` ledger lines. The session-side reset rule, `scripts/reset-rule.mjs` and the depth probe are untouched, and so is the coordinator's stage budget.
+**Decision:** remove the limiter, its budget notes and denies, the hand-over protocol (`status: reset`, `Verdict: reset`, the continuation file and the reset cap) and the `subagentBudget` knob (retired in the entry above). Doctor's `### Task-review rejects by implementer depth band (observed)` section goes with them; its session-end table stays, and doctor keeps parsing the old `agent-trace` rows and `reset k of n` ledger lines. The session-side reset rule, `scripts/reset-rule.mjs` and the depth probe are untouched, and so is the coordinator's stage budget.
 
 **Why:** the rule was frozen before measuring: keep the budget only if its net saving is at least 20% of the predecessors' cost and its damage at most 5% of hand-overs. Over every run record and subagent transcript on disk: 86 cost-rule agents, 55 of 61 implementers handed over, 36 successors matched, net saving 23.1% (12.3% when the restart is priced as the successor's cost before its first edit), damage 6 of 66 hand-overs = 9.1%, four of them the Workflow losses #609 documents. Damage is over the bar, so discard. (assumption) for any reader without that local corpus, which is not in the repository. #540, if pursued, designs its own checkpoint for a dispatch that dies.
 
@@ -87,7 +107,7 @@ budget: surface-budget.json allHopsBytes:playbooks/planning-waves.md 152525
 
 **Supersedes:** nothing reversed. A diff past the cap, across packages or with a signal keeps one reviewer per lens plus the refutation reader.
 
-**Budgets:** the lens-plan paragraph grows `playbooks/reviewing-code.md` and every closure that loads it; the sentence `references/config.md` no longer restates shrinks the closures that load it. Task 7's bytes may shift these figures at commit time.
+**Budgets:** the lens-plan paragraph grows `playbooks/reviewing-code.md` and every closure that loads it; the sentence `references/config.md` no longer restates shrinks the closures that load it. The figures below are the closure sizes at this entry's commit.
 
 ```text
 budget: context-budget.json commands/continue.md 93945

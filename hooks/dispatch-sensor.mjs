@@ -139,8 +139,8 @@ function main() {
   const stats = transcriptPath && transcriptStats(transcriptPath);
   if (!stats) return;
 
-  // The rows carry the id cleaned to the schema's charset; the window comes from the id as the transcript has it, as the
-  // limiter's does. An id cleaned to nothing is "unknown" for both.
+  // The rows carry the id cleaned to the schema's charset; the window comes from the id as the transcript has it.
+  // An id cleaned to nothing is "unknown" in the row and for the window lookup.
   const model = clean(stats.model, MODEL_CHARS, 80) || "unknown";
   let platformWindow = null;
   try {

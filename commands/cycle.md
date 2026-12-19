@@ -116,7 +116,9 @@ Triage first writes the request text (the issue body, for an issue) to `.devcycl
 the question itself the entry stage the maturity verdict picked **and why**, the kind verdict,
 and the size verdict when one fired. Offer: **confirm** · **start at scoping instead**, the
 input being less settled than it reads · **take the offered short path**, only when one is on
-the table · **run the full pipeline**. Declined → the verdict is discarded, the normal
+the table · **run the full pipeline**. When the entry stage is brainstorm and `ticket-readiness.mjs`
+reported `ready`, the question also says the ticket will be used as the spec, so confirming carries
+it (`references/brainstorm-ticket.md` owns the flow). Declined → the verdict is discarded, the normal
 maturity/kind walk applies, and nothing extra is recorded.
 
 Once confirmed, write `- kind: <the confirmed requestKind>` onto `.devcycle/state.md` — the exact

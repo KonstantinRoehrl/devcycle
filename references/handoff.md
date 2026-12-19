@@ -129,8 +129,8 @@ of 3 halts exactly as hard as finishing a stage, and dispatching wave 2's implem
 past that boundary.
 
 **Never name the clear while work is in flight.** While any subagent or background task the
-current stage dispatched has not handed back, no message — a waiting message, a wave summary, a
-budget note — names `/clear`, `/devcycle:continue`, a fresh session or the context action. If
+current stage dispatched has not handed back, no message — a waiting message or a wave summary —
+names `/clear`, `/devcycle:continue`, a fresh session or the context action. If
 anything is said, it is `still running: <n> pending — don't clear yet`. Safe to clear is what the
 `ready` mark records once the boundary completes, never a forecast. An unattended run's `--follow`
 and `--wait` watches are watches, not dispatched work. `/devcycle:stop` ends work instead of waiting for
