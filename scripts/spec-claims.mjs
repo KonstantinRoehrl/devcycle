@@ -3,16 +3,34 @@
 // claims, stamped with the spec's content hash and HEAD; planning's feasibility gate later trusts a
 // claim only while the spec is byte-identical and no path the claim cites has changed since that
 // HEAD, and re-verifies everything else. A claim citing no path can never be shown unchanged.
+// The file also owns the spec-approval marker (#541): `approve` stamps the state file's `spec:` row
+// with `(spec approved <sha8>)`, and `specApproval` reads it back, current only while the spec's
+// content hash still starts with that sha8, so a resumed cycle can tell an approval the user already
+// gave from one the spec has since outgrown.
 import { createHash } from "node:crypto";
-import { existsSync, lstatSync, mkdirSync, readFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { dirname, resolve } from "node:path";
 import { atomicWrite } from "./atomic-write.mjs";
 import { parseFlags, requireValue } from "./cli-flags.mjs";
+import { field } from "./md-field.mjs";
+import { withStateRow } from "./handoff-mark.mjs";
 import { isMain } from "./is-main.mjs";
 import { now } from "./stamp.mjs";
 
 export const DEFAULT_CLAIMS_PATH = ".devcycle/spec-claims.md";
+
+export const APPROVED_RE = /\s*\(spec approved ([0-9a-f]{8})\)/;
+
+/** The `spec:` row's value with any earlier approval dropped and ` (spec approved <sha8>)` appended last. */
+export const withSpecApproval = (specRowValue, sha8) =>
+  `${specRowValue.replace(new RegExp(APPROVED_RE.source, "g"), "").trimEnd()} (spec approved ${sha8})`;
+
+// The row's path: its first whitespace-delimited token, or null when the row is absent or names none.
+function specRowPath(stateText) {
+  const path = field(stateText, "spec")?.split(/\s+/)[0] ?? "";
+  return ["", "<tbd>"].includes(path) || path.startsWith("none") ? null : path;
+}
 
 const VERIFIED_LINE = /^- (.+?) · paths: (.+?) · cmd: `(.+)`\s*$/;
 
@@ -105,7 +123,19 @@ export function checkClaims({ specPath, claimsPath = DEFAULT_CLAIMS_PATH, root =
   return { status: "ok", verified, reverify };
 }
 
-const USAGE = "usage: spec-claims.mjs write --spec <path> --verified <file> [--out <path>] | check --spec <path> [--in <path>]";
+/** The approval the state file's `spec:` row records, or null when it records none; `current` while the spec still hashes to it. */
+export function specApproval(stateText, root) {
+  const sha8 = APPROVED_RE.exec(field(stateText, "spec") ?? "")?.[1];
+  if (!sha8) return null;
+  const path = specRowPath(stateText);
+  try {
+    return { sha8, current: path !== null && sha256Of(resolve(root, path)).startsWith(sha8) };
+  } catch {
+    return { sha8, current: false };
+  }
+}
+
+const USAGE = "usage: spec-claims.mjs write --spec <path> --verified <file> [--out <path>] | check --spec <path> [--in <path>] | approve --spec <path> --state <path>";
 
 function usageError(msg) {
   console.error(`spec-claims: ${msg}`);
@@ -147,9 +177,33 @@ function check(flags) {
   for (const c of r.reverify) console.log(`reverify: ${c.claim} · paths: ${pathsText(c.paths)}`);
 }
 
+const real = (path) => {
+  try {
+    return realpathSync.native(path);
+  } catch {
+    return resolve(path);
+  }
+};
+
+function approve(flags) {
+  const specPath = requireValue(flags, "--spec") ?? usageError(`approve needs --spec — ${USAGE}`);
+  const statePath = requireValue(flags, "--state") ?? usageError(`approve needs --state — ${USAGE}`);
+  for (const p of [specPath, statePath]) if (!existsSync(p)) usageError(`not found: ${p}`);
+  const text = readFileSync(statePath, "utf8");
+  const rowPath = specRowPath(text);
+  if (rowPath === null) usageError(`${statePath} has no spec: path to approve`);
+  const root = field(text, "root");
+  const base = root && !["none", "<tbd>"].includes(root) ? root : dirname(dirname(resolve(statePath)));
+  if (real(specPath) !== real(resolve(base, rowPath))) usageError(`${specPath} is not the state file's spec: path (${rowPath})`);
+  const sha8 = sha256Of(specPath).slice(0, 8);
+  atomicWrite(resolve(statePath), withStateRow(text, "spec", withSpecApproval(field(text, "spec"), sha8)));
+  console.log(`spec-claims: approved ${specPath} (${sha8})`);
+}
+
 const COMMANDS = {
   write: { flags: { "--spec": "value", "--verified": "value", "--out": "value" }, run: write },
   check: { flags: { "--spec": "value", "--in": "value" }, run: check },
+  approve: { flags: { "--spec": "value", "--state": "value" }, run: approve },
 };
 
 function main([command, ...argv]) {

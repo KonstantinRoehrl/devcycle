@@ -12,9 +12,9 @@ A cycle's file lives at `<repo root>/.devcycle/state.md`, where repo root is
 `git rev-parse --show-toplevel` of the working directory: never adopt one found in a
 parent directory or another project's checkout. `commands/continue.md` enumerates every
 `.devcycle/state.md` under this repo root, since a nested checkout or subproject may hold
-one of its own; which of them to resume is the user's answer at its "ask which one" gate.
-`/devcycle:cycle` writes it as its first action and every stage rewrites it at every
-transition, in this shape:
+one of its own. It resumes the caller's checkout's one open cycle directly and asks only between several;
+other checkouts' cycles appear only when the caller's has none, or with `--all`.
+`/devcycle:cycle` writes it first and every stage rewrites it at every transition, in this shape:
 
 ```markdown
 # devcycle state
@@ -28,7 +28,7 @@ transition, in this shape:
 - scope: <path or none>
 - audit: <path or none>
 - diagnosis: <path or none>
-- spec: <path or none> [(spec review: clean|findings|ticket) — only once brainstorm's review ran; `ticket` — the spec is a ticket copy (`references/brainstorm-ticket.md`)]
+- spec: <path or none> [(spec review: clean|findings|ticket) — only once brainstorm's review ran; `ticket` — the spec is a ticket copy (`references/brainstorm-ticket.md`)] [(spec approved <sha8>) — written on the user's approval (`commands/cycle.md` step 4); trusted only while the spec's sha256 still starts with `<sha8>`, which `scripts/resume-check.mjs` reports as `spec: approved` or `spec: approval stale`]
 - plan: <path or none>
 - plan-counts: planned=<n> waves=<n>
 - ledger: .devcycle/ledger.md
@@ -41,19 +41,16 @@ transition, in this shape:
 
 `stage:` names the stage the NEXT session resumes at, never the one just completed.
 `run:` is the run record's id, minted once per cycle and carried across `/clear` so a resumed
-cycle appends to the same record rather than starting a second one.
-`knobs:` is the persisted copy of the resolved knob values —
-`references/config.md` § Knob channel owns who reads it. Only
-`/devcycle:cycle`, `/devcycle:continue`'s knob-change question, and `/devcycle:continue` on a
-state file that has no `knobs:` line yet write it; every other stage rewrite carries it forward
-unchanged, like `kind:`, `size:` and `plan-counts:`. `configured:` is carried forward the
-same way; the next section owns its forms.
+cycle appends to the same record. `knobs:` is the persisted copy of the resolved knob values —
+`references/config.md` § Knob channel owns who reads it. Only `/devcycle:cycle`,
+`/devcycle:continue`'s knob-change question, and `/devcycle:continue` on a state file with no
+`knobs:` line yet write it; every other stage rewrite carries it forward unchanged, like `kind:`,
+`size:` and `plan-counts:`. `configured:` is carried forward the same way; the next section owns its forms.
 Five optional rows sit outside the template. Only `/devcycle:continue`'s knob comparison and the
 knob-change question it gates write or drop the two `knobs-` rows, only `/devcycle:continue` at
 execution start writes or rewrites `drive:`, only `scripts/handoff-mark.mjs` writes `handoff:`, and
-only `scripts/stop-cycle.mjs` writes or drops `stopped:`;
-every other rewrite carries all five forward, and `/devcycle:cycle`'s `stage: done` reuse resets
-them with the rest.
+only `scripts/stop-cycle.mjs` writes or drops `stopped:`; every other rewrite carries all five
+forward, and `/devcycle:cycle`'s `stage: done` reuse resets them with the rest.
 
 - `- knobs-declined: <a fresh knobs: line's values>` — global values the user chose not to apply.
   **Keep this cycle's values** writes it, replacing any earlier row. While a comparison's fresh
@@ -79,8 +76,8 @@ them with the rest.
   its record, `.devcycle/stop.json`. `finalize` writes it. `/devcycle:continue` closes it as work
   resumes, after every gate that can end the session, so **Leave it stopped** and a depth stop keep
   it: `resume` drops the row and moves the record to `.devcycle/stop-history/`. The record is a
-  pointer and a report, never an authority: position is still derived as this file says. It adds a
-  row and not a third `handoff:` value because `parseHandoff` reads an unknown value as `ready`.
+  pointer and a report, never an authority: position is still derived as this file says. It is a
+  row, not a third `handoff:` value, because `parseHandoff` reads an unknown value as `ready`.
 - `- merged-ack: <tip sha>` — the user chose "resume anyway" on a branch that had already landed;
   `resume-check` stays silent while the branch tip equals it.
 - `- handoff: pending <stamp>` or `- handoff: ready <stamp>` — whether it is safe to clear.
@@ -94,8 +91,8 @@ them with the rest.
   `handoff.ask`, `/devcycle:continue` asks the not-ready question, ONE AskUserQuestion: "The
   previous session's <stage> never reached its handoff — dispatched work may still be running, or
   that session ended mid-stage." — **Resume anyway** · **Stop**. **Stop** ends the session with
-  nothing written. It is never asked in drive mode, beside a running driver, or where a recorded
-  driver end or stop asks its own question: `wave-setup.mjs` leaves `handoff.ask` false for each. Nor is it asked over a `stopped:` row.
+  nothing written. It is never asked in drive mode, beside a running driver, over a `stopped:` row, or
+  where a recorded driver end or stop asks its own question: `wave-setup.mjs` leaves `handoff.ask` false for each.
   **The recovery gate.** When `resume-check.mjs` also prints `uncontrolled: <stage> since <stamp> (<label>)`,
   or `wave-setup.mjs` sets `handoff.uncontrolled`, that session ended uncontrolled, and the gate replaces
   the not-ready question. Run `node "${CLAUDE_PLUGIN_ROOT}/scripts/recovery-inventory.mjs" --state <the chosen state file>`
@@ -106,23 +103,20 @@ them with the rest.
   `check`, as redo, then enters the stage
   playbook, which still resumes from its own owner: the inventory only renders that owner's verdicts.
   It is never asked in drive mode, where a session never writes `handoff: pending`. An Other answer
-  is journaled as this file's opening says of every ask it names.
+  is journaled as this file's opening says.
 
-`updated:` is the canonical timestamp of `node "${CLAUDE_PLUGIN_ROOT}/scripts/stamp.mjs" now`
-taken when the field is written — never a narrated or estimated time.
+`updated:` is `node "${CLAUDE_PLUGIN_ROOT}/scripts/stamp.mjs" now` taken when the field is written, never a narrated or estimated time.
 `kind:` records the confirmed triage request kind and `plan-counts:` the plan's Dispatch-Map
 totals, both read by the `hooks/workload-sensor.mjs` commit-sensor so a cycle's workload is
 captured progressively; both are carried forward on rewrite like the other lines.
 `branch:` carries a `(cut from <base> at <sha>)` annotation whose `<sha>` (the point the topic
 branch was cut) `hooks/workload-sensor.mjs` parses to bound the cycle's diff. A bare branch line no
 longer blinds the sensor — `references/branch.md` § Committing owns the base it derives instead —
-but keep writing the annotation: it records the exact cut point, where the derivation only infers
-one from the branch's ancestry, and an inference goes wrong where a record cannot (a branch cut
-from something outside the sanctioned cut-points, a history rewritten since).
+but keep writing the annotation: it records the exact cut point, where the derivation infers one
+from ancestry and goes wrong after a cut from outside the sanctioned cut-points or a rewritten history.
 
 **The ownership check, run before trusting anything else in the file.** `root:` and
-`request:` pin it to one project and one goal, so every reader asks whether the file
-belongs to the checkout it sits in: verify `root:` against `git rev-parse --show-toplevel`
+`request:` pin it to one project and one goal, so every reader asks whether the file belongs to the checkout it sits in: verify `root:` against `git rev-parse --show-toplevel`
 of the state file's OWN directory, not the caller's cwd — worktrees and nested checkouts
 have a toplevel of their own. A differing `root:` means the file was copied from another
 checkout or leaked from another project: never resume it and never silently reset it —
@@ -154,8 +148,8 @@ checks, so a foreign or leftover file is never touched:
 | Another session migrating | Stop: wait for it, then run `/devcycle:continue` again. |
 
 A migration prints only what really changed: `resume-check.mjs` as `format-report:` lines,
-`wave-setup.mjs` as `formatReport`. Relay them once. A cycle whose only change is gaining the row
-prints nothing. A `stage: done` file is not migrated, since `/devcycle:cycle` resets it on reuse.
+`wave-setup.mjs` as `formatReport`; relay them once. Gaining the row alone prints nothing. A
+`stage: done` file is not migrated, since `/devcycle:cycle` resets it on reuse.
 
 **The headerless-ledger question.** A ledger with event lines and no `Plan:` header can't prove it
 belongs to this cycle, so the settle changes nothing and returns one question, as a
@@ -179,9 +173,9 @@ One line records the first-run configuration offer, one form per outcome:
 - `<date>` alone — the drift notice in `references/config.md` § Knob channel ran against the list
   and retired it.
 
-A trailing `· profile-asked` marker is legacy — accepted on read and kept through the drift
-notice's rewrite, never newly written — and changes nothing a reader does. The line is a record of
-the offer, never a source of knob values; its only other reader is that drift notice.
+A trailing `· profile-asked` marker is legacy — accepted on read, kept through the drift notice's
+rewrite, never newly written — and changes nothing a reader does. The line records the offer and is
+never a source of knob values; its only other reader is that drift notice.
 
 ## Settle the branch first, before reading anything else
 
@@ -191,24 +185,23 @@ whatever the checkout currently happens to be on (parallel sessions share the
 checkout and may have switched it back to the integration branch):
 
 - If the state file records a topic branch, resume means getting the checkout onto
-  that branch — `commands/continue.md`'s recorded-vs-current mismatch rule already
-  covers asking the user before switching; never switch silently. Never
-  create a fresh topic branch when one is recorded: the recorded branch is where
-  any committed work lives.
+  that branch — `commands/continue.md`'s recorded-vs-current mismatch rule asks the user
+  before switching; never switch silently. Never create a fresh topic branch when one is
+  recorded: it is where any committed work lives.
 - A recorded topic branch that another worktree holds is never switched to here: that is the
   `elsewhere` gate (§ When git disagrees with the state file), which moves the cycle there.
 - Only if the recorded branch is still the default or an integration branch does
-  branch discipline (`references/branch.md`) apply — an interrupted run may have
-  stopped before the topic branch was ever created. Create it and record it on the
-  `branch:` line as branch discipline requires.
+  branch discipline (`references/branch.md`) apply — the run may have stopped before the
+  topic branch was created. Create it and record it on the `branch:` line.
 
 ## When git disagrees with the state file
 
-Three disagreements stop a resume and hand the user a choice. No check closes a cycle, moves a
-file, rewrites `root:` or switches a branch by itself.
+Three disagreements stop a resume and hand the user a choice. No check closes a cycle, moves a file,
+rewrites `root:` or switches a branch by itself.
 
 - **Discovery labels.** A `checkout:` line under a candidate names the worktree that file belongs
-  to. `last event: none for this cycle` means the ledger beside it holds a previous cycle's rows.
+  to, shown only when the caller's checkout has no open cycle or with `--all`.
+  `last event: none for this cycle` means the ledger beside it holds a previous cycle's rows.
 - **`merged`.** `resume-check` names the branch, its base and the signal. Ask one question with
   three answers:
   - **Close the cycle:** do only `playbooks/finishing-the-cycle.md` § Archive
@@ -226,7 +219,7 @@ file, rewrites `root:` or switches a branch by itself.
     once without `--confirm` and show its list. Run it with `--confirm` only after the user
     confirms that list. A refusal is reported as it prints.
   - **Resume in the state file's checkout.** Free the branch first, then run `/devcycle:continue`
-    there. Continue never `cd`s and never checks out a branch another worktree holds.
+    there; continue never `cd`s and never checks out a branch another worktree holds.
   - **Leave it:** stop.
 
   For `other-checkout` with no worktree holding the branch, offer only "resume in that checkout
@@ -236,27 +229,25 @@ file, rewrites `root:` or switches a branch by itself.
 
 ## Then derive position from git evidence
 
-Only once the checkout is on the recorded branch, re-derive position from git
-evidence on that branch rather than trusting conversation memory:
+Once the checkout is on the recorded branch, re-derive position from git evidence on
+it, not from conversation memory:
 
 | git evidence | resume action |
 | --- | --- |
 | change absent, or present but uncommitted | (re)implement |
 | change committed | dispatch the task reviewer |
 
-A stage that records its own commit marker in `.devcycle/state.md` (e.g. a
-`sweepCommit:` line) checks that marker FIRST and treats the commit as present when
-`git merge-base --is-ancestor <sha> <branch>` exits 0 — never guessed from the log.
-A stage may add evidence rows of its own for states this table does not name; it may
-never weaken the two rows above.
+A stage that records its own commit marker in `.devcycle/state.md` (e.g. `sweepCommit:`)
+checks it FIRST and treats the commit as present when `git merge-base --is-ancestor <sha> <branch>`
+exits 0 — never guessed from the log. A stage may add evidence rows for states this table
+does not name; it may never weaken the two rows above.
 
 ## Resuming at the recorded stage
 
 `references/stages.json` owns which entry each stage resumes through — a playbook path or an
-upstream skill — and its re-entry `note:`. `scripts/stage-entry.mjs <stage>` prints both;
-`scripts/resume-check.mjs` prints them on success and `scripts/find-state-files.mjs` per listed
-state file, so neither command opens this file to find an entry. `commands/cycle.md` walks the
-stages in order and states each one's conditions.
+upstream skill — and its re-entry `note:`. `scripts/stage-entry.mjs <stage>` prints both, as do
+`scripts/resume-check.mjs` on success and `scripts/find-state-files.mjs` per listed state file.
+`commands/cycle.md` walks the stages in order and states each one's conditions.
 
 At `stage: planning`, `node "${CLAUDE_PLUGIN_ROOT}/scripts/plan-resume.mjs" --state .devcycle/state.md`
 prints the planning position, and the resume drafts from its `missing` and `nextGroup` and continues at its `next`.
