@@ -157,7 +157,7 @@ test("cli: --json adds the effort resolved for the probed model", () => {
 
 test("depthLine: an assumed window is labelled with the file that would fix it", () => {
   const line = depthLine({ depth: 600, model: "claude-zephyr-9", window: ASSUMED_WINDOW, windowAssumed: true, fraction: 0.0006, band: "ok" });
-  assert.equal(line, "depth: 600 tokens (0.1% of 1000000, model claude-zephyr-9, window assumed — model not in scripts/pricing.mjs) — band: ok");
+  assert.equal(line, "depth: 600 tokens (0.1% of 1000000, model claude-zephyr-9, window assumed — model not in scripts/pricing.mjs) — band: ok (estimated)");
 });
 
 test("cli: --transcript prints one depth line and exits 0", () => {
@@ -170,7 +170,24 @@ test("cli: --transcript prints one depth line and exits 0", () => {
   // claude-opus-5 reads cache at $0.5/M: 56,933 tokens past the fallback restart depth = $0.03; the `other`
   // fallback $0.72 on Opus 5.5 ($0.2/M) scales to $1.80.
   assert.equal(r.stdout.trim(),
-    "depth: 152340 tokens (15.2% of 1000000, model claude-opus-5) — band: over-budget — reset: continue (rule cost, carried $0.03 of $1.80 fallback)");
+    "depth: 152340 tokens (15.2% of 1000000, model claude-opus-5) — reset: continue (cost rule: carrying has cost $0.03, a reset costs $1.80, default estimate)");
+});
+
+test("depthLine: prints the verdict of the rule that decided, and a band only under the fallback rule", () => {
+  const base = { depth: 164510, model: "claude-opus-5-5", window: 1000000, fraction: 0.16451, band: "over-budget" };
+  const answer = (over) => ({ carried: 0.21, resetCost: 1.49, resetCostSource: "measured", depth: 164510, window: 1000000, ceilingDepth: 350000, ...over });
+  const prefix = "depth: 164510 tokens (16.5% of 1000000, model claude-opus-5-5)";
+  const cost = depthLine({ ...base, reset: answer({ action: "continue", rule: "cost", reason: "carried cost under the reset cost" }) });
+  assert.equal(cost, `${prefix} — reset: continue (cost rule: carrying has cost $0.21, a reset costs $1.49, measured)`);
+  assert.doesNotMatch(cost, /band/, "a priced verdict prints no band beside it");
+  assert.equal(depthLine({ ...base, reset: answer({ action: "reset", rule: "cost", reason: "carried cost reached the reset cost", carried: 1.6, resetCostSource: "fallback" }) }),
+    `${prefix} — reset: reset (cost rule: carrying has cost $1.60, a reset costs $1.49, default estimate)`);
+  assert.equal(depthLine({ ...base, reset: answer({ action: "continue", rule: "cost", reason: "x", resetCostSource: null }) }),
+    `${prefix} — reset: continue (cost rule: carrying has cost $0.21, a reset costs $1.49, source unknown)`);
+  assert.equal(depthLine({ ...base, reset: answer({ action: "reset", rule: "ceiling", reason: "depth at or past the 35% ceiling" }) }),
+    `${prefix} — reset: reset (ceiling rule: depth at or past the 35% ceiling)`);
+  assert.equal(depthLine({ ...base, reset: answer({ action: "reset-at-boundary", rule: "fallback", reason: "reset cost unknown; over-budget band", carried: null, resetCost: null, resetCostSource: null }) }),
+    `${prefix} — reset: reset-at-boundary (fallback rule: reset cost unknown; over-budget band, estimated)`);
 });
 
 test("transcriptDepths: one depth per request, split records collapsed, synthetic records skipped", () => {
