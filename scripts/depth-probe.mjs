@@ -286,9 +286,17 @@ function recordedStage(cwd) {
 
 const dollars = (n) => (typeof n === "number" ? `$${n.toFixed(2)}` : "unknown");
 
+const COST_SOURCE_WORDS = Object.freeze({ measured: "measured", fallback: "default estimate" });
+
+// The verdict of the rule that decided. The fallback rule's reason already names the band, so a band
+// is printed nowhere else beside a verdict.
 function resetClause(a) {
-  const reason = a.rule === "fallback" ? `, ${a.reason}` : "";
-  return ` — reset: ${a.action} (rule ${a.rule}, carried ${dollars(a.carried)} of ${dollars(a.resetCost)} ${a.resetCostSource ?? "unknown"}${reason})`;
+  if (a.rule === "cost") {
+    const source = COST_SOURCE_WORDS[a.resetCostSource] ?? "source unknown";
+    return ` — reset: ${a.action} (cost rule: carrying has cost ${dollars(a.carried)}, a reset costs ${dollars(a.resetCost)}, ${source})`;
+  }
+  const estimated = a.rule === "fallback" ? ", estimated" : "";
+  return ` — reset: ${a.action} (${a.rule} rule: ${a.reason}${estimated})`;
 }
 
 export function depthLine(r) {
@@ -296,7 +304,7 @@ export function depthLine(r) {
   const assumed = r.windowProvisionalAs
     ? `, window assumed from ${r.windowProvisionalAs}`
     : r.windowAssumed ? ", window assumed — model not in scripts/pricing.mjs" : "";
-  return `depth: ${r.depth} tokens (${pct}% of ${r.window}, model ${r.model}${assumed}) — band: ${r.band}${r.reset ? resetClause(r.reset) : ""}`;
+  return `depth: ${r.depth} tokens (${pct}% of ${r.window}, model ${r.model}${assumed})${r.reset ? resetClause(r.reset) : ` — band: ${r.band} (estimated)`}`;
 }
 
 function main(argv) {

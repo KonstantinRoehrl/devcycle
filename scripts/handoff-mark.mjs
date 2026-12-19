@@ -2,8 +2,8 @@
 // The state file's readiness row (references/resume.md § The state file): `- handoff: pending <stamp>`
 // while a session works a stage, `- handoff: ready <stamp>` once its boundary completed; a cycle with
 // no row reads as ready. It rewrites that one row only, and owns the row edit scripts/stop-cycle.mjs
-// uses for its `stopped:` row. A ready mark also prints the notifications the cycle's handoffNotification
-// knob asks for and records the session's end (scripts/session-end.mjs);
+// uses for its `stopped:` row. A ready mark also prints the boundary block's lead line and the notifications the
+// cycle's handoffNotification knob asks for, and records the session's end (scripts/session-end.mjs);
 // references/handoff.md owns when each mark runs.
 import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
@@ -50,6 +50,18 @@ export const withoutStateRow = (text, key) => text.replace(new RegExp(`^- ${key}
 
 export const withHandoffRow = (text, state, stamp) => withStateRow(text, "handoff", `${state} ${stamp}`);
 
+// The first line of a handoff boundary's block, so a reader who stops there knows whether they must act.
+// <stage> is the one the next session resumes at; a stopped run and a driver start have no boundary to lead.
+export function leadLine({ action, stage, rule }) {
+  if (rule === "stopped") return null;
+  const open = stage && stage !== "done";
+  const next = open ? stage : "the cycle";
+  if (action === "continue") return open ? `No clear needed: carry on with ${stage} in this session now.` : "No clear needed: the cycle is done.";
+  if (action === "clear") return `Clear needed: type /clear, then /devcycle:continue to carry on with ${next}. Nothing runs until you do, or say continue anyway.`;
+  if (action === "fresh") return `Fresh session needed: start a new session, then run /devcycle:continue to carry on with ${next}. Nothing runs until you do.`;
+  return null;
+}
+
 // A Continue boundary and a started driver leave the user nothing to come back for.
 export function notifyLines({ knob, action, completed, reason }) {
   const message =
@@ -74,7 +86,8 @@ export function markHandoff({ statePath, state, action = null, completed = null,
   atomicWrite(statePath, withHandoffRow(text, state, stamp));
   const notices = state === "ready" ? notifyLines({ knob: notificationKnob(text), action, completed, reason }) : [];
   const line = state === "pending" ? pendingLine(stamp, field(text, "stage")) : `handoff: ${state} ${stamp}`;
-  const marked = { written: true, lines: [line, ...notices] };
+  const lead = state === "ready" ? leadLine({ action, stage: field(text, "stage"), rule }) : null;
+  const marked = { written: true, lines: [line, ...(lead ? [`lead: ${lead}`] : []), ...notices] };
   const ending = ENDINGS[action];
   if (state !== "ready" || !ending) return marked;
   // Resolved first: a boundary passes a relative --state, and the transcript lookup keys on the checkout's full path.

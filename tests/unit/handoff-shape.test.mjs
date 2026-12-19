@@ -2,25 +2,20 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
-const text = readFileSync(new URL("../../references/handoff.md", import.meta.url), "utf8");
+const read = (path) => readFileSync(new URL(`../../${path}`, import.meta.url), "utf8");
+const text = read("references/handoff.md");
 
 test("handoff block carries a Lessons read line", () => {
   assert.match(text, /- Lessons read:/);
 });
 
-test("always-clearing boundaries no longer carry Keep/Drop content", () => {
-  // planning → execution always clears; its row must not carry a Keep/Drop payload.
-  const row = text.split("\n").find((l) => l.includes("planning → execution"));
-  assert.ok(row, "planning → execution row present");
-  assert.match(row, /n\/a — clears/);
+test("the action table has only Boundary and Action columns", () => {
+  const tableLines = text.split("\n").filter((l) => l.startsWith("|"));
+  assert.ok(tableLines.includes("| Boundary | Action |"), "the action table header is not Boundary | Action");
+  assert.ok(!tableLines.some((l) => l.includes("n/a — clears")), "a table row still carries a Keep/Drop cell");
 });
 
-test("the block template gates the compaction hint to Continue boundaries (present-direction)", () => {
-  // Complements the absent-on-clearing assertion: the block-template rule must state the hint is
-  // PRESENT precisely when the action is `Continue`. Keyed to the block template, not the action
-  // table's lone Continue row (which carries `—`), so it does not race the playbook prose edits.
-  const line = text.split("\n").find((l) => l.includes("Compaction hint:"));
-  assert.ok(line, "the block template carries a Compaction hint line");
-  assert.match(line, /present only when the action is `Continue`/,
-    "the hint's presence is gated to the Continue boundary, not emitted on clearing boundaries");
+test("no block or playbook carries a compaction hint", () => {
+  for (const path of ["references/handoff.md", "playbooks/finishing-the-cycle.md", "playbooks/verifying-on-device.md"])
+    assert.ok(!read(path).includes("Compaction hint"), `${path} still carries a compaction hint`);
 });

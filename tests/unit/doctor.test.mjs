@@ -1045,7 +1045,7 @@ test("cli: --depth prints one line and exits 0", () => {
   const out = run(["--depth"], { CLAUDE_CODE_SESSION_ID: "sess-5555", CLAUDE_DOCTOR_PROJECTS: root, DEVCYCLE_RUNS_DIR: makeTempDir("doctor-depth-runs-") }, cwd);
   assert.equal(out.status, 0, out.stderr);
   assert.match(out.stdout.trim(),
-    /^depth: 152340 tokens \(15\.2% of 1000000, model claude-opus-5\) — band: over-budget — reset: continue \(rule cost, carried \$\d+\.\d\d of \$\d+\.\d\d fallback\)$/);
+    /^depth: 152340 tokens \(15\.2% of 1000000, model claude-opus-5\) — reset: continue \(cost rule: carrying has cost \$\d+\.\d\d, a reset costs \$\d+\.\d\d, default estimate\)$/);
 });
 
 test("cli: --depth --json emits the machine shape", () => {

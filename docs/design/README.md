@@ -129,14 +129,16 @@ devcycle/                (public GitHub repo)
 │   └── on-device-driver.md       # drives claude-in-chrome for the on-device stage, choosing the
 │                                 # browser on this computer; the only origin the browser guard below permits
 ├── hooks/                        # L4 — the hooks that ship (docs/decisions/README.md, 2026-08-20, 2026-09-02, 2026-09-05, 2026-10-07, 2026-10-30)
-│   ├── hooks.json                # registers the guards on PreToolUse (browser, destructive-git, stop-guard on every tool, and answer-recorder over Write|Edit), the commit-sensor, process-sensor, leftover-sensor and answer-recorder (over AskUserQuestion) on PostToolUse, the depth-sensor on SubagentStop, process-sensor on Stop, and the hooks module under modules
+│   ├── hooks.json                # registers the guards on PreToolUse (browser, destructive-git, stop-guard on every tool, and answer-recorder over Write|Edit), the commit-sensor, process-sensor, leftover-sensor and answer-recorder (over AskUserQuestion) on PostToolUse, the depth-sensor on SubagentStop, process-sensor and proceed-guard on Stop, and the hooks module under modules
 │   ├── block-main-thread-browser.mjs  # denies browser calls from any origin but on-device-driver
 │   ├── stop-guard.mjs                 # while a /devcycle:stop request stands, denies a listed session's tool calls but the ones that finish the stop
+│   ├── proceed-guard.mjs              # Stop: blocks a walked session's turn end once after a Continue handoff mark with no --pending mark (#560)
 │   ├── answer-recorder.mjs            # PostToolUse(AskUserQuestion): records answers and a hold's decision line; PreToolUse(Write|Edit): guards the record (#543)
 │   ├── process-sensor.mjs             # PostToolUse/Stop: keeps .devcycle/processes.jsonl, the registry of background work /devcycle:stop reads
 │   ├── leftover-sensor.mjs            # PostToolUse(Bash): reports process groups that look leaked to a joined main thread; kills nothing (#395)
 │   ├── block-destructive-git.mjs      # denies destructive git from a guarded dispatch, and git stash on the main thread mid-cycle (#165, #235); also denies a guarded dispatch an until/while loop that sleeps; also denies a live $(jobs -p) (#395)
 │   ├── lib/find-state-file.mjs        # the bounded .devcycle/state.md walk the git guard and both sensors key off
+│   ├── lib/missed-proceed.mjs         # the missed-proceed rule proceed-guard applies
 │   ├── lib/poll-guard.mjs             # the until/while-loop-that-sleeps check the git guard applies to a guarded dispatch (#385)
 │   ├── lib/run-scope.mjs              # which state file names an active run — node-free, shared by the depth-sensor and the hooks module
 │   ├── lib/row-format.mjs             # the drive band's row shape, ported from cc-statusline — node-free, imported by the hooks module
@@ -201,8 +203,7 @@ conversation that produced it is then expendable. Each boundary picks the cheape
 Mechanics:
 
 - **Handoff block** — every stage playbook's required final output: artifact paths, pinned carry-overs
-  (interfaces, open decisions), and a ready-made compaction hint for the user (playbooks cannot invoke
-  /compact themselves).
+  (interfaces, open decisions), and a first line, printed by `scripts/handoff-mark.mjs`, that says whether the user must act.
 - **State file** — `.devcycle/state.md`: current stage, artifact paths, branch. `/devcycle:continue`
   re-derives pipeline position from state + ledger + plan, making **clear-and-resume** viable (cheaper and
   cleaner than compaction).
@@ -376,9 +377,9 @@ reader (the `red-team-reviewer` charter) checks every finding → dedup → rank
   `devcycle:spec-reviewer`, `devcycle:plan-drafter`, `devcycle:researcher`. The plugin id is not decoration:
   the harness passes `<plugin>:<name>` as a subagent's `agent_type`, which is the spelling the
   browser guard's allowlist must carry (`docs/platform-notes.md` § (e)).
-- Hooks: eight settings hooks and one hooks module — three guards, `block-main-thread-browser`, `block-destructive-git` and `stop-guard`, named for
+- Hooks: nine settings hooks and one hooks module — three guards, `block-main-thread-browser`, `block-destructive-git` and `stop-guard`, named for
   what they deny rather than whom they guard (the git guard was `block-reviewer-git-write` until it
-  grew past reviewers, #235); and four sensors, `workload-sensor`, `dispatch-sensor`, `process-sensor` and `leftover-sensor`, named for
+  grew past reviewers, #235); a stop-time guard, `proceed-guard`; and four sensors, `workload-sensor`, `dispatch-sensor`, `process-sensor` and `leftover-sensor`, named for
   what they watch rather than for the record they write; and a recorder, `answer-recorder`, named for what it does. They are the only surface components not
   loaded by a command: each fires on a matched tool call or when a subagent or a
   turn stops, instead (`docs/README.md` § Hooks). The hooks module, `devcycle-mod`, is named for the plugin it serves
