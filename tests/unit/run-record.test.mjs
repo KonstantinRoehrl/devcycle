@@ -793,7 +793,7 @@ test("append: spec-review is an event value and carries a pass|fail result", () 
   assert.notStrictEqual(ev("--event", "spec-review", "--result", "findings").status, 0);
 });
 
-test("append: review-depth is an event value and carries the engine branch review ran", () => {
+test("append: an old review-depth event's engine still validates, and the unresolved knob never did", () => {
   const runs = makeTempDir("runs-");
   const runId = newRun(runs, "/tmp/demo-review-depth");
   const ev = (...extra) => run(["append", "--run", runId, "--repo", "/tmp/demo-review-depth", "--kind", "event",
@@ -808,7 +808,20 @@ test("append: review-depth is an event value and carries the engine branch revie
   assert.match(unresolved.stderr, /"reviewDepth" value "auto" is not one of single \| panel/);
 });
 
-test("append: review-depth also records the knob that allowed the engine and the consent answer", () => {
+test("append: review-depth carries the risk-lens answer, and an old event's engine, knob and consent still validate", () => {
+  const runs = makeTempDir("runs-");
+  const runId = newRun(runs, "/tmp/demo-risk-lenses");
+  const ev = (...extra) => run(["append", "--run", runId, "--repo", "/tmp/demo-risk-lenses", "--kind", "event",
+    "--event", "review-depth", "--stage", "branch-review", ...extra], runs);
+  for (const answer of ["none", "added", "added-driven", "skipped"])
+    assert.strictEqual(ev("--riskLenses", answer, "--lensPlan", "full").status, 0, answer);
+  const line = lastLine("/tmp/demo-risk-lenses", runId);
+  assert.deepStrictEqual([line.riskLenses, line.lensPlan], ["skipped", "full"]);
+  assert.match(ev("--riskLenses", "maybe").stderr, /"riskLenses" value "maybe" is not one of none \| added \| added-driven \| skipped/);
+  assert.strictEqual(ev("--reviewDepth", "panel", "--depthKnob", "auto", "--consent", "panel").status, 0, "an old event's fields still validate");
+});
+
+test("append: an old review-depth event's knob and consent still validate", () => {
   const runs = makeTempDir("runs-");
   const runId = newRun(runs, "/tmp/demo-review-consent");
   const ev = (...extra) => run(["append", "--run", runId, "--repo", "/tmp/demo-review-consent", "--kind", "event",
@@ -1039,7 +1052,7 @@ test("a value flag followed by another flag names the valueless one", () => {
 test("a cycle-start mint with one --knob per knob still records every knob", () => {
   const runs = makeTempDir("runs-");
   const knobs = {
-    gitPolicy: "open-pr", reviewDepth: "auto", onDeviceGate: "auto",
+    gitPolicy: "open-pr", onDeviceGate: "auto",
     implementerModel: "auto", taskReviewerModel: "auto", branchReviewModel: "auto",
     walkthroughModel: "auto",
   };
@@ -1052,24 +1065,32 @@ test("a cycle-start mint with one --knob per knob still records every knob", () 
 
 test("a run minted before crossModelReview was retired still records it and reads back", () => {
   const runs = makeTempDir("runs-");
-  const r = run([...MINT, "--repo", "/tmp/demo-flags-retired", "--knob", "crossModelReview=false", "--knob", "reviewDepth=auto"], runs);
+  const r = run([...MINT, "--repo", "/tmp/demo-flags-retired", "--knob", "crossModelReview=false", "--knob", "gitPolicy=open-pr"], runs);
   assert.equal(r.status, 0, r.stderr);
   const row = JSON.parse(readFileSync(recordPath("/tmp/demo-flags-retired", r.stdout.trim()), "utf8"));
-  assert.deepEqual(row.knobs, { crossModelReview: "false", reviewDepth: "auto" });
+  assert.deepEqual(row.knobs, { crossModelReview: "false", gitPolicy: "open-pr" });
   // readRunRecords keys a run by its session rows, so a bare mint reads back as nothing.
   const session = run(["append", "--run", r.stdout.trim(), "--repo", "/tmp/demo-flags-retired",
     "--kind", "session", "--sessionId", "s"], runs);
   assert.equal(session.status, 0, session.stderr);
   const record = readRunRecords(runs).get(hashSession("s"));
-  assert.deepEqual(record?.knobs, { crossModelReview: "false", reviewDepth: "auto" });
+  assert.deepEqual(record?.knobs, { crossModelReview: "false", gitPolicy: "open-pr" });
+});
+
+test("a run minted before reviewDepth was retired still records it and reads back", () => {
+  const runs = makeTempDir("runs-");
+  const r = run([...MINT, "--repo", "/tmp/demo-flags-retired-depth", "--knob", "reviewDepth=panel", "--knob", "gitPolicy=open-pr"], runs);
+  assert.equal(r.status, 0, r.stderr);
+  const row = JSON.parse(readFileSync(recordPath("/tmp/demo-flags-retired-depth", r.stdout.trim()), "utf8"));
+  assert.deepEqual(row.knobs, { reviewDepth: "panel", gitPolicy: "open-pr" });
 });
 
 test("a run minted before subagentBudget was retired still records it and reads back", () => {
   const runs = makeTempDir("runs-");
-  const r = run([...MINT, "--repo", "/tmp/demo-flags-retired-budget", "--knob", "subagentBudget=warn", "--knob", "reviewDepth=auto"], runs);
+  const r = run([...MINT, "--repo", "/tmp/demo-flags-retired-budget", "--knob", "subagentBudget=warn", "--knob", "gitPolicy=open-pr"], runs);
   assert.equal(r.status, 0, r.stderr);
   const row = JSON.parse(readFileSync(recordPath("/tmp/demo-flags-retired-budget", r.stdout.trim()), "utf8"));
-  assert.deepEqual(row.knobs, { subagentBudget: "warn", reviewDepth: "auto" });
+  assert.deepEqual(row.knobs, { subagentBudget: "warn", gitPolicy: "open-pr" });
 });
 
 test("a session row for a resumed closed cycle records stage done", () => {

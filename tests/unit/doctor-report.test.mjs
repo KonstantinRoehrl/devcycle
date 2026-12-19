@@ -1150,7 +1150,7 @@ test("the report renders no path, no session id, and no machine identity", () =>
 // session, one session carrying the appendix's raw aggregates, one carrying a win, and one
 // carrying a compliance breach.
 const coverageSession = (over = {}) => sum({
-  profile: "thorough", knobs: { reviewDepth: "panel" },
+  profile: "thorough", knobs: { gitPolicy: "open-pr" },
   turns: 20, mainTurns: 15, subagentTurns: 5, maxDepth: 60000,
   turnsByStage: { execution: { main: 10, subagent: 4 }, planning: { main: 5, subagent: 1 } },
   models: { "claude-opus-5": 1 }, tools: { Read: 2 },
@@ -1246,7 +1246,6 @@ test("every legacy line-class still has a home in the rendered report", () => {
     "main median 12000 min 12000 (n=1), subagent median 4000 min 4000 (n=1)",
     "Read 900, Bash 400",
     "5 dispatched, 2 without an explicit model",
-    `| panel | 7 | $178.00 | $15.00 | ${COVERAGE_QUALITY_TEXT} |`,
     `| 0.12.0 (inferred: 3 requests on a model with no exact price excluded) | 4 | $145.00 | $15.00 | 40000 | ${COVERAGE_QUALITY_TEXT} |`,
     // No session in this fixture carries a runId, so no run projection exists to score (#127).
     "Direction of travel: undetermined (no matched cohort spans two versions with n>=3)",
@@ -1259,6 +1258,7 @@ test("every legacy line-class still has a home in the rendered report", () => {
     "forward-filled within each transcript", // the attribution disclosure
     "fraction of the model's context window", // the depth disclosure
   ]) assert.ok(out.includes(needle), `the rendered report dropped "${needle}"`);
+  assert.ok(!out.includes("### Cohorts by reviewDepth"), "the reviewDepth cohort appendix is retired");
 });
 
 test("the cost-by-stage table names the unknown-version cohort it excluded", () => {
@@ -2583,10 +2583,11 @@ test("--json carries the overview first, and every key the report had still has 
   const json = buildJsonReport([sum()], ctx());
   assert.equal(Object.keys(json)[0], "overview");
   for (const key of [
-    "pricesAsOf", "sessions", "candidates", "version_cohorts", "review_depth_cohorts", "direction_of_travel",
+    "pricesAsOf", "sessions", "candidates", "version_cohorts", "direction_of_travel",
     "inFlight", "cost_band", "version_profile_cohorts", "stage_by_version", "stage_window", "culprits", "wins",
     "outer_loop", "verification", "compiled_knowledge", "cycles", "revert_skipped",
   ]) assert.ok(key in json, `the report lost its ${key} key`);
+  assert.ok(!("review_depth_cohorts" in json));
   assert.deepEqual(
     Object.keys(json.overview),
     ["scope", "bands", "reconciliation", "versions", "stages", "summary", "markdown"],
