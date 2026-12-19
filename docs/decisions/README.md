@@ -5,6 +5,14 @@ reversal have somewhere to point. Newest first. Each entry: the decision, why, a
 supersedes. Historical documents (the dry-run report, platform notes, the founding spec)
 are evidence of their moment — they get a forward pointer here, never a rewrite.
 
+## 2026-12-19 — Retire the rewrite-hook notice; the one-Bash rule binds before Claude Code 2.1.353 (#620)
+
+**Decision:** `hooks/rewrite-hook-notice.mjs` is deleted with its `hooks/hooks.json` registration and the `settingsFiles` export. `references/delegation.md` § One Bash call per response binds only on Claude Code before 2.1.353; its reissue half applies on every version. Two guard tests keep the claim true: `tests/unit/hooks-never-rewrite.test.mjs` and the pass-through case in `tests/mod/guard.test.ts`.
+
+**Why:** Claude Code 2.1.353 fixed the refusal after a hook changed a call, and no devcycle hook rewrites Bash input: 0 of 40 probe answers carried `updatedInput`, and the hooks module passes every call through. Transcripts show refusals on every version from 2.1.336 to 2.1.352 and none on 2.1.353 (0 of 91, one day of data). The evidence is in `docs/platform-notes.md` § (q).
+
+**Supersedes:** the notice part of 2026-12-18 — A conditional SessionStart notice delivers the one-Bash rule (#620); its guard and reissue-wording parts stand.
+
 ## 2026-12-19 — A hook, not the coordinator, writes a hold's decision (#543)
 
 **Decision:** `hooks/answer-recorder.mjs` records every AskUserQuestion answer in `.devcycle/answers.jsonl` and writes a hold's `user-decision` line itself. `--narrow-test-cmd` also needs that recorded answer and a command that is a real narrowing of the plan gate. A plan header's `**Proof paths:**` line completes the proof environment, and `copy node_modules` is the opt-in root fix for #554. On win32 a directory link is a junction and a file link a copy.
