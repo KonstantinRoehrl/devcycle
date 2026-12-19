@@ -223,6 +223,17 @@ test("on win32 a directory link is a junction to its absolute target and a file 
   }
 });
 
+test("on win32 a link to a path that does not exist yet is a junction, as a dangling symlink is elsewhere", () => {
+  const dir = makeTempDir("commit-proof-link-");
+  try {
+    const calls = [];
+    linkPath(join(dir, "packages/p"), join(dir, "p"), { os: "win32", symlink: (...args) => calls.push(args) });
+    assert.deepEqual(calls, [[join(dir, "packages/p"), join(dir, "p"), "junction"]]);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("off win32 a link is the same untyped symlink call as before", () => {
   const calls = [];
   const symlink = (...args) => calls.push(args);

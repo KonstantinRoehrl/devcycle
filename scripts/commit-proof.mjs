@@ -77,12 +77,17 @@ function linkNodeModules(realRoot, worktree, source, target) {
   const scopes = new Set([...links.keys()].filter((k) => k.includes("/")).map((k) => k.split("/")[0]));
   const build = (rel) => {
     mkdirSync(join(target, rel), { recursive: true });
-    for (const entry of readdirSync(join(source, rel), { withFileTypes: true })) {
+    const isBin = (entry) => !rel && entry.name === ".bin";
+    // `.bin` last: on win32 a file link is a copy, read through the worktree's own package links.
+    const entries = readdirSync(join(source, rel), { withFileTypes: true }).sort((a, b) => isBin(a) - isBin(b));
+    for (const entry of entries) {
       const entryRel = platform.toPosixPath(join(rel, entry.name));
       if (links.has(entryRel)) linkPath(join(worktree, links.get(entryRel)), join(target, entryRel));
       else if (!rel && (scopes.has(entry.name) || (entry.name === ".bin" && entry.isDirectory()))) build(entryRel);
-      else if (rel === ".bin" && entry.isSymbolicLink()) linkPath(readlinkSync(join(source, entryRel)), join(target, entryRel), { resolved: join(source, entryRel) });
-      else linkPath(join(source, entryRel), join(target, entryRel));
+      else if (rel === ".bin" && entry.isSymbolicLink()) {
+        const to = readlinkSync(join(source, entryRel));
+        linkPath(to, join(target, entryRel), { resolved: resolve(dirname(join(target, entryRel)), to) });
+      } else linkPath(join(source, entryRel), join(target, entryRel));
     }
   };
   build("");
@@ -191,7 +196,8 @@ export function linkDependencyDirs(root, worktree, { proofPaths = [] } = {}) {
 // left out, the platform layer reads the real one.
 export function linkPath(target, path, { os, symlink = symlinkSync, resolved = target } = {}) {
   if (!platform.isWindows({ platform: os })) return symlink(target, path);
-  if (statSync(resolved).isDirectory()) symlink(resolve(dirname(path), target), path, "junction");
+  const resolvedStat = statSync(resolved, { throwIfNoEntry: false });
+  if (!resolvedStat || resolvedStat.isDirectory()) symlink(resolve(dirname(path), target), path, "junction");
   else copyFileSync(realpathSync(resolved), path);
 }
 
