@@ -4,9 +4,11 @@
 // RTK shell hook that rewrites find/rg to be gitignore-aware cannot blind it — the failure
 // recorded in memory devcycle-state-file-not-found-culprit, where the exact discovery command
 // continue.md ran silently dropped the real state file under the gitignored .devcycle/. This
-// script only lists; commands/continue.md asks which one to resume and never picks. It also lists
-// the state files of the repo's other checkouts, each labelled with the checkout it lives in, and
-// says when the ledger beside a state file holds a previous cycle's rows rather than its own.
+// script lists the caller's own checkout's cycles and, when exactly one of them is open, ends with
+// a `resume: <path>` line naming it. The state files of the repo's other checkouts, each labelled
+// with the checkout it lives in, are listed only when the caller's checkout has no open cycle or
+// with --all, which also names no resume. It says when the ledger beside a state file holds a
+// previous cycle's rows rather than its own; commands/continue.md decides what to do with it.
 import { readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { spawnSync } from "node:child_process";
@@ -155,14 +157,29 @@ function withOtherCheckouts(walked, callerCheckout) {
   return out;
 }
 
+// Which of the walked records to show, and which one to resume. A record is the caller's own when
+// it lives in the caller's checkout (or the caller is outside a repo, or the record's checkout is
+// unknown). `all` shows everything and names nothing; exactly one open own cycle is shown alone and
+// named; several are all shown and none named, so the command asks; with none, the other
+// checkouts' records follow so the user can still see them.
+export function selectCandidates(records, callerCheckout, { all = false } = {}) {
+  const marked = records.map((r) => ({ ...r, own: !callerCheckout || !r.checkout || r.checkout === callerCheckout }));
+  if (all) return { shown: marked, resume: null };
+  const own = marked.filter((r) => r.own);
+  const open = own.filter((r) => r.stage !== CLOSED_STAGE);
+  if (open.length === 1) return { shown: open, resume: open[0].path };
+  if (open.length > 1) return { shown: own, resume: null };
+  return { shown: [...own, ...marked.filter((r) => !r.own)], resume: null };
+}
+
 function main(argv) {
   let flags, root;
   try {
-    ({ flags } = parseFlags(argv, { "--dir": "value", "--json": "none" }));
+    ({ flags } = parseFlags(argv, { "--dir": "value", "--json": "none", "--all": "none" }));
     root = requireValue(flags, "--dir"); // throws on a present-but-valueless --dir — same usage error as a bad flag
   } catch (err) {
     console.error(`find-state-files: ${err.message}`);
-    console.error("find-state-files: usage: find-state-files.mjs [--dir <root>] [--json]");
+    console.error("find-state-files: usage: find-state-files.mjs [--dir <root>] [--json] [--all]");
     process.exit(1);
   }
   if (!root) {
@@ -177,7 +194,11 @@ function main(argv) {
   }
 
   const callerCheckout = checkoutOf(root);
-  const records = withOtherCheckouts(findStateFiles(root), callerCheckout).map(describe);
+  const { shown: records, resume } = selectCandidates(
+    withOtherCheckouts(findStateFiles(root), callerCheckout).map(describe),
+    callerCheckout,
+    { all: Boolean(flags["--all"]) },
+  );
   if (flags["--json"]) {
     const withEntries = records.map((r) => {
       const { lines, ...e } = entryFor(r.stage);
@@ -201,6 +222,7 @@ function main(argv) {
     for (const line of entryFor(r.stage).lines) console.log(`   ${line}`);
     console.log("");
   });
+  if (resume) console.log(`resume: ${resume}`);
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) main(process.argv.slice(2));

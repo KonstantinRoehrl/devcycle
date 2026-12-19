@@ -24,7 +24,7 @@ scripts run directly under Node. The pinned Node version is in `.nvmrc`.
 - `node --test tests/unit/*.test.mjs`
 - `claude plugin test .` — the hooks module's TypeScript tests under `tests/mod/`, run from the repo root; CI runs it on both pinned Claude Code versions
 - `node scripts/doctor.mjs` (local only)
-- `node scripts/find-state-files.mjs` — enumerates every `.devcycle/state.md` for `/devcycle:continue`'s resume discovery; Node-walks the tree so the gitignored `.devcycle/` can't hide a state file
+- `node scripts/find-state-files.mjs` — lists the current checkout's cycles and names the one `/devcycle:continue` resumes (`--all` for every checkout's); Node-walks the tree so the gitignored `.devcycle/` can't hide a state file
 
 ## Done means
 

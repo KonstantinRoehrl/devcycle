@@ -1,9 +1,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { spawnSync } from "node:child_process";
-import { DEFAULT_CLAIMS_PATH, checkClaims, parseClaims, parseVerified, renderClaims } from "../../scripts/spec-claims.mjs";
+import { APPROVED_RE, DEFAULT_CLAIMS_PATH, checkClaims, parseClaims, parseVerified, renderClaims, specApproval, withSpecApproval } from "../../scripts/spec-claims.mjs";
+import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { commitAll, makeRepo, writeInto } from "./helpers.mjs";
 import { fileURLToPath } from "node:url";
 
@@ -241,4 +243,54 @@ test("check: a stamped claim citing a magic pathspec is re-verified", () => {
     writeInto(repo, DEFAULT_CLAIMS_PATH, text.replace("paths: lib/legs.mjs", `paths: ${magic}`));
     assert.deepEqual(checkLines(repo), [`reverify: legs exported · paths: ${magic}`]);
   }
+});
+
+const sha8Of = (text) => createHash("sha256").update(text).digest("hex").slice(0, 8);
+
+test("withSpecApproval appends the approval last, keeps the review annotation and replaces an earlier approval (#541)", () => {
+  assert.equal(withSpecApproval("docs/s.md (spec review: clean)", "0123abcd"), "docs/s.md (spec review: clean) (spec approved 0123abcd)");
+  assert.equal(withSpecApproval("docs/s.md (spec review: clean) (spec approved 00000000)", "0123abcd"), "docs/s.md (spec review: clean) (spec approved 0123abcd)");
+  assert.equal(withSpecApproval("docs/s.md", "0123abcd"), "docs/s.md (spec approved 0123abcd)");
+  assert.equal("x (spec approved 0123abcd)".match(APPROVED_RE)?.[1], "0123abcd");
+});
+
+test("specApproval: null without the annotation, current while the hash matches, stale once the spec changes (#541)", () => {
+  const dir = makeTempDir("spec-approval-");
+  try {
+    mkdirSync(join(dir, "docs"), { recursive: true });
+    writeFileSync(join(dir, "docs", "spec.md"), "approved text\n");
+    const sha = sha8Of("approved text\n");
+    assert.equal(specApproval("- spec: docs/spec.md (spec review: clean)\n", dir), null);
+    assert.deepEqual(specApproval(`- spec: docs/spec.md (spec review: clean) (spec approved ${sha})\n`, dir), { sha8: sha, current: true });
+    writeFileSync(join(dir, "docs", "spec.md"), "edited after approval\n");
+    assert.deepEqual(specApproval(`- spec: docs/spec.md (spec approved ${sha})\n`, dir), { sha8: sha, current: false });
+    rmSync(join(dir, "docs", "spec.md"));
+    assert.deepEqual(specApproval(`- spec: docs/spec.md (spec approved ${sha})\n`, dir), { sha8: sha, current: false });
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("approve writes the annotation onto the spec: row and leaves every other row byte-equal (#541)", () => {
+  const repo = makeRepo();
+  const before = "# devcycle state\n- stage: brainstorm\n- spec: docs/spec.md (spec review: clean)\n- plan: none\n- updated: 2026-01-01T00:00:00Z\n";
+  writeInto(repo, SPEC, "# Spec\n");
+  writeInto(repo, ".devcycle/state.md", before);
+  const r = spawnSync("node", [SCRIPT, "approve", "--spec", SPEC, "--state", ".devcycle/state.md"], { cwd: repo, encoding: "utf8" });
+  assert.equal(r.status, 0, r.stderr);
+  const sha = sha8Of("# Spec\n");
+  assert.equal(readFileSync(join(repo, ".devcycle/state.md"), "utf8"), before.replace("(spec review: clean)", `(spec review: clean) (spec approved ${sha})`));
+  assert.ok(r.stdout.includes(`spec-claims: approved ${SPEC} (${sha})`), r.stdout);
+});
+
+test("approve refuses a --spec that is not the state file's spec: path, and writes nothing (#541)", () => {
+  const repo = makeRepo();
+  const before = "# devcycle state\n- stage: brainstorm\n- spec: docs/other.md\n";
+  writeInto(repo, SPEC, "# Spec\n");
+  writeInto(repo, "docs/other.md", "# Other\n");
+  writeInto(repo, ".devcycle/state.md", before);
+  const r = spawnSync("node", [SCRIPT, "approve", "--spec", SPEC, "--state", ".devcycle/state.md"], { cwd: repo, encoding: "utf8" });
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /spec-claims: .*is not the state file's spec: path/);
+  assert.equal(readFileSync(join(repo, ".devcycle/state.md"), "utf8"), before);
 });
