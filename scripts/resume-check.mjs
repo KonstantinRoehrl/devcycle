@@ -4,7 +4,8 @@
 // recorded branch still exists as a ref (#138). It also refuses a cycle that belongs to another
 // checkout: a state file whose root: is not its own checkout, or one that sits in a different
 // worktree of the caller's repository, or whose topic branch another live worktree holds. Last of
-// the refusals, it stops a cycle whose topic branch has already landed in its base.
+// the refusals, it stops a cycle whose topic branch has already landed in its base. On a passing
+// check it also reports whether the spec: row's recorded approval still matches the spec (#541).
 import { readFileSync, existsSync, realpathSync } from "node:fs";
 import { isAbsolute, join, dirname } from "node:path";
 import { spawnSync } from "node:child_process";
@@ -20,6 +21,7 @@ import { gitToplevel, worktrees } from "./git-identity.mjs";
 import { isProtectedBranch } from "./branch-names.mjs";
 import { contentLanded, mergedPrAt, parseCut } from "./branch-landed.mjs";
 import { ledgerSlotState } from "./ledger-slot.mjs";
+import { specApproval } from "./spec-claims.mjs";
 
 // The stage enum's single source of truth is the `- stage: <a|b|c>` line in
 // commands/cycle.md, read the same way scripts/validate.mjs reads it, so this guard never
@@ -283,7 +285,7 @@ export function checkState(statePath, { cwd = process.cwd(), allowBranchHeld = f
   if (format.verdict === "newer" || format.verdict === "unparseable") return { ok: false, kind: "format", format, errors: [formatStopMessage(format)] };
   const handoff = parseHandoff(field(text, "handoff"));
   const stopped = stoppedOf(statePath, text);
-  const passed = { ok: true, stage, format, handoff, stopped, ...(branchHeld && { branchHeld }) };
+  const passed = { ok: true, stage, format, handoff, stopped, specApproval: specApproval(text, baseForRel), ...(branchHeld && { branchHeld }) };
   if (stage === CLOSED_STAGE) return { ...passed, lines: [CLOSED_LINE] };
   try {
     return { ...passed, lines: entryLines(stageEntry(stage)) };
@@ -365,6 +367,7 @@ function main(argv) {
   for (const line of stoppedLines(result.stopped)) console.log(line);
   const uncontrolled = result.stage === CLOSED_STAGE ? null : uncontrolledStop({ statePath });
   if (uncontrolled) console.log(`uncontrolled: ${uncontrolled.stage} since ${uncontrolled.since} (${uncontrolled.label})`);
+  if (result.specApproval) console.log(result.specApproval.current ? `spec: approved ${result.specApproval.sha8}` : "spec: approval stale — the spec changed since it was approved");
   console.log(`handoff: ${result.handoff.state} ${result.handoff.stamp ?? "(no row)"}`);
 }
 

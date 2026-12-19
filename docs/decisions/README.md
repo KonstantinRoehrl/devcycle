@@ -13,6 +13,20 @@ are evidence of their moment — they get a forward pointer here, never a rewrit
 
 **Supersedes:** the notice part of 2026-12-18 — A conditional SessionStart notice delivers the one-Bash rule (#620); its guard and reissue-wording parts stand.
 
+## 2026-12-19 — A resume keeps the user's spec approval and resumes the checkout's own cycle (#541, #627)
+
+**Decision:** The user's approval of a spec is recorded on the state file's `spec:` row as `(spec approved <sha8>)`, written by `scripts/spec-claims.mjs approve` at the brainstorm approval, and `scripts/resume-check.mjs` reports it as `spec: approved` while the spec's hash still matches, else `spec: approval stale`. `/devcycle:continue` resumes the invoking checkout's one open cycle without a question and lists other checkouts' cycles only when it has none or with `--all`. Several open cycles in the checkout still ask.
+
+**Why:** A resumed brainstorm asked for an approval the user had already given, and `/devcycle:continue` asked "which one" over cycles of other worktrees when the caller's checkout held exactly one.
+
+**Supersedes:** the "ask which one" gate for a checkout with a single open cycle in `commands/continue.md` step 1.
+
+**Budgets:** the approve step in `commands/cycle.md` and the annotation, discovery and re-entry wording in the references it loads. The passages were trimmed first; only the remainder is raised.
+
+```text
+budget: context-budget.json commands/cycle.md 117218
+```
+
 ## 2026-12-19 — A hook, not the coordinator, writes a hold's decision (#543)
 
 **Decision:** `hooks/answer-recorder.mjs` records every AskUserQuestion answer in `.devcycle/answers.jsonl` and writes a hold's `user-decision` line itself. `--narrow-test-cmd` also needs that recorded answer and a command that is a real narrowing of the plan gate. A plan header's `**Proof paths:**` line completes the proof environment, and `copy node_modules` is the opt-in root fix for #554. On win32 a directory link is a junction and a file link a copy.
