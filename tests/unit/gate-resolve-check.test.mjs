@@ -28,7 +28,7 @@ test("a gate running a binary missing on PATH fails, naming where it came from a
 });
 
 test("builtins, PATH binaries, worktree paths and node_modules/.bin resolve", () => {
-  const dir = repo({ "tools/check.sh": "#!/bin/sh\n", "node_modules/.bin/localtool": "#!/bin/sh\n", ".gitignore": "" });
+  const dir = repo({ "tools/check.sh": "#!/bin/sh\n", "node_modules/.bin/localtool": "#!/bin/sh\n", "node_modules/.bin/localtool.cmd": "@echo off\r\n", ".gitignore": "" });
   assert.deepEqual(gateResolveLeg(plan("cd . && git --version && ./tools/check.sh && tools/check.sh && localtool"), { repoRoot: dir }).findings, []);
 });
 
