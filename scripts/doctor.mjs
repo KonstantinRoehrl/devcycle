@@ -998,7 +998,7 @@ function transcriptOf(r) {
 // that transcript's end or the next tag — a turn with no tag anywhere earlier in its own
 // transcript stays unattributed. An entry tag is not a stage, so it fills a stage read off the
 // turns themselves (stageSignal) instead of the tag's own name.
-function attributeForwardFill(turns) {
+function attributeForwardFill(turns, { resumedStage = null } = {}) {
   const byTranscript = new Map();
   turns.forEach((r, i) => {
     const key = transcriptOf(r);
@@ -1016,7 +1016,9 @@ function attributeForwardFill(turns) {
         // From the signal turn onward the stage is the signal's stage, until a different
         // tag or the next signal; turns before any signal are labelled unknown, never guessed.
         signalled = stageSignal(turns[i]) ?? signalled;
-        effective[i] = signalled ?? UNKNOWN_STAGE[current];
+        // A /devcycle:continue session's own row names the stage it resumed, so its turns before any
+        // signal are that stage rather than unknown.
+        effective[i] = signalled ?? (current === "devcycle:continue" ? resumedStage : null) ?? UNKNOWN_STAGE[current];
       } else {
         effective[i] = current;
       }
@@ -1079,7 +1081,9 @@ export function readRunRecords(dir = process.env.DEVCYCLE_RUNS_DIR ??
           current = o.sessionHash;
           if (o.driven === false) walked.add(current);
           if (!windows.has(current))
-            windows.set(current, { stages: [], dispatches: [], verdicts: [], events: [], workloads: [], lensCosts: [], commits: [], agentDepths: [], agentTraces: [], agentCosts: [], planStats: [], sessionEnds: [] });
+            windows.set(current, { resumedStage: null, stages: [], dispatches: [], verdicts: [], events: [], workloads: [], lensCosts: [], commits: [], agentDepths: [], agentTraces: [], agentCosts: [], planStats: [], sessionEnds: [] });
+          // The stage a resume names rides on the session's first row that carries one.
+          windows.get(current).resumedStage ??= o.stage || null;
         } else if (o.kind === "stage") { if (current) windows.get(current).stages.push(o); }
         else if (o.kind === "dispatch") { if (current) windows.get(current).dispatches.push(o); }
         else if (o.kind === "verdict") { if (current) windows.get(current).verdicts.push(o); }
@@ -1120,12 +1124,8 @@ export function readRunRecords(dir = process.env.DEVCYCLE_RUNS_DIR ??
         depthRowsWithoutId: depthRows.filter((r) => !r.agentId).length,
         onlyInDepth: [...depthIds].filter((id) => !traceIds.has(id)).length,
         onlyInTrace: [...traceIds].filter((id) => !depthIds.has(id)).length };
-      // Joined over the whole run: a /devcycle:continue can put a dispatch, its trace and its verdict
-      // in different windows.
       const resetRun = { runId, walked: [...walked], latest: current,
-        endings: [...new Map(sessionEnds.map((row) => [row.sessionHash, row])).values()],
-        rejects: rejectsByDepthBand({ dispatches: runWindows.flatMap((w) => w.dispatches), agentTraces: traceRows,
-          verdicts: runWindows.flatMap((w) => w.verdicts) }) };
+        endings: [...new Map(sessionEnds.map((row) => [row.sessionHash, row])).values()] };
       const firstWindow = [...windows.keys()][0];
       for (const [h, w] of windows) {
         // The run's workload is the last workload line written for the session (a rerun overwrites
@@ -1157,6 +1157,7 @@ export function readRunRecords(dir = process.env.DEVCYCLE_RUNS_DIR ??
               driveRuns: [...prior.driveRuns, ...rec.driveRuns],
               drive: prior.drive === "auto" || rec.drive === "auto" ? "auto" : "manual",
               triage: rec.triage ?? prior.triage ?? null,
+              resumedStage: rec.resumedStage ?? prior.resumedStage ?? null,
               resolvedReviewDepth: rec.resolvedReviewDepth ?? prior.resolvedReviewDepth ?? null,
               resolvedDepthKnob: rec.resolvedDepthKnob ?? prior.resolvedDepthKnob ?? null,
               resolvedConsent: rec.resolvedConsent ?? prior.resolvedConsent ?? null,
@@ -1188,7 +1189,7 @@ export function attributeFromRecord(turns, record) {
     const dispatch = record.dispatches.find((d) => within(t, d.startedAt, d.endedAt) && !turn.agentId);
     return {
       ...turn,
-      stage: stage ? stage.stage : "unattributed",
+      stage: stage ? stage.stage : (record.resumedStage ?? "unattributed"),
       taskId: dispatch ? dispatch.taskId : null,
       attributionSource: dispatch || !turn.agentId ? "record" : "inferred",
     };
@@ -1225,45 +1226,12 @@ function collapseVerdicts(verdicts) {
   ).values()];
 }
 
-// The order rows print in; the bands before "unknown" also run shallowest first.
-const PEAK_BANDS = Object.freeze(["ok", "over-budget", "hard-stop", "unknown"]);
-
-function addToBand(tally, { band, reviewed, rejected }) {
-  const row = tally.get(band) ?? { band, reviewed: 0, rejected: 0 };
-  tally.set(band, { band, reviewed: row.reviewed + reviewed, rejected: row.rejected + rejected });
-}
-
-const bandRows = (tally) => PEAK_BANDS.flatMap((band) => tally.get(band) ?? []);
-
-export function rejectsByDepthBand({ dispatches, agentTraces, verdicts }) {
-  const tally = new Map();
-  let unjoined = 0;
-  for (const v of collapseVerdicts(verdicts)) {
-    // The first implementer dispatch is written at review round 0 and its review's verdict at round 1.
-    const implementer = dispatches
-      .filter((d) => d.agentType === "devcycle:implementer" && d.taskId === v.taskId && d.reviewRound === v.round - 1)
-      .reduce((best, d) => (best && best.retryIndex > d.retryIndex ? best : d), null);
-    const traces = implementer?.agentId ? agentTraces.filter((t) => t.agentId === implementer.agentId) : [];
-    if (!traces.length) {
-      unjoined += 1;
-      continue;
-    }
-    const band = PEAK_BANDS.slice(0, -1).findLast((b) => traces.some((t) => t.peakBand === b)) ?? "unknown";
-    addToBand(tally, { band, reviewed: 1, rejected: v.blockingCount > 0 || v.conformance === "fail" ? 1 : 0 });
-  }
-  return { rows: bandRows(tally), unjoined };
-}
-
 export function resetReport(summaries) {
-  const tally = new Map();
   // One ending per session, its latest, however many stages or runs it recorded one in.
   const endings = new Map();
   const walked = new Set();
   const latest = new Set();
-  let unjoined = 0;
   for (const run of summaries.flatMap((s) => s.resetRuns ?? [])) {
-    for (const row of run.rejects.rows) addToBand(tally, row);
-    unjoined += run.rejects.unjoined;
     for (const row of run.endings) {
       const prior = endings.get(row.sessionHash);
       if (!prior || String(row.ts ?? "") >= String(prior.ts ?? "")) endings.set(row.sessionHash, row);
@@ -1277,7 +1245,7 @@ export function resetReport(summaries) {
     .sort((a, b) => b.count - a.count || a.rule.localeCompare(b.rule));
   // A run's latest session may still be running, so only one another session followed is known to be gone.
   const withoutRow = [...walked].filter((hash) => !endings.has(hash) && !latest.has(hash)).length;
-  return { rejects: { rows: bandRows(tally), unjoined }, rules, withoutRow };
+  return { rules, withoutRow };
 }
 
 // Every token metric is paired with a quality signal, so a change that halves cost while doubling
@@ -1400,7 +1368,7 @@ export function summarizeSession(sessionId, records, runRecords = new Map()) {
   // reads as absent, never an error.
   const knobs = record?.knobs ?? null;
   const attributed = attributeFromRecord(blocks, attributionRecord) ??
-    attributeForwardFill(blocks).map((skill, i) => ({ ...blocks[i], stage: skill, attributionSource: "forward-filled" }));
+    attributeForwardFill(blocks, { resumedStage: record?.resumedStage }).map((skill, i) => ({ ...blocks[i], stage: skill, attributionSource: "forward-filled" }));
   // Attribution runs over the records, so a stage signal in a later block is not read back onto an
   // earlier one; the request then lands in the stage its first record was attributed to.
   const turns = collapseRequests(attributed);
@@ -2951,9 +2919,6 @@ const GLOSSES = {
   "agent-depth":
     "How deep each subagent ran, per stage, from the agent-depth rows the dispatch-sensor hook writes — " +
     `warn from ${OB}% of the subagent's context window, breach from ${HS}%, unknown when no window was known for it.`,
-  "rejects-by-depth":
-    "Whether reviews reject more of the work an implementer did deep in its context — the quality signal " +
-    "the reset rule's ceiling trades against. Observed, never a gate.",
   "session-end-rules":
     "Which rule ended each walked session, counted once under its last handoff: cost (carrying the context cost as much as a reset), ceiling, " +
     "fallback (no price or reset cost known, so the depth bands decided), table (a fixed clear) or stopped.",
@@ -3360,14 +3325,6 @@ export function renderReport(summaries, ctx) {
   ));
 
   const reset = resetReport(summaries);
-  section("### Task-review rejects by implementer depth band (observed)", "rejects-by-depth");
-  L.push(...markdownTable(
-    ["Implementer peak band", "Reviewed", "Rejected", "Reject rate"],
-    reset.rejects.rows.map((r) => [r.band, r.reviewed, r.rejected, `${Math.round(100 * r.rejected / r.reviewed)}%`]),
-    "no review joined to an implementer's agent-trace row (the join needs dispatch rows that carry an agentId)",
-  ));
-  L.push("", `_${reset.rejects.unjoined} verdict(s) could not be joined to an implementer's agent-trace row (no implementer dispatch, no agentId, or no trace). Observed, never a gate._`);
-
   section("### Which rule ended each session (observed)", "session-end-rules");
   L.push(...markdownTable(
     ["Rule", "Sessions"],

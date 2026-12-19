@@ -1,11 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { repoSlug } from "../../scripts/run-record.mjs";
-import { FALLBACK_FIGURES, FIGURES_FILE, MIN_ROWS, fallbackFigures } from "../../scripts/reset-rule.mjs";
-import { readRepoRows, sessionFigures, subagentFigures, writeResetFigures } from "../../scripts/reset-figures.mjs";
+import { MIN_ROWS, fallbackFigures } from "../../scripts/reset-rule.mjs";
+import { readRepoRows, sessionFigures } from "../../scripts/reset-figures.mjs";
 
 const OPUS = "claude-opus-5-5"; // cacheRead $0.2 per million
 const SONNET = "claude-sonnet-5-5"; // cacheRead $0.1 per million
@@ -13,11 +13,7 @@ const close = (a, b) => assert.ok(Math.abs(a - b) < 1e-9, `${a} vs ${b}`);
 const start = (stage, startUpUSD, restartDepth, model = OPUS) => ({ kind: "reset-cost", stage, startUpUSD, restartDepth, model });
 let sessions = 0;
 const end = (stage, closeOutUSD, model = OPUS, sessionHash = `s${++sessions}`) => ({ kind: "session-end", sessionHash, stage, closeOutUSD, model });
-const trace = (cost, agentType = "devcycle:implementer", resolvedModel = SONNET) =>
-  ({ kind: "agent-trace", agentType, resolvedModel, costBeforeFirstEdit: cost });
 const times = (n, make) => Array.from({ length: n }, (_, i) => make(i));
-// Asked of the owner: its same-model scaling is not bit-exact against FALLBACK_FIGURES.
-const subagentFallback = { resetCost: fallbackFigures({ role: "subagent", model: SONNET }).resetCost, resetCostSource: "fallback" };
 
 function withRunsDir(fn) {
   const runs = makeTempDir("reset-figures-runs-");
@@ -64,15 +60,6 @@ test("sessionFigures: a session's several endings at one stage count once, at th
   assert.equal(figures([...starts, ...others, ...twice(9, null)]).resetCostSource, "fallback");
 });
 
-test("subagentFigures: the median implementer cost before its first edit, scaled; other roles and nulls are ignored", () => {
-  const rows = [...times(MIN_ROWS, (i) => trace(0.1 * (i + 1))), trace(50, "devcycle:task-reviewer"), trace(null)];
-  const f = subagentFigures(rows, { model: OPUS });
-  assert.equal(f.resetCostSource, "measured");
-  close(f.resetCost, 0.6);
-  assert.deepEqual(subagentFigures(rows.slice(1), { model: SONNET }), subagentFallback);
-  close(subagentFallback.resetCost, FALLBACK_FIGURES.subagent.resetCost);
-});
-
 test("readRepoRows reads every run file of the repository, and a missing store is no rows", () => withRunsDir((runs) => {
   const repo = makeTempDir("reset-figures-repo-");
   assert.deepEqual(readRepoRows(repo), []);
@@ -93,14 +80,4 @@ test("readRepoRows keeps every good row beside a damaged line or file, and names
   assert.deepEqual(readRepoRows(repo, (message) => said.push(message)).map((r) => r.kind), ["reset-cost", "session-end"]);
   assert.equal(said.length, 1);
   assert.match(said[0], /^reset-figures: skipped 3 .*a\.jsonl:2, c\.jsonl:1, d\.jsonl/);
-}));
-
-test("writeResetFigures writes the implementer figures where the hooks module reads them", () => withRunsDir(() => {
-  const root = makeTempDir("reset-figures-root-");
-  mkdirSync(join(root, ".devcycle"));
-  const path = writeResetFigures(root, { model: SONNET });
-  assert.equal(path, join(root, FIGURES_FILE));
-  const written = JSON.parse(readFileSync(path, "utf8"));
-  assert.deepEqual(written.implementer, { ...subagentFallback, model: SONNET });
-  assert.ok(!Number.isNaN(Date.parse(written.writtenAt)));
 }));

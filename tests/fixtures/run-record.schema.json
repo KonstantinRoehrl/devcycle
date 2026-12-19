@@ -31,7 +31,13 @@
         "kind": { "const": "session" },
         "runId": { "type": "string", "pattern": "^[0-9a-f]{16}$" },
         "sessionHash": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
-        "driven": { "type": "boolean" }
+        "driven": { "type": "boolean" },
+        "stage": {
+          "enum": [
+            "scoping", "audit", "diagnosis", "brainstorm", "planning", "execution",
+            "branch-review", "on-device", "fast-path", "sweep", "receiving-review", "finish", "maintain", "done"
+          ]
+        }
       },
       "required": ["kind", "runId", "sessionHash"],
       "additionalProperties": false
@@ -132,7 +138,8 @@
         "kind": { "const": "triage" },
         "runId": { "type": "string", "pattern": "^[0-9a-f]{16}$" },
         "requestKind": { "enum": ["feature", "bug", "refactor", "audit", "docs", "chore"] },
-        "entryStage": { "enum": ["scoping", "audit", "diagnosis", "brainstorm", "planning", "fast-path", "sweep"] }
+        "entryStage": { "enum": ["scoping", "audit", "diagnosis", "brainstorm", "planning", "fast-path", "sweep"] },
+        "size": { "enum": ["trivial", "routine", "bulk"] }
       },
       "required": ["kind", "runId", "requestKind", "entryStage"],
       "additionalProperties": false
@@ -154,9 +161,11 @@
         "culprit": { "type": ["string", "null"] },
         "attributedBy": { "enum": ["coordinator", "distillation"] },
         "result": { "enum": ["pass", "fail"] },
+        "specSource": { "enum": ["drafted", "ticket"] },
         "reviewDepth": { "enum": ["single", "panel"] },
         "depthKnob": { "enum": ["auto", "single", "panel"] },
         "consent": { "enum": ["none", "panel", "single"] },
+        "lensPlan": { "enum": ["combined", "full"] },
         "legs": { "type": "string", "pattern": "^[A-Za-z]+(,[A-Za-z]+)*$" },
         "planDigest": { "type": "string", "pattern": "^[0-9a-f]{12}$" },
         "researchVerdict": { "enum": ["dispatched", "skipped", "stopped"] },
@@ -373,7 +382,7 @@
       "required": [
         "kind", "runId", "stage", "agentId", "agentType", "requestedModel", "resolvedModel", "parentAgentId",
         "background", "fork", "steps", "peakDepth", "window", "windowAssumed", "peakBand", "toolResultChars",
-        "warned", "refused", "reason", "isAborted", "ts"
+        "reason", "isAborted", "ts"
       ],
       "additionalProperties": false
     },

@@ -51,7 +51,7 @@ cycle (the state file names a `run:`), append what the first round to finish ran
 `single` after a `panel→single` degradation:
 
 ```bash
-node "${CLAUDE_PLUGIN_ROOT}/scripts/run-record.mjs" append --run <state.run> --kind event --event review-depth --stage branch-review --reviewDepth <single|panel> --depthKnob <auto|single|panel> --consent <none|panel|single>
+node "${CLAUDE_PLUGIN_ROOT}/scripts/run-record.mjs" append --run <state.run> --kind event --event review-depth --stage branch-review --reviewDepth <single|panel> --depthKnob <auto|single|panel> --consent <none|panel|single> --lensPlan <combined|full>
 ```
 
 **Dirty-tree backstop.** The reviewers this stage dispatches are read-only, and

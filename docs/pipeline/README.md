@@ -27,7 +27,7 @@ flowchart TD
     TRIAGE -->|"rough idea"| SCOPING
     TRIAGE -. "mature input — scoping skipped" .-> BRAINSTORM
     TRIAGE -->|"audit-shaped request"| AUDIT
-    TRIAGE -. "trivial, after you confirm" .-> FAST
+    TRIAGE -. "trivial or routine, after you confirm" .-> FAST
     TRIAGE -. "bulk mechanical, after two gates" .-> SWEEP
 
     SCOPING("Scoping<br/>batched interview · dispatched repo research · confirm the picture · hard stop"):::stage
@@ -162,6 +162,9 @@ see `docs/design/`.
    reviewer's Verified list and stamps it with
    `scripts/spec-claims.mjs write` (spec hash and HEAD) into `.devcycle/spec-claims.md`, so
    planning's feasibility gate re-verifies only claims whose files changed.
+   A ready ticket that is not routine skips the drafted spec: the ticket's own copy is the spec, and
+   brainstorm checks the repo paths and symbols it names against your code before you approve it
+   (`references/brainstorm-ticket.md`).
 5. **Planning** — a feasibility check, then an implementation plan that doubles as the
    execution strategy: the work is cut into small, self-contained tasks — each implementable
    from its own brief alone, so every subagent works with a small context — dependencies are
@@ -215,6 +218,10 @@ the walk begins. devcycle announces that verdict and asks; only if you confirm d
 the **fast path** instead: the change is implemented in the session you're already in, under the
 same evidence discipline a planned task gets, checked by one task-reviewer pass, then handed to
 the normal finish stage. Decline, and the full pipeline runs as if the question had never come up.
+A routine request — a ticket whose acceptance criteria and named files check out, inside one
+package, with no open design decision and no risk area — takes the same fast path with a risk scan
+before each commit and review; a hit asks you to escalate to the full cycle or stay routine with
+the full lens review.
 Bulk-mechanical requests — one uniform edit rule across many files — take an analogous sweep
 path: after two confirmation gates the change runs through the pilot-first mechanical-sweep
 workflow instead of implementer waves.
@@ -223,8 +230,7 @@ Every stage boundary writes a handoff block that says whether to go on. At most 
 rule ([`scripts/reset-rule.mjs`](../../scripts/reset-rule.mjs)) decides: the walk continues in the
 same session while carrying its context has cost less than a reset into the next stage, and otherwise
 devcycle halts and asks you to run `/clear` and then `/devcycle:continue`. Some boundaries are fixed:
-the one into branch review always clears (bias control), and entering on-device verification, or
-re-entering it after a fix, asks for a fresh session.
+entering on-device verification, or re-entering it after a fix, asks for a fresh session.
 [`references/handoff.md`](../../references/handoff.md) owns the table, so a cycle plays out as
 one or more sessions. Nothing is lost across those stops — the scope, spec, plan,
 ledger, and state file on disk are what carry the run forward, and the conversation that

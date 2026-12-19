@@ -15,10 +15,12 @@ constraint — kept in its own `## Quality Constraints` section, never merged wi
 verbatim `## Global Constraints`, so the precedence between "the spec said so" and "the criteria
 catalog derived this" stays visible.
 
-Task boundaries are then drawn to two goals held together, not traded off: maximize parallelism
-(file-disjoint, dependency-free tracks) and minimize each implementer's context (every brief
+Task boundaries are then drawn to three considerations: maximize parallelism
+(file-disjoint, dependency-free tracks), minimize each implementer's context (every brief
 self-contained, with exact interfaces pinned so concurrent implementers never need each other's
-history). Every task is drafted per `references/plan-task-format.md` under every engine: it owns the
+history; when a brief cannot be made self-contained, the smaller context wins), and keep waves
+few and large (every wave boundary is a session restart under unattended drive, so each wave
+line after the first says in parentheses why it waits). Every task is drafted per `references/plan-task-format.md` under every engine: it owns the
 template (`Files`, `Interfaces`, the `Quality constraints` line and the three per-task declaration
 lines: `Dependencies` derived from what's actually consumed, `Evidence` in one of the three classes
 evidence.md owns, and an optional `Execution: sweep` marker for one uniform edit rule), No
@@ -72,7 +74,7 @@ checks `references/plan-task-format.md` owns (placeholder scan, factual-claim ac
 and pinned-code cross-check, and the per-draft gate), type consistency, no count-only enumeration,
 mirrored-file parity, proportion, and the plan gate last — fixing what it finds
 inline, with no separate re-review pass. The plan gate is one command,
-`scripts/plan-check.mjs`, running ten legs over the plan: `codeBlocks` (pasted JS/mjs code
+`scripts/plan-check.mjs`, running eleven legs over the plan: `codeBlocks` (pasted JS/mjs code
 blocks parse), `briefCompleteness` (every task carries its required fields, a `red-green` task
 that creates a non-test source file mentions a stub and pins its failing test in a fenced block, a
 `**Detail:**` line gives a reason, and the Dispatch Map lists every task; it also notes, without
@@ -84,9 +86,12 @@ factual-claim item's backstop: an unguarded `path.ext:line` reference or bare co
 cleared by a `(verified: <cmd>)` or `(assumption)` marker), `briefFacts` (every path a brief
 cites resolves and every cited line is within its file; it also notes a call-shaped span nothing
 defines), `proportion` (the plan stays near its spec's size and mostly prose rather than code: a note
-above the warn figures, a failure above the higher ones unless a reason is recorded) and `crossTask`
+above the warn figures, a failure above the higher ones unless a reason is recorded), `crossTask`
 (what one task consumes from another is something that task pins, and no brief defers its content to a
-placeholder or a "similar to Task N" back-reference). `--draft` runs five of the legs on one drafted
+placeholder or a "similar to Task N" back-reference) and `gateResolve` (every gate command the plan pins
+resolves its executables in a scratch worktree at HEAD: a shell builtin, a path, a `PATH` binary, a
+`node_modules/.bin` entry, a `package.json` script's own commands, or a file a task creates; a missing one
+fails, or is a note when a task edits `package.json`). `--draft` runs five of the legs on one drafted
 task file. `node scripts/plan-check.mjs --help` prints the same legs and override forms. It fails closed: a plan with no
 `## Dispatch Map` is a finding before any leg runs. Five findings clear by an explicit override
 line instead of a fix — `- Blast-radius override:`, `- Content-coupling override:`,
@@ -112,17 +117,17 @@ policy and whether the plan's path is git-ignored.
 ```mermaid
 ---
 title: planning-waves — from feasibility gate to the Dispatch Map
-accDescr: Playbook-internal flowchart of the planning stage, from the feasibility gate's GO/NO-GO verdict through quality-constraint derivation, task cutting to the twin goals of parallelism and minimal context, the Dispatch Map, the seven-item self-review ending in the plan gate, and the handoff to execution.
+accDescr: Playbook-internal flowchart of the planning stage, from the feasibility gate's GO/NO-GO verdict through quality-constraint derivation, task cutting to the three considerations of parallelism, minimal context and few waves, the Dispatch Map, the seven-item self-review ending in the plan gate, and the handoff to execution.
 ---
 flowchart TD
     FEAS{"Feasibility gate — GO or NO-GO?"}:::stage
     FEAS -->|"NO-GO — blocking unknown"| REPORT("Report the blocker for a user decision; no detailed plan written"):::stage
     FEAS -->|GO| QC("Derive Quality Constraints from the criteria catalog, filtered to scope"):::stage
-    QC --> CUT("Cut tasks to twin goals: maximize parallelism, minimize each brief's context"):::stage
+    QC --> CUT("Cut tasks to three considerations: maximize parallelism, minimize each brief's context, keep waves few"):::stage
     CUT --> TASK("Each task gets Files · Interfaces · Dependencies · Evidence class · Quality constraints · Lessons"):::stage
     TASK --> MAP[("Dispatch Map — tasks grouped into file-disjoint waves")]:::structural
     MAP --> SELFREVIEW("Self-review items 1–6, fixed inline as it goes"):::stage
-    SELFREVIEW --> GATE{"Item 7, last — plan-check.mjs clean (ten legs)?"}:::stage
+    SELFREVIEW --> GATE{"Item 7, last — plan-check.mjs clean (eleven legs)?"}:::stage
     GATE -->|"no — fix the plan or record an override"| SELFREVIEW
     GATE -->|yes| HANDOFF("Handoff — state.md set to stage: execution, plan path recorded"):::stage
 

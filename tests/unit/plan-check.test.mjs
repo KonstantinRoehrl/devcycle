@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, symlink
 import { join } from "node:path";
 import { spawnSync } from "node:child_process";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
-import { makeRepo, writeInto } from "./helpers.mjs";
+import { commitAll, makeRepo, writeInto } from "./helpers.mjs";
 import { repoSlug, gitToplevel } from "../../scripts/run-record.mjs";
 import { planDigest } from "../../scripts/plan-check.mjs";
 import { fileURLToPath } from "node:url";
@@ -32,10 +32,10 @@ function run(planText, { repo = realpathSync(makeTempDir("plan-check-repo")), ar
     env: { ...process.env, DEVCYCLE_RUNS_DIR: makeTempDir("plan-check-runs"), ...env } });
 }
 
-test("a clean plan prints one ok line naming all ten legs", () => {
+test("a clean plan prints one ok line naming all eleven legs", () => {
   const r = run(plan(task(1, ["src/a.txt"]) + task(2, ["src/b.txt"])));
   assert.equal(r.status, 0, r.stderr);
-  assert.equal(r.stdout.trim(), "plan-check: ok — 10 leg(s): codeBlocks, briefCompleteness, blastRadius, contentCoupling, gateRules, waveDisjointness, authoredClaims, briefFacts, proportion, crossTask");
+  assert.equal(r.stdout.trim(), "plan-check: ok — 11 leg(s): codeBlocks, briefCompleteness, blastRadius, contentCoupling, gateRules, waveDisjointness, authoredClaims, briefFacts, proportion, crossTask, gateResolve");
 });
 
 test("the same surface edit passes the gateRules leg in a repo with no rules file, with a note", () => {
@@ -103,6 +103,9 @@ test("with a run in .devcycle/state.md, each run appends one gate-ran event with
 // The gate-ran rows one plan-check run appended for a repo whose state file names a run.
 function gateRan(planText, prepare = () => {}) {
   const repo = makeRepo();
+  // The fixture plans' gate is npm test, which the gateResolve leg resolves through package.json at HEAD.
+  writeInto(repo, "package.json", JSON.stringify({ scripts: { test: "node --version" } }));
+  commitAll(repo, "package.json");
   prepare(repo);
   writeInto(repo, ".devcycle/state.md", "# devcycle state\n- stage: planning\n- run: 00000000000000d4\n");
   const runsDir = makeTempDir("plan-check-runs");
@@ -151,7 +154,7 @@ test("a passing run summarizes each leg's notes as one count line", () => {
   assert.equal(r.status, 0, r.stderr);
   assert.match(r.stderr, COUNT_LINE);
   assert.doesNotMatch(r.stderr, /override --/);
-  assert.match(r.stdout, /^plan-check: ok — 10 leg\(s\)/);
+  assert.match(r.stdout, /^plan-check: ok — 11 leg\(s\)/);
 });
 
 test("--verbose lists every note on a passing run", () => {
@@ -184,11 +187,11 @@ test("an empty --only is a usage error, not a run of every leg", () => {
   assert.equal(r.stdout, "");
 });
 
-// The leg names on every "plan-check: <leg>: …" line a failing run printed, bar two standing notes a
-// fixture repo always earns: the proportion leg's that no spec was given and the gateRules leg's that
-// the repo has no rules file.
+// The leg names on every "plan-check: <leg>: …" line a failing run printed, bar three standing notes a
+// fixture repo always earns: the proportion leg's that no spec was given, the gateRules leg's that
+// the repo has no rules file and the gateResolve leg's that the repo has no commit to build from.
 const reportingLegs = (stderr) =>
-  new Set([...stderr.matchAll(/^plan-check: (\w+): (?!no spec — proportion not measured|no tests\/fixtures\/gate-rules\.json in this repo)/gm)].map((m) => m[1]));
+  new Set([...stderr.matchAll(/^plan-check: (\w+): (?!no spec — proportion not measured|no tests\/fixtures\/gate-rules\.json in this repo|gates not pre-flighted)/gm)].map((m) => m[1]));
 
 const withProse = (n, files, prose) => task(n, files).replace("- [ ] step", `- [ ] ${prose}`);
 
@@ -208,6 +211,8 @@ const TRIPS = {
     return run(plan(task(1, ["src/a.txt"]) + task(2, ["src/b.txt"])), { repo, args: ["--spec", join(repo, "spec.md")] });
   },
   crossTask: () => run(plan(task(1, ["src/a.txt"]) + withProse(2, ["src/b.txt"], "handle edge cases"))),
+  // The fixture plan's gate is `npm test`, which a repo at HEAD with no package.json cannot run.
+  gateResolve: () => run(plan(task(1, ["src/a.txt"]) + task(2, ["src/b.txt"])), { repo: realpathSync(makeRepo()) }),
 };
 
 for (const [leg, trip] of Object.entries(TRIPS)) {
@@ -305,10 +310,10 @@ test("--help prints every leg's check in LEGS order and the five override forms,
   const lines = r.stdout.split("\n");
   assert.match(lines[0], /^usage: plan-check\.mjs .*\[--help\]$/);
   assert.equal(lines[1], "");
-  assert.deepEqual(lines.slice(2, 12).map((l) => l.split(":")[0]), Object.keys(planCheck.LEGS));
+  assert.deepEqual(lines.slice(2, 13).map((l) => l.split(":")[0]), Object.keys(planCheck.LEGS));
   assert.match(r.stdout, /^gateRules: .*tests\/fixtures\/gate-rules\.json/m);
-  assert.equal(lines[12], "--draft: the path is one drafted task file; runs codeBlocks, briefCompleteness, gateRules, authoredClaims, briefFacts and records nothing.");
-  assert.deepEqual(lines.slice(13, 20), ["", "Overrides (each needs a reason):",
+  assert.equal(lines[13], "--draft: the path is one drafted task file; runs codeBlocks, briefCompleteness, gateRules, authoredClaims, briefFacts and records nothing.");
+  assert.deepEqual(lines.slice(14, 21), ["", "Overrides (each needs a reason):",
     "- Blast-radius override: <changed-file> [→ <referencer>[, <referencer>…]] — <reason>",
     "- Content-coupling override: Task B → <file> (Task A) — <reason>",
     "- Gate-rule override: <trigger-file | required-file | rule-id> — <reason>",

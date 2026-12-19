@@ -22,7 +22,7 @@ const jsonl = (rows) => rows.map((r) => JSON.stringify(r)).join("\n") + "\n";
 function replay(passDir, name, { outcome = "planned", planning = true, knobs, estUsd } = {}) {
   const dir = join(passDir, name);
   const [id, arm] = name.split("--");
-  if (knobs !== null) writeInto(dir, "state.md", `# devcycle state\n- stage: execution\n- knobs: ${knobs ?? `profile=standard planningStrategy=${arm} subagentBudget=warn`}\n`);
+  if (knobs !== null) writeInto(dir, "state.md", `# devcycle state\n- stage: execution\n- knobs: ${knobs ?? `profile=standard planningStrategy=${arm}`}\n`);
   writeInto(dir, "outcome.json", JSON.stringify({ id, size: "small", arm, outcome, usd: 1.5,
     legs: [{ phase: "plan", sessionId: SESSION, costUsd: 1, denials: 1, verdict: "question" }, { phase: "plan", sessionId: SESSION, costUsd: 0.5, denials: 0, verdict: "done" }],
     question: null, sessions: 1 }));

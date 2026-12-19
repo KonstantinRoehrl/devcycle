@@ -64,12 +64,14 @@ template has no Commit step.
 1. **Concurrency as a first-class goal.** Task boundaries are drawn so parallel tracks are
    file-disjoint and interface-decoupled. Upstream sizes tasks for review granularity; it
    never optimizes for parallel dispatch.
-2. **Minimal implementer context, as the twin goal.** Every task must be implementable from
+2. **Minimal implementer context.** Every task must be implementable from
    its own brief alone; exact signatures, names, and values are pinned in `**Interfaces:**`
    so concurrent implementers never need each other's context, the planning conversation,
-   or the spec's history. A task whose brief cannot be made self-contained is drawn wrong.
-   Where the two goals pull apart, the smaller context wins — a longer wave sequence beats
-   an overstuffed brief.
+   or the spec's history. A task whose brief cannot be made self-contained is drawn wrong,
+   and when a brief cannot be made self-contained the smaller context wins — a longer wave
+   sequence beats an overstuffed brief. Against that, fewer, larger waves: every wave boundary
+   is a session restart under unattended drive, so two waves merge when only ordering inside
+   one package separates them, and each wave after the first says why it waits.
 3. **Dependencies derived, not decreed.** A task depends on exactly the tasks whose produced
    interfaces or files it consumes, plus any real ordering constraint that consumption does
    not capture (a migration before schema users, a destructive step last), declared with its

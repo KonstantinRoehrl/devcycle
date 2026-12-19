@@ -22,8 +22,8 @@ import { now } from "./stamp.mjs";
 import { commitArgs, taskCommit } from "./task-commit.mjs";
 import { readDispatchRecord } from "./task-dispatch.mjs";
 import {
-  MISSING_FINDINGS, RESET_CAP, RESET_OUTCOME, UsageError, appendLedgerLine, appendRunRecordOnce, checkIds, countFlag, distinctRejections, isNoVerdict,
-  latestKeyed, ledgerKey, nextRetry, parseLedgerLine, rejectedBlocking, rejectedOutcome, resetCount, resetOutcome, retryCount,
+  MISSING_FINDINGS, UsageError, appendLedgerLine, appendRunRecordOnce, checkIds, countFlag, distinctRejections, isNoVerdict,
+  latestKeyed, ledgerKey, nextRetry, parseLedgerLine, rejectedBlocking, rejectedOutcome, retryCount,
   runTaskScript, taskFlags, unparseableFindings, workTreeRoot,
 } from "./task-ledger.mjs";
 
@@ -37,11 +37,10 @@ const COMMIT_FLAGS = ["--plan", "--test-cmd", "--subject", "--trailers", "--culp
 const COMMIT_REQUIRED = ["--plan", "--test-cmd", "--subject"];
 const EVIDENCE_CLASSES = new Set(["red-green", "green-green", "convention"]);
 const RETRY_CAP = 2;
-// The verdict outcomes this script writes, beside its no-verdict (isNoVerdict) and reset ones;
+// The verdict outcomes this script writes, beside its no-verdict (isNoVerdict) one;
 // task-commit.mjs's green-gate lines share the event. A bare `rejected` predates the blocking count.
 const isOwnRejection = (outcome) => outcome === "rejected" || rejectedBlocking(outcome) !== null;
 const isOwnVerdict = (outcome) => outcome === "accepted" || isOwnRejection(outcome);
-const isReset = (outcome) => outcome.startsWith(RESET_OUTCOME);
 // Blocking-ness is derived from severity (references/findings.md § Severity): critical and high block.
 const BLOCKING_RE = /^\s*\d+\.\s*\[(critical|high)\]/i;
 
@@ -75,7 +74,7 @@ function unwrapWholeFence(text) {
   return whole ? inner.join("\n") : text;
 }
 
-const VERDICT_WORD = "accept|accepted|approve|approved|needs-changes|reset";
+const VERDICT_WORD = "accept|accepted|approve|approved|needs-changes";
 const VERDICT_RE = new RegExp(`^\\s*Verdict:\\s*(${VERDICT_WORD})\\s*$`, "i");
 const VERDICT_HEADING_RE = /^\s*#{1,6}\s+Verdict:?\s*$/i;
 const WORD_RE = new RegExp(`^\\s*(${VERDICT_WORD})\\s*$`, "i");
@@ -96,13 +95,11 @@ function parseVerdict(text) {
   const verdicts = new Set(plain.flatMap((line, i) => {
     const word = unmarked(line).match(VERDICT_RE)?.[1] ?? (VERDICT_HEADING_RE.test(line) ? plain[i + 1]?.match(WORD_RE)?.[1] : undefined);
     const lower = word?.toLowerCase();
-    return word ? [lower === "needs-changes" || lower === "reset" ? lower : "accept"] : [];
+    return word ? [lower === "needs-changes" ? lower : "accept"] : [];
   }));
   if (!verdicts.size) return { reason: "no verdict line" };
   if (verdicts.size > 1) return { reason: "conflicting verdicts" };
   const [verdict] = verdicts;
-  // An unfinished review's findings so far neither block nor need a culprit.
-  if (verdict === "reset") return { verdict, culprit: null, blocking: null };
   const blocking = lines.filter((line) => BLOCKING_RE.test(line)).length;
   if (verdict === "accept") return blocking ? { reason: "accept lists a blocking finding" } : { verdict, culprit: null, blocking };
   const culprit = plain.map((line) => unmarked(line).match(CULPRIT_RE)?.[1]).find(Boolean);
@@ -214,10 +211,10 @@ export function verdict(argv, cwd = process.cwd()) {
   // A dispatch that ended without its output is no action on the round's verdict: its redispatch
   // reviews the same round. Nor is a user's answer given before the verdict is recorded — to a stop
   // for a green gate that could not run, say — since there was no verdict yet to decide on.
-  const recordedAt = later.findIndex((e) => e.event === "review-verdict" && !isNoVerdict(e.outcome) && !isReset(e.outcome));
+  const recordedAt = later.findIndex((e) => e.event === "review-verdict" && !isNoVerdict(e.outcome));
   const closing = later.find((e, i) => e.event !== DISPATCH_ENDED
     && !(e.event === "user-decision" && (recordedAt < 0 || i < recordedAt))
-    && !(e.event === "review-verdict" && (isOwnVerdict(e.outcome) || isNoVerdict(e.outcome) || isReset(e.outcome))));
+    && !(e.event === "review-verdict" && (isOwnVerdict(e.outcome) || isNoVerdict(e.outcome))));
   // A commit call re-run once the round's accept committed: the accept stands as the ledger holds it,
   // and task-commit.mjs's own re-run adds only what the commit still lacks.
   const accept = commit && closing?.event === "committed" && later.findLast((e) => e.event === "review-verdict" && e.outcome === "accepted");
@@ -230,8 +227,7 @@ export function verdict(argv, cwd = process.cwd()) {
   const findingsAbs = join(root, findingsRel);
   const parsed = readVerdict(findingsAbs);
   const accepted = parsed.verdict === "accept";
-  const resets = parsed.verdict === "reset" ? resetCount(ledger, task, round) + 1 : null;
-  const outcome = resets ? resetOutcome(resets) : verdictOutcome(parsed);
+  const outcome = verdictOutcome(parsed);
   const retry = verdictRetry(ledger, task, later, outcome);
 
   const appended = [];
@@ -254,16 +250,6 @@ export function verdict(argv, cwd = process.cwd()) {
     ledgerLine();
     dispatchRow("rejected");
     return noVerdictResult(ledger, task, base, parsed, appended);
-  }
-
-  // A reset is no verdict: the round stays open and its reviewer is re-attempted with the findings
-  // file as its continuation.
-  if (resets) {
-    ledgerLine();
-    const result = { ...base, verdict: "reset", culprit: null, blocking: null, continuationPath: findingsRel, appended };
-    return resets > RESET_CAP
-      ? { ...result, action: "needs-user", reason: `reset cap: ${resets} resets in round ${round}` }
-      : { ...result, action: "reattempt-reset" };
   }
 
   // The status goes first, so a rejected round 3 never stands in the ledger without it — a line that

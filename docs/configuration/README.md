@@ -70,7 +70,7 @@ configuration step (`/devcycle:continue` only once its ownership check and `resu
 passed) and prints one `knobs:` line; each stage reads its values from that line. Inside a
 cycle the state file keeps a `- knobs:` copy, and `/devcycle:continue` asks before applying a
 value you changed mid-cycle; a "keep" holds until you change the value again. The exceptions are
-`subagentBudget`, whose global value the hooks module reads; `executionMode`, whose fresh value
+`executionMode`, whose fresh value
 `/devcycle:continue` reads at execution start and whenever it decides whether a start is confirmed; and `driveWatch`
 and `drivePlugins`, whose fresh values it reads each time it starts an unattended run: it asks
 about none of them, and a "keep" cannot hold them. Values are
@@ -102,7 +102,6 @@ and silently runs every knob at its fallback. [`docs/platform-notes.md`](../plat
 | `learnStalenessSessions` | Unmined sessions since the last `/devcycle:learn` before the finish stage nudges you to run it again | integer `0` or more (`0` nudges every cycle) | `5` |
 | `learnStalenessDays` | Days since the last `/devcycle:learn` before the finish stage nudges you to run it again | integer `0` or more (`0` nudges every cycle) | `14` |
 | `learnSessionCap` | How many sessions one `/devcycle:learn` run may mine | integer `1` or more (`0` is refused, not a no-op run) | `100` |
-| `subagentBudget` | What devcycle's hooks module does with a subagent past its context budget | `off` / `warn` / `enforce` | `warn` (a reset note on its next tool result and every fifth after, once carrying its context costs more than a fresh agent or it reaches 35% of its window; unpriced, a budget note from 15%; `enforce` also refuses reads at 35%, or 20% on the fallback) |
 | `handoffNotification` | Whether devcycle notifies you when a handoff is safe to clear and when an unattended run stops for you | `off` / `terminal` / `push` / `both` | `off` (`terminal` goes through Claude Code's own notification channel and, like `both`'s terminal half, does nothing on a Claude Code build without `$.ui.notify`; `push` sends a push notification where the session can) |
 | `executionMode` | How `/devcycle:continue` runs the waves at execution start; once the cycle records its choice, the live value still decides whether a start is confirmed | `ask` / `manual` / `unattended` | `ask` (asks Start unattended or Walk the waves manually; `manual` walks them in the session; `unattended` starts the driver with no question and resumes it without a confirm; a run that stopped for you still asks) |
 | `driveWatch` | How much of an unattended run the session that started it relays to you; each relayed line costs a model turn | `end` / `wave` / `all` | `end` (only the run's end, while the band above the prompt shows progress; `wave` adds session starts, finished waves, waits and stops; `all` adds every task outcome) |
@@ -110,7 +109,7 @@ and silently runs every knob at its fallback. [`docs/platform-notes.md`](../plat
 
 ## Other options
 
-The remaining eighteen knobs above are secondary to `profile` — most runs never touch them.
+The remaining seventeen knobs above are secondary to `profile` — most runs never touch them.
 
 **`gitPolicy`** is the pipeline's blast radius: `local-commits-only` means it only ever
 commits on a local branch and hands it to you (never pushes); `push-allowed` lets it push
@@ -139,7 +138,7 @@ ran that the knob did not allow. [`playbooks/reviewing-code.md`](../../playbooks
 § 3 owns the rule, and the review report's `Depth:` line says which engine was picked and why.
 `single` gives each of the review's two to five criteria lenses its own fresh read-only
 reviewer, then one more reader re-verifies every finding against the code: one reviewer per lens
-plus one, and a complete review in its own right, not a degraded panel. No review is planned around
+plus one, and a complete review in its own right, not a degraded panel. For a small one-package diff with no risk signal, `single` runs one combined-lens reviewer instead, and the refutation reader only when it found something. No review is planned around
 Claude Code's built-in `code-review` skill (entry A-8 of the
 [assumption register](../platform-assumptions/README.md) says why); if you have run it on the branch yourself, its findings are folded in and the engine line says `single + user-run
 code-review`. `panel` runs `review-panel.js` instead: two to five read-only reviewers,

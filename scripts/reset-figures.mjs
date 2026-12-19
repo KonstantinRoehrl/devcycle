@@ -1,11 +1,10 @@
 // Turns this repository's run records into the reset figures scripts/reset-rule.mjs prices with,
 // falling back to that module's labelled figures below MIN_ROWS.
-import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { gitToplevel } from "./git-identity.mjs";
-import { FIGURES_FILE, MIN_ROWS, fallbackFigures, scaleResetCost } from "./reset-rule.mjs";
+import { MIN_ROWS, fallbackFigures, scaleResetCost } from "./reset-rule.mjs";
 import { runsDirForRepo } from "./run-record.mjs";
-import { now } from "./stamp.mjs";
 
 const toStderr = (message) => process.stderr.write(`${message}\n`);
 
@@ -74,21 +73,4 @@ export function sessionFigures(rows, { stage, model }) {
     resetCostSource: "measured",
     restartDepth: median(startUps.map((p) => p.row.restartDepth)),
   };
-}
-
-export function subagentFigures(rows, { model }) {
-  const traces = rows.filter((r) => r?.kind === "agent-trace" && r.agentType === "devcycle:implementer");
-  const costs = priced(traces, "costBeforeFirstEdit", "resolvedModel", model);
-  if (costs.length < MIN_ROWS) {
-    const { restartDepth, ...figures } = fallbackFigures({ role: "subagent", model });
-    return figures;
-  }
-  return { resetCost: median(costs.map((p) => p.usd)), resetCostSource: "measured" };
-}
-
-export function writeResetFigures(root, { model }) {
-  const path = join(root, FIGURES_FILE);
-  const figures = { implementer: { ...subagentFigures(readRepoRows(root), { model }), model }, writtenAt: now() };
-  writeFileSync(path, `${JSON.stringify(figures, null, 2)}\n`);
-  return path;
 }

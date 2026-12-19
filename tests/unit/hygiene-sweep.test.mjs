@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
@@ -55,6 +55,24 @@ test("selectTools runs static modes, and an executing mode only on consent", () 
   assert.equal(consented.knip, "run/executing");
   assert.equal(consented.eslint, "run/executing");
   assert.equal(pick({ executing: false }, ["package.json"]).tsc, "not-applicable/null", "tsc needs tsconfig.json");
+});
+
+test("resolveCommand's PATH lookup skips a file that is not executable", { skip: process.platform === "win32" }, () => {
+  const reg = registry();
+  const bare = repoWith({ "a.txt": "x\n" });
+  const bin = makeTempDir("hyg-bin-");
+  const file = join(bin, "vulture");
+  writeFileSync(file, "#!/bin/sh\n");
+  chmodSync(file, 0o644);
+  const saved = process.env.PATH;
+  process.env.PATH = bin;
+  try {
+    assert.equal(resolveCommand(tool(reg, "vulture"), { repoRoot: bare }), null);
+    chmodSync(file, 0o755);
+    assert.deepEqual(resolveCommand(tool(reg, "vulture"), { repoRoot: bare }), { argv: ["vulture"], downloaded: false });
+  } finally {
+    process.env.PATH = saved;
+  }
 });
 
 test("resolveCommand prefers the repo's local binary, then PATH, then the pinned fetch", () => {

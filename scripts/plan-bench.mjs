@@ -137,7 +137,7 @@ export function benchKnobs(arm, { implementerModel }) {
   return {
     profile: "standard", gitPolicy: "local-commits-only", docTrackingPolicy: "all-local", reviewDepth: "single",
     onDeviceGate: "auto-ok", implementerModel, handoffNotification: "off",
-    executionMode: "manual", subagentBudget: "warn", planningStrategy: arm,
+    executionMode: "manual", planningStrategy: arm,
   };
 }
 

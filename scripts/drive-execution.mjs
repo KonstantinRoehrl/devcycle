@@ -429,7 +429,7 @@ export function childEnv(ctx, pluginVersion = DRIVER_PLUGIN_VERSION) {
   const env = { ...process.env, DEVCYCLE_DRIVE_TOKEN: ctx.token, DEVCYCLE_DRIVER_PLUGIN_VERSION: pluginVersion || UNREADABLE_PLUGIN_VERSION };
   // agent-cli's claudeStructured sets DEVCYCLE_NESTED_RUN for its own children, and a driver
   // started from one of them inherits it; a driven session that kept it would run with the hooks
-  // module inert — no agent tracing, no subagent budget governor. CLAUDECODE is there because
+  // module inert — no agent tracing. CLAUDECODE is there because
   // /devcycle:continue starts the driver from inside its own session.
   delete env.DEVCYCLE_NESTED_RUN;
   delete env.CLAUDECODE;

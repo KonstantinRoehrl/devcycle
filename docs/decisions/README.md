@@ -5,6 +5,184 @@ reversal have somewhere to point. Newest first. Each entry: the decision, why, a
 supersedes. Historical documents (the dry-run report, platform notes, the founding spec)
 are evidence of their moment — they get a forward pointer here, never a rewrite.
 
+## 2026-12-19 — Merging dev's one-Bash notice into the routine-path branch (#625, #620)
+
+**Decision:** the merge of `dev` into `fix/routine-path-625` keeps both sides' wording in `references/delegation.md` and the reviewer agents, so each closure that loads `references/delegation.md` is a few bytes above this branch's figure before the merge.
+
+**Why:** the two changes edit different sentences of the same files; neither supersedes the other. The growth is the sum of the two, deliberate and recorded here rather than trimmed.
+
+**Supersedes:** nothing reversed; the figures below replace the ones the 2026-12-19 entry names for the same files.
+
+**Budgets:** the figures are what `node scripts/validate.mjs` reports at this entry's commit.
+
+```text
+budget: context-budget.json playbooks/maintaining-the-repo.md 100757
+budget: context-budget.json playbooks/reviewing-code.md 107538
+budget: context-budget.json playbooks/scoping-the-request.md 39450
+budget: context-budget.json playbooks/sweeping-mechanical-changes.md 92087
+budget: context-budget.json playbooks/triaging-issues.md 26763
+budget: context-budget.json references/delegation.md 13456
+```
+
+## 2026-12-19 — The branch review's fix passes grow the stage-counter owner by one pointer (#625)
+
+**Decision:** `references/delegation.md` § The short paths says the escalate-on-counters rule covers the trivial tier and points the routine tier at its own triggers in `playbooks/taking-the-fast-path.md`; the fast-path playbook's escalation step also rewrites the state file's `size:` row to `none`; `commands/cycle.md`'s confirmation paragraph says a ready ticket will be the spec.
+
+**Why:** the whole-branch review found the stage-budget owner contradicting the routine tier, an escalated routine ticket stranded on `size: routine`, and a ticket-as-spec choice the user was never told about. Each fix is a pointer or one sentence, and the rule stays in one file.
+
+**Supersedes:** nothing reversed; the figures below replace the ones the earlier #625 entries name for the same files.
+
+**Budgets:** the pointer in `references/delegation.md` grows every closure that loads it. The figures are what `node scripts/validate.mjs` reports at this entry's commit.
+
+```text
+budget: context-budget.json playbooks/maintaining-the-repo.md 100743
+budget: context-budget.json playbooks/reviewing-code.md 107524
+budget: context-budget.json playbooks/scoping-the-request.md 39436
+budget: context-budget.json playbooks/sweeping-mechanical-changes.md 92073
+budget: context-budget.json playbooks/taking-the-fast-path.md 58155
+budget: context-budget.json playbooks/triaging-issues.md 26749
+budget: context-budget.json references/delegation.md 13442
+```
+
+## 2026-12-18 — The subagentBudget knob is retired (#609)
+
+**Decision:** the `subagentBudget` knob leaves `userConfig`, `ROSTER`, `references/config.md`'s roster, the option table and the design spec's § 7, and no command passes it to the resolver or mints it into a run record. The contract keeps it under `retiredKnobs` and `knobs`, `docs/configuration/config-changelog.md` carries its `change: removed` entry, the resolver ignores it in an old `knobs:` line, and `run-record` still accepts it in an old `knob` map.
+
+**Why:** the limiter it set is gone, so the knob configures nothing. For the reason the limiter went, see `## 2026-12-18 — The subagent budget is removed: it failed its pre-registered keep rule (#609, #625)`.
+
+**Supersedes:** the `subagentBudget` row of the knob roster and its `live` exception in `references/config.md`.
+
+**Budgets:** every cut below is a ratchet figure `node scripts/validate.mjs` reports after this change.
+
+```text
+budget: context-budget.json commands/learn.md 17255
+budget: context-budget.json commands/maintain.md 18492
+budget: context-budget.json commands/onboard.md 17543
+budget: context-budget.json commands/reconcile.md 24980
+budget: context-budget.json commands/review.md 38353
+budget: context-budget.json commands/verify.md 24708
+budget: context-budget.json playbooks/maintaining-the-repo.md 100607
+budget: context-budget.json playbooks/onboarding-a-repo.md 31702
+budget: context-budget.json playbooks/reviewing-code.md 107388
+budget: context-budget.json references/config.md 14723
+```
+
+## 2026-12-18 — The subagent budget is removed: it failed its pre-registered keep rule (#609, #625)
+
+**Decision:** remove the limiter, its budget notes and denies, the hand-over protocol (`status: reset`, `Verdict: reset`, the continuation file and the reset cap) and the `subagentBudget` knob (retired in the entry above). Doctor's `### Task-review rejects by implementer depth band (observed)` section goes with them; its session-end table stays, and doctor keeps parsing the old `agent-trace` rows and `reset k of n` ledger lines. The session-side reset rule, `scripts/reset-rule.mjs` and the depth probe are untouched, and so is the coordinator's stage budget.
+
+**Why:** the rule was frozen before measuring: keep the budget only if its net saving is at least 20% of the predecessors' cost and its damage at most 5% of hand-overs. Over every run record and subagent transcript on disk: 86 cost-rule agents, 55 of 61 implementers handed over, 36 successors matched, net saving 23.1% (12.3% when the restart is priced as the successor's cost before its first edit), damage 6 of 66 hand-overs = 9.1%, four of them the Workflow losses #609 documents. Damage is over the bar, so discard. (assumption) for any reader without that local corpus, which is not in the repository. #540, if pursued, designs its own checkpoint for a dispatch that dies.
+
+**Supersedes:** the subagent parts of `## 2026-10-07 — Fifth hook-like component: the function-hook module` (the `subagentBudget` tiers and the budget notes) and of `## 2026-12-03 — cost-based reset replaces the fixed 15/20 bands where cost is known (#531, #487)` (the subagent reset, its continuation file, the reset cap and the `Verdict: reset` form).
+
+**Budgets:** every cut below is a ratchet figure `node scripts/validate.mjs` reports after this change.
+
+```text
+budget: context-budget.json commands/continue.md 92998
+budget: context-budget.json commands/cycle.md 116434
+budget: context-budget.json playbooks/executing-waves.md 133832
+budget: context-budget.json playbooks/learning-from-sessions.md 67339
+budget: context-budget.json playbooks/profiling-sessions.md 44571
+budget: context-budget.json playbooks/receiving-review.md 131808
+budget: context-budget.json playbooks/scoping-the-request.md 39313
+budget: context-budget.json playbooks/sweeping-mechanical-changes.md 91950
+budget: context-budget.json playbooks/taking-the-fast-path.md 57835
+budget: context-budget.json playbooks/triaging-issues.md 26613
+budget: context-budget.json playbooks/writing-the-findings-document.md 69954
+budget: context-budget.json references/delegation.md 13306
+budget: context-budget.json references/evidence.md 14671
+```
+
+## 2026-12-18 — The reset rule decides execution → branch-review; resumes name their stage (#625)
+
+**Decision:** the `execution → branch-review` row of `references/handoff.md` is a `Reset rule` row, no longer a fixed `Clear + /devcycle:continue`. `commands/continue.md` appends its session row with `--stage <the state file's stage:>` (`--stage execution` in § Execution resume) so a resumed session's cost is charged to the stage it resumed. `playbooks/planning-waves.md` § Execution strategy gains a third consideration, fewer and larger waves, and `scripts/brief-completeness-check.mjs` notes each `## Dispatch Map` wave line after the first that carries no parenthesised reason.
+
+**Why:** bias control at branch review lives in the fresh-context reviewers (`playbooks/reviewing-code.md` § 4: every lens reviewer and the refutation reader is a fresh-context subagent), so the session that ran execution only orchestrates and a forced clear buys no independence; the reset rule prices it like any other boundary. A wave boundary is a session restart under unattended drive, so a plan asks for fewer, larger waves and says why each later wave waits. The handoff paragraph, the third consideration and the `--stage` clauses grew the closures that load them, deliberate rises recorded here rather than trimmed.
+
+**Supersedes:** the `execution → branch-review` row's fixed clear and the sentence calling that clear bias control. A plan whose waves carry no reason is noted, never failed.
+
+**Budgets:** `commands/continue.md` stays 186 lines inside `commandMax`; the byte figures below are what `node scripts/validate.mjs` measures, and the two all-hops closures `tests/unit/review-assessment.test.mjs` gates, after this change.
+
+```text
+budget: context-budget.json commands/continue.md 94163
+budget: context-budget.json commands/cycle.md 118828
+budget: context-budget.json playbooks/executing-waves.md 136743
+budget: context-budget.json playbooks/planning-waves.md 77343
+budget: context-budget.json playbooks/receiving-review.md 133463
+budget: context-budget.json playbooks/scoping-the-request.md 39916
+budget: context-budget.json playbooks/sweeping-mechanical-changes.md 93605
+budget: context-budget.json playbooks/taking-the-fast-path.md 58717
+budget: context-budget.json playbooks/writing-the-findings-document.md 70836
+budget: context-budget.json references/handoff.md 12796
+budget: surface-budget.json allHopsBytes:playbooks/reviewing-the-branch.md 165018
+budget: surface-budget.json allHopsBytes:playbooks/planning-waves.md 152525
+```
+
+## 2026-12-18 — single review scales its lenses to the diff (#625)
+
+**Decision:** `scripts/review-depth.mjs` owns a lens-plan rule: `select` returns `lensPlan: combined` when the verdict is `single`, the risk scan ran and matched nothing (a quieted signal does not count), and the diff is one package within `SMALL_DIFF_LINES` added and removed lines; every other case, and `--lensPlan full`, returns `full`. Under `combined` the `single` engine dispatches one reviewer carrying every lens's charter, and the refutation reader only when it returned findings. `SMALL_DIFF_LINES` is 400, a design value to tune against recorded single-review costs, not a measured one. The `review-depth` event row gains the optional `lensPlan` property.
+
+**Why:** a small, one-package change with no risk signal does not need one reviewer per lens; the full review stays one flag away and is the answer wherever the scan or the size says the change is not small. The combined-lens paragraph grew the branch-review all-hops closure by 329 bytes, and the `lensPlan` property named in the ledger's event row grew the planning closure by 66, deliberate rises recorded here rather than trimmed.
+
+**Supersedes:** nothing reversed. A diff past the cap, across packages or with a signal keeps one reviewer per lens plus the refutation reader.
+
+**Budgets:** the lens-plan paragraph grows `playbooks/reviewing-code.md` and every closure that loads it; the sentence `references/config.md` no longer restates shrinks the closures that load it. The figures below are the closure sizes at this entry's commit.
+
+```text
+budget: context-budget.json commands/continue.md 93945
+budget: context-budget.json commands/learn.md 17571
+budget: context-budget.json commands/maintain.md 18808
+budget: context-budget.json commands/onboard.md 17859
+budget: context-budget.json commands/reconcile.md 25296
+budget: context-budget.json commands/verify.md 25024
+budget: context-budget.json playbooks/reviewing-code.md 108533
+budget: context-budget.json playbooks/taking-the-fast-path.md 58551
+budget: surface-budget.json allHopsBytes:playbooks/reviewing-the-branch.md 164852
+budget: surface-budget.json allHopsBytes:playbooks/planning-waves.md 151965
+```
+
+## 2026-12-18 — A ready ticket is its own spec (#629)
+
+**Decision:** a ticket whose readiness check passes and whose size is not routine skips the drafted spec: brainstorm copies it verbatim as the spec under a `Spec source: ticket` first line, checks the repo paths and symbols it names, and asks only the decisions it leaves open. The pass is owned by `references/brainstorm-ticket.md`; the `spec-review` event gains an optional `specSource` and the `spec:` annotation gains `ticket`.
+
+**Why:** a ticket that already carries acceptance criteria and names the repo paths it builds on needs validating, not redrafting; the claims check keeps the one thing a verbatim copy could get wrong, a false file claim, in front of the user before planning.
+
+**Supersedes:** nothing reversed. A `<tbd>` ticket and a routine ticket take the paths they took before.
+
+**Budgets:** the new reference grows the closures that load `commands/cycle.md`; the step 4 sentence stays inside `commandMax`.
+
+```text
+budget: context-budget.json commands/continue.md 93879
+budget: context-budget.json commands/cycle.md 118684
+budget: context-budget.json playbooks/executing-waves.md 136599
+budget: context-budget.json playbooks/receiving-review.md 133385
+budget: context-budget.json playbooks/sweeping-mechanical-changes.md 93439
+budget: surface-budget.json surfaceTotal 8514
+budget: surface-budget.json allHopsBytes:playbooks/planning-waves.md 151899
+```
+
+## 2026-12-18 — Triage gains a routine size verdict (#625)
+
+**Decision:** triage's size axis gains a **routine** verdict beside trivial and bulk-mechanical: a ticket whose readiness check passes, inside one package, with no open design decision and no risk area, takes the fast path's routine tier. Triage records the confirmed short path as the state file's `- size:` row and the triage run-record row's optional `size`; the tier adds a risk scan before each commit and the review, which asks to escalate to the full cycle or stay routine with the full lens review.
+
+**Why:** the #625 benchmark ran a ticket-ready request down both paths: neither path missed an acceptance criterion, and the full cycle cost 3-4 times as much.
+
+**Supersedes:** nothing reversed. The fast path was trivial-only; the routine tier extends it and every other verdict keeps its criteria.
+
+**Budgets:** the verdict, the tier and the state row grow `commands/cycle.md` (so `commandMax` rises to its measured 192) and the closures that load it, the fast-path playbook and the resume reference.
+
+```text
+budget: context-budget.json commands/continue.md 93733
+budget: context-budget.json commands/cycle.md 115904
+budget: context-budget.json playbooks/executing-waves.md 136536
+budget: context-budget.json playbooks/onboarding-a-repo.md 32053
+budget: context-budget.json playbooks/sweeping-mechanical-changes.md 93356
+budget: context-budget.json playbooks/taking-the-fast-path.md 58535
+budget: surface-budget.json surfaceTotal 8499
+budget: surface-budget.json commandMax 192
+budget: surface-budget.json allHopsBytes:playbooks/planning-waves.md 151753
+```
+
 ## 2026-12-18 — A conditional SessionStart notice delivers the one-Bash rule (#620)
 
 **Decision:** `hooks/rewrite-hook-notice.mjs`, registered on `SessionStart`, adds `references/delegation.md` § One Bash call per response to a session's context when the user's or the project's settings register a known Bash-rewriting `PreToolUse` hook (RTK's `rtk hook claude`), and adds nothing otherwise. The reissue wording becomes "once, alone, as the refusal directs". The guard reads a read-only git inside a command substitution like any other git (#276), and `archive`, `clone` and `checkout --` stay denied.

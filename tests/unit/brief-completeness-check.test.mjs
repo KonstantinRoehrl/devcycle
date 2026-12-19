@@ -627,3 +627,15 @@ test("a # comment ending in a backslash does not swallow the next line (O3)", ()
   assert.equal(run(onlyFence("", '# run it with \\\ntest("x", () => {});')).code, 0);
   assert.equal(run(onlyFence("", "# the gate \\\nnode --test tests/unit/a.test.mjs")).code, 1);
 });
+
+test("a wave line after the first with no reason in parentheses is a note, never a failure", () => {
+  const second = COMPLETE.replace("## Dispatch Map", "### Task 2: Other\n**Files:**\n- Create: `b.mjs`\n**Interfaces:**\n- Consumes: nothing.\n" +
+    "**Dependencies:** Task 1 (consumes a.mjs)\n**Evidence:** red-green\n**Quality constraints:** none\n**Lessons:**\n" +
+    "- [ ] Write a minimal stub for `b.mjs`\n- [ ] step\n```js\ntest(\"y\", () => {});\n```\n## Dispatch Map");
+  const bare = run(second.replace("- Wave 1: Task 1 (no deps)\n", "- Wave 1: Task 1 (no deps)\n- Wave 2: Task 2\n"));
+  assert.equal(bare.code, 0, bare.out);
+  assert.match(bare.out, /note: Wave 2: no reason in parentheses — say why it waits/);
+  const reasoned = run(second.replace("- Wave 1: Task 1 (no deps)\n", "- Wave 1: Task 1 (no deps)\n- Wave 2: Task 2 (needs Task 1 committed)\n"));
+  assert.equal(reasoned.code, 0, reasoned.out);
+  assert.doesNotMatch(reasoned.out, /no reason in parentheses/);
+});

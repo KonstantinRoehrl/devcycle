@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// One plan gate: ten legs over one plan file, fail-closed on a missing Dispatch Map, one compact
+// One plan gate: eleven legs over one plan file, fail-closed on a missing Dispatch Map, one compact
 // line on success. `--draft` gates one drafted task file with the per-task legs instead. Each leg lives in (and is exported by) the script that still serves it standalone.
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync, statSync } from "node:fs";
@@ -20,6 +20,7 @@ import { authoredClaimsLeg } from "./authored-claims-check.mjs";
 import { briefFactsLeg } from "./brief-facts-check.mjs";
 import { proportionLeg } from "./proportion-check.mjs";
 import { crossTaskLeg } from "./cross-task-check.mjs";
+import { gateResolveLeg } from "./gate-resolve-check.mjs";
 
 const RUN_RECORD = fileURLToPath(new URL("./run-record.mjs", import.meta.url));
 const STAGES = new Set(["scoping", "audit", "diagnosis", "brainstorm", "planning", "execution",
@@ -37,6 +38,7 @@ export const LEGS = {
   briefFacts: briefFactsLeg,
   proportion: proportionLeg,
   crossTask: crossTaskLeg,
+  gateResolve: gateResolveLeg,
 };
 
 // The legs that read one task's own brief, the ones `--draft` runs on a task file before the plan exists.
@@ -55,6 +57,7 @@ export const LEG_HELP = Object.freeze({
   briefFacts: "every path a brief cites resolves and every cited line is within its file; under `--draft`, a path a sibling task file creates or the draft's own Consumes (Task N) line names counts as created. It also notes, never failing, a call-shaped span nothing defines.",
   proportion: "plan bytes stay within 5× the spec's and non-test code fences within 20% of the plan (a note above either; a red-green task's failing-test fences are exempt), and above 8× or 30% it fails unless a `- Proportion override: <reason>` line says why. With no spec (`--spec`, else the state file's `spec:`) it is not measured.",
   crossTask: "every code span a `- Consumes (Task N):` line pins appears in a Produces line of Task N; no task brief carries a placeholder or a \"similar to Task N\" back-reference outside a code span; a definition two tasks pin with differing text is a note.",
+  gateResolve: "resolves every pinned gate command's executables in one scratch worktree at HEAD (builtins, paths, PATH, node_modules/.bin, package.json scripts; tools a task creates count); a missing one fails, or is a note when a task edits package.json.",
 });
 
 const OVERRIDE_FORMS = [
