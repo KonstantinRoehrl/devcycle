@@ -30,6 +30,24 @@ budget: context-budget.json references/delegation.md 13484
 budget: context-budget.json references/handoff.md 11995
 ```
 
+## 2026-12-19 — Promises, compatibility rule and target structure for the overhaul (#596)
+
+**Decision:** the overhaul (#593) keeps the promises in `docs/design/README.md` § 19 and the compatibility rule in § 20. It aims at this target structure:
+
+- `src/<domain>/` holds a domain's entry scripts (the ones commands, playbooks and agents call) beside its modules; domains `core`, `cycle`, `config`, `plan`, `execute`, `measure`, `learn`, `review`, `hygiene`. An entry script only reads flags, calls its domain's library and prints. A moved script leaves a stub at its old `scripts/` path (§ 20 rule 3).
+- Dependencies point towards `core`: a domain imports only `core`, `cycle` and `config`.
+- `src/core/pure/` holds the Node-free modules the hooks module may import; `src/core/claude/` holds the Claude Code platform adapters, the transcript reader among them.
+- `tools/` holds developer-only tools (validate split one file per check, the check scripts, release and CI scripts, cost-model-fit, refresh-observed-models, risk-calibration). Installs still carry them; nothing on the runtime path cites them, and a check enforces it.
+- `data/` holds the data files now in `references/` (culprits, stages, model-policy, model-tiers, hygiene-sweeps, platform-sources); `references/` becomes prose only, and a data file the model must read as vocabulary is still cited from prose.
+- `tests/unit/` mirrors `src/` and `tools/`, and the test glob recurses.
+- A command is the resolver invocation plus a pointer to its playbook; one playbook per stage, with a devcycle-notes owner for the stages that enter superpowers skills.
+
+Two targets bind at #608, which fails if either is missed: adding a setting edits at most 4 places (owner, reader, test, changelog; 17 gate-forced places plus the reader today) and adding a stage at most 6 (about 17 today). #608 also measures and reports, without failing on them: prose hops restating a script per traced journey, whole-file reference reads naming one section, per-entry-point closures including `agents/`, the largest module's line count, runtime script lines and the always-loaded cost. Baselines and evidence: `docs/audits/2026-12-19-devcycle-assessment.md` § 3, the answer key for #597–#608.
+
+**Why:** restructuring without agreed promises, a compatibility rule and a target would move the mess around (#596). Entry scripts move too, not only libraries, because the stubs keep older plans and briefs running.
+
+**Supersedes:** the assessment's § 10 proposed cut where it differs: entry scripts no longer stay flat in `scripts/`, and the library root is `src/`, not `lib/`.
+
 ## 2026-12-19 — The risk-lens question replaces the review depth (#626)
 
 **Decision:** a matched risk signal in the branch review asks one question, whether to add lenses (**Add** or **Skip**), where it used to set a depth line; an unattended run adds them without asking. The script is `scripts/review-risk.mjs` (it was `scripts/review-depth.mjs`), the report carries a `Risk:` line in place of `Depth:`, and the run-record event keeps its name, `review-depth`, with `riskLenses` in place of `reviewDepth` and `depthKnob`.
