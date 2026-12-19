@@ -24,7 +24,13 @@ test("firstShellHazard finds a substitution outside single quotes and a redirect
 
 test("shellHazards lists every substitution and redirect with the word it runs to", () => {
   assert.deepEqual(shellHazards("npm test 2>&1 | tail > /etc/x"), [{ kind: ">", text: ">&1" }, { kind: ">", text: "> /etc/x" }]);
-  assert.deepEqual(shellHazards("a `b` \"$(c d)\" '$(e)'"), [{ kind: "`", text: "`b`" }, { kind: "$(", text: "$(c" }]);
+  assert.deepEqual(shellHazards("a `b` \"$(c d)\" '$(e)'"), [{ kind: "`", text: "`b`" }, { kind: "$(", text: "$(c d)" }]);
   assert.deepEqual(shellHazards("npm test 'a"), [], "an unterminated single quote ends the scan");
   assert.deepEqual(shellHazards("npm test"), []);
+});
+
+test("shellHazards ends a substitution at its closing bracket and a redirect before an operator glued to it", () => {
+  assert.deepEqual(shellHazards("a $(b $(c) d) e"), [{ kind: "$(", text: "$(b $(c) d)" }, { kind: "$(", text: "$(c)" }]);
+  assert.deepEqual(shellHazards("npm test 2>&1; echo"), [{ kind: ">", text: ">&1" }]);
+  assert.deepEqual(shellHazards("npm test 2>&1|tail"), [{ kind: ">", text: ">&1" }]);
 });
