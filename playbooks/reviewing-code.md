@@ -112,19 +112,18 @@ lens, and its Abstraction section applies when that criterion is confirmed.
 
 ## 3. Engine selection
 
-No knob decides the engine: every review runs `single`, and the risk scan decides whether to ask one
-question first. Every caller runs `select` once, before it, passing `--caller cycle --run <state.run>`
+Every review runs `single`; the risk scan decides whether to ask one question first. Every caller first runs `select` once, passing `--caller cycle --run <state.run>`
 when a state file's `run:` is in hand and `--caller standalone` otherwise, and `--lenses <lens count>`
-with the lens count § 2 produced:
+from § 2:
 
 ```bash
 node "${CLAUDE_PLUGIN_ROOT}/scripts/review-risk.mjs" select --scope <branch|files|repo> --caller <cycle|standalone> [--run <id>] --lenses <lens count> [--base "$base" --branch "$branch" | --paths <path>…] [--riskAnswer skipped] [--lensPlan full]
 ```
 
 It prints one JSON object and writes the decision record at its `recordPath`. It scans the changed
-paths and added lines for risk signals, never their size. The script owns the built-in list, and a repo
+paths and added lines for risk signals, never their size. The script owns the built-in list; a repo
 extends or quiets it in `.claude/devcycle-risk.json`. A non-zero exit means no question: the review runs
-§ 2's lenses, and its stderr goes in the risk line.
+§ 2's lenses, stderr in the risk line.
 
 Verdict `single` runs § 2's lenses as they are. Verdict `ask-lenses` means a risk signal matched: before
 any reviewer is dispatched, ask one AskUserQuestion that names each entry of `signals` with its `paths`,
@@ -134,20 +133,21 @@ smaller than the proposal, which existing lens each would merge into, and offers
 Record the reply:
 
 ```bash
-node "${CLAUDE_PLUGIN_ROOT}/scripts/review-risk.mjs" answer --caller <cycle|standalone> --riskLenses <added|added-driven|skipped> [--lens <key>]…
+node "${CLAUDE_PLUGIN_ROOT}/scripts/review-risk.mjs" answer --caller <cycle|standalone> --riskLenses <added|added-driven|skipped> [--lens <key>=<charter>]…
 ```
 
 An Other answer that names its own lens is `added` with that charter, anything else is `skipped`, and
 either appends `user-correction-at-gate` inside a cycle run (`references/ledger.md` owns that
 condition). Driven (unattended), the question is not asked: add the proposed lenses, record
-`added-driven` as the `--riskLenses` value, and name them in the report; there is no stop. Added lenses join the round's
-saved lens set (`lens-results.mjs save-lenses`), so a resumed round and rounds 2..N reuse them, and a
-`select` re-run for the same run returns the recorded answer. A matched signal keeps the `full` lens plan
+`added-driven` as the `--riskLenses` value, and name them in the report; there is no stop. The decision
+record keeps each added lens's key and charter (`addedLenses`), which a `select` re-run for the same run
+returns with the answer. Every round's `save-lenses` payload is § 2's lenses plus those, so a round
+that died before saving its lens set, and each later round, seed them again. A matched signal keeps the `full` plan
 whatever the answer.
 
 **`single`** dispatches one fresh-context `devcycle:red-team-reviewer` per lens, in parallel, then one
-refutation reader: one reviewer dispatch per lens plus one.
-Under `lensPlan: combined` — `select` returns it for a small one-package diff with no risk signal, a rule `scripts/review-risk.mjs` owns — the lens reviewers are one: a single reviewer whose charter is every lens's charter as one lens, keyed `combined`, and step 3's refutation reader runs only when it returned findings. Under `full`, each lens is its own reviewer.
+refutation reader.
+Under `lensPlan: combined` — `select` returns it for a small one-package diff with no risk signal, a rule `scripts/review-risk.mjs` owns — the lens reviewers are one: a single reviewer, keyed `combined`, whose charter is every lens's charter in one, and step 3's refutation reader runs only when it returned findings. Under `full`, each lens is its own reviewer.
 
 1. **Lens reviewers.** Each gets § 4's payload narrowed to its own lens charter, plus the matched
    lessons and, when the caller supplied them, § 2's orientation digest and hotspot list. The prompt

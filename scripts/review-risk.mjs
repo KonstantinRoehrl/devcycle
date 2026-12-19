@@ -305,7 +305,7 @@ function select(flags, cwd) {
   const prior = caller === "cycle" ? readRecord(cwd, caller) : null;
   const reused = prior?.run === runId && RISK_ANSWERS.includes(prior.riskLenses) ? prior : null;
   const given = reused?.riskLenses ?? riskAnswer;
-  const decision = decide({ scope, signals, scanError, answer: given, lenses: reused?.addedLenses ?? [] });
+  const decision = decide({ scope, signals, scanError, answer: given, lenses: (reused?.addedLenses ?? []).map((l) => l.key) });
   const addedLenses = reused && decision.riskLenses === given ? reused.addedLenses : [];
   writeRecord(cwd, caller, {
     version: 2, caller, run: caller === "cycle" ? runId : null, scope, verdict: decision.verdict, engine: "single",
@@ -319,18 +319,25 @@ function select(flags, cwd) {
   return { ...decision, addedLenses, lensPlan, signals: signals.matched, quieted: signals.quieted, lensRoom, recordPath: DECISION_FILES[caller] };
 }
 
+// `--lens key=charter`: the record keeps each charter so a later round or a resumed one can seed the lens again.
+function parseAddedLens(value) {
+  const at = value.indexOf("=");
+  if (at < 1 || at === value.length - 1) usage(`--lens must be <key>=<charter>, got ${JSON.stringify(value)}`);
+  return { key: value.slice(0, at), charter: value.slice(at + 1) };
+}
+
 // Records the reply to the open risk-lens question that `select` left in the decision record.
 function answer(flags, cwd) {
   const caller = oneOf(flags, "--caller", CALLERS);
   const riskLenses = oneOf(flags, "--riskLenses", RISK_ANSWERS);
-  const lenses = flags["--lens"] ?? [];
+  const lenses = (flags["--lens"] ?? []).map(parseAddedLens);
   if (riskLenses === "skipped" && lenses.length) usage("--riskLenses skipped takes no --lens");
-  if (riskLenses !== "skipped" && !lenses.length) usage(`--riskLenses ${riskLenses} needs at least one --lens <key>`);
+  if (riskLenses !== "skipped" && !lenses.length) usage(`--riskLenses ${riskLenses} needs at least one --lens <key>=<charter>`);
   const record = readRecord(cwd, caller)
     ?? usage(`no ${caller} decision record at ${DECISION_FILES[caller]} — run select first`);
   if (record.verdict !== "ask-lenses" || record.riskLenses !== null)
     usage(`the ${caller} decision record holds no open risk-lens question — run select again`);
-  const { riskLine } = decide({ scope: record.scope, signals: { matched: unquietedSignals(record.signals), quieted: [] }, answer: riskLenses, lenses });
+  const { riskLine } = decide({ scope: record.scope, signals: { matched: unquietedSignals(record.signals), quieted: [] }, answer: riskLenses, lenses: lenses.map((l) => l.key) });
   writeRecord(cwd, caller, { ...record, verdict: "single", riskLenses, addedLenses: lenses, riskLine, at: new Date().toISOString() });
   return { riskLenses, addedLenses: lenses, riskLine, recordPath: DECISION_FILES[caller] };
 }

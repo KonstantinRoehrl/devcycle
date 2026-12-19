@@ -97,24 +97,26 @@ test("select at files scope scans the named files' current contents", () => {
   assert.equal(out.lensRoom, 0, "at the cap the proposal merges into an existing lens");
 });
 
+const HOOK_LENS = { key: "hook-safety", charter: "Hooks and guards: a guard that fails open is a bypass" };
+
 test("answer records added lenses once, and a re-run of select for the same run reuses the answer", () => {
   const dir = branchRepo({ "hooks/guard.mjs": "x\n" });
   json(select(dir));
-  const added = json(run(["answer", "--caller", "cycle", "--riskLenses", "added", "--lens", "hook-safety"], dir));
-  assert.deepEqual(added, { riskLenses: "added", addedLenses: ["hook-safety"], riskLine: "Risk: hooks and guards → lenses added: hook-safety", recordPath: DECISION_FILES.cycle });
-  assert.deepEqual([record(dir).verdict, record(dir).riskLenses, record(dir).addedLenses], ["single", "added", ["hook-safety"]]);
+  const added = json(run(["answer", "--caller", "cycle", "--riskLenses", "added", "--lens", "hook-safety=Hooks and guards: a guard that fails open is a bypass"], dir));
+  assert.deepEqual(added, { riskLenses: "added", addedLenses: [HOOK_LENS], riskLine: "Risk: hooks and guards → lenses added: hook-safety", recordPath: DECISION_FILES.cycle });
+  assert.deepEqual([record(dir).verdict, record(dir).riskLenses, record(dir).addedLenses], ["single", "added", [HOOK_LENS]]);
   const again = run(["answer", "--caller", "cycle", "--riskLenses", "skipped"], dir);
   assert.equal(again.status, 1);
   assert.match(again.stderr, /^review-risk: the cycle decision record holds no open risk-lens question/);
   const rerun = json(select(dir));
   assert.deepEqual([rerun.verdict, rerun.riskLenses, rerun.addedLenses, rerun.riskLine],
-    ["single", "added", ["hook-safety"], "Risk: hooks and guards → lenses added: hook-safety"]);
+    ["single", "added", [HOOK_LENS], "Risk: hooks and guards → lenses added: hook-safety"]);
 });
 
 test("answer: a driven run's lenses and a skip each get their own risk line", () => {
   const driven = branchRepo({ "hooks/guard.mjs": "x\n" });
   json(select(driven));
-  assert.equal(json(run(["answer", "--caller", "cycle", "--riskLenses", "added-driven", "--lens", "hook-safety", "--lens", "secrets"], driven)).riskLine,
+  assert.equal(json(run(["answer", "--caller", "cycle", "--riskLenses", "added-driven", "--lens", "hook-safety=A guard that fails open", "--lens", "secrets=Secrets in the diff"], driven)).riskLine,
     "Risk: hooks and guards → lenses added (driven): hook-safety, secrets");
   const skipped = branchRepo({ "hooks/guard.mjs": "x\n" });
   json(select(skipped));
@@ -162,8 +164,10 @@ test("CLI: every usage error exits 1 with what failed and what to do, and writes
     [["select", "--scope", "branch", "--base", "main", "--branch", "topic", "--caller", "standalone", "--riskAnswer", "added"], /--riskAnswer must be one of skipped, got "added"/],
     [["select", "--scope", "branch", "--base", "main;rm", "--branch", "topic", "--caller", "standalone"], /"main;rm" is not a valid ref name/],
     [["answer", "--caller", "standalone", "--riskLenses", "maybe"], /--riskLenses must be one of added, added-driven, skipped, got "maybe"/],
-    [["answer", "--caller", "standalone", "--riskLenses", "added"], /--riskLenses added needs at least one --lens <key>/],
-    [["answer", "--caller", "standalone", "--riskLenses", "skipped", "--lens", "x"], /--riskLenses skipped takes no --lens/],
+    [["answer", "--caller", "standalone", "--riskLenses", "added"], /--riskLenses added needs at least one --lens <key>=<charter>/],
+    [["answer", "--caller", "standalone", "--riskLenses", "added", "--lens", "hook-safety"], /--lens must be <key>=<charter>, got "hook-safety"/],
+    [["answer", "--caller", "standalone", "--riskLenses", "added", "--lens", "hook-safety="], /--lens must be <key>=<charter>, got "hook-safety="/],
+    [["answer", "--caller", "standalone", "--riskLenses", "skipped", "--lens", "x=y"], /--riskLenses skipped takes no --lens/],
     [["answer", "--caller", "standalone", "--riskLenses", "skipped"], /no standalone decision record at \.devcycle\/review\/standalone-decision\.json — run select first/],
     [["pick"], /unknown subcommand "pick" — run review-risk\.mjs select\|answer\|scan —/],
   ];

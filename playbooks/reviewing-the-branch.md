@@ -44,7 +44,7 @@ Invoke it with `scope: {ref: "<base>..<branch>"}`, the spec path as `specPath`, 
 stage's criteria — what the spec requires and forbids, plus the default criteria set — plus the
 `resultDir` § Findings loop's step 1 names, and
 record the engine line it returns **verbatim** in the report below, with its risk line. Round 1
-runs § 3's `select` over the whole branch with `--caller cycle`, which rewrites `.devcycle/review/decision.json`; rounds 2..N reuse that record's engine and never ask again. In
+runs § 3's `select` over the whole branch with `--caller cycle`, which rewrites `.devcycle/review/decision.json`; rounds 2..N reuse that record's engine and its `addedLenses` (key and charter, which each round's lens set includes — `playbooks/reviewing-code.md` § 3) and never ask again. In
 cycle (the state file names a `run:`), append what the first round to finish ran once its engine returns:
 
 ```bash
