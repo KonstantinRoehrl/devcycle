@@ -230,8 +230,7 @@ Every stage boundary writes a handoff block that says whether to go on. At most 
 rule ([`scripts/reset-rule.mjs`](../../scripts/reset-rule.mjs)) decides: the walk continues in the
 same session while carrying its context has cost less than a reset into the next stage, and otherwise
 devcycle halts and asks you to run `/clear` and then `/devcycle:continue`. Some boundaries are fixed:
-the one into branch review always clears (bias control), and entering on-device verification, or
-re-entering it after a fix, asks for a fresh session.
+entering on-device verification, or re-entering it after a fix, asks for a fresh session.
 [`references/handoff.md`](../../references/handoff.md) owns the table, so a cycle plays out as
 one or more sessions. Nothing is lost across those stops — the scope, spec, plan,
 ledger, and state file on disk are what carry the run forward, and the conversation that
