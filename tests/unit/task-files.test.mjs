@@ -7,6 +7,7 @@ import {
   parseFileList,
   taskBlocks,
   taskFileMap,
+  proofPaths,
   parseDispatchMap,
   filesFieldValue,
   gateCommand,
@@ -748,4 +749,17 @@ test("planTaskFacts: a task's file, new-file, dependency and step counts and its
   assert.deepEqual(planTaskFacts(plan, "2"), { files: 1, newFiles: 0, deps: true, depCount: 2, steps: 1, evidenceClass: "convention" });
   assert.deepEqual(planTaskFacts(plan, 3), { files: 0, newFiles: 0, deps: false, depCount: 0, steps: 0, evidenceClass: null });
   assert.equal(planTaskFacts(plan, 9), null);
+});
+
+test("proofPaths reads the header's link and copy entries, ignores a task's line, and refuses a malformed entry", () => {
+  const header = (line) => `# P\n\n**Verification gate:** \`npm test\`\n${line}\n\n### Task 1: one\n\n**Proof paths:** link ignored\n`;
+  assert.deepEqual(proofPaths(header("**Proof paths:** copy node_modules; link `dist`; link packages/*/build;")), [
+    { mode: "copy", glob: "node_modules" },
+    { mode: "link", glob: "dist" },
+    { mode: "link", glob: "packages/*/build" },
+  ]);
+  assert.deepEqual(proofPaths(header("")), [], "only a task block carries one");
+  assert.throws(() => proofPaths(header("**Proof paths:** move dist")),
+    { message: '**Proof paths:** entry "move dist" is not "link <glob>" or "copy <glob>"' });
+  assert.throws(() => proofPaths(header("**Proof paths:** link")), /entry "link" is not/);
 });

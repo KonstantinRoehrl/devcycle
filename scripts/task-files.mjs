@@ -373,6 +373,20 @@ export function verificationGateField(planText) {
   return planHeader(planText).match(GATE_LINE_RE)?.[1] ?? null;
 }
 
+// The header's `**Proof paths:**` line: `;`-separated `link <glob>` / `copy <glob>` entries naming the
+// ignored paths a proof worktree gets from the shared checkout (scripts/commit-proof.mjs owns what each does).
+const PROOF_PATHS_LINE_RE = /^\*\*Proof paths:\*\*[ \t]*(.*?)[ \t]*$/m;
+const PROOF_ENTRY_RE = /^(link|copy)\s+`?([^\s`]+)`?$/;
+
+export function proofPaths(planText) {
+  const value = planHeader(planText).match(PROOF_PATHS_LINE_RE)?.[1] ?? "";
+  return value.split(";").map((e) => e.trim()).filter(Boolean).map((entry) => {
+    const [, mode, glob] = entry.match(PROOF_ENTRY_RE) ?? [];
+    if (!mode) throw new Error(`**Proof paths:** entry "${entry}" is not "link <glob>" or "copy <glob>"`);
+    return { mode, glob };
+  });
+}
+
 export function verificationGate(planText) {
   return verificationGateField(planText)?.match(SINGLE_SPAN_RE)?.[1].trim() || null;
 }

@@ -12,7 +12,7 @@ import { readFileSync } from "node:fs";
 import { dirname, join, posix, resolve } from "node:path";
 import { spawnSync } from "node:child_process";
 import { requireValue } from "./cli-flags.mjs";
-import { taskFileMap } from "./task-files.mjs";
+import { proofPaths, taskFileMap } from "./task-files.mjs";
 import { field } from "./md-field.mjs";
 import { writeCapture } from "./evidence-capture.mjs";
 import { LIMIT_PREFIX, proofLine, proveCommit, provesGreen } from "./commit-proof.mjs";
@@ -131,6 +131,7 @@ const gateCapture = (task) => `.devcycle/evidence/${task}-gate.txt`;
 const PARENT_PREFIX = "# devcycle-proof-parent:";
 const PARENT_CMD_PREFIX = "# devcycle-proof-parent-cmd:";
 const NARROWED_PREFIX = "# devcycle-proof-narrowed:";
+const PROOF_PATHS_PREFIX = "# devcycle-proof-paths:";
 
 function provenAlready(root, task, sha) {
   try {
@@ -252,7 +253,7 @@ function namesMissingPath(ctx, sha, parent) {
 // says nothing. `parentRun` is the parent's run, null when none happened.
 function environmentalRed(ctx, sha, parent) {
   if (parent === "none" || namesMissingPath(ctx, sha, parent)) return { environmental: false, parentRun: null };
-  const { run, unrunnable } = proveCommit(ctx.root, parent, ctx.proofCmd);
+  const { run, unrunnable } = proveCommit(ctx.root, parent, ctx.proofCmd, { proofPaths: ctx.proofPaths });
   return { environmental: run.status !== 0 && !unrunnable, parentRun: run };
 }
 
@@ -315,14 +316,15 @@ function recordCommit(ctx, sha) {
 // branch's index, so with another branch checked out a red stops at `branch-mismatch` and the commit stays.
 function proveAndRecord(ctx, sha, action, result) {
   const { root, task } = ctx;
-  const first = proveCommit(root, sha, ctx.proofCmd);
+  const first = proveCommit(root, sha, ctx.proofCmd, { proofPaths: ctx.proofPaths });
   // A runnable red runs once more: one the rerun turns green was the machine's, never the task's.
-  const rerun = first.run.status !== 0 && !first.unrunnable ? proveCommit(root, sha, ctx.proofCmd) : null;
+  const rerun = first.run.status !== 0 && !first.unrunnable ? proveCommit(root, sha, ctx.proofCmd, { proofPaths: ctx.proofPaths }) : null;
   const { run, proof, limits, unrunnable } = rerun ?? first;
   const runs = rerun ? [first.run, rerun.run] : [first.run];
   const footer = [
     proofLine(proof),
     ...(ctx.narrowTestCmd === undefined ? [] : [`${NARROWED_PREFIX} plan gate=${ctx.testCmd}`]),
+    ...(ctx.proofPaths.length ? [`${PROOF_PATHS_PREFIX} ${ctx.proofPaths.map(({ mode, glob }) => `${mode} ${glob}`).join("; ")}`] : []),
     ...limits.map((l) => `${LIMIT_PREFIX} ${l}`),
   ];
   const evidenceRef = writeCapture(root, gateCapture(task), runs, footer);
@@ -411,11 +413,18 @@ export function taskCommit(argv, cwd = process.cwd()) {
   const args = commitArgs(argv);
   const root = workTreeRoot(cwd);
   const ledgerPath = args.ledger ? resolve(cwd, args.ledger) : join(root, ".devcycle", "ledger.md");
-  const files = taskFileMap(readText(resolve(cwd, args.plan), "plan")).get(Number(args.task));
+  const planText = readText(resolve(cwd, args.plan), "plan");
+  const files = taskFileMap(planText).get(Number(args.task));
   if (!files?.size) throw new UsageError(`task ${args.task} has no **Files:** block in ${args.plan}`);
+  let entries;
+  try {
+    entries = proofPaths(planText);
+  } catch (err) {
+    throw new UsageError(err.message);
+  }
   const branch = recordedBranch(readText(join(root, ".devcycle", "state.md"), "state file"));
   if (!branch.name) throw new Error("the state file records no branch: line");
-  const ctx = { ...args, proofCmd: args.narrowTestCmd ?? args.testCmd, root, files, branchName: branch.name, toplevel: gitToplevel(root), ledgerPath };
+  const ctx = { ...args, proofCmd: args.narrowTestCmd ?? args.testCmd, proofPaths: entries, root, files, branchName: branch.name, toplevel: gitToplevel(root), ledgerPath };
   const result = (action, extra) => ({ action, task: args.task, ...extra });
   const lockTarget = join(dirname(ledgerPath), "task-commit");
   try {

@@ -1153,3 +1153,56 @@ test("--book-held after round 3's accept exhausts the loop, and with no hold it 
     cleanup(fx);
   }
 });
+
+const PROOF_PLAN = PLAN.replace("# Plan\n", "# Plan\n\n**Proof paths:** link dist\n");
+
+test("a plan's proof paths reach every proof and the capture names them", () => {
+  const fx = fixture();
+  try {
+    writeInto(fx.dir, ".gitignore", ".devcycle/\ndist/\n");
+    writeInto(fx.dir, "docs/plan.md", PROOF_PLAN);
+    commitAll(fx.dir, "chore: ignore dist, plan proof paths");
+    writeInto(fx.dir, "dist/x.js", "built\n");
+    writeInto(fx.dir, "src/a.txt", "a1\n");
+    const { status, out } = commitTask(fx, { testCmd: "cat dist/x.js" });
+    assert.equal(status, 0);
+    assert.equal(out.action, "committed", JSON.stringify(out));
+    const capture = readFileSync(join(fx.dir, ".devcycle/evidence/1-gate.txt"), "utf8");
+    assert.match(capture, /^# devcycle-proof-paths: link dist$/m);
+    assert.match(capture, /^# devcycle-proof-limit: dist is linked from the shared checkout: it can hold output built from uncommitted sources$/m);
+  } finally {
+    cleanup(fx);
+  }
+});
+
+test("the parent run of a red gate gets the plan's proof paths too, so a red they cure is no hold", () => {
+  const fx = fixture();
+  try {
+    writeInto(fx.dir, ".gitignore", ".devcycle/\ndist/\n");
+    writeInto(fx.dir, "docs/plan.md", PROOF_PLAN);
+    commitAll(fx.dir, "chore: ignore dist, plan proof paths");
+    writeInto(fx.dir, "dist/x.js", "built\n");
+    writeInto(fx.dir, "src/a.txt", "a1\n");
+    const { out } = commitTask(fx, { testCmd: "test -e dist/x.js && grep -q a0 src/a.txt" });
+    assert.equal(out.action, "gate-fail", JSON.stringify(out));
+    assert.match(ledgerLines(fx).at(-1), /outcome=rejected \(green gate: exit 1\) ref=/);
+  } finally {
+    cleanup(fx);
+  }
+});
+
+test("a malformed proof-paths line is a usage error before anything is committed", () => {
+  const fx = fixture();
+  try {
+    writeInto(fx.dir, "docs/plan.md", PLAN.replace("# Plan\n", "# Plan\n\n**Proof paths:** move dist\n"));
+    commitAll(fx.dir, "chore: a malformed proof-paths line");
+    writeInto(fx.dir, "src/a.txt", "a1\n");
+    const before = head(fx);
+    const { status, out } = commitTask(fx);
+    assert.equal(status, 2, JSON.stringify(out));
+    assert.match(out.error, /\*\*Proof paths:\*\* entry "move dist" is not/);
+    assert.equal(head(fx), before);
+  } finally {
+    cleanup(fx);
+  }
+});
