@@ -75,3 +75,18 @@ test("a narrowed command that would break a ledger line is refused with a reason
   for (const bad of ["", "   ", "a\nb", "a\rb", "true ref=x"])
     assert.equal(typeof narrowCommandProblem(bad), "string", JSON.stringify(bad));
 });
+
+test("with the plan gate given, a narrowed command must keep or extend its segments", () => {
+  assert.equal(narrowCommandProblem("npm test -- a.test.ts", "npm test"), null, "extends the one segment");
+  assert.equal(narrowCommandProblem("npm test", "npm test"), null, "keeps it");
+  assert.equal(narrowCommandProblem("node --test a.test.mjs", "node scripts/validate.mjs && node --test"), null, "drops one segment, extends the other");
+  assert.equal(narrowCommandProblem("lint", "lint && test"), null, "drops a whole segment");
+  assert.match(narrowCommandProblem("true", "npm test"), /^the narrowed segment "true" neither keeps nor extends a segment of the plan gate$/);
+  assert.match(narrowCommandProblem("npm test | true", "npm test"), /"true"/);
+  assert.match(narrowCommandProblem("npm tes", "npm test"), /"npm tes"/, "a shortened word is no narrowing");
+  assert.equal(narrowCommandProblem("npm test $(x)", "npm test"), "the narrowed command adds a $( the plan gate does not have");
+  assert.equal(narrowCommandProblem("npm test > /dev/null", "npm test"), "the narrowed command adds a > the plan gate does not have");
+  assert.equal(narrowCommandProblem("npm test 'a", "npm test"), "the narrowed command cannot be split into shell segments");
+  assert.equal(typeof narrowCommandProblem("true ref=x", "true"), "string", "the ledger-line checks still run first");
+  assert.equal(narrowCommandProblem("true"), null, "without the plan gate, only the ledger-line checks");
+});

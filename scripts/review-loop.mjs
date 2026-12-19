@@ -5,6 +5,7 @@
 import { mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { atomicWrite } from "./atomic-write.mjs";
+import { firstShellHazard, shellSegments } from "./shell-words.mjs";
 import { isNoVerdict } from "./task-ledger.mjs";
 
 export const ROUND_CAP = 3;
@@ -47,11 +48,22 @@ export function pendingReviewLoop(root, task, entries) {
 export const narrowDecision = (task, cmd) => `${reviewLoopId(task)} narrow gate: ${cmd}`;
 
 // Why `cmd` cannot be a narrowed gate command, or null: it must be non-blank and cannot hold a line
-// break or ` ref=`, either of which would split the ledger line that records it.
-export function narrowCommandProblem(cmd) {
+// break or ` ref=`, either of which would split the ledger line that records it. Given the plan gate's
+// `planCmd`, it must also narrow it: every shell segment keeps or extends a segment of the plan gate (a
+// dropped plan segment is the narrowing), and it adds no substitution or redirect the plan gate lacks.
+// This is no sandbox; the user's recorded answer stays the authority.
+export function narrowCommandProblem(cmd, planCmd) {
   if (!cmd.trim()) return "the narrowed command is empty";
   if (/[\r\n]/.test(cmd)) return "the narrowed command spans more than one line";
   if (cmd.includes(" ref=")) return "the narrowed command contains \" ref=\", which would split its ledger line";
+  if (planCmd === undefined) return null;
+  const plan = shellSegments(planCmd);
+  const segs = shellSegments(cmd);
+  if (segs.length === 0) return "the narrowed command cannot be split into shell segments";
+  const stray = segs.find((s) => !plan.some((p) => s.length >= p.length && p.every((w, i) => s[i] === w)));
+  if (stray) return `the narrowed segment "${stray.join(" ")}" neither keeps nor extends a segment of the plan gate`;
+  const hazard = firstShellHazard(cmd);
+  if (hazard !== null && firstShellHazard(planCmd) === null) return `the narrowed command adds a ${hazard} the plan gate does not have`;
   return null;
 }
 
