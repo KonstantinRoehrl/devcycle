@@ -16,7 +16,7 @@ import {
   compareVersions, versionCohorts, isInFlight, IN_FLIGHT_MS, formatCandidate,
   cohortTable, readRunRecords, attributeFromRecord, costBand, buildJsonReport,
   emitComplianceCandidates, complianceCandidatesOf, qualitySignals, corpusDirectionOfTravel, toolCallsForDispatch,
-  reviewDepthCohortTable, PER_LENS_SINGLE_SINCE, SINGLE_ONE_REVIEWER, reviewDepthMismatches, deriveEvents, attributedCost, impactScores,
+  reviewDepthCohortTable, PER_LENS_SINGLE_SINCE, SINGLE_ONE_REVIEWER, deriveEvents, attributedCost, impactScores,
   bandFor, recencyBand, inBand, runAggregates, versionProfileTable, culpritTable, lifecycle,
   renderReport, complianceIssueBody, COMPLIANCE_TYPES, NoComplianceCandidateError,
   formatComplianceCandidate, parseDraftedMarkers, complianceType, COMPLIANCE_TITLES,
@@ -2039,49 +2039,29 @@ test("readRunRecords carries a run's last review-depth event onto every session 
   assert.strictEqual(records.get(hashC).resolvedReviewDepth, null, "a run with no review-depth event resolves none");
 });
 
-test("readRunRecords carries the last review-depth event's depthKnob and consent, null for an old event", () => {
+test("readRunRecords still loads an old review-depth event that names the panel with depthKnob and consent, keeping only its engine", () => {
   const dir = makeTempDir("runs-review-consent-");
   const slug = join(dir, "repo");
   mkdirSync(slug);
-  const [hashA, hashB] = ["sess-consent-a", "sess-consent-b"].map((s) => createHash("sha256").update(s).digest("hex"));
+  const hashA = createHash("sha256").update("sess-consent-a").digest("hex");
   writeFileSync(join(slug, "abc.jsonl"), reviewDepthLines([
     { kind: "run", runId: "abc", schemaVersion: 1, pluginVersion: "0.31.0", knobs: { reviewDepth: "auto" } },
     { kind: "session", runId: "abc", sessionHash: hashA },
     { ...reviewDepthEvent("abc", "panel", "2026-11-08T10:00:00Z"), depthKnob: "auto", consent: "panel" },
   ]));
-  writeFileSync(join(slug, "def.jsonl"), reviewDepthLines([
-    { kind: "run", runId: "def", schemaVersion: 1, pluginVersion: "0.27.0", knobs: { reviewDepth: "single" } },
-    { kind: "session", runId: "def", sessionHash: hashB },
-    reviewDepthEvent("def", "panel", "2026-10-24T10:00:00Z"),
-  ]));
-  const records = readRunRecords(dir);
-  assert.deepStrictEqual([records.get(hashA).resolvedDepthKnob, records.get(hashA).resolvedConsent], ["auto", "panel"]);
-  assert.deepStrictEqual([records.get(hashB).resolvedDepthKnob, records.get(hashB).resolvedConsent], [null, null]);
+  const record = readRunRecords(dir).get(hashA);
+  assert.strictEqual(record.resolvedReviewDepth, "panel");
+  assert.ok(!Object.hasOwn(record, "resolvedDepthKnob") && !Object.hasOwn(record, "resolvedConsent"), "only the removed mismatch check read them");
 });
 
-test("reviewDepthMismatches flags a panel under single and an auto panel without consent, old and new events alike", () => {
-  const s = (runId, fields) => ({ runId, inFlight: false, resolvedReviewDepth: "panel", resolvedDepthKnob: null, resolvedConsent: null, knobs: {}, ...fields });
-  const rows = reviewDepthMismatches([
-    s("r1", { knobs: { reviewDepth: "single" } }),
-    s("r1", { knobs: { reviewDepth: "single" } }),
-    s("r2", { knobs: { reviewDepth: "auto" } }),
-    s("r3", { resolvedDepthKnob: "auto", resolvedConsent: "panel", knobs: { reviewDepth: "auto" } }),
-    s("r4", { resolvedDepthKnob: "single", resolvedConsent: "none", knobs: { reviewDepth: "auto" } }),
-    s("r5", { knobs: { reviewDepth: "panel" } }),
-    s("r6", { resolvedReviewDepth: "single", knobs: { reviewDepth: "single" } }),
-    { runId: null, resolvedReviewDepth: "panel", knobs: { reviewDepth: "single" } },
-  ]);
-  assert.deepStrictEqual(rows, [
-    { runId: "r1", knob: "single", consent: "none", ran: "panel" },
-    { runId: "r2", knob: "auto", consent: "none", ran: "panel" },
-    { runId: "r4", knob: "single", consent: "none", ran: "panel" },
-  ]);
-});
-
-test("formatReport lists the review-depth mismatches, or none", () => {
-  const flagged = formatReport([summarizeSession("sess-abcdef123456", [turn({})])]).split("\n");
-  assert.ok(flagged.includes("Review-depth mismatches (a panel ran that the knob did not allow):"));
-  assert.ok(flagged.includes("  none"));
+test("formatReport has no review-depth mismatch block, and a run that ran the old panel still shows as a cohort", async () => {
+  const doctor = await import("../../scripts/doctor.mjs");
+  assert.equal(Object.hasOwn(doctor, "reviewDepthMismatches"), false);
+  const summary = { ...summarizeSession("sess-abcdef123456", [turn({})]), runId: "r1", resolvedReviewDepth: "panel", knobs: { reviewDepth: "auto" } };
+  assert.ok(!Object.hasOwn(summary, "resolvedDepthKnob") && !Object.hasOwn(summary, "resolvedConsent"));
+  const lines = formatReport([summary]).split("\n");
+  assert.ok(!lines.some((line) => line.startsWith("Review-depth mismatches")));
+  assert.ok(lines.some((line) => /^ {2}panel\s+n=\s*1/.test(line)), "panel stays a cohort value read off old records");
 });
 
 test("readRunRecords keeps resolvedReviewDepth through a session-hash collision, whichever file is read first", () => {
@@ -3397,7 +3377,7 @@ test("cli: --depth and --drift print neither the Overview nor the Trend summary"
 // buildJsonReport).
 const PRE_OVERVIEW_JSON_KEYS = [
   "window", "totals", "pricesAsOf", "sessions", "candidates", "version_cohorts", "review_depth_cohorts",
-  "review_depth_mismatches", "direction_of_travel", "inFlight", "cost_band", "version_profile_cohorts", "stage_by_version", "stage_window",
+  "direction_of_travel", "inFlight", "cost_band", "version_profile_cohorts", "stage_by_version", "stage_window",
   "culprits", "wins", "outer_loop", "verification", "compiled_knowledge", "cycles", "revert_skipped",
 ];
 

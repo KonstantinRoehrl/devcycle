@@ -256,7 +256,7 @@ const FIXED_SET_OPTIONS = {
   profile: { default: "standard", options: ["lean", "standard", "thorough"] },
   gitPolicy: { default: "local-commits-only", options: ["local-commits-only", "push-allowed", "open-pr"] },
   docTrackingPolicy: { default: "standard", options: ["all-local", "standard", "all-tracked"] },
-  reviewDepth: { default: "auto", options: ["auto", "profile", "single", "panel"] },
+  reviewDepth: { default: "auto", options: ["auto", "profile", "single"] },
   onDeviceGate: { default: "auto", options: ["auto", "human-required", "auto-ok"] },
 };
 const fixedSetKnobs = (overrides = {}) =>
@@ -287,7 +287,7 @@ test("manifest check: a fixed-set knob whose options differ from the resolver's 
     ["missing", "profile", { default: "standard" }],
     ["a value short", "gitPolicy", { default: "local-commits-only", options: ["local-commits-only", "open-pr"] }],
     ["out of order", "docTrackingPolicy", { default: "standard", options: ["standard", "all-local", "all-tracked"] }],
-    ["reviewDepth without its profile value", "reviewDepth", { default: "auto", options: ["auto", "single", "panel"] }],
+    ["reviewDepth without its profile value", "reviewDepth", { default: "auto", options: ["auto", "single"] }],
     ["auto on a knob whose values lack it", "profile", { default: "auto", options: ["auto", "lean", "standard", "thorough"] }],
   ]) {
     const dir = makePluginFixture();
@@ -1942,12 +1942,12 @@ test("4b: one file with two bare invocations is reported once per invocation, no
 
 test("4b: a bare workflows/ dispatch is caught too — workflows/ ships engines just as scripts/ does", () => {
   const dir = makePluginFixture();
-  playbook(dir, "Run `node workflows/review-panel.js` on the branch.\n");
+  playbook(dir, "Run `node workflows/mechanical-sweep.js` on the branch.\n");
   failsWith(
     runValidate(dir),
     /playbooks\/demoing-things\.md/,
-    /node workflows\/review-panel\.js/,
-    /\$\{CLAUDE_PLUGIN_ROOT\}\/workflows\/review-panel\.js/
+    /node workflows\/mechanical-sweep\.js/,
+    /\$\{CLAUDE_PLUGIN_ROOT\}\/workflows\/mechanical-sweep\.js/
   );
 });
 

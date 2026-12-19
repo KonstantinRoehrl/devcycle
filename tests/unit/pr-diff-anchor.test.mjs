@@ -142,16 +142,14 @@ test("CLI partitions an in-hunk finding into anchored (RIGHT) and out-of-hunk / 
   for (const d of out.degraded) assert.ok(d.reason, "a degraded finding must carry a reason");
 });
 
-test("CLI accepts a review-panel-shaped finding (file, no path) and anchors it", () => {
+test("CLI accepts a lens-result-shaped finding (file, no path) and anchors it", () => {
   const dir = makeTempDir("pr-diff-anchor-cli-");
   const diffFile = join(dir, "diff.patch");
   const findingsFile = join(dir, "findings.json");
   writeFileSync(diffFile, TWO_FILE_DIFF);
   writeFileSync(
     findingsFile,
-    // Mirrors workflows/review-panel.js's FINDINGS_SCHEMA output shape (file, not path) --
-    // not imported, since that file is a CommonJS workflow script with real side effects at
-    // load (require("./lib/agent-cli.js"), logger setup, process.env reads).
+    // Mirrors the lens result shape playbooks/reviewing-code.md § 3 step 1 owns (file, not path).
     JSON.stringify([
       { file: "src/b.js", line: 11, claim: "off-by-one", severity: "medium", measuredAgainst: "unstated", lens: "correctness" },
     ])

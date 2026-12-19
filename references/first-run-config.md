@@ -14,10 +14,9 @@ ONE AskUserQuestion over `profile` — the preset that sizes cost against rigor 
 every stage:
 
 - **`standard` (recommended)** — the default; picking it is also "use defaults, don't
-  ask again". Devcycle-native engines, and a branch review with one reviewer per lens
-  that asks before a costlier panel when a risk signal matches.
+  ask again". Devcycle-native engines, and a branch review with one reviewer per lens.
 - **`lean`** — fewer review rounds, shorter evidence tails.
-- **`thorough`** — upstream overlays, review panel, deepest audits.
+- **`thorough`** — upstream overlays, deepest audits.
 - **customize individual knobs** — take the four-knob path below instead.
 
 On a profile answer, write **only** the profile —
@@ -41,8 +40,8 @@ answer matches its default, nothing is written. The four:
 - `docTrackingPolicy` — what devcycle attempts to commit in a host repo (`standard`
   recommended · `all-local` · `all-tracked`); the repo's own `.gitignore` always wins.
   Outside the profile matrix, like `gitPolicy`.
-- `reviewDepth` — branch review engine (`auto` recommended — risk-based: it offers the panel only when the branch touches a sensitive area, and asks first ·
-  `profile` · `single` · `panel`).
+- `reviewDepth` — branch review depth (`auto` recommended — names any sensitive area the change touches ·
+  `profile` · `single`).
 - `onDeviceGate` — who judges the on-device checklist (`auto` recommended — the agent
   checks first, you judge the rest · `human-required` · `auto-ok`).
 

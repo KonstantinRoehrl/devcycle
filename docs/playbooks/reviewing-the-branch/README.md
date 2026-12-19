@@ -4,12 +4,11 @@ The pipeline's branch-review stage: the gate between execution and finishing, on
 everything the branch does against the spec that ordered it, before on-device verification.
 
 This stage takes just three inputs from the execution handoff — the branch, the spec path, and
-the ledger path — and delegates engine choice in full to `reviewing-code` (below): which of
-`panel` or `single` runs (under `reviewDepth: auto`, the default, `single` unless the change
-matches a risk signal and you approve a panel, per that playbook's § 3), how an oversize diff is chunked, and the `panel→single` degradation are
-all that engine's rules, restated nowhere here. The report's `Depth:` line says which engine was
-picked and why, and in a cycle the stage records the engine that actually ran in the run record,
-so doctor can compare single and panel runs. What this stage owns instead is its own
+the ledger path — and delegates the engine in full to `reviewing-code` (below): the single engine's lenses, where a
+matched risk signal is named (per that playbook's § 3) and how an oversize diff is chunked are
+all that engine's rules, restated nowhere here. The report's `Depth:` line says how the depth
+was picked and why, and in a cycle the stage records the engine that actually ran in the run
+record. What this stage owns instead is its own
 **spec-compliance layer** (every requirement the spec states is checked against the whole
 branch, not just the diff, and the ledger is cross-checked so every committed task is on the
 branch and nothing on the branch lacks a ledger trail) and its **findings loop**: round 1

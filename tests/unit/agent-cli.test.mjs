@@ -474,7 +474,7 @@ test("a child that exits cleanly is never reported as timedOut when its timeout 
 });
 
 // A detached child no longer receives the terminal's Ctrl-C, so the parent's own SIGTERM must reach
-// every live group before the parent dies — otherwise a killed panel leaves claude subprocesses
+// every live group before the parent dies — otherwise a killed agent run leaves claude subprocesses
 // orphaned. The runner is a separate node process so the signal can be sent for real.
 test("a parent taking SIGTERM kills every live child group before exiting", { skip: process.platform === "win32" && "POSIX only: Windows cannot deliver SIGTERM, so the parent's handler never runs" }, async () => {
   const pidFile = join(makeTempDir("devcycle-agent-cli-signal-"), "child.pid");
@@ -491,7 +491,7 @@ run(process.execPath, ["-e", 'require("node:fs").writeFileSync(${JSON.stringify(
 });
 
 // Audit 2026-09-05 L3: a `structured_output: null` envelope came back { ok: true, value: null } and the
-// panel reconciler dereferenced it. Every schema both engines pass is an object schema, so a
+// caller dereferenced it. Every schema the engines pass is an object schema, so a
 // non-object is a validation failure and takes the retry path.
 test("claudeStructured rejects a null structured_output as a validation failure after the last attempt", async () => {
   const tries = join(makeTempDir("devcycle-agent-cli-null-"), "tries.log");

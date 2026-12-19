@@ -1,14 +1,12 @@
-// result-store.js — the per-lens result files both branch-review engines keep under
+// result-store.js — the per-lens result files the branch-review engine keeps under
 // .devcycle/review/<round>/, so a stopped round loses nothing that finished.
 //
 // `<dir>/<lens>.json` maps a job key to `{ findings, strengths }`, and `_refutation.json` maps a
-// refutation key to `{ verified, verification }`. `_args.json` holds the panel's arguments and
-// `_lenses.json` the single engine's lens set; they are separate files so neither engine's resume
-// can pick up the other's. An entry is keyed by a hash of what it reviewed, so a moved branch, a
-// changed charter or an edited spec re-runs rather than replays.
+// refutation key to `{ verified, verification }`. `_lenses.json` holds the round's lens set. An
+// entry is keyed by a hash of what it reviewed, so a moved branch, a changed charter or an edited
+// spec re-runs rather than replays.
 //
-// CommonJS because workflows/review-panel.js requires it synchronously; scripts/lens-results.mjs
-// default-imports it.
+// CommonJS like the rest of workflows/lib; scripts/lens-results.mjs default-imports it.
 
 "use strict";
 
@@ -17,7 +15,6 @@ const { readFileSync, mkdirSync } = require("node:fs");
 const { join } = require("node:path");
 
 const RESULT_DIR_SHAPE = /(^|\/)\.devcycle\/review\/[^/]+$/;
-const SAVED_ARGS_FILE = "_args.json";
 const LENS_SET_FILE = "_lenses.json";
 const REFUTATION_FILE = "_refutation.json";
 
@@ -70,7 +67,6 @@ function createResultStore(dir, { atomicWrite, log }) {
 
 module.exports = {
   RESULT_DIR_SHAPE,
-  SAVED_ARGS_FILE,
   LENS_SET_FILE,
   REFUTATION_FILE,
   contentKey,

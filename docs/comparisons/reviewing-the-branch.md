@@ -7,8 +7,8 @@ upstream content this memo relies on (the dispatch template, its read-only/workt
 its severity calibration, and the `{PLAN_OR_REQUIREMENTS}` placeholder) was spot-checked
 and still holds there, but the memo has not been fully re-derived against it.
 
-Expected relationship per the kickoff table — **replace/extend: panel workflow +
-read-only reviewer agents vs upstream's single-reviewer template** — confirmed, with the
+Expected relationship per the kickoff table — **replace/extend: read-only reviewer agents
+vs upstream's single-reviewer template** — confirmed, with the
 nuance that upstream already carries part of the fresh-context idea (see (d)1).
 
 ## Engine per profile
@@ -20,17 +20,14 @@ how many rounds the findings loop gets.
 
 | profile | default `reviewDepth` | engine | upstream guidance in play | round cap |
 | --- | --- | --- | --- | --- |
-| `lean` | `auto` → `single`, or `panel` once you approve it on a risk signal | this skill's spec-compliance layer + upstream reviewer guidance, or `workflows/review-panel.js` | yes, on the `single` path | 2 |
+| `lean` | `auto` → `single` | this skill's spec-compliance layer + upstream reviewer guidance | yes | 2 |
 | `standard` | same | same | same | 3 |
 | `thorough` | same | same | same | 5 |
 
 Since 2026-11-08 the default `auto` is risk-based at every profile (`playbooks/reviewing-code.md`
-§ 3 owns the rule): `single` unless the change matches a risk signal, then a question with a cost
-estimate before any panel; size never picks it, and neither does the profile. `reviewDepth:
-profile` takes the profile's row, as the unset knob used to. An explicitly configured `single`
-or `panel` wins verbatim, so a `lean` run can be pinned to `panel` and a `thorough` run to
-`single`; `single` is binding, since the panel refuses to start without a decision record that
-allows it. Resolution
+§ 3 owns the rule): `single` at every profile, with a matched risk signal named in the depth line; size never
+picks it, and neither does the profile. `reviewDepth: profile` takes the profile's row, as the
+unset knob used to. Resolution
 order comes from `references/config.md`, the model tiers from `references/model-routing.md`.
 
 ## (a) Upstream's share — referenced, never restated (at every profile)
@@ -51,7 +48,7 @@ order comes from `references/config.md`, the model tiers from `references/model-
 
 That content is exactly what a single fresh-dispatch review needs, so the skill names
 `superpowers:requesting-code-review` for it and does not restate it — on the `single` path
-at any profile, and on a `panel→single` fallback.
+at any profile.
 
 ## (b) Our delta
 
@@ -62,27 +59,19 @@ Unless a line says otherwise, it holds at every profile.
   path, and the ledger path, and with a handoff block and the branch-review → on-device
   context action — or, when the branch renders nothing, the skip straight to finish.
   Upstream prescribes cadence but no pipeline placement.
-- **Profile-keyed hybrid engine.** `reviewDepth` resolves per the table above:
-  `single` → this skill's spec-compliance layer plus upstream's reviewer guidance;
-  `panel` → `workflows/review-panel.js` (lens reviewers for spec compliance /
-  correctness + security / simplification, per-finding adversarial verification, dedup,
-  reconciler), invoked as a single JSON argv per `docs/platform-notes.md` (c), with the
-  JSON report on stdout and progress on stderr. Upstream has one engine, always.
+- **One engine, risk-aware depth line.** Every review runs `single`: this skill's
+  spec-compliance layer plus upstream's reviewer guidance, one fresh-context reviewer per
+  lens and a refutation reader. `reviewDepth` only decides where a matched risk signal is
+  named in the depth line.
 - **The built-in `code-review` skill is never the engine.** An agent can start it
   unless a user's `skillOverrides` makes it user-invocable-only, so no review is ever planned around it.
   It folds in opportunistically: if the user has run it on the branch independently, its
   findings join this review and the engine is recorded as `single + user-run code-review`.
   (This corrects the earlier design assumption that `single` meant "the built-in
   `code-review` skill plus a spec layer".)
-- **Graceful degradation as a first-class, disclosed path.** When `review-panel.js` is
-  missing or exits non-zero, the panel engine is unavailable — an exit code of 1 means the
-  panel failed, never that findings exist, and it is never a verdict. The stage falls back
-  to the full `single` engine and says so as `panel→single (panel unavailable: <reason>)`.
-  A fallback presented silently as a panel run would make the gate unauditable.
-- **Engine named in the report, from a closed set of four values** (`single`,
-  `single + user-run code-review`, `panel`,
-  `panel→single (panel unavailable: <reason>)`), so a degraded run can never masquerade as
-  an engine run.
+- **Engine named in the report, from a closed set of two values** (`single`,
+  `single + user-run code-review`), so a run that folded in the user's own `code-review`
+  findings is always disclosed.
 - **Spec-compliance layer.** Review against the spec FILE, not just the diff: enumerate
   what it requires and forbids, check every requirement against the branch as a whole, file
   findings both for what the spec ordered and the branch lacks and for what the branch does
@@ -105,11 +94,7 @@ Unless a line says otherwise, it holds at every profile.
   emitted with the outstanding findings as carry-overs and `stage: branch-review` kept in
   `.devcycle/state.md` so the cycle resumes here.
 - **Config and model routing** through `references/config.md` (the
-  unset-placeholder rule) and `references/model-routing.md` (`branchReviewModel`) — plus one
-  panel-specific mechanic:
-  when `branchReviewModel` resolves to an explicit id it is exported as
-  `DEVCYCLE_PANEL_MODEL` before invoking the panel, since omitting it would silently
-  replace the user's binding choice with the CLI default.
+  unset-placeholder rule) and `references/model-routing.md` (`branchReviewModel`).
 - **Producer-side routing of the next stage's model.** A handoff to on-device carries
   `Start the fresh session on <model>` (resolved from `walkthroughModel`) because the
   on-device session's model is chosen by whoever launches it — an instruction inside that
@@ -119,8 +104,7 @@ Unless a line says otherwise, it holds at every profile.
 ## (c) Conflicts and resolutions
 
 All four are live wherever upstream's guidance is in play — the `single` path at any
-profile, and a `panel→single` fallback. devcycle's side of each resolution is
-unconditional.
+profile. devcycle's side of each resolution is unconditional.
 
 1. **Fresh context: economy vs bias control.** Upstream keeps the reviewer free of "your
    session's history" mainly to focus the reviewer and preserve the coordinator's context.

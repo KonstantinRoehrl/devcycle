@@ -100,10 +100,9 @@
       "options": [
         "auto",
         "profile",
-        "single",
-        "panel"
+        "single"
       ],
-      "description": "Branch review engine. auto (default) is risk-based: single unless the change touches a sensitive area (auth and security, hooks, CI and release, migrations, secrets, dependencies, process execution, weakened tests), and then it asks before running the panel, with a cost estimate; never by diff size, at every profile. profile → the profile's branch-review row (single at lean and standard, panel at thorough). single or panel → that engine, verbatim; single never runs a panel. One of: auto, profile, single, panel. Default: auto."
+      "description": "Branch review depth. Every review runs one reviewer per lens. auto (default) scans the change for sensitive areas (auth and security, hooks, CI and release, migrations, secrets, dependencies, process execution, weakened tests) and names any match in the review's depth line; never by diff size. single runs the same review and names a match only in a note. profile → the profile's branch-review row (single at every profile). One of: auto, profile, single. Default: auto."
     },
     "onDeviceGate": {
       "type": "string",

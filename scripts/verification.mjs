@@ -38,8 +38,8 @@ function loadReleaseDates() {
   catch { return new Map(); }
 }
 
-// Bounded like every other child this repo spawns (workflows/review-panel.js:52,
-// workflows/mechanical-sweep.js:49-50). Tighter than those 15-minute agent bounds because a
+// Bounded like every other child this repo spawns (AGENT_TIMEOUT_MS in workflows/lib/agent-cli.js,
+// VERIFY_TIMEOUT_MS in workflows/mechanical-sweep.js). Tighter than those 15-minute bounds because a
 // doctor report runs every r3 check in sequence while a human waits on it.
 export const VERIFY_TIMEOUT_MS = 120_000;
 export const VERIFY_MAX_BUFFER = 8 * 1024 * 1024;

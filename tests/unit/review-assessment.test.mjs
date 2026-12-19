@@ -230,7 +230,6 @@ test("the smallest node is the smallest part that can be kept or removed on its 
 test("an unverified finding keeps a node from sound and marks its verdict", () => {
   const text = prose("The verdict tree");
   assert.match(text, /only a finding a reader actually refuted is left out of the tree/i);
-  assert.match(text, /`verified: false` for a failed verifier too, so read `verification`/);
   assert.match(text, /worst severity, or whose earned-place word, rests on an unverified finding is marked, as in `high \(unverified\)`/);
   assert.match(text, /`sound` only when the node was checked and has no such finding, verified or not/);
 });

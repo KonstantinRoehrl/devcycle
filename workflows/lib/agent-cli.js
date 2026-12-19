@@ -1,7 +1,7 @@
 // agent-cli.js — the subprocess layer both workflow engines share.
 //
-// review-panel.js and mechanical-sweep.js each drive `claude` in print mode with
-// a schema-validated envelope, and each needs the same three pieces: a tagged
+// mechanical-sweep.js drives `claude` in print mode with
+// a schema-validated envelope, and needs three pieces: a tagged
 // stderr logger, a buffered subprocess runner with a kill timeout, and the
 // structured-agent call itself. They differ only in retry count, working
 // directory, permission mode, and the words they put in their error strings —
@@ -19,7 +19,7 @@ const { spawnSpec, promptArgs, quoteCmdShimArg, isWindows, treeTarget, killChild
 const AGENT_TIMEOUT_MS = 15 * 60 * 1000;
 
 // Tagged stderr logging. Each engine makes its own pair so its lines stay
-// attributable: makeLogger("review-panel"), makeLogger("mechanical-sweep").
+// attributable: makeLogger("mechanical-sweep").
 function makeLogger(tag) {
   const log = (msg) => process.stderr.write(`[${tag}] ${msg}\n`);
   const fatal = (msg) => {

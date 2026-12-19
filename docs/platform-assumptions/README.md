@@ -32,7 +32,7 @@ Anthropic Engineering, "Harness design for long-running application development"
 - Ablation: protocol pending PC13 (#470)
 - Owner decision: kept
 
-### A-2 — Separate-context review and the review panel
+### A-2 — Separate-context review
 
 - Assumption: a model reviewing its own work in the context that wrote it misses its own defects, so reviewers get fresh read-only contexts; the source post names its separate evaluator as one of its own examples.
 - Why it exists: no creating entry: the mechanism pre-dates the decision log, which begins 2026-07-22. Related: [docs/decisions/README.md](../decisions/README.md) 2026-07-26 — `reviewDepth: single` redefined: `code-review` is a fold-in, not the engine

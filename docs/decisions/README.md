@@ -5,6 +5,21 @@ reversal have somewhere to point. Newest first. Each entry: the decision, why, a
 supersedes. Historical documents (the dry-run report, platform notes, the founding spec)
 are evidence of their moment — they get a forward pointer here, never a rewrite.
 
+## 2026-12-19 — The panel leaves the review prose (#626)
+
+**Decision:** `playbooks/reviewing-code.md` § 3 runs one review engine whatever `reviewDepth` says: the consent question, the `panel` engine block and the `panel→single` degradation are gone, and § 3 step 1 owns the per-finding JSON shape that `scripts/lens-results.mjs` validates. The depth line has five forms and the engine line two. The playbooks, references, agent and contributor guide that named the panel no longer do.
+
+**Why:** the panel engine is being removed (#626), so prose that tells a reader to run it, to ask before it or to expect its degradation describes a path nothing takes.
+
+**Supersedes:** the panel paragraphs of the same files; the 2026-12-19 (#543) entry's figures for the two files below.
+
+**Budgets:** the deleted panel prose shrinks the closures that load `playbooks/reviewing-code.md` and `playbooks/reviewing-the-branch.md`.
+
+```text
+budget: context-budget.json playbooks/reviewing-code.md 94105
+budget: context-budget.json playbooks/reviewing-the-branch.md 62888
+```
+
 ## 2026-12-19 — Retire the rewrite-hook notice; the one-Bash rule binds before Claude Code 2.1.353 (#620)
 
 **Decision:** `hooks/rewrite-hook-notice.mjs` is deleted with its `hooks/hooks.json` registration and the `settingsFiles` export. `references/delegation.md` § One Bash call per response binds only on Claude Code before 2.1.353; its reissue half applies on every version. Two guard tests keep the claim true: `tests/unit/hooks-never-rewrite.test.mjs` and the pass-through case in `tests/mod/guard.test.ts`.

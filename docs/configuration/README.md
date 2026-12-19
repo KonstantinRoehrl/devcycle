@@ -24,8 +24,7 @@ lives in [`references/config.md`](../../references/config.md) § The profile, wh
 Resolution order, in one rule: **an option you configured explicitly wins verbatim, always;
 an option left at its default never pins anything the profile governs.** The profile sets the
 stage dimensions in the matrix `references/config.md` owns, and `reviewDepth`'s default, `auto`,
-decides the branch review by risk at every profile — switching to `thorough` does not turn it into
-a `panel`, and a value you pinned, such as `reviewDepth: single`, stands and the profile never
+decides the branch review by risk at every profile — and a value you pinned, such as `reviewDepth: single`, stands and the profile never
 moves it. A `profile` that is unset or set to anything outside
 the three reads as `standard`.
 
@@ -91,7 +90,7 @@ and silently runs every knob at its fallback. [`docs/platform-notes.md`](../plat
 | `profile` | Cost against rigor, across every stage at once | `lean` / `standard` / `thorough` | `standard` |
 | `gitPolicy` | What the finish stage may do with git | `local-commits-only` / `push-allowed` / `open-pr` | `local-commits-only` |
 | `docTrackingPolicy` | What devcycle attempts to commit (the repo's `.gitignore` still decides what lands) | `standard` / `all-local` / `all-tracked` | `standard` |
-| `reviewDepth` | How the branch review runs | `auto` / `profile` / `single` / `panel` | `auto` (risk-based at every profile: `single` unless a risk signal matches, then it asks before a panel; `profile` takes the profile's row) |
+| `reviewDepth` | How the branch review runs | `auto` / `profile` / `single` | `auto` (names any risk signal it finds; `profile` takes the profile's row, `single` at every profile) |
 | `onDeviceGate` | Who settles the on-device checklist | `auto` / `human-required` / `auto-ok` | `auto` (the agent checks first; you judge the rest) |
 | `implementerModel` | Model for implementer subagents | `auto` / model id / comma-separated pool | `auto` (derived per task; set a model id to pin) |
 | `taskReviewerModel` | Model for per-task reviewers | `auto` / model id / comma-separated pool | `auto` (derived per task; set a model id to pin) |
@@ -123,29 +122,21 @@ repo's default branch (direct pushes there are never allowed) — and falls back
 `local-commits-only` behavior for that run if either is true, stating why in the finish
 stage's output. `local-commits-only` is unaffected either way; it never pushes.
 
-**`reviewDepth`** picks the branch-review engine. `auto`, the default, is risk-based at every
-profile. It is `single` unless the change matches a risk signal in one of eight classes:
+**`reviewDepth`** decides where a matched risk signal is named in the branch review, which always runs `single`. `auto`, the default, scans the change for a risk signal in one of eight classes:
 authentication and security code; hooks and guards; CI, release and deploy definitions; schema
 and migration files; secrets and credential material; dependency changes; process execution, eval,
-destructive shell and raw HTML sinks; weakened tests. On a match it asks one question naming the
-signals, warning that panel mode can be expensive, with an estimate; your answer holds for the rest
-of the cycle's branch review. A whole-repo review under `auto` is `single`, with a note that
-`reviewDepth=panel` is available. Size never picks the panel, and neither does `profile=thorough`.
-`profile` takes the profile's branch-review row, and `panel` pins the panel. `single` never runs a
-panel: the panel refuses to start without a decision record that allows it, and under `single`
-matched signals are named in the report and never escalate. Doctor lists every run where a panel
-ran that the knob did not allow. [`playbooks/reviewing-code.md`](../../playbooks/reviewing-code.md)
-§ 3 owns the rule, and the review report's `Depth:` line says which engine was picked and why.
+destructive shell and raw HTML sinks; weakened tests. On a match the report's `Depth:` line
+names the signals; the review itself runs the same. A whole-repo review under `auto` is not
+scanned. `profile` takes the profile's branch-review row, which is `single` at every profile, and
+`auto` and `single` run the same review and differ only in where a matched signal is named.
+[`playbooks/reviewing-code.md`](../../playbooks/reviewing-code.md) § 3 owns the rule, and the
+review report's `Depth:` line says how the depth was picked and why.
 `single` gives each of the review's two to five criteria lenses its own fresh read-only
 reviewer, then one more reader re-verifies every finding against the code: one reviewer per lens
-plus one, and a complete review in its own right, not a degraded panel. For a small one-package diff with no risk signal, `single` runs one combined-lens reviewer instead, and the refutation reader only when it found something. No review is planned around
+plus one, and a complete review in its own right. For a small one-package diff with no risk signal, `single` runs one combined-lens reviewer instead, and the refutation reader only when it found something. No review is planned around
 Claude Code's built-in `code-review` skill (entry A-8 of the
 [assumption register](../platform-assumptions/README.md) says why); if you have run it on the branch yourself, its findings are folded in and the engine line says `single + user-run
-code-review`. `panel` runs `review-panel.js` instead: two to five read-only reviewers,
-each with a lens built from the criteria the review is measuring against (spec compliance
-when a spec governs the branch, then groupings drawn from `quality-criteria.md` and the
-repo's own conventions), whose findings are adversarially re-verified against the code and
-merged into one report — slower and more expensive, harder to fool.
+code-review`.
 
 ### The risk file: `.claude/devcycle-risk.json`
 

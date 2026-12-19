@@ -6,30 +6,23 @@ import { join } from "node:path";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { atomicWrite } from "../../scripts/atomic-write.mjs";
 import store from "../../workflows/lib/result-store.js";
-import panel from "../../workflows/review-panel.js";
 
 const quiet = { atomicWrite, log() {} };
 
-test("the panel re-exports the store's lensResultFile rather than keeping its own", () => {
-  assert.equal(panel.lensResultFile, store.lensResultFile);
-});
-
-test("the file names both engines share are fixed", () => {
-  assert.deepEqual(
-    [store.SAVED_ARGS_FILE, store.LENS_SET_FILE, store.REFUTATION_FILE],
-    ["_args.json", "_lenses.json", "_refutation.json"],
-  );
+test("the file names the engine keeps are fixed, and the panel's saved-arguments name is gone", () => {
+  assert.deepEqual([store.LENS_SET_FILE, store.REFUTATION_FILE], ["_lenses.json", "_refutation.json"]);
+  assert.equal(Object.hasOwn(store, "SAVED_ARGS_FILE"), false);
   assert.ok(store.RESULT_DIR_SHAPE.test("/repo/.devcycle/review/round-1"));
   assert.ok(!store.RESULT_DIR_SHAPE.test("/repo/.devcycle/review/round-1/x"));
 });
 
-test("a lens file and the refutation file keep the panel's on-disk bytes", () => {
+test("a lens file and the refutation file keep their on-disk bytes", () => {
   const dir = join(makeTempDir("devcycle-result-store-"), ".devcycle", "review", "round-1");
   const s = store.createResultStore(dir, quiet);
   const finding = { file: "src/a.js", line: 1, claim: "wrong value", severity: "high", measuredAgainst: "the spec", needsExecution: false, lens: "alpha" };
   s.put("alpha.json", "k1", { findings: [finding], strengths: [] });
   s.put("_refutation.json", "r1", { verified: true, verification: "read src/a.js" });
-  s.save("_args.json", { scope: { ref: "HEAD" } });
+  s.save("_lenses.json", { scope: { ref: "HEAD" } });
   assert.equal(
     readFileSync(join(dir, "alpha.json"), "utf8"),
     '{\n  "k1": {\n    "findings": [\n      {\n        "file": "src/a.js",\n        "line": 1,\n        "claim": "wrong value",\n' +
@@ -37,7 +30,7 @@ test("a lens file and the refutation file keep the panel's on-disk bytes", () =>
       '      }\n    ],\n    "strengths": []\n  }\n}\n',
   );
   assert.equal(readFileSync(join(dir, "_refutation.json"), "utf8"), '{\n  "r1": {\n    "verified": true,\n    "verification": "read src/a.js"\n  }\n}\n');
-  assert.equal(readFileSync(join(dir, "_args.json"), "utf8"), '{\n  "scope": {\n    "ref": "HEAD"\n  }\n}\n');
+  assert.equal(readFileSync(join(dir, "_lenses.json"), "utf8"), '{\n  "scope": {\n    "ref": "HEAD"\n  }\n}\n');
 });
 
 test("a second store over the same directory reads what the first one wrote, and keeps adding to it", () => {
@@ -66,8 +59,8 @@ test("a write that fails is logged and returns false, never throws", () => {
   const logged = [];
   const s = store.createResultStore(dir, { atomicWrite: () => { throw new Error("disk full"); }, log: (m) => logged.push(m) });
   assert.equal(s.put("alpha.json", "k1", { findings: [], strengths: [] }), false);
-  assert.equal(s.save("_args.json", {}), false);
-  assert.deepEqual(logged, ["result file alpha.json not written: disk full", "result file _args.json not written: disk full"]);
+  assert.equal(s.save("_lenses.json", {}), false);
+  assert.deepEqual(logged, ["result file alpha.json not written: disk full", "result file _lenses.json not written: disk full"]);
   assert.equal(existsSync(join(dir, "alpha.json")), false);
 });
 

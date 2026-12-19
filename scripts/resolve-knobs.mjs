@@ -21,7 +21,7 @@ export const ROSTER = [
   { key: "profile", kind: "enum", values: ["lean", "standard", "thorough"], fallback: "standard" },
   { key: "gitPolicy", kind: "enum", values: ["local-commits-only", "push-allowed", "open-pr"], fallback: "local-commits-only" },
   { key: "docTrackingPolicy", kind: "enum", values: ["all-local", "standard", "all-tracked"], fallback: "standard" },
-  { key: "reviewDepth", kind: "enum", values: ["auto", "profile", "single", "panel"], fallback: "auto", profileRow: profileRow("single", "single", "panel") },
+  { key: "reviewDepth", kind: "enum", values: ["auto", "profile", "single"], fallback: "auto", profileRow: profileRow("single", "single", "single") },
   { key: "onDeviceGate", kind: "enum", values: ["auto", "human-required", "auto-ok"], fallback: "auto" },
   { key: "implementerModel", kind: "model", fallback: "auto" },
   { key: "taskReviewerModel", kind: "model", fallback: "auto" },
