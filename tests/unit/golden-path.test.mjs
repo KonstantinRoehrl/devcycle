@@ -624,6 +624,7 @@ test("routine: one verdict in triage, its tier in the fast-path playbook", () =>
   assert.ok(tier.includes('node "${CLAUDE_PLUGIN_ROOT}/scripts/review-depth.mjs" scan --base'));
   assert.match(tier, /\*\*escalate to the full cycle\*\*/);
   assert.match(tier, /\*\*stay routine with the full lens review\*\*/);
+  assert.match(tier, /set `- size:` to `none`/, "the escalation must leave the size row in place as none");
   assert.match(read("references/resume.md"), /^- size: <trivial\|routine\|bulk\|none/m);
 });
 

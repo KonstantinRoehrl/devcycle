@@ -7,7 +7,7 @@ are evidence of their moment — they get a forward pointer here, never a rewrit
 
 ## 2026-12-19 — The branch review's fix passes grow the stage-counter owner by one pointer (#625)
 
-**Decision:** `references/delegation.md` § The short paths says the escalate-on-counters rule covers the trivial tier and points the routine tier at its own triggers in `playbooks/taking-the-fast-path.md`; the fast-path playbook's escalation step also deletes the state file's `size:` row; `commands/cycle.md`'s confirmation paragraph says a ready ticket will be the spec.
+**Decision:** `references/delegation.md` § The short paths says the escalate-on-counters rule covers the trivial tier and points the routine tier at its own triggers in `playbooks/taking-the-fast-path.md`; the fast-path playbook's escalation step also rewrites the state file's `size:` row to `none`; `commands/cycle.md`'s confirmation paragraph says a ready ticket will be the spec.
 
 **Why:** the whole-branch review found the stage-budget owner contradicting the routine tier, an escalated routine ticket stranded on `size: routine`, and a ticket-as-spec choice the user was never told about. Each fix is a pointer or one sentence, and the rule stays in one file.
 
