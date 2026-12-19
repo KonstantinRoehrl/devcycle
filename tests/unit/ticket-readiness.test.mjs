@@ -104,6 +104,20 @@ test("a negated open-question phrase is not a marker, an affirmative one still i
   assert.equal(readiness(READY + "No open questions remain.", { repoRoot: dir }).ready, true);
 });
 
+test("a negation far from the phrase, past punctuation, or inside a hyphenated word does not hide a real open question", () => {
+  const dir = repoWith({ "src/fetch.js": "export function fetchOnce() {}\n" });
+  const markers = (extra) => readiness(READY + extra, { repoRoot: dir }).openMarkers;
+  for (const open of [
+    "There is no agreed retry count, open question: how many?",
+    "Retries are out of scope (no decision yet) - open question: which backoff?",
+    "This is a no-op for now, open question: which?",
+    "There is no-op open question: which?",
+    "No, open question: which?",
+  ])
+    assert.deepEqual(markers(open), ["open question"], open);
+  assert.equal(readiness(READY + "There is no agreed retry count, open question: how many?", { repoRoot: dir }).ready, false);
+});
+
 test("a prose host path is not a named repo path, while a repo directory that looks like a host still is", () => {
   const dir = repoWith({ "src/fetch.js": "export function fetchOnce() {}\n", "docs.io/guide/index.html": "<p></p>\n" });
   const out = readiness(READY + "See example.com/guide/index.html and `docs.io/guide/index.html`.\n", { repoRoot: dir });

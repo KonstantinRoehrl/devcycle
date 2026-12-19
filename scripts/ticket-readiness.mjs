@@ -17,8 +17,9 @@ const SYMBOL_RE = /^([A-Za-z_$][\w$]*)(?:\(\))?$/;
 // stays a word, not a marker; matches are merged back into line order.
 const PHRASE_MARKER_RE = /<tbd>|open question|decide at/gi;
 const WORD_MARKER_RE = /\b(?:TBD|TODO)\b/g;
-// "No open questions remain" states there are none: a negation earlier in the same clause cancels the phrase.
-const NEGATED_RE = /\b(?:no|none|zero|resolved|without)\b[^.;:!?]*$/i;
+// "No open questions remain" states there are none: a negation word among the two words directly before the phrase,
+// with no punctuation between and not the head of a hyphenated word ("no-op"), cancels it.
+const NEGATED_RE = /(?:^|[^\w-])(?:no|none|zero|resolved|without)\s+(?:[\w'-]+\s+)?$/i;
 const HOSTNAME_RE = /^[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}$/;
 
 const hasExtension = (token) => /\.[A-Za-z0-9]+$/.test(token.slice(token.lastIndexOf("/") + 1));
