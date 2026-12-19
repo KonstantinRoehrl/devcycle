@@ -56,7 +56,7 @@ export function recordDeath({ ledgerPath, task, role, round, recordPath }) {
 
 const LEDGER_REL = ".devcycle/ledger.md";
 // A transcript silent this long, with no end and no tool call still inside its ceiling, is quiet: longer
-// than the Bash tool's 10-minute ceiling, so a long gate run never reads quiet.
+// than the Bash tool's timeout ceiling (`bash-timeout-ceiling`, `references/platform-sources.md` § Facts), so a long gate run never reads quiet.
 export const QUIET_MS = Number(process.env.DEVCYCLE_DISPATCH_QUIET_MS) || 15 * 60_000;
 export const TOOL_CEILING_MS = Number(process.env.DEVCYCLE_DISPATCH_TOOL_CEILING_MS) || 11 * 60_000;
 // A dispatch record this old with no transcript naming its brief: the Agent call never happened.

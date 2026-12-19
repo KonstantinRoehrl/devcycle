@@ -15,7 +15,7 @@ import { HelpRequest, UsageError, checkTaskId, taskFlags, taskGate, usageLine, w
 
 const FLAGS = { "--task": "value", "--phase": "value", "--cmd": "value", "--ledger": "value", "--await": "none" };
 const PHASES = ["before", "after", "red"];
-// Under the Bash tool's 10-minute ceiling, so one --await is always one bounded foreground call.
+// Under the Bash tool's timeout ceiling (`bash-timeout-ceiling`, `references/platform-sources.md` § Facts), so one --await is always one bounded foreground call.
 export const AWAIT_TIMEOUT_MS = Number(process.env.DEVCYCLE_AWAIT_TIMEOUT_MS) || 9 * 60_000;
 // A capture backgrounded a moment ago may not have written its marker yet.
 const AWAIT_START_GRACE_MS = Number(process.env.DEVCYCLE_AWAIT_START_GRACE_MS) || 5_000;
