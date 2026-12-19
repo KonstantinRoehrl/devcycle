@@ -4,7 +4,7 @@ import { mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { spawnSync } from "node:child_process";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
-import { markHandoff, notifyLines, notificationKnob, parseHandoff, withHandoffRow } from "../../scripts/handoff-mark.mjs";
+import { leadLine, markHandoff, notifyLines, notificationKnob, parseHandoff, withHandoffRow } from "../../scripts/handoff-mark.mjs";
 import { recordPath } from "../../scripts/run-record.mjs";
 import { slowTier } from "./helpers.mjs";
 
@@ -105,19 +105,40 @@ test("cli --pending writes the row and prints it, with no notification", () => {
   assert.equal(readFileSync(p, "utf8"), withHandoffRow(STATE, "pending", stamp));
 });
 
-test("cli --ready --action clear prints the notify lines after the mark; continue and started print none", () => {
+test("cli --ready prints the lead line after the mark and before the notify lines; started prints neither", () => {
   const p = stateFile();
   const clear = run(["--state", p, "--ready", "--action", "clear", "--completed", "planning"]);
   assert.equal(clear.status, 0, clear.stderr);
   const lines = clear.stdout.trim().split("\n");
   assert.match(lines[0], /^handoff: ready \S+$/);
-  assert.deepEqual(lines.slice(1), ["notify: terminal devcycle: planning done — safe to /clear + /devcycle:continue",
+  assert.equal(lines[1], "lead: Clear needed: type /clear, then /devcycle:continue to carry on with planning. Nothing runs until you do, or say continue anyway.");
+  assert.deepEqual(lines.slice(2), ["notify: terminal devcycle: planning done — safe to /clear + /devcycle:continue",
     "notify: push devcycle: planning done — safe to /clear + /devcycle:continue"]);
-  for (const action of ["continue", "started"]) {
-    const r = run(["--state", p, "--ready", "--action", action]);
-    assert.equal(r.status, 0, r.stderr);
-    assert.equal(r.stdout.trim().split("\n").length, 1, action);
+  const cont = run(["--state", p, "--ready", "--action", "continue"]);
+  assert.equal(cont.status, 0, cont.stderr);
+  assert.deepEqual(cont.stdout.trim().split("\n").slice(1), ["lead: No clear needed: carry on with planning in this session now."]);
+  const started = run(["--state", p, "--ready", "--action", "started"]);
+  assert.equal(started.status, 0, started.stderr);
+  assert.equal(started.stdout.trim().split("\n").length, 1, "a driver start prints no lead line");
+});
+
+test("leadLine: Continue never names a command to type; the halting actions name what to type", () => {
+  const cont = leadLine({ action: "continue", stage: "finish" });
+  assert.equal(cont, "No clear needed: carry on with finish in this session now.");
+  assert.equal(leadLine({ action: "continue", stage: "done" }), "No clear needed: the cycle is done.");
+  assert.equal(leadLine({ action: "continue", stage: null }), "No clear needed: the cycle is done.");
+  for (const line of [cont, leadLine({ action: "continue", stage: "done" })]) {
+    assert.ok(!line.includes("/clear"), line);
+    assert.ok(!line.includes("/devcycle:continue"), line);
   }
+  const clear = leadLine({ action: "clear", stage: "execution" });
+  assert.equal(clear, "Clear needed: type /clear, then /devcycle:continue to carry on with execution. Nothing runs until you do, or say continue anyway.");
+  const fresh = leadLine({ action: "fresh", stage: "on-device" });
+  assert.equal(fresh, "Fresh session needed: start a new session, then run /devcycle:continue to carry on with on-device. Nothing runs until you do.");
+  assert.match(leadLine({ action: "clear", stage: "done" }), /carry on with the cycle\./);
+  assert.match(leadLine({ action: "fresh", stage: null }), /carry on with the cycle\./);
+  for (const action of ["started", "stopped"]) assert.equal(leadLine({ action, stage: "execution" }), null, action);
+  assert.equal(leadLine({ action: "continue", stage: "execution", rule: "stopped" }), null, "a /devcycle:stop mark prints no lead");
 });
 
 test("notifyLines: a stop with no detail drops the reason clause instead of printing a dangling comma", () => {
@@ -192,7 +213,7 @@ test("markHandoff records the session end on a ready mark only, and a state with
   assert.equal(markHandoff({ statePath: p, state: "pending", env: {} }).sessionEnd, undefined);
   const ready = markHandoff({ statePath: p, state: "ready", action: "clear", completed: "planning", env: { CLAUDE_CODE_SESSION_ID: "sess-1" } });
   assert.equal(ready.sessionEnd?.written, false, "the fixture's run id abc is not a run");
-  assert.equal(ready.lines.length, 3, "the printed lines are unchanged");
+  assert.equal(ready.lines.length, 4, "the mark, the lead line and the two notify lines");
 });
 
 test("cli --ready through a relative --state records the passed rule and the recommended action; started is the table's reset and stopped a stop", () => {
