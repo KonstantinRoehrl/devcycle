@@ -12,8 +12,6 @@ import { claudeConfigHome } from "./claude-settings.mjs";
 import { parseFlags, requireValue } from "./cli-flags.mjs";
 import { parsePool } from "./model-pool.mjs";
 
-const profileRow = (lean, standard, thorough) => ({ lean, standard, thorough });
-
 // Roster order is references/config.md § The knob roster's order, and the order `knobs:` prints in.
 // A `live` knob's reader takes the global value itself rather than the `knobs:` line
 // (references/config.md § Knob channel), so a cycle cannot keep an older value of it.
@@ -21,7 +19,6 @@ export const ROSTER = [
   { key: "profile", kind: "enum", values: ["lean", "standard", "thorough"], fallback: "standard" },
   { key: "gitPolicy", kind: "enum", values: ["local-commits-only", "push-allowed", "open-pr"], fallback: "local-commits-only" },
   { key: "docTrackingPolicy", kind: "enum", values: ["all-local", "standard", "all-tracked"], fallback: "standard" },
-  { key: "reviewDepth", kind: "enum", values: ["auto", "profile", "single"], fallback: "auto", profileRow: profileRow("single", "single", "single") },
   { key: "onDeviceGate", kind: "enum", values: ["auto", "human-required", "auto-ok"], fallback: "auto" },
   { key: "implementerModel", kind: "model", fallback: "auto" },
   { key: "taskReviewerModel", kind: "model", fallback: "auto" },
@@ -127,21 +124,18 @@ export function resolveKnobs(raw, { stored = {} } = {}) {
   const knobs = {};
   const explicit = [];
   const warnings = [];
-  const resolveOne = (entry, profile) => {
+  const resolveOne = (entry) => {
     const value = raw[entry.key];
     if (isUnset(value)) return entry.fallback;
     const normalized = inSet(entry, value);
     if (normalized !== null) {
       if (normalized !== entry.fallback || inSet(entry, stored[entry.key] ?? "") === normalized) explicit.push(entry.key);
-      // `profile` is the one explicit value not kept verbatim: it names the profile's row.
-      return entry.profileRow && normalized === "profile" ? entry.profileRow[profile] : normalized;
+      return normalized;
     }
     warnings.push(`${entry.key}=${value.trim()} is not one of ${allowedSet(entry)}; using ${entry.fallback}`);
     return entry.fallback;
   };
-  const [profileEntry, ...rest] = ROSTER;
-  knobs.profile = resolveOne(profileEntry, undefined);
-  for (const entry of rest) knobs[entry.key] = resolveOne(entry, knobs.profile);
+  for (const entry of ROSTER) knobs[entry.key] = resolveOne(entry);
   return { knobs, explicit, warnings };
 }
 
@@ -167,7 +161,7 @@ export function parseRecordedLine(line, renames = KNOB_RENAMES) {
 
 // A recorded `auto` on a knob whose fallback is not `auto` is only the unset spelling, which that
 // knob's resolution never prints, so it is no difference. Where the fallback is `auto` -- the
-// `*Model` knobs, reviewDepth, onDeviceGate -- the line prints it, so a recorded `auto` is a value
+// `*Model` knobs, onDeviceGate -- the line prints it, so a recorded `auto` is a value
 // like any other. A live knob is never a difference: keeping its recorded value would change
 // nothing its reader does.
 export function compareKnobs(recorded, knobs) {

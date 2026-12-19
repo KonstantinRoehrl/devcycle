@@ -112,23 +112,42 @@ lens, and its Abstraction section applies when that criterion is confirmed.
 
 ## 3. Engine selection
 
-The `reviewDepth` knob on the `knobs:` line and the risk scan set the depth line; every review runs
-the one engine below. Every caller runs `select` once, before it, passing `--caller cycle --run <state.run>`
-when a state file's `run:` is in hand and `--caller standalone` otherwise:
+Every review runs `single`; the risk scan decides whether to ask one question first. Every caller first runs `select` once, passing `--caller cycle --run <state.run>`
+when a state file's `run:` is in hand and `--caller standalone` otherwise, and `--lenses <lens count>`
+from § 2:
 
 ```bash
-node "${CLAUDE_PLUGIN_ROOT}/scripts/review-depth.mjs" select --reviewDepth <knob> --scope <branch|files|repo> --caller <cycle|standalone> [--run <id>] [--base "$base" --branch "$branch" | --paths <path>…] [--lensPlan full]
+node "${CLAUDE_PLUGIN_ROOT}/scripts/review-risk.mjs" select --scope <branch|files|repo> --caller <cycle|standalone> [--run <id>] --lenses <lens count> [--base "$base" --branch "$branch" | --paths <path>…] [--riskAnswer skipped] [--lensPlan full]
 ```
 
-It prints one JSON object and writes the decision record at its `recordPath`. `auto` scans the changed
-paths and added lines for risk signals, never their size. The script owns the built-in list, and a repo
-extends or quiets it in `.claude/devcycle-risk.json`. A match under `auto` is named in the depth line and
-under `single` in the `note`; the review itself is the same either way. A non-zero exit means `single`,
-and its stderr goes in the depth line.
+It prints one JSON object and writes the decision record at its `recordPath`. It scans the changed
+paths and added lines for risk signals, never their size. The script owns the built-in list; a repo
+extends or quiets it in `.claude/devcycle-risk.json`. A non-zero exit means no question: the review runs
+§ 2's lenses, stderr in the risk line.
+
+Verdict `single` runs § 2's lenses as they are. Verdict `ask-lenses` means a risk signal matched: before
+any reviewer is dispatched, ask one AskUserQuestion that names each entry of `signals` with its `paths`,
+proposes one or more extra lens charters that cover them (worded against
+`references/quality-criteria.md`), says each counts toward the 2–5 lens charters and, when `lensRoom` is
+smaller than the proposal, which existing lens each would merge into, and offers **Add** or **Skip**.
+Record the reply:
+
+```bash
+node "${CLAUDE_PLUGIN_ROOT}/scripts/review-risk.mjs" answer --caller <cycle|standalone> --riskLenses <added|added-driven|skipped> [--lens <key>=<charter>]…
+```
+
+An Other answer that names its own lens is `added` with that charter, anything else is `skipped`, and
+either appends `user-correction-at-gate` inside a cycle run (`references/ledger.md` owns that
+condition). Driven (unattended), the question is not asked: add the proposed lenses, record
+`added-driven` as the `--riskLenses` value, and name them in the report; there is no stop. The decision
+record keeps each added lens's key and charter (`addedLenses`), which a `select` re-run for the same run
+returns with the answer. Every round's `save-lenses` payload is § 2's lenses plus those, so a round
+that died before saving its lens set, and each later round, seed them again. A matched signal keeps the `full` plan
+whatever the answer.
 
 **`single`** dispatches one fresh-context `devcycle:red-team-reviewer` per lens, in parallel, then one
-refutation reader: one reviewer dispatch per lens plus one.
-Under `lensPlan: combined` — `select` returns it for a small one-package diff with no risk signal, a rule `scripts/review-depth.mjs` owns — the lens reviewers are one: a single reviewer whose charter is every lens's charter as one lens, keyed `combined`, and step 3's refutation reader runs only when it returned findings. Under `full`, each lens is its own reviewer.
+refutation reader.
+Under `lensPlan: combined` — `select` returns it for a small one-package diff with no risk signal, a rule `scripts/review-risk.mjs` owns — the lens reviewers are one: a single reviewer, keyed `combined`, whose charter is every lens's charter in one, and step 3's refutation reader runs only when it returned findings. Under `full`, each lens is its own reviewer.
 
 1. **Lens reviewers.** Each gets § 4's payload narrowed to its own lens charter, plus the matched
    lessons and, when the caller supplied them, § 2's orientation digest and hotspot list. The prompt
@@ -191,7 +210,7 @@ path where feasible, per `findings.md`'s evidence discipline. A headline number 
 a normalization step every other code path performs can read as correct from the source alone and
 still be wrong in practice. Unverified findings are marked, never dropped; findings are then
 deduplicated across lenses and ranked: read `${CLAUDE_PLUGIN_ROOT}/references/findings.md` for
-the severity vocabulary, core fields, evidence discipline and machine ordering they follow. Depth
+the severity vocabulary, core fields, evidence discipline and machine ordering they follow. The risk answer
 never weakens step 1 or this pass, which is real machinery at every profile rather than a paragraph
 performed by hand. A red test explained
 as pre-existing/flaky/unrelated/environmental without a logged clean-HEAD-vs-change reproduction
@@ -210,10 +229,10 @@ dependency in the finding itself; the findings document carries it into its orde
 **The branch-review stage returns exactly this and stops**, never reading the findings document
 playbook: findings in `references/findings.md`'s shape plus an **engine line** naming what ran —
 `single` or `single + user-run code-review`, recorded verbatim, no
-variants — and a **depth line**, the `depthLine` the last `review-depth.mjs` call printed, verbatim:
-`Depth: single (set)`, `Depth: auto → single (no risk signal)`,
-`Depth: auto → single (whole-repo scope)`, `Depth: auto → single (risk signals: <labels>)`
-or `Depth: auto → single (scan failed: <why>)`. An audit run states the same line in its coverage statement.
+variants — and a **risk line**, the `riskLine` the last `review-risk.mjs` call printed, verbatim, in
+exactly one of these forms: `Risk: no signal`, `Risk: scan failed (<why>)`,
+`Risk: whole-repo scope, not scanned`, `Risk: <labels> → lenses added: <keys>`,
+`Risk: <labels> → lenses added (driven): <keys>` or `Risk: <labels> → lenses skipped`. An audit run states the same line in its coverage statement.
 The rounds-and-cap loop, spec-requirement enumeration, the ledger cross-check and every
 state-file and handoff duty belong to that stage. An audit run or a `/devcycle:maintain` pass then
 reads `${CLAUDE_PLUGIN_ROOT}/playbooks/writing-the-findings-document.md`, at every scope.

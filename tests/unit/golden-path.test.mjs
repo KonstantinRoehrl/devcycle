@@ -621,7 +621,7 @@ test("routine: one verdict in triage, its tier in the fast-path playbook", () =>
   const tier = sectionText(fast, "routine-tier");
   assert.ok(tier, "playbooks/taking-the-fast-path.md has no ## Routine tier section");
   assert.match(tier, /- size: routine/);
-  assert.ok(tier.includes('node "${CLAUDE_PLUGIN_ROOT}/scripts/review-depth.mjs" scan --base'));
+  assert.ok(tier.includes('node "${CLAUDE_PLUGIN_ROOT}/scripts/review-risk.mjs" scan --base'));
   assert.match(tier, /\*\*escalate to the full cycle\*\*/);
   assert.match(tier, /\*\*stay routine with the full lens review\*\*/);
   assert.match(tier, /set `- size:` to `none`/, "the escalation must leave the size row in place as none");
@@ -1133,36 +1133,54 @@ test("branch review skips on-device only when no checklist exists and nothing re
   );
 });
 
-test("reviewing-code § 3 runs one engine through review-depth.mjs, and branch review records the knob and the lens plan", () => {
+test("reviewDepth is retired: a changelog notice, a retired contract knob, and no setting surface names it", () => {
+  assert.match(read("docs/configuration/config-changelog.md"), /change: removed\n  key: reviewDepth\n  note: "[^"]+"/);
+  const contract = JSON.parse(read("tests/fixtures/cycle-format-contract.json"));
+  assert.ok(contract.retiredKnobs.includes("reviewDepth"), "reviewDepth is not a retired contract knob");
+  assert.ok(contract.knobs.includes("reviewDepth"), "the contract's knob list lost reviewDepth, which silences the format check");
+  for (const p of [".claude-plugin/plugin.json", "commands/cycle.md", "commands/continue.md", "commands/learn.md", "commands/maintain.md",
+    "commands/onboard.md", "commands/reconcile.md", "commands/review.md", "commands/verify.md", "references/config.md",
+    "references/first-run-config.md", "docs/configuration/README.md", "docs/design/README.md", "scripts/plan-bench.mjs", "scripts/resolve-knobs.mjs"])
+    assert.ok(!read(p).includes("reviewDepth"), `${p} still names reviewDepth`);
+});
+
+test("reviewing-code § 3 asks the risk-lens question through review-risk.mjs, and branch review records the answer", () => {
+  assert.ok(existsSync(join(root, "scripts/review-risk.mjs")) && !existsSync(join(root, "scripts/review-depth.mjs")), "the script is not renamed");
   const code = read("playbooks/reviewing-code.md");
   const engine = code.slice(code.indexOf("## 3. Engine selection"), code.indexOf("## 4. "));
-  assert.ok(engine.includes('node "${CLAUDE_PLUGIN_ROOT}/scripts/review-depth.mjs" select --reviewDepth <knob> --scope <branch|files|repo> --caller <cycle|standalone>'),
-    "§ 3 no longer selects through review-depth.mjs select");
-  for (const gone of ["review-panel", "DEVCYCLE_PANEL_MODEL", "consent --answer", "maxChunks", "--profile <profile>", "can be expensive"])
+  assert.ok(engine.includes('node "${CLAUDE_PLUGIN_ROOT}/scripts/review-risk.mjs" select --scope <branch|files|repo> --caller <cycle|standalone>'),
+    "§ 3 no longer runs the risk scan through review-risk.mjs select");
+  assert.ok(engine.includes('node "${CLAUDE_PLUGIN_ROOT}/scripts/review-risk.mjs" answer --caller <cycle|standalone> --riskLenses <added|added-driven|skipped>'),
+    "§ 3 no longer records the answer");
+  assert.match(engine, /\*\*Add\*\* or \*\*Skip\*\*/, "the question lost its two options");
+  assert.match(engine, /`added-driven`/, "a driven run no longer adds the lenses without asking");
+  assert.match(engine, /`user-correction-at-gate`/, "an Other answer no longer appends the correction event");
+  assert.match(engine, /save-lenses/, "added lenses no longer join the round's saved lens set");
+  for (const gone of ["reviewDepth", "review-depth.mjs", "`Depth: ", "needs-user"])
     assert.ok(!code.includes(gone), `reviewing-code.md still names ${gone}`);
-  assert.doesNotMatch(code, /\bpanel\b/i, "reviewing-code.md still names the panel");
-  assert.doesNotMatch(engine, /changed[- ]lines?|threshold|profile's branch-review row/, "§ 3 still sizes the engine by volume or by profile");
-  for (const form of ["Depth: single (set)", "Depth: auto → single (no risk signal)", "Depth: auto → single (whole-repo scope)",
-    "Depth: auto → single (risk signals: <labels>)", "Depth: auto → single (scan failed: <why>)"])
-    assert.ok(code.includes("`" + form + "`"), `§ 4 lost the depth-line form ${form}`);
+  for (const form of ["Risk: no signal", "Risk: scan failed (<why>)", "Risk: whole-repo scope, not scanned", "Risk: <labels> → lenses added: <keys>",
+    "Risk: <labels> → lenses added (driven): <keys>", "Risk: <labels> → lenses skipped"])
+    assert.ok(code.includes("`" + form + "`"), `§ 4 lost the risk-line form ${form}`);
   const branch = read("playbooks/reviewing-the-branch.md");
-  assert.doesNotMatch(branch, /\bpanel\b|_args\.json/, "reviewing-the-branch.md still names the panel");
-  assert.match(branch, /- `reviewDepth` — [^\n]*`playbooks\/reviewing-code\.md` § 3/);
-  assert.ok(branch.includes("- Depth: <the depth line `playbooks/reviewing-code.md` § 4 names>"), "the report template has no depth line");
+  assert.ok(!branch.includes("reviewDepth"), "reviewing-the-branch.md still names reviewDepth");
+  assert.ok(branch.includes("--kind event --event review-depth --stage branch-review --riskLenses <none|added|added-driven|skipped> --lensPlan <combined|full>"),
+    "branch review no longer records the risk-lens answer");
+  assert.ok(branch.includes("- Risk: <the risk line `playbooks/reviewing-code.md` § 4 names>"), "the report template has no risk line");
   assert.ok(branch.includes("- Signals: <the select call's note, or none>"), "the report template has no signals line");
-  assert.ok(branch.includes("--kind event --event review-depth --stage branch-review --reviewDepth single --depthKnob <auto|single> --lensPlan <combined|full>"),
-    "branch review no longer records the knob and the lens plan");
   assert.ok(branch.includes("`.devcycle/review/decision.json`"), "branch review no longer names the cycle's decision record");
-  assert.ok(read("playbooks/verifying-on-device.md").includes("`.devcycle/review/decision.json`"), "the on-device fix round no longer names the decision record");
+  const fast = read("playbooks/taking-the-fast-path.md");
+  assert.ok(fast.includes('node "${CLAUDE_PLUGIN_ROOT}/scripts/review-risk.mjs" scan --base'), "the fast path's risk scan is not renamed");
+  assert.ok(fast.includes("--riskAnswer skipped"), "the fast path's stay-routine answer no longer counts as the risk answer");
   const row = read("references/ledger.md").split("\n").find((l) => l.startsWith("| `event` |"));
-  assert.match(row, /`review-depth` once per in-cycle branch review.*`depthKnob: auto\|single`/);
-  assert.ok(row.includes("an older record may also carry `panel` and `consent`"), "the ledger row no longer says what an old record may carry");
+  assert.match(row, /`review-depth` once per in-cycle branch review.*`riskLenses: none\|added\|added-driven\|skipped`/);
+  assert.ok(row.includes("an older record may also carry `reviewDepth`, `depthKnob`, `consent` and `panel`"), "the ledger row no longer says what an old record may carry");
   assert.match(row, /`playbooks\/reviewing-the-branch\.md` \(`review-depth`\) \|$/);
-  assert.match(read("references/findings.md"), /`playbooks\/reviewing-code\.md` § 3[^\n]*owns the per-finding JSON shape/);
-  for (const p of ["playbooks/maintaining-the-repo.md", "references/findings.md", "references/README.md", "references/assessment.md",
-    "references/stage-log.md", "references/first-run-config.md", "agents/red-team-reviewer.md", "CONTRIBUTING.md", "playbooks/verifying-on-device.md",
-    "playbooks/writing-the-findings-document.md"])
-    assert.doesNotMatch(read(p), /review-panel|DEVCYCLE_PANEL_MODEL|\bpanel\b/i, `${p} still names the panel`);
+  assert.match(read("references/config.md"), /`\.claude\/devcycle-risk\.json`[^\n]*`scripts\/review-risk\.mjs`/);
+  for (const p of ["playbooks/maintaining-the-repo.md", "playbooks/taking-the-fast-path.md", "playbooks/reviewing-the-branch.md", "commands/cycle.md",
+    "docs/playbooks/reviewing-code/README.md", "docs/playbooks/reviewing-the-branch/README.md", "docs/comparisons/reviewing-the-branch.md"])
+    assert.doesNotMatch(read(p), /reviewDepth|review-depth\.mjs/, `${p} still names reviewDepth or review-depth.mjs`);
+  for (const p of ["references/config.md", "docs/README.md"])
+    assert.ok(!read(p).includes("review-depth.mjs"), `${p} still cites review-depth.mjs`);
 });
 
 test("the panel workflow is gone, and no live file names it or its model variable", () => {
@@ -3087,7 +3105,7 @@ test("single scales to the diff: the combined lens plan is documented where sing
   assert.match(s3, /Under `lensPlan: combined`/);
   assert.match(s3, /refutation reader runs only when it returned findings/);
   assert.ok(s3.includes("[--lensPlan full]"));
-  assert.ok(read("playbooks/reviewing-the-branch.md").includes("--depthKnob <auto|single> --lensPlan <combined|full>"));
+  assert.ok(read("playbooks/reviewing-the-branch.md").includes("--riskLenses <none|added|added-driven|skipped> --lensPlan <combined|full>"));
   assert.match(read("references/ledger.md"), /`lensPlan: combined\|full`/);
   assert.ok(read("playbooks/taking-the-fast-path.md").includes("--lensPlan full"));
 });

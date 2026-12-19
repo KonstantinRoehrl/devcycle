@@ -8,7 +8,7 @@ that needs any of this names this file and does not restate it.
 Knob values reach stages through the channel below, each read by the stage
 playbook that consumes it (gitPolicy by `playbooks/finishing-the-cycle.md`,
 docTrackingPolicy by every stage that writes an artifact — § Doc tracking below owns which —
-models and review depth and the on-device gate by their stages).
+models and the on-device gate by their stages).
 
 **Resolution order — binding, and stated only here.** For every knob, in order:
 
@@ -17,13 +17,12 @@ models and review depth and the on-device gate by their stages).
    knob's allowed set. It beats the profile and any documented default, for as
    long as it stays configured. For a `*Model` knob the allowed set includes an
    ordered, comma-separated pool of ids as well as a single id —
-   `references/model-routing.md` owns what a pool means. `reviewDepth`'s `profile` is
-   the one value not kept verbatim: it resolves to the profile's branch-review row.
+   `references/model-routing.md` owns what a pool means.
 2. **Everything else falls back** — a literal placeholder and `auto` are unset, a
    value outside the knob's allowed set is invalid, and both take the same route to
    the knob's fallback in § The knob roster. `auto` is sanctioned on every knob: it is
    how a user hands the choice back without deleting the key, and is never the invalid
-   case. On `reviewDepth` and `onDeviceGate` the fallback is `auto` itself, a pick their
+   case. On `onDeviceGate` the fallback is `auto` itself, a pick its
    owning playbook makes at stage time; on the `*Model` knobs it is derived per
    `references/model-routing.md`.
 3. **`profile` itself** takes the same two steps, and falls back to `standard`.
@@ -37,7 +36,7 @@ loads, never in a file a stage opens with Read (`docs/platform-notes.md` § (a))
 stages through one channel:
 
 - **Commands resolve.** Every entry command except `/devcycle:doctor`, which consumes no knob,
-  runs `node "${CLAUDE_PLUGIN_ROOT}/scripts/resolve-knobs.mjs"` with all eighteen rendered
+  runs `node "${CLAUDE_PLUGIN_ROOT}/scripts/resolve-knobs.mjs"` with all seventeen rendered
   placeholders as its first configuration step. That invocation is the only place a
   `${user_config.<key>}` may appear; `scripts/validate.mjs` fails one anywhere else. It prints
   `knobs: <key>=<value> …` in roster order and `explicit: <keys>`, listing a key when its accepted
@@ -82,7 +81,6 @@ carry the same keys; without it the copies drift one release at a time.
 | `profile` | § The profile, below | `standard` |
 | `gitPolicy` | `playbooks/finishing-the-cycle.md` | `local-commits-only` |
 | `docTrackingPolicy` | § Doc tracking, below | `standard` |
-| `reviewDepth` | `playbooks/reviewing-the-branch.md` | `auto` — risk-based, names risk signals, per `playbooks/reviewing-code.md` § 3 |
 | `onDeviceGate` | `playbooks/verifying-on-device.md` | `auto` — agent first, per `playbooks/verifying-on-device.md` § The gate, where an in-session delegation overrides it for the cycle |
 | `implementerModel` | `playbooks/executing-waves.md` | `auto` — `references/model-routing.md` derives it per task |
 | `taskReviewerModel` | `playbooks/executing-waves.md` | `auto` — `references/model-routing.md` derives it per task |
@@ -100,7 +98,7 @@ carry the same keys; without it the copies drift one release at a time.
 
 An unset knob renders as its declared default, a literal placeholder, empty, or `auto`; the
 resolution order above owns what each resolves to, and this column only names the endpoint.
-`.claude/devcycle-risk.json`, the repo's tracked risk-signal additions and quiets, has its format owned by `scripts/review-depth.mjs` and documented in `docs/configuration/README.md`.
+`.claude/devcycle-risk.json`, the repo's tracked risk-signal additions and quiets, has its format owned by `scripts/review-risk.mjs` and documented in `docs/configuration/README.md`.
 
 ## The state file's `configured:` line
 
@@ -114,7 +112,6 @@ of knob values; `references/resume.md` owns its forms.
 | | `lean` | `standard` | `thorough` |
 | --- | --- | --- | --- |
 | planning / execution engine | devcycle-native compact | devcycle-native compact | upstream overlays |
-| branch review engine (`reviewDepth`) | `single` | `single` | `single` |
 | evidence tail in reports | 10 lines | 20 lines | 50 lines |
 | branch-review round cap | 2 | 3 | 5 |
 | audit depth | named criteria, ranked findings | full criteria sweep | full sweep + adversarial verification |

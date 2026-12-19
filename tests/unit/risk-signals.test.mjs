@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { BUILTIN_SIGNALS } from "../../scripts/risk-signals.mjs";
 import {
   MAX_SIGNAL_PATHS, RISK_FILE, RiskFileError, loadRepoRisk, matchSignals, pathChanges, rangeChanges, scanRisk,
-} from "../../scripts/review-depth.mjs";
+} from "../../scripts/review-risk.mjs";
 import { commitAll, makeRepo, sh, writeInto } from "./helpers.mjs";
 
 const REQUIRED = ["auth-security", "hooks-guards", "ci-release", "data-migrations", "secrets-config", "dependencies", "dangerous-calls", "test-weakening"];

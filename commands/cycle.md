@@ -34,7 +34,6 @@ node "${CLAUDE_PLUGIN_ROOT}/scripts/resolve-knobs.mjs" \
   --profile '${user_config.profile}' \
   --gitPolicy '${user_config.gitPolicy}' \
   --docTrackingPolicy '${user_config.docTrackingPolicy}' \
-  --reviewDepth '${user_config.reviewDepth}' \
   --onDeviceGate '${user_config.onDeviceGate}' \
   --implementerModel '${user_config.implementerModel}' \
   --taskReviewerModel '${user_config.taskReviewerModel}' \
@@ -52,7 +51,7 @@ node "${CLAUDE_PLUGIN_ROOT}/scripts/resolve-knobs.mjs" \
 ```
 
 2. **First-run test.** Only when the state file's `configured:` reads `no` **and** the `explicit:`
-   line names none of `profile`, `gitPolicy`, `docTrackingPolicy`, `reviewDepth`,
+   line names none of `profile`, `gitPolicy`, `docTrackingPolicy`,
    `onDeviceGate`, read and run
    `${CLAUDE_PLUGIN_ROOT}/references/first-run-config.md`; otherwise skip it unread. After it,
    rerun step 1's command with each value whose `claude plugin install --config` exited 0 in place
@@ -63,7 +62,7 @@ node "${CLAUDE_PLUGIN_ROOT}/scripts/resolve-knobs.mjs" \
 4. **Persist** the final `knobs:` line onto the state file as `- knobs: <its values>`.
 5. **Mint**: `node ${CLAUDE_PLUGIN_ROOT}/scripts/run-record.mjs new --plugin-version <this plugin's
    plugin.json version> --plugin-sha <node "${CLAUDE_PLUGIN_ROOT}/scripts/self-dev-check.mjs"
-   --plugin-digest> --profile <profile> --knob gitPolicy=<value> --knob reviewDepth=<value>
+   --plugin-digest> --profile <profile> --knob gitPolicy=<value>
    --knob onDeviceGate=<value> --knob implementerModel=<value>
    --knob taskReviewerModel=<value> --knob branchReviewModel=<value> --knob walkthroughModel=<value>`,
    every value read off the `knobs:` line, its id on the `run:` row. That content digest is the
@@ -103,7 +102,7 @@ itself, no design decisions and no new interfaces, a blast radius of roughly two
 lines, an evidence class already determinable, and for a bug a root cause already evident.
 **Routine** (`fast-path`, routine tier): `node "${CLAUDE_PLUGIN_ROOT}/scripts/ticket-readiness.mjs" .devcycle/ticket.md`
 reports `ready` (cite its output; every `unresolved` entry is a file the request says it creates), every
-change sits inside one package (`scripts/review-depth.mjs` owns the package rule), no design decision is
+change sits inside one package (`scripts/review-risk.mjs` owns the package rule), no design decision is
 left open, and the request names no risk area: none of the built-in risk signals or the repo's
 `.claude/devcycle-risk.json`, nor tenant isolation, locked records or synced/offline data.
 **Bulk-mechanical** (`sweep`): one uniform edit rule applied with no per-file judgment, fully

@@ -93,17 +93,6 @@
       "default": 0,
       "description": "A dollar ceiling for the planning stage's projected cost. When the projection at the task cut exceeds it, planning asks whether to proceed, switch strategy or reduce scope. A non-negative amount with at most two decimals; 0 (default) sets no budget. Default: 0."
     },
-    "reviewDepth": {
-      "type": "string",
-      "title": "Review depth",
-      "default": "auto",
-      "options": [
-        "auto",
-        "profile",
-        "single"
-      ],
-      "description": "Branch review depth. Every review runs one reviewer per lens. auto (default) scans the change for sensitive areas (auth and security, hooks, CI and release, migrations, secrets, dependencies, process execution, weakened tests) and names any match in the review's depth line; never by diff size. single runs the same review and names a match only in a note. profile → the profile's branch-review row (single at every profile). One of: auto, profile, single. Default: auto."
-    },
     "onDeviceGate": {
       "type": "string",
       "title": "On-device gate",

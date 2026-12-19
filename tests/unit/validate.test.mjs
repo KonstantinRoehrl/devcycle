@@ -153,8 +153,8 @@ test("user_config check: a resolver invocation copied into a playbook still fail
 
 test("user_config check: an undeclared knob fails, naming file and token", () => {
   const dir = makePluginFixture();
-  playbook(dir, "Resolve `${user_config.reviewDepth}` before reviewing.\n");
-  failsWith(runValidate(dir), /playbooks\/demoing-things\.md/, /reviewDepth/);
+  playbook(dir, "Resolve `${user_config.noSuchKnob}` before reviewing.\n");
+  failsWith(runValidate(dir), /playbooks\/demoing-things\.md/, /noSuchKnob/);
 });
 
 test("user_config check: an unreadable knob list fails loudly rather than skipping the check", () => {
@@ -251,12 +251,11 @@ const withUserConfig = (dir, userConfig) =>
   );
 const stringKnob = (fields) => ({ type: "string", title: "Knob", description: "Fixture knob.", ...fields });
 
-// The five fixed-set knobs as `/plugin configure` must list them: exactly the resolver's values.
+// The four fixed-set knobs as `/plugin configure` must list them: exactly the resolver's values.
 const FIXED_SET_OPTIONS = {
   profile: { default: "standard", options: ["lean", "standard", "thorough"] },
   gitPolicy: { default: "local-commits-only", options: ["local-commits-only", "push-allowed", "open-pr"] },
   docTrackingPolicy: { default: "standard", options: ["all-local", "standard", "all-tracked"] },
-  reviewDepth: { default: "auto", options: ["auto", "profile", "single"] },
   onDeviceGate: { default: "auto", options: ["auto", "human-required", "auto-ok"] },
 };
 const fixedSetKnobs = (overrides = {}) =>
@@ -287,7 +286,6 @@ test("manifest check: a fixed-set knob whose options differ from the resolver's 
     ["missing", "profile", { default: "standard" }],
     ["a value short", "gitPolicy", { default: "local-commits-only", options: ["local-commits-only", "open-pr"] }],
     ["out of order", "docTrackingPolicy", { default: "standard", options: ["standard", "all-local", "all-tracked"] }],
-    ["reviewDepth without its profile value", "reviewDepth", { default: "auto", options: ["auto", "single"] }],
     ["auto on a knob whose values lack it", "profile", { default: "auto", options: ["auto", "lean", "standard", "thorough"] }],
   ]) {
     const dir = makePluginFixture();

@@ -160,3 +160,10 @@ test("lens-results owns the severity scale and no longer reads it from the panel
   assert.ok(Object.isFrozen(SEVERITIES));
   assert.doesNotMatch(readFileSync(new URL("../../scripts/lens-results.mjs", import.meta.url), "utf8"), /review-panel/);
 });
+
+test("SEVERITIES matches the severity table in references/findings.md, in rank order", () => {
+  const doc = readFileSync(new URL("../../references/findings.md", import.meta.url), "utf8");
+  const section = doc.split(/^## Severity$/m)[1]?.split(/^## /m)[0] ?? "";
+  const documented = [...section.matchAll(/^\| `([a-z]+)` \|/gm)].map((m) => m[1]);
+  assert.deepEqual(SEVERITIES, documented);
+});

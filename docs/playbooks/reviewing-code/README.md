@@ -19,9 +19,9 @@ count** — related criteria share a charter so each reviewer holds something it
 hold, and a lens is never one criterion wide. Every review runs the `single` engine: each charter
 gets its own fresh read-only reviewer, then one refutation reader checks every finding, and on
 branch review each lens's result is kept in the round directory under `.devcycle/review/`, so a
-rerun runs only what is missing. `reviewDepth` decides only where a matched risk signal is named
-(`scripts/review-depth.mjs` scans the change; the playbook's § 3 owns the rule, and the
-report's `Depth:` line shows it). For a small one-package diff with no risk signal
+rerun runs only what is missing. A matched risk signal asks whether to add lenses: `scripts/review-risk.mjs`
+scans the change, the playbook's § 3 owns the question and the rule (an unattended run adds them without
+asking), and the report's `Risk:` line shows the answer. For a small one-package diff with no risk signal
 (`select`'s `lensPlan: combined`), `single` dispatches one combined-lens reviewer, and the
 refutation reader only when it returned findings. Every finding is then adversarially refuted
 by a second reader, deduplicated across lenses, and ranked before anything is reported.

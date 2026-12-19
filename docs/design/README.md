@@ -257,7 +257,6 @@ reader (the `red-team-reviewer` charter) checks every finding → dedup → rank
   "profile": "lean | standard | thorough",
   "gitPolicy": "local-commits-only | push-allowed | open-pr",
   "docTrackingPolicy": "standard | all-local | all-tracked",
-  "reviewDepth": "auto | profile | single",
   "onDeviceGate": "auto | human-required | auto-ok",
   "implementerModel": "auto | <model id>",
   "taskReviewerModel": "auto | <model id>",
@@ -278,7 +277,7 @@ reader (the `red-team-reviewer` charter) checks every finding → dedup → rank
 - `profile` (added 2026-07-26) is the preset behind the rest: it sets the stage dimensions of
   the matrix in `references/config.md`, and an option left at its shipped default never pins
   one of them (matrix and resolution order in `references/config.md`). It is what the
-  first-run walkthrough asks about — one question, not the four-knob batch, which stays
+  first-run walkthrough asks about — one question, not the three-knob batch, which stays
   available behind a *customize* answer.
 - The model options are four flat string keys — the plugin manifest's `userConfig` schema
   supports no object-valued options, so the originally planned `modelLineup` object was not
@@ -286,15 +285,12 @@ reader (the `red-team-reviewer` charter) checks every finding → dedup → rank
 - Model options default to `auto`: `scripts/model-policy.mjs` derives the model per task from
   plan-observable attributes, through the role table in `references/model-policy.json`, and the dispatch script logs the derivation in the ledger. An explicitly configured
   model id is binding — used verbatim, never overridden.
-- `reviewDepth` and `onDeviceGate` ship `auto` as their default, and since 2026-10-24 it means
-  "pick for me", as on the model options. For `reviewDepth` that pick is risk-based at every
-  profile since 2026-11-08: the review runs `single`, and a matched risk signal is named in the
-  depth line (`playbooks/reviewing-code.md` § 3). `onDeviceGate: auto` runs the browser driver first, leaving the human the batch of proposed
-  verdicts and the `needs-eyes` items (`playbooks/verifying-on-device.md` § The gate).
-  `reviewDepth: profile` resolves to `single` at every profile; `onDeviceGate` has no profile
+- `onDeviceGate` ships `auto` as its default, and since 2026-10-24 it means
+  "pick for me", as on the model options: it runs the browser driver first, leaving the human the batch of proposed
+  verdicts and the `needs-eyes` items (`playbooks/verifying-on-device.md` § The gate). It has no profile
   row (decision log, 2026-10-24).
-- Shipped defaults: `gitPolicy: local-commits-only` (most conservative), `reviewDepth: auto`
-  and `onDeviceGate: auto`, all four model options `auto`.
+- Shipped defaults: `gitPolicy: local-commits-only` (most conservative) and `onDeviceGate: auto`,
+  all four model options `auto`.
 - Values reach stages through one channel (added 2026-09-29): every entry command except
   `/devcycle:doctor` runs `scripts/resolve-knobs.mjs` with the rendered placeholders and stages
   read the `knobs:` line it prints (`references/config.md` § Knob channel).
