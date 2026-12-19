@@ -97,3 +97,14 @@ test("a code owner without a stamp, or with a malformed one, fails naming the fi
     'scripts/claude-settings.mjs:1: unparseable stamp "verified against Claude Code 2.1.334 on 2026-13-01"',
   ]);
 });
+
+test("a heading or an HTML comment directly under the last Facts row ends the table", () => {
+  const under = (line) => ["# Platform sources", "", "## Facts", "", "| Id | Fact (fallback) | Source | Stamp |", "| --- | --- | --- | --- |", ROW, line, "", "Prose.", ""].join("\n");
+  assert.deepEqual(platformFactErrors({ ...CLEAN, sources: under("### Reading the table") }), []);
+  assert.deepEqual(platformFactErrors({ ...CLEAN, sources: under("<!-- generated rows end here -->") }), []);
+});
+
+test("a pipe-led broken row after a blank line is still rejected", () => {
+  const sources = factsDoc(ROW).replace(`${ROW}\n`, `${ROW}\n\n| \`broken\` | only two |\n`);
+  assert.notDeepEqual(platformFactErrors({ ...CLEAN, sources }), []);
+});
