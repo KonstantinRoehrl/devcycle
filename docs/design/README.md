@@ -121,8 +121,7 @@ devcycle/                (public GitHub repo)
 │   ├── implementer.md            # brief-driven implementer template
 │   ├── task-reviewer.md          # per-task reviewer; read-only apart from its own findings file
 │   ├── red-team-reviewer.md      # adversarial reviewer; read-only allowlist; single's lens
-│   │                             # reviewers and refutation reader, and spliced into
-│   │                             # review-panel's per-finding verification pass
+│   │                             # reviewers and refutation reader
 │   ├── history-inspector.md      # read-only git-history lens for /devcycle:maintain; bounded traversal
 │   ├── spec-reviewer.md          # read-only spec-claims check against live code, before brainstorm's approval question
 │   ├── plan-drafter.md           # drafts plan tasks from planning's context pack; writes only its own draft files
@@ -153,7 +152,6 @@ devcycle/                (public GitHub repo)
 ├── types/index.d.ts              # the hooks module's $.state contract, named by plugin.json "types"
 ├── workflows/                    # L4
 │   ├── lib/agent-cli.js          # shared subprocess layer: tagged logger, run(), claudeStructured()
-│   ├── review-panel.js           # multi-lens review → adversarial verify → dedup → reconcile
 │   └── mechanical-sweep.js       # pipeline over file list, worktree isolation, verify stage
 │                                 # (invoked by the sweep stage and **Execution:** sweep tasks)
 └── README.md                     # pipeline narrative; CHANGELOG alongside
@@ -187,7 +185,7 @@ finish per `gitPolicy`.
    `consequence` class and the guard that class requires; `scripts/validate.mjs` fails the build
    when a command's frontmatter disagrees with it. This amendment records why the exception was
    granted, not where it is enforced.
-5. **Review panel as saved workflow** (see §6) — resumable, concurrency-capped, deterministic lens assignment.
+5. **Branch review through one engine, `single`** (see §6) — one fresh read-only reviewer per lens plus a refutation reader, resumable per lens through the round directory.
 6. **Description-budget release check.** Skill/command descriptions share a finite char budget (check via
    `/context`); verify before each release that devcycle + superpowers + a repo tier fit. (Exact budget
    numbers: verify during implementation.)
@@ -242,14 +240,13 @@ Suitability per stage:
 | Scoping/brainstorm | None — interactive | Never |
 | Planning | Marginal | Optional plan-critique panel, not v1 |
 | Wave execution | Partial — mutates git state; user checkpoints are valuable | Ledger-based default; hands-off workflow wave mode is a v2 experiment |
-| Whole-branch review | **Strong** — read-only fan-out, verify, dedup, reconcile | **`review-panel.js` ships v1** |
+| Whole-branch review | **Strong** — read-only fan-out, verify, dedup, reconcile | **The `single` engine ships v1** (lens reviewers + refutation reader) |
 | Mechanical sweeps | **Strong** — pipeline over file list, worktree isolation | **`mechanical-sweep.js` ships v1** (routed from triage's bulk-mechanical verdict and task-level **Execution:** sweep) |
 | Repo research | Good | Optional `repo-research.js`, post-v1 |
 | On-device verification | None (human phase) | Never; the claude-in-chrome pre-pass needs no workflow |
 
-`review-panel.js` shape: 2–3 lens reviewers (spec compliance / correctness+security / simplification) →
-adversarial verify per finding (the `red-team-reviewer` charter is spliced into each verifier prompt) →
-dedup → reconciler ranks confirmed findings.
+`single` shape: 2–5 lens reviewers (one fresh read-only reviewer per criteria lens) → one refutation
+reader (the `red-team-reviewer` charter) checks every finding → dedup → rank.
 
 ---
 
@@ -260,7 +257,7 @@ dedup → reconciler ranks confirmed findings.
   "profile": "lean | standard | thorough",
   "gitPolicy": "local-commits-only | push-allowed | open-pr",
   "docTrackingPolicy": "standard | all-local | all-tracked",
-  "reviewDepth": "auto | profile | single | panel",
+  "reviewDepth": "auto | profile | single",
   "onDeviceGate": "auto | human-required | auto-ok",
   "implementerModel": "auto | <model id>",
   "taskReviewerModel": "auto | <model id>",
@@ -291,11 +288,10 @@ dedup → reconciler ranks confirmed findings.
   model id is binding — used verbatim, never overridden.
 - `reviewDepth` and `onDeviceGate` ship `auto` as their default, and since 2026-10-24 it means
   "pick for me", as on the model options. For `reviewDepth` that pick is risk-based at every
-  profile since 2026-11-08: `single` unless the change matches a risk signal, then one question
-  with a cost estimate before any panel, and the panel's launcher refuses to start without a
-  decision record that allows it (`playbooks/reviewing-code.md` § 3). `onDeviceGate: auto` runs the browser driver first, leaving the human the batch of proposed
+  profile since 2026-11-08: the review runs `single`, and a matched risk signal is named in the
+  depth line (`playbooks/reviewing-code.md` § 3). `onDeviceGate: auto` runs the browser driver first, leaving the human the batch of proposed
   verdicts and the `needs-eyes` items (`playbooks/verifying-on-device.md` § The gate).
-  `reviewDepth: profile` keeps the profile's branch-review row; `onDeviceGate` has no profile
+  `reviewDepth: profile` resolves to `single` at every profile; `onDeviceGate` has no profile
   row (decision log, 2026-10-24).
 - Shipped defaults: `gitPolicy: local-commits-only` (most conservative), `reviewDepth: auto`
   and `onDeviceGate: auto`, all four model options `auto`.
@@ -526,8 +522,7 @@ two whole-scope reviews need both. One combined file would force every consumer 
 halves — the cost §15.1 exists to avoid.
 
 **One shared engine.** `playbooks/reviewing-code.md` owns what both whole-scope reviews
-share: lens construction from the criteria, engine selection and its `panel→single`
-degradation, the fresh-context rule, and verify → dedup → rank. `playbooks/reviewing-the-branch.md`
+share: lens construction from the criteria, the depth line, the fresh-context rule, and verify → dedup → rank. `playbooks/reviewing-the-branch.md`
 stays a separate file because its stops, outputs and lifecycle genuinely differ — it enumerates
 a spec and runs a bounded rounds loop, where the audit interviews for criteria and stops for a
 user selection. *(Amended 2026-08-06: the audit's own two steps — the criteria interview and the
@@ -549,11 +544,10 @@ to the confirmed scope, and `executing-waves` splices each task's own constraint
 that task's brief. An implementer is told up front what the audit would later flag it for,
 and no brief carries the whole catalog.
 
-**The panel generalized.** `review-panel.js` takes a `scope` that is either a ref or a file
+**One engine for a ref or a file set.** The review takes a `scope` that is either a ref or a file
 list, an optional `specPath`, and caller-built lens charters. That is what lets the audit use
 the same machinery over a file set that the branch review uses over a diff. Its read-only
-guarantee, its exit-code taxonomy, and its "unverified findings are marked, never dropped"
-contract are unchanged.
+guarantee and its "unverified findings are marked, never dropped" contract are unchanged.
 
 ---
 
