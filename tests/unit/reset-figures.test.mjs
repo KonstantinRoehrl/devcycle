@@ -44,7 +44,7 @@ test("sessionFigures: each row is scaled from its own model to the running one",
 test("sessionFigures: too few rows, or rows that cannot be priced, fall back to the labelled figures", () => {
   const few = [...times(MIN_ROWS - 1, () => start("planning", 1, 90_000)), ...times(MIN_ROWS, () => end("planning", 0.2))];
   assert.deepEqual(sessionFigures(few, { stage: "planning", model: OPUS }), fallbackFigures({ role: "session", stage: "planning", model: OPUS }));
-  const unpriced = [...times(MIN_ROWS, () => start("planning", 1, 90_000, "claude-mythos-9")), ...times(MIN_ROWS, () => end("planning", 0.2))];
+  const unpriced = [...times(MIN_ROWS, () => start("planning", 1, 90_000, "claude-zephyr-9")), ...times(MIN_ROWS, () => end("planning", 0.2))];
   assert.equal(sessionFigures(unpriced, { stage: "planning", model: OPUS }).resetCostSource, "fallback");
   const nullCloseOuts = [...times(MIN_ROWS, () => start("planning", 1, 90_000)), ...times(MIN_ROWS, () => end("planning", null))];
   assert.equal(sessionFigures(nullCloseOuts, { stage: "planning", model: OPUS }).resetCostSource, "fallback");

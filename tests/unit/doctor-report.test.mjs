@@ -1000,7 +1000,7 @@ test("a detected win with no explaining promotion still surfaces, marked unattri
 // A win produced by a model's absence from the price table is not a win: the cheaper median may be
 // the missing requests. The mark reaches both places the report names the win.
 const improvementWithExcluded = () => IMPROVEMENT_CORPUS.map((s) =>
-  s.id === "n1" ? { ...s, unpriced: { "claude-mythos-9": 2 } } : s);
+  s.id === "n1" ? { ...s, unpriced: { "claude-zephyr-9": 2 } } : s);
 const winsSection = (text) => text.slice(text.indexOf("## Your wins"), text.indexOf("## Cost anomalies"));
 
 test("an improvement whose cohorts exclude requests is marked inferred in the wins table and the Actionability line", () => {
@@ -2058,7 +2058,7 @@ test("revertCandidates skips a pair whose cohorts exclude requests, and records 
     const summaries = [
       sum({ id: "o1", pluginVersion: "0.11.0", profile: "thorough", costByStage: { execution: 5 } }),
       sum({ id: "n1", pluginVersion: "0.12.0", profile: "thorough", costByStage: { execution: 20 },
-            unpriced: { "claude-mythos-9": 4 } }),
+            unpriced: { "claude-zephyr-9": 4 } }),
     ];
     const promotions = [
       { culpritId: "friction:regressor", rung: "r2", pluginVersion: "0.12.0", commit: "abc1234", lifecycle: null },
@@ -2103,7 +2103,7 @@ const costAnomalies = (text) => text.slice(text.indexOf("## Cost anomalies"), te
 test("renderReport: a revert comparison skipped for excluded requests is named in Cost anomalies with its reason", () => {
   const root = makeTempDir("doctor-revert-render-");
   try {
-    const summaries = revertCorpus({ "claude-mythos-9": 4 });
+    const summaries = revertCorpus({ "claude-zephyr-9": 4 });
     const { skipped } = revertCandidates(summaries, REVERT_PROMOTIONS, { dir: root });
     assert.equal(skipped.length, 1, "guard: the pair must really be skipped for the assertion below to mean anything");
     const text = renderReport(summaries, ctx({ promotions: REVERT_PROMOTIONS, revertSkipped: skipped }));
@@ -2171,7 +2171,7 @@ test("a report run prints the revert comparison it skipped, and why", () => {
     ].join("\n"));
     for (const [id, version, model, runId] of [
       ["sess-aaaaaaaaaaaa", "0.11.0", "claude-opus-5", "0123456789abcdef"],
-      ["sess-bbbbbbbbbbbb", "0.12.0", "claude-mythos-9", "fedcba9876543210"],
+      ["sess-bbbbbbbbbbbb", "0.12.0", "claude-zephyr-9", "fedcba9876543210"],
     ]) {
       writeFileSync(join(proj, `${id}.jsonl`), [
         turn({ sessionId: id, attributionSkill: "devcycle:cycle" }),
@@ -2197,7 +2197,7 @@ test("a report run prints the revert comparison it skipped, and why", () => {
 test("renderReport: the Cost by version table marks a version whose cost excludes requests", () => {
   const text = renderReport([
     sum({ id: "a1", pluginVersion: "0.22.0", profile: "standard", costByStage: { execution: 1 },
-          unpriced: { "claude-mythos-9": 4 } }),
+          unpriced: { "claude-zephyr-9": 4 } }),
   ], ctx());
   assert.match(text, /0\.22\.0 \(inferred: 4 requests on a model with no exact price excluded\)/);
 });
@@ -2258,17 +2258,17 @@ test("cacheBandLine: an inferred band is labelled as cache-write cost, not as th
 });
 
 const unpricedCorpus = () => [
-  sum({ id: "a1", pluginVersion: "0.21.0", unpriced: { "claude-mythos-9": 4 } }),
-  sum({ id: "a2", pluginVersion: "0.22.0", unpriced: { "claude-mythos-9": 3 },
+  sum({ id: "a1", pluginVersion: "0.21.0", unpriced: { "claude-zephyr-9": 4 } }),
+  sum({ id: "a2", pluginVersion: "0.22.0", unpriced: { "claude-zephyr-9": 3 },
         provisional: { "claude-opus-5-6": { requests: 12, dollars: 3.5, basedOn: "claude-opus-5-5" } } }),
 ];
 
 test("unpricedModelIssueBody drafts one issue covering every affected model, as enums and counts", () => {
   const draft = unpricedModelIssueBody(unpricedCorpus(), { monorepo: false, language: "javascript", testRunner: "node" });
   assert.equal(draft.repo, DEVCYCLE_UPSTREAM);
-  assert.equal(draft.title, "[doctor:unpriced-model] claude-mythos-9, claude-opus-5-6 not in scripts/pricing.mjs");
+  assert.equal(draft.title, "[doctor:unpriced-model] claude-opus-5-6, claude-zephyr-9 not in scripts/pricing.mjs");
   assert.deepEqual(draft.labels, ["unpriced-model", "from-doctor"]);
-  assert.match(draft.body, /claude-mythos-9: 7 requests across 2 sessions versions=\[0\.21\.0\.\.0\.22\.0\] — excluded from every dollar figure/);
+  assert.match(draft.body, /claude-zephyr-9: 7 requests across 2 sessions versions=\[0\.21\.0\.\.0\.22\.0\] — excluded from every dollar figure/);
   assert.match(draft.body, /claude-opus-5-6: 12 requests across 1 session versions=\[0\.22\.0\.\.0\.22\.0\] — priced provisionally as claude-opus-5-5/);
   assert.match(draft.body, /add a row for each model to scripts\/pricing\.mjs/);
   assert.doesNotMatch(draft.body, /\$\d/, "no dollar figure belongs in a public draft");
@@ -2277,9 +2277,9 @@ test("unpricedModelIssueBody drafts one issue covering every affected model, as 
 test("unpricedModelIssueBody: a request with no model id is not a table gap and is left out of the draft", () => {
   assert.throws(() => unpricedModelIssueBody([sum({ id: "a1", unpriced: { "(none)": 3 } })], {}), NoUnpricedModelError);
   const draft = unpricedModelIssueBody([
-    sum({ id: "a1", pluginVersion: "0.22.0", unpriced: { "(none)": 3, "claude-mythos-9": 2 } }),
+    sum({ id: "a1", pluginVersion: "0.22.0", unpriced: { "(none)": 3, "claude-zephyr-9": 2 } }),
   ], {});
-  assert.equal(draft.title, "[doctor:unpriced-model] claude-mythos-9 not in scripts/pricing.mjs");
+  assert.equal(draft.title, "[doctor:unpriced-model] claude-zephyr-9 not in scripts/pricing.mjs");
   assert.doesNotMatch(draft.body, /\(none\)/);
 });
 
@@ -2294,7 +2294,7 @@ test("emitCandidates: a provisionally priced model is a candidate too, carrying 
   assert.ok(provisional, "expected a candidate for the provisional model");
   assert.equal(provisional.basedOn, "claude-opus-5-5");
   assert.match(formatCandidate(provisional), /provisional-as=claude-opus-5-5/);
-  const plain = candidates.find((c) => c.model === "claude-mythos-9");
+  const plain = candidates.find((c) => c.model === "claude-zephyr-9");
   assert.doesNotMatch(formatCandidate(plain), /provisional-as/);
 });
 
@@ -2306,11 +2306,11 @@ test("--issue-body unpriced-model: prints the draft on a corpus that has an unpr
     join(slug, "sess-uuuu.jsonl"),
     JSON.stringify(turn({ attributionSkill: "devcycle:cycle" })) + "\n" +
       JSON.stringify({ type: "assistant",
-        message: { model: "claude-mythos-9", usage: usage(1_000_000, 0, 0, 0), content: [] } }) + "\n",
+        message: { model: "claude-zephyr-9", usage: usage(1_000_000, 0, 0, 0), content: [] } }) + "\n",
   );
   const out = spawnSync(process.execPath, [SCRIPT, "--dir", dir, "--issue-body", "unpriced-model"], { encoding: "utf8" });
   assert.equal(out.status, 0, out.stderr);
-  assert.match(out.stdout, /title: \[doctor:unpriced-model\] claude-mythos-9 not in scripts\/pricing\.mjs/);
+  assert.match(out.stdout, /title: \[doctor:unpriced-model\] claude-zephyr-9 not in scripts\/pricing\.mjs/);
   assert.match(out.stdout, /labels: unpriced-model, from-doctor/);
 });
 
@@ -2337,7 +2337,7 @@ test("--issue-body unpriced-model takes the unpriced route even when a culprit c
   mkdirSync(slug, { recursive: true });
   const records = [
     turn({ attributionSkill: "devcycle:cycle" }),
-    turn({ message: { model: "claude-mythos-9", usage: usage(1_000_000, 0, 0, 0) } }),
+    turn({ message: { model: "claude-zephyr-9", usage: usage(1_000_000, 0, 0, 0) } }),
   ];
   writeFileSync(join(slug, "sess-abcdef123456.jsonl"), records.map((r) => JSON.stringify(r)).join("\n") + "\n");
   const runs = join(dir, "runs", "some-repo");
@@ -2356,7 +2356,7 @@ test("--issue-body unpriced-model takes the unpriced route even when a culprit c
     const res = spawnSync(process.execPath, [SCRIPT, "--dir", join(dir, "projects"), "--issue-body", UNPRICED_MODEL_SLUG],
       { encoding: "utf8", env: { ...process.env, PATH: "", CLAUDE_CODE_SESSION_ID: "", DEVCYCLE_RUNS_DIR: join(dir, "runs") } });
     assert.equal(res.status, 0, res.stderr);
-    assert.match(res.stdout, /title: \[doctor:unpriced-model\] claude-mythos-9 not in scripts\/pricing\.mjs/);
+    assert.match(res.stdout, /title: \[doctor:unpriced-model\] claude-zephyr-9 not in scripts\/pricing\.mjs/);
     assert.doesNotMatch(res.stdout, /Culprit: /);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
@@ -2365,7 +2365,7 @@ test("outerLoop counts a filed [doctor:unpriced-model] issue as Filed", () => {
   const dir = reportsFixture({});
   try {
     const filed = JSON.stringify([
-      { number: 11, title: "[doctor:unpriced-model] claude-mythos-9 not in scripts/pricing.mjs", labels: [],
+      { number: 11, title: "[doctor:unpriced-model] claude-zephyr-9 not in scripts/pricing.mjs", labels: [],
         createdAt: "2026-08-05T00:00:00Z", closedAt: null, state: "OPEN" },
       { number: 12, title: "unpriced-model: something the author typed by hand", labels: [],
         createdAt: "2026-08-05T00:00:00Z", closedAt: null, state: "OPEN" },
