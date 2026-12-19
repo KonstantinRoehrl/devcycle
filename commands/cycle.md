@@ -102,7 +102,7 @@ itself, no design decisions and no new interfaces, a blast radius of roughly two
 lines, an evidence class already determinable, and for a bug a root cause already evident.
 **Routine** (`fast-path`, routine tier): `node "${CLAUDE_PLUGIN_ROOT}/scripts/ticket-readiness.mjs" .devcycle/ticket.md`
 reports `ready` (cite its output; every `unresolved` entry is a file the request says it creates), every
-change sits inside one package (`scripts/review-depth.mjs` owns the package rule), no design decision is
+change sits inside one package (`scripts/review-risk.mjs` owns the package rule), no design decision is
 left open, and the request names no risk area: none of the built-in risk signals or the repo's
 `.claude/devcycle-risk.json`, nor tenant isolation, locked records or synced/offline data.
 **Bulk-mechanical** (`sweep`): one uniform edit rule applied with no per-file judgment, fully

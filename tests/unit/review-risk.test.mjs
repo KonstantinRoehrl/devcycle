@@ -5,9 +5,9 @@ import { existsSync, lstatSync, mkdirSync, readFileSync, symlinkSync } from "nod
 import { join } from "node:path";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { commitAll, gitInit, makeRepo, sh, writeInto } from "./helpers.mjs";
-import { DECISION_FILES, SMALL_DIFF_LINES, decide, isExcluded, packageRoots, rangeChanges, worktreeChanges } from "../../scripts/review-depth.mjs";
+import { DECISION_FILES, SMALL_DIFF_LINES, decide, isExcluded, packageRoots, rangeChanges, worktreeChanges } from "../../scripts/review-risk.mjs";
 
-const SCRIPT = join(process.cwd(), "scripts/review-depth.mjs");
+const SCRIPT = join(process.cwd(), "scripts/review-risk.mjs");
 const run = (args, cwd) => spawnSync("node", [SCRIPT, ...args], { cwd, encoding: "utf8" });
 const lines = (n) => Array.from({ length: n }, (_, i) => `line ${i}`).join("\n") + "\n";
 
@@ -82,7 +82,7 @@ test("select: an invalid risk file is single, naming the file", () => {
 });
 
 test("select at repo scope asks nothing and scans nothing", () => {
-  const notARepo = makeTempDir("review-depth-repo-");
+  const notARepo = makeTempDir("review-risk-repo-");
   gitInit(notARepo);
   const out = json(run(["select", "--scope", "repo", "--caller", "standalone"], notARepo));
   assert.deepEqual([out.verdict, out.riskLine, out.riskLenses, out.note], ["single", "Risk: whole-repo scope, not scanned", "none", null]);
@@ -105,7 +105,7 @@ test("answer records added lenses once, and a re-run of select for the same run 
   assert.deepEqual([record(dir).verdict, record(dir).riskLenses, record(dir).addedLenses], ["single", "added", ["hook-safety"]]);
   const again = run(["answer", "--caller", "cycle", "--riskLenses", "skipped"], dir);
   assert.equal(again.status, 1);
-  assert.match(again.stderr, /^review-depth: the cycle decision record holds no open risk-lens question/);
+  assert.match(again.stderr, /^review-risk: the cycle decision record holds no open risk-lens question/);
   const rerun = json(select(dir));
   assert.deepEqual([rerun.verdict, rerun.riskLenses, rerun.addedLenses, rerun.riskLine],
     ["single", "added", ["hook-safety"], "Risk: hooks and guards → lenses added: hook-safety"]);
@@ -154,7 +154,7 @@ test("decide: the risk rules", () => {
 test("CLI: every usage error exits 1 with what failed and what to do, and writes no record", () => {
   const dir = branchRepo({ "src/a.js": lines(3) });
   const cases = [
-    [["select", "--reviewDepth", "auto", "--scope", "branch", "--caller", "standalone"], /unrecognised flag --reviewDepth — run review-depth\.mjs select\|answer\|scan/],
+    [["select", "--reviewDepth", "auto", "--scope", "branch", "--caller", "standalone"], /unrecognised flag --reviewDepth — run review-risk\.mjs select\|answer\|scan/],
     [["select", "--scope", "branch", "--caller", "cycle", "--lenses", "3", "--base", "main", "--branch", "topic"], /--caller cycle needs --run <the state file's run: id>/],
     [["select", "--scope", "branch", "--caller", "standalone"], /branch scope needs --base and --branch/],
     [["select", "--scope", "files", "--caller", "standalone"], /files scope needs at least one --paths/],
@@ -165,13 +165,13 @@ test("CLI: every usage error exits 1 with what failed and what to do, and writes
     [["answer", "--caller", "standalone", "--riskLenses", "added"], /--riskLenses added needs at least one --lens <key>/],
     [["answer", "--caller", "standalone", "--riskLenses", "skipped", "--lens", "x"], /--riskLenses skipped takes no --lens/],
     [["answer", "--caller", "standalone", "--riskLenses", "skipped"], /no standalone decision record at \.devcycle\/review\/standalone-decision\.json — run select first/],
-    [["pick"], /unknown subcommand "pick" — run review-depth\.mjs select\|answer\|scan —/],
+    [["pick"], /unknown subcommand "pick" — run review-risk\.mjs select\|answer\|scan —/],
   ];
   for (const [args, stderr] of cases) {
     const r = run(args, dir);
     assert.equal(r.status, 1, args.join(" "));
     assert.equal(r.stdout, "", args.join(" "));
-    assert.match(r.stderr, new RegExp(`^review-depth: ${stderr.source}`), args.join(" "));
+    assert.match(r.stderr, new RegExp(`^review-risk: ${stderr.source}`), args.join(" "));
   }
   assert.ok(!existsSync(join(dir, DECISION_FILES.standalone)));
 });
@@ -237,7 +237,7 @@ test("select: a ref name that fails the name gate is a usage error, with no reco
   const dir = branchRepo({ "src/a.js": lines(3) });
   const r = run(["select", "--scope", "branch", "--base", "main;rm", "--branch", "topic", "--caller", "standalone", "--lenses", "3"], dir);
   assert.equal(r.status, 1);
-  assert.match(r.stderr, /^review-depth: "main;rm" is not a valid ref name/);
+  assert.match(r.stderr, /^review-risk: "main;rm" is not a valid ref name/);
   assert.ok(!existsSync(join(dir, DECISION_FILES.standalone)));
 });
 
@@ -323,7 +323,7 @@ test("scan needs --base", () => {
   const dir = topicCheckout({ "a.txt": "x\n" });
   const r = run(["scan"], dir);
   assert.equal(r.status, 1);
-  assert.match(r.stderr, /^review-depth: scan needs --base/);
+  assert.match(r.stderr, /^review-risk: scan needs --base/);
 });
 
 test("packageRoots: the nearest manifest directory wins, the repo root counts as one, *.csproj matches by extension", () => {
@@ -377,5 +377,5 @@ test("select: a quieted signal does not block combined; --lensPlan full forces f
 test("select: --lensPlan accepts only full", () => {
   const r = select(commitsRepo(FOUR_SMALL), "--lensPlan", "combined");
   assert.equal(r.status, 1);
-  assert.match(r.stderr, /^review-depth: --lensPlan must be one of full/);
+  assert.match(r.stderr, /^review-risk: --lensPlan must be one of full/);
 });

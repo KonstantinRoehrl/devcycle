@@ -15,19 +15,16 @@ nuance that upstream already carries part of the fresh-context idea (see (d)1).
 
 This skill has **no overlay/native switch**: it never loads an upstream skill, and it
 references `superpowers:requesting-code-review`'s reviewer guidance at every profile as
-part of the `single` engine. What the profile changes is which engine runs by default and
-how many rounds the findings loop gets.
+part of the `single` engine. What the profile changes is how many rounds the findings loop gets.
 
-| profile | default `reviewDepth` | engine | upstream guidance in play | round cap |
-| --- | --- | --- | --- | --- |
-| `lean` | `auto` → `single` | this skill's spec-compliance layer + upstream reviewer guidance | yes | 2 |
-| `standard` | same | same | same | 3 |
-| `thorough` | same | same | same | 5 |
+| profile | engine | upstream guidance in play | round cap |
+| --- | --- | --- | --- |
+| `lean` | this skill's spec-compliance layer + upstream reviewer guidance | yes | 2 |
+| `standard` | same | same | 3 |
+| `thorough` | same | same | 5 |
 
-Since 2026-11-08 the default `auto` is risk-based at every profile (`playbooks/reviewing-code.md`
-§ 3 owns the rule): `single` at every profile, with a matched risk signal named in the depth line; size never
-picks it, and neither does the profile. `reviewDepth: profile` takes the profile's row, as the
-unset knob used to. Resolution
+Every review runs `single` at every profile; a matched risk signal asks whether to add lenses
+(`playbooks/reviewing-code.md` § 3 owns the question), and neither size nor the profile decides it. Resolution
 order comes from `references/config.md`, the model tiers from `references/model-routing.md`.
 
 ## (a) Upstream's share — referenced, never restated (at every profile)
@@ -59,10 +56,10 @@ Unless a line says otherwise, it holds at every profile.
   path, and the ledger path, and with a handoff block and the branch-review → on-device
   context action — or, when the branch renders nothing, the skip straight to finish.
   Upstream prescribes cadence but no pipeline placement.
-- **One engine, risk-aware depth line.** Every review runs `single`: this skill's
+- **One engine, one risk-lens question.** Every review runs `single`: this skill's
   spec-compliance layer plus upstream's reviewer guidance, one fresh-context reviewer per
-  lens and a refutation reader. `reviewDepth` only decides where a matched risk signal is
-  named in the depth line.
+  lens and a refutation reader. A matched risk signal asks whether to add lenses, and the
+  risk line records the answer.
 - **The built-in `code-review` skill is never the engine.** An agent can start it
   unless a user's `skillOverrides` makes it user-invocable-only, so no review is ever planned around it.
   It folds in opportunistically: if the user has run it on the branch independently, its

@@ -5,6 +5,21 @@ reversal have somewhere to point. Newest first. Each entry: the decision, why, a
 supersedes. Historical documents (the dry-run report, platform notes, the founding spec)
 are evidence of their moment — they get a forward pointer here, never a rewrite.
 
+## 2026-12-19 — The risk-lens question replaces the review depth (#626)
+
+**Decision:** a matched risk signal in the branch review asks one question, whether to add lenses (**Add** or **Skip**), where it used to set a depth line; an unattended run adds them without asking. The script is `scripts/review-risk.mjs` (it was `scripts/review-depth.mjs`), the report carries a `Risk:` line in place of `Depth:`, and the run-record event keeps its name, `review-depth`, with `riskLenses` in place of `reviewDepth` and `depthKnob`.
+
+**Why:** with the panel gone every review runs the same engine, so a depth line named nothing the reader could change; the risk scan's one real use is deciding whether the change deserves extra lenses.
+
+**Supersedes:** the depth-line forms and the `reviewDepth` run-record fields of `playbooks/reviewing-code.md` § 3–4 and `references/ledger.md`; an older record that carries them still loads.
+
+**Budgets:** the context budgets of the two playbooks whose bytes grew.
+
+```text
+budget: context-budget.json playbooks/reviewing-code.md 95086
+budget: context-budget.json playbooks/taking-the-fast-path.md 58965
+```
+
 ## 2026-12-19 — Retire reviewDepth (#626)
 
 **Decision:** the `reviewDepth` setting leaves `userConfig`, `ROSTER`, `references/config.md`'s roster and profile matrix, the option table, the design spec's § 7 and the first-run customize path, and no command passes it to the resolver or mints it into a run record. `scripts/resolve-knobs.mjs` loses the `profileRow` machinery only it used. The contract declares it under `retiredKnobs` and keeps it in `knobs`, `docs/configuration/config-changelog.md` carries its `change: removed` entry, and the resolver ignores it in an old `knobs:` line, whatever its value, `panel` included.

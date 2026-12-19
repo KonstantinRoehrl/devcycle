@@ -271,7 +271,7 @@ function readRecord(cwd, caller) {
   }
 }
 
-const USAGE = "run review-depth.mjs select|answer|scan — see playbooks/reviewing-code.md § 3";
+const USAGE = "run review-risk.mjs select|answer|scan — see playbooks/reviewing-code.md § 3";
 class UsageError extends Error {}
 const usage = (message) => { throw new UsageError(message); };
 const oneOf = (flags, name, allowed, hint = "") => allowed.includes(flags[name])
@@ -363,7 +363,7 @@ function main(argv) {
 }
 
 function fail(message) {
-  console.error(`review-depth: ${message}`);
+  console.error(`review-risk: ${message}`);
   process.exitCode = 1;
 }
 

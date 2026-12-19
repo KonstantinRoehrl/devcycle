@@ -20,7 +20,6 @@ Read every knob and the profile from the `knobs:` line per
 `${CLAUDE_PLUGIN_ROOT}/references/config.md` § Knob channel; none of the resolution is repeated
 here. What this stage consumes:
 
-- `reviewDepth` — sets the depth line, by the rule `playbooks/reviewing-code.md` § 3 owns.
 - `branchReviewModel` — routed per `${CLAUDE_PLUGIN_ROOT}/references/model-routing.md`. What it
   resolves to — an explicit model id, binding, or the session tier — is what every rule below
   means by "the branch-review model".
@@ -28,8 +27,8 @@ here. What this stage consumes:
 
 ## Engine selection
 
-Read `${CLAUDE_PLUGIN_ROOT}/playbooks/reviewing-code.md` and follow it — the depth line from
-`reviewDepth` and the risk scan, and the lens dispatch, are its rules, and none of them are restated
+Read `${CLAUDE_PLUGIN_ROOT}/playbooks/reviewing-code.md` and follow it — every review runs
+`single`, and the risk-lens question and the lens dispatch are its rules (§ 3), none of them restated
 here.
 
 Before that invocation, the coordinator matches this branch's lessons to what it changed —
@@ -44,13 +43,15 @@ bracketed id. A match that comes back empty adds no such block.
 Invoke it with `scope: {ref: "<base>..<branch>"}`, the spec path as `specPath`, and this
 stage's criteria — what the spec requires and forbids, plus the default criteria set — plus the
 `resultDir` § Findings loop's step 1 names, and
-record the engine line it returns **verbatim** in the report below, with its depth line. Round 1
+record the engine line it returns **verbatim** in the report below, with its risk line. Round 1
 runs § 3's `select` over the whole branch with `--caller cycle`, which rewrites `.devcycle/review/decision.json`; rounds 2..N reuse that record's engine and never ask again. In
 cycle (the state file names a `run:`), append what the first round to finish ran once its engine returns:
 
 ```bash
-node "${CLAUDE_PLUGIN_ROOT}/scripts/run-record.mjs" append --run <state.run> --kind event --event review-depth --stage branch-review --reviewDepth single --depthKnob <auto|single> --lensPlan <combined|full>
+node "${CLAUDE_PLUGIN_ROOT}/scripts/run-record.mjs" append --run <state.run> --kind event --event review-depth --stage branch-review --riskLenses <none|added|added-driven|skipped> --lensPlan <combined|full>
 ```
+
+with the `riskLenses` and `lensPlan` values from the decision record.
 
 **Dirty-tree backstop.** The reviewers this stage dispatches are read-only, and
 `playbooks/reviewing-code.md` § 3's backstop checks the tree as each one returns. What a tree left
@@ -144,7 +145,7 @@ unconditional — it holds at every profile, and the cap's own value never softe
 ```markdown
 ## Branch review report
 - Engine: <single | single + user-run code-review>
-- Depth: <the depth line `playbooks/reviewing-code.md` § 4 names>
+- Risk: <the risk line `playbooks/reviewing-code.md` § 4 names>
 - Signals: <the select call's note, or none>
 - Branch: <base>..<branch>
 - Spec: <path>
@@ -156,13 +157,13 @@ unconditional — it holds at every profile, and the cap's own value never softe
 ```
 
 The engine line records what actually ran, and its value is one of the two above — no
-variants. The depth line says how that engine was picked, worded per
+variants. The risk line says whether the risk scan asked for extra lenses and what the answer was, worded per
 `playbooks/reviewing-code.md` § 4. `[severity]` is one of the four values `references/findings.md` defines; the
 carry-overs line holds exactly the non-blocking ones. Findings in plain everyday language,
 symptom first; jargon only where it adds precision.
 
 Write the report to `.devcycle/reports/branch-review.md`, replacing any earlier one:
-`playbooks/verifying-on-device.md`'s fix round reads its `Engine:` and `Depth:` lines.
+`playbooks/verifying-on-device.md`'s fix round reads its `Engine:` and `Risk:` lines.
 
 ## Handoff
 
