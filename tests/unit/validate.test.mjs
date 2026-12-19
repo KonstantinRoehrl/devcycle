@@ -1942,12 +1942,12 @@ test("4b: one file with two bare invocations is reported once per invocation, no
 
 test("4b: a bare workflows/ dispatch is caught too — workflows/ ships engines just as scripts/ does", () => {
   const dir = makePluginFixture();
-  playbook(dir, "Run `node workflows/review-panel.js` on the branch.\n");
+  playbook(dir, "Run `node workflows/mechanical-sweep.js` on the branch.\n");
   failsWith(
     runValidate(dir),
     /playbooks\/demoing-things\.md/,
-    /node workflows\/review-panel\.js/,
-    /\$\{CLAUDE_PLUGIN_ROOT\}\/workflows\/review-panel\.js/
+    /node workflows\/mechanical-sweep\.js/,
+    /\$\{CLAUDE_PLUGIN_ROOT\}\/workflows\/mechanical-sweep\.js/
   );
 });
 

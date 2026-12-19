@@ -13,14 +13,12 @@ import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import resultStore from "../workflows/lib/result-store.js";
-import panel from "../workflows/review-panel.js";
 import { atomicWrite } from "./atomic-write.mjs";
 import { isMain } from "./is-main.mjs";
 import { UsageError, runTaskScript, taskFlags } from "./task-ledger.mjs";
 
 const { RESULT_DIR_SHAPE, LENS_SET_FILE, REFUTATION_FILE, contentKey, lensResultFile, refutationKey, readJsonObject, createResultStore } =
   resultStore;
-const { SEVERITIES } = panel;
 
 const COMMANDS = {
   "save-lenses": { flags: { "--dir": "value", "--ref": "value", "--from": "value" }, required: ["--dir", "--ref", "--from"] },
@@ -100,6 +98,9 @@ function roundInputs(set) {
   return { reviewedInput: contentKey(...commits), jobKey: (lens) => contentKey("single-lens", ...commits, lens.charter, spec) };
 }
 
+// The scale a lens finding's severity takes, most severe first.
+export const SEVERITIES = Object.freeze(["critical", "high", "medium", "low"]);
+
 function checkFinding(f, at) {
   if (!f || typeof f !== "object") return `${at} is not an object`;
   for (const field of ["file", "claim", "measuredAgainst"]) if (!nonEmpty(f[field])) return `${at}.${field} must be a non-empty string`;
@@ -116,7 +117,7 @@ function checkStrength(s, at) {
   return null;
 }
 
-// Stored in the shape the panel stores a lens job, so both engines' rounds read alike.
+// The shape a stored finding reads back in, as scripts/cycle-position.mjs and scripts/recovery-inventory.mjs read it.
 const asFinding = (f, lens) => ({
   file: f.file,
   line: f.line ?? null,

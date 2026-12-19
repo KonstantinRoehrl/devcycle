@@ -439,7 +439,7 @@ describe("the execution and branch-review adapters", () => {
     assert.match(items[0].evidence, /"gone-branch" does not resolve to a commit/);
   });
 
-  test("a panel round is redo with its lens file count, a round opened after a verdict takes the next number, and a logged refutation is done", () => {
+  test("an old panel round (an engine since removed) is still redo with its lens file count, a round opened after a verdict takes the next number, and a logged refutation is done", () => {
     const { repo, devcycleDir, ctx } = recoveryCycle({ stage: "branch-review", ledger: [
       ...OWN_ROUND,
       ledgerLine(AN_HOUR_AGO, "branch", "review-verdict", "rejected (2 blocking)", SPEC),
@@ -450,9 +450,16 @@ describe("the execution and branch-review adapters", () => {
     mkdirSync(join(repo, ".devcycle/review/notes"));
     logStep(devcycleDir, { run: RUN, stage: "branch-review", key: "refutation-1", ref: ".devcycle/review/round-1" });
     assert.deepEqual(ADAPTERS["branch-review"](ctx), [
-      { id: "review-round-1", status: "redo", evidence: "1 lens result file on disk; the panel resumes the missing lenses itself" },
-      { id: "review-round-2", status: "redo", evidence: "2 lens result files on disk; the panel resumes the missing lenses itself" },
+      { id: "review-round-1", status: "redo", evidence: "round-1: a panel round (an engine since removed) with 1 lens result file; the round reruns" },
+      { id: "review-round-2", status: "redo", evidence: "round-2: a panel round (an engine since removed) with 2 lens result files; the round reruns" },
       { id: "refutation-1", status: "done", evidence: "stage-log refutation-1" },
     ]);
+  });
+
+  test("a round with neither a saved lens set nor an old panel arguments file reruns", () => {
+    const { repo, ctx } = recoveryCycle({ stage: "branch-review", ledger: [...OWN_ROUND] });
+    writeInto(repo, ".devcycle/review/round-1/alpha.json", "{}\n");
+    assert.deepEqual(ADAPTERS["branch-review"](ctx),
+      [{ id: "review-round-1", status: "redo", evidence: "round-1: no saved lens set; the round reruns" }]);
   });
 });
