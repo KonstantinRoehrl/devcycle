@@ -100,12 +100,6 @@ docs page says so, and the `sub-agents` page names it for choosing the Opus vers
 and nobody has probed their effect on a driven run. It is left rather than fixed because what the
 driver strips is not changed on an unprobed effect.
 
-### The model-family lists differ, so a `mythos` session is unpriced (low)
-
-`references/model-tiers.json` ranks a `mythos` family that `scripts/pricing.mjs` has no row for, so
-a `mythos` session is unpriced. It is left rather than fixed because the pass that found it did not
-change the model-family lists.
-
 ### Sweep tasks' ledger lines carry no idempotency key (low)
 
 The task scripts append every ledger line under a lockfile with a `key=` that makes a crash re-run

@@ -1,6 +1,6 @@
 // Validate check 37: every owner of a volatile Claude Code fact carries a verified stamp. Only presence
 // and shape are checked, never whether a stamp was truly verified.
-import { parseStamp, scanStamps, STAMP_SHAPE } from "./assumption-register.mjs";
+import { parseStamp, scanStamps, STAMP_SHAPE, SEPARATOR_CELL, tableCells } from "./assumption-register.mjs";
 import { sectionText } from "./md-sections.mjs";
 
 export const PLATFORM_NOTES = "docs/platform-notes.md";
@@ -11,7 +11,7 @@ const FACTS_FIELDS = ["Id", "Fact (fallback)", "Source", "Stamp"];
 const FACTS_HEADER = `| ${FACTS_FIELDS.join(" | ")} |`;
 const NOTE_HEADING = /^## \(([a-z]+)\)/;
 const NOTE_STAMP = /^Stamp: (.*)\.$/;
-const SEPARATOR_CELL = /^:?-{3,}:?$/;
+const BLOCK_OPENER = /^(#|<!--)/;
 
 const noteErrors = (text) => {
   const lines = text.split("\n").map((line) => line.trimEnd());
@@ -23,8 +23,6 @@ const noteErrors = (text) => {
     return [`${PLATFORM_NOTES}: § (${letter}) does not open with a parseable "Stamp: ${STAMP_SHAPE}." line`];
   });
 };
-
-const tableCells = (line) => line.replace(/^\|/, "").replace(/\|$/, "").split("|").map((cell) => cell.trim());
 
 const isSeparator = (line) => {
   const cells = tableCells(line);
@@ -50,11 +48,11 @@ const factsErrors = (text) => {
   const start = lines.findIndex((line) => line.startsWith("|"));
   if (lines[start] !== FACTS_HEADER) return [`${FACTS_DOC} § Facts: the header is not "${FACTS_HEADER}"`];
   if (!isSeparator(lines[start + 1] ?? "")) return [`${FACTS_DOC} § Facts: no "---" separator row follows the header`];
-  // Markdown reads every line up to the next blank one as a row, with or without its leading pipe.
+  // Markdown reads every line up to the next blank one as a row, with or without its leading pipe, unless the line opens another block.
   const body = lines.slice(start + 2);
-  const blank = body.indexOf("");
-  const end = blank === -1 ? body.length : blank;
-  const rows = [...body.slice(0, end), ...body.slice(end).filter((line) => line.startsWith("|"))];
+  const end = body.findIndex((line) => line === "" || BLOCK_OPENER.test(line));
+  const stop = end === -1 ? body.length : end;
+  const rows = [...body.slice(0, stop), ...body.slice(stop).filter((line) => line.startsWith("|"))];
   if (!rows.length) return [`${FACTS_DOC} § Facts: the table holds no row`];
   return rows.flatMap(rowErrors);
 };

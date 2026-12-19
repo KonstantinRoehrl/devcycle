@@ -113,7 +113,7 @@ test("sessionCosts: only a handoff-mark call's printed line is the mark, and the
 });
 
 test("sessionCosts: an unpriced request nulls the sum it belongs to and only that one", () => {
-  const unpriced = (id) => sessionCosts(transcript(RESUMED.map((r) => (r.message.id === id ? { ...r, message: { ...r.message, model: "claude-mythos-9" } } : r))));
+  const unpriced = (id) => sessionCosts(transcript(RESUMED.map((r) => (r.message.id === id ? { ...r, message: { ...r.message, model: "claude-zephyr-9" } } : r))));
   const early = unpriced("a");
   assert.equal(early.startUpUSD, null);
   close(early.closeOutUSD, price(110_000, 120_000));

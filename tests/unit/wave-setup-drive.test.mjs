@@ -18,7 +18,7 @@ import { formatKnobsLine, resolveKnobs } from "../../scripts/resolve-knobs.mjs";
 import { ROOT, SCRIPT, UNSET, KNOBS, LEAN, knobsWith, DRIVE_ROW, MANUAL_ROW, TOKEN, PLAN, entry, committed, keyed, positionOf, cycle, setup, driven, withLock, sessionEnv, overBudget, pastCeiling, withEmptyRuns, runEnd, ended, deadLock, stateOf } from "./wave-setup-harness.mjs";
 
 // No price for the model: the rule cannot cost the depth and falls back to the over-budget band.
-const unpricedOverBudget = (repo) => sessionEnv(repo, "claude-mythos-9", { input: 52340, cacheRead: 100000 });
+const unpricedOverBudget = (repo) => sessionEnv(repo, "claude-zephyr-9", { input: 52340, cacheRead: 100000 });
 test("drive mode: only a session holding the live driver's token drives; not opted in, and every gate a stop", () => {
   const opted = { state: [DRIVE_ROW] };
   assert.equal(driven(cycle(opted)).stopReason, "no-driver");

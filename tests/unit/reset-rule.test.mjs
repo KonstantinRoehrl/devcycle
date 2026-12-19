@@ -22,14 +22,14 @@ test("the constants are the ones the spec fixes", () => {
 test("carriedCost sums only the depth past the restart depth, priced per cache-read token", () => {
   close(carriedCost([90_000, 100_000, 110_000], 95_000, OPUS), (5_000 + 15_000) * 0.2 / 1e6);
   assert.equal(carriedCost([90_000], 95_000, OPUS), 0);
-  assert.equal(carriedCost([200_000], 95_000, "claude-mythos-9"), null);
+  assert.equal(carriedCost([200_000], 95_000, "claude-zephyr-9"), null);
   close(carriedCost([200_000], 100_000, `${OPUS}[1m]`), 100_000 * 0.2 / 1e6);
 });
 
 test("scaleResetCost moves dollars by the ratio of cache-read prices, and is null when either side is unpriced", () => {
   close(scaleResetCost(1.98, OPUS, SONNET), 0.99);
   close(scaleResetCost(0.445, SONNET, OPUS), 0.89);
-  assert.equal(scaleResetCost(1, OPUS, "claude-mythos-9"), null);
+  assert.equal(scaleResetCost(1, OPUS, "claude-zephyr-9"), null);
   assert.equal(scaleResetCost(null, OPUS, SONNET), null);
 });
 
@@ -43,7 +43,7 @@ test("fallbackFigures: the stage's session figure scaled to the model, and the s
   const sub = fallbackFigures({ role: "subagent", stage: "execution", model: SONNET });
   close(sub.resetCost, 0.445);
   assert.equal(sub.restartDepth, null);
-  assert.equal(fallbackFigures({ role: "session", stage: "planning", model: "claude-mythos-9" }).resetCost, null);
+  assert.equal(fallbackFigures({ role: "session", stage: "planning", model: "claude-zephyr-9" }).resetCost, null);
 });
 
 test("just past the restart depth the answer is continue, by the cost rule", () => {
@@ -66,18 +66,18 @@ test("at the ceiling the answer is reset whatever the carried cost", () => {
   const at = ask({ depths: [CEILING * W], restartDepth: 500_000 });
   assert.deepEqual([at.action, at.rule, at.ceilingDepth], ["reset", "ceiling", CEILING * W]);
   assert.equal(ask({ depths: [CEILING * W - 1], restartDepth: 500_000 }).rule, "cost");
-  assert.equal(ask({ depths: [CEILING * W], model: "claude-mythos-9" }).rule, "ceiling");
+  assert.equal(ask({ depths: [CEILING * W], model: "claude-zephyr-9" }).rule, "ceiling");
 });
 
 test("an unknown price, reset cost or restart depth falls back to the bands, says so, and never continues at a hard stop", () => {
-  for (const over of [{ model: "claude-mythos-9" }, { resetCost: null }, { restartDepth: null }]) {
+  for (const over of [{ model: "claude-zephyr-9" }, { resetCost: null }, { restartDepth: null }]) {
     const hard = ask({ ...over, depths: [HARD_STOP * W] });
     assert.deepEqual([hard.action, hard.rule], ["reset", "fallback"], JSON.stringify(over));
     assert.match(hard.reason, /hard-stop band/);
     assert.equal(ask({ ...over, depths: [OVER_BUDGET * W] }).action, "reset-at-boundary");
     assert.equal(ask({ ...over, depths: [0.1 * W] }).action, "continue");
   }
-  assert.match(ask({ model: "claude-mythos-9", depths: [0.1 * W] }).reason, /no price for claude-mythos-9/);
+  assert.match(ask({ model: "claude-zephyr-9", depths: [0.1 * W] }).reason, /no price for claude-zephyr-9/);
   assert.match(ask({ resetCost: null, depths: [0.1 * W] }).reason, /reset cost unknown/);
 });
 

@@ -193,7 +193,7 @@ test("Fable ranks between Opus and Mythos, so a Fable ceiling has a fast tier", 
   assert.equal(fastTierId(FABLE), SONNET);
   assert.equal(newestPricedId("fable"), FABLE);
   assert.equal(newestPricedId("sonnet"), SONNET);
-  assert.equal(newestPricedId("mythos"), null);
+  assert.equal(newestPricedId("mythos"), "claude-mythos-5-2");
 });
 
 test("escalationPlanHash is the plan-assemble sha256, cut to the token's prefix length", () => {

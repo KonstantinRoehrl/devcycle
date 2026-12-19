@@ -20,7 +20,7 @@ const HTTPS_URL = /^https:\/\/\S+$/;
 const ENTRY_HEADING = /^### (A-\d+) — \S/;
 const WATCH_HEADER = ["Feature", "URL", "Verified", "Disposition", "Mechanism ids"];
 const WATCH_CELLS = WATCH_HEADER.length;
-const SEPARATOR_CELL = /^:?-{3,}:?$/;
+export const SEPARATOR_CELL = /^:?-{3,}:?$/;
 
 // The version and date of a whole-string stamp, or null when the text is not exactly the grammar or its date is not a real day.
 export function parseStamp(text) {
@@ -67,7 +67,7 @@ const entryBlocks = (section) => {
   return blocks.map(({ heading, lines }) => ({ heading, body: lines.join("\n") }));
 };
 
-const tableCells = (line) => line.trim().replace(/^\|/, "").replace(/\|$/, "").split("|").map((cell) => cell.trim());
+export const tableCells = (line) => line.trim().replace(/^\|/, "").replace(/\|$/, "").split("|").map((cell) => cell.trim());
 
 export function assumptionErrors(text) {
   const errors = [];

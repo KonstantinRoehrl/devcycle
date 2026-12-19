@@ -10,10 +10,10 @@ export const CACHE_READ_DEFAULT_MULTIPLIER = 0.1;
 
 // Sources: https://platform.claude.com/docs/en/about-claude/pricing and
 // https://platform.claude.com/docs/en/about-claude/models/overview
-// Prices and windows verified against Claude Code 2.1.334 on 2026-12-02
+// Prices and windows verified against Claude Code 2.1.353 on 2026-12-19
 export const PRICING = Object.freeze({
   // The date the two pages above were last re-read; the stamp carries the same date.
-  asOf: "2026-12-02",
+  asOf: "2026-12-19",
   models: Object.freeze({
     "claude-opus-5-5": Object.freeze({ in: 4, out: 20, cacheRead: 0.2, window: 1_000_000 }),
     "claude-opus-5": Object.freeze({ in: 5, out: 25, window: 1_000_000 }),
@@ -21,6 +21,9 @@ export const PRICING = Object.freeze({
     "claude-fable-5": Object.freeze({ in: 10, out: 50, window: 1_000_000 }),
     "claude-fable-5-1": Object.freeze({ in: 10, out: 50, cacheRead: 0.25, window: 1_000_000 }),
     "claude-fable-5-2": Object.freeze({ in: 8, out: 40, cacheRead: 0.2, window: 1_000_000 }),
+    "claude-mythos-5": Object.freeze({ in: 10, out: 50, window: 1_000_000 }),
+    "claude-mythos-5-1": Object.freeze({ in: 10, out: 50, window: 1_000_000 }),
+    "claude-mythos-5-2": Object.freeze({ in: 8, out: 40, window: 1_000_000 }),
     "claude-sonnet-5-5": Object.freeze({ in: 2, out: 10, cacheRead: 0.1, window: 1_000_000 }),
     // List price per the pricing page as of asOf.
     "claude-sonnet-5": Object.freeze({ in: 2, out: 10, window: 1_000_000 }),
@@ -52,7 +55,7 @@ export function cacheReadDollars(tokens, price) {
 
 // `claude-<family>-<n>[-<n>...][-<8-digit date>]`. Anything else (a family after the version, a
 // non-numeric suffix, a family the table does not price) does not parse and gets no fallback.
-const MODEL_ID = /^claude-(opus|sonnet|haiku|fable)-(\d+(?:-\d+)*?)(?:-\d{8})?$/;
+const MODEL_ID = /^claude-(opus|sonnet|haiku|fable|mythos)-(\d+(?:-\d+)*?)(?:-\d{8})?$/;
 
 export function parseModelId(id) {
   const m = MODEL_ID.exec(id);

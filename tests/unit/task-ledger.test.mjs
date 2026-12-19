@@ -157,7 +157,7 @@ test("depthReading: unknown without a session; the band, the tokens and the rule
   const priced = depthReading(sessionAt("claude-opus-5", 160_000), "/work/repo");
   assert.deepEqual([priced.band, priced.tokens, priced.reset.action, priced.reset.rule], ["over-budget", 160_000, "continue", "cost"]);
   // No price: the answer falls back to the band and says so.
-  const unpriced = depthReading(sessionAt("claude-mythos-9", 160_000), "/work/repo").reset;
+  const unpriced = depthReading(sessionAt("claude-zephyr-9", 160_000), "/work/repo").reset;
   assert.deepEqual([unpriced.action, unpriced.rule], ["reset-at-boundary", "fallback"]);
   const deep = depthReading(sessionAt("claude-opus-5", 360_000), "/work/repo").reset;
   assert.deepEqual([deep.action, deep.rule], ["reset", "ceiling"]);
