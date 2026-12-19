@@ -2484,6 +2484,8 @@ test("cycle.md's brainstorm step dispatches the spec-claims reviewer at the sess
   assert.match(step, /`spec-review` event\s+`references\/ledger\.md`/, "the result must be recorded as the spec-review run-record event ledger.md owns");
   assert.match(step, /`spec:` line in the annotation\s+`references\/resume\.md`/, "the result must be recorded on the spec: line in the annotation resume.md owns");
   assert.match(read("references/resume.md"), /- spec: <path or none> \[\(spec review: clean\|findings\|ticket\)/, "resume.md's state template must define the spec: annotation");
+  assert.ok(read("references/resume.md").includes("(spec approved <sha8>)"), "resume.md must define the spec approved annotation");
+  assert.ok(step.includes('scripts/spec-claims.mjs" approve'), "step 4 must run spec-claims.mjs approve at the user's approval");
   assert.ok(
     step.indexOf("authored-claims-check.mjs") < step.indexOf("devcycle:spec-reviewer"),
     "the spec-claims review must be ordered after the authored-claims lint"
