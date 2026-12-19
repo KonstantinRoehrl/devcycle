@@ -128,7 +128,7 @@ test("no model, or one with no knowable window, is unknown at any depth: no wind
 });
 
 test("an unpriced model counts with the assumed window", () => {
-  const fx = fixture({ depth: 1000, model: "claude-mythos-9" });
+  const fx = fixture({ depth: 1000, model: "claude-zephyr-9" });
   callHook(fx);
   assert.deepEqual([depthRow(fx).depth, depthRow(fx).windowSource], ["ok", "assumed"]);
 });

@@ -8,7 +8,7 @@ import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import {
-  PRICING, priceFor, provisionalPriceFor, cacheReadDollars, costUSD, provisionalCostUSD, usageTokens,
+  PRICING, priceFor, provisionalPriceFor, parseModelId, cacheReadDollars, costUSD, provisionalCostUSD, usageTokens,
   PLANNING_DEFAULT_MODELS,
 } from "../../scripts/pricing.mjs";
 import { scanStamps } from "../../scripts/assumption-register.mjs";
@@ -464,4 +464,13 @@ test("usageTokens: the TTL breakdown wins over the flat cache-write counter, whi
   const emptyTtl = { ...flat, cache_creation: { ephemeral_1h_input_tokens: 0, ephemeral_5m_input_tokens: 0 } };
   assert.equal(usageTokens(emptyTtl).cacheWriteTokens, 300);
   assert.deepEqual(usageTokens({}), { inputTokens: 0, cacheWriteTokens: 0, cacheReadTokens: 0, outputTokens: 0 });
+});
+
+test("PRICING: the Mythos models are priced from the first-party page, and the family parses", () => {
+  for (const [id, price] of [["claude-mythos-5-2", [8, 40]], ["claude-mythos-5-1", [10, 50]], ["claude-mythos-5", [10, 50]]]) {
+    const row = PRICING.models[id];
+    assert.ok(row, id);
+    assert.deepEqual([row.in, row.out, row.window], [...price, 1_000_000], id);
+  }
+  assert.deepEqual(parseModelId("claude-mythos-5-2"), { family: "mythos", version: [5, 2] });
 });

@@ -45,7 +45,6 @@ node "${CLAUDE_PLUGIN_ROOT}/scripts/resolve-knobs.mjs" \
   --learnStalenessSessions '${user_config.learnStalenessSessions}' \
   --learnStalenessDays '${user_config.learnStalenessDays}' \
   --learnSessionCap '${user_config.learnSessionCap}' \
-  --subagentBudget '${user_config.subagentBudget}' \
   --handoffNotification '${user_config.handoffNotification}' \
   --executionMode '${user_config.executionMode}' \
   --driveWatch '${user_config.driveWatch}' \
@@ -66,8 +65,7 @@ node "${CLAUDE_PLUGIN_ROOT}/scripts/resolve-knobs.mjs" \
    plugin.json version> --plugin-sha <node "${CLAUDE_PLUGIN_ROOT}/scripts/self-dev-check.mjs"
    --plugin-digest> --profile <profile> --knob gitPolicy=<value> --knob reviewDepth=<value>
    --knob onDeviceGate=<value> --knob implementerModel=<value>
-   --knob taskReviewerModel=<value> --knob branchReviewModel=<value> --knob walkthroughModel=<value>
-   --knob subagentBudget=<value>`,
+   --knob taskReviewerModel=<value> --knob branchReviewModel=<value> --knob walkthroughModel=<value>`,
    every value read off the `knobs:` line, its id on the `run:` row. That content digest is the
    plugin identifier, and not `git rev-parse` because the installed plugin is not a git checkout:
    the git form answers about an unrelated enclosing repository, or fails outright. Then:
@@ -103,26 +101,35 @@ known cause enters at **diagnosis**. **Feature** and **refactor** skip diagnosis
 **Size** may offer a short path. **Trivial** (`fast-path`): fully specified by the request
 itself, no design decisions and no new interfaces, a blast radius of roughly two files and a few
 lines, an evidence class already determinable, and for a bug a root cause already evident.
+**Routine** (`fast-path`, routine tier): `node "${CLAUDE_PLUGIN_ROOT}/scripts/ticket-readiness.mjs" .devcycle/ticket.md`
+reports `ready` (cite its output; every `unresolved` entry is a file the request says it creates), every
+change sits inside one package (`scripts/review-depth.mjs` owns the package rule), no design decision is
+left open, and the request names no risk area: none of the built-in risk signals or the repo's
+`.claude/devcycle-risk.json`, nor tenant isolation, locked records or synced/offline data.
 **Bulk-mechanical** (`sweep`): one uniform edit rule applied with no per-file judgment, fully
 specified, many affected files (beyond fast-path scale) discoverable by search, success
-checkable by one command. Both need every criterion — any doubt disqualifies the verdict, and
-trivial beats bulk-mechanical; an undiagnosed bug is never either.
+checkable by one command. Every verdict needs every criterion — any doubt disqualifies the verdict;
+trivial beats routine, routine beats bulk-mechanical, and an undiagnosed bug is never any of them.
+Triage first writes the request text (the issue body, for an issue) to `.devcycle/ticket.md`.
 
 **The confirmation, one question, always.** No verdict is ever acted on automatically. State in
 the question itself the entry stage the maturity verdict picked **and why**, the kind verdict,
 and the size verdict when one fired. Offer: **confirm** · **start at scoping instead**, the
 input being less settled than it reads · **take the offered short path**, only when one is on
-the table · **run the full pipeline**. Declined → the verdict is discarded, the normal
+the table · **run the full pipeline**. When the entry stage is brainstorm and `ticket-readiness.mjs`
+reported `ready`, the question also says the ticket will be used as the spec, so confirming carries
+it (`references/brainstorm-ticket.md` owns the flow). Declined → the verdict is discarded, the normal
 maturity/kind walk applies, and nothing extra is recorded.
 
 Once confirmed, write `- kind: <the confirmed requestKind>` onto `.devcycle/state.md` — the exact
-form `- kind: <feature|bug|refactor|audit|docs|chore>` — and append the triage run-record line:
-`run-record.mjs append --run <runId> --kind triage --requestKind <feature|bug|refactor|audit|docs|chore> --entryStage <the confirmed entry stage>`.
-This is what makes `requestKind` available to doctor independently of the workload record — the
-non-circular signal the `missing-workload` compliance check needs — written once per cycle.
+form `- kind: <feature|bug|refactor|audit|docs|chore>` — and `- size: <trivial|routine|bulk|none>`
+(the confirmed short path), and append the triage run-record line:
+`run-record.mjs append --run <runId> --kind triage --requestKind <feature|bug|refactor|audit|docs|chore> --entryStage <the confirmed entry stage> [--size <trivial|routine|bulk>]`
+(`--size` only when a short path was confirmed). This is what makes `requestKind` available to doctor
+independently of the workload record — the non-circular signal the `missing-workload` compliance check needs — written once per cycle.
 
-On a confirmed short path, rewrite the state file with `stage: fast-path`, `stage: sweep`, or
-`stage: audit` and enter that playbook from the walk below. For the sweep this is gate 1 of a
+On a confirmed short path, rewrite the state file with `stage: fast-path` (trivial or routine),
+`stage: sweep`, or `stage: audit` and enter that playbook from the walk below. For the sweep this is gate 1 of a
 two-step confirm; the second gate is the concrete file list and verify command, which the sweep
 playbook owns and runs before any agent edits.
 
@@ -153,29 +160,29 @@ Diagnosis and brainstorm have no playbook to say so: read `${CLAUDE_PLUGIN_ROOT}
    on the `diagnosis:` line, and pinned precisely enough for planning to turn the reproduction into
    the fix task's failing test. How to fix it belongs to brainstorm, which takes the report as its
    context; if diagnosis overturns the confirmed scope, return to scoping.
-4. **brainstorm** — `superpowers:brainstorming` (upstream, unmodified) with five notes on top. Ask
-   in AskUserQuestion batches (the `ask-user-question-limits` row of
-   `references/platform-sources.md` § Facts) with concrete options plus Other, not upstream's one at
-   a time. Outside facts and prior art are searched only through brainstorm's one research dispatch,
-   judged after recon, before the first batch, as `node
-   "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/brainstorm-research.md
-   when-research-runs` prints. And gate upstream's "commit the design document to git" step per
-   `${CLAUDE_PLUGIN_ROOT}/references/config.md` § Doc tracking: read `docTrackingPolicy` from the
-   `knobs:` line first, then `git check-ignore` the spec's path — write the file and skip the commit
-   unless both permit it; a permitted commit follows `${CLAUDE_PLUGIN_ROOT}/references/branch.md`
-   § Committing. Before that commit gate, run `node
-   "${CLAUDE_PLUGIN_ROOT}/scripts/authored-claims-check.mjs" <spec-path>` — a blocking lint that
-   flags an unguarded `path.ext:line` reference or a bare count claim, cleared by a
-   `(verified: <cmd>)` or `(assumption)` marker on the same or an adjacent line. Once that lint
-   passes, dispatch `devcycle:spec-reviewer` on the spec path at the **session tier**, alongside
-   upstream's builder check: that check takes the spec's repo claims on trust, while this one checks
-   them against live code, so neither replaces the other. Fix its findings in the spec and rerun the lint; a finding only
-   the user can settle joins the builder check's questions in the one message that ends with the approval question. After
-   its last pass, write its **Verified** list to `.devcycle/spec-verified.md` and run `node "${CLAUDE_PLUGIN_ROOT}/scripts/spec-claims.mjs" write
-   --spec <spec-path> --verified .devcycle/spec-verified.md`, so planning re-verifies only what changed. Record the result
-   on the state file's `spec:` line in the annotation `references/resume.md` defines and, when a run record exists, as the
-   `spec-review` event `references/ledger.md` defines (`run-record.mjs append --kind event --stage brainstorm`). An approved
-   spec transitions to planning below, never directly to upstream's writing-plans.
+4. **brainstorm** — A ready ticket that is not routine runs `${CLAUDE_PLUGIN_ROOT}/references/brainstorm-ticket.md`
+   instead of upstream brainstorming; the notes below are the drafted spec's. Otherwise it is
+   `superpowers:brainstorming` (upstream, unmodified) with five notes on top. Ask in AskUserQuestion batches (the
+   `ask-user-question-limits` row of `references/platform-sources.md` § Facts) with concrete options plus Other, not
+   upstream's one at a time. Outside facts and prior art are searched only through brainstorm's one research dispatch,
+   judged after recon, before the first batch, as
+   `node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/brainstorm-research.md when-research-runs`
+   prints. And gate upstream's "commit the design document to git" step per
+   `${CLAUDE_PLUGIN_ROOT}/references/config.md` § Doc tracking: read `docTrackingPolicy` from the `knobs:` line first,
+   then `git check-ignore` the spec's path — write the file and skip the commit unless both permit it; a permitted
+   commit follows `${CLAUDE_PLUGIN_ROOT}/references/branch.md` § Committing. Before that commit gate, run
+   `node "${CLAUDE_PLUGIN_ROOT}/scripts/authored-claims-check.mjs" <spec-path>` — a blocking lint that flags an
+   unguarded `path.ext:line` reference or a bare count claim, cleared by a `(verified: <cmd>)` or `(assumption)`
+   marker on the same or an adjacent line. Once that lint passes, dispatch `devcycle:spec-reviewer` on the spec path
+   at the **session tier**, alongside upstream's builder check: that check takes the spec's repo claims on trust,
+   while this one checks them against live code, so neither replaces the other. Fix its findings in the spec and rerun
+   the lint; a finding only the user can settle joins the builder check's questions in the one message that ends with
+   the approval question. After its last pass, write its **Verified** list to `.devcycle/spec-verified.md` and run
+   `node "${CLAUDE_PLUGIN_ROOT}/scripts/spec-claims.mjs" write --spec <spec-path> --verified .devcycle/spec-verified.md`,
+   so planning re-verifies only what changed. Record the result on the state file's `spec:` line in the annotation
+   `references/resume.md` defines and, when a run record exists, as the `spec-review` event `references/ledger.md`
+   defines (`run-record.mjs append --kind event --stage brainstorm`). An approved spec transitions to planning below,
+   never directly to upstream's writing-plans.
 5. **planning** — wave-based plan.
 6. **execution**.
 7. **branch-review**.

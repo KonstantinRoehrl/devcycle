@@ -182,22 +182,12 @@ export function retryCount(ledgerPath, task, match) {
   return ledgerEntries(ledgerPath).filter((e) => e.task === task && hit(e.outcome)).length;
 }
 
-// The word a context reset's ledger outcome opens with, on its re-dispatch line and on its report line.
+// The word a context reset's ledger outcome opens with: no script writes one any more, but a ledger
+// written before the hand-over protocol was removed still carries it on dispatch and report lines.
 export const RESET_OUTCOME = "reset";
-// Reset re-dispatches allowed per task per round.
-export const RESET_CAP = 2;
-// A reset's ledger outcome: the report or verdict line's, and with `audit` the re-dispatch line's,
-// whose routing audit follows the colon.
-export const resetOutcome = (n, audit) => `${RESET_OUTCOME} ${n} of ${RESET_CAP}${audit === undefined ? "" : `: ${audit}`}`;
 const RESET_PREFIX_RE = new RegExp(`^${RESET_OUTCOME} \\d+ of \\d+: `);
-// A dispatch line's routing audit, read back past the reset a re-dispatch opens its outcome with.
+// A dispatch line's routing audit, read back past the reset an older re-dispatch opened its outcome with.
 export const routingAudit = (outcome) => outcome.replace(RESET_PREFIX_RE, "");
-
-// Only dispatch lines count: counting the reset's report line too would count each reset twice.
-export function resetCount(ledgerPath, task, round) {
-  return ledgerEntries(ledgerPath).filter((e) => e.task === task && (e.event === "dispatched" || e.event === "review-round")
-    && e.key && Number(e.key.split("/")[2]) === round && e.outcome.startsWith(RESET_OUTCOME)).length;
-}
 
 // The newest keyed line of a task for one event, with its round and retry read back out of the key.
 export function latestKeyed(ledgerPath, task, event, { round } = {}) {

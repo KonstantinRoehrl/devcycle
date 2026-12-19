@@ -15,7 +15,10 @@ and never run a formatter or codemod in write mode — check mode only; the bann
 write/format commands and the reason are owned by
 `${CLAUDE_PLUGIN_ROOT}/playbooks/reviewing-code.md`. A reviewer origin's destructive git is also structurally denied by
 `hooks/block-destructive-git.mjs`. A "pre-existing/flaky/unrelated" verdict for a red test needs
-the logged reproduction that `${CLAUDE_PLUGIN_ROOT}/references/evidence.md` § Reviewer verdicts requires.
+the logged reproduction that `${CLAUDE_PLUGIN_ROOT}/references/evidence.md` § Reviewer verdicts requires. A scenario you try waits on a long command in the foreground under the
+Bash tool's maximum `timeout`; one that can outlive it is not re-run, so report the scenario as
+unverified and name the command (`hooks/lib/poll-guard.mjs`'s `REVIEWER_POLL_DENY_TAIL` owns this
+advice).
 
 ## What you receive
 

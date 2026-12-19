@@ -324,7 +324,7 @@ test("a valve's endRule is the rule the ended session's transcript reads, ceilin
       // 360,000 tokens on a priced 1M-window model: past the ceiling.
       writeTranscript(h, root, 1, transcriptAt("claude-opus-5", 360_000));
       // No price for the model: the rule falls back to the band, over-budget at 160,000 of 1M.
-      writeTranscript(h, root, 2, transcriptAt("claude-mythos-9", 160_000));
+      writeTranscript(h, root, 2, transcriptAt("claude-zephyr-9", 160_000));
     },
   });
   assert.equal(r.code, 0, r.out);
@@ -341,7 +341,7 @@ test("a driven session stopped for its depth at start records the depth rule, ce
   };
   const ceiling = transcriptAt("claude-opus-5", 360_000);
   assert.deepEqual(await endRuleAfter("depth-at-start", ceiling), [["stopped", "depth-at-start", "ceiling"]]);
-  assert.deepEqual(await endRuleAfter("depth-at-start", transcriptAt("claude-mythos-9", 160_000)), [["stopped", "depth-at-start", "fallback"]]);
+  assert.deepEqual(await endRuleAfter("depth-at-start", transcriptAt("claude-zephyr-9", 160_000)), [["stopped", "depth-at-start", "fallback"]]);
   assert.deepEqual(await endRuleAfter("needs-user", ceiling), [["stopped", "needs-user", "stopped"]]);
 });
 

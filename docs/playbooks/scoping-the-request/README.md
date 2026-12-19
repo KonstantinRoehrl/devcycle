@@ -15,7 +15,9 @@ interview differently: the questions target the symptom (reproduction steps, exp
 actual, frequency, environment, logs), never the root cause or the fix shape, since establishing
 those belongs to the diagnosis stage and the user, respectively.
 
-Every question goes through AskUserQuestion in batches of 1–4 with concrete options plus Other,
+Every question goes through AskUserQuestion in batches within AskUserQuestion's limits
+(the `ask-user-question-limits` row of [`references/platform-sources.md`](../../../references/platform-sources.md)
+§ Facts) with concrete options plus Other,
 never trickled one at a time; the first batch's slot 1 is always the one-paragraph summary
 confirmation. The stage then hard-stops — no drafting, no assumed answers — until the batch is
 answered, allows at most one follow-up round, and turns every remaining unknown into an explicit
@@ -42,7 +44,7 @@ accDescr: Playbook-internal flowchart of the scoping stage, from state-file veri
 ---
 flowchart TD
     ENTRY("Verify/create .devcycle/state.md"):::stage --> RESEARCH("Dispatch repo research — read-only, informs every question"):::stage
-    RESEARCH --> ASK("Batch 1–4 AskUserQuestion — summary confirmation in slot 1"):::stage
+    RESEARCH --> ASK("Batch AskUserQuestion — summary confirmation in slot 1"):::stage
     ASK --> STOP("Hard stop until answered; at most one follow-up round"):::stage
     STOP --> SCOPE[("scope.md — end state, in/out of scope, constraints, open <tbd>s")]:::structural
     SCOPE --> ISBUG{"bug with no known root cause?"}:::stage

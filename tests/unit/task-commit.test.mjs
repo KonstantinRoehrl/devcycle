@@ -13,6 +13,7 @@ import { processStartTime } from "../../scripts/file-lock.mjs";
 import { gitToplevel, repoSlug } from "../../scripts/run-record.mjs";
 import { taskEntries, verifiedFailures } from "../../scripts/task-ledger.mjs";
 import { provesGreen } from "../../scripts/commit-proof.mjs";
+import { decisionOutcome } from "../../scripts/hold-answers.mjs";
 import { makeRepo, commitAll, writeInto, sh } from "./helpers.mjs";
 
 const SCRIPT = fileURLToPath(new URL("../../scripts/task-commit.mjs", import.meta.url));
@@ -1039,16 +1040,21 @@ test("a brace-list Files path commits every file it expands to, and a re-run fin
 
 const decide = (fx, outcome) =>
   appendFileSync(join(fx.dir, ".devcycle/ledger.md"), `- [2026-01-01T00:09:00Z] task=1 event=user-decision outcome=${outcome} ref=none\n`);
+const PLAN_GATE = "grep -q a1 src/a.txt && exit 1";
 const NARROW = "grep -q a1 src/a.txt";
+const QUESTION = "task-1-review: the gate is red on the base too. How do we go on?";
+const answer = (fx, cmd, stamp = "2026-01-01T00:08:00Z") =>
+  appendFileSync(join(fx.dir, ".devcycle/answers.jsonl"), JSON.stringify({ stamp, toolUseId: "toolu_1", answers: { [QUESTION]: `Narrow the gate: ${cmd}` } }) + "\n");
 
 test("a narrowed gate with no decision naming that exact command runs nothing and says which line it needs", () => {
   const fx = fixture();
   try {
     writeInto(fx.dir, "src/a.txt", "a1\n");
+    answer(fx, NARROW);
     decide(fx, "task-1-review narrow gate: grep -q a1");
     const before = head(fx);
     const linesBefore = ledgerLines(fx);
-    const { status, out } = commitTask(fx, { testCmd: "exit 1", extra: ["--narrow-test-cmd", NARROW] });
+    const { status, out } = commitTask(fx, { testCmd: PLAN_GATE, extra: ["--narrow-test-cmd", NARROW] });
     assert.equal(status, 2, JSON.stringify(out));
     assert.ok(out.error.includes(`task-1-review narrow gate: ${NARROW}`), out.error);
     assert.equal(head(fx), before);
@@ -1062,40 +1068,94 @@ test("a narrowed gate with no decision naming that exact command runs nothing an
 test("a narrowing decision older than the task's latest verdict no longer counts", () => {
   const fx = fixture();
   try {
+    answer(fx, NARROW);
     decide(fx, `task-1-review narrow gate: ${NARROW}`);
     acceptRound(fx, 2, 1, 1);
     writeInto(fx.dir, "src/a.txt", "a1\n");
-    assert.equal(commitTask(fx, { testCmd: "exit 1", extra: ["--narrow-test-cmd", NARROW] }).status, 2);
+    assert.equal(commitTask(fx, { testCmd: PLAN_GATE, extra: ["--narrow-test-cmd", NARROW] }).status, 2);
   } finally {
     cleanup(fx);
   }
 });
 
-test("a narrowed gate a current decision names runs in the proof worktree, and the ledger and capture show both gates", () => {
+test("a matching decision line with no recorded answer is a usage error, so a hand-appended line unlocks nothing", () => {
   const fx = fixture();
   try {
     writeInto(fx.dir, "src/a.txt", "a1\n");
     decide(fx, `task-1-review narrow gate: ${NARROW}`);
-    const { status, out } = commitTask(fx, { testCmd: "exit 1", extra: ["--narrow-test-cmd", NARROW] });
-    assert.equal(status, 0);
-    assert.equal(out.action, "committed", JSON.stringify(out));
-    const lines = ledgerLines(fx);
-    assert.match(lines.at(-2), /^- \[[^\]]+\] task=1 event=gate outcome=narrowed \(plan gate: exit 1\) ref=\.devcycle\/evidence\/1-gate\.txt key=1\/gate\/1\/0$/);
-    assert.match(lines.at(-1), / event=committed outcome=green gate passed ref=/);
-    const capture = readFileSync(join(fx.dir, ".devcycle/evidence/1-gate.txt"), "utf8");
-    assert.ok(capture.startsWith(`# devcycle-cmd: ${NARROW}\n`), capture);
-    assert.match(capture, /^# devcycle-proof-narrowed: plan gate=exit 1$/m);
+    const before = head(fx);
+    const { status, out } = commitTask(fx, { testCmd: PLAN_GATE, extra: ["--narrow-test-cmd", NARROW] });
+    assert.equal(status, 2, JSON.stringify(out));
+    assert.ok(out.error.includes(`answered "Narrow the gate: ${NARROW}"`), out.error);
+    assert.ok(out.error.includes(".devcycle/answers.jsonl"), out.error);
+    assert.equal(head(fx), before);
+    assert.ok(!existsSync(join(fx.dir, ".devcycle/evidence/1-gate.txt")), "no gate ran");
   } finally {
     cleanup(fx);
   }
 });
 
-test("a narrowed command that would break the ledger line is refused before anything runs", () => {
+test("a recorded answer older than the task's latest verdict, or naming another command, unlocks nothing", () => {
+  const fx = fixture();
+  try {
+    writeInto(fx.dir, "src/a.txt", "a1\n");
+    answer(fx, NARROW, "2026-01-01T00:00:30Z");
+    answer(fx, `${NARROW} src/b.txt`);
+    decide(fx, `task-1-review narrow gate: ${NARROW}`);
+    assert.equal(commitTask(fx, { testCmd: PLAN_GATE, extra: ["--narrow-test-cmd", NARROW] }).status, 2);
+  } finally {
+    cleanup(fx);
+  }
+});
+
+test("a narrowed gate with a recorded answer and the hook's decision line runs in the proof worktree, and the ledger and capture show both gates", () => {
+  const fx = fixture();
+  try {
+    writeInto(fx.dir, "src/a.txt", "a1\n");
+    answer(fx, NARROW);
+    decide(fx, decisionOutcome({ task: "1", label: "Narrow the gate", cmd: NARROW }));
+    const { status, out } = commitTask(fx, { testCmd: PLAN_GATE, extra: ["--narrow-test-cmd", NARROW] });
+    assert.equal(status, 0);
+    assert.equal(out.action, "committed", JSON.stringify(out));
+    const lines = ledgerLines(fx);
+    assert.match(lines.at(-2), /^- \[[^\]]+\] task=1 event=gate outcome=narrowed \(plan gate: grep -q a1 src\/a\.txt && exit 1\) ref=\.devcycle\/evidence\/1-gate\.txt key=1\/gate\/1\/0$/);
+    assert.match(lines.at(-1), / event=committed outcome=green gate passed ref=/);
+    const capture = readFileSync(join(fx.dir, ".devcycle/evidence/1-gate.txt"), "utf8");
+    assert.ok(capture.startsWith(`# devcycle-cmd: ${NARROW}\n`), capture);
+    assert.match(capture, /^# devcycle-proof-narrowed: plan gate=grep -q a1 src\/a\.txt && exit 1$/m);
+  } finally {
+    cleanup(fx);
+  }
+});
+
+test("a narrowed command that would break the ledger line, or is no narrowing of the plan gate, is refused before anything runs", () => {
   const fx = fixture();
   try {
     writeInto(fx.dir, "src/a.txt", "a1\n");
     assert.equal(commitTask(fx, { extra: ["--narrow-test-cmd", "true ref=x"] }).status, 2);
     assert.equal(commitTask(fx, { extra: ["--narrow-test-cmd", "true", "--book-held"] }).status, 2, "narrowing and booking together");
+    for (const cmd of ["true", `${NARROW} | true`, `${NARROW} $(x)`]) {
+      answer(fx, cmd);
+      decide(fx, `task-1-review narrow gate: ${cmd}`);
+      const { status, out } = commitTask(fx, { testCmd: PLAN_GATE, extra: ["--narrow-test-cmd", cmd] });
+      assert.equal(status, 2, cmd);
+      assert.match(out.error, /^task-commit: --narrow-test-cmd the narrowed (segment|command) /, out.error);
+    }
+    assert.ok(!existsSync(join(fx.dir, ".devcycle/evidence/1-gate.txt")), "no gate ran");
+  } finally {
+    cleanup(fx);
+  }
+});
+
+test("a gate exiting 127 on the task commit and on its parent is held, never a rejection, and the accept stands", () => {
+  const fx = fixture();
+  try {
+    writeInto(fx.dir, "src/a.txt", "a1\n");
+    const { status, out } = commitTask(fx, { testCmd: "devcycle-no-such-command-127" });
+    assert.equal(status, 0);
+    assert.deepEqual([out.action, out.status], ["gate-environmental", 127], JSON.stringify(out));
+    assert.match(ledgerLines(fx).at(-1), / event=gate outcome=held \(environmental: red on base, exit 127\) ref=/);
+    assert.ok(!ledgerLines(fx).some((l) => l.includes("rejected (green gate:")), "no rejection line");
   } finally {
     cleanup(fx);
   }
@@ -1149,6 +1209,77 @@ test("--book-held after round 3's accept exhausts the loop, and with no hold it 
     const { out } = commitTask(fx, { testCmd: "exit 1", extra: ["--book-held"] });
     assert.deepEqual([out.action, out.loopId], ["needs-user", "task-1-review"]);
     assert.ok(existsSync(join(fx.dir, ".devcycle/findings/task-1-review-status.md")));
+  } finally {
+    cleanup(fx);
+  }
+});
+
+const PROOF_PLAN = PLAN.replace("# Plan\n", "# Plan\n\n**Proof paths:** link dist\n");
+
+test("a plan's proof paths reach every proof and the capture names them", () => {
+  const fx = fixture();
+  try {
+    writeInto(fx.dir, ".gitignore", ".devcycle/\ndist/\n");
+    writeInto(fx.dir, "docs/plan.md", PROOF_PLAN);
+    commitAll(fx.dir, "chore: ignore dist, plan proof paths");
+    writeInto(fx.dir, "dist/x.js", "built\n");
+    writeInto(fx.dir, "src/a.txt", "a1\n");
+    const { status, out } = commitTask(fx, { testCmd: "cat dist/x.js" });
+    assert.equal(status, 0);
+    assert.equal(out.action, "committed", JSON.stringify(out));
+    const capture = readFileSync(join(fx.dir, ".devcycle/evidence/1-gate.txt"), "utf8");
+    assert.match(capture, /^# devcycle-proof-paths: link dist$/m);
+    assert.match(capture, /^# devcycle-proof-limit: dist is linked from the shared checkout: it can hold output built from uncommitted sources$/m);
+  } finally {
+    cleanup(fx);
+  }
+});
+
+test("the parent run of a red gate gets the plan's proof paths too, so a red they cure is no hold", () => {
+  const fx = fixture();
+  try {
+    writeInto(fx.dir, ".gitignore", ".devcycle/\ndist/\n");
+    writeInto(fx.dir, "docs/plan.md", PROOF_PLAN);
+    commitAll(fx.dir, "chore: ignore dist, plan proof paths");
+    writeInto(fx.dir, "dist/x.js", "built\n");
+    writeInto(fx.dir, "src/a.txt", "a1\n");
+    const { out } = commitTask(fx, { testCmd: "test -e dist/x.js && grep -q a0 src/a.txt" });
+    assert.equal(out.action, "gate-fail", JSON.stringify(out));
+    assert.match(ledgerLines(fx).at(-1), /outcome=rejected \(green gate: exit 1\) ref=/);
+  } finally {
+    cleanup(fx);
+  }
+});
+
+test("--test-cmd must be the plan's gate for the task, so a gate cannot be swapped for a trivial one without --narrow-test-cmd", () => {
+  const fx = fixture();
+  try {
+    writeInto(fx.dir, "docs/plan.md", PLAN.replace("# Plan\n", "# Plan\n\n**Verification gate:** `grep -q a1 src/a.txt`\n"));
+    commitAll(fx.dir, "chore: a plan with a verification gate");
+    writeInto(fx.dir, "src/a.txt", "a1\n");
+    const before = head(fx);
+    const { status, out } = commitTask(fx, { testCmd: "true" });
+    assert.equal(status, 2, JSON.stringify(out));
+    assert.match(out.error, /--test-cmd "true" is not task 1's gate "grep -q a1 src\/a\.txt" \(plan-gate\)/);
+    assert.equal(head(fx), before, "nothing is committed");
+    const same = commitTask(fx, { testCmd: "grep -q a1 src/a.txt" });
+    assert.equal(same.out.action, "committed", JSON.stringify(same.out));
+  } finally {
+    cleanup(fx);
+  }
+});
+
+test("a malformed proof-paths line is a usage error before anything is committed", () => {
+  const fx = fixture();
+  try {
+    writeInto(fx.dir, "docs/plan.md", PLAN.replace("# Plan\n", "# Plan\n\n**Proof paths:** move dist\n"));
+    commitAll(fx.dir, "chore: a malformed proof-paths line");
+    writeInto(fx.dir, "src/a.txt", "a1\n");
+    const before = head(fx);
+    const { status, out } = commitTask(fx);
+    assert.equal(status, 2, JSON.stringify(out));
+    assert.match(out.error, /\*\*Proof paths:\*\* entry "move dist" is not/);
+    assert.equal(head(fx), before);
   } finally {
     cleanup(fx);
   }

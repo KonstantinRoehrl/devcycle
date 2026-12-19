@@ -621,6 +621,23 @@ test("append --kind triage rejects a requestKind outside the enum", () => {
   assert.match(r.stderr, /requestKind/);
 });
 
+test("append --kind triage records size when a short path was confirmed, and refuses an unknown size", () => {
+  const runs = makeTempDir("runs-triage-size-");
+  const runId = run(["new", "--plugin-version", "0.0.0", "--plugin-sha", "abcdef1",
+    "--profile", "standard"], runs).stdout.trim();
+  const ok = run(["append", "--run", runId, "--kind", "triage",
+    "--requestKind", "feature", "--entryStage", "fast-path", "--size", "routine"], runs);
+  assert.strictEqual(ok.status, 0, ok.stderr);
+  const lines = readFileSync(recordPath(gitToplevel(process.cwd()), runId), "utf8")
+    .split("\n").filter(Boolean).map(JSON.parse);
+  assert.deepStrictEqual(lines.find((o) => o.kind === "triage"),
+    { kind: "triage", runId, requestKind: "feature", entryStage: "fast-path", size: "routine" });
+  const bad = run(["append", "--run", runId, "--kind", "triage",
+    "--requestKind", "feature", "--entryStage", "fast-path", "--size", "huge"], runs);
+  assert.notStrictEqual(bad.status, 0);
+  assert.match(bad.stderr, /size/);
+});
+
 test("append --kind review-writeback writes a schema-valid marker line (documented filing step)", () => {
   const runs = makeTempDir("runs-review-writeback-");
   const runId = run(
@@ -843,6 +860,22 @@ test("append: an agent-trace row coerces counts and booleans, writes null where 
   assert.deepEqual(line, expectedTrace(runId));
 });
 
+test("append: an agent-trace row without the retired budget fields validates and is written without them", () => {
+  const { warned: _w, refused: _r, ...bare } = TRACE;
+  assert.deepEqual(validate(bare, traceSub()), []);
+  const runs = makeTempDir("runs-");
+  const runId = newRun(runs, "/tmp/demo-trace-bare");
+  const r = run(["append", "--run", runId, "--repo", "/tmp/demo-trace-bare", "--kind", "agent-trace", "--stage", "execution",
+    "--agentId", "a27cbd72da7b3b62f", "--agentType", "devcycle:implementer", "--requestedModel", "null",
+    "--resolvedModel", "claude-sonnet-5-5", "--parentAgentId", "null", "--background", "false", "--fork", "false",
+    "--steps", "14", "--peakDepth", "152340", "--window", "1000000", "--windowAssumed", "false",
+    "--peakBand", "over-budget", "--toolResultChars", "48211", "--reason", "answer", "--isAborted", "false"], runs);
+  assert.strictEqual(r.status, 0, r.stderr);
+  const { ts: _ts, ...line } = lastLine("/tmp/demo-trace-bare", runId);
+  const { ts: _bareTs, ...expected } = bare;
+  assert.deepEqual(line, { ...expected, runId });
+});
+
 test("append: an agent-trace row with no known window carries null window and band", () => {
   const runs = makeTempDir("runs-");
   const runId = newRun(runs, "/tmp/demo-trace-nowin");
@@ -1008,7 +1041,7 @@ test("a cycle-start mint with one --knob per knob still records every knob", () 
   const knobs = {
     gitPolicy: "open-pr", reviewDepth: "auto", onDeviceGate: "auto",
     implementerModel: "auto", taskReviewerModel: "auto", branchReviewModel: "auto",
-    walkthroughModel: "auto", subagentBudget: "warn",
+    walkthroughModel: "auto",
   };
   const r = run([...MINT, "--repo", "/tmp/demo-flags9",
     ...Object.entries(knobs).flatMap(([k, v]) => ["--knob", `${k}=${v}`])], runs);
@@ -1029,6 +1062,23 @@ test("a run minted before crossModelReview was retired still records it and read
   assert.equal(session.status, 0, session.stderr);
   const record = readRunRecords(runs).get(hashSession("s"));
   assert.deepEqual(record?.knobs, { crossModelReview: "false", reviewDepth: "auto" });
+});
+
+test("a run minted before subagentBudget was retired still records it and reads back", () => {
+  const runs = makeTempDir("runs-");
+  const r = run([...MINT, "--repo", "/tmp/demo-flags-retired-budget", "--knob", "subagentBudget=warn", "--knob", "reviewDepth=auto"], runs);
+  assert.equal(r.status, 0, r.stderr);
+  const row = JSON.parse(readFileSync(recordPath("/tmp/demo-flags-retired-budget", r.stdout.trim()), "utf8"));
+  assert.deepEqual(row.knobs, { subagentBudget: "warn", reviewDepth: "auto" });
+});
+
+test("a session row for a resumed closed cycle records stage done", () => {
+  const runs = makeTempDir("runs-");
+  const r = run(["append", "--run", "0f1e2d3c4b5a6978", "--repo", "/tmp/demo-session-done", "--kind", "session", "--sessionId", "s", "--stage", "done"], runs);
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(JSON.parse(readFileSync(recordPath("/tmp/demo-session-done", "0f1e2d3c4b5a6978"), "utf8").trim().split("\n").at(-1)).stage, "done");
+  const stageRow = run(["append", "--run", "0f1e2d3c4b5a6978", "--repo", "/tmp/demo-session-done", "--kind", "stage", "--stage", "done"], runs);
+  assert.equal(stageRow.status, 1, "a stage row still refuses done: only the session row mirrors the state file's stage");
 });
 
 const RR = fileURLToPath(new URL("../../scripts/run-record.mjs", import.meta.url));
@@ -1057,7 +1107,7 @@ test("#275: --help and append --help answer on stdout with exit 0", () => {
   assert.equal(dispatch.status, 0, dispatch.stderr);
   assert.match(dispatch.stdout, /^append --kind dispatch\n  required: .*--taskId\b.*\n  optional: /);
   assert.doesNotMatch(dispatch.stdout, /append --kind session/);
-  assert.match(rr(["append", "--help", "--kind=session"]).stdout, /^append --kind session\n  required: --sessionId\n  optional: --driven$/m);
+  assert.match(rr(["append", "--help", "--kind=session"]).stdout, /^append --kind session\n  required: --sessionId\n  optional: --driven --stage$/m);
   assert.match(rr(["append", "--help"]).stdout, /append --kind event\n/);
   const unknown = rr(["append", "--help", "--kind", "nope"]);
   assert.equal(unknown.status, 1);
@@ -1324,4 +1374,33 @@ test("runRows reads one run's record from the repo's runs dir, skipping a torn l
     if (prior === undefined) delete process.env.DEVCYCLE_RUNS_DIR;
     else process.env.DEVCYCLE_RUNS_DIR = prior;
   }
+});
+
+test("append --kind event spec-review carries specSource, and refuses an unknown source", () => {
+  const runs = makeTempDir("runs-spec-source-");
+  const runId = run(["new", "--plugin-version", "0.0.0", "--plugin-sha", "abcdef1",
+    "--profile", "standard"], runs).stdout.trim();
+  const ok = run(["append", "--run", runId, "--kind", "event", "--event", "spec-review",
+    "--stage", "brainstorm", "--result", "pass", "--specSource", "ticket"], runs);
+  assert.strictEqual(ok.status, 0, ok.stderr);
+  const row = readFileSync(recordPath(gitToplevel(process.cwd()), runId), "utf8")
+    .split("\n").filter(Boolean).map(JSON.parse).find((o) => o.event === "spec-review");
+  assert.deepStrictEqual([row.result, row.specSource], ["pass", "ticket"]);
+  const bad = run(["append", "--run", runId, "--kind", "event", "--event", "spec-review",
+    "--stage", "brainstorm", "--result", "pass", "--specSource", "email"], runs);
+  assert.notStrictEqual(bad.status, 0);
+  assert.match(bad.stderr, /specSource/);
+});
+
+test("append --kind session records the stage a resume names, and refuses one outside the enum", () => {
+  const runs = makeTempDir("runs-session-stage-");
+  const runId = run(["new", "--plugin-version", "0.0.0", "--plugin-sha", "abcdef1",
+    "--profile", "standard"], runs).stdout.trim();
+  const ok = run(["append", "--run", runId, "--kind", "session", "--sessionId", "s-1", "--stage", "execution"], runs);
+  assert.strictEqual(ok.status, 0, ok.stderr);
+  const row = readFileSync(recordPath(gitToplevel(process.cwd()), runId), "utf8")
+    .split("\n").filter(Boolean).map(JSON.parse).filter((o) => o.kind === "session").at(-1);
+  assert.strictEqual(row.stage, "execution");
+  const bad = run(["append", "--run", runId, "--kind", "session", "--sessionId", "s-2", "--stage", "lunch"], runs);
+  assert.notStrictEqual(bad.status, 0);
 });

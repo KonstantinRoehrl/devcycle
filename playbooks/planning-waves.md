@@ -53,10 +53,10 @@ so the two never merge. Each task then carries a `**Quality constraints:**` line
 `playbooks/executing-waves.md` resolves them back to verbatim lines when it
 slices each brief, so an implementer is told up front what a later audit would flag it for.
 
-## Execution strategy — twin goals
+## Execution strategy — three considerations
 
 The plan IS the execution strategy: while drawing task boundaries, decide how the tasks will run,
-not just what they contain. Two goals govern every boundary decision, together:
+not just what they contain. Three considerations govern every boundary decision:
 
 - **Maximize parallelism.** Draw boundaries so parallel tracks are file-disjoint and
   interface-decoupled — the more dependency-free, file-disjoint tasks, the wider each wave.
@@ -64,7 +64,9 @@ not just what they contain. Two goals govern every boundary decision, together:
   pin exact interfaces — signatures, names, values — in its `**Interfaces:**` block, so concurrent
   implementers need neither each other's context nor the planning conversation or the spec's history.
   A brief that cannot be made self-contained means the boundary is drawn wrong — split it or move it.
-  When the goals pull apart, prefer the smaller context: a longer wave sequence beats a stuffed brief.
+- **Fewer, larger waves.** Every wave boundary is a session restart under unattended drive. Merge two waves when the only dependency between them is ordering inside one package and the later brief can pin the interface it consumes. Each `## Dispatch Map` wave line after the first says in parentheses why it waits.
+
+When a brief cannot be made self-contained, prefer the smaller context: a longer wave sequence beats a stuffed brief.
 
 ## Delegated planning — thresholds
 
@@ -129,6 +131,7 @@ for agentic workers naming `playbooks/executing-waves.md` as the REQUIRED
 executor and noting checkbox (`- [ ]`) step syntax; `**Goal:**` (one sentence); `**Architecture:**`
 (2–3 sentences); `**Tech Stack:**`; `**Verification gate:**` (the repo's whole verification gate as one
 exact shell command in one code span; `references/evidence.md` § File-backed evidence says which tasks run it);
+an optional `**Proof paths:**` for the ignored paths the gate needs in the proof worktree, which that section owns;
 `## Global Constraints` (the spec's project-wide requirements —
 version floors, dependency limits, naming and copy rules, platform requirements — one line each,
 copied verbatim, implicitly part of every task's requirements); and `## Quality Constraints` above.

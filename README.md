@@ -139,6 +139,10 @@ model, effort and context use; to know the driver session, each `--wait` writes 
 pid and process start time to `.devcycle/drive-watcher.json` beside the state file and removes
 them when it exits.
 
+At every session start a settings hook (`hooks/rewrite-hook-notice.mjs`) reads your Claude Code settings files, user and project, locally to detect a Bash-rewriting hook such as RTK's; it sends nothing anywhere and adds a short rule to the session only when it finds one.
+
+In a session whose repo has an active devcycle cycle, a hook (`hooks/answer-recorder.mjs`) records your answers to the questions the agent asks you. After each `AskUserQuestion` call it appends the question text and your answer, typed text included, to `.devcycle/answers.jsonl` beside the state file, and, in the cycle's ledger, writes the decision line when a question about a held task gate names that task and your answer is one of its three options (a narrowing also needs its command). It sends nothing anywhere, and the file stays in the gitignored `.devcycle/`. It also refuses an agent's `Write` or `Edit` to that file.
+
 For the on-device verification stage's agent pass, also install the claude-in-chrome
 plugin — Claude Code's integration with your own Chrome (without it, the stage still launches
 the app, but every checklist item falls to you).
@@ -284,7 +288,7 @@ plugin ships. Start there.
   history inspector's churn table (`finalize --history`) re-ranks the hotspots and raises those with
   fix commits. The test-hygiene sweep reports disabled, hollow, redundant, obsolete and legacy tests, and `hygiene-sweep.mjs mutate` adds the tests StrykerJS or mutmut show would not notice the code changing, in a scratch copy of the tracked files on a separate consent. The plugin-only checks run only in devcycle's own source (`self-dev-check.mjs --is-source`).
 - The evidence-and-verification contract's gates: planning runs `scripts/plan-check.mjs` in its
-  self-review — one fail-closed gate over ten legs, including the gate-rules and
+  self-review — one fail-closed gate over eleven legs, including the gate-rules and
   authored-claims checks, which also runs on each drafted task and on the plan assembled from them — and `/devcycle:cycle` runs
   `scripts/contract-staleness-check.mjs` as an advisory preflight that warns when a cached plugin's
   contract predates the target repo's. A host repo can declare plan-time gate rules in

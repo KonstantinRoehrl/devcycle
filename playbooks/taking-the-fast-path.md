@@ -1,8 +1,8 @@
 # Taking the Fast Path
 
-The mini-cycle for requests triage has judged trivial and the user has confirmed via the
+The mini-cycle for requests triage has judged trivial or routine and the user has confirmed via the
 AskUserQuestion gate (fast path vs. full pipeline), where an Other answer appends `user-correction-at-gate`, the rule `references/ledger.md` owns. This playbook never re-litigates that
-verdict — by the time it runs, the trivial checklist has already passed. Instead of the full
+verdict — by the time it runs, the size checklist has already passed. Instead of the full
 scoping → brainstorm → planning → execution → branch-review → on-device walk it runs a single
 in-session pass: implement, commit, one reviewer pass, hand to finish. The ceremony
 (subagents, plan file, ledger events) is what gets dropped; every guardrail in the steps below
@@ -60,6 +60,15 @@ Read this stage's lessons: `node "${CLAUDE_PLUGIN_ROOT}/scripts/dream.mjs" --les
    `.devcycle/state.md` and hand to
    `${CLAUDE_PLUGIN_ROOT}/playbooks/finishing-the-cycle.md` unchanged — that playbook's policy
    resolution and git action apply exactly as they do at the end of the full pipeline.
+
+## Routine tier
+
+Read only when `.devcycle/state.md` carries `- size: routine`; every step above binds, with these differences.
+
+- **Commits** go one per logical slice, each as step 4 says.
+- **Risk scan**, before the first commit and again before step 5: `node "${CLAUDE_PLUGIN_ROOT}/scripts/review-depth.mjs" scan --base <the base the branch was cut from> --worktree`. A non-empty `signals`, or more than one entry in `packages`, stops the work for one AskUserQuestion: **escalate to the full cycle** (rewrite `.devcycle/state.md` to `stage: brainstorm` and set `- size:` to `none`, so brainstorm's readiness-based choice applies — the triage run-record row keeps `size: routine` as history; the branch and its diff are brainstorm's context) or **stay routine with the full lens review**. The scan knows only the built-in signals and `.claude/devcycle-risk.json`: an area with no signal (tenant isolation, locked records, synced or offline data) is held by triage's refusal and by the repo declaring its paths and patterns in that file.
+- **Review** is step 5's one task reviewer; under **stay routine with the full lens review** run `${CLAUDE_PLUGIN_ROOT}/playbooks/reviewing-code.md` § 3 inline from this stage with `--reviewDepth single --scope branch --caller cycle --lensPlan full` instead: no stage change, no handoff row, no new resume state. Step 5's status file records its outcome.
+- **Stage counters**: the closing sentence of § Delegation does not apply (`references/delegation.md` § The short paths says why); this tier's escalation triggers are the risk scan, a second package, and step 3's valve. The counters still delegate exploration.
 
 ## State file
 

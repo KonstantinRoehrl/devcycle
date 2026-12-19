@@ -162,7 +162,7 @@ test('a tool.call hook that throws after next passes the tool result through', a
 
 // commands/continue.md § Execution resume runs scripts/wave-setup.mjs and then the session append as
 // two main-loop Bash calls. hooks/devcycle-mod.mjs joins on the second alone; folding the append
-// into the first would leave a resumed execution session untraced and its subagents unbudgeted.
+// into the first would leave a resumed execution session untraced, its subagent rows missing from the trace.
 test('a continue resume at stage execution joins on its own session append, never on the wave-setup call', async ($, on) => {
   const world: World = { joined: false };
   const seen = session(on, world);

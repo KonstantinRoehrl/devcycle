@@ -17,19 +17,19 @@ import { isLiveHolder } from "../../scripts/file-lock.mjs";
 import { RETRY_CAP, taskPosition } from "../../scripts/wave-setup.mjs";
 import { DRIVE_LOCK_REL, driveTokenHash } from "../../scripts/drive-lock.mjs";
 import { holderLiveness } from "../../scripts/drive-result.mjs";
-import { GATE_RETRIED_OUTCOME, gateHeldOutcome, gateNarrowedOutcome, parseLedgerLine, RESET_CAP, RESET_OUTCOME } from "../../scripts/task-ledger.mjs";
+import { GATE_RETRIED_OUTCOME, gateHeldOutcome, gateNarrowedOutcome, parseLedgerLine, RESET_OUTCOME } from "../../scripts/task-ledger.mjs";
 import { reviewLoopId } from "../../scripts/review-loop.mjs";
 import { gitToplevel, hashSession, repoSlug } from "../../scripts/run-record.mjs";
 import { ROOT, SCRIPT, KNOBS, LEAN, knobsWith, DRIVE_ROW, MANUAL_ROW, TOKEN, PLAN, entry, committed, keyed, positionOf, cycle, WALK, setup, driven, withLock, overBudget, pastCeiling, withEmptyRuns, runEnd, ended, deadLock, stateOf } from "./wave-setup-harness.mjs";
 
 const UNPARSEABLE = "rejected (unparseable findings file: no verdict line)";
-// A reset report, for each role, and one past the cap.
+// A reset report an older ledger carries, for each role, and one past the cap the removed protocol had: a fresh attempt from the brief.
 const RESET_ROWS = [
-  [[keyed(2, "dispatched", "model fast", 0, 0), keyed(2, "report-received", `${RESET_OUTCOME} 1 of ${RESET_CAP}`, 0, 0, ".devcycle/briefs/2-implementer-continuation.md")],
+  [[keyed(2, "dispatched", "model fast", 0, 0), keyed(2, "report-received", `${RESET_OUTCOME} 1 of 2`, 0, 0, ".devcycle/briefs/2-implementer-continuation.md")],
     "reset-implementer", "redispatch-implementer"],
-  [[keyed(2, "review-round", "model fast", 1, 0), keyed(2, "review-verdict", `${RESET_OUTCOME} 1 of ${RESET_CAP}`, 1, 0, ".devcycle/findings/2-continuation.md")],
+  [[keyed(2, "review-round", "model fast", 1, 0), keyed(2, "review-verdict", `${RESET_OUTCOME} 1 of 2`, 1, 0, ".devcycle/findings/2-continuation.md")],
     "reset-reviewer", "redispatch-reviewer"],
-  [[keyed(2, "report-received", `${RESET_OUTCOME} ${RESET_CAP + 1} of ${RESET_CAP}`, 0, 2)], "reset-cap", "needs-user"],
+  [[keyed(2, "report-received", `${RESET_OUTCOME} 3 of 2`, 0, 2)], "reset-implementer", "redispatch-implementer"],
 ];
 
 test("every resume-table row maps a task's last ledger event to its next action, most specific row first", () => {

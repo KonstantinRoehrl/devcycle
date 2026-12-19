@@ -130,9 +130,10 @@ devcycle/                (public GitHub repo)
 │   └── on-device-driver.md       # drives claude-in-chrome for the on-device stage, choosing the
 │                                 # browser on this computer; the only origin the browser guard below permits
 ├── hooks/                        # L4 — the hooks that ship (docs/decisions/README.md, 2026-08-20, 2026-09-02, 2026-09-05, 2026-10-07, 2026-10-30)
-│   ├── hooks.json                # registers the guards on PreToolUse (browser, destructive-git, and stop-guard on every tool), the commit-sensor, process-sensor and leftover-sensor on PostToolUse, the depth-sensor on SubagentStop, process-sensor on Stop, and the hooks module under modules
+│   ├── hooks.json                # registers the guards on PreToolUse (browser, destructive-git, stop-guard on every tool, and answer-recorder over Write|Edit), the commit-sensor, process-sensor, leftover-sensor and answer-recorder (over AskUserQuestion) on PostToolUse, the depth-sensor on SubagentStop, process-sensor on Stop, and the hooks module under modules
 │   ├── block-main-thread-browser.mjs  # denies browser calls from any origin but on-device-driver
 │   ├── stop-guard.mjs                 # while a /devcycle:stop request stands, denies a listed session's tool calls but the ones that finish the stop
+│   ├── answer-recorder.mjs            # PostToolUse(AskUserQuestion): records answers and a hold's decision line; PreToolUse(Write|Edit): guards the record (#543)
 │   ├── process-sensor.mjs             # PostToolUse/Stop: keeps .devcycle/processes.jsonl, the registry of background work /devcycle:stop reads
 │   ├── leftover-sensor.mjs            # PostToolUse(Bash): reports process groups that look leaked to a joined main thread; kills nothing (#395)
 │   ├── block-destructive-git.mjs      # denies destructive git from a guarded dispatch, and git stash on the main thread mid-cycle (#165, #235); also denies a guarded dispatch an until/while loop that sleeps; also denies a live $(jobs -p) (#395)
@@ -144,7 +145,7 @@ devcycle/                (public GitHub repo)
 │   ├── lib/agent-windows.mjs          # the per-run .devcycle/agent-windows/<run>.jsonl: the module's sink appends a subagent's reported context window, the depth-sensor reads it
 │   ├── workload-sensor.mjs       # PostToolUse(Bash) commit-sensor: re-derives the run's workload record (#139)
 │   ├── dispatch-sensor.mjs       # SubagentStop depth-sensor: one agent-depth record and one agent-cost record per finished subagent; holds an implementer that stops before its report; on a released stop marks its dispatch record ended and retires it in the process registry; on Stop holds the live driver's turn while a dispatch works
-│   ├── devcycle-mod.mjs          # the hooks module (in-process, no Node): agent-trace observer, subagentBudget limiter, stage meter, handoff notification relay, drive band
+│   ├── devcycle-mod.mjs          # the hooks module (in-process, no Node): agent-trace observer, stage meter, handoff notification relay, drive band
 │   └── mod-sink.mjs              # the module's Node side: the joined check, agent-trace writes and the window write
 ├── references/                   # L3 — one owner per convention; enumerated in §15.1
 ├── scripts/                      # L4 — validate.mjs, doctor.mjs, dream.mjs, the checkers, bump-version.mjs
@@ -222,8 +223,7 @@ decisive: the month's most expensive session sat at 39% *after* `/compact` and w
 largest line item. Clearing is the only action that actually returns the context, and files already
 carry everything the next stage needs.
 
-The execution→review boundary is **bias control**, not just cost hygiene: a reviewer that watched the code being
-written inherits the implementer's assumptions. Context loss there is the point.
+Bias control at the execution→review boundary lives in the fresh-context reviewers, not in a clear; `references/handoff.md` owns the rule.
 
 ---
 
@@ -271,7 +271,6 @@ dedup → reconciler ranks confirmed findings.
   "learnStalenessSessions": 5,
   "learnStalenessDays": 14,
   "learnSessionCap": 100,
-  "subagentBudget": "off | warn | enforce",
   "handoffNotification": "off | terminal | push | both",
   "executionMode": "ask | manual | unattended",
   "driveWatch": "end | wave | all",
@@ -325,12 +324,6 @@ dedup → reconciler ranks confirmed findings.
   whole-root scan did), and the read counters `readSessions` / `readFiles` (resolution and
   ownership, including this knob's floor, in `references/config.md` § Learn staleness).
 - Once encoded, corresponding personal memories (e.g. never-local-merge-to-dev) are deleted.
-- `subagentBudget` (added 2026-10-07) is the hooks module's limiter tier: `warn`, the default,
-  adds a reset note to a subagent's next tool result once carrying its context costs more than a
-  fresh agent would or it reaches 35% of its context window, then to every fifth one, and
-  a budget note from 15% when the cost cannot be priced; `enforce` also
-  refuses reads at 35%, or 20% on the fallback; `off` does neither. A fork or a
-  teammate is never limited. It is profile-independent, so it takes no `auto`.
 - `handoffNotification` (added 2026-10-16) is whether devcycle tells the user that a handoff is
   safe to clear, and that an unattended run stopped for them: `off`, the default; `terminal`, raised
   by the hooks module through Claude Code's own notification channel; `push`, a push notification;
@@ -391,12 +384,13 @@ dedup → reconciler ranks confirmed findings.
   `devcycle:spec-reviewer`, `devcycle:plan-drafter`, `devcycle:researcher`. The plugin id is not decoration:
   the harness passes `<plugin>:<name>` as a subagent's `agent_type`, which is the spelling the
   browser guard's allowlist must carry (`docs/platform-notes.md` § (e)).
-- Hooks: seven settings hooks and one hooks module — three guards, `block-main-thread-browser`, `block-destructive-git` and `stop-guard`, named for
+- Hooks: nine settings hooks and one hooks module — three guards, `block-main-thread-browser`, `block-destructive-git` and `stop-guard`, named for
   what they deny rather than whom they guard (the git guard was `block-reviewer-git-write` until it
   grew past reviewers, #235); and four sensors, `workload-sensor`, `dispatch-sensor`, `process-sensor` and `leftover-sensor`, named for
-  what they watch rather than for the record they write. They are the only surface components not
-  loaded by a command: each fires on a matched tool call, or when a subagent or a turn stops, instead
-  (`docs/README.md` § Hooks). The hooks module, `devcycle-mod`, is named for the plugin it serves
+  what they watch rather than for the record they write; and a notice, `rewrite-hook-notice`, neither
+  a guard nor a sensor, named for what it gives the session; and a recorder, `answer-recorder`, named for what it does. They are the only surface components not
+  loaded by a command: each fires on a matched tool call, at session start, or when a subagent or a
+  turn stops, instead (`docs/README.md` § Hooks). The hooks module, `devcycle-mod`, is named for the plugin it serves
   rather than one behaviour, since it observes, bounds and displays; its Node side is `mod-sink`.
 
 ## 15. Compaction — the reference layer, profiles, and the audit stage (added 2026-07-26)

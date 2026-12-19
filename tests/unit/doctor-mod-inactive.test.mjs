@@ -15,7 +15,7 @@ const depthRow = (agentId) => ({ kind: "agent-depth", runId: RUN, stage: "execut
   ...(agentId ? { agentId } : {}), model: "claude-sonnet-5-5", tokens: 41091, depth: "ok", ts: "2026-10-07T07:00:00Z" });
 const traceRow = (agentId) => ({ kind: "agent-trace", runId: RUN, stage: "execution", agentId, agentType: "devcycle:implementer",
   requestedModel: null, resolvedModel: "claude-sonnet-5-5", parentAgentId: null, background: false, fork: false, steps: 3,
-  peakDepth: 41091, window: 1000000, windowAssumed: false, peakBand: "ok", toolResultChars: 100, warned: 0, refused: 0,
+  peakDepth: 41091, window: 1000000, windowAssumed: false, peakBand: "ok", toolResultChars: 100,
   reason: "answer", isAborted: false, ts: "2026-10-07T07:00:01Z" });
 
 function runsDir(lines) {

@@ -1,15 +1,13 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { delimiter, dirname, join } from "node:path";
 import { spawn, spawnSync } from "node:child_process";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { makeFakeBin, makeRepo, PLUGIN_DIR, sh, spacedPluginCopy, writeInto } from "./helpers.mjs";
-import { CONTINUATION_HEADING, briefPathFor, continuationPathFor, readDispatchFacts } from "../../scripts/task-dispatch.mjs";
+import { briefPathFor, readDispatchFacts } from "../../scripts/task-dispatch.mjs";
 import { advisorToken, advisorUnavailable, escalationPlanHash, CAPPED_OUTCOME_RE } from "../../scripts/model-policy.mjs";
-import { isNoVerdict, retryCount, taskEntries, unparseableFindings, MISSING_FINDINGS, RESET_CAP, RESET_OUTCOME } from "../../scripts/task-ledger.mjs";
-import { FIGURES_FILE } from "../../scripts/reset-rule.mjs";
-import { PLANNING_DEFAULT_MODELS } from "../../scripts/pricing.mjs";
+import { isNoVerdict, retryCount, taskEntries, unparseableFindings, MISSING_FINDINGS } from "../../scripts/task-ledger.mjs";
 import { deathsOf } from "../../scripts/dispatch-health.mjs";
 import { gitToplevel, repoSlug } from "../../scripts/run-record.mjs";
 import { acquireDriveLock, driveTokenHash, releaseDriveLock } from "../../scripts/drive-lock.mjs";
@@ -44,8 +42,6 @@ function dispatch(cwd, args, brief = "# Brief\nDo the task.\n", env = {}) {
   return { status: r.status, out: JSON.parse(r.stdout), stderr: r.stderr };
 }
 const ledgerLines = (repo) => readFileSync(join(repo, ".devcycle/ledger.md"), "utf8").split("\n").filter((l) => l.startsWith("- ["));
-// A fresh implementer brief as dispatch writes it: what the test expected before, then the continuation line.
-const continued = (text, briefRel) => `${text}\nContinuation file: ${continuationPathFor(briefRel)}\n`;
 
 test("an implementer dispatch writes the brief, its start time and the dispatched line at retry 0", () => {
   const repo = repoWithLedger();
@@ -56,7 +52,7 @@ test("an implementer dispatch writes the brief, its start time and the dispatche
     briefPath: ".devcycle/briefs/5-implementer.md", lessons: null, depthBand: "unknown", depthReset: { action: "unknown", rule: "unknown" },
     model: null, dispatchModel: null, effort: "inherit", rung: 1, modelOutcome: "model session (ceiling: unknown unranked)",
   });
-  assert.equal(readFileSync(join(repo, ".devcycle/briefs/5-implementer.md"), "utf8"), continued("# Brief for task 5\n", ".devcycle/briefs/5-implementer.md"));
+  assert.equal(readFileSync(join(repo, ".devcycle/briefs/5-implementer.md"), "utf8"), "# Brief for task 5\n");
   const { startedAt } = JSON.parse(readFileSync(join(repo, ".devcycle/dispatch/5-implementer-0-0.json"), "utf8"));
   assert.match(startedAt, /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/);
   const [line] = ledgerLines(repo);
@@ -121,7 +117,7 @@ test("a run that died before reaching the ledger is re-run at the same retry and
   const r = dispatch(repo, ["--run", RUN, "--task", "5", "--role", "implementer"], "# Brief\n");
   assert.equal(r.out.retry, 0);
   assert.equal(ledgerLines(repo).length, 1);
-  assert.equal(readFileSync(join(repo, ".devcycle/briefs/5-implementer.md"), "utf8"), continued("# Brief\n", ".devcycle/briefs/5-implementer.md"));
+  assert.equal(readFileSync(join(repo, ".devcycle/briefs/5-implementer.md"), "utf8"), "# Brief\n");
 });
 
 test("usage errors exit 2 with one JSON object and write nothing", () => {
@@ -187,18 +183,18 @@ test("an implementer brief ends with the task's resolved gate command", () => {
   const repo = gatedRepo();
   const r = dispatch(repo, ["--run", RUN, "--task", "5", "--role", "implementer"], "# Brief for task 5\n");
   assert.equal(r.status, 0, r.stderr);
-  assert.equal(briefAt(repo, ".devcycle/briefs/5-implementer.md"), continued(`# Brief for task 5\n\n**Lessons:** none\n\n${gateLine("npm run gate")}`, ".devcycle/briefs/5-implementer.md"));
+  assert.equal(briefAt(repo, ".devcycle/briefs/5-implementer.md"), `# Brief for task 5\n\n**Lessons:** none\n\n${gateLine("npm run gate")}`);
 });
 
 test("a fix-pass brief carries the gate line too; a reviewer brief and an ungated task get none", () => {
   const repo = gatedRepo();
   dispatch(repo, ["--run", RUN, "--task", "5", "--role", "implementer", "--round", "1"], "# Fix pass");
-  assert.equal(briefAt(repo, ".devcycle/briefs/5-implementer-round-1.md"), continued(`# Fix pass\n\n**Lessons:** none\n\n${gateLine("npm run gate")}`, ".devcycle/briefs/5-implementer-round-1.md"));
+  assert.equal(briefAt(repo, ".devcycle/briefs/5-implementer-round-1.md"), `# Fix pass\n\n**Lessons:** none\n\n${gateLine("npm run gate")}`);
   dispatch(repo, ["--run", RUN, "--task", "5", "--role", "reviewer", "--round", "1"], "# Review brief\n");
   assert.equal(briefAt(repo, ".devcycle/briefs/5-reviewer-round-1.md"), "# Review brief\n");
   const plain = repoWithLedger();
   dispatch(plain, ["--run", RUN, "--task", "5", "--role", "implementer"], "# Brief for task 5\n");
-  assert.equal(briefAt(plain, ".devcycle/briefs/5-implementer.md"), continued("# Brief for task 5\n", ".devcycle/briefs/5-implementer.md"));
+  assert.equal(briefAt(plain, ".devcycle/briefs/5-implementer.md"), "# Brief for task 5\n");
 });
 
 const LESSON_HEADER = "**Lessons:** (pull a full record with a line's --lesson hint only if you are about to work in the area it names; a concern line carries none and is self-contained)";
@@ -220,25 +216,25 @@ test("an implementer brief's **Lessons:** line is filled in place with the lesso
   assert.equal(r.status, 0, r.stderr);
   assert.equal(r.out.lessons, 1);
   assert.equal(briefAt(repo, ".devcycle/briefs/5-implementer.md"),
-    continued(`# Brief for task 5\n${LESSON_HEADER}\n${GUARD}\n\n- [ ] Step 1\n\n${gateLine("npm run gate")}`, ".devcycle/briefs/5-implementer.md"));
+    `# Brief for task 5\n${LESSON_HEADER}\n${GUARD}\n\n- [ ] Step 1\n\n${gateLine("npm run gate")}`);
 });
 
 test("a filled **Lessons:** line with nothing matched reads none; with no plan to read the brief is left as composed", () => {
   const repo = gatedRepo();
   const r = dispatch(repo, ["--run", RUN, "--task", "5", "--role", "implementer"], "# Brief for task 5\n**Lessons:**\n- [ ] Step 1\n");
   assert.equal(r.out.lessons, 0);
-  assert.equal(briefAt(repo, ".devcycle/briefs/5-implementer.md"), continued(`# Brief for task 5\n**Lessons:** none\n- [ ] Step 1\n\n${gateLine("npm run gate")}`, ".devcycle/briefs/5-implementer.md"));
+  assert.equal(briefAt(repo, ".devcycle/briefs/5-implementer.md"), `# Brief for task 5\n**Lessons:** none\n- [ ] Step 1\n\n${gateLine("npm run gate")}`);
   const plain = repoWithLedger();
   const unplanned = dispatch(plain, ["--run", RUN, "--task", "5", "--role", "implementer"], "# Brief for task 5\n**Lessons:**\n");
   assert.equal(unplanned.out.lessons, null);
-  assert.equal(briefAt(plain, ".devcycle/briefs/5-implementer.md"), continued("# Brief for task 5\n**Lessons:**\n", ".devcycle/briefs/5-implementer.md"));
+  assert.equal(briefAt(plain, ".devcycle/briefs/5-implementer.md"), "# Brief for task 5\n**Lessons:**\n");
 });
 
 test("an ungated plan task's brief gets its lessons block last; a reviewer brief is never filled", () => {
   const repo = lessonRepo();
   writeFileSync(join(repo, "docs/plan.md"), GATED_PLAN.replace("**Verification gate:** `npm run gate`\n", ""));
   dispatch(repo, ["--run", RUN, "--task", "5", "--role", "implementer"], "# Brief for task 5\n");
-  assert.equal(briefAt(repo, ".devcycle/briefs/5-implementer.md"), continued(`# Brief for task 5\n\n${LESSON_HEADER}\n${GUARD}\n`, ".devcycle/briefs/5-implementer.md"));
+  assert.equal(briefAt(repo, ".devcycle/briefs/5-implementer.md"), `# Brief for task 5\n\n${LESSON_HEADER}\n${GUARD}\n`);
   const reviewer = dispatch(repo, ["--run", RUN, "--task", "5", "--role", "reviewer", "--round", "1"], "# Review brief\n**Lessons:**\n");
   assert.equal("lessons" in reviewer.out, false);
   assert.equal(briefAt(repo, ".devcycle/briefs/5-reviewer-round-1.md"), "# Review brief\n**Lessons:**\n");
@@ -260,7 +256,7 @@ test("--capture-cmd ends the brief with the capture command and a ready-made Nar
   const out = dispatch(repo, ["--run", RUN, "--task", "5", "--role", "implementer", "--capture-cmd", "node --test tests/unit/a.test.mjs"], "brief\n").out;
   const brief = readFileSync(join(repo, out.briefPath), "utf8");
   assert.match(brief, /\*\*Gate command:\*\* `[^`]+`\n\*\*Capture command:\*\* `node --test tests\/unit\/a\.test\.mjs` — pass it as `capture-evidence\.mjs --cmd` for both the before and the after capture \(references\/evidence\.md § File-backed evidence owns the before\/after rule\), and copy this line into your report:\n/);
-  assert.match(brief, /\n- Narrowing: node --test tests\/unit\/a\.test\.mjs — concurrent wave: siblings' uncommitted edits share the checkout; the whole gate runs at commit in an isolated worktree\n\nContinuation file: \.devcycle\/briefs\/5-implementer-continuation\.md\n$/);
+  assert.match(brief, /\n- Narrowing: node --test tests\/unit\/a\.test\.mjs — concurrent wave: siblings' uncommitted edits share the checkout; the whole gate runs at commit in an isolated worktree\n$/);
 });
 
 test("--capture-cmd is an implementer's only", () => {
@@ -406,7 +402,7 @@ test("--reattempt takes the latest implementer dispatch's round, so a fix pass i
   dispatch(repo, ["--run", RUN, "--task", "5", "--role", "implementer", "--round", "1"], "# Fix pass\n");
   const r = dispatch(repo, ["--run", RUN, "--task", "5", "--role", "implementer", "--reattempt"], "");
   assert.deepEqual([r.out.round, r.out.retry, r.out.briefPath], [1, 2, ".devcycle/briefs/5-implementer-round-1.md"]);
-  assert.equal(briefAt(repo, ".devcycle/briefs/5-implementer-round-1.md"), continued("# Fix pass\n", ".devcycle/briefs/5-implementer-round-1.md"));
+  assert.equal(briefAt(repo, ".devcycle/briefs/5-implementer-round-1.md"), "# Fix pass\n");
 });
 
 test("--reattempt re-sends a reviewer at its open round", () => {
@@ -809,128 +805,17 @@ test("under a plugin root containing a space, the quoted placeholder becomes a c
     { cwd: repo, input: command, encoding: "utf8", env: childEnv() });
   assert.equal(r.status, 0, r.stderr);
   const saved = briefAt(repo, ".devcycle/briefs/5-implementer.md");
-  assert.equal(saved, continued(command.replace("{{devcycle-root}}", plugin), ".devcycle/briefs/5-implementer.md"));
+  assert.equal(saved, command.replace("{{devcycle-root}}", plugin));
   const sh = platform.shCommand(saved.split("\n")[0]);
   const run = spawnSync(sh.file, sh.args, { cwd: repo, encoding: "utf8", windowsHide: true });
   assert.equal(run.status, 0, run.stderr);
 });
 
-test("continuationPathFor names the file beside the brief, for a fix pass too", () => {
-  assert.equal(continuationPathFor(".devcycle/briefs/5-implementer.md"), ".devcycle/briefs/5-implementer-continuation.md");
-  assert.equal(continuationPathFor(briefPathFor("5", "implementer", 2)), ".devcycle/briefs/5-implementer-round-2-continuation.md");
-});
-
-test("an implementer dispatch writes the reset figures the hooks module reads; a reviewer dispatch does not", () => {
-  const reviewed = repoWithLedger();
-  dispatch(reviewed, ["--run", RUN, "--task", "5", "--role", "reviewer", "--round", "1"], "# Review brief\n");
-  assert.equal(existsSync(join(reviewed, FIGURES_FILE)), false);
+test("--continuation is gone: dispatch refuses it as a usage error and writes nothing", () => {
   const repo = repoWithLedger();
-  assert.equal(dispatch(repo, ["--run", RUN, "--task", "5", "--role", "implementer"]).status, 0);
-  const { implementer } = JSON.parse(readFileSync(join(repo, FIGURES_FILE), "utf8"));
-  assert.deepEqual([implementer.resetCostSource, implementer.model], ["fallback", PLANNING_DEFAULT_MODELS.implementer],
-    "no run records yet, and no model named by the policy");
-  assert.equal(typeof implementer.resetCost, "number");
-});
-
-test("--reattempt --continuation carries the continuation into the re-sent brief, sets the file aside, opens its outcome with reset, and refuses past the cap", () => {
-  const repo = repoWithLedger();
-  const brief = ".devcycle/briefs/5-implementer.md";
-  const cont = continuationPathFor(brief);
-  const reattempt = () => dispatch(repo, ["--run", RUN, "--task", "5", "--role", "implementer", "--reattempt", "--continuation", cont], "");
-  dispatch(repo, ["--run", RUN, "--task", "5", "--role", "implementer"], "# Brief for task 5\n");
-  writeFileSync(join(repo, cont), "## Done\n- step 1\n");
-  const r = reattempt();
-  assert.equal(r.status, 0, r.stderr);
-  assert.deepEqual([r.out.round, r.out.retry], [0, 1]);
-  assert.equal(briefAt(repo, brief), `${continued("# Brief for task 5\n", brief)}\n${CONTINUATION_HEADING}\n\n## Done\n- step 1\n`);
-  assert.equal(existsSync(join(repo, cont)), false, "set aside, so the next reset report is proven new");
-  assert.equal(readFileSync(join(repo, ".devcycle/briefs/5-implementer-continuation.stale-1.md"), "utf8"), "## Done\n- step 1\n");
-  assert.ok(ledgerLines(repo)[1].includes(` event=dispatched outcome=${RESET_OUTCOME} 1 of ${RESET_CAP}: model session (ceiling: unknown unranked) ref=${brief} key=5/dispatched/0/1`),
-    ledgerLines(repo)[1]);
-  writeFileSync(join(repo, cont), "## Done\n- step 2\n");
-  assert.equal(reattempt().status, 0);
-  assert.equal(briefAt(repo, brief), `${continued("# Brief for task 5\n", brief)}\n${CONTINUATION_HEADING}\n\n## Done\n- step 2\n`,
-    "a second reset replaces the carried section rather than stacking it");
-  writeFileSync(join(repo, cont), "## Done\n- step 3\n");
-  const capped = reattempt();
-  assert.equal(capped.status, 2);
-  assert.ok(capped.out.error.includes(`task 5 has spent its ${RESET_CAP} reset re-dispatches in round 0`), capped.out.error);
-  assert.equal(ledgerLines(repo).length, 1 + RESET_CAP);
-});
-
-test("a reset re-dispatch that fails before its ledger line runs again unchanged, for either role", () => {
-  const cases = [
-    { role: "implementer", round: 0, cont: ".devcycle/briefs/5-implementer-continuation.md", first: [], saved: ".devcycle/briefs/5-implementer.md" },
-    { role: "reviewer", round: 1, cont: ".devcycle/findings/5-round-1.md", first: ["--round", "1"], saved: ".devcycle/briefs/5-reviewer-round-1.md" },
-  ];
-  for (const { role, round, cont, first, saved } of cases) {
-    const repo = repoWithLedger();
-    const args = ["--run", RUN, "--task", "5", "--role", role];
-    dispatch(repo, [...args, ...first], "# Brief\n");
-    writeInto(repo, cont, "Verdict: reset\n\n## Left\n- the tests\n");
-    const record = join(repo, `.devcycle/dispatch/5-${role}-${round}-1.json`);
-    mkdirSync(record, { recursive: true });
-    const reattempt = () => dispatch(repo, [...args, "--reattempt", "--continuation", cont], "");
-    assert.equal(reattempt().status, 3, `${role}: a dispatch record that cannot be written fails the call`);
-    assert.equal(ledgerLines(repo).length, 1, role);
-    assert.equal(existsSync(join(repo, cont)), true, `${role}: the continuation stays for the re-run`);
-    rmSync(record, { recursive: true });
-    const again = reattempt();
-    assert.equal(again.status, 0, `${role}: ${JSON.stringify(again.out)}`);
-    assert.equal(existsSync(join(repo, cont)), false, role);
-    assert.equal(briefAt(repo, saved).split(CONTINUATION_HEADING).length, 2, `${role}: carried once`);
-    assert.ok(ledgerLines(repo).at(-1).includes(` outcome=${RESET_OUTCOME} 1 of ${RESET_CAP}: `), role);
-  }
-});
-
-test("an implementer dispatch moves a left-over continuation file aside, and a plain re-attempt carries the one the agent before it wrote, spending no reset", () => {
-  const repo = repoWithLedger();
-  const brief = ".devcycle/briefs/5-implementer.md";
-  const cont = continuationPathFor(brief);
-  const args = ["--run", RUN, "--task", "5", "--role", "implementer"];
-  const aside = (retry) => readFileSync(join(repo, `.devcycle/briefs/5-implementer-continuation.stale-${retry}.md`), "utf8");
-  writeInto(repo, cont, "## Done\n- an earlier cycle\n");
-  dispatch(repo, args, "# Brief for task 5\n");
-  assert.equal(existsSync(join(repo, cont)), false, "a fresh dispatch: nothing there can pass for this agent's reset");
-  assert.equal(aside(0), "## Done\n- an earlier cycle\n");
-  assert.equal(briefAt(repo, brief), continued("# Brief for task 5\n", brief));
-
-  writeInto(repo, cont, "## Done\n- step 1\n");
-  assert.equal(dispatch(repo, [...args, "--reattempt"], "").status, 0);
-  const carried = `${continued("# Brief for task 5\n", brief)}\n${CONTINUATION_HEADING}\n\n## Done\n- step 1\n`;
-  assert.equal(briefAt(repo, brief), carried, "the agent wrote it and its session died before intake");
-  assert.deepEqual([existsSync(join(repo, cont)), aside(1)], [false, "## Done\n- step 1\n"]);
-  assert.ok(ledgerLines(repo).at(-1).includes(" outcome=model session "), ledgerLines(repo).at(-1));
-
-  writeInto(repo, cont, "## Done\n- older than that agent\n");
-  const before = new Date("2020-01-01T00:00:00Z");
-  utimesSync(join(repo, cont), before, before);
-  assert.equal(dispatch(repo, [...args, "--reattempt"], "").status, 0);
-  assert.equal(briefAt(repo, brief), carried, "a file older than the re-attempted dispatch is not that agent's");
-  assert.deepEqual([existsSync(join(repo, cont)), aside(2)], [false, "## Done\n- older than that agent\n"]);
-});
-
-test("--continuation is a re-attempt's only, and names a file that exists", () => {
-  const repo = repoWithLedger();
-  const fresh = dispatch(repo, ["--run", RUN, "--task", "5", "--role", "implementer", "--continuation", "x.md"]);
-  assert.equal(fresh.status, 2);
-  assert.match(fresh.out.error, /--continuation goes with --reattempt/);
   dispatch(repo, ["--run", RUN, "--task", "5", "--role", "implementer"]);
-  const missing = dispatch(repo, ["--run", RUN, "--task", "5", "--role", "implementer", "--reattempt", "--continuation", ".devcycle/briefs/5-implementer-continuation.md"], "");
-  assert.equal(missing.status, 2);
-  assert.match(missing.out.error, /no continuation file at \.devcycle\/briefs\/5-implementer-continuation\.md/);
-});
-
-test("a reviewer re-attempted after a reset re-reviews the same round, with its findings carried and set aside", () => {
-  const repo = repoWithLedger();
-  dispatch(repo, ["--run", RUN, "--task", "5", "--role", "reviewer", "--round", "1"], "# Review brief\n");
-  writeInto(repo, ".devcycle/findings/5-round-1.md", "Verdict: reset\n\n## Left\n- the tests\n");
-  appendFileSync(join(repo, ".devcycle/ledger.md"),
-    `- [2026-12-03T10:00:00Z] task=5 event=review-verdict outcome=${RESET_OUTCOME} 1 of ${RESET_CAP} ref=.devcycle/findings/5-round-1.md key=5/review-verdict/1/0\n`);
-  const r = dispatch(repo, ["--run", RUN, "--task", "5", "--role", "reviewer", "--reattempt", "--continuation", ".devcycle/findings/5-round-1.md"], "");
-  assert.equal(r.status, 0, r.stderr);
-  assert.deepEqual([r.out.round, r.out.retry, r.out.appended], [1, 1, ["5/review-round/1/1"]]);
-  assert.equal(briefAt(repo, ".devcycle/briefs/5-reviewer-round-1.md"), `# Review brief\n\n${CONTINUATION_HEADING}\n\nVerdict: reset\n\n## Left\n- the tests\n`);
-  assert.deepEqual([existsSync(join(repo, ".devcycle/findings/5-round-1.md")), existsSync(join(repo, ".devcycle/findings/5-round-1.stale-1.md"))], [false, true]);
-  assert.match(ledgerLines(repo).at(-1), new RegExp(` event=review-round outcome=${RESET_OUTCOME} 1 of ${RESET_CAP}: `));
+  const r = dispatch(repo, ["--run", RUN, "--task", "5", "--role", "implementer", "--reattempt", "--continuation", "x.md"], "");
+  assert.equal(r.status, 2);
+  assert.match(r.out.error, /--continuation/);
+  assert.equal(ledgerLines(repo).length, 1);
 });

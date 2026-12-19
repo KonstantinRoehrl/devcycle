@@ -40,7 +40,7 @@ test("transcriptStats: a transcript with no usage record is null", () => {
 });
 
 test("windowFor: an unpriced model is measured against an assumed window and says so", () => {
-  assert.deepEqual(windowFor("claude-mythos-9"), { window: ASSUMED_WINDOW, windowAssumed: true });
+  assert.deepEqual(windowFor("claude-zephyr-9"), { window: ASSUMED_WINDOW, windowAssumed: true });
 });
 
 // Sonnet 4.5 and Opus 4.1 ran a 200k window: measured against the assumed 1M, 190k would read as
@@ -156,8 +156,8 @@ test("cli: --json adds the effort resolved for the probed model", () => {
 });
 
 test("depthLine: an assumed window is labelled with the file that would fix it", () => {
-  const line = depthLine({ depth: 600, model: "claude-mythos-9", window: ASSUMED_WINDOW, windowAssumed: true, fraction: 0.0006, band: "ok" });
-  assert.equal(line, "depth: 600 tokens (0.1% of 1000000, model claude-mythos-9, window assumed — model not in scripts/pricing.mjs) — band: ok");
+  const line = depthLine({ depth: 600, model: "claude-zephyr-9", window: ASSUMED_WINDOW, windowAssumed: true, fraction: 0.0006, band: "ok" });
+  assert.equal(line, "depth: 600 tokens (0.1% of 1000000, model claude-zephyr-9, window assumed — model not in scripts/pricing.mjs) — band: ok");
 });
 
 test("cli: --transcript prints one depth line and exits 0", () => {

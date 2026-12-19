@@ -10,7 +10,7 @@
 // `references/hygiene-sweeps.json` owns every pin, invocation, kind and severity read here.
 import { spawnSync } from "node:child_process";
 import { accessSync, closeSync, constants, copyFileSync, existsSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, readlinkSync, readSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
-import { basename, delimiter, dirname, extname, join, matchesGlob, normalize, relative, resolve } from "node:path";
+import { basename, dirname, extname, join, matchesGlob, normalize, relative, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import platform from "../workflows/lib/platform.js";
 import { parseFlags } from "./cli-flags.mjs";
@@ -66,13 +66,17 @@ export function selectTools(registry, { stacks, files, consent, rootPackage = nu
   });
 }
 
-function onPathDefault(name) {
-  return (process.env.PATH ?? "").split(delimiter).some((dir) => {
-    if (!dir) return false;
-    try { accessSync(join(dir, name), constants.X_OK); return statSync(join(dir, name)).isFile(); }
-    catch { return false; }
-  });
-}
+// platform.resolveCommand only checks that the PATH entry is a file; X_OK adds the executable bit (on Windows Node treats it as an existence check).
+const onPathDefault = (name) => {
+  const found = platform.resolveCommand(name);
+  if (found === null) return false;
+  try {
+    accessSync(found, constants.X_OK);
+    return true;
+  } catch {
+    return false;
+  }
+};
 
 export function resolveCommand(tool, { repoRoot, onPath = onPathDefault }) {
   const { local, path, fetch } = tool.command;

@@ -26,7 +26,9 @@ the reason they are banned are owned by
 in-progress edits across the shared checkout — never run them. (The one allowed write is the
 `git add -N` above, which only makes untracked files diff-visible and reverts nothing.) `hooks/block-destructive-git.mjs` structurally enforces this. Before recording a red test as
 "pre-existing/flaky/unrelated", satisfy the reproduction-or-reject rule in
-`${CLAUDE_PLUGIN_ROOT}/references/evidence.md` § Reviewer verdicts.
+`${CLAUDE_PLUGIN_ROOT}/references/evidence.md` § Reviewer verdicts. Wait on a long command in the foreground under the Bash
+tool's maximum `timeout`; one that can outlive it is not re-run, so report the check as unverified
+and name the command (`hooks/lib/poll-guard.mjs`'s `REVIEWER_POLL_DENY_TAIL` owns this advice).
 
 ## What you receive
 
@@ -76,9 +78,6 @@ A `needs-changes` verdict carries the `Culprit: <slug>` line that section define
 envelope repeats it in its `culprit` field —
 `${CLAUDE_PLUGIN_ROOT}/references/delegation.md` `## Return envelopes` owns that field's values and
 why it carries the slug. Read them there.
-
-A devcycle budget note telling you to hand over to a fresh agent is answered by a findings file with a `Verdict: reset` line, never
-by a report status; `${CLAUDE_PLUGIN_ROOT}/references/evidence.md` § Reviewer verdicts owns that form.
 
 Report per `${CLAUDE_PLUGIN_ROOT}/references/output.md`, each finding carrying
 the severity vocabulary, the core fields, and the symptom-first phrasing

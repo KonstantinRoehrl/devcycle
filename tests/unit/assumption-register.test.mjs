@@ -1,7 +1,7 @@
 // scripts/assumption-register.mjs: validate check 35 holds every register entry and watch-list row to what a re-test needs.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { ENTRY_FIELDS, STAMP_SHAPE, stampOk, parseStamp, scanStamps, assumptionErrors } from "../../scripts/assumption-register.mjs";
+import { ENTRY_FIELDS, STAMP_SHAPE, SEPARATOR_CELL, stampOk, parseStamp, scanStamps, tableCells, assumptionErrors } from "../../scripts/assumption-register.mjs";
 import { ASSUMPTIONS_DOC } from "../../scripts/doc-paths.mjs";
 
 const P = ASSUMPTIONS_DOC;
@@ -186,4 +186,10 @@ test("scanStamps finds every stamp in free text with its line, and reads a malfo
 
 test("scanStamps on text with no stamp is empty", () => {
   assert.deepEqual(scanStamps("no stamps here\n| a | b |"), []);
+});
+
+test("tableCells trims the line and each cell, and SEPARATOR_CELL matches a separator cell", () => {
+  assert.deepEqual(tableCells("  | a | b c |  "), ["a", "b c"]);
+  assert.ok(SEPARATOR_CELL.test(":---:"));
+  assert.ok(!SEPARATOR_CELL.test("--"));
 });

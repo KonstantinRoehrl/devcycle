@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { proportionLeg, PROPORTION } from "../../scripts/proportion-check.mjs";
+import { proportionLeg, isTicketSpec, PROPORTION } from "../../scripts/proportion-check.mjs";
 
 const spec = `${"s".repeat(99)}\n`; // 100 bytes
 const prose = (bytes) => `${"p".repeat(bytes - 1)}\n`;
@@ -53,4 +53,20 @@ test("a reasoned override turns each finding into a note; a reasonless one fails
 test("an override quoted inside a fenced block does not count", () => {
   const quoted = `${prose(800)}\`\`\`text\n- Proportion override: quoted\n\`\`\`\n`; // 842 bytes
   assert.deepEqual(proportionLeg(quoted, { specText: spec }).findings, [`plan/spec 8.4× exceeds the 8× limit — ${REMEDY}`]);
+});
+
+test("isTicketSpec reads only the first line", () => {
+  assert.equal(isTicketSpec("Spec source: ticket #629\n\n# Title\n"), true);
+  assert.equal(isTicketSpec("Spec source: ticket\nbody\n"), true);
+  assert.equal(isTicketSpec("# Title\nSpec source: ticket #1\n"), false);
+  assert.equal(isTicketSpec(""), false);
+});
+
+test("a ticket spec skips the ratio with a note and still measures the fence share", () => {
+  const ticket = "Spec source: ticket #7\n- [ ] works\n";
+  assert.deepEqual(proportionLeg(prose(5000), { specText: ticket }),
+    { findings: [], notes: ["spec is a ticket copy — plan/spec ratio not measured"] });
+  const out = proportionLeg(fenced(100, 900), { specText: ticket });
+  assert.equal(out.findings.length, 1);
+  assert.match(out.findings[0], /^non-test code-fence share \d+% exceeds the 30% limit/);
 });

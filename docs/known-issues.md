@@ -100,12 +100,6 @@ docs page says so, and the `sub-agents` page names it for choosing the Opus vers
 and nobody has probed their effect on a driven run. It is left rather than fixed because what the
 driver strips is not changed on an unprobed effect.
 
-### The model-family lists differ, so a `mythos` session is unpriced (low)
-
-`references/model-tiers.json` ranks a `mythos` family that `scripts/pricing.mjs` has no row for, so
-a `mythos` session is unpriced. It is left rather than fixed because the pass that found it did not
-change the model-family lists.
-
 ### Sweep tasks' ledger lines carry no idempotency key (low)
 
 The task scripts append every ledger line under a lockfile with a `key=` that makes a crash re-run
@@ -277,6 +271,30 @@ judges which checkout a git touches by its `-C`/`--git-dir`/`--work-tree` option
 `core.worktree` set through `-c`, so this spelling can move the locked checkout's files while the
 driver runs. It is unchanged since the lock rule landed. Stop the driver before running git against
 another repository with a `core.worktree` override.
+
+## Hold answers — `hooks/answer-recorder.mjs`
+
+### Another plugin's PreToolUse hook can pre-answer the question (low)
+
+A `PreToolUse` hook registered by another plugin can answer an `AskUserQuestion` call itself, and the
+recorder then writes that answer as the user's. It is left because devcycle cannot see which hooks
+other plugins register, and a user who installs such a hook has chosen to answer for themselves.
+
+### A Bash write to the answers file is not stopped (low)
+
+The hook denies a `Write` or `Edit` of `.devcycle/answers.jsonl`, not a deliberate shell redirect into
+it, so an agent set on narrowing a gate can still forge an answer. It is left because the hook's
+matcher does not cover `Bash`, and a check over every shell command would cost every Bash call to
+stop a deliberate act; the cooperative-dispatch model already assumes agents do not act that way.
+
+## Proof worktree — `scripts/commit-proof.mjs`
+
+### Junction creation without Developer Mode, and teardown of a real junction, are unverified on Windows (low)
+
+On win32 a directory link is a junction. Creating one without Developer Mode, and tearing down a
+proof worktree that holds a real junction, are unverified on a stock (non-admin) Windows account:
+the `windows-2025` CI leg runs as an admin. An `EPERM` still surfaces as `proof-unrunnable`. It is left
+because no stock Windows account is available to run it.
 
 ## Plugin validation — `scripts/validate.mjs`
 

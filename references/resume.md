@@ -24,10 +24,11 @@ transition, in this shape:
 - branch: <git branch> (cut from <base> at <sha>)
 - request: <one line: what this cycle is building/fixing>
 - kind: <feature|bug|refactor|audit|docs|chore>
+- size: <trivial|routine|bulk|none — triage's confirmed short path>
 - scope: <path or none>
 - audit: <path or none>
 - diagnosis: <path or none>
-- spec: <path or none> [(spec review: clean|findings) — only once brainstorm's review ran]
+- spec: <path or none> [(spec review: clean|findings|ticket) — only once brainstorm's review ran; `ticket` — the spec is a ticket copy (`references/brainstorm-ticket.md`)]
 - plan: <path or none>
 - plan-counts: planned=<n> waves=<n>
 - ledger: .devcycle/ledger.md
@@ -45,7 +46,7 @@ cycle appends to the same record rather than starting a second one.
 `references/config.md` § Knob channel owns who reads it. Only
 `/devcycle:cycle`, `/devcycle:continue`'s knob-change question, and `/devcycle:continue` on a
 state file that has no `knobs:` line yet write it; every other stage rewrite carries it forward
-unchanged, like `kind:` and `plan-counts:`. `configured:` is carried forward the
+unchanged, like `kind:`, `size:` and `plan-counts:`. `configured:` is carried forward the
 same way; the next section owns its forms.
 Five optional rows sit outside the template. Only `/devcycle:continue`'s knob comparison and the
 knob-change question it gates write or drop the two `knobs-` rows, only `/devcycle:continue` at
@@ -281,7 +282,6 @@ and takes the generic rows.
 | `report-received` | dispatch the reviewer (it produces the diff itself) |
 | `report-received outcome=rejected (missing report file)` or `outcome=rejected (intake bounce)` | re-dispatch the implementer — after a bounce, with the lint findings its `ref=` names |
 | `report-received outcome=blocked` | the implementer reported `status: blocked`: a user decision is pending (drive mode: stop `needs-user`) |
-| `report-received outcome=reset <k> of <cap>` or `review-verdict outcome=reset <k> of <cap>` | the agent reset: re-dispatch that role, a reviewer at the same round, through `task-dispatch.mjs --reattempt --continuation <ref>`; past the reset cap, a pending user decision (drive mode: stop `needs-user`) |
 | `review-round` (no verdict after it) | the reviewer's run may have died: re-attempt it for that round |
 | `dispatch-ended outcome=without output (implementer)` or `(reviewer)` | the dispatch ended without its report or findings file: re-attempt that role — a reviewer at the same round — within the cap below |
 | `review-verdict outcome=accepted` | run the green gate, commit |
@@ -306,12 +306,6 @@ one count — each allow two retries per task: the third such line for the task 
 outcome prefix: one re-dispatch per role per task, across sessions; the second such line for that
 role is a pending user decision (drive mode: stop `needs-user`). `scripts/dispatch-health.mjs` writes
 the line and computes the route.
-
-**Reset cap.** A reset re-dispatch, a `dispatched` or `review-round` line whose outcome opens with
-`reset`, takes the next retry index only so its ledger key and dispatch record stay unique, and
-counts against none of the caps above. `RESET_CAP` (`scripts/task-ledger.mjs`) bounds it per task
-per round: the reset report past it is a pending user decision (drive mode: stop `needs-user`),
-since a task that needs that many fresh contexts is mis-sized for one agent.
 
 **Cut-offs.** A usage limit or a context cut-off is a normal cause of the `dispatched` and
 `review-round` rows, and spends no cap. A re-dispatched implementer keeps any uncommitted edits

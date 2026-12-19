@@ -12,12 +12,13 @@ import { readFileSync } from "node:fs";
 import { dirname, join, posix, resolve } from "node:path";
 import { spawnSync } from "node:child_process";
 import { requireValue } from "./cli-flags.mjs";
-import { taskFileMap } from "./task-files.mjs";
+import { gateCommand, proofPaths, taskFileMap } from "./task-files.mjs";
 import { field } from "./md-field.mjs";
 import { writeCapture } from "./evidence-capture.mjs";
 import { LIMIT_PREFIX, proofLine, proveCommit, provesGreen } from "./commit-proof.mjs";
 import { LockTimeoutError, withFileLock } from "./file-lock.mjs";
 import { eachRecord } from "./jsonl.mjs";
+import { ANSWERS_FILE, narrowingAnswered, readAnswerRecords } from "./hold-answers.mjs";
 import { gitToplevel, recordPath, validateCulprit } from "./run-record.mjs";
 import { isMain } from "./is-main.mjs";
 import { INTEGRATION_BRANCHES, defaultBranches } from "./branch-names.mjs";
@@ -70,7 +71,7 @@ export function commitArgs(argv) {
     if (!TRAILER_LINE.test(t) || t.toLowerCase().startsWith(`${TRAILER_KEY.toLowerCase()}:`))
       throw new UsageError(`--trailers line "${t}" is not a "Key: value" trailer other than ${TRAILER_KEY}`);
   if (args.bookHeld && args.narrowTestCmd !== undefined) throw new UsageError("--narrow-test-cmd and --book-held cannot be given together");
-  const narrowProblem = args.narrowTestCmd === undefined ? null : narrowCommandProblem(args.narrowTestCmd);
+  const narrowProblem = args.narrowTestCmd === undefined ? null : narrowCommandProblem(args.narrowTestCmd, args.testCmd);
   if (narrowProblem) throw new UsageError(`--narrow-test-cmd ${narrowProblem}`);
   const culpritErrors = validateCulprit(args.culprit);
   if (culpritErrors.length) throw new UsageError(culpritErrors.join("; "));
@@ -131,6 +132,7 @@ const gateCapture = (task) => `.devcycle/evidence/${task}-gate.txt`;
 const PARENT_PREFIX = "# devcycle-proof-parent:";
 const PARENT_CMD_PREFIX = "# devcycle-proof-parent-cmd:";
 const NARROWED_PREFIX = "# devcycle-proof-narrowed:";
+const PROOF_PATHS_PREFIX = "# devcycle-proof-paths:";
 
 function provenAlready(root, task, sha) {
   try {
@@ -252,7 +254,7 @@ function namesMissingPath(ctx, sha, parent) {
 // says nothing. `parentRun` is the parent's run, null when none happened.
 function environmentalRed(ctx, sha, parent) {
   if (parent === "none" || namesMissingPath(ctx, sha, parent)) return { environmental: false, parentRun: null };
-  const { run, unrunnable } = proveCommit(ctx.root, parent, ctx.proofCmd);
+  const { run, unrunnable } = proveCommit(ctx.root, parent, ctx.proofCmd, { proofPaths: ctx.proofPaths });
   return { environmental: run.status !== 0 && !unrunnable, parentRun: run };
 }
 
@@ -315,14 +317,15 @@ function recordCommit(ctx, sha) {
 // branch's index, so with another branch checked out a red stops at `branch-mismatch` and the commit stays.
 function proveAndRecord(ctx, sha, action, result) {
   const { root, task } = ctx;
-  const first = proveCommit(root, sha, ctx.proofCmd);
+  const first = proveCommit(root, sha, ctx.proofCmd, { proofPaths: ctx.proofPaths });
   // A runnable red runs once more: one the rerun turns green was the machine's, never the task's.
-  const rerun = first.run.status !== 0 && !first.unrunnable ? proveCommit(root, sha, ctx.proofCmd) : null;
+  const rerun = first.run.status !== 0 && !first.unrunnable ? proveCommit(root, sha, ctx.proofCmd, { proofPaths: ctx.proofPaths }) : null;
   const { run, proof, limits, unrunnable } = rerun ?? first;
   const runs = rerun ? [first.run, rerun.run] : [first.run];
   const footer = [
     proofLine(proof),
     ...(ctx.narrowTestCmd === undefined ? [] : [`${NARROWED_PREFIX} plan gate=${ctx.testCmd}`]),
+    ...(ctx.proofPaths.length ? [`${PROOF_PATHS_PREFIX} ${ctx.proofPaths.map(({ mode, glob }) => `${mode} ${glob}`).join("; ")}`] : []),
     ...limits.map((l) => `${LIMIT_PREFIX} ${l}`),
   ];
   const evidenceRef = writeCapture(root, gateCapture(task), runs, footer);
@@ -376,10 +379,20 @@ function bookHeld(ctx, result) {
   return rejectRound(ctx, status, held.ref, result);
 }
 
+// A narrowing runs only on the user's recorded answer, newer than the task's latest verdict, plus the
+// decision line the answer recorder wrote from it; a hand-appended ledger line alone unlocks nothing.
+function checkNarrowing({ root, task, ledgerPath, narrowTestCmd: cmd }) {
+  const entries = taskEntries(ledgerPath, task);
+  if (!narrowingDecided(entries, task, cmd))
+    throw new UsageError(`a narrowed gate needs a user-decision line newer than task ${task}'s latest verdict, its outcome ending with: ${narrowDecision(task, cmd)}`);
+  const verdict = entries.findLast((e) => e.event === "review-verdict" && !isNoVerdict(e.outcome));
+  if (!narrowingAnswered(readAnswerRecords(root), task, cmd, verdict?.stamp ?? ""))
+    throw new UsageError(`a narrowed gate needs a recorded answer newer than task ${task}'s latest verdict: an AskUserQuestion question naming ${reviewLoopId(task)} answered "Narrow the gate: ${cmd}" (${ANSWERS_FILE}, written by hooks/answer-recorder.mjs)`);
+}
+
 function commitTask(ctx, branch, result) {
   const { root, task, run, files } = ctx;
-  if (ctx.narrowTestCmd !== undefined && !narrowingDecided(taskEntries(ctx.ledgerPath, task), task, ctx.narrowTestCmd))
-    throw new UsageError(`a narrowed gate needs a user-decision line newer than task ${task}'s latest verdict, its outcome ending with: ${narrowDecision(task, ctx.narrowTestCmd)}`);
+  if (ctx.narrowTestCmd !== undefined) checkNarrowing(ctx);
   if (ctx.bookHeld) return bookHeld(ctx, result);
   const found = findTaskCommit(root, sinceCut(root, branch.cut), `${run}/${task}`, files);
   if (found) {
@@ -411,11 +424,21 @@ export function taskCommit(argv, cwd = process.cwd()) {
   const args = commitArgs(argv);
   const root = workTreeRoot(cwd);
   const ledgerPath = args.ledger ? resolve(cwd, args.ledger) : join(root, ".devcycle", "ledger.md");
-  const files = taskFileMap(readText(resolve(cwd, args.plan), "plan")).get(Number(args.task));
+  const planText = readText(resolve(cwd, args.plan), "plan");
+  const files = taskFileMap(planText).get(Number(args.task));
   if (!files?.size) throw new UsageError(`task ${args.task} has no **Files:** block in ${args.plan}`);
+  const gate = gateCommand(planText, Number(args.task));
+  if (gate && gate.cmd !== args.testCmd)
+    throw new UsageError(`--test-cmd "${args.testCmd}" is not task ${args.task}'s gate "${gate.cmd}" (${gate.source}); a narrower gate goes in --narrow-test-cmd, which needs the user's recorded answer`);
+  let entries;
+  try {
+    entries = proofPaths(planText);
+  } catch (err) {
+    throw new UsageError(err.message);
+  }
   const branch = recordedBranch(readText(join(root, ".devcycle", "state.md"), "state file"));
   if (!branch.name) throw new Error("the state file records no branch: line");
-  const ctx = { ...args, proofCmd: args.narrowTestCmd ?? args.testCmd, root, files, branchName: branch.name, toplevel: gitToplevel(root), ledgerPath };
+  const ctx = { ...args, proofCmd: args.narrowTestCmd ?? args.testCmd, proofPaths: entries, root, files, branchName: branch.name, toplevel: gitToplevel(root), ledgerPath };
   const result = (action, extra) => ({ action, task: args.task, ...extra });
   const lockTarget = join(dirname(ledgerPath), "task-commit");
   try {

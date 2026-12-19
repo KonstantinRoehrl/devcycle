@@ -1,11 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, readFileSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { commitAll, gitInit, makeRepo, sh, writeInto } from "./helpers.mjs";
-import { DECISION_FILES, MAX_CHUNKS, PANEL_USD_PER_LENS_JOB, decide, estimate, isExcluded, rangeChanges } from "../../scripts/review-depth.mjs";
+import { DECISION_FILES, MAX_CHUNKS, PANEL_USD_PER_LENS_JOB, SMALL_DIFF_LINES, decide, estimate, isExcluded, packageRoots, rangeChanges, worktreeChanges } from "../../scripts/review-depth.mjs";
 
 const SCRIPT = join(process.cwd(), "scripts/review-depth.mjs");
 const run = (args, cwd) => spawnSync("node", [SCRIPT, ...args], { cwd, encoding: "utf8" });
@@ -233,4 +233,145 @@ test("select: a ref name that fails the name gate stays a usage error under ever
     assert.match(r.stderr, /^review-depth: "main;rm" is not a valid ref name/, knob);
     assert.ok(!existsSync(join(dir, DECISION_FILES.standalone)), knob);
   }
+});
+
+const scan = (dir, ...extra) => run(["scan", "--base", "main", ...extra], dir);
+
+function topicCheckout(committed) {
+  const dir = makeRepo();
+  writeInto(dir, "old.txt", lines(5));
+  commitAll(dir, "base");
+  sh("git", ["checkout", "-qb", "topic"], { cwd: dir });
+  for (const [path, text] of Object.entries(committed)) writeInto(dir, path, text);
+  commitAll(dir, "topic work");
+  return dir;
+}
+
+test("scan: matches the committed range from the merge base, prints the package roots, writes no decision record", () => {
+  const dir = topicCheckout({ "hooks/guard.mjs": "export {};\n" });
+  const out = json(scan(dir));
+  assert.deepEqual([out.signals.map((h) => h.id), out.packages], [["hooks-guards"], ["."]]);
+  assert.equal(existsSync(join(dir, DECISION_FILES.cycle)), false);
+  assert.equal(existsSync(join(dir, DECISION_FILES.standalone)), false);
+});
+
+test("scan --worktree also sees staged, unstaged and untracked changes; without it they are not seen", () => {
+  const dir = topicCheckout({ "src/a.js": "export const a = 1;\n", "pkg/package.json": "{}\n" });
+  writeInto(dir, "src/a.js", "export const a = 2;\n");
+  writeInto(dir, "hooks/guard.mjs", "export {};\n");
+  writeInto(dir, "pkg/lib.js", "export {};\n");
+  sh("git", ["add", "pkg/lib.js"], { cwd: dir });
+  const seen = json(scan(dir, "--worktree"));
+  assert.deepEqual([seen.signals.map((h) => h.id), seen.packages], [["hooks-guards"], [".", "pkg"]]);
+  assert.deepEqual(json(scan(dir)).signals, []);
+});
+
+test("scan --worktree returns the same signals from any subdirectory and sees untracked files elsewhere in the repo", () => {
+  const dir = topicCheckout({ "src/a.js": "export const a = 1;\n" });
+  writeInto(dir, "hooks/guard.mjs", "export {};\n");
+  const ids = (cwd) => json(scan(cwd, "--worktree")).signals.map((h) => h.id);
+  assert.deepEqual([ids(dir), ids(join(dir, "src")), ids(join(dir, "hooks"))], [["hooks-guards"], ["hooks-guards"], ["hooks-guards"]]);
+});
+
+test("scan --worktree neither follows nor crashes on an untracked symlink, directory symlink or nested repo", () => {
+  const dir = topicCheckout({ "src/a.js": "export const a = 1;\n" });
+  writeInto(dir, "hooks/guard.mjs", "export {};\n");
+  symlinkSync(join(dir, "src"), join(dir, "linked-dir"), "dir");
+  symlinkSync(join(dir, "hooks", "guard.mjs"), join(dir, "linked-file.mjs"));
+  const nested = join(dir, "nested");
+  mkdirSync(nested);
+  gitInit(nested);
+  writeInto(nested, "inner.txt", "x\n");
+  commitAll(nested, "inner");
+  assert.deepEqual(json(scan(dir, "--worktree")).signals.map((h) => h.id), ["hooks-guards"]);
+});
+
+test("scan --worktree flags an untracked symlink under a risk path by its path alone", () => {
+  const dir = topicCheckout({ "src/a.js": "export const a = 1;\n" });
+  mkdirSync(join(dir, "hooks"));
+  symlinkSync(join(dir, "src", "a.js"), join(dir, "hooks", "guard.mjs"));
+  assert.deepEqual(json(scan(dir, "--worktree")).signals.map((h) => h.id), ["hooks-guards"]);
+});
+
+test("worktreeChanges skips an untracked file that vanishes between the listing and the stat", () => {
+  const dir = topicCheckout({ "src/a.js": "export const a = 1;\n" });
+  writeInto(dir, "gone.txt", "x\n");
+  writeInto(dir, "kept.txt", "y\n");
+  const lstat = (p) => {
+    if (p.endsWith("gone.txt")) throw Object.assign(new Error("ENOENT: no such file"), { code: "ENOENT" });
+    return lstatSync(p);
+  };
+  assert.deepEqual(worktreeChanges({ base: "main", cwd: dir, lstat }).map((f) => f.path).filter((p) => p.endsWith(".txt")), ["kept.txt"]);
+  const denied = (p) => { throw Object.assign(new Error("EACCES"), { code: "EACCES" }); };
+  assert.throws(() => worktreeChanges({ base: "main", cwd: dir, lstat: denied }), /EACCES/);
+});
+
+test("scan honours the repo risk file's quiet list", () => {
+  const dir = topicCheckout({ "hooks/guard.mjs": "export {};\n" });
+  writeInto(dir, ".claude/devcycle-risk.json", JSON.stringify({ quiet: [{ signal: "hooks-guards", reason: "core" }] }));
+  const out = json(scan(dir, "--worktree"));
+  assert.deepEqual([out.signals, out.quieted.map((h) => h.id)], [[], ["hooks-guards"]]);
+});
+
+test("scan needs --base", () => {
+  const dir = topicCheckout({ "a.txt": "x\n" });
+  const r = run(["scan"], dir);
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /^review-depth: scan needs --base/);
+});
+
+test("packageRoots: the nearest manifest directory wins, the repo root counts as one, *.csproj matches by extension", () => {
+  const dir = makeRepo();
+  writeInto(dir, "web/package.json", "{}\n");
+  writeInto(dir, "web/app/deep/x.ts", "");
+  writeInto(dir, "svc/Api.csproj", "<Project/>\n");
+  writeInto(dir, "svc/Program.cs", "");
+  writeInto(dir, "README.md", "");
+  assert.deepEqual(packageRoots(["web/app/deep/x.ts", "svc/Program.cs", "README.md", "web/package.json"], dir), [".", "svc", "web"]);
+  assert.deepEqual(packageRoots(["gone/dir/file.py"], dir), ["."]);
+});
+
+function commitsRepo(commits) {
+  const dir = makeRepo();
+  writeInto(dir, "old.txt", lines(5));
+  commitAll(dir, "base");
+  sh("git", ["checkout", "-qb", "topic"], { cwd: dir });
+  commits.forEach((files, i) => { for (const [p, text] of Object.entries(files)) writeInto(dir, p, text); commitAll(dir, `c${i}`); });
+  sh("git", ["checkout", "-q", "main"], { cwd: dir });
+  return dir;
+}
+const FOUR_SMALL = [{ "src/a.js": lines(50) }, { "src/b.js": lines(50) }, { "src/a.js": lines(60) }, { "src/c.js": lines(40) }];
+
+test("select single: a 4-commit one-package diff within SMALL_DIFF_LINES and no signal gets lensPlan combined", () => {
+  const out = json(select(commitsRepo(FOUR_SMALL), "--reviewDepth", "single"));
+  assert.deepEqual([out.verdict, out.lensPlan], ["single", "combined"]);
+  assert.equal(json(select(commitsRepo(FOUR_SMALL), "--reviewDepth", "auto")).lensPlan, "combined");
+});
+
+test("select: past SMALL_DIFF_LINES, across two packages, or with a signal the lens plan is full", () => {
+  assert.equal(SMALL_DIFF_LINES, 400);
+  const big = commitsRepo([{ "src/a.js": lines(SMALL_DIFF_LINES + 1) }]);
+  assert.equal(json(select(big, "--reviewDepth", "single")).lensPlan, "full");
+  const exact = commitsRepo([{ "src/a.js": lines(SMALL_DIFF_LINES) }]);
+  assert.equal(json(select(exact, "--reviewDepth", "single")).lensPlan, "combined");
+  // packageRoots reads manifests from the working tree, so the branch under review is checked out.
+  const twoPackages = onTopic(commitsRepo([{ "web/package.json": "{}\n", "web/x.js": lines(5), "root.js": lines(5) }]));
+  assert.equal(json(select(twoPackages, "--reviewDepth", "single")).lensPlan, "full");
+  const signal = commitsRepo([{ "hooks/guard.mjs": "export {};\n" }]);
+  assert.equal(json(select(signal, "--reviewDepth", "single")).lensPlan, "full");
+});
+
+test("select: a quieted signal does not block combined; panel and --lensPlan full force full", () => {
+  const dir = commitsRepo([{ "hooks/guard.mjs": "export {};\n" }]);
+  // The risk file is read from the working tree, which is main here.
+  writeInto(dir, ".claude/devcycle-risk.json", JSON.stringify({ quiet: [{ signal: "hooks-guards", reason: "core" }] }));
+  assert.equal(json(select(dir, "--reviewDepth", "single")).lensPlan, "combined");
+  assert.equal(json(select(dir, "--reviewDepth", "single", "--lensPlan", "full")).lensPlan, "full");
+  assert.equal(json(select(dir, "--reviewDepth", "panel")).lensPlan, "full");
+});
+
+test("select: --lensPlan accepts only full", () => {
+  const r = select(commitsRepo(FOUR_SMALL), "--reviewDepth", "single", "--lensPlan", "combined");
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /^review-depth: --lensPlan must be one of full/);
 });

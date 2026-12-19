@@ -5,6 +5,7 @@
 - branch: topic/example
 - request: an example request, for the structural fixture only
 - kind: feature
+- size: none
 - scope: .devcycle/scope.md
 - audit: none
 - diagnosis: none

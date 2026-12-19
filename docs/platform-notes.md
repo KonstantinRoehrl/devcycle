@@ -423,8 +423,8 @@ the plugin's minimum Claude Code version and the version CI pins. Only the valid
 bisected, not how each release renders the pick-list.
 
 **Consequence.** `profile`, `gitPolicy`, `docTrackingPolicy`, `reviewDepth`, `onDeviceGate`,
-`subagentBudget`, `handoffNotification`, `executionMode` and `driveWatch` declare `options`. `scripts/validate.mjs` fails a malformed list
-the same way the loader would, and holds each of the nine to exactly `scripts/resolve-knobs.mjs`'s `ROSTER` values, in
+`handoffNotification`, `executionMode` and `driveWatch` declare `options`. `scripts/validate.mjs` fails a malformed list
+the same way the loader would, and holds each of the eight to exactly `scripts/resolve-knobs.mjs`'s `ROSTER` values, in
 order.
 
 ## (h) A `--plugin-dir` load sees no configured values
@@ -562,6 +562,7 @@ terminal (`/dev/tty` opens with `ENXIO`), and writing the session's tty directly
 mode's classifier, so the module is the one path to the terminal. `$.ui.notify` writes through the
 user's `preferredNotifChannel`. Where a Claude Code build has no `$.ui.notify`, the relay does nothing; CI's two pinned versions lack the event, so `tests/mod/harness.ts` registers the handler only for `tests/mod/notify.test.ts`, which runs only where the CLI knows it.]
 [2026-11-25: "CI's two pinned versions" are those of that date; `.github/claude-code/package.json` names the versions CI tests now.]
+[2026-12-18: the module no longer attaches a budget note to `context`; the subagent budget was removed, see `docs/decisions/README.md`.]
 
 ## (k) Headless `claude -p` as a driven session
 
@@ -593,7 +594,7 @@ and a main-thread `git stash` and `git reset --hard`, the stash once more under 
   `session_id`, and `depth-probe.mjs` returns a band (v6) — `over-budget` at session start, because
   `scripts/pricing.mjs` has no row for `claude-haiku-5-5` and its window is taken from
   `claude-haiku-4-5-20251001` (200k), while the result's `modelUsage` reports `contextWindow: 1000000`
-  for it.
+  for it. (Since priced: `scripts/pricing.mjs` has a `claude-haiku-5-5` row, 2026-12-19.)
 - The session exited 0.83 s after its `result` event following a foreground subagent, and
   `SubagentStop` fired (v8).
 - PreToolUse hooks enforce under `-p`, and a hook's deny beats an explicit `--allowedTools` allow:
@@ -770,7 +771,20 @@ evidence stays outside version control, in `.devcycle/diagnosis.md` § 2.
 
 **Consequence.** `references/delegation.md` § One Bash call per response owns the rule. A response
 that holds a `Bash` call holds no other tool call, and a call refused this way is
-reissued once, verbatim, alone. `playbooks/executing-waves.md` and `agents/on-device-driver.md` point to it.
+reissued once, alone, as the refusal directs. `hooks/rewrite-hook-notice.mjs` delivers the
+rule to the main thread of every session whose settings register a known rewriter (#620).
+`playbooks/executing-waves.md` and `agents/on-device-driver.md` point to it.
+
+**2026-12-18.** Two refusal kinds coexist in the same Claude Code versions (verified: a scan of the
+session transcripts, about 290 sessions carry both texts). A direct refusal, on the rewritten call, quotes the hook's
+input: "The hook produced this input: {…}. In your next response, issue the Bash call once more with
+exactly that input". A collateral refusal, on every other call in that response, quotes nothing: "another
+call in this response was changed after auto mode reviewed it … Issue the Bash call again in a response
+of its own, exactly as this conversation records it". So the reissue follows the refusal's own
+instruction, and whether a verbatim reissue is rewritten again is unproven: 3 of the 34 reissues were
+refused again, and the cause was not separated (verified: `.devcycle/diagnosis.md` § 1). The main-thread
+scan of 2026-12-11 to 2026-12-18 found 106 refusals in 64 sessions, 55 of them collateral from parallel
+Bash calls (verified: transcript scan in `.devcycle/diagnosis.md`).
 
 ## (r) Driving headless planning through its gates
 

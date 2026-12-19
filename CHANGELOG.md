@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.41.3 — 2026-12-19
+
+- fix: complete the proof worktree's environment, add a routine path for small tickets and stop collateral hook refusals
+
+A proof worktree that works on Windows and says why it fails, a routine path for small tickets, and fewer refusals from the tool-call guard.
+
+**Proof worktree environment (#418, #554, #543).** The per-task green gate proved each commit in a scratch worktree that could not be built on Windows without Developer Mode, because every `symlinkSync` threw EPERM and every accepted task ended unrunnable. A directory link is now a junction there and a file link a copy, and tearing a proof down never deletes a link's target. A `node_modules` whose links resolve outside the worktree adds that limit to the proof, so the first red names it, and a plan header `**Proof paths:** link <glob>; copy <glob>` completes the proof environment (`copy node_modules` is the opt-in fix). A narrowed gate must keep or extend the plan gate's segments, redirects and substitutions. `hooks/answer-recorder.mjs` records every AskUserQuestion answer in `.devcycle/answers.jsonl` and writes a hold's decision line itself, and `--narrow-test-cmd` commits only against a recorded answer that names the command. The Windows paths are proven by the Windows unit tests; a Windows account without Developer Mode was not tried.
+
+**Routine path and cheaper driven runs (#625, #629, #609).** Triage gains a `routine` size verdict between the fast path and the full cycle. A ready ticket is used as its own spec, branch review scales its lenses to the diff, and plan-check resolves each pinned gate before execution. A resumed session's cost is charged to the stage it resumed. The `subagentBudget` knob, the hook that budgeted subagents and the hand-over protocol are retired, so a cost-rule reset can no longer stop Workflow subagents before they write their outputs; a stored value of the knob is ignored.
+
+**Guard layer (#432, #276, #542).** A session whose settings register a Bash-rewriting hook, today RTK's `rtk hook claude`, now starts with the one-Bash-call-per-response rule, because auto mode refuses every call in a response that holds a rewritten one. A guarded dispatch may run read-only git inside `$(...)`, backticks, `<(...)` and `>(...)`; destructive git, `archive`, `clone` and `checkout --` stay denied. A reviewer's poll-deny message names only forms a reviewer has. #620 stays open: how the classifier treats a rewritten call is platform behaviour, and this removes the collateral refusals around it. A read-only git's output run as code through a pipe, a stored variable or an unlisted launcher is a stated bound, not closed.
+
+**Prices and pointers (#527).** `claude-mythos-5-2`, `claude-mythos-5-1` and `claude-mythos-5` are priced, so a Mythos session is no longer treated as unpriced. The volatile-facts table ends at a heading or comment, and docs and comments point at the owners of the AskUserQuestion and Bash limits instead of restating them. #527's unprobed items stay open.
+
 ## 0.41.2 — 2026-12-13
 
 - fix: measure the advisor's cost in driven runs and show it live

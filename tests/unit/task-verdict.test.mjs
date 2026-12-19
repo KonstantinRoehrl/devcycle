@@ -4,7 +4,7 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSyn
 import { join } from "node:path";
 import { spawnSync } from "node:child_process";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
-import { RESET_CAP, RESET_OUTCOME, nextReviewRound, parseLedgerLine } from "../../scripts/task-ledger.mjs";
+import { parseLedgerLine } from "../../scripts/task-ledger.mjs";
 import { taskPosition } from "../../scripts/wave-setup.mjs";
 import { makeRepo, writeInto } from "./helpers.mjs";
 import { fileURLToPath } from "node:url";
@@ -493,40 +493,12 @@ test("#390: absent and unparseable findings files share one retry cap", () => {
 
 const RESET = "Verdict: reset\n\n## Done\n- read the diff of src/a.mjs\n## Left\n- the tests\n## Files read\n- src/a.mjs\n";
 
-test("a reset verdict records reset k of the cap against its findings file, writes no row, keeps the round open, and the third is a user decision", () => {
+test("a Verdict: reset findings file is no reset any more: nothing re-attempts it", () => {
   const f = fixture();
   writeInto(f.repo, ".devcycle/findings/5-round-1.md", RESET);
   const r = verdict(f);
-  assert.equal(r.status, 0, r.stderr);
-  assert.deepEqual([r.out.action, r.out.verdict, r.out.continuationPath], ["reattempt-reset", "reset", ".devcycle/findings/5-round-1.md"]);
-  assert.ok(ledgerTail(f).endsWith(` event=review-verdict outcome=${RESET_OUTCOME} 1 of ${RESET_CAP} ref=.devcycle/findings/5-round-1.md key=5/review-verdict/1/0`), ledgerTail(f));
-  assert.deepEqual(rows(f), [], "a reset is no verdict: no verdict or review-reject row");
-  assert.equal(nextReviewRound(readFileSync(ledgerPath(f), "utf8").split("\n").map(parseLedgerLine).filter(Boolean)), 1);
-  assert.deepEqual(verdict(f).out.appended, [], "a crash re-run writes nothing twice");
-  for (let retry = 1; retry <= RESET_CAP; retry++)
-    appendFileSync(ledgerPath(f), `- [2026-10-08T10:0${retry}:00Z] task=5 event=review-round outcome=${RESET_OUTCOME} ${retry} of ${RESET_CAP}: model session ref=.devcycle/briefs/5-reviewer-round-1.md key=5/review-round/1/${retry}\n`);
-  const capped = verdict(f);
-  assert.deepEqual([capped.out.action, capped.out.reason], ["needs-user", `reset cap: ${RESET_CAP + 1} resets in round 1`]);
-  assert.ok(ledgerTail(f).includes(` outcome=${RESET_OUTCOME} ${RESET_CAP + 1} of ${RESET_CAP} `), ledgerTail(f));
-});
-
-// A reset records no verdict, so a user's answer after it has none to act on.
-test("a user decision after a reset line leaves the round open", () => {
-  const f = fixture();
-  writeInto(f.repo, ".devcycle/findings/5-round-1.md", RESET);
-  verdict(f);
-  appendFileSync(ledgerPath(f), "- [2026-10-08T10:09:00Z] task=5 event=user-decision outcome=re-run the reviewer ref=none key=5/user-decision/1/0\n");
-  writeInto(f.repo, ".devcycle/findings/5-round-1.md", ACCEPT);
-  const r = verdict(f);
-  assert.equal(r.status, 0, JSON.stringify(r.out));
-  assert.equal(r.out.action, "accepted");
-});
-
-test("a reset beside another verdict word is a conflicting file, re-dispatched as no verdict", () => {
-  const f = fixture();
-  writeInto(f.repo, ".devcycle/findings/5-round-1.md", "Verdict: reset\nVerdict: accept\n");
-  const r = verdict(f);
-  assert.deepEqual([r.out.action, r.out.reason], ["missing-findings", "conflicting verdicts"]);
+  assert.notEqual(r.out.action, "reattempt-reset");
+  assert.equal(r.out.continuationPath, undefined);
 });
 
 const REVIEW_ROUTING = { role: "reviewer", tier: "session", effort: "inherit", ceiling: "claude-opus-5-5", model: null,
@@ -574,12 +546,4 @@ test("an implementer's row of the same task, round and retry does not drop the r
   const record = join(f.runsDir, slug, `${RUN}.jsonl`);
   writeFileSync(record, readFileSync(record, "utf8").replace('"role":"reviewer"', '"role":"implementer"'));
   assert.deepEqual(verdict(f).out.appended, ["rr:dispatch"]);
-});
-
-test("a reset verdict writes no reviewer dispatch row", () => {
-  const f = fixture();
-  reviewerRecord(f);
-  writeInto(f.repo, ".devcycle/findings/5-round-1.md", RESET);
-  assert.equal(verdict(f).out.action, "reattempt-reset");
-  assert.deepEqual(rows(f), []);
 });

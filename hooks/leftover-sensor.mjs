@@ -1,7 +1,9 @@
 #!/usr/bin/env node
 // PostToolUse(Bash) hook: tells the coordinator of a joined session about process groups that look
 // leaked (scripts/leftover-processes.mjs owns the signature, #395). Main thread only: a subagent told
-// about a sibling's leak can neither judge nor relay it. Each group is reported once per run, from a
+// about a sibling's leak can neither judge nor relay it. A session started with `--agent` carries an
+// `agent_type` on its main thread too, so this sensor skips it (hooks/block-destructive-git.mjs and
+// docs/known-issues.md say how that reads). Each group is reported once per run, from a
 // small .devcycle file whose modification time is also the throttle. A leak must be 60 seconds old to
 // count, so a 30-second throttle loses almost nothing, and no shape check excludes most Bash calls the
 // way process-sensor's does: everything past the throttle, and its git and ps spawns, loads lazily.

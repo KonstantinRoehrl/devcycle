@@ -268,6 +268,18 @@ function fenceErrors(num, block) {
   return [`Task ${num}: a red-green task pins the failing test itself in a fenced block, not only the gate command (references/plan-task-format.md § No placeholders)`];
 }
 
+// Every wave boundary is a session restart under unattended drive, so a wave after the first says in
+// parentheses why it waits (playbooks/planning-waves.md § Execution strategy). Report-only: whether
+// the reason is a good one is the plan reviewer's call.
+function waveReasonNotes(planText) {
+  const idx = planText.indexOf("## Dispatch Map");
+  if (idx === -1) return [];
+  return [...planText.slice(idx).matchAll(/^- Wave (\d+):\s*(.+)$/gm)]
+    .slice(1)
+    .filter(([, , rest]) => !/\(.+\)/.test(rest))
+    .map(([, wave]) => `Wave ${wave}: no reason in parentheses — say why it waits (playbooks/planning-waves.md § Execution strategy)`);
+}
+
 // repoRoot is the work tree whose required-checks manifest applies; plan-check passes its own. A `draft` is
 // one task file: the plan-level header gate, required-checks and Dispatch Map checks wait for the assembled plan.
 export function briefCompletenessLeg(planText, { planPath, repoRoot = process.cwd(), draft = false }, { includeGateRules = true } = {}) {
@@ -336,7 +348,7 @@ export function briefCompletenessLeg(planText, { planPath, repoRoot = process.cw
   return {
     findings: errors,
     ok: `ok -- ${blocks.length} task(s), all required fields present`,
-    notes: [...guardDenialNotes(ownBriefs, { repoRoot }), ...gateNotes],
+    notes: [...guardDenialNotes(ownBriefs, { repoRoot }), ...gateNotes, ...(draft ? [] : waveReasonNotes(planText))],
   };
 }
 

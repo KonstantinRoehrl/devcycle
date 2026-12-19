@@ -93,8 +93,8 @@ With a cycle opted in, every `/devcycle:continue` at execution start does one of
   your own `--stop` — becomes one question, its first option the matching restart
   (**Restart unattended**, or **Resume unattended** after a `--stop`), and always **Walk the waves
   manually** and **Leave it stopped**.
-- **Hand off.** When the run reaches branch review it emits the execution → branch-review handoff:
-  `/clear`, then `/devcycle:continue`.
+- **Hand off.** When the run reaches branch review it emits the execution → branch-review handoff, whose
+  action `references/handoff.md` § Reset rule decides.
 
 Every relayed line costs a turn on your account like any session, which is why `end` relays none.
 If a usage limit leaves the watch unarmed, the driver runs on; your next `/devcycle:continue`

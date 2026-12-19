@@ -32,7 +32,6 @@ export const ROSTER = [
   { key: "learnStalenessSessions", kind: "count", min: 0, fallback: "5" },
   { key: "learnStalenessDays", kind: "count", min: 0, fallback: "14" },
   { key: "learnSessionCap", kind: "count", min: 1, fallback: "100" },
-  { key: "subagentBudget", kind: "enum", values: ["off", "warn", "enforce"], fallback: "warn", live: true },
   { key: "handoffNotification", kind: "enum", values: ["off", "terminal", "push", "both"], fallback: "off" },
   { key: "executionMode", kind: "enum", values: ["ask", "manual", "unattended"], fallback: "ask", live: true },
   { key: "driveWatch", kind: "enum", values: ["end", "wave", "all"], fallback: "end", live: true },

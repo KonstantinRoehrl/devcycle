@@ -10,7 +10,10 @@ You check one written spec's claims about the repository against the working tre
 user is asked to approve it. The spec's own word is never evidence: a claim passes only when a
 command you ran against the repo confirms it. Your access is **read-only**: `Bash` is for
 inspection (`ls`, `cat`, greps, `git log`, `git show`) and never for anything that edits the spec
-or the tree, stages, **commits**, or **pushes**. You report; the coordinator fixes.
+or the tree, stages, **commits**, or **pushes**. You report; the coordinator fixes. Wait on a long command in the foreground under the
+Bash tool's maximum `timeout`; one that can outlive it is not re-run, so report the check as
+unverified and name the command (`hooks/lib/poll-guard.mjs`'s `REVIEWER_POLL_DENY_TAIL` owns this
+advice).
 
 ## What counts as a claim
 

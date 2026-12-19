@@ -82,7 +82,7 @@ test("benchKnobs pins every knob but the arm and the implementer model", () => {
   assert.deepEqual(benchKnobs("inline", { implementerModel: "claude-sonnet-5-5" }), {
     profile: "standard", gitPolicy: "local-commits-only", docTrackingPolicy: "all-local", reviewDepth: "single",
     onDeviceGate: "auto-ok", implementerModel: "claude-sonnet-5-5", handoffNotification: "off",
-    executionMode: "manual", subagentBudget: "warn", planningStrategy: "inline",
+    executionMode: "manual", planningStrategy: "inline",
   });
 });
 

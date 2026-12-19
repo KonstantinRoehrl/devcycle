@@ -20,14 +20,14 @@ const cli = (args, home = makeTempDir("knob-cli-")) =>
 const STANDARD_DEFAULTS =
   "knobs: profile=standard gitPolicy=local-commits-only docTrackingPolicy=standard reviewDepth=auto " +
   "onDeviceGate=auto implementerModel=auto taskReviewerModel=auto " +
-  "branchReviewModel=auto walkthroughModel=auto planningStrategy=auto planningBudgetUSD=0 learnStalenessSessions=5 learnStalenessDays=14 learnSessionCap=100 subagentBudget=warn " +
+  "branchReviewModel=auto walkthroughModel=auto planningStrategy=auto planningBudgetUSD=0 learnStalenessSessions=5 learnStalenessDays=14 learnSessionCap=100 " +
   "handoffNotification=off executionMode=ask driveWatch=end drivePlugins=none";
 
-test("the roster carries the 19 shipped knobs in config.md's roster order", () => {
+test("the roster carries the 18 shipped knobs in config.md's roster order", () => {
   assert.deepEqual(ROSTER.map(({ key }) => key), [
     "profile", "gitPolicy", "docTrackingPolicy", "reviewDepth", "onDeviceGate",
     "implementerModel", "taskReviewerModel", "branchReviewModel", "walkthroughModel", "planningStrategy", "planningBudgetUSD",
-    "learnStalenessSessions", "learnStalenessDays", "learnSessionCap", "subagentBudget", "handoffNotification", "executionMode",
+    "learnStalenessSessions", "learnStalenessDays", "learnSessionCap", "handoffNotification", "executionMode",
     "driveWatch", "drivePlugins",
   ]);
 });
@@ -242,10 +242,15 @@ test("a knobs: line recorded before auto meant pick-for-me differs from the new 
 });
 
 test("compare leaves out a live knob, whose reader takes the global value and never the knobs: line", () => {
-  const { knobs } = resolveKnobs(with_({ gitPolicy: "open-pr", subagentBudget: "enforce" }));
-  assert.deepEqual(compareKnobs({ subagentBudget: "warn" }, knobs), []);
-  assert.deepEqual(compareKnobs({ subagentBudget: "warn", gitPolicy: "local-commits-only" }, knobs), [{ key: "gitPolicy", old: "local-commits-only", new: "open-pr" }]);
-  assert.deepEqual(ROSTER.filter((e) => e.live).map(({ key }) => key), ["subagentBudget", "executionMode", "driveWatch", "drivePlugins"]);
+  const { knobs } = resolveKnobs(with_({ gitPolicy: "open-pr", executionMode: "manual" }));
+  assert.deepEqual(compareKnobs({ executionMode: "unattended" }, knobs), []);
+  assert.deepEqual(compareKnobs({ executionMode: "unattended", gitPolicy: "local-commits-only" }, knobs), [{ key: "gitPolicy", old: "local-commits-only", new: "open-pr" }]);
+  assert.deepEqual(ROSTER.filter((e) => e.live).map(({ key }) => key), ["executionMode", "driveWatch", "drivePlugins"]);
+});
+
+test("subagentBudget is retired: off the roster, and an old knobs: line carrying it compares clean", () => {
+  assert.ok(!ROSTER.some((e) => e.key === "subagentBudget"));
+  assert.deepEqual(compareKnobs({ subagentBudget: "enforce" }, resolveKnobs(with_({})).knobs), []);
 });
 
 test("compare leaves out executionMode, a live knob whose reader takes the fresh value", () => {
@@ -284,7 +289,7 @@ test("handoffNotification is a non-live enum, off unless set, and compares like 
   const { knobs } = resolveKnobs(with_({ handoffNotification: "both" }));
   assert.equal(knobs.handoffNotification, "both");
   assert.deepEqual(compareKnobs({ handoffNotification: "off" }, knobs), [{ key: "handoffNotification", old: "off", new: "both" }]);
-  assert.deepEqual(compareKnobs({ subagentBudget: "warn" }, knobs), [], "a recorded line that predates the knob is never a difference");
+  assert.deepEqual(compareKnobs({ gitPolicy: "local-commits-only" }, knobs), [], "a recorded line that predates the knob is never a difference");
 });
 
 test("reviewDepth's profile row matches config.md's profile matrix, which has no on-device row", () => {
@@ -333,12 +338,12 @@ test("cli: --compare prints only the differing keys, and nothing on agreement", 
   assert.equal(agree.stdout, "");
 });
 
-test("cli: --compare prints nothing for a subagentBudget-only difference, but still prints a non-live knob's", () => {
-  const raw = with_({ subagentBudget: "enforce" });
-  const liveOnly = cli([...argv(raw), "--compare", "- knobs: profile=standard subagentBudget=warn"]);
+test("cli: --compare prints nothing for an executionMode-only difference, but still prints a non-live knob's", () => {
+  const raw = with_({ executionMode: "manual" });
+  const liveOnly = cli([...argv(raw), "--compare", "- knobs: profile=standard executionMode=ask"]);
   assert.equal(liveOnly.status, 0, liveOnly.stderr);
   assert.equal(liveOnly.stdout, "");
-  const mixed = cli([...argv(raw), "--compare", "- knobs: profile=lean subagentBudget=warn"]);
+  const mixed = cli([...argv(raw), "--compare", "- knobs: profile=lean executionMode=ask"]);
   assert.equal(mixed.status, 0, mixed.stderr);
   assert.equal(mixed.stdout, "profile: lean → standard\n");
 });

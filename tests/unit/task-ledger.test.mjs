@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { spawn } from "node:child_process";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import {
-  ledgerKey, parseLedgerLine, appendLedgerLine, nextRetry, retryCount, latestKeyed, appendRunRecordOnce, depthReading, resetCount, RESET_CAP, RESET_OUTCOME,
+  ledgerKey, parseLedgerLine, appendLedgerLine, nextRetry, retryCount, latestKeyed, appendRunRecordOnce, depthReading, RESET_OUTCOME,
   checkTaskId, ledgerPlan, taskFiles, taskGate, UsageError,
   HelpRequest, taskFlags, usageLine, unparseableFindings, isNoVerdict, noVerdictReason, nextReviewRound, MISSING_FINDINGS,
   rejectedOutcome, taskFacts, verifiedFailures,
@@ -157,22 +157,11 @@ test("depthReading: unknown without a session; the band, the tokens and the rule
   const priced = depthReading(sessionAt("claude-opus-5", 160_000), "/work/repo");
   assert.deepEqual([priced.band, priced.tokens, priced.reset.action, priced.reset.rule], ["over-budget", 160_000, "continue", "cost"]);
   // No price: the answer falls back to the band and says so.
-  const unpriced = depthReading(sessionAt("claude-mythos-9", 160_000), "/work/repo").reset;
+  const unpriced = depthReading(sessionAt("claude-zephyr-9", 160_000), "/work/repo").reset;
   assert.deepEqual([unpriced.action, unpriced.rule], ["reset-at-boundary", "fallback"]);
   const deep = depthReading(sessionAt("claude-opus-5", 360_000), "/work/repo").reset;
   assert.deepEqual([deep.action, deep.rule], ["reset", "ceiling"]);
 }));
-
-test("resetCount: a task's reset re-dispatches in one round, never its reset reports, another round's or another task's", () => {
-  const path = ledger();
-  appendLedgerLine(path, { task: "3", event: "dispatched", outcome: "model fast", ref: "b.md" });
-  appendLedgerLine(path, { task: "3", event: "report-received", outcome: `${RESET_OUTCOME} 1 of ${RESET_CAP}`, ref: "c.md" });
-  appendLedgerLine(path, { task: "3", event: "dispatched", outcome: `${RESET_OUTCOME} model fast`, ref: "b.md", retry: 1 });
-  appendLedgerLine(path, { task: "3", event: "review-round", outcome: `${RESET_OUTCOME} model fast`, ref: "r.md", round: 1 });
-  appendLedgerLine(path, { task: "4", event: "dispatched", outcome: `${RESET_OUTCOME} model fast`, ref: "b.md" });
-  assert.deepEqual([resetCount(path, "3", 0), resetCount(path, "3", 1), resetCount(path, "3", 2)], [1, 1, 0]);
-  assert.equal(retryCount(path, "3", "model"), 1, "a reset re-dispatch counts against no retry cap");
-});
 
 test("appendLedgerLine: three tasks appending in parallel to one ledger lose no line", async () => {
   const path = ledger();
@@ -295,10 +284,10 @@ test("nextReviewRound keeps a round open across an unparseable findings file", (
   assert.equal(nextReviewRound(entries), 1);
 });
 
-test("nextReviewRound keeps a round open across a reset verdict", () => {
+test("nextReviewRound keeps a round open across a reset verdict an older ledger carries", () => {
   const entries = [
     "- [2026-10-29T10:00:00Z] task=5 event=review-round outcome=round 1 ref=none key=5/review-round/1/0",
-    `- [2026-10-29T10:01:00Z] task=5 event=review-verdict outcome=${RESET_OUTCOME} 1 of ${RESET_CAP} ref=none key=5/review-verdict/1/0`,
+    `- [2026-10-29T10:01:00Z] task=5 event=review-verdict outcome=${RESET_OUTCOME} 1 of 2 ref=none key=5/review-verdict/1/0`,
   ].map(parseLedgerLine);
   assert.equal(nextReviewRound(entries), 1);
 });

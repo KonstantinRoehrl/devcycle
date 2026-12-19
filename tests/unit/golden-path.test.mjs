@@ -538,7 +538,7 @@ test("harvested: commands/bulk-mechanical-triage — the sweep verdict has a che
   const t = read("commands/cycle.md");
   assert.match(t, /one uniform edit rule applied with no per-file judgment/);
   assert.match(t, /many affected files \(beyond fast-path scale\) discoverable by search, success\s+checkable by one command/);
-  assert.match(t, /trivial beats bulk-mechanical/);
+  assert.match(t, /routine beats bulk-mechanical/);
   assert.match(t, /For the sweep this is gate 1 of a\s+two-step confirm; the second gate is the concrete file list and verify command/);
 });
 
@@ -587,8 +587,8 @@ test("harvested: commands/state-file-resume — the state file's shape and owner
   const t = read("references/resume.md");
   const template = t.match(/```markdown\n# devcycle state\n([\s\S]*?)```/)?.[1] ?? "";
   const lines = template.trim().split("\n");
-  assert.equal(lines.length, 18, "the state template is no longer 18 lines");
-  for (const field of ["format", "stage", "root", "branch", "request", "kind", "scope", "audit", "diagnosis", "spec", "plan", "plan-counts", "ledger", "checklist", "run", "configured", "knobs", "updated"])
+  assert.equal(lines.length, 19, "the state template is no longer 19 lines");
+  for (const field of ["format", "stage", "root", "branch", "request", "kind", "size", "scope", "audit", "diagnosis", "spec", "plan", "plan-counts", "ledger", "checklist", "run", "configured", "knobs", "updated"])
     assert.ok(lines.some((l) => l.startsWith(`- ${field}:`)), `state field missing: ${field}`);
   assert.ok(template.includes("- ledger: .devcycle/ledger.md"), "the ledger path is not pinned");
   assert.match(t, /The ownership check, run before trusting anything else in the file/);
@@ -608,7 +608,24 @@ test("harvested: commands/trivial-triage — the trivial verdict needs every con
   assert.match(t, /no design decisions and no new interfaces/);
   assert.match(t, /a blast radius of roughly two files/);
   assert.match(t, /an evidence class already determinable/);
-  assert.match(t, /Both need every criterion — any doubt disqualifies the verdict/);
+  assert.match(t, /Every verdict needs every criterion — any doubt disqualifies the verdict/);
+});
+
+test("routine: one verdict in triage, its tier in the fast-path playbook", () => {
+  const cycle = read("commands/cycle.md");
+  assert.match(cycle, /\*\*Routine\*\* \(`fast-path`, routine tier\)/);
+  assert.ok(cycle.includes('node "${CLAUDE_PLUGIN_ROOT}/scripts/ticket-readiness.mjs" .devcycle/ticket.md'));
+  assert.match(cycle, /trivial beats routine, routine beats bulk-mechanical/);
+  assert.match(cycle, /--size <trivial\|routine\|bulk>/);
+  const fast = read("playbooks/taking-the-fast-path.md");
+  const tier = sectionText(fast, "routine-tier");
+  assert.ok(tier, "playbooks/taking-the-fast-path.md has no ## Routine tier section");
+  assert.match(tier, /- size: routine/);
+  assert.ok(tier.includes('node "${CLAUDE_PLUGIN_ROOT}/scripts/review-depth.mjs" scan --base'));
+  assert.match(tier, /\*\*escalate to the full cycle\*\*/);
+  assert.match(tier, /\*\*stay routine with the full lens review\*\*/);
+  assert.match(tier, /set `- size:` to `none`/, "the escalation must leave the size row in place as none");
+  assert.match(read("references/resume.md"), /^- size: <trivial\|routine\|bulk\|none/m);
 });
 
 test("harvested: delegation/boundary-stop — the context action has three values and the block is not permission to run on", () => {
@@ -616,7 +633,7 @@ test("harvested: delegation/boundary-stop — the context action has three value
   assert.ok(t.includes("`Continue`, `Clear + /devcycle:continue`, `Fresh session`"), "the action enum changed");
   assert.doesNotMatch(t, /Compact with hint/, "the retired `Compact with hint` action is back");
   assert.ok(t.includes("| wave → wave (within execution) | Reset rule |"), "the walked wave boundary is no longer the reset rule's");
-  assert.ok(t.includes("| execution → branch-review | Clear + `/devcycle:continue` |"), "the bias-control clear is no longer fixed");
+  assert.ok(t.includes("| execution → branch-review | Reset rule |"), "the execution → branch-review row is the reset rule's");
   assert.match(t, /\*\*What a `Reset rule` row does\.\*\*/);
   assert.match(t, /^## The ceiling overrides the table$/m);
   assert.doesNotMatch(t, /When `Continue` is permitted instead/, "the three-condition test is back beside the reset rule");
@@ -898,13 +915,6 @@ test("harvested: task-reviewer/owns-its-findings-file — the reviewer has Write
   assert.match(a, /\.devcycle\/findings\/<task-id>-round-<n>\.md/);
   const e = read("playbooks/executing-waves.md");
   assert.match(e, /`missing-findings`[^→]*→ re-dispatch the reviewer for the same round(?:(?!\.\s)[\s\S]){0,200}?no verdict\s+acted on/);
-});
-
-test("both bounded task agents know their own form of the reset the hooks module asks for", () => {
-  assert.match(read("agents/task-reviewer.md"), /findings file with a `Verdict: reset` line/);
-  const implementer = read("agents/implementer.md");
-  assert.match(implementer, /`Continuation file:` line/);
-  assert.match(implementer, /`status: reset`[\s\S]{0,120}?skips both checks/);
 });
 
 test("harvested: fast-path/mini-cycle — the fast path keeps its evidence files and its one-reviewer floor", () => {
@@ -2473,7 +2483,7 @@ test("cycle.md's brainstorm step dispatches the spec-claims reviewer at the sess
   assert.match(step, /builder check/, "the review must run alongside upstream's builder check");
   assert.match(step, /`spec-review` event\s+`references\/ledger\.md`/, "the result must be recorded as the spec-review run-record event ledger.md owns");
   assert.match(step, /`spec:` line in the annotation\s+`references\/resume\.md`/, "the result must be recorded on the spec: line in the annotation resume.md owns");
-  assert.match(read("references/resume.md"), /- spec: <path or none> \[\(spec review: clean\|findings\)/, "resume.md's state template must define the spec: annotation");
+  assert.match(read("references/resume.md"), /- spec: <path or none> \[\(spec review: clean\|findings\|ticket\)/, "resume.md's state template must define the spec: annotation");
   assert.ok(
     step.indexOf("authored-claims-check.mjs") < step.indexOf("devcycle:spec-reviewer"),
     "the spec-claims review must be ordered after the authored-claims lint"
@@ -2801,22 +2811,22 @@ test("the run-record table says a resume that goes straight to the driver record
   assert.match(row ?? "", /a resume that goes straight to the driver runs no mark and does no work, so it leaves only its `session-end` row/);
 });
 
-test("a reset hands back through the envelope or the verdict and is re-dispatched with its continuation inside the reset cap", () => {
-  const delegation = read("references/delegation.md");
-  assert.match(delegation, /^status: complete \| blocked \| reset$/m);
-  assert.match(delegation, /`status: reset` answers the hooks module's reset note/);
-  assert.match(read("references/evidence.md"), /^Verdict: accept \| needs-changes \| reset$/m);
-  const waves = read("playbooks/executing-waves.md");
-  assert.match(waves, /task-dispatch\.mjs --role implementer --reattempt --continuation <continuationPath>/);
-  assert.match(waves, /task-dispatch\.mjs --role reviewer --reattempt --continuation <continuationPath>/);
-  assert.match(waves, /`reset-implementer` or `reset-reviewer`/);
-  const cap = read("references/resume.md").match(/\*\*Reset cap\.\*\*[\s\S]*?\n\n/)?.[0] ?? "";
-  assert.match(cap, /counts against none of the caps above/);
-  assert.match(cap, /`RESET_CAP` \(`scripts\/task-ledger\.mjs`\)/);
-  assert.doesNotMatch(cap, /\b(?:two|2) (?:resets|re-dispatches)\b/, "the reset cap restates RESET_CAP");
-  assert.match(read("references/resume.md"), /\| `report-received outcome=reset <k> of <cap>` or `review-verdict outcome=reset <k> of <cap>` \|/);
-  assert.match(read("references/ledger.md"), /--status complete\|blocked\|reset/);
-  assert.match(read("references/ledger.md"), /\[--round <n> \| --reattempt \[--continuation <path>\]\]/);
+test("no subagent budget: no agent, reference or playbook tells a subagent about budget notes or a reset hand-over", () => {
+  for (const p of ["agents/implementer.md", "agents/task-reviewer.md", "agents/researcher.md", "references/delegation.md",
+    "references/evidence.md", "references/resume.md", "playbooks/executing-waves.md"]) {
+    const t = read(p);
+    for (const gone of ["status: reset", "Verdict: reset", "Continuation file:", "--continuation", "budget note", "Reset cap", "subagentBudget"])
+      assert.ok(!t.includes(gone), `${p} still says ${gone}`);
+  }
+  assert.doesNotMatch(read("references/evidence.md"), /^Verdict: accept \| needs-changes \| reset$/m);
+});
+
+test("subagentBudget is retired: a changelog notice, a retired contract knob, and no surface copy left", () => {
+  assert.match(read("docs/configuration/config-changelog.md"), /change: removed\n  key: subagentBudget\n  note: "[^"]+"/);
+  assert.ok(JSON.parse(read("tests/fixtures/cycle-format-contract.json")).retiredKnobs.includes("subagentBudget"));
+  for (const p of [".claude-plugin/plugin.json", "commands/cycle.md", "commands/continue.md", "references/config.md",
+    "docs/configuration/README.md", "docs/design/README.md", "docs/platform-notes.md"])
+    assert.ok(!read(p).includes("subagentBudget"), `${p} still names subagentBudget`);
 });
 
 // Opt-in integrity: an agent never opts a cycle into drive mode. The `drive:` state row is written
@@ -3060,4 +3070,37 @@ test("the planning checkpoint and the run-record table follow the reset rule", (
   for (const kind of ["session-end", "reset-cost"]) assert.ok(ledger.includes(`| \`${kind}\` |`), `no run-record row for ${kind}`);
   assert.ok(ledger.includes("`endRule`"), "the drive and agent-trace rows do not name endRule");
   assert.ok(ledger.includes("`costBeforeFirstEdit`"), "the agent-trace row does not name costBeforeFirstEdit");
+});
+
+test("ticket as the spec: one owner, cited from brainstorm, recorded as its own annotation", () => {
+  const ref = read("references/brainstorm-ticket.md");
+  for (const needle of ["ticket-readiness", "Spec source: ticket", "authored-claims-check.mjs", "spec-claims.mjs\" write",
+    "devcycle:spec-reviewer", "unresolved", "## Decisions at the gate", "(spec review: ticket)", "--specSource ticket"])
+    assert.ok(ref.includes(needle), `references/brainstorm-ticket.md lost: ${needle}`);
+  assert.match(ref, /No builder check/);
+  const cycle = read("commands/cycle.md");
+  const step = cycle.slice(cycle.indexOf("4. **brainstorm**"), cycle.indexOf("5. **planning**"));
+  assert.ok(step.includes("${CLAUDE_PLUGIN_ROOT}/references/brainstorm-ticket.md"), "step 4 must cite the ticket-as-spec owner");
+  assert.match(read("references/README.md"), /^\| `brainstorm-ticket\.md` \|/m);
+});
+
+test("single scales to the diff: the combined lens plan is documented where single is, and recorded", () => {
+  const code = read("playbooks/reviewing-code.md");
+  const s3 = code.slice(code.indexOf("## 3. Engine selection"), code.indexOf("## 4. "));
+  assert.match(s3, /Under `lensPlan: combined`/);
+  assert.match(s3, /refutation reader runs only when it returned findings/);
+  assert.ok(s3.includes("[--lensPlan full]"));
+  assert.ok(read("playbooks/reviewing-the-branch.md").includes("--consent <none|panel|single> --lensPlan <combined|full>"));
+  assert.match(read("references/ledger.md"), /`lensPlan: combined\|full`/);
+  assert.ok(read("playbooks/taking-the-fast-path.md").includes("--lensPlan full"));
+});
+
+test("a resume names its stage on the session row; planning asks for fewer, larger waves", () => {
+  const cont = read("commands/continue.md");
+  assert.ok(cont.includes('--kind session --sessionId "$CLAUDE_CODE_SESSION_ID" --stage <the state file\'s stage:>'));
+  assert.ok(cont.includes('--kind session --sessionId "$CLAUDE_CODE_SESSION_ID" --stage execution'));
+  assert.match(read("references/handoff.md"), /Bias control at branch review lives in `playbooks\/reviewing-code\.md` § 4/);
+  const waves = read("playbooks/planning-waves.md");
+  assert.match(waves, /\*\*Fewer, larger waves\.\*\*/);
+  assert.match(waves, /When a brief cannot be made self-contained, prefer the smaller context: a longer wave sequence beats a stuffed brief\./);
 });
