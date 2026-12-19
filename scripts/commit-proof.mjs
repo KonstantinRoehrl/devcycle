@@ -4,8 +4,8 @@
 // the gate, committing and the ledger are coordinator duties (references/delegation.md § Coordinator
 // duties), never a dispatch's. A worktree a crash leaves registered names a directory makeTempDir's
 // exit handler removes, and git's own gc prunes such registrations (gc.worktreePruneExpire).
-import { copyFileSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, readlinkSync, realpathSync, rmSync, rmdirSync, statSync, symlinkSync, unlinkSync } from "node:fs";
-import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
+import { constants, copyFileSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, readlinkSync, realpathSync, rmSync, rmdirSync, statSync, symlinkSync, unlinkSync } from "node:fs";
+import { basename, dirname, isAbsolute, join, posix, relative, resolve, sep } from "node:path";
 import { spawnSync } from "node:child_process";
 import platform from "../workflows/lib/platform.js";
 import { makeTempDir } from "./temp-dir.mjs";
@@ -108,27 +108,80 @@ function editableInstalls(realRoot, root, venvRel) {
   return limits;
 }
 
-// Ignored dependency directories at any depth, listed once by git: --directory collapses an ignored
-// directory to one entry, so nothing inside one is walked. Each is linked into the worktree at the
-// same path, unless that path exists there already or its parent does not. A link is a symlink, which
-// a `dir/` ignore pattern does not match, so the worktree's own `git status` lists it as untracked.
-export function linkDependencyDirs(root, worktree) {
+const insideOf = (base, path) => {
+  const rel = relative(base, path);
+  return rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel);
+};
+
+// Recreates the shared checkout's `rel` under the worktree without ever following a link (`cpSync` would
+// recreate links untyped, which win32 refuses). A link into the checkout is retargeted into the worktree
+// when its target was absolute and kept verbatim when relative, which then resolves inside the worktree;
+// a link out of the checkout keeps its target. Returns whether any link was of that last kind.
+function copyProofPath(root, realRoot, worktree, rel) {
+  let keepsOutside = false;
+  const visit = (src, dst) => {
+    const stat = lstatSync(src);
+    if (stat.isSymbolicLink()) {
+      const link = readlinkSync(src);
+      const target = resolve(dirname(src), link);
+      const base = [root, realRoot].find((b) => insideOf(b, target));
+      if (!base) keepsOutside = true;
+      linkPath(base && isAbsolute(link) ? join(worktree, relative(base, target)) : link, dst, { resolved: src });
+    } else if (stat.isDirectory()) {
+      mkdirSync(dst);
+      for (const name of readdirSync(src)) visit(join(src, name), join(dst, name));
+    } else if (stat.isFile()) copyFileSync(src, dst, constants.COPYFILE_FICLONE);
+  };
+  visit(join(root, rel), join(worktree, rel));
+  return keepsOutside;
+}
+
+// Ignored paths, listed once by git: --directory collapses an ignored directory to one entry, so nothing
+// inside one is walked. Each dependency directory at any depth is linked into the worktree at the same
+// path, unless that path exists there already or its parent does not. A link is a symlink, which a `dir/`
+// ignore pattern does not match, so the worktree's own `git status` lists it as untracked. A node_modules
+// linked whole or rebuilt per entry still resolves outside the worktree, which is a limit.
+// `proofPaths` are the plan's `**Proof paths:**` entries, each a glob over those ignored paths: `copy`
+// entries run first and materialise their matches inside the worktree (a dependency directory they
+// match is copied, not linked), a `link` entry links any match that is not a dependency directory. Each
+// entry's limits follow the default ones, in entry order; a glob matching nothing is a limit, never an error.
+export function linkDependencyDirs(root, worktree, { proofPaths = [] } = {}) {
   const realRoot = realpathSync(root);
-  const dirs = gitOut(root, ["ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--directory"])
-    .split("\0").filter((p) => p.endsWith("/")).map((p) => p.slice(0, -1))
-    .filter((p) => DEPENDENCY_DIRS.has(basename(p)));
+  const listed = gitOut(root, ["ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--directory"]).split("\0").filter(Boolean);
+  const directories = new Set(listed.filter((p) => p.endsWith("/")).map((p) => p.slice(0, -1)));
+  const paths = listed.map((p) => (p.endsWith("/") ? p.slice(0, -1) : p));
+  const matches = proofPaths.map(({ glob }) => paths.filter((p) => posix.matchesGlob(p, glob)));
+  const copied = new Set(proofPaths.flatMap(({ mode }, i) => (mode === "copy" ? matches[i] : [])));
+  const free = (rel) => !existsSync(join(worktree, rel)) && existsSync(dirname(join(worktree, rel)));
+  const entryLimits = proofPaths.map(({ glob }, i) => (matches[i].length ? [] : [`${glob} matched no ignored path`]));
+  proofPaths.forEach(({ mode }, i) => {
+    if (mode !== "copy") return;
+    for (const rel of matches[i].filter(free)) {
+      entryLimits[i].push(`${rel} is copied from the shared checkout`);
+      if (copyProofPath(root, realRoot, worktree, rel)) entryLimits[i].push(`${rel} keeps links that resolve outside the shared checkout`);
+    }
+  });
   const limits = [];
-  for (const rel of dirs) {
+  for (const rel of [...directories].filter((p) => DEPENDENCY_DIRS.has(basename(p)) && !copied.has(p) && free(p))) {
     const target = join(worktree, rel);
-    if (existsSync(target) || !existsSync(dirname(target))) continue;
-    if (basename(rel) === "node_modules") linkNodeModules(realRoot, worktree, join(root, rel), target);
-    else {
+    if (basename(rel) === "node_modules") {
+      linkNodeModules(realRoot, worktree, join(root, rel), target);
+      limits.push(`${rel} dependency links resolve outside the worktree`);
+    } else {
       linkPath(join(root, rel), target);
       if (basename(rel) === "vendor") limits.push(`${rel} is linked whole: a Composer path repository in it can read the shared checkout`);
       else limits.push(...editableInstalls(realRoot, root, rel));
     }
   }
-  return limits;
+  proofPaths.forEach(({ mode }, i) => {
+    if (mode !== "link") return;
+    const dependencyDir = (rel) => directories.has(rel) && DEPENDENCY_DIRS.has(basename(rel));
+    for (const rel of matches[i].filter((p) => !dependencyDir(p) && free(p))) {
+      linkPath(join(root, rel), join(worktree, rel));
+      entryLimits[i].push(`${rel} is linked from the shared checkout: it can hold output built from uncommitted sources`);
+    }
+  });
+  return [...limits, ...entryLimits.flat()];
 }
 
 // One link of the proof worktree. Everywhere but win32 it is a plain symlink to `target`. A win32
@@ -169,13 +222,13 @@ export function removeProofLinks(worktree) {
 // are the known gaps of that worktree (submodules, linked dependency directories). A worktree that
 // cannot be added is `{ added: false, error }`; whatever the setup or `fn` throws propagates, the
 // worktree removed first.
-export function withDetachedWorktree(root, ref, fn, { prefix = "devcycle-proof-" } = {}) {
+export function withDetachedWorktree(root, ref, fn, { prefix = "devcycle-proof-", proofPaths = [] } = {}) {
   let dir = null;
   try {
     dir = makeTempDir(prefix);
     const add = git(root, ["worktree", "add", "--quiet", "--detach", dir, ref]);
     if (add.status !== 0) return { added: false, error: (add.stderr ?? "").trim() };
-    const limits = [...(existsSync(join(dir, ".gitmodules")) ? [SUBMODULE_LIMIT] : []), ...linkDependencyDirs(root, dir)];
+    const limits = [...(existsSync(join(dir, ".gitmodules")) ? [SUBMODULE_LIMIT] : []), ...linkDependencyDirs(root, dir, { proofPaths })];
     return { added: true, value: fn(dir, limits) };
   } finally {
     if (dir) {
@@ -191,11 +244,11 @@ export function withDetachedWorktree(root, ref, fn, { prefix = "devcycle-proof-"
 // Runs `testCmd` in a scratch worktree detached at `sha`. A proof that cannot run — no worktree, temp
 // dir, link or spawn — is a failed run carrying the reason and marked `unrunnable`, never a throw: the
 // caller undoes the commit either way, but a gate that never ran says nothing about the task.
-export function proveCommit(root, sha, testCmd) {
+export function proveCommit(root, sha, testCmd, { proofPaths = [] } = {}) {
   const [tree, parent = "none"] = gitOut(root, ["show", "-s", "--format=%T %P", sha]).trim().split(" ");
   const proof = { sha, tree, parent };
   try {
-    const proved = withDetachedWorktree(root, sha, (dir, limits) => ({ limits, unrunnable: false, run: runShell(dir, testCmd) }));
+    const proved = withDetachedWorktree(root, sha, (dir, limits) => ({ limits, unrunnable: false, run: runShell(dir, testCmd) }), { proofPaths });
     if (!proved.added)
       return { proof, limits: [], unrunnable: true, run: { cmd: testCmd, status: 1, output: `devcycle: the proof worktree could not be made: ${proved.error}\n` } };
     return { proof, ...proved.value };
