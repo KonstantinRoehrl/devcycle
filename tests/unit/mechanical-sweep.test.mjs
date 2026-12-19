@@ -252,10 +252,9 @@ test("an editor that reports no change skips the file with its reason and does n
 
 // The claude CLI's --tools is a VARIADIC option: in the two-element form it
 // greedily consumes following positionals, so the prompt gets swallowed into
-// the tools list. review-panel.js has documented and used the equals form since
-// it was written; the sweep's copied subprocess layer had silently reverted to
-// the two-element form, surviving only because --permission-mode happened to
-// follow it. This test makes the invariant hold for the sweep by assertion, not
+// the tools list. The equals form is the safe one; the sweep's copied subprocess
+// layer had silently reverted to the two-element form, surviving only because
+// --permission-mode happened to follow it. This test makes the invariant hold for the sweep by assertion, not
 // by argument order.
 test("the editor agent is invoked with the equals form of --tools", () => {
   const repo = repoWithJsFiles();

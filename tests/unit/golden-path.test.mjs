@@ -1171,8 +1171,7 @@ test("the panel workflow is gone, and no live file names it or its model variabl
   const out = spawnSync("git", ["grep", "-l", "-E", "review-panel|DEVCYCLE_PANEL_MODEL", "--", ".",
     ":!CHANGELOG.md", ":!docs/devcycle", ":!docs/audits", ":!docs/decisions", ":!docs/design/historical-*",
     ":!docs/platform-notes.md", ":!docs/configuration/config-changelog.md", ":!tests/unit/golden-path.test.mjs",
-    ":!tests/unit/result-store.test.mjs", ":!tests/unit/lens-results.test.mjs", ":!tests/unit/pr-diff-anchor.test.mjs",
-    ":!tests/unit/mechanical-sweep.test.mjs", ":!workflows/lib/result-store.js", ":!workflows/lib/agent-cli.js"],
+    ":!tests/unit/lens-results.test.mjs"],
   { cwd: root, encoding: "utf8" });
   assert.deepEqual(out.stdout.split("\n").filter(Boolean), [], "live files still name the panel workflow");
 });
