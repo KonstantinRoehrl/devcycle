@@ -58,7 +58,7 @@ test('an aborted turn is recorded, with its reason and isAborted', async ($, on)
 
 test('a model with no knowable window records null window and band; an unpriced one records the assumed window', async ($, on) => {
   const seen = session(on);
-  engine(on, { usage: (_i, agentId) => usage(20_000, agentId === 'a1' ? 'claude-sonnet-4-5-20250929' : 'claude-mythos-9') });
+  engine(on, { usage: (_i, agentId) => usage(20_000, agentId === 'a1' ? 'claude-sonnet-4-5-20250929' : 'claude-zephyr-9') });
   await $.turn.start({ text: 'go', turnId: 'm1' });
   await spawn($);
   await step($, 'a1');

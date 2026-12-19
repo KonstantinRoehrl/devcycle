@@ -28,7 +28,7 @@ test("windowFor: a priced, a provisional, an assumed and an unknowable window", 
   assert.deepEqual(bands.windowFor("claude-haiku-4-5-20251001"), { window: 200_000 });
   assert.deepEqual(bands.windowFor("claude-haiku-5-5"), { window: 1_000_000 });
   assert.deepEqual(bands.windowFor("claude-haiku-4-5"), { window: 200_000, windowProvisionalAs: "claude-haiku-4-5-20251001" });
-  assert.deepEqual(bands.windowFor("claude-mythos-9"), { window: bands.ASSUMED_WINDOW, windowAssumed: true });
+  assert.deepEqual(bands.windowFor("claude-zephyr-9"), { window: bands.ASSUMED_WINDOW, windowAssumed: true });
   assert.equal(bands.windowFor("claude-sonnet-4-5-20250929"), null);
 });
 
@@ -63,7 +63,7 @@ test("resolveWindow: a platform window wins over the pricing table, whatever the
 test("resolveWindow: without a usable platform window it falls back to the pricing table", () => {
   assert.deepEqual(bands.resolveWindow({ platformWindow: null, model: "claude-haiku-4-5-20251001" }), { window: 200_000, windowSource: "pricing" });
   assert.deepEqual(bands.resolveWindow({ platformWindow: null, model: "claude-haiku-4-5" }), { window: 200_000, windowSource: "pricing" });
-  assert.deepEqual(bands.resolveWindow({ platformWindow: null, model: "claude-mythos-9" }), { window: bands.ASSUMED_WINDOW, windowSource: "assumed" });
+  assert.deepEqual(bands.resolveWindow({ platformWindow: null, model: "claude-zephyr-9" }), { window: bands.ASSUMED_WINDOW, windowSource: "assumed" });
   for (const bad of [0, -5, 1.5, "200000", undefined])
     assert.deepEqual(bands.resolveWindow({ platformWindow: bad, model: "claude-haiku-4-5-20251001" }), { window: 200_000, windowSource: "pricing" }, String(bad));
 });
@@ -76,7 +76,7 @@ test("resolveWindow: an unknown window is null, never the assumed 1M", () => {
 
 test("WINDOW_SOURCES is the set resolveWindow answers from and both run-record rows admit", () => {
   const schema = JSON.parse(readFileSync(new URL("../fixtures/run-record.schema.json", import.meta.url), "utf8"));
-  const answered = [{ platformWindow: 200_000 }, { model: "claude-haiku-4-5" }, { model: "claude-mythos-9" }]
+  const answered = [{ platformWindow: 200_000 }, { model: "claude-haiku-4-5" }, { model: "claude-zephyr-9" }]
     .map((input) => bands.resolveWindow(input).windowSource);
   assert.deepEqual([...bands.WINDOW_SOURCES], answered);
   for (const title of ["agent-depth", "agent-trace"]) {

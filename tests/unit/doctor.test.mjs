@@ -188,7 +188,7 @@ test("summarizeSession counts every turn per stage, main and subagent apart, pri
   const s = summarizeSession("sess-abcdef123456", [
     turn({ attributionSkill: "devcycle:continue" }),
     toolTurn("Read", { file_path: "/x/.claude/plugins/cache/devcycle/devcycle/0.27.0/playbooks/executing-waves.md" }),
-    turn({ message: { model: "claude-mythos-9", usage: usage(10, 100, 1000, 20) } }),
+    turn({ message: { model: "claude-zephyr-9", usage: usage(10, 100, 1000, 20) } }),
     turn({ isSidechain: true, agentId: "agent-1", attributionSkill: "devcycle:continue" }),
     turn({ isSidechain: true, agentId: "agent-1" }),
   ]);
@@ -196,7 +196,7 @@ test("summarizeSession counts every turn per stage, main and subagent apart, pri
     "resumed (stage unknown)": { main: 1, subagent: 2 },
     execution: { main: 2, subagent: 0 },
   });
-  assert.deepEqual(s.unpriced, { "claude-mythos-9": 1 }, "the unpriced turn is counted, though it carries no cost");
+  assert.deepEqual(s.unpriced, { "claude-zephyr-9": 1 }, "the unpriced turn is counted, though it carries no cost");
 });
 
 test("turnsByStage counts a model request once, though Claude Code writes one record per content block", () => {
@@ -748,13 +748,13 @@ test("summarizeSession: cacheBand covers only the priced turns, and an unpriced 
   };
   const recs = [
     turn({ message: { model: "claude-opus-5", usage: splitUsage } }),
-    turn({ message: { model: "claude-mythos-9", usage: splitUsage } }), // not in PRICING
+    turn({ message: { model: "claude-zephyr-9", usage: splitUsage } }), // not in PRICING
   ];
   const s = summarizeSession("sess-abcdef123456", recs);
   // costBand computed directly over the one priced turn is the only value the wiring may produce;
   // a summary that fed both turns in, or none, would diverge from this exactly.
   assert.deepStrictEqual(s.cacheBand, costBand([recs[0]]));
-  assert.equal(s.unpriced["claude-mythos-9"], 1);
+  assert.equal(s.unpriced["claude-zephyr-9"], 1);
 });
 
 test("a forward-filled session is labelled inferred in text AND in --json", () => {
@@ -846,13 +846,13 @@ test("cli: an unpriced model gets its own line and is excluded from the dollar t
       "\n" +
       JSON.stringify({
         type: "assistant",
-        message: { model: "claude-mythos-9", usage: usage(1_000_000, 0, 0, 0), content: [] },
+        message: { model: "claude-zephyr-9", usage: usage(1_000_000, 0, 0, 0), content: [] },
       }) +
       "\n",
   );
   const out = run(["--dir", dir]);
   assert.equal(out.status, 0, out.stderr);
-  assert.match(out.stdout, /UNPRICED MODEL: claude-mythos-9 \(1 requests?\)/);
+  assert.match(out.stdout, /UNPRICED MODEL: claude-zephyr-9 \(1 requests?\)/);
 });
 
 test("formatReport: discloses the price vintage", () => {
@@ -872,7 +872,7 @@ test("cli: --json emits a candidates array carrying emitCandidates' signals", ()
       "\n" +
       JSON.stringify({
         type: "assistant",
-        message: { model: "claude-mythos-9", usage: usage(1_000_000, 0, 0, 0), content: [] },
+        message: { model: "claude-zephyr-9", usage: usage(1_000_000, 0, 0, 0), content: [] },
       }) +
       "\n",
   );
@@ -894,7 +894,7 @@ test("cli: the markdown report surfaces candidate signals, not just the raw aggr
       "\n" +
       JSON.stringify({
         type: "assistant",
-        message: { model: "claude-mythos-9", usage: usage(1_000_000, 0, 0, 0), content: [] },
+        message: { model: "claude-zephyr-9", usage: usage(1_000_000, 0, 0, 0), content: [] },
       }) +
       "\n",
   );
@@ -2897,7 +2897,7 @@ test("provisionalCostUSD: a newer unpriced model prices at its family's newest r
 test("provisionalCostUSD: exact ids, older models and families with no price return null", () => {
   assert.equal(provisionalCostUSD({ input_tokens: 1 }, "claude-opus-5-5"), null);
   assert.equal(provisionalCostUSD({ input_tokens: 1 }, "claude-sonnet-4-6"), null);
-  assert.equal(provisionalCostUSD({ input_tokens: 1 }, "claude-mythos-9"), null);
+  assert.equal(provisionalCostUSD({ input_tokens: 1 }, "claude-zephyr-9"), null);
 });
 
 test("summarizeSession: provisional dollars are tallied on their own and enter no measured figure", () => {
@@ -2905,7 +2905,7 @@ test("summarizeSession: provisional dollars are tallied on their own and enter n
   const recs = [
     turn({ message: { model: "claude-opus-5", usage: u } }),    // measured: $5
     turn({ message: { model: "claude-opus-5-6", usage: u } }),  // provisional: priced as Opus 5.5, $4
-    turn({ message: { model: "claude-mythos-9", usage: u } }),  // no family: excluded
+    turn({ message: { model: "claude-zephyr-9", usage: u } }),  // no family: excluded
   ];
   const s = summarizeSession("sess-abcdef123456", recs);
   near(s.costUSD, 5);
@@ -2914,7 +2914,7 @@ test("summarizeSession: provisional dollars are tallied on their own and enter n
   assert.equal(s.provisional["claude-opus-5-6"].requests, 1);
   assert.equal(s.provisional["claude-opus-5-6"].basedOn, "claude-opus-5-5");
   near(s.provisional["claude-opus-5-6"].dollars, 4);
-  assert.equal(s.unpriced["claude-mythos-9"], 1);
+  assert.equal(s.unpriced["claude-zephyr-9"], 1);
   assert.equal(s.unpriced["claude-opus-5-6"], undefined, "a provisionally priced model is not also unpriced");
   assert.deepStrictEqual(s.cacheBand, costBand([recs[0]]), "the TTL band covers measured turns only");
   assert.equal(excludedRequestsOf(s), 2);
@@ -2946,7 +2946,7 @@ test("resolveDepth: an exact model carries no provisional marker", () => {
 });
 
 test("resolveDepth: a model with no priced family is measured against an assumed window, labelled", () => {
-  const { root, cwd } = depthFixture("sess-5568", [turnWithUsage("claude-mythos-9", usage(1, 2, 3, 4))]);
+  const { root, cwd } = depthFixture("sess-5568", [turnWithUsage("claude-zephyr-9", usage(1, 2, 3, 4))]);
   const r = resolveDepth({ CLAUDE_CODE_SESSION_ID: "sess-5568", CLAUDE_DOCTOR_PROJECTS: root }, cwd);
   assert.equal(r.window, 1_000_000);
   assert.equal(r.windowAssumed, true);
@@ -2995,8 +2995,8 @@ test("excludedNote: a count becomes the reason, zero becomes null, one is singul
 
 test("versionCohorts: counts excluded requests per cohort", () => {
   const cohorts = versionCohorts([
-    withExcluded({ pluginVersion: "0.22.0" }, { "claude-mythos-9": 3 }),
-    withExcluded({ pluginVersion: "0.22.0" }, { "claude-mythos-9": 2 }),
+    withExcluded({ pluginVersion: "0.22.0" }, { "claude-zephyr-9": 3 }),
+    withExcluded({ pluginVersion: "0.22.0" }, { "claude-zephyr-9": 2 }),
     withExcluded({ pluginVersion: "0.21.0" }, {}),
   ]);
   assert.equal(cohorts.get("0.22.0").excluded, 5);
@@ -3005,9 +3005,9 @@ test("versionCohorts: counts excluded requests per cohort", () => {
 
 test("cohortTable: a cohort with excluded requests says so, and joins the no-version reason", () => {
   const rows = cohortTable([
-    withExcluded({ pluginVersion: "0.22.0" }, { "claude-mythos-9": 4 }),
+    withExcluded({ pluginVersion: "0.22.0" }, { "claude-zephyr-9": 4 }),
     withExcluded({ pluginVersion: "0.21.0" }, {}),
-    withExcluded({ pluginVersion: "unknown" }, { "claude-mythos-9": 1 }),
+    withExcluded({ pluginVersion: "unknown" }, { "claude-zephyr-9": 1 }),
   ]);
   const by = Object.fromEntries(rows.map((r) => [r.version, r.inferred]));
   assert.equal(by["0.22.0"], "4 requests on a model with no exact price excluded");
@@ -3016,7 +3016,7 @@ test("cohortTable: a cohort with excluded requests says so, and joins the no-ver
 });
 
 test("formatReport: the per-version line prints the cohort's inferred reason", () => {
-  const text = formatReport([withExcluded({ pluginVersion: "0.22.0", id: "a1" }, { "claude-mythos-9": 4 })]);
+  const text = formatReport([withExcluded({ pluginVersion: "0.22.0", id: "a1" }, { "claude-zephyr-9": 4 })]);
   assert.match(text, /0\.22\.0 .*\(inferred: 4 requests on a model with no exact price excluded\)/);
 });
 
@@ -3024,7 +3024,7 @@ test("emitCandidates: a version delta that spans a cohort with excluded requests
   const mk = (id, version, dollars, unpriced) => withExcluded(
     { id, pluginVersion: version, costByStage: { execution: dollars } }, unpriced);
   const marked = emitCandidates([
-    mk("a", "0.21.0", 10, {}), mk("b", "0.22.0", 1, { "claude-mythos-9": 5 }),
+    mk("a", "0.21.0", 10, {}), mk("b", "0.22.0", 1, { "claude-zephyr-9": 5 }),
   ]).find((c) => c.type === "version-improvement");
   assert.equal(marked.inferred, "5 requests on a model with no exact price excluded");
   assert.match(formatCandidate(marked), /\(inferred: 5 requests on a model with no exact price excluded\)/);
@@ -3057,7 +3057,7 @@ test("runAggregates: a run carries the excluded requests of its sessions", () =>
 
 test("versionProfileTable: a group with excluded requests is marked inferred", () => {
   const rows = versionProfileTable([
-    withExcluded({ id: "a1", pluginVersion: "0.22.0", costUSD: 1 }, { "claude-mythos-9": 2 }),
+    withExcluded({ id: "a1", pluginVersion: "0.22.0", costUSD: 1 }, { "claude-zephyr-9": 2 }),
     withExcluded({ id: "a2", pluginVersion: "0.21.0", costUSD: 1 }, {}),
   ]);
   const by = Object.fromEntries(rows.map((r) => [r.version, r.inferred]));
@@ -3068,7 +3068,7 @@ test("versionProfileTable: a group with excluded requests is marked inferred", (
 test("stageByVersionTable: names the versions whose medians leave out excluded requests", () => {
   const t = stageByVersionTable([
     withExcluded({ id: "a1", pluginVersion: "0.21.0" }, {}),
-    withExcluded({ id: "a2", pluginVersion: "0.22.0" }, { "claude-mythos-9": 3 }),
+    withExcluded({ id: "a2", pluginVersion: "0.22.0" }, { "claude-zephyr-9": 3 }),
   ]);
   assert.deepEqual(t.excludedVersions, ["0.22.0"]);
 });
@@ -3093,7 +3093,7 @@ function streamCorpusDir() {
     t("sess-aaaa", "2026-07-12T10:00:00.000Z", { attributionSkill: "devcycle:cycle" }),
     t("sess-aaaa", "2026-07-13T10:00:00.000Z"),
     t("sess-aaaa", "2026-07-13T11:00:00.000Z", {
-      message: { model: "claude-mythos-9", usage: usage(10, 100, 1000, 20) },
+      message: { model: "claude-zephyr-9", usage: usage(10, 100, 1000, 20) },
     }),
   ]);
   write(join("sess-aaaa", "subagents", "agent-1.jsonl"), [
@@ -3301,7 +3301,7 @@ function overviewCorpusDir({ unpricedInNewest = false } = {}) {
   ["a", "b", "c"].forEach((x, i) => session(`sess-new-${x}`, "0.2.0", `2026-07-1${i + 1}T10:00:00.000Z`));
   session("sess-nover", null, "2026-07-20T10:00:00.000Z");
   session("sess-live", "0.2.0", new Date(Date.now() - 60_000).toISOString().replace(/\.\d+Z$/, ".000Z"));
-  if (unpricedInNewest) session("sess-unpriced", "0.2.0", "2026-07-14T10:00:00.000Z", "claude-mythos-9");
+  if (unpricedInNewest) session("sess-unpriced", "0.2.0", "2026-07-14T10:00:00.000Z", "claude-zephyr-9");
   return dir;
 }
 
