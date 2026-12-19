@@ -2,10 +2,10 @@
 
 Set options with `/plugin configure devcycle@devcycle` (or
 `claude plugin install devcycle@devcycle --config KEY=VALUE`). In `/plugin configure`, `profile`,
-`gitPolicy`, `docTrackingPolicy`, `reviewDepth` and `onDeviceGate` are pick-lists with their
+`gitPolicy`, `docTrackingPolicy` and `onDeviceGate` are pick-lists with their
 default preselected. Everything has a working default; configure nothing and the pipeline still
 runs. The first time `/devcycle:cycle` runs with nothing configured, it asks one question — which
-`profile` to run — and never asks again; answer *customize* instead and it asks the four
+`profile` to run — and never asks again; answer *customize* instead and it asks the three
 behavioral options in one batch.
 
 The knob history — every `userConfig` addition, rename, and deprecation and the version each
@@ -23,8 +23,7 @@ lives in [`references/config.md`](../../references/config.md) § The profile, wh
 
 Resolution order, in one rule: **an option you configured explicitly wins verbatim, always;
 an option left at its default never pins anything the profile governs.** The profile sets the
-stage dimensions in the matrix `references/config.md` owns, and `reviewDepth`'s default, `auto`,
-decides the branch review by risk at every profile — and a value you pinned, such as `reviewDepth: single`, stands and the profile never
+stage dimensions in the matrix `references/config.md` owns, and a value you pinned stands: the profile never
 moves it. A `profile` that is unset or set to anything outside
 the three reads as `standard`.
 
@@ -33,33 +32,6 @@ coordinator's green gate re-run, the `gitPolicy` clamps, branch discipline, the
 one-reviewer floor on the short paths, and the rule that nothing is assumed instead of
 interviewed for. A `lean` run may skip a stage; it never fakes one, and never reports a
 gate as passed that did not run.
-
-### Upgrading from a version before `profile`
-
-If you configured devcycle before the profile existed, your options may quietly outrank it.
-The old first-run walkthrough wrote all four behavioral options explicitly — including when
-you answered "use defaults, don't ask again" — and an explicit option wins verbatim and
-forever. Set `profile: thorough` on top of that and the branch review stays `single`, with
-nothing to tell you why.
-
-Only `reviewDepth` can shadow a profile, because it is the one option with a row in the profile
-matrix `references/config.md` owns. (`gitPolicy` and `onDeviceGate` are
-outside the profile, so an explicit value there shadows nothing; an old explicit
-`onDeviceGate: human-required` still makes every item yours, and `auto` is what puts the agent
-first.) Hand `reviewDepth` back to the profile's row by setting it to `profile`:
-
-```
-claude plugin install devcycle@devcycle --config reviewDepth=profile
-```
-
-`profile` takes the profile's branch-review row as it is; `auto`, the default, decides by risk
-signals at every profile instead. Either is a value, not a deletion, so
-the option stays visible in `/plugin configure` and you can pin it again later.
-
-To spot a shadowing option, read the `explicit:` line the entry command prints next to
-`knobs:` — it names every option that won because you configured it. An option you never set
-arrives as its default and is not listed; one you set to its default is listed when your user
-settings file stores that value, unless that default is `auto`, which is never listed.
 
 ## How a knob reaches a stage
 
@@ -90,7 +62,6 @@ and silently runs every knob at its fallback. [`docs/platform-notes.md`](../plat
 | `profile` | Cost against rigor, across every stage at once | `lean` / `standard` / `thorough` | `standard` |
 | `gitPolicy` | What the finish stage may do with git | `local-commits-only` / `push-allowed` / `open-pr` | `local-commits-only` |
 | `docTrackingPolicy` | What devcycle attempts to commit (the repo's `.gitignore` still decides what lands) | `standard` / `all-local` / `all-tracked` | `standard` |
-| `reviewDepth` | How the branch review runs | `auto` / `profile` / `single` | `auto` (names any risk signal it finds; `profile` takes the profile's row, `single` at every profile) |
 | `onDeviceGate` | Who settles the on-device checklist | `auto` / `human-required` / `auto-ok` | `auto` (the agent checks first; you judge the rest) |
 | `implementerModel` | Model for implementer subagents | `auto` / model id / comma-separated pool | `auto` (derived per task; set a model id to pin) |
 | `taskReviewerModel` | Model for per-task reviewers | `auto` / model id / comma-separated pool | `auto` (derived per task; set a model id to pin) |
@@ -108,7 +79,7 @@ and silently runs every knob at its fallback. [`docs/platform-notes.md`](../plat
 
 ## Other options
 
-The remaining seventeen knobs above are secondary to `profile` — most runs never touch them.
+The remaining sixteen knobs above are secondary to `profile` — most runs never touch them.
 
 **`gitPolicy`** is the pipeline's blast radius: `local-commits-only` means it only ever
 commits on a local branch and hands it to you (never pushes); `push-allowed` lets it push
@@ -122,25 +93,9 @@ repo's default branch (direct pushes there are never allowed) — and falls back
 `local-commits-only` behavior for that run if either is true, stating why in the finish
 stage's output. `local-commits-only` is unaffected either way; it never pushes.
 
-**`reviewDepth`** decides where a matched risk signal is named in the branch review, which always runs `single`. `auto`, the default, scans the change for a risk signal in one of eight classes:
-authentication and security code; hooks and guards; CI, release and deploy definitions; schema
-and migration files; secrets and credential material; dependency changes; process execution, eval,
-destructive shell and raw HTML sinks; weakened tests. On a match the report's `Depth:` line
-names the signals; the review itself runs the same. A whole-repo review under `auto` is not
-scanned. `profile` takes the profile's branch-review row, which is `single` at every profile, and
-`auto` and `single` run the same review and differ only in where a matched signal is named.
-[`playbooks/reviewing-code.md`](../../playbooks/reviewing-code.md) § 3 owns the rule, and the
-review report's `Depth:` line says how the depth was picked and why.
-`single` gives each of the review's two to five criteria lenses its own fresh read-only
-reviewer, then one more reader re-verifies every finding against the code: one reviewer per lens
-plus one, and a complete review in its own right. For a small one-package diff with no risk signal, `single` runs one combined-lens reviewer instead, and the refutation reader only when it found something. No review is planned around
-Claude Code's built-in `code-review` skill (entry A-8 of the
-[assumption register](../platform-assumptions/README.md) says why); if you have run it on the branch yourself, its findings are folded in and the engine line says `single + user-run
-code-review`.
-
 ### The risk file: `.claude/devcycle-risk.json`
 
-Under `reviewDepth: auto`, a repo tunes the risk signals with an optional tracked file:
+A repo tunes the risk signals the branch review scans for with an optional tracked file:
 
 ```json
 {

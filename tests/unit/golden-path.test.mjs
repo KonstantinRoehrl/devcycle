@@ -1133,6 +1133,17 @@ test("branch review skips on-device only when no checklist exists and nothing re
   );
 });
 
+test("reviewDepth is retired: a changelog notice, a retired contract knob, and no setting surface names it", () => {
+  assert.match(read("docs/configuration/config-changelog.md"), /change: removed\n  key: reviewDepth\n  note: "[^"]+"/);
+  const contract = JSON.parse(read("tests/fixtures/cycle-format-contract.json"));
+  assert.ok(contract.retiredKnobs.includes("reviewDepth"), "reviewDepth is not a retired contract knob");
+  assert.ok(contract.knobs.includes("reviewDepth"), "the contract's knob list lost reviewDepth, which silences the format check");
+  for (const p of [".claude-plugin/plugin.json", "commands/cycle.md", "commands/continue.md", "commands/learn.md", "commands/maintain.md",
+    "commands/onboard.md", "commands/reconcile.md", "commands/review.md", "commands/verify.md", "references/config.md",
+    "references/first-run-config.md", "docs/configuration/README.md", "docs/design/README.md", "scripts/plan-bench.mjs", "scripts/resolve-knobs.mjs"])
+    assert.ok(!read(p).includes("reviewDepth"), `${p} still names reviewDepth`);
+});
+
 test("reviewing-code § 3 runs one engine through review-depth.mjs, and branch review records the knob and the lens plan", () => {
   const code = read("playbooks/reviewing-code.md");
   const engine = code.slice(code.indexOf("## 3. Engine selection"), code.indexOf("## 4. "));

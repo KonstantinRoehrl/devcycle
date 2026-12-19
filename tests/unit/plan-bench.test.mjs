@@ -80,7 +80,7 @@ test("goAheadToken is 12 hex characters and changes with any input", () => {
 
 test("benchKnobs pins every knob but the arm and the implementer model", () => {
   assert.deepEqual(benchKnobs("inline", { implementerModel: "claude-sonnet-5-5" }), {
-    profile: "standard", gitPolicy: "local-commits-only", docTrackingPolicy: "all-local", reviewDepth: "single",
+    profile: "standard", gitPolicy: "local-commits-only", docTrackingPolicy: "all-local",
     onDeviceGate: "auto-ok", implementerModel: "claude-sonnet-5-5", handoffNotification: "off",
     executionMode: "manual", planningStrategy: "inline",
   });

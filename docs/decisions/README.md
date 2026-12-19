@@ -5,6 +5,29 @@ reversal have somewhere to point. Newest first. Each entry: the decision, why, a
 supersedes. Historical documents (the dry-run report, platform notes, the founding spec)
 are evidence of their moment — they get a forward pointer here, never a rewrite.
 
+## 2026-12-19 — Retire reviewDepth (#626)
+
+**Decision:** the `reviewDepth` setting leaves `userConfig`, `ROSTER`, `references/config.md`'s roster and profile matrix, the option table, the design spec's § 7 and the first-run customize path, and no command passes it to the resolver or mints it into a run record. `scripts/resolve-knobs.mjs` loses the `profileRow` machinery only it used. The contract declares it under `retiredKnobs` and keeps it in `knobs`, `docs/configuration/config-changelog.md` carries its `change: removed` entry, and the resolver ignores it in an old `knobs:` line, whatever its value, `panel` included.
+
+**Why:** with the panel gone every value ran the same engine, so the setting configured nothing.
+
+**Supersedes:** the `reviewDepth` row of the knob roster and of the profile matrix in `references/config.md`.
+
+**Budgets:** every figure below is a ratchet or budget `node scripts/validate.mjs` reports after this change.
+
+```text
+budget: context-budget.json commands/learn.md 16845
+budget: context-budget.json commands/maintain.md 18082
+budget: context-budget.json commands/onboard.md 17133
+budget: context-budget.json commands/reconcile.md 24570
+budget: context-budget.json commands/review.md 37857
+budget: context-budget.json commands/verify.md 24298
+budget: context-budget.json playbooks/finishing-the-cycle.md 54584
+budget: context-budget.json playbooks/onboarding-a-repo.md 31339
+budget: context-budget.json playbooks/verifying-on-device.md 68403
+budget: context-budget.json references/config.md 14360
+```
+
 ## 2026-12-19 — The panel leaves the review prose (#626)
 
 **Decision:** `playbooks/reviewing-code.md` § 3 runs one review engine whatever `reviewDepth` says: the consent question, the `panel` engine block and the `panel→single` degradation are gone, and § 3 step 1 owns the per-finding JSON shape that `scripts/lens-results.mjs` validates. The depth line has five forms and the engine line two. The playbooks, references, agent and contributor guide that named the panel no longer do.
