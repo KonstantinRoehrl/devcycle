@@ -108,25 +108,46 @@ export function shellSegments(command) {
   return segments;
 }
 
-// The first `$(` or backtick outside single quotes (a double quote does not stop a substitution), or the
-// first `>` or `<` outside any quotes, else null. Single quotes, double quotes and backslash escapes are honoured.
-export function firstShellHazard(command) {
+// Every `$(` or backtick outside single quotes (a double quote does not stop a substitution) and every `>`
+// or `<` outside any quotes, in order, each as `{ kind, text }`: `kind` is `$(`, a backtick, `>` or `<`, and
+// `text` runs from it to the end of its word (a redirect's target included), so `2>&1` and `> /etc/x` differ.
+// Single quotes, double quotes and backslash escapes are honoured; an unterminated single quote ends the scan.
+export function shellHazards(command) {
+  const hazards = [];
+  // A backtick substitution runs to its closing backtick, which is no hazard of its own; returns where to resume.
+  const closing = (at) => {
+    const end = command.indexOf("`", at + 1);
+    return end < 0 ? at : end;
+  };
+  const note = (kind, at) => {
+    let end = at + kind.length;
+    if (kind === ">" || kind === "<") while (command[end] === " " || command[end] === "\t") end += 1;
+    while (end < command.length && !/\s/.test(command[end])) end += 1;
+    hazards.push({ kind, text: command.slice(at, end) });
+  };
   for (let i = 0; i < command.length; i += 1) {
     const ch = command[i];
     if (ch === "\\") i += 1;
     else if (ch === "'") {
       const end = command.indexOf("'", i + 1);
-      if (end < 0) return null;
+      if (end < 0) break;
       i = end;
     } else if (ch === '"') {
       for (i += 1; i < command.length && command[i] !== '"'; i += 1) {
         if (command[i] === "\\" && DOUBLE_QUOTE_ESCAPES.has(command[i + 1])) i += 1;
-        else if (command[i] === "`") return "`";
-        else if (command[i] === "$" && command[i + 1] === "(") return "$(";
+        else if (command[i] === "`") {
+          note("`", i);
+          i = closing(i);
+        } else if (command[i] === "$" && command[i + 1] === "(") note("$(", i);
       }
-    } else if (ch === "`") return "`";
-    else if (ch === "$" && command[i + 1] === "(") return "$(";
-    else if (ch === ">" || ch === "<") return ch;
+    } else if (ch === "`") {
+      note("`", i);
+      i = closing(i);
+    } else if (ch === "$" && command[i + 1] === "(") note("$(", i);
+    else if (ch === ">" || ch === "<") note(ch, i);
   }
-  return null;
+  return hazards;
 }
+
+// The first of `shellHazards`' kinds, else null.
+export const firstShellHazard = (command) => shellHazards(command)[0]?.kind ?? null;

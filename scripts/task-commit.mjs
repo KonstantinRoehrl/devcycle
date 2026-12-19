@@ -12,7 +12,7 @@ import { readFileSync } from "node:fs";
 import { dirname, join, posix, resolve } from "node:path";
 import { spawnSync } from "node:child_process";
 import { requireValue } from "./cli-flags.mjs";
-import { proofPaths, taskFileMap } from "./task-files.mjs";
+import { gateCommand, proofPaths, taskFileMap } from "./task-files.mjs";
 import { field } from "./md-field.mjs";
 import { writeCapture } from "./evidence-capture.mjs";
 import { LIMIT_PREFIX, proofLine, proveCommit, provesGreen } from "./commit-proof.mjs";
@@ -427,6 +427,9 @@ export function taskCommit(argv, cwd = process.cwd()) {
   const planText = readText(resolve(cwd, args.plan), "plan");
   const files = taskFileMap(planText).get(Number(args.task));
   if (!files?.size) throw new UsageError(`task ${args.task} has no **Files:** block in ${args.plan}`);
+  const gate = gateCommand(planText, Number(args.task));
+  if (gate && gate.cmd !== args.testCmd)
+    throw new UsageError(`--test-cmd "${args.testCmd}" is not task ${args.task}'s gate "${gate.cmd}" (${gate.source}); a narrower gate goes in --narrow-test-cmd, which needs the user's recorded answer`);
   let entries;
   try {
     entries = proofPaths(planText);

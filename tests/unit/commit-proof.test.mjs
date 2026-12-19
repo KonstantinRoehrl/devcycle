@@ -3,7 +3,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, lstatSync, mkdirSync, readFileSync, readlinkSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, relative } from "node:path";
 import platform from "../../workflows/lib/platform.js";
 import { LIMIT_PREFIX, linkPath, proofLine, proveCommit, provesGreen, removeProofLinks } from "../../scripts/commit-proof.mjs";
 import { writeCapture } from "../../scripts/evidence-capture.mjs";
@@ -327,6 +327,23 @@ test("a copied path holding a link out of the checkout keeps it and says so", ()
     const { run, limits } = proveCommit(dir, rev(dir, "HEAD"), "cat tools/pkg/x.txt", { proofPaths: [{ mode: "copy", glob: "tools" }] });
     assert.deepEqual([run.status, run.output], [0, "store\n"]);
     assert.deepEqual(limits, ["tools is copied from the shared checkout", "tools keeps links that resolve outside the shared checkout"]);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+    rmSync(store, { recursive: true, force: true });
+  }
+});
+
+test("a copied relative link out of the checkout still resolves from the worktree, which sits at another depth", () => {
+  const dir = repo();
+  const store = makeTempDir("commit-proof-store-");
+  try {
+    writeInto(dir, ".gitignore", "tools/\n");
+    commitAll(dir, "chore: ignore tools");
+    writeInto(store, "pkg/x.txt", "store\n");
+    mkdirSync(join(dir, "tools"));
+    symlinkSync(relative(join(dir, "tools"), join(store, "pkg")), join(dir, "tools/pkg"));
+    const { run } = proveCommit(dir, rev(dir, "HEAD"), "cat tools/pkg/x.txt", { proofPaths: [{ mode: "copy", glob: "tools" }] });
+    assert.deepEqual([run.status, run.output], [0, "store\n"]);
   } finally {
     rmSync(dir, { recursive: true, force: true });
     rmSync(store, { recursive: true, force: true });

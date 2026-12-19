@@ -1,7 +1,7 @@
 // scripts/shell-words.mjs — shell segments and the substitution and redirect scan.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { firstShellHazard, shellSegments } from "../../scripts/shell-words.mjs";
+import { firstShellHazard, shellHazards, shellSegments } from "../../scripts/shell-words.mjs";
 
 test("shellSegments splits at ; | || && & and newlines outside quotes, drops redirections, and gives nothing for an open quote", () => {
   assert.deepEqual(shellSegments("npm test -- a.test.ts && node b.mjs | tee x; echo 'a && b'"),
@@ -20,4 +20,11 @@ test("firstShellHazard finds a substitution outside single quotes and a redirect
   assert.equal(firstShellHazard("npm test '$(x) > y'"), null);
   assert.equal(firstShellHazard('grep "a>b" f'), null);
   assert.equal(firstShellHazard("npm test -- a.test.ts"), null);
+});
+
+test("shellHazards lists every substitution and redirect with the word it runs to", () => {
+  assert.deepEqual(shellHazards("npm test 2>&1 | tail > /etc/x"), [{ kind: ">", text: ">&1" }, { kind: ">", text: "> /etc/x" }]);
+  assert.deepEqual(shellHazards("a `b` \"$(c d)\" '$(e)'"), [{ kind: "`", text: "`b`" }, { kind: "$(", text: "$(c" }]);
+  assert.deepEqual(shellHazards("npm test 'a"), [], "an unterminated single quote ends the scan");
+  assert.deepEqual(shellHazards("npm test"), []);
 });

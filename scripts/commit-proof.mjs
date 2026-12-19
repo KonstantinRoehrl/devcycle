@@ -116,7 +116,7 @@ const insideOf = (base, path) => {
 // Recreates the shared checkout's `rel` under the worktree without ever following a link (`cpSync` would
 // recreate links untyped, which win32 refuses). A link into the checkout is retargeted into the worktree
 // when its target was absolute and kept verbatim when relative, which then resolves inside the worktree;
-// a link out of the checkout keeps its target. Returns whether any link was of that last kind.
+// a link out of the checkout keeps its target, made absolute so it still resolves from the worktree's own depth. Returns whether any link was of that last kind.
 function copyProofPath(root, realRoot, worktree, rel) {
   let keepsOutside = false;
   const visit = (src, dst) => {
@@ -126,7 +126,7 @@ function copyProofPath(root, realRoot, worktree, rel) {
       const target = resolve(dirname(src), link);
       const base = [root, realRoot].find((b) => insideOf(b, target));
       if (!base) keepsOutside = true;
-      linkPath(base && isAbsolute(link) ? join(worktree, relative(base, target)) : link, dst, { resolved: src });
+      linkPath(base ? (isAbsolute(link) ? join(worktree, relative(base, target)) : link) : target, dst, { resolved: src });
     } else if (stat.isDirectory()) {
       mkdirSync(dst);
       for (const name of readdirSync(src)) visit(join(src, name), join(dst, name));

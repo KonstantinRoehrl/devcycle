@@ -1251,6 +1251,24 @@ test("the parent run of a red gate gets the plan's proof paths too, so a red the
   }
 });
 
+test("--test-cmd must be the plan's gate for the task, so a gate cannot be swapped for a trivial one without --narrow-test-cmd", () => {
+  const fx = fixture();
+  try {
+    writeInto(fx.dir, "docs/plan.md", PLAN.replace("# Plan\n", "# Plan\n\n**Verification gate:** `grep -q a1 src/a.txt`\n"));
+    commitAll(fx.dir, "chore: a plan with a verification gate");
+    writeInto(fx.dir, "src/a.txt", "a1\n");
+    const before = head(fx);
+    const { status, out } = commitTask(fx, { testCmd: "true" });
+    assert.equal(status, 2, JSON.stringify(out));
+    assert.match(out.error, /--test-cmd "true" is not task 1's gate "grep -q a1 src\/a\.txt" \(plan-gate\)/);
+    assert.equal(head(fx), before, "nothing is committed");
+    const same = commitTask(fx, { testCmd: "grep -q a1 src/a.txt" });
+    assert.equal(same.out.action, "committed", JSON.stringify(same.out));
+  } finally {
+    cleanup(fx);
+  }
+});
+
 test("a malformed proof-paths line is a usage error before anything is committed", () => {
   const fx = fixture();
   try {

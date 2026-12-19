@@ -84,8 +84,14 @@ test("with the plan gate given, a narrowed command must keep or extend its segme
   assert.match(narrowCommandProblem("true", "npm test"), /^the narrowed segment "true" neither keeps nor extends a segment of the plan gate$/);
   assert.match(narrowCommandProblem("npm test | true", "npm test"), /"true"/);
   assert.match(narrowCommandProblem("npm tes", "npm test"), /"npm tes"/, "a shortened word is no narrowing");
-  assert.equal(narrowCommandProblem("npm test $(x)", "npm test"), "the narrowed command adds a $( the plan gate does not have");
-  assert.equal(narrowCommandProblem("npm test > /dev/null", "npm test"), "the narrowed command adds a > the plan gate does not have");
+  assert.equal(narrowCommandProblem("npm test $(x)", "npm test"), "the narrowed command adds a $( ($(x)) the plan gate does not have");
+  assert.equal(narrowCommandProblem("npm test > /dev/null", "npm test"), "the narrowed command adds a > (> /dev/null) the plan gate does not have");
+  // A plan gate with its own redirect or substitution allows only those, word for word, not any others.
+  assert.equal(narrowCommandProblem("npm test -- a.test.ts 2>&1", "npm test 2>&1"), null, "the plan's own redirect may stay");
+  assert.equal(narrowCommandProblem("npm test 2>&1 | tail", "npm test 2>&1 | tail"), null);
+  assert.match(narrowCommandProblem("npm test `id`", "npm test > out.txt"), /^the narrowed command adds a ` /);
+  assert.match(narrowCommandProblem("npm test -- a > /etc/x", "npm test 2>&1 | tail"), /adds a > \(> \/etc\/x\)/);
+  assert.match(narrowCommandProblem("npm test 2>&1 2>&1", "npm test 2>&1"), /adds a >/, "a hazard is kept once per plan occurrence");
   assert.equal(narrowCommandProblem("npm test 'a", "npm test"), "the narrowed command cannot be split into shell segments");
   assert.equal(typeof narrowCommandProblem("true ref=x", "true"), "string", "the ledger-line checks still run first");
   assert.equal(narrowCommandProblem("true"), null, "without the plan gate, only the ledger-line checks");
