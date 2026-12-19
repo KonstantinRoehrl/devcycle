@@ -139,8 +139,6 @@ model, effort and context use; to know the driver session, each `--wait` writes 
 pid and process start time to `.devcycle/drive-watcher.json` beside the state file and removes
 them when it exits.
 
-At every session start a settings hook (`hooks/rewrite-hook-notice.mjs`) reads your Claude Code settings files, user and project, locally to detect a Bash-rewriting hook such as RTK's; it sends nothing anywhere and adds a short rule to the session only when it finds one.
-
 In a session whose repo has an active devcycle cycle, a hook (`hooks/answer-recorder.mjs`) records your answers to the questions the agent asks you. After each `AskUserQuestion` call it appends the question text and your answer, typed text included, to `.devcycle/answers.jsonl` beside the state file, and, in the cycle's ledger, writes the decision line when a question about a held task gate names that task and your answer is one of its three options (a narrowing also needs its command). It sends nothing anywhere, and the file stays in the gitignored `.devcycle/`. It also refuses an agent's `Write` or `Edit` to that file.
 
 For the on-device verification stage's agent pass, also install the claude-in-chrome

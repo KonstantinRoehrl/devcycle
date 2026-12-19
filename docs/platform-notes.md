@@ -749,7 +749,7 @@ turn anyway, and a hold that releases on a dead or quiet dispatch.
 
 ## (q) A hook-rewritten Bash call gets no auto-mode verdict
 
-Stamp: verified against Claude Code 2.1.322 on 2026-11-12.
+Stamp: verified against Claude Code 2.1.353 on 2026-12-19.
 
 **What was tried.** About 60 transcripts from 2026-11-05 to 2026-11-12 under `--permission-mode auto`,
 read for #432, with the user's RTK `PreToolUse` hook (`rtk hook claude`) rewriting Bash commands, for
@@ -769,10 +769,9 @@ evidence stays outside version control, in `.devcycle/diagnosis.md` § 2.
 - An allow rule cannot help, because it matches the input before the rewrite (§ (k), v5a).
   One rewrite also broke its command: `rtk grep` rejected the flag set it was given.
 
-**Consequence.** `references/delegation.md` § One Bash call per response owns the rule. A response
-that holds a `Bash` call holds no other tool call, and a call refused this way is
-reissued once, alone, as the refusal directs. `hooks/rewrite-hook-notice.mjs` delivers the
-rule to the main thread of every session whose settings register a known rewriter (#620).
+**Consequence.** `references/delegation.md` § One Bash call per response owns the rule. Before
+Claude Code 2.1.353 a response that holds a `Bash` call holds no other tool call, and on every
+version a call refused this way is reissued once, alone, as the refusal directs.
 `playbooks/executing-waves.md` and `agents/on-device-driver.md` point to it.
 
 **2026-12-18.** Two refusal kinds coexist in the same Claude Code versions (verified: a scan of the
@@ -785,6 +784,25 @@ instruction, and whether a verbatim reissue is rewritten again is unproven: 3 of
 refused again, and the cause was not separated (verified: `.devcycle/diagnosis.md` § 1). The main-thread
 scan of 2026-12-11 to 2026-12-18 found 106 refusals in 64 sessions, 55 of them collateral from parallel
 Bash calls (verified: transcript scan in `.devcycle/diagnosis.md`).
+
+**2026-12-19.** The platform fixed it. The Claude Code changelog lists 2.1.340 (2026-12-08), "Fixed
+auto mode refusing many actions that one of your hooks had changed", and 2.1.353 (2026-12-18),
+"Fixed auto mode refusing a tool call once, so that Claude had to send it again, after a hook
+changed that call or an earlier one in the same reply" (https://code.claude.com/docs/en/changelog).
+The hooks reference, § PreToolUse `updatedInput` in auto mode, says a `command` hook in settings or a
+plugin's hooks file can change Bash, PowerShell, Monitor, Edit, Write and NotebookEdit calls without
+this denial, though it "can still appear, such as when any hook changed an earlier call in the same
+Claude response or a Bash command asks to run outside the sandbox"
+(https://code.claude.com/docs/en/hooks). Probe: each `PreToolUse` hook in `hooks/hooks.json` whose
+matcher matches Bash (`block-destructive-git.mjs`, `stop-guard.mjs`) was fed 10 Bash commands as the
+main thread and as `devcycle:implementer`; none of the 40 answers carried `updatedInput` (the git
+guard denied only the stash command), while RTK 0.43.0's `rtk hook claude` rewrote 18 of 20, and the
+hooks module's one `tool.call` hook passes every call to `next` unchanged. Scan: error tool results
+carrying either refusal text in `~/.claude/projects` transcripts modified since 2026-12-05 show
+refusals on every Claude Code version from 2.1.336 to 2.1.352 (2.1.352: 56 of 214 transcripts) and
+none on 2.1.353 (0 of 91), RTK active throughout; that is one day of 2.1.353 data. So no devcycle
+hook rewrites Bash input, the session-start notice (`hooks/rewrite-hook-notice.mjs`, #630) was
+retired, and #620 closed; the rule stays for versions before 2.1.353.
 
 ## (r) Driving headless planning through its gates
 

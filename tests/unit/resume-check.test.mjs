@@ -1,4 +1,5 @@
 import test from "node:test";
+import { createHash } from "node:crypto";
 import assert from "node:assert/strict";
 import { appendFileSync, copyFileSync, writeFileSync, mkdirSync, rmSync, readFileSync, realpathSync, utimesSync } from "node:fs";
 import { delimiter, join } from "node:path";
@@ -1110,5 +1111,52 @@ test("the base comes from a ledger of this cycle, never from a previous cycle's"
   } finally {
     fresh.done();
     stale.done();
+  }
+});
+
+const approvalSha = (text) => createHash("sha256").update(text).digest("hex").slice(0, 8);
+
+function approvedState(dir, specText, annotation) {
+  mkdirSync(join(dir, "docs"), { recursive: true });
+  writeFileSync(join(dir, "docs", "spec.md"), specText);
+  return makeState(dir, ["- stage: brainstorm", `- root: ${dir}`, `- spec: docs/spec.md (spec review: clean)${annotation}`, "- plan: none", "- checklist: none"]);
+}
+
+test("an approved spec, unchanged since, prints spec: approved with its hash (#541)", () => {
+  const dir = makeTempDir("resume-check-");
+  try {
+    const sha = approvalSha("approved text\n");
+    const state = approvedState(dir, "approved text\n", ` (spec approved ${sha})`);
+    const r = run(state);
+    assert.equal(r.status, 0, r.stderr + r.stdout);
+    assert.ok(r.stdout.split("\n").includes(`spec: approved ${sha}`), r.stdout);
+    assert.deepEqual(checkState(state).specApproval, { sha8: sha, current: true });
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("a spec edited after approval prints the approval as stale (#541)", () => {
+  const dir = makeTempDir("resume-check-");
+  try {
+    const state = approvedState(dir, "edited after approval\n", ` (spec approved ${approvalSha("approved text\n")})`);
+    const r = run(state);
+    assert.equal(r.status, 0, r.stderr + r.stdout);
+    assert.ok(r.stdout.split("\n").includes("spec: approval stale — the spec changed since it was approved"), r.stdout);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("a spec: row without the approval annotation prints no spec: line, as before (#541)", () => {
+  const dir = makeTempDir("resume-check-");
+  try {
+    const state = approvedState(dir, "approved text\n", "");
+    const r = run(state);
+    assert.equal(r.status, 0, r.stderr + r.stdout);
+    assert.doesNotMatch(r.stdout, /^spec: /m);
+    assert.equal(checkState(state).specApproval, null);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
   }
 });
