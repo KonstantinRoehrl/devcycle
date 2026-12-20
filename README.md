@@ -298,7 +298,7 @@ plugin ships. Start there.
   plan's gate commands and by `scripts/evidence-completeness-check.mjs` against each capture's
   `cmd:`, and a no-op when absent, keeping the plugin
   repo-agnostic. Every capture is written by `scripts/capture-evidence.mjs`, which runs the task's
-  gate command, so a capture's header, the report's `cmd:` and the gate cannot drift apart. The
+  gate command, or the task's own test command, and streams its output into the capture as it runs, so a capture's header, the report's `cmd:` and the command run cannot drift apart and a crashed run keeps what it printed. The
   contract itself lives in
   [`references/evidence.md`](references/evidence.md).
 

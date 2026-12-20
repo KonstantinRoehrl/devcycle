@@ -63,7 +63,7 @@ the implementer's report and, at `lean` and `standard`, writes the reviewer's br
 runs the green gate and commits the task with a `Devcycle-Task:` trailer, finding an earlier commit
 of the same task instead of committing twice. Every ledger line they append carries an idempotency
 key, so a session that crashed mid-step re-runs it without duplicating a line. Implementers write
-their evidence through `capture-evidence.mjs` rather than by hand, and the green gate runs the
+their evidence through `capture-evidence.mjs` rather than by hand, with the task's own test command when the plan pins one or its steps name one, and the green gate runs the
 task's gate command in a scratch worktree checked out at the task's commit, where no sibling's
 uncommitted edit reaches it. A red gate is run once more, and a red the parent commit shares is held for the
 user with the accept kept, rather than rejecting the round. The user answers a hold in one question, a
