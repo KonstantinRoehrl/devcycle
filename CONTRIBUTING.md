@@ -118,6 +118,7 @@ node scripts/redaction-check.mjs      # no machine paths, session ids, or deny-l
 node scripts/duplication-check.mjs    # duplicated prose across commands/skills/playbooks/agents/references, and within a file — CI
 node scripts/temp-dir-check.mjs       # temp dirs created outside makeTempDir, which owns removing them — CI
 node scripts/xref-check.mjs --strict  # broken cross-references between docs and code; without --strict it only reports — CI
+node scripts/budget-decisions.mjs --lower   # lowers every measured size ceiling above its figure, no decision entry needed; `--check-raises --base <ref>` fails a raise with no `budget:` line (CI runs it on PRs) — local
 node scripts/stop-cycle.mjs list      # the cycles /devcycle:stop can stop, each with its stage and branch — local
 node scripts/stage-log.mjs read --state .devcycle/state.md --stage <stage>   # what a stage logged as finished, which is what a resume skips — local
 node scripts/citation-grammar.mjs     # the citation grammar's worklist (back-edge, owner-sentence, bare-read, bare-exists; --references: references nothing reads); exits 1 while any remain — local
@@ -165,14 +166,15 @@ Windows and PR-only jobs skip.
 
 When a playbook, command, agent or reference edit trips a size budget (lines for the surface; bytes
 for each entry point's context closure and for each reference read by at least eight files — agents
-count among a reference's readers), `validate.mjs` reports the measured value: set
-`tests/fixtures/surface-budget.json` or `tests/fixtures/context-budget.json` to exactly that number
-and record the change in `docs/decisions/README.md`. The decision entry carries one machine line per key it sets,
+count among a reference's readers), `validate.mjs` reports the measured value. The ceilings are
+one-way: growth past a ceiling fails and a trim passes. `node scripts/budget-decisions.mjs --lower`
+lowers every measured ceiling that sits above its figure, with no decision entry. A raise needs
+a decision in `docs/decisions/README.md` carrying one machine line per key it raises,
 `budget: <fixture-basename> <key> <value>` (for example
-`budget: surface-budget.json surfaceTotal 5693`), in a fenced `text` block; `validate.mjs` check 28
-fails a fixture value that differs from the newest such line for its key. Check 15 also fails an
-entry that sits more than max(1%, 256 B) above its measured figure, and prints the values to
-paste, so a cut lowers its ceiling in the same change. A key removed from a fixture is closed with
+`budget: surface-budget.json surfaceTotal 5693`), in a fenced `text` block naming the new figure;
+CI's `Ceiling raises carry a decision entry` step runs
+`node scripts/budget-decisions.mjs --check-raises --base <ref>` against the PR base and fails a raise
+with no such line. A key removed from a fixture is closed with
 a newer `budget: <fixture-basename> <key> retired` line, since older entries are never rewritten;
 a reference's entry is removed only with its file, so check 15 fails one retired while the file
 still exists.

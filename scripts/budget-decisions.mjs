@@ -1,18 +1,25 @@
-// What the budget fixtures measure, and the decisions log's `budget:` lines. `measureBudgets` owns the
-// figures validate.mjs checks 9 and 15 compare against tests/fixtures/surface-budget.json and
-// context-budget.json, so the gate and anything that rewrites a ceiling read one measurement.
+#!/usr/bin/env node
+// What the budget fixtures measure, the decisions log's `budget:` lines, and the two tools that keep a
+// ceiling one-way. `measureBudgets` owns the figures validate.mjs checks 9 and 15 compare against
+// tests/fixtures/surface-budget.json and context-budget.json, so the gate and anything that rewrites a
+// ceiling read one measurement. A figure above its ceiling fails the gate; a trim passes.
+//   --lower                      lowers every measured ceiling that sits above its figure, with no
+//                                decision entry; never raises a key, leaves the hand-set line caps
+//   --check-raises --base <ref>  fails each ceiling above its value at the merge base with <ref>
+//                                unless the decisions log's newest `budget:` line for the key names it
 //
-// M10: a budget fixture equals what the decisions log records. Each decision that sets a
-// budget carries one machine line per key, `budget: <fixture-basename> <key> <value>`; the log is
-// newest first, so the first line for a key is its recorded value. A key with no line counts as 0,
-// so neither a raise nor a cut can land without a decision naming its exact figure — and no git
-// history is needed, so a shallow clone or a tarball checks the same way. `retired` closes a key
-// whose fixture entry was removed, because older entries are history and are never rewritten.
-import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+// A decision that raises a ceiling carries one machine line per key, `budget: <fixture-basename> <key>
+// <value>`, at the start of a line. The log is newest first, so the first line for a key is its
+// recorded value. `retired` closes a key whose fixture entry was removed, because older entries are
+// history and are never rewritten.
+import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join, relative, sep } from "node:path";
+import { spawnSync } from "node:child_process";
+import { pathToFileURL } from "node:url";
 import { DECISIONS_DOC } from "./doc-paths.mjs";
 import { closure } from "./context-closure.mjs";
 import { referenceReaders } from "./citation-grammar.mjs";
+import { parseFlags, requireValue } from "./cli-flags.mjs";
 
 export const BUDGET_LINE = /^budget:\s+(\S+)\s+(\S+)\s+(\d+|retired)\s*$/;
 // An indented, list-item or capitalised near-miss is judged, not skipped: an ignored newer line
@@ -39,45 +46,6 @@ export function recordedBudgets(logText) {
 // One key's newest recorded line from recordedBudgets' map — `retired` included — or undefined when
 // the log never names the key.
 export const newestRecorded = (recorded, fixture, name) => recorded.get(`${fixture} ${name}`);
-
-export function budgetDecisionErrors({ fixtures, logText, logPath = DECISIONS_DOC }) {
-  const { recorded, errors } = recordedBudgets(logText);
-  const out = errors.map((e) => `${logPath}:${e.line}: ${e.message}`);
-  for (const { value, line, fixture, name } of recorded.values()) {
-    if (value === "retired") continue;
-    if (!Object.hasOwn(fixtures, fixture))
-      out.push(`${logPath}:${line}: budget line names fixture "${fixture}", which is not one of ${Object.keys(fixtures).join(", ")}`);
-    else if (!Object.hasOwn(fixtures[fixture], name))
-      out.push(
-        `${logPath}:${line}: budget line names key "${name}", which ${fixture} does not have — ` +
-          `a stale line cannot shadow a real key; restore "${name}" in ${fixture}, or retire it with a newer "budget: ${fixture} ${name} retired" line`
-      );
-  }
-  for (const [fixture, values] of Object.entries(fixtures))
-    for (const [name, value] of Object.entries(values)) {
-      if (!Number.isInteger(value)) continue;
-      // No budget line can record a negative figure, so the only fix is the measured value.
-      if (value < 0) {
-        out.push(`tests/fixtures/${fixture}: ${name} is ${value}, not a byte or line count — set it to the measured value`);
-        continue;
-      }
-      const r = newestRecorded(recorded, fixture, name);
-      const live = r && r.value !== "retired";
-      const allowed = live ? r.value : 0;
-      const figure = live ? `newest recorded figure ${allowed} (${logPath}:${r.line})` : "unrecorded 0";
-      if (value > allowed)
-        out.push(
-          `tests/fixtures/${fixture}: ${name} is ${value}, above the ${figure} — ` +
-            `a raise needs a decision line "budget: ${fixture} ${name} ${value}" in ${logPath}`
-        );
-      else if (value < allowed)
-        out.push(
-          `tests/fixtures/${fixture}: ${name} is ${value}, below the ${figure} — ` +
-            `a cut records its figure: add "budget: ${fixture} ${name} ${value}" in ${logPath}`
-        );
-    }
-  return out;
-}
 
 // The markdown validate.mjs check 9 counts and check 15 reads as a reference's readers.
 export const SURFACE_DIRS = ["playbooks", "commands", "agents", "references", "skills"];
@@ -140,3 +108,97 @@ export function measureBudgets(root) {
   for (const ref of highFanInReferences(root).keys()) context[ref] = Buffer.byteLength(readFileSync(join(root, ref), "utf8"));
   return { surface, context };
 }
+
+// One message per ceiling that is above its value at the base, or new since it, whose newest recorded
+// `budget:` line does not name its current value. A cut or an unchanged key is never reported.
+export function raisedBudgetErrors({ fixtures, baseFixtures, logText, logPath = DECISIONS_DOC }) {
+  const { recorded, errors } = recordedBudgets(logText);
+  const out = errors.map((e) => `${logPath}:${e.line}: ${e.message}`);
+  for (const [fixture, values] of Object.entries(fixtures))
+    for (const [name, value] of Object.entries(values)) {
+      if (!Number.isInteger(value)) continue;
+      const base = baseFixtures[fixture]?.[name];
+      if (Number.isInteger(base) && value <= base) continue;
+      if (newestRecorded(recorded, fixture, name)?.value === value) continue;
+      const since = Number.isInteger(base) ? `above the base's ${base}` : "new since the base";
+      out.push(
+        `tests/fixtures/${fixture}: ${name} is ${value}, ${since} — ` +
+          `a raise needs a decision line "budget: ${fixture} ${name} ${value}" in ${logPath}`
+      );
+    }
+  return out;
+}
+
+const FIXTURE_NAMES = ["surface-budget.json", "context-budget.json"];
+const fixtureFile = (root, name) => join(root, "tests/fixtures", name);
+const gitIn = (root, args) => spawnSync("git", ["-C", root, ...args], { encoding: "utf8" });
+
+// Rewrites each fixture so every key measureBudgets returns that the fixture holds above its figure
+// equals the figure, and returns how many ceilings that lowered.
+function lower(root) {
+  const measured = measureBudgets(root);
+  const figures = { "surface-budget.json": measured.surface, "context-budget.json": measured.context };
+  let lowered = 0;
+  for (const name of FIXTURE_NAMES) {
+    const file = fixtureFile(root, name);
+    const fixture = JSON.parse(readFileSync(file, "utf8"));
+    let changed = false;
+    for (const [key, figure] of Object.entries(figures[name]))
+      if (Number.isInteger(fixture[key]) && fixture[key] > figure) {
+        fixture[key] = figure;
+        lowered++;
+        changed = true;
+      }
+    if (changed) writeFileSync(file, JSON.stringify(fixture, null, 2) + "\n");
+  }
+  return lowered;
+}
+
+function fixturesAt(root, sha) {
+  const out = {};
+  for (const name of FIXTURE_NAMES) {
+    const r = gitIn(root, ["show", `${sha}:tests/fixtures/${name}`]);
+    out[name] = r.status === 0 ? JSON.parse(r.stdout) : {};
+  }
+  return out;
+}
+
+function checkRaises(root, base) {
+  const mergeBase = gitIn(root, ["merge-base", base, "HEAD"]);
+  if (mergeBase.status !== 0) {
+    console.error(`budget-decisions: cannot find a merge base of "${base}" and HEAD`);
+    return 1;
+  }
+  const logFile = join(root, DECISIONS_DOC);
+  const errors = raisedBudgetErrors({
+    fixtures: Object.fromEntries(FIXTURE_NAMES.map((n) => [n, JSON.parse(readFileSync(fixtureFile(root, n), "utf8"))])),
+    baseFixtures: fixturesAt(root, mergeBase.stdout.trim()),
+    logText: existsSync(logFile) ? readFileSync(logFile, "utf8") : "",
+  });
+  if (errors.length === 0) {
+    console.log("budget-decisions: no unrecorded raise");
+    return 0;
+  }
+  for (const e of errors) console.log(e);
+  return 1;
+}
+
+function main(argv) {
+  let flags;
+  try {
+    ({ flags } = parseFlags(argv, { "--lower": "none", "--check-raises": "none", "--base": "value", "--root": "value" }));
+    requireValue(flags, "--base", "a git ref");
+    requireValue(flags, "--root");
+    if (Boolean(flags["--lower"]) === Boolean(flags["--check-raises"])) throw new Error("pass exactly one of --lower or --check-raises");
+    if (flags["--check-raises"] && flags["--base"] === undefined) throw new Error("--check-raises needs --base <ref>");
+  } catch (err) {
+    console.error(`budget-decisions: ${err.message}`);
+    process.exit(2);
+  }
+  const root = flags["--root"] ?? process.cwd();
+  if (flags["--check-raises"]) process.exit(checkRaises(root, flags["--base"]));
+  const lowered = lower(root);
+  console.log(lowered === 0 ? "budget-decisions: nothing to lower" : `budget-decisions: lowered ${lowered} ceiling(s)`);
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) main(process.argv.slice(2));

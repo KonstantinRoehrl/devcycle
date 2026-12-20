@@ -221,6 +221,15 @@ test("validate: the closure-delta report runs on a pull request even after an ea
   );
 });
 
+test("validate runs the ceiling-raise check on pull requests only, against the PR base", () => {
+  const steps = parseJobs(read(VALIDATE)).validate.join("\n");
+  const step = steps.split(/\n(?= {6}- name: )/).find((s) => s.includes("- name: Ceiling raises carry a decision entry"));
+  assert.ok(step, "no ceiling-raise step");
+  assert.match(step, /if: \$\{\{ !cancelled\(\) && github\.event_name == 'pull_request' \}\}/);
+  assert.match(step, /BASE_SHA: \$\{\{ github\.event\.pull_request\.base\.sha \}\}/);
+  assert.match(step, /run: node scripts\/budget-decisions\.mjs --check-raises --base "\$BASE_SHA"/);
+});
+
 test("validate: the always-on token cost report warns on the current version's leg of a pull request only", () => {
   const jobs = parseJobs(read(VALIDATE));
   const versions = jobs.versions.join("\n");

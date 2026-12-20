@@ -3,7 +3,7 @@
 // none can read a CI file at run time (the hooks module's guard, the README, the hub index, doctor's
 // message); a workflow may not carry a Claude Code version at all. The newest `claude-code-floor:`
 // line in the decisions log, newest first, makes every floor change a recorded decision, the way
-// check 28's `budget:` lines do for a budget.
+// a raised budget ceiling's `budget:` lines do for a budget.
 import { OWNER_FILE } from "./claude-code-versions.mjs";
 import { DECISIONS_DOC } from "./doc-paths.mjs";
 

@@ -115,6 +115,11 @@ jobs:
         # is what explains it.
         if: ${{ !cancelled() && github.event_name == 'pull_request' }}
         run: node scripts/context-report.mjs --diff HEAD^1 --markdown >> "$GITHUB_STEP_SUMMARY"
+      - name: Ceiling raises carry a decision entry
+        if: ${{ !cancelled() && github.event_name == 'pull_request' }}
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: node scripts/budget-decisions.mjs --check-raises --base "$BASE_SHA"
       - name: Secret scan — full history
         if: ${{ !cancelled() }}
         env:

@@ -30,6 +30,14 @@ are evidence of their moment — they get a forward pointer here, never a rewrit
 
 **Removal:** the audit leaves the repository in #608, with its `.gitignore` line.
 
+## 2026-12-20 — The size ceilings are one-way: growth fails, a trim passes, only a raise is a decision (#597)
+
+**Decision:** a figure above its ceiling in `tests/fixtures/surface-budget.json` or `context-budget.json` fails `validate.mjs`; a figure below it passes. `node scripts/budget-decisions.mjs --lower` lowers every measured ceiling above its figure with no decision entry and never raises one; the hand-set line caps `commandMax`, `playbookMax` and `repoSkillMax` stay hand-set. A raise needs a `budget: <fixture> <key> <value>` line naming the new figure, and `node scripts/budget-decisions.mjs --check-raises --base <ref>` fails a ceiling above its value at the merge base with that ref unless the newest line for the key names it; CI runs it as the PR-only `Ceiling raises carry a decision entry` step.
+
+**Why:** the assessment (finding A1) found that every move of a ceiling, down as well as up, needed a decision line, so a cut cost the same entry as a raise and the log filled with figures nobody read. Only a raise is a judgment.
+
+**Supersedes:** the every-move `budget:` rule (a fixture equals its newest line), `validate.mjs` check 28, check 33 and the three budget gate rules in `tests/fixtures/gate-rules.json` (`surface-budget`, `context-budget`, `budget-decision`). Numbers 28 and 33 stay reserved. Before: 2 fixtures held measured ceilings, 3 budget gate rules, one gate per move.
+
 ## 2026-12-20 — A task's own test command is its capture command in every wave (#653)
 
 **Decision:** a plan pins a task's command with `**Test command:**`; the brief carries it as the `**Capture command:**` whenever it resolves, not only beside a sibling; the plan check refuses a test-class task in a multi-task plan without one; captures stream to their file with their wall time.
