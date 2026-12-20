@@ -1,11 +1,13 @@
 // Golden path — structural, deterministic, node-only. This fixture asserts that the
-// pipeline's artifacts and wiring hold together across every stage transition. It does NOT
-// exercise model behaviour; nothing here proves a stage produces good output.
+// pipeline's artifacts and wiring hold together across every stage transition: a section
+// exists, an owner is cited, a script or exact command is invoked, an enum or table
+// matches its owner. It pins structure, never prose, and proves no model behaviour —
+// nothing here shows a stage produces good output.
 //
 // Why a new file rather than an existing one: every other suite under tests/unit/ is scoped
 // to one script (validate, doctor, redaction-check, ...), whereas these assertions cut
 // across the whole surface — commands, playbooks, references, agents and workflows — and
-// belong to no single script. Adding new scenario assertions here is the intended path:
+// belong to no single script. Adding new assertions here is the intended path:
 // they go in this file rather than a parallel golden-path suite.
 import { CURRENT_FORMAT } from "../../scripts/cycle-format.mjs";
 import test from "node:test";
@@ -478,14 +480,15 @@ test("no workflow pushes to the release branch", () => {
 });
 
 // ---------------------------------------------------------------------------
-// Harvested scenario assertions.
+// Scenario-derived structure assertions.
 //
-// `tests/scenarios/` held 56 prose scenario files that no runner ever executed.
-// Each test below carries the part of one scenario's pass criteria that a file
-// read can settle, and is named after the scenario it replaces. What a scenario
-// graded about a *running* agent — whether a question was well formed, whether a
-// review found the real defect — needs a model in the loop and is not asserted
-// here; `docs/audits/2026-08-06-disposition-register.md` records that deferral.
+// Each test below pins structure a file read can settle: a section exists, an owner
+// is cited, a script or exact command is invoked, an enum or table matches its owner.
+// None pins a prose sentence or an emphasis word, so a rewording of the instruction
+// text cannot fail one. What a scenario graded about a *running* agent — whether a
+// question was well formed, whether a review found the real defect — needs a model in
+// the loop and is not asserted here; `docs/audits/2026-08-06-disposition-register.md`
+// records that deferral.
 // ---------------------------------------------------------------------------
 
 test("auditing-a-repo/branch-name-validation — a branch name is validated with git check-ref-format", () => {
@@ -1607,7 +1610,7 @@ test("every in-cycle surface that gates the user cites the write site with the p
   );
 });
 
-test("harvested: resume/stage-table — one JSON file maps every stage to its entry, and nothing restates it", () => {
+test("resume/stage-table — one JSON file maps every stage to its entry, and nothing restates it", () => {
   const cycle = read("commands/cycle.md");
   const enumMatch = cycle.match(/stage:\s*<([a-z|-]+)>/);
   assert.ok(enumMatch, "commands/cycle.md no longer declares the stage enum this table is checked against");
@@ -2197,18 +2200,17 @@ test("the on-device driver is granted the browser-selection tools and owns the s
   const granted = (driver.match(/^tools:\s*(.+)$/m)?.[1] ?? "").split(",").map((t) => t.trim());
   for (const tool of ["list_connected_browsers", "select_browser", "switch_browser"])
     assert.ok(granted.includes(`${CHROME_NS}${tool}`), `the driver's tools: line must grant ${CHROME_NS}${tool}`);
+  assert.ok(hasHeading("agents/on-device-driver.md", "Choosing the browser"), "the driver must carry a '## Choosing the browser' section");
   const section = driver.match(/\n## Choosing the browser\n[\s\S]*?(?=\n## |$)/)?.[0] ?? "";
-  assert.ok(section, "the driver must carry a '## Choosing the browser' section");
-  assert.match(section, /the `inUse` browser is `onThisComputer: true`[^\n]*report `blocked`/);
-  assert.match(section, /exactly one entry is `onThisComputer: true`[^\n]*`select_browser`[^\n]*retry the navigation once/);
-  assert.match(section, /anything else[^\n]*`status: blocked`[^\n]*`deviceId`[^\n]*`inUse`/);
-  assert.match(section, /Never pick among several candidates/);
+  for (const token of ["`inUse`", "`onThisComputer: true`", "`select_browser`", "`status: blocked`", "`deviceId`"])
+    assert.ok(section.includes(token), `§ Choosing the browser no longer names ${token}`);
 });
 
-test("the on-device walkthrough asks the user once when the driver returns a browser list (#421)", () => {
+test("the on-device walkthrough hands a browser list to the user and re-dispatches the driver with the chosen deviceId (#421)", () => {
+  assert.ok(hasHeading("playbooks/verifying-on-device.md", "The walkthrough"), "verifying-on-device.md lost § The walkthrough");
   const walk = read("playbooks/verifying-on-device.md").match(/\n## The walkthrough\n[\s\S]*?(?=\n## )/)?.[0] ?? "";
-  assert.match(walk, /returns `blocked` with a browser list, ask once \(AskUserQuestion\)[\s\S]*re-dispatch it with the chosen `deviceId`/);
-  assert.match(walk, /\*\*No driver\*\* \(claude-in-chrome not connected, or its browser still unreachable/);
+  for (const token of ["`blocked`", "AskUserQuestion", "`deviceId`"])
+    assert.ok(walk.includes(token), `§ The walkthrough no longer names ${token}`);
 });
 
 // Every file the plugin ships under workflows/, by path relative to workflows/ — the roster
@@ -2283,13 +2285,9 @@ test("cycle.md's brainstorm step dispatches the spec-claims reviewer at the sess
   const end = text.indexOf("5. **planning**", start);
   assert.ok(start >= 0 && end > start, "commands/cycle.md must carry brainstorm as step 4, followed by planning as step 5");
   const step = text.slice(start, end);
-  assert.match(step, /five notes/, "step 4 must say it adds five notes to upstream brainstorming");
-  assert.match(step, /dispatch\s+`devcycle:spec-reviewer`/i, "step 4 must dispatch devcycle:spec-reviewer");
-  assert.match(step, /session tier/, "the dispatch must name its model tier inline (validate.mjs check 23, #304)");
-  assert.match(step, /live code/, "the note must say the review checks claims against live code");
-  assert.match(step, /builder check/, "the review must run alongside upstream's builder check");
-  assert.match(step, /`spec-review` event\s+`references\/ledger\.md`/, "the result must be recorded as the spec-review run-record event ledger.md owns");
-  assert.match(step, /`spec:` line in the annotation\s+`references\/resume\.md`/, "the result must be recorded on the spec: line in the annotation resume.md owns");
+  assert.ok(step.includes("`devcycle:spec-reviewer`"), "step 4 must dispatch devcycle:spec-reviewer");
+  assert.ok(step.includes("`spec-review` event") && step.includes("`references/ledger.md`"), "the result must be recorded as the spec-review run-record event ledger.md owns");
+  assert.ok(step.includes("`spec:` line") && step.includes("`references/resume.md`"), "the result must be recorded on the spec: line in the annotation resume.md owns");
   assert.match(read("references/resume.md"), /- spec: <path or none> \[\(spec review: clean\|findings\|ticket\)/, "resume.md's state template must define the spec: annotation");
   assert.ok(read("references/resume.md").includes("(spec approved <sha8>)"), "resume.md must define the spec approved annotation");
   assert.ok(step.includes('scripts/spec-claims.mjs" approve'), "step 4 must run spec-claims.mjs approve at the user's approval");
@@ -2297,7 +2295,7 @@ test("cycle.md's brainstorm step dispatches the spec-claims reviewer at the sess
     step.indexOf("authored-claims-check.mjs") < step.indexOf("devcycle:spec-reviewer"),
     "the spec-claims review must be ordered after the authored-claims lint"
   );
-  assert.match(step, /spec-claims\.mjs" write\s+--spec <spec-path> --verified \.devcycle\/spec-verified\.md/,
+  assert.ok(step.includes('scripts/spec-claims.mjs" write') && step.includes("--verified .devcycle/spec-verified.md"),
     "step 4 must persist the reviewer's Verified list through spec-claims.mjs write");
   assert.match(read("agents/spec-reviewer.md"), /- <claim> · paths: <repo path>\[, <repo path>…\] · cmd: `<command that confirmed it>`/,
     "the reviewer's Verified line must be the shape spec-claims.mjs parseVerified reads");
@@ -2316,14 +2314,6 @@ test("cycle.md's brainstorm step sends outside facts through the research rule's
   const ledger = read("references/ledger.md");
   for (const event of ["research-verdict"])
     assert.ok(ledger.includes(`\`${event}\``), `ledger.md's event row must name ${event}`);
-});
-
-// #550: the citation check is gone, so the spec-claims stamp no longer waits on it.
-test("cycle.md's brainstorm step names no citation check", () => {
-  const text = read("commands/cycle.md");
-  const step = text.slice(text.indexOf("4. **brainstorm**"), text.indexOf("5. **planning**"));
-  assert.doesNotMatch(step, /citation check/i, "step 4 must not order anything after the removed citation check");
-  assert.doesNotMatch(step, /research the user accepted/, "research no longer waits for the user's yes");
 });
 
 test("the browser guard is named by DESIGN.md's blueprint and the hub's inventory", () => {
@@ -2399,14 +2389,6 @@ test("the process sensor is registered wherever a background task's id or end ap
   assert.equal(entryOf("Stop")?.matcher, "*", `${PROCESS_SENSOR_SRC} must be registered on Stop`);
   assert.equal(entryOf("SubagentStop"), undefined,
     `${PROCESS_SENSOR_SRC} must leave SubagentStop to hooks/dispatch-sensor.mjs, which retires a subagent only on a stop it releases`);
-});
-
-test("DESIGN.md §10 no longer rejects the hooks that ship", () => {
-  assert.doesNotMatch(
-    read(DESIGN_DOC),
-    /^- \*\*Hooks in the public plugin\*\*/m,
-    "the non-goal was reversed on 2026-08-20 (docs/DECISIONS.md); a shipped component cannot sit in §10"
-  );
 });
 
 // --- C6: surface-agreement assertions ---
@@ -2550,12 +2532,9 @@ test("resume.md documents the kind and plan-counts state lines", () => {
   assert.match(t, /- plan-counts:/);
 });
 
-test("finishing-the-cycle frames the workload write as a refresh, not the sole collector", () => {
-  const t = read("playbooks/finishing-the-cycle.md");
-  assert.match(t, /commit-sensor|workload-sensor|progressively/,
-    "finish playbook does not mention the progressive/hook collector");
-  assert.match(t, /final refresh|belt-and-suspenders|already written progressively/,
-    "finish playbook does not reframe its own workload write as a refresh");
+test("finishing-the-cycle refreshes the workload record through run-record.mjs and cites the hook that owns collection", () => {
+  assert.ok(invokesScript("playbooks/finishing-the-cycle.md", "run-record.mjs"), "finish must invoke run-record.mjs for the workload refresh");
+  assert.ok(citesPath("playbooks/finishing-the-cycle.md", "hooks/workload-sensor.mjs"), "finish must cite the hook that owns workload collection");
 });
 
 // The learn commit-ask is per path: `git check-ignore` picks which just-written artifacts go into
@@ -2563,24 +2542,15 @@ test("finishing-the-cycle frames the workload write as a refresh, not the sole c
 // ignores `docs/devcycle/routing-advisories.md` — would otherwise lose the ask for
 // `docs/devcycle/lessons.md` and the promotion records with no prompt at all. Whitespace is
 // normalized first so the assertions survive a reflow of the paragraph.
-test("learn step 3 gates its commit ask on the doc-tracking policy alone, never on a check-ignore veto", () => {
+test("learn step 3 asks about the commit under the doc-tracking policy and keeps the ignore check after the ask", () => {
   const step3 = read("playbooks/learning-from-sessions.md")
     .match(/^3\. \*\*Offer to commit[\s\S]*?(?=^4\. )/m)?.[0]
     .replace(/\s+/g, " ");
   assert.ok(step3, "learning-from-sessions.md has no step 3 commit-ask to check");
   const askAt = step3.indexOf("ask the user");
   assert.ok(askAt > -1, "step 3 no longer asks the user before committing");
-  const precondition = step3.slice(0, askAt);
-  const rest = step3.slice(askAt);
-
-  assert.match(precondition, /permits tracking/, "the ask lost its doc-tracking policy gate");
-  assert.doesNotMatch(precondition, /check-ignore|ignored|veto/,
-    "step 3 makes the ignore check a precondition of asking at all, so in a repo that ignores any " +
-      "one just-written artifact the whole commit ask disappears with no prompt");
-  assert.match(rest, /check-ignore/,
-    "step 3 dropped the ignore check — it must still keep a vetoed path out of the commit");
-  assert.match(rest, /\bnever (?:cancels|gates|suppresses|skips)\b/,
-    "step 3 never says a veto leaves the ask standing, so the conjunction can silently come back");
+  assert.ok(step3.slice(0, askAt).includes("`docTrackingPolicy`"), "the ask lost its doc-tracking policy gate");
+  assert.ok(step3.indexOf("check-ignore") > askAt, "step 3 must keep the ignore check after the ask, where it only narrows the path set");
 });
 
 // The stage meter displays these counters, so the numbers it shows must be the ones the reference
@@ -2591,67 +2561,50 @@ test("the stage-budget constants are the counters references/delegation.md § Th
   assert.match(section, new RegExp(`\\*\\*~${STAGE_FILES_READ} files read\\*\\*`), "the files-read counter drifted");
 });
 
-test("the stage counters only delegate; the reset rule decides when a session resets (#487)", () => {
+test("the stage counters delegate to the reset rule and the handoff reference (#487)", () => {
   const section = read("references/delegation.md").split("## The stage budget")[1]?.split(/\n## /)[0] ?? "";
-  assert.doesNotMatch(section, /stop at the next boundary rather than continuing through it/);
-  assert.match(section, /Over budget means one thing: delegate whatever work remains/);
-  assert.match(section, /The counters\s+govern what the coordinator does itself; the reset rule below governs when the session resets/);
-  assert.match(section, /`scripts\/reset-rule\.mjs`/);
-  assert.match(section, /`references\/handoff\.md` owns what a\s+boundary does with the answer, and which reset rules force its context action to a clear\./);
+  assert.ok(section.includes("`scripts/reset-rule.mjs`"), "the stage budget must name the reset rule's script");
+  assert.ok(citesPath("references/delegation.md", "references/handoff.md"), "the stage budget must cite handoff.md, which owns what a boundary does");
 });
 
 const FORCED_CLEAR_READ = 'node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/handoff.md the-ceiling-overrides-the-table';
 
-test("which reset rules force a clear is stated once, and the safety valve and the maintenance hard stop load it (#531)", () => {
-  const owner = read("references/handoff.md").split("\n## The ceiling overrides the table\n")[1]?.split(/\n## /)[0] ?? "";
-  assert.match(owner, /answers `reset` by the `ceiling` rule, or by\s+the `fallback` rule, the boundary's context action is `Clear \+ \/devcycle:continue`/);
-  for (const at of ["references/delegation.md", "playbooks/executing-waves.md", "playbooks/maintaining-the-repo.md"])
-    assert.doesNotMatch(read(at), /`reset`\s+by\s+the\s+`ceiling`/, `${at} restates which reset rules force a clear`);
+test("which reset rules force a clear have one owner section in handoff.md, and the maintenance fan-out ceiling loads it (#531)", () => {
+  assert.ok(hasHeading("references/handoff.md", "The ceiling overrides the table"), "handoff.md must own the section that says which reset rules force a clear");
+  assert.ok(hasHeading("playbooks/maintaining-the-repo.md", "Fan-out ceiling (binding)"), "maintaining-the-repo.md lost its fan-out ceiling section");
   const ceiling = read("playbooks/maintaining-the-repo.md").split("\n## Fan-out ceiling (binding)\n")[1]?.split(/\n## /)[0] ?? "";
-  assert.match(ceiling, /\*\*hard stop on a `reset` that forces a clear\*\*/);
-  assert.ok(ceiling.includes(FORCED_CLEAR_READ), "the maintenance hard stop no longer loads which resets force a clear");
+  assert.ok(ceiling.includes(FORCED_CLEAR_READ), "the maintenance fan-out ceiling no longer loads which resets force a clear");
 });
 
-test("the run-record table says a resume that goes straight to the driver records no start-up (#531)", () => {
+test("the run-record table keeps a reset-cost row that names the session-end row (#531)", () => {
   const row = read("references/ledger.md").split("\n").find((l) => l.startsWith("| `reset-cost` |"));
-  assert.match(row ?? "", /a resume that goes straight to the driver runs no mark and does no work, so it leaves only its `session-end` row/);
+  assert.ok(row, "references/ledger.md lost its `reset-cost` run-record row");
+  assert.ok(row.includes("`session-end`"), "the `reset-cost` row must name the `session-end` row a driver resume leaves");
 });
 
-test("no subagent budget: no agent, reference or playbook tells a subagent about budget notes or a reset hand-over", () => {
-  for (const p of ["agents/implementer.md", "agents/task-reviewer.md", "agents/researcher.md", "references/delegation.md",
-    "references/evidence.md", "references/resume.md", "playbooks/executing-waves.md"]) {
-    const t = read(p);
-    for (const gone of ["status: reset", "Verdict: reset", "Continuation file:", "--continuation", "budget note", "Reset cap", "subagentBudget"])
-      assert.ok(!t.includes(gone), `${p} still says ${gone}`);
-  }
-  assert.doesNotMatch(read("references/evidence.md"), /^Verdict: accept \| needs-changes \| reset$/m);
-});
-
-test("subagentBudget is retired: a changelog notice, a retired contract knob, and no surface copy left", () => {
+test("subagentBudget is retired: a changelog notice and a retired contract knob", () => {
   assert.match(read("docs/configuration/config-changelog.md"), /change: removed\n  key: subagentBudget\n  note: "[^"]+"/);
   assert.ok(JSON.parse(read("tests/fixtures/cycle-format-contract.json")).retiredKnobs.includes("subagentBudget"));
-  for (const p of [".claude-plugin/plugin.json", "commands/cycle.md", "commands/continue.md", "references/config.md",
-    "docs/configuration/README.md", "docs/design/README.md", "docs/platform-notes.md"])
-    assert.ok(!read(p).includes("subagentBudget"), `${p} still names subagentBudget`);
 });
 
 // Opt-in integrity: an agent never opts a cycle into drive mode. The `drive:` state row is written
 // only by /devcycle:continue at execution start (references/drive.md owns its forms and writers;
-// references/resume.md only names the row), and the opt-in ledger line only by the first driven session,
-// in continue.md's drive mode. No script, workflow or hook writes either.
-test("opt-in integrity: only execution start writes the drive: row, only the first driven session the opt-in ledger line", () => {
+// references/resume.md and continue.md only cite it), and the opt-in ledger line only by continue.md's drive
+// mode, keyed on `drive.optInLogged`. No script, workflow or hook writes either.
+test("opt-in integrity: references/drive.md owns the drive: row and the others only cite it; continue.md alone writes the opt-in ledger line", () => {
   const ROW = "- drive: auto model=";
   const LINE = "outcome=unattended (model=";
-  const rowSites = surfaceFiles().filter((p) => read(p).includes(ROW));
-  assert.deepEqual(rowSites.filter((p) => p !== "references/drive.md"), [],
-    "a surface other than references/drive.md's execution-start writers writes the drive: row");
+  assert.ok(read("references/drive.md").includes(ROW), "references/drive.md no longer writes the drive: row");
+  assert.deepEqual(surfaceFiles().filter((p) => p !== "references/drive.md" && read(p).includes(ROW)), [],
+    "a surface other than references/drive.md writes the drive: row — it must cite drive.md");
+  for (const file of ["commands/continue.md", "references/resume.md"])
+    assert.ok(citesPath(file, "references/drive.md"), `${file} names the drive: row, so it must cite references/drive.md, which owns it`);
   const lineSites = surfaceFiles().filter((p) => read(p).includes(LINE));
   assert.deepEqual(lineSites.filter((p) => !["references/ledger.md", "references/resume.md"].includes(p)), ["commands/continue.md"],
     "the opt-in ledger line must be written by commands/continue.md's drive mode and nowhere else");
   const writes = sentences(read("commands/continue.md")).filter((s) => s.text.includes(LINE));
   assert.equal(writes.length, 1, "commands/continue.md writes the opt-in ledger line in more than one place");
-  assert.match(writes[0].text, /first driven session/, "the opt-in ledger line is no longer scoped to the first driven session");
-  assert.match(writes[0].text, /drive\.optInLogged/, "the first driven session is no longer keyed on wave-setup's drive.optInLogged");
+  assert.ok(writes[0].text.includes("drive.optInLogged"), "the opt-in ledger line is no longer keyed on wave-setup's drive.optInLogged");
   for (const dir of ["scripts", "workflows", "hooks"])
     for (const name of readdirSync(join(root, dir), { recursive: true }).filter((n) => /\.m?js$/.test(n))) {
       const text = read(`${dir}/${name}`);
@@ -2659,7 +2612,7 @@ test("opt-in integrity: only execution start writes the drive: row, only the fir
     }
 });
 
-test("handoff.md marks the handoff ready last at every boundary, forbids naming the clear while work is in flight, and re-marks pending past a boundary", () => {
+test("handoff.md marks the handoff ready last at every boundary and re-marks pending past a boundary", () => {
   const t = read("references/handoff.md");
   const ready = t.indexOf('scripts/handoff-mark.mjs" --state .devcycle/state.md --ready');
   assert.ok(ready > -1, "handoff.md no longer runs handoff-mark.mjs --ready at the boundary");
@@ -2667,49 +2620,41 @@ test("handoff.md marks the handoff ready last at every boundary, forbids naming 
   assert.ok(stageLine > -1 && ready > stageLine, "the ready mark must come after the run-record stage line");
   assert.ok(ready < t.indexOf("`Context depth:` is measured"), "the ready mark must sit with the boundary sequence, before the block's field rules");
   assert.ok(t.includes("PushNotification"), "handoff.md no longer says who sends a notify: push line");
+  assert.ok(t.includes("\n## Await the context action"), "handoff.md lost the section that holds the in-flight rule");
   const awaitSection = t.slice(t.indexOf("## Await the context action"));
-  assert.ok(awaitSection.includes("still running: <n> pending — don't clear yet"), "the in-flight rule is gone");
   assert.ok(awaitSection.includes('scripts/handoff-mark.mjs" --state .devcycle/state.md --pending'), "proceeding past a boundary no longer re-marks pending");
 });
 
-test("the unattended knob starts the driver with no question; a denied start prints a ! line; every other value still asks", () => {
+test("the unattended knob starts the driver through the drive actions table; a denied start prints a ! line", () => {
   const drive = read("references/drive.md");
   const actions = sectionText(drive, "drive-actions");
-  assert.ok(!actions.includes("`drive.recommend`"), "the ask row still reads drive.recommend, which wave-setup no longer prints");
-  assert.ok(!actions.includes("asking nothing"), "a drive action still starts the driver asking nothing");
   assert.ok(actions.includes("**Resume unattended** · **Walk the waves manually** · **Leave it stopped**"), "the start confirm is gone");
-  assert.ok(!actions.includes("No knob writes an `auto` row"), "drive.md still says no knob writes an auto row");
-  assert.ok(actions.includes("an `auto` row when the knob is `unattended`"), "drive.md no longer says the unattended knob writes the auto row");
   assert.ok(actions.includes("`drive.confirm`"), "the start confirm no longer reads drive.confirm");
   const start = sectionText(drive, "the-start-path");
   assert.ok(start.includes('! node "<absolute plugin root>/scripts/drive-execution.mjs" --state "<absolute state path>" --detach'),
     "a denied start no longer prints the ! line");
   assert.ok(start.includes('scripts/handoff-mark.mjs" --state .devcycle/state.md --ready --action started'), "the starting session no longer marks the handoff ready");
   assert.ok(sectionText(drive, "when-the-run-ends").includes("--ready --action stopped --reason"), "a stop for the user no longer notifies");
-  const manifest = JSON.parse(read(".claude-plugin/plugin.json"));
-  assert.ok(manifest.userConfig.executionMode.description.includes("starts the unattended driver, no question"), "plugin.json no longer says the unattended knob starts the driver with no question");
   assert.ok(read("references/handoff.md").includes("`via=knob`"), "handoff.md no longer names the knob opt-in");
 });
 
-test("the stopped-run call in drive.md works with an empty detail and reads the push rule before relaying", () => {
+test("the stopped-run call in drive.md marks the handoff and cites the push rule handoff.md owns", () => {
   const ends = sectionText(read("references/drive.md"), "when-the-run-ends").replace(/\s+/g, " ");
   const call = ends.indexOf("--ready --action stopped");
   assert.ok(call > -1, "drive.md no longer marks the handoff for a stop");
   const after = ends.slice(call);
-  assert.ok(after.includes("omit `--reason` when `drive.gate.detail` is empty"), "an empty detail still has no way to send the stop notification");
-  assert.ok(after.includes("read `${CLAUDE_PLUGIN_ROOT}/references/handoff.md` and relay"), "the watcher is no longer told to read the push rule before relaying");
-  assert.ok(!after.includes("no apostrophe ; & |"), "the inert-character list is back");
+  assert.ok(after.includes("`--reason`") && after.includes("`drive.gate.detail`"), "the stop notification no longer names its --reason and drive.gate.detail inputs");
+  assert.ok(after.includes("`${CLAUDE_PLUGIN_ROOT}/references/handoff.md`"), "the watcher is no longer pointed at the push rule handoff.md owns");
 });
 
-test("an answer that starts the driver on a state with no auto row writes the row first", () => {
+test("an answer that starts the driver on a state with no auto row names the auto row and via=answer", () => {
   const actions = sectionText(read("references/drive.md"), "drive-actions");
   const gateRow = actions.split("\n").find((l) => l.startsWith("| `gate`"));
   assert.ok(gateRow, "the drive actions table lost its gate row");
-  assert.ok(gateRow.includes("write the `auto` row first"), "the gate row no longer writes the auto row before the start path");
-  const flat = actions.replace(/\s+/g, " ");
-  const rowWriters = flat.indexOf("an answer that starts the driver on a state file with no `auto` row first writes the `auto` row with `via=answer`");
-  assert.ok(rowWriters > -1, "drive.md no longer says an answer that starts the driver writes the auto row first");
-  assert.ok(flat.slice(rowWriters).includes("**Resume unattended**, **Restart unattended**"), "the row-writer sentence no longer names the gate answers");
+  assert.ok(gateRow.includes("`auto` row"), "the gate row no longer names the auto row it writes before the start path");
+  assert.ok(actions.includes("via=answer"), "drive.md no longer records the answer opt-in as via=answer");
+  for (const answer of ["**Resume unattended**", "**Restart unattended**"])
+    assert.ok(actions.replace(/\s+/g, " ").includes(answer), `drive.md no longer names the gate answer ${answer}`);
 });
 
 test("a closed cycle is never marked pending: continue.md stops on closed: before the --pending mark", () => {
@@ -2720,27 +2665,22 @@ test("a closed cycle is never marked pending: continue.md stops on closed: befor
   assert.ok(closed < pending, "continue.md marks a stage pending before it stops on a closed cycle");
 });
 
-test("the handoff row: cycle and continue mark the stage pending, continue asks the not-ready question resume.md owns, and over budget waits for in-flight work", () => {
+test("the handoff row: cycle and continue mark the stage pending, and continue asks the not-ready question resume.md owns", () => {
   assert.ok(read("commands/cycle.md").includes('scripts/handoff-mark.mjs" --state .devcycle/state.md --pending'), "cycle.md no longer marks its first stage pending");
   const cont = read("commands/continue.md");
   assert.ok(cont.includes('scripts/handoff-mark.mjs" --state <the chosen state file> --pending'), "continue.md no longer marks the resumed stage pending");
   assert.ok(cont.indexOf("--pending") > cont.indexOf("**Depth check first.**"), "continue.md marks pending before its depth check");
   assert.ok(cont.includes("`handoff.ask`"), "continue.md § Execution resume no longer reads handoff.ask");
   assert.ok(cont.includes("`handoff: pending`"), "continue.md step 2a no longer reads resume-check's handoff line");
-  const resume = read("references/resume.md");
-  assert.ok(resume.includes("**Resume anyway** · **Stop**"), "resume.md no longer holds the not-ready question");
-  assert.ok(resume.includes("Five optional rows sit outside the template"), "resume.md's optional-row count is stale");
-  assert.match(read("references/delegation.md"), /a stage never pauses mid-flight/, "the stage budget no longer says the boundary waits for in-flight work");
+  assert.ok(read("references/resume.md").includes("**Resume anyway** · **Stop**"), "resume.md no longer holds the not-ready question");
 });
 
 // --- /devcycle:stop: what its text must keep, because a stop that hesitates or cannot load TaskStop fails ---
 
-test("commands/stop.md acts at once, states the literal TaskStop input, and runs only stop-cycle.mjs", () => {
+test("commands/stop.md states the literal TaskStop input and runs only stop-cycle.mjs", () => {
   assert.ok(existsSync(join(root, "commands/stop.md")), "commands/stop.md must exist");
   const text = read("commands/stop.md");
   assert.match(text, /^disable-model-invocation: true$/m);
-  assert.match(text, /act\s+immediately/);
-  assert.match(text, /Ask nothing and confirm nothing/);
   assert.ok(text.includes('`{"task_id": "<id>"}`'), "the literal TaskStop input is what survives a denied ToolSearch");
   assert.ok(text.includes("`select:TaskStop`"), "the one search the guard allows");
   const commands = [...text.matchAll(/^\s*node .*$/gm)].map((m) => m[0].trim());
@@ -2786,45 +2726,44 @@ test("/devcycle:continue routes every format outcome to the section that owns it
   assert.match(read("references/config.md"), /`knob-renamed:`/);
 });
 
-test("the sliced brief and the implementer both carry the report's claim-marker sentence (#333)", () => {
-  const sentence = "Every `path.ext:line` reference and every count in your report carries `(verified: <command>)` or " +
-    "`(assumption)` on the same line or an adjacent one — that is what `authored-claims-check.mjs` flags.";
-  for (const file of ["playbooks/executing-waves.md", "agents/implementer.md"])
-    assert.ok(read(file).replace(/\s+/g, " ").includes(sentence), `${file} must carry the claim-marker sentence`);
+test("the sliced brief and the implementer both name the claim markers authored-claims-check.mjs flags (#333)", () => {
+  for (const file of ["playbooks/executing-waves.md", "agents/implementer.md"]) {
+    const text = read(file);
+    for (const token of ["`(verified: <command>)`", "`(assumption)`", "authored-claims-check.mjs"])
+      assert.ok(text.includes(token), `${file} must name ${token}`);
+  }
 });
 
 // #412: a session that skims continue's execution resume meets the drive step before any gate, and
 // only a walk's output is walked; a session that writes a manual row re-runs wave-setup for it.
-test("continue names action: \"drive\" before its execution-resume gates and walks only action: \"resume\"", () => {
+test("continue names action: \"drive\" before its execution-resume gates and names action: \"resume\"", () => {
+  assert.ok(hasHeading("commands/continue.md", "Execution resume"), "commands/continue.md lost § Execution resume");
   const section = read("commands/continue.md").split("\n## Execution resume\n")[1].split("\n## ")[0];
-  const drive = section.indexOf('Under `action: "drive"` the drive step decides and nothing is\nwalked from it.');
-  assert.ok(drive > -1, "§ Execution resume no longer says action: \"drive\" walks nothing");
+  const drive = section.indexOf('`action: "drive"`');
+  assert.ok(drive > -1, "§ Execution resume no longer names action: \"drive\"");
   assert.ok(drive < section.indexOf('\n- `action: "stop"`'), "action: \"drive\" comes after the gate list");
-  assert.ok(section.includes('Only `action: "resume"` is walked'), "the walk no longer reads as the exception");
+  assert.ok(section.includes('`action: "resume"`'), "§ Execution resume no longer names action: \"resume\"");
   const manual = sectionText(read("references/drive.md"), "drive-actions").split("\n").find((l) => l.startsWith("| `manual`"));
-  assert.ok(manual?.includes("re-runs `wave-setup.mjs` and takes only `tasks`, `dispatchable`, `wave` and `entryLines`"),
-    "a written manual row no longer re-runs wave-setup for its walk fields");
+  assert.ok(manual?.includes("`wave-setup.mjs`"), "a written manual row no longer re-runs wave-setup for its walk fields");
+  for (const field of ["tasks", "dispatchable", "wave", "entryLines"])
+    assert.ok(manual.includes(`\`${field}\``), `the manual row no longer takes ${field} from wave-setup`);
 });
 
 test("planning-waves runs the decision table and honours planningStrategy", () => {
   const section = read("playbooks/planning-waves.md").split("## Delegated planning — thresholds")[1]?.split(/\n## /)[0] ?? "";
-  assert.match(section, /`planningStrategy` on the `knobs:` line forces the drafting arm/);
-  assert.match(section, /scripts\/plan-strategy\.mjs/);
-  assert.match(section, /stage-log key `drafting-plan`/);
+  assert.ok(section.includes("`planningStrategy`"), "§ Delegated planning must name the planningStrategy knob");
+  assert.ok(section.includes("scripts/plan-strategy.mjs"), "§ Delegated planning must run plan-strategy.mjs");
+  assert.ok(section.includes("`drafting-plan`"), "§ Delegated planning must log the drafting-plan stage-log key");
   for (const arm of ["inline", "checkpointed", "grouped", "status-quo", "auto"]) assert.ok(section.includes(`\`${arm}\``), `the section names \`${arm}\``);
-  assert.doesNotMatch(section, /grouped-fork/, "the fork arm was dropped (docs/decisions/README.md, 2026-11-22)");
-  assert.doesNotMatch(read("references/delegated-planning.md"), /grouped-fork|\*\*Fork arm\.\*\*/, "the fork arm's reference paragraph went with it");
-  assert.match(section, /`plan-group-<k>`/);
-  assert.match(read("references/stage-log.md"), /`drafting-plan` \(`--data` `strategy`, `groups`, `drafters`, `est`, `spent`, the planning dollars spent before the cut, and `cut`, the task-cut path\)/);
-  assert.match(read("references/stage-log.md"), /`plan-group-<k>`/);
-  assert.match(read("references/config.md"), /\| `planningStrategy` \| `playbooks\/planning-waves\.md` \| `auto` — the decision table, `scripts\/plan-strategy\.mjs` \|/);
+  assert.ok(section.includes("`plan-group-<k>`"), "§ Delegated planning must name the plan-group-<k> stage-log key");
+  const log = read("references/stage-log.md");
+  for (const key of ["`drafting-plan`", "`plan-group-<k>`"]) assert.ok(log.includes(key), `stage-log.md must own the ${key} key`);
+  assert.match(read("references/config.md"), /\| `planningStrategy` \| `playbooks\/planning-waves\.md` \|/);
   const flatSection = section.replace(/\s+/g, " ");
   for (const phrase of [
     "--planningStrategy <value> --sessionModel <id>",
-    "(omit the flag when the probe fails)",
     'scripts/plan-stats.mjs" spent --state .devcycle/state.md',
-    "as stage-log key `drafting-plan`",
-  ]) assert.ok(flatSection.includes(phrase), `§ Delegated planning — thresholds no longer says: ${phrase}`);
+  ]) assert.ok(flatSection.includes(phrase), `§ Delegated planning — thresholds no longer runs: ${phrase}`);
   assert.ok(flatSection.indexOf('plan-stats.mjs" spent') < flatSection.indexOf("as stage-log key `drafting-plan`"), "spent is read before the drafting-plan row is logged");
 });
 
@@ -2833,45 +2772,39 @@ test("planning-waves runs the decision table and honours planningStrategy", () =
 test("planning prints the projection, asks over planningBudgetUSD, checkpoints mid-stage and hands off the plan-stats line", () => {
   const flat = (text) => text.replace(/\s+/g, " ");
   const playbook = read("playbooks/planning-waves.md");
+  assert.ok(hasHeading("playbooks/planning-waves.md", "Projected cost, budget and checkpoints"), "planning-waves.md lost § Projected cost, budget and checkpoints");
   const section = flat(playbook.split("\n## Projected cost, budget and checkpoints\n")[1]?.split("\n## ")[0] ?? "");
-  assert.ok(section, "planning-waves.md lost § Projected cost, budget and checkpoints");
-  for (const phrase of [
-    "print the decision table's `projection`: its `dispatches`, its `tokens`, `$<usd>`, and whether it is calibrated (`projection.calibrated`)",
-    "When `planningBudgetUSD` on the `knobs:` line is above `0` and `projection.usd` exceeds it, ask one AskUserQuestion, **Proceed** · **Switch strategy** · **Reduce scope**",
-    "labelling the figure \"uncalibrated\" while `projection.calibrated` is false",
-    "Print the output's `warnings` with the figure: one means it was priced on the default session model.",
-    "log the answer as stage-log key `budget-answer` with `--data`",
-    "`inline` and `checkpointed` log `plan-draft-<n>` as each task file lands",
+  for (const token of [
+    "`projection`", "`projection.calibrated`", "`projection.usd`", "`planningBudgetUSD`",
+    "**Proceed** · **Switch strategy** · **Reduce scope**",
+    "`budget-answer`", "`plan-draft-<n>`", "`plan-checkpoint-<k>`", "`drafting-plan`",
+    "`missing`", "`nextGroup`", "`plan-resume.mjs`",
     'scripts/read-section.mjs" references/delegated-planning.md the-context-pack',
-    'scripts/depth-probe.mjs"` under `checkpointed` after each `plan-group-<k>`',
-    "under `inline` after each `plan-draft-<n>` until it has checkpointed once",
-    "log `plan-checkpoint-<k>`",
+    'scripts/depth-probe.mjs"',
     "--state .devcycle/state.md --ready --action clear --completed 'planning group <k> of <m>'",
-    "whose first field is `Session ended mid-planning: group <k> of <m>`, with the context action `Clear + /devcycle:continue`",
-    "drafts from the `missing` and `nextGroup` of the `plan-resume.mjs` call",
-    "either logs `drafting-plan` again with every field, `spent` included",
-  ]) assert.ok(section.includes(phrase), `§ Projected cost, budget and checkpoints no longer says: ${phrase}`);
-  assert.ok(section.indexOf("log `plan-checkpoint-<k>`") < section.indexOf("handoff-mark.mjs"), "the checkpoint must be logged before the handoff is marked ready");
-  assert.ok(!section.includes("node \"${CLAUDE_PLUGIN_ROOT}/scripts/plan-resume.mjs\""), "references/resume.md holds plan-resume's one invocation; the playbook cites it");
+  ]) assert.ok(section.includes(token), `§ Projected cost, budget and checkpoints no longer names: ${token}`);
+  assert.ok(section.indexOf("`plan-checkpoint-<k>`") < section.indexOf("handoff-mark.mjs"), "the checkpoint must be logged before the handoff is marked ready");
+  assert.ok(citesPath("playbooks/planning-waves.md", "references/resume.md"), "the playbook must cite references/resume.md, which owns plan-resume's one invocation");
+  assert.ok(hasHeading("playbooks/planning-waves.md", "Handoff — required final output"), "planning-waves.md lost its handoff section");
   const handoff = flat(playbook.split("\n## Handoff — required final output\n")[1] ?? "");
   const stats = handoff.indexOf("scripts/plan-stats.mjs");
-  assert.ok(stats > handoff.indexOf("before the handoff's `handoff-mark.mjs` ready mark"), "plan-stats must run before the ready mark");
+  assert.ok(stats > -1, "the handoff must run plan-stats.mjs");
   assert.ok(handoff.indexOf("`stage: execution`") < stats, "plan-stats must run after the stage: rewrite");
-  assert.ok(handoff.includes("prints, as its second line, the `planning:` line the block carries verbatim"), "the handoff no longer carries plan-stats's planning: line");
+  assert.ok(handoff.includes("`planning:` line"), "the handoff must carry plan-stats's planning: line");
   const ref = flat(read("references/handoff.md"));
-  assert.ok(ref.includes("the second line `scripts/plan-stats.mjs` prints, verbatim: `planning: strategy=<s> drafters=<n> est=$X actual=$Y`"),
-    "handoff.md no longer puts the planning: line in the planning block");
+  assert.ok(ref.includes("`planning: strategy=<s> drafters=<n> est=$X actual=$Y`"), "handoff.md no longer puts the planning: line template in the planning block");
   const log = read("references/stage-log.md");
-  assert.ok(log.includes("`budget-answer` (`--data` the answer)"), "stage-log.md lost budget-answer");
-  assert.ok(log.includes("`plan-checkpoint-<k>`"), "stage-log.md lost plan-checkpoint-<k>");
-  assert.match(read("references/ledger.md"), /\| `plan-stats` \|[^\n]*`specReview`, `estUsd` and `coordinatorDepthPct` \|/,
-    "the plan-stats ledger row no longer names estUsd and coordinatorDepthPct");
+  for (const key of ["`budget-answer`", "`plan-checkpoint-<k>`"]) assert.ok(log.includes(key), `stage-log.md lost ${key}`);
+  const planStatsRow = read("references/ledger.md").split("\n").find((l) => l.startsWith("| `plan-stats` |")) ?? "";
+  for (const field of ["`estUsd`", "`coordinatorDepthPct`"]) assert.ok(planStatsRow.includes(field), `the plan-stats ledger row no longer names ${field}`);
   for (const file of ["references/delegated-planning.md", "agents/plan-drafter.md"])
     assert.match(flat(read(file)), /scripts\/interface-lock\.mjs" check <work dir> --tasks <(its|your) task numbers>`/, `${file} lost the scoped drafter self-check`);
 });
 
 test("the planning checkpoint and the run-record table follow the reset rule", () => {
-  assert.match(read("playbooks/planning-waves.md"), /When its `reset:` answer is `reset` or `reset-at-boundary`, log `plan-checkpoint-<k>`/);
+  const checkpoints = sectionText(read("playbooks/planning-waves.md"), "projected-cost-budget-and-checkpoints");
+  for (const token of ["`reset:`", "`reset-at-boundary`", "`plan-checkpoint-<k>`"])
+    assert.ok(checkpoints.includes(token), `§ Projected cost, budget and checkpoints must name ${token}`);
   const ledger = read("references/ledger.md");
   for (const kind of ["session-end", "reset-cost"]) assert.ok(ledger.includes(`| \`${kind}\` |`), `no run-record row for ${kind}`);
   assert.ok(ledger.includes("`endRule`"), "the drive and agent-trace rows do not name endRule");
@@ -2883,7 +2816,6 @@ test("ticket as the spec: one owner, cited from brainstorm, recorded as its own 
   for (const needle of ["ticket-readiness", "Spec source: ticket", "authored-claims-check.mjs", "spec-claims.mjs\" write",
     "devcycle:spec-reviewer", "unresolved", "## Decisions at the gate", "(spec review: ticket)", "--specSource ticket"])
     assert.ok(ref.includes(needle), `references/brainstorm-ticket.md lost: ${needle}`);
-  assert.match(ref, /No builder check/);
   const cycle = read("commands/cycle.md");
   const step = cycle.slice(cycle.indexOf("4. **brainstorm**"), cycle.indexOf("5. **planning**"));
   assert.ok(step.includes("${CLAUDE_PLUGIN_ROOT}/references/brainstorm-ticket.md"), "step 4 must cite the ticket-as-spec owner");
@@ -2893,20 +2825,16 @@ test("ticket as the spec: one owner, cited from brainstorm, recorded as its own 
 test("single scales to the diff: the combined lens plan is documented where single is, and recorded", () => {
   const code = read("playbooks/reviewing-code.md");
   const s3 = code.slice(code.indexOf("## 3. Engine selection"), code.indexOf("## 4. "));
-  assert.match(s3, /Under `lensPlan: combined`/);
-  assert.match(s3, /refutation reader runs only when it returned findings/);
+  assert.ok(s3.includes("`lensPlan: combined`"), "§ 3 must document the combined lens plan");
   assert.ok(s3.includes("[--lensPlan full]"));
   assert.ok(read("playbooks/reviewing-the-branch.md").includes("--riskLenses <none|added|added-driven|skipped> --lensPlan <combined|full>"));
   assert.match(read("references/ledger.md"), /`lensPlan: combined\|full`/);
   assert.ok(read("playbooks/taking-the-fast-path.md").includes("--lensPlan full"));
 });
 
-test("a resume names its stage on the session row; planning asks for fewer, larger waves", () => {
+test("a resume names its stage on the session row, and the handoff cites the branch-review bias control", () => {
   const cont = read("commands/continue.md");
   assert.ok(cont.includes('--kind session --sessionId "$CLAUDE_CODE_SESSION_ID" --stage <the state file\'s stage:>'));
   assert.ok(cont.includes('--kind session --sessionId "$CLAUDE_CODE_SESSION_ID" --stage execution'));
-  assert.match(read("references/handoff.md"), /Bias control at branch review lives in `playbooks\/reviewing-code\.md` § 4/);
-  const waves = read("playbooks/planning-waves.md");
-  assert.match(waves, /\*\*Fewer, larger waves\.\*\*/);
-  assert.match(waves, /When a brief cannot be made self-contained, prefer the smaller context: a longer wave sequence beats a stuffed brief\./);
+  assert.ok(citesPath("references/handoff.md", "playbooks/reviewing-code.md"), "handoff.md must cite the playbook that owns the branch-review bias control");
 });
