@@ -14,6 +14,7 @@ import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { hostname } from "node:os";
 import { acquireDriveLock } from "../../scripts/drive-lock.mjs";
 import platform from "../../workflows/lib/platform.js";
+import { gitInit } from "./helpers.mjs";
 
 const { toPosixPath } = platform;
 
@@ -1096,4 +1097,120 @@ test("git as a command inside a substitution is still denied however it is spell
     "n=$(wc -l < x); git reset --hard",
   ])
     assert.equal(decide(REVIEWER, cmd), "deny", `expected deny: ${cmd}`);
+});
+
+// Promise P6 (docs/design/README.md § 19): while a cycle is active, the main thread may push its
+// topic branch but never a protected one, and a push the guard cannot resolve is denied.
+test("main thread may not push to a protected branch while a cycle is active", () => {
+  const cwd = cycleDir(stateAt("finish"));
+  for (const cmd of ["git push origin dev", "git push origin HEAD:dev", "git push origin feat/x:refs/heads/dev", "git push --force origin develop"])
+    assert.equal(decideMain(cwd, cmd), "deny", cmd);
+});
+
+test("main thread may push a topic branch while a cycle is active", () => {
+  const cwd = cycleDir(stateAt("finish"));
+  for (const cmd of ["git push -u origin feat/thing", "git push origin feat/thing:feat/thing"])
+    assert.equal(decideMain(cwd, cmd), "allow", cmd);
+});
+
+test("main thread push the guard cannot resolve is denied while a cycle is active", () => {
+  const cwd = cycleDir(stateAt("finish"));
+  for (const cmd of ["git push --all origin", "git push --mirror origin", "git push origin $BRANCH", "git push"])
+    assert.equal(decideMain(cwd, cmd), "deny", cmd);
+});
+
+test("a bare push follows the current branch: a topic branch passes, the default branch is denied", () => {
+  const cwd = cycleDir(stateAt("finish"));
+  const git = (...args) => spawnSync("git", ["-C", cwd, ...args], { encoding: "utf8" });
+  gitInit(cwd, ["-b", "main"]);
+  git("-c", "user.email=t@example.invalid", "-c", "user.name=t", "commit", "-q", "--allow-empty", "-m", "base");
+  assert.equal(decideMain(cwd, "git push"), "deny");
+  git("checkout", "-q", "-b", "feat/thing");
+  assert.equal(decideMain(cwd, "git push"), "allow");
+});
+
+test("main thread push is not judged outside a cycle", () => {
+  assert.equal(decideMain(cycleDir(null), "git push origin dev"), "allow");
+  assert.equal(decideMain(cycleDir(stateAt("done")), "git push origin dev"), "allow");
+});
+
+// One ambiguity class per case, over a repo whose default branch is main and whose checkout is a topic branch.
+function topicRepo() {
+  const cwd = cycleDir(stateAt("finish"));
+  const git = (...args) => spawnSync("git", ["-C", cwd, ...args], { encoding: "utf8" });
+  gitInit(cwd, ["-b", "main"]);
+  git("-c", "user.email=t@example.invalid", "-c", "user.name=t", "commit", "-q", "--allow-empty", "-m", "base");
+  git("checkout", "-q", "-b", "feat/thing");
+  return { cwd, git };
+}
+
+test("a push names the default branch in a spelling the guard normalizes: prefix, force marker, delete, ref path", () => {
+  const { cwd } = topicRepo();
+  for (const cmd of ["git push origin main", "git push origin +main", "git push origin HEAD:main", "git push origin feat/thing:refs/heads/main",
+    "git push --delete origin main", "git push origin :main", "git push -o ci.skip origin main", "git push --repo origin main", "git push --repo=origin dev",
+    "git push --force-with-lease origin main", "git push -- origin main", "git push origin 'main'"])
+    assert.equal(decideMain(cwd, cmd), "deny", cmd);
+});
+
+test("a push whose destination is a tag, a topic branch or a non-branch ref passes", () => {
+  const { cwd } = topicRepo();
+  for (const cmd of ["git push origin refs/tags/v1", "git push --tags origin", "git push origin feat/thing:refs/heads/feat/other", "git push -o ci.skip origin feat/thing",
+    "git push --force-with-lease origin feat/thing", "git push --repo=origin feat/thing", "git push -fu origin feat/thing"])
+    assert.equal(decideMain(cwd, cmd), "allow", cmd);
+});
+
+test("a push naming no refspec, or HEAD, follows the current branch", () => {
+  const { cwd, git } = topicRepo();
+  for (const cmd of ["git push origin", "git push origin HEAD", "git push -u origin HEAD"])
+    assert.equal(decideMain(cwd, cmd), "allow", cmd);
+  git("checkout", "-q", "main");
+  for (const cmd of ["git push origin", "git push origin HEAD", "git push -u origin HEAD"])
+    assert.equal(decideMain(cwd, cmd), "deny", cmd);
+  git("checkout", "-q", "--detach");
+  for (const cmd of ["git push", "git push origin", "git push origin HEAD"])
+    assert.equal(decideMain(cwd, cmd), "deny", cmd);
+});
+
+test("a push the guard cannot read is denied: a remote, an option or a refspec a variable, substitution or glob fills in", () => {
+  const { cwd } = topicRepo();
+  for (const cmd of ["git push $REMOTE feat/thing", "git push origin $(git branch --show-current)", 'git push origin "$BRANCH"', "git push origin feat/*",
+    "git push $OPTS origin feat/thing", "git push --branches origin", "git push origin :", "git push origin feat/thing:HEAD", "git push --mir origin"])
+    assert.equal(decideMain(cwd, cmd), "deny", cmd);
+});
+
+test("a push through -C follows that checkout; one the guard cannot place is denied", () => {
+  const { cwd, git } = topicRepo();
+  git("worktree", "add", "-q", "-b", "feat/other", join(cwd, "wt"));
+  const other = cycleDir(null);
+  assert.equal(decideMain(cwd, "git -C wt push"), "allow");
+  assert.equal(decideMain(cwd, "git -C wt push origin feat/other"), "allow");
+  assert.equal(decideMain(cwd, "git -C wt push origin main"), "deny");
+  assert.equal(decideMain(cwd, `git -C ${other} push`), "deny");
+  assert.equal(decideMain(cwd, "git --git-dir=.git push"), "deny");
+  assert.equal(decideMain(cwd, "GIT_DIR=.git git push"), "deny");
+  assert.equal(decideMain(cwd, "git -C $DIR push"), "deny");
+});
+
+test("a push behind a launcher is judged like a direct one", () => {
+  const { cwd } = topicRepo();
+  for (const cmd of ["sh -c 'git push origin main'", "env git push origin main", "timeout 30 git push origin main", "xargs git push origin", "git push origin main && echo done"])
+    assert.equal(decideMain(cwd, cmd), "deny", cmd);
+  for (const cmd of ["sh -c 'git push origin feat/thing'", "env git push origin feat/thing", "git push origin feat/thing && echo done"])
+    assert.equal(decideMain(cwd, cmd), "allow", cmd);
+});
+
+test("the deny for a push names the push, the stage and the protected branch", () => {
+  const { cwd } = topicRepo();
+  const { reason } = decideRaw({ cwd, tool_input: { command: "git push origin HEAD:main" } });
+  assert.match(reason, /git push/);
+  assert.match(reason, /stage: finish/);
+  assert.match(reason, /`main`/);
+  assert.match(reason, /command: git push origin HEAD:main/);
+  assert.doesNotMatch(reason, /git stash/);
+});
+
+test("a stash deny keeps its own wording, and a guarded dispatch still may not push at all", () => {
+  const { cwd } = topicRepo();
+  assert.match(decideRaw({ cwd, tool_input: { command: "git stash" } }).reason, /may not run git stash/);
+  assert.equal(decide(IMPLEMENTER, "git push origin feat/thing"), "deny");
 });
