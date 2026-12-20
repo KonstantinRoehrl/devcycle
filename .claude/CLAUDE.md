@@ -10,7 +10,7 @@ devcycle is a Claude Code plugin. `commands/*.md` are its runtime entry points (
 playbook, `playbooks/*.md` are the behavior specs each stage follows, and
 `references/*.md` are the shared mechanism docs those playbooks and commands point to
 instead of restating. There is no build step and no root `package.json`
-(`.github/claude-code/package.json` only declares CI's Claude Code versions for Dependabot) —
+(`.github/claude-code/package.json` only declares the Claude Code versions CI tests against) —
 scripts run directly under Node. The pinned Node version is in `.nvmrc`.
 
 ## Commands you'll actually run

@@ -53,9 +53,15 @@ jobs:
           V: ${{ steps.v.outputs.version }}
         run: |
           # Every push to main runs this, but only a release PR changes the version — so an
-          # unchanged version means this push was not a release and there is nothing to do.
+          # existing tag usually means this push was not a release. It can also mean an earlier
+          # run pushed the tag and failed to publish; the re-run then publishes from that tag.
           if git rev-parse -q --verify "refs/tags/devcycle--v$V" >/dev/null; then
-            echo "tag devcycle--v$V already exists — nothing to release"
+            if gh release view "devcycle--v$V" >/dev/null 2>&1; then
+              echo "tag and release devcycle--v$V already exist — nothing to release"
+              exit 0
+            fi
+            node scripts/bump-version.mjs --notes-for "$V" > .release-notes.md
+            gh release create "devcycle--v$V" --verify-tag --title "devcycle v$V" --notes-file .release-notes.md
             exit 0
           fi
           # Fails loudly on an empty section rather than publishing a release body that says

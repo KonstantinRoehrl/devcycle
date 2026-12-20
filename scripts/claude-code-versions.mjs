@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // The one reader of .github/claude-code/package.json, the Claude Code versions CI tests devcycle
-// against: the floor, and the current version Dependabot and the canary bump. The floor is a custom
-// field Dependabot never reads, so it moves only with a docs/decisions/README.md entry.
+// against: the floor, and the current version the canary bumps. The floor moves only with a
+// docs/decisions/README.md entry.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { SEMVER_RE, cmpSemver } from "./semver.mjs";

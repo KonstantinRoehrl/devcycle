@@ -93,15 +93,22 @@ jobs:
           node-version-file: ".nvmrc"
       - name: Validate manifests, playbooks, budget, fences
         run: node scripts/validate.mjs
+      # Each check below reports even when an earlier one failed, so a PR sees every result at once;
+      # a cancelled run still stops.
       - name: Redaction guard (host paths, session ids, deny-listed terms)
+        if: ${{ !cancelled() }}
         run: node scripts/redaction-check.mjs
       - name: Check for duplicated prose across the runtime surface
+        if: ${{ !cancelled() }}
         run: node scripts/duplication-check.mjs
       - name: Check that temp directories are created through the self-cleaning helper
+        if: ${{ !cancelled() }}
         run: node scripts/temp-dir-check.mjs
       - name: Check cross-references between docs and code
+        if: ${{ !cancelled() }}
         run: node scripts/xref-check.mjs --strict
       - name: Unit tests (node --test, stubbed CLIs — no model call, no API key)
+        if: ${{ !cancelled() }}
         run: node --test tests/unit/*.test.mjs
       - name: Report each entry point's context closure change against the PR base
         # Runs after a failed step too: an over-budget closure is what fails Validate, and this table
@@ -109,6 +116,7 @@ jobs:
         if: ${{ !cancelled() && github.event_name == 'pull_request' }}
         run: node scripts/context-report.mjs --diff HEAD^1 --markdown >> "$GITHUB_STEP_SUMMARY"
       - name: Secret scan — full history
+        if: ${{ !cancelled() }}
         env:
           # Pinned by version AND digest: a release asset is mutable, a checksum is not.
           GITLEAKS_VERSION: 8.30.1
@@ -188,9 +196,9 @@ jobs:
     # None of it needs an ANTHROPIC_API_KEY or a model call.
     # Two exact, blocking versions, both read from .github/claude-code/package.json by the
     # `versions` job: the FLOOR (`claudeCodeFloor`), the oldest Claude Code devcycle supports, which
-    # moves only with a docs/decisions/README.md entry; and the CURRENT version, which Dependabot
-    # bumps weekly and Canary bumps on a break. A release that adds a --strict warning turns its own
-    # bump PR red and no other PR.
+    # moves only with a docs/decisions/README.md entry; and the CURRENT version, which the daily
+    # Canary bumps when a newer release passes or breaks. A release that adds a --strict warning
+    # turns its own bump PR red and no other PR.
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     strategy:
@@ -212,6 +220,7 @@ jobs:
         with:
           node-version-file: ".nvmrc"
       - name: Install the pinned Claude Code CLI
+        id: install
         # Exact-version pin (never @latest) for reproducible CI; npm supplies the registry
         # integrity for the pin. The package runs a postinstall that fetches platform binaries,
         # so --ignore-scripts is not usable.
@@ -223,10 +232,12 @@ jobs:
           CI: "true"
         run: claude plugin validate . --strict < /dev/null
       - name: Validate the plugin manifest against the real loader
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         env:
           CI: "true"
         run: claude plugin validate .claude-plugin/plugin.json --strict < /dev/null
       - name: Run the hooks module's tests
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         env:
           CI: "true"
         run: claude plugin test . < /dev/null

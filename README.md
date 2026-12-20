@@ -117,8 +117,8 @@ Requires Claude Code 2.1.287 or later — earlier releases reject the manifest's
 On Windows, devcycle also needs [Git for Windows](https://gitforwindows.org/): its commands run in the Bash tool, the on-device stage launches the app through Git for Windows' `sh`, and stopping or listing processes uses its `ps` and `kill`. When devcycle cannot find one of them, it stops and names the missing tool; set `CLAUDE_CODE_GIT_BASH_PATH` to Git for Windows' `bin\bash.exe` if it is installed somewhere unusual.
 
 CI tests every change on two exact Claude Code versions, the floor above and a current release, both
-declared in `.github/claude-code/package.json`. Dependabot proposes each new release weekly, and the
-daily canary opens a bump PR when one breaks devcycle; see
+declared in `.github/claude-code/package.json`. The daily canary opens a bump PR into `dev` when a
+newer release passes, and when one breaks devcycle; see
 [`CONTRIBUTING.md` § Before opening a PR](CONTRIBUTING.md#before-opening-a-pr).
 
 **What the hooks module can see.** Besides its settings hooks, devcycle ships a hooks module
@@ -129,8 +129,8 @@ every hook it registers and every engine call it makes. In every session it look
 runs a short Node check (`node hooks/mod-sink.mjs check-joined`) to learn whether this session
 joined the run. Beyond that it acts only in a session that joined an active devcycle run, where
 what it writes are run-record rows of ids, counts and enum values. In any session it also relays the
-terminal notification `scripts/handoff-mark.mjs` asks for (`handoffNotification`), and, where it finds
-a `.devcycle/state.md`, checks the one file `.devcycle/drive-progress.json` beside it about every 300
+terminal notification `scripts/handoff-mark.mjs` asks for (`handoffNotification`). In a joined
+session it checks the one file `.devcycle/drive-progress.json` beside the state file about every 300
 ms (reading it only when it changed) to draw the drive band above the prompt while an unattended run's
 driver is running or an ended run awaits `/devcycle:continue`; that file is written by the
 unattended-run driver, and the band spends no model turn. The band shows the driver session (the

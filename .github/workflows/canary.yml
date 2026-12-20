@@ -1,6 +1,7 @@
 name: Canary
-# Runs devcycle's model-free checks against the latest Claude Code once a day, so a breaking release
-# opens or updates a bump PR into dev before a user reports it. It is not a required check and never blocks a PR.
+# Runs devcycle's model-free checks against the latest Claude Code once a day. A release that breaks devcycle,
+# or one that passes while CI still tests an older version, opens or updates a bump PR into dev, so CI follows
+# what users install. It is not a required check and never blocks a PR.
 # GitHub runs a schedule only from the default branch, so this tests what users have installed.
 on:
   schedule:
@@ -41,7 +42,14 @@ jobs:
       - name: Record the version under test
         id: version
         if: steps.install.outcome == 'success'
-        run: echo "version=$(claude --version < /dev/null | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+        run: |
+          printed="$(claude --version < /dev/null)"
+          version="${printed%% *}"
+          if [[ ! $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::Could not read a version from \"claude --version\": $printed"
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
       - name: Validate the marketplace on latest
         id: validate_marketplace
         if: steps.install.outcome == 'success'
@@ -92,10 +100,6 @@ jobs:
         run: |
           claude plugin list --json < /dev/null > "$RUNNER_TEMP/plugin-list.json"
           node scripts/canary-load-check.mjs "$RUNNER_TEMP/plugin-list.json"
-      - name: Run the golden-path suite
-        id: golden_path
-        continue-on-error: true
-        run: node --test tests/unit/golden-path.test.mjs
       - name: Re-run what failed on the pinned Claude Code
         id: pin
         if: >-
@@ -178,8 +182,7 @@ jobs:
           steps.install.outcome == 'failure' || steps.validate_marketplace.outcome == 'failure' ||
           steps.validate_manifest.outcome == 'failure' || steps.hooks_tests.outcome == 'failure' ||
           steps.marketplace_add.outcome == 'failure' || steps.plugin_install.outcome == 'failure' ||
-          steps.plugin_install_confirm.outcome == 'failure' || steps.load_check.outcome == 'failure' ||
-          steps.golden_path.outcome == 'failure'
+          steps.plugin_install_confirm.outcome == 'failure' || steps.load_check.outcome == 'failure'
         run: exit 1
   report:
     name: Open, update or close the Canary bump PR into dev

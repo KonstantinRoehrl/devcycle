@@ -40,7 +40,7 @@ function trackedFiles(repoRoot) {
 }
 
 export function detectStacks(files, registry) {
-  // A manifest under .github/ declares CI tooling (such as the Claude Code versions Dependabot bumps), not a stack the project is written in.
+  // A manifest under .github/ declares CI tooling (such as the Claude Code versions CI tests against), not a stack the project is written in.
   const matches = (signal, file) =>
     signal.startsWith("*.") ? extname(file) === signal.slice(1) : basename(file) === signal && !file.startsWith(".github/");
   return Object.entries(registry.stacks)

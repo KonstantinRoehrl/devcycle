@@ -9,26 +9,9 @@ import { chmodSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { spawnSync } from "node:child_process";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
+import { stepScript } from "./workflow-yaml.mjs";
 
 const PIN_STEP = "Re-run what failed on the pinned Claude Code";
-
-// The `run: |` block of the named step: every following line indented deeper than `run:`.
-function stepScript(workflowText, name) {
-  const lines = workflowText.split("\n");
-  const start = lines.findIndex((line) => line.trim() === `- name: ${name}`);
-  assert.notEqual(start, -1, `no step named "${name}"`);
-  const next = lines.findIndex((line, i) => i > start && /^\s*- (name|uses):/.test(line));
-  const stepEnd = next === -1 ? lines.length : next;
-  const runAt = lines.findIndex((line, i) => i > start && i < stepEnd && /^\s+run: \|$/.test(line));
-  assert.notEqual(runAt, -1, `step "${name}" has no run: | block`);
-  const indent = lines[runAt].match(/^\s*/)[0].length + 2;
-  const body = [];
-  for (const line of lines.slice(runAt + 1, stepEnd)) {
-    if (line.trim() && !line.startsWith(" ".repeat(indent))) break;
-    body.push(line.slice(indent));
-  }
-  return body.join("\n");
-}
 
 // One shell stub for every command the pin step runs: noisy stdout like the real CLIs, and a failure
 // plan in STUB_FAIL, ";"-separated "<command-line prefix>=<n>" entries. The first n calls of a command
@@ -158,6 +141,47 @@ test("the pin records its marketplace adds as their own output and judges neithe
   assert.deepEqual(blip.outputs, ["install=success", "marketplace_add=success", "load_check=success"]);
   const noMarketplaceNeeded = runPinStep(["hooks_tests"]);
   assert.deepEqual(noMarketplaceNeeded.outputs, ["install=success", "hooks_tests=success"], "validators and hooks tests need no marketplace");
+});
+
+// Runs the real version step with a stubbed `claude` that prints `claudeOutput` for `claude --version`.
+function runVersionStep(claudeOutput) {
+  const dir = makeTempDir("canary-version-");
+  const bin = join(dir, "bin");
+  mkdirSync(bin);
+  writeFileSync(join(bin, "claude"), `#!/bin/sh\nprintf '%s\\n' '${claudeOutput}'\n`);
+  chmodSync(join(bin, "claude"), 0o755);
+  const outputFile = join(dir, "github-output");
+  writeFileSync(outputFile, "");
+  const script = stepScript(readFileSync(".github/workflows/canary.yml", "utf8"), "Record the version under test");
+  const result = spawnSync("bash", ["-eo", "pipefail", "-c", script], {
+    cwd: dir,
+    encoding: "utf8",
+    env: { PATH: `${bin}:${process.env.PATH}`, HOME: dir, GITHUB_OUTPUT: outputFile },
+  });
+  return { ...result, outputs: readFileSync(outputFile, "utf8").split("\n").filter(Boolean) };
+}
+
+test("the version step records the version Claude Code prints", () => {
+  const run = runVersionStep("2.1.353 (Claude Code)");
+  assert.equal(run.status, 0, run.stderr);
+  assert.deepEqual(run.outputs, ["version=2.1.353"]);
+});
+
+test("the version step fails, naming what it read, when Claude Code prints no plain version", () => {
+  for (const printed of ["Claude Code 2.1.353", "v2.1.353 (Claude Code)", "2.1.353-beta.1 (Claude Code)", ""]) {
+    const run = runVersionStep(printed);
+    assert.notEqual(run.status, 0, `${JSON.stringify(printed)} must fail the step`);
+    assert.match(run.stdout + run.stderr, /Could not read a version from "claude --version": /);
+    assert.ok(run.stdout.includes(printed) || run.stderr.includes(printed), "the message carries the output it read");
+    assert.deepEqual(run.outputs, [], "no version is recorded");
+  }
+});
+
+test("a failing version step ends the canary job, so no verdict and no report job follow", () => {
+  const text = readFileSync(".github/workflows/canary.yml", "utf8");
+  const step = text.slice(text.indexOf("id: version"), text.indexOf("id: validate_marketplace"));
+  assert.doesNotMatch(step, /continue-on-error/);
+  assert.match(text, /needs\.canary\.outputs\.verdict != ''/, "the report job needs a verdict the failed job never wrote");
 });
 
 test("the confirmation step retries the install on latest in the clean latest config", () => {
