@@ -1071,3 +1071,29 @@ test("every guarded origin gets the substitution rule, an unguarded one is untou
     assert.equal(decide(origin, "git diff $(git merge-base HEAD origin/dev)..HEAD"), "allow", origin);
   assert.equal(decide("Explore", "echo $(git reset --hard)"), "allow");
 });
+
+// A43 (#646): the substitution tripwire matched `\bgit\b` inside a file name, so a read-only command that
+// named `block-destructive-git.mjs` beside a `$(…)` was denied to a guarded dispatch. git glued to a
+// word character, `-` or `.` is not the git command; a path to the binary, an escape or a quote still is.
+test("a guarded dispatch may run a read-only command naming a -git or .git file beside a substitution (A43)", () => {
+  for (const origin of [REVIEWER, IMPLEMENTER, "devcycle:spec-reviewer"])
+    for (const cmd of [
+      "n=$(wc -l < notes.txt); grep -c foo hooks/block-destructive-git.mjs",
+      "ls $(dirname hooks/block-destructive-git.mjs)",
+      "x=$(cat my-git.txt); echo $x",
+      "test -d $(pwd)/.git && echo repo",
+    ])
+      assert.equal(decide(origin, cmd), "allow", `expected allow for ${origin}: ${cmd}`);
+});
+
+test("git as a command inside a substitution is still denied however it is spelled (A43)", () => {
+  for (const cmd of [
+    "echo $(git reset --hard)",
+    "echo $(/usr/bin/git reset --hard)",
+    "echo $(\\git reset --hard)",
+    'echo $("git" reset --hard)',
+    "echo $(/usr/lib/git-core/git-reset --hard)",
+    "n=$(wc -l < x); git reset --hard",
+  ])
+    assert.equal(decide(REVIEWER, cmd), "deny", `expected deny: ${cmd}`);
+});

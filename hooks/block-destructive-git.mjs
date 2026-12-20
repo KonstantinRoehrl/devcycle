@@ -54,7 +54,7 @@
 // `case` label that hides it (`f(){ git reset; }; f`, `case x in *) git reset;; esac`), a
 // metacharacter glued flush against a neighbour (`f(){`), and a git OBFUSCATED by a backslash or
 // quote INSIDE a substitution (`` `gi\t reset` ``, `$(g\it reset)`) — the substitution detector is a
-// raw-text `\bgit\b` tripwire, so it sees the plain spelling but not the broken-up one — and a script
+// raw-text `GIT_WORD` tripwire (git not glued to a word character, `-` or `.`), so it sees the plain spelling but not the broken-up one — and a script
 // or git configuration that a heredoc writes and git itself then runs (an alias, `core.pager`), a
 // script that `echo`/`printf` writes and a shell then runs (`echo 'git reset --hard' > s; sh s`),
 // a read-only git's output being a writing option (trusted not to be, in the cooperative-dispatch
@@ -833,7 +833,7 @@ function gitStandIn(tokens) {
   const line = tokens.join(" ");
   const sub = scanShell(line)?.substitutions.find((s) => s.top && s.start === quote.length);
   const end = sub && sub.end + quote.length;
-  if (!sub || !/\bgit\b/.test(sub.inner) || line.slice(sub.end, end) !== quote || (end < line.length && line[end] !== " ")) return 0;
+  if (!sub || !GIT_WORD.test(sub.inner) || line.slice(sub.end, end) !== quote || (end < line.length && line[end] !== " ")) return 0;
   return line.slice(0, end).split(" ").length;
 }
 
@@ -973,7 +973,7 @@ function readOnlyAsData(text, scan, k) {
 // An unquoted heredoc body is data to the shell apart from its expansions, so one a heredoc reader
 // takes is data when each substitution in it names no git: its output only becomes file content.
 const expandsIntoData = (text, scan, sub) =>
-  !/\bgit\b/.test(sub.inner) &&
+  !GIT_WORD.test(sub.inner) &&
   scan.heredocs.some((doc) => doc.top && !doc.quoted && doc.start <= sub.start && sub.end <= doc.end && readOnlyAsData(text, scan, doc.segment));
 
 // A substitution that names no git and whose output only becomes arguments of a command that is
@@ -996,7 +996,7 @@ function feedsNoGit(text, segment) {
   return /^[\w.+-]+$/.test(name) && name !== "git" && name !== "source" && name !== "." && !WRAPPERS.has(name) && !launchesCommand(tokens);
 }
 function harmlessSubstitution(text, scan, sub) {
-  return !scan.complex && sub.top && !/\bgit\b/.test(sub.inner) && feedsNoGit(text, scan.segments[sub.segment]);
+  return !scan.complex && sub.top && !GIT_WORD.test(sub.inner) && feedsNoGit(text, scan.segments[sub.segment]);
 }
 
 // A dispatch's substitution that names git is classified instead of denied on sight (#276) when it
@@ -1098,7 +1098,7 @@ function singleQuotedIsData(text, scan, span) {
   const segment = segmentAt(scan, span[0]);
   if (!segment || !feedsNoGit(text, segment)) return false;
   const inner = scanShell(content);
-  return inner !== null && !inner.substitutions.some((sub) => /\bgit\b/.test(sub.inner)) && verdict(content) === null;
+  return inner !== null && !inner.substitutions.some((sub) => GIT_WORD.test(sub.inner)) && verdict(content) === null;
 }
 
 // Text with each [start, end) span replaced (spans may nest; an inner one is dropped with its outer).
@@ -1115,13 +1115,17 @@ function replaceSpans(text, spans) {
 
 // The substitution tripwire, unchanged in what it matches: a substitution token plus the word git
 // (and, on the main thread, the word stash) — but over the text minus what is proven data or
-// harmless, not over the raw command. It is a raw-text `\bgit\b` match, not a normalized-token scan,
+// harmless, not over the raw command. It is a raw-text `GIT_WORD` match, not a normalized-token scan,
 // so a git OBFUSCATED inside a substitution (`` `gi\t reset` ``, `$(g\it reset)`) is a stated bound
 // above, not caught.
+// git as a word not glued to a word character, `-` or `.`: a file name such as
+// `block-destructive-git.mjs` or `.git/` is not read as the command, while `/usr/bin/git`, `\git`
+// and `"git"` still are (A43, #646).
+const GIT_WORD = /(?<![\w.-])git\b/;
 const SUBSTITUTION_TOKEN = /`|\$\(|<\(|>\(|(?:^|\s)=\(/;
 const SUBSTITUTION_TOKENS = /`|[$<>=]\(/g;
 function substitutionTripwire(text) {
-  if (!SUBSTITUTION_TOKEN.test(text) || !/\bgit\b/.test(text)) return null;
+  if (!SUBSTITUTION_TOKEN.test(text) || !GIT_WORD.test(text)) return null;
   if (!guarded && driveLock !== null && DRIVE_WORD.test(text))
     return driveDenyReason("this command names `checkout`, `switch`, `reset` or `clean` beside a command substitution that may run git or fill in its arguments (deny-on-ambiguity)");
   if (!guarded && !/\bstash\b/.test(text)) return null;
@@ -1137,8 +1141,8 @@ function substitutionTripwire(text) {
 function verdict(text) {
   const scan = scanShell(text);
   if (!scan) {
-    if (!guarded && driveLock !== null && /\bgit\b/.test(text) && DRIVE_WORD.test(text)) return driveDenyReason();
-    if (/\bgit\b/.test(text) && (guarded || /\bstash\b/.test(text)))
+    if (!guarded && driveLock !== null && GIT_WORD.test(text) && DRIVE_WORD.test(text)) return driveDenyReason();
+    if (GIT_WORD.test(text) && (guarded || /\bstash\b/.test(text)))
       return denyReason(
         "run git in a command the guard cannot parse — an unterminated quote, substitution or heredoc (deny-on-ambiguity).",
         "this command names `stash` and git in text the guard cannot parse — an unterminated quote, substitution or heredoc (deny-on-ambiguity)."
