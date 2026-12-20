@@ -117,8 +117,8 @@ Requires Claude Code 2.1.287 or later — earlier releases reject the manifest's
 On Windows, devcycle also needs [Git for Windows](https://gitforwindows.org/): its commands run in the Bash tool, the on-device stage launches the app through Git for Windows' `sh`, and stopping or listing processes uses its `ps` and `kill`. When devcycle cannot find one of them, it stops and names the missing tool; set `CLAUDE_CODE_GIT_BASH_PATH` to Git for Windows' `bin\bash.exe` if it is installed somewhere unusual.
 
 CI tests every change on two exact Claude Code versions, the floor above and a current release, both
-declared in `.github/claude-code/package.json`. Dependabot proposes each new release weekly, and the
-daily canary opens a bump PR when one breaks devcycle; see
+declared in `.github/claude-code/package.json`. The daily canary opens a bump PR into `dev` when a
+newer release passes, and when one breaks devcycle; see
 [`CONTRIBUTING.md` § Before opening a PR](CONTRIBUTING.md#before-opening-a-pr).
 
 **What the hooks module can see.** Besides its settings hooks, devcycle ships a hooks module
@@ -129,8 +129,8 @@ every hook it registers and every engine call it makes. In every session it look
 runs a short Node check (`node hooks/mod-sink.mjs check-joined`) to learn whether this session
 joined the run. Beyond that it acts only in a session that joined an active devcycle run, where
 what it writes are run-record rows of ids, counts and enum values. In any session it also relays the
-terminal notification `scripts/handoff-mark.mjs` asks for (`handoffNotification`), and, where it finds
-a `.devcycle/state.md`, checks the one file `.devcycle/drive-progress.json` beside it about every 300
+terminal notification `scripts/handoff-mark.mjs` asks for (`handoffNotification`). In a joined
+session it checks the one file `.devcycle/drive-progress.json` beside the state file about every 300
 ms (reading it only when it changed) to draw the drive band above the prompt while an unattended run's
 driver is running or an ended run awaits `/devcycle:continue`; that file is written by the
 unattended-run driver, and the band spends no model turn. The band shows the driver session (the
@@ -138,8 +138,6 @@ session whose `--wait` is live), the live driven session, which runs on the coor
 model, effort and context use; to know the driver session, each `--wait` writes its session id,
 pid and process start time to `.devcycle/drive-watcher.json` beside the state file and removes
 them when it exits.
-
-At every session start a settings hook (`hooks/rewrite-hook-notice.mjs`) reads your Claude Code settings files, user and project, locally to detect a Bash-rewriting hook such as RTK's; it sends nothing anywhere and adds a short rule to the session only when it finds one.
 
 In a session whose repo has an active devcycle cycle, a hook (`hooks/answer-recorder.mjs`) records your answers to the questions the agent asks you. After each `AskUserQuestion` call it appends the question text and your answer, typed text included, to `.devcycle/answers.jsonl` beside the state file, and, in the cycle's ledger, writes the decision line when a question about a held task gate names that task and your answer is one of its three options (a narrowing also needs its command). It sends nothing anywhere, and the file stays in the gitignored `.devcycle/`. It also refuses an agent's `Write` or `Edit` to that file.
 
@@ -300,7 +298,7 @@ plugin ships. Start there.
   plan's gate commands and by `scripts/evidence-completeness-check.mjs` against each capture's
   `cmd:`, and a no-op when absent, keeping the plugin
   repo-agnostic. Every capture is written by `scripts/capture-evidence.mjs`, which runs the task's
-  gate command, so a capture's header, the report's `cmd:` and the gate cannot drift apart. The
+  gate command, or the task's own test command, and streams its output into the capture as it runs, so a capture's header, the report's `cmd:` and the command run cannot drift apart and a crashed run keeps what it printed. The
   contract itself lives in
   [`references/evidence.md`](references/evidence.md).
 

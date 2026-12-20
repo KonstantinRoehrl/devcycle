@@ -4,7 +4,7 @@
 // state file (`state: null`) is one `fs.stat` rejects, as the engine's does. The state file lives at
 // /repo, which by default is also the repo root, the directory holding `.git` (`root: null`: none).
 // `progress` is the text of the driver's progress file beside it (absent unless given), `progressMtime`
-// its mtime.
+// its mtime. `seen.touched` lists every path the module read or stat-ed, in order.
 
 export const RUN = '00000000000000a1';
 // A 200k window: over budget from 30k, hard stop from 40k.
@@ -21,12 +21,12 @@ export type World = {
 export const PROGRESS = '/repo/.devcycle/drive-progress.json';
 export type Run = { argv: string[]; init?: { stdin?: string } };
 export type Seen = {
-  runs: Run[]; status: (string | undefined)[]; versionReads: number; exists: string[];
+  runs: Run[]; status: (string | undefined)[]; versionReads: number; exists: string[]; touched: string[];
   notified: { text: string; title?: string }[]; canNotify: boolean;
 };
 
 export function session(on: any, world: World = {}): Seen {
-  const seen: Seen = { runs: [], status: [], versionReads: 0, exists: [], notified: [], canNotify: true };
+  const seen: Seen = { runs: [], status: [], versionReads: 0, exists: [], touched: [], notified: [], canNotify: true };
   const state = () => (world.state === undefined ? stateText() : world.state);
   on('session.version', () => {
     seen.versionReads += 1;
@@ -43,9 +43,11 @@ export function session(on: any, world: World = {}): Seen {
     return { value: (state() !== null && e.path === '/repo/.devcycle/state.md') || (root !== null && e.path === `${root}/.git`) };
   });
   on('fs.read', (_$: unknown, e: { path: string }) => {
+    seen.touched.push(e.path);
     return { value: (e.path === PROGRESS ? world.progress : state()) ?? '' };
   });
   on('fs.stat', (_$: unknown, e: { path: string }) => {
+    seen.touched.push(e.path);
     const progress = e.path === PROGRESS;
     const text = progress ? (world.progress ?? null) : state();
     if (text === null) throw new Error('ENOENT: no such file or directory');

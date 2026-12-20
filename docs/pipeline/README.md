@@ -71,7 +71,7 @@ flowchart TD
     CHK --> A_CHK[("on-device checklist")]:::structural
     A_EXEC --> BREVIEW
 
-    BREVIEW("Branch review<br/>fresh reviewer, or panel + red-team verification · decides whether on-device applies"):::stage
+    BREVIEW("Branch review<br/>fresh reviewer · decides whether on-device applies"):::stage
     BREVIEW --> A_BREV[("review verdict")]:::structural
     A_BREV -->|"findings — bounded rounds"| IMPL
     A_BREV -->|accepted| ONDEV
@@ -161,7 +161,8 @@ see `docs/design/`.
    claims about your repo against your code. After the reviewer's last pass, brainstorm saves the
    reviewer's Verified list and stamps it with
    `scripts/spec-claims.mjs write` (spec hash and HEAD) into `.devcycle/spec-claims.md`, so
-   planning's feasibility gate re-verifies only claims whose files changed.
+   planning's feasibility gate re-verifies only claims whose files changed. Your approval is recorded in the
+   state file, so a resumed session does not ask again while the spec is unchanged.
    A ready ticket that is not routine skips the drafted spec: the ticket's own copy is the spec, and
    brainstorm checks the repo paths and symbols it names against your code before you approve it
    (`references/brainstorm-ticket.md`).
@@ -182,8 +183,8 @@ see `docs/design/`.
    is committed.
 7. **Branch review** — a fresh reviewer (no memory of the implementation) reviews the whole
    branch against the spec: everything the spec asked for is there, nothing it didn't ask
-   for crept in. By default the review is one reviewer, and a panel only when the change
-   touches something risky and you approve it first (see `docs/configuration/`).
+   for crept in. The review is one reviewer per lens plus a refutation reader; a risk signal the change
+   matches is named in the report (see `docs/configuration/`).
    Once it passes, it decides whether on-device applies: a branch with no checklist whose diff
    renders nothing goes straight to finish.
 8. **On-device verification** — for changes a human can see: a checklist of outcomes to
@@ -237,8 +238,8 @@ ledger, and state file on disk are what carry the run forward, and the conversat
 produced them is not needed again. On re-entry `/devcycle:continue` locates that state file with
 `scripts/find-state-files.mjs`, a Node walk that consults no gitignore — so the gitignored
 `.devcycle/` directory cannot hide a state file from it the way it can from an ad-hoc
-`find`/`rg` search. Discovery also looks in each other worktree of the repo and labels a file that
-belongs elsewhere. `resume-check` refuses a cycle whose branch already landed or that belongs to
+`find`/`rg` search. It resumes the current checkout's one open cycle without asking and asks only between
+several; `--all` also lists each other worktree's cycles, labelled, as does a checkout with no open cycle. `resume-check` refuses a cycle whose branch already landed or that belongs to
 another checkout, and asks you what to do. Compacting is deliberately not one of the options: it leaves
 the expensive part of a context behind, where clearing actually returns it. Execution's
 wave boundaries can be handed to a driver instead — next section.

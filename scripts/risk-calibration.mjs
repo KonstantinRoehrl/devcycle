@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Local calibration for the built-in risk signals (scripts/risk-signals.mjs): how often
-// reviewDepth=auto would ask on a repo's recent squash-merged branches, one first-parent commit
+// the built-in signals would ask on a repo's recent squash-merged branches, one first-parent commit
 // each. Built-in signals only, never a repo's .claude/devcycle-risk.json, so the bar measures the
 // defaults. --write records the result in tests/fixtures/risk-calibration.json, which
 // tests/unit/risk-calibration.test.mjs holds to the ceiling and to the current patterns' hash.
@@ -13,7 +13,7 @@ import { fileURLToPath } from "node:url";
 import { atomicWrite } from "./atomic-write.mjs";
 import { parseFlags } from "./cli-flags.mjs";
 import { isMain } from "./is-main.mjs";
-import { matchSignals, rangeChanges } from "./review-depth.mjs";
+import { matchSignals, rangeChanges } from "./review-risk.mjs";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const FIXTURE = join(ROOT, "tests/fixtures/risk-calibration.json");

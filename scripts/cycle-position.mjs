@@ -103,7 +103,7 @@ export function executionSummary(root, devcycleDir, stateText, run) {
   return `${planned.length - next.length} of ${planned.length} plan tasks committed${next.length ? `; next: ${next.slice(0, NEXT_LISTED).join(", ")}${more}` : ""}`;
 }
 
-// Both review engines keep a lens's result as it resolves (workflows/lib/result-store.js), so a stopped
+// The review engine keeps a lens's result as it resolves (workflows/lib/result-store.js), so a stopped
 // round shows what finished even though the stage log only records the refutation. The underscore
 // files (_args.json, _lenses.json, _refutation.json) are a round's bookkeeping, not lens results.
 export function branchReviewSummary(devcycleDir) {

@@ -115,16 +115,14 @@ what comes next, `depthBand` is this session's band and `depthReset` the reset r
 3. **Dispatch devcycle:implementer** with that brief only, never session history or other tasks'
    reports, on the `dispatchModel` `task-dispatch.mjs` prints (no override when `null`) and, unless its
    `effort` is `inherit`, with that as the Agent tool's `effort` (`agent-effort-parameter` row;
-   `references/model-routing.md` § Roles), in a response with no
-   `Bash` call (`references/delegation.md` § One Bash call per response). The dispatch prompt must NEVER
+   `references/model-routing.md` § Roles), in a `Bash`-free response if `references/delegation.md`
+   § One Bash call per response binds. The dispatch prompt must NEVER
    instruct the implementer to commit, stage, or push. Immediately before it, give the brief to
    `task-dispatch.mjs --role implementer` (a fix pass adds
    `--round <n>`; add `--steps-unspecified` when a step fails to name its file and expected behavior) on stdin as a quoted heredoc (`<<'EOF'`) — one `node` call, nothing chained to it,
    no `$(…)` in its flags: the one form the git guard reads as data. Dispatch the file at its
    `briefPath`, never the piped text. Its prompt names that
-   path verbatim: `dispatch-health.mjs` binds the agent to its dispatch by it. While the wave setup's
-   `dispatchable` list holds another uncommitted task, or another task is in flight, add
-   `--capture-cmd "<testCmd>"` (none when `testCmd` is null): the implementer captures its own tests,
+   path verbatim: `dispatch-health.mjs` binds the agent to its dispatch by it. Add `--capture-cmd "<testCmd>"` whenever the wave setup gives the task a `testCmd` (none when it is null): the implementer captures its own tests,
    and the whole gate runs at commit (`references/evidence.md` § File-backed evidence). The
    implementer returns the envelope `references/delegation.md` defines, never the report body; its
    on-device count triggers the checklist below.

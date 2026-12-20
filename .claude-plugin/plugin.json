@@ -1,6 +1,6 @@
 {
   "name": "devcycle",
-  "version": "0.41.3",
+  "version": "0.41.4",
   "description": "Opinionated pipeline from a feature, bug, or refactor description to a verified, publish-ready implementation: scoped interview, wave-based plan, parallelized subagent execution, branch review, on-device UI verification via claude-in-chrome, and GitHub reconcile — layered on the superpowers skill set, with a doctor/learn loop that benchmarks and improves the pipeline from session to session.",
   "author": {
     "name": "Konstantin Röhrl",
@@ -92,18 +92,6 @@
       "title": "Planning budget (USD)",
       "default": 0,
       "description": "A dollar ceiling for the planning stage's projected cost. When the projection at the task cut exceeds it, planning asks whether to proceed, switch strategy or reduce scope. A non-negative amount with at most two decimals; 0 (default) sets no budget. Default: 0."
-    },
-    "reviewDepth": {
-      "type": "string",
-      "title": "Review depth",
-      "default": "auto",
-      "options": [
-        "auto",
-        "profile",
-        "single",
-        "panel"
-      ],
-      "description": "Branch review engine. auto (default) is risk-based: single unless the change touches a sensitive area (auth and security, hooks, CI and release, migrations, secrets, dependencies, process execution, weakened tests), and then it asks before running the panel, with a cost estimate; never by diff size, at every profile. profile → the profile's branch-review row (single at lean and standard, panel at thorough). single or panel → that engine, verbatim; single never runs a panel. One of: auto, profile, single, panel. Default: auto."
     },
     "onDeviceGate": {
       "type": "string",

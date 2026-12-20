@@ -1,6 +1,6 @@
 // Claude Code's own settings, read as Claude Code reads them: the config home (CLAUDE_CONFIG_DIR when
 // set, ~/.claude otherwise) and the effort a session started in a checkout runs at.
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { cmpSemver, SEMVER_RE } from "./semver.mjs";
@@ -28,8 +28,32 @@ export function claudeConfigHome(env = process.env) {
   return env.CLAUDE_CONFIG_DIR || join(homedir(), ".claude");
 }
 
+// The per-OS managed settings directories: row `managed-settings-paths` of references/platform-sources.md § Facts.
+// verified against Claude Code 2.1.353 on 2026-12-20
+export const MANAGED_SETTINGS_DIRS = Object.freeze({ darwin: "/Library/Application Support/ClaudeCode", linux: "/etc/claude-code", win32: "C:\\Program Files\\ClaudeCode" });
+
+// Every settings file whose permission rules can bind a session started in cwd: local, project and user
+// files, then the managed file and its drop-ins in name order. Existence is the caller's
+// to judge. A drop-in directory that exists but cannot be listed is returned as its own path, so the
+// caller's read of it fails and clamps rather than skipping rules it could not see.
+export function permissionSettingsPaths({ env = process.env, cwd, repoRoot, mainRoot = repoRoot, managedDir }) {
+  const local = (dir) => join(dir, ".claude", "settings.local.json");
+  const project = (dir) => join(dir, ".claude", "settings.json");
+  const paths = [local(repoRoot), local(mainRoot), local(cwd), project(repoRoot), project(cwd), join(claudeConfigHome(env), "settings.json")];
+  if (managedDir) paths.push(join(managedDir, "managed-settings.json"), ...managedDropIns(join(managedDir, "managed-settings.d")));
+  return [...new Set(paths)];
+}
+
+function managedDropIns(dir) {
+  try {
+    return readdirSync(dir).filter((name) => name.endsWith(".json") && !name.startsWith(".")).sort().map((name) => join(dir, name));
+  } catch (error) {
+    return error.code === "ENOENT" ? [] : [dir];
+  }
+}
+
 // Local, then project, then user settings; a missing or unparseable file is skipped.
-export function settingsFiles(env, cwd) {
+function settingsFiles(env, cwd) {
   const paths = [join(cwd, ".claude", "settings.local.json"), join(cwd, ".claude", "settings.json"), join(claudeConfigHome(env), "settings.json")];
   return paths.flatMap((path) => {
     try {

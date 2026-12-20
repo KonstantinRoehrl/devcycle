@@ -17,14 +17,15 @@ does for on-device when nothing renders (`playbooks/reviewing-the-branch.md`
 § Handoff). The finish stage emits the pipeline's final block. The block shape:
 
 ```markdown
+<the lead: line handoff-mark.mjs printed, verbatim>
+
 ## Handoff
 - Stage completed: <stage>
 - Artifacts: <paths, one per line>
 - Lessons read: <N matched / M consulted>
 - Carry-overs: <pinned interfaces / open decisions, or "none">
-- Context depth: <n> (<pct>% of window, <band>; reset: <action> by the <rule> rule, carried $<c> of $<K> <source>)
+- Context depth: <the probe's line, verbatim, after its leading "depth: ">
 - Context action: <Continue | Clear + /devcycle:continue | Fresh session>
-- Compaction hint: Keep <X>. Drop <Y>. (present only when the action is `Continue`; every other boundary clears and carries no Keep/Drop payload)
 ```
 
 `Lessons read:` is populated from the stage's own `--match`/`--lessons` result — the count matched
@@ -51,7 +52,8 @@ block is emitted, run
 with `--action` from the boundary's context action below (`started` and `stopped` are the driver
 paths `references/drive.md` owns; `/devcycle:stop` uses `continue`, since a person is present) and, at a wave → wave boundary, `--completed 'wave <n> of <m>'`, and `--rule table` when the boundary's row is fixed rather than a `Reset rule` row and the ceiling override did not decide the action, so the `session-end` row names the table and not the probe's rule. It rewrites the state file's `handoff:` row, whose meaning
 `references/resume.md` § The state file owns, and prints the notifications the
-`handoffNotification` knob asks for. A `notify: terminal` line is the hooks module's to raise. Send
+`handoffNotification` knob asks for. It also prints a `lead:` line, and the block's first line is
+that text, verbatim (`scripts/handoff-mark.mjs` owns the wording). A `notify: terminal` line is the hooks module's to raise. Send
 a `notify: push <message>` line's message with the PushNotification tool, or, where the session has
 no such tool, say so and go on: a missing notification never holds a handoff. In a
 driven session the call changes nothing.
@@ -85,26 +87,26 @@ Pick the context action from this table and recommend it to the user explicitly.
 action takes exactly three values — `Continue`, `Clear + /devcycle:continue`, `Fresh session`. A
 fixed row gives its own; a `Reset rule` row takes the one the reset rule picks, below.
 
-| Boundary | Action | Keep | Drop |
-| --- | --- | --- | --- |
-| scoping → brainstorm | Reset rule | scope path, confirmed constraints, open `<tbd>`s | interview transcript, research output |
-| scoping → diagnosis (bugs) | Reset rule | scope path, reproduction steps | interview transcript |
-| audit → brainstorm (findings selected) | Reset rule | audit path, the selected findings | audit transcript, rejected findings |
-| diagnosis → brainstorm (root cause established) | Reset rule | n/a — clears | n/a — clears |
-| brainstorm → planning (spec approved) | Reset rule | n/a — clears | n/a — clears |
-| planning → execution (plan approved) | Reset rule | n/a — clears | n/a — clears |
-| wave → wave (within execution) | Reset rule | n/a — clears (unattended: the driver's next session is the clear, never the rule's) | n/a — clears |
-| execution → branch-review | Reset rule | n/a — clears | n/a — clears |
-| branch-review → on-device | Fresh session | n/a — clears | n/a — clears |
-| branch-review → finish (no rendered surface) | Reset rule | n/a — clears | n/a — clears |
-| fast-path → finish | Reset rule | branch, what changed | the implementation conversation |
-| sweep → finish | Reset rule | branch, sweep report path | per-file sweep output |
-| on-device → finish | Reset rule | n/a — clears | n/a — clears |
-| on-device → on-device (Fix) | Fresh session | n/a — clears | n/a — clears |
-| finish → on-device (the finish guard returns the cycle) | Reset rule | n/a — clears | n/a — clears |
-| receiving-review → (end), in-cycle | Continue | — | — |
-| receiving-review → brainstorm (reopen recommended) | Reset rule | `.devcycle/reopen-request.md` | the triage and reply conversation |
-| finish → (end) | Continue | — | — |
+| Boundary | Action |
+| --- | --- |
+| scoping → brainstorm | Reset rule |
+| scoping → diagnosis (bugs) | Reset rule |
+| audit → brainstorm (findings selected) | Reset rule |
+| diagnosis → brainstorm (root cause established) | Reset rule |
+| brainstorm → planning (spec approved) | Reset rule |
+| planning → execution (plan approved) | Reset rule |
+| wave → wave (within execution) | Reset rule (unattended: the driver's next session is the clear, never the rule's) |
+| execution → branch-review | Reset rule |
+| branch-review → on-device | Fresh session |
+| branch-review → finish (no rendered surface) | Reset rule |
+| fast-path → finish | Reset rule |
+| sweep → finish | Reset rule |
+| on-device → finish | Reset rule |
+| on-device → on-device (Fix) | Fresh session |
+| finish → on-device (the finish guard returns the cycle) | Reset rule |
+| receiving-review → (end), in-cycle | Continue |
+| receiving-review → brainstorm (reopen recommended) | Reset rule |
+| finish → (end) | Continue |
 
 Bias control at branch review lives in `playbooks/reviewing-code.md` § 4: every lens reviewer and the refutation reader is a fresh-context subagent, so the session that ran execution only orchestrates, and the reset rule decides `execution → branch-review` like any `Reset rule` row. The two `Fresh session` rows (the app and browser environment, not cost) and the two `Continue` rows are fixed: the reset rule never decides them.
 
@@ -113,9 +115,7 @@ Bias control at branch review lives in `playbooks/reviewing-code.md` § 4: every
 `continue` (carrying this context has cost less than a reset into that stage), and
 `Clear + /devcycle:continue` on any other answer — `reset`, `reset-at-boundary` (the cost could
 not be computed and the fallback bands of `scripts/depth-bands.mjs` say stop), or `unknown`. A
-fallback answer says it is one; it is never free to stay. When a `Reset rule` row continues and
-its Keep and Drop read `n/a — clears`, the hint keeps the paths the state file records and drops
-this stage's working transcript.
+fallback answer says it is one; it is never free to stay.
 
 ## Await the context action — never run past a recommended compact or clear
 
@@ -140,7 +140,9 @@ subagent or background task, and until then names neither that nor the clear.
 **Proceeding without a clear.** When this session goes on past a boundary — a `Continue` action,
 or the user telling it to continue anyway — run
 `node "${CLAUDE_PLUGIN_ROOT}/scripts/handoff-mark.mjs" --state .devcycle/state.md --pending` before
-the next stage's first work.
+the next stage's first work. A walked session that ends its turn after a `Continue` ready
+mark without that `--pending` mark is sent back once by `hooks/proceed-guard.mjs`; ending the turn
+again ends it.
 
 The gate is unconditional for the agent and overridable only by the user. The orchestrator may
 not decide on its own judgment that this particular boundary is cheap enough to run through —

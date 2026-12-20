@@ -42,9 +42,6 @@ where contents are read from per "Deriving a branch's file set" in
   nothing, and review that stabilized set — correctness routinely depends on untouched code.
 - **Frontier**: if that set exceeds what the profile can genuinely read, review the highest-risk
   subset and name **every** file left at the frontier, with its reason, in the coverage statement.
-  The panel engine realizes this as `maxChunks` (§ 3): it enforces the profile's ceiling on diff
-  chunks and discloses the deferred set in its `COVERAGE WARNING`, rather than leaving the cutoff
-  to the reviewer's judgment.
 
 ## 1. Discovery and the criteria interview — audit runs and `/devcycle:maintain` (maintain skips discovery, not the interview)
 
@@ -108,77 +105,60 @@ Then, for every caller, read that same file — owner of the catalog, the sourci
 seed index — and group the criteria into **2–5 lens charters**, **by kind, not by count**: related
 criteria share a lens so each reviewer holds a charter it can actually hold ("correctness and data
 contracts across boundaries", "the repo's own documented conventions"), and a lens is never one
-criterion wide. Below two it stops being a panel; above five each charter thins. Each charter names
+criterion wide. Below two it stops being a multi-lens review; above five each charter thins. Each charter names
 what it measures against, so findings can carry it. With a `specPath`, one lens is spec compliance.
 Read `${CLAUDE_PLUGIN_ROOT}/references/abstraction-and-strengths.md`: its Strengths rule binds every
 lens, and its Abstraction section applies when that criterion is confirmed.
 
 ## 3. Engine selection
 
-`reviewDepth` on the `knobs:` line decides the engine, and a script enforces it. Every caller runs it
-once, before any engine, passing `--caller cycle --run <state.run>` when a state file's `run:` is in
-hand and `--caller standalone` otherwise:
+Every review runs `single`; the risk scan decides whether to ask one question first. Every caller first runs `select` once, passing `--caller cycle --run <state.run>`
+when a state file's `run:` is in hand and `--caller standalone` otherwise, and `--lenses <lens count>`
+from § 2:
 
 ```bash
-node "${CLAUDE_PLUGIN_ROOT}/scripts/review-depth.mjs" select --reviewDepth <knob> --scope <branch|files|repo> --profile <profile> --caller <cycle|standalone> [--run <id>] --lenses <lens count> [--base "$base" --branch "$branch" | --paths <path>…] [--lensPlan full]
+node "${CLAUDE_PLUGIN_ROOT}/scripts/review-risk.mjs" select --scope <branch|files|repo> --caller <cycle|standalone> [--run <id>] --lenses <lens count> [--base "$base" --branch "$branch" | --paths <path>…] [--riskAnswer skipped] [--lensPlan full]
 ```
 
-It prints one JSON object and writes the decision record at its `recordPath`. `single` and `panel`
-run that engine whatever the change holds; under `single` a `note` names any matched risk signal, and
-the report states it without acting on it. `auto` scans the changed paths and added lines for risk
-signals, never their size. The script owns the built-in list, and a repo extends or quiets it in
-`.claude/devcycle-risk.json`. No match, a whole-repo scope or a failed scan is `single`. A match is
-`ask`: before any engine, ask one question that names each entry of `signals` with its `paths`, says
-panel mode can be expensive, gives `estimate` labelled as an estimate (`lowUsd`–`highUsd` for
-`chunks` × `lenses` lens jobs) and how many chunks `unreviewedChunks` leaves unreviewed, and offers
-**Panel** and **Single**, neither recommended. An Other answer is Panel only when it plainly
-chooses the panel, and it appends `user-correction-at-gate` inside a cycle run (`references/ledger.md` owns that condition). Record the answer before any engine runs:
+It prints one JSON object and writes the decision record at its `recordPath`. It scans the changed
+paths and added lines for risk signals, never their size. The script owns the built-in list; a repo
+extends or quiets it in `.claude/devcycle-risk.json`. A non-zero exit means no question: the review runs
+§ 2's lenses, stderr in the risk line.
+
+Verdict `single` runs § 2's lenses as they are. Verdict `ask-lenses` means a risk signal matched: before
+any reviewer is dispatched, ask one AskUserQuestion that names each entry of `signals` with its `paths`,
+proposes one or more extra lens charters that cover them (worded against
+`references/quality-criteria.md`), says each counts toward the 2–5 lens charters and, when `lensRoom` is
+smaller than the proposal, which existing lens each would merge into, and offers **Add** or **Skip**.
+Record the reply:
 
 ```bash
-node "${CLAUDE_PLUGIN_ROOT}/scripts/review-depth.mjs" consent --answer <panel|single> --caller <cycle|standalone>
+node "${CLAUDE_PLUGIN_ROOT}/scripts/review-risk.mjs" answer --caller <cycle|standalone> --riskLenses <added|added-driven|skipped> [--lens <key>=<charter>]…
 ```
 
-Driven, `ask` is a `needs-user` stop. A non-zero exit from either call means `single`, and its stderr
-goes in the depth line.
-
-**`panel`** runs the constructed lenses through the workflow:
-
-```bash
-node "${CLAUDE_PLUGIN_ROOT}/workflows/review-panel.js" '{"scope":{"ref":"<base>..<branch>"},"specPath":"<path>","lenses":[{"key":"<key>","charter":"<charter>"}],"maxChunks":<maxChunks>,"decisionPath":"<recordPath>"}'
-```
-
-One JSON argv: `scope` carries exactly one of `ref` or `paths`, `specPath` is omitted when no spec
-governs the scope, `lenses` mixes built-in keys and `{key, charter}` objects.
-`resultDir`, which only the branch-review stage passes, names a directory
-directly under `.devcycle/review/`: the panel writes each lens's result and each refutation verdict
-there as it resolves, and a rerun over that directory runs only what has no result, or, given
-`{"resultDir":"<dir>"}` alone, does so with the arguments the directory saved. The JSON report is stdout ONLY — progress goes to stderr. When
-`branchReviewModel` resolves to an explicit id per `${CLAUDE_PLUGIN_ROOT}/references/model-routing.md`,
-export it (`DEVCYCLE_PANEL_MODEL=<id> node ...`) or
-the CLI's default silently replaces the user's binding choice; on the session tier omit it. `decisionPath` is `select`'s `recordPath`, and the panel saves it with the other arguments.
-
-`maxChunks` is `select`'s `maxChunks`, the profile's ceiling on how many diff chunks the panel reviews; past it
-the panel reviews the highest-churn chunks and names the deferred files in its `COVERAGE WARNING`.
-
-The panel splits an oversize diff at file — and, for a lone file past the cap, `@@` hunk —
-boundaries into chunks each within the cap and runs every lens over every chunk, so the whole diff
-is reviewed rather than sampled. The `COVERAGE WARNING` its summary can open with fires whenever any
-input reached the reviewers truncated — an oversize lone hunk, an oversize spec, or an oversize
-file list.
+An Other answer that names its own lens is `added` with that charter, anything else is `skipped`, and
+either appends `user-correction-at-gate` inside a cycle run (`references/ledger.md` owns that
+condition). Driven (unattended), the question is not asked: add the proposed lenses, record
+`added-driven` as the `--riskLenses` value, and name them in the report; there is no stop. The decision
+record keeps each added lens's key and charter (`addedLenses`), which a `select` re-run for the same run
+returns with the answer. Every round's `save-lenses` payload is § 2's lenses plus those, so a round
+that died before saving its lens set, and each later round, seed them again. A matched signal keeps the `full` plan
+whatever the answer.
 
 **`single`** dispatches one fresh-context `devcycle:red-team-reviewer` per lens, in parallel, then one
-refutation reader: one reviewer dispatch per lens plus one, and a complete review in its own right,
-not a degraded panel.
-Under `lensPlan: combined` — `select` returns it for a small one-package diff with no risk signal, a rule `scripts/review-depth.mjs` owns — the lens reviewers are one: a single reviewer whose charter is every lens's charter as one lens, keyed `combined`, and step 3's refutation reader runs only when it returned findings. Under `full`, each lens is its own reviewer.
+refutation reader.
+Under `lensPlan: combined` — `select` returns it for a small one-package diff with no risk signal, a rule `scripts/review-risk.mjs` owns — the lens reviewers are one: a single reviewer, keyed `combined`, whose charter is every lens's charter in one, and step 3's refutation reader runs only when it returned findings. Under `full`, each lens is its own reviewer.
 
 1. **Lens reviewers.** Each gets § 4's payload narrowed to its own lens charter, plus the matched
    lessons and, when the caller supplied them, § 2's orientation digest and hotspot list. The prompt
    names the scope form under review (`branch`, `files` or `repo`) and asks for one JSON block,
    `{"findings":[…],"strengths":[…]}`: each finding carries `file`, `line` (an integer or `null`),
    `claim`, `severity`, `measuredAgainst` and `needsExecution`, each strength `file`, `line`, `claim`
-   and `measuredAgainst`. The agent's Verdict format is for standalone dispatch only. The model is
+   and `measuredAgainst`. This step owns the per-finding JSON shape, and `scripts/lens-results.mjs`
+   validates it. The agent's Verdict format is for standalone dispatch only. The model is
    `branchReviewModel` per `references/model-routing.md`, omitted on the session tier.
-2. **Result files** — only with a `resultDir`, which only the branch-review stage passes. Run
+2. **Result files** — only with a `resultDir`, a directory directly under `.devcycle/review/` that only the
+   branch-review stage passes. Run
    `node "${CLAUDE_PLUGIN_ROOT}/scripts/lens-results.mjs" missing --dir <resultDir>` first. A saved
    lens set dispatches only the lenses its `missing` lists, with the charters
    `node "${CLAUDE_PLUGIN_ROOT}/scripts/lens-results.mjs" lenses --dir <resultDir>` prints, and takes the
@@ -214,11 +194,6 @@ the review is invalid: file it as a blocking process finding in
 `${CLAUDE_PLUGIN_ROOT}/references/findings.md`'s shape, record nothing more from that dispatch, and
 re-run every unrecorded reviewer from the clean tree.
 
-**`panel→single` degradation is a first-class path, not an apology.** A missing or non-zero
-`review-panel.js` means the panel is unavailable: **exit 1 means the panel failed, never that findings
-exist, and is never a review verdict.** Fall back to `single` and disclose it in the engine line — a
-fallback presented as a panel run makes the review unauditable. Exit 3 with a `[review-panel] REFUSED:` line is not that path: the decision record does not allow a panel, so run `single` and give its reason in the depth line.
-
 ## 4. Fresh context, verify → dedup → rank, and what this returns
 
 **Fresh context is bias control and non-negotiable.** A reviewer that watched the code being written
@@ -235,7 +210,7 @@ path where feasible, per `findings.md`'s evidence discipline. A headline number 
 a normalization step every other code path performs can read as correct from the source alone and
 still be wrong in practice. Unverified findings are marked, never dropped; findings are then
 deduplicated across lenses and ranked: read `${CLAUDE_PLUGIN_ROOT}/references/findings.md` for
-the severity vocabulary, core fields, evidence discipline and machine ordering they follow. Depth
+the severity vocabulary, core fields, evidence discipline and machine ordering they follow. The risk answer
 never weakens step 1 or this pass, which is real machinery at every profile rather than a paragraph
 performed by hand. A red test explained
 as pre-existing/flaky/unrelated/environmental without a logged clean-HEAD-vs-change reproduction
@@ -253,14 +228,11 @@ dependency in the finding itself; the findings document carries it into its orde
 
 **The branch-review stage returns exactly this and stops**, never reading the findings document
 playbook: findings in `references/findings.md`'s shape plus an **engine line** naming what ran —
-`single`, `single + user-run code-review`, `panel`, or
-`panel→single (panel unavailable: <reason>)` — recorded verbatim, no
-variants — and a **depth line**, the `depthLine` the last `review-depth.mjs` call printed, verbatim:
-`Depth: single (set)`, `Depth: panel (set)`, `Depth: auto → single (no risk signal)`,
-`Depth: auto → single (whole-repo scope; reviewDepth=panel available)`,
-`Depth: auto → single (declined; signals: <labels>)`, `Depth: auto → panel (approved; signals: <labels>)`
-or `Depth: auto → single (scan failed: <why>)`; or `Depth: single (launcher refused: <why>)` when the
-panel refused its record. An audit run states the same line in its coverage statement.
+`single` or `single + user-run code-review`, recorded verbatim, no
+variants — and a **risk line**, the `riskLine` the last `review-risk.mjs` call printed, verbatim, in
+exactly one of these forms: `Risk: no signal`, `Risk: scan failed (<why>)`,
+`Risk: whole-repo scope, not scanned`, `Risk: <labels> → lenses added: <keys>`,
+`Risk: <labels> → lenses added (driven): <keys>` or `Risk: <labels> → lenses skipped`. An audit run states the same line in its coverage statement.
 The rounds-and-cap loop, spec-requirement enumeration, the ledger cross-check and every
 state-file and handoff duty belong to that stage. An audit run or a `/devcycle:maintain` pass then
 reads `${CLAUDE_PLUGIN_ROOT}/playbooks/writing-the-findings-document.md`, at every scope.

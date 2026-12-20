@@ -10,7 +10,7 @@ import agentCli from "../../workflows/lib/agent-cli.js";
 import { makeFakeBin } from "./helpers.mjs";
 
 const {
-  resolveCommand, spawnSpec, promptArgs, quoteCmdShimArg, projectSlug, toPosixPath, repoPath, isWindows, shCommand, parseMsysPs, treeTarget, signalTree, treeAlive, killChildTree, processStartTime, startTimeMatches, holderAlive, gitRootFromExecPath, msysTool,
+  resolveCommand, spawnSpec, promptArgs, quoteCmdShimArg, projectSlug, toPosixPath, repoPath, currentPlatform, isWindows, shCommand, parseMsysPs, treeTarget, signalTree, treeAlive, killChildTree, processStartTime, startTimeMatches, holderAlive, gitRootFromExecPath, msysTool,
   listProcesses, parseCimProcesses, joinWindowsRows,
   FAKE_BIN_MARKER, GUARDED_TOOLS,
 } = platform;
@@ -233,6 +233,11 @@ test("toPosixPath turns backslashes into slashes on win32 and nowhere else", () 
 test("repoPath is the forward-slash path relative to the repo root, on either platform", () => {
   assert.equal(repoPath("C:\\r", "C:\\r\\.devcycle\\reports\\1.md", { platform: "win32" }), ".devcycle/reports/1.md");
   assert.equal(repoPath("/r", "/r/.devcycle/reports/1.md", { platform: "linux" }), ".devcycle/reports/1.md");
+});
+
+test("currentPlatform returns the injected platform, else this process's", () => {
+  assert.equal(currentPlatform({ platform: "linux" }), "linux");
+  assert.equal(currentPlatform(), process.platform);
 });
 
 test("isWindows answers for the platform it is given", () => {

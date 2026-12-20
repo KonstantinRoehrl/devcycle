@@ -129,8 +129,7 @@ with the node holding it. Each verdict carries a one-line reason.
   none (Other names branches). Nothing is dispatched without an answer. A chosen branch gets a
   further reader of the same lens, on the same engine; these may exceed the engine's lens count, an
   exception this file owns. A branch not chosen is `not checked` and listed under "Not checked".
-- **Refuted and unverified:** only a finding a reader actually refuted is left out of the tree. The
-  panel sets `verified: false` for a failed verifier too, so read `verification`. A verdict whose
+- **Refuted and unverified:** only a finding a reader actually refuted is left out of the tree. A verdict whose
   worst severity, or whose earned-place word, rests on an unverified finding is marked, as in
   `high (unverified)`.
 - **Quality verdict:** the highest severity (`references/findings.md` § Severity) among the findings

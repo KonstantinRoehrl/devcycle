@@ -1,10 +1,9 @@
 #!/usr/bin/env node
-// Decides the branch-review engine from the reviewDepth knob and writes the decision record the panel's launcher guard checks; under auto it scans the change for risk signals, never its size. Its `scan` subcommand runs that scan alone, adds the change's package roots, and writes no record.
-// playbooks/reviewing-code.md § 3 owns when it runs; this file owns the depth-line forms, the decision record, the risk scan, the package rule, the lens-plan rule (`select`'s `lensPlan`) and .claude/devcycle-risk.json's format.
+// Runs the risk scan on a change, decides whether to ask the risk-lens question (a matched signal asks, nothing else does), and records the reply in the decision record. Its `scan` subcommand runs the scan alone, adds the change's package roots, and writes no record.
+// playbooks/reviewing-code.md § 3 owns when it runs; this file owns the risk-line forms, the decision record, the risk scan, the package rule, the lens-plan rule (`select`'s `lensPlan`) and .claude/devcycle-risk.json's format.
 // scripts/risk-signals.mjs holds the built-in signal data.
 import { spawnSync } from "node:child_process";
 import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync } from "node:fs";
-import { createRequire } from "node:module";
 import path from "node:path";
 import { atomicWrite } from "./atomic-write.mjs";
 import { parseFlags } from "./cli-flags.mjs";
@@ -228,71 +227,60 @@ export function lensPlanFor({ verdict, scanned, matched, files, root, force }) {
   return changed <= SMALL_DIFF_LINES && packageRoots(files.map((f) => f.path), root).length === 1 ? "combined" : "full";
 }
 
-const KNOBS = ["auto", "single", "panel"];
 const SCOPES = ["branch", "files", "repo"];
 const CALLERS = ["cycle", "standalone"];
+const RISK_ANSWERS = ["added", "added-driven", "skipped"];
 const RUN_ID = /^[0-9a-f]{16}$/;
+// The upper bound of playbooks/reviewing-code.md § 2's 2–5 lens charters.
+const MAX_LENSES = 5;
 export const DECISION_FILES = Object.freeze({ cycle: ".devcycle/review/decision.json", standalone: ".devcycle/review/standalone-decision.json" });
-// The profile's ceiling on how many diff chunks a panel reviews; past it the panel names the deferred files.
-export const MAX_CHUNKS = Object.freeze({ lean: 2, standard: 4, thorough: 8 });
-// Per panel lens job, from one recorded 5-lens round (2026-11-07, costByLens): 17 lens jobs cost $8.01
-// before verification and $12.15 with verification and reconciliation. An estimate's range, never a quote.
-export const PANEL_USD_PER_LENS_JOB = Object.freeze({ low: 0.47, high: 0.71 });
-const { DIFF_CHAR_CAP } = createRequire(import.meta.url)("../workflows/review-panel.js");
 
 const labelsOf = (hits) => hits.map((h) => h.label).join(", ");
 const quietedNote = (quieted) => (quieted.length ? `quieted: ${quieted.map((h) => `${h.label} — ${h.reason}`).join("; ")}` : null);
 
-export function decide({ knob, scope, signals = { matched: [], quieted: [] }, scanError = null }) {
-  if (knob === "panel") return { verdict: "panel", depthLine: "Depth: panel (set)", note: null };
-  if (knob === "single") {
-    const note = scanError ? null
-      : [signals.matched.length ? `risk signals (reviewDepth=single, not escalated): ${labelsOf(signals.matched)}` : null,
-        quietedNote(signals.quieted)].filter(Boolean).join("; ") || null;
-    return { verdict: "single", depthLine: "Depth: single (set)", note };
-  }
-  if (scope === "repo")
-    return { verdict: "single", depthLine: "Depth: auto → single (whole-repo scope; reviewDepth=panel available)", note: "reviewDepth=panel is available for a whole-repo review" };
-  if (scanError) return { verdict: "single", depthLine: `Depth: auto → single (scan failed: ${scanError})`, note: null };
-  if (!signals.matched.length) return { verdict: "single", depthLine: "Depth: auto → single (no risk signal)", note: quietedNote(signals.quieted) };
-  return { verdict: "ask", depthLine: null, note: quietedNote(signals.quieted) };
-}
+const ANSWERED_LINES = {
+  added: (labels, lenses) => `Risk: ${labels} → lenses added: ${lenses.join(", ")}`,
+  "added-driven": (labels, lenses) => `Risk: ${labels} → lenses added (driven): ${lenses.join(", ")}`,
+  skipped: (labels) => `Risk: ${labels} → lenses skipped`,
+};
 
-export function estimate({ chunks, lenses, profile }) {
-  const reviewedChunks = Math.min(chunks, MAX_CHUNKS[profile]);
-  const usd = (rate) => Math.round(reviewedChunks * lenses * rate * 100) / 100;
-  return { chunks, reviewedChunks, unreviewedChunks: chunks - reviewedChunks, lenses,
-    lowUsd: usd(PANEL_USD_PER_LENS_JOB.low), highUsd: usd(PANEL_USD_PER_LENS_JOB.high) };
-}
-
-export const consentLine = (answer, signals) => answer === "panel"
-  ? `Depth: auto → panel (approved; signals: ${labelsOf(signals)})`
-  : `Depth: auto → single (declined; signals: ${labelsOf(signals)})`;
-
-// The panel splits the same base..branch diff it is given into DIFF_CHAR_CAP-sized chunks. The buffer
-// is uncapped because a diff past spawnSync's default 1 MB is the case with the most chunks to count.
-function countChunks({ base, branch, cwd }) {
-  const diff = git(["diff", "--end-of-options", `${resolveRef(base, cwd)}..${resolveRef(branch, cwd)}`], cwd, { maxBuffer: Infinity });
-  return Math.max(1, Math.ceil(diff.length / DIFF_CHAR_CAP));
+export function decide({ scope, signals = { matched: [], quieted: [] }, scanError = null, answer = null, lenses = [] }) {
+  if (scope === "repo") return { verdict: "single", riskLine: "Risk: whole-repo scope, not scanned", riskLenses: "none", note: null };
+  if (scanError) return { verdict: "single", riskLine: `Risk: scan failed (${scanError})`, riskLenses: "none", note: null };
+  const note = quietedNote(signals.quieted);
+  if (!signals.matched.length) return { verdict: "single", riskLine: "Risk: no signal", riskLenses: "none", note };
+  if (!answer) return { verdict: "ask-lenses", riskLine: null, riskLenses: null, note };
+  return { verdict: "single", riskLine: ANSWERED_LINES[answer](labelsOf(signals.matched), lenses), riskLenses: answer, note };
 }
 
 const toplevel = (cwd) => git(["rev-parse", "--show-toplevel"], cwd).trim();
+const recordFile = (cwd, caller) => path.join(toplevel(cwd), DECISION_FILES[caller]);
+
 function writeRecord(cwd, caller, record) {
-  const file = path.join(toplevel(cwd), DECISION_FILES[caller]);
+  const file = recordFile(cwd, caller);
   mkdirSync(path.dirname(file), { recursive: true });
   atomicWrite(file, JSON.stringify(record, null, 2) + "\n");
 }
 
-const USAGE = "run review-depth.mjs select|consent|scan — see playbooks/reviewing-code.md § 3";
+// A missing or unreadable record is no record: the caller's remedy is the same, running select again.
+function readRecord(cwd, caller) {
+  try {
+    return JSON.parse(readFileSync(recordFile(cwd, caller), "utf8"));
+  } catch {
+    return null;
+  }
+}
+
+const USAGE = "run review-risk.mjs select|answer|scan — see playbooks/reviewing-code.md § 3";
 class UsageError extends Error {}
 const usage = (message) => { throw new UsageError(message); };
 const oneOf = (flags, name, allowed, hint = "") => allowed.includes(flags[name])
   ? flags[name] : usage(`${name} must be one of ${allowed.join(", ")}, got ${JSON.stringify(flags[name] ?? null)}${hint}`);
 
+const unquietedSignals = (signals) => signals.filter((h) => !h.quieted).map(({ id, label, paths }) => ({ id, label, paths }));
+
 function select(flags, cwd) {
-  const knob = oneOf(flags, "--reviewDepth", KNOBS, flags["--reviewDepth"] === "profile" ? " — resolve profile first: pass the knobs: line's reviewDepth" : "");
   const scope = oneOf(flags, "--scope", SCOPES);
-  const profile = oneOf(flags, "--profile", Object.keys(MAX_CHUNKS), " — pass the knobs: line's profile");
   const caller = oneOf(flags, "--caller", CALLERS);
   const runId = flags["--run"] ?? null;
   if (caller === "cycle" && !RUN_ID.test(runId ?? "")) usage("--caller cycle needs --run <the state file's run: id>");
@@ -300,38 +288,58 @@ function select(flags, cwd) {
   const paths = flags["--paths"] ?? [];
   if (scope === "branch" && (!base || !branch)) usage("branch scope needs --base and --branch");
   if (scope === "files" && !paths.length) usage("files scope needs at least one --paths");
-  const lenses = Number(flags["--lenses"]);
-  if (knob === "auto" && scope !== "repo" && !(Number.isInteger(lenses) && lenses > 0)) usage("auto needs --lenses <n> for the cost estimate");
+  if ("--lenses" in flags && !(Number.isInteger(Number(flags["--lenses"])) && Number(flags["--lenses"]) > 0))
+    usage(`--lenses must be a positive integer, got ${JSON.stringify(flags["--lenses"])}`);
   if (scope === "branch")
     for (const name of [base, branch]) if (!isValidRefName(name, cwd)) usage(`"${name}" is not a valid ref name`);
   const force = "--lensPlan" in flags ? oneOf(flags, "--lensPlan", ["full"]) : null;
+  const riskAnswer = "--riskAnswer" in flags ? oneOf(flags, "--riskAnswer", ["skipped"]) : null;
   let signals = { matched: [], quieted: [], files: [] }, scanError = null;
-  if (knob !== "panel" && scope !== "repo") {
+  if (scope !== "repo") {
     try {
       signals = scanRisk({ scope, base, branch, paths, cwd });
     } catch (e) {
       scanError = e.message;
     }
   }
-  let decision = decide({ knob, scope, signals, scanError });
-  let est = null;
-  if (decision.verdict === "ask") {
-    try {
-      est = estimate({ chunks: scope === "branch" ? countChunks({ base, branch, cwd }) : 1, lenses, profile });
-    } catch (e) {
-      decision = decide({ knob, scope, signals, scanError: e.message });
-    }
-  }
+  const prior = caller === "cycle" ? readRecord(cwd, caller) : null;
+  const reused = prior?.run === runId && RISK_ANSWERS.includes(prior.riskLenses) ? prior : null;
+  const given = reused?.riskLenses ?? riskAnswer;
+  const decision = decide({ scope, signals, scanError, answer: given, lenses: (reused?.addedLenses ?? []).map((l) => l.key) });
+  const addedLenses = reused && decision.riskLenses === given ? reused.addedLenses : [];
   writeRecord(cwd, caller, {
-    version: 1, caller, run: caller === "cycle" ? runId : null, knob, scope,
-    verdict: decision.verdict, engine: decision.verdict, consent: "none",
+    version: 2, caller, run: caller === "cycle" ? runId : null, scope, verdict: decision.verdict, engine: "single",
+    riskLenses: decision.riskLenses, addedLenses,
     signals: [...signals.matched.map((h) => ({ ...h, quieted: false, reason: null })), ...signals.quieted.map((h) => ({ ...h, quieted: true }))],
-    depthLine: decision.depthLine, at: new Date().toISOString(),
+    riskLine: decision.riskLine, at: new Date().toISOString(),
   });
-  const lensPlan = lensPlanFor({ verdict: decision.verdict, scanned: knob !== "panel" && scope !== "repo" && !scanError,
+  const lensPlan = lensPlanFor({ verdict: decision.verdict, scanned: scope !== "repo" && !scanError,
     matched: signals.matched, files: signals.files, root: toplevel(cwd), force });
-  return { ...decision, lensPlan, signals: signals.matched, quieted: signals.quieted, estimate: est,
-    maxChunks: MAX_CHUNKS[profile], recordPath: DECISION_FILES[caller] };
+  const lensRoom = "--lenses" in flags ? Math.max(0, MAX_LENSES - Number(flags["--lenses"])) : null;
+  return { ...decision, addedLenses, lensPlan, signals: signals.matched, quieted: signals.quieted, lensRoom, recordPath: DECISION_FILES[caller] };
+}
+
+// `--lens key=charter`: the record keeps each charter so a later round or a resumed one can seed the lens again.
+function parseAddedLens(value) {
+  const at = value.indexOf("=");
+  if (at < 1 || at === value.length - 1) usage(`--lens must be <key>=<charter>, got ${JSON.stringify(value)}`);
+  return { key: value.slice(0, at), charter: value.slice(at + 1) };
+}
+
+// Records the reply to the open risk-lens question that `select` left in the decision record.
+function answer(flags, cwd) {
+  const caller = oneOf(flags, "--caller", CALLERS);
+  const riskLenses = oneOf(flags, "--riskLenses", RISK_ANSWERS);
+  const lenses = (flags["--lens"] ?? []).map(parseAddedLens);
+  if (riskLenses === "skipped" && lenses.length) usage("--riskLenses skipped takes no --lens");
+  if (riskLenses !== "skipped" && !lenses.length) usage(`--riskLenses ${riskLenses} needs at least one --lens <key>=<charter>`);
+  const record = readRecord(cwd, caller)
+    ?? usage(`no ${caller} decision record at ${DECISION_FILES[caller]} — run select first`);
+  if (record.verdict !== "ask-lenses" || record.riskLenses !== null)
+    usage(`the ${caller} decision record holds no open risk-lens question — run select again`);
+  const { riskLine } = decide({ scope: record.scope, signals: { matched: unquietedSignals(record.signals), quieted: [] }, answer: riskLenses, lenses: lenses.map((l) => l.key) });
+  writeRecord(cwd, caller, { ...record, verdict: "single", riskLenses, addedLenses: lenses, riskLine, at: new Date().toISOString() });
+  return { riskLenses, addedLenses: lenses, riskLine, recordPath: DECISION_FILES[caller] };
 }
 
 // The routine tier's risk scan: reads the change and writes no decision record.
@@ -344,29 +352,16 @@ function scan(flags, cwd) {
   return { signals: matched, quieted, packages: packageRoots(files.map((f) => f.path), toplevel(cwd)) };
 }
 
-function consent(flags, cwd) {
-  const caller = oneOf(flags, "--caller", CALLERS);
-  const answer = ["panel", "single"].includes(flags["--answer"]) ? flags["--answer"] : usage("--answer must be panel or single");
-  const file = path.join(toplevel(cwd), DECISION_FILES[caller]);
-  if (!existsSync(file)) usage(`no ${caller} decision record at ${DECISION_FILES[caller]} — run select first`);
-  const record = JSON.parse(readFileSync(file, "utf8"));
-  if (record.verdict !== "ask" || record.consent !== "none")
-    usage(`the ${caller} decision record is already answered (verdict ${record.verdict}, consent ${record.consent}) — run select again for a new round 1`);
-  const depthLine = consentLine(answer, record.signals.filter((s) => !s.quieted));
-  writeRecord(cwd, caller, { ...record, engine: answer, consent: answer, depthLine, at: new Date().toISOString() });
-  return { engine: answer, depthLine, recordPath: DECISION_FILES[caller] };
-}
-
 const FLAGS = {
-  "--reviewDepth": "value", "--scope": "value", "--profile": "value", "--caller": "value", "--run": "value",
-  "--base": "value", "--branch": "value", "--paths": "repeat", "--lenses": "value", "--answer": "value", "--worktree": "none", "--lensPlan": "value",
+  "--scope": "value", "--caller": "value", "--run": "value", "--base": "value", "--branch": "value", "--paths": "repeat",
+  "--lenses": "value", "--worktree": "none", "--lensPlan": "value", "--riskAnswer": "value", "--riskLenses": "value", "--lens": "repeat",
 };
 
 function main(argv) {
   try {
     const { flags, positionals } = parseFlags(argv, FLAGS, { allowPositionals: true, requireValues: "nonEmpty" });
     const [sub] = positionals;
-    const commands = { select, consent, scan };
+    const commands = { select, answer, scan };
     if (!commands[sub]) usage(`unknown subcommand ${JSON.stringify(sub ?? null)} — ${USAGE}`);
     console.log(JSON.stringify(commands[sub](flags, process.cwd())));
   } catch (e) {
@@ -375,7 +370,7 @@ function main(argv) {
 }
 
 function fail(message) {
-  console.error(`review-depth: ${message}`);
+  console.error(`review-risk: ${message}`);
   process.exitCode = 1;
 }
 

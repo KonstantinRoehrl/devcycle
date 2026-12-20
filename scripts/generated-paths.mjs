@@ -1,4 +1,4 @@
-// Owns which paths are generated, vendored, lockfiles, test fixtures or test files; review-depth, task-files and the hygiene sweeps import it, never restate it.
+// Owns which paths are generated, vendored, lockfiles, test fixtures or test files; review-risk, task-files and the hygiene sweeps import it, never restate it.
 
 export const LOCKFILES = new Set([
   "package-lock.json", "npm-shrinkwrap.json", "yarn.lock", "pnpm-lock.yaml", "bun.lockb", "Cargo.lock",

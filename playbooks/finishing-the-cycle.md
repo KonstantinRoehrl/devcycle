@@ -30,31 +30,17 @@ stage's report as a notice. It kills nothing and never changes this stage's outc
 
 Read `gitPolicy` from the `knobs:` line per `${CLAUDE_PLUGIN_ROOT}/references/config.md`
 § Knob channel — one of `local-commits-only` | `push-allowed` | `open-pr`. Call
-the result the **configured policy**. Never offer the first-run configuration walkthrough here
-— it belongs to `/devcycle:cycle` only.
+the result the **configured policy**; the script below reads the same `knobs:` value. Never offer the
+first-run configuration walkthrough here — it belongs to `/devcycle:cycle` only.
 
 ## Resolve the effective policy
 
-`local-commits-only` is already the floor: effective equals configured, no signal checks
-needed. Otherwise (`push-allowed` or `open-pr`), check two signals before pushing anything:
-
-- **Permission-settings signal:** read the effective Claude Code permission settings — project
-  `.claude/settings.local.json`, project `.claude/settings.json`, user
-  `~/.claude/settings.json`, and any managed/enterprise policy file present on this platform
-  (read whichever exist; a missing file has no rules). The signal fires if any of them
-  contains a `deny` rule whose pattern would match the literal `git push` command — e.g.
-  `Bash(git push:*)`, `Bash(git:*)`, or a bare `Bash` deny. An `ask`-only rule (no matching
-  `deny`) does NOT fire it — leave the configured policy alone; the normal permission prompt
-  at push time communicates the restriction.
-- **Protected-branch signal:** resolve the repo's release/default branch — follow
-  `${CLAUDE_PLUGIN_ROOT}/references/branch.md`, which owns the resolution
-  chain; this stage runs no other. The signal fires if the branch recorded in
-  `.devcycle/state.md` (this cycle's branch) IS that default branch — devcycle never pushes
-  directly to the repo's default branch.
-
-If either signal fires, the **effective policy** for this run is `local-commits-only`
-regardless of the configured value; otherwise effective equals configured. The clamp is silent
-(no pause, no question) but always narrated in the handoff block below.
+Run `node "${CLAUDE_PLUGIN_ROOT}/scripts/git-policy.mjs" --state .devcycle/state.md`. Its first
+line, `effective: <policy>`, is the **effective policy** this stage acts on, and its second is the
+`Git policy:` line the handoff carries verbatim. The script owns the settings read, the clamping rules
+and every reason; it clamps to `local-commits-only` when it cannot tell, and a run with no
+`effective:` line or a non-zero exit means the same. The clamp is silent but narrated in the handoff
+block below. A push Claude Code denies at push time is reported, not worked around.
 
 ## On-device decisions
 
@@ -199,11 +185,7 @@ Emit the block per `${CLAUDE_PLUGIN_ROOT}/references/handoff.md`, with:
 
 - `Stage completed:` finish.
 - `Artifacts:` the branch, plus the PR URL if one was opened.
-- `Git policy:` the one line no other stage's block carries, directly after `Artifacts:` — the
-  resolved git policy. Not clamped: `Git policy: <value> (no override)`. Clamped: `Git policy:
-  configured <value> → effective local-commits-only (<reason>)`, where `<reason>` is `a
-  permission rule denies git push`, `current branch is the repo's default branch — direct
-  pushes to it are not allowed`, or both joined with `; ` if both signals fired.
+- `Git policy:` the second line `scripts/git-policy.mjs` printed, verbatim, directly after
+  `Artifacts:` — the one line no other stage's block carries.
 - `Carry-overs:` whatever is genuinely left open, § On-device decisions' `carried` items included, or `none`.
 - `Context action:` Continue — the cycle is over, nothing follows.
-- `Compaction hint:` Keep nothing. The cycle is done.

@@ -10,7 +10,7 @@ drafter on the delegated path (`references/delegated-planning.md`). It binds und
 declares one path per alternative, and outside the comma list right after a `Create:`/`Modify:`/`Test:`
 label an extensionless path counts only as a code span); `**Interfaces:**` (Consumes
 — what this task uses from earlier tasks, exact signatures; Produces — what later tasks rely on, exact
-function names and parameter and return types); the declaration lines below, an optional
+function names and parameter and return types); the declaration lines below, an optional `**Test command:**` line (below), an optional
 `**Detail:**` line (No placeholders), plus a
 `**Quality constraints:**` line — the ids (`QC1, QC3`) of the plan header's `## Quality Constraints`
 section whose subject the task's own `**Files:**` touch, or `none` when no id's subject is touched — and
@@ -40,6 +40,8 @@ item drawn from another task reads `- Consumes (Task N): <that task's Produces t
 run it and confirm red / write the minimal code / run it and confirm green, opened by a step that writes a minimal
 stub when the task creates the module under test, so the red is an assertion failure and not a missing module; for `green-green`, the baseline
 suite run is step 1. Never a commit step.
+
+**Test command.** A `red-green` or `green-green` task carries ``**Test command:** `<cmd>` `` right after its `**Evidence:**` line: one code span that runs the task's own tests and those of its files' direct importers, never the plan's `**Verification gate:**`. The implementer captures its before and after with it; the whole gate still runs at commit in an isolated worktree. In a plan of two or more tasks, `plan-check.mjs` fails a test-class task that has neither this line nor a step naming its test file, and one whose command is the gate.
 
 ## The three per-task declaration lines
 

@@ -7,6 +7,7 @@ import { fileURLToPath } from "node:url";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import store from "../../workflows/lib/result-store.js";
 import { makeRepo, commitAll, sh } from "./helpers.mjs";
+import { SEVERITIES } from "../../scripts/lens-results.mjs";
 
 const CLI = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "scripts", "lens-results.mjs");
 const DIR = ".devcycle/review/round-1";
@@ -152,4 +153,17 @@ test("a directory outside .devcycle/review/ and a ref git would read as an optio
   for (const ref of ["--output=x..HEAD", "HEAD~1..-x", "HEAD", "HEAD~1..HEAD..x"]) {
     assert.equal(run("save-lenses", "--dir", DIR, "--ref", ref, "--from", from).status, 2, ref);
   }
+});
+
+test("lens-results owns the severity scale and no longer reads it from the panel workflow", () => {
+  assert.deepEqual(SEVERITIES, ["critical", "high", "medium", "low"]);
+  assert.ok(Object.isFrozen(SEVERITIES));
+  assert.doesNotMatch(readFileSync(new URL("../../scripts/lens-results.mjs", import.meta.url), "utf8"), /review-panel/);
+});
+
+test("SEVERITIES matches the severity table in references/findings.md, in rank order", () => {
+  const doc = readFileSync(new URL("../../references/findings.md", import.meta.url), "utf8");
+  const section = doc.split(/^## Severity$/m)[1]?.split(/^## /m)[0] ?? "";
+  const documented = [...section.matchAll(/^\| `([a-z]+)` \|/gm)].map((m) => m[1]);
+  assert.deepEqual(SEVERITIES, documented);
 });

@@ -6,13 +6,11 @@ effective git policy, act on it, then close the state file.
 The stage reads `gitPolicy` from the `knobs:` line — `local-commits-only`
 (default), `push-allowed`, or `open-pr` — read once per run; this stage never re-offers the
 first-run configuration walkthrough, which belongs to `/devcycle:cycle` alone.
-`local-commits-only` is already the floor, so it needs no further checks; for the other two,
-the stage checks two signals before pushing anything: a **permission-settings signal** (any
-effective Claude Code settings file carries a `deny` rule matching `git push`) and a
-**protected-branch signal** (this cycle's branch, from `.devcycle/state.md`, is the repo's
-resolved default branch). Either signal firing clamps the **effective policy** to
-`local-commits-only` regardless of what was configured — silently, but always narrated in the
-handoff's `Git policy:` line.
+The stage runs `scripts/git-policy.mjs`, which decides the **effective policy** and prints it with
+the `Git policy:` line the handoff carries. The script clamps to `local-commits-only` regardless of
+what was configured whenever a permission rule denies the push, the cycle's branch is the repo's
+default or an integration branch, or it cannot tell. The stage acts on that verdict — silently, but
+always narrated in the handoff's `Git policy:` line.
 
 Before acting on any policy, finish checks the on-device results: a `FAILED` item that was neither
 re-walked `passed` nor waived or accepted sends the cycle back to on-device, as does a `FAILED` line
@@ -71,15 +69,13 @@ The stage also runs `scripts/leftover-processes.mjs` and passes on anything it r
 ```mermaid
 ---
 title: finishing-the-cycle — policy resolution through cleanup
-accDescr: Playbook-internal flowchart of the finish stage, from resolving the configured git policy through the permission and protected-branch signal checks, acting on the effective policy, the redaction and workload gates, the unconditional archive copy, and the ephemeral cleanup.
+accDescr: Playbook-internal flowchart of the finish stage, from resolving the configured git policy through the git-policy.mjs verdict, acting on the effective policy, the redaction and workload gates, the unconditional archive copy, and the ephemeral cleanup.
 ---
 flowchart TD
-    CFG("Resolve the configured gitPolicy — local-commits-only | push-allowed | open-pr"):::stage
-    CFG --> FLOOR{"already local-commits-only?"}:::stage
-    FLOOR -->|"yes — no signal checks needed"| GUARD
-    FLOOR -->|"no"| SIGNALS{"permission-deny on git push, or is this branch the repo's default branch?"}:::stage
-    SIGNALS -->|"either fires"| CLAMP("Effective policy clamps to local-commits-only — narrated, not paused"):::stage
-    SIGNALS -->|"neither fires"| GUARD
+    CFG("Run git-policy.mjs on the configured gitPolicy — local-commits-only | push-allowed | open-pr"):::stage
+    CFG --> VERDICT{"git-policy.mjs verdict: does it clamp to local-commits-only?"}:::stage
+    VERDICT -->|"yes — a permission rule denies the push, the branch is protected, or it cannot tell"| CLAMP("Effective policy is local-commits-only — narrated, not paused"):::stage
+    VERDICT -->|"no"| GUARD
     CLAMP --> GUARD
     GUARD("On-device decisions — any undecided FAILED item returns to on-device"):::stage
     GUARD --> ACT

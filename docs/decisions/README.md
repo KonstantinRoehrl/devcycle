@@ -5,6 +5,171 @@ reversal have somewhere to point. Newest first. Each entry: the decision, why, a
 supersedes. Historical documents (the dry-run report, platform notes, the founding spec)
 are evidence of their moment — they get a forward pointer here, never a rewrite.
 
+## 2026-12-20 — A task's own test command is its capture command in every wave (#653)
+
+**Decision:** a plan pins a task's command with `**Test command:**`; the brief carries it as the `**Capture command:**` whenever it resolves, not only beside a sibling; the plan check refuses a test-class task in a multi-task plan without one; captures stream to their file with their wall time.
+
+**Why:** a measured three-task wave spent 51.8 of 62.6 minutes of one task in whole-gate captures, and two buffered captures died with `ENOBUFS`, leaving nothing; the whole gate already runs again at commit in an isolated worktree.
+
+**Supersedes:** `playbooks/executing-waves.md` step 3's concurrent-only `--capture-cmd` rule and the concurrent-wave Narrowing reason.
+
+**Budgets:** the new prose grows `references/evidence.md` and the closures that cite it.
+
+```text
+budget: context-budget.json playbooks/planning-waves.md 76834
+budget: context-budget.json playbooks/profiling-sessions.md 45685
+budget: context-budget.json playbooks/reviewing-code.md 95491
+budget: context-budget.json playbooks/taking-the-fast-path.md 58598
+budget: context-budget.json playbooks/writing-the-findings-document.md 70296
+budget: context-budget.json references/evidence.md 15798
+```
+
+## 2026-12-20 — Finish's push decision moves into scripts/git-policy.mjs (#646)
+
+**Decision:** finish runs `scripts/git-policy.mjs` and acts on its verdict. The script clamps the configured git policy to `local-commits-only` on a push deny rule in the per-OS settings files, on the default or an integration branch, and whenever it cannot tell.
+
+**Why:** the rule rested on prose that read an unnamed managed-policy file and a default-branch chain no script checked, so nothing failed when either was wrong.
+
+**Supersedes:** `playbooks/finishing-the-cycle.md` § Resolve the effective policy's settings-file and default-branch prose.
+
+**Budgets:** the playbook no longer reads `references/branch.md`, so its closure shrank past the ratchet margin.
+
+```text
+budget: context-budget.json playbooks/finishing-the-cycle.md 45769
+```
+
+## 2026-12-20 — The canary owns CI's Claude Code pin, and bumps it when a newer release passes (#647)
+
+**Decision:** the daily Canary opens or updates a bump PR into `dev` when every check passes on the latest Claude Code and `dev`'s pin (`devDependencies["@anthropic-ai/claude-code"]` in `.github/claude-code/package.json`) is older, as well as on a break. It replaces its own older bump PR once a newer release passes, unless someone pushed a commit to it. Dependabot's `npm` entry for `/.github/claude-code` is removed; Dependabot keeps tracking the GitHub Actions the workflows pin. The Canary runs from `main`, so this takes effect after the next release. The pin moves to 2.1.353 in the same change, and the floor stays 2.1.287.
+
+**Why:** the pin sat at 2.1.336 while npm's latest was 2.1.353. Dependabot's npm job reached the update every week, but GitHub refused the PR it tried to open (`400 … The request contains invalid or unauthorized changes`, runs of 2026-12-09 and 2026-12-16), so it never opened a Claude Code bump, and the Canary bumped only on a break. The Canary already installs and checks the latest release every day, so it can own the pin alone.
+
+**Supersedes:** the 2026-11-25 entry's "Dependabot bumps the current pin weekly through a new `npm` entry".
+
+## 2026-12-19 — Promises, compatibility rule and target structure for the overhaul (#596)
+
+**Decision:** the overhaul (#593) keeps the promises in `docs/design/README.md` § 19 and the compatibility rule in § 20. It aims at this target structure:
+
+- `src/<domain>/` holds a domain's entry scripts (the ones commands, playbooks and agents call) beside its modules; domains `core`, `cycle`, `config`, `plan`, `execute`, `measure`, `learn`, `review`, `hygiene`. An entry script only reads flags, calls its domain's library and prints. A moved script leaves a stub at its old `scripts/` path (§ 20 rule 3).
+- Dependencies point towards `core`: a domain imports only `core`, `cycle` and `config`.
+- `src/core/pure/` holds the Node-free modules the hooks module may import; `src/core/claude/` holds the Claude Code platform adapters, the transcript reader among them.
+- `tools/` holds developer-only tools (validate split one file per check, the check scripts, release and CI scripts, cost-model-fit, refresh-observed-models, risk-calibration). Installs still carry them; nothing on the runtime path cites them, and a check enforces it.
+- `data/` holds the data files now in `references/` (culprits, stages, model-policy, model-tiers, hygiene-sweeps, platform-sources); `references/` becomes prose only, and a data file the model must read as vocabulary is still cited from prose.
+- `tests/unit/` mirrors `src/` and `tools/`, and the test glob recurses.
+- A command is the resolver invocation plus a pointer to its playbook; one playbook per stage, with a devcycle-notes owner for the stages that enter superpowers skills.
+
+Two targets bind at #608, which fails if either is missed: adding a setting edits at most 4 places (owner, reader, test, changelog; 17 gate-forced places plus the reader today) and adding a stage at most 6 (about 17 today). #608 also measures and reports, without failing on them: prose hops restating a script per traced journey, whole-file reference reads naming one section, per-entry-point closures including `agents/`, the largest module's line count, runtime script lines and the always-loaded cost. Baselines and evidence: `docs/audits/2026-12-19-devcycle-assessment.md` § 3, the answer key for #597–#608. The assessment cites local research files that a clone does not have, and it leaves the repository in #608's release, when its role as the answer key ends: #608 removes the file with its `.gitignore` line.
+
+**Why:** restructuring without agreed promises, a compatibility rule and a target would move the mess around (#596). Entry scripts move too, not only libraries, because the stubs keep older plans and briefs running.
+
+**Supersedes:** the assessment's § 10 proposed cut where it differs: entry scripts no longer stay flat in `scripts/`, and the library root is `src/`, not `lib/`.
+
+**Budgets:** the context budget of the command whose closure grew by the run-record reader rule in `references/ledger.md`.
+
+```text
+budget: context-budget.json commands/cycle.md 115820
+```
+
+## 2026-12-19 — a Continue boundary reads as one: a lead line, the deciding rule's verdict, no compaction hint (#560)
+
+**Decision:** a ready handoff block opens with the lead line `scripts/handoff-mark.mjs` prints, so its first line says whether the reader must act. The depth probe prints the deciding rule's verdict worded for that rule, and a band only when the rule falls back to it. No block carries a compaction hint, and the action table drops its Keep and Drop columns. A `Stop` hook, `hooks/proceed-guard.mjs`, sends a walked session that ends its turn after a `Continue` ready mark back to work once.
+
+**Why:** #560: a reader took `band: over-budget` beside `reset: continue` as "clear now", and the block that followed read like a session-end summary. A plugin cannot run `/compact`, so the hint was an instruction nobody could act on.
+
+**Supersedes:** the 2026-07-31 entry's retained Keep/Drop compaction hint.
+
+**Budgets:** every figure below is a ratchet or budget `node scripts/validate.mjs` reports after this change.
+
+```text
+budget: context-budget.json commands/cycle.md 115686
+budget: context-budget.json playbooks/finishing-the-cycle.md 53791
+budget: context-budget.json playbooks/planning-waves.md 76264
+budget: context-budget.json playbooks/reviewing-code.md 95098
+budget: context-budget.json playbooks/reviewing-the-branch.md 61915
+budget: context-budget.json playbooks/scoping-the-request.md 38654
+budget: context-budget.json playbooks/taking-the-fast-path.md 58227
+budget: context-budget.json playbooks/triaging-issues.md 26791
+budget: context-budget.json playbooks/verifying-on-device.md 67578
+budget: context-budget.json playbooks/writing-the-findings-document.md 69925
+budget: context-budget.json references/delegation.md 13484
+budget: context-budget.json references/handoff.md 11995
+```
+
+## 2026-12-19 — The risk-lens question replaces the review depth (#626)
+
+**Decision:** a matched risk signal in the branch review asks one question, whether to add lenses (**Add** or **Skip**), where it used to set a depth line; an unattended run adds them without asking. The script is `scripts/review-risk.mjs` (it was `scripts/review-depth.mjs`), the report carries a `Risk:` line in place of `Depth:`, and the run-record event keeps its name, `review-depth`, with `riskLenses` in place of `reviewDepth` and `depthKnob`.
+
+**Why:** with the panel gone every review runs the same engine, so a depth line named nothing the reader could change; the risk scan's one real use is deciding whether the change deserves extra lenses.
+
+**Supersedes:** the depth-line forms and the `reviewDepth` run-record fields of `playbooks/reviewing-code.md` § 3–4 and `references/ledger.md`; an older record that carries them still loads.
+
+**Budgets:** the context budgets of the two playbooks whose bytes grew.
+
+```text
+budget: context-budget.json playbooks/reviewing-code.md 95086
+budget: context-budget.json playbooks/taking-the-fast-path.md 58965
+```
+
+## 2026-12-19 — Retire reviewDepth (#626)
+
+**Decision:** the `reviewDepth` setting leaves `userConfig`, `ROSTER`, `references/config.md`'s roster and profile matrix, the option table, the design spec's § 7 and the first-run customize path, and no command passes it to the resolver or mints it into a run record. `scripts/resolve-knobs.mjs` loses the `profileRow` machinery only it used. The contract declares it under `retiredKnobs` and keeps it in `knobs`, `docs/configuration/config-changelog.md` carries its `change: removed` entry, and the resolver ignores it in an old `knobs:` line, whatever its value, `panel` included.
+
+**Why:** with the panel gone every value ran the same engine, so the setting configured nothing.
+
+**Supersedes:** the `reviewDepth` row of the knob roster and of the profile matrix in `references/config.md`.
+
+**Budgets:** every figure below is a ratchet or budget `node scripts/validate.mjs` reports after this change.
+
+```text
+budget: context-budget.json commands/learn.md 16845
+budget: context-budget.json commands/maintain.md 18082
+budget: context-budget.json commands/onboard.md 17133
+budget: context-budget.json commands/reconcile.md 24570
+budget: context-budget.json commands/review.md 37857
+budget: context-budget.json commands/verify.md 24298
+budget: context-budget.json playbooks/finishing-the-cycle.md 54584
+budget: context-budget.json playbooks/onboarding-a-repo.md 31339
+budget: context-budget.json playbooks/verifying-on-device.md 68403
+budget: context-budget.json references/config.md 14360
+```
+
+## 2026-12-19 — The panel leaves the review prose (#626)
+
+**Decision:** `playbooks/reviewing-code.md` § 3 runs one review engine whatever `reviewDepth` says: the consent question, the `panel` engine block and the `panel→single` degradation are gone, and § 3 step 1 owns the per-finding JSON shape that `scripts/lens-results.mjs` validates. The depth line has five forms and the engine line two. The playbooks, references, agent and contributor guide that named the panel no longer do.
+
+**Why:** the panel engine is being removed (#626), so prose that tells a reader to run it, to ask before it or to expect its degradation describes a path nothing takes.
+
+**Supersedes:** the panel paragraphs of the same files; the 2026-12-19 (#543) entry's figures for the two files below.
+
+**Budgets:** the deleted panel prose shrinks the closures that load `playbooks/reviewing-code.md` and `playbooks/reviewing-the-branch.md`.
+
+```text
+budget: context-budget.json playbooks/reviewing-code.md 94105
+budget: context-budget.json playbooks/reviewing-the-branch.md 62888
+```
+
+## 2026-12-19 — Retire the rewrite-hook notice; the one-Bash rule binds before Claude Code 2.1.353 (#620)
+
+**Decision:** `hooks/rewrite-hook-notice.mjs` is deleted with its `hooks/hooks.json` registration and the `settingsFiles` export. `references/delegation.md` § One Bash call per response binds only on Claude Code before 2.1.353; its reissue half applies on every version. Two guard tests keep the claim true: `tests/unit/hooks-never-rewrite.test.mjs` and the pass-through case in `tests/mod/guard.test.ts`.
+
+**Why:** Claude Code 2.1.353 fixed the refusal after a hook changed a call, and no devcycle hook rewrites Bash input: 0 of 40 probe answers carried `updatedInput`, and the hooks module passes every call through. Transcripts show refusals on every version from 2.1.336 to 2.1.352 and none on 2.1.353 (0 of 91, one day of data). The evidence is in `docs/platform-notes.md` § (q).
+
+**Supersedes:** the notice part of 2026-12-18 — A conditional SessionStart notice delivers the one-Bash rule (#620); its guard and reissue-wording parts stand.
+
+## 2026-12-19 — A resume keeps the user's spec approval and resumes the checkout's own cycle (#541, #627)
+
+**Decision:** The user's approval of a spec is recorded on the state file's `spec:` row as `(spec approved <sha8>)`, written by `scripts/spec-claims.mjs approve` at the brainstorm approval, and `scripts/resume-check.mjs` reports it as `spec: approved` while the spec's hash still matches, else `spec: approval stale`. `/devcycle:continue` resumes the invoking checkout's one open cycle without a question and lists other checkouts' cycles only when it has none or with `--all`. Several open cycles in the checkout still ask.
+
+**Why:** A resumed brainstorm asked for an approval the user had already given, and `/devcycle:continue` asked "which one" over cycles of other worktrees when the caller's checkout held exactly one.
+
+**Supersedes:** the "ask which one" gate for a checkout with a single open cycle in `commands/continue.md` step 1.
+
+**Budgets:** the approve step in `commands/cycle.md` and the annotation, discovery and re-entry wording in the references it loads. The passages were trimmed first; only the remainder is raised.
+
+```text
+budget: context-budget.json commands/cycle.md 117218
+```
+
 ## 2026-12-19 — A hook, not the coordinator, writes a hold's decision (#543)
 
 **Decision:** `hooks/answer-recorder.mjs` records every AskUserQuestion answer in `.devcycle/answers.jsonl` and writes a hold's `user-decision` line itself. `--narrow-test-cmd` also needs that recorded answer and a command that is a real narrowing of the plan gate. A plan header's `**Proof paths:**` line completes the proof environment, and `copy node_modules` is the opt-in root fix for #554. On win32 a directory link is a junction and a file link a copy.

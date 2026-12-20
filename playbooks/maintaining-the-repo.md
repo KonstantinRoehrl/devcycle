@@ -102,9 +102,9 @@ land or delete that branch first, or to proceed knowingly. `skipped` lines are r
 6. **Depth-gated criteria → the engine.** Confirmed criteria = existing criteria always; **standard**
    adds **abstraction** — read `${CLAUDE_PLUGIN_ROOT}/references/abstraction-and-strengths.md` for
    its method; **thorough** additionally carries **history** evidence. Follow
-   `${CLAUDE_PLUGIN_ROOT}/playbooks/reviewing-code.md` at `repo` scope — where `reviewDepth: auto` is `single`, with a note that `reviewDepth=panel` is available — handing it the confirmed
+   `${CLAUDE_PLUGIN_ROOT}/playbooks/reviewing-code.md` at `repo` scope (a whole-repo review runs `single` and asks no risk question), handing it the confirmed
    criteria, the **hotspot file list** (which scopes its `--match … --files` call rather than the
-   whole tree), and the **digest** (its optional orientation input). The engine owns the panel
+   whole tree), and the **digest** (its optional orientation input). The engine owns the lens
    dispatch and dedup-and-rank; `playbooks/writing-the-findings-document.md` writes the ranked
    `docs/audits/` document.
    The lenses do not re-sweep step 4's ground: they get the verified clusters (`<dir>/candidates.json`
@@ -203,9 +203,8 @@ land or delete that branch first, or to proceed knowingly. `skipped` lines are r
      `git push -u origin <branch>` and `gh pr create --base "$base_branch"` under a Conventional Commit
      title; on *commit only*, report the pass as **not landed**, naming the branch. Offer `git
      worktree remove`. On *don't commit*, write nothing.
-   - **Per-lens cost rollup (§M7).** Read the panel's emitted `costByLens` array — one
-     `{ lens, cost }` entry per lens plus a trailing `panel-overhead` row — and append one
-     `lens-cost` row per entry to step 1's run:
+   - **Per-lens cost rollup (§M7).** Read each lens reviewer's cost and append one
+     `lens-cost` row per lens to step 1's run:
      `run-record.mjs append --kind lens-cost --stage maintain --lens <slug> --cost <dollars> --run
      <runId>`. Maintenance emits **no** `workload` record, so its cost stays on doctor's
      workload-independent `## Cost by stage` / `### Cost by lens` tables only.
@@ -216,15 +215,11 @@ A repo-wide multi-lens pass is the unbounded fan-out shape that has historically
 
 - the existing per-lens delegation budget (`references/delegation.md`,
   ~30 tool calls / ~15 files) applies **per lens**;
-- a global pass ceiling of **at most 5 concurrent panel lenses** and **at most 10 total LLM dispatches
+- a global pass ceiling of **at most 5 concurrent lens reviewers** and **at most 10 total LLM dispatches
   per pass** (≤5 lenses + 1 history inspector + 1 issue decompose/classify + 1 issue verification
   + 1 sweep verification + 1 sweep judgment; the deterministic pre-pass, the sweep's `run` and `finalize`, and the
   `issue-intake.mjs` fetch are bounded tool commands, not LLM lenses). Every hygiene sweep shares the
-  one sweep verification and the one sweep judgment, so no later sweep raises this ceiling again.
-  This ceiling counts **orchestration** dispatches only: the review panel's own per-finding
-  adversarial verify + reconcile are a **separately-governed sub-fan-out**, bounded by the panel's
-  own concurrency limit (`VERIFY_CONCURRENCY` in `workflows/review-panel.js`), and are **not**
-  counted against this pass ceiling;
+  one sweep verification and the one sweep judgment, so no later sweep raises this ceiling again;
 - a **hard stop on a `reset` that forces a clear**, as the probe
   (`node "${CLAUDE_PLUGIN_ROOT}/scripts/depth-probe.mjs"`) answers it; read which resets those are with
   `node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/handoff.md the-ceiling-overrides-the-table`;

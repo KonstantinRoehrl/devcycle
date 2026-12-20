@@ -37,6 +37,7 @@ const COMPLETE = `# Plan
 - Consumes: nothing.
 **Dependencies:** none (completely independent)
 **Evidence:** red-green
+**Test command:** \`npm run test:unit\`
 **Quality constraints:** none
 **Lessons:**
 - [ ] Write a minimal stub for \`a.mjs\`
@@ -630,7 +631,7 @@ test("a # comment ending in a backslash does not swallow the next line (O3)", ()
 
 test("a wave line after the first with no reason in parentheses is a note, never a failure", () => {
   const second = COMPLETE.replace("## Dispatch Map", "### Task 2: Other\n**Files:**\n- Create: `b.mjs`\n**Interfaces:**\n- Consumes: nothing.\n" +
-    "**Dependencies:** Task 1 (consumes a.mjs)\n**Evidence:** red-green\n**Quality constraints:** none\n**Lessons:**\n" +
+    "**Dependencies:** Task 1 (consumes a.mjs)\n**Evidence:** red-green\n**Test command:** `npm run test:b`\n**Quality constraints:** none\n**Lessons:**\n" +
     "- [ ] Write a minimal stub for `b.mjs`\n- [ ] step\n```js\ntest(\"y\", () => {});\n```\n## Dispatch Map");
   const bare = run(second.replace("- Wave 1: Task 1 (no deps)\n", "- Wave 1: Task 1 (no deps)\n- Wave 2: Task 2\n"));
   assert.equal(bare.code, 0, bare.out);
@@ -638,4 +639,37 @@ test("a wave line after the first with no reason in parentheses is a note, never
   const reasoned = run(second.replace("- Wave 1: Task 1 (no deps)\n", "- Wave 1: Task 1 (no deps)\n- Wave 2: Task 2 (needs Task 1 committed)\n"));
   assert.equal(reasoned.code, 0, reasoned.out);
   assert.doesNotMatch(reasoned.out, /no reason in parentheses/);
+});
+
+const testTask = (n, { evidence = "red-green", pin = null, step = "- [ ] step" } = {}) => [
+  `### Task ${n}: T${n}`, "**Files:**", `- Create: \`m${n}.mjs\``, `- Test: \`m${n}.test.mjs\``, "**Interfaces:**", "- Consumes: nothing.",
+  "**Dependencies:** none (completely independent)", `**Evidence:** ${evidence}`, ...(pin ? [`**Test command:** \`${pin}\``] : []),
+  "**Quality constraints:** none", "**Lessons:**", `- [ ] Write a minimal stub for \`m${n}.mjs\``, step, "```js", 'test("x", () => {});', "```", "",
+].join("\n");
+const twoTaskPlan = (one, two) => `# Plan\n**Verification gate:** \`npm test\`\n${one}\n${two}\n## Dispatch Map\n- Wave 1: Task 1, Task 2 (file-disjoint)\n`;
+
+test("in a plan of two or more, a test-class task with no pin and no step naming its test file is a finding naming that task", () => {
+  const r = run(twoTaskPlan(testTask(1, { pin: "node --test m1.test.mjs" }), testTask(2)));
+  assert.equal(r.code, 1, r.out);
+  assert.match(r.out, /Task 2: no test command resolves — add a \*\*Test command:\*\* line holding one code span that runs the task's own tests \(references\/plan-task-format\.md § The task block\)/);
+  assert.doesNotMatch(r.out, /Task 1: no test command/);
+});
+
+test("a pin, or a step span naming the task's test file, resolves the command; a convention task needs neither", () => {
+  const r = run(twoTaskPlan(testTask(1, { pin: "node --test m1.test.mjs" }),
+    testTask(2, { evidence: "green-green (behavior-preserving)", step: "- [ ] Run `node --test m2.test.mjs` — expect green." })));
+  assert.equal(r.code, 0, r.out);
+  const convention = run(twoTaskPlan(testTask(1, { pin: "node --test m1.test.mjs" }), testTask(2, { evidence: "convention (`npm run lint`)" })));
+  assert.equal(convention.code, 0, convention.out);
+});
+
+test("a one-task plan never needs a test command", () => {
+  const r = run(`# Plan\n**Verification gate:** \`npm test\`\n${testTask(1)}\n## Dispatch Map\n- Wave 1: Task 1 (no deps)\n`);
+  assert.equal(r.code, 0, r.out);
+});
+
+test("a test command equal to the plan's gate narrows nothing and is a finding", () => {
+  const r = run(twoTaskPlan(testTask(1, { pin: "npm test" }), testTask(2, { pin: "node --test m2.test.mjs" })));
+  assert.equal(r.code, 1, r.out);
+  assert.match(r.out, /Task 1: its test command is the plan's \*\*Verification gate:\*\*, so it narrows nothing — name the task's own tests and their direct importers/);
 });

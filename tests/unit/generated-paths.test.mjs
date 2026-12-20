@@ -2,10 +2,10 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { GENERATED_MARKER, HEAD_LINES, exclusionCategory, isExcluded, isTestPath, linguistAttributes, matchesAttribute, testFileClass } from "../../scripts/generated-paths.mjs";
 import { isTestPath as taskFilesIsTestPath } from "../../scripts/task-files.mjs";
-import { isExcluded as reviewDepthIsExcluded } from "../../scripts/review-depth.mjs";
+import { isExcluded as reviewRiskIsExcluded } from "../../scripts/review-risk.mjs";
 
-test("review-depth re-exports the one isExcluded", () => {
-  assert.equal(reviewDepthIsExcluded, isExcluded);
+test("review-risk re-exports the one isExcluded", () => {
+  assert.equal(reviewRiskIsExcluded, isExcluded);
   assert.equal(isExcluded("web/yarn.lock"), true);
   assert.equal(isExcluded("src/index.js"), false);
 });

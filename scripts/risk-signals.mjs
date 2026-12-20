@@ -1,4 +1,4 @@
-// The built-in risk signals reviewDepth=auto keys on, as data. scripts/review-depth.mjs owns how a
+// The built-in risk signals the branch review's risk scan keys on, as data. scripts/review-risk.mjs owns how a
 // matcher matches; tests/fixtures/risk-calibration.json records how often these ask on real
 // branches, and its signalsSha256 must be regenerated whenever this file changes
 // (scripts/risk-calibration.mjs --write). Volume is never a signal.

@@ -1,10 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
-import { claudeConfigHome, EFFORT_LEVELS, PER_DISPATCH_EFFORT_SINCE, perDispatchEffort, resolveEffort, settingsFiles } from "../../scripts/claude-settings.mjs";
+import { claudeConfigHome, EFFORT_LEVELS, MANAGED_SETTINGS_DIRS, PER_DISPATCH_EFFORT_SINCE, perDispatchEffort, permissionSettingsPaths, resolveEffort } from "../../scripts/claude-settings.mjs";
 
 const MODEL = "claude-sonnet-5-5";
 const LEVELS = "not one of low, medium, high, xhigh, max";
@@ -100,10 +100,22 @@ test("a value outside the levels is unresolvable, naming where it was found, and
     "a later file's valid effortLevel stood in for the first modelSettings value found");
 });
 
-test("settingsFiles: local, project, then user, skipping a missing or torn file", () => {
-  const w = world({ local: { a: 1 }, project: "{torn", user: { c: 3 } });
-  assert.deepEqual(settingsFiles(w.env, w.cwd), [
-    { path: w.files.local, settings: { a: 1 } },
-    { path: w.files.user, settings: { c: 3 } },
+test("permissionSettingsPaths: local, project, user, then the managed file and its drop-ins in name order", () => {
+  const managedDir = makeTempDir("devcycle-managed-");
+  mkdirSync(join(managedDir, "managed-settings.d"));
+  for (const f of ["20-b.json", "10-a.json", ".hidden.json", "notes.txt"]) writeFileSync(join(managedDir, "managed-settings.d", f), "{}");
+  const local = (dir) => join(dir, ".claude", "settings.local.json");
+  const project = (dir) => join(dir, ".claude", "settings.json");
+  assert.deepEqual(permissionSettingsPaths({ env: { CLAUDE_CONFIG_DIR: "/cfg" }, cwd: "/repo/sub", repoRoot: "/repo", mainRoot: "/main", managedDir }), [
+    local("/repo"), local("/main"), local("/repo/sub"), project("/repo"), project("/repo/sub"), join("/cfg", "settings.json"),
+    join(managedDir, "managed-settings.json"), join(managedDir, "managed-settings.d", "10-a.json"), join(managedDir, "managed-settings.d", "20-b.json"),
   ]);
+  assert.deepEqual(permissionSettingsPaths({ env: { CLAUDE_CONFIG_DIR: "/cfg" }, cwd: "/repo", repoRoot: "/repo" }), [local("/repo"), project("/repo"), join("/cfg", "settings.json")]);
+});
+
+test("MANAGED_SETTINGS_DIRS are the three documented directories, and the platform-sources row states each", () => {
+  assert.deepEqual(MANAGED_SETTINGS_DIRS, { darwin: "/Library/Application Support/ClaudeCode", linux: "/etc/claude-code", win32: "C:\\Program Files\\ClaudeCode" });
+  const row = readFileSync("references/platform-sources.md", "utf8").split("\n").find((line) => line.startsWith("| `managed-settings-paths` |"));
+  assert.ok(row, "references/platform-sources.md § Facts has no managed-settings-paths row");
+  for (const dir of Object.values(MANAGED_SETTINGS_DIRS)) assert.ok(row.includes(dir), `the row does not state ${dir}`);
 });

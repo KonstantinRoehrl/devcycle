@@ -166,6 +166,7 @@
         "depthKnob": { "enum": ["auto", "single", "panel"] },
         "consent": { "enum": ["none", "panel", "single"] },
         "lensPlan": { "enum": ["combined", "full"] },
+        "riskLenses": { "enum": ["none", "added", "added-driven", "skipped"] },
         "legs": { "type": "string", "pattern": "^[A-Za-z]+(,[A-Za-z]+)*$" },
         "planDigest": { "type": "string", "pattern": "^[0-9a-f]{12}$" },
         "researchVerdict": { "enum": ["dispatched", "skipped", "stopped"] },

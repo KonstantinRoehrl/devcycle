@@ -1,8 +1,7 @@
 #!/usr/bin/env node
 // PreToolUse Bash hook (#165): a guarded dispatch must never run a destructive git command
-// against the shared checkout. agents/task-reviewer.md, agents/red-team-reviewer.md,
-// agents/implementer.md and agents/spec-reviewer.md carry a prose ban and references/evidence.md
-// forbids `git stash`, but
+// against the shared checkout. Every devcycle agent is guarded unless exempt (#646); the agents
+// carry a prose ban and references/evidence.md forbids `git stash`, but
 // `tools:` still grants full Bash and nothing intercepts the call — prose is exactly what failed in
 // the incident that destroyed an uncommitted round-2 diff. This is the structural backstop,
 // mirroring hooks/block-main-thread-browser.mjs: origin is read from the hook input's agent_type
@@ -34,9 +33,8 @@
 // transparent launcher whose git is classified like any other.
 // Scope is git, plus two non-git rules: for the guarded dispatches below, no until/while loop that
 // sleeps (hooks/lib/poll-guard.mjs); and for those and the main thread of a cycle, no live `$(jobs -p)`,
-// which is empty under zsh. Other non-git commands (tests, greps) are allowed. Four dispatch origins are guarded
-// by the allowlist — task-reviewer, red-team-reviewer, since #235 implementer and, since #304,
-// spec-reviewer — and the main
+// which is empty under zsh. Other non-git commands (tests, greps) are allowed. Every devcycle agent
+// origin is guarded by the allowlist (#646, below), and the main
 // thread (no agent_type) is guarded for `git stash` while a .devcycle/state.md above the call's cwd
 // reports a stage other than done, and for a branch-moving or tree-destroying git while a live driver
 // lock sits beside that state file; under either, a git whose subcommand it cannot read is denied,
@@ -56,7 +54,7 @@
 // `case` label that hides it (`f(){ git reset; }; f`, `case x in *) git reset;; esac`), a
 // metacharacter glued flush against a neighbour (`f(){`), and a git OBFUSCATED by a backslash or
 // quote INSIDE a substitution (`` `gi\t reset` ``, `$(g\it reset)`) — the substitution detector is a
-// raw-text `\bgit\b` tripwire, so it sees the plain spelling but not the broken-up one — and a script
+// raw-text `GIT_WORD` tripwire (git not glued to a word character, `-` or `.`), so it sees the plain spelling but not the broken-up one — and a script
 // or git configuration that a heredoc writes and git itself then runs (an alias, `core.pager`), a
 // script that `echo`/`printf` writes and a shell then runs (`echo 'git reset --hard' > s; sh s`),
 // a read-only git's output being a writing option (trusted not to be, in the cooperative-dispatch
@@ -70,8 +68,8 @@
 // which the Write tool or a second Bash call could write just as well. Closing any
 // of these needs a shell-grade tokenizer, whose maintenance cost outweighs the evasion it stops for
 // this threat model; if the origins ever stop being cooperative, that trade is what to revisit.
-import { readFileSync, realpathSync } from "node:fs";
-import { dirname, isAbsolute, resolve, sep } from "node:path";
+import { readdirSync, readFileSync, realpathSync } from "node:fs";
+import { dirname, isAbsolute, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { findStateFile } from "./lib/find-state-file.mjs";
 import { pollDenyTail, isPollLoop } from "./lib/poll-guard.mjs";
@@ -86,18 +84,30 @@ try {
 const rawAgentType = input.agent_type;
 const agentType = typeof rawAgentType === "string" ? rawAgentType.trim() : "";
 
-// The inverse of block-main-thread-browser.mjs's ALLOWED list: these origins are GUARDED. Both the
-// bare frontmatter name and the <plugin>:<name> spelling the harness passes are pinned (stripping a
-// prefix would admit another plugin's identically-named agent, widening a guard whose only job is to
-// narrow). tests/unit/golden-path.test.mjs ties this list to the four agents' name: frontmatter, so
-// a rename fails the suite instead of disarming. The implementer joined in #235 and the
-// spec-reviewer in #304: both contracts were already read-only apart from the implementer's
-// `git add -N`, so one allowlist serves all four. The `<plugin>:<name>` spelling is
-// docs/platform-notes.md § (e)'s. The main thread carries no agent_type unless its session was
-// started with `--agent` (§ (f)): the main-thread rules below, keyed on an empty one, then miss it,
-// and a guarded name passed that way is judged as that dispatch (docs/known-issues.md).
-const GUARDED_AGENT_TYPES = ["task-reviewer", "devcycle:task-reviewer", "red-team-reviewer", "devcycle:red-team-reviewer", "implementer", "devcycle:implementer", "spec-reviewer", "devcycle:spec-reviewer"];
-const guarded = GUARDED_AGENT_TYPES.includes(agentType);
+// Guarded unless exempt (#646): every devcycle agent holds a read-only git contract, and three of them
+// once held Bash outside a hand-kept list. An origin is guarded when it is `devcycle:<name>` — any name,
+// so an agent added later arrives guarded — or the bare name of a file in this plugin's agents/
+// directory, the spelling a session started with `--agent` carries (docs/platform-notes.md § (f)).
+// Another plugin's `<plugin>:<name>` is never stripped to a bare name: that would guard an agent this
+// plugin does not own. EXEMPT_AGENT_TYPES is the only way out, and it is empty: an entry needs a
+// reason here and an edit to golden-path's every-Bash-agent test.
+const EXEMPT_AGENT_TYPES = [];
+const PLUGIN_PREFIX = "devcycle:";
+function devcycleAgentNames() {
+  try {
+    return readdirSync(join(dirname(fileURLToPath(import.meta.url)), "..", "agents"))
+      .filter((file) => file.endsWith(".md"))
+      .map((file) => file.slice(0, -".md".length));
+  } catch {
+    return []; // no agents/ directory to read: only the namespaced spelling is recognised
+  }
+}
+function isGuardedOrigin(origin) {
+  if (origin === "") return false;
+  const name = origin.startsWith(PLUGIN_PREFIX) ? origin.slice(PLUGIN_PREFIX.length) : devcycleAgentNames().includes(origin) ? origin : null;
+  return name !== null && name !== "" && !EXEMPT_AGENT_TYPES.includes(name);
+}
+const guarded = isGuardedOrigin(agentType);
 
 const allow = () => process.exit(0); // no output = defer to normal permission flow
 const deny = (reason) => {
@@ -823,7 +833,7 @@ function gitStandIn(tokens) {
   const line = tokens.join(" ");
   const sub = scanShell(line)?.substitutions.find((s) => s.top && s.start === quote.length);
   const end = sub && sub.end + quote.length;
-  if (!sub || !/\bgit\b/.test(sub.inner) || line.slice(sub.end, end) !== quote || (end < line.length && line[end] !== " ")) return 0;
+  if (!sub || !GIT_WORD.test(sub.inner) || line.slice(sub.end, end) !== quote || (end < line.length && line[end] !== " ")) return 0;
   return line.slice(0, end).split(" ").length;
 }
 
@@ -963,7 +973,7 @@ function readOnlyAsData(text, scan, k) {
 // An unquoted heredoc body is data to the shell apart from its expansions, so one a heredoc reader
 // takes is data when each substitution in it names no git: its output only becomes file content.
 const expandsIntoData = (text, scan, sub) =>
-  !/\bgit\b/.test(sub.inner) &&
+  !GIT_WORD.test(sub.inner) &&
   scan.heredocs.some((doc) => doc.top && !doc.quoted && doc.start <= sub.start && sub.end <= doc.end && readOnlyAsData(text, scan, doc.segment));
 
 // A substitution that names no git and whose output only becomes arguments of a command that is
@@ -986,7 +996,7 @@ function feedsNoGit(text, segment) {
   return /^[\w.+-]+$/.test(name) && name !== "git" && name !== "source" && name !== "." && !WRAPPERS.has(name) && !launchesCommand(tokens);
 }
 function harmlessSubstitution(text, scan, sub) {
-  return !scan.complex && sub.top && !/\bgit\b/.test(sub.inner) && feedsNoGit(text, scan.segments[sub.segment]);
+  return !scan.complex && sub.top && !GIT_WORD.test(sub.inner) && feedsNoGit(text, scan.segments[sub.segment]);
 }
 
 // A dispatch's substitution that names git is classified instead of denied on sight (#276) when it
@@ -1088,7 +1098,7 @@ function singleQuotedIsData(text, scan, span) {
   const segment = segmentAt(scan, span[0]);
   if (!segment || !feedsNoGit(text, segment)) return false;
   const inner = scanShell(content);
-  return inner !== null && !inner.substitutions.some((sub) => /\bgit\b/.test(sub.inner)) && verdict(content) === null;
+  return inner !== null && !inner.substitutions.some((sub) => GIT_WORD.test(sub.inner)) && verdict(content) === null;
 }
 
 // Text with each [start, end) span replaced (spans may nest; an inner one is dropped with its outer).
@@ -1105,13 +1115,17 @@ function replaceSpans(text, spans) {
 
 // The substitution tripwire, unchanged in what it matches: a substitution token plus the word git
 // (and, on the main thread, the word stash) — but over the text minus what is proven data or
-// harmless, not over the raw command. It is a raw-text `\bgit\b` match, not a normalized-token scan,
+// harmless, not over the raw command. It is a raw-text `GIT_WORD` match, not a normalized-token scan,
 // so a git OBFUSCATED inside a substitution (`` `gi\t reset` ``, `$(g\it reset)`) is a stated bound
 // above, not caught.
+// git as a word not glued to a word character, `-` or `.`: a file name such as
+// `block-destructive-git.mjs` or `.git/` is not read as the command, while `/usr/bin/git`, `\git`
+// and `"git"` still are (A43, #646).
+const GIT_WORD = /(?<![\w.-])git\b/;
 const SUBSTITUTION_TOKEN = /`|\$\(|<\(|>\(|(?:^|\s)=\(/;
 const SUBSTITUTION_TOKENS = /`|[$<>=]\(/g;
 function substitutionTripwire(text) {
-  if (!SUBSTITUTION_TOKEN.test(text) || !/\bgit\b/.test(text)) return null;
+  if (!SUBSTITUTION_TOKEN.test(text) || !GIT_WORD.test(text)) return null;
   if (!guarded && driveLock !== null && DRIVE_WORD.test(text))
     return driveDenyReason("this command names `checkout`, `switch`, `reset` or `clean` beside a command substitution that may run git or fill in its arguments (deny-on-ambiguity)");
   if (!guarded && !/\bstash\b/.test(text)) return null;
@@ -1127,8 +1141,8 @@ function substitutionTripwire(text) {
 function verdict(text) {
   const scan = scanShell(text);
   if (!scan) {
-    if (!guarded && driveLock !== null && /\bgit\b/.test(text) && DRIVE_WORD.test(text)) return driveDenyReason();
-    if (/\bgit\b/.test(text) && (guarded || /\bstash\b/.test(text)))
+    if (!guarded && driveLock !== null && GIT_WORD.test(text) && DRIVE_WORD.test(text)) return driveDenyReason();
+    if (GIT_WORD.test(text) && (guarded || /\bstash\b/.test(text)))
       return denyReason(
         "run git in a command the guard cannot parse — an unterminated quote, substitution or heredoc (deny-on-ambiguity).",
         "this command names `stash` and git in text the guard cannot parse — an unterminated quote, substitution or heredoc (deny-on-ambiguity)."

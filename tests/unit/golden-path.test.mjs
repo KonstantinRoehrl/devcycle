@@ -12,6 +12,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
+import { spawnSync } from "node:child_process";
 import { DESIGN_DOC } from "../../scripts/doc-paths.mjs";
 import { PLAYBOOK_STAGE } from "../../scripts/doctor.mjs";
 import { ROSTER } from "../../scripts/resolve-knobs.mjs";
@@ -566,18 +567,9 @@ test("harvested: commands/first-run-config — the walkthrough is one profile qu
   assert.match(t, /Model knobs are excluded either way/);
 });
 
-test("harvested: commands/git-policy-reconciliation — the clamp is narrated in one fixed handoff line", () => {
-  const t = read("playbooks/finishing-the-cycle.md");
-  assert.ok(t.includes("Git policy: <value> (no override)"), "unclamped policy line missing");
-  assert.ok(t.includes("configured <value> → effective local-commits-only (<reason>)"), "clamped policy line missing");
-  assert.match(t, /a\s+permission rule denies git push/);
-  assert.match(t, /current branch is the repo's default branch/);
-});
-
 test("harvested: commands/profile-resolution — an explicit knob beats the profile and does not drag the rest", () => {
   const t = read("references/config.md");
   assert.match(t, /An explicitly configured value wins, verbatim/);
-  assert.ok(t.includes("| branch review engine (`reviewDepth`) | `single` | `single` | `panel` |"), "engine row changed");
   assert.ok(t.includes("| branch-review round cap | 2 | 3 | 5 |"), "round-cap row changed");
   assert.match(t, /`profile` ∈ `lean \| standard \| thorough`, default `standard`/);
   assert.match(read("references/resume.md"), /· profile-asked/, "the legacy profile-asked marker must stay documented as accepted on read");
@@ -621,7 +613,7 @@ test("routine: one verdict in triage, its tier in the fast-path playbook", () =>
   const tier = sectionText(fast, "routine-tier");
   assert.ok(tier, "playbooks/taking-the-fast-path.md has no ## Routine tier section");
   assert.match(tier, /- size: routine/);
-  assert.ok(tier.includes('node "${CLAUDE_PLUGIN_ROOT}/scripts/review-depth.mjs" scan --base'));
+  assert.ok(tier.includes('node "${CLAUDE_PLUGIN_ROOT}/scripts/review-risk.mjs" scan --base'));
   assert.match(tier, /\*\*escalate to the full cycle\*\*/);
   assert.match(tier, /\*\*stay routine with the full lens review\*\*/);
   assert.match(tier, /set `- size:` to `none`/, "the escalation must leave the size row in place as none");
@@ -632,7 +624,7 @@ test("harvested: delegation/boundary-stop — the context action has three value
   const t = read("references/handoff.md");
   assert.ok(t.includes("`Continue`, `Clear + /devcycle:continue`, `Fresh session`"), "the action enum changed");
   assert.doesNotMatch(t, /Compact with hint/, "the retired `Compact with hint` action is back");
-  assert.ok(t.includes("| wave → wave (within execution) | Reset rule |"), "the walked wave boundary is no longer the reset rule's");
+  assert.ok(t.includes("| wave → wave (within execution) | Reset rule ("), "the walked wave boundary is no longer the reset rule's");
   assert.ok(t.includes("| execution → branch-review | Reset rule |"), "the execution → branch-review row is the reset rule's");
   assert.match(t, /\*\*What a `Reset rule` row does\.\*\*/);
   assert.match(t, /^## The ceiling overrides the table$/m);
@@ -818,13 +810,14 @@ test("harvested: executing-waves/green-gate-discipline — the gate is the coord
   assert.match(read("agents/implementer.md"), /NEVER run `git commit`, stage a commit, or push/);
 });
 
-test("harvested: executing-waves/handoff-block-shape — seven fields, and only four sanctioned first-field labels", () => {
+test("harvested: executing-waves/handoff-block-shape — six fields, a lead line, and only four sanctioned first-field labels", () => {
   const t = read("references/handoff.md");
   // Derive the template rows rather than hardcoding, so the test tracks its owner.
-  const block = t.match(/```markdown\n## Handoff\n([\s\S]*?)```/)?.[1] ?? "";
+  const [, lead = "", block = ""] = t.match(/```markdown\n([^\n]*)\n\n## Handoff\n([\s\S]*?)```/) ?? [];
+  assert.match(lead, /handoff-mark\.mjs printed, verbatim/, "the block no longer opens with the lead line");
   const labels = [...block.matchAll(/^- ([^:]+):/gm)].map((m) => m[1]);
-  assert.equal(labels.length, 7, `handoff template no longer has seven rows: ${labels.join(", ")}`);
-  for (const label of ["Stage completed", "Artifacts", "Lessons read", "Carry-overs", "Context depth", "Context action", "Compaction hint"])
+  assert.equal(labels.length, 6, `handoff template no longer has six rows: ${labels.join(", ")}`);
+  for (const label of ["Stage completed", "Artifacts", "Lessons read", "Carry-overs", "Context depth", "Context action"])
     assert.ok(labels.includes(label), `handoff template row missing: ${label}`);
   for (const label of labels)
     assert.ok(t.includes(`- ${label}:`), `handoff field missing from the block: ${label}`);
@@ -832,13 +825,13 @@ test("harvested: executing-waves/handoff-block-shape — seven fields, and only 
   const dropped = block.replace(/^- Context depth:.*\n/m, "");
   assert.notEqual(dropped, block, "the Context depth row wording changed — this discrimination check tests nothing");
   const droppedLabels = [...dropped.matchAll(/^- ([^:]+):/gm)].map((m) => m[1]);
-  assert.equal(droppedLabels.length, 6, "removing a template row must reduce the derived label count");
-  // The four sanctioned first-field labels and the Compaction-hint shape stay pinned.
+  assert.equal(droppedLabels.length, 5, "removing a template row must reduce the derived label count");
+  // The four sanctioned first-field labels stay pinned.
   assert.match(t, /Wave completed: <n> of\s+<m> \(stage: execution\)/);
   assert.ok(t.includes("`Session ended mid-wave: <k> of <n> tasks done (stage: execution)`"), "the safety valve's mid-wave label changed");
   assert.ok(t.includes("`Session ended mid-planning: group <k> of <m>`"), "the planning checkpoint's mid-stage label changed");
   assert.match(t, /these are the\s+only four sanctioned first-field labels/);
-  assert.match(t, /Compaction hint: Keep <X>\. Drop <Y>\./);
+  assert.ok(!t.includes("Compaction hint"), "the compaction hint is retired");
 });
 
 test("harvested: executing-waves/model-routing — the ladder's climb and the ledger's audit shape are pinned", () => {
@@ -1046,20 +1039,11 @@ test("a planning session that goes on into execution enters through /devcycle:co
   assert.match(resume, /`drive\.action` then decides/);
 });
 
-test("harvested: reviewing-code/engine-delegation — one JSON argv, and exit 1 is the panel failing", () => {
-  const t = read("playbooks/reviewing-code.md");
-  assert.ok(t.includes('\'{"scope":{"ref":"<base>..<branch>"},"specPath":"<path>"'), "the panel argv shape changed");
-  assert.match(t, /`scope` carries exactly one of `ref` or `paths`, `specPath` is omitted when no spec\s+governs the scope/);
-  assert.match(t, /exit 1 means the panel failed, never that findings\s+exist, and is never a review verdict/);
-  assert.ok(t.includes("panel→single (panel unavailable: <reason>)"), "the degradation string changed");
-  assert.match(t, /export it \(`DEVCYCLE_PANEL_MODEL=<id> node \.\.\.`\) or\s+the CLI's default silently replaces the user's binding choice; on the session tier omit it/);
-});
-
 test("harvested: reviewing-code/lens-construction — 2-5 charters, never one criterion wide, each measured against something", () => {
   const t = read("playbooks/reviewing-code.md");
   assert.match(t, /\*\*2[–-]5 lens charters\*\*, \*\*by kind, not by count\*\*/);
   assert.match(t, /a lens is never one\s+criterion wide/);
-  assert.match(t, /Below two it stops being a panel; above five each charter thins/);
+  assert.match(t, /Below two it stops being a multi-lens review; above five each charter thins/);
   assert.match(t, /Each charter names\s+what it measures against/);
   assert.match(t, /With a `specPath`, one lens is spec compliance/);
 });
@@ -1076,18 +1060,16 @@ test("harvested: reviewing-the-branch/bounded-review-loop — the ledger counts 
 
 test("harvested: reviewing-the-branch/engine-selection — the report's engine value comes from a closed set", () => {
   const t = read("playbooks/reviewing-the-branch.md");
-  assert.ok(t.includes("- Engine: <single | single + user-run code-review | panel | panel→single (panel unavailable: <reason>)>"), "the engine line's value set changed");
+  assert.ok(t.includes("- Engine: <single | single + user-run code-review>"), "the engine line's value set changed");
   assert.ok(t.includes("- Rounds: <n> of <cap>"), "the rounds line changed");
-  assert.match(t, /its value is one of the four above — no\s+variants/);
+  assert.match(t, /its value is one of the two above — no\s+variants/);
   assert.match(t, /Start the fresh\s+session on <model>\./);
   assert.ok(t.includes("checklist: none — trace found a rendered surface (<surfaces>); on-device generates one"), "the trace-found checklist marker is gone");
   assert.ok(!t.includes("on-device stage will judge applicability"), "branch review still leaves the on-device decision to the on-device stage");
 });
 
-test("harvested: reviewing-the-branch/graceful-degradation — the fallback is disclosed and recorded verbatim", () => {
+test("harvested: reviewing-the-branch/engine-line — the engine line is recorded verbatim", () => {
   assert.match(read("playbooks/reviewing-the-branch.md"), /record the engine line it returns \*\*verbatim\*\*/);
-  assert.match(read("playbooks/reviewing-code.md"), /\*\*`panel→single` degradation is a first-class path, not an apology\.\*\*/);
-  assert.match(read("playbooks/reviewing-code.md"), /a\s+fallback presented as a panel run makes the review unauditable/);
 });
 
 test("#438: the single engine dispatches one reviewer per lens and keeps each lens's result", () => {
@@ -1129,7 +1111,7 @@ test("branch review skips on-device only when no checklist exists and nothing re
   );
   assert.match(h, /zero-width\s+window/, "the skipped stage's zero-width stage line is gone from the boundary rule");
   assert.ok(
-    h.includes("| branch-review → finish (no rendered surface) | Reset rule | n/a — clears | n/a — clears |"),
+    h.includes("| branch-review → finish (no rendered surface) | Reset rule |"),
     "the skip boundary's row is gone"
   );
 
@@ -1144,36 +1126,65 @@ test("branch review skips on-device only when no checklist exists and nothing re
   );
 });
 
-test("reviewing-code § 3 binds reviewDepth through review-depth.mjs, and branch review records knob, consent and engine", () => {
+test("reviewDepth is retired: a changelog notice, a retired contract knob, and no setting surface names it", () => {
+  assert.match(read("docs/configuration/config-changelog.md"), /change: removed\n  key: reviewDepth\n  note: "[^"]+"/);
+  const contract = JSON.parse(read("tests/fixtures/cycle-format-contract.json"));
+  assert.ok(contract.retiredKnobs.includes("reviewDepth"), "reviewDepth is not a retired contract knob");
+  assert.ok(contract.knobs.includes("reviewDepth"), "the contract's knob list lost reviewDepth, which silences the format check");
+  for (const p of [".claude-plugin/plugin.json", "commands/cycle.md", "commands/continue.md", "commands/learn.md", "commands/maintain.md",
+    "commands/onboard.md", "commands/reconcile.md", "commands/review.md", "commands/verify.md", "references/config.md",
+    "references/first-run-config.md", "docs/configuration/README.md", "docs/design/README.md", "scripts/plan-bench.mjs", "scripts/resolve-knobs.mjs"])
+    assert.ok(!read(p).includes("reviewDepth"), `${p} still names reviewDepth`);
+});
+
+test("reviewing-code § 3 asks the risk-lens question through review-risk.mjs, and branch review records the answer", () => {
+  assert.ok(existsSync(join(root, "scripts/review-risk.mjs")) && !existsSync(join(root, "scripts/review-depth.mjs")), "the script is not renamed");
   const code = read("playbooks/reviewing-code.md");
   const engine = code.slice(code.indexOf("## 3. Engine selection"), code.indexOf("## 4. "));
-  assert.ok(engine.includes('node "${CLAUDE_PLUGIN_ROOT}/scripts/review-depth.mjs" select --reviewDepth <knob> --scope <branch|files|repo> --profile <profile> --caller <cycle|standalone>'),
-    "§ 3 no longer selects the engine through review-depth.mjs select");
-  assert.ok(engine.includes('node "${CLAUDE_PLUGIN_ROOT}/scripts/review-depth.mjs" consent --answer <panel|single> --caller <cycle|standalone>'),
-    "§ 3 lost the consent write");
-  assert.ok(engine.includes('"decisionPath":"<recordPath>"'), "the panel invocation lost its decision record");
-  assert.ok(engine.includes('"maxChunks":<maxChunks>'), "the panel no longer takes the script's chunk ceiling");
-  assert.match(engine, /can be expensive/, "the consent question lost its cost warning");
-  assert.match(engine, /`\[review-panel\] REFUSED:`/, "§ 3 no longer tells a refusal from the panel→single degradation");
-  assert.doesNotMatch(engine, /changed[- ]lines?|threshold|`thorough` always `panel`|profile's branch-review row/, "§ 3 still sizes the engine by volume or by profile");
-  for (const form of ["Depth: single (set)", "Depth: panel (set)", "Depth: auto → single (no risk signal)",
-    "Depth: auto → single (whole-repo scope; reviewDepth=panel available)", "Depth: auto → single (declined; signals: <labels>)",
-    "Depth: auto → panel (approved; signals: <labels>)", "Depth: auto → single (scan failed: <why>)", "Depth: single (launcher refused: <why>)"])
-    assert.ok(code.includes("`" + form + "`"), `§ 4 lost the depth-line form ${form}`);
+  assert.ok(engine.includes('node "${CLAUDE_PLUGIN_ROOT}/scripts/review-risk.mjs" select --scope <branch|files|repo> --caller <cycle|standalone>'),
+    "§ 3 no longer runs the risk scan through review-risk.mjs select");
+  assert.ok(engine.includes('node "${CLAUDE_PLUGIN_ROOT}/scripts/review-risk.mjs" answer --caller <cycle|standalone> --riskLenses <added|added-driven|skipped>'),
+    "§ 3 no longer records the answer");
+  assert.match(engine, /\*\*Add\*\* or \*\*Skip\*\*/, "the question lost its two options");
+  assert.match(engine, /`added-driven`/, "a driven run no longer adds the lenses without asking");
+  assert.match(engine, /`user-correction-at-gate`/, "an Other answer no longer appends the correction event");
+  assert.match(engine, /save-lenses/, "added lenses no longer join the round's saved lens set");
+  for (const gone of ["reviewDepth", "review-depth.mjs", "`Depth: ", "needs-user"])
+    assert.ok(!code.includes(gone), `reviewing-code.md still names ${gone}`);
+  for (const form of ["Risk: no signal", "Risk: scan failed (<why>)", "Risk: whole-repo scope, not scanned", "Risk: <labels> → lenses added: <keys>",
+    "Risk: <labels> → lenses added (driven): <keys>", "Risk: <labels> → lenses skipped"])
+    assert.ok(code.includes("`" + form + "`"), `§ 4 lost the risk-line form ${form}`);
   const branch = read("playbooks/reviewing-the-branch.md");
-  assert.ok(!branch.includes("- `reviewDepth` — `single` | `panel`"), "§ Configuration still enumerates what § 3 owns");
-  assert.match(branch, /- `reviewDepth` — [^\n]*`playbooks\/reviewing-code\.md` § 3/);
-  assert.ok(branch.includes("- Depth: <the depth line `playbooks/reviewing-code.md` § 4 names>"), "the report template has no depth line");
+  assert.ok(!branch.includes("reviewDepth"), "reviewing-the-branch.md still names reviewDepth");
+  assert.ok(branch.includes("--kind event --event review-depth --stage branch-review --riskLenses <none|added|added-driven|skipped> --lensPlan <combined|full>"),
+    "branch review no longer records the risk-lens answer");
+  assert.ok(branch.includes("- Risk: <the risk line `playbooks/reviewing-code.md` § 4 names>"), "the report template has no risk line");
   assert.ok(branch.includes("- Signals: <the select call's note, or none>"), "the report template has no signals line");
-  assert.ok(branch.includes("--kind event --event review-depth --stage branch-review --reviewDepth <single|panel> --depthKnob <auto|single|panel> --consent <none|panel|single>"),
-    "branch review no longer records the knob, the consent and the engine that ran");
   assert.ok(branch.includes("`.devcycle/review/decision.json`"), "branch review no longer names the cycle's decision record");
-  assert.ok(read("playbooks/verifying-on-device.md").includes("`.devcycle/review/decision.json`"), "the on-device fix round no longer passes the decision record");
+  const fast = read("playbooks/taking-the-fast-path.md");
+  assert.ok(fast.includes('node "${CLAUDE_PLUGIN_ROOT}/scripts/review-risk.mjs" scan --base'), "the fast path's risk scan is not renamed");
+  assert.ok(fast.includes("--riskAnswer skipped"), "the fast path's stay-routine answer no longer counts as the risk answer");
   const row = read("references/ledger.md").split("\n").find((l) => l.startsWith("| `event` |"));
-  assert.match(row, /`review-depth` once per in-cycle branch review.*`depthKnob: auto\|single\|panel`.*`consent: none\|panel\|single`/);
+  assert.match(row, /`review-depth` once per in-cycle branch review.*`riskLenses: none\|added\|added-driven\|skipped`/);
+  assert.ok(row.includes("an older record may also carry `reviewDepth`, `depthKnob`, `consent` and `panel`"), "the ledger row no longer says what an old record may carry");
   assert.match(row, /`playbooks\/reviewing-the-branch\.md` \(`review-depth`\) \|$/);
-  assert.match(read("references/config.md"), /\| `reviewDepth` \| `playbooks\/reviewing-the-branch\.md` \| `auto` — risk-based, asks before a panel, per `playbooks\/reviewing-code\.md` § 3 \|/);
-  assert.match(read("references/config.md"), /`\.claude\/devcycle-risk\.json`[^\n]*`scripts\/review-depth\.mjs`/);
+  assert.match(read("references/config.md"), /`\.claude\/devcycle-risk\.json`[^\n]*`scripts\/review-risk\.mjs`/);
+  for (const p of ["playbooks/maintaining-the-repo.md", "playbooks/taking-the-fast-path.md", "playbooks/reviewing-the-branch.md", "commands/cycle.md",
+    "docs/playbooks/reviewing-code/README.md", "docs/playbooks/reviewing-the-branch/README.md", "docs/comparisons/reviewing-the-branch.md"])
+    assert.doesNotMatch(read(p), /reviewDepth|review-depth\.mjs/, `${p} still names reviewDepth or review-depth.mjs`);
+  for (const p of ["references/config.md", "docs/README.md"])
+    assert.ok(!read(p).includes("review-depth.mjs"), `${p} still cites review-depth.mjs`);
+});
+
+test("the panel workflow is gone, and no live file names it or its model variable", () => {
+  assert.ok(!existsSync(join(root, "workflows/review-panel.js")), "workflows/review-panel.js still exists");
+  assert.ok(!existsSync(join(root, "tests/unit/review-panel.test.mjs")), "its test file still exists");
+  const out = spawnSync("git", ["grep", "-l", "-E", "review-panel|DEVCYCLE_PANEL_MODEL", "--", ".",
+    ":!CHANGELOG.md", ":!docs/devcycle", ":!docs/audits", ":!docs/decisions", ":!docs/design/historical-*",
+    ":!docs/platform-notes.md", ":!docs/configuration/config-changelog.md", ":!tests/unit/golden-path.test.mjs",
+    ":!tests/unit/lens-results.test.mjs"],
+  { cwd: root, encoding: "utf8" });
+  assert.deepEqual(out.stdout.split("\n").filter(Boolean), [], "live files still name the panel workflow");
 });
 
 test("harvested: scoping-interview/batched-questions — research precedes the batch, and the fallback keeps its shape", () => {
@@ -1594,9 +1605,6 @@ const DESCRIBES_NOT_GATES = [
   // step 3, its named reference implementation, carries the real AskUserQuestion. This table owns
   // what each policy commits, not a gate of its own.
   "references/config.md § ## Doc tracking — what each policy commits",
-  // Names `reviewDepth`'s default ("asks before a panel"); the question itself runs in
-  // `playbooks/reviewing-code.md` § 3, which cites the write site. This table only lists knobs.
-  "references/config.md § ## The knob roster",
   // A descriptive review criterion — the judgment method a maintenance/review lens runs over
   // evidence — not a cycle-run gate with a write site. Its outcome vocabulary trips the gate
   // matcher, but nothing in a run writes against it; the section states as much ("No dedicated
@@ -2201,9 +2209,8 @@ test("C3 leg 4: a shebang means the file has a CLI, and only a CLI file carries 
 // Legs 1-4 scope every check to `scripts/*.mjs` through scriptFiles(), but `workflows/*.js`
 // and `agents/*.md` ship the same way and were uncovered: nothing above would have caught an
 // orphaned workflow engine or an orphaned agent definition dropped into the tree. There is no
-// live orphan today — both workflow files are named from the surface and
-// `agents/red-team-reviewer.md` is reached through workflows/review-panel.js's charter loader as
-// well as by name from the surface — so these two legs close the guarantee gap rather than any currently-hidden dead code.
+// live orphan today — the workflow files are named from the surface and
+// `agents/red-team-reviewer.md` is named by the surface — so these two legs close the guarantee gap rather than any currently-hidden dead code.
 
 const workflowFiles = () => readdirSync(join(root, "workflows")).filter((f) => f.endsWith(".js"));
 const workflowLibFiles = () => readdirSync(join(root, "workflows/lib")).filter((f) => f.endsWith(".js"));
@@ -2231,8 +2238,7 @@ test("C3 leg 5: every workflows/*.js is invoked from the surface or imported by 
 });
 
 test("C3 leg 6: every agents/*.md is named by the surface or read by a workflow file", () => {
-  // An agent spliced into a prompt by a workflow at runtime (agents/red-team-reviewer.md via
-  // workflows/review-panel.js's charter loader) is reachable even though no surface file ever
+  // An agent spliced into a prompt by a workflow at runtime is reachable even though no surface file ever
   // names its path — the splice IS the invocation, so a workflow file reading the agent's
   // filename counts exactly like a surface mention does.
   //
@@ -2484,6 +2490,8 @@ test("cycle.md's brainstorm step dispatches the spec-claims reviewer at the sess
   assert.match(step, /`spec-review` event\s+`references\/ledger\.md`/, "the result must be recorded as the spec-review run-record event ledger.md owns");
   assert.match(step, /`spec:` line in the annotation\s+`references\/resume\.md`/, "the result must be recorded on the spec: line in the annotation resume.md owns");
   assert.match(read("references/resume.md"), /- spec: <path or none> \[\(spec review: clean\|findings\|ticket\)/, "resume.md's state template must define the spec: annotation");
+  assert.ok(read("references/resume.md").includes("(spec approved <sha8>)"), "resume.md must define the spec approved annotation");
+  assert.ok(step.includes('scripts/spec-claims.mjs" approve'), "step 4 must run spec-claims.mjs approve at the user's approval");
   assert.ok(
     step.indexOf("authored-claims-check.mjs") < step.indexOf("devcycle:spec-reviewer"),
     "the spec-claims review must be ordered after the authored-claims lint"
@@ -2534,32 +2542,29 @@ test("hooks.json loads the hooks module, and the hub's Hooks table carries a row
     assert.ok(hubRows.some((row) => row.includes(`(../${f})`)), `docs/README.md's Hooks table must carry a row for ${f}`);
 });
 
-// #165/#235 git guard: the same tie the browser guard has, so a guarded-agent rename fails the
-// suite instead of silently leaving a guarded origin unmatched. The GUARDED list must be exactly the
-// four guarded agents' frontmatter names and their <plugin>:-namespaced forms.
+// #165/#235/#646 git guard: every devcycle agent is guarded unless exempted, so the tie is behavioural —
+// spawn the hook as each agent whose tools: grants Bash, in both spellings the harness may pass
+// (docs/platform-notes.md § (e)), and expect a hard reset denied. A new Bash agent is covered with no
+// edit; exempting one fails here until this test says why.
 const GIT_GUARD_SRC = "hooks/block-destructive-git.mjs";
 
-const guardedAgentTypes = () => {
-  const m = read(GIT_GUARD_SRC).match(/const GUARDED_AGENT_TYPES = \[([^\]]*)\];/);
-  assert.ok(m, `${GIT_GUARD_SRC} must declare GUARDED_AGENT_TYPES as a single-line array literal`);
-  return [...m[1].matchAll(/"([^"]+)"/g)].map(([, v]) => v);
-};
-
-test("the git guard's guarded list is the four guarded agents' names and their namespaced forms", () => {
+test("every agent whose tools: holds Bash is guarded by the git guard, in both spellings", () => {
   const plugin = JSON.parse(read(".claude-plugin/plugin.json")).name;
-  const expected = [];
-  for (const agent of ["agents/task-reviewer.md", "agents/red-team-reviewer.md", "agents/implementer.md", "agents/spec-reviewer.md"]) {
-    const name = read(agent).match(/^name:\s*(\S+)\s*$/m)?.[1];
-    assert.ok(name, `${agent} must carry a frontmatter name:`);
-    expected.push(name, `${plugin}:${name}`);
+  const bashAgents = readdirSync(join(root, "agents"))
+    .filter((f) => f.endsWith(".md"))
+    .filter((f) => /^tools:.*\bBash\b/m.test(read(`agents/${f}`)));
+  assert.ok(bashAgents.length > 0, "no agent holds Bash — the agents/ scan is broken");
+  for (const file of bashAgents) {
+    const name = read(`agents/${file}`).match(/^name:\s*(\S+)\s*$/m)?.[1];
+    assert.equal(name, file.replace(/\.md$/, ""), `agents/${file}: the guard keys bare names on the file name, so name: must match it`);
+    for (const origin of [name, `${plugin}:${name}`]) {
+      const r = spawnSync(process.execPath, [join(root, GIT_GUARD_SRC)], {
+        input: JSON.stringify({ agent_type: origin, tool_input: { command: "git reset --hard HEAD~1" } }),
+        encoding: "utf8",
+      });
+      assert.match(r.stdout, /"permissionDecision":"deny"/, `${GIT_GUARD_SRC} must guard ${origin}`);
+    }
   }
-  assert.deepEqual(
-    guardedAgentTypes(),
-    expected,
-    `${GIT_GUARD_SRC}'s GUARDED_AGENT_TYPES must be exactly the four guarded agents' frontmatter ` +
-      "names and their namespaced forms — the harness passes the namespaced spelling (docs/platform-notes.md § (e)), " +
-      "and drift from an agent's name: would leave that origin unguarded"
-  );
 });
 
 test("the git guard is registered on PreToolUse over Bash", () => {
@@ -3090,7 +3095,7 @@ test("single scales to the diff: the combined lens plan is documented where sing
   assert.match(s3, /Under `lensPlan: combined`/);
   assert.match(s3, /refutation reader runs only when it returned findings/);
   assert.ok(s3.includes("[--lensPlan full]"));
-  assert.ok(read("playbooks/reviewing-the-branch.md").includes("--consent <none|panel|single> --lensPlan <combined|full>"));
+  assert.ok(read("playbooks/reviewing-the-branch.md").includes("--riskLenses <none|added|added-driven|skipped> --lensPlan <combined|full>"));
   assert.match(read("references/ledger.md"), /`lensPlan: combined\|full`/);
   assert.ok(read("playbooks/taking-the-fast-path.md").includes("--lensPlan full"));
 });

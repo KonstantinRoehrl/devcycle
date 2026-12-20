@@ -352,9 +352,6 @@ export const RUN_RECORD_SINCE = "0.13.0";
 export const DEPTH_SENSOR_SINCE = "0.23.0";
 // The first release that ships hooks/devcycle-mod.mjs (assumption: the next minor); older runs cannot have agent-trace rows.
 export const MOD_SINCE = "0.24.0";
-// The first release whose `single` review engine runs one reviewer per lens (#438). The engine string
-// stayed `single`, so an older run is told apart by its version alone.
-export const PER_LENS_SINGLE_SINCE = "0.32.2";
 // The first release whose re-dispatches carry a cause (assumption: 0.34.1, re-checked at finish).
 // Before it a killed attempt had no retry index and a missing report no dispatch row, so neither
 // cause can be told; from it on re-dispatch counts rise for the same behaviour, which the report's
@@ -384,7 +381,6 @@ export function redispatchCauses(record) {
 export const redispatchNote = (c) =>
   `_re-dispatch by cause: fix-pass ${c["fix-pass"]}, redo ${c.redo}, unknown ${c.unknown}. Runs before ${REDISPATCH_CAUSE_SINCE} ` +
   `recorded no killed attempt and no missing-report retry, so re-dispatch counts rise from that release on because more retries are now recorded, shared between both causes (vintage break)._`;
-export const SINGLE_ONE_REVIEWER = "single (one reviewer)";
 // Why a forward-filled session has no run record: a standalone command mints none by design, a
 // session from before 0.13.0 predates the record, and anything else expected one and is missing it.
 export function splitReason({ firstTag = null, pluginVersion = null } = {}) {
@@ -610,61 +606,6 @@ export function cohortTable(summaries) {
         .filter(Boolean).join("; ") || null,
     };
   });
-}
-
-// The reviewDepth-cohort counterpart to versionCohorts/cohortTable above: same shape, grouped
-// by the review engine a run's branch review actually ran (its `review-depth` event) instead of
-// pluginVersion, so single against panel shows in review rounds/cost the same way a version
-// does. The minted knob cannot key it: `auto` would put every run in one bucket. A run with no
-// such event (one that predates it) falls back to its minted `reviewDepth` knob. Reuses
-// aggregateQuality rather than re-deriving its arithmetic. A session with neither (pre
-// branch-fix-2-3's --knob wiring) buckets under "unknown" — same convention cohortTable's own
-// "unknown" version bucket already uses, never dropped silently. A `single` run from before
-// PER_LENS_SINGLE_SINCE ran every lens in one reviewer, so it gets its own cohort; one whose version
-// is unknown stays `single`, since nothing dates it.
-export function reviewDepthCohortTable(summaries) {
-  const settled = summaries.filter((s) => !s.inFlight);
-  const cohorts = new Map();
-  for (const s of settled) {
-    const engine = s.resolvedReviewDepth ?? s.knobs?.reviewDepth ?? "unknown";
-    const oneReviewer =
-      engine === "single" && s.pluginVersion && s.pluginVersion !== "unknown" && compareVersions(s.pluginVersion, PER_LENS_SINGLE_SINCE) < 0;
-    const key = oneReviewer ? SINGLE_ONE_REVIEWER : engine;
-    if (!cohorts.has(key)) cohorts.set(key, { sessions: 0, dollars: [], depths: [], qualities: [] });
-    const c = cohorts.get(key);
-    c.sessions++;
-    c.dollars.push(Object.values(s.costByStage ?? {}).reduce((a, b) => a + b, 0));
-    if (typeof s.medianDepth === "number") c.depths.push(s.medianDepth);
-    c.qualities.push(s.quality ?? null);
-  }
-  const known = [...cohorts.keys()].filter((v) => v !== "unknown").sort();
-  const order = cohorts.has("unknown") ? [...known, "unknown"] : known;
-  return order.map((reviewDepth) => {
-    const c = cohorts.get(reviewDepth);
-    return {
-      reviewDepth,
-      sessions: c.sessions,
-      total: c.dollars.reduce((a, b) => a + b, 0),
-      medianPerSession: median(c.dollars),
-      medianDepth: c.depths.length ? median(c.depths) : null,
-      quality: aggregateQuality(c.qualities),
-      inferred: reviewDepth === "unknown" ? "no reviewDepth knob recorded" : null,
-    };
-  });
-}
-
-// Runs whose branch review ran a panel the knob did not allow: knob single, or auto with no recorded
-// panel consent. An event from before depthKnob/consent falls back to the run's minted knob and to no
-// consent, as reviewDepthCohortTable falls back, so the old runs that ran a panel under single show too.
-export function reviewDepthMismatches(summaries) {
-  const byRun = new Map();
-  for (const s of summaries) {
-    if (!s.runId || byRun.has(s.runId) || s.resolvedReviewDepth !== "panel") continue;
-    const knob = s.resolvedDepthKnob ?? s.knobs?.reviewDepth ?? null;
-    const consent = s.resolvedConsent ?? "none";
-    if (knob === "single" || (knob === "auto" && consent !== "panel")) byRun.set(s.runId, { runId: s.runId, knob, consent, ran: "panel" });
-  }
-  return [...byRun.values()].sort((a, b) => a.runId.localeCompare(b.runId));
 }
 
 const DIRECTION_MIN_COHORT = 3; // below this the confidence column flags a version unreliable (#127)
@@ -1053,12 +994,8 @@ export function readRunRecords(dir = process.env.DEVCYCLE_RUNS_DIR ??
       // correlation the schema supports (session lines carry no timestamp; Task 37 dropped
       // firstSeen/lastSeen as dead fields). The run line's runId/pluginVersion/profile/knobs/
       // schemaMismatch are file-scoped, not window-scoped: they apply to every window in the
-      // file and do not reset on a `session` line. So is resolvedReviewDepth, the last
-      // `review-depth` event's engine, whichever window that event fell in. So are resolvedDepthKnob
-      // and resolvedConsent, from the same event; an event from before them leaves both null.
+      // file and do not reset on a `session` line.
       let runId = null, pluginVersion = null, profile = null, knobs = null, schemaMismatch, triage = null;
-      let resolvedReviewDepth = null;
-      let resolvedDepthKnob = null, resolvedConsent = null;
       let current = null;
       // The driver appends its `drive` row after the session it ran has ended, so the row is run-scoped
       // like `triage`, not window-scoped.
@@ -1088,11 +1025,6 @@ export function readRunRecords(dir = process.env.DEVCYCLE_RUNS_DIR ??
         else if (o.kind === "dispatch") { if (current) windows.get(current).dispatches.push(o); }
         else if (o.kind === "verdict") { if (current) windows.get(current).verdicts.push(o); }
         else if (o.kind === "event") {
-          if (o.event === "review-depth") {
-            resolvedReviewDepth = o.reviewDepth ?? resolvedReviewDepth;
-            resolvedDepthKnob = o.depthKnob ?? resolvedDepthKnob;
-            resolvedConsent = o.consent ?? resolvedConsent;
-          }
           if (current) windows.get(current).events.push(o);
         }
         else if (o.kind === "workload") { if (current) windows.get(current).workloads.push(o); }
@@ -1130,7 +1062,7 @@ export function readRunRecords(dir = process.env.DEVCYCLE_RUNS_DIR ??
       for (const [h, w] of windows) {
         // The run's workload is the last workload line written for the session (a rerun overwrites
         // an earlier estimate); null when the run wrote none (GC3 — workload-unknown, not zero).
-        const rec = { runId, pluginVersion, profile, knobs, resolvedReviewDepth, resolvedDepthKnob, resolvedConsent, schemaMismatch, triage, ...w,
+        const rec = { runId, pluginVersion, profile, knobs, schemaMismatch, triage, ...w,
           runDispatches: runWindows.flatMap((x) => x.dispatches),
           workload: w.workloads.at(-1) ?? null, planningRuns: h === planningWindow ? [planningRun] : [],
           traceRuns: h === firstWindow ? [traceRun] : [], resetRuns: h === firstWindow ? [resetRun] : [],
@@ -1158,9 +1090,6 @@ export function readRunRecords(dir = process.env.DEVCYCLE_RUNS_DIR ??
               drive: prior.drive === "auto" || rec.drive === "auto" ? "auto" : "manual",
               triage: rec.triage ?? prior.triage ?? null,
               resumedStage: rec.resumedStage ?? prior.resumedStage ?? null,
-              resolvedReviewDepth: rec.resolvedReviewDepth ?? prior.resolvedReviewDepth ?? null,
-              resolvedDepthKnob: rec.resolvedDepthKnob ?? prior.resolvedDepthKnob ?? null,
-              resolvedConsent: rec.resolvedConsent ?? prior.resolvedConsent ?? null,
               workload: rec.workload ?? prior.workload ?? null }
           : rec);
       }
@@ -1479,11 +1408,6 @@ export function summarizeSession(sessionId, records, runRecords = new Map()) {
     profile: profile ?? "unknown",
     pluginVersion: pluginVersion ?? "unknown",
     knobs,
-    // The engine the run's branch review ran (readRunRecords' resolvedReviewDepth); null before
-    // the review-depth event existed, so the cohort falls back to the knob above.
-    resolvedReviewDepth: record?.resolvedReviewDepth ?? null,
-    resolvedDepthKnob: record?.resolvedDepthKnob ?? null,
-    resolvedConsent: record?.resolvedConsent ?? null,
     // The full session id is still in hand here and the record is already resolved; a summary
     // carries only `id: sessionId.slice(0, 8)`, so nothing downstream could redo this join.
     runId: record?.runId ?? null,
@@ -1816,18 +1740,6 @@ export function formatReport(summaries) {
       `quality: ${qualityText(r.quality)}` +
       (r.inferred ? `   (inferred: ${r.inferred})` : "")
     );
-  lines.push("", "Per-reviewDepth cohorts:");
-  for (const r of reviewDepthCohortTable(summaries))
-    lines.push(
-      `  ${r.reviewDepth.padEnd(SINGLE_ONE_REVIEWER.length)} n=${String(r.sessions).padStart(3)}  ` +
-      `total=$${r.total.toFixed(2).padStart(9)}  median/session=$${r.medianPerSession.toFixed(2).padStart(7)}  ` +
-      `quality: ${qualityText(r.quality)}` +
-      (r.reviewDepth === "unknown" ? "   (inferred: no reviewDepth knob recorded)" : "")
-    );
-  lines.push("", "Review-depth mismatches (a panel ran that the knob did not allow):");
-  const mismatches = reviewDepthMismatches(summaries);
-  if (!mismatches.length) lines.push("  none");
-  for (const m of mismatches) lines.push(`  ${m.runId}  knob=${m.knob}  consent=${m.consent}  ran=${m.ran}`);
   lines.push("");
   for (const c of emitCandidates(summaries)) lines.push(formatCandidate(c));
   for (const c of complianceCandidatesOf(summaries)) lines.push(formatComplianceCandidate(c));
@@ -1900,8 +1812,6 @@ export function buildJsonReport(summaries, ctx = {}) {
     })),
     candidates: [...emitCandidates(summaries), ...complianceCandidatesOf(summaries)],
     version_cohorts: cohortTable(summaries),
-    review_depth_cohorts: reviewDepthCohortTable(summaries),
-    review_depth_mismatches: reviewDepthMismatches(summaries),
     direction_of_travel: corpusDirectionOfTravel(runAggregates(summaries.filter((s) => !s.inFlight))),
     inFlight: {
       excluded: summaries.filter((s) => s.inFlight).length,
@@ -2964,10 +2874,6 @@ const GLOSSES = {
   "appendix-dispatches":
     "How many subagents were dispatched, and how many inherited the caller's model instead of " +
     "naming one.",
-  "appendix-cohorts-by-reviewdepth":
-    "The same cohort cut keyed by the review engine each run's branch review ran (the " +
-    "`reviewDepth` knob for older runs) rather than the version, so the other lever on review " +
-    "rigor is visible too.",
   "appendix-total-cost-by-version":
     "Total spend per version — the volume figure the per-cycle medians above deliberately leave out.",
   "appendix-per-session-detail":
@@ -3503,16 +3409,6 @@ export function renderReport(summaries, ctx) {
 
   section("### Dispatches", "appendix-dispatches");
   L.push(`${agg.dispatches.total} dispatched, ${agg.dispatches.withoutModel} without an explicit model`);
-
-  section("### Cohorts by reviewDepth", "appendix-cohorts-by-reviewdepth");
-  L.push(...markdownTable(
-    ["reviewDepth", "Sessions", "Total", "Median/session", "Quality"],
-    reviewDepthCohortTable(summaries).map((r) => [
-      r.inferred ? `${r.reviewDepth} (inferred: ${r.inferred})` : r.reviewDepth,
-      r.sessions, usd(r.total), usd(r.medianPerSession), qualityText(r.quality),
-    ]),
-    "no settled sessions in this corpus",
-  ));
 
   section("### Total cost by version", "appendix-total-cost-by-version");
   L.push(...markdownTable(

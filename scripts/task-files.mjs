@@ -3,7 +3,7 @@
 const LABELS = new Set(["Create", "Modify", "Test"]);
 
 // Single owner for the base test-file suffixes, consumed by evidence-completeness-check.mjs
-// (narrow-selector detection) and blast-radius-check.mjs (which extends it with a few more).
+// (narrow-selector detection); TEST_PATH_SUFFIXES below extends it with a few more.
 export const TEST_FILE_SUFFIXES = [".test.mjs", ".test.js", ".test.ts", "_test.py"];
 
 // isTestPath is wider than TEST_FILE_SUFFIXES (any language, anything under a test directory); it and
@@ -558,3 +558,25 @@ export const fenceShare = (text) => shareOfFences(text);
 // fenceShare less the fences a red-green task needs to state its failing test: a plan that follows
 // the contract-only rule still carries those, so they cannot count against its proportion.
 export const nonTestFenceShare = (planText) => shareOfFences(planText, exemptTestLines(planText));
+
+
+// The wider list a task's own test files are recognised by: TEST_FILE_SUFFIXES plus the jsx, tsx and
+// spec suffixes. blast-radius-check.mjs and taskTestCommand read it; the narrow-selector guard keeps
+// the narrower TEST_FILE_SUFFIXES.
+export const TEST_PATH_SUFFIXES = [...TEST_FILE_SUFFIXES, ".test.jsx", ".test.tsx", ".spec.ts", ".spec.js"];
+
+const TEST_COMMAND_LINE_RE = /^\*\*Test command:\*\*[ \t]*(.*?)[ \t]*$/m;
+
+// The task's own test run: a `**Test command:**` line holding one code span pins it; otherwise the
+// last code span in a step line that names one of its test files and carries arguments. null when
+// neither resolves; the coordinator derives it then.
+export function taskTestCommand(block, files) {
+  const pinned = block.match(TEST_COMMAND_LINE_RE)?.[1].match(SINGLE_SPAN_RE)?.[1].trim();
+  if (pinned) return pinned;
+  const tests = files.filter((f) => TEST_PATH_SUFFIXES.some((suffix) => f.endsWith(suffix)));
+  let command = null;
+  for (const line of block.split("\n").filter((l) => /^\s*- \[[ x]\] /.test(l)))
+    for (const [, span] of line.matchAll(/`([^`]+)`/g))
+      if (/\s/.test(span.trim()) && tests.some((t) => span.includes(t))) command = span.trim();
+  return command;
+}

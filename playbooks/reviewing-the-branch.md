@@ -20,7 +20,6 @@ Read every knob and the profile from the `knobs:` line per
 `${CLAUDE_PLUGIN_ROOT}/references/config.md` § Knob channel; none of the resolution is repeated
 here. What this stage consumes:
 
-- `reviewDepth` — picks the engine, by the rule `playbooks/reviewing-code.md` § 3 owns.
 - `branchReviewModel` — routed per `${CLAUDE_PLUGIN_ROOT}/references/model-routing.md`. What it
   resolves to — an explicit model id, binding, or the session tier — is what every rule below
   means by "the branch-review model".
@@ -28,10 +27,9 @@ here. What this stage consumes:
 
 ## Engine selection
 
-Read `${CLAUDE_PLUGIN_ROOT}/playbooks/reviewing-code.md` and follow it — engine choice from
-`reviewDepth`, panel invocation, the `panel→single` degradation with its disclosed reason, the
-model export, and how an oversize diff is chunked so the branch is reviewed in full rather than
-sampled are all its rules, and none of them are restated here.
+Read `${CLAUDE_PLUGIN_ROOT}/playbooks/reviewing-code.md` and follow it — every review runs
+`single`, and the risk-lens question and the lens dispatch are its rules (§ 3), none of them restated
+here.
 
 Before that invocation, the coordinator matches this branch's lessons to what it changed —
 `node "${CLAUDE_PLUGIN_ROOT}/scripts/dream.mjs" --match --stage branch-review --files "<the base..branch diff's changed files>"` —
@@ -43,16 +41,17 @@ front; a concern line carries none and is self-contained, though `--lesson` also
 bracketed id. A match that comes back empty adds no such block.
 
 Invoke it with `scope: {ref: "<base>..<branch>"}`, the spec path as `specPath`, and this
-stage's criteria — what the spec requires and forbids, plus the default criteria set — plus, for
-either engine, the `resultDir` § Findings loop's step 1 names, and
-record the engine line it returns **verbatim** in the report below, with its depth line. Round 1
-runs § 3's `select` over the whole branch with `--caller cycle`, which rewrites `.devcycle/review/decision.json`; rounds 2..N reuse that record's engine and never ask again. In
-cycle (the state file names a `run:`), append what the first round to finish ran once its engine returns —
-`single` after a `panel→single` degradation:
+stage's criteria — what the spec requires and forbids, plus the default criteria set — plus the
+`resultDir` § Findings loop's step 1 names, and
+record the engine line it returns **verbatim** in the report below, with its risk line. Round 1
+runs § 3's `select` over the whole branch with `--caller cycle`, which rewrites `.devcycle/review/decision.json`; rounds 2..N reuse that record's engine and its `addedLenses` (key and charter, which each round's lens set includes — `playbooks/reviewing-code.md` § 3) and never ask again. In
+cycle (the state file names a `run:`), append what the first round to finish ran once its engine returns:
 
 ```bash
-node "${CLAUDE_PLUGIN_ROOT}/scripts/run-record.mjs" append --run <state.run> --kind event --event review-depth --stage branch-review --reviewDepth <single|panel> --depthKnob <auto|single|panel> --consent <none|panel|single> --lensPlan <combined|full>
+node "${CLAUDE_PLUGIN_ROOT}/scripts/run-record.mjs" append --run <state.run> --kind event --event review-depth --stage branch-review --riskLenses <none|added|added-driven|skipped> --lensPlan <combined|full>
 ```
+
+with the `riskLenses` and `lensPlan` values from the decision record.
 
 **Dirty-tree backstop.** The reviewers this stage dispatches are read-only, and
 `playbooks/reviewing-code.md` § 3's backstop checks the tree as each one returns. What a tree left
@@ -87,13 +86,12 @@ green and diff tidy, and still fail its spec:
    **The next round finishes what a dead round started.** A `review-round` line with no later
    `review-verdict` under this spec path is a round that died: it stays spent. The round this entry
    opens logs its own line, runs the engine the dead line names, and reviews the dead round's scope,
-   whichever round that was. Its panel directory is `.devcycle/review/round-<d>`, `<d>` being one more
+   whichever round that was. Its round directory is `.devcycle/review/round-<d>`, `<d>` being one more
    than this cycle's `task=branch event=review-verdict` lines, so a dead round's results wait there for
-   the round after it. A dead round's directory resumes from the arguments it saved: with
-   `_args.json`, pass the panel `{"resultDir":"<it>"}` alone; with `_lenses.json`, `single`
-   dispatches only the lenses `missing` lists (`playbooks/reviewing-code.md` § 3). Either way only the
-   missing lenses and verdicts run. With nothing to resume, remove the directory before logging the
-   line, since an earlier cycle may have left one, and pass the full arguments. Once the engine returns, log the finished
+   the round after it. A dead round's directory resumes from the lens set it saved: with
+   `_lenses.json`, the engine dispatches only the lenses `missing` lists (`playbooks/reviewing-code.md`
+   § 3), so only the missing lenses and verdicts run. With nothing to resume, remove the directory before
+   logging the line, since an earlier cycle may have left one, and start from the full lens set. Once the engine returns, log the finished
    refutation for `<n>`, the ledger's round, per `${CLAUDE_PLUGIN_ROOT}/references/stage-log.md`:
    `node "${CLAUDE_PLUGIN_ROOT}/scripts/stage-log.mjs" log --state .devcycle/state.md --stage branch-review --key refutation-<n> --ref .devcycle/review/round-<d>`.
 
@@ -146,8 +144,8 @@ unconditional — it holds at every profile, and the cap's own value never softe
 
 ```markdown
 ## Branch review report
-- Engine: <single | single + user-run code-review | panel | panel→single (panel unavailable: <reason>)>
-- Depth: <the depth line `playbooks/reviewing-code.md` § 4 names>
+- Engine: <single | single + user-run code-review>
+- Risk: <the risk line `playbooks/reviewing-code.md` § 4 names>
 - Signals: <the select call's note, or none>
 - Branch: <base>..<branch>
 - Spec: <path>
@@ -158,14 +156,14 @@ unconditional — it holds at every profile, and the cap's own value never softe
 - Verdict: <one of `${CLAUDE_PLUGIN_ROOT}/references/loops.md`'s three values — never an ad-hoc `pass`>
 ```
 
-The engine line records what actually ran, and its value is one of the four above — no
-variants. The depth line says how that engine was picked, worded per
+The engine line records what actually ran, and its value is one of the two above — no
+variants. The risk line says whether the risk scan asked for extra lenses and what the answer was, worded per
 `playbooks/reviewing-code.md` § 4. `[severity]` is one of the four values `references/findings.md` defines; the
 carry-overs line holds exactly the non-blocking ones. Findings in plain everyday language,
 symptom first; jargon only where it adds precision.
 
 Write the report to `.devcycle/reports/branch-review.md`, replacing any earlier one:
-`playbooks/verifying-on-device.md`'s fix round reads its `Engine:` and `Depth:` lines.
+`playbooks/verifying-on-device.md`'s fix round reads its `Engine:` and `Risk:` lines.
 
 ## Handoff
 

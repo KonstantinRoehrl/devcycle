@@ -53,9 +53,9 @@ reads off its own transcript —
 node "${CLAUDE_PLUGIN_ROOT}/scripts/depth-probe.mjs"
 ```
 
-— which prints the depth, the fraction of the running model's context window, the band, and the
-answer of the **reset rule** (`scripts/reset-rule.mjs`, which sessions and subagents both ask):
-reset once the context carried past the restart depth has cost as much as a reset, and
+— which prints the depth, the fraction of the window, and the **reset rule**'s answer (`scripts/reset-rule.mjs`,
+which sessions and subagents both ask) worded for the rule that decided, with the band only on a
+fallback: reset once the context carried past the restart depth has cost as much as a reset, and
 always at ≥35% of the window, the ceiling. When the price, the window or the reset cost is
 unknown, the rule falls back to the bands and says so:
 **over budget at ≥15% of the window, hard stop at ≥20%**. `references/handoff.md` owns what a
@@ -146,8 +146,8 @@ tokens of Bash output was file contents printed around `Read`.
 - **Read a file once.** What you already read this session is still in context; re-reading it
   buys nothing and is billed again on every later request.
 - **Never print file contents through Bash.** `cat`, `sed -n`, `head`, and `tail` on a source
-  file bypass `Read`'s truncation and its de-duplication. Bash stays correct for what it is
-  for — running tests, `git diff`, `git status`, exit statuses.
+  file bypass `Read`'s truncation and its de-duplication. Bash stays for running tests,
+  `git diff`, `git status` and exit statuses.
 
 An implementer brief names this section; it is never restated per dispatch.
 
@@ -214,11 +214,11 @@ to open the findings file for one token or record the event unattributed.
 
 ## One Bash call per response
 
-A user's hook (RTK's, for one) may rewrite a `Bash` call after auto mode reviewed it, and auto mode
-then fails that call and every other call in its response (`docs/platform-notes.md` § (q)). So a
-response holding a `Bash` call holds no other tool call. A call refused with "no
-verdict … a hook changed this call's input" is reissued once, alone, as the refusal
-directs; refused again, it is reported.
+Before Claude Code 2.1.353 (`claude --version`; unknown counts as before), a user's hook
+(RTK's) rewriting a `Bash` call after auto mode reviewed it fails the whole response
+(`docs/platform-notes.md` § (q)), so a response with a `Bash` call has no other call. On every
+version, a call refused with "no verdict … a hook changed this call's input" is reissued once,
+alone, as the refusal directs, and reported if refused again.
 
 ## The short paths
 

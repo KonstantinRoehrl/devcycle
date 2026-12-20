@@ -1,5 +1,5 @@
 ---
-description: Resume an in-flight devcycle pipeline from .devcycle/state.md after /clear or a new session.
+description: Resume an in-flight devcycle pipeline from .devcycle/state.md after /clear or a new session; --all lists every checkout's cycles.
 disable-model-invocation: true
 ---
 
@@ -40,12 +40,12 @@ without that line, skip this section. In drive mode:
 
 ## Re-derive position from files
 
-1. Enumerate every resumable cycle by running
-   `node ${CLAUDE_PLUGIN_ROOT}/scripts/find-state-files.mjs`, never a `find` or `rg` search: `.devcycle/`
-   is gitignored and a gitignore-aware tool silently drops it. Use its output as the candidate list.
-   **Ask which one** — never pick; a `checkout:` label names another worktree's cycle. With exactly one
-   candidate, still name it before resuming. If the script reports none, say so plainly ("no devcycle
-   state file found in this repo — there is no in-flight cycle to resume") and offer `/devcycle:cycle
+1. Enumerate the resumable cycles by running `node ${CLAUDE_PLUGIN_ROOT}/scripts/find-state-files.mjs`, adding `--all` when
+   this command's arguments carry it — never a `find` or `rg` search: `.devcycle/` is gitignored and a gitignore-aware
+   tool silently drops it. On a `resume:` line, name that cycle in one line (request, branch, stage) and take it as the
+   chosen file, no question. Otherwise **ask which one** — never pick; a `checkout:` label names another worktree's
+   cycle. With exactly one candidate, still name it before resuming. If the script reports none, say so plainly ("no
+   devcycle state file found in this repo — there is no in-flight cycle to resume") and offer `/devcycle:cycle
    <description>` to start one. Stop there. A chosen file at `stage: execution` resumes through
    § Execution resume below, in place of steps 2–4 and § Resume's depth check.
 2. Run the ownership check on the chosen file before trusting anything in it, per
@@ -76,7 +76,6 @@ node "${CLAUDE_PLUGIN_ROOT}/scripts/resolve-knobs.mjs" \
   --profile '${user_config.profile}' \
   --gitPolicy '${user_config.gitPolicy}' \
   --docTrackingPolicy '${user_config.docTrackingPolicy}' \
-  --reviewDepth '${user_config.reviewDepth}' \
   --onDeviceGate '${user_config.onDeviceGate}' \
   --implementerModel '${user_config.implementerModel}' \
   --taskReviewerModel '${user_config.taskReviewerModel}' \

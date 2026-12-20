@@ -3,7 +3,7 @@
 // per finished subagent turn, under the agentId hooks/dispatch-sensor.mjs keys its agent-depth row by;
 // it shows the coordinator's stage budget on the status line. It never adds a note to, or denies, a
 // subagent's tool call. In any session it raises the terminal notifications scripts/handoff-mark.mjs
-// prints and, in an interactive one, draws the execution driver's progress band above the prompt. The
+// prints; in an interactive session that joined the run it draws the driver's progress band above the prompt. The
 // engine's own forks (compaction, memory) are not traced.
 // It runs without Node — nothing it imports may import a node: module, call require or import
 // dynamically — so the state file's run, the joined-run check, the run-record write and the reported
@@ -291,14 +291,15 @@ async function startBand(st, $) {
 }
 
 // A slow host call never stacks ticks. BAND is written only when the file changed, while the spinner
-// turns, and once more on the tick it stops, so an idle band costs one stat per tick.
+// turns, and once more on the tick it stops, so an idle band costs one stat per tick. The band is the
+// joined sessions' alone: in any other session the file counts as absent and is never touched.
 async function bandTick(st, $) {
   const band = st.band;
   if (band.busy) return;
   band.busy = true;
   try {
-    const { stateFile } = await current(st, $);
-    const path = stateFile ? stateFile.slice(0, -STATE_REL.length) + PROGRESS_REL : null;
+    const scope = await current(st, $);
+    const path = scope.active ? scope.stateFile.slice(0, -STATE_REL.length) + PROGRESS_REL : null;
     const stat = path ? await $.fs.stat(path).catch(() => null) : null;
     const stamp = stat ? `${stat.mtimeMs} ${stat.size}` : null;
     const changed = stamp !== band.stamp;

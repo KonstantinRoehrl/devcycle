@@ -108,7 +108,7 @@ devcycle/                (public GitHub repo)
 │   ├── reviewing-the-branch.md   # whole-branch gate: spec-compliance layer + the bounded rounds loop
 │   ├── receiving-review.md       # standalone reconcile stage: triage a PR's review comments into fixes and replies
 │   ├── verifying-on-device.md    # claude-in-chrome structural checks + the human checklist walkthrough
-│   ├── finishing-the-cycle.md    # finish stage: gitPolicy resolution + push-signal clamp
+│   ├── finishing-the-cycle.md    # finish stage: acts on git-policy.mjs's effective policy
 │   ├── taking-the-fast-path.md   # confirmed-trivial mini-cycle: in-session implementation, one reviewer pass
 │   ├── sweeping-mechanical-changes.md  # bulk uniform edits via the sweep path + **Execution:** sweep tasks
 │   ├── learning-from-sessions.md # observe → propose → confirm → land, one loop (see §8)
@@ -121,8 +121,7 @@ devcycle/                (public GitHub repo)
 │   ├── implementer.md            # brief-driven implementer template
 │   ├── task-reviewer.md          # per-task reviewer; read-only apart from its own findings file
 │   ├── red-team-reviewer.md      # adversarial reviewer; read-only allowlist; single's lens
-│   │                             # reviewers and refutation reader, and spliced into
-│   │                             # review-panel's per-finding verification pass
+│   │                             # reviewers and refutation reader
 │   ├── history-inspector.md      # read-only git-history lens for /devcycle:maintain; bounded traversal
 │   ├── spec-reviewer.md          # read-only spec-claims check against live code, before brainstorm's approval question
 │   ├── plan-drafter.md           # drafts plan tasks from planning's context pack; writes only its own draft files
@@ -130,14 +129,16 @@ devcycle/                (public GitHub repo)
 │   └── on-device-driver.md       # drives claude-in-chrome for the on-device stage, choosing the
 │                                 # browser on this computer; the only origin the browser guard below permits
 ├── hooks/                        # L4 — the hooks that ship (docs/decisions/README.md, 2026-08-20, 2026-09-02, 2026-09-05, 2026-10-07, 2026-10-30)
-│   ├── hooks.json                # registers the guards on PreToolUse (browser, destructive-git, stop-guard on every tool, and answer-recorder over Write|Edit), the commit-sensor, process-sensor, leftover-sensor and answer-recorder (over AskUserQuestion) on PostToolUse, the depth-sensor on SubagentStop, process-sensor on Stop, and the hooks module under modules
+│   ├── hooks.json                # registers the guards on PreToolUse (browser, destructive-git, stop-guard on every tool, and answer-recorder over Write|Edit), the commit-sensor, process-sensor, leftover-sensor and answer-recorder (over AskUserQuestion) on PostToolUse, the depth-sensor on SubagentStop, process-sensor and proceed-guard on Stop, and the hooks module under modules
 │   ├── block-main-thread-browser.mjs  # denies browser calls from any origin but on-device-driver
 │   ├── stop-guard.mjs                 # while a /devcycle:stop request stands, denies a listed session's tool calls but the ones that finish the stop
+│   ├── proceed-guard.mjs              # Stop: blocks a walked session's turn end once after a Continue handoff mark with no --pending mark (#560)
 │   ├── answer-recorder.mjs            # PostToolUse(AskUserQuestion): records answers and a hold's decision line; PreToolUse(Write|Edit): guards the record (#543)
 │   ├── process-sensor.mjs             # PostToolUse/Stop: keeps .devcycle/processes.jsonl, the registry of background work /devcycle:stop reads
 │   ├── leftover-sensor.mjs            # PostToolUse(Bash): reports process groups that look leaked to a joined main thread; kills nothing (#395)
 │   ├── block-destructive-git.mjs      # denies destructive git from a guarded dispatch, and git stash on the main thread mid-cycle (#165, #235); also denies a guarded dispatch an until/while loop that sleeps; also denies a live $(jobs -p) (#395)
 │   ├── lib/find-state-file.mjs        # the bounded .devcycle/state.md walk the git guard and both sensors key off
+│   ├── lib/missed-proceed.mjs         # the missed-proceed rule proceed-guard applies
 │   ├── lib/poll-guard.mjs             # the until/while-loop-that-sleeps check the git guard applies to a guarded dispatch (#385)
 │   ├── lib/run-scope.mjs              # which state file names an active run — node-free, shared by the depth-sensor and the hooks module
 │   ├── lib/row-format.mjs             # the drive band's row shape, ported from cc-statusline — node-free, imported by the hooks module
@@ -153,7 +154,6 @@ devcycle/                (public GitHub repo)
 ├── types/index.d.ts              # the hooks module's $.state contract, named by plugin.json "types"
 ├── workflows/                    # L4
 │   ├── lib/agent-cli.js          # shared subprocess layer: tagged logger, run(), claudeStructured()
-│   ├── review-panel.js           # multi-lens review → adversarial verify → dedup → reconcile
 │   └── mechanical-sweep.js       # pipeline over file list, worktree isolation, verify stage
 │                                 # (invoked by the sweep stage and **Execution:** sweep tasks)
 └── README.md                     # pipeline narrative; CHANGELOG alongside
@@ -187,7 +187,7 @@ finish per `gitPolicy`.
    `consequence` class and the guard that class requires; `scripts/validate.mjs` fails the build
    when a command's frontmatter disagrees with it. This amendment records why the exception was
    granted, not where it is enforced.
-5. **Review panel as saved workflow** (see §6) — resumable, concurrency-capped, deterministic lens assignment.
+5. **Branch review through one engine, `single`** (see §6) — one fresh read-only reviewer per lens plus a refutation reader, resumable per lens through the round directory.
 6. **Description-budget release check.** Skill/command descriptions share a finite char budget (check via
    `/context`); verify before each release that devcycle + superpowers + a repo tier fit. (Exact budget
    numbers: verify during implementation.)
@@ -203,8 +203,7 @@ conversation that produced it is then expendable. Each boundary picks the cheape
 Mechanics:
 
 - **Handoff block** — every stage playbook's required final output: artifact paths, pinned carry-overs
-  (interfaces, open decisions), and a ready-made compaction hint for the user (playbooks cannot invoke
-  /compact themselves).
+  (interfaces, open decisions), and a first line, printed by `scripts/handoff-mark.mjs`, that says whether the user must act.
 - **State file** — `.devcycle/state.md`: current stage, artifact paths, branch. `/devcycle:continue`
   re-derives pipeline position from state + ledger + plan, making **clear-and-resume** viable (cheaper and
   cleaner than compaction).
@@ -242,14 +241,13 @@ Suitability per stage:
 | Scoping/brainstorm | None — interactive | Never |
 | Planning | Marginal | Optional plan-critique panel, not v1 |
 | Wave execution | Partial — mutates git state; user checkpoints are valuable | Ledger-based default; hands-off workflow wave mode is a v2 experiment |
-| Whole-branch review | **Strong** — read-only fan-out, verify, dedup, reconcile | **`review-panel.js` ships v1** |
+| Whole-branch review | **Strong** — read-only fan-out, verify, dedup, reconcile | **The `single` engine ships v1** (lens reviewers + refutation reader) |
 | Mechanical sweeps | **Strong** — pipeline over file list, worktree isolation | **`mechanical-sweep.js` ships v1** (routed from triage's bulk-mechanical verdict and task-level **Execution:** sweep) |
 | Repo research | Good | Optional `repo-research.js`, post-v1 |
 | On-device verification | None (human phase) | Never; the claude-in-chrome pre-pass needs no workflow |
 
-`review-panel.js` shape: 2–3 lens reviewers (spec compliance / correctness+security / simplification) →
-adversarial verify per finding (the `red-team-reviewer` charter is spliced into each verifier prompt) →
-dedup → reconciler ranks confirmed findings.
+`single` shape: 2–5 lens reviewers (one fresh read-only reviewer per criteria lens) → one refutation
+reader (the `red-team-reviewer` charter) checks every finding → dedup → rank.
 
 ---
 
@@ -260,7 +258,6 @@ dedup → reconciler ranks confirmed findings.
   "profile": "lean | standard | thorough",
   "gitPolicy": "local-commits-only | push-allowed | open-pr",
   "docTrackingPolicy": "standard | all-local | all-tracked",
-  "reviewDepth": "auto | profile | single | panel",
   "onDeviceGate": "auto | human-required | auto-ok",
   "implementerModel": "auto | <model id>",
   "taskReviewerModel": "auto | <model id>",
@@ -281,7 +278,7 @@ dedup → reconciler ranks confirmed findings.
 - `profile` (added 2026-07-26) is the preset behind the rest: it sets the stage dimensions of
   the matrix in `references/config.md`, and an option left at its shipped default never pins
   one of them (matrix and resolution order in `references/config.md`). It is what the
-  first-run walkthrough asks about — one question, not the four-knob batch, which stays
+  first-run walkthrough asks about — one question, not the three-knob batch, which stays
   available behind a *customize* answer.
 - The model options are four flat string keys — the plugin manifest's `userConfig` schema
   supports no object-valued options, so the originally planned `modelLineup` object was not
@@ -289,26 +286,21 @@ dedup → reconciler ranks confirmed findings.
 - Model options default to `auto`: `scripts/model-policy.mjs` derives the model per task from
   plan-observable attributes, through the role table in `references/model-policy.json`, and the dispatch script logs the derivation in the ledger. An explicitly configured
   model id is binding — used verbatim, never overridden.
-- `reviewDepth` and `onDeviceGate` ship `auto` as their default, and since 2026-10-24 it means
-  "pick for me", as on the model options. For `reviewDepth` that pick is risk-based at every
-  profile since 2026-11-08: `single` unless the change matches a risk signal, then one question
-  with a cost estimate before any panel, and the panel's launcher refuses to start without a
-  decision record that allows it (`playbooks/reviewing-code.md` § 3). `onDeviceGate: auto` runs the browser driver first, leaving the human the batch of proposed
-  verdicts and the `needs-eyes` items (`playbooks/verifying-on-device.md` § The gate).
-  `reviewDepth: profile` keeps the profile's branch-review row; `onDeviceGate` has no profile
+- `onDeviceGate` ships `auto` as its default, and since 2026-10-24 it means
+  "pick for me", as on the model options: it runs the browser driver first, leaving the human the batch of proposed
+  verdicts and the `needs-eyes` items (`playbooks/verifying-on-device.md` § The gate). It has no profile
   row (decision log, 2026-10-24).
-- Shipped defaults: `gitPolicy: local-commits-only` (most conservative), `reviewDepth: auto`
-  and `onDeviceGate: auto`, all four model options `auto`.
+- Shipped defaults: `gitPolicy: local-commits-only` (most conservative) and `onDeviceGate: auto`,
+  all four model options `auto`.
 - Values reach stages through one channel (added 2026-09-29): every entry command except
   `/devcycle:doctor` runs `scripts/resolve-knobs.mjs` with the rendered placeholders and stages
   read the `knobs:` line it prints (`references/config.md` § Knob channel).
 - The finishing stage branches on `gitPolicy`: local-commits-only ends with the branch handed back (the author's
   mode); `open-pr` automates push + PR for users who want it.
-- Before acting on `push-allowed`/`open-pr`, the finishing stage resolves an **effective**
-  policy against two external signals — a Claude Code permission `deny` rule on `git
-  push`, and the cycle's branch being the repo's default branch — clamping to
-  `local-commits-only` for that run if either fires. `local-commits-only` needs no check;
-  it is already the floor.
+- Before acting on `push-allowed`/`open-pr`, the finishing stage runs `scripts/git-policy.mjs`,
+  which decides the **effective** policy and clamps it to `local-commits-only` for that run — when
+  a permission rule denies the push, the branch is the default or an integration branch, or it
+  cannot tell. The playbook acts on the script's verdict.
 - Model names are config values, not skill prose — they rot otherwise. The tier each role takes is data too: one table, `references/model-policy.json`, which a validate check pins the prose rendering to.
 - `learnStalenessSessions` (5) and `learnStalenessDays` (14) are non-profile integer knobs
   gating the finish stage's staleness nudge: the finish stage runs `dream.mjs --staleness`
@@ -386,10 +378,9 @@ dedup → reconciler ranks confirmed findings.
   browser guard's allowlist must carry (`docs/platform-notes.md` § (e)).
 - Hooks: nine settings hooks and one hooks module — three guards, `block-main-thread-browser`, `block-destructive-git` and `stop-guard`, named for
   what they deny rather than whom they guard (the git guard was `block-reviewer-git-write` until it
-  grew past reviewers, #235); and four sensors, `workload-sensor`, `dispatch-sensor`, `process-sensor` and `leftover-sensor`, named for
-  what they watch rather than for the record they write; and a notice, `rewrite-hook-notice`, neither
-  a guard nor a sensor, named for what it gives the session; and a recorder, `answer-recorder`, named for what it does. They are the only surface components not
-  loaded by a command: each fires on a matched tool call, at session start, or when a subagent or a
+  grew past reviewers, #235); a stop-time guard, `proceed-guard`; and four sensors, `workload-sensor`, `dispatch-sensor`, `process-sensor` and `leftover-sensor`, named for
+  what they watch rather than for the record they write; and a recorder, `answer-recorder`, named for what it does. They are the only surface components not
+  loaded by a command: each fires on a matched tool call or when a subagent or a
   turn stops, instead (`docs/README.md` § Hooks). The hooks module, `devcycle-mod`, is named for the plugin it serves
   rather than one behaviour, since it observes, bounds and displays; its Node side is `mod-sink`.
 
@@ -526,8 +517,7 @@ two whole-scope reviews need both. One combined file would force every consumer 
 halves — the cost §15.1 exists to avoid.
 
 **One shared engine.** `playbooks/reviewing-code.md` owns what both whole-scope reviews
-share: lens construction from the criteria, engine selection and its `panel→single`
-degradation, the fresh-context rule, and verify → dedup → rank. `playbooks/reviewing-the-branch.md`
+share: lens construction from the criteria, the depth line, the fresh-context rule, and verify → dedup → rank. `playbooks/reviewing-the-branch.md`
 stays a separate file because its stops, outputs and lifecycle genuinely differ — it enumerates
 a spec and runs a bounded rounds loop, where the audit interviews for criteria and stops for a
 user selection. *(Amended 2026-08-06: the audit's own two steps — the criteria interview and the
@@ -549,11 +539,10 @@ to the confirmed scope, and `executing-waves` splices each task's own constraint
 that task's brief. An implementer is told up front what the audit would later flag it for,
 and no brief carries the whole catalog.
 
-**The panel generalized.** `review-panel.js` takes a `scope` that is either a ref or a file
+**One engine for a ref or a file set.** The review takes a `scope` that is either a ref or a file
 list, an optional `specPath`, and caller-built lens charters. That is what lets the audit use
 the same machinery over a file set that the branch review uses over a diff. Its read-only
-guarantee, its exit-code taxonomy, and its "unverified findings are marked, never dropped"
-contract are unchanged.
+guarantee and its "unverified findings are marked, never dropped" contract are unchanged.
 
 ---
 
@@ -613,3 +602,30 @@ mechanisms and the reporter's specific crash remains inferred, not established: 
 removes an unbounded input to memory and I/O, which is a reason to expect the crash cannot
 recur for that cause, not a demonstration that this cause produced it. `docs/known-issues.md`
 records the paths that stayed unbounded.
+
+---
+
+## 19. Promises (added 2026-12-19)
+
+These are the promises every overhaul step (#597–#608) is checked against, agreed in #596.
+
+- **P1** One command turns a request of any maturity into a reviewed, tested change on its own branch.
+- **P2** The user decides at gates: questions come in batches, the spec and plan need approval, and no verdict is acted on unasked.
+- **P3** Files are the state: a cycle survives /clear, crashes and plugin updates, and resume redoes and overwrites nothing finished.
+- **P4** Evidence over claims: test-first, captured gate evidence, fresh-context reviewers.
+- **P5** Execution can run unattended and stops at the first thing needing the user.
+- **P6** Git safety: work is never destroyed, main is never pushed, and git and doc policy come from settings.
+- **P7** Cost honesty: devcycle measures its own token cost. Learning from its sessions is on watch: if no lesson promotion lands by 2027-03-01, learning is cut to the journal, doctor's "did it hold" check and `--lessons`/`--match` delivery.
+- **P8** Standalone tools: review, verify, reconcile, maintain, doctor, onboard, write-issue, triage-issues. The assessment is review's `mode:assess` today; from #602 it moves into maintain, whose scope question decides whether it runs, and #602 updates this promise.
+- **P9** Repo-agnostic, built on unmodified superpowers.
+
+---
+
+## 20. Compatibility (added 2026-12-19)
+
+This is what a release must still accept from files an older version wrote; it serves P3.
+
+1. **Retired settings.** A value Claude Code still stores for a retired setting is ignored silently: no notice and no refusal. How a setting is retired: [CONTRIBUTING.md § Changing a cycle's on-disk format](../../CONTRIBUTING.md#changing-a-cycles-on-disk-format).
+2. **Running cycles.** State files and ledgers keep their format until a change alters their shape; that change raises the format and ships its migration in the same PR, so a cycle started on an older version resumes after the update. Mechanism: the same CONTRIBUTING.md section; what the row means: [references/resume.md § The format row](../../references/resume.md#the-format-row).
+3. **Script paths.** An entry script may be renamed or moved; its old path keeps a forwarding stub, so plans, briefs and ledgers written by older versions still run. Every stub stays until #608, which removes them all in one release whose format migration rewrites old script paths in a cycle's plan, ledger and saved briefs. A brief naming an absolute versioned cache path resolves in that older cached copy, which a stub neither reaches nor needs to reach ([docs/platform-notes.md](../platform-notes.md) § (m)). The first step that moves a script writes the stub mechanism into CONTRIBUTING.md.
+4. **Old run records.** Readers accept missing and retired fields and never rewrite a record: [references/ledger.md § The run record](../../references/ledger.md#the-run-record).

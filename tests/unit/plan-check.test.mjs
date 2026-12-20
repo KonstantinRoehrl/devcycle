@@ -15,7 +15,7 @@ const WAVE = fileURLToPath(new URL("../../scripts/wave-disjointness-check.mjs", 
 const task = (n, files) => [
   `### Task ${n}: Thing ${n}`, "", "**Files:**", ...files.map((f) => `- Modify: ${f}`), "",
   "**Interfaces:**", "- Consumes: nothing.", "- Produces: nothing.", "",
-  "**Dependencies:** none (completely independent)", "**Evidence:** red-green",
+  "**Dependencies:** none (completely independent)", "**Evidence:** red-green", "**Test command:** `npm run test:unit`",
   "**Quality constraints:** none", "**Lessons:**", "", "- [ ] step", "```js", "assert.ok(true);", "```", "",
 ].join("\n");
 const plan = (body, map = "## Dispatch Map\n\n- Wave 1: Task 1, Task 2 (file-disjoint, no dependencies)\n") =>

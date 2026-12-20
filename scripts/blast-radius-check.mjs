@@ -17,15 +17,14 @@
 // `--scan` is the planner's wider, advisory pass over the same walk. See playbooks/planning-waves.md.
 import { readFileSync, existsSync, readdirSync, statSync, realpathSync } from "node:fs";
 import { join, basename, dirname, extname, relative, resolve, isAbsolute, sep, posix } from "node:path";
-import { taskBlocks, taskFileMap, TEST_FILE_SUFFIXES, normalizeFileToken, isTestPath } from "./task-files.mjs";
+import { taskBlocks, taskFileMap, TEST_PATH_SUFFIXES, normalizeFileToken, isTestPath } from "./task-files.mjs";
 import { parseFlags } from "./cli-flags.mjs";
 import { isMain } from "./is-main.mjs";
 
-const TEST_SUFFIXES = [...TEST_FILE_SUFFIXES, ".test.jsx", ".test.tsx", ".spec.ts", ".spec.js"];
 const CODE_EXT = new Set([".mjs", ".js", ".jsx", ".ts", ".tsx", ".mts", ".cts", ".py"]);
 const IGNORE_DIRS = new Set(["node_modules", ".git", "dist", "build", "coverage", ".devcycle", ".worktrees"]);
 
-const isTestFile = (p) => TEST_SUFFIXES.some((s) => p.endsWith(s));
+const isTestFile = (p) => TEST_PATH_SUFFIXES.some((s) => p.endsWith(s));
 
 function walk(dir, acc = []) {
   for (const name of readdirSync(dir)) {

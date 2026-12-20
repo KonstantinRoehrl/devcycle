@@ -203,7 +203,7 @@ function roundOpenings(root, devcycleDir, stateText, run) {
 }
 
 // The underscore files (_args.json, _lenses.json, _refutation.json) are a round's bookkeeping, not lens
-// results: the rule scripts/cycle-position.mjs's branchReviewSummary counts by.
+// results (_args.json is an old panel round's arguments file, still recognised so its round reruns): the rule scripts/cycle-position.mjs's branchReviewSummary counts by.
 const lensFiles = (names) => names.filter((name) => !name.startsWith("_"));
 
 function roundItems(dir, d, openedAt) {
@@ -227,9 +227,9 @@ function roundItems(dir, d, openedAt) {
   }
   if (names.includes("_args.json")) {
     const count = lensFiles(names).length;
-    return [{ id, status: "redo", evidence: `${count} lens result ${count === 1 ? "file" : "files"} on disk; the panel resumes the missing lenses itself` }];
+    return [{ id, status: "redo", evidence: `round-${d}: a panel round (an engine since removed) with ${count} lens result ${count === 1 ? "file" : "files"}; the round reruns` }];
   }
-  return [{ id, status: "redo", evidence: `round-${d}: no saved lens set or panel arguments; the round reruns` }];
+  return [{ id, status: "redo", evidence: `round-${d}: no saved lens set; the round reruns` }];
 }
 
 // A round directory counts only when this cycle's ledger opened it and its lens files postdate that line;

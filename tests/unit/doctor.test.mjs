@@ -16,7 +16,7 @@ import {
   compareVersions, versionCohorts, isInFlight, IN_FLIGHT_MS, formatCandidate,
   cohortTable, readRunRecords, attributeFromRecord, costBand, buildJsonReport,
   emitComplianceCandidates, complianceCandidatesOf, qualitySignals, corpusDirectionOfTravel, toolCallsForDispatch,
-  reviewDepthCohortTable, PER_LENS_SINGLE_SINCE, SINGLE_ONE_REVIEWER, reviewDepthMismatches, deriveEvents, attributedCost, impactScores,
+  deriveEvents, attributedCost, impactScores,
   bandFor, recencyBand, inBand, runAggregates, versionProfileTable, culpritTable, lifecycle,
   renderReport, complianceIssueBody, COMPLIANCE_TYPES, NoComplianceCandidateError,
   formatComplianceCandidate, parseDraftedMarkers, complianceType, COMPLIANCE_TITLES,
@@ -477,13 +477,13 @@ test("readRunRecords captures the run line's knobs onto the per-session record",
   writeFileSync(join(slug, "abc.jsonl"),
     [
       { kind: "run", runId: "abc", schemaVersion: 1, pluginVersion: "0.13.0",
-        knobs: { reviewDepth: "panel" } },
+        knobs: { gitPolicy: "open-pr" } },
       { kind: "session", runId: "abc", sessionHash: hash },
       { kind: "stage", runId: "abc", stage: "planning", startedAt: "2026-08-07T10:00:00Z",
         endedAt: "2026-08-07T10:30:00Z", outcome: "complete" },
     ].map((o) => JSON.stringify(o)).join("\n") + "\n");
   const records = readRunRecords(dir);
-  assert.deepStrictEqual(records.get(hash).knobs, { reviewDepth: "panel" });
+  assert.deepStrictEqual(records.get(hash).knobs, { gitPolicy: "open-pr" });
 });
 
 test("summarizeSession degrades to forward-fill attribution when the run record's schemaVersion is mismatched", () => {
@@ -1045,7 +1045,7 @@ test("cli: --depth prints one line and exits 0", () => {
   const out = run(["--depth"], { CLAUDE_CODE_SESSION_ID: "sess-5555", CLAUDE_DOCTOR_PROJECTS: root, DEVCYCLE_RUNS_DIR: makeTempDir("doctor-depth-runs-") }, cwd);
   assert.equal(out.status, 0, out.stderr);
   assert.match(out.stdout.trim(),
-    /^depth: 152340 tokens \(15\.2% of 1000000, model claude-opus-5\) — band: over-budget — reset: continue \(rule cost, carried \$\d+\.\d\d of \$\d+\.\d\d fallback\)$/);
+    /^depth: 152340 tokens \(15\.2% of 1000000, model claude-opus-5\) — reset: continue \(cost rule: carrying has cost \$\d+\.\d\d, a reset costs \$\d+\.\d\d, default estimate\)$/);
 });
 
 test("cli: --depth --json emits the machine shape", () => {
@@ -1729,18 +1729,17 @@ test("summarizeSession prefers the run record's stamped pluginVersion over trans
   assert.strictEqual(summary.pluginVersion, "0.13.0");
 });
 
-// branch-fix-2-2 Part 2: knobs propagate to the per-session summary the same way pluginVersion
-// already does — read-path plumbing for the reviewDepth-cohort correlation below.
+// Knobs propagate to the per-session summary the same way pluginVersion already does.
 test("summarizeSession propagates the run record's knobs onto the session summary, the same way pluginVersion is", () => {
   const sessionId = "session-knobs";
   const hash = createHash("sha256").update(sessionId).digest("hex");
   const record = {
-    runId: "abc", pluginVersion: "0.13.0", knobs: { reviewDepth: "panel" },
+    runId: "abc", pluginVersion: "0.13.0", knobs: { gitPolicy: "open-pr" },
     stages: [], dispatches: [], verdicts: [],
   };
   const runRecords = new Map([[hash, record]]);
   const summary = summarizeSession(sessionId, [turn({ timestamp: "2026-08-07T10:15:00Z" })], runRecords);
-  assert.deepStrictEqual(summary.knobs, { reviewDepth: "panel" });
+  assert.deepStrictEqual(summary.knobs, { gitPolicy: "open-pr" });
 });
 
 // Sibling task branch-fix-2-3 wires real --knob flags independently and may land in either
@@ -1937,205 +1936,37 @@ test("--json's version_cohorts carry each cohort's quality beside its cost", () 
   assert.strictEqual(withoutQuality.quality, null);
 });
 
-// --- branch-fix-2-2 Part 2: the other quality/cost correlation — by the reviewDepth knob ---
-// Same shape as versionCohorts/cohortTable above, grouped by the resolved reviewDepth knob
-// instead of pluginVersion, reusing aggregateQuality rather than re-deriving its arithmetic.
-
-test("reviewDepthCohortTable groups settled sessions by the resolved reviewDepth knob", () => {
-  const rows = reviewDepthCohortTable([
-    { knobs: { reviewDepth: "panel" }, costByStage: { a: 1.0 }, medianDepth: 10 },
-    { knobs: { reviewDepth: "panel" }, costByStage: { a: 3.0 }, medianDepth: 20 },
-    { knobs: { reviewDepth: "single" }, costByStage: { a: 5.0 }, medianDepth: 30 },
-  ]);
-  const panel = rows.find((r) => r.reviewDepth === "panel");
-  assert.strictEqual(panel.sessions, 2);
-  assert.strictEqual(panel.total, 4.0);
-  assert.strictEqual(panel.medianPerSession, 2.0);
-});
-
-test("reviewDepthCohortTable buckets sessions with no knob data as unknown, never dropped", () => {
-  const rows = reviewDepthCohortTable([
-    { knobs: { reviewDepth: "panel" }, costByStage: { a: 1.0 }, medianDepth: 10 },
-    { costByStage: { a: 2.0 }, medianDepth: 10 }, // no knobs at all — pre-2-3, or unresolved
-  ]);
-  const unknown = rows.find((r) => r.reviewDepth === "unknown");
-  assert.ok(unknown, "a session with no knob data must still be represented, not dropped");
-  assert.strictEqual(unknown.sessions, 1);
-  assert.strictEqual(unknown.inferred, "no reviewDepth knob recorded");
-});
-
-test("reviewDepthCohortTable excludes in-flight sessions from its medians, same as cohortTable", () => {
-  const settled = { knobs: { reviewDepth: "single" }, costByStage: { a: 1.0 }, medianDepth: 10, inFlight: false };
-  const inFlight = { knobs: { reviewDepth: "single" }, costByStage: { a: 1000.0 }, medianDepth: 10, inFlight: true };
-  const rows = reviewDepthCohortTable([settled, inFlight]);
-  assert.strictEqual(rows[0].sessions, 1);
-  assert.strictEqual(rows[0].medianPerSession, 1);
-});
-
-test("reviewDepthCohortTable aggregates quality per cohort via aggregateQuality, absent when no session carries one", () => {
-  const rows = reviewDepthCohortTable([
-    { knobs: { reviewDepth: "panel" }, costByStage: { a: 1.0 }, medianDepth: 10,
-      quality: { tasks: 2, reviewRounds: 3, retries: 1, blockingFindings: 1,
-                 conformanceFailures: 0, roundsPerTask: 1.5 } },
-    { knobs: { reviewDepth: "single" }, costByStage: { a: 1.0 }, medianDepth: 10, quality: null },
-  ]);
-  const panel = rows.find((r) => r.reviewDepth === "panel");
-  assert.strictEqual(panel.quality.roundsPerTask, 1.5);
-  const single = rows.find((r) => r.reviewDepth === "single");
-  assert.strictEqual(single.quality, null);
-});
-
-test("reviewDepthCohortTable splits single runs from before the per-lens engine into their own cohort", () => {
-  const rows = reviewDepthCohortTable([
-    { resolvedReviewDepth: "single", pluginVersion: "0.32.1", costByStage: { a: 1.0 } },
-    { resolvedReviewDepth: "single", pluginVersion: "0.9.0", costByStage: { a: 1.0 } },
-    { resolvedReviewDepth: "single", pluginVersion: PER_LENS_SINGLE_SINCE, costByStage: { a: 3.0 } },
-    { resolvedReviewDepth: "single", pluginVersion: "0.40.0", costByStage: { a: 3.0 } },
-    { resolvedReviewDepth: "single", costByStage: { a: 5.0 } }, // no version: nothing dates it
-    { resolvedReviewDepth: "panel", pluginVersion: "0.32.1", costByStage: { a: 7.0 } },
-  ]);
-  const by = Object.fromEntries(rows.map((r) => [r.reviewDepth, r.sessions]));
-  assert.deepEqual(by, { panel: 1, single: 3, [SINGLE_ONE_REVIEWER]: 2 });
-  assert.equal(SINGLE_ONE_REVIEWER, "single (one reviewer)");
-});
-
-test("the default text report renders the reviewDepth cohort table", () => {
-  const text = formatReport([
-    { knobs: { reviewDepth: "panel" }, costByStage: { a: 1.0 }, medianDepth: 10, models: {}, tools: {} },
-    { costByStage: { a: 2.0 }, medianDepth: 10, models: {}, tools: {} }, // no knobs => unknown
-  ]);
-  assert.match(text, /Per-reviewDepth cohorts:/);
-  assert.match(text, /panel\s+n=\s*1/);
-  assert.match(text, /unknown\s+n=\s*1/);
-});
-
 // D7: the cohort keys on the engine branch review ran, recorded as a `review-depth` event, so an
 // `auto` knob does not collapse every run into one bucket.
 const reviewDepthLines = (objects) => objects.map((o) => JSON.stringify(o)).join("\n") + "\n";
 const reviewDepthEvent = (runId, reviewDepth, ts) =>
   ({ kind: "event", runId, event: "review-depth", stage: "branch-review", reviewDepth, ts });
 
-test("readRunRecords carries a run's last review-depth event onto every session window as resolvedReviewDepth", () => {
+test("an old review-depth event that names the panel, its knob and consent still loads, and the report keeps no reviewDepth cohort", async () => {
   const dir = makeTempDir("runs-review-depth-");
   const slug = join(dir, "repo");
   mkdirSync(slug);
-  const [hashA, hashB, hashC] = ["sess-depth-a", "sess-depth-b", "sess-depth-c"]
-    .map((s) => createHash("sha256").update(s).digest("hex"));
-  writeFileSync(join(slug, "abc.jsonl"), reviewDepthLines([
-    { kind: "run", runId: "abc", schemaVersion: 1, pluginVersion: "0.27.0", knobs: { reviewDepth: "auto" } },
-    { kind: "session", runId: "abc", sessionHash: hashA },
-    reviewDepthEvent("abc", "single", "2026-10-24T10:00:00Z"),
-    { kind: "session", runId: "abc", sessionHash: hashB },
-    reviewDepthEvent("abc", "panel", "2026-10-24T11:00:00Z"),
-  ]));
-  writeFileSync(join(slug, "def.jsonl"), reviewDepthLines([
-    { kind: "run", runId: "def", schemaVersion: 1, pluginVersion: "0.26.0", knobs: { reviewDepth: "panel" } },
-    { kind: "session", runId: "def", sessionHash: hashC },
-  ]));
-  const records = readRunRecords(dir);
-  assert.strictEqual(records.get(hashA).resolvedReviewDepth, "panel", "the run's last review-depth event wins for every window, not just its own");
-  assert.strictEqual(records.get(hashB).resolvedReviewDepth, "panel");
-  assert.strictEqual(records.get(hashA).events.length, 1, "the event still lands in its own window's events");
-  assert.strictEqual(records.get(hashC).resolvedReviewDepth, null, "a run with no review-depth event resolves none");
-});
-
-test("readRunRecords carries the last review-depth event's depthKnob and consent, null for an old event", () => {
-  const dir = makeTempDir("runs-review-consent-");
-  const slug = join(dir, "repo");
-  mkdirSync(slug);
-  const [hashA, hashB] = ["sess-consent-a", "sess-consent-b"].map((s) => createHash("sha256").update(s).digest("hex"));
+  const hash = createHash("sha256").update("sess-depth-a").digest("hex");
   writeFileSync(join(slug, "abc.jsonl"), reviewDepthLines([
     { kind: "run", runId: "abc", schemaVersion: 1, pluginVersion: "0.31.0", knobs: { reviewDepth: "auto" } },
-    { kind: "session", runId: "abc", sessionHash: hashA },
+    { kind: "session", runId: "abc", sessionHash: hash },
     { ...reviewDepthEvent("abc", "panel", "2026-11-08T10:00:00Z"), depthKnob: "auto", consent: "panel" },
   ]));
-  writeFileSync(join(slug, "def.jsonl"), reviewDepthLines([
-    { kind: "run", runId: "def", schemaVersion: 1, pluginVersion: "0.27.0", knobs: { reviewDepth: "single" } },
-    { kind: "session", runId: "def", sessionHash: hashB },
-    reviewDepthEvent("def", "panel", "2026-10-24T10:00:00Z"),
-  ]));
-  const records = readRunRecords(dir);
-  assert.deepStrictEqual([records.get(hashA).resolvedDepthKnob, records.get(hashA).resolvedConsent], ["auto", "panel"]);
-  assert.deepStrictEqual([records.get(hashB).resolvedDepthKnob, records.get(hashB).resolvedConsent], [null, null]);
-});
-
-test("reviewDepthMismatches flags a panel under single and an auto panel without consent, old and new events alike", () => {
-  const s = (runId, fields) => ({ runId, inFlight: false, resolvedReviewDepth: "panel", resolvedDepthKnob: null, resolvedConsent: null, knobs: {}, ...fields });
-  const rows = reviewDepthMismatches([
-    s("r1", { knobs: { reviewDepth: "single" } }),
-    s("r1", { knobs: { reviewDepth: "single" } }),
-    s("r2", { knobs: { reviewDepth: "auto" } }),
-    s("r3", { resolvedDepthKnob: "auto", resolvedConsent: "panel", knobs: { reviewDepth: "auto" } }),
-    s("r4", { resolvedDepthKnob: "single", resolvedConsent: "none", knobs: { reviewDepth: "auto" } }),
-    s("r5", { knobs: { reviewDepth: "panel" } }),
-    s("r6", { resolvedReviewDepth: "single", knobs: { reviewDepth: "single" } }),
-    { runId: null, resolvedReviewDepth: "panel", knobs: { reviewDepth: "single" } },
-  ]);
-  assert.deepStrictEqual(rows, [
-    { runId: "r1", knob: "single", consent: "none", ran: "panel" },
-    { runId: "r2", knob: "auto", consent: "none", ran: "panel" },
-    { runId: "r4", knob: "single", consent: "none", ran: "panel" },
-  ]);
-});
-
-test("formatReport lists the review-depth mismatches, or none", () => {
-  const flagged = formatReport([summarizeSession("sess-abcdef123456", [turn({})])]).split("\n");
-  assert.ok(flagged.includes("Review-depth mismatches (a panel ran that the knob did not allow):"));
-  assert.ok(flagged.includes("  none"));
-});
-
-test("readRunRecords keeps resolvedReviewDepth through a session-hash collision, whichever file is read first", () => {
-  const dir = makeTempDir("runs-review-depth-collision-");
-  const slug = join(dir, "repo");
-  mkdirSync(slug);
-  const hash = createHash("sha256").update("sess-depth-shared").digest("hex");
-  writeFileSync(join(slug, "abc.jsonl"), reviewDepthLines([
-    { kind: "run", runId: "abc", schemaVersion: 1, pluginVersion: "0.27.0", knobs: { reviewDepth: "auto" } },
-    { kind: "session", runId: "abc", sessionHash: hash },
-    reviewDepthEvent("abc", "single", "2026-10-24T10:00:00Z"),
-  ]));
-  writeFileSync(join(slug, "def.jsonl"), reviewDepthLines([
-    { kind: "run", runId: "def", schemaVersion: 1, pluginVersion: "0.27.0", knobs: { reviewDepth: "auto" } },
-    { kind: "session", runId: "def", sessionHash: hash },
-  ]));
-  assert.strictEqual(readRunRecords(dir).get(hash).resolvedReviewDepth, "single");
-});
-
-test("summarizeSession carries the run record's resolvedReviewDepth onto the summary, null without a record", () => {
-  const sessionId = "session-resolved-depth";
-  const hash = createHash("sha256").update(sessionId).digest("hex");
-  const record = {
-    runId: "abc", pluginVersion: "0.27.0", knobs: { reviewDepth: "auto" }, resolvedReviewDepth: "single",
-    stages: [], dispatches: [], verdicts: [],
-  };
-  const turns = [turn({ timestamp: "2026-10-24T10:15:00Z" })];
-  assert.strictEqual(summarizeSession(sessionId, turns, new Map([[hash, record]])).resolvedReviewDepth, "single");
-  assert.strictEqual(summarizeSession(sessionId, turns).resolvedReviewDepth, null);
-});
-
-test("reviewDepthCohortTable keys on the resolved review depth, falling back to the minted knob for older runs", () => {
-  const rows = reviewDepthCohortTable([
-    { knobs: { reviewDepth: "auto" }, resolvedReviewDepth: "panel", costByStage: { a: 1.0 }, medianDepth: 10 },
-    { knobs: { reviewDepth: "auto" }, resolvedReviewDepth: "single", costByStage: { a: 2.0 }, medianDepth: 10 },
-    { knobs: { reviewDepth: "panel" }, resolvedReviewDepth: null, costByStage: { a: 3.0 }, medianDepth: 10 },
-  ]);
-  assert.deepStrictEqual(rows.map((r) => [r.reviewDepth, r.sessions]), [["panel", 2], ["single", 1]]);
+  const record = readRunRecords(dir).get(hash);
+  assert.ok(record, "the run record still loads");
+  assert.equal(record.events.length, 1, "the old event still lands in its window");
+  assert.equal(Object.hasOwn(record, "resolvedReviewDepth"), false);
+  const doctor = await import("../../scripts/doctor.mjs");
+  for (const gone of ["reviewDepthCohortTable", "PER_LENS_SINGLE_SINCE", "SINGLE_ONE_REVIEWER"])
+    assert.equal(Object.hasOwn(doctor, gone), false, `${gone} is still exported`);
+  const summary = { ...summarizeSession("sess-abcdef123456", [turn({})]), knobs: { reviewDepth: "panel" } };
+  assert.equal(Object.hasOwn(summary, "resolvedReviewDepth"), false);
+  assert.ok(!formatReport([summary]).includes("Per-reviewDepth cohorts"));
 });
 
 test("impactScores: a review-depth event is a neutral marker, never an impact row", () => {
   const record = { events: [reviewDepthEvent("abc", "panel", "2026-10-24T10:00:00Z")], stages: [] };
   assert.deepEqual(impactScores(record, {}).map((s) => s.event), []);
-});
-
-test("--json carries review_depth_cohorts alongside version_cohorts", () => {
-  const json = buildJsonReport([
-    { knobs: { reviewDepth: "panel" }, costByStage: { a: 1.0 }, medianDepth: 10,
-      quality: { tasks: 1, reviewRounds: 1, retries: 0, blockingFindings: 0,
-                 conformanceFailures: 0, roundsPerTask: 1 } },
-  ]);
-  const panel = json.review_depth_cohorts.find((r) => r.reviewDepth === "panel");
-  assert.strictEqual(panel.sessions, 1);
-  assert.strictEqual(panel.quality.roundsPerTask, 1);
 });
 
 // --- C1: agents/on-device-driver.md dispatches its browser tools MCP-prefixed ---
@@ -3396,8 +3227,8 @@ test("cli: --depth and --drift print neither the Overview nor the Trend summary"
 // The top-level keys of --json before the overview was added (commit 66dbb21's main() and
 // buildJsonReport).
 const PRE_OVERVIEW_JSON_KEYS = [
-  "window", "totals", "pricesAsOf", "sessions", "candidates", "version_cohorts", "review_depth_cohorts",
-  "review_depth_mismatches", "direction_of_travel", "inFlight", "cost_band", "version_profile_cohorts", "stage_by_version", "stage_window",
+  "window", "totals", "pricesAsOf", "sessions", "candidates", "version_cohorts",
+  "direction_of_travel", "inFlight", "cost_band", "version_profile_cohorts", "stage_by_version", "stage_window",
   "culprits", "wins", "outer_loop", "verification", "compiled_knowledge", "cycles", "revert_skipped",
 ];
 
