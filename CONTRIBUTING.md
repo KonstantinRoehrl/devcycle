@@ -28,11 +28,16 @@ one script, and a parallel golden-path suite would just split the same subject i
 you add a rule to a playbook that a file can be read to confirm, add the assertion here in
 the same change; a rule with no mechanism is the thing this fixture exists to prevent.
 
-Behaviour that genuinely needs a model to judge has no runner in this repo, by choice: there
-is no model credential available to GitHub Actions, and a check that can only be run by hand
-gets skipped and then ignored. Verify that class of change locally by whatever means fits and
-say in the PR how you did; the prose scenario harness that used to hold it was retired
-2026-08-06 (see `docs/decisions/README.md`).
+An assertion here is a structural anchor: a heading exists, an owner is cited, a script or an
+exact command is invoked, an enum or a table matches its owner. It never pins a prose sentence
+or an emphasis word, so the wording around an anchor can change without failing a test.
+
+Behaviour that genuinely needs a model to judge has authored eval cases under `evals/`
+(`evals/README.md`). They run only by hand, because GitHub Actions has no model credential and
+a check that can only be run by hand gets skipped and then ignored. `node scripts/ablate.mjs --file <path>`
+shows which sections of an instruction file no test guards, and `node scripts/ablate.mjs --promises`
+proves each guard `docs/design/README.md` § 19 names goes red without its rule. For any other change
+of that class, verify it locally by whatever means fits and say in the PR how you did.
 
 ## Deterministic tests for the scripts and workflows
 
@@ -133,6 +138,7 @@ node scripts/plan-bench-corpus.mjs    # proposes the benchmark manifest from thi
 node scripts/spec-claims.mjs check --spec <spec-path>   # which of the spec reviewer's confirmed claims in .devcycle/spec-claims.md still hold at HEAD; `write --spec <path> --verified <file>` records them — local
 node scripts/ticket-readiness.mjs <ticket-file>   # whether a ticket is ready to build from: its acceptance criteria, the repo paths and symbols it names (and which don't resolve at HEAD), its open markers — local
 node --test tests/unit/*.test.mjs     # the whole unit suite, golden path included (stubbed CLIs, keyless) — CI
+node scripts/ablate.mjs --promises   # each § 19 promise guard is green, and red once its rule is removed — CI
 claude plugin validate . --strict     # the plugin under Claude Code's real loader (CI also validates .claude-plugin/plugin.json) — CI, on the floor and current versions in .github/claude-code/package.json
 claude plugin test .                  # the hooks module's TypeScript tests under tests/mod/ — CI, on the floor and current versions in .github/claude-code/package.json
 gitleaks git --no-banner --redact     # credentials, over the full history — CI

@@ -324,3 +324,15 @@ test("validate: the plugin-load checks report independently, but not after a fai
     );
   }
 });
+
+test("validate proves every promise guard on every trigger, after the unit tests", () => {
+  const job = parseJobs(read(VALIDATE)).validate;
+  const name = "Prove each promise's guard goes red without its rule";
+  const block = stepBlock(job, name);
+  assert.ok(block, `no step "${name}" in the validate job`);
+  assert.match(block, /^ {8}if: \$\{\{ !cancelled\(\) \}\}$/m);
+  assert.match(block, /^ {8}timeout-minutes: 5$/m);
+  assert.match(block, /^ {8}run: node scripts\/ablate\.mjs --promises$/m);
+  const text = job.join("\n");
+  assert.ok(text.indexOf(`- name: ${name}`) > text.indexOf("- name: Unit tests (node --test"), "the proof runs after the unit tests");
+});

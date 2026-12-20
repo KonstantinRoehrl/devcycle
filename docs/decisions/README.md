@@ -30,6 +30,14 @@ are evidence of their moment — they get a forward pointer here, never a rewrit
 
 **Removal:** the audit leaves the repository in #608, with its `.gitignore` line.
 
+## 2026-12-20 — Each promise is proven by a guard that goes red without its rule, and model-judged behaviour gets authored eval cases (#597)
+
+**Decision:** `docs/design/README.md` § 19 owns the map from each promise clause to its proof: a guard line naming a unit test and the rule whose removal that test must notice, or an eval line naming an authored case under `evals/`. `node scripts/ablate.mjs --promises` runs each guard's test on an unmodified copy of the checkout, removes the rule in a fresh copy, runs it again, and fails a guard that stays green; CI runs it after the unit tests. `node scripts/ablate.mjs --file <path>` reports, for each section of one instruction file, which tests go red without it, and never gates. The four eval cases (P2a, P4c, P5b, P8) are authored, never run, and listed as unverified: this cycle spent $0 on them, and they run only by hand with `claude plugin eval`.
+
+**Why:** a promise with a green test proves only that the test passes. Removing the rule and watching the test fail is what shows the test guards it, and the run costs seconds with no model call. A clause only a model can judge cannot be proven that way, so it gets a case a person can run when the cost is worth paying.
+
+**Supersedes:** the 2026-08-06 entry "`tests/scenarios/` is harvested and deleted, and the LLM-judge runner is deferred", in part: model-judged behaviour has no CI runner still (GitHub Actions has no model credential), but it is no longer left to a note in the PR; `CONTRIBUTING.md` § The golden-path fixture no longer says there is no runner in this repo, by choice.
+
 ## 2026-12-20 — The size ceilings are one-way: growth fails, a trim passes, only a raise is a decision (#597)
 
 **Decision:** a figure above its ceiling in `tests/fixtures/surface-budget.json` or `context-budget.json` fails `validate.mjs`; a figure below it passes. `node scripts/budget-decisions.mjs --lower` lowers every measured ceiling above its figure with no decision entry and never raises one; the hand-set line caps `commandMax`, `playbookMax` and `repoSkillMax` stay hand-set. A raise needs a `budget: <fixture> <key> <value>` line naming the new figure, and `node scripts/budget-decisions.mjs --check-raises --base <ref>` fails a ceiling above its value at the merge base with that ref unless the newest line for the key names it; CI runs it as the PR-only `Ceiling raises carry a decision entry` step.

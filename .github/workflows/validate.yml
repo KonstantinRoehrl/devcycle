@@ -110,6 +110,10 @@ jobs:
       - name: Unit tests (node --test, stubbed CLIs — no model call, no API key)
         if: ${{ !cancelled() }}
         run: node --test tests/unit/*.test.mjs
+      - name: Prove each promise's guard goes red without its rule
+        if: ${{ !cancelled() }}
+        timeout-minutes: 5
+        run: node scripts/ablate.mjs --promises
       - name: Report each entry point's context closure change against the PR base
         # Runs after a failed step too: an over-budget closure is what fails Validate, and this table
         # is what explains it.

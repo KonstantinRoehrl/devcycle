@@ -234,7 +234,7 @@ plugin ships. Start there.
   [`references/delegation.md`](references/delegation.md)
 - Open defects: [`docs/known-issues.md`](docs/known-issues.md)
 - Release history: [`CHANGELOG.md`](CHANGELOG.md)
-- Contributing, including the golden-path fixture that holds the pipeline's wiring together:
+- Contributing, including the golden-path fixture that holds the pipeline's wiring together and the promise proof (`scripts/ablate.mjs`) that shows each promise's guard goes red without its rule:
   [`CONTRIBUTING.md`](CONTRIBUTING.md). `scripts/doctor.mjs` re-measures devcycle's own token
   profile from a local Claude Code session corpus, which is how the cost claims are kept honest
   rather than assumed; it reads each run's workload from records the `hooks/workload-sensor.mjs`
