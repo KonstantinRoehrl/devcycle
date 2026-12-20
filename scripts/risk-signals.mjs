@@ -1,7 +1,7 @@
 // The built-in risk signals the branch review's risk scan keys on, as data. scripts/review-risk.mjs owns how a
 // matcher matches; tests/fixtures/risk-calibration.json records how often these ask on real
-// branches, and its signalsSha256 must be regenerated whenever this file changes
-// (scripts/risk-calibration.mjs --write). Volume is never a signal.
+// branches, and its signalsSha256 must be regenerated whenever a matcher changes, not on a label or
+// comment edit (scripts/risk-calibration.mjs --write). Volume is never a signal.
 //
 // A signal is { id, label, matchers }; it matches when any matcher hits one changed file.
 //   { on: "path", glob, notGlob?, deleted? }  the path matches glob (and not notGlob); deleted: a deletion only
@@ -9,6 +9,8 @@
 //   { on: "gained" | "lost", pattern, glob?, notGlob? }   more added than removed lines match
 //     (gained), or more removed than added (lost): a new call site, not an edited one
 // Patterns never carry the g or y flag, since RegExp#test is stateful under them.
+
+import { createHash } from "node:crypto";
 
 const CODE = "**/*.{js,mjs,cjs,ts,tsx,jsx,py,rb,go,rs,java,kt,cs,php,swift,sh}";
 const TEST_GLOBS = ["**/{test,tests,__tests__,spec,specs}/**", "**/*{.test,.spec,_test}.*", "**/test_*.*"];
@@ -99,3 +101,13 @@ export const BUILTIN_SIGNALS = Object.freeze([
     ],
   },
 ]);
+
+// The digest of what the signals match, which is what the calibration fixture's signalsSha256 records:
+// labels and comments are left out, and a RegExp is stringified because JSON.stringify turns it into {}.
+export function signalsDigest(signals = BUILTIN_SIGNALS) {
+  const canonical = signals.map((s) => ({
+    id: s.id,
+    matchers: s.matchers.map((m) => ({ on: m.on, glob: m.glob, notGlob: m.notGlob, deleted: m.deleted, pattern: m.pattern?.toString() })),
+  }));
+  return createHash("sha256").update(JSON.stringify(canonical)).digest("hex");
+}

@@ -3,17 +3,16 @@
 // the built-in signals would ask on a repo's recent squash-merged branches, one first-parent commit
 // each. Built-in signals only, never a repo's .claude/devcycle-risk.json, so the bar measures the
 // defaults. --write records the result in tests/fixtures/risk-calibration.json, which
-// tests/unit/risk-calibration.test.mjs holds to the ceiling and to the current patterns' hash.
+// tests/unit/risk-calibration.test.mjs holds to the ceiling and to the current matchers' digest.
 // A label shaped private-<n> keeps only shas and signal ids: the fixture is committed to a public repo.
 import { spawnSync } from "node:child_process";
-import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { atomicWrite } from "./atomic-write.mjs";
 import { parseFlags } from "./cli-flags.mjs";
 import { isMain } from "./is-main.mjs";
 import { matchSignals, rangeChanges } from "./review-risk.mjs";
+import { signalsDigest } from "./risk-signals.mjs";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const FIXTURE = join(ROOT, "tests/fixtures/risk-calibration.json");
@@ -49,8 +48,7 @@ function main(argv) {
   });
   for (const r of repos) console.log(`${r.label}\t${r.ref}\tasked ${r.asked} of ${r.total} (${r.askRate.toFixed(3)})`);
   if (flags["--write"]) {
-    const signalsSha256 = createHash("sha256").update(readFileSync(join(ROOT, "scripts/risk-signals.mjs"))).digest("hex");
-    atomicWrite(FIXTURE, JSON.stringify({ signalsSha256, bar: BAR, ceiling: CEILING, limit, repos }, null, 2) + "\n");
+    atomicWrite(FIXTURE, JSON.stringify({ signalsSha256: signalsDigest(), bar: BAR, ceiling: CEILING, limit, repos }, null, 2) + "\n");
   }
 }
 
