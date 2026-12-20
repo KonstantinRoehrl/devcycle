@@ -4,7 +4,7 @@
 // a `# devcycle-capture-error: <message>` line. The header is exactly the command given, so a capture
 // cannot name a command other than the one it ran; on Windows the layer follows the command with
 // `exit $?`, which changes nothing the command does.
-import { closeSync, fstatSync, mkdirSync, openSync, readFileSync, readSync, renameSync, rmSync, writeFileSync, writeSync } from "node:fs";
+import { closeSync, fstatSync, mkdirSync, openSync, readFileSync, readSync, renameSync, rmSync, writeSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { spawnSync } from "node:child_process";
 import { atomicWrite } from "./atomic-write.mjs";
@@ -43,10 +43,11 @@ export function captureToFile(root, rel, cwd, cmd) {
   const abs = join(root, rel);
   const partial = `${abs}.partial`;
   mkdirSync(dirname(abs), { recursive: true });
-  writeFileSync(partial, `# devcycle-cmd: ${cmd}\n`);
-  const fd = openSync(partial, "a+");
+  // Not "a+": on Windows an append-only handle cannot be written through by the shell that inherits it.
+  const fd = openSync(partial, "w+");
   let run;
   try {
+    writeSync(fd, `# devcycle-cmd: ${cmd}\n`);
     run = spawnInto(fd, cwd, cmd);
     if (run.durationMs === undefined) {
       writeSync(fd, `# devcycle-capture-error: ${run.error}\n`);
