@@ -12,16 +12,19 @@
 // Not measurable offline, and so reported as unknown: the harness's own dispatch around the hooks
 // module (`harnessDispatchMs`), and a hook's cost when Claude Code itself spawns it.
 import { spawn, spawnSync } from "node:child_process";
-import { randomBytes } from "node:crypto";
-import { mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { createHash, randomBytes } from "node:crypto";
+import { appendFileSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { loadavg } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { median } from "./doctor.mjs";
 import { acquireDriveLock, driveTokenHash } from "./drive-lock.mjs";
+import { withHandoffRow, withStateRow } from "./handoff-mark.mjs";
 import { mine } from "./perf-mine.mjs";
+import { recordProcess, readProcesses } from "./process-registry.mjs";
 import { ROSTER } from "./resolve-knobs.mjs";
 import { gitToplevel, hashSession, recordPath } from "./run-record.mjs";
+import { stopPaths } from "./stop-files.mjs";
 import { makeTempDir } from "./temp-dir.mjs";
 import platform from "../workflows/lib/platform.js";
 
@@ -94,8 +97,10 @@ const git = (cwd, args) => {
  * `DEVCYCLE_RUNS_DIR` aimed at the repo's own run-record directory, the session, transcript root and
  * config home aimed at fixtures, so no script reads the person's live session or `~/.claude`, and any
  * inherited drive token removed, so an idle or attended row is never measured as a driven session.
+ * `ahead` adds a commit after the one the cycle was cut from, so a hook that reads the cycle's diff has
+ * one; `recordFile` is the run record the active repo's rows are appended to.
  */
-export function makeBenchRepo({ active, driven = false, sessionId }) {
+export function makeBenchRepo({ active, driven = false, ahead = false, sessionId }) {
   const root = makeTempDir("perf-bench-repo-");
   git(root, ["init", "-q"]);
   const runsDir = makeTempDir("perf-bench-runs-");
@@ -135,6 +140,7 @@ export function makeBenchRepo({ active, driven = false, sessionId }) {
     else process.env.DEVCYCLE_RUNS_DIR = saved;
   }
   mkdirSync(dirname(file), { recursive: true });
+  if (ahead) git(root, ["commit", "-q", "--allow-empty", "-m", "bench work"]);
   const rows = [
     { kind: "run", runId, schemaVersion: 1, pluginVersion: "0.0.0", pluginSha: sha.slice(0, 7), repoSlug: "bench-00000000", profile: "standard", knobs: {}, startedAt: "2026-12-20T10:00:00Z" },
     { kind: "session", runId, sessionHash: hashSession(sessionId), driven, stage: "execution" },
@@ -147,33 +153,45 @@ export function makeBenchRepo({ active, driven = false, sessionId }) {
     if (!got.ok) throw new Error("the bench repo's drive lock was already held");
     env.DEVCYCLE_DRIVE_TOKEN = token;
   }
-  return { root, runId, env };
+  return { root, runId, env, recordFile: file };
 }
 
-// One timed run per sample; `exitCode` is the last run's, which `timeProcess` leaves out of its shape.
-function timeRuns(argv, { cwd, env, input, runs }) {
+// One run per sample, preceded outside the clock by `before` (a state restore, a file removed). Every
+// run's exit status is kept, the warm-up's first: a script that fails on some runs must not be timed as
+// one that succeeded.
+function timeRuns(argv, { cwd, env, input, runs, before, watch }) {
   const [file, ...args] = argv;
   const once = () => {
+    before?.();
     const t0 = nowMs();
     const out = spawnSync(file, args, { cwd, env, input: input ?? "", encoding: "utf8", windowsHide: true });
     return { ms: nowMs() - t0, out };
   };
-  once();
+  const exitCodes = [once().out.status];
+  // What `watch` reads after the warm-up and after the last run: whether the timed runs changed anything.
+  const watchedBefore = watch?.();
   const samples = [];
   let last;
+  let firstFailure = null;
   for (let i = 0; i < runs; i++) {
     last = once();
     samples.push(last.ms);
+    exitCodes.push(last.out.status);
+    if (last.out.status !== 0) firstFailure ??= (last.out.stderr || last.out.stdout || "").trim().split("\n")[0].slice(0, 160);
   }
-  return { samples, ...statsOf(samples), outputBytes: Buffer.byteLength(last.out.stdout ?? ""), exitCode: last.out.status };
+  return {
+    samples, ...statsOf(samples), outputBytes: Buffer.byteLength(last.out.stdout ?? ""), stdout: last.out.stdout ?? "", exitCodes, firstFailure,
+    changed: watch ? watch() !== watchedBefore : null,
+  };
 }
 
 /**
- * Times `argv` as a fresh process: one warm-up run is discarded, then `runs` timed ones.
- * @returns {{ samples: number[], median: number, p95: number, outputBytes: number }}
+ * Times `argv` as a fresh process: one warm-up run is discarded, then `runs` timed ones. `before` runs
+ * ahead of each of them, off the clock. `exitCodes` holds the warm-up's exit status, then each timed run's.
+ * @returns {{ samples: number[], median: number, p95: number, outputBytes: number, stdout: string, exitCodes: Array<number|null> }}
  */
 export function timeProcess(argv, opts) {
-  const { exitCode, ...timing } = timeRuns(argv, opts);
+  const { firstFailure, ...timing } = timeRuns(argv, opts);
   return timing;
 }
 
@@ -346,62 +364,214 @@ export function boundaryScripts(repoRoot) {
   return [...names].sort();
 }
 
-// What a boundary script is timed with, against the active bench repo's fixtures (see `scriptFixtures`).
-const SCRIPT_ARGS = {
-  "stage-entry.mjs": () => ["planning"],
-  "handoff-mark.mjs": (f) => ["--state", f.state, "--pending"],
-  "depth-probe.mjs": (f) => ["--transcript", f.transcript, "--stage", "execution"],
-  "run-record.mjs": (f) => ["append", "--run", f.runId, "--kind", "session", "--sessionId", SESSION_ID, "--stage", "execution"],
-  "wave-setup.mjs": (f) => ["--state", f.state],
-  "plan-check.mjs": (f) => [f.plan, f.root],
-  "resume-check.mjs": (f) => ["--state", f.state],
-  "stage-log.mjs": (f) => ["log", "--state", f.state, "--stage", "execution", "--key", "bench", "--data", "{}"],
-  "read-section.mjs": () => ["references/delegation.md", "return-envelopes"],
-  "resolve-knobs.mjs": () => ROSTER.flatMap(({ key }) => [`--${key}`, ""]),
-  "find-state-files.mjs": (f) => ["--dir", f.root],
-  "capture-evidence.mjs": () => ["--task", "1", "--phase", "before", "--cmd", "true"],
-};
-
-// A script that needs more than the repo and the filesystem says so: its time would be the network's,
-// `gh`'s or a model's, or it reads the person's whole ~/.claude corpus.
-const NOT_OFFLINE = {
+// A boundary script that is not timed, and why: the spec exempts one that needs the network, gh or claude;
+// doctor and dream were also tried against a fixture corpus, and that times an empty one, not the person's.
+// A script absent from both this table and `SCRIPT_RUNS` fails the coverage test, so a new boundary script
+// cannot go unlisted.
+const NOT_BENCHED = {
   "issue-intake.mjs": "needs gh and the network", "issue-triage.mjs": "needs gh and the network", "pr-review-intake.mjs": "needs gh and the network",
   "pr-review-post.mjs": "needs gh and the network", "pr-diff-anchor.mjs": "needs gh and the network", "platform-sources.mjs": "needs the network",
   "on-device-launch.mjs": "starts a claude session", "drive-execution.mjs": "starts claude sessions",
-  "doctor.mjs": "reads the person's whole ~/.claude corpus", "dream.mjs": "reads the person's whole ~/.claude corpus",
+  "doctor.mjs": "its time is the size of the person's whole ~/.claude corpus, which the bench must not read; on a fixture corpus it times an empty one",
+  "dream.mjs": "its time is the size of the person's whole ~/.claude corpus, which the bench must not read; on a fixture corpus it times an empty one",
 };
 
-const ONE_TASK_PLAN = [
-  "# Bench plan", "", "**Verification gate:** `true`", "", "### Task 1: Only task", "**Files:**", "- Create: src/a.mjs",
+const TASK_BLOCK = [
+  "### Task 1: Only task", "**Files:**", "- Create: src/a.mjs",
   "**Interfaces:** none", "**Dependencies:** none (completely independent)", "**Evidence:** convention (`true`)", "**Quality constraints:** none", "**Lessons:**", "",
-  "- [ ] Run `true` — expect exit 0.", "", "## Dispatch Map", "", "- Wave 1: Task 1 (file-disjoint)", "",
+  "- [ ] Run `true` — expect exit 0.", "",
 ].join("\n");
+const PLAN_HEADER = ["# Bench plan", "", "**Verification gate:** `true`", "", ""].join("\n");
+const DISPATCH_MAP = ["## Dispatch Map", "", "- Wave 1: Task 1 (file-disjoint)", ""].join("\n");
+const ONE_TASK_PLAN = PLAN_HEADER + TASK_BLOCK + "\n" + DISPATCH_MAP;
 
-// The plan and transcript the scripts above read, written into the bench repo.
+const SPEC = ["# Bench spec", "", "## Goal", "", "- Time one call.", ""].join("\n");
+const TICKET = ["# Bench ticket", "", "## Acceptance criteria", "", "- [ ] `scripts/a.mjs` exits 0.", ""].join("\n");
+const REPORT = [
+  "## Task report", "- Files changed: src/a.mjs", "- Evidence: convention | cmd: true", "- Before: .devcycle/evidence/1-before.txt (exit 0)",
+  "- After: .devcycle/evidence/1-after.txt (exit 0)", "- Tail (after, last 20 lines):", "  ok", "- Deviations: none", "- Claims: every prose claim carries its backing command, or is labeled an assumption", "- On-device items: none", "",
+].join("\n");
+const EVIDENCE_FILE = "# devcycle-cmd: true\n# devcycle-duration-ms: 1\n# exit 0\n";
+const FINDINGS = ["Verdict: accept", "", "1. [low] nothing to report", ""].join("\n");
+
+const nodeIn = (cwd, env, script, args, input = "") => {
+  const out = spawnSync(process.execPath, [join(ROOT, "scripts", script), ...args], { cwd, env, input, encoding: "utf8" });
+  if (out.status !== 0) throw new Error(`${script} ${args.join(" ")} failed while the bench fixtures were built: ${(out.stderr || out.stdout).trim()}`);
+  return out.stdout;
+};
+
+// Task 1 dispatched to an implementer and then a reviewer for round 1, who wrote its findings: the ledger a
+// verdict is read against. The reviewer's dispatch moves aside any findings file already there, so they come last.
+function dispatchedReview(g) {
+  nodeIn(g.root, g.env, "task-dispatch.mjs", ["--run", g.runId, "--task", "1", "--role", "implementer"], "# Brief\n");
+  nodeIn(g.root, g.env, "task-dispatch.mjs", ["--run", g.runId, "--task", "1", "--role", "reviewer", "--round", "1"], "# Brief\n");
+  mkdirSync(dirname(g.findings), { recursive: true });
+  writeFileSync(g.findings, FINDINGS);
+}
+
+// The same, with the reviewer's accept recorded: what a commit of task 1 is called after.
+function acceptedReview(g) {
+  dispatchedReview(g);
+  nodeIn(g.root, g.env, "task-verdict.mjs", ["--run", g.runId, "--task", "1", "--round", "1", "--findings", g.findings, "--evidence-class", "convention"]);
+}
+
+// The plan, spec, report and the other files the scripts read, written into the bench repo.
 function scriptFixtures(repo) {
-  mkdirSync(join(repo.root, "docs"), { recursive: true });
-  const plan = join(repo.root, "docs", "plan.md");
-  writeFileSync(plan, ONE_TASK_PLAN);
-  const transcript = join(repo.root, ".devcycle", "transcript.jsonl");
-  writeFileSync(transcript, TRANSCRIPT_RECORD);
-  return { root: repo.root, runId: repo.runId, state: join(repo.root, ".devcycle", "state.md"), plan, transcript };
+  const at = (...parts) => join(repo.root, ...parts);
+  const put = (path, text) => { mkdirSync(dirname(path), { recursive: true }); writeFileSync(path, text); return path; };
+  const workDir = at(".devcycle", "plan-work", repo.runId);
+  put(join(workDir, "tasks", "task-1.md"), TASK_BLOCK);
+  put(join(workDir, "plan-header.md"), PLAN_HEADER);
+  put(join(workDir, "dispatch-map.md"), DISPATCH_MAP);
+  const cut = put(join(workDir, "task-cut.json"), JSON.stringify([{ num: 1, wave: 1, deps: [], files: ["src/a.mjs"], produces: 0 }]));
+  return {
+    root: repo.root, runId: repo.runId, env: repo.env, state: at(".devcycle", "state.md"), plan: put(at("docs", "plan.md"), ONE_TASK_PLAN),
+    transcript: put(at(".devcycle", "transcript.jsonl"), TRANSCRIPT_RECORD), spec: put(at("docs", "spec.md"), SPEC), ticket: put(at("docs", "ticket.md"), TICKET),
+    report: put(at(".devcycle", "reports", "1.md"), REPORT), findings: at(".devcycle", "findings", "1-round-1.md"),
+    before: put(at(".devcycle", "evidence", "1-before.txt"), EVIDENCE_FILE), after: put(at(".devcycle", "evidence", "1-after.txt"), EVIDENCE_FILE),
+    lensSet: put(at(".devcycle", "lens-set.json"), JSON.stringify({ lenses: [{ key: "spec", charter: "spec compliance" }] })),
+    workDir, cut, ledger: at(".devcycle", "ledger.md"), resultDir: at(".devcycle", "review", "round-1"),
+  };
+}
+
+// What a boundary script is timed with: the arguments the stage's prose gives it, against the fixtures of
+// the active bench repo. An entry returns the arguments, or `{ args, input, cwd, setup, mutates }`: `input`
+// is its stdin, `cwd` defaults to the bench repo, `setup` runs once off the clock to put the repo in the
+// state the script is called in, and `mutates` restores the repo's files before every run, so each run
+// does what the first did.
+const SCRIPT_RUNS = {
+  "stage-entry.mjs": () => ["planning"],
+  "handoff-mark.mjs": (f) => ["--state", f.state, "--pending"],
+  "depth-probe.mjs": (f) => ["--transcript", f.transcript, "--stage", "execution"],
+  "run-record.mjs": (f) => ({ args: ["append", "--run", f.runId, "--kind", "session", "--sessionId", SESSION_ID, "--stage", "execution"], mutates: true }),
+  "wave-setup.mjs": (f) => ["--state", f.state],
+  "plan-check.mjs": (f) => [f.plan, f.root],
+  "resume-check.mjs": (f) => ["--state", f.state],
+  "stage-log.mjs": (f) => ({ args: ["log", "--state", f.state, "--stage", "execution", "--key", "bench", "--data", "{}"], mutates: true }),
+  "read-section.mjs": () => ["references/delegation.md", "return-envelopes"],
+  "resolve-knobs.mjs": () => ROSTER.flatMap(({ key }) => [`--${key}`, ""]),
+  "find-state-files.mjs": (f) => ["--dir", f.root],
+  "capture-evidence.mjs": () => ({ args: ["--task", "1", "--phase", "before", "--cmd", "true"], mutates: true }),
+  "authored-claims-check.mjs": (f) => [f.report],
+  "blast-radius-check.mjs": (f) => [f.plan, f.root],
+  "contract-staleness-check.mjs": (f) => ["--plugin-root", ROOT, "--repo-root", f.root],
+  "dead-export-check.mjs": () => ({ args: ["--dir", ROOT], cwd: ROOT }),
+  "dispatch-health.mjs": () => [],
+  "drive-row.mjs": (f) => ({
+    args: ["--state", f.state, "--ceiling", "claude-sonnet-5-5", "--effort", "medium"], mutates: true,
+    setup: (g) => writeFileSync(g.state, withStateRow(readFileSync(g.state, "utf8"), "drive", "auto model=claude-opus-5-5 effort=high opted=2026-12-05T09:00:00Z via=answer")),
+  }),
+  "drive-signal.mjs": (f) => ({ args: ["needs-user", "--detail", "bench", "--state", f.state], mutates: true }),
+  "duplication-check.mjs": () => ({ args: [], cwd: ROOT }),
+  "evidence-completeness-check.mjs": (f) => [f.report, "--task", "1", "--ledger", f.ledger],
+  "foreign-change-check.mjs": () => [".devcycle/", "docs/"],
+  "git-policy.mjs": (f) => ["--state", f.state],
+  "graph-availability.mjs": (f) => ["--repo", f.root, "--plugin-root", ROOT],
+  "hygiene-sweep.mjs": () => ["run", "--out", join(makeTempDir("perf-bench-sweep-"), "sweep"), "--repo", ROOT],
+  "interface-lock.mjs": (f) => ({ args: ["check", f.workDir], setup: (g) => nodeIn(g.root, g.env, "interface-lock.mjs", ["write", g.workDir, "--round", "1"]) }),
+  "ledger-slot.mjs": (f) => ({ args: ["--state", f.state], mutates: true }),
+  "leftover-processes.mjs": () => [],
+  "lens-results.mjs": (f) => ({
+    args: ["missing", "--dir", f.resultDir],
+    setup: (g) => nodeIn(g.root, g.env, "lens-results.mjs", ["save-lenses", "--dir", g.resultDir, "--ref", "HEAD..HEAD", "--from", g.lensSet]),
+  }),
+  "maintenance-findings.mjs": () => ["stranded", "--base", "HEAD"],
+  "model-policy.mjs": () => ["--role", "implementer", "--ceiling", "claude-sonnet-5-5"],
+  "move-cycle.mjs": (f) => {
+    const target = makeTempDir("perf-bench-worktree-");
+    return { args: ["--state", f.state, "--to", target], setup: (g) => git(g.root, ["worktree", "add", "-q", "--detach", target]) };
+  },
+  "on-device-routing.mjs": (f) => ["--state", f.state],
+  "plan-assemble.mjs": (f) => ({ args: [f.workDir, "--out", join(f.root, "docs", "assembled.md"), "--state", f.state], mutates: true }),
+  "plan-resume.mjs": (f) => ["--state", f.state],
+  "plan-stats.mjs": (f) => ({ args: ["--state", f.state, "--plan", f.plan, "--spec", f.spec, "--strategy", "inline"], mutates: true }),
+  "plan-strategy.mjs": (f) => [f.cut],
+  "recovery-inventory.mjs": (f) => ["--state", f.state],
+  "redaction-check.mjs": () => ["--dir", ".devcycle"],
+  "review-risk.mjs": () => ["scan", "--base", "HEAD"],
+  "self-dev-check.mjs": () => ["--is-source"],
+  "spec-claims.mjs": (f) => ["check", "--spec", f.spec],
+  "stamp.mjs": () => ["now"],
+  "stop-cycle.mjs": (f) => ["list", "--state", f.state],
+  "task-commit.mjs": (f) => ({
+    args: ["--run", f.runId, "--task", "1", "--plan", "docs/plan.md", "--test-cmd", "true", "--subject", "chore: bench"], mutates: true,
+    setup: (g) => {
+      mkdirSync(join(g.root, "src"), { recursive: true });
+      writeFileSync(join(g.root, "src", "a.mjs"), "export const a = 1;\n");
+      acceptedReview(g);
+    },
+  }),
+  "task-dispatch.mjs": (f) => ({ args: ["--run", f.runId, "--task", "1", "--role", "implementer"], input: "# Brief\n", mutates: true }),
+  "task-intake.mjs": (f) => ({
+    args: ["--run", f.runId, "--task", "1", "--report", f.report, "--status", "complete", "--agent-type", "devcycle:implementer", "--model", "claude-sonnet-5-5", "--model-source", "explicit"],
+    setup: (g) => nodeIn(g.root, g.env, "task-dispatch.mjs", ["--run", g.runId, "--task", "1", "--role", "implementer"], "# Brief\n"), mutates: true,
+  }),
+  "task-verdict.mjs": (f) => ({
+    args: ["--run", f.runId, "--task", "1", "--round", "1", "--findings", f.findings, "--evidence-class", "convention"], mutates: true,
+    setup: (g) => dispatchedReview(g),
+  }),
+  "ticket-readiness.mjs": (f) => [f.ticket],
+  "xref-check.mjs": () => ({ args: ["--strict"], cwd: ROOT }),
+};
+
+/** Every boundary script the bench times, and every one it lists as not benched with its reason. */
+export const scriptCoverage = () => ({ timed: Object.keys(SCRIPT_RUNS).sort(), notBenched: { ...NOT_BENCHED } });
+
+// Every file under the given directories, `.git` left out, by path: what a run may change and a restore puts back.
+function snapshotOf(dirs) {
+  const files = new Map();
+  const walk = (dir) => {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      const path = join(dir, entry.name);
+      if (entry.isDirectory()) { if (entry.name !== ".git") walk(path); } else files.set(path, readFileSync(path));
+    }
+  };
+  dirs.forEach(walk);
+  return files;
+}
+
+function restore(snapshot, dirs) {
+  const now = snapshotOf(dirs);
+  for (const path of now.keys()) if (!snapshot.has(path)) rmSync(path, { force: true });
+  for (const [path, bytes] of snapshot) if (!now.get(path)?.equals(bytes)) { mkdirSync(dirname(path), { recursive: true }); writeFileSync(path, bytes); }
 }
 
 /**
  * Each boundary script (or the names in `only`) timed as a fresh `node scripts/<name>` process in an
- * active bench repo. One that needs more than the repo, has no pinned arguments, or fails with them
- * reads unknown, with the reason.
- * @returns {Array<{ script: string, median: number|null, p95: number|null, unknown?: string }>}
+ * active bench repo. A script that cannot run offline, one with no pinned arguments, and one that exits
+ * non-zero on any run is not timed: its row says so, with the reason or the exit statuses. `pins` and
+ * `scriptsDir` are the seam a test uses to hand it scripts that fail.
+ * @returns {Array<{ script: string, median: number|null, p95: number|null, exitCodes?: Array<number|null>, unknown?: string }>}
  */
-export function benchScripts({ runs, only }) {
+export function benchScripts({ runs, only, pins = SCRIPT_RUNS, scriptsDir = join(ROOT, "scripts") }) {
   const repo = makeBenchRepo({ active: true, sessionId: SESSION_ID });
   const fixtures = scriptFixtures(repo);
+  const dirs = [repo.root, repo.env.DEVCYCLE_RUNS_DIR];
+  const pristine = snapshotOf(dirs);
+  const pristineHead = git(repo.root, ["rev-parse", "HEAD"]);
+  // A run that commits is undone with the files it wrote: the bench repo's own history goes back too.
+  const rewind = (snapshot, head) => { git(repo.root, ["reset", "-q", "--mixed", head]); restore(snapshot, dirs); };
   return (only ?? boundaryScripts(ROOT)).map((script) => {
     const unknown = (reason) => ({ script, median: null, p95: null, unknown: reason });
-    if (NOT_OFFLINE[script]) return unknown(NOT_OFFLINE[script]);
-    if (!SCRIPT_ARGS[script]) return unknown(NO_SCRIPT(script));
-    const timing = timeRuns([process.execPath, join(ROOT, "scripts", script), ...SCRIPT_ARGS[script](fixtures)], { cwd: repo.root, env: repo.env, runs });
-    return timing.exitCode === 0 ? { script, median: timing.median, p95: timing.p95 } : unknown(`exited ${timing.exitCode} with its pinned arguments`);
+    if (NOT_BENCHED[script]) return unknown(`not benched: ${NOT_BENCHED[script]}`);
+    if (!pins[script]) return unknown(`not benched: ${NO_SCRIPT(script)}`);
+    const pinned = pins[script](fixtures);
+    const { args, input, cwd = repo.root, setup, mutates } = Array.isArray(pinned) ? { args: pinned } : pinned;
+    try {
+      setup?.(fixtures);
+      const baseline = snapshotOf(dirs);
+      const baselineHead = git(repo.root, ["rev-parse", "HEAD"]);
+      const timing = timeRuns([process.execPath, join(scriptsDir, script), ...args], {
+        cwd, env: repo.env, input, runs, before: mutates ? () => rewind(baseline, baselineHead) : undefined,
+      });
+      const failed = timing.exitCodes.filter((code) => code !== 0).length;
+      if (failed) return { ...unknown(`failed: exit status ${[...new Set(timing.exitCodes)].join("/")}, non-zero on ${failed} of ${timing.exitCodes.length} runs (${timing.firstFailure})`), exitCodes: timing.exitCodes };
+      return { script, median: timing.median, p95: timing.p95, outputBytes: timing.outputBytes, exitCodes: timing.exitCodes };
+    } catch (error) {
+      return unknown(`not benched: its fixture could not be built (${error.message.split("\n")[0].slice(0, 160)})`);
+    } finally {
+      rewind(pristine, pristineHead);
+    }
   });
 }
 
@@ -425,25 +595,31 @@ const HOOK_CASES = [
 const hookInput = (c, cwd) => JSON.stringify({ session_id: SESSION_ID, cwd, hook_event_name: c.event, ...(c.tool ? { tool_name: c.tool } : {}), ...c.fields });
 const hookArgv = (script) => [process.execPath, join(ROOT, "hooks", script)];
 
+// What the files under `dirs` hold, as one string: two reads differ exactly when a run wrote something.
+const contentOf = (dirs) => [...snapshotOf(dirs)].map(([path, bytes]) => `${path} ${createHash("sha1").update(bytes).digest("hex")}`).join("\n");
+
 /**
  * Every hook timed alone with and without an active cycle (the git guard also in a driven one), and
- * each event's whole hook set timed together in the active repo.
+ * each event's whole hook set timed together in the active repo. Each active row says whether the call
+ * did anything (`acts`): a sensor that finds nothing to record, or a guard that allows, is timing its
+ * no-op path, and `benchActing` times the path that does the work.
  */
 async function benchHooks({ runs, only, hooksJson }) {
   const active = makeBenchRepo({ active: true, sessionId: SESSION_ID });
   const idle = makeBenchRepo({ active: false, sessionId: SESSION_ID });
   let driven = null;
   const drivenRepo = () => (driven ??= makeBenchRepo({ active: true, driven: true, sessionId: SESSION_ID }));
+  const watched = [active.root, active.env.DEVCYCLE_RUNS_DIR];
   const hooks = [];
   const events = new Map();
   for (const c of HOOK_CASES) {
     const scripts = matchingScripts(hooksJson, c.event, c.tool);
     if (only && !scripts.includes(only)) continue;
-    const timeIn = (repo, script) => timeProcess(hookArgv(script), { cwd: repo.root, env: repo.env, input: hookInput(c, repo.root), runs });
+    const timeIn = (repo, script, extra) => timeProcess(hookArgv(script), { cwd: repo.root, env: repo.env, input: hookInput(c, repo.root), runs, ...extra });
     for (const script of only ? [only] : scripts) {
-      const inActive = timeIn(active, script);
+      const inActive = timeIn(active, script, { watch: () => contentOf(watched) });
       hooks.push({
-        script, event: c.label, active: quote(inActive), idle: quote(timeIn(idle, script)),
+        script, event: c.label, active: quote(inActive), idle: quote(timeIn(idle, script)), acts: inActive.changed || inActive.outputBytes > 0,
         driven: script === "block-destructive-git.mjs" ? quote(timeIn(drivenRepo(), script)) : null, outputBytes: inActive.outputBytes,
       });
     }
@@ -460,22 +636,137 @@ async function benchHooks({ runs, only, hooksJson }) {
   return { hooks, events: [...events.values()] };
 }
 
+const recordRows = (repo) => readFileSync(repo.recordFile, "utf8").split("\n").filter(Boolean).map((line) => JSON.parse(line));
+const devcycleFile = (repo, name) => join(repo.root, ".devcycle", name);
+const askedDeny = ({ stdout }) => stdout.includes('"permissionDecision":"deny"');
+const SHELL_TASK = (repo) => ({ id: "bg-bench", kind: "shell", session: hashSession(SESSION_ID), run: repo.runId, stage: "execution", startedAt: "2026-12-20T10:00:00Z" });
+
+// One input per hook that makes it do its work, in an active repo of its own. `before` puts that repo
+// back before every run (off the clock), so each run does what the first did; `proves` says what `proof`
+// found afterwards, and a hook that left nothing of it behind fails the bench instead of being timed.
+const ACTING_CASES = [
+  {
+    script: "workload-sensor.mjs", label: "PostToolUse Bash (a commit landed)", event: "PostToolUse", tool: "Bash", ahead: true,
+    fields: () => ({ tool_input: { command: BASH_COMMIT }, tool_response: { stdout: "", stderr: "" } }),
+    before: (repo) => rmSync(devcycleFile(repo, "workload-cursor.json"), { force: true }),
+    proves: "wrote a workload row to the run record", proof: (repo) => recordRows(repo).some((row) => row.kind === "workload"),
+  },
+  {
+    script: "process-sensor.mjs", label: "PostToolUse Bash (a background shell started)", event: "PostToolUse", tool: "Bash",
+    fields: () => ({ tool_input: { command: "sleep 1 &", run_in_background: true }, tool_response: { stdout: "", stderr: "", backgroundTaskId: "bg-bench" } }),
+    before: (repo) => rmSync(stopPaths(devcycleFile(repo, "")).processes, { force: true }),
+    proves: "recorded the shell in processes.jsonl", proof: (repo) => readProcesses(devcycleFile(repo, "")).some((entry) => entry.id === "bg-bench"),
+  },
+  {
+    script: "process-sensor.mjs", label: "Stop (a recorded shell is gone)", event: "Stop", tool: null,
+    fields: () => ({ stop_hook_active: false, background_tasks: [] }),
+    before: (repo) => { rmSync(stopPaths(devcycleFile(repo, "")).processes, { force: true }); recordProcess(devcycleFile(repo, ""), SHELL_TASK(repo)); },
+    proves: "retired the missing shell in processes.jsonl", proof: (repo) => readProcesses(devcycleFile(repo, "")).some((entry) => entry.id === "bg-bench" && entry.endedBy === "absent"),
+  },
+  {
+    script: "dispatch-sensor.mjs", label: "SubagentStop (an agent with a transcript)", event: "SubagentStop", tool: null,
+    setup: (repo) => writeFileSync(devcycleFile(repo, "agent-transcript.jsonl"), TRANSCRIPT_RECORD),
+    fields: (repo) => ({ agent_id: "agent1", agent_type: "devcycle:implementer", agent_transcript_path: devcycleFile(repo, "agent-transcript.jsonl") }),
+    proves: "wrote an agent-depth row to the run record", proof: (repo) => recordRows(repo).some((row) => row.kind === "agent-depth"),
+  },
+  {
+    script: "leftover-sensor.mjs", label: "PostToolUse Bash (past its 30 s throttle)", event: "PostToolUse", tool: "Bash",
+    fields: () => ({ tool_input: { command: "ls -la" }, tool_response: { stdout: "", stderr: "" } }),
+    before: (repo) => rmSync(devcycleFile(repo, "leftovers-reported.json"), { force: true }),
+    proves: "wrote leftovers-reported.json for the run", proof: (repo) => JSON.parse(readFileSync(devcycleFile(repo, "leftovers-reported.json"), "utf8")).run === repo.runId,
+  },
+  {
+    script: "stop-guard.mjs", label: "PreToolUse Read (during a /devcycle:stop)", event: "PreToolUse", tool: "Read",
+    fields: () => ({ tool_input: { file_path: "notes.txt" } }),
+    before: (repo) => writeFileSync(stopPaths(devcycleFile(repo, "")).request, JSON.stringify({ requestedAt: new Date().toISOString(), sessions: [hashSession(SESSION_ID)] })),
+    proves: "denied the call and wrote its stop-ack line", proof: (repo, run) => askedDeny(run) && readFileSync(stopPaths(devcycleFile(repo, "")).ack, "utf8").includes(hashSession(SESSION_ID)),
+  },
+  {
+    script: "block-destructive-git.mjs", label: "PreToolUse Bash (git stash in a live cycle)", event: "PreToolUse", tool: "Bash",
+    fields: () => ({ tool_input: { command: "git stash" } }),
+    proves: "denied the call", proof: (_, run) => askedDeny(run),
+  },
+  {
+    script: "proceed-guard.mjs", label: "Stop (at a Continue boundary, no mark run)", event: "Stop", tool: null,
+    setup: (repo) => {
+      const statePath = devcycleFile(repo, "state.md");
+      writeFileSync(statePath, withHandoffRow(readFileSync(statePath, "utf8"), "ready", "2026-12-20T09:00:00Z"));
+      const row = { kind: "session-end", runId: repo.runId, sessionHash: hashSession(SESSION_ID), action: "continue", rule: "cost", stage: "execution", ts: "2026-12-20T10:00:00Z" };
+      appendFileSync(repo.recordFile, `${JSON.stringify(row)}\n`);
+    },
+    fields: () => ({ stop_hook_active: false, background_tasks: [] }),
+    proves: "blocked the stop", proof: (_, run) => run.stdout.includes('"decision":"block"'),
+  },
+  {
+    script: "block-main-thread-browser.mjs", label: "PreToolUse mcp navigate (main thread)", event: "PreToolUse", tool: "mcp__claude-in-chrome__navigate",
+    fields: () => ({ tool_input: { url: "https://example.invalid" } }),
+    proves: "denied the call", proof: (_, run) => askedDeny(run),
+  },
+  {
+    script: "answer-recorder.mjs", label: "PostToolUse AskUserQuestion (an answer)", event: "PostToolUse", tool: "AskUserQuestion",
+    fields: () => ({ tool_input: { questions: [] }, tool_response: { answers: { question: "answer" } } }),
+    proves: "wrote .devcycle/answers.jsonl", proof: (repo) => readFileSync(devcycleFile(repo, "answers.jsonl"), "utf8").includes("answer"),
+  },
+  {
+    script: "answer-recorder.mjs", label: "PreToolUse Write (to answers.jsonl)", event: "PreToolUse", tool: "Write",
+    fields: () => ({ tool_input: { file_path: ".devcycle/answers.jsonl", content: "x" } }),
+    proves: "denied the call", proof: (_, run) => askedDeny(run),
+  },
+];
+
+/** The hook scripts `benchActing` has an acting case for. */
+export const actingScripts = () => [...new Set(ACTING_CASES.map((c) => c.script))].sort();
+
+/**
+ * Each hook timed on an input that makes it act, in an active repo of its own, with proof that it did:
+ * the row it wrote, the file it changed or the decision it gave. A hook that stays inert on that input,
+ * or exits non-zero, throws, as the hooks-module bench does for an inert double, so a timing of an early
+ * return is never reported as the hook's cost. `cases` and `hooksDir` are the seam a test uses to hand it
+ * a hook that does nothing.
+ * @returns {Array<{ script: string, event: string, median: number, p95: number, proves: string }>}
+ */
+export function benchActing({ runs, only = null, cases = ACTING_CASES, hooksDir = join(ROOT, "hooks") }) {
+  return cases.filter((c) => only === null || c.script === only).map((c) => {
+    const repo = makeBenchRepo({ active: true, ahead: c.ahead === true, sessionId: SESSION_ID });
+    c.setup?.(repo);
+    const input = hookInput({ ...c, fields: c.fields(repo) }, repo.root);
+    const timing = timeRuns([process.execPath, join(hooksDir, c.script)], { cwd: repo.root, env: repo.env, input, runs, before: c.before ? () => c.before(repo) : undefined });
+    const failed = timing.exitCodes.find((code) => code !== 0);
+    if (failed !== undefined) throw new Error(`${c.script} exited ${failed} on its acting input (${c.label}): ${timing.firstFailure}`);
+    let acted = false;
+    try {
+      acted = c.proof(repo, timing);
+    } catch {
+      // A file it should have written is absent: the same as not acting.
+    }
+    if (!acted) throw new Error(`${c.script} stayed inert on its acting input (${c.label}): it never ${c.proves}, so its timing would measure an early return`);
+    return { script: c.script, event: c.label, ...quote(timing), proves: c.proves };
+  });
+}
+
 function environment() {
   const { machine, node, claude } = mine({ runsDir: makeTempDir("perf-bench-env-") }).env;
   return { machine, node, claude };
 }
 
 /**
+ * `only` names one hook or one boundary script (`.mjs` optional) and times just that; a hook is timed
+ * on its normal and its acting inputs, a boundary script alone.
  * @param {{ runs?: number, only?: string|null, hooksJson: object }} opts
  */
 export async function bench({ runs = DEFAULT_RUNS, only = null, hooksJson }) {
+  const name = only === null || only.endsWith(".mjs") ? only : `${only}.mjs`;
+  const hookNames = new Set(Object.values(hooksJson.hooks ?? {}).flat().flatMap((group) => (group.hooks ?? []).map(scriptOf)));
+  const isHook = name !== null && hookNames.has(name);
+  const isScript = name !== null && boundaryScripts(ROOT).includes(name);
+  if (name !== null && !isHook && !isScript) throw new Error(`--only names neither a hook nor a boundary script: ${only}`);
   const start = loadavg();
   const env = environment();
-  const { hooks, events } = await benchHooks({ runs, only, hooksJson });
-  const full = only === null;
-  const module = full ? await benchModule({ runs }) : null;
-  const scripts = full ? benchScripts({ runs, only: undefined }) : null;
-  return { env: { ...env, loadavg: { start, end: loadavg() } }, runs, hooks, events, module, scripts };
+  const { hooks, events } = isScript ? { hooks: [], events: [] } : await benchHooks({ runs, only: name, hooksJson });
+  const acting = isScript ? [] : benchActing({ runs, only: name });
+  const module = name === null ? await benchModule({ runs }) : null;
+  const scripts = name === null ? benchScripts({ runs, only: undefined }) : isScript ? benchScripts({ runs, only: [name] }) : null;
+  return { env: { ...env, loadavg: { start, end: loadavg() } }, runs, hooks, events, acting, module, scripts };
 }
 
 const UNKNOWN = "unknown";
@@ -483,9 +774,11 @@ const ms = (v) => (typeof v === "number" ? `${v.toFixed(1)} ms` : UNKNOWN);
 const pair = (stat) => (stat ? `${ms(stat.median)} / ${ms(stat.p95)}` : UNKNOWN);
 const table = (head, rows) => [`| ${head.join(" | ")} |`, `| ${head.map(() => "---").join(" | ")} |`, ...rows.map((r) => `| ${r.join(" | ")} |`)].join("\n");
 
+const exitStatus = (codes) => (codes ? `${[...new Set(codes)].join("/")} on ${codes.length} runs` : UNKNOWN);
+
 /** The bench as markdown. Every `null` prints as `unknown`. */
 export function renderBench(result) {
-  const { env, runs, hooks, events, module: mod, scripts } = result;
+  const { env, runs, hooks, events, acting, module: mod, scripts } = result;
   const load = (l) => (l?.length ? l.map((n) => n.toFixed(2)).join(" ") : UNKNOWN);
   const out = [
     "# devcycle bench",
@@ -495,9 +788,15 @@ export function renderBench(result) {
     "",
     "## Hooks, one at a time",
     "",
-    "Active is a cycle at execution with the fixture session joined to it; idle is a repo with no cycle; driven is an unattended session, timed for the git guard only.",
+    "Active is a cycle at execution with the fixture session joined to it; idle is a repo with no cycle; driven is an unattended session, timed for the git guard only. Path says what the active call did: `no-op` is the early return a normal call takes (it wrote nothing and printed nothing), `acts` is a call that changed a file or gave a decision. The acting path of every hook is timed below.",
     "",
-    table(["Hook", "Event", "Active", "Idle", "Driven", "Output bytes"], hooks.map((h) => [h.script, h.event, pair(h.active), pair(h.idle), pair(h.driven), String(h.outputBytes ?? UNKNOWN)])),
+    table(["Hook", "Event", "Path", "Active", "Idle", "Driven", "Output bytes"], hooks.map((h) => [h.script, h.event, h.acts === undefined ? UNKNOWN : h.acts ? "acts" : "no-op", pair(h.active), pair(h.idle), pair(h.driven), String(h.outputBytes ?? UNKNOWN)])),
+    "",
+    "## Hooks, acting path",
+    "",
+    "Each hook on an input that makes it act, in an active repo of its own. A hook that did not do what the last column says fails the bench, so none of these is the time of an early return.",
+    "",
+    table(["Hook", "Input", "Active (median / p95)", "Proof the hook acted"], (acting ?? []).map((a) => [a.script, a.event, pair(a), a.proves])),
     "",
     "## Hook events, all matching hooks at once",
     "",
@@ -515,6 +814,10 @@ export function renderBench(result) {
       `The harness's own dispatch around the module: ${UNKNOWN} (not measurable offline).`);
   }
   out.push("", "## Boundary scripts", "");
-  out.push(!scripts ? UNKNOWN : table(["Script", "Fresh process (median / p95)", "Why unknown"], scripts.map((s) => [s.script, s.median === null ? UNKNOWN : pair(s), s.unknown ?? ""])), "");
+  out.push(!scripts ? UNKNOWN : [
+    "Each script runs with the arguments its stage gives it, against the active fixture. One that cannot run offline, or that exits non-zero on any run, is listed with the reason and no time.",
+    "",
+    table(["Script", "Fresh process (median / p95)", "Exit status", "Note"], scripts.map((s) => [s.script, s.median === null ? UNKNOWN : pair(s), exitStatus(s.exitCodes), s.unknown ?? ""])),
+  ].join("\n"), "");
   return out.join("\n");
 }
