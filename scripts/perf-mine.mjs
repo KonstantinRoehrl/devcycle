@@ -1,0 +1,520 @@
+// Mines devcycle's own run records and the Claude Code transcripts they name into a per-stage timing
+// baseline (#650): wall-clock, user wait, agent-active time, and agent-active time split into
+// agent work, devcycle machine time and devcycle-driven model time. Offline and read-only: it spends
+// nothing and never reads a transcript the run record does not name by session hash.
+//
+// DEFINITIONS below is the one owner of every timing definition. The report prints it, and the audit
+// and the decision entry cite it instead of restating it.
+//
+// A figure whose source record is missing is `null` (the word "unknown" in markdown), never 0: a zero
+// means the source was read and held none. A run with any session transcript missing therefore reads
+// unknown for every figure that comes from transcripts.
+import { readFileSync, readdirSync } from "node:fs";
+import { cpus } from "node:os";
+import { spawnSync } from "node:child_process";
+import { basename, dirname, join } from "node:path";
+import { eachRecord } from "./jsonl.mjs";
+import { runTranscripts } from "./run-transcripts.mjs";
+import { compareVersions, median } from "./doctor.mjs";
+import platform from "../workflows/lib/platform.js";
+
+export const DEFINITIONS = `## Definitions
+
+- **Run window per stage.** The union of the intervals of every \`stage\` row of that run and stage, each from \`startedAt\` to \`endedAt\`. A stage often has several overlapping rows, so rows are never summed. Wall-clock is the union's length.
+- **Session placement.** A transcript record goes to the stage whose window contains its timestamp. A session is attended or unattended by its \`session\` row's \`driven\` flag, and its span (first record to last) is cut to each stage's windows.
+- **User wait.** The gap before a user prompt (a \`user\` record with text, not a tool result and not meta) or before the answer to an \`AskUserQuestion\`, measured from the previous \`user\` or \`assistant\` record of the same transcript. A session's first record has no wait. The gaps between the main sessions of a stage count as user wait too, except inside a \`drive\` row's window. A wait over 20 minutes is also listed as idle.
+- **Agent-active.** Wall-clock minus user wait.
+- **Agent-active, split three ways.**
+  1. **devcycle machine time**, each item its own column: (a) hooks, the slowest matching hook per event times its calls, filled in by the bench and unknown here; (b) boundary scripts, every \`Bash\` call running a script under the installed plugin root, from the \`tool_use\` record to its \`tool_result\`; (c) \`capture-evidence.mjs\` calls, kept out of (b); (d) dispatch latency, an \`Agent\` call to the subagent transcript's first record and its last record to the result; (e) session start-up, a session's first record to its first assistant record; (f) driver hand-off, a gap between two sessions that falls inside a \`drive\` row's window.
+  2. **devcycle-driven model time.** The generation time of an assistant turn (its timestamp minus the previous record's) whose every tool call targets devcycle: a plugin script, a read or write under the plugin or \`.devcycle/\`, an \`AskUserQuestion\`, or a \`devcycle:\` skill. A turn with any other tool call, or none, is agent work. Review rounds, the wall time of the reviewer dispatches from the run record's \`agent-depth\` rows, are their own sub-row.
+  3. **Agent work.** The remainder: agent-active minus every known machine item, devcycle-driven model time and review rounds.
+- **Unknown is never zero.** A figure whose source record is missing reads \`unknown\` (\`null\` in JSON). A zero means the source was read and held none. Aggregates count only the runs where a figure is known.
+`;
+
+export const PLUGIN_SCRIPT_RE = /(?:plugins\/cache\/devcycle\/devcycle\/[^/\s"']+|\$\{?CLAUDE_PLUGIN_ROOT\}?)\/scripts\/([a-z0-9-]+)\.mjs/;
+
+const IDLE_MS = 20 * 60_000;
+const TIMELINE = new Set(["user", "assistant", "system"]);
+const MACHINE_FIELDS = ["hooksMs", "scriptsMs", "captureMs", "dispatchMs", "startupMs", "driverHandoffMs"];
+const AGGREGATED = [
+  "wallMs", "userWaitMs", "agentActiveMs", "attendedMs", "unattendedMs",
+  ...MACHINE_FIELDS.map((f) => `machine.${f}`), "drivenModelMs", "reviewRoundsMs", "agentWorkMs",
+];
+const DEFAULT_SINCE = "0.40.0";
+
+const sum = (values) => values.reduce((a, b) => a + b, 0);
+const time = (value) => {
+  const t = Date.parse(value);
+  return Number.isNaN(t) ? null : t;
+};
+const pathValue = (obj, dotted) => dotted.split(".").reduce((o, k) => o?.[k], obj);
+
+/**
+ * Sorted intervals with every overlapping or touching pair merged.
+ * @param {Array<[number, number]>} intervals
+ * @returns {Array<[number, number]>}
+ */
+export function unionWindows(intervals) {
+  const merged = [];
+  for (const [start, end] of [...intervals].sort((a, b) => a[0] - b[0] || a[1] - b[1])) {
+    const last = merged.at(-1);
+    if (last && start <= last[1]) last[1] = Math.max(last[1], end);
+    else merged.push([start, end]);
+  }
+  return merged;
+}
+
+const clip = ([a, b], windows) =>
+  windows.map(([x, y]) => [Math.max(a, x), Math.min(b, y)]).filter(([lo, hi]) => hi > lo);
+
+const without = ([a, b], windows) => {
+  const pieces = [];
+  let from = a;
+  for (const [x, y] of windows) {
+    if (y <= from || x >= b) continue;
+    if (x > from) pieces.push([from, x]);
+    from = Math.max(from, y);
+  }
+  if (from < b) pieces.push([from, b]);
+  return pieces;
+};
+
+const length = ([a, b]) => b - a;
+
+/**
+ * One row per `hooks/hooks.json` hook, in file order, with how often it ran given the tool calls.
+ * A PreToolUse or PostToolUse hook runs once per call of every tool its matcher matches, a Stop hook
+ * once per stop and a SubagentStop hook once per subagent. An event the sources cannot count is `null`.
+ * @param {object} hooksJson parsed hooks.json
+ * @param {Record<string, number>} toolCalls tool_use blocks per tool name
+ * @param {{ stops: number, subagents: number }} counts
+ * @returns {Array<{ event: string, matcher: string, script: string, calls: number|null }>}
+ */
+export function hookCalls(hooksJson, toolCalls, counts) {
+  const rows = [];
+  for (const [event, groups] of Object.entries(hooksJson.hooks ?? {})) {
+    for (const group of groups) {
+      const matcher = group.matcher ?? "";
+      const matches = matcher === "" || matcher === "*" ? () => true : ((re) => (name) => re.test(name))(new RegExp(`^(?:${matcher})$`));
+      for (const hook of group.hooks ?? []) {
+        const script = /([^/\\"'\s]+\.mjs)/.exec(hook.command ?? "")?.[1] ?? "unknown";
+        let calls = null;
+        if (event === "PreToolUse" || event === "PostToolUse")
+          calls = sum(Object.entries(toolCalls).filter(([name]) => matches(name)).map(([, n]) => n));
+        else if (event === "Stop") calls = counts.stops;
+        else if (event === "SubagentStop") calls = counts.subagents;
+        rows.push({ event, matcher, script, calls });
+      }
+    }
+  }
+  return rows;
+}
+
+const blocksOf = (rec) => (Array.isArray(rec.message?.content) ? rec.message.content : []);
+
+// Whether a tool call reads devcycle's instructions or writes its state, per DEFINITIONS (2).
+function targetsDevcycle(use) {
+  const input = use.input ?? {};
+  switch (use.name) {
+    case "Bash": return PLUGIN_SCRIPT_RE.test(input.command ?? "");
+    case "Read": case "Write": case "Edit": {
+      const file = input.file_path ?? "";
+      return file.includes("/plugins/cache/devcycle/") || file.includes("/.devcycle/");
+    }
+    case "AskUserQuestion": return true;
+    case "Skill": return String(input.skill ?? "").startsWith("devcycle:");
+    default: return false;
+  }
+}
+
+// One transcript into placed events. `main` marks a session transcript (user waits and start-up are
+// only defined there); a subagent transcript contributes tool calls, scripts and model turns.
+function scan(records, { main, agents = new Map() }) {
+  const events = [];
+  const uses = new Map();
+  let unknownShapes = 0;
+  let first = null;
+  let last = null;
+  let prev = null;
+  let sawAssistant = false;
+  for (const rec of records) {
+    if (!TIMELINE.has(rec.type)) continue;
+    const ts = time(rec.timestamp);
+    if (ts === null) {
+      unknownShapes += 1;
+      continue;
+    }
+    first ??= ts;
+    last = ts;
+    if (rec.type === "system") {
+      if (rec.subtype === "stop_hook_summary") events.push({ kind: "stop", ts });
+      continue;
+    }
+    if (rec.type === "assistant") {
+      const toolUses = blocksOf(rec).filter((b) => b.type === "tool_use");
+      for (const b of toolUses) {
+        uses.set(b.id, { name: b.name, input: b.input, ts });
+        events.push({ kind: "tool", ts, name: b.name });
+      }
+      if (main && !sawAssistant) events.push({ kind: "startup", ts: first, ms: ts - first });
+      else if (prev !== null && toolUses.length && toolUses.every(targetsDevcycle)) events.push({ kind: "driven", ts, ms: ts - prev });
+      sawAssistant = true;
+    } else {
+      const content = rec.message?.content;
+      const results = blocksOf(rec).filter((b) => b.type === "tool_result");
+      for (const result of results) {
+        const use = uses.get(result.tool_use_id);
+        if (use?.name === "Bash") {
+          const found = [...(use.input?.command ?? "").matchAll(new RegExp(PLUGIN_SCRIPT_RE.source, "g"))].map((m) => m[1]);
+          if (found.length) events.push({ kind: found.includes("capture-evidence") ? "capture" : "script", name: found[0], ts: use.ts, ms: ts - use.ts });
+        } else if (use?.name === "Agent" && main) {
+          const agent = agents.get(rec.toolUseResult?.agentId);
+          if (agent?.first != null) {
+            const launch = agent.first - use.ts;
+            const back = rec.toolUseResult?.status === "completed" ? ts - agent.last : 0;
+            events.push({ kind: "dispatch", ts: use.ts, ms: launch + back });
+          }
+        }
+      }
+      const prompt = !rec.isMeta && (typeof content === "string" || (blocksOf(rec).some((b) => b.type === "text") && !results.length));
+      const answer = results.some((r) => uses.get(r.tool_use_id)?.name === "AskUserQuestion");
+      if (main && (prompt || answer) && prev !== null) events.push({ kind: "wait", ts, ms: ts - prev });
+    }
+    prev = ts;
+  }
+  return { events, unknownShapes, first, last };
+}
+
+const emptyStage = (wallMs) => ({
+  wallMs, userWaitMs: null, idle: [], agentActiveMs: null, attendedMs: null, unattendedMs: null,
+  machine: Object.fromEntries(MACHINE_FIELDS.map((f) => [f, null])),
+  drivenModelMs: null, reviewRoundsMs: null, agentWorkMs: null, unknown: [], toolCalls: {}, stops: 0, subagents: 0,
+});
+
+// Recomputes what depends on the other figures: agent active, agent work and the unknown list.
+function derive(stage) {
+  stage.agentActiveMs = stage.userWaitMs === null ? null : stage.wallMs - stage.userWaitMs;
+  const taken = [...Object.values(stage.machine), stage.drivenModelMs, stage.reviewRoundsMs].filter((v) => v !== null);
+  stage.agentWorkMs = stage.agentActiveMs === null ? null : stage.agentActiveMs - sum(taken);
+  stage.unknown = AGGREGATED.slice(1).filter((field) => pathValue(stage, field) === null);
+}
+
+let hooksJsonCache;
+const pluginHooksJson = () => (hooksJsonCache ??= JSON.parse(readFileSync(new URL("../hooks/hooks.json", import.meta.url), "utf8")));
+
+/**
+ * One run's timing, per stage. `records: null` on a session means its transcript was not found.
+ * `stops`, `subagents` and `toolCalls` of a stage whose transcripts are missing are 0 and {} only
+ * because their types are pinned: that stage's `userWaitMs` is `null`, which is what says unknown.
+ * @param {{ rows: object[], label: string, sessions: Array<{ sessionHash: string, driven: boolean, records: object[]|null, subagents: Array<{ agentId: string, records: object[] }> }> }} run
+ */
+export function mineRun({ rows, label, sessions }) {
+  const runRow = rows.find((r) => r.kind === "run") ?? {};
+  const windowsOf = new Map();
+  for (const row of rows.filter((r) => r.kind === "stage")) {
+    const [a, b] = [time(row.startedAt), time(row.endedAt)];
+    if (a === null || b === null || b < a) continue;
+    windowsOf.set(row.stage, [...(windowsOf.get(row.stage) ?? []), [a, b]]);
+  }
+  const windows = new Map([...windowsOf].map(([stage, w]) => [stage, unionWindows(w)]));
+  const stageAt = (ts) => [...windows].find(([, w]) => w.some(([a, b]) => ts >= a && ts <= b))?.[0] ?? null;
+  const driveWindows = unionWindows(rows.filter((r) => r.kind === "drive").flatMap((r) => {
+    const [a, b] = [time(r.startedAt), time(r.endedAt)];
+    return a === null || b === null || b < a ? [] : [[a, b]];
+  }));
+  const depthRows = rows.filter((r) => r.kind === "agent-depth");
+  const known = sessions.length > 0 && sessions.every((s) => s.records);
+
+  const stages = {};
+  for (const [name, w] of windows) {
+    const stage = emptyStage(sum(w.map(length)));
+    stage.reviewRoundsMs = depthRows.length
+      ? sum(depthRows.filter((r) => r.stage === name && String(r.agentType).includes("review")).map((r) => r.durationMs ?? 0))
+      : null;
+    stages[name] = stage;
+  }
+
+  const run = { runId: runRow.runId ?? "", repo: label, pluginVersion: runRow.pluginVersion ?? "", toolCalls: {}, hookCalls: [], scripts: {}, captures: [], unknownShapes: 0, stages };
+  if (!known) {
+    for (const stage of Object.values(stages)) derive(stage);
+    return run;
+  }
+
+  const spans = [];
+  const events = [];
+  for (const session of sessions) {
+    const agents = new Map();
+    for (const sub of session.subagents ?? []) {
+      const scanned = scan(sub.records, { main: false });
+      run.unknownShapes += scanned.unknownShapes;
+      agents.set(sub.agentId, scanned);
+      events.push(...scanned.events);
+      if (scanned.first !== null) events.push({ kind: "subagent", ts: scanned.first });
+    }
+    const main = scan(session.records, { main: true, agents });
+    run.unknownShapes += main.unknownShapes;
+    events.push(...main.events);
+    if (main.first !== null) spans.push({ span: [main.first, main.last], driven: session.driven });
+  }
+
+  for (const stage of Object.values(stages)) {
+    Object.assign(stage, { userWaitMs: 0, attendedMs: 0, unattendedMs: 0, drivenModelMs: 0 });
+    for (const field of MACHINE_FIELDS) stage.machine[field] = field === "hooksMs" ? null : 0;
+  }
+  const addWait = (stage, ms) => {
+    stage.userWaitMs += ms;
+    if (ms > IDLE_MS) stage.idle.push({ ms });
+  };
+  for (const ev of events) {
+    if (ev.kind === "tool") run.toolCalls[ev.name] = (run.toolCalls[ev.name] ?? 0) + 1;
+    if (ev.kind === "script") (run.scripts[ev.name] ??= []).push(ev.ms);
+    if (ev.kind === "capture") run.captures.push(ev.ms);
+    const stage = stages[stageAt(ev.ts)];
+    if (!stage) continue;
+    if (ev.kind === "tool") stage.toolCalls[ev.name] = (stage.toolCalls[ev.name] ?? 0) + 1;
+    else if (ev.kind === "stop") stage.stops += 1;
+    else if (ev.kind === "subagent") stage.subagents += 1;
+    else if (ev.kind === "wait") addWait(stage, ev.ms);
+    else if (ev.kind === "driven") stage.drivenModelMs += ev.ms;
+    else if (ev.kind === "script") stage.machine.scriptsMs += ev.ms;
+    else if (ev.kind === "capture") stage.machine.captureMs += ev.ms;
+    else if (ev.kind === "dispatch") stage.machine.dispatchMs += ev.ms;
+    else if (ev.kind === "startup") stage.machine.startupMs += ev.ms;
+  }
+
+  for (const { span, driven } of spans) {
+    for (const [name, stage] of Object.entries(stages))
+      stage[driven ? "unattendedMs" : "attendedMs"] += sum(clip(span, windows.get(name)).map(length));
+  }
+  // The gaps between main sessions: where one session ended and the next began.
+  let cursor = null;
+  for (const { span: [start, end] } of [...spans].sort((a, b) => a.span[0] - b.span[0])) {
+    if (cursor !== null && start > cursor) {
+      for (const [name, stage] of Object.entries(stages)) {
+        for (const piece of clip([cursor, start], windows.get(name))) {
+          stage.machine.driverHandoffMs += sum(clip(piece, driveWindows).map(length));
+          for (const rest of without(piece, driveWindows)) addWait(stage, length(rest));
+        }
+      }
+    }
+    cursor = Math.max(cursor ?? end, end);
+  }
+
+  for (const stage of Object.values(stages)) derive(stage);
+  const totals = { stops: sum(Object.values(stages).map((s) => s.stops)), subagents: sum(Object.values(stages).map((s) => s.subagents)) };
+  run.hookCalls = hookCalls(pluginHooksJson(), run.toolCalls, totals);
+  return run;
+}
+
+// Nearest-rank p90 and the median, over the known values only.
+function statOf(values) {
+  if (!values.length) return { median: null, p90: null, n: 0 };
+  const sorted = [...values].sort((a, b) => a - b);
+  return { median: median(sorted), p90: sorted[Math.ceil(0.9 * sorted.length) - 1], n: sorted.length };
+}
+
+function aggregateOf(runs) {
+  const aggregate = {};
+  for (const name of new Set(runs.flatMap((r) => Object.keys(r.stages)))) {
+    const stages = runs.map((r) => r.stages[name]).filter(Boolean);
+    aggregate[name] = Object.fromEntries(AGGREGATED.map((field) =>
+      [field, statOf(stages.map((s) => pathValue(s, field)).filter((v) => v !== null && v !== undefined))]));
+  }
+  return aggregate;
+}
+
+/**
+ * Fills each stage's hooks column from `hooksMsFor`, then recomputes agent work, the unknown lists and
+ * the aggregate. A stage whose transcripts were missing stays unknown: its call counts are not data.
+ * @param {object} result a MineResult
+ * @param {(stage: object) => number|null} hooksMsFor
+ */
+export function withHooks(result, hooksMsFor) {
+  const next = structuredClone(result);
+  for (const run of next.runs) {
+    for (const stage of Object.values(run.stages)) {
+      if (stage.userWaitMs !== null) stage.machine.hooksMs = hooksMsFor(stage);
+      derive(stage);
+    }
+  }
+  next.aggregate = aggregateOf(next.runs);
+  return next;
+}
+
+// The installed Claude Code version, or "unknown": a missing binary and the platform layer's refusal to
+// start the real one under a test both read unknown, never the CI pin's version.
+function claudeVersion() {
+  try {
+    const spec = platform.spawnSpec("claude", ["--version"]);
+    const probe = spawnSync(spec.file, spec.args, { encoding: "utf8", timeout: 10_000, ...spec.options, windowsHide: true });
+    return probe.status === 0 && probe.stdout.trim() ? probe.stdout.trim() : "unknown";
+  } catch {
+    return "unknown";
+  }
+}
+
+let environmentCache;
+function environment() {
+  if (!environmentCache) {
+    environmentCache = {
+      machine: cpus()[0]?.model ?? "unknown",
+      node: process.version,
+      claude: claudeVersion(),
+    };
+  }
+  return environmentCache;
+}
+
+const labelOf = (slug, labels, raw) => {
+  if (raw) return slug;
+  if (labels[slug]) return labels[slug];
+  if (slug.startsWith("devcycle-")) return "devcycle";
+  return `repo ${/-([0-9a-f]{8})$/.exec(slug)?.[1] ?? "unlabelled"}`;
+};
+
+// A transcript, reduced to the fields mining reads: a whole transcript of full records would not fit.
+function slimRecord(rec) {
+  const out = { type: rec.type, timestamp: rec.timestamp };
+  if (rec.isMeta) out.isMeta = true;
+  if (rec.subtype) out.subtype = rec.subtype;
+  const content = rec.message?.content;
+  if (typeof content === "string") out.message = { content: "text" };
+  else if (Array.isArray(content)) {
+    out.message = {
+      content: content.map((b) => {
+        if (b?.type === "tool_use") return { type: "tool_use", id: b.id, name: b.name, input: { command: b.input?.command, file_path: b.input?.file_path, skill: b.input?.skill } };
+        if (b?.type === "tool_result") return { type: "tool_result", tool_use_id: b.tool_use_id };
+        return { type: b?.type };
+      }),
+    };
+  }
+  if (rec.toolUseResult && typeof rec.toolUseResult === "object") out.toolUseResult = { agentId: rec.toolUseResult.agentId, status: rec.toolUseResult.status };
+  return out;
+}
+
+function loadTranscript(file) {
+  const records = [];
+  eachRecord(file, (rec) => {
+    if (TIMELINE.has(rec?.type)) records.push(slimRecord(rec));
+  });
+  return records;
+}
+
+function loadSubagents(mainFile) {
+  const dir = join(dirname(mainFile), basename(mainFile, ".jsonl"), "subagents");
+  let names;
+  try {
+    names = readdirSync(dir);
+  } catch {
+    return [];
+  }
+  return names.sort().flatMap((name) => {
+    const agentId = /^agent-(.+)\.jsonl$/.exec(name)?.[1];
+    return agentId ? [{ agentId, records: loadTranscript(join(dir, name)) }] : [];
+  });
+}
+
+function runFiles(runsDir) {
+  return readdirSync(runsDir, { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name).sort()
+    .flatMap((slug) => readdirSync(join(runsDir, slug)).filter((f) => f.endsWith(".jsonl")).sort().map((f) => ({ slug, file: join(runsDir, slug, f) })));
+}
+
+/**
+ * Every run record under `runsDir` at or above `since` that reached execution, mined into per-stage timing.
+ * @param {{ runsDir: string, env?: object, since?: string, labels?: Record<string, string>, raw?: boolean }} opts
+ */
+export function mine({ runsDir, env = process.env, since = DEFAULT_SINCE, labels = {}, raw = false }) {
+  const runs = [];
+  const excluded = [];
+  for (const { slug, file } of runFiles(runsDir)) {
+    const rows = [];
+    eachRecord(file, (row) => { rows.push(row); });
+    const runRow = rows.find((r) => r.kind === "run") ?? {};
+    const runId = runRow.runId ?? basename(file, ".jsonl");
+    if (!runRow.pluginVersion || compareVersions(runRow.pluginVersion, since) < 0) {
+      excluded.push({ runId, reason: "version" });
+      continue;
+    }
+    if (!rows.some((r) => r.kind === "stage" && r.stage === "execution")) {
+      excluded.push({ runId, reason: "no-execution" });
+      continue;
+    }
+    const drivenBy = new Map(rows.filter((r) => r.kind === "session" && r.sessionHash).map((r) => [r.sessionHash, r.driven === true]));
+    const files = new Map(runTranscripts({ sessionHashes: [...drivenBy.keys()], env }).map((t) => [t.sessionHash, t.file]));
+    const sessions = [...drivenBy].map(([sessionHash, driven]) => {
+      const mainFile = files.get(sessionHash);
+      return { sessionHash, driven, records: mainFile ? loadTranscript(mainFile) : null, subagents: mainFile ? loadSubagents(mainFile) : [] };
+    });
+    runs.push(mineRun({ rows, label: labelOf(slug, labels, raw), sessions }));
+  }
+  return { definitions: DEFINITIONS, env: environment(), since, runs, excluded, aggregate: aggregateOf(runs) };
+}
+
+const UNKNOWN = "unknown";
+const secs = (ms) => (ms === null || ms === undefined ? UNKNOWN : `${Math.round(ms / 1000)} s`);
+const cell = (stat) => (stat.n ? `${secs(stat.median)} / ${secs(stat.p90)} (n=${stat.n})` : UNKNOWN);
+const table = (head, rows) => [`| ${head.join(" | ")} |`, `| ${head.map(() => "---").join(" | ")} |`, ...rows.map((r) => `| ${r.join(" | ")} |`)].join("\n");
+
+/**
+ * The report as markdown. Every `null` prints as `unknown`.
+ * @param {object} result a MineResult
+ */
+export function renderMine(result) {
+  const { env, runs, excluded, aggregate } = result;
+  const out = [
+    "# devcycle timing baseline",
+    "",
+    `Environment: machine ${env.machine}; Node ${env.node}; Claude Code ${env.claude}. Source: run records and transcripts, mined by \`node scripts/perf-baseline.mjs mine\`.`,
+    "",
+    result.definitions,
+    "## Sample",
+    "",
+    `Runs on ${result.since} or later that reached execution: ${runs.length}.`,
+  ];
+  const perRepo = {};
+  for (const r of runs) perRepo[r.repo] = (perRepo[r.repo] ?? 0) + 1;
+  if (runs.length) out.push(`By repo: ${Object.entries(perRepo).map(([repo, n]) => `${repo} ${n}`).join(", ")}.`);
+  const byReason = { version: "below the --since version", "no-execution": "never reached execution" };
+  const excludedParts = Object.entries(byReason).flatMap(([reason, text]) => {
+    const ids = excluded.filter((e) => e.reason === reason).map((e) => e.runId);
+    return ids.length ? [`${ids.length} ${text}${reason === "no-execution" ? ` (${ids.join(", ")})` : ""}`] : [];
+  });
+  out.push(excludedParts.length ? `Excluded: ${excludedParts.join("; ")}.` : "Excluded: none.");
+  const unreadable = runs.filter((r) => Object.values(r.stages).some((s) => s.userWaitMs === null)).length;
+  out.push(`Runs with a missing transcript read unknown for every transcript figure: ${unreadable}. Transcript records that could not be placed: ${sum(runs.map((r) => r.unknownShapes))}.`);
+
+  const columns = [["User wait", "userWaitMs"], ["Agent-active", "agentActiveMs"], ["Attended", "attendedMs"], ["Unattended", "unattendedMs"], ["Agent work", "agentWorkMs"],
+    ["Driven model", "drivenModelMs"], ["Review rounds", "reviewRoundsMs"], ["Hooks", "machine.hooksMs"], ["Scripts", "machine.scriptsMs"], ["Capture", "machine.captureMs"],
+    ["Dispatch", "machine.dispatchMs"], ["Start-up", "machine.startupMs"], ["Hand-off", "machine.driverHandoffMs"]];
+  out.push("", "## Per stage", "", "Each cell is median / p90 over the runs where it is known.", "",
+    table(["Stage", "Wall-clock", ...columns.map(([title]) => title)], Object.entries(aggregate).map(([stage, fields]) =>
+      [stage, cell(fields.wallMs), ...columns.map(([, field]) => cell(fields[field]))])));
+
+  const known = runs.filter((r) => r.hookCalls.length);
+  out.push("", "## Hook calls per run", "");
+  if (!known.length) out.push(UNKNOWN);
+  else {
+    out.push(table(["Event", "Matcher", "Script", "Median", "p90", "Runs"], known[0].hookCalls.map((hook, i) => {
+      const stat = statOf(known.map((r) => r.hookCalls[i].calls).filter((v) => v !== null));
+      return [hook.event, `\`${hook.matcher || "(none)"}\``, hook.script, stat.n ? String(stat.median) : UNKNOWN, stat.n ? String(stat.p90) : UNKNOWN, String(stat.n)];
+    })));
+  }
+
+  const census = {};
+  for (const r of runs) for (const [name, ms] of Object.entries(r.scripts)) (census[name] ??= []).push(...ms);
+  out.push("", "## Boundary scripts", "");
+  out.push(Object.keys(census).length
+    ? table(["Script", "Calls", "Median", "p90"], Object.entries(census).sort(([a], [b]) => a.localeCompare(b)).map(([name, ms]) => {
+      const stat = statOf(ms);
+      return [name, String(stat.n), secs(stat.median), secs(stat.p90)];
+    }))
+    : "none recorded in the known runs");
+
+  const captures = statOf(runs.flatMap((r) => r.captures));
+  const share = runs.flatMap((r) => Object.values(r.stages)).filter((s) => s.machine.captureMs !== null && s.agentActiveMs);
+  out.push("", "## Capture component", "",
+    `Capture calls: ${runs.some((r) => r.hookCalls.length) ? captures.n : UNKNOWN}; median ${secs(captures.median)}, p90 ${secs(captures.p90)} per call.`,
+    share.length ? `Capture time is ${(100 * sum(share.map((s) => s.machine.captureMs)) / sum(share.map((s) => s.agentActiveMs))).toFixed(1)}% of agent-active time over the known stages.` : `Share of agent-active time: ${UNKNOWN}.`,
+    "");
+  return out.join("\n");
+}
