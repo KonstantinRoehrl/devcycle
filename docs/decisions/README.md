@@ -5,6 +5,22 @@ reversal have somewhere to point. Newest first. Each entry: the decision, why, a
 supersedes. Historical documents (the dry-run report, platform notes, the founding spec)
 are evidence of their moment — they get a forward pointer here, never a rewrite.
 
+## 2026-12-20 — Branch review does not split a large diff across lens dispatches (#651)
+
+**Decision:** branch review keeps one dispatch per lens, whatever the diff's size. What #651 asked about is what a lens is shown, not what it can hold: a lens fetches the diff itself with `git diff` through Bash, and that output is cut before the lens reads it. The requirement for the fix, filed as its own issue ahead of step 14 (#607): the coordinator writes the real branch diff to a file once per round; each lens reads it with Read in pages that stay under the tool-output limit and returns a coverage receipt naming the pages it read; `scripts/lens-results.mjs` `record` rejects a result whose receipt misses a page, so that lens runs again. The receipt is judgment: no prior art was found for it.
+
+**Why:** measured offline over 945 branch-review reviewer rows in the run records (plugin 0.19.0 to 0.41.4), 457 of them lens dispatches with a transcript on disk:
+
+- A lens is not out of room: peak context per lens dispatch is 71.9k tokens at the median and 207k at most, against a window of 1M; the depth band breached 3 times in 945.
+- The diff is cut. A Bash result over about 30,000 characters reaches the agent as a saved file and a 2,000-character preview (Claude Code tools reference, § Output limits: https://code.claude.com/docs/en/tools-reference). 92 lens dispatches hit that limit on a diff, and 58 of them, 13% of all lens dispatches, never read the saved file. A user's rtk shell hook compacted the diff in 81 lens dispatches, and only 13 fetched it again in full; on five `dev` ranges the compacted diff showed 10% to 75% of the changed lines.
+- Chunking removes neither cut, since every chunk is fetched the same way, and it costs more than it saves. Most of a dispatch is fixed: peak context is about 68.4k tokens plus 0.52 tokens per diff character received (r = 0.52); a lens cost $0.28 at the median below 10k diff characters and $0.87 above 120k, so 30 KB chunks cost about 3× per lens.
+- Prior art: Qodo PR-Agent keeps review chunking opt-in and packs chunks by size with no step across chunks (https://github.com/qodo-ai/pr-agent); none of the tools read documents a way to catch a defect that spans two chunks; an agentic-review preprint finds larger diffs lower detection (odds ratio 0.591 per standard deviation of log changed lines) and bugs needing non-local reasoning the weak class (https://arxiv.org/html/2610.13668), which is what a split cuts across.
+- Recall against size could not be measured: there is no labelled set of defects a lens should have found. The full tables are on #651.
+
+**Revisit:** when a re-run of the same mining shows lens peak context above 400k tokens at p90, or depth-band breaches above 2% of lens dispatches. Both thresholds are judgment.
+
+**Supersedes:** #65's request for auto-chunking, which answered the panel's 60 KB per-reviewer cap; that cap went with the panel (#626).
+
 ## 2026-12-20 — Performance baseline for the overhaul (#650)
 
 **Decision:** the audit `docs/audits/2026-12-20-performance-audit.md` is the timing baseline that overhaul steps 09–14 (#602–#607) re-measure against with `node scripts/perf-baseline.mjs mine` and `bench`. Overhead is split three ways: agent work, devcycle machine time, devcycle-driven model time. Agent work is the wall-clock left outside the union of every measured item and the user waits, never negative and `unknown` when it cannot be computed; a background task's completion is not a person's prompt, so it is not user wait. The definitions are owned by `scripts/perf-mine.mjs` `DEFINITIONS`, which `mine` prints with every report; the audit points at that printed block, quotes at most the one sentence a figure relies on, and never restates the rest. The sample is every run on 0.40.0 or later that reached execution. There is no CI time check: no millisecond ceiling and no count ceiling.
