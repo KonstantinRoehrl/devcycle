@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, symlink
 import { join } from "node:path";
 import { spawnSync } from "node:child_process";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
-import { commitAll, makeRepo, writeInto } from "./helpers.mjs";
+import { commitAll, makeRepo, writeInto, BUDGET_STYLE_GATE_RULES } from "./helpers.mjs";
 import { repoSlug, gitToplevel } from "../../scripts/run-record.mjs";
 import { planDigest } from "../../scripts/plan-check.mjs";
 import { fileURLToPath } from "node:url";
@@ -61,11 +61,10 @@ test("a same-wave overlap is a waveDisjointness finding, matching the standalone
   assert.equal(spawnSync(process.execPath, [WAVE, join(dir, "plan.md")], { encoding: "utf8" }).status, 1);
 });
 
-// A fixture repo carrying devcycle's own rules file, so the gateRules leg has rules to hold a plan to.
-const RULES = readFileSync(new URL("../fixtures/gate-rules.json", import.meta.url), "utf8");
+// A fixture repo carrying a budget-style rules file, so the gateRules leg has rules to hold a plan to.
 function rulesRepo() {
   const repo = realpathSync(makeTempDir("plan-check-repo"));
-  writeInto(repo, "tests/fixtures/gate-rules.json", RULES);
+  writeInto(repo, "tests/fixtures/gate-rules.json", BUDGET_STYLE_GATE_RULES);
   return repo;
 }
 

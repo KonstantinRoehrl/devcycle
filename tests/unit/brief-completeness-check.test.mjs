@@ -1,10 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, writeFileSync, readFileSync, realpathSync } from "node:fs";
+import { mkdirSync, writeFileSync, realpathSync } from "node:fs";
 import { join } from "node:path";
 import { spawnSync } from "node:child_process";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { taskFileMap } from "../../scripts/task-files.mjs";
+import { BUDGET_STYLE_GATE_RULES } from "./helpers.mjs";
 import { guardDenialNotes } from "../../scripts/brief-completeness-check.mjs";
 
 const SCRIPT = join(process.cwd(), "scripts/brief-completeness-check.mjs");
@@ -174,9 +175,9 @@ test("a mid-line mention of the Files label is not a Files field -- the shared-o
 
 // The gate-rules join: a brief that mandates doc growth but never lists the baseline that
 // growth trips sends the implementer into a validate.mjs failure the brief itself caused.
-// The join is owned by gate-rules-check.mjs and read from the repo's rules file, here devcycle's
-// own; this gate runs it so the first scripted check a planner runs already names the missing fixture.
-const RULES = readFileSync(new URL("../fixtures/gate-rules.json", import.meta.url), "utf8");
+// The join is owned by gate-rules-check.mjs and read from the repo's rules file, here a budget-style
+// chain; this gate runs it so the first scripted check a planner runs already names the missing fixture.
+const RULES = BUDGET_STYLE_GATE_RULES;
 
 const SURFACE_EDIT = COMPLETE.replace("- Create: \`a.mjs\`", "- Modify: \`playbooks/planning-waves.md\`");
 

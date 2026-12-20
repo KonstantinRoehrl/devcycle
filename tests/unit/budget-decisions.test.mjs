@@ -1,7 +1,10 @@
 // scripts/budget-decisions.mjs: a budget fixture equals what the decisions log records.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { recordedBudgets, budgetDecisionErrors, newestRecorded } from "../../scripts/budget-decisions.mjs";
+import { rmSync } from "node:fs";
+import { recordedBudgets, budgetDecisionErrors, newestRecorded, measureBudgets } from "../../scripts/budget-decisions.mjs";
+import { closure } from "../../scripts/context-closure.mjs";
+import { makePluginFixture } from "./helpers.mjs";
 
 const log = (...lines) => ["# Decision log", "", ...lines, ""].join("\n");
 
@@ -102,3 +105,17 @@ for (const [shape, line] of [
     assert.equal(errors.length, 1);
     assert.match(errors[0], /docs\/decisions\/README\.md:3: malformed budget line/);
   });
+
+test("measureBudgets returns the figures checks 9 and 15 measure, keyed as the fixtures key them", () => {
+  const dir = makePluginFixture();
+  try {
+    const m = measureBudgets(dir);
+    assert.ok(Number.isInteger(m.surface.surfaceTotal) && m.surface.surfaceTotal > 0, JSON.stringify(m.surface));
+    assert.equal(m.context["playbooks/demoing-things.md"], closure("playbooks/demoing-things.md", { follow: "refs", root: dir }).bytes);
+    assert.equal(m.context["commands/cycle.md"], closure("commands/cycle.md", { follow: "refs", root: dir }).bytes);
+    assert.equal(m.surface["allHopsBytes:playbooks/demoing-things.md"], closure("playbooks/demoing-things.md", { follow: "all", root: dir }).bytes);
+    for (const cap of ["commandMax", "playbookMax", "repoSkillMax"]) assert.ok(!(cap in m.surface), cap);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

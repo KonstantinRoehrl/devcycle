@@ -61,7 +61,7 @@ const readSection = (name) => `\n## Inputs\n\nRead \`\${CLAUDE_PLUGIN_ROOT}/refe
 
 // Check 15 holds every entry point (command or playbook) to a context-budget entry, so a test that
 // adds one gives it an entry, and rebaseline sets every entry to its measured figure and re-records
-// the decisions log so neither check 15's ratchet nor check 28 fails it.
+// the decisions log's budget lines, which check 15's retired-reference rule reads.
 const budgetEntryPoints = (dir, ...paths) => {
   const context = JSON.parse(readFileSync(join(dir, CONTEXT_PATH), "utf8"));
   for (const p of paths) context[p] = 0;
@@ -751,7 +751,7 @@ test("budget check: a command over 100 lines fails", () => {
 // one under the 150-line per-file ceiling, so only the total arm can fire.
 // Each padding playbook also gets a context-budget entry at its measured figure: check 15 requires
 // every entry point to declare one, and these exist to move the line total. The decisions log
-// records the new entries, so check 28 does not fail them either.
+// records the new entries for check 15's retired-reference rule.
 const padSurface = (dir, count) => {
   const padding = Array.from({ length: count }, (_, i) => `playbooks/padding-${i}.md`);
   for (const p of padding) writeInto(dir, p, "x\n".repeat(100));
@@ -1390,7 +1390,7 @@ test("context budget: a command missing from the baseline fails — commands are
     stderr,
     new RegExp(
       `commands/cycle\\.md: no entry in tests/fixtures/context-budget\\.json — an entry point must declare its context budget; ` +
-        `add "commands/cycle\\.md": ${bytes} and record it`
+        `add "commands/cycle\\.md": ${bytes}`
     )
   );
 });
@@ -1415,14 +1415,14 @@ test("context budget: a baseline entry for an entry point that no longer exists 
   );
 });
 
-test("context budget: validate reports each entry point's all-hops figure and never fails on it", () => {
+test("context budget: validate reports each entry point's all-hops figure beside its gated refs-only bytes", () => {
   const dir = makePluginFixture();
   writeInto(dir, "playbooks/showing-things.md", "# Showing things\n\nA second fixture playbook.\n");
   playbook(dir, "Read `${CLAUDE_PLUGIN_ROOT}/playbooks/showing-things.md` next.\n");
   budgetEntryPoints(dir, "playbooks/showing-things.md");
   const res = runValidate(dir);
   ok(res);
-  assert.match(res.stdout, /context \(check 15 gates each entry point's refs-only bytes; all-hops is reported, never gated\):/);
+  assert.match(res.stdout, /context \(check 15 gates each entry point's refs-only bytes and, where surface-budget\.json holds a ceiling, its all-hops bytes\):/);
   assert.match(res.stdout, /playbooks\/demoing-things\.md {2}refs-only (\d+)\/\1 B {2}all-hops 2 files, \d+ words/);
 });
 
@@ -1443,45 +1443,6 @@ test("context budget: a missing baseline file fails", () => {
   const dir = makePluginFixture();
   rmSync(join(dir, CONTEXT_PATH), { force: true });
   assert.match(runValidate(dir).stderr, /context-budget\.json: missing/);
-});
-
-// The ratchet: an entry sitting more than max(1%, 256 B) above its measured figure is a cut nobody
-// recorded, so the ceiling would let the bytes creep back unreviewed.
-test("context budget: an entry 300 B above a small closure fails the ratchet and prints the values to paste", () => {
-  const dir = makePluginFixture();
-  ok(runValidate(dir));
-  const bytes = fileBytes(dir, PLAYBOOK);
-  budgetContext(dir, { [PLAYBOOK]: bytes + 300 });
-  failsWith(
-    runValidate(dir),
-    new RegExp(
-      `playbooks/demoing-things\\.md: ${bytes} bytes, 300 below baseline ${bytes + 300} — past the ratchet margin of 256 B; lower the entry to ${bytes} and record it`
-    ),
-    /ratchet: set these in tests\/fixtures\/context-budget\.json and the decision entry's text block:/,
-    new RegExp(`^\\s*"playbooks/demoing-things\\.md": ${bytes},$`, "m"),
-    new RegExp(`^\\s*budget: context-budget\\.json playbooks/demoing-things\\.md ${bytes}$`, "m")
-  );
-});
-
-test("context budget: an entry 200 B above a small closure passes — the margin never drops below 256 B", () => {
-  const dir = makePluginFixture();
-  budgetContext(dir, { [PLAYBOOK]: fileBytes(dir, PLAYBOOK) + 200 });
-  ok(runValidate(dir));
-});
-
-test("context budget: past 25600 B the ratchet margin is 1% of the entry, not the 256 B floor", () => {
-  const dir = makePluginFixture();
-  writeInto(dir, "references/bulk.md", "# Bulk\n\n" + "x".repeat(40000) + "\n");
-  playbook(dir, "Read `${CLAUDE_PLUGIN_ROOT}/references/bulk.md` first.\n");
-  const bytes = fileBytes(dir, PLAYBOOK) + fileBytes(dir, "references/bulk.md");
-  budgetContext(dir, { [PLAYBOOK]: bytes + 350 });
-  ok(runValidate(dir));
-  const limit = bytes + 500;
-  budgetContext(dir, { [PLAYBOOK]: limit });
-  failsWith(
-    runValidate(dir),
-    new RegExp(`playbooks/demoing-things\\.md: ${bytes} bytes, 500 below baseline ${limit} — past the ratchet margin of ${Math.ceil(limit * 0.01)} B`)
-  );
 });
 
 // A reference read by `count` fixture playbooks, alternating a prefixed read and a section read,
@@ -1527,17 +1488,6 @@ test("context budget: a reference with 7 readers needs no entry, and an entry it
   failsWith(runValidate(dir), new RegExp(`references/hub\\.md: ${bytes} bytes > baseline ${bytes - 1}`));
   budgetHub(dir, bytes);
   ok(runValidate(dir));
-});
-
-test("context budget: a reference's entry past the ratchet margin fails like an entry point's", () => {
-  const dir = makePluginFixture();
-  const bytes = hubReadBy(dir, 8);
-  budgetHub(dir, bytes + 300);
-  failsWith(
-    runValidate(dir),
-    new RegExp(`references/hub\\.md: ${bytes} bytes, 300 below baseline ${bytes + 300} — past the ratchet margin of 256 B`),
-    new RegExp(`^\\s*budget: context-budget\\.json references/hub\\.md ${bytes}$`, "m")
-  );
 });
 
 // An entry is removed only with its file: a reference that dropped below the fan-in threshold must
@@ -2448,52 +2398,6 @@ test("stages: a malformed table fails with its reason, naming the file once and 
   failsWith(runValidate(dir), /^ - references\/stages\.json is not valid JSON — /m);
 });
 
-// --- check 28: M10, a budget fixture equals its newest recorded decision ---
-
-// Records the tree's budget fixtures, then rewrites surfaceTotal's line by `delta` from its value.
-const recordSurfaceTotalOffBy = (dir, delta) => {
-  recordBudgets(dir);
-  const { surfaceTotal } = JSON.parse(readFileSync(join(dir, "tests/fixtures/surface-budget.json"), "utf8"));
-  const log = join(dir, DECISIONS_DOC);
-  writeFileSync(
-    log,
-    readFileSync(log, "utf8").replace(
-      `budget: surface-budget.json surfaceTotal ${surfaceTotal}\n`,
-      `budget: surface-budget.json surfaceTotal ${surfaceTotal + delta}\n`
-    )
-  );
-};
-
-test("budget decisions: a fixture above its newest budget line fails", () => {
-  const dir = makePluginFixture();
-  ok(runValidate(dir));
-  recordSurfaceTotalOffBy(dir, -1);
-  failsWith(runValidate(dir), /surface-budget\.json: surfaceTotal is \d+, above the newest recorded figure/);
-});
-
-// A negative value has no recorded line to name, and used to throw, losing every failure collected
-// before check 28 ran.
-test("budget decisions: a negative fixture value fails with its fix and keeps the failures collected before it", () => {
-  const dir = makePluginFixture();
-  ok(runValidate(dir));
-  const context = JSON.parse(readFileSync(join(dir, CONTEXT_PATH), "utf8"));
-  writeInto(dir, CONTEXT_PATH, JSON.stringify({ ...context, [PLAYBOOK]: -5 }, null, 2) + "\n");
-  const res = runValidate(dir);
-  failsWith(
-    res,
-    /playbooks\/demoing-things\.md: \d+ bytes > baseline -5/,
-    /tests\/fixtures\/context-budget\.json: playbooks\/demoing-things\.md is -5, not a byte or line count — set it to the measured value/
-  );
-  assert.doesNotMatch(res.stderr, /TypeError/);
-});
-
-test("budget decisions: a tree without the decisions log fails rather than skipping the rule", () => {
-  const dir = makePluginFixture();
-  ok(runValidate(dir));
-  rmSync(join(dir, DECISIONS_DOC));
-  failsWith(runValidate(dir), /docs\/decisions\/README\.md: missing/);
-});
-
 test("check 29: engages only where the format module ships, and fails with no contract fixture", () => {
   const dir = makePluginFixture();
   assert.doesNotMatch(runValidate(dir).stderr ?? "", /cycle-format-contract/);
@@ -2577,37 +2481,6 @@ test("role table check: an unparseable policy fails, and a tree without the poli
   playbook(plain, readSection("model-routing.md"));
   rebaseline(plain);
   ok(runValidate(plain));
-});
-
-// --- check 33: the gate-rules file declares checks 9 and 15's sets ---
-
-const REAL_GATE_RULES = readFileSync(join(REPO_ROOT, "tests/fixtures/gate-rules.json"), "utf8");
-const withGateRules = (text) => {
-  const dir = makePluginFixture();
-  writeInto(dir, "tests/fixtures/gate-rules.json", text);
-  return dir;
-};
-
-test("gate-rules check: devcycle's own rules file matches checks 9 and 15, and a tree without one is not checked", () => {
-  ok(runValidate(withGateRules(REAL_GATE_RULES)));
-  ok(runValidate(makePluginFixture()));
-});
-
-test("gate-rules check: a surface glob that drifts from check 9's SURFACE fails, naming the rule", () => {
-  const drifted = REAL_GATE_RULES.replace('"skills/**/*.md"]', '"skills/*.md"]');
-  failsWith(runValidate(withGateRules(drifted)), /tests\/fixtures\/gate-rules\.json: rule "surface-budget" must fire on exactly playbooks\/\*\*\/\*\.md/);
-});
-
-test("gate-rules check: a context-budget rule that misses the entry points, or is gone, fails", () => {
-  const narrowed = REAL_GATE_RULES.replace('"commands/*.md", "playbooks/*.md", ', "");
-  failsWith(runValidate(withGateRules(narrowed)), /rule "context-budget" must fire on exactly commands\/\*\.md, playbooks\/\*\.md, skills\/\*\/SKILL\.md/);
-  const rules = JSON.parse(REAL_GATE_RULES);
-  rules.rules = rules.rules.filter((r) => r.id !== "context-budget");
-  failsWith(runValidate(withGateRules(JSON.stringify(rules))), /no "context-budget" rule/);
-});
-
-test("gate-rules check: a malformed rules file fails with the rules leg's own message", () => {
-  failsWith(runValidate(withGateRules("{ not json")), /tests\/fixtures\/gate-rules\.json is not valid JSON/);
 });
 
 // --- check 35: the assumption register ---
@@ -2696,4 +2569,26 @@ test("volatile-fact stamp check: an unstamped note section, Facts row or code ow
   failsWith(runValidate(withFactOwners({ notes: "# Notes\n\n## (a) One\n\nBody.\n" })), /docs\/platform-notes\.md: § \(a\) does not open with a parseable/);
   failsWith(runValidate(withFactOwners({ facts: FACTS_MD.replace(FACT_STAMP, "unchecked") })), /references\/platform-sources\.md § Facts: row bash-timeout-ceiling: unparseable stamp "unchecked"/);
   failsWith(runValidate(withFactOwners({ pricing: "export const X = 1;\n" })), /scripts\/pricing\.mjs: carries no verified stamp/);
+});
+
+// One-way gate (assessment A1): a trim passes with the fixture unchanged, growth past a ceiling fails,
+// and the all-hops ceilings are gated by check 15 itself.
+test("context budget: an entry 300 B above its measured closure passes — a trim needs no fixture edit", () => {
+  const dir = makePluginFixture();
+  budgetContext(dir, { [PLAYBOOK]: fileBytes(dir, PLAYBOOK) + 300 });
+  ok(runValidate(dir));
+});
+
+test("context budget: an allHopsBytes ceiling below the entry's all-hops closure fails check 15", () => {
+  const dir = makePluginFixture();
+  const path = join(dir, "tests/fixtures/surface-budget.json");
+  const surface = JSON.parse(readFileSync(path, "utf8"));
+  writeInto(dir, "tests/fixtures/surface-budget.json", JSON.stringify({ ...surface, [`allHopsBytes:${PLAYBOOK}`]: 1 }, null, 2) + "\n");
+  failsWith(runValidate(dir), /allHopsBytes:playbooks\/demoing-things\.md/);
+});
+
+test("budget fixtures need no matching budget: line — a log without one passes", () => {
+  const dir = makePluginFixture();
+  writeInto(dir, "docs/decisions/README.md", "# Decision log\n");
+  ok(runValidate(dir));
 });
