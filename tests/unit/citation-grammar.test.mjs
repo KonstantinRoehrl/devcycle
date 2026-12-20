@@ -273,6 +273,15 @@ test("reference-read: the validator naming a reference is not a consumer", () =>
   assert.deepEqual(hits.map((h) => h.rel), ["references/checked.md"]);
 });
 
+test("reference read: validate's check registry is a checker, not a consumer", () => {
+  const errs = referenceReadErrors({
+    references: ["checked.md"],
+    surface: [],
+    scripts: [{ rel: "scripts/validate-checks.mjs", text: 'ctx.fail("references/checked.md: bad");\n' }],
+  });
+  assert.equal(errs.length, 1, "a reference only the registry names still has no consumer");
+});
+
 test("CLI --references: lists a reference nothing reads prefixed, across the whole tree", () => {
   const dir = makeTempDir("citation-grammar-");
   try {

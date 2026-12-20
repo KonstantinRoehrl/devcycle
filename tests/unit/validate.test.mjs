@@ -10,6 +10,7 @@ import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { DECISIONS_DOC, ASSUMPTIONS_DOC } from "../../scripts/doc-paths.mjs";
 import { gitInit, commitAll, makePluginFixture as makeBaseFixture, writeInto, runValidate, recordBudgets, rebaseline, FIXTURE_PLAYBOOK_HEAD } from "./helpers.mjs";
 import { recordStoreTrackingErrors, docsSubdirTrackingErrors } from "../../scripts/validate.mjs";
+import { CHECKS, runChecks, buildContext } from "../../scripts/validate-checks.mjs";
 import { closure } from "../../scripts/context-closure.mjs";
 import { ROLES_TABLE_HEAD, rolesTableRows } from "../../scripts/model-policy.mjs";
 
@@ -2638,4 +2639,88 @@ test("check 39: a local skill named like a cited superpowers skill fails", () =>
   writeInto(dir, "playbooks/demoing-things.md", "# Demoing things\n\nUse `superpowers:brainstorming` first.\n");
   writeInto(dir, "skills/brainstorming/SKILL.md", '---\nname: brainstorming\ndescription: "Shadow."\n---\n\nRead `${CLAUDE_PLUGIN_ROOT}/playbooks/demoing-things.md`.\n');
   failsWith(runValidate(dir), /P9.*superpowers:brainstorming/);
+});
+
+const FIRST_HALF = ["manifests", "description-budget", "fences", "1", "2", "3", "4", "4b", "4c", "4d", "continue",
+  "5", "6", "7", "8", "9", "10", "11", "12", "13", "14"];
+
+test("registry: the first half of validate's checks are registered once each, in run order, with a title", () => {
+  const ids = CHECKS.map((c) => c.id);
+  assert.deepEqual(ids.slice(0, FIRST_HALF.length), FIRST_HALF);
+  assert.equal(new Set(ids).size, ids.length, "an id is registered twice");
+  for (const c of CHECKS) {
+    assert.ok(typeof c.title === "string" && c.title.length > 0, `check ${c.id} has no title`);
+    assert.equal(typeof c.run, "function");
+  }
+});
+
+test("registry: runChecks runs only the checks it is given and refuses an unknown id", () => {
+  const dir = makePluginFixture();
+  withStageEnum(dir);
+  playbook(dir, "Write `stage: reviewing` and continue.\n");
+  assert.equal(runChecks(dir, ["1"]).errors.length, 1);
+  assert.match(runChecks(dir, ["1"]).errors[0], /playbooks\/demoing-things\.md.*reviewing|reviewing.*playbooks\/demoing-things\.md/);
+  assert.deepEqual(runChecks(dir, ["2"]).errors, []);
+  assert.throws(() => runChecks(dir, ["no-such-check"]), /unknown check id: no-such-check/);
+});
+
+test("registry: a context computes its root-relative paths without reading the working directory", () => {
+  const dir = makePluginFixture();
+  const ctx = buildContext(dir);
+  assert.equal(ctx.rel(join(dir, "playbooks", "demoing-things.md")), "playbooks/demoing-things.md");
+  ctx.fail("x");
+  ctx.notice("y");
+  assert.deepEqual([ctx.errors, ctx.notices], [["x"], ["y"]]);
+});
+
+test("validate --check runs the named checks only and exits 2 on an id it does not know", () => {
+  const dir = makePluginFixture();
+  withStageEnum(dir);
+  playbook(dir, "Write `stage: reviewing` and continue.\n");
+  const run = (args) => spawnSync(process.execPath, [join(REPO_ROOT, "scripts/validate.mjs"), ...args], { cwd: dir, encoding: "utf8" });
+  failsWith(run(["--check", "1"]), /reviewing/);
+  const other = run(["--check", "2,3"]);
+  assert.equal(other.status, 0, other.stderr);
+  assert.match(other.stdout, /^validate: ok$/m);
+  const unknown = run(["--check", "nope"]);
+  assert.equal(unknown.status, 2);
+  assert.match(unknown.stderr, /validate: unknown check id: nope/);
+});
+
+test("registry: checks 1 to 4d keep their file-by-file order when run together or one at a time", () => {
+  const dir = makePluginFixture();
+  withStageEnum(dir);
+  const broken = "Write `stage: bogus` and invoke devcycle:nope.\n";
+  playbook(dir, broken);
+  writeInto(dir, "playbooks/checking-things.md", FIXTURE_PLAYBOOK_HEAD + "\n" + broken);
+  const files = (ids) => runChecks(dir, ids).errors.map((e) => e.match(/^playbooks\/[a-z-]+\.md/)[0]);
+  const together = files(["1", "3"]);
+  assert.equal(together.length, 4);
+  assert.deepEqual(together, [together[0], together[0], together[2], together[2]], "one file's failures are adjacent");
+  assert.notEqual(together[0], together[2]);
+  assert.deepEqual(runChecks(dir, ["3", "1"]).errors, runChecks(dir, ["1", "3"]).errors, "the order of the ids given does not matter");
+  assert.deepEqual(runChecks(dir, ["1"]).errors.map((e) => e.match(/unknown stage/) !== null), [true, true]);
+});
+
+test("validate --check refuses a command line it cannot classify instead of running everything", () => {
+  const dir = makePluginFixture();
+  const run = (args) => spawnSync(process.execPath, [join(REPO_ROOT, "scripts/validate.mjs"), ...args], { cwd: dir, encoding: "utf8" });
+  const refused = [
+    [["--check"], /--check needs a comma-separated list of check ids/],
+    [["--check", "--check"], /--check needs a comma-separated list of check ids/],
+    [["--check", ""], /has an empty check id/],
+    [["--check", "1,,2"], /has an empty check id/],
+    [["--check", "1", "--check", "2"], /--check given more than once/],
+    [["--chek", "1"], /unknown argument: --chek/],
+    [["1"], /unknown argument: 1/],
+    [["--check", "15"], /unknown check id: 15/],
+  ];
+  for (const [args, pattern] of refused) {
+    const res = run(args);
+    assert.equal(res.status, 2, `${args.join(" ")}: expected exit 2, got ${res.status}\n${res.stdout}${res.stderr}`);
+    assert.match(res.stderr, pattern);
+    assert.equal(res.stdout, "", `${args.join(" ")}: a refused command line ran a check`);
+  }
+  ok(run(["--check=2"]));
+  ok(run(["--check", "2, 3,2"]));
 });

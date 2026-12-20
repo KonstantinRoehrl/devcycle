@@ -265,11 +265,12 @@ const namesInCode = ({ src, literals }, name) => {
 
 // Check 11, tightened: a substring mention no longer counts, because a reference demoted to bare
 // everywhere would still pass while nothing reads it — and a script counts only where a string
-// literal in it names the file. validate.mjs names references in its own messages and checks,
-// which makes it their checker, not their consumer.
+// literal in it names the file. validate.mjs and validate-checks.mjs name references in their own
+// messages and checks, which makes them the checkers, not the consumers.
+const CHECKER_SCRIPTS = new Set(["scripts/validate.mjs", "scripts/validate-checks.mjs"]);
 export function referenceReadErrors({ references, surface, scripts }) {
   const consumers = scripts
-    .filter((s) => s.rel !== "scripts/validate.mjs")
+    .filter((s) => !CHECKER_SCRIPTS.has(s.rel))
     .map((s) => ({ src: s.text, literals: scriptLiterals(s.text) }));
   return references
     .filter((f) => f !== "README.md")
