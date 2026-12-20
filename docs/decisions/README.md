@@ -30,6 +30,22 @@ are evidence of their moment — they get a forward pointer here, never a rewrit
 
 **Removal:** the audit leaves the repository in #608, with its `.gitignore` line.
 
+## 2026-12-20 — Instruction text follows one writing standard, and history leaves it (#597)
+
+**Decision:** `CONTRIBUTING.md` § Writing instructions owns eight rules for text a model runs on: write only what the model does not already know; no repository overviews in agent files; no emphatic wording; a reason only where judgment is needed; exact commands for fragile steps; a hot-path file points to detail; deterministic work lives in scripts and prose never restates one; no history in runtime text, one term per role, `$ARGUMENTS` only where substitution is meant. Validate check 42 lints rule 3's words (NEVER, MUST, ALWAYS, ONLY, IMPORTANT, CRITICAL and DO NOT, case-sensitive, outside code), "Rationalization | Reality" tables and `$ARGUMENTS` outside the commands that substitute it. Dates and history stay a review judgment, because no pattern separates them from a legitimate date in a format. "Orchestrator" is the session that dispatches subagents; the `coordinator` role is the driven per-wave session and keeps its name, so `references/model-routing.md` § Model tiers states the ceiling once instead of alternating the two. In `references/`, the anti-rationalisation table and paragraph in `checklist.md` and `handoff.md` became plain statements, and capitalised emphasis in `evidence.md`, `first-run-config.md`, `handoff.md` and `ledger.md` became lower case.
+
+**Why:** the assessment (findings A50 and A51) found runtime text carrying incident narrative, corpus figures and ids from uncommitted specs, plus emphasis written for older models that over-triggers current ones. A reader of the instruction cannot act on a figure or an id they cannot open, and a standard with one owner and one lint keeps the next edit from bringing them back.
+
+**History moved out of runtime text, recorded here:**
+- `references/delegation.md`: a dispatch to `general-purpose` instead of `Explore` started at a 13955-token floor against a median of 32711, about 2.3 times per dispatch. The read rules were set from a corpus in which 22.5% of main-thread reads were re-reads, 25.7% bounded the range and 1.4M tokens of Bash output was file contents printed around `Read`.
+- `references/config.md`: a maintenance pass emits no `workload` run-record by design, which is the "known gap (§M7)" in doctor's views; the text now states the behaviour without the label.
+- `references/handoff.md`: a stage entered in one session and completed in a later `/devcycle:continue` session had its cost land in `unattributed` or forward-fill to `devcycle:continue` until `startedAt` came from stage entry.
+- `references/ledger.md`: `agent-trace` rows written before 2026-12-18 may carry `warned`, `refused`, `endRule` and `costBeforeFirstEdit`; the outcome `reset k of n` is read only in ledgers written before that date.
+- `references/reinforcement-policy.md`: the machine block's values come from the 2026-09-10 corpus, whose five priced culprit keys set the minimum-sample floor and the starting percentiles (spec § 2 Calibration).
+- `references/delegated-planning.md`: the shared-prefix measurement is doctor's P6.
+
+**Supersedes:** nothing reversed. The checklist's table rows survive as the sentence they restated: a structural read covers only DOM, CSS and text, and a screenshot or the code does not show feel.
+
 ## 2026-12-20 — validate.mjs is one function per check, and xref-check is folded into it (#597)
 
 **Decision:** `scripts/validate-checks.mjs` holds every check as one function behind a registry, `scripts/validate.mjs` is the command line around it, and `--check <ids>` runs only the named checks. The numbers 16, 28 and 33 are reserved and never reused. The three kinds of cross-reference `scripts/xref-check.mjs` reported are now validate's checks 4 (plugin-root paths, widened to `CONTRIBUTING.md`, the design doc and the repo-local skills), 40 (relative links and anchors) and 41 (`§M` labels). `scripts/xref-check.mjs` stays as a forwarding stub that runs `validate.mjs --check 4,40,41` with its old exit semantics, until #608 removes every stub (`docs/design/README.md` § 20.3). The CI step that ran it is gone; the cross-reference check is part of the one validate step.

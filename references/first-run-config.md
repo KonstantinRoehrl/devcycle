@@ -29,7 +29,7 @@ exit status — `/devcycle:cycle` re-resolves with only the values whose install
 ### The three-knob customize path
 
 Ask the three knobs in one AskUserQuestion batch — one line of meaning each, the default
-marked "(recommended)" — then write ONLY the knobs whose answer differs from the offered
+marked "(recommended)" — then write only the knobs whose answer differs from the offered
 default, one `--config` per changed knob. A knob the user simply accepted at its
 "(recommended)" value is left unwritten — same rationale as the walkthrough above: writing
 it would make that knob explicitly configured forever. If every

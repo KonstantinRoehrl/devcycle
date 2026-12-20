@@ -48,7 +48,7 @@ holds, capped at about 8k tokens and ordered stable content first, so every draf
 match: the binding conventions for the touched paths, the flat interface table, the research-map path
 and its one-line conclusions, the selected spike conclusions, then the per-task spec excerpts. Each
 line names its source path, to be read only if the line is insufficient. Whether drafters share a
-cached prefix is measured (doctor's P6), never assumed.
+cached prefix is measured by doctor, never assumed.
 
 ## Drafters — one per task
 

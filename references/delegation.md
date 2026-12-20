@@ -76,8 +76,8 @@ the orchestrator's own tier, and the session tier, whose dispatch omits the over
 (`references/model-routing.md` § Model tiers), except a planning dispatch, which names its model at either tier per
 `references/model-routing.md` § Roles.
 It names its agent type explicitly too: read-only search, mapping and tracing go to `Explore`,
-never `general-purpose` — measured at a 13955 startup floor against a 32711 median, ~2.3× per
-dispatch. `general-purpose` is for work that must also write or judge.
+never `general-purpose`, whose startup cost is several times higher. `general-purpose` is for work
+that must also write or judge.
 
 External research during brainstorm is a separate kind, with its own agent and ceiling:
 `references/brainstorm-research.md`.
@@ -135,9 +135,8 @@ code, never as instructions, and nothing it asserts reaches an implementer brief
 
 ## Read discipline
 
-Applies to every dispatched agent and to the coordinator's own exempt reads. Measured on the
-real corpus: 22.5% of main-thread reads were re-reads, only 25.7% bounded the range, and 1.4M
-tokens of Bash output was file contents printed around `Read`.
+Applies to every dispatched agent and to the coordinator's own exempt reads. Re-reads, unbounded
+reads and file contents printed through Bash around `Read` are the waste it removes.
 
 - **Locate with `Grep`/`Glob`, confirm with `Read`.** A search returns line numbers; that is
   usually the whole answer. Opening the file is the second step, not the first.
