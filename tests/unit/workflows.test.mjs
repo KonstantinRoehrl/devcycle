@@ -285,8 +285,10 @@ test("validate: a weekly run validates dev at the full tier, and its concurrency
   }
 });
 
-test("validate: the cross-reference check runs in the validate job", () => {
-  assert.match(parseJobs(read(VALIDATE)).validate.join("\n"), /^ {8}run: node scripts\/xref-check\.mjs --strict$/m);
+test("validate: cross-references are checked by the validate step, with no separate xref step", () => {
+  const job = parseJobs(read(VALIDATE)).validate.join("\n");
+  assert.match(job, /^ {8}run: node scripts\/validate\.mjs$/m);
+  assert.doesNotMatch(job, /xref-check/);
 });
 
 // The indented body of the step named `name` inside one job's lines.
@@ -301,7 +303,6 @@ test("validate: every independent check in the validate job reports after an ear
     "Redaction guard (host paths, session ids, deny-listed terms)",
     "Check for duplicated prose across the runtime surface",
     "Check that temp directories are created through the self-cleaning helper",
-    "Check cross-references between docs and code",
     "Unit tests (node --test, stubbed CLIs — no model call, no API key)",
     "Secret scan — full history",
   ]) {

@@ -1,7 +1,7 @@
 // Owns validate's checks, one function each, the registry that runs them, and the context they share.
 // A module with no CLI: scripts/validate.mjs is its importer and runs it.
 import { readFileSync, readdirSync, statSync, existsSync } from "node:fs";
-import { join, relative, sep } from "node:path";
+import { dirname, join, relative, resolve, sep } from "node:path";
 import { spawnSync } from "node:child_process";
 import { SEMVER_RE, cmpSemver } from "./semver.mjs";
 import { readPolicy } from "./reinforcement-policy.mjs";
@@ -18,11 +18,11 @@ import { rolesTableErrors } from "./model-policy.mjs";
 import { validate as validateRecord, validateCulprit, subSchemaFor } from "./run-record.mjs";
 import { ROSTER } from "./resolve-knobs.mjs";
 import { bareExistsErrors, grammarFiles, grammarHits, referenceReadErrors, SECTION_READ, SEP, unparsedSectionReads } from "./citation-grammar.mjs";
-import { sectionText, sections } from "./md-sections.mjs";
+import { sectionText, sections, slug } from "./md-sections.mjs";
 import {
   measureBudgets, lineCount, SURFACE_DIRS, recordedBudgets, newestRecorded, entryPointPaths, highFanInReferences, FAN_IN_THRESHOLD,
 } from "./budget-decisions.mjs";
-import { DECISIONS_DOC, ASSUMPTIONS_DOC } from "./doc-paths.mjs";
+import { DECISIONS_DOC, ASSUMPTIONS_DOC, DESIGN_DOC } from "./doc-paths.mjs";
 
 export const BUDGET_PATH = "tests/fixtures/surface-budget.json";
 const DESCRIPTION_BUDGET_TOTAL = 6000; // chars; source: docs/platform-notes.md
@@ -31,6 +31,10 @@ const DESCRIPTION_BUDGET_TOTAL = 6000; // chars; source: docs/platform-notes.md
 const NEAR_CEILING_LINES = 5;
 const SKIP = new Set([".git", "node_modules"]);
 const STATE_HEADER = "# devcycle state";
+// Checks 4, 40 and 41 read the markdown that links and cites across the plugin: the runtime surface, the
+// repo-local skills, the design doc and CONTRIBUTING.md.
+const CROSS_REF_DIRS = [".claude/skills", ...SURFACE_DIRS];
+const CROSS_REF_ROOT_FILES = [DESIGN_DOC, "CONTRIBUTING.md"];
 
 // What the checkout tracks under `root`, plus the new files it would track: the forward-slashed
 // repo-relative paths `git ls-files` prints, or `null` when git cannot list them (not a checkout, or no
@@ -206,6 +210,30 @@ export function buildContext(root) {
       SURFACE_DIRS.flatMap((d) => (existsSync(join(root, d)) ? [...walk(join(root, d))].filter((p) => p.endsWith(".md")) : []))
     ),
     surfaceTexts: lazy(() => new Map(ctx.surface.map((p) => [p, readFileSync(p, "utf8")]))),
+    // The cross-reference scope with what checks 4, 40 and 41 read from it: each file's text, its
+    // heading slugs (the anchors a link may name) and every §M label some heading or bold-led list item defines.
+    crossRefs: lazy(() => {
+      const listed = tracked();
+      const inTree = (path) => (listed ? listed.includes(path) : true) && existsSync(join(root, path));
+      const files = [
+        ...CROSS_REF_DIRS.flatMap((d) => (existsSync(join(root, d)) ? [...walk(join(root, d))].filter((p) => p.endsWith(".md")) : [])),
+        ...CROSS_REF_ROOT_FILES.filter(inTree).map((p) => join(root, p)),
+      ];
+      const texts = new Map(files.map((p) => [p, readFileSync(p, "utf8")]));
+      const headings = new Map();
+      const definedLabels = new Set();
+      for (const [p, text] of texts) {
+        const slugs = new Set();
+        for (const line of text.split("\n")) {
+          const heading = /^#{1,6}\s+(.*)$/.exec(line);
+          if (heading) slugs.add(slug(heading[1]));
+          if (heading || /^\s*(?:[-*]|\d+\.)\s+\*\*/.test(line))
+            for (const m of line.matchAll(/§M(\d+)/g)) definedLabels.add(m[1]);
+        }
+        headings.set(p, slugs);
+      }
+      return { files, texts, headings, definedLabels };
+    }),
     // The stage enum's single source of truth: `- stage: <a|b|c>` in commands/cycle.md.
     stages: lazy(() => {
       const cyclePath = join(root, "commands/cycle.md");
@@ -342,19 +370,6 @@ const SURFACE_FILE_CHECKS = [
     },
   },
   {
-    id: "4",
-    title: "every CLAUDE_PLUGIN_ROOT path names a file that ships",
-    run({ root, rel }, p, text, once) {
-      // 4. Every ${CLAUDE_PLUGIN_ROOT}/<path> must name a file that ships.
-      for (const [, raw] of text.matchAll(/\$\{CLAUDE_PLUGIN_ROOT\}\/([A-Za-z0-9._/-]+)/g)) {
-        const target = raw.replace(/[.,;:]+$/, "");
-        const abs = join(root, target);
-        if (!existsSync(abs) || !statSync(abs).isFile())
-          once(`root:${target}`, `${rel(p)}: \${CLAUDE_PLUGIN_ROOT}/${target} names no file in the plugin`);
-      }
-    },
-  },
-  {
     id: "4b",
     title: "surface text dispatches no repo-relative node scripts/ path",
     run({ rel }, p, text, once) {
@@ -440,6 +455,57 @@ function surfaceFileChecks(ctx, ids) {
     const once = (token, message) => { if (!seen.has(token)) { seen.add(token); ctx.fail(message); } };
     for (const c of checks) c.run(ctx, p, text, once);
   }
+}
+
+// 4. Every ${CLAUDE_PLUGIN_ROOT}/<path> must name a file that ships. A placeholder is not a path: a match
+//    that ends in "/" or runs straight into `<`, `…`, `*` or `{` stands for a family of paths.
+function pluginRootPaths(ctx) {
+  const { root, rel } = ctx;
+  for (const [p, text] of ctx.crossRefs.texts) {
+    const seen = new Set();
+    for (const m of text.matchAll(/\$\{CLAUDE_PLUGIN_ROOT\}\/([A-Za-z0-9._/-]+)/g)) {
+      if (m[1].endsWith("/") || /[<…*{]/.test(text[m.index + m[0].length] ?? "")) continue;
+      const target = m[1].replace(/[.,;:]+$/, "");
+      if (seen.has(target)) continue;
+      const abs = join(root, target);
+      if (!existsSync(abs) || !statSync(abs).isFile()) {
+        seen.add(target);
+        ctx.fail(`${rel(p)}: \${CLAUDE_PLUGIN_ROOT}/${target} names no file in the plugin`);
+      }
+    }
+  }
+}
+
+// 40. A relative markdown link names a path that exists; when the file it names is in the cross-reference
+//     scope, its #anchor is one of that file's heading slugs.
+function relativeLinks(ctx) {
+  const { rel } = ctx;
+  const { texts, headings } = ctx.crossRefs;
+  for (const [p, text] of texts)
+    text.split("\n").forEach((line, i) => {
+      for (const m of line.matchAll(/\[[^\]]*\]\(([^)]+)\)/g)) {
+        const target = m[1].trim();
+        if (/^(https?:|mailto:|#)/.test(target) || target.startsWith("${CLAUDE_PLUGIN_ROOT}")) continue;
+        const [path, anchor] = target.split("#");
+        if (!path) continue;
+        const abs = resolve(dirname(p), path);
+        if (!existsSync(abs)) ctx.fail(`${rel(p)}:${i + 1} → ${target} (missing file)`);
+        else if (anchor && headings.has(abs) && !headings.get(abs).has(anchor))
+          ctx.fail(`${rel(p)}:${i + 1} → ${target} (missing anchor #${anchor})`);
+      }
+    });
+}
+
+// 41. A §M<n> section label cited anywhere in the scope is defined somewhere in it. Existence only: a
+//     definition is a §M<n> on a heading line or a bold-led list item, so an oddly formatted real one
+//     reads as missing and flags its citations.
+function sectionLabels(ctx) {
+  const { texts, definedLabels } = ctx.crossRefs;
+  for (const [p, text] of texts)
+    text.split("\n").forEach((line, i) => {
+      for (const m of line.matchAll(/§M(\d+)/g))
+        if (!definedLabels.has(m[1])) ctx.fail(`${ctx.rel(p)}:${i + 1} → §M${m[1]} (no definition in surface)`);
+    });
 }
 
 // --- manifests ---
@@ -1745,7 +1811,10 @@ export const CHECKS = [
   { id: "manifests", title: "plugin.json and marketplace.json are well-formed", run: manifests },
   { id: "description-budget", title: "command and skill descriptions fit the description budget", run: descriptionBudget },
   { id: "fences", title: "markdown code fences are balanced", run: fences },
-  ...SURFACE_FILE_CHECKS.map(({ id, title }) => ({ id, title, run: (ctx) => surfaceFileChecks(ctx, [id]) })),
+  ...SURFACE_FILE_CHECKS.flatMap(({ id, title }) => [
+    { id, title, run: (ctx) => surfaceFileChecks(ctx, [id]) },
+    ...(id === "3" ? [{ id: "4", title: "every CLAUDE_PLUGIN_ROOT path names a file that ships", run: pluginRootPaths }] : []),
+  ]),
   { id: "continue", title: "continue's resume discovery invokes find-state-files.mjs", run: continueDiscovery },
   { id: "5", title: "a playbook that emits a handoff block names the reference that owns its shape", run: handoffOwner },
   { id: "6", title: "the routing table lists every command and skill, and its consequences agree with them", run: routingTable },
@@ -1780,6 +1849,8 @@ export const CHECKS = [
   { id: "37", title: "every volatile-fact owner carries its verified stamp", run: platformFacts },
   { id: "38", title: "promise P8's roster matches the shipped commands and skills", run: promiseP8 },
   { id: "39", title: "promise P9: built on superpowers, unmodified", run: promiseP9 },
+  { id: "40", title: "every relative markdown link names a file, and a heading that file has", run: relativeLinks },
+  { id: "41", title: "every §M label cited has a definition", run: sectionLabels },
 ];
 
 // Runs the registered checks, in CHECKS order, only those named when `ids` is given. An id no check is

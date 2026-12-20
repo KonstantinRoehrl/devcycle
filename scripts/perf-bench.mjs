@@ -518,7 +518,7 @@ const SCRIPT_RUNS = {
     setup: (g) => dispatchedReview(g),
   }),
   "ticket-readiness.mjs": (f) => [f.ticket],
-  "xref-check.mjs": () => ({ args: ["--strict"], cwd: ROOT }),
+  "validate.mjs": () => ({ args: ["--check", "4,40,41"], cwd: ROOT }),
 };
 
 /** Every boundary script the bench times, and every one it lists as not benched with its reason. */

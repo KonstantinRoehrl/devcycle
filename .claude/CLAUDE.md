@@ -18,7 +18,6 @@ scripts run directly under Node. The pinned Node version is in `.nvmrc`.
 - `node scripts/validate.mjs`
 - `node scripts/redaction-check.mjs`
 - `node scripts/duplication-check.mjs`
-- `node scripts/xref-check.mjs`
 - `node scripts/temp-dir-check.mjs` — fails on any temp directory created outside
   `scripts/temp-dir.mjs`'s `makeTempDir`, which is what owns removing it again
 - `node scripts/ablate.mjs --promises` — proves each `docs/design/README.md` § 19 guard goes red once its rule is removed in a copy of the checkout

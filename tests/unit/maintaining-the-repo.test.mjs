@@ -105,7 +105,7 @@ test("no gh issue mutation anywhere in the issue code path (playbook + script)",
 
 test("the pre-pass also runs the dead-export and xref checks, as advisory facts", () => {
   assert.match(pb, /dead-export-check\.mjs/);
-  assert.match(pb, /xref-check\.mjs/);
+  assert.match(pb, /validate\.mjs" --check 4,40,41/);
   assert.match(pb, /advisory/i);
 });
 

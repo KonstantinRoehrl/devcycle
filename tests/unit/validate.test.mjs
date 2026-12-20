@@ -2728,7 +2728,7 @@ test("validate --check refuses a command line it cannot classify instead of runn
 test("registry: every check is registered once, after the first half, and no reserved number is reused", () => {
   const ids = CHECKS.map((c) => c.id);
   assert.deepEqual(ids.slice(21), ["15", "17", "18", "19", "20", "21", "22", "23", "24", "25", "record-stores", "26", "27",
-    "29", "30", "31", "32", "34", "35", "36", "37", "38", "39"]);
+    "29", "30", "31", "32", "34", "35", "36", "37", "38", "39", "40", "41"]);
   assert.deepEqual(RESERVED_CHECK_IDS, ["16", "28", "33"]);
   for (const id of RESERVED_CHECK_IDS) assert.ok(!ids.includes(id), `reserved check ${id} is registered`);
 });
@@ -2754,4 +2754,35 @@ test("validate --check takes a check from the second half", () => {
   const r = spawnSync(process.execPath, [join(REPO_ROOT, "scripts/validate.mjs"), "--check", "17"], { cwd: dir, encoding: "utf8" });
   assert.notEqual(r.status, 2, r.stderr);
   assert.doesNotMatch(r.stderr, /unknown check id/);
+});
+
+// --- checks 4, 40, 41: cross-references (folded from scripts/xref-check.mjs) ---
+
+test("check 4 reads CONTRIBUTING.md, the design doc and repo-local skills, and skips placeholder paths", () => {
+  const dir = makePluginFixture();
+  writeInto(dir, "CONTRIBUTING.md", "Run `${CLAUDE_PLUGIN_ROOT}/scripts/nope.mjs`.\n");
+  writeInto(dir, "docs/design/README.md", "# Design\n\nSee `${CLAUDE_PLUGIN_ROOT}/scripts/<name>.mjs` and `${CLAUDE_PLUGIN_ROOT}/scripts/`.\n");
+  writeInto(dir, ".claude/skills/rel/SKILL.md", "---\nname: rel\ndescription: x\n---\nUse `${CLAUDE_PLUGIN_ROOT}/agents/ghost.md`.\n");
+  const r = checkResult(dir, ["4"]);
+  failsWith(r, /CONTRIBUTING\.md: \$\{CLAUDE_PLUGIN_ROOT\}\/scripts\/nope\.mjs names no file/, /\.claude\/skills\/rel\/SKILL\.md: .*agents\/ghost\.md/);
+  assert.doesNotMatch(r.stderr, /docs\/design\/README\.md/);
+});
+
+test("check 40 fails a relative link to a missing file or a missing anchor, and passes a resolving one", () => {
+  const dir = makePluginFixture();
+  writeInto(dir, "references/links.md",
+    "# Links\n\n[ok](../playbooks/demoing-things.md)\n[gone](../playbooks/missing.md)\n[bad](../playbooks/demoing-things.md#no-such-heading)\n[web](https://example.com)\n");
+  failsWith(checkResult(dir, ["40"]),
+    /references\/links\.md:4 → \.\.\/playbooks\/missing\.md \(missing file\)/,
+    /references\/links\.md:5 → \.\.\/playbooks\/demoing-things\.md#no-such-heading \(missing anchor #no-such-heading\)/);
+  writeInto(dir, "references/links.md", "# Links\n\n[ok](../playbooks/demoing-things.md)\n");
+  ok(checkResult(dir, ["40"]));
+});
+
+test("check 41 fails a §M citation with no definition and passes a defined one", () => {
+  const dir = makePluginFixture();
+  writeInto(dir, "references/labels.md", "# Labels\n\nSee §M7.\n");
+  failsWith(checkResult(dir, ["41"]), /references\/labels\.md:3 → §M7 \(no definition in surface\)/);
+  writeInto(dir, "CONTRIBUTING.md", "# Contributing\n\n- **§M7** the defined label.\n");
+  ok(checkResult(dir, ["41"]));
 });

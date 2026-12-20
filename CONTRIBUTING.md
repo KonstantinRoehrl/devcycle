@@ -111,6 +111,10 @@ Adding a stage, knob or state row needs no bump, only the contract fixture updat
 
 `node scripts/validate.mjs` check 29 enforces this against the fixture, within limits. It leaves out the plan's Dispatch Map, per-task reports and verdicts, the stop record and `drive-stop.json`: their readers are tolerant or their contents live for one task, and the plan can be tracked in git, so a step rewriting it would dirty the working tree. It also can't stop someone editing the fixture to match a removal: that is a deliberate act a reviewer sees in the diff, so don't use it to silence the check.
 
+### Moving an entry script
+
+When an entry script moves, its old path keeps a stub that forwards to the new owner and keeps the old exit semantics, until #608 removes every stub (`docs/design/README.md` § 20.3). The stub's header names #608 and that section, one unit test covers it, and it gains no behaviour of its own. `node scripts/xref-check.mjs` is the first: it runs `node scripts/validate.mjs --check 4,40,41`.
+
 ## Before opening a PR
 
 Run the validators and the unit suite locally. CI (`.github/workflows/validate.yml`)
@@ -118,11 +122,10 @@ runs the commands marked CI below. The ones marked local never run there, so a r
 catch them for you — `doctor.mjs` above all:
 
 ```
-node scripts/validate.mjs             # manifests, command/skill frontmatter, description budget, routing table (incl. description/consequence parity), fences, tracked docs the ignore rules veto — CI
+node scripts/validate.mjs             # manifests, command/skill frontmatter, description budget, routing table (incl. description/consequence parity), fences, cross-references (checks 4, 40, 41), tracked docs the ignore rules veto — CI
 node scripts/redaction-check.mjs      # no machine paths, session ids, or deny-listed terms — CI
 node scripts/duplication-check.mjs    # duplicated prose across commands/skills/playbooks/agents/references, and within a file — CI
 node scripts/temp-dir-check.mjs       # temp dirs created outside makeTempDir, which owns removing them — CI
-node scripts/xref-check.mjs --strict  # broken cross-references between docs and code; without --strict it only reports — CI
 node scripts/budget-decisions.mjs --lower   # lowers every measured size ceiling above its figure, no decision entry needed; `--check-raises --base <ref>` fails a raise with no `budget:` line (CI runs it on PRs) — local
 node scripts/stop-cycle.mjs list      # the cycles /devcycle:stop can stop, each with its stage and branch — local
 node scripts/stage-log.mjs read --state .devcycle/state.md --stage <stage>   # what a stage logged as finished, which is what a resume skips — local
