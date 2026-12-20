@@ -252,6 +252,17 @@ test("subagentBudget is retired: off the roster, and an old knobs: line carrying
   assert.deepEqual(compareKnobs({ subagentBudget: "enforce" }, resolveKnobs(with_({})).knobs), []);
 });
 
+test("a stored value for a retired setting is ignored silently: same output as no stored value, no warning", () => {
+  const home = makeTempDir("knob-retired-stored-");
+  writeInto(home, "settings.json", JSON.stringify({ pluginConfigs: { "devcycle@devcycle": { options: { reviewDepth: "panel" } } } }));
+  const stored = cli(argv(UNSET), home);
+  const plain = cli(argv(UNSET));
+  assert.equal(stored.status, 0, stored.stderr);
+  assert.equal(stored.stderr, "");
+  assert.equal(stored.stdout, plain.stdout);
+  assert.doesNotMatch(stored.stdout, /reviewDepth/);
+});
+
 test("compare leaves out executionMode, a live knob whose reader takes the fresh value", () => {
   assert.deepEqual(ROSTER.find((e) => e.key === "executionMode"),
     { key: "executionMode", kind: "enum", values: ["ask", "manual", "unattended"], fallback: "ask", live: true });

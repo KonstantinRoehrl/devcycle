@@ -603,3 +603,30 @@ mechanisms and the reporter's specific crash remains inferred, not established: 
 removes an unbounded input to memory and I/O, which is a reason to expect the crash cannot
 recur for that cause, not a demonstration that this cause produced it. `docs/known-issues.md`
 records the paths that stayed unbounded.
+
+---
+
+## 19. Promises (added 2026-12-19)
+
+These are the promises every overhaul step (#597–#608) is checked against, agreed in #596.
+
+- **P1** One command turns a request of any maturity into a reviewed, tested change on its own branch.
+- **P2** The user decides at gates: questions come in batches, the spec and plan need approval, and no verdict is acted on unasked.
+- **P3** Files are the state: a cycle survives /clear, crashes and plugin updates, and resume redoes and overwrites nothing finished.
+- **P4** Evidence over claims: test-first, captured gate evidence, fresh-context reviewers.
+- **P5** Execution can run unattended and stops at the first thing needing the user.
+- **P6** Git safety: work is never destroyed, main is never pushed, and git and doc policy come from settings.
+- **P7** Cost honesty: devcycle measures its own token cost. Learning from its sessions is on watch: if no lesson promotion lands by 2027-03-01, learning is cut to the journal, doctor's "did it hold" check and `--lessons`/`--match` delivery.
+- **P8** Standalone tools: review, verify, reconcile, maintain, doctor, onboard, write-issue, triage-issues. The assessment is review's `mode:assess` today; from #602 it moves into maintain, whose scope question decides whether it runs, and #602 updates this promise.
+- **P9** Repo-agnostic, built on unmodified superpowers.
+
+---
+
+## 20. Compatibility (added 2026-12-19)
+
+This is what a release must still accept from files an older version wrote; it serves P3.
+
+1. **Retired settings.** A value Claude Code still stores for a retired setting is ignored silently: no notice and no refusal. How a setting is retired: [CONTRIBUTING.md § Changing a cycle's on-disk format](../../CONTRIBUTING.md#changing-a-cycles-on-disk-format).
+2. **Running cycles.** State files and ledgers keep their format until a change alters their shape; that change raises the format and ships its migration in the same PR, so a cycle started on an older version resumes after the update. Mechanism: the same CONTRIBUTING.md section; what the row means: [references/resume.md § The format row](../../references/resume.md#the-format-row).
+3. **Script paths.** An entry script may be renamed or moved; its old path keeps a forwarding stub, so plans, briefs and ledgers written by older versions still run. Every stub stays until #608, which removes them all in one release whose format migration rewrites old script paths in a cycle's plan, ledger and saved briefs. A brief naming an absolute versioned cache path resolves in that older cached copy, which a stub neither reaches nor needs to reach ([docs/platform-notes.md](../platform-notes.md) § (m)). The first step that moves a script writes the stub mechanism into CONTRIBUTING.md.
+4. **Old run records.** Readers accept missing and retired fields and never rewrite a record: [references/ledger.md § The run record](../../references/ledger.md#the-run-record).

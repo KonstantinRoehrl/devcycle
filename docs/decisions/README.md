@@ -5,6 +5,30 @@ reversal have somewhere to point. Newest first. Each entry: the decision, why, a
 supersedes. Historical documents (the dry-run report, platform notes, the founding spec)
 are evidence of their moment — they get a forward pointer here, never a rewrite.
 
+## 2026-12-19 — Promises, compatibility rule and target structure for the overhaul (#596)
+
+**Decision:** the overhaul (#593) keeps the promises in `docs/design/README.md` § 19 and the compatibility rule in § 20. It aims at this target structure:
+
+- `src/<domain>/` holds a domain's entry scripts (the ones commands, playbooks and agents call) beside its modules; domains `core`, `cycle`, `config`, `plan`, `execute`, `measure`, `learn`, `review`, `hygiene`. An entry script only reads flags, calls its domain's library and prints. A moved script leaves a stub at its old `scripts/` path (§ 20 rule 3).
+- Dependencies point towards `core`: a domain imports only `core`, `cycle` and `config`.
+- `src/core/pure/` holds the Node-free modules the hooks module may import; `src/core/claude/` holds the Claude Code platform adapters, the transcript reader among them.
+- `tools/` holds developer-only tools (validate split one file per check, the check scripts, release and CI scripts, cost-model-fit, refresh-observed-models, risk-calibration). Installs still carry them; nothing on the runtime path cites them, and a check enforces it.
+- `data/` holds the data files now in `references/` (culprits, stages, model-policy, model-tiers, hygiene-sweeps, platform-sources); `references/` becomes prose only, and a data file the model must read as vocabulary is still cited from prose.
+- `tests/unit/` mirrors `src/` and `tools/`, and the test glob recurses.
+- A command is the resolver invocation plus a pointer to its playbook; one playbook per stage, with a devcycle-notes owner for the stages that enter superpowers skills.
+
+Two targets bind at #608, which fails if either is missed: adding a setting edits at most 4 places (owner, reader, test, changelog; 17 gate-forced places plus the reader today) and adding a stage at most 6 (about 17 today). #608 also measures and reports, without failing on them: prose hops restating a script per traced journey, whole-file reference reads naming one section, per-entry-point closures including `agents/`, the largest module's line count, runtime script lines and the always-loaded cost. Baselines and evidence: `docs/audits/2026-12-19-devcycle-assessment.md` § 3, the answer key for #597–#608. The assessment cites local research files that a clone does not have, and it leaves the repository in #608's release, when its role as the answer key ends: #608 removes the file with its `.gitignore` line.
+
+**Why:** restructuring without agreed promises, a compatibility rule and a target would move the mess around (#596). Entry scripts move too, not only libraries, because the stubs keep older plans and briefs running.
+
+**Supersedes:** the assessment's § 10 proposed cut where it differs: entry scripts no longer stay flat in `scripts/`, and the library root is `src/`, not `lib/`.
+
+**Budgets:** the context budget of the command whose closure grew by the run-record reader rule in `references/ledger.md`.
+
+```text
+budget: context-budget.json commands/cycle.md 115820
+```
+
 ## 2026-12-19 — a Continue boundary reads as one: a lead line, the deciding rule's verdict, no compaction hint (#560)
 
 **Decision:** a ready handoff block opens with the lead line `scripts/handoff-mark.mjs` prints, so its first line says whether the reader must act. The depth probe prints the deciding rule's verdict worded for that rule, and a band only when the rule falls back to it. No block carries a compaction hint, and the action table drops its Keep and Drop columns. A `Stop` hook, `hooks/proceed-guard.mjs`, sends a walked session that ends its turn after a `Continue` ready mark back to work once.
