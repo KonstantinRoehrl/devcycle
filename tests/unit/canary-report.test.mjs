@@ -11,7 +11,7 @@ import { makeTempDir } from "../../scripts/temp-dir.mjs";
 const OK = { outcome: "success" };
 const FAIL = { outcome: "failure" };
 const SKIP = { outcome: "skipped" };
-const green = { install: OK, validate_marketplace: OK, validate_manifest: OK, hooks_tests: OK, marketplace_add: OK, plugin_install: OK, load_check: OK, golden_path: OK, pin: SKIP };
+const green = { install: OK, validate_marketplace: OK, validate_manifest: OK, hooks_tests: OK, marketplace_add: OK, plugin_install: OK, load_check: OK, pin: SKIP };
 const pinWith = (outputs) => ({ outcome: "success", outputs: { install: "success", ...outputs } });
 
 
@@ -24,7 +24,7 @@ test("latest and the pin both fail: repo-side", () => {
 });
 
 test("a failed npm or marketplace step is infrastructure, whatever else failed", () => {
-  assert.equal(computeVerdict({ ...green, install: FAIL, validate_marketplace: SKIP, validate_manifest: SKIP, hooks_tests: SKIP, plugin_install: SKIP, load_check: SKIP, golden_path: OK }).verdict, "infrastructure");
+  assert.equal(computeVerdict({ ...green, install: FAIL, validate_marketplace: SKIP, validate_manifest: SKIP, hooks_tests: SKIP, plugin_install: SKIP, load_check: SKIP }).verdict, "infrastructure");
   assert.equal(computeVerdict({ ...green, marketplace_add: FAIL, plugin_install: SKIP, load_check: SKIP }).verdict, "infrastructure");
   assert.equal(computeVerdict({ ...green, hooks_tests: FAIL, pin: { outcome: "success", outputs: { install: "failure" } } }).verdict, "infrastructure");
 });
@@ -66,10 +66,6 @@ test("the pin's marketplace outage is infrastructure, not repo-side", () => {
   assert.equal(computeVerdict({ ...green, load_check: FAIL, pin: pinWith({ marketplace_add: "success", load_check: "failure" }) }).verdict, "repo-side", "a pin whose marketplaces were fine is judged as before");
 });
 
-test("golden-path failing alone is repo-side for the run, but counts as a pass for Claude Code", () => {
-  assert.deepEqual(computeVerdict({ ...green, golden_path: FAIL }), { verdict: "pass", step: null });
-});
-
 // --- what the bump PR does ---
 
 const P = (number, kind, to, { ownOnly = kind === "canary", marker = null } = {}) => ({ number, kind, to, ownOnly, marker });
@@ -84,15 +80,40 @@ test("a break dev already tests at or past is left to dev's own check", () => {
   assert.deepEqual(decide({ devPin: "2.1.341" }), { kind: "dev-ahead", target: null, close: [] });
 });
 
-test("an open Dependabot PR at or past the version takes the comment, and Canary's own PR closes", () => {
-  assert.deepEqual(decide({ prs: [P(5, "canary", "2.1.335"), P(9, "dependabot", "2.1.341")] }), { kind: "comment", target: 9, close: [5] });
-  assert.deepEqual(decide({ prs: [P(9, "dependabot", "2.1.339")] }), { kind: "open", target: null, close: [] }, "an older Dependabot bump does not cover the break");
+test("the newest marker keeps a repeat quiet, and a changed step comments again", () => {
+  const seen = P(6, "canary", "2.1.340", { marker: { version: "2.1.340", step: "hooks_tests" } });
+  assert.deepEqual(decide({ prs: [seen] }), { kind: "none", target: 6, close: [] });
+  assert.deepEqual(decide({ prs: [seen], step: "load_check" }), { kind: "comment", target: 6, close: [] });
 });
 
-test("the newest marker keeps a repeat quiet, and a changed step comments again", () => {
-  const seen = P(9, "dependabot", "2.1.340", { marker: { version: "2.1.340", step: "hooks_tests" } });
-  assert.deepEqual(decide({ prs: [seen] }), { kind: "none", target: 9, close: [] });
-  assert.deepEqual(decide({ prs: [seen], step: "load_check" }), { kind: "comment", target: 9, close: [] });
+test("a pass on a version newer than dev's pin opens a bump, replacing only Canary's own older PRs", () => {
+  const prs = [P(4, "canary", "2.1.336"), P(5, "canary", "2.1.337", { ownOnly: false })];
+  assert.deepEqual(decide({ verdict: "pass", step: "", prs }), { kind: "open", target: null, close: [4] });
+});
+
+test("a pass whose bump is already open keeps it and closes only older own PRs", () => {
+  const prs = [P(4, "canary", "2.1.336"), P(6, "canary", "2.1.340")];
+  assert.deepEqual(decide({ verdict: "pass", step: "", prs }), { kind: "none", target: 6, close: [4] });
+});
+
+test("a pass dev already tests at or past closes Canary's own PRs and opens nothing", () => {
+  const prs = [P(4, "canary", "2.1.336"), P(5, "canary", "2.1.337", { ownOnly: false })];
+  for (const devPin of ["2.1.340", "2.1.341"]) {
+    assert.deepEqual(decide({ verdict: "pass", step: "", devPin, prs }), { kind: "none", target: null, close: [4] });
+  }
+});
+
+test("repo-side, infrastructure and an unknown version do nothing", () => {
+  const prs = [P(4, "canary", "2.1.336"), P(5, "canary", "2.1.337", { ownOnly: false })];
+  for (const verdict of ["repo-side", "infrastructure"]) assert.deepEqual(decide({ verdict, prs }), { kind: "none", target: null, close: [] });
+  assert.deepEqual(decide({ version: "unknown", prs }), { kind: "none", target: null, close: [] });
+});
+
+test("a pass whose version or dev pin cannot be read closes nothing, so the open bump PR survives", () => {
+  const prs = [P(4, "canary", "2.1.360")];
+  for (const over of [{ version: "unknown" }, { version: "" }, { devPin: null }, { devPin: "" }]) {
+    assert.deepEqual(decide({ verdict: "pass", step: "", devPin: "2.1.353", prs, ...over }), { kind: "none", target: null, close: [] }, JSON.stringify(over));
+  }
 });
 
 test("Canary's own PR for the same version is the target, and an older own one closes", () => {
@@ -105,13 +126,6 @@ test("an older Canary PR that holds only its own commit is replaced", () => {
 
 test("an older Canary PR someone pushed a fix to gets the comment, and no second PR opens", () => {
   assert.deepEqual(decide({ prs: [P(4, "canary", "2.1.336", { ownOnly: false }), P(3, "canary", "2.1.333")] }), { kind: "comment", target: 4, close: [3] });
-});
-
-test("a pass closes only Canary's own PRs; repo-side, infrastructure and an unknown version do nothing", () => {
-  const prs = [P(4, "canary", "2.1.336"), P(5, "canary", "2.1.337", { ownOnly: false }), P(9, "dependabot", "2.1.341")];
-  assert.deepEqual(decide({ verdict: "pass", step: "", prs }), { kind: "none", target: null, close: [4] });
-  for (const verdict of ["repo-side", "infrastructure"]) assert.deepEqual(decide({ verdict, prs }), { kind: "none", target: null, close: [] });
-  assert.deepEqual(decide({ version: "unknown", prs }), { kind: "none", target: null, close: [] });
 });
 
 test("the bump subject is one template that both of CI's Conventional Commits checks accept", () => {
@@ -127,7 +141,6 @@ test("the bump subject is one template that both of CI's Conventional Commits ch
 const SUBJECT = (from, to) => `ci(deps): bump @anthropic-ai/claude-code from ${from} to ${to}`;
 const owner = (current) =>
   JSON.stringify({ private: true, description: "x", claudeCodeFloor: "2.1.287", devDependencies: { "@anthropic-ai/claude-code": current } }, null, 2) + "\n";
-const DEPENDABOT_HEAD = "dependabot/npm_and_yarn/dot-github/claude-code/claude-code-0a1b2c";
 const pr = (number, headRefName, commits, markerAt = null) => ({
   number,
   headRefName,
@@ -139,10 +152,15 @@ const canaryPr = (number, version, extra = [], markerAt = null) => pr(number, `c
 
 // gh and git record every call; `gh api` answers with the owner file at a PR's head, `git show` with dev's,
 // and `git ls-remote --exit-code` throws (exit 2) unless the branch is listed in `remoteBranches`.
-function fakes({ prs = [], heads = {}, devPin = "2.1.332", remoteBranches = [] } = {}) {
+// `closedPrs` maps a head branch to the closed PRs that `gh pr list --state closed --head` returns for it.
+function fakes({ prs = [], heads = {}, devPin = "2.1.332", remoteBranches = [], closedPrs = {} } = {}) {
   const calls = [];
   const gh = (a) => {
     calls.push(["gh", ...a]);
+    if (a[0] === "pr" && a[1] === "list" && a.includes("closed")) {
+      assert.equal(a[a.indexOf("--json") + 1], "number,mergedAt");
+      return JSON.stringify(closedPrs[a[a.indexOf("--head") + 1]] ?? []);
+    }
     if (a[0] === "pr" && a[1] === "list") {
       // The real list query must stay shallow: comments and commits per PR exceed GitHub's GraphQL node limit.
       assert.equal(a[a.indexOf("--json") + 1], "number,headRefName");
@@ -229,6 +247,42 @@ test("a break whose branch already sits on the remote with no PR reuses it: no c
   assert.deepEqual(f.calls[at(f.calls, "gh", "workflow")], ["gh", "workflow", "run", "validate.yml", "--ref", "canary/claude-code-2.1.340"]);
 });
 
+test("a reused branch whose PR a person closed without merging is not opened again, and no checks are dispatched", () => {
+  const branch = "canary/claude-code-2.1.340";
+  for (const verdict of ["break", "pass"]) {
+    const f = fakes({ remoteBranches: [branch], closedPrs: { [branch]: [{ number: 9, mergedAt: null }] } });
+    const { action } = run(f, { verdict, step: verdict === "pass" ? "" : "hooks_tests" });
+    assert.equal(action.kind, "declined", verdict);
+    assert.equal(action.devPin, "2.1.332");
+    assert.ok(at(f.calls, "gh", "pr", "list", "--base", "dev", "--head", branch, "--state", "closed") !== -1, "asks for closed PRs on the branch");
+    assert.equal(at(f.calls, "gh", "pr", "create"), -1, "no second PR");
+    assert.equal(at(f.calls, "gh", "workflow"), -1, "no checks dispatched");
+    assert.equal(at(f.calls, "gh", "label", "create"), -1);
+    assert.equal(at(f.calls, "git", "push"), -1);
+  }
+});
+
+test("a merged PR on a reused branch is no refusal, so the PR still opens", () => {
+  const branch = "canary/claude-code-2.1.340";
+  const f = fakes({ remoteBranches: [branch], closedPrs: { [branch]: [{ number: 9, mergedAt: "2026-12-19T06:00:00Z" }] } });
+  assert.equal(run(f).action.kind, "open");
+  assert.notEqual(at(f.calls, "gh", "pr", "create"), -1);
+});
+
+test("a branch with no PR at all, the leftover of a failed `gh pr create`, still gets its PR and checks", () => {
+  const branch = "canary/claude-code-2.1.340";
+  const f = fakes({ remoteBranches: [branch], closedPrs: { [branch]: [] } });
+  assert.equal(run(f).action.kind, "open");
+  assert.notEqual(at(f.calls, "gh", "pr", "create"), -1);
+  assert.deepEqual(f.calls[at(f.calls, "gh", "workflow")], ["gh", "workflow", "run", "validate.yml", "--ref", branch]);
+});
+
+test("a version with no branch on the remote asks nothing about closed PRs", () => {
+  const f = fakes();
+  run(f);
+  assert.equal(f.calls.some((c) => c.includes("closed")), false);
+});
+
 test("a break dev already tests at or past pushes nothing, opens nothing, and returns dev's pin", () => {
   const f = fakes({ devPin: "2.1.341" });
   const { action } = run(f);
@@ -239,11 +293,11 @@ test("a break dev already tests at or past pushes nothing, opens nothing, and re
   assert.equal(at(f.calls, "gh", "pr", "comment"), -1);
 });
 
-test("a covering Dependabot PR gets the comment, read from its head's owner file, and Canary's own PR closes with its branch", () => {
-  const f = fakes({ prs: [canaryPr(5, "2.1.335"), pr(9, DEPENDABOT_HEAD, ["ci(deps-dev): bump the claude-code group"])], heads: { "canary/claude-code-2.1.335": "2.1.335", [DEPENDABOT_HEAD]: "2.1.341" } });
+test("a covering Canary PR gets the comment, read from its head's owner file, and an older own PR closes with its branch", () => {
+  const f = fakes({ prs: [canaryPr(5, "2.1.335"), canaryPr(6, "2.1.341")], heads: { "canary/claude-code-2.1.335": "2.1.335", "canary/claude-code-2.1.341": "2.1.341" } });
   assert.equal(run(f).action.kind, "comment");
   const comment = f.calls[at(f.calls, "gh", "pr", "comment")];
-  assert.equal(comment[3], "9");
+  assert.equal(comment[3], "6");
   assert.match(comment.at(-1), /https:\/\/example\.test\/run\/1[\s\S]*<!-- canary version=2\.1\.340 step=hooks_tests -->/);
   assert.deepEqual(named(f.calls, "gh", "pr", "close").map((c) => c.slice(0, 5)), [["gh", "pr", "close", "5", "--delete-branch"]]);
   assert.equal(at(f.calls, "git", "push"), -1);
@@ -275,13 +329,43 @@ test("an older Canary PR someone pushed a fix to gets the comment and stays open
   assert.equal(at(f.calls, "gh", "pr", "create"), -1);
 });
 
-test("a pass closes only Canary's own PRs, naming the passing version, and touches no git", () => {
-  const f = fakes({ prs: [canaryPr(4, "2.1.336"), canaryPr(5, "2.1.337", ["fix(mod): x"]), pr(9, DEPENDABOT_HEAD, ["ci(deps-dev): bump"])], heads: { "canary/claude-code-2.1.336": "2.1.336", "canary/claude-code-2.1.337": "2.1.337", [DEPENDABOT_HEAD]: "2.1.341" } });
-  run(f, { verdict: "pass", step: "" });
+test("a pass newer than dev's pin opens a bump PR that says the release passes, after closing Canary's own older PR", () => {
+  const f = fakes({
+    prs: [canaryPr(4, "2.1.336"), canaryPr(5, "2.1.337", ["fix(mod): x"])],
+    heads: { "canary/claude-code-2.1.336": "2.1.336", "canary/claude-code-2.1.337": "2.1.337" },
+  });
+  const { action, ownerText } = run(f, { verdict: "pass", step: "" });
+  assert.equal(action.kind, "open");
+  assert.equal(action.devPin, "2.1.332");
+  assert.deepEqual(JSON.parse(ownerText), JSON.parse(owner("2.1.340")), "the current version is bumped and the floor kept");
   const closes = named(f.calls, "gh", "pr", "close");
-  assert.deepEqual(closes.map((c) => c[3]), ["4"]);
-  assert.match(closes[0].at(-1), /passes again on Claude Code 2\.1\.340/);
-  assert.equal(f.calls.filter((c) => c[0] === "git").length, 0);
+  assert.deepEqual(closes.map((c) => c[3]), ["4"], "only Canary's own older PR closes; the one holding a fix stays");
+  assert.match(closes[0].at(-1), /Claude Code 2\.1\.340 passes the canary, so this older bump is no longer needed/);
+  const create = f.calls[at(f.calls, "gh", "pr", "create")];
+  const flag = (name) => create[create.indexOf(name) + 1];
+  assert.equal(flag("--title"), SUBJECT("2.1.332", "2.1.340"));
+  assert.equal(flag("--head"), "canary/claude-code-2.1.340");
+  const body = flag("--body");
+  assert.match(body, /Claude Code 2\.1\.340 passes every canary check, and CI on dev still tests 2\.1\.332\./);
+  assert.match(body, /from 2\.1\.332 to 2\.1\.340, so CI tests the release users install/);
+  assert.match(body, /<!-- canary version=2\.1\.340 step=pass -->/);
+  assert.ok(statesIssueRelation(body), "the body passes the PR-body check");
+  assert.ok(at(f.calls, "gh", "pr", "close") < at(f.calls, "gh", "pr", "create"), "the older PR closes before the new one opens");
+  assert.deepEqual(f.calls[at(f.calls, "gh", "workflow")], ["gh", "workflow", "run", "validate.yml", "--ref", "canary/claude-code-2.1.340"]);
+});
+
+test("a pass dev already tests closes Canary's own PRs and pushes or opens nothing", () => {
+  const f = fakes({ devPin: "2.1.340", prs: [canaryPr(4, "2.1.336")], heads: { "canary/claude-code-2.1.336": "2.1.336" } });
+  const { action } = run(f, { verdict: "pass", step: "" });
+  assert.equal(action.kind, "none");
+  assert.deepEqual(named(f.calls, "gh", "pr", "close").map((c) => c[3]), ["4"]);
+  assert.equal(at(f.calls, "git", "push"), -1);
+  assert.equal(at(f.calls, "gh", "pr", "create"), -1);
+});
+
+test("no Dependabot PR kind remains once the canary owns the pin", () => {
+  assert.doesNotMatch(readFileSync("scripts/canary-report.mjs", "utf8"), /dependabot/i);
+  assert.doesNotMatch(readFileSync(".github/dependabot.yml", "utf8"), /package-ecosystem: npm/);
 });
 
 test("a repo-side or infrastructure verdict makes no gh or git call at all", () => {
@@ -293,6 +377,10 @@ test("a repo-side or infrastructure verdict makes no gh or git call at all", () 
 });
 
 const workflow = () => readFileSync(".github/workflows/canary.yml", "utf8");
+
+test("the canary runs no check a Claude Code release cannot fail", () => {
+  assert.doesNotMatch(workflow(), /golden[_-]path/, "the golden-path suite only reads files and already runs on every PR");
+});
 
 test("the workflow is scheduled, least-privilege, and pins every action by SHA", () => {
   const text = workflow();
@@ -317,7 +405,7 @@ test("the pin step re-runs a failed plugin install, and the run still fails when
   assert.match(pinIf, /steps\.plugin_install\.outcome == 'failure'/);
   assert.match(text, /PLUGIN_INSTALL: \$\{\{ steps\.plugin_install\.outcome \}\}/);
   const failRun = text.match(/- name: Fail the run when any check failed\n\s+if: >-\n((?:\s+.*\n)+?)\s+run:/)[1];
-  for (const id of ["install", "validate_marketplace", "validate_manifest", "hooks_tests", "marketplace_add", "plugin_install", "load_check", "golden_path"]) {
+  for (const id of ["install", "validate_marketplace", "validate_manifest", "hooks_tests", "marketplace_add", "plugin_install", "load_check"]) {
     assert.match(failRun, new RegExp(`steps\\.${id}\\.outcome == 'failure'`), `${id} missing from the final failure gate`);
   }
 });

@@ -1,13 +1,17 @@
 // Structural, deterministic checks against the two release workflows that had no suite,
 // back-merge.yml and bump-version.yml, and against validate.yml's PR-only report steps (validate.yml's
 // `CI passed` gate is pinned in ci-gate.test.mjs). Raw text plus regex, no YAML parser, no workflow
-// execution (workflow-yaml.mjs). For the release workflows, what these pin is the contract: back-merge
-// goes through one PR that merges itself and is red only on a genuine conflict; Release refuses to
-// re-tag.
+// execution (workflow-yaml.mjs), except the release step, whose shell runs with stubbed commands. For
+// the release workflows, what these pin is the contract: back-merge goes through one PR that merges
+// itself and is red only on a genuine conflict; Release never re-tags, and a re-run publishes a release
+// an earlier run left missing.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
-import { read, parseJobs } from "./workflow-yaml.mjs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { execFileSync, spawnSync } from "node:child_process";
+import { makeTempDir } from "../../scripts/temp-dir.mjs";
+import { read, parseJobs, stepScript } from "./workflow-yaml.mjs";
 
 const BACK_MERGE = ".github/workflows/back-merge.yml";
 const RELEASE = ".github/workflows/bump-version.yml";
@@ -95,13 +99,78 @@ test("validate: no workflow_call input remains once Prepare release is gone", ()
   assert.doesNotMatch(yaml, /inputs\.ref/);
 });
 
-test("release: an existing tag means nothing to release, and exits 0 rather than failing", () => {
-  const yaml = read(RELEASE);
-  const guard = yaml.match(
-    /if git rev-parse -q --verify "refs\/tags\/devcycle--v\$V" >\/dev\/null; then\n([\s\S]*?)\n\s*fi\n/
-  );
-  assert.ok(guard, "no `refs/tags/devcycle--v$V` existence guard — every push to main would try to tag");
-  assert.match(guard[1], /exit 0/, "the tag guard does not exit 0 — a non-release push to main would go red");
+// One stub for git, gh and node. Every call is appended to $STUB_DIR/calls. The tag lookup answers from
+// TAG_EXISTS, `gh release view` from RELEASE_EXISTS, `gh release create` fails when CREATE_FAILS is 1, and
+// the notes generator prints a line.
+const RELEASE_STUB = `#!/bin/sh
+echo "$(basename "$0") $*" >> "$STUB_DIR/calls"
+case "$(basename "$0") $1 $2" in
+  "git rev-parse -q") [ "$TAG_EXISTS" = 1 ]; exit $?;;
+  "gh release view") [ "$RELEASE_EXISTS" = 1 ]; exit $?;;
+  "gh release create") [ "$CREATE_FAILS" = 1 ] && exit 1; exit 0;;
+  "node scripts/bump-version.mjs --notes-for") echo "- notes";;
+esac
+exit 0
+`;
+
+// Runs the real "Tag and publish" step for version 1.2.3 with the given tag and release state.
+function runReleaseStep({ tag, release, createFails = false }) {
+  const dir = makeTempDir("release-step-");
+  const bin = join(dir, "bin");
+  mkdirSync(bin);
+  for (const name of ["git", "gh", "node"]) {
+    writeFileSync(join(bin, name), RELEASE_STUB);
+    chmodSync(join(bin, name), 0o755);
+  }
+  const result = spawnSync("bash", ["-eo", "pipefail", "-c", stepScript(read(RELEASE), "Tag and publish")], {
+    cwd: dir,
+    encoding: "utf8",
+    env: {
+      PATH: `${bin}:${process.env.PATH}`,
+      HOME: dir,
+      STUB_DIR: dir,
+      V: "1.2.3",
+      REPO: "o/r",
+      GH_TOKEN: "t0ken",
+      TAG_EXISTS: tag ? "1" : "0",
+      RELEASE_EXISTS: release ? "1" : "0",
+      CREATE_FAILS: createFails ? "1" : "0",
+    },
+  });
+  const log = join(dir, "calls");
+  return { ...result, calls: existsSync(log) ? readFileSync(log, "utf8").trim().split("\n") : [] };
+}
+const called = (calls, prefix) => calls.some((call) => call.startsWith(prefix));
+
+test("release: a tag whose release is missing gets the release, from that tag, on a re-run", () => {
+  const run = runReleaseStep({ tag: true, release: false });
+  assert.equal(run.status, 0, run.stderr);
+  const create = run.calls.find((call) => call.startsWith("gh release create"));
+  assert.ok(create, "no `gh release create`: a re-run after a failed publish leaves the release missing");
+  assert.match(create, /^gh release create devcycle--v1\.2\.3 .*--verify-tag/, "the release must come from the existing tag, never a new one");
+  assert.ok(called(run.calls, "node scripts/bump-version.mjs --notes-for 1.2.3"), "the release body is not generated");
+  assert.ok(!called(run.calls, "git tag") && !called(run.calls, "git push"), "the existing tag is re-tagged or re-pushed");
+});
+
+test("release: a tag and its release both existing is nothing to release, and exits 0 without a change", () => {
+  const run = runReleaseStep({ tag: true, release: true });
+  assert.equal(run.status, 0, run.stderr);
+  assert.match(run.stdout, /nothing to release/);
+  assert.ok(!called(run.calls, "gh release create") && !called(run.calls, "git tag") && !called(run.calls, "git push"));
+});
+
+test("release: a new version is tagged, pushed and then published", () => {
+  const run = runReleaseStep({ tag: false, release: false });
+  assert.equal(run.status, 0, run.stderr);
+  const order = ["git tag devcycle--v1.2.3", "git push origin devcycle--v1.2.3", "gh release create devcycle--v1.2.3"]
+    .map((prefix) => run.calls.findIndex((call) => call.startsWith(prefix)));
+  assert.ok(order.every((i) => i !== -1), `a call is missing: ${run.calls.join(" | ")}`);
+  assert.deepEqual([...order].sort((a, b) => a - b), order, "tag, push and publish run in that order");
+});
+
+test("release: a failed publish on a re-run fails the step rather than reporting success over a missing release", () => {
+  const run = runReleaseStep({ tag: true, release: false, createFails: true });
+  assert.notEqual(run.status, 0, "the step exits 0 although the release is still missing");
 });
 
 test("release: tagging and publishing never runs unless validate passed", () => {
@@ -209,4 +278,40 @@ test("validate: a weekly run validates dev at the full tier, and its concurrency
 
 test("validate: the cross-reference check runs in the validate job", () => {
   assert.match(parseJobs(read(VALIDATE)).validate.join("\n"), /^ {8}run: node scripts\/xref-check\.mjs --strict$/m);
+});
+
+// The indented body of the step named `name` inside one job's lines.
+const stepBlock = (jobLines, name) => {
+  const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return jobLines.join("\n").match(new RegExp(`- name: ${escaped}\\n((?: {8}.*\\n?)+)`))?.[1];
+};
+
+test("validate: every independent check in the validate job reports after an earlier step failed", () => {
+  const job = parseJobs(read(VALIDATE)).validate;
+  for (const name of [
+    "Redaction guard (host paths, session ids, deny-listed terms)",
+    "Check for duplicated prose across the runtime surface",
+    "Check that temp directories are created through the self-cleaning helper",
+    "Check cross-references between docs and code",
+    "Unit tests (node --test, stubbed CLIs — no model call, no API key)",
+    "Secret scan — full history",
+  ]) {
+    const block = stepBlock(job, name);
+    assert.ok(block, `no step "${name}" in the validate job`);
+    assert.match(block, /^ {8}if: \$\{\{ !cancelled\(\) \}\}$/m, `"${name}" is skipped once an earlier check fails`);
+  }
+});
+
+test("validate: the plugin-load checks report independently, but not after a failed CLI install", () => {
+  const job = parseJobs(read(VALIDATE))["plugin-load"];
+  assert.match(stepBlock(job, "Install the pinned Claude Code CLI") ?? "", /^ {8}id: install$/m, "the install step has no id to guard on");
+  for (const name of ["Validate the plugin manifest against the real loader", "Run the hooks module's tests"]) {
+    const block = stepBlock(job, name);
+    assert.ok(block, `no step "${name}" in the plugin-load job`);
+    assert.match(
+      block,
+      /^ {8}if: \$\{\{ !cancelled\(\) && steps\.install\.outcome == 'success' \}\}$/m,
+      `"${name}" is skipped once the marketplace validation fails`
+    );
+  }
 });

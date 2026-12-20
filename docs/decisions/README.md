@@ -5,6 +5,14 @@ reversal have somewhere to point. Newest first. Each entry: the decision, why, a
 supersedes. Historical documents (the dry-run report, platform notes, the founding spec)
 are evidence of their moment — they get a forward pointer here, never a rewrite.
 
+## 2026-12-20 — The canary owns CI's Claude Code pin, and bumps it when a newer release passes (#647)
+
+**Decision:** the daily Canary opens or updates a bump PR into `dev` when every check passes on the latest Claude Code and `dev`'s pin (`devDependencies["@anthropic-ai/claude-code"]` in `.github/claude-code/package.json`) is older, as well as on a break. It replaces its own older bump PR once a newer release passes, unless someone pushed a commit to it. Dependabot's `npm` entry for `/.github/claude-code` is removed; Dependabot keeps tracking the GitHub Actions the workflows pin. The Canary runs from `main`, so this takes effect after the next release. The pin moves to 2.1.353 in the same change, and the floor stays 2.1.287.
+
+**Why:** the pin sat at 2.1.336 while npm's latest was 2.1.353. Dependabot's npm job reached the update every week, but GitHub refused the PR it tried to open (`400 … The request contains invalid or unauthorized changes`, runs of 2026-12-09 and 2026-12-16), so it never opened a Claude Code bump, and the Canary bumped only on a break. The Canary already installs and checks the latest release every day, so it can own the pin alone.
+
+**Supersedes:** the 2026-11-25 entry's "Dependabot bumps the current pin weekly through a new `npm` entry".
+
 ## 2026-12-19 — Promises, compatibility rule and target structure for the overhaul (#596)
 
 **Decision:** the overhaul (#593) keeps the promises in `docs/design/README.md` § 19 and the compatibility rule in § 20. It aims at this target structure:
