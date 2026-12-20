@@ -9,26 +9,9 @@ import { chmodSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { spawnSync } from "node:child_process";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
+import { stepScript } from "./workflow-yaml.mjs";
 
 const PIN_STEP = "Re-run what failed on the pinned Claude Code";
-
-// The `run: |` block of the named step: every following line indented deeper than `run:`.
-function stepScript(workflowText, name) {
-  const lines = workflowText.split("\n");
-  const start = lines.findIndex((line) => line.trim() === `- name: ${name}`);
-  assert.notEqual(start, -1, `no step named "${name}"`);
-  const next = lines.findIndex((line, i) => i > start && /^\s*- (name|uses):/.test(line));
-  const stepEnd = next === -1 ? lines.length : next;
-  const runAt = lines.findIndex((line, i) => i > start && i < stepEnd && /^\s+run: \|$/.test(line));
-  assert.notEqual(runAt, -1, `step "${name}" has no run: | block`);
-  const indent = lines[runAt].match(/^\s*/)[0].length + 2;
-  const body = [];
-  for (const line of lines.slice(runAt + 1, stepEnd)) {
-    if (line.trim() && !line.startsWith(" ".repeat(indent))) break;
-    body.push(line.slice(indent));
-  }
-  return body.join("\n");
-}
 
 // One shell stub for every command the pin step runs: noisy stdout like the real CLIs, and a failure
 // plan in STUB_FAIL, ";"-separated "<command-line prefix>=<n>" entries. The first n calls of a command
