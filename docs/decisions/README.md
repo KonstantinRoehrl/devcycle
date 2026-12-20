@@ -5,6 +5,20 @@ reversal have somewhere to point. Newest first. Each entry: the decision, why, a
 supersedes. Historical documents (the dry-run report, platform notes, the founding spec)
 are evidence of their moment — they get a forward pointer here, never a rewrite.
 
+## 2026-12-20 — Finish's push decision moves into scripts/git-policy.mjs (#646)
+
+**Decision:** finish runs `scripts/git-policy.mjs` and acts on its verdict. The script clamps the configured git policy to `local-commits-only` on a push deny rule in the per-OS settings files, on the default or an integration branch, and whenever it cannot tell.
+
+**Why:** the rule rested on prose that read an unnamed managed-policy file and a default-branch chain no script checked, so nothing failed when either was wrong.
+
+**Supersedes:** `playbooks/finishing-the-cycle.md` § Resolve the effective policy's settings-file and default-branch prose.
+
+**Budgets:** the playbook no longer reads `references/branch.md`, so its closure shrank past the ratchet margin.
+
+```text
+budget: context-budget.json playbooks/finishing-the-cycle.md 45769
+```
+
 ## 2026-12-19 — Promises, compatibility rule and target structure for the overhaul (#596)
 
 **Decision:** the overhaul (#593) keeps the promises in `docs/design/README.md` § 19 and the compatibility rule in § 20. It aims at this target structure:

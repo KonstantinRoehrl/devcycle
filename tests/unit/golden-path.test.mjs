@@ -567,14 +567,6 @@ test("harvested: commands/first-run-config — the walkthrough is one profile qu
   assert.match(t, /Model knobs are excluded either way/);
 });
 
-test("harvested: commands/git-policy-reconciliation — the clamp is narrated in one fixed handoff line", () => {
-  const t = read("playbooks/finishing-the-cycle.md");
-  assert.ok(t.includes("Git policy: <value> (no override)"), "unclamped policy line missing");
-  assert.ok(t.includes("configured <value> → effective local-commits-only (<reason>)"), "clamped policy line missing");
-  assert.match(t, /a\s+permission rule denies git push/);
-  assert.match(t, /current branch is the repo's default branch/);
-});
-
 test("harvested: commands/profile-resolution — an explicit knob beats the profile and does not drag the rest", () => {
   const t = read("references/config.md");
   assert.match(t, /An explicitly configured value wins, verbatim/);
