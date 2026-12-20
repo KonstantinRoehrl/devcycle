@@ -3,7 +3,7 @@
 // per finished subagent turn, under the agentId hooks/dispatch-sensor.mjs keys its agent-depth row by;
 // it shows the coordinator's stage budget on the status line. It never adds a note to, or denies, a
 // subagent's tool call. In any session it raises the terminal notifications scripts/handoff-mark.mjs
-// prints and, in an interactive one, draws the execution driver's progress band above the prompt. The
+// prints; in an interactive session that joined the run it draws the driver's progress band above the prompt. The
 // engine's own forks (compaction, memory) are not traced.
 // It runs without Node — nothing it imports may import a node: module, call require or import
 // dynamically — so the state file's run, the joined-run check, the run-record write and the reported

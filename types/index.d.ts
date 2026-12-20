@@ -41,7 +41,8 @@ export type DriveProgressV2 = DriveRun & {
   waves: DriveWave<DriveTaskV2>[];
 };
 export type DriveProgress = DriveProgressV1 | DriveProgressV2;
-// What the band draws from: the parsed file (null when absent or unreadable), the spinner frame and
+// What the band draws from: the parsed file (null when absent, unreadable, or this session has not
+// joined the run), the spinner frame and
 // the time the timer last ticked, in `$.clock.now()` milliseconds.
 export type DriveBand = { progress: DriveProgress | null; frame: number; now: number };
 

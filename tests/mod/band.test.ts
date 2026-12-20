@@ -1,5 +1,5 @@
 import { test, expect, mock } from 'claude-code/testing';
-import { engine, session, PROGRESS } from './harness.ts';
+import { engine, session, stateText, PROGRESS } from './harness.ts';
 import type { World } from './harness.ts';
 
 const START = Date.parse('2026-10-25T08:00:00Z');
@@ -148,6 +148,17 @@ test('a session that joins the run mid-way draws the band from its next tick', a
   await $.turn.start({ text: '/devcycle:continue', turnId: 'm1' });
   await clock.advance(300);
   expect((await lines(ui))[0]).toBe('⠙ devcycle drive · session 4 · claude-opus-5-5 · high · 1h12m');
+  await ui.unmount();
+});
+
+test('a session that leaves the run, its cycle done, clears the band on its next tick', async ($, on) => {
+  const world: World = { progress: progress() };
+  const { ui, clock } = await drawn($, on, world, AT('2026-10-25T09:12:10Z'));
+  expect(await engineDrew(ui)).toBe(false);
+  world.state = stateText('done');
+  await $.turn.start({ text: 'go', turnId: 'm1' });
+  await clock.advance(300);
+  expect(await engineDrew(ui)).toBe(true);
   await ui.unmount();
 });
 
