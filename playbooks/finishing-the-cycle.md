@@ -36,11 +36,11 @@ first-run configuration walkthrough here — it belongs to `/devcycle:cycle` onl
 ## Resolve the effective policy
 
 Run `node "${CLAUDE_PLUGIN_ROOT}/scripts/git-policy.mjs" --state .devcycle/state.md`. Its first
-line, `effective: <policy>`, is the **effective policy** this stage acts on, and its second line is
-the `Git policy:` line the handoff carries verbatim. The script owns which settings are read, which
-rules and branches clamp, and every reason, and it clamps to `local-commits-only` whenever it cannot
-tell. The clamp is silent (no pause, no question) but always narrated in the handoff block below. A
-push Claude Code still denies at push time is reported, never worked around.
+line, `effective: <policy>`, is the **effective policy** this stage acts on, and its second is the
+`Git policy:` line the handoff carries verbatim. The script owns the settings read, the clamping rules
+and every reason; it clamps to `local-commits-only` when it cannot tell, and a run with no
+`effective:` line or a non-zero exit means the same. The clamp is silent but narrated in the handoff
+block below. A push Claude Code denies at push time is reported, not worked around.
 
 ## On-device decisions
 

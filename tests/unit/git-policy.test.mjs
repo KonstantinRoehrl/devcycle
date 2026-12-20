@@ -127,6 +127,28 @@ test("CLI: reads the policy and branch from the state file and prints the effect
   assert.deepEqual(JSON.parse(json.stdout), { configured: "open-pr", effective: "local-commits-only", reasons: [REASONS.deny] });
 });
 
+test("cannot tell → local-commits-only: git cannot be run, in-process and through the CLI", () => {
+  const { repo, env, run } = fixture();
+  const state = join(repo, ".devcycle", "state.md");
+  mkdirSync(dirname(state));
+  writeFileSync(state, `# devcycle state\n- stage: finish\n- root: ${repo}\n- branch: topic (cut from main at abc1234)\n- knobs: profile=standard gitPolicy=open-pr\n`);
+  const noGit = { ...process.env, ...env, PATH: "/nonexistent" };
+  const cli = spawnSync(process.execPath, [SCRIPT, "--state", state], { encoding: "utf8", env: noGit, cwd: repo });
+  assert.equal(cli.status, 0, cli.stderr);
+  assert.equal(cli.stdout.split("\n")[0], "effective: local-commits-only");
+  assert.ok(cli.stdout.includes(REASONS.gitFailed), cli.stdout);
+  const json = spawnSync(process.execPath, [SCRIPT, "--state", state, "--json"], { encoding: "utf8", env: noGit, cwd: repo });
+  assert.deepEqual(JSON.parse(json.stdout), { configured: "open-pr", effective: "local-commits-only", reasons: [REASONS.gitFailed] });
+
+  const savedPath = process.env.PATH;
+  process.env.PATH = "/nonexistent";
+  try {
+    assert.deepEqual(run("push-allowed").reasons, [REASONS.gitFailed]);
+  } finally {
+    process.env.PATH = savedPath;
+  }
+});
+
 test("CLI: an unreadable state file clamps, and a missing --state is a usage error", () => {
   const { repo, env } = fixture();
   const r = spawnSync(process.execPath, [SCRIPT, "--state", join(repo, "absent.md")], { encoding: "utf8", env: { ...process.env, ...env }, cwd: repo });

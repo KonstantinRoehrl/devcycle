@@ -23,6 +23,7 @@ export const REASONS = Object.freeze({
   protectedBranch: "the cycle's branch is the repo's default or an integration branch — direct pushes to it are not allowed",
   noDefault: "cannot resolve the repo's default branch — set origin/HEAD (`git remote set-head origin --auto`)",
   noBranch: "no cycle branch is recorded",
+  gitFailed: "a git check failed, so the cycle's branch could not be classified",
   unreadable: (path) => `cannot read the permission settings at ${path}`,
   unknownPolicy: (value) => `unknown configured git policy ${JSON.stringify(value)}`,
   unknownPlatform: (platform) => `no managed settings path is known for ${platform}`,
@@ -91,9 +92,13 @@ export function effectiveGitPolicy({ configured, branch, repoRoot, cwd = repoRoo
       reasons.add(REASONS.unreadable(path));
     }
   }
-  if (!branch) reasons.add(REASONS.noBranch);
-  else if (defaultBranches(repoRoot).length === 0) reasons.add(REASONS.noDefault);
-  else if (isProtectedBranch(repoRoot, branch)) reasons.add(REASONS.protectedBranch);
+  try {
+    if (!branch) reasons.add(REASONS.noBranch);
+    else if (defaultBranches(repoRoot).length === 0) reasons.add(REASONS.noDefault);
+    else if (isProtectedBranch(repoRoot, branch)) reasons.add(REASONS.protectedBranch);
+  } catch {
+    reasons.add(REASONS.gitFailed);
+  }
   return result([...reasons]);
 }
 
@@ -122,7 +127,12 @@ function main(argv) {
   const repoRoot = field(state, "root") || (topLevel.status === 0 ? topLevel.stdout.trim() : process.cwd());
   const configured = /\bgitPolicy=(\S+)/.exec(field(state, "knobs") ?? "")?.[1] ?? "";
   const branch = (field(state, "branch") ?? "").split(/\s+/)[0];
-  const result = effectiveGitPolicy({ configured, branch, repoRoot, cwd: process.cwd() });
+  let result;
+  try {
+    result = effectiveGitPolicy({ configured, branch, repoRoot, cwd: process.cwd() });
+  } catch {
+    result = { configured, effective: FLOOR, reasons: [REASONS.gitFailed] };
+  }
   process.stdout.write(flags["--json"] ? `${JSON.stringify(result)}\n` : `effective: ${result.effective}\n${policyLine(result)}\n`);
 }
 
