@@ -27,7 +27,8 @@ test("proveCommit runs the command at the commit, never in the shared checkout's
     writeInto(dir, "src/a.txt", "uncommitted\n");
     const sha = rev(dir, "HEAD");
     const { run, proof, limits } = proveCommit(dir, sha, "cat src/a.txt");
-    assert.deepEqual(run, { cmd: "cat src/a.txt", status: 0, output: "committed\n" });
+    assert.ok(Number.isInteger(run.durationMs) && run.durationMs >= 0);
+    assert.deepEqual({ ...run, durationMs: 0 }, { cmd: "cat src/a.txt", status: 0, output: "committed\n", durationMs: 0 });
     assert.deepEqual(proof, { sha, tree: rev(dir, "HEAD^{tree}"), parent: rev(dir, "HEAD~1") });
     assert.deepEqual(limits, []);
     assert.equal(worktrees(dir), 1, "the proof worktree is removed");
