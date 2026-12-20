@@ -22,13 +22,15 @@ export const DEFINITIONS = `## Definitions
 
 - **Run window per stage.** The union of the intervals of every \`stage\` row of that run and stage, each from \`startedAt\` to \`endedAt\`. A stage often has several overlapping rows, so rows are never summed. Wall-clock is the union's length.
 - **Session placement.** A transcript record goes to the stage whose window contains its timestamp. A session is attended or unattended by its \`session\` row's \`driven\` flag, and its span (first record to last) is cut to each stage's windows.
-- **User wait.** The gap before a user prompt (a \`user\` record with text, not a tool result and not meta) or before the answer to an \`AskUserQuestion\`, measured from the previous \`user\` or \`assistant\` record of the same transcript. A session's first record has no wait. The gaps between the main sessions of a stage count as user wait too, except inside a \`drive\` row's window. A wait over 20 minutes is also listed as idle.
+- **User wait.** The gap before a user prompt (a \`user\` record with text, not a tool result and not meta) or before the answer to an \`AskUserQuestion\`, measured from the previous \`user\` or \`assistant\` record of the same transcript. A \`user\` record Claude Code writes when a background task or agent finishes (\`origin.kind\` of \`task-notification\`) is not a prompt, and neither is a tool result or a meta record. A session's first record has no wait. The gaps between the main sessions of a stage count as user wait too, except inside a \`drive\` row's window. Each wait is cut to the stage window it lands in, and the waits of a stage are merged as intervals, so a stage's user wait never exceeds its wall-clock. A wait over 20 minutes inside a stage is also listed as idle.
 - **Agent-active.** Wall-clock minus user wait.
+- **Attended and unattended.** A stage's session span is split by the \`driven\` flag; its user wait is split the same way, by the session the waiting gap lies in, and its agent-active time is that span minus that wait. The gaps between sessions belong to neither: their wait is its own figure (\`between sessions\`), and their hand-off and the stage time outside every session are not split. An unattended wait is the gap before a prompt the driver injected, not a person's wait. An attended session can stay open while the driver's sessions run, so the two classes overlap in time and do not add up to the stage.
 - **Agent-active, split three ways.**
   1. **devcycle machine time**, each item its own column: (a) hooks, the slowest matching hook per event times its calls, filled in by the bench and unknown here; (b) boundary scripts, every \`Bash\` call running a script under the installed plugin root, from the \`tool_use\` record to its \`tool_result\`; (c) \`capture-evidence.mjs\` calls, kept out of (b); (d) dispatch latency, an \`Agent\` call to the subagent transcript's first record and its last record to the result; (e) session start-up, a session's first record to its first assistant record; (f) driver hand-off, a gap between two sessions that falls inside a \`drive\` row's window.
   2. **devcycle-driven model time.** The generation time of an assistant turn (its timestamp minus the previous record's) whose every tool call targets devcycle: a plugin script, a read or write under the plugin or \`.devcycle/\`, an \`AskUserQuestion\`, or a \`devcycle:\` skill. A turn with any other tool call, or none, is agent work. Review rounds, the wall time of the reviewer dispatches from the run record's \`agent-depth\` rows, are their own sub-row.
-  3. **Agent work.** The remainder: agent-active minus every known machine item, devcycle-driven model time and review rounds.
-- **Unknown is never zero.** A figure whose source record is missing reads \`unknown\` (\`null\` in JSON). A zero means the source was read and held none. Aggregates count only the runs where a figure is known.
+  3. **Agent work.** The wall-clock left after the union of their time intervals: the time intervals of every machine item (b to f), devcycle-driven model turn and review round, plus the user waits, are merged inside the stage window, so work that ran in parallel counts once, and the remainder is agent work. Hooks have no intervals: when the bench figure is present it is subtracted as a sum. An item with no source at all (hooks without the bench, review rounds with no \`agent-depth\` row) is left out and listed unknown, so the agent work then reads as an upper bound.
+- **Columns sum, agent work does not.** Each machine, driven-model and review-rounds column adds its own items one by one, so parallel implementers or parallel reviewers make a column larger than the time they took; the hooks column, which the bench fills in, adds every call the same way. No column is critical-path time. Only agent work uses the union.
+- **Unknown is never zero, never negative.** A figure whose source record is missing reads \`unknown\` (\`null\` in JSON). A zero means the source was read and held none. Agent work reads unknown when a review round has no end timestamp, or when the remainder would be negative. Aggregates count only the runs where a figure is known.
 `;
 
 export const PLUGIN_SCRIPT_RE = /(?:plugins\/cache\/devcycle\/devcycle\/[^/\s"']+|\$\{?CLAUDE_PLUGIN_ROOT\}?)\/scripts\/([a-z0-9-]+)\.mjs/;
@@ -38,6 +40,7 @@ const TIMELINE = new Set(["user", "assistant", "system"]);
 const MACHINE_FIELDS = ["hooksMs", "scriptsMs", "captureMs", "dispatchMs", "startupMs", "driverHandoffMs"];
 const AGGREGATED = [
   "wallMs", "userWaitMs", "agentActiveMs", "attendedMs", "unattendedMs",
+  "attendedWaitMs", "unattendedWaitMs", "betweenSessionsWaitMs", "attendedActiveMs", "unattendedActiveMs",
   ...MACHINE_FIELDS.map((f) => `machine.${f}`), "drivenModelMs", "reviewRoundsMs", "agentWorkMs",
 ];
 const DEFAULT_SINCE = "0.40.0";
@@ -156,8 +159,8 @@ function scan(records, { main, agents = new Map() }) {
         uses.set(b.id, { name: b.name, input: b.input, ts });
         events.push({ kind: "tool", ts, name: b.name });
       }
-      if (main && !sawAssistant) events.push({ kind: "startup", ts: first, ms: ts - first });
-      else if (prev !== null && toolUses.length && toolUses.every(targetsDevcycle)) events.push({ kind: "driven", ts, ms: ts - prev });
+      if (main && !sawAssistant) events.push({ kind: "startup", ts: first, ms: ts - first, spans: [[first, ts]] });
+      else if (prev !== null && toolUses.length && toolUses.every(targetsDevcycle)) events.push({ kind: "driven", ts, ms: ts - prev, spans: [[prev, ts]] });
       sawAssistant = true;
     } else {
       const content = rec.message?.content;
@@ -166,19 +169,20 @@ function scan(records, { main, agents = new Map() }) {
         const use = uses.get(result.tool_use_id);
         if (use?.name === "Bash") {
           const found = [...(use.input?.command ?? "").matchAll(new RegExp(PLUGIN_SCRIPT_RE.source, "g"))].map((m) => m[1]);
-          if (found.length) events.push({ kind: found.includes("capture-evidence") ? "capture" : "script", name: found[0], ts: use.ts, ms: ts - use.ts });
+          if (found.length) events.push({ kind: found.includes("capture-evidence") ? "capture" : "script", name: found[0], ts: use.ts, ms: ts - use.ts, spans: [[use.ts, ts]] });
         } else if (use?.name === "Agent" && main) {
           const agent = agents.get(rec.toolUseResult?.agentId);
           if (agent?.first != null) {
             const launch = agent.first - use.ts;
-            const back = rec.toolUseResult?.status === "completed" ? ts - agent.last : 0;
-            events.push({ kind: "dispatch", ts: use.ts, ms: launch + back });
+            const completed = rec.toolUseResult?.status === "completed";
+            const back = completed ? ts - agent.last : 0;
+            events.push({ kind: "dispatch", ts: use.ts, ms: launch + back, spans: [[use.ts, agent.first], ...(completed ? [[agent.last, ts]] : [])] });
           }
         }
       }
-      const prompt = !rec.isMeta && (typeof content === "string" || (blocksOf(rec).some((b) => b.type === "text") && !results.length));
+      const prompt = !rec.isMeta && rec.origin?.kind !== "task-notification" && (typeof content === "string" || (blocksOf(rec).some((b) => b.type === "text") && !results.length));
       const answer = results.some((r) => uses.get(r.tool_use_id)?.name === "AskUserQuestion");
-      if (main && (prompt || answer) && prev !== null) events.push({ kind: "wait", ts, ms: ts - prev });
+      if (main && (prompt || answer) && prev !== null) events.push({ kind: "wait", ts, ms: ts - prev, spans: [[prev, ts]] });
     }
     prev = ts;
   }
@@ -187,15 +191,18 @@ function scan(records, { main, agents = new Map() }) {
 
 const emptyStage = (wallMs) => ({
   wallMs, userWaitMs: null, idle: [], agentActiveMs: null, attendedMs: null, unattendedMs: null,
+  attendedWaitMs: null, unattendedWaitMs: null, betweenSessionsWaitMs: null, attendedActiveMs: null, unattendedActiveMs: null, busyMs: null,
   machine: Object.fromEntries(MACHINE_FIELDS.map((f) => [f, null])),
   drivenModelMs: null, reviewRoundsMs: null, agentWorkMs: null, unknown: [], toolCalls: {}, stops: 0, subagents: 0,
 });
 
-// Recomputes what depends on the other figures: agent active, agent work and the unknown list.
+// Recomputes what depends on the other figures: agent active, agent work and the unknown list. Agent
+// work is the wall-clock outside `busyMs` (the union of the waits and every item with an interval) less
+// the hooks sum; with no `busyMs`, or a negative remainder, it is unknown.
 function derive(stage) {
   stage.agentActiveMs = stage.userWaitMs === null ? null : stage.wallMs - stage.userWaitMs;
-  const taken = [...Object.values(stage.machine), stage.drivenModelMs, stage.reviewRoundsMs].filter((v) => v !== null);
-  stage.agentWorkMs = stage.agentActiveMs === null ? null : stage.agentActiveMs - sum(taken);
+  const remainder = stage.agentActiveMs === null || stage.busyMs === null ? null : stage.wallMs - stage.busyMs - (stage.machine.hooksMs ?? 0);
+  stage.agentWorkMs = remainder === null || remainder < 0 ? null : remainder;
   stage.unknown = AGGREGATED.slice(1).filter((field) => pathValue(stage, field) === null);
 }
 
@@ -253,38 +260,50 @@ export function mineRun({ rows, label, sessions }) {
     }
     const main = scan(session.records, { main: true, agents });
     run.unknownShapes += main.unknownShapes;
-    events.push(...main.events);
+    events.push(...main.events.map((ev) => (ev.kind === "wait" ? { ...ev, driven: session.driven } : ev)));
     if (main.first !== null) spans.push({ span: [main.first, main.last], driven: session.driven });
   }
 
-  for (const stage of Object.values(stages)) {
+  // Per stage, the intervals behind its figures, so waits and machine items can be merged rather than added.
+  const acc = new Map(Object.keys(stages).map((name) => [name, { wait: { all: [], attended: [], unattended: [], between: [] }, items: [], span: { attended: [], unattended: [] } }]));
+  for (const [name, stage] of Object.entries(stages)) {
     Object.assign(stage, { userWaitMs: 0, attendedMs: 0, unattendedMs: 0, drivenModelMs: 0 });
     for (const field of MACHINE_FIELDS) stage.machine[field] = field === "hooksMs" ? null : 0;
+    const rows = depthRows.filter((r) => r.stage === name && String(r.agentType).includes("review"));
+    const ends = rows.map((r) => [time(r.ts), r.durationMs ?? 0]);
+    stage.reviewUnplaced = ends.some(([end, ms]) => ms > 0 && end === null);
+    acc.get(name).items.push(...ends.filter(([end]) => end !== null).flatMap(([end, ms]) => clip([end - ms, end], windows.get(name))));
   }
-  const addWait = (stage, ms) => {
-    stage.userWaitMs += ms;
+  const addWait = (name, from, to, kind) => {
+    const stage = stages[name];
+    const pieces = clip([from, to], windows.get(name));
+    const ms = sum(pieces.map(length));
+    if (ms === 0) return;
     if (ms > IDLE_MS) stage.idle.push({ ms });
+    acc.get(name).wait.all.push(...pieces);
+    acc.get(name).wait[kind].push(...pieces);
   };
   for (const ev of events) {
     if (ev.kind === "tool") run.toolCalls[ev.name] = (run.toolCalls[ev.name] ?? 0) + 1;
     if (ev.kind === "script") (run.scripts[ev.name] ??= []).push(ev.ms);
     if (ev.kind === "capture") run.captures.push(ev.ms);
-    const stage = stages[stageAt(ev.ts)];
+    const name = stageAt(ev.ts);
+    const stage = stages[name];
     if (!stage) continue;
     if (ev.kind === "tool") stage.toolCalls[ev.name] = (stage.toolCalls[ev.name] ?? 0) + 1;
     else if (ev.kind === "stop") stage.stops += 1;
     else if (ev.kind === "subagent") stage.subagents += 1;
-    else if (ev.kind === "wait") addWait(stage, ev.ms);
+    else if (ev.kind === "wait") addWait(name, ev.spans[0][0], ev.spans[0][1], ev.driven ? "unattended" : "attended");
     else if (ev.kind === "driven") stage.drivenModelMs += ev.ms;
     else if (ev.kind === "script") stage.machine.scriptsMs += ev.ms;
     else if (ev.kind === "capture") stage.machine.captureMs += ev.ms;
     else if (ev.kind === "dispatch") stage.machine.dispatchMs += ev.ms;
     else if (ev.kind === "startup") stage.machine.startupMs += ev.ms;
+    if (ev.spans && ev.kind !== "wait") acc.get(name).items.push(...ev.spans.flatMap((span) => clip(span, windows.get(name))));
   }
 
   for (const { span, driven } of spans) {
-    for (const [name, stage] of Object.entries(stages))
-      stage[driven ? "unattendedMs" : "attendedMs"] += sum(clip(span, windows.get(name)).map(length));
+    for (const name of Object.keys(stages)) acc.get(name).span[driven ? "unattended" : "attended"].push(...clip(span, windows.get(name)));
   }
   // The gaps between main sessions: where one session ended and the next began.
   let cursor = null;
@@ -292,12 +311,29 @@ export function mineRun({ rows, label, sessions }) {
     if (cursor !== null && start > cursor) {
       for (const [name, stage] of Object.entries(stages)) {
         for (const piece of clip([cursor, start], windows.get(name))) {
-          stage.machine.driverHandoffMs += sum(clip(piece, driveWindows).map(length));
-          for (const rest of without(piece, driveWindows)) addWait(stage, length(rest));
+          const handoff = clip(piece, driveWindows);
+          stage.machine.driverHandoffMs += sum(handoff.map(length));
+          acc.get(name).items.push(...handoff);
+          for (const rest of without(piece, driveWindows)) addWait(name, rest[0], rest[1], "between");
         }
       }
     }
     cursor = Math.max(cursor ?? end, end);
+  }
+
+  const total = (intervals) => sum(unionWindows(intervals).map(length));
+  for (const [name, stage] of Object.entries(stages)) {
+    const { wait, items, span } = acc.get(name);
+    stage.userWaitMs = total(wait.all);
+    stage.attendedMs = total(span.attended);
+    stage.unattendedMs = total(span.unattended);
+    stage.attendedWaitMs = total(wait.attended);
+    stage.unattendedWaitMs = total(wait.unattended);
+    stage.betweenSessionsWaitMs = total(wait.between);
+    stage.attendedActiveMs = stage.attendedMs - stage.attendedWaitMs;
+    stage.unattendedActiveMs = stage.unattendedMs - stage.unattendedWaitMs;
+    stage.busyMs = stage.reviewUnplaced ? null : total([...wait.all, ...items]);
+    delete stage.reviewUnplaced;
   }
 
   for (const stage of Object.values(stages)) derive(stage);
@@ -376,6 +412,7 @@ const labelOf = (slug, labels, raw) => {
 function slimRecord(rec) {
   const out = { type: rec.type, timestamp: rec.timestamp };
   if (rec.isMeta) out.isMeta = true;
+  if (rec.origin?.kind) out.origin = { kind: rec.origin.kind };
   if (rec.subtype) out.subtype = rec.subtype;
   const content = rec.message?.content;
   if (typeof content === "string") out.message = { content: "text" };
@@ -486,9 +523,14 @@ export function renderMine(result) {
   const columns = [["User wait", "userWaitMs"], ["Agent-active", "agentActiveMs"], ["Attended", "attendedMs"], ["Unattended", "unattendedMs"], ["Agent work", "agentWorkMs"],
     ["Driven model", "drivenModelMs"], ["Review rounds", "reviewRoundsMs"], ["Hooks", "machine.hooksMs"], ["Scripts", "machine.scriptsMs"], ["Capture", "machine.captureMs"],
     ["Dispatch", "machine.dispatchMs"], ["Start-up", "machine.startupMs"], ["Hand-off", "machine.driverHandoffMs"]];
-  out.push("", "## Per stage", "", "Each cell is median / p90 over the runs where it is known.", "",
+  const split = [["Attended span", "attendedMs"], ["Attended wait", "attendedWaitMs"], ["Attended active", "attendedActiveMs"], ["Unattended span", "unattendedMs"],
+    ["Unattended wait", "unattendedWaitMs"], ["Unattended active", "unattendedActiveMs"], ["Wait between sessions", "betweenSessionsWaitMs"]];
+  out.push("", "## Per stage", "", "Each cell is median / p90 over the runs where it is known. Every column adds its items up, so parallel work makes a column larger than the time it took and no column is critical-path time; agent work is the union.", "",
     table(["Stage", "Wall-clock", ...columns.map(([title]) => title)], Object.entries(aggregate).map(([stage, fields]) =>
-      [stage, cell(fields.wallMs), ...columns.map(([, field]) => cell(fields[field]))])));
+      [stage, cell(fields.wallMs), ...columns.map(([, field]) => cell(fields[field]))])),
+    "", "## Per stage, attended and unattended", "", "Spans, user wait and agent-active time by the session's `driven` flag. Time between sessions and outside every session is in neither class.", "",
+    table(["Stage", ...split.map(([title]) => title)], Object.entries(aggregate).map(([stage, fields]) =>
+      [stage, ...split.map(([, field]) => cell(fields[field]))])));
 
   const known = runs.filter((r) => r.hookCalls.length);
   out.push("", "## Hook calls per run", "");

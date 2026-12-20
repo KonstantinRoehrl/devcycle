@@ -6,7 +6,7 @@ import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { hashSession } from "../../scripts/run-record.mjs";
-import { DEFINITIONS, PLUGIN_SCRIPT_RE, hookCalls, mine, renderMine, unionWindows, withHooks } from "../../scripts/perf-mine.mjs";
+import { DEFINITIONS, PLUGIN_SCRIPT_RE, hookCalls, mine, mineRun, renderMine, unionWindows, withHooks } from "../../scripts/perf-mine.mjs";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const CLI = join(ROOT, "scripts", "perf-baseline.mjs");
@@ -46,7 +46,7 @@ function fixture() {
     { kind: "stage", runId: "r1", stage: "execution", outcome: "complete", startedAt: iso(10), endedAt: iso(40) },
     { kind: "drive", runId: "r1", sessionHash: hashSession(S_DRV_A), startedAt: iso(25), endedAt: iso(40) },
     { kind: "agent-depth", runId: "r1", stage: "execution", agentType: "devcycle:implementer", agentId: "ag1", durationMs: 18_000 },
-    { kind: "agent-depth", runId: "r1", stage: "execution", agentType: "devcycle:task-reviewer", agentId: "rv1", durationMs: 90_000 },
+    { kind: "agent-depth", runId: "r1", stage: "execution", agentType: "devcycle:task-reviewer", agentId: "rv1", durationMs: 90_000, ts: iso(38) },
   ];
   const r4 = [
     { kind: "run", runId: "r4", pluginVersion: "0.41.0", repoSlug: "webapp-1234abcd", startedAt: iso(0) },
@@ -134,9 +134,10 @@ test("user wait counts prompts and question answers; a gap between sessions insi
   const { runsDir, env } = fixture();
   const r1 = r1Of(mine({ runsDir, env }));
   assert.equal(r1.stages.brainstorm.userWaitMs, 300_000);
-  assert.equal(r1.stages.execution.userWaitMs, 175_000 + 300_000);
+  // The 175 s wait before "go on" starts at 09:05, in brainstorm: only its 120 s inside execution counts.
+  assert.equal(r1.stages.execution.userWaitMs, 120_000 + 300_000);
   assert.equal(r1.stages.execution.machine.driverHandoffMs, 120_000);
-  assert.equal(r1.stages.execution.agentActiveMs, 1_800_000 - 475_000);
+  assert.equal(r1.stages.execution.agentActiveMs, 1_800_000 - 420_000);
   assert.equal(r1.stages.execution.attendedMs, 600_000);
   assert.equal(r1.stages.execution.unattendedMs, 300_000 + 480_000);
 });
@@ -159,7 +160,7 @@ test("plugin scripts, captures, start-up, dispatch, devcycle-driven turns and re
   assert.equal(e.reviewRoundsMs, 90_000);
   assert.equal(e.machine.hooksMs, null);
   assert.ok(e.unknown.includes("machine.hooksMs"));
-  assert.equal(e.agentWorkMs, 1_325_000 - (180_000 + 12_000 + 90_000 + 120_000) - 60_000 - 90_000);
+  assert.equal(e.agentWorkMs, 1_380_000 - (180_000 + 12_000 + 90_000 + 120_000) - 60_000 - 90_000);
   assert.deepEqual(r1.scripts, { "stage-entry": [30_000] });
   assert.deepEqual(r1.captures, [180_000]);
 });
@@ -193,7 +194,7 @@ test("a run whose transcripts are missing reads unknown, never zero, and the agg
   assert.equal(r4.stages.execution.machine.captureMs, null);
   assert.equal(r4.stages.execution.reviewRoundsMs, null);
   assert.deepEqual(res.aggregate.execution.wallMs, { median: 2_700_000, p90: 3_600_000, n: 2 });
-  assert.deepEqual(res.aggregate.execution.userWaitMs, { median: 475_000, p90: 475_000, n: 1 });
+  assert.deepEqual(res.aggregate.execution.userWaitMs, { median: 420_000, p90: 420_000, n: 1 });
   assert.match(renderMine(res), /unknown/);
 });
 
@@ -203,7 +204,7 @@ test("withHooks fills the hooks column and recomputes agent work and the unknown
   const e = r1Of(res).stages.execution;
   assert.equal(e.machine.hooksMs, 1000);
   assert.ok(!e.unknown.includes("machine.hooksMs"));
-  assert.equal(e.agentWorkMs, 1_325_000 - (180_000 + 12_000 + 90_000 + 120_000 + 1000) - 60_000 - 90_000);
+  assert.equal(e.agentWorkMs, 1_380_000 - (180_000 + 12_000 + 90_000 + 120_000 + 1000) - 60_000 - 90_000);
   assert.equal(res.aggregate.execution["machine.hooksMs"].n, 1);
 });
 
@@ -228,4 +229,109 @@ test("the CLI's mine subcommand prints JSON with --json, and an unknown subcomma
   const bad = spawnSync(process.execPath, [CLI, "nope"], { encoding: "utf8" });
   assert.equal(bad.status, 2);
   assert.match(bad.stderr, /^usage: perf-baseline\.mjs/m);
+});
+
+// A hand-built run: one stage window and in-memory sessions, so a case needs no files.
+const scenario = ({ from, to, sessions, rows = [], stage = "execution" }) => mineRun({
+  rows: [{ kind: "run", runId: "x", pluginVersion: "0.41.3" }, { kind: "stage", stage, startedAt: iso(from), endedAt: iso(to) }, ...rows],
+  label: "test",
+  sessions: sessions.map((s, i) => ({ sessionHash: `s${i}`, driven: false, subagents: [], ...s })),
+}).stages[stage];
+const captureCall = (min, id) => tool(min, 0, id, "Bash", { command: `node "${PLUGIN}/scripts/capture-evidence.mjs" --task 1 --phase after` });
+
+test("a task-notification record is not a user prompt: the gap before it is not user wait", () => {
+  const home = makeTempDir("perf-mine-notify-");
+  const configDir = join(home, "config");
+  const project = join(configDir, "projects", "-repo");
+  mkdirSync(project, { recursive: true });
+  mkdirSync(join(home, "runs", "repo-1234abcd"), { recursive: true });
+  writeFileSync(join(home, "runs", "repo-1234abcd", "n.jsonl"), jsonl([
+    { kind: "run", runId: "n", pluginVersion: "0.41.3", startedAt: iso(0) },
+    { kind: "session", runId: "n", sessionHash: hashSession("s-notify"), driven: false },
+    { kind: "stage", runId: "n", stage: "execution", outcome: "complete", startedAt: iso(0), endedAt: iso(40) },
+  ]));
+  const notification = { type: "user", timestamp: at(30), origin: { kind: "task-notification" }, message: { role: "user", content: "<task-notification>done</task-notification>" } };
+  writeFileSync(join(project, "s-notify.jsonl"), jsonl([userText(0, 0, "build it"), said(1, 0), notification, said(31, 0), userText(36, 0, "next"), said(37, 0)]));
+  const stage = mine({ runsDir: join(home, "runs"), env: { ...process.env, CLAUDE_CONFIG_DIR: configDir } }).runs[0].stages.execution;
+  assert.equal(stage.userWaitMs, 5 * 60_000);
+  assert.deepEqual(stage.idle, []);
+});
+
+test("a meta record adds no user wait", () => {
+  const stage = scenario({ from: 0, to: 30, sessions: [{ records: [userText(0, 0, "go"), said(1, 0), { ...userText(20, 0, "meta"), isMeta: true }, said(21, 0)] }] });
+  assert.equal(stage.userWaitMs, 0);
+});
+
+test("a wait that spans a stage edge is cut to the stage window, so user wait never exceeds wall-clock", () => {
+  const stage = scenario({ from: 10, to: 20, sessions: [{ records: [userText(0, 0, "go"), said(1, 0), userText(15, 0, "back after a long pause"), said(16, 0)] }] });
+  assert.equal(stage.wallMs, 600_000);
+  assert.equal(stage.userWaitMs, 5 * 60_000);
+  assert.equal(stage.agentActiveMs, 5 * 60_000);
+});
+
+test("a wait over 20 minutes lands in the idle list at its length inside the stage", () => {
+  const stage = scenario({ from: 0, to: 60, sessions: [{ records: [userText(0, 0, "go"), said(1, 0), userText(27, 0, "back"), said(28, 0)] }] });
+  assert.equal(stage.userWaitMs, 26 * 60_000);
+  assert.deepEqual(stage.idle, [{ ms: 26 * 60_000 }]);
+  assert.equal(scenario({ from: 0, to: 60, sessions: [{ records: [userText(0, 0, "go"), said(1, 0), userText(20, 0, "back"), said(21, 0)] }] }).idle.length, 0);
+});
+
+test("concurrent machine items count once toward agent work: parallel captures never make it negative", () => {
+  const sub = (id) => ({ agentId: id, records: [userText(10, 0, "brief"), captureCall(11, `c-${id}`), result(21, 0, `c-${id}`), said(20, 5)] });
+  const stage = scenario({
+    from: 10, to: 30,
+    sessions: [{ records: [userText(10, 0, "go"), said(10, 30), said(30, 0)], subagents: [sub("a"), sub("b")] }],
+  });
+  assert.equal(stage.machine.captureMs, 20 * 60_000);
+  // Busy from 10:00 to 21:00 once: the start-up and the two devcycle-driven turns before each call lie inside it.
+  assert.equal(stage.agentWorkMs, 20 * 60_000 - 11 * 60_000);
+  assert.ok(stage.agentWorkMs >= 0);
+});
+
+test("agent work is unknown, never negative or zero, when a remainder cannot be computed", () => {
+  const records = [userText(10, 0, "go"), said(10, 30), said(30, 0)];
+  const unplaced = scenario({ from: 10, to: 30, sessions: [{ records }], rows: [{ kind: "agent-depth", stage: "execution", agentType: "devcycle:task-reviewer", agentId: "r", durationMs: 60_000 }] });
+  assert.equal(unplaced.agentWorkMs, null, "a review row with no end timestamp has no interval");
+  assert.ok(unplaced.unknown.includes("agentWorkMs"));
+  const result = { definitions: DEFINITIONS, env: { machine: "m", node: "n", claude: "c" }, since: "0.40.0", excluded: [], aggregate: {}, runs: [{ runId: "x", repo: "test", pluginVersion: "0.41.3", toolCalls: {}, hookCalls: [], scripts: {}, captures: [], unknownShapes: 0, stages: { execution: scenario({ from: 10, to: 30, sessions: [{ records }] }) } }] };
+  const hooked = withHooks(result, () => 3_600_000);
+  assert.equal(hooked.runs[0].stages.execution.agentWorkMs, null, "hooks longer than the remainder");
+  const md = renderMine(hooked);
+  assert.ok(!/-\d+ s/.test(md), "no negative seconds in the report");
+  assert.equal(scenario({ from: 10, to: 30, sessions: [{ records }] }).agentWorkMs, 20 * 60_000 - 30_000);
+});
+
+test("every stage figure on the shared fixture is non-negative or unknown, and user wait stays within wall-clock", () => {
+  const { runsDir, env } = fixture();
+  for (const run of mine({ runsDir, env }).runs) {
+    for (const stage of Object.values(run.stages)) {
+      assert.ok(stage.userWaitMs === null || stage.userWaitMs <= stage.wallMs);
+      for (const field of ["agentActiveMs", "agentWorkMs", "attendedActiveMs", "unattendedActiveMs"]) assert.ok(stage[field] === null || stage[field] >= 0, field);
+    }
+  }
+});
+
+test("user wait and agent-active split into attended, unattended and between sessions", () => {
+  const stage = scenario({
+    from: 0, to: 50,
+    sessions: [
+      { driven: false, records: [userText(0, 0, "go"), said(1, 0), userText(15, 0, "ok"), said(20, 0)] },
+      { driven: true, records: [userText(30, 0, "drive"), said(31, 0), userText(40, 0, "more"), said(50, 0)] },
+    ],
+  });
+  assert.equal(stage.attendedMs, 20 * 60_000);
+  assert.equal(stage.attendedWaitMs, 14 * 60_000);
+  assert.equal(stage.attendedActiveMs, 6 * 60_000);
+  assert.equal(stage.unattendedMs, 20 * 60_000);
+  assert.equal(stage.unattendedWaitMs, 9 * 60_000);
+  assert.equal(stage.unattendedActiveMs, 11 * 60_000);
+  assert.equal(stage.betweenSessionsWaitMs, 10 * 60_000);
+  assert.equal(stage.userWaitMs, 33 * 60_000);
+});
+
+test("DEFINITIONS states the union rule, the unknown rule and the attended split once", () => {
+  assert.match(DEFINITIONS, /union of their time intervals/);
+  assert.match(DEFINITIONS, /task-notification/);
+  assert.match(DEFINITIONS, /never negative/);
+  assert.match(DEFINITIONS, /between sessions/);
 });
