@@ -62,11 +62,11 @@ const gateLine = (cmd, evidenceClass) =>
     : `; if a sibling's uncommitted red forces a narrower after, keep the before on this command ` +
       `and declare the narrowing with a \`- Narrowing:\` line (${BEFORE_AFTER_OWNER}).\n`);
 
-// A concurrent wave's implementer captures its own test command: a sibling's uncommitted red tests
-// share the checkout, and the whole gate still runs at commit in an isolated worktree.
+// A task's own test command, pinned in the plan or named by its steps, is its capture command in every
+// wave: the whole gate still runs at commit in an isolated worktree, where no sibling's edit reaches it.
 const captureLines = (cmd) =>
   `**Capture command:** \`${cmd}\` — pass it as \`capture-evidence.mjs --cmd\` for both the before and the after capture (${BEFORE_AFTER_OWNER}), and copy this line into your report:\n` +
-  `- Narrowing: ${cmd} — concurrent wave: siblings' uncommitted edits share the checkout; the whole gate runs at commit in an isolated worktree\n`;
+  `- Narrowing: ${cmd} — the task's own test command; the whole gate runs at commit in an isolated worktree\n`;
 
 function briefTail(gate, captureCmd) {
   const gateTail = gate ? (captureCmd ? `**Gate command:** \`${gate.cmd}\`\n` : gateLine(gate.cmd, gate.evidenceClass)) : "";

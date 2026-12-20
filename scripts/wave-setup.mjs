@@ -24,7 +24,7 @@ import {
 } from "./model-policy.mjs";
 import { loadTable, rank } from "./model-pool.mjs";
 import { rowField } from "./drive-row.mjs";
-import { TEST_FILE_SUFFIXES, fieldValue, gateCommand, parseDispatchMap, planTaskFacts, taskBlocks, taskDependencies, taskFileMap } from "./task-files.mjs";
+import { fieldValue, gateCommand, parseDispatchMap, planTaskFacts, taskBlocks, taskDependencies, taskFileMap, taskTestCommand } from "./task-files.mjs";
 import {
   GATE_EVENT, RESET_OUTCOME, depthReading, heldStatus, isNoVerdict, ledgerPlan, nextReviewRound, noVerdictReason, parseLedgerLine, retryCount, runTaskScript, taskFlags, workTreeRoot, UsageError,
 } from "./task-ledger.mjs";
@@ -121,17 +121,6 @@ function readLedger(ledgerPath, plan, slot) {
 // The declaration forms playbooks/planning-waves.md allows — `none (…)`, `Task 2 (…)`, `Tasks 1+4
 // committed`: the numbers before any parenthesis are the tasks that must be committed first.
 const dependenciesOf = (block) => taskDependencies(block).map(String);
-
-// The task's own test run as its steps spell it: the last code span in a step that names one of its
-// Test files and carries arguments. null when no step names one; the coordinator derives it then.
-function testCommand(block, files) {
-  const tests = files.filter((f) => TEST_FILE_SUFFIXES.some((suffix) => f.endsWith(suffix)));
-  let command = null;
-  for (const line of block.split("\n").filter((l) => /^\s*- \[[ x]\] /.test(l)))
-    for (const [, span] of line.matchAll(/`([^`]+)`/g))
-      if (/\s/.test(span.trim()) && tests.some((t) => span.includes(t))) command = span.trim();
-  return command;
-}
 
 function branchVerdict(root, recordedRaw) {
   const recorded = known(recordedRaw);
@@ -256,7 +245,7 @@ function wavePosition(root, planText, { waves, positions }, lines) {
     const block = blocks.get(task) ?? "";
     const taskFiles = filesOf(task);
     const evidence = fieldValue(block, "Evidence");
-    return { files: taskFiles, evidence, evidenceClass: evidence?.split(/\s+/)[0] ?? null, testCmd: testCommand(block, taskFiles),
+    return { files: taskFiles, evidence, evidenceClass: evidence?.split(/\s+/)[0] ?? null, testCmd: taskTestCommand(block, taskFiles),
       gateCmd: gateCommand(planText, Number(task))?.cmd ?? null };
   };
   const withInputs = (task, position) => position.next === "done" ? { task, ...position }

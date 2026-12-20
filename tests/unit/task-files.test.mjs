@@ -21,6 +21,8 @@ import {
   fencedBlocks,
   lineFences,
   planTaskFacts,
+  taskTestCommand,
+  TEST_PATH_SUFFIXES,
 } from "../../scripts/task-files.mjs";
 
 test("normalizeFileToken strips ranges, backticks, and rejects non-paths", () => {
@@ -762,4 +764,28 @@ test("proofPaths reads the header's link and copy entries, ignores a task's line
   assert.throws(() => proofPaths(header("**Proof paths:** move dist")),
     { message: '**Proof paths:** entry "move dist" is not "link <glob>" or "copy <glob>"' });
   assert.throws(() => proofPaths(header("**Proof paths:** link")), /entry "link" is not/);
+});
+
+const block = (lines) => ["### Task 4: X", "**Files:**", "- Modify: src/x.mjs", "- Test: tests/x.test.mjs, e2e/y.spec.ts", "**Evidence:** red-green", ...lines].join("\n");
+const FILES = ["src/x.mjs", "tests/x.test.mjs", "e2e/y.spec.ts"];
+
+test("taskTestCommand: a **Test command:** line holding one code span pins the command over any step", () => {
+  const b = block(["**Test command:** `node --test tests/x.test.mjs tests/z.test.mjs`", "- [ ] Run `node --test tests/x.test.mjs` — expect green."]);
+  assert.equal(taskTestCommand(b, FILES), "node --test tests/x.test.mjs tests/z.test.mjs");
+});
+
+test("taskTestCommand: without a pin it derives the last step span naming a test file, now including .spec.ts", () => {
+  assert.equal(taskTestCommand(block(["- [ ] Run `npx playwright test e2e/y.spec.ts` — expect red."]), FILES), "npx playwright test e2e/y.spec.ts");
+  assert.equal(taskTestCommand(block(["- [ ] Run `node --test tests/x.test.mjs` — red.", "- [ ] Run `node --test tests/x.test.mjs --test-reporter=spec` — green."]), FILES),
+    "node --test tests/x.test.mjs --test-reporter=spec");
+});
+
+test("taskTestCommand: a prose pin, a pin not at the start of a line and a step with no test file resolve nothing", () => {
+  assert.equal(taskTestCommand(block(["**Test command:** the unit tests", "- [ ] Run `npm run lint` — clean."]), FILES), null);
+  assert.equal(taskTestCommand(block(["Note: **Test command:** `node --test tests/z.test.mjs` lands later.", "- [ ] Run `npm run lint` — clean."]), FILES), null);
+  assert.equal(taskTestCommand(block(["- [ ] Run `npm test` — green."]), FILES), null);
+});
+
+test("TEST_PATH_SUFFIXES widens TEST_FILE_SUFFIXES with the jsx, tsx and spec suffixes", () => {
+  assert.deepEqual(TEST_PATH_SUFFIXES, [".test.mjs", ".test.js", ".test.ts", "_test.py", ".test.jsx", ".test.tsx", ".spec.ts", ".spec.js"]);
 });

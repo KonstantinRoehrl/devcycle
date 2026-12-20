@@ -92,7 +92,7 @@ Any prose claim your report makes about source state ("X already existed", "no o
 Every `path.ext:line` reference and every count in your report carries `(verified: <command>)` or
 `(assumption)` on the same line or an adjacent one — that is what `authored-claims-check.mjs` flags.
 
-On a red-green or green-green task, when a sibling's uncommitted red forces a narrower capture, keep the before on the gate command, narrow only the after, and declare it as `- Narrowing: <selector/scope> — <reason>` — never narrow silently. The before/after rule is `${CLAUDE_PLUGIN_ROOT}/references/evidence.md` § File-backed evidence's.
+On a red-green or green-green task whose brief carries a `**Capture command:**` line, capture both the before and the after with it and copy the brief's `- Narrowing:` line. Otherwise, when a sibling's uncommitted red forces a narrower capture, keep the before on the gate command, narrow only the after, and declare it as `- Narrowing: <selector/scope> — <reason>` — never narrow silently. The before/after rule is `${CLAUDE_PLUGIN_ROOT}/references/evidence.md` § File-backed evidence's.
 Bound anything your verification starts in the background: `${CLAUDE_PLUGIN_ROOT}/references/evidence.md` § Background processes.
 
 Report in the shape `references/evidence.md` pins, with `<N>` taken from

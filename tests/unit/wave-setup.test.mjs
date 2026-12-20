@@ -746,3 +746,11 @@ test("a gate line holds the task for the user only when it is a hold; a retry or
   assert.deepEqual(at(GATE_RETRIED_OUTCOME), { position: "gate-noted", next: "commit" });
   assert.deepEqual(at(gateNarrowedOutcome("node --test tests/unit/a.test.mjs")), { position: "gate-noted", next: "commit" });
 });
+
+test("a task's **Test command:** pin is its testCmd, ahead of the command its steps name", () => {
+  const pinned = PLAN.replace("**Evidence:** green-green (behavior-preserving)",
+    "**Evidence:** green-green (behavior-preserving)\n**Test command:** `node --test tests/b.test.mjs tests/b2.test.mjs`");
+  const fresh = setup(cycle({ plan: pinned }));
+  assert.deepEqual(fresh.dispatchable.map((d) => [d.task, d.testCmd]),
+    [["1", "node --test tests/a.test.mjs"], ["2", "node --test tests/b.test.mjs tests/b2.test.mjs"]]);
+});

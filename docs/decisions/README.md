@@ -5,6 +5,25 @@ reversal have somewhere to point. Newest first. Each entry: the decision, why, a
 supersedes. Historical documents (the dry-run report, platform notes, the founding spec)
 are evidence of their moment — they get a forward pointer here, never a rewrite.
 
+## 2026-12-20 — A task's own test command is its capture command in every wave (#653)
+
+**Decision:** a plan pins a task's command with `**Test command:**`; the brief carries it as the `**Capture command:**` whenever it resolves, not only beside a sibling; the plan check refuses a test-class task in a multi-task plan without one; captures stream to their file with their wall time.
+
+**Why:** a measured three-task wave spent 51.8 of 62.6 minutes of one task in whole-gate captures, and two buffered captures died with `ENOBUFS`, leaving nothing; the whole gate already runs again at commit in an isolated worktree.
+
+**Supersedes:** `playbooks/executing-waves.md` step 3's concurrent-only `--capture-cmd` rule and the concurrent-wave Narrowing reason.
+
+**Budgets:** the new prose grows `references/evidence.md` and the closures that cite it.
+
+```text
+budget: context-budget.json playbooks/planning-waves.md 76834
+budget: context-budget.json playbooks/profiling-sessions.md 45685
+budget: context-budget.json playbooks/reviewing-code.md 95491
+budget: context-budget.json playbooks/taking-the-fast-path.md 58598
+budget: context-budget.json playbooks/writing-the-findings-document.md 70296
+budget: context-budget.json references/evidence.md 15798
+```
+
 ## 2026-12-20 — Finish's push decision moves into scripts/git-policy.mjs (#646)
 
 **Decision:** finish runs `scripts/git-policy.mjs` and acts on its verdict. The script clamps the configured git policy to `local-commits-only` on a push deny rule in the per-OS settings files, on the default or an integration branch, and whenever it cannot tell.

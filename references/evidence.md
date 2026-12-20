@@ -75,7 +75,7 @@ content cannot. Evidence is never profile-conditional; only `<N>` varies.
 - Every `-before.txt`/`-after.txt`/`-red.txt` capture is written by
   `node "${CLAUDE_PLUGIN_ROOT}/scripts/capture-evidence.mjs" --task <task-id> --phase before|after|red [--cmd "<command>"]`,
   never by a hand-written redirect. It runs the command through `sh -c`, writes
-  `# devcycle-cmd: <the string it ran>`, the combined output and `# exit <n>`, and prints the
+  `# devcycle-cmd: <the string it ran>`, the combined output and `# exit <n>`, with the run's wall time as `# devcycle-duration-ms: <n>` right before the exit line; a run killed by a signal or unable to start ends with `# devcycle-capture-error: <message>`, and `--await` reports it, and prints the
   report lines to copy; `cmd:` is its printed string, byte for byte. Without `--cmd` it runs the
   task's gate command: a convention task's parenthetical, any other task's plan-header
   `**Verification gate:**`. `--cmd` is required for `red` and for a task no plan names (`fast`,
@@ -87,7 +87,7 @@ content cannot. Evidence is never profile-conditional; only `<N>` varies.
   `cmd:` that differs from the gate with no `- Narrowing:` line. Run a capture in the foreground under the Bash tool's
   maximum timeout; a longer one in the background, then wait with `capture-evidence.mjs --await`,
   rerun while still running. Never end your turn on a running capture, nor poll its file.
-- A concurrent wave's brief carries a `**Capture command:**` line: both captures run that command,
+- A brief whose task resolves a test command (a `**Test command:**` pin, `references/plan-task-format.md`, or a step naming its test file) carries a `**Capture command:**` line: both captures run that command,
   with the `- Narrowing:` line the brief supplies (identical headers, which the rule above covers).
   `node "${CLAUDE_PLUGIN_ROOT}/scripts/evidence-completeness-check.mjs" <report>` also mechanizes the narrow-selector guard — a `cmd:` naming one test file or
   carrying a test-name filter flag. The concurrent-wave case, a whole-suite red from a sibling's
@@ -185,8 +185,8 @@ report. Reject when:
   concurrent-sibling pollution. `evidence-completeness-check.mjs` bounces a line
   pairing a failure word with pre-existing, unrelated or environmental (flaky alone suffices) unless
   negated ("no X", "X: none") or citing a non-empty `<task-id>-flaky.txt`.
-- a `- Narrowing:` declaration's reason does not hold up: accept a legitimate concurrent-wave
-  narrowing, reject a reason that is
+- a `- Narrowing:` declaration's reason does not hold up: accept the task's own test command from its brief's `**Capture command:**` line, or a legitimate
+  concurrent-wave narrowing, reject a reason that is
   lazy partial coverage dressed up as narrowing.
 - the report fails `node "${CLAUDE_PLUGIN_ROOT}/scripts/authored-claims-check.mjs" <report>`
   (a non-zero exit) and any flagged claim carries neither a `(verified: <cmd>)` nor an

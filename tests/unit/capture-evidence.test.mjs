@@ -1,10 +1,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
+import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { delimiter, join } from "node:path";
 import { spawn, spawnSync } from "node:child_process";
 import { makeRepo, writeInto } from "./helpers.mjs";
-import { runShell } from "../../scripts/evidence-capture.mjs";
+import { captureToFile, runShell } from "../../scripts/evidence-capture.mjs";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { fileURLToPath } from "node:url";
 
@@ -32,7 +32,7 @@ test("with no --cmd it runs the task's resolved gate, and the header is that exa
   const repo = checkout();
   const r = capture(repo, ["--task", "3", "--phase", "after"]);
   assert.equal(r.status, 0, r.stderr);
-  assert.equal(evidence(repo, "3-after.txt"), `# devcycle-cmd: ${GATE}\nℹ pass 1\n# exit 0\n`);
+  assert.match(evidence(repo, "3-after.txt"), new RegExp(`^# devcycle-cmd: ${GATE.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\nℹ pass 1\n# devcycle-duration-ms: \\d+\n# exit 0\n$`));
   assert.equal(r.stdout, `- Evidence: green-green | cmd: ${GATE}\n- After: .devcycle/evidence/3-after.txt (exit 0)\n`);
 });
 
@@ -47,7 +47,7 @@ test("a --cmd carrying $VAR and quotes is recorded as typed, never as the shell 
   const cmd = `GREETING=hi; echo "$GREETING" '$HOME' && exit 3`;
   const r = capture(repo, ["--task", "3", "--phase", "before", "--cmd", cmd]);
   assert.equal(r.status, 0, r.stderr);
-  assert.equal(evidence(repo, "3-before.txt"), `# devcycle-cmd: ${cmd}\nhi $HOME\n# exit 3\n`);
+  assert.match(evidence(repo, "3-before.txt"), /^# devcycle-cmd: GREETING=hi; echo "\$GREETING" '\$HOME' && exit 3\nhi \$HOME\n# devcycle-duration-ms: \d+\n# exit 3\n$/);
   assert.match(r.stdout, /^- Before: \.devcycle\/evidence\/3-before\.txt \(exit 3\)$/m);
 });
 
@@ -138,8 +138,91 @@ test("runShell runs through Git for Windows' sh even with no sh on PATH", { skip
   const saved = process.env.PATH;
   process.env.PATH = saved.split(delimiter).filter((dir) => !existsSync(join(dir, "sh.exe"))).join(delimiter);
   try {
-    assert.deepEqual(runShell(makeTempDir("capture-evidence-sh-"), "echo out; exit 7"), { cmd: "echo out; exit 7", status: 7, output: "out\n" });
+    const run = runShell(makeTempDir("capture-evidence-sh-"), "echo out; exit 7");
+    assert.deepEqual({ ...run, durationMs: 0 }, { cmd: "echo out; exit 7", status: 7, output: "out\n", durationMs: 0 });
   } finally {
     process.env.PATH = saved;
   }
+});
+
+const tail = (path, bytes) => {
+  const fd = openSync(path, "r");
+  try {
+    const size = statSync(path).size;
+    const buf = Buffer.alloc(Math.min(bytes, size));
+    readSync(fd, buf, 0, buf.length, size - buf.length);
+    return buf.toString("utf8");
+  } finally {
+    closeSync(fd);
+  }
+};
+
+test("captureToFile streams more output than the old 256 MiB buffer and still ends on the run's exit line", () => {
+  const root = makeTempDir("capture-stream-");
+  try {
+    const cmd = `node -e "const b=Buffer.alloc(1<<20,120);for(let i=0;i<257;i++)process.stdout.write(b);process.exitCode=3"`;
+    const run = captureToFile(root, "big.txt", root, cmd);
+    assert.equal(run.status, 3);
+    assert.equal(run.error, undefined);
+    assert.ok(Number.isInteger(run.durationMs) && run.durationMs >= 0);
+    const path = join(root, "big.txt");
+    assert.ok(statSync(path).size > 257 * (1 << 20), "every streamed byte is in the capture");
+    assert.match(tail(path, 200), /x\n# devcycle-duration-ms: \d+\n# exit 3\n$/);
+    assert.equal(existsSync(`${path}.partial`), false);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("captureToFile keeps a killed run's output and ends it with an error footer", { skip: process.platform === "win32" && "POSIX only: a signal kill is not a Windows exit" }, () => {
+  const root = makeTempDir("capture-signal-");
+  const run = captureToFile(root, "killed.txt", root, "echo before; kill -TERM $$");
+  assert.equal(run.status, 1);
+  assert.equal(run.error, "killed by SIGTERM");
+  assert.match(readFileSync(join(root, "killed.txt"), "utf8"),
+    /^# devcycle-cmd: echo before; kill -TERM \$\$\nbefore\n# devcycle-duration-ms: \d+\n# exit 1\n# devcycle-capture-error: killed by SIGTERM\n$/);
+});
+
+test("captureToFile writes an error footer, never no file, when the command cannot spawn", () => {
+  const root = makeTempDir("capture-nospawn-");
+  const run = captureToFile(root, "nospawn.txt", join(root, "no-such-dir"), "true");
+  assert.equal(run.status, null);
+  assert.match(run.error, /^cannot run "true": /);
+  const text = readFileSync(join(root, "nospawn.txt"), "utf8");
+  assert.match(text, /^# devcycle-cmd: true\n# devcycle-capture-error: cannot run "true": .+\n$/);
+  assert.doesNotMatch(text, /^# exit/m);
+  assert.equal(existsSync(join(root, "nospawn.txt.partial")), false);
+});
+
+test("runShell streams instead of buffering, reports its wall time, and still throws when it cannot spawn", () => {
+  const root = makeTempDir("runshell-");
+  const run = runShell(root, "echo out; echo err >&2; exit 4");
+  assert.equal(run.cmd, "echo out; echo err >&2; exit 4");
+  assert.equal(run.status, 4);
+  assert.equal(run.output, "out\nerr\n");
+  assert.ok(Number.isInteger(run.durationMs) && run.durationMs >= 0);
+  assert.throws(() => runShell(join(root, "no-such-dir"), "true"), /^Error: cannot run "true": /);
+});
+
+test("a foreground capture that fails exits 1 naming the failure, and leaves its file", { skip: process.platform === "win32" && "POSIX only: a signal kill is not a Windows exit" }, () => {
+  const repo = checkout();
+  const r = capture(repo, ["--task", "3", "--phase", "before", "--cmd", "echo partial; kill -TERM $$"]);
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /^capture-evidence: the before capture failed: killed by SIGTERM — its output is in \.devcycle\/evidence\/3-before\.txt$/m);
+  assert.match(evidence(repo, "3-before.txt"), /^partial\n/m);
+  assert.equal(existsSync(join(repo, ".devcycle/evidence/3-before.running")), false);
+});
+
+test("--await reports a capture's error footer, and a dead capture names its partial file", () => {
+  const repo = checkout();
+  writeInto(repo, ".devcycle/evidence/3-after.txt", "# devcycle-cmd: x\nsome output\n# devcycle-duration-ms: 5\n# exit 1\n# devcycle-capture-error: killed by SIGKILL\n");
+  const failed = awaitCapture(repo);
+  assert.equal(failed.status, 1);
+  assert.match(failed.stderr, /the after capture for task 3 failed: killed by SIGKILL — its output is in \.devcycle\/evidence\/3-after\.txt/);
+  const repo2 = checkout();
+  writeInto(repo2, ".devcycle/evidence/3-after.txt.partial", "# devcycle-cmd: x\nhalf\n");
+  writeInto(repo2, ".devcycle/evidence/3-after.running", JSON.stringify({ pid: spawnSync("true").pid, startedAt: new Date().toISOString(), cmd: "x" }));
+  const dead = awaitCapture(repo2);
+  assert.equal(dead.status, 1);
+  assert.match(dead.stderr, /died .*its output so far is in \.devcycle\/evidence\/3-after\.txt\.partial/);
 });

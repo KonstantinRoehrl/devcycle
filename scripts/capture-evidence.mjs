@@ -9,7 +9,7 @@ import { dirname, join, resolve } from "node:path";
 import { atomicWrite } from "./atomic-write.mjs";
 import { currentDispatchStartMs } from "./dispatch-health.mjs";
 import { isMain } from "./is-main.mjs";
-import { runShell, writeCapture } from "./evidence-capture.mjs";
+import { captureToFile } from "./evidence-capture.mjs";
 import { sleepSync } from "./sleep.mjs";
 import { HelpRequest, UsageError, checkTaskId, taskFlags, taskGate, usageLine, workTreeRoot } from "./task-ledger.mjs";
 
@@ -56,7 +56,7 @@ function awaitCapture({ root, task, phase, evidenceClass }) {
     if (m) {
       since = Date.parse(m.startedAt);
       if (!Number.isInteger(m.pid) || !alive(m.pid))
-        throw new Error(`the ${phase} capture for task ${task} died (pid ${m.pid} is gone, its marker left behind) — re-run the capture in the foreground`);
+        throw new Error(`the ${phase} capture for task ${task} died (pid ${m.pid} is gone, its marker left behind)${existsSync(`${abs}.partial`) ? ` — its output so far is in ${rel}.partial` : ""} — re-run the capture in the foreground`);
     } else {
       const floor = since ?? currentDispatchStartMs(root, task);
       if (existsSync(abs) && (floor === null || statSync(abs).mtimeMs >= floor)) break;
@@ -71,6 +71,8 @@ function awaitCapture({ root, task, phase, evidenceClass }) {
     sleepSync(AWAIT_POLL_MS);
   }
   const text = readFileSync(abs, "utf8");
+  const failure = text.match(/^# devcycle-capture-error: (.*)$/m)?.[1];
+  if (failure !== undefined) throw new Error(`the ${phase} capture for task ${task} failed: ${failure} — its output is in ${rel}`);
   const cmd = text.match(/^# devcycle-cmd: (.*)$/m)?.[1];
   const status = [...text.matchAll(/^# exit (\d+)$/gm)].at(-1)?.[1];
   if (cmd === undefined || status === undefined) throw new Error(`${rel} is not a finished capture (no devcycle-cmd header or exit line)`);
@@ -101,11 +103,11 @@ export function captureEvidence(argv, cwd = process.cwd()) {
   atomicWrite(marker, JSON.stringify({ pid: process.pid, startedAt: new Date().toISOString(), cmd }) + "\n");
   let run;
   try {
-    run = runShell(root, cmd);
-    writeCapture(root, rel, [run]);
+    run = captureToFile(root, rel, root, cmd);
   } finally {
     rmSync(marker, { force: true });
   }
+  if (run.error) throw new Error(`the ${phase} capture failed: ${run.error} — its output is in ${rel}`);
   // The class comes from the plan; a task no plan resolves keeps a placeholder the evidence check rejects.
   return reportLines(phase, gate?.evidenceClass ?? "<class>", cmd, rel, run.status);
 }
