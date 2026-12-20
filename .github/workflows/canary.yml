@@ -1,6 +1,7 @@
 name: Canary
-# Runs devcycle's model-free checks against the latest Claude Code once a day, so a breaking release
-# opens or updates a bump PR into dev before a user reports it. It is not a required check and never blocks a PR.
+# Runs devcycle's model-free checks against the latest Claude Code once a day. A release that breaks devcycle,
+# or one that passes while CI still tests an older version, opens or updates a bump PR into dev, so CI follows
+# what users install. It is not a required check and never blocks a PR.
 # GitHub runs a schedule only from the default branch, so this tests what users have installed.
 on:
   schedule:

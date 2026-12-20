@@ -1,7 +1,8 @@
 #!/usr/bin/env node
-// The canary's verdict, and the bump PR it opens on a Claude Code break. Which step failed does not say
-// why: a flaky mod test or a broken superpowers release fails there too. So a failure on latest is re-run
-// on the pin, and only a failure the pin does not share is called a Claude Code break.
+// The canary's verdict, and the bump PR it opens when a Claude Code release breaks devcycle, or passes while
+// dev still tests an older version. Which step failed does not say why: a flaky mod test or a broken
+// superpowers release fails there too. So a failure on latest is re-run on the pin, and only a failure the
+// pin does not share is called a Claude Code break.
 // The canary runs from main, so it tests main's code, but its PR goes to dev, where the fix lands. It
 // therefore bumps dev's pin, read from the fetched dev branch, and not the pin of the main it tested.
 import { appendFileSync, mkdirSync, writeFileSync } from "node:fs";
@@ -15,7 +16,6 @@ import { OWNER_FILE, PACKAGE, bumpCurrent, parseVersions } from "./claude-code-v
 
 const LABEL = "canary";
 const BASE = "dev";
-const DEPENDABOT_BRANCH = "dependabot/npm_and_yarn/";
 const CANARY_BRANCH = "canary/claude-code-";
 const SUSPECT_STEPS = { validate_marketplace: "the marketplace validator", validate_manifest: "the manifest validator", hooks_tests: "the hooks module's tests", plugin_install: "the real plugin install", load_check: "the installed plugin's load" };
 const INFRASTRUCTURE_STEPS = ["install", "marketplace_add"];
@@ -43,16 +43,16 @@ const atOrPast = (to, version) => to !== null && cmpSemver(to, version) >= 0;
 
 // A Canary PR with a commit besides its own bump (ownOnly false) is one someone pushed a fix to, so it is never closed.
 export function decideAction({ verdict, version, step, devPin, prs }) {
-  const owned = prs.filter((candidate) => candidate.kind === "canary" && candidate.ownOnly);
-  if (verdict === "pass") return { kind: "none", target: null, close: owned.map((candidate) => candidate.number) };
+  const owned = prs.filter((candidate) => candidate.ownOnly);
+  if (verdict === "pass") {
+    if (!SEMVER_RE.test(version) || !devPin || cmpSemver(devPin, version) >= 0) return { kind: "none", target: null, close: owned.map((candidate) => candidate.number) };
+    const bump = prs.find((candidate) => atOrPast(candidate.to, version)) ?? null;
+    const close = owned.filter((candidate) => candidate !== bump).map((candidate) => candidate.number);
+    return { kind: bump ? "none" : "open", target: bump?.number ?? null, close };
+  }
   if (verdict !== "break" || !SEMVER_RE.test(version)) return { kind: "none", target: null, close: [] };
   if (devPin && cmpSemver(devPin, version) >= 0) return { kind: "dev-ahead", target: null, close: [] };
-  const canaryPrs = prs.filter((candidate) => candidate.kind === "canary");
-  const target =
-    prs.find((candidate) => candidate.kind === "dependabot" && atOrPast(candidate.to, version)) ??
-    canaryPrs.find((candidate) => atOrPast(candidate.to, version)) ??
-    canaryPrs.find((candidate) => !candidate.ownOnly) ??
-    null;
+  const target = prs.find((candidate) => atOrPast(candidate.to, version)) ?? prs.find((candidate) => !candidate.ownOnly) ?? null;
   const close = owned.filter((candidate) => candidate !== target).map((candidate) => candidate.number);
   if (!target) return { kind: "open", target: null, close };
   const seen = target.marker?.version === version && target.marker?.step === step;
@@ -67,13 +67,7 @@ function readMarker(item) {
   return found ? { version: found[1], step: found[2] } : null;
 }
 
-function kindOf(head) {
-  if (head.startsWith(DEPENDABOT_BRANCH)) return "dependabot";
-  if (head.startsWith(CANARY_BRANCH)) return "canary";
-  return null;
-}
-
-// The version a PR bumps to comes from the owner file at its head: a grouped Dependabot title names the group.
+// The version a PR bumps to comes from the owner file at its head, not from its title.
 function versionAtHead(gh, repo, head) {
   try {
     const text = gh(["api", "-H", "Accept: application/vnd.github.raw", `repos/${repo ?? "{owner}/{repo}"}/contents/${OWNER_FILE}?ref=${encodeURIComponent(head)}`]);
@@ -85,15 +79,14 @@ function versionAtHead(gh, repo, head) {
 
 // One list query that also asks for every PR's comments and commits multiplies out past GitHub's GraphQL node limit
 // once enough PRs are open, so the list names only the PRs and each bump PR is read on its own.
-function listBumpPrs(gh, repo, readTargets) {
+function listBumpPrs(gh, repo) {
   const listed = JSON.parse(gh(["pr", "list", "--base", BASE, "--state", "open", "--limit", "100", "--json", "number,headRefName"]) || "[]");
   return listed.flatMap((entry) => {
-    const kind = kindOf(entry.headRefName);
-    if (!kind) return [];
+    if (!entry.headRefName.startsWith(CANARY_BRANCH)) return [];
     const item = JSON.parse(gh(["pr", "view", String(entry.number), "--json", "body,comments,commits"]));
-    const ownOnly = kind === "canary" && item.commits.length === 1 && item.commits[0].messageHeadline.startsWith(OWN_COMMIT_PREFIX);
-    const to = readTargets ? versionAtHead(gh, repo, entry.headRefName) : null;
-    return [{ number: entry.number, kind, to, ownOnly, marker: readMarker(item) }];
+    const ownOnly = item.commits.length === 1 && item.commits[0].messageHeadline.startsWith(OWN_COMMIT_PREFIX);
+    const to = versionAtHead(gh, repo, entry.headRefName);
+    return [{ number: entry.number, kind: "canary", to, ownOnly, marker: readMarker(item) }];
   });
 }
 
@@ -109,7 +102,7 @@ function branchOnRemote(git, branch) {
   }
 }
 
-function openBumpPr({ version, step, text, devPin, devText, gh, git, root }) {
+function openBumpPr({ version, step, text, purpose, devPin, devText, gh, git, root }) {
   const branch = `${CANARY_BRANCH}${version}`;
   const subject = bumpSubject(devPin, version);
   if (!branchOnRemote(git, branch)) {
@@ -122,15 +115,15 @@ function openBumpPr({ version, step, text, devPin, devText, gh, git, root }) {
     git(["push", "origin", `HEAD:refs/heads/${branch}`]);
   }
   try {
-    gh(["label", "create", LABEL, "--force", "--color", "D93F0B", "--description", "The daily Claude Code canary found a break"]);
+    gh(["label", "create", LABEL, "--force", "--color", "D93F0B", "--description", "Opened by the daily Claude Code canary to move CI's Claude Code version"]);
   } catch {
     // The label usually exists already, and the job's token may not be allowed to create one.
   }
   const body = [
     text,
-    `This PR moves CI's Claude Code version from ${devPin} to ${version}, so the fix for the break lands here.`,
+    `This PR moves CI's Claude Code version from ${devPin} to ${version}, ${purpose}.`,
     "Canary dispatched validate.yml on this branch, because a PR opened by a workflow does not start its own checks. If no checks show on this PR, the run linked above is the evidence.",
-    "Canary closes this PR once a later Claude Code release passes, unless someone has pushed a fix to it.",
+    "Canary replaces this PR with a newer bump once a later Claude Code release passes, unless someone has pushed a commit to it.",
     "No issue",
     marker(version, step),
   ].join("\n\n");
@@ -141,24 +134,25 @@ function openBumpPr({ version, step, text, devPin, devText, gh, git, root }) {
 export function report({ verdict, version, step, runUrl, gh, git, root = ".", token, repo }) {
   const isBreak = verdict === "break" && SEMVER_RE.test(version);
   if (verdict !== "pass" && !isBreak) return { kind: "none", target: null, close: [], devPin: null };
-  const prs = listBumpPrs(gh, repo, isBreak);
-  let devPin = null;
-  let devText = "";
-  if (isBreak) {
-    // The checkout's persist-credentials: false dropped the push credential, so it is set again for the push.
-    git(["remote", "set-url", "origin", `https://x-access-token:${token}@github.com/${repo}.git`]);
-    git(["fetch", "--no-tags", "--depth=1", "origin", `+refs/heads/${BASE}:refs/remotes/origin/${BASE}`]);
-    devText = git(["show", `origin/${BASE}:${OWNER_FILE}`]);
-    devPin = parseVersions(devText, `${OWNER_FILE} on ${BASE}`).current;
-  }
+  const prs = listBumpPrs(gh, repo);
+  // The checkout's persist-credentials: false dropped the push credential, so it is set again for the push.
+  git(["remote", "set-url", "origin", `https://x-access-token:${token}@github.com/${repo}.git`]);
+  git(["fetch", "--no-tags", "--depth=1", "origin", `+refs/heads/${BASE}:refs/remotes/origin/${BASE}`]);
+  const devText = git(["show", `origin/${BASE}:${OWNER_FILE}`]);
+  const devPin = parseVersions(devText, `${OWNER_FILE} on ${BASE}`).current;
   const action = decideAction({ verdict, version, step, devPin, prs });
-  const text = `Claude Code ${version} fails ${SUSPECT_STEPS[step] ?? step}, and the pinned version passes the same check.\n\nRun: ${runUrl}`;
+  const text = isBreak
+    ? `Claude Code ${version} fails ${SUSPECT_STEPS[step] ?? step}, and the pinned version passes the same check.\n\nRun: ${runUrl}`
+    : `Claude Code ${version} passes every canary check, and CI on dev still tests ${devPin}.\n\nRun: ${runUrl}`;
   const closeText = isBreak
     ? `Claude Code ${version} is the newer break, so this older bump is closed.\n\nRun: ${runUrl}`
-    : `The canary passes again on Claude Code ${version}, so this bump is no longer needed. Dependabot brings the new version to CI's pin.\n\nRun: ${runUrl}`;
+    : `Claude Code ${version} passes the canary, so this older bump is no longer needed.\n\nRun: ${runUrl}`;
   for (const number of action.close) gh(["pr", "close", String(number), "--delete-branch", "--comment", closeText]);
   if (action.kind === "comment") gh(["pr", "comment", String(action.target), "--body", `${text}\n\n${marker(version, step)}`]);
-  if (action.kind === "open") openBumpPr({ version, step, text, devPin, devText, gh, git, root });
+  if (action.kind === "open") {
+    const purpose = isBreak ? "so the fix for the break lands here" : "so CI tests the release users install";
+    openBumpPr({ version, step: isBreak ? step : "pass", text, purpose, devPin, devText, gh, git, root });
+  }
   return { ...action, devPin };
 }
 
