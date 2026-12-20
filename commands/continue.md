@@ -162,7 +162,7 @@ then name each process left running and each uncommitted path it lists, which st
 node "${CLAUDE_PLUGIN_ROOT}/scripts/depth-probe.mjs"
 ```
 
-If its `reset:` answer is `reset` or `reset-at-boundary`, say so and STOP: report the depth,
+If its `reset:` answer is `reset` or `reset-at-boundary`, say so and stop: report the depth,
 the rule and its figures, and tell the user this session is already too deep to resume into —
 `/clear` first, then `/devcycle:continue` again. Resuming anyway is the user's explicit call, not yours.
 If the probe exits non-zero or answers `unknown`, say the depth could not be measured, name its

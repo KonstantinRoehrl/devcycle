@@ -13,11 +13,11 @@ does itself and what it delegates — including the stage budget, which binds th
 Read this stage's lessons: `node "${CLAUDE_PLUGIN_ROOT}/scripts/dream.mjs" --lessons execution`. No store, no output.
 
 At **`lean` / `standard`**, do not load **superpowers:subagent-driven-development** — the mechanics
-below are self-contained. At **`thorough`**, load it (REQUIRED): it owns brief slicing and file
+below are self-contained. At **`thorough`**, load it, since it owns brief slicing and file
 handoffs, the review/fix loop, implementer-status handling, reviewer-prompt construction, and
 continuous execution, and these deltas are the only places devcycle differs from it.
 
-- Its tail does NOT apply: its final-code-reviewer dispatch and its finishing-a-development-branch
+- Its tail does not apply: its final-code-reviewer dispatch and its finishing-a-development-branch
   step are replaced by devcycle's reviewing-the-branch and finish stages.
 - Its Pre-Flight Plan Review (the conflict scan before Task 1) runs ahead of the pre-flight below,
   but its table and rulings never enter the ledger: a conflict the spec does not settle goes to the
@@ -49,7 +49,7 @@ continuous execution, and these deltas are the only places devcycle differs from
 3. **Commit convention.** Read `${CLAUDE_PLUGIN_ROOT}/references/commit-convention.md` and follow its
    derivation before wave 1's first commit, recording the result as the ledger's `Commit-convention:`
    preamble line.
-4. **Plan hygiene.** A requirements block at the top of a plan that no task's steps implement WILL be
+4. **Plan hygiene.** A requirements block at the top of a plan that no task's steps implement is
    silently skipped. When the pre-dispatch read finds one, patch the owning task's steps explicitly
    and re-extract that task's brief before dispatching it.
 
@@ -116,8 +116,8 @@ what comes next, `depthBand` is this session's band and `depthReset` the reset r
    reports, on the `dispatchModel` `task-dispatch.mjs` prints (no override when `null`) and, unless its
    `effort` is `inherit`, with that as the Agent tool's `effort` (`agent-effort-parameter` row;
    `references/model-routing.md` § Roles), in a `Bash`-free response if `references/delegation.md`
-   § One Bash call per response binds. The dispatch prompt must NEVER
-   instruct the implementer to commit, stage, or push. Immediately before it, give the brief to
+   § One Bash call per response binds. The dispatch prompt never
+   instructs the implementer to commit, stage, or push. Immediately before it, give the brief to
    `task-dispatch.mjs --role implementer` (a fix pass adds
    `--round <n>`; add `--steps-unspecified` when a step fails to name its file and expected behavior) on stdin as a quoted heredoc (`<<'EOF'`) — one `node` call, nothing chained to it,
    no `$(…)` in its flags: the one form the git guard reads as data. Dispatch the file at its
@@ -159,7 +159,7 @@ what comes next, `depthBand` is this session's band and `depthReset` the reset r
    failed green gate rejects its round too. A task that reaches round 3 without a commit exits
    `exhausted-unresolved` — `task-verdict.mjs` or `task-commit.mjs` writes that status — and is
    surfaced to the user as a decision, never committed as if it had passed.
-6. **Green gate (REQUIRED, deterministic).** On acceptance, step 5's verdict call has run `task-commit.mjs` on the main thread,
+6. **Green gate (deterministic, always run).** On acceptance, step 5's verdict call has run `task-commit.mjs` on the main thread,
    never from a dispatch (a coordinator duty), with `--test-cmd "<gateCmd>"`
    from the wave setup (no `gateCmd`: `"<testCmd>"`), and printed its result. It commits the task, then
    re-runs the test command itself and reads the exit status — never the implementer's word for it —
@@ -259,7 +259,7 @@ artifact paths, timestamp), then emit the handoff block per
 `${CLAUDE_PLUGIN_ROOT}/references/handoff.md`: read it and follow it, including which first-field
 label the boundary takes, the context action, and the gate that stops the run until the user acts.
 After the last wave's handoff this playbook ends; the next stage is
-**`playbooks/reviewing-the-branch.md`** (REQUIRED — the branch gate before
+**`playbooks/reviewing-the-branch.md`** (the branch gate before
 finishing).
 
 ## Resuming after /clear

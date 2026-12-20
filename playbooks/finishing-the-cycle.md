@@ -60,7 +60,7 @@ list in the PR description under a `## Known on-device issues` heading.
 
 - `local-commits-only`: hand the branch back — report branch name and commits; do not push, do
   not open a PR.
-- `push-allowed`: push the branch; NEVER merge it.
+- `push-allowed`: push the branch, and do not merge it.
 - `open-pr`: push the branch and open a PR, and do not merge it. Its title parses as a
   Conventional Commit and additionally matches whatever
   `references/commit-convention.md` derived for this run, recorded at

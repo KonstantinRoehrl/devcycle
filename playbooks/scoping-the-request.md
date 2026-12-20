@@ -57,7 +57,7 @@ Questions go through AskUserQuestion in batches (limits: the `ask-user-question-
 `references/platform-sources.md` § Facts), each with concrete options plus Other.
 Never one question per message. A question answered via Other appends `user-correction-at-gate`; `references/ledger.md` owns the rule.
 
-1. **Research BEFORE questions.** Read the relevant code and docs first, so every
+1. **Research before questions.** Read the relevant code and docs first, so every
    question is informed by what the repo already shows. Never ask what the repo can
    answer.
    Research is a dispatch, not an inline reading exercise: run the repo-research procedure
@@ -67,14 +67,14 @@ Never one question per message. A question answered via Other appends `user-corr
    confirmed — starting from root repo-orientation docs (a `project.md`,
    `architecture.md`, or equivalent).
 2. **Batch, don't trickle.** If AskUserQuestion is unavailable, send the whole
-   batch as one plain message with the SAME shape: the summary confirmation as
+   batch as one plain message in the same shape: the summary confirmation as
    item 1, and every question still listing its concrete options plus an explicit
    Other/free-form escape.
 3. **Summary confirmation occupies slot 1** of the first batch: your one-paragraph
    reading of what the user wants, offered to confirm or correct.
 4. **Hard STOP after asking.** No drafting, no assuming answers, no continuing
    analysis until the user has answered.
-5. **At most ONE follow-up round**, and only when an answer changes scope or
+5. **At most one follow-up round**, and only when an answer changes scope or
    invalidates prior research.
 6. **Remaining unknowns become explicit `<tbd>` markers** in the scope summary —
    never silently defaulted. When the user declines to decide something, that is a
@@ -82,16 +82,6 @@ Never one question per message. A question answered via Other appends `user-corr
 
 Exempt: small reversible implementation choices. Decide those; ask everything else
 that is uncertain.
-
-## Red flags — if you catch yourself thinking any of these, return to the discipline
-
-| Rationalization | Reality |
-| --- | --- |
-| "The answer is obvious, I'll assume it" | Obvious-to-you is where scope drift starts. Ask, or mark `<tbd>`. |
-| "The user is in a hurry, I'll skip the questions" | Time pressure is exactly when a wrong assumption costs the most. One batch is fast. |
-| "One question at a time feels more conversational" | Trickling burns the user's turns. Batch them, with options. |
-| "I'll start drafting while I wait" | The stop is hard. Drafting before answers bakes assumptions in. |
-| "They said 'your call' about the whole thing" | "Your call" on scope-level unknowns means `<tbd>`, not a free design pass. |
 
 ## Output and handoff
 
@@ -108,7 +98,7 @@ well-structured goal:
 - **Constraints** — what must not change, compatibility requirements, priorities.
 - **Open `<tbd>` items** — every unresolved unknown, none silently defaulted.
 
-REQUIRED next stage — two cases:
+The next stage depends on the request, in two cases:
 
 - **Bug with the root cause not yet established:** `superpowers:systematic-debugging`
   (the pipeline's diagnosis stage), with the scope summary's Reproduction section as

@@ -11,9 +11,9 @@ Read `${CLAUDE_PLUGIN_ROOT}/references/stage-log.md` now, and log and skip as it
 ## Engine selection (keyed to `profile`)
 
 Read `profile` from the `knobs:` line per
-`node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/config.md knob-channel`. At **`lean` / `standard`** do NOT
+`node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/config.md knob-channel`. At **`lean` / `standard`** do not
 load `superpowers:writing-plans` — the Plan mechanics section below is self-contained. At
-**`thorough`** it is a REQUIRED SUB-SKILL for all plan-writing mechanics; where the two disagree this
+**`thorough`** load it as the required sub-skill for all plan-writing mechanics; where the two disagree this
 playbook wins, and these rules of that section always override it — the plan header's "For agentic workers"
 line names `playbooks/executing-waves.md` as the executor (never upstream's
 subagent-vs-inline execution choice), the header carries a `**Verification gate:**` line, no task gets a
@@ -127,7 +127,7 @@ configuration, scaffolding, and documentation steps into the task whose delivera
 split only where a reviewer could reject one task while approving its neighbor. How each task's steps are written is `references/plan-task-format.md`'s.
 
 **Plan header — every plan starts with it:** an H1 `<Feature Name> Implementation Plan`; a blockquote
-for agentic workers naming `playbooks/executing-waves.md` as the REQUIRED
+for agentic workers naming `playbooks/executing-waves.md` as the
 executor and noting checkbox (`- [ ]`) step syntax; `**Goal:**` (one sentence); `**Architecture:**`
 (2–3 sentences); `**Tech Stack:**`; `**Verification gate:**` (the repo's whole verification gate as one
 exact shell command in one code span; `references/evidence.md` § File-backed evidence says which tasks run it);

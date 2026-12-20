@@ -46,7 +46,7 @@ Read this stage's lessons: `node "${CLAUDE_PLUGIN_ROOT}/scripts/dream.mjs" --les
    `taskReviewerModel` resolves per `${CLAUDE_PLUGIN_ROOT}/references/model-routing.md`, with the
    diff and `.devcycle/reports/fast.md`, which stands in for an implementer report: it names the
    declared class and the two evidence files. On reject: fix, re-capture the evidence, re-dispatch.
-   No review panel, no red-team — those belong to the full branch-review
+   No red-team: that belongs to the full branch-review
    stage, not here. This one-reviewer floor is never profile-conditional: a `lean` run runs it too.
 
    Cap: 2 rounds. One round is one reviewer dispatch plus its fix.

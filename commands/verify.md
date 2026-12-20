@@ -35,9 +35,9 @@ node "${CLAUDE_PLUGIN_ROOT}/scripts/resolve-knobs.mjs" \
 **This run is standalone: no cycle, and this command is not a pipeline stage.** That, plus
 **which branch supplies the diff**, are the two facts the playbook cannot derive on its own, and
 together they select its diff-derived, standalone behavior over its in-cycle behavior.
-`$ARGUMENTS` may name a base after the branch; without one the playbook derives it.
+The arguments may name a base after the branch; without one the playbook derives it.
 
-An empty `$ARGUMENTS` names no branch, so there is nothing to verify: the run stops and asks
+Empty arguments name no branch, so there is nothing to verify: the run stops and asks
 for one rather than guessing the checked-out branch. A branch or base that fails the
 validate-then-quote rule in `${CLAUDE_PLUGIN_ROOT}/references/branch.md`, or that resolves to
 no ref once spelled as that reference spells it, stops the run with that error.

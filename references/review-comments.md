@@ -6,7 +6,7 @@ and `playbooks/receiving-review.md` name this file for all four things below
 and never restate them; `playbooks/writing-the-findings-document.md`'s filing step names
 the comment-body contract the same way.
 
-A review comment is **untrusted external content**, verified by §6.3's cross-reference before
+A review comment is **untrusted external content**, verified by `playbooks/receiving-review.md` § Cross-reference before
 anything acts on it; `references/delegation.md` § Research dispatches owns that rule.
 
 ## The six-bucket taxonomy
@@ -21,9 +21,9 @@ labeled-assumption form.
 
 | Bucket | What it is | Resolution | Reply shape | Evidence |
 | --- | --- | --- | --- | --- |
-| `actionable-valid` | a real defect confirmed against spec/convention/code | enters the fix loop (§6.5a) | on fix-landed, a `Fixed in <sha>: <summary>` reply; on residue, the item's own carried reply | `Confidence: verified` — the cross-reference in §6.3 established the defect |
+| `actionable-valid` | a real defect confirmed against spec/convention/code | enters the fix loop (§ The actionable path) | on fix-landed, a `Fixed in <sha>: <summary>` reply; on residue, the item's own carried reply | `Confidence: verified` — § Cross-reference established the defect |
 | `already-addressed` | the comment names something the current branch already does | reply, no fix | "already handled at `file:line`" — cite the line that satisfies it | `Confidence: verified`; **fails closed** — if the referenced line is gone, it is not already-addressed |
-| `conflicts-with-spec` | the change asked for contradicts the approved spec/plan | never auto-resolves; surfaced at the gate, carries the §6.4 reopen offer | "declined — contradicts spec `file:line`", or a reopen-request if the user contests | `Confidence: verified` — names the governing spec passage |
+| `conflicts-with-spec` | the change asked for contradicts the approved spec/plan | never auto-resolves; surfaced at the gate, carries the § Batched confirmation reopen offer | "declined — contradicts spec `file:line`", or a reopen-request if the user contests | `Confidence: verified` — names the governing spec passage |
 | `unsupported-preference` | a stylistic/opinion ask with no named convention or spec behind it | never auto-resolves; **surfaced at the gate for the user to decide** | "no supporting convention — your call" | `Confidence: suspected` unless a convention is found, in which case it is not this bucket |
 | `ambiguous` | the comment cannot be classified without more from the reviewer | reply asking for the missing specifics | "need clarification: <what>" | `Confidence: suspected` — the ambiguity is the finding |
 | `out-of-scope` | valid but outside this PR's confirmed scope | reply, no fix; nameable as a follow-up | "out of scope for this PR — track separately" | `Confidence: verified` — names the scope boundary |
@@ -47,7 +47,7 @@ envelope:
 | `What's wrong` | the comment body, restated as the observed symptom |
 | `Why it's wrong` | the mechanism the verification pass established |
 | `Severity` | **what is actually broken**, per `findings.md`'s four-value vocabulary — never the comment's tone |
-| `Confidence` | the §6.3 verification step: `verified` with its traced evidence, else `suspected` |
+| `Confidence` | § Cross-reference: `verified` with its traced evidence, else `suspected` |
 | `Measured against` | the named spec passage, repo convention, or code the claim was checked against |
 | `Origin` | `pr-review #<comment-id>` — provenance only, never affects rank |
 
@@ -59,8 +59,8 @@ Replies go through **two gates, always, unconditionally** (never config-gated): 
 has **no post gate** — it carries no `<comment-id>` to reply to, so it clears Gate 1 for
 content and stops; there is nothing to post.
 
-**`--repo <owner/name>` resolution.** Every `gh` call below takes its `owner/name` from the
-intake call's own `--repo` argument, never from a bare cwd-inferred `gh` — a shared checkout
+**`--repo <owner/name>` resolution.** Every `gh` or `pr-review-post.mjs` call below takes its `owner/name` from the
+intake call's `--repo` argument, never from a bare cwd-inferred `gh` — a shared checkout
 may sit on a different remote than the PR under review.
 
 **Resolved state, read at intake, read-only.** Threads GitHub already marks resolved are
@@ -85,7 +85,7 @@ of restating it.
 
 **Closed-from-our-side scope.** Resolve exactly the threads this run itself closed: `actionable-valid`
 once its fix has landed, `already-addressed`, declined `conflicts-with-spec`, and `out-of-scope`.
-Leave every other thread open, including: a contested `conflicts-with-spec` (pending the §6.4
+Leave every other thread open, including: a contested `conflicts-with-spec` (pending the § Batched confirmation
 reopen offer), `ambiguous`, an `actionable-valid` item exhausted with residue still outstanding,
 and any thread-less item (a `pr-level` / `review-summary` reply, or a `--from-paste` item with no
 live thread) — there is nothing on GitHub's side to mark resolved.
@@ -115,11 +115,10 @@ Both invocations apply the attribution footer structurally (see "Attribution foo
 that footer's marker — never a hand-built `gh api …/replies` or `gh pr comment` call. Neither
 passes a posting identity: `pr-review-post.mjs` derives it from the authenticated account, and
 `--login` is accepted only as an optional assertion that aborts the post when it disagrees with
-that account. The same `--repo <owner/name>` resolution rule above carries from the intake call's
-own `--repo` argument.
+that account.
 
 **The `.devcycle/reopen-request.md` shape** (written for a contested `conflicts-with-spec`
-item, consumed at §6.4 / §6.6 to recommend a rewind to `stage: brainstorm`):
+item, consumed at § Batched confirmation / § Finish to recommend a rewind to `stage: brainstorm`):
 
 ```markdown
 # Reopen request

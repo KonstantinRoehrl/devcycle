@@ -1273,7 +1273,6 @@ const GATE_PHRASES = [
   /\bthe\s+user'?s?\s+explicit\s+(?:approval|call|decision|permission)\b/i,
   // presenting options for the user to pick from
   /\blet\s+the\s+user\s+(?:choose|decide|pick)\b/i,
-  /\bONE\s+question\s+per\b/,
 ];
 // A denial contains the gate phrasing by construction ("never asks for confirmation"), so matching
 // the phrase alone counted a surface that states it gates nothing as a gate, and then demanded a

@@ -70,8 +70,7 @@ qualify. Rank the findings by dollar impact, and give each one its concrete leve
 The sixth is corpus-level rather than per-finding, and the Highlights prose must state its
 **direction of travel** explicitly — down, up, flat or undetermined — carried from the Overview's
 direction line, never a direction that line does not state. A report that lists regressions without saying which
-way the whole corpus moved is the failure issue #44 recorded: the split was 21 worse / 18 better /
-5 flat, direction down, and the report stated the opposite.
+way the whole corpus moved is a misleading report.
 
 When a `version-regression` carries a `↳ correlated change (unverified)` line, render it as exactly
 that — the version "regressed around the time of" that changelog entry, never "because of" it. It is
@@ -148,7 +147,7 @@ acting on, offer one batched `AskUserQuestion` (multi-select), letting the user 
 - **investigate & generalize a detected win** — the positive mirror of the entry point above. A
   detected win (a `version-improvement`: a cost drop between two version cohorts) is a finding too,
   handed back as a `/devcycle:learn`-scoped request string focused on the sessions around that
-  version boundary, so the user can deliberately mine WHY it improved and generalize it. The verb is
+  version boundary, so the user can deliberately mine why it improved and generalize it. The verb is
   non-corrective — nothing is broken — and this run never invokes `/devcycle:learn` itself.
 
 A `recurred` r2 escalation candidate from the scoreboard is itself one of these findings: its

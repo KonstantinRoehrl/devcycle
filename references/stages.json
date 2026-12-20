@@ -29,7 +29,7 @@
   "sweep": { "entry": "playbooks/sweeping-mechanical-changes.md", "note": "re-enter through its Resume section" },
   "receiving-review": {
     "entry": "playbooks/receiving-review.md",
-    "note": "a standalone reconcile stage, re-entered per §6.6 of its own flow; not part of the pipeline walk"
+    "note": "a standalone reconcile stage, re-entered through its own § Finish; not part of the pipeline walk"
   },
   "finish": {
     "entry": "playbooks/finishing-the-cycle.md",
