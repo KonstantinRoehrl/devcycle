@@ -211,9 +211,9 @@ non-empty one for another origin. Every devcycle agent is guarded by this hook, 
 with `--agent <devcycle agent>` has its main thread held to the dispatch's read-only allowlist, and
 with `on-device-driver` `hooks/block-main-thread-browser.mjs` also lets it drive the browser. With an
 `--agent` session of a non-devcycle agent, this guard applies neither its cycle rules (the `git stash`
-and `$(jobs -p)` bans) nor its driver-lock rule there, and `hooks/workload-sensor.mjs` and
-`hooks/leftover-sensor.mjs` do nothing, so a commit made there writes no workload record from the
-sensor. The `git stash`, guarded-agent and
+and `$(jobs -p)` bans) nor its driver-lock rule there. For any `--agent` session, devcycle agent or
+not, `hooks/workload-sensor.mjs` and `hooks/leftover-sensor.mjs` do nothing, so a commit made there
+writes no workload record from the sensor. The `git stash`, guarded-agent and
 browser cases were run on fixture hook inputs (2026-12-02); the driver-lock, `$(jobs -p)` and sensor
 cases were traced from the code, not run. It is left rather than fixed because the pass that found
 it changed no hook behaviour.

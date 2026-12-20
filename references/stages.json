@@ -33,6 +33,6 @@
   },
   "finish": {
     "entry": "playbooks/finishing-the-cycle.md",
-    "note": "it owns the whole stage: gitPolicy resolution, the external-push-signal clamp, acting on the effective policy, the Git policy: handoff line, and the stage: done close"
+    "note": "it owns the whole stage: running git-policy.mjs for the effective policy, acting on its verdict, the Git policy: handoff line, and the stage: done close"
   }
 }

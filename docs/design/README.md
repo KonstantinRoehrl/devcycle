@@ -108,7 +108,7 @@ devcycle/                (public GitHub repo)
 │   ├── reviewing-the-branch.md   # whole-branch gate: spec-compliance layer + the bounded rounds loop
 │   ├── receiving-review.md       # standalone reconcile stage: triage a PR's review comments into fixes and replies
 │   ├── verifying-on-device.md    # claude-in-chrome structural checks + the human checklist walkthrough
-│   ├── finishing-the-cycle.md    # finish stage: gitPolicy resolution + push-signal clamp
+│   ├── finishing-the-cycle.md    # finish stage: acts on git-policy.mjs's effective policy
 │   ├── taking-the-fast-path.md   # confirmed-trivial mini-cycle: in-session implementation, one reviewer pass
 │   ├── sweeping-mechanical-changes.md  # bulk uniform edits via the sweep path + **Execution:** sweep tasks
 │   ├── learning-from-sessions.md # observe → propose → confirm → land, one loop (see §8)
@@ -297,11 +297,10 @@ reader (the `red-team-reviewer` charter) checks every finding → dedup → rank
   read the `knobs:` line it prints (`references/config.md` § Knob channel).
 - The finishing stage branches on `gitPolicy`: local-commits-only ends with the branch handed back (the author's
   mode); `open-pr` automates push + PR for users who want it.
-- Before acting on `push-allowed`/`open-pr`, the finishing stage resolves an **effective**
-  policy against two external signals — a Claude Code permission `deny` rule on `git
-  push`, and the cycle's branch being the repo's default branch — clamping to
-  `local-commits-only` for that run if either fires. `local-commits-only` needs no check;
-  it is already the floor.
+- Before acting on `push-allowed`/`open-pr`, the finishing stage runs `scripts/git-policy.mjs`,
+  which decides the **effective** policy and clamps it to `local-commits-only` for that run — when
+  a permission rule denies the push, the branch is the default or an integration branch, or it
+  cannot tell. The playbook acts on the script's verdict.
 - Model names are config values, not skill prose — they rot otherwise. The tier each role takes is data too: one table, `references/model-policy.json`, which a validate check pins the prose rendering to.
 - `learnStalenessSessions` (5) and `learnStalenessDays` (14) are non-profile integer knobs
   gating the finish stage's staleness nudge: the finish stage runs `dream.mjs --staleness`
