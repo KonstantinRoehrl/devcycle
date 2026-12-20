@@ -2,13 +2,16 @@
 // Which playbook or skill each stage is entered through, and its re-entry note, read from
 // references/stages.json — the stage dispatch's single owner. resume-check.mjs and
 // find-state-files.mjs print the same two lines, so neither command opens references/resume.md
-// to find an entry. Run it as `stage-entry.mjs <stage>` at a stage transition.
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
+// to find an entry. Run it as `stage-entry.mjs <stage> [--state <path>]` at a stage transition;
+// `planning` is refused while the state file's spec row names a spec that has no current approval.
+import { existsSync, readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import platform from "../workflows/lib/platform.js";
 import { parseFlags } from "./cli-flags.mjs";
 import { BARE } from "./citation-grammar.mjs";
+import { field } from "./md-field.mjs";
+import { specApproval } from "./spec-claims.mjs";
 
 export const PLUGIN_ROOT = fileURLToPath(new URL("..", import.meta.url));
 // DEVCYCLE_STAGES_PATH lets a test point the loader at a broken table; nothing else sets it.
@@ -62,19 +65,45 @@ export const CLOSED_LINE = "closed: this cycle is done — nothing to resume; /d
 // Where a session reads the dispatch when no entry line printed; absolute for the same reason as an entry.
 export const FALLBACK = `${platform.toPosixPath(join(PLUGIN_ROOT, "references/resume.md"))} § Resuming at the recorded stage`;
 
+const DEFAULT_STATE = join(".devcycle", "state.md");
+
+// The spec the state file's `spec:` row names, or null when it names none (absent, blank, `<tbd>`, `none…`).
+const specRowPath = (stateText) => {
+  const path = field(stateText, "spec")?.split(/\s+/)[0] ?? "";
+  return ["", "<tbd>"].includes(path) || path.startsWith("none") ? null : path;
+};
+
+// Planning is entered only on an approved spec. No state file, or a spec row naming none, is today's
+// ungated entry; a state file that exists but cannot be read is refused rather than treated as absent.
+function planningRefusal(statePath) {
+  if (!existsSync(statePath)) return null;
+  let text;
+  try {
+    text = readFileSync(statePath, "utf8");
+  } catch (err) {
+    return `cannot read ${statePath} — ${err.message}`;
+  }
+  const spec = specRowPath(text);
+  if (spec === null || specApproval(text, dirname(dirname(statePath)))?.current) return null;
+  return `planning needs an approved spec: ${spec} has no current approval — ask for approval, then run spec-claims.mjs approve`;
+}
+
 function main(argv) {
   let positionals;
+  let flags;
   try {
-    ({ positionals } = parseFlags(argv, {}, { allowPositionals: true }));
+    ({ positionals, flags } = parseFlags(argv, { "--state": "value" }, { allowPositionals: true, requireValues: "nonEmpty" }));
   } catch (err) {
     console.error(`stage-entry: ${err.message}`);
     process.exit(1);
   }
   if (positionals.length !== 1) {
-    console.error("stage-entry: usage: stage-entry.mjs <stage>");
+    console.error("stage-entry: usage: stage-entry.mjs <stage> [--state <path>]");
     process.exit(1);
   }
   try {
+    const refusal = positionals[0] === "planning" ? planningRefusal(flags["--state"] ?? DEFAULT_STATE) : null;
+    if (refusal) throw new Error(refusal);
     for (const line of entryLines(stageEntry(positionals[0]))) console.log(line);
   } catch (err) {
     console.error(`stage-entry: ${err.message}`);
