@@ -291,14 +291,15 @@ async function startBand(st, $) {
 }
 
 // A slow host call never stacks ticks. BAND is written only when the file changed, while the spinner
-// turns, and once more on the tick it stops, so an idle band costs one stat per tick.
+// turns, and once more on the tick it stops, so an idle band costs one stat per tick. The band is the
+// joined sessions' alone: in any other session the file counts as absent and is never touched.
 async function bandTick(st, $) {
   const band = st.band;
   if (band.busy) return;
   band.busy = true;
   try {
-    const { stateFile } = await current(st, $);
-    const path = stateFile ? stateFile.slice(0, -STATE_REL.length) + PROGRESS_REL : null;
+    const { active, stateFile } = await current(st, $);
+    const path = active ? stateFile.slice(0, -STATE_REL.length) + PROGRESS_REL : null;
     const stat = path ? await $.fs.stat(path).catch(() => null) : null;
     const stamp = stat ? `${stat.mtimeMs} ${stat.size}` : null;
     const changed = stamp !== band.stamp;

@@ -255,7 +255,9 @@ Your own terminal is not guarded. To work on something else meanwhile, use anoth
 ## Watching and stopping it
 
 - **Watch:** during a run, and until `/devcycle:continue` handles its end, devcycle's hooks module
-  draws a band above the prompt of an interactive Claude Code session in that checkout, at no model
+  draws a band above the prompt of an interactive Claude Code session that joined the run (the one
+  that started it, or one that ran `/devcycle:continue` against it; another session in the checkout
+  draws none), at no model
   turn. Its header names the driver session — the session whose `--wait` is live, which registers itself in `.devcycle/drive-watcher.json` — with its model, effort, context use (`ctx NN%`), the run's elapsed time and its tokens, or `no watcher` and the drive row's model when no live wait is registered; while a driven session runs, a `session <n>` row below it shows that session the same way, with its own elapsed time; a strip shows each wave's
   committed count (`✓` done, `●` current, `○` pending) and the total; one row per task of the
   current wave shows its step — pending, implementing, reviewing, fixing, committing or
