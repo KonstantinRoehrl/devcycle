@@ -357,7 +357,7 @@ function pushRefusal(tokens, i, { dirs, gitDir, workTree }, env) {
       const branch = currentBranch();
       if (branch === null) return "it pushes HEAD and the current branch cannot be resolved (detached HEAD or not a repository)";
       destinations.push(branch);
-    } else if (!destination.startsWith("refs/") || destination.startsWith("refs/heads/")) destinations.push(destination.replace(/^refs\/heads\//, ""));
+    } else if (!destination.startsWith("refs/") || destination.startsWith("refs/heads/")) destinations.push(destination.replace(/^refs\/heads\//, "").replace(/^heads\//, "")); // git resolves `heads/x` to `refs/heads/x`
   }
   const protectedBranch = destinations.find((name) => isProtectedBranch(repoDir, name));
   return protectedBranch === undefined ? null : `it pushes the protected branch \`${protectedBranch}\`; push the topic branch and open a pull request instead`;

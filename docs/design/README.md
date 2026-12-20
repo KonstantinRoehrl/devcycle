@@ -136,7 +136,7 @@ devcycle/                (public GitHub repo)
 │   ├── answer-recorder.mjs            # PostToolUse(AskUserQuestion): records answers and a hold's decision line; PreToolUse(Write|Edit): guards the record (#543)
 │   ├── process-sensor.mjs             # PostToolUse/Stop: keeps .devcycle/processes.jsonl, the registry of background work /devcycle:stop reads
 │   ├── leftover-sensor.mjs            # PostToolUse(Bash): reports process groups that look leaked to a joined main thread; kills nothing (#395)
-│   ├── block-destructive-git.mjs      # denies destructive git from a guarded dispatch, and git stash on the main thread mid-cycle (#165, #235); also denies a guarded dispatch an until/while loop that sleeps; also denies a live $(jobs -p) (#395)
+│   ├── block-destructive-git.mjs      # denies destructive git from a guarded dispatch, and git stash on the main thread mid-cycle (#165, #235), plus a push there to a protected branch or one it cannot resolve (P6); also denies a guarded dispatch an until/while loop that sleeps; also denies a live $(jobs -p) (#395)
 │   ├── lib/find-state-file.mjs        # the bounded .devcycle/state.md walk the git guard and both sensors key off
 │   ├── lib/missed-proceed.mjs         # the missed-proceed rule proceed-guard applies
 │   ├── lib/poll-guard.mjs             # the until/while-loop-that-sleeps check the git guard applies to a guarded dispatch (#385)
