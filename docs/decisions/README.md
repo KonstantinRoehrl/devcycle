@@ -5,6 +5,20 @@ reversal have somewhere to point. Newest first. Each entry: the decision, why, a
 supersedes. Historical documents (the dry-run report, platform notes, the founding spec)
 are evidence of their moment — they get a forward pointer here, never a rewrite.
 
+## 2026-12-20 — Finish's push decision moves into scripts/git-policy.mjs (#646)
+
+**Decision:** finish runs `scripts/git-policy.mjs` and acts on its verdict. The script clamps the configured git policy to `local-commits-only` on a push deny rule in the per-OS settings files, on the default or an integration branch, and whenever it cannot tell.
+
+**Why:** the rule rested on prose that read an unnamed managed-policy file and a default-branch chain no script checked, so nothing failed when either was wrong.
+
+**Supersedes:** `playbooks/finishing-the-cycle.md` § Resolve the effective policy's settings-file and default-branch prose.
+
+**Budgets:** the playbook no longer reads `references/branch.md`, so its closure shrank past the ratchet margin.
+
+```text
+budget: context-budget.json playbooks/finishing-the-cycle.md 45769
+```
+
 ## 2026-12-20 — The canary owns CI's Claude Code pin, and bumps it when a newer release passes (#647)
 
 **Decision:** the daily Canary opens or updates a bump PR into `dev` when every check passes on the latest Claude Code and `dev`'s pin (`devDependencies["@anthropic-ai/claude-code"]` in `.github/claude-code/package.json`) is older, as well as on a break. It replaces its own older bump PR once a newer release passes, unless someone pushed a commit to it. Dependabot's `npm` entry for `/.github/claude-code` is removed; Dependabot keeps tracking the GitHub Actions the workflows pin. The Canary runs from `main`, so this takes effect after the next release. The pin moves to 2.1.353 in the same change, and the floor stays 2.1.287.

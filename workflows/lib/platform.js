@@ -139,6 +139,11 @@ function repoPath(root, p, { platform = process.platform } = {}) {
   return toPosixPath(pathApi.relative(root, p), { platform });
 }
 
+// The OS name devcycle keys per-OS data on (darwin, linux, win32).
+function currentPlatform({ platform = process.platform } = {}) {
+  return platform;
+}
+
 const isWindows = ({ platform = process.platform } = {}) => platform === "win32";
 
 // .NET counts 100 ns ticks from 0001-01-01; the Unix epoch is this many of them.
@@ -522,6 +527,6 @@ function listProcesses(opts) {
 module.exports = {
   listProcesses, parsePosixPs, parseCimProcesses, joinWindowsRows,
   resolveCommand, spawnSpec, promptArgs, quoteCmdShimArg, systemRoot, projectSlug, toPosixPath, repoPath,
-  isWindows, shCommand, parseMsysPs, treeTarget, signalTree, treeAlive, killChildTree, processStartTime, lstartFromTicks, startTimeMatches, holderAlive, readMachineId, readBootId, gitRootFromExecPath, msysTool,
+  currentPlatform, isWindows, shCommand, parseMsysPs, treeTarget, signalTree, treeAlive, killChildTree, processStartTime, lstartFromTicks, startTimeMatches, holderAlive, readMachineId, readBootId, gitRootFromExecPath, msysTool,
   FAKE_BIN_MARKER, GUARDED_TOOLS,
 };
