@@ -42,7 +42,14 @@ jobs:
       - name: Record the version under test
         id: version
         if: steps.install.outcome == 'success'
-        run: echo "version=$(claude --version < /dev/null | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+        run: |
+          printed="$(claude --version < /dev/null)"
+          version="${printed%% *}"
+          if [[ ! $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::Could not read a version from \"claude --version\": $printed"
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
       - name: Validate the marketplace on latest
         id: validate_marketplace
         if: steps.install.outcome == 'success'

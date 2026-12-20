@@ -109,6 +109,13 @@ test("repo-side, infrastructure and an unknown version do nothing", () => {
   assert.deepEqual(decide({ version: "unknown", prs }), { kind: "none", target: null, close: [] });
 });
 
+test("a pass whose version or dev pin cannot be read closes nothing, so the open bump PR survives", () => {
+  const prs = [P(4, "canary", "2.1.360")];
+  for (const over of [{ version: "unknown" }, { version: "" }, { devPin: null }, { devPin: "" }]) {
+    assert.deepEqual(decide({ verdict: "pass", step: "", devPin: "2.1.353", prs, ...over }), { kind: "none", target: null, close: [] }, JSON.stringify(over));
+  }
+});
+
 test("Canary's own PR for the same version is the target, and an older own one closes", () => {
   assert.deepEqual(decide({ prs: [P(4, "canary", "2.1.336"), P(6, "canary", "2.1.340")] }), { kind: "comment", target: 6, close: [4] });
 });
@@ -145,10 +152,15 @@ const canaryPr = (number, version, extra = [], markerAt = null) => pr(number, `c
 
 // gh and git record every call; `gh api` answers with the owner file at a PR's head, `git show` with dev's,
 // and `git ls-remote --exit-code` throws (exit 2) unless the branch is listed in `remoteBranches`.
-function fakes({ prs = [], heads = {}, devPin = "2.1.332", remoteBranches = [] } = {}) {
+// `closedPrs` maps a head branch to the closed PRs that `gh pr list --state closed --head` returns for it.
+function fakes({ prs = [], heads = {}, devPin = "2.1.332", remoteBranches = [], closedPrs = {} } = {}) {
   const calls = [];
   const gh = (a) => {
     calls.push(["gh", ...a]);
+    if (a[0] === "pr" && a[1] === "list" && a.includes("closed")) {
+      assert.equal(a[a.indexOf("--json") + 1], "number,mergedAt");
+      return JSON.stringify(closedPrs[a[a.indexOf("--head") + 1]] ?? []);
+    }
     if (a[0] === "pr" && a[1] === "list") {
       // The real list query must stay shallow: comments and commits per PR exceed GitHub's GraphQL node limit.
       assert.equal(a[a.indexOf("--json") + 1], "number,headRefName");
@@ -233,6 +245,42 @@ test("a break whose branch already sits on the remote with no PR reuses it: no c
   assert.equal(create[create.indexOf("--head") + 1], "canary/claude-code-2.1.340");
   assert.ok(at(f.calls, "gh", "label", "create") < at(f.calls, "gh", "pr", "create"), "the label exists before the PR uses it");
   assert.deepEqual(f.calls[at(f.calls, "gh", "workflow")], ["gh", "workflow", "run", "validate.yml", "--ref", "canary/claude-code-2.1.340"]);
+});
+
+test("a reused branch whose PR a person closed without merging is not opened again, and no checks are dispatched", () => {
+  const branch = "canary/claude-code-2.1.340";
+  for (const verdict of ["break", "pass"]) {
+    const f = fakes({ remoteBranches: [branch], closedPrs: { [branch]: [{ number: 9, mergedAt: null }] } });
+    const { action } = run(f, { verdict, step: verdict === "pass" ? "" : "hooks_tests" });
+    assert.equal(action.kind, "declined", verdict);
+    assert.equal(action.devPin, "2.1.332");
+    assert.ok(at(f.calls, "gh", "pr", "list", "--base", "dev", "--head", branch, "--state", "closed") !== -1, "asks for closed PRs on the branch");
+    assert.equal(at(f.calls, "gh", "pr", "create"), -1, "no second PR");
+    assert.equal(at(f.calls, "gh", "workflow"), -1, "no checks dispatched");
+    assert.equal(at(f.calls, "gh", "label", "create"), -1);
+    assert.equal(at(f.calls, "git", "push"), -1);
+  }
+});
+
+test("a merged PR on a reused branch is no refusal, so the PR still opens", () => {
+  const branch = "canary/claude-code-2.1.340";
+  const f = fakes({ remoteBranches: [branch], closedPrs: { [branch]: [{ number: 9, mergedAt: "2026-12-19T06:00:00Z" }] } });
+  assert.equal(run(f).action.kind, "open");
+  assert.notEqual(at(f.calls, "gh", "pr", "create"), -1);
+});
+
+test("a branch with no PR at all, the leftover of a failed `gh pr create`, still gets its PR and checks", () => {
+  const branch = "canary/claude-code-2.1.340";
+  const f = fakes({ remoteBranches: [branch], closedPrs: { [branch]: [] } });
+  assert.equal(run(f).action.kind, "open");
+  assert.notEqual(at(f.calls, "gh", "pr", "create"), -1);
+  assert.deepEqual(f.calls[at(f.calls, "gh", "workflow")], ["gh", "workflow", "run", "validate.yml", "--ref", branch]);
+});
+
+test("a version with no branch on the remote asks nothing about closed PRs", () => {
+  const f = fakes();
+  run(f);
+  assert.equal(f.calls.some((c) => c.includes("closed")), false);
 });
 
 test("a break dev already tests at or past pushes nothing, opens nothing, and returns dev's pin", () => {

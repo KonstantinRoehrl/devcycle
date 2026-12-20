@@ -45,7 +45,9 @@ const atOrPast = (to, version) => to !== null && cmpSemver(to, version) >= 0;
 export function decideAction({ verdict, version, step, devPin, prs }) {
   const owned = prs.filter((candidate) => candidate.ownOnly);
   if (verdict === "pass") {
-    if (!SEMVER_RE.test(version) || !devPin || cmpSemver(devPin, version) >= 0) return { kind: "none", target: null, close: owned.map((candidate) => candidate.number) };
+    // Nothing is known about an unreadable version, so a PR is not "no longer needed" either.
+    if (!SEMVER_RE.test(version) || !devPin) return { kind: "none", target: null, close: [] };
+    if (cmpSemver(devPin, version) >= 0) return { kind: "none", target: null, close: owned.map((candidate) => candidate.number) };
     const bump = prs.find((candidate) => atOrPast(candidate.to, version)) ?? null;
     const close = owned.filter((candidate) => candidate !== bump).map((candidate) => candidate.number);
     return { kind: bump ? "none" : "open", target: bump?.number ?? null, close };
@@ -102,10 +104,19 @@ function branchOnRemote(git, branch) {
   }
 }
 
+// A PR on the branch that was closed and never merged means a person declined this version.
+function declinedOnBranch(gh, branch) {
+  const closed = JSON.parse(gh(["pr", "list", "--base", BASE, "--head", branch, "--state", "closed", "--limit", "100", "--json", "number,mergedAt"]) || "[]");
+  return closed.some((entry) => !entry.mergedAt);
+}
+
+// Returns false, having changed nothing, when the version's PR was closed without merging.
 function openBumpPr({ version, step, text, purpose, devPin, devText, gh, git, root }) {
   const branch = `${CANARY_BRANCH}${version}`;
   const subject = bumpSubject(devPin, version);
-  if (!branchOnRemote(git, branch)) {
+  const reused = branchOnRemote(git, branch);
+  if (reused && declinedOnBranch(gh, branch)) return false;
+  if (!reused) {
     git(["checkout", "-B", branch, `origin/${BASE}`]);
     const path = join(root, OWNER_FILE);
     mkdirSync(dirname(path), { recursive: true });
@@ -129,6 +140,7 @@ function openBumpPr({ version, step, text, purpose, devPin, devText, gh, git, ro
   ].join("\n\n");
   gh(["pr", "create", "--base", BASE, "--head", branch, "--title", subject, "--label", LABEL, "--body", body]);
   gh(["workflow", "run", "validate.yml", "--ref", branch]);
+  return true;
 }
 
 export function report({ verdict, version, step, runUrl, gh, git, root = ".", token, repo }) {
@@ -151,7 +163,8 @@ export function report({ verdict, version, step, runUrl, gh, git, root = ".", to
   if (action.kind === "comment") gh(["pr", "comment", String(action.target), "--body", `${text}\n\n${marker(version, step)}`]);
   if (action.kind === "open") {
     const purpose = isBreak ? "so the fix for the break lands here" : "so CI tests the release users install";
-    openBumpPr({ version, step: isBreak ? step : "pass", text, purpose, devPin, devText, gh, git, root });
+    const opened = openBumpPr({ version, step: isBreak ? step : "pass", text, purpose, devPin, devText, gh, git, root });
+    if (!opened) return { ...action, kind: "declined", devPin };
   }
   return { ...action, devPin };
 }
