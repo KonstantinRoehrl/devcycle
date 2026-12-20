@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.41.4 — 2026-12-20
+
+- fix: capture each wave task's own tests, enforce git safety in code and make the release re-runnable
+
+A wave's tasks capture their own tests and a failed capture keeps its output, git safety is enforced in code, and CI and the release become independent and re-runnable.
+
+**Waves capture the task's own tests (#653).** An unattended wave's tasks captured their before and after with the plan's whole verification gate, while sibling tasks edited the same checkout, and a capture that overflowed the 256 MiB buffer lost its whole run. A plan can now pin a task's command with a `**Test command:**` line; the brief carries the resolved command in every wave, and the whole gate still runs once more at commit in an isolated worktree. The plan check refuses a test-class task in a multi-task plan that has no narrowing command. A capture streams into its file as it runs, records its wall time, and ends in a `# devcycle-capture-error:` line when it was killed or could not start. The overflow in the measured run came from a sibling task's debug spec printing about 185 MB per run into the shared test tree. The Windows shell cannot write through an append-only handle, so the capture file is opened read/write.
+
+**Git safety in code (#646).** The git guard now covers every devcycle agent, not a list of four, and no longer reads a file name such as `block-destructive-git.mjs` or a `.git/` path as the git command, which had denied a guarded dispatch a harmless command. Finish runs `scripts/git-policy.mjs` for its push decision instead of prose: it clamps the configured policy to `local-commits-only` on a push deny rule in the per-OS settings files, on the default or an integration branch, and whenever it cannot tell.
+
+**CI and the release (#647).** The release can be re-run after a failed step, the CI checks no longer depend on one another, and the canary drops its golden-path step. The canary now owns CI's Claude Code pin: it opens or updates a bump PR into `dev` when a newer release passes as well as when one breaks devcycle, and Dependabot's npm entry for the pin is removed. The pin moves to 2.1.353; the floor stays 2.1.287. The canary runs from `main`, so this takes effect from this release on.
+
+**Review and resume (#626, #541, #627, #560, #620, #649).** The panel review engine and its workflow are gone, and the `reviewDepth` setting is retired; the branch review asks a risk-lens question instead. A resumed session picks the current checkout's single cycle without asking and keeps the user's recorded spec approval. A Continue boundary reads as "no clear needed". The notice for the Bash-rewriting hook is retired now that Claude Code 2.1.353 stops the refusal, and the drive band is drawn only in a session that joined the run.
+
+**Design record (#596).** `docs/design/README.md` records devcycle's promises, the compatibility rule and the target structure for the overhaul (#593).
+
 ## 0.41.3 — 2026-12-19
 
 - fix: complete the proof worktree's environment, add a routine path for small tickets and stop collateral hook refusals
