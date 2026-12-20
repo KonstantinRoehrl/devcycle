@@ -5,6 +5,14 @@ reversal have somewhere to point. Newest first. Each entry: the decision, why, a
 supersedes. Historical documents (the dry-run report, platform notes, the founding spec)
 are evidence of their moment — they get a forward pointer here, never a rewrite.
 
+## 2026-12-20 — Performance baseline for the overhaul (#650)
+
+**Decision:** the audit `docs/audits/2026-12-20-performance-audit.md` is the timing baseline that overhaul steps 09–14 (#602–#607) re-measure against with `node scripts/perf-baseline.mjs mine` and `bench`. Overhead is split three ways: agent work, devcycle machine time, devcycle-driven model time. Agent work is the wall-clock left outside the union of every measured item and the user waits, never negative and `unknown` when it cannot be computed; a background task's completion is not a person's prompt, so it is not user wait. The definitions are owned by `scripts/perf-mine.mjs` `DEFINITIONS`, which `mine` prints with every report; the audit points at that printed block, quotes at most the one sentence a figure relies on, and never restates the rest. The sample is every run on 0.40.0 or later that reached execution. There is no CI time check: no millisecond ceiling and no count ceiling.
+
+**Why:** the overhaul measured size and tokens but not time. A CI time ceiling would flake on shared runners, so the baseline is re-measured locally instead.
+
+**Removal:** the audit leaves the repository in #608, with its `.gitignore` line.
+
 ## 2026-12-20 — A task's own test command is its capture command in every wave (#653)
 
 **Decision:** a plan pins a task's command with `**Test command:**`; the brief carries it as the `**Capture command:**` whenever it resolves, not only beside a sibling; the plan check refuses a test-class task in a multi-task plan without one; captures stream to their file with their wall time.
