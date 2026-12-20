@@ -1111,6 +1111,10 @@ function culpritVocabulary(ctx) {
   }
 }
 
+// The two closures every cycle loads: check 15 requires their all-hops ceiling, so deleting the key
+// cannot switch the ceiling off.
+const CYCLE_ENTRY_ALL_HOPS = new Set(["playbooks/reviewing-the-branch.md", "playbooks/planning-waves.md"]);
+
 function contextBudget(ctx) {
   const { root, fail, namesIn, measured, decisionsText } = ctx;
   const { budgets, parsed: budgetsParsed } = ctx.budgetBaseline;
@@ -1173,6 +1177,8 @@ function contextBudget(ctx) {
           );
         const allHopsKey = `allHopsBytes:${p}`;
         const allHopsLimit = budgetsParsed ? budgets[allHopsKey] : undefined;
+        if (allHopsLimit === undefined && budgetsParsed && CYCLE_ENTRY_ALL_HOPS.has(p))
+          fail(`${allHopsKey}: no ceiling in ${BUDGET_PATH} — every cycle loads this closure, so its all-hops ceiling is required; restore it`);
         if (allHopsLimit !== undefined) {
           if (!Number.isInteger(allHopsLimit)) fail(`${BUDGET_PATH}: ${allHopsKey} must be an integer, got ${JSON.stringify(allHopsLimit)}`);
           else if (measured.surface[allHopsKey] > allHopsLimit)

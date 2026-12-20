@@ -70,6 +70,20 @@ test("a key the base lacks is a raise", () => {
   assert.equal(errs.length, 1);
 });
 
+test("a raise to a figure only the base log recorded is reported; a line this change added authorises it", () => {
+  const args = {
+    fixtures: { "context-budget.json": { "commands/a.md": 120 } },
+    baseFixtures: { "context-budget.json": { "commands/a.md": 100 } },
+    logPath: DOC,
+  };
+  const old = "budget: context-budget.json commands/a.md 120\n";
+  const stale = raisedBudgetErrors({ ...args, logText: old, baseLogText: old });
+  assert.equal(stale.length, 1);
+  assert.match(stale[0], /budget: context-budget\.json commands\/a\.md 120/);
+  assert.deepEqual(raisedBudgetErrors({ ...args, logText: old + old, baseLogText: old }), []);
+  assert.deepEqual(raisedBudgetErrors({ ...args, logText: old, baseLogText: "" }), []);
+});
+
 test("--lower brings measured ceilings down to their figures and leaves the line caps alone", () => {
   const dir = makePluginFixture();
   try {
@@ -127,6 +141,27 @@ test("--check-raises fails when the base cannot be resolved", () => {
   const dir = makePluginFixture();
   try {
     assert.equal(cli(["--check-raises", "--base", "no-such-ref"], dir).status, 1);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("--check-raises rejects raising a trimmed ceiling back to a figure an older log line recorded", () => {
+  const dir = makePluginFixture();
+  try {
+    const ctx = fixtureOf(dir, "context-budget.json");
+    const old = ctx["commands/cycle.md"] + 5;
+    writeInto(dir, DOC, `# Decision log\n\n\`\`\`text\nbudget: context-budget.json commands/cycle.md ${old}\n\`\`\`\n`);
+    gitInit(dir, ["-b", "main"]);
+    commitAll(dir, "base");
+    writeInto(dir, "tests/fixtures/context-budget.json", JSON.stringify({ ...ctx, "commands/cycle.md": old }, null, 2) + "\n");
+    const red = cli(["--check-raises", "--base", "main"], dir);
+    assert.equal(red.status, 1, red.stdout + red.stderr);
+    assert.match(red.stdout, /commands\/cycle\.md/);
+    const logText = readFileSync(join(dir, DOC), "utf8");
+    writeInto(dir, DOC, logText.replace("```text\n", `\`\`\`text\nbudget: context-budget.json commands/cycle.md ${old}\n`));
+    const green = cli(["--check-raises", "--base", "main"], dir);
+    assert.equal(green.status, 0, green.stdout + green.stderr);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

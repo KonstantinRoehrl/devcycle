@@ -2588,6 +2588,31 @@ test("context budget: an allHopsBytes ceiling below the entry's all-hops closure
   failsWith(checkResult(dir, ["15"]), /allHopsBytes:playbooks\/demoing-things\.md/);
 });
 
+// The two closures every cycle loads keep their all-hops ceiling: deleting the key would otherwise
+// turn the ceiling off and still pass.
+for (const cycleEntry of ["playbooks/reviewing-the-branch.md", "playbooks/planning-waves.md"]) {
+  test(`context budget: a surface-budget.json without the allHopsBytes ceiling for ${cycleEntry} fails check 15`, () => {
+    const dir = makePluginFixture();
+    writeInto(dir, cycleEntry, "# Cycle entry\n\nA fixture playbook every cycle loads.\n");
+    budgetEntryPoints(dir, cycleEntry);
+    const path = join(dir, "tests/fixtures/surface-budget.json");
+    const surface = JSON.parse(readFileSync(path, "utf8"));
+    const key = `allHopsBytes:${cycleEntry}`;
+    writeInto(dir, "tests/fixtures/surface-budget.json", JSON.stringify({ ...surface, [key]: 1000000 }, null, 2) + "\n");
+    ok(checkResult(dir, ["15"]));
+    delete surface[key];
+    writeInto(dir, "tests/fixtures/surface-budget.json", JSON.stringify(surface, null, 2) + "\n");
+    failsWith(checkResult(dir, ["15"]), new RegExp(`${key.replace(/[.]/g, "\\.")}: no ceiling in tests/fixtures/surface-budget\\.json`));
+  });
+}
+
+test("context budget: the real tree holds both cycle-entry all-hops ceilings and passes check 15", () => {
+  const surface = JSON.parse(readFileSync(join(REPO_ROOT, "tests/fixtures/surface-budget.json"), "utf8"));
+  assert.ok(Number.isInteger(surface["allHopsBytes:playbooks/reviewing-the-branch.md"]));
+  assert.ok(Number.isInteger(surface["allHopsBytes:playbooks/planning-waves.md"]));
+  ok(checkResult(REPO_ROOT, ["15"]));
+});
+
 test("budget fixtures need no matching budget: line — a log without one passes", () => {
   const dir = makePluginFixture();
   writeInto(dir, "docs/decisions/README.md", "# Decision log\n");
