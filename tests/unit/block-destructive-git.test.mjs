@@ -329,8 +329,15 @@ test("implementer + destructive git is denied, read-only git and git add -N are 
     assert.equal(decide(IMPLEMENTER, cmd), "allow", `expected allow for implementer: ${cmd}`);
 });
 
-test("an unguarded dispatch origin is never guarded", () => {
-  for (const origin of ["devcycle:on-device-driver", "on-device-driver", "general-purpose", "Explore"])
+test("every Bash-holding devcycle agent is guarded: a hard reset and a stash are denied (#646)", () => {
+  for (const origin of ["history-inspector", "devcycle:history-inspector", "plan-drafter", "devcycle:plan-drafter", "on-device-driver", "devcycle:on-device-driver"])
+    for (const cmd of ["git reset --hard HEAD~1", "git stash"])
+      assert.equal(decide(origin, cmd), "deny", `expected deny for ${origin}: ${cmd}`);
+});
+
+test("a devcycle: origin the guard has never seen is guarded; a foreign or unknown origin is not (#646)", () => {
+  assert.equal(decide("devcycle:future-agent", "git reset --hard HEAD~1"), "deny");
+  for (const origin of ["other-plugin:implementer", "general-purpose", "Explore", "future-agent"])
     assert.equal(decide(origin, "git checkout -- x"), "allow", `expected allow for origin: ${origin}`);
 });
 

@@ -207,12 +207,13 @@ A verify command that starts a process in the background and exits leaves it in 
 
 The main thread of a session started with `--agent` carries that agent's `agent_type`
 (`docs/platform-notes.md` § (f), measured with a plugin agent), and devcycle's hooks take a
-non-empty one for another origin. With an agent outside the guard's list, this guard applies neither
-its cycle rules (the `git stash` and `$(jobs -p)` bans) nor its driver-lock rule there, and
-`hooks/workload-sensor.mjs` and `hooks/leftover-sensor.mjs` do nothing, so a commit made there
-writes no workload record from the sensor. With one of the four guarded agents, that main thread is
-held to the dispatch's read-only allowlist. With `on-device-driver`,
-`hooks/block-main-thread-browser.mjs` lets it drive the browser. The `git stash`, guarded-agent and
+non-empty one for another origin. Every devcycle agent is guarded by this hook, so a session started
+with `--agent <devcycle agent>` has its main thread held to the dispatch's read-only allowlist, and
+with `on-device-driver` `hooks/block-main-thread-browser.mjs` also lets it drive the browser. With an
+`--agent` session of a non-devcycle agent, this guard applies neither its cycle rules (the `git stash`
+and `$(jobs -p)` bans) nor its driver-lock rule there, and `hooks/workload-sensor.mjs` and
+`hooks/leftover-sensor.mjs` do nothing, so a commit made there writes no workload record from the
+sensor. The `git stash`, guarded-agent and
 browser cases were run on fixture hook inputs (2026-12-02); the driver-lock, `$(jobs -p)` and sensor
 cases were traced from the code, not run. It is left rather than fixed because the pass that found
 it changed no hook behaviour.

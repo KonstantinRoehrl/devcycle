@@ -1,8 +1,7 @@
 #!/usr/bin/env node
 // PreToolUse Bash hook (#165): a guarded dispatch must never run a destructive git command
-// against the shared checkout. agents/task-reviewer.md, agents/red-team-reviewer.md,
-// agents/implementer.md and agents/spec-reviewer.md carry a prose ban and references/evidence.md
-// forbids `git stash`, but
+// against the shared checkout. Every devcycle agent is guarded unless exempt (#646); the agents
+// carry a prose ban and references/evidence.md forbids `git stash`, but
 // `tools:` still grants full Bash and nothing intercepts the call — prose is exactly what failed in
 // the incident that destroyed an uncommitted round-2 diff. This is the structural backstop,
 // mirroring hooks/block-main-thread-browser.mjs: origin is read from the hook input's agent_type
@@ -34,9 +33,8 @@
 // transparent launcher whose git is classified like any other.
 // Scope is git, plus two non-git rules: for the guarded dispatches below, no until/while loop that
 // sleeps (hooks/lib/poll-guard.mjs); and for those and the main thread of a cycle, no live `$(jobs -p)`,
-// which is empty under zsh. Other non-git commands (tests, greps) are allowed. Four dispatch origins are guarded
-// by the allowlist — task-reviewer, red-team-reviewer, since #235 implementer and, since #304,
-// spec-reviewer — and the main
+// which is empty under zsh. Other non-git commands (tests, greps) are allowed. Every devcycle agent
+// origin is guarded by the allowlist (#646, below), and the main
 // thread (no agent_type) is guarded for `git stash` while a .devcycle/state.md above the call's cwd
 // reports a stage other than done, and for a branch-moving or tree-destroying git while a live driver
 // lock sits beside that state file; under either, a git whose subcommand it cannot read is denied,
@@ -70,8 +68,8 @@
 // which the Write tool or a second Bash call could write just as well. Closing any
 // of these needs a shell-grade tokenizer, whose maintenance cost outweighs the evasion it stops for
 // this threat model; if the origins ever stop being cooperative, that trade is what to revisit.
-import { readFileSync, realpathSync } from "node:fs";
-import { dirname, isAbsolute, resolve, sep } from "node:path";
+import { readdirSync, readFileSync, realpathSync } from "node:fs";
+import { dirname, isAbsolute, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { findStateFile } from "./lib/find-state-file.mjs";
 import { pollDenyTail, isPollLoop } from "./lib/poll-guard.mjs";
@@ -86,18 +84,30 @@ try {
 const rawAgentType = input.agent_type;
 const agentType = typeof rawAgentType === "string" ? rawAgentType.trim() : "";
 
-// The inverse of block-main-thread-browser.mjs's ALLOWED list: these origins are GUARDED. Both the
-// bare frontmatter name and the <plugin>:<name> spelling the harness passes are pinned (stripping a
-// prefix would admit another plugin's identically-named agent, widening a guard whose only job is to
-// narrow). tests/unit/golden-path.test.mjs ties this list to the four agents' name: frontmatter, so
-// a rename fails the suite instead of disarming. The implementer joined in #235 and the
-// spec-reviewer in #304: both contracts were already read-only apart from the implementer's
-// `git add -N`, so one allowlist serves all four. The `<plugin>:<name>` spelling is
-// docs/platform-notes.md § (e)'s. The main thread carries no agent_type unless its session was
-// started with `--agent` (§ (f)): the main-thread rules below, keyed on an empty one, then miss it,
-// and a guarded name passed that way is judged as that dispatch (docs/known-issues.md).
-const GUARDED_AGENT_TYPES = ["task-reviewer", "devcycle:task-reviewer", "red-team-reviewer", "devcycle:red-team-reviewer", "implementer", "devcycle:implementer", "spec-reviewer", "devcycle:spec-reviewer"];
-const guarded = GUARDED_AGENT_TYPES.includes(agentType);
+// Guarded unless exempt (#646): every devcycle agent holds a read-only git contract, and three of them
+// once held Bash outside a hand-kept list. An origin is guarded when it is `devcycle:<name>` — any name,
+// so an agent added later arrives guarded — or the bare name of a file in this plugin's agents/
+// directory, the spelling a session started with `--agent` carries (docs/platform-notes.md § (f)).
+// Another plugin's `<plugin>:<name>` is never stripped to a bare name: that would guard an agent this
+// plugin does not own. EXEMPT_AGENT_TYPES is the only way out, and it is empty: an entry needs a
+// reason here and an edit to golden-path's every-Bash-agent test.
+const EXEMPT_AGENT_TYPES = [];
+const PLUGIN_PREFIX = "devcycle:";
+function devcycleAgentNames() {
+  try {
+    return readdirSync(join(dirname(fileURLToPath(import.meta.url)), "..", "agents"))
+      .filter((file) => file.endsWith(".md"))
+      .map((file) => file.slice(0, -".md".length));
+  } catch {
+    return []; // no agents/ directory to read: only the namespaced spelling is recognised
+  }
+}
+function isGuardedOrigin(origin) {
+  if (origin === "") return false;
+  const name = origin.startsWith(PLUGIN_PREFIX) ? origin.slice(PLUGIN_PREFIX.length) : devcycleAgentNames().includes(origin) ? origin : null;
+  return name !== null && name !== "" && !EXEMPT_AGENT_TYPES.includes(name);
+}
+const guarded = isGuardedOrigin(agentType);
 
 const allow = () => process.exit(0); // no output = defer to normal permission flow
 const deny = (reason) => {

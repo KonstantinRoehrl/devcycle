@@ -2550,32 +2550,29 @@ test("hooks.json loads the hooks module, and the hub's Hooks table carries a row
     assert.ok(hubRows.some((row) => row.includes(`(../${f})`)), `docs/README.md's Hooks table must carry a row for ${f}`);
 });
 
-// #165/#235 git guard: the same tie the browser guard has, so a guarded-agent rename fails the
-// suite instead of silently leaving a guarded origin unmatched. The GUARDED list must be exactly the
-// four guarded agents' frontmatter names and their <plugin>:-namespaced forms.
+// #165/#235/#646 git guard: every devcycle agent is guarded unless exempted, so the tie is behavioural —
+// spawn the hook as each agent whose tools: grants Bash, in both spellings the harness may pass
+// (docs/platform-notes.md § (e)), and expect a hard reset denied. A new Bash agent is covered with no
+// edit; exempting one fails here until this test says why.
 const GIT_GUARD_SRC = "hooks/block-destructive-git.mjs";
 
-const guardedAgentTypes = () => {
-  const m = read(GIT_GUARD_SRC).match(/const GUARDED_AGENT_TYPES = \[([^\]]*)\];/);
-  assert.ok(m, `${GIT_GUARD_SRC} must declare GUARDED_AGENT_TYPES as a single-line array literal`);
-  return [...m[1].matchAll(/"([^"]+)"/g)].map(([, v]) => v);
-};
-
-test("the git guard's guarded list is the four guarded agents' names and their namespaced forms", () => {
+test("every agent whose tools: holds Bash is guarded by the git guard, in both spellings", () => {
   const plugin = JSON.parse(read(".claude-plugin/plugin.json")).name;
-  const expected = [];
-  for (const agent of ["agents/task-reviewer.md", "agents/red-team-reviewer.md", "agents/implementer.md", "agents/spec-reviewer.md"]) {
-    const name = read(agent).match(/^name:\s*(\S+)\s*$/m)?.[1];
-    assert.ok(name, `${agent} must carry a frontmatter name:`);
-    expected.push(name, `${plugin}:${name}`);
+  const bashAgents = readdirSync(join(root, "agents"))
+    .filter((f) => f.endsWith(".md"))
+    .filter((f) => /^tools:.*\bBash\b/m.test(read(`agents/${f}`)));
+  assert.ok(bashAgents.length > 0, "no agent holds Bash — the agents/ scan is broken");
+  for (const file of bashAgents) {
+    const name = read(`agents/${file}`).match(/^name:\s*(\S+)\s*$/m)?.[1];
+    assert.equal(name, file.replace(/\.md$/, ""), `agents/${file}: the guard keys bare names on the file name, so name: must match it`);
+    for (const origin of [name, `${plugin}:${name}`]) {
+      const r = spawnSync(process.execPath, [join(root, GIT_GUARD_SRC)], {
+        input: JSON.stringify({ agent_type: origin, tool_input: { command: "git reset --hard HEAD~1" } }),
+        encoding: "utf8",
+      });
+      assert.match(r.stdout, /"permissionDecision":"deny"/, `${GIT_GUARD_SRC} must guard ${origin}`);
+    }
   }
-  assert.deepEqual(
-    guardedAgentTypes(),
-    expected,
-    `${GIT_GUARD_SRC}'s GUARDED_AGENT_TYPES must be exactly the four guarded agents' frontmatter ` +
-      "names and their namespaced forms — the harness passes the namespaced spelling (docs/platform-notes.md § (e)), " +
-      "and drift from an agent's name: would leave that origin unguarded"
-  );
 });
 
 test("the git guard is registered on PreToolUse over Bash", () => {
