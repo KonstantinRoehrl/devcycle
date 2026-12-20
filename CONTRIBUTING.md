@@ -143,7 +143,8 @@ them out of commits.
 
 **What CI runs where.** The `changes` job decides whether the Windows tests run, and at which tier.
 Every other job runs on Linux, the whole unit suite included; the title, commit-subject and PR-body
-checks run on PRs only. The Windows unit tests run in four shards. `CI passed` is the one check to
+checks run on PRs only. Within a job, each independent check reports even after an earlier one
+failed, so one red check never hides the others; a cancelled run still stops. The Windows unit tests run in four shards. `CI passed` is the one check to
 require on a branch: it needs every other job, reports even after a failure, and lets only the
 Windows and PR-only jobs skip.
 
@@ -260,8 +261,8 @@ closing keyword, a `Refs #n`, or a line reading `No issue`.
 
 `.github/claude-code/package.json` declares the two Claude Code versions CI tests against: the floor,
 `claudeCodeFloor`, and the current release, an exact `devDependencies` pin. `scripts/claude-code-versions.mjs`
-is the only code that reads it, so no workflow names a version. Dependabot proposes each new release
-weekly as a `ci(deps-dev): …` PR into `dev`. The floor moves only with a `docs/decisions/README.md`
+is the only code that reads it, so no workflow names a version. The daily canary proposes each newer
+release that passes as a `ci(deps): …` PR into `dev` (below). The floor moves only with a `docs/decisions/README.md`
 entry carrying a `claude-code-floor:` line, and `scripts/validate.mjs` check 31 fails when the floor,
 one of its restatements (the hooks module's `MIN_CLAUDE_CODE`, the README's requirement line,
 `docs/README.md`'s hooks-module row, doctor's `mod-inactive` message) or a workflow disagrees.
@@ -272,7 +273,7 @@ warning instead of holding the pin back. When the only fix the current version a
 floor rejects, devcycle now depends on the newer Claude Code, so the floor rises in the same PR, with
 its decisions entry.
 
-`.github/workflows/canary.yml` runs `claude plugin validate`, the hooks tests, a real install and the golden-path suite against the latest Claude Code once a day. On a suspected break it opens a bump PR into `dev` to that release, labelled `canary`, or comments on an open PR that already bumps to it, and it closes its own PR once a later release passes. It dispatches `validate.yml` on its branch, and the PR body links the canary run as the evidence. It is not a required check. A manual run on a branch never touches a PR, and the schedule runs only from `main`, so a change to it takes effect after the next release.
+`.github/workflows/canary.yml` runs `claude plugin validate`, the hooks tests and a real install against the latest Claude Code once a day. When that release passes while `dev` still tests an older one, it opens a bump PR into `dev` to it, labelled `canary`, so CI follows what users install. On a suspected break it opens a bump PR to that release too, or comments on an open PR that already bumps to it. It replaces its own older bump PR once a newer release passes, unless someone pushed a commit to it. It dispatches `validate.yml` on its branch, and the PR body links the canary run as the evidence. It is not a required check. A manual run on a branch never touches a PR, and the schedule runs only from `main`, so a change to it takes effect after the next release.
 
 ## What belongs in `docs/`
 
@@ -338,7 +339,7 @@ walks these steps in order and does the issue and roadmap bookkeeping around the
 Squash-merge the release PR **with its own title** once checks pass. `Release` re-runs the Linux
 gates on `main`, reuses the Windows result when that exact tree has already passed (and runs the
 Windows tests otherwise), then tags `devcycle--vX.Y.Z` and publishes the GitHub release from that
-version's CHANGELOG section.
+version's CHANGELOG section. A re-run of `Release` after a failed publish finds the tag and publishes the missing release from it; when the tag and the release both exist, it changes nothing and exits 0.
 
 After every release, `main` has to be merged back into `dev`. On each push to `main` the
 `Back-merge` workflow opens a `main` → `dev` PR and turns on auto-merge with a merge commit. GitHub

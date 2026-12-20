@@ -117,8 +117,8 @@ Requires Claude Code 2.1.287 or later — earlier releases reject the manifest's
 On Windows, devcycle also needs [Git for Windows](https://gitforwindows.org/): its commands run in the Bash tool, the on-device stage launches the app through Git for Windows' `sh`, and stopping or listing processes uses its `ps` and `kill`. When devcycle cannot find one of them, it stops and names the missing tool; set `CLAUDE_CODE_GIT_BASH_PATH` to Git for Windows' `bin\bash.exe` if it is installed somewhere unusual.
 
 CI tests every change on two exact Claude Code versions, the floor above and a current release, both
-declared in `.github/claude-code/package.json`. Dependabot proposes each new release weekly, and the
-daily canary opens a bump PR when one breaks devcycle; see
+declared in `.github/claude-code/package.json`. The daily canary opens a bump PR into `dev` when a
+newer release passes, and when one breaks devcycle; see
 [`CONTRIBUTING.md` § Before opening a PR](CONTRIBUTING.md#before-opening-a-pr).
 
 **What the hooks module can see.** Besides its settings hooks, devcycle ships a hooks module
