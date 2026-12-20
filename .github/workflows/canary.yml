@@ -92,10 +92,6 @@ jobs:
         run: |
           claude plugin list --json < /dev/null > "$RUNNER_TEMP/plugin-list.json"
           node scripts/canary-load-check.mjs "$RUNNER_TEMP/plugin-list.json"
-      - name: Run the golden-path suite
-        id: golden_path
-        continue-on-error: true
-        run: node --test tests/unit/golden-path.test.mjs
       - name: Re-run what failed on the pinned Claude Code
         id: pin
         if: >-
@@ -178,8 +174,7 @@ jobs:
           steps.install.outcome == 'failure' || steps.validate_marketplace.outcome == 'failure' ||
           steps.validate_manifest.outcome == 'failure' || steps.hooks_tests.outcome == 'failure' ||
           steps.marketplace_add.outcome == 'failure' || steps.plugin_install.outcome == 'failure' ||
-          steps.plugin_install_confirm.outcome == 'failure' || steps.load_check.outcome == 'failure' ||
-          steps.golden_path.outcome == 'failure'
+          steps.plugin_install_confirm.outcome == 'failure' || steps.load_check.outcome == 'failure'
         run: exit 1
   report:
     name: Open, update or close the Canary bump PR into dev

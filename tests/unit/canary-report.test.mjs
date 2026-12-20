@@ -11,7 +11,7 @@ import { makeTempDir } from "../../scripts/temp-dir.mjs";
 const OK = { outcome: "success" };
 const FAIL = { outcome: "failure" };
 const SKIP = { outcome: "skipped" };
-const green = { install: OK, validate_marketplace: OK, validate_manifest: OK, hooks_tests: OK, marketplace_add: OK, plugin_install: OK, load_check: OK, golden_path: OK, pin: SKIP };
+const green = { install: OK, validate_marketplace: OK, validate_manifest: OK, hooks_tests: OK, marketplace_add: OK, plugin_install: OK, load_check: OK, pin: SKIP };
 const pinWith = (outputs) => ({ outcome: "success", outputs: { install: "success", ...outputs } });
 
 
@@ -24,7 +24,7 @@ test("latest and the pin both fail: repo-side", () => {
 });
 
 test("a failed npm or marketplace step is infrastructure, whatever else failed", () => {
-  assert.equal(computeVerdict({ ...green, install: FAIL, validate_marketplace: SKIP, validate_manifest: SKIP, hooks_tests: SKIP, plugin_install: SKIP, load_check: SKIP, golden_path: OK }).verdict, "infrastructure");
+  assert.equal(computeVerdict({ ...green, install: FAIL, validate_marketplace: SKIP, validate_manifest: SKIP, hooks_tests: SKIP, plugin_install: SKIP, load_check: SKIP }).verdict, "infrastructure");
   assert.equal(computeVerdict({ ...green, marketplace_add: FAIL, plugin_install: SKIP, load_check: SKIP }).verdict, "infrastructure");
   assert.equal(computeVerdict({ ...green, hooks_tests: FAIL, pin: { outcome: "success", outputs: { install: "failure" } } }).verdict, "infrastructure");
 });
@@ -64,10 +64,6 @@ test("the pin's marketplace outage is infrastructure, not repo-side", () => {
   assert.deepEqual(outage({ load_check: FAIL }, { load_check: "failure" }), { verdict: "infrastructure", step: null });
   assert.deepEqual(outage({ plugin_install: FAIL, load_check: SKIP, plugin_install_confirm: FAIL }, {}), { verdict: "infrastructure", step: null });
   assert.equal(computeVerdict({ ...green, load_check: FAIL, pin: pinWith({ marketplace_add: "success", load_check: "failure" }) }).verdict, "repo-side", "a pin whose marketplaces were fine is judged as before");
-});
-
-test("golden-path failing alone is repo-side for the run, but counts as a pass for Claude Code", () => {
-  assert.deepEqual(computeVerdict({ ...green, golden_path: FAIL }), { verdict: "pass", step: null });
 });
 
 // --- what the bump PR does ---
@@ -294,6 +290,10 @@ test("a repo-side or infrastructure verdict makes no gh or git call at all", () 
 
 const workflow = () => readFileSync(".github/workflows/canary.yml", "utf8");
 
+test("the canary runs no check a Claude Code release cannot fail", () => {
+  assert.doesNotMatch(workflow(), /golden[_-]path/, "the golden-path suite only reads files and already runs on every PR");
+});
+
 test("the workflow is scheduled, least-privilege, and pins every action by SHA", () => {
   const text = workflow();
   assert.match(text, /schedule:\n\s+- cron:/);
@@ -317,7 +317,7 @@ test("the pin step re-runs a failed plugin install, and the run still fails when
   assert.match(pinIf, /steps\.plugin_install\.outcome == 'failure'/);
   assert.match(text, /PLUGIN_INSTALL: \$\{\{ steps\.plugin_install\.outcome \}\}/);
   const failRun = text.match(/- name: Fail the run when any check failed\n\s+if: >-\n((?:\s+.*\n)+?)\s+run:/)[1];
-  for (const id of ["install", "validate_marketplace", "validate_manifest", "hooks_tests", "marketplace_add", "plugin_install", "load_check", "golden_path"]) {
+  for (const id of ["install", "validate_marketplace", "validate_manifest", "hooks_tests", "marketplace_add", "plugin_install", "load_check"]) {
     assert.match(failRun, new RegExp(`steps\\.${id}\\.outcome == 'failure'`), `${id} missing from the final failure gate`);
   }
 });
