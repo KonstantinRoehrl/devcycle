@@ -298,8 +298,8 @@ async function bandTick(st, $) {
   if (band.busy) return;
   band.busy = true;
   try {
-    const { active, stateFile } = await current(st, $);
-    const path = active ? stateFile.slice(0, -STATE_REL.length) + PROGRESS_REL : null;
+    const scope = await current(st, $);
+    const path = scope.active ? scope.stateFile.slice(0, -STATE_REL.length) + PROGRESS_REL : null;
     const stat = path ? await $.fs.stat(path).catch(() => null) : null;
     const stamp = stat ? `${stat.mtimeMs} ${stat.size}` : null;
     const changed = stamp !== band.stamp;
