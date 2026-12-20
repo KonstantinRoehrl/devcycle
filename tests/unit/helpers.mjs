@@ -132,7 +132,7 @@ export function makePluginFixture() {
         version: "0.0.1",
         description: "Fixture plugin.",
         license: "MIT",
-        dependencies: [],
+        dependencies: [{ name: "superpowers", marketplace: "claude-plugins-official" }],
         userConfig: {
           profile: {
             type: "string",
@@ -157,6 +157,8 @@ export function makePluginFixture() {
     ) + "\n"
   );
   writeInto(dir, "playbooks/demoing-things.md", FIXTURE_PLAYBOOK_HEAD);
+  // Check 38 reads promise P8's roster of standalone tools, so every fixture tree ships a § 19 naming its one command.
+  writeInto(dir, "docs/design/README.md", "# Design\n\n## 19. Promises\n\n- **P8** Standalone tools: cycle.\n");
   writeInto(
     dir,
     "docs/routing.md",

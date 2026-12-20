@@ -20,7 +20,7 @@ import {
   SEP,
   unparsedSectionReads,
 } from "./citation-grammar.mjs";
-import { sectionText } from "./md-sections.mjs";
+import { sectionText, sections } from "./md-sections.mjs";
 import { loadStages } from "./stage-entry.mjs";
 import { recordedBudgets, newestRecorded, measureBudgets, lineCount, entryPointPaths, SURFACE_DIRS, highFanInReferences, FAN_IN_THRESHOLD } from "./budget-decisions.mjs";
 import { DECISIONS_DOC, ASSUMPTIONS_DOC } from "./doc-paths.mjs";
@@ -91,6 +91,19 @@ export function docsSubdirTrackingErrors(repoRoot) {
     );
 }
 
+// What the checkout tracks under `root`, plus the new files it would track: the forward-slashed
+// repo-relative paths `git ls-files` prints, or `null` when git cannot list them (not a checkout, or no
+// git). A walk reads this list so a gitignored draft is not validated; `null` falls back to the
+// filesystem walk.
+export function trackedFiles(root) {
+  const listed = spawnSync("git", ["-C", root, "ls-files", "-z", "--cached", "--others", "--exclude-standard"], {
+    encoding: "utf8",
+    maxBuffer: 256 * 1024 * 1024,
+  });
+  if (listed.status !== 0) return null;
+  return [...new Set(listed.stdout.split("\0").filter(Boolean))];
+}
+
 const DESCRIPTION_BUDGET_TOTAL = 6000; // chars; source: docs/platform-notes.md
 // Check 9 prints a notice, never a failure, for a command or playbook fewer than this many lines
 // under its ceiling, so the next edit's growth is seen before it fails.
@@ -148,8 +161,20 @@ if (import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
   } catch (e) { fail(`marketplace.json: ${e.message}`); }
 
   // --- walk tree ---
+  // Every walk reads what the checkout tracks (and would track) when the root is one, and the
+  // filesystem otherwise, so a fixture tree that is not a repository still validates.
   const SKIP = new Set([".git", "node_modules"]);
+  const tracked = trackedFiles(root);
   function* walk(dir) {
+    if (tracked) {
+      const prefix = relative(root, dir).split(sep).join("/");
+      for (const path of tracked) {
+        if (prefix && !path.startsWith(`${prefix}/`)) continue;
+        const p = join(root, path);
+        if (statSync(p, { throwIfNoEntry: false })?.isFile()) yield p;
+      }
+      return;
+    }
     for (const name of readdirSync(dir)) {
       if (SKIP.has(name)) continue;
       const p = join(dir, name);
@@ -1478,6 +1503,39 @@ if (import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
   const textOrNull = (rel) => (existsSync(join(root, rel)) ? readFileSync(join(root, rel), "utf8") : null);
   const owners = STAMPED_CODE_OWNERS.map((path) => ({ path, text: textOrNull(path) })).filter((owner) => owner.text !== null);
   for (const message of platformFactErrors({ notes: textOrNull(PLATFORM_NOTES), sources: textOrNull(FACTS_DOC), owners })) fail(message);
+
+  // 38. Promise P8 (docs/design/README.md § 19): every standalone tool the promise lists ships as a
+  //     command or a skill, and every shipped skill is listed. A missing design doc, section or P8 line
+  //     fails, so the promise cannot lose its roster silently.
+  const P8_DOC = "docs/design/README.md";
+  const designText = textOrNull(P8_DOC);
+  const promises = designText === null ? null : sections(designText).find((s) => /^19\./.test(s.heading));
+  const p8 = promises?.text.match(/\*\*P8\*\* Standalone tools:([^.\n]*)\./);
+  if (!p8) fail(`${P8_DOC}: § 19 carries no "**P8** Standalone tools: <names>." line — promise P8 has no roster to hold`);
+  else {
+    const listed = p8[1].split(",").map((name) => name.trim()).filter(Boolean);
+    for (const name of listed)
+      if (!existsSync(join(root, "commands", `${name}.md`)) && !skillIds.includes(name))
+        fail(`${P8_DOC}: P8 lists "${name}", but neither commands/${name}.md nor ${skillPath(name)} exists`);
+    for (const id of skillIds)
+      if (!listed.includes(id)) fail(`${P8_DOC}: P8 does not list the shipped skill "${id}" (${skillPath(id)})`);
+  }
+
+  // 39. Promise P9: built on superpowers, unmodified. The manifest depends on superpowers, and no
+  //     local skill or agent reuses the name of a superpowers skill the surface cites — a same-named
+  //     local one would shadow the upstream skill the cite means.
+  if (!(Array.isArray(plugin.dependencies) && plugin.dependencies.some((dep) => dep?.name === "superpowers")))
+    fail('plugin.json: dependencies must hold an entry named "superpowers" — promise P9 builds on unmodified superpowers');
+  const citedSuperpowers = new Set(
+    surface.flatMap((p) => [...readFileSync(p, "utf8").matchAll(/superpowers:([a-z][a-z0-9-]*)/g)].map((m) => m[1]))
+  );
+  const localNames = [
+    ...skillIds.map((id) => [id, skillPath(id)]),
+    ...namesIn("agents").map((f) => [f.replace(/\.md$/, ""), `agents/${f}`]),
+  ];
+  for (const [name, path] of localNames)
+    if (citedSuperpowers.has(name))
+      fail(`promise P9: ${path} reuses the name of the cited upstream skill superpowers:${name} — superpowers stays unmodified, so a local skill or agent must not shadow it`);
 
   // L17: the all-hops closure follows the playbook and command hops check 15 deliberately does not gate.
   // Reported beside the gated figure so the hops stay visible without collapsing every budget
