@@ -5,7 +5,8 @@
 // fenced block, a Detail line must say why, "## Dispatch Map" must list every task (outside a draft), every
 // pinned gate command must run the repo's required checks, and a Files block must meet the repo's gate rules (devcycle's own: an edited budgeted file lists the size baselines it trips and the decisions log
 // that holds them), and a git command a step prescribes that the dispatch guard denies an
-// implementer is reported as a note, never a failure. Modeled on wave-disjointness-check.mjs; a
+// implementer is reported as a note, never a failure. In a plan of two or more tasks a red-green or
+// green-green task must also resolve a test command of its own, never the plan's gate. Modeled on wave-disjointness-check.mjs; a
 // brief missing a field makes the implementer guess. See references/evidence.md and playbooks/planning-waves.md.
 import { readFileSync, existsSync } from "node:fs";
 import { extname, join } from "node:path";
@@ -13,7 +14,7 @@ import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import {
   taskBlocks, parseDispatchMap, filesFieldValue, fieldValue, verificationGate, verificationGateField, conventionCommand,
-  createdFiles, isTestPath, lineFences, fencedBlocks, isRedGreen,
+  createdFiles, isTestPath, lineFences, fencedBlocks, isRedGreen, taskFileMap, taskTestCommand,
 } from "./task-files.mjs";
 import { gateRuleGaps, gapRemedy, gapSubject, loadGateRules } from "./gate-rules-check.mjs";
 import { isMain } from "./is-main.mjs";
@@ -268,6 +269,20 @@ function fenceErrors(num, block) {
   return [`Task ${num}: a red-green task pins the failing test itself in a fenced block, not only the gate command (references/plan-task-format.md § No placeholders)`];
 }
 
+// wave-setup.mjs pulls ready tasks forward from later Dispatch-Map waves, so any plan of two or more
+// tasks can run two at once; a task whose capture would fall back to the whole gate then serialises
+// on the shared checkout. A convention task is exempt: its capture runs its own parenthetical command.
+function testCommandErrors(num, block, files, planText) {
+  const evidenceClass = (fieldValue(block, "Evidence") ?? "").split(/\s+/)[0];
+  if (evidenceClass !== "red-green" && evidenceClass !== "green-green") return [];
+  const command = taskTestCommand(block, files);
+  if (command === null)
+    return [`Task ${num}: no test command resolves — add a **Test command:** line holding one code span that runs the task's own tests (references/plan-task-format.md § The task block)`];
+  if (command === verificationGate(planText))
+    return [`Task ${num}: its test command is the plan's **Verification gate:**, so it narrows nothing — name the task's own tests and their direct importers`];
+  return [];
+}
+
 // Every wave boundary is a session restart under unattended drive, so a wave after the first says in
 // parentheses why it waits (playbooks/planning-waves.md § Execution strategy). Report-only: whether
 // the reason is a good one is the plan reviewer's call.
@@ -292,6 +307,7 @@ export function briefCompletenessLeg(planText, { planPath, repoRoot = process.cw
 
   // The stub and guard legs read only a task's own brief; the other legs keep the whole-block read.
   const ownBriefs = taskBlocks(planText, { stopAtPlanSection: true });
+  const filesByTask = taskFileMap(planText);
   for (const [index, { num, text: block }] of blocks.entries()) {
     for (const field of REQUIRED_FIELDS) {
       const val = readField(block, field);
@@ -312,6 +328,7 @@ export function briefCompletenessLeg(planText, { planPath, repoRoot = process.cw
       }
     }
     errors.push(...stubErrors(num, ownBriefs[index].text), ...fenceErrors(num, ownBriefs[index].text), ...detailErrors(num, ownBriefs[index].text));
+    if (!draft && blocks.length >= 2) errors.push(...testCommandErrors(num, block, [...(filesByTask.get(num) ?? [])], planText));
   }
 
   // An incomplete Files block is not only a missing field: a brief that mandates doc growth but
