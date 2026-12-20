@@ -234,20 +234,25 @@ export async function timeParallel(argvs, opts) {
 // so a timing here is the module's own JS, not the harness's dispatch (`harnessDispatchMs`).
 const USAGE = { input_tokens: 10_000, output_tokens: 10, cache_read_input_tokens: 0, cache_creation_input_tokens: 0, model: "claude-haiku-4-5-20251001" };
 
+// The hooks module builds every path with "/", also on Windows, so the double answers in "/" and
+// compares paths with their separators normalised.
+const slashed = (path) => path.replaceAll("\\", "/");
+
 function engineDouble(repo) {
   const calls = { status: 0, run: 0 };
-  const stateFile = join(repo.root, ".devcycle", "state.md");
+  const root = slashed(repo.root);
+  const stateFile = `${root}/.devcycle/state.md`;
   const read = (path) => readFileSync(path, "utf8");
   const $ = {
     session: {
       version: async () => ({ version: "2.1.292", base: "2.1.292" }),
-      cwd: async () => repo.root,
+      cwd: async () => root,
       id: async () => SESSION_ID,
       surfaces: async () => ["terminal"],
     },
     env: { get: async () => undefined },
     fs: {
-      exists: async (path) => path === stateFile || path === join(repo.root, ".git"),
+      exists: async (path) => slashed(path) === stateFile || slashed(path) === `${root}/.git`,
       stat: async (path) => ({ kind: "file", size: read(path).length, mtimeMs: 1, isLink: false }),
       read: async (path) => read(path),
     },
@@ -487,7 +492,9 @@ const SCRIPT_RUNS = {
   "plan-stats.mjs": (f) => ({ args: ["--state", f.state, "--plan", f.plan, "--spec", f.spec, "--strategy", "inline"], mutates: true }),
   "plan-strategy.mjs": (f) => [f.cut],
   "recovery-inventory.mjs": (f) => ["--state", f.state],
-  "redaction-check.mjs": () => ["--dir", ".devcycle"],
+  // The finish stage's own screen: machine identity in the local `.devcycle/` is advisory there, and the bench repo's
+  // state file names a temp directory, which on Windows sits under a user's home.
+  "redaction-check.mjs": () => ["--advisory-identity", "--own-repo", "--dir", ".devcycle"],
   "review-risk.mjs": () => ["scan", "--base", "HEAD"],
   "self-dev-check.mjs": () => ["--is-source"],
   "spec-claims.mjs": (f) => ["check", "--spec", f.spec],
