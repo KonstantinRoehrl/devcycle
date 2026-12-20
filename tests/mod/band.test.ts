@@ -1,5 +1,5 @@
 import { test, expect, mock } from 'claude-code/testing';
-import { engine, session } from './harness.ts';
+import { engine, session, PROGRESS } from './harness.ts';
 import type { World } from './harness.ts';
 
 const START = Date.parse('2026-10-25T08:00:00Z');
@@ -30,13 +30,13 @@ const BAND = (bodyColumns: number, hasSurvey = false, maxRows = 10) => ({
 async function drawn($: any, on: any, world: World, now: number, opts: { columns?: number; hasSurvey?: boolean; maxRows?: number } = {}) {
   const clock = mock.clock(on, { now });
   world.surfaces ??= ['terminal'];
-  session(on, world);
+  const seen = session(on, world);
   engine(on);
   on('ui.render', ($$: any, e: any) => { const { Text } = $$.ui.resolve(e); return h(Text, null, 'engine'); });
   await $.session.start({ cwd: '/repo/src', surface: 'terminal', isInteractive: true });
   await clock.advance(300);
   const ui = await $.ui.mount(BAND(opts.columns ?? 115, opts.hasSurvey, opts.maxRows));
-  return { ui, clock };
+  return { ui, clock, seen };
 }
 const texts = async (ui: any) => await ui.findAll({ type: 'Text' });
 const lines = async (ui: any) => (await texts(ui)).filter((t: any) => t.props.wrap === 'truncate').map((t: any) => t.text);
@@ -127,6 +127,27 @@ test('a rewritten file is read on the next tick', async ($, on) => {
   world.progressMtime = 2;
   await clock.advance(300);
   expect((await lines(ui)).slice(2)).toEqual(['  ✖ stopped for you — user-stop: asked']);
+  await ui.unmount();
+});
+
+// The band belongs to the sessions that joined the run: the one that started the driver, and any
+// that attached to it through /devcycle:continue. Another session in the checkout draws nothing.
+test('a session that has not joined the run draws no band and never touches the progress file', async ($, on) => {
+  const { ui, clock, seen } = await drawn($, on, { progress: progress(), joined: false }, AT('2026-10-25T09:12:10Z'));
+  await clock.advance(300);
+  expect(await engineDrew(ui)).toBe(true);
+  expect(seen.touched).not.toContain(PROGRESS);
+  await ui.unmount();
+});
+
+test('a session that joins the run mid-way draws the band from its next tick', async ($, on) => {
+  const world: World = { progress: progress(), joined: false };
+  const { ui, clock } = await drawn($, on, world, AT('2026-10-25T09:12:10Z'));
+  expect(await engineDrew(ui)).toBe(true);
+  world.joined = true;
+  await $.turn.start({ text: '/devcycle:continue', turnId: 'm1' });
+  await clock.advance(300);
+  expect((await lines(ui))[0]).toBe('⠙ devcycle drive · session 4 · claude-opus-5-5 · high · 1h12m');
   await ui.unmount();
 });
 
