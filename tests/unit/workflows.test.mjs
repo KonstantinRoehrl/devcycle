@@ -279,3 +279,39 @@ test("validate: a weekly run validates dev at the full tier, and its concurrency
 test("validate: the cross-reference check runs in the validate job", () => {
   assert.match(parseJobs(read(VALIDATE)).validate.join("\n"), /^ {8}run: node scripts\/xref-check\.mjs --strict$/m);
 });
+
+// The indented body of the step named `name` inside one job's lines.
+const stepBlock = (jobLines, name) => {
+  const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return jobLines.join("\n").match(new RegExp(`- name: ${escaped}\\n((?: {8}.*\\n?)+)`))?.[1];
+};
+
+test("validate: every independent check in the validate job reports after an earlier step failed", () => {
+  const job = parseJobs(read(VALIDATE)).validate;
+  for (const name of [
+    "Redaction guard (host paths, session ids, deny-listed terms)",
+    "Check for duplicated prose across the runtime surface",
+    "Check that temp directories are created through the self-cleaning helper",
+    "Check cross-references between docs and code",
+    "Unit tests (node --test, stubbed CLIs — no model call, no API key)",
+    "Secret scan — full history",
+  ]) {
+    const block = stepBlock(job, name);
+    assert.ok(block, `no step "${name}" in the validate job`);
+    assert.match(block, /^ {8}if: \$\{\{ !cancelled\(\) \}\}$/m, `"${name}" is skipped once an earlier check fails`);
+  }
+});
+
+test("validate: the plugin-load checks report independently, but not after a failed CLI install", () => {
+  const job = parseJobs(read(VALIDATE))["plugin-load"];
+  assert.match(stepBlock(job, "Install the pinned Claude Code CLI") ?? "", /^ {8}id: install$/m, "the install step has no id to guard on");
+  for (const name of ["Validate the plugin manifest against the real loader", "Run the hooks module's tests"]) {
+    const block = stepBlock(job, name);
+    assert.ok(block, `no step "${name}" in the plugin-load job`);
+    assert.match(
+      block,
+      /^ {8}if: \$\{\{ !cancelled\(\) && steps\.install\.outcome == 'success' \}\}$/m,
+      `"${name}" is skipped once the marketplace validation fails`
+    );
+  }
+});
