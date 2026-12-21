@@ -5,7 +5,7 @@
 Rendered outcomes — how the UI looks, feels, and behaves on a real device — have no proving
 command; the human walking the running app is the verification command. Claiming one from a
 script, a screenshot, or a code reading is an unverified completion claim
-(`superpowers:verification-before-completion`, REQUIRED background).
+(background: `superpowers:verification-before-completion`).
 
 This playbook is the on-device stage proper — walkthrough, gate, handoff — run in a fresh
 session after the branch review. Report per `${CLAUDE_PLUGIN_ROOT}/references/output.md`.
@@ -34,7 +34,7 @@ the whole instruction.
   over that file set. On `nothing renders (<reason>)`, write no checklist and report the stage
   not applicable with that reason.
 - *Generation*: follow `${CLAUDE_PLUGIN_ROOT}/references/checklist.md`, header lines and each
-  item's `Tier:` included. Its `Where:` and `How to get there:` fields are REQUIRED here: without
+  item's `Tier:` included. Its `Where:` and `How to get there:` fields are required here: without
   a plan, nothing else tells the human where to look.
 
 Generating the checklist needs only git refs; the walkthrough needs the branch's files on
@@ -105,7 +105,7 @@ holds the recorded lines and the new ones.
 **No driver** (claude-in-chrome not connected, or its browser still unreachable after that choice): nothing is ticked `(auto)`, every item goes to
 the human pass, and the announce line says so (`driver unavailable: all N items are yours`).
 
-Interview rule: **ONE question per checklist item, never batched** for every `needs-eyes` item, and for
+Interview rule: **one question per checklist item, never batched** for every `needs-eyes` item, and for
 every item under `human-required`. This is a deliberate exception to devcycle's batched-interview
 standard, because findings quality drops when items are bundled. Each question covers exactly
 one item and tells the human how to observe it (where to click, which viewport, which theme).
@@ -176,7 +176,7 @@ cap, as `playbooks/reviewing-the-branch.md` § Configuration reads it — a deli
 entry, `undecided` items go straight to the question below, with no re-walk, and `toFix` items run a
 fix round; with neither, walk as § The walkthrough says.
 
-**The question.** While `undecided` is non-empty, the stage does not hand off to finish. Ask ONE
+**The question.** While `undecided` is non-empty, the stage does not hand off to finish. Ask one
 AskUserQuestion listing each by `#<n>`, severity and its one-line symptom: **Fix them on this branch
 now** · **Waive them** (with a reason) · **Accept them as known carry-overs**. A per-item split comes
 through Other, which appends `user-correction-at-gate` (`references/ledger.md`). Record one ledger

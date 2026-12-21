@@ -38,11 +38,10 @@ boundary time, and `startedAt` as the `updated:` timestamp `state.md` carried wh
 **entered** (the value written from
 `node "${CLAUDE_PLUGIN_ROOT}/scripts/stamp.mjs" now` when the state file was last rewritten to enter
 this stage), never the boundary time.
-`[startedAt, endedAt)` is the window `scripts/doctor.mjs` joins cost to: sourcing `startedAt` from
-stage entry makes it span the stage's work — including a stage entered in one session and completed
-in a later `/devcycle:continue` session, whose cost would otherwise land in `unattributed` or
-forward-fill to `devcycle:continue` — and a boundary that emits a handoff block without the record
-line leaves that stage's cost unattributable. A stage skipped before entry is the one case with two
+`[startedAt, endedAt)` is the window `scripts/doctor.mjs` joins cost to, so `startedAt` comes from
+stage entry: the window then spans the stage's work, including a stage entered in one session and
+completed in a later `/devcycle:continue` session. A boundary that emits a handoff block without the
+record line leaves that stage's cost unattributable. A stage skipped before entry is the one case with two
 lines at one boundary: the judging stage's own, then the skipped stage's, outcome `skipped`, whose
 `startedAt` and `endedAt` are both the boundary time — a zero-width window that is charged nothing.
 
@@ -119,10 +118,10 @@ fallback answer says it is one; it is never free to stay.
 
 ## Await the context action — never run past a recommended compact or clear
 
-Emitting the handoff block is NOT permission to continue. **Only a `Continue` action lets the
-pipeline proceed past that boundary in the same turn**, and `Continue` is only ever reached
+Emitting the handoff block is not permission to continue. Only a `Continue` action lets the
+pipeline proceed past that boundary in the same turn, and `Continue` is reached only
 through the table above and the reset rule. For `Clear + /devcycle:continue` and `Fresh session`,
-STOP after the block and wait: the user must run `/clear` (or explicitly tell you to continue
+stop after the block and wait: the user must run `/clear` (or explicitly tell you to continue
 anyway) before **any work past that boundary** begins — the next stage, or the next wave
 within execution. Every boundary the table names is a boundary in this sense: finishing wave 1
 of 3 halts exactly as hard as finishing a stage, and dispatching wave 2's implementers is work
@@ -144,11 +143,9 @@ the next stage's first work. A walked session that ends its turn after a `Contin
 mark without that `--pending` mark is sent back once by `hooks/proceed-guard.mjs`; ending the turn
 again ends it.
 
-The gate is unconditional for the agent and overridable only by the user. The orchestrator may
-not decide on its own judgment that this particular boundary is cheap enough to run through —
-that judgment is what the table and the reset rule already made. How small the plan is, how few waves
-are left, and how urgent the run feels are not exceptions; they are the reasons the gate is
-written down rather than left to judgment. `/clear` ends the session by design; state the
+The gate is unconditional for the agent and overridable only by the user: the table and the reset
+rule already made the judgment that a boundary is worth a clear, so plan size, waves left and
+urgency are not exceptions. `/clear` ends the session by design; state the
 `/devcycle:continue` resume path in the same message you halt on.
 
 **Unattended execution.** On a cycle opted in at execution start — by the user's answer there, or

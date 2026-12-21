@@ -720,6 +720,8 @@ test("executing-waves/branch-discipline-preflight — the topic branch is cut be
 test("executing-waves/branch-switch-mid-wave — the branch is re-checked before every commit", () => {
   assert.ok(read("playbooks/executing-waves.md").includes("`git rev-parse --abbrev-ref HEAD`"), "no pre-commit re-check in executing-waves");
   assert.ok(citesPath("playbooks/executing-waves.md", "references/branch.md"), "executing-waves no longer cites references/branch.md");
+  assert.match(read("references/branch.md"), /A mismatch\s+stops the run and surfaces the discrepancy/, "a branch mismatch no longer stops the run");
+  assert.match(read("playbooks/executing-waves.md"), /dispatch prompt never\s+instructs the implementer to commit, stage, or push/, "the dispatch prompt may tell the implementer to commit");
 });
 
 test("executing-waves/file-backed-evidence — the evidence paths and report shape are pinned", () => {
@@ -756,7 +758,8 @@ test("executing-waves/green-gate-discipline — the gate step runs task-commit.m
   assert.match(t, /\n6\. \*\*Green gate/);
   assert.ok(t.includes("task-commit.mjs"), "the gate no longer runs through task-commit.mjs");
   assert.ok(read("scripts/task-ledger.mjs").includes('"rejected (green gate:"'), "the gate's rejection ledger shape changed");
-  assert.ok(read("agents/implementer.md").includes("git commit"), "the implementer no longer names the commit it must not run");
+  assert.match(read("agents/implementer.md"), /never run `git commit`, stage a commit, or push/i, "the implementer's rule against committing is gone or inverted");
+  assert.match(t, /re-runs the test command itself and reads the exit status\s+—\s+never the implementer's word/, "the gate no longer re-runs the tests itself instead of trusting the implementer");
 });
 
 test("executing-waves/handoff-block-shape — six fields, a lead line, and the sanctioned first-field labels", () => {
@@ -1120,6 +1123,8 @@ test("step 6 proves the task's commit through task-commit.mjs and names the unru
   const gate = read("playbooks/executing-waves.md").match(/\n6\. \*\*Green gate[\s\S]*?\n7\. /)?.[0] ?? "";
   assert.ok(gate.includes("task-commit.mjs"), "step 6 must run task-commit.mjs");
   assert.ok(gate.includes("`proof-unrunnable`"), "step 6 no longer names the proof-unrunnable outcome");
+  assert.match(gate, /`task-commit\.mjs` on the main thread,\s+never from a dispatch/, "step 6 no longer keeps the commit on the main thread");
+  assert.match(gate, /in a scratch worktree detached at that commit/, "step 6 no longer proves the commit in a scratch worktree");
 });
 
 // #374: two coordinator turns per task fold into the scripts before them — intake writes the reviewer brief at
@@ -1273,7 +1278,6 @@ const GATE_PHRASES = [
   /\bthe\s+user'?s?\s+explicit\s+(?:approval|call|decision|permission)\b/i,
   // presenting options for the user to pick from
   /\blet\s+the\s+user\s+(?:choose|decide|pick)\b/i,
-  /\bONE\s+question\s+per\b/,
 ];
 // A denial contains the gate phrasing by construction ("never asks for confirmation"), so matching
 // the phrase alone counted a surface that states it gates nothing as a gate, and then demanded a
@@ -2683,6 +2687,7 @@ test("commands/stop.md states the literal TaskStop input and runs only stop-cycl
   assert.match(text, /^disable-model-invocation: true$/m);
   assert.ok(text.includes('`{"task_id": "<id>"}`'), "the literal TaskStop input is what survives a denied ToolSearch");
   assert.ok(text.includes("`select:TaskStop`"), "the one search the guard allows");
+  assert.match(text, /ask nothing and confirm nothing/i, "stop no longer acts without asking");
   const commands = [...text.matchAll(/^\s*node .*$/gm)].map((m) => m[0].trim());
   assert.deepEqual(commands, [
     'node "${CLAUDE_PLUGIN_ROOT}/scripts/stop-cycle.mjs" list',

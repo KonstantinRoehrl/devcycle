@@ -508,6 +508,37 @@ function sectionLabels(ctx) {
     });
 }
 
+// The commands that carry an `$ARGUMENTS` substitution point, with how many each has; the platform
+// substitutes every occurrence in a command, so a mention anywhere else is replaced with the arguments' text.
+export const ARGUMENTS_SUBSTITUTIONS = { "commands/cycle.md": 2, "commands/reconcile.md": 1, "commands/verify.md": 1 };
+
+const EMPHASIS_RE = /(?<![\w-])(NEVER|MUST|ALWAYS|ONLY|IMPORTANT|CRITICAL|DO NOT)(?![\w-])/;
+const RATIONALISATION_TABLE_RE = /^\s*\|\s*Rationali[sz]ation\s*\|/i;
+const STANDARD = "CONTRIBUTING.md § Writing instructions";
+
+// 42. Instruction text states a rule plainly (CONTRIBUTING.md § Writing instructions): no capitalised
+//     emphasis outside code, no anti-rationalisation table, and `$ARGUMENTS` only at a command's
+//     substitution point, because the platform replaces every occurrence with the arguments' text.
+function instructionStyle(ctx) {
+  for (const [p, text] of ctx.surfaceTexts) {
+    const file = ctx.rel(p);
+    let fenced = false;
+    let arguments_ = 0;
+    text.split("\n").forEach((line, i) => {
+      const at = `${file}:${i + 1}`;
+      for (let n = line.split("$ARGUMENTS").length - 1; n > 0; n--)
+        if (++arguments_ > (ARGUMENTS_SUBSTITUTIONS[file] ?? 0))
+          ctx.fail(`${at}: $ARGUMENTS outside a substitution point; name the arguments in words (${STANDARD})`);
+      if (/^\s*(```|~~~)/.test(line)) fenced = !fenced;
+      else if (!fenced) {
+        const word = line.replace(/(`+)[^`]*?\1/g, "").match(EMPHASIS_RE)?.[1];
+        if (word) ctx.fail(`${at}: capitalised emphasis "${word}"; state the rule plainly (${STANDARD})`);
+        if (RATIONALISATION_TABLE_RE.test(line)) ctx.fail(`${at}: anti-rationalisation table; drop it (${STANDARD})`);
+      }
+    });
+  }
+}
+
 // --- manifests ---
 function manifests(ctx) {
   const { fail } = ctx;
@@ -1080,6 +1111,10 @@ function culpritVocabulary(ctx) {
   }
 }
 
+// The two closures every cycle loads: check 15 requires their all-hops ceiling, so deleting the key
+// cannot switch the ceiling off.
+const CYCLE_ENTRY_ALL_HOPS = new Set(["playbooks/reviewing-the-branch.md", "playbooks/planning-waves.md"]);
+
 function contextBudget(ctx) {
   const { root, fail, namesIn, measured, decisionsText } = ctx;
   const { budgets, parsed: budgetsParsed } = ctx.budgetBaseline;
@@ -1142,6 +1177,8 @@ function contextBudget(ctx) {
           );
         const allHopsKey = `allHopsBytes:${p}`;
         const allHopsLimit = budgetsParsed ? budgets[allHopsKey] : undefined;
+        if (allHopsLimit === undefined && budgetsParsed && CYCLE_ENTRY_ALL_HOPS.has(p))
+          fail(`${allHopsKey}: no ceiling in ${BUDGET_PATH} — every cycle loads this closure, so its all-hops ceiling is required; restore it`);
         if (allHopsLimit !== undefined) {
           if (!Number.isInteger(allHopsLimit)) fail(`${BUDGET_PATH}: ${allHopsKey} must be an integer, got ${JSON.stringify(allHopsLimit)}`);
           else if (measured.surface[allHopsKey] > allHopsLimit)
@@ -1851,6 +1888,7 @@ export const CHECKS = [
   { id: "39", title: "promise P9: built on superpowers, unmodified", run: promiseP9 },
   { id: "40", title: "every relative markdown link names a file, and a heading that file has", run: relativeLinks },
   { id: "41", title: "every §M label cited has a definition", run: sectionLabels },
+  { id: "42", title: "instruction text states its rules plainly", run: instructionStyle },
 ];
 
 // Runs the registered checks, in CHECKS order, only those named when `ids` is given. An id no check is

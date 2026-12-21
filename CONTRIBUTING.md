@@ -99,6 +99,27 @@ A third form, the section read, loads one `##` section:
 `node scripts/read-section.mjs references/<file>.md <slug>` prints it. `references/README.md`
 § Citation grammar owns when a citation may take it.
 
+## Writing instructions
+
+Text a model runs on (`commands/`, `playbooks/`, `references/`, `agents/`, `skills/`) follows
+eight rules:
+
+1. Write only what the model does not already know.
+2. No repository overviews in agent files.
+3. No emphatic wording: plain statements, no capitalised emphasis words, no anti-rationalisation tables.
+4. Give a reason only where judgment is needed.
+5. Give exact commands for fragile steps.
+6. Progressive disclosure: a hot-path file points to detail instead of holding it.
+7. Deterministic work goes in scripts, and prose never restates a script.
+8. No history in runtime text (incident narrative, dates, measurements, ids from uncommitted
+   specs): it goes to `docs/decisions/README.md`. One term per role. `$ARGUMENTS` only where
+   substitution is meant.
+
+`scripts/validate.mjs` check 42 lints rule 3's words (NEVER, MUST, ALWAYS, ONLY, IMPORTANT,
+CRITICAL and the phrase DO NOT, case-sensitive, outside code), "Rationalization | Reality"
+tables, and `$ARGUMENTS` outside the commands that substitute it. Dates and history are left to
+review.
+
 ## Changing a cycle's on-disk format
 
 `references/resume.md` § The format row owns what the `format:` row means. This is when it rises: any change that would make an in-flight cycle read wrongly, meaning a removed or renamed `state.md` row, or a changed ledger event line or `Plan:`/`Run:` header. To bump it:

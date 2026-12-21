@@ -1152,6 +1152,13 @@ test("a push names the default branch in a spelling the guard normalizes: prefix
     assert.equal(decideMain(cwd, cmd), "deny", cmd);
 });
 
+test("a push names a protected branch as heads/<name>, which git resolves to refs/heads/<name>", () => {
+  const { cwd } = topicRepo();
+  for (const cmd of ["git push origin feat/thing:heads/main", "git push origin heads/main", "git push origin feat/thing:heads/dev", "git push origin +heads/main",
+    "git push origin feat/thing:refs/heads/heads/main"])
+    assert.equal(decideMain(cwd, cmd), "deny", cmd);
+});
+
 test("a push whose destination is a tag, a topic branch or a non-branch ref passes", () => {
   const { cwd } = topicRepo();
   for (const cmd of ["git push origin refs/tags/v1", "git push --tags origin", "git push origin feat/thing:refs/heads/feat/other", "git push -o ci.skip origin feat/thing",

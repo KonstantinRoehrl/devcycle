@@ -49,10 +49,8 @@ shipping a silently weakened bar.
 
 ## The machine block
 
-These values are initial assumptions to calibrate, not measured optima. They are grounded in the
-spec's § 2 Calibration against the 2026-09-10 corpus, whose five priced culprit keys set the
-minimum-sample floor and the starting percentiles. Revise them here, in this block, and the
-readers pick up the new numbers with no code change.
+These values are initial assumptions to calibrate, not measured optima. Revise them here, in this
+block, and the readers pick up the new numbers with no code change.
 
 <!-- reinforcement-policy:begin -->
 ```json

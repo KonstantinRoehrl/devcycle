@@ -112,8 +112,7 @@ unverified slice is never reported as mined.
 A **single** dispatch reads the **full** observation store — via `node "${CLAUDE_PLUGIN_ROOT}/scripts/dream.mjs" --observations-deduped`, which collapses one utterance mined across sibling session files so occurrence counts are not inflated — and the journal's grouped events at the
 caller's tier — the only stage where cross-session evidence and contradiction detection are
 possible at all. **It assigns every candidate a culprit-id before it clusters**: the nearest
-`${CLAUDE_PLUGIN_ROOT}/references/culprits.json` slug, or a minted `novel:<slug>` under D1's
-canonicalization rule. Identity is the id; clustering only groups what already has one.
+`${CLAUDE_PLUGIN_ROOT}/references/culprits.json` slug, or a minted `novel:<kebab-slug>`. Identity is the id; clustering only groups what already has one.
 
 Dedup the minted ids against `node "${CLAUDE_PLUGIN_ROOT}/scripts/dream.mjs" --novel-slugs` before
 proposing any of them: two independently-worded `novel:` slugs for one pattern merge here, with the
@@ -125,8 +124,8 @@ structured stores, never against transcript text, so echoing one cannot seed a l
 
 A record that predates culprit-ids cannot be matched this way. Run
 `--legacy-similar "<candidate title>"` and carry any hits into Confirm as a **duplicate hint** for a
-human to judge. A hint never suppresses: signature matching measured 0/26 and 1/30 on real corpora,
-so an automatic fallback would read as coverage it does not provide.
+human to judge. A hint never suppresses: signature matching is unreliable on real corpora, so an
+automatic fallback would read as coverage it does not provide.
 
 **Contradictions are never resolved by recency** — "latest" can reintroduce a corrected mistake. Each
 pair becomes a `contradiction-resolution` candidate, both sides kept, resolved by a human at Confirm.
@@ -199,7 +198,7 @@ nothing, deleting no memory, starting no cycle, emitting no handoff block.
    many promotion records will be written, how many memories deleted.
 4. **Route every candidate, and get both routings confirmed.**
    - **fault** — `repo` (the repo's own defect) or `pipeline` (devcycle's own). A pipeline-fault
-     candidate never lands locally: render it as a D4 issue draft and file it only on per-item
+     candidate never lands locally: render it as an issue draft and file it only on per-item
      consent.
    - **scope**, for repo-fault candidates only — `repo-devs` (written to `docs/devcycle/lessons.md`,
      committed per the `knobs:` line's `docTrackingPolicy` and subject to the host
@@ -229,8 +228,7 @@ nothing, deleting no memory, starting no cycle, emitting no handoff block.
    the fixed doctor directory (playbooks/profiling-sessions.md owns its resolution), proposes the
    undo *edit* and a **revert** lifecycle record — never `git revert`, since recorded `commit:` shas
    predate squash-merging and often do not resolve on the integration branch. Both carry the
-   prior-lifecycle hint: a lifecycle record surfaces here as advice, never a hard suppression (the
-   D-5 hint pattern), so re-proposing a retired or reverted lesson stays a human call.
+   prior-lifecycle hint: a lifecycle record surfaces here as advice, never a hard suppression, so re-proposing a retired or reverted lesson stays a human call.
 
    Write either record with the lifecycle writer, which tags it so it never reads back as a landing:
    write the JSON to a scratch file and pass it as `node "${CLAUDE_PLUGIN_ROOT}/scripts/dream.mjs"

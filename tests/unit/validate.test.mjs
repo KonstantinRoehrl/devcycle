@@ -10,7 +10,7 @@ import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { DECISIONS_DOC, ASSUMPTIONS_DOC } from "../../scripts/doc-paths.mjs";
 import { gitInit, commitAll, makePluginFixture as makeBaseFixture, writeInto, runValidate, checkResult, recordBudgets, rebaseline, FIXTURE_PLAYBOOK_HEAD } from "./helpers.mjs";
 import { recordStoreTrackingErrors, docsSubdirTrackingErrors } from "../../scripts/validate.mjs";
-import { CHECKS, RESERVED_CHECK_IDS, formatResult, runChecks, buildContext } from "../../scripts/validate-checks.mjs";
+import { CHECKS, RESERVED_CHECK_IDS, ARGUMENTS_SUBSTITUTIONS, formatResult, runChecks, buildContext } from "../../scripts/validate-checks.mjs";
 import { closure } from "../../scripts/context-closure.mjs";
 import { ROLES_TABLE_HEAD, rolesTableRows } from "../../scripts/model-policy.mjs";
 
@@ -2588,6 +2588,31 @@ test("context budget: an allHopsBytes ceiling below the entry's all-hops closure
   failsWith(checkResult(dir, ["15"]), /allHopsBytes:playbooks\/demoing-things\.md/);
 });
 
+// The two closures every cycle loads keep their all-hops ceiling: deleting the key would otherwise
+// turn the ceiling off and still pass.
+for (const cycleEntry of ["playbooks/reviewing-the-branch.md", "playbooks/planning-waves.md"]) {
+  test(`context budget: a surface-budget.json without the allHopsBytes ceiling for ${cycleEntry} fails check 15`, () => {
+    const dir = makePluginFixture();
+    writeInto(dir, cycleEntry, "# Cycle entry\n\nA fixture playbook every cycle loads.\n");
+    budgetEntryPoints(dir, cycleEntry);
+    const path = join(dir, "tests/fixtures/surface-budget.json");
+    const surface = JSON.parse(readFileSync(path, "utf8"));
+    const key = `allHopsBytes:${cycleEntry}`;
+    writeInto(dir, "tests/fixtures/surface-budget.json", JSON.stringify({ ...surface, [key]: 1000000 }, null, 2) + "\n");
+    ok(checkResult(dir, ["15"]));
+    delete surface[key];
+    writeInto(dir, "tests/fixtures/surface-budget.json", JSON.stringify(surface, null, 2) + "\n");
+    failsWith(checkResult(dir, ["15"]), new RegExp(`${key.replace(/[.]/g, "\\.")}: no ceiling in tests/fixtures/surface-budget\\.json`));
+  });
+}
+
+test("context budget: the real tree holds both cycle-entry all-hops ceilings and passes check 15", () => {
+  const surface = JSON.parse(readFileSync(join(REPO_ROOT, "tests/fixtures/surface-budget.json"), "utf8"));
+  assert.ok(Number.isInteger(surface["allHopsBytes:playbooks/reviewing-the-branch.md"]));
+  assert.ok(Number.isInteger(surface["allHopsBytes:playbooks/planning-waves.md"]));
+  ok(checkResult(REPO_ROOT, ["15"]));
+});
+
 test("budget fixtures need no matching budget: line — a log without one passes", () => {
   const dir = makePluginFixture();
   writeInto(dir, "docs/decisions/README.md", "# Decision log\n");
@@ -2728,7 +2753,7 @@ test("validate --check refuses a command line it cannot classify instead of runn
 test("registry: every check is registered once, after the first half, and no reserved number is reused", () => {
   const ids = CHECKS.map((c) => c.id);
   assert.deepEqual(ids.slice(21), ["15", "17", "18", "19", "20", "21", "22", "23", "24", "25", "record-stores", "26", "27",
-    "29", "30", "31", "32", "34", "35", "36", "37", "38", "39", "40", "41"]);
+    "29", "30", "31", "32", "34", "35", "36", "37", "38", "39", "40", "41", "42"]);
   assert.deepEqual(RESERVED_CHECK_IDS, ["16", "28", "33"]);
   for (const id of RESERVED_CHECK_IDS) assert.ok(!ids.includes(id), `reserved check ${id} is registered`);
 });
@@ -2785,4 +2810,35 @@ test("check 41 fails a §M citation with no definition and passes a defined one"
   failsWith(checkResult(dir, ["41"]), /references\/labels\.md:3 → §M7 \(no definition in surface\)/);
   writeInto(dir, "CONTRIBUTING.md", "# Contributing\n\n- **§M7** the defined label.\n");
   ok(checkResult(dir, ["41"]));
+});
+
+// --- check 42: the instruction-writing lint (CONTRIBUTING.md § Writing instructions) ---
+
+test("check 42 fails a capitalised emphasis word and passes code, compounds, verdict tokens and the hard STOP", () => {
+  const dir = makePluginFixture();
+  writeInto(dir, "playbooks/lint.md",
+    "# Lint\n\nYou NEVER push.\nRun `NEVER` as a literal.\nA READ-ONLY step, a GO or NO-GO verdict, then a hard STOP.\n\n```\nMUST stay in a fence\n```\nnever is fine in lower case.\n");
+  const r = checkResult(dir, ["42"]);
+  failsWith(r, /playbooks\/lint\.md:3: capitalised emphasis "NEVER"/);
+  assert.equal(r.stderr.split("\n").filter((l) => l.startsWith(" - ")).length, 1, r.stderr);
+});
+
+test("check 42 fails DO NOT and an anti-rationalisation table", () => {
+  const dir = makePluginFixture();
+  writeInto(dir, "references/lint.md", "# Lint\n\nDO NOT skip it.\n\n| Rationalization | Reality |\n| --- | --- |\n| a | b |\n");
+  failsWith(checkResult(dir, ["42"]),
+    /references\/lint\.md:3: capitalised emphasis "DO NOT"/,
+    /references\/lint\.md:5: anti-rationalisation table/);
+});
+
+test("check 42 allows $ARGUMENTS only at the commands' substitution points", () => {
+  assert.deepEqual(ARGUMENTS_SUBSTITUTIONS, { "commands/cycle.md": 2, "commands/reconcile.md": 1, "commands/verify.md": 1 });
+  const dir = makePluginFixture();
+  writeInto(dir, "commands/cycle.md", "# Cycle\n\nRun the request in `$ARGUMENTS`.\n\nJudge `$ARGUMENTS` on three axes.\n");
+  ok(checkResult(dir, ["42"]));
+  writeInto(dir, "commands/cycle.md", "# Cycle\n\nRun `$ARGUMENTS`.\n\nJudge `$ARGUMENTS`.\n\nAnd `$ARGUMENTS` again.\n");
+  writeInto(dir, "commands/maintain.md", "# Maintain\n\n**`$ARGUMENTS` grammar.**\n");
+  failsWith(checkResult(dir, ["42"]),
+    /commands\/cycle\.md:7: \$ARGUMENTS outside a substitution point/,
+    /commands\/maintain\.md:3: \$ARGUMENTS outside a substitution point/);
 });

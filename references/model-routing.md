@@ -23,8 +23,8 @@ resolves the same way:
 Derivation picks between two tiers — defined by capability, never by a
 model id written here, because ids in playbook prose rot as models change:
 
-- **session tier** — dispatch with NO model override, so the subagent
-  inherits this coordinator session's own model: the strongest model the
+- **session tier** — dispatch with no model override, so the subagent
+  inherits this orchestrator's own model: the strongest model the
   user has already sanctioned, tracking model generations without this
   playbook naming any. In a driven run the session tier is the cycle's **ceiling**, the drive
   row's `model=` (`references/drive.md`). The coordinator there runs below it, so a session-tier
@@ -65,17 +65,17 @@ never above the approved one, and a set `taskReviewerModel` is held at or below 
 fast tier, always — read-only work whose output is a map rather than a judgment. The session tier
 remains for dispatches that must judge: review, diagnosis, design.
 
-**The ceiling.** No dispatch, by any path — `auto`, a pool, or a pin — resolves
-to a model above the orchestrator's own tier. In a driven run the orchestrator's tier is the
-ceiling's, the model the cycle was opted in on, not the coordinator's. Ordering is by family, held in
+**The ceiling** is the tier of the orchestrator, the session that dispatches subagents; in a driven
+run it is the model the cycle was opted in on, which the `coordinator` role runs below. No dispatch,
+by any path — `auto`, a pool, or a pin — resolves to a model above it. Ordering is by family, held in
 `${CLAUDE_PLUGIN_ROOT}/references/model-tiers.json` rather than in this text; a newer model of a
 weaker family does not outrank an older model of a stronger one. A pick above the
 ceiling clamps to the highest entry at or below it; a pin has no lower entry to
-fall to, so a pin above the ceiling clamps to the orchestrator's own id, dispatched
+fall to, so a pin above the ceiling clamps to the ceiling's own id, dispatched
 as an explicit override. Where nothing qualifies — an
-id or an orchestrator the table cannot rank, or a pool whose every rung sits above
-the orchestrator — resolution dispatches with no model override at all, the one
-form that cannot exceed the orchestrator by construction. A clamp is logged, never
+id or a ceiling the table cannot rank, or a pool whose every rung sits above
+the ceiling — resolution dispatches with no model override at all, the one
+form that cannot exceed the ceiling by construction. A clamp is logged, never
 silent. The only path above the ceiling is a driven task the user allowed at the start (`references/drive.md`
 § The start path), for its implementer and reviewer, listed only by a rule in `references/model-policy.json`'s
 `qualifiedRules` that passed the bar `scripts/routing-bar.mjs` judges (the bar is set in
@@ -85,7 +85,7 @@ A pinned or ceiling id is dispatched as its family's alias, the only form the Ag
 `agent-model-aliases` row of `references/platform-sources.md` § Facts), and the dispatch row records
 that alias as `dispatchModel`, and the `--model` value, else a set knob's whole value (a pool's list
 included), as `requestedModel`. An id no alias matches dispatches with no model override, the form
-that cannot exceed the orchestrator.
+that cannot exceed the ceiling.
 
 **Resolving a configured knob.** `scripts/task-dispatch.mjs` resolves `implementerModel` and
 `taskReviewerModel` per dispatch. The branch review and the on-device walkthrough are not dispatched
@@ -135,7 +135,7 @@ Brainstorm's `devcycle:researcher` has no role row, because it runs at the sessi
 
 Planning names the model of every dispatch it makes (`--role research|spike|drafter|repair|checker`,
 with the drafter's facts `codePinned`, `newAbstraction`, `maxFiles` and `crossPackage`): a fast-tier
-dispatch names the fast-tier id, and a session-tier one names the orchestrator's own id rather than
+dispatch names the fast-tier id, and a session-tier one names the ceiling's own id rather than
 omitting the override, so a configured default subagent model cannot take it over.
 `references/delegated-planning.md` owns the role, `repair` included.
 

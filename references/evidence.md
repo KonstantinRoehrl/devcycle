@@ -58,7 +58,7 @@ form is retired.
 ## Preloading a class into a brief
 
 The content a dispatching stage splices into a task's brief, per class: `red-green` at
-`thorough`, the relevant **superpowers:test-driven-development** content (REQUIRED);
+`thorough`, the relevant **superpowers:test-driven-development** content (required);
 `red-green` at `lean`/`standard`, an excerpt carrying exactly three things and nothing beyond
 them — write the failing test first, run it and capture the red output before writing
 implementation code, then write only enough code to pass and capture the green output;

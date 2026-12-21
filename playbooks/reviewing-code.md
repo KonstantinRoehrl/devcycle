@@ -197,7 +197,7 @@ re-run every unrecorded reviewer from the clean tree.
 ## 4. Fresh context, verify → dedup → rank, and what this returns
 
 **Fresh context is bias control and non-negotiable.** A reviewer that watched the code being written
-reviews the author's intention instead of the code, so reviewers receive ONLY the scope, the criteria
+reviews the author's intention instead of the code, so reviewers receive only the scope, the criteria
 and the spec path — never the authoring conversation, task reports, or implementer reasoning — and a
 caller carrying authoring context dispatches fresh reviewers rather than reviewing directly. This
 rule and its rationale live here; callers name it and do not restate it.

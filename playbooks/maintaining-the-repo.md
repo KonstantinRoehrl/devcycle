@@ -14,7 +14,7 @@ stays inside § Boundaries.
 
 - No argument → the whole repository.
 - A `<concern>` argument, handed over by `commands/maintain.md` (which owns
-  the `$ARGUMENTS` grammar; never re-derive it here) → the concern narrows the criteria the audit
+  the argument grammar; never re-derive it here) → the concern narrows the criteria the audit
   confirms.
 
 maintain has no branch scope: longitudinal health is a whole-repo property.

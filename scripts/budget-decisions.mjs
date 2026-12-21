@@ -7,6 +7,7 @@
 //                                decision entry; never raises a key, leaves the hand-set line caps
 //   --check-raises --base <ref>  fails each ceiling above its value at the merge base with <ref>
 //                                unless the decisions log's newest `budget:` line for the key names it
+//                                and this change added that line (the merge base's log lacks it)
 //
 // A decision that raises a ceiling carries one machine line per key, `budget: <fixture-basename> <key>
 // <value>`, at the start of a line. The log is newest first, so the first line for a key is its
@@ -109,17 +110,35 @@ export function measureBudgets(root) {
   return { surface, context };
 }
 
-// One message per ceiling that is above its value at the base, or new since it, whose newest recorded
-// `budget:` line does not name its current value. A cut or an unchanged key is never reported.
-export function raisedBudgetErrors({ fixtures, baseFixtures, logText, logPath = DECISIONS_DOC }) {
+// How many times each `budget: <fixture> <key> <value>` line occurs in a log, keyed by the line's
+// three fields, so a line the base already carried can be told from one a change added.
+function budgetLineCounts(logText) {
+  const counts = new Map();
+  for (const line of logText.split("\n")) {
+    const m = BUDGET_LINE.exec(line);
+    if (!m) continue;
+    const triple = `${m[1]} ${m[2]} ${m[3]}`;
+    counts.set(triple, (counts.get(triple) ?? 0) + 1);
+  }
+  return counts;
+}
+
+// One message per ceiling that is above its value at the base, or new since it, unless its newest
+// recorded `budget:` line names its current value and is new in this change — an older line that
+// `--lower` or a hand trim left behind never authorises raising the ceiling back. A cut or an
+// unchanged key is never reported. `baseLogText` is the decisions log at the base.
+export function raisedBudgetErrors({ fixtures, baseFixtures, logText, baseLogText = "", logPath = DECISIONS_DOC }) {
   const { recorded, errors } = recordedBudgets(logText);
+  const nowCounts = budgetLineCounts(logText);
+  const baseCounts = budgetLineCounts(baseLogText);
   const out = errors.map((e) => `${logPath}:${e.line}: ${e.message}`);
   for (const [fixture, values] of Object.entries(fixtures))
     for (const [name, value] of Object.entries(values)) {
       if (!Number.isInteger(value)) continue;
       const base = baseFixtures[fixture]?.[name];
       if (Number.isInteger(base) && value <= base) continue;
-      if (newestRecorded(recorded, fixture, name)?.value === value) continue;
+      const triple = `${fixture} ${name} ${value}`;
+      if (newestRecorded(recorded, fixture, name)?.value === value && (nowCounts.get(triple) ?? 0) > (baseCounts.get(triple) ?? 0)) continue;
       const since = Number.isInteger(base) ? `above the base's ${base}` : "new since the base";
       out.push(
         `tests/fixtures/${fixture}: ${name} is ${value}, ${since} — ` +
@@ -163,16 +182,32 @@ function fixturesAt(root, sha) {
   return out;
 }
 
+// The decisions log at <sha>: "" when the base has no such file, null when git cannot say.
+function decisionsLogAt(root, sha) {
+  const listed = gitIn(root, ["ls-tree", sha, "--", DECISIONS_DOC]);
+  if (listed.status !== 0) return null;
+  if (listed.stdout.trim() === "") return "";
+  const shown = gitIn(root, ["show", `${sha}:${DECISIONS_DOC}`]);
+  return shown.status === 0 ? shown.stdout : null;
+}
+
 function checkRaises(root, base) {
   const mergeBase = gitIn(root, ["merge-base", base, "HEAD"]);
   if (mergeBase.status !== 0) {
     console.error(`budget-decisions: cannot find a merge base of "${base}" and HEAD`);
     return 1;
   }
+  const mergeBaseSha = mergeBase.stdout.trim();
+  const baseLog = decisionsLogAt(root, mergeBaseSha);
+  if (baseLog === null) {
+    console.error(`budget-decisions: cannot read ${DECISIONS_DOC} at the merge base of "${base}" and HEAD`);
+    return 1;
+  }
   const logFile = join(root, DECISIONS_DOC);
   const errors = raisedBudgetErrors({
     fixtures: Object.fromEntries(FIXTURE_NAMES.map((n) => [n, JSON.parse(readFileSync(fixtureFile(root, n), "utf8"))])),
-    baseFixtures: fixturesAt(root, mergeBase.stdout.trim()),
+    baseFixtures: fixturesAt(root, mergeBaseSha),
+    baseLogText: baseLog,
     logText: existsSync(logFile) ? readFileSync(logFile, "utf8") : "",
   });
   if (errors.length === 0) {
