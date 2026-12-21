@@ -1,7 +1,18 @@
-// scripts/budget-decisions.mjs: a budget fixture equals what the decisions log records.
+// scripts/budget-decisions.mjs: the decisions log's `budget:` lines, the measured figures, and the
+// one-way ceiling tools (--lower and --check-raises).
 import test from "node:test";
 import assert from "node:assert/strict";
-import { recordedBudgets, budgetDecisionErrors, newestRecorded } from "../../scripts/budget-decisions.mjs";
+import { spawnSync } from "node:child_process";
+import { readFileSync, rmSync } from "node:fs";
+import { join } from "node:path";
+import { recordedBudgets, raisedBudgetErrors, newestRecorded, measureBudgets } from "../../scripts/budget-decisions.mjs";
+import { closure } from "../../scripts/context-closure.mjs";
+import { makePluginFixture, writeInto, gitInit, commitAll } from "./helpers.mjs";
+
+const CLI = join(process.cwd(), "scripts/budget-decisions.mjs");
+const cli = (args, cwd) => spawnSync(process.execPath, [CLI, ...args], { cwd, encoding: "utf8" });
+const fixtureOf = (dir, name) => JSON.parse(readFileSync(join(dir, "tests/fixtures", name), "utf8"));
+const DOC = "docs/decisions/README.md";
 
 const log = (...lines) => ["# Decision log", "", ...lines, ""].join("\n");
 
@@ -11,68 +22,6 @@ test("the first budget line for a key is its recorded value — the log is newes
   assert.equal(recorded.get("surface-budget.json surfaceTotal").value, 5000);
 });
 
-test("a value equal to the recorded figure passes; a raise above it fails naming the line it needs", () => {
-  const logText = log("budget: surface-budget.json surfaceTotal 5000");
-  assert.deepEqual(budgetDecisionErrors({ fixtures: { "surface-budget.json": { surfaceTotal: 5000 } }, logText }), []);
-  const [err] = budgetDecisionErrors({ fixtures: { "surface-budget.json": { surfaceTotal: 5001 } }, logText });
-  assert.match(err, /surfaceTotal is 5001, above the newest recorded figure 5000/);
-  assert.match(err, /budget: surface-budget\.json surfaceTotal 5001/);
-});
-
-test("a value below the recorded figure fails too — a cut records its figure", () => {
-  const logText = log("budget: surface-budget.json surfaceTotal 5000");
-  const errors = budgetDecisionErrors({ fixtures: { "surface-budget.json": { surfaceTotal: 4990 } }, logText });
-  assert.deepEqual(errors, [
-    'tests/fixtures/surface-budget.json: surfaceTotal is 4990, below the newest recorded figure 5000 (docs/decisions/README.md:3) — ' +
-      'a cut records its figure: add "budget: surface-budget.json surfaceTotal 4990" in docs/decisions/README.md',
-  ]);
-});
-
-test("an unrecorded key counts as 0, so any value fails", () => {
-  const [err] = budgetDecisionErrors({ fixtures: { "context-budget.json": { "playbooks/a.md": 10 } }, logText: log() });
-  assert.match(err, /playbooks\/a\.md is 10, above the unrecorded 0/);
-});
-
-test("a line naming an unknown fixture or key fails, unless a newer line retires the key", () => {
-  const fixtures = { "surface-budget.json": { surfaceTotal: 1 } };
-  const stale = budgetDecisionErrors({
-    fixtures,
-    logText: log("budget: surface-budget.json surfaceTotal 1", "budget: nope.json x 3", "budget: surface-budget.json gone 4"),
-  });
-  assert.equal(stale.length, 2);
-  assert.match(stale[0], /names fixture "nope\.json"/);
-  assert.match(stale[1], /names key "gone", which surface-budget\.json does not have/);
-  // Restoring is offered first: for a reference that still exists, retiring its entry is the wrong fix.
-  assert.match(stale[1], /restore "gone" in surface-budget\.json, or retire it with a newer "budget: surface-budget\.json gone retired" line/);
-  const retired = budgetDecisionErrors({
-    fixtures,
-    logText: log("budget: surface-budget.json surfaceTotal 1", "budget: surface-budget.json gone retired", "budget: surface-budget.json gone 4"),
-  });
-  assert.deepEqual(retired, []);
-});
-
-test("a key retired in the log while its fixture still carries a value counts as unrecorded", () => {
-  const [err] = budgetDecisionErrors({
-    fixtures: { "surface-budget.json": { surfaceTotal: 5 } },
-    logText: log("budget: surface-budget.json surfaceTotal retired", "budget: surface-budget.json surfaceTotal 9"),
-  });
-  assert.match(err, /surfaceTotal is 5, above the unrecorded 0/);
-});
-
-// A negative value used to reach the cut branch with no recorded line to name, and threw — taking
-// every failure validate had already collected with it.
-for (const [state, lines] of [
-  ["no recorded line", []],
-  ["a retired newest line", ["budget: surface-budget.json surfaceTotal retired"]],
-  ["a recorded figure", ["budget: surface-budget.json surfaceTotal 5000"]],
-])
-  test(`a negative value with ${state} fails as an impossible count, naming the measured-value fix`, () => {
-    const errors = budgetDecisionErrors({ fixtures: { "surface-budget.json": { surfaceTotal: -5 } }, logText: log(...lines) });
-    assert.deepEqual(errors, [
-      "tests/fixtures/surface-budget.json: surfaceTotal is -5, not a byte or line count — set it to the measured value",
-    ]);
-  });
-
 test("newestRecorded returns a key's newest line, retired included, and nothing for an unrecorded key", () => {
   const { recorded } = recordedBudgets(
     log("budget: context-budget.json references/a.md retired", "budget: context-budget.json references/a.md 40")
@@ -81,24 +30,104 @@ test("newestRecorded returns a key's newest line, retired included, and nothing 
   assert.equal(newestRecorded(recorded, "context-budget.json", "references/b.md"), undefined);
 });
 
-test("a malformed budget line fails with its line number", () => {
-  const [err] = budgetDecisionErrors({ fixtures: {}, logText: log("budget: surface-budget.json surfaceTotal lots") });
-  assert.match(err, /docs\/decisions\/README\.md:3: malformed budget line/);
+test("measureBudgets returns the figures checks 9 and 15 measure, keyed as the fixtures key them", () => {
+  const dir = makePluginFixture();
+  try {
+    const m = measureBudgets(dir);
+    assert.ok(Number.isInteger(m.surface.surfaceTotal) && m.surface.surfaceTotal > 0, JSON.stringify(m.surface));
+    assert.equal(m.context["playbooks/demoing-things.md"], closure("playbooks/demoing-things.md", { follow: "refs", root: dir }).bytes);
+    assert.equal(m.context["commands/cycle.md"], closure("commands/cycle.md", { follow: "refs", root: dir }).bytes);
+    assert.equal(m.surface["allHopsBytes:playbooks/demoing-things.md"], closure("playbooks/demoing-things.md", { follow: "all", root: dir }).bytes);
+    for (const cap of ["commandMax", "playbookMax", "repoSkillMax"]) assert.ok(!(cap in m.surface), cap);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
-// A near-miss is never skipped: an ignored newer line that lowers a figure would leave the older,
-// higher one as the ceiling. The fixture sits at that older figure, so skipping the near-miss would
-// report nothing at all.
-for (const [shape, line] of [
-  ["an indented line", "  budget: surface-budget.json surfaceTotal 1"],
-  ["a list item", "- budget: surface-budget.json surfaceTotal 1"],
-  ["a capitalised keyword", "Budget: surface-budget.json surfaceTotal 1"],
-])
-  test(`${shape} is a malformed budget line, not an ignored one`, () => {
-    const errors = budgetDecisionErrors({
-      fixtures: { "surface-budget.json": { surfaceTotal: 5 } },
-      logText: log(line, "budget: surface-budget.json surfaceTotal 5"),
-    });
-    assert.equal(errors.length, 1);
-    assert.match(errors[0], /docs\/decisions\/README\.md:3: malformed budget line/);
+test("a raise with no budget: line naming the new figure is reported", () => {
+  const errs = raisedBudgetErrors({
+    fixtures: { "context-budget.json": { "playbooks/a.md": 120 }, "surface-budget.json": { surfaceTotal: 10 } },
+    baseFixtures: { "context-budget.json": { "playbooks/a.md": 100 }, "surface-budget.json": { surfaceTotal: 10 } },
+    logText: "# Decision log\n", logPath: DOC,
   });
+  assert.equal(errs.length, 1);
+  assert.match(errs[0], /budget: context-budget\.json playbooks\/a\.md 120/);
+});
+
+test("a recorded raise and any cut pass", () => {
+  assert.deepEqual(raisedBudgetErrors({
+    fixtures: { "context-budget.json": { "playbooks/a.md": 120, "playbooks/b.md": 50 } },
+    baseFixtures: { "context-budget.json": { "playbooks/a.md": 100, "playbooks/b.md": 80 } },
+    logText: "```text\nbudget: context-budget.json playbooks/a.md 120\n```\n", logPath: DOC,
+  }), []);
+});
+
+test("a key the base lacks is a raise", () => {
+  const errs = raisedBudgetErrors({
+    fixtures: { "context-budget.json": { "playbooks/new.md": 10 } },
+    baseFixtures: { "context-budget.json": {} }, logText: "", logPath: DOC,
+  });
+  assert.equal(errs.length, 1);
+});
+
+test("--lower brings measured ceilings down to their figures and leaves the line caps alone", () => {
+  const dir = makePluginFixture();
+  try {
+    const ctx = fixtureOf(dir, "context-budget.json");
+    writeInto(dir, "tests/fixtures/context-budget.json",
+      JSON.stringify(Object.fromEntries(Object.keys(ctx).map((k) => [k, ctx[k] + 1000])), null, 2) + "\n");
+    const surface = fixtureOf(dir, "surface-budget.json");
+    const r = cli(["--lower"], dir);
+    assert.equal(r.status, 0, r.stderr);
+    assert.match(r.stdout, /budget-decisions: lowered \d+ ceiling/);
+    const m = measureBudgets(dir);
+    assert.deepEqual(fixtureOf(dir, "context-budget.json"), Object.fromEntries(Object.keys(ctx).map((k) => [k, m.context[k]])));
+    const after = fixtureOf(dir, "surface-budget.json");
+    assert.equal(after.commandMax, surface.commandMax);
+    assert.equal(after.playbookMax, surface.playbookMax);
+    assert.ok(after.surfaceTotal <= surface.surfaceTotal);
+    assert.match(cli(["--lower"], dir).stdout, /budget-decisions: nothing to lower/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("--lower never raises a ceiling that sits below its measured figure", () => {
+  const dir = makePluginFixture();
+  try {
+    const low = { "playbooks/demoing-things.md": 1, "commands/cycle.md": 1 };
+    writeInto(dir, "tests/fixtures/context-budget.json", JSON.stringify(low, null, 2) + "\n");
+    cli(["--lower"], dir);
+    assert.deepEqual(fixtureOf(dir, "context-budget.json"), low);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("--check-raises fails an unrecorded raise against the merge base and passes once it is recorded", () => {
+  const dir = makePluginFixture();
+  try {
+    gitInit(dir, ["-b", "main"]);
+    commitAll(dir, "base");
+    const ctx = fixtureOf(dir, "context-budget.json");
+    writeInto(dir, "tests/fixtures/context-budget.json", JSON.stringify({ ...ctx, "commands/cycle.md": ctx["commands/cycle.md"] + 5 }, null, 2) + "\n");
+    const red = cli(["--check-raises", "--base", "main"], dir);
+    assert.equal(red.status, 1, red.stdout);
+    assert.match(red.stdout + red.stderr, /commands\/cycle\.md/);
+    writeInto(dir, DOC, `# Decision log\n\n\`\`\`text\nbudget: context-budget.json commands/cycle.md ${ctx["commands/cycle.md"] + 5}\n\`\`\`\n`);
+    const green = cli(["--check-raises", "--base", "main"], dir);
+    assert.equal(green.status, 0, green.stdout + green.stderr);
+    assert.match(green.stdout, /no unrecorded raise/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("--check-raises fails when the base cannot be resolved", () => {
+  const dir = makePluginFixture();
+  try {
+    assert.equal(cli(["--check-raises", "--base", "no-such-ref"], dir).status, 1);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

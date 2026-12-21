@@ -75,22 +75,6 @@ test("neither the branch-review nor the planning closure reaches the assessment"
   }
 });
 
-// Every cycle loads these two closures. Their ceilings sit in a budget fixture, so raising one needs
-// a decisions entry (scripts/validate.mjs check 28).
-test("the branch-review and planning closures do not grow", () => {
-  const budgetPath = "tests/fixtures/surface-budget.json";
-  const budgets = JSON.parse(read(budgetPath));
-  for (const entry of CYCLE_ENTRIES) {
-    const ceiling = budgets[`allHopsBytes:${entry}`];
-    assert.ok(Number.isInteger(ceiling), `${budgetPath} holds no all-hops ceiling for ${entry}`);
-    const { bytes } = closure(entry, { follow: "all", root });
-    assert.ok(
-      bytes <= ceiling,
-      `${entry}: the all-hops closure is ${bytes} bytes, over its ceiling of ${ceiling}. Cut what grew it; raising the figure is a deliberate decision, not a way to turn this test green`
-    );
-  }
-});
-
 test("earned place names its five points, the shared verdict words and the harm rule", () => {
   const text = section("Earned place");
   for (const point of [/serves a named promise/i, /evidence of need/i, /no simpler or built-in route/i, /proportionate/i, /test that fails without it/i]) {

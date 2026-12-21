@@ -1,8 +1,8 @@
 // The context a surface file pulls in by citation: the file itself plus every file reachable
 // through ${CLAUDE_PLUGIN_ROOT} citations, each counted once — which is also what the reader's
 // context pays. A section read counts that section, not the file. `refs` follows reference
-// citations only (what validate.mjs check 15 gates); `all` follows playbook and command citations
-// too (reported by context-report.mjs, never gated).
+// citations only (what validate.mjs check 15 gates against context-budget.json); `all` follows playbook and
+// command citations too (check 15 gates it only where surface-budget.json holds an `allHopsBytes:` ceiling).
 import { readFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
 import { PREFIXED, SECTION_READ, prefixedPattern } from "./citation-grammar.mjs";

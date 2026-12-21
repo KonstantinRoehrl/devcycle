@@ -15,17 +15,15 @@ import {
   bareExistsErrors,
   grammarFiles,
   grammarHits,
-  referenceReaders,
   referenceReadErrors,
   SECTION_READ,
   SEP,
   unparsedSectionReads,
 } from "./citation-grammar.mjs";
-import { sectionText } from "./md-sections.mjs";
+import { sectionText, sections } from "./md-sections.mjs";
 import { loadStages } from "./stage-entry.mjs";
-import { budgetDecisionErrors, recordedBudgets, newestRecorded } from "./budget-decisions.mjs";
+import { recordedBudgets, newestRecorded, measureBudgets, lineCount, entryPointPaths, SURFACE_DIRS, highFanInReferences, FAN_IN_THRESHOLD } from "./budget-decisions.mjs";
 import { DECISIONS_DOC, ASSUMPTIONS_DOC } from "./doc-paths.mjs";
-import { GATE_RULES_PATH, loadGateRules } from "./gate-rules-check.mjs";
 import { floorErrors } from "./claude-code-floor.mjs";
 import { assumptionErrors } from "./assumption-register.mjs";
 import { SOURCES_JSON, sourcesErrors } from "./platform-sources.mjs";
@@ -93,17 +91,23 @@ export function docsSubdirTrackingErrors(repoRoot) {
     );
 }
 
+// What the checkout tracks under `root`, plus the new files it would track: the forward-slashed
+// repo-relative paths `git ls-files` prints, or `null` when git cannot list them (not a checkout, or no
+// git). A walk reads this list so a gitignored draft is not validated; `null` falls back to the
+// filesystem walk.
+export function trackedFiles(root) {
+  const listed = spawnSync("git", ["-C", root, "ls-files", "-z", "--cached", "--others", "--exclude-standard"], {
+    encoding: "utf8",
+    maxBuffer: 256 * 1024 * 1024,
+  });
+  if (listed.status !== 0) return null;
+  return [...new Set(listed.stdout.split("\0").filter(Boolean))];
+}
+
 const DESCRIPTION_BUDGET_TOTAL = 6000; // chars; source: docs/platform-notes.md
 // Check 9 prints a notice, never a failure, for a command or playbook fewer than this many lines
 // under its ceiling, so the next edit's growth is seen before it fails.
 const NEAR_CEILING_LINES = 5;
-// Check 15 holds a reference this many surface files read to its own context-budget entry: its
-// bytes land in every reader's closure, so its growth is charged that many times over.
-const FAN_IN_THRESHOLD = 8;
-// Check 15 fails an entry more than max(1%, 256 B) above its measured bytes: a cut has to lower
-// its ceiling, or the freed bytes could grow back without a reviewed decision.
-const RATCHET_FRACTION = 0.01;
-const RATCHET_MIN_BYTES = 256;
 
 if (import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
   const root = process.cwd();
@@ -157,8 +161,20 @@ if (import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
   } catch (e) { fail(`marketplace.json: ${e.message}`); }
 
   // --- walk tree ---
+  // Every walk reads what the checkout tracks (and would track) when the root is one, and the
+  // filesystem otherwise, so a fixture tree that is not a repository still validates.
   const SKIP = new Set([".git", "node_modules"]);
+  const tracked = trackedFiles(root);
   function* walk(dir) {
+    if (tracked) {
+      const prefix = relative(root, dir).split(sep).join("/");
+      for (const path of tracked) {
+        if (prefix && !path.startsWith(`${prefix}/`)) continue;
+        const p = join(root, path);
+        if (statSync(p, { throwIfNoEntry: false })?.isFile()) yield p;
+      }
+      return;
+    }
     for (const name of readdirSync(dir)) {
       if (SKIP.has(name)) continue;
       const p = join(dir, name);
@@ -214,7 +230,7 @@ if (import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
   // These are the files Claude loads at runtime (playbooks, commands, agents, references and
   // skills); docs/ and DESIGN.md are prose about the plugin and legitimately carry
   // `<name>`-style placeholders.
-  const SURFACE = ["playbooks", "commands", "agents", "references", "skills"];
+  const SURFACE = SURFACE_DIRS;
   const surface = SURFACE.flatMap((d) =>
     existsSync(join(root, d)) ? [...walk(join(root, d))].filter((p) => p.endsWith(".md")) : []
   );
@@ -596,15 +612,13 @@ if (import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
     if (budgetsParsed && !Number.isInteger(budgets[key]))
       fail(`${BUDGET_PATH}: ${key} must be an integer, got ${JSON.stringify(budgets[key])}`);
   }
-  const lines = (p) => {
-    const text = readFileSync(p, "utf8");
-    return text === "" ? 0 : text.replace(/\n$/, "").split("\n").length;
-  };
-  let surfaceLines = 0;
+  const lines = (p) => lineCount(readFileSync(p, "utf8"));
+  // The one measurement checks 9 and 15 share; check 15 reads its closures from it too.
+  const measured = measureBudgets(root);
+  const surfaceLines = measured.surface.surfaceTotal;
   const nearCeilingNotices = [];
   for (const p of surface) {
     const n = lines(p), r = rel(p);
-    surfaceLines += n;
     if (budgetsParsed && Number.isInteger(budgets.commandMax) && (r.startsWith("commands/") || r.startsWith("skills/")) && n > budgets.commandMax)
       fail(`${r}: ${n} lines > ${budgets.commandMax} (baseline ${BUDGET_PATH}) — raise the baseline in this same commit if the growth is intended`);
     if (budgetsParsed && Number.isInteger(budgets.playbookMax) && r.startsWith("playbooks/") && n > budgets.playbookMax)
@@ -866,27 +880,27 @@ if (import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
     }
   }
 
-  // Read once for checks 15 and 28; null when the log is missing, which check 28 fails.
+  // Read once for check 15's retired-reference rule; null when the log is missing, which means no `retired` lines.
   const decisionsPath = join(root, DECISIONS_DOC);
   const decisionsText = existsSync(decisionsPath) ? readFileSync(decisionsPath, "utf8") : null;
 
   const contextRows = [];
-  // 15. Per-entry-point context budget: an entry point's (a command's, a skill's or a playbook's) own bytes
-  //     plus every reference reachable from it through ${CLAUDE_PLUGIN_ROOT} citations, against a
-  //     committed baseline; and a high-fan-in reference's own bytes. Bytes, not lines:
-  //     a context window is spent in bytes, and a long line costs what it costs. Growth is a
-  //     reviewed decision, same rule as check 9, and so is a cut: an entry past the ratchet margin
-  //     above its measured bytes fails until it is lowered. Citations are followed by
-  //     scripts/context-closure.mjs, which context-report.mjs shares.
+  // 15. Measured context against committed ceilings, one-way: a figure above its ceiling fails, a
+  //     figure below it passes — a trim needs no fixture edit, and a raise is a decision.
+  //     Per entry point (a command, a skill or a playbook): its own bytes
+  //     plus every reference reachable from it through ${CLAUDE_PLUGIN_ROOT} citations, in
+  //     tests/fixtures/context-budget.json; a high-fan-in reference's own bytes, same file; and each
+  //     entry point's all-hops closure where tests/fixtures/surface-budget.json holds an
+  //     `allHopsBytes:<entry>` ceiling. Bytes, not lines: a context window is spent in bytes, and a long
+  //     line costs what it costs. The figures come from scripts/budget-decisions.mjs's measureBudgets;
+  //     citations are followed by scripts/context-closure.mjs, which context-report.mjs shares.
   const CONTEXT_BUDGET_PATH = "tests/fixtures/context-budget.json";
-  // The directories whose top-level markdown files are entry points; skills add skills/<id>/SKILL.md.
-  const ENTRY_POINT_DIRS = ["commands", "playbooks"];
   const contextFile = join(root, CONTEXT_BUDGET_PATH);
   // `contextParsed` tracks whether a usable baseline survived, for check 14's reason: a
   // `contextBaseline === null` sentinel cannot tell "parse failed" from a file whose whole
   // content legally parses to `null`, and the shape guard is what keeps a truthy non-object
   // from reaching the `in` below — which throws on a primitive, killing the run before
-  // checks 17 and 18 execute at all. Check 28 reads both.
+  // checks 17 and 18 execute at all.
   let contextBaseline, contextParsed = false;
   if (!existsSync(contextFile)) {
     fail(`${CONTEXT_BUDGET_PATH}: missing — no entry point declares its context cost, so growth could not be reviewed`);
@@ -906,23 +920,13 @@ if (import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
       contextParsed = false;
     }
     if (contextParsed) {
-      const ratchetTrips = [];
-      const ratchet = (key, bytes, limit) => {
-        const margin = Math.max(Math.ceil(limit * RATCHET_FRACTION), RATCHET_MIN_BYTES);
-        if (limit - bytes <= margin) return;
-        fail(
-          `${key}: ${bytes} bytes, ${limit - bytes} below baseline ${limit} — ` +
-            `past the ratchet margin of ${margin} B; lower the entry to ${bytes} and record it`
-        );
-        ratchetTrips.push({ key, bytes });
-      };
-      const entryPoints = [...ENTRY_POINT_DIRS.flatMap((d) => namesIn(d).map((f) => `${d}/${f}`)), ...skillIds.map(skillPath)];
+      const entryPoints = entryPointPaths(root);
       for (const p of entryPoints) {
-        const { bytes } = closure(p, { follow: "refs", root });
+        const bytes = measured.context[p];
         if (!(p in contextBaseline)) {
           fail(
             `${p}: no entry in ${CONTEXT_BUDGET_PATH} — an entry point must declare its context budget; ` +
-              `add "${p}": ${bytes} and record it`
+              `add "${p}": ${bytes}`
           );
           continue;
         }
@@ -937,18 +941,27 @@ if (import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
             `${p}: ${bytes} bytes > baseline ${limit} (${CONTEXT_BUDGET_PATH}, entry point plus its cited references) — ` +
               `raise the baseline in this same commit if the growth is intended`
           );
-        ratchet(p, bytes, limit);
+        const allHopsKey = `allHopsBytes:${p}`;
+        const allHopsLimit = budgetsParsed ? budgets[allHopsKey] : undefined;
+        if (allHopsLimit !== undefined) {
+          if (!Number.isInteger(allHopsLimit)) fail(`${BUDGET_PATH}: ${allHopsKey} must be an integer, got ${JSON.stringify(allHopsLimit)}`);
+          else if (measured.surface[allHopsKey] > allHopsLimit)
+            fail(
+              `${allHopsKey}: ${measured.surface[allHopsKey]} bytes > baseline ${allHopsLimit} (${BUDGET_PATH}, the all-hops closure) — ` +
+                `raise the baseline in this same commit if the growth is intended`
+            );
+        }
       }
       // A reference's entry gates its own bytes. It is required at FAN_IN_THRESHOLD readers and
       // keeps gating below them, so a reference that loses readers cannot grow unreviewed. An entry is
       // removed only with its file: one the decisions log has ever recorded stays required while the
       // file exists.
       const references = namesIn("references").map((f) => `references/${f}`);
-      const readers = referenceReaders(surface.map((p) => ({ rel: rel(p), text: readFileSync(p, "utf8") })));
+      const fanIn = highFanInReferences(root);
       const recorded = decisionsText === null ? new Map() : recordedBudgets(decisionsText).recorded;
       for (const ref of references) {
-        const n = readers.get(ref)?.size ?? 0;
-        const bytes = Buffer.byteLength(readFileSync(join(root, ref), "utf8"));
+        const n = fanIn.get(ref) ?? 0;
+        const bytes = measured.context[ref] ?? Buffer.byteLength(readFileSync(join(root, ref), "utf8"));
         if (!(ref in contextBaseline)) {
           if (newestRecorded(recorded, "context-budget.json", ref))
             fail(
@@ -972,18 +985,7 @@ if (import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
             `${ref}: ${bytes} bytes > baseline ${limit} (${CONTEXT_BUDGET_PATH}, the reference's own bytes) — ` +
               `raise the baseline in this same commit if the growth is intended`
           );
-        ratchet(ref, bytes, limit);
       }
-      // Printed paste-ready: the JSON lines at the fixture's own indent, the budget lines flush left
-      // because check 28 rejects an indented one.
-      if (ratchetTrips.length)
-        fail(
-          [
-            `ratchet: set these in ${CONTEXT_BUDGET_PATH} and the decision entry's text block:`,
-            ...ratchetTrips.map(({ key, bytes }) => `  "${key}": ${bytes},`),
-            ...ratchetTrips.map(({ key, bytes }) => `budget: context-budget.json ${key} ${bytes}`),
-          ].join("\n")
-        );
       for (const p of Object.keys(contextBaseline))
         if (!entryPoints.includes(p) && !references.includes(p))
           fail(
@@ -993,18 +995,8 @@ if (import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
     }
   }
 
-  // 28. M10: every budget fixture value equals the newest `budget:` line the decisions log records
-  //     for it (scripts/budget-decisions.mjs). A missing log fails, as a missing fixture does in checks
-  //     9 and 15 — skipping would leave every raise unchecked. An unusable fixture is skipped here
-  //     because checks 9 and 15 have already failed it.
-  if (decisionsText === null)
-    fail(`${DECISIONS_DOC}: missing — no budget decision is recorded, so no budget raise could be checked against one`);
-  else if (budgetsParsed && contextParsed)
-    for (const message of budgetDecisionErrors({
-      fixtures: { "surface-budget.json": budgets, "context-budget.json": contextBaseline },
-      logText: decisionsText,
-    }))
-      fail(message);
+  // 28. Retired: the budget-decision gate is gone — a trim needs no decision, and a raise is checked
+  //     against the merge base, not this tree. The number is reserved, as 16's is.
 
   // 16. Every ${CLAUDE_PLUGIN_ROOT} citation resolves: that is check 4 above, which walks every
   //     surface file and tests every cited path against the tree, scripts included. The number is
@@ -1444,32 +1436,8 @@ if (import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
     }
   }
 
-  // 33. tests/fixtures/gate-rules.json declares as globs the sets checks 9 and 15 own, so the plan
-  //     gate asks for the fixtures these checks enforce: its surface-budget rule fires on check 9's
-  //     SURFACE markdown, its context-budget rule on check 15's entry points and references and on
-  //     the agents check 15 counts as a reference's readers. This file owns the sets; the rules file
-  //     is a checked declaration of them. A tree without the rules file, a fixture plugin, has
-  //     nothing to hold.
-  if (existsSync(join(root, GATE_RULES_PATH))) {
-    const { rules, error } = loadGateRules(root);
-    if (error) fail(error);
-    else {
-      const declared = {
-        "surface-budget": { touches: SURFACE.map((d) => `${d}/**/*.md`), require: [BUDGET_PATH] },
-        "context-budget": {
-          touches: [...ENTRY_POINT_DIRS.map((d) => `${d}/*.md`), skillPath("*"), "references/*.md", "agents/**/*.md"],
-          require: [CONTEXT_BUDGET_PATH],
-        },
-      };
-      const sameSet = (a = [], b) => a.length === b.length && b.every((g) => a.includes(g));
-      for (const [id, want] of Object.entries(declared)) {
-        const rule = rules.find((r) => r.id === id);
-        if (!rule) fail(`${GATE_RULES_PATH}: no "${id}" rule — validate.mjs checks 9 and 15 budget these files, so the plan gate must ask for them`);
-        else if (!sameSet(rule.when.touches, want.touches) || rule.when.creates || !sameSet(rule.require, want.require))
-          fail(`${GATE_RULES_PATH}: rule "${id}" must fire on exactly ${want.touches.join(", ")} and require ${want.require.join(", ")}, the sets validate.mjs checks 9 and 15 define`);
-      }
-    }
-  }
+  // 33. Retired: the rules file declared the sets checks 9 and 15 own, and no budget rule is left to
+  //     declare them. The number is reserved, as 16's is.
 
   // 34. The tracked repo-local skills are the ids .gitignore re-includes under .claude/skills/ — the
   //     same file that decides what is tracked — so a contributor's untracked local skills never fail
@@ -1536,11 +1504,44 @@ if (import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
   const owners = STAMPED_CODE_OWNERS.map((path) => ({ path, text: textOrNull(path) })).filter((owner) => owner.text !== null);
   for (const message of platformFactErrors({ notes: textOrNull(PLATFORM_NOTES), sources: textOrNull(FACTS_DOC), owners })) fail(message);
 
+  // 38. Promise P8 (docs/design/README.md § 19): every standalone tool the promise lists ships as a
+  //     command or a skill, and every shipped skill is listed. A missing design doc, section or P8 line
+  //     fails, so the promise cannot lose its roster silently.
+  const P8_DOC = "docs/design/README.md";
+  const designText = textOrNull(P8_DOC);
+  const promises = designText === null ? null : sections(designText).find((s) => /^19\./.test(s.heading));
+  const p8 = promises?.text.match(/\*\*P8\*\* Standalone tools:([^.\n]*)\./);
+  if (!p8) fail(`${P8_DOC}: § 19 carries no "**P8** Standalone tools: <names>." line — promise P8 has no roster to hold`);
+  else {
+    const listed = p8[1].split(",").map((name) => name.trim()).filter(Boolean);
+    for (const name of listed)
+      if (!existsSync(join(root, "commands", `${name}.md`)) && !skillIds.includes(name))
+        fail(`${P8_DOC}: P8 lists "${name}", but neither commands/${name}.md nor ${skillPath(name)} exists`);
+    for (const id of skillIds)
+      if (!listed.includes(id)) fail(`${P8_DOC}: P8 does not list the shipped skill "${id}" (${skillPath(id)})`);
+  }
+
+  // 39. Promise P9: built on superpowers, unmodified. The manifest depends on superpowers, and no
+  //     local skill or agent reuses the name of a superpowers skill the surface cites — a same-named
+  //     local one would shadow the upstream skill the cite means.
+  if (!(Array.isArray(plugin.dependencies) && plugin.dependencies.some((dep) => dep?.name === "superpowers")))
+    fail('plugin.json: dependencies must hold an entry named "superpowers" — promise P9 builds on unmodified superpowers');
+  const citedSuperpowers = new Set(
+    surface.flatMap((p) => [...readFileSync(p, "utf8").matchAll(/superpowers:([a-z][a-z0-9-]*)/g)].map((m) => m[1]))
+  );
+  const localNames = [
+    ...skillIds.map((id) => [id, skillPath(id)]),
+    ...namesIn("agents").map((f) => [f.replace(/\.md$/, ""), `agents/${f}`]),
+  ];
+  for (const [name, path] of localNames)
+    if (citedSuperpowers.has(name))
+      fail(`promise P9: ${path} reuses the name of the cited upstream skill superpowers:${name} — superpowers stays unmodified, so a local skill or agent must not shadow it`);
+
   // L17: the all-hops closure follows the playbook and command hops check 15 deliberately does not gate.
   // Reported beside the gated figure so the hops stay visible without collapsing every budget
   // into one number.
   if (contextRows.length) {
-    console.log("context (check 15 gates each entry point's refs-only bytes; all-hops is reported, never gated):");
+    console.log("context (check 15 gates each entry point's refs-only bytes and, where surface-budget.json holds a ceiling, its all-hops bytes):");
     for (const r of contextRows)
       console.log(`  ${r.path}  refs-only ${r.bytes}/${r.limit} B  all-hops ${r.allHops.files.length} files, ${r.allHops.words} words`);
   }

@@ -1027,3 +1027,36 @@ test("#382: a declared narrowed after that differs from cmd: is still refused", 
   assert.equal(res.status, 1);
   assert.match(res.stderr, /capture command differs from the declared cmd:/);
 });
+
+// Promise P4 (docs/design/README.md § 19): test-first means the red capture really failed.
+test("a red-green report whose Before capture exited 0 fails", () => {
+  const body = `- Evidence: red-green | cmd: ${GATE}\n- Before: before.txt (exit 0)\n- After: after.txt (exit 0)\n`;
+  const { dir, file } = makeReportWithEvidence(body, NODE_SUMMARY + "\n");
+  try {
+    const res = run(file);
+    assert.notEqual(res.status, 0, `stdout: ${res.stdout}`);
+    assert.match(res.stderr, /red-green report's Before capture exited 0/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("a red-green report whose Before capture failed passes the red check", () => {
+  const body = `- Evidence: red-green | cmd: ${GATE}\n- Before: before.txt (exit 1)\n- After: after.txt (exit 0)\n`;
+  const { dir, file } = makeReportWithEvidence(body, NODE_SUMMARY + "\n");
+  try {
+    assert.doesNotMatch(run(file).stderr, /Before capture exited 0/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("a green-green report whose Before capture exited 0 is not held to a red", () => {
+  const body = `- Evidence: green-green (behavior-preserving) | cmd: ${GATE}\n- Before: before.txt (exit 0)\n- After: after.txt (exit 0)\n`;
+  const { dir, file } = makeReportWithEvidence(body, NODE_SUMMARY + "\n");
+  try {
+    assert.doesNotMatch(run(file).stderr, /Before capture exited 0/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

@@ -132,7 +132,7 @@ export function makePluginFixture() {
         version: "0.0.1",
         description: "Fixture plugin.",
         license: "MIT",
-        dependencies: [],
+        dependencies: [{ name: "superpowers", marketplace: "claude-plugins-official" }],
         userConfig: {
           profile: {
             type: "string",
@@ -157,6 +157,8 @@ export function makePluginFixture() {
     ) + "\n"
   );
   writeInto(dir, "playbooks/demoing-things.md", FIXTURE_PLAYBOOK_HEAD);
+  // Check 38 reads promise P8's roster of standalone tools, so every fixture tree ships a § 19 naming its one command.
+  writeInto(dir, "docs/design/README.md", "# Design\n\n## 19. Promises\n\n- **P8** Standalone tools: cycle.\n");
   writeInto(
     dir,
     "docs/routing.md",
@@ -206,8 +208,8 @@ export function makePluginFixture() {
     CONTEXT_BUDGET,
     JSON.stringify({ "playbooks/demoing-things.md": 0, "commands/cycle.md": 0 }, null, 2) + "\n"
   );
-  // Check 28 holds both baselines to the decisions log's `budget:` lines, so every fixture tree
-  // ships a log recording exactly the figures above.
+  // Check 15's retired-reference rule reads the decisions log's `budget:` lines, so every fixture
+  // tree ships a log recording the figures above.
   rebaseline(dir);
   return dir;
 }
@@ -215,7 +217,7 @@ export function makePluginFixture() {
 // Rewrites a fixture tree's context budget so every existing key holds its measured figure — an
 // entry point's refs-only closure, a reference's own bytes, the figures check 15 measures — then
 // records the result. A test that edits the surface to exercise another check calls this, so
-// neither check 15 nor its ratchet fails it. A key naming no file keeps its value.
+// check 15 does not fail it for growth that test never meant to exercise. A key naming no file keeps its value.
 export function rebaseline(dir) {
   const context = JSON.parse(readFileSync(join(dir, CONTEXT_BUDGET), "utf8"));
   for (const key of Object.keys(context)) {
@@ -229,8 +231,8 @@ export function rebaseline(dir) {
 }
 
 // Rewrites a fixture tree's decisions log so its `budget:` lines record exactly the tree's current
-// budget fixtures. A test that raises or adds a budget key to exercise another check calls this,
-// so check 28 does not fail it for a decision it never meant to test.
+// budget fixtures. Only check 15's retired-reference rule reads those lines now: a key the log
+// has recorded keeps its reference required while the file exists.
 export function recordBudgets(dir) {
   const lines = ["surface-budget.json", "context-budget.json"].flatMap((fixture) =>
     Object.entries(JSON.parse(readFileSync(join(dir, "tests/fixtures", fixture), "utf8"))).map(
@@ -273,3 +275,36 @@ export function runScript(scriptPath, jsonArgs, { cwd, binDirs = [], isolatePath
     env: { ...process.env, PATH },
   });
 }
+
+// A budget-style rule chain for the gate-rules join's own tests. devcycle ships no budget rules (the
+// budget gate is one-way: a trim or an unchanged fixture needs no plan-listed file), so the
+// mechanisms those rules exercised — a glob that requires a file, one that requires another once per
+// task — are tested through this chain, written out beside the repo's shipped rules file.
+const BUDGET_STYLE_RULES = [
+  {
+    id: "surface-budget",
+    when: { touches: ["playbooks/**/*.md", "commands/**/*.md", "agents/**/*.md", "references/**/*.md", "skills/**/*.md"] },
+    require: ["tests/fixtures/surface-budget.json"],
+    why: "growth needs a baseline bump",
+  },
+  {
+    id: "context-budget",
+    when: { touches: ["commands/*.md", "playbooks/*.md", "skills/*/SKILL.md", "references/*.md", "agents/**/*.md"] },
+    require: ["tests/fixtures/context-budget.json"],
+    why: "growth needs a baseline bump",
+  },
+  {
+    id: "budget-decision",
+    when: { touches: ["tests/fixtures/surface-budget.json", "tests/fixtures/context-budget.json"] },
+    require: ["docs/decisions/README.md"],
+    oncePerTask: true,
+    why: "every fixture change needs a budget: line there",
+  },
+];
+export const BUDGET_STYLE_GATE_RULES = JSON.stringify({
+  version: 1,
+  rules: [
+    ...BUDGET_STYLE_RULES,
+    ...JSON.parse(readFileSync(new URL("../fixtures/gate-rules.json", import.meta.url), "utf8")).rules,
+  ],
+});

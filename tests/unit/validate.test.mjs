@@ -2,13 +2,13 @@
 // plugin trees. Every test starts from a green fixture and breaks one thing.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync, writeFileSync, mkdirSync, cpSync, rmSync } from "node:fs";
+import { readFileSync, writeFileSync, mkdirSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { spawnSync, execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { DECISIONS_DOC, ASSUMPTIONS_DOC } from "../../scripts/doc-paths.mjs";
-import { gitInit, makePluginFixture as makeBaseFixture, writeInto, runValidate, recordBudgets, rebaseline, FIXTURE_PLAYBOOK_HEAD } from "./helpers.mjs";
+import { gitInit, commitAll, makePluginFixture as makeBaseFixture, writeInto, runValidate, recordBudgets, rebaseline, FIXTURE_PLAYBOOK_HEAD } from "./helpers.mjs";
 import { recordStoreTrackingErrors, docsSubdirTrackingErrors } from "../../scripts/validate.mjs";
 import { closure } from "../../scripts/context-closure.mjs";
 import { ROLES_TABLE_HEAD, rolesTableRows } from "../../scripts/model-policy.mjs";
@@ -61,7 +61,7 @@ const readSection = (name) => `\n## Inputs\n\nRead \`\${CLAUDE_PLUGIN_ROOT}/refe
 
 // Check 15 holds every entry point (command or playbook) to a context-budget entry, so a test that
 // adds one gives it an entry, and rebaseline sets every entry to its measured figure and re-records
-// the decisions log so neither check 15's ratchet nor check 28 fails it.
+// the decisions log's budget lines, which check 15's retired-reference rule reads.
 const budgetEntryPoints = (dir, ...paths) => {
   const context = JSON.parse(readFileSync(join(dir, CONTEXT_PATH), "utf8"));
   for (const p of paths) context[p] = 0;
@@ -171,7 +171,7 @@ test("user_config check: an unreadable knob list fails loudly rather than skippi
           version: "0.0.1",
           description: "Fixture plugin.",
           license: "MIT",
-          dependencies: [],
+          dependencies: [{ name: "superpowers", marketplace: "claude-plugins-official" }],
           ...(userConfig === undefined ? {} : { userConfig }),
         },
         null,
@@ -198,7 +198,7 @@ test("manifest check: a userConfig entry whose type is outside Claude Code's all
         version: "0.0.1",
         description: "Fixture plugin.",
         license: "MIT",
-        dependencies: [],
+        dependencies: [{ name: "superpowers", marketplace: "claude-plugins-official" }],
         userConfig: {
           profile: { type: "string", title: "Pipeline profile", default: "standard", description: "Fixture knob." },
           staleness: { type: "integer", title: "Staleness", default: 5, description: "Bad-type knob." },
@@ -222,7 +222,7 @@ test("manifest check: every allowed userConfig type passes", () => {
         version: "0.0.1",
         description: "Fixture plugin.",
         license: "MIT",
-        dependencies: [],
+        dependencies: [{ name: "superpowers", marketplace: "claude-plugins-official" }],
         userConfig: {
           s: { type: "string", title: "s", default: "x", description: "d" },
           n: { type: "number", title: "n", default: 1, description: "d" },
@@ -244,7 +244,7 @@ const withUserConfig = (dir, userConfig) =>
     dir,
     ".claude-plugin/plugin.json",
     JSON.stringify(
-      { name: "devcycle", version: "0.0.1", description: "Fixture plugin.", license: "MIT", dependencies: [], userConfig },
+      { name: "devcycle", version: "0.0.1", description: "Fixture plugin.", license: "MIT", dependencies: [{ name: "superpowers", marketplace: "claude-plugins-official" }], userConfig },
       null,
       2
     ) + "\n"
@@ -611,6 +611,7 @@ const withSkill = ({ id = "show-things", row = SKILL_ROW, ...md } = {}) => {
   const dir = makePluginFixture();
   writeInto(dir, "references/output.md", "# Output\n\nHow a fixture reports.\n");
   writeInto(dir, `skills/${id}/SKILL.md`, skillMd(md));
+  writeInto(dir, "docs/design/README.md", `# Design\n\n## 19. Promises\n\n- **P8** Standalone tools: cycle, ${id}.\n`);
   writeInto(dir, ROUTING_PATH, routing(row));
   budgetEntryPoints(dir, `skills/${id}/SKILL.md`);
   return dir;
@@ -751,7 +752,7 @@ test("budget check: a command over 100 lines fails", () => {
 // one under the 150-line per-file ceiling, so only the total arm can fire.
 // Each padding playbook also gets a context-budget entry at its measured figure: check 15 requires
 // every entry point to declare one, and these exist to move the line total. The decisions log
-// records the new entries, so check 28 does not fail them either.
+// records the new entries for check 15's retired-reference rule.
 const padSurface = (dir, count) => {
   const padding = Array.from({ length: count }, (_, i) => `playbooks/padding-${i}.md`);
   for (const p of padding) writeInto(dir, p, "x\n".repeat(100));
@@ -962,24 +963,37 @@ test("state-file check: a resume.md that declares no template fails instead of g
 
 // --- check 13: the run-record schema and its golden fixture ---
 
+// Check 13 reads the schema, the golden file, the culprit slugs the golden file names, and the
+// surface prose that names every flag rule 2 requires; the fixture carries those and nothing else,
+// not a copy of the working tree. The playbook below stands for the commands and references that
+// name the flags in the shipped surface, and the slugs keep their shipped entries under the
+// fixture's own stage enum.
+const RUN_RECORD_FLAGS = ["plugin-version", "plugin-sha", "profile", "knob", "sessionId", "driven", "stage"];
+const makeRunRecordFixture = () => {
+  const dir = makePluginFixture();
+  for (const rel of ["tests/fixtures/run-record.schema.json", "tests/fixtures/run-record.golden.jsonl"])
+    writeInto(dir, rel, readFileSync(join(REPO_ROOT, rel), "utf8"));
+  const named = new Set(readFileSync(join(dir, "tests/fixtures/run-record.golden.jsonl"), "utf8").match(/(?<="culprit":")[^"]+/g));
+  const shipped = JSON.parse(readFileSync(join(REPO_ROOT, "references/culprits.json"), "utf8"));
+  writeInto(dir, "references/culprits.json", JSON.stringify(shipped.filter((c) => named.has(c.slug)).map((c) => ({ ...c, phase: ["execution"] })), null, 2) + "\n");
+  playbook(dir, `Record the run with ${RUN_RECORD_FLAGS.map((flag) => `--${flag} <value>`).join(" ")}.\n`);
+  rebaseline(dir);
+  return dir;
+};
+
 test("check 13 fails when the golden record violates the schema", () => {
-  const dir = makeTempDir("validate-runrecord-bad-");
-  cpSync(REPO_ROOT, dir, { recursive: true, filter: (s) => !s.includes("/.git/") });
+  const dir = makeRunRecordFixture();
   writeFileSync(
     join(dir, "tests/fixtures/run-record.golden.jsonl"),
     JSON.stringify({ kind: "dispatch", runId: "r1", modelSource: "guessed" }) + "\n"
   );
-  const r = spawnSync(process.execPath, [join(dir, "scripts/validate.mjs")], {
-    cwd: dir,
-    encoding: "utf8",
-  });
+  const r = runValidate(dir);
   assert.notStrictEqual(r.status, 0);
   assert.match(r.stdout + r.stderr, /run-record\.golden\.jsonl/);
 });
 
 test("check 13 fails when the schema declares a kind the golden record never exercises", () => {
-  const dir = makeTempDir("validate-runrecord-unexercised-");
-  cpSync(REPO_ROOT, dir, { recursive: true, filter: (s) => !s.includes("/.git/") });
+  const dir = makeRunRecordFixture();
   const schema = JSON.parse(
     readFileSync(join(dir, "tests/fixtures/run-record.schema.json"), "utf8")
   );
@@ -993,10 +1007,7 @@ test("check 13 fails when the schema declares a kind the golden record never exe
     join(dir, "tests/fixtures/run-record.schema.json"),
     JSON.stringify(schema, null, 2) + "\n"
   );
-  const r = spawnSync(process.execPath, [join(dir, "scripts/validate.mjs")], {
-    cwd: dir,
-    encoding: "utf8",
-  });
+  const r = runValidate(dir);
   assert.notStrictEqual(r.status, 0);
   assert.match(r.stdout + r.stderr, /phantom/);
 });
@@ -1011,33 +1022,30 @@ test("check 13 fails when the schema declares a kind the golden record never exe
 // red-green pair for the added `|| obj[req] === undefined` arm — kept as a regression test for
 // the missing-field message, with the finding disclosed rather than a fabricated red.
 test("check 13 rejects a golden line missing a required field via JSON.stringify's undefined-drop", () => {
-  const dir = makeTempDir("validate13-");
-  cpSync(REPO_ROOT, dir, { recursive: true, filter: (s) => !s.includes("/.git/") });
+  const dir = makeRunRecordFixture();
   const golden = readFileSync(join(dir, "tests/fixtures/run-record.golden.jsonl"), "utf8").trim().split("\n");
   const runLine = JSON.parse(golden[0]);
   const broken = [JSON.stringify({ ...runLine, pluginVersion: undefined }), ...golden.slice(1)].join("\n") + "\n";
   writeFileSync(join(dir, "tests/fixtures/run-record.golden.jsonl"), broken);
-  const r = spawnSync(process.execPath, [join(dir, "scripts/validate.mjs")], { cwd: dir, encoding: "utf8" });
+  const r = runValidate(dir);
   assert.notStrictEqual(r.status, 0);
   assert.match(r.stdout + r.stderr, /pluginVersion/);
 });
 
 test("check 13 rejects a golden line whose integer field violates the schema's minimum", () => {
-  const dir = makeTempDir("validate13b-");
-  cpSync(REPO_ROOT, dir, { recursive: true, filter: (s) => !s.includes("/.git/") });
+  const dir = makeRunRecordFixture();
   const golden = readFileSync(join(dir, "tests/fixtures/run-record.golden.jsonl"), "utf8").trim().split("\n");
   const verdictLine = JSON.parse(golden.find((l) => JSON.parse(l).kind === "verdict"));
   verdictLine.round = -1; // schema declares "round": { "type": "integer", "minimum": 1 }
   const lines = golden.map((l) => (JSON.parse(l).kind === "verdict" ? JSON.stringify(verdictLine) : l));
   writeFileSync(join(dir, "tests/fixtures/run-record.golden.jsonl"), lines.join("\n") + "\n");
-  const r = spawnSync(process.execPath, [join(dir, "scripts/validate.mjs")], { cwd: dir, encoding: "utf8" });
+  const r = runValidate(dir);
   assert.notStrictEqual(r.status, 0);
   assert.match(r.stdout + r.stderr, /round/);
 });
 
 test("check 13 fails when a declared optional schema field is never exercised by the golden fixture", () => {
-  const dir = makeTempDir("validate13c-");
-  cpSync(REPO_ROOT, dir, { recursive: true, filter: (s) => !s.includes("/.git/") });
+  const dir = makeRunRecordFixture();
   const schemaPath = join(dir, "tests/fixtures/run-record.schema.json");
   const schema = JSON.parse(readFileSync(schemaPath, "utf8"));
   // Add a field nothing in the (post-Task-36) golden fixture carries.
@@ -1045,14 +1053,13 @@ test("check 13 fails when a declared optional schema field is never exercised by
   dispatchSub.properties.neverExercised = { type: "string" };
   writeFileSync(schemaPath, JSON.stringify(schema));
   // golden.jsonl copied unchanged — it never mentions "neverExercised".
-  const r = spawnSync(process.execPath, [join(dir, "scripts/validate.mjs")], { cwd: dir, encoding: "utf8" });
+  const r = runValidate(dir);
   assert.notStrictEqual(r.status, 0);
   assert.match(r.stdout + r.stderr, /neverExercised/);
 });
 
 test("check 13 rule 2 fails when the schema declares a field no surface file's run-record.mjs append instruction names", () => {
-  const dir = makeTempDir("validate13d-");
-  cpSync(REPO_ROOT, dir, { recursive: true, filter: (s) => !s.includes("/.git/") });
+  const dir = makeRunRecordFixture();
   const schemaPath = join(dir, "tests/fixtures/run-record.schema.json");
   const schema = JSON.parse(readFileSync(schemaPath, "utf8"));
   // Rule 2 is scoped to "run"/"session" kinds only (2026-08-11 decision, docs/DECISIONS.md) —
@@ -1062,8 +1069,8 @@ test("check 13 rule 2 fails when the schema declares a field no surface file's r
   sessionSub.required.push("orphanField");
   writeFileSync(schemaPath, JSON.stringify(schema));
   // Satisfy the required-field check so only rule 2 (no surface instruction names
-  // --orphanField) can fail this — the real commands/playbooks/agents/references tree, copied
-  // unmodified above, names neither "orphanField" nor "--orphanField" anywhere.
+  // --orphanField) can fail this — the fixture's surface names the real flags only, never
+  // "orphanField" or "--orphanField".
   const goldenPath = join(dir, "tests/fixtures/run-record.golden.jsonl");
   const lines = readFileSync(goldenPath, "utf8").trim().split("\n").map((l) => {
     const o = JSON.parse(l);
@@ -1071,36 +1078,30 @@ test("check 13 rule 2 fails when the schema declares a field no surface file's r
     return JSON.stringify(o);
   });
   writeFileSync(goldenPath, lines.join("\n") + "\n");
-  const r = spawnSync(process.execPath, [join(dir, "scripts/validate.mjs")], { cwd: dir, encoding: "utf8" });
+  const r = runValidate(dir);
   assert.notStrictEqual(r.status, 0);
   assert.match(r.stdout + r.stderr, /orphanField/);
 });
 
-test("check 13 rule 2 fails when no surface instruction names --knob for the knobs field, and passes once commands/cycle.md does", () => {
+test("check 13 rule 2 fails when no surface instruction names --knob for the knobs field, and passes once one does", () => {
   // Failing half: a surface whose every --knob became a longer flag that merely starts with it
-  // (--knobs, wave-setup.mjs's flag) must not be waved through. Same byte count, so no budget trips.
-  const failDir = makeTempDir("validate13e-fail-");
-  cpSync(REPO_ROOT, failDir, { recursive: true, filter: (s) => !s.includes("/.git/") });
-  // references/model-routing.md § Roles and the sweep playbook pass model-policy.mjs's `--knob`, which
-  // names --knob too, so both are rewritten with cycle.md.
-  for (const rel of ["commands/cycle.md", "references/model-routing.md", "playbooks/sweeping-mechanical-changes.md"]) {
-    const path = join(failDir, rel);
-    writeFileSync(path, readFileSync(path, "utf8").replaceAll("--knob ", "--knobs"));
-  }
-  const rFail = spawnSync(process.execPath, [join(failDir, "scripts/validate.mjs")], { cwd: failDir, encoding: "utf8" });
+  // (--knobs, wave-setup.mjs's flag) must not be waved through.
+  const failDir = makeRunRecordFixture();
+  const path = join(failDir, "playbooks/demoing-things.md");
+  writeFileSync(path, readFileSync(path, "utf8").replaceAll("--knob ", "--knobs "));
+  rebaseline(failDir);
+  const rFail = runValidate(failDir);
   assert.notStrictEqual(rFail.status, 0);
   assert.match(rFail.stdout + rFail.stderr, /knobs/);
 
-  // Passing half: the real, unmodified tree wires --knob into commands/cycle.md's mint command.
-  const passDir = makeTempDir("validate13e-pass-");
-  cpSync(REPO_ROOT, passDir, { recursive: true, filter: (s) => !s.includes("/.git/") });
-  const rPass = spawnSync(process.execPath, [join(passDir, "scripts/validate.mjs")], { cwd: passDir, encoding: "utf8" });
+  // Passing half: the unmodified fixture surface names --knob.
+  const passDir = makeRunRecordFixture();
+  const rPass = runValidate(passDir);
   assert.strictEqual(rPass.status, 0, rPass.stdout + rPass.stderr);
 });
 
 test("check 13 catches a minimum that is not a number", () => {
-  const dir = makeTempDir("validate-runrecord-badmin-");
-  cpSync(REPO_ROOT, dir, { recursive: true, filter: (s) => !s.includes("/.git/") });
+  const dir = makeRunRecordFixture();
   const schemaPath = join(dir, "tests/fixtures/run-record.schema.json");
   const schema = JSON.parse(readFileSync(schemaPath, "utf8"));
   const sub = schema.oneOf.find((s) => s.properties?.kind?.const === "verdict");
@@ -1110,21 +1111,20 @@ test("check 13 catches a minimum that is not a number", () => {
   const lines = readFileSync(goldenPath, "utf8").trim().split("\n").map((l) => JSON.parse(l));
   for (const obj of lines) if (obj.kind === "verdict") obj.round = 0;
   writeFileSync(goldenPath, lines.map((o) => JSON.stringify(o)).join("\n") + "\n");
-  const r = spawnSync(process.execPath, [join(dir, "scripts/validate.mjs")], { cwd: dir, encoding: "utf8" });
+  const r = runValidate(dir);
   assert.notStrictEqual(r.status, 0);
   assert.match(r.stdout + r.stderr, /must be >= 1/);
 });
 
 test("check 13 rejects a golden line naming an unknown culprit slug", () => {
-  const dir = makeTempDir("validate-runrecord-culprit-");
-  cpSync(REPO_ROOT, dir, { recursive: true, filter: (s) => !s.includes("/.git/") });
+  const dir = makeRunRecordFixture();
   const goldenPath = join(dir, "tests/fixtures/run-record.golden.jsonl");
   const lines = readFileSync(goldenPath, "utf8").trim().split("\n").map((l) => JSON.parse(l));
   const carrier = lines.find((o) => "culprit" in o);
   assert.ok(carrier, "the golden fixture must carry a culprit field for this test to mean anything");
   carrier.culprit = "not-a-real-slug";
   writeFileSync(goldenPath, lines.map((o) => JSON.stringify(o)).join("\n") + "\n");
-  const r = spawnSync(process.execPath, [join(dir, "scripts/validate.mjs")], { cwd: dir, encoding: "utf8" });
+  const r = runValidate(dir);
   assert.notStrictEqual(r.status, 0);
   assert.match(r.stdout + r.stderr, /is neither a culprits\.json slug nor a novel: slug/);
 });
@@ -1390,7 +1390,7 @@ test("context budget: a command missing from the baseline fails — commands are
     stderr,
     new RegExp(
       `commands/cycle\\.md: no entry in tests/fixtures/context-budget\\.json — an entry point must declare its context budget; ` +
-        `add "commands/cycle\\.md": ${bytes} and record it`
+        `add "commands/cycle\\.md": ${bytes}`
     )
   );
 });
@@ -1415,14 +1415,14 @@ test("context budget: a baseline entry for an entry point that no longer exists 
   );
 });
 
-test("context budget: validate reports each entry point's all-hops figure and never fails on it", () => {
+test("context budget: validate reports each entry point's all-hops figure beside its gated refs-only bytes", () => {
   const dir = makePluginFixture();
   writeInto(dir, "playbooks/showing-things.md", "# Showing things\n\nA second fixture playbook.\n");
   playbook(dir, "Read `${CLAUDE_PLUGIN_ROOT}/playbooks/showing-things.md` next.\n");
   budgetEntryPoints(dir, "playbooks/showing-things.md");
   const res = runValidate(dir);
   ok(res);
-  assert.match(res.stdout, /context \(check 15 gates each entry point's refs-only bytes; all-hops is reported, never gated\):/);
+  assert.match(res.stdout, /context \(check 15 gates each entry point's refs-only bytes and, where surface-budget\.json holds a ceiling, its all-hops bytes\):/);
   assert.match(res.stdout, /playbooks\/demoing-things\.md {2}refs-only (\d+)\/\1 B {2}all-hops 2 files, \d+ words/);
 });
 
@@ -1443,45 +1443,6 @@ test("context budget: a missing baseline file fails", () => {
   const dir = makePluginFixture();
   rmSync(join(dir, CONTEXT_PATH), { force: true });
   assert.match(runValidate(dir).stderr, /context-budget\.json: missing/);
-});
-
-// The ratchet: an entry sitting more than max(1%, 256 B) above its measured figure is a cut nobody
-// recorded, so the ceiling would let the bytes creep back unreviewed.
-test("context budget: an entry 300 B above a small closure fails the ratchet and prints the values to paste", () => {
-  const dir = makePluginFixture();
-  ok(runValidate(dir));
-  const bytes = fileBytes(dir, PLAYBOOK);
-  budgetContext(dir, { [PLAYBOOK]: bytes + 300 });
-  failsWith(
-    runValidate(dir),
-    new RegExp(
-      `playbooks/demoing-things\\.md: ${bytes} bytes, 300 below baseline ${bytes + 300} — past the ratchet margin of 256 B; lower the entry to ${bytes} and record it`
-    ),
-    /ratchet: set these in tests\/fixtures\/context-budget\.json and the decision entry's text block:/,
-    new RegExp(`^\\s*"playbooks/demoing-things\\.md": ${bytes},$`, "m"),
-    new RegExp(`^\\s*budget: context-budget\\.json playbooks/demoing-things\\.md ${bytes}$`, "m")
-  );
-});
-
-test("context budget: an entry 200 B above a small closure passes — the margin never drops below 256 B", () => {
-  const dir = makePluginFixture();
-  budgetContext(dir, { [PLAYBOOK]: fileBytes(dir, PLAYBOOK) + 200 });
-  ok(runValidate(dir));
-});
-
-test("context budget: past 25600 B the ratchet margin is 1% of the entry, not the 256 B floor", () => {
-  const dir = makePluginFixture();
-  writeInto(dir, "references/bulk.md", "# Bulk\n\n" + "x".repeat(40000) + "\n");
-  playbook(dir, "Read `${CLAUDE_PLUGIN_ROOT}/references/bulk.md` first.\n");
-  const bytes = fileBytes(dir, PLAYBOOK) + fileBytes(dir, "references/bulk.md");
-  budgetContext(dir, { [PLAYBOOK]: bytes + 350 });
-  ok(runValidate(dir));
-  const limit = bytes + 500;
-  budgetContext(dir, { [PLAYBOOK]: limit });
-  failsWith(
-    runValidate(dir),
-    new RegExp(`playbooks/demoing-things\\.md: ${bytes} bytes, 500 below baseline ${limit} — past the ratchet margin of ${Math.ceil(limit * 0.01)} B`)
-  );
 });
 
 // A reference read by `count` fixture playbooks, alternating a prefixed read and a section read,
@@ -1527,17 +1488,6 @@ test("context budget: a reference with 7 readers needs no entry, and an entry it
   failsWith(runValidate(dir), new RegExp(`references/hub\\.md: ${bytes} bytes > baseline ${bytes - 1}`));
   budgetHub(dir, bytes);
   ok(runValidate(dir));
-});
-
-test("context budget: a reference's entry past the ratchet margin fails like an entry point's", () => {
-  const dir = makePluginFixture();
-  const bytes = hubReadBy(dir, 8);
-  budgetHub(dir, bytes + 300);
-  failsWith(
-    runValidate(dir),
-    new RegExp(`references/hub\\.md: ${bytes} bytes, 300 below baseline ${bytes + 300} — past the ratchet margin of 256 B`),
-    new RegExp(`^\\s*budget: context-budget\\.json references/hub\\.md ${bytes}$`, "m")
-  );
 });
 
 // An entry is removed only with its file: a reference that dropped below the fan-in threshold must
@@ -2448,52 +2398,6 @@ test("stages: a malformed table fails with its reason, naming the file once and 
   failsWith(runValidate(dir), /^ - references\/stages\.json is not valid JSON — /m);
 });
 
-// --- check 28: M10, a budget fixture equals its newest recorded decision ---
-
-// Records the tree's budget fixtures, then rewrites surfaceTotal's line by `delta` from its value.
-const recordSurfaceTotalOffBy = (dir, delta) => {
-  recordBudgets(dir);
-  const { surfaceTotal } = JSON.parse(readFileSync(join(dir, "tests/fixtures/surface-budget.json"), "utf8"));
-  const log = join(dir, DECISIONS_DOC);
-  writeFileSync(
-    log,
-    readFileSync(log, "utf8").replace(
-      `budget: surface-budget.json surfaceTotal ${surfaceTotal}\n`,
-      `budget: surface-budget.json surfaceTotal ${surfaceTotal + delta}\n`
-    )
-  );
-};
-
-test("budget decisions: a fixture above its newest budget line fails", () => {
-  const dir = makePluginFixture();
-  ok(runValidate(dir));
-  recordSurfaceTotalOffBy(dir, -1);
-  failsWith(runValidate(dir), /surface-budget\.json: surfaceTotal is \d+, above the newest recorded figure/);
-});
-
-// A negative value has no recorded line to name, and used to throw, losing every failure collected
-// before check 28 ran.
-test("budget decisions: a negative fixture value fails with its fix and keeps the failures collected before it", () => {
-  const dir = makePluginFixture();
-  ok(runValidate(dir));
-  const context = JSON.parse(readFileSync(join(dir, CONTEXT_PATH), "utf8"));
-  writeInto(dir, CONTEXT_PATH, JSON.stringify({ ...context, [PLAYBOOK]: -5 }, null, 2) + "\n");
-  const res = runValidate(dir);
-  failsWith(
-    res,
-    /playbooks\/demoing-things\.md: \d+ bytes > baseline -5/,
-    /tests\/fixtures\/context-budget\.json: playbooks\/demoing-things\.md is -5, not a byte or line count — set it to the measured value/
-  );
-  assert.doesNotMatch(res.stderr, /TypeError/);
-});
-
-test("budget decisions: a tree without the decisions log fails rather than skipping the rule", () => {
-  const dir = makePluginFixture();
-  ok(runValidate(dir));
-  rmSync(join(dir, DECISIONS_DOC));
-  failsWith(runValidate(dir), /docs\/decisions\/README\.md: missing/);
-});
-
 test("check 29: engages only where the format module ships, and fails with no contract fixture", () => {
   const dir = makePluginFixture();
   assert.doesNotMatch(runValidate(dir).stderr ?? "", /cycle-format-contract/);
@@ -2577,37 +2481,6 @@ test("role table check: an unparseable policy fails, and a tree without the poli
   playbook(plain, readSection("model-routing.md"));
   rebaseline(plain);
   ok(runValidate(plain));
-});
-
-// --- check 33: the gate-rules file declares checks 9 and 15's sets ---
-
-const REAL_GATE_RULES = readFileSync(join(REPO_ROOT, "tests/fixtures/gate-rules.json"), "utf8");
-const withGateRules = (text) => {
-  const dir = makePluginFixture();
-  writeInto(dir, "tests/fixtures/gate-rules.json", text);
-  return dir;
-};
-
-test("gate-rules check: devcycle's own rules file matches checks 9 and 15, and a tree without one is not checked", () => {
-  ok(runValidate(withGateRules(REAL_GATE_RULES)));
-  ok(runValidate(makePluginFixture()));
-});
-
-test("gate-rules check: a surface glob that drifts from check 9's SURFACE fails, naming the rule", () => {
-  const drifted = REAL_GATE_RULES.replace('"skills/**/*.md"]', '"skills/*.md"]');
-  failsWith(runValidate(withGateRules(drifted)), /tests\/fixtures\/gate-rules\.json: rule "surface-budget" must fire on exactly playbooks\/\*\*\/\*\.md/);
-});
-
-test("gate-rules check: a context-budget rule that misses the entry points, or is gone, fails", () => {
-  const narrowed = REAL_GATE_RULES.replace('"commands/*.md", "playbooks/*.md", ', "");
-  failsWith(runValidate(withGateRules(narrowed)), /rule "context-budget" must fire on exactly commands\/\*\.md, playbooks\/\*\.md, skills\/\*\/SKILL\.md/);
-  const rules = JSON.parse(REAL_GATE_RULES);
-  rules.rules = rules.rules.filter((r) => r.id !== "context-budget");
-  failsWith(runValidate(withGateRules(JSON.stringify(rules))), /no "context-budget" rule/);
-});
-
-test("gate-rules check: a malformed rules file fails with the rules leg's own message", () => {
-  failsWith(runValidate(withGateRules("{ not json")), /tests\/fixtures\/gate-rules\.json is not valid JSON/);
 });
 
 // --- check 35: the assumption register ---
@@ -2696,4 +2569,73 @@ test("volatile-fact stamp check: an unstamped note section, Facts row or code ow
   failsWith(runValidate(withFactOwners({ notes: "# Notes\n\n## (a) One\n\nBody.\n" })), /docs\/platform-notes\.md: § \(a\) does not open with a parseable/);
   failsWith(runValidate(withFactOwners({ facts: FACTS_MD.replace(FACT_STAMP, "unchecked") })), /references\/platform-sources\.md § Facts: row bash-timeout-ceiling: unparseable stamp "unchecked"/);
   failsWith(runValidate(withFactOwners({ pricing: "export const X = 1;\n" })), /scripts\/pricing\.mjs: carries no verified stamp/);
+});
+
+// One-way gate (assessment A1): a trim passes with the fixture unchanged, growth past a ceiling fails,
+// and the all-hops ceilings are gated by check 15 itself.
+test("context budget: an entry 300 B above its measured closure passes — a trim needs no fixture edit", () => {
+  const dir = makePluginFixture();
+  budgetContext(dir, { [PLAYBOOK]: fileBytes(dir, PLAYBOOK) + 300 });
+  ok(runValidate(dir));
+});
+
+test("context budget: an allHopsBytes ceiling below the entry's all-hops closure fails check 15", () => {
+  const dir = makePluginFixture();
+  const path = join(dir, "tests/fixtures/surface-budget.json");
+  const surface = JSON.parse(readFileSync(path, "utf8"));
+  writeInto(dir, "tests/fixtures/surface-budget.json", JSON.stringify({ ...surface, [`allHopsBytes:${PLAYBOOK}`]: 1 }, null, 2) + "\n");
+  failsWith(runValidate(dir), /allHopsBytes:playbooks\/demoing-things\.md/);
+});
+
+test("budget fixtures need no matching budget: line — a log without one passes", () => {
+  const dir = makePluginFixture();
+  writeInto(dir, "docs/decisions/README.md", "# Decision log\n");
+  ok(runValidate(dir));
+});
+
+// A15: validate reads what git tracks, plus new files git would track; a gitignored draft is not its business.
+test("fences: a gitignored markdown draft with an odd fence count does not fail validate", () => {
+  const dir = makePluginFixture();
+  gitInit(dir, ["-b", "main"]);
+  writeInto(dir, ".gitignore", ".devcycle/\n");
+  commitAll(dir, "base");
+  writeInto(dir, ".devcycle/notes/draft.md", "# Draft\n\n```js\nunclosed\n");
+  ok(runValidate(dir));
+});
+
+test("fences: an untracked, unignored markdown file is still checked", () => {
+  const dir = makePluginFixture();
+  gitInit(dir, ["-b", "main"]);
+  commitAll(dir, "base");
+  writeInto(dir, "docs/new.md", "# New\n\n```js\nunclosed\n");
+  failsWith(runValidate(dir), /docs[\\/]new\.md/);
+});
+
+// Promise P8 (docs/design/README.md § 19): every standalone tool the promise lists ships.
+test("check 38: a standalone tool listed in P8 with no command or skill fails", () => {
+  const dir = makePluginFixture();
+  writeInto(dir, "docs/design/README.md", "# Design\n\n## 19. Promises\n\n- **P8** Standalone tools: cycle, verify. More text.\n");
+  failsWith(runValidate(dir), /P8.*verify/);
+});
+
+test("check 38: a shipped skill missing from P8 fails", () => {
+  const dir = makePluginFixture();
+  writeInto(dir, "skills/write-issue/SKILL.md", '---\nname: write-issue\ndescription: "Fixture skill."\n---\n\nRead `${CLAUDE_PLUGIN_ROOT}/playbooks/demoing-things.md`.\n');
+  failsWith(runValidate(dir), /P8.*write-issue/);
+});
+
+// Promise P9: built on superpowers, unmodified.
+test("check 39: a manifest without the superpowers dependency fails", () => {
+  const dir = makePluginFixture();
+  const path = ".claude-plugin/plugin.json";
+  const manifest = JSON.parse(readFileSync(join(dir, path), "utf8"));
+  writeInto(dir, path, JSON.stringify({ ...manifest, dependencies: [] }, null, 2) + "\n");
+  failsWith(runValidate(dir), /superpowers/);
+});
+
+test("check 39: a local skill named like a cited superpowers skill fails", () => {
+  const dir = makePluginFixture();
+  writeInto(dir, "playbooks/demoing-things.md", "# Demoing things\n\nUse `superpowers:brainstorming` first.\n");
+  writeInto(dir, "skills/brainstorming/SKILL.md", '---\nname: brainstorming\ndescription: "Shadow."\n---\n\nRead `${CLAUDE_PLUGIN_ROOT}/playbooks/demoing-things.md`.\n');
+  failsWith(runValidate(dir), /P9.*superpowers:brainstorming/);
 });

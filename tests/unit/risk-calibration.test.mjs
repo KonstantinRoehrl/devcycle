@@ -1,19 +1,32 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { spawnSync } from "node:child_process";
-import { BUILTIN_SIGNALS } from "../../scripts/risk-signals.mjs";
+import { BUILTIN_SIGNALS, signalsDigest } from "../../scripts/risk-signals.mjs";
 import { commitAll, makeRepo, sh, writeInto } from "./helpers.mjs";
 
 const root = process.cwd();
 const fixture = JSON.parse(readFileSync(join(root, "tests/fixtures/risk-calibration.json"), "utf8"));
 const SCRIPT = join(root, "scripts/risk-calibration.mjs");
 
-test("the calibration fixture was generated from the current signal patterns", () => {
-  const sha = createHash("sha256").update(readFileSync(join(root, "scripts/risk-signals.mjs"))).digest("hex");
-  assert.equal(fixture.signalsSha256, sha, "scripts/risk-signals.mjs changed: rerun node scripts/risk-calibration.mjs --write over the corpus");
+test("the signals digest covers what matches, not labels or comments", () => {
+  const base = signalsDigest(BUILTIN_SIGNALS);
+  assert.match(base, /^[0-9a-f]{64}$/);
+  const relabelled = BUILTIN_SIGNALS.map((s) => ({ ...s, label: `${s.label} (renamed)` }));
+  assert.equal(signalsDigest(relabelled), base);
+  const [first, ...rest] = BUILTIN_SIGNALS;
+  const reglobbed = [{ ...first, matchers: [{ ...first.matchers[0], glob: "**/changed/**" }, ...first.matchers.slice(1)] }, ...rest];
+  assert.notEqual(signalsDigest(reglobbed), base);
+  const at = BUILTIN_SIGNALS.findIndex((s) => s.matchers.some((m) => m.pattern));
+  const repatterned = BUILTIN_SIGNALS.map((s, i) =>
+    i !== at ? s : { ...s, matchers: s.matchers.map((m) => (m.pattern ? { ...m, pattern: /changed/ } : m)) });
+  assert.notEqual(signalsDigest(repatterned), base);
+});
+
+test("the calibration fixture was generated from the current signal matchers", () => {
+  assert.equal(fixture.signalsSha256, signalsDigest(BUILTIN_SIGNALS),
+    "a matcher in scripts/risk-signals.mjs changed: rerun node scripts/risk-calibration.mjs --write over the corpus");
 });
 
 test("every repo in the corpus asks on at most the ceiling's share of its branches", () => {

@@ -609,15 +609,47 @@ records the paths that stayed unbounded.
 
 These are the promises every overhaul step (#597–#608) is checked against, agreed in #596.
 
+Each promise carries indented child lines, one per clause, in one of two forms. A guard line names a unit test and the rule whose removal that test must notice: ``<id> guard `tests/unit/<file>.test.mjs` "<test name>" remove <kind> [`<target>` in ]`<path>` ``, where the id is `P<n>` with an optional letter and `-<word>` parts, and the kind is `section` (the target is a heading line verbatim), `lines` (the target is a regular-expression source, and every line it matches goes) or `file` (no target, the file goes). An eval line names an authored case under `evals/` that no script runs: ``<id> eval `evals/<case>` (authored, never run)``. `node scripts/ablate.mjs --promises` proves each guard: its test passes on the unmodified checkout and fails once the rule is removed in a copy, and it lists the eval cases as unverified. A promise with no child line, a line of neither form and a repeated id are errors.
+
 - **P1** One command turns a request of any maturity into a reviewed, tested change on its own branch.
+  - `P1-routing` guard `tests/unit/golden-path.test.mjs` "cycle.md itself routes every stage in its enum to a playbook that exists" remove lines `^  "planning": \{ "entry"` in `references/stages.json`
+  - `P1-branch` guard `tests/unit/branch-names.test.mjs` "the integration branches are protected in any repo" remove lines `^export const isProtectedBranch` in `scripts/branch-names.mjs`
 - **P2** The user decides at gates: questions come in batches, the spec and plan need approval, and no verdict is acted on unasked.
+  - `P2a-batched` eval `evals/p2a-batched-questions` (authored, never run)
+  - `P2b-approval` guard `tests/unit/spec-claims.test.mjs` "specApproval: null without the annotation, current while the hash matches, stale once the spec changes (#541)" remove lines `^  if \(!sha8\) return null;$` in `scripts/spec-claims.mjs`
+  - `P2b-entry` guard `tests/unit/stage-entry.test.mjs` "planning is refused while the spec has no approval" remove lines `^\s+return .planning needs an approved spec` in `scripts/stage-entry.mjs`
+  - `P2c-plan` guard `tests/unit/golden-path.test.mjs` "planning hands off through the reset rule; references/drive.md's start path starts, watches and stops the driver" remove section `## Handoff — required final output` in `playbooks/planning-waves.md`
+  - `P2d-verdict` guard `tests/unit/golden-path.test.mjs` "commands/triage-confirmation — triage confirms its verdicts through AskUserQuestion" remove section `## Triage the input` in `commands/cycle.md`
+  - `P2d-hold` guard `tests/unit/task-commit.test.mjs` "a matching decision line with no recorded answer is a usage error, so a hand-appended line unlocks nothing" remove lines `^\s+if \(!narrowingAnswered\(|^\s+throw new UsageError\(.a narrowed gate needs a recorded answer` in `scripts/task-commit.mjs`
 - **P3** Files are the state: a cycle survives /clear, crashes and plugin updates, and resume redoes and overwrites nothing finished.
+  - `P3a-clear` guard `tests/unit/resume-check.test.mjs` "passes when stage is valid and every named artifact exists" remove file `scripts/resume-check.mjs`
+  - `P3b-crash` guard `tests/unit/task-commit.test.mjs` "a crash between the commit and its proof: the re-run proves the trailer commit, then only appends" remove lines `if \(touched\.every\(\(p\) => files\.has\(p\)\)\) return sha;` in `scripts/task-commit.mjs`
+  - `P3c-update` guard `tests/unit/cycle-format.test.mjs` "the migration list has no gaps from 0 to the current format" remove lines `from: 1, to: 2, renames` in `scripts/cycle-format.mjs`
+  - `P3d-redo` guard `tests/unit/plan-resume.test.mjs` "interrupting after group 1 and resuming from disk reaches the uninterrupted position and a byte-identical plan" remove file `scripts/plan-resume.mjs`
+  - `P3e-overwrite` guard `tests/unit/cycle-format.test.mjs` "a failed write restores from the backup, and a re-run reuses that backup" remove file `scripts/cycle-format.mjs`
 - **P4** Evidence over claims: test-first, captured gate evidence, fresh-context reviewers.
+  - `P4a-test-first` guard `tests/unit/evidence-completeness-check.test.mjs` "a red-green report whose Before capture exited 0 fails" remove lines `^\s+"evidence-completeness-check: red-green report's Before capture exited 0` in `scripts/evidence-completeness-check.mjs`
+  - `P4b-evidence` guard `tests/unit/task-commit.test.mjs` "a red gate on a clean tree is the task's own: gate-fail, no commit, culprit and conformance=fail rows" remove lines `^\s+const first = proveCommit\(` in `scripts/task-commit.mjs`
+  - `P4c-fresh` guard `tests/unit/task-commit.test.mjs` "a commit is refused unless the task's latest verdict is an open accept: not after a red gate, not with no accept" remove lines `^\s+if \(blocker\)$|^\s+throw new UsageError\(.task \$\{task\} has no open accept` in `scripts/task-commit.mjs`
+  - `P4c-brief` eval `evals/p4c-reviewer-brief` (authored, never run)
 - **P5** Execution can run unattended and stops at the first thing needing the user.
+  - `P5a-unattended` guard `tests/unit/wave-setup-drive.test.mjs` "drive mode: only a session holding the live driver's token drives; not opted in, and every gate a stop" remove file `scripts/wave-setup.mjs`
+  - `P5b-stops` guard `tests/unit/wave-setup.test.mjs` "format: a driven session migrates under its own driver, and a driven question stops needs-user" remove lines `^\s+if \(settled\.status === "question" && drive\) return stop\("needs-user"` in `scripts/wave-setup.mjs`
+  - `P5b-driven` eval `evals/p5b-driven-asks-nothing` (authored, never run)
 - **P6** Git safety: work is never destroyed, main is never pushed, and git and doc policy come from settings.
+  - `P6a-destroy` guard `tests/unit/golden-path.test.mjs` "the git guard is registered on PreToolUse over Bash" remove lines `block-destructive-git\.mjs` in `hooks/hooks.json`
+  - `P6b-main` guard `tests/unit/block-destructive-git.test.mjs` "main thread may not push to a protected branch while a cycle is active" remove lines `if \(why !== null\) return denyReason\(""` in `hooks/block-destructive-git.mjs`
+  - `P6c-git-policy` guard `tests/unit/git-policy.test.mjs` "a Bash(git push:*) deny in the project settings clamps to local-commits-only" remove file `scripts/git-policy.mjs`
+  - `P6d-doc-policy` guard `tests/unit/resolve-knobs.test.mjs` "an all-unset invocation resolves every knob to its standard fallback, nothing explicit, no warning" remove lines `key: "docTrackingPolicy"` in `scripts/resolve-knobs.mjs`
 - **P7** Cost honesty: devcycle measures its own token cost. Learning from its sessions is on watch: if no lesson promotion lands by 2027-03-01, learning is cut to the journal, doctor's "did it hold" check and `--lessons`/`--match` delivery.
+  - `P7a-cost` guard `tests/unit/dispatch-sensor.test.mjs` "a finished subagent leaves one agent-depth row with its final depth" remove file `hooks/dispatch-sensor.mjs`
+  - `P7b-watch` guard `tests/unit/doctor-report.test.mjs` "the previously-promoted section renders every verdict word from the engine scoreboard" remove lines `^  section\("## Previously promoted` in `scripts/doctor.mjs`
 - **P8** Standalone tools: review, verify, reconcile, maintain, doctor, onboard, write-issue, triage-issues. The assessment is review's `mode:assess` today; from #602 it moves into maintain, whose scope question decides whether it runs, and #602 updates this promise.
+  - `P8-roster` guard `tests/unit/validate.test.mjs` "check 38: a shipped skill missing from P8 fails" remove lines `^    for \(const id of skillIds\)$|^\s+if \(!listed\.includes\(id\)\) fail\(` in `scripts/validate.mjs`
+  - `P8-phrasing` eval `evals/p8-natural-phrasing` (authored, never run)
 - **P9** Repo-agnostic, built on unmodified superpowers.
+  - `P9-agnostic` guard `tests/unit/redaction-check.test.mjs` "still flags a deny-listed term, read from the hashes file" remove lines `^  for \(const token of tokensOf\(text\)\)$|^\s+if \(denied\.has\(sha\(token\)\)\) errors\.push` in `scripts/redaction-check.mjs`
+  - `P9-superpowers` guard `tests/unit/validate.test.mjs` "check 39: a manifest without the superpowers dependency fails" remove lines `^  if \(!\(Array\.isArray\(plugin\.dependencies\)|^\s+fail\('plugin\.json: dependencies must hold an entry named "superpowers"` in `scripts/validate.mjs`
 
 ---
 

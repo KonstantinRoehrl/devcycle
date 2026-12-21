@@ -1,12 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync, realpathSync } from "node:fs";
+import { realpathSync } from "node:fs";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
-import { writeInto } from "./helpers.mjs";
+import { writeInto, BUDGET_STYLE_GATE_RULES } from "./helpers.mjs";
 import { gateRulesLeg, loadGateRules, GATE_RULES_PATH, DEPRECATED_ALIAS_NOTE } from "../../scripts/gate-rules-check.mjs";
 
-// devcycle's own rules file, so these cases pin the chain this repo declares.
-const RULES = readFileSync(new URL("../fixtures/gate-rules.json", import.meta.url), "utf8");
+// A budget-style rule chain plus the repo's shipped rules: the cases pin the engine, not this repo's rules.
+const RULES = BUDGET_STYLE_GATE_RULES;
 
 function run(planText, { rules = RULES } = {}) {
   const repo = realpathSync(makeTempDir("grc-"));

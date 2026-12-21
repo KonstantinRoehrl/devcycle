@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Per-entry-point context cost: for every command and playbook, the files, words and bytes of its
 // refs-only closure (what validate.mjs check 15 gates, in bytes) and its all-hops closure (every
-// prefixed citation followed; reported only). --diff <ref> adds the over-demotion worklist: every
+// prefixed citation followed; gated by check 15 only where surface-budget.json holds an `allHopsBytes:` ceiling). --diff <ref> adds the over-demotion worklist: every
 // citation that lost its prefix since <ref>, and every file that left a closure — and each entry
 // point's refs-only byte delta, which --markdown prints alone as the table CI posts on a PR.
 import { readdirSync, existsSync } from "node:fs";
@@ -198,7 +198,7 @@ function main(argv) {
     process.stdout.write(JSON.stringify(diff ? { entries, diff } : { entries }) + "\n");
     return;
   }
-  console.log("context report — per entry point (check 15 gates refs-only, in bytes; all-hops is reported only)");
+  console.log("context report — per entry point (check 15 gates refs-only in bytes, and all-hops where a ceiling is set)");
   for (const e of entries)
     console.log(
       `${e.file}  refs-only: ${e.refsOnly.files} files / ${e.refsOnly.words} words / ${e.refsOnly.bytes} bytes   ` +
