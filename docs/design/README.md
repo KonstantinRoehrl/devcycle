@@ -645,11 +645,11 @@ Each promise carries indented child lines, one per clause, in one of two forms. 
   - `P7a-cost` guard `tests/unit/dispatch-sensor.test.mjs` "a finished subagent leaves one agent-depth row with its final depth" remove file `hooks/dispatch-sensor.mjs`
   - `P7b-watch` guard `tests/unit/doctor-report.test.mjs` "the previously-promoted section renders every verdict word from the engine scoreboard" remove lines `^  section\("## Previously promoted` in `scripts/doctor.mjs`
 - **P8** Standalone tools: review, verify, reconcile, maintain, doctor, onboard, write-issue, triage-issues. The assessment is review's `mode:assess` today; from #602 it moves into maintain, whose scope question decides whether it runs, and #602 updates this promise.
-  - `P8-roster` guard `tests/unit/validate.test.mjs` "check 38: a shipped skill missing from P8 fails" remove lines `^    for \(const id of skillIds\)$|^\s+if \(!listed\.includes\(id\)\) fail\(` in `scripts/validate.mjs`
+  - `P8-roster` guard `tests/unit/validate.test.mjs` "check 38: a shipped skill missing from P8 fails" remove lines `^    for \(const id of skillIds\)$|^\s+if \(!listed\.includes\(id\)\) fail\(` in `scripts/validate-checks.mjs`
   - `P8-phrasing` eval `evals/p8-natural-phrasing` (authored, never run)
 - **P9** Repo-agnostic, built on unmodified superpowers.
   - `P9-agnostic` guard `tests/unit/redaction-check.test.mjs` "still flags a deny-listed term, read from the hashes file" remove lines `^  for \(const token of tokensOf\(text\)\)$|^\s+if \(denied\.has\(sha\(token\)\)\) errors\.push` in `scripts/redaction-check.mjs`
-  - `P9-superpowers` guard `tests/unit/validate.test.mjs` "check 39: a manifest without the superpowers dependency fails" remove lines `^  if \(!\(Array\.isArray\(plugin\.dependencies\)|^\s+fail\('plugin\.json: dependencies must hold an entry named "superpowers"` in `scripts/validate.mjs`
+  - `P9-superpowers` guard `tests/unit/validate.test.mjs` "check 39: a manifest without the superpowers dependency fails" remove lines `^  if \(!\(Array\.isArray\(plugin\.dependencies\)|^\s+fail\('plugin\.json: dependencies must hold an entry named "superpowers"` in `scripts/validate-checks.mjs`
 
 ---
 

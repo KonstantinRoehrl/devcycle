@@ -8,6 +8,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { DECISIONS_DOC } from "../../scripts/doc-paths.mjs";
 import { closure } from "../../scripts/context-closure.mjs";
+import { formatResult, runChecks } from "../../scripts/validate-checks.mjs";
 import platformLayer from "../../workflows/lib/platform.js";
 
 const { FAKE_BIN_MARKER } = platformLayer;
@@ -246,6 +247,11 @@ export function recordBudgets(dir) {
 // a subprocess rooted at the tree via cwd.
 export function runValidate(cwd) {
   return spawnSync(process.execPath, [VALIDATE_SCRIPT], { cwd, encoding: "utf8" });
+}
+
+// The result `runValidate` returns, computed in process: only the checks named when `ids` is given.
+export function checkResult(cwd, ids) {
+  return formatResult(runChecks(cwd, ids));
 }
 
 function systemBins() {

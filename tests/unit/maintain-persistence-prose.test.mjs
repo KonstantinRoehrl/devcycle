@@ -140,7 +140,7 @@ test("step 4 runs the sweep at every depth, by consent, and verifies it in one d
 test("the plugin-only checks run only in devcycle's own source", () => {
   const gate = step4.indexOf('self-dev-check.mjs" --is-source');
   assert.notEqual(gate, -1);
-  for (const check of ["duplication-check.mjs", "dead-export-check.mjs", "xref-check.mjs"]) {
+  for (const check of ["duplication-check.mjs", "dead-export-check.mjs", 'validate.mjs" --check 4,40,41']) {
     const at = step4.indexOf(check);
     assert.ok(at > gate, `${check} must come after the --is-source gate`);
   }

@@ -84,12 +84,12 @@ land or delete that branch first, or to proceed knowingly. `skipped` lines are r
    - **Plugin-only checks.** Only when `node "${CLAUDE_PLUGIN_ROOT}/scripts/self-dev-check.mjs" --is-source`
      prints `source`, also run the `duplication-check.mjs` pattern
      (`${CLAUDE_PLUGIN_ROOT}/scripts/duplication-check.mjs`), dead-export detection
-     (`node "${CLAUDE_PLUGIN_ROOT}/scripts/dead-export-check.mjs"`) and cross-reference / broken-link
-     checking (`node "${CLAUDE_PLUGIN_ROOT}/scripts/xref-check.mjs"`). They check devcycle's own
-     layout, so any other repo skips them and the coverage statement says so. The dead-export and
-     xref checks are **advisory**: their findings print to stdout as evidence and they exit 0 even
-     with findings, so only a non-zero (`abort`) exit — the tool could not run — omits the fact. A
-     `not covered:` line from dead-export detection goes into the coverage statement.
+     (`node "${CLAUDE_PLUGIN_ROOT}/scripts/dead-export-check.mjs"`) and cross-reference
+     checking (`node "${CLAUDE_PLUGIN_ROOT}/scripts/validate.mjs" --check 4,40,41`). They check
+     devcycle's own layout, so any other repo skips them and the coverage statement says so. Both
+     are **advisory**: findings print as evidence. Dead-export exits 0 on findings, so a non-zero
+     (`abort`) exit omits its fact; validate's exit 1 is read as findings and its exit 2 means the
+     check could not run. A `not covered:` line from dead-export goes into the coverage statement.
 
    Never spend an LLM lens re-deriving a tooling fact. The coverage statement
    names every pre-pass source that did not run, with why, and
