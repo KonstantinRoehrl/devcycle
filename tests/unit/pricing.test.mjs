@@ -325,6 +325,17 @@ test("PRICING: Opus 5.5 and Sonnet 5.5 carry the listed prices and cache-read ra
   assert.deepEqual(priceFor("claude-sonnet-5-5"), { in: 2, out: 10, cacheRead: 0.1, window: 1_000_000 });
 });
 
+test("PRICING: Opus 5.6 and Sonnet 5.6 carry the listed prices and cache-read rates", () => {
+  assert.deepEqual(priceFor("claude-opus-5-6"), { in: 4, out: 20, cacheRead: 0.2, window: 1_000_000 });
+  assert.deepEqual(priceFor("claude-sonnet-5-6"), { in: 2, out: 10, cacheRead: 0.1, window: 1_000_000 });
+});
+
+test("PRICING: Mythos 5.1 and 5.2 list their cache-read rates; Mythos 5 reads at the default multiplier", () => {
+  assert.equal(priceFor("claude-mythos-5-1").cacheRead, 0.25);
+  assert.equal(priceFor("claude-mythos-5-2").cacheRead, 0.2);
+  assert.equal(priceFor("claude-mythos-5").cacheRead, undefined);
+});
+
 test("PRICING: Fable 5.2 is priced below Fable 5.1 but still above Opus, with its listed cache-read rate", () => {
   assert.deepEqual(priceFor("claude-fable-5-2"), { in: 8, out: 40, cacheRead: 0.2, window: 1_000_000 });
   assert.ok(priceFor("claude-fable-5-2").in < priceFor("claude-fable-5-1").in);
@@ -349,7 +360,7 @@ test("PRICING: pricing.mjs carries one stamp, dated asOf, and names both first-p
 });
 
 test("PRICING: the planning default models are one shared constant, and both are priced", () => {
-  assert.deepEqual(PLANNING_DEFAULT_MODELS, { session: "claude-opus-5-5", implementer: "claude-sonnet-5-5" });
+  assert.deepEqual(PLANNING_DEFAULT_MODELS, { session: "claude-opus-5-6", implementer: "claude-sonnet-5-6" });
   assert.ok(Object.isFrozen(PLANNING_DEFAULT_MODELS));
   for (const id of Object.values(PLANNING_DEFAULT_MODELS)) assert.ok(priceFor(id), `${id} has no PRICING row`);
 });
@@ -367,11 +378,11 @@ test("cacheReadDollars: a listed rate wins, an unlisted row falls back to 0.1x i
 });
 
 test("provisionalPriceFor: a model newer than anything priced in its family takes the newest priced row", () => {
-  const next = provisionalPriceFor("claude-opus-5-6");
-  assert.equal(next.basedOn, "claude-opus-5-5");
-  assert.deepEqual(next.price, priceFor("claude-opus-5-5"));
-  assert.equal(provisionalPriceFor("claude-opus-6").basedOn, "claude-opus-5-5");
-  assert.equal(provisionalPriceFor("claude-sonnet-5-6").basedOn, "claude-sonnet-5-5");
+  const next = provisionalPriceFor("claude-opus-5-9");
+  assert.equal(next.basedOn, "claude-opus-5-6");
+  assert.deepEqual(next.price, priceFor("claude-opus-5-6"));
+  assert.equal(provisionalPriceFor("claude-opus-6").basedOn, "claude-opus-5-6");
+  assert.equal(provisionalPriceFor("claude-sonnet-5-9").basedOn, "claude-sonnet-5-6");
   assert.equal(provisionalPriceFor("claude-haiku-5-6").basedOn, "claude-haiku-5-5");
 });
 
@@ -411,7 +422,7 @@ test("provisionalPriceFor: unparseable ids, unpriced families and bad input retu
 });
 
 test("provisionalPriceFor: priceFor stays strict for the same ids", () => {
-  assert.equal(priceFor("claude-opus-5-6"), null);
+  assert.equal(priceFor("claude-opus-5-9"), null);
 });
 
 // --- request pricing: the cache-write multipliers, costUSD and provisionalCostUSD live here ---
@@ -440,10 +451,10 @@ test("costUSD: an unpriced model id returns null rather than a defaulted price",
 });
 
 test("provisionalCostUSD: a model newer than its family's priced rows is priced at the newest row and names it", () => {
-  // opus-5-6 is newer than opus-5-5 ($4/M in): 1,000,000 input tokens -> $4.
-  assert.deepEqual(provisionalCostUSD({ input_tokens: 1_000_000 }, "claude-opus-5-6"), {
+  // opus-5-9 is newer than opus-5-6 ($4/M in): 1,000,000 input tokens -> $4.
+  assert.deepEqual(provisionalCostUSD({ input_tokens: 1_000_000 }, "claude-opus-5-9"), {
     dollars: 4,
-    basedOn: "claude-opus-5-5",
+    basedOn: "claude-opus-5-6",
   });
 });
 

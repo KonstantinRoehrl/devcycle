@@ -464,8 +464,8 @@ test("an extra attempt line moves neither the prefix retry caps, the no-verdict 
   assert.deepEqual(before, [1, 0, 2, 1, 1]);
 });
 
-const OPUS = "claude-opus-5-5";
-const SONNET = "claude-sonnet-5-5";
+const OPUS = "claude-opus-5-6";
+const SONNET = "claude-sonnet-5-6";
 const HAIKU = "claude-haiku-5-5";
 // A plan whose task 5 lists `files` and declares `deps`, named by the ledger's preamble.
 function routedRepo({ files = ["src/a.mjs"], deps = "none (completely independent)", state = null } = {}) {
@@ -669,17 +669,17 @@ test("--model may name the approved family for an approved task, and is refused 
   assert.deepEqual([pinned.out.model, pinned.out.modelOutcome], [SONNET, `model ${SONNET} (pinned, clamped from ${OPUS}, rung 1)`]);
   const higher = drivenDispatch(approvedRepo({ files: SIX, token: (h) => `escalate=opus:5@${h}~sonnet` }), [...implementer, "--model", "claude-fable-5-2"]);
   assert.equal(higher.status, 3);
-  assert.match(higher.out.error, /--model claude-fable-5-2 is above claude-opus-5-5, the model task 5 may escalate to/);
+  assert.match(higher.out.error, /--model claude-fable-5-2 is above claude-opus-5-6, the model task 5 may escalate to/);
   const other = drivenDispatch(approvedRepo({ files: SIX, token: (h) => `escalate=opus:3@${h}~sonnet` }), [...implementer, "--model", OPUS]);
   assert.equal(other.status, 3);
-  assert.match(other.out.error, /--model claude-opus-5-5 is above this cycle's ceiling claude-sonnet-5-5/);
+  assert.match(other.out.error, /--model claude-opus-5-6 is above this cycle's ceiling claude-sonnet-5-6/);
 });
 
 test("an explicit --model above the ceiling exits 3 and writes nothing; at or below it, it is recorded as a pin", () => {
   const repo = routedRepo();
   const over = dispatch(repo, [...implementer, "--orchestrator", SONNET, "--model", OPUS]);
   assert.equal(over.status, 3, over.stderr);
-  assert.match(over.out.error, /--model claude-opus-5-5 is above this cycle's ceiling claude-sonnet-5-5/);
+  assert.match(over.out.error, /--model claude-opus-5-6 is above this cycle's ceiling claude-sonnet-5-6/);
   assert.equal(ledgerLines(repo).length, 0);
   assert.equal(existsSync(join(repo, ".devcycle/briefs")), false);
   assert.equal(existsSync(join(repo, ".devcycle/dispatch")), false);

@@ -2178,14 +2178,14 @@ test("--json totals carry the provisional figure; costUSD stays measured-only an
   writeFileSync(
     join(slug, "sess-pppp.jsonl"),
     JSON.stringify(turn({ attributionSkill: "devcycle:cycle", message: { model: "claude-opus-5", usage: usage(1_000_000, 0, 0, 0) } })) + "\n" +
-      JSON.stringify(turn({ message: { model: "claude-opus-5-6", usage: usage(1_000_000, 0, 0, 0) } })) + "\n",
+      JSON.stringify(turn({ message: { model: "claude-opus-5-9", usage: usage(1_000_000, 0, 0, 0) } })) + "\n",
   );
   try {
     const out = spawnDoctor(["--dir", dir, "--json"],
       { env: { PATH: "", CLAUDE_CODE_SESSION_ID: "" } });
     assert.equal(out.status, 0, out.stderr);
     const parsed = JSON.parse(out.stdout);
-    assert.deepEqual(parsed.totals.provisional, { "claude-opus-5-6": { requests: 1, dollars: 4, basedOn: "claude-opus-5-5" } });
+    assert.deepEqual(parsed.totals.provisional, { "claude-opus-5-9": { requests: 1, dollars: 4, basedOn: "claude-opus-5-6" } });
     assert.equal(parsed.totals.costUSD, 5, "provisional dollars must not enter the measured total");
     assert.equal("provisional" in parsed, false);
   } finally { rmSync(dir, { recursive: true, force: true }); }
@@ -2241,14 +2241,14 @@ test("renderReport: the Cost by version table marks a version whose cost exclude
   assert.match(text, /0\.22\.0 \(inferred: 4 requests on a model with no exact price excluded\)/);
 });
 
-const PROVISIONAL = { "claude-opus-5-6": { requests: 12, dollars: 3.5, basedOn: "claude-opus-5-5" } };
+const PROVISIONAL = { "claude-opus-5-9": { requests: 12, dollars: 3.5, basedOn: "claude-opus-5-6" } };
 
 test("renderReport: a provisional model gets its own caveat and the headline shows it apart from measured cost", () => {
   const text = renderReport([
     sum({ id: "a1", pluginVersion: "0.22.0", profile: "standard", costUSD: 10, costByStage: { execution: 10 },
           provisional: PROVISIONAL }),
   ], ctx());
-  assert.match(text, /- PROVISIONAL PRICE: claude-opus-5-6 \(12 requests, ≈\$3\.50\) priced as claude-opus-5-5 — not in scripts\/pricing\.mjs; add a row/);
+  assert.match(text, /- PROVISIONAL PRICE: claude-opus-5-9 \(12 requests, ≈\$3\.50\) priced as claude-opus-5-6 — not in scripts\/pricing\.mjs; add a row/);
   assert.match(text, /Total cost: \$10\.00 measured \+ ≈\$3\.50 provisional/);
   assert.doesNotMatch(text, /No caveats apply to this corpus/);
 });
@@ -2260,7 +2260,7 @@ test("renderReport: the appendix Cost by model block lists provisional spend apa
   ], ctx());
   const block = text.slice(text.indexOf("### Cost by model"), text.indexOf("### Cost by agent type"));
   assert.match(block, /claude-opus-5 \$10\.00/);
-  assert.match(block, /provisional \(estimated, not in the ranking above\): claude-opus-5-6 ≈\$3\.50 as claude-opus-5-5/);
+  assert.match(block, /provisional \(estimated, not in the ranking above\): claude-opus-5-9 ≈\$3\.50 as claude-opus-5-6/);
 });
 
 test("renderReport: with no provisional usage the headline and caveats read as before", () => {
@@ -2276,7 +2276,7 @@ test("formatReport: the plain-text report carries the provisional caveat and the
     { pluginVersion: "0.22.0", costUSD: 10, costByStage: { a: 10 }, medianDepth: 10, provisional: PROVISIONAL },
   ]);
   assert.match(text, /total cost \$10\.00 measured \+ ≈\$3\.50 provisional over 1 session/);
-  assert.match(text, /PROVISIONAL PRICE: claude-opus-5-6 \(12 requests, ≈\$3\.50\) priced as claude-opus-5-5/);
+  assert.match(text, /PROVISIONAL PRICE: claude-opus-5-9 \(12 requests, ≈\$3\.50\) priced as claude-opus-5-6/);
 });
 
 test("buildJsonReport: a session's provisional figure stays beside, never inside, its measured cost", () => {
@@ -2299,16 +2299,16 @@ test("cacheBandLine: an inferred band is labelled as cache-write cost, not as th
 const unpricedCorpus = () => [
   sum({ id: "a1", pluginVersion: "0.21.0", unpriced: { "claude-zephyr-9": 4 } }),
   sum({ id: "a2", pluginVersion: "0.22.0", unpriced: { "claude-zephyr-9": 3 },
-        provisional: { "claude-opus-5-6": { requests: 12, dollars: 3.5, basedOn: "claude-opus-5-5" } } }),
+        provisional: { "claude-opus-5-9": { requests: 12, dollars: 3.5, basedOn: "claude-opus-5-6" } } }),
 ];
 
 test("unpricedModelIssueBody drafts one issue covering every affected model, as enums and counts", () => {
   const draft = unpricedModelIssueBody(unpricedCorpus(), { monorepo: false, language: "javascript", testRunner: "node" });
   assert.equal(draft.repo, DEVCYCLE_UPSTREAM);
-  assert.equal(draft.title, "[doctor:unpriced-model] claude-opus-5-6, claude-zephyr-9 not in scripts/pricing.mjs");
+  assert.equal(draft.title, "[doctor:unpriced-model] claude-opus-5-9, claude-zephyr-9 not in scripts/pricing.mjs");
   assert.deepEqual(draft.labels, ["unpriced-model", "from-doctor"]);
   assert.match(draft.body, /claude-zephyr-9: 7 requests across 2 sessions versions=\[0\.21\.0\.\.0\.22\.0\] — excluded from every dollar figure/);
-  assert.match(draft.body, /claude-opus-5-6: 12 requests across 1 session versions=\[0\.22\.0\.\.0\.22\.0\] — priced provisionally as claude-opus-5-5/);
+  assert.match(draft.body, /claude-opus-5-9: 12 requests across 1 session versions=\[0\.22\.0\.\.0\.22\.0\] — priced provisionally as claude-opus-5-6/);
   assert.match(draft.body, /add a row for each model to scripts\/pricing\.mjs/);
   assert.doesNotMatch(draft.body, /\$\d/, "no dollar figure belongs in a public draft");
 });
@@ -2329,10 +2329,10 @@ test("unpricedModelIssueBody: a corpus with nothing unpriced throws the typed er
 
 test("emitCandidates: a provisionally priced model is a candidate too, carrying its basis", () => {
   const candidates = emitCandidates(unpricedCorpus());
-  const provisional = candidates.find((c) => c.type === "unpriced-model" && c.model === "claude-opus-5-6");
+  const provisional = candidates.find((c) => c.type === "unpriced-model" && c.model === "claude-opus-5-9");
   assert.ok(provisional, "expected a candidate for the provisional model");
-  assert.equal(provisional.basedOn, "claude-opus-5-5");
-  assert.match(formatCandidate(provisional), /provisional-as=claude-opus-5-5/);
+  assert.equal(provisional.basedOn, "claude-opus-5-6");
+  assert.match(formatCandidate(provisional), /provisional-as=claude-opus-5-6/);
   const plain = candidates.find((c) => c.model === "claude-zephyr-9");
   assert.doesNotMatch(formatCandidate(plain), /provisional-as/);
 });

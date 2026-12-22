@@ -20,10 +20,10 @@ import { EFFORT_CAP } from "../../scripts/model-policy.mjs";
 import { makeFakeBin, makeRepo, commitAll, writeInto, sh } from "./helpers.mjs";
 
 const RUN = "5c4a5c4a5c4a5c4a";
-const DECISION = "fast:claude-sonnet-5-5 (rung 1)";
+const DECISION = "fast:claude-sonnet-5-6 (rung 1)";
 // After one verified failure, from the base effort the fixture sets.
-const RETRY = `fast:claude-sonnet-5-5 (rung 2, effort ${EFFORT_CAP})`;
-const REVIEW = "model fast:claude-sonnet-5-5 (review, class step 0)";
+const RETRY = `fast:claude-sonnet-5-6 (rung 2, effort ${EFFORT_CAP})`;
+const REVIEW = "model fast:claude-sonnet-5-6 (review, class step 0)";
 const PLAN = [
   "# Plan",
   "",
@@ -96,10 +96,10 @@ function call(fx, name, args, input) {
 
 // Step 3 — the routing decision is what model-routing.md's audit shape records on `dispatched`.
 const dispatchImplementer = (fx, task, round) =>
-  call(fx, "task-dispatch", ["--task", task, "--role", "implementer", "--orchestrator", "claude-opus-5-5",
+  call(fx, "task-dispatch", ["--task", task, "--role", "implementer", "--orchestrator", "claude-opus-5-6",
     ...(round ? ["--round", String(round)] : [])], `brief for task ${task}\n`);
 const dispatchReviewer = (fx, task, round) =>
-  call(fx, "task-dispatch", ["--task", task, "--role", "reviewer", "--round", String(round), "--orchestrator", "claude-opus-5-5"], `review brief for task ${task}\n`);
+  call(fx, "task-dispatch", ["--task", task, "--role", "reviewer", "--round", String(round), "--orchestrator", "claude-opus-5-6"], `review brief for task ${task}\n`);
 
 // What a devcycle:implementer leaves behind: the edit, both evidence captures and the report.
 function implement(fx, task, file) {
@@ -385,7 +385,7 @@ test("SC4 replay: intake --compose-review writes what intake and the reviewer di
     const report = implement(folded, "1", "src/a.txt");
     const composeReview = () => call(folded, "task-intake", ["--task", "1", "--report", report, "--status", "complete",
       "--agent-type", "devcycle:implementer", "--model", "claude-haiku-4-5", "--model-source", "explicit",
-      "--agent-id", "a10f1e2d3c4b5a697", "--compose-review", "--orchestrator", "claude-opus-5-5"]);
+      "--agent-id", "a10f1e2d3c4b5a697", "--compose-review", "--orchestrator", "claude-opus-5-6"]);
     const first = composeReview();
     assert.equal(first.reviewBriefPath, ".devcycle/briefs/1-reviewer-round-1.md");
     const linesOnce = readFileSync(join(folded.dir, ".devcycle/ledger.md"), "utf8");

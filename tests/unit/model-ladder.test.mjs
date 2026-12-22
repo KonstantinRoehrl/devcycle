@@ -5,8 +5,8 @@ import { EFFORT_CAP, classStepOf, ladderRung, loadPolicy, qualifiedRules, resolv
 import * as pool from "../../scripts/model-pool.mjs";
 import { fileURLToPath } from "node:url";
 
-const OPUS = "claude-opus-5-5";
-const SONNET = "claude-sonnet-5-5";
+const OPUS = "claude-opus-5-6";
+const SONNET = "claude-sonnet-5-6";
 const HAIKU = "claude-haiku-5-5";
 const FABLE = "claude-fable-5-2";
 const UNRANKED = "claude-nova-1";

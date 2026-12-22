@@ -5,6 +5,14 @@ reversal have somewhere to point. Newest first. Each entry: the decision, why, a
 supersedes. Historical documents (the dry-run report, platform notes, the founding spec)
 are evidence of their moment — they get a forward pointer here, never a rewrite.
 
+## 2026-12-22 — Opus 5.6 and Sonnet 5.6 are priced and picked as newest
+
+**Decision:** `scripts/pricing.mjs` prices `claude-opus-5-6` ($4/$20, cache read $0.20) and `claude-sonnet-5-6` ($2/$10, cache read $0.10), each with a 1M window. The newest-model pick and the planning defaults moved from 5.5 to 5.6; the 5.6 rows equal the 5.5 rows, so no planning estimate changes. Mythos 5.1 and 5.2 list cache reads of $0.25 and $0.20.
+
+**Why:** without a row a 5.6 request is only priced provisionally, outside the measured figures. Mythos 5.1 and 5.2 cache reads were charged at 0.1x input, $1.00 and $0.80, instead of the listed $0.25 and $0.20, so figures computed for them drop.
+
+**Supersedes:** nothing.
+
 ## 2026-12-20 — Branch review does not split a large diff across lens dispatches (#651)
 
 **Decision:** branch review keeps one dispatch per lens, whatever the diff's size. What #651 asked about is what a lens is shown, not what it can hold: a lens fetches the diff itself with `git diff` through Bash, and that output is cut before the lens reads it. The requirement for the fix, to be filed as its own issue ahead of step 14 (#607): the coordinator writes the real branch diff to a file once per round; each lens reads it with Read in pages that stay under the tool-output limit and returns a coverage receipt naming the pages it read; `scripts/lens-results.mjs` `record` rejects a result whose receipt misses a page, so that lens runs again. The receipt is judgment: no prior art was found for it.

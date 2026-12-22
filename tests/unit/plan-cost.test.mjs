@@ -25,7 +25,7 @@ test("the profile, the fitted role parameters, the rates and the calibration rec
   assert.deepEqual(PLANNING_RATES, { "status-quo": 1.34, inline: 0.97, grouped: 1.11, checkpointed: 1.4 });
   assert.equal(EXECUTION_RATE, 2.5);
   assert.deepEqual(CALIBRATION, { passes: [], maxErrorPct: 35 });
-  assert.equal(PLANNING_MODELS.session, "claude-opus-5-5");
+  assert.equal(PLANNING_MODELS.session, "claude-opus-5-6");
   assert.ok(Object.isFrozen(PLANNING_MODELS));
   assert.equal(CHECKER_PAIRS_PER_DISPATCH, 8);
 });

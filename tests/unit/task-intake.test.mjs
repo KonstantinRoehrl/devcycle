@@ -38,7 +38,7 @@ function intake({ repo, runsDir }, extra = [], status = "complete", extraEnv = {
   delete env.CLAUDE_CODE_SESSION_ID;
   Object.assign(env, extraEnv);
   const r = spawnSync(process.execPath, [script, "--run", RUN, "--task", "5", "--report", ".devcycle/reports/5.md",
-    "--status", status, "--agent-type", "devcycle:implementer", "--model", "claude-sonnet-5-5", "--model-source", "explicit",
+    "--status", status, "--agent-type", "devcycle:implementer", "--model", "claude-sonnet-5-6", "--model-source", "explicit",
     ...extra], { cwd: repo, encoding: "utf8", env });
   assert.notEqual(r.stdout, "", `no JSON object on stdout — stderr: ${r.stderr}`);
   return { status: r.status, out: JSON.parse(r.stdout), stderr: r.stderr };
@@ -60,7 +60,7 @@ test("a clean report: report-received complete and a dispatch row carrying every
   assert.match(ledgerTail(f), / task=5 event=report-received outcome=complete ref=\.devcycle\/reports\/5\.md key=5\/report-received\/0\/0$/);
   const [row] = rows(f);
   assert.deepEqual({ ...row, endedAt: "<now>" }, {
-    kind: "dispatch", runId: RUN, taskId: "5", agentType: "devcycle:implementer", model: "claude-sonnet-5-5",
+    kind: "dispatch", runId: RUN, taskId: "5", agentType: "devcycle:implementer", model: "claude-sonnet-5-6",
     modelSource: "explicit", startedAt: STARTED, endedAt: "<now>", outcome: "complete", reviewRound: 0, retryIndex: 0,
     role: "implementer", agentId: "agent-a12394549e76f104a",
   });
@@ -83,7 +83,7 @@ test("a missing report, or one without its Evidence line, is a missing-report re
   const r = intake(f);
   assert.equal(r.out.action, "missing-report");
   assert.match(ledgerTail(f), / event=report-received outcome=rejected \(missing report file\) ref=\.devcycle\/reports\/5\.md key=5\/report-received\/0\/0$/);
-  assert.deepEqual(rows(f).map((row) => [row.outcome, row.reviewRound, row.retryIndex, row.model]), [["rejected", 0, 0, "claude-sonnet-5-5"]]);
+  assert.deepEqual(rows(f).map((row) => [row.outcome, row.reviewRound, row.retryIndex, row.model]), [["rejected", 0, 0, "claude-sonnet-5-6"]]);
   appendFileSync(join(f.repo, ".devcycle/ledger.md"), dispatchedLine(1));
   writeInto(f.repo, ".devcycle/reports/5.md", "## Task report\n- Files changed: src/a.mjs\n");
   assert.equal(intake(f).out.action, "missing-report");
@@ -192,7 +192,7 @@ const ledgerText = ({ repo }) => readFileSync(join(repo, ".devcycle/ledger.md"),
 
 test("--compose-review writes the reviewer brief and dispatches the task's next review round", () => {
   const f = planned();
-  const r = intake(f, ["--compose-review", "--orchestrator", "claude-opus-5-5"]);
+  const r = intake(f, ["--compose-review", "--orchestrator", "claude-opus-5-6"]);
   assert.equal(r.status, 0, r.stderr);
   assert.equal(r.out.action, "review");
   assert.deepEqual(
@@ -200,7 +200,7 @@ test("--compose-review writes the reviewer brief and dispatches the task's next 
     [".devcycle/briefs/5-reviewer-round-1.md", ".devcycle/findings/5-round-1.md", 1],
   );
   assert.deepEqual(r.out.appended, ["5/report-received/0/0", "rr:dispatch", "5/review-round/1/0"]);
-  assert.match(ledgerTail(f), / task=5 event=review-round outcome=model fast:claude-sonnet-5-5 \(review, class step 0\) ref=\.devcycle\/briefs\/5-reviewer-round-1\.md key=5\/review-round\/1\/0$/);
+  assert.match(ledgerTail(f), / task=5 event=review-round outcome=model fast:claude-sonnet-5-6 \(review, class step 0\) ref=\.devcycle\/briefs\/5-reviewer-round-1\.md key=5\/review-round\/1\/0$/);
   // The scripts resolve the root through the git toplevel, which resolves symlinks.
   const findingsAbs = platform.toPosixPath(join(realpathSync(f.repo), ".devcycle/findings/5-round-1.md"));
   const brief = readFileSync(join(f.repo, r.out.reviewBriefPath), "utf8");
@@ -356,7 +356,7 @@ test("--compose-review on waves the driver owns refuses the reviewer dispatch; a
   // #431: the driver walks only execution, so at branch-review an auto row holds no fix dispatch.
   const after = planned();
   writeInto(after.repo, ".devcycle/state.md",
-    "# devcycle state\n- stage: branch-review\n- knobs: profile=standard executionMode=unattended\n- drive: auto model=claude-sonnet-5-5 opted=2026-11-06T09:00:00Z via=knob\n");
+    "# devcycle state\n- stage: branch-review\n- knobs: profile=standard executionMode=unattended\n- drive: auto model=claude-sonnet-5-6 opted=2026-11-06T09:00:00Z via=knob\n");
   const postExecution = intake(after, ["--compose-review"]);
   assert.equal(postExecution.status, 0, postExecution.stderr);
   assert.equal(postExecution.out.reviewBriefPath, ".devcycle/briefs/5-reviewer-round-1.md");
@@ -367,7 +367,7 @@ test("--compose-review composes the reviewer dispatch for a session holding the 
   const driven = planned();
   const statePath = join(driven.repo, ".devcycle/state.md");
   writeInto(driven.repo, ".devcycle/state.md",
-    "# devcycle state\n- stage: execution\n- knobs: profile=standard executionMode=unattended\n- drive: auto model=claude-sonnet-5-5 opted=2026-11-06T09:00:00Z via=knob\n");
+    "# devcycle state\n- stage: execution\n- knobs: profile=standard executionMode=unattended\n- drive: auto model=claude-sonnet-5-6 opted=2026-11-06T09:00:00Z via=knob\n");
   const { lock } = acquireDriveLock(driven.repo, { statePath, logPath: join(driven.repo, ".devcycle/drive.log"), tokenHash: driveTokenHash(token) });
   try {
     const composed = intake(driven, ["--compose-review"], "complete", { DEVCYCLE_DRIVE_TOKEN: token });
@@ -405,23 +405,23 @@ test("--compose-review routes the reviewer from the task's diff, tracked edits a
   commitAll(f.repo, "chore: seed");
   writeInto(f.repo, "src/a.mjs", "a\nb\nc\n");
   writeInto(f.repo, "tests/a.test.mjs", "t1\nt2\n");
-  const r = intake(f, ["--compose-review", "--orchestrator", "claude-opus-5-5"]);
+  const r = intake(f, ["--compose-review", "--orchestrator", "claude-opus-5-6"]);
   assert.equal(r.status, 0, r.stderr);
-  assert.deepEqual(routed(r), ["claude-sonnet-5-5", "sonnet", "model fast:claude-sonnet-5-5 (review, class step 0)"]);
-  assert.match(ledgerTail(f), / event=review-round outcome=model fast:claude-sonnet-5-5 \(review, class step 0\) ref=\.devcycle\/briefs\/5-reviewer-round-1\.md key=5\/review-round\/1\/0$/);
-  assert.deepEqual(routed(intake(f, ["--compose-review", "--orchestrator", "claude-opus-5-5"])), routed(r));
+  assert.deepEqual(routed(r), ["claude-sonnet-5-6", "sonnet", "model fast:claude-sonnet-5-6 (review, class step 0)"]);
+  assert.match(ledgerTail(f), / event=review-round outcome=model fast:claude-sonnet-5-6 \(review, class step 0\) ref=\.devcycle\/briefs\/5-reviewer-round-1\.md key=5\/review-round\/1\/0$/);
+  assert.deepEqual(routed(intake(f, ["--compose-review", "--orchestrator", "claude-opus-5-6"])), routed(r));
 });
 
 test("a pinned or pooled taskReviewerModel resolves through model-pool", () => {
   const pinned = plannedWith(["src/a.mjs"]);
-  writeInto(pinned.repo, ".devcycle/state.md", "# devcycle state\n- stage: execution\n- knobs: profile=standard taskReviewerModel=claude-sonnet-5-5\n");
-  const r = intake(pinned, ["--compose-review"], "complete", orchestratedBy("claude-opus-5-5"));
+  writeInto(pinned.repo, ".devcycle/state.md", "# devcycle state\n- stage: execution\n- knobs: profile=standard taskReviewerModel=claude-sonnet-5-6\n");
+  const r = intake(pinned, ["--compose-review"], "complete", orchestratedBy("claude-opus-5-6"));
   assert.equal(r.status, 0, r.stderr);
-  assert.deepEqual(routed(r), ["claude-sonnet-5-5", "sonnet", "model claude-sonnet-5-5 (pinned, review)"]);
+  assert.deepEqual(routed(r), ["claude-sonnet-5-6", "sonnet", "model claude-sonnet-5-6 (pinned, review)"]);
   const pooled = plannedWith(["src/a.mjs"]);
   writeInto(pooled.repo, ".devcycle/state.md",
-    "# devcycle state\n- stage: execution\n- knobs: profile=standard taskReviewerModel=claude-haiku-4-5,claude-sonnet-5-5\n");
-  assert.deepEqual(routed(intake(pooled, ["--compose-review"], "complete", orchestratedBy("claude-opus-5-5"))),
+    "# devcycle state\n- stage: execution\n- knobs: profile=standard taskReviewerModel=claude-haiku-4-5,claude-sonnet-5-6\n");
+  assert.deepEqual(routed(intake(pooled, ["--compose-review"], "complete", orchestratedBy("claude-opus-5-6"))),
     ["claude-haiku-4-5", "haiku", "model claude-haiku-4-5 (pooled: entry 1/2, review)"]);
 });
 
@@ -434,10 +434,10 @@ test("the reviewer's diff measure counts a binary file as a changed file with no
     writeInto(f.repo, "src/a.mjs", binary(5));
     return f;
   };
-  assert.equal(intake(withBinaryEdit(), ["--compose-review", "--orchestrator", "claude-opus-5-5"]).out.reviewDecision, "model fast:claude-sonnet-5-5 (review, class step 0)", "a binary-only diff");
+  assert.equal(intake(withBinaryEdit(), ["--compose-review", "--orchestrator", "claude-opus-5-6"]).out.reviewDecision, "model fast:claude-sonnet-5-6 (review, class step 0)", "a binary-only diff");
   const beside = withBinaryEdit();
   writeInto(beside.repo, "tests/a.test.mjs", "t1\nt2");
-  assert.equal(intake(beside, ["--compose-review", "--orchestrator", "claude-opus-5-5"]).out.reviewDecision, "model fast:claude-sonnet-5-5 (review, class step 0)", "a binary file beside a new file with no trailing newline");
+  assert.equal(intake(beside, ["--compose-review", "--orchestrator", "claude-opus-5-6"]).out.reviewDecision, "model fast:claude-sonnet-5-6 (review, class step 0)", "a binary file beside a new file with no trailing newline");
 });
 
 test("a tier or family word as --model is a usage error that names the fix and writes nothing", () => {
@@ -459,11 +459,11 @@ test("a tier or family word as --model is a usage error that names the fix and w
 });
 
 test("intake's review result carries the model task-dispatch resolves, with and without --compose-review", () => {
-  const preview = intake(plannedWith(["src/a.mjs"], 2), ["--orchestrator", "claude-opus-5-5"]);
+  const preview = intake(plannedWith(["src/a.mjs"], 2), ["--orchestrator", "claude-opus-5-6"]);
   assert.equal(preview.status, 0, preview.stderr);
-  assert.deepEqual(routed(preview), ["claude-sonnet-5-5", "sonnet", "model fast:claude-sonnet-5-5 (review, class step 0)"]);
+  assert.deepEqual(routed(preview), ["claude-sonnet-5-6", "sonnet", "model fast:claude-sonnet-5-6 (review, class step 0)"]);
   assert.equal("reviewTier" in preview.out, false);
-  const composed = intake(plannedWith(["src/a.mjs"], 2), ["--compose-review", "--orchestrator", "claude-opus-5-5"]);
+  const composed = intake(plannedWith(["src/a.mjs"], 2), ["--compose-review", "--orchestrator", "claude-opus-5-6"]);
   assert.equal(composed.status, 0, composed.stderr);
   assert.deepEqual(routed(composed), routed(preview));
 });
@@ -471,11 +471,11 @@ test("intake's review result carries the model task-dispatch resolves, with and 
 test("a driven reviewer's ceiling is the drive row's model, whatever --orchestrator says", () => {
   const f = plannedWith(["src/a.mjs"]);
   writeInto(f.repo, ".devcycle/state.md",
-    "# devcycle state\n- stage: branch-review\n- drive: auto model=claude-opus-5-5 opted=2026-11-26T09:00:00Z via=answer\n");
-  const r = intake(f, ["--compose-review", "--orchestrator", "claude-sonnet-5-5"]);
+    "# devcycle state\n- stage: branch-review\n- drive: auto model=claude-opus-5-6 opted=2026-11-26T09:00:00Z via=answer\n");
+  const r = intake(f, ["--compose-review", "--orchestrator", "claude-sonnet-5-6"]);
   assert.equal(r.status, 0, r.stderr);
-  assert.deepEqual(routed(r), ["claude-sonnet-5-5", "sonnet", "model fast:claude-sonnet-5-5 (review, class step 0)"]);
-  assert.match(ledgerTail(f), / event=review-round outcome=model fast:claude-sonnet-5-5 \(review, class step 0\) ref=/);
+  assert.deepEqual(routed(r), ["claude-sonnet-5-6", "sonnet", "model fast:claude-sonnet-5-6 (review, class step 0)"]);
+  assert.match(ledgerTail(f), / event=review-round outcome=model fast:claude-sonnet-5-6 \(review, class step 0\) ref=/);
 });
 
 test("under a plugin root containing a space, the reviewer brief names the verdict shape by that root, quoted", () => {
@@ -494,7 +494,7 @@ test("status reset is gone: intake refuses it as a usage error naming the two st
 
 test("the implementer's dispatch row carries the facts its dispatch was routed on, keyed by role", () => {
   const f = fixture();
-  const routing = { role: "implementer", rung: 2, tier: "fast", effort: "xhigh", ceiling: "claude-opus-5-5", model: "claude-sonnet-5-5",
+  const routing = { role: "implementer", rung: 2, tier: "fast", effort: "xhigh", ceiling: "claude-opus-5-6", model: "claude-sonnet-5-6",
     files: 2, newFiles: 1, deps: true, depCount: 1, steps: 6, stepsUnspecified: false, evidenceClass: "red-green" };
   writeInto(f.repo, ".devcycle/dispatch/5-implementer-0-0.json", JSON.stringify({ startedAt: STARTED, routing }) + "\n");
   writeInto(f.repo, ".devcycle/reports/5.md", report());
@@ -503,7 +503,7 @@ test("the implementer's dispatch row carries the facts its dispatch was routed o
   const [row] = rows(f).filter((x) => x.kind === "dispatch");
   const { model: _resolved, ...facts } = routing;
   assert.deepEqual(Object.fromEntries(Object.keys(facts).map((k) => [k, row[k]])), facts);
-  assert.equal(row.model, "claude-sonnet-5-5");
+  assert.equal(row.model, "claude-sonnet-5-6");
   assert.equal(intake(f).out.appended.includes("rr:dispatch"), false, "a re-run adds no second row");
 });
 

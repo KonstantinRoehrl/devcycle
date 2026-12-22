@@ -58,7 +58,7 @@ test("windowFor: every current canonical id resolves to its priced or provisiona
   assert.deepEqual(windowFor("claude-haiku-4-5-20251001"), { window: 200_000 });
   assert.deepEqual(windowFor("claude-haiku-5-5"), { window: 1_000_000 });
   assert.deepEqual(windowFor("claude-haiku-4-5"), { window: 200_000, windowProvisionalAs: "claude-haiku-4-5-20251001" });
-  assert.deepEqual(windowFor("claude-opus-6"), { window: 1_000_000, windowProvisionalAs: "claude-opus-5-5" });
+  assert.deepEqual(windowFor("claude-opus-6"), { window: 1_000_000, windowProvisionalAs: "claude-opus-5-6" });
 });
 
 // Hosting platforms and Claude Code wrap the id they report; the wrapped model is still the priced one.
