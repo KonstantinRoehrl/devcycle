@@ -23,10 +23,12 @@
 // words and process substitution are NOT a bound: a head that is a reserved word (`if`, `!`,
 // `for … do`, `while … do`) is stripped until the real command is reached, and `<(`/`>(` are denied
 // like backticks and `$(` — that spec's rule is that a missed destructive command is not acceptable.
-// A quoted heredoc body read by cat or tee, or that is an interpreter's own program, is text when
+// A quoted heredoc body read by cat or tee, or that is the program of python or node, is text when
 // nothing on its line could run it as shell (#677, `heredocText` owns the conditions, and what the
-// guard cannot read there fails them); an interpreter's program that starts a process running a git
-// that discards work is denied. Continued lines are joined before anything is read.
+// guard cannot read there fails them). A program there starts processes unless all it imports is on a
+// short list of standard modules (hooks/lib/program-text.mjs); a Python or Node program that starts one
+// running a git that discards work is denied, and so is a Perl or Ruby program naming such a git, while
+// a line that names Perl or Ruby is never text. Continued lines are joined before anything is read.
 // Only what the shell can RUN is judged: on a line made entirely of commands that never run their
 // arguments or input, a heredoc body fed to cat/tee (an unquoted one apart from a substitution
 // naming git) and single-quoted text are data (#276, #284); quoted text a launcher runs as shell, and
@@ -66,8 +68,9 @@
 // a read-only git's output being a writing option (trusted not to be, in the cooperative-dispatch
 // model), repo content piped into a shell (`git show HEAD:x.sh | sh`, `| tee >(sh)`, already
 // allowed), a heredoc that a script already on disk runs as shell (`cat > s <<'EOF' … node run-it.mjs s`),
-// a program that assembles a process call or a git command out of pieces, loads a package through
-// `createRequire` under another name, or runs one through this project's own code imported by path, zsh's
+// a program that assembles a process call or a git command out of pieces, or a Node program that runs one
+// through this project's own code imported by path, a shell script that a heredoc writes to a Python or
+// JavaScript file, with that language's import in it, and a program then runs, zsh's
 // short loop (`for x (1)
 // sh s`), whose command is read as part of the loop header, a quoted variable that itself holds an
 // option (`git archive "$F"`), a `git grep -O` that the shell fills in on a line where `git grep` is inert
@@ -89,8 +92,8 @@ import { dirname, isAbsolute, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { findStateFile } from "./lib/find-state-file.mjs";
 import { pollDenyTail, isPollLoop } from "./lib/poll-guard.mjs";
-import { namedGits, startsProcesses } from "./lib/program-text.mjs";
-import { onlyReads } from "./lib/read-only-git.mjs";
+import { namedGits, SEPARATORS, startsProcesses } from "./lib/program-text.mjs";
+import { isGitCommand, onlyReads } from "./lib/read-only-git.mjs";
 import { isProtectedBranch } from "../scripts/branch-names.mjs";
 import { DRIVE_LOCK_REL, readLiveDriveLock } from "../scripts/drive-lock.mjs";
 
@@ -315,15 +318,15 @@ function wordsOf(line) {
   return words;
 }
 // A `}` closes a group only where one was opened; elsewhere bash hands it to git as a word.
-const OPENS_BRACE_GROUP = /(?:^|[\s;&|()])\{\s/;
+// Tested once: a scan of the whole command per git in it would grow with the square of its length.
+const CLOSER = /(?:^|[\s;&|()])\{\s/.test(command) ? /^[)}]+$/ : /^\)+$/;
 // Whether the git at tokens[0] with its subcommand at tokens[i] only reads (hooks/lib/read-only-git.mjs).
 // `typed`: the words are typed at a shell, not literals of a program's argument list. There a word the
 // shell fills in may be any option, so a subcommand that reads only in some forms refuses it, and a `)`
 // or `}` behind the last argument may close a group. Anywhere else either is a word.
 function gitOnlyReads(tokens, i, typed = true) {
   const raw = withoutRedirections(wordsOf(tokens.slice(i + 1).join(" ")));
-  const closer = OPENS_BRACE_GROUP.test(command) ? /^[)}]+$/ : /^\)+$/;
-  while (typed && closer.test(raw.at(-1) ?? "")) raw.pop();
+  while (typed && CLOSER.test(raw.at(-1) ?? "")) raw.pop();
   const words = raw.map(normalizeArg);
   // Behind a quote left open the words cannot be read, so a word no list accepts is added.
   if (raw.includes('"') || raw.includes("'") || (typed && !raw.every(staysOneWord))) words.push("-?");
@@ -525,10 +528,6 @@ const PLAIN_PARAMETER = /\$\{[A-Za-z_][A-Za-z0-9_]*\}/y;
 // The shells split words only on these blanks, and end one at an operator character.
 const SHELL_BLANKS = /[ \t\n]+/;
 const WORD_END = /[ \t\n;&|<>()]/;
-// Shell operators that separate commands; each segment is classified independently. A lone `&` separates
-// as `;` does, and `&&` is matched first so a logical AND is never split on its first `&`. A redirection
-// operator ends no command (`>&`, `<&`, `&>`, `>|`, `>&|`), unless its `>` or `<` is escaped.
-const SEPARATORS = /&&|\|\||;|(?<!(?<!\\)(?:\\\\)*>&?)\||(?<!(?<!\\)(?:\\\\)*[<>])&(?!>)|\n/;
 const SEPARATOR_HERE = new RegExp(SEPARATORS.source, "y");
 const SAFE_DELIMITER = /^[A-Za-z0-9_.-]+$/;
 function scanShell(text) {
@@ -1283,15 +1282,32 @@ function allCommands(text, scan) {
 }
 
 // A quoted heredoc body is TEXT, whatever git it names, when nothing on its line could run it as shell
-// (#677). It is read by cat or tee, or is the program of an interpreter; every other command is one
+// (#677). It is read by cat or tee, or is the program of python or node; every other command is one
 // that never runs its input or arguments as shell; no assignment changes what a command runs; and no
-// program on the line starts processes, unless every git command its bodies name only reads. The
-// bodies are judged together because one can write a file another runs. Whatever fails a test keeps
-// the reading below, and so does whatever the guard cannot read: a command it cannot name, a launcher
-// option it does not know, an option that may run a program. On the main thread a program that starts
-// processes and names git does too.
-const INTERPRETER = /^(?:python|node|perl|ruby)[\d.]*$/;
-const RUNS_BACKTICKS = /^(?:perl|ruby)[\d.]*$/;
+// program on the line starts processes, unless every git command its bodies name only reads and every
+// body that is no program passes as a shell script. The bodies are judged together because one can
+// write a file another runs. Whatever fails a test keeps the reading below, and so does whatever the
+// guard cannot read: a command it cannot name, a launcher option it does not know, an option or a
+// module that may run a program. On the main thread a program that starts processes and names git does
+// too.
+const INTERPRETER = /^(?:python|node)[\d.]*$/;
+// A Perl or Ruby line is never text, but their program naming a git that discards work is still denied.
+const ANY_INTERPRETER = /^(?:python|node|perl|ruby)[\d.]*$/;
+const languageNamed = (name) => (/^python[\d.]*$/.test(name) ? "python" : /^node[\d.]*$/.test(name) ? "node" : undefined);
+// The `python -m` modules that run nothing a command line names but the tests and files in the tree.
+const PYTHON_MODULES_RUN = new Set(["json.tool", "py_compile", "pytest", "unittest"]);
+function runsAKnownModule(args) {
+  for (let k = 0; k < args.length; k += 1) {
+    const word = normalizeArg(args[k]);
+    if (!word.startsWith("-") || word === "-" || word === "--") break;
+    const [, option, glued] = /^-[A-Za-z]*?([cmWX])(.*)$/.exec(word) ?? [];
+    if (option === "c") break;
+    if (option === undefined) continue;
+    const value = glued || normalizeArg(args[(k += 1)] ?? "");
+    if (option === "m") return PYTHON_MODULES_RUN.has(value);
+  }
+  return true;
+}
 // Tools none of whose options runs a program; one with such an option is in NARROWED instead.
 const FILE_TOOLS = new Set([
   "cut", "uniq", "tr", "diff", "cmp", "cp", "mv", "rm", "chmod", "sleep", "basename", "dirname", "date",
@@ -1334,12 +1350,12 @@ function launchedBy(tokens) {
 // For the denial below, a launcher's interpreter is its first word naming one, however the launcher is
 // read: a path or an option that leaves the command unread there must not hide a program that runs.
 function reachedInterpreter(tokens) {
-  const at = WRAPPERS.has(commandName(tokens[0] ?? "")) ? tokens.findIndex((word) => INTERPRETER.test(commandName(word))) : 0;
+  const at = WRAPPERS.has(commandName(tokens[0] ?? "")) ? tokens.findIndex((word) => ANY_INTERPRETER.test(commandName(word))) : 0;
   return tokens.slice(Math.max(at, 0));
 }
 // An interpreter whose program is its standard input: no script, module or code before a lone `-`.
 function readsItsProgram(tokens) {
-  if (!tokens.length || !INTERPRETER.test(commandName(tokens[0])) || runsCode(tokens)) return false;
+  if (!tokens.length || !ANY_INTERPRETER.test(commandName(tokens[0])) || runsCode(tokens)) return false;
   for (const token of tokens.slice(1).map(normalizeArg)) {
     if (token === "-") return true;
     if (!token.startsWith("-") || /^-[A-Za-z]*m$/.test(token)) return false;
@@ -1433,20 +1449,75 @@ function cannotRunText({ tokens, names }) {
   if (narrowed) return narrowed(tokens.slice(1));
   const { i } = gitSubcommand(tokens);
   if (name === "git" && normalizeHead(tokens[i] ?? "") === "grep" && grepOpensFiles(tokens.slice(i + 1), { filledIn: true })) return false;
-  return isInert(tokens) || FILE_TOOLS.has(name) || (INTERPRETER.test(name) && writesItsOptions(tokens.slice(1)));
+  return isInert(tokens) || FILE_TOOLS.has(name) ||
+    (INTERPRETER.test(name) && writesItsOptions(tokens.slice(1)) && (languageNamed(name) !== "python" || runsAKnownModule(tokens.slice(1))));
 }
 // The gits that discard work. Code also builds scratch repositories (`init`, `commit`, `push` to a
 // temporary remote), so any other writing git keeps the reading below instead of a denial.
 const DESTROYS = new Set(["reset", "clean", "checkout", "checkout-index", "read-tree", "restore", "switch", "stash", "rm", "branch", "worktree"]);
 function namedGitVerdict({ words, asCommand }) {
-  if (!words) return "unread";
-  const tokens = ["git", ...words];
+  const tokens = ["git", ...withoutRedirections(words)];
   const { i } = gitSubcommand(tokens);
+  if (!isGitCommand(tokens[i])) return "unread"; // a variable or prose
   if (gitSegmentIsReadOnly(tokens, i, false)) return "reads";
-  return asCommand && DESTROYS.has(tokens[i]) ? "destroys" : "unread";
+  // `tag` only discards a tag it deletes or moves; a probe's scratch repository creates them.
+  const discards = DESTROYS.has(tokens[i]) || (tokens[i] === "tag" && tokens.slice(i + 1).some((word) => /^(?:-[A-Za-z]*[df]|--(?:delete|force)$)/.test(word)));
+  return asCommand && discards ? "destroys" : "unread";
+}
+// An interpreter's option whose value is its program; python's may be glued on, node's after `=`.
+const CODE_VALUE = { python: /^-[A-Za-z]*?c([\s\S]*)$/, node: /^(?:-[ep]{1,2}|--eval|--print)(?:=([\s\S]*))?$/ };
+const NEXT_IS_A_VALUE = { python: /^-[A-Za-z]*[WX]$/, node: NODE_TAKES_NEXT };
+const SEARCHES = new Set(["grep", "egrep"]);
+// What a command of the line holds that could become a program (#677): an interpreter's code and the text
+// handed to it, and what any other command is given as text. A script's path, its arguments and a search
+// pattern are none. `code` is null where the shell fills an interpreter's program in.
+function programsOnLine({ line, tokens }) {
+  const words = wordsOf(line);
+  const name = commandName((launchedBy(tokens) ?? tokens)[0] ?? "");
+  const language = languageNamed(name);
+  const fragment = (value) => ({ code: value, fragment: true });
+  const program = (word, value = unquoted(word)) => ({ code: readableWord(word) ? value : null, language });
+  const found = [];
+  let k = 0;
+  for (; ASSIGNMENT.test(words[k] ?? ""); k += 1) found.push(fragment(unquoted(words[k].slice(words[k].indexOf("=") + 1))));
+  for (let j = k; j < words.length; j += 1) {
+    if (!words[j].startsWith("<<<")) continue;
+    const word = words[j].slice(3) || (words[j + 1] ?? "");
+    found.push(language ? program(word) : fragment(unquoted(word)));
+  }
+  const args = withoutRedirections(words.slice(k));
+  const at = args.findIndex((word) => commandName(word) === name);
+  const rest = args.slice(at + 1);
+  if (language) {
+    for (let j = 0; j < rest.length; j += 1) {
+      const word = unquoted(rest[j]);
+      if (!word.startsWith("-") || (language === "python" && /^-[A-Za-z]*?([cmWX])/.exec(word)?.[1] === "m")) break;
+      const option = CODE_VALUE[language].exec(word);
+      if (!option) j += NEXT_IS_A_VALUE[language].test(word) ? 1 : 0;
+      else if (option[1]) found.push(program(rest[j], option[1]));
+      else found.push(program(rest[(j += 1)] ?? ""));
+    }
+  } else if (name === "echo" || name === "printf") found.push(fragment(rest.map(unquoted).join(" ")));
+  else if (!SEARCHES.has(name) && !(name === "git" && rest.includes("grep"))) {
+    for (const word of rest) if (unquoted(word) !== word) found.push(fragment(unquoted(word)));
+  }
+  return found;
+}
+// A heredoc written to a file is a Python or Node program when the file's name says so and the body
+// imports as one does.
+const PROGRAM_FILES = [
+  [/\.py$/, /^[ \t]*(?:import|from[ \t]+[\w.]+[ \t]+import)[ \t]/m],
+  [/\.[cm]?js$/, /^[ \t]*(?:import\b[^\n]*["'{*]|\}[ \t]*from[ \t]*["'])|\brequire\(["']/m],
+];
+function writesAProgram(line, body) {
+  const words = wordsOf(line);
+  const at = words.findIndex((word) => /^1?>[>|]?(?![&(])/.test(word) || commandName(word) === "tee");
+  if (at === -1) return false;
+  const target = unquoted(words[at].replace(/^(?:1?>[>|]?|.*\btee$)/, "") || (words[at + 1] ?? ""));
+  return PROGRAM_FILES.some(([name, imports]) => name.test(target) && imports.test(body));
 }
 function heredocText(text, scan) {
-  const none = { bodies: [], reason: null };
+  const none = { bodies: [], shell: [], reason: null };
   const docs = scan.heredocs.filter((doc) => doc.top);
   if (!docs.length) return none;
   const bodyOf = (doc) => text.slice(doc.start, doc.end);
@@ -1462,26 +1533,39 @@ function heredocText(text, scan) {
     }
     return readers;
   };
-  const destroys = (doc) => [commandAt(doc.segment), ...pipedInto(doc.segment)].filter(readsItsProgram).some(([interpreter]) =>
-    startsProcesses(bodyOf(doc), { backticksRun: RUNS_BACKTICKS.test(commandName(interpreter)) }) &&
-    namedGits(bodyOf(doc)).some((git) => namedGitVerdict(git) === "destroys"));
+  const readersOf = (doc) => [commandAt(doc.segment), ...pipedInto(doc.segment)].filter(readsItsProgram);
+  const languageOf = (doc) => (doc.top ? languageNamed(commandName(readersOf(doc)[0]?.[0] ?? "")) : undefined);
+  const commands = scan.complex ? null : allCommands(text, scan);
+  // A string is data only where nothing else on the line can run what the program writes.
+  const runsAProgram = ({ tokens }) => {
+    const name = commandName(reachedInterpreter(tokens)[0] ?? "");
+    return ANY_INTERPRETER.test(name) || name === "npx";
+  };
+  const stringsAreData = commands?.filter(runsAProgram).length === 1;
+  const runs = ({ code, language, fragment }) => code === null || startsProcesses(code, { language, stringsAreData, fragment });
+  // A Perl or Ruby program cannot be told to start nothing.
+  const destroys = (doc) => readersOf(doc).some(([interpreter]) => {
+    const language = languageNamed(commandName(interpreter));
+    return (language === undefined || runs({ code: bodyOf(doc), language })) &&
+      namedGits(bodyOf(doc)).some((git) => namedGitVerdict(git) === "destroys");
+  });
   if (guarded && docs.some(destroys))
-    return { bodies: [], reason: denyReason("run destructive git from the program in a heredoc — guarded dispatches are read-only apart from `git add -N`.", "") };
+    return { ...none, reason: denyReason("run destructive git from the program in a heredoc — guarded dispatches are read-only apart from `git add -N`.", "") };
   const quoted = docs.filter((doc) => doc.quoted);
-  if (!quoted.length || scan.complex) return none;
-  const commands = allCommands(text, scan);
-  if (!commands || !commands.every(cannotRunText)) return none;
+  if (!quoted.length || !commands || !commands.every(cannotRunText)) return none;
   const onLine = (k) => commands.find((command) => command.segment === k);
-  // Each command's own name, past its launchers: every one of them is readable, or the line stopped above.
-  const nameOf = ({ tokens }) => commandName(launchedBy(tokens)[0] ?? "");
-  const backticksRun = commands.some((command) => RUNS_BACKTICKS.test(nameOf(command)));
-  const runs = (body) => startsProcesses(body, { backticksRun });
-  // A program is a heredoc's body, or anything written on the line: an interpreter's code, or text that
-  // an assignment, `echo` or a here-string hands to a later command.
-  const programs = [...scan.heredocs.map(bodyOf), ...commands.map(({ line }) => line)];
+  // A program is a heredoc's body, or what the line itself hands an interpreter or writes as text.
+  const programs = [
+    ...scan.heredocs.map((doc) => ({ code: bodyOf(doc), language: languageOf(doc) })),
+    ...commands.flatMap(programsOnLine),
+  ];
+  // Beside a program that starts processes, a body that is no program may be the script it runs.
+  let shell = [];
   if (programs.some(runs)) {
     if (!guarded && scan.heredocs.some((doc) => GIT_WORD.test(bodyOf(doc)))) return none;
     if (scan.heredocs.some((doc) => namedGits(bodyOf(doc)).some((git) => namedGitVerdict(git) !== "reads"))) return none;
+    shell = quoted.filter((doc) => !languageOf(doc) && !writesAProgram(onLine(doc.segment).line, bodyOf(doc)));
+    if (shell.some((doc) => verdict(bodyOf(doc)) !== null)) return none;
   }
   const isText = (doc) => {
     const reader = onLine(doc.segment);
@@ -1489,7 +1573,7 @@ function heredocText(text, scan) {
     if (!HEREDOC_READERS.has(commandName(reader.tokens[0])) && !readsItsProgram(launchedBy(reader.tokens))) return false;
     return pipedInto(doc.segment).every((tokens) => !tokens.length || !INTERPRETER.test(commandName(tokens[0])) || readsItsProgram(tokens));
   };
-  return { bodies: quoted.filter(isText), reason: null };
+  return { bodies: quoted.filter(isText), shell, reason: null };
 }
 
 // `git archive … | tar -x` without `-C` overwrites the working tree, uncommitted edits included, so a
@@ -1608,7 +1692,8 @@ function verdict(written) {
   if (heredocs.reason) return heredocs.reason;
   const inert = lineIsInert(text, scan);
   const dataDocs = inert ? scan.heredocs.filter((doc) => (doc.quoted || doc.top) && readOnlyAsData(text, scan, doc.segment)) : heredocs.bodies;
-  if (guarded && unpacksOverTheTree(text, scan, (doc) => dataDocs.includes(doc)))
+  // A body a program may run as a script is read for its unpack with the rest of the command.
+  if (guarded && unpacksOverTheTree(text, scan, (doc) => dataDocs.includes(doc) && !heredocs.shell.includes(doc)))
     return denyReason("unpack a git archive over the working tree — name the directory with `tar -x -C <dir>`.", "");
   const dataBodies = dataDocs.map((doc) => [doc.start, doc.end, ""]);
   const readOnlySubs = inert ? [] : scan.substitutions.filter((sub) => readOnlySubstitution(text, scan, sub)).map((sub) => [sub.start, sub.end, ""]);

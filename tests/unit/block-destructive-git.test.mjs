@@ -1396,8 +1396,9 @@ test("a word the shell fills in before an interpreter's script leaves a heredoc'
   decideAll("allow", [
     "python3 \"$S/check.py\" r.md", "python3 x.py $A", "python3 -u -- x.py",
   ].map((after) => heredoc("cat > r.md", "never `git reset --hard`", `\n${after}`)), (cmd) => decide(IMPLEMENTER, cmd));
-  // Perl runs a backticked string, so its note is written without one.
+  // A line that names Perl keeps the strict reading, in which a backtick beside a heredoc is a substitution.
   assert.equal(decide(IMPLEMENTER, heredoc("cat > r.md", "never git reset --hard", "\nperl -I lib x.pl")), "allow");
+  assert.equal(decide(IMPLEMENTER, heredoc("cat > r.md", "never `git reset --hard`", "\nperl -I lib x.pl")), "deny");
 });
 
 // A command too long to read to its end is still the command it starts as.
@@ -1654,5 +1655,121 @@ test("a quoted word is one word to the read-only decision, whatever it holds", (
     "git branch -a --format '%(refname)' -D x", "git branch --format '%(refname) -n' newname",
     // A quote left open: the words after it cannot be read. `g"i"t` keeps the text past the parse denial.
     "g\"i\"t archive HEAD \"",
+  ], (cmd) => decide(IMPLEMENTER, cmd));
+});
+
+const NOTE = "never `git reset --hard`";
+const noted = (after) => written(NOTE, after, "r.md");
+const SCRIPT = "/tmp/s.sh";
+
+test("a Perl or Ruby line keeps the strict reading of its heredocs", () => {
+  decideAll("deny", [
+    heredoc("ruby", "cmd = <<~SH\n  git reset --hard\nSH\nsystem cmd"),
+    heredoc("ruby", "ok = system <<~SH\n  git reset --hard\nSH"),
+    heredoc("ruby", "abort unless system <<~SH\n  git reset --hard\nSH"),
+    ...[
+      `ruby -e 'cmd = "sh ${SCRIPT}"; system cmd'`,
+      `perl <<'B'\nopen(my $p, "-|", "sh ${SCRIPT}");\nB`,
+      `perl <<'B'\nopen(my $p, "sh ${SCRIPT} |");\nB`,
+      `perl -e 'open F, "|sh ${SCRIPT}"'`,
+      `perl <<'B'\nreadpipe("sh ${SCRIPT}");\nB`,
+      `ruby -e 'puts open("|sh ${SCRIPT}").read'`,
+    ].map((after) => written("git reset --hard", after)),
+    heredoc("perl", "open(my $p, \"|-\", \"sh\");\nprint $p <<'SH';\ngit reset --hard\nSH"),
+  ], (cmd) => decide(IMPLEMENTER, cmd));
+});
+
+test("a Python or Node program beside a heredoc script starts processes unless all it imports starts nothing", () => {
+  const python = (program) => written("git reset --hard", `python3 - <<'PY'\n${program}\nPY`);
+  const node = (program) => written("git reset --hard", `node --input-type=module <<'JS'\n${program}\nJS`);
+  decideAll("deny", [
+    ...[
+      `import os, sh\nsh.sh("${SCRIPT}")`,
+      `import sys, pexpect\npexpect.run("sh ${SCRIPT}")`,
+      `import os\nos.posix_spawnp("sh", ["sh", "${SCRIPT}"], os.environ)`,
+      `import trio\ntrio.run(trio.run_process, ["sh", "${SCRIPT}"])`,
+      `from os import (\n    system as run,\n)\nrun("sh ${SCRIPT}")`,
+      "import asyncio", "import helper", "import os as o", "from os import *",
+    ].map(python),
+    ...[
+      "import { Worker } from 'node:worker_threads';", "const name = 'child_' + 'process';\nawait import(name);", "const r = require;",
+    ].map(node),
+    // Appended to a file that imports the call already.
+    heredoc("cat >> t.mjs", "execSync(`git reset --hard`);", "\nnode t.mjs"),
+  ], (cmd) => decide(IMPLEMENTER, cmd));
+  decideAll("allow", [
+    python("import re, json\nfrom pathlib import (\n    Path,\n)\nprint(Path('r.md').read_text())"),
+    node("import { readFileSync } from 'node:fs';\nconsole.log(readFileSync('r.md', 'utf8'));"),
+  ], (cmd) => decide(IMPLEMENTER, cmd));
+});
+
+test("a command-line program or text piped to an interpreter is judged by what it imports", () => {
+  decideAll("deny", [
+    `python3 -c 'import subprocess; subprocess.run("sh r.md", shell=True)'`, `python3 -Bc'import sh; sh.sh("r.md")'`,
+    `echo 'import sh; sh.sh("r.md")' | python3`, `echo import sh | python3`, `python3 <<< 'import sh'`, `python3 -c "$CODE"`,
+    `node -e 'import("child_" + "process")'`, `node --eval='require(process.argv[1])' x`, `CODE='import sh'; python3 -c "$CODE"`,
+    `sed 's/x/import subprocess/' a > t.py; python3 t.py`,
+  ].map(noted), (cmd) => decide(IMPLEMENTER, cmd));
+  decideAll("allow", [
+    "node --test tests/unit/spawn-guard.test.mjs", "grep -n 'import subprocess' hooks/x.py", "grep -rn 'eval(' hooks",
+    "node x.mjs eval exec", "python3 -c 'import json; print(1)'", "node -e 'console.log(1)'", "python3 x.py 'import sh'",
+  ].map(noted), (cmd) => decide(IMPLEMENTER, cmd));
+});
+
+test("a word in a comment or a string of a harmless program starts nothing", () => {
+  const program = "# a fork (of the repo)\nnote = 'git stash'\nprint(note)";
+  decideAll("allow", [
+    heredoc("python3 -", program),
+    heredoc("python3 -", "# os.system('git reset --hard') is what the old script ran\nprint('eval(x)')"),
+    heredoc("node", "// eval(x) is banned\nconst s = 'git reset --hard';"),
+  ], (cmd) => decide(IMPLEMENTER, cmd));
+  assert.equal(decideMain(cycleDir(stateAt("execution")), heredoc("python3 -", program)), "allow");
+});
+
+test("beside a program that starts processes, a body that is no program passes the ordinary shell reading", () => {
+  const runsIt = `python3 -c 'import os; os.system("sh ${SCRIPT}")'`;
+  decideAll("deny", [
+    "git archive HEAD | tar x", "git archive \\\n -o README.md HEAD", "echo \"-D x\" | xargs git branch", "g\"i\"t reset --hard",
+  ].map((body) => written(body, runsIt)).concat(
+    // The archive and the tar that unpacks it may sit in two bodies.
+    written("git archive HEAD > /tmp/a.tar", `cat > t.sh <<'B'\ntar -xf /tmp/a.tar\nB\n${runsIt}`),
+  ), (cmd) => decide(IMPLEMENTER, cmd));
+  decideAll("allow", [
+    written("git status\ngit archive HEAD | tar x -C /tmp/x", runsIt),
+    written("ran `git status`", runsIt, "r.md"),
+  ], (cmd) => decide(IMPLEMENTER, cmd));
+  // A body is a program when its file's name and its imports both say so; only then is it not read as shell.
+  // A shell reading this would hand git's output to another shell.
+  const probe = "import { readFileSync } from 'node:fs';\nconst s = `git status | sh`;";
+  decideAll("allow", [written(probe, runsIt, "probe.mjs")], (cmd) => decide(IMPLEMENTER, cmd));
+  decideAll("deny", [
+    written(probe, runsIt, "probe.txt"),
+    written("git archive HEAD | tar x", runsIt, "s.py"),
+    written("git archive HEAD | tar x", runsIt, "s.mjs"),
+  ], (cmd) => decide(IMPLEMENTER, cmd));
+});
+
+test("an interpreter module that is not known to be safe leaves a heredoc's commands", () => {
+  const tox = "[testenv]\ncommands =\n  git reset --hard";
+  decideAll("deny", [
+    "python3 -m tox", "python3 -mtox", "python3 -Im tox", "python3 -m \"$M\"", "python3.12 -m nox",
+  ].map((after) => written(tox, after, "tox.ini")), (cmd) => decide(IMPLEMENTER, cmd));
+  decideAll("allow", [
+    "python3 -m json.tool r.json", "python3 -m pytest -q", "python3 -mpytest tests", "python3 -m unittest", "python3 -m py_compile x.py",
+    "python3 x.py -m tox",
+  ].map(noted), (cmd) => decide(IMPLEMENTER, cmd));
+});
+
+test("a program's git command is read past every global option and redirection", () => {
+  const run = (git) => heredoc("python3 -", `import subprocess\nsubprocess.run(${git})`);
+  decideAll("deny", [
+    ...["--namespace", "--config-env", "--attr-source", "--super-prefix"].map((option) => run(`['git','${option}','x','reset','--hard']`)),
+    ...["git branch 2>&1 -D x", "git branch &>/dev/null -D x", "git tag 2>&1 -d v1", "git tag --delete v1", "git tag -f v1"]
+      .map((git) => run(`"${git}", shell=True`)),
+  ], (cmd) => decide(IMPLEMENTER, cmd));
+  decideAll("allow", [
+    run("\"git branch -a 2>&1\", shell=True"), run("['git','--namespace','x','status']"),
+    // A probe tags its scratch repository.
+    run("['git','-C',tmp,'tag','v1']"),
   ], (cmd) => decide(IMPLEMENTER, cmd));
 });
