@@ -1588,3 +1588,71 @@ test("a tar behind rtk or noglob, or with -C taken as a pattern, still unpacks o
     "git archive HEAD | tar --extract -C /tmp/x", "git archive HEAD | tar -x --exclude=-C -C /tmp/x",
   ], (cmd) => decide(IMPLEMENTER, cmd));
 });
+
+// `2>&1`, `&>f` and `>|f` hold a `&` or `|` that ends no command; an escaped `>` before one is no redirection.
+test("a redirection ends no command, so the options after it are still read", () => {
+  decideAll("deny", [
+    "git branch 2>&1 -D x", "git branch >/dev/null 2>&1 -D x", "git branch &>/dev/null -D x", "git branch >| f -D x", "git branch >&| f -D x",
+    "git tag 2>&1 -d v1", "git archive HEAD 2>&1 -o README.md",
+    "git status & git reset --hard", "git status 2>&1& git reset --hard", "git status && git reset --hard", "git status | git reset --hard",
+    "git status |& git reset --hard", "git status || git reset --hard", "git status \\>& git reset --hard", "git status \\>| git reset --hard",
+  ], (cmd) => decide(IMPLEMENTER, cmd));
+  decideAll("allow", [
+    "git status 2>&1", "git branch -a 2>&1", "git diff 2>&1 | head", "git branch -a >/dev/null 2>&1", "git branch -a &>/dev/null", "git branch -a >| f",
+    "git branch -a>&2", "git archive HEAD 2>&1 | tar -t", "git status \\\\>&2", "git status & git diff |& head",
+  ], (cmd) => decide(IMPLEMENTER, cmd));
+  const { cwd } = topicRepo();
+  decideAll("deny", ["git push 2>&1 origin main", "git push &>/dev/null origin main"], (cmd) => decideMain(cwd, cmd));
+  decideAll("allow", ["git push 2>&1 origin feat/thing"], (cmd) => decideMain(cwd, cmd));
+});
+
+test("every tar in a launcher's script is judged, each with its own arguments", () => {
+  const archived = (after) => `git archive HEAD > a.tar; ${after}`;
+  decideAll("deny", [
+    "sh -c 'tar tf a.tar; tar xf a.tar'", "bash -c \"tar tf a.tar && tar xf a.tar\"", "sh -c 'tar xf a.tar -C /tmp/x; tar xf a.tar'",
+    "sh -c \"bash -c 'tar tf a.tar; tar xf a.tar'\"", "eval tar\\ tf\\ a.tar\\;tar\\ xf\\ a.tar",
+    // Wherever in the script a tar stands, the launcher may run it.
+    "sh -c 'case $x in a) tar xf a.tar;; esac'", "sh -c 'f(){ tar xf a.tar; }; f'", "sh -c 'find . -exec tar xf a.tar \\;'",
+  ].map(archived), (cmd) => decide(IMPLEMENTER, cmd));
+  decideAll("allow", [
+    "sh -c 'tar tf a.tar; tar xf a.tar -C /tmp/x'", "bash -c \"tar xf a.tar -C /tmp/x && tar tf a.tar\"", "sh -c \"bash -c 'tar tf a.tar; tar xf a.tar -C /tmp/x'\"",
+    "sh -c 'command -v tar && node x.mjs'",
+  ].map(archived), (cmd) => decide(IMPLEMENTER, cmd));
+});
+
+test("a word the shell fills in is the tar only where a command's name stands", () => {
+  decideAll("allow", [
+    "cd $D && env -u DEVCYCLE_DRIVE_TOKEN TMPDIR=$T node --test tests/unit/*.test.mjs",
+    "cd $D && timeout \"$T\" node --test tests/unit/*.test.mjs",
+    "eval TMPDIR=$T node --test tests/unit/*.test.mjs",
+    "bash -c 'cd $D && node --test tests/unit/*.test.mjs'",
+    "env TMPDIR=$T sh -c 'node --test tests/unit/*.test.mjs'",
+    "xargs -n1 echo $LIST",
+  ].map((after) => `git archive HEAD | tar -x -C $D && ${after}`), (cmd) => decide(IMPLEMENTER, cmd));
+  decideAll("deny", [
+    "timeout 5 $TAR -x", "env -u X TMPDIR=$T $TAR -x", "env X=1 \"$TAR\" -xf -", "nice 10 $TAR -x", "sh -c 'cd /tmp && $TAR -x'", "bash -c \"$TAR -x\"",
+  ].map((after) => `git archive HEAD | ${after}`), (cmd) => decide(IMPLEMENTER, cmd));
+});
+
+// bash hands git a `}` that closes no group, as an option's value or as a name it creates.
+test("a } or ) is dropped only where it closes a group", () => {
+  decideAll("deny", [
+    "git branch --format } newname", "git archive --prefix } -o f HEAD", "git tag --sort } v9", "git branch }", "git tag }", "git branch --format ) newname",
+    "{ git branch --format } newname; }",
+  ], (cmd) => decide(IMPLEMENTER, cmd));
+  decideAll("allow", [
+    "(git branch -a )", "(git branch -a ) 2>&1", "( cd x; git branch -a )", "{ git branch -a }", "{ git branch -a; }", "git branch --format '}' --list",
+  ], (cmd) => decide(IMPLEMENTER, cmd));
+});
+
+test("a quoted word is one word to the read-only decision, whatever it holds", () => {
+  decideAll("allow", [
+    "git branch -a --format '%(refname) -n %(subject)'", "git branch -a --format \"%(refname) -D\"", "git tag -l --format '%(refname) -d %(subject)'",
+    "git branch -a # what's here",
+  ], (cmd) => decide(IMPLEMENTER, cmd));
+  decideAll("deny", [
+    "git branch -a --format '%(refname)' -D x", "git branch --format '%(refname) -n' newname",
+    // A quote left open: the words after it cannot be read. `g"i"t` keeps the text past the parse denial.
+    "g\"i\"t archive HEAD \"",
+  ], (cmd) => decide(IMPLEMENTER, cmd));
+});

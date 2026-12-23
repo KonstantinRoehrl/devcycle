@@ -301,35 +301,32 @@ function gitSubcommand(tokens) {
   return { i, repo };
 }
 
-// The words of a command, one per word the shell sees: a quoted word holding a space is one again, and a
-// comment is not git's. Where a quote stays open or an option was swallowed into a quoted word, the split
-// went wrong, and a word no list accepts is added.
-function joinQuoted(tokens) {
+// The words of one command as the shell splits them, quotes and escapes left on: a redirection starts a
+// word of its own (`tar>log` runs tar), and a `#` that starts a word drops the rest as a comment. A quote
+// left open comes out as a word of its own.
+const WORD_PART = /\$'(?:[^'\\]|\\[\s\S])*'|'[^']*'|"[^"\\]*(?:\\[\s\S][^"\\]*)*"|\\[\s\S]|[^ \t\n'"\\<>$]+|\$(?!')/.source;
+const SHELL_WORD = new RegExp(`\\d*(?:&>>?|<<<|<<-?|<>|<&|>&|>>|>\\||<|>)(?!\\()(?:${WORD_PART})*|(?:${WORD_PART})+|['"\\\\<>$]`, "g");
+function wordsOf(line) {
   const words = [];
-  let open = ""; // the quote still open; the other kind is an ordinary character inside it
-  let swallowed = false;
-  for (const token of tokens) {
-    if (!open && token.startsWith("#")) break;
-    if (open) {
-      words[words.length - 1] += ` ${token}`;
-      swallowed ||= /^--?[A-Za-z]/.test(token);
-    } else words.push(token);
-    for (const [hit] of token.matchAll(/\\.|["']/g)) {
-      const quote = open === "'" ? hit.at(-1) : hit; // inside single quotes a backslash escapes nothing
-      if (!open && (quote === '"' || quote === "'")) open = quote;
-      else if (quote === open) open = "";
-    }
+  for (const [word] of line.matchAll(SHELL_WORD)) {
+    if (word.startsWith("#")) break;
+    words.push(word);
   }
-  return open || swallowed ? [...words, "-?"] : words;
+  return words;
 }
+// A `}` closes a group only where one was opened; elsewhere bash hands it to git as a word.
+const OPENS_BRACE_GROUP = /(?:^|[\s;&|()])\{\s/;
 // Whether the git at tokens[0] with its subcommand at tokens[i] only reads (hooks/lib/read-only-git.mjs).
 // `typed`: the words are typed at a shell, not literals of a program's argument list. There a word the
-// shell fills in may be any option, so a subcommand that reads only in some forms refuses it.
+// shell fills in may be any option, so a subcommand that reads only in some forms refuses it, and a `)`
+// or `}` behind the last argument may close a group. Anywhere else either is a word.
 function gitOnlyReads(tokens, i, typed = true) {
-  const raw = joinQuoted(withoutRedirections(tokens.slice(i + 1)));
-  // A lone `)` or `}` closes a group and is no word; a quoted empty string is one, an option's value.
-  const words = raw.filter((word) => !/^[)}]+$/.test(word)).map(normalizeArg);
-  if (typed && !raw.every(staysOneWord)) words.push("-?");
+  const raw = withoutRedirections(wordsOf(tokens.slice(i + 1).join(" ")));
+  const closer = OPENS_BRACE_GROUP.test(command) ? /^[)}]+$/ : /^\)+$/;
+  while (typed && closer.test(raw.at(-1) ?? "")) raw.pop();
+  const words = raw.map(normalizeArg);
+  // Behind a quote left open the words cannot be read, so a word no list accepts is added.
+  if (raw.includes('"') || raw.includes("'") || (typed && !raw.every(staysOneWord))) words.push("-?");
   return onlyReads(normalizeHead(tokens[i] ?? ""), words, tokens.slice(1, i).map(normalizeArg));
 }
 
@@ -528,6 +525,11 @@ const PLAIN_PARAMETER = /\$\{[A-Za-z_][A-Za-z0-9_]*\}/y;
 // The shells split words only on these blanks, and end one at an operator character.
 const SHELL_BLANKS = /[ \t\n]+/;
 const WORD_END = /[ \t\n;&|<>()]/;
+// Shell operators that separate commands; each segment is classified independently. A lone `&` separates
+// as `;` does, and `&&` is matched first so a logical AND is never split on its first `&`. A redirection
+// operator ends no command (`>&`, `<&`, `&>`, `>|`, `>&|`), unless its `>` or `<` is escaped.
+const SEPARATORS = /&&|\|\||;|(?<!(?<!\\)(?:\\\\)*>&?)\||(?<!(?<!\\)(?:\\\\)*[<>])&(?!>)|\n/;
+const SEPARATOR_HERE = new RegExp(SEPARATORS.source, "y");
 const SAFE_DELIMITER = /^[A-Za-z0-9_.-]+$/;
 function scanShell(text) {
   const substitutions = [];
@@ -670,13 +672,12 @@ function scanShell(text) {
       }
     }
   }
-  // A `;`, `&` or `|` that separates commands; `>&`, `<&`, `&>` and `>|` are redirections.
+  // The separator at i, or "" where the character there is part of a redirection.
   function separator() {
-    const c = text[i];
-    if (c === "&" && (text[i - 1] === ">" || text[i - 1] === "<" || text[i + 1] === ">")) return "";
-    if (c === "|" && text[i - 1] === ">") return "";
+    SEPARATOR_HERE.lastIndex = i;
+    if (!SEPARATOR_HERE.test(text)) return "";
     const two = text.slice(i, i + 2);
-    return ["&&", "||", "|&", ";;", ";&"].includes(two) ? two : c;
+    return ["&&", "||", "|&", ";;", ";&"].includes(two) ? two : text[i];
   }
   // Walks to the end of the current frame: the whole text (closer null), the `)` closing a `$(`-style
   // substitution or `((`, the `]` closing `$[`, the `}` closing `${`, or the backtick closing a pair.
@@ -804,14 +805,9 @@ function unwrapRtk(tokens) {
   return sub === "git" ? tokens.slice(i) : tokens;
 }
 
-// Shell operators that separate commands; each segment is classified independently. A lone `&`
-// (background operator) separates commands just as `;` does, so `true & git reset --hard` must split
-// into two segments — `&&` is matched first so a logical-AND is never mis-split on its first `&`.
-const SEPARATORS = /(?:&&|\|\||;|\||&|\n)/;
 // A redirection is not an argument: `xargs git < s` hands git no word, and `git 2>/dev/null stash`
 // runs stash. Each is dropped with its target, the next word unless glued on (`<s`, `2>/dev/null`); a
-// process substitution (`<(…)`) is not one. One holding `&` or `|` (`2>&1`, `&>f`, `>|f`) still splits
-// the segment as a separator first, so the words after it are read as a new command.
+// process substitution (`<(…)`) is not one.
 const REDIRECTION = /^\d*(?:&>>|&>|<<<|<<-|<<|<>|<&|>&|>>|>\||<|>)(?!\()/;
 function withoutRedirections(tokens) {
   const kept = [];
@@ -825,12 +821,13 @@ function withoutRedirections(tokens) {
 // stripLeading drops env-assignments, `{`/`(` grouping tokens and reserved words so the head is
 // the real command — `{ git reset; }`, `( git reset )` and `do git reset` must not hide the git.
 // (normalizeHead additionally strips a grouping char glued to the head, e.g. `(git`.)
-// The segment's command tokens, and the assignments in front of it (`GIT_DIR=… git …`).
-function segmentTokens(segment) {
-  const raw = withoutRedirections(segment.trim().split(/\s+/).filter(Boolean));
+// A command's words past its reserved words and `rtk`, and the assignments in front of it (`GIT_DIR=… git …`).
+function commandIn(raw) {
   const tokens = stripLeading(raw);
   return { tokens: unwrapRtk(tokens), env: raw.slice(0, raw.length - tokens.length).filter((t) => ASSIGNMENT.test(t)) };
 }
+// Split at every blank, quoted or not: the wider split is the conservative one for finding a git.
+const segmentTokens = (segment) => commandIn(withoutRedirections(segment.trim().split(/\s+/).filter(Boolean)));
 
 function classifySegments(text) {
   for (const segment of text.split(SEPARATORS)) {
@@ -889,8 +886,9 @@ const LAUNCHER_OPTIONS = new Map([
 // not know) is passed over on the way to it.
 const COMMAND_NAME = /^[A-Za-z_][\w.+-]*$/;
 // The command a launcher runs — empty when it runs none — and the options it was given (name →
-// value, "" for a flag). Among the operands and the words passed over, a `git` is the command.
-function launchedCommand(head, words) {
+// value, "" for a flag). Among the operands and the words passed over, a `git` is the command; past the
+// operands, so is a word `mayBeCommand` takes.
+function launchedCommand(head, words, mayBeCommand = () => false) {
   const { values = "", optional = "", commands = "", long = [], longCommands = [], operands = 0, assignments = false } = LAUNCHER_OPTIONS.get(head) ?? {};
   const options = new Map();
   let k = 0;
@@ -920,7 +918,7 @@ function launchedCommand(head, words) {
   }
   for (let operand = 0; k < words.length && normalizeHead(words[k]) !== "git"; k += 1) {
     if (operand < operands) operand += 1;
-    else if (COMMAND_NAME.test(normalizeArg(words[k]))) break;
+    else if (COMMAND_NAME.test(normalizeArg(words[k])) || mayBeCommand(words[k])) break;
   }
   return { command: words.slice(k), options };
 }
@@ -1077,13 +1075,12 @@ function isInert(tokens) {
   if (name === "printf") return !tokens.includes("-v");
   return INERT_COMMANDS.has(name);
 }
-// The tokens of a scanned segment, split as the shell splits words, and whether stripLeading dropped
-// an assignment on the way. (segmentTokens' wider `\s` split is the conservative one for finding a
-// git; here a word the shell keeps whole, `cat<U+00A0>x`, must not read as the inert `cat`.)
+// The tokens of a scanned segment, split at the shell's own blanks, redirections kept, and whether an
+// assignment was dropped on the way. (Unlike segmentTokens: here a word the shell keeps whole,
+// `cat<U+00A0>x`, must not read as the inert `cat`.)
 function scannedTokens(text, { start, end }) {
-  const raw = text.slice(start, end).split(SHELL_BLANKS).filter(Boolean);
-  const tokens = stripLeading(raw);
-  return { tokens: unwrapRtk(tokens), assigns: raw.slice(0, raw.length - tokens.length).some((t) => ASSIGNMENT.test(t)) };
+  const { tokens, env } = commandIn(text.slice(start, end).split(SHELL_BLANKS).filter(Boolean));
+  return { tokens, assigns: env.length > 0 };
 }
 function lineIsInert(text, scan) {
   if (scan.complex || !scan.substitutions.every((sub) => expandsIntoData(text, scan, sub))) return false;
@@ -1251,23 +1248,10 @@ function replaceSpans(text, spans) {
   return out + text.slice(from);
 }
 
-// The words of one command as the shell splits them, quotes and escapes left on: a redirection starts a
-// word of its own (`tar>log` runs tar), and a `#` that starts a word drops the rest as a comment.
-const WORD_PART = /\$'(?:[^'\\]|\\[\s\S])*'|'[^']*'|"[^"\\]*(?:\\[\s\S][^"\\]*)*"|\\[\s\S]|[^ \t\n'"\\<>$]+|\$(?!')/.source;
-const SHELL_WORD = new RegExp(`\\d*(?:&>>?|<<<|<<-?|<>|<&|>&|>>|>\\||<|>)(?!\\()(?:${WORD_PART})*|(?:${WORD_PART})+|['"\\\\<>$]`, "g");
-function wordsOf(line) {
-  const words = [];
-  for (const [word] of line.matchAll(SHELL_WORD)) {
-    if (word.startsWith("#")) break;
-    words.push(word);
-  }
-  return words;
-}
-// One command past its reserved words and `rtk`, redirections dropped, and the names assigned in front.
+// One command read word by word, redirections dropped, and the names assigned in front.
 function commandOf(line) {
-  const raw = withoutRedirections(wordsOf(line));
-  const stripped = stripLeading(raw);
-  return { tokens: unwrapRtk(stripped), names: raw.slice(0, raw.length - stripped.length).filter((t) => ASSIGNMENT.test(t)).map((t) => t.split("=")[0]) };
+  const { tokens, env } = commandIn(withoutRedirections(wordsOf(line)));
+  return { tokens, names: env.map((t) => t.split("=")[0]) };
 }
 // The shell drops a backslash-newline before it reads words, so the guard does too: `tar \⏎ xf -` is a
 // tar. Text that does not parse keeps its lines.
@@ -1526,17 +1510,33 @@ function extractsInPlace([, ...args]) {
   const namesADirectory = (word, k) => /^(?:-[A-Za-eg-z]*C|--directory|--cd)/.test(word) && !TAR_VALUE_NEXT.test(words[k - 1] ?? "");
   return extracts && !dashless.includes("C") && !words.some(namesADirectory);
 }
-// A launcher's tar is the first tar among its words (`timeout 60 tar -x`), or among the words of the
-// script it is handed (`sh -c 'tar -x'`); failing one, the first word whose name the shell fills in.
-function unpacksInPlace(tokens) {
-  const isTar = (word) => TARS.has(normalizeHead(word));
-  const mayBeTar = (word) => isTar(word) || /[$`\u0001]/.test(normalizeHead(word));
-  const head = normalizeHead(tokens[0]);
-  if (!WRAPPERS.has(head) && !RUNS_ITS_ARGUMENTS.has(head)) return mayBeTar(tokens[0]) && extractsInPlace(tokens);
-  const words = tokens.some(isTar) ? tokens : tokens.flatMap((word) => word.split(SHELL_BLANKS));
-  const named = words.findIndex(isTar);
-  const at = named === -1 ? words.findIndex(mayBeTar) : named;
-  return at !== -1 && extractsInPlace(words.slice(at));
+const isTar = (word) => TARS.has(normalizeHead(word));
+// A word's quoted and escaped parts, and the word as the command receives it.
+const QUOTED_PART = /\$?'[^']*'|"[^"\\]*(?:\\[\s\S][^"\\]*)*"|\\[\s\S]/g;
+const unquoted = (word) => word.replace(QUOTED_PART, (part) => (part[0] === "\\" ? part[1] : quotedContent(part, [part[0] === "$" ? 1 : 0, part.length])));
+// The script a launcher may run from one of its words: more than one word, held together by quoting.
+function scriptIn(word) {
+  const script = unquoted(word);
+  return script !== word && WORD_END.test(script) ? script : null;
+}
+// A command word the shell fills in may name the tar; an assignment and a script are no command word.
+const mayBeTar = (word) => isTar(word) || (/[$`\u0001]/.test(normalizeHead(word)) && !ASSIGNMENT.test(word) && scriptIn(word) === null);
+// The command at the end of a chain of launchers (`env X=1 timeout 5 $TAR` runs $TAR).
+function commandRunBy(tokens) {
+  const head = normalizeHead(tokens[0] ?? "");
+  if (!WRAPPERS.has(head) && !RUNS_ITS_ARGUMENTS.has(head)) return tokens;
+  return commandRunBy(launchedCommand(head, tokens.slice(1), mayBeTar).command);
+}
+// Whether these words unpack over the tree: by the command they run, and, under a launcher, by any tar
+// they name, each with the arguments after it, or by any command of a script among them.
+function unpacksInPlace(tokens, underLauncher = false) {
+  const run = commandRunBy(tokens);
+  if (run.length && mayBeTar(run[0]) && extractsInPlace(run)) return true;
+  if (!underLauncher && run === tokens) return false;
+  return tokens.some((word, k) => isTar(word) && extractsInPlace(tokens.slice(k))) || tokens.some((word) => {
+    const script = scriptIn(word);
+    return script !== null && commandsRun(script, scanShell(script), () => false).some((command) => unpacksInPlace(command, true));
+  });
 }
 function archivesACommit(tokens) {
   const standIn = gitStandIn(tokens);
@@ -1552,10 +1552,12 @@ function scriptCommands(text, scan, isData) {
   const scripts = (scan?.heredocs ?? []).filter((doc) => doc.top && !isData(doc)).map((doc) => joinLines(text.slice(doc.start, doc.end)));
   return [...own, ...scripts.flatMap((script) => scriptCommands(script, scanShell(script), () => false))];
 }
-// The commands a find runs are judged beside the find itself.
+// The commands a text runs, those its finds run judged beside them.
+const commandsRun = (text, scan, isData) =>
+  scriptCommands(text, scan, isData).flatMap(({ tokens }) => [tokens, ...findCommands(tokens)]).filter((tokens) => tokens.length);
 function unpacksOverTheTree(text, scan, isData) {
-  const commands = scriptCommands(text, scan, isData).flatMap(({ tokens }) => [tokens, ...findCommands(tokens)]).filter((tokens) => tokens.length);
-  return commands.some(archivesACommit) && commands.some(unpacksInPlace);
+  const commands = commandsRun(text, scan, isData);
+  return commands.some(archivesACommit) && commands.some((command) => unpacksInPlace(command));
 }
 
 // The substitution tripwire, unchanged in what it matches: a substitution token plus the word git
