@@ -1451,7 +1451,7 @@ const OB = wholePercent(OVER_BUDGET), HS = wholePercent(HARD_STOP), CE = wholePe
 
 const DEPTH_DISCLOSURE =
   "Depth bins are absolute token counts, because cache-read cost grows with absolute tokens. " +
-  "The reset rule (scripts/reset-rule.mjs) ends a session once the cache reads it carried cost as much as a reset, " +
+  "The reset rule (scripts/reset-rule.mjs) ends a session once the cache reads it carried, and at a stage change those expected of the next stage, cost as much as a reset, " +
   `or at the ceiling of ${CE}% of the window; its fallback, when no price or reset cost is known, is the depth bands, ` +
   `a fraction of the model's context window — over budget from ${OB}%, hard stop from ${HS}% — ` +
   "so the same depth falls in a different band on a different model.";
@@ -2830,7 +2830,7 @@ const GLOSSES = {
     "How deep each subagent ran, per stage, from the agent-depth rows the dispatch-sensor hook writes — " +
     `warn from ${OB}% of the subagent's context window, breach from ${HS}%, unknown when no window was known for it.`,
   "session-end-rules":
-    "Which rule ended each walked session, counted once under its last handoff: cost (carrying the context cost as much as a reset), ceiling, " +
+    "Which rule ended each walked session, counted once under its last handoff: cost (carrying the context, the next stage's expected carry included, cost as much as a reset), ceiling, " +
     "fallback (no price or reset cost known, so the depth bands decided), table (a fixed clear) or stopped.",
   "planning-breakdown":
     "Where each run's planning dollars went by role, and how planning scored against its P1-P12 bars — " +
