@@ -16,7 +16,7 @@ export const PRICING = Object.freeze({
   asOf: "2026-12-22",
   models: Object.freeze({
     "claude-opus-5-6": Object.freeze({ in: 4, out: 20, cacheRead: 0.2, window: 1_000_000 }),
-    "claude-opus-5-5":Object.freeze({ in: 4, out: 20, cacheRead: 0.2, window: 1_000_000 }),
+    "claude-opus-5-5": Object.freeze({ in: 4, out: 20, cacheRead: 0.2, window: 1_000_000 }),
     "claude-opus-5": Object.freeze({ in: 5, out: 25, window: 1_000_000 }),
     "claude-opus-4-8": Object.freeze({ in: 5, out: 25, window: 1_000_000 }),
     "claude-fable-5": Object.freeze({ in: 10, out: 50, window: 1_000_000 }),
@@ -26,7 +26,7 @@ export const PRICING = Object.freeze({
     "claude-mythos-5-1": Object.freeze({ in: 10, out: 50, cacheRead: 0.25, window: 1_000_000 }),
     "claude-mythos-5-2": Object.freeze({ in: 8, out: 40, cacheRead: 0.2, window: 1_000_000 }),
     "claude-sonnet-5-6": Object.freeze({ in: 2, out: 10, cacheRead: 0.1, window: 1_000_000 }),
-    "claude-sonnet-5-5":Object.freeze({ in: 2, out: 10, cacheRead: 0.1, window: 1_000_000 }),
+    "claude-sonnet-5-5": Object.freeze({ in: 2, out: 10, cacheRead: 0.1, window: 1_000_000 }),
     // List price per the pricing page as of asOf.
     "claude-sonnet-5": Object.freeze({ in: 2, out: 10, window: 1_000_000 }),
     "claude-haiku-4-5-20251001": Object.freeze({ in: 1, out: 5, window: 200_000 }),

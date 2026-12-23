@@ -409,7 +409,7 @@ test("provisionalPriceFor: an older or differently-priced model is never guessed
 test("provisionalPriceFor: unparseable ids, unpriced families and bad input return null without throwing", () => {
   for (const id of [
     "claude-3-5-sonnet-20241022", // family after the version
-    "claude-mythos-5-1",          // no priced Mythos row
+    "claude-mythos-5-1",          // has its own row, so no provisional price is needed
     "claude-opus-5-5-preview",    // non-numeric suffix
     "claude-opus-5-5[1m]",
     "claude-opus-20260101",       // a date stamp is not a version
