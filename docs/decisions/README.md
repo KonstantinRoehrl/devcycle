@@ -15,6 +15,20 @@ are evidence of their moment — they get a forward pointer here, never a rewrit
 
 **Supersedes:** nothing.
 
+## 2026-12-23 — The git guard reads a heredoc by its reader, and the workload sensor runs in the background (#677, #650)
+
+**Decision:** three changes to the Bash hooks.
+
+- `hooks/lib/read-only-git.mjs` decides which git subcommands only read, by option. New for guarded dispatches: `check-ignore`, `show-ref`, listing forms of `branch` and `tag`, `worktree list`, and `archive` to standard output. An archive goes into an extracting `tar` only when that names a directory with `-C`.
+- A quoted heredoc is text, on the main thread too, when `cat` or `tee` reads it or it is an interpreter's own program, and no command or assignment on its line could run it as shell. If a program on the line starts processes, every git its heredocs name must be read-only. For a dispatch, an interpreter's program that runs a git which discards work is denied.
+- `hooks/workload-sensor.mjs` is registered `async`. The other hooks stay synchronous: the guards must answer first, the leftover sensor prints a report, and the dispatch sensor reads the file the process sensor writes.
+
+**Why:** a replay of six days of dispatch commands found 634 denials among the 1037 commands this could affect; 451 of them pass now and no allowed command became denied. The largest group was a report written with `cat <<'EOF'` before a `node` check. Every Bash call also waited for the workload sensor, which prints nothing (finding 8 of `docs/audits/2026-12-20-performance-audit.md`).
+
+**Accepted risk:** a script already on disk that runs a file a heredoc just wrote is not judged, as with a file the Write tool wrote. Only git commands that discard work are denied inside a program, because probes build scratch repositories with `init`, `commit` and `push`. A workload row is lost when the sensor's run for the last commit is killed at the session's end and no main-thread Bash call follows while the cycle is still in a stage that takes commits, and two commits within one sensor run can leave the older row last.
+
+**Supersedes:** 2026-10-23 — `git worktree` stays denied to guarded dispatches, for `git worktree list` only. Its reasons against `add`, `remove` and `prune` stand.
+
 ## 2026-12-23 — A run record holds the run's own size, its conditions and an upfront estimate (#683, #689)
 
 **Decision:** `run-record.mjs workload` measures the checkout it is called from, and the commit sensor measures from the branch point nearest to HEAD, as `references/branch.md` § Committing says. `run-record.mjs new` reads the creating session's Claude Code version, model and effort from its transcript, and HEAD, itself. The triage row carries two bands the coordinator guesses from the request, `expectedFiles` and `expectedPackages`. Doctor takes a run's last workload row, gives a run with planned tasks and 0 changed files no size, and decides `missing-workload` once per run. The finish stage, which writes the row by hand where hooks are disabled, reads § Committing itself: a bare mention of the rule is one an agent does not open.
