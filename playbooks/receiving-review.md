@@ -169,10 +169,6 @@ items it leaves open are the ones the **Closed-from-our-side scope** paragraph o
   degrading to `push-allowed` (the PR already exists). **Reply-posting and thread resolution are
   never `gitPolicy`-gated** — neither is a code push; replies ride the two content/post gates
   above and resolution rides § Batched resolution's third gate, none of them the push gate.
-- **Run-record markers.** Finish appends one `reconcile-reply` marker per posted reply and one
-  `reconcile-resolve` marker per resolved thread to the run record via
-  `${CLAUDE_PLUGIN_ROOT}/scripts/run-record.mjs append` — ids, counts, and enums only, never body
-  text or a host path.
 - **In-cycle:** rewrite `.devcycle/state.md` to `stage: done`, append the ledger boundary, and
   **emit the handoff block per `${CLAUDE_PLUGIN_ROOT}/references/handoff.md`**. If
   `.devcycle/reopen-request.md` exists, **recommend** (never perform) a rewind to

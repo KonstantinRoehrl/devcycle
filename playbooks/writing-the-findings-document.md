@@ -106,6 +106,3 @@ Orchestration, once the three conditions hold:
    either flag the route exits non-zero naming that node id and files nothing. If park fails, show
    the route's stderr — it names the kept snapshot and the `restore-pending` command that replays
    it — and stop.
-8. **Record the write.** Append one `review-writeback` marker via
-   `${CLAUDE_PLUGIN_ROOT}/scripts/run-record.mjs append` — finding counts, the verdict event enum,
-   and the PR number only; never body text, never a host path.
