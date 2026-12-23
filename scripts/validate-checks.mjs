@@ -1006,8 +1006,9 @@ function runRecordShape(ctx) {
         // checked for real, live, every run, same as any other renamed field.
         // "startedAt" is always computed by the script itself (`flags.startedAt ?? new
         // Date().toISOString()...`, scripts/run-record.mjs:114) — no surface instruction ever
-        // needs to name `--started-at`.
-        const STRUCTURAL_FIELDS = new Set(["kind", "runId", "repoSlug", "schemaVersion", "startedAt"]);
+        // needs to name `--started-at`. The last four are what scripts/run-conditions.mjs reads.
+        const STRUCTURAL_FIELDS = new Set(["kind", "runId", "repoSlug", "schemaVersion", "startedAt",
+          "claudeCodeVersion", "sessionModel", "sessionEffort", "baseCommit"]);
         const FLAG_NAME = { pluginVersion: "plugin-version", pluginSha: "plugin-sha", sessionHash: "sessionId", knobs: "knob" };
         const RULE2_KINDS = new Set(["run", "session"]);
         for (const sub of subs.filter((s) => RULE2_KINDS.has(s.properties?.kind?.const)))

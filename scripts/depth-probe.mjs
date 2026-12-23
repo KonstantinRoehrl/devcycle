@@ -6,21 +6,21 @@
 
 // No docs page describes the session transcript, so this list owns the undocumented fields devcycle
 // reads, checked by key presence in transcripts the installed Claude Code wrote.
-// type — depth-probe.mjs, request-collapse.mjs, dispatch-health.mjs, doctor.mjs, dream.mjs, drive-execution.mjs, drive-watcher.mjs
+// type — depth-probe.mjs, request-collapse.mjs, dispatch-health.mjs, doctor.mjs, dream.mjs, drive-execution.mjs, drive-watcher.mjs, run-conditions.mjs
 // timestamp — depth-probe.mjs, dispatch-health.mjs, doctor.mjs, dream.mjs, drive-watcher.mjs
 // cwd — depth-probe.mjs, dream.mjs
 // sessionId — doctor.mjs
 // agentId — doctor.mjs
 // requestId — depth-probe.mjs, request-collapse.mjs
-// isSidechain — depth-probe.mjs, request-collapse.mjs, doctor.mjs, session-end.mjs, drive-watcher.mjs
+// isSidechain — depth-probe.mjs, request-collapse.mjs, doctor.mjs, session-end.mjs, drive-watcher.mjs, run-conditions.mjs
 // toolEndsTurn — dispatch-health.mjs
-// effort — dispatch-health.mjs, drive-watcher.mjs
+// effort — dispatch-health.mjs, drive-watcher.mjs, run-conditions.mjs
 // attributionSkill — doctor.mjs, dream.mjs
 // attributionAgent — doctor.mjs
-// message — depth-probe.mjs, request-collapse.mjs, dispatch-health.mjs, doctor.mjs, dream.mjs, drive-execution.mjs, drive-watcher.mjs
+// message — depth-probe.mjs, request-collapse.mjs, dispatch-health.mjs, doctor.mjs, dream.mjs, drive-execution.mjs, drive-watcher.mjs, run-conditions.mjs
 // message.id — depth-probe.mjs, request-collapse.mjs, drive-execution.mjs, drive-watcher.mjs
 // message.role — dream.mjs
-// message.model — depth-probe.mjs, request-collapse.mjs, dispatch-health.mjs, doctor.mjs, drive-execution.mjs, drive-watcher.mjs
+// message.model — depth-probe.mjs, request-collapse.mjs, dispatch-health.mjs, doctor.mjs, drive-execution.mjs, drive-watcher.mjs, run-conditions.mjs
 // message.stop_reason — dispatch-health.mjs
 // message.content — depth-probe.mjs, request-collapse.mjs, dispatch-health.mjs, doctor.mjs, dream.mjs, drive-execution.mjs, session-end.mjs
 // message.usage — depth-probe.mjs, request-collapse.mjs, dispatch-health.mjs, doctor.mjs, drive-execution.mjs, drive-watcher.mjs
@@ -55,6 +55,8 @@
 // subtype — depth-probe.mjs
 // compactMetadata.trigger — depth-probe.mjs
 // subtype, compactMetadata.trigger verified against Claude Code 2.1.310 on 2026-12-03
+// version — run-conditions.mjs
+// version verified against Claude Code 2.1.357 on 2026-12-23
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { basename, isAbsolute, join, resolve } from "node:path";
 import platform from "../workflows/lib/platform.js";
