@@ -173,7 +173,7 @@ test("the CLI prices the coordinator on --sessionModel, and falls back with a wa
     return JSON.parse(r.stdout);
   };
   const base = run();
-  assert.deepEqual(base.warnings, ["no --sessionModel given; priced the session as claude-opus-5-5"]);
+  assert.deepEqual(base.warnings, ["no --sessionModel given; priced the session as claude-opus-5-6"]);
   const sonnet = run("--sessionModel", "claude-sonnet-5-5");
   assert.ok(sonnet.est < base.est, `${sonnet.est} vs ${base.est}`);
   assert.deepEqual(sonnet.warnings, []);

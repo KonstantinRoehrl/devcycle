@@ -1299,7 +1299,7 @@ test("a --stop delivered by signal while the driver waits between sessions appen
   }
 });
 
-const OPUS = "claude-opus-5-5";
+const OPUS = "claude-opus-5-6";
 // A driver session behind the cycle's live --wait: its registration beside the state file, and its main
 // transcript under the harness's HOME, holding one usage record.
 function seedWatcher(root, home, pid) {
@@ -1364,28 +1364,28 @@ test("a running dispatch's row carries its transcript's model, effort and depth 
   }
 });
 
-const opusRow = `- drive: auto model=claude-opus-5-5 effort=high opted=2026-11-26T00:00:00Z via=answer`;
+const opusRow = `- drive: auto model=claude-opus-5-6 effort=high opted=2026-11-26T00:00:00Z via=answer`;
 
 test("an Opus opt-in runs its coordinator on the fast tier: spawn, record and start line; the ceiling stays the run's model", async () => {
   const root = makeCycle({ drive: opusRow });
   const r = await drive(root, [{ ledger: DONE, stage: "branch-review" }]);
   assert.equal(r.code, 0, r.out);
-  assert.equal(r.calls[0].argv[r.calls[0].argv.indexOf("--model") + 1], "claude-sonnet-5-5");
+  assert.equal(r.calls[0].argv[r.calls[0].argv.indexOf("--model") + 1], "claude-sonnet-5-6");
   assert.equal(r.calls[0].argv[r.calls[0].argv.indexOf("--effort") + 1], "high");
-  assert.equal(r.records[0].model, "claude-sonnet-5-5");
-  assert.equal(readProgress(root).driver.model, "claude-opus-5-5");
+  assert.equal(r.records[0].model, "claude-sonnet-5-6");
+  assert.equal(readProgress(root).driver.model, "claude-opus-5-6");
   assert.match(startLine(readFileSync(join(root, ".devcycle", "drive.log"), "utf8")),
-    /session 1 starts — wave 1, model claude-sonnet-5-5 \(ceiling claude-opus-5-5\), effort high, plugins /);
+    /session 1 starts — wave 1, model claude-sonnet-5-6 \(ceiling claude-opus-5-6\), effort high, plugins /);
 });
 
 test("the start line names the tasks the user approved for a stronger model, and nothing for a stale approval", async () => {
   const row = (token) => `${opusRow} ${token}`;
   const hash = escalationPlanHash(PLAN);
   const cases = [
-    [`escalate=fable:1,2@${hash}~opus`, /\(ceiling claude-opus-5-5, fable approved for tasks 1, 2\), effort /],
-    [`escalate=none@${hash}~opus`, /\(ceiling claude-opus-5-5, no escalation approved\), effort /],
-    ["escalate=fable:1,2@ffffffffffff~opus", /\(ceiling claude-opus-5-5\), effort /],
-    [`escalate=fable:1,2@${hash}~sonnet`, /\(ceiling claude-opus-5-5\), effort /],
+    [`escalate=fable:1,2@${hash}~opus`, /\(ceiling claude-opus-5-6, fable approved for tasks 1, 2\), effort /],
+    [`escalate=none@${hash}~opus`, /\(ceiling claude-opus-5-6, no escalation approved\), effort /],
+    ["escalate=fable:1,2@ffffffffffff~opus", /\(ceiling claude-opus-5-6\), effort /],
+    [`escalate=fable:1,2@${hash}~sonnet`, /\(ceiling claude-opus-5-6\), effort /],
   ];
   for (const [token, expected] of cases) {
     const root = makeCycle({ drive: row(token) });
@@ -1404,36 +1404,36 @@ test("--model overrides the coordinator only; a Sonnet or Haiku opt-in keeps its
   assert.equal(haiku.calls[0].argv[haiku.calls[0].argv.indexOf("--model") + 1], "claude-haiku-5-5");
 });
 
-// 300k uncached input tokens cost $0.60 on claude-sonnet-5-5 ($2 per million) and $1.20 on claude-opus-5-5 ($4).
+// 300k uncached input tokens cost $0.60 on claude-sonnet-5-6 ($2 per million) and $1.20 on claude-opus-5-6 ($4).
 test("a session that dies without a result event is priced at the coordinator's model, not the ceiling's", async () => {
   const crashing = { ledger: [line(1, "report-received")], noResult: true, exitCode: 1, usage: { input_tokens: 300_000 } };
   const r = await drive(makeCycle({ drive: opusRow }), [crashing], { flags: ["--max-usd", "1"] });
   assert.equal(r.code, 6, r.out);
-  assert.equal(r.calls[0].argv[r.calls[0].argv.indexOf("--model") + 1], "claude-sonnet-5-5");
+  assert.equal(r.calls[0].argv[r.calls[0].argv.indexOf("--model") + 1], "claude-sonnet-5-6");
   assert.match(r.out, /session 1 ended — [^\n]*, ~\$0\.60 estimated\n/);
   assert.match(r.out, /spent \$1\.20 of --max-usd 1/);
 });
 
 test("the coordinator's effort is read from the settings for the coordinator's model, not the ceiling's", async () => {
-  const root = makeCycle({ drive: "- drive: auto model=claude-opus-5-5 opted=2026-11-26T00:00:00Z via=answer" });
+  const root = makeCycle({ drive: "- drive: auto model=claude-opus-5-6 opted=2026-11-26T00:00:00Z via=answer" });
   writeInto(root, ".claude/settings.json", JSON.stringify({
-    modelSettings: { "claude-sonnet-5-5": { effortLevel: "xhigh" }, "claude-opus-5-5": { effortLevel: "low" } },
+    modelSettings: { "claude-sonnet-5-6": { effortLevel: "xhigh" }, "claude-opus-5-6": { effortLevel: "low" } },
   }));
   const r = await drive(root, [{ ledger: DONE, stage: "branch-review" }]);
   assert.equal(r.code, 0, r.out);
-  assert.equal(r.calls[0].argv[r.calls[0].argv.indexOf("--model") + 1], "claude-sonnet-5-5");
+  assert.equal(r.calls[0].argv[r.calls[0].argv.indexOf("--model") + 1], "claude-sonnet-5-6");
   assert.deepEqual(r.calls[0].argv.slice(4, 6), ["--effort", "xhigh"]);
-  assert.match(startsLine(root), /model claude-sonnet-5-5 \(ceiling claude-opus-5-5\), effort xhigh/);
+  assert.match(startsLine(root), /model claude-sonnet-5-6 \(ceiling claude-opus-5-6\), effort xhigh/);
 });
 
 test("pickCoordinator falls back to the ceiling when the fast tier is refused, and reports a refused ceiling", slowTier(), () => {
-  assert.deepEqual(pickCoordinator({ ceiling: "claude-opus-5-5", refuse: () => null }), { model: "claude-sonnet-5-5", refusal: null });
-  assert.deepEqual(pickCoordinator({ ceiling: "claude-opus-5-5", refuse: (m) => (m === "claude-sonnet-5-5" ? "no window" : null) }),
-    { model: "claude-opus-5-5", refusal: null });
-  assert.deepEqual(pickCoordinator({ ceiling: "claude-opus-5-5", refuse: () => "no window" }), { model: "claude-opus-5-5", refusal: "no window" });
-  assert.deepEqual(pickCoordinator({ ceiling: "claude-opus-5-5", override: "claude-haiku-5-5", refuse: () => null }), { model: "claude-haiku-5-5", refusal: null });
+  assert.deepEqual(pickCoordinator({ ceiling: "claude-opus-5-6", refuse: () => null }), { model: "claude-sonnet-5-6", refusal: null });
+  assert.deepEqual(pickCoordinator({ ceiling: "claude-opus-5-6", refuse: (m) => (m === "claude-sonnet-5-6" ? "no window" : null) }),
+    { model: "claude-opus-5-6", refusal: null });
+  assert.deepEqual(pickCoordinator({ ceiling: "claude-opus-5-6", refuse: () => "no window" }), { model: "claude-opus-5-6", refusal: "no window" });
+  assert.deepEqual(pickCoordinator({ ceiling: "claude-opus-5-6", override: "claude-haiku-5-5", refuse: () => null }), { model: "claude-haiku-5-5", refusal: null });
   assert.deepEqual(pickCoordinator({ ceiling: "claude-nova-1", refuse: () => null }), { model: "claude-nova-1", refusal: null });
-  assert.deepEqual(pickCoordinator({ ceiling: "claude-fable-5-2", refuse: () => null }), { model: "claude-sonnet-5-5", refusal: null });
+  assert.deepEqual(pickCoordinator({ ceiling: "claude-fable-5-2", refuse: () => null }), { model: "claude-sonnet-5-6", refusal: null });
 });
 
 test("a driven session's env holds none of the subagent model or effort overrides, whatever the driver's env held", slowTier(), () => {

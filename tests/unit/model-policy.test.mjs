@@ -13,8 +13,8 @@ import { fileURLToPath } from "node:url";
 import { slowTier } from "./helpers.mjs";
 
 const SCRIPT = fileURLToPath(new URL("../../scripts/model-policy.mjs", import.meta.url));
-const OPUS = "claude-opus-5-5";
-const SONNET = "claude-sonnet-5-5";
+const OPUS = "claude-opus-5-6";
+const SONNET = "claude-sonnet-5-6";
 const HAIKU = "claude-haiku-5-5";
 const FABLE = "claude-fable-5-2";
 const UNRANKED = "claude-nova-1";
@@ -52,7 +52,7 @@ test("fastTierId: the newest priced Sonnet at or below the ceiling, the ceiling 
 
 test("dispatchAlias names the family word the Agent tool accepts", () => {
   assert.equal(dispatchAlias(OPUS), "opus");
-  assert.equal(dispatchAlias("us.anthropic.claude-sonnet-5-5-v1:0"), "sonnet");
+  assert.equal(dispatchAlias("us.anthropic.claude-sonnet-5-6-v1:0"), "sonnet");
   assert.equal(dispatchAlias(HAIKU), "haiku");
   assert.equal(dispatchAlias(FABLE), "fable");
   assert.equal(dispatchAlias("claude-mythos-1"), null);
