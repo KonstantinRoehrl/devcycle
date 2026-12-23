@@ -110,8 +110,8 @@ does: surface the finding rather than reporting a green cycle over it.
 `hooks/workload-sensor.mjs` commit-sensor owns collection: it re-derives the run's `workload` record
 on every HEAD-advancing commit, so by now the record is already written progressively. In a repo with
 hooks disabled, append it once yourself — the run id from `.devcycle/state.md`'s `run:` line, the base
-from its `branch:` annotation (`references/branch.md` owns the shape; the sensor's merge-base fallback
-covers a missing one), `requestKind` from the confirmed triage kind:
+by the run-size rule of `references/branch.md` § Committing, which also says when to record nothing,
+`requestKind` from the confirmed triage kind:
 
 ```bash
 node "${CLAUDE_PLUGIN_ROOT}/scripts/run-record.mjs" workload \

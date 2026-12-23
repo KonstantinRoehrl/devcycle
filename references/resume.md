@@ -109,11 +109,10 @@ forward, and `/devcycle:cycle`'s `stage: done` reuse resets them with the rest.
 `kind:` records the confirmed triage request kind and `plan-counts:` the plan's Dispatch-Map
 totals, both read by the `hooks/workload-sensor.mjs` commit-sensor so a cycle's workload is
 captured progressively; both are carried forward on rewrite like the other lines.
-`branch:` carries a `(cut from <base> at <sha>)` annotation whose `<sha>` (the point the topic
-branch was cut) `hooks/workload-sensor.mjs` parses to bound the cycle's diff. A bare branch line no
-longer blinds the sensor — `references/branch.md` § Committing owns the base it derives instead —
-but keep writing the annotation: it records the exact cut point, where the derivation infers one
-from ancestry and goes wrong after a cut from outside the sanctioned cut-points or a rewritten history.
+`branch:` carries a `(cut from <base> at <sha>)` annotation that `hooks/workload-sensor.mjs` parses;
+`references/branch.md` § Committing owns what it measures from it. A bare branch line does not blind
+the sensor, but keep writing the annotation: a branch cut from another topic branch is measured from
+its parent only because the annotation names it.
 
 **The ownership check, run before trusting anything else in the file.** `root:` and
 `request:` pin it to one project and one goal, so every reader asks whether the file belongs to the checkout it sits in: verify `root:` against `git rev-parse --show-toplevel`
