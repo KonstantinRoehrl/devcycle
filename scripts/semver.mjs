@@ -1,5 +1,5 @@
-// Shared semver helpers: the dotted major.minor.patch compare used by validate.mjs's
-// culprits.json check and verification.mjs's resolved-in check. One definition, two callers.
+// Shared semver helpers: the version pattern and the dotted major.minor.patch compare, one
+// definition for every script that reads a version.
 export const SEMVER_RE = /^\d+\.\d+\.\d+$/;
 
 export function cmpSemver(a, b) {

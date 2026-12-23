@@ -1885,13 +1885,15 @@ test("impactScores: a review-depth event is a neutral marker, never an impact ro
   assert.deepEqual(impactScores(record, {}).map((s) => s.event), []);
 });
 
-// --- C1: agents/on-device-driver.md dispatches its browser tools MCP-prefixed ---
+// --- C1: the MCP-prefixed browser tools are the hook's to deny, not this report's to count ---
 
-test("emitComplianceCandidates catches MCP-prefixed on-device-driver tool calls, not just bare names", () => {
-  const turns = [{ isSidechain: false, toolName: "mcp__claude-in-chrome__computer" }];
-  const record = { stages: [{ stage: "on-device", startedAt: "2026-01-01T00:00:00Z", endedAt: "2026-01-01T00:05:00Z", outcome: "complete", path: null }], dispatches: [], verdicts: [] };
-  const candidates = emitComplianceCandidates(turns, record);
-  assert.strictEqual(candidates.some((c) => c.type === "main-thread-browser"), true);
+test("the main-thread browser check counts only the bare tool names: the hook already denies the MCP ones", () => {
+  const record = { stages: [], dispatches: [], verdicts: [] };
+  const flagged = (toolName) => emitComplianceCandidates([{ isSidechain: false, toolName }], record)
+    .some((c) => c.type === "main-thread-browser");
+  for (const name of ["computer", "javascript_tool"]) assert.equal(flagged(name), true, name);
+  for (const name of ["mcp__claude-in-chrome__computer", "mcp__claude-in-chrome__javascript_tool"])
+    assert.equal(flagged(name), false, name);
 });
 
 // --- corpus-level direction of travel: one aggregate statement across all versions ---

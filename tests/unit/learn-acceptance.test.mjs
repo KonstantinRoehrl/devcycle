@@ -172,32 +172,11 @@ test("acceptance (B, module-level per R-T9-b): an r3 check that did not execute 
     culpritId: "friction:redaction-unknown-flag", rung: "r3",
     verify: "tests/fixtures/learn/candidates.json", landed: "2026-08-01", aliases: [], lifecycle: null,
   }];
-  const out = verify(p, [], "0.14.0", {
+  const out = verify(p, [], {
     now: Date.parse("2026-08-20"), runCheck: () => ({ status: "unrunnable", detail: "unrunnable: check did not execute" }),
   });
   assert.equal(out.scoreboard[0].verdict, "unmeasurable");
   assert.notEqual(out.scoreboard[0].verdict, "held");
-});
-
-// (C) The resolved-in axis — module-level (Ruling R-T9-a). The CLI cannot drive it: verify() loads
-// vocab from ${PLUGIN_ROOT}/references/culprits.json (never a fixture), the shipped vocab has no
-// resolved-in entries, and installedVersion() is 0.12.0 while shipped since ≥ 0.13.0 — so the
-// "installed ≥ resolved" side is unreachable there. The injected vocab lives at
-// tests/fixtures/learn/culprits.json (NOT wired into the CLI) and is read here.
-test("acceptance (C, module-level per R-T9-a): resolved-in recurs once installed reaches the resolving version, unmeasurable below it", () => {
-  const vocab = JSON.parse(readFileSync(join(FIXTURES, "culprits.json"), "utf8"));
-  const entry = vocab.find((e) => e && e["resolved-in"]);
-  assert.ok(entry, "the fixture vocab carries a resolved-in entry");
-  const id = entry.slug;
-  const releaseDates = new Map([[entry["resolved-in"], "2026-08-05"]]);
-  const runs = [{ event: "gate-fail", culprit: id, ts: "2026-08-10T00:00:00Z", runId: "r1" }];
-  const at = verify([], runs, "0.14.0", { now: Date.parse("2026-08-20"), vocab, releaseDates });
-  assert.equal(at.resolvedIn[0].verdict, "recurred");
-  const below = verify([], runs, "0.13.0", { now: Date.parse("2026-08-20"), vocab, releaseDates });
-  assert.equal(below.resolvedIn[0].verdict, "unmeasurable");
-  const other = [{ event: "gate-fail", culprit: "friction:unrelated", ts: "2026-08-10T00:00:00Z", runId: "r1" }];
-  const held = verify([], other, "0.14.0", { now: Date.parse("2026-08-20"), vocab, releaseDates });
-  assert.equal(held.resolvedIn[0].verdict, "held");
 });
 
 // (D) The revert sidecar — correctly EMPTY (Ruling R-T9-c). A report run writes

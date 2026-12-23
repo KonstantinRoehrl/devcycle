@@ -19,7 +19,7 @@ import { PRICING, priceFor, costUSD, provisionalCostUSD, CACHE_WRITE_1H_MULTIPLI
 import { readPromotions } from "./promotions.mjs";
 import { atomicWrite } from "./atomic-write.mjs";
 // The shared verification engine (Wave 2): the one source of the promotion scoreboard, the
-// escalation/retirement candidates and the resolved-in lines, plus the installed plugin version.
+// escalation/retirement candidates, plus the installed plugin version.
 // doctor renders these, never recomputes them — the configDrift engine/renderer precedent.
 import { verify, installedVersion, releaseDates, defaultRunCheck } from "./verification.mjs";
 import { eachRecord } from "./jsonl.mjs";
@@ -781,9 +781,10 @@ export function emitComplianceCandidates(turns, record) {
   // C1: playbooks/verifying-on-device.md dispatches agents/on-device-driver.md; driving a browser
   // is never the coordinator's. The most expensive session in the corpus cost $271.24 with
   // 103 computer and 38 javascript_tool calls on the main thread.
+  // Bare names only: hooks/hooks.json puts a hook on every `mcp__claude-in-chrome__` call that
+  // denies it from any origin but on-device-driver.
   const BROWSER_TOOLS = new Set([
     "computer", "javascript_tool",
-    "mcp__claude-in-chrome__computer", "mcp__claude-in-chrome__javascript_tool",
   ]);
   const browser = turns.filter((t) => !t.isSidechain && BROWSER_TOOLS.has(t.toolName)).length;
   if (browser > 0)
@@ -2592,11 +2593,6 @@ export function parseDraftedMarkers(text) {
 const titleSlug = (title) =>
   parseDraftedMarkers(`Drafted: ${String(title ?? "").trim()}`)[0]?.slug ?? null;
 
-// Release dates come from the plugin's own CHANGELOG.md headings, back-filled 2026-08-13. A
-// heading with no date is omitted rather than defaulted: turnaround measured against a made-up
-// release date is a number that reads as fact and is not one. The parser now lives in
-// verification.mjs (the resolved-in verdict is its other consumer); imported above.
-
 // gh's stdout, or a thrown error. Short timeout: a hanging gh must not hang a report, and the
 // caller degrades to "unavailable" on any throw.
 const defaultGhRunner = (args) => {
@@ -2604,16 +2600,12 @@ const defaultGhRunner = (args) => {
   return execFileSync(spec.file, spec.args, { encoding: "utf8", timeout: 5000, stdio: ["ignore", "pipe", "ignore"], ...spec.options, windowsHide: true });
 };
 
-// `vocabOverride` is injected on the same principle as `ghRunner`: the resolved and turnaround
-// arithmetic below keys off `resolved-in:`, which no shipped vocabulary entry carries yet, so
-// without a substitutable vocabulary that arithmetic could only be exercised by editing
-// references/culprits.json. null means "read the shipped one", which is what every caller does.
-export function outerLoop(reportsDir, ghRunner = defaultGhRunner, vocabOverride = null) {
+export function outerLoop(reportsDir, ghRunner = defaultGhRunner) {
   // Drafted is local: it comes from this repo's own persisted reports, so it renders even when
   // gh is unavailable. Reports written before this phase carry no markers, which is why the
   // renderer qualifies the count rather than presenting it as "none drafted".
-  // D-4: Drafted is an issue count, so the outer-loop line reads as one funnel with Filed and
-  // Resolved rather than mixing units. The key stays deduped — one culprit drafted, declined at a
+  // D-4: Drafted is an issue count, so the outer-loop line reads as one funnel with Filed rather
+  // than mixing units. The key stays deduped — one culprit drafted, declined at a
   // gate and drafted again is one draft — but it keys on the draft, not on the culprit, so two
   // genuinely different issues for one culprit are two drafts.
   const draftedIssues = new Set();
@@ -2628,7 +2620,7 @@ export function outerLoop(reportsDir, ghRunner = defaultGhRunner, vocabOverride 
 
   const unavailable = {
     drafted, draftedSince: DRAFTED_SINCE,
-    filed: "unavailable", resolved: "unavailable", medianTurnaroundDays: "unavailable",
+    filed: "unavailable",
     truncated: false,
   };
 
@@ -2655,40 +2647,14 @@ export function outerLoop(reportsDir, ghRunner = defaultGhRunner, vocabOverride 
   // cut, so it is reported as a lower bound rather than as a number.
   const truncated = issues.length >= OUTER_LOOP_QUERY_LIMIT;
 
-  let vocab = vocabOverride;
-  if (vocab === null) {
-    try {
-      vocab = JSON.parse(readFileSync(join(PLUGIN_ROOT, "references", "culprits.json"), "utf8"));
-    } catch { vocab = []; }
-  }
-  const resolvedIn = new Map(
-    vocab.filter((e) => e && e["resolved-in"]).map((e) => [e.slug, e["resolved-in"]]),
-  );
-  let dates = new Map();
-  try { dates = releaseDates(readFileSync(RELEASE_CHANGELOG_PATH, "utf8")); } catch { dates = new Map(); }
-
   // Every issue this author opened on the upstream comes back now that the query filters by no
   // label; the ones this report produced are the ones whose title carries the `[culprit:<slug>]`,
   // `[compliance:<type>]` or `[doctor:<slug>]` prefix its drafts write.
   const filed = issues.filter((i) => titleSlug(i.title) !== null);
 
-  const turnarounds = [];
-  let resolved = 0;
-  for (const issue of filed) {
-    const version = resolvedIn.get(titleSlug(issue.title));
-    if (!version) continue; // no resolved-in: excluded, never counted as an infinite turnaround
-    resolved += 1;
-    const released = dates.get(version);
-    if (!released) continue;
-    const days = (Date.parse(`${released}T00:00:00Z`) - Date.parse(issue.createdAt)) / 86400000;
-    if (Number.isFinite(days)) turnarounds.push(days);
-  }
-
   return {
     drafted, draftedSince: DRAFTED_SINCE,
     filed: filed.length,
-    resolved,
-    medianTurnaroundDays: turnarounds.length ? Math.round(median(turnarounds)) : null,
     truncated,
   };
 }
@@ -2709,7 +2675,7 @@ export function compiledKnowledge(promotions = []) {
     if (!p.rung) continue;
     const version = p.pluginVersion ?? "unknown";
     const key = `${version} ${p.rung}`;
-    if (!groups.has(key)) groups.set(key, { version, rung: p.rung, lessons: 0, contextCost: null });
+    if (!groups.has(key)) groups.set(key, { version, rung: p.rung, lessons: 0 });
     groups.get(key).lessons += 1;
   }
   const rows = [...groups.values()].sort((a, b) =>
@@ -3275,7 +3241,7 @@ export function renderReport(summaries, ctx) {
   // entry (held / recurred / unobserved / unmeasurable / broken / errored), then the
   // Actionability menu — each recurred lesson the engine flagged for escalation becomes a
   // `/devcycle:cycle` entry point the reader can run (playbooks/profiling-sessions.md).
-  const v = verification ?? { scoreboard: [], candidates: { escalation: [], retirement: [], reinforcement: [] }, resolvedIn: [] };
+  const v = verification ?? { scoreboard: [], candidates: { escalation: [], retirement: [], reinforcement: [] } };
   const overRuns = (n) => (n ? ` over ${n} run${n === 1 ? "" : "s"}` : "");
   if (!v.scoreboard.length) {
     L.push("_No promoted lesson has been measured against a run yet._");
@@ -3295,8 +3261,8 @@ export function renderReport(summaries, ctx) {
   section("## Compiled knowledge (cumulative, by version)", "compiled-knowledge");
   const ck = compiled ?? { rows: [], note: "Unavailable — the compiled-knowledge probe did not run." };
   L.push(...markdownTable(
-    ["Version", "Rung", "Lessons", "Context cost"],
-    ck.rows.map((r) => [r.version, r.rung, r.lessons, r.contextCost]),
+    ["Version", "Rung", "Lessons"],
+    ck.rows.map((r) => [r.version, r.rung, r.lessons]),
     ck.note.replace(/\.$/, ""),
   ));
 
@@ -3405,18 +3371,18 @@ function reportContext(args, result) {
 
 // The engine renders, doctor never recomputes: flatten every run record's journal events (the same
 // journalEvents set impactScores reads), tag each with its own record's runId so runsObserved can
-// count distinct runs, and hand them to verify() with the installed plugin version. A missing runs
-// directory or an unreadable plugin.json degrades to an empty verification rather than aborting the
-// whole report (QC7 — the same fail-safe safePromotions gives the promotion records).
+// count distinct runs, and hand them to verify(). A missing runs directory or any other failure
+// degrades to an empty verification rather than aborting the whole report (QC7 — the same fail-safe
+// safePromotions gives the promotion records).
 function promotionVerification(promotions, runChecks = false) {
   try {
     const events = [...readRunRecords().values()].flatMap((rec) =>
       journalEvents(rec).map((e) => ({ ...e, runId: e.runId ?? rec.runId })));
     // Opt-in only: without --run-checks the engine's non-executing default stands, so a report
     // over a freshly cloned repo cannot be made to run that repo's committed `- verify:` lines.
-    return verify(promotions, events, installedVersion(), runChecks ? { runCheck: defaultRunCheck } : {});
+    return verify(promotions, events, runChecks ? { runCheck: defaultRunCheck } : {});
   } catch {
-    return { scoreboard: [], candidates: { escalation: [], retirement: [], reinforcement: [] }, resolvedIn: [] };
+    return { scoreboard: [], candidates: { escalation: [], retirement: [], reinforcement: [] } };
   }
 }
 

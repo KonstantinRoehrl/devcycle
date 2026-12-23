@@ -405,12 +405,10 @@ notes come from the PR title rather than from a commit range.
 
 ### Watching a fix past release: the maintainer-cohort check
 
-`doctor --json`'s `verification.resolvedIn` tells one user whether a `resolved-in:` fix held for
-*their* own runs (the markdown report no longer renders the line), but no local journal sees
-whether it held fleet-wide. After a `resolved-in:` release ships, watch
-`gh issue list --label culprit:<slug> --label from-doctor` for that culprit-id: if new issues
-keep arriving post-release, the fix did not hold across the userbase even though it may show
-`held` in an individual doctor report.
+`doctor`'s "did it hold" check tells one user whether a promoted lesson held for *their* own runs, but
+no local journal sees whether a released fix held fleet-wide. After a release that fixes a culprit,
+watch `gh issue list --label culprit:<slug> --label from-doctor` for that culprit-id: if new issues
+keep arriving, the fix did not hold across the userbase.
 
 This is a maintainer habit, not a script. Automating it would need issue-tracker credentials no
 local run has, and would be one more surface to keep honest for a signal only a human should

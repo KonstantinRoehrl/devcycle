@@ -1763,8 +1763,7 @@ test("--check-recurrence ignores journal events dated on or before the promotion
 });
 
 // The pinned shape against the shared engine (verification.mjs): `--check-recurrence` now emits
-// the engine's full output — `{ scoreboard, candidates, resolvedIn }`, a superset of the old
-// `{ results }` — and each scoreboard row carries the engine's own key set. QC10 still holds: a
+// the engine's full output — `{ scoreboard, candidates }`, not the old `{ results }` — and each scoreboard row carries the engine's own key set. QC10 still holds: a
 // promotion's title and cluster-signature are prose and neither may reach the caller's transcript.
 test("--check-recurrence output matches the pinned engine shape and carries no record prose", () => {
   const { root, runsDir } = corpusWithJournal({
@@ -1773,10 +1772,9 @@ test("--check-recurrence output matches the pinned engine shape and carries no r
   });
   const res = run(["--check-recurrence"], root, { DEVCYCLE_RUNS_DIR: runsDir });
   const out = JSON.parse(res.stdout);
-  assert.deepEqual(Object.keys(out).sort(), ["candidates", "resolvedIn", "scoreboard"]);
+  assert.deepEqual(Object.keys(out).sort(), ["candidates", "scoreboard"]);
   assert.ok(Array.isArray(out.scoreboard));
   assert.ok(out.candidates && Array.isArray(out.candidates.escalation) && Array.isArray(out.candidates.retirement));
-  assert.ok(Array.isArray(out.resolvedIn));
 
   const [r] = out.scoreboard;
   assert.deepEqual(

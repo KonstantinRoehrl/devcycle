@@ -1164,15 +1164,6 @@ test("check 14 fails on a duplicate slug", () => {
   failsWith(checkResult(dir, ["14"]), /duplicate slug\(s\) alpha-pattern/);
 });
 
-test("check 14 fails when resolved-in precedes since", () => {
-  const dir = makePluginFixture();
-  culprits(dir, [
-    { slug: "alpha-pattern", kind: "friction", phase: ["execution"], desc: "a",
-      since: "0.14.0", "resolved-in": "0.13.0" },
-  ]);
-  failsWith(checkResult(dir, ["14"]), /resolved-in 0\.13\.0 precedes since 0\.14\.0/);
-});
-
 test("check 14 fails when culprits.json is missing entirely", () => {
   const dir = makePluginFixture();
   rmSync(join(dir, "references/culprits.json"), { force: true });
@@ -1639,8 +1630,8 @@ test("model tiers: a well-formed table passes", () => {
 // --- check 19: every CHANGELOG version heading carries its release date ---
 
 test("changelog dates: a version heading with no date fails", () => {
-  // A heading with no date makes outer-loop turnaround unmeasurable for that release, and the
-  // gap is invisible until someone reads the report and finds a blank column.
+  // A heading with no date drops that release out of doctor's recency band, and nothing in the
+  // report says so.
   const dir = makePluginFixture();
   writeInto(dir, "CHANGELOG.md", "# Changelog\n\n## 1.0.0\n\n- feat(x): a thing\n");
   const res = checkResult(dir, ["19"]);
