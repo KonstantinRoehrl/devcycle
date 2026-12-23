@@ -22,8 +22,8 @@ are evidence of their moment — they get a forward pointer here, never a rewrit
 
 ```text
 budget: surface-budget.json surfaceTotal 8415
-budget: surface-budget.json allHopsBytes:playbooks/reviewing-the-branch.md 164117
-budget: context-budget.json playbooks/reviewing-code.md 97957
+budget: surface-budget.json allHopsBytes:playbooks/reviewing-the-branch.md 164108
+budget: context-budget.json playbooks/reviewing-code.md 97954
 ```
 
 ## 2026-12-23 — A script prints the model a findings-loop fix runs on (#685)
