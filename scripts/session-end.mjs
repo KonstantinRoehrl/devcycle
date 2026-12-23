@@ -1,7 +1,7 @@
 // What a session's end cost, and the run-record rows scripts/reset-figures.mjs prices a reset from.
 import { readFileSync } from "node:fs";
 import { canonicalModelId, contextDepth } from "./depth-bands.mjs";
-import { resolveReset, resolveTranscript, transcriptDepths } from "./depth-probe.mjs";
+import { isMarkCall, markLines, resolveReset, resolveTranscript, transcriptDepths } from "./depth-probe.mjs";
 import { gitToplevel } from "./git-identity.mjs";
 import { eachRecord } from "./jsonl.mjs";
 import { field } from "./md-field.mjs";
@@ -16,11 +16,6 @@ const RUN_ID = /^[0-9a-f]{16}$/;
 const RESUME_COMMAND = "<command-name>/devcycle:continue</command-name>";
 const WORK_TOOLS = new Set(["Edit", "Write", "Agent"]);
 
-// The line a --pending mark prints (scripts/handoff-mark.mjs). Its stage is how a resumed session's
-// transcript says what it resumed into: the state file has moved on by the next --ready.
-export const pendingLine = (stamp, stage) => `handoff: pending ${stamp}${stage ? ` stage=${stage}` : ""}`;
-const PENDING_LINE = /^handoff: pending \S+(?: stage=(\S+))?$/m;
-const isMarkCall = (c) => c?.type === "tool_use" && c.name === "Bash" && /handoff-mark\.mjs/.test(c.input?.command ?? "");
 const STATE_FILE = /(^|[\\/])\.devcycle[\\/]state\.md$/;
 const isStateEdit = (c) => STATE_FILE.test(c.input?.file_path ?? "");
 
@@ -57,10 +52,11 @@ export function sessionCosts(file) {
       // Any user record before the first reply: after /clear its caveat note and the clear itself come first.
       resumed ||= !turns.length && textOf(r.message?.content).includes(RESUME_COMMAND);
       for (const c of content) {
-        const mark = !gatesPassed && c?.type === "tool_result" && marks.has(c.tool_use_id) && PENDING_LINE.exec(textOf(c.content));
+        const mark = !gatesPassed && c?.type === "tool_result" && marks.has(c.tool_use_id) &&
+          markLines(c.content).find((line) => line.state === "pending");
         if (mark) {
           gatesPassed = true;
-          resumedStage = mark[1] ?? null;
+          resumedStage = mark.stage;
         }
       }
     } else if (isTurn(r)) {

@@ -64,7 +64,7 @@ import { isMain } from "./is-main.mjs";
 import { ASSUMED_WINDOW, SYNTHETIC_MODEL, budgetBand, contextDepth, windowFor } from "./depth-bands.mjs";
 import { field } from "./md-field-core.mjs";
 import { collapseRequests, isTurn } from "./request-collapse.mjs";
-import { readRepoRows, sessionFigures } from "./reset-figures.mjs";
+import { expectedTurns, readRepoRows, sessionFigures } from "./reset-figures.mjs";
 import { fallbackFigures, resetAnswer } from "./reset-rule.mjs";
 import { shellSegments } from "./shell-words.mjs";
 
@@ -159,6 +159,70 @@ function printedFiles([command, ...args]) {
 const resultText = (content) => (typeof content === "string" ? content
   : Array.isArray(content) ? content.reduce((text, c) => text + (c?.type === "text" && typeof c.text === "string" ? c.text : ""), "") : "");
 
+// The lines a handoff mark prints (scripts/handoff-mark.mjs), owned here because a session's transcript is
+// read back by them. A pending line's stage is the only record there of what a session went on to work:
+// the state file has moved on by the next --ready.
+export const pendingLine = (stamp, stage) => `handoff: pending ${stamp}${stage ? ` stage=${stage}` : ""}`;
+export const readyLine = (stamp) => `handoff: ready ${stamp}`;
+const MARK_LINE = /^handoff: (pending|ready) \S+(?: stage=(\S+))?$/gm;
+export const isMarkCall = (content) => content?.type === "tool_use" && content.name === "Bash" &&
+  /handoff-mark\.mjs/.test(content.input?.command ?? "");
+// A pending line without a stage is no mark: resume-check.mjs prints the state row in that shape, and one
+// call can run both scripts.
+export const markLines = (content) => [...resultText(content).matchAll(MARK_LINE)]
+  .map((m) => ({ state: m[1], stage: m[2] ?? null }))
+  .filter((line) => line.state === "ready" || line.stage !== null);
+
+// A stop ends the stage but prints no mark line, so its call is what closes it.
+const STOP_CALL = /stop-cycle\.mjs["']?\s+finalize\b/;
+// A driver start and a stop hand the stage on unfinished: its turns so far are not a whole stage's.
+const UNFINISHED_CALL = /--action[\s=]+["']?(?:started|stopped)\b/;
+
+// Follows the marks through one session's main thread. `read` returns the span the record was written in,
+// null outside every stage.
+function stageTracker() {
+  const calls = new Map();
+  let marked = null;
+  let span = null;
+  let spans = 0;
+  let counted = new Set();
+  const close = (keep) => {
+    if (!keep) counted.delete(span);
+    span = null;
+  };
+  const mark = ({ state, stage }, command) => {
+    if (state === "ready") {
+      if (span !== null) close(!UNFINISHED_CALL.test(command));
+    } else if (span === null || stage !== marked) {
+      if (stage !== marked) counted = new Set();
+      marked = stage;
+      span = ++spans;
+      counted.add(span);
+    }
+  };
+  const read = (r) => {
+    const writtenIn = span;
+    for (const c of Array.isArray(r.message?.content) ? r.message.content : []) {
+      if (isMarkCall(c)) calls.set(c.id, c.input.command);
+      else if (c?.type === "tool_use" && c.name === "Bash" && STOP_CALL.test(c.input?.command ?? "")) {
+        if (span !== null) close(false);
+      } else if (c?.type === "tool_result" && calls.has(c.tool_use_id)) {
+        for (const line of markLines(c.content)) mark(line, calls.get(c.tool_use_id));
+      }
+    }
+    return writtenIn;
+  };
+  // A request belongs to the span its first record was written in, which collapsing keeps.
+  const result = (turns) => {
+    const open = span === null ? null : marked;
+    return {
+      marked, open,
+      turns: open === null ? null : collapseRequests(turns).filter((q) => counted.has(q.span)).length,
+    };
+  };
+  return { read, result };
+}
+
 // A path as the agent saw it: relative to its working directory when inside it, else absolute.
 function readKey(path, cwd) {
   if (typeof cwd !== "string" || !cwd) return path;
@@ -234,48 +298,56 @@ export function resolveDepth(env, cwd, { agentId } = {}) {
 
 // Every request's depth since the last restart, one per collapsed request, and whether Claude Code
 // auto-compacted the session at any point: a `compact_boundary` system record whose trigger is `auto`.
-// A compaction of either trigger is a restart, so what was carried before it counts no more. Parsed,
-// never string-matched: prompts quote the marker. Turns are kept slim so a long session's records are
-// not all held.
+// A compaction of either trigger is a restart, so what was carried before it counts no more. A stage's
+// turns are counted across one. Parsed, never string-matched: prompts quote the marker. Turns are kept
+// slim so a long session's records are not all held.
 function measureTranscript(file) {
   const turns = [];
+  const stages = stageTracker();
   let compacted = false;
   let restart = 0;
   eachRecord(file, (r) => {
+    const span = r.isSidechain ? null : stages.read(r);
     if (r.type === "system" && r.subtype === "compact_boundary") {
       compacted ||= r.compactMetadata?.trigger === "auto";
       restart = turns.length;
     } else if (isTurn(r))
-      turns.push({ type: r.type, requestId: r.requestId, isSidechain: r.isSidechain,
+      turns.push({ type: r.type, requestId: r.requestId, isSidechain: r.isSidechain, span,
         message: { id: r.message.id, model: r.message.model, usage: r.message.usage } });
-  }, { lineFilter: (line) => line.includes('"usage"') || line.includes('"compact_boundary"') });
+  }, { lineFilter: (line) => line.includes('"usage"') || line.includes('"compact_boundary"') || line.includes("handoff: ") });
   const depthsOf = (list) => collapseRequests(list).map((q) => contextDepth(q.message.usage));
   return {
     depths: depthsOf(turns.slice(restart)), compacted, model: turns.at(-1)?.message.model ?? null,
-    firstDepth: depthsOf(turns.slice(0, 1))[0] ?? null,
+    firstDepth: depthsOf(turns.slice(0, 1))[0] ?? null, stage: stages.result(turns),
   };
 }
 
 export function transcriptDepths(file) {
-  const { firstDepth, ...measures } = measureTranscript(file);
+  const { firstDepth, stage, ...measures } = measureTranscript(file);
   return measures;
 }
 
-function resetFor(file, { agentId, stage, figures, cwd } = {}) {
-  const { depths, compacted, model, firstDepth } = measureTranscript(file);
+// The stage the session last marked, whether it is still open, and the turns it has run in it.
+export const transcriptStage = (file) => measureTranscript(file).stage;
+
+// `boundary` says the caller is choosing whether to start `stage`, not asking from inside it.
+function resetFor(file, { agentId, stage, boundary, cwd } = {}) {
+  const { depths, compacted, model, firstDepth, stage: { marked } } = measureTranscript(file);
   if (!depths.length) throw new Error(`no usage record ${model ? "since the last compaction " : ""}in ${basename(file)} — nothing to measure`);
   const r = measured(depths.at(-1), model);
-  const f = figures ?? (agentId
+  const rows = agentId ? [] : readRepoRows(cwd);
+  const f = agentId
     ? fallbackFigures({ role: "subagent", stage, model })
-    : sessionFigures(readRepoRows(cwd), { stage, model }));
+    : sessionFigures(rows, { stage, model });
+  const changes = boundary && !agentId && marked !== null && stage !== marked && stage !== "done";
   // A subagent's restart depth is its own first request: that is where a fresh re-dispatch starts.
   const reset = resetAnswer({ depths, restartDepth: f.restartDepth ?? firstDepth, resetCost: f.resetCost,
-    resetCostSource: f.resetCostSource, model, window: r.window });
+    resetCostSource: f.resetCostSource, model, window: r.window, ...(changes ? expectedTurns(rows, stage) : {}) });
   return { ...r, depths, compacted, reset };
 }
 
-export function resolveReset(env, cwd, { agentId, stage, figures } = {}) {
-  return resetFor(resolveTranscript(env, cwd, { agentId }), { agentId, stage, figures, cwd });
+export function resolveReset(env, cwd, { agentId, stage, boundary } = {}) {
+  return resetFor(resolveTranscript(env, cwd, { agentId }), { agentId, stage, boundary, cwd });
 }
 
 // The stage being measured, when no --stage names it: the cycle's recorded stage, else `other`.
@@ -292,8 +364,10 @@ const COST_SOURCE_WORDS = Object.freeze({ measured: "measured", fallback: "defau
 // is printed nowhere else beside a verdict.
 function resetClause(a) {
   if (a.rule === "cost") {
-    const source = COST_SOURCE_WORDS[a.resetCostSource] ?? "source unknown";
-    return ` — reset: ${a.action} (cost rule: carrying has cost ${dollars(a.carried)}, a reset costs ${dollars(a.resetCost)}, ${source})`;
+    const words = (from) => COST_SOURCE_WORDS[from] ?? "source unknown";
+    const turnsFrom = a.nextTurnsSource === a.resetCostSource ? "" : ` (${words(a.nextTurnsSource)})`;
+    const next = "expected" in a ? `, the next stage would add ${dollars(a.expected)}${turnsFrom}` : "";
+    return ` — reset: ${a.action} (cost rule: carrying has cost ${dollars(a.carried)}${next}, a reset costs ${dollars(a.resetCost)}, ${words(a.resetCostSource)})`;
   }
   const estimated = a.rule === "fallback" ? ", estimated" : "";
   return ` — reset: ${a.action} (${a.rule} rule: ${a.reason}${estimated})`;
@@ -316,12 +390,13 @@ function main(argv) {
     const file = requireValue(flags, "--transcript");
     const agentId = requireValue(flags, "--agent", "an agent id");
     const stage = requireValue(flags, "--stage", "a stage name") ?? recordedStage(process.cwd());
+    const boundary = "--stage" in flags;
     if (file) {
       // eachRecord reads a missing file as an empty one, which would misreport a typo'd path.
       if (!existsSync(file)) throw new Error(`transcript not found: ${file}`);
-      r = resetFor(file, { agentId, stage, cwd: process.cwd() });
+      r = resetFor(file, { agentId, stage, boundary, cwd: process.cwd() });
     } else {
-      r = resolveReset(process.env, process.cwd(), { agentId, stage });
+      r = resolveReset(process.env, process.cwd(), { agentId, stage, boundary });
     }
   } catch (e) {
     console.error(`depth-probe: ${e.message}`);

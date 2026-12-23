@@ -3,7 +3,7 @@
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { gitToplevel } from "./git-identity.mjs";
-import { MIN_ROWS, fallbackFigures, scaleResetCost } from "./reset-rule.mjs";
+import { MIN_ROWS, fallbackFigures, fallbackTurns, scaleResetCost } from "./reset-rule.mjs";
 import { runsDirForRepo } from "./run-record.mjs";
 
 const toStderr = (message) => process.stderr.write(`${message}\n`);
@@ -62,6 +62,17 @@ const priced = (rows, figure, rowModel, model) => rows.flatMap((row) => {
 export const lastSessionEnds = (rows) => [...new Map(
   rows.filter((r) => r?.kind === "session-end").map((r) => [`${r.sessionHash}\0${r.stage}`, r]),
 ).values()];
+
+// The turns still ahead of a session entering `stage`: `endedStage` names the stage a row's `turns` were
+// counted in, which its `stage`, read off the state file, need not be.
+export function expectedTurns(rows, stage) {
+  const turns = new Map(rows
+    .filter((r) => r?.kind === "session-end" && r.endedStage === stage && Number.isFinite(r.turns))
+    .map((r) => [r.sessionHash, r.turns]));
+  return turns.size < MIN_ROWS
+    ? { nextTurns: fallbackTurns(stage), nextTurnsSource: "fallback" }
+    : { nextTurns: median([...turns.values()]), nextTurnsSource: "measured" };
+}
 
 export function sessionFigures(rows, { stage, model }) {
   const of = (list) => list.filter((r) => r?.stage === stage);

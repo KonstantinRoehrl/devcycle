@@ -1,7 +1,9 @@
 // The one reset rule sessions and subagents ask: keep going while the extra cache-read cost carried past
 // the depth a fresh replacement would restart at is under the cost of a reset, reset once it reaches it,
-// never continue past the ceiling. The greedy TCP-acknowledgment rule, 2-competitive with no forecast
-// (docs/audits/2026-12-03-context-reset-research.md § 1).
+// never continue past the ceiling. Inside a stage this is the greedy TCP-acknowledgment rule,
+// 2-competitive with no forecast (docs/audits/2026-12-03-context-reset-research.md § 1). At a stage change
+// the caller also names the turns the next stage is expected to run, and their carry at today's depth
+// counts too: that forecast is outside the bound.
 import { CEILING, budgetBand, canonicalModelId, wholePercent } from "./depth-bands.mjs";
 import { PLANNING_DEFAULT_MODELS, cacheReadDollars, priceFor } from "./pricing.mjs";
 
@@ -16,6 +18,15 @@ export const FALLBACK_FIGURES = Object.freeze({
   restartDepth: 95_407,
   subagent: Object.freeze({ model: PLANNING_DEFAULT_MODELS.implementer, resetCost: 0.445 }),
 });
+
+// Main-thread requests a session runs at a stage, used below MIN_ROWS measured sessions: medians per
+// session over local transcripts with stage marks dated 2026-12-05 to 2026-12-23. The `execution` figure
+// counts walked sessions only, not driven ones, and rests on the fewest sessions; `other` is the median of
+// every stage pooled.
+export const FALLBACK_TURNS = Object.freeze({
+  brainstorm: 41, planning: 48, execution: 17, "branch-review": 45, "on-device": 24, finish: 13, other: 35,
+});
+export const fallbackTurns = (stage) => (Object.hasOwn(FALLBACK_TURNS, stage) ? FALLBACK_TURNS[stage] : FALLBACK_TURNS.other);
 
 // Exact prices only: an inferred price would present a guessed cost as a measured one.
 const priceOf = (model) => (typeof model === "string" && model !== "" ? priceFor(canonicalModelId(model)) : null);
@@ -53,13 +64,16 @@ export function fallbackFigures({ role, stage, model }) {
 const BAND_ACTION = Object.freeze({ "hard-stop": "reset", "over-budget": "reset-at-boundary", ok: "continue" });
 
 // The same inputs give the same answer whoever asks: a session and a subagent differ only in the figures.
-export function resetAnswer({ depths, restartDepth, resetCost, resetCostSource, model, window }) {
+export function resetAnswer({ depths, restartDepth, resetCost, resetCostSource, model, window, nextTurns, nextTurnsSource }) {
   const depth = depths?.length ? depths.at(-1) : null;
   const known = Number.isFinite(window) && window > 0;
   const carried = depths?.length && Number.isFinite(restartDepth) ? carriedCost(depths, restartDepth, model) : null;
+  const ahead = Number.isFinite(nextTurns);
+  const expected = ahead && carried !== null ? nextTurns * carriedCost([depth], restartDepth, model) : null;
   const answer = (action, rule, reason) => ({
     action, rule, reason, carried, resetCost: resetCost ?? null, resetCostSource: resetCostSource ?? null,
     depth, window: known ? window : null, ceilingDepth: known ? Math.floor(CEILING * window) : null,
+    ...(ahead ? { expected, nextTurns, nextTurnsSource } : {}),
   });
   if (depth === null) return answer("unknown", "fallback", "no measured request");
   if (!known) return answer("unknown", "fallback", "window unknown");
@@ -71,7 +85,9 @@ export function resetAnswer({ depths, restartDepth, resetCost, resetCostSource, 
     const band = budgetBand(depth, window);
     return answer(BAND_ACTION[band], "fallback", `${missing}; ${band} band`);
   }
-  return carried >= resetCost
-    ? answer("reset", "cost", "carried cost reached the reset cost")
-    : answer("continue", "cost", "carried cost under the reset cost");
+  if (carried >= resetCost) return answer("reset", "cost", "carried cost reached the reset cost");
+  if (!ahead) return answer("continue", "cost", "carried cost under the reset cost");
+  return carried + expected >= resetCost
+    ? answer("reset", "cost", "carried cost plus the next stage's expected carry reaches the reset cost")
+    : answer("continue", "cost", "carried cost plus the next stage's expected carry stays under the reset cost");
 }
