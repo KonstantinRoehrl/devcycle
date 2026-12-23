@@ -1,7 +1,7 @@
 // What a session's end cost, and the run-record rows scripts/reset-figures.mjs prices a reset from.
 import { readFileSync } from "node:fs";
 import { canonicalModelId, contextDepth } from "./depth-bands.mjs";
-import { isMarkCall, markLines, resolveReset, resolveTranscript, transcriptDepths } from "./depth-probe.mjs";
+import { isMarkCall, markLines, resolveReset, resolveTranscript, transcriptDepths, transcriptStage } from "./depth-probe.mjs";
 import { gitToplevel } from "./git-identity.mjs";
 import { eachRecord } from "./jsonl.mjs";
 import { field } from "./md-field.mjs";
@@ -112,7 +112,7 @@ function appendResetCost(toplevel, run, previous, sessionHash, costs) {
 }
 
 // Never throws: it runs inside a handoff mark, which a lost telemetry row must not fail.
-export function recordSessionEnd({ root, statePath, env = process.env, rule = null, action }) {
+export function recordSessionEnd({ root, statePath, env = process.env, rule = null, action, finished = true }) {
   try {
     const state = readFileSync(statePath, "utf8");
     const run = field(state, "run");
@@ -120,10 +120,14 @@ export function recordSessionEnd({ root, statePath, env = process.env, rule = nu
     if (!RUN_ID.test(run ?? "")) return { written: false, reason: "the state file's run: row is not a run id" };
     if (!env.CLAUDE_CODE_SESSION_ID) return { written: false, reason: "CLAUDE_CODE_SESSION_ID is not set" };
     let costs = null;
+    let worked = null;
     let reset = null;
     try {
-      costs = sessionCosts(resolveTranscript(env, root));
-      ({ reset } = resolveReset(env, root, { stage }));
+      const transcript = resolveTranscript(env, root);
+      costs = sessionCosts(transcript);
+      // Read before the reset answer, which throws for some sessions whose turns are still countable.
+      worked = transcriptStage(transcript);
+      ({ reset } = resolveReset(env, root, { stage, boundary: true }));
     } catch {
       // The ending is still recorded, with null for whatever could not be measured.
     }
@@ -137,6 +141,9 @@ export function recordSessionEnd({ root, statePath, env = process.env, rule = nu
         depth: reset?.depth ?? null, carried: reset?.carried ?? null,
         resetCost: reset?.resetCost ?? null, resetCostSource: reset?.resetCostSource ?? null,
         closeOutUSD: costs?.closeOutUSD ?? null, model: costs?.model ?? null, compacted: costs?.compacted ?? false,
+        // Absent rather than null where they do not apply: an unfinished stage's turns are not a whole stage's.
+        ...(finished && worked?.open ? { endedStage: worked.open, turns: worked.turns } : {}),
+        ...(typeof reset?.expected === "number" ? { expectedCarry: reset.expected } : {}),
       });
     } finally {
       // Attempted even when the ending is refused: the start-up is a measurement of its own.

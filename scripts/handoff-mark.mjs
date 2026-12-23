@@ -93,7 +93,10 @@ export function markHandoff({ statePath, state, action = null, completed = null,
   if (state !== "ready" || !ending) return marked;
   // Resolved first: a boundary passes a relative --state, and the transcript lookup keys on the checkout's full path.
   const root = dirname(dirname(resolve(statePath)));
-  return { ...marked, sessionEnd: recordSessionEnd({ root, statePath, env, rule: rule ?? ending.rule, action: ending.action }) };
+  const endRule = rule ?? ending.rule;
+  // A driver start and a stop hand the stage on unfinished.
+  const finished = action !== "started" && endRule !== "stopped";
+  return { ...marked, sessionEnd: recordSessionEnd({ root, statePath, env, rule: endRule, action: ending.action, finished }) };
 }
 
 const FLAGS = { "--state": "value", "--pending": "none", "--ready": "none", "--action": "value", "--completed": "value", "--reason": "value", "--rule": "value" };
