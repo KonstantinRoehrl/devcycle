@@ -447,9 +447,8 @@ export function lifecycle(versionsSeen, band, releaseDatesMap) {
   return preBand && newestSeen === preBand ? "unresolved" : "legacy";
 }
 
-// A run's workload record: every session window of one run carries the same line (the workload
-// sensor rewrites it on each HEAD-advancing commit), so the first member that has one stands for
-// the run. null when no member wrote one.
+// A run's workload record: readRunRecords puts the run's last row on every one of its sessions, so
+// any member that has one stands for the run. null when the run wrote none.
 function runWorkload(members) {
   return members.map((m) => m.workload).find((w) => w) ?? null;
 }
@@ -484,7 +483,10 @@ export function runAggregates(summaries) {
   const out = [];
   for (const [runId, members] of byRun) {
     const wl = runWorkload(members);
-    const changedLines = wl ? wl.insertions + wl.deletions : null;
+    // Planned tasks with nothing changed is a failed measurement, not a small run: such a size is
+    // unknown, so the run gets no band and enters no matched cohort.
+    const sizeUnknown = wl !== null && wl.plannedTaskCount > 0 && wl.filesChanged === 0;
+    const changedLines = wl && !sizeUnknown ? wl.insertions + wl.deletions : null;
     const qualities = members.map((m) => m.quality).filter(Boolean);
     out.push({
       runId,
@@ -495,7 +497,8 @@ export function runAggregates(summaries) {
       changedLines,
       // Raw observed workload counts, straight off the workload record; null (never 0) when the
       // run wrote none, so an absent record never reads as zero work (GC3).
-      filesChanged: wl?.filesChanged ?? null,
+      filesChanged: sizeUnknown ? null : wl?.filesChanged ?? null,
+      sizeUnknown,
       waveCount: wl?.waveCount ?? null,
       costUSD: members.reduce((n, m) => n + (m.costUSD ?? 0), 0),
       excludedRequests: members.reduce((n, m) => n + excludedRequestsOf(m), 0),
@@ -822,14 +825,16 @@ export function emitComplianceCandidates(turns, record) {
   if (gp > 0) out.push({ type: complianceType("general-purpose-search"), count: gp, total: dispatches.length, sessions_sampled: 1 });
 
   // C4 (issue #139): reached execution and committed but recorded no workload — the collection the
-  // commit-sensor hook (and finish's final refresh) should have written. GC3-safe by construction:
-  // no commits => silent; audit => silent (requestKind from the independent triage line, never the
-  // absent workload — the non-circular signal); workload present => silent; and a run predating the
-  // triage capture (no triage line) => silent, excluding every historical orphan by construction.
-  const missingCommits = record.commits ?? [];
-  if (missingCommits.length > 0 && !record.workload && record.triage && record.triage.requestKind !== "audit")
-    out.push({ type: complianceType("missing-workload"), commits: missingCommits.length,
-      requestKind: record.triage.requestKind, sessions_sampled: 1 });
+  // commit-sensor hook (and finish's final refresh) should have written. Decided per run, not per
+  // window (readRunRecords' commitRuns): the session that books a commit may not be the one the
+  // sensor wrote the workload in (#668). GC3-safe by construction: no commits => silent; audit =>
+  // silent (requestKind from the independent triage line, never the absent workload — the
+  // non-circular signal); a workload anywhere in the run => silent; and a run predating the triage
+  // capture (no triage line) => silent, excluding every historical orphan by construction.
+  for (const run of record.commitRuns ?? [])
+    if (!run.hasWorkload && run.requestKind && run.requestKind !== "audit")
+      out.push({ type: complianceType("missing-workload"), runId: run.runId, commits: run.commits,
+        requestKind: run.requestKind, sessions_sampled: 1 });
 
   // C5: planning produced a plan (planned tasks recorded) but no agent-depth row names the stage —
   // the dispatch-sensor hook was not loaded or missed, which must not read as "no dispatches".
@@ -995,7 +1000,7 @@ export function readRunRecords(dir = process.env.DEVCYCLE_RUNS_DIR ??
       // firstSeen/lastSeen as dead fields). The run line's runId/pluginVersion/profile/knobs/
       // schemaMismatch are file-scoped, not window-scoped: they apply to every window in the
       // file and do not reset on a `session` line.
-      let runId = null, pluginVersion = null, profile = null, knobs = null, schemaMismatch, triage = null;
+      let runId = null, pluginVersion = null, profile = null, knobs = null, schemaMismatch, triage = null, workload = null;
       let current = null;
       // The driver appends its `drive` row after the session it ran has ended, so the row is run-scoped
       // like `triage`, not window-scoped.
@@ -1027,7 +1032,7 @@ export function readRunRecords(dir = process.env.DEVCYCLE_RUNS_DIR ??
         else if (o.kind === "event") {
           if (current) windows.get(current).events.push(o);
         }
-        else if (o.kind === "workload") { if (current) windows.get(current).workloads.push(o); }
+        else if (o.kind === "workload") { workload = o; if (current) windows.get(current).workloads.push(o); }
         else if (o.kind === "lens-cost") { if (current) windows.get(current).lensCosts.push(o); }
         else if (o.kind === "agent-depth") { if (current) windows.get(current).agentDepths.push(o); }
         else if (o.kind === "agent-trace") { if (current) windows.get(current).agentTraces.push(o); }
@@ -1043,7 +1048,7 @@ export function readRunRecords(dir = process.env.DEVCYCLE_RUNS_DIR ??
       const runWindows = [...windows.values()];
       const planningWindow = [...windows].find(([, w]) => w.stages.some((s) => s.stage === "planning"))?.[0];
       const planningRun = { runId, pluginVersion,
-        plannedTaskCount: runWindows.flatMap((w) => w.workloads).at(-1)?.plannedTaskCount ?? 0,
+        plannedTaskCount: workload?.plannedTaskCount ?? 0,
         planningDepthRows: runWindows.flatMap((w) => w.agentDepths).filter((r) => r.stage === "planning").length };
       // mod-inactive and the COLLECTION GAP line are decided per run, like sensor-inactive, so the
       // comparison rides on the run's first window only. Distinct agentIds, not row counts: a
@@ -1058,13 +1063,17 @@ export function readRunRecords(dir = process.env.DEVCYCLE_RUNS_DIR ??
         onlyInTrace: [...traceIds].filter((id) => !depthIds.has(id)).length };
       const resetRun = { runId, walked: [...walked], latest: current,
         endings: [...new Map(sessionEnds.map((row) => [row.sessionHash, row])).values()] };
+      // missing-workload is decided per run too; it rides on the first window that booked a commit.
+      const commitWindow = [...windows].find(([, w]) => w.commits.length)?.[0];
+      const commitRun = { runId, commits: runWindows.flatMap((w) => w.commits).length,
+        requestKind: triage?.requestKind ?? null, hasWorkload: workload !== null };
       const firstWindow = [...windows.keys()][0];
       for (const [h, w] of windows) {
-        // The run's workload is the last workload line written for the session (a rerun overwrites
-        // an earlier estimate); null when the run wrote none (GC3 — workload-unknown, not zero).
+        // The run's workload is the last workload line in its file, whichever session wrote it (each
+        // supersedes the one before); null when the run wrote none (GC3 — workload-unknown, not zero).
         const rec = { runId, pluginVersion, profile, knobs, schemaMismatch, triage, ...w,
           runDispatches: runWindows.flatMap((x) => x.dispatches),
-          workload: w.workloads.at(-1) ?? null, planningRuns: h === planningWindow ? [planningRun] : [],
+          workload, commitRuns: h === commitWindow ? [commitRun] : [], planningRuns: h === planningWindow ? [planningRun] : [],
           traceRuns: h === firstWindow ? [traceRun] : [], resetRuns: h === firstWindow ? [resetRun] : [],
           drive: drives.length ? "auto" : "manual", driveRuns: h === firstWindow ? [{ runId, rows: drives }] : [] };
         const prior = bySession.get(h);
@@ -1085,12 +1094,12 @@ export function readRunRecords(dir = process.env.DEVCYCLE_RUNS_DIR ??
               sessionEnds: [...prior.sessionEnds, ...rec.sessionEnds],
               planningRuns: [...prior.planningRuns, ...rec.planningRuns],
               traceRuns: [...prior.traceRuns, ...rec.traceRuns],
+              commitRuns: [...prior.commitRuns, ...rec.commitRuns],
               resetRuns: [...prior.resetRuns, ...rec.resetRuns],
               driveRuns: [...prior.driveRuns, ...rec.driveRuns],
               drive: prior.drive === "auto" || rec.drive === "auto" ? "auto" : "manual",
               triage: rec.triage ?? prior.triage ?? null,
-              resumedStage: rec.resumedStage ?? prior.resumedStage ?? null,
-              workload: rec.workload ?? prior.workload ?? null }
+              resumedStage: rec.resumedStage ?? prior.resumedStage ?? null }
           : rec);
       }
     }
@@ -1415,8 +1424,10 @@ export function summarizeSession(sessionId, records, runRecords = new Map()) {
     drive: record?.drive ?? null,
     driveRuns: record?.driveRuns ?? [],
     resetRuns: record?.resetRuns ?? [],
-    // Joined by readRunRecords from the run's workload line; null when the run wrote none (GC3).
+    // The run's last workload line, joined by readRunRecords; null when the run wrote none (GC3).
+    // wroteWorkload says whether this session wrote one of the run's workload lines itself.
     workload: record?.workload ?? null,
+    wroteWorkload: (record?.workloads?.length ?? 0) > 0,
     // References/impact-scoring.md owns the formula; this is the only call site that scores a
     // session, and every table downstream reads the result rather than recomputing it.
     impact: record ? impactScores(record, costByStage) : null,
@@ -1502,8 +1513,9 @@ export function formatCandidate(c) {
 // compliance type (per (type, requestKind) for missing-workload) so a habit spread over N sessions
 // renders as ONE candidate carrying sessions_sampled=N and its occurrence field summed — the real
 // cohort count version-regression already carries (#128), not the per-session sessions_sampled=1 the
-// emitter seeds. versions merges to the known [min..max]; onDevicePath collapses to the sorted
-// distinct recorded paths, "unrecorded" when every source session was null.
+// emitter seeds. A missing-workload cohort's N counts runs, not sessions. versions merges to the
+// known [min..max]; onDevicePath collapses to the sorted distinct recorded paths, "unrecorded" when
+// every source session was null.
 export function complianceCandidatesOf(summaries) {
   // Group each session's per-type candidate into one corpus-wide cohort. type alone keys the first
   // three; missing-workload also keys on requestKind so a systemic feature-cycle gap stays distinct
@@ -1517,7 +1529,8 @@ export function complianceCandidatesOf(summaries) {
       let g = groups.get(key);
       if (!g) groups.set(key, (g = { type: c.type, members: [], sessions: new Set(), versions: [] }));
       g.members.push(c);
-      g.sessions.add(s.id);
+      // Only a missing-workload candidate names its run: one session can carry two runs' candidates.
+      g.sessions.add(c.runId ?? s.id);
       if (v) g.versions.push(v);
     }
   }
@@ -1578,9 +1591,9 @@ export function complianceCandidatesOf(summaries) {
 
 // Distinct from formatCandidate: these carry their own occurrence field (calls/inherited/count) and
 // no dollars, so reusing formatCandidate's field set would print unrelated columns. sessions_sampled
-// is the aggregated cohort size from complianceCandidatesOf (#128), rendered as `sessions=N` so a
-// reader can weigh how many sessions the flag rests on; versions renders as `versions=[min..max]`
-// when the cohort carried any known version (spec C5).
+// is the aggregated cohort size from complianceCandidatesOf (#128), rendered as `sessions=N`
+// (`cycles=N` for missing-workload) so a reader can weigh how much the flag rests on; versions
+// renders as `versions=[min..max]` when the cohort carried any known version (spec C5).
 export function formatComplianceCandidate(c) {
   const span = c.versions ? ` versions=[${c.versions[0]}..${c.versions[1]}]` : "";
   if (c.type === "main-thread-browser")
@@ -1605,7 +1618,7 @@ export function formatComplianceCandidate(c) {
     return `CANDIDATE: inherited-model ${pairs}${disagree} sessions=${c.sessions_sampled}${span}${ran}${note}`;
   }
   if (c.type === "missing-workload")
-    return `CANDIDATE: missing-workload commits=${c.commits} requestKind=${c.requestKind} sessions=${c.sessions_sampled}${span} — reached execution and committed but recorded no workload (collection gap — the commit-sensor hook should have written it)`;
+    return `CANDIDATE: missing-workload commits=${c.commits} requestKind=${c.requestKind} cycles=${c.sessions_sampled}${span} — reached execution and committed but recorded no workload (collection gap — the commit-sensor hook should have written it)`;
   if (c.type === "sensor-inactive")
     return `CANDIDATE: sensor-inactive stage=${c.stage} plannedTasks=${c.plannedTasks} sessions=${c.sessions_sampled}${span} — a planning stage produced a plan but recorded no agent-depth rows (is the dispatch-sensor hook loaded?)`;
   if (c.type === "mod-inactive")
@@ -2365,10 +2378,12 @@ export function versionProfileTable(summaries, promotions = []) {
     const subagentTurns = g.members.reduce((n, s) => n + (s.subagentTurns ?? 0), 0);
     // Turns/task must draw numerator and denominator from the same population, or turns from
     // workload-less sessions inflate the rate (issue #114). Scope both the summed turns and the
-    // planned-task count to sessions that carry a workload record — the runs where task data
-    // exists — so the figure reflects only those. null (never 0) when no such session (QC1).
+    // planned-task count to sessions that wrote a workload record themselves — the ones that did
+    // the tasks — so the figure reflects only those. A session in two runs may have written its row
+    // in the one it is not counted under, so it also needs a joined record. null (never 0) when no
+    // such session (QC1).
     // Exec main turns/task, the coordinator turns the per-task folds remove, shares both.
-    const taskBearing = g.members.filter((s) => s.workload);
+    const taskBearing = g.members.filter((s) => s.wroteWorkload && s.workload);
     // Planned tasks are counted once per run: a run split over several sessions repeats its
     // workload line on each of them, and summing those would divide the figure by the session count.
     const tasks = plannedTasksAcrossRuns(taskBearing);
@@ -2813,8 +2828,8 @@ const GLOSSES = {
   "trend-summary": "Where cost is heading and how far to trust it, in three lines — every figure is the Overview's own.",
   "workload-observed":
     "The raw work each run did — files changed, changed lines, planned tasks, waves — straight " +
-    "off the run's workload record (observed, never derived). A run with no workload record is " +
-    "absent here, not zero.",
+    "off the run's last workload record (observed, never derived). A run with no workload record, or " +
+    "with an unknown size, is absent here, not zero.",
   "outcome-observed":
     "The raw result signals per run — conformance verdict, review rounds, retries — straight off " +
     "the run records (observed, not a computed rate).",
@@ -3126,9 +3141,9 @@ export function renderReport(summaries, ctx) {
   const overview = overviewFor(summaries, scope);
   L.push("", overview.markdown.overview, "", overview.markdown.trendSummary);
 
-  // The raw observed workload family (spec C3): one row per run that wrote a workload record,
-  // its raw counts straight off that record. Runs with no workload record have nothing to
-  // observe and drop out (changedLines is null exactly when no record was joined — GC3).
+  // The raw observed workload family (spec C3): one row per run whose size is known, its raw counts
+  // straight off its workload record. changedLines is null when the run wrote no record (GC3) or its
+  // record's size is unknown (runAggregates' sizeUnknown); the line under the table counts the latter.
   // (compliance is computed up front, above — see the collection-gap warning under Read this first.)
   section("## Workload (observed)", "workload-observed");
   L.push(...markdownTable(
@@ -3143,10 +3158,11 @@ export function renderReport(summaries, ctx) {
       ]),
     "no run carries a workload record yet",
   ));
-  const missingWorkload = compliance.filter((c) => c.type === "missing-workload");
-  const missingWorkloadSessions = missingWorkload.reduce((n, c) => n + c.sessions_sampled, 0);
-  if (missingWorkloadSessions)
-    L.push("", `> ${missingWorkloadSessions} cycle(s) committed work but recorded no workload — see ### Compliance (missing-workload). A thin or empty table above may reflect that collection gap, not absence of work.`);
+  const unknownSizes = settledRuns.filter((r) => r.sizeUnknown).length;
+  if (unknownSizes)
+    L.push("", `> ${unknownSizes} cycle(s) left out of this table and of every matched-cohort comparison: the last workload record has planned tasks but 0 changed files, so the size is unknown.`);
+  if (missingWorkloadCycles)
+    L.push("", `> ${missingWorkloadCycles} cycle(s) committed work but recorded no workload — see ### Compliance (missing-workload). A thin or empty table above may reflect that collection gap, not absence of work.`);
 
   section("## Cost by version", "cost-by-version");
   L.push(...markdownTable(

@@ -2408,7 +2408,7 @@ test("versionProfileTable divides execution main turns by the planned tasks Turn
   const withWorkload = vpSum({
     id: "w", mainTurns: 20, subagentTurns: 10,
     turnsByStage: { planning: { main: 8, subagent: 2 }, execution: { main: 12, subagent: 8 } },
-    workload: { requestKind: "feature", plannedTaskCount: 3, insertions: 1, deletions: 1 },
+    workload: { requestKind: "feature", plannedTaskCount: 3, insertions: 1, deletions: 1 }, wroteWorkload: true,
   });
   const withoutWorkload = vpSum({ id: "n", mainTurns: 100, turnsByStage: { execution: { main: 100, subagent: 0 } } });
   const [row] = versionProfileTable([withWorkload, withoutWorkload]);
@@ -2486,14 +2486,13 @@ test("readRunRecords carries file-scoped triage and window-scoped commits onto t
 
 test("emitComplianceCandidates: missing-workload fires and stays GC3-silent", () => {
   const base = { runId: "00000000000000a1", dispatches: [], stages: [] };
-  const commit = { taskId: "1", sha: "a".repeat(40) };
-  const triage = (k) => ({ requestKind: k, entryStage: "brainstorm" });
   const fire = (rec) => emitComplianceCandidates([], rec).some((c) => c.type === "missing-workload");
-  assert.ok(fire({ ...base, commits: [commit], workload: null, triage: triage("bug") }));
-  assert.ok(!fire({ ...base, commits: [], workload: null, triage: triage("bug") }));
-  assert.ok(!fire({ ...base, commits: [commit], workload: null, triage: triage("audit") }));
-  assert.ok(!fire({ ...base, commits: [commit], workload: { kind: "workload" }, triage: triage("bug") }));
-  assert.ok(!fire({ ...base, commits: [commit], workload: null, triage: null }));
+  const run = (over) => ({ ...base, commitRuns: [{ runId: base.runId, commits: 1, requestKind: "bug", hasWorkload: false, ...over }] });
+  assert.ok(fire(run({})));
+  assert.ok(!fire({ ...base, commitRuns: [] }));
+  assert.ok(!fire(run({ requestKind: "audit" })));
+  assert.ok(!fire(run({ hasWorkload: true })));
+  assert.ok(!fire(run({ requestKind: null })));
 });
 
 test("renderReport: a missing-workload compliance candidate surfaces a pointer under Workload (observed)", () => {
