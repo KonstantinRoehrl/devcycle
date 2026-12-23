@@ -98,7 +98,7 @@ carry the same keys; without it the copies drift one release at a time.
 
 An unset knob renders as its declared default, a literal placeholder, empty, or `auto`; the
 resolution order above owns what each resolves to, and this column only names the endpoint.
-`.claude/devcycle-risk.json`, the repo's tracked risk-signal additions and quiets, has its format owned by `scripts/review-risk.mjs` and documented in `docs/configuration/README.md`.
+`docs/configuration/README.md` documents `.claude/devcycle-risk.json` and `.claude/devcycle-instructions.json` (owners `scripts/review-risk.mjs`, `scripts/repo-instructions.mjs`).
 
 ## The state file's `configured:` line
 

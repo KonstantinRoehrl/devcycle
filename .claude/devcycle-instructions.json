@@ -1,0 +1,1 @@
+{ "command": ["sed", "-n", "/^## Before opening a PR/,/^## What belongs/p", "CONTRIBUTING.md"] }
