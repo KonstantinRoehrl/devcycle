@@ -2,6 +2,7 @@
 // The context-depth probe: one transcript's last usage record measured against the observed model's
 // window, and the reset rule's answer for it. The depth gate calls this file directly so it no longer
 // loads doctor's import closure; `doctor.mjs --depth` stays as an adapter over the same functions.
+// It also owns the handoff mark lines, their format and parsing, and the per-stage turn count read from them.
 
 // No docs page describes the session transcript, so this list owns the undocumented fields devcycle
 // reads, checked by key presence in transcripts the installed Claude Code wrote.
@@ -175,7 +176,8 @@ export const markLines = (content) => [...resultText(content).matchAll(MARK_LINE
 
 // A stop ends the stage but prints no mark line, so its call is what closes it.
 const STOP_CALL = /stop-cycle\.mjs["']?\s+finalize\b/;
-// A driver start and a stop hand the stage on unfinished: its turns so far are not a whole stage's.
+// A driver start and a stop drop the open span from the turn count; every other ready mark, a checkpoint's
+// included, keeps it.
 const UNFINISHED_CALL = /--action[\s=]+["']?(?:started|stopped)\b/;
 
 // Follows the marks through one session's main thread. `read` returns the span the record was written in,

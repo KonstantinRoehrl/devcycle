@@ -141,7 +141,8 @@ export function recordSessionEnd({ root, statePath, env = process.env, rule = nu
         depth: reset?.depth ?? null, carried: reset?.carried ?? null,
         resetCost: reset?.resetCost ?? null, resetCostSource: reset?.resetCostSource ?? null,
         closeOutUSD: costs?.closeOutUSD ?? null, model: costs?.model ?? null, compacted: costs?.compacted ?? false,
-        // Absent rather than null where they do not apply: an unfinished stage's turns are not a whole stage's.
+        // Absent rather than null where they do not apply: a driver start, a stop, no open stage. Every other ready
+        // mark, a checkpoint's or a mid-wave one included, writes the open stage's turns so far.
         ...(finished && worked?.open ? { endedStage: worked.open, turns: worked.turns } : {}),
         ...(typeof reset?.expected === "number" ? { expectedCarry: reset.expected } : {}),
       });

@@ -2851,3 +2851,13 @@ test("a resume names its stage on the session row, and the handoff cites the bra
   assert.ok(cont.includes('--kind session --sessionId "$CLAUDE_CODE_SESSION_ID" --stage execution'));
   assert.ok(citesPath("references/handoff.md", "playbooks/reviewing-code.md"), "handoff.md must cite the playbook that owns the branch-review bias control");
 });
+
+test("the reset look-ahead's inputs: triage reruns the pending mark, and --stage stays out of a stage (#675)", () => {
+  const cycle = read("commands/cycle.md");
+  const mark = sectionOf(cycle, "Before the first confirmation").split("\n6. ")[1]?.split("\n\n")[0] ?? "";
+  assert.ok(mark.includes("handoff-mark.mjs") && mark.includes("--pending"), "cycle.md's step 6 no longer marks the stage pending");
+  assert.match(sectionOf(cycle, "Triage the input"), /§ Before the first confirmation's\s+step 6/,
+    "triage no longer reruns the pending mark once stage: names the entry stage");
+  const probe = read("references/handoff.md").split(/\n\n+/).find((p) => p.includes("`--stage <the next stage>`")) ?? "";
+  assert.match(probe, /\binside\s+a\s+stage\b/, "handoff.md no longer keeps the depth probe's --stage out of a stage");
+});
