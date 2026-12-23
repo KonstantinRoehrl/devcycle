@@ -18,15 +18,13 @@ import { spawnSync } from "node:child_process";
 import { advisorUseOfRun } from "./advisor-use.mjs";
 import { atomicWrite } from "./atomic-write.mjs";
 import { PLUGIN_ROOT_PLACEHOLDER } from "./citation-grammar.mjs";
-import { perDispatchEffort, resolveEffort } from "./claude-settings.mjs";
 import { resolveDepth } from "./depth-probe.mjs";
 import { holdsDriveToken } from "./drive-lock.mjs";
 import { isMain } from "./is-main.mjs";
 import { matchedLessons } from "./lesson-match.mjs";
 import { fieldText } from "./md-field.mjs";
 import { loadTable, parsePool, rank } from "./model-pool.mjs";
-import { CAPPED_OUTCOME_RE, cappedOutcome, ceilingFrom, classStepOf, escalationPlanHash, escalationTarget, loadPolicy, parseEscalateToken, ranModelOf, resolveRole, runAdvisor } from "./model-policy.mjs";
-import { installedVersion } from "./platform-sources.mjs";
+import { attemptFacts, CAPPED_OUTCOME_RE, cappedOutcome, ceilingFrom, classStepOf, escalationPlanHash, escalationTarget, loadPolicy, parseEscalateToken, ranModelOf, resolveRole, runAdvisor } from "./model-policy.mjs";
 import { parseRecordedLine } from "./resolve-knobs.mjs";
 import { runRows } from "./run-record.mjs";
 import { CLOSED_STAGE, PLUGIN_ROOT, loadStages } from "./stage-entry.mjs";
@@ -193,15 +191,7 @@ function measuredDiff(root, files) {
 }
 
 function implementerFacts({ ledger, task, planned, ceiling, env, cwd }) {
-  const failures = verifiedFailures(taskEntries(ledger, task));
-  // Only a retry can use them, so no first attempt pays for a `claude --version`.
-  const retried = failures > 0;
-  return {
-    failures,
-    task: planned,
-    baseEffort: retried ? resolveEffort({ env, cwd, model: ceiling }).effort : null,
-    effortReachable: retried && perDispatchEffort({ env, version: installedVersion().version }).reachable,
-  };
+  return { ...attemptFacts({ failures: verifiedFailures(taskEntries(ledger, task)), ceiling, env, cwd }), task: planned };
 }
 
 // What a reviewer is routed on, read off the audit of the implementer round it reviews.

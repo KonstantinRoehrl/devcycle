@@ -88,12 +88,11 @@ included), as `requestedModel`. An id no alias matches dispatches with no model 
 that cannot exceed the ceiling.
 
 **Resolving a configured knob.** `scripts/task-dispatch.mjs` resolves `implementerModel` and
-`taskReviewerModel` per dispatch. The branch review and the on-device walkthrough are not dispatched
-through it, so a caller resolves `branchReviewModel` and `walkthroughModel` with § Roles'
-`model-policy.mjs --role branch-review|walkthrough --knob "<the knob's value>"`. It runs the pin,
-pool and ceiling arithmetic of `scripts/model-pool.mjs`, and prints `model`, `dispatch`, `effort` and `outcome`. Dispatch on `model`, with
-`null` meaning dispatch with no model override at all, and record `outcome` verbatim as the ledger
-event's `outcome=` field. Nothing runs `model-pool.mjs` by hand.
+`taskReviewerModel` per dispatch. For any other dispatch the caller runs § Roles' `model-policy.mjs` with
+`--knob "<the knob's value>"`: `--role branch-review|walkthrough`, or `--role implementer --failures <n>`
+for a fix of `playbooks/reviewing-the-branch.md` § Findings loop, whose caller counts the verified failures. Pass `dispatch`
+as the model (`null`: no override) and record `outcome` verbatim as `outcome=` in the dispatch's
+ledger event, if any. Nothing runs `model-pool.mjs` by hand.
 
 Upstream's Model Selection tiers are background only; this policy decides. Auditability: every
 dispatch's ledger line records `resolveRole`'s `outcome` verbatim (examples:
@@ -106,10 +105,10 @@ that run before any ledger exists log nothing; where a ledger exists, same shape
 
 `references/model-policy.json` owns which model each devcycle role runs on and
 `scripts/model-policy.mjs` resolves it. A caller runs the resolver, or the script that does
-(`scripts/task-dispatch.mjs` for implementers and task reviewers, `scripts/drive-execution.mjs` for
+(`scripts/task-dispatch.mjs` for a wave's implementers and task reviewers, `scripts/drive-execution.mjs` for
 the coordinator), never this table.
 
-    node "${CLAUDE_PLUGIN_ROOT}/scripts/model-policy.mjs" --role <role> --ceiling <this session's own model id> [--driven] [--knob <value>] [--facts '<json>']
+    node "${CLAUDE_PLUGIN_ROOT}/scripts/model-policy.mjs" --role <role> --ceiling <this session's own model id> [--driven] [--knob <value>] [--failures <n>] [--facts '<json>']
 
 It prints `model` (the id), `dispatch` (the alias the Agent tool takes: the `agent-model-aliases`
 row of `references/platform-sources.md` § Facts), `effort` and `outcome`.
