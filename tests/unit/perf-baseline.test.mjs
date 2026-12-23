@@ -6,7 +6,7 @@ import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { hashSession } from "../../scripts/run-record.mjs";
-import { DEFINITIONS, PLUGIN_SCRIPT_RE, hookCalls, mine, mineRun, renderMine, unionWindows, withHooks } from "../../scripts/perf-mine.mjs";
+import { DEFINITIONS, PLUGIN_SCRIPT_RE, REVIEW_REVISIT, hookCalls, mine, mineRun, renderMine, reviewerContext, unionWindows, withHooks } from "../../scripts/perf-mine.mjs";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const CLI = join(ROOT, "scripts", "perf-baseline.mjs");
@@ -334,4 +334,53 @@ test("DEFINITIONS states the union rule, the unknown rule and the attended split
   assert.match(DEFINITIONS, /task-notification/);
   assert.match(DEFINITIONS, /never negative/);
   assert.match(DEFINITIONS, /between sessions/);
+});
+
+// One run whose branch-review reviewers rv1 and rv2 have transcripts and rv3 has none.
+function reviewFixture() {
+  const home = makeTempDir("perf-review-");
+  const [runsDir, configDir] = [join(home, "runs"), join(home, "config")];
+  const project = join(configDir, "projects", "-repo");
+  const reviewer = (agentId, depth, extra = {}) => ({ kind: "agent-depth", runId: "v1", stage: "branch-review", agentType: "devcycle:red-team-reviewer", agentId, depth, tokens: 1, ts: iso(8), ...extra });
+  mkdirSync(join(project, S_ATT, "subagents"), { recursive: true });
+  mkdirSync(join(runsDir, "devcycle-cc59abf5"), { recursive: true });
+  writeFileSync(join(runsDir, "devcycle-cc59abf5", "v1.jsonl"), jsonl([
+    { kind: "run", runId: "v1", pluginVersion: "0.41.4", repoSlug: "devcycle-cc59abf5", startedAt: iso(0) },
+    { kind: "session", runId: "v1", sessionHash: hashSession(S_ATT), driven: false },
+    { kind: "stage", runId: "v1", stage: "execution", outcome: "complete", startedAt: iso(0), endedAt: iso(5) },
+    { kind: "stage", runId: "v1", stage: "branch-review", outcome: "complete", startedAt: iso(5), endedAt: iso(10) },
+    reviewer("rv1", "ok"), reviewer("rv2", "breach"), reviewer("rv3", "unknown"),
+    reviewer("im1", "breach", { agentType: "devcycle:implementer" }), reviewer("tr1", "breach", { stage: "execution" }),
+  ]));
+  const request = (min, [input, read, write]) => ({ type: "assistant", timestamp: at(min), message: { model: "claude-opus-5-6", role: "assistant", content: [{ type: "text", text: "x" }],
+    usage: { input_tokens: input, cache_read_input_tokens: read, cache_creation_input_tokens: write, output_tokens: 9 } } });
+  writeFileSync(join(project, `${S_ATT}.jsonl`), jsonl([userText(0, 0, "go"), said(9, 0)]));
+  // rv1's last request is low again, as after a compaction: its peak is the middle one.
+  writeFileSync(join(project, S_ATT, "subagents", "agent-rv1.jsonl"), jsonl([request(6, [10, 0, 60_000]), request(7, [10, 60_000, 440_000]), request(8, [10, 20_000, 0])]));
+  writeFileSync(join(project, S_ATT, "subagents", "agent-rv2.jsonl"), jsonl([request(6, [5, 0, 70_000])]));
+  return { runsDir, env: { ...process.env, CLAUDE_CONFIG_DIR: configDir } };
+}
+
+test("reviewer context: the peak is the largest request, the breach share counts known depths, only branch-review reviewers count", () => {
+  const res = mine(reviewFixture());
+  assert.deepEqual(res.runs[0].reviewers, [{ peak: 500_010, depth: "ok" }, { peak: 70_005, depth: "breach" }, { peak: null, depth: "unknown" }]);
+  assert.deepEqual(res.reviewerContext, { rows: 3, peak: { median: 285_007.5, p90: 500_010, n: 2 }, depthKnown: 2, breaches: 1, breachShare: 0.5, revisit: true });
+  const md = renderMine(res);
+  assert.match(md, /\| Peak context, p90 \| 500,010 tokens \(median .*, 2 of 3 reviewers with a transcript\) \| 400,000 tokens \|/);
+  assert.match(md, /\| Depth breaches \| 50\.0% \(1 of 2\) \| 2% \|/);
+  assert.match(md, /Revisit the no-splitting decision: yes\./);
+});
+
+test("reviewer context: each threshold reopens the decision alone, at neither it stays closed, and no reviewer reads unknown", () => {
+  const run = (...reviewers) => [{ reviewers }];
+  const { peakP90 } = REVIEW_REVISIT;
+  assert.deepEqual(REVIEW_REVISIT, { peakP90: 400_000, breachShare: 0.02 });
+  assert.equal(reviewerContext(run({ peak: peakP90, depth: "ok" })).revisit, false);
+  assert.equal(reviewerContext(run({ peak: peakP90 + 1, depth: "ok" })).revisit, true);
+  const fifty = (breaches) => run(...Array.from({ length: 50 }, (_, i) => ({ peak: 1, depth: i < breaches ? "breach" : "ok" })));
+  assert.deepEqual([1, 2].map((n) => reviewerContext(fifty(n)).revisit), [false, true]);
+  const { runsDir, env } = fixture();
+  const md = renderMine(mine({ runsDir, env }));
+  assert.match(md, /\| Peak context, p90 \| unknown/);
+  assert.match(md, /Revisit the no-splitting decision: unknown\./);
 });
