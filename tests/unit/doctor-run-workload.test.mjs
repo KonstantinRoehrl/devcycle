@@ -73,6 +73,13 @@ test("planned tasks with nothing changed is an unknown size: no band, no cohort,
   assert.match(lines[0], /^> 1 cycle\(s\) left out/);
 });
 
+test("when every recorded size is unknown, the empty table does not claim that no run has a record", () => {
+  const text = report(summaries(["a"], [runLine(), triage(), session("a"), workload({ filesChanged: 0, insertions: 0, deletions: 0 })]));
+  assert.doesNotMatch(text, /no run carries a workload record yet/);
+  assert.match(text, /no run has a known size yet/);
+  assert.match(report(summaries(["a"], [runLine(), triage(), session("a")])), /no run carries a workload record yet/);
+});
+
 test("a run with no planned tasks and nothing changed keeps its size, and no count line is printed", () => {
   const sums = summaries(["a"], [runLine(), triage(), session("a"), workload({ plannedTaskCount: 0, filesChanged: 0, insertions: 0, deletions: 0 })]);
   assert.equal(runAggregates(sums)[0].workloadBand, "XS");

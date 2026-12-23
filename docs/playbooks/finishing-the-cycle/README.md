@@ -41,8 +41,9 @@ from the machine-identity classes only (never from a deny-listed term) with an i
 `redaction-allow` marker on that line. Either call's non-zero exit stops the stage rather than
 continuing past an unscreened finding. That workload-signature append is a final refresh, not
 the primary collection: the
-`hooks/workload-sensor.mjs` commit-sensor already writes the same record progressively on every
-commit during the run, and the last-wins join makes this closing write harmless. The stage's
+`hooks/workload-sensor.mjs` commit-sensor already writes the same record as the cycle commits
+(`references/branch.md` § Committing says when it records none), and the last-wins join makes this
+closing write harmless. The stage's
 final write to `.devcycle/state.md` sets `stage: done`.
 
 Before any cleanup, the stage unconditionally copies this cycle's audit trail —

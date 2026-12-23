@@ -7,7 +7,7 @@ are evidence of their moment — they get a forward pointer here, never a rewrit
 
 ## 2026-12-23 — A run record holds the run's own size, its conditions and an upfront estimate (#683, #689)
 
-**Decision:** `run-record.mjs workload` measures the checkout it is called from, and the commit sensor measures from the branch point nearest to HEAD, as `references/branch.md` § Committing says. `run-record.mjs new` reads the creating session's Claude Code version, model and effort from its transcript, and HEAD, itself. The triage row carries two bands the coordinator guesses from the request, `expectedFiles` and `expectedPackages`. Doctor takes a run's last workload row, gives a run with planned tasks and 0 changed files no size, and decides `missing-workload` once per run.
+**Decision:** `run-record.mjs workload` measures the checkout it is called from, and the commit sensor measures from the branch point nearest to HEAD, as `references/branch.md` § Committing says. `run-record.mjs new` reads the creating session's Claude Code version, model and effort from its transcript, and HEAD, itself. The triage row carries two bands the coordinator guesses from the request, `expectedFiles` and `expectedPackages`. Doctor takes a run's last workload row, gives a run with planned tasks and 0 changed files no size, and decides `missing-workload` once per run. The finish stage, which writes the row by hand where hooks are disabled, reads § Committing itself: a bare mention of the rule is one an agent does not open.
 
 **Why:** in a linked worktree the size was the main checkout's, and after a rebase it held other people's commits: one run went from 384 to 3841 insertions at finish. A run's conditions and its expected size cannot be recovered later. The script reads the conditions because a model can misname itself, and later means a deleted transcript. Two bands are as precise as a guess is, and counting the paths a request names is wrong for a vague one. #668 was doctor asking per session window: an interrupted session wrote the workload, a later one booked the commit.
 
@@ -18,7 +18,8 @@ are evidence of their moment — they get a forward pointer here, never a rewrit
 ```text
 budget: context-budget.json commands/continue.md 92674
 budget: context-budget.json commands/cycle.md 116290
-budget: context-budget.json playbooks/executing-waves.md 134405
+budget: context-budget.json playbooks/executing-waves.md 134518
+budget: context-budget.json playbooks/finishing-the-cycle.md 48253
 budget: surface-budget.json allHopsBytes:playbooks/planning-waves.md 151646
 ```
 

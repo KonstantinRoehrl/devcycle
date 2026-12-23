@@ -58,7 +58,7 @@ no such tool, say so and go on: a missing notification never holds a handoff. In
 driven session the call changes nothing.
 
 The run's `workload` record is not a boundary instruction: the `hooks/workload-sensor.mjs`
-commit-sensor refreshes it on each commit, so no `stage` boundary carries a step to write it.
+commit-sensor owns writing it, so no `stage` boundary carries a step for it.
 
 `Context depth:` is measured, not estimated: at every boundary this file names, run the depth
 probe the stage budget names —

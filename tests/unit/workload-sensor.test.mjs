@@ -380,3 +380,97 @@ test("a topic branch whose commits the integration branch already holds records 
   git(repo, "branch", "-q", "-f", "dev", "topic");
   assert.deepStrictEqual(measure(repo, runsDir, { base, from: "dev" }), []);
 });
+
+test("a cycle started on a topic branch that already has commits counts only what it added since the recorded base", () => {
+  const { repo, runsDir } = devRepo();
+  git(repo, "checkout", "-q", "-b", "topic");
+  commitFile(repo, "earlier.txt", 400);
+  const base = head(repo);
+  commitFile(repo, "own.txt", 2);
+  assert.deepStrictEqual(measure(repo, runsDir, { base, from: "dev" }), [[1, 2]]);
+});
+
+function amendParent(repo) {
+  git(repo, "checkout", "-q", "parent");
+  writeInto(repo, "parent.txt", "amended\n");
+  git(repo, "commit", "-q", "-a", "--amend", "-m", "parent, amended");
+}
+
+test("a branch cut from origin/<branch> keeps following that branch after it is amended", () => {
+  const { repo, runsDir, base } = stackedRepo();
+  amendParent(repo);
+  git(repo, "update-ref", "refs/remotes/origin/parent", "HEAD");
+  git(repo, "rebase", "-q", "--onto", "parent", base, "topic");
+  git(repo, "branch", "-q", "-D", "parent");
+  assert.deepStrictEqual(measure(repo, runsDir, { base, from: "origin/parent" }), [[1, 2]]);
+});
+
+test("a backticked cut annotation is read like a bare one", () => {
+  const { repo, runsDir, base } = stackedRepo();
+  assert.deepStrictEqual(measure(repo, runsDir, { base: `\`${base}\``, from: "`parent`" }), [[1, 2]]);
+});
+
+test("a stacked branch that merges the integration branch after its parent was squash-merged counts only its own changes", () => {
+  // The parent's old tip and the integration branch share no line of history after the squash.
+  const { repo, runsDir, base } = stackedRepo();
+  git(repo, "checkout", "-q", "dev");
+  git(repo, "merge", "-q", "--squash", "parent");
+  git(repo, "commit", "-q", "-m", "parent, squashed");
+  commitFile(repo, "others.txt", 900);
+  git(repo, "checkout", "-q", "topic");
+  git(repo, "merge", "-q", "--no-edit", "dev");
+  assert.deepStrictEqual(measure(repo, runsDir, { base, from: "parent" }), [[1, 2]]);
+});
+
+test("of two unrelated branch points the one with fewer changed lines is taken, whichever is found first", () => {
+  // The parent is not merged, so neither point is exact: the recorded base also counts others.txt,
+  // and the integration branch point also counts parent.txt.
+  const measured = (othersLines) => {
+    const { repo, runsDir, base } = stackedRepo();
+    git(repo, "checkout", "-q", "dev");
+    commitFile(repo, "others.txt", othersLines);
+    git(repo, "checkout", "-q", "topic");
+    git(repo, "merge", "-q", "--no-edit", "dev");
+    return measure(repo, runsDir, { base, from: "parent" });
+  };
+  assert.deepStrictEqual(measured(1), [[2, 3]]);
+  assert.deepStrictEqual(measured(900), [[2, 7]]);
+});
+
+test("a default branch named only by init.defaultBranch is shared, so HEAD on it records nothing", () => {
+  const repo = makeRepo(); const runsDir = makeRepo();
+  git(repo, "config", "init.defaultBranch", "trunk");
+  git(repo, "checkout", "-q", "-b", "trunk");
+  const base = head(repo);
+  commitFile(repo, "own.txt", 2);
+  assert.deepStrictEqual(measure(repo, runsDir, { base }), []);
+});
+
+test("'nothing to record' is remembered for the same HEAD and stage", () => {
+  // A recorded sha the repository no longer holds is an answer too, not a failed call.
+  for (const recorded of [null, "deadbeef"]) {
+    const { repo, runsDir } = devRepo();
+    const base = head(repo);
+    git(repo, "checkout", "-q", "-b", "topic");
+    commitFile(repo, "own.txt", 2);
+    git(repo, "branch", "-q", "-f", "dev", "topic");
+    const state = { base: recorded ?? base, from: "dev" };
+    assert.deepStrictEqual(measure(repo, runsDir, state), []);
+    git(repo, "branch", "-q", "-f", "dev", base); // a second search would now find something
+    assert.deepStrictEqual(measure(repo, runsDir, state), [], `recorded ${state.base}: searched again`);
+    assert.deepStrictEqual(measure(repo, runsDir, { ...state, stage: "finish" }), [[1, 2]]);
+  }
+});
+
+test("a failed git call is not remembered as 'nothing to record'", () => {
+  const { repo, runsDir } = devRepo();
+  const base = head(repo);
+  git(repo, "checkout", "-q", "-b", "topic");
+  git(repo, "branch", "-q", "-D", "main");
+  commitFile(repo, "own.txt", 2);
+  // `dev` names a commit the repository does not hold, so its merge-base fails.
+  writeInto(repo, ".git/refs/heads/dev", `${"deadbeef".repeat(5)}\n`);
+  assert.deepStrictEqual(measure(repo, runsDir, { base: null }), []);
+  writeInto(repo, ".git/refs/heads/dev", `${base}\n`);
+  assert.deepStrictEqual(measure(repo, runsDir, { base: null }), [[1, 2]]);
+});

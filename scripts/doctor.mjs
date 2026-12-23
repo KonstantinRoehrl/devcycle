@@ -3146,6 +3146,7 @@ export function renderReport(summaries, ctx) {
   // record's size is unknown (runAggregates' sizeUnknown); the line under the table counts the latter.
   // (compliance is computed up front, above — see the collection-gap warning under Read this first.)
   section("## Workload (observed)", "workload-observed");
+  const unknownSizes = settledRuns.filter((r) => r.sizeUnknown).length;
   L.push(...markdownTable(
     ["Run", "Version", "Profile", "Request kind (observed)", "Band (derived)",
       "Files changed (observed)", "Changed lines (observed)", "Tasks (observed)", "Waves (observed)"],
@@ -3156,9 +3157,8 @@ export function renderReport(summaries, ctx) {
         r.runId.slice(0, 8), r.version, r.profile, r.requestKind, r.workloadBand,
         r.filesChanged, r.changedLines, r.tasks, r.waveCount,
       ]),
-    "no run carries a workload record yet",
+    unknownSizes ? "no run has a known size yet" : "no run carries a workload record yet",
   ));
-  const unknownSizes = settledRuns.filter((r) => r.sizeUnknown).length;
   if (unknownSizes)
     L.push("", `> ${unknownSizes} cycle(s) left out of this table and of every matched-cohort comparison: the last workload record has planned tasks but 0 changed files, so the size is unknown.`);
   if (missingWorkloadCycles)

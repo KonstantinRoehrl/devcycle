@@ -238,7 +238,8 @@ plugin ships. Start there.
   [`CONTRIBUTING.md`](CONTRIBUTING.md). `scripts/doctor.mjs` re-measures devcycle's own token
   profile from a local Claude Code session corpus, which is how the cost claims are kept honest
   rather than assumed; it reads each run's workload from records the `hooks/workload-sensor.mjs`
-  commit-sensor writes on every commit, not from a single finish-stage step, and reports agent
+  commit-sensor writes as a cycle commits ([`references/branch.md`](references/branch.md)
+  § Committing says when nothing is recorded), not from a single finish-stage step, and reports agent
   depth per stage from the per-subagent depth rows `hooks/dispatch-sensor.mjs` writes whenever a
   cycle's own session sees a subagent finish. The hooks module (`hooks/devcycle-mod.mjs`) adds an
   `agent-trace` row per finished subagent turn, which doctor cross-checks against those depth rows.

@@ -9,6 +9,7 @@ import { gitInit, makeRepo, slowTier } from "./helpers.mjs";
 import platform from "../../workflows/lib/platform.js";
 import { repoSlug, hashSession, recordPath, gitToplevel, diffStats, runRows } from "../../scripts/run-record.mjs";
 import { readRunRecords } from "../../scripts/doctor.mjs";
+import { EFFORT_LEVELS } from "../../scripts/claude-settings.mjs";
 
 const SCRIPT = fileURLToPath(new URL("../../scripts/run-record.mjs", import.meta.url));
 const REPO_ROOT = fileURLToPath(new URL("../..", import.meta.url));
@@ -1530,6 +1531,22 @@ test("new records unknown for a condition it cannot read or whose form is not th
   assert.deepStrictEqual(mintIn([{ type: "user" }]), nothing, "no assistant record");
   assert.deepStrictEqual(mintIn([assistant({ version: "next", effort: "extreme" }, "arn:aws:bedrock:eu-west-1:123456789012:application-inference-profile/acme")]), nothing);
   assert.deepStrictEqual(mintIn([assistant({}, "claude-acme-prod")]), ["2.1.357", "unknown", "high"], "a deployment name is no model id");
+});
+
+test("new --repo takes the base commit from that checkout, not the one it is called from", () => {
+  const [repo, caller] = [makeRepo(), makeRepo()];
+  gitIn(repo, "commit", "-q", "--allow-empty", "-m", "only here");
+  const r = run(["new", "--repo", repo, "--plugin-version", "0.13.0", "--plugin-sha", "ded29c6", "--profile", "standard"],
+    makeTempDir("runs-"), { cwd: caller });
+  assert.strictEqual(r.status, 0, r.stderr);
+  assert.strictEqual(lastRow(repo, r.stdout.trim(), "run").baseCommit, gitIn(repo, "rev-parse", "HEAD"));
+});
+
+test("the schema's model pattern and effort list match the ones new writes by", () => {
+  const { properties } = subSchemaFor(JSON.parse(readFileSync(join(REPO_ROOT, "tests/fixtures/run-record.schema.json"), "utf8")), "run");
+  const [, plain] = readFileSync(join(REPO_ROOT, "scripts/run-conditions.mjs"), "utf8").match(/PLAIN_MODEL_RE = \/\^(.+)\$\/;/);
+  assert.strictEqual(properties.sessionModel.pattern, `^(unknown|${plain})$`);
+  assert.deepStrictEqual(properties.sessionEffort.enum, [...EFFORT_LEVELS, "unknown"]);
 });
 
 test("new outside a git repository records an unknown base commit", () => {

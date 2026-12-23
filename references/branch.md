@@ -14,8 +14,9 @@ Write that line as `- branch: <name> (cut from <base-branch> at <sha>)`, with `<
 `git rev-parse --short HEAD` at the moment the branch is cut. The annotation is required. The run's
 size, and only that, is measured (`hooks/workload-sensor.mjs`) from the branch point nearest to HEAD
 out of `<sha>`, while HEAD descends from it, and the merge-bases with `<base-branch>` and each integration
-or default branch, local and `origin/` copies alike; with none, `<sha>`. On an integration or default
-branch, or when the nearest is HEAD itself, nothing is recorded.
+or default branch, local and `origin/` copies; with none, `<sha>`. Of unrelated points, the fewest
+changed lines to HEAD wins. On an integration or default branch, or when the nearest is HEAD itself,
+nothing is recorded.
 
 **Resolving the default branch.** Try, in order, `git symbolic-ref
 refs/remotes/origin/HEAD`, then `gh repo view --json defaultBranchRef`, then fall back
