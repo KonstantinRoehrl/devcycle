@@ -17,7 +17,7 @@ import {
   renderReport, buildJsonReport, repoShape, issueBody, issueDraftLines, vocabEntry, parseArgs, revertCandidates, winCandidates,
   recencyBand, lifecycle, StaleCulpritError, emitCandidates, formatCandidate,
   matchedCohorts, excessCost, workloadAdjustedSteps,
-  changelogEntry, regressionAttribution, excludedNote, formatReport,
+  changelogEntry, regressionAttribution,
   cohortTable, inferredUnknownDollars, overviewFor,
   COMPLIANCE_TYPES, UNPRICED_MODEL_SLUG, NoUnpricedModelError, unpricedModelIssueBody,
 } from "../../scripts/doctor.mjs";
@@ -1212,7 +1212,7 @@ test("every legacy line-class still has a home in the rendered report", () => {
   const out = renderReport(COVERAGE_CORPUS, ctx());
   for (const needle of [
     // Header
-    "· Total cost: $180.00 ·",
+    `· Total cost: $180.00 · Prices as of ${PRICING.asOf}`,
     // Read this first
     "- UNPRICED MODEL: some-unpriced-model (3 requests)",
     "- Cache-write cost $4.00 (inferred: cache-write TTL, range $3.00–$6.00; 50.0% of cache-write tokens lack a TTL split).",
@@ -1252,6 +1252,7 @@ test("every legacy line-class still has a home in the rendered report", () => {
     "session 22222221 — turns 20 (main 15, subagent 5), depth median 40000 max 60000, cost $15.00, " +
       "models [claude-opus-5], tools [Read:2], quality: unavailable (no run record) " +
       "[stage costs inferred — forward-filled, no run record]",
+    "quality: unavailable (no run record) [in flight — excluded from medians]", // the in-flight session's line
     // The vintage itself, not the label: a report rendering "prices as of undefined" passed the
     // label-only needle, which is the failure the whole appendix footer exists to prevent.
     `prices as of ${PRICING.asOf}`, // appendix footer
@@ -1309,9 +1310,7 @@ test("compiled knowledge and the shipped column render empty rather than throwin
   assert.match(out, /\| Shipped \(observed\) \|/);
 });
 
-// The shipped report's own direction-of-travel line. Its only assertion used to sit on
-// formatReport, which main() no longer prints — so the line a reader actually sees could have
-// been dropped without failing anything.
+// The shipped report's own direction-of-travel line, under the table it summarises.
 test("the rendered report states the corpus direction of travel, under the cohort table it summarises", () => {
   // Normalized (#127): the trend only fires within one matched (profile|requestKind|
   // workloadBand) cohort, reliable (n>=3) on both ends — so every run below shares one workload.
@@ -1411,9 +1410,8 @@ test("the empty corpus renders a report rather than throwing", () => {
   assert.match(out, /no sessions matched/i);
 });
 
-// The cache-band caveat lines, pinned as whole strings rather than by shape. They are shipped
-// prose a reader acts on, and until now neither was asserted anywhere — which is exactly how the
-// affirmation came to be dropped from this report while formatReport still emitted it.
+// The cache-band caveat lines, pinned as whole strings rather than by shape: they are shipped
+// prose a reader acts on.
 const EXACT_LINE = "- Cache-write cost is exact: every cache write in this corpus carries its TTL split.";
 const NO_CAVEATS_LINE = "- No caveats apply to this corpus.";
 // sum() carries pluginVersion "0.12.0", which predates the run record, so its forward-filled
@@ -2271,14 +2269,6 @@ test("renderReport: with no provisional usage the headline and caveats read as b
   assert.doesNotMatch(text, /PROVISIONAL|provisional/);
 });
 
-test("formatReport: the plain-text report carries the provisional caveat and the split total", () => {
-  const text = formatReport([
-    { pluginVersion: "0.22.0", costUSD: 10, costByStage: { a: 10 }, medianDepth: 10, provisional: PROVISIONAL },
-  ]);
-  assert.match(text, /total cost \$10\.00 measured \+ ≈\$3\.50 provisional over 1 session/);
-  assert.match(text, /PROVISIONAL PRICE: claude-opus-5-9 \(12 requests, ≈\$3\.50\) priced as claude-opus-5-6/);
-});
-
 test("buildJsonReport: a session's provisional figure stays beside, never inside, its measured cost", () => {
   const json = buildJsonReport([
     sum({ id: "a1", pluginVersion: "0.22.0", costUSD: 10, costByStage: { execution: 10 }, provisional: PROVISIONAL }),
@@ -2286,14 +2276,6 @@ test("buildJsonReport: a session's provisional figure stays beside, never inside
   assert.deepEqual(json.sessions[0].provisional, PROVISIONAL);
   assert.equal(json.sessions[0].costUSD, 10);
   assert.equal("provisional" in json, false, "the aggregate lives under totals, which the CLI owns");
-});
-
-test("cacheBandLine: an inferred band is labelled as cache-write cost, not as the total", () => {
-  const text = formatReport([
-    { pluginVersion: "0.22.0", costByStage: { a: 1 }, medianDepth: 10,
-      cacheBand: { point: 1, low: 0.8, high: 1.2, fallbackShare: 0.5, collapsed: false } },
-  ]);
-  assert.match(text, /Cache-write cost \$1\.00 \(inferred: cache-write TTL, range \$0\.80–\$1\.20; 50\.0% of cache-write tokens lack a TTL split\)/);
 });
 
 const unpricedCorpus = () => [
