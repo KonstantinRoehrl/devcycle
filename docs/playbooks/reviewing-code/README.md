@@ -30,10 +30,13 @@ When a review covers a branch (the check of named review comments aside), each l
 file instead of running `git diff`, whose output Claude Code cuts past about 30,000 characters. If that file
 cannot be written and proved, the review stops before any lens starts. The file is split into numbered pages,
 each ending in a line with a short code, and a lens hands back every page's code as its receipt. A lens whose receipt
-misses a page is refused and runs again. After a second refusal the pipeline's branch review stops and
-reports that lens; any other review finishes and names it as not covered. The receipt proves the last line
-of each page reached the lens, not that the lens read or understood the rest of the page.
-Lockfiles, built and vendored files are named in the file with their line counts, and their lines are left out.
+misses a page is refused. A lens that is refused, or returns nothing readable, runs again once. After its second
+failed attempt the pipeline's branch review stops and reports that lens; any other review finishes and names it
+as not covered. The receipt proves the last line of each page reached the lens, not that the lens read or
+understood the rest of the page.
+Lockfiles, built and vendored files are named in the file with their line counts, and their lines are left out;
+a file moved between one of them and any other path shows as removed and added, so the other side keeps its
+lines. git attributes and git settings do not change what the file holds.
 Every review also prints how many lens reviewers it is about to start and on which model.
 
 Reviewers work from fresh context — the scope, criteria, and spec path only, never the

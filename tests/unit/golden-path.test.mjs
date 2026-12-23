@@ -992,6 +992,14 @@ test("#671, #680: § 3 alone owns the diff file, the receipt check and the revie
   assert.deepEqual(restating, [], "the diff file and its receipt have one owner");
 });
 
+test("#671: § 3 counts every failed attempt of a lens toward the same stop", () => {
+  const engine = (sectionText(read("playbooks/reviewing-code.md"), "3-engine-selection") ?? "").replace(/\s+/g, " ");
+  for (const rule of [
+    "A lens's attempt fails when it returns nothing or no JSON block that parses, or when `record` or `check-receipt` exits 2 on its block",
+    "A failed lens runs again once. After its second failed attempt in a round",
+  ]) assert.ok(engine.includes(rule), `§ 3 no longer says: ${rule}`);
+});
+
 test("branch review applies the checklist's applicability rule, and its own block carries the skip", () => {
   const handoff = sectionText(read("playbooks/reviewing-the-branch.md"), "handoff") ?? "";
   assert.ok(

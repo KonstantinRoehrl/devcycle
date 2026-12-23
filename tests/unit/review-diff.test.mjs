@@ -1,9 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { delimiter, dirname, isAbsolute, join, relative } from "node:path";
+import { pathToFileURL } from "node:url";
 import { DIFF_FILE, PAGE_BYTES, PAGE_LINES, proveDiff, receiptProblem, renderDiff, unpaged, writeDiff } from "../../scripts/review-diff.mjs";
-import { commitAll, makeRepo, receiptOf, sh } from "./helpers.mjs";
+import { makeTempDir } from "../../scripts/temp-dir.mjs";
+import { commitAll, gitInit, makeRepo, receiptOf, sh } from "./helpers.mjs";
 
 const put = (repo, path, content) => {
   mkdirSync(dirname(join(repo, path)), { recursive: true });
@@ -158,6 +160,8 @@ test("the user's git settings do not change the file", () => {
   for (const [key, value] of [["color.ui", "always"], ["diff.noprefix", "true"], ["diff.context", "0"], ["diff.external", "false"],
     ["diff.suppressBlankEmpty", "true"], ["diff.upper.textconv", "tr a-z A-Z <"]]) sh("git", ["config", key, value], { cwd: repo });
   assert.equal(renderDiff(range).text, before);
+  config(repo, "core.abbrev", "40");
+  withEnv({ GIT_DIFF_OPTS: "--unified=0", GIT_LITERAL_PATHSPECS: "1" }, () => assert.equal(renderDiff(range).text, before));
 });
 
 test("the diff starts at the merge base, not at the base's tip", () => {
@@ -213,6 +217,160 @@ test("no diff file, and two commits with no shared history, are errors", () => {
   commitAll(repo, "alone");
   assert.throws(() => writeDiff(dir, { ...range, base: head(repo) }), /share no history/);
   assert.equal(existsSync(join(dir, DIFF_FILE)), false);
+});
+
+// Sets process.env entries for one call, and puts the old values back.
+function withEnv(vars, body) {
+  const before = Object.fromEntries(Object.keys(vars).map((k) => [k, process.env[k]]));
+  Object.assign(process.env, vars);
+  try {
+    return body();
+  } finally {
+    for (const [k, v] of Object.entries(before)) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
+  }
+}
+
+const config = (repo, key, value) => sh("git", ["config", key, value], { cwd: repo });
+const hasLine = (text, line) => text.split("\n").includes(line);
+const reviewDir = (repo) => join(repo, ".devcycle", "review", "round-1");
+
+test("no attribute and no setting takes a text file's changed lines out of the diff", () => {
+  const texts = ["src/branch-attr.js", "src/branch-macro.ts", "src/info.py", "src/core-file.rb", "src/driver.go"];
+  const { repo, dir, range } = branchWith({
+    ...Object.fromEntries(texts.map((path) => [path, `added in ${path}\n`])),
+    "logo.png": Buffer.from([0, 1, 2, 0]),
+    ".gitattributes": "*.js -diff\n*.ts binary\n*.go diff=opaque\n",
+  });
+  put(repo, ".git/info/attributes", "*.py -diff\n");
+  const elsewhere = join(makeTempDir("devcycle-attributes-"), "attributes");
+  writeFileSync(elsewhere, "*.rb -diff\n");
+  config(repo, "core.attributesFile", elsewhere);
+  config(repo, "diff.opaque.binary", "true");
+
+  const check = (cwd, out) => {
+    const text = readFileSync(out.file, "utf8");
+    for (const path of texts) assert.ok(hasLine(text, `+added in ${path}`), `${path} lost its line`);
+    assert.deepEqual(text.match(/^binary, no lines to show: .*$/gm), ["binary, no lines to show: logo.png"]);
+    assert.equal(receiptProblem(dirname(out.file), { ...range, cwd }, receiptOf(out.file)), null);
+  };
+  check(repo, writeDiff(dir, range));
+
+  config(repo, "core.bigFileThreshold", "1");
+  check(repo, writeDiff(dir, range));
+
+  const tree = join(makeTempDir("devcycle-linked-"), "tree");
+  sh("git", ["worktree", "add", "-q", "--detach", tree], { cwd: repo });
+  check(tree, writeDiff(reviewDir(tree), { ...range, cwd: tree }));
+});
+
+test("a partial clone and a SHA-256 repository are diffed like any other", () => {
+  const source = branchWith({ "src/a.js": "one\n" });
+  config(source.repo, "uploadpack.allowFilter", "true");
+  const clone = join(makeTempDir("devcycle-partial-"), "clone");
+  sh("git", ["clone", "-q", "--no-checkout", "--filter=blob:none", pathToFileURL(source.repo).href, clone]);
+  const partial = writeDiff(reviewDir(clone), { ...source.range, cwd: clone });
+  assert.ok(hasLine(readFileSync(partial.file, "utf8"), "+one"));
+
+  const repo = makeTempDir("devcycle-sha256-");
+  gitInit(repo, ["--object-format=sha256"]);
+  const commit = () => sh("git", ["-c", "user.name=t", "-c", "user.email=t@devcycle.invalid", "commit", "-q", "--allow-empty", "-m", "c"], { cwd: repo });
+  commit();
+  put(repo, "a.js", "two\n");
+  sh("git", ["add", "a.js"], { cwd: repo });
+  commit();
+  const out = writeDiff(reviewDir(repo), { base: head(repo, "HEAD~1"), branch: head(repo), cwd: repo });
+  assert.ok(hasLine(readFileSync(out.file, "utf8"), "+two"));
+});
+
+test("a move into or out of an excluded path keeps the lines of the side that is not excluded", () => {
+  const repo = makeRepo();
+  const moves = [["src/to-build.js", "build/to-build.js"], ["src/to-dist.js", "dist/to-dist.js"], ["src/to-vendor.js", "vendor/to-vendor.js"],
+    ["build/out-of-build.js", "src/out-of-build.js"], ["src/stays.js", "lib/stays.js"], ["vendor/kept.js", "dist/kept.js"]];
+  for (const [from] of moves) put(repo, from, numbered(12, `// ${from}\n`));
+  commitAll(repo, "base");
+  for (const [from, to] of moves) {
+    mkdirSync(dirname(join(repo, to)), { recursive: true });
+    sh("git", ["mv", from, to], { cwd: repo });
+  }
+  commitAll(repo, "move");
+  const range = { base: head(repo, "HEAD~1"), branch: head(repo), cwd: repo };
+  const out = writeDiff(reviewDir(repo), range);
+  const text = readFileSync(out.file, "utf8");
+
+  for (const name of ["src/to-build.js", "src/to-dist.js", "src/to-vendor.js"]) {
+    assert.ok(text.includes(`diff --git a/${name} b/${name}\ndeleted file mode`), `${name} is not shown as removed`);
+    assert.ok(hasLine(text, `-// ${name}`), `the lines of ${name} are gone`);
+  }
+  assert.ok(text.includes("diff --git a/src/out-of-build.js b/src/out-of-build.js\nnew file mode"));
+  assert.ok(hasLine(text, "+// build/out-of-build.js"));
+  assert.ok(text.includes("rename from src/stays.js\nrename to lib/stays.js"), "a move between two shown paths stays a move");
+  assert.deepEqual(out.leftOut.sort(), ["build/out-of-build.js", "build/to-build.js", "dist/kept.js", "dist/to-dist.js", "vendor/to-vendor.js"]);
+  assert.match(text, /^left out \(.*\): build\/to-build\.js \+13 -0$/m);
+  assert.equal(receiptProblem(reviewDir(repo), range, receiptOf(out.file)), null);
+});
+
+test("a submodule bump is shown even where git is told to ignore the submodule", () => {
+  const repo = makeRepo();
+  const [old, next] = ["1".repeat(40), "2".repeat(40)];
+  const point = (sha) => sh("git", ["update-index", "--add", "--cacheinfo", `160000,${sha},lib`], { cwd: repo });
+  point(old);
+  commitIndex(repo, "base");
+  put(repo, ".gitmodules", '[submodule "lib"]\n\tpath = lib\n\turl = ./lib\n\tignore = all\n');
+  sh("git", ["add", ".gitmodules"], { cwd: repo });
+  point(next);
+  commitIndex(repo, "bump");
+  config(repo, "diff.ignoreSubmodules", "all");
+  const out = writeDiff(reviewDir(repo), { base: head(repo, "HEAD~1"), branch: head(repo), cwd: repo });
+  const text = readFileSync(out.file, "utf8");
+  assert.ok(hasLine(text, `-Subproject commit ${old}`) && hasLine(text, `+Subproject commit ${next}`), "the bump is missing");
+});
+
+test("a carriage return before 'diff --git ' inside a line does not start a new file", () => {
+  const line = "const s = 'x\rdiff --git a/b b/b';";
+  const { dir, range } = branchWith({ "src/cr.js": `${line}\n` });
+  const out = writeDiff(dir, range);
+  assert.equal(out.files, 1);
+  assert.ok(hasLine(readFileSync(out.file, "utf8"), `+${line}`));
+});
+
+test("a tab in a file name is part of the name", { skip: process.platform === "win32" }, () => {
+  const repo = makeRepo();
+  stage(repo, "100644", "kind\tchange", "old\n");
+  commitIndex(repo, "base");
+  stage(repo, "120000", "kind\tchange", "target");
+  stage(repo, "100644", "src/yarn.lock\tevil.js", "hidden()\n");
+  commitIndex(repo, "change");
+  const out = writeDiff(reviewDir(repo), { base: head(repo, "HEAD~1"), branch: head(repo), cwd: repo });
+  assert.deepEqual([out.files, out.leftOut], [2, []]);
+  assert.ok(hasLine(readFileSync(out.file, "utf8"), "+hidden()"));
+});
+
+test("the written path is absolute when the directory is given relative", () => {
+  const { dir, range } = branchWith({ "src/a.js": "one\n" });
+  const out = writeDiff(relative(process.cwd(), dir), range);
+  assert.ok(isAbsolute(out.file), out.file);
+  assert.equal(out.file, join(dir, DIFF_FILE));
+});
+
+// A `git` on PATH that reports one added line too many, so the patch and the count disagree.
+test("writeDiff refuses the file it wrote when its lines do not match git's count", { skip: process.platform === "win32" }, () => {
+  const { dir, range } = branchWith({ "src/a.js": "one\n" });
+  const real = process.env.PATH.split(delimiter).map((d) => join(d, "git")).find((path) => existsSync(path));
+  const shim = makeTempDir("devcycle-git-shim-");
+  writeFileSync(join(shim, "git"), `#!${process.execPath}
+const { spawnSync } = require("node:child_process");
+const args = process.argv.slice(2);
+const r = spawnSync(${JSON.stringify(real)}, args, { stdio: ["inherit", "pipe", "inherit"] });
+const out = r.stdout.toString("latin1");
+process.stdout.write(args.includes("--numstat") ? out.replace("1\\t0\\t", "2\\t0\\t") : out, "latin1");
+process.exitCode = r.status;
+`);
+  chmodSync(join(shim, "git"), 0o755);
+  assert.throws(() => withEnv({ PATH: `${shim}${delimiter}${process.env.PATH}` }, () => writeDiff(dir, range)),
+    /holds \+1 -0 for src\/a\.js, git reports \+2 -0/);
 });
 
 test("the page limits name the platform row they are derived from", () => {

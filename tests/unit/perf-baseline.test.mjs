@@ -371,6 +371,14 @@ test("reviewer context: the peak is the largest request, the breach share counts
   assert.match(md, /Revisit the no-splitting decision: yes\./);
 });
 
+test("reviewer context: a reviewer that stopped twice counts once, at its worst depth and largest peak", () => {
+  const stop = (agentId, depth) => ({ kind: "agent-depth", stage: "branch-review", agentType: "devcycle:red-team-reviewer", ...(agentId && { agentId }), depth });
+  const session = (context) => ({ sessionHash: "h", driven: false, records: null, subagents: [{ agentId: "a", records: [{ context }] }] });
+  const rows = [stop("a", "breach"), stop("a", "unknown"), stop("a", "ok"), stop("b", "ok"), stop("b", "warn"), stop(undefined, "ok"), stop(undefined, "ok")];
+  const { reviewers } = mineRun({ rows, label: "l", sessions: [session(9_000), session(4_000)] });
+  assert.deepEqual(reviewers, [{ peak: 9_000, depth: "breach" }, { peak: null, depth: "warn" }, { peak: null, depth: "ok" }, { peak: null, depth: "ok" }]);
+});
+
 test("reviewer context: each threshold reopens the decision alone, at neither it stays closed, and no reviewer reads unknown", () => {
   const run = (...reviewers) => [{ reviewers }];
   const { peakP90 } = REVIEW_REVISIT;

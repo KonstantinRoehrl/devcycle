@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, readdirSync, writeFileSync, mkdirSync } from "node:fs";
-import { join, dirname } from "node:path";
+import { join, dirname, isAbsolute } from "node:path";
 import { fileURLToPath } from "node:url";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import store from "../../workflows/lib/result-store.js";
@@ -174,6 +174,32 @@ test("check-receipt gives the same answer with no saved lens set and writes noth
   assert.deepEqual([check(full).status, check(full).out.covered], [0, true]);
   assert.equal(check({ 1: full[1] }).status, 2);
   assert.deepEqual(readdirSync(join(repo, dir)), ["_diff.txt"]);
+});
+
+// What playbooks/reviewing-code.md § 3 relies on: a block `record` or `check-receipt` refuses is exit 2.
+test("every block a lens can get wrong exits 2, from record and from check-receipt, and stores nothing", () => {
+  const { repo, run, save, payload, receipt } = fixture();
+  save();
+  const full = receipt();
+  const unreadable = join(makeTempDir("devcycle-lens-unreadable-"), "block.json");
+  writeFileSync(unreadable, "I could not finish the review.");
+  const blocks = [unreadable, payload({}), payload([]), payload({ findings: [] }), payload({ findings: [], receipt: { 1: "00000000" } })];
+  for (const from of blocks) {
+    for (const command of [["record", "--lens", "alpha"], ["check-receipt", "--ref", REF]]) {
+      const r = run(...command, "--dir", DIR, "--from", from);
+      assert.equal(r.status, 2, `${command[0]} ${readFileSync(from, "utf8")}`);
+    }
+  }
+  assert.equal(run("record", "--dir", DIR, "--lens", "alpha", "--from", payload({ receipt: full })).status, 2, "no findings");
+  assert.equal(existsSync(join(repo, DIR, "alpha.json")), false);
+});
+
+test("write-diff prints an absolute path for a relative --dir", () => {
+  const { repo, run } = fixture();
+  const r = run("write-diff", "--dir", DIR, "--ref", REF);
+  assert.equal(r.status, 0, r.stderr);
+  assert.ok(isAbsolute(r.out.file), r.out.file);
+  assert.equal(readFileSync(r.out.file, "latin1"), readFileSync(join(repo, DIR, "_diff.txt"), "latin1"));
 });
 
 test("record refuses a lens that is not in the saved lens set", () => {

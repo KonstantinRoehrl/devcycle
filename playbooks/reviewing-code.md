@@ -160,13 +160,13 @@ page's last line names, never through `git diff`; return every page's code as `r
 
 **A receipt is checked before a lens counts.** `record` (step 2) refuses a lens whose receipt lacks a page's code. With no
 `resultDir`, run `node "${CLAUDE_PLUGIN_ROOT}/scripts/lens-results.mjs" check-receipt --dir <dir> --ref <base>..<branch> --from <its JSON block's file>`
-as each lens returns. Exit 2 whose `error` begins `lens-results: receipt` means that lens runs again, once. Any other
-exit 2 means the lens's JSON block or the command line is bad: run that lens again, or correct the command. Exit 3 means
-the check could not run, for the reason in `error`; one naming `write-diff` means the diff file is missing or outdated:
-write it again first. After a second refused receipt for one lens in a round, stop: with a `resultDir`, report the lens
-to the user and log no `review-verdict`, so the next round runs only what is missing; without one, finish and name the
-lens as not covered wherever the result is reported. A receipt proves that each page's last line reached the lens, not
-that the lens read or understood the lines above it.
+as each lens returns. A lens's attempt fails when it returns nothing or no JSON block that parses, or when `record` or
+`check-receipt` exits 2 on its block, whatever the `error`. An exit 2 your own command line caused (a wrong `--dir`, `--ref`,
+`--lens`, `--from` path or flag) is no attempt: correct it and run it on the same block. Nor is exit 3, a check that could
+not run: act on `error`, and where it names `write-diff`, write the diff file again first. A failed lens runs again once. After
+its second failed attempt in a round, stop: with a `resultDir`, report the lens to the user and log no `review-verdict`, so the
+next round runs only what is missing; without one, finish and name the lens as not covered wherever the result is reported.
+A receipt proves that each page's last line reached the lens, not that the lens read or understood the lines above it.
 
 **Print the reviewers before dispatching them,** at every scope and for every caller. Run
 `node "${CLAUDE_PLUGIN_ROOT}/scripts/model-policy.mjs" --role branch-review --ceiling <this session's own model id> --knob "<branchReviewModel>"`
@@ -192,7 +192,7 @@ is the printed `model`, or this session's own model when it is `null`. Pass the 
    `node "${CLAUDE_PLUGIN_ROOT}/scripts/lens-results.mjs" save-lenses --dir <resultDir> --ref <base>..<branch> --from <file>`,
    and dispatch every lens. Each lens that returns to a clean tree is stored with
    `node "${CLAUDE_PLUGIN_ROOT}/scripts/lens-results.mjs" record --dir <resultDir> --lens <key> --from <its JSON block's file>`;
-   a non-zero `record` stores nothing, so that lens runs again (after a refused receipt, only as above).
+   a non-zero `record` stores nothing; when that lens runs again is the rule above.
 3. **Refutation.** One more fresh `devcycle:red-team-reviewer`, in its adversarial role, takes every
    lens's findings, stored and new, tries to refute each one and returns
    `{"verdicts":[{"finding":…,"verified":…,"verification":…}]}`. With a `resultDir`, store it with

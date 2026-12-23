@@ -1,14 +1,16 @@
 // The branch diff every lens of a review reads, as one file of numbered pages. git is run here, not
-// through a shell, so neither the Bash output limit nor a hook that rewrites `git diff` can cut it.
+// through a shell, so neither the Bash output limit nor a hook that rewrites `git diff` can cut it, and
+// away from the reviewed repository's settings, so none of them can take lines out of it.
 // Each page ends in a marker line with a code taken from the page's content; a lens repeats every
 // code as its receipt, and `receiptProblem` compares them with a fresh render of the same commits.
 // scripts/lens-results.mjs is the CLI; playbooks/reviewing-code.md § 3 owns when it runs.
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { mkdirSync, readFileSync, rmSync } from "node:fs";
+import { join, resolve } from "node:path";
 import { atomicWrite } from "./atomic-write.mjs";
 import { isExcluded } from "./generated-paths.mjs";
+import { makeTempDir } from "./temp-dir.mjs";
 
 export const DIFF_FILE = "_diff.txt";
 
@@ -23,14 +25,34 @@ const MARKER_ROOM = 160;
 const MARKER = /^=== page \d+ of \d+ \| code [0-9a-f]{8} \| .+ ===$/;
 // git starts no diff line with this, so the pieces of a split line can be joined again.
 const CONTINUED = "\\ (line continues) ";
-const SECTION = /^(?=diff --git )/m;
+// After a newline only: a carriage return inside a changed line starts no new section.
+const SECTION = /(?<![^\n])(?=diff --git )/;
 
 // diff-tree is plumbing: it ignores the user's color, prefix, context and rename settings. Text is
 // handled as latin1, one character per byte, so any encoding survives and a length is a byte count.
-const DIFF_TREE = ["-c", "diff.suppressBlankEmpty=false", "diff-tree", "-r", "-M", "--no-ext-diff", "--no-textconv", "--no-color"];
+const DIFF_TREE = ["diff-tree", "-r", "-M", "--no-ext-diff", "--no-textconv", "--no-color"];
 
-function git(args, cwd) {
-  return execFileSync("git", args, { cwd, encoding: "latin1", maxBuffer: 2 ** 30, stdio: ["ignore", "pipe", "pipe"] });
+function git(args, cwd, env = process.env) {
+  return execFileSync("git", args, { cwd, env, encoding: "latin1", maxBuffer: 2 ** 30, stdio: ["ignore", "pipe", "pipe"] });
+}
+
+const revParsed = (flags, cwd) => Buffer.from(git(["rev-parse", ...flags], cwd), "latin1").toString("utf8").trimEnd();
+
+// Hands `body` a git that reads the repository's objects from an empty bare repository of its own. No
+// attributes file (committed, local or the user's), config or GIT_ variable reaches it, and any of those
+// can mark a text file as binary, hide a submodule or reshape the patch.
+function withPlainGit(cwd, body) {
+  const bare = makeTempDir("devcycle-review-diff-");
+  try {
+    const inherited = Object.entries(process.env).filter(([name]) => !name.startsWith("GIT_") || name === "GIT_EXEC_PATH" || name === "GIT_ALTERNATE_OBJECT_DIRECTORIES");
+    const env = { ...Object.fromEntries(inherited), HOME: bare, XDG_CONFIG_HOME: bare, GIT_CONFIG_NOSYSTEM: "1", GIT_ATTR_NOSYSTEM: "1" };
+    const format = revParsed(["--show-object-format"], cwd) === "sha256" ? ["--object-format=sha256"] : [];
+    git(["init", "-q", "--bare", "--template=", ...format], bare, env);
+    const objects = resolve(cwd ?? ".", revParsed(["--git-path", "objects"], cwd));
+    return body((args) => git(args, bare, { ...env, GIT_DIR: bare, GIT_OBJECT_DIRECTORY: objects }));
+  } finally {
+    rmSync(bare, { recursive: true, force: true });
+  }
 }
 
 function mergeBase(base, branch, cwd) {
@@ -41,37 +63,18 @@ function mergeBase(base, branch, cwd) {
   }
 }
 
-// One entry per changed file, in the patch's own order. A rename's record holds both paths.
+// One entry per changed file, in the patch's own order. A rename's record holds both paths, and a path
+// may itself hold a tab.
 function changedFiles(numstat) {
   const fields = numstat.split("\0");
   const files = [];
   for (let i = 0; i < fields.length - 1; i += 1) {
-    const [added, removed, path] = fields[i].split("\t");
+    const [, added, removed, path] = /^([^\t]*)\t([^\t]*)\t(.*)$/s.exec(fields[i]);
     const renamed = path === "";
-    files.push({ path: renamed ? fields[i + 2] : path, binary: added === "-", added: Number(added) || 0, removed: Number(removed) || 0 });
+    files.push({ path: renamed ? fields[i + 2] : path, ...(renamed && { oldPath: fields[i + 1] }), binary: added === "-", added: Number(added) || 0, removed: Number(removed) || 0 });
     if (renamed) i += 2;
   }
   return files;
-}
-
-// For a file whose type changed (into a symlink, or back), git's patch removes the old side and adds the
-// new one in two sections, but --numstat counts only the lines that differ between them. What each
-// section must hold is git's count of that side against the empty tree.
-function countBothSides(files, from, branch, cwd) {
-  const changed = new Set(git([...DIFF_TREE, "--diff-filter=T", "--name-only", "-z", from, branch], cwd).split("\0").slice(0, -1));
-  if (!changed.size) return files;
-  // git would read some characters of a path as a pattern, and a byte outside ASCII does not survive
-  // being passed back as an argument. `?` stands for each of those; the exact path is picked from the
-  // matches.
-  const specs = [...changed].map((path) => `:(top,glob)${path.replace(/[^A-Za-z0-9 ._/-]/g, "?")}`);
-  const empty = git(["hash-object", "-t", "tree", "--stdin"], cwd).trim();
-  const side = (a, b) => new Map(changedFiles(git([...DIFF_TREE, "--numstat", "-z", a, b, "--", ...specs], cwd)).map((f) => [f.path, f]));
-  const before = side(from, empty);
-  const after = side(empty, branch);
-  // One side is a symlink or a submodule, so there are lines to show even when the other is binary.
-  return files.map((f) => (changed.has(f.path)
-    ? { ...f, typeChanged: true, binary: false, added: after.get(f.path).added, removed: before.get(f.path).removed }
-    : f));
 }
 
 // The patch's sections file by file: two for a file whose type changed, one for any other.
@@ -80,6 +83,44 @@ function byFile(sections, files, holder) {
   const groups = files.map((f) => sections.slice(at, (at += f.typeChanged ? 2 : 1)));
   if (at !== sections.length) throw new Error(`${holder} holds ${sections.length - (at - files.length)} files, git reports ${files.length}`);
   return groups;
+}
+
+const patchSections = (patch) => (patch === "" ? [] : patch.split(SECTION));
+
+// git's diff of some paths against the empty tree: every line of each file, as added or as removed.
+function oneSide(run, a, b, paths) {
+  // git would read some characters of a path as a pattern, and a byte outside ASCII does not survive
+  // being passed back as an argument. `?` stands for each of those; the exact path is picked from the
+  // matches.
+  const range = [a, b, "--", ...paths.map((path) => `:(top,glob)${path.replace(/[^A-Za-z0-9 ._/-]/g, "?")}`)];
+  const files = changedFiles(run([...DIFF_TREE, "--numstat", "-z", ...range]));
+  const sections = byFile(patchSections(run([...DIFF_TREE, "-p", ...range])), files, "git's patch");
+  return new Map(files.map((f, i) => [f.path, { ...f, sections: sections[i] }]));
+}
+
+// Every changed file with its counts and its sections of the patch.
+function changes(run, from, branch) {
+  const range = [from, branch];
+  const empty = run(["hash-object", "-t", "tree", "--stdin"]).trim();
+  let files = changedFiles(run([...DIFF_TREE, "--numstat", "-z", ...range]));
+  // For a file whose type changed (into a symlink, or back), git's patch removes the old side and adds the
+  // new one in two sections, but --numstat counts only the lines that differ between them. What each
+  // section must hold is git's count of that side against the empty tree.
+  const changed = new Set(run([...DIFF_TREE, "--diff-filter=T", "--name-only", "-z", ...range]).split("\0").slice(0, -1));
+  if (changed.size) {
+    const before = oneSide(run, from, empty, [...changed]);
+    const after = oneSide(run, empty, branch, [...changed]);
+    // One side is a symlink or a submodule, so there are lines to show even when the other is binary.
+    files = files.map((f) => (changed.has(f.path)
+      ? { ...f, typeChanged: true, binary: false, added: after.get(f.path).added, removed: before.get(f.path).removed }
+      : f));
+  }
+  const sections = byFile(patchSections(run([...DIFF_TREE, "-p", ...range])), files, "git's patch");
+  // A move between a left-out path and any other is listed as the removal of the old file and the addition
+  // of the new one, so the side that is not left out keeps its lines.
+  return files.flatMap((f, i) => (f.oldPath !== undefined && isExcluded(f.oldPath) !== isExcluded(f.path)
+    ? [oneSide(run, from, empty, [f.oldPath]).get(f.oldPath), oneSide(run, empty, branch, [f.path]).get(f.path)]
+    : [{ ...f, sections: sections[i] }]));
 }
 
 function headerOf(mergeBaseSha, branch, files, shown) {
@@ -176,11 +217,11 @@ export function proveDiff(text, shown) {
  */
 export function renderDiff({ base, branch, cwd }) {
   const from = mergeBase(base, branch, cwd);
-  const files = countBothSides(changedFiles(git([...DIFF_TREE, "--numstat", "-z", from, branch], cwd)), from, branch, cwd);
-  const patch = git([...DIFF_TREE, "-p", from, branch], cwd);
-  const sections = byFile(patch === "" ? [] : patch.split(SECTION), files, "git's patch");
+  // Only the repository itself can fetch the blobs a partial clone still lacks, so it diffs once first.
+  git([...DIFF_TREE, "--numstat", from, branch], cwd);
+  const files = withPlainGit(cwd, (run) => changes(run, from, branch));
   const shown = files.filter((f) => !isExcluded(f.path));
-  const kept = sections.filter((_, i) => shown.includes(files[i])).flat().join("");
+  const kept = shown.flatMap((f) => f.sections).join("");
   const lines = [...headerOf(from, branch, files, shown), ...kept.replace(/\n$/, "").split("\n")];
   const contents = paginate(lines);
   let offset = 1;
@@ -204,7 +245,8 @@ export function renderDiff({ base, branch, cwd }) {
  */
 export function writeDiff(dir, range) {
   const { text, shown, leftOut, pages } = renderDiff(range);
-  const file = join(dir, DIFF_FILE);
+  // Absolute: it goes into each lens prompt, and Read takes no relative path.
+  const file = resolve(dir, DIFF_FILE);
   mkdirSync(dir, { recursive: true });
   atomicWrite(file, Buffer.from(text, "latin1"));
   const written = readFileSync(file, "latin1");

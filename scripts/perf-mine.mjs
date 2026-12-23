@@ -211,12 +211,25 @@ function derive(stage) {
   stage.unknown = AGGREGATED.slice(1).filter((field) => pathValue(stage, field) === null);
 }
 
-// One entry per branch-review reviewer row; `peak` is null when its transcript was not found.
+const DEPTHS_BEST_FIRST = ["unknown", "ok", "warn", "breach"];
+
+// One entry per branch-review reviewer, however often it stopped, at its worst depth; a row with no
+// agent id counts as a reviewer of its own. `peak` is null when the transcript was not found.
 function reviewersOf(depthRows, sessions) {
-  const peaks = new Map(sessions.flatMap((s) => s.subagents ?? []).map((sub) =>
-    [sub.agentId, sub.records.reduce((peak, r) => (r.context > (peak ?? 0) ? r.context : peak), null)]));
-  return depthRows.filter((r) => r.stage === "branch-review" && r.agentType === REVIEWER)
-    .map((r) => ({ peak: peaks.get(r.agentId) ?? null, depth: r.depth ?? "unknown" }));
+  const peaks = new Map();
+  for (const sub of sessions.flatMap((s) => s.subagents ?? [])) {
+    for (const { context } of sub.records) if (context > (peaks.get(sub.agentId) ?? 0)) peaks.set(sub.agentId, context);
+  }
+  const reviewers = new Map();
+  for (const row of depthRows.filter((r) => r.stage === "branch-review" && r.agentType === REVIEWER)) {
+    const key = row.agentId ?? row;
+    const depth = row.depth ?? "unknown";
+    const seen = reviewers.get(key);
+    if (!seen || DEPTHS_BEST_FIRST.indexOf(depth) > DEPTHS_BEST_FIRST.indexOf(seen.depth)) {
+      reviewers.set(key, { peak: peaks.get(row.agentId) ?? null, depth });
+    }
+  }
+  return [...reviewers.values()];
 }
 
 let hooksJsonCache;

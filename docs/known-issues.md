@@ -201,6 +201,16 @@ A launcher that starts a server in the background and exits leaves a process gro
 
 A verify command that starts a process in the background and exits leaves it in a group with no leader. `run()` in `workflows/lib/agent-cli.js` ends the command's group only while its shell is alive, for the reason above, so what remains runs on until `workflows/mechanical-sweep.js` exits and Windows ends the processes Node started without `detached`.
 
+## Branch diff file — `scripts/review-diff.mjs`
+
+### A branch that commits the review directory as a symlink moves the diff file outside it (low)
+
+`lens-results.mjs` checks the spelling of `--dir`, not where it leads. When the reviewed branch commits
+`.devcycle/review/<name>` (or a parent of it) as a symlink to a directory that exists, `write-diff`
+follows it, and `_diff.txt` is written there, replacing any file of that name. The other result files of
+that directory go the same way. Check a branch you do not trust for tracked paths under `.devcycle/`
+before reviewing it.
+
 ## Git guard — `hooks/block-destructive-git.mjs`
 
 ### A session started with `--agent` is not treated as the main thread (low)
