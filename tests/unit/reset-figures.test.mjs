@@ -4,8 +4,8 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { repoSlug } from "../../scripts/run-record.mjs";
-import { MIN_ROWS, fallbackFigures } from "../../scripts/reset-rule.mjs";
-import { readRepoRows, sessionFigures } from "../../scripts/reset-figures.mjs";
+import { MIN_ROWS, fallbackFigures, fallbackTurns } from "../../scripts/reset-rule.mjs";
+import { expectedTurns, readRepoRows, sessionFigures } from "../../scripts/reset-figures.mjs";
 
 const OPUS = "claude-opus-5-5"; // cacheRead $0.2 per million
 const SONNET = "claude-sonnet-5-5"; // cacheRead $0.1 per million
@@ -81,3 +81,19 @@ test("readRepoRows keeps every good row beside a damaged line or file, and names
   assert.equal(said.length, 1);
   assert.match(said[0], /^reset-figures: skipped 3 .*a\.jsonl:2, c\.jsonl:1, d\.jsonl/);
 }));
+
+test("expectedTurns: four sessions use the fallback figure, five the measured median", () => {
+  const worked = (turns, sessionHash = `s${++sessions}`, endedStage = "planning") => ({ kind: "session-end", sessionHash, stage: "execution", endedStage, turns });
+  const four = [10, 20, 30, 40].map((n) => worked(n));
+  const others = [end("planning", 0.1), worked(900, "other", "finish"), { ...worked(900), kind: "agent-cost" }];
+  assert.deepEqual(expectedTurns([...four, ...others], "planning"), { nextTurns: fallbackTurns("planning"), nextTurnsSource: "fallback" });
+  assert.deepEqual(expectedTurns([...four, ...others, worked(50)], "planning"), { nextTurns: 30, nextTurnsSource: "measured" });
+});
+
+test("expectedTurns: a session's last counted row stands, and a later row without turns does not replace it", () => {
+  const row = (sessionHash, extra) => ({ kind: "session-end", sessionHash, stage: "execution", ...extra });
+  const rows = ["a", "b", "c", "d", "e"].flatMap((s) => [
+    row(s, { endedStage: "execution", turns: 5 }), row(s, { endedStage: "execution", turns: 12 }), row(s, { rule: "table" }),
+  ]);
+  assert.deepEqual(expectedTurns(rows, "execution"), { nextTurns: 12, nextTurnsSource: "measured" });
+});

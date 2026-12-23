@@ -19,6 +19,25 @@ budget: surface-budget.json allHopsBytes:playbooks/reviewing-the-branch.md 16145
 budget: context-budget.json playbooks/reviewing-the-branch.md 62052
 ```
 
+## 2026-12-23 — The reset rule looks ahead at a stage change (#675)
+
+**Decision:** at a stage change `resetAnswer` in `scripts/reset-rule.mjs` adds the carry expected over the next stage, `max(0, depth - restart depth) × turns × cache-read price`, and answers `reset` when carried plus expected reaches the reset cost. `turns` is this repository's median main-thread requests per session for that stage, from the new `endedStage` and `turns` fields of its `session-end` rows, or a dated fallback figure below five sessions. The ceiling, the band fallback and every answer asked for inside a stage stay as they were: task scripts, `/devcycle:continue`'s depth check, the driver, subagents, and wave to wave. The fallback figures are medians over the author's local transcripts with stage marks dated 2026-12-05 to 2026-12-23: brainstorm 41 (36 sessions), planning 48 (65), walked execution 17 (6), branch-review 45 (55), on-device 24 (15), finish 13 (49), any other stage 35 (232 pooled).
+
+**Why:** in #675 a session reached the planning boundary 320k tokens deep with $1.52 carried against a $2.11 reset, was told `continue`, and carried that context through a long execution. The rule saw only what had been spent. The user chose recording turns over scanning old transcripts at each probe (hundreds of files read per boundary) and over fixed figures only (never adapts), walked sessions only for execution, and stage changes only, not waves (2026-12-23).
+
+**Accepted risk:** the forecast is a median and has not been scored. A stage shorter than its median can cost one reset that did not pay off, a stage that grows costs more than the constant depth assumed, and execution's figure rests on six sessions. An unattended cycle deep at the planning boundary may be asked for a clear although only the driver start follows. `expectedCarry` beside `turns` lets a later audit score it.
+
+**Supersedes:** the "no forecast" reasoning of 2026-12-03 — cost-based reset replaces the fixed 15/20 bands, at stage changes only; the rest of that entry stands. It also supersedes every verdict in `docs/audits/2026-12-03-context-reset-research.md` that rejected or deferred a projection for want of a scored forecast. The audit stays as written.
+
+**Ceilings:** the new wording in `references/ledger.md` and `commands/cycle.md` raises these; the edits to `references/handoff.md` and `references/delegation.md` fit their old ones.
+
+```text
+budget: context-budget.json commands/continue.md 92259
+budget: context-budget.json commands/cycle.md 115612
+budget: context-budget.json playbooks/executing-waves.md 133990
+budget: surface-budget.json allHopsBytes:playbooks/planning-waves.md 151231
+```
+
 ## 2026-12-22 — Opus 5.6 and Sonnet 5.6 are priced and picked as newest
 
 **Decision:** `scripts/pricing.mjs` prices `claude-opus-5-6` ($4/$20, cache read $0.20) and `claude-sonnet-5-6` ($2/$10, cache read $0.10), each with a 1M window. The newest-model pick and the planning defaults moved from 5.5 to 5.6; the 5.6 rows equal the 5.5 rows, so no planning estimate changes. Mythos 5.1 and 5.2 list cache reads of $0.25 and $0.20.

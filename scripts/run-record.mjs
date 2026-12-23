@@ -280,7 +280,7 @@ function main() {
     "specBytes", "planBytes", "tasks", "waves", "drafters", "sourcePrints",
     "verified", "suspected", "cleared", "depth", "restartDepth", "maxFiles"]);
   const floatFields = new Set(["cost", "usd", "fenceShare", "nonTestFenceShare", "subagentUsd",
-    "estUsd", "coordinatorDepthPct", "carried", "resetCost", "closeOutUSD", "startUpUSD", "costBeforeFirstEdit"]);
+    "estUsd", "coordinatorDepthPct", "carried", "resetCost", "closeOutUSD", "startUpUSD", "costBeforeFirstEdit", "expectedCarry"]);
   const boolFields = new Set(["background", "fork", "windowAssumed", "isAborted", "explicitModel",
     "consentExecuting", "consentCoverage", "consentMutation", "complete", "compacted", "againstContinue", "driven",
     "codePinned", "newAbstraction", "crossPackage"]);

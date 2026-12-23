@@ -4,7 +4,9 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { costUSD } from "../../scripts/pricing.mjs";
-import { FALLBACK_FIGURES, carriedCost, fallbackFigures } from "../../scripts/reset-rule.mjs";
+import { pendingLine, readyLine } from "../../scripts/depth-probe.mjs";
+import { expectedTurns } from "../../scripts/reset-figures.mjs";
+import { FALLBACK_FIGURES, MIN_ROWS, carriedCost, fallbackFigures, fallbackTurns } from "../../scripts/reset-rule.mjs";
 import { hashSession, recordPath } from "../../scripts/run-record.mjs";
 import { recordSessionEnd, sessionCosts } from "../../scripts/session-end.mjs";
 import platform from "../../workflows/lib/platform.js";
@@ -314,4 +316,54 @@ test("a session that did not resume this cycle writes no reset-cost row", () => 
   const { root, mark } = cycle("planning", ["sess-g1"], [user("hello"), ...RESUMED.slice(1)]);
   mark("sess-g1", "reset", "table");
   assert.deepEqual([rows(root, "session-end").length, rows(root, "reset-cost").length], [1, 0]);
+});
+
+// `n` requests, and one that ran a mark and got its printed line back.
+let calls = 0;
+const turns = (n, depth = 100_000) => Array.from({ length: n }, () => request(`q${++calls}`, depth, text));
+function marked(flags, line, depth = 100_000) {
+  const call = { ...tool("Bash", { command: `node scripts/handoff-mark.mjs --state .devcycle/state.md ${flags}` }), id: `m${++calls}` };
+  return [request(`q${++calls}`, depth, [call]), { type: "user", message: { role: "user", content: [{ type: "tool_result", tool_use_id: call.id, content: line }] } }];
+}
+const pendingMark = (stage, depth) => marked("--pending", pendingLine("2026-12-03T10:00:00Z", stage), depth);
+const readyMark = (action) => marked(`--ready --action ${action}`, readyLine("2026-12-03T10:00:00Z"));
+const worked = (root) => rows(root, "session-end").map((r) => [r.stage, r.endedStage, r.turns]);
+
+test("a ready mark that ends a stage records the stage, its turns and the carry expected of the next one", () => {
+  const { root, mark } = cycle("execution", ["sess-t1"], [...pendingMark("planning"), ...turns(7, 200_000)]);
+  assert.deepEqual(mark("sess-t1", "continue"), { written: true });
+  assert.deepEqual(worked(root), [["execution", "planning", 7]]);
+  const [end] = rows(root, "session-end");
+  close(end.expectedCarry, fallbackTurns("execution") * carriedCost([200_000], FALLBACK_FIGURES.restartDepth, MODEL));
+});
+
+test("two walked waves in one session total their turns, and wave to wave records no expected carry", () => {
+  const lines = [...pendingMark("execution"), ...turns(4), ...readyMark("continue"), ...pendingMark("execution"), ...turns(5)];
+  const { root, mark } = cycle("execution", ["sess-t2"], lines);
+  mark("sess-t2", "continue");
+  assert.deepEqual(worked(root), [["execution", "execution", 4 + 1 + 5]]);
+  assert.equal("expectedCarry" in rows(root, "session-end")[0], false);
+});
+
+test("a driver start and a stop record no turns, and a driver started from a planning session leaves that count alone", () => {
+  for (const [name, ending] of [["started", { rule: "table", action: "reset", finished: false }], ["stopped", { rule: "stopped", action: "continue", finished: false }]]) {
+    const { root, statePath, env } = cycle("execution", [name], [...pendingMark("execution"), ...turns(4)]);
+    recordSessionEnd({ root, statePath, env: env(name), ...ending });
+    assert.deepEqual(worked(root), [["execution", undefined, undefined]], name);
+  }
+  const planned = [...pendingMark("planning"), ...turns(6)];
+  const { root, statePath, env, mark, transcribe } = cycle("execution", ["sess-t3"], planned);
+  mark("sess-t3", "continue");
+  planned.push(...readyMark("continue"), ...turns(3));
+  transcribe("sess-t3");
+  recordSessionEnd({ root, statePath, env: env("sess-t3"), rule: "table", action: "reset", finished: false });
+  assert.deepEqual(worked(root), [["execution", "planning", 6], ["execution", undefined, undefined]]);
+  assert.deepEqual(expectedTurns(Array.from({ length: MIN_ROWS }, (_, i) => rows(root, "session-end").map((r) => ({ ...r, sessionHash: `s${i}` }))).flat(), "planning"),
+    { nextTurns: 6, nextTurnsSource: "measured" });
+});
+
+test("a branch-review handoff written after a driver run records no turns", () => {
+  const { root, mark } = cycle("branch-review", ["sess-t4"], [...pendingMark("execution"), ...turns(2), ...readyMark("started"), ...turns(9)]);
+  mark("sess-t4", "continue");
+  assert.deepEqual(worked(root), [["branch-review", undefined, undefined]]);
 });

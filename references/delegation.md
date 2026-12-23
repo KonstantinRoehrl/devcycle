@@ -46,18 +46,18 @@ A boundary arrives only once every dispatch in flight has handed back: neither t
 rule shortens that wait, and a stage never pauses mid-flight. Keep both counts yourself: the hooks
 module's stage meter shows them only on the human's status line.
 
-A third figure is measured rather than estimated: **context depth**, which a running session
+A third figure is measured, not estimated: **context depth**, which a running session
 reads off its own transcript —
 
 ```
 node "${CLAUDE_PLUGIN_ROOT}/scripts/depth-probe.mjs"
 ```
 
-— which prints the depth, the fraction of the window, and the **reset rule**'s answer (`scripts/reset-rule.mjs`,
-which sessions and subagents both ask) worded for the rule that decided, with the band only on a
-fallback: reset once the context carried past the restart depth has cost as much as a reset, and
-always at ≥35% of the window, the ceiling. When the price, the window or the reset cost is
-unknown, the rule falls back to the bands and says so:
+— which prints the depth, the fraction of the window, and the **reset rule**'s answer (`scripts/reset-rule.mjs`)
+worded for the rule that decided, with the band only on a fallback: reset once the context carried
+past the restart depth costs as much as a reset, counting at a stage change the carry expected over
+the next stage, and always at ≥35% of the window, the ceiling. On an unknown price, window or reset
+cost it falls back to the bands and says so:
 **over budget at ≥15% of the window, hard stop at ≥20%**. `references/handoff.md` owns what a
 boundary does with the answer, and which reset rules force its context action to a clear.
 

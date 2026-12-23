@@ -124,7 +124,7 @@ form `- kind: <feature|bug|refactor|audit|docs|chore>` — and `- size: <trivial
 (the confirmed short path), and append the triage run-record line:
 `run-record.mjs append --run <runId> --kind triage --requestKind <feature|bug|refactor|audit|docs|chore> --entryStage <the confirmed entry stage> [--size <trivial|routine|bulk>]`
 (`--size` only when a short path was confirmed). Written once per cycle, it gives doctor `requestKind`
-independently of the workload record.
+independently of the workload record. Once `stage:` names the entry stage, rerun § Before the first confirmation's step 6: turns count under the stage it prints.
 
 On a confirmed short path, rewrite the state file with `stage: fast-path` (trivial or routine),
 `stage: sweep`, or `stage: audit` and enter that playbook from the walk below. For the sweep this is gate 1 of a

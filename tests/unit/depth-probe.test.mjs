@@ -9,7 +9,8 @@ import platform from "../../workflows/lib/platform.js";
 import { writeInto } from "./helpers.mjs";
 import { repoSlug } from "../../scripts/run-record.mjs";
 import { MIN_ROWS } from "../../scripts/reset-rule.mjs";
-import { resolveTranscript, transcriptReads, transcriptStats, transcriptDepths, resolveDepth, windowFor, depthLine, ASSUMED_WINDOW } from "../../scripts/depth-probe.mjs";
+import { pendingLine, readyLine, resolveTranscript, transcriptReads, transcriptStage, transcriptStats, transcriptDepths, resolveDepth, windowFor, depthLine, ASSUMED_WINDOW } from "../../scripts/depth-probe.mjs";
+import { sessionCosts } from "../../scripts/session-end.mjs";
 
 const SCRIPT = fileURLToPath(new URL("../../scripts/depth-probe.mjs", import.meta.url));
 const usage = (i, cc, cr, o) => ({ input_tokens: i, cache_creation_input_tokens: cc, cache_read_input_tokens: cr, output_tokens: o });
@@ -411,4 +412,115 @@ test("resolveTranscript finds a session under Claude's project-directory name fo
   // where that name is a valid directory, so a regression returns the decoy instead of scanning.
   if (process.platform !== "win32") writeInto(join(root, cwd.replaceAll("/", "-")), "sess-9.jsonl", "{}\n");
   assert.equal(resolveTranscript({ CLAUDE_CODE_SESSION_ID: "sess-9", CLAUDE_DOCTOR_PROJECTS: root }, cwd), right);
+});
+
+// A session as its transcript holds it: `t(n)` is n requests, `mark(...)` one request running a command and the line it printed.
+let ids = 0;
+const t = (n, depth = 100_000) => Array.from({ length: n }, () => ({ ...at(depth), requestId: `r${++ids}` }));
+function mark(command, content, depth = 100_000) {
+  const id = `c${++ids}`;
+  return [{ ...assistant("claude-opus-5-5", usage(0, 0, depth, 9), "2026-12-03T10:00:00Z", [{ type: "tool_use", id, name: "Bash", input: { command } }]), requestId: `r${++ids}` },
+    { type: "user", message: { role: "user", content: [{ type: "tool_result", tool_use_id: id, content }] } }];
+}
+const STAMP = "2026-12-03T10:00:00Z";
+const pending = (stage, depth) => mark("node scripts/handoff-mark.mjs --state .devcycle/state.md --pending", pendingLine(STAMP, stage), depth);
+const ready = (action = "continue", depth) => mark(`node scripts/handoff-mark.mjs --state .devcycle/state.md --ready --action ${action}`, `${readyLine(STAMP)}\nlead: x`, depth);
+const written = (...parts) => {
+  const file = join(makeTempDir("depth-probe-stage-"), "t.jsonl");
+  writeJsonl(file, parts.flat());
+  return file;
+};
+const stageOf = (...parts) => transcriptStage(written(...parts));
+
+test("transcriptStage: a stage runs from its pending mark's result to the first ready mark, counted in main-thread requests", () => {
+  const split = { ...at(100_000), requestId: "split" };
+  assert.deepEqual(stageOf(t(3), pending("planning"), t(4), [split, split], { ...at(100_000), requestId: "side", isSidechain: true }),
+    { marked: "planning", open: "planning", turns: 5 });
+  assert.deepEqual(stageOf(t(3), pending("planning"), t(4), ready(), t(6)), { marked: "planning", open: null, turns: null });
+  assert.deepEqual(stageOf(t(3)), { marked: null, open: null, turns: null });
+});
+
+test("transcriptStage: a second pending mark adds to its stage, and another stage's mark starts afresh", () => {
+  // The wave's own ready mark request is part of it; the pending mark after it belongs to no stage.
+  assert.equal(stageOf(pending("execution"), t(4), ready(), t(9), pending("execution"), t(5)).turns, 4 + 1 + 5);
+  assert.deepEqual(stageOf(pending("scoping"), t(4), pending("brainstorm"), t(2)), { marked: "brainstorm", open: "brainstorm", turns: 2 });
+});
+
+test("transcriptStage: a pending mark inside its open stage does not start a second span", () => {
+  // Uncounting the driver start has to drop everything since the first mark, not only since the repeat.
+  assert.equal(stageOf(pending("execution"), t(4), pending("execution"), t(5), ready("started"), t(3), pending("execution"), t(2)).turns, 2);
+});
+
+test("transcriptStage: a compaction inside a stage does not restart its turn count", () => {
+  const compaction = { type: "system", subtype: "compact_boundary", compactMetadata: { trigger: "auto" } };
+  assert.equal(stageOf(pending("planning"), t(4), compaction, t(3)).turns, 7);
+});
+
+test("transcriptStage: a driver start or a stop closes the stage uncounted", () => {
+  for (const close of [ready("started"), ready("stopped"), mark('node "x/scripts/stop-cycle.mjs" finalize --state "s.md"', "{}")]) {
+    assert.deepEqual(stageOf(pending("execution"), t(4), close, t(9)), { marked: "execution", open: null, turns: null });
+    assert.equal(stageOf(pending("execution"), t(4), close, t(9), pending("execution"), t(5)).turns, 5);
+  }
+});
+
+test("transcriptStage: a quoted mark is not one", () => {
+  assert.deepEqual(stageOf(t(1), mark("cat notes.txt", pendingLine(STAMP, "planning")), t(2)), { marked: null, open: null, turns: null });
+  assert.equal(stageOf(pending("planning"), t(2), mark("cat notes.txt", readyLine(STAMP)), t(2)).turns, 5);
+});
+
+// resume-check.mjs prints the state row as `handoff: pending <stamp>`, with no stage, and one call can run both scripts.
+const MARK_CALL = "node scripts/handoff-mark.mjs --state .devcycle/state.md --pending";
+const RESUME_CALL = "node scripts/resume-check.mjs --state .devcycle/state.md";
+
+test("transcriptStage: a stage-less pending line after the mark's own leaves the stage marked and counting", () => {
+  const both = mark(`${MARK_CALL}; ${RESUME_CALL}`, `${pendingLine(STAMP, "planning")}\nresume-check: ok\n${pendingLine(STAMP)}`);
+  assert.deepEqual(stageOf(both, t(4)), { marked: "planning", open: "planning", turns: 4 });
+});
+
+test("sessionCosts: a stage-less pending line ahead of the mark's own does not name the resumed stage", () => {
+  const both = mark(`${RESUME_CALL}; ${MARK_CALL}`, `${pendingLine(STAMP)}\n${pendingLine(STAMP, "planning")}`);
+  assert.equal(sessionCosts(written(both)).resumedStage, "planning");
+});
+
+test("sessionCosts: a ready line ahead of the pending mark does not stand in for it", () => {
+  const both = mark(`${RESUME_CALL}; ${MARK_CALL}`, `${readyLine(STAMP)}\n${pendingLine(STAMP, "planning")}`);
+  assert.equal(sessionCosts(written(both)).resumedStage, "planning");
+});
+
+// 20 requests at 210k carry $0.46 against execution's $0.61 fallback reset; its 17 turns would add $0.39.
+const DEEP = 210_000;
+const probed = (records, args) => JSON.parse(spawnProbe(records, args).stdout).reset;
+function spawnProbe(records, args) {
+  const dir = makeTempDir("depth-probe");
+  const file = join(dir, "t.jsonl");
+  writeJsonl(file, records.flat());
+  return spawnSync(process.execPath, [SCRIPT, "--transcript", file, ...args],
+    { encoding: "utf8", cwd: dir, env: { ...process.env, DEVCYCLE_RUNS_DIR: makeTempDir("depth-probe-runs-") } });
+}
+const PLANNED = [pending("planning", DEEP), t(19, DEEP)];
+
+test("cli: --stage at a stage change looks ahead, and the printed line names the added part", () => {
+  const reset = probed(PLANNED, ["--json", "--stage", "execution"]);
+  assert.deepEqual([reset.action, reset.rule, reset.nextTurns, reset.nextTurnsSource], ["reset", "cost", 17, "fallback"]);
+  assert.match(spawnProbe(PLANNED, ["--stage", "execution"]).stdout,
+    /reset: reset \(cost rule: carrying has cost \$0\.46, the next stage would add \$0\.39, a reset costs \$0\.61, default estimate\)/);
+});
+
+test("cli: wave to wave, no mark, a quoted mark, no --stage, done and a subagent do not look ahead", () => {
+  const cases = {
+    "wave to wave": [[pending("execution", DEEP), t(19, DEEP)], ["--stage", "execution"]],
+    "no mark": [t(20, DEEP), ["--stage", "execution"]],
+    "quoted mark": [[mark("cat notes.txt", pendingLine(STAMP, "planning"), DEEP), t(19, DEEP)], ["--stage", "execution"]],
+    "no --stage": [PLANNED, []],
+    done: [PLANNED, ["--stage", "done"]],
+    subagent: [PLANNED, ["--stage", "execution", "--agent", "a1"]],
+  };
+  for (const [name, [records, args]] of Object.entries(cases)) assert.equal("expected" in probed(records, ["--json", ...args]), false, name);
+});
+
+test("depthLine: the turns' source is named only where it differs from the reset cost's", () => {
+  const line = (nextTurnsSource) => depthLine({ depth: 320_000, model: "claude-opus-5-5", window: 1_000_000, fraction: 0.32, band: "hard-stop",
+    reset: { action: "reset", rule: "cost", carried: 1.52, expected: 0.76, nextTurnsSource, resetCost: 2.11, resetCostSource: "measured" } });
+  assert.match(line("measured"), /\(cost rule: carrying has cost \$1\.52, the next stage would add \$0\.76, a reset costs \$2\.11, measured\)$/);
+  assert.match(line("fallback"), /the next stage would add \$0\.76 \(default estimate\), a reset costs \$2\.11, measured\)$/);
 });

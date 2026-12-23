@@ -64,7 +64,8 @@ commit-sensor refreshes it on each commit, so no `stage` boundary carries a step
 probe the stage budget names —
 `node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/delegation.md the-stage-budget`
 prints it — and copy its numbers into the field, its `reset:` answer included. At a boundary pass
-`--stage <the next stage>`: the reset being priced is the one into that stage. A failed probe is
+`--stage <the next stage>`: that prices the reset into it and, at a stage
+change, the carry expected over it. Never pass it inside a stage. A failed probe is
 written `Context depth: unknown (<the probe's one-line reason>)`.
 
 At a wave → wave boundary within execution the first field is instead `Wave completed: <n> of
@@ -111,8 +112,7 @@ Bias control at branch review lives in `playbooks/reviewing-code.md` § 4: every
 
 **What a `Reset rule` row does.** The depth probe's `reset:` answer, priced for the next stage
 (`scripts/reset-rule.mjs` owns the rule), picks the row's action: `Continue` when it answers
-`continue` (carrying this context has cost less than a reset into that stage), and
-`Clear + /devcycle:continue` on any other answer — `reset`, `reset-at-boundary` (the cost could
+`continue`, and `Clear + /devcycle:continue` on any other answer — `reset`, `reset-at-boundary` (the cost could
 not be computed and the fallback bands of `scripts/depth-bands.mjs` say stop), or `unknown`. A
 fallback answer says it is one; it is never free to stay.
 

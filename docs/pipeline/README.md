@@ -229,7 +229,8 @@ workflow instead of implementer waves.
 
 Every stage boundary writes a handoff block that says whether to go on. At most boundaries the reset
 rule ([`scripts/reset-rule.mjs`](../../scripts/reset-rule.mjs)) decides: the walk continues in the
-same session while carrying its context has cost less than a reset into the next stage, and otherwise
+same session while what its context has cost to carry, plus what the next stage is expected to add,
+stays under the cost of a reset, and otherwise
 devcycle halts and asks you to run `/clear` and then `/devcycle:continue`. Some boundaries are fixed:
 entering on-device verification, or re-entering it after a fix, asks for a fresh session.
 [`references/handoff.md`](../../references/handoff.md) owns the table, so a cycle plays out as

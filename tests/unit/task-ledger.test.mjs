@@ -11,6 +11,7 @@ import {
   rejectedOutcome, taskFacts, verifiedFailures,
   GATE_EVENT, GATE_RETRIED_OUTCOME, gateHeldOutcome, heldStatus, gateNarrowedOutcome,
 } from "../../scripts/task-ledger.mjs";
+import { pendingLine, transcriptStage } from "../../scripts/depth-probe.mjs";
 
 const LEDGER_MODULE = new URL("../../scripts/task-ledger.mjs", import.meta.url).href;
 const RUN = "0123456789abcdef";
@@ -352,3 +353,16 @@ test("the gate event's outcomes are owned here and the held exit status reads ba
   assert.equal(heldStatus(GATE_RETRIED_OUTCOME), null);
   assert.equal(gateNarrowedOutcome("node --test tests/unit/a.test.mjs"), "narrowed (plan gate: node --test tests/unit/a.test.mjs)");
 });
+
+test("depthReading: right after a planning boundary it prices execution without looking ahead", () => withRunsDir(() => {
+  const env = sessionAt("claude-opus-5", 160_000);
+  const [slug] = readdirSync(env.CLAUDE_DOCTOR_PROJECTS);
+  const file = join(env.CLAUDE_DOCTOR_PROJECTS, slug, "sess-1.jsonl");
+  const [request] = readFileSync(file, "utf8").trim().split("\n").map((l) => JSON.parse(l));
+  const call = { type: "tool_use", id: "m1", name: "Bash", input: { command: "node scripts/handoff-mark.mjs --state .devcycle/state.md --pending" } };
+  writeFileSync(file, [{ ...request, message: { ...request.message, content: [call] } },
+    { type: "user", message: { content: [{ type: "tool_result", tool_use_id: "m1", content: pendingLine("2026-12-03T10:00:00Z", "planning") }] } },
+  ].map((r) => JSON.stringify(r)).join("\n") + "\n");
+  assert.equal(transcriptStage(file).marked, "planning");
+  assert.equal("expected" in depthReading(env, "/work/repo").reset, false);
+}));
