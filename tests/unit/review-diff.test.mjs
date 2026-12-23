@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { delimiter, dirname, isAbsolute, join, relative } from "node:path";
 import { pathToFileURL } from "node:url";
 import { DIFF_FILE, PAGE_BYTES, PAGE_LINES, proveDiff, receiptProblem, renderDiff, unpaged, writeDiff } from "../../scripts/review-diff.mjs";
@@ -155,13 +155,37 @@ test("a binary file, a left-out file and a moved file can each be replaced by a 
 });
 
 test("the user's git settings do not change the file", () => {
-  const { repo, range } = branchWith({ "src/a.js": "one\n\ntwo\n", ".gitattributes": "*.js diff=upper\n" });
+  const repo = makeRepo();
+  stage(repo, "100644", "src/a.js", numbered(12));
+  stage(repo, "100644", "src/kind.txt", "was a file\n");
+  commitIndex(repo, "base");
+  put(repo, ".gitattributes", "*.js diff=upper\n");
+  sh("git", ["add", ".gitattributes"], { cwd: repo });
+  stage(repo, "100644", "src/a.js", numbered(12).replace("value6 ", "changed "));
+  stage(repo, "120000", "src/kind.txt", "a.js");
+  commitIndex(repo, "change");
+  const range = { base: head(repo, "HEAD~1"), branch: head(repo), cwd: repo };
   const before = renderDiff(range).text;
   for (const [key, value] of [["color.ui", "always"], ["diff.noprefix", "true"], ["diff.context", "0"], ["diff.external", "false"],
     ["diff.suppressBlankEmpty", "true"], ["diff.upper.textconv", "tr a-z A-Z <"]]) sh("git", ["config", key, value], { cwd: repo });
   assert.equal(renderDiff(range).text, before);
   config(repo, "core.abbrev", "40");
-  withEnv({ GIT_DIFF_OPTS: "--unified=0", GIT_LITERAL_PATHSPECS: "1" }, () => assert.equal(renderDiff(range).text, before));
+  // One at a time: where it reaches git, each changes or stops the diff by itself.
+  for (const vars of [{ GIT_DIFF_OPTS: "--unified=0" }, { GIT_LITERAL_PATHSPECS: "1" }]) {
+    withEnv(vars, () => assert.equal(renderDiff(range).text, before));
+  }
+});
+
+test("the user's own attributes file and git config take no line out of the diff", () => {
+  const { dir, range } = branchWith({ "src/a.js": "added js\n", "src/b.ts": "added ts\n" });
+  const home = makeTempDir("devcycle-home-");
+  put(home, ".config/git/attributes", "*.js -diff\n");
+  put(home, "ts-attributes", "*.ts -diff\n");
+  put(home, ".gitconfig", `[core]\n\tattributesFile = ${join(home, "ts-attributes").replaceAll("\\", "/")}\n`);
+  const out = withEnv({ HOME: home, XDG_CONFIG_HOME: join(home, ".config") }, () => writeDiff(dir, range));
+  const text = readFileSync(out.file, "utf8");
+  assert.ok(hasLine(text, "+added js"), "the attributes under XDG_CONFIG_HOME reached the diff");
+  assert.ok(hasLine(text, "+added ts"), "the attributes file named in ~/.gitconfig reached the diff");
 });
 
 test("the diff starts at the merge base, not at the base's tip", () => {
@@ -355,22 +379,108 @@ test("the written path is absolute when the directory is given relative", () => 
   assert.equal(out.file, join(dir, DIFF_FILE));
 });
 
-// A `git` on PATH that reports one added line too many, so the patch and the count disagree.
-test("writeDiff refuses the file it wrote when its lines do not match git's count", { skip: process.platform === "win32" }, () => {
-  const { dir, range } = branchWith({ "src/a.js": "one\n" });
+// Runs `body` with a `git` on PATH that runs `script`, which finds the arguments in `args` and the real
+// git's path in `real`.
+function withGitShim(script, body) {
   const real = process.env.PATH.split(delimiter).map((d) => join(d, "git")).find((path) => existsSync(path));
   const shim = makeTempDir("devcycle-git-shim-");
   writeFileSync(join(shim, "git"), `#!${process.execPath}
 const { spawnSync } = require("node:child_process");
+const real = ${JSON.stringify(real)};
 const args = process.argv.slice(2);
-const r = spawnSync(${JSON.stringify(real)}, args, { stdio: ["inherit", "pipe", "inherit"] });
+${script}`);
+  chmodSync(join(shim, "git"), 0o755);
+  return withEnv({ PATH: `${shim}${delimiter}${process.env.PATH}` }, body);
+}
+
+// A `git` on PATH that reports one added line too many, so the patch and the count disagree.
+test("writeDiff refuses the file it wrote when its lines do not match git's count", { skip: process.platform === "win32" }, () => {
+  const { dir, range } = branchWith({ "src/a.js": "one\n" });
+  const script = `const r = spawnSync(real, args, { stdio: ["inherit", "pipe", "inherit"] });
 const out = r.stdout.toString("latin1");
 process.stdout.write(args.includes("--numstat") ? out.replace("1\\t0\\t", "2\\t0\\t") : out, "latin1");
 process.exitCode = r.status;
-`);
-  chmodSync(join(shim, "git"), 0o755);
-  assert.throws(() => withEnv({ PATH: `${shim}${delimiter}${process.env.PATH}` }, () => writeDiff(dir, range)),
-    /holds \+1 -0 for src\/a\.js, git reports \+2 -0/);
+`;
+  assert.throws(() => withGitShim(script, () => writeDiff(dir, range)), /holds \+1 -0 for src\/a\.js, git reports \+2 -0/);
+});
+
+// A branch that moves each named file across the excluded boundary: the first half into build/, the
+// rest out of it.
+function movesAcross(names) {
+  const repo = makeRepo();
+  const moves = names.map((name, i) => (i < names.length / 2 ? [`src/${name}`, `build/${name}`] : [`build/${name}`, `src/${name}`]));
+  for (const [from] of moves) put(repo, from, numbered(3, `// ${from}\n`));
+  commitAll(repo, "base");
+  for (const [from, to] of moves) {
+    mkdirSync(dirname(join(repo, to)), { recursive: true });
+    renameSync(join(repo, from), join(repo, to));
+  }
+  commitAll(repo, "move");
+  return { repo, moves, range: { base: head(repo, "HEAD~1"), branch: head(repo), cwd: repo } };
+}
+
+// writeDiff's output, and the command line of each git call it made.
+function writeDiffCounted(repo, range) {
+  const log = join(makeTempDir("devcycle-git-log-"), "calls");
+  const script = `require("node:fs").appendFileSync(${JSON.stringify(log)}, JSON.stringify(args.join(" ")) + "\\n");
+process.exitCode = spawnSync(real, args, { stdio: "inherit" }).status;
+`;
+  const out = withGitShim(script, () => writeDiff(reviewDir(repo), range));
+  return { out, calls: readFileSync(log, "utf8").trim().split("\n").map((line) => JSON.parse(line)) };
+}
+
+function assertSideShown(out, moves) {
+  const text = readFileSync(out.file, "utf8");
+  for (const [from, to] of moves) {
+    assert.ok(hasLine(text, from.startsWith("src/") ? `-// ${from}` : `+// ${from}`), `the move to ${to} lost its lines`);
+  }
+}
+
+test("the number of git calls does not grow with the number of moves", { skip: process.platform === "win32" }, () => {
+  const [few, many] = [2, 12].map((count) => {
+    const { repo, moves, range } = movesAcross(Array.from({ length: count }, (_, i) => `moved${i}.js`));
+    const { out, calls } = writeDiffCounted(repo, range);
+    assertSideShown(out, moves);
+    return calls.length;
+  });
+  assert.equal(many, few);
+});
+
+test("thousands of characters of moved paths go on command lines Windows would take", { skip: process.platform === "win32" }, () => {
+  const { repo, moves, range } = movesAcross(Array.from({ length: 400 }, (_, i) => `${"long-name-".repeat(18)}${i}.js`));
+  const { out, calls } = writeDiffCounted(repo, range);
+  assertSideShown(out, moves);
+  const longest = Math.max(...calls.map((call) => call.length));
+  assert.ok(longest < 32_767, `a git command line is ${longest} characters`);
+});
+
+test("a partial clone with a non-ASCII moved file needs no blob of an unchanged neighbour", () => {
+  const repo = makeRepo();
+  // Read as a pattern, the two bytes of "é" would also match "ab.js", whose blob the clone never fetches.
+  put(repo, "build/é.js", "moved\n");
+  put(repo, "ab.js", "never changed\n");
+  commitAll(repo, "base");
+  renameSync(join(repo, "build/é.js"), join(repo, "é.js"));
+  commitAll(repo, "move");
+  config(repo, "uploadpack.allowFilter", "true");
+  const clone = join(makeTempDir("devcycle-partial-"), "clone");
+  sh("git", ["clone", "-q", "--no-checkout", "--filter=blob:none", pathToFileURL(repo).href, clone]);
+  const out = writeDiff(reviewDir(clone), { base: head(repo, "HEAD~1"), branch: head(repo), cwd: clone });
+  assert.ok(hasLine(readFileSync(out.file, "utf8"), "+moved"));
+});
+
+test("a moved file whose name is stored with a combining accent keeps its lines", () => {
+  const repo = makeRepo();
+  const name = "e\u0301.js";
+  // Or macOS would record the composed form of the name instead.
+  config(repo, "core.precomposeunicode", "false");
+  stage(repo, "100644", `build/${name}`, "moved\n");
+  commitIndex(repo, "base");
+  sh("git", ["update-index", "--force-remove", `build/${name}`], { cwd: repo });
+  stage(repo, "100644", name, "moved\n");
+  commitIndex(repo, "move");
+  const out = writeDiff(reviewDir(repo), { base: head(repo, "HEAD~1"), branch: head(repo), cwd: repo });
+  assert.ok(hasLine(readFileSync(out.file, "utf8"), "+moved"));
 });
 
 test("the page limits name the platform row they are derived from", () => {

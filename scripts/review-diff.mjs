@@ -87,15 +87,45 @@ function byFile(sections, files, holder) {
 
 const patchSections = (patch) => (patch === "" ? [] : patch.split(SECTION));
 
+// An argument is passed as UTF-8, so only a name that is UTF-8 can be named exactly. In any other, `?`
+// stands for each byte that would be recoded or read as a pattern, and the exact path is picked from the
+// matches. A match that is not asked for has its blob read too, which a partial clone may not hold.
+function pathspec(path) {
+  const name = Buffer.from(path, "latin1").toString("utf8");
+  return Buffer.from(name, "utf8").toString("latin1") === path
+    ? `:(top,literal)${name}`
+    : `:(top,glob)${path.replace(/[^A-Za-z0-9 ._/-]/g, "?")}`;
+}
+
+// Windows refuses a command line over 32,767 characters; the rest is room for git's own arguments and
+// for quoting.
+const PATHSPEC_BYTES = 20_000;
+
+function batches(specs) {
+  const out = [];
+  let bytes = Infinity;
+  for (const spec of specs) {
+    const size = Buffer.byteLength(spec) + 1;
+    if (bytes + size > PATHSPEC_BYTES) {
+      out.push([]);
+      bytes = 0;
+    }
+    out.at(-1).push(spec);
+    bytes += size;
+  }
+  return out;
+}
+
 // git's diff of some paths against the empty tree: every line of each file, as added or as removed.
 function oneSide(run, a, b, paths) {
-  // git would read some characters of a path as a pattern, and a byte outside ASCII does not survive
-  // being passed back as an argument. `?` stands for each of those; the exact path is picked from the
-  // matches.
-  const range = [a, b, "--", ...paths.map((path) => `:(top,glob)${path.replace(/[^A-Za-z0-9 ._/-]/g, "?")}`)];
-  const files = changedFiles(run([...DIFF_TREE, "--numstat", "-z", ...range]));
-  const sections = byFile(patchSections(run([...DIFF_TREE, "-p", ...range])), files, "git's patch");
-  return new Map(files.map((f, i) => [f.path, { ...f, sections: sections[i] }]));
+  // Or macOS composes the accents in an argument, and a name stored with separate ones is not found.
+  const diffTree = ["-c", "core.precomposeunicode=false", ...DIFF_TREE];
+  return new Map(batches(paths.map(pathspec)).flatMap((specs) => {
+    const range = [a, b, "--", ...specs];
+    const files = changedFiles(run([...diffTree, "--numstat", "-z", ...range]));
+    const sections = byFile(patchSections(run([...diffTree, "-p", ...range])), files, "git's patch");
+    return files.map((f, i) => [f.path, { ...f, sections: sections[i] }]);
+  }));
 }
 
 // Every changed file with its counts and its sections of the patch.
@@ -118,9 +148,11 @@ function changes(run, from, branch) {
   const sections = byFile(patchSections(run([...DIFF_TREE, "-p", ...range])), files, "git's patch");
   // A move between a left-out path and any other is listed as the removal of the old file and the addition
   // of the new one, so the side that is not left out keeps its lines.
-  return files.flatMap((f, i) => (f.oldPath !== undefined && isExcluded(f.oldPath) !== isExcluded(f.path)
-    ? [oneSide(run, from, empty, [f.oldPath]).get(f.oldPath), oneSide(run, empty, branch, [f.path]).get(f.path)]
-    : [{ ...f, sections: sections[i] }]));
+  const crossing = (f) => f.oldPath !== undefined && isExcluded(f.oldPath) !== isExcluded(f.path);
+  const moved = files.filter(crossing);
+  const removed = oneSide(run, from, empty, moved.map((f) => f.oldPath));
+  const added = oneSide(run, empty, branch, moved.map((f) => f.path));
+  return files.flatMap((f, i) => (crossing(f) ? [removed.get(f.oldPath), added.get(f.path)] : [{ ...f, sections: sections[i] }]));
 }
 
 function headerOf(mergeBaseSha, branch, files, shown) {
