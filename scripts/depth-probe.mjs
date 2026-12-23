@@ -168,8 +168,9 @@ const resultText = (content) => (typeof content === "string" ? content
 export const pendingLine = (stamp, stage) => `handoff: pending ${stamp}${stage ? ` stage=${stage}` : ""}`;
 export const readyLine = (stamp) => `handoff: ready ${stamp}`;
 const MARK_LINE = /^handoff: (pending|ready) \S+(?: stage=(\S+))?$/gm;
+// scripts/fast-path.mjs close marks the handoff itself, so its call is one too.
 export const isMarkCall = (content) => content?.type === "tool_use" && content.name === "Bash" &&
-  /handoff-mark\.mjs/.test(content.input?.command ?? "");
+  /handoff-mark\.mjs|fast-path\.mjs["']?\s+close\b/.test(content.input?.command ?? "");
 // A pending line without a stage is no mark: resume-check.mjs prints the state row in that shape, and one
 // call can run both scripts.
 export const markLines = (content) => [...resultText(content).matchAll(MARK_LINE)]
