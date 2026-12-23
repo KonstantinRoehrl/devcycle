@@ -126,13 +126,12 @@ function verdictFor(interval, direction) {
   return "unresolved";
 }
 
-// The journal is keyed by session; a run is not. `readRunRecords` (scripts/doctor.mjs) windows
-// `workload` per session, and a run predating the `triage` row writes its workload line at the
-// finish stage -- the last window -- so an implementer dispatched in an earlier window resolves
-// `workload: null` on its own session record and loses its class. § 2's join table keys the task
-// class, the round-1 verdict and the rework attempts on runId, so this folds the per-session
-// records of one run into one scope. It is done here rather than in `readRunRecords` because that
-// reader's other consumers (doctor's own per-session summarizers) want the per-session view.
+// The journal is keyed by session; a run is not. `readRunRecords` (scripts/doctor.mjs) keeps
+// verdicts and dispatches per session window, so a task dispatched in one window and reviewed or
+// reworked in another would lose its outcome there. § 2's join table keys the task class, the
+// round-1 verdict and the rework attempts on runId, so this folds the per-session records of one
+// run into one scope. It is done here rather than in `readRunRecords` because that reader's other
+// consumers (doctor's own per-session summarizers) want the per-session view.
 function runScopes(runRecords) {
   const scopeOf = new Map();  // sessionHash -> the scope its run shares
   const byRun = new Map();

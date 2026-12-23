@@ -197,8 +197,8 @@ export function preflight({ pluginRoot, repoRoot }) {
 }
 
 // `references/resume.md` owns the state file's `branch: <name> (cut from <base> at <sha>)` shape;
-// this is the runtime read of its base sha, the same annotation hooks/workload-sensor.mjs measures
-// a cycle's diff from. Null when there is no state file or no annotation in it.
+// this is the runtime read of its base sha. The run's size may be measured from a nearer commit
+// (`references/branch.md` § Committing). Null when there is no state file or no annotation in it.
 function recordedBase(repoRoot) {
   let text;
   try {

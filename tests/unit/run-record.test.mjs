@@ -9,6 +9,7 @@ import { gitInit, makeRepo, slowTier } from "./helpers.mjs";
 import platform from "../../workflows/lib/platform.js";
 import { repoSlug, hashSession, recordPath, gitToplevel, diffStats, runRows } from "../../scripts/run-record.mjs";
 import { readRunRecords } from "../../scripts/doctor.mjs";
+import { EFFORT_LEVELS } from "../../scripts/claude-settings.mjs";
 
 const SCRIPT = fileURLToPath(new URL("../../scripts/run-record.mjs", import.meta.url));
 const REPO_ROOT = fileURLToPath(new URL("../..", import.meta.url));
@@ -22,13 +23,17 @@ const HOME_REPO = `${SLASH}Users${SLASH}someone${SLASH}Programming${SLASH}devcyc
 const SESSION_ID = ["d5a1382d", "b2d7", "487c", "a88b", "be6d0f794308"].join("-");
 const SESSION_HEAD = new RegExp(SESSION_ID.slice(0, 8));
 
-function run(args, runsDir) {
+// The session variables a live Claude Code session exports are dropped, so `new` never reads the
+// transcript of whoever runs the suite; a test that wants one passes it in `env`.
+const { CLAUDE_CODE_SESSION_ID: _id, CLAUDE_EFFORT: _effort, CLAUDE_DOCTOR_PROJECTS: _projects, ...BASE_ENV } = process.env;
+
+function run(args, runsDir, { env = {}, cwd } = {}) {
   // recordPath() reads DEVCYCLE_RUNS_DIR from whichever process calls it, so the assertions
   // below need it set here too, not just in the spawned child.
   process.env.DEVCYCLE_RUNS_DIR = runsDir;
   return spawnSync(process.execPath, [SCRIPT, ...args], {
-    encoding: "utf8",
-    env: { ...process.env, DEVCYCLE_RUNS_DIR: runsDir },
+    encoding: "utf8", cwd,
+    env: { ...BASE_ENV, DEVCYCLE_RUNS_DIR: runsDir, ...env },
   });
 }
 
@@ -608,7 +613,7 @@ test("append --kind triage writes a schema-valid triage line", () => {
     .split("\n").filter(Boolean).map(JSON.parse);
   const triage = lines.find((o) => o.kind === "triage");
   assert.deepStrictEqual(triage,
-    { kind: "triage", runId, requestKind: "bug", entryStage: "brainstorm" });
+    { kind: "triage", runId, requestKind: "bug", entryStage: "brainstorm", expectedFiles: "unknown", expectedPackages: "unknown" });
 });
 
 test("append --kind triage rejects a requestKind outside the enum", () => {
@@ -631,7 +636,7 @@ test("append --kind triage records size when a short path was confirmed, and ref
   const lines = readFileSync(recordPath(gitToplevel(process.cwd()), runId), "utf8")
     .split("\n").filter(Boolean).map(JSON.parse);
   assert.deepStrictEqual(lines.find((o) => o.kind === "triage"),
-    { kind: "triage", runId, requestKind: "feature", entryStage: "fast-path", size: "routine" });
+    { kind: "triage", runId, requestKind: "feature", entryStage: "fast-path", size: "routine", expectedFiles: "unknown", expectedPackages: "unknown" });
   const bad = run(["append", "--run", runId, "--kind", "triage",
     "--requestKind", "feature", "--entryStage", "fast-path", "--size", "huge"], runs);
   assert.notStrictEqual(bad.status, 0);
@@ -1434,4 +1439,153 @@ test("append --kind session records the stage a resume names, and refuses one ou
   assert.strictEqual(row.stage, "execution");
   const bad = run(["append", "--run", runId, "--kind", "session", "--sessionId", "s-2", "--stage", "lunch"], runs);
   assert.notStrictEqual(bad.status, 0);
+});
+
+// --- #683: the size is the calling checkout's own diff, in the shared record ---
+
+const gitIn = (cwd, ...args) => {
+  const r = spawnSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", ...args], { cwd, encoding: "utf8" });
+  assert.strictEqual(r.status, 0, r.stderr);
+  return r.stdout.trim();
+};
+const lastRow = (root, runId, kind) => readFileSync(recordPath(root, runId), "utf8").trim().split("\n")
+  .map((l) => JSON.parse(l)).filter((o) => o.kind === kind).at(-1);
+const WORKLOAD = ["workload", "--run", "0f1e2d3c4b5a6978", "--requestKind", "bug", "--base"];
+
+// A main checkout and a linked worktree one commit (one file) ahead of it.
+function repoWithWorktree() {
+  const main = makeRepo();
+  const base = gitIn(main, "rev-parse", "HEAD");
+  const linked = join(makeTempDir("rr-linked-"), "wt");
+  gitIn(main, "worktree", "add", "-q", "-b", "topic", linked);
+  writeFileSync(join(linked, "own.txt"), "one\ntwo\n");
+  gitIn(linked, "add", "own.txt");
+  gitIn(linked, "commit", "-q", "-m", "own work");
+  return { main, linked, base };
+}
+
+test("workload in a linked worktree measures that worktree and writes to the shared record (#683)", () => {
+  const { main, linked, base } = repoWithWorktree();
+  const r = run([...WORKLOAD, base], makeTempDir("runs-"), { cwd: linked });
+  assert.strictEqual(r.status, 0, r.stderr);
+  const row = lastRow(gitToplevel(main), "0f1e2d3c4b5a6978", "workload");
+  assert.strictEqual(row.filesChanged, 1);
+  assert.strictEqual(row.insertions, 2);
+  assert.strictEqual(row.baseCommit, base);
+});
+
+test("workload with an explicit --repo measures and records in that checkout", () => {
+  const { main, linked, base } = repoWithWorktree();
+  const r = run([...WORKLOAD, base, "--repo", main], makeTempDir("runs-"), { cwd: linked });
+  assert.strictEqual(r.status, 0, r.stderr);
+  assert.strictEqual(lastRow(main, "0f1e2d3c4b5a6978", "workload").filesChanged, 0);
+});
+
+test("workload records the merge-base as its base commit, in full, when the base has moved on", () => {
+  const { main, linked, base } = repoWithWorktree();
+  gitIn(main, "commit", "-q", "--allow-empty", "-m", "main moves on");
+  const r = run([...WORKLOAD, "main"], makeTempDir("runs-"), { cwd: linked });
+  assert.strictEqual(r.status, 0, r.stderr);
+  assert.strictEqual(lastRow(gitToplevel(main), "0f1e2d3c4b5a6978", "workload").baseCommit, base);
+});
+
+// --- #689: the conditions `new` records ---
+
+const assistant = (over = {}, model = "claude-opus-5-6") => ({ type: "assistant", isSidechain: false, version: "2.1.357", effort: "high",
+  message: { model, usage: { input_tokens: 1 } }, ...over });
+
+// Runs `new` in a fresh repo as a session whose transcript holds `records` (null: no transcript file).
+function mintIn(records, env = {}) {
+  const repo = makeRepo();
+  const projects = makeTempDir("rr-projects-");
+  const dir = join(projects, platform.projectSlug(repo));
+  mkdirSync(dir);
+  if (records) writeFileSync(join(dir, `${SESSION_ID}.jsonl`), records.map((o) => JSON.stringify(o)).join("\n") + "\n");
+  const r = run(["new", "--plugin-version", "0.13.0", "--plugin-sha", "ded29c6", "--profile", "standard"], makeTempDir("runs-"),
+    { cwd: repo, env: { CLAUDE_CODE_SESSION_ID: SESSION_ID, CLAUDE_DOCTOR_PROJECTS: projects, ...env } });
+  assert.strictEqual(r.status, 0, r.stderr);
+  assert.match(r.stdout, /^[0-9a-f]{16}\n$/, "the run id is the only stdout");
+  const { claudeCodeVersion, sessionModel, sessionEffort, baseCommit } = lastRow(gitToplevel(repo), r.stdout.trim(), "run");
+  assert.strictEqual(baseCommit, gitIn(repo, "rev-parse", "HEAD"));
+  return [claudeCodeVersion, sessionModel, sessionEffort];
+}
+
+test("new records the version, model and effort of the latest main-thread assistant record", () => {
+  assert.deepStrictEqual(mintIn([
+    assistant({ version: "2.1.300", effort: "low" }, "claude-sonnet-5-6"),
+    assistant({}, "us.anthropic.claude-opus-5-6-v1:0"),
+    assistant({ isSidechain: true, version: "2.1.1", effort: "max" }, "claude-haiku-5-5"),
+    assistant({ version: "2.1.2", effort: undefined }, "<synthetic>"),
+    { type: "user", version: "2.1.3" },
+  ]), ["2.1.357", "claude-opus-5-6", "high"]);
+});
+
+test("new takes the effort from CLAUDE_EFFORT when the record has none", () => {
+  assert.deepStrictEqual(mintIn([assistant({ effort: undefined })], { CLAUDE_EFFORT: "xhigh" }), ["2.1.357", "claude-opus-5-6", "xhigh"]);
+});
+
+test("new records unknown for a condition it cannot read or whose form is not the expected one", () => {
+  const nothing = ["unknown", "unknown", "unknown"];
+  assert.deepStrictEqual(mintIn(null), nothing, "no transcript");
+  assert.deepStrictEqual(mintIn([assistant()], { CLAUDE_CODE_SESSION_ID: "" }), nothing, "no session id");
+  assert.deepStrictEqual(mintIn([{ type: "user" }]), nothing, "no assistant record");
+  assert.deepStrictEqual(mintIn([assistant({ version: "next", effort: "extreme" }, "arn:aws:bedrock:eu-west-1:123456789012:application-inference-profile/acme")]), nothing);
+  assert.deepStrictEqual(mintIn([assistant({}, "claude-acme-prod")]), ["2.1.357", "unknown", "high"], "a deployment name is no model id");
+});
+
+test("new --repo takes the base commit from that checkout, not the one it is called from", () => {
+  const [repo, caller] = [makeRepo(), makeRepo()];
+  gitIn(repo, "commit", "-q", "--allow-empty", "-m", "only here");
+  const r = run(["new", "--repo", repo, "--plugin-version", "0.13.0", "--plugin-sha", "ded29c6", "--profile", "standard"],
+    makeTempDir("runs-"), { cwd: caller });
+  assert.strictEqual(r.status, 0, r.stderr);
+  assert.strictEqual(lastRow(repo, r.stdout.trim(), "run").baseCommit, gitIn(repo, "rev-parse", "HEAD"));
+});
+
+test("the schema's model pattern and effort list match the ones new writes by", () => {
+  const { properties } = subSchemaFor(JSON.parse(readFileSync(join(REPO_ROOT, "tests/fixtures/run-record.schema.json"), "utf8")), "run");
+  const [, plain] = readFileSync(join(REPO_ROOT, "scripts/run-conditions.mjs"), "utf8").match(/PLAIN_MODEL_RE = \/\^(.+)\$\/;/);
+  assert.strictEqual(properties.sessionModel.pattern, `^(unknown|${plain})$`);
+  assert.deepStrictEqual(properties.sessionEffort.enum, [...EFFORT_LEVELS, "unknown"]);
+});
+
+test("new outside a git repository records an unknown base commit", () => {
+  const dir = makeTempDir("rr-no-repo-");
+  const r = run(["new", "--plugin-version", "0.13.0", "--plugin-sha", "ded29c6", "--profile", "standard"], makeTempDir("runs-"), { cwd: dir });
+  assert.strictEqual(r.status, 0, r.stderr);
+  assert.strictEqual(lastRow(gitToplevel(dir), r.stdout.trim(), "run").baseCommit, "unknown");
+});
+
+// --- #689: the upfront size ---
+
+test("append --kind triage records both size estimates and refuses an undeclared band", () => {
+  const runs = makeTempDir("runs-");
+  const triage = (...bands) => run(["append", "--run", "0f1e2d3c4b5a6978", "--repo", "/tmp/demo-bands", "--kind", "triage",
+    "--requestKind", "bug", "--entryStage", "planning", ...bands], runs);
+  assert.strictEqual(triage("--expectedFiles", "3-10", "--expectedPackages", "1").status, 0);
+  const row = lastRow("/tmp/demo-bands", "0f1e2d3c4b5a6978", "triage");
+  assert.deepStrictEqual([row.expectedFiles, row.expectedPackages], ["3-10", "1"]);
+  const refused = triage("--expectedFiles", "5");
+  assert.strictEqual(refused.status, 1);
+  assert.match(refused.stderr, /"expectedFiles" value "5" is not one of 1-2 \| 3-10 \| 11-30 \| 31\+ \| unknown/);
+});
+
+test("run, triage and workload rows written before these fields stay valid", () => {
+  const schema = JSON.parse(readFileSync(join(REPO_ROOT, "tests/fixtures/run-record.schema.json"), "utf8"));
+  const NEW_FIELDS = ["claudeCodeVersion", "sessionModel", "sessionEffort", "baseCommit", "expectedFiles", "expectedPackages"];
+  for (const kind of ["run", "triage", "workload"]) {
+    const golden = GOLDEN.find((o) => o.kind === kind);
+    const old = Object.fromEntries(Object.entries(golden).filter(([field]) => !NEW_FIELDS.includes(field)));
+    assert.notDeepStrictEqual(old, golden, `the golden ${kind} row carries a new field`);
+    assert.deepStrictEqual(validate(old, subSchemaFor(schema, kind)), []);
+  }
+});
+
+test("importing run-record.mjs does not load the transcript reader", () => {
+  const script = `const { registerHooks } = await import("node:module");
+    const seen = []; registerHooks({ load: (url, ctx, next) => { seen.push(url); return next(url, ctx); } });
+    await import(${JSON.stringify(new URL("../../scripts/run-record.mjs", import.meta.url).href)});
+    console.log(seen.filter((u) => /run-conditions|depth-probe/.test(u)).length, seen.length > 1);`;
+  const r = spawnSync(process.execPath, ["--input-type=module", "-e", script], { encoding: "utf8" });
+  assert.strictEqual(r.stdout.trim(), "0 true", r.stderr);
 });

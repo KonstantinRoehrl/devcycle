@@ -107,11 +107,11 @@ writes at the start of the run. And a non-zero exit stops the finish exactly as 
 does: surface the finding rather than reporting a green cycle over it.
 
 **Refresh the run's workload signature (before closing the state file).** The
-`hooks/workload-sensor.mjs` commit-sensor owns collection: it re-derives the run's `workload` record
-on every HEAD-advancing commit, so by now the record is already written progressively. In a repo with
-hooks disabled, append it once yourself — the run id from `.devcycle/state.md`'s `run:` line, the base
-from its `branch:` annotation (`references/branch.md` owns the shape; the sensor's merge-base fallback
-covers a missing one), `requestKind` from the confirmed triage kind:
+`hooks/workload-sensor.mjs` commit-sensor owns collection and re-derives the run's `workload` record
+as the cycle commits. In a repo with hooks disabled, append it once yourself — the run id from
+`.devcycle/state.md`'s `run:` line, `requestKind` from the confirmed triage kind, and the base by the
+run-size rule, which also says when to record nothing; read it with
+`node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/branch.md committing`:
 
 ```bash
 node "${CLAUDE_PLUGIN_ROOT}/scripts/run-record.mjs" workload \

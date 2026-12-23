@@ -239,7 +239,7 @@ test("a promotion carrying no culprit id contributes nothing rather than an empt
 test("versionProfileTable counts a run's planned tasks once across its task-bearing sessions", () => {
   const workload = { plannedTaskCount: 3 };
   const session = (id, runId) => sum({
-    id, runId, workload, mainTurns: 6, subagentTurns: 0, turnsByStage: { execution: { main: 6, subagent: 0 } },
+    id, runId, workload, wroteWorkload: true, mainTurns: 6, subagentTurns: 0, turnsByStage: { execution: { main: 6, subagent: 0 } },
   });
   const [oneRun] = versionProfileTable([session("aaaaaaaa", "r1"), session("bbbbbbbb", "r1"), session("cccccccc", "r1")]);
   assert.equal(oneRun.execMainTurnsPerTask, 6);
@@ -1115,14 +1115,14 @@ test("compliance candidates render one aggregated line per type across sessions 
   assert.match(lines[0], /inherited-model inherited=5\/9 sessions=2/);
 });
 
-test("the Workload (observed) warning counts sessions, and missing-workload candidates of the same requestKind collapse to one line (#128)", () => {
+test("the Workload (observed) warning counts cycles, and missing-workload candidates of the same requestKind collapse to one line (#128)", () => {
   const mk = (id, commits) => sum({ id, pluginVersion: "0.12.0",
     complianceCandidates: [{ type: "missing-workload", commits, requestKind: "feature", sessions_sampled: 1 }] });
   const out = renderReport([mk("m1", 1), mk("m2", 2)], ctx());
   assert.match(out, /> 2 cycle\(s\) committed work but recorded no workload/);
   const lines = out.split("\n").filter((l) => l.includes("CANDIDATE: missing-workload"));
-  assert.equal(lines.length, 1, "two sessions of the same requestKind must render ONE aggregated candidate line, not two n=1 lines");
-  assert.match(lines[0], /missing-workload commits=3 requestKind=feature sessions=2/);
+  assert.equal(lines.length, 1, "two cycles of the same requestKind must render ONE aggregated candidate line, not two n=1 lines");
+  assert.match(lines[0], /missing-workload commits=3 requestKind=feature cycles=2/);
 });
 
 test("every section carries a one-line gloss", () => {

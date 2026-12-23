@@ -117,17 +117,20 @@ export function makeBenchRepo({ active, driven = false, ahead = false, sessionId
 
   git(root, ["commit", "-q", "--allow-empty", "-m", "bench"]);
   const sha = git(root, ["rev-parse", "HEAD"]);
-  const branch = git(root, ["rev-parse", "--abbrev-ref", "HEAD"]);
+  const cutFrom = git(root, ["rev-parse", "--abbrev-ref", "HEAD"]);
+  // A cycle works on a topic branch: the workload sensor records nothing on a default branch.
+  const branch = "bench-topic";
+  git(root, ["checkout", "-q", "-b", branch]);
   const runId = randomBytes(8).toString("hex");
   mkdirSync(join(root, ".devcycle"));
   const statePath = join(root, ".devcycle", "state.md");
   writeFileSync(statePath, [
-    "# devcycle state", "- format: 2", "- stage: execution", `- root: ${root}`, `- branch: ${branch} (cut from ${branch} at ${sha.slice(0, 7)})`,
+    "# devcycle state", "- format: 2", "- stage: execution", `- root: ${root}`, `- branch: ${branch} (cut from ${cutFrom} at ${sha.slice(0, 7)})`,
     "- request: bench", "- kind: chore", "- size: none", "- scope: none", "- audit: none", "- diagnosis: none", "- spec: none",
     "- plan: docs/plan.md", "- plan-counts: planned=1 waves=1", "- ledger: .devcycle/ledger.md", "- checklist: none", `- run: ${runId}`,
     "- configured: no", "- updated: 2026-12-20T10:00:00Z", "",
   ].join("\n"));
-  writeFileSync(join(root, ".devcycle", "ledger.md"), `Plan: \`docs/plan.md\`\nRun: \`${runId}\`\nBranch: \`${branch}\` (cut from \`${branch}\` at \`${sha.slice(0, 7)}\`)\nProfile: \`standard\` (evidence tail 40 lines)\n\n`);
+  writeFileSync(join(root, ".devcycle", "ledger.md"), `Plan: \`docs/plan.md\`\nRun: \`${runId}\`\nBranch: \`${branch}\` (cut from \`${cutFrom}\` at \`${sha.slice(0, 7)}\`)\nProfile: \`standard\` (evidence tail 40 lines)\n\n`);
 
   // recordPath reads DEVCYCLE_RUNS_DIR from the process environment, so it is set for this one call.
   const saved = process.env.DEVCYCLE_RUNS_DIR;

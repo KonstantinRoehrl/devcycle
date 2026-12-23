@@ -5,6 +5,24 @@ reversal have somewhere to point. Newest first. Each entry: the decision, why, a
 supersedes. Historical documents (the dry-run report, platform notes, the founding spec)
 are evidence of their moment — they get a forward pointer here, never a rewrite.
 
+## 2026-12-23 — A run record holds the run's own size, its conditions and an upfront estimate (#683, #689)
+
+**Decision:** `run-record.mjs workload` measures the checkout it is called from, and the commit sensor measures from the branch point nearest to HEAD, as `references/branch.md` § Committing says. `run-record.mjs new` reads the creating session's Claude Code version, model and effort from its transcript, and HEAD, itself. The triage row carries two bands the coordinator guesses from the request, `expectedFiles` and `expectedPackages`. Doctor takes a run's last workload row, gives a run with planned tasks and 0 changed files no size, and decides `missing-workload` once per run. The finish stage, which writes the row by hand where hooks are disabled, reads § Committing itself: a bare mention of the rule is one an agent does not open.
+
+**Why:** in a linked worktree the size was the main checkout's, and after a rebase it held other people's commits: one run went from 384 to 3841 insertions at finish. A run's conditions and its expected size cannot be recovered later. The script reads the conditions because a model can misname itself, and later means a deleted transcript. Two bands are as precise as a guess is, and counting the paths a request names is wrong for a vague one. #668 was doctor asking per session window: an interrupted session wrote the workload, a later one booked the commit.
+
+**Not done:** doctor does not match or group on the new fields until there is data, and old records are never rewritten.
+
+**Supersedes:** the sensor's use of the recorded cut point whenever the `branch:` line carries one.
+
+```text
+budget: context-budget.json commands/continue.md 92624
+budget: context-budget.json commands/cycle.md 116259
+budget: context-budget.json playbooks/executing-waves.md 134501
+budget: context-budget.json playbooks/finishing-the-cycle.md 48236
+budget: surface-budget.json allHopsBytes:playbooks/planning-waves.md 151596
+```
+
 ## 2026-12-23 — Every lens gets the branch diff as a paged file and returns a receipt (#671)
 
 **Decision:** at branch scope (the check of named review comments aside) the review engine writes the diff once per round to `_diff.txt` in the round's directory (`.devcycle/review/standalone/` when the caller has none), in pages of at most 20,000 bytes and 600 lines. Each page ends in a marker line with a code taken from its content. Lockfiles, built and vendored files are listed with their line counts only, and a binary file has no lines to show. A move between such a path and any other is written as the removal of the old file and the addition of the new one, so the side that is not left out keeps its lines. git makes the diff from an empty bare repository of its own that reads the reviewed repository's objects, so no attributes file, git setting or `GIT_` variable can mark a text file binary, hide a submodule or reshape the patch. A lens reads the pages with Read and returns every code; `scripts/lens-results.mjs` `record`, or `check-receipt` where nothing is stored, refuses a receipt that misses one. After a second failed attempt of the same lens in a round (nothing returned, no readable block, or a refused one), a review that stores results stops and reports it; one that stores none finishes and names the lens as not covered. The engine also prints the reviewer model and the lens count before it dispatches (#680).
