@@ -96,16 +96,16 @@ const startLine = (log) => log.split("\n").find((l) => l.includes("] session 1 s
 test("a driven session starts with no MCP servers and only the kept plugins, and the plugin list never spends a scenario step", async () => {
   const root = makeCycle();
   const r = await drive(root, [{ ledger: [line(1, "dispatched"), DONE[0]] }, { ledger: [DONE[1]], stage: "branch-review" }],
-    { flags: ["--plugins", "impeccable", "--max-usd", "5"], env: { STUB_CLAUDE_PLUGIN_LIST: PLUGIN_LIST } });
+    { flags: ["--plugins", "impeccable"], env: { STUB_CLAUDE_PLUGIN_LIST: PLUGIN_LIST } });
   assert.equal(r.code, 0, r.out);
   assert.equal(r.calls.length, 2, "the plugin list call consumed a scenario step or landed in the call log");
   const argv = r.calls[0].argv;
-  const surface = argv.slice(argv.indexOf("--verbose") + 1, argv.indexOf("--max-budget-usd"));
+  const surface = argv.slice(argv.indexOf("--verbose") + 1);
   assert.deepEqual(surface.slice(0, 4), [...NO_MCP, "--settings"]);
   assert.deepEqual(JSON.parse(surface[4]).enabledPlugins,
     { "token-optimizer@alexgreensh-token-optimizer": false, "engineering@synced": false });
   assert.equal(surface.length, 5);
-  assert.deepEqual(r.calls[1].argv.slice(argv.indexOf("--verbose") + 1, argv.indexOf("--max-budget-usd")), surface, "the list is read once and every session gets the same surface");
+  assert.deepEqual(r.calls[1].argv.slice(r.calls[1].argv.indexOf("--verbose") + 1), surface, "the list is read once and every session gets the same surface");
   const log = readFileSync(join(root, ".devcycle", "drive.log"), "utf8");
   assert.match(startLine(log), new RegExp(`session 1 starts — wave 1, model ${MODEL} \\(ceiling ${MODEL}\\), effort \\S+, plugins devcycle,impeccable,superpowers, mcp none$`));
   assert.doesNotMatch(log, /plugin list unavailable/);
@@ -738,9 +738,17 @@ test("--check-sandbox answers {sandboxed} alone, in a Claude Code session too, a
   const probe = run(["--check-sandbox"], { CLAUDE_CODE_SESSION_ID: "a-session-id" });
   assert.equal(probe.status, 0, probe.stderr);
   assert.deepEqual(JSON.parse(probe.stdout), { sandboxed: false });
-  for (const args of [[], ["--state"], ["--state", "x", "--bogus"], ["--state", "x", "--max-stalls", "0"], ["--state", "x", "--max-usd", "abc"],
-  ])
+  for (const args of [[], ["--state"], ["--state", "x", "--bogus"], ["--state", "x", "--max-stalls", "0"]])
     assert.equal(run(args).status, 2, `expected a usage error for ${JSON.stringify(args)}`);
+});
+
+test("the driver has no dollar cap: --max-usd is an unknown flag and no session is started with a budget", async () => {
+  const refused = spawnSync(process.execPath, [DRIVER, "--state", "x", "--max-usd", "5"], { env: harness().env, encoding: "utf8" });
+  assert.equal(refused.status, 2, refused.stderr);
+  assert.match(refused.stderr, /--max-usd/);
+  const r = await drive(makeCycle(), [{ ledger: DONE, stage: "branch-review" }]);
+  assert.equal(r.code, 0, r.out);
+  assert.equal(r.calls[0].argv.includes("--max-budget-usd"), false);
 });
 
 test("inFlightFiles names the first wave with an uncommitted task and only its uncommitted tasks' files", slowTier(), () => {
@@ -1407,11 +1415,10 @@ test("--model overrides the coordinator only; a Sonnet or Haiku opt-in keeps its
 // 300k uncached input tokens cost $0.60 on claude-sonnet-5-6 ($2 per million) and $1.20 on claude-opus-5-6 ($4).
 test("a session that dies without a result event is priced at the coordinator's model, not the ceiling's", async () => {
   const crashing = { ledger: [line(1, "report-received")], noResult: true, exitCode: 1, usage: { input_tokens: 300_000 } };
-  const r = await drive(makeCycle({ drive: opusRow }), [crashing], { flags: ["--max-usd", "1"] });
-  assert.equal(r.code, 6, r.out);
+  const r = await drive(makeCycle({ drive: opusRow }), [crashing, { ledger: DONE, stage: "branch-review" }]);
+  assert.equal(r.code, 0, r.out);
   assert.equal(r.calls[0].argv[r.calls[0].argv.indexOf("--model") + 1], "claude-sonnet-5-6");
   assert.match(r.out, /session 1 ended — [^\n]*, ~\$0\.60 estimated\n/);
-  assert.match(r.out, /spent \$1\.20 of --max-usd 1/);
 });
 
 test("the coordinator's effort is read from the settings for the coordinator's model, not the ceiling's", async () => {
