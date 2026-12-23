@@ -4,7 +4,8 @@
 // findings file. This module is the one writer of the `dispatch-ended` ledger event and the owner
 // of its cap (references/resume.md § Resuming a wave's per-task position, **Retry caps**). Run as a CLI
 // by the coordinator (`playbooks/executing-waves.md` § Per-task cycle), and as a library by the
-// driver's watchdog, the drive band's progress builder and the SubagentStop sensor, which also asks it
+// driver's watchdog, the drive band's progress builder, the dispatch guard (`briefedDispatch`) and the
+// SubagentStop sensor, which also asks it
 // whether to hold an implementer's early stop (`holdStop`, at most HOLD_CAP per dispatch record, counted in its `holds` / `heldAt`).
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
@@ -22,7 +23,7 @@ import { HelpRequest, UsageError, appendLedgerLine, nextRetry, parseLedgerLine, 
 export const DISPATCH_ENDED = "dispatch-ended";
 // A hold reason is run in a shell that has no plugin-root variable, so its commands name this copy, with
 // forward slashes: a POSIX shell reads a backslash in a path as an escape.
-const ownScript = (name) => `node "${platform.toPosixPath(join(PLUGIN_ROOT, "scripts", name))}"`;
+export const ownScript = (name) => `node "${platform.toPosixPath(join(PLUGIN_ROOT, "scripts", name))}"`;
 // One redispatch per role per task, counted across sessions: a second death of the same role on the
 // same task is systematic, so it is the user's to decide.
 export const DEATH_CAP = 1;
@@ -203,6 +204,27 @@ export function recordRunning(record, { env = process.env, now = Date.now() } = 
   } catch {
     return false;
   }
+}
+
+// Which task briefs a dispatch prompt names, and the first of them whose dispatch record still awaits an
+// agent: this session's, not yet bound, ended or stopped. Of several retries the highest counts. An
+// unreadable record or a missing directory counts as none.
+export function briefedDispatch(root, prompt, { sessionId, role = null }) {
+  const briefs = [...prompt.matchAll(new RegExp(BRIEF_IN_PROMPT, "g"))]
+    .map(([path, task, briefRole, round = "0"]) => ({ path, task, role: briefRole, round: Number(round) }))
+    .filter((b) => !role || b.role === role);
+  const dir = join(root, ".devcycle/dispatch");
+  const files = dispatchFiles(dir);
+  for (const brief of briefs) {
+    const prefix = `${brief.task}-${brief.role}-${brief.round}-`;
+    const open = files
+      .filter((f) => f.startsWith(prefix) && /^\d+\.json$/.test(f.slice(prefix.length)))
+      .map((f) => ({ retry: Number.parseInt(f.slice(prefix.length), 10), record: readJson(join(dir, f)) }))
+      .filter(({ record }) => record?.sessionId === sessionId && !record.agentId && !record.endedAt && !record.stopped)
+      .sort((a, b) => b.retry - a.retry)[0];
+    if (open) return { briefs, brief, record: open.record };
+  }
+  return { briefs, brief: null, record: null };
 }
 
 const owedPath = (task, role, round) => (role === "implementer" ? `.devcycle/reports/${task}.md` : roundFindingsPath(task, round));

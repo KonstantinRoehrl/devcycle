@@ -701,6 +701,11 @@ const ACTING_CASES = [
     proves: "denied the call", proof: (_, run) => askedDeny(run),
   },
   {
+    script: "dispatch-guard.mjs", label: "PreToolUse Agent (a dispatch with no brief)", event: "PreToolUse", tool: "Agent",
+    fields: () => ({ tool_input: { description: "bench", prompt: "bench", subagent_type: "devcycle:implementer" } }),
+    proves: "denied the call", proof: (_, run) => askedDeny(run),
+  },
+  {
     script: "proceed-guard.mjs", label: "Stop (at a Continue boundary, no mark run)", event: "Stop", tool: null,
     setup: (repo) => {
       const statePath = devcycleFile(repo, "state.md");
