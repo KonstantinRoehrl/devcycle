@@ -9,13 +9,14 @@
 // Each commit carries a `Devcycle-Task: <run>/<task>` trailer, so a re-run after a crash finds it
 // and appends only the ledger and run-record lines still missing instead of committing twice.
 import { readFileSync } from "node:fs";
-import { dirname, join, posix, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { spawnSync } from "node:child_process";
 import { requireValue } from "./cli-flags.mjs";
 import { gateCommand, proofPaths, taskFileMap } from "./task-files.mjs";
 import { field } from "./md-field.mjs";
 import { writeCapture } from "./evidence-capture.mjs";
-import { LIMIT_PREFIX, proofLine, proveCommit, provesGreen } from "./commit-proof.mjs";
+import { proofFooter, proveCommit, proveTwice, provesGreen } from "./commit-proof.mjs";
+import { commitPaths, missingGatePaths } from "./gate-paths.mjs";
 import { LockTimeoutError, withFileLock } from "./file-lock.mjs";
 import { eachRecord } from "./jsonl.mjs";
 import { ANSWERS_FILE, narrowingAnswered, readAnswerRecords } from "./hold-answers.mjs";
@@ -132,7 +133,6 @@ const gateCapture = (task) => `.devcycle/evidence/${task}-gate.txt`;
 const PARENT_PREFIX = "# devcycle-proof-parent:";
 const PARENT_CMD_PREFIX = "# devcycle-proof-parent-cmd:";
 const NARROWED_PREFIX = "# devcycle-proof-narrowed:";
-const PROOF_PATHS_PREFIX = "# devcycle-proof-paths:";
 
 function provenAlready(root, task, sha) {
   try {
@@ -222,38 +222,12 @@ function reconcileGateRows(ctx) {
   return appendRows(ctx, specs);
 }
 
-// The directory a `cd`, `--prefix`, `-C`, `--cwd` or `--dir` gives, quoted or bare.
-const GATE_DIRECTORY = /(?:(?:^|[;&|(])\s*cd\s+|(?:^|\s)(?:--prefix|-C|--cwd|--dir)(?:\s+|=))("[^"]*"|'[^']*'|[^\s;&|()'"]+)/g;
-
-// What a gate command may name: each of its words — split at blanks, quotes and shell operators,
-// without a `--flag=` or `VAR=` opening or a `::test` or `:line` selector, a Go `dir/...` pattern
-// read as its directory — read from the root and from each such directory, one at a time, never
-// chained. A Python dotted module name (`tests.test_new`) is not read as a path.
-function gatePaths(testCmd) {
-  const words = testCmd.split(/[\s;&|()<>'"`]+/).map((w) => w.replace(/^[^=]*=/, "").replace(/(::.*|(:\d+)+)$/, "")).filter(Boolean);
-  const bases = ["", ...[...testCmd.matchAll(GATE_DIRECTORY)].map((m) => m[1].replace(/^["']|["']$/g, ""))];
-  return bases.flatMap((base) => words.map((w) => posix.join(base, w).replace(/\/+$/, "").replace(/\/\.\.\.$/, "")));
-}
-
-// A path with every directory above it, as `ls-tree -t` lists a commit's.
-const withDirectories = (path) => path.split("/").map((_, i, parts) => parts.slice(0, i + 1).join("/"));
-
-// Whether the gate command names a file or directory the task has — in its commit, or in or above
-// an entry of its **Files:** though never written — that `parent` lacks. A wildcard is lacking when
-// it matches nothing there.
-function namesMissingPath(ctx, sha, parent) {
-  const tree = (commit) => gitOut(ctx.root, ["ls-tree", "-r", "-t", "-z", "--name-only", commit]).split("\0").filter(Boolean);
-  const own = [...tree(sha), ...[...ctx.files].flatMap(withDirectories)];
-  const base = tree(parent);
-  const holds = (paths, name) => (/[*?]/.test(name) ? paths.some((p) => posix.matchesGlob(p, name)) : paths.includes(name));
-  return gatePaths(ctx.proofCmd).some((name) => holds(own, name) && !holds(base, name));
-}
-
 // Whether a red gate is environmental, not the task's own: the parent lacks nothing the task has
 // that the command names, and is red without the task's change too. A run that could not happen
 // says nothing. `parentRun` is the parent's run, null when none happened.
 function environmentalRed(ctx, sha, parent) {
-  if (parent === "none" || namesMissingPath(ctx, sha, parent)) return { environmental: false, parentRun: null };
+  if (parent === "none" || missingGatePaths(ctx.proofCmd, { files: ctx.files, held: commitPaths(ctx.root, sha), base: commitPaths(ctx.root, parent) }).length)
+    return { environmental: false, parentRun: null };
   const { run, unrunnable } = proveCommit(ctx.root, parent, ctx.proofCmd, { proofPaths: ctx.proofPaths });
   return { environmental: run.status !== 0 && !unrunnable, parentRun: run };
 }
@@ -317,17 +291,10 @@ function recordCommit(ctx, sha) {
 // branch's index, so with another branch checked out a red stops at `branch-mismatch` and the commit stays.
 function proveAndRecord(ctx, sha, action, result) {
   const { root, task } = ctx;
-  const first = proveCommit(root, sha, ctx.proofCmd, { proofPaths: ctx.proofPaths });
-  // A runnable red runs once more: one the rerun turns green was the machine's, never the task's.
-  const rerun = first.run.status !== 0 && !first.unrunnable ? proveCommit(root, sha, ctx.proofCmd, { proofPaths: ctx.proofPaths }) : null;
-  const { run, proof, limits, unrunnable } = rerun ?? first;
-  const runs = rerun ? [first.run, rerun.run] : [first.run];
-  const footer = [
-    proofLine(proof),
-    ...(ctx.narrowTestCmd === undefined ? [] : [`${NARROWED_PREFIX} plan gate=${ctx.testCmd}`]),
-    ...(ctx.proofPaths.length ? [`${PROOF_PATHS_PREFIX} ${ctx.proofPaths.map(({ mode, glob }) => `${mode} ${glob}`).join("; ")}`] : []),
-    ...limits.map((l) => `${LIMIT_PREFIX} ${l}`),
-  ];
+  const { proof, limits, unrunnable, run, runs } = proveTwice(root, sha, ctx.proofCmd, { proofPaths: ctx.proofPaths });
+  const rerun = runs.length > 1;
+  const notes = ctx.narrowTestCmd === undefined ? [] : [`${NARROWED_PREFIX} plan gate=${ctx.testCmd}`];
+  const footer = proofFooter({ proof, limits, proofPaths: ctx.proofPaths, notes });
   const evidenceRef = writeCapture(root, gateCapture(task), runs, footer);
   if (run.status === 0) {
     const retried = rerun ? recordGateNote(ctx, GATE_RETRIED_OUTCOME, evidenceRef) : [];
