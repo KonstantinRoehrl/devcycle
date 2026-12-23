@@ -214,3 +214,11 @@ test("no diff file, and two commits with no shared history, are errors", () => {
   assert.throws(() => writeDiff(dir, { ...range, base: head(repo) }), /share no history/);
   assert.equal(existsSync(join(dir, DIFF_FILE)), false);
 });
+
+test("the page limits name the platform row they are derived from", () => {
+  const facts = readFileSync(new URL("../../references/platform-sources.md", import.meta.url), "utf8");
+  const row = facts.split("\n").find((line) => line.startsWith("| `read-output-limits` |")) ?? "";
+  const limit = Number(/token limit, ([\d,]+) by default/.exec(row)?.[1].replace(",", ""));
+  // Worst case: one token per byte, and three for each line number Read adds.
+  assert.ok(PAGE_BYTES + 3 * PAGE_LINES < limit, `a page can hold more than ${limit} tokens`);
+});

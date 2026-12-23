@@ -979,6 +979,19 @@ test("#438: the single engine asks lens-results.mjs which lenses are missing", (
   assert.ok(code.includes('scripts/lens-results.mjs" missing --dir <resultDir>'), "§ 3 no longer asks the script which lenses are missing");
 });
 
+test("#671, #680: § 3 alone owns the diff file, the receipt check and the reviewer line", () => {
+  const engine = sectionText(read("playbooks/reviewing-code.md"), "3-engine-selection") ?? "";
+  for (const call of [
+    'scripts/lens-results.mjs" write-diff --dir <dir> --ref <base>..<branch>',
+    'scripts/lens-results.mjs" check-receipt --dir <dir> --ref <base>..<branch> --from',
+    'scripts/model-policy.mjs" --role branch-review --ceiling <this session\'s own model id> --knob "<branchReviewModel>"',
+    "`Lens reviewers: <n>, on <model>`",
+    "`Lens reviewers: 1, carrying all <n> lenses, on <model>`",
+  ]) assert.ok(engine.includes(call), `§ 3 no longer names: ${call}`);
+  const restating = surfaceFiles().filter((f) => f !== "playbooks/reviewing-code.md" && /write-diff|check-receipt/.test(read(f)));
+  assert.deepEqual(restating, [], "the diff file and its receipt have one owner");
+});
+
 test("branch review applies the checklist's applicability rule, and its own block carries the skip", () => {
   const handoff = sectionText(read("playbooks/reviewing-the-branch.md"), "handoff") ?? "";
   assert.ok(

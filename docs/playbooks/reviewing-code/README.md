@@ -26,6 +26,16 @@ asking), and the report's `Risk:` line shows the answer. For a small one-package
 refutation reader only when it returned findings. Every finding is then adversarially refuted
 by a second reader, deduplicated across lenses, and ranked before anything is reported.
 
+When a review covers a branch (the check of named review comments aside), each lens reads the diff from one
+file instead of running `git diff`, whose output Claude Code cuts past about 30,000 characters. If that file
+cannot be written and proved, the review stops before any lens starts. The file is split into numbered pages,
+each ending in a line with a short code, and a lens hands back every page's code as its receipt. A lens whose receipt
+misses a page is refused and runs again. After a second refusal the pipeline's branch review stops and
+reports that lens; any other review finishes and names it as not covered. The receipt proves the last line
+of each page reached the lens, not that the lens read or understood the rest of the page.
+Lockfiles, built and vendored files are named in the file with their line counts, and their lines are left out.
+Every review also prints how many lens reviewers it is about to start and on which model.
+
 Reviewers work from fresh context — the scope, criteria, and spec path only, never the
 authoring conversation — and never write the tree they're reviewing (formatters and linters run
 check-mode only). Only an audit run goes on to the findings document, which
