@@ -16,11 +16,11 @@ are evidence of their moment — they get a forward pointer here, never a rewrit
 **Supersedes:** the sensor's use of the recorded cut point whenever the `branch:` line carries one.
 
 ```text
-budget: context-budget.json commands/continue.md 92674
-budget: context-budget.json commands/cycle.md 116290
-budget: context-budget.json playbooks/executing-waves.md 134518
-budget: context-budget.json playbooks/finishing-the-cycle.md 48253
-budget: surface-budget.json allHopsBytes:playbooks/planning-waves.md 151646
+budget: context-budget.json commands/continue.md 92624
+budget: context-budget.json commands/cycle.md 116259
+budget: context-budget.json playbooks/executing-waves.md 134501
+budget: context-budget.json playbooks/finishing-the-cycle.md 48236
+budget: surface-budget.json allHopsBytes:playbooks/planning-waves.md 151596
 ```
 
 ## 2026-12-23 — Every lens gets the branch diff as a paged file and returns a receipt (#671)
