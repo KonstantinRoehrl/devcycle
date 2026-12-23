@@ -22,7 +22,7 @@ action, answer the gates § Execution resume names first, then act on `drive.act
 | `ask` | One AskUserQuestion — how execution runs: **Start unattended** · **Walk the waves manually**. Write the row from the answer with `via=answer`, then run the start path or act as `manual`. |
 | `start` | When `drive.writeRow` is `auto`, first write the `auto` row with `via=knob`. Then, when `drive.confirm` is true and this session has not already answered a start question, ask the start confirm, ONE AskUserQuestion: **Resume unattended** · **Walk the waves manually** · **Leave it stopped**, the last two as § Answering a stopped run says. Then run the start path. |
 | `gate` | The last run stopped for a person. A settled stop with `drive.confirm` false asks nothing: write the `auto` row with `via=knob` when `drive.writeRow` is `auto`, then run the start path. Otherwise ask the stopped run's question; unless the answer left unattended, write the `auto` row first when the state file has none, then run the start path. |
-| `manual` | Write a `manual` row with `via=knob` when `drive.writeRow` is `manual`. Whenever this session writes a `manual` row, here or on a **Walk the waves manually** answer, it re-runs `wave-setup.mjs` and takes only `tasks`, `dispatchable`, `wave` and `entryLines` from it, its gates already answered. Then walk the waves in this session: the rest of § Execution resume, as without a driver. |
+| `manual` | When `drive.writeRow` is `manual`, write a `manual` row with `drive.writeVia` as its `via=`; on `one-wave`, say in one line that no driver starts because the run has one wave. Whenever this session writes a `manual` row, here or on a **Walk the waves manually** answer, it re-runs `wave-setup.mjs` and takes only `tasks`, `dispatchable`, `wave` and `entryLines` from it, its gates already answered. Then walk the waves in this session: the rest of § Execution resume, as without a driver. |
 | `unavailable` | This machine cannot take the driver's lock, so no driver can start; only Windows reports it, and `drive.reason` says why. ONE AskUserQuestion naming `drive.reason`: **Walk the waves manually** · **Leave it stopped**. **Walk the waves manually** writes the `manual` row with `via=answer` (rewriting an `auto` row), marks the result handled as § Answering a stopped run says, then acts as `manual`. **Leave it stopped** ends the session with nothing written. |
 | `none` | A driven session (`--drive`): `commands/continue.md` § Drive mode governs, and nothing here applies. |
 
@@ -33,7 +33,7 @@ and the stopped run's question
 **The `drive:` row.** It takes exactly one of two forms:
 
 - `- drive: auto model=<id> effort=<level|default> opted=<stamp> via=<answer|knob>[ advisor=<alias>[:<n>]~<ceilingFamily>|none~<ceilingFamily>][ escalate=<family>:<n>[,<n>…]@<hash>~<ceilingFamily>|none@<hash>~<ceilingFamily>]` — the waves run unattended;
-- `- drive: manual chosen=<stamp> via=<answer|knob>` — they are walked in an interactive session.
+- `- drive: manual chosen=<stamp> via=<answer|knob|one-wave>` — they are walked in an interactive session.
 
 `<id>` and `<level>` are the `model` and `effort` that
 `node "${CLAUDE_PLUGIN_ROOT}/scripts/depth-probe.mjs" --json` prints, never self-report. `model=` is the cycle's **ceiling**, the model it was opted in on. Each session's coordinator runs the policy's `coordinator` role under it (`references/model-routing.md` § Roles), resolved at every start and never written here. An `effort`
@@ -42,6 +42,7 @@ A row without `effort=` stays valid: the driver resolves it at each start and ne
 `<stamp>` is `node "${CLAUDE_PLUGIN_ROOT}/scripts/stamp.mjs" now`. `via=answer` records the user's answer; `via=knob` records that the `executionMode` knob wrote the
 row through `drive.writeRow`: a `manual` row, or an `auto` row when the knob is `unattended`
 (`docs/decisions/README.md`, 2026-10-29 — The unattended knob starts the driver).
+`via=one-wave` records that the plan has one wave, so there is no wave boundary for a driver to cross and the session walks it, whatever its model (2026-12-23 — A one-wave run is walked).
 
 `escalate=` records the start path's escalation answer (step 5): `<family>:<n>,…` names the tasks whose escalated dispatches may run on that model family, one above `model=`'s, and `none` that the user allowed none; `<hash>` is the plan file's `escalationPlanHash` (`scripts/model-policy.mjs` owns the token's grammar and the hash). A token for another plan grants nothing, and the next start asks again; no token means not asked yet. `~<ceilingFamily>` binds the token to the family of the `model=` it was answered under, so a token under another ceiling, or one written without it, grants nothing. `model=` keeps its meaning: an approval never replaces it.
 

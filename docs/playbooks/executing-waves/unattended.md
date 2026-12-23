@@ -35,6 +35,15 @@ only decides whether a start is confirmed. Only your answer or the `unattended` 
 in; no agent opts in, answers a gate for you, or starts a driver outside
 `/devcycle:continue`.
 
+**A plan with one wave starts no driver.** A driver exists to give each wave a fresh session, and a
+plan with one wave has no boundary between waves, so a second session would only reload what this one
+has already read. Under `ask` and `unattended` the session walks the wave itself: it asks nothing,
+says in one line that no driver starts, and records `via=one-wave` on the `drive:` row, whatever model
+it runs on. That walk goes without four things only the driver brings: the advisor, a stronger model
+you approve, auto permission mode and the wait through a usage limit. It can therefore stop at a
+permission prompt while you are away. A cycle already opted in keeps its driver, and a run that
+stopped for you still asks its question.
+
 **The advisor.** A driven run may consult an advisor model of the family `advisorFamily` in
 [`scripts/model-policy.mjs`](../../../scripts/model-policy.mjs) picks: your model's family when it
 ranks above the fast tier, the next family up when your model is the fast tier. The start asks once,

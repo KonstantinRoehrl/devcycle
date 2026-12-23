@@ -176,6 +176,7 @@ Execution can also walk its waves without you: when `/devcycle:continue` resumes
 asks whether to run them unattended, unless the `executionMode` setting already says (`unattended`
 starts the driver with no question, `manual` walks them), then starts a driver that gives each wave a fresh session, watches it, and stops at the
 first thing that needs you — see [running execution unattended](docs/playbooks/executing-waves/unattended.md).
+With `executionMode` at `ask` (the default) or `unattended`, a one-wave plan is walked in the session with no question and no driver.
 A band above the prompt shows the run's progress without spending a model turn.
 
 Every handoff records when it is safe to `/clear`; resuming before it warns you, and the

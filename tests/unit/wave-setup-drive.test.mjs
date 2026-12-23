@@ -117,7 +117,7 @@ test("drive mode: a resumable cycle reports its opt-in, its model, its driver an
     const r = driven(c, { knobsLine: KNOBS });
     assert.equal(r.action, "resume");
     assert.deepEqual(r.drive, { opted: true, model: "claude-haiku-4-5", via: "answer", lock: { pid: process.pid, log: lock.log }, optInLogged: false,
-      row: "auto", mode: "ask", watch: "end", plugins: "none", action: "none", writeRow: null, confirm: null, gate: null, result: r.drive.result });
+      row: "auto", mode: "ask", watch: "end", plugins: "none", action: "none", writeRow: null, writeVia: null, confirm: null, gate: null, result: r.drive.result });
     assert.deepEqual([r.drive.result.running, r.drive.result.pid], [true, process.pid]);
     assert.deepEqual([r.overview.committed, r.overview.nextWave, r.ledgerSlot], [1, 1, "fresh"]);
     assert.ok(!JSON.stringify(r).includes(driveTokenHash(TOKEN)), "wave-setup reports the lock's token hash");
@@ -161,6 +161,37 @@ test("drive.action: a drive: row outranks the executionMode knob for the mode; w
     "a recorded auto row under the unattended knob skips the start confirm");
   assert.deepEqual(setup(cycle({ state: [`- ${KNOBS}`] }), { knobsLine: knobsWith("unattended") }).knobDrift, [],
     "executionMode is live: a changed value is never knob drift");
+});
+
+const ONE_WAVE = PLAN.slice(0, PLAN.indexOf("### Task 3:")) + "## Dispatch Map\n\n- Wave 1: Task 1, Task 2 (file-disjoint)\n";
+
+test("drive.action: a one-wave plan with no drive: row is walked under ask and unattended, recorded via=one-wave", () => {
+  for (const mode of ["ask", "unattended"]) {
+    const r = setup(cycle({ plan: ONE_WAVE }), { knobsLine: knobsWith(mode) });
+    assert.deepEqual([r.action, r.drive.action, r.drive.writeRow, r.drive.writeVia, r.drive.confirm, r.drive.gate], ["resume", "manual", "manual", "one-wave", null, null], mode);
+    assert.deepEqual([r.wave, r.tasks.length, r.dispatchable.length], [1, 2, 2], `${mode}: the walk fields are blanked`);
+  }
+});
+
+test("drive.action: the one-wave rule reads the plan's waves, never the session's model, and leaves every other start as it was", () => {
+  const decide = (c, mode, opts = {}) => {
+    const { drive } = setup(c, { knobsLine: knobsWith(mode), ...opts });
+    return [drive.action, drive.writeRow, drive.writeVia];
+  };
+  assert.deepEqual(decide(cycle(), "unattended"), ["start", "auto", "knob"], "two waves");
+  assert.deepEqual(decide(cycle(), "ask"), ["ask", null, null], "two waves");
+  assert.deepEqual(decide(cycle({ ledger: [committed(1), committed(2)] }), "unattended"), ["start", "auto", "knob"], "one wave left of two");
+  assert.deepEqual(decide(cycle({ plan: PLAN.slice(0, PLAN.indexOf("## Dispatch Map")) }), "unattended"), ["start", "auto", "knob"], "no Dispatch Map");
+  assert.deepEqual(decide(cycle({ plan: ONE_WAVE }), "manual"), ["manual", "manual", "knob"], "the user's own setting chose the walk");
+  assert.deepEqual(decide(cycle({ plan: ONE_WAVE, state: [DRIVE_ROW] }), "unattended"), ["start", null, null], "a recorded auto row");
+  assert.deepEqual(decide(cycle({ plan: ONE_WAVE, state: [MANUAL_ROW] }), "unattended"), ["manual", null, null], "a recorded manual row");
+  const stopped = () => ended(cycle({ plan: ONE_WAVE }), runEnd("stalled", { code: 5 }));
+  assert.deepEqual(decide(stopped(), "unattended"), ["gate", null, null], "a driver end that waits for an answer");
+  assert.deepEqual(decide(stopped(), "ask"), ["ask", null, null], "a driver end that waits for an answer");
+  for (const model of ["claude-opus-5-6", "claude-sonnet-5-6"]) {
+    const c = cycle({ plan: ONE_WAVE });
+    assert.deepEqual(decide(c, "unattended", { env: sessionEnv(c.repo, model) }), ["manual", "manual", "one-wave"], model);
+  }
 });
 
 test("drive.watch and drive.plugins: the fresh values on every call, the fallback when absent or invalid, never knob drift", () => {

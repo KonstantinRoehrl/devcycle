@@ -159,23 +159,28 @@ function driveStatus(root, statePath, stateText, lines, knobsLine) {
 
 // A recorded row decides whether the waves run unattended or are walked; with no row the live knob
 // decides: `manual` writes a `manual` row, `unattended` writes an `auto` row and starts the driver
-// (docs/decisions/README.md, 2026-10-29), `ask` asks. Under the unattended knob a start asks no
-// confirm, and neither does a stop this session's own gates settled; a stop that waits on a person
-// is always asked. A stop on the task whose review loop is pending is that decision: the gate
-// carries it, so it is asked once.
-function driveAction({ row, mode }, driver, pending) {
+// (docs/decisions/README.md, 2026-10-29), `ask` asks. A one-wave plan overrides the last two: it has
+// no wave boundary for a driver to cross (docs/decisions/README.md, 2026-12-23), so with no row it is
+// walked, unless a driver end still needs an answer, which takes the same path as with two waves. Under
+// the unattended knob a start asks no confirm, and neither does a stop this session's own gates
+// settled; a stop that waits on a person is always asked. A stop on the task whose review loop is
+// pending is that decision: the gate carries it, so it is asked once. `writeVia` is the written row's
+// `via=`, so the session never derives the reason.
+function driveAction({ row, mode }, driver, pending, waves) {
+  const written = (writeRow, via = "knob") => ({ writeRow, writeVia: writeRow ? via : null });
   const manual = row === "manual" || (row === null && mode === "manual");
-  if (manual) return { action: "manual", writeRow: row === null ? "manual" : null, confirm: null, gate: null };
+  if (manual) return { action: "manual", ...written(row === null ? "manual" : null), confirm: null, gate: null };
+  if (row === null && waves === 1 && driver.next !== "answer-gate") return { action: "manual", ...written("manual", "one-wave"), confirm: null, gate: null };
   const knob = mode === "unattended";
   if ((row === "auto" || knob) && driver.next === "answer-gate") {
     const { reason, detail, task } = driver;
     const settled = SETTLED_REASONS.has(reason);
     const pendingDecision = task !== null && task === pending?.task ? pending : null;
     const writeRow = settled && knob && row === null ? "auto" : null;
-    return { action: "gate", writeRow, confirm: settled ? !knob : null, gate: { reason, detail, task, settled, pendingDecision } };
+    return { action: "gate", ...written(writeRow), confirm: settled ? !knob : null, gate: { reason, detail, task, settled, pendingDecision } };
   }
-  if (row === null && !knob) return { action: "ask", writeRow: null, confirm: null, gate: null };
-  return { action: "start", writeRow: row === null ? "auto" : null, confirm: !knob, gate: null };
+  if (row === null && !knob) return { action: "ask", ...written(null), confirm: null, gate: null };
+  return { action: "start", ...written(row === null ? "auto" : null), confirm: !knob, gate: null };
 }
 
 function readPlan(root, plan) {
@@ -422,7 +427,7 @@ function readSetup(opts) {
   const map = mapPositions(root, planText, lines, ledger);
   Object.assign(result, { overview: overviewOf(map), ledgerSlot: slot });
   const decided = (decision) => ({ ...result.drive, ...decision, result: driver });
-  if (attach) return { ...result, action: "drive", drive: decided({ lock: { pid: driver.pid, log: driver.log }, action: "attach", writeRow: null, confirm: null, gate: null }) };
+  if (attach) return { ...result, action: "drive", drive: decided({ lock: { pid: driver.pid, log: driver.log }, action: "attach", writeRow: null, writeVia: null, confirm: null, gate: null }) };
   if (checked.kind === "format") return stop("cycle-format", checked.errors[0]);
   if (!checked.ok) return stop("resume-check", checked.errors.join("; "));
   if (state.stage !== "execution")
@@ -436,11 +441,11 @@ function readSetup(opts) {
   if (checked.branchHeld) result.branch = { ...result.branch, verdict: "elsewhere", worktree: checked.branchHeld.worktree };
   Object.assign(result, wavePosition(root, planText, map, lines));
   if (!drive) {
-    let decision = driveAction(result.drive, driver, result.pendingDecision);
+    let decision = driveAction(result.drive, driver, result.pendingDecision, result.overview.waves);
     // Windows only (scripts/drive-lock.mjs): a lock this machine cannot take would fail the start after
     // the row is written (#417), so the session asks before writing anything.
     const reason = DRIVER_STARTS.has(decision.action) ? lockUnavailable() : null;
-    if (reason) decision = { action: "unavailable", writeRow: null, confirm: null, gate: null, reason };
+    if (reason) decision = { action: "unavailable", writeRow: null, writeVia: null, confirm: null, gate: null, reason };
     // A recorded driver end or stop asks its own question instead (references/resume.md § The state file).
     const ask = result.handoff.state === "pending" && !state.stopped && decision.action !== "gate" && !(decision.action === "start" && driver.next !== "none");
     // Only a manual walk reads the wave. Any other action is the drive step's, so the output carries
@@ -455,7 +460,7 @@ function readSetup(opts) {
   }
 
   // Drive mode: every gate continue would ask about is a stop (spec 4.B.3).
-  result.drive = decided({ action: "none", writeRow: null, confirm: null, gate: null });
+  result.drive = decided({ action: "none", writeRow: null, writeVia: null, confirm: null, gate: null });
   if (result.knobDrift.length && !state.knobsDeclined) return stop("knob-drift", result.knobDrift.join("; "));
   if (result.branch.verdict !== "ok")
     return stop("branch", `recorded ${result.branch.recorded ?? "none"}, current ${result.branch.current ?? "unknown"}: ${result.branch.verdict}${result.branch.worktree ? ` (checked out in ${result.branch.worktree})` : ""}`);

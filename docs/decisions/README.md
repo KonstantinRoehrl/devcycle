@@ -36,6 +36,21 @@ are evidence of their moment — they get a forward pointer here, never a rewrit
 
 **Supersedes:** 2026-10-23 — `git worktree` stays denied to guarded dispatches, for `git worktree list` only. Its reasons against `add`, `remove` and `prune` stand.
 
+## 2026-12-23 — A one-wave run is walked (#676)
+
+**Decision:** with no `drive:` row, `executionMode` at `ask` or `unattended` and a plan whose Dispatch Map has one wave, `scripts/wave-setup.mjs` returns `manual` with `writeVia: "one-wave"`: the session writes the `manual` row with `via=one-wave`, says that no driver starts, and walks the wave, whatever its model. It reads the plan's wave count and no model. These decide as before: a recorded row; `executionMode=manual` (`via=knob`); a plan with two or more waves, however many are left; a plan with no Dispatch Map; and a driver end that needs an answer: a stop for a person is still asked about, and under `unattended` a stop the session's own gates already settled still starts the driver.
+
+**Why:** a one-wave run has no wave boundary, so a second session reloaded what the first had read. A walk on a model above the coordinator's costs cents more only on a long wave. That is an estimate on assumed turn counts, which is no basis for a threshold or a question.
+
+**Accepted limits:** the walk goes without the four things only the driver brings: the advisor, an approved stronger model, auto permission mode and the usage-limit wait. It can stop at a permission prompt while the user is away.
+
+**Supersedes:** the 2026-10-29 entry "The unattended knob starts the driver", for one-wave plans only.
+
+```text
+budget: context-budget.json commands/continue.md 92927
+budget: surface-budget.json allHopsBytes:playbooks/planning-waves.md 151899
+```
+
 ## 2026-12-23 — A run record holds the run's own size, its conditions and an upfront estimate (#683, #689)
 
 **Decision:** `run-record.mjs workload` measures the checkout it is called from, and the commit sensor measures from the branch point nearest to HEAD, as `references/branch.md` § Committing says. `run-record.mjs new` reads the creating session's Claude Code version, model and effort from its transcript, and HEAD, itself. The triage row carries two bands the coordinator guesses from the request, `expectedFiles` and `expectedPackages`. Doctor takes a run's last workload row, gives a run with planned tasks and 0 changed files no size, and decides `missing-workload` once per run. The finish stage, which writes the row by hand where hooks are disabled, reads § Committing itself: a bare mention of the rule is one an agent does not open.

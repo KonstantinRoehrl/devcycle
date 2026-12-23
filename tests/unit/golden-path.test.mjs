@@ -2365,6 +2365,13 @@ test("hooks.json loads the hooks module, and the hub's Hooks table carries a row
     assert.ok(hubRows.some((row) => row.includes(`(../${f})`)), `docs/README.md's Hooks table must carry a row for ${f}`);
 });
 
+test("drive.md defines the one-wave row value and writes the manual row from drive.writeVia", () => {
+  const drive = read("references/drive.md");
+  assert.ok(drive.includes("- drive: manual chosen=<stamp> via=<answer|knob|one-wave>"), "the manual row's grammar must hold one-wave");
+  const manualRow = drive.split("\n").find((l) => l.startsWith("| `manual` |"));
+  assert.ok(manualRow.includes("`drive.writeVia`") && manualRow.includes("`one-wave`"), "the manual action must take via= from wave-setup and say why no driver starts");
+});
+
 // #165/#235/#646 git guard: every devcycle agent is guarded unless exempted, so the tie is behavioural —
 // spawn the hook as each agent whose tools: grants Bash, in both spellings the harness may pass
 // (docs/platform-notes.md § (e)), and expect a hard reset denied. A new Bash agent is covered with no
