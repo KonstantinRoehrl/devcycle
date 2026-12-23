@@ -117,10 +117,10 @@ green and diff tidy, and still fail its spec:
    conversation. Immediately before each one, run
 
    ```bash
-   node "${CLAUDE_PLUGIN_ROOT}/scripts/model-policy.mjs" --role implementer --ceiling <this session's own model id> --knob "<implementerModel>" --failures <n>
+   node "${CLAUDE_PLUGIN_ROOT}/scripts/model-policy.mjs" --role implementer --ceiling <this session's own model id> --knob "<implementerModel>" --failures <count>
    ```
 
-   where `<n>` counts the earlier fixes of this same finding whose re-review still raised it as
+   where `<count>` is the number of earlier fixes of this same finding whose re-review still raised it as
    blocking (`0` for a finding's first fix). Pass the printed `dispatch` as the Agent tool's `model`
    (no override only when it is `null`) and, unless the printed `effort` is `inherit`, that as its `effort`.
 

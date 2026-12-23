@@ -90,9 +90,9 @@ that cannot exceed the ceiling.
 **Resolving a configured knob.** `scripts/task-dispatch.mjs` resolves `implementerModel` and
 `taskReviewerModel` per dispatch. For any other dispatch the caller runs § Roles' `model-policy.mjs` with
 `--knob "<the knob's value>"`: `--role branch-review|walkthrough`, or `--role implementer --failures <n>`
-for a fix of `playbooks/reviewing-the-branch.md` § Findings loop, whose caller counts the verified failures. Dispatch on `model`, with
-`null` meaning dispatch with no model override at all, and record `outcome` verbatim as the ledger
-event's `outcome=` field. Nothing runs `model-pool.mjs` by hand.
+for a fix of `playbooks/reviewing-the-branch.md` § Findings loop, whose caller counts the verified failures. Pass `dispatch`
+as the model (`null`: no override) and record `outcome` verbatim as `outcome=` in the dispatch's
+ledger event, if any. Nothing runs `model-pool.mjs` by hand.
 
 Upstream's Model Selection tiers are background only; this policy decides. Auditability: every
 dispatch's ledger line records `resolveRole`'s `outcome` verbatim (examples:

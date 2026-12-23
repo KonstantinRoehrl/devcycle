@@ -15,8 +15,8 @@ are evidence of their moment — they get a forward pointer here, never a rewrit
 
 ```text
 budget: surface-budget.json surfaceTotal 8388
-budget: surface-budget.json allHopsBytes:playbooks/reviewing-the-branch.md 161405
-budget: context-budget.json playbooks/reviewing-the-branch.md 62001
+budget: surface-budget.json allHopsBytes:playbooks/reviewing-the-branch.md 161403
+budget: context-budget.json playbooks/reviewing-the-branch.md 61999
 ```
 
 ## 2026-12-22 — Opus 5.6 and Sonnet 5.6 are priced and picked as newest
