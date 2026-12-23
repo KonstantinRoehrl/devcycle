@@ -1,12 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, readFileSync, writeFileSync, mkdirSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, writeFileSync, mkdirSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import store from "../../workflows/lib/result-store.js";
-import { makeRepo, commitAll, sh } from "./helpers.mjs";
+import { makeRepo, commitAll, receiptOf, sh } from "./helpers.mjs";
 import { SEVERITIES } from "../../scripts/lens-results.mjs";
 
 const CLI = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "scripts", "lens-results.mjs");
@@ -15,6 +15,7 @@ const LENSES = [
   { key: "alpha", charter: "alpha review." },
   { key: "beta", charter: "beta review." },
 ];
+const REF = "HEAD~1..HEAD";
 const FINDING = { file: "src/a.js", line: 1, claim: "wrong value", severity: "high", measuredAgainst: "docs/spec.md" };
 
 // A repo one commit past its root, the reviewed range being that commit, with the spec in it.
@@ -37,8 +38,14 @@ function fixture() {
     return { status: r.status, out: r.stdout ? JSON.parse(r.stdout) : null, stderr: r.stderr };
   };
   const save = (lenses = LENSES) =>
-    run("save-lenses", "--dir", DIR, "--ref", "HEAD~1..HEAD", "--from", payload({ lenses, specPath: "docs/spec.md", lessons: "- lesson one" }));
-  return { repo, payload, run, save };
+    run("save-lenses", "--dir", DIR, "--ref", REF, "--from", payload({ lenses, specPath: "docs/spec.md", lessons: "- lesson one" }));
+  // Writes the round's diff file and returns the receipt a lens that read every page gives back.
+  const receipt = (dir = DIR) => {
+    const r = run("write-diff", "--dir", dir, "--ref", REF);
+    assert.equal(r.status, 0, r.stderr);
+    return receiptOf(join(repo, dir, "_diff.txt"));
+  };
+  return { repo, payload, run, save, receipt };
 }
 
 test("with no saved lens set, lenses and missing exit non-zero and name the file", () => {
@@ -66,10 +73,10 @@ test("save-lenses then lenses round-trips the lens set, the spec path and the le
 });
 
 test("a recorded lens leaves missing and comes back in its results, in the panel's stored shape", () => {
-  const { repo, run, save, payload } = fixture();
+  const { repo, run, save, payload, receipt } = fixture();
   save();
   assert.deepEqual(run("missing", "--dir", DIR).out.missing, ["alpha", "beta"]);
-  const rec = run("record", "--dir", DIR, "--lens", "alpha", "--from", payload({ findings: [FINDING], strengths: [] }));
+  const rec = run("record", "--dir", DIR, "--lens", "alpha", "--from", payload({ findings: [FINDING], strengths: [], receipt: receipt() }));
   assert.equal(rec.status, 0, rec.stderr);
   assert.deepEqual([rec.out.recorded, rec.out.stored, rec.out.findings], ["alpha", true, 1]);
   const after = run("missing", "--dir", DIR).out;
@@ -81,9 +88,9 @@ test("a recorded lens leaves missing and comes back in its results, in the panel
 });
 
 test("a moved branch, a changed charter or an edited spec makes a recorded lens missing again", () => {
-  const { repo, run, save, payload } = fixture();
+  const { repo, run, save, payload, receipt } = fixture();
   save();
-  run("record", "--dir", DIR, "--lens", "alpha", "--from", payload({ findings: [] }));
+  run("record", "--dir", DIR, "--lens", "alpha", "--from", payload({ findings: [], receipt: receipt() }));
   assert.deepEqual(run("missing", "--dir", DIR).out.missing, ["beta"]);
 
   writeFileSync(join(repo, "docs", "spec.md"), "# Spec, edited\n");
@@ -102,8 +109,9 @@ test("a moved branch, a changed charter or an edited spec makes a recorded lens 
 });
 
 test("an invalid payload exits non-zero and stores nothing, so the lens stays missing", () => {
-  const { repo, run, save, payload } = fixture();
+  const { repo, run, save, payload, receipt } = fixture();
   save();
+  const full = receipt();
   const bad = [
     { strengths: [] },
     { findings: [{ ...FINDING, severity: "urgent" }] },
@@ -112,12 +120,60 @@ test("an invalid payload exits non-zero and stores nothing, so the lens stays mi
     { findings: [], strengths: [{ file: "src/a.js", claim: "good" }] },
   ];
   for (const body of bad) {
-    const r = run("record", "--dir", DIR, "--lens", "alpha", "--from", payload(body));
+    const r = run("record", "--dir", DIR, "--lens", "alpha", "--from", payload({ ...body, receipt: full }));
     assert.equal(r.status, 2, JSON.stringify(body));
     assert.equal(r.out.ok, false);
   }
   assert.equal(existsSync(join(repo, DIR, "alpha.json")), false);
   assert.deepEqual(run("missing", "--dir", DIR).out.missing, ["alpha", "beta"]);
+});
+
+// A diff over 30,000 characters whose defect is its last line: a lens that read only the first page never saw it.
+function longFixture() {
+  const f = fixture();
+  const lines = Array.from({ length: 900 }, (_, i) => `const value${i} = compute(${i}, "some argument");`);
+  writeFileSync(join(f.repo, "src", "a.js"), [...lines, "module.exports = dividesByZero;", ""].join("\n"));
+  commitAll(f.repo, "a long change");
+  return f;
+}
+
+test("a receipt that misses a page exits non-zero and stores nothing, and the lens runs again", () => {
+  const { repo, run, save, payload, receipt } = longFixture();
+  save();
+  const full = receipt();
+  const pages = Object.keys(full).length;
+  assert.ok(pages > 1);
+  assert.ok(readFileSync(join(repo, DIR, "_diff.txt"), "utf8").length > 30_000);
+
+  for (const partial of [undefined, { 1: full[1] }]) {
+    const r = run("record", "--dir", DIR, "--lens", "alpha", "--from", payload({ findings: [], receipt: partial }));
+    assert.equal(r.status, 2);
+    assert.match(r.out.error, /receipt/);
+  }
+  assert.equal(existsSync(join(repo, DIR, "alpha.json")), false);
+  assert.deepEqual(run("missing", "--dir", DIR).out.missing, ["alpha", "beta"]);
+
+  const again = run("record", "--dir", DIR, "--lens", "alpha", "--from", payload({ findings: [{ ...FINDING, line: 901 }], receipt: full }));
+  assert.equal(again.status, 0, again.stderr);
+  assert.deepEqual(run("missing", "--dir", DIR).out.missing, ["beta"]);
+});
+
+test("record without a diff file is an environment error that names write-diff", () => {
+  const { run, save, payload } = fixture();
+  save();
+  const r = run("record", "--dir", DIR, "--lens", "alpha", "--from", payload({ findings: [], receipt: { 1: "00000000" } }));
+  assert.equal(r.status, 3);
+  assert.match(r.out.error, /no diff file at .*_diff\.txt: run write-diff/);
+});
+
+test("check-receipt gives the same answer with no saved lens set and writes nothing", () => {
+  const { repo, run, payload, receipt } = longFixture();
+  const dir = ".devcycle/review/standalone";
+  const full = receipt(dir);
+  const check = (value) => run("check-receipt", "--dir", dir, "--ref", REF, "--from", payload({ findings: [], receipt: value }));
+  assert.deepEqual([check(full).status, check(full).out.covered], [0, true]);
+  assert.equal(check({ 1: full[1] }).status, 2);
+  assert.deepEqual(readdirSync(join(repo, dir)), ["_diff.txt"]);
 });
 
 test("record refuses a lens that is not in the saved lens set", () => {

@@ -7,7 +7,7 @@ import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { logStep } from "../../scripts/stage-log.mjs";
 import { gitToplevel, hashSession, recordPath } from "../../scripts/run-record.mjs";
 import { ADAPTERS, adapterFor, recoveryInventory, resolveAmbiguous } from "../../scripts/recovery-inventory.mjs";
-import { commitAll, makeRepo, writeInto } from "./helpers.mjs";
+import { receiptOf, commitAll, makeRepo, writeInto } from "./helpers.mjs";
 import { fileURLToPath } from "node:url";
 
 const SCRIPT = fileURLToPath(new URL("../../scripts/recovery-inventory.mjs", import.meta.url));
@@ -341,7 +341,10 @@ describe("the execution and branch-review adapters", () => {
     const dir = ".devcycle/review/round-1";
     lens("save-lenses", "--dir", dir, "--ref", ref, "--from",
       payload("set", { lenses: [{ key: "alpha", charter: "alpha review." }, { key: "beta", charter: "beta review." }], specPath: SPEC }));
-    for (const key of recorded) lens("record", "--dir", dir, "--lens", key, "--from", payload(key, { findings: [], strengths: [] }));
+    if (!recorded.length) return;
+    lens("write-diff", "--dir", dir, "--ref", ref);
+    const receipt = receiptOf(join(repo, dir, "_diff.txt"));
+    for (const key of recorded) lens("record", "--dir", dir, "--lens", key, "--from", payload(key, { findings: [], strengths: [], receipt }));
   }
 
   const OWN_ROUND = [ledgerLine(AN_HOUR_AGO, "branch", "review-round", "round 1 (single)", SPEC)];
