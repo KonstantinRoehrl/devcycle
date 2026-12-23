@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.41.5 — 2026-12-23
+
+- fix: look ahead in the reset rule, price the 5.6 models and route review fixes
+
+The reset rule now weighs what the next stage will carry, Opus 5.6 and Sonnet 5.6 are priced, and review fixes run on the routed model.
+
+**Reset rule and prices (#675, #679).** At a stage change the reset rule adds the context cost expected over the next stage to the cost carried so far, so a deep session is told to clear before a long stage rather than after it. The expected turns are this repository's median for that stage from its run records, or a dated fallback figure below five sessions. Answers inside a stage, wave to wave and at the depth ceiling are unchanged. Opus 5.6 and Sonnet 5.6 have price rows, so sessions on them follow the cost rule instead of the depth bands, their spend is no longer provisional in doctor, and devcycle picks them as the newest Opus and Sonnet. The cache-read prices of Mythos 5.1 and 5.2 are corrected. The forecast has not been scored against outcomes, and no live cycle has crossed a stage boundary with it.
+
+**Review fixes run on the routed model (#685).** In branch review and `/devcycle:reconcile`, the implementer that fixed a finding ran on the session's own model, because the playbook gave no command that printed one. `scripts/model-policy.mjs` now prints it, and a fix that failed once runs the next attempt with more effort.
+
+**Safety net (#597).** While a cycle is open, the main session can no longer push a protected branch, and planning starts only once the named spec is approved. The red-green evidence check requires the run before the change to have failed. The size budgets only move down unless a decision entry raises them, the validator is split into one function per check, and the runtime instructions follow one writing standard.
+
+**Performance audit (#650, #651).** `scripts/perf-baseline.mjs` measures where a cycle spends its time, and `docs/audits/2026-12-20-performance-audit.md` ranks the findings. Branch review still does not split a large diff: a review lens can see only part of a diff over about 30,000 characters, and the fix is tracked in #671.
+
+CI now tests against Claude Code 2.1.357. The oldest supported version stays 2.1.287.
+
 ## 0.41.4 — 2026-12-20
 
 - fix: capture each wave task's own tests, enforce git safety in code and make the release re-runnable
