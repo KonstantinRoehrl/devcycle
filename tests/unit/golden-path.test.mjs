@@ -952,6 +952,14 @@ test("reviewing-the-branch/bounded-review-loop — the findings loop is bounded 
   assert.ok(t.includes("branch-fix-<round>-<n>"), "the minted fix task-id shape changed");
 });
 
+test("reviewing-the-branch/fix-dispatch-model — the findings loop prints each fix's model, and reconcile reuses that loop", () => {
+  const loop = sectionText(read("playbooks/reviewing-the-branch.md"), "findings-loop-bounded-by-the-round-cap") ?? "";
+  assert.ok(loop.includes('node "${CLAUDE_PLUGIN_ROOT}/scripts/model-policy.mjs" --role implementer --ceiling <this session\'s own model id> --knob "<implementerModel>" --failures <n>'),
+    "the findings loop no longer runs the exact call that prints a fix implementer's model");
+  assert.ok((sectionText(read("playbooks/receiving-review.md"), "the-actionable-path") ?? "").includes("${CLAUDE_PLUGIN_ROOT}/playbooks/reviewing-the-branch.md"),
+    "reconcile no longer reuses the findings loop");
+});
+
 test("reviewing-the-branch/engine-selection — the report's engine and rounds lines come from their templates", () => {
   const t = read("playbooks/reviewing-the-branch.md");
   assert.ok(hasHeading("playbooks/reviewing-the-branch.md", "Engine selection"));

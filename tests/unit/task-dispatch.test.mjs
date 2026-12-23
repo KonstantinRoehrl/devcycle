@@ -1,10 +1,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { delimiter, dirname, join } from "node:path";
+import { dirname, join } from "node:path";
 import { spawn, spawnSync } from "node:child_process";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
-import { makeFakeBin, makeRepo, PLUGIN_DIR, sh, spacedPluginCopy, writeInto } from "./helpers.mjs";
+import { claudeAt, makeRepo, PLUGIN_DIR, sh, spacedPluginCopy, writeInto } from "./helpers.mjs";
 import { briefPathFor, readDispatchFacts } from "../../scripts/task-dispatch.mjs";
 import { advisorToken, advisorUnavailable, escalationPlanHash, CAPPED_OUTCOME_RE } from "../../scripts/model-policy.mjs";
 import { isNoVerdict, retryCount, taskEntries, unparseableFindings, MISSING_FINDINGS } from "../../scripts/task-ledger.mjs";
@@ -479,11 +479,6 @@ function routedRepo({ files = ["src/a.mjs"], deps = "none (completely independen
 const outcomeOf = (line) => line.match(/ outcome=(.*) ref=/)[1];
 const reviewer = ["--run", RUN, "--task", "5", "--role", "reviewer", "--round", "1"];
 
-// A `claude` on PATH that reports the given version, so a test decides whether per-dispatch effort reaches a subagent.
-const claudeAt = (version) => ({
-  PATH: `${makeFakeBin("claude", `console.log(${JSON.stringify(`${version} (Claude Code)`)});\n`)}${delimiter}${process.env.PATH}`,
-  CLAUDE_EFFORT: "high", CLAUDE_CODE_EFFORT_LEVEL: "",
-});
 const verdictLine = (repo, outcome, round, retry) => appendFileSync(join(repo, ".devcycle/ledger.md"),
   `- [2026-12-05T10:00:0${retry}Z] task=5 event=review-verdict outcome=${outcome} ref=.devcycle/findings/5-round-${round}.md key=5/review-verdict/${round}/${retry}\n`);
 const routingOf = (repo, role, round, retry) => readDispatchFacts(repo, { task: "5", role, round, retry });

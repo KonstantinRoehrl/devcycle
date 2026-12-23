@@ -15,13 +15,14 @@
 // full id the ledger and `claude -p --model` take.
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { EFFORT_LEVELS } from "./claude-settings.mjs";
-import { parseFlags, requireValue } from "./cli-flags.mjs";
+import { EFFORT_LEVELS, perDispatchEffort, resolveEffort } from "./claude-settings.mjs";
+import { parseFlags, requireCount, requireValue } from "./cli-flags.mjs";
 import { rowField } from "./drive-row-core.mjs";
 import { isMain } from "./is-main.mjs";
 import { sectionText } from "./md-sections.mjs";
 import { loadTable, parsePool, rank, resolveModel } from "./model-pool.mjs";
 import { sha256Hex } from "./plan-assemble.mjs";
+import { installedVersion } from "./platform-sources.mjs";
 import { PRICING, compareSegments, parseModelId } from "./pricing.mjs";
 
 export const POLICY_PATH = fileURLToPath(new URL("../references/model-policy.json", import.meta.url));
@@ -303,6 +304,17 @@ export function parseDrafterFactsTag(description) {
   return { codePinned: codePinned === "true", newAbstraction: newAbstraction === "true", maxFiles: Number(maxFiles), crossPackage: crossPackage === "true" };
 }
 
+// What the ladder climbs on for an implementer's next attempt: its verified failures, and the effort a
+// retry can raise. Only a retry uses the effort, so no first attempt pays for a `claude --version`.
+export function attemptFacts({ failures, ceiling, env = process.env, cwd = process.cwd() }) {
+  const retried = failures > 0;
+  return {
+    failures,
+    baseEffort: retried ? resolveEffort({ env, cwd, model: ceiling }).effort : null,
+    effortReachable: retried && perDispatchEffort({ env, version: installedVersion().version }).reachable,
+  };
+}
+
 function rungTwoSkip({ baseEffort, effortReachable }) {
   if (!effortReachable) return "effort not reachable";
   const { effort, stepped } = stepEffort(baseEffort, 1);
@@ -481,7 +493,7 @@ export function rolesTableErrors(policy, routingText) {
 }
 
 // Every flag this CLI reads; an unrecognised one is an operator error, as in scripts/model-pool.mjs.
-const KNOWN_FLAGS = { "--role": "value", "--ceiling": "value", "--driven": "none", "--knob": "value", "--facts": "value" };
+const KNOWN_FLAGS = { "--role": "value", "--ceiling": "value", "--driven": "none", "--knob": "value", "--facts": "value", "--failures": "value" };
 
 function cliResolve(argv) {
   const { flags } = parseFlags(argv, KNOWN_FLAGS);
@@ -497,6 +509,11 @@ function cliResolve(argv) {
     } catch (e) {
       throw new Error(`--facts is not valid JSON: ${e.message}`);
     }
+  }
+  const failures = requireCount(flags, "--failures", { min: 0 });
+  if (failures !== undefined) {
+    if (role !== "implementer") throw new Error("--failures goes with --role implementer, the only role with a ladder");
+    facts = { ...facts, ...attemptFacts({ failures, ceiling }) };
   }
   return resolveRole(role, { ceiling, driven: "--driven" in flags, knob: requireValue(flags, "--knob", "a model id or pool"), facts });
 }

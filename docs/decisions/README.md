@@ -5,6 +5,20 @@ reversal have somewhere to point. Newest first. Each entry: the decision, why, a
 supersedes. Historical documents (the dry-run report, platform notes, the founding spec)
 are evidence of their moment — they get a forward pointer here, never a rewrite.
 
+## 2026-12-23 — A script prints the model a findings-loop fix runs on (#685)
+
+**Decision:** `scripts/model-policy.mjs --role implementer` takes `--failures <n>` and looks up the session's effort itself, through `attemptFacts`, which `scripts/task-dispatch.mjs` now uses too. The findings loop of `playbooks/reviewing-the-branch.md`, which `/devcycle:reconcile` reuses, runs that exact call before each fix dispatch. The coordinator passes `<n>`, the earlier fixes of the same finding whose re-review still raised it as blocking.
+
+**Why:** the loop named the owner of the routing rule but no command, and 42 recorded reconcile fix dispatches named no model, so each ran on the session's own. The count is passed, not read from a ledger: a standalone reconcile has no cycle ledger, and each round mints a new fix task id, so no script can tie a retry to its finding.
+
+**Supersedes:** nothing.
+
+```text
+budget: surface-budget.json surfaceTotal 8388
+budget: surface-budget.json allHopsBytes:playbooks/reviewing-the-branch.md 161405
+budget: context-budget.json playbooks/reviewing-the-branch.md 62001
+```
+
 ## 2026-12-22 — Opus 5.6 and Sonnet 5.6 are priced and picked as newest
 
 **Decision:** `scripts/pricing.mjs` prices `claude-opus-5-6` ($4/$20, cache read $0.20) and `claude-sonnet-5-6` ($2/$10, cache read $0.10), each with a 1M window. The newest-model pick and the planning defaults moved from 5.5 to 5.6; the 5.6 rows equal the 5.5 rows, so no planning estimate changes. Mythos 5.1 and 5.2 list cache reads of $0.25 and $0.20.

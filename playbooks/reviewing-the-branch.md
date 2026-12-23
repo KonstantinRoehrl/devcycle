@@ -23,6 +23,7 @@ here. What this stage consumes:
 - `branchReviewModel` — routed per `${CLAUDE_PLUGIN_ROOT}/references/model-routing.md`. What it
   resolves to — an explicit model id, binding, or the session tier — is what every rule below
   means by "the branch-review model".
+- `implementerModel` — the knob § Findings loop's fix dispatches pass to the call that prints their model.
 - The **round cap** for the findings loop is the profile's branch-review round cap.
 
 ## Engine selection
@@ -112,8 +113,18 @@ green and diff tidy, and still fail its spec:
 2. **Only blocking findings re-open the loop.** **Blocking means `critical` or `high`** —
    `references/findings.md` owns the severity vocabulary and derives
    blocking from it, and neither is restated here. Each blocking finding goes to a fresh
-   `devcycle:implementer` dispatch on the model `references/model-routing.md` resolves — brief = the finding plus the spec path; never the review
-   conversation. It is an implementer dispatch bound by the same evidence contract every other
+   `devcycle:implementer` dispatch — brief = the finding plus the spec path; never the review
+   conversation. Immediately before each one, run
+
+   ```bash
+   node "${CLAUDE_PLUGIN_ROOT}/scripts/model-policy.mjs" --role implementer --ceiling <this session's own model id> --knob "<implementerModel>" --failures <n>
+   ```
+
+   where `<n>` counts the earlier fixes of this same finding whose re-review still raised it as
+   blocking (`0` for a finding's first fix). Pass the printed `dispatch` as the Agent tool's `model`
+   (no override only when it is `null`) and, unless the printed `effort` is `inherit`, that as its `effort`.
+
+   It is an implementer dispatch bound by the same evidence contract every other
    one is, so the brief carries a minted task-id (`branch-fix-<round>-<n>`) and an
    `**Evidence:**` class line, and asks the implementer to check the fix against the repo
    conventions it touches, not just satisfy the finding's literal wording. Non-blocking
