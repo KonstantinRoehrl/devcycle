@@ -310,7 +310,7 @@ test("a denied git inside a substitution or backticks, git archive and git workt
   for (const [step, reason] of [
     ["Read `cat $(git rm a.mjs)/x`", /command substitution/],
     ["Read ``echo `git clean -fd` ``", /command substitution/],
-    ["Run `git archive HEAD`", /\(archive\)/],
+    ["Run `git archive -o x.tar HEAD`", /\(archive\)/],
     ["Run `git worktree add ../wt`", /\(worktree\)/],
   ]) {
     const r = run(withStep(step));

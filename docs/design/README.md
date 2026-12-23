@@ -140,6 +140,8 @@ devcycle/                (public GitHub repo)
 │   ├── lib/find-state-file.mjs        # the bounded .devcycle/state.md walk the git guard and both sensors key off
 │   ├── lib/missed-proceed.mjs         # the missed-proceed rule proceed-guard applies
 │   ├── lib/poll-guard.mjs             # the until/while-loop-that-sleeps check the git guard applies to a guarded dispatch (#385)
+│   ├── lib/read-only-git.mjs          # which git subcommands, with which options, only read; the git guard asks it (#677)
+│   ├── lib/program-text.mjs           # whether a heredoc's program starts processes, and which git commands it names (#677)
 │   ├── lib/run-scope.mjs              # which state file names an active run — node-free, shared by the depth-sensor and the hooks module
 │   ├── lib/row-format.mjs             # the drive band's row shape, ported from cc-statusline — node-free, imported by the hooks module
 │   ├── lib/run-context.mjs            # state file → active run → joined session, for the depth-sensor and the module's sink

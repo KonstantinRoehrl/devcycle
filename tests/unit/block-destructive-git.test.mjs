@@ -300,11 +300,13 @@ test("reviewer + reserved words around non-git commands stay allowed", () => {
 });
 
 // L16: the per-commit proof makes its worktree inside scripts/task-commit.mjs, out of this hook's
-// sight, so `worktree` stays out of the read-only set — even `list` (docs/decisions/README.md, 2026-10-23).
-test("every guarded origin is denied git worktree, a scratch checkout and a bare listing alike", () => {
-  for (const origin of [REVIEWER, IMPLEMENTER, "devcycle:red-team-reviewer", "devcycle:spec-reviewer"])
-    for (const cmd of ["git worktree add --detach /tmp/proof HEAD", "git worktree list"])
+// sight, so a dispatch may list worktrees and never add or remove one (docs/decisions/README.md, 2026-12-23).
+test("every guarded origin is denied a git worktree that writes, a scratch checkout included, and may list them", () => {
+  for (const origin of [REVIEWER, IMPLEMENTER, "devcycle:red-team-reviewer", "devcycle:spec-reviewer"]) {
+    for (const cmd of ["git worktree add --detach /tmp/proof HEAD", "git worktree remove x"])
       assert.equal(decide(origin, cmd), "deny", `expected deny for ${origin}: ${cmd}`);
+    assert.equal(decide(origin, "git worktree list"), "allow", `expected allow for ${origin}`);
+  }
 });
 
 test("all eight guarded spellings are guarded", () => {
@@ -1220,4 +1222,369 @@ test("a stash deny keeps its own wording, and a guarded dispatch still may not p
   const { cwd } = topicRepo();
   assert.match(decideRaw({ cwd, tool_input: { command: "git stash" } }).reason, /may not run git stash/);
   assert.equal(decide(IMPLEMENTER, "git push origin feat/thing"), "deny");
+});
+
+// #677: the read-only git a dispatch needs, and the text it writes that only names git. Each table
+// pairs what passes with its closest spelling that must not.
+const heredoc = (reader, body, after = "") => `${reader} <<'EOF'\n${body}\nEOF${after}`;
+const PY_RESET = "import subprocess\nsubprocess.run(['git','reset','--hard'])";
+// Every row is asked before the assertion, so a red run names all the rows that differ, not the first.
+function decideAll(want, commands, ask) {
+  assert.deepEqual(commands.filter((cmd) => ask(cmd) !== want), [], `expected ${want} for each of these`);
+}
+
+test("a dispatch may run every read-only git #677 lists, and still none that destroys", () => {
+  for (const origin of [IMPLEMENTER, REVIEWER]) {
+    decideAll("allow", [
+      "git check-ignore foo", "git branch --show-current", "git worktree list", "git archive HEAD | tar -t", "H=$(cd x && git status)",
+      heredoc("python3 -", "print('see `git status` and `git reset --hard`')"),
+    ], (cmd) => decide(origin, cmd));
+    decideAll("deny", [
+      "git reset --hard", "git branch -D x", "git worktree remove x", heredoc("python3 -", PY_RESET), heredoc("bash", "git reset --hard"),
+    ], (cmd) => decide(origin, cmd));
+  }
+});
+
+test("a read-only listing passes wherever a read-only git does", () => {
+  decideAll("allow", [
+    "(git branch --show-current)", "B=$(git branch --show-current); echo $B", "git -C .. branch -a 2>/dev/null", "git branch --list dev 2>/dev/null", "git branch -a --format='%(refname) - %(subject)'",
+    "git branch -a --format='%(refname) %(objectname)'", "git tag -l 'v0.4*' 'v0.5*'", "git show-ref --verify refs/heads/main",
+  ], (cmd) => decide(IMPLEMENTER, cmd));
+  decideAll("deny", [
+    "git branch x", "git tag v1", "git branch $(git branch --show-current)", "git branch --list \"it's\" -D x", "H=$(./cd && git status)", "H=$(cd x && git reset --hard)",
+    // A `>` inside quotes is dropped as a redirection, taking a closing quote with it.
+    "git branch --format \"a > b\" -D x", "git branch --format \"a > b\" newb", "git branch --format \"a > b\" -D x --sort \"c > d\"","$(cd x && git status)", "H=$(cd $(git clean -fd) && git status)",
+  ], (cmd) => decide(IMPLEMENTER, cmd));
+});
+
+test("a git archive is unpacked only into a directory the tar names", () => {
+  decideAll("allow", [
+    "D=/tmp/x && mkdir -p $D && git archive HEAD src | tar -x -C $D && ls $D", "git archive HEAD | tar -xC /tmp/x", "git archive HEAD | tar x --directory=/tmp/x", "git archive HEAD > /tmp/a.tar",
+    "git archive HEAD | tar -xf- -C /tmp/x", "git archive HEAD | timeout 60 tar -x -C /tmp/x",
+  ], (cmd) => decide(IMPLEMENTER, cmd));
+  decideAll("deny", [
+    "git archive HEAD | tar -x", "git archive HEAD | tar xf -", "(git archive HEAD | cat | tar -xv)", "tar -xf <(git archive HEAD)", "git archive -o f HEAD",
+    "git -c tar.tar.command='sh x' archive HEAD",
+    "git archive HEAD | tar -xf-", "git archive HEAD | tar --extr", "git archive HEAD | timeout 60 tar -x", "git archive HEAD | sh -c 'tar -x'", "$GIT archive HEAD | tar -x",
+    // A script a heredoc feeds or writes, and a line the guard cannot take apart.
+    heredoc("bash", "git archive HEAD | tar -x"), heredoc("cat > s", "git archive HEAD | tar -x", "\nsh s"), "git archive HEAD | tar -x; echo $((1<<2))",
+  ], (cmd) => decide(IMPLEMENTER, cmd));
+});
+
+test("a quoted heredoc is text beside commands that cannot run it", () => {
+  const note = "ran `git status`, never `git reset --hard`";
+  decideAll("allow", [
+    heredoc("cat > r.md", note, "\nnode check.mjs r.md; echo $?"),
+    heredoc("cat > r.md", note, "\nenv -u X TMPDIR=/t node check.mjs"),
+    heredoc("cat > r.md", note, "\nS=$(mktemp -d); timeout 60 node check.mjs $S"),
+    heredoc("cat > r.md", note, "\nnpx prettier --check r.md"),
+    heredoc("cat > r.md", note, "\nexport D=\"a b\" TMPDIR=/t; node check.mjs"),
+    heredoc("TMPDIR=/t python3 -", `x = "${note}"`),
+    heredoc("node --input-type=module", "const t = \"`git clean`\"; /a/.exec(t);"),
+    heredoc("python3 -", "import subprocess\nsubprocess.run(['git','status'])\n# `git diff`"),
+    heredoc("node", "items.forEach(function (x) {});\nconst s = 'git reset --hard';"),
+  ],(cmd) => decide(IMPLEMENTER, cmd));
+});
+
+test("a quoted heredoc that something on its line could run is still read as commands", () => {
+  const body = "git reset --hard";
+  decideAll("deny", [
+    ...["bash s", "./s", ". ./s", "timeout 5 sh s", "X=$(sh s)", "make", "npx -c 'sh s'", "find . -name s -exec sh {} +", "while read l; do $l; done < s",
+      "BASH_ENV=s node x.mjs", "export NODE_OPTIONS=--import=./s; node x.mjs",
+      "export PATH+=:.; node x.mjs", "export \"NODE_OPTIONS=--import=./s\"; node x.mjs", "env \"NODE_OPTIONS=--import=./s\" node x.mjs","python3 -c 'import os;os.system(open(\"s\").read())'",
+      heredoc("python3 -", "import os\nos.system(open('s').read())")].map((after) => heredoc("cat > s", body, `\n${after}`)),
+    heredoc("python3 x.py", body),
+    heredoc("X=1 cat", body),
+    `cat <<'EOF' | python3 x.py\n${body}\nEOF`,
+    // A pipe carried past a line break, a launcher in front of the script, and a substitution that an
+    // unquoted heredoc expands.
+    `cat <<'EOF' |\n${body}\nEOF\npython3 x.py`,
+    `cat <<'EOF' | env python3 x.py\n${body}\nEOF`,
+    heredoc("cat > s", body, "\ncat > t <<B\n$(bash s)\nB\nnode x.mjs"),
+  ], (cmd) => decide(IMPLEMENTER, cmd));
+});
+
+test("a program in a heredoc that runs a git which discards work is denied, whatever follows it", () => {
+  decideAll("deny", [
+    heredoc("python3 -", PY_RESET, "\nnpm test"),
+    heredoc("env python3 -", PY_RESET),
+    heredoc("python3 -", PY_RESET, "\necho ${X:-1}"),
+    heredoc("python3 -", PY_RESET, "\necho $((1<<2))"),
+    heredoc("python3", "import os\nos.system(\"cd x && git checkout -- .\")"),
+    heredoc("node", "require(\"child_process\").execSync(\"git clean -fd\")"),
+    heredoc("node -", "const { spawnSync: s } = require('node:child_process'); s(\"git\", [\"-C\", \"x\", \"reset\", \"--hard\"])"),
+    heredoc("perl", "system(\"git reset --hard\");"),
+    heredoc("ruby", "`git reset --hard`"),
+    // An unquoted heredoc and a piped one are the interpreter's program too.
+    `python3 - <<EOF\n${PY_RESET}\nEOF`,
+    `cat <<'EOF' | python3 -\n${PY_RESET}\nEOF`,
+  ],(cmd) => decide(IMPLEMENTER, cmd));
+  // A probe that builds a scratch repository destroys nothing.
+  assert.equal(decide(IMPLEMENTER, heredoc("node", "require(\"child_process\").execSync(\"git init -q\", { cwd: tmp })")), "allow");
+});
+
+test("the main thread's stash rule reads a heredoc as text the same way", () => {
+  const cwd = cycleDir(stateAt("execution"));
+  decideAll("allow", [
+    heredoc("cat > r.mjs", "const t = \"`git stash`\";", "\nnode r.mjs"), heredoc("python3 -", "print(\"`git stash`\")"),
+  ], (cmd) => decideMain(cwd, cmd));
+  decideAll("deny", [
+    heredoc("bash", "git stash"), heredoc("cat > s", "git stash", "\nsh s"), heredoc("python3 -", "import subprocess\n# `x`\nsubprocess.run(\"git stash\", shell=True)"),
+  ], (cmd) => decideMain(cwd, cmd));
+});
+
+// What runs the script a heredoc has just written to /tmp/s.sh, or may: each keeps the body's commands.
+const written = (body, after, path = "/tmp/s.sh") => heredoc(`cat > ${path}`, body, `\n${after}`);
+const pipedTo = (reader, body) => `cat <<'EOF' | ${reader}\n${body}\nEOF`;
+
+test("a launcher whose command the guard cannot read makes no heredoc text", () => {
+  decideAll("deny", [
+    ...["timeout 60 /bin/bash /tmp/s.sh", "chmod +x /tmp/s.sh; timeout 60 /tmp/s.sh", "time ./s.sh", "env ./s.sh", "nice ./s.sh",
+      "timeout 60 \"$PWD/s.sh\"", "timeout 60 /bin/bash \"$s\"", "timeout 60 \\\n /bin/bash /tmp/s.sh",
+      // A path or a variable in front of a harmless word, and a launcher option the guard does not know.
+      "timeout 60 /tmp/s.sh cat", "env -a cat bash /tmp/s.sh", "env -S 'sh /tmp/s.sh'", "timeout $T cat /tmp/s.sh",
+    ].map((after) => written("git reset --hard", after)),
+    ...["env /bin/sh", "timeout 60 /bin/bash", "nice /bin/bash", "time /bin/bash -s"].map((reader) => pipedTo(reader, "git reset --hard")),
+    // An interpreter named by path behind a launcher still runs its program.
+    heredoc("timeout 60 /usr/bin/python3 -", PY_RESET), heredoc("env -i /usr/local/bin/python3", PY_RESET),
+  ], (cmd) => decide(IMPLEMENTER, cmd));
+  decideAll("allow", [
+    "nice -n 5 node check.mjs", "time -p node check.mjs", "timeout -k 5 60 node check.mjs", "env -u X timeout 60 node check.mjs",
+    "/usr/bin/env node check.mjs", "git diff --stat; /bin/cat r.md",
+  ].map((after) => heredoc("cat > r.md", "never `git reset --hard`", `\n${after}`)), (cmd) => decide(IMPLEMENTER, cmd));
+});
+
+test("a command that can run a program makes no heredoc text", () => {
+  decideAll("deny", [
+    ...["rg --pre sh x /tmp/s.sh", "sed 's/.*/&/e' /tmp/s.sh", "sed -n 1p -e 'e sh /tmp/s.sh' r.md", "sed $OPTS /tmp/s.sh",
+      "sort -S 1 --compress-program=/tmp/s.sh big.txt", "sort $OPTS big.txt",
+      "npx -yc 'sh /tmp/s.sh'", "npx bash /tmp/s.sh", "npx -p x prettier", "node --run x", "node --env-file=e x.mjs",
+      "node $OPTS x.mjs", "git grep --no-index -Osh -e . -- /tmp/s.sh",
+      // The program is not the heredoc's: a launcher's code option, a pipe and a here-string.
+      "env python3 -c 'import os;os.system(open(\"s\").read())'", "echo 'import os;os.system(open(\"s\").read())' | python3",
+      "python3 <<< 'import os;os.system(open(\"s\").read())'",
+    ].map((after) => written("git reset --hard", after)),
+    written("#!/bin/sh\ngit reset --hard", "perl /tmp/s.sh"),
+    written("await $`git reset --hard`;", "npx zx /tmp/s.mjs", "/tmp/s.mjs"),
+  ], (cmd) => decide(IMPLEMENTER, cmd));
+  decideAll("allow", [
+    "sed -n '1,80p' r.md", "sed -n -e 1p r.md", "sort -u -k1,1 r.md", "npx --no-install prettier --check r.md", "node --test r.test.mjs",
+    "node --input-type=module -e 'console.log(1)'", "git grep -n x",
+  ].map((after) => heredoc("cat > r.md", "never `git reset --hard`", `\n${after}`)), (cmd) => decide(IMPLEMENTER, cmd));
+});
+
+// sed runs a shell through its `e` command and `s///e` flag, and writes a second file through `w`.
+test("a sed script that only prints, deletes or substitutes leaves a heredoc text", () => {
+  decideAll("deny", [
+    "sed 's/a/b/w /tmp/x' r.md", "sed 's/a/b/;e sh /tmp/s.sh' r.md", "sed 's/[/]/x/e' /tmp/s.sh", "sed '1e sh /tmp/s.sh' r.md", "sed -i -e 's/x/y/e' /tmp/s.sh",
+    "sed -i 'e sh /tmp/s.sh' r.md", "sed --in-place 's/a/b/' r.md", "sed 's/a/b/' r.md -f /tmp/s.sh",
+    // A variable inside the script may bring the `e` with it.
+    "sed \"s/a/$X/\" /tmp/s.sh", "sed -e \"$S\" /tmp/s.sh",
+    // The shell drops backslashes before sed reads the script or an option.
+    "sed s/git/git\\/e\\;#/ /tmp/s.sh", "sed \"s/git/git\\\\/;/e;#/p\" /tmp/s.sh", "sed -n p \\-e 'e sh /tmp/s.sh' r.md", "sed -n p '-'e 'e sh /tmp/s.sh' r.md",
+  ].map((after) => written("git reset --hard", after)), (cmd) => decide(IMPLEMENTER, cmd));
+  decideAll("allow", [
+    "sed 's/a/b/' r.md", "sed 's|a/b|c|g' r.md | head", "sed -E 's/(a)+/\\1/g' r.md", "sed '1,5d;s/x;y/z/' r.md", "sed '/^#/d' r.md", "sed 5q r.md",
+    "sed -i '' 's/a/b/' r.md", "sed -i.bak -e 's/a/b/' -e '$d' r.md",
+  ].map((after) => heredoc("cat > r.md", "never `git reset --hard`", `\n${after}`)), (cmd) => decide(IMPLEMENTER, cmd));
+});
+
+test("a word the shell fills in before an interpreter's script leaves a heredoc's commands", () => {
+  decideAll("deny", [
+    "python3 $OPTS x.py", "perl $OPTS x.pl", "ruby $OPTS x.rb", "python3 -W $A x.py",
+  ].map((after) => written("git reset --hard", after)), (cmd) => decide(IMPLEMENTER, cmd));
+  decideAll("allow", [
+    "python3 \"$S/check.py\" r.md", "python3 x.py $A", "python3 -u -- x.py",
+  ].map((after) => heredoc("cat > r.md", "never `git reset --hard`", `\n${after}`)), (cmd) => decide(IMPLEMENTER, cmd));
+  // Perl runs a backticked string, so its note is written without one.
+  assert.equal(decide(IMPLEMENTER, heredoc("cat > r.md", "never git reset --hard", "\nperl -I lib x.pl")), "allow");
+});
+
+// A command too long to read to its end is still the command it starts as.
+test("a program that discards many files at once is still denied", () => {
+  const paths = Array.from({ length: 60 }, (_, k) => `src/generated/file-${k}.js`);
+  decideAll("deny", [
+    heredoc("python3 -", `import subprocess\nsubprocess.run(['git','checkout','--',${paths.map((path) => `'${path}'`).join(",")}])`),
+    heredoc("python3 -", `import os\nos.system('git checkout -- ${paths.join(" ")}')`),
+  ], (cmd) => decide(IMPLEMENTER, cmd));
+});
+
+test("a heredoc script is not text for a quoted assignment or a file that only looks like cat", () => {
+  decideAll("deny", [
+    written("git reset --hard", "X=\"a true\" bash /tmp/s.sh"),
+    written("git reset --hard", "X='a true' bash /tmp/s.sh"),
+    written("git reset --hard", "X=a\\ true bash /tmp/s.sh"),
+    written("git reset --hard", "chmod +x /tmp/x/cat; /tmp/x/cat", "/tmp/x/cat"),
+  ], (cmd) => decide(IMPLEMENTER, cmd));
+});
+
+test("a continued line is read as one, so an unpack over the tree is still seen", () => {
+  decideAll("deny", [
+    "git archive HEAD | \\\n  tar -x", "git archive HEAD > /tmp/a.tar && \\\n  tar -xf /tmp/a.tar", "true && \\\n git archive HEAD | tar -x",
+    "git archive HEAD | tar \\\n xf -", "git archive HEAD | ta\\\nr -x", "git archive HEAD | cat $(true \\\n) | tar -x",
+    heredoc("bash", "git archive HEAD | \\\n  tar -x"), heredoc("cat > s", "git archive HEAD | tar \\\n xf -", "\nsh s"),
+  ], (cmd) => decide(IMPLEMENTER, cmd));
+  decideAll("allow", ["git archive HEAD | \\\n  tar -x -C /tmp/x", "git archive HEAD | tar -x \\\n  -C /tmp/x"], (cmd) => decide(IMPLEMENTER, cmd));
+});
+
+test("a tar the shell fills in, by name or by option, unpacks over the tree", () => {
+  decideAll("deny", [
+    "git archive HEAD | tar $OPTS", "git archive HEAD | $TAR -x", "git archive HEAD | \"$TAR\" -x", "git archive HEAD | timeout 5 $TAR -x",
+    "git archive HEAD | $(which tar) -x", "git archive HEAD | env tar $OPTS", "tar $OPTS <(git archive HEAD)",
+  ], (cmd) => decide(IMPLEMENTER, cmd));
+  decideAll("allow", [
+    "git archive \"$SHA\" | tar -x -C $D && \"$D/run.sh\"", "git archive HEAD | timeout \"$T\" tar -x -C /tmp/x", "git archive HEAD | sh -c 'tar -x -C \"$D\"'",
+  ], (cmd) => decide(IMPLEMENTER, cmd));
+});
+
+// The script a heredoc wrote can be run by a program that no heredoc holds.
+test("a program written on the line itself keeps a heredoc script's commands", () => {
+  const code = "import os; os.system(\"sh /tmp/s.sh\")";
+  decideAll("deny", [
+    `echo '${code}' > /tmp/t.py; python3 /tmp/t.py`,
+    `printf '${code}' > /tmp/t.py; python3 /tmp/t.py`,
+    `cat <<< '${code}' > /tmp/t.py; python3 /tmp/t.py`,
+    `CODE='${code}'; python3 -c "$CODE"`,
+    `export CODE='${code}'; python3 -c "$CODE"`,
+  ].map((after) => written("git reset --hard", after)), (cmd) => decide(IMPLEMENTER, cmd));
+  decideAll("deny", [
+    heredoc("node --input-type=module", "import { $ } from './node_modules/zx/build/index.js';\nawait $`git reset --hard`;"),
+  ], (cmd) => decide(IMPLEMENTER, cmd));
+});
+
+test("a redirection, a find and an unzip are no way round the unpack rule", () => {
+  decideAll("deny", [
+    "git archive HEAD | tar>log -x", "git archive HEAD | tar x>log", "git archive HEAD | tar -x>log", "find . -maxdepth 0 -exec git archive HEAD \\; | tar -x",
+    "git archive --format=zip HEAD > /tmp/a.zip && unzip -o /tmp/a.zip",
+    // A `-C` in a comment or inside a quoted word names no directory.
+    "git archive HEAD | tar -x # -C /tmp/x", "git archive HEAD | tar -x --exclude 'a -C b'",
+  ], (cmd) => decide(IMPLEMENTER, cmd));
+  decideAll("allow", ["git archive HEAD | tar -x -C /tmp/x 2>/tmp/log", "git archive HEAD | tar -t>log"], (cmd) => decide(IMPLEMENTER, cmd));
+});
+
+test("a word the shell fills in makes no archive or listing read-only", () => {
+  decideAll("deny", [
+    "git archive {-o,f} HEAD", "git archive $OPTS HEAD", "git archive HEAD *", "git archive \"$@\"", "git archive \"${OPTS[@]}\" HEAD",
+    "git archive --prefix=$P/ HEAD", "git archive $(git rev-parse HEAD)", "git branch --list $X", "git tag -l $X",
+    "H=$(git branch --list $(git log -1 --format=%s))",
+  ], (cmd) => decide(IMPLEMENTER, cmd));
+  decideAll("allow", [
+    "git archive \"$SHA\" | tar -x -C \"$D\"", "git archive --prefix=\"$P/\" HEAD | tar -x -C /tmp/x", "git archive \"$(git rev-parse HEAD)\" | tar -t",
+    "git branch --contains \"$SHA\"", "git diff $OPTS",
+  ], (cmd) => decide(IMPLEMENTER, cmd));
+});
+
+test("neither a quoted > nor a comment makes a writing branch or tag a listing", () => {
+  decideAll("deny", [
+    "git branch --format \"x >\" \"-D\" y \"z >\"", "git tag --format \"x >\" \"-d\" v1 \"z >\"", "git branch --format 'x >' '-D' y 'z >'",
+    "git branch --format \"<x\" \"-D\" y \"<z\"", "git branch newname # --list", "git tag v9 # --list",
+    "echo $(git branch --format \"x >\" \"-D\" y \"z >\")",
+  ], (cmd) => decide(IMPLEMENTER, cmd));
+  decideAll("allow", [
+    "git branch --show-current # where am I", "git tag -l 'v*' # releases", "git branch -a --format='%(refname) > %(subject)'",
+    "git log --format='%h > %s' -1", "git branch --list '#*'",
+  ], (cmd) => decide(IMPLEMENTER, cmd));
+});
+
+test("a program that runs git through a library or an alias is denied", () => {
+  const triple = "\"\"\"\ngit reset --hard\n\"\"\"";
+  decideAll("deny", [
+    heredoc("node --input-type=module", "import { $ } from 'zx';\nawait $`git reset --hard`;"),
+    heredoc("node", "const sh = require('shelljs');\nsh.exec(`\ngit reset --hard\n`);"),
+    heredoc("node", "const { $ } = await import('zx/core');\nawait $`git reset --hard`;"),
+    heredoc("python3 -", `import os as o\no.system(${triple})`),
+    heredoc("python3 -", `from os import system as s\ns(${triple})`),
+    heredoc("python3 -", `import sh\nsh.bash("-c", ${triple})`),
+    heredoc("perl", "my @c = (\"sh\", \"-c\", \"\ngit reset --hard\n\");\nsystem @c;"),
+  ], (cmd) => decide(IMPLEMENTER, cmd));
+  decideAll("allow", [
+    heredoc("node --input-type=module", "import { readFileSync } from 'node:fs';\nimport x from './x.mjs';\nconst s = 'git reset --hard';"),
+    heredoc("python3 -", "import platform\nprint(platform.system(), 'git reset --hard')"),
+  ], (cmd) => decide(IMPLEMENTER, cmd));
+});
+
+test("the main thread's stash rule keeps a script that a launcher or a program runner reaches", () => {
+  const cwd = cycleDir(stateAt("execution"));
+  decideAll("deny", [
+    ...["timeout 60 /bin/bash /tmp/s.sh", "time ./s.sh", "rg --pre sh x /tmp/s.sh", "npx bash /tmp/s.sh"].map((after) => written("git stash", after)),
+    pipedTo("env /bin/sh", "git stash"),
+    // A language that runs backticks still does behind a launcher.
+    heredoc("env ruby -", "`git stash`"), heredoc("timeout 5 perl", "`git stash`;"),
+  ], (cmd) => decideMain(cwd, cmd));
+});
+
+test("a word a launcher reads past that the shell may split leaves a heredoc's commands", () => {
+  decideAll("deny", ["env X=$Y cat r.md", "env -u $X cat r.md", "nice -n $N cat r.md"]
+    .map((after) => written("git reset --hard", after)), (cmd) => decide(IMPLEMENTER, cmd));
+});
+
+// hooks/hooks.json gives the guard 5 s, and a hook that times out stops nothing.
+test("a very large program heredoc is judged well inside the hook's timeout", () => {
+  const body = "import subprocess\n" + "# see git status in the notes of this long line of prose\n".repeat(8000);
+  const started = Date.now();
+  assert.equal(decide(IMPLEMENTER, heredoc("python3 -", body)), "allow");
+  assert.ok(Date.now() - started < 3000, `took ${Date.now() - started} ms`);
+});
+
+// `git grep -O` hands the files it finds to a program; every other spelling of a search is inert.
+test("an everyday git grep is not denied for what its pattern or pathspec holds", () => {
+  const note = "ran `git status`, never `git reset --hard`";
+  decideAll("allow", [
+    "git grep -n 'run `git stash`'", "git grep -n 'run `git stash`' -- hooks", "git grep -n '$(git rev-parse' -- hooks",
+    "git grep -n foo $(git merge-base main HEAD)", "git grep -n TODO $(git rev-parse HEAD) -- hooks",
+    "git grep -n '`git stash`' -- docs/*.md",
+    "git diff HEAD -- $(git grep -l foo -- *.mjs)", "git diff HEAD -- $(git grep -l -eHOOKS)",
+    "git grep -l x -- *.md\ncat > .devcycle/findings/1.md <<'XX'\n- run `git stash` never\nXX",
+    "git grep -n -eTODO -- hooks; cat > /tmp/n.md <<'XX'\ngit stash is banned\nXX",
+    "git grep -n foo $(git rev-parse HEAD) $(git merge-base $BASE HEAD)",
+    // A variable or brace list beside text that only other rules read: every `git grep` is inert there.
+    "git grep -n 'run `git stash`' $REV", "git diff HEAD -- $(git grep -l foo {my-dir,src})",
+    // Nothing before `--` here is `-O`: a quoted pattern, an option's value, a redirect's target.
+    ...["git grep -n 'pass -O here' -- hooks", "git grep -n -e -O -- hooks", "git grep -n -f -O", "git grep -n -- -O",
+      "git grep -n -C3 x -- $DIR {a,b}", "git grep -n \"a > b\" -- hooks > $OUT 2>/dev/null", "git grep -n x docs/*.md HEAD~$N",
+      "git grep -n $'\\t' -- hooks", "git grep -n $PATTERN -- hooks", "git grep -n x {a,b}"].map((grep) => heredoc("cat > r.md", note, `\n${grep}`)),
+  ], (cmd) => decide(REVIEWER, cmd));
+  const cwd = cycleDir(stateAt("execution"));
+  decideAll("allow", ["git grep -n '`git stash`' -- docs/*.md"], (cmd) => decideMain(cwd, cmd));
+});
+
+test("a git grep that may open its files in a program keeps a heredoc script's commands", () => {
+  const searched = (words) => `git grep --no-index ${words} -e . -- /tmp/s.sh`;
+  decideAll("deny", [
+    ...["-Osh", "-nOsh", "-5Osh", "--open-files-in-pager", "--open-files-in-pager=sh", "'--open-files-in-pager=sh'", "--op=sh",
+      "\"-Osh\"", "\\-Osh", "$'-Osh'", "$'a\\'' -Osh", "-e . -Osh", "-e -- -Osh", "\"a > b\" -Osh", "$(git rev-parse -q --verify none)-Osh"]
+      .map((words) => written("git reset --hard", searched(words))),
+    // What the shell fills in at the start of a word may be any option. Only the reading of a heredoc as
+    // text asks: the script runner beside the search keeps that the one way the body can pass.
+    ...["$OPTS", "${OPTS}", "\"\"$OPTS", "$=OPTS", "{-O,sh}", "{x,-Osh}", "{,x}-Osh", "{{-O,sh},x}"]
+      .map((words) => written("git reset --hard", `${searched(words)}; node x.mjs`)),
+    "git grep -Osh foo $(git rev-parse HEAD)", "git grep foo $(cat /tmp/o)",
+  ], (cmd) => decide(IMPLEMENTER, cmd));
+});
+
+test("an empty option value or a quoted --output after a quoted subcommand makes no git read-only", () => {
+  decideAll("deny", [
+    "git branch --format \"\" newname", "git tag --sort '' v9", "git archive --prefix \"\" -o f HEAD",
+    "git \"diff\" \"--output=f\"", "git 'log' '--output=f'",
+  ], (cmd) => decide(IMPLEMENTER, cmd));
+  decideAll("allow", [
+    "git branch --format \"\" --list", "(git branch -a )", "git grep -n -e \"--output=\" -- hooks", "git log --grep \"--output\"",
+  ], (cmd) => decide(IMPLEMENTER, cmd));
+});
+
+test("a function named like a tool, or an ANSI-C quoted assignment, leaves a heredoc's commands", () => {
+  decideAll("deny", [
+    "cp () { sh /tmp/s.sh; }; cp", "rm ( ) { bash /tmp/s.sh; }; rm", "X=$'a\\' true' bash /tmp/s.sh",
+  ].map((after) => written("git reset --hard", after)), (cmd) => decide(IMPLEMENTER, cmd));
+  decideAll("allow", [heredoc("cat > r.md", "never `git reset --hard`", "\ngrep -c $'don\\'t' r.md")], (cmd) => decide(IMPLEMENTER, cmd));
+});
+
+test("a tar behind rtk or noglob, or with -C taken as a pattern, still unpacks over the tree", () => {
+  decideAll("deny", [
+    "git archive HEAD | rtk tar -x", "git archive HEAD | noglob tar -x", "git archive HEAD | tar -x --exclude -C",
+  ], (cmd) => decide(IMPLEMENTER, cmd));
+  decideAll("allow", [
+    "git archive HEAD | rtk tar -x -C /tmp/x", "git archive HEAD | tar -x --exclude node_modules -C /tmp/x",
+    "git archive HEAD | tar --extract -C /tmp/x", "git archive HEAD | tar -x --exclude=-C -C /tmp/x",
+  ], (cmd) => decide(IMPLEMENTER, cmd));
 });
