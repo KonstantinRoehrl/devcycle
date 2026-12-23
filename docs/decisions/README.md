@@ -7,16 +7,16 @@ are evidence of their moment — they get a forward pointer here, never a rewrit
 
 ## 2026-12-23 — A script prints the model a findings-loop fix runs on (#685)
 
-**Decision:** `scripts/model-policy.mjs --role implementer` takes `--failures <n>` and looks up the session's effort itself, through `attemptFacts`, which `scripts/task-dispatch.mjs` now uses too. The findings loop of `playbooks/reviewing-the-branch.md`, which `/devcycle:reconcile` reuses, runs that exact call before each fix dispatch. The coordinator passes `<n>`, the earlier fixes of the same finding whose re-review still raised it as blocking.
+**Decision:** `scripts/model-policy.mjs --role implementer` takes `--failures <n>` and looks up the session's effort itself, through `attemptFacts`, which `scripts/task-dispatch.mjs` now uses too. The findings loop of `playbooks/reviewing-the-branch.md`, which `/devcycle:reconcile` reuses, runs that exact call before each fix dispatch. The coordinator passes `<n>`, the earlier fixes of the same finding that failed: a re-review still raised it as blocking, or the fix's green gate came back red.
 
 **Why:** the loop named the owner of the routing rule but no command, and 42 recorded reconcile fix dispatches named no model, so each ran on the session's own. The count is passed, not read from a ledger: a standalone reconcile has no cycle ledger, and each round mints a new fix task id, so no script can tie a retry to its finding.
 
 **Supersedes:** nothing.
 
 ```text
-budget: surface-budget.json surfaceTotal 8388
-budget: surface-budget.json allHopsBytes:playbooks/reviewing-the-branch.md 161403
-budget: context-budget.json playbooks/reviewing-the-branch.md 61999
+budget: surface-budget.json surfaceTotal 8389
+budget: surface-budget.json allHopsBytes:playbooks/reviewing-the-branch.md 161456
+budget: context-budget.json playbooks/reviewing-the-branch.md 62052
 ```
 
 ## 2026-12-22 — Opus 5.6 and Sonnet 5.6 are priced and picked as newest

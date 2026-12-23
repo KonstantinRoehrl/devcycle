@@ -120,9 +120,10 @@ green and diff tidy, and still fail its spec:
    node "${CLAUDE_PLUGIN_ROOT}/scripts/model-policy.mjs" --role implementer --ceiling <this session's own model id> --knob "<implementerModel>" --failures <count>
    ```
 
-   where `<count>` is the number of earlier fixes of this same finding whose re-review still raised it as
-   blocking (`0` for a finding's first fix). Pass the printed `dispatch` as the Agent tool's `model`
-   (no override only when it is `null`) and, unless the printed `effort` is `inherit`, that as its `effort`.
+   where `<count>` is the number of earlier fixes of this same finding that failed: the re-review
+   still raised it as blocking, or the fix's green gate came back red (`0` for a finding's first fix).
+   Pass the printed `dispatch` as the Agent tool's `model` (no override only when it is `null`) and,
+   unless the printed `effort` is `inherit`, that as its `effort`.
 
    It is an implementer dispatch bound by the same evidence contract every other
    one is, so the brief carries a minted task-id (`branch-fix-<round>-<n>`) and an
