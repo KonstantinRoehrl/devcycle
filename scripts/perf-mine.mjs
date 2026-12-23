@@ -16,6 +16,7 @@ import { basename, dirname, join } from "node:path";
 import { eachRecord } from "./jsonl.mjs";
 import { runTranscripts } from "./run-transcripts.mjs";
 import { compareVersions, median } from "./doctor.mjs";
+import { contextDepth, lastUsageOf } from "./depth-probe.mjs";
 import platform from "../workflows/lib/platform.js";
 
 export const DEFINITIONS = `## Definitions
@@ -30,6 +31,7 @@ export const DEFINITIONS = `## Definitions
   2. **devcycle-driven model time.** The generation time of an assistant turn (its timestamp minus the previous record's) whose every tool call targets devcycle: a plugin script, a read or write under the plugin or \`.devcycle/\`, an \`AskUserQuestion\`, or a \`devcycle:\` skill. A turn with any other tool call, or none, is agent work. Review rounds, the wall time of the reviewer dispatches from the run record's \`agent-depth\` rows, are their own sub-row.
   3. **Agent work.** The wall-clock left after the union of their time intervals: the time intervals of every machine item (b to f), devcycle-driven model turn and review round, plus the user waits, are merged inside the stage window, so work that ran in parallel counts once, and the remainder is agent work. Hooks have no intervals: when the bench figure is present it is subtracted as a sum. An item with no source at all (hooks without the bench, review rounds with no \`agent-depth\` row) is left out and listed unknown, so the agent work then reads as an upper bound.
 - **Columns sum, agent work does not.** Each machine, driven-model and review-rounds column adds its own items one by one, so parallel implementers or parallel reviewers make a column larger than the time they took; the hooks column, which the bench fills in, adds every call the same way. No column is critical-path time. Only agent work uses the union.
+- **Reviewer context.** The peak is the largest context of any one request in a branch-review reviewer's transcript (input, cache-read and cache-write tokens), joined to its \`agent-depth\` row by agent id. The row's own token count is the last request's, which is low again after a compaction, so it is not the peak. The breach share is the rows whose depth reads \`breach\` over the rows whose depth is known. A row does not say whether its reviewer was a lens or the refutation reader, so both figures cover both. Standalone reviews have no run record and are not counted.
 - **Unknown is never zero, never negative.** A figure whose source record is missing reads \`unknown\` (\`null\` in JSON). A zero means the source was read and held none. Agent work reads unknown when a review round has no end timestamp, or when the remainder would be negative. Aggregates count only the runs where a figure is known.
 `;
 
@@ -44,6 +46,9 @@ const AGGREGATED = [
   ...MACHINE_FIELDS.map((f) => `machine.${f}`), "drivenModelMs", "reviewRoundsMs", "agentWorkMs",
 ];
 const DEFAULT_SINCE = "0.40.0";
+const REVIEWER = "devcycle:red-team-reviewer";
+// When to reopen the decision that branch review does not split a diff (#651, docs/decisions/README.md, 2026-12-20).
+export const REVIEW_REVISIT = Object.freeze({ peakP90: 400_000, breachShare: 0.02 });
 
 const sum = (values) => values.reduce((a, b) => a + b, 0);
 const time = (value) => {
@@ -206,6 +211,27 @@ function derive(stage) {
   stage.unknown = AGGREGATED.slice(1).filter((field) => pathValue(stage, field) === null);
 }
 
+const DEPTHS_BEST_FIRST = ["unknown", "ok", "warn", "breach"];
+
+// One entry per branch-review reviewer, however often it stopped, at its worst depth; a row with no
+// agent id counts as a reviewer of its own. `peak` is null when the transcript was not found.
+function reviewersOf(depthRows, sessions) {
+  const peaks = new Map();
+  for (const sub of sessions.flatMap((s) => s.subagents ?? [])) {
+    for (const { context } of sub.records) if (context > (peaks.get(sub.agentId) ?? 0)) peaks.set(sub.agentId, context);
+  }
+  const reviewers = new Map();
+  for (const row of depthRows.filter((r) => r.stage === "branch-review" && r.agentType === REVIEWER)) {
+    const key = row.agentId ?? row;
+    const depth = row.depth ?? "unknown";
+    const seen = reviewers.get(key);
+    if (!seen || DEPTHS_BEST_FIRST.indexOf(depth) > DEPTHS_BEST_FIRST.indexOf(seen.depth)) {
+      reviewers.set(key, { peak: peaks.get(row.agentId) ?? null, depth });
+    }
+  }
+  return [...reviewers.values()];
+}
+
 let hooksJsonCache;
 const pluginHooksJson = () => (hooksJsonCache ??= JSON.parse(readFileSync(new URL("../hooks/hooks.json", import.meta.url), "utf8")));
 
@@ -241,7 +267,7 @@ export function mineRun({ rows, label, sessions }) {
     stages[name] = stage;
   }
 
-  const run = { runId: runRow.runId ?? "", repo: label, pluginVersion: runRow.pluginVersion ?? "", toolCalls: {}, hookCalls: [], scripts: {}, captures: [], unknownShapes: 0, stages };
+  const run = { runId: runRow.runId ?? "", repo: label, pluginVersion: runRow.pluginVersion ?? "", toolCalls: {}, hookCalls: [], scripts: {}, captures: [], reviewers: reviewersOf(depthRows, sessions), unknownShapes: 0, stages };
   if (!known) {
     for (const stage of Object.values(stages)) derive(stage);
     return run;
@@ -360,6 +386,20 @@ function aggregateOf(runs) {
 }
 
 /**
+ * The branch-review reviewers of every run against the two thresholds that reopen #651.
+ * @param {object[]} runs
+ */
+export function reviewerContext(runs) {
+  const rows = runs.flatMap((r) => r.reviewers ?? []);
+  const known = rows.filter((r) => r.depth !== "unknown");
+  const breaches = known.filter((r) => r.depth === "breach").length;
+  const peak = statOf(rows.map((r) => r.peak).filter((p) => p !== null));
+  const breachShare = known.length ? breaches / known.length : null;
+  return { rows: rows.length, peak, depthKnown: known.length, breaches, breachShare,
+    revisit: (peak.p90 ?? 0) > REVIEW_REVISIT.peakP90 || (breachShare ?? 0) > REVIEW_REVISIT.breachShare };
+}
+
+/**
  * Fills each stage's hooks column from `hooksMsFor`, then recomputes agent work, the unknown lists and
  * the aggregate. A stage whose transcripts were missing stays unknown: its call counts are not data.
  * @param {object} result a MineResult
@@ -414,6 +454,8 @@ function slimRecord(rec) {
   if (rec.isMeta) out.isMeta = true;
   if (rec.origin?.kind) out.origin = { kind: rec.origin.kind };
   if (rec.subtype) out.subtype = rec.subtype;
+  const billed = lastUsageOf(rec);
+  if (billed) out.context = contextDepth(billed.usage);
   const content = rec.message?.content;
   if (typeof content === "string") out.message = { content: "text" };
   else if (Array.isArray(content)) {
@@ -484,7 +526,7 @@ export function mine({ runsDir, env = process.env, since = DEFAULT_SINCE, labels
     });
     runs.push(mineRun({ rows, label: labelOf(slug, labels, raw), sessions }));
   }
-  return { definitions: DEFINITIONS, env: environment(), since, runs, excluded, aggregate: aggregateOf(runs) };
+  return { definitions: DEFINITIONS, env: environment(), since, runs, excluded, aggregate: aggregateOf(runs), reviewerContext: reviewerContext(runs) };
 }
 
 const UNKNOWN = "unknown";
@@ -531,6 +573,15 @@ export function renderMine(result) {
     "", "## Per stage, attended and unattended", "", "Spans, user wait and agent-active time by the session's `driven` flag. Time between sessions and outside every session is in neither class.", "",
     table(["Stage", ...split.map(([title]) => title)], Object.entries(aggregate).map(([stage, fields]) =>
       [stage, ...split.map(([, field]) => cell(fields[field]))])));
+
+  const { peak, rows, depthKnown, breaches, breachShare, revisit } = reviewerContext(runs);
+  const tokens = (n) => (n === null ? UNKNOWN : `${Math.round(n).toLocaleString("en-US")} tokens`);
+  out.push("", "## Branch-review reviewer context", "", "Lens reviewers and the refutation reader together: the rows do not tell them apart.", "",
+    table(["Figure", "Measured", "Revisit #651 above"], [
+      ["Peak context, p90", `${tokens(peak.p90)} (median ${tokens(peak.median)}, ${peak.n} of ${rows} reviewers with a transcript)`, tokens(REVIEW_REVISIT.peakP90)],
+      ["Depth breaches", breachShare === null ? UNKNOWN : `${(100 * breachShare).toFixed(1)}% (${breaches} of ${depthKnown})`, `${100 * REVIEW_REVISIT.breachShare}%`],
+    ]),
+    "", peak.n || depthKnown ? `Revisit the no-splitting decision: ${revisit ? "yes" : "no"}.` : `Revisit the no-splitting decision: ${UNKNOWN}.`);
 
   const known = runs.filter((r) => r.hookCalls.length);
   out.push("", "## Hook calls per run", "");

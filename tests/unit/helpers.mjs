@@ -320,3 +320,7 @@ export const BUDGET_STYLE_GATE_RULES = JSON.stringify({
     ...JSON.parse(readFileSync(new URL("../fixtures/gate-rules.json", import.meta.url), "utf8")).rules,
   ],
 });
+
+// The receipt a lens that read every page returns: each page's code, read from the diff file's marker lines.
+export const receiptOf = (file) =>
+  Object.fromEntries([...readFileSync(file, "utf8").matchAll(/^=== page (\d+) of \d+ \| code ([0-9a-f]{8})/gm)].map((m) => [m[1], m[2]]));

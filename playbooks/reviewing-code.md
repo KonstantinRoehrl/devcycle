@@ -149,14 +149,39 @@ whatever the answer.
 refutation reader.
 Under `lensPlan: combined` — `select` returns it for a small one-package diff with no risk signal, a rule `scripts/review-risk.mjs` owns — the lens reviewers are one: a single reviewer, keyed `combined`, whose charter is every lens's charter in one, and step 3's refutation reader runs only when it returned findings. Under `full`, each lens is its own reviewer.
 
+**The diff file.** At `branch` scope, except when `playbooks/receiving-review.md` checks named comments, a lens reads
+the diff from a file. Before the lenses are dispatched, write the branch's diff once per round:
+`node "${CLAUDE_PLUGIN_ROOT}/scripts/lens-results.mjs" write-diff --dir <dir> --ref <base>..<branch>`, where `<dir>` is
+the `resultDir`, or `.devcycle/review/standalone` when the caller passes none. If `write-diff` fails, dispatch no lens:
+stop the review and report its `error`; a diff file it left behind may be unproven. Each lens prompt carries the printed `file`,
+`pages` and `firstLimit`, and says: read the file with Read from offset 1 with limit `firstLimit`, then every range the
+page's last line names, never through `git diff`; return every page's code as `receipt`,
+`{"1":"<code>","2":"<code>"}`, in the JSON block. The refutation reader gets `file` alone and reads the pages it needs.
+
+**A receipt is checked before a lens counts.** `record` (step 2) refuses a lens whose receipt lacks a page's code. With no
+`resultDir`, run `node "${CLAUDE_PLUGIN_ROOT}/scripts/lens-results.mjs" check-receipt --dir <dir> --ref <base>..<branch> --from <its JSON block's file>`
+as each lens returns. A lens's attempt fails when it returns nothing or no JSON block that parses, or when `record` or
+`check-receipt` exits 2 on its block, whatever the `error`. An exit 2 your own command line caused (a wrong `--dir`, `--ref`,
+`--lens`, `--from` path or flag) is no attempt: correct it and run it on the same block. Nor is exit 3, a check that could
+not run: act on `error`, and where it names `write-diff`, write the diff file again first. A failed lens runs again once. After
+its second failed attempt in a round, stop: with a `resultDir`, report the lens to the user and log no `review-verdict`, so the
+next round runs only what is missing; without one, finish and name the lens as not covered wherever the result is reported.
+A receipt proves that each page's last line reached the lens, not that the lens read or understood the lines above it.
+
+**Print the reviewers before dispatching them,** at every scope and for every caller. Run
+`node "${CLAUDE_PLUGIN_ROOT}/scripts/model-policy.mjs" --role branch-review --ceiling <this session's own model id> --knob "<branchReviewModel>"`
+and print `Lens reviewers: <n>, on <model>`, or under `lensPlan: combined`
+`Lens reviewers: 1, carrying all <n> lenses, on <model>`. `<n>` counts the lenses about to be dispatched, and `<model>`
+is the printed `model`, or this session's own model when it is `null`. Pass the printed `dispatch` as the Agent tool's
+`model` for the lenses and the refutation reader (no override only when it is `null`).
+
 1. **Lens reviewers.** Each gets § 4's payload narrowed to its own lens charter, plus the matched
    lessons and, when the caller supplied them, § 2's orientation digest and hotspot list. The prompt
    names the scope form under review (`branch`, `files` or `repo`) and asks for one JSON block,
-   `{"findings":[…],"strengths":[…]}`: each finding carries `file`, `line` (an integer or `null`),
-   `claim`, `severity`, `measuredAgainst` and `needsExecution`, each strength `file`, `line`, `claim`
+   `{"findings":[…],"strengths":[…]}`, plus the `receipt` when there is a diff file:
+   each finding carries `file`, `line` (an integer or `null`), `claim`, `severity`, `measuredAgainst` and `needsExecution`, each strength `file`, `line`, `claim`
    and `measuredAgainst`. This step owns the per-finding JSON shape, and `scripts/lens-results.mjs`
-   validates it. The agent's Verdict format is for standalone dispatch only. The model is
-   `branchReviewModel` per `references/model-routing.md`, omitted on the session tier.
+   validates it. The agent's Verdict format is for standalone dispatch only.
 2. **Result files** — only with a `resultDir`, a directory directly under `.devcycle/review/` that only the
    branch-review stage passes. Run
    `node "${CLAUDE_PLUGIN_ROOT}/scripts/lens-results.mjs" missing --dir <resultDir>` first. A saved
@@ -167,7 +192,7 @@ Under `lensPlan: combined` — `select` returns it for a small one-package diff 
    `node "${CLAUDE_PLUGIN_ROOT}/scripts/lens-results.mjs" save-lenses --dir <resultDir> --ref <base>..<branch> --from <file>`,
    and dispatch every lens. Each lens that returns to a clean tree is stored with
    `node "${CLAUDE_PLUGIN_ROOT}/scripts/lens-results.mjs" record --dir <resultDir> --lens <key> --from <its JSON block's file>`;
-   a non-zero `record` stores nothing, so that lens runs again.
+   a non-zero `record` stores nothing; when that lens runs again is the rule above.
 3. **Refutation.** One more fresh `devcycle:red-team-reviewer`, in its adversarial role, takes every
    lens's findings, stored and new, tries to refute each one and returns
    `{"verdicts":[{"finding":…,"verified":…,"verification":…}]}`. With a `resultDir`, store it with

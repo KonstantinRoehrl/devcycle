@@ -5,6 +5,27 @@ reversal have somewhere to point. Newest first. Each entry: the decision, why, a
 supersedes. Historical documents (the dry-run report, platform notes, the founding spec)
 are evidence of their moment — they get a forward pointer here, never a rewrite.
 
+## 2026-12-23 — Every lens gets the branch diff as a paged file and returns a receipt (#671)
+
+**Decision:** at branch scope (the check of named review comments aside) the review engine writes the diff once per round to `_diff.txt` in the round's directory (`.devcycle/review/standalone/` when the caller has none), in pages of at most 20,000 bytes and 600 lines. Each page ends in a marker line with a code taken from its content. Lockfiles, built and vendored files are listed with their line counts only, and a binary file has no lines to show. A move between such a path and any other is written as the removal of the old file and the addition of the new one, so the side that is not left out keeps its lines. git makes the diff from an empty bare repository of its own that reads the reviewed repository's objects, so no attributes file, git setting or `GIT_` variable can mark a text file binary, hide a submodule or reshape the patch. A lens reads the pages with Read and returns every code; `scripts/lens-results.mjs` `record`, or `check-receipt` where nothing is stored, refuses a receipt that misses one. After a second failed attempt of the same lens in a round (nothing returned, no readable block, or a refused one), a review that stores results stops and reports it; one that stores none finishes and names the lens as not covered. The engine also prints the reviewer model and the lens count before it dispatches (#680).
+
+**Why:**
+
+- Page size: Read refuses a range over its token limit, 25,000 by default, and a token is at least one byte, so 20,000 bytes plus line numbers fits under the default limit whatever the content is. Over the 60 `dev` commits up to 7be00e9c that is 3 pages at the median, 18 at p90 and 31 at most; 40,000 bytes would halve that and leave dense content unreadable.
+- Proof: the writer reads the file back, joins the pages and compares how many lines it adds and removes per file with `git diff-tree --numstat`, or, for a file whose type changed, with that count for each side against the empty tree. All 60 commits passed. A failing `write-diff` stops the review. `docs/known-issues.md` lists what can still go wrong with the file.
+- What the receipt does not prove: that the lens read or understood the lines above a marker, or that the marker came through Read. It is not tied to the Read calls, because the transcript format is not stable and a hook for it would run on every Read. (judgment)
+- Added tokens per lens, estimated from #651's fit (68.4k tokens plus 0.52 per diff character) and 3 tokens per line number (assumption): about 2.3k at the median diff for page markers and line numbers, 16k at p90. The larger change is diff text that used to be cut: a lens on the p90 diff (354,000 bytes) now carries about 184k tokens of it, so its peak is about 269k; on the largest of the 60 it is about 413k.
+
+**Revisit:** #651's thresholds stand and are now measured: `node scripts/perf-baseline.mjs mine` prints both figures beside them. On 2026-12-23, over 48 runs from 0.40.0 on and 284 reviewers, each counted once however often it stopped, peak context was 142,541 tokens at p90 and 0.7% breached. Both figures predate this change and cover the lenses and the refutation reader together. A figure that could not be measured counts as not over its threshold, so the printed verdict can rest on the other one alone.
+
+**Supersedes:** nothing; it builds the requirement #651's entry named.
+
+```text
+budget: surface-budget.json surfaceTotal 8415
+budget: surface-budget.json allHopsBytes:playbooks/reviewing-the-branch.md 164108
+budget: context-budget.json playbooks/reviewing-code.md 97954
+```
+
 ## 2026-12-23 — A script prints the model a findings-loop fix runs on (#685)
 
 **Decision:** `scripts/model-policy.mjs --role implementer` takes `--failures <n>` and looks up the session's effort itself, through `attemptFacts`, which `scripts/task-dispatch.mjs` now uses too. The findings loop of `playbooks/reviewing-the-branch.md`, which `/devcycle:reconcile` reuses, runs that exact call before each fix dispatch. The coordinator passes `<n>`, the earlier fixes of the same finding that failed: a re-review still raised it as blocking, or the fix's green gate came back red.
