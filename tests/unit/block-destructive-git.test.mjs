@@ -1773,3 +1773,86 @@ test("a program's git command is read past every global option and redirection",
     run("['git','-C',tmp,'tag','v1']"),
   ], (cmd) => decide(IMPLEMENTER, cmd));
 });
+
+test("a script path that only starts with a variable is still that script", () => {
+  decideAll("allow", [
+    "S=/x/scripts; node $S/authored-claims-check.mjs r.md", "node ${CLAUDE_PLUGIN_ROOT}/x.mjs r.md", "node $S/lib/check.js r.md",
+    "node --test ${S}/a.test.cjs", "S=$PWD/scripts; node $S/check.mjs r.md", "export S=/x; node $S/check.mjs r.md",
+    "for d in a b; do node $d/check.mjs; done",
+  ].map(noted), (cmd) => decide(IMPLEMENTER, cmd));
+  decideAll("deny", [
+    "node $OPTS x.mjs", "node $S r.md", "node ${S}.mjs", "node $S/$T.mjs", "node $S/run r.md", "node $S/*.mjs", "node $S/{a,b}.mjs",
+    "node x$S/check.mjs", "node \"$A\"$S/check.mjs",
+    // What the line assigns the variable may split into words, be an option, or be anything at all.
+    "S=-r/tmp/x; node $S/check.mjs", "S='--require /tmp/s.js /x'; node $S/check.mjs", "S=\"a b\"; node $S/check.mjs",
+    "export S=--eval; node ${S}/check.mjs", "for S in -r x; do node $S/check.mjs; done", "T=-r; S=$T; node $S/check.mjs",
+    "S=$(cat /tmp/o); node $S/check.mjs", "S=*; node $S/check.mjs", "S=$'\\x2dr'; node $S/check.mjs", "for S; do node $S/check.mjs; done",
+  ].map(noted), (cmd) => decide(IMPLEMENTER, cmd));
+});
+
+test("npx runs a named checker or test runner past npx's own options, and nothing else", () => {
+  decideAll("allow", [
+    "npx vitest run", "npx ng test", "npx jest r.test.js", "npx playwright test", "npx tsx check.ts", "npx tsx $S/check.mjs r.md",
+    "npx --prefix web prettier --check r.md", "npx --prefix=web --yes vitest run", "npx -y eslint r.js", "npx --no-install tsc -p .",
+  ].map(noted), (cmd) => decide(IMPLEMENTER, cmd));
+  decideAll("deny", [
+    "npx -c 'sh s'", "npx --call 'sh s'", "npx bash s.sh", "npx zx s.mjs", "npx --prefix web bash s.sh", "npx --prefix $D prettier r.md",
+    "npx --prefix=$D prettier r.md", "npx --userconfig x prettier r.md",
+    // tsx is judged as Node is: a script file, and no program of its own.
+    "npx tsx", "npx tsx -", "npx tsx - x.ts", "npx tsx -e 'x'", "npx tsx --eval=x check.ts", "npx tsx $OPTS check.ts", "npx tsx watch check.ts",
+  ].map((after) => written("git reset --hard", after)), (cmd) => decide(IMPLEMENTER, cmd));
+});
+
+test("env, timeout, time and nice pass a heredoc only under options the guard knows", () => {
+  decideAll("allow", [
+    "time -o /tmp/t node check.mjs", "time --output=/tmp/t -p node check.mjs", "env --ignore-environment node check.mjs",
+    "nice -10 node check.mjs", "timeout --foreground -s KILL 60 node check.mjs", "env - TMPDIR=/t node check.mjs",
+  ].map(noted), (cmd) => decide(IMPLEMENTER, cmd));
+  decideAll("deny", [
+    "time -o /tmp/t sh /tmp/s.sh", "time -x node x.mjs", "time --outp=/tmp/t node x.mjs", "timeout --unknown 60 node x.mjs",
+    "nice -x node x.mjs", "env -C /tmp node x.mjs", "env --chdir=/tmp node x.mjs", "env -P /tmp node x.mjs",
+    "env --split-string='sh /tmp/s.sh'", "env X=1 -i node x.mjs", "timeout nice node x.mjs", "env +x node x.mjs",
+  ].map((after) => written("git reset --hard", after)), (cmd) => decide(IMPLEMENTER, cmd));
+});
+
+// The part of a denial before the command it quotes.
+const why = (command, input = { agent_type: IMPLEMENTER }) => decideRaw({ ...input, tool_input: { command } }).reason.split(" command: ")[0];
+function assertNames(reason, cause) {
+  assert.ok(reason.includes(cause), `${cause} is not named in: ${reason}`);
+  assert.match(reason, /Write tool/);
+  assert.match(reason, /own call/);
+  assert.doesNotMatch(reason, /command substitution/);
+}
+
+test("a denial for a heredoc that is not read as text names what kept it from being text", () => {
+  // With a backtick in the body, and without one.
+  for (const note of [noted, (after) => written("git reset --hard", after, "r.md")]) {
+    assertNames(why(note("awk 1 r.md")), "`awk 1 r.md`");
+    assertNames(why(note("[ -f r.md ] && cat r.md")), "`[ -f r.md ]`");
+    assertNames(why(note("set -e")), "`set -e`");
+    assertNames(why(note("node $OPTS x.mjs")), "`$OPTS`");
+    assertNames(why(note("echo ${X:-1}")), "`${…}`");
+  }
+  assertNames(why(heredoc("X=1 cat", "never `git reset --hard`")), "`X=1 cat");
+  assertNames(why("cat <<'EOF' | python3 x.py\nnever `git reset --hard`\nEOF"), "`python3 x.py`");
+  // A program that may start processes beside a heredoc that names git.
+  assertNames(why(noted("python3 -c 'import subprocess'")), "start processes");
+  const cwd = cycleDir(stateAt("execution"));
+  assertNames(why(written("never `git stash`", "awk 1 r.md", "r.md"), { cwd }), "`awk 1 r.md`");
+  // Under a driver's lock the denial keeps the driver's own way out and names the same cause.
+  const locked = why(written("never `git reset --hard`", "awk 1 r.md", "r.md"), { cwd: drivenDir({ live: true }) });
+  assertNames(locked, "`awk 1 r.md`");
+  assert.match(locked, /driver \(pid \d+/);
+});
+
+test("a denial keeps its own wording where a substitution or a shell is what runs git", () => {
+  for (const command of [
+    noted("echo \"$(git reset --hard)\""),
+    noted("awk 1 r.md; echo `git stash`"),
+    "cat > r.md <<EOF\n`git reset --hard`\nEOF\nawk 1 r.md",
+    heredoc("bash", "x=`git reset --hard`"),
+  ])
+    assert.match(why(command), /command substitution/, command);
+  // A shell runs its heredoc whatever else is on the line: the git it names is the cause.
+  assert.match(why(heredoc("bash", "git reset --hard", "\nawk 1 r.md")), /\(reset\)/);
+});

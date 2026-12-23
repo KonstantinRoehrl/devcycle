@@ -242,9 +242,6 @@ assignment containing a space in front of git.
 
 Each of these is allowed where its plain spelling is denied:
 
-- a redirection holding `&` or `|` between git and its subcommand — `git 2>&1 stash` in a cycle,
-  `git 2>&1 reset --hard` under a driver's lock: separators are split before redirections are
-  dropped, so the subcommand is read as a command of its own;
 - `$GIT` behind a launcher — `env $GIT stash`, `sudo $GIT reset --hard`, `echo stash | xargs $GIT`,
   reviewers included: `$GIT` counts as git only as a command's first word;
 - launcher grammar the guard does not model — `xargs -I t git t` (the replace string sits inside the
@@ -269,11 +266,13 @@ through such a launcher.
 
 ### A script that `echo` or `printf` writes and a shell then runs is not judged (low)
 
-`echo 'git reset --hard' > s; sh s` is allowed in every origin, while the heredoc spelling of the same
-script (`cat <<'EOF' > s.sh … bash s.sh`) is denied: the guard reads a heredoc body as commands but
-has no detector for a script that another command writes to a file. It is one of the hook header's
-stated bounds — the Write tool or a second Bash call could write the script just as well — so a
-cooperative dispatch is the line of defence there.
+`echo 'git reset --hard' > s; sh s` is allowed in every origin: the guard has no detector for a script
+that `echo` or `printf` writes to a file. So is `cat > s <<'EOF' … EOF; node run-it.mjs s`, where a
+script already on disk runs the file, because a quoted heredoc is text when nothing on its own line
+could run it as shell; a dispatch is still denied the spelling a shell on the line runs
+(`cat <<'EOF' > s.sh … bash s.sh`). Both are among the hook header's stated bounds — the Write tool or
+a second Bash call could write the script just as well — so a cooperative dispatch is the line of
+defence there.
 
 ### Pointing `core.worktree` back at the locked checkout from another repo is allowed (low)
 

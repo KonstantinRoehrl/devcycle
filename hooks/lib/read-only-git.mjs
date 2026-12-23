@@ -1,6 +1,7 @@
-// Which git subcommands, with which options, only read (#165, #677). hooks/block-destructive-git.mjs asks;
-// this file owns the answer. A subcommand that reads in one form and writes in another is matched
-// against the options that keep it reading, so an unknown or abbreviated option is never read-only.
+// Which git subcommands, with which options, only read (#165, #677), for hooks/block-destructive-git.mjs,
+// which adds its own rules for `add -N`, `config`, `remote`, `reflog` and `--output`. A subcommand that
+// reads in one form and writes in another is matched against the options that keep it reading, so an
+// unknown or abbreviated option is never read-only.
 const ALWAYS = new Set([
   "diff", "log", "show", "status", "blame", "rev-parse", "ls-files", "ls-tree", "cat-file",
   "describe", "grep", "shortlog", "merge-base", "rev-list", "name-rev", "for-each-ref",
