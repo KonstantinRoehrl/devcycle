@@ -134,7 +134,7 @@ Adding a stage, knob or state row needs no bump, only the contract fixture updat
 
 ### Moving an entry script
 
-When an entry script moves, its old path keeps a stub that forwards to the new owner and keeps the old exit semantics, until #608 removes every stub (`docs/design/README.md` § 20.3). The stub's header names #608 and that section, one unit test covers it, and it gains no behaviour of its own. `node scripts/xref-check.mjs` is the first: it runs `node scripts/validate.mjs --check 4,40,41`.
+When an entry script moves, its old path keeps a stub that forwards to the new owner and keeps the old exit semantics, until #608 removes every stub (`docs/design/README.md` § 20.3). The stub's header names #608 and that section, one unit test covers it, and it gains no behaviour of its own. `node scripts/xref-check.mjs` is the first: it runs `node scripts/validate.mjs --check 4,40,41`. `node scripts/contract-staleness-check.mjs` is the second: it prints `self-dev-check.mjs`'s evidence-contract comparison.
 
 ## Before opening a PR
 
