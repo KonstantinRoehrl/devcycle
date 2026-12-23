@@ -409,6 +409,9 @@
         "closeOutUSD": { "type": ["number", "null"], "minimum": 0 },
         "model": { "type": ["string", "null"], "pattern": "^[A-Za-z0-9:_.@\\[\\]-]{1,80}$" },
         "compacted": { "type": "boolean" },
+        "endedStage": { "type": "string", "pattern": "^[a-z][a-z-]{0,39}$" },
+        "turns": { "type": "integer", "minimum": 0 },
+        "expectedCarry": { "type": "number", "minimum": 0 },
         "ts": { "type": "string", "format": "date-time" }
       },
       "required": [

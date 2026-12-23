@@ -218,7 +218,7 @@ const WIDE_POLICY = { ...loadPolicy(), qualifiedRules: [
   { id: "wide", kind: "list", reason: "touches more than five files", evaluation: "test", when: [{ fact: "files", op: ">", value: 5 }] },
 ] };
 // DRIVE_ROW's Haiku session: one family up is Sonnet.
-const SONNET_UP = (plan, tasks) => ({ family: "sonnet", model: "claude-sonnet-5-5", sessionModel: "claude-haiku-4-5", planHash: escalationPlanHash(plan), tasks });
+const SONNET_UP = (plan, tasks) => ({ family: "sonnet", model: "claude-sonnet-5-6", sessionModel: "claude-haiku-4-5", planHash: escalationPlanHash(plan), tasks });
 const TASK_2 = { task: "2", reasons: ["touches more than five files"] };
 const listing = (c, opts = {}) => setup(c, { knobsLine: KNOBS, policy: WIDE_POLICY, ...opts });
 
@@ -245,10 +245,10 @@ test("drive.escalation: a token for this plan asks nothing again, one for anothe
 
 test("drive.escalation: computed on ask, start and gate; null on manual, with no session model or no family above it; absent on attach", () => {
   const ask = cycle({ plan: WIDE });
-  const asked = withEmptyRuns(() => listing(ask, { env: sessionEnv(ask.repo, "claude-sonnet-5-5") }));
+  const asked = withEmptyRuns(() => listing(ask, { env: sessionEnv(ask.repo, "claude-sonnet-5-6") }));
   assert.equal(asked.drive.action, "ask");
   assert.deepEqual(asked.drive.escalation,
-    { family: "opus", model: "claude-opus-5-5", sessionModel: "claude-sonnet-5-5", planHash: escalationPlanHash(WIDE), tasks: [TASK_2] });
+    { family: "opus", model: "claude-opus-5-6", sessionModel: "claude-sonnet-5-6", planHash: escalationPlanHash(WIDE), tasks: [TASK_2] });
   assert.equal(listing(cycle({ plan: WIDE })).drive.escalation, null, "a session model that cannot be read asks nothing");
   const gated = listing(ended(cycle({ state: [DRIVE_ROW], plan: WIDE }), runEnd("stalled", { code: 5 })));
   assert.deepEqual([gated.drive.action, gated.drive.escalation], ["gate", SONNET_UP(WIDE, [TASK_2])]);
@@ -259,31 +259,31 @@ test("drive.escalation: computed on ask, start and gate; null on manual, with no
   withLock(attached, () => assert.equal("escalation" in setup(attached).drive, false));
 });
 
-const OPUS_ROW = `- drive: auto model=claude-opus-5-5 effort=high opted=2026-12-05T09:00:00Z via=answer escalate=none@${escalationPlanHash(PLAN)}~opus advisor=opus~opus`;
+const OPUS_ROW = `- drive: auto model=claude-opus-5-6 effort=high opted=2026-12-05T09:00:00Z via=answer escalate=none@${escalationPlanHash(PLAN)}~opus advisor=opus~opus`;
 const DRIVE_ROW_SCRIPT = fileURLToPath(new URL("../../scripts/drive-row.mjs", import.meta.url));
 
 test("drive.ceilingMismatch: a /model switch after the row exists is reported, and the run-under-live answer clears every old approval", () => {
   const c = cycle({ state: [OPUS_ROW] });
-  const switched = withEmptyRuns(() => setup(c, { knobsLine: KNOBS, env: sessionEnv(c.repo, "claude-sonnet-5-5") }));
+  const switched = withEmptyRuns(() => setup(c, { knobsLine: KNOBS, env: sessionEnv(c.repo, "claude-sonnet-5-6") }));
   assert.equal(switched.drive.action, "start");
-  assert.deepEqual(switched.drive.ceilingMismatch, { row: "claude-opus-5-5", live: "claude-sonnet-5-5" });
+  assert.deepEqual(switched.drive.ceilingMismatch, { row: "claude-opus-5-6", live: "claude-sonnet-5-6" });
   assert.deepEqual([switched.drive.escalate, switched.drive.advisor], [`none@${escalationPlanHash(PLAN)}~opus`, "opus"]);
   const same = cycle({ state: [OPUS_ROW] });
-  assert.equal(withEmptyRuns(() => setup(same, { knobsLine: KNOBS, env: sessionEnv(same.repo, "claude-opus-5-5") })).drive.ceilingMismatch, null);
+  assert.equal(withEmptyRuns(() => setup(same, { knobsLine: KNOBS, env: sessionEnv(same.repo, "claude-opus-5-6") })).drive.ceilingMismatch, null);
   assert.equal(setup(cycle({ state: [OPUS_ROW] }), { knobsLine: KNOBS }).drive.ceilingMismatch, null, "an unreadable live model reports nothing");
-  const answered = spawnSync(process.execPath, [DRIVE_ROW_SCRIPT, "--state", c.statePath, "--ceiling", "claude-sonnet-5-5", "--effort", "high"], { encoding: "utf8" });
+  const answered = spawnSync(process.execPath, [DRIVE_ROW_SCRIPT, "--state", c.statePath, "--ceiling", "claude-sonnet-5-6", "--effort", "high"], { encoding: "utf8" });
   assert.equal(answered.status, 0, answered.stderr);
-  const after = withEmptyRuns(() => setup(c, { knobsLine: KNOBS, env: sessionEnv(c.repo, "claude-sonnet-5-5") }));
+  const after = withEmptyRuns(() => setup(c, { knobsLine: KNOBS, env: sessionEnv(c.repo, "claude-sonnet-5-6") }));
   assert.equal(after.drive.ceilingMismatch, null);
-  assert.equal(after.drive.model, "claude-sonnet-5-5");
+  assert.equal(after.drive.model, "claude-sonnet-5-6");
   assert.deepEqual(["escalate" in after.drive, "advisor" in after.drive], [false, false]);
   const attached = cycle({ state: [OPUS_ROW], ledger: [committed(1)] });
-  withLock(attached, () => assert.equal("ceilingMismatch" in setup(attached, { env: sessionEnv(attached.repo, "claude-sonnet-5-5") }).drive, false));
+  withLock(attached, () => assert.equal("ceilingMismatch" in setup(attached, { env: sessionEnv(attached.repo, "claude-sonnet-5-6") }).drive, false));
 });
 
 test("drive.advisorOffer: asked once, for the family the ceiling pairs with, wherever the advisor can run", () => {
   const offer = (state, env = {}) => setup(cycle({ state }), { knobsLine: KNOBS, env }).drive.advisorOffer;
-  const opus = "- drive: auto model=claude-opus-5-5 effort=high opted=2026-12-05T09:00:00Z via=answer";
+  const opus = "- drive: auto model=claude-opus-5-6 effort=high opted=2026-12-05T09:00:00Z via=answer";
   assert.deepEqual(offer([opus]), { family: "opus" });
   assert.deepEqual(offer([DRIVE_ROW]), { family: "sonnet" }, "a Haiku session is offered the family above it");
   assert.equal(offer([`${opus} advisor=none~opus`]), null, "an answered row asks nothing again");

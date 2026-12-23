@@ -66,8 +66,7 @@ node "${CLAUDE_PLUGIN_ROOT}/scripts/resolve-knobs.mjs" \
    --knob onDeviceGate=<value> --knob implementerModel=<value>
    --knob taskReviewerModel=<value> --knob branchReviewModel=<value> --knob walkthroughModel=<value>`,
    every value read off the `knobs:` line, its id on the `run:` row. That content digest is the
-   plugin identifier, and not `git rev-parse` because the installed plugin is not a git checkout:
-   the git form answers about an unrelated enclosing repository, or fails outright. Then:
+   plugin identifier; the installed plugin is not a git checkout, so `git rev-parse` does not name it. Then:
    `run-record.mjs append --run <that id> --kind session --sessionId "$CLAUDE_CODE_SESSION_ID"`.
 6. **Mark** the stage in progress:
    `node "${CLAUDE_PLUGIN_ROOT}/scripts/handoff-mark.mjs" --state .devcycle/state.md --pending`.
@@ -124,8 +123,8 @@ Once confirmed, write `- kind: <the confirmed requestKind>` onto `.devcycle/stat
 form `- kind: <feature|bug|refactor|audit|docs|chore>` — and `- size: <trivial|routine|bulk|none>`
 (the confirmed short path), and append the triage run-record line:
 `run-record.mjs append --run <runId> --kind triage --requestKind <feature|bug|refactor|audit|docs|chore> --entryStage <the confirmed entry stage> [--size <trivial|routine|bulk>]`
-(`--size` only when a short path was confirmed). This is what makes `requestKind` available to doctor
-independently of the workload record — the non-circular signal the `missing-workload` compliance check needs — written once per cycle.
+(`--size` only when a short path was confirmed). Written once per cycle, it gives doctor `requestKind`
+independently of the workload record. Once `stage:` names the entry stage, rerun § Before the first confirmation's step 6: turns count under the stage it prints.
 
 On a confirmed short path, rewrite the state file with `stage: fast-path` (trivial or routine),
 `stage: sweep`, or `stage: audit` and enter that playbook from the walk below. For the sweep this is gate 1 of a

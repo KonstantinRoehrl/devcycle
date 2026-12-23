@@ -4,7 +4,7 @@ The whole-branch review gate between execution and finishing: one review of ever
 branch does, against the spec that ordered it, before on-device verification or finishing.
 
 **Inputs** (from the execution handoff / `.devcycle/state.md`): the branch, the spec file path,
-the ledger path (`.devcycle/ledger.md`). These three are ALL the review needs — the
+the ledger path (`.devcycle/ledger.md`). These three are all the review needs — the
 fresh-context rule that makes that deliberate is owned by
 `playbooks/reviewing-code.md`. One further read serves the handoff, not the
 review: the `checklist:` line of `.devcycle/state.md`, which § Handoff's on-device decision reads.
@@ -23,6 +23,7 @@ here. What this stage consumes:
 - `branchReviewModel` — routed per `${CLAUDE_PLUGIN_ROOT}/references/model-routing.md`. What it
   resolves to — an explicit model id, binding, or the session tier — is what every rule below
   means by "the branch-review model".
+- `implementerModel` — the knob § Findings loop's fix dispatches pass to the call that prints their model.
 - The **round cap** for the findings loop is the profile's branch-review round cap.
 
 ## Engine selection
@@ -79,7 +80,7 @@ green and diff tidy, and still fail its spec:
 1. **Round 1 reviews the whole branch.** Log one `review-round` ledger event per round to
    `.devcycle/ledger.md`, in the shape the ledger defines, with `task=branch`, `outcome=round
    <n> (<engine>)`, and — this stage's binding use of that field — `ref=` set to the spec path
-   recorded on the `spec:` line of `.devcycle/state.md`. Log it BEFORE the round's reviewers
+   recorded on the `spec:` line of `.devcycle/state.md`. Log it before the round's reviewers
    are dispatched, so a round that dies mid-flight still counts as spent, and log a
    `review-verdict` event for the round's outcome too, with the same `ref=`.
 
@@ -97,7 +98,7 @@ green and diff tidy, and still fail its spec:
 
    **The ledger is the round counter, and the count is per cycle.** On entry — including every
    re-entry via `/devcycle:continue` after an `exhausted-unresolved` stop or `/clear` — count the
-   `task=branch event=review-round` lines whose `ref=` equals THIS cycle's spec path; the round
+   `task=branch event=review-round` lines whose `ref=` equals this cycle's spec path; the round
    about to run is that count plus one. Scoping by spec path is what lets a fresh cycle start at
    round 1 in a repo whose ledger is never reset, so it takes the cycle's own dated-and-slugged
    spec path, and a real one: a state file reading `spec: none` cannot enter this stage at all
@@ -112,15 +113,26 @@ green and diff tidy, and still fail its spec:
 2. **Only blocking findings re-open the loop.** **Blocking means `critical` or `high`** —
    `references/findings.md` owns the severity vocabulary and derives
    blocking from it, and neither is restated here. Each blocking finding goes to a fresh
-   `devcycle:implementer` dispatch on the model `references/model-routing.md` resolves — brief = the finding plus the spec path; never the review
-   conversation. It is an implementer dispatch bound by the same evidence contract every other
+   `devcycle:implementer` dispatch — brief = the finding plus the spec path; never the review
+   conversation. Immediately before each one, run
+
+   ```bash
+   node "${CLAUDE_PLUGIN_ROOT}/scripts/model-policy.mjs" --role implementer --ceiling <this session's own model id> --knob "<implementerModel>" --failures <count>
+   ```
+
+   where `<count>` is the number of earlier fixes of this same finding that failed: the re-review
+   still raised it as blocking, or the fix's green gate came back red (`0` for a finding's first fix).
+   Pass the printed `dispatch` as the Agent tool's `model` (no override only when it is `null`) and,
+   unless the printed `effort` is `inherit`, that as its `effort`.
+
+   It is an implementer dispatch bound by the same evidence contract every other
    one is, so the brief carries a minted task-id (`branch-fix-<round>-<n>`) and an
    `**Evidence:**` class line, and asks the implementer to check the fix against the repo
    conventions it touches, not just satisfy the finding's literal wording. Non-blocking
    findings — `medium` and `low` — are recorded as carry-overs the round they are first
    raised, and never re-open the loop or consume a round.
 3. **Rounds 2..N are narrow.** The fix-dispatch brief never instructs the implementer to
-   commit; the coordinator commits each fix on receipt. Once it has, re-run the SAME engine
+   commit; the coordinator commits each fix on receipt. Once it has, re-run the same engine
    over the fix diff — `<this round's pre-fix HEAD>..<the fix commit>`, never an earlier
    execution-stage commit — plus a re-check of the specific findings the previous round raised,
    not a fresh whole-branch pass. Round 1 already covered the branch.
@@ -134,13 +146,13 @@ green and diff tidy, and still fail its spec:
      and reports the outstanding findings for a user decision. It does not hand off to on-device
      and does not proceed to finishing.
 
-**The cap bounds effort, never truth.** Reaching the cap NEVER converts an outstanding
+**The cap bounds effort, never truth.** Reaching the cap does not convert an outstanding
 blocking finding into a pass; `references/loops.md` owns that rule and
 the vocabulary for each exhaustion outcome. Severity itself is not this stage's to adjust:
 `references/findings.md` owns it, including what may and may not change it. This guardrail is
 unconditional — it holds at every profile, and the cap's own value never softens it.
 
-## Review report (REQUIRED shape)
+## Review report
 
 ```markdown
 ## Branch review report

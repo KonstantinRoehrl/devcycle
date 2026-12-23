@@ -33,4 +33,4 @@ does that (`references/resume.md` § Review acceptance is never inferable from g
 | execution, fast-path | nothing new: the ledger, commit markers and git evidence already give exact positions | — |
 | sweep | nothing new: its § Resume reverts and re-runs from clean, the one exception to exact resume | — |
 | finish | nothing new: every step before `stage: done` re-derives from git, the knobs and `on-device-routing.mjs`, and repeats safely. A second push is a no-op, and `gh pr create` refuses a second PR and names the first (assumption). After `stage: done` the cycle is closed, so the archive and cleanup offer are not resumed | — |
-| receiving-review | nothing new: it re-enters through its own §6.6 | — |
+| receiving-review | nothing new: it re-enters through its own § Finish | — |

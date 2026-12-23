@@ -14,7 +14,7 @@ starting no cycle.
 - `/devcycle:maintain <concern>` — narrow the audit's criteria to that concern (e.g.
   `/devcycle:maintain architecture` assesses the whole repo for architecture).
 
-**`$ARGUMENTS` grammar — a bare argument is always the concern, never a branch. This command owns
+**Argument grammar — a bare argument is always the concern, never a branch. This command owns
 it; the playbook consumes the concern it is handed and does not re-derive the syntax.** Everything
 after the command name is the concern narrowing the criteria, and is never guessed to be a branch,
 even in a repo that has a branch by that name. maintain has no branch scope — longitudinal health

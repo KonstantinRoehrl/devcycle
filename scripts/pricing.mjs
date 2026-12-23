@@ -10,11 +10,12 @@ export const CACHE_READ_DEFAULT_MULTIPLIER = 0.1;
 
 // Sources: https://platform.claude.com/docs/en/about-claude/pricing and
 // https://platform.claude.com/docs/en/about-claude/models/overview
-// Prices and windows verified against Claude Code 2.1.353 on 2026-12-19
+// Prices and windows verified against Claude Code 2.1.355 on 2026-12-22
 export const PRICING = Object.freeze({
   // The date the two pages above were last re-read; the stamp carries the same date.
-  asOf: "2026-12-19",
+  asOf: "2026-12-22",
   models: Object.freeze({
+    "claude-opus-5-6": Object.freeze({ in: 4, out: 20, cacheRead: 0.2, window: 1_000_000 }),
     "claude-opus-5-5": Object.freeze({ in: 4, out: 20, cacheRead: 0.2, window: 1_000_000 }),
     "claude-opus-5": Object.freeze({ in: 5, out: 25, window: 1_000_000 }),
     "claude-opus-4-8": Object.freeze({ in: 5, out: 25, window: 1_000_000 }),
@@ -22,8 +23,9 @@ export const PRICING = Object.freeze({
     "claude-fable-5-1": Object.freeze({ in: 10, out: 50, cacheRead: 0.25, window: 1_000_000 }),
     "claude-fable-5-2": Object.freeze({ in: 8, out: 40, cacheRead: 0.2, window: 1_000_000 }),
     "claude-mythos-5": Object.freeze({ in: 10, out: 50, window: 1_000_000 }),
-    "claude-mythos-5-1": Object.freeze({ in: 10, out: 50, window: 1_000_000 }),
-    "claude-mythos-5-2": Object.freeze({ in: 8, out: 40, window: 1_000_000 }),
+    "claude-mythos-5-1": Object.freeze({ in: 10, out: 50, cacheRead: 0.25, window: 1_000_000 }),
+    "claude-mythos-5-2": Object.freeze({ in: 8, out: 40, cacheRead: 0.2, window: 1_000_000 }),
+    "claude-sonnet-5-6": Object.freeze({ in: 2, out: 10, cacheRead: 0.1, window: 1_000_000 }),
     "claude-sonnet-5-5": Object.freeze({ in: 2, out: 10, cacheRead: 0.1, window: 1_000_000 }),
     // List price per the pricing page as of asOf.
     "claude-sonnet-5": Object.freeze({ in: 2, out: 10, window: 1_000_000 }),
@@ -34,7 +36,7 @@ export const PRICING = Object.freeze({
 });
 
 // The session and implementer models a planning estimate prices when the caller names none.
-export const PLANNING_DEFAULT_MODELS = Object.freeze({ session: "claude-opus-5-5", implementer: "claude-sonnet-5-5" });
+export const PLANNING_DEFAULT_MODELS = Object.freeze({ session: "claude-opus-5-6", implementer: "claude-sonnet-5-6" });
 
 // The exact id, or null. Strict on purpose: the routing advisories, the impact ledger and
 // dispatch-cost present what they compute as measured, so none of them may receive a price
@@ -75,9 +77,9 @@ export function compareSegments(a, b) {
 }
 
 // A provisional price for a model the table has no row for — only when the model is NEWER than
-// every priced model of its family, so a future `claude-opus-5-6` prices as Opus 5.5. An older
+// every priced model of its family, so a future `claude-opus-5-9` prices as Opus 5.6. An older
 // model is deliberately not covered: its price may differ from the newest sibling's (Sonnet 4.6
-// is $3/$15 against Sonnet 5.5's $2/$10), and a plausible wrong figure is worse than an exclusion.
+// is $3/$15 against Sonnet 5.6's $2/$10), and a plausible wrong figure is worse than an exclusion.
 // Doctor reports what this returns on its own line and never folds it into a measured figure.
 export function provisionalPriceFor(model) {
   if (typeof model !== "string" || priceFor(model)) return null;

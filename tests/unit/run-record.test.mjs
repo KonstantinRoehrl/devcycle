@@ -1298,6 +1298,16 @@ test("append writes a session-end row with typed numbers, a boolean and a stampe
   });
 });
 
+test("append types a session-end row's optional turns and expectedCarry as numbers", () => {
+  const runs = makeTempDir("runs-");
+  const repo = "/tmp/demo-se3";
+  const runId = newRun(runs, repo);
+  const r = run(["append", "--run", runId, "--repo", repo, ...SESSION_END, "--endedStage", "brainstorm", "--turns", "41", "--expectedCarry", "0.39"], runs);
+  assert.strictEqual(r.status, 0, r.stderr);
+  const row = lastLine(repo, runId);
+  assert.deepEqual([row.endedStage, row.turns, row.expectedCarry], ["brainstorm", 41, 0.39]);
+});
+
 test("append writes a reset-cost row and accepts null figures only where the schema admits them", () => {
   const runs = makeTempDir("runs-");
   const repo = "/tmp/demo-se2";

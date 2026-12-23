@@ -18,7 +18,7 @@ as PR review comments, the file arm of the review write-back path
 (`playbooks/writing-the-findings-document.md`). Only the in-cycle branch-review stage
 skips the interview and returns its findings inline.
 
-**`$ARGUMENTS` grammar — explicit tokens, never inference. This command owns it; the playbook
+**Argument grammar — explicit tokens, never inference. This command owns it; the playbook
 consumes the branch it is handed and does not re-derive the syntax.** A `branch:<name>` token
 anywhere in the string selects the branch scope, optionally with a `base:<name>` token naming
 the base to diff against. Everything else is the file set when the arguments are paths in this

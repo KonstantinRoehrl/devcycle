@@ -564,6 +564,17 @@ if (isTestClass) {
     console.error(`evidence-completeness-check: ${classPhrase} report has no "- After:" evidence line`);
     process.exit(1);
   }
+  // Promise P4: a red-green task captures its failing test before the code, so at least one
+  // Before line (the whole-gate capture, or the subset red) must carry a non-zero exit.
+  if (classPhrase.startsWith("red-green")) {
+    const exits = [...text.matchAll(BEFORE_LINE_RE)].map((m) => Number(m[1].match(/\(exit\s+(-?\d+)\b/)?.[1]));
+    if (!exits.some((n) => n !== 0)) {
+      console.error(
+        "evidence-completeness-check: red-green report's Before capture exited 0 — a red-green task captures its failing test before the code",
+      );
+      process.exit(1);
+    }
+  }
   const { header, afterPath, afterResolved } = verifyCaptureHeaders(beforeM, afterM, { narrowable: true });
   requireHeaderMatchesCmd(header);
   if (!hasRunnerSummary(readFileSync(afterResolved, "utf8"))) {

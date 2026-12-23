@@ -10,11 +10,11 @@ import {
 import { routingLabel } from "../../scripts/drive-progress.mjs";
 import { sha256Hex } from "../../scripts/plan-assemble.mjs";
 import { fileURLToPath } from "node:url";
-import { slowTier } from "./helpers.mjs";
+import { claudeAt, slowTier } from "./helpers.mjs";
 
 const SCRIPT = fileURLToPath(new URL("../../scripts/model-policy.mjs", import.meta.url));
-const OPUS = "claude-opus-5-5";
-const SONNET = "claude-sonnet-5-5";
+const OPUS = "claude-opus-5-6";
+const SONNET = "claude-sonnet-5-6";
 const HAIKU = "claude-haiku-5-5";
 const FABLE = "claude-fable-5-2";
 const UNRANKED = "claude-nova-1";
@@ -52,7 +52,7 @@ test("fastTierId: the newest priced Sonnet at or below the ceiling, the ceiling 
 
 test("dispatchAlias names the family word the Agent tool accepts", () => {
   assert.equal(dispatchAlias(OPUS), "opus");
-  assert.equal(dispatchAlias("us.anthropic.claude-sonnet-5-5-v1:0"), "sonnet");
+  assert.equal(dispatchAlias("us.anthropic.claude-sonnet-5-6-v1:0"), "sonnet");
   assert.equal(dispatchAlias(HAIKU), "haiku");
   assert.equal(dispatchAlias(FABLE), "fable");
   assert.equal(dispatchAlias("claude-mythos-1"), null);
@@ -152,6 +152,29 @@ test("the CLI prints resolveRole's result as one JSON line and exits 2 on a usag
     const r = run(bad);
     assert.equal(r.status, 2, bad.join(" "));
     assert.match(r.stderr, /^model-policy: /, bad.join(" "));
+  }
+});
+
+test("--failures prints the model a fix implementer's next attempt runs on, looking up the effort itself", () => {
+  const attempt = (args, env = claudeAt("2.1.336")) =>
+    spawnSync(process.execPath, [SCRIPT, "--role", "implementer", "--ceiling", OPUS, ...args], { encoding: "utf8", env: { ...process.env, ...env } });
+  const routed = (args, env) => {
+    const r = attempt(args, env);
+    assert.equal(r.status, 0, r.stderr);
+    const { dispatch, effort, outcome } = JSON.parse(r.stdout);
+    return { dispatch, effort, outcome };
+  };
+  assert.deepEqual(routed(["--knob", "auto", "--failures", "0"]), { dispatch: "sonnet", effort: "inherit", outcome: `model fast:${SONNET} (rung 1)` });
+  assert.deepEqual(routed(["--knob", "auto", "--failures", "1"]), { dispatch: "sonnet", effort: "xhigh", outcome: `model fast:${SONNET} (rung 2, effort xhigh)` });
+  assert.deepEqual(routed(["--knob", "auto", "--failures", "1"], claudeAt("2.1.287")),
+    { dispatch: null, effort: "inherit", outcome: "model session (rung 3, rung 2 skipped: effort not reachable)" });
+  assert.deepEqual(routed(["--knob", "auto", "--failures", "2"]), { dispatch: null, effort: "inherit", outcome: "model session (rung 3)" });
+  assert.deepEqual(routed(["--knob", HAIKU, "--failures", "0"]), { dispatch: "haiku", effort: "inherit", outcome: `model ${HAIKU} (pinned, rung 1)` });
+  assert.deepEqual(routed(["--knob", HAIKU, "--failures", "1"]), { dispatch: "haiku", effort: "xhigh", outcome: `model ${HAIKU} (pinned, rung 2, effort xhigh)` });
+  for (const bad of [["--failures", "-1"], ["--failures", "two"], ["--failures"], ["--role", "branch-review", "--failures", "1"]]) {
+    const r = attempt(bad);
+    assert.equal(r.status, 2, bad.join(" "));
+    assert.match(r.stderr, /^model-policy: .*--failures/, bad.join(" "));
   }
 });
 

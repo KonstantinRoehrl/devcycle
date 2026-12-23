@@ -1,10 +1,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { delimiter, dirname, join } from "node:path";
+import { dirname, join } from "node:path";
 import { spawn, spawnSync } from "node:child_process";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
-import { makeFakeBin, makeRepo, PLUGIN_DIR, sh, spacedPluginCopy, writeInto } from "./helpers.mjs";
+import { claudeAt, makeRepo, PLUGIN_DIR, sh, spacedPluginCopy, writeInto } from "./helpers.mjs";
 import { briefPathFor, readDispatchFacts } from "../../scripts/task-dispatch.mjs";
 import { advisorToken, advisorUnavailable, escalationPlanHash, CAPPED_OUTCOME_RE } from "../../scripts/model-policy.mjs";
 import { isNoVerdict, retryCount, taskEntries, unparseableFindings, MISSING_FINDINGS } from "../../scripts/task-ledger.mjs";
@@ -464,8 +464,8 @@ test("an extra attempt line moves neither the prefix retry caps, the no-verdict 
   assert.deepEqual(before, [1, 0, 2, 1, 1]);
 });
 
-const OPUS = "claude-opus-5-5";
-const SONNET = "claude-sonnet-5-5";
+const OPUS = "claude-opus-5-6";
+const SONNET = "claude-sonnet-5-6";
 const HAIKU = "claude-haiku-5-5";
 // A plan whose task 5 lists `files` and declares `deps`, named by the ledger's preamble.
 function routedRepo({ files = ["src/a.mjs"], deps = "none (completely independent)", state = null } = {}) {
@@ -479,11 +479,6 @@ function routedRepo({ files = ["src/a.mjs"], deps = "none (completely independen
 const outcomeOf = (line) => line.match(/ outcome=(.*) ref=/)[1];
 const reviewer = ["--run", RUN, "--task", "5", "--role", "reviewer", "--round", "1"];
 
-// A `claude` on PATH that reports the given version, so a test decides whether per-dispatch effort reaches a subagent.
-const claudeAt = (version) => ({
-  PATH: `${makeFakeBin("claude", `console.log(${JSON.stringify(`${version} (Claude Code)`)});\n`)}${delimiter}${process.env.PATH}`,
-  CLAUDE_EFFORT: "high", CLAUDE_CODE_EFFORT_LEVEL: "",
-});
 const verdictLine = (repo, outcome, round, retry) => appendFileSync(join(repo, ".devcycle/ledger.md"),
   `- [2026-12-05T10:00:0${retry}Z] task=5 event=review-verdict outcome=${outcome} ref=.devcycle/findings/5-round-${round}.md key=5/review-verdict/${round}/${retry}\n`);
 const routingOf = (repo, role, round, retry) => readDispatchFacts(repo, { task: "5", role, round, retry });
@@ -669,17 +664,17 @@ test("--model may name the approved family for an approved task, and is refused 
   assert.deepEqual([pinned.out.model, pinned.out.modelOutcome], [SONNET, `model ${SONNET} (pinned, clamped from ${OPUS}, rung 1)`]);
   const higher = drivenDispatch(approvedRepo({ files: SIX, token: (h) => `escalate=opus:5@${h}~sonnet` }), [...implementer, "--model", "claude-fable-5-2"]);
   assert.equal(higher.status, 3);
-  assert.match(higher.out.error, /--model claude-fable-5-2 is above claude-opus-5-5, the model task 5 may escalate to/);
+  assert.match(higher.out.error, /--model claude-fable-5-2 is above claude-opus-5-6, the model task 5 may escalate to/);
   const other = drivenDispatch(approvedRepo({ files: SIX, token: (h) => `escalate=opus:3@${h}~sonnet` }), [...implementer, "--model", OPUS]);
   assert.equal(other.status, 3);
-  assert.match(other.out.error, /--model claude-opus-5-5 is above this cycle's ceiling claude-sonnet-5-5/);
+  assert.match(other.out.error, /--model claude-opus-5-6 is above this cycle's ceiling claude-sonnet-5-6/);
 });
 
 test("an explicit --model above the ceiling exits 3 and writes nothing; at or below it, it is recorded as a pin", () => {
   const repo = routedRepo();
   const over = dispatch(repo, [...implementer, "--orchestrator", SONNET, "--model", OPUS]);
   assert.equal(over.status, 3, over.stderr);
-  assert.match(over.out.error, /--model claude-opus-5-5 is above this cycle's ceiling claude-sonnet-5-5/);
+  assert.match(over.out.error, /--model claude-opus-5-6 is above this cycle's ceiling claude-sonnet-5-6/);
   assert.equal(ledgerLines(repo).length, 0);
   assert.equal(existsSync(join(repo, ".devcycle/briefs")), false);
   assert.equal(existsSync(join(repo, ".devcycle/dispatch")), false);

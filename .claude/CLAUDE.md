@@ -18,9 +18,9 @@ scripts run directly under Node. The pinned Node version is in `.nvmrc`.
 - `node scripts/validate.mjs`
 - `node scripts/redaction-check.mjs`
 - `node scripts/duplication-check.mjs`
-- `node scripts/xref-check.mjs`
 - `node scripts/temp-dir-check.mjs` — fails on any temp directory created outside
   `scripts/temp-dir.mjs`'s `makeTempDir`, which is what owns removing it again
+- `node scripts/ablate.mjs --promises` — proves each `docs/design/README.md` § 19 guard goes red once its rule is removed in a copy of the checkout
 - `node --test tests/unit/*.test.mjs`
 - `claude plugin test .` — the hooks module's TypeScript tests under `tests/mod/`, run from the repo root; CI runs it on both pinned Claude Code versions
 - `node scripts/doctor.mjs` (local only)
@@ -38,8 +38,9 @@ gated by `scripts/validate.mjs` (its citation-grammar and closure-budget checks)
 - A `${CLAUDE_PLUGIN_ROOT}`-prefixed path is a read; a bare path names an owner —
   `references/README.md` § Citation grammar.
 - One owner per concept: move a rule, don't copy it — `CONTRIBUTING.md` § One owner per concept.
-- Line and closure ceilings live in `tests/fixtures/*budget*.json` and move, up or down, only with
-  a `docs/decisions/README.md` entry naming the new figure (`scripts/validate.mjs` check 28).
+- Line and closure ceilings live in `tests/fixtures/*budget*.json`. A trim needs no entry
+  (`node scripts/budget-decisions.mjs --lower`); a raise needs a `docs/decisions/README.md` entry
+  naming the new figure, enforced by `scripts/budget-decisions.mjs --check-raises`.
 - A PR body names an issue — `Closes #n` for a full fix, `Refs #n` to leave it open, or a `No issue` line; a closing keyword only takes effect once the release PR carries it to `main` — `CONTRIBUTING.md` § Closing issues.
 - `docs/devcycle/promotions/` and `docs/devcycle/maintenance-findings/` are ledgers written by
   `/devcycle:learn` and `/devcycle:maintain` — not hand-edited, not read wholesale.

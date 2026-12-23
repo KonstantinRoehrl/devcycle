@@ -2,7 +2,7 @@
 // issue draft. Split from doctor.test.mjs, which is already 1882 lines and covers the metric
 // computation underneath. No real session transcript is ever read and no test touches gh.
 import "./helpers.mjs";
-import test from "node:test";
+import test, { before, after } from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { spawnSync } from "node:child_process";
@@ -1468,17 +1468,35 @@ test("the caveat block splits forward-filled sessions three ways and names each 
 
 // --- the issue draft ---
 
+// repoShape reads the tracked files of a checkout, so the shape under test comes from a tree this
+// file builds and owns rather than from whichever checkout the suite happens to run in: one commit,
+// JavaScript sources, no package manifest.
+let shapeRepo;
+before(() => {
+  shapeRepo = makeTempDir("doctor-shape-repo-");
+  mkdirSync(join(shapeRepo, "scripts"), { recursive: true });
+  writeFileSync(join(shapeRepo, "README.md"), "# Fixture\n");
+  writeFileSync(join(shapeRepo, "scripts", "tool.mjs"), "export {};\n");
+  const identity = ["-c", "user.name=fixture", "-c", "user.email=fixture@example.invalid", "-c", "commit.gpgsign=false"];
+  for (const args of [["init", "--quiet"], ["add", "."], ["commit", "--quiet", "-m", "fixture"]]) {
+    const res = spawnSync("git", ["-C", shapeRepo, ...identity, ...args], { encoding: "utf8" });
+    assert.equal(res.status, 0, `${args[0]}: ${res.stderr}`);
+  }
+});
+after(() => rmSync(shapeRepo, { recursive: true, force: true }));
+
 test("repoShape reports three enums and never a path or a name", () => {
-  const shape = repoShape(process.cwd());
+  const shape = repoShape(shapeRepo);
   assert.deepEqual(Object.keys(shape).sort(), ["language", "monorepo", "testRunner"]);
   for (const v of Object.values(shape))
     assert.ok(typeof v === "boolean" || /^[a-z]+$/.test(v), `"${v}" is not an enum`);
 });
 
-test("this repo, which has no package manifest, is not a monorepo and has no known test runner", () => {
-  const shape = repoShape(process.cwd());
+test("a repo with no package manifest is not a monorepo, has no known test runner and is named by its sources", () => {
+  const shape = repoShape(shapeRepo);
   assert.equal(shape.monorepo, false);
   assert.equal(shape.testRunner, "unknown");
+  assert.equal(shape.language, "javascript");
 });
 
 // A draftable culprit must have been seen inside the recency band, or issueBody's version guard
@@ -1498,14 +1516,14 @@ const draftTables = () => ({
 });
 
 test("the issue title and labels follow the fixed form", () => {
-  const d = issueBody("partial-evidence-capture", draftSummaries, draftTables(), repoShape(process.cwd()));
+  const d = issueBody("partial-evidence-capture", draftSummaries, draftTables(), repoShape(shapeRepo));
   assert.equal(d.title, "[culprit:partial-evidence-capture] Captured evidence covered less than the whole verification gate command.");
   assert.deepEqual(d.labels.sort(), ["culprit:partial-evidence-capture", "from-doctor"]);
 });
 
 test("the draft carries the same cohort figure the report renders for that row", () => {
   const tables = draftTables();
-  const d = issueBody("partial-evidence-capture", draftSummaries, tables, repoShape(process.cwd()));
+  const d = issueBody("partial-evidence-capture", draftSummaries, tables, repoShape(shapeRepo));
   const row = tables.versionProfile.find((r) => r.version === DRAFT_VERSION && r.profile === "thorough");
   assert.ok(d.body.includes(row.medianCostPerCycle.toFixed(2)), "the draft's cohort figure differs from the table's");
   assert.ok(d.body.includes(String(row.sessions)));
@@ -1522,7 +1540,7 @@ test("a low-confidence cohort carries the report's own qualifier, not a bare cou
   const tables = { versionProfile: versionProfileTable(summaries), culprits: culpritTable(summaries, VOCAB) };
   const row = tables.versionProfile.find((r) => r.version === DRAFT_VERSION && r.profile === "thorough");
   assert.equal(row.lowConfidence, true);
-  const d = issueBody("partial-evidence-capture", summaries, tables, repoShape(process.cwd()));
+  const d = issueBody("partial-evidence-capture", summaries, tables, repoShape(shapeRepo));
   assert.ok(d.body.includes("2 (low confidence: n<3)"), "the draft quotes a count the report qualifies");
 });
 
@@ -1545,7 +1563,7 @@ test("the printed draft states the labels are the maintainer's to apply at triag
 });
 
 test("the printed draft names the upstream it must be filed against, and owns that slug alone", () => {
-  const d = issueBody("partial-evidence-capture", draftSummaries, draftTables(), repoShape(process.cwd()));
+  const d = issueBody("partial-evidence-capture", draftSummaries, draftTables(), repoShape(shapeRepo));
   assert.equal(d.repo, DEVCYCLE_UPSTREAM);
   assert.ok(
     issueDraftLines(d).includes(`repo: ${DEVCYCLE_UPSTREAM}`),
@@ -1560,7 +1578,7 @@ test("the printed draft names the upstream it must be filed against, and owns th
 });
 
 test("the draft carries no path, no machine identity, and no free text beyond the placeholder", () => {
-  const d = issueBody("partial-evidence-capture", draftSummaries, draftTables(), repoShape(process.cwd()));
+  const d = issueBody("partial-evidence-capture", draftSummaries, draftTables(), repoShape(shapeRepo));
   assert.ok(!/\/Users\/|\/home\//.test(d.body));
   assert.ok(!/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i.test(d.body));
   assert.match(d.body, /<!-- add anything you want to say here -->/);
@@ -1572,7 +1590,7 @@ test("a culprit with no vocabulary entry is still offered a draft", () => {
     impact: [{ key: "review-reject:execution", event: "review-reject", stage: "execution", frequency: 1, impact: 2 }],
   })];
   const tables = { versionProfile: versionProfileTable(summaries), culprits: culpritTable(summaries, VOCAB) };
-  const d = issueBody("review-reject:execution", summaries, tables, repoShape(process.cwd()));
+  const d = issueBody("review-reject:execution", summaries, tables, repoShape(shapeRepo));
   assert.match(d.title, /^\[culprit:/);
 });
 
@@ -1604,13 +1622,13 @@ test("issueBody refuses a wholly-stale culprit and warns on a partial one", () =
   // a culprit seen only outside the band -> throws StaleCulpritError
   const STALE_CORPUS = staleCulpritCorpus([OUT, OUT]);
   assert.throws(
-    () => issueBody("partial-evidence-capture", STALE_CORPUS, staleCulpritTables(STALE_CORPUS), repoShape(process.cwd())),
+    () => issueBody("partial-evidence-capture", STALE_CORPUS, staleCulpritTables(STALE_CORPUS), repoShape(shapeRepo)),
     (e) => e instanceof StaleCulpritError,
   );
   // a culprit seen once out of band and once in band -> draft carries the STALE banner and the range
   const MIXED_CORPUS = staleCulpritCorpus([OUT, IN_BAND]);
   const body = issueDraftLines(
-    issueBody("partial-evidence-capture", MIXED_CORPUS, staleCulpritTables(MIXED_CORPUS), repoShape(process.cwd())),
+    issueBody("partial-evidence-capture", MIXED_CORPUS, staleCulpritTables(MIXED_CORPUS), repoShape(shapeRepo)),
   ).join("\n");
   assert.match(body, /⚠ STALE/);
   const expectedRange = `versions=[${OUT}..${IN_BAND}]`.replace(/[.[\]]/g, "\\$&");
@@ -1635,7 +1653,7 @@ test("re-dispatch:execution is classified through its observing entry, in the cu
   const row = tables.culprits.find((r) => r.culprit === "re-dispatch:execution");
   assert.deepEqual([row.kind, row.attributed], ["friction", false]);
   assert.notEqual(row.impact, null);
-  const d = issueBody("re-dispatch:execution", redispatchSummaries, tables, repoShape(process.cwd()));
+  const d = issueBody("re-dispatch:execution", redispatchSummaries, tables, repoShape(shapeRepo));
   assert.match(d.body, /^Culprit: re-dispatch:execution \(friction\)$/m);
   assert.match(d.body, /^- Cost attributed to this culprit: .+ over 3 occurrence\(s\)$/m);
   assert.equal(d.title, "[culprit:re-dispatch:execution] A task was dispatched again from the same brief because an earlier attempt produced nothing usable.");
@@ -1644,7 +1662,7 @@ test("re-dispatch:execution is classified through its observing entry, in the cu
 test("the stale banner reads PARTLY STALE when the newest occurrence is the installed version", () => {
   const installed = installedVersion();
   const band = recencyBand(installed, releaseDates(readFileSync(new URL("../../CHANGELOG.md", import.meta.url), "utf8")));
-  const draft = (corpus) => issueDraftLines(issueBody("partial-evidence-capture", corpus, staleCulpritTables(corpus), repoShape(process.cwd()))).join("\n");
+  const draft = (corpus) => issueDraftLines(issueBody("partial-evidence-capture", corpus, staleCulpritTables(corpus), repoShape(shapeRepo))).join("\n");
   const esc = (v) => v.replace(/\./g, "\\.");
   const current = draft(staleCulpritCorpus(["0.0.1", installed]));
   assert.match(current, new RegExp(`^> ⚠ PARTLY STALE — first seen 0\\.0\\.1, before the recency band; still seen on installed ${esc(installed)}, so older occurrences may describe behaviour a newer release changed$`, "m"));
@@ -1658,6 +1676,27 @@ test("the stale banner reads PARTLY STALE when the newest occurrence is the inst
 // pastes into gh is that printed form — which nothing read until this test: the comment above
 // issueDraftLines claims the printed form is pinned by a test rather than by nothing.
 const SCRIPT = fileURLToPath(new URL("../../scripts/doctor.mjs", import.meta.url));
+
+// Every doctor spawn gets fresh run-record, output and home directories unless the caller names its
+// own: a report run writes revert-candidates.json under DEVCYCLE_DOCTOR_DIR and reads run records
+// from DEVCYCLE_RUNS_DIR, and both default to the real ~/.claude/devcycle, so an unisolated spawn
+// would overwrite the developer's own sidecar and read their own records.
+const spawnDoctor = (args, { env = {}, ...options } = {}) => {
+  const dirs = [makeTempDir("doctor-spawn-runs-"), makeTempDir("doctor-spawn-out-"), makeTempDir("doctor-spawn-home-")];
+  try {
+    return spawnSync(process.execPath, [SCRIPT, ...args], {
+      encoding: "utf8",
+      ...options,
+      env: {
+        ...process.env,
+        DEVCYCLE_RUNS_DIR: dirs[0], DEVCYCLE_DOCTOR_DIR: dirs[1], HOME: dirs[2], USERPROFILE: dirs[2],
+        ...env,
+      },
+    });
+  } finally {
+    for (const dir of dirs) rmSync(dir, { recursive: true, force: true });
+  }
+};
 
 // One transcript carrying a devcycle attribution, and the run record that gives its cost a stage
 // and names a culprit — the smallest corpus in which a culprit is rankable and so draftable.
@@ -1682,10 +1721,9 @@ test("--issue-body prints the whole draft and nothing else, naming the upstream 
   const dir = issueBodyFixture();
   try {
     // PATH is emptied so nothing here can reach gh; node is spawned by its absolute path.
-    const res = spawnSync(
-      process.execPath,
-      [SCRIPT, "--dir", join(dir, "projects"), "--issue-body", "partial-evidence-capture"],
-      { encoding: "utf8", env: { ...process.env, PATH: "", CLAUDE_CODE_SESSION_ID: "", DEVCYCLE_RUNS_DIR: join(dir, "runs") } },
+    const res = spawnDoctor(
+      ["--dir", join(dir, "projects"), "--issue-body", "partial-evidence-capture"],
+      { env: { PATH: "", CLAUDE_CODE_SESSION_ID: "", DEVCYCLE_RUNS_DIR: join(dir, "runs") } },
     );
     assert.equal(res.status, 0, res.stderr);
     const desc = JSON.parse(readFileSync(join(process.cwd(), "references/culprits.json"), "utf8"))
@@ -1729,9 +1767,8 @@ function complianceFixture() {
 
 test("--issue-body inherited-model drafts a [compliance:…] issue", () => {
   const dir = complianceFixture();
-  const res = spawnSync(process.execPath,
-    [SCRIPT, "--dir", join(dir, "projects"), "--issue-body", "inherited-model"],
-    { encoding: "utf8", env: { ...process.env, PATH: "", CLAUDE_CODE_SESSION_ID: "", DEVCYCLE_RUNS_DIR: join(dir, "runs") } });
+  const res = spawnDoctor(["--dir", join(dir, "projects"), "--issue-body", "inherited-model"],
+    { env: { PATH: "", CLAUDE_CODE_SESSION_ID: "", DEVCYCLE_RUNS_DIR: join(dir, "runs") } });
   assert.equal(res.status, 0, res.stderr);
   assert.match(res.stdout, /title: \[compliance:inherited-model\]/);
   assert.match(res.stdout, /CANDIDATE: inherited-model/);
@@ -1748,9 +1785,8 @@ function observedFixture() {
 
 test("--issue-body inherited-model prints the observed pair when a run carries governed traces", () => {
   const dir = observedFixture();
-  const res = spawnSync(process.execPath,
-    [SCRIPT, "--dir", join(dir, "projects"), "--issue-body", "inherited-model"],
-    { encoding: "utf8", env: { ...process.env, PATH: "", CLAUDE_CODE_SESSION_ID: "", DEVCYCLE_RUNS_DIR: join(dir, "runs") } });
+  const res = spawnDoctor(["--dir", join(dir, "projects"), "--issue-body", "inherited-model"],
+    { env: { PATH: "", CLAUDE_CODE_SESSION_ID: "", DEVCYCLE_RUNS_DIR: join(dir, "runs") } });
   assert.equal(res.status, 0, res.stderr);
   assert.match(res.stdout, /CANDIDATE: inherited-model observed=1\/1 sessions=1/);
   assert.match(res.stdout, /not comparable with the self-reported figures/);
@@ -1766,18 +1802,16 @@ test("--issue-body inherited-model prints selfReportDisagrees when a dispatch's 
     modelSource: "inherited", startedAt: "2026-07-20T09:50:00.000Z", endedAt: "2026-07-20T10:10:00.000Z",
     outcome: "ok", reviewRound: 0, retryIndex: 0 };
   appendFileSync(runFile, [trace, dispatch].map((l) => JSON.stringify(l)).join("\n") + "\n");
-  const res = spawnSync(process.execPath,
-    [SCRIPT, "--dir", join(dir, "projects"), "--issue-body", "inherited-model"],
-    { encoding: "utf8", env: { ...process.env, PATH: "", CLAUDE_CODE_SESSION_ID: "", DEVCYCLE_RUNS_DIR: join(dir, "runs") } });
+  const res = spawnDoctor(["--dir", join(dir, "projects"), "--issue-body", "inherited-model"],
+    { env: { PATH: "", CLAUDE_CODE_SESSION_ID: "", DEVCYCLE_RUNS_DIR: join(dir, "runs") } });
   assert.equal(res.status, 0, res.stderr);
   assert.match(res.stdout, /CANDIDATE: inherited-model observed=0\/1 selfReportDisagrees=1 sessions=1/);
 });
 
 test("--issue-body rejects an unknown slug as neither culprit nor compliance", () => {
   const dir = complianceFixture();
-  const res = spawnSync(process.execPath,
-    [SCRIPT, "--dir", join(dir, "projects"), "--issue-body", "not-a-real-slug"],
-    { encoding: "utf8", env: { ...process.env, PATH: "", CLAUDE_CODE_SESSION_ID: "", DEVCYCLE_RUNS_DIR: join(dir, "runs") } });
+  const res = spawnDoctor(["--dir", join(dir, "projects"), "--issue-body", "not-a-real-slug"],
+    { env: { PATH: "", CLAUDE_CODE_SESSION_ID: "", DEVCYCLE_RUNS_DIR: join(dir, "runs") } });
   assert.equal(res.status, 1);
   assert.match(res.stderr, /no culprit or compliance candidate "not-a-real-slug"/);
 });
@@ -1787,9 +1821,8 @@ test("--issue-body rejects an unknown slug as neither culprit nor compliance", (
 // carries only an inherited-model candidate, so main-thread-browser is a real type with no cohort.
 test("--issue-body errors distinctly for a known compliance type absent from the corpus", () => {
   const dir = complianceFixture();
-  const res = spawnSync(process.execPath,
-    [SCRIPT, "--dir", join(dir, "projects"), "--issue-body", "main-thread-browser"],
-    { encoding: "utf8", env: { ...process.env, PATH: "", CLAUDE_CODE_SESSION_ID: "", DEVCYCLE_RUNS_DIR: join(dir, "runs") } });
+  const res = spawnDoctor(["--dir", join(dir, "projects"), "--issue-body", "main-thread-browser"],
+    { env: { PATH: "", CLAUDE_CODE_SESSION_ID: "", DEVCYCLE_RUNS_DIR: join(dir, "runs") } });
   assert.equal(res.status, 1);
   assert.match(res.stderr, /no compliance candidate "main-thread-browser" in this corpus/);
   // Distinct from the unknown-slug message: a real-but-empty type must not read as "not a slug".
@@ -1834,10 +1867,16 @@ test("the playbook names both splice anchors the renderer emits", () => {
 // reaches the repo Outer loop reads.
 test("the playbook's consent path keeps both gates and files a runnable command", () => {
   const playbook = readFileSync(join(process.cwd(), "playbooks/profiling-sessions.md"), "utf8");
-  const firstGate = playbook.indexOf("first gate");
-  const secondGate = playbook.indexOf("second gate");
-  const filing = playbook.indexOf("gh issue create");
-  const marker = playbook.indexOf("Drafted: [culprit:");
+  // The path is the Actionability section's numbered list: each gate, the marker and the filing
+  // are items of it, and their order is their item order.
+  const section = playbook.slice(playbook.indexOf("\n## Actionability"), playbook.indexOf("\n## Config-drift mode"));
+  const items = section.split(/\n(?=\d+\. )/);
+  const itemWhere = (test) => items.findIndex(test);
+  const hasLine = (prefix) => (item) => item.split("\n").some((l) => l.trim().startsWith(prefix));
+  const firstGate = itemWhere((i) => /\bfirst gate\b/.test(i));
+  const secondGate = itemWhere((i) => /\bsecond gate\b/.test(i));
+  const filing = itemWhere(hasLine("gh issue create"));
+  const marker = itemWhere(hasLine("Drafted: [culprit:"));
   assert.ok(firstGate !== -1, "the playbook no longer names a first confirmation gate");
   assert.ok(
     secondGate > firstGate,
@@ -1853,10 +1892,10 @@ test("the playbook's consent path keeps both gates and files a runnable command"
     "the Drafted: marker is written after a consent gate, so a draft declined at one leaves no " +
       "record and Drafted can never exceed Filed",
   );
-  // Bound to the numbered item that spells the command, never to the whole procedure: the six
-  // items carry no blank line between them, so a "\n\n" split checks the entire path at once and
-  // a flag named anywhere in it would pass.
-  const step = playbook.split(/\n(?=\d+\. |#{2,3} )/).find((p) => p.includes("gh issue create"));
+  // Bound to the numbered item that spells the command, never to the whole procedure: the items
+  // carry no blank line between them, so a "\n\n" split checks the entire path at once and a flag
+  // named anywhere in it would pass.
+  const step = items[filing];
   // The command itself, not the prose around it: a sentence mentioning `gh issue create` is not
   // an invocation, and only an invocation can carry a flag.
   const commands = step.split("\n").map((l) => l.trim());
@@ -2139,14 +2178,14 @@ test("--json totals carry the provisional figure; costUSD stays measured-only an
   writeFileSync(
     join(slug, "sess-pppp.jsonl"),
     JSON.stringify(turn({ attributionSkill: "devcycle:cycle", message: { model: "claude-opus-5", usage: usage(1_000_000, 0, 0, 0) } })) + "\n" +
-      JSON.stringify(turn({ message: { model: "claude-opus-5-6", usage: usage(1_000_000, 0, 0, 0) } })) + "\n",
+      JSON.stringify(turn({ message: { model: "claude-opus-5-9", usage: usage(1_000_000, 0, 0, 0) } })) + "\n",
   );
   try {
-    const out = spawnSync(process.execPath, [SCRIPT, "--dir", dir, "--json"],
-      { encoding: "utf8", env: { ...process.env, PATH: "", CLAUDE_CODE_SESSION_ID: "" } });
+    const out = spawnDoctor(["--dir", dir, "--json"],
+      { env: { PATH: "", CLAUDE_CODE_SESSION_ID: "" } });
     assert.equal(out.status, 0, out.stderr);
     const parsed = JSON.parse(out.stdout);
-    assert.deepEqual(parsed.totals.provisional, { "claude-opus-5-6": { requests: 1, dollars: 4, basedOn: "claude-opus-5-5" } });
+    assert.deepEqual(parsed.totals.provisional, { "claude-opus-5-9": { requests: 1, dollars: 4, basedOn: "claude-opus-5-6" } });
     assert.equal(parsed.totals.costUSD, 5, "provisional dollars must not enter the measured total");
     assert.equal("provisional" in parsed, false);
   } finally { rmSync(dir, { recursive: true, force: true }); }
@@ -2183,9 +2222,9 @@ test("a report run prints the revert comparison it skipped, and why", () => {
         { kind: "stage", stage: "execution", startedAt: "2026-07-20T09:00:00.000Z", endedAt: "2026-07-20T11:00:00.000Z", outcome: "complete" },
       ].map((l) => JSON.stringify(l)).join("\n") + "\n");
     }
-    const res = spawnSync(process.execPath, [SCRIPT, "--dir", join(dir, "projects")], {
-      cwd: join(dir, "repo"), encoding: "utf8",
-      env: { ...process.env, PATH: "", CLAUDE_CODE_SESSION_ID: "", DEVCYCLE_RUNS_DIR: join(dir, "runs"), DEVCYCLE_DOCTOR_DIR: join(dir, "doctor") },
+    const res = spawnDoctor(["--dir", join(dir, "projects")], {
+      cwd: join(dir, "repo"),
+      env: { PATH: "", CLAUDE_CODE_SESSION_ID: "", DEVCYCLE_RUNS_DIR: join(dir, "runs"), DEVCYCLE_DOCTOR_DIR: join(dir, "doctor") },
     });
     assert.equal(res.status, 0, res.stderr);
     assert.match(res.stdout, /- Revert check skipped for friction:regressor 0\.11\.0→0\.12\.0 \(thorough profile\): 1 request on a model with no exact price excluded in the compared cohorts/);
@@ -2202,14 +2241,14 @@ test("renderReport: the Cost by version table marks a version whose cost exclude
   assert.match(text, /0\.22\.0 \(inferred: 4 requests on a model with no exact price excluded\)/);
 });
 
-const PROVISIONAL = { "claude-opus-5-6": { requests: 12, dollars: 3.5, basedOn: "claude-opus-5-5" } };
+const PROVISIONAL = { "claude-opus-5-9": { requests: 12, dollars: 3.5, basedOn: "claude-opus-5-6" } };
 
 test("renderReport: a provisional model gets its own caveat and the headline shows it apart from measured cost", () => {
   const text = renderReport([
     sum({ id: "a1", pluginVersion: "0.22.0", profile: "standard", costUSD: 10, costByStage: { execution: 10 },
           provisional: PROVISIONAL }),
   ], ctx());
-  assert.match(text, /- PROVISIONAL PRICE: claude-opus-5-6 \(12 requests, ≈\$3\.50\) priced as claude-opus-5-5 — not in scripts\/pricing\.mjs; add a row/);
+  assert.match(text, /- PROVISIONAL PRICE: claude-opus-5-9 \(12 requests, ≈\$3\.50\) priced as claude-opus-5-6 — not in scripts\/pricing\.mjs; add a row/);
   assert.match(text, /Total cost: \$10\.00 measured \+ ≈\$3\.50 provisional/);
   assert.doesNotMatch(text, /No caveats apply to this corpus/);
 });
@@ -2221,7 +2260,7 @@ test("renderReport: the appendix Cost by model block lists provisional spend apa
   ], ctx());
   const block = text.slice(text.indexOf("### Cost by model"), text.indexOf("### Cost by agent type"));
   assert.match(block, /claude-opus-5 \$10\.00/);
-  assert.match(block, /provisional \(estimated, not in the ranking above\): claude-opus-5-6 ≈\$3\.50 as claude-opus-5-5/);
+  assert.match(block, /provisional \(estimated, not in the ranking above\): claude-opus-5-9 ≈\$3\.50 as claude-opus-5-6/);
 });
 
 test("renderReport: with no provisional usage the headline and caveats read as before", () => {
@@ -2237,7 +2276,7 @@ test("formatReport: the plain-text report carries the provisional caveat and the
     { pluginVersion: "0.22.0", costUSD: 10, costByStage: { a: 10 }, medianDepth: 10, provisional: PROVISIONAL },
   ]);
   assert.match(text, /total cost \$10\.00 measured \+ ≈\$3\.50 provisional over 1 session/);
-  assert.match(text, /PROVISIONAL PRICE: claude-opus-5-6 \(12 requests, ≈\$3\.50\) priced as claude-opus-5-5/);
+  assert.match(text, /PROVISIONAL PRICE: claude-opus-5-9 \(12 requests, ≈\$3\.50\) priced as claude-opus-5-6/);
 });
 
 test("buildJsonReport: a session's provisional figure stays beside, never inside, its measured cost", () => {
@@ -2260,16 +2299,16 @@ test("cacheBandLine: an inferred band is labelled as cache-write cost, not as th
 const unpricedCorpus = () => [
   sum({ id: "a1", pluginVersion: "0.21.0", unpriced: { "claude-zephyr-9": 4 } }),
   sum({ id: "a2", pluginVersion: "0.22.0", unpriced: { "claude-zephyr-9": 3 },
-        provisional: { "claude-opus-5-6": { requests: 12, dollars: 3.5, basedOn: "claude-opus-5-5" } } }),
+        provisional: { "claude-opus-5-9": { requests: 12, dollars: 3.5, basedOn: "claude-opus-5-6" } } }),
 ];
 
 test("unpricedModelIssueBody drafts one issue covering every affected model, as enums and counts", () => {
   const draft = unpricedModelIssueBody(unpricedCorpus(), { monorepo: false, language: "javascript", testRunner: "node" });
   assert.equal(draft.repo, DEVCYCLE_UPSTREAM);
-  assert.equal(draft.title, "[doctor:unpriced-model] claude-opus-5-6, claude-zephyr-9 not in scripts/pricing.mjs");
+  assert.equal(draft.title, "[doctor:unpriced-model] claude-opus-5-9, claude-zephyr-9 not in scripts/pricing.mjs");
   assert.deepEqual(draft.labels, ["unpriced-model", "from-doctor"]);
   assert.match(draft.body, /claude-zephyr-9: 7 requests across 2 sessions versions=\[0\.21\.0\.\.0\.22\.0\] — excluded from every dollar figure/);
-  assert.match(draft.body, /claude-opus-5-6: 12 requests across 1 session versions=\[0\.22\.0\.\.0\.22\.0\] — priced provisionally as claude-opus-5-5/);
+  assert.match(draft.body, /claude-opus-5-9: 12 requests across 1 session versions=\[0\.22\.0\.\.0\.22\.0\] — priced provisionally as claude-opus-5-6/);
   assert.match(draft.body, /add a row for each model to scripts\/pricing\.mjs/);
   assert.doesNotMatch(draft.body, /\$\d/, "no dollar figure belongs in a public draft");
 });
@@ -2290,10 +2329,10 @@ test("unpricedModelIssueBody: a corpus with nothing unpriced throws the typed er
 
 test("emitCandidates: a provisionally priced model is a candidate too, carrying its basis", () => {
   const candidates = emitCandidates(unpricedCorpus());
-  const provisional = candidates.find((c) => c.type === "unpriced-model" && c.model === "claude-opus-5-6");
+  const provisional = candidates.find((c) => c.type === "unpriced-model" && c.model === "claude-opus-5-9");
   assert.ok(provisional, "expected a candidate for the provisional model");
-  assert.equal(provisional.basedOn, "claude-opus-5-5");
-  assert.match(formatCandidate(provisional), /provisional-as=claude-opus-5-5/);
+  assert.equal(provisional.basedOn, "claude-opus-5-6");
+  assert.match(formatCandidate(provisional), /provisional-as=claude-opus-5-6/);
   const plain = candidates.find((c) => c.model === "claude-zephyr-9");
   assert.doesNotMatch(formatCandidate(plain), /provisional-as/);
 });
@@ -2308,7 +2347,7 @@ test("--issue-body unpriced-model: prints the draft on a corpus that has an unpr
       JSON.stringify({ type: "assistant",
         message: { model: "claude-zephyr-9", usage: usage(1_000_000, 0, 0, 0), content: [] } }) + "\n",
   );
-  const out = spawnSync(process.execPath, [SCRIPT, "--dir", dir, "--issue-body", "unpriced-model"], { encoding: "utf8" });
+  const out = spawnDoctor(["--dir", dir, "--issue-body", "unpriced-model"]);
   assert.equal(out.status, 0, out.stderr);
   assert.match(out.stdout, /title: \[doctor:unpriced-model\] claude-zephyr-9 not in scripts\/pricing\.mjs/);
   assert.match(out.stdout, /labels: unpriced-model, from-doctor/);
@@ -2319,7 +2358,7 @@ test("--issue-body unpriced-model: a corpus with nothing unpriced exits non-zero
   const slug = join(dir, "-Users-x-proj");
   mkdirSync(slug, { recursive: true });
   writeFileSync(join(slug, "sess-cccc.jsonl"), JSON.stringify(turn({ attributionSkill: "devcycle:cycle" })) + "\n");
-  const out = spawnSync(process.execPath, [SCRIPT, "--dir", dir, "--issue-body", "unpriced-model"], { encoding: "utf8" });
+  const out = spawnDoctor(["--dir", dir, "--issue-body", "unpriced-model"]);
   assert.notEqual(out.status, 0);
   assert.match(out.stderr, /no unpriced or provisionally priced model in this corpus/);
   assert.doesNotMatch(out.stderr, /no culprit or compliance candidate/);
@@ -2353,8 +2392,8 @@ test("--issue-body unpriced-model takes the unpriced route even when a culprit c
     const summaries = [withRecord(record({ events: [runLines[3]] }), "sess-abcdef123456", records)];
     assert.ok(culpritTable(summaries, []).some((r) => r.culprit === UNPRICED_MODEL_SLUG),
       "guard: the corpus must really offer a culprit with this slug, or the route check is never exercised");
-    const res = spawnSync(process.execPath, [SCRIPT, "--dir", join(dir, "projects"), "--issue-body", UNPRICED_MODEL_SLUG],
-      { encoding: "utf8", env: { ...process.env, PATH: "", CLAUDE_CODE_SESSION_ID: "", DEVCYCLE_RUNS_DIR: join(dir, "runs") } });
+    const res = spawnDoctor(["--dir", join(dir, "projects"), "--issue-body", UNPRICED_MODEL_SLUG],
+      { env: { PATH: "", CLAUDE_CODE_SESSION_ID: "", DEVCYCLE_RUNS_DIR: join(dir, "runs") } });
     assert.equal(res.status, 0, res.stderr);
     assert.match(res.stdout, /title: \[doctor:unpriced-model\] claude-zephyr-9 not in scripts\/pricing\.mjs/);
     assert.doesNotMatch(res.stdout, /Culprit: /);
@@ -2429,7 +2468,7 @@ test("the issue draft quotes a cohort with unpriced requests as not compared, wi
   const tables = { versionProfile: versionProfileTable(summaries), culprits: culpritTable(summaries, VOCAB) };
   const row = tables.versionProfile.find((r) => r.version === DRAFT_VERSION && r.profile === "thorough");
   assert.deepEqual(row.delta, { state: "not-compared", pct: null, reason: "unpriced" });
-  const d = issueBody("partial-evidence-capture", summaries, tables, repoShape(process.cwd()));
+  const d = issueBody("partial-evidence-capture", summaries, tables, repoShape(shapeRepo));
   assert.ok(d.body.includes("- Δ vs previous: not compared (⚠ unpriced)"), "the draft quotes a delta the report withholds");
 
   // The median line carries the same `inferred` text the report's Version cell carries for this row.
@@ -2447,7 +2486,7 @@ test("the issue draft quotes a cohort with unpriced requests as not compared, wi
   const pricedTables = draftTables();
   const pricedRow = pricedTables.versionProfile.find((r) => r.version === DRAFT_VERSION && r.profile === "thorough");
   assert.equal(pricedRow.inferred, null);
-  const priced = issueBody("partial-evidence-capture", draftSummaries, pricedTables, repoShape(process.cwd()));
+  const priced = issueBody("partial-evidence-capture", draftSummaries, pricedTables, repoShape(shapeRepo));
   assert.equal(medianLine(priced.body), `- Median $/cycle: ${usd(pricedRow.medianCostPerCycle)}`);
 });
 
@@ -2638,12 +2677,17 @@ test("the playbook names the two overview headings the report emits and the --js
     assert.ok(playbook.includes(`overview.markdown.${key}`), `the playbook does not name overview.markdown.${key}`);
 });
 
-test("the playbook states the reply order: Highlights, the Overview, the findings, the relocated Trend summary, then Actionability", () => {
+test("the playbook's overview section names the reply's parts in order: Highlights, Overview, findings, Trend summary, Actionability", () => {
   const playbook = readFileSync(new URL("../../playbooks/profiling-sessions.md", import.meta.url), "utf8");
-  // The sentence wraps in the source; compare it as prose.
-  const prose = playbook.replace(/\s+/g, " ");
-  assert.ok(prose.includes(
-    "The reply runs Highlights, the Overview, the ranked findings and systemic recommendations, the Trend " +
-      "summary — relocated here verbatim from its place in the report — then the Actionability question.",
-  ), "the playbook no longer states the reply order");
+  const headings = playbook.split("\n").filter((l) => l.startsWith("## "));
+  assert.ok(headings.includes("## The overview blocks"), "the playbook no longer has its overview section");
+  const section = playbook.slice(playbook.indexOf("\n## The overview blocks"), playbook.indexOf("\n## The splice rule"));
+  // The reply-order paragraph is the one that names every part; the section's first paragraph names
+  // only some of them, so it cannot stand in for it.
+  const parts = ["Highlights", "Overview", "ranked findings", "Trend summary", "Actionability"];
+  // A part's name can wrap across a line in the source, so the paragraph is compared unwrapped.
+  const order = section.split("\n\n").map((p) => p.replace(/\s+/g, " ")).find((p) => parts.every((part) => p.includes(part)));
+  assert.ok(order, "no paragraph of the overview section names every part of the reply");
+  const at = parts.map((part) => order.indexOf(part));
+  assert.deepEqual(at, [...at].sort((a, b) => a - b), `the reply's parts are no longer named in order: ${parts.join(", ")}`);
 });

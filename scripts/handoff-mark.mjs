@@ -9,10 +9,11 @@ import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { atomicWrite } from "./atomic-write.mjs";
 import { parseFlags, requireValue } from "./cli-flags.mjs";
+import { pendingLine, readyLine } from "./depth-probe.mjs";
 import { isMain } from "./is-main.mjs";
 import { field } from "./md-field.mjs";
 import { ROSTER, parseRecordedLine } from "./resolve-knobs.mjs";
-import { pendingLine, recordSessionEnd } from "./session-end.mjs";
+import { recordSessionEnd } from "./session-end.mjs";
 import { now } from "./stamp.mjs";
 
 export const HANDOFF_STATES = ["pending", "ready"];
@@ -85,14 +86,17 @@ export function markHandoff({ statePath, state, action = null, completed = null,
   const stamp = now();
   atomicWrite(statePath, withHandoffRow(text, state, stamp));
   const notices = state === "ready" ? notifyLines({ knob: notificationKnob(text), action, completed, reason }) : [];
-  const line = state === "pending" ? pendingLine(stamp, field(text, "stage")) : `handoff: ${state} ${stamp}`;
+  const line = state === "pending" ? pendingLine(stamp, field(text, "stage")) : readyLine(stamp);
   const lead = state === "ready" ? leadLine({ action, stage: field(text, "stage"), rule }) : null;
   const marked = { written: true, lines: [line, ...(lead ? [`lead: ${lead}`] : []), ...notices] };
   const ending = ENDINGS[action];
   if (state !== "ready" || !ending) return marked;
   // Resolved first: a boundary passes a relative --state, and the transcript lookup keys on the checkout's full path.
   const root = dirname(dirname(resolve(statePath)));
-  return { ...marked, sessionEnd: recordSessionEnd({ root, statePath, env, rule: rule ?? ending.rule, action: ending.action }) };
+  const endRule = rule ?? ending.rule;
+  // A driver start and a stop hand the stage on unfinished.
+  const finished = action !== "started" && endRule !== "stopped";
+  return { ...marked, sessionEnd: recordSessionEnd({ root, statePath, env, rule: endRule, action: ending.action, finished }) };
 }
 
 const FLAGS = { "--state": "value", "--pending": "none", "--ready": "none", "--action": "value", "--completed": "value", "--reason": "value", "--rule": "value" };

@@ -2,7 +2,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, readFileSync, rmSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import platform from "../../workflows/lib/platform.js";
@@ -75,4 +76,86 @@ test("CLI: prints the entry and note for a stage, and exits 1 with the reason ot
   const none = spawnSync(process.execPath, [CLI], { encoding: "utf8" });
   assert.equal(none.status, 1);
   assert.match(none.stderr, /usage: stage-entry\.mjs <stage>/);
+});
+
+const runCli = (args, cwd) =>
+  spawnSync(process.execPath, [join(PLUGIN_ROOT, "scripts/stage-entry.mjs"), ...args], { cwd, encoding: "utf8" });
+const sha8 = (text) => createHash("sha256").update(text).digest("hex").slice(0, 8);
+function cycleWithSpec(specRow) {
+  const dir = makeTempDir("stage-entry-gate-");
+  writeInto(dir, "docs/spec.md", "# Spec\n");
+  writeInto(dir, ".devcycle/state.md", `# devcycle state\n- format: 2\n- stage: planning\n- spec: ${specRow}\n`);
+  return dir;
+}
+
+test("planning is refused while the spec has no approval", () => {
+  const dir = cycleWithSpec("docs/spec.md");
+  try {
+    const r = runCli(["planning"], dir);
+    assert.equal(r.status, 1, r.stdout);
+    assert.match(r.stderr, /^stage-entry: planning needs an approved spec/m);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("planning is entered once the spec row records the spec's current hash", () => {
+  const dir = cycleWithSpec(`docs/spec.md (spec approved ${sha8("# Spec\n")})`);
+  try {
+    const r = runCli(["planning"], dir);
+    assert.equal(r.status, 0, r.stderr);
+    assert.match(r.stdout, /^entry: .*playbooks\/planning-waves\.md$/m);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("an approval goes stale when the spec changes after it", () => {
+  const dir = cycleWithSpec(`docs/spec.md (spec approved ${sha8("# Spec\n")})`);
+  try {
+    writeInto(dir, "docs/spec.md", "# Spec, edited after approval\n");
+    assert.equal(runCli(["planning"], dir).status, 1);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("spec: none, another stage, or no state file enters planning ungated", () => {
+  const none = cycleWithSpec("none");
+  const unapproved = cycleWithSpec("docs/spec.md");
+  const bare = makeTempDir("stage-entry-bare-");
+  try {
+    assert.equal(runCli(["planning"], none).status, 0);
+    assert.equal(runCli(["execution"], unapproved).status, 0);
+    assert.equal(runCli(["planning"], bare).status, 0);
+  } finally {
+    for (const d of [none, unapproved, bare]) rmSync(d, { recursive: true, force: true });
+  }
+});
+
+test("--state names the state file the gate reads, and an unreadable one is refused", () => {
+  const dir = cycleWithSpec("docs/spec.md");
+  const elsewhere = makeTempDir("stage-entry-cwd-");
+  try {
+    const state = join(dir, ".devcycle/state.md");
+    assert.equal(runCli(["planning", "--state", state], elsewhere).status, 1);
+    const unreadable = join(dir, ".devcycle/dir-state.md");
+    mkdirSync(unreadable);
+    const r = runCli(["planning", "--state", unreadable], elsewhere);
+    assert.equal(r.status, 1);
+    assert.match(r.stderr, /^stage-entry: cannot read /m);
+  } finally {
+    for (const d of [dir, elsewhere]) rmSync(d, { recursive: true, force: true });
+  }
+});
+
+test("a spec row naming a path with a malformed approval, or a missing spec, is refused", () => {
+  const malformed = cycleWithSpec("docs/spec.md (spec approved xyz)");
+  const missing = cycleWithSpec(`docs/gone.md (spec approved ${sha8("# Spec\n")})`);
+  try {
+    assert.equal(runCli(["planning"], malformed).status, 1);
+    assert.equal(runCli(["planning"], missing).status, 1);
+  } finally {
+    for (const d of [malformed, missing]) rmSync(d, { recursive: true, force: true });
+  }
 });

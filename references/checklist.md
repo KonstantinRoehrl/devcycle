@@ -110,9 +110,7 @@ The tier decides how an item closes:
 
 ## The `(auto)` boundary
 
-```
-A SCRIPT OR SCREENSHOT NEVER CHECKS OFF A CHECKLIST ITEM.
-```
+A script or screenshot does not check off a checklist item.
 
 One exception, keyed to an observable predicate: an item asserting DOM structure, CSS values,
 or exact text that a structural browser check has verified, fresh output in hand, may be
@@ -121,15 +119,9 @@ screenshots, and reads the DOM/CSS/text/network of a page in the user's own Chro
 user can hand the agent an already-authenticated session, which a separate browser context
 (e.g. Playwright's) cannot do without re-authenticating. When claude-in-chrome is not
 available, nothing is auto-checked: every item stays a human item. Everything a browser check
-cannot structurally see (feel, smoothness, visual alignment, contrast, legibility) stays
-unchecked for the human.
-
-| Rationalization | Reality |
-|---|---|
-| "claude-in-chrome confirmed the page" | A structural read covers only DOM/CSS/text — check off exactly those items, `(auto)`-tagged, nothing more |
-| "The screenshot looks right" | A screenshot cannot show jank, focus order, interaction feel, or a breakpoint reflow |
-| "We're behind schedule" | Pressure does not convert human items into script items |
-| "The code clearly implements it" | Rendered outcome and code intent diverge exactly often enough to need this checklist |
+cannot structurally see (feel, smoothness, visual alignment, contrast, legibility, jank, focus
+order, breakpoint reflow) stays unchecked for the human, whatever a screenshot or the code appears
+to show.
 
 ## Launch contract
 

@@ -139,10 +139,9 @@ existing criteria only; **standard** adds the Abstraction criterion
 (`references/abstraction-and-strengths.md`), which degrades to
 consumer/implementation/invariant evidence and states the gap when no history exists;
 **thorough** also dispatches the history inspector within its bounded traversal window.
-Resolves through the same knob order as `audit depth`. **Known gap (§M7):** a maintenance pass
-deliberately emits no `workload` run-record — it produces zero diff by design — so it is visibly
-excluded from doctor's `## At a glance` and `EXCESS-COST` views; its cost stays visible in the
-workload-independent `## Cost by stage` / `## Cost by version` tables.
+Resolves through the same knob order as `audit depth`. A maintenance pass emits no `workload` run-record,
+because it produces no diff, so doctor's `## At a glance` and `EXCESS-COST` views leave it out; its
+cost stays in the `## Cost by stage` / `## Cost by version` tables.
 
 **Never profile-conditional:** the state file, handoff blocks, evidence classes, the
 coordinator's green gate, the `gitPolicy` clamps, branch discipline, the one-`task-reviewer`

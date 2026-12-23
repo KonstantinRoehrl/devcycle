@@ -36,7 +36,7 @@ resolve are the audit run's two entries and `/devcycle:maintain`:
 - **Standalone `/devcycle:review`** — owns no state file: that baseline forces a topic branch only
   off a default or integration branch, so a run during another cycle would land this document in that
   cycle's history and review. It therefore always gets its own topic branch, cut from current HEAD and
-  named in the report, and must NOT create, read-modify, or write `.devcycle/state.md`.
+  named in the report, and must not create, read-modify, or write `.devcycle/state.md`.
 - **`/devcycle:maintain`** — owns no state file either, and never resolves to the first arm however
   much a concurrent cycle's state file looks like a match:
   `playbooks/maintaining-the-repo.md` § Boundaries forbids it to create, read or

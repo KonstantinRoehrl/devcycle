@@ -550,16 +550,33 @@ function fixtureDir() {
   return dir;
 }
 
+// Every doctor spawn gets fresh run-record, output and home directories unless the caller names its
+// own: a report run writes revert-candidates.json under DEVCYCLE_DOCTOR_DIR and reads run records
+// from DEVCYCLE_RUNS_DIR, and both default to the real ~/.claude/devcycle, so an unisolated spawn
+// would overwrite the developer's own sidecar and read their own records.
+const spawnDoctor = (script, args, { env = {}, ...options } = {}) => {
+  const dirs = [makeTempDir("doctor-spawn-runs-"), makeTempDir("doctor-spawn-out-"), makeTempDir("doctor-spawn-home-")];
+  try {
+    return spawnSync(process.execPath, [script, ...args], {
+      encoding: "utf8",
+      ...options,
+      env: {
+        ...process.env,
+        DEVCYCLE_RUNS_DIR: dirs[0], DEVCYCLE_DOCTOR_DIR: dirs[1], HOME: dirs[2], USERPROFILE: dirs[2],
+        ...env,
+      },
+    });
+  } finally {
+    for (const dir of dirs) rmSync(dir, { recursive: true, force: true });
+  }
+};
+
 // PATH is emptied so the report's outer-loop probe cannot find `gh`: the report now shells out
 // to it, and a test that reached the real GitHub API would be neither offline-safe nor
 // deterministic. The probe's documented degrade — "unavailable", never 0 — is what these tests
 // therefore exercise. Node itself is unaffected: it is spawned by its absolute path.
 const run = (args, env = {}, cwd = process.cwd()) =>
-  spawnSync(process.execPath, [SCRIPT, ...args], {
-    encoding: "utf8",
-    cwd,
-    env: { ...process.env, CLAUDE_CODE_SESSION_ID: "", PATH: "", ...env },
-  });
+  spawnDoctor(SCRIPT, args, { cwd, env: { CLAUDE_CODE_SESSION_ID: "", PATH: "", ...env } });
 
 test("cli: reports the devcycle session and filters out the non-devcycle one", () => {
   const res = run(["--dir", fixtureDir()]);
@@ -1042,7 +1059,7 @@ test("cli: --depth prints one line and exits 0", () => {
   const { root, cwd } = depthFixture("sess-5555", [
     turnWithUsage("claude-opus-5", usage(0, 0, 152_340, 10)),
   ]);
-  const out = run(["--depth"], { CLAUDE_CODE_SESSION_ID: "sess-5555", CLAUDE_DOCTOR_PROJECTS: root, DEVCYCLE_RUNS_DIR: makeTempDir("doctor-depth-runs-") }, cwd);
+  const out = run(["--depth"], { CLAUDE_CODE_SESSION_ID: "sess-5555", CLAUDE_DOCTOR_PROJECTS: root }, cwd);
   assert.equal(out.status, 0, out.stderr);
   assert.match(out.stdout.trim(),
     /^depth: 152340 tokens \(15\.2% of 1000000, model claude-opus-5\) — reset: continue \(cost rule: carrying has cost \$\d+\.\d\d, a reset costs \$\d+\.\d\d, default estimate\)$/);
@@ -1052,7 +1069,7 @@ test("cli: --depth --json emits the machine shape", () => {
   const { root, cwd } = depthFixture("sess-6666", [
     turnWithUsage("claude-opus-5", usage(0, 0, 152_340, 10)),
   ]);
-  const out = run(["--depth", "--json"], { CLAUDE_CODE_SESSION_ID: "sess-6666", CLAUDE_DOCTOR_PROJECTS: root, DEVCYCLE_RUNS_DIR: makeTempDir("doctor-depth-runs-") }, cwd);
+  const out = run(["--depth", "--json"], { CLAUDE_CODE_SESSION_ID: "sess-6666", CLAUDE_DOCTOR_PROJECTS: root }, cwd);
   assert.equal(out.status, 0, out.stderr);
   const r = JSON.parse(out.stdout);
   assert.deepEqual([r.depth, r.model, r.window, r.fraction, r.band, r.compacted], [152340, "claude-opus-5", 1000000, 0.15234, "over-budget", false]);
@@ -1396,10 +1413,7 @@ test("--drift reports an unreadable changelog as a doctor: diagnostic, not a sta
   const dir = installDoctor(null);
   writeFileSync(join(dir, "CLAUDE.md"), "profile: standard\n", "utf8");
   try {
-    const res = spawnSync(process.execPath, [join(dir, "scripts", "doctor.mjs"), "--drift", join(dir, "CLAUDE.md")], {
-      encoding: "utf8",
-      cwd: dir,
-    });
+    const res = spawnDoctor(join(dir, "scripts", "doctor.mjs"), ["--drift", join(dir, "CLAUDE.md")], { cwd: dir });
     assert.equal(res.status, 1);
     assert.match(res.stderr, /^doctor: /m);
     assert.doesNotMatch(res.stderr, /at configDrift|node:internal/);
@@ -1412,10 +1426,7 @@ test("--drift says so when the changelog records no stale keys, instead of repor
   const dir = installDoctor(ADDED_ONLY);
   writeFileSync(join(dir, "CLAUDE.md"), "profile: standard\n", "utf8");
   try {
-    const res = spawnSync(process.execPath, [join(dir, "scripts", "doctor.mjs"), "--drift", join(dir, "CLAUDE.md")], {
-      encoding: "utf8",
-      cwd: dir,
-    });
+    const res = spawnDoctor(join(dir, "scripts", "doctor.mjs"), ["--drift", join(dir, "CLAUDE.md")], { cwd: dir });
     assert.equal(res.status, 0, `stderr: ${res.stderr}`);
     assert.match(res.stdout, /no deprecated\/renamed\/removed keys/);
     assert.match(res.stdout, /1 record/);
@@ -1428,10 +1439,7 @@ test("--drift reports a clean target against a changelog that does carry stale k
   const dir = installDoctor(ONE_STALE);
   writeFileSync(join(dir, "CLAUDE.md"), "reviewDepth: panel\n", "utf8");
   try {
-    const res = spawnSync(process.execPath, [join(dir, "scripts", "doctor.mjs"), "--drift", join(dir, "CLAUDE.md")], {
-      encoding: "utf8",
-      cwd: dir,
-    });
+    const res = spawnDoctor(join(dir, "scripts", "doctor.mjs"), ["--drift", join(dir, "CLAUDE.md")], { cwd: dir });
     assert.equal(res.status, 0, `stderr: ${res.stderr}`);
     assert.match(res.stdout, /config-drift: ok/);
     assert.match(res.stdout, /1 stale key/);
@@ -2720,8 +2728,8 @@ test("costUSD: Opus 5.5 and Sonnet 5.5 price input and output at their listed ra
 });
 
 test("provisionalCostUSD: a newer unpriced model prices at its family's newest row and names the basis", () => {
-  const got = provisionalCostUSD({ input_tokens: 1_000_000 }, "claude-opus-5-6");
-  assert.equal(got.basedOn, "claude-opus-5-5");
+  const got = provisionalCostUSD({ input_tokens: 1_000_000 }, "claude-opus-5-9");
+  assert.equal(got.basedOn, "claude-opus-5-6");
   near(got.dollars, 4);
 });
 
@@ -2735,18 +2743,18 @@ test("summarizeSession: provisional dollars are tallied on their own and enter n
   const u = { input_tokens: 1_000_000, cache_creation_input_tokens: 0, cache_read_input_tokens: 0, output_tokens: 0 };
   const recs = [
     turn({ message: { model: "claude-opus-5", usage: u } }),    // measured: $5
-    turn({ message: { model: "claude-opus-5-6", usage: u } }),  // provisional: priced as Opus 5.5, $4
+    turn({ message: { model: "claude-opus-5-9", usage: u } }),  // provisional: priced as Opus 5.6, $4
     turn({ message: { model: "claude-zephyr-9", usage: u } }),  // no family: excluded
   ];
   const s = summarizeSession("sess-abcdef123456", recs);
   near(s.costUSD, 5);
   assert.deepEqual(Object.keys(s.costByModel), ["claude-opus-5"]);
   near(Object.values(s.costByStage).reduce((n, d) => n + d, 0), 5);  // the measured turn alone, not $9
-  assert.equal(s.provisional["claude-opus-5-6"].requests, 1);
-  assert.equal(s.provisional["claude-opus-5-6"].basedOn, "claude-opus-5-5");
-  near(s.provisional["claude-opus-5-6"].dollars, 4);
+  assert.equal(s.provisional["claude-opus-5-9"].requests, 1);
+  assert.equal(s.provisional["claude-opus-5-9"].basedOn, "claude-opus-5-6");
+  near(s.provisional["claude-opus-5-9"].dollars, 4);
   assert.equal(s.unpriced["claude-zephyr-9"], 1);
-  assert.equal(s.unpriced["claude-opus-5-6"], undefined, "a provisionally priced model is not also unpriced");
+  assert.equal(s.unpriced["claude-opus-5-9"], undefined, "a provisionally priced model is not also unpriced");
   assert.deepStrictEqual(s.cacheBand, costBand([recs[0]]), "the TTL band covers measured turns only");
   assert.equal(excludedRequestsOf(s), 2);
 });
@@ -2764,10 +2772,10 @@ test("excludedRequestsOf: sums unpriced and provisional requests, and tolerates 
 });
 
 test("resolveDepth: a newer unpriced model measures against its family's window and says so", () => {
-  const { root, cwd } = depthFixture("sess-5566", [turnWithUsage("claude-opus-5-6", usage(100, 200, 300, 5))]);
+  const { root, cwd } = depthFixture("sess-5566", [turnWithUsage("claude-opus-5-9", usage(100, 200, 300, 5))]);
   const r = resolveDepth({ CLAUDE_CODE_SESSION_ID: "sess-5566", CLAUDE_DOCTOR_PROJECTS: root }, cwd);
   assert.equal(r.window, 1_000_000);
-  assert.equal(r.windowProvisionalAs, "claude-opus-5-5");
+  assert.equal(r.windowProvisionalAs, "claude-opus-5-6");
 });
 
 test("resolveDepth: an exact model carries no provisional marker", () => {
@@ -2806,12 +2814,12 @@ test("resolveDepth: the last usage record wins and a torn trailing line is skipp
 });
 
 test("cli: --depth names the family a provisional window was assumed from", () => {
-  const { root, cwd } = depthFixture("sess-5569", [turnWithUsage("claude-opus-5-6", usage(100, 200, 300, 5))]);
-  const out = spawnSync(process.execPath, [SCRIPT, "--depth"], {
-    cwd, encoding: "utf8", env: { ...process.env, CLAUDE_CODE_SESSION_ID: "sess-5569", CLAUDE_DOCTOR_PROJECTS: root, DEVCYCLE_RUNS_DIR: makeTempDir("doctor-depth-runs-") },
+  const { root, cwd } = depthFixture("sess-5569", [turnWithUsage("claude-opus-5-9", usage(100, 200, 300, 5))]);
+  const out = spawnDoctor(SCRIPT, ["--depth"], {
+    cwd, env: { CLAUDE_CODE_SESSION_ID: "sess-5569", CLAUDE_DOCTOR_PROJECTS: root },
   });
   assert.equal(out.status, 0, out.stderr);
-  assert.match(out.stdout, /window assumed from claude-opus-5-5/);
+  assert.match(out.stdout, /window assumed from claude-opus-5-6/);
 });
 
 const withExcluded = (over, unpriced) => ({
@@ -3215,7 +3223,7 @@ test("cli: --depth and --drift print neither the Overview nor the Trend summary"
   }
   const { root, cwd: depthCwd } = depthFixture("sess-7777", [turnWithUsage("claude-opus-5", usage(0, 0, 152_340, 10))]);
   try {
-    const res = run(["--depth"], { CLAUDE_CODE_SESSION_ID: "sess-7777", CLAUDE_DOCTOR_PROJECTS: root, DEVCYCLE_RUNS_DIR: makeTempDir("doctor-depth-runs-") }, depthCwd);
+    const res = run(["--depth"], { CLAUDE_CODE_SESSION_ID: "sess-7777", CLAUDE_DOCTOR_PROJECTS: root }, depthCwd);
     assert.equal(res.status, 0, res.stderr);
     assert.match(res.stdout, /^depth: 152340 tokens/);
     assert.doesNotMatch(res.stdout, /## Overview|## Trend summary/);

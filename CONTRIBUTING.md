@@ -28,11 +28,16 @@ one script, and a parallel golden-path suite would just split the same subject i
 you add a rule to a playbook that a file can be read to confirm, add the assertion here in
 the same change; a rule with no mechanism is the thing this fixture exists to prevent.
 
-Behaviour that genuinely needs a model to judge has no runner in this repo, by choice: there
-is no model credential available to GitHub Actions, and a check that can only be run by hand
-gets skipped and then ignored. Verify that class of change locally by whatever means fits and
-say in the PR how you did; the prose scenario harness that used to hold it was retired
-2026-08-06 (see `docs/decisions/README.md`).
+An assertion here is a structural anchor: a heading exists, an owner is cited, a script or an
+exact command is invoked, an enum or a table matches its owner. It never pins a prose sentence
+or an emphasis word, so the wording around an anchor can change without failing a test.
+
+Behaviour that genuinely needs a model to judge has authored eval cases under `evals/`
+(`evals/README.md`). They run only by hand, because GitHub Actions has no model credential and
+a check that can only be run by hand gets skipped and then ignored. `node scripts/ablate.mjs --file <path>`
+shows which sections of an instruction file no test guards, and `node scripts/ablate.mjs --promises`
+proves each guard `docs/design/README.md` § 19 names goes red without its rule. For any other change
+of that class, verify it locally by whatever means fits and say in the PR how you did.
 
 ## Deterministic tests for the scripts and workflows
 
@@ -94,6 +99,27 @@ A third form, the section read, loads one `##` section:
 `node scripts/read-section.mjs references/<file>.md <slug>` prints it. `references/README.md`
 § Citation grammar owns when a citation may take it.
 
+## Writing instructions
+
+Text a model runs on (`commands/`, `playbooks/`, `references/`, `agents/`, `skills/`) follows
+eight rules:
+
+1. Write only what the model does not already know.
+2. No repository overviews in agent files.
+3. No emphatic wording: plain statements, no capitalised emphasis words, no anti-rationalisation tables.
+4. Give a reason only where judgment is needed.
+5. Give exact commands for fragile steps.
+6. Progressive disclosure: a hot-path file points to detail instead of holding it.
+7. Deterministic work goes in scripts, and prose never restates a script.
+8. No history in runtime text (incident narrative, dates, measurements, ids from uncommitted
+   specs): it goes to `docs/decisions/README.md`. One term per role. `$ARGUMENTS` only where
+   substitution is meant.
+
+`scripts/validate.mjs` check 42 lints rule 3's words (NEVER, MUST, ALWAYS, ONLY, IMPORTANT,
+CRITICAL and the phrase DO NOT, case-sensitive, outside code), "Rationalization | Reality"
+tables, and `$ARGUMENTS` outside the commands that substitute it. Dates and history are left to
+review.
+
 ## Changing a cycle's on-disk format
 
 `references/resume.md` § The format row owns what the `format:` row means. This is when it rises: any change that would make an in-flight cycle read wrongly, meaning a removed or renamed `state.md` row, or a changed ledger event line or `Plan:`/`Run:` header. To bump it:
@@ -106,6 +132,10 @@ Adding a stage, knob or state row needs no bump, only the contract fixture updat
 
 `node scripts/validate.mjs` check 29 enforces this against the fixture, within limits. It leaves out the plan's Dispatch Map, per-task reports and verdicts, the stop record and `drive-stop.json`: their readers are tolerant or their contents live for one task, and the plan can be tracked in git, so a step rewriting it would dirty the working tree. It also can't stop someone editing the fixture to match a removal: that is a deliberate act a reviewer sees in the diff, so don't use it to silence the check.
 
+### Moving an entry script
+
+When an entry script moves, its old path keeps a stub that forwards to the new owner and keeps the old exit semantics, until #608 removes every stub (`docs/design/README.md` § 20.3). The stub's header names #608 and that section, one unit test covers it, and it gains no behaviour of its own. `node scripts/xref-check.mjs` is the first: it runs `node scripts/validate.mjs --check 4,40,41`.
+
 ## Before opening a PR
 
 Run the validators and the unit suite locally. CI (`.github/workflows/validate.yml`)
@@ -113,11 +143,11 @@ runs the commands marked CI below. The ones marked local never run there, so a r
 catch them for you — `doctor.mjs` above all:
 
 ```
-node scripts/validate.mjs             # manifests, command/skill frontmatter, description budget, routing table (incl. description/consequence parity), fences, tracked docs the ignore rules veto — CI
+node scripts/validate.mjs             # manifests, command/skill frontmatter, description budget, routing table (incl. description/consequence parity), fences, cross-references (checks 4, 40, 41), tracked docs the ignore rules veto — CI
 node scripts/redaction-check.mjs      # no machine paths, session ids, or deny-listed terms — CI
 node scripts/duplication-check.mjs    # duplicated prose across commands/skills/playbooks/agents/references, and within a file — CI
 node scripts/temp-dir-check.mjs       # temp dirs created outside makeTempDir, which owns removing them — CI
-node scripts/xref-check.mjs --strict  # broken cross-references between docs and code; without --strict it only reports — CI
+node scripts/budget-decisions.mjs --lower   # lowers every measured size ceiling above its figure, no decision entry needed; `--check-raises --base <ref>` fails a raise with no `budget:` line (CI runs it on PRs) — local
 node scripts/stop-cycle.mjs list      # the cycles /devcycle:stop can stop, each with its stage and branch — local
 node scripts/stage-log.mjs read --state .devcycle/state.md --stage <stage>   # what a stage logged as finished, which is what a resume skips — local
 node scripts/citation-grammar.mjs     # the citation grammar's worklist (back-edge, owner-sentence, bare-read, bare-exists; --references: references nothing reads); exits 1 while any remain — local
@@ -126,10 +156,13 @@ node scripts/always-on-cost.mjs       # the plugin's always-on token cost from c
 node scripts/risk-calibration.mjs --repo <label>,<ref>,<path>…   # the built-in risk signals' ask-rate per repo; --write regenerates tests/fixtures/risk-calibration.json, required after any scripts/risk-signals.mjs edit — local
 node scripts/plan-bench.mjs estimate   # the planning benchmark's spend estimate for one pass over .devcycle/plan-bench/manifest.json; `run --go-ahead <token>` replays it (paid: only on the user's go-ahead) and `score` re-scores a finished pass — local
 node scripts/cost-model-fit.mjs --runs <dir>   # the planning cost model's F, t, r and o per role, fitted from the agent-cost rows of a runs directory — local
+node scripts/perf-baseline.mjs mine   # devcycle's timing baseline (#650): per-stage wall-clock, user wait, agent-active and the three-way overhead split from run records and transcripts; prints its definitions — local
+node scripts/perf-baseline.mjs bench   # per-call time of every hook (with and without an active cycle, on a normal and on an acting input), each tool event's parallel critical path, the hooks module, and every boundary script that can run offline, as fresh processes; the scripts it cannot run are listed with the reason; `--only <hook or script>` times one; feed its --json to mine --bench — local
 node scripts/plan-bench-corpus.mjs    # proposes the benchmark manifest from this repo's archived cycles, as manifest.proposed.json for the user to confirm — local
 node scripts/spec-claims.mjs check --spec <spec-path>   # which of the spec reviewer's confirmed claims in .devcycle/spec-claims.md still hold at HEAD; `write --spec <path> --verified <file>` records them — local
 node scripts/ticket-readiness.mjs <ticket-file>   # whether a ticket is ready to build from: its acceptance criteria, the repo paths and symbols it names (and which don't resolve at HEAD), its open markers — local
 node --test tests/unit/*.test.mjs     # the whole unit suite, golden path included (stubbed CLIs, keyless) — CI
+node scripts/ablate.mjs --promises   # each § 19 promise guard is green, and red once its rule is removed — CI
 claude plugin validate . --strict     # the plugin under Claude Code's real loader (CI also validates .claude-plugin/plugin.json) — CI, on the floor and current versions in .github/claude-code/package.json
 claude plugin test .                  # the hooks module's TypeScript tests under tests/mod/ — CI, on the floor and current versions in .github/claude-code/package.json
 gitleaks git --no-banner --redact     # credentials, over the full history — CI
@@ -163,14 +196,15 @@ Windows and PR-only jobs skip.
 
 When a playbook, command, agent or reference edit trips a size budget (lines for the surface; bytes
 for each entry point's context closure and for each reference read by at least eight files — agents
-count among a reference's readers), `validate.mjs` reports the measured value: set
-`tests/fixtures/surface-budget.json` or `tests/fixtures/context-budget.json` to exactly that number
-and record the change in `docs/decisions/README.md`. The decision entry carries one machine line per key it sets,
+count among a reference's readers), `validate.mjs` reports the measured value. The ceilings are
+one-way: growth past a ceiling fails and a trim passes. `node scripts/budget-decisions.mjs --lower`
+lowers every measured ceiling that sits above its figure, with no decision entry. A raise needs
+a decision in `docs/decisions/README.md` carrying one machine line per key it raises,
 `budget: <fixture-basename> <key> <value>` (for example
-`budget: surface-budget.json surfaceTotal 5693`), in a fenced `text` block; `validate.mjs` check 28
-fails a fixture value that differs from the newest such line for its key. Check 15 also fails an
-entry that sits more than max(1%, 256 B) above its measured figure, and prints the values to
-paste, so a cut lowers its ceiling in the same change. A key removed from a fixture is closed with
+`budget: surface-budget.json surfaceTotal 5693`), in a fenced `text` block naming the new figure;
+CI's `Ceiling raises carry a decision entry` step runs
+`node scripts/budget-decisions.mjs --check-raises --base <ref>` against the PR base and fails a raise
+with no such line. A key removed from a fixture is closed with
 a newer `budget: <fixture-basename> <key> retired` line, since older entries are never rewritten;
 a reference's entry is removed only with its file, so check 15 fails one retired while the file
 still exists.

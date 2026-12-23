@@ -5,6 +5,126 @@ reversal have somewhere to point. Newest first. Each entry: the decision, why, a
 supersedes. Historical documents (the dry-run report, platform notes, the founding spec)
 are evidence of their moment — they get a forward pointer here, never a rewrite.
 
+## 2026-12-23 — A script prints the model a findings-loop fix runs on (#685)
+
+**Decision:** `scripts/model-policy.mjs --role implementer` takes `--failures <n>` and looks up the session's effort itself, through `attemptFacts`, which `scripts/task-dispatch.mjs` now uses too. The findings loop of `playbooks/reviewing-the-branch.md`, which `/devcycle:reconcile` reuses, runs that exact call before each fix dispatch. The coordinator passes `<n>`, the earlier fixes of the same finding that failed: a re-review still raised it as blocking, or the fix's green gate came back red.
+
+**Why:** the loop named the owner of the routing rule but no command, and 42 recorded reconcile fix dispatches named no model, so each ran on the session's own. The count is passed, not read from a ledger: a standalone reconcile has no cycle ledger, and each round mints a new fix task id, so no script can tie a retry to its finding.
+
+**Supersedes:** nothing.
+
+```text
+budget: surface-budget.json surfaceTotal 8389
+budget: surface-budget.json allHopsBytes:playbooks/reviewing-the-branch.md 161456
+budget: context-budget.json playbooks/reviewing-the-branch.md 62052
+```
+
+## 2026-12-23 — The reset rule looks ahead at a stage change (#675)
+
+**Decision:** at a stage change `resetAnswer` in `scripts/reset-rule.mjs` adds the carry expected over the next stage, `max(0, depth - restart depth) × turns × cache-read price`, and answers `reset` when carried plus expected reaches the reset cost. `turns` is this repository's median main-thread requests per session for that stage, from the new `endedStage` and `turns` fields of its `session-end` rows, or a dated fallback figure below five sessions. The ceiling, the band fallback and every answer asked for inside a stage stay as they were: task scripts, `/devcycle:continue`'s depth check, the driver, subagents, and wave to wave. The fallback figures are medians over the author's local transcripts with stage marks dated 2026-12-05 to 2026-12-23: brainstorm 41 (36 sessions), planning 48 (65), walked execution 17 (6), branch-review 45 (55), on-device 24 (15), finish 13 (49), any other stage 35 (232 pooled).
+
+**Why:** in #675 a session reached the planning boundary 320k tokens deep with $1.52 carried against a $2.11 reset, was told `continue`, and carried that context through a long execution. The rule saw only what had been spent. The user chose recording turns over scanning old transcripts at each probe (hundreds of files read per boundary) and over fixed figures only (never adapts), walked sessions only for execution, and stage changes only, not waves (2026-12-23).
+
+**Accepted risk:** the forecast is a median and has not been scored. A stage shorter than its median can cost one reset that did not pay off, a stage that grows costs more than the constant depth assumed, and execution's figure rests on six sessions. An unattended cycle deep at the planning boundary may be asked for a clear although only the driver start follows. `expectedCarry` beside `turns` lets a later audit score it.
+
+**Supersedes:** the "no forecast" reasoning of 2026-12-03 — cost-based reset replaces the fixed 15/20 bands, at stage changes only; the rest of that entry stands. It also supersedes every verdict in `docs/audits/2026-12-03-context-reset-research.md` that rejected or deferred a projection for want of a scored forecast. The audit stays as written.
+
+**Ceilings:** the new wording in `references/ledger.md` and `commands/cycle.md` raises these; the edits to `references/handoff.md` and `references/delegation.md` fit their old ones.
+
+```text
+budget: context-budget.json commands/continue.md 92259
+budget: context-budget.json commands/cycle.md 115612
+budget: context-budget.json playbooks/executing-waves.md 133990
+budget: surface-budget.json allHopsBytes:playbooks/planning-waves.md 151231
+```
+
+## 2026-12-22 — Opus 5.6 and Sonnet 5.6 are priced and picked as newest
+
+**Decision:** `scripts/pricing.mjs` prices `claude-opus-5-6` ($4/$20, cache read $0.20) and `claude-sonnet-5-6` ($2/$10, cache read $0.10), each with a 1M window. The newest-model pick and the planning defaults moved from 5.5 to 5.6; the 5.6 rows equal the 5.5 rows, so no planning estimate changes. Mythos 5.1 and 5.2 list cache reads of $0.25 and $0.20.
+
+**Why:** without a row a 5.6 request is only priced provisionally, outside the measured figures. Mythos 5.1 and 5.2 cache reads were charged at 0.1x input, $1.00 and $0.80, instead of the listed $0.25 and $0.20, so figures computed for them drop.
+
+**Supersedes:** nothing.
+
+## 2026-12-20 — Branch review does not split a large diff across lens dispatches (#651)
+
+**Decision:** branch review keeps one dispatch per lens, whatever the diff's size. What #651 asked about is what a lens is shown, not what it can hold: a lens fetches the diff itself with `git diff` through Bash, and that output is cut before the lens reads it. The requirement for the fix, to be filed as its own issue ahead of step 14 (#607): the coordinator writes the real branch diff to a file once per round; each lens reads it with Read in pages that stay under the tool-output limit and returns a coverage receipt naming the pages it read; `scripts/lens-results.mjs` `record` rejects a result whose receipt misses a page, so that lens runs again. The receipt is judgment: no prior art was found for it.
+
+**Why:** measured offline over 945 branch-review reviewer rows in the run records (plugin 0.19.0 to 0.41.4), 457 of them lens dispatches with a transcript on disk:
+
+- A lens is not out of room: peak context per lens dispatch is 71.9k tokens at the median and 207k at most, against a window of 1M; the depth band breached 3 times in 945.
+- The diff is cut. A Bash result over about 30,000 characters reaches the agent as a saved file and a 2,000-character preview (Claude Code tools reference, § Output limits: https://code.claude.com/docs/en/tools-reference). 92 lens dispatches hit that limit on a diff, and 58 of them, 13% of all lens dispatches, never read the saved file. That 58 is an upper bound on lenses that missed diff content, not a measured miss: every one of the 58 made further `git diff` calls, and 22 re-fetched the full diff, so coverage is measured here only by proxy. A user's rtk shell hook compacted the diff in 81 lens dispatches, and at least 13 fetched it again in full (a lower bound: the count matches command text); on five `dev` ranges the compacted diff showed 10% to 75% of the changed lines.
+- Chunking removes neither cut, since every chunk is fetched the same way, and it costs more than it saves. Most of a dispatch is fixed: peak context is about 68.4k tokens plus 0.52 tokens per diff character received (r = 0.52); a lens cost $0.28 at the median below 10k diff characters and $0.87 above 120k. A dispatch on a 30 KB chunk cost $0.39 to $0.49, so splitting costs about 1.8× to 2.3× with four chunks and reaches about 3× at six or seven, a diff of roughly 200 KB; the $0.87 figure is for what reached the lens after both cuts, so the real ratio on a very large diff is higher.
+- Prior art: Qodo PR-Agent keeps review chunking opt-in and packs chunks by size with no step across chunks (https://github.com/qodo-ai/pr-agent); none of the tools read documents a way to catch a defect that spans two chunks; an agentic-review preprint finds larger diffs lower detection (odds ratio 0.591 per standard deviation of log changed lines) and bugs needing non-local reasoning the weak class (https://arxiv.org/html/2610.13668), which is what a split cuts across.
+- Options compared and not chosen: a map pass before review (an extra dispatch with no evidence it helps, judgment); budget-packing and listing the rest (already the `Frontier` rule in `playbooks/reviewing-code.md` § Scope); a size ceiling that refuses and asks for a split (refuses reviews that fit in context); filtering files before sizing (would drop Markdown, most of what devcycle reviews); paged reads with no receipt (of the 92 lens dispatches given a saved file, 58 never read it, so reading has to be checked).
+- Recall against size could not be measured: there is no labelled set of defects a lens should have found. The full tables go on #651.
+
+**Revisit:** when a re-run of the same mining shows lens peak context above 400k tokens at p90, or depth-band breaches above 2% of lens dispatches. Both thresholds are judgment.
+
+**Supersedes:** #65's request for auto-chunking, which answered the panel's 60 KB per-reviewer cap; that cap went with the panel (#626).
+
+## 2026-12-20 — Performance baseline for the overhaul (#650)
+
+**Decision:** the audit `docs/audits/2026-12-20-performance-audit.md` is the timing baseline that overhaul steps 09–14 (#602–#607) re-measure against with `node scripts/perf-baseline.mjs mine` and `bench`. Overhead is split three ways: agent work, devcycle machine time, devcycle-driven model time. Agent work is the wall-clock left outside the union of every measured item and the user waits, never negative and `unknown` when it cannot be computed; a background task's completion is not a person's prompt, so it is not user wait. The definitions are owned by `scripts/perf-mine.mjs` `DEFINITIONS`, which `mine` prints with every report; the audit points at that printed block, quotes at most the one sentence a figure relies on, and never restates the rest. The sample is every run on 0.40.0 or later that reached execution. There is no CI time check: no millisecond ceiling and no count ceiling.
+
+**Why:** the overhaul measured size and tokens but not time. A CI time ceiling would flake on shared runners, so the baseline is re-measured locally instead.
+
+**Removal:** the audit leaves the repository in #608, with its `.gitignore` line.
+
+## 2026-12-20 — The writing standard is applied to playbooks, commands and agents, and check 42 lints it (#597)
+
+**Decision:** validate check 42 (`scripts/validate-checks.mjs`, after 41) fails, over the `.md` files of `playbooks/`, `commands/`, `agents/`, `references/` and `skills/`: a capitalised NEVER, MUST, ALWAYS, ONLY, IMPORTANT, CRITICAL or DO NOT outside fenced blocks and inline code; a "Rationalization | Reality" table; and `$ARGUMENTS` outside the points where a command substitutes it (`commands/cycle.md` twice, `commands/reconcile.md` once, `commands/verify.md` once, `ARGUMENTS_SUBSTITUTIONS`). `commands/maintain.md` and `commands/review.md` now say "argument grammar", and `commands/verify.md` and `playbooks/maintaining-the-repo.md` say "the arguments", because the platform replaces every `$ARGUMENTS` with the user's text. The capitalised emphasis in `playbooks/executing-waves.md`, `finishing-the-cycle.md`, `planning-waves.md`, `reviewing-code.md`, `reviewing-the-branch.md`, `scoping-the-request.md`, `verifying-on-device.md`, `writing-the-findings-document.md`, `commands/continue.md` and `agents/implementer.md` became plain statements, and the "Red flags" table in `playbooks/scoping-the-request.md` and the "(REQUIRED shape)" suffix of the review report heading were dropped. The numbered headings of `playbooks/receiving-review.md` became their names (`## Resolve target, mode, and reusable state`, `## Intake`, `## Decompose and classify`, `## Cross-reference`, `## Batched confirmation`, `## The actionable path`, `## The non-actionable path`, `## Batched resolution (the third gate)`, `## Finish`, `## Boundaries`), and every `§6.x` or `§10` citation in that file, in `references/stage-log.md`, in `references/review-comments.md` and in `references/stages.json` became `§ <name>`. The golden-path gate vocabulary no longer lists the phrase `ONE question per`, which existed only as the capitalised wording.
+
+**Why:** the assessment (findings A50 and A51) found the same two faults the standard names, and a lint is what keeps the next edit from bringing them back. Hits of the check's own words in the surface, from `git grep -n -P '\b(NEVER|MUST|ALWAYS|DO NOT|ONLY|IMPORTANT|CRITICAL|REQUIRED|NOT|STOP)\b' -- commands playbooks agents skills`, `git grep -n '\$ARGUMENTS' -- commands playbooks references agents skills` and `git grep -n -i 'rationali[sz]ation *|' -- playbooks`: 24, 9 and 1 before, then 6, 4 and 0 after; the six that remain are the named "hard STOP" step and one table cell in `playbooks/sweeping-mechanical-changes.md`, and the four `$ARGUMENTS` are the substitution points. `node scripts/validate.mjs` reported 11 check-42 failures on the tree before this change and none after. `node scripts/budget-decisions.mjs --lower` lowered 31 measured ceilings, the trims of this entry and the one below.
+
+**History moved out of runtime text, recorded here:**
+- `commands/cycle.md`: the plugin identifier is the content digest and not `git rev-parse`, because the installed plugin is not a git checkout and the git form answers about an unrelated enclosing repository or fails outright. The triage run-record line gives doctor `requestKind` independently of the workload record, the non-circular signal the `missing-workload` compliance check needs.
+- `playbooks/learning-from-sessions.md`: the minted `novel:` slug followed "D1's canonicalization rule", an issue draft was "a D4 issue draft", and the prior-lifecycle hint was "the D-5 hint pattern", all ids from an uncommitted spec. Signature matching measured 0/26 and 1/30 on real corpora, which is why a duplicate hint never suppresses.
+- `playbooks/profiling-sessions.md`: issue #44 recorded a report that stated the opposite direction of travel, a corpus split of 21 worse, 18 better and 5 flat with direction down.
+- `playbooks/taking-the-fast-path.md`: the line named a review panel, which #640 removed. `playbooks/sweeping-mechanical-changes.md` carries the same mention and is left to the sweep's own change.
+
+**Supersedes:** nothing reversed. The `§6.x` and `§10` numbers came from a former design document of the reconcile flow, and no playbook, command, agent or reference cites them any more.
+
+## 2026-12-20 — Instruction text follows one writing standard, and history leaves it (#597)
+
+**Decision:** `CONTRIBUTING.md` § Writing instructions owns eight rules for text a model runs on: write only what the model does not already know; no repository overviews in agent files; no emphatic wording; a reason only where judgment is needed; exact commands for fragile steps; a hot-path file points to detail; deterministic work lives in scripts and prose never restates one; no history in runtime text, one term per role, `$ARGUMENTS` only where substitution is meant. Validate check 42 lints rule 3's words (NEVER, MUST, ALWAYS, ONLY, IMPORTANT, CRITICAL and DO NOT, case-sensitive, outside code), "Rationalization | Reality" tables and `$ARGUMENTS` outside the commands that substitute it. Dates and history stay a review judgment, because no pattern separates them from a legitimate date in a format. "Orchestrator" is the session that dispatches subagents; the `coordinator` role is the driven per-wave session and keeps its name, so `references/model-routing.md` § Model tiers states the ceiling once instead of alternating the two. In `references/`, the anti-rationalisation table and paragraph in `checklist.md` and `handoff.md` became plain statements, and capitalised emphasis in `evidence.md`, `first-run-config.md`, `handoff.md` and `ledger.md` became lower case.
+
+**Why:** the assessment (findings A50 and A51) found runtime text carrying incident narrative, corpus figures and ids from uncommitted specs, plus emphasis written for older models that over-triggers current ones. A reader of the instruction cannot act on a figure or an id they cannot open, and a standard with one owner and one lint keeps the next edit from bringing them back.
+
+**History moved out of runtime text, recorded here:**
+- `references/delegation.md`: a dispatch to `general-purpose` instead of `Explore` started at a 13955-token floor against a median of 32711, about 2.3 times per dispatch. The read rules were set from a corpus in which 22.5% of main-thread reads were re-reads, 25.7% bounded the range and 1.4M tokens of Bash output was file contents printed around `Read`.
+- `references/config.md`: a maintenance pass emits no `workload` run-record by design, which is the "known gap (§M7)" in doctor's views; the text now states the behaviour without the label.
+- `references/handoff.md`: a stage entered in one session and completed in a later `/devcycle:continue` session had its cost land in `unattributed` or forward-fill to `devcycle:continue` until `startedAt` came from stage entry.
+- `references/ledger.md`: `agent-trace` rows written before 2026-12-18 may carry `warned`, `refused`, `endRule` and `costBeforeFirstEdit`; the outcome `reset k of n` is read only in ledgers written before that date.
+- `references/reinforcement-policy.md`: the machine block's values come from the 2026-09-10 corpus, whose five priced culprit keys set the minimum-sample floor and the starting percentiles (spec § 2 Calibration).
+- `references/delegated-planning.md`: the shared-prefix measurement is doctor's P6.
+
+**Supersedes:** nothing reversed. The checklist's table rows survive as the sentence they restated: a structural read covers only DOM, CSS and text, and a screenshot or the code does not show feel.
+
+## 2026-12-20 — validate.mjs is one function per check, and xref-check is folded into it (#597)
+
+**Decision:** `scripts/validate-checks.mjs` holds every check as one function behind a registry, `scripts/validate.mjs` is the command line around it, and `--check <ids>` runs only the named checks. The numbers 16, 28 and 33 are reserved and never reused. The three kinds of cross-reference `scripts/xref-check.mjs` reported are now validate's checks 4 (plugin-root paths, widened to `CONTRIBUTING.md`, the design doc and the repo-local skills), 40 (relative links and anchors) and 41 (`§M` labels). `scripts/xref-check.mjs` stays as a forwarding stub that runs `validate.mjs --check 4,40,41` with its old exit semantics, until #608 removes every stub (`docs/design/README.md` § 20.3). The CI step that ran it is gone; the cross-reference check is part of the one validate step.
+
+**Why:** the assessment (finding A45) found xref-check mostly a second parser for check 4, with its own list of directories to scan. A check in one 1,552-line file could not be run or read alone, and a failing run named no way to repeat just that check. One owner for the scope and one id per check make a finding repeatable and keep the two from drifting.
+
+**Supersedes:** CI promise C-2's `scripts/xref-check.mjs` item in the 2026-12-12 entry "What CI must contain, and how it is run": the same checks run in the validate step, still never skipped. Figures, before on `4f921195` (`wc -lc scripts/validate.mjs`, `wc -l scripts/xref-check.mjs tests/unit/validate.test.mjs`) then after (`wc -lc scripts/validate.mjs scripts/validate-checks.mjs`, `wc -l scripts/xref-check.mjs tests/unit/validate.test.mjs`): `validate.mjs` 1,552 lines and 93,619 bytes, then 46 lines and 2,089 bytes beside `validate-checks.mjs` at 1,883 lines and 107,726 bytes; `xref-check.mjs` 139 lines, then 32; `validate.test.mjs` 2,699 lines, then 2,788.
+
+## 2026-12-20 — Each promise is proven by a guard that goes red without its rule, and model-judged behaviour gets authored eval cases (#597)
+
+**Decision:** `docs/design/README.md` § 19 owns the map from each promise clause to its proof: a guard line naming a unit test and the rule whose removal that test must notice, or an eval line naming an authored case under `evals/`. `node scripts/ablate.mjs --promises` runs each guard's test on an unmodified copy of the checkout, removes the rule in a fresh copy, runs it again, and fails a guard that stays green; CI runs it after the unit tests. `node scripts/ablate.mjs --file <path>` reports, for each section of one instruction file, which tests go red without it, and never gates. The four eval cases (P2a, P4c, P5b, P8) are authored, never run, and listed as unverified: this cycle spent $0 on them, and they run only by hand with `claude plugin eval`.
+
+**Why:** a promise with a green test proves only that the test passes. Removing the rule and watching the test fail is what shows the test guards it, and the run costs seconds with no model call. A clause only a model can judge cannot be proven that way, so it gets a case a person can run when the cost is worth paying.
+
+**Supersedes:** the 2026-08-06 entry "`tests/scenarios/` is harvested and deleted, and the LLM-judge runner is deferred", in part: model-judged behaviour has no CI runner still (GitHub Actions has no model credential), but it is no longer left to a note in the PR; `CONTRIBUTING.md` § The golden-path fixture no longer says there is no runner in this repo, by choice.
+
+## 2026-12-20 — The size ceilings are one-way: growth fails, a trim passes, only a raise is a decision (#597)
+
+**Decision:** a figure above its ceiling in `tests/fixtures/surface-budget.json` or `context-budget.json` fails `validate.mjs`; a figure below it passes. `node scripts/budget-decisions.mjs --lower` lowers every measured ceiling above its figure with no decision entry and never raises one; the hand-set line caps `commandMax`, `playbookMax` and `repoSkillMax` stay hand-set. A raise needs a `budget: <fixture> <key> <value>` line naming the new figure, and `node scripts/budget-decisions.mjs --check-raises --base <ref>` fails a ceiling above its value at the merge base with that ref unless the newest line for the key names it; CI runs it as the PR-only `Ceiling raises carry a decision entry` step.
+
+**Why:** the assessment (finding A1) found that every move of a ceiling, down as well as up, needed a decision line, so a cut cost the same entry as a raise and the log filled with figures nobody read. Only a raise is a judgment.
+
+**Supersedes:** the every-move `budget:` rule (a fixture equals its newest line), `validate.mjs` check 28, check 33 and the three budget gate rules in `tests/fixtures/gate-rules.json` (`surface-budget`, `context-budget`, `budget-decision`). Numbers 28 and 33 stay reserved. Before: 2 fixtures held measured ceilings, 3 budget gate rules, one gate per move.
+
 ## 2026-12-20 — A task's own test command is its capture command in every wave (#653)
 
 **Decision:** a plan pins a task's command with `**Test command:**`; the brief carries it as the `**Capture command:**` whenever it resolves, not only beside a sibling; the plan check refuses a test-class task in a multi-task plan without one; captures stream to their file with their wall time.

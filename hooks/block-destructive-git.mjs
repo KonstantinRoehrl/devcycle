@@ -35,7 +35,8 @@
 // sleeps (hooks/lib/poll-guard.mjs); and for those and the main thread of a cycle, no live `$(jobs -p)`,
 // which is empty under zsh. Other non-git commands (tests, greps) are allowed. Every devcycle agent
 // origin is guarded by the allowlist (#646, below), and the main
-// thread (no agent_type) is guarded for `git stash` while a .devcycle/state.md above the call's cwd
+// thread (no agent_type) is guarded for `git stash` and for a `git push` to a protected branch (or one
+// it cannot resolve) while a .devcycle/state.md above the call's cwd
 // reports a stage other than done, and for a branch-moving or tree-destroying git while a live driver
 // lock sits beside that state file; under either, a git whose subcommand it cannot read is denied,
 // and under the lock so is a reset or clean whose options it cannot read. Every other origin is never
@@ -68,11 +69,13 @@
 // which the Write tool or a second Bash call could write just as well. Closing any
 // of these needs a shell-grade tokenizer, whose maintenance cost outweighs the evasion it stops for
 // this threat model; if the origins ever stop being cooperative, that trade is what to revisit.
+import { spawnSync } from "node:child_process";
 import { readdirSync, readFileSync, realpathSync } from "node:fs";
 import { dirname, isAbsolute, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { findStateFile } from "./lib/find-state-file.mjs";
 import { pollDenyTail, isPollLoop } from "./lib/poll-guard.mjs";
+import { isProtectedBranch } from "../scripts/branch-names.mjs";
 import { DRIVE_LOCK_REL, readLiveDriveLock } from "../scripts/drive-lock.mjs";
 
 let input = {};
@@ -160,10 +163,10 @@ const command = typeof input.tool_input?.command === "string" ? input.tool_input
 // Every deny names its origin class and the offending spelling, so the transcript explains itself: a
 // guarded dispatch is told what its allowlist forbids, the main thread which stash spelling tripped
 // the cycle-scoped ban.
-const denyReason = (guardedTail, mainThreadTail) =>
+const denyReason = (guardedTail, mainThreadTail, mainThreadSubject = "git stash") =>
   (guarded
     ? `devcycle: reviewer/implementer dispatch (${agentType}) may not ${guardedTail}`
-    : `devcycle: main thread may not run git stash while a devcycle cycle is active (stage: ${cycleStage}) — ${mainThreadTail}`) +
+    : `devcycle: main thread may not run ${mainThreadSubject} while a devcycle cycle is active (stage: ${cycleStage}) — ${mainThreadTail}`) +
   ` command: ${command.slice(0, 200)}`;
 
 // The first non-git rule: a guarded dispatch may not wait in a loop that sleeps (hooks/lib/poll-guard.mjs).
@@ -306,6 +309,60 @@ function stashIsDestructive(tokens, i) {
   const op = normalizeHead(tokens[i + 1] ?? "");
   return !(op === "list" || op === "show");
 }
+// Promise P6 (docs/design/README.md § 19): while a cycle is active the main thread may push its topic
+// branch but never a protected one. The reason a push is denied, or null when it passes: a destination
+// that is protected, `--all`/`--mirror`/`--branches`, a word the shell fills in, a push with no refspec
+// or a `HEAD` source whose current branch is protected or unreadable, and a repository the guard
+// cannot place (`--git-dir`, `--work-tree`, GIT_DIR, GIT_WORK_TREE, an unreadable `-C`).
+// Bound: a remote's `remote.<name>.push` and an upstream-tracking `push.default` can still send a bare
+// push to another branch, and a push inside a substitution is not read.
+const PUSH_SWEEPS = [["all", 1], ["mirror", 1], ["branches", 1]];
+const PUSH_VALUE_OPTIONS = [["repo", 3], ["push-option", 2], ["receive-pack", 5], ["exec", 2]];
+const isPushOption = (name, options) => options.some(([long, minLength]) => isLongOption(name, long, minLength));
+function pushRefusal(tokens, i, { dirs, gitDir, workTree }, env) {
+  if (tokens.slice(i + 1).some((word) => !readableWord(word)))
+    return "a word of it is filled in by the shell (a variable, substitution or glob), so the guard cannot read where it pushes";
+  if (gitDir !== undefined || workTree !== undefined || dirs.some((dir) => !readableWord(dir)) || env.some((a) => /^GIT_(?:DIR|WORK_TREE)=/.test(a)))
+    return "it runs in a repository the guard cannot place (--git-dir, --work-tree, GIT_DIR or an unreadable -C)";
+  const args = tokens.slice(i + 1).map(normalizeArg);
+  const positional = [];
+  let repoOption = false;
+  for (let k = 0; k < args.length; k += 1) {
+    const arg = args[k];
+    if (arg === "--") { positional.push(...args.slice(k + 1)); break; }
+    if (arg.startsWith("--")) {
+      const name = arg.split("=")[0];
+      if (isPushOption(name, PUSH_SWEEPS)) return `it pushes every branch (${name}), protected ones included`;
+      if (isLongOption(name, "repo", 3)) repoOption = true;
+      if (isPushOption(name, PUSH_VALUE_OPTIONS) && !arg.includes("=")) k += 1;
+    } else if (arg.length > 1 && arg.startsWith("-")) {
+      if (arg.indexOf("o", 1) === arg.length - 1) k += 1; // `-o <value>`; `-oVALUE` carries it in the word
+    } else positional.push(arg);
+  }
+  const repoDir = resolve(cwd, ...dirs.map(normalizeArg));
+  const currentBranch = () => {
+    const head = spawnSync("git", ["-C", repoDir, "rev-parse", "--abbrev-ref", "HEAD"], { encoding: "utf8", windowsHide: true });
+    const name = head.status === 0 ? head.stdout.trim() : "";
+    return name && name !== "HEAD" ? name : null;
+  };
+  const refspecs = positional.slice(repoOption ? 0 : 1);
+  const destinations = [];
+  for (const spec of refspecs.length ? refspecs : ["HEAD"]) {
+    const refspec = spec.replace(/^\+/, "");
+    const colon = refspec.indexOf(":");
+    const destination = colon === -1 ? refspec : refspec.slice(colon + 1);
+    if (destination === "" || (colon !== -1 && destination === "HEAD"))
+      return `its refspec \`${spec}\` leaves the destination to git, so the guard cannot read it`;
+    if (destination === "HEAD" || destination === "@") {
+      const branch = currentBranch();
+      if (branch === null) return "it pushes HEAD and the current branch cannot be resolved (detached HEAD or not a repository)";
+      destinations.push(branch);
+    } else if (!destination.startsWith("refs/") || destination.startsWith("refs/heads/")) destinations.push(destination.replace(/^refs\/heads\//, "").replace(/^heads\//, "")); // git resolves `heads/x` to `refs/heads/x`
+  }
+  const protectedBranch = destinations.find((name) => isProtectedBranch(repoDir, name));
+  return protectedBranch === undefined ? null : `it pushes the protected branch \`${protectedBranch}\`; push the topic branch and open a pull request instead`;
+}
+
 // Behind a wrapper or substitution the main thread cannot see the subcommand either; a `stash`
 // token next to a git token is denied on ambiguity (`sh -c 'git stash list'` included — the
 // coordinator can run that directly). Same normalizer, so a quoted or grouped spelling counts.
@@ -876,6 +933,10 @@ function classifyCommand(tokens, env) {
   if (!guarded && driveLock !== null) {
     const why = movesOrDestroys(tokens, i) ? "" : fillsDestructiveOption(tokens, i) ? unreadableOption(normalizeHead(tokens[i])) : null;
     if (why !== null && insideDriveRoot(repo, env)) return driveDenyReason(why);
+  }
+  if (!guarded && cycleStage !== null && normalizeHead(tokens[i] ?? "") === "push") {
+    const why = pushRefusal(tokens, i, repo, env);
+    if (why !== null) return denyReason("", why, "this git push");
   }
   const denied = guarded ? !gitSegmentIsReadOnly(tokens, i) : stashIsDestructive(tokens, i);
   if (denied)

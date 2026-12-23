@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { CEILING, HARD_STOP, OVER_BUDGET } from "../../scripts/depth-bands.mjs";
 import { PLANNING_DEFAULT_MODELS } from "../../scripts/pricing.mjs";
-import { FALLBACK_FIGURES, MIN_ROWS, carriedCost, fallbackFigures, resetAnswer, scaleResetCost } from "../../scripts/reset-rule.mjs";
+import { FALLBACK_FIGURES, FALLBACK_TURNS, MIN_ROWS, carriedCost, fallbackFigures, fallbackTurns, resetAnswer, scaleResetCost } from "../../scripts/reset-rule.mjs";
 
 const OPUS = "claude-opus-5-5"; // cacheRead $0.2 per million
 const SONNET = "claude-sonnet-5-5"; // cacheRead $0.1 per million
@@ -104,4 +104,41 @@ test("the ceiling sits below the auto-compaction point its Facts row states", ()
   const [, thousands] = row.match(/compacts near (\d+)K/) ?? [];
   assert.ok(thousands, row);
   assert.ok(CEILING * 1_000_000 < Number(thousands) * 1000, `CEILING ${CEILING} of a 1M window is not below ${thousands}K tokens`);
+});
+
+const ahead = (over) => ask({ restartDepth: 95_407, resetCost: 2.11, nextTurns: 17, nextTurnsSource: "fallback", ...over });
+// 1.52 dollars carried at $0.2 per million: 7.6M tokens past the restart depth, ending at `depth`.
+const carrying = (depth, usd = 1.52) => [95_407 + usd / 0.2 * 1e6 - (depth - 95_407), depth];
+
+test("a stage change adds the next stage's expected carry: the #675 session resets, and keeps going without a stage ahead", () => {
+  const a = ahead({ depths: carrying(320_000) });
+  close(a.carried, 1.52);
+  close(a.expected, (320_000 - 95_407) * 17 * 0.2 / 1e6);
+  assert.deepEqual([a.action, a.rule, a.nextTurns, a.nextTurnsSource], ["reset", "cost", 17, "fallback"]);
+  assert.match(a.reason, /next stage/);
+  const here = ahead({ depths: carrying(320_000), nextTurns: undefined, nextTurnsSource: undefined });
+  assert.deepEqual([here.action, "expected" in here], ["continue", false]);
+});
+
+test("the reason says whether the carry so far or the look-ahead decided", () => {
+  assert.equal(ahead({ depths: carrying(320_000, 2.2) }).reason, "carried cost reached the reset cost");
+  assert.equal(ahead({ depths: carrying(320_000) }).reason, "carried cost plus the next stage's expected carry reaches the reset cost");
+  assert.equal(ahead({ depths: [110_000] }).reason, "carried cost plus the next stage's expected carry stays under the reset cost");
+});
+
+test("a shallow session with a short stage ahead continues, and one below the restart depth expects no carry", () => {
+  assert.equal(ahead({ depths: [110_000], nextTurns: 13 }).action, "continue");
+  assert.deepEqual([ahead({ depths: [90_000] }).action, ahead({ depths: [90_000] }).expected], ["continue", 0]);
+});
+
+test("with a stage ahead an unpriced model still answers from the band, and the ceiling still wins", () => {
+  const unpriced = ahead({ model: "claude-zephyr-9", depths: [OVER_BUDGET * W] });
+  assert.deepEqual([unpriced.action, unpriced.rule, unpriced.expected], ["reset-at-boundary", "fallback", null]);
+  assert.equal(ahead({ depths: [CEILING * W], restartDepth: 500_000 }).rule, "ceiling");
+});
+
+test("fallbackTurns: the dated figure per stage, and the pooled median for any other", () => {
+  assert.deepEqual(["brainstorm", "planning", "execution", "branch-review", "on-device", "finish"].map(fallbackTurns), [41, 48, 17, 45, 24, 13]);
+  assert.deepEqual(["fast-path", "toString", undefined].map(fallbackTurns), [35, 35, 35]);
+  assert.ok(Object.isFrozen(FALLBACK_TURNS));
 });

@@ -1,0 +1,337 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { spawnSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
+import { makeTempDir } from "../../scripts/temp-dir.mjs";
+import { hashSession } from "../../scripts/run-record.mjs";
+import { DEFINITIONS, PLUGIN_SCRIPT_RE, hookCalls, mine, mineRun, renderMine, unionWindows, withHooks } from "../../scripts/perf-mine.mjs";
+
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
+const CLI = join(ROOT, "scripts", "perf-baseline.mjs");
+const HOOKS = JSON.parse(readFileSync(join(ROOT, "hooks", "hooks.json"), "utf8"));
+const T0 = Date.parse("2026-12-10T10:00:00Z");
+const at = (min, sec = 0) => new Date(T0 + min * 60_000 + sec * 1000).toISOString();
+const iso = (min) => at(min).replace(/\.\d{3}Z$/, "Z");
+const PLUGIN = "/opt/claude/plugins/cache/devcycle/devcycle/0.41.3";
+const S_ATT = "s-attended";
+const S_DRV_A = "s-driven-a";
+const S_DRV_B = "s-driven-b";
+const S_MISSING = "s-missing";
+
+const userText = (min, sec, text) => ({ type: "user", timestamp: at(min, sec), message: { role: "user", content: text } });
+const tool = (min, sec, id, name, input) => ({ type: "assistant", timestamp: at(min, sec), message: { id: `m-${id}`, role: "assistant", content: [{ type: "tool_use", id, name, input }] } });
+const result = (min, sec, id, extra = {}) => ({ type: "user", timestamp: at(min, sec), message: { role: "user", content: [{ type: "tool_result", tool_use_id: id, content: "ok" }] }, ...extra });
+const said = (min, sec) => ({ type: "assistant", timestamp: at(min, sec), message: { id: `m-said-${min}-${sec}`, role: "assistant", content: [{ type: "text", text: "done" }] } });
+const jsonl = (rows) => rows.map((r) => JSON.stringify(r)).join("\n") + "\n";
+
+// Run r1 (0.41.3, devcycle): brainstorm 0-10 min; execution 10-40 min as a partial row and an
+// overlapping complete row; a drive window 25-40. Sessions: attended 0-20, driven 25-30, driven 32-40.
+// Run r4 (0.41.0, web app): execution 0-60, its only session's transcript missing.
+// Run r2 (0.39.9) is below --since; run r3 (0.41.0) never reached execution.
+function fixture() {
+  const home = makeTempDir("perf-mine-");
+  const runsDir = join(home, "runs");
+  const configDir = join(home, "config");
+  const project = join(configDir, "projects", "-repo");
+  mkdirSync(join(project, S_DRV_B, "subagents"), { recursive: true });
+  const r1 = [
+    { kind: "run", runId: "r1", pluginVersion: "0.41.3", repoSlug: "devcycle-cc59abf5", startedAt: iso(0) },
+    { kind: "session", runId: "r1", sessionHash: hashSession(S_ATT), driven: false },
+    { kind: "session", runId: "r1", sessionHash: hashSession(S_DRV_A), driven: true },
+    { kind: "session", runId: "r1", sessionHash: hashSession(S_DRV_B), driven: true },
+    { kind: "stage", runId: "r1", stage: "brainstorm", outcome: "complete", startedAt: iso(0), endedAt: iso(10) },
+    { kind: "stage", runId: "r1", stage: "execution", outcome: "partial", startedAt: iso(10), endedAt: iso(20) },
+    { kind: "stage", runId: "r1", stage: "execution", outcome: "complete", startedAt: iso(10), endedAt: iso(40) },
+    { kind: "drive", runId: "r1", sessionHash: hashSession(S_DRV_A), startedAt: iso(25), endedAt: iso(40) },
+    { kind: "agent-depth", runId: "r1", stage: "execution", agentType: "devcycle:implementer", agentId: "ag1", durationMs: 18_000 },
+    { kind: "agent-depth", runId: "r1", stage: "execution", agentType: "devcycle:task-reviewer", agentId: "rv1", durationMs: 90_000, ts: iso(38) },
+  ];
+  const r4 = [
+    { kind: "run", runId: "r4", pluginVersion: "0.41.0", repoSlug: "webapp-1234abcd", startedAt: iso(0) },
+    { kind: "session", runId: "r4", sessionHash: hashSession(S_MISSING), driven: false },
+    { kind: "stage", runId: "r4", stage: "execution", outcome: "complete", startedAt: iso(0), endedAt: iso(60) },
+  ];
+  const r2 = [
+    { kind: "run", runId: "r2", pluginVersion: "0.39.9", repoSlug: "devcycle-cc59abf5", startedAt: iso(0) },
+    { kind: "stage", runId: "r2", stage: "execution", outcome: "complete", startedAt: iso(0), endedAt: iso(5) },
+  ];
+  const r3 = [
+    { kind: "run", runId: "r3", pluginVersion: "0.41.0", repoSlug: "devcycle-cc59abf5", startedAt: iso(0) },
+    { kind: "stage", runId: "r3", stage: "brainstorm", outcome: "complete", startedAt: iso(0), endedAt: iso(5) },
+  ];
+  for (const [slug, id, rows] of [["devcycle-cc59abf5", "r1", r1], ["webapp-1234abcd", "r4", r4], ["devcycle-cc59abf5", "r2", r2], ["devcycle-cc59abf5", "r3", r3]]) {
+    mkdirSync(join(runsDir, slug), { recursive: true });
+    writeFileSync(join(runsDir, slug, `${id}.jsonl`), jsonl(rows));
+  }
+  writeFileSync(join(project, `${S_ATT}.jsonl`), jsonl([
+    userText(0, 0, "/devcycle:cycle build it"),
+    tool(1, 0, "t1", "Bash", { command: `node "${PLUGIN}/scripts/stage-entry.mjs" brainstorm` }),
+    result(1, 30, "t1"),
+    tool(2, 0, "q1", "AskUserQuestion", { questions: [] }),
+    result(7, 0, "q1"),
+    tool(8, 0, "t2", "Read", { file_path: `${PLUGIN}/playbooks/planning-waves.md` }),
+    result(8, 10, "t2"),
+    tool(9, 0, "w1", "Write", { file_path: "/repo/src/a.mjs", content: "x" }),
+    result(9, 5, "w1"),
+    userText(12, 0, "go on"),
+    tool(13, 0, "c1", "Bash", { command: `node "${PLUGIN}/scripts/capture-evidence.mjs" --task 1 --phase before` }),
+    result(16, 0, "c1"),
+    { type: "system", subtype: "stop_hook_summary", timestamp: at(20, 0), hookCount: 3, hookInfos: [] },
+    said(20, 0),
+  ]));
+  writeFileSync(join(project, `${S_DRV_A}.jsonl`), jsonl([
+    userText(25, 0, "drive wave 1"),
+    tool(26, 0, "t3", "Bash", { command: "ls -la" }),
+    result(26, 2, "t3"),
+    said(30, 0),
+  ]));
+  writeFileSync(join(project, `${S_DRV_B}.jsonl`), jsonl([
+    userText(32, 0, "drive wave 2"),
+    tool(32, 30, "a1", "Agent", { subagent_type: "devcycle:implementer", prompt: "do task 1" }),
+    result(33, 0, "a1", { toolUseResult: { agentId: "ag1", status: "completed" } }),
+    said(40, 0),
+  ]));
+  writeFileSync(join(project, S_DRV_B, "subagents", "agent-ag1.jsonl"), jsonl([
+    userText(32, 40, "brief"),
+    tool(32, 50, "b1", "Bash", { command: "npm test" }),
+    result(32, 55, "b1"),
+    said(32, 58),
+  ]));
+  return { runsDir, configDir, env: { ...process.env, CLAUDE_CONFIG_DIR: configDir } };
+}
+
+const r1Of = (res) => res.runs.find((r) => r.runId === "r1");
+
+test("unionWindows merges overlapping and touching intervals, sorted", () => {
+  assert.deepEqual(unionWindows([[10, 20], [0, 5], [10, 40], [40, 45]]), [[0, 5], [10, 45]]);
+  assert.deepEqual(unionWindows([]), []);
+});
+
+test("PLUGIN_SCRIPT_RE names a plugin script by its installed or ${CLAUDE_PLUGIN_ROOT} path, and ignores a project script", () => {
+  assert.equal(PLUGIN_SCRIPT_RE.exec(`node "${PLUGIN}/scripts/handoff-mark.mjs" --ready`)[1], "handoff-mark");
+  assert.equal(PLUGIN_SCRIPT_RE.exec('node "${CLAUDE_PLUGIN_ROOT}/scripts/stage-entry.mjs" planning')[1], "stage-entry");
+  assert.equal(PLUGIN_SCRIPT_RE.exec("node scripts/validate.mjs"), null);
+});
+
+test("mine keeps runs at or above --since that reached execution, and says why it excluded the rest", () => {
+  const { runsDir, env } = fixture();
+  const res = mine({ runsDir, env });
+  assert.deepEqual(res.runs.map((r) => r.runId).sort(), ["r1", "r4"]);
+  assert.deepEqual(res.excluded.sort((a, b) => a.runId.localeCompare(b.runId)), [{ runId: "r2", reason: "version" }, { runId: "r3", reason: "no-execution" }]);
+  assert.equal(res.since, "0.40.0");
+});
+
+test("a stage's wall-clock is the union of its stage rows, never their sum", () => {
+  const { runsDir, env } = fixture();
+  const r1 = r1Of(mine({ runsDir, env }));
+  assert.equal(r1.stages.brainstorm.wallMs, 600_000);
+  assert.equal(r1.stages.execution.wallMs, 1_800_000);
+});
+
+test("user wait counts prompts and question answers; a gap between sessions inside a drive window is driver hand-off", () => {
+  const { runsDir, env } = fixture();
+  const r1 = r1Of(mine({ runsDir, env }));
+  assert.equal(r1.stages.brainstorm.userWaitMs, 300_000);
+  // The 175 s wait before "go on" starts at 09:05, in brainstorm: only its 120 s inside execution counts.
+  assert.equal(r1.stages.execution.userWaitMs, 120_000 + 300_000);
+  assert.equal(r1.stages.execution.machine.driverHandoffMs, 120_000);
+  assert.equal(r1.stages.execution.agentActiveMs, 1_800_000 - 420_000);
+  assert.equal(r1.stages.execution.attendedMs, 600_000);
+  assert.equal(r1.stages.execution.unattendedMs, 300_000 + 480_000);
+});
+
+test("plugin scripts, captures, start-up, dispatch, devcycle-driven turns and review rounds land in their own columns", () => {
+  const { runsDir, env } = fixture();
+  const r1 = r1Of(mine({ runsDir, env }));
+  const b = r1.stages.brainstorm;
+  assert.equal(b.machine.scriptsMs, 30_000);
+  assert.equal(b.machine.captureMs, 0);
+  assert.equal(b.machine.startupMs, 60_000);
+  assert.equal(b.drivenModelMs, 30_000 + 60_000);
+  assert.equal(b.agentWorkMs, 300_000 - 30_000 - 60_000 - 90_000);
+  const e = r1.stages.execution;
+  assert.equal(e.machine.captureMs, 180_000);
+  assert.equal(e.machine.scriptsMs, 0);
+  assert.equal(e.machine.startupMs, 60_000 + 30_000);
+  assert.equal(e.machine.dispatchMs, 10_000 + 2_000);
+  assert.equal(e.drivenModelMs, 60_000);
+  assert.equal(e.reviewRoundsMs, 90_000);
+  assert.equal(e.machine.hooksMs, null);
+  assert.ok(e.unknown.includes("machine.hooksMs"));
+  assert.equal(e.agentWorkMs, 1_380_000 - (180_000 + 12_000 + 90_000 + 120_000) - 60_000 - 90_000);
+  assert.deepEqual(r1.scripts, { "stage-entry": [30_000] });
+  assert.deepEqual(r1.captures, [180_000]);
+});
+
+test("tool calls, Stop and SubagentStop counts map through hooks.json to calls per hook", () => {
+  const { runsDir, env } = fixture();
+  const r1 = r1Of(mine({ runsDir, env }));
+  assert.deepEqual(r1.stages.execution.toolCalls, { Bash: 3, Agent: 1 });
+  assert.equal(r1.stages.execution.stops, 1);
+  assert.equal(r1.stages.execution.subagents, 1);
+  assert.deepEqual(r1.toolCalls, { Bash: 4, AskUserQuestion: 1, Read: 1, Write: 1, Agent: 1 });
+  const calls = (event, script) => r1.hookCalls.filter((h) => h.event === event && h.script === script).reduce((n, h) => n + h.calls, 0);
+  assert.equal(calls("PreToolUse", "block-destructive-git.mjs"), 4);
+  assert.equal(calls("PreToolUse", "stop-guard.mjs"), 8);
+  assert.equal(calls("PreToolUse", "answer-recorder.mjs"), 1);
+  assert.equal(calls("PreToolUse", "block-main-thread-browser.mjs"), 0);
+  assert.equal(calls("PostToolUse", "workload-sensor.mjs"), 4);
+  assert.equal(calls("PostToolUse", "process-sensor.mjs"), 5);
+  assert.equal(calls("PostToolUse", "answer-recorder.mjs"), 1);
+  assert.equal(calls("Stop", "proceed-guard.mjs"), 1);
+  assert.equal(calls("SubagentStop", "dispatch-sensor.mjs"), 1);
+  assert.equal(hookCalls(HOOKS, { Monitor: 2 }, { stops: 0, subagents: 0 }).find((h) => h.event === "PostToolUse" && h.script === "process-sensor.mjs").calls, 2);
+});
+
+test("a run whose transcripts are missing reads unknown, never zero, and the aggregate counts only known values", () => {
+  const { runsDir, env } = fixture();
+  const res = mine({ runsDir, env });
+  const r4 = res.runs.find((r) => r.runId === "r4");
+  assert.equal(r4.stages.execution.wallMs, 3_600_000);
+  assert.equal(r4.stages.execution.userWaitMs, null);
+  assert.equal(r4.stages.execution.machine.captureMs, null);
+  assert.equal(r4.stages.execution.reviewRoundsMs, null);
+  assert.deepEqual(res.aggregate.execution.wallMs, { median: 2_700_000, p90: 3_600_000, n: 2 });
+  assert.deepEqual(res.aggregate.execution.userWaitMs, { median: 420_000, p90: 420_000, n: 1 });
+  assert.match(renderMine(res), /unknown/);
+});
+
+test("withHooks fills the hooks column and recomputes agent work and the unknown list", () => {
+  const { runsDir, env } = fixture();
+  const res = withHooks(mine({ runsDir, env }), (stage) => (stage.toolCalls.Bash ? 1000 : null));
+  const e = r1Of(res).stages.execution;
+  assert.equal(e.machine.hooksMs, 1000);
+  assert.ok(!e.unknown.includes("machine.hooksMs"));
+  assert.equal(e.agentWorkMs, 1_380_000 - (180_000 + 12_000 + 90_000 + 120_000 + 1000) - 60_000 - 90_000);
+  assert.equal(res.aggregate.execution["machine.hooksMs"].n, 1);
+});
+
+test("repos print as labels by default and as slugs only with raw; no session id reaches the report", () => {
+  const { runsDir, env } = fixture();
+  const byLabel = mine({ runsDir, env });
+  assert.deepEqual(byLabel.runs.map((r) => r.repo).sort(), ["devcycle", "repo 1234abcd"]);
+  assert.equal(mine({ runsDir, env, labels: { "webapp-1234abcd": "web app A" } }).runs.find((r) => r.runId === "r4").repo, "web app A");
+  assert.ok(mine({ runsDir, env, raw: true }).runs.some((r) => r.repo === "webapp-1234abcd"));
+  const md = renderMine(byLabel);
+  assert.ok(md.includes(DEFINITIONS) && DEFINITIONS.startsWith("## Definitions"));
+  for (const id of [S_ATT, S_DRV_A, S_DRV_B, "webapp-1234abcd"]) assert.ok(!md.includes(id), `report leaks ${id}`);
+});
+
+test("the CLI's mine subcommand prints JSON with --json, and an unknown subcommand exits 2 with usage", () => {
+  const { runsDir, configDir } = fixture();
+  const ok = spawnSync(process.execPath, [CLI, "mine", "--runs-dir", runsDir, "--config-dir", configDir, "--json"], { encoding: "utf8" });
+  assert.equal(ok.status, 0, ok.stderr);
+  const parsed = JSON.parse(ok.stdout);
+  assert.equal(parsed.runs.length, 2);
+  assert.equal(parsed.definitions, DEFINITIONS);
+  const bad = spawnSync(process.execPath, [CLI, "nope"], { encoding: "utf8" });
+  assert.equal(bad.status, 2);
+  assert.match(bad.stderr, /^usage: perf-baseline\.mjs/m);
+});
+
+// A hand-built run: one stage window and in-memory sessions, so a case needs no files.
+const scenario = ({ from, to, sessions, rows = [], stage = "execution" }) => mineRun({
+  rows: [{ kind: "run", runId: "x", pluginVersion: "0.41.3" }, { kind: "stage", stage, startedAt: iso(from), endedAt: iso(to) }, ...rows],
+  label: "test",
+  sessions: sessions.map((s, i) => ({ sessionHash: `s${i}`, driven: false, subagents: [], ...s })),
+}).stages[stage];
+const captureCall = (min, id) => tool(min, 0, id, "Bash", { command: `node "${PLUGIN}/scripts/capture-evidence.mjs" --task 1 --phase after` });
+
+test("a task-notification record is not a user prompt: the gap before it is not user wait", () => {
+  const home = makeTempDir("perf-mine-notify-");
+  const configDir = join(home, "config");
+  const project = join(configDir, "projects", "-repo");
+  mkdirSync(project, { recursive: true });
+  mkdirSync(join(home, "runs", "repo-1234abcd"), { recursive: true });
+  writeFileSync(join(home, "runs", "repo-1234abcd", "n.jsonl"), jsonl([
+    { kind: "run", runId: "n", pluginVersion: "0.41.3", startedAt: iso(0) },
+    { kind: "session", runId: "n", sessionHash: hashSession("s-notify"), driven: false },
+    { kind: "stage", runId: "n", stage: "execution", outcome: "complete", startedAt: iso(0), endedAt: iso(40) },
+  ]));
+  const notification = { type: "user", timestamp: at(30), origin: { kind: "task-notification" }, message: { role: "user", content: "<task-notification>done</task-notification>" } };
+  writeFileSync(join(project, "s-notify.jsonl"), jsonl([userText(0, 0, "build it"), said(1, 0), notification, said(31, 0), userText(36, 0, "next"), said(37, 0)]));
+  const stage = mine({ runsDir: join(home, "runs"), env: { ...process.env, CLAUDE_CONFIG_DIR: configDir } }).runs[0].stages.execution;
+  assert.equal(stage.userWaitMs, 5 * 60_000);
+  assert.deepEqual(stage.idle, []);
+});
+
+test("a meta record adds no user wait", () => {
+  const stage = scenario({ from: 0, to: 30, sessions: [{ records: [userText(0, 0, "go"), said(1, 0), { ...userText(20, 0, "meta"), isMeta: true }, said(21, 0)] }] });
+  assert.equal(stage.userWaitMs, 0);
+});
+
+test("a wait that spans a stage edge is cut to the stage window, so user wait never exceeds wall-clock", () => {
+  const stage = scenario({ from: 10, to: 20, sessions: [{ records: [userText(0, 0, "go"), said(1, 0), userText(15, 0, "back after a long pause"), said(16, 0)] }] });
+  assert.equal(stage.wallMs, 600_000);
+  assert.equal(stage.userWaitMs, 5 * 60_000);
+  assert.equal(stage.agentActiveMs, 5 * 60_000);
+});
+
+test("a wait over 20 minutes lands in the idle list at its length inside the stage", () => {
+  const stage = scenario({ from: 0, to: 60, sessions: [{ records: [userText(0, 0, "go"), said(1, 0), userText(27, 0, "back"), said(28, 0)] }] });
+  assert.equal(stage.userWaitMs, 26 * 60_000);
+  assert.deepEqual(stage.idle, [{ ms: 26 * 60_000 }]);
+  assert.equal(scenario({ from: 0, to: 60, sessions: [{ records: [userText(0, 0, "go"), said(1, 0), userText(20, 0, "back"), said(21, 0)] }] }).idle.length, 0);
+});
+
+test("concurrent machine items count once toward agent work: parallel captures never make it negative", () => {
+  const sub = (id) => ({ agentId: id, records: [userText(10, 0, "brief"), captureCall(11, `c-${id}`), result(21, 0, `c-${id}`), said(20, 5)] });
+  const stage = scenario({
+    from: 10, to: 30,
+    sessions: [{ records: [userText(10, 0, "go"), said(10, 30), said(30, 0)], subagents: [sub("a"), sub("b")] }],
+  });
+  assert.equal(stage.machine.captureMs, 20 * 60_000);
+  // Busy from 10:00 to 21:00 once: the start-up and the two devcycle-driven turns before each call lie inside it.
+  assert.equal(stage.agentWorkMs, 20 * 60_000 - 11 * 60_000);
+  assert.ok(stage.agentWorkMs >= 0);
+});
+
+test("agent work is unknown, never negative or zero, when a remainder cannot be computed", () => {
+  const records = [userText(10, 0, "go"), said(10, 30), said(30, 0)];
+  const unplaced = scenario({ from: 10, to: 30, sessions: [{ records }], rows: [{ kind: "agent-depth", stage: "execution", agentType: "devcycle:task-reviewer", agentId: "r", durationMs: 60_000 }] });
+  assert.equal(unplaced.agentWorkMs, null, "a review row with no end timestamp has no interval");
+  assert.ok(unplaced.unknown.includes("agentWorkMs"));
+  const result = { definitions: DEFINITIONS, env: { machine: "m", node: "n", claude: "c" }, since: "0.40.0", excluded: [], aggregate: {}, runs: [{ runId: "x", repo: "test", pluginVersion: "0.41.3", toolCalls: {}, hookCalls: [], scripts: {}, captures: [], unknownShapes: 0, stages: { execution: scenario({ from: 10, to: 30, sessions: [{ records }] }) } }] };
+  const hooked = withHooks(result, () => 3_600_000);
+  assert.equal(hooked.runs[0].stages.execution.agentWorkMs, null, "hooks longer than the remainder");
+  const md = renderMine(hooked);
+  assert.ok(!/-\d+ s/.test(md), "no negative seconds in the report");
+  assert.equal(scenario({ from: 10, to: 30, sessions: [{ records }] }).agentWorkMs, 20 * 60_000 - 30_000);
+});
+
+test("every stage figure on the shared fixture is non-negative or unknown, and user wait stays within wall-clock", () => {
+  const { runsDir, env } = fixture();
+  for (const run of mine({ runsDir, env }).runs) {
+    for (const stage of Object.values(run.stages)) {
+      assert.ok(stage.userWaitMs === null || stage.userWaitMs <= stage.wallMs);
+      for (const field of ["agentActiveMs", "agentWorkMs", "attendedActiveMs", "unattendedActiveMs"]) assert.ok(stage[field] === null || stage[field] >= 0, field);
+    }
+  }
+});
+
+test("user wait and agent-active split into attended, unattended and between sessions", () => {
+  const stage = scenario({
+    from: 0, to: 50,
+    sessions: [
+      { driven: false, records: [userText(0, 0, "go"), said(1, 0), userText(15, 0, "ok"), said(20, 0)] },
+      { driven: true, records: [userText(30, 0, "drive"), said(31, 0), userText(40, 0, "more"), said(50, 0)] },
+    ],
+  });
+  assert.equal(stage.attendedMs, 20 * 60_000);
+  assert.equal(stage.attendedWaitMs, 14 * 60_000);
+  assert.equal(stage.attendedActiveMs, 6 * 60_000);
+  assert.equal(stage.unattendedMs, 20 * 60_000);
+  assert.equal(stage.unattendedWaitMs, 9 * 60_000);
+  assert.equal(stage.unattendedActiveMs, 11 * 60_000);
+  assert.equal(stage.betweenSessionsWaitMs, 10 * 60_000);
+  assert.equal(stage.userWaitMs, 33 * 60_000);
+});
+
+test("DEFINITIONS states the union rule, the unknown rule and the attended split once", () => {
+  assert.match(DEFINITIONS, /union of their time intervals/);
+  assert.match(DEFINITIONS, /task-notification/);
+  assert.match(DEFINITIONS, /never negative/);
+  assert.match(DEFINITIONS, /between sessions/);
+});

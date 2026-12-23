@@ -30,7 +30,8 @@ graphify-out/
 # (CONTRIBUTING.md § What belongs in docs/); the reset research, because the cost-based reset
 # decision cites it; the routing-signals audit, because the reliability-bar decision cites it; and the
 # #596 assessment, because the overhaul decision cites it as the answer key for #597–#608 (#608
-# removes it, with this line).
+# removes it, with this line). The performance audit, because the 2026-12-20 performance-baseline
+# decision cites it as the timing baseline for #602–#607 (#608 removes it, with this line).
 docs/*
 !docs/*.md
 !docs/comparisons/
@@ -50,6 +51,7 @@ docs/audits/*
 !docs/audits/2026-12-03-context-reset-research.md
 !docs/audits/2026-12-04-model-routing-signals.md
 !docs/audits/2026-12-19-devcycle-assessment.md
+!docs/audits/2026-12-20-performance-audit.md
 # docs/devcycle/ tracks only devcycle's own record stores, each re-included by name, so per-run
 # output written beside them (reports/, advisories) stays local — the same shape as docs/audits/
 # above: the directory is re-included so its named children can be, and docs/devcycle/* re-ignores
