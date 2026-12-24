@@ -605,6 +605,14 @@ test("parseLeg prefers the rejected rate_limit_event's reset over the result tex
   assert.deepEqual(parseLeg([eventNoReset, result({ is_error: true, result: TEXT_LIMIT })].join("\n")).limit.resetAt, null);
 });
 
+test("parseLeg takes a retry's reset only for a leg that ended on it, and no limit when the result states another status", () => {
+  const retry = JSON.stringify({ type: "system", subtype: "api_retry", error_status: 429, usage_limit: { resets_at: 1795273200 } });
+  assert.equal(parseLeg([retry, result({ is_error: true, result: "" })].join("\n")).limit.resetAt, 1795273200);
+  assert.equal(parseLeg(retry).limit.resetAt, 1795273200, "a leg with no result");
+  assert.equal(parseLeg([retry, result({})].join("\n")).limit, null, "the leg went on and succeeded");
+  assert.equal(parseLeg(result({ is_error: true, api_error_status: 400, result: TEXT_LIMIT })).limit, null);
+});
+
 test("runEntryArm waits out a limit only the result text reports, then resumes the same session", () => {
   const { r, calls, waits } = limitedReplay([textLimitedLeg(1766000000, "s7"), result({ session_id: "s7" })], { plannedAt: 2, now: () => 1766000000 * 1000 - 100_000 });
   assert.equal(r.outcome, "planned");

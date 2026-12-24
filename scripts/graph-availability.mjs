@@ -4,7 +4,7 @@
 // so a caller such as /devcycle:maintain can branch graph-vs-Explore from a playbook `node …` call.
 import { existsSync, realpathSync } from "node:fs";
 import { join } from "node:path";
-import { pathToFileURL } from "node:url";
+import { isMain } from "./is-main.mjs";
 import { parseFlags, requireValue } from "./cli-flags.mjs";
 
 function norm(p) {
@@ -41,7 +41,7 @@ function cliResolve(argv) {
   return resolveGraphAvailability({ repoPath, skills, pluginRoot });
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (isMain(import.meta.url, process.argv[1])) {
   try {
     console.log(JSON.stringify(cliResolve(process.argv.slice(2))));
   } catch (e) {

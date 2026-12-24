@@ -25,17 +25,9 @@ const STRATEGIES = ["inline", "delegated", "grouped", "checkpointed"];
 const USAGE = "usage: plan-stats.mjs --state <state.md> --plan <path> --spec <path> --strategy inline|delegated|grouped|checkpointed";
 const SPENT_USAGE = "usage: plan-stats.mjs spent --state <state.md>";
 
-// The plan template puts "## Dispatch Map" last, and a plan may quote the heading earlier, so the
-// last heading is the map. Null when the plan has none.
-function lastDispatchMap(planText) {
-  const headings = [...planText.matchAll(/^## Dispatch Map\s*$/gm)];
-  if (!headings.length) return null;
-  return parseDispatchMap(planText.slice(headings.at(-1).index));
-}
-
 export function planStats({ planText, specText, rows, strategy }) {
   const planBytes = Buffer.byteLength(planText);
-  const map = lastDispatchMap(planText);
+  const map = parseDispatchMap(planText);
   const planning = rows.filter((r) => r.kind === "agent-cost" && r.stage === "planning");
   // Planning subagents ran when the plan is delegated or any planning agent-depth row exists; with no
   // cost row to price them their dollars are unmeasurable, which is null and never 0.

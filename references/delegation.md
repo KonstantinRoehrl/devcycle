@@ -213,11 +213,11 @@ to open the findings file for one token or record the event unattributed.
 
 ## One Bash call per response
 
-Before Claude Code 2.1.353 (`claude --version`; unknown counts as before), a user's hook
-(RTK's) rewriting a `Bash` call after auto mode reviewed it fails the whole response
-(`docs/platform-notes.md` § (q)), so a response with a `Bash` call has no other call. On every
-version, a call refused with "no verdict … a hook changed this call's input" is reissued once,
-alone, as the refusal directs, and reported if refused again.
+A response with a `Bash` call has no other call. If a user hook (RTK's) rewrites that call after
+auto mode's review, it and every call beside it can be refused (`docs/platform-notes.md` § (q)). The
+rewritten call's refusal says "a hook changed this call's input" or "a hook then changed it", the
+others' "another call in this response was changed". Reissue each once, alone, as its refusal
+directs, and report a second refusal.
 
 ## The short paths
 

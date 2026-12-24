@@ -1,4 +1,4 @@
-// The hooks module's `$.state` contract (hooks/devcycle-mod.mjs), named by plugin.json's `types`.
+// The hooks module's `$.state` contract (hooks/devcycle-mod.mjs). Claude Code finds it by this path.
 // DriveProgress mirrors the file scripts/drive-progress.mjs writes: schema v 2, and v 1 for a file an older driver left.
 export type DriveStep = 'pending' | 'implementing' | 'reviewing' | 'fixing' | 'committing' | 'committed' | 'needs-user';
 export type DriveHealth = { state: string; elapsedMs: number; toolUses: number; sinceActivityMs: number };
@@ -31,11 +31,8 @@ export type DriveProgressV1 = DriveRun & {
   effort: string;
   waves: DriveWave<DriveTaskV1>[];
 };
-// The advisor's consultations over the whole run; `unmeasured` counts sessions whose cost is not fully measured.
-export type DriveAdvisorTotal = { alias?: string; calls: number; costUsd: number; unmeasured: number; countUnknown: boolean };
 export type DriveProgressV2 = DriveRun & {
   v: 2;
-  advisor?: DriveAdvisorTotal;
   driver: DriveTier & { watcher: boolean };
   session: (DriveTier & { n: number; startedAt: string }) | null;
   waves: DriveWave<DriveTaskV2>[];

@@ -7,9 +7,8 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 
 import { delimiter, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
-import { advisorUnavailable } from "../../scripts/model-policy.mjs";
 import { readDriveResult } from "../../scripts/drive-result.mjs";
-import { commitAll, makeFakeBin, makeRepo, sh, writeInto } from "./helpers.mjs";
+import { commitAll, makeFakeBin, makeRepo, NO_MANAGED_SETTINGS, sh, writeInto } from "./helpers.mjs";
 import platform from "../../workflows/lib/platform.js";
 
 export const DRIVER = fileURLToPath(new URL("../../scripts/drive-execution.mjs", import.meta.url));
@@ -52,10 +51,9 @@ export function makeCycle({ branch = "feat/drive", stage = "execution", drive = 
 // purpose — the driver must strip it from every session it starts. CLAUDECODE, CLAUDE_EFFORT,
 // CLAUDE_CODE_EFFORT_LEVEL and a DEVCYCLE_DRIVE_TOKEN, which a suite run inside Claude Code or a
 // driven session inherits, and CLAUDE_CONFIG_DIR, which would point the driver at the real transcripts
-// and settings, are dropped: only the tests that are about them set them. `prelude` runs in the fake `claude` before the stub does.
+// and settings, are dropped: only the tests that are about them set them. The managed settings directory
+// is an empty one. `prelude` runs in the fake `claude` before the stub does.
 const { CLAUDECODE: _claudeCode, CLAUDE_CONFIG_DIR: _configDir, CLAUDE_EFFORT: _effort, CLAUDE_CODE_EFFORT_LEVEL: _effortLevel, DEVCYCLE_DRIVE_TOKEN: _driveToken, ...BASE_ENV } = process.env;
-// An inherited opt-out would withhold the advisor from the test that expects one.
-for (let why; (why = advisorUnavailable(BASE_ENV)); ) delete BASE_ENV[why.match(/[A-Z_]{8,}/)[0]];
 export function harness(scenario = [], env = {}, { prelude = "" } = {}) {
   const dir = makeTempDir("devcycle-drive-test-");
   const home = join(dir, "home");
@@ -76,6 +74,7 @@ export function harness(scenario = [], env = {}, { prelude = "" } = {}) {
       STUB_CLAUDE_SCENARIO: join(dir, "scenario.json"),
       STUB_CLAUDE_CALLS: join(dir, "calls.jsonl"),
       DEVCYCLE_NESTED_RUN: "1",
+      ...NO_MANAGED_SETTINGS,
       ...env,
     },
   };

@@ -3,14 +3,15 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import {
-  ADVISOR_ALIASES, advisorCapReachedWhy, advisorToken, CAPPED_OUTCOME_RE, ESCALATE_HASH_LENGTH, POLICY_PATH, ROLES, ROLES_TABLE_HEAD, advisorFamily, advisorUnavailable, cappedOutcome, ceilingFamily, ceilingFrom,
+  CAPPED_OUTCOME_RE, ESCALATE_HASH_LENGTH, POLICY_PATH, ROLES, ROLES_TABLE_HEAD, cappedOutcome, ceilingFamily, ceilingFrom,
   describeEscalation, dispatchAlias, escalateToken, escalationPlanHash, escalationTarget, familyOf, fastTierId, listedTasks, loadPolicy, newestPricedId,
-  parseAdvisor, parseEscalateToken, resolveRole, runAdvisor, rolesTableErrors, rolesTableRows, classStepOf, drafterFactsTag, parseDrafterFactsTag, ranModelOf,
+  parseEscalateToken, resolveRole, rolesTableErrors, rolesTableRows, classStepOf, drafterFactsTag, parseDrafterFactsTag, ranModelOf,
 } from "../../scripts/model-policy.mjs";
 import { routingLabel } from "../../scripts/drive-progress.mjs";
 import { sha256Hex } from "../../scripts/plan-assemble.mjs";
 import { fileURLToPath } from "node:url";
-import { claudeAt, slowTier } from "./helpers.mjs";
+import { makeTempDir } from "../../scripts/temp-dir.mjs";
+import { HIGH_EFFORT, NO_SETTINGS_DIR, slowTier, writeInto } from "./helpers.mjs";
 
 const SCRIPT = fileURLToPath(new URL("../../scripts/model-policy.mjs", import.meta.url));
 const OPUS = "claude-opus-5-6";
@@ -156,8 +157,8 @@ test("the CLI prints resolveRole's result as one JSON line and exits 2 on a usag
 });
 
 test("--failures prints the model a fix implementer's next attempt runs on, looking up the effort itself", () => {
-  const attempt = (args, env = claudeAt("2.1.336")) =>
-    spawnSync(process.execPath, [SCRIPT, "--role", "implementer", "--ceiling", OPUS, ...args], { encoding: "utf8", env: { ...process.env, ...env } });
+  const attempt = (args, env = HIGH_EFFORT) =>
+    spawnSync(process.execPath, [SCRIPT, "--role", "implementer", "--ceiling", OPUS, ...args], { cwd: NO_SETTINGS_DIR, encoding: "utf8", env: { ...process.env, ...env } });
   const routed = (args, env) => {
     const r = attempt(args, env);
     assert.equal(r.status, 0, r.stderr);
@@ -166,7 +167,7 @@ test("--failures prints the model a fix implementer's next attempt runs on, look
   };
   assert.deepEqual(routed(["--knob", "auto", "--failures", "0"]), { dispatch: "sonnet", effort: "inherit", outcome: `model fast:${SONNET} (rung 1)` });
   assert.deepEqual(routed(["--knob", "auto", "--failures", "1"]), { dispatch: "sonnet", effort: "xhigh", outcome: `model fast:${SONNET} (rung 2, effort xhigh)` });
-  assert.deepEqual(routed(["--knob", "auto", "--failures", "1"], claudeAt("2.1.287")),
+  assert.deepEqual(routed(["--knob", "auto", "--failures", "1"], { ...HIGH_EFFORT, CLAUDE_CODE_EFFORT_LEVEL: "high" }),
     { dispatch: null, effort: "inherit", outcome: "model session (rung 3, rung 2 skipped: effort not reachable)" });
   assert.deepEqual(routed(["--knob", "auto", "--failures", "2"]), { dispatch: null, effort: "inherit", outcome: "model session (rung 3)" });
   assert.deepEqual(routed(["--knob", HAIKU, "--failures", "0"]), { dispatch: "haiku", effort: "inherit", outcome: `model ${HAIKU} (pinned, rung 1)` });
@@ -176,6 +177,16 @@ test("--failures prints the model a fix implementer's next attempt runs on, look
     assert.equal(r.status, 2, bad.join(" "));
     assert.match(r.stderr, /^model-policy: .*--failures/, bad.join(" "));
   }
+});
+
+test("HIGH_EFFORT holds its base effort whatever the machine's user and managed settings cap", () => {
+  const capped = makeTempDir("devcycle-model-policy-capped-");
+  for (const file of ["settings.json", "managed-settings.json"]) writeInto(capped, file, JSON.stringify({ maxEffortLevel: "medium" }));
+  const machine = { ...process.env, CLAUDE_CONFIG_DIR: capped, DEVCYCLE_MANAGED_SETTINGS_DIR: capped };
+  const r = spawnSync(process.execPath, [SCRIPT, "--role", "implementer", "--ceiling", OPUS, "--knob", "auto", "--failures", "1"],
+    { cwd: NO_SETTINGS_DIR, encoding: "utf8", env: { ...machine, ...HIGH_EFFORT } });
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(JSON.parse(r.stdout).effort, "xhigh");
 });
 
 test("the role table renders one row per policy role, in key order, with its knob or none", () => {
@@ -306,69 +317,6 @@ test("describeEscalation says nothing for a token answered under another ceiling
   assert.equal(describeEscalation({ driveRow: row(`escalate=none@${HASH}~sonnet`), planHash: HASH }), ", no escalation approved");
   assert.equal(describeEscalation({ driveRow: row(`escalate=opus:1@${HASH}~opus`), planHash: HASH }), "");
   assert.equal(describeEscalation({ driveRow: row(`escalate=opus:1@${HASH}`), planHash: HASH }), "");
-});
-
-test("an advisor answer is bound to the ceiling family it was answered under; under another, or unbound, it is not an answer", () => {
-  const bound = (alias, ceiling = SONNET) => row(advisorToken({ alias, ceiling }));
-  assert.equal(advisorToken({ alias: "opus", ceiling: SONNET }), "advisor=opus~sonnet");
-  assert.equal(parseAdvisor(bound("opus")), "opus");
-  assert.equal(parseAdvisor(bound("none")), "none");
-  for (const stale of [bound("opus", OPUS), bound("none", OPUS), row("advisor=opus"), row("advisor=opus~"), row(), ""])
-    assert.equal(parseAdvisor(stale), null, stale);
-  assert.deepEqual(runAdvisor(bound("opus"), {}), { advisor: "opus", withheld: null, cap: null, capReached: false });
-  for (const stale of [bound("opus", OPUS), row("advisor=opus")])
-    assert.deepEqual(runAdvisor(stale, {}), { advisor: null, withheld: { alias: "opus", why: "not approved under this ceiling" }, cap: null, capReached: false }, stale);
-  assert.deepEqual(runAdvisor(bound("none", OPUS), {}), { advisor: null, withheld: null, cap: null, capReached: false });
-});
-
-test("a capped advisor answer passes the alias below its run total and withholds it at or above, naming the cap", () => {
-  const capped = (cap, ceiling = SONNET) => row(advisorToken({ alias: "opus", ceiling, cap }));
-  assert.equal(advisorToken({ alias: "opus", ceiling: SONNET, cap: 5 }), "advisor=opus:5~sonnet");
-  assert.equal(advisorToken({ alias: "opus", ceiling: SONNET, cap: null }), "advisor=opus~sonnet");
-  assert.equal(parseAdvisor(capped(5)), "opus", "a capped answer is an answer");
-  assert.equal(parseAdvisor(capped(5, OPUS)), null);
-  assert.deepEqual(runAdvisor(capped(5), {}), { advisor: "opus", withheld: null, cap: 5, capReached: false });
-  assert.deepEqual(runAdvisor(capped(5), {}, { used: 4 }), { advisor: "opus", withheld: null, cap: 5, capReached: false });
-  assert.deepEqual(runAdvisor(capped(5), {}, { used: 5 }),
-    { advisor: null, withheld: { alias: "opus", why: "cap of 5 consultations reached" }, cap: 5, capReached: true });
-  assert.equal(runAdvisor(capped(5), {}, { used: Infinity }).capReached, true, "an uncountable run reaches any cap");
-  assert.equal(advisorCapReachedWhy(3), "cap of 3 consultations reached");
-  assert.deepEqual(runAdvisor(row(advisorToken({ alias: "opus", ceiling: SONNET })), {}, { used: 99 }),
-    { advisor: "opus", withheld: null, cap: null, capReached: false }, "an uncapped answer ignores used");
-  for (const bad of ["0", "-1", "2.5", "x", ""])
-    assert.deepEqual(runAdvisor(row(`advisor=opus:${bad}~sonnet`), {}),
-      { advisor: null, withheld: { alias: "opus", why: `cap "${bad}" is not a positive whole number` }, cap: null, capReached: false }, bad);
-  assert.deepEqual(runAdvisor(capped(5, OPUS), {}, { used: 9 }),
-    { advisor: null, withheld: { alias: "opus", why: "not approved under this ceiling" }, cap: 5, capReached: false }, "an unbound answer is not a reached cap");
-  assert.deepEqual(runAdvisor(capped(5), { CLAUDE_CODE_DISABLE_ADVISOR_TOOL: "1" }, { used: 9 }).withheld,
-    { alias: "opus", why: "CLAUDE_CODE_DISABLE_ADVISOR_TOOL is set" }, "unavailability is named before the cap");
-});
-
-test("advisorFamily: the ceiling's own family above the fast tier, the next one up at the fast tier, none it cannot pair", () => {
-  assert.deepEqual(ADVISOR_ALIASES, ["sonnet", "opus", "fable"]);
-  assert.equal(advisorFamily(OPUS), "opus");
-  assert.equal(advisorFamily(FABLE), "fable");
-  assert.equal(advisorFamily(SONNET), "opus");
-  assert.equal(advisorFamily(HAIKU), "sonnet");
-  assert.equal(advisorFamily(UNRANKED), null);
-  assert.equal(advisorFamily("unknown"), null);
-});
-
-test("advisorUnavailable: the first reason the advisor cannot run here, else null", () => {
-  assert.equal(advisorUnavailable({}), null);
-  assert.equal(advisorUnavailable({ CLAUDE_CODE_DISABLE_ADVISOR_TOOL: "" }), null, "an empty variable is not set");
-  assert.equal(advisorUnavailable({ CLAUDE_CODE_DISABLE_ADVISOR_TOOL: "1", CLAUDE_CODE_USE_BEDROCK: "1" }), "CLAUDE_CODE_DISABLE_ADVISOR_TOOL is set");
-  for (const name of ["CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_USE_FOUNDRY"])
-    assert.equal(advisorUnavailable({ [name]: "1", DO_NOT_TRACK: "1" }), `provider ${name}`);
-  for (const name of ["CLAUDE_CODE_DISABLE_FEATURE_FLAGS", "DISABLE_TELEMETRY", "DO_NOT_TRACK", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC"])
-    assert.equal(advisorUnavailable({ [name]: "1" }), `feature flags off (${name})`);
-});
-
-test("advisorUnavailable: a gateway behind a custom ANTHROPIC_BASE_URL cannot be told to be Anthropic-managed", () => {
-  for (const url of ["", "https://api.anthropic.com", "https://api.anthropic.com/"])
-    assert.equal(advisorUnavailable({ ANTHROPIC_BASE_URL: url }), null, url);
-  for (const url of ["https://gateway.example.com", "http://api.anthropic.com", "https://api.anthropic.com/proxy", "https://api.anthropic.com.example.com", "not a url"])
-    assert.equal(advisorUnavailable({ ANTHROPIC_BASE_URL: url }), "custom ANTHROPIC_BASE_URL", url);
 });
 
 test("listedTasks: the tasks a list rule places above the session, with each rule's reason; none under the shipped policy", () => {

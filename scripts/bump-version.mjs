@@ -23,7 +23,7 @@
 // --notes-for and --subject-for are each their own mode and take no other flag. Every other flag is
 // refused as unrecognised, and a flag with no value (or a blank one) is refused too, each with exit 1.
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
-import { pathToFileURL } from "node:url";
+import { isMain } from "./is-main.mjs";
 import { parseFlags } from "./cli-flags.mjs";
 
 const PLUGIN_PATH = ".claude-plugin/plugin.json";
@@ -186,7 +186,7 @@ function main() {
 
 // CLI only, so the pure helpers above stay importable by tests. A refused run prints one prefixed
 // line rather than a stack trace, which reads as a crash in the release workflow's log.
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (isMain(import.meta.url, process.argv[1])) {
   try {
     main();
   } catch (e) {

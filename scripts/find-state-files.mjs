@@ -12,7 +12,7 @@
 import { readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { spawnSync } from "node:child_process";
-import { pathToFileURL } from "node:url";
+import { isMain } from "./is-main.mjs";
 import { parseFlags, requireValue } from "./cli-flags.mjs";
 import { worktrees } from "./git-identity.mjs";
 import { ledgerSlotState } from "./ledger-slot.mjs";
@@ -225,4 +225,4 @@ function main(argv) {
   if (resume) console.log(`resume: ${resume}`);
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) main(process.argv.slice(2));
+if (isMain(import.meta.url, process.argv[1])) main(process.argv.slice(2));

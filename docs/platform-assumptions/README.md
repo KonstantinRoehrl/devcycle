@@ -38,7 +38,7 @@ Anthropic Engineering, "Harness design for long-running application development"
 - Why it exists: no creating entry: the mechanism pre-dates the decision log, which begins 2026-07-22. Related: [docs/decisions/README.md](../decisions/README.md) 2026-07-26 — `reviewDepth: single` redefined: `code-review` is a fold-in, not the engine
 - Doc URL: https://code.claude.com/docs/en/sub-agents.md
 - Verified: verified against Claude Code 2.1.333 on 2026-12-01
-- Overlap: `/code-review` and ultrareview (https://code.claude.com/docs/en/code-review-local.md), and the advisor tool, a second model consulted for guidance mid-task (https://code.claude.com/docs/en/advisor.md)
+- Overlap: `/code-review` and ultrareview (https://code.claude.com/docs/en/code-review-local.md)
 - Retest trigger: a model release that self-reviews reliably; a first-party review that runs on a local branch inside a cycle
 - Ablation: protocol pending PC13 (#470)
 - Owner decision: kept
@@ -111,13 +111,13 @@ Anthropic Engineering, "Harness design for long-running application development"
 
 ## Platform-overlap watch list
 
-`adopted` means devcycle already uses the feature and `overlap` means it might replace the named mechanisms; a row's stamp attests the page was read and the one-line description matches it, not that the feature was tried.
+`adopted` means devcycle already uses the feature, `overlap` means it might replace the named mechanisms, and `retired` means Claude Code is removing it and devcycle no longer uses it; a row's stamp attests the page was read and the one-line description matches it, not that the feature was tried.
 
 | Feature | URL | Verified | Disposition | Mechanism ids |
 | --- | --- | --- | --- | --- |
 | `/goal` | https://code.claude.com/docs/en/goal.md | verified against Claude Code 2.1.333 on 2026-12-01 | overlap | A-5 |
 | Dynamic workflows (devcycle's `workflows/`) | https://code.claude.com/docs/en/workflows.md | verified against Claude Code 2.1.333 on 2026-12-01 | adopted | — |
-| Advisor tool | https://code.claude.com/docs/en/advisor.md | verified against Claude Code 2.1.336 on 2026-12-05 | adopted | — |
+| Advisor tool | https://code.claude.com/docs/en/advisor.md | verified against Claude Code 2.1.358 on 2026-12-24 | retired | — |
 | Agent view | https://code.claude.com/docs/en/agent-view.md | verified against Claude Code 2.1.333 on 2026-12-01 | overlap | A-5 |
 | Agent teams | https://code.claude.com/docs/en/agent-teams.md | verified against Claude Code 2.1.333 on 2026-12-01 | overlap | A-3, A-5 |
 | Cross-session messaging | https://code.claude.com/docs/en/cross-session-messaging.md | verified against Claude Code 2.1.333 on 2026-12-01 | overlap | A-5 |

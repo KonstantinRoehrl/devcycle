@@ -23,11 +23,9 @@ export function parseLedgerHeader(text) {
   return plan && cut ? { plan, base: cut[1], cutSha: cut[2] } : null;
 }
 
-/** Planned tasks: the task ids of the plan's LAST Dispatch Map (a plan may quote the heading earlier). */
+/** Planned tasks: the distinct task ids of the plan's Dispatch Map, 0 when it has none. */
 export function dispatchMapTaskCount(planText) {
-  const headings = [...planText.matchAll(/^## Dispatch Map\s*$/gm)];
-  if (!headings.length) return 0;
-  const map = parseDispatchMap(planText.slice(headings.at(-1).index));
+  const map = parseDispatchMap(planText);
   return map ? new Set([...map.values()].flat()).size : 0;
 }
 

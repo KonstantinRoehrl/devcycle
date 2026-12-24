@@ -642,6 +642,12 @@ test("a wave line after the first with no reason in parentheses is a note, never
   assert.doesNotMatch(reasoned.out, /no reason in parentheses/);
 });
 
+test("the wave-reason note reads the real Dispatch Map, not one the plan quotes earlier (#728)", () => {
+  const quote = "## Dispatch Map\n\n- Wave 8: Task 8\n- Wave 9: Task 9\n\n";
+  const r = run(COMPLETE.replace("# Plan\n", `# Plan\n${quote}`));
+  assert.doesNotMatch(r.out, /Wave [89]:/);
+});
+
 const testTask = (n, { evidence = "red-green", pin = null, step = "- [ ] step" } = {}) => [
   `### Task ${n}: T${n}`, "**Files:**", `- Create: \`m${n}.mjs\``, `- Test: \`m${n}.test.mjs\``, "**Interfaces:**", "- Consumes: nothing.",
   "**Dependencies:** none (completely independent)", `**Evidence:** ${evidence}`, ...(pin ? [`**Test command:** \`${pin}\``] : []),

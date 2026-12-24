@@ -9,7 +9,8 @@ import { createHash } from "node:crypto";
 import { mkdirSync, readdirSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join, sep } from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
+import { isMain } from "./is-main.mjs";
 // The one owner of CLI flag parsing across the scripts; an unrecognised flag is fatal here rather
 // than a silent no-op that would profile the default corpus instead of the one asked for.
 import { parseFlags, requireValue } from "./cli-flags.mjs";
@@ -1605,7 +1606,7 @@ export function formatComplianceCandidate(c) {
   if (c.type === "sensor-inactive")
     return `CANDIDATE: sensor-inactive stage=${c.stage} plannedTasks=${c.plannedTasks} sessions=${c.sessions_sampled}${span} — a planning stage produced a plan but recorded no agent-depth rows (is the dispatch-sensor hook loaded?)`;
   if (c.type === "mod-inactive")
-    return `CANDIDATE: mod-inactive depthRows=${c.depthRows} sessions=${c.sessions_sampled}${span} — a run recorded agent-depth rows but no agent-trace rows, so the hooks module did not run (Claude Code below 2.1.287, allowManagedModsOnly, --bare/--safe-mode/disableAllHooks, or the session never joined the run)`;
+    return `CANDIDATE: mod-inactive depthRows=${c.depthRows} sessions=${c.sessions_sampled}${span} — a run recorded agent-depth rows but no agent-trace rows, so the hooks module did not run (Claude Code below 2.1.354, allowManagedModsOnly, --bare/--safe-mode/disableAllHooks, or the session never joined the run)`;
   return `CANDIDATE: general-purpose-search count=${c.count}/${c.total} sessions=${c.sessions_sampled}${span}`;
 }
 
@@ -2024,8 +2025,8 @@ export function journalEvents(record) {
 }
 
 // Markers that a gate, review or check ran, or which review engine ran: none is friction, whatever
-// its result. A stop request between driven sessions, the stop at an advisor cap the person set, and a
-// brainstorm's research verdict are markers too.
+// its result. A stop request between driven sessions and a brainstorm's research verdict are markers
+// too, and so is `advisor-cap`, which only older records carry.
 const NEUTRAL_EVENTS = new Set(["gate-ran", "spec-review", "review-depth", "stop-request", "advisor-cap", "research-verdict"]);
 
 export function impactScores(record, costByStage) {
@@ -3808,4 +3809,4 @@ export function issueDraftLines(draft) {
   ];
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) main();
+if (isMain(import.meta.url, process.argv[1])) main();

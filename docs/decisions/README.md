@@ -5,6 +5,77 @@ reversal have somewhere to point. Newest first. Each entry: the decision, why, a
 supersedes. Historical documents (the dry-run report, platform notes, the founding spec)
 are evidence of their moment — they get a forward pointer here, never a rewrite.
 
+## 2026-12-24 — Dispatch naming, effort and API failures are read from what Claude Code states (#738)
+
+**Decision:** three values come from Claude Code's own fields, with the older rule as the fallback where a field is missing.
+
+- **Dispatch naming:** the sidecar's `modelNotNamed` and `launchedOnNamedModel` decide `explicitModel`.
+- **Effort:** `CLAUDE_EFFORT`, else the first of managed, local, project and user settings that sets a level for the model, its `modelSettings` entry before its `effortLevel`, capped by the lowest `maxEffortLevel`. The user file's `effortLevel` does not count from Opus, Sonnet and Haiku 5.5 and Fable 5.2 on, nor for a model of another family (such as Mythos) or whose version cannot be read. Two `modelSettings` entries in one file that both match a model alias leave the level unknown. Otherwise no level is known, and the driver passes no `--effort`.
+- **API failures:** the result's `api_error_status` and `terminal_reason` and the last `system/api_retry` come before the error's wording. Every 400 ends the run with its message (exit 3), as the user decided on 2026-12-24. A prompt too long and a 413 still get a fresh session.
+
+**Why:** each old rule had drifted. A resolved model id read as a named model, a user-level effort that Claude Code ignores could reach a driven session as its `--effort`, and a reworded message could turn a stop into a retry.
+
+**Cost:** a 400 that came from one session's own conversation now ends an unattended run that a fresh session might have carried on. None was found in the local transcripts, where 65 API errors were counted (2026-12-24).
+
+**Not done:** an `env` block in a settings file that sets `CLAUDE_CODE_EFFORT_LEVEL` may outrank the driver's `--effort`; this is untested. No stream that ended on a 400 was captured, so those fields rest on the documentation.
+
+**Supersedes:** "Effort precedence" in the 2026-10-25 entry on driven-run economy, for the order of the settings. Also the unattended driver's rule that a 400 caused by one session's own conversation starts a fresh session, which never had an entry of its own.
+
+```text
+budget: surface-budget.json surfaceTotal 8452
+```
+
+## 2026-12-24 — The advisor is removed (#726)
+
+**Decision:** an unattended run no longer offers, passes, counts or shows the Claude Code advisor. The start question, the `advisor=` answer and its cap, the `advisor-cap` stop, the consultation lines and the totals in the band, `--status` and the log are gone. A state file that still carries `advisor=` resumes as if it did not, and a run that had stopped on `advisor-cap` is asked about like any other stop. The run-record schema still accepts the old `advisor*` fields, and it and doctor still know the `advisor-cap` event.
+
+**Why:** Claude Code turns the advisor off from 2027-01-05 (the `advisor-availability` row of `references/platform-sources.md` § Facts holds the dates) and recommends one strong model instead. Keeping it behind the variable that re-enables it would keep all of its code, and two open defects of its cost and depth figures, for a feature on its way out.
+
+**Not done:** the depth and cost figures of old sessions that used an advisor are not corrected (#688 tracks doctor's cost). A user's own `advisorModel` setting still applies to driven sessions until Claude Code turns the advisor off.
+
+**Supersedes:** 2026-12-13 — the band header's advisor total (#578); 2026-12-09 — the advisor's cap, its questions and its run-record fields (#557, #558, #520), except the `rate-limit-event` fact; the advisor half of 2026-12-04 — the advisor and per-dispatch effort are stamped platform facts (#533); only the advisor part of 2026-12-04 — implementers climb a ladder on verified failures, and no pre-dispatch fact routes a task (#533, #521): the start question, and `model=` clearing `advisor=`.
+
+## 2026-12-24 — The Claude Code floor is 2.1.354 (#730)
+
+**Decision:** the supported floor rises from 2.1.287 to 2.1.354, and what only older releases needed goes with it: the drive band's column correction below 2.1.292, the version check before a retry raises a subagent's effort, the hooks tests' skip where `ui.notify` is missing, and the manifest's `types` key.
+
+**Why:** the fast tier is Sonnet 5.6, which Claude Code runs from 2.1.354 on (`model-config` docs page, read 2026-12-24), and the unattended driver starts its sessions on it. A release below that can refuse each driven session, and the driver would see only a stall. 2.1.354 is the lowest release that settles this; a higher floor would shut out more users for nothing devcycle needs. Without the `types` key `claude plugin validate --strict` passes on 2.1.354, 2.1.357 and 2.1.358, and Claude Code still finds `types/index.d.ts` by its path.
+
+**Cost:** on the day of the change npm's `stable` tag is 2.1.352, below the floor, so a user on that channel has to wait for it to move or install `latest`. Below the floor the hooks module stays off; nothing else checks the version.
+
+**Not done:** hooks do not use `onFailure` yet (#731), and `hooks/dispatch-sensor.mjs` still reads its values as before (#738).
+
+**Supersedes:** "The floor stays 2.1.287" in the 2026-11-25 entry on the Claude Code versions CI tests, and its boundary values for `tests/mod/guard.test.ts`, now 2.1.353 and 2.1.354.
+
+```text
+claude-code-floor: 2.1.354
+```
+
+## 2026-12-24 — The one-Bash-call rule has no version cutoff (#715)
+
+**Decision:** `references/delegation.md` § One Bash call per response binds on every Claude Code version and names the three refusal texts: two on the call a hook rewrote, one on the calls beside it.
+
+**Why:** the cutoff at 2.1.353 rested on one day of data. Auto mode refused 51 calls on 2.1.357 and 5 on 2.1.358, 14 of them calls that only shared a response with a rewritten one, which is the loss the rule prevents (`docs/platform-notes.md` § (q)).
+
+**Cost:** no parallel `Bash` calls, also for users without a rewriting hook. Limiting the rule to sessions with such a hook was not chosen: an agent cannot tell, and the session-start notice that told it was removed with #620.
+
+**Supersedes:** the version cutoff in 2026-12-19 — Retire the rewrite-hook notice; the one-Bash rule binds before Claude Code 2.1.353 (#620). The rest of that entry stands.
+
+## 2026-12-24 — Every committing path derives the target repo's commit convention (#729)
+
+**Decision:** the fast path, the sweep, the learn run and the maintenance pass take their commit subjects from `references/commit-convention.md`, as execution already did, instead of naming Conventional Commits. The fast path and the maintenance pass now read that file's § Deriving the convention, which raises both ceilings below by about 1.1 KB. The other two already read the whole file.
+
+**Why:** in a repo whose subjects carry ticket ids, those four paths were told to commit in the wrong format. Naming the owner without reading it would leave the session without the derivation steps.
+
+**Not done:** a pull request title must still parse as a Conventional Commit in `playbooks/finishing-the-cycle.md`; #729 does not cover that rule.
+
+**Supersedes:** nothing.
+
+```text
+budget: context-budget.json playbooks/maintaining-the-repo.md 100759
+budget: context-budget.json playbooks/taking-the-fast-path.md 30463
+```
+
 ## 2026-12-24 — The fast path's bookkeeping is one script, and its full checks run once (#675)
 
 **Decision:** `scripts/fast-path.mjs` writes the fast path's report, loop status, `stage` row and state change in two calls, `review` and `close`, and refuses a `resolved` status that no accepting findings file supports. The full check list runs once, after the review. `fast-path → finish` is a fixed `Continue` row. A repo may name a command in `.claude/devcycle-instructions.json`, run once after the short path is confirmed. The reviewer's model is printed by the script, which treats the change as written on the session's model. The playbook no longer has the session read `references/evidence.md` § File-backed evidence and § Reviewer verdicts, or all of `references/branch.md`.

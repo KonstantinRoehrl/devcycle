@@ -169,13 +169,6 @@ test('a narrow band drops the separators, then windows the strip around the curr
   await ui.unmount();
 });
 
-test('on 2.1.287 bodyColumns still counts the band\'s five mark cells, so the band lays out five narrower', async ($, on) => {
-  const narrow = `  waves  … ✓2 2/2 ●3 1/3 ○4 0/2 ○5 0/2 …${' '.repeat(6)}6/14 committed`;
-  const { ui } = await drawn($, on, { base: '2.1.287', progress: progress() }, AT('2026-10-25T09:12:10Z'), { columns: 65 });
-  expect((await lines(ui))[1]).toBe(narrow);
-  await ui.unmount();
-});
-
 test('the separators go before any windowing', async ($, on) => {
   const { ui } = await drawn($, on, { progress: progress() }, AT('2026-10-25T09:12:10Z'), { columns: 70 });
   expect((await lines(ui))[1]).toBe(`  waves  ✓1 3/3 ✓2 2/2 ●3 1/3 ○4 0/2 ○5 0/2 ○6 0/1${' '.repeat(6)}6/14 committed`);
@@ -232,12 +225,6 @@ test('a dispatch\'s health: elapsed time and tool calls while it runs, silent an
   await ui.unmount();
 });
 
-test('on 2.1.287 the health rows draw the same, one line each', async ($, on) => {
-  const { ui } = await drawn($, on, { base: '2.1.287', progress: withHealth() }, AT('2026-10-25T09:12:10Z'), { columns: 90 });
-  expect((await lines(ui)).slice(2)).toEqual(HEALTH_ROWS);
-  await ui.unmount();
-});
-
 // The renderer truncates a row from its tail (wrap: 'truncate'); `lines` reads the row whole, so the
 // order of the parts is what decides which one a narrow terminal drops first.
 test('a row puts its rejection warning ahead of its tool calls, so truncation takes the tool calls first', async ($, on) => {
@@ -288,35 +275,11 @@ test('v2: the driver row, the live session row and each running dispatch with it
   await ui.unmount();
 });
 
-const ADVISOR = { alias: 'opus', calls: 22, costUsd: 9.8, unmeasured: 0, countUnknown: false };
 const PLAIN_HEADER = '⠙ devcycle drive · driver Opus-5.5 (high) · ctx 23% · 1h02m · 230.1k tok';
 
-test('v2: the header carries the run\'s advisor count and cost after the elapsed time', async ($, on) => {
-  const { ui } = await drawn($, on, { progress: progressV2({ advisor: ADVISOR }) }, AT('2026-10-25T09:12:10Z'), { columns: 140 });
-  expect((await lines(ui))[0]).toBe('⠙ devcycle drive · driver Opus-5.5 (high) · ctx 23% · 1h02m · advisor opus 22× $9.80 · 230.1k tok');
-  await ui.unmount();
-});
-
-test('v2: an unmeasured advisor cost reads cost unknown, never $0.00', async ($, on) => {
-  const { ui } = await drawn($, on, { progress: progressV2({ advisor: { ...ADVISOR, calls: 9, costUsd: 0, unmeasured: 1 } }) }, AT('2026-10-25T09:12:10Z'), { columns: 140 });
-  expect((await lines(ui))[0]).toBe('⠙ devcycle drive · driver Opus-5.5 (high) · ctx 23% · 1h02m · advisor opus 9× cost unknown · 230.1k tok');
-  await ui.unmount();
-});
-
-test('v2: a partly measured advisor cost reads as a floor', async ($, on) => {
-  const { ui } = await drawn($, on, { progress: progressV2({ advisor: { ...ADVISOR, costUsd: 4.27, unmeasured: 1 } }) }, AT('2026-10-25T09:12:10Z'), { columns: 140 });
-  expect((await lines(ui))[0]).toBe('⠙ devcycle drive · driver Opus-5.5 (high) · ctx 23% · 1h02m · advisor opus 22× ≥ $4.27 · 230.1k tok');
-  await ui.unmount();
-});
-
-test('v2: a header with no room for the advisor drops it whole and keeps the elapsed time', async ($, on) => {
-  const { ui } = await drawn($, on, { progress: progressV2({ advisor: ADVISOR }) }, AT('2026-10-25T09:12:10Z'), { columns: PLAIN_HEADER.length });
-  expect((await lines(ui))[0]).toBe(PLAIN_HEADER);
-  await ui.unmount();
-});
-
-test('v2: no advisor key, no advisor segment', async ($, on) => {
-  const { ui } = await drawn($, on, { progress: progressV2() }, AT('2026-10-25T09:12:10Z'), { columns: 140 });
+test('v2: a progress file that still carries an advisor total draws the plain header', async ($, on) => {
+  const advisor = { alias: 'opus', calls: 22, costUsd: 9.8, unmeasured: 0, countUnknown: false };
+  const { ui } = await drawn($, on, { progress: progressV2({ advisor }) }, AT('2026-10-25T09:12:10Z'), { columns: 140 });
   expect((await lines(ui))[0]).toBe(PLAIN_HEADER);
   await ui.unmount();
 });

@@ -56,6 +56,15 @@ test("a deny in a managed drop-in clamps", () => {
   assert.deepEqual(result.reasons, [REASONS.deny]);
 });
 
+test("DEVCYCLE_MANAGED_SETTINGS_DIR does not move the managed directory of the push decision", () => {
+  const { repo, env } = fixture();
+  const standIn = makeTempDir("devcycle-git-policy-stand-in-");
+  writeFileSync(join(standIn, "managed-settings.json"), JSON.stringify(denyPush));
+  // The default managed directory is the machine's own, so the two decisions are compared, not pinned.
+  const decide = (extra) => effectiveGitPolicy({ configured: "open-pr", branch: "topic", repoRoot: repo, env: { ...env, ...extra } });
+  assert.deepEqual(decide({ DEVCYCLE_MANAGED_SETTINGS_DIR: standIn }), decide({}));
+});
+
 test("the default branch with origin/HEAD unset clamps", () => {
   const result = fixture().run("push-allowed", "main");
   assert.deepEqual(result, { configured: "push-allowed", effective: "local-commits-only", reasons: [REASONS.protectedBranch] });

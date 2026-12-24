@@ -111,8 +111,8 @@ devcycle depends on the [superpowers] plugin. Installing devcycle installs it
 automatically from the official Claude Code plugin directory; afterwards
 `claude plugin list` shows both `devcycle` and `superpowers` as enabled.
 
-Requires Claude Code 2.1.287 or later — earlier releases reject the manifest's `userConfig` pick-lists
-(before 2.1.271) or run an earlier hooks-module API, under which devcycle's hooks module stays off.
+Requires Claude Code 2.1.354 or later, the first release that runs Sonnet 5.6, which devcycle picks for
+unattended sessions and for the first attempt at each planned task. On an earlier release its hooks module also stays off.
 
 On Windows, devcycle also needs [Git for Windows](https://gitforwindows.org/): its commands run in the Bash tool, the on-device stage launches the app through Git for Windows' `sh`, and stopping or listing processes uses its `ps` and `kill`. When devcycle cannot find one of them, it stops and names the missing tool; set `CLAUDE_CODE_GIT_BASH_PATH` to Git for Windows' `bin\bash.exe` if it is installed somewhere unusual.
 

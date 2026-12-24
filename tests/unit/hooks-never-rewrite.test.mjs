@@ -1,6 +1,6 @@
 // #620: devcycle's own hooks never rewrite a Bash call's input. A PreToolUse hook that answers with
-// updatedInput makes auto mode on Claude Code before 2.1.353 refuse that call and every other call in
-// its response (docs/platform-notes.md § (q)); devcycle's guards deny or stay silent, never rewrite.
+// updatedInput can make auto mode refuse that call and every other call in its response
+// (docs/platform-notes.md § (q)); devcycle's guards deny or stay silent, never rewrite.
 import test from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";

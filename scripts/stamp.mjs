@@ -3,7 +3,7 @@
 // journal, ledger, state file, and distilling checkpoint all already use: YYYY-MM-DDTHH:MM:SSZ,
 // milliseconds stripped. Coordinator timestamp sites call `node scripts/stamp.mjs now` instead of
 // narrating an estimated time (issue #103).
-import { pathToFileURL } from "node:url";
+import { isMain } from "./is-main.mjs";
 
 // The canonical ISO-8601 UTC seconds form of an epoch-milliseconds instant; `now()` stamps the clock with it.
 export const isoSeconds = (ms) => new Date(ms).toISOString().replace(/\.\d{3}Z$/, "Z");
@@ -21,4 +21,4 @@ function main(argv) {
   process.stdout.write(now() + "\n");
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) main(process.argv);
+if (isMain(import.meta.url, process.argv[1])) main(process.argv);

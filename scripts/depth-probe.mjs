@@ -57,6 +57,9 @@
 // subtype, compactMetadata.trigger verified against Claude Code 2.1.310 on 2026-12-03
 // version — run-conditions.mjs
 // version verified against Claude Code 2.1.357 on 2026-12-23
+// subagents/*.meta.json modelNotNamed — dispatch-sensor.mjs
+// subagents/*.meta.json launchedOnNamedModel — dispatch-sensor.mjs
+// modelNotNamed, launchedOnNamedModel verified against Claude Code 2.1.358 on 2026-12-24 (the `sidecar-model-flags` row of `references/platform-sources.md` § Facts)
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { basename, isAbsolute, join, resolve } from "node:path";
 import platform from "../workflows/lib/platform.js";

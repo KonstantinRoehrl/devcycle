@@ -88,7 +88,7 @@ test("a watch-list row needs an https:// URL, a well-formed stamp and a known di
   const cases = [
     [row("`/goal`", "—", STAMP, "overlap", "A-1"), `${P}: watch list \`/goal\`: URL "—" is not an https:// URL`],
     [row("`/goal`", GOAL_URL, "checked 2026-12-01", "overlap", "A-1"), `${P}: watch list \`/goal\`: Verified "checked 2026-12-01" is not "verified against Claude Code X.Y.Z on YYYY-MM-DD"`],
-    [row("`/goal`", GOAL_URL, STAMP, "maybe", "A-1"), `${P}: watch list \`/goal\`: disposition "maybe" is not adopted or overlap`],
+    [row("`/goal`", GOAL_URL, STAMP, "maybe", "A-1"), `${P}: watch list \`/goal\`: disposition "maybe" is not adopted, overlap or retired`],
   ];
   for (const [bad, message] of cases) assert.deepEqual(assumptionErrors(register({ rows: [bad, WORKFLOWS_ROW] })), [message]);
 });
@@ -101,6 +101,12 @@ test("an overlap row names at least one existing mechanism id; an adopted row ma
     `${P}: watch list \`/goal\`: names A-9, which is no entry`,
   ]);
   assert.deepEqual(assumptionErrors(register({ rows: [row("Mods", "https://code.claude.com/docs/en/plugins/mods/overview.md", STAMP, "adopted", "A-2")] })), []);
+});
+
+test("a retired row may name no mechanism id, and a named one must still exist", () => {
+  const retired = (ids) => row("Advisor tool", "https://code.claude.com/docs/en/advisor.md", STAMP, "retired", ids);
+  assert.deepEqual(assumptionErrors(register({ rows: [retired("—"), WORKFLOWS_ROW] })), []);
+  assert.deepEqual(assumptionErrors(register({ rows: [retired("A-9"), WORKFLOWS_ROW] })), [`${P}: watch list Advisor tool: names A-9, which is no entry`]);
 });
 
 test("a watch-list row with the wrong number of cells fails, naming its first cell", () => {

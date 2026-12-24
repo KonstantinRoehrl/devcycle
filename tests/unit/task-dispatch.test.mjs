@@ -1,16 +1,15 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import { spawn, spawnSync } from "node:child_process";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
-import { claudeAt, makeRepo, PLUGIN_DIR, sh, spacedPluginCopy, writeInto } from "./helpers.mjs";
+import { HIGH_EFFORT, makeRepo, PLUGIN_DIR, sh, spacedPluginCopy, writeInto } from "./helpers.mjs";
 import { briefPathFor, readDispatchFacts } from "../../scripts/task-dispatch.mjs";
 import { baseProofState } from "../../scripts/base-proof.mjs";
-import { advisorToken, advisorUnavailable, escalationPlanHash, CAPPED_OUTCOME_RE } from "../../scripts/model-policy.mjs";
+import { escalationPlanHash, CAPPED_OUTCOME_RE } from "../../scripts/model-policy.mjs";
 import { isNoVerdict, retryCount, taskEntries, unparseableFindings, MISSING_FINDINGS } from "../../scripts/task-ledger.mjs";
 import { deathsOf } from "../../scripts/dispatch-health.mjs";
-import { gitToplevel, repoSlug } from "../../scripts/run-record.mjs";
 import { acquireDriveLock, driveTokenHash, releaseDriveLock } from "../../scripts/drive-lock.mjs";
 import { fileURLToPath } from "node:url";
 import platform from "../../workflows/lib/platform.js";
@@ -552,7 +551,7 @@ const routingOf = (repo, role, round, retry) => readDispatchFacts(repo, { task: 
 
 test("an implementer climbs one rung per verified failure, and records the facts it was routed on", () => {
   const repo = routedRepo({ files: ["src/a.mjs", "src/b.mjs"], deps: "Task 2 (consumes its X interface)" });
-  const env = claudeAt("2.1.336");
+  const env = HIGH_EFFORT;
   const first = dispatch(repo, [...implementer, "--orchestrator", OPUS], undefined, env);
   assert.equal(first.status, 0, first.stderr);
   assert.deepEqual([first.out.model, first.out.effort, first.out.rung, first.out.modelOutcome], [SONNET, "inherit", 1, `model fast:${SONNET} (rung 1)`]);
@@ -572,20 +571,18 @@ test("an implementer climbs one rung per verified failure, and records the facts
   assert.equal("dispatchModel" in routingOf(repo, "implementer", 2, 3), false, "a dispatch with no override records no alias");
 });
 
-test("rung 2 is skipped when the session's Claude Code cannot take a per-dispatch effort", () => {
-  for (const env of [claudeAt("2.1.287"), { ...claudeAt("2.1.336"), CLAUDE_CODE_EFFORT_LEVEL: "high" }]) {
-    const repo = routedRepo();
-    verdictLine(repo, "rejected (blocking 1)", 1, 0);
-    const r = dispatch(repo, [...implementer, "--round", "1", "--orchestrator", OPUS], undefined, env);
-    assert.equal(r.status, 0, r.stderr);
-    assert.equal(r.out.modelOutcome, "model session (rung 3, rung 2 skipped: effort not reachable)");
-  }
+test("rung 2 is skipped while CLAUDE_CODE_EFFORT_LEVEL keeps a per-dispatch effort from the subagent", () => {
+  const repo = routedRepo();
+  verdictLine(repo, "rejected (blocking 1)", 1, 0);
+  const r = dispatch(repo, [...implementer, "--round", "1", "--orchestrator", OPUS], undefined, { ...HIGH_EFFORT, CLAUDE_CODE_EFFORT_LEVEL: "high" });
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(r.out.modelOutcome, "model session (rung 3, rung 2 skipped: effort not reachable)");
 });
 
 test("a reviewer follows the class its implementer's round ran on, and records the diff it measured", () => {
   const repo = routedRepo({ files: ["src/a.mjs", "src/b.mjs"] });
   writeInto(repo, "src/a.mjs", "a\nb\n");
-  dispatch(repo, [...implementer, "--orchestrator", OPUS], undefined, claudeAt("2.1.336"));
+  dispatch(repo, [...implementer, "--orchestrator", OPUS], undefined, HIGH_EFFORT);
   const r = dispatch(repo, [...reviewer, "--orchestrator", OPUS]);
   assert.equal(r.status, 0, r.stderr);
   assert.deepEqual([r.out.model, r.out.rung, r.out.modelOutcome], [SONNET, null, `model fast:${SONNET} (review, class step 0)`]);
@@ -610,61 +607,16 @@ test("a reviewer follows the class its implementer's round ran on, and records t
   assert.equal(routingOf(unreadable, "reviewer", 1, 0)?.diffMeasured, false);
 });
 
-// Empties every variable that would withhold the advisor, so an inherited opt-out decides no case.
-function advisorClearEnv() {
-  const env = { ...process.env };
-  const cleared = {};
-  for (let why; (why = advisorUnavailable(env)); ) {
-    const name = why.match(/[A-Z_]{8,}/)[0];
-    delete env[name];
-    cleared[name] = "";
-  }
-  return cleared;
-}
-
-const answered = (alias, ceiling = OPUS) => ` ${advisorToken({ alias, ceiling })}`;
-test("a driven dispatch records the advisor the driver passes, and none where it withholds the row's", () => {
-  for (const [extra, env, advisor] of [
-    [answered("opus"), {}, "opus"],
-    ["", {}, "none"],
-    [answered("none"), {}, "none"],
-    [answered("opus"), { DISABLE_TELEMETRY: "1" }, "none"],
-    [answered("opus"), { CLAUDE_CODE_DISABLE_ADVISOR_TOOL: "1" }, "none"],
-    [answered("opus"), { CLAUDE_CODE_USE_BEDROCK: "1" }, "none"],
-    [answered("opus"), { ANTHROPIC_BASE_URL: "https://gateway.example.com" }, "none"],
-    [answered("opus", SONNET), {}, "none"],
-    [" advisor=opus", {}, "none"],
-    [answered("haiku"), {}, "none"],
-  ]) {
-    const repo = repoWithState([`- drive: auto model=${OPUS} effort=high opted=2026-12-05T09:00:00Z via=answer${extra}`]);
+test("a driven dispatch records no advisor, whatever a leftover advisor= answer says", () => {
+  for (const leftover of ["", " advisor=opus~opus", " advisor=opus:2~opus", " advisor=opus"]) {
+    const repo = repoWithState([`- drive: auto model=${OPUS} effort=high opted=2026-12-05T09:00:00Z via=answer${leftover}`]);
     writeInto(repo, "docs/plan.md", "### Task 5: T\n**Files:**\n- Modify: `src/a.mjs`\n**Dependencies:** none\n**Evidence:** red-green\n");
-    const session = { ...advisorClearEnv(), ...env, DEVCYCLE_DRIVE_TOKEN: TOKEN };
     for (const [role, args, round] of [["implementer", implementer, 0], ["reviewer", reviewer, 1]]) {
-      const r = withDriveLock(repo, () => dispatch(repo, [...args, "--orchestrator", SONNET], undefined, session));
+      const r = withDriveLock(repo, () => dispatch(repo, [...args, "--orchestrator", SONNET], undefined, { DEVCYCLE_DRIVE_TOKEN: TOKEN }));
       assert.equal(r.status, 0, r.stderr);
-      assert.deepEqual([routingOf(repo, role, round, 0).ceiling, routingOf(repo, role, round, 0).advisor], [OPUS, advisor],
-        `${role}${extra} ${JSON.stringify(env)}`);
+      const facts = routingOf(repo, role, round, 0);
+      assert.deepEqual([facts.ceiling, "advisor" in facts], [OPUS, false], `${role}${leftover}`);
     }
-  }
-});
-
-test("a driven dispatch records no advisor once the run has used its cap, or used it uncountably", () => {
-  for (const [rows, advisor] of [
-    [[], "opus"],
-    [[{ kind: "drive", advisorCalls: 1, advisorCostUsd: 0.1 }], "opus"],
-    [[{ kind: "drive", advisorCalls: 1, advisorCostUsd: 0.1 }, { kind: "drive", advisorCalls: 1, advisorCostUsd: 0.1 }], "none"],
-    [[{ kind: "drive", advisorCountUnknown: true }], "none"],
-  ]) {
-    const repo = repoWithState([`- drive: auto model=${OPUS} effort=high opted=2026-12-05T09:00:00Z via=answer ${advisorToken({ alias: "opus", ceiling: OPUS, cap: 2 })}`]);
-    writeInto(repo, "docs/plan.md", "### Task 5: T\n**Files:**\n- Modify: `src/a.mjs`\n**Dependencies:** none\n**Evidence:** red-green\n");
-    const runs = makeTempDir("task-dispatch-cap-runs-");
-    const record = join(runs, repoSlug(gitToplevel(repo)), `${RUN}.jsonl`);
-    mkdirSync(dirname(record), { recursive: true });
-    writeFileSync(record, rows.map((row) => JSON.stringify(row)).join("\n") + "\n");
-    const session = { ...advisorClearEnv(), DEVCYCLE_DRIVE_TOKEN: TOKEN, DEVCYCLE_RUNS_DIR: runs };
-    const r = withDriveLock(repo, () => dispatch(repo, [...implementer, "--orchestrator", SONNET], undefined, session));
-    assert.equal(r.status, 0, r.stderr);
-    assert.equal(routingOf(repo, "implementer", 0, 0).advisor, advisor, JSON.stringify(rows));
   }
 });
 
@@ -672,7 +624,6 @@ test("a requested model is recorded as asked, and a pinned older id beside the a
   const asked = routedRepo();
   dispatch(asked, [...implementer, "--orchestrator", OPUS, "--model", SONNET]);
   assert.equal(routingOf(asked, "implementer", 0, 0).requestedModel, SONNET);
-  assert.equal("advisor" in routingOf(asked, "implementer", 0, 0), false, "an interactive dispatch records no advisor");
   const older = "claude-sonnet-4-5";
   const pinned = routedRepo();
   const r = dispatch(pinned, [...implementer, "--orchestrator", OPUS, "--model", older]);
@@ -779,14 +730,13 @@ test("a reviewer's row, and a re-attempt's, carry the steps fact the implementer
   dispatch(repo, [...implementer, "--reattempt", "--orchestrator", OPUS], "");
   assert.equal(routingOf(repo, "implementer", 0, 1).stepsUnspecified, true, "the re-sent brief is the same brief");
   verdictLine(repo, "rejected (blocking 1)", 1, 0);
-  dispatch(repo, [...implementer, "--round", "1", "--orchestrator", OPUS], undefined, claudeAt("2.1.336"));
+  dispatch(repo, [...implementer, "--round", "1", "--orchestrator", OPUS], undefined, HIGH_EFFORT);
   dispatch(repo, ["--run", RUN, "--task", "5", "--role", "reviewer", "--round", "2", "--orchestrator", OPUS]);
   assert.equal(routingOf(repo, "reviewer", 2, 1).stepsUnspecified, false, "a fix pass sends its own brief");
 });
 
 // The implementer's and then the reviewer's dispatch in a driven run, under a plugin copy whose list
 // rule catches every task: the shipped rule set lists none. Each of `failures` is a rejected round before them.
-// A retry asks Claude Code for its version, and the copy holds no CI pin to fall back on, so the run brings its own.
 function listedRound(token, { knobs: set, failures = 0 } = {}) {
   const plugin = spacedPluginCopy();
   const policyPath = join(plugin, "references/model-policy.json");
@@ -801,7 +751,7 @@ function listedRound(token, { knobs: set, failures = 0 } = {}) {
   }
   const run = (args) => {
     const ran = withDriveLock(repo, () => spawnSync(process.execPath, [join(plugin, "scripts/task-dispatch.mjs"), ...args],
-      { cwd: repo, input: "# b\n", encoding: "utf8", env: { ...childEnv(), ...claudeAt("2.1.336"), DEVCYCLE_DRIVE_TOKEN: TOKEN } }));
+      { cwd: repo, input: "# b\n", encoding: "utf8", env: { ...childEnv(), ...HIGH_EFFORT, DEVCYCLE_DRIVE_TOKEN: TOKEN } }));
     assert.equal(ran.status, 0, ran.stdout + ran.stderr);
     return JSON.parse(ran.stdout);
   };

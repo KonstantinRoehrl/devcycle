@@ -253,7 +253,7 @@ function engineDouble(repo) {
   const read = (path) => readFileSync(path, "utf8");
   const $ = {
     session: {
-      version: async () => ({ version: "2.1.292", base: "2.1.292" }),
+      version: async () => ({ version: "2.1.354", base: "2.1.354" }),
       cwd: async () => root,
       id: async () => SESSION_ID,
       surfaces: async () => ["terminal"],

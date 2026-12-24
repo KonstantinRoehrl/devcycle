@@ -39,8 +39,14 @@ export const depthClass = (tokens, window) => (window == null ? "unknown" : BAND
 // The planning role a dispatch description names: the `plan-<role>: ` prefix and nothing else.
 const ROLE_PREFIX = /^plan-(spike|research|drafter|checker|repair): /;
 export const roleOf = (description) => (typeof description === "string" ? ROLE_PREFIX.exec(description)?.[1] ?? null : null);
-// A fork records `model: "inherit"` in its sidecar: it took its parent's model rather than being given one.
-export const namesModel = (sidecar) => typeof sidecar.model === "string" && sidecar.model !== "" && sidecar.model !== "inherit";
+// Whether a dispatch was given a model. The sidecar says so itself (row `sidecar-model-flags` of
+// references/platform-sources.md § Facts). One with neither flag is judged by its `model`, where a fork
+// records "inherit": it took its parent's model rather than being given one.
+export function namesModel(sidecar) {
+  if (sidecar.modelNotNamed === true) return false;
+  if (sidecar.launchedOnNamedModel === true) return true;
+  return typeof sidecar.model === "string" && sidecar.model !== "" && sidecar.model !== "inherit";
+}
 // A checker dispatch's "plan-checker: round <n>" tag: the n-th re-check of one plan, so doctor counts rounds, not agents.
 const ROUND_TAG = /^plan-checker: round (\d+)\b/;
 export const roundOf = (description) => (typeof description === "string" ? Number(ROUND_TAG.exec(description)?.[1] ?? NaN) || null : null);
