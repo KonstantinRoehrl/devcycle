@@ -71,14 +71,11 @@ node "${CLAUDE_PLUGIN_ROOT}/scripts/resolve-knobs.mjs" \
 6. **Mark** the stage in progress:
    `node "${CLAUDE_PLUGIN_ROOT}/scripts/handoff-mark.mjs" --state .devcycle/state.md --pending`.
 
-While reading the plugin version, also run the evidence-contract staleness preflight: `node
-"${CLAUDE_PLUGIN_ROOT}/scripts/contract-staleness-check.mjs" --plugin-root "${CLAUDE_PLUGIN_ROOT}"
---repo-root <the target repo root>`. It is advisory and never blocks — on a `stale` line, surface
-its reinstall warning to the user before triage; any other line proceeds silently. Alongside it, run
-the self-development preflight: `node "${CLAUDE_PLUGIN_ROOT}/scripts/self-dev-check.mjs" --preflight
---repo <the target repo root>`. It is inert unless the repo under work is this plugin's own source,
-and advisory even there (every outcome exits 0) — but it records the installed-plugin baseline the
-finish stage's landing gate reads. Surface any line it prints alongside the staleness warning.
+While reading the plugin version, also run the self-development preflight: `node
+"${CLAUDE_PLUGIN_ROOT}/scripts/self-dev-check.mjs" --preflight --repo <the target repo root>`. It is
+inert unless the repo under work is this plugin's own source, and advisory even there (every outcome
+exits 0) — but it records the installed-plugin baseline the finish stage's landing gate reads.
+Surface any line it prints before triage, a reinstall warning above all.
 
 ## Triage the input
 

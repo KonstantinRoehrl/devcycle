@@ -392,6 +392,12 @@ not measured here. Also not re-measured, and resting on their earlier basis: `ag
 `agent_id` on a call from inside a subagent, the value of `cwd`, the `tool_input.command` field
 (only top-level key names were logged), and hook discovery on install or enable.]
 
+[Added 2026-12-23: `hooks/hooks.json` registers the sensor with `"async": true` (#650). Per the
+Claude Code hooks reference, § Run hooks in the background, read that day, Claude Code goes on
+without waiting for such a hook, does not enforce its `timeout` once it runs in the background, and
+a `claude -p` session ends one still running at teardown. These are the page's statements, not
+measured here, and the stamp above does not cover them.]
+
 ## (g) `userConfig` value lists: `options`
 
 Stamp: verified against Claude Code 2.1.287 on 2026-10-02.

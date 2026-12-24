@@ -7,7 +7,8 @@
 // Matching hooks of one event run in parallel and the tool call waits until all of them finish (the
 // hooks reference, code.claude.com/docs/en/hooks), so an event costs its slowest hook plus the
 // start-up contention of the others. The bench therefore times each event's whole hook set at once
-// (`parallel`) beside each hook alone, and `mine --bench` charges a call that parallel median.
+// (`parallel`) beside each hook alone, and `mine --bench` charges a call that parallel median. A hook
+// registered `async` runs in the background, so it is timed alone and left out of its event.
 //
 // Not measurable offline, and so reported as unknown: the harness's own dispatch around the hooks
 // module (`harnessDispatchMs`), and a hook's cost when Claude Code itself spawns it.
@@ -49,19 +50,22 @@ export function eventKey(hookEvent, scripts) {
 
 const scriptOf = (hook) => /([^/\\"'\s]+\.mjs)/.exec(hook.command ?? "")?.[1];
 
-/**
- * The script basenames of an event's `hooks/hooks.json` entries that fire for `toolName`, in file
- * order. `*` and a missing matcher match every tool; any other matcher is a regex over the whole
- * name. Stop and SubagentStop carry no tool, so they take every entry.
- */
-export function matchingScripts(hooksJson, hookEvent, toolName) {
+// An event's `hooks/hooks.json` entries that fire for `toolName`, in file order. `*` and a missing
+// matcher match every tool; any other matcher is a regex over the whole name. Stop and SubagentStop
+// carry no tool, so they take every entry.
+function matchingHooks(hooksJson, hookEvent, toolName) {
   const toolless = hookEvent === "Stop" || hookEvent === "SubagentStop";
   return (hooksJson.hooks?.[hookEvent] ?? []).flatMap((group) => {
     const matcher = group.matcher ?? "*";
     const fires = toolless || matcher === "*" || (toolName !== null && new RegExp(`^(?:${matcher})$`).test(toolName));
-    return fires ? (group.hooks ?? []).map(scriptOf).filter(Boolean) : [];
+    return fires ? (group.hooks ?? []).filter(scriptOf) : [];
   });
 }
+/** The script basenames of the hooks that fire for `toolName`, in file order. */
+export const matchingScripts = (hooksJson, hookEvent, toolName) => matchingHooks(hooksJson, hookEvent, toolName).map(scriptOf);
+/** Those the call waits for: every one not registered `async`. */
+export const waitedScripts = (hooksJson, hookEvent, toolName) =>
+  matchingHooks(hooksJson, hookEvent, toolName).filter((hook) => hook.async !== true).map(scriptOf);
 
 /**
  * The hook time a stage's calls cost: each call its event's parallel median, per `eventKey`. Unknown
@@ -71,7 +75,7 @@ export function hooksMs(toolCalls, counts, bench, hooksJson) {
   const medians = new Map(bench.events.map((e) => [e.key, e.parallel.median]));
   let total = 0;
   const charge = (hookEvent, tool, calls) => {
-    const scripts = matchingScripts(hooksJson, hookEvent, tool);
+    const scripts = waitedScripts(hooksJson, hookEvent, tool);
     if (!scripts.length || calls === 0) return true;
     const ms = medians.get(eventKey(hookEvent, scripts));
     if (ms === undefined) return false;
@@ -464,7 +468,6 @@ const SCRIPT_RUNS = {
   "capture-evidence.mjs": () => ({ args: ["--task", "1", "--phase", "before", "--cmd", "true"], mutates: true }),
   "authored-claims-check.mjs": (f) => [f.report],
   "blast-radius-check.mjs": (f) => [f.plan, f.root],
-  "contract-staleness-check.mjs": (f) => ["--plugin-root", ROOT, "--repo-root", f.root],
   "dead-export-check.mjs": () => ({ args: ["--dir", ROOT], cwd: ROOT }),
   "dispatch-health.mjs": () => [],
   "drive-row.mjs": (f) => ({
@@ -612,9 +615,9 @@ const contentOf = (dirs) => [...snapshotOf(dirs)].map(([path, bytes]) => `${path
 
 /**
  * Every hook timed alone with and without an active cycle (the git guard also in a driven one), and
- * each event's whole hook set timed together in the active repo. Each active row says whether the call
- * did anything (`acts`): a sensor that finds nothing to record, or a guard that allows, is timing its
- * no-op path, and `benchActing` times the path that does the work.
+ * the hooks each event's call waits for timed together in the active repo. Each active row says whether
+ * the call did anything (`acts`): a sensor that finds nothing to record, or a guard that allows, is
+ * timing its no-op path, and `benchActing` times the path that does the work.
  */
 async function benchHooks({ runs, only, hooksJson }) {
   const active = makeBenchRepo({ active: true, sessionId: SESSION_ID });
@@ -635,12 +638,13 @@ async function benchHooks({ runs, only, hooksJson }) {
         driven: script === "block-destructive-git.mjs" ? quote(timeIn(drivenRepo(), script)) : null, outputBytes: inActive.outputBytes,
       });
     }
-    const key = eventKey(c.event, scripts);
-    if (scripts.length && !events.has(key)) {
-      const parallel = await timeParallel(scripts.map(hookArgv), { cwd: active.root, env: active.env, input: hookInput(c, active.root), runs });
-      const singles = hooks.filter((h) => h.event === c.label && scripts.includes(h.script)).map((h) => h.active.median);
+    const waited = waitedScripts(hooksJson, c.event, c.tool);
+    const key = eventKey(c.event, waited);
+    if (waited.length && (!only || waited.includes(only)) && !events.has(key)) {
+      const parallel = await timeParallel(waited.map(hookArgv), { cwd: active.root, env: active.env, input: hookInput(c, active.root), runs });
+      const singles = hooks.filter((h) => h.event === c.label && waited.includes(h.script)).map((h) => h.active.median);
       events.set(key, {
-        key, event: c.event, scripts, parallel: quote(parallel),
+        key, event: c.event, scripts: waited, parallel: quote(parallel),
         sumMedian: singles.reduce((a, b) => a + b, 0), slowestMedian: Math.max(...singles),
       });
     }
@@ -812,7 +816,7 @@ export function renderBench(result) {
     "",
     "## Hook events, all matching hooks at once",
     "",
-    "The tool call waits for every matching hook, so an event costs the parallel figure; the sum and the slowest hook alone are for comparison.",
+    "The tool call waits for every matching hook not registered `async`, so an event costs the parallel figure; the sum and the slowest hook alone are for comparison.",
     "",
     table(["Event", "Hooks", "Sum (median)", "Slowest (median)", "Parallel (median / p95)"], events.map((e) => [e.event, e.scripts.join(", "), ms(e.sumMedian), ms(e.slowestMedian), pair(e.parallel)])),
     "",

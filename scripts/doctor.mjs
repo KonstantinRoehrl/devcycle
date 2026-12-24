@@ -19,7 +19,7 @@ import { PRICING, priceFor, costUSD, provisionalCostUSD, CACHE_WRITE_1H_MULTIPLI
 import { readPromotions } from "./promotions.mjs";
 import { atomicWrite } from "./atomic-write.mjs";
 // The shared verification engine (Wave 2): the one source of the promotion scoreboard, the
-// escalation/retirement candidates and the resolved-in lines, plus the installed plugin version.
+// escalation/retirement candidates, plus the installed plugin version.
 // doctor renders these, never recomputes them — the configDrift engine/renderer precedent.
 import { verify, installedVersion, releaseDates, defaultRunCheck } from "./verification.mjs";
 import { eachRecord } from "./jsonl.mjs";
@@ -781,9 +781,10 @@ export function emitComplianceCandidates(turns, record) {
   // C1: playbooks/verifying-on-device.md dispatches agents/on-device-driver.md; driving a browser
   // is never the coordinator's. The most expensive session in the corpus cost $271.24 with
   // 103 computer and 38 javascript_tool calls on the main thread.
+  // Bare names only: hooks/hooks.json puts a hook on every `mcp__claude-in-chrome__` call that
+  // denies it from any origin but on-device-driver.
   const BROWSER_TOOLS = new Set([
     "computer", "javascript_tool",
-    "mcp__claude-in-chrome__computer", "mcp__claude-in-chrome__javascript_tool",
   ]);
   const browser = turns.filter((t) => !t.isSidechain && BROWSER_TOOLS.has(t.toolName)).length;
   if (browser > 0)
@@ -1132,24 +1133,6 @@ export function attributeFromRecord(turns, record) {
       attributionSource: dispatch || !turn.agentId ? "record" : "inferred",
     };
   });
-}
-
-// Task 36 dropped the writer-side dispatch.toolCalls field (self-reported, never trustworthy);
-// this derives the same figure from the transcript instead, reusing attributeFromRecord's own
-// within() windowing pattern rather than a second implementation of it.
-export function toolCallsForDispatch(turns, dispatch) {
-  const within = (t, a, b) => t >= Date.parse(a) && t < Date.parse(b);
-  const counts = {};
-  for (const turn of turns) {
-    const t = Date.parse(turn.timestamp);
-    if (!within(t, dispatch.startedAt, dispatch.endedAt)) continue;
-    const content = turn.message?.content;
-    if (!Array.isArray(content)) continue;
-    for (const item of content)
-      if (item?.type === "tool_use" && typeof item.name === "string")
-        counts[item.name] = (counts[item.name] ?? 0) + 1;
-  }
-  return counts;
 }
 
 // executing-waves.md step 6 legitimately appends a SECOND verdict line for the same
@@ -1691,86 +1674,14 @@ const provisionalLine = (model, p) =>
   `PROVISIONAL PRICE: ${model} (${p.requests} requests, ≈${usd(p.dollars)}) priced as ${p.basedOn} — ` +
   "not in scripts/pricing.mjs; add a row";
 
-// The cache-TTL disclosure, in both its forms. Assembled once because formatReport and caveatLines
-// rendered identical text differing only by a leading bullet, and a reader must be able to tell a
-// band that was checked and found exact from one that was never checked.
+// The cache-TTL disclosure, in both its forms: a reader must be able to tell a band that was
+// checked and found exact from one that was never checked.
 function cacheBandLine(band) {
   return band.collapsed
     ? "Cache-write cost is exact: every cache write in this corpus carries its TTL split."
     : `Cache-write cost $${band.point.toFixed(2)} (inferred: cache-write TTL, range ` +
         `$${band.low.toFixed(2)}–$${band.high.toFixed(2)}; ` +
         `${(band.fallbackShare * 100).toFixed(1)}% of cache-write tokens lack a TTL split).`;
-}
-
-export function formatReport(summaries) {
-  const vintage = `prices as of ${PRICING.asOf}`;
-  if (!summaries.length) return `no sessions matched.\n\n${vintage}\n`;
-  const agg = aggregate(summaries);
-  const lines = [
-    `total cost ${totalCostText(agg)} over ${summaries.length} session(s)`,
-    `by model: ${ranked(agg.costByModel, usd) || "none"}`,
-    `by stage: ${ranked(agg.costByStage, usd) || "none"}`,
-    `by agent type: ${ranked(agg.costByAgentType, usd) || "none"}`,
-    `context depth: ${BAND_LABELS.map((l) => `${l} ${agg.bandCounts[l]}`).join(", ")}`,
-    `startup floor: ${
-      Object.entries(agg.startupFloor)
-        .sort((a, b) => median(b[1]) - median(a[1]))
-        .map(([k, v]) => `${k} median ${median(v)} min ${Math.min(...v)} (n=${v.length})`)
-        .join(", ") || "none"
-    }`,
-    `carry-weighted tokens by content class: ${ranked(agg.carryWeighted, (v) => Math.round(v)) || "none"}`,
-    `dispatches: ${agg.dispatches.total}, without an explicit model ${agg.dispatches.withoutModel}`,
-  ];
-  for (const [model, count] of Object.entries(agg.unpriced).sort((a, b) => b[1] - a[1]))
-    lines.push(`UNPRICED MODEL: ${model} (${count} requests)`);
-  for (const [model, p] of Object.entries(agg.provisional).sort((a, b) => b[1].requests - a[1].requests))
-    lines.push(provisionalLine(model, p));
-  // QC5: any value that remains inferred is labelled inferred at every render site (text and
-  // --json alike), never left to read as exact. Classes rendered here: cache-write TTL pricing
-  // (costBand, above) and forward-filled stage attribution (no run record for the session). A
-  // third exists at the per-turn level but is not surfaced in this session-level rollup: a
-  // concurrent-wave turn whose agentId matches no dispatch renders `attributionSource: "inferred"`
-  // in attributeFromRecord's own output — permanent, not conditional on any later dispatch
-  // eventually being recorded.
-  lines.push(cacheBandLine(agg.cacheBand));
-  for (const s of summaries)
-    if (s.attributionSource === "forward-filled")
-      lines.push(`  ${s.id}: stage costs are inferred (forward-filled — no run record).`);
-  const inFlightCount = summaries.filter((s) => s.inFlight).length;
-  if (inFlightCount > 0)
-    lines.push(
-      `note: ${inFlightCount} session(s) still in flight (newest record < 30 min old) — ` +
-        IN_FLIGHT_NOTE,
-    );
-  lines.push("", "Per-version cohorts:");
-  const direction = corpusDirectionOfTravel(runAggregates(summaries.filter((s) => !s.inFlight)));
-  lines.push(directionLine(direction));
-  for (const r of cohortTable(summaries))
-    lines.push(
-      `  ${r.version.padEnd(10)} n=${String(r.sessions).padStart(3)}  ` +
-      `total=$${r.total.toFixed(2).padStart(9)}  median/session=$${r.medianPerSession.toFixed(2).padStart(7)}  ` +
-      `median depth=${r.medianDepth === null ? "n/a" : r.medianDepth}  ` +
-      `quality: ${qualityText(r.quality)}` +
-      (r.inferred ? `   (inferred: ${r.inferred})` : "")
-    );
-  lines.push("");
-  for (const c of emitCandidates(summaries)) lines.push(formatCandidate(c));
-  for (const c of complianceCandidatesOf(summaries)) lines.push(formatComplianceCandidate(c));
-  lines.push("", vintage, DISCLOSURE, DEPTH_DISCLOSURE, "");
-  for (const s of summaries) {
-    // `?? {}` / `?? 0`: a summary built for a report-level assertion (as in the cost-band and
-    // forward-filled tests above) may carry only the fields its own test cares about — this loop
-    // must render *something* for it rather than throwing on a session-detail field it omitted.
-    const modelList = Object.keys(s.models ?? {}).join(", ") || "none";
-    const toolList = Object.entries(s.tools ?? {}).map(([k, v]) => `${k}:${v}`).join(", ") || "none";
-    lines.push(
-      `session ${s.id} — turns ${s.turns} (main ${s.mainTurns}, subagent ${s.subagentTurns}), ` +
-        `depth median ${s.medianDepth} max ${s.maxDepth}, cost ${usd(s.costUSD ?? 0)}, ` +
-        `models [${modelList}], tools [${toolList}], quality: ${qualityText(s.quality)}` +
-        (s.inFlight ? " [in flight — excluded from medians]" : ""),
-    );
-  }
-  return lines.join("\n");
 }
 
 // <slug>/<session>/subagents/agent-<id>.jsonl -> <session>; <slug>/<session>.jsonl -> <session>.
@@ -1802,7 +1713,7 @@ function mergeCounts(target, source) {
   for (const [k, v] of Object.entries(source)) target[k] = (target[k] ?? 0) + v;
 }
 
-// The --json counterpart of formatReport: same corpus, same QC5 labelling (every session
+// The --json counterpart of renderReport: same corpus, same QC5 labelling (every session
 // carries `inferred`, the report carries `cost_band`) — never left implicit the way a
 // human reader could infer from prose but a machine consumer of the JSON could not.
 // `ctx` is reportContext's output, the same object renderReport is handed, so the two forms of
@@ -2682,11 +2593,6 @@ export function parseDraftedMarkers(text) {
 const titleSlug = (title) =>
   parseDraftedMarkers(`Drafted: ${String(title ?? "").trim()}`)[0]?.slug ?? null;
 
-// Release dates come from the plugin's own CHANGELOG.md headings, back-filled 2026-08-13. A
-// heading with no date is omitted rather than defaulted: turnaround measured against a made-up
-// release date is a number that reads as fact and is not one. The parser now lives in
-// verification.mjs (the resolved-in verdict is its other consumer); imported above.
-
 // gh's stdout, or a thrown error. Short timeout: a hanging gh must not hang a report, and the
 // caller degrades to "unavailable" on any throw.
 const defaultGhRunner = (args) => {
@@ -2694,16 +2600,12 @@ const defaultGhRunner = (args) => {
   return execFileSync(spec.file, spec.args, { encoding: "utf8", timeout: 5000, stdio: ["ignore", "pipe", "ignore"], ...spec.options, windowsHide: true });
 };
 
-// `vocabOverride` is injected on the same principle as `ghRunner`: the resolved and turnaround
-// arithmetic below keys off `resolved-in:`, which no shipped vocabulary entry carries yet, so
-// without a substitutable vocabulary that arithmetic could only be exercised by editing
-// references/culprits.json. null means "read the shipped one", which is what every caller does.
-export function outerLoop(reportsDir, ghRunner = defaultGhRunner, vocabOverride = null) {
+export function outerLoop(reportsDir, ghRunner = defaultGhRunner) {
   // Drafted is local: it comes from this repo's own persisted reports, so it renders even when
   // gh is unavailable. Reports written before this phase carry no markers, which is why the
   // renderer qualifies the count rather than presenting it as "none drafted".
-  // D-4: Drafted is an issue count, so the outer-loop line reads as one funnel with Filed and
-  // Resolved rather than mixing units. The key stays deduped — one culprit drafted, declined at a
+  // D-4: Drafted is an issue count, so the outer-loop line reads as one funnel with Filed rather
+  // than mixing units. The key stays deduped — one culprit drafted, declined at a
   // gate and drafted again is one draft — but it keys on the draft, not on the culprit, so two
   // genuinely different issues for one culprit are two drafts.
   const draftedIssues = new Set();
@@ -2718,7 +2620,7 @@ export function outerLoop(reportsDir, ghRunner = defaultGhRunner, vocabOverride 
 
   const unavailable = {
     drafted, draftedSince: DRAFTED_SINCE,
-    filed: "unavailable", resolved: "unavailable", medianTurnaroundDays: "unavailable",
+    filed: "unavailable",
     truncated: false,
   };
 
@@ -2745,40 +2647,14 @@ export function outerLoop(reportsDir, ghRunner = defaultGhRunner, vocabOverride 
   // cut, so it is reported as a lower bound rather than as a number.
   const truncated = issues.length >= OUTER_LOOP_QUERY_LIMIT;
 
-  let vocab = vocabOverride;
-  if (vocab === null) {
-    try {
-      vocab = JSON.parse(readFileSync(join(PLUGIN_ROOT, "references", "culprits.json"), "utf8"));
-    } catch { vocab = []; }
-  }
-  const resolvedIn = new Map(
-    vocab.filter((e) => e && e["resolved-in"]).map((e) => [e.slug, e["resolved-in"]]),
-  );
-  let dates = new Map();
-  try { dates = releaseDates(readFileSync(RELEASE_CHANGELOG_PATH, "utf8")); } catch { dates = new Map(); }
-
   // Every issue this author opened on the upstream comes back now that the query filters by no
   // label; the ones this report produced are the ones whose title carries the `[culprit:<slug>]`,
   // `[compliance:<type>]` or `[doctor:<slug>]` prefix its drafts write.
   const filed = issues.filter((i) => titleSlug(i.title) !== null);
 
-  const turnarounds = [];
-  let resolved = 0;
-  for (const issue of filed) {
-    const version = resolvedIn.get(titleSlug(issue.title));
-    if (!version) continue; // no resolved-in: excluded, never counted as an infinite turnaround
-    resolved += 1;
-    const released = dates.get(version);
-    if (!released) continue;
-    const days = (Date.parse(`${released}T00:00:00Z`) - Date.parse(issue.createdAt)) / 86400000;
-    if (Number.isFinite(days)) turnarounds.push(days);
-  }
-
   return {
     drafted, draftedSince: DRAFTED_SINCE,
     filed: filed.length,
-    resolved,
-    medianTurnaroundDays: turnarounds.length ? Math.round(median(turnarounds)) : null,
     truncated,
   };
 }
@@ -2799,7 +2675,7 @@ export function compiledKnowledge(promotions = []) {
     if (!p.rung) continue;
     const version = p.pluginVersion ?? "unknown";
     const key = `${version} ${p.rung}`;
-    if (!groups.has(key)) groups.set(key, { version, rung: p.rung, lessons: 0, contextCost: null });
+    if (!groups.has(key)) groups.set(key, { version, rung: p.rung, lessons: 0 });
     groups.get(key).lessons += 1;
   }
   const rows = [...groups.values()].sort((a, b) =>
@@ -2972,9 +2848,10 @@ function reportScope(args) {
   return args.all ? "every transcript, tagged or not" : "every devcycle-tagged session";
 }
 
-// The caveat block, in formatReport's own order: unpriced models, the cache-write TTL band,
-// forward-filled stage attribution, and sessions still in flight. The band line always renders,
-// in formatReport's two forms — the inferred range when the band is open, the "cost is exact"
+// The caveat block, in this order: unpriced models, the cache-write TTL band, forward-filled
+// stage attribution, and sessions still in flight. A value that stays inferred is labelled as such
+// wherever it renders, never left to read as exact. The band line always renders,
+// in cacheBandLine's two forms — the inferred range when the band is open, the "cost is exact"
 // affirmation when it is collapsed — because a reader must be able to tell a band that was
 // checked and found exact from one that was never checked. The no-caveat fallback stays
 // reachable beside it: it is keyed off the caveat classes rather than off the emitted lines, so
@@ -3012,9 +2889,7 @@ function caveatLines(summaries, agg) {
   return out;
 }
 
-// One line per session, in the same shape formatReport's own detail loop emits. The two are
-// deliberately separate copies while formatReport is retained: this task keeps that function
-// byte-for-byte unchanged, so the shared line is folded into one owner when it is retired.
+// One line per session.
 function sessionDetailLines(summaries) {
   if (!summaries.length) return ["_No rows: no sessions matched._"];
   return summaries.map((s) => {
@@ -3366,7 +3241,7 @@ export function renderReport(summaries, ctx) {
   // entry (held / recurred / unobserved / unmeasurable / broken / errored), then the
   // Actionability menu — each recurred lesson the engine flagged for escalation becomes a
   // `/devcycle:cycle` entry point the reader can run (playbooks/profiling-sessions.md).
-  const v = verification ?? { scoreboard: [], candidates: { escalation: [], retirement: [], reinforcement: [] }, resolvedIn: [] };
+  const v = verification ?? { scoreboard: [], candidates: { escalation: [], retirement: [], reinforcement: [] } };
   const overRuns = (n) => (n ? ` over ${n} run${n === 1 ? "" : "s"}` : "");
   if (!v.scoreboard.length) {
     L.push("_No promoted lesson has been measured against a run yet._");
@@ -3386,8 +3261,8 @@ export function renderReport(summaries, ctx) {
   section("## Compiled knowledge (cumulative, by version)", "compiled-knowledge");
   const ck = compiled ?? { rows: [], note: "Unavailable — the compiled-knowledge probe did not run." };
   L.push(...markdownTable(
-    ["Version", "Rung", "Lessons", "Context cost"],
-    ck.rows.map((r) => [r.version, r.rung, r.lessons, r.contextCost]),
+    ["Version", "Rung", "Lessons"],
+    ck.rows.map((r) => [r.version, r.rung, r.lessons]),
     ck.note.replace(/\.$/, ""),
   ));
 
@@ -3496,18 +3371,18 @@ function reportContext(args, result) {
 
 // The engine renders, doctor never recomputes: flatten every run record's journal events (the same
 // journalEvents set impactScores reads), tag each with its own record's runId so runsObserved can
-// count distinct runs, and hand them to verify() with the installed plugin version. A missing runs
-// directory or an unreadable plugin.json degrades to an empty verification rather than aborting the
-// whole report (QC7 — the same fail-safe safePromotions gives the promotion records).
+// count distinct runs, and hand them to verify(). A missing runs directory or any other failure
+// degrades to an empty verification rather than aborting the whole report (QC7 — the same fail-safe
+// safePromotions gives the promotion records).
 function promotionVerification(promotions, runChecks = false) {
   try {
     const events = [...readRunRecords().values()].flatMap((rec) =>
       journalEvents(rec).map((e) => ({ ...e, runId: e.runId ?? rec.runId })));
     // Opt-in only: without --run-checks the engine's non-executing default stands, so a report
     // over a freshly cloned repo cannot be made to run that repo's committed `- verify:` lines.
-    return verify(promotions, events, installedVersion(), runChecks ? { runCheck: defaultRunCheck } : {});
+    return verify(promotions, events, runChecks ? { runCheck: defaultRunCheck } : {});
   } catch {
-    return { scoreboard: [], candidates: { escalation: [], retirement: [], reinforcement: [] }, resolvedIn: [] };
+    return { scoreboard: [], candidates: { escalation: [], retirement: [], reinforcement: [] } };
   }
 }
 

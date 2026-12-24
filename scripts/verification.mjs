@@ -4,12 +4,10 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import platform from "../workflows/lib/platform.js";
 import { runsObserved, isIso } from "./journal.mjs";
-import { cmpSemver, SEMVER_RE } from "./semver.mjs";
 import { readPolicy, severityPercentile, derivedSeverityThreshold } from "./reinforcement-policy.mjs";
 import { lessonKind, isConsolidated } from "./lessons.mjs";
 
 const PLUGIN_ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
-const RELEASE_CHANGELOG_PATH = join(PLUGIN_ROOT, "CHANGELOG.md");
 
 // What a driver puts in DEVCYCLE_DRIVER_PLUGIN_VERSION when it cannot read its own plugin version: a
 // driver from before the variable existed sets nothing, and a session that reads this stops needs-user.
@@ -22,20 +20,13 @@ export function installedVersion() {
 }
 
 // Release dates come from the plugin's own CHANGELOG.md headings. A heading with no date is
-// omitted rather than defaulted: a window measured against a made-up release date is a number
-// that reads as fact and is not one. The resolved-in verdict is the one consumer here, and doctor
-// imports this same parser so the two cannot drift.
+// omitted rather than defaulted: a made-up release date would read as fact and is not one. Doctor's
+// recency band is what reads them.
 export function releaseDates(changelogText) {
   const dates = new Map();
   for (const m of String(changelogText).matchAll(/^## (\d+\.\d+\.\d+) — (\d{4}-\d{2}-\d{2})[ \t]*$/gm))
     dates.set(m[1], m[2]);
   return dates;
-}
-// The real default injected into verify's `releaseDates` opt, on the now/runCheck/vocab pattern:
-// read+parse the shipped changelog, degrade to an empty Map on any failure rather than throw.
-function loadReleaseDates() {
-  try { return releaseDates(readFileSync(RELEASE_CHANGELOG_PATH, "utf8")); }
-  catch { return new Map(); }
 }
 
 // Bounded like every other child this repo spawns (AGENT_TIMEOUT_MS in workflows/lib/agent-cli.js,
@@ -96,13 +87,13 @@ const VERDICT_BY_STATUS = {
   ok: "held", failed: "broken", errored: "errored", unrunnable: "unmeasurable", skipped: "unmeasurable",
 };
 
-// Both scoring paths measure "events after a boundary date" and both used a bare string compare.
+// Scoring measures "events after a boundary date", which a bare string compare gets wrong.
 // An event with no parseable ts — doctor.mjs:1455,1457 emits ts: null — must fall OUTSIDE every
 // window: "null" sorts after every real date, so the unguarded form silently admitted all of them.
 const eventsAfter = (events, boundary) =>
   events.filter((e) => isIso(e.ts) && String(e.ts).slice(0, 10) > boundary);
 
-// The measurability gate both journal-scored paths share — the scoreboard below and resolvedIn.
+// The measurability gate of the journal-scored scoreboard rows.
 // A run counts as evidence only when at least one of its events carries a culprit: a run that
 // journaled nothing attributable could not have matched whatever is being scored, so "N runs,
 // none attributed" is unmeasurable, never held (#254 — eight lessons were retired on exactly that
@@ -158,10 +149,9 @@ export function retirementEligibility({ kind, rung, consolidated, verdict, scrip
     : { eligible: false, reason: "held at r3 on the journal alone, no script check ran" };
 }
 
-export function verify(promotions, journalEvents, installed, opts = {}) {
-  const { runCheck = skipRunCheck, vocab = loadVocab(), root = process.cwd(),
+export function verify(promotions, journalEvents, opts = {}) {
+  const { runCheck = skipRunCheck, root = process.cwd(),
     timeoutMs = VERIFY_TIMEOUT_MS, maxBuffer = VERIFY_MAX_BUFFER,
-    releaseDates: relDates = loadReleaseDates(),
     policy = readPolicy(), costByKey = {}, profile = "standard" } = opts;
   // One cutoff per call: the profile's severity percentile of the priced corpus, or null when the
   // corpus is below minPricedKeysForPercentile (read downstream as the recurrence bar, never $0).
@@ -217,33 +207,7 @@ export function verify(promotions, journalEvents, installed, opts = {}) {
     const elig = retirementEligibility({ kind: lessonKind(p), rung: p.rung, consolidated: isConsolidated(p), verdict });
     if (elig.eligible) retirement.push({ culpritId: p.culpritId, rung: p.rung, reason: elig.reason });
   }
-  const resolvedIn = vocab.filter((e) => e && e["resolved-in"]).map((e) => {
-    // The journal stores a culprit as a bare culprits.json slug or as novel:<slug>
-    // (scripts/run-record.mjs:20-34,87-88 is its only writer). A `<kind>:<slug>` id is a shape it
-    // never holds, so comparing against one could never match. doctor.mjs:1894 keys the same
-    // vocabulary by bare slug; this renders and matches the same way.
-    const id = e.slug;
-    const novelId = `novel:${e.slug}`;
-    const rv = e["resolved-in"];
-    const reached = installed && SEMVER_RE.test(installed) && cmpSemver(installed, rv) >= 0;
-    const since = reached ? (relDates.get(rv) ?? null) : null;   // CHANGELOG date of the resolving version
-    const after = since ? eventsAfter(journalEvents, since) : [];
-    const { runs, reason } = measureWindow(after);
-    const recurrences = after.filter((ev) => ev.culprit === id || ev.culprit === novelId).length;
-    // Four ways this axis can fail to measure anything, told apart in `detail` because
-    // `doctor --json` is now the only consumer of these rows: the installed version never reached
-    // the fix, the fix's release has no CHANGELOG date to open a window from, the window holds no
-    // runs, or its runs journaled nothing attributable. Only a real window yields held/recurred.
-    const detail = !reached ? "not reached" : !since ? "no release date" : reason;
-    const verdict = detail !== null ? "unmeasurable" : recurrences > 0 ? "recurred" : "held";
-    return { culpritId: id, resolvedIn: rv, verdict, runsObserved: runs, detail };
-  });
-  return { scoreboard, candidates: { escalation, retirement, reinforcement }, resolvedIn };
-}
-
-function loadVocab() {
-  try { return JSON.parse(readFileSync(join(PLUGIN_ROOT, "references", "culprits.json"), "utf8")); }
-  catch { return []; }
+  return { scoreboard, candidates: { escalation, retirement, reinforcement } };
 }
 
 // A sibling of verify() for maintenance findings. verify() is hard-wired to promotion culprit-ids and
@@ -251,8 +215,7 @@ function loadVocab() {
 // export, not a branch. It takes the store's records and a pass-comparison (which finding-ids the
 // current pass detected) and derives lifecycle from re-detection. Reuses VERDICT_BY_STATUS +
 // defaultRunCheck/skipRunCheck for an optional mechanical re-check; re-detection stays the primary
-// signal. installedVersion()/releaseDates() are not wired: a repo-local finding has no resolved-in-
-// version axis, so they would be dead here.
+// signal.
 export function verifyMaintenance(records, passComparison, opts = {}) {
   const { runCheck = skipRunCheck, root = process.cwd(),
     timeoutMs = VERIFY_TIMEOUT_MS, maxBuffer = VERIFY_MAX_BUFFER } = opts;

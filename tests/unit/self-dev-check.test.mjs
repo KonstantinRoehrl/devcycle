@@ -11,7 +11,14 @@ import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { makeRepo, commitAll, writeInto, sh } from "./helpers.mjs";
-import { preflight, assertLanding, pluginDigest, repoCounterpart, isDevcycleSource } from "../../scripts/self-dev-check.mjs";
+import {
+  preflight,
+  assertLanding,
+  pluginDigest,
+  repoCounterpart,
+  isDevcycleSource,
+  contractStaleness,
+} from "../../scripts/self-dev-check.mjs";
 import { hashTree, digest40 } from "../../scripts/tree-hash.mjs";
 
 const SCRIPT = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "scripts", "self-dev-check.mjs");
@@ -313,6 +320,40 @@ test("isDevcycleSource: false for another plugin, a nameless manifest, or no man
   const namelessPlugin = makeTempDir("sdc-plugin-");
   writeInto(namelessPlugin, ".claude-plugin/plugin.json", "{}\n");
   assert.equal(isDevcycleSource(namelessPlugin, nameless), false, "two nameless manifests never match");
+});
+
+const contract = (version) =>
+  version === null ? "# Evidence\n\nNo marker here.\n" : `# Evidence\n\n<!-- evidence-contract-version: ${version} -->\n`;
+const STALE = "contract-staleness: stale — cached plugin contract v1 < repo v2; reinstall the plugin";
+
+test("contractStaleness compares the two evidence contracts, and says when it cannot (#238)", () => {
+  const root = (version) => {
+    const dir = makeTempDir("sdc-contract-");
+    writeInto(dir, "references/evidence.md", contract(version));
+    return dir;
+  };
+  assert.deepEqual(contractStaleness({ pluginRoot: root(1), repoRoot: root(2) }), { kind: "stale", message: STALE });
+  assert.deepEqual(contractStaleness({ pluginRoot: root(2), repoRoot: root(2) }),
+    { kind: "ok", message: "contract-staleness: ok (version 2)" });
+  assert.deepEqual(contractStaleness({ pluginRoot: root(2), repoRoot: root(null) }),
+    { kind: "unknown", message: "contract-staleness: unknown — repo evidence.md carries no version marker" });
+  const same = root(null);
+  assert.deepEqual(contractStaleness({ pluginRoot: same, repoRoot: same }),
+    { kind: "same-root", message: "contract-staleness: ok (nothing to compare)" });
+});
+
+test("preflight ends with a reinstall warning only when the installed evidence contract is older than the repo's", () => {
+  const linesFor = (installed, repo) => {
+    const pluginRoot = makePlugin();
+    writeInto(pluginRoot, "references/evidence.md", contract(installed));
+    const repoRoot = makeSourceRepo();
+    writeInto(repoRoot, "references/evidence.md", contract(repo));
+    commitAll(repoRoot, "docs: set the evidence contract");
+    return preflight({ pluginRoot, repoRoot }).lines;
+  };
+  assert.equal(linesFor(1, 2).at(-1), `self-dev-check: ${STALE}`);
+  for (const [installed, repo] of [[2, 2], [3, 2], [2, null], [null, 2]])
+    assert.ok(!linesFor(installed, repo).some((l) => l.includes("contract-staleness")), `${installed} against ${repo}`);
 });
 
 test("--is-source prints source for a devcycle-named repo and not-source otherwise, exit 0", () => {

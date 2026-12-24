@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { hashSession } from "../../scripts/run-record.mjs";
 import { runContext, sessionJoined } from "../../hooks/lib/run-context.mjs";
-import { actingScripts, benchActing, benchModule, benchScripts, boundaryScripts, eventKey, hooksMs, makeBenchRepo, matchingScripts, renderBench, scriptCoverage, timeParallel, timeProcess } from "../../scripts/perf-bench.mjs";
+import { actingScripts, benchActing, benchModule, benchScripts, boundaryScripts, eventKey, hooksMs, makeBenchRepo, matchingScripts, renderBench, scriptCoverage, timeParallel, timeProcess, waitedScripts } from "../../scripts/perf-bench.mjs";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const CLI = join(ROOT, "scripts", "perf-baseline.mjs");
@@ -24,10 +24,15 @@ test("matchingScripts lists a tool event's devcycle hooks in hooks.json order", 
   assert.equal(eventKey("PostToolUse", ["workload-sensor.mjs", "leftover-sensor.mjs"]), "PostToolUse:leftover-sensor.mjs+workload-sensor.mjs");
 });
 
+test("waitedScripts leaves out a hook registered async, which no tool call waits for", () => {
+  assert.deepEqual(waitedScripts(HOOKS, "PostToolUse", "Bash"), ["process-sensor.mjs", "leftover-sensor.mjs"]);
+  assert.deepEqual(waitedScripts(HOOKS, "PreToolUse", "Bash"), matchingScripts(HOOKS, "PreToolUse", "Bash"));
+});
+
 test("hooksMs charges each call its event's parallel median, and is unknown when an event was not benched", () => {
   const bench = { events: [
     { key: "PreToolUse:block-destructive-git.mjs+stop-guard.mjs", parallel: { median: 100 } },
-    { key: "PostToolUse:leftover-sensor.mjs+process-sensor.mjs+workload-sensor.mjs", parallel: { median: 200 } },
+    { key: "PostToolUse:leftover-sensor.mjs+process-sensor.mjs", parallel: { median: 200 } },
     { key: "PreToolUse:stop-guard.mjs", parallel: { median: 50 } },
     { key: "Stop:dispatch-sensor.mjs+proceed-guard.mjs+process-sensor.mjs", parallel: { median: 300 } },
     { key: "SubagentStop:dispatch-sensor.mjs", parallel: { median: 40 } },
@@ -251,7 +256,7 @@ test("mine --bench fills the per-stage hooks column from a bench file", () => {
   const benchFile = join(home, "bench.json");
   writeFileSync(benchFile, JSON.stringify({ events: [
     { key: "PreToolUse:block-destructive-git.mjs+stop-guard.mjs", parallel: { median: 100, p95: 100 } },
-    { key: "PostToolUse:leftover-sensor.mjs+process-sensor.mjs+workload-sensor.mjs", parallel: { median: 200, p95: 200 } },
+    { key: "PostToolUse:leftover-sensor.mjs+process-sensor.mjs", parallel: { median: 200, p95: 200 } },
   ] }));
   const out = spawnSync(process.execPath, [CLI, "mine", "--runs-dir", runsDir, "--config-dir", configDir, "--bench", benchFile, "--json"], { encoding: "utf8" });
   assert.equal(out.status, 0, out.stderr);

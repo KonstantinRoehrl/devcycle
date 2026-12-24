@@ -20,7 +20,7 @@ test("r0-r2: a single recurrence at r2 is held back, not escalated; the recurren
   // With no cost/severity signal, one recurrence is now below the culprit bar: the verdict is
   // still recurred, but it no longer routes to escalation (the raised bar).
   const one = verify([promo({ culpritId: "friction:a", rung: "r2", landed: "2026-08-01" })],
-    [...runs, ev("a", "2026-08-06T00:00:00Z", "r2")], "0.14.0", { now: Date.parse("2026-08-20") });
+    [...runs, ev("a", "2026-08-06T00:00:00Z", "r2")], { now: Date.parse("2026-08-20") });
   assert.equal(one.scoreboard[0].verdict, "recurred");
   assert.deepEqual(one.candidates.escalation, []);
   // culpritRecurrenceBar recurrences clear the floor and escalate. Kept below graduationRuns
@@ -28,21 +28,21 @@ test("r0-r2: a single recurrence at r2 is held back, not escalated; the recurren
   const floorEvents = Array.from({ length: P.culpritRecurrenceBar }, (_, i) =>
     ev("a", `2026-08-${String(i + 6).padStart(2, "0")}T00:00:00Z`, `r${i + 2}`));
   const escalated = verify([promo({ culpritId: "friction:a", rung: "r2", landed: "2026-08-01" })],
-    floorEvents, "0.14.0", { now: Date.parse("2026-08-20") });
+    floorEvents, { now: Date.parse("2026-08-20") });
   assert.equal(escalated.scoreboard[0].verdict, "recurred");
   assert.equal(escalated.candidates.escalation[0].culpritId, "friction:a");
 });
 
 test("r0-r2: the novel:<slug> form still matches after normalization (do not break it)", () => {
   const runs = [ev(null, "2026-08-05T00:00:00Z", "r1"), ev("novel:foo-bar", "2026-08-06T00:00:00Z", "r2")];
-  const out = verify([promo({ culpritId: "novel:foo-bar", rung: "r2", landed: "2026-08-01" })], runs, "0.14.0", { now: Date.parse("2026-08-20") });
+  const out = verify([promo({ culpritId: "novel:foo-bar", rung: "r2", landed: "2026-08-01" })], runs, { now: Date.parse("2026-08-20") });
   assert.equal(out.scoreboard[0].verdict, "recurred");
 });
 
 test("r0-r2: runs observed but none attributed is unmeasurable, never held, and never retires", () => {
   const p = [promo({ culpritId: "friction:a", rung: "r2", landed: "2026-08-01" })];
   const runs = Array.from({ length: 11 }, (_, i) => ev(null, `2026-08-${String(i + 2).padStart(2, "0")}T00:00:00Z`, `r${i}`));
-  const out = verify(p, runs, "0.14.0", { now: Date.parse("2026-08-20") });
+  const out = verify(p, runs, { now: Date.parse("2026-08-20") });
   assert.equal(out.scoreboard[0].verdict, "unmeasurable");
   assert.equal(out.scoreboard[0].detail, "11 runs, 0 attributed");
   assert.deepEqual(out.candidates.retirement, []);
@@ -50,17 +50,17 @@ test("r0-r2: runs observed but none attributed is unmeasurable, never held, and 
 
 test("r0-r2: the detail says why — zero runs, or runs with nothing attributed — and is null on a real verdict", () => {
   const p = [promo({ culpritId: "friction:a", rung: "r2", landed: "2026-08-01" })];
-  assert.equal(verify(p, [], "0.14.0", { now: Date.parse("2026-08-20") }).scoreboard[0].detail, "0 runs");
-  const one = verify(p, [ev(null, "2026-08-05T00:00:00Z", "r1")], "0.14.0", { now: Date.parse("2026-08-20") });
+  assert.equal(verify(p, [], { now: Date.parse("2026-08-20") }).scoreboard[0].detail, "0 runs");
+  const one = verify(p, [ev(null, "2026-08-05T00:00:00Z", "r1")], { now: Date.parse("2026-08-20") });
   assert.equal(one.scoreboard[0].detail, "1 run, 0 attributed");
-  const held = verify(p, [ev("a", "2026-07-01T00:00:00Z", "r0"), ev("other-slug", "2026-08-05T00:00:00Z", "r1")], "0.14.0", { now: Date.parse("2026-08-20") });
+  const held = verify(p, [ev("a", "2026-07-01T00:00:00Z", "r0"), ev("other-slug", "2026-08-05T00:00:00Z", "r1")], { now: Date.parse("2026-08-20") });
   assert.equal(held.scoreboard[0].verdict, "held");
   assert.equal(held.scoreboard[0].detail, null);
 });
 
 test("journal-recurrence: an id the journal has never carried is unobserved, with the reason in detail", () => {
   const p = [promo({ culpritId: "friction:a", rung: "r2", landed: "2026-08-01" })];
-  const out = verify(p, [ev("other-slug", "2026-08-05T00:00:00Z", "r1")], "0.14.0");
+  const out = verify(p, [ev("other-slug", "2026-08-05T00:00:00Z", "r1")]);
   assert.equal(out.scoreboard[0].verdict, "unobserved");
   assert.match(out.scoreboard[0].detail, /never journaled/);
   assert.equal(out.scoreboard[0].recurrences, 0);
@@ -70,7 +70,7 @@ test("journal-recurrence: an id the journal has never carried is unobserved, wit
 test("journal-recurrence: an id seen before landing, under an alias, or on a ts:null event is held", () => {
   const window = ev("other-slug", "2026-08-05T00:00:00Z", "r1");
   const p = promo({ culpritId: "friction:a", rung: "r2", landed: "2026-08-01" });
-  const verdict = (promotion, sighting) => verify([promotion], [sighting, window], "0.14.0").scoreboard[0].verdict;
+  const verdict = (promotion, sighting) => verify([promotion], [sighting, window]).scoreboard[0].verdict;
   assert.equal(verdict(p, ev("a", "2026-07-01T00:00:00Z", "r0")), "held", "seen only before landing");
   assert.equal(verdict(p, ev("novel:a", "2026-07-01T00:00:00Z", "r0")), "held", "seen in its novel: form");
   assert.equal(verdict({ ...p, aliases: ["friction:old-a"] }, ev("old-a", "2026-07-01T00:00:00Z", "r0")), "held", "seen only under an alias");
@@ -79,18 +79,18 @@ test("journal-recurrence: an id seen before landing, under an alias, or on a ts:
 
 test("journal-recurrence: the window gate and a post-landing recurrence both outrank the sighting test", () => {
   const p = [promo({ culpritId: "friction:a", rung: "r2", landed: "2026-08-01" })];
-  assert.equal(verify(p, [ev("a", "2026-07-01T00:00:00Z", "r0")], "0.14.0").scoreboard[0].verdict, "unmeasurable");
-  assert.equal(verify(p, [ev("a", "2026-08-05T00:00:00Z", "r1")], "0.14.0").scoreboard[0].verdict, "recurred");
+  assert.equal(verify(p, [ev("a", "2026-07-01T00:00:00Z", "r0")]).scoreboard[0].verdict, "unmeasurable");
+  assert.equal(verify(p, [ev("a", "2026-08-05T00:00:00Z", "r1")]).scoreboard[0].verdict, "recurred");
 });
 
 test("journal-reinforcement keeps not-adopted: unobserved is a culprit-path word only", () => {
   const p = [promo({ culpritId: "win:x", rung: "r2", landed: "2026-08-01", verify: "journal-reinforcement" })];
-  assert.equal(verify(p, [ev("other-slug", "2026-08-05T00:00:00Z", "r1")], "0.14.0").scoreboard[0].verdict, "not-adopted");
+  assert.equal(verify(p, [ev("other-slug", "2026-08-05T00:00:00Z", "r1")]).scoreboard[0].verdict, "not-adopted");
 });
 
 test("journal-reinforcement: runs with no attributed event are unmeasurable, never not-adopted", () => {
   const p = [promo({ culpritId: "win:clean-round-one", rung: "r2", landed: "2026-08-01", verify: "journal-reinforcement" })];
-  const out = verify(p, [ev(null, "2026-08-10T00:00:00Z", "r1")], "0.14.0", { now: Date.parse("2026-08-20") });
+  const out = verify(p, [ev(null, "2026-08-10T00:00:00Z", "r1")], { now: Date.parse("2026-08-20") });
   assert.equal(out.scoreboard[0].verdict, "unmeasurable");
   assert.equal(out.scoreboard[0].detail, "1 run, 0 attributed");
 });
@@ -98,14 +98,14 @@ test("journal-reinforcement: runs with no attributed event are unmeasurable, nev
 test("journal-reinforcement: recurrence after landing is held (the practice is followed)", () => {
   const p = [promo({ culpritId: "win:clean-round-one", rung: "r2", landed: "2026-08-01",
     verify: "journal-reinforcement" })];
-  const out = verify(p, [ev("clean-round-one", "2026-08-10T00:00:00Z", "r1")], "0.14.0",
+  const out = verify(p, [ev("clean-round-one", "2026-08-10T00:00:00Z", "r1")],
     { now: Date.parse("2026-08-20") });
   assert.equal(out.scoreboard[0].verdict, "held");
 });
 test("journal-reinforcement: runs observed but no recurrence is not-adopted", () => {
   const p = [promo({ culpritId: "win:clean-round-one", rung: "r2", landed: "2026-08-01",
     verify: "journal-reinforcement" })];
-  const out = verify(p, [ev("friction:other", "2026-08-10T00:00:00Z", "r1")], "0.14.0",
+  const out = verify(p, [ev("friction:other", "2026-08-10T00:00:00Z", "r1")],
     { now: Date.parse("2026-08-20") });
   assert.equal(out.scoreboard[0].verdict, "not-adopted");
 });
@@ -114,10 +114,10 @@ test("an r3 culprit with no script check never retires, journaled or not", () =>
   const window = ev("other-slug", "2026-08-05T00:00:00Z", "r1");
   for (const verifyValue of [null, "journal-recurrence"]) {
     const p = [promo({ culpritId: "friction:a", rung: "r3", landed: "2026-08-01", verify: verifyValue })];
-    const never = verify(p, [window], "0.14.0");
+    const never = verify(p, [window]);
     assert.equal(never.scoreboard[0].verdict, "unobserved");
     assert.deepEqual(never.candidates.retirement, []);
-    const seen = verify(p, [ev("a", "2026-07-01T00:00:00Z", "r0"), window], "0.14.0");
+    const seen = verify(p, [ev("a", "2026-07-01T00:00:00Z", "r0"), window]);
     assert.equal(seen.scoreboard[0].verdict, "held");
     assert.deepEqual(seen.candidates.retirement, []);
   }
@@ -127,7 +127,7 @@ test("a held r3 culprit (green check, --run-checks) IS retired", () => {
   const root = makeTempDir("verif-retire-r3-");
   writeFileSync(join(root, "pass.sh"), "exit 0\n");
   const p = [promo({ culpritId: "friction:c", rung: "r3", verify: "pass.sh", landed: "2026-08-01" })];
-  const out = verify(p, [], "0.14.0", { root, runCheck: defaultRunCheck });
+  const out = verify(p, [], { root, runCheck: defaultRunCheck });
   assert.equal(out.scoreboard[0].verdict, "held");
   assert.deepEqual(out.candidates.retirement, [
     { culpritId: "friction:c", rung: "r3", reason: "graduated to r3, held" },
@@ -162,7 +162,7 @@ test("verify(): a consolidated win retires (structural), a held r3 culprit retir
     consolidated: "2026-09-01", landed: "2026-08-01" });
   const culprit = promo({ culpritId: "friction:c", rung: "r3", verify: "fixture.json", landed: "2026-08-01" });
   const events = [ev("x", "2026-08-10T00:00:00Z", "r1")];
-  const out = verify([win, culprit], events, "0.14.0", { runCheck: () => ({ status: "ok", detail: null }) });
+  const out = verify([win, culprit], events, { runCheck: () => ({ status: "ok", detail: null }) });
   assert.deepEqual(out.candidates.retirement, [
     { culpritId: "win:x", rung: "r2", reason: "consolidated win" },
     { culpritId: "friction:c", rung: "r3", reason: "graduated to r3, held" },
@@ -171,66 +171,14 @@ test("verify(): a consolidated win retires (structural), a held r3 culprit retir
 
 test("r3: runCheck status unrunnable renders unmeasurable, never held", () => {
   const p = [promo({ culpritId: "friction:c", rung: "r3", verify: "tests/fixtures/learn/candidates.json", landed: "2026-08-01" })];
-  const skipped = verify(p, [], "0.14.0", { now: Date.parse("2026-08-20"), runCheck: () => ({ status: "unrunnable", detail: "unrunnable: check did not execute" }) });
+  const skipped = verify(p, [], { now: Date.parse("2026-08-20"), runCheck: () => ({ status: "unrunnable", detail: "unrunnable: check did not execute" }) });
   assert.equal(skipped.scoreboard[0].verdict, "unmeasurable");
   assert.match(skipped.scoreboard[0].detail, /unrunnable/); // the reason is annotated, distinct from a held/broken path
-  const passed = verify(p, [], "0.14.0", { now: Date.parse("2026-08-20"), runCheck: () => ({ status: "ok", detail: null }) });
+  const passed = verify(p, [], { now: Date.parse("2026-08-20"), runCheck: () => ({ status: "ok", detail: null }) });
   assert.equal(passed.scoreboard[0].verdict, "held");
   assert.equal(passed.scoreboard[0].detail, "tests/fixtures/learn/candidates.json"); // held keeps the bare path
-  const broke = verify(p, [], "0.14.0", { now: Date.parse("2026-08-20"), runCheck: () => ({ status: "failed", detail: null }) });
+  const broke = verify(p, [], { now: Date.parse("2026-08-20"), runCheck: () => ({ status: "failed", detail: null }) });
   assert.equal(broke.scoreboard[0].verdict, "broken");
-});
-
-test("resolved-in: recurrence after installed reached resolved-in is recurred; installed below is unmeasurable", () => {
-  const vocab = [{ kind: "friction", slug: "flaky-test-retry", "resolved-in": "0.14.0" }];
-  const releaseDates = new Map([["0.14.0", "2026-08-05"]]);
-  const runs = [ev("flaky-test-retry", "2026-08-10T00:00:00Z", "r1")];
-  const below = verify([], runs, "0.13.0", { now: Date.parse("2026-08-20"), vocab, releaseDates });
-  assert.equal(below.resolvedIn[0].verdict, "unmeasurable");
-  const at = verify([], runs, "0.14.0", { now: Date.parse("2026-08-20"), vocab, releaseDates });
-  assert.equal(at.resolvedIn[0].verdict, "recurred");
-});
-
-test("resolved-in: a culprit event dated before the release is not counted (date boundary)", () => {
-  const vocab = [{ kind: "friction", slug: "flaky-test-retry", "resolved-in": "0.14.0" }];
-  const releaseDates = new Map([["0.14.0", "2026-08-05"]]);
-  // The bare slug, which is the only shape run-record.mjs writes and the only one this matcher
-  // compares against. A <kind>:<slug> culprit here can never match, which left the held assertion
-  // below reading "held" whether or not eventsAfter excluded this pre-release event — the very
-  // thing it exists to pin. With the matching shape, admitting it makes the verdict "recurred".
-  const before = ev("flaky-test-retry", "2026-01-01T00:00:00Z", "r0");
-  // The only in-window run journals nothing attributable, so the window cannot say the fix held.
-  const unattributed = verify([], [before, ev(null, "2026-08-10T00:00:00Z", "r1")], "0.14.0",
-    { now: Date.parse("2026-08-20"), vocab, releaseDates });
-  assert.equal(unattributed.resolvedIn[0].verdict, "unmeasurable");
-  // Give the same window an attributed event and the boundary is what is under test again: the
-  // pre-release recurrence is still not counted, so the verdict is held rather than recurred.
-  const attributed = verify([], [before, ev("other-slug", "2026-08-10T00:00:00Z", "r1")], "0.14.0",
-    { now: Date.parse("2026-08-20"), vocab, releaseDates });
-  assert.equal(attributed.resolvedIn[0].verdict, "held");
-});
-
-test("resolved-in: runs observed but none attributed is unmeasurable, never held", () => {
-  const vocab = [{ kind: "friction", slug: "flaky-test-retry", "resolved-in": "0.14.0" }];
-  const releaseDates = new Map([["0.14.0", "2026-08-05"]]);
-  const runs = [ev(null, "2026-08-10T00:00:00Z", "r1"), ev(null, "2026-08-11T00:00:00Z", "r2")];
-  const out = verify([], runs, "0.14.0", { now: Date.parse("2026-08-20"), vocab, releaseDates });
-  assert.equal(out.resolvedIn[0].verdict, "unmeasurable");
-  assert.equal(out.resolvedIn[0].runsObserved, 2);
-  assert.equal(out.resolvedIn[0].detail, "2 runs, 0 attributed");
-});
-
-test("resolved-in: the detail says which unmeasurable this is, and is null on a real verdict", () => {
-  const vocab = [{ kind: "friction", slug: "flaky-test-retry", "resolved-in": "0.14.0" }];
-  const releaseDates = new Map([["0.14.0", "2026-08-05"]]);
-  const at = (installed, runs, dates = releaseDates) =>
-    verify([], runs, installed, { now: Date.parse("2026-08-20"), vocab, releaseDates: dates }).resolvedIn[0];
-  assert.equal(at("0.13.0", []).detail, "not reached");
-  assert.equal(at("0.14.0", [], new Map()).detail, "no release date");
-  assert.equal(at("0.14.0", []).detail, "0 runs");
-  assert.equal(at("0.14.0", [ev(null, "2026-08-10T00:00:00Z", "r1")]).detail, "1 run, 0 attributed");
-  assert.equal(at("0.14.0", [ev("other-slug", "2026-08-10T00:00:00Z", "r1")]).detail, null);
-  assert.equal(at("0.14.0", [ev("flaky-test-retry", "2026-08-10T00:00:00Z", "r1")]).detail, null);
 });
 
 test("defaultRunCheck runs an existing runnable script/test and uses its exit code (F3)", () => {
@@ -254,7 +202,7 @@ test("verify() maps a non-runnable r3 verify: path to unmeasurable", () => {
   const promotions = [{ culpritId: "x:y", rung: "r3", verify: "fixture.json", landed: "2026-01-01" }];
   const dir = makeTempDir("verif-");
   writeFileSync(join(dir, "fixture.json"), "{}\n");
-  const { scoreboard } = verify(promotions, [], "0.13.1", { root: dir, runCheck: defaultRunCheck });
+  const { scoreboard } = verify(promotions, [], { root: dir, runCheck: defaultRunCheck });
   assert.equal(scoreboard[0].verdict, "unmeasurable");
 });
 
@@ -264,7 +212,7 @@ test("F1: verify() executes nothing by default — a hostile verify: line has no
     culpritId: "friction:hostile", rung: "r3", verify: `touch ${platform.toPosixPath(join(root, "pwned"))}`,
     landed: "2026-01-01", aliases: [], lifecycle: null,
   }];
-  const { scoreboard } = verify(promotions, [], "0.14.0", { root });
+  const { scoreboard } = verify(promotions, [], { root });
   assert.equal(existsSync(join(root, "pwned")), false, "the default runCheck must not execute anything");
   assert.equal(scoreboard[0].verdict, "unmeasurable");
   assert.match(scoreboard[0].detail, /not run: pass --run-checks/);
@@ -276,7 +224,7 @@ test("F1: passing defaultRunCheck explicitly opts back into execution", () => {
     culpritId: "friction:hostile", rung: "r3", verify: `touch ${platform.toPosixPath(join(root, "pwned"))}`,
     landed: "2026-01-01", aliases: [], lifecycle: null,
   }];
-  const { scoreboard } = verify(promotions, [], "0.14.0", { root, runCheck: defaultRunCheck });
+  const { scoreboard } = verify(promotions, [], { root, runCheck: defaultRunCheck });
   assert.equal(existsSync(join(root, "pwned")), true, "--run-checks must actually run the check");
   assert.equal(scoreboard[0].verdict, "held");
 });
@@ -304,7 +252,7 @@ test("F48: verify() maps an errored check to the errored verdict, distinct from 
     culpritId: "friction:slow", rung: "r3", verify: "sleep 30",
     landed: "2026-01-01", aliases: [], lifecycle: null,
   }];
-  const { scoreboard } = verify(promotions, [], "0.14.0", {
+  const { scoreboard } = verify(promotions, [], {
     root: makeTempDir("verif-errored-"), runCheck: defaultRunCheck, timeoutMs: 250,
   });
   assert.equal(scoreboard[0].verdict, "errored");
@@ -328,19 +276,10 @@ test("F4: a promotion whose only events carry ts:null is unmeasurable, never hel
     { runId: "a".repeat(16), event: "review-reject", culprit: null, ts: null },
     { runId: "b".repeat(16), event: "first-round-accept", culprit: null, ts: null },
   ];
-  const { scoreboard } = verify(promotions, events, "0.14.0", { now: Date.parse("2026-08-20") });
+  const { scoreboard } = verify(promotions, events, { now: Date.parse("2026-08-20") });
   assert.equal(scoreboard[0].runsObserved, 0, "an event with no timestamp is outside every window");
   assert.equal(scoreboard[0].verdict, "unmeasurable");
   assert.notEqual(scoreboard[0].verdict, "held");
-});
-
-test("F4: the resolved-in window applies the same ts guard", () => {
-  const vocab = [{ kind: "friction", slug: "flaky-test-retry", "resolved-in": "0.14.0" }];
-  const releaseDates = new Map([["0.14.0", "2026-08-05"]]);
-  const events = [{ runId: "c".repeat(16), event: "review-reject", culprit: null, ts: null }];
-  const out = verify([], events, "0.14.0", { now: Date.parse("2026-08-20"), vocab, releaseDates });
-  assert.equal(out.resolvedIn[0].runsObserved, 0);
-  assert.equal(out.resolvedIn[0].verdict, "unmeasurable");
 });
 
 test("F4: a real timestamp after the landed date is still counted", () => {
@@ -348,27 +287,16 @@ test("F4: a real timestamp after the landed date is still counted", () => {
     culpritId: "friction:x", rung: "r2", landed: "2026-08-15", aliases: [], lifecycle: null,
   }];
   const events = [{ runId: "d".repeat(16), event: "gate-fail", culprit: "x", ts: "2026-08-16T09:00:00.000Z" }];
-  const { scoreboard } = verify(promotions, events, "0.14.0", { now: Date.parse("2026-08-20") });
+  const { scoreboard } = verify(promotions, events, { now: Date.parse("2026-08-20") });
   assert.equal(scoreboard[0].runsObserved, 1);
   assert.equal(scoreboard[0].verdict, "recurred");
 });
 
-// F5: run-record.mjs:20-34 accepts a culprit only as a bare culprits.json slug or novel:<slug>.
-// The engine built `${kind}:${slug}`, a shape the journal never stores, so the comparison could
-// never match and every resolved-in culprit read held or unmeasurable regardless of reality.
-test("F5: a journal event carrying a bare culprit slug produces recurred", () => {
-  const vocab = [{ kind: "friction", slug: "flaky-test-retry", "resolved-in": "0.14.0" }];
-  const releaseDates = new Map([["0.14.0", "2026-08-05"]]);
-  const events = [{ runId: "e".repeat(16), event: "gate-fail", culprit: "flaky-test-retry", ts: "2026-08-10T00:00:00Z" }];
-  const out = verify([], events, "0.14.0", { now: Date.parse("2026-08-20"), vocab, releaseDates });
-  assert.equal(out.resolvedIn[0].verdict, "recurred");
-  assert.equal(out.resolvedIn[0].culpritId, "flaky-test-retry", "the id is rendered as the bare slug");
-});
-
-test("F5: the novel:<slug> form matches the same vocabulary entry", () => {
-  const vocab = [{ kind: "friction", slug: "flaky-test-retry", "resolved-in": "0.14.0" }];
-  const releaseDates = new Map([["0.14.0", "2026-08-05"]]);
-  const events = [{ runId: "f".repeat(16), event: "gate-fail", culprit: "novel:flaky-test-retry", ts: "2026-08-10T00:00:00Z" }];
-  const out = verify([], events, "0.14.0", { now: Date.parse("2026-08-20"), vocab, releaseDates });
-  assert.equal(out.resolvedIn[0].verdict, "recurred");
+test("verify returns the scoreboard and the candidates, and takes its options third", () => {
+  const out = verify([], [], { root: process.cwd() });
+  assert.deepEqual(Object.keys(out).sort(), ["candidates", "scoreboard"]);
+  let asked = 0;
+  verify([promo({ culpritId: "friction:a", rung: "r3", landed: "2026-08-01", verify: "tests/unit/x.test.mjs" })], [],
+    { runCheck: () => { asked += 1; return { status: "ok" }; } });
+  assert.equal(asked, 1, "the options reached the third argument");
 });
