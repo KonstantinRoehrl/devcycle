@@ -6,14 +6,11 @@ import { existsSync, readFileSync } from "node:fs";
 import { constants } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { parseFlags, requireCount, requireValue } from "./cli-flags.mjs";
-import { advisorUseOfRun, CONSULTATION_LINE } from "./advisor-use.mjs";
 import { appendedLines, fileSize, readFrom } from "./byte-tail.mjs";
-import { cappedTasks, classifyDrive, LOG_REL, readDriveResult } from "./drive-result.mjs";
+import { cappedTasks, classifyDrive, LOG_REL } from "./drive-result.mjs";
 import { PROGRESS_REL, WAIT_KIND } from "./drive-progress.mjs";
 import { CACHE_LIFETIME_MS, cacheWindow, registerWatcher, sessionTranscript, unregisterWatcher } from "./drive-watcher.mjs";
 import { isMain } from "./is-main.mjs";
-import { field } from "./md-field.mjs";
-import { runRows } from "./run-record.mjs";
 import { GATE_EVENT, GATE_RED_OPENING, isRejection, rejectedRound } from "./task-ledger.mjs";
 
 export const LOG_TAIL_LINES = 40;
@@ -45,13 +42,12 @@ const isMilestone = (message) => /^session \d+ starts — /.test(message) || /^w
   message.startsWith("wait: ") || message.startsWith("stopped for you — ");
 
 // `end` relays only the driver's own errors (follow adds the end line), `wave` adds the run's
-// milestones, and `all` adds each task's outcomes and each advisor consultation.
+// milestones, and `all` adds each task's outcomes.
 export function reportedLine(rawLine, level = "all") {
   if (rawLine.startsWith(ERROR_PREFIX)) return rawLine;
   const message = level === "end" ? null : driverMessage(rawLine);
   if (message === null) return null;
   if (isMilestone(message)) return message;
-  if (level === "all" && CONSULTATION_LINE.test(message)) return message;
   const entry = level === "all" && message.match(LEDGER_LINE);
   return entry && (REPORTED_EVENTS.has(entry[2]) || entry[4].startsWith("rejected (intake bounce)")) ? message : null;
 }
@@ -112,24 +108,9 @@ function logTail(path) {
 
 const withTail = (run, statePath) => ({ ...run, logTail: logTail(logOf(statePath)), capped: cappedTasks(statePath) });
 
-// The running driver's total from the progress file, which counts the running session too; otherwise
-// the finished sessions of the run the state file names. Absent when no session of it passed an advisor.
-function advisorOf(statePath, running) {
-  const progress = running ? readProgress(statePath) : null;
-  // An earlier driver's file stays until the new one's first write. Only the running driver's file
-  // carries the start stamp that its result file holds.
-  let total = progress?.startedAt && progress.startedAt === readDriveResult(rootOf(statePath))?.startedAt ? progress.advisor : null;
-  if (!total) {
-    total = advisorUseOfRun(runRows(rootOf(statePath), field(readFileSync(statePath, "utf8"), "run")));
-    if (!total.passed) return {};
-  }
-  const { calls, costUsd, unmeasured, countUnknown } = total;
-  return { advisor: { calls, costUsd, unmeasured, countUnknown } };
-}
-
 export function statusReport({ statePath }) {
   const run = classifyDrive({ statePath });
-  return { ...withTail(run, statePath), ...advisorOf(statePath, run.running) };
+  return withTail(run, statePath);
 }
 
 export async function follow({ statePath, since = null, pollMs = 2000, level = "all", write = (s) => process.stdout.write(s) }) {

@@ -20,7 +20,7 @@ or the planning session going straight on into it — and that asks one question
   A later `/effort` on its own does not reach the run. If you switch `/model` to another model
   family before a later start, the start asks whether to run under the new model or keep the
   recorded one. Running under the new model also records the effort the depth probe reads then,
-  and drops any advisor or stronger-model answer, which is asked again where it still applies;
+  and drops any stronger-model answer, which is asked again where it still applies;
   keeping leaves the row as it is. A switch within one family asks nothing, and the run stays on
   the recorded model.
 - **Walk the waves manually** — it records `- drive: manual chosen=<stamp> via=answer` and walks
@@ -39,37 +39,18 @@ in; no agent opts in, answers a gate for you, or starts a driver outside
 plan with one wave has no boundary between waves, so a second session would only reload what this one
 has already read. Under `ask` and `unattended` the session walks the wave itself: it asks nothing,
 says in one line that no driver starts, and records `via=one-wave` on the `drive:` row, whatever model
-it runs on. That walk goes without four things only the driver brings: the advisor, a stronger model
+it runs on. That walk goes without three things only the driver brings: a stronger model
 you approve, auto permission mode and the wait through a usage limit. It can therefore stop at a
 permission prompt while you are away. A cycle already opted in keeps its driver, and a run that
 stopped for you still asks its question. A `via=one-wave` row holds only while the plan has one wave:
 if the plan is later re-planned into several, the start goes as if there were no row, and writes the
 new one in its place.
 
-**The advisor.** A driven run may consult an advisor model of the family `advisorFamily` in
-[`scripts/model-policy.mjs`](../../../scripts/model-policy.mjs) picks: your model's family when it
-ranks above the fast tier, the next family up when your model is the fast tier. The start asks once,
-**Allow**, **Allow up to N** or **No advisor**, and keeps the answer on the `drive:` row. **Allow up
-to N** caps the run's consultations: once the run's total reaches the cap, the next session starts
-without the advisor and the driver stops `advisor-cap` between sessions, so the cap bounds the bill
-to at most one session's overshoot (`references/drive.md` owns the row and the stop's answers).
-Advisor tokens bill at that family's rates and are counted inside each driven session's reported
-cost. Each consultation is one log line, `session <n> · advisor <alias> consulted (<k>) · <outcome>`,
-and a session's end line names the advisor's consultations and cost. That cost is measured from the
-session's transcripts: it reads `at least $X` when only part of it could be priced, and `cost unknown`
-when none could, as for a new model [`scripts/pricing.mjs`](../../../scripts/pricing.mjs) does not
-list yet, never `$0.00`. The band's header and `--status` show the run's advisor total while it runs,
-and the `advisor-cap` stop detail uses the same wording, its `at least $X` naming how many sessions
-are unmeasured. It is not offered where
-`advisorUnavailable` in the same script gives a reason. A driver that cannot pass an allowed advisor
-runs without it and says why on each session's start line in `.devcycle/drive.log`. The facts are the `advisor-*` rows of
-[`references/platform-sources.md`](../../../references/platform-sources.md) § Facts.
-
 **A stronger model than yours.** No dispatch of an unattended run goes above the model you opted in
 on unless a rule in [`references/model-policy.json`](../../../references/model-policy.json)'s
 `qualifiedRules` lists the task and you allow it at the start, which lifts that task's implementer.
 A round that then runs above your model is reviewed on the model it ran on, and a `taskReviewerModel`
-you set is held at or below it. The advisor above is not a dispatch and has its own question. The list is empty until a rule
+you set is held at or below it. The list is empty until a rule
 passes the bar [`scripts/routing-bar.mjs`](../../../scripts/routing-bar.mjs) judges, so the
 stronger-model question does not appear today. A task you did not allow is reported capped at the
 end.
@@ -238,7 +219,6 @@ through it starts the next session on waking.
   The reasons are `needs-user` (the catch-all: exhausted review rounds, a blocked implementer, a
   retry cap, any gate not named here), `knob-drift`, `foreign-state`, `resume-check`, `branch`,
   `depth-at-start`, `sweep-fallback`, `scope-change`, `no-driver`, `not-opted-in`, `cycle-format` and `plugin-updated`.
-  The driver adds one of its own between sessions, `advisor-cap`; a session never signals it.
 - **Run across a plugin update.** A running driver keeps its old code, so a session that starts on a newer plugin does no work and stops `plugin-updated`, telling you to restart Claude Code and run `/devcycle:continue`. A driver from before this check existed stops the same way under `needs-user`.
 - **Go past execution.** It ends at the branch-review handoff (exit 0); branch review, on-device
   verification and finish stay with you.
@@ -282,8 +262,8 @@ Your own terminal is not guarded. To work on something else meanwhile, use anoth
   driver rewrites on every log line and every 30 seconds and `--mark-handled` removes. The
   `/devcycle:continue` session that started or attached to the driver relays what `driveWatch` asks
   for, and takes one short turn about once an hour on the `--wait`'s keep-alive, so the turn that handles the run's end reads a warm cache. From anywhere, `node <plugin root>/scripts/drive-execution.mjs --status --state
-  .devcycle/state.md` prints whether it runs, how its last run ended, the run's advisor total and cost (`advisor`) and the log's last 40 lines;
-  `--follow` streams the reported lines (`--level` picks which; `all` includes each advisor consultation), and `tail -f .devcycle/drive.log`
+  .devcycle/state.md` prints whether it runs, how its last run ended and the log's last 40 lines;
+  `--follow` streams the reported lines (`--level` picks which), and `tail -f .devcycle/drive.log`
   shows everything.
 - **Stop:** ask the driver session to stop it, or run
   `node <plugin root>/scripts/drive-execution.mjs --stop --state .devcycle/state.md`. The driver

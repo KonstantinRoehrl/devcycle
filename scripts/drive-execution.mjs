@@ -17,7 +17,6 @@ import platformLayer from "../workflows/lib/platform.js";
 import { defaultBranches, isProtectedBranch } from "./branch-names.mjs";
 import { EFFORT_CHOICES, resolveEffort } from "./claude-settings.mjs";
 import { parseFlags, requireCount, requireValue } from "./cli-flags.mjs";
-import { ADVISOR_CAP_REASON, advisorCapDetail, advisorEndPart, advisorRowFields, advisorUseOfRun, consultationLine, createAdvisorTally, runAdvisorTotal } from "./advisor-use.mjs";
 import { contextDepth, OVER_BUDGET, windowFor } from "./depth-bands.mjs";
 import { claudeProjectsDir, resolveReset, SYNTHETIC_MODEL } from "./depth-probe.mjs";
 import { DISPATCH_ENDED, dispatchHealth, recordDeath, sessionSlugDir } from "./dispatch-health.mjs";
@@ -32,10 +31,10 @@ import { follow, statusReport, WATCH_LEVELS, waitForEnd } from "./drive-watch.mj
 import { atomicWrite } from "./atomic-write.mjs";
 import { rejectedLimit, resetWaitMs, textLimit } from "./usage-limit.mjs";
 import { isMain } from "./is-main.mjs";
-import { describeEscalation, escalationPlanHash, resolveRole, runAdvisor } from "./model-policy.mjs";
+import { describeEscalation, escalationPlanHash, resolveRole } from "./model-policy.mjs";
 import { UNREADABLE_PLUGIN_VERSION, installedVersion } from "./verification.mjs";
 import { field } from "./md-field.mjs";
-import { gitToplevel, hashSession, runRows } from "./run-record.mjs";
+import { gitToplevel, hashSession } from "./run-record.mjs";
 import { eachRecord } from "./jsonl.mjs";
 import { costUSD, PRICING, provisionalCostUSD } from "./pricing.mjs";
 import { allowedSet, inSet, ROSTER } from "./resolve-knobs.mjs";
@@ -321,16 +320,6 @@ function driveEffort(root, state, opts, model) {
   return effort;
 }
 
-// What the next session is passed, given what the run's earlier sessions have already used of the cap,
-// and the run's advisor total so far: null for a run that never passed one.
-function sessionAdvisor(driveRow, root, run) {
-  const use = advisorUseOfRun(runRows(root, run));
-  const { advisor, withheld, cap, capReached } = runAdvisor(driveRow, process.env, { used: use.used });
-  const advisorNote = advisor ? `, advisor ${advisor}` : withheld ? `, advisor ${withheld.alias} not passed: ${withheld.why}` : "";
-  const total = advisor || use.passed ? runAdvisorTotal({ alias: advisor ?? use.alias, run: use }) : null;
-  return { advisor, advisorNote, cap, capReached, use, total };
-}
-
 function checkEnvironment(root, state, opts) {
   if (!state.opted)
     throw new Exit(3, "the state file has no `drive: auto` row — run /devcycle:continue and answer Start unattended");
@@ -362,10 +351,7 @@ function checkEnvironment(root, state, opts) {
   if (unavailable) throw new Exit(3, unavailable);
   if (sandboxed()) throw new Exit(3, SANDBOX_REFUSAL);
   const escalationNote = describeEscalation({ driveRow: state.driveRow ?? "", planHash: escalationPlanHash(planText) });
-  const { advisor, advisorNote, use, total } = sessionAdvisor(state.driveRow, root, state.run);
-  // A driver that ends before its first session still reports what earlier ones spent.
-  const advisorTotal = use.passed ? total : null;
-  return { ceiling, model, effort, advisor, advisorNote, advisorTotal, planText, plan: state.plan, run: state.run, leftAlone, escalationNote };
+  return { ceiling, model, effort, planText, plan: state.plan, run: state.run, leftAlone, escalationNote };
 }
 
 function release(ctx) {
@@ -413,7 +399,6 @@ function preflight(opts, { readList = true } = {}) {
 function sessionArgs(ctx) {
   const args = ["-p", `/devcycle:continue --drive ${ctx.stateRel}`, "--model", ctx.model];
   if (ctx.effort !== "default") args.push("--effort", ctx.effort);
-  if (ctx.advisor) args.push("--advisor", ctx.advisor);
   args.push("--permission-mode", "auto", "--output-format", "stream-json", "--verbose", ...ctx.surface.args);
   return args;
 }
@@ -468,12 +453,12 @@ function tallyRequest(requests, message) {
   requests.set(key, request);
 }
 
-// A missing folder means no such agent ran; null stands for one that could not be listed.
+// A folder that is missing or cannot be listed adds no transcript.
 function listed(dir, pick) {
   try {
     return readdirSync(dir, { withFileTypes: true }).filter(pick).map((entry) => join(dir, entry.name));
-  } catch (err) {
-    return err.code === "ENOENT" ? [] : [null];
+  } catch {
+    return [];
   }
 }
 
@@ -481,20 +466,13 @@ function listed(dir, pick) {
 // <session>/subagents/, a Workflow agent's in <session>/subagents/workflows/<run>/. The
 // slug is found by the session id rather than derived from the checkout's path, whose escaping
 // is Claude Code's to change.
-function sessionTranscripts(sessionId, slugDir = sessionSlugDir(sessionId)) {
+function sessionTranscripts(sessionId) {
+  const slugDir = sessionSlugDir(sessionId);
   if (!slugDir) return [];
   const agents = join(slugDir, sessionId, "subagents");
   const folders = [agents, ...listed(join(agents, "workflows"), (entry) => entry.isDirectory())];
   const transcript = (entry) => entry.name.startsWith("agent-") && entry.name.endsWith(".jsonl");
-  return [join(slugDir, `${sessionId}.jsonl`), ...folders.flatMap((dir) => (dir === null ? [null] : listed(dir, transcript)))];
-}
-
-// The transcripts of a session still running: the scan over every project folder repeats only until
-// one holds the session, while its subagents are listed anew on each call.
-function runningTranscripts(s) {
-  if (s.sessionId === null) return [];
-  s.slugDir ??= sessionSlugDir(s.sessionId);
-  return sessionTranscripts(s.sessionId, s.slugDir);
+  return [join(slugDir, `${sessionId}.jsonl`), ...folders.flatMap((dir) => listed(dir, transcript))];
 }
 
 // Claude Code appends these transcripts as a session runs, so they outlive a killed one, and they
@@ -508,7 +486,7 @@ function tallyTranscripts(requests, sessionId) {
   const visit = (r) => {
     if (r.type === "assistant" && r.message?.id) tallyRequest(logged, r.message);
   };
-  for (const file of sessionTranscripts(sessionId).filter(Boolean)) {
+  for (const file of sessionTranscripts(sessionId)) {
     try {
       eachRecord(file, visit, { lineFilter: (line) => line.includes('"usage"') });
     } catch {
@@ -569,9 +547,8 @@ function markProgressed(ctx) {
 }
 
 function runSession(ctx, bin, args, log, n) {
-  const s = { sessionId: null, slugDir: null, environment: null, result: null, limit: null, limitEvent: false, silent: false, tools: 0, depthTokens: null, model: null, requests: new Map(),
-    pending: new Set(), deadDispatch: null, advisorTally: null, advisorUse: null };
-  if (ctx.advisor) s.advisorTally = createAdvisorTally({ alias: ctx.advisor, transcripts: () => runningTranscripts(s) });
+  const s = { sessionId: null, environment: null, result: null, limit: null, limitEvent: false, silent: false, tools: 0, depthTokens: null, model: null, requests: new Map(),
+    pending: new Set(), deadDispatch: null };
   let seen = ledgerEntries(ctx.root, ctx.plan).length;
   return new Promise((settle, fail) => {
     let handle;
@@ -635,9 +612,6 @@ function runSession(ctx, bin, args, log, n) {
         if (!NO_PROGRESS_EVENTS.has(entry.event)) markProgressed(ctx);
       }
       seen = Math.max(seen, entries.length);
-      const lastTask = String(entries.at(-1)?.task ?? "");
-      for (const { ordinal, outcome, subagent } of s.advisorTally?.see(event) ?? [])
-        log(consultationLine({ session: n, alias: ctx.advisor, ordinal, outcome, task: /^\d+$/.test(lastTask) ? lastTask : null, subagent }));
     };
     // This runs inside the stream's data handler, where a throw would end the driver with no result.
     const onStdoutLine = (line) => {
@@ -826,13 +800,12 @@ function writeRecord(ctx, s, r, n) {
   else fields.costUsdEstimated = s.spentUsd;
   if (s.depthTokens !== null) fields.depthTokens = s.depthTokens;
   if (r.waveAtStart !== null) fields.waveAtStart = r.waveAtStart;
-  if (s.advisorUse) Object.assign(fields, advisorRowFields(s.advisorUse));
   appendRunRecordOnce({ toplevel: gitToplevel(ctx.root), run: ctx.run, kind: "drive", fields, matchKeys: ["sessionHash"] });
 }
 
 // A stop found between sessions ended no session, so it leaves an event row, never a drive row.
-function recordDriverStop(ctx, event) {
-  const fields = { event, stage: "execution", ts: now() };
+function recordStopRequest(ctx) {
+  const fields = { event: "stop-request", stage: "execution", ts: now() };
   appendRunRecordOnce({ toplevel: gitToplevel(ctx.root), run: ctx.run, kind: "event", fields, matchKeys: ["event", "ts"] });
 }
 
@@ -989,8 +962,7 @@ function watchdogBeat(ctx, log) {
 // The drive band's data (scripts/drive-progress.mjs), rewritten before every log line and on a
 // heartbeat. The band is a view of the run: a write that fails never stops it, and the next line or
 // beat writes it again. The driver session's tier is read on the heartbeat only, the driven session's
-// comes from the stream the driver already parses. The run's advisor total is cached in
-// ctx.advisorTotal, so that a write reads no transcript and no run record.
+// comes from the stream the driver already parses.
 function trackProgress(ctx, beat = () => null) {
   const run = { state: "running", session: 0, model: ctx.ceiling, effort: ctx.effort, startedAt: ctx.startedAt, sessionStartedAt: null,
     waitUntil: null, waitWhat: null, waitKind: null, stopDetail: null, outcome: null };
@@ -1009,7 +981,7 @@ function trackProgress(ctx, beat = () => null) {
       ? { startedAt: run.sessionStartedAt, model: ctx.live?.s.model ?? ctx.model, effort: ctx.effort, tokens: ctx.live?.s.depthTokens ?? null }
       : null;
     try {
-      writeProgress(ctx.root, buildProgress({ run, plan: planProgress({ root: ctx.root, statePath: ctx.statePath }), health, tiers: { driver, session }, advisor: ctx.advisorTotal ?? null }));
+      writeProgress(ctx.root, buildProgress({ run, plan: planProgress({ root: ctx.root, statePath: ctx.statePath }), health, tiers: { driver, session } }));
     } catch {
       // Left as it was.
     }
@@ -1017,8 +989,6 @@ function trackProgress(ctx, beat = () => null) {
   const heartbeat = setInterval(() => {
     try {
       health = beat();
-      const tally = ctx.live?.s.advisorTally;
-      if (tally) ctx.advisorTotal = runAdvisorTotal({ alias: ctx.advisor, run: ctx.advisorRun, session: tally.read({ running: true }) });
     } catch {
       health = null;
     }
@@ -1060,7 +1030,7 @@ async function walk(ctx, opts, log, trap, runState) {
     if (requested || trap.interrupted) {
       if (requested) {
         log("a --stop request is on disk; stopping before the next session");
-        recordDriverStop(ctx, "stop-request");
+        recordStopRequest(ctx);
       }
       return ended(130, "interrupted");
     }
@@ -1074,28 +1044,15 @@ async function walk(ctx, opts, log, trap, runState) {
       return ended(1, "left-execution", `the state left execution for stage ${stage}`);
     }
     rmSync(join(ctx.root, STOP_REL), { force: true });
-    const sessionAdvice = sessionAdvisor(readState(ctx.statePath).driveRow, ctx.root, ctx.run);
-    Object.assign(ctx, { advisor: sessionAdvice.advisor, advisorNote: sessionAdvice.advisorNote, advisorRun: sessionAdvice.use, advisorTotal: sessionAdvice.total });
-    if (sessionAdvice.capReached) {
-      const detail = advisorCapDetail({ cap: sessionAdvice.cap, use: sessionAdvice.use });
-      recordDriverStop(ctx, ADVISOR_CAP_REASON);
-      log(`stopped for you — ${ADVISOR_CAP_REASON}: ${detail}`);
-      return { code: 4, outcome: "gate-stop", reason: ADVISOR_CAP_REASON, detail, task: null };
-    }
     const entriesBefore = ledgerEntries(ctx.root, ctx.plan);
     const before = progressOf(entriesBefore);
     const waveAtStart = inFlightFiles(ctx.planText, entriesBefore).wave;
     const startedAt = now();
     Object.assign(runState, { state: "running", session: n, sessionStartedAt: startedAt, waitUntil: null, waitWhat: null, waitKind: null });
     if (n === 1 && ctx.surface.note) log(ctx.surface.note);
-    log(`session ${n} starts — wave ${waveAtStart ?? "?"}, model ${ctx.model} (ceiling ${ctx.ceiling}${ctx.escalationNote}), effort ${ctx.effort}${ctx.advisorNote}, plugins ${ctx.surface.plugins}, mcp ${ctx.surface.mcp}`);
+    log(`session ${n} starts — wave ${waveAtStart ?? "?"}, model ${ctx.model} (ceiling ${ctx.ceiling}${ctx.escalationNote}), effort ${ctx.effort}, plugins ${ctx.surface.plugins}, mcp ${ctx.surface.mcp}`);
     const s = await runSession(ctx, opts.bin, sessionArgs(ctx), log, n);
     runState.sessionStartedAt = null;
-    s.advisorUse = s.advisorTally?.end(s.result) ?? null;
-    // Carries the ended session until the next one's start re-reads the rows, its own among them.
-    if (s.advisorUse) ctx.advisorTotal = runAdvisorTotal({ alias: ctx.advisor, run: ctx.advisorRun, session: s.advisorUse });
-    for (const { ordinal, subagent } of s.advisorUse?.unclosed ?? [])
-      log(consultationLine({ session: n, alias: ctx.advisor, ordinal, outcome: "unknown", subagent }));
     const entriesAfter = ledgerEntries(ctx.root, ctx.plan);
     const after = progressOf(entriesAfter);
     if (after.advanced > before.advanced) {
@@ -1109,7 +1066,7 @@ async function walk(ctx, opts, log, trap, runState) {
     writeRecord(ctx, s, { startedAt, before, after, waveAtStart, ...verdict }, n);
     const cost = s.costUsd !== null ? `, $${s.costUsd.toFixed(2)}` : s.spentUsd > 0 ? `, ~$${s.spentUsd.toFixed(2)} estimated` : "";
     if (s.limitEvent && !limitHolds(s)) log(`session ${n} · usage limit reached, continuing on usage credits`);
-    log(`session ${n} ended — ${verdict.exitReason}; ledger +${after.lines - before.lines}, commits +${after.committed - before.committed}${cost}${s.advisorUse ? advisorEndPart(s.advisorUse) : ""}${s.limitEvent ? limitSignalPart(s) : ""}`);
+    log(`session ${n} ended — ${verdict.exitReason}; ledger +${after.lines - before.lines}, commits +${after.committed - before.committed}${cost}${s.limitEvent ? limitSignalPart(s) : ""}`);
     for (const waveEnd of waveEnds(ctx.planText, waveAtStart, inFlightFiles(ctx.planText, entriesAfter).wave)) log(waveEnd);
     if (verdict.message) log(verdict.message);
     if (verdict.code !== null) return endOf(verdict);

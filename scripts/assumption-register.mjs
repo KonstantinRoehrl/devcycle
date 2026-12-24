@@ -20,6 +20,7 @@ const HTTPS_URL = /^https:\/\/\S+$/;
 const ENTRY_HEADING = /^### (A-\d+) — \S/;
 const WATCH_HEADER = ["Feature", "URL", "Verified", "Disposition", "Mechanism ids"];
 const WATCH_CELLS = WATCH_HEADER.length;
+const DISPOSITIONS = ["adopted", "overlap", "retired"];
 export const SEPARATOR_CELL = /^:?-{3,}:?$/;
 
 // The version and date of a whole-string stamp, or null when the text is not exactly the grammar or its date is not a real day.
@@ -115,7 +116,7 @@ export function assumptionErrors(text) {
       const [, url, verified, disposition, idsCell] = cells;
       if (!HTTPS_URL.test(url)) err(`watch list ${feature}: URL "${url}" is not an https:// URL`);
       if (!stampOk(verified)) err(`watch list ${feature}: Verified "${verified}" is not "${STAMP_SHAPE}"`);
-      if (disposition !== "adopted" && disposition !== "overlap") err(`watch list ${feature}: disposition "${disposition}" is not adopted or overlap`);
+      if (!DISPOSITIONS.includes(disposition)) err(`watch list ${feature}: disposition "${disposition}" is not adopted, overlap or retired`);
       if (idsCell === "—") {
         if (disposition === "overlap") err(`watch list ${feature}: an overlap row names no mechanism id`);
         continue;
