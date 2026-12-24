@@ -170,7 +170,7 @@ export function dedupeObservations(records) {
 // implementer's claim), and once win-savings become a number people act on, a self-reported win
 // is a number the reporting agent has an incentive to inflate. `groundingStage` names the source
 // role of the quoted turn; the one non-independent role is `execution` — the implementer
-// authoring a claim about its own work (a short-path fast-path/sweep author maps here too). Every
+// authoring a claim about its own work (a fast-path author maps here too). Every
 // other role — an independent review, verdict, or the human — is independent. Fail-closed: a win
 // whose groundingStage is absent, unrecognized, or `execution` is rejected. Win-only, so
 // culprit-kind records are never touched. This is the single source of truth for the rule; the

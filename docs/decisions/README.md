@@ -18,45 +18,60 @@ are evidence of their moment — they get a forward pointer here, never a rewrit
 **Supersedes:** in the 2026-12-20 entry on one-way ceilings (#597), the part that sets a ceiling to its measured figure.
 
 ```text
-budget: surface-budget.json surfaceTotal 8875
-budget: surface-budget.json allHopsBytes:playbooks/reviewing-the-branch.md 172048
-budget: surface-budget.json allHopsBytes:playbooks/planning-waves.md 158274
-budget: context-budget.json commands/continue.md 96354
-budget: context-budget.json commands/cycle.md 123216
+budget: surface-budget.json surfaceTotal 8629
+budget: surface-budget.json allHopsBytes:playbooks/reviewing-the-branch.md 171416
+budget: surface-budget.json allHopsBytes:playbooks/planning-waves.md 156222
+budget: context-budget.json commands/continue.md 95090
+budget: context-budget.json commands/cycle.md 121571
 budget: context-budget.json commands/doctor.md 2270
 budget: context-budget.json commands/learn.md 17590
 budget: context-budget.json commands/maintain.md 18885
 budget: context-budget.json commands/onboard.md 17892
-budget: context-budget.json commands/reconcile.md 25698
-budget: context-budget.json commands/review.md 39645
+budget: context-budget.json commands/reconcile.md 25645
+budget: context-budget.json commands/review.md 39592
 budget: context-budget.json commands/stop.md 4525
-budget: context-budget.json commands/verify.md 25406
-budget: context-budget.json playbooks/executing-waves.md 144436
-budget: context-budget.json playbooks/finishing-the-cycle.md 50836
-budget: context-budget.json playbooks/learning-from-sessions.md 69941
-budget: context-budget.json playbooks/maintaining-the-repo.md 105797
-budget: context-budget.json playbooks/onboarding-a-repo.md 32965
-budget: context-budget.json playbooks/planning-waves.md 80283
-budget: context-budget.json playbooks/profiling-sessions.md 47856
-budget: context-budget.json playbooks/receiving-review.md 137416
-budget: context-budget.json playbooks/reviewing-code.md 102846
-budget: context-budget.json playbooks/reviewing-the-branch.md 65125
-budget: context-budget.json playbooks/scoping-the-request.md 39352
-budget: context-budget.json playbooks/sweeping-mechanical-changes.md 96448
-budget: context-budget.json playbooks/taking-the-fast-path.md 31987
-budget: context-budget.json playbooks/triaging-issues.md 28017
-budget: context-budget.json playbooks/verifying-on-device.md 70017
+budget: context-budget.json commands/verify.md 25353
+budget: context-budget.json playbooks/executing-waves.md 139700
+budget: context-budget.json playbooks/finishing-the-cycle.md 50572
+budget: context-budget.json playbooks/learning-from-sessions.md 69813
+budget: context-budget.json playbooks/maintaining-the-repo.md 105691
+budget: context-budget.json playbooks/onboarding-a-repo.md 32912
+budget: context-budget.json playbooks/planning-waves.md 79459
+budget: context-budget.json playbooks/profiling-sessions.md 47499
+budget: context-budget.json playbooks/receiving-review.md 135843
+budget: context-budget.json playbooks/reviewing-code.md 102383
+budget: context-budget.json playbooks/reviewing-the-branch.md 64956
+budget: context-budget.json playbooks/scoping-the-request.md 39131
+budget: context-budget.json playbooks/taking-the-fast-path.md 31845
+budget: context-budget.json playbooks/triaging-issues.md 27964
+budget: context-budget.json playbooks/verifying-on-device.md 69794
 budget: context-budget.json playbooks/writing-issues.md 5675
-budget: context-budget.json playbooks/writing-the-findings-document.md 73211
-budget: context-budget.json references/branch.md 7184
+budget: context-budget.json playbooks/writing-the-findings-document.md 72764
+budget: context-budget.json references/branch.md 7130
 budget: context-budget.json references/config.md 14981
-budget: context-budget.json references/delegation.md 14044
-budget: context-budget.json references/evidence.md 16588
-budget: context-budget.json references/handoff.md 12248
+budget: context-budget.json references/delegation.md 13992
+budget: context-budget.json references/evidence.md 16231
+budget: context-budget.json references/handoff.md 12212
 budget: context-budget.json references/model-routing.md 10987
 budget: context-budget.json references/output.md 794
 budget: context-budget.json skills/triage-issues/SKILL.md 1598
 budget: context-budget.json skills/write-issue/SKILL.md 1466
+```
+
+## 2026-12-24 — The mechanical sweep is removed (#648)
+
+**Decision:** the sweep stage is gone, with its workflow, playbook, reference, plan-task form and the `sweep-fallback` stop. A uniform edit across many files has no short path: it takes the normal walk, and planning cuts it into ordinary wave tasks. A plan that still marks a task `**Execution:** sweep` runs it as an ordinary task. The on-disk format rises to 3: a cycle stopped at `stage: sweep` resumes on the fast path, and a plan task stopped part-way through a sweep starts over as an ordinary one. The run-record schema still accepts `sweep`, `bulk` and `sweep-fallback`, and the lessons stages still accept `sweep`, so old records stay readable.
+
+**Why:** it was a second execution engine that nothing used: no `sweep` row in 2,400 recorded stage rows, and one task in all plan files, from 2026-08-07. Its text loaded in every cycle all the same.
+
+**Figures** (bytes each entry point loads, from `node scripts/context-report.mjs`, before and after): `commands/cycle.md` 117,348 to 115,782; `commands/continue.md` 91,765 to 90,561; `playbooks/executing-waves.md` 137,558 to 133,048; `playbooks/planning-waves.md` 76,460 to 75,675; `playbooks/finishing-the-cycle.md` 48,415 to 48,163.
+
+**Not done:** `workflows/lib/` stays where it is, although `workflows/` is also Claude Code's default scan path for dynamic workflows; the move belongs to #601. No shipped script calls `run()`, `claudeStructured()` or `makeLogger()` in `workflows/lib/agent-cli.js` any more, and they stay until that move.
+
+**Supersedes:** the sweep's part of 2026-12-24 — Every committing path derives the target repo's commit convention (#729), and the mention in `playbooks/sweeping-mechanical-changes.md` that an earlier entry left to this change.
+
+```text
+budget: context-budget.json playbooks/sweeping-mechanical-changes.md retired
 ```
 
 ## 2026-12-24 — Dispatch naming, effort and API failures are read from what Claude Code states (#738)

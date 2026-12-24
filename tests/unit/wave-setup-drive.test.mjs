@@ -67,11 +67,6 @@ test("drive mode: only a session holding the live driver's token drives; not opt
     const r = driven(capped);
     assert.deepEqual([r.action, r.stopReason, r.stopDetail, r.stopTask], ["stop", "needs-user", "task 2: retry-cap", "2"]);
   });
-  const swept = cycle({ ...opted, ledger: [committed(1), entry(2, "dispatched", "sweep 4 targets"), entry(2, "review-verdict", "applied-none")] });
-  withLock(swept, () => {
-    const r = driven(swept);
-    assert.deepEqual([r.action, r.stopReason, r.stopDetail, r.stopTask], ["stop", "sweep-fallback", "task 2: sweep-decision", "2"]);
-  });
 });
 
 // spec §1: a task's stop names its task, so the stopped run's answer, recorded as that task's

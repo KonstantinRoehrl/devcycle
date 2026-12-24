@@ -914,7 +914,7 @@ test("state-file check: a fixture may carry a field the shape does not declare",
   // table does not name" — an extra row is not drift.
   const dir = makePluginFixture();
   declareState(dir);
-  stateFixture(dir, [...allFields(), "- sweepCommit: abc1234"]);
+  stateFixture(dir, [...allFields(), "- reviewCommit: abc1234"]);
   ok(checkResult(dir, ["12"]));
 });
 
@@ -1883,12 +1883,12 @@ test("4b: one file with two bare invocations is reported once per invocation, no
 
 test("4b: a bare workflows/ dispatch is caught too — workflows/ ships engines just as scripts/ does", () => {
   const dir = makePluginFixture();
-  playbook(dir, "Run `node workflows/mechanical-sweep.js` on the branch.\n");
+  playbook(dir, "Run `node workflows/demo-engine.js` on the branch.\n");
   failsWith(
     checkResult(dir, ["4b"]),
     /playbooks\/demoing-things\.md/,
-    /node workflows\/mechanical-sweep\.js/,
-    /\$\{CLAUDE_PLUGIN_ROOT\}\/workflows\/mechanical-sweep\.js/
+    /node workflows\/demo-engine\.js/,
+    /\$\{CLAUDE_PLUGIN_ROOT\}\/workflows\/demo-engine\.js/
   );
 });
 
@@ -2244,8 +2244,8 @@ test("dispatch-governance check: a citation in one step does not govern an unrel
   writeInto(dir, "agents/task-reviewer.md", "---\nname: task-reviewer\n---\n\nReviewer.\n");
   playbook(
     dir,
-    "## The sweep walk\n\n" +
-      "1. **Derive parameters.** Resolve `DEVCYCLE_SWEEP_MODEL` from the `implementerModel` knob.\n\n" +
+    "## The walk\n\n" +
+      "1. **Derive parameters.** Resolve the model from the `implementerModel` knob.\n\n" +
       "2. **Light review.** Dispatch exactly ONE `devcycle:task-reviewer` subagent with the diff.\n"
   );
   const { status, stderr } = checkResult(dir, ["23"]);

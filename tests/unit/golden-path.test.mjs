@@ -101,8 +101,8 @@ const routesSomewhere = (entry) => ({
 });
 
 // Each stage, as `/devcycle:cycle` itself resolves it: an entry in the numbered stage walk.
-// The two short paths (`fast-path`, `sweep`) bypass the walk on confirmation and carry no
-// numbered entry of their own; every stage's actual playbook comes from `references/stages.json`.
+// The short path (`fast-path`) bypasses the walk on confirmation and carries no
+// numbered entry of its own; every stage's actual playbook comes from `references/stages.json`.
 const cycleRoutes = () => {
   const text = read("commands/cycle.md");
   const routes = new Map();
@@ -125,7 +125,7 @@ test("cycle.md itself routes every stage in its enum to a playbook that exists",
   const entries = stageEntries();
   for (const s of stages) {
     if (s === TERMINAL) continue;
-    if (s !== "fast-path" && s !== "sweep" && s !== "receiving-review")
+    if (s !== "fast-path" && s !== "receiving-review")
       assert.ok(walked.get(s), `commands/cycle.md names stage "${s}" in its enum but has no numbered walk entry for it`);
     const entry = entries.get(s);
     assert.ok(entry, `references/stages.json has no entry for "${s}" for commands/cycle.md's walk to enter through`);
@@ -269,7 +269,7 @@ test("scoping asks through AskUserQuestion and points at its limits row", () => 
 });
 
 test("every bounded loop names a cap", () => {
-  for (const f of ["executing-waves", "taking-the-fast-path", "sweeping-mechanical-changes", "learning-from-sessions"])
+  for (const f of ["executing-waves", "taking-the-fast-path", "learning-from-sessions"])
     assert.match(read(`playbooks/${f}.md`), /Cap: \d+/, `playbooks/${f}.md declares no cap`);
 });
 
@@ -538,11 +538,10 @@ test("auditing-a-repo/frontier-reporting — the frontier belongs to the review 
   assert.ok(citesPath("playbooks/writing-the-findings-document.md", "references/findings.md"));
 });
 
-test("commands/bulk-mechanical-triage — triage sizes the request by trivial, routine or bulk and the sweep walk follows", () => {
-  const t = read("commands/cycle.md");
-  assert.ok(hasHeading("commands/cycle.md", "Triage the input"));
-  assert.ok(t.includes("--size <trivial|routine|bulk>"), "the triage size enum changed");
-  assert.ok(hasHeading("playbooks/sweeping-mechanical-changes.md", "The sweep walk"));
+test("commands/bulk-edit-triage — a uniform edit across many files has no short path and is planned as ordinary wave tasks", () => {
+  const triage = sectionText(read("commands/cycle.md"), "triage-the-input");
+  assert.ok(triage?.includes("--size <trivial|routine>"), "the triage size enum changed");
+  assert.match(triage.replace(/\s+/g, " "), /One uniform edit rule applied across many files has no short path: [^.]*ordinary wave tasks\./);
 });
 
 test("commands/continue-depth — the ownership check sits in the re-derive section, ahead of the resume's depth rule", () => {
@@ -589,19 +588,19 @@ test("commands/triage-confirmation — triage confirms its verdicts through AskU
 test("commands/trivial-triage — the triage section names the size verdicts", () => {
   const t = read("commands/cycle.md");
   assert.ok(hasHeading("commands/cycle.md", "Triage the input"));
-  for (const size of ["trivial", "routine", "bulk"]) assert.ok(t.includes(size), `triage no longer names the ${size} verdict`);
+  for (const size of ["trivial", "routine"]) assert.ok(t.includes(size), `triage no longer names the ${size} verdict`);
 });
 
 test("routine: one verdict in triage, its tier in the fast-path playbook", () => {
   const cycle = read("commands/cycle.md");
   assert.ok(invokesScript("commands/cycle.md", "ticket-readiness.mjs"));
-  assert.match(cycle, /--size <trivial\|routine\|bulk>/);
+  assert.match(cycle, /--size <trivial\|routine>/);
   assert.ok(hasHeading("playbooks/taking-the-fast-path.md", "Routine tier"));
   const tier = sectionText(read("playbooks/taking-the-fast-path.md"), "routine-tier");
   assert.ok(tier, "playbooks/taking-the-fast-path.md has no ## Routine tier section");
   assert.match(tier, /- size: routine/);
   assert.ok(tier.includes('node "${CLAUDE_PLUGIN_ROOT}/scripts/review-risk.mjs" scan --base'));
-  assert.match(read("references/resume.md"), /^- size: <trivial\|routine\|bulk\|none/m);
+  assert.match(read("references/resume.md"), /^- size: <trivial\|routine\|none/m);
 });
 
 test("fast path — two bookkeeping calls, one run of the full checks after the review, no pause before finish", () => {
@@ -1099,14 +1098,6 @@ test("scoping-interview/stop-gate — unknowns stay <tbd> and the scope artifact
   assert.ok(t.includes(".devcycle/scope.md"), "the scope artifact path changed");
 });
 
-test("sweeping-mechanical-changes/sweep-walk — the sweep keeps its plan, args and evidence files and one task reviewer", () => {
-  const t = read("playbooks/sweeping-mechanical-changes.md");
-  assert.ok(hasHeading("playbooks/sweeping-mechanical-changes.md", "The sweep walk"));
-  for (const path of [".devcycle/sweep-plan.md", ".devcycle/sweep-args.json", ".devcycle/evidence/sweep-before.txt", ".devcycle/evidence/sweep-after.txt"])
-    assert.ok(t.includes(path), `the sweep walk no longer names ${path}`);
-  assert.ok(t.includes("`devcycle:task-reviewer`"), "the sweep no longer dispatches the task reviewer");
-});
-
 test("verifying-on-device/checklist-shape — the checklist path, state field and dimensions are pinned", () => {
   const t = read("references/checklist.md");
   assert.ok(t.includes("docs/<feature>/on-device-checklist.md"), "the plan-derived checklist path changed");
@@ -1507,9 +1498,6 @@ const DESCRIBES_NOT_GATES = [
   // Describes what the brainstorm stage does with AskUserQuestion; cycle.md's own gate is in
   // `## Triage the input`, which cites correctly.
   "commands/cycle.md § ## Stage walk",
-  // States that the user already confirmed at triage, in cycle.md — this playbook runs after that
-  // gate and never re-litigates the verdict, as its own next sentence says.
-  "playbooks/sweeping-mechanical-changes.md § # Sweeping Mechanical Changes",
   // Says the affected-areas list is one "confirmed ... with the user"; the confirming itself is the
   // interview in `## The discipline`, which cites the write site. This section writes the summary
   // the interview produced and asks nothing of its own.
@@ -1938,7 +1926,6 @@ test("every stage playbook reads its own lessons section, and no other file clai
     "reviewing-the-branch.md": "branch-review",
     "verifying-on-device.md": "on-device",
     "taking-the-fast-path.md": "fast-path",
-    "sweeping-mechanical-changes.md": "sweep",
     "finishing-the-cycle.md": "finish",
   };
   for (const [file, stage] of Object.entries(STAGE_PLAYBOOKS)) {

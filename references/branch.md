@@ -24,7 +24,7 @@ to `main` or `master` if one of those branches exists and neither resolves to a 
 this clone has.
 
 **Where this applies.** Every committing path, without exception — the full pipeline's
-pre-flight before wave 1, the fast path, the sweep path, re-entry via `/devcycle:continue`
+pre-flight before wave 1, the fast path, re-entry via `/devcycle:continue`
 (per `references/resume.md`, which settles the recorded branch first
 and falls back here only when no topic branch was ever recorded), and every standalone,
 side-effectful playbook that writes and commits outside any cycle — `onboarding-a-repo` (the
@@ -40,7 +40,7 @@ default branch, each resolved as above and spelled per § "Names first" below. T
 checkout, and whichever branch it sits on, is never touched.
 
 **Per-commit re-check.** Within a stage that commits more than once — `executing-waves`'
-per-task commits, the sweep path's per-file commits — re-run the branch check
+per-task commits — re-run the branch check
 immediately before *every individual commit*, not only once at stage entry: one `git
 rev-parse --abbrev-ref HEAD` compared against the recorded `branch:` line. A mismatch
 stops the run and surfaces the discrepancy rather than committing to the wrong branch —

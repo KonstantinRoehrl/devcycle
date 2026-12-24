@@ -43,7 +43,7 @@ test("each wave-setup position reads as its band step, and every other position 
     "not-dispatched": "pending", dispatched: "implementing", "missing-report": "implementing",
     "report-received": "reviewing", "review-round": "reviewing", "missing-findings": "reviewing",
     rejected: "fixing", "intake-bounce": "fixing", accepted: "committing", deferred: "committing", committed: "committed",
-    "exhausted-unresolved": "needs-user", "sweep-decision": "needs-user", "sweep-dispatched": "needs-user",
+    "exhausted-unresolved": "needs-user",
     "user-decision": "needs-user", "retry-cap": "needs-user", blocked: "needs-user", unknown: "needs-user",
     "reset-implementer": "implementing", "reset-reviewer": "reviewing",
   };

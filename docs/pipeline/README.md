@@ -28,7 +28,6 @@ flowchart TD
     TRIAGE -. "mature input — scoping skipped" .-> BRAINSTORM
     TRIAGE -->|"audit-shaped request"| AUDIT
     TRIAGE -. "trivial or routine, after you confirm" .-> FAST
-    TRIAGE -. "bulk mechanical, after two gates" .-> SWEEP
 
     SCOPING("Scoping<br/>batched interview · dispatched repo research · confirm the picture · hard stop"):::stage
     SCOPING --> A_SCOPE[("confirmed scope")]:::structural
@@ -84,7 +83,6 @@ flowchart TD
     A_ONDEV -. "standalone — ends at the report, no cycle to finish" .-> VERIFYSTOP(["results report delivered"]):::tool
 
     FAST("Fast path<br/>in-session implementation · one task-reviewer pass"):::stage --> FINISH
-    SWEEP("Mechanical sweep<br/>blast-radius gate · pilot-first sweep · one reviewer pass"):::stage --> FINISH
 
     FINISH("Finish<br/>resolve gitPolicy · apply the external clamps · clear ephemeral artifacts · hand back"):::stage
     FINISH --> A_FIN[("branch, pushed branch, or PR")]:::structural --> STOP(["cycle closed"]):::tool
@@ -202,7 +200,7 @@ see `docs/design/`.
    cycle's audit trail (ledger, evidence, findings, reports) into
    `.devcycle/archive-<date>-<branch-slug>/`, unconditionally, then deletes this cycle's
    files that only ever existed to pass content between dispatches (per-task reports,
-   evidence, findings, sweep arguments), keeping any whose archive copy failed. Leftovers from
+   evidence, findings), keeping any whose archive copy failed. Leftovers from
    earlier cycles are listed with their total and removed only on an explicit yes. It never
    touches the audit trail — state file, ledger, scope, spec, plan, checklist — or any file
    your repo tracks in git.
@@ -226,9 +224,8 @@ before the first commit and again before the review; a hit asks you to escalate 
 or stay routine with the full lens review.
 A repo can name a command in `.claude/devcycle-instructions.json` that prints its instructions for
 the touched packages; it runs once after you confirm a trivial or routine request.
-Bulk-mechanical requests — one uniform edit rule across many files — take an analogous sweep
-path: after two confirmation gates the change runs through the pilot-first mechanical-sweep
-workflow instead of implementer waves.
+One uniform edit rule across many files has no short path: it takes the normal walk, and planning cuts
+it into ordinary wave tasks.
 
 Every stage boundary writes a handoff block that says whether to go on. At most boundaries the reset
 rule ([`scripts/reset-rule.mjs`](../../scripts/reset-rule.mjs)) decides: the walk continues in the

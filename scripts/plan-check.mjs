@@ -24,7 +24,7 @@ import { gateResolveLeg } from "./gate-resolve-check.mjs";
 
 const RUN_RECORD = fileURLToPath(new URL("./run-record.mjs", import.meta.url));
 const STAGES = new Set(["scoping", "audit", "diagnosis", "brainstorm", "planning", "execution",
-  "branch-review", "on-device", "fast-path", "sweep", "finish", "maintain"]);
+  "branch-review", "on-device", "fast-path", "finish", "maintain"]);
 
 export const LEGS = {
   codeBlocks: codeBlocksLeg,
