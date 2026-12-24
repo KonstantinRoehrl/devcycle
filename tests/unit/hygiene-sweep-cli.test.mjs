@@ -11,8 +11,7 @@ import { gitInit } from "./helpers.mjs";
 const SCRIPT = fileURLToPath(new URL("../../scripts/hygiene-sweep.mjs", import.meta.url));
 const source = (name) => `export function ${name}(value) {\n  return value + 1;\n}\n`;
 
-// A committed repo whose history makes `b` the biggest cluster by blast radius and `a` the one that changes together most:
-// a1 and a2 are committed together twice, b1, b2 and b3 once.
+// A committed repo whose history makes `b` a bigger cluster by blast radius than `a`.
 function gitRepo(files, commits) {
   const repo = makeTempDir("hyg-cli-");
   const vcs = (...a) => execFileSync("git", ["-C", repo, "-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", ...a]);
@@ -87,21 +86,22 @@ test("finalize --judgments carries the judgment into the entries and the complet
   assert.ok(judged.fullKinds.includes("semantic-duplicate"));
 });
 
-test("finalize --depth thorough orders clusters by co-change before blast radius, and standard by blast radius", () => {
+test("finalize orders clusters by blast radius and takes no depth or history", () => {
   const repo = gitRepo(FILES, COMMITS);
   const { out } = run(repo);
   const verdicts = join(makeTempDir("hyg-cli-verdicts-"), "verdicts.json");
   writeFileSync(verdicts, "[]\n");
-  const order = (depth) => {
-    const r = spawnSync("node", [SCRIPT, "finalize", "--dir", out, "--verdicts", verdicts, "--repo", repo, ...(depth ? ["--depth", depth] : [])], { encoding: "utf8" });
-    assert.equal(r.status, 0, r.stderr);
-    const section = readFileSync(join(out, "section-duplication.md"), "utf8");
-    return { statement: /Findings: \d+, in ([a-z -]+) order/.exec(section)?.[1],
-      anchors: [...section.matchAll(/^### \d+ duplicate-constant items? in constant (\w+)=/gm)].map((m) => m[1]) };
-  };
-  assert.deepEqual(order(), { statement: "blast-radius", anchors: ["B_LIMIT", "A_LIMIT"] });
-  assert.deepEqual(order("thorough"), { statement: "co-change then blast-radius", anchors: ["A_LIMIT", "B_LIMIT"] });
-  assert.equal(spawnSync("node", [SCRIPT, "finalize", "--dir", out, "--verdicts", verdicts, "--depth", "deep"], { encoding: "utf8" }).status, 1);
+  const finalize = (...more) => spawnSync("node", [SCRIPT, "finalize", "--dir", out, "--verdicts", verdicts, "--repo", repo, ...more], { encoding: "utf8" });
+  const r = finalize();
+  assert.equal(r.status, 0, r.stderr);
+  const section = readFileSync(join(out, "section-duplication.md"), "utf8");
+  assert.match(section, /Findings: \d+, in blast-radius order\./);
+  assert.deepEqual([...section.matchAll(/^### \d+ duplicate-constant items? in constant (\w+)=/gm)].map((m) => m[1]), ["B_LIMIT", "A_LIMIT"]);
+  for (const flag of ["--depth", "--history"]) {
+    const refused = finalize(flag, "x");
+    assert.equal(refused.status, 1, flag);
+    assert.match(refused.stderr, new RegExp(`unrecognised flag ${flag}`));
+  }
 });
 
 test("run --ref reads the findings store as committed at the ref, and a ref that does not resolve reads as an unreadable store", () => {

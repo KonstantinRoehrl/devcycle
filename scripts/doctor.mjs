@@ -67,8 +67,8 @@ export const COMPLIANCE_TYPES = [
 const COMPLIANCE_TYPE_SET = new Set(COMPLIANCE_TYPES);
 
 // The devcycle agents a model knob can govern, so an `inherited` dispatch of one is a gap the plugin
-// could have closed. Left out on purpose: spec-reviewer and history-inspector (no knob names a model
-// for them), forks (cannot take an override) and built-in types (may carry their own default model).
+// could have closed. Left out on purpose: spec-reviewer (no knob names a model
+// for it), forks (cannot take an override) and built-in types (may carry their own default model).
 export const KNOB_GOVERNED_AGENTS = new Set([
   "devcycle:implementer",
   "devcycle:task-reviewer",

@@ -122,7 +122,7 @@ test("a kind routes to verification by default or to judgment, and kindIndex lis
   assert.deepEqual(validateRegistry(ok), []);
   expectError((r) => { r.sweeps["dead-code"].kinds["stale-todo"].route = "lens"; }, /kinds\.stale-todo\.route: must be one of verification, judgment, watch/);
   assert.deepEqual(kindIndex(ok).get("stale-todo"),
-    { sweep: "dead-code", severity: "low", maxSeverity: null, raiseBeyondCapWhen: [], route: "judgment", history: false });
+    { sweep: "dead-code", severity: "low", maxSeverity: null, raiseBeyondCapWhen: [], route: "judgment" });
   const shipped = loadRegistry();
   assert.equal(kindIndex(shipped).get("dead-code").route, "verification");
   assert.deepEqual([...kindIndex(shipped).keys()], Object.values(shipped.sweeps).flatMap((s) => Object.keys(s.kinds)));
@@ -196,15 +196,14 @@ const withComplexity = (reg) => {
   return reg;
 };
 
-test("the watch route, history kinds and kindIndex's history field", () => {
+test("the watch route, and no kind carries a history field", () => {
   assert.deepEqual(METRICS, ["ccn", "cognitive", "nesting", "params", "nloc", "fileLines"]);
   const ok = fresh();
-  Object.assign(ok.sweeps["dead-code"].kinds["stale-todo"], { route: "watch", history: true });
+  Object.assign(ok.sweeps["dead-code"].kinds["stale-todo"], { route: "watch" });
   assert.deepEqual(validateRegistry(ok), []);
   assert.deepEqual(kindIndex(ok).get("stale-todo"),
-    { sweep: "dead-code", severity: "low", maxSeverity: null, raiseBeyondCapWhen: [], route: "watch", history: true });
-  assert.equal(kindIndex(loadRegistry()).get("dead-code").history, false);
-  expectError((r) => { r.sweeps["dead-code"].kinds["stale-todo"].history = "yes"; }, /kinds\.stale-todo\.history: must be a boolean/);
+    { sweep: "dead-code", severity: "low", maxSeverity: null, raiseBeyondCapWhen: [], route: "watch" });
+  assert.ok([...kindIndex(loadRegistry()).values()].every((kind) => !("history" in kind)));
 });
 
 test("a fallback tool names another tool of its sweep that shares a stack", () => {

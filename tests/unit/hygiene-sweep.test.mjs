@@ -464,11 +464,10 @@ test("churnByFile counts commits and lines changed per file inside the one windo
   gitInit(repo); g("add", "."); g("commit", "-q", "-m", "init");
   writeFileSync(join(repo, "a.js"), "one\n2\nthree\n");
   g("commit", "-q", "-am", "edit");
-  const { churn, lines, commits, error } = churnByFile(repo);
+  const { churn, lines, error } = churnByFile(repo);
   assert.equal(error, null);
   assert.deepEqual(Object.fromEntries(churn), { "a.js": 2, "b.png": 1 });
   assert.deepEqual(Object.fromEntries(lines), { "a.js": 5, "b.png": 0 });
-  assert.deepEqual(commits.map((c) => [...c].sort()), [["a.js"], ["a.js", "b.png"]]);
 });
 
 test("sweepConfig reads a hotCommits override beside staleTodoDays, each judged on its own", () => {
