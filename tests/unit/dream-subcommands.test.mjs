@@ -66,7 +66,7 @@ test("each subcommand's modifiers are the ones its handler reads", () => {
     "--match": ["--stage", "execution", "--files", "a.mjs", "--culprits", "c", "--keywords", "k"],
     "--render-report": ["--outcome", "--profile", "lean"],
     "--plan-landing": ["--stage", "execution", "--line", "- t [c]", "--store", "repo"],
-    "--staleness": ["--max-sessions", "0", "--max-days", "0", "--cap", "5"],
+    "--staleness": [],
   };
   for (const [name, modifiers] of Object.entries(accepts)) {
     const argv = [name, ...(TAKES_VALUE.has(name) ? ["v"] : []), ...modifiers];

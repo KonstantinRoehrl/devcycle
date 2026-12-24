@@ -4,8 +4,8 @@ The standalone command `/devcycle:learn`'s playbook: observe → propose → con
 loop mining this repo's sessions and memory for recurring patterns — entered directly, never as
 a stage of the guided cycle, and it starts no cycle.
 
-The loop plans its corpus from `dream.mjs --plan --cap`, bounded by the `learnSessionCap` sessions
-you configure, rather than walking transcripts directly — so a run's cost follows the sessions it
+The loop plans its corpus from `dream.mjs --plan`, bounded by the engine's fixed session cap,
+rather than walking transcripts directly — so a run's cost follows the sessions it
 mines, not every session ever recorded on the machine. The run-record journal is read first and is
 never itself mined, so a cold-start repo with no journal falls through to the memory store and
 mining rather than reporting nothing found. One number gates dispatch: an estimated extraction over
@@ -69,7 +69,7 @@ title: learning-from-sessions — the observe-propose-confirm-land loop
 accDescr: Playbook-internal flowchart of the learn loop, from planning a capped corpus through the pre-dispatch gate on the estimated extraction size — whose answer either proceeds to mining or loops back to re-plan a narrower corpus — and mining unmined slices, then clustering, screening and recurrence-checking into a rendered candidate proposal, the --preview exit, and a default run's Confirm routing and ladder-first Land steps ending at the outcome-mode report.
 ---
 flowchart TD
-    PLAN("Plan the corpus — dream.mjs --plan --cap, bounded by learnSessionCap; journal read first, never mined"):::stage
+    PLAN("Plan the corpus — dream.mjs --plan, bounded by the engine's fixed session cap; journal read first, never mined"):::stage
     PLAN --> GATE{"Estimated extraction over 10 MB?"}:::stage
     GATE -->|yes| ASK(["back to you — mine as planned, narrow the window, or lower the cap"]):::tool
     GATE -->|no| MINE
