@@ -2,7 +2,7 @@
   {
     "slug": "action-outside-task-scope",
     "kind": "rule-violation",
-    "phase": ["execution", "sweep", "fast-path"],
+    "phase": ["execution", "fast-path"],
     "desc": "A command touched paths or state outside the task's declared file list.",
     "since": "0.13.0"
   },
@@ -47,7 +47,7 @@
   {
     "slug": "partial-evidence-capture",
     "kind": "friction",
-    "phase": ["execution", "sweep", "fast-path"],
+    "phase": ["execution", "fast-path"],
     "desc": "Captured evidence covered less than the whole verification gate command.",
     "since": "0.13.0"
   },

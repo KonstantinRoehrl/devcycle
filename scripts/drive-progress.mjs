@@ -15,7 +15,7 @@ export const WAIT_KIND = Object.freeze({ usageLimit: "usage-limit", backoff: "ba
 const INTAKE_BOUNCE = "rejected (intake bounce)";
 
 // A task's step on the band, from its wave-setup.mjs position. Every position missing here waits on
-// a person: a decision, a block, a retry cap, a sweep.
+// a person: a decision, a block, a retry cap.
 const STEPS = {
   "not-dispatched": "pending", dispatched: "implementing", "missing-report": "implementing",
   "report-received": "reviewing", "review-round": "reviewing", "missing-findings": "reviewing",

@@ -100,7 +100,6 @@ fixed row gives its own; a `Reset rule` row takes the one the reset rule picks, 
 | branch-review → on-device | Fresh session |
 | branch-review → finish (no rendered surface) | Reset rule |
 | fast-path → finish | Continue |
-| sweep → finish | Reset rule |
 | on-device → finish | Reset rule |
 | on-device → on-device (Fix) | Fresh session |
 | finish → on-device (the finish guard returns the cycle) | Reset rule |

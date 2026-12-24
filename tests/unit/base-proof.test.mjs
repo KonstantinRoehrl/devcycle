@@ -90,13 +90,10 @@ test("a proof that could not run stops as proof-unrunnable", () => {
   assert.deepEqual(outcomes(repo), ["task=base event=gate outcome=base unrunnable (KEY)"]);
 });
 
-test("a dispatched implementer ends the untouched base; a sweep's own dispatched line does not", () => {
+test("a dispatched implementer ends the untouched base", () => {
   const running = cycle({ gateScript: RED });
   appendFileSync(ledger(running), dispatched("model sonnet"));
   assert.deepEqual([prove(running).out.action, outcomes(running).length], ["proceed", 1]);
-  const swept = cycle({ gateScript: RED });
-  appendFileSync(ledger(swept), dispatched("sweep 4 targets"));
-  assert.equal(prove(swept).out.action, "base-red");
 });
 
 test("a plan with no verification gate proceeds and records nothing", () => {

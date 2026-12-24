@@ -36,9 +36,8 @@ included. The mini-cycle is seven steps:
 
 No step shrinks because the change is small: a one-line change still gets its own topic branch,
 its own evidence files, and its own single reviewer dispatch — the moment it stops being small,
-step 3's valve applies rather than a push to the finish line. This path is one of the two short
-paths `references/delegation.md` exempts from delegate-by-default (alongside
-`playbooks/sweeping-mechanical-changes.md`), since working in-session — rather than dispatching
+step 3's valve applies rather than a push to the finish line. This path is the one
+`references/delegation.md` exempts from delegate-by-default, since working in-session — rather than dispatching
 an implementer subagent — is the entire point of taking it.
 
 ## What it costs

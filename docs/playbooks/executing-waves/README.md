@@ -3,7 +3,7 @@
 The pipeline's Execution stage: dispatches the plan's `## Dispatch Map` wave by wave, taking
 each task through a fresh implementer, a read-only reviewer, a deterministic green gate, and a
 commit the coordinator makes per task (as it also does in branch review, audit, onboarding,
-mechanical sweeps, and the fast path).
+and the fast path).
 
 At `lean`/`standard` this playbook's own mechanics are self-contained; at `thorough` it loads
 **superpowers:subagent-driven-development** (REQUIRED) for brief slicing, file handoffs, and the
