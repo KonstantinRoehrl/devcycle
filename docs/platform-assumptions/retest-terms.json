@@ -12,6 +12,7 @@
       "A-8": { "terms": ["skillOverrides"] },
       "/goal": { "terms": ["/goal"] },
       "Dynamic workflows": { "terms": ["workflow"] },
+      "/batch": { "terms": ["/batch"] },
       "Advisor tool": { "terms": ["advisor"] },
       "Agent view": { "terms": ["agent view"] },
       "Agent teams": { "terms": ["agent team"] },

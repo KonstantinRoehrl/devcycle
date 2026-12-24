@@ -110,7 +110,6 @@ devcycle/                (public GitHub repo)
 │   ├── verifying-on-device.md    # claude-in-chrome structural checks + the human checklist walkthrough
 │   ├── finishing-the-cycle.md    # finish stage: acts on git-policy.mjs's effective policy
 │   ├── taking-the-fast-path.md   # confirmed-trivial mini-cycle: in-session implementation, one reviewer pass
-│   ├── sweeping-mechanical-changes.md  # bulk uniform edits via the sweep path + **Execution:** sweep tasks
 │   ├── learning-from-sessions.md # observe → propose → confirm → land, one loop (see §8)
 │   ├── profiling-sessions.md     # token/context/routing/startup-cost analysis, ranked by impact
 │   ├── maintaining-the-repo.md   # longitudinal-health engine behind /devcycle:maintain; wraps reviewing-code
@@ -155,10 +154,7 @@ devcycle/                (public GitHub repo)
 ├── scripts/                      # L4 — validate.mjs, doctor.mjs, dream.mjs, the checkers, bump-version.mjs
 │   ├── leftover-processes.mjs         # the leaked-process-group signature and report the leftover-sensor reads; kills nothing (#395)
 ├── types/index.d.ts              # the hooks module's $.state contract, which Claude Code finds by this path
-├── workflows/                    # L4
-│   ├── lib/agent-cli.js          # shared subprocess layer: tagged logger, run(), claudeStructured()
-│   └── mechanical-sweep.js       # pipeline over file list, worktree isolation, verify stage
-│                                 # (invoked by the sweep stage and **Execution:** sweep tasks)
+├── workflows/lib/                # L4 — the subprocess, platform and result-store library scripts/ imports; no workflow
 └── README.md                     # pipeline narrative; CHANGELOG alongside
 ```
 
@@ -231,11 +227,11 @@ Bias control at the execution→review boundary lives in the fresh-context revie
 
 ## 6. Workflows: Deterministic Orchestration
 
-A workflow is a saved JavaScript orchestration script (`workflows/*.js`) run by the Workflow tool: subagents via
+A dynamic workflow is a saved JavaScript orchestration script run by Claude Code's Workflow tool: subagents via
 `agent()` composed with `pipeline()`/`parallel()`, schema-validated outputs, resumable
 (`resumeFromRunId`), budget- and concurrency-capped. Key property: **code holds the control flow**, so
-orchestration discipline stops depending on model judgment in a filling context. A plugin command whose
-instructions invoke a workflow is a sanctioned opt-in path.
+orchestration discipline stops depending on model judgment in a filling context. devcycle ships none: its
+control flow lives in the Node scripts its playbooks call, and `workflows/lib/` is a library those scripts import.
 
 Suitability per stage:
 
@@ -245,7 +241,7 @@ Suitability per stage:
 | Planning | Marginal | Optional plan-critique panel, not v1 |
 | Wave execution | Partial — mutates git state; user checkpoints are valuable | Ledger-based default; hands-off workflow wave mode is a v2 experiment |
 | Whole-branch review | **Strong** — read-only fan-out, verify, dedup, reconcile | **The `single` engine ships v1** (lens reviewers + refutation reader) |
-| Mechanical sweeps | **Strong** — pipeline over file list, worktree isolation | **`mechanical-sweep.js` ships v1** (routed from triage's bulk-mechanical verdict and task-level **Execution:** sweep) |
+| Bulk mechanical edits | **Strong** — pipeline over file list, worktree isolation | Not shipped: planned as ordinary wave tasks (#648) |
 | Repo research | Good | Optional `repo-research.js`, post-v1 |
 | On-device verification | None (human phase) | Never; the claude-in-chrome pre-pass needs no workflow |
 

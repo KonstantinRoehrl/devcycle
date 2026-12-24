@@ -39,13 +39,12 @@ shows which sections of an instruction file no test guards, and `node scripts/ab
 proves each guard `docs/design/README.md` § 19 names goes red without its rule. For any other change
 of that class, verify it locally by whatever means fits and say in the PR how you did.
 
-## Deterministic tests for the scripts and workflows
+## Deterministic tests for the scripts
 
-The Node code under `scripts/` and `workflows/` has ordinary unit tests in `tests/unit/`, one
-suite per script. The two workflow engines are run end to end with a fake `claude`
-executable placed first on `PATH`, so a full pipeline is exercised without a model call. If
-you change `mechanical-sweep.js` or any `scripts/*.mjs`, extend that
-script's suite with the behavior you changed.
+The Node code under `scripts/` and `workflows/lib/` has ordinary unit tests in `tests/unit/`, one
+suite per script. A script that starts `claude` is run end to end with a fake `claude`
+executable placed first on `PATH`, so it is exercised without a model call. If
+you change any `scripts/*.mjs`, extend that script's suite with the behavior you changed.
 
 Fixtures recorded from a real tool carry their provenance next to them:
 `tests/fixtures/maintain/README.md` names the tool, pin and command behind each recorded sweep

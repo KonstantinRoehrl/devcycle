@@ -85,29 +85,24 @@ template has no Commit step.
    call, not the implementer's, and `red-green` is never declared where no failing test can
    exist — that would force a faked red or a rejected-correct-work verdict downstream. No
    upstream counterpart.
-6. **Optional `**Execution:** sweep` marker**, declared only for one uniform edit rule
-   applied identically across a whole file list, and only when the task body pins the
-   instruction, the concrete file list, and the verifyCommand verbatim. Any per-file
-   judgment disqualifies it. Wave placement is unchanged — file-disjointness already
-   isolates a sweep task from its neighbors. No upstream counterpart.
-7. **`## Dispatch Map` section** listing waves of file-disjoint, dependency-ready tasks. No
+6. **`## Dispatch Map` section** listing waves of file-disjoint, dependency-ready tasks. No
    upstream counterpart.
-8. **File-disjointness rule.** No two tasks touching the same file share a wave, even if
+7. **File-disjointness rule.** No two tasks touching the same file share a wave, even if
    both declare `none`.
-9. **Feasibility gate.** A GO/NO-GO pass *before* any detailed planning: verify every API,
+8. **Feasibility gate.** A GO/NO-GO pass *before* any detailed planning: verify every API,
    module, and tool the spec names against real docs or code; spike the riskiest bit; on
    NO-GO, name each blocking unknown in plain language and stop rather than footnote it.
    Never silently substitute a different API for one the spec names — that is a spec change
    and needs a user decision. Upstream's self-review runs *after* the plan is written; there
    is no upstream gate before it.
-10. **Reuse before rebuild, with a pinned research procedure.** Each task names the existing
+9. **Reuse before rebuild, with a pinned research procedure.** Each task names the existing
     modules or helpers it extends; a task introducing a new abstraction must say why no
     existing one fits. The search follows the repo-research procedure `scoping-interview`
     defines canonically — an existing graphify graph first, read-only, falling back to plain
     search plus a two-phase doc index when the graph is absent or thin, never triggering a
     build or `--update` — with the relevance filter here being the confirmed scope in
     `.devcycle/scope.md`. No upstream counterpart.
-11. **Plan-format output contract** consumed by `devcycle:executing-waves`, plus the
+10. **Plan-format output contract** consumed by `devcycle:executing-waves`, plus the
     devcycle stage handoff block (per `references/handoff.md`) as the skill's final output,
     with `.devcycle/state.md` updated to `stage: execution` — or kept at `stage: planning`
     after a NO-GO.
