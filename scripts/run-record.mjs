@@ -166,7 +166,7 @@ function die(msg) {
 // field of another kind still reaches validate() and its "not declared for kind" message.
 const NEW_FLAGS = {
   "--plugin-version": "value", "--plugin-sha": "value", "--profile": "value", "--startedAt": "value",
-  "--repo": "value", "--knob": "repeat",
+  "--repo": "value", "--knobs": "value",
 };
 const WORKLOAD_FLAGS = {
   "--run": "value", "--base": "value", "--requestKind": "value", "--planned-task-count": "value",
@@ -289,7 +289,13 @@ async function main() {
   const objectFields = new Set(["reads"]);
 
   if (sub === "new") {
+    // Imported here, not at the top: hooks load this module and must not pay for either.
     const { runConditions } = await import("./run-conditions.mjs");
+    const { parseRecordedLine } = await import("./resolve-knobs.mjs");
+    const recorded = flags.knobs === undefined ? {} : parseRecordedLine(flags.knobs);
+    if (flags.knobs !== undefined && !Object.keys(recorded).length)
+      die("--knobs names no setting: pass the knobs: line scripts/resolve-knobs.mjs printed");
+    const { profile, ...settings } = recorded;
     const runId = randomBytes(8).toString("hex");
     writeLine(toplevel, runId, {
       kind: "run",
@@ -298,8 +304,8 @@ async function main() {
       pluginVersion: flags["plugin-version"],
       pluginSha: flags["plugin-sha"],
       repoSlug: repoSlug(toplevel),
-      profile: flags.profile,
-      knobs,
+      profile: flags.profile ?? profile,
+      knobs: settings,
       startedAt: flags.startedAt ?? now(),
       ...runConditions({ checkout: flags.repo ?? process.cwd() }),
     });
