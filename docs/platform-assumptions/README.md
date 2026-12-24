@@ -13,7 +13,7 @@ Anthropic Engineering, "Harness design for long-running application development"
 | Assumption | What the model or the platform could not do. |
 | Why it exists | The earliest decision-log entry that created the mechanism, or a statement that none exists. |
 | Doc URL | The first-party page for the capability the assumption is about, or the Anthropic post where the post is the source. |
-| Verified | The stamp, `verified against Claude Code X.Y.Z on YYYY-MM-DD`; its prose owner is `references/platform-sources.md`, and `node scripts/platform-sources.mjs staleness` compares every stamp here with your Claude Code. |
+| Verified | The stamp, `verified against Claude Code X.Y.Z on YYYY-MM-DD`; its prose owner is `references/platform-sources.md`, and `node scripts/platform-sources.mjs staleness` reports the entries whose terms in [`retest-terms.json`](retest-terms.json) the changelog mentions since. |
 | Overlap | A first-party feature that might replace the mechanism, or `none known`. |
 | Retest trigger | The release or event that should send someone back to this entry. |
 | Ablation | `protocol pending PC13 (#470)` until that protocol exists. |
@@ -72,7 +72,7 @@ Anthropic Engineering, "Harness design for long-running application development"
 - Doc URL: https://code.claude.com/docs/en/headless.md
 - Verified: verified against Claude Code 2.1.333 on 2026-12-01
 - Overlap: `/goal` (https://code.claude.com/docs/en/goal.md), scheduled tasks and `/loop` (https://code.claude.com/docs/en/scheduled-tasks.md), auto mode (https://code.claude.com/docs/en/permission-modes.md), which covers permission prompts only: the `/goal` page says auto mode approves tool calls within a turn and does not start a new one; agent view (https://code.claude.com/docs/en/agent-view.md)
-- Retest trigger: a Claude Code release that keeps a session working across a goal or schedule without a driver
+- Retest trigger: a Claude Code release that keeps a session working across a goal or schedule without a driver; `--bare` becoming the default for `-p`, which the `headless` page announces for a future release and which would start a driven session without devcycle's commands and hooks
 - Ablation: protocol pending PC13 (#470)
 - Owner decision: kept
 
@@ -82,7 +82,7 @@ Anthropic Engineering, "Harness design for long-running application development"
 - Why it exists: no creating entry: the mechanism pre-dates the decision log, which begins 2026-07-22
 - Doc URL: https://code.claude.com/docs/en/chrome.md
 - Verified: verified against Claude Code 2.1.333 on 2026-12-01
-- Overlap: none known
+- Overlap: the built-in `/verify` skill, not `/devcycle:verify`, which builds and runs the app to confirm a change (https://code.claude.com/docs/en/skills.md#run-and-verify-your-app)
 - Retest trigger: a Claude Code browser capability that judges rendering without a person; a change to the Chrome extension's tools
 - Ablation: protocol pending PC13 (#470)
 - Owner decision: kept
@@ -130,3 +130,5 @@ Anthropic Engineering, "Harness design for long-running application development"
 | Auto mode | https://code.claude.com/docs/en/permission-modes.md | verified against Claude Code 2.1.333 on 2026-12-01 | overlap | A-5 |
 | Mods (the hooks module) | https://code.claude.com/docs/en/plugins/mods/overview.md | verified against Claude Code 2.1.333 on 2026-12-01 | adopted | — |
 | Mods type declarations (the hooks module's `types`) | https://code.claude.com/docs/en/plugins/mods/reference.md | verified against Claude Code 2.1.333 on 2026-12-01 | adopted | — |
+| `/verify` (the built-in skill) | https://code.claude.com/docs/en/skills.md#run-and-verify-your-app | verified against Claude Code 2.1.358 on 2026-12-24 | overlap | A-6 |
+| `autoContinueAtUsageLimit` | https://code.claude.com/docs/en/settings-reference.md#autocontinueatusagelimit | verified against Claude Code 2.1.358 on 2026-12-24 | overlap | A-5 |

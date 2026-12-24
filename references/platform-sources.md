@@ -40,11 +40,11 @@ never fails or waits because a source is unreachable.
 
 A verified stamp reads `verified against Claude Code X.Y.Z on YYYY-MM-DD`. Its grammar in code is
 `scripts/assumption-register.mjs` (`STAMP_SHAPE`, `parseStamp`, `scanStamps`); this section owns the
-prose. Compare a file's stamps, by default the assumption register's, with the installed Claude Code:
-`node "${CLAUDE_PLUGIN_ROOT}/scripts/platform-sources.mjs" staleness [--file <md>] [--installed X.Y.Z]`.
-It reads `claude --version`, or the CI pin when `claude` is absent, and prints each stamp as `current`,
-`behind`, `ahead` (the stamp names a newer release than this install has) or `unreadable`. It always
-exits 0: it informs and gates nothing.
+prose. `node "${CLAUDE_PLUGIN_ROOT}/scripts/platform-sources.mjs" staleness` lists the stamped items
+whose terms in `docs/platform-assumptions/retest-terms.json` the changelog mentions after their stamp, up
+to the installed Claude Code. It exits 1 when one fired and 3 when the changelog did not cover the
+range. The release runbook stops on both; no devcycle stage runs it. With `--file <md>` it compares one
+file's stamps by version alone and exits 0.
 
 ## Facts
 

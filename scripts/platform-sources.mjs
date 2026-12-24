@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Where authoritative live Claude Code facts may be fetched from. references/platform-sources.json is the list; this module owns its shape (validate check 36) and the host allow-list every fetch passes.
-// As a CLI, `staleness` compares a file's verified stamps with the installed Claude Code and `fetch` reads one source, falling back with a notice when it cannot.
+// As a CLI, `staleness` reports the stamped facts whose retest terms the changelog mentions since they were last checked,
+// or with --file compares one file's stamps by version alone; `fetch` reads one source, falling back with a notice when it cannot.
 import { execFileSync } from "node:child_process";
 import platform from "../workflows/lib/platform.js";
 import { existsSync, readFileSync } from "node:fs";
@@ -9,8 +10,8 @@ import { fileURLToPath } from "node:url";
 import { parseStamp, scanStamps } from "./assumption-register.mjs";
 import { parseFlags } from "./cli-flags.mjs";
 import { readVersions } from "./claude-code-versions.mjs";
-import { ASSUMPTIONS_DOC } from "./doc-paths.mjs";
 import { isMain } from "./is-main.mjs";
+import { STAMPED_DOCS, TERMS_JSON, changelogReleases, firedTriggers, termsErrors } from "./retest-terms.mjs";
 import { SEMVER_RE, cmpSemver } from "./semver.mjs";
 
 export const SOURCES_JSON = "references/platform-sources.json";
@@ -24,7 +25,9 @@ const DIGEST_MAX_WEEKS_BEHIND = 2;
 const PAGE_SLUG = /^[a-z0-9][a-z0-9-]*(\/[a-z0-9][a-z0-9-]*)*$/;
 const RULES_DOC = "references/platform-sources.md";
 const DAY_MS = 86400000;
-const USAGE = "platform-sources: usage: platform-sources.mjs staleness [--file <md>] [--installed X.Y.Z] | fetch <source-id> [--page <slug>]";
+// The whole changelog page is 1.8 MB (2026-12-24); `fetch changelog` keeps its head slice, the source list's maxBytes.
+const CHANGELOG_MAX_BYTES = 8 * 1024 * 1024;
+const USAGE = "platform-sources: usage: platform-sources.mjs staleness [--installed X.Y.Z] [--changelog <file>] | staleness --file <md> [--installed X.Y.Z] | fetch <source-id> [--page <slug>]";
 
 // True only for a plain https URL (no credentials, default port) whose host is exactly one of `hosts`.
 export function isAllowedUrl(url, hosts) {
@@ -152,7 +155,7 @@ async function readCapped(res, maxBytes) {
 }
 
 // Reads one source: the body on success, a one-line fallback notice on any network or freshness failure; throws only on a usage error.
-export async function fetchSource(registry, id, { page, fetcher = fetch, today = new Date() } = {}) {
+export async function fetchSource(registry, id, { page, fetcher = fetch, today = new Date(), maxBytes } = {}) {
   const source = registry.sources.find((s) => s.id === id);
   if (!source) throw new Error(`unknown source "${id}"; known: ${registry.sources.map((s) => s.id).join(", ")}`);
   if (source.kind === "mcp") throw new Error(`"${id}" is an MCP server, not fetchable — see ${RULES_DOC} § Sources`);
@@ -185,7 +188,7 @@ export async function fetchSource(registry, id, { page, fetcher = fetch, today =
     if (!res.body) return fallback("response has no body");
     let body;
     try {
-      body = await readCapped(res, source.maxBytes);
+      body = await readCapped(res, maxBytes ?? source.maxBytes);
     } catch (err) {
       // The timeout signal and a dropped connection surface here, while the body streams, not in fetcher().
       return fallback(`body read failed: ${err.message}`);
@@ -212,16 +215,49 @@ function stalenessReport(file, installed) {
   return lines.join("\n");
 }
 
-function runStaleness(rest) {
-  const { flags } = parseFlags(rest, { "--file": "value", "--installed": "value" }, { requireValues: "nonEmpty" });
-  const file = flags["--file"] ?? ASSUMPTIONS_DOC;
+async function changelogText(path) {
+  if (path !== undefined) return { text: readFileSync(path, "utf8") };
+  const result = await fetchSource(readSources(), "changelog", { maxBytes: CHANGELOG_MAX_BYTES });
+  return result.status === "ok" ? { text: result.body } : { text: "", notice: result.notice };
+}
+
+// Exit 0: nothing to re-check. 1: a trigger fired. 3: part of the range could not be checked, so nothing fired is not known.
+async function triggerReport(installed, changelogPath) {
+  const registry = JSON.parse(readFileSync(join(PLUGIN_ROOT, TERMS_JSON), "utf8"));
+  const docs = Object.fromEntries(STAMPED_DOCS.map((path) => [path, readFileSync(join(PLUGIN_ROOT, path), "utf8")]));
+  const broken = termsErrors(registry, docs);
+  if (broken.length) throw new Error(`${TERMS_JSON}: ${broken.join("; ")}`);
+  const { text, notice } = await changelogText(changelogPath);
+  const { checked, fired, unknown } = firedTriggers({ registry, docs, releases: changelogReleases(text), installed: installed.version });
+  const lines = notice ? [notice] : [];
+  for (const { path, line, key, stamped, matches } of fired) {
+    lines.push(`${path}:${line}: ${key}: fired, stamped ${stamped}`);
+    for (const m of matches) lines.push(`  ${m.version} ${m.line}`);
+  }
+  lines.push(...unknown.map((reason) => `${reason}: unknown`));
+  lines.push(`staleness: ${checked} stamps against Claude Code ${installed.version} (${installed.source}), changelog read through ${registry.readThrough} — ${fired.length} fired, ${unknown.length} unknown`);
+  if (fired.length) lines.push(`Read each line above, re-verify and re-stamp what it changed, then set readThrough in ${TERMS_JSON} to ${installed.version}.`);
+  return { text: lines.join("\n"), code: fired.length ? 1 : unknown.length ? 3 : 0 };
+}
+
+async function runStaleness(rest) {
+  const { flags } = parseFlags(rest, { "--file": "value", "--installed": "value", "--changelog": "value" }, { requireValues: "nonEmpty" });
+  const { "--file": file, "--changelog": changelog } = flags;
   let installed;
   if (flags["--installed"] !== undefined) {
     if (!SEMVER_RE.test(flags["--installed"])) throw new Error(`--installed "${flags["--installed"]}" is not X.Y.Z`);
     installed = { version: flags["--installed"], source: "--installed" };
   }
-  if (!existsSync(file)) throw new Error(`--file ${file} does not exist`);
-  console.log(stalenessReport(file, installed ?? installedVersion()));
+  if (file !== undefined && changelog !== undefined) throw new Error("--file compares versions only and takes no --changelog");
+  for (const [flag, path] of [["--file", file], ["--changelog", changelog]]) if (path !== undefined && !existsSync(path)) throw new Error(`${flag} ${path} does not exist`);
+  installed ??= installedVersion();
+  if (file !== undefined) {
+    console.log(stalenessReport(file, installed));
+    return;
+  }
+  const { text, code } = await triggerReport(installed, changelog);
+  console.log(text);
+  process.exitCode = code;
 }
 
 async function runFetch(rest) {
@@ -240,7 +276,7 @@ export async function main(argv) {
   const [command, ...rest] = argv;
   try {
     if (command === undefined) throw new Error("a subcommand is required");
-    if (command === "staleness") runStaleness(rest);
+    if (command === "staleness") await runStaleness(rest);
     else if (command === "fetch") await runFetch(rest);
     else throw new Error(`unknown subcommand "${command}"`);
   } catch (err) {

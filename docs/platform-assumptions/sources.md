@@ -4,24 +4,39 @@ devcycle checks a volatile Claude Code fact — a hook event, a setting, what a 
 against first-party sources rather than memory. [`references/platform-sources.md`](../../references/platform-sources.md)
 owns the rules; this page is the maintainer's how-to.
 
-## Compare the register's stamps with your Claude Code
+## Find the facts a release may have changed
 
 ```sh
 node scripts/platform-sources.mjs staleness
 ```
 
-It reads every verified stamp in [the assumption register](README.md), compares each with
-`claude --version` (or with the CI pin when `claude` is not installed), and prints one line per
-stamp — `current`, `behind`, `ahead` or `unreadable` — then a summary. It always exits 0.
-`--file <md>` checks another file, and `--installed X.Y.Z` compares against a version you name.
-A `behind` stamp is a re-test candidate: its entry was verified on an older release than yours.
+It covers every verified stamp in [the assumption register](README.md),
+[`docs/platform-notes.md`](../platform-notes.md) (one per lettered section) and
+[`references/platform-sources.md`](../../references/platform-sources.md) § Facts (one per row).
+[`retest-terms.json`](retest-terms.json) lists, per stamped item, the words that should send you back
+to it. A stamp fires when a changelog line contains one of its terms, in any case, or links its docs
+page. Bug fixes count. The releases read are those after the later of the stamp and the file's
+`readThrough`, up to `claude --version` (or the CI pin when `claude` is not installed).
 
-The other stamped owners are [`docs/platform-notes.md`](../platform-notes.md) (one stamp per
-lettered section), [`references/platform-sources.md`](../../references/platform-sources.md) § Facts
-(one per row), `scripts/pricing.mjs`, `scripts/depth-probe.mjs` and `scripts/claude-settings.mjs`;
-check one with `node scripts/platform-sources.mjs staleness --file <owner>`.
-`scripts/validate.mjs` check 37 fails when one of them loses its stamp, and, like check 35, never
-judges whether a stamp is true.
+| Exit | Meaning | What to do |
+| --- | --- | --- |
+| 0 | Nothing fired. | Nothing. |
+| 1 | At least one stamp fired; its changelog lines are printed. | Read each line. Re-verify and re-stamp only the items it really changed, then set `readThrough` to the installed version. |
+| 3 | The changelog could not be read, or does not reach the whole range. | Run it again later, or decide without it. Never read it as a pass. |
+
+`readThrough` says the changelog was read up to that release, for every item. A stamp says one fact was
+verified again. Moving the first never justifies changing the second.
+
+A new stamped item needs an entry in `retest-terms.json`: its terms, or an empty list with a `reason`.
+Its key is the `A-<n>` id, the row's first cell without a trailing parenthesis, or the section letter as
+`(a)`. `scripts/validate.mjs` check 43 fails on a missing or unknown entry. `--installed X.Y.Z` checks
+against a version you name, and `--changelog <file>` reads a saved copy of the changelog page.
+
+`scripts/pricing.mjs`, `scripts/depth-probe.mjs` and `scripts/claude-settings.mjs` carry stamps too, and
+no terms. `node scripts/platform-sources.mjs staleness --file <owner>` compares any one file's stamps
+with your version, prints `current`, `behind`, `ahead` or `unreadable` for each, and exits 0.
+`scripts/validate.mjs` check 37 fails when one of these owners loses its stamp, and, like check 35,
+never judges whether a stamp is true.
 
 ## Fetch one source
 
