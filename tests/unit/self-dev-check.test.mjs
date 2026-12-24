@@ -54,6 +54,9 @@ function makeSourceRepo({ name = "devcycle", version = "1.0.0" } = {}) {
 // do with the run under way.
 const lock = (pluginRoot, pid) => writeInto(pluginRoot, `.in_use/${pid}`, `{"pid":${pid},"procStart":1}`);
 
+// Claude Code writes this into the previous version's folder when the plugin is updated or uninstalled.
+const orphan = (pluginRoot) => writeInto(pluginRoot, ".orphaned_at", "1766577600000");
+
 function land(repo, path) {
   writeInto(repo, path, "export const landed = 1;\n");
   commitAll(repo, "feat: land the deliverable");
@@ -182,6 +185,29 @@ test("a Claude Code session opening or closing mid-run is not a modification of 
   assert.equal(r.ok, true, r.lines.join("\n"));
 });
 
+test("a plugin update that orphans the installed copy mid-run is not a modification of it (#706)", () => {
+  const pluginRoot = makePlugin();
+  const repoRoot = makeSourceRepo();
+  preflight({ pluginRoot, repoRoot });
+  land(repoRoot, "scripts/landed.mjs");
+  orphan(pluginRoot);
+
+  const r = assertLanding({ pluginRoot, repoRoot, expect: ["scripts/landed.mjs"] });
+  assert.equal(r.ok, true, r.lines.join("\n"));
+  assert.doesNotMatch(preflight({ pluginRoot, repoRoot }).lines.join("\n"), /orphaned_at/);
+});
+
+test("only the marker at the plugin root is the host's: a file of that name deeper down still counts", () => {
+  const pluginRoot = makePlugin();
+  const repoRoot = makeSourceRepo();
+  preflight({ pluginRoot, repoRoot });
+  land(repoRoot, "scripts/landed.mjs");
+  writeInto(pluginRoot, "scripts/.orphaned_at", "1\n");
+
+  const r = assertLanding({ pluginRoot, repoRoot, expect: ["scripts/landed.mjs"] });
+  assert.equal(r.ok, false);
+});
+
 test("the baseline records the files the plugin ships, never the host's lock files", () => {
   const pluginRoot = makePlugin();
   lock(pluginRoot, 5463);
@@ -248,6 +274,8 @@ test("the plugin digest identifies the plugin's bits, not how many sessions are 
   assert.equal(pluginDigest(pluginRoot), alone, "two live sessions moved the digest");
   rmSync(join(pluginRoot, ".in_use", "5463"));
   assert.equal(pluginDigest(pluginRoot), alone, "a session exiting moved the digest");
+  orphan(pluginRoot);
+  assert.equal(pluginDigest(pluginRoot), alone, "the host's orphan marker moved the digest");
   writeInto(pluginRoot, "scripts/shipped.mjs", "export const shipped = 2;\n");
   assert.notEqual(pluginDigest(pluginRoot), alone, "a shipped file changed and the digest did not");
 });

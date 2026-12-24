@@ -72,10 +72,12 @@ function isSelfDevelopment(pluginRoot, repoRoot) {
 // live `claude` process and removes it when that process exits, so the set of them moves with
 // unrelated session churn. Hashing it made a second session opening mid-cycle read as "the
 // installed plugin was modified" — a hard stop on a clean run — and made the run record's plugin
-// identifier depend on how many sessions happened to be open. It is the plugin host's runtime
-// state, not bits the plugin ships.
-const HOST_RUNTIME_DIRS = [".in_use"];
-const isHostRuntime = (path) => HOST_RUNTIME_DIRS.some((dir) => path === dir || path.startsWith(`${dir}/`));
+// identifier depend on how many sessions happened to be open. #706: it also writes `.orphaned_at`
+// into the previous version's root when the plugin is updated or uninstalled, so an update mid-cycle
+// read the same way. Both are the plugin host's runtime state, not bits the plugin ships. They are
+// named one by one because the plugin ships dotfiles of its own.
+const HOST_RUNTIME_ENTRIES = [".in_use", ".orphaned_at"];
+const isHostRuntime = (path) => HOST_RUNTIME_ENTRIES.some((entry) => path === entry || path.startsWith(`${entry}/`));
 
 // What the plugin ships, hashed. tree-hash.mjs owns the one tree walk; this drops the host's
 // runtime state from its result and rolls the digest over what is left by tree-hash.mjs's own rule
