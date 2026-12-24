@@ -6,8 +6,7 @@
 // (pin, pool, class step, ceiling) and is called here for a set `*Model` knob;
 // references/model-routing.md states the policy in prose for the reader. It also owns the `escalate=` token a driven run's drive row
 // can carry (what the user approved above the session's model, bound to the ceiling family it was
-// answered under), the `advisor=` token bound the same way, and the capped note a refused escalation
-// records.
+// answered under) and the capped note a refused escalation records.
 //
 // `model: null` is the session tier's interactive form: dispatch with no override and inherit the
 // orchestrator. A driven run names the ceiling instead, because there the implicit inherit is not
@@ -92,85 +91,6 @@ export function parseEscalateToken(driveRow) {
 export function escalateToken({ family, tasks, planHash, ceiling }) {
   const answer = family === null ? "none" : `${family}:${tasks.join(",")}`;
   return `escalate=${answer}@${planHash}~${ceilingFamily(ceiling)}`;
-}
-
-export const advisorCapReachedWhy = (cap) => `cap of ${cap} consultations reached`;
-
-// `<alias>` or `<alias>:<n>`; <n> is the run total at which the advisor stops being passed.
-const ADVISOR_CAP_RE = /^[1-9]\d*$/;
-
-export function advisorToken({ alias, ceiling, cap = null }) {
-  return `advisor=${alias}${cap === null ? "" : `:${cap}`}~${ceilingFamily(ceiling)}`;
-}
-
-function advisorAnswer(driveRow) {
-  const value = rowField(driveRow, "advisor");
-  if (value === null) return null;
-  const [answer, boundTo] = value.split("~");
-  const colon = answer.indexOf(":");
-  const alias = colon === -1 ? answer : answer.slice(0, colon);
-  const raw = colon === -1 ? null : answer.slice(colon + 1);
-  const malformedCap = raw !== null && !ADVISOR_CAP_RE.test(raw) ? raw : null;
-  const cap = raw === null || malformedCap !== null ? null : Number(raw);
-  return { alias, cap, malformedCap, bound: boundTo === ceilingFamily(rowField(driveRow, "model")) };
-}
-
-// The row's answer, or null when none was given under the ceiling family its `model=` now names.
-export function parseAdvisor(driveRow) {
-  const answer = advisorAnswer(driveRow);
-  return answer?.bound ? answer.alias : null;
-}
-
-// The families row `advisor-pairing` of references/platform-sources.md § Facts names by alias.
-export const ADVISOR_ALIASES = ["sonnet", "opus", "fable"];
-
-// An advisor ranks at or above the model it advises (row `advisor-pairing`). A ceiling in the fast
-// tier's own family is paired one family up: its own would add no stronger judgment.
-export function advisorFamily(ceiling, { table = loadTable(), pricing = PRICING } = {}) {
-  const fast = fastTierId(ceiling, { table, pricing });
-  if (fast === null) return null;
-  const own = familyOf(ceiling, table);
-  if (own !== familyOf(fast, table)) return ADVISOR_ALIASES.includes(own) ? own : null;
-  return familiesAbove(rank(ceiling, table), table)
-    .find((family) => ADVISOR_ALIASES.includes(family) && newestPricedId(family, { pricing })) ?? null;
-}
-
-// Row `advisor-availability` of references/platform-sources.md § Facts: providers without the advisor.
-// One devcycle cannot tell is Anthropic-managed counts as unavailable.
-const ADVISORLESS_PROVIDERS = ["CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_USE_FOUNDRY"];
-// Row `advisor-availability`: each turns off the feature-flag fetching the advisor needs.
-const FEATURE_FLAG_SWITCHES = [
-  "CLAUDE_CODE_DISABLE_FEATURE_FLAGS", "DISABLE_TELEMETRY", "DO_NOT_TRACK", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC",
-];
-// A gateway behind any other ANTHROPIC_BASE_URL may serve any provider.
-const ANTHROPIC_API_URL = "https://api.anthropic.com/";
-const customBaseUrl = (url) => Boolean(url) && URL.parse(url)?.href !== ANTHROPIC_API_URL;
-
-export function advisorUnavailable(env = process.env) {
-  if (env.CLAUDE_CODE_DISABLE_ADVISOR_TOOL) return "CLAUDE_CODE_DISABLE_ADVISOR_TOOL is set";
-  const provider = ADVISORLESS_PROVIDERS.find((name) => env[name]);
-  if (provider) return `provider ${provider}`;
-  if (customBaseUrl(env.ANTHROPIC_BASE_URL)) return "custom ANTHROPIC_BASE_URL";
-  const off = FEATURE_FLAG_SWITCHES.find((name) => env[name]);
-  return off ? `feature flags off (${off})` : null;
-}
-
-// What a driven run's sessions get of the row's `advisor=` answer: the alias the driver passes as
-// `--advisor`, or why a named one is withheld. A capped answer is passed only below its cap, `used`
-// being the run's consultations so far. The driver and each dispatch row both ask here, in
-// environments that agree on every variable read.
-export function runAdvisor(driveRow, env = process.env, { used = 0 } = {}) {
-  const answer = advisorAnswer(driveRow);
-  if (answer === null || answer.alias === "none") return { advisor: null, withheld: null, cap: null, capReached: false };
-  const { alias, cap, malformedCap, bound } = answer;
-  const withheld = (why, capReached = false) => ({ advisor: null, withheld: { alias, why }, cap, capReached });
-  if (malformedCap !== null) return withheld(`cap "${malformedCap}" is not a positive whole number`);
-  if (!ADVISOR_ALIASES.includes(alias)) return withheld(`not one of ${ADVISOR_ALIASES.join(", ")}`);
-  if (!bound) return withheld("not approved under this ceiling");
-  const unavailable = advisorUnavailable(env);
-  if (unavailable) return withheld(unavailable);
-  if (cap !== null && used >= cap) return withheld(advisorCapReachedWhy(cap), true);
-  return { advisor: alias, withheld: null, cap, capReached: false };
 }
 
 // The one family a user can be asked to approve: the next ranked one above the session's that can be

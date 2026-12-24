@@ -5,6 +5,16 @@ reversal have somewhere to point. Newest first. Each entry: the decision, why, a
 supersedes. Historical documents (the dry-run report, platform notes, the founding spec)
 are evidence of their moment — they get a forward pointer here, never a rewrite.
 
+## 2026-12-24 — The advisor is removed (#726)
+
+**Decision:** an unattended run no longer offers, passes, counts or shows the Claude Code advisor. The start question, the `advisor=` answer and its cap, the `advisor-cap` stop, the consultation lines and the totals in the band, `--status` and the log are gone. A state file that still carries `advisor=` resumes as if it did not, and a run that had stopped on `advisor-cap` is asked about like any other stop. The run-record schema still accepts the old `advisor*` fields, and it and doctor still know the `advisor-cap` event.
+
+**Why:** Claude Code turns the advisor off from 2027-01-05 (the `advisor-availability` row of `references/platform-sources.md` § Facts holds the dates) and recommends one strong model instead. Keeping it behind the variable that re-enables it would keep all of its code, and two open defects of its cost and depth figures, for a feature on its way out.
+
+**Not done:** the depth and cost figures of old sessions that used an advisor are not corrected (#688 tracks doctor's cost). A user's own `advisorModel` setting still applies to driven sessions until Claude Code turns the advisor off.
+
+**Supersedes:** 2026-12-13 — the band header's advisor total (#578); 2026-12-09 — the advisor's cap, its questions and its run-record fields (#557, #558, #520), except the `rate-limit-event` fact; the advisor half of 2026-12-04 — the advisor and per-dispatch effort are stamped platform facts (#533).
+
 ## 2026-12-24 — The fast path's bookkeeping is one script, and its full checks run once (#675)
 
 **Decision:** `scripts/fast-path.mjs` writes the fast path's report, loop status, `stage` row and state change in two calls, `review` and `close`, and refuses a `resolved` status that no accepting findings file supports. The full check list runs once, after the review. `fast-path → finish` is a fixed `Continue` row. A repo may name a command in `.claude/devcycle-instructions.json`, run once after the short path is confirmed. The reviewer's model is printed by the script, which treats the change as written on the session's model. The playbook no longer has the session read `references/evidence.md` § File-backed evidence and § Reviewer verdicts, or all of `references/branch.md`.
