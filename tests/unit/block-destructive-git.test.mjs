@@ -2319,3 +2319,133 @@ test("a trap cleanup nested too deeply to judge is denied", () => {
   assert.equal(decision, "deny");
   assert.match(reason, /could not judge this command/);
 });
+
+// The guarded origins and the main thread of a cycle, each asked the same way.
+const dispatches = (want, commands) => {
+  for (const origin of [REVIEWER, IMPLEMENTER]) decideAll(want, commands, (cmd) => decide(origin, cmd));
+};
+const mainThread = (want, commands, cwd = cycleDir(stateAt("execution"))) => decideAll(want, commands, (cmd) => decideMain(cwd, cmd));
+
+test("a subshell's first word hides no git: an assignment, a redirection, `!` or a reserved word", () => {
+  dispatches("deny", [
+    "(X=1 git reset --hard)", "(LC_ALL=C git checkout -- .)", "(2>/dev/null git reset --hard)", "(! git reset --hard)",
+    "(if git reset --hard; then true; fi)", "((X=1 git reset --hard))", "(X=1 git $(git rev-parse HEAD))",
+  ]);
+  dispatches("allow", ["(git status)", "(X=1 git status)", "(2>/dev/null git status)"]);
+  mainThread("deny", ["(X='a b' git stash)", "(X=1 git stash)"]);
+  mainThread("allow", ["(X=1 git stash list)"]);
+  const { cwd } = topicRepo(); // `main` is protected where it is the default branch
+  mainThread("deny", ["(X=1 git push origin main)"], cwd);
+  mainThread("allow", ["(X=1 git push origin feat/thing)"], cwd);
+});
+
+test("a script stored in a variable and run on the same line is judged as the script", () => {
+  const stashes = [
+    `CMD='true; git stash'; eval "$CMD"`, `CMD='true && git stash'; sh -c "$CMD"`, "CMD=' git stash'; eval $CMD", `CMD='git stash'; eval "$CMD"`,
+    `export CMD='git stash'; eval "\${CMD}"`, "CMD='git stash'; $CMD", `CMD='true; git stash'; echo "$CMD" | sh`,
+    `CMD='true; git stash'; x=$(true); echo "$(eval "$CMD")"`, `bash <<'EOF'\nCMD='true; git stash'\neval "$CMD"\nEOF`,
+    "X=$$'\\' git stash #'", "<<<' git stash' . /dev/stdin", "<<<'git stash' sh",
+  ];
+  dispatches("deny", [...stashes, `CMD='true; git reset --hard'; eval "$CMD"`, `CMD='cd . && git reset --hard'; eval "$CMD"`]);
+  dispatches("allow", [`CMD='true; git status'; eval "$CMD"`, "X='git stash' true", `MSG='true; git stash'; echo "$MSG"`]);
+  mainThread("deny", stashes);
+  mainThread("allow", [`MSG='true; git stash'; echo "$MSG"`, "X='git stash' true", `git commit -m "$MSG"`, `MSG='true; git stash'; git commit -m "$MSG"`]);
+});
+
+test("a shell that reads a pipe or a here-string is one whatever redirection is glued to it", () => {
+  dispatches("deny", ["echo git stash | sh>/dev/null", "echo 'git reset --hard' | bash>log", "git archive HEAD > a.tar; bash>log <<<'tar xf a.tar'"]);
+  mainThread("deny", ["echo git stash | sh>/dev/null"]);
+});
+
+test("a dispatch may read in a path that holds a space inside a substitution", () => {
+  dispatches("allow", [
+    'H=$(git -C "/tmp/My Projects/x" rev-parse HEAD)', 'echo "$(git -C "/tmp/My Projects/x" status --short)"',
+    'diff <(git -C "/tmp/My Projects/x" show HEAD:a) b', 'git diff $(git -C "/tmp/a b" merge-base HEAD main)',
+    'git -C "/tmp/a b" diff $(git -C /tmp/ab merge-base HEAD main)',
+  ]);
+  dispatches("deny", [
+    'H=$(git -C "/tmp/My Projects/x" reset --hard)', 'git diff $(git -C "/tmp/a b" stash)', 'git -C "/tmp/a b" $(git -C /tmp/ab rev-parse HEAD)',
+    'echo "$(git -C "/tmp/a b" status>x)"', 'git -C "$(echo "a b")" status',
+  ]);
+});
+
+test("main thread: a spaced identity in `-c` is no subcommand, and a spaced value that runs a command still is read", () => {
+  mainThread("allow", ['git -c "user.name=a stash" commit -m x', "git -c user.email='a stash' commit -m x"]);
+  mainThread("deny", ['git -c "user.name=a b" stash', 'git -c "alias.s=!git stash" s', 'git -c "alias.x= stash" x', 'git -c "core.pager=git stash" log']);
+  dispatches("deny", ['git -c "user.name=A B" log', 'git -c "core.pager=sh x" log']);
+});
+
+test("text piped into a shell is judged as the script it is", () => {
+  dispatches("deny", [
+    "echo 'true;git reset --hard' | sh", "echo 'cd .;git checkout -- .' | sh", "printf 'true;git reset --hard' | bash",
+    "echo -e 'true;git reset --hard' | sh", "echo 'true;git reset --hard' | . /dev/stdin",
+  ]);
+  dispatches("allow", ["echo 'true;ls' | sh", "printf 'a;b\\n' | bash"]);
+  mainThread("deny", [
+    "echo 'true;git stash' | sh", "echo 'git stash;' | sh", `echo 'git -C "my dir" push origin dev' | sh`, `echo -e 'git -C "my dir" stash' | sh`,
+  ]);
+  mainThread("allow", ["echo 'true;git status' | sh", `echo 'git -C "my dir" push origin feat/x' | sh`]);
+});
+
+test("an ANSI-C quoted script or word that spells git plainly hides nothing behind a launcher", () => {
+  const stashes = ["sh -c $'git stash'", "env $'git' stash"];
+  dispatches("deny", [
+    ...stashes, "bash -c $'git reset --hard'", "eval $'true\\ngit reset --hard'", "time $'git' reset --hard", "echo $'true\\ngit reset --hard' | sh",
+  ]);
+  dispatches("allow", ["sh -c $'echo ok'", "printf $'git stash\\n'"]);
+  mainThread("deny", stashes);
+  mainThread("allow", ["echo $'git stash'", "bash -c $'git status'"]);
+});
+
+test("an escaped `;`, `&` or `|` splits no command the shell keeps whole", () => {
+  dispatches("deny", [
+    "X=a\\;b git reset --hard", "X=a\\&b git stash", "X=a\\|b git reset --hard", "PAGER=less\\ -R\\;x git clean -fdx",
+    "find . -exec true \\; -exec git reset --hard \\;", "bash <<'EOF'\nX=a\\;b git reset --hard\nEOF",
+  ]);
+  dispatches("allow", ["X=a\\;b git status", "echo a\\;b", "find . -name x -exec grep y {} \\;"]);
+  mainThread("deny", ["git -C a\\;b stash", "git -C R\\&D push origin dev"]);
+  mainThread("allow", ["git -C a\\;b status", "git -C R\\&D push origin feat/x"]);
+});
+
+test("a blank inside an unquoted `${…}` or an array assignment hides no git", () => {
+  const stashes = ["X=${Y:-a b} git stash", "X=(a b) git stash"];
+  dispatches("deny", [
+    "X=${Y:-a b} git reset --hard", ...stashes, "X=(a b) git checkout -- .", "X=${Y:-${Z:-a b} c} git reset --hard",
+    'X=${Y:-"a } b"} git reset --hard', "X=(a\nb) git reset --hard", "X=${Y:-a;b} git reset --hard",
+  ]);
+  dispatches("allow", ["X=(a b); git status", "X=${Y:-a b} git status"]);
+  mainThread("deny", stashes);
+});
+
+test("a `for ((…)) do` header hides no git behind its own semicolons", () => {
+  const stash = "for ((i=0;i<1;i++)) do git stash; done";
+  dispatches("deny", ["for ((i=0;i<1;i++)) do git reset --hard; done", stash]);
+  dispatches("allow", ["for ((i=0;i<1;i++)) do git status; done"]);
+  mainThread("deny", [stash]);
+});
+
+test("main thread + a live driver lock: a checkout whose path holds a character the shell reads is still seen", () => {
+  // Windows allows no `>` in a file name.
+  for (const name of process.platform === "win32" ? ["R&D", "R;D"] : ["R&D", "R;D", "R>D"]) {
+    const root = join(cycleDir(null), name);
+    mkdirSync(join(root, ".devcycle"), { recursive: true });
+    const statePath = join(root, ".devcycle", "state.md");
+    writeFileSync(statePath, stateAt("execution"));
+    assert.equal(acquireDriveLock(root, { statePath, logPath: join(root, ".devcycle", "drive.log") }).ok, true);
+    const repo = toPosixPath(root);
+    mainThread("deny", [`git -C "${repo}" reset --hard`, `git -C "${repo}" clean -fdx`, `git -C '${repo}' checkout main`], root);
+    mainThread("allow", [`git -C "${repo}" status`, `git -C "${toPosixPath(cycleDir(null))}/${name}" reset --hard`], root);
+  }
+});
+
+// hooks/hooks.json gives the guard 5 s: a command is split into words once, however many of them are quoted.
+test("a line of ten thousand quoted words is judged well inside the hook's timeout", () => {
+  const words = "'a b' ".repeat(10000);
+  const cwd = cycleDir(stateAt("execution"));
+  for (const command of [`echo ${words}`, `eval ${words}`]) {
+    const started = Date.now();
+    assert.equal(decide(IMPLEMENTER, command), "allow");
+    assert.equal(decideMain(cwd, command), "allow");
+    assert.ok(Date.now() - started < 3000, `took ${Date.now() - started} ms`);
+  }
+});

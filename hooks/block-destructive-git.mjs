@@ -39,12 +39,13 @@
 // Continued lines are joined before anything is read.
 // Only what the shell can RUN is judged: on a line made entirely of commands that never run their
 // arguments or input, a heredoc body fed to cat/tee (an unquoted one apart from a substitution
-// naming git) and single-quoted text are data (#276, #284); quoted text a launcher runs as shell, and
-// what a pipeline prints into a bare shell or `xargs <shell>` (not a shell behind another launcher),
-// is judged as the commands it holds; a launcher's own options and operands are read past to the
-// command it runs; a command word that is a substitution naming git (`$(which git)`) is read as git,
-// and so is the variable `$GIT` as a command's first word (not behind a launcher); and `rtk` is a
-// transparent launcher whose git is classified like any other.
+// naming git) and single-quoted text are data (#276, #284); quoted text a launcher, `.` or `source`
+// runs as shell, what a pipeline prints into a bare shell, `.`, `source` or `xargs <shell>` (not a shell
+// behind another launcher), and a value the line assigns and expands beside such a command, a `trap` or a
+// variable as the command word, are judged as the commands they hold; a launcher's own options and
+// operands are read past to the command it runs; a command word that is a substitution naming git
+// (`$(which git)`) is read as git, and so is the variable `$GIT` as a command's first word (not behind a
+// launcher); and `rtk` is a transparent launcher whose git is classified like any other.
 // Scope is git, plus two non-git rules: for the guarded dispatches below, no until/while loop that
 // sleeps (hooks/lib/poll-guard.mjs); and for those and the main thread of a cycle, no live `$(jobs -p)`,
 // which is empty under zsh. Other non-git commands (tests, greps) are allowed. Every devcycle agent
@@ -66,7 +67,9 @@
 // substitution spellings of a git it cannot classify as read-only — the process-substitution family
 // is `<(`, `>(` and zsh's `=(` — and leaves these classes as ALLOW, each needing the shell itself to resolve: a shell EXPANSION
 // that assembles the word `git` (`G=git; $G reset --hard`, `${x}git …`, `git${IFS}reset …`, zsh's
-// `=git` EQUALS form), an ANSI-C `$'…'` body that spells it (`$'\x67it' …`), a shell FUNCTION or
+// `=git` EQUALS form), an ANSI-C `$'…'` body that spells it, or the blank or separator in front of it,
+// with a numeric escape (`$'\x67it' …`), a script a variable gets from `read`, `printf -v` or a loop
+// and the line then runs, a shell FUNCTION or
 // `case` label that hides it (`f(){ git reset; }; f`, `case x in *) git reset;; esac`, and so a `tar` in
 // a `case` branch of the command itself), a
 // metacharacter glued flush against a neighbour (`f(){`), and a git OBFUSCATED by a backslash or
@@ -282,11 +285,12 @@ function staysOneWord(token) {
 // grouping tokens a word split leaves glued to a group's edge (`(git`, `{git`, `stash)`,
 // `git}`), then take the path basename (`/usr/bin/git`, `./git`). Removing a quote or backslash only
 // ever makes MORE tokens reduce to `git`, never fewer, so it can add a deny but never drop one — and
-// a genuinely different binary keeps its own name (`gitleaks` stays `gitleaks`, not `git`). What this
-// does NOT resolve is an ANSI-C `$'…'` body or a shell expansion (`$G`, `${x}git`, `git${IFS}reset`):
-// those need the shell itself and are the guard's stated bound below, not a backstopped case.
+// a genuinely different binary keeps its own name (`gitleaks` stays `gitleaks`, not `git`). The `$` of
+// `$'…'` or `$"…"` goes with its quote, so `$'git'` is git too. What this does NOT resolve is an escape in
+// an ANSI-C `$'…'` body or a shell expansion (`$G`, `${x}git`, `git${IFS}reset`): those need the shell
+// itself and are the guard's stated bound below, not a backstopped case.
 function normalizeHead(token) {
-  let t = token.replace(/['"\\]/g, "");
+  let t = token.replace(/\$(?=['"])/g, "").replace(/['"\\]/g, "");
   t = t.replace(/^[({]+/, "").replace(/[)}]+$/, "");
   const slash = t.lastIndexOf("/");
   return slash === -1 ? t : t.slice(slash + 1);
@@ -317,11 +321,12 @@ function gitSubcommand(tokens) {
   return { i, repo };
 }
 
-// The words of one command as the shell splits them, quotes and escapes left on: a redirection starts a
-// word of its own (`tar>log` and `tar&>log` run tar), and a `#` that starts a word drops the rest as a
-// comment. A quote left open comes out as a word of its own.
-const WORD_PART = /\$'(?:[^'\\]|\\[\s\S])*'|'[^']*'|"[^"\\]*(?:\\[\s\S][^"\\]*)*"|\\[\s\S]|[^ \t\n'"\\<>$&]+|&(?!>)|\$(?!')/.source;
-const SHELL_WORD = new RegExp(`\\d*(?:&>>?|<<<|<<-?|<>|<&|>&|>>|>\\||<|>)(?!\\()(?:${WORD_PART})*|(?:${WORD_PART})+|['"\\\\<>$&]`, "g");
+// The words of one command as the shell splits them, quotes and escapes left on: a run of `(` that starts a
+// word and a redirection each start a word of their own (`(X=1` opens a subshell, `tar>log` and `tar&>log`
+// run tar), `$$` is one expansion, so a quote behind it opens a plain string, and a `#` that starts a word
+// drops the rest as a comment. A quote left open comes out as a word of its own.
+const WORD_PART = /\$\$|\$'(?:[^'\\]|\\[\s\S])*'|'[^']*'|"[^"\\]*(?:\\[\s\S][^"\\]*)*"|\\[\s\S]|[^ \t\n'"\\<>$&]+|&(?!>)|\$(?!')/.source;
+const SHELL_WORD = new RegExp(`\\(+|\\d*(?:&>>?|<<<|<<-?|<>|<&|>&|>>|>\\||<|>)(?!\\()(?:${WORD_PART})*|(?:${WORD_PART})+|['"\\\\<>$&]`, "g");
 function wordsOf(line) {
   const words = [];
   for (const [word] of line.matchAll(SHELL_WORD)) {
@@ -330,6 +335,16 @@ function wordsOf(line) {
   }
   return words;
 }
+// The same rule for a `(` in words split at blanks.
+const GLUED_OPENING = /^\(+(?=[^(])/;
+const openGroups = (words) => words.flatMap((word) => {
+  const opening = GLUED_OPENING.exec(word)?.[0];
+  return opening === undefined ? [word] : [opening, word.slice(opening.length)];
+});
+// The words of a text split at the shell's blanks, those in quotes aside, each redirection left glued to
+// its word. A quote left open comes out as a word of its own.
+const BLANK_WORD = /(?:\$\$|\$'(?:[^'\\]|\\[\s\S])*'|'[^']*'|"[^"\\]*(?:\\[\s\S][^"\\]*)*"|\\[\s\S]|[^ \t\n'"\\$]+|\$(?!'))+|['"\\$]/g;
+const quotedBlankWords = (text) => openGroups(text.match(BLANK_WORD) ?? []);
 // A `}` closes a group only where one was opened; elsewhere bash hands it to git as a word.
 // Tested once: a scan of the whole command per git in it would grow with the square of its length.
 const CLOSER = /(?:^|[\s;&|()])\{\s/.test(command) ? /^[)}]+$/ : /^\)+$/;
@@ -740,6 +755,7 @@ function scanShell(text) {
         continue;
       }
       if (c === "'") singleQuoted(false);
+      else if (text.startsWith("$$", i)) i += 2; // the process id: a quote behind it opens a plain string
       else if (c === "$" && text[i + 1] === "'") singleQuoted(true);
       else if (c === '"') doubleQuoted();
       else if (dollarForm()) { /* consumed */ }
@@ -808,7 +824,7 @@ function stripLeading(tokens) {
   for (;;) {
     if (!t.length) return t;
     const head = t[0];
-    if (/^[A-Za-z_][A-Za-z0-9_]*=/.test(head) || RESERVED.has(head)) { t = t.slice(1); continue; }
+    if (/^[A-Za-z_][A-Za-z0-9_]*=/.test(head) || RESERVED.has(head) || /^\(+$/.test(head)) { t = t.slice(1); continue; }
     if (LOOP_HEADS.has(head)) {
       const doAt = t.indexOf("do");
       t = doAt === -1 ? [] : t.slice(doAt + 1);
@@ -890,12 +906,15 @@ function commandIn(raw) {
 // finding a git, is judged first where a quote is open or a substitution is in the way. It is judged
 // too, with the words cut into pieces, for a launcher, for a command word holding a blank, which `rtk`
 // splits, and for a `-c` value holding one, which git may run as a command: a launcher may run a
-// here-string, which the words drop as a redirection's target.
-const splitAtBlanks = (text) => text.split(/\s+/).filter(Boolean);
+// here-string, which the words drop as a redirection's target. On the main thread a `-c` value naming
+// only who commits is no such command.
+const splitAtBlanks = (text) => openGroups(text.split(/\s+/).filter(Boolean));
+const IDENTITY_VALUE = /^(?:user|author|committer)\.(?:name|email)=/i;
 const holdsBlank = (word = "") => /\s/.test(word);
 const launches = (tokens) => tokens.length > 0 && (WRAPPERS.has(normalizeHead(tokens[0])) || launchesCommand(tokens));
 const setsSpacedConfig = (tokens) => normalizeHead(tokens[0] ?? "") === "git" &&
-  tokens.slice(1, gitSubcommand(tokens).i).some((token, k, options) => normalizeArg(options[k - 1] ?? "") === "-c" && holdsBlank(token));
+  tokens.slice(1, gitSubcommand(tokens).i).some((token, k, options) =>
+    normalizeArg(options[k - 1] ?? "") === "-c" && holdsBlank(token) && (guarded || !IDENTITY_VALUE.test(normalizeArg(token))));
 function segmentReadings(segment) {
   const scan = scanShell(segment);
   const substitutions = (scan?.substitutions ?? []).filter((sub) => sub.top);
@@ -908,8 +927,26 @@ function segmentReadings(segment) {
   return launches(tokens) || launches(pieces) || holdsBlank(tokens[0]) || setsSpacedConfig(tokens) ? [...spaced(), { tokens: pieces, env }, command] : [command];
 }
 
-function classifySegments(text) {
-  for (const segment of text.split(SEPARATORS)) {
+// `${…}` and `NAME=(…)` are one word to the shell, whatever blanks and separators they hold.
+const QUOTED_OR_ESCAPED = String.raw`\\[\s\S]|'[^']*'|"[^"\\]*(?:\\[\s\S][^"\\]*)*"`;
+const PARAMETER_WORD = new RegExp(String.raw`\$\{(?:${QUOTED_OR_ESCAPED}|[^{}'"\\])*\}`, "g");
+const ARRAY_WORD = new RegExp(String.raw`((?<![^\s;&|(])[A-Za-z_]\w*(?:\[\w*\])?\+?=)\((?:${QUOTED_OR_ESCAPED}|[^()'"\\])*\)`, "g");
+// The text with each such word cut short, innermost first; `scanShell` bounds how deep they nest.
+function withShortWords(text) {
+  let short = text;
+  for (let depth = 0; depth < MAX_NESTING; depth += 1) {
+    const next = short.replace(PARAMETER_WORD, "$x");
+    if (next === short) break;
+    short = next;
+  }
+  return short.replace(ARRAY_WORD, "$1x");
+}
+
+// The text's commands, cut at every separator, and `whole`, those the shell ends elsewhere; each read as
+// written and with its long words cut short.
+function classifySegments(text, whole = []) {
+  const commands = [text, withShortWords(text)].flatMap((reading) => reading.split(SEPARATORS));
+  for (const segment of new Set([...commands, ...whole, ...whole.map(withShortWords)])) {
     for (const { tokens, env } of segmentReadings(segment)) {
       const reason = classifyCommand(tokens, env);
       if (reason) return reason;
@@ -1178,9 +1215,14 @@ function isInert(tokens) {
 // The tokens of a scanned segment, split at the shell's own blanks, redirections kept, and whether an
 // assignment was dropped on the way. (Unlike `splitAtBlanks`: here a word the shell keeps whole,
 // `cat<U+00A0>x`, must not read as the inert `cat`.)
-function scannedTokens(text, { start, end }) {
-  const { tokens, env } = commandIn(text.slice(start, end).split(SHELL_BLANKS).filter(Boolean));
-  return { tokens, assigns: env.length > 0 };
+// Each segment is split once, however many of its quotes and substitutions ask.
+const scanned = new WeakMap();
+function scannedTokens(text, segment) {
+  if (!scanned.has(segment)) {
+    const { tokens, env } = commandIn(openGroups(text.slice(segment.start, segment.end).split(SHELL_BLANKS).filter(Boolean)));
+    scanned.set(segment, { tokens, assigns: env.length > 0 });
+  }
+  return scanned.get(segment);
 }
 function lineIsInert(text, scan) {
   if (scan.complex || !scan.substitutions.every((sub) => expandsIntoData(text, scan, sub))) return false;
@@ -1234,6 +1276,15 @@ function harmlessSubstitution(text, scan, sub) {
   return !scan.complex && sub.top && !GIT_WORD.test(sub.inner) && feedsNoGit(text, scan.segments[sub.segment]);
 }
 
+// A substitution body's command, its words split where its quotes can be read: a substitution inside it
+// is in the way of that.
+function bodyCommand(inner, scan, j) {
+  const segment = scan.segments[j];
+  if (scan.substitutions.some((sub) => sub.top && sub.segment === j)) return scannedTokens(inner, segment);
+  const { tokens, env } = commandIn(quotedBlankWords(inner.slice(segment.start, segment.end)));
+  return { tokens, assigns: env.length > 0 };
+}
+
 // A dispatch's substitution that names git is classified instead of denied on sight (#276) when it
 // only reads: its body is read-only gits, each pipeline led by one and continued by inert commands
 // (`$(git diff --name-only | head -1)`), and its own text, nesting included, passes the guard.
@@ -1243,7 +1294,7 @@ function readOnlyBody(inner) {
   return BLANK_READINGS.every((read) => {
     let fedByGit = false;
     return scan.segments.every((segment, j) => {
-      const { tokens: words, assigns } = scannedTokens(inner, segment);
+      const { tokens: words, assigns } = bodyCommand(inner, scan, j);
       const tokens = read(words);
       if (assigns) return false;
       if (!tokens.length || /^\(*cd$/.test(tokens[0])) return true; // the builtin, never a `./cd` script
@@ -1264,9 +1315,12 @@ const SUBSTITUTED = "\u0001";
 // feeds (`> >(…)`, `< <(…)`) is not read as one.
 function outputStaysData(text, scan, sub) {
   const segment = scan.segments[sub.segment];
-  const line = text.slice(segment.start, sub.start) + SUBSTITUTED + text.slice(sub.end, segment.end);
+  // Its neighbours stand as `$_`, so no quote of theirs hides where a word ends.
+  const line = replaceSpans(text.slice(segment.start, segment.end), scan.substitutions
+    .filter((other) => other.top && other.segment === sub.segment)
+    .map((other) => [other.start - segment.start, other.end - segment.start, other === sub ? SUBSTITUTED : "$_"]));
   if (/^[<>]\(/.test(text.slice(sub.start)) && /[<>]\s*$/.test(text.slice(segment.start, sub.start))) return false;
-  return blankReadings(line.split(SHELL_BLANKS).filter(Boolean)).every((raw) => {
+  return blankReadings(quotedBlankWords(line)).every((raw) => {
     const stripped = stripLeading(raw);
     const tokens = unwrapRtk(stripped);
     if (!tokens.length) return true;
@@ -1282,26 +1336,47 @@ function readOnlySubstitution(text, scan, sub) {
   return guarded && !scan.complex && sub.top && verdict(sub.inner) === null && readOnlyBody(sub.inner) && outputStaysData(text, scan, sub);
 }
 
-const segmentAt = (scan, position) => scan.segments.find((segment) => segment.start <= position && position < segment.end);
+// The segment holding a position: `segments` run in the order of the text.
+function segmentAt({ segments }, position) {
+  let low = 0;
+  let high = segments.length - 1;
+  while (low <= high) {
+    const middle = (low + high) >> 1;
+    if (position < segments[middle].start) high = middle - 1;
+    else if (position >= segments[middle].end) low = middle + 1;
+    else return segments[middle];
+  }
+  return undefined;
+}
 // What a quoted span's command would receive: single-quoted text as written, double-quoted text with
-// its backslash escapes resolved. An ANSI-C `$'…'` body is not decoded.
+// its backslash escapes resolved, and an ANSI-C `$'…'` body with its line, tab, quote and backslash
+// escapes resolved; the numeric ones are left as written.
+const ANSI_C_ESCAPES = { n: "\n", t: "\t", r: "\r", "\\": "\\", "'": "'", '"': '"' };
 function quotedContent(text, [start, end]) {
+  if (text[start] === "$") return text.slice(start + 2, end - 1).replace(/\\([ntr\\'"])/g, (_, c) => ANSI_C_ESCAPES[c]);
   const body = text.slice(start + 1, end - 1);
   return text[start] === '"' ? body.replace(/\\([\\"$`\n])/g, (_, c) => (c === "\n" ? "" : c)) : body;
 }
-// Quoted text a launcher runs as shell — `sh -c '…'`, `bash<<<'…'`, `ssh host "…"`, find's `-exec sh -c
-// '…'` — is judged as the command it is, where a separator inside it ends a command again.
-function shellRunSpans(text, scan) {
-  return [...scan.singleQuotes, ...scan.doubleQuotes].filter((span) => {
-    if (text[span[0]] === "$") return false;
-    const segment = segmentAt(scan, span[0]);
-    const { tokens } = segment ? scannedTokens(text, segment) : { tokens: [] };
-    return [tokens, cutAtRedirections(tokens.slice(0, 1)), ...findCommands(tokens)].some((command) => command.length > 0 && WRAPPERS.has(normalizeHead(command[0])));
-  });
+// Whether a command runs text it is handed: a launcher, or `.` and `source`, which run what they read.
+function runsText(tokens) {
+  const head = normalizeHead(tokens[0] ?? "");
+  return WRAPPERS.has(head) || head === "." || head === "source";
 }
-// A shell at the end of a pipeline runs what the commands before it print, so their words are its
-// script: each is judged as `sh` handed those words would be (`echo 'git stash' | sh`).
-const SHELLS = new Set(["sh", "bash", "zsh", "dash"]);
+// Quoted text such a command runs as shell — `sh -c '…'`, `bash<<<'…'`, `ssh host "…"`, find's `-exec sh
+// -c '…'` — is judged as the command it is, where a separator inside it ends a command again. The command
+// is found in both splits of the words: at blanks, and as the shell does, redirections dropped.
+function shellRunSpans(text, scan) {
+  const running = new Set(scan.segments.filter((segment) => {
+    const { tokens } = scannedTokens(text, segment);
+    const { tokens: words } = commandOf(text.slice(segment.start, segment.end));
+    return [tokens, words, cutAtRedirections(tokens.slice(0, 1)), ...findCommands(tokens), ...findCommands(words)].some(runsText);
+  }));
+  return [...scan.singleQuotes, ...scan.doubleQuotes].filter(([start]) => running.has(segmentAt(scan, start)));
+}
+// A shell, `.` or `source` at the end of a pipeline runs what the commands before it print, so their words
+// are its script: each is judged as `sh` handed those words would be (`echo 'git stash' | sh`), and what
+// they quote or escape as the script itself (`echo 'true;git stash' | sh`).
+const SHELLS = new Set(["sh", "bash", "zsh", "dash", ".", "source"]);
 function runsItsInput(tokens) {
   const head = normalizeHead(tokens[0] ?? "");
   return SHELLS.has(head) || (head === "xargs" && SHELLS.has(normalizeHead(launchedCommand(head, tokens.slice(1)).command[0] ?? "")));
@@ -1328,20 +1403,37 @@ function pipedIntoShell(text, scan) {
     const reason = classifyCommand(["sh", ...tokens.slice(1)], []);
     if (reason) return reason;
   }
+  return firstVerdict(scriptsFedToShells(text, scan));
+}
+// The first denial among scripts the text runs, each judged once.
+function firstVerdict(scripts) {
+  for (const script of new Set(scripts)) {
+    const reason = verdict(script);
+    if (reason) return reason;
+  }
   return null;
 }
+// A script's text without its substitutions: what they print is run only where the guard judges a git
+// (a stated bound), and the tripwire judges the whole command for a git inside one.
+const withoutSubstitutions = (script) =>
+  replaceSpans(script, (scanShell(script)?.substitutions ?? []).filter((sub) => sub.top).map((sub) => [sub.start, sub.end, ""]));
 // The scripts a pipe or a here-string hands a shell, each as the shell receives it: a tar may sit there.
 function scriptsFedToShells(text, scan) {
   const { commands, feeders } = shellFeeders(text, scan);
   const words = (k) => wordsOf(text.slice(scan.segments[k].start, scan.segments[k].end));
-  const scripts = feeders.map((k) => withoutRedirections(words(k)).slice(1).map(unquoted).join(" "));
+  // A feeder's arguments past its options: each quoted or escaped one, and all of them where there is one.
+  const scripts = feeders.flatMap((k) => {
+    const args = pastOptions(commandIn(withoutRedirections(words(k))).tokens);
+    const quoted = args.filter((word) => unquoted(word) !== word).map(unquoted);
+    return quoted.length ? [...quoted, args.map(unquoted).join(" ")] : [args.join(" ")];
+  });
   for (const [k, readings] of commands.entries()) {
     if (!readings.some(runsItsInput)) continue;
     const written = words(k);
     for (const [j, word] of written.entries())
       if (word.startsWith("<<<")) scripts.push(unquoted(word.slice(3) || (written[j + 1] ?? "")));
   }
-  return scripts.map((script) => script.replace(/\\n/g, "\n"));
+  return scripts.map((script) => withoutSubstitutions(script.replace(/\\n/g, "\n")));
 }
 
 // A quoted heredoc that cat or tee reads is a script, whoever runs it, when one of its lines is itself a
@@ -1961,8 +2053,11 @@ function extractsInPlace(tokens, startsATar = (word, k) => k === 0) {
 }
 const isTar = (word) => TARS.has(normalizeHead(word));
 // A word's quoted and escaped parts, and the word as the command receives it.
-const QUOTED_PART = /\$?'[^']*'|"[^"\\]*(?:\\[\s\S][^"\\]*)*"|\\[\s\S]/g;
-const unquoted = (word) => word.replace(QUOTED_PART, (part) => (part[0] === "\\" ? part[1] : quotedContent(part, [part[0] === "$" ? 1 : 0, part.length])));
+const QUOTED_PART = /\$\$|\$'(?:[^'\\]|\\[\s\S])*'|'[^']*'|"[^"\\]*(?:\\[\s\S][^"\\]*)*"|\\[\s\S]/g;
+const unquoted = (word) => word.replace(QUOTED_PART, (part) => {
+  if (part === "$$") return part;
+  return part[0] === "\\" ? part[1] : quotedContent(part, [0, part.length]);
+});
 // The script a launcher may run from one of its words: more than one word, held together by quoting.
 function scriptIn(word) {
   const script = unquoted(word);
@@ -2010,6 +2105,41 @@ function unpacksOverTheTree(text, scan, isData) {
   return commands.some((command) => unpacksInPlace(command)) || fed.some((command) => unpacksInPlace(command, true));
 }
 
+// The line, and every heredoc body in it that a shell may yet run, each scanned.
+function shellTexts(text, scan, isData) {
+  const bodies = scan.heredocs.filter((doc) => doc.top && !isData(doc)).map((doc) => joinLines(text.slice(doc.start, doc.end)));
+  return [{ text, scan }, ...bodies.flatMap((body) => {
+    const inner = scanShell(body);
+    return inner ? shellTexts(body, inner, () => false) : [];
+  })];
+}
+// The commands as the shell ends them, which the split at every separator may not: it cuts at an escaped
+// one, one inside `${…}` or one in a `((…))` header, and `shellJoinSpans` rewrites a quoted `&` or `>` that
+// may be part of a path. Each text's own scan gives them, for every command holding such a character.
+const wholeCommands = (texts, wordFor) => texts.flatMap(({ text, scan }) =>
+  segmentCommands(text, scan, (sub) => wordFor(text, sub)).map(({ line }) => line).filter((line) => /[;&|<>\n]/.test(line)));
+
+// A value the line assigns and expands, where a command of it runs text it is handed, is a script of the
+// line: `CMD='true; git stash'; eval "$CMD"`. A `trap` and a command word that is a variable run it too.
+const STORED = /^[A-Za-z_]\w*\+?=/;
+const EXPANDED = /\$(?:\{(?:\([^)]*\))?)?[=~^!#]*([A-Za-z_]\w*)/g;
+function runsStoredText(tokens) {
+  const head = normalizeHead(tokens[0] ?? "");
+  return runsText(tokens) || head === "trap" || head.startsWith("$") || launchesCommand(tokens);
+}
+function storedScripts(text, scan, texts) {
+  const expanded = new Set(Array.from(text.matchAll(EXPANDED), (match) => match[1]));
+  if (!expanded.size) return [];
+  const scripts = texts.flatMap(({ text: own, scan: { segments } }) => segments.flatMap(({ start, end }) => wordsOf(own.slice(start, end))))
+    .filter((word) => STORED.test(word) && expanded.has(/^\w+/.exec(word)[0]))
+    .map((word) => scriptIn(word.replace(STORED, "")))
+    .filter((script) => script !== null)
+    .map(withoutSubstitutions);
+  if (!scripts.length) return [];
+  const parts = [text, ...scan.substitutions.map((sub) => sub.inner)].flatMap((part) => part.split(SEPARATORS));
+  return parts.some((part) => runsStoredText(commandOf(part).tokens)) ? scripts : [];
+}
+
 // The substitution tripwire, unchanged in what it matches: a substitution token plus the word git
 // (and, on the main thread, the word stash) — but over the text minus what is proven data or
 // harmless, not over the raw command. It is a raw-text `GIT_WORD` match, not a normalized-token scan,
@@ -2048,10 +2178,8 @@ function verdict(written) {
       );
     return classifySegments(text);
   }
-  for (const span of shellRunSpans(text, scan)) {
-    const reason = verdict(quotedContent(text, span));
-    if (reason) return reason;
-  }
+  const run = firstVerdict(shellRunSpans(text, scan).map((span) => quotedContent(text, span)));
+  if (run) return run;
   for (const { start, end } of scan.segments) {
     const script = rtkScript(stripLeading(withoutRedirections(wordsOf(text.slice(start, end)))));
     const reason = script === null ? null : verdict(script);
@@ -2066,8 +2194,13 @@ function verdict(written) {
   // A body a program may run as a script is read for its unpack with the rest of the command.
   if (guarded && unpacksOverTheTree(text, scan, (doc) => dataDocs.includes(doc) && !heredocs.shell.includes(doc)))
     return denyReason("unpack a git archive over the working tree — name the directory with `tar -x -C <dir>`.", "");
+  const texts = shellTexts(text, scan, (doc) => dataDocs.includes(doc));
+  const stored = firstVerdict(storedScripts(text, scan, texts));
+  if (stored) return stored;
   const dataBodies = dataDocs.map((doc) => [doc.start, doc.end, ""]);
-  const readOnlySubs = inert ? [] : scan.substitutions.filter((sub) => readOnlySubstitution(text, scan, sub)).map((sub) => [sub.start, sub.end, ""]);
+  const readOnly = new Set(inert ? [] : scan.substitutions.filter((sub) => readOnlySubstitution(text, scan, sub)));
+  const readOnlySubs = [...readOnly].map((sub) => [sub.start, sub.end, ""]);
+  const wordFor = (own, sub) => (readOnly.has(sub) ? "" : own.slice(sub.start, sub.end));
   const ignored = inert
     ? [...dataBodies, ...scan.singleQuotes.map(([start, end]) => [start, end, "''"])]
     : [...dataBodies, ...scan.substitutions.filter((sub) => harmlessSubstitution(text, scan, sub)).map((sub) => [sub.start, sub.end, ""]),
@@ -2075,7 +2208,8 @@ function verdict(written) {
       ...scan.singleQuotes.filter((span) => singleQuotedIsData(text, scan, span))
         .map(([start, end]) => [start, end, text.slice(start, end).replace(SUBSTITUTION_TOKENS, " ")])];
   const shellJoins = shellJoinSpans(text, scan, 0, (doc) => dataDocs.includes(doc));
-  const reason = substitutionTripwire(replaceSpans(text, ignored)) ?? classifySegments(replaceSpans(text, [...dataBodies, ...shellJoins, ...readOnlySubs]));
+  const reason = substitutionTripwire(replaceSpans(text, ignored)) ??
+    classifySegments(replaceSpans(text, [...dataBodies, ...shellJoins, ...readOnlySubs]), wholeCommands(texts, wordFor));
   if (heredocs.unread === null) return reason;
   // A dispatch may not write a script with such a line beside a command that could run it, even where the
   // classifier reads the line itself past (`env -S'git …'`).
@@ -2085,7 +2219,8 @@ function verdict(written) {
   const meant = docs.map((doc) => [doc.start, doc.end, ""]);
   const joins = shellJoinSpans(text, scan, 0, (doc) => dataDocs.includes(doc) || docs.includes(doc));
   const otherwise = substitutionTripwire(replaceSpans(text, [...ignored, ...meant])) ??
-    classifySegments(replaceSpans(text, [...dataBodies, ...meant, ...joins, ...readOnlySubs]));
+    classifySegments(replaceSpans(text, [...dataBodies, ...meant, ...joins, ...readOnlySubs]),
+      wholeCommands(shellTexts(text, scan, (doc) => dataDocs.includes(doc) || docs.includes(doc)), wordFor));
   return otherwise === null ? unreadHeredocReason(heredocs.unread) : reason;
 }
 
