@@ -14,8 +14,7 @@ import { processStartTime } from "../../scripts/file-lock.mjs";
 import { WATCHER_FILE } from "../../scripts/drive-watcher.mjs";
 import { windowFor } from "../../scripts/depth-bands.mjs";
 import { childEnv, classifyTrackedChanges, inFlightFiles, pickCoordinator, SCRUBBED_ENV, SESSION_START_TOKENS, stopDriver } from "../../scripts/drive-execution.mjs";
-import { rowField } from "../../scripts/drive-row-core.mjs";
-import { ADVISOR_ALIASES, advisorToken, escalationPlanHash } from "../../scripts/model-policy.mjs";
+import { escalationPlanHash } from "../../scripts/model-policy.mjs";
 import { classifyDrive, HANDLED_REL, readDriveResult, readHandledResult, RESULT_REL, STOP_REQUEST_REL } from "../../scripts/drive-result.mjs";
 import { sh, slowTier, writeInto } from "./helpers.mjs";
 import { DRIVER, MODEL, PLAN, line, DONE, makeCycle, harness, calls, rowsOf, records, startDriver, drive, effortRow, statePathOf, resultOf, driveLogOf, seedDispatch } from "./drive-execution-harness.mjs";
@@ -242,30 +241,13 @@ test("a driven session never carries CLAUDE_CODE_EFFORT_LEVEL, so a per-dispatch
   assert.equal(childEnv({ token: "t", effort: "high" }).CLAUDE_CODE_EFFORT_LEVEL, undefined);
 });
 
-test("the driver passes the advisor the row allows, and where it withholds one the start line says why", async () => {
-  const row = (extra) => `${effortRow("high")}${extra}`;
-  const answered = (alias, ceiling = rowField(effortRow("high"), "model")) => ` ${advisorToken({ alias, ceiling })}`;
-  const allowed = makeCycle({ drive: row(answered("opus")) });
-  const r = await drive(allowed, [{ ledger: DONE, stage: "branch-review" }]);
-  assert.equal(r.code, 0, r.out);
-  assert.deepEqual(r.calls[0].argv.slice(4, 8), ["--effort", "high", "--advisor", "opus"]);
-  assert.match(startsLine(allowed), /, effort high, advisor opus, plugins /);
-  for (const [driveRow, env, note] of [
-    [row(answered("none")), {}, ""],
-    [row(""), {}, ""],
-    [row(answered("opus", "claude-nova-1")), {}, ", advisor opus not passed: not approved under this ceiling"],
-    [row(" advisor=opus"), {}, ", advisor opus not passed: not approved under this ceiling"],
-    [row(answered("opus")), { ANTHROPIC_BASE_URL: "https://gateway.example.com" }, ", advisor opus not passed: custom ANTHROPIC_BASE_URL"],
-    [row(answered("opus")), { CLAUDE_CODE_DISABLE_ADVISOR_TOOL: "1" }, ", advisor opus not passed: CLAUDE_CODE_DISABLE_ADVISOR_TOOL is set"],
-    [row(answered("opus")), { DISABLE_TELEMETRY: "1" }, ", advisor opus not passed: feature flags off (DISABLE_TELEMETRY)"],
-    [row(answered("haiku")), {}, `, advisor haiku not passed: not one of ${ADVISOR_ALIASES.join(", ")}`],
-  ]) {
-    const root = makeCycle({ drive: driveRow });
-    const quiet = await drive(root, [{ ledger: DONE, stage: "branch-review" }], { env });
-    assert.equal(quiet.code, 0, quiet.out);
-    assert.ok(!quiet.calls[0].argv.includes("--advisor"), `${driveRow} ${JSON.stringify(env)}`);
-    const line = startsLine(root);
-    assert.ok(line.includes(`, effort high${note}, plugins `), line);
+test("a leftover advisor= answer on the drive row changes nothing: no launch flag and no note on the start line", async () => {
+  for (const leftover of ["advisor=opus~sonnet", "advisor=opus:5~sonnet", "advisor=opus", "advisor=none~sonnet"]) {
+    const root = makeCycle({ drive: `${effortRow("high")} ${leftover}` });
+    const r = await drive(root, [{ ledger: DONE, stage: "branch-review" }]);
+    assert.equal(r.code, 0, r.out);
+    assert.ok(!r.calls[0].argv.includes("--advisor"), leftover);
+    assert.match(startsLine(root), /, effort high, plugins /, leftover);
   }
 });
 

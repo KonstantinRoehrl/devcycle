@@ -12,7 +12,6 @@
 // when it fails. Claude Code's loader refuses the module unless `$` reaches only functions declared
 // at the top of this file and each event is registered once, so every helper below takes the
 // per-load state, `st`, as an argument, and one tool.call hook serves every behaviour.
-import { advisorBandSegment } from "../scripts/advisor-cost-text.mjs";
 import { STAGE_FILES_READ, STAGE_TOOL_CALLS, budgetBand, contextDepth, resolveWindow } from "../scripts/depth-bands.mjs";
 import { fileUrlPath } from "./lib/file-url-path.mjs";
 import { activeRun } from "./lib/run-scope.mjs";
@@ -407,14 +406,7 @@ function headerLineV2(p, spin, now, columns) {
   const live = LIVE_STATES.has(p.state);
   const elapsed = elapsedText((live ? now : Date.parse(p.updatedAt)) - Date.parse(p.startedAt));
   const what = [driver.watcher === false ? [{ text: "no watcher", color: "subtle" }] : [], [{ text: elapsed }]];
-  const row = (said, max) =>
-    fitRow({ prefix: [{ text: `${live ? `${spin} ` : ""}devcycle drive · driver ` }], lead: [parts.model, parts.ctx], what: joinDot(said), tail: [parts.tokens] }, max);
-  // The advisor total is dropped whole before anything else in the header is cut.
-  if (p.advisor) {
-    const full = row([...what, [{ text: advisorBandSegment(p.advisor) }]], 0);
-    if (columns <= 0 || width(full) <= columns) return full;
-  }
-  return row(what, columns);
+  return fitRow({ prefix: [{ text: `${live ? `${spin} ` : ""}devcycle drive · driver ` }], lead: [parts.model, parts.ctx], what: joinDot(what), tail: [parts.tokens] }, columns);
 }
 
 function sessionLine(s, now, columns) {

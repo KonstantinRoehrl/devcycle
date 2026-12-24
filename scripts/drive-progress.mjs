@@ -95,14 +95,14 @@ function tier({ model, effort, tokens, ...rest }) {
   return Object.fromEntries(Object.entries(fields).filter(([, value]) => value != null));
 }
 
-export function buildProgress({ run, plan, health = null, tiers = null, advisor = null }) {
+export function buildProgress({ run, plan, health = null, tiers = null }) {
   const { state, session, model, effort, startedAt, waitUntil, waitWhat, waitKind, stopDetail, outcome } = run;
   const driver = tiers?.driver ? tier(tiers.driver) : tier({ model, effort, watcher: false });
   const driven = tiers?.session
     ? tier({ n: session, startedAt: tiers.session.startedAt, model: tiers.session.model ?? model,
       effort: tiers.session.effort ?? effort, tokens: tiers.session.tokens })
     : null;
-  const head = { v: 2, state, startedAt, updatedAt: now(), waitUntil, waitWhat, waitKind: waitKind ?? null, stopDetail, outcome, driver, session: driven, ...(advisor ? { advisor } : {}) };
+  const head = { v: 2, state, startedAt, updatedAt: now(), waitUntil, waitWhat, waitKind: waitKind ?? null, stopDetail, outcome, driver, session: driven };
   if (!plan) return { ...head, currentWave: null, committed: 0, total: 0, waves: [] };
   const dispatchOf = (live, entries) => {
     const labelOf = (event) => routingLabel(entries.findLast((e) => e.event === event)?.outcome);
