@@ -1,0 +1,14 @@
+# Plan gate requires the golden run record with a schema change
+- promotion-type: enforcement-gap
+- cluster-signature: novel:schema-change-omits-golden-fixture-from-task-files|19 occurrences|12 sessions
+- files-touched: tests/fixtures/gate-rules.json, docs/playbooks/planning-waves/README.md
+- affected-files: tests/fixtures/run-record.schema.json
+- landed: 2026-12-24
+- commit: 54602701399031a8f85b013f263cede47b20eaa5
+- plugin-version: 0.41.5
+- sourced-from-memory: false
+- culprit-id: novel:schema-change-omits-golden-fixture-from-task-files
+- rung: r3
+- audience: repo-devs
+- verify: node --test tests/unit/gate-rules-check.test.mjs
+- aliases: 

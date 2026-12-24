@@ -1,0 +1,14 @@
+# No breaking marker in titles below 1.0.0
+- promotion-type: contradiction-resolution
+- cluster-signature: novel:breaking-marker-would-cut-a-major-release|2 occurrences|2 sessions
+- files-touched: docs/devcycle/lessons.md, CONTRIBUTING.md, docs/decisions/README.md
+- affected-files: **
+- landed: 2026-12-24
+- commit: 
+- plugin-version: 0.41.5
+- sourced-from-memory: true
+- culprit-id: novel:breaking-marker-would-cut-a-major-release
+- rung: r2
+- audience: repo-devs
+- verify: journal-recurrence
+- aliases: 

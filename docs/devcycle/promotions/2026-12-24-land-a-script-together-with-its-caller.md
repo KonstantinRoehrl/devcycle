@@ -1,0 +1,14 @@
+# Land a script together with its caller
+- promotion-type: doc-edit
+- cluster-signature: novel:new-or-orphaned-script-reds-reachability-legs|9 occurrences|5 sessions
+- files-touched: docs/devcycle/lessons.md
+- affected-files: scripts/**, playbooks/**, commands/**, references/**
+- landed: 2026-12-24
+- commit: 
+- plugin-version: 0.41.5
+- sourced-from-memory: true
+- culprit-id: novel:new-or-orphaned-script-reds-reachability-legs
+- rung: r2
+- audience: repo-devs
+- verify: journal-recurrence
+- aliases: 

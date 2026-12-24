@@ -1,0 +1,14 @@
+# Quote globs and use arrays in zsh commands
+- promotion-type: doc-edit
+- cluster-signature: novel:zsh-unquoted-glob-and-unsplit-variable|21 occurrences|14 sessions
+- files-touched: docs/devcycle/lessons.md
+- affected-files: **
+- landed: 2026-12-24
+- commit: 
+- plugin-version: 0.41.5
+- sourced-from-memory: false
+- culprit-id: novel:zsh-unquoted-glob-and-unsplit-variable
+- rung: r2
+- audience: repo-devs
+- verify: journal-recurrence
+- aliases: 
