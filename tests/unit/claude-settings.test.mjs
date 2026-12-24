@@ -4,7 +4,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
-import { claudeConfigHome, EFFORT_LEVELS, MANAGED_SETTINGS_DIRS, perDispatchEffort, permissionSettingsPaths, resolveEffort } from "../../scripts/claude-settings.mjs";
+import { claudeConfigHome, EFFORT_LEVELS, MANAGED_SETTINGS_DIRS, perDispatchEffort, permissionSettingsPaths, resolveEffort, USER_EFFORT_IGNORED_FROM } from "../../scripts/claude-settings.mjs";
 
 const MODEL = "claude-sonnet-5-5";
 const LEVELS = "not one of low, medium, high, xhigh, max";
@@ -87,6 +87,36 @@ test("a modelSettings entry matches its model's alias, [1m], dated and provider 
   assert.deepEqual(effortIn(world({ project: perModel("low", "my-gateway-model") }), {}, "my-gateway-model"), { effort: "low", source: "modelSettings" });
 });
 
+test("a full id takes its exact key, then its undated name's, then another key of its version, then an alias key", () => {
+  const level = (modelSettings, model) => effortIn(world({ user: { modelSettings } }), {}, model).effort;
+  const low = { effortLevel: "low" }, medium = { effortLevel: "medium" }, xhigh = { effortLevel: "xhigh" };
+  assert.equal(level({ "opus": xhigh, "claude-opus-5-5": low }, "claude-opus-5-5"), "low");
+  const both = { "claude-opus-5-5": low, "claude-opus-5-5[1m]": xhigh };
+  assert.equal(level(both, "claude-opus-5-5"), "low");
+  assert.equal(level(both, "claude-opus-5-5[1m]"), "xhigh");
+  assert.equal(level({ "opus": xhigh, "claude-opus-5-5[1m]": medium, "claude-opus-5-5": low }, "claude-opus-5-5-20260901"), "low");
+  assert.equal(level({ "opus": xhigh, "claude-opus-5-5[1m]": medium }, "claude-opus-5-5"), "medium");
+});
+
+test("an alias with several entries of its family is unknown, whatever each entry sets", () => {
+  const mixed = world({
+    local: { modelSettings: { "claude-opus-5-5": { effortLevel: "xhigh" }, "claude-opus-5-6": { maxEffortLevel: "low" } } },
+    project: { effortLevel: "high" },
+  });
+  assert.deepEqual(effortIn(mixed, {}, "opus"), { effort: "default", source: "default" });
+  assert.deepEqual(effortIn(mixed, {}, "claude-opus-5-5"), { effort: "xhigh", source: "modelSettings" });
+});
+
+test("DEVCYCLE_MANAGED_SETTINGS_DIR replaces the default managed directory of resolveEffort only", () => {
+  const w = world({ managed: { effortLevel: "low" } });
+  const env = { ...w.env, DEVCYCLE_MANAGED_SETTINGS_DIR: w.managedDir };
+  assert.deepEqual(resolveEffort({ env, cwd: w.cwd, model: MODEL }), { effort: "low", source: "effortLevel" });
+  assert.deepEqual(resolveEffort({ env, cwd: w.cwd, model: MODEL, managedDir: makeTempDir("devcycle-settings-managed-") }),
+    { effort: "default", source: "default" }, "a managedDir the caller passes wins");
+  assert.ok(!permissionSettingsPaths({ env, cwd: w.cwd, repoRoot: w.cwd }).some((path) => path.startsWith(w.managedDir)),
+    "the variable reached the files that decide permissions");
+});
+
 test("managed settings come before every other file, a later drop-in over an earlier one and over managed-settings.json", () => {
   assert.deepEqual(effortIn(world({ managed: { effortLevel: "low" }, local: perModel("xhigh") })), { effort: "low", source: "effortLevel" });
   const merged = world({ managed: { effortLevel: "low" }, dropIns: { "10-a.json": { effortLevel: "medium" }, "20-b.json": { effortLevel: "high" } } });
@@ -167,4 +197,15 @@ test("MANAGED_SETTINGS_DIRS are the three documented directories, and the platfo
   const row = readFileSync("references/platform-sources.md", "utf8").split("\n").find((line) => line.startsWith("| `managed-settings-paths` |"));
   assert.ok(row, "references/platform-sources.md § Facts has no managed-settings-paths row");
   for (const dir of Object.values(MANAGED_SETTINGS_DIRS)) assert.ok(row.includes(dir), `the row does not state ${dir}`);
+});
+
+test("USER_EFFORT_IGNORED_FROM holds the versions the platform-sources row states", () => {
+  assert.deepEqual(USER_EFFORT_IGNORED_FROM, { opus: [5, 5], sonnet: [5, 5], haiku: [5, 5], fable: [5, 2] });
+  const row = readFileSync("references/platform-sources.md", "utf8").split("\n").find((line) => line.startsWith("| `effort-resolution` |"));
+  assert.ok(row, "references/platform-sources.md § Facts has no effort-resolution row");
+  for (const [family, version] of Object.entries(USER_EFFORT_IGNORED_FROM)) {
+    const name = family[0].toUpperCase() + family.slice(1);
+    // The row may list several families before the one version they share: "Opus, Sonnet and Haiku 5.5".
+    assert.match(row, new RegExp(`${name}(?:(?:, | and )[A-Z][a-z]+)* ${version.join("\\.")}\\b`), `the row does not state ${name} ${version.join(".")}`);
+  }
 });

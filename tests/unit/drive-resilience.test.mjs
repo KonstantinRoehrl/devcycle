@@ -183,8 +183,34 @@ test("a 400 ends the run at once with its message, exit 3, from the stated statu
     assert.equal(r.code, 3, r.out);
     assert.equal(r.calls.length, 1, `retried: ${message}`);
     assert.deepEqual(r.records.map((x) => x.exitReason), ["environment"]);
-    assert.ok(r.out.includes(`the API rejected the session's request as invalid (HTTP 400), so the run stopped: ${message} — fix what it names`), r.out);
+    assert.ok(r.out.includes(`the API rejected the session's request as invalid (HTTP 400), so the run stopped: ${message} — if it names something you can change, fix that, then restart the run from /devcycle:continue`), r.out);
   }
+});
+
+test("an API error the model answered past is not the message of a later result that carries none", TIMEOUT, async () => {
+  const errorTurn = { type: "assistant", parent_tool_use_id: null, message: { model: "<synthetic>", content: [{ type: "text", text: "API Error: 400 messages: field required" }] } };
+  const errorResult = { type: "result", subtype: "success", is_error: true, terminal_reason: "api_error", api_error_status: 400, result: "" };
+  const answered = { type: "assistant", parent_tool_use_id: null, message: { model: MODEL, content: [] } };
+  const r = await drive(makeCycle(), [
+    { events: [errorTurn, errorResult, answered], ledger: [DONE[0]], isError: true, resultFields: { result: null } },
+    { ledger: [DONE[1]], stage: "branch-review" },
+  ]);
+  assert.equal(r.code, 0, r.out);
+  assert.deepEqual(r.records.map((x) => x.exitReason), ["handoff", "handoff"]);
+  assert.doesNotMatch(r.out, /the API rejected/);
+});
+
+test("a 400 that follows a rejected usage limit ends the run with the 400's message, and no usage limit is reported", TIMEOUT, async () => {
+  const message = "messages: field required";
+  const r = await drive(makeCycle(), [
+    { rateLimitNoReset: true, result: message, resultFields: { api_error_status: 400, terminal_reason: "api_error" } },
+    { ledger: DONE, stage: "branch-review" },
+  ]);
+  assert.equal(r.code, 3, r.out);
+  assert.equal(r.calls.length, 1);
+  assert.deepEqual(r.records.map((x) => x.exitReason), ["environment"]);
+  assert.ok(r.out.includes(`(HTTP 400), so the run stopped: ${message}`), r.out);
+  assert.doesNotMatch(r.log, /usage credits/);
 });
 
 test("a limit an api_retry was waiting out is waited to its reset and named in the log; a retry that went through is no limit", TIMEOUT, async () => {

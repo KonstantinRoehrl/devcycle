@@ -632,6 +632,7 @@ test("namesModel: the sidecar's own flags decide before its model string", () =>
   assert.equal(namesModel({ model: "sonnet", launchedOnNamedModel: true }), true);
   assert.equal(namesModel({ model: "inherit", launchedOnNamedModel: true }), true);
   assert.equal(namesModel({ model: "claude-opus-5-6", modelNotNamed: false }), true, "only true is the flag");
+  assert.equal(namesModel({ model: "sonnet", modelNotNamed: true, launchedOnNamedModel: true }), false, "modelNotNamed is read first");
 });
 
 test("a dispatch that named no model has an agent-cost row saying so, though its sidecar holds the resolved id", () => {

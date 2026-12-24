@@ -534,18 +534,18 @@ export function apiFailure({ result, resultText = "", retry = null }) {
   if (REFUSED_4XX.has(status) || REFUSED_TEXT.test(resultText)) return "refused";
   if (status === 400) return "invalid";
   if (status >= 400 || result.stop_reason === "refusal") return null;
-  // An API error with no status got no HTTP response at all.
+  // An `api_error` with no status passes on its own: row `result-failure-fields` says when it has none.
   return result.terminal_reason === "api_error" || TRANSIENT_TEXT.test(resultText) ? "transient" : null;
 }
 
 const FATAL_FAILURES = {
   refused: { what: "the API refused the session's request, and retrying cannot fix that", fix: "fix what it names (the account's credit balance, the model id, the key's access)" },
-  invalid: { what: "the API rejected the session's request as invalid (HTTP 400), so the run stopped", fix: "fix what it names" },
+  invalid: { what: "the API rejected the session's request as invalid (HTTP 400), so the run stopped", fix: "if it names something you can change, fix that" },
 };
 
 function finalize(s, model) {
   const r = s.result;
-  // The result of a failed request can be empty; the error turn the session streamed then holds the message.
+  // Row `result-failure-fields`: the streamed error turn stands in for a message the result does not carry.
   s.resultText = (typeof r?.result === "string" && r.result) || (r?.is_error && s.errorText) || "";
   s.costUsd = typeof r?.total_cost_usd === "number" ? r.total_cost_usd : null;
   // A session killed or crashed before its result event still spent money.
@@ -606,6 +606,8 @@ function runSession(ctx, bin, args, log, n) {
           if (e.message?.model !== SYNTHETIC_MODEL) {
             s.depthTokens = contextDepth(e.message?.usage) ?? s.depthTokens;
             if (typeof e.message?.model === "string" && e.message.model) s.model = e.message.model;
+            // The session got past whatever API error it streamed.
+            s.errorText = "";
           } else s.errorText = (e.message.content ?? []).map((c) => c?.text ?? "").join("");
           for (const c of e.message?.content ?? []) if (c?.type === "tool_use" && typeof c.id === "string") s.pending.add(c.id);
         }

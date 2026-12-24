@@ -10,7 +10,8 @@ import { compareSegments, parseModelId } from "./pricing.mjs";
 // The model effort levels of the model configuration page, https://code.claude.com/docs/en/model-config.md
 // verified against Claude Code 2.1.334 on 2026-12-02
 export const EFFORT_LEVELS = ["low", "medium", "high", "xhigh", "max"];
-// A driven run's effort: "default", resolveEffort's answer when nothing sets a level, passes no --effort.
+// A driven run's effort: "default", resolveEffort's answer when it knows no level (none is set, or what
+// is set is ignored or ambiguous), passes no --effort.
 export const EFFORT_CHOICES = Object.freeze([...EFFORT_LEVELS, "default"]);
 // Claude Code's settings schema takes only these four: a "max" in a file is dropped as if unset, while
 // --effort and CLAUDE_EFFORT (the active turn's effort) can carry it.
@@ -117,7 +118,18 @@ function sameModel(key, model) {
   return a.family === b.family && (!a.version || !b.version || compareSegments(a.version, b.version) === 0);
 }
 
-const modelEntries = (settings, model) => (model ? Object.entries(settings.modelSettings ?? {}) : []).filter(([key]) => sameModel(key, model));
+const isAlias = (model) => modelKey(model).version === null;
+
+// The name Claude Code writes an entry under: row `effort-resolution` of references/platform-sources.md § Facts.
+const entryName = (model) => canonicalModelId(model).replace(/-\d{8}$/, "");
+
+// Best first among the keys that match a model: the id itself, its entry name, another key of its
+// version, an alias.
+const keyRank = (key, model) => (key === model ? 0 : key === entryName(model) ? 1 : isAlias(key) ? 3 : 2);
+
+const modelEntries = (settings, model) => (model ? Object.entries(settings.modelSettings ?? {}) : [])
+  .filter(([key]) => sameModel(key, model))
+  .sort(([a], [b]) => keyRank(a, model) - keyRank(b, model));
 
 // The lowest maxEffortLevel any source sets, a per-model one standing in for its own source's top-level one.
 function effortCap(sources, model) {
@@ -135,17 +147,20 @@ const UNKNOWN_EFFORT = Object.freeze({ effort: "default", source: "default" });
 // source that sets a level for the model, its modelSettings entry before its top-level effortLevel, else
 // "default": no level is known. The first value found decides: one outside the levels its source takes is
 // unresolvable, never passed over for a later one.
-export function resolveEffort({ env = process.env, cwd = process.cwd(), model, managedDir = MANAGED_SETTINGS_DIRS[platformLayer.currentPlatform()] }) {
+// DEVCYCLE_MANAGED_SETTINGS_DIR is the tests' stand-in for the machine's managed directory, read here
+// only: scripts/git-policy.mjs decides permissions from the real one.
+export function resolveEffort({ env = process.env, cwd = process.cwd(), model, managedDir = env.DEVCYCLE_MANAGED_SETTINGS_DIR || MANAGED_SETTINGS_DIRS[platformLayer.currentPlatform()] }) {
   const sources = settingsSources({ env, cwd, managedDir });
   const level = (source, where, value, levels) => (levels.includes(value)
     ? { effort: EFFORT_LEVELS[Math.min(EFFORT_LEVELS.indexOf(value), effortCap(sources, model))], source }
     : { effort: null, source, problem: `${where} is ${JSON.stringify(value)}, not one of ${levels.join(", ")}` });
   if (env.CLAUDE_EFFORT) return level("env", "CLAUDE_EFFORT", env.CLAUDE_EFFORT, EFFORT_LEVELS);
   for (const { settings, fileOf, user } of sources) {
-    const entries = modelEntries(settings, model).filter(([, entry]) => isSet(entry?.effortLevel));
-    if (entries.length > 1) return { ...UNKNOWN_EFFORT };
-    if (entries.length) {
-      const [key, entry] = entries[0];
+    const entries = modelEntries(settings, model);
+    if (entries.length > 1 && isAlias(model)) return { ...UNKNOWN_EFFORT };
+    const own = entries.find(([, entry]) => isSet(entry?.effortLevel));
+    if (own) {
+      const [key, entry] = own;
       const file = fileOf((part) => part.modelSettings?.[key]?.effortLevel);
       return level("modelSettings", `modelSettings["${key}"].effortLevel in ${file}`, entry.effortLevel, SETTINGS_EFFORT_LEVELS);
     }

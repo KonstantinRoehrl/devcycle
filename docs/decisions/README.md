@@ -11,7 +11,7 @@ are evidence of their moment — they get a forward pointer here, never a rewrit
 
 - **Dispatch naming:** the sidecar's `modelNotNamed` and `launchedOnNamedModel` decide `explicitModel`.
 - **Effort:** `CLAUDE_EFFORT`, else the first of managed, local, project and user settings that sets a level for the model, its `modelSettings` entry before its `effortLevel`, capped by the lowest `maxEffortLevel`. The user file's `effortLevel` does not count from Opus, Sonnet and Haiku 5.5 and Fable 5.2 on, nor for a model whose version cannot be read. Otherwise no level is known, and the driver passes no `--effort`.
-- **API failures:** the result's `api_error_status` and `terminal_reason` and the last `system/api_retry` come before the error's wording. Every 400 ends the run with its message (exit 3). A prompt too long and a 413 still get a fresh session.
+- **API failures:** the result's `api_error_status` and `terminal_reason` and the last `system/api_retry` come before the error's wording. Every 400 ends the run with its message (exit 3), as the user decided on 2026-12-24. A prompt too long and a 413 still get a fresh session.
 
 **Why:** each old rule had drifted. A resolved model id read as a named model, a user-level effort that Claude Code ignores could reach a driven session as its `--effort`, and a reworded message could turn a stop into a retry.
 
@@ -19,7 +19,7 @@ are evidence of their moment — they get a forward pointer here, never a rewrit
 
 **Not done:** an `env` block in a settings file that sets `CLAUDE_CODE_EFFORT_LEVEL` may outrank the driver's `--effort`; this is untested. No stream that ended on a 400 was captured, so those fields rest on the documentation.
 
-**Supersedes:** "Effort precedence" in the 2026-10-25 entry on driven-run economy, for the order of the settings.
+**Supersedes:** "Effort precedence" in the 2026-10-25 entry on driven-run economy, for the order of the settings. Also the unattended driver's rule that a 400 caused by one session's own conversation starts a fresh session, which never had an entry of its own.
 
 ```text
 budget: surface-budget.json surfaceTotal undefined
