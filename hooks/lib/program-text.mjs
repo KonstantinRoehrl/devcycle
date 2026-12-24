@@ -9,15 +9,30 @@ import { isBuiltin } from "node:module";
 // operator ends no command (`>&`, `<&`, `&>`, `>|`, `>&|`), unless its `>` or `<` is escaped.
 export const SEPARATORS = /&&|\|\||;|(?<!(?<!\\)(?:\\\\)*>&?)\||(?<!(?<!\\)(?:\\\\)*[<>])&(?!>)|\n/;
 
-// The standard modules that start no process. A program that imports anything else may start one.
+// The standard modules that run no command a program chooses (`platform` and `uuid` ask fixed system
+// tools). A program that imports anything else may start a process.
 const PYTHON_MODULES = new Set([
-  "__future__", "collections", "csv", "datetime", "difflib", "functools", "glob", "hashlib", "itertools",
-  "json", "math", "os", "pathlib", "platform", "re", "string", "sys", "textwrap", "time",
+  "__future__", "argparse", "ast", "base64", "bisect", "collections", "contextlib", "copy", "csv", "dataclasses",
+  "datetime", "decimal", "difflib", "enum", "fnmatch", "functools", "glob", "gzip", "hashlib", "heapq", "html", "io",
+  "itertools", "json", "logging", "math", "operator", "os", "pathlib", "platform", "pprint", "random", "re", "shlex",
+  "shutil", "statistics", "string", "struct", "sys", "tempfile", "textwrap", "time", "traceback", "typing",
+  "unicodedata", "urllib", "uuid", "warnings", "yaml", "zipfile", "zlib",
 ]);
-const NODE_MODULES = new Set(["assert", "assert/strict", "crypto", "fs", "fs/promises", "os", "path", "test", "url", "util"]);
+const NODE_MODULES = new Set([
+  "assert", "assert/strict", "buffer", "crypto", "events", "fs", "fs/promises", "os", "path", "perf_hooks", "process",
+  "querystring", "readline", "readline/promises", "stream", "stream/promises", "string_decoder", "test", "timers",
+  "timers/promises", "url", "util", "zlib",
+]);
 
 // Python's `os` starts processes through these names; the last two reach any of them.
 const OS_STARTS = String.raw`(?:system|popen\w*|exec\w*|spawn\w*|posix_spawn\w*|fork\w*|startfile|__dict__|__getattribute__)\b`;
+// The names of a listed module that start a process or build code: `logging.config` and PyYAML's unsafe
+// loaders make calls out of a document.
+const PYTHON_STARTERS = new Map([
+  ["os", new RegExp(`^${OS_STARTS}`)], ["logging", /^config$/], ["yaml", /^(?:C?(?:Unsafe)?Loader|unsafe_load(?:_all)?)$/],
+]);
+const PROCESS_STARTS = String.raw`(?:binding|_linkedBinding|dlopen|execve|mainModule|getBuiltinModule)\b`;
+const PROCESS_NAME = new RegExp(String.raw`\b${PROCESS_STARTS}`);
 // What builds code, loads a module or starts a process without an import saying so.
 const BUILDERS = String.raw`(?:eval|exec|__import__|require|Function)`;
 const CALLS = [
@@ -27,7 +42,9 @@ const CALLS = [
   // Handed on under another name: `f = exec`, `map(eval, …)`.
   new RegExp(String.raw`(?:[=(,:\[]|\breturn\b)[ \t]*${BUILDERS}[ \t]*(?=$|[)\],;}])`, "m"),
   /\b__builtins__\b|\bsys\s*\.\s*modules\b/,
-  /\bprocess\s*(?:\[|\.\s*(?:binding|_linkedBinding|dlopen|mainModule|getBuiltinModule)\b)/,
+  // `process [see #12]` in a note is no subscript.
+  new RegExp(String.raw`\bprocess(?:\[|\s+\[(?!\s*[A-Za-z]+[ \t]+[A-Za-z#])|\s*\.\s*${PROCESS_STARTS})`),
+  /\b(?:unsafe_load(?:_all)?\s*\(|C?UnsafeLoader\b)|\byaml\s*\.\s*C?Loader\b/,
   // Calls of what an import brought in, which a heredoc appended to a file does not show.
   /(?<![\w$-])(?:spawn|spawnSync|execSync|execFile|execFileSync)\s*\(/,
   /(?<![$-])\b\w*subprocess\w*(?:\s*\.\s*\w+)?\s*\(/,
@@ -105,6 +122,7 @@ function pythonImport(code, match) {
   let at = match.index + statement.length;
   const grouped = code[at] === "(";
   let list;
+  const imports = (name) => ({ starts: true, cause: `the import of \`${name}\`` });
   if (grouped) {
     const close = code.slice(at, at + LONGEST_LIST).indexOf(")");
     if (close === -1) return { starts: true, unread: true };
@@ -119,44 +137,50 @@ function pythonImport(code, match) {
   if (!grouped && !list.trim()) return { starts: false, end: at };
   const items = list.split(",");
   if (grouped && items.length > 1 && !items.at(-1).trim()) items.pop();
-  const allowed = (name) => PYTHON_MODULES.has(name.split(".")[0]);
+  const allowed = (name) => PYTHON_MODULES.has(name.split(".")[0]) && !/^logging\.config\b/.test(name);
   if (module !== undefined) {
-    if (!allowed(module)) return { starts: true };
-    if (list.trim() === "*") return { starts: module === "os", end: at };
+    if (!allowed(module)) return imports(module);
+    // `*` brings in the starting names with the rest; `logging` does not export its `config`.
+    if (list.trim() === "*") return module === "os" || module === "yaml" ? imports(`${module}.*`) : { starts: false, end: at };
   }
   let bindsOs = false;
   for (const item of items) {
     const [, name, alias] = ITEM.exec(item) ?? [];
     if (name === undefined) return { starts: true, unread: true };
-    if (module === "os" && new RegExp(`^${OS_STARTS}`).test(name)) return { starts: true };
+    if (PYTHON_STARTERS.get(module)?.test(name)) return imports(`${module}.${name}`);
     if (module !== undefined) continue;
-    if (!allowed(name) || (name === "os" && alias)) return { starts: true };
+    if (!allowed(name) || (name === "os" && alias)) return imports(alias ? item.trim() : name);
     bindsOs ||= name === "os" || name.startsWith("os.");
   }
   return { starts: false, end: at, bindsOs };
 }
 
 /**
- * Whether a program may start a process: it imports something that is not on the lists above, or calls
- * what starts one without an import. An import that cannot be read counts.
+ * What in a program may start a process, in words for a denial, or null: it imports something that is not
+ * on the lists above, or calls what starts one without an import. An import that cannot be read counts.
  * @param {object} [options]
  * @param {"python"|"node"} [options.language] the language the text is known to be a program of
  * @param {boolean} [options.stringsAreData] nothing else can run what the program writes, so a string holds no code
  * @param {boolean} [options.fragment] text of a command line, where an import may start anywhere
+ * @returns {string|null}
  */
-export function startsProcesses(text, { language, stringsAreData = false, fragment = false } = {}) {
-  if (SHEBANG_ELSEWHERE.test(text)) return true;
+export function processCause(text, { language, stringsAreData = false, fragment = false } = {}) {
+  if (SHEBANG_ELSEWHERE.test(text)) return "a shebang naming another program";
   let code = (codeOf[language]?.(text, !stringsAreData) ?? text).replace(/\\\n/g, "  ");
-  // `echo` and `printf` may write a line break for a `\n`.
-  if (fragment) code = code.replace(/\\n/g, " \n");
-  if (CALLS.some((call) => call.test(code))) return true;
+  // `echo` and `printf` may write a line break for a `\n` and a tab for a `\t`.
+  if (fragment) code = code.replace(/\\[nt]/g, (escape) => (escape === "\\n" ? " \n" : "  "));
+  for (const call of CALLS) {
+    const found = call.exec(code);
+    if (found) return `\`${found[0].replace(/^[\s=(,:[]+|[\s([]+$/g, "")}\``;
+  }
+  const unreadLoad = "a load of a module whose name is not one plain string";
   const imported = [];
   if (language !== "python") {
     for (const { index, 0: opening } of code.matchAll(LOAD)) {
       if (AFTER_FROM.test(code.slice(Math.max(0, index - 200), index))) continue;
       const name = stickyAt(PLAIN_NAME, text, index + opening.length)?.[2];
       if (name !== undefined) imported.push(name);
-      else if (language === "node" || (!/\s\($/.test(opening) && stickyAt(EXPRESSION, text, index + opening.length))) return true;
+      else if (language === "node" || (!/\s\($/.test(opening) && stickyAt(EXPRESSION, text, index + opening.length))) return unreadLoad;
     }
   }
   // The `import` words JavaScript's form has read, which Python's must not read again.
@@ -169,24 +193,29 @@ export function startsProcesses(text, { language, stringsAreData = false, fragme
       read.add(index);
     }
   }
-  if (imported.some(nodeModuleStarts)) return true;
+  const starter = imported.find(nodeModuleStarts);
+  if (starter !== undefined) return `the import of \`${starter}\``;
+  // `process` itself starts none; these names of it do, however they are brought in.
+  const taken = imported.some((name) => /^(?:node:)?process$/.test(name)) && PROCESS_NAME.exec(code);
+  if (taken) return `\`${taken[0]}\` from \`process\``;
   // What this program writes it may then import, so its strings are no longer only data.
-  if (stringsAreData && codeOf[language] && imported.some(isProjectFile)) return startsProcesses(text, { language, fragment });
+  if (stringsAreData && codeOf[language] && imported.some(isProjectFile)) return processCause(text, { language, fragment });
   // node:test's `run` starts a process for each test file.
-  if (imported.includes("node:test") && /\.\s*run\b|\{[^{}]{0,200}\brun\b[^{}]{0,200}\}|\*\s*as\b/.test(code)) return true;
+  if (imported.includes("node:test") && /\.\s*run\b|\{[^{}]{0,200}\brun\b[^{}]{0,200}\}|\*\s*as\b/.test(code)) return "`run` from `node:test`";
   let bindsOs = false;
   const statements = [];
   for (const match of code.matchAll(fragment ? FRAGMENT_IMPORT : PYTHON_IMPORT)) {
     const keyword = match.index + match[0].lastIndexOf("import");
     if (read.has(keyword) || (match[1] === undefined && /^[ \t]*[(.]/.test(code.slice(keyword + 6, keyword + 8)))) continue;
     const statement = pythonImport(code, match);
-    // In text of no known language, words that are no import behind a `;` or `:` are prose.
-    if (statement.unread && !language && !fragment && /^[;:]/.test(match[0])) continue;
-    if (statement.starts) return true;
+    // In text of no known language, words that are no import statement are prose: a line that starts
+    // with `import`, and whatever follows a `;` or `:`.
+    if (statement.unread && !language && !fragment && (match[1] === undefined || /^[;:]/.test(match[0]))) continue;
+    if (statement.starts) return statement.cause ?? "an import the guard cannot read";
     statements.push([match.index, statement.end]);
     bindsOs ||= statement.bindsOs;
   }
-  if (!bindsOs) return false;
+  if (!bindsOs) return null;
   // Every other use of an imported `os` is `os.<name>`: handed on whole, it may start anything.
   let rest = "";
   let from = 0;
@@ -194,8 +223,11 @@ export function startsProcesses(text, { language, stringsAreData = false, fragme
     rest += code.slice(from, start);
     from = Math.max(from, end);
   }
-  return /(?<![.\w/-])os\b(?![ \t]*\.\s*\w)/.test(rest + code.slice(from));
+  return /(?<![.\w/-])os\b(?![ \t]*\.\s*\w)/.test(rest + code.slice(from)) ? "`os` handed on whole" : null;
 }
+
+/** Whether a program may start a process: `processCause` names what in it does. */
+export const startsProcesses = (text, options) => processCause(text, options) !== null;
 
 const GIT = /(?<![\w.-])git(?![\w-]|\.\w)/g;
 // How far a command is read, so that reading a large text stays linear: a hook that times out stops

@@ -100,6 +100,40 @@ test("a shebang counts unless the program it names is Python or Node", () => {
 
 const words = (text) => namedGits(text).map((git) => git.words);
 
+test("the everyday standard modules start nothing", () => {
+  const python = ["argparse", "ast", "base64", "bisect", "contextlib", "copy", "dataclasses", "decimal", "enum", "fnmatch", "gzip", "heapq",
+    "html", "io", "logging", "operator", "pprint", "random", "shlex", "shutil", "statistics", "struct", "tempfile", "traceback", "typing",
+    "unicodedata", "urllib", "uuid", "warnings", "yaml", "zipfile", "zlib"];
+  all(false, [...python.map((name) => `import ${name}`), "import urllib.parse", "import logging.handlers", "from yaml import safe_load",
+    "import yaml\nyaml.safe_load(f)"]);
+  const nodeModules = ["buffer", "events", "perf_hooks", "process", "querystring", "readline", "readline/promises", "stream",
+    "stream/promises", "string_decoder", "timers", "timers/promises", "zlib"];
+  all(false, [...nodeModules.map((name) => `import x from 'node:${name}';`), "const { argv, exit } = require('process');"]);
+});
+
+test("what an allowed module offers to start or build code still counts", () => {
+  all(true, [
+    "import logging.config", "from logging import config", "from logging.config import dictConfig",
+    "from yaml import unsafe_load", "from yaml import Loader", "from yaml import *", "yaml.unsafe_load(f)", "y.load(f, Loader=y.UnsafeLoader)",
+    "yaml.load(f, Loader=yaml.Loader)",
+    "import { execve } from 'node:process';\nexecve(a, b)", "const { binding } = require('process');", "require('process').getBuiltinModule(x)",
+    "import p from 'node:process';\np.execve(a, b)", "process.execve(a, b)",
+  ]);
+});
+
+test("a `\\t` or `\\n` written in a fragment hides no call", () => {
+  all(true, ["for f in x:\\n\\tos.system(f)", "\\tos.system(x)", "a\\n\\timport sh"], (text) => startsProcesses(text, { fragment: true }));
+});
+
+// A body of no known language may be a note: only words that read as an import statement count there.
+test("a line of prose that starts with `import`, or names a process in brackets, starts nothing", () => {
+  all(false, [
+    "import of the module failed", "import checks are listed below", "see below\nimport and export rules", "import (see above)",
+    "the build process [see #12] is slow", "process [see the log]",
+  ]);
+  all(true, ["import sh", "import os, sh", "  import pexpect as p", "from sh import (", "process['bind' + 'ing']", "process[name]", "process ['binding']"]);
+});
+
 test("namedGits reads an argument list, a command string and a chained command", () => {
   assert.deepEqual(words("run(['git', 'reset', '--hard'], check=True)"), [["reset", "--hard"]]);
   assert.deepEqual(words('spawnSync("git", ["-C", dir, "status"])'), [["-C"]]);
