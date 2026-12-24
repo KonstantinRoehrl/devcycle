@@ -2926,3 +2926,18 @@ test("the reset look-ahead's inputs: triage reruns the pending mark, and --stage
   const probe = read("references/handoff.md").split(/\n\n+/).find((p) => p.includes("`--stage <the next stage>`")) ?? "";
   assert.match(probe, /\binside\s+a\s+stage\b/, "handoff.md no longer keeps the depth probe's --stage out of a stage");
 });
+
+test("the on-device fix round reads only report lines the branch review writes (#729)", () => {
+  const written = new Set([...read("playbooks/reviewing-the-branch.md").matchAll(/^- ([A-Z][\w-]*): /gm)].map((m) => m[1]));
+  const readBack = read("playbooks/verifying-on-device.md")
+    .match(/`\.devcycle\/reports\/branch-review\.md`'s ((?:`[A-Z][\w-]*:`(?: and )?)+) lines/)?.[1] ?? "";
+  const names = [...readBack.matchAll(/`([\w-]+):`/g)].map((m) => m[1]);
+  assert.ok(names.length > 0, "the fix round no longer names the report lines it reads");
+  for (const name of names) assert.ok(written.has(name), `no surface writes the ${name}: line the fix round reads`);
+});
+
+test("a playbook that names Conventional Commits cites the owner of the target repo's convention on that line (#729)", () => {
+  for (const f of readdirSync(join(root, "playbooks")).filter((name) => name.endsWith(".md")))
+    for (const line of read(`playbooks/${f}`).split("\n").filter((l) => /conventional commit/i.test(l)))
+      assert.ok(line.includes("references/commit-convention.md"), `playbooks/${f}: ${line.trim()}`);
+});

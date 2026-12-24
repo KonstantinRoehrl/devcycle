@@ -277,8 +277,8 @@ flagged spans in place before you retry the write.
 
 Then, per adopted candidate:
 
-1. **Apply the edit.** An r1/r3 edit lands in tracked plugin/repo source and is committed, scoped per
-   `${CLAUDE_PLUGIN_ROOT}/references/commit-convention.md`'s "Scoping the commit" — any playbook file
+1. **Apply the edit.** An r1/r3 edit lands in tracked plugin/repo source and is committed
+   per `${CLAUDE_PLUGIN_ROOT}/references/commit-convention.md` — any playbook file
    touched here is checked first against `tests/unit/golden-path.test.mjs`, `scripts/validate.mjs`,
    `scripts/redaction-check.mjs`, and `scripts/duplication-check.mjs`. An r2 edit lands in
    `docs/devcycle/lessons.md`, committed per the `knobs:` line's `docTrackingPolicy`
@@ -308,10 +308,10 @@ thing that beats the profile. The file is per-repo and is never plugin content.
    When it permits tracking — `standard` or `all-tracked`, never `all-local` — name the side effect
    and **ask the user** (AskUserQuestion, mirroring **Confirm**'s per-item batching)
    whether to commit `docs/devcycle/lessons.md`, the promotion records, and, only if the advisory
-   step above succeeded, `docs/devcycle/routing-advisories.md`, as one scoped Conventional commit:
-   `git add <paths> && git commit -- <paths>` with a `docs(learn): …` or `chore(learn): …` subject,
-   respecting `references/branch.md`'s Committing rule — the prompt is where the user declines on a
-   protected branch. A `git check-ignore <path>` veto narrows that path set and never cancels the
+   step succeeded, `docs/devcycle/routing-advisories.md`, as one commit:
+   `git add <paths> && git commit -- <paths>` with a `docs(learn): …` or `chore(learn): …` subject
+   (`references/commit-convention.md` may reword it), respecting `references/branch.md`'s Committing
+   rule — the prompt is where the user declines on a protected branch. A `git check-ignore <path>` veto narrows that path set and never cancels the
    ask; an empty set skips it. Never a silent `git add`: any path the policy excludes, a veto drops,
    or the user declines stays written but uncommitted.
 4. **Delete the source memory once its promotion lands, and only if it has one.**

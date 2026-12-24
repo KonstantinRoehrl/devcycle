@@ -37,9 +37,10 @@ Read this stage's lessons: `node "${CLAUDE_PLUGIN_ROOT}/scripts/dream.mjs" --les
    stage the discovery calls for (usually scoping or brainstorm), updating
    `.devcycle/state.md` accordingly. Never push a non-trivial change through the fast path
    just because it is already in flight.
-4. **Commit** with a Conventional Commit subject, scoped by the rule
+4. **Commit** with a subject in the repo's own convention and an explicit file list, as
+   `node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/commit-convention.md deriving-the-convention` and
    `node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/commit-convention.md scoping-the-commit`
-   prints — follow it. Run `git add -N` on any file the change creates before committing, or
+   print. Run `git add -N` on any file the change creates before committing, or
    the pathspec matches nothing for it and the commit aborts.
 5. **Light review.** With everything committed, write the report:
    `node "${CLAUDE_PLUGIN_ROOT}/scripts/fast-path.mjs" review --class <red-green|green-green|convention> [--round <n>]`

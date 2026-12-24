@@ -5,6 +5,21 @@ reversal have somewhere to point. Newest first. Each entry: the decision, why, a
 supersedes. Historical documents (the dry-run report, platform notes, the founding spec)
 are evidence of their moment — they get a forward pointer here, never a rewrite.
 
+## 2026-12-24 — Every committing path derives the target repo's commit convention (#729)
+
+**Decision:** the fast path, the sweep, the learn run and the maintenance pass take their commit subjects from `references/commit-convention.md`, as execution already did, instead of naming Conventional Commits. The fast path and the maintenance pass now read that file's § Deriving the convention, which raises both ceilings below by about 1.1 KB. The other two already read the whole file.
+
+**Why:** in a repo whose subjects carry ticket ids, those four paths were told to commit in the wrong format. Naming the owner without reading it would leave the session without the derivation steps.
+
+**Not done:** a pull request title must still parse as a Conventional Commit in `playbooks/finishing-the-cycle.md`; #729 does not cover that rule.
+
+**Supersedes:** nothing.
+
+```text
+budget: context-budget.json playbooks/maintaining-the-repo.md 100759
+budget: context-budget.json playbooks/taking-the-fast-path.md 30463
+```
+
 ## 2026-12-24 — The fast path's bookkeeping is one script, and its full checks run once (#675)
 
 **Decision:** `scripts/fast-path.mjs` writes the fast path's report, loop status, `stage` row and state change in two calls, `review` and `close`, and refuses a `resolved` status that no accepting findings file supports. The full check list runs once, after the review. `fast-path → finish` is a fixed `Continue` row. A repo may name a command in `.claude/devcycle-instructions.json`, run once after the short path is confirmed. The reviewer's model is printed by the script, which treats the change as written on the session's model. The playbook no longer has the session read `references/evidence.md` § File-backed evidence and § Reviewer verdicts, or all of `references/branch.md`.
