@@ -100,15 +100,6 @@ docs page says so, and the `sub-agents` page names it for choosing the Opus vers
 and nobody has probed their effect on a driven run. It is left rather than fixed because what the
 driver strips is not changed on an unprobed effect.
 
-### Sweep tasks' ledger lines carry no idempotency key (low)
-
-The task scripts append every ledger line under a lockfile with a `key=` that makes a crash re-run
-append nothing twice, but a sweep task's `dispatched outcome=sweep` and `report-received` lines are
-still appended by hand as `references/sweep-execution.md` describes, with no key and no lock. A
-driven session that dies between a sweep's dispatch and its report, then re-runs it, can leave a
-duplicate line; the resume table still reads the task's position correctly, so the cost is a noisier
-ledger, not a wrong resume.
-
 ### A starter killed while reclaiming a stale lock blocks the next start (low)
 
 A driver replaces a stale `.devcycle/drive.lock` only while it holds a second file,
@@ -196,10 +187,6 @@ Limits of devcycle on Windows outside the driver, recorded with why each was lef
 ### On Windows, the on-device stop leaves a launch whose shell already exited (low)
 
 A launcher that starts a server in the background and exits leaves a process group with no leader. On macOS and Linux the stop signals what remains, since the kernel never gives a live group's id to another process. Git for Windows gives no such guarantee: it hands out any pid no live process holds, the old group's id included. So on Windows `scripts/on-device-launch.mjs stop` signals nothing there: it keeps the entry, exits non-zero, and prints the `kill -- -<pgid>` to run from Git Bash once you have checked the group is your app's.
-
-### On Windows, a sweep's verify command can leave a background process running until the sweep ends (low)
-
-A verify command that starts a process in the background and exits leaves it in a group with no leader. `run()` in `workflows/lib/agent-cli.js` ends the command's group only while its shell is alive, for the reason above, so what remains runs on until `workflows/mechanical-sweep.js` exits and Windows ends the processes Node started without `detached`.
 
 ## Branch diff file — `scripts/review-diff.mjs`
 

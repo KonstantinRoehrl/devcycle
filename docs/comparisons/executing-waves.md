@@ -154,16 +154,7 @@ compaction is the point, not a reduction in what the stage does.
     of upstream's no-pre-judging: stale-line-number tolerance, the harness
     `<system-reminder>` false positive, and rejection of a report whose named
     evidence files are missing, empty, or contradict the declared class.
-11. **Sweep-executed tasks.** A task marked `**Execution:** sweep` replaces brief
-    slicing and implementer dispatch with one run of the mechanical-sweep
-    workflow, then rejoins the normal diff → review → gate → commit path. The
-    task-level deltas — per-task args and report filenames, the pre-run
-    `dispatched outcome=sweep` ledger line, clean-targets handling, the
-    applied-none / hard-stop / rejection fallbacks, and the coordinator writing
-    the evidence files under the plan's task number — live in this playbook; the
-    invocation contract belongs to `playbooks/sweeping-mechanical-changes.md`. No
-    upstream counterpart at any profile.
-12. **On-device checklist generation** (moved here from
+11. **On-device checklist generation** (moved here from
     `devcycle:verifying-on-device` on 2026-07-26): the moment a task produces
     rendered changes, the coordinator generates or updates
     `docs/<feature>/on-device-checklist.md` in that same wave, records it in the
@@ -178,14 +169,13 @@ compaction is the point, not a reduction in what the stage does.
     Generation is a mid-wave coordinator duty; the later walkthrough of that
     checklist is `playbooks/verifying-on-device.md`'s stage. Upstream has no notion
     of a human-only verification residue.
-13. **Resume from git evidence.** `references/resume.md` settles the branch and
+12. **Resume from git evidence.** `references/resume.md` settles the branch and
     re-derives position; the ledger's last event per task then selects the resume
-    action from a most-specific-row-wins table, with separate rows for
-    sweep-token outcomes. Upstream's recovery guidance stops at "trust the ledger
+    action from a most-specific-row-wins table. Upstream's recovery guidance stops at "trust the ledger
     and `git log` over conversation memory", which devcycle keeps.
     `/devcycle:continue` applies that table through `scripts/wave-setup.mjs`,
     and the playbook acts on the JSON it returns.
-14. **Mid-wave safety valve, walked or driven.** The coordinator reads the reset
+13. **Mid-wave safety valve, walked or driven.** The coordinator reads the reset
     rule's answer every task script returns; on a `reset` by the `ceiling` or
     `fallback` rule, or two scripts in a row answering `unknown`, it dispatches nothing new,
     finishes the tasks in flight and ends the session with the
@@ -271,4 +261,4 @@ loaded — but devcycle's side of the resolution is unconditional in every case.
 no text with upstream. At `thorough` it remains an overlay that references
 subagent-driven-development for everything in (a). The delta in (c) — waves,
 green gate, ledger, context lifecycle, config-driven routing, file-backed
-evidence, sweeps, checklist generation — is identical either way.
+evidence, checklist generation — is identical either way.
