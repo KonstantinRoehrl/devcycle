@@ -112,12 +112,13 @@ Triage first writes the request text (the issue body, for an issue) to `.devcycl
 
 **The confirmation, one question, always.** No verdict is ever acted on automatically. State in
 the question itself the entry stage the maturity verdict picked **and why**, the kind verdict,
-and the size verdict when one fired. Offer: **confirm** · **start at scoping instead**, the
-input being less settled than it reads · **take the offered short path**, only when one is on
-the table · **run the full pipeline**. When the entry stage is brainstorm and `ticket-readiness.mjs`
-reported `ready`, the question also says the ticket will be used as the spec, so confirming carries
-it (`references/brainstorm-ticket.md` owns the flow). Declined → the verdict is discarded, the normal
-maturity/kind walk applies, and nothing extra is recorded.
+the size verdict when one fired, and, for trivial or routine, the command
+`.claude/devcycle-instructions.json` declares, if any. Offer: **confirm** · **start at scoping
+instead**, the input being less settled than it reads · **take the offered short path**, only when
+one is on the table · **run the full pipeline**. When the entry stage is brainstorm and
+`ticket-readiness.mjs` reported `ready`, the question also says the ticket will be used as the spec,
+so confirming carries it (`references/brainstorm-ticket.md` owns the flow). Declined → the verdict is
+discarded, the normal maturity/kind walk applies, and nothing extra is recorded.
 
 Once confirmed, write `- kind: <the confirmed requestKind>` onto `.devcycle/state.md` — the exact
 form `- kind: <feature|bug|refactor|audit|docs|chore>` — and `- size: <trivial|routine|bulk|none>`
@@ -128,7 +129,9 @@ form `- kind: <feature|bug|refactor|audit|docs|chore>` — and `- size: <trivial
 On a confirmed short path, rewrite the state file with `stage: fast-path` (trivial or routine),
 `stage: sweep`, or `stage: audit` and enter that playbook from the walk below. For the sweep this is gate 1 of a
 two-step confirm; the second gate is the concrete file list and verify command, which the sweep
-playbook owns and runs before any agent edits.
+playbook owns and runs before any agent edits. On trivial or routine, run once, before the playbook's first step,
+`node "${CLAUDE_PLUGIN_ROOT}/scripts/repo-instructions.mjs" --paths <the files the request names, comma-separated>`;
+a non-zero exit is reported and never blocks.
 
 ## Stage walk
 

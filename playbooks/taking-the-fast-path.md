@@ -16,22 +16,20 @@ Read this stage's lessons: `node "${CLAUDE_PLUGIN_ROOT}/scripts/dream.mjs" --les
 
 ## The mini-cycle
 
-1. **Branch discipline.** Read `${CLAUDE_PLUGIN_ROOT}/references/branch.md` and follow it
-   before any edit — the fast path is a committing path like any other, so it never implements
-   on the default or an integration branch, whatever the change is. The topic branch recorded
-   on the `branch:` line of `.devcycle/state.md` is the durable record of where this work
-   lives, and resume (below) keys off it.
+1. **Branch discipline.** Before any edit, run
+   `node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/branch.md committing`
+   and follow it: the fast path never implements on the default or an integration branch. The
+   topic branch on the `branch:` line of `.devcycle/state.md` is the durable record of where
+   this work lives, and resume (below) keys off it.
 2. **Implement in-session.** No subagents, no plan file, no ledger entries — just make the
-   change. It still carries the evidence class triage determined at the gate: run
-   `node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/evidence.md the-three-evidence-classes`,
-   `node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/evidence.md file-backed-evidence`
-   and
-   `node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/evidence.md reviewer-verdicts`
-   and produce that class's before/after evidence as they specify, into
-   `.devcycle/evidence/fast-before.txt` and `.devcycle/evidence/fast-after.txt` (`fast` is this
-   path's task id, so each capture passes `--cmd`). Copy the lines the captures print — the
-   `- Evidence:` line once, `<class>` filled in — to `.devcycle/reports/fast.md`: step 5's reviewer
-   judges the declared class against the exit statuses and the diff, so it needs the class on disk.
+   change, following `.devcycle/instructions.md` when triage wrote it. It still carries the
+   evidence class triage determined at the gate: run
+   `node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/evidence.md the-three-evidence-classes`
+   and produce that class's before/after evidence with
+   `node "${CLAUDE_PLUGIN_ROOT}/scripts/capture-evidence.mjs" --task fast --phase <before|after|red> --cmd "<command>"`,
+   which writes `.devcycle/evidence/fast-before.txt` and `.devcycle/evidence/fast-after.txt`
+   (`red` only where `before` stays green). Before and after run the same command; for a
+   `convention` change, the narrowest documented one.
 3. **Escalation valve.** If implementation reveals the change is not trivial after all — the
    blast radius is spreading past what triage saw, or a real design choice has surfaced that
    the request didn't settle — stop, say so, and re-enter the normal pipeline at whichever
@@ -42,32 +40,44 @@ Read this stage's lessons: `node "${CLAUDE_PLUGIN_ROOT}/scripts/dream.mjs" --les
    `node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/commit-convention.md scoping-the-commit`
    prints — follow it. Run `git add -N` on any file the change creates before committing, or
    the pathspec matches nothing for it and the commit aborts.
-5. **Light review.** Dispatch exactly ONE `devcycle:task-reviewer` subagent, on the model
-   `taskReviewerModel` resolves per `${CLAUDE_PLUGIN_ROOT}/references/model-routing.md`, with the
-   diff and `.devcycle/reports/fast.md`, which stands in for an implementer report: it names the
-   declared class and the two evidence files. On reject: fix, re-capture the evidence, re-dispatch.
-   No red-team: that belongs to the full branch-review
-   stage, not here. This one-reviewer floor is never profile-conditional: a `lean` run runs it too.
+5. **Light review.** With everything committed, write the report:
+   `node "${CLAUDE_PLUGIN_ROOT}/scripts/fast-path.mjs" review --class <red-green|green-green|convention> [--round <n>]`
+   Where they apply, add `--narrowing "<scope> — <reason>"` (a capture command narrowed to one
+   test file or name), `--deviations`, `--claims` and `--on-device`, one line each. Exit 1 is a
+   refusal that names its reason; exit 3 is the risk question of § Routine tier.
+
+   Dispatch exactly ONE `devcycle:task-reviewer` subagent with exactly what `review` printed, on
+   the model its `reviewer-model:` line names (`no override`: pass none;
+   `references/model-routing.md` owns the rule); it writes its verdict to the `findings:` path.
+   On reject: fix, re-capture the evidence, commit, run `review` with `--round 2` and dispatch
+   again. A later commit that changes behaviour also needs that second round. No red-team: that
+   belongs to the full branch-review stage. This one-reviewer floor is never profile-conditional:
+   a `lean` run runs it too.
 
    Cap: 2 rounds. One round is one reviewer dispatch plus its fix.
-
-   Write the exit status to `.devcycle/findings/fast-path-status.md` in the one-line form
-   `${CLAUDE_PLUGIN_ROOT}/references/loops.md` defines, before reporting anything to the user. The finish stage
-   reads that file, not the conversation.
-6. **Handoff.** Emit this stage's block per `${CLAUDE_PLUGIN_ROOT}/references/handoff.md` with
-   `Stage completed: fast-path` — its table's `fast-path → finish` row gives the context
-   action, so the fast path and finish fit in one session. Then set `stage: finish` in
-   `.devcycle/state.md` and hand to
-   `${CLAUDE_PLUGIN_ROOT}/playbooks/finishing-the-cycle.md` unchanged — that playbook's policy
-   resolution and git action apply exactly as they do at the end of the full pipeline.
+6. **Full checks, once.** After every finding is settled and every question it raises is
+   answered, run the repo's documented list, and at least the touched package's whole test
+   command, lint and format check. A red goes back to step 2.
+7. **Close.** Run
+   `node "${CLAUDE_PLUGIN_ROOT}/scripts/fast-path.mjs" close --status <resolved|exhausted-with-residue|exhausted-unresolved> --rounds <n>`
+   `resolved` means the last round accepted. With both rounds spent and a finding still open, or a
+   behaviour-changing commit no round reviewed, `exhausted-with-residue` adds
+   `--residue <count> --carried-to <where>`, and `exhausted-unresolved` leaves it to the user. Commits after the reviewed head that change no
+   behaviour take `--unreviewed "<why>"`. `close` writes the status file, the `stage` row and
+   `stage: finish`, so write none of them yourself. In the block it prints, fill `Lessons read:`.
+   - `boundary: continue`: emit the printed lead line and block, then go on to
+     `${CLAUDE_PLUGIN_ROOT}/playbooks/finishing-the-cycle.md` in the same turn.
+   - `boundary: clear`: follow `${CLAUDE_PLUGIN_ROOT}/references/handoff.md`, marking the handoff
+     ready with `--completed fast-path` and emitting the printed block. Append no second `stage` row.
+   - Exit 3: ask the user to decide the residue, then run `close` again with the settled status.
 
 ## Routine tier
 
 Read only when `.devcycle/state.md` carries `- size: routine`; every step above binds, with these differences.
 
 - **Commits** go one per logical slice, each as step 4 says.
-- **Risk scan**, before the first commit and again before step 5: `node "${CLAUDE_PLUGIN_ROOT}/scripts/review-risk.mjs" scan --base <the base the branch was cut from> --worktree`. A non-empty `signals`, or more than one entry in `packages`, stops the work for one AskUserQuestion: **escalate to the full cycle** (rewrite `.devcycle/state.md` to `stage: brainstorm` and set `- size:` to `none`, so brainstorm's readiness-based choice applies — the triage run-record row keeps `size: routine` as history; the branch and its diff are brainstorm's context) or **stay routine with the full lens review** (that answer counts as the risk answer, so the question is never asked twice). The scan knows only the built-in signals and `.claude/devcycle-risk.json`: an area with no signal (tenant isolation, locked records, synced or offline data) is held by triage's refusal and by the repo declaring its paths and patterns in that file.
-- **Review** is step 5's one task reviewer; under **stay routine with the full lens review** run `${CLAUDE_PLUGIN_ROOT}/playbooks/reviewing-code.md` § 3 inline from this stage with `--scope branch --caller cycle --riskAnswer skipped --lensPlan full` instead: no stage change, no handoff row, no new resume state. Step 5's status file records its outcome.
+- **Risk scan**, before the first commit: `node "${CLAUDE_PLUGIN_ROOT}/scripts/review-risk.mjs" scan --base <the base the branch was cut from> --worktree`. Step 5's `review` scans again and exits 3 with an `ask:` line. A non-empty `signals`, or more than one entry in `packages`, stops the work for one AskUserQuestion: **escalate to the full cycle** (rewrite `.devcycle/state.md` to `stage: brainstorm` and set `- size:` to `none`, so brainstorm's readiness-based choice applies — the triage run-record row keeps `size: routine` as history; the branch and its diff are brainstorm's context) or **stay routine with the full lens review** (that answer counts as the risk answer, so the question is never asked twice). The scan knows only the built-in signals and `.claude/devcycle-risk.json`: an area with no signal (tenant isolation, locked records, synced or offline data) is held by triage's refusal and by the repo declaring its paths and patterns in that file.
+- **Review** is step 5's one task reviewer. Under **stay routine with the full lens review**, step 5's `review` and step 7's `close` both take `--lens-review`, and in place of the dispatch run `${CLAUDE_PLUGIN_ROOT}/playbooks/reviewing-code.md` § 3 inline from this stage with `--scope branch --caller cycle --riskAnswer skipped --lensPlan full`: no stage change, no handoff row, no new resume state. A round is then one § 3 run plus its fix.
 - **Stage counters**: the closing sentence of § Delegation does not apply (`references/delegation.md` § The short paths says why); this tier's escalation triggers are the risk scan, a second package, and step 3's valve. The counters still delegate exploration.
 
 ## State file
@@ -83,7 +93,7 @@ On re-entry at `stage: fast-path`, `/devcycle:continue` has already read
 `references/resume.md` at its ownership check, and its rows bind here. Mapped onto this
 playbook: its `(re)implement` row is step 2, its `dispatch the task reviewer` row is step 5,
 and the acceptance it says is never inferable from git is
-recorded only by step 6 advancing `stage:` to `finish` — after which `/devcycle:continue`
+recorded only by step 7's `close` advancing `stage:` to `finish` — after which `/devcycle:continue`
 routes to `playbooks/finishing-the-cycle.md` and never re-enters here.
 
 **No step is optional because the change is small.** A one-line change still gets step 1's

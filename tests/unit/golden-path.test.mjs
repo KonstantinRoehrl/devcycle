@@ -600,6 +600,24 @@ test("routine: one verdict in triage, its tier in the fast-path playbook", () =>
   assert.match(read("references/resume.md"), /^- size: <trivial\|routine\|bulk\|none/m);
 });
 
+test("fast path — two bookkeeping calls, one run of the full checks after the review, no pause before finish", () => {
+  const t = read("playbooks/taking-the-fast-path.md");
+  const at = (needle) => {
+    assert.ok(t.includes(needle), `the playbook lost: ${needle}`);
+    return t.indexOf(needle);
+  };
+  const review = at('node "${CLAUDE_PLUGIN_ROOT}/scripts/fast-path.mjs" review --class');
+  const reviewer = at("Dispatch exactly ONE `devcycle:task-reviewer`");
+  const checks = at("**Full checks, once.**");
+  const close = at('node "${CLAUDE_PLUGIN_ROOT}/scripts/fast-path.mjs" close --status');
+  assert.ok(review < reviewer && reviewer < checks && checks < close, "the steps are out of order");
+  assert.match(t, /Cap: 2 rounds/);
+  assert.ok(!t.includes("references/evidence.md file-backed-evidence"), "the session no longer reads what the script writes");
+  assert.ok(read("references/handoff.md").includes("| fast-path → finish | Continue |"));
+  assert.ok(read("playbooks/finishing-the-cycle.md").includes(".devcycle/findings/fast-path-status.md"));
+  assert.ok(invokesScript("commands/cycle.md", "repo-instructions.mjs"));
+});
+
 test("delegation/boundary-stop — the context action has three values and the reset rule rows stay", () => {
   const t = read("references/handoff.md");
   assert.ok(t.includes("`Continue`, `Clear + /devcycle:continue`, `Fresh session`"), "the action enum changed");
