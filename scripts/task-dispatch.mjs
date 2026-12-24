@@ -23,6 +23,7 @@ import { baseProofState } from "./base-proof.mjs";
 import { PLUGIN_ROOT_PLACEHOLDER } from "./citation-grammar.mjs";
 import { resolveDepth } from "./depth-probe.mjs";
 import { holdsDriveToken } from "./drive-lock.mjs";
+import { decidingRow } from "./drive-row.mjs";
 import { isMain } from "./is-main.mjs";
 import { matchedLessons } from "./lesson-match.mjs";
 import { fieldText } from "./md-field.mjs";
@@ -147,9 +148,9 @@ function refuseDriverOwnedWaves(ledger, cwd) {
   const { path: statePath, text: stateText } = state;
   const stage = fieldText(stateText, "stage");
   if (stage !== "execution" && isStage(stage)) return;
-  const row = fieldText(stateText, "drive");
+  const row = decidingRow(fieldText(stateText, "drive"), ledgerPlanText(resolve(cwd, ledger)));
   const unattended = parseRecordedLine(fieldText(stateText, "knobs")).executionMode === "unattended";
-  const recorded = /^auto\b/.test(row) ? "a drive: auto row" : !row && unattended ? "executionMode=unattended and no drive: row" : null;
+  const recorded = /^auto\b/.test(row) ? "a drive: auto row" : !row && unattended ? "executionMode=unattended and no drive: row that decides" : null;
   if (!recorded || holdsDriveToken(dirname(dirname(statePath)), statePath, process.env.DEVCYCLE_DRIVE_TOKEN)) return;
   throw new UsageError(
     `${statePath} records ${recorded}, so its waves run under the driver, and this session holds no live driver's token: ` +

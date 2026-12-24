@@ -31,7 +31,7 @@ starts the driver with no question, recorded `via=knob` on the row and in the le
 `manual` walks every cycle without asking, recorded with `via=knob`. Under `unattended` a later
 session resuming the run asks no confirm either; a run that stopped for you still asks its question.
 Once a cycle has its `drive:` row, the row decides whether it runs unattended, and a changed setting
-only decides whether a start is confirmed. Only your answer or the `unattended` setting opts a cycle
+only decides whether a start is confirmed (a `via=one-wave` row is the exception, below). Only your answer or the `unattended` setting opts a cycle
 in; no agent opts in, answers a gate for you, or starts a driver outside
 `/devcycle:continue`.
 
@@ -42,7 +42,9 @@ says in one line that no driver starts, and records `via=one-wave` on the `drive
 it runs on. That walk goes without four things only the driver brings: the advisor, a stronger model
 you approve, auto permission mode and the wait through a usage limit. It can therefore stop at a
 permission prompt while you are away. A cycle already opted in keeps its driver, and a run that
-stopped for you still asks its question.
+stopped for you still asks its question. A `via=one-wave` row holds only while the plan has one wave:
+if the plan is later re-planned into several, the start goes as if there were no row, and writes the
+new one in its place.
 
 **The advisor.** A driven run may consult an advisor model of the family `advisorFamily` in
 [`scripts/model-policy.mjs`](../../../scripts/model-policy.mjs) picks: your model's family when it

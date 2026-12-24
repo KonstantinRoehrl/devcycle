@@ -440,6 +440,15 @@ test("after the one-wave row is written, a dispatch under the unattended knob go
   assert.equal(existsSync(join(repo, ".devcycle/drive.log")), false);
 });
 
+test("a via=one-wave row on a plan that now has two waves is no recorded walk: under the unattended knob the dispatch is refused", () => {
+  const repo = baseRepo({ lines: [baseLine(`base green (${BASE_KEY})`)], plan: GATED_PLAN.replace("- Wave 1: Task 5", "- Wave 1: Task 5\n- Wave 2: Task 6") });
+  const statePath = join(repo, ".devcycle/state.md");
+  writeFileSync(statePath, readFileSync(statePath, "utf8").replace("via=answer", "via=one-wave"));
+  const r = dispatch(repo, implementer);
+  assert.equal(r.status, 2, r.stderr);
+  assert.match(r.out.error, /waves run under the driver/);
+});
+
 test("--reattempt re-sends the saved implementer brief at the next retry, with no second lessons block or gate tail", () => {
   const repo = gatedRepo();
   dispatch(repo, ["--run", RUN, "--task", "5", "--role", "implementer"], "# Brief for task 5\n");

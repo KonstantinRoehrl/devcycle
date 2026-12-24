@@ -42,7 +42,7 @@ A row without `effort=` stays valid: the driver resolves it at each start and ne
 `<stamp>` is `node "${CLAUDE_PLUGIN_ROOT}/scripts/stamp.mjs" now`. `via=answer` records the user's answer; `via=knob` records that the `executionMode` knob wrote the
 row through `drive.writeRow`: a `manual` row, or an `auto` row when the knob is `unattended`
 (`docs/decisions/README.md`, 2026-10-29 — The unattended knob starts the driver).
-`via=one-wave` records that the plan has one wave, so there is no wave boundary for a driver to cross and the session walks it, whatever its model (2026-12-23 — A one-wave run is walked).
+`via=one-wave` records that the plan has one wave, so there is no wave boundary for a driver to cross and the session walks it, whatever its model (2026-12-23 — A one-wave run is walked). A `via=one-wave` row decides nothing once the plan has more than one wave.
 
 `escalate=` records the start path's escalation answer (step 5): `<family>:<n>,…` names the tasks whose escalated dispatches may run on that model family, one above `model=`'s, and `none` that the user allowed none; `<hash>` is the plan file's `escalationPlanHash` (`scripts/model-policy.mjs` owns the token's grammar and the hash). A token for another plan grants nothing, and the next start asks again; no token means not asked yet. `~<ceilingFamily>` binds the token to the family of the `model=` it was answered under, so a token under another ceiling, or one written without it, grants nothing. `model=` keeps its meaning: an approval never replaces it.
 
@@ -56,7 +56,7 @@ start's sandbox approval is refused or a permission check denies it, each rewrit
 `node "${CLAUDE_PLUGIN_ROOT}/scripts/drive-row.mjs"`, the one writer of an existing `auto` row's
 `model=`, `effort=`, `advisor=` and `escalate=`; any change to `model=` clears `advisor=` and
 `escalate=`. Otherwise write it by rewriting
-the state file in full with the row added; every other rewrite carries it forward
+the state file in full with the row added, in place of any `drive:` row it already has; every other rewrite carries it forward
 (`references/resume.md` § The state file). A row decides whether the waves run unattended: once it
 exists, a changed `executionMode` no longer changes that, but its live value still sets
 `drive.confirm`.

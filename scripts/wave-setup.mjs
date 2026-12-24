@@ -23,7 +23,7 @@ import {
   advisorFamily, advisorUnavailable, ceilingFamily, escalationPlanHash, escalationTarget, familyOf, listedTasks, loadPolicy, parseAdvisor, parseEscalateToken, resolveRole,
 } from "./model-policy.mjs";
 import { loadTable, rank } from "./model-pool.mjs";
-import { rowField } from "./drive-row.mjs";
+import { decidingRow, rowField } from "./drive-row.mjs";
 import { fieldValue, gateCommand, parseDispatchMap, planTaskFacts, taskBlocks, taskDependencies, taskFileMap, taskTestCommand } from "./task-files.mjs";
 import {
   GATE_EVENT, RESET_OUTCOME, depthReading, heldStatus, isNoVerdict, ledgerPlan, nextReviewRound, noVerdictReason, parseLedgerLine, retryCount, runTaskScript, taskFlags, workTreeRoot, UsageError,
@@ -142,8 +142,8 @@ const sameValues = (a, b) => {
 const liveKnobs = (knobsLine) => resolveKnobs(knobsLine ? parseRecordedLine(knobsLine) : {}).knobs;
 
 // The reported drive status.
-function driveStatus(root, statePath, stateText, lines, knobsLine) {
-  const row = field(stateText, "drive") ?? "";
+function driveStatus(root, statePath, stateText, planText, lines, knobsLine) {
+  const row = decidingRow(field(stateText, "drive") ?? "", planText);
   const [model, recordedVia, escalate] = ["model", "via", "escalate"].map((key) => rowField(row, key));
   const advisor = parseAdvisor(row);
   // A row recorded before the knob existed carries no via=, and every such row was an answer.
@@ -368,12 +368,13 @@ function readSetup(opts) {
   const slot = ledgerSlotState({ root, plan, run: state.run });
   const lines = readLedger(ledger, plan, slot);
   const driver = classifyDrive({ statePath: abs });
+  const planText = readPlan(root, plan);
   // Beside a running driver nothing is acted on, so nothing is judged: not even the depth.
   const attach = !drive && driver.running;
   const depth = attach ? null : depthReading(env, cwd);
   const result = {
     ok: true, action: "resume", state, knobDrift: [], branch: null, depth, wave: null, tasks: [], dispatchable: [],
-    pendingDecision: null, drive: driveStatus(root, abs, stateText, lines, knobsLine), entryLines: [], appended: [], depthBand: depth?.band ?? null,
+    pendingDecision: null, drive: driveStatus(root, abs, stateText, planText, lines, knobsLine), entryLines: [], appended: [], depthBand: depth?.band ?? null,
     handoff: { ...parseHandoff(field(stateText, "handoff")), ask: false, uncontrolled: null }, formatQuestion: null, formatReport: [],
   };
   // A stop on one task's pending decision names it, so the answer is recorded as that task's.
@@ -423,7 +424,6 @@ function readSetup(opts) {
     return stop("foreign-state", `${checked.errors[0]}${holds}`);
   }
 
-  const planText = readPlan(root, plan);
   const map = mapPositions(root, planText, lines, ledger);
   Object.assign(result, { overview: overviewOf(map), ledgerSlot: slot });
   const decided = (decision) => ({ ...result.drive, ...decision, result: driver });

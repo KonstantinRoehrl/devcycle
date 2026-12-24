@@ -327,7 +327,7 @@ reader (the `red-team-reviewer` charter) checks every finding → dedup → rank
   while the cycle has no `drive:` row: `ask`, the default, asks Start unattended or Walk the waves
   manually; `manual` walks them in the session; `unattended` starts the driver with no question,
   recorded `via=knob`, and skips the start confirm on later resumes; a run that stopped for a person
-  still asks (decision log, 2026-10-29). Under `ask` and `unattended` a one-wave plan is walked with no question, recorded `via=one-wave` (decision log, 2026-12-23). A recorded row outranks it for the mode, and it is `live`, so a mid-cycle change is never knob drift. It takes no `auto`.
+  still asks (decision log, 2026-10-29). Under `ask` and `unattended` a one-wave plan is walked with no question, recorded `via=one-wave` (decision log, 2026-12-23). A recorded row outranks it for the mode (a `via=one-wave` row only while the plan has one wave), and it is `live`, so a mid-cycle change is never knob drift. It takes no `auto`.
 - `planningBudgetUSD` (added 2026-11-20) is a dollar ceiling on the planning stage's projected cost.
   Above it, planning asks whether to proceed, switch strategy or reduce scope. `0`, the default,
   sets no budget. It is not `live`, so a mid-cycle change shows as knob drift.

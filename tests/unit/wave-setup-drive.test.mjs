@@ -194,6 +194,23 @@ test("drive.action: the one-wave rule reads the plan's waves, never the session'
   }
 });
 
+test("drive.action: a via=one-wave row stops deciding once the plan has several waves, so the run starts as with no row", () => {
+  const row = "- drive: manual chosen=2026-12-23T09:00:00Z via=one-wave";
+  const start = (opts, mode) => {
+    const r = setup(cycle(opts), { knobsLine: knobsWith(mode) });
+    const { result, ...drive } = r.drive;
+    return [r.action, r.wave, r.tasks.length, drive];
+  };
+  for (const mode of ["unattended", "ask", "manual"])
+    assert.deepEqual(start({ state: [row] }, mode), start({}, mode), mode);
+  const kept = setup(cycle({ plan: ONE_WAVE, state: [row] }), { knobsLine: knobsWith("unattended") });
+  assert.deepEqual([kept.drive.action, kept.drive.writeRow, kept.drive.row, kept.drive.via], ["manual", null, "manual", "one-wave"], "one wave still");
+  for (const via of ["answer", "knob"]) {
+    const { drive } = setup(cycle({ state: [`- drive: manual chosen=2026-12-23T09:00:00Z via=${via}`] }), { knobsLine: knobsWith("unattended") });
+    assert.deepEqual([drive.action, drive.writeRow, drive.row, drive.via], ["manual", null, "manual", via], via);
+  }
+});
+
 test("drive.watch and drive.plugins: the fresh values on every call, the fallback when absent or invalid, never knob drift", () => {
   const fresh = formatKnobsLine(resolveKnobs({ ...UNSET, driveWatch: "wave", drivePlugins: "context7,figma" }).knobs);
   const read = (c, knobsLine) => {
