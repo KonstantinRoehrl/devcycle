@@ -7,7 +7,7 @@
 // Claude Code's own check at push time.
 import { readFileSync, realpathSync } from "node:fs";
 import { spawnSync } from "node:child_process";
-import { pathToFileURL } from "node:url";
+import { isMain } from "./is-main.mjs";
 import platformLayer from "../workflows/lib/platform.js";
 import { defaultBranches, isProtectedBranch } from "./branch-names.mjs";
 import { parseFlags } from "./cli-flags.mjs";
@@ -136,4 +136,4 @@ function main(argv) {
   process.stdout.write(flags["--json"] ? `${JSON.stringify(result)}\n` : `effective: ${result.effective}\n${policyLine(result)}\n`);
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) main(process.argv.slice(2));
+if (isMain(import.meta.url, process.argv[1])) main(process.argv.slice(2));

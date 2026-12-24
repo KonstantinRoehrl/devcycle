@@ -16,7 +16,7 @@
 import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join, relative, sep } from "node:path";
 import { spawnSync } from "node:child_process";
-import { pathToFileURL } from "node:url";
+import { isMain } from "./is-main.mjs";
 import { DECISIONS_DOC } from "./doc-paths.mjs";
 import { closure } from "./context-closure.mjs";
 import { referenceReaders } from "./citation-grammar.mjs";
@@ -236,4 +236,4 @@ function main(argv) {
   console.log(lowered === 0 ? "budget-decisions: nothing to lower" : `budget-decisions: lowered ${lowered} ceiling(s)`);
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) main(process.argv.slice(2));
+if (isMain(import.meta.url, process.argv[1])) main(process.argv.slice(2));

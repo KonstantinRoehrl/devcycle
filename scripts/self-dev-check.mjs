@@ -18,7 +18,8 @@ import { createHash } from "node:crypto";
 import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { spawnSync } from "node:child_process";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
+import { isMain } from "./is-main.mjs";
 import { hashTree, digest40, compareManifests } from "./tree-hash.mjs";
 import { parseFlags, requireValue } from "./cli-flags.mjs";
 import { atomicWrite } from "./atomic-write.mjs";
@@ -366,7 +367,7 @@ function main(argv) {
   return assertLanding({ pluginRoot: PLUGIN_ROOT, repoRoot, expect });
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (isMain(import.meta.url, process.argv[1])) {
   let result;
   try {
     result = main(process.argv.slice(2));

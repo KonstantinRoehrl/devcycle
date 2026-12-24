@@ -436,6 +436,7 @@ test("culprit lookup fails cleanly, not with a stack trace, when culprits.json i
     copyFileSync(join(REPO_ROOT, "scripts/stamp.mjs"), join(treeDir, "scripts/stamp.mjs"));
     copyFileSync(join(REPO_ROOT, "scripts/git-identity.mjs"), join(treeDir, "scripts/git-identity.mjs"));
     copyFileSync(join(REPO_ROOT, "scripts/cli-flags.mjs"), join(treeDir, "scripts/cli-flags.mjs"));
+    copyFileSync(join(REPO_ROOT, "scripts/is-main.mjs"), join(treeDir, "scripts/is-main.mjs"));
     copyFileSync(
       join(REPO_ROOT, "tests/fixtures/run-record.schema.json"),
       join(treeDir, "tests/fixtures/run-record.schema.json")

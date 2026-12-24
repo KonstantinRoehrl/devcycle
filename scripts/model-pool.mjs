@@ -8,7 +8,8 @@
 // orchestrator's own model and therefore cannot exceed it. Every unresolvable case converges on
 // that one form, because it is the only dispatch that cannot break the ceiling invariant.
 import { readFileSync } from "node:fs";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
+import { isMain } from "./is-main.mjs";
 import { parseFlags, requireValue } from "./cli-flags.mjs";
 
 const DEFAULT_TABLE = fileURLToPath(new URL("../references/model-tiers.json", import.meta.url));
@@ -104,7 +105,7 @@ function cliResolve(argv) {
   return resolveModel({ value, classStep, orchestratorId, table });
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (isMain(import.meta.url, process.argv[1])) {
   try {
     console.log(JSON.stringify(cliResolve(process.argv.slice(2))));
   } catch (e) {

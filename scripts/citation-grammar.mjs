@@ -6,7 +6,7 @@
 import { readFileSync, readdirSync, existsSync, statSync } from "node:fs";
 import { isAbsolute, join, resolve } from "node:path";
 import platform from "../workflows/lib/platform.js";
-import { pathToFileURL } from "node:url";
+import { isMain } from "./is-main.mjs";
 import { parseFlags } from "./cli-flags.mjs";
 
 // The grammar's vocabulary, owned here and imported by context-closure.mjs, context-report.mjs and
@@ -370,4 +370,4 @@ function main(argv) {
   process.exit(hits.length ? 1 : 0);
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) main(process.argv.slice(2));
+if (isMain(import.meta.url, process.argv[1])) main(process.argv.slice(2));

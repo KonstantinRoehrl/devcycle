@@ -15,6 +15,7 @@ import { basename, dirname, join, resolve, isAbsolute } from "node:path";
 import { proseLines } from "./authored-claims-check.mjs";
 import { VALID_EVIDENCE_CLASSES, REQUIRED_CHECKS_PATH, readRequiredChecks, missingRequiredChecks } from "./brief-completeness-check.mjs";
 import { parseFlags } from "./cli-flags.mjs";
+import { isMain } from "./is-main.mjs";
 import { TEST_FILE_SUFFIXES } from "./task-files.mjs";
 import { taskGate, workTreeRoot } from "./task-ledger.mjs";
 
@@ -27,31 +28,8 @@ const HEADER_SINCE_VERSION = 1;
 
 const USAGE =
   "usage: node scripts/evidence-completeness-check.mjs <report-file> [--task <id>] [--ledger <path>] [--required-checks <path>]";
-let flags, positionals;
-try {
-  ({ flags, positionals } = parseFlags(
-    process.argv.slice(2),
-    { "--task": "value", "--ledger": "value", "--required-checks": "value" },
-    { allowPositionals: true },
-  ));
-} catch (err) {
-  console.error(`evidence-completeness-check: ${err.message} — ${USAGE}`);
-  process.exit(1);
-}
-const [reportPath] = positionals;
-const { "--required-checks": requiredChecksArg, "--task": taskArg, "--ledger": ledgerArg } = flags;
-
-if (!reportPath) {
-  console.error(`evidence-completeness-check: ${USAGE}`);
-  process.exit(1);
-}
-
-if (!existsSync(reportPath)) {
-  console.error(`evidence-completeness-check: ${reportPath}: no such file`);
-  process.exit(1);
-}
-
-const text = readFileSync(reportPath, "utf8");
+// The report under check and its task's gate: main() sets them before any check below reads them.
+let reportPath, text, classPhrase, cmd, taskArg, requiredChecksArg, gate, cmdIsGate;
 
 // A report authored in markdown often wraps the class and cmd tokens in backticks for
 // styling; that's cosmetic, not a different command, so every extracted token strips it
@@ -63,33 +41,6 @@ const EVIDENCE_LINE_RE = /^-\s*Evidence:\s*(.*?)\s*\|\s*cmd:\s*(.*)$/m;
 // A `- Evidence:` line without the `| cmd:` suffix is a distinct defect from no line at
 // all — distinguishing them tells the author whether to add a line or add the suffix.
 const EVIDENCE_PRESENT_RE = /^-\s*Evidence:/m;
-const match = text.match(EVIDENCE_LINE_RE);
-if (!match) {
-  if (EVIDENCE_PRESENT_RE.test(text)) {
-    console.error(
-      `evidence-completeness-check: \`- Evidence:\` line present but missing the \`| cmd:\` suffix in ${reportPath}`
-    );
-  } else {
-    console.error(`evidence-completeness-check: no \`- Evidence:\` line found in ${reportPath}`);
-  }
-  process.exit(1);
-}
-
-const classPhrase = stripBackticks(match[1]);
-const cmd = stripBackticks(match[2]);
-if (cmd === "") {
-  console.error(`evidence-completeness-check: cmd is empty in ${reportPath}`);
-  process.exit(1);
-}
-// An unknown class would skip every class-gated check below, so the capture helper's `<class>`
-// placeholder copied verbatim must not pass as a class of its own.
-if (!VALID_EVIDENCE_CLASSES.includes(classPhrase.split(/[\s(]/)[0])) {
-  console.error(
-    `evidence-completeness-check: - Evidence: names no evidence class (${VALID_EVIDENCE_CLASSES.join(" | ")}), got "${classPhrase}" — ` +
-      "write the task's class from its plan (references/evidence.md § The three evidence classes)",
-  );
-  process.exit(1);
-}
 
 // #282/#337: the task's gate, read through the one resolver the capture helper uses. The ledger sits
 // at the work-tree root, wherever in the checkout the check runs; outside a git checkout the cwd stands
@@ -101,14 +52,6 @@ function defaultLedgerPath() {
     return resolve(".devcycle/ledger.md");
   }
 }
-const gate = taskArg ? taskGate(ledgerArg ? resolve(ledgerArg) : defaultLedgerPath(), taskArg) : null;
-if (taskArg && !gate)
-  console.log(
-    `evidence-completeness-check: notice — no gate command resolves for task ${taskArg} (no plan in the ledger, or no gate for this task in it); the gate comparison is skipped`,
-  );
-// A convention task's report may declare the plan's whole Verification gate instead of its own
-// parenthetical (references/evidence.md § The three evidence classes).
-const cmdIsGate = Boolean(gate) && [gate.cmd, gate.planGate].includes(cmd);
 
 // The narrow-selector heuristic is invocation-aware (references/evidence.md §File-backed
 // evidence): the cmd is split on the shell operators that separate sub-commands, the
@@ -302,28 +245,6 @@ function narrowingDeclaration(reportText) {
   return { scope: m[1], reason: m[2] };
 }
 
-// The task's own gate is the whole gate by definition, even when it names a single test file.
-const narrowHit = cmdIsGate ? undefined : narrowSelectorHit(cmd);
-if (narrowHit) {
-  const decl = narrowingDeclaration(text);
-  if (decl) {
-    console.log(`evidence-completeness-check: narrowing declared — ${decl.reason}`);
-  } else if (narrowHit.file) {
-    console.error(
-      `evidence-completeness-check: cmd looks like a narrow selector — it names a single test file (${narrowHit.file}) instead of the whole gate`
-    );
-    process.exit(1);
-  } else {
-    console.error(
-      `evidence-completeness-check: cmd looks like a narrow selector — it carries a test-name filter flag (${narrowHit.flag}) instead of running the whole gate`
-    );
-    process.exit(1);
-  }
-}
-
-const isTestClass = /^(red-green|green-green)\b/.test(classPhrase);
-const isConvention = classPhrase.startsWith("convention");
-
 // --- #61: additive completeness checks on the report's captured evidence ---
 
 // node --test / TAP counters, `<n> passed|failed`, `Tests: … passed`, and dotnet vstest's
@@ -358,11 +279,13 @@ const BEFORE_LINE_RE = /^-\s*Before:\s*(.*)$/gm;
 const AFTER_LINE_RE = /^-\s*After:\s*(.*)$/gm;
 
 // (b) EVERY present Before/After line must carry an (exit <n>) status, not just the first.
-for (const [label, re] of [["Before", BEFORE_LINE_RE], ["After", AFTER_LINE_RE]]) {
-  for (const m of text.matchAll(re)) {
-    if (!/\(exit\s+-?\d+\b[^)]*\)/.test(m[1])) {
-      console.error(`evidence-completeness-check: ${label} line is missing an (exit <n>) status`);
-      process.exit(1);
+function requireExitStatuses() {
+  for (const [label, re] of [["Before", BEFORE_LINE_RE], ["After", AFTER_LINE_RE]]) {
+    for (const m of text.matchAll(re)) {
+      if (!/\(exit\s+-?\d+\b[^)]*\)/.test(m[1])) {
+        console.error(`evidence-completeness-check: ${label} line is missing an (exit <n>) status`);
+        process.exit(1);
+      }
     }
   }
 }
@@ -462,6 +385,8 @@ function enforceRequiredChecks(commandStr) {
   }
 }
 
+const firstBeforeLine = () => text.matchAll(BEFORE_LINE_RE).next().value;
+
 // The gate-equality and failure-attribution checks print every finding they collect and exit once at
 // the end, so one intake bounce names all of them; the checks below keep their first-failure exits.
 let collected = 0;
@@ -469,12 +394,12 @@ const collect = (msg) => {
   collected++;
   console.error(`evidence-completeness-check: ${msg}`);
 };
-const firstBeforeLine = text.matchAll(BEFORE_LINE_RE).next().value;
 
-// #282/#337: the declared cmd: is the task's resolved gate (resolved above).
+// #282/#337: the declared cmd: is the task's resolved gate (resolved in main).
 function checkGateEquality() {
   if (!gate || cmdIsGate || narrowingDeclaration(text)) return;
-  const beforePath = firstBeforeLine ? resolveEvidence(evidencePath(firstBeforeLine), reportPath) : null;
+  const beforeLine = firstBeforeLine();
+  const beforePath = beforeLine ? resolveEvidence(evidencePath(beforeLine), reportPath) : null;
   const header = beforePath && existsSync(beforePath) ? readCmdHeader(beforePath) : null;
   const gates = gate.planGate ? `${gate.cmd} or the plan's Verification gate ${gate.planGate}` : gate.cmd;
   collect(
@@ -509,7 +434,8 @@ function attributesFailure(prose) {
 }
 const FLAKY_CITATION_RE = /\.devcycle\/evidence\/[\w.-]+-flaky\.txt/g;
 function checkFailureAttribution() {
-  const taskId = taskArg ?? (firstBeforeLine && basename(evidencePath(firstBeforeLine)).match(/^(.+)-before\.txt$/)?.[1]);
+  const beforeLine = firstBeforeLine();
+  const taskId = taskArg ?? (beforeLine && basename(evidencePath(beforeLine)).match(/^(.+)-before\.txt$/)?.[1]);
   const artifact = `.devcycle/evidence/${taskId ?? "<task-id>"}-flaky.txt`;
   const citationOn = (line) => [...(line ?? "").matchAll(FLAKY_CITATION_RE)].map((m) => m[0]).find((c) => !taskId || c === artifact);
   const raw = text.split("\n");
@@ -532,15 +458,12 @@ function checkFailureAttribution() {
   });
 }
 
-checkGateEquality();
-checkFailureAttribution();
-
 // Convention reports: when before/after captures are present, verify them against their
 // `# devcycle-cmd:` header exactly as test-class captures are — header identity, the
 // required-checks manifest against the ACTUAL capture command (#150), then header-vs-cmd:
 // equality. A convention report with no captures is not forced to invent them; the manifest
 // then falls back to the declared cmd:.
-if (isConvention) {
+function checkConventionReport() {
   const beforeM = text.matchAll(BEFORE_LINE_RE).next().value;
   const afterM = text.matchAll(AFTER_LINE_RE).next().value;
   const haveCaptures = Boolean(beforeM && afterM);
@@ -553,7 +476,7 @@ if (isConvention) {
 // (a) test-class reports need a Before and an After line, the captures must share an
 //     identical header, or form the declared narrowed pair, with the after header equal to cmd:,
 //     and the After file must carry a test-runner summary.
-if (isTestClass) {
+function checkTestClassReport() {
   const beforeM = text.matchAll(BEFORE_LINE_RE).next().value;
   const afterM = text.matchAll(AFTER_LINE_RE).next().value;
   if (!beforeM) {
@@ -583,9 +506,6 @@ if (isTestClass) {
   }
 }
 
-if (collected) process.exit(1);
-console.log(`evidence-completeness-check: ok — cmd: ${cmd}`);
-
 function resolveEvidence(p, reportFile) {
   if (isAbsolute(p) && existsSync(p)) return p;
   const relCwd = resolve(process.cwd(), p);
@@ -594,3 +514,99 @@ function resolveEvidence(p, reportFile) {
   if (existsSync(relReport)) return relReport;
   return relCwd; // report the cwd-relative form in the not-found error
 }
+
+function main(argv) {
+  let flags, positionals, ledgerArg;
+  try {
+    ({ flags, positionals } = parseFlags(
+      argv,
+      { "--task": "value", "--ledger": "value", "--required-checks": "value" },
+      { allowPositionals: true },
+    ));
+  } catch (err) {
+    console.error(`evidence-completeness-check: ${err.message} — ${USAGE}`);
+    process.exit(1);
+  }
+  [reportPath] = positionals;
+  ({ "--required-checks": requiredChecksArg, "--task": taskArg, "--ledger": ledgerArg } = flags);
+
+  if (!reportPath) {
+    console.error(`evidence-completeness-check: ${USAGE}`);
+    process.exit(1);
+  }
+
+  if (!existsSync(reportPath)) {
+    console.error(`evidence-completeness-check: ${reportPath}: no such file`);
+    process.exit(1);
+  }
+
+  text = readFileSync(reportPath, "utf8");
+
+  const match = text.match(EVIDENCE_LINE_RE);
+  if (!match) {
+    if (EVIDENCE_PRESENT_RE.test(text)) {
+      console.error(
+        `evidence-completeness-check: \`- Evidence:\` line present but missing the \`| cmd:\` suffix in ${reportPath}`
+      );
+    } else {
+      console.error(`evidence-completeness-check: no \`- Evidence:\` line found in ${reportPath}`);
+    }
+    process.exit(1);
+  }
+
+  classPhrase = stripBackticks(match[1]);
+  cmd = stripBackticks(match[2]);
+  if (cmd === "") {
+    console.error(`evidence-completeness-check: cmd is empty in ${reportPath}`);
+    process.exit(1);
+  }
+  // An unknown class would skip every class-gated check below, so the capture helper's `<class>`
+  // placeholder copied verbatim must not pass as a class of its own.
+  if (!VALID_EVIDENCE_CLASSES.includes(classPhrase.split(/[\s(]/)[0])) {
+    console.error(
+      `evidence-completeness-check: - Evidence: names no evidence class (${VALID_EVIDENCE_CLASSES.join(" | ")}), got "${classPhrase}" — ` +
+        "write the task's class from its plan (references/evidence.md § The three evidence classes)",
+    );
+    process.exit(1);
+  }
+
+  gate = taskArg ? taskGate(ledgerArg ? resolve(ledgerArg) : defaultLedgerPath(), taskArg) : null;
+  if (taskArg && !gate)
+    console.log(
+      `evidence-completeness-check: notice — no gate command resolves for task ${taskArg} (no plan in the ledger, or no gate for this task in it); the gate comparison is skipped`,
+    );
+  // A convention task's report may declare the plan's whole Verification gate instead of its own
+  // parenthetical (references/evidence.md § The three evidence classes).
+  cmdIsGate = Boolean(gate) && [gate.cmd, gate.planGate].includes(cmd);
+
+  // The task's own gate is the whole gate by definition, even when it names a single test file.
+  const narrowHit = cmdIsGate ? undefined : narrowSelectorHit(cmd);
+  if (narrowHit) {
+    const decl = narrowingDeclaration(text);
+    if (decl) {
+      console.log(`evidence-completeness-check: narrowing declared — ${decl.reason}`);
+    } else if (narrowHit.file) {
+      console.error(
+        `evidence-completeness-check: cmd looks like a narrow selector — it names a single test file (${narrowHit.file}) instead of the whole gate`
+      );
+      process.exit(1);
+    } else {
+      console.error(
+        `evidence-completeness-check: cmd looks like a narrow selector — it carries a test-name filter flag (${narrowHit.flag}) instead of running the whole gate`
+      );
+      process.exit(1);
+    }
+  }
+
+  requireExitStatuses();
+  checkGateEquality();
+  checkFailureAttribution();
+
+  if (classPhrase.startsWith("convention")) checkConventionReport();
+  if (/^(red-green|green-green)\b/.test(classPhrase)) checkTestClassReport();
+
+  if (collected) process.exit(1);
+  console.log(`evidence-completeness-check: ok — cmd: ${cmd}`);
+}
+
+if (isMain(import.meta.url, process.argv[1])) main(process.argv.slice(2));
