@@ -5,6 +5,20 @@ reversal have somewhere to point. Newest first. Each entry: the decision, why, a
 supersedes. Historical documents (the dry-run report, platform notes, the founding spec)
 are evidence of their moment — they get a forward pointer here, never a rewrite.
 
+## 2026-12-24 — The git guard fails closed (#731)
+
+**Decision:** a git guard that crashes, times out or cannot start blocks the Bash call.
+
+**Why:** 2,000 nested `$(` crashed it and 520 outlasted its 5 s, and the call ran.
+
+**Cost:** without Node on the path every Bash call is blocked wherever the plugin is on, and a command the guard judges that nests deeper than 100 levels is denied even when it names no git.
+
+**Not done:** the other hooks keep failing open, and one stated rule per kind of hook is still open.
+
+```text
+budget: surface-budget.json surfaceTotal 8219
+```
+
 ## 2026-12-24 — The mechanical sweep is removed (#648)
 
 **Decision:** the sweep stage is gone, with its workflow, playbook, reference, plan-task form and the `sweep-fallback` stop. A uniform edit across many files has no short path: it takes the normal walk, and planning cuts it into ordinary wave tasks. A plan that still marks a task `**Execution:** sweep` runs it as an ordinary task. The on-disk format rises to 3: a cycle stopped at `stage: sweep` resumes on the fast path, and a plan task stopped part-way through a sweep starts over as an ordinary one. The run-record schema still accepts `sweep`, `bulk` and `sweep-fallback`, and the lessons stages still accept `sweep`, so old records stay readable.

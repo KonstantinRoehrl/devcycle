@@ -136,7 +136,7 @@ devcycle/                (public GitHub repo)
 │   ├── answer-recorder.mjs            # PostToolUse(AskUserQuestion): records answers and a hold's decision line; PreToolUse(Write|Edit): guards the record (#543)
 │   ├── process-sensor.mjs             # PostToolUse/Stop: keeps .devcycle/processes.jsonl, the registry of background work /devcycle:stop reads
 │   ├── leftover-sensor.mjs            # PostToolUse(Bash): reports process groups that look leaked to a joined main thread; kills nothing (#395)
-│   ├── block-destructive-git.mjs      # denies destructive git from a guarded dispatch, and git stash on the main thread mid-cycle (#165, #235), plus a push there to a protected branch or one it cannot resolve (P6); also denies a guarded dispatch an until/while loop that sleeps; also denies a live $(jobs -p) (#395)
+│   ├── block-destructive-git.mjs      # denies destructive git from a guarded dispatch, and git stash on the main thread mid-cycle (#165, #235), plus a push there to a protected branch or one it cannot resolve (P6); also denies a guarded dispatch an until/while loop that sleeps; also denies a live $(jobs -p) (#395); fails closed (#731)
 │   ├── lib/find-state-file.mjs        # the bounded .devcycle/state.md walk the git guard and both sensors key off
 │   ├── lib/missed-proceed.mjs         # the missed-proceed rule proceed-guard applies
 │   ├── lib/poll-guard.mjs             # the until/while-loop-that-sleeps check the git guard applies to a guarded dispatch (#385)
@@ -640,6 +640,7 @@ Each promise carries indented child lines, one per clause, in one of two forms. 
   - `P6b-main` guard `tests/unit/block-destructive-git.test.mjs` "main thread may not push to a protected branch while a cycle is active" remove lines `if \(why !== null\) return denyReason\(""` in `hooks/block-destructive-git.mjs`
   - `P6c-git-policy` guard `tests/unit/git-policy.test.mjs` "a Bash(git push:*) deny in the project settings clamps to local-commits-only" remove file `scripts/git-policy.mjs`
   - `P6d-doc-policy` guard `tests/unit/resolve-knobs.test.mjs` "an all-unset invocation resolves every knob to its standard fallback, nothing explicit, no warning" remove lines `key: "docTrackingPolicy"` in `scripts/resolve-knobs.mjs`
+  - `P6e-fail-closed` guard `tests/unit/block-destructive-git.test.mjs` "Claude Code blocks the call when the guard itself fails or times out" remove lines `"onFailure": "block"` in `hooks/hooks.json`
 - **P7** Cost honesty: devcycle measures its own token cost. Learning from its sessions is on watch: if no lesson promotion lands by 2027-03-01, learning is cut to the journal, doctor's "did it hold" check and `--lessons`/`--match` delivery.
   - `P7a-cost` guard `tests/unit/dispatch-sensor.test.mjs` "a finished subagent leaves one agent-depth row with its final depth" remove file `hooks/dispatch-sensor.mjs`
   - `P7b-watch` guard `tests/unit/doctor-report.test.mjs` "the previously-promoted section renders every verdict word from the engine scoreboard" remove lines `^  section\("## Previously promoted` in `scripts/doctor.mjs`

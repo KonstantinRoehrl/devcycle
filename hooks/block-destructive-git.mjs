@@ -13,7 +13,9 @@
 // scheduling launcher in the bounded WRAPPERS set: setsid/sudo/exec/taskset/…), run by find's -exec
 // or by an interpreter's -e/-c code, a `{ … }` group or `( … )` subshell, a substitution it cannot
 // classify as read-only, or a write-capable option (git diff --output=<file>) — is denied, and so is
-// any git in text the guard cannot parse. A substitution body is classified for a guarded dispatch
+// any git in text the guard cannot parse. A command the guard cannot judge, because it fails on it or
+// the text nests more than MAX_NESTING levels deep, is denied whether or not it names git (#731);
+// `onFailure` in hooks/hooks.json covers a timeout or a guard that does not start. A substitution body is classified for a guarded dispatch
 // (#276): `$(…)`, backticks, `<(…)`, `>(…)` and `=(…)` holding only read-only gits (and inert commands
 // after one in a pipeline, or a `cd` before one) pass when their own text passes and their output is not run as code or
 // made a git's command, subcommand or options (`$(git merge-base …)` as a read-only git's argument
@@ -546,6 +548,9 @@ const driveDenyReason = (why = "") =>
 //                   (a zsh glob qualifier `*(e:…:)`, a function definition, `((…))` read as nested
 //                   subshells), and a stray `)` is a `case` label that closed a substitution early.
 const UNPARSABLE = Symbol("unparsable");
+// Judging time grows with the cube of the nesting depth, and a few hundred levels outlast the 5 s
+// hooks/hooks.json gives the guard. Not UNPARSABLE: that reads a text naming no git as harmless.
+const MAX_NESTING = 100;
 const PLAIN_PARAMETER = /\$\{[A-Za-z_][A-Za-z0-9_]*\}/y;
 // The shells split words only on these blanks, and end one at an operator character.
 const SHELL_BLANKS = /[ \t\n]+/;
@@ -564,6 +569,7 @@ function scanShell(text) {
   let segmentStart = 0;
   let groups = 0;
   let nesting = 0;
+  let frames = 0;
   let inBody = false;
   let i = 0;
   const fail = () => { throw UNPARSABLE; };
@@ -705,6 +711,12 @@ function scanShell(text) {
   // `kind` is "command" where commands run (comments and heredocs exist only there), "arithmetic" or
   // "parameter".
   function walk(closer, kind) {
+    if (frames > MAX_NESTING) throw new Error(`it nests more than ${MAX_NESTING} levels deep`);
+    frames += 1;
+    walkFrame(closer, kind);
+    frames -= 1;
+  }
+  function walkFrame(closer, kind) {
     const opener = { ")": "(", "]": "[", "}": "{" }[closer];
     let depth = 0;
     let wordStart = true;
@@ -2068,6 +2080,13 @@ if (guarded || cycleStage !== null) {
   if (leaksHelpers) deny(JOBS_PIDS_DENY);
 }
 
-const reason = verdict(command);
+function judge() {
+  try {
+    return verdict(command);
+  } catch (error) {
+    return `devcycle: the git guard could not judge this command (${error.message}), so it is denied. command: ${command.slice(0, 200)}`;
+  }
+}
+const reason = judge();
 if (reason) deny(reason);
 allow();

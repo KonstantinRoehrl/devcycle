@@ -2,12 +2,12 @@
 // main thread must not run `git stash` while a devcycle cycle is active. Structural backstop
 // mirroring block-main-thread-browser.test.mjs: spawn the hook with a crafted
 // PreToolUse stdin and assert the deny/allow decision. deny = a permissionDecision:"deny" object on
-// stdout; allow = empty stdout (defer to normal permission flow). Both exit 0 (a non-zero exit with
-// empty stdout is the fail-open a PreToolUse harness reads as "no decision").
+// stdout; allow = empty stdout (defer to normal permission flow). Both exit 0: any other exit is the
+// guard failing, not a verdict.
 import test from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { join, dirname } from "node:path";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
@@ -1526,7 +1526,7 @@ test("a word a launcher reads past that the shell may split leaves a heredoc's c
     .flatMap(either), (cmd) => decide(IMPLEMENTER, cmd));
 });
 
-// hooks/hooks.json gives the guard 5 s, and a hook that times out stops nothing.
+// hooks/hooks.json gives the guard 5 s and blocks the call past them, so a slow verdict is a wrong denial.
 test("a very large program heredoc is judged well inside the hook's timeout", () => {
   const body = "import subprocess\n" + "# see git status in the notes of this long line of prose\n".repeat(8000);
   const started = Date.now();
@@ -2156,4 +2156,31 @@ test("a launcher's line naming thousands of tars is judged well inside the hook'
   assert.equal(decide(IMPLEMENTER, `git archive HEAD > a.tar; xargs ${tars}`), "allow");
   assert.equal(decide(IMPLEMENTER, `git archive HEAD > a.tar; xargs ${tars} tar xf a`), "deny");
   assert.ok(Date.now() - started < 3000, `took ${Date.now() - started} ms`);
+});
+
+// A guard that crashes or runs out of its time must stop the command, not wave it through (#731).
+const nestedReset = (levels, closed) =>
+  `echo ${"$(".repeat(levels)}${closed ? `true${")".repeat(levels)}` : ""}; git reset --hard`;
+test("a command nested too deeply to judge is denied at once", () => {
+  for (const [levels, closed] of [[2000, false], [2000, true], [1000, true], [520, true]]) {
+    const started = Date.now();
+    const { decision, reason } = decideRaw({ agent_type: IMPLEMENTER, tool_input: { command: nestedReset(levels, closed) } });
+    assert.equal(decision, "deny", `expected deny for ${levels} nested substitutions`);
+    assert.match(reason, /could not judge this command \(it nests more than 100 levels deep\)/);
+    assert.ok(Date.now() - started < 3000, `${levels} levels took ${Date.now() - started} ms`);
+  }
+  assert.equal(decideMain(cycleDir(stateAt("execution")), nestedReset(2000, false)), "deny");
+  assert.equal(decideMain(cycleDir(null), nestedReset(2000, false)), "allow");
+});
+
+test("nesting within the limit is still judged by what it runs", () => {
+  const nested = (inner) => `echo ${"$(".repeat(90)}${inner}${")".repeat(90)}`;
+  assert.equal(decide(IMPLEMENTER, nested("true")), "allow");
+  assert.doesNotMatch(decideRaw({ agent_type: IMPLEMENTER, tool_input: { command: nestedReset(90, true) } }).reason, /could not judge/);
+});
+
+test("Claude Code blocks the call when the guard itself fails or times out", () => {
+  const { hooks } = JSON.parse(readFileSync(join(dirname(HOOK), "hooks.json"), "utf8"));
+  const guard = hooks.PreToolUse.flatMap((entry) => entry.hooks).find((h) => h.command.includes("hooks/block-destructive-git.mjs"));
+  assert.equal(guard.onFailure, "block");
 });
