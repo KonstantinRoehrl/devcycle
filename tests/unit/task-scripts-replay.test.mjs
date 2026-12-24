@@ -13,10 +13,10 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { gitToplevel, repoSlug } from "../../scripts/run-record.mjs";
-import { rejectedOutcome, taskEntries } from "../../scripts/task-ledger.mjs";
-import { taskPosition } from "../../scripts/wave-setup.mjs";
+import { rejectedOutcome } from "../../scripts/task-ledger.mjs";
 import { EFFORT_CAP } from "../../scripts/model-policy.mjs";
 import { makeRepo, commitAll, writeInto, sh, HIGH_EFFORT } from "./helpers.mjs";
+import { setup, positionOf } from "./wave-setup-harness.mjs";
 
 const RUN = "5c4a5c4a5c4a5c4a";
 const DECISION = "fast:claude-sonnet-5-6 (rung 1)";
@@ -48,6 +48,10 @@ const PLAN = [
   "**Evidence:** red-green",
   "**Execution:** sweep",
   "",
+  "## Dispatch Map",
+  "",
+  "- Wave 1: Task 1, Task 2, Task 3 (file-disjoint)",
+  "",
 ].join("\n");
 
 // A gate red only on the task's own commit: the seed line is gone once the task has edited the file.
@@ -66,7 +70,7 @@ function fixture() {
   const cut = sh("git", ["rev-parse", "--short", "HEAD"], { cwd: dir }).trim();
   sh("git", ["checkout", "-q", "-b", "feat/replay"], { cwd: dir });
   writeInto(dir, ".devcycle/state.md",
-    `# devcycle state\n- stage: execution\n- branch: feat/replay (cut from main at ${cut})\n- plan: docs/plan.md\n- run: ${RUN}\n`);
+    `# devcycle state\n- stage: execution\n- root: ${dir}\n- branch: feat/replay (cut from main at ${cut})\n- plan: docs/plan.md\n- run: ${RUN}\n`);
   writeInto(dir, ".devcycle/ledger.md", [
     "Plan: `docs/plan.md`",
     `Branch: \`feat/replay\` (cut from \`main\` at \`${cut}\`)`,
@@ -296,7 +300,9 @@ test("SC4 replay: a sibling's mid-flight edit cannot redden the proof, so the ta
 test("SC4 replay: a task an older plan marks `Execution: sweep` runs as an ordinary task", () => {
   const fx = fixture();
   try {
-    assert.deepEqual(taskPosition(taskEntries(join(fx.dir, ".devcycle/ledger.md"), "3")), { position: "not-dispatched", next: "dispatch-implementer" });
+    const walk = setup({ repo: fx.dir, statePath: join(fx.dir, ".devcycle/state.md") }, { env: fx.env });
+    assert.deepEqual(walk.tasks.filter((t) => t.task === "3").map(positionOf), [{ task: "3", position: "not-dispatched", next: "dispatch-implementer" }]);
+    assert.ok(walk.dispatchable.some((t) => t.task === "3"), "wave-setup holds back the marked task");
     const expected = acceptedTask(fx, "3", "src/c.txt");
     const commit = commitTask(fx, "3", "grep -q done src/c.txt");
     assert.equal(commit.action, "committed");
