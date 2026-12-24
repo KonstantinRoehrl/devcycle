@@ -821,11 +821,11 @@ transcripts modified since 2026-12-19, RTK active, counted on 2026-12-24:
 | 2.1.357 | 202 | about 5,950 | 51 | 36 | 38 | 13 |
 | 2.1.358 | 106 | about 1,470 | 5 | 4 | 4 | 1 |
 
-A transcript that spans two versions counts under both. A second scan the same day, with a script of
-its own, found the same 51 on 2.1.357. The rewritten call's refusal now has two wordings: the one above,
-and "Auto mode flagged this Bash call as written, and a hook then changed it, so nothing has reviewed
-what would run" (6 of the 49 refused rewritten calls that scan found on 2.1.357 and 2.1.358). Not
-every rewritten call is refused, and what decides it is not established. The changelog entries for
+A transcript that spans two versions counts under both. A second scan the same day, with a script of its own, found
+the same 51 on 2.1.357. The rewritten call's refusal now has two wordings: the one above, and "Auto mode flagged this
+Bash call as written, and a hook then changed it, so nothing has reviewed what would run" (6 of the 49 refused
+rewritten calls that scan found on 2.1.357 and 2.1.358; it ran later than the table's count, so it holds more 2.1.358
+refusals). Not every rewritten call is refused, and what decides it is not established. The changelog entries for
 2.1.354 to 2.1.358 do not mention the refusal.
 
 ## (r) Driving headless planning through its gates
