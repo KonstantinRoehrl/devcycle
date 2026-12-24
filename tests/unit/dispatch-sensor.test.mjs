@@ -627,6 +627,21 @@ test("namesModel: a named model is explicit; none, empty or inherit is not", () 
   for (const sidecar of [{}, { model: "" }, { model: "inherit" }, { model: 3 }]) assert.equal(namesModel(sidecar), false, JSON.stringify(sidecar));
 });
 
+test("namesModel: the sidecar's own flags decide before its model string", () => {
+  assert.equal(namesModel({ model: "claude-opus-5-6", modelNotNamed: true }), false);
+  assert.equal(namesModel({ model: "sonnet", launchedOnNamedModel: true }), true);
+  assert.equal(namesModel({ model: "inherit", launchedOnNamedModel: true }), true);
+  assert.equal(namesModel({ model: "claude-opus-5-6", modelNotNamed: false }), true, "only true is the flag");
+  assert.equal(namesModel({ model: "sonnet", modelNotNamed: true, launchedOnNamedModel: true }), false, "modelNotNamed is read first");
+});
+
+test("a dispatch that named no model has an agent-cost row saying so, though its sidecar holds the resolved id", () => {
+  const fx = fixture();
+  writeSidecar(fx, { agentType: "devcycle:plan-drafter", description: "plan-drafter: Task 1", model: "claude-opus-5-6", modelNotNamed: true });
+  assert.equal(callHook(fx).status, 0);
+  assert.equal(costRows(fx)[0].explicitModel, false);
+});
+
 test("a drafter that inherited its parent's model has an agent-cost row saying the model was not named", () => {
   const fx = fixture();
   writeSidecar(fx, { agentType: "fork", isFork: true, description: "plan-drafter: Tasks 1-3", model: "inherit" });

@@ -5,6 +5,26 @@ reversal have somewhere to point. Newest first. Each entry: the decision, why, a
 supersedes. Historical documents (the dry-run report, platform notes, the founding spec)
 are evidence of their moment — they get a forward pointer here, never a rewrite.
 
+## 2026-12-24 — Dispatch naming, effort and API failures are read from what Claude Code states (#738)
+
+**Decision:** three values come from Claude Code's own fields, with the older rule as the fallback where a field is missing.
+
+- **Dispatch naming:** the sidecar's `modelNotNamed` and `launchedOnNamedModel` decide `explicitModel`.
+- **Effort:** `CLAUDE_EFFORT`, else the first of managed, local, project and user settings that sets a level for the model, its `modelSettings` entry before its `effortLevel`, capped by the lowest `maxEffortLevel`. The user file's `effortLevel` does not count from Opus, Sonnet and Haiku 5.5 and Fable 5.2 on, nor for a model of another family (such as Mythos) or whose version cannot be read. Two `modelSettings` entries in one file that both match a model alias leave the level unknown. Otherwise no level is known, and the driver passes no `--effort`.
+- **API failures:** the result's `api_error_status` and `terminal_reason` and the last `system/api_retry` come before the error's wording. Every 400 ends the run with its message (exit 3), as the user decided on 2026-12-24. A prompt too long and a 413 still get a fresh session.
+
+**Why:** each old rule had drifted. A resolved model id read as a named model, a user-level effort that Claude Code ignores could reach a driven session as its `--effort`, and a reworded message could turn a stop into a retry.
+
+**Cost:** a 400 that came from one session's own conversation now ends an unattended run that a fresh session might have carried on. None was found in the local transcripts, where 65 API errors were counted (2026-12-24).
+
+**Not done:** an `env` block in a settings file that sets `CLAUDE_CODE_EFFORT_LEVEL` may outrank the driver's `--effort`; this is untested. No stream that ended on a 400 was captured, so those fields rest on the documentation.
+
+**Supersedes:** "Effort precedence" in the 2026-10-25 entry on driven-run economy, for the order of the settings. Also the unattended driver's rule that a 400 caused by one session's own conversation starts a fresh session, which never had an entry of its own.
+
+```text
+budget: surface-budget.json surfaceTotal 8452
+```
+
 ## 2026-12-24 — The advisor is removed (#726)
 
 **Decision:** an unattended run no longer offers, passes, counts or shows the Claude Code advisor. The start question, the `advisor=` answer and its cap, the `advisor-cap` stop, the consultation lines and the totals in the band, `--status` and the log are gone. A state file that still carries `advisor=` resumes as if it did not, and a run that had stopped on `advisor-cap` is asked about like any other stop. The run-record schema still accepts the old `advisor*` fields, and it and doctor still know the `advisor-cap` event.

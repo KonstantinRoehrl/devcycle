@@ -6,7 +6,7 @@ import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import platform from "../../workflows/lib/platform.js";
-import { writeInto } from "./helpers.mjs";
+import { NO_MANAGED_SETTINGS, writeInto } from "./helpers.mjs";
 import { repoSlug } from "../../scripts/run-record.mjs";
 import { MIN_ROWS } from "../../scripts/reset-rule.mjs";
 import { pendingLine, readyLine, resolveTranscript, transcriptReads, transcriptStage, transcriptStats, transcriptDepths, resolveDepth, windowFor, depthLine, ASSUMED_WINDOW, isMarkCall } from "../../scripts/depth-probe.mjs";
@@ -128,7 +128,8 @@ test("cli: the session's transcript is found under CLAUDE_CONFIG_DIR's projects 
 });
 
 // The drive row's effort= is this field (references/drive.md § Drive actions). The checkout and the
-// config home are temp, and CLAUDE_EFFORT is dropped unless a case sets it, so no real setting is read.
+// config home are temp, the managed directory is empty and CLAUDE_EFFORT is dropped unless a case sets
+// it, so no real setting is read.
 test("cli: --json adds the effort resolved for the probed model", () => {
   const cwd = makeTempDir("depth-probe-cwd");
   mkdirSync(join(cwd, ".claude"));
@@ -140,7 +141,7 @@ test("cli: --json adds the effort resolved for the probed model", () => {
     const r = spawnSync(process.execPath, [SCRIPT, "--transcript", file, "--json"], {
       cwd, encoding: "utf8",
       env: { ...env, HOME: makeTempDir("depth-probe-home"), CLAUDE_CONFIG_DIR: makeTempDir("depth-probe-config"),
-        DEVCYCLE_RUNS_DIR: makeTempDir("depth-probe-runs-"), ...extra },
+        DEVCYCLE_RUNS_DIR: makeTempDir("depth-probe-runs-"), ...NO_MANAGED_SETTINGS, ...extra },
     });
     assert.equal(r.status, 0, r.stderr);
     return JSON.parse(r.stdout);
@@ -151,6 +152,9 @@ test("cli: --json adds the effort resolved for the probed model", () => {
   assert.equal(perModel.effortProblem, null);
   assert.equal(probe({ effortLevel: "low" }, { CLAUDE_EFFORT: "medium" }).effort, "medium");
   assert.equal(probe({}).effort, "default");
+  const managed = makeTempDir("depth-probe-managed-");
+  writeInto(managed, "managed-settings.json", JSON.stringify({ effortLevel: "medium" }));
+  assert.equal(probe({ effortLevel: "low" }, { DEVCYCLE_MANAGED_SETTINGS_DIR: managed }).effort, "medium");
   const unresolvable = probe({ effortLevel: "turbo" });
   assert.equal(unresolvable.effort, null, "an unresolvable effort is printed as null, not refused");
   assert.match(unresolvable.effortProblem, /^effortLevel in \S+[\\/]\.claude[\\/]settings\.json is "turbo", not one of low, medium, high, xhigh$/);

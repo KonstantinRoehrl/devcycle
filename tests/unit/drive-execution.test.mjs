@@ -211,7 +211,8 @@ test("effort default passes no --effort and keeps an inherited effort override f
   const overridden = await drive(makeCycle({ drive: effortRow("default") }), [{ ledger: DONE, stage: "branch-review" }],
     { env: { CLAUDE_CODE_EFFORT_LEVEL: "low" } });
   assert.equal(overridden.calls[0].effort, null, "a default-effort session kept the driver's CLAUDE_CODE_EFFORT_LEVEL");
-  // Nothing set anywhere: the harness drops CLAUDE_EFFORT, and neither its HOME nor the checkout holds settings.
+  // Nothing set anywhere: the harness drops CLAUDE_EFFORT, the managed directory is empty, and neither
+  // its HOME nor the checkout holds settings.
   const unset = makeCycle();
   const r = await drive(unset, [{ ledger: DONE, stage: "branch-review" }]);
   assert.ok(!r.calls[0].argv.includes("--effort"), r.calls[0].argv.join(" "));

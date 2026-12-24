@@ -14,6 +14,7 @@
 // (a rejected rate_limit_event resetting that many seconds from now),
 // `rateLimitNoReset` (a rejected rate_limit_event that names no reset time; either ends with an error
 // result, as a session a usage limit stopped does, unless `isError` is false), `result`, `isError`,
+// `resultFields` (spread over the result event, so they can override its `result` and `is_error`),
 // `costUsd`, `denials`, `usage` (the assistant event's usage block), `model` (its `message.model`), `messageId` and `repeat` (that
 // event's message id, and how many times it is streamed, as Claude Code streams one event per
 // content block), `toolUseId` (the id of that event's `tool_use` block) and `toolResult` (a main-thread
@@ -120,6 +121,7 @@ const finish = () => {
     is_error: isError,
     result: step.result ?? "done",
     total_cost_usd: step.costUsd ?? 0.01,
+    ...step.resultFields,
     permission_denials: Array.from({ length: step.denials ?? 0 }, () => ({ tool_name: "Bash" })),
   });
   if (step.hangAfterResultMs) setTimeout(() => {}, step.hangAfterResultMs);

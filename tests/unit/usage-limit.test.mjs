@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { LIMIT_INFO_FIELDS, RESET_MARGIN_MS, rejectedLimit, resetWaitMs, stopLabel, textLimit } from "../../scripts/usage-limit.mjs";
+import { endingLimit, LIMIT_INFO_FIELDS, pendingRetry, RESET_MARGIN_MS, rejectedLimit, retryLimit, resetWaitMs, stopLabel, textLimit } from "../../scripts/usage-limit.mjs";
 
 test("rejectedLimit reads a rejected rate_limit_event's reset, and no other event", () => {
   const limit = (info) => rejectedLimit({ type: "rate_limit_event", rate_limit_info: info });
@@ -49,6 +49,37 @@ test("textLimit reads an interactive session's limit wording, and not a sentence
   assert.deepEqual(textLimit("You've hit your session limit · resets 5:40pm (Europe/Vienna)"), { resetAt: null });
   assert.deepEqual(textLimit("You've reached your weekly limit"), { resetAt: null });
   assert.equal(textLimit("Hit your stride"), null);
+});
+
+const RETRY = { type: "system", subtype: "api_retry", attempt: 1, error_status: 429, usage_limit: { resets_at: 1795273200, rate_limit_type: "seven_day" } };
+
+test("retryLimit reads the reset an api_retry waits for, and no other event", () => {
+  assert.deepEqual(retryLimit(RETRY),
+    { resetAt: 1795273200, credits: "unknown", reason: null, info: { resetsAt: 1795273200, rateLimitType: "seven_day" }, signal: "api_retry" });
+  assert.equal(retryLimit({ ...RETRY, usage_limit: undefined }), null);
+  assert.equal(retryLimit({ ...RETRY, usage_limit: { resets_at: "4pm" } }), null);
+  assert.equal(retryLimit({ ...RETRY, subtype: "init" }), null);
+  assert.equal(retryLimit(null), null);
+});
+
+test("pendingRetry holds the last retry until a model answers; the error turn Claude Code writes itself is no answer", () => {
+  const said = (model) => ({ type: "assistant", message: { model } });
+  assert.equal(pendingRetry(null, RETRY), RETRY);
+  assert.equal(pendingRetry(RETRY, { type: "user" }), RETRY);
+  assert.equal(pendingRetry(RETRY, said("<synthetic>")), RETRY);
+  assert.equal(pendingRetry(RETRY, said("claude-sonnet-5-6")), null);
+});
+
+test("endingLimit: a stated status other than 429 is no limit; else the rejected event, the retry's reset, then the text", () => {
+  const seen = { resetAt: 1 };
+  const failed = (extra = {}) => ({ is_error: true, result: "usage limit reached|1766000000", ...extra });
+  assert.equal(endingLimit({ seen, retry: RETRY, result: failed({ api_error_status: 400 }) }), null);
+  assert.equal(endingLimit({ seen, retry: RETRY, result: failed({ api_error_status: 429 }) }), seen);
+  assert.equal(endingLimit({ seen: null, retry: RETRY, result: failed() }).resetAt, 1795273200);
+  assert.deepEqual(endingLimit({ seen: null, retry: null, result: failed({ api_error_status: null }) }), { resetAt: 1766000000 });
+  assert.equal(endingLimit({ seen: null, retry: RETRY, result: null }).resetAt, 1795273200);
+  assert.equal(endingLimit({ seen: null, retry: RETRY, result: { is_error: false, result: "done" } }), null);
+  assert.equal(endingLimit({ seen, retry: null, result: { is_error: false, result: "done" } }), seen);
 });
 
 test("stopLabel names a usage limit, any other API error, or no error text at all", () => {

@@ -171,17 +171,22 @@ settings files, permissions and hooks stay as they are, and devcycle's hooks mod
 Each `session <n> starts` line names the coordinator and the ceiling it runs under, the effort, plugins and MCP servers it got: `session <n> starts — wave <w>, model <coordinator> (ceiling <ceiling>), effort <e>, plugins …`.
 
 The effort is the `drive:` row's `effort=` (`references/drive.md` owns the row); a row written
-before effort was recorded is resolved at each start from `CLAUDE_EFFORT` and your settings' effort
-(`scripts/claude-settings.mjs`), and a value there that is no effort level refuses the start (exit 3).
+before effort was recorded is resolved at each start from `CLAUDE_EFFORT`, else from your settings the
+way Claude Code reads them (`scripts/claude-settings.mjs`; the `effort-resolution` row of
+`references/platform-sources.md` § Facts). When no level is known the session gets no `--effort` and
+Claude Code picks its own. A value in `CLAUDE_EFFORT` or your settings that is no effort level refuses the start (exit 3).
 
 ## Usage limits, failures and silent sessions
 
-- **A usage limit with a known reset** (a rejected rate-limit event's reset time, or the reset in
-  the result text) is waited out to that time plus a minute, however long, unless usage credits
+- **A usage limit with a known reset** (a rejected rate-limit event's reset time, the reset a request
+  retry was waiting for when the session ended, or the reset in the result text) is waited out to that time plus a minute, however long, unless usage credits
   carry the session on. It is no stall and is not charged to `--max-backoff`. The session-end line
   names the signal and the limit's fields; a session that carried on logs
   `usage limit reached, continuing on usage credits`. The event's fields are the
   `rate-limit-event` row of `references/platform-sources.md` § Facts.
+- **How a failure is read.** The status and reason Claude Code states in the result and its retry events
+  come before the error's wording. The wording decides where they state nothing, and also names a low
+  credit balance or billing problem (the `result-failure-fields` row of the same table).
 - **A transient failure** — a usage limit with no reset time, an API error with a 5xx, 408 or 429
   status or none, an overload, connection or timeout error, or a session that ended with no result and no new ledger line — backs off 1, 2,
   4, 8 and 16 minutes, then 30 per further attempt. It is no stall, and its waiting is charged to
@@ -192,8 +197,11 @@ before effort was recorded is resolved at each start from `CLAUDE_EFFORT` and yo
 - **An API error every session would hit** — a low credit balance, an unknown model, a key without
   access (a 401, 403 or 404) — ends the run at once (exit 3), naming the error; retrying would fail
   the same way.
-- **An API error one session's own conversation caused** — any other 4xx, such as a 400 over its
-  tool-use blocks or a 413 for a request grown too large — ends only that session. The next starts
+- **A request the API calls invalid** (a 400) ends the run at once (exit 3) and shows the message,
+  whatever caused it; only a prompt grown too long is the exception (below). If it came from that session's own conversation, such as tool-use blocks out of
+  step, restarting with `/devcycle:continue` is enough.
+- **An API error one session's own conversation caused** — a prompt grown too long, or any other 4xx,
+  such as a 413 for a request too large — ends only that session. The next starts
   at once, fresh, and the ended one counts as a stall unless it made progress.
 - **A silent session.** A session that prints nothing for 30 minutes is stopped. If it had already
   printed its result, that is only a slow exit and the session is judged like any other. If not,
@@ -313,7 +321,7 @@ Your own terminal is not guarded. To work on something else meanwhile, use anoth
 | 0 | Done: the state reached `branch-review`. `/devcycle:continue` emits the branch-review handoff. |
 | 1 | Unexpected driver error, or the state left execution for a stage other than branch review. `--stop` exits 1 (POSIX only) when the driver cannot be signalled, or `ps` cannot confirm the pid is still the driver's. |
 | 2 | Usage error: an unknown flag or value, a missing `--state`, a malformed number. |
-| 3 | Environment: a pre-flight check failed — among them no `drive: auto` row, no effort level to run at, a start from a driven session, the Bash sandbox, or tracked changes a remaining task would overwrite —, another driver holds the lock, devcycle did not load in a session (another plugin's load errors do not count), authentication failed, or the API refused a request every session would make (a low credit balance, an unknown model, a key without access). The message names the check and its remedy. `--stop` exits 3 when no driver runs. |
+| 3 | Environment: a pre-flight check failed — among them no `drive: auto` row, no effort level to run at, a start from a driven session, the Bash sandbox, or tracked changes a remaining task would overwrite —, another driver holds the lock, devcycle did not load in a session (another plugin's load errors do not count), authentication failed, or the API refused a request every session would make (a low credit balance, an unknown model, a key without access) or a request the API calls invalid (a 400). The message names the check and its remedy. `--stop` exits 3 when no driver runs. |
 | 4 | Stopped for you: a session reached a gate. The reason and its detail are printed. |
 | 5 | Stalled: `--max-stalls` sessions in a row added no ledger line beyond a dispatch's start or recorded ending, or `--max-churn` sessions in a row added such lines but no report, verdict or commit — whether each ended or went silent. The last session's final text is printed — usually the question it could not ask. |
 | 6 | Budget: transient failures or silent sessions outlasted `--max-backoff`. |
