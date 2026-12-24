@@ -2845,22 +2845,22 @@ test("planning-waves runs the decision table and honours planningStrategy", () =
   assert.ok(flatSection.indexOf('plan-stats.mjs" spent') < flatSection.indexOf("as stage-log key `drafting-plan`"), "spent is read before the drafting-plan row is logged");
 });
 
-// #450: the projected-cost gate, the mid-planning checkpoint and the handoff's planning: line. Each
+// #450: the printed projection, the mid-planning checkpoint and the handoff's planning: line. Each
 // phrase names a real field or command of plan-strategy, plan-stats, plan-resume or interface-lock.
-test("planning prints the projection, asks over planningBudgetUSD, checkpoints mid-stage and hands off the plan-stats line", () => {
+test("planning prints the projection, checkpoints mid-stage and hands off the plan-stats line", () => {
   const flat = (text) => text.replace(/\s+/g, " ");
   const playbook = read("playbooks/planning-waves.md");
-  assert.ok(hasHeading("playbooks/planning-waves.md", "Projected cost, budget and checkpoints"), "planning-waves.md lost § Projected cost, budget and checkpoints");
-  const section = flat(playbook.split("\n## Projected cost, budget and checkpoints\n")[1]?.split("\n## ")[0] ?? "");
+  assert.ok(hasHeading("playbooks/planning-waves.md", "Projected cost and checkpoints"), "planning-waves.md lost § Projected cost and checkpoints");
+  const section = flat(playbook.split("\n## Projected cost and checkpoints\n")[1]?.split("\n## ")[0] ?? "");
   for (const token of [
-    "`projection`", "`projection.calibrated`", "`projection.usd`", "`planningBudgetUSD`",
-    "**Proceed** · **Switch strategy** · **Reduce scope**",
-    "`budget-answer`", "`plan-draft-<n>`", "`plan-checkpoint-<k>`", "`drafting-plan`",
+    "`projection`", "`projection.calibrated`", "`plan-draft-<n>`", "`plan-checkpoint-<k>`",
     "`missing`", "`nextGroup`", "`plan-resume.mjs`",
     'scripts/read-section.mjs" references/delegated-planning.md the-context-pack',
     'scripts/depth-probe.mjs"',
     "--state .devcycle/state.md --ready --action clear --completed 'planning group <k> of <m>'",
-  ]) assert.ok(section.includes(token), `§ Projected cost, budget and checkpoints no longer names: ${token}`);
+  ]) assert.ok(section.includes(token), `§ Projected cost and checkpoints no longer names: ${token}`);
+  for (const file of ["playbooks/planning-waves.md", "references/stage-log.md"])
+    assert.doesNotMatch(read(file), /budget-answer|planningBudgetUSD/, `${file} still asks about a planning budget`);
   assert.ok(section.indexOf("`plan-checkpoint-<k>`") < section.indexOf("handoff-mark.mjs"), "the checkpoint must be logged before the handoff is marked ready");
   assert.ok(citesPath("playbooks/planning-waves.md", "references/resume.md"), "the playbook must cite references/resume.md, which owns plan-resume's one invocation");
   assert.ok(hasHeading("playbooks/planning-waves.md", "Handoff — required final output"), "planning-waves.md lost its handoff section");
@@ -2872,7 +2872,7 @@ test("planning prints the projection, asks over planningBudgetUSD, checkpoints m
   const ref = flat(read("references/handoff.md"));
   assert.ok(ref.includes("`planning: strategy=<s> drafters=<n> est=$X actual=$Y`"), "handoff.md no longer puts the planning: line template in the planning block");
   const log = read("references/stage-log.md");
-  for (const key of ["`budget-answer`", "`plan-checkpoint-<k>`"]) assert.ok(log.includes(key), `stage-log.md lost ${key}`);
+  assert.ok(log.includes("`plan-checkpoint-<k>`"), "stage-log.md lost `plan-checkpoint-<k>`");
   const planStatsRow = read("references/ledger.md").split("\n").find((l) => l.startsWith("| `plan-stats` |")) ?? "";
   for (const field of ["`estUsd`", "`coordinatorDepthPct`"]) assert.ok(planStatsRow.includes(field), `the plan-stats ledger row no longer names ${field}`);
   for (const file of ["references/delegated-planning.md", "agents/plan-drafter.md"])
@@ -2880,9 +2880,9 @@ test("planning prints the projection, asks over planningBudgetUSD, checkpoints m
 });
 
 test("the planning checkpoint and the run-record table follow the reset rule", () => {
-  const checkpoints = sectionText(read("playbooks/planning-waves.md"), "projected-cost-budget-and-checkpoints");
+  const checkpoints = sectionText(read("playbooks/planning-waves.md"), "projected-cost-and-checkpoints");
   for (const token of ["`reset:`", "`reset-at-boundary`", "`plan-checkpoint-<k>`"])
-    assert.ok(checkpoints.includes(token), `§ Projected cost, budget and checkpoints must name ${token}`);
+    assert.ok(checkpoints.includes(token), `§ Projected cost and checkpoints must name ${token}`);
   const ledger = read("references/ledger.md");
   for (const kind of ["session-end", "reset-cost"]) assert.ok(ledger.includes(`| \`${kind}\` |`), `no run-record row for ${kind}`);
   assert.ok(ledger.includes("`endRule`"), "the drive and agent-trace rows do not name endRule");
