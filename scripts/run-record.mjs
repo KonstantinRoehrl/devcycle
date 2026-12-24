@@ -165,7 +165,7 @@ function die(msg) {
 // itself an argv value, so the parse cannot know it yet. A typo fails here as unrecognised; a real
 // field of another kind still reaches validate() and its "not declared for kind" message.
 const NEW_FLAGS = {
-  "--plugin-version": "value", "--plugin-sha": "value", "--profile": "value", "--startedAt": "value",
+  "--plugin-version": "value", "--plugin-sha": "value", "--startedAt": "value",
   "--repo": "value", "--knobs": "value",
 };
 const WORKLOAD_FLAGS = {
@@ -295,7 +295,6 @@ async function main() {
     const recorded = flags.knobs === undefined ? {} : parseRecordedLine(flags.knobs);
     if (flags.knobs !== undefined && !Object.keys(recorded).length)
       die("--knobs names no setting: pass the knobs: line scripts/resolve-knobs.mjs printed");
-    const { profile, ...settings } = recorded;
     const runId = randomBytes(8).toString("hex");
     writeLine(toplevel, runId, {
       kind: "run",
@@ -304,8 +303,9 @@ async function main() {
       pluginVersion: flags["plugin-version"],
       pluginSha: flags["plugin-sha"],
       repoSlug: repoSlug(toplevel),
-      profile: flags.profile ?? profile,
-      knobs: settings,
+      // The field stays: doctor compares versions within one profile, and older records hold three values.
+      profile: "standard",
+      knobs: recorded,
       startedAt: flags.startedAt ?? now(),
       ...runConditions({ checkout: flags.repo ?? process.cwd() }),
     });

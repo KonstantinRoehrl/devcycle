@@ -23,8 +23,7 @@ test("a real run/session/dispatch/verdict/commit chain, written via the real CLI
   const sessionId = ["11111111", "2222", "3333", "4444", "555555555555"].join("-");
 
   const runId = runRecord(
-    ["new", "--repo", repo, "--plugin-version", "0.13.0", "--plugin-sha", "ded29c6a1b2c3d4e5f6",
-     "--profile", "thorough"], runs
+    ["new", "--repo", repo, "--plugin-version", "0.13.0", "--plugin-sha", "ded29c6a1b2c3d4e5f6"], runs
   ).stdout.trim();
   assert.match(runId, /^[0-9a-f]{16}$/);
 
@@ -71,7 +70,7 @@ test("a workload line written by the real CLI joins onto the session's record an
   const sessionId = "session-with-a-workload";
 
   const runId = runRecord(["new", "--repo", repo, "--plugin-version", "0.14.3",
-    "--plugin-sha", "abc1234", "--profile", "thorough"], runs).stdout.trim();
+    "--plugin-sha", "abc1234"], runs).stdout.trim();
   runRecord(["append", "--run", runId, "--repo", repo, "--kind", "session",
     "--sessionId", sessionId], runs);
   const wl = runRecord(["workload", "--run", runId, "--repo", repo, "--base", "HEAD",
@@ -96,8 +95,7 @@ test("a workload line written by the real CLI joins onto the session's record an
 test("event lines written by the real CLI survive into doctor's read path, across two sessions", () => {
   const runs = makeTempDir("rr-e2e-");
   const sessionA = "session-a", sessionB = "session-b";
-  const runId = runRecord(["new", "--plugin-version", "0.13.0", "--plugin-sha", "abc1234",
-    "--profile", "thorough"], runs).stdout.trim();
+  const runId = runRecord(["new", "--plugin-version", "0.13.0", "--plugin-sha", "abc1234"], runs).stdout.trim();
 
   runRecord(["append", "--run", runId, "--kind", "session", "--sessionId", sessionA], runs);
   runRecord(["append", "--run", runId, "--kind", "event", "--event", "gate-fail",
@@ -111,7 +109,7 @@ test("event lines written by the real CLI survive into doctor's read path, acros
   const b = records.get(hashSession(sessionB));
   assert.equal(a.events.length, 1, "session A keeps its own event");
   assert.equal(b.events.length, 1, "session B keeps its own event");
-  assert.equal(a.profile, "thorough");
+  assert.equal(a.profile, "standard");
   assert.equal(b.pluginVersion, "0.13.0");
 });
 
@@ -121,8 +119,7 @@ test("event lines written by the real CLI survive into doctor's read path, acros
 test("a session written into two run files keeps the events of both after the cross-file merge", () => {
   const runs = makeTempDir("rr-merge-");
   const sessionId = "session-resumed-under-a-second-run";
-  const newRun = () => runRecord(["new", "--plugin-version", "0.13.0", "--plugin-sha", "abc1234",
-    "--profile", "thorough"], runs).stdout.trim();
+  const newRun = () => runRecord(["new", "--plugin-version", "0.13.0", "--plugin-sha", "abc1234"], runs).stdout.trim();
 
   for (const [runId, event, ts] of [
     [newRun(), "gate-fail", "2026-08-12T11:00:00Z"],
