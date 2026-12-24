@@ -92,7 +92,8 @@ handled itself:
 ## The base-gate question
 
 The plan's gate is red, or could not run, on the untouched base, so every task's commit would meet the
-same red. ONE AskUserQuestion naming the command and what `detail` says:
+same red. ONE AskUserQuestion naming the command and what `detail` says, and for a gate that could not
+run also why, from `.devcycle/evidence/base-gate.txt`:
 
 - **Fix the environment** — the user fixes it.
 - **Change the plan's gate** — edit the plan's `**Verification gate:**` line, for example to run suites one
@@ -104,7 +105,8 @@ same red. ONE AskUserQuestion naming the command and what `detail` says:
 - **Leave it stopped** — end the session with nothing written.
 
 After either of the first two, run `base-proof.mjs` again without `--accept-red`, and ask again while it
-does not answer `proceed`.
+does not answer `proceed`. A gate the foreground call cannot outlast runs in the background with `--await`
+after it, as the base-proof step of `playbooks/executing-waves.md` says.
 
 ## The start path
 

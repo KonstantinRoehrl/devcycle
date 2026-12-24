@@ -55,7 +55,9 @@ continuous execution, and these deltas are the only places devcycle differs from
 5. **Base proof.** Last, once the ledger holds its preamble (and a driven run's opt-in line), run
    `node "${CLAUDE_PLUGIN_ROOT}/scripts/base-proof.mjs" --run <id> --plan <plan>` as its own Bash call
    at that tool's maximum timeout: it proves the plan's gate on the untouched base, twice when red.
-   `proceed` → wave 1. A killed call recorded nothing: run it again. `base-red` or `proof-unrunnable`
+   `proceed` → wave 1. A killed call recorded nothing: run it again with `run_in_background`, then
+   the same call plus `--await`, repeated while it answers `wait`; never end your turn before it
+   answers otherwise. `base-red` or `proof-unrunnable`
    → driven, a `needs-user` stop with its `detail` and no `--task`; walked, ask what
    `node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/drive.md the-base-gate-question` prints.
 

@@ -4,9 +4,11 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
+import { once } from "node:events";
 import { fileURLToPath } from "node:url";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
+import * as baseProof from "../../scripts/base-proof.mjs";
 import { commitAll, makeRepo, sh, writeInto } from "./helpers.mjs";
 
 const SCRIPT = fileURLToPath(new URL("../../scripts/base-proof.mjs", import.meta.url));
@@ -36,11 +38,15 @@ const outcomes = (repo) => readFileSync(ledger(repo), "utf8").split("\n").filter
   .map((l) => l.replace(/^- \[[^\]]+\] /, "").replace(/ ref=.*$/, "").replace(/\b[0-9a-f]{8}\)$/, "KEY)"));
 const dispatched = (outcome) => `- [2026-12-23T10:00:00Z] task=1 event=dispatched outcome=${outcome} ref=none key=1/dispatched/0/0\n`;
 
-function prove(repo, args = [], env = {}) {
+const ARGS = [SCRIPT, "--run", RUN, "--plan", "docs/plan.md"];
+function scriptEnv(env = {}) {
   const base = { ...process.env, CLAUDE_DOCTOR_PROJECTS: makeTempDir("base-proof-projects-") };
   delete base.CLAUDE_CODE_SESSION_ID;
   delete base.DEVCYCLE_DRIVE_TOKEN;
-  const r = spawnSync(process.execPath, [SCRIPT, "--run", RUN, "--plan", "docs/plan.md", ...args], { cwd: repo, encoding: "utf8", env: { ...base, ...env } });
+  return { ...base, ...env };
+}
+function prove(repo, args = [], env = {}) {
+  const r = spawnSync(process.execPath, [...ARGS, ...args], { cwd: repo, encoding: "utf8", env: scriptEnv(env) });
   assert.notEqual(r.stdout, "", r.stderr);
   return { status: r.status, out: JSON.parse(r.stdout) };
 }
@@ -77,8 +83,9 @@ test("a proof that could not run stops as proof-unrunnable", () => {
   const repo = cycle();
   writeFileSync(join(repo, ".git/worktrees"), "a file where git keeps worktree registrations\n");
   const { status, out } = prove(repo);
-  assert.deepEqual([status, out.action, out.detail], [0, "proof-unrunnable", "base gate unrunnable: node gate.mjs"]);
+  assert.deepEqual([status, out.action, out.detail], [0, "proof-unrunnable", "base gate unrunnable, reason in .devcycle/evidence/base-gate.txt: node gate.mjs"]);
   assert.match(out.reason, /^devcycle: the proof worktree could not be made: /);
+  assert.ok(readFileSync(join(repo, out.evidence), "utf8").includes(out.reason), "the capture the detail names does not hold the reason");
   assert.deepEqual(outcomes(repo), ["task=base event=gate outcome=base unrunnable (KEY)"]);
 });
 
@@ -109,6 +116,20 @@ test("a red on a path only wave 1's one task supplies is skipped; supplied later
   const later = prove(cycle({ gate, files: { 1: other, 2: creates } })).out;
   assert.deepEqual([later.action, later.detail], ["base-red", "base gate red (exit 1, tests/new.mjs comes only with task 2): node tests/new.mjs"]);
   assert.equal(prove(cycle({ gate, files: { 1: creates, 2: other }, waves: [["Task 1", "Task 2"]] })).out.action, "base-red");
+});
+
+test("a red gate with a command word the plan also has as a path is asked about, not skipped", () => {
+  for (const [gate, created] of [["node gate.mjs test", "test/a.test.js"], ["node gate.mjs run build", "build/out.js"], ["node gate.mjs run lint", "lint/rules.js"]]) {
+    const repo = cycle({ gateScript: RED, gate, files: { 1: `Create: ${created}` }, waves: [["Task 1"]] });
+    const { out } = prove(repo);
+    assert.deepEqual([out.action, out.detail], ["base-red", `base gate red (exit 3): ${gate}`], gate);
+  }
+});
+
+test("a red over a directory only a directory flag names is still skipped", () => {
+  const repo = cycle({ gateScript: RED, gate: "node gate.mjs --dir web", files: { 1: "Create: web/a.mjs" }, waves: [["Task 1"]] });
+  assert.equal(prove(repo).out.action, "proceed");
+  assert.deepEqual(outcomes(repo), ["task=base event=gate outcome=base skipped (web, KEY)"]);
 });
 
 test("--accept-red records the user's acceptance of a recorded red, and only that", () => {
@@ -154,6 +175,53 @@ test("a red gate's detail names the command with no shell operator, quote or bac
   const { out } = prove(cycle({ gateScript: RED, gate }));
   assert.equal(out.cmd, gate);
   assert.equal(out.detail, "base gate red (exit 3): node gate.mjs and node -e process.exit(0) or node gate.mjs pipe node gate.mjs then node gate.mjs");
+});
+
+test("detail spells every shell operator, drops quotes, backticks and dollars, and keeps a redirection whole", () => {
+  assert.equal(baseProof.plainLine?.(`a 'b' \`c\` "$d" & e 2>&1 >&2 &>f && g || h | i; j`),
+    "a b c d and e 2>&1 >&2 &>f and g or h pipe i then j");
+  const gate = "node gate.mjs '$x' 2>&1 & wait; node gate.mjs";
+  const { out } = prove(cycle({ gateScript: RED, gate }));
+  assert.deepEqual([out.cmd, out.detail], [gate, "base gate red (exit 3): node gate.mjs x 2>&1 and wait then node gate.mjs"]);
+});
+
+// A gate a foreground Bash call cannot outlast: the proof runs elsewhere and --await answers for it.
+const SLOW_RED = "Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 700);\nprocess.exit(3);\n";
+const runFile = (repo) => join(repo, ".devcycle/evidence/base-gate.run.json");
+
+test("--await waits for a proof running elsewhere and answers with its result", async () => {
+  const repo = cycle({ gateScript: SLOW_RED });
+  const proving = spawn(process.execPath, ARGS, { cwd: repo, env: scriptEnv(), stdio: "ignore" });
+  const done = once(proving, "exit");
+  const { status, out } = prove(repo, ["--await"]);
+  await done;
+  assert.deepEqual([status, out.action, out.status, out.detail], [0, "base-red", 3, "base gate red (exit 3): node gate.mjs"]);
+  assert.deepEqual(outcomes(repo), ["task=base event=gate outcome=base red (exit 3, KEY)"], "--await proved the base a second time");
+});
+
+test("--await answers wait while the proof still runs, and fails once its process is gone or none was started", () => {
+  const repo = cycle();
+  const quick = { DEVCYCLE_AWAIT_TIMEOUT_MS: "300", DEVCYCLE_AWAIT_START_GRACE_MS: "300" };
+  const never = prove(repo, ["--await"], quick);
+  assert.equal(never.status, 3);
+  assert.match(never.out.error, /no base proof is running or finished/);
+  writeInto(repo, ".devcycle/evidence/base-gate.run.json", JSON.stringify({ pid: process.pid }));
+  const waiting = prove(repo, ["--await"], quick);
+  assert.deepEqual([waiting.status, waiting.out.action], [0, "wait"]);
+  const gone = spawnSync(process.execPath, ["-e", ""]).pid;
+  writeFileSync(runFile(repo), JSON.stringify({ pid: gone }));
+  const died = prove(repo, ["--await"], quick);
+  assert.equal(died.status, 3);
+  assert.match(died.out.error, /died/);
+  assert.deepEqual(outcomes(repo), []);
+});
+
+test("--await returns proceed for a base already settled, and takes no --accept-red", () => {
+  const repo = cycle();
+  prove(repo);
+  const settled = prove(repo, ["--await"], { DEVCYCLE_AWAIT_START_GRACE_MS: "300" });
+  assert.deepEqual([settled.out.action, settled.out.base], ["proceed", "green"]);
+  assert.equal(prove(repo, ["--await", "--accept-red"]).status, 2);
 });
 
 test("no ledger is an environment error; another plan's or run's ledger is a usage error; nothing is written", () => {

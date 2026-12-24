@@ -43,7 +43,7 @@ are evidence of their moment — they get a forward pointer here, never a rewrit
 **Decision:** three rules.
 
 1. The one-wave walk: with no `drive:` row, `executionMode` at `ask` or `unattended` and a plan whose Dispatch Map has one wave, `scripts/wave-setup.mjs` returns `manual` with `writeVia: "one-wave"`: the session writes the `manual` row with `via=one-wave`, says that no driver starts, and walks the wave, whatever its model. It reads the plan's wave count and no model. These decide as before: a recorded row; `executionMode=manual` (`via=knob`); a plan with two or more waves, however many are left; a plan with no Dispatch Map; and a driver end that needs an answer: a stop for a person is still asked about, and under `unattended` a stop the session's own gates already settled still starts the driver.
-2. The base proof, the last pre-flight step, walked or driven: `scripts/base-proof.mjs` proves the plan's gate on the untouched base, and `scripts/task-dispatch.mjs` refuses the first implementer until it is green, skipped or accepted.
+2. The base proof, the last pre-flight step, walked or driven: `scripts/base-proof.mjs` proves the plan's gate on the untouched base, and `scripts/task-dispatch.mjs` refuses the first implementer until it is green, skipped or accepted. A red is skipped only over paths the gate writes as paths, so `npm test` is asked about although the plan creates `test/`; a bare directory name (`pytest tests`) is asked about too. A proof the Bash tool's timeout cuts off runs again in the background, waited on with `--await`.
 3. The dispatch guard, in every session of the run, not only a `manual` one: `hooks/dispatch-guard.mjs` denies an implementer or task-reviewer dispatch that `task-dispatch.mjs` did not prepare, or whose model it did not route.
 
 **Why:** a one-wave run has no wave boundary, so a second session reloaded what the first had read. A walk on a model above the coordinator's costs cents more only on a long wave. That is an estimate on assumed turn counts, which is no basis for a threshold or a question. A gate that was red all along was found only after the first task's review. A session that walked by hand skipped the scripts, and with them the routed model and the depth check, although prose already forbade it.
@@ -53,11 +53,11 @@ are evidence of their moment — they get a forward pointer here, never a rewrit
 **Supersedes:** the 2026-10-29 entry "The unattended knob starts the driver", for one-wave plans only.
 
 ```text
-budget: context-budget.json commands/continue.md 94320
-budget: context-budget.json commands/cycle.md 117476
-budget: context-budget.json playbooks/executing-waves.md 137297
-budget: surface-budget.json surfaceTotal 8451
-budget: surface-budget.json allHopsBytes:playbooks/planning-waves.md 153292
+budget: context-budget.json commands/continue.md 94558
+budget: context-budget.json commands/cycle.md 117775
+budget: context-budget.json playbooks/executing-waves.md 137983
+budget: surface-budget.json surfaceTotal 8458
+budget: surface-budget.json allHopsBytes:playbooks/planning-waves.md 153530
 ```
 
 ## 2026-12-23 — A run record holds the run's own size, its conditions and an upfront estimate (#683, #689)

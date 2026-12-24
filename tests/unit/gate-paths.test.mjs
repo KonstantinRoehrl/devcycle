@@ -26,6 +26,21 @@ test("missingGatePaths reads a directory above a file, a wildcard, a selector, a
   assert.deepEqual(missing("node --test 'tests/*.mjs'", ["tests/new.mjs"]), [], "a wildcard that matches something on the base");
 });
 
+test("missingGatePaths with spelledAsPathOnly reads no command word as a path, and leaves the default as it was", () => {
+  const files = ["test/a.test.js", "build/out.js", "lint/rules.js", "web/test/a.mjs", "web/spec/a.test.mjs", "check.mjs"];
+  const strict = (cmd) => missingGatePaths(cmd, { files, base: [], spelledAsPathOnly: true });
+  for (const cmd of ["npm test", "npm run build", "npm run lint", "cargo test", "go build ./...", "NODE_ENV=test make build"])
+    assert.deepEqual(strict(cmd), [], cmd);
+  for (const [cmd, paths] of [
+    ["cd web && npm test", ["web"]],
+    ["npm --prefix web test spec/a.test.mjs", ["web", "web/spec/a.test.mjs"]],
+    ["node check.mjs", ["check.mjs"]],
+    ["node --test test/", ["test"]],
+    ["run --file=web/test/a.mjs:3", ["web/test/a.mjs"]],
+  ]) assert.deepEqual(strict(cmd), paths, cmd);
+  assert.deepEqual(missing("npm test", files, []), ["test"], "the commit gate reads every word as before");
+});
+
 test("missingGatePaths counts what the task's commit holds beside its Files", () => {
   assert.deepEqual(missing("node gen/out.mjs", [], ["tests"], ["gen", "gen/out.mjs"]), ["gen/out.mjs"]);
 });

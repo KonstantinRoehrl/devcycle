@@ -76,14 +76,17 @@ Each prints one JSON object (`ok`, `action`, `appended` — the keys it wrote an
 run-record row — `depthBand` and `depthReset`) and exits non-zero only on a usage (2) or environment (3) error. A usage error names every missing required
 flag at once; `--help` answers `action: "usage"` with the script's `required` and `optional` flags, exit 0.
 
-- `node "${CLAUDE_PLUGIN_ROOT}/scripts/base-proof.mjs" --run <run-id> --plan <path> [--accept-red]`, once before the
+- `node "${CLAUDE_PLUGIN_ROOT}/scripts/base-proof.mjs" --run <run-id> --plan <path> [--accept-red | --await]`, once before the
   first dispatch: proves the plan's `**Verification gate:**` at `HEAD` as the commit gate does, its capture
   `.devcycle/evidence/base-gate.txt`. Its lines carry the reserved id `base` and end in `<key>`, a hash of the
   gate and its `**Proof paths:**`, so a changed gate is proven again and a resume is not: `task=base event=gate`
-  `outcome=base green (<key>)`, `base skipped (<path>, <key>)` (red only for a path wave 1's one task creates),
+  `outcome=base green (<key>)`, `base skipped (<path>, <key>)` (red only over paths wave 1's one task creates, each
+  written with a `/` or a `.` or following a directory flag such as `--prefix`, so no script name is read as one),
   `base red (exit <s>, <key>)` or `base unrunnable (<key>)`; and `event=user-decision outcome=base red accepted (<key>)`,
   the user's answer, which a driven session may not give. `action` is `proceed`, `base-red` or
   `proof-unrunnable`; with no gate, or once an implementer was dispatched, it proceeds and writes nothing.
+  `--await` waits for a proof running in another call and answers with its result, kept in
+  `.devcycle/evidence/base-gate.run.json`, or with `wait` while it still runs.
   The commit gate reads no `base` line.
 - `node "${CLAUDE_PLUGIN_ROOT}/scripts/task-dispatch.mjs" --run <run-id> --task <id> --role implementer|reviewer [--round <n> | --reattempt] [--steps-unspecified] [--orchestrator <id>] [--model <alias|id>]`,
   the brief on stdin, immediately before each dispatch: writes it to

@@ -2376,7 +2376,10 @@ test("executing-waves proves the base before wave 1, and drive.md answers a run 
   const waves = read("playbooks/executing-waves.md");
   const preflight = waves.slice(waves.indexOf("## Pre-flight, before wave 1"), waves.indexOf("## Wave formation"));
   assert.ok(preflight.includes('scripts/base-proof.mjs" --run'), "the pre-flight must run base-proof.mjs");
+  assert.ok(preflight.includes("`run_in_background`") && preflight.includes("`--await`"), "a gate the foreground call cannot outlast needs a way to end");
   const drive = read("references/drive.md");
+  const question = drive.slice(drive.indexOf("\n## The base-gate question\n"), drive.indexOf("\n## The start path\n"));
+  assert.ok(question.includes(".devcycle/evidence/base-gate.txt") && question.includes("--await"), "the question must say where an unrunnable proof's reason is and how a slow gate is re-proven");
   assert.ok(drive.split("\n").some((l) => l.startsWith("| `needs-user` whose `detail` starts `base gate` |") && l.includes("the-base-gate-question")),
     "the stopped-run table must route a base gate stop to its question");
   assert.ok(drive.includes("\n## The base-gate question\n") && drive.includes("--accept-red"), "drive.md must own the base-gate question");
