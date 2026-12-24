@@ -280,7 +280,9 @@ squash-merged and the title becomes the squash subject, which drives the semver 
 (`fix:`→patch, `feat:`→minor, `!`→major), the changelog entry, and the
 release tag (`devcycle--vX.Y.Z`). Reserve `feat:` for substantial user-facing
 improvements; routine work — engine swaps, doc edits, refactors, small fixes — takes
-`refactor:`/`fix:`/`docs:`/`chore:` so the automated bump reflects real impact. A
+`refactor:`/`fix:`/`docs:`/`chore:` so the automated bump reflects real impact.
+While the version is below 1.0.0, leave the `!` out of every title and commit subject, because it
+would release v1.0.0; name the break in the PR body and the changelog instead. A
 malformed title fails CI; one that slipped through would ship no release. Evidence for
 behavior changes goes in the PR description; the structural checks above are the only
 merge gate.
