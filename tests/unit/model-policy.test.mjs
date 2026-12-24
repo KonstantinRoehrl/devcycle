@@ -10,7 +10,8 @@ import {
 import { routingLabel } from "../../scripts/drive-progress.mjs";
 import { sha256Hex } from "../../scripts/plan-assemble.mjs";
 import { fileURLToPath } from "node:url";
-import { HIGH_EFFORT, slowTier } from "./helpers.mjs";
+import { makeTempDir } from "../../scripts/temp-dir.mjs";
+import { HIGH_EFFORT, NO_SETTINGS_DIR, slowTier, writeInto } from "./helpers.mjs";
 
 const SCRIPT = fileURLToPath(new URL("../../scripts/model-policy.mjs", import.meta.url));
 const OPUS = "claude-opus-5-6";
@@ -157,7 +158,7 @@ test("the CLI prints resolveRole's result as one JSON line and exits 2 on a usag
 
 test("--failures prints the model a fix implementer's next attempt runs on, looking up the effort itself", () => {
   const attempt = (args, env = HIGH_EFFORT) =>
-    spawnSync(process.execPath, [SCRIPT, "--role", "implementer", "--ceiling", OPUS, ...args], { encoding: "utf8", env: { ...process.env, ...env } });
+    spawnSync(process.execPath, [SCRIPT, "--role", "implementer", "--ceiling", OPUS, ...args], { cwd: NO_SETTINGS_DIR, encoding: "utf8", env: { ...process.env, ...env } });
   const routed = (args, env) => {
     const r = attempt(args, env);
     assert.equal(r.status, 0, r.stderr);
@@ -176,6 +177,16 @@ test("--failures prints the model a fix implementer's next attempt runs on, look
     assert.equal(r.status, 2, bad.join(" "));
     assert.match(r.stderr, /^model-policy: .*--failures/, bad.join(" "));
   }
+});
+
+test("HIGH_EFFORT holds its base effort whatever the machine's user and managed settings cap", () => {
+  const capped = makeTempDir("devcycle-model-policy-capped-");
+  for (const file of ["settings.json", "managed-settings.json"]) writeInto(capped, file, JSON.stringify({ maxEffortLevel: "medium" }));
+  const machine = { ...process.env, CLAUDE_CONFIG_DIR: capped, DEVCYCLE_MANAGED_SETTINGS_DIR: capped };
+  const r = spawnSync(process.execPath, [SCRIPT, "--role", "implementer", "--ceiling", OPUS, "--knob", "auto", "--failures", "1"],
+    { cwd: NO_SETTINGS_DIR, encoding: "utf8", env: { ...machine, ...HIGH_EFFORT } });
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(JSON.parse(r.stdout).effort, "xhigh");
 });
 
 test("the role table renders one row per policy role, in key order, with its knob or none", () => {

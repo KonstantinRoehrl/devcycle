@@ -102,8 +102,16 @@ export function makeFakeBin(name, body) {
   return dir;
 }
 
-// The base effort a ladder test climbs from, whatever this machine's environment sets.
-export const HIGH_EFFORT = Object.freeze({ CLAUDE_EFFORT: "high", CLAUDE_CODE_EFFORT_LEVEL: "" });
+// An empty directory: nothing in it sets an effort or caps one.
+export const NO_SETTINGS_DIR = makeTempDir("devcycle-test-no-settings-");
+// Keeps a spawned script's effort lookup off this machine's managed settings, which HOME and
+// CLAUDE_CONFIG_DIR do not move.
+export const NO_MANAGED_SETTINGS = Object.freeze({ DEVCYCLE_MANAGED_SETTINGS_DIR: NO_SETTINGS_DIR });
+
+// The env of a spawn whose ladder climbs from "high": it sets CLAUDE_EFFORT, clears CLAUDE_CODE_EFFORT_LEVEL
+// and empties the user and managed settings. A cap in a checkout's .claude/ settings is read from the working
+// directory, so the caller passes a `cwd` without one.
+export const HIGH_EFFORT = Object.freeze({ CLAUDE_EFFORT: "high", CLAUDE_CODE_EFFORT_LEVEL: "", CLAUDE_CONFIG_DIR: NO_SETTINGS_DIR, ...NO_MANAGED_SETTINGS });
 
 // Reads the prompt as the real CLI does: the whole of stdin when any arrived (a Windows .cmd shim gets
 // it there, #562), otherwise the last argument. A makeFakeBin body interpolates it as ${FAKE_CLAUDE_PROMPT}.

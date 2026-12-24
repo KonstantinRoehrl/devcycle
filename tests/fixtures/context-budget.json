@@ -1,6 +1,6 @@
 {
   "commands/continue.md": 90561,
-  "commands/cycle.md": 115782,
+  "commands/cycle.md": 115781,
   "commands/doctor.md": 2161,
   "commands/learn.md": 16752,
   "commands/maintain.md": 17985,
@@ -9,7 +9,7 @@
   "commands/review.md": 37706,
   "commands/stop.md": 4309,
   "commands/verify.md": 24145,
-  "playbooks/executing-waves.md": 133048,
+  "playbooks/executing-waves.md": 133047,
   "playbooks/finishing-the-cycle.md": 48163,
   "playbooks/learning-from-sessions.md": 66488,
   "playbooks/maintaining-the-repo.md": 100658,

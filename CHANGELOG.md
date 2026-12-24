@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.41.7 — 2026-12-24
+
+- fix: remove the advisor, raise the Claude Code floor to 2.1.354 and read platform values as stated
+
+devcycle drops the advisor ahead of its retirement, requires Claude Code 2.1.354 or later, and reads model naming, effort and API failures from what Claude Code states.
+
+**The advisor is gone (#726).** Claude Code turns it off from 2027-01-05. Unattended runs no longer ask about it, and `--advisor`, the consultation cap and the advisor totals are removed. An `advisor=` entry in an old state file is ignored, a run that had stopped at its cap is asked about like any other stop, and old run records stay readable. Your own `advisorModel` setting is not touched. No live unattended run has been made with this change.
+
+**Claude Code floor (#730, #715).** The oldest supported release is now 2.1.354, the first one the docs name for Sonnet 5.6. On an earlier release the hooks module stays off. On 2026-12-24 npm's `stable` tag was still 2.1.352, so stable-channel users have to install `latest`. The request for a lone Bash call applies on every release again, because the refusal it avoids is back on 2.1.357 and 2.1.358.
+
+**Unattended runs read Claude Code's own values (#738).** An HTTP 400 now stops the run and shows the API's message; a prompt grown too long and a 413 still get a fresh session. A driven session gets the effort Claude Code would use, and none is passed when no level is known. A dispatch that named no model is recorded as unnamed.
+
+**Five smaller fixes.** Scripts started through a symlinked path run instead of exiting silently (#727). Temp directories left by an interrupted run are removed by the next run that creates one (#740). A plan that quotes its `## Dispatch Map` heading no longer gets an extra wave (#728). The on-device fix round reads lines that are actually written, and four commit paths follow the repository's commit format (#729). A plugin update during a cycle no longer fails the finish (#706).
+
 ## 0.41.6 — 2026-12-24
 
 - fix: give every review lens the whole diff, walk one-wave runs in place and trim the routine path
