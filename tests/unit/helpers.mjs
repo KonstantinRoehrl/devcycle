@@ -102,11 +102,8 @@ export function makeFakeBin(name, body) {
   return dir;
 }
 
-// A `claude` on PATH that reports the given version, so a test decides whether per-dispatch effort reaches a subagent.
-export const claudeAt = (version) => ({
-  PATH: `${makeFakeBin("claude", `console.log(${JSON.stringify(`${version} (Claude Code)`)});\n`)}${delimiter}${process.env.PATH}`,
-  CLAUDE_EFFORT: "high", CLAUDE_CODE_EFFORT_LEVEL: "",
-});
+// The base effort a ladder test climbs from, whatever this machine's environment sets.
+export const HIGH_EFFORT = Object.freeze({ CLAUDE_EFFORT: "high", CLAUDE_CODE_EFFORT_LEVEL: "" });
 
 // Reads the prompt as the real CLI does: the whole of stdin when any arrived (a Windows .cmd shim gets
 // it there, #562), otherwise the last argument. A makeFakeBin body interpolates it as ${FAKE_CLAUDE_PROMPT}.

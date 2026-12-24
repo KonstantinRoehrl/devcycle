@@ -9,15 +9,14 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { appendFileSync, readFileSync, rmSync } from "node:fs";
-import { delimiter, join } from "node:path";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { now } from "../../scripts/stamp.mjs";
 import { gitToplevel, repoSlug } from "../../scripts/run-record.mjs";
 import { rejectedOutcome } from "../../scripts/task-ledger.mjs";
-import { PER_DISPATCH_EFFORT_SINCE } from "../../scripts/claude-settings.mjs";
 import { EFFORT_CAP } from "../../scripts/model-policy.mjs";
-import { makeFakeBin, makeRepo, commitAll, writeInto, sh } from "./helpers.mjs";
+import { makeRepo, commitAll, writeInto, sh, HIGH_EFFORT } from "./helpers.mjs";
 
 const RUN = "5c4a5c4a5c4a5c4a";
 const DECISION = "fast:claude-sonnet-5-6 (rung 1)";
@@ -78,11 +77,9 @@ function fixture() {
   ].join("\n"));
   const runsDir = makeTempDir("replay-runs-");
   const home = makeTempDir("replay-home-");
-  // A retry reads the base effort and the installed version, so neither comes from this machine.
-  const claude = makeFakeBin("claude", `console.log(${JSON.stringify(PER_DISPATCH_EFFORT_SINCE)});\n`);
   const env = {
     ...process.env, DEVCYCLE_RUNS_DIR: runsDir, CLAUDE_DOCTOR_PROJECTS: home, HOME: home,
-    PATH: `${claude}${delimiter}${process.env.PATH}`, CLAUDE_EFFORT: "high", CLAUDE_CODE_EFFORT_LEVEL: "",
+    ...HIGH_EFFORT,
   };
   delete env.CLAUDE_CODE_SESSION_ID;
   return { dir, env, runsDir, cleanup: () => [dir, runsDir, home].forEach((d) => rmSync(d, { recursive: true, force: true })) };
