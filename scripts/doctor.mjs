@@ -1606,7 +1606,7 @@ export function formatComplianceCandidate(c) {
   if (c.type === "sensor-inactive")
     return `CANDIDATE: sensor-inactive stage=${c.stage} plannedTasks=${c.plannedTasks} sessions=${c.sessions_sampled}${span} — a planning stage produced a plan but recorded no agent-depth rows (is the dispatch-sensor hook loaded?)`;
   if (c.type === "mod-inactive")
-    return `CANDIDATE: mod-inactive depthRows=${c.depthRows} sessions=${c.sessions_sampled}${span} — a run recorded agent-depth rows but no agent-trace rows, so the hooks module did not run (Claude Code below 2.1.287, allowManagedModsOnly, --bare/--safe-mode/disableAllHooks, or the session never joined the run)`;
+    return `CANDIDATE: mod-inactive depthRows=${c.depthRows} sessions=${c.sessions_sampled}${span} — a run recorded agent-depth rows but no agent-trace rows, so the hooks module did not run (Claude Code below 2.1.354, allowManagedModsOnly, --bare/--safe-mode/disableAllHooks, or the session never joined the run)`;
   return `CANDIDATE: general-purpose-search count=${c.count}/${c.total} sessions=${c.sessions_sampled}${span}`;
 }
 

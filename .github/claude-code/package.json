@@ -1,6 +1,6 @@
 {
   "private": true,
   "description": "The Claude Code versions CI tests devcycle against. The daily canary bumps devDependencies when a newer release passes or breaks; claudeCodeFloor changes only with a docs/decisions/README.md entry.",
-  "claudeCodeFloor": "2.1.287",
+  "claudeCodeFloor": "2.1.354",
   "devDependencies": { "@anthropic-ai/claude-code": "2.1.358" }
 }

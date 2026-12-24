@@ -44,7 +44,7 @@ test("readVersions reads the owner file under a root, and the repo's own owner f
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
-  assert.equal(readVersions().floor, "2.1.287");
+  assert.equal(readVersions().floor, "2.1.354");
 });
 
 test("the CLI prints the floor, the current version and the matrix JSON, and refuses anything else", () => {

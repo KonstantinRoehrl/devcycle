@@ -8,8 +8,8 @@ async function oneSubagentTurn($: any) {
   await complete($, 'a1');
 }
 
-test('below Claude Code 2.1.287 the module is inert: no joined check, no record', async ($, on) => {
-  const seen = session(on, { base: '2.1.286' });
+test('below Claude Code 2.1.354 the module is inert: no joined check, no record', async ($, on) => {
+  const seen = session(on, { base: '2.1.353' });
   engine(on);
   await $.turn.start({ text: 'go', turnId: 'm1' });
   await oneSubagentTurn($);
