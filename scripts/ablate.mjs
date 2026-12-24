@@ -71,10 +71,11 @@ export function parseGuards(designText) {
       continue;
     }
     const [, , file, name, kind, target, path] = guard;
-    if (kind === "file" && target) bad(`a file removal takes no target (${id})`);
-    else if (kind !== "file" && !target) bad(`a ${kind} removal needs a target (${id})`);
+    if (kind === "file")
+      bad(`a promise guard may not remove a whole file, which only breaks the test's import (${id}): remove the lines that decide the clause`);
+    else if (!target) bad(`a ${kind} removal needs a target (${id})`);
     else if (kind === "lines" && !validRegExp(target)) bad(`the target of ${id} is not a regular expression`);
-    else guards.push({ id, promise: promiseId, file, name, removal: { kind, target: target ?? null, path } });
+    else guards.push({ id, promise: promiseId, file, name, removal: { kind, target, path } });
   }
   closeBullet();
   return { guards, evals, errors };
@@ -176,7 +177,8 @@ async function runTests(cwd, file, name) {
     timedOut: run.timedOut,
     green: run.status === 0 && count(/^# fail (\d+)$/m) === 0,
     tests: count(/^# tests (\d+)$/m),
-    failed: [...run.stdout.matchAll(/^not ok \d+ - (.+)$/gm)].map((m) => m[1]),
+    // TAP escapes a backslash and `#` in a name; a guard's name is compared unescaped.
+    failed: [...run.stdout.matchAll(/^not ok \d+ - (.+)$/gm)].map((m) => m[1].replace(/\\([\\#])/g, "$1")),
   };
 }
 
@@ -222,19 +224,16 @@ async function proveRemoval(root, files, guard) {
   try {
     const { kind, target, path } = guard.removal;
     const abs = join(dir, path);
-    if (kind === "file") {
-      if (!existsSync(abs)) return "removal matched nothing";
-      rmSync(abs);
-    } else {
-      const removed = existsSync(abs) ? applyRemoval(readFileSync(abs, "utf8"), { kind, target }) : null;
-      if (removed === null) return "removal matched nothing";
-      writeFileSync(abs, removed);
-      if (!(await parses(dir, path))) return `removal breaks ${path} syntax`;
-    }
+    const removed = existsSync(abs) ? applyRemoval(readFileSync(abs, "utf8"), { kind, target }) : null;
+    if (removed === null) return "removal matched nothing";
+    writeFileSync(abs, removed);
+    if (!(await parses(dir, path))) return `removal breaks ${path} syntax`;
     const run = await runTests(dir, guard.file, guard.name);
     if (run.timedOut) return "timed out";
     if (run.tests === 0) return "matched no test";
-    return run.green ? "stays green after removal" : null;
+    if (run.green) return "stays green after removal";
+    // A test file that fails to load is red under its own path, never under the guard's test.
+    return run.failed.includes(guard.name) ? null : "removal breaks the test's import, so the test never ran";
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

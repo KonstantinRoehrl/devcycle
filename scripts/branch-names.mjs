@@ -18,4 +18,7 @@ export function defaultBranches(cwd) {
     .filter((name) => name && git("show-ref", "--verify", "--quiet", `refs/heads/${name}`).status === 0);
 }
 
-export const isProtectedBranch = (cwd, name) => INTEGRATION_BRANCHES.includes(name) || defaultBranches(cwd).includes(name);
+export function isProtectedBranch(cwd, name) {
+  if (INTEGRATION_BRANCHES.includes(name)) return true;
+  return defaultBranches(cwd).includes(name);
+}

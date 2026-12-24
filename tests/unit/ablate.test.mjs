@@ -36,27 +36,26 @@ function repo(children, extra = {}) {
 
 test("parseGuards reads guard and eval lines from section 19 only", () => {
   const text = design([GOOD, "  - `P1b` eval `evals/p1b-case` (authored, never run)",
-    '  - `P1c` guard `tests/unit/rule.test.mjs` "limit caps at three" remove section `## Gate` in `playbooks/x.md`',
-    '  - `P1d` guard `tests/unit/rule.test.mjs` "limit caps at three" remove file `scripts/rule.mjs`']);
+    '  - `P1c` guard `tests/unit/rule.test.mjs` "limit caps at three" remove section `## Gate` in `playbooks/x.md`']);
   const { guards, evals, errors } = parseGuards(text);
   assert.deepEqual(errors, []);
   assert.deepEqual(guards.map((g) => [g.id, g.promise, g.removal.kind, g.removal.target, g.removal.path]), [
     ["P1a", "P1", "lines", "if \\(n > 3\\)", "scripts/rule.mjs"],
     ["P1c", "P1", "section", "## Gate", "playbooks/x.md"],
-    ["P1d", "P1", "file", null, "scripts/rule.mjs"],
   ]);
   assert.equal(guards[0].name, "limit caps at three");
   assert.deepEqual(evals, [{ id: "P1b", promise: "P1", dir: "evals/p1b-case" }]);
 });
 
-test("parseGuards reports a malformed line, a duplicate id, a target on a file removal and a bare promise", () => {
+test("parseGuards reports a malformed line, a duplicate id, a file removal and a bare promise", () => {
   const text = design([GOOD, GOOD, "  - `P1e` guard tests/unit/rule.test.mjs limit",
-    '  - `P1f` guard `tests/unit/rule.test.mjs` "x" remove file `a.md` in `b.md`']);
+    '  - `P1f` guard `tests/unit/rule.test.mjs` "x" remove file `scripts/rule.mjs`']);
   const bare = text.replace("## 20.", "- **P2** Nothing guards this.\n\n## 20.");
   const { errors } = parseGuards(bare);
   assert.equal(errors.length, 4, errors.join("\n"));
   assert.ok(errors.some((e) => /P1a/.test(e) && /duplicate/i.test(e)));
   assert.ok(errors.some((e) => /P2/.test(e)));
+  assert.ok(errors.some((e) => /^a promise guard may not remove a whole file.*\(P1f\)/.test(e)), errors.join("\n"));
 });
 
 test("applyRemoval drops matching lines, or a section up to the next heading of its level outside fences", () => {
@@ -88,6 +87,7 @@ const failing = [
   ["a test name that matches nothing", '  - `P1a` guard `tests/unit/rule.test.mjs` "no such test" remove lines `if \\(n > 3\\)` in `scripts/rule.mjs`', /matched no test/],
   ["a removal that matches nothing", '  - `P1a` guard `tests/unit/rule.test.mjs` "limit caps at three" remove lines `^zzz` in `scripts/rule.mjs`', /removal matched nothing/],
   ["a removal that breaks syntax", '  - `P1a` guard `tests/unit/rule.test.mjs` "limit caps at three" remove lines `^}` in `scripts/rule.mjs`', /removal breaks scripts\/rule\.mjs syntax/],
+  ["a removal that breaks the test's import", '  - `P1a` guard `tests/unit/rule.test.mjs` "limit caps at three" remove lines `^\\}$|^  return n;$|if \\(n > 3\\)|^export function limit` in `scripts/rule.mjs`', /removal breaks the test's import, so the test never ran/],
 ];
 for (const [label, line, reason] of failing) {
   test(`--promises fails ${label}`, () => {
