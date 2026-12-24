@@ -11,18 +11,17 @@ never itself mined, so a cold-start repo with no journal falls through to the me
 mining rather than reporting nothing found. One number gates dispatch: an estimated extraction over
 10 MB comes back to you first. Sessions too large to read at all are skipped by default and are not
 counted into that estimate, so they raise no question of their own — the plan's skipped list is named
-inside the 10 MB question when it fires, and `--include-oversized` is what mines them. Each unmined
-slice the resolved profile admits — the memory store at every profile,
-archives/findings/ledgers and user-correction turns at `standard`/`thorough`, raw transcripts at
-`thorough` only — gets one fast-tier dispatch, at most 8 of them in flight at a time, that writes
-and self-verifies its own observation file, so an interrupted run resumes rather than re-mining. A `win`
+inside the 10 MB question when it fires, and `--include-oversized` is what mines them. Every run
+mines the memory store, the archives, findings and ledgers, and the user-correction turns. Each
+unmined slice gets one fast-tier dispatch, at most 8 of them in flight at a time, that writes and
+self-verifies its own observation file, so an interrupted run resumes rather than re-mining. A `win`
 observation additionally carries the independent source role it was grounded in; a win grounded
 only in the implementer's own (execution-stage) work is rejected at the map-stage self-verify and
 dropped from the candidate list, so a self-reported win cannot enter the ledger ungraded. A
 single dispatch then reads the full deduped observation store
 plus the journal's grouped events, assigns every candidate a stable culprit-id before clustering,
-screens for anything sensitive, partitions bulk from explicit candidates, and checks recurrence
-(`standard`/`thorough`) against prior promotions. The result is written as one dated candidate
+screens for anything sensitive, partitions bulk from explicit candidates, and always checks
+recurrence against prior promotions. The result is written as one dated candidate
 JSON and rendered into a proposal document that surfaces the run's graduation, reinforcement, and
 consolidation candidates alongside retirement — now graduation-gated, so a culprit retires only
 once its script check ran green at r3, never on a journal-scored `held`, and a win only once it is

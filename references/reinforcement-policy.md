@@ -10,10 +10,8 @@ count is ever written twice. Code and tests read the block through
 
 ## The fields
 
-- **`severityPercentileByProfile`** — the cost percentile that marks a culprit "severe" for each
-  pipeline profile (`lean`, `standard`, `thorough`). A leaner profile spends fewer rounds
-  chasing findings, so it sets a higher bar; a thorough profile sets a lower one and reinforces
-  more readily. Each value is a percentile strictly inside `(0, 100)`.
+- **`severityPercentile`** — the cost percentile that marks a culprit "severe", strictly inside
+  `(0, 100)`.
 - **`culpritRecurrenceBar`** — how many independent runs must name a culprit before it escalates.
 - **`winRecurrenceBar`** — how many independent runs must ground a win before it reinforces.
 - **`graduationRuns`** — how many runs a reinforced entry survives before it graduates out of the
@@ -55,7 +53,7 @@ block, and the readers pick up the new numbers with no code change.
 <!-- reinforcement-policy:begin -->
 ```json
 {
-  "severityPercentileByProfile": { "lean": 70, "standard": 60, "thorough": 50 },
+  "severityPercentile": 60,
   "culpritRecurrenceBar": 2,
   "winRecurrenceBar": 3,
   "graduationRuns": 3,

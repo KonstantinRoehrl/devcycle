@@ -688,10 +688,13 @@ test("doctor/severity-ranking-and-actionability — findings vocabulary is cited
   assert.ok(t.includes("YYYY-MM-DD-report.md"), "the persisted report's file name changed");
 });
 
-test("learn runs the records' checks through --check-recurrence --run-checks under the resolved profile", () => {
+test("learn runs the records' checks through --check-recurrence --run-checks, and mines the same slices every run", () => {
   const t = read("playbooks/learning-from-sessions.md");
-  assert.ok(t.includes("`--check-recurrence --run-checks --profile <resolved profile>`"));
+  assert.ok(t.includes("`--check-recurrence --run-checks`"));
   assert.ok(hasHeading("playbooks/learning-from-sessions.md", "Cluster, screen, check recurrence"));
+  assert.ok(t.includes("| stage | slice source | `<slice-id>` |\n"), "the slice table changed its columns");
+  for (const slice of ["`memory`", "`archive-<entry id>`", "`<session-id>-corrections`"]) assert.ok(t.includes(slice), slice);
+  assert.doesNotMatch(t, /--profile|`lean`|`thorough`|raw transcripts/);
 });
 
 test("dreaming-across-sessions/contradiction-not-auto-resolved — a contradiction is its own candidate kind", () => {
@@ -712,7 +715,7 @@ test("dreaming-across-sessions/cross-session-evidence — observations carry a c
 
 test("dreaming-across-sessions/dual-invocation-checkpoint — a fresh artifact is reused and the checkpoint advances through its flag", () => {
   const t = read("playbooks/learning-from-sessions.md");
-  assert.ok(hasHeading("playbooks/learning-from-sessions.md", "Profile, instructions, checkpoints"));
+  assert.ok(hasHeading("playbooks/learning-from-sessions.md", "Instructions and checkpoints"));
   assert.ok(t.includes("`artifactFresh`") && t.includes("`artifactPath`"), "the fresh-artifact fields are gone");
   assert.ok(t.includes("--commit-checkpoint"), "the checkpoint flag is gone");
 });

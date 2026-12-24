@@ -2290,7 +2290,7 @@ const reinforcementPolicyFixture = (dir, policy) => {
 test("reinforcement-policy check: a policy whose win bar is not strictly above the culprit bar fails, naming the file", () => {
   const dir = makePluginFixture();
   reinforcementPolicyFixture(dir, {
-    severityPercentileByProfile: { lean: 70, standard: 60, thorough: 50 },
+    severityPercentile: 60,
     culpritRecurrenceBar: 3,
     winRecurrenceBar: 3,
     graduationRuns: 3,

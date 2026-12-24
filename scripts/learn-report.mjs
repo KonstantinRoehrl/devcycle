@@ -164,8 +164,7 @@ function directionNote(c) {
 
 // The routing advisory, as a report section and as the body of
 // docs/devcycle/routing-advisories.md. Advisory only: nothing dispatches on it. Routing changes
-// when a human reads this and sets subagentModel, which references/config.md's resolution order
-// already treats as the one thing that beats the profile.
+// when a human reads this and sets subagentModel, the one setting that changes routing.
 export function routingAdvisoriesSection(a) {
   const lines = [];
   if (!a.cells.length) {
@@ -265,7 +264,7 @@ export function renderLearnReport({ candidates, promotions, outcome = false, ver
   const L = [
     `# Learn Report (${outcome ? "outcome" : "proposal"}) — ${candidates.repo} — ${candidates.generatedAt.slice(0, 10)}`,
     "",
-    `Profile: ${candidates.profile} · Corpus: ${corpus.sessions} sessions (${corpus.from} → ${corpus.to}) · ` +
+    `Corpus: ${corpus.sessions} sessions (${corpus.from} → ${corpus.to}) · ` +
       `Capped: ${corpus.capped ? "yes" : "no"}`,
     journal,
     `Checkpoint: ${checkpoint.before ?? "never"} → ${checkpoint.after}`,
