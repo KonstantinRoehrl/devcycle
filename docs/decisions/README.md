@@ -36,6 +36,30 @@ are evidence of their moment — they get a forward pointer here, never a rewrit
 
 **Supersedes:** 2026-10-23 — `git worktree` stays denied to guarded dispatches, for `git worktree list` only. Its reasons against `add`, `remove` and `prune` stand.
 
+## 2026-12-23 — A one-wave run is walked (#676)
+
+## 2026-12-23 — A one-wave run is walked; execution proves its gate and its dispatches first (#676, #675)
+
+**Decision:** three rules.
+
+1. The one-wave walk: with no `drive:` row, `executionMode` at `ask` or `unattended` and a plan whose Dispatch Map has one wave, `scripts/wave-setup.mjs` returns `manual` with `writeVia: "one-wave"`: the session writes the `manual` row with `via=one-wave`, says that no driver starts, and walks the wave, whatever its model. It reads the plan's wave count and no model. A `via=one-wave` row records the plan, not a choice, so once the plan has more than one wave it decides nothing. These decide as before: any other recorded row; `executionMode=manual` (`via=knob`); a plan with two or more waves, however many are left; a plan with no Dispatch Map; and a driver end that needs an answer: a stop for a person is still asked about, and under `unattended` a stop the session's own gates already settled still starts the driver.
+2. The base proof, the last pre-flight step, walked or driven: `scripts/base-proof.mjs` proves the plan's gate on the untouched base, and `scripts/task-dispatch.mjs` refuses the first implementer until it is green, skipped or accepted. A red is skipped only over paths the gate writes as paths, so `npm test` is asked about although the plan creates `test/`; a bare directory name (`pytest tests`) is asked about too. A proof the Bash tool's timeout cuts off runs again in the background, waited on with `--await`.
+3. The dispatch guard, in every session of the run, not only a `manual` one: `hooks/dispatch-guard.mjs` denies an implementer or task-reviewer dispatch that `task-dispatch.mjs` did not prepare, or whose model it did not route.
+
+**Why:** a one-wave run has no wave boundary, so a second session reloaded what the first had read. A walk on a model above the coordinator's can cost more: the estimate runs up to +$1.25 (Fable 5.2, 40 turns), and is +$0.06 for Fable even at the 17-turn median walked session. It rests on assumed turn counts, which is no basis for a threshold or a question. A gate that was red all along was found only after the first task's review. A session that walked by hand skipped the scripts, and with them the routed model and the depth check, although prose already forbade it.
+
+**Accepted limits:** the walk goes without the four things only the driver brings: the advisor, an approved stronger model, auto permission mode and the usage-limit wait. It can stop at a permission prompt while the user is away. The guard cannot catch a hand-written dispatch sent as another agent type with no brief path, or a `SendMessage` follow-up. It allows malformed input, against `CONTRIBUTING.md`'s rule for enforcement scripts, as `hooks/stop-guard.mjs` does.
+
+**Supersedes:** the 2026-10-29 entry "The unattended knob starts the driver", for one-wave plans only.
+
+```text
+budget: context-budget.json commands/continue.md 94665
+budget: context-budget.json commands/cycle.md 117437
+budget: context-budget.json playbooks/executing-waves.md 137981
+budget: surface-budget.json surfaceTotal 8448
+budget: surface-budget.json allHopsBytes:playbooks/planning-waves.md 153637
+```
+
 ## 2026-12-23 — A run record holds the run's own size, its conditions and an upfront estimate (#683, #689)
 
 **Decision:** `run-record.mjs workload` measures the checkout it is called from, and the commit sensor measures from the branch point nearest to HEAD, as `references/branch.md` § Committing says. `run-record.mjs new` reads the creating session's Claude Code version, model and effort from its transcript, and HEAD, itself. The triage row carries two bands the coordinator guesses from the request, `expectedFiles` and `expectedPackages`. Doctor takes a run's last workload row, gives a run with planned tasks and 0 changed files no size, and decides `missing-workload` once per run. The finish stage, which writes the row by hand where hooks are disabled, reads § Committing itself: a bare mention of the rule is one an agent does not open.

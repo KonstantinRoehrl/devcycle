@@ -2365,6 +2365,29 @@ test("hooks.json loads the hooks module, and the hub's Hooks table carries a row
     assert.ok(hubRows.some((row) => row.includes(`(../${f})`)), `docs/README.md's Hooks table must carry a row for ${f}`);
 });
 
+test("drive.md defines the one-wave row value and writes the manual row from drive.writeVia", () => {
+  const drive = read("references/drive.md");
+  assert.ok(drive.includes("- drive: manual chosen=<stamp> via=<answer|knob|one-wave>"), "the manual row's grammar must hold one-wave");
+  const manualRow = drive.split("\n").find((l) => l.startsWith("| `manual` |"));
+  assert.ok(manualRow.includes("`drive.writeVia`") && manualRow.includes("`one-wave`"), "the manual action must take via= from wave-setup and say why no driver starts");
+  const rowSection = drive.slice(drive.indexOf("**The `drive:` row.**"), drive.indexOf("## Answering a stopped run"));
+  assert.ok(rowSection.includes("in place of any `drive:` row it already has"), "a new row must replace a stale one, never join it");
+  assert.ok(/`via=one-wave` row[^.]*more than one wave/.test(rowSection), "drive.md must say when a one-wave row stops deciding");
+});
+
+test("executing-waves proves the base before wave 1, and drive.md answers a run stopped on it", () => {
+  const waves = read("playbooks/executing-waves.md");
+  const preflight = waves.slice(waves.indexOf("## Pre-flight, before wave 1"), waves.indexOf("## Wave formation"));
+  assert.ok(preflight.includes('scripts/base-proof.mjs" --run'), "the pre-flight must run base-proof.mjs");
+  assert.ok(preflight.includes("`run_in_background`") && preflight.includes("`--await`"), "a gate the foreground call cannot outlast needs a way to end");
+  const drive = read("references/drive.md");
+  const question = drive.slice(drive.indexOf("\n## The base-gate question\n"), drive.indexOf("\n## The start path\n"));
+  assert.ok(question.includes(".devcycle/evidence/base-gate.txt") && question.includes("--await"), "the question must say where an unrunnable proof's reason is and how a slow gate is re-proven");
+  assert.ok(drive.split("\n").some((l) => l.startsWith("| `needs-user` whose `detail` starts `base gate` |") && l.includes("the-base-gate-question")),
+    "the stopped-run table must route a base gate stop to its question");
+  assert.ok(drive.includes("\n## The base-gate question\n") && drive.includes("--accept-red"), "drive.md must own the base-gate question");
+});
+
 // #165/#235/#646 git guard: every devcycle agent is guarded unless exempted, so the tie is behavioural —
 // spawn the hook as each agent whose tools: grants Bash, in both spellings the harness may pass
 // (docs/platform-notes.md § (e)), and expect a hard reset denied. A new Bash agent is covered with no

@@ -11,28 +11,33 @@
 // The dispatch also resolves its own model through scripts/model-policy.mjs: it passes the cycle's
 // ceiling, the task's verified-failure count and plan facts and, for a reviewer, its implementer's
 // class step. The policy's audit string is the ledger line's outcome; the facts go in the dispatch record.
+// Two dispatches are refused before anything is written: one of waves the driver owns, and the cycle's
+// first implementer while the plan's gate is unproven on the base (scripts/base-proof.mjs).
 // Contract: references/ledger.md § Task scripts.
 import { existsSync, mkdirSync, readFileSync, renameSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { spawnSync } from "node:child_process";
 import { advisorUseOfRun } from "./advisor-use.mjs";
 import { atomicWrite } from "./atomic-write.mjs";
+import { baseProofState } from "./base-proof.mjs";
 import { PLUGIN_ROOT_PLACEHOLDER } from "./citation-grammar.mjs";
 import { resolveDepth } from "./depth-probe.mjs";
 import { holdsDriveToken } from "./drive-lock.mjs";
+import { decidingRow } from "./drive-row.mjs";
 import { isMain } from "./is-main.mjs";
 import { matchedLessons } from "./lesson-match.mjs";
 import { fieldText } from "./md-field.mjs";
 import { loadTable, parsePool, rank } from "./model-pool.mjs";
+import { ownScript } from "./own-script.mjs";
 import { attemptFacts, CAPPED_OUTCOME_RE, cappedOutcome, ceilingFrom, classStepOf, escalationPlanHash, escalationTarget, loadPolicy, parseEscalateToken, ranModelOf, resolveRole, runAdvisor } from "./model-policy.mjs";
 import { parseRecordedLine } from "./resolve-knobs.mjs";
 import { runRows } from "./run-record.mjs";
 import { CLOSED_STAGE, PLUGIN_ROOT, loadStages } from "./stage-entry.mjs";
 import { now } from "./stamp.mjs";
 import {
-  UsageError, appendLedgerLine, checkIds, countFlag, latestKeyed, ledgerKey, nextReviewRound,
-  nextRetry, routingAudit, runTaskScript, taskEntries, taskFacts, taskFiles, taskFlags, taskGate,
-  verifiedFailures, workTreeRoot,
+  UsageError, appendLedgerLine, checkIds, countFlag, latestKeyed, ledgerEntries, ledgerKey, ledgerPlan,
+  ledgerPlanText, nextReviewRound, nextRetry, routingAudit, runTaskScript, taskEntries, taskFacts, taskFiles,
+  taskFlags, taskGate, verifiedFailures, workTreeRoot,
 } from "./task-ledger.mjs";
 
 const FLAGS = {
@@ -122,28 +127,56 @@ function isStage(stage) {
   }
 }
 
+// The state file beside the ledger, or null when there is none to read.
+function stateBeside(ledger, cwd) {
+  const path = join(dirname(resolve(cwd, ledger)), "state.md");
+  try {
+    return { path, text: readFileSync(path, "utf8") };
+  } catch {
+    return null;
+  }
+}
+
 // The state file beside the ledger records whose waves these are (references/drive.md § Drive actions):
 // an `auto` drive row, or no row under a recorded unattended knob, gives them to the driver, and
 // only a session that driver started holds its token. The driver walks the execution stage alone,
 // so at any other stage a dispatch proceeds; a stage missing or outside the enum refuses as if at
 // execution. No state file records no mode, so nothing is refused.
 function refuseDriverOwnedWaves(ledger, cwd) {
-  const statePath = join(dirname(resolve(cwd, ledger)), "state.md");
-  let stateText;
-  try {
-    stateText = readFileSync(statePath, "utf8");
-  } catch {
-    return;
-  }
+  const state = stateBeside(ledger, cwd);
+  if (!state) return;
+  const { path: statePath, text: stateText } = state;
   const stage = fieldText(stateText, "stage");
   if (stage !== "execution" && isStage(stage)) return;
-  const row = fieldText(stateText, "drive");
+  const written = fieldText(stateText, "drive");
+  const row = decidingRow(written, ledgerPlanText(resolve(cwd, ledger)));
   const unattended = parseRecordedLine(fieldText(stateText, "knobs")).executionMode === "unattended";
-  const recorded = /^auto\b/.test(row) ? "a drive: auto row" : !row && unattended ? "executionMode=unattended and no drive: row" : null;
+  // A row the file holds but that does not decide is named, so the message agrees with what the file shows.
+  const without = written
+    ? `, and its \`drive: ${written}\` row is disregarded because it was recorded while the plan had one wave and the plan now has several`
+    : " and no drive: row";
+  const recorded = /^auto\b/.test(row) ? "a drive: auto row" : !row && unattended ? `executionMode=unattended${without}` : null;
   if (!recorded || holdsDriveToken(dirname(dirname(statePath)), statePath, process.env.DEVCYCLE_DRIVE_TOKEN)) return;
   throw new UsageError(
     `${statePath} records ${recorded}, so its waves run under the driver, and this session holds no live driver's token: ` +
       `run /devcycle:continue so its drive step starts or attaches to the driver, or answer "Walk the waves manually" there to record a manual walk`,
+  );
+}
+
+// The cycle's first implementer waits for the plan's gate to be proven on the untouched base: a red
+// there would otherwise surface as that task's failed commit, after it was built and reviewed. Only at
+// execution; with no state file or no plan to read, nothing is refused.
+function refuseUnprovenBase(ledger, run, cwd) {
+  const stateText = stateBeside(ledger, cwd)?.text;
+  if (!stateText || fieldText(stateText, "stage") !== "execution") return;
+  const path = resolve(cwd, ledger);
+  const planText = ledgerPlanText(path);
+  if (planText === null) return;
+  const { gate, status, needed } = baseProofState(planText, ledgerEntries(path));
+  if (!needed) return;
+  throw new UsageError(
+    `the first implementer waits for the plan's gate \`${gate}\`, which has ${status ? `a proof recorded ${status}` : "no proof"} on the untouched base: ` +
+      `run \`${ownScript("base-proof.mjs")} --run ${run} --plan ${ledgerPlan(path)}\` and dispatch once it answers proceed`,
   );
 }
 
@@ -311,6 +344,7 @@ export function dispatch(argv, brief, cwd = process.cwd()) {
   const root = workTreeRoot(cwd);
   const ledger = flags["--ledger"] ?? join(root, ".devcycle/ledger.md");
   refuseDriverOwnedWaves(ledger, cwd);
+  if (role === "implementer") refuseUnprovenBase(ledger, run, cwd);
   const event = role === "implementer" ? "dispatched" : "review-round";
   const round = reattempt ? reattemptRound(ledger, task, role) : roundFlag ?? 0;
   if (role === "reviewer") {

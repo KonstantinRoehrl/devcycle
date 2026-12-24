@@ -18,8 +18,8 @@ const PHASES = ["before", "after", "red"];
 // Under the Bash tool's timeout ceiling (`bash-timeout-ceiling`, `references/platform-sources.md` § Facts), so one --await is always one bounded foreground call.
 export const AWAIT_TIMEOUT_MS = Number(process.env.DEVCYCLE_AWAIT_TIMEOUT_MS) || 9 * 60_000;
 // A capture backgrounded a moment ago may not have written its marker yet.
-const AWAIT_START_GRACE_MS = Number(process.env.DEVCYCLE_AWAIT_START_GRACE_MS) || 5_000;
-const AWAIT_POLL_MS = 200;
+export const AWAIT_START_GRACE_MS = Number(process.env.DEVCYCLE_AWAIT_START_GRACE_MS) || 5_000;
+export const AWAIT_POLL_MS = 200;
 
 const capturePaths = (root, task, phase) => {
   const rel = `.devcycle/evidence/${task}-${phase}.txt`;
@@ -29,14 +29,14 @@ const reportLines = (phase, evidenceClass, cmd, rel, status) => {
   const label = phase[0].toUpperCase() + phase.slice(1);
   return [...(phase === "red" ? [] : [`- Evidence: ${evidenceClass} | cmd: ${cmd}`]), `- ${label}: ${rel} (exit ${status})`];
 };
-const readMarker = (path) => {
+export const readMarker = (path) => {
   try {
     return JSON.parse(readFileSync(path, "utf8"));
   } catch {
     return null;
   }
 };
-const alive = (pid) => {
+export const alive = (pid) => {
   try {
     process.kill(pid, 0);
     return true;
