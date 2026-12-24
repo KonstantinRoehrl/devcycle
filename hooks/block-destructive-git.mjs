@@ -76,7 +76,9 @@
 // model), repo content piped into a shell (`git show HEAD:x.sh | sh`, `| tee >(sh)`, already
 // allowed), a heredoc with no line that is itself a discarding git which a script already on disk runs as
 // shell (`cat > s <<'EOF' … node run-it.mjs s`) or which is written to a Python or JavaScript file, with
-// that language's import in it, and then run by the line's only program, a program that assembles a process call or a git
+// that language's import in it, and then run by the line's only program, or which is run through a program
+// whose generator is a file of another name, is read through `/dev/stdin` or is looped over with it under
+// one command, a program that assembles a process call or a git
 // command out of pieces, or a Node program that runs one through this project's own code imported by path,
 // a variable the line does
 // not assign in front of a script path (`node $S/x.mjs`, trusted to be a path), a named `npx` checker or
@@ -1695,8 +1697,12 @@ function programsOnLine({ line, tokens }, onwards) {
       else if (option[1]) found.push(program(rest[j], option[1]));
       else found.push(program(rest[(j += 1)] ?? ""));
     }
-  } else if (onwards && (name === "echo" || name === "printf")) found.push(fragment(rest.map(unquoted).join(" ")));
-  else if (onwards && !SEARCHES.has(name) && !(name === "git" && rest.includes("grep"))) {
+  } else if (onwards && (name === "echo" || name === "printf")) {
+    const text = rest.map(unquoted);
+    found.push(fragment(text.join(" ")));
+    // `printf` reuses its format for each argument, so a line break may stand between any two.
+    if (name === "printf" && text.length > 1) found.push(fragment(text.join("\n")));
+  } else if (onwards && !SEARCHES.has(name) && !(name === "git" && rest.includes("grep"))) {
     for (const word of rest) if (unquoted(word) !== word) found.push(fragment(unquoted(word)));
   }
   return found;

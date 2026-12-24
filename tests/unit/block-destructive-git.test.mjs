@@ -1999,7 +1999,7 @@ const DISCARDING_LINES = [
   "GIT_DIR=$(git rev-parse --git-dir) $(which git) reset --hard",
   // Each beside a form that only looks, in HARMLESS_LINES.
   "git stash $OP", "git stash list; git stash", "git clean -nd --no-dry-run", "git clean -n $FLAGS", "git clean -d -- -n",
-  "git reset --help", "git checkout --help",
+  "git reset --help", "git checkout --help", "git stash show -p --output=f",
   "git reset --hard", "  git reset --hard", "cd x && git reset --hard", "true; git stash", "ls | git checkout -- .",
   "then git stash", "do git checkout -- \"$f\"", "! git reset --hard", "{ git clean -fd; }", "(git reset --hard)",
   "sudo git clean -fd", "X=1 git reset --hard", "timeout 30 git stash", "env -u X git reset --hard", "sh -c 'git reset --hard'",
@@ -2101,6 +2101,30 @@ test("the word import in ordinary text is no import", () => {
     "jq -rn '\"import sh\"' > t.py; python3 t.py", "env CODE='import sh' python3 -c \"$CODE\"", "x=$(echo 'import sh' > t.py); python3 t.py",
   ].map((after) => written(note, after, "r.md")), (cmd) => decide(IMPLEMENTER, cmd));
   decideAll("deny", [written("import os, sh\nrun `git reset --hard`", "node x.mjs r.md", "r.md")], (cmd) => decide(IMPLEMENTER, cmd));
+});
+
+// `printf` reuses its format for each argument, so it can write a program one argument to a line.
+const RUN_BY_ARGUMENT = `'from subprocess import run' 'run(["sh", "s.sh"])'`;
+const PRINTED_PROGRAMS = [
+  `printf '%s\\n' ${RUN_BY_ARGUMENT}`,
+  `printf '%s\\n' 'from os import system' 'system("sh s.sh")'`,
+  `printf '%s\\n' 'import pexpect' 'pexpect.run("sh s.sh")'`,
+  `printf '%s\\n%s\\n' ${RUN_BY_ARGUMENT}`,
+  `printf '%s\\n' 'from subprocess import run' '' 'run(["sh", "s.sh"])'`,
+];
+
+test("a program printf writes one argument to a line is read line by line", () => {
+  const behind = (git) => [
+    ...PRINTED_PROGRAMS.map((print) => `${print} > x.py\npython3 x.py`),
+    `printf '%s\\n' ${RUN_BY_ARGUMENT} | python3`,
+  ].map((after) => written(git, after, "s.sh"));
+  decideAll("deny", behind("git rebase main"), (cmd) => decide(IMPLEMENTER, cmd));
+  for (const cwd of [cycleDir(stateAt("execution")), drivenDir({ live: true })])
+    decideAll("deny", behind("op=stash; git $op"), (cmd) => decideMain(cwd, cmd));
+  decideAll("allow", [
+    "node x.mjs; printf '%s %s\\n' 'import check:' \"$?\" >> log.txt",
+    "node x.mjs; printf '%s\\n' 'files read' 'import check:' \"$?\" >> log.txt",
+  ].map(noted), (cmd) => decide(IMPLEMENTER, cmd));
 });
 
 test("a denial for a program that may start processes names the program and what starts them", () => {

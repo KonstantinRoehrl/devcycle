@@ -273,7 +273,9 @@ work: a quoted heredoc is text when nothing on its own line could run it as shel
 makes it a script. A dispatch is also denied the spelling a shell on the line runs
 (`cat <<'EOF' > s.sh … bash s.sh`). Both allowed forms are among the hook header's stated bounds — the
 Write tool or a second Bash call could write the script just as well — so a cooperative dispatch is the
-line of defence there.
+line of defence there. Allowed too, unless a line of the script is itself such a git, is a script run
+through a program whose generator is a file not named `.py`, `.js`, `.mjs` or `.cjs`, is read through
+`/dev/stdin` or is looped over with it under one command.
 
 ### Pointing `core.worktree` back at the locked checkout from another repo is allowed (low)
 
