@@ -1,5 +1,4 @@
-// Shared semver helpers: the version pattern and the dotted major.minor.patch compare, one
-// definition for every script that reads a version.
+// Shared semver helpers: the version pattern and the dotted major.minor.patch compare.
 export const SEMVER_RE = /^\d+\.\d+\.\d+$/;
 
 export function cmpSemver(a, b) {
