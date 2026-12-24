@@ -268,11 +268,12 @@ through such a launcher.
 
 `echo 'git reset --hard' > s; sh s` is allowed in every origin: the guard has no detector for a script
 that `echo` or `printf` writes to a file. So is `cat > s <<'EOF' … EOF; node run-it.mjs s`, where a
-script already on disk runs the file, because a quoted heredoc is text when nothing on its own line
-could run it as shell; a dispatch is still denied the spelling a shell on the line runs
-(`cat <<'EOF' > s.sh … bash s.sh`). Both are among the hook header's stated bounds — the Write tool or
-a second Bash call could write the script just as well — so a cooperative dispatch is the line of
-defence there.
+script already on disk runs the file, but only when no line of the body is itself a git which discards
+work: a quoted heredoc is text when nothing on its own line could run it as shell, and such a line
+makes it a script. A dispatch is also denied the spelling a shell on the line runs
+(`cat <<'EOF' > s.sh … bash s.sh`). Both allowed forms are among the hook header's stated bounds — the
+Write tool or a second Bash call could write the script just as well — so a cooperative dispatch is the
+line of defence there.
 
 ### Pointing `core.worktree` back at the locked checkout from another repo is allowed (low)
 

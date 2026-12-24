@@ -103,9 +103,36 @@ const EXPRESSION = /\s*(?:["'`$([]|[\w$.]*[ \t]*[)([+,])/y;
 // Python's statements, at a statement's start; in a fragment of a command line, anywhere.
 const PYTHON_IMPORT = /(?:^|[;:])[ \t]*(?:from[ \t]+([\w.]+)[ \t]+)?import\b[ \t]*/gm;
 const FRAGMENT_IMPORT = /(?<![\w.])(?:from[ \t]+([\w.]+)[ \t]+)?import\b[ \t]*/g;
-const ITEM = /^\s*([\w.]+)(\s+as\s+\w+)?\s*$/;
-const LIST = /[^\n;#]*/y;
+const ITEM = /^\s*(\w+(?:\.\w+)*)(\s+as\s+\w+)?\s*$/;
+// A name with another word or a colon behind it: no statement takes it, whatever completes the line.
+const NO_IMPORT = /^\s*\w+(?:\.\w+)*(?:[ \t]*:|[ \t]+(?!as\b)[A-Za-z_])/;
 const LONGEST_LIST = 2000;
+const LIST = new RegExp(String.raw`[^\n;#]{0,${LONGEST_LIST}}`, "y");
+
+// What only prose says in a body of no known language: builders listed in brackets behind a word or a
+// code span, and a plain word before `process[`, which no JavaScript statement has. `x = (eval, exec)`,
+// `map(eval, rows)`, `for f in (eval, exec):` and `process[name]` stay code.
+const BUILDER_LIST = new RegExp(String.raw`((?<![\w$])[A-Za-z]+|\x60)([ \t]+\(${BUILDERS}(?:,[ \t]*${BUILDERS})*\)(?![ \t]*(?:[(\[:]|\.\w)))`, "g");
+const WORD_BEFORE_PROCESS = /((?<![\w$.])[A-Za-z]+[ \t]+)(process)(?=[ \t]*\[)/g;
+// The words behind which `process` and its bracket are still JavaScript, and those behind which a
+// bracket is still an expression.
+const JS_WORDS = ["await", "case", "const", "delete", "do", "else", "in", "instanceof", "let", "new", "of", "return", "throw", "typeof", "var", "void", "yield"];
+const BEFORE_PROCESS = new Set(JS_WORDS);
+const BEFORE_A_BRACKET = new Set([...JS_WORDS, "and", "assert", "elif", "if", "lambda", "not", "or", "while", "with"]);
+const withoutProse = (text) => text
+  .replace(BUILDER_LIST, (found, before, list) => (BEFORE_A_BRACKET.has(before) ? found : before + blank(list)))
+  .replace(WORD_BEFORE_PROCESS, (found, word, name) => (BEFORE_PROCESS.has(word.trim()) ? found : word + blank(name)));
+
+// Behind a `:` Python takes a statement only where the line heads a compound statement, or closes a
+// bracket an earlier line opened.
+const HEADER = /^[ \t]*(?:async[ \t]+)?(?:if|elif|else|try|except|finally|for|while|with|def|class|match|case)\b|^[^([{]*[)\]}]/;
+const LONGEST_HEADER = 200;
+function followsAHeader(code, at) {
+  const before = code.slice(Math.max(0, at - LONGEST_HEADER), at);
+  const start = before.lastIndexOf("\n");
+  // A line longer than is read is judged as code.
+  return (start === -1 && at > LONGEST_HEADER) || HEADER.test(before.slice(start + 1));
+}
 
 const stickyAt = (pattern, text, at) => {
   pattern.lastIndex = at;
@@ -135,18 +162,24 @@ function pythonImport(code, match) {
   if (grouped && module === undefined) return { starts: true, unread: true };
   // No name at all is no import: Python runs nothing of a file that says so.
   if (!grouped && !list.trim()) return { starts: false, end: at };
-  const items = list.split(",");
+  const star = module !== undefined && list.trim() === "*";
+  const items = star ? [] : list.split(",");
   if (grouped && items.length > 1 && !items.at(-1).trim()) items.pop();
+  // The whole list is read before any name of it counts: one item that is no module name makes it no
+  // statement. A list longer than is read ends in half a word, which says nothing by itself.
+  const cut = !grouped && list.length === LONGEST_LIST;
+  if (items.some((item, k) => !ITEM.test(item) && !(cut && k === items.length - 1 && !NO_IMPORT.test(item))))
+    return { starts: true, unread: true, noStatement: !grouped && items.some((item) => NO_IMPORT.test(item)) };
+  if (cut) return { starts: true, cause: "an import list too long to read" };
   const allowed = (name) => PYTHON_MODULES.has(name.split(".")[0]) && !/^logging\.config\b/.test(name);
   if (module !== undefined) {
     if (!allowed(module)) return imports(module);
     // `*` brings in the starting names with the rest; `logging` does not export its `config`.
-    if (list.trim() === "*") return module === "os" || module === "yaml" ? imports(`${module}.*`) : { starts: false, end: at };
+    if (star) return module === "os" || module === "yaml" ? imports(`${module}.*`) : { starts: false, end: at };
   }
   let bindsOs = false;
   for (const item of items) {
-    const [, name, alias] = ITEM.exec(item) ?? [];
-    if (name === undefined) return { starts: true, unread: true };
+    const [, name, alias] = ITEM.exec(item);
     if (PYTHON_STARTERS.get(module)?.test(name)) return imports(`${module}.${name}`);
     if (module !== undefined) continue;
     if (!allowed(name) || (name === "os" && alias)) return imports(alias ? item.trim() : name);
@@ -169,6 +202,9 @@ export function processCause(text, { language, stringsAreData = false, fragment 
   let code = (codeOf[language]?.(text, !stringsAreData) ?? text).replace(/\\\n/g, "  ");
   // `echo` and `printf` may write a line break for a `\n` and a tab for a `\t`.
   if (fragment) code = code.replace(/\\[nt]/g, (escape) => (escape === "\\n" ? " \n" : "  "));
+  // A body of no known language may be a report.
+  const mayBeProse = !language && !fragment;
+  if (mayBeProse) code = withoutProse(code);
   for (const call of CALLS) {
     const found = call.exec(code);
     if (found) return `\`${found[0].replace(/^[\s=(,:[]+|[\s([]+$/g, "")}\``;
@@ -207,10 +243,12 @@ export function processCause(text, { language, stringsAreData = false, fragment 
   for (const match of code.matchAll(fragment ? FRAGMENT_IMPORT : PYTHON_IMPORT)) {
     const keyword = match.index + match[0].lastIndexOf("import");
     if (read.has(keyword) || (match[1] === undefined && /^[ \t]*[(.]/.test(code.slice(keyword + 6, keyword + 8)))) continue;
+    if (mayBeProse && match[0].startsWith(":") && !followsAHeader(code, match.index)) continue;
     const statement = pythonImport(code, match);
     // In text of no known language, words that are no import statement are prose: a line that starts
-    // with `import`, and whatever follows a `;` or `:`.
-    if (statement.unread && !language && !fragment && (match[1] === undefined || /^[;:]/.test(match[0]))) continue;
+    // with `import`, and whatever follows a `;` or `:`. In a fragment of the command line, which the shell
+    // or `printf` may still complete, only words that no statement takes are.
+    if (statement.unread && !language && (fragment ? statement.noStatement : match[1] === undefined || /^[;:]/.test(match[0]))) continue;
     if (statement.starts) return statement.cause ?? "an import the guard cannot read";
     statements.push([match.index, statement.end]);
     bindsOs ||= statement.bindsOs;

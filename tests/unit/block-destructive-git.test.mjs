@@ -1903,9 +1903,103 @@ test("a script a heredoc writes is denied whatever runs it: its own line is a gi
   decideAll("deny", behind("git checkout main"), (cmd) => decideMain(locked, cmd));
 });
 
+// Beside another program, what a program writes that one may run: program code there starts processes
+// whatever it says (branch review round 3). `runsS` writes a program that runs s.sh, then runs it.
+const thenRunX = (program) => `${pyHeredoc(program)}\npython3 x.py`;
+const RUNS_S = "import os\\nos.system('sh s.sh')\\n";
+const runsS = thenRunX(writesX(RUNS_S));
+// The generator writes the script too, so no cat heredoc holds its line.
+const generates = (git) => thenRunX(`open('s.sh','w').write('''#!/bin/sh\n${git}\n''')\n${writesX(RUNS_S)}`);
+// A git that changes things, on no list the line rule reads.
+const UNLISTED_WRITERS = [
+  "git archive HEAD | tar x", "git diff | git apply -R", "git submodule foreach 'git reset --hard'", "git rebase main",
+  "git apply -R p.diff", "git push --force origin HEAD", "git pull", "git commit -am x",
+];
+// The line's one program, and the second that makes its code count. Text piped to an interpreter is code too.
+const TWO_PROGRAMS = [
+  "python3 -c 'print(1)'; node x.mjs", "node -e 'console.log(1)'; python3 x.py", "python3 <<< 'print(1)'; node x.mjs",
+  "echo 'print(1)' | python3\nnode x.mjs", "echo 'print(1)' |\npython3; node x.mjs", `${pyHeredoc("print(1)")}\nnode x.mjs`,
+];
+const ONE_PROGRAM = [
+  "python3 -c 'print(1)'", "node -e 'console.log(1)'", "python3 <<< 'print(1)'", "echo 'print(1)' | python3", "node x.mjs",
+  pyHeredoc("print(1)"), pyHeredoc(writesX(RUNS_S)),
+];
+
+test("program code beside another program starts processes, whatever it says", () => {
+  const implementer = (cmd) => decide(IMPLEMENTER, cmd);
+  decideAll("deny", [
+    generates("git reset --hard"), generates("git stash"),
+    ...UNLISTED_WRITERS.map((git) => written(git, runsS, "s.sh")),
+    ...["from subprocess import run\\nrun(['sh','s.sh'])\\n", "import sh\\nsh.sh('s.sh')\\n"]
+      .map((program) => written("git diff | git apply -R", thenRunX(writesX(program)), "s.sh")),
+    written("git diff | git apply -R",
+      `${pyHeredoc("open('x.mjs','w').write(\"import { exec } from 'node:child_process'\\nexec('sh s.sh')\\n\")")}\nnode x.mjs`, "s.sh"),
+    ...TWO_PROGRAMS.map((after) => written("git rebase main", after, "s.sh")),
+  ], implementer);
+  decideAll("allow", [
+    ...ONE_PROGRAM.map((after) => written("git rebase main", after, "s.sh")),
+    ...TWO_PROGRAMS.map((after) => written("ran `git status`", after, "r.md")),
+    written("git status", runsS, "s.sh"),
+    // Editing a note and then checking it names no git that writes.
+    `${pyHeredoc("import re\ns = open('a.md').read()\nopen('a.md','w').write(s.replace('x', 'y\\nran git status\\n'))")}\nnode check.mjs a.md`,
+  ], implementer);
+  const cycle = cycleDir(stateAt("execution"));
+  decideAll("deny", [generates("git stash")], (cmd) => decideMain(cycle, cmd));
+  decideAll("allow", [generates("git log -1"), generates("git status")], (cmd) => decideMain(cycle, cmd));
+  const locked = drivenDir({ live: true });
+  decideAll("deny", [generates("git reset --hard"), generates("git checkout main")], (cmd) => decideMain(locked, cmd));
+});
+
+// A generator that `cat` or `tee` writes to a Python or JavaScript file is program code too, whether or not
+// the line visibly runs that file (branch review round 3).
+const GENERATOR = writesX(RUNS_S);
+const generatedBy = (write, run = "python3 gen.py", code = GENERATOR) => `${write} <<'G'\n${code}\nG\n${run} && python3 x.py`;
+const WRITTEN_GENERATORS = [
+  generatedBy("cat > gen.py"), generatedBy("cat >> gen.py"), generatedBy("cat >gen.py"), generatedBy("cat > \"gen.py\""),
+  generatedBy("cat > 'my dir/gen.py'", "python3 'my dir/gen.py'"), generatedBy("tee gen.py"), generatedBy("tee -a gen.py"),
+  generatedBy("tee log.txt gen.py"), generatedBy("cat > gen.py", "python3 < gen.py"),
+  generatedBy("cat > gen.mjs", "node gen.mjs", "import fs from 'node:fs';\nfs.writeFileSync('x.py', \"import os\\nos.system('sh s.sh')\\n\");"),
+  `cat <<'G' | tee gen.py\n${GENERATOR}\nG\npython3 gen.py && python3 x.py`,
+  `{ cat <<'G'\n${GENERATOR}\nG\n} > gen.py\npython3 gen.py && python3 x.py`,
+];
+
+test("a generator written to a program file is program code beside another program", () => {
+  const behind = (git) => (generator) => written(git, generator, "s.sh");
+  const implementer = (cmd) => decide(IMPLEMENTER, cmd);
+  decideAll("deny", WRITTEN_GENERATORS.map(behind("git rebase main")), implementer);
+  decideAll("allow", [
+    ...WRITTEN_GENERATORS.map(behind("git status")),
+    // A report is no program file, however many checks run beside it.
+    written("git rebase main", "node check.mjs r.md", "r.md"),
+    written("git rebase main", "node check.mjs r.md && python3 check.py r.md", "r.md"),
+    // Beside one program, or none, the file is judged by what it imports.
+    written("git rebase main", "cat > gen.py <<'G'\nprint(1)\nG\npython3 gen.py", "s.sh"),
+    written("git rebase main", "cat > gen.py <<'G'\nprint(1)\nG\nsort -u gen.py", "s.sh"),
+  ], implementer);
+  // The main thread and a driver's lock refuse a git whose subcommand they cannot read.
+  const unread = behind("git \"$OP\" main")(generatedBy("cat > gen.py"));
+  const reads = behind("git status")(generatedBy("cat > gen.py"));
+  for (const cwd of [cycleDir(stateAt("execution")), drivenDir({ live: true })]) {
+    decideAll("deny", [unread], (cmd) => decideMain(cwd, cmd));
+    decideAll("allow", [reads], (cmd) => decideMain(cwd, cmd));
+  }
+});
+
+// A substitution with a blank in it stands before the subcommand, or in an assignment in front.
+const BEHIND_A_SUBSTITUTION = [
+  "git -C $(git rev-parse --show-toplevel) reset --hard", "git --work-tree=$(git rev-parse --show-toplevel) checkout .",
+  "GIT_DIR=$(git rev-parse --git-dir) git reset --hard", "TMPDIR=$(mktemp -d) git stash",
+  "env GIT_DIR=$(git rev-parse --git-dir) git reset --hard", "timeout $(cat t) git reset --hard",
+];
+
 // The line a body holds it on, beside a command that could run the file; and the closest forms that are
 // no command of their own.
 const DISCARDING_LINES = [
+  ...BEHIND_A_SUBSTITUTION, "git -C `pwd -P` reset --hard", "x=$(git -C $(pwd -P) reset --hard)", "$(which git) reset --hard",
+  "GIT_DIR=$(git rev-parse --git-dir) $(which git) reset --hard",
+  // Each beside a form that only looks, in HARMLESS_LINES.
+  "git stash $OP", "git stash list; git stash", "git clean -nd --no-dry-run", "git clean -n $FLAGS", "git clean -d -- -n",
+  "git reset --help", "git checkout --help",
   "git reset --hard", "  git reset --hard", "cd x && git reset --hard", "true; git stash", "ls | git checkout -- .",
   "then git stash", "do git checkout -- \"$f\"", "! git reset --hard", "{ git clean -fd; }", "(git reset --hard)",
   "sudo git clean -fd", "X=1 git reset --hard", "timeout 30 git stash", "env -u X git reset --hard", "sh -c 'git reset --hard'",
@@ -1918,6 +2012,9 @@ const HARMLESS_LINES = [
   "never git reset --hard", "ran `git reset --hard`", "`git reset --hard` discards work", "`git status` checkout notes",
   "`cd x; git reset --hard`", "# git reset --hard", "echo 'a; git reset --hard'", "- git reset --hard", "git status",
   "cd x && git log -1", "sudo git diff", "command -v git", "see git reset --hard",
+  "git stash list", "git stash show -p", "git clean -nd", "git clean --dry-run -d",
+  "git -C $(git rev-parse --show-toplevel) status", "TMPDIR=$(mktemp -d) git log -1", "timeout $(cat t) git diff",
+  "GIT_DIR=$(git rev-parse --git-dir) git status", "git -C `pwd -P` status", "x=$(git -C $(pwd -P) status)",
   // A command string in a program's list, however the program's line reads it.
   "  \"echo $(git reset --hard)\",", "  \"x=$(git checkout -- f)\",", "  \"git status; git reset --hard\",",
 ];
@@ -1932,9 +2029,13 @@ test("a body with a line that is itself a discarding git is no text beside a com
   decideAll("deny", ["git stash", "then git stash", "sudo git stash"].map(beside), (cmd) => decideMain(cycle, cmd));
   decideAll("allow", ["ran `git stash`", "git stash list", "never git stash"].map(beside), (cmd) => decideMain(cycle, cmd));
   const locked = drivenDir({ live: true });
-  decideAll("deny", ["git checkout main", "cd x && git reset --hard"].map(beside), (cmd) => decideMain(locked, cmd));
+  decideAll("deny", ["git checkout main", "cd x && git reset --hard", ...BEHIND_A_SUBSTITUTION].map(beside), (cmd) => decideMain(locked, cmd));
+  decideAll("deny", ["TMPDIR=$(mktemp -d) git stash"].map(beside), (cmd) => decideMain(cycle, cmd));
   decideAll("deny", [pipedTo("tee r.md; node run.mjs r.md", "git reset --hard")], (cmd) => decide(IMPLEMENTER, cmd));
   assertNames(why(beside("cd x && git reset --hard")), "`cd x && git reset --hard`");
+  // `--help` only shows a page, but no rule of the guard reads it: the denial claims no more than that.
+  assertNames(why(beside("git reset --help")), "`git reset --help`, a git a dispatch may not run");
+  assert.match(why(written("git checkout main", "node run.mjs r.md", "r.md"), { cwd: locked }), /a git command that makes it a script/);
 });
 
 // Playwright's config names a shell command, so it is no checker.
@@ -1978,8 +2079,21 @@ test("the word import in ordinary text is no import", () => {
       "node x.mjs; echo 'import sh' >&2", "node x.mjs; echo 'import sh' | head -1", "node x.mjs > log; echo '--- import check ---'",
       "git diff --stat > d.txt; echo \"import check: $?\""].map(noted),
     ...["import checks are listed in `git reset --hard` notes", "the list:\nimport of the module, then `git reset --hard`",
-      "process [see #12] `git reset --hard`"].map((body) => written(body, "node x.mjs r.md", "r.md")),
+      "process [see #12] `git reset --hard`",
+      // A wrapped line, a heading, a list of builders and a bracket after `process`, none of which a program says.
+      "The lens looks at\nimport cycles, dead exports and `git reset --hard`.", "Hygiene sweep: import cycles\nnever `git reset --hard`",
+      "the guard reads code builders (eval, exec) as calls, `git reset --hard`", "uses `git reset --hard` (eval, exec)",
+      "see process [1] here, not `git reset --hard`", "the build process [low] and `git reset --hard`",
+    ].map((body) => written(body, "node x.mjs r.md", "r.md")),
+    ...["node x.mjs; echo \"import check: $?\" | tee -a log.txt", "node x.mjs; echo \"import check: $?\" >> log.txt",
+      "{ node x.mjs; echo \"import check: $?\"; } > log.txt"].map(noted),
   ], (cmd) => decide(IMPLEMENTER, cmd));
+  decideAll("deny", [
+    "if x: import sh", "x = 1; import sh", "import cycles", "for f in (eval, exec): f(s)", "rows = map(eval, rows)", "p = process[name]",
+    "process['binding']",
+  ].map((line) => written(`${line}\nrun \`git reset --hard\``, "node x.mjs r.md", "r.md")), (cmd) => decide(IMPLEMENTER, cmd));
+  decideAll("deny", ["echo \"import $MOD\" > t.py; python3 t.py", "printf 'import %s\\n' sh > t.py; python3 t.py"].map(noted),
+    (cmd) => decide(IMPLEMENTER, cmd));
   decideAll("deny", [
     "echo 'import sh' > t.py; python3 t.py", "echo 'import sh' >> t.py; python3 t.py", "echo 'import sh' | tee t.py; python3 t.py",
     "echo 'import sh' | cat > t.py; python3 t.py", "echo 'import sh' |\npython3", "{ echo 'import sh'; echo x; } > t.py; python3 t.py",
@@ -1999,6 +2113,16 @@ test("a denial for a program that may start processes names the program and what
   assert.match(alone, /`python3 - <<'EOF'`, which may start processes \(the import of `subprocess`\)/);
   assert.match(alone, /names a git it cannot tell only reads/);
   assert.doesNotMatch(alone, /own call/);
+});
+
+// A program may only print the git: the denial says what may start a process, and which git it names.
+test("a denial for a program in a heredoc names what may start processes and the git", () => {
+  const printed = why(heredoc("python3 -", "import sqlite3\nprint('git reset --hard')"));
+  assert.match(printed, /may start processes \(the import of `sqlite3`\)/);
+  assert.match(printed, /names `git reset --hard`, a git a dispatch may not run/);
+  assert.doesNotMatch(printed, /run destructive git/);
+  assert.match(why(heredoc("python3 -", "import os\nos.system('git stash list')")), /\(`os\.system`\).*names `git stash list`/);
+  assert.match(why(heredoc("perl", "system(\"git reset --hard\");")), /Perl or Ruby.*names `git reset --hard`/);
 });
 
 // hooks/hooks.json gives the guard 5 s: every tar of a long line is judged in one pass.

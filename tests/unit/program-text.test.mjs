@@ -134,6 +134,36 @@ test("a line of prose that starts with `import`, or names a process in brackets,
   all(true, ["import sh", "import os, sh", "  import pexpect as p", "from sh import (", "process['bind' + 'ing']", "process[name]", "process ['binding']"]);
 });
 
+// A report is read whole before a word in it counts: what no program says is prose (branch review round 3).
+test("what no program can say is prose in a body of no known language", () => {
+  const prose = [
+    "import cycles, dead exports and `git reset --hard`.", "import cycles, dead exports and …", "import order, then cycles.",
+    "Hygiene sweep: import cycles", "- sweep (round 2): import cycles", "the builders (eval, exec) are banned", "code builders (eval, exec), then more",
+    "uses `x` (eval, exec)", "see process [1] here", "the build process [low] and the rest", "the review process [spec-reviewer] said so",
+    "and process [a] too", `import the ${"next thing ".repeat(300)}`,
+  ];
+  all(false, prose);
+  // A program of a known language is read strictly.
+  all(true, ["import cycles, dead exports and more", "x: import cycles", "a process [low] b"], python);
+});
+
+test("a form a program can say keeps the strict reading in a body of no known language", () => {
+  all(true, [
+    "import cycles", "import cycles, exports", "x = 1; import sh", "if x: import sh", "else: import sh", "try: import sh", "class A(B): import sh",
+    "with open(f) as g: import sh", "    b): import sh", `${"x".repeat(300)}: import sh`, "map(eval, rows)", "f = (eval, exec)",
+    "for f in (eval, exec): f(s)", "(0, eval)(x)", "return (exec)", "run x (eval)(s)", "process['binding']", "x = process[name]",
+    "return process [name]", "const p = process [name];",
+    // A list longer than is read, every name of it listed so far.
+    `import ${"re, ".repeat(600)}sh`,
+  ]);
+});
+
+test("a fragment's import list is prose only where no statement takes its words", () => {
+  const fragment = (text) => startsProcesses(text, { fragment: true });
+  all(false, ["import check: $?", "import check done"], fragment);
+  all(true, ["import $MOD", "import %s", "import sh", "import sh as s, os", "see; import sh $FLAGS", "import check, sh", "import sh.x, y"], fragment);
+});
+
 test("namedGits reads an argument list, a command string and a chained command", () => {
   assert.deepEqual(words("run(['git', 'reset', '--hard'], check=True)"), [["reset", "--hard"]]);
   assert.deepEqual(words('spawnSync("git", ["-C", dir, "status"])'), [["-C"]]);
@@ -167,7 +197,7 @@ test("a git command too long to read to its end ends in a word nothing read-only
 test("long runs of blanks, quotes and brackets are read in linear time", () => {
   const texts = [
     `import${" ".repeat(60000)}re`, `import ${"{ ".repeat(30000)}`, `from a import (${" ".repeat(60000)}`, `${"import x\n".repeat(20000)}`,
-    `${"'".repeat(60000)}`, `${"require(".repeat(8000)}`,
+    `${"'".repeat(60000)}`, `${"require(".repeat(8000)}`, ": import re, re ".repeat(20000),
   ];
   for (const text of texts) {
     for (const options of [{}, { language: "python", stringsAreData: true }, { language: "node", stringsAreData: true }, { fragment: true }]) {

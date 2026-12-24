@@ -27,11 +27,14 @@
 // nothing on its line could run it as shell (#677, `heredocText` owns the conditions, and what the
 // guard cannot read there fails them). What cat or tee reads is never text beside a command that is not
 // inert when one of its lines is itself a git that discards work, at its start or behind a separator, a
-// reserved word, a launcher or an assignment; a guarded dispatch is denied that. A program there starts
-// processes unless all it imports is on a short list of standard modules (hooks/lib/program-text.mjs); a
-// Python or Node program that starts one running a git that discards work is denied, and so is a Perl or
-// Ruby program naming such a git where a command starts (`qx{…}` and `%x{…}` are not seen), while a line
-// that names Perl or Ruby is never text. Continued lines are joined before anything is read.
+// reserved word, a launcher or an assignment; a guarded dispatch is denied that. Where two commands of a
+// line or more run an interpreter or `npx`, program code (an interpreter's heredoc body, its `-c` or `-e`
+// code, text handed to it by a pipe or a here-string, a heredoc that reaches a Python or JavaScript file)
+// counts as starting processes whatever it says; otherwise a program starts them unless all it imports is
+// on a short list of standard modules (hooks/lib/program-text.mjs). A Python or Node program that starts
+// one running a git that discards work is denied, and so is a Perl or Ruby program naming such a git where
+// a command starts (`qx{…}` and `%x{…}` are not seen), while a line that names Perl or Ruby is never text.
+// Continued lines are joined before anything is read.
 // Only what the shell can RUN is judged: on a line made entirely of commands that never run their
 // arguments or input, a heredoc body fed to cat/tee (an unquoted one apart from a substitution
 // naming git) and single-quoted text are data (#276, #284); quoted text a launcher runs as shell, and
@@ -73,7 +76,7 @@
 // model), repo content piped into a shell (`git show HEAD:x.sh | sh`, `| tee >(sh)`, already
 // allowed), a heredoc with no line that is itself a discarding git which a script already on disk runs as
 // shell (`cat > s <<'EOF' … node run-it.mjs s`) or which is written to a Python or JavaScript file, with
-// that language's import in it, and then run by a program, a program that assembles a process call or a git
+// that language's import in it, and then run by the line's only program, a program that assembles a process call or a git
 // command out of pieces, or a Node program that runs one through this project's own code imported by path,
 // a variable the line does
 // not assign in front of a script path (`node $S/x.mjs`, trusted to be a path), a named `npx` checker or
@@ -460,6 +463,17 @@ function fillsDestructiveOption(tokens, i) {
   const raw = tokens.slice(i + 1);
   const dashDash = raw.map(normalizeArg).indexOf("--");
   return (dashDash === -1 ? raw : raw.slice(0, dashDash)).some((a) => !readableWord(a));
+}
+// `git stash list`, `stash show` and a dry-run `clean` discard nothing, so a line holding one makes no
+// heredoc a script, though a dispatch may not run them itself. `--output` writes a file, and a `clean`
+// option the shell fills in may undo the dry run.
+function onlyLooks(tokens, i) {
+  const rest = tokens.slice(i + 1).map(normalizeArg);
+  if (rest.some((a) => a.startsWith("--output"))) return false;
+  const sub = normalizeHead(tokens[i] ?? "");
+  if (sub === "stash") return !stashIsDestructive(tokens, i);
+  const dashDash = rest.indexOf("--");
+  return sub === "clean" && !fillsDestructiveOption(tokens, i) && cleanIsDryRun(dashDash === -1 ? rest : rest.slice(0, dashDash));
 }
 const unreadableOption = (sub) =>
   `the guard cannot read git ${sub}'s options here (a substitution or a variable supplies one, and it may be \`${sub === "reset" ? "--hard" : "--no-dry-run"}\`)`;
@@ -1283,17 +1297,26 @@ function discardsWork(command, depth = 0) {
   const standIn = run.length && !run[0].startsWith("`") ? gitStandIn(run) : 0;
   const words = standIn ? ["git", ...run.slice(standIn)] : run;
   if (words.length && normalizeHead(words[0]) === "git")
-    return namedGitVerdict({ words: words.slice(1).map(normalizeArg), asCommand: true }) === "destroys";
+    return namedGitVerdict({ words: words.slice(1).map(normalizeArg), asCommand: true }) === "destroys" && !onlyLooks(words, gitSubcommand(words).i);
   if (findCommands(run).some((found) => discardsWork(found, launchers + 1))) return true;
   return launchers > depth && [...command.map(scriptIn), gluedScript(run)].some((script) => script !== null && discardingLine(script) !== undefined);
 }
-// Read as the shell splits it where the line parses, and at every separator where it does not. A git in
-// the middle of a sentence or in backticks is no command of the line. One in `$(…)` is, unless quotes
-// that open no assigned value hold it, as in a program's list of command strings.
+// The commands of a text that hold a substitution, each read with it as one word, so the words around it
+// stay whole (`git -C $(…) reset`). A `$(…)` naming git may be the command word: it stands as `$GIT`.
+function withOneWordEach(text, scan) {
+  if (!scan) return [];
+  const word = (sub) => (text[sub.start] === "$" && GIT_WORD.test(sub.inner) ? "$GIT" : SUBSTITUTED);
+  return segmentCommands(text, scan, word).filter(({ subs }) => subs.length).map(({ line }) => line);
+}
+// Read as the shell splits it where the line parses, and at every separator where it does not; a command
+// holding a substitution is read both as written and with each one as a word. A git in the middle of a
+// sentence or in backticks is no command of the line. One in `$(…)` is, unless quotes that open no
+// assigned value hold it, as in a program's list of command strings.
 function lineDiscards(line) {
   if (!/git/i.test(line.replace(/['"\\]/g, ""))) return false;
   const scan = scanShell(line);
-  const parts = scan ? scan.segments.map(({ start, end }) => line.slice(start, end)) : line.split(SEPARATORS);
+  const written = scan ? scan.segments.map(({ start, end }) => line.slice(start, end)) : line.split(SEPARATORS);
+  const parts = [...written, ...withOneWordEach(line, scan)];
   let quote = 0; // both lists run in the order of the line
   for (const sub of scan?.substitutions ?? []) {
     if (!sub.top || line[sub.start] === "`") continue;
@@ -1301,6 +1324,7 @@ function lineDiscards(line) {
     const [opened] = scan.doubleQuotes[quote] ?? [];
     if (opened < sub.start && !/[A-Za-z_]\w*=$/.test(line.slice(Math.max(0, opened - 80), opened))) continue;
     for (const part of sub.inner.split(SEPARATORS)) parts.push(part);
+    for (const part of withOneWordEach(sub.inner, scanShell(sub.inner))) parts.push(part);
   }
   return parts.some((part) => discardsWork(commandOf(part).tokens));
 }
@@ -1354,6 +1378,17 @@ function joinLines(text) {
   return scan ? replaceSpans(text, scan.continuations.map((k) => [k, k + 2, ""])) : text;
 }
 
+// Each segment of a parsed text, with every substitution in it as one word, so the words around it are
+// read whole. `wordFor` names that word.
+function segmentCommands(text, scan, wordFor = () => SUBSTITUTED) {
+  const inside = scan.segments.map(() => []);
+  for (const sub of scan.substitutions) if (sub.top) inside[sub.segment].push(sub);
+  return scan.segments.map(({ start, end }, k) => ({
+    line: replaceSpans(text.slice(start, end), inside[k].map((sub) => [sub.start - start, sub.end - start, wordFor(sub)])),
+    subs: inside[k],
+  }));
+}
+
 // Every command a text runs, substitutions included (those an unquoted heredoc expands too), with each
 // one in a command read as one opaque word; null when a part does not parse. `segment` is the command's
 // index on the line itself, null for a substituted one.
@@ -1366,11 +1401,9 @@ function allCommands(text, scan) {
     for (const command of nested || []) commands.push({ ...command, segment: null });
     return Boolean(nested);
   };
-  for (const [index, segment] of scan.segments.entries()) {
-    const inside = scan.substitutions.filter((sub) => sub.top && sub.segment === index);
-    const line = replaceSpans(text.slice(segment.start, segment.end), inside.map((sub) => [sub.start - segment.start, sub.end - segment.start, SUBSTITUTED]));
+  for (const [index, { line, subs }] of segmentCommands(text, scan).entries()) {
     commands.push({ segment: index, line, ...commandOf(line) });
-    if (!inside.every(addSubstituted)) return null;
+    if (!subs.every(addSubstituted)) return null;
   }
   const expanded = scan.substitutions.filter((sub) => scan.heredocs.some((doc) => !doc.quoted && doc.start <= sub.start && sub.end <= doc.end));
   return expanded.every(addSubstituted) ? commands : null;
@@ -1379,8 +1412,9 @@ function allCommands(text, scan) {
 // A quoted heredoc body is TEXT, whatever git it names, when nothing on its line could run it as shell
 // (#677). It is read by cat or tee, or is the program of python or node; every other command is one
 // that never runs its input or arguments as shell; no assignment changes what a command runs; and no
-// program on the line starts processes, unless every git command its bodies name only reads and every
-// body that is no program passes as a shell script. The bodies are judged together because one can
+// program on the line starts processes (where two commands or more run one, program code counts as
+// doing so, whatever it says), unless every git command its bodies name only reads and every body that
+// is no program passes as a shell script. The bodies are judged together because one can
 // write a file another runs. Whatever fails a test keeps the reading below, and so does whatever the
 // guard cannot read: a command it cannot name, a launcher option it does not know, an option or a
 // module that may run a program. On the main thread a program that starts processes and names git does
@@ -1599,10 +1633,18 @@ const NEXT_IS_A_VALUE = { python: /^-[A-Za-z]*[WX]$/, node: NODE_TAKES_NEXT };
 const SEARCHES = new Set(["grep", "egrep"]);
 // A redirection that sends standard output into a file.
 const TO_A_FILE = /^(?:1?>[>|]?(?![&(])|1?>&(?![\d-])|&>>?)/;
-const writesAFile = (words) => words.some((word, k) => {
+// The files a command's redirections send its standard output into.
+const redirectedTo = (words) => words.flatMap((word, k) => {
   const operator = TO_A_FILE.exec(word)?.[0];
-  return operator !== undefined && !/^\/dev\/(?:null|stdout|stderr|tty)$/.test(unquoted(word.slice(operator.length) || (words[k + 1] ?? "")));
+  return operator === undefined ? [] : [unquoted(word.slice(operator.length) || (words[k + 1] ?? ""))];
 });
+const writesAFile = (words) => redirectedTo(words).some((file) => !/^\/dev\/(?:null|stdout|stderr|tty)$/.test(file));
+// What a command may write its input or output to: those files and, for `tee`, its other words.
+function writtenTo(line) {
+  const words = wordsOf(line);
+  const tee = words.findIndex((word) => commandName(word) === "tee");
+  return [...redirectedTo(words), ...(tee === -1 ? [] : withoutRedirections(words.slice(tee + 1)).map(unquoted))];
+}
 // The commands that only print what a pipe hands them; any other reader may keep it or run it.
 const PRINTS_ONLY = new Set(["cat", "head", "tail", "grep", "egrep", "wc", "cut", "tr", "sed"]);
 // A group's redirection takes what every command in it prints.
@@ -1659,12 +1701,24 @@ function programsOnLine({ line, tokens }, onwards) {
   }
   return found;
 }
+// Whether each of the line's commands pipes, directly or on through others, into one `picks` takes.
+function pipesInto(scan, own, picks) {
+  const into = [];
+  let picked = false; // whether the command a pipe feeds is one, or pipes into one
+  for (let k = own.length - 1; k >= 0; k -= 1) {
+    into[k] = PIPES.has(scan.segments[k].sep) && picked;
+    if (!own[k].tokens.length && scan.segments[k].sep === "\n") continue; // `… |⏎ python3`
+    picked = into[k] || picks(own[k]);
+  }
+  return into;
+}
 // A heredoc written to a file is a Python or Node program when the file's name says so and the body
 // imports as one does.
 const PROGRAM_FILES = [
   [/\.py$/, /^[ \t]*(?:import|from[ \t]+[\w.]+[ \t]+import)[ \t]/m],
   [/\.[cm]?js$/, /^[ \t]*(?:import\b[^\n]*["'{*]|\}[ \t]*from[ \t]*["'])|\brequire\(["']/m],
 ];
+const isProgramFile = (file) => PROGRAM_FILES.some(([name]) => name.test(file));
 function writesAProgram(line, body) {
   const words = wordsOf(line);
   const at = words.findIndex((word) => /^1?>[>|]?(?![&(])/.test(word) || commandName(word) === "tee");
@@ -1713,18 +1767,27 @@ function heredocText(text, scan) {
     const name = commandName(reachedInterpreter(tokens)[0] ?? "");
     return ANY_INTERPRETER.test(name) || name === "npx";
   };
-  const stringsAreData = commands?.filter(runsAProgram).length === 1;
+  const programsRun = commands?.filter(runsAProgram).length;
+  const stringsAreData = programsRun === 1;
   const causeIn = ({ code, language, fragment }) =>
     (code === null ? "code the shell fills in" : processCause(code, { language, stringsAreData, fragment }));
-  const runs = (program) => causeIn(program) !== null;
-  // A Perl or Ruby program cannot be told to start nothing.
-  const destroys = (doc) => readersOf(doc).some(([interpreter]) => {
-    const language = languageNamed(commandName(interpreter));
-    return (language === undefined || runs({ code: bodyOf(doc), language })) &&
-      namedGits(bodyOf(doc)).some((git) => namedGitVerdict(git) === "destroys");
-  });
-  if (guarded && docs.some(destroys))
-    return { ...none, reason: denyReason("run destructive git from the program in a heredoc — guarded dispatches are read-only apart from `git add -N`.", "") };
+  // What may start a process in a heredoc's program, and the git it names that discards work, or null. A
+  // Perl or Ruby program cannot be told to start nothing.
+  const destroys = (doc) => {
+    for (const [interpreter] of readersOf(doc)) {
+      const language = languageNamed(commandName(interpreter));
+      const cause = language === undefined ? "a Perl or Ruby program" : causeIn({ code: bodyOf(doc), language });
+      const git = cause !== null && namedGits(bodyOf(doc)).find((named) => namedGitVerdict(named) === "destroys");
+      if (git) return { cause, git: shown(["git", ...git.words].join(" ")) };
+    }
+    return null;
+  };
+  for (const doc of guarded ? docs : []) {
+    const found = destroys(doc);
+    if (!found) continue;
+    const why = `the program in a heredoc may start processes (${found.cause}) and names ${found.git}, a git a dispatch may not run`;
+    return { ...none, reason: denyReason(`run this: ${why} — guarded dispatches are read-only apart from \`git add -N\`.`, "") };
+  }
   const quoted = docs.filter((doc) => doc.quoted);
   if (!quoted.length) return none;
   const readByCat = (doc) => HEREDOC_READERS.has(commandName(commandAt(doc.segment)[0] ?? ""));
@@ -1746,19 +1809,31 @@ function heredocText(text, scan) {
   // A program is a heredoc's body, or what the line itself hands an interpreter or writes as text.
   const own = commands.filter((command) => command.segment !== null);
   const onwards = printsOnwards(scan, own);
+  const piped = pipesInto(scan, own, ({ tokens }) => readsItsProgram(reachedInterpreter(tokens)));
+  // A heredoc that reaches a Python or JavaScript file is program code, whether or not this line visibly
+  // runs the file. A group's redirection takes what every command in it prints.
+  const toProgramFile = own.map(({ line }) => writtenTo(line).some(isProgramFile));
+  const pipedToProgramFile = pipesInto(scan, own, ({ segment }) => toProgramFile[segment]);
+  const groupedToProgramFile = toProgramFile.includes(true) && own.some(({ line }) => OPENS_A_GROUP.test(line));
+  const written = (k) => groupedToProgramFile || toProgramFile[k] || pipedToProgramFile[k];
+  // `handed`: text a program on the line, or a later one, is given to run.
   const programs = [
-    ...scan.heredocs.map((doc) => ({ code: bodyOf(doc), language: languageOf(doc), by: onLine(doc.segment).line })),
+    ...scan.heredocs.map((doc) => ({ code: bodyOf(doc), language: languageOf(doc), by: onLine(doc.segment).line, handed: written(doc.segment) })),
     ...commands.flatMap((command) => {
       // A substitution's output goes into the command around it.
       const keeps = command.segment === null || onwards[command.segment];
-      return programsOnLine(command, keeps).map((program) => ({ ...program, by: command.line }));
+      return programsOnLine(command, keeps).map((program) => ({ ...program, by: command.line, handed: piped[command.segment] }));
     }),
   ];
-  // Beside a program that starts processes, a body that is no program may be the script it runs.
+  // Beside a program that starts processes, a body that is no program may be the script it runs. What a
+  // program writes, another one on the line may run: where the line runs two or more, program code (an
+  // interpreter's, or text handed to one) counts as starting processes whatever it says.
   let shell = [];
   let cause = null;
-  const starter = programs.find((program) => (cause = causeIn(program)) !== null);
+  const starter = programs.find((program) => (cause = causeIn(program)) !== null) ??
+    (programsRun < 2 ? undefined : programs.find(({ language, handed }) => language !== undefined || handed));
   if (starter) {
+    cause ??= "another program runs beside it";
     const named = `${shown(starter.by)}, which may start processes (${cause}), while a heredoc names ` +
       (guarded ? "a git it cannot tell only reads" : "git");
     const beside = () => unreadBecause(named, meant, own.filter((command) => command.tokens.length).length === 1);
@@ -1777,7 +1852,9 @@ function heredocText(text, scan) {
   const spoilt = meant.filter((doc) => !bodies.includes(doc));
   if (!spoilt.length) return { ...none, bodies, shell };
   const held = spoilt.find((doc) => scripts.has(doc));
-  if (held) return { ...unreadBecause(`its line ${shown(scripts.get(held))}, a git that discards work, which makes it a script`, spoilt), bodies, shell };
+  // Only a dispatch is refused every git the line rule finds.
+  const described = guarded ? "a git a dispatch may not run, which" : "a git command that";
+  if (held) return { ...unreadBecause(`its line ${shown(scripts.get(held))}, ${described} makes it a script`, spoilt), bodies, shell };
   // Its own reader has a word in front, or its output goes on into a script.
   const script = pipedInto(spoilt[0].segment).find((tokens) => tokens.length && INTERPRETER.test(commandName(tokens[0])) && !readsItsProgram(tokens));
   const reader = script ? { line: script.join(" "), tokens: script } : onLine(spoilt[0].segment);
