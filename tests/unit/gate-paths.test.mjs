@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { commitPaths, missingGatePaths } from "../../scripts/gate-paths.mjs";
-import { makeRepo, sh, writeInto } from "./helpers.mjs";
+import { commitAll, makeRepo, writeInto } from "./helpers.mjs";
 
 const missing = (cmd, files, base = ["tests", "tests/old.mjs"], held) => missingGatePaths(cmd, { files, base, ...(held && { held }) });
 
@@ -33,8 +33,7 @@ test("missingGatePaths counts what the task's commit holds beside its Files", ()
 test("commitPaths lists a commit's files and directories, and throws on a commit git does not know", () => {
   const repo = makeRepo();
   writeInto(repo, "a/b c.txt", "x\n");
-  sh("git", ["add", "."], { cwd: repo });
-  sh("git", ["commit", "-qm", "files"], { cwd: repo });
+  commitAll(repo, "files");
   const paths = commitPaths(repo, "HEAD");
   assert.ok(paths.includes("a") && paths.includes("a/b c.txt"), paths.join());
   assert.throws(() => commitPaths(repo, "0000000000000000000000000000000000000000"), /git ls-tree failed/);
