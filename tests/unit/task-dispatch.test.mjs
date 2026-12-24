@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { spawn, spawnSync } from "node:child_process";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
@@ -11,6 +11,8 @@ import { escalationPlanHash, CAPPED_OUTCOME_RE } from "../../scripts/model-polic
 import { isNoVerdict, retryCount, taskEntries, unparseableFindings, MISSING_FINDINGS } from "../../scripts/task-ledger.mjs";
 import { deathsOf } from "../../scripts/dispatch-health.mjs";
 import { acquireDriveLock, driveTokenHash, releaseDriveLock } from "../../scripts/drive-lock.mjs";
+import { settleFormat } from "../../scripts/cycle-format.mjs";
+import { checkState } from "../../scripts/resume-check.mjs";
 import { fileURLToPath } from "node:url";
 import platform from "../../workflows/lib/platform.js";
 
@@ -829,4 +831,27 @@ test("--continuation is gone: dispatch refuses it as a usage error and writes no
   assert.equal(r.status, 2);
   assert.match(r.out.error, /--continuation/);
   assert.equal(ledgerLines(repo).length, 1);
+});
+
+// A migrated cycle's next dispatches come from later sessions, which never saw the migration's report.
+test("a task the format migration restarted out of the sweep has its implementer told of the earlier edits, on every dispatch", () => {
+  const repo = makeRepo();
+  mkdirSync(join(repo, ".devcycle"), { recursive: true });
+  writeInto(repo, "docs/plan.md", "# plan\n");
+  const frozen = join(process.cwd(), "tests/fixtures/cycle-format/format-2");
+  const statePath = join(repo, ".devcycle/state.md");
+  writeFileSync(statePath, readFileSync(join(frozen, "state.md"), "utf8").replace("- root: /repo", `- root: ${repo}`).replace("- branch: feat/old-cycle (cut from dev at 0000000)", "- branch: main"));
+  copyFileSync(join(frozen, "ledger.md"), join(repo, ".devcycle/ledger.md"));
+  assert.equal(settleFormat(statePath, { checked: checkState(statePath) }).status, "migrated");
+
+  const briefOf = (task, args = [], brief = "# Brief\nDo the task.\n") => {
+    const r = dispatch(repo, ["--run", RUN, "--task", task, "--role", "implementer", ...args], brief);
+    assert.equal(r.status, 0, JSON.stringify(r.out));
+    return briefAt(repo, r.out.briefPath);
+  };
+  const warned = (text) => text.match(/may already hold some of the sweep's edits/g)?.length ?? 0;
+  for (const task of ["2", "3", "4", "5"]) assert.equal(warned(briefOf(task)), 1, `task ${task}`);
+  assert.equal(warned(briefOf("2", ["--reattempt"], "")), 1, "a re-attempt re-sends the warned brief once");
+  assert.equal(warned(briefOf("2", ["--round", "1"])), 1, "a fix pass composes a new brief, which needs it too");
+  assert.equal(warned(briefOf("6")), 0, "a task the migration left alone is told nothing");
 });

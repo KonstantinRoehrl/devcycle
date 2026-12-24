@@ -119,6 +119,11 @@ export function stampFormat(text, n) {
 
 const readIfPresent = (path) => (existsSync(path) ? readFileSync(path, "utf8") : null);
 
+// Whether the 2 to 3 step restarted this task. Its report is relayed once; the retired lines stay, so a
+// later session reads the fact from them.
+export const restartedFromSweep = (ledgerPath, task) => (readIfPresent(ledgerPath) ?? "").split("\n")
+  .some((line) => line.startsWith(RETIRED_LINE) && parseLedgerLine(line.slice(RETIRED_LINE.length))?.task === task);
+
 function applySteps(files, from, { migrations, current, answer }) {
   let next = files;
   const notes = [];
