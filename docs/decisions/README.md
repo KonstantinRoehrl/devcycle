@@ -5,6 +5,60 @@ reversal have somewhere to point. Newest first. Each entry: the decision, why, a
 supersedes. Historical documents (the dry-run report, platform notes, the founding spec)
 are evidence of their moment — they get a forward pointer here, never a rewrite.
 
+## 2026-12-24 — A measured size ceiling sits 5% above its figure (#739)
+
+**Decision:** every measured ceiling in `tests/fixtures/surface-budget.json` and `context-budget.json` is its figure plus 5%, rounded up. Growth inside the headroom needs no fixture edit and no entry here. Crossing a ceiling fails `validate.mjs` and is the review trigger: trim, or raise the ceiling to the new figure plus 5% with a `budget:` line. `--check-raises` also fails a raise above that, and `--lower` brings a ceiling down to it after a trim. The hand-set line caps `commandMax`, `playbookMax` and `repoSkillMax` are unchanged.
+
+**Why:** with every ceiling equal to its figure, any growth was a raise, so the gate recorded growth instead of bounding it. From 2026-12-01 to 2026-12-24, 34 of 91 non-merge commits on `dev` edited these fixtures, and parallel branches collided on them. In the fixtures' history half of all raises were under 0.8% and nine in ten under about 4%.
+
+**Not chosen:** measuring against the PR base with no stored figure, as `scripts/always-on-cost.mjs` does. It ends the collisions, but many small PRs could add up with no review.
+
+**Cost:** an entry can grow by up to 5% before anyone reviews it.
+
+**Supersedes:** in the 2026-12-20 entry on one-way ceilings (#597), the part that sets a ceiling to its measured figure.
+
+```text
+budget: surface-budget.json surfaceTotal 8875
+budget: surface-budget.json allHopsBytes:playbooks/reviewing-the-branch.md 172048
+budget: surface-budget.json allHopsBytes:playbooks/planning-waves.md 158274
+budget: context-budget.json commands/continue.md 96354
+budget: context-budget.json commands/cycle.md 123216
+budget: context-budget.json commands/doctor.md 2270
+budget: context-budget.json commands/learn.md 17590
+budget: context-budget.json commands/maintain.md 18885
+budget: context-budget.json commands/onboard.md 17892
+budget: context-budget.json commands/reconcile.md 25698
+budget: context-budget.json commands/review.md 39645
+budget: context-budget.json commands/stop.md 4525
+budget: context-budget.json commands/verify.md 25406
+budget: context-budget.json playbooks/executing-waves.md 144436
+budget: context-budget.json playbooks/finishing-the-cycle.md 50836
+budget: context-budget.json playbooks/learning-from-sessions.md 69941
+budget: context-budget.json playbooks/maintaining-the-repo.md 105797
+budget: context-budget.json playbooks/onboarding-a-repo.md 32965
+budget: context-budget.json playbooks/planning-waves.md 80283
+budget: context-budget.json playbooks/profiling-sessions.md 47856
+budget: context-budget.json playbooks/receiving-review.md 137416
+budget: context-budget.json playbooks/reviewing-code.md 102846
+budget: context-budget.json playbooks/reviewing-the-branch.md 65125
+budget: context-budget.json playbooks/scoping-the-request.md 39352
+budget: context-budget.json playbooks/sweeping-mechanical-changes.md 96448
+budget: context-budget.json playbooks/taking-the-fast-path.md 31987
+budget: context-budget.json playbooks/triaging-issues.md 28017
+budget: context-budget.json playbooks/verifying-on-device.md 70017
+budget: context-budget.json playbooks/writing-issues.md 5675
+budget: context-budget.json playbooks/writing-the-findings-document.md 73211
+budget: context-budget.json references/branch.md 7184
+budget: context-budget.json references/config.md 14981
+budget: context-budget.json references/delegation.md 14044
+budget: context-budget.json references/evidence.md 16588
+budget: context-budget.json references/handoff.md 12248
+budget: context-budget.json references/model-routing.md 10987
+budget: context-budget.json references/output.md 794
+budget: context-budget.json skills/triage-issues/SKILL.md 1598
+budget: context-budget.json skills/write-issue/SKILL.md 1466
+```
+
 ## 2026-12-24 — Dispatch naming, effort and API failures are read from what Claude Code states (#738)
 
 **Decision:** three values come from Claude Code's own fields, with the older rule as the fallback where a field is missing.

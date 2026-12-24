@@ -21,6 +21,7 @@ import { bareExistsErrors, grammarFiles, grammarHits, referenceReadErrors, SECTI
 import { sectionText, sections, slug } from "./md-sections.mjs";
 import {
   measureBudgets, lineCount, SURFACE_DIRS, recordedBudgets, newestRecorded, entryPointPaths, highFanInReferences, FAN_IN_THRESHOLD,
+  HEADROOM_PERCENT, withHeadroom,
 } from "./budget-decisions.mjs";
 import { DECISIONS_DOC, ASSUMPTIONS_DOC, DESIGN_DOC } from "./doc-paths.mjs";
 
@@ -844,6 +845,15 @@ function naming(ctx) {
   }
 }
 
+// What a measured figure past its ceiling asks of the change, in checks 9 and 15.
+function pastCeiling(fixture, key, figure) {
+  const ceiling = withHeadroom(figure);
+  return (
+    `review the growth: trim it, or set the ceiling to ${ceiling} (${HEADROOM_PERCENT}% headroom) ` +
+    `and record "budget: ${fixture} ${key} ${ceiling}" in ${DECISIONS_DOC}`
+  );
+}
+
 function lineBudgets(ctx) {
   const { fail, rel, lines, measured, surface } = ctx;
   const { budgets, parsed: budgetsParsed, problems } = ctx.budgetBaseline;
@@ -870,7 +880,7 @@ function lineBudgets(ctx) {
   if (budgetsParsed && Number.isInteger(budgets.surfaceTotal) && surfaceLines > budgets.surfaceTotal)
     fail(
       `runtime surface ${surfaceLines} lines > baseline ${budgets.surfaceTotal} (${BUDGET_PATH}) — ` +
-        `raise the baseline in this same commit if the growth is intended; it is a reviewed decision, not a workaround`
+        pastCeiling("surface-budget.json", "surfaceTotal", surfaceLines)
     );
 }
 
@@ -1115,7 +1125,8 @@ function contextBudget(ctx) {
   const { budgets, parsed: budgetsParsed } = ctx.budgetBaseline;
   const contextRows = [];
   // 15. Measured context against committed ceilings, one-way: a figure above its ceiling fails, a
-  //     figure below it passes — a trim needs no fixture edit, and a raise is a decision.
+  //     figure at or below it passes — neither a trim nor growth inside the headroom needs a fixture
+  //     edit, and a raise is a decision.
   //     Per entry point (a command, a skill or a playbook): its own bytes
   //     plus every reference reachable from it through ${CLAUDE_PLUGIN_ROOT} citations, in
   //     tests/fixtures/context-budget.json; a high-fan-in reference's own bytes, same file; and each
@@ -1155,7 +1166,7 @@ function contextBudget(ctx) {
         if (!(p in contextBaseline)) {
           fail(
             `${p}: no entry in ${CONTEXT_BUDGET_PATH} — an entry point must declare its context budget; ` +
-              `add "${p}": ${bytes}`
+              `add "${p}": ${withHeadroom(bytes)}`
           );
           continue;
         }
@@ -1168,7 +1179,7 @@ function contextBudget(ctx) {
         if (bytes > limit)
           fail(
             `${p}: ${bytes} bytes > baseline ${limit} (${CONTEXT_BUDGET_PATH}, entry point plus its cited references) — ` +
-              `raise the baseline in this same commit if the growth is intended`
+              pastCeiling("context-budget.json", p, bytes)
           );
         const allHopsKey = `allHopsBytes:${p}`;
         const allHopsLimit = budgetsParsed ? budgets[allHopsKey] : undefined;
@@ -1179,7 +1190,7 @@ function contextBudget(ctx) {
           else if (measured.surface[allHopsKey] > allHopsLimit)
             fail(
               `${allHopsKey}: ${measured.surface[allHopsKey]} bytes > baseline ${allHopsLimit} (${BUDGET_PATH}, the all-hops closure) — ` +
-                `raise the baseline in this same commit if the growth is intended`
+                pastCeiling("surface-budget.json", allHopsKey, measured.surface[allHopsKey])
             );
         }
       }
@@ -1197,12 +1208,12 @@ function contextBudget(ctx) {
           if (newestRecorded(recorded, "context-budget.json", ref))
             fail(
               `${ref}: its context-budget entry was retired while the file still exists — ` +
-                `restore the entry at ${bytes}; an entry is removed only with its file`
+                `restore the entry at ${withHeadroom(bytes)}; an entry is removed only with its file`
             );
           else if (n >= FAN_IN_THRESHOLD)
             fail(
               `${ref}: read by ${n} files (threshold ${FAN_IN_THRESHOLD}) and has no entry in ${CONTEXT_BUDGET_PATH} — ` +
-                `a high-fan-in reference declares its own byte budget`
+                `a high-fan-in reference declares its own byte budget; add "${ref}": ${withHeadroom(bytes)}`
             );
           continue;
         }
@@ -1214,7 +1225,7 @@ function contextBudget(ctx) {
         if (bytes > limit)
           fail(
             `${ref}: ${bytes} bytes > baseline ${limit} (${CONTEXT_BUDGET_PATH}, the reference's own bytes) — ` +
-              `raise the baseline in this same commit if the growth is intended`
+              pastCeiling("context-budget.json", ref, bytes)
           );
       }
       for (const p of Object.keys(contextBaseline))
