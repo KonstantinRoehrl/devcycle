@@ -1,0 +1,393 @@
+#!/usr/bin/env node
+// The fast path's bookkeeping in two calls, each at the only moment its facts are known. `review`, after the
+// commit, writes and checks the implementer report, runs the routine tier's risk scan and prints what the
+// reviewer dispatch needs. `close`, once the review is settled, writes the loop status, the stage row and
+// the stage change, marks the boundary and prints its handoff block; a rerun repeats that boundary.
+// Exit 0: done. 1: refused, reason on stderr. 3: a user decision is needed, on an `ask:` line.
+// `.devcycle/` and the diff are the worktree's own; only the run record is keyed on the main checkout.
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, readFileSync, renameSync, statSync } from "node:fs";
+import { basename, dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { atomicWrite } from "./atomic-write.mjs";
+import { parseCut } from "./branch-landed.mjs";
+import { VALID_EVIDENCE_CLASSES } from "./brief-completeness-check.mjs";
+import { parseFlags, requireCount } from "./cli-flags.mjs";
+import { depthLine, resolveReset } from "./depth-probe.mjs";
+import { gitToplevel } from "./git-identity.mjs";
+import { leadLine, markHandoff, withStateRow } from "./handoff-mark.mjs";
+import { isMain } from "./is-main.mjs";
+import { eachRecord } from "./jsonl.mjs";
+import { field } from "./md-field.mjs";
+import { resolveRole } from "./model-policy.mjs";
+import { parsePool } from "./model-pool.mjs";
+import { slugify } from "./promotions.mjs";
+import { parseRecordedLine } from "./resolve-knobs.mjs";
+import { packageRoots, scanRisk } from "./review-risk.mjs";
+import { recordPath } from "./run-record.mjs";
+import { now } from "./stamp.mjs";
+import { appendRunRecordOnce, workTreeRoot } from "./task-ledger.mjs";
+import { parseVerdict } from "./task-verdict.mjs";
+
+const STATE = ".devcycle/state.md";
+const REPORT = ".devcycle/reports/fast.md";
+const STATUS = ".devcycle/findings/fast-path-status.md";
+const ROUND_CAP = 2;
+const STATUSES = ["resolved", "exhausted-with-residue", "exhausted-unresolved"];
+// references/config.md § The profile: the report's evidence tail.
+const TAIL_LINES = { lean: 10, standard: 20, thorough: 50 };
+const SHA = /^[0-9a-f]{40}$/;
+// The reviewer rejects a report on either, so both run before one is dispatched.
+const REPORT_CHECKS = [
+  ["completeness", fileURLToPath(new URL("./evidence-completeness-check.mjs", import.meta.url))],
+  ["authored-claims", fileURLToPath(new URL("./authored-claims-check.mjs", import.meta.url))],
+];
+
+const findingsFile = (round) => `.devcycle/findings/fast-round-${round}.md`;
+const captureFile = (phase) => `.devcycle/evidence/fast-${phase}.txt`;
+const readIfThere = (root, rel) => (existsSync(join(root, rel)) ? readFileSync(join(root, rel), "utf8") : null);
+const reportField = (report, name) => new RegExp(`^- ${name}: (.*)$`, "m").exec(report ?? "")?.[1] ?? null;
+
+function git(root, ...args) {
+  const r = spawnSync("git", ["-C", root, ...args], { encoding: "utf8" });
+  if (r.status !== 0) throw new Error(`git ${args.join(" ")} failed (${(r.stderr ?? "").trim() || `exit ${r.status}`})`);
+  return r.stdout.trim();
+}
+
+function readState(root) {
+  const text = readIfThere(root, STATE);
+  if (text === null) throw new Error(`no cycle state at ${STATE}`);
+  return text;
+}
+
+const recordedBranch = (state) => (field(state, "branch") ?? "").split(/\s+/)[0];
+
+// The recorded branch, and with `committed` nothing a reviewer could not have been handed.
+function requireCheckout(root, state, { committed = true } = {}) {
+  const branch = git(root, "rev-parse", "--abbrev-ref", "HEAD");
+  if (branch !== recordedBranch(state)) throw new Error(`checked-out branch ${branch} is not the recorded branch ${recordedBranch(state)}`);
+  const dirty = committed ? git(root, "status", "--porcelain", "--untracked-files=no") : "";
+  if (dirty) throw new Error(`uncommitted tracked files, which no reviewer would see — commit them first:\n${dirty}`);
+}
+
+function readCapture(root, phase) {
+  const rel = captureFile(phase);
+  const lines = (readIfThere(root, rel) ?? "").replace(/\n$/, "").split("\n");
+  const cmd = /^# devcycle-cmd: (.*)$/.exec(lines[0])?.[1];
+  const exit = /^# exit (-?\d+)$/.exec(lines.at(-1))?.[1];
+  if (cmd === undefined || exit === undefined) throw new Error(`${rel} is missing or not a finished capture — write it with capture-evidence.mjs`);
+  let end = lines.length;
+  while (end > 1 && /^# (?:devcycle-[a-z-]+:|exit -?\d+$)/.test(lines[end - 1])) end -= 1;
+  return { rel, cmd, exit, body: lines.slice(1, end) };
+}
+
+// Round 2 reads only what followed the head round 1 reviewed. A rerun of round 2 keeps the base its first
+// run took, since the report's own reviewed head has moved on by then.
+function diffBase(root, round, cutBase) {
+  if (round === 1) return cutBase;
+  const prior = readIfThere(root, REPORT);
+  const base = reportField(prior, Number(reportField(prior, "Review round")) === 2 ? "Diff base" : "Reviewed head");
+  if (!SHA.test(base ?? "")) throw new Error(`${REPORT} records no head round 1 reviewed — run review for round 1 first`);
+  return base;
+}
+
+// references/loops.md § Stale statuses are archived, never left in place: a superseded file of this loop
+// moves to the cycle's archive, under a free directory so none is overwritten.
+function archive(root, branch, rel) {
+  const name = basename(rel);
+  const base = join(root, `.devcycle/archive-${now().slice(0, 10)}-${slugify(branch)}`);
+  let dir = base;
+  for (let n = 2; existsSync(join(dir, name)); n++) dir = `${base}-${n}`;
+  mkdirSync(dir, { recursive: true });
+  renameSync(join(root, rel), join(dir, name));
+}
+
+// A findings file answers for the one head its round reviewed: any other must not accept this one.
+function retireFindings(root, branch, round, head) {
+  const prior = readIfThere(root, REPORT);
+  const sameReview = Number(reportField(prior, "Review round")) === round && reportField(prior, "Reviewed head") === head;
+  if (!sameReview && existsSync(join(root, findingsFile(round)))) archive(root, branch, findingsFile(round));
+}
+
+const capturedAt = (root, phase) => statSync(join(root, captureFile(phase))).mtimeMs;
+
+function reportText({ root, state, evidenceClass, files, flags, round, base, head }) {
+  const before = readCapture(root, "before");
+  const after = readCapture(root, "after");
+  // A red older than this change's `before` capture is left over from an abandoned one.
+  const ownRed = existsSync(join(root, captureFile("red"))) && capturedAt(root, "red") >= capturedAt(root, "before");
+  const red = evidenceClass === "red-green" && ownRed ? readCapture(root, "red") : null;
+  const captures = [before, red, after].filter(Boolean);
+  const profile = parseRecordedLine(field(state, "knobs") ?? "").profile;
+  const tail = TAIL_LINES[profile] ?? TAIL_LINES.standard;
+  const evidenceLine = (label, c) => `- ${label}: ${c.rel} (exit ${c.exit})`;
+  const narrowing = flags["--narrowing"];
+  return {
+    captures,
+    text: [
+      "## Task report",
+      `- Files changed: ${files.join(", ") || "none"}`,
+      `- Evidence: ${evidenceClass} | cmd: ${after.cmd}`,
+      evidenceLine("Before", before),
+      ...(red ? [evidenceLine("Before", red)] : []),
+      evidenceLine("After", after),
+      `- Tail (after, last ${tail} lines):`,
+      ...after.body.slice(-tail).map((line) => `  ${line}`),
+      `- Deviations: ${flags["--deviations"] ?? "none"}`,
+      ...(narrowing ? [`- Narrowing: ${narrowing}`] : []),
+      `- Claims: ${flags["--claims"] ?? "none"}`,
+      `- On-device items: ${flags["--on-device"] ?? "none"}`,
+      `- Review round: ${round}`,
+      `- Diff base: ${base}`,
+      `- Reviewed head: ${head}`,
+      "",
+    ].join("\n"),
+  };
+}
+
+// The routine tier's second risk scan: the ask line when the change needs the user, else null.
+function riskQuestion(root, cutSha) {
+  let scan;
+  try {
+    scan = scanRisk({ scope: "worktree", base: cutSha, cwd: root });
+  } catch (err) {
+    throw new Error(`the risk scan failed: ${err.message}`);
+  }
+  const packages = packageRoots(scan.files.map((f) => f.path), root);
+  if (!scan.matched.length && packages.length <= 1) return null;
+  const signals = scan.matched.map((h) => `${h.id} (${h.paths.join(", ")})`).join("; ") || "no signal";
+  return `ask: risk scan: ${signals}; packages: ${packages.join(", ")} — escalate to the full cycle, or stay routine with the full lens review?`;
+}
+
+function reviewerLines(root, state) {
+  const knob = parseRecordedLine(field(state, "knobs") ?? "").taskReviewerModel;
+  let ceiling;
+  try {
+    ceiling = resolveReset(process.env, root, { stage: "fast-path" }).model;
+  } catch {
+    // An unmeasured session names no ceiling. A configured reviewer model still wins, held only to its
+    // own pool's top entry; with none set there is nothing to name.
+    ceiling = parsePool(knob).entries.at(-1) ?? "unknown";
+  }
+  const { dispatch, effort } = resolveRole("task-reviewer", { ceiling, knob, facts: { classStep: 1 } });
+  return dispatch ? [`reviewer-model: ${dispatch}`, `reviewer-effort: ${effort}`] : ["reviewer-model: no override"];
+}
+
+function review(flags, cwd) {
+  const evidenceClass = flags["--class"];
+  if (!VALID_EVIDENCE_CLASSES.includes(evidenceClass)) throw new Error(`--class must be one of ${VALID_EVIDENCE_CLASSES.join(", ")}`);
+  const round = requireCount(flags, "--round") ?? 1;
+  if (round > ROUND_CAP) throw new Error(`the fast path's review is capped at ${ROUND_CAP} rounds`);
+  const root = workTreeRoot(cwd);
+  const state = readState(root);
+  const stage = field(state, "stage");
+  if (stage !== "fast-path") throw new Error(`${STATE} is at stage: ${stage}, not fast-path`);
+  requireCheckout(root, state);
+  const cut = parseCut(field(state, "branch") ?? "");
+  if (!cut) throw new Error(`the branch: row of ${STATE} records no "(cut from <base> at <sha>)"`);
+
+  const cutBase = git(root, "merge-base", cut.sha, "HEAD");
+  const head = git(root, "rev-parse", "HEAD");
+  const base = diffBase(root, round, cutBase);
+  // Round 2's diff is only the fix, so its reviewer also needs what round 1 found. A lens review keeps its own.
+  const prior = round === 2 && !flags["--lens-review"] ? findingsFile(1) : null;
+  if (prior && !existsSync(join(root, prior))) throw new Error(`${prior} is missing — round 2 checks its findings, so round 1's reviewer has to write it`);
+  const files = git(root, "-c", "core.quotePath=false", "diff", "--name-only", cutBase, head).split("\n").filter(Boolean);
+  const report = reportText({ root, state, evidenceClass, files, flags, round, base, head });
+  retireFindings(root, recordedBranch(state), round, head);
+  mkdirSync(dirname(join(root, REPORT)), { recursive: true });
+  atomicWrite(join(root, REPORT), report.text);
+  for (const [name, script] of REPORT_CHECKS) {
+    const check = spawnSync(process.execPath, [script, REPORT], { cwd: root, encoding: "utf8" });
+    if (check.status !== 0) throw new Error(`${REPORT} failed its ${name} check:\n${(check.stderr || check.stdout).trim()}`);
+  }
+
+  // Under --lens-review the user already answered the risk question, and the lens review is the reviewer.
+  if (flags["--lens-review"]) return { code: 0, lines: [`report: ${REPORT}`] };
+  const ask = field(state, "size") === "routine" ? riskQuestion(root, cut.sha) : null;
+  if (ask) return { code: 3, lines: [ask] };
+  const ifThere = (label, rel) => (existsSync(join(root, rel)) ? [`${label}: ${rel}`] : []);
+  return {
+    code: 0,
+    lines: [
+      ...reviewerLines(root, state),
+      `diff: git diff ${base} ${head}`,
+      ...ifThere("ticket", ".devcycle/ticket.md"),
+      `report: ${REPORT}`,
+      `evidence: ${report.captures.map((c) => c.rel).join(" ")}`,
+      ...ifThere("instructions", ".devcycle/instructions.md"),
+      ...(prior ? [`prior-findings: ${prior}`] : []),
+      `findings: ${findingsFile(round)}`,
+    ],
+  };
+}
+
+function writeStatus(root, branch, line) {
+  const file = join(root, STATUS);
+  if (existsSync(file)) {
+    if (readFileSync(file, "utf8") === line) return;
+    archive(root, branch, STATUS);
+  }
+  mkdirSync(dirname(file), { recursive: true });
+  atomicWrite(file, line);
+}
+
+// The one independent review, checked: the round the report was last written for must have accepted.
+function requireAccept(root, rounds) {
+  const reported = Number(reportField(readIfThere(root, REPORT), "Review round") ?? rounds);
+  const file = findingsFile(reported);
+  if (reported !== rounds) throw new Error(`--rounds ${rounds} is not the report's review round: ${file} decides a resolved status`);
+  const text = readIfThere(root, file);
+  const parsed = text === null ? { reason: "absent file" } : parseVerdict(text);
+  if (parsed.verdict !== "accept") throw new Error(`resolved needs an accepting ${file} (${parsed.reason ?? `verdict ${parsed.verdict}`})`);
+}
+
+function recordUnreviewed(root, commits, why) {
+  const row = `- Unreviewed commits: ${commits} — ${why}`;
+  const report = readFileSync(join(root, REPORT), "utf8");
+  const earlier = /^- Unreviewed commits: .*$/m;
+  atomicWrite(join(root, REPORT), earlier.test(report) ? report.replace(earlier, () => row) : `${report}${row}\n`);
+}
+
+// `clear` only where references/handoff.md § The ceiling overrides the table; a failed probe stays.
+function probeBoundary(root) {
+  try {
+    const probe = resolveReset(process.env, root, { stage: "finish", boundary: true });
+    const { action, rule } = probe.reset;
+    return { clear: action === "reset" && (rule === "ceiling" || rule === "fallback"), depth: depthLine(probe).replace(/^depth: /, "") };
+  } catch (err) {
+    return { clear: false, depth: `unknown (${err.message})` };
+  }
+}
+
+function handoffBlock({ root, rounds, depth, clear, carryOvers }) {
+  const artifacts = [REPORT, STATUS, ...Array.from({ length: rounds }, (_, i) => findingsFile(i + 1))]
+    .filter((rel) => existsSync(join(root, rel)));
+  return [
+    "## Handoff",
+    "- Stage completed: fast-path",
+    "- Artifacts:",
+    ...artifacts.map((rel) => `  ${rel}`),
+    "- Lessons read: <fill in: N matched / M consulted>",
+    `- Carry-overs: ${carryOvers.join("; ") || "none"}`,
+    `- Context depth: ${depth}`,
+    `- Context action: ${clear ? "Clear + /devcycle:continue" : "Continue"}`,
+  ];
+}
+
+function close(flags, cwd) {
+  const status = flags["--status"];
+  if (!STATUSES.includes(status)) throw new Error(`--status must be one of ${STATUSES.join(", ")}`);
+  const rounds = requireCount(flags, "--rounds");
+  if (rounds === undefined) throw new Error("--rounds is required");
+  if (rounds > ROUND_CAP) throw new Error(`the fast path's review is capped at ${ROUND_CAP} rounds`);
+  const residue = requireCount(flags, "--residue");
+  const carriedTo = flags["--carried-to"];
+  if (status === "exhausted-with-residue" && !(residue && carriedTo))
+    throw new Error("exhausted-with-residue needs --residue <count> and --carried-to <where>");
+
+  const root = workTreeRoot(cwd);
+  const state = readState(root);
+  const stage = field(state, "stage");
+  if (stage !== "fast-path" && stage !== "finish") throw new Error(`${STATE} is at stage: ${stage}, not fast-path`);
+  const run = field(state, "run");
+  const startedAt = field(state, "updated");
+  if (!/^[0-9a-f]{16}$/.test(run ?? "") || !startedAt) throw new Error(`${STATE} needs its run: and updated: rows for the stage row`);
+  const report = readIfThere(root, REPORT);
+  const boundary = { root, run, rounds, residue, carriedTo };
+  // Everything up to the stage change is done; a close that died after it still owes the boundary and block.
+  if (stage === "finish") {
+    const commits = Number.parseInt(reportField(report, "Unreviewed commits") ?? "0", 10);
+    return { code: 0, lines: ["already closed: the cycle is at stage: finish", ...boundaryLines({ ...boundary, commits })] };
+  }
+  // exhausted-unresolved leaves the cycle here, so work in progress may stay uncommitted.
+  requireCheckout(root, state, { committed: status !== "exhausted-unresolved" });
+  if (status === "resolved" && !flags["--lens-review"]) requireAccept(root, rounds);
+
+  const head = reportField(report, "Reviewed head");
+  const reviewed = SHA.test(head ?? "") ? head : null;
+  if (status === "resolved" && !reviewed) throw new Error(`${REPORT} records no reviewed head — run review first`);
+  if (reviewed && git(root, "merge-base", reviewed, "HEAD") !== reviewed)
+    throw new Error(`the reviewed head ${reviewed} is no longer an ancestor of HEAD — run review again`);
+  // exhausted-unresolved settles nothing yet, so it leaves the report as it is.
+  const commits = reviewed && status !== "exhausted-unresolved" ? Number(git(root, "rev-list", "--count", `${reviewed}..HEAD`)) : 0;
+  const unreviewed = flags["--unreviewed"];
+  if (status === "resolved" && commits && !unreviewed)
+    throw new Error(`${commits} commit(s) follow the reviewed head — review them in another round, or pass --unreviewed "<why they change no behaviour>"`);
+  if (commits) recordUnreviewed(root, commits, unreviewed ?? `carried to ${carriedTo}`);
+
+  writeStatus(root, recordedBranch(state), `status: ${status} rounds: ${rounds}/${ROUND_CAP} residue: ${residue ?? "none"} carried-to: ${carriedTo ?? "none"}\n`);
+  if (status === "exhausted-unresolved")
+    return { code: 3, lines: ["ask: the review rounds are spent and nothing carries the residue — decide it, then run close again with the settled status"] };
+
+  appendRunRecordOnce({
+    toplevel: gitToplevel(root), run, kind: "stage", matchKeys: ["stage", "startedAt"],
+    fields: { stage: "fast-path", startedAt, endedAt: now(), outcome: "complete" },
+  });
+  atomicWrite(join(root, STATE), withStateRow(withStateRow(state, "stage", "finish"), "updated", now()));
+  return { code: 0, lines: boundaryLines({ ...boundary, commits }) };
+}
+
+// A ready mark records the session's end, so a row at finish means the closed cycle's mark already ran.
+function hasEnding(root, run) {
+  let found = false;
+  eachRecord(recordPath(gitToplevel(root), run), (r) => {
+    found ||= r.kind === "session-end" && r.stage === "finish";
+  });
+  return found;
+}
+
+function boundaryLines({ root, run, rounds, residue, carriedTo, commits }) {
+  const { clear, depth } = probeBoundary(root);
+  const statePath = join(root, STATE);
+  const ready = () => hasEnding(root, run)
+    ? [`lead: ${leadLine({ action: "continue", stage: "finish", rule: "table" })}`]
+    : markHandoff({ statePath, state: "ready", action: "continue", completed: "fast-path", rule: "table" }).lines;
+  const marks = clear ? [] : [...ready(), ...markHandoff({ statePath, state: "pending" }).lines];
+  const lead = marks.find((line) => line.startsWith("lead: "));
+  const carryOvers = [
+    ...(residue ? [`residue ${residue} carried to ${carriedTo ?? "none"}`] : []),
+    ...(commits ? [`${commits} unreviewed commit(s), in ${REPORT}`] : []),
+  ];
+  return [
+    `boundary: ${clear ? "clear" : "continue"}`,
+    ...marks,
+    ...(clear ? ["next: nothing is marked yet — follow references/handoff.md for this clear, its handoff-mark.mjs --ready call included"] : []),
+    "",
+    ...(lead ? [lead.slice("lead: ".length), ""] : []),
+    ...handoffBlock({ root, rounds, depth, clear, carryOvers }),
+  ];
+}
+
+const COMMANDS = {
+  review: {
+    run: review,
+    flags: { "--class": "value", "--round": "value", "--narrowing": "value", "--deviations": "value", "--claims": "value", "--on-device": "value", "--lens-review": "none" },
+  },
+  close: {
+    run: close,
+    flags: { "--status": "value", "--rounds": "value", "--residue": "value", "--carried-to": "value", "--unreviewed": "value", "--lens-review": "none" },
+  },
+};
+const USAGE = `usage: fast-path.mjs review --class <${VALID_EVIDENCE_CLASSES.join("|")}> [--round <n>] [--narrowing <t>] [--deviations <t>] [--claims <t>] [--on-device <t>] [--lens-review]
+       fast-path.mjs close --status <${STATUSES.join("|")}> --rounds <n> [--residue <count>] [--carried-to <where>] [--unreviewed <why>] [--lens-review]`;
+
+function cli([name, ...rest], cwd) {
+  if (!Object.hasOwn(COMMANDS, name ?? "")) throw new Error(`unknown call ${JSON.stringify(name ?? null)}\n${USAGE}`);
+  const { flags } = parseFlags(rest, COMMANDS[name].flags, { requireValues: "nonEmpty" });
+  // Each value lands on one line of the report or the status file, so a line break would forge another.
+  for (const [flag, value] of Object.entries(flags))
+    if (/[\r\n]/.test(value)) throw new Error(`${flag} must be one line`);
+  return COMMANDS[name].run(flags, cwd);
+}
+
+if (isMain(import.meta.url, process.argv[1])) {
+  try {
+    const { code, lines } = cli(process.argv.slice(2), process.cwd());
+    for (const line of lines) console.log(line);
+    process.exitCode = code;
+  } catch (err) {
+    console.error(`fast-path: ${err.message}`);
+    process.exitCode = 1;
+  }
+}

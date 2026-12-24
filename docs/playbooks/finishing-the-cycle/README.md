@@ -18,6 +18,9 @@ too malformed to carry a `#<n>` (finish asks for it rewritten). Waived and accep
 evidence path, and any unverified re-walk are listed as carry-overs and, when a PR is opened, under a **Known on-device issues**
 heading in its description.
 
+On a fast-path cycle, the residue in the fast path's status file and the unreviewed commits in its
+report are listed as carry-overs and in the PR description.
+
 Acting on the effective policy is the same three-way split as the intent it clamps from:
 `local-commits-only` just hands the branch back with its commits; `push-allowed` pushes it and
 never merges; `open-pr` pushes and opens a PR whose title parses as a Conventional Commit and

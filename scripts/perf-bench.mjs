@@ -385,6 +385,8 @@ const NOT_BENCHED = {
   "issue-intake.mjs": "needs gh and the network", "issue-triage.mjs": "needs gh and the network", "pr-review-intake.mjs": "needs gh and the network",
   "pr-review-post.mjs": "needs gh and the network", "pr-diff-anchor.mjs": "needs gh and the network", "platform-sources.mjs": "needs the network",
   "on-device-launch.mjs": "starts a claude session", "drive-execution.mjs": "starts claude sessions",
+  "fast-path.mjs": "needs a cycle in mid fast path, and close moves it on, so a second run would not repeat the first",
+  "repo-instructions.mjs": "its time is that of the command the repo declares",
   "doctor.mjs": "its time is the size of the person's whole ~/.claude corpus, which the bench must not read; on a fixture corpus it times an empty one",
   "dream.mjs": "its time is the size of the person's whole ~/.claude corpus, which the bench must not read; on a fixture corpus it times an empty one",
 };

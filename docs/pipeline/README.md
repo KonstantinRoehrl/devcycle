@@ -217,12 +217,15 @@ Triage judges size, too. A request at typo, rename, or few-line-fix scale — me
 strict checklist, where any doubt on any criterion means not trivial — gets called out before
 the walk begins. devcycle announces that verdict and asks; only if you confirm does the run take
 the **fast path** instead: the change is implemented in the session you're already in, under the
-same evidence discipline a planned task gets, checked by one task-reviewer pass, then handed to
-the normal finish stage. Decline, and the full pipeline runs as if the question had never come up.
+same evidence discipline a planned task gets, checked by one task-reviewer pass, followed by one
+run of the full checks, then handed to the normal finish stage. Decline, and the full pipeline runs
+as if the question had never come up.
 A routine request — a ticket whose acceptance criteria and named files check out, inside one
 package, with no open design decision and no risk area — takes the same fast path with a risk scan
-before each commit and review; a hit asks you to escalate to the full cycle or stay routine with
-the full lens review.
+before the first commit and again before the review; a hit asks you to escalate to the full cycle
+or stay routine with the full lens review.
+A repo can name a command in `.claude/devcycle-instructions.json` that prints its instructions for
+the touched packages; it runs once after you confirm a trivial or routine request.
 Bulk-mechanical requests — one uniform edit rule across many files — take an analogous sweep
 path: after two confirmation gates the change runs through the pilot-first mechanical-sweep
 workflow instead of implementer waves.
@@ -232,7 +235,8 @@ rule ([`scripts/reset-rule.mjs`](../../scripts/reset-rule.mjs)) decides: the wal
 same session while what its context has cost to carry, plus what the next stage is expected to add,
 stays under the cost of a reset, and otherwise
 devcycle halts and asks you to run `/clear` and then `/devcycle:continue`. Some boundaries are fixed:
-entering on-device verification, or re-entering it after a fix, asks for a fresh session.
+entering on-device verification, or re-entering it after a fix, asks for a fresh session, and the
+fast path goes straight on to finish unless the context ceiling or the fallback bands force a clear.
 [`references/handoff.md`](../../references/handoff.md) owns the table, so a cycle plays out as
 one or more sessions. Nothing is lost across those stops — the scope, spec, plan,
 ledger, and state file on disk are what carry the run forward, and the conversation that

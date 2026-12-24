@@ -58,6 +58,9 @@ list in the PR description under a `## Known on-device issues` heading.
 
 ## Act on the effective policy
 
+On a fast-path cycle, the residue in `.devcycle/findings/fast-path-status.md` and the unreviewed
+commits in `.devcycle/reports/fast.md` go into `Carry-overs:` and the PR description.
+
 - `local-commits-only`: hand the branch back — report branch name and commits; do not push, do
   not open a PR.
 - `push-allowed`: push the branch, and do not merge it.

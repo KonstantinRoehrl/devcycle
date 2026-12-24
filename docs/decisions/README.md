@@ -5,6 +5,21 @@ reversal have somewhere to point. Newest first. Each entry: the decision, why, a
 supersedes. Historical documents (the dry-run report, platform notes, the founding spec)
 are evidence of their moment — they get a forward pointer here, never a rewrite.
 
+## 2026-12-24 — The fast path's bookkeeping is one script, and its full checks run once (#675)
+
+**Decision:** `scripts/fast-path.mjs` writes the fast path's report, loop status, `stage` row and state change in two calls, `review` and `close`, and refuses a `resolved` status that no accepting findings file supports. The full check list runs once, after the review. `fast-path → finish` is a fixed `Continue` row. A repo may name a command in `.claude/devcycle-instructions.json`, run once after the short path is confirmed. The reviewer's model is printed by the script, which treats the change as written on the session's model. The playbook no longer has the session read `references/evidence.md` § File-backed evidence and § Reviewer verdicts, or all of `references/branch.md`.
+
+**Why:** the one recorded routine run cost 7.5M tokens and 15.5 minutes, about 7 of them in three green runs of the full checks, and asked for a clear before finish that the user declined. The measurement, the step verdicts and what stays unverified are in `docs/playbooks/taking-the-fast-path/README.md` § What it costs. D1 to D7 of the design (bookkeeping, check order, the boundary row, where a repo names its command, when it runs, the reviewer model, where the measurement lives) were each compared with their alternatives before the choice.
+
+**Supersedes:** the `Reset rule` row for `fast-path → finish`, so the 2026-12-23 look-ahead entry no longer decides that boundary; the ceiling and fallback override still does. It settles the fast path's half of #699.
+
+```text
+budget: surface-budget.json surfaceTotal 8463
+budget: context-budget.json commands/cycle.md 117756
+budget: context-budget.json playbooks/finishing-the-cycle.md 48417
+budget: context-budget.json playbooks/onboarding-a-repo.md 31400
+```
+
 ## 2026-12-24 — No `!` in titles while the version is below 1.0.0
 
 **Decision:** until 1.0.0, a breaking change is titled without `!`, and the PR body and the changelog name the break.
