@@ -127,16 +127,17 @@ export function goAheadToken({ manifestText, answersTexts, arms, passId, budget,
 }
 
 /**
- * The knob values a replay session runs with: the arm under test, a pinned implementer model, and
- * everything else fixed so arms differ only in planningStrategy.
+ * The knob values a replay session runs with: the arm under test, a pinned subagent model (which
+ * covers the reviewers as well as the implementers), and everything else fixed so arms differ only
+ * in planningStrategy.
  * @param {string} arm one of ARMS
- * @param {{implementerModel: string}} opts
+ * @param {{subagentModel: string}} opts
  * @returns {Record<string, string>} each value typed as .claude-plugin/plugin.json declares its knob
  */
-export function benchKnobs(arm, { implementerModel }) {
+export function benchKnobs(arm, { subagentModel }) {
   return {
     profile: "standard", gitPolicy: "local-commits-only", docTrackingPolicy: "all-local",
-    onDeviceGate: "auto-ok", implementerModel, handoffNotification: "off",
+    onDeviceGate: "auto-ok", subagentModel, handoffNotification: "off",
     executionMode: "manual", planningStrategy: arm,
   };
 }
@@ -258,7 +259,7 @@ export const SESSION_MODEL = PLANNING_DEFAULT_MODELS.session;
 export const IMPLEMENTER_MODEL = PLANNING_DEFAULT_MODELS.implementer;
 
 const RUN_FLAGS = {
-  ...KNOWN_FLAGS, "--go-ahead": "value", "--plugin-dir": "value", "--model": "value", "--implementer-model": "value", "--claude": "value",
+  ...KNOWN_FLAGS, "--go-ahead": "value", "--plugin-dir": "value", "--model": "value", "--subagent-model": "value", "--claude": "value",
   "--leg-timeout": "value",
 };
 
@@ -285,13 +286,13 @@ function run(argv, root) {
   if (process.env.PLAN_BENCH_STUB_ONLY && !("--claude" in flags)) throw new PlanBenchError("refusing to launch the real claude: PLAN_BENCH_STUB_ONLY is set; pass --claude <stub>");
   const list = readPluginList({ bin: claude, cwd: root });
   if (!list.ok) throw new PlanBenchError("cannot read `claude plugin list --json`, so the arm cannot be forced: the installed devcycle would load beside the checkout under test (docs/platform-notes.md § (r)); fix the claude install or --claude and rerun");
-  const implementerModel = requireValue(flags, "--implementer-model", "a model id") ?? IMPLEMENTER_MODEL;
+  const subagentModel = requireValue(flags, "--subagent-model", "a model id") ?? IMPLEMENTER_MODEL;
   const passDir = passDirOf(root, common.passId);
   const outcomes = runPass(common, {
     passDir,
     pluginDir: requireValue(flags, "--plugin-dir") ?? root,
     model: requireValue(flags, "--model", "a model id") ?? SESSION_MODEL,
-    settingsFor: (arm) => benchSettings({ plugins: list.plugins, knobs: benchKnobs(arm, { implementerModel }) }),
+    settingsFor: (arm) => benchSettings({ plugins: list.plugins, knobs: benchKnobs(arm, { subagentModel }) }),
     projectsRoot: claudeProjectsDir(),
     spawn: (args, { cwd, env }) => {
       const spec = spawnSpec(claude, args, { env });
@@ -324,7 +325,7 @@ function score(argv, root) {
 export const SUBCOMMANDS = { estimate, run, score };
 
 const USAGE = "usage: plan-bench.mjs <estimate|run|score> [--manifest <path>] [--arms status-quo,inline,grouped,checkpointed] [--entries <id,…>] [--budget <usd>] [--pass <id>] " +
-  "[run: --go-ahead <token> --plugin-dir <checkout> --model <id> --implementer-model <id> --claude <bin> --leg-timeout <seconds>]";
+  "[run: --go-ahead <token> --plugin-dir <checkout> --model <id> --subagent-model <id> --claude <bin> --leg-timeout <seconds>]";
 
 export function main(argv, root = gitToplevel(process.cwd())) {
   const [sub, ...rest] = argv;

@@ -169,7 +169,7 @@ next round runs only what is missing; without one, finish and name the lens as n
 A receipt proves that each page's last line reached the lens, not that the lens read or understood the lines above it.
 
 **Print the reviewers before dispatching them,** at every scope and for every caller. Run
-`node "${CLAUDE_PLUGIN_ROOT}/scripts/model-policy.mjs" --role branch-review --ceiling <this session's own model id> --knob "<branchReviewModel>"`
+`node "${CLAUDE_PLUGIN_ROOT}/scripts/model-policy.mjs" --role branch-review --ceiling <this session's own model id> --knob "<subagentModel>"`
 and print `Lens reviewers: <n>, on <model>`, or under `lensPlan: combined`
 `Lens reviewers: 1, carrying all <n> lenses, on <model>`. `<n>` counts the lenses about to be dispatched, and `<model>`
 is the printed `model`, or this session's own model when it is `null`. Pass the printed `dispatch` as the Agent tool's

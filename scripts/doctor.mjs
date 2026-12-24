@@ -70,10 +70,10 @@ const COMPLIANCE_TYPE_SET = new Set(COMPLIANCE_TYPES);
 // could have closed. Left out on purpose: spec-reviewer and history-inspector (no knob names a model
 // for them), forks (cannot take an override) and built-in types (may carry their own default model).
 export const KNOB_GOVERNED_AGENTS = new Set([
-  "devcycle:implementer",     // implementerModel
-  "devcycle:task-reviewer",   // taskReviewerModel
-  "devcycle:on-device-driver", // walkthroughModel
-  "devcycle:red-team-reviewer", // branchReviewModel
+  "devcycle:implementer",
+  "devcycle:task-reviewer",
+  "devcycle:on-device-driver",
+  "devcycle:red-team-reviewer",
 ]);
 
 // What the hooks module saw at the Task call, per governed subagent: a null `requestedModel` says no

@@ -49,7 +49,7 @@ new one in its place.
 **A stronger model than yours.** No dispatch of an unattended run goes above the model you opted in
 on unless a rule in [`references/model-policy.json`](../../../references/model-policy.json)'s
 `qualifiedRules` lists the task and you allow it at the start, which lifts that task's implementer.
-A round that then runs above your model is reviewed on the model it ran on, and a `taskReviewerModel`
+A round that then runs above your model is reviewed on the model it ran on, and a `subagentModel`
 you set is held at or below it. The list is empty until a rule
 passes the bar [`scripts/routing-bar.mjs`](../../../scripts/routing-bar.mjs) judges, so the
 stronger-model question does not appear today. A task you did not allow is reported capped at the

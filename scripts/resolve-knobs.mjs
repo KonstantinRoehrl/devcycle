@@ -20,15 +20,8 @@ export const ROSTER = [
   { key: "gitPolicy", kind: "enum", values: ["local-commits-only", "push-allowed", "open-pr"], fallback: "local-commits-only" },
   { key: "docTrackingPolicy", kind: "enum", values: ["all-local", "standard", "all-tracked"], fallback: "standard" },
   { key: "onDeviceGate", kind: "enum", values: ["auto", "human-required", "auto-ok"], fallback: "auto" },
-  { key: "implementerModel", kind: "model", fallback: "auto" },
-  { key: "taskReviewerModel", kind: "model", fallback: "auto" },
-  { key: "branchReviewModel", kind: "model", fallback: "auto" },
-  { key: "walkthroughModel", kind: "model", fallback: "auto" },
+  { key: "subagentModel", kind: "model", fallback: "auto" },
   { key: "planningStrategy", kind: "enum", values: ["auto", "status-quo", "inline", "grouped", "checkpointed"], fallback: "auto" },
-  { key: "planningBudgetUSD", kind: "usd", fallback: "0" },
-  { key: "learnStalenessSessions", kind: "count", min: 0, fallback: "5" },
-  { key: "learnStalenessDays", kind: "count", min: 0, fallback: "14" },
-  { key: "learnSessionCap", kind: "count", min: 1, fallback: "100" },
   { key: "handoffNotification", kind: "enum", values: ["off", "terminal", "push", "both"], fallback: "off" },
   { key: "executionMode", kind: "enum", values: ["ask", "manual", "unattended"], fallback: "ask", live: true },
   { key: "driveWatch", kind: "enum", values: ["end", "wave", "all"], fallback: "end", live: true },
@@ -86,10 +79,6 @@ export function inSet(entry, value) {
   switch (entry.kind) {
     case "enum":
       return entry.values.includes(v) ? v : null;
-    case "count":
-      return /^\d+$/.test(v) && Number(v) >= entry.min ? String(Number(v)) : null;
-    case "usd":
-      return /^\d+(\.\d{1,2})?$/.test(v) ? String(Number(v)) : null;
     case "model":
       return parsePin(v);
     case "list":
@@ -105,10 +94,6 @@ export function allowedSet(entry) {
   switch (entry.kind) {
     case "enum":
       return entry.values.join(" | ");
-    case "count":
-      return `a whole number of at least ${entry.min}`;
-    case "usd":
-      return "a non-negative dollar amount with at most two decimals";
     case "list":
       return "none, all, or a comma-separated list of plugin names";
     default:
@@ -156,8 +141,8 @@ export function parseRecordedLine(line, renames = KNOB_RENAMES) {
 }
 
 // A recorded `auto` on a knob whose fallback is not `auto` is only the unset spelling, which that
-// knob's resolution never prints, so it is no difference. Where the fallback is `auto` -- the
-// `*Model` knobs, onDeviceGate -- the line prints it, so a recorded `auto` is a value
+// knob's resolution never prints, so it is no difference. Where the fallback is `auto` --
+// subagentModel, onDeviceGate -- the line prints it, so a recorded `auto` is a value
 // like any other. A live knob is never a difference: keeping its recorded value would change
 // nothing its reader does.
 export function compareKnobs(recorded, knobs) {

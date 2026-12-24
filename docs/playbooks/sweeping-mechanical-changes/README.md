@@ -12,7 +12,7 @@ one reviewer pass, hand to finish. Subagent implementers, the plan file, and the
 dropped; nothing else is. **Deriving parameters** means the request's edit rule verbatim as the
 instruction; a file list found by search, with the exact `grep`/`rg` derivation command recorded
 alongside it; the `verifyCommand` taken from the repo's own documented verification convention
-(the script hard-requires one); the model resolved from the `implementerModel` knob onto
+(the script hard-requires one); the model resolved from the `subagentModel` setting onto
 `DEVCYCLE_SWEEP_MODEL`, since a sweep edit is single-file mechanical, the fast tier's ideal case;
 and a clean-targets check — every target must be both tracked and clean — that stops for a user
 decision on any target that fails it.

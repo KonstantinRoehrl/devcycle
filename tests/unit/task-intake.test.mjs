@@ -412,9 +412,9 @@ test("--compose-review routes the reviewer from the task's diff, tracked edits a
   assert.deepEqual(routed(intake(f, ["--compose-review", "--orchestrator", "claude-opus-5-6"])), routed(r));
 });
 
-test("a pinned taskReviewerModel resolves under the session's model", () => {
+test("a pinned subagentModel resolves the reviewer under the session's model", () => {
   const pinned = plannedWith(["src/a.mjs"]);
-  writeInto(pinned.repo, ".devcycle/state.md", "# devcycle state\n- stage: execution\n- knobs: profile=standard taskReviewerModel=claude-sonnet-5-6\n");
+  writeInto(pinned.repo, ".devcycle/state.md", "# devcycle state\n- stage: execution\n- knobs: profile=standard subagentModel=claude-sonnet-5-6\n");
   const r = intake(pinned, ["--compose-review"], "complete", orchestratedBy("claude-opus-5-6"));
   assert.equal(r.status, 0, r.stderr);
   assert.deepEqual(routed(r), ["claude-sonnet-5-6", "sonnet", "model claude-sonnet-5-6 (pinned, review)"]);

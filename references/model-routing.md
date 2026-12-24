@@ -1,19 +1,18 @@
-# Model routing — the *Model knobs and dispatch tiers
+# Model routing — the subagentModel setting and dispatch tiers
 
-The single owner of how a `*Model` knob's value becomes a dispatch model. A playbook, command, or
+The single owner of how the `subagentModel` value becomes a dispatch model. A playbook, command, or
 agent that needs any of this names this file and does not restate it.
 
-A `*Model` knob's value arrives on the `knobs:` line
+The `subagentModel` value arrives on the `knobs:` line
 (`references/config.md` § Knob channel): `auto` or a single model id.
 
 ## Model tiers
 
-Each stage's `*Model` knob
-(`implementerModel`, `taskReviewerModel`, `walkthroughModel`, `branchReviewModel`)
-resolves the same way:
+`subagentModel` resolves the same way for the implementer, task-reviewer, branch-review and
+walkthrough roles:
 
 - the value `auto` → derive the model as below;
-- a model id → a pin: use it verbatim for every dispatch, subject only to the
+- a model id → a pin: use it verbatim for every dispatch of all four roles, subject only to the
   ceiling below.
 
 Derivation picks between two tiers — defined by capability, never by a
@@ -53,8 +52,8 @@ dispatch's outcome names why. When the session tier is the fast tier, rungs 2 an
 instead. A pin keeps its model and climbs effort only. A task reviewer runs on the fast tier at the base
 effort, and on the session tier when the round it reviews ran there or above the fast tier. Only a current
 approval (**The ceiling** below) lifts it above the session, when that round ran above it: to the round's model,
-never above the approved one, and a set `taskReviewerModel` is held at or below that. `walkthroughModel` and
-`branchReviewModel` have no ladder, because both judge.
+never above the approved one, and a set `subagentModel` is held at or below that. The walkthrough and
+branch review have no ladder, because both judge.
 
 **Research and exploration dispatches** (`references/delegation.md` § Research dispatches) take the
 fast tier, always — read-only work whose output is a map rather than a judgment. The session tier
@@ -78,8 +77,8 @@ A pinned or ceiling id is dispatched as its family's alias, the only form the Ag
 that alias as `dispatchModel`, and the `--model` value, else the pin, as `requestedModel`. An id no
 alias matches dispatches with no model override, the form that cannot exceed the ceiling.
 
-**Resolving a configured knob.** `scripts/task-dispatch.mjs` resolves `implementerModel` and
-`taskReviewerModel` per dispatch. For any other dispatch the caller runs § Roles' `model-policy.mjs` with
+**Resolving a configured knob.** `scripts/task-dispatch.mjs` resolves `subagentModel` for each
+implementer and task-reviewer dispatch. For any other dispatch the caller runs § Roles' `model-policy.mjs` with
 `--knob "<the knob's value>"`: `--role branch-review|walkthrough`, or `--role implementer --failures <n>`
 for a fix of `playbooks/reviewing-the-branch.md` § Findings loop, whose caller counts the verified failures. Pass `dispatch`
 as the model (`null`: no override) and record `outcome` verbatim as `outcome=` in the dispatch's
@@ -109,10 +108,10 @@ row of `references/platform-sources.md` § Facts), `effort` and `outcome`.
 | `starter` | interactive session that starts the driver | the user's own model; hands off, no relayed turns at driveWatch=end | none |
 | `driver` | Node script | none: model-free | none |
 | `coordinator` | driven claude -p, one per wave | fast tier, capped at the ceiling | none |
-| `implementer` | subagent | fast tier; a verified failure raises its effort, then the session tier | `implementerModel` |
-| `task-reviewer` | subagent | fast tier; the session tier when its implementer's round ran there | `taskReviewerModel` |
-| `branch-review` | subagent | session tier | `branchReviewModel` |
-| `walkthrough` | subagent | session tier | `walkthroughModel` |
+| `implementer` | subagent | fast tier; a verified failure raises its effort, then the session tier | `subagentModel` |
+| `task-reviewer` | subagent | fast tier; the session tier when its implementer's round ran there | `subagentModel` |
+| `branch-review` | subagent | session tier | `subagentModel` |
+| `walkthrough` | subagent | session tier | `subagentModel` |
 | `planning-session` | session or a later driven session | session tier | none |
 | `research` | planning subagent | fast tier | none |
 | `spike` | planning subagent | fast tier | none |

@@ -55,7 +55,7 @@ words are reachable only from a cell that measurably costs more per dispatch tha
 comparator. The compared cell has no floor — a thin one produces an interval that
 spans 1.0, or none at all, and says so. Every transcript that joined to no run, every exclusion,
 and every resample the bootstrap discarded is counted in the artifact. It is advisory: nothing in
-the pipeline reads it, and routing changes only when you set a `*Model` knob.
+the pipeline reads it, and routing changes only when you set `subagentModel`.
 
 ## How it fits
 - Up: [the pipeline](../../pipeline/README.md) — devcycle's guided cycle; `learn` sits outside it

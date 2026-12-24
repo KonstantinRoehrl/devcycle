@@ -97,6 +97,8 @@ marketplace install were not re-measured.]
   string options: `implementerModel`, `taskReviewerModel`, `walkthroughModel`,
   `branchReviewModel`** (same defaults as P9). Wave-3 tasks must use these flat keys.
 
+  [Amended 2026-12-24: one string option, `subagentModel`, replaced these four model options.]
+
   [Amended 2026-10-02: `enum` is still rejected, but the schema does take a value list —
   `options`, an array of strings — so allowed values no longer live only in description text.
   The fixed-set knobs declare it — nine since `driveWatch` joined them on 2026-10-25; see § (g)

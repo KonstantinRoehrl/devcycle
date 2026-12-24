@@ -1520,7 +1520,7 @@ function hooksRegistration(ctx) {
 function dispatchGovernance(ctx) {
   const { root, fail, namesIn } = ctx;
   // 23. Every dispatch instruction in playbooks/ and commands/ names its governing model-tier
-  //     rule -- a *Model knob, references/model-routing.md (or references/config.md), or an inline
+  //     rule -- subagentModel, references/model-routing.md (or references/config.md), or an inline
   //     "fast tier"/"session tier" -- so a dispatch is never silently undocumented (issue #171).
   //     Checks presence of a citation, not that it is the correct one, the same posture check 11
   //     takes for a reference's consumer. The window is the dispatch's own enclosing numbered
@@ -1531,7 +1531,7 @@ function dispatchGovernance(ctx) {
   {
     const DISPATCH_RE = /(?:Dispatch\s+(?:exactly ONE\s+)?`?devcycle:[a-z-]+`?|`?devcycle:[a-z-]+`?\s+dispatch\b)/gi;
     const GOVERNANCE_RE =
-      /implementerModel|taskReviewerModel|branchReviewModel|walkthroughModel|references\/model-routing\.md|references\/config\.md|\bfast tier\b|\bsession tier\b/i;
+      /subagentModel|references\/model-routing\.md|references\/config\.md|\bfast tier\b|\bsession tier\b/i;
     const STEP_RE = /^\d+\.\s/;
     const HEADING_RE = /^#{1,6}\s/;
     for (const dir of ["playbooks", "commands"]) {
@@ -1554,7 +1554,7 @@ function dispatchGovernance(ctx) {
           if (!GOVERNANCE_RE.test(unitText))
             fail(
               `${dir}/${f}:${lineNo}: dispatch "${m[0]}" names no governing model-tier rule (a ` +
-                `*Model knob, references/model-routing.md, references/config.md, or "fast tier"/` +
+                `subagentModel, references/model-routing.md, references/config.md, or "fast tier"/` +
                 `"session tier") in its enclosing step -- see references/model-routing.md § Model tiers`
             );
         }

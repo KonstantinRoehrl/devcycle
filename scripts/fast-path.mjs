@@ -160,7 +160,7 @@ function riskQuestion(root, cutSha) {
 }
 
 function reviewerLines(root, state) {
-  const knob = parseRecordedLine(field(state, "knobs") ?? "").taskReviewerModel;
+  const knob = parseRecordedLine(field(state, "knobs") ?? "").subagentModel;
   let ceiling;
   try {
     ceiling = resolveReset(process.env, root, { stage: "fast-path" }).model;

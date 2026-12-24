@@ -185,7 +185,7 @@ test("user_config check: an unreadable knob list fails loudly rather than skippi
 });
 
 test("manifest check: a userConfig entry whose type is outside Claude Code's allowed set fails, naming the knob and the type", () => {
-  // Regression guard for 0.17.0: learnStalenessSessions/Days shipped with type "integer",
+  // Regression guard for 0.17.0: two settings shipped with type "integer",
   // which the plugin loader rejects (allowed: string|number|boolean|directory|file), so the
   // whole plugin failed to load on update. validate.mjs must catch an invalid manifest type
   // before it ships, not the user's loader after release.
@@ -302,8 +302,8 @@ test("manifest check: fixed-set options matching the resolver pass, and knobs ou
   const dir = makePluginFixture();
   withUserConfig(dir, {
     ...fixedSetKnobs(),
-    implementerModel: stringKnob({ default: "auto" }),
-    learnSessionCap: { type: "number", title: "n", default: 100, description: "d" },
+    subagentModel: stringKnob({ default: "auto" }),
+    drivePlugins: stringKnob({ default: "none" }),
   });
   ok(checkResult(dir, ["manifests"]));
 });
@@ -317,7 +317,7 @@ test("devcycle: reference check: names resolving to an agent or a command all pa
   writeInto(dir, "references/config.md", "# Config\n");
   playbook(
     dir,
-    "Dispatch `devcycle:task-reviewer` with the `taskReviewerModel` per `references/config.md`, resume via `/devcycle:cycle`.\n" +
+    "Dispatch `devcycle:task-reviewer` with the `subagentModel` per `references/config.md`, resume via `/devcycle:cycle`.\n" +
       readSection("config.md")
   );
   rebaseline(dir);
@@ -2244,7 +2244,7 @@ test("dispatch-governance check: a citation in one step does not govern an unrel
   playbook(
     dir,
     "## The sweep walk\n\n" +
-      "1. **Derive parameters.** Resolve `DEVCYCLE_SWEEP_MODEL` from the `implementerModel` knob.\n\n" +
+      "1. **Derive parameters.** Resolve `DEVCYCLE_SWEEP_MODEL` from the `subagentModel` knob.\n\n" +
       "2. **Light review.** Dispatch exactly ONE `devcycle:task-reviewer` subagent with the diff.\n"
   );
   const { status, stderr } = checkResult(dir, ["23"]);
@@ -2445,7 +2445,7 @@ const ROLE_POLICY = {
   dispatchForm: "alias", fastFamily: "sonnet",
   roles: {
     driver: { layer: "Node script", default: "none: model-free", tier: "none", knob: null, effort: null },
-    implementer: { layer: "subagent", default: "fast; session tier on a signal", tier: "auto", knob: "implementerModel", effort: "inherit", limits: { maxFiles: 5 } },
+    implementer: { layer: "subagent", default: "fast; session tier on a signal", tier: "auto", knob: "subagentModel", effort: "inherit", limits: { maxFiles: 5 } },
   },
 };
 const withRoles = (dir, rows = rolesTableRows(ROLE_POLICY)) => {

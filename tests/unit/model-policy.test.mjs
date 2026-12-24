@@ -32,8 +32,8 @@ test("the policy file holds every role, moves today's limits verbatim and dispat
   assert.deepEqual(policy.roles.drafter.limits, { maxFiles: 5 });
   const knobs = Object.fromEntries(ROLES.map((r) => [r, policy.roles[r].knob]));
   assert.deepEqual(Object.entries(knobs).filter(([, k]) => k), [
-    ["implementer", "implementerModel"], ["task-reviewer", "taskReviewerModel"],
-    ["branch-review", "branchReviewModel"], ["walkthrough", "walkthroughModel"],
+    ["implementer", "subagentModel"], ["task-reviewer", "subagentModel"],
+    ["branch-review", "subagentModel"], ["walkthrough", "subagentModel"],
   ]);
   for (const r of ROLES) {
     assert.equal(typeof policy.roles[r].layer, "string", r);
@@ -104,7 +104,7 @@ test("a set knob resolves through model-tiers under the ceiling, its outcome ver
   assert.deepEqual(shape(role("walkthrough", { ceiling: UNRANKED, driven: true, knob: SONNET })), [UNRANKED, null, "knob", `model session (ceiling: ${UNRANKED} unranked)`]);
   assert.equal(role("walkthrough", { ceiling: FABLE, knob: SONNET }).outcome, `model ${SONNET} (pinned)`);
   assert.equal(role("implementer", { ceiling: OPUS, knob: "auto", facts: quiet }).tier, "fast");
-  assert.equal(role("implementer", { ceiling: OPUS, knob: "${user_config.implementerModel}", facts: quiet }).tier, "fast");
+  assert.equal(role("implementer", { ceiling: OPUS, knob: "${user_config.subagentModel}", facts: quiet }).tier, "fast");
 });
 
 test("branch review and walkthrough take the session tier, named when driven", () => {
@@ -196,7 +196,7 @@ test("the role table renders one row per policy role, in key order, with its kno
   const r0 = policy.roles[keys[0]];
   assert.equal(rows[0], `| \`${keys[0]}\` | ${r0.layer} | ${r0.default} | ${r0.knob ? `\`${r0.knob}\`` : "none"} |`);
   const imp = policy.roles.implementer;
-  assert.ok(rows.includes(`| \`implementer\` | ${imp.layer} | ${imp.default} | \`implementerModel\` |`));
+  assert.ok(rows.includes(`| \`implementer\` | ${imp.layer} | ${imp.default} | \`subagentModel\` |`));
   assert.equal(ROLES_TABLE_HEAD, "| Role | Layer | Default | Override |\n| --- | --- | --- | --- |");
 });
 

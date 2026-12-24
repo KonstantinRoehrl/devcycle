@@ -262,15 +262,8 @@ reader (the `red-team-reviewer` charter) checks every finding → dedup → rank
   "gitPolicy": "local-commits-only | push-allowed | open-pr",
   "docTrackingPolicy": "standard | all-local | all-tracked",
   "onDeviceGate": "auto | human-required | auto-ok",
-  "implementerModel": "auto | <model id>",
-  "taskReviewerModel": "auto | <model id>",
-  "branchReviewModel": "auto | <model id>",
-  "walkthroughModel": "auto | <model id>",
+  "subagentModel": "auto | <model id>",
   "planningStrategy": "auto | status-quo | inline | grouped | checkpointed",
-  "planningBudgetUSD": 0,
-  "learnStalenessSessions": 5,
-  "learnStalenessDays": 14,
-  "learnSessionCap": 100,
   "handoffNotification": "off | terminal | push | both",
   "executionMode": "ask | manual | unattended",
   "driveWatch": "end | wave | all",
@@ -283,18 +276,19 @@ reader (the `red-team-reviewer` charter) checks every finding → dedup → rank
   one of them (matrix and resolution order in `references/config.md`). It is what the
   first-run walkthrough asks about — one question, not the three-knob batch, which stays
   available behind a *customize* answer.
-- The model options are four flat string keys — the plugin manifest's `userConfig` schema
-  supports no object-valued options, so the originally planned `modelLineup` object was not
-  expressible (verified in `docs/platform-notes.md` §(a)).
-- Model options default to `auto`: `scripts/model-policy.mjs` derives the model per task from
+- `subagentModel` is one flat string key for the implementer, task-reviewer, branch-review and
+  walkthrough roles. The plugin manifest's `userConfig` schema supports no object-valued options,
+  so the originally planned `modelLineup` object was not expressible (verified in
+  `docs/platform-notes.md` §(a)).
+- `subagentModel` defaults to `auto`: `scripts/model-policy.mjs` derives the model per task from
   plan-observable attributes, through the role table in `references/model-policy.json`, and the dispatch script logs the derivation in the ledger. An explicitly configured
   model id is binding — used verbatim, never overridden.
 - `onDeviceGate` ships `auto` as its default, and since 2026-10-24 it means
-  "pick for me", as on the model options: it runs the browser driver first, leaving the human the batch of proposed
+  "pick for me", as on `subagentModel`: it runs the browser driver first, leaving the human the batch of proposed
   verdicts and the `needs-eyes` items (`playbooks/verifying-on-device.md` § The gate). It has no profile
   row (decision log, 2026-10-24).
 - Shipped defaults: `gitPolicy: local-commits-only` (most conservative) and `onDeviceGate: auto`,
-  all four model options `auto`.
+  `subagentModel: auto`.
 - Values reach stages through one channel (added 2026-09-29): every entry command except
   `/devcycle:doctor` runs `scripts/resolve-knobs.mjs` with the rendered placeholders and stages
   read the `knobs:` line it prints (`references/config.md` § Knob channel).
@@ -305,19 +299,14 @@ reader (the `red-team-reviewer` charter) checks every finding → dedup → rank
   a permission rule denies the push, the branch is the default or an integration branch, or it
   cannot tell. The playbook acts on the script's verdict.
 - Model names are config values, not skill prose — they rot otherwise. The tier each role takes is data too: one table, `references/model-policy.json`, which a validate check pins the prose rendering to.
-- `learnStalenessSessions` (5) and `learnStalenessDays` (14) are non-profile integer knobs
-  gating the finish stage's staleness nudge: the finish stage runs `dream.mjs --staleness`
+- The finish stage's learn reminder and the `/devcycle:learn` run take no setting: `STALE_AFTER`
+  and `CAP` in `scripts/dream.mjs` fix their limits. The finish stage runs `dream.mjs --staleness`
   against the distilling checkpoint's `last-run:` and, when either threshold is crossed,
-  surfaces one advisory line suggesting another `/devcycle:learn` pass (resolution and
-  ownership in `references/config.md` § Learn staleness).
-- `learnSessionCap` (100) bounds how many sessions one `/devcycle:learn` run mines.
-  `playbooks/learning-from-sessions.md` resolves it and passes it to the engine as
-  `dream.mjs --plan --cap <n>`; `--staleness` takes the same flag so the nudge counts against the
-  cap the user actually set. `--plan` reports `oversized` (sessions past the 50 MB per-session
-  ceiling, skipped without being read — `--extract --include-oversized` mines one anyway),
-  `corpusResolution` (`primary` when the project slug resolved the corpus, `fallback` when the
-  whole-root scan did), and the read counters `readSessions` / `readFiles` (resolution and
-  ownership, including this knob's floor, in `references/config.md` § Learn staleness).
+  surfaces one advisory line suggesting another `/devcycle:learn` pass. `--plan` reports
+  `oversized` (sessions past the 50 MB per-session ceiling, skipped without being read —
+  `--extract --include-oversized` mines one anyway), `corpusResolution` (`primary` when the project
+  slug resolved the corpus, `fallback` when the whole-root scan did), and the read counters
+  `readSessions` / `readFiles`.
 - Once encoded, corresponding personal memories (e.g. never-local-merge-to-dev) are deleted.
 - `handoffNotification` (added 2026-10-16) is whether devcycle tells the user that a handoff is
   safe to clear, and that an unattended run stopped for them: `off`, the default; `terminal`, raised
@@ -328,9 +317,6 @@ reader (the `red-team-reviewer` charter) checks every finding → dedup → rank
   manually; `manual` walks them in the session; `unattended` starts the driver with no question,
   recorded `via=knob`, and skips the start confirm on later resumes; a run that stopped for a person
   still asks (decision log, 2026-10-29). Under `ask` and `unattended` a one-wave plan is walked with no question, recorded `via=one-wave` (decision log, 2026-12-23). A recorded row outranks it for the mode (a `via=one-wave` row only while the plan has one wave), and it is `live`, so a mid-cycle change is never knob drift. It takes no `auto`.
-- `planningBudgetUSD` (added 2026-11-20) is a dollar ceiling on the planning stage's projected cost.
-  Above it, planning asks whether to proceed, switch strategy or reduce scope. `0`, the default,
-  sets no budget. It is not `live`, so a mid-cycle change shows as knob drift.
 - `planningStrategy` (added 2026-11-19) forces how the planning stage drafts: `status-quo` applies the
   delegation thresholds, `inline` drafts every task in the planning session, `checkpointed` drafts inline in one segment per
   wave group, `grouped` drafts in rounds of grouped `devcycle:plan-drafter` dispatches held to an
@@ -583,7 +569,7 @@ decision log.
 before deciding which sessions to mine, so its cost scaled with sessions ever created rather
 than sessions mined. The 2026-09-09 hardening split planning into a metadata-only ranking pass
 and a bounded read pass, streamed transcripts record by record, bounded the whole-root fallback
-scan, and capped the corpus with `learnSessionCap` (§7). What keeps those bounds from eroding is a
+scan, and capped the corpus with a fixed session cap (§7). What keeps those bounds from eroding is a
 seam, not a benchmark: `planCorpus` takes its `gitRunner`, `statFile` and `reader` as injected
 parameters, so a test counts the subprocesses a plan spawns, the stat calls its ranking pass makes,
 and the content reads of its read phase. The injected reader reaches no further: the whole-root

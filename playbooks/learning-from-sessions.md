@@ -302,7 +302,7 @@ creates `docs/devcycle/`. The trailing `false` makes failure visible — without
 status stands in for the render's — so read a non-zero exit as "no advisory this run": say so in
 the report and leave the artifact out of step 3's ask.
 It is advisory only — nothing in the pipeline reads it, and routing changes only when you read it
-and set a `*Model` knob, which `references/config.md`'s resolution order already treats as the one
+and set `subagentModel`, which `references/config.md`'s resolution order already treats as the one
 thing that beats the profile. The file is per-repo and is never plugin content.
 
 3. **Offer to commit the freshly written output.** Read `docTrackingPolicy` from the `knobs:` line.

@@ -25,7 +25,7 @@ Read this stage's lessons: `node "${CLAUDE_PLUGIN_ROOT}/scripts/dream.mjs" --les
    - the **verifyCommand**: the repo's own documented verification convention (test suite, linter, build).
      The script hard-requires one; if the repo documents none, the user supplies one at gate 2;
    - the **model**: set `DEVCYCLE_SWEEP_MODEL` to the `model` that
-     `node "${CLAUDE_PLUGIN_ROOT}/scripts/model-policy.mjs" --role implementer --ceiling <this session's own model id> --knob "<implementerModel>"`
+     `node "${CLAUDE_PLUGIN_ROOT}/scripts/model-policy.mjs" --role implementer --ceiling <this session's own model id> --knob "<subagentModel>"`
      prints, leaving it unset when `model` is `null`, since an environment variable cannot inherit
      the session model the way a dispatch can;
    - **clean targets**: every target must be tracked AND clean — `git ls-files --error-unmatch` matches it
@@ -88,7 +88,7 @@ Read this stage's lessons: `node "${CLAUDE_PLUGIN_ROOT}/scripts/dream.mjs" --les
    line in `.devcycle/state.md` IMMEDIATELY, before any other action — resume's commit-marker check keys off
    that line rather than guessing which `git log` entry is the sweep's.
 6. **Light review.** Dispatch exactly ONE `devcycle:task-reviewer` subagent, on the model
-   `taskReviewerModel` resolves per `references/model-routing.md`, with the diff, the two evidence
+   `subagentModel` resolves per `references/model-routing.md`, with the diff, the two evidence
    files, and the sweep report (skips included). On reject: fix in-session, re-capture
    `.devcycle/evidence/sweep-after.txt` as in step 5, re-dispatch, then fold the accepted fix into the sweep
    commit. The fix must stay within the confirmed target files — a finding whose fix needs any other file

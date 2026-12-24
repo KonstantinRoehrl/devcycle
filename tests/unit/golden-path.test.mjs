@@ -976,7 +976,7 @@ test("reviewing-the-branch/bounded-review-loop — the findings loop is bounded 
 
 test("reviewing-the-branch/fix-dispatch-model — the findings loop prints each fix's model, and reconcile reuses that loop", () => {
   const loop = sectionText(read("playbooks/reviewing-the-branch.md"), "findings-loop-bounded-by-the-round-cap") ?? "";
-  assert.ok(loop.includes('node "${CLAUDE_PLUGIN_ROOT}/scripts/model-policy.mjs" --role implementer --ceiling <this session\'s own model id> --knob "<implementerModel>" --failures <count>'),
+  assert.ok(loop.includes('node "${CLAUDE_PLUGIN_ROOT}/scripts/model-policy.mjs" --role implementer --ceiling <this session\'s own model id> --knob "<subagentModel>" --failures <count>'),
     "the findings loop no longer runs the exact call that prints a fix implementer's model");
   assert.ok((sectionText(read("playbooks/receiving-review.md"), "the-actionable-path") ?? "").includes("${CLAUDE_PLUGIN_ROOT}/playbooks/reviewing-the-branch.md"),
     "reconcile no longer reuses the findings loop");
@@ -1006,7 +1006,7 @@ test("#671, #680: § 3 alone owns the diff file, the receipt check and the revie
   for (const call of [
     'scripts/lens-results.mjs" write-diff --dir <dir> --ref <base>..<branch>',
     'scripts/lens-results.mjs" check-receipt --dir <dir> --ref <base>..<branch> --from',
-    'scripts/model-policy.mjs" --role branch-review --ceiling <this session\'s own model id> --knob "<branchReviewModel>"',
+    'scripts/model-policy.mjs" --role branch-review --ceiling <this session\'s own model id> --knob "<subagentModel>"',
     "`Lens reviewers: <n>, on <model>`",
     "`Lens reviewers: 1, carrying all <n> lenses, on <model>`",
   ]) assert.ok(engine.includes(call), `§ 3 no longer names: ${call}`);
@@ -1046,11 +1046,17 @@ test("branch review applies the checklist's applicability rule, and its own bloc
   assert.ok(stageNotes["on-device"].note.includes("human-required"), "the on-device re-entry note no longer names the human-required step");
 });
 
-test("reviewDepth is retired: a changelog notice and a retired contract knob", () => {
-  assert.match(read("docs/configuration/config-changelog.md"), /change: removed\n  key: reviewDepth\n  note: "[^"]+"/);
-  const contract = JSON.parse(read("tests/fixtures/cycle-format-contract.json"));
-  assert.ok(contract.retiredKnobs.includes("reviewDepth"), "reviewDepth is not a retired contract knob");
-  assert.ok(contract.knobs.includes("reviewDepth"), "the contract's knob list lost reviewDepth, which silences the format check");
+test("every removed setting has a changelog record and stays in the contract as retired", () => {
+  const { knobs, retiredKnobs } = JSON.parse(read("tests/fixtures/cycle-format-contract.json"));
+  const changelog = read("docs/configuration/config-changelog.md");
+  for (const key of [
+    "crossModelReview", "subagentBudget", "reviewDepth", "implementerModel", "taskReviewerModel", "branchReviewModel",
+    "walkthroughModel", "planningBudgetUSD", "learnStalenessSessions", "learnStalenessDays", "learnSessionCap",
+  ]) {
+    assert.match(changelog, new RegExp(`change: removed\\n  key: ${key}\\n  note: "[^"]+"`), key);
+    assert.ok(retiredKnobs.includes(key), `${key} is not a retired contract knob`);
+    assert.ok(knobs.includes(key), `the contract's knob list lost ${key}, which silences the format check`);
+  }
 });
 
 test("reviewing-code § 3 asks the risk-lens question through review-risk.mjs, and branch review records the answer", () => {
