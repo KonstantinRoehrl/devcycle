@@ -8,16 +8,15 @@
 // once a call gets that far, so an ordinary one stays cheap.
 import { readFileSync } from "node:fs";
 import { dirname } from "node:path";
+import { agentTypeOfRole, roleOfAgentType } from "../scripts/agent-role.mjs";
 import { findStateFile } from "./lib/find-state-file.mjs";
 import { activeRun } from "./lib/run-scope.mjs";
-
-const ROLE_OF = new Map([["implementer", "implementer"], ["task-reviewer", "reviewer"]]);
 
 // The call this guard decides on, or null for one outside its scope.
 async function coveredCall(input) {
   if (input.tool_name !== "Agent") return null;
   const { subagent_type: type, prompt, model } = input.tool_input ?? {};
-  const role = ROLE_OF.get(String(type ?? "").replace(/^devcycle:/, "")) ?? null;
+  const role = roleOfAgentType(type);
   if (!role && !(typeof prompt === "string" && prompt.includes(".devcycle/briefs/"))) return null;
   const { session_id: sessionId, cwd } = input;
   if (typeof sessionId !== "string" || !sessionId) return null;
@@ -31,7 +30,8 @@ async function coveredCall(input) {
 }
 
 async function denialReason({ root, sessionId, role, prompt, model }) {
-  const { briefedDispatch, ownScript } = await import("../scripts/dispatch-health.mjs");
+  const { briefedDispatch } = await import("../scripts/dispatch-health.mjs");
+  const { ownScript } = await import("../scripts/own-script.mjs");
   const prepare = (task, briefRole) => `${ownScript("task-dispatch.mjs")} --run <run id> --task ${task} --role ${briefRole}`;
   const { briefs, brief, record } = briefedDispatch(root, prompt, { sessionId, role });
   if (!briefs.length) {
@@ -42,10 +42,18 @@ async function denialReason({ root, sessionId, role, prompt, model }) {
   if (!brief) {
     const [first] = briefs;
     // Round 0 is an implementer's first pass, which takes no flag; a reviewer's rounds start at 1.
-    const round = first.round || first.role === "reviewer" ? `, with --round ${first.round || "<n>"}` : "";
-    return `devcycle: ${first.path} has no open dispatch record of this session, and one preparation covers one agent. ` +
+    const round = first.round || first.role === "reviewer" ? String(first.round || "<n>") : "";
+    const unopened = `devcycle: ${first.path} has no open dispatch record of this session`;
+    // Another agent type may only be reading the brief, so it is never offered the re-attempt, which would
+    // record its task as dispatched again.
+    if (!role)
+      return `${unopened}, and a prompt that names a brief counts as a dispatch of it. If this call only reads or mentions the brief, ` +
+        `leave its path out of the prompt and send it again, preparing nothing. If it is meant to do task ${first.task}'s ${first.role} work ` +
+        `and that task is still open, send it as \`${agentTypeOfRole(first.role)}\` with the brief path that ` +
+        `\`${prepare(first.task, first.role)}${round && ` --round ${round}`}\` prints (brief text on stdin).`;
+    return `${unopened}, and one preparation covers one agent. ` +
       `For a brief that was already used, run \`${prepare(first.task, first.role)} --reattempt\`; for one never prepared, ` +
-      `run it without --reattempt${round} and the brief text on stdin. Then dispatch again.`;
+      `run it without --reattempt${round && `, with --round ${round}`} and the brief text on stdin. Then dispatch again.`;
   }
   if (!record.routing) return null;
   const routed = record.routing.dispatchModel || null;

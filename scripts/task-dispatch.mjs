@@ -27,6 +27,7 @@ import { isMain } from "./is-main.mjs";
 import { matchedLessons } from "./lesson-match.mjs";
 import { fieldText } from "./md-field.mjs";
 import { loadTable, parsePool, rank } from "./model-pool.mjs";
+import { ownScript } from "./own-script.mjs";
 import { attemptFacts, CAPPED_OUTCOME_RE, cappedOutcome, ceilingFrom, classStepOf, escalationPlanHash, escalationTarget, loadPolicy, parseEscalateToken, ranModelOf, resolveRole, runAdvisor } from "./model-policy.mjs";
 import { parseRecordedLine } from "./resolve-knobs.mjs";
 import { runRows } from "./run-record.mjs";
@@ -37,7 +38,6 @@ import {
   ledgerPlanText, nextReviewRound, nextRetry, routingAudit, runTaskScript, taskEntries, taskFacts, taskFiles,
   taskFlags, taskGate, verifiedFailures, workTreeRoot,
 } from "./task-ledger.mjs";
-import platform from "../workflows/lib/platform.js";
 
 const FLAGS = {
   "--run": "value", "--task": "value", "--role": "value", "--round": "value", "--ledger": "value",
@@ -168,10 +168,9 @@ function refuseUnprovenBase(ledger, run, cwd) {
   if (planText === null) return;
   const { gate, status, needed } = baseProofState(planText, ledgerEntries(path));
   if (!needed) return;
-  const script = platform.toPosixPath(join(PLUGIN_ROOT, "scripts", "base-proof.mjs"));
   throw new UsageError(
     `the first implementer waits for the plan's gate \`${gate}\`, which has ${status ? `a proof recorded ${status}` : "no proof"} on the untouched base: ` +
-      `run \`node "${script}" --run ${run} --plan ${ledgerPlan(path)}\` and dispatch once it answers proceed`,
+      `run \`${ownScript("base-proof.mjs")} --run ${run} --plan ${ledgerPlan(path)}\` and dispatch once it answers proceed`,
   );
 }
 

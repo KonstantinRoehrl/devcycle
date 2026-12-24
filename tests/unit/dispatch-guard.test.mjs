@@ -106,6 +106,23 @@ test("another agent type is covered only when its prompt names a brief", () => {
   assert.equal(decide(cycle({ records: { "5-implementer-0-0": OPEN } }), { subagent_type: "general-purpose" }), "allow");
 });
 
+test("another agent type that only reads a used brief is told to drop the path, never to re-attempt the task", () => {
+  const c = cycle({ records: { "5-implementer-0-0": { ...OPEN, endedAt: "2026-12-23T10:05:00Z" } } });
+  for (const subagent_type of ["Explore", "general-purpose"]) {
+    const reason = decide(c, { subagent_type, prompt: `Read ${BRIEF} and summarise it.` });
+    assert.match(reason, /only reads or mentions the brief, leave its path out of the prompt/, subagent_type);
+    assert.doesNotMatch(reason, /--reattempt/, subagent_type);
+  }
+});
+
+test("another agent type sent to do a task's work is told how to dispatch it, with its round", () => {
+  const c = cycle();
+  const general = (prompt) => decide(c, { subagent_type: "general-purpose", prompt });
+  assert.match(general(`Follow ${BRIEF}.`), /send it as `devcycle:implementer`.*task-dispatch\.mjs" --run <run id> --task 5 --role implementer`/);
+  assert.match(general("Follow .devcycle/briefs/5-implementer-round-2.md."), /--role implementer --round 2`/);
+  assert.match(general(`Follow ${REVIEW_BRIEF}.`), /send it as `devcycle:task-reviewer`.*--role reviewer --round 1`/);
+});
+
 test("outside the scope every call is allowed: another stage, a session that never joined, no cycle, another tool, malformed input", () => {
   for (const stage of ["fast-path", "branch-review", "sweep"]) assert.equal(decide(cycle({ stage })), "allow", stage);
   assert.equal(decide(cycle({ joined: "someone-else" })), "allow");

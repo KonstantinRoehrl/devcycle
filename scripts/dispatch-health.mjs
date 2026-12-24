@@ -9,21 +9,18 @@
 // whether to hold an implementer's early stop (`holdStop`, at most HOLD_CAP per dispatch record, counted in its `holds` / `heldAt`).
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
-import platform from "../workflows/lib/platform.js";
+import { roleOfAgentType } from "./agent-role.mjs";
 import { atomicWrite } from "./atomic-write.mjs";
 import { claudeProjectsDir, contextDepth, lastUsageOf } from "./depth-probe.mjs";
 import { isMain } from "./is-main.mjs";
 import { eachRecord } from "./jsonl.mjs";
+import { ownScript } from "./own-script.mjs";
 import { BASH_TIMEOUT_CEILING_MS } from "./platform-limits.mjs";
 import { sleepSync } from "./sleep.mjs";
-import { PLUGIN_ROOT } from "./stage-entry.mjs";
 import { briefPathFor, roundFindingsPath } from "./task-dispatch.mjs";
 import { HelpRequest, UsageError, appendLedgerLine, nextRetry, parseLedgerLine, taskEntries, taskFlags, usageLine, workTreeRoot } from "./task-ledger.mjs";
 
 export const DISPATCH_ENDED = "dispatch-ended";
-// A hold reason is run in a shell that has no plugin-root variable, so its commands name this copy, with
-// forward slashes: a POSIX shell reads a backslash in a path as an escape.
-export const ownScript = (name) => `node "${platform.toPosixPath(join(PLUGIN_ROOT, "scripts", name))}"`;
 // One redispatch per role per task, counted across sessions: a second death of the same role on the
 // same task is systematic, so it is the user's to decide.
 export const DEATH_CAP = 1;
@@ -121,7 +118,10 @@ function firstMessage(file) {
   return first;
 }
 
-const metaFinished = (file) => readJson(file.replace(/\.jsonl$/, ".meta.json"))?.finished === true;
+const metaOf = (file) => readJson(file.replace(/\.jsonl$/, ".meta.json"));
+const metaFinished = (file) => metaOf(file)?.finished === true;
+// null for an agent of another type, or one with no readable sidecar: its prompt alone says what it was sent.
+const agentRole = (file) => roleOfAgentType(metaOf(file)?.agentType);
 
 // How a recovery inventory names a tool call: a Bash command's first line, or an Agent dispatch's description.
 function callSummary(name, input) {
@@ -260,14 +260,14 @@ const inFlightRecords = (root, ledgerPath, sessionId) => openRecords(root, ledge
 // Every session's, for /devcycle:stop, which reports what a second terminal's cycle still has running.
 export const cycleDispatches = (root, ledgerPath = join(root, LEDGER_REL)) => openRecords(root, ledgerPath, () => true);
 
-// A transcript binds to the record whose brief its dispatch prompt names, started at or after the
-// record; the earliest such wins. The agent id is written back, so later calls read one file.
+// A transcript binds to the record whose brief its dispatch prompt names, unless it is an agent of the
+// other role, started at or after the record; the earliest such wins. The agent id is written back, so later calls read one file.
 function bindRecord(root, rec, agents, claimed) {
   if (rec.record.agentId) return agents.find((a) => a.agentId === rec.record.agentId) ?? null;
   const brief = briefPathFor(rec.task, rec.role, rec.round);
   const startedMs = Date.parse(rec.record.startedAt);
   const hit = agents
-    .filter((a) => !claimed.has(a.agentId))
+    .filter((a) => !claimed.has(a.agentId) && (agentRole(a.file) ?? rec.role) === rec.role)
     .map((a) => ({ ...a, first: firstMessage(a.file) }))
     .filter((a) => a.first && Date.parse(a.first.timestamp) >= startedMs && textOf(a.first.message?.content).includes(brief))
     .sort((a, b) => Date.parse(a.first.timestamp) - Date.parse(b.first.timestamp))[0];
@@ -388,10 +388,13 @@ const dispatchFiles = (dir) => {
 };
 
 // The record an agent's transcript dispatched: found by the brief its prompt names and this session,
-// the latest one started at or before the agent.
+// the latest one started at or before the agent. A task agent's brief is the one of its own role: a
+// reviewer's prompt may name the implementer's first.
 function recordOfTranscript(root, sessionId, transcriptPath) {
   const first = firstMessage(transcriptPath);
-  const match = first && textOf(first.message?.content).match(BRIEF_IN_PROMPT);
+  const own = agentRole(transcriptPath);
+  const match = first && [...textOf(first.message?.content).matchAll(new RegExp(BRIEF_IN_PROMPT, "g"))]
+    .find(([, , briefRole]) => !own || briefRole === own);
   if (!match) return null;
   const [, task, role, roundText = "0"] = match;
   const round = Number(roundText);
