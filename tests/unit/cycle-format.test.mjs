@@ -13,6 +13,7 @@ import {
 import { checkState } from "../../scripts/resume-check.mjs";
 import { ledgerPlan, parseLedgerLine, rejectedOutcome, taskEntries, verifiedFailures } from "../../scripts/task-ledger.mjs";
 import { classStepOf } from "../../scripts/model-policy.mjs";
+import { taskPosition } from "../../scripts/wave-setup.mjs";
 import { ledgerSlotState } from "../../scripts/ledger-slot.mjs";
 import { acquireDriveLock, releaseDriveLock } from "../../scripts/drive-lock.mjs";
 
@@ -166,6 +167,39 @@ test("a format-0 cycle runs both steps, so its repaired header also gets its rej
   assert.equal(r.status, "migrated");
   assert.equal(verifiedFailures(taskEntries(c.ledgerPath, "2")), 1);
   assert.ok(r.report.some((l) => /^ledger\.md: 1 reviewer rejection /.test(l)), r.report.join("\n"));
+});
+
+test("a format-2 cycle stopped at the sweep stage resumes on the fast path", () => {
+  const c = frozenCycle(null, 2);
+  writeFileSync(c.statePath, read(c.statePath).replace("- stage: execution", "- stage: sweep").replace("- size: none", "- size: bulk").replace("- plan: docs/plan.md", "- plan: none"));
+  assert.equal(checkState(c.statePath).ok, true, "the retired stage read as stale before its migration");
+  const r = settle(c);
+  assert.equal(r.status, "migrated");
+  assert.match(read(c.statePath), /^- stage: fast-path$/m);
+  assert.match(read(c.statePath), CURRENT_ROW);
+  assert.ok(r.report.includes("state.md: stage sweep is now fast-path"), r.report.join("\n"));
+});
+
+test("a format-2 task stopped part-way through a sweep starts over as an ordinary task, and no other task changes", () => {
+  const c = frozenCycle("ledger.md", 2);
+  const original = read(c.ledgerPath);
+  const position = (task) => taskPosition(taskEntries(c.ledgerPath, task));
+  const kept = { 1: position("1"), 6: position("6") };
+  const r = settle(c);
+  assert.equal(r.status, "migrated");
+  for (const task of ["2", "3", "4", "5"])
+    assert.deepEqual(position(task), { position: "not-dispatched", next: "dispatch-implementer" }, `task ${task}`);
+  assert.deepEqual({ 1: position("1"), 6: position("6") }, kept);
+  assert.equal(taskEntries(c.ledgerPath, "1").length, 5, "the task the sweep finished keeps every line");
+  assert.equal(read(c.ledgerPath).replaceAll("sweep removed, task starts over: ", ""), original, "a line was lost instead of retired");
+  assert.equal(read(join(c.repo, ".devcycle/format-backup-2/ledger.md")), original);
+  for (const task of ["2", "3", "4", "5"])
+    assert.ok(r.report.some((l) => l.startsWith(`ledger.md: task ${task} was part-way through`) && /may already hold/.test(l)), r.report.join("\n"));
+
+  const migrated = read(c.ledgerPath);
+  writeFileSync(c.statePath, read(c.statePath).replace(CURRENT_ROW, "- format: 2"));
+  assert.deepEqual(settle(c).report, [], "a second run of the step reported again");
+  assert.equal(read(c.ledgerPath), migrated);
 });
 
 test("a live driver blocks the settle, unless this session is that driver's", () => {

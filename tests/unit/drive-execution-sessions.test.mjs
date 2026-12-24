@@ -13,7 +13,7 @@ import { MODEL, line, DONE, makeCycle, harness, records, startDriver, drive, eff
 
 // scripts/drive-signal.mjs's reasons, pinned verbatim: the driver passes each one through untouched.
 const STOP_REASONS = ["needs-user", "knob-drift", "foreign-state", "resume-check", "branch", "depth-at-start",
-  "sweep-fallback", "scope-change", "no-driver", "not-opted-in", "cycle-format", "plugin-updated"];
+  "scope-change", "no-driver", "not-opted-in", "cycle-format", "plugin-updated"];
 
 // What each session's drive row records as an estimate, in cents; null where the session reported its cost.
 const estimatesOf = (rows) => rows.map((r) => (r.costUsdEstimated === undefined ? null : Math.round(r.costUsdEstimated * 100) / 100));
@@ -163,7 +163,7 @@ test("a session that ends without a result event is priced from the usage it str
 // rows carry the output count from before the request generated anything — the same on every row,
 // as Claude Code 2.1.296 writes them — so only its content's length says what it produced. The
 // stub's sessions are stub-session-<n>.
-// A Workflow's agents (an `Execution: sweep` task) are written one level further down, a folder per run.
+// A Workflow's agents are written one level further down, a folder per run.
 const WORKFLOW_RUN = "subagents/workflows/wf_1";
 
 test("a session that ends without a result event is also charged its subagents' spend, read from the transcripts it left", async () => {

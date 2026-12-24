@@ -106,8 +106,8 @@ flag at once; `--help` answers `action: "usage"` with the script's `required` an
   caller lacks that live driver's token, at `stage: execution` or a stage outside the enum; the
   driver walks execution alone, so any other stage proceeds. It reads the recorded `knobs:` line,
   never the live knob. At `stage: execution` it also refuses the cycle's first implementer while the gate
-  has no green, skipped or accepted `base` line for its current key. A sweep and a `follow-decision`
-  step write their own lines, but any implementer or reviewer they dispatch goes through this script,
+  has no green, skipped or accepted `base` line for its current key. A `follow-decision`
+  step writes its own line, but any implementer or reviewer it dispatches goes through this script,
   because `hooks/dispatch-guard.mjs` denies one whose brief it did not prepare or whose model it did
   not route.
 - `node "${CLAUDE_PLUGIN_ROOT}/scripts/dispatch-health.mjs" [--record] [--stopped <task>] [--json] [--wait <ms>]`

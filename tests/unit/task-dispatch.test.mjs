@@ -400,7 +400,6 @@ test("the first implementer dispatch is refused, writing nothing, while the plan
     ["red", [baseLine(`base red (exit 1, ${BASE_KEY})`)], /a proof recorded red/],
     ["unrunnable", [baseLine(`base unrunnable (${BASE_KEY})`)], /a proof recorded unrunnable/],
     ["green for another gate", [baseLine("base green (00000000)")], /has no proof/],
-    ["only a sweep dispatched", ["task=4 event=dispatched outcome=sweep 2 targets ref=none"], /has no proof/],
   ];
   for (const [why, lines, message] of cases) {
     const repo = baseRepo({ lines });
