@@ -10,7 +10,7 @@ are evidence of their moment — they get a forward pointer here, never a rewrit
 **Decision:** three values come from Claude Code's own fields, with the older rule as the fallback where a field is missing.
 
 - **Dispatch naming:** the sidecar's `modelNotNamed` and `launchedOnNamedModel` decide `explicitModel`.
-- **Effort:** `CLAUDE_EFFORT`, else the first of managed, local, project and user settings that sets a level for the model, its `modelSettings` entry before its `effortLevel`, capped by the lowest `maxEffortLevel`. The user file's `effortLevel` does not count from Opus, Sonnet and Haiku 5.5 and Fable 5.2 on, nor for a model whose version cannot be read. Otherwise no level is known, and the driver passes no `--effort`.
+- **Effort:** `CLAUDE_EFFORT`, else the first of managed, local, project and user settings that sets a level for the model, its `modelSettings` entry before its `effortLevel`, capped by the lowest `maxEffortLevel`. The user file's `effortLevel` does not count from Opus, Sonnet and Haiku 5.5 and Fable 5.2 on, nor for a model of another family (such as Mythos) or whose version cannot be read. Two `modelSettings` entries in one file that both match a model alias leave the level unknown. Otherwise no level is known, and the driver passes no `--effort`.
 - **API failures:** the result's `api_error_status` and `terminal_reason` and the last `system/api_retry` come before the error's wording. Every 400 ends the run with its message (exit 3), as the user decided on 2026-12-24. A prompt too long and a 413 still get a fresh session.
 
 **Why:** each old rule had drifted. A resolved model id read as a named model, a user-level effort that Claude Code ignores could reach a driven session as its `--effort`, and a reworded message could turn a stop into a retry.
@@ -22,7 +22,7 @@ are evidence of their moment — they get a forward pointer here, never a rewrit
 **Supersedes:** "Effort precedence" in the 2026-10-25 entry on driven-run economy, for the order of the settings. Also the unattended driver's rule that a 400 caused by one session's own conversation starts a fresh session, which never had an entry of its own.
 
 ```text
-budget: surface-budget.json surfaceTotal undefined
+budget: surface-budget.json surfaceTotal 8452
 ```
 
 ## 2026-12-24 — The advisor is removed (#726)

@@ -174,7 +174,7 @@ The effort is the `drive:` row's `effort=` (`references/drive.md` owns the row);
 before effort was recorded is resolved at each start from `CLAUDE_EFFORT`, else from your settings the
 way Claude Code reads them (`scripts/claude-settings.mjs`; the `effort-resolution` row of
 `references/platform-sources.md` § Facts). When no level is known the session gets no `--effort` and
-Claude Code picks its own; a value there that is no effort level refuses the start (exit 3).
+Claude Code picks its own. A value in `CLAUDE_EFFORT` or your settings that is no effort level refuses the start (exit 3).
 
 ## Usage limits, failures and silent sessions
 
@@ -184,9 +184,9 @@ Claude Code picks its own; a value there that is no effort level refuses the sta
   names the signal and the limit's fields; a session that carried on logs
   `usage limit reached, continuing on usage credits`. The event's fields are the
   `rate-limit-event` row of `references/platform-sources.md` § Facts.
-- **How a failure is read.** The driver takes the status and reason Claude Code states in the result and
-  its retry events, and falls back to the error's wording only where they state nothing (the
-  `result-failure-fields` row of the same table).
+- **How a failure is read.** The status and reason Claude Code states in the result and its retry events
+  come before the error's wording. The wording decides where they state nothing, and also names a low
+  credit balance or billing problem (the `result-failure-fields` row of the same table).
 - **A transient failure** — a usage limit with no reset time, an API error with a 5xx, 408 or 429
   status or none, an overload, connection or timeout error, or a session that ended with no result and no new ledger line — backs off 1, 2,
   4, 8 and 16 minutes, then 30 per further attempt. It is no stall, and its waiting is charged to
@@ -198,7 +198,7 @@ Claude Code picks its own; a value there that is no effort level refuses the sta
   access (a 401, 403 or 404) — ends the run at once (exit 3), naming the error; retrying would fail
   the same way.
 - **A request the API calls invalid** (a 400) ends the run at once (exit 3) and shows the message,
-  whatever caused it. If it came from that session's own conversation, such as tool-use blocks out of
+  whatever caused it; only a prompt grown too long is the exception (below). If it came from that session's own conversation, such as tool-use blocks out of
   step, restarting with `/devcycle:continue` is enough.
 - **An API error one session's own conversation caused** — a prompt grown too long, or any other 4xx,
   such as a 413 for a request too large — ends only that session. The next starts
