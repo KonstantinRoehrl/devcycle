@@ -388,7 +388,7 @@ function plannedWith(files, lines = 1) {
   return f;
 }
 
-// A transcript root whose session runs on `model`: the ceiling a pinned or pooled reviewer resolves under.
+// A transcript root whose session runs on `model`: the ceiling a pinned reviewer resolves under.
 function orchestratedBy(model) {
   const projects = makeTempDir("task-intake-projects-");
   mkdirSync(join(projects, "-repo"), { recursive: true });
@@ -412,17 +412,12 @@ test("--compose-review routes the reviewer from the task's diff, tracked edits a
   assert.deepEqual(routed(intake(f, ["--compose-review", "--orchestrator", "claude-opus-5-6"])), routed(r));
 });
 
-test("a pinned or pooled taskReviewerModel resolves through model-pool", () => {
+test("a pinned taskReviewerModel resolves under the session's model", () => {
   const pinned = plannedWith(["src/a.mjs"]);
   writeInto(pinned.repo, ".devcycle/state.md", "# devcycle state\n- stage: execution\n- knobs: profile=standard taskReviewerModel=claude-sonnet-5-6\n");
   const r = intake(pinned, ["--compose-review"], "complete", orchestratedBy("claude-opus-5-6"));
   assert.equal(r.status, 0, r.stderr);
   assert.deepEqual(routed(r), ["claude-sonnet-5-6", "sonnet", "model claude-sonnet-5-6 (pinned, review)"]);
-  const pooled = plannedWith(["src/a.mjs"]);
-  writeInto(pooled.repo, ".devcycle/state.md",
-    "# devcycle state\n- stage: execution\n- knobs: profile=standard taskReviewerModel=claude-haiku-4-5,claude-sonnet-5-6\n");
-  assert.deepEqual(routed(intake(pooled, ["--compose-review"], "complete", orchestratedBy("claude-opus-5-6"))),
-    ["claude-haiku-4-5", "haiku", "model claude-haiku-4-5 (pooled: entry 1/2, review)"]);
 });
 
 test("the reviewer's diff measure counts a binary file as a changed file with no lines, and a last line with no newline as a line", () => {

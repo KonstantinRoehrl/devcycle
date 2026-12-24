@@ -10,7 +10,7 @@ import { join } from "node:path";
 import { isMain } from "./is-main.mjs";
 import { claudeConfigHome } from "./claude-settings.mjs";
 import { parseFlags, requireValue } from "./cli-flags.mjs";
-import { parsePool } from "./model-pool.mjs";
+import { parsePin } from "./model-tiers.mjs";
 
 // Roster order is references/config.md § The knob roster's order, and the order `knobs:` prints in.
 // A `live` knob's reader takes the global value itself rather than the `knobs:` line
@@ -90,12 +90,8 @@ export function inSet(entry, value) {
       return /^\d+$/.test(v) && Number(v) >= entry.min ? String(Number(v)) : null;
     case "usd":
       return /^\d+(\.\d{1,2})?$/.test(v) ? String(Number(v)) : null;
-    case "model": {
-      // An id with whitespace inside it would print unquoted on the knobs: line and split apart
-      // when parseRecordedLine reads that line back, so it is refused rather than normalized.
-      const pool = parsePool(v);
-      return pool.kind === "unset" || pool.entries.some((id) => /\s/.test(id)) ? null : pool.entries.join(",");
-    }
+    case "model":
+      return parsePin(v);
     case "list":
       // `none` and `all` are whole values, never members of a list.
       if (v === "none" || v === "all") return v;
@@ -116,7 +112,7 @@ export function allowedSet(entry) {
     case "list":
       return "none, all, or a comma-separated list of plugin names";
     default:
-      return "auto, a model id, or a comma-separated pool of ids";
+      return "auto | a model id";
   }
 }
 
@@ -170,8 +166,7 @@ export function compareKnobs(recorded, knobs) {
     if (entry.live || !Object.hasOwn(recorded, entry.key)) continue;
     const old = recorded[entry.key];
     if (old === "auto" && entry.fallback !== "auto") continue;
-    const comparable = entry.kind === "model" && old !== "auto" ? parsePool(old).entries.join(",") : old;
-    if (comparable !== knobs[entry.key]) changes.push({ key: entry.key, old, new: knobs[entry.key] });
+    if (old !== knobs[entry.key]) changes.push({ key: entry.key, old, new: knobs[entry.key] });
   }
   return changes;
 }

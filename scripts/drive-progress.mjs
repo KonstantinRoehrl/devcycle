@@ -40,7 +40,7 @@ const rejectionsOf = (entries) => distinctRejections(entries).length +
   entries.filter((e) => e.outcome.startsWith(INTAKE_BOUNCE)).length;
 
 // The band's routing label for a ledger `outcome=` text. Producers: scripts/model-policy.mjs, through
-// scripts/task-dispatch.mjs, and scripts/model-pool.mjs for a set knob, whose outcome the policy closes
+// scripts/task-dispatch.mjs, and scripts/model-tiers.mjs for a set knob, whose outcome the policy closes
 // with its rung or review note; a ledger from before the hand-over protocol was removed also has a reset re-dispatch's reset ahead of it. A driven dispatch names the ceiling after `session:`. Released plugins up to 0.34.0 write the
 // prefix twice ("model model fast…"), so every leading "model " is stripped, and any form that is not
 // a routing decision reads as null: the band then draws no routing. Each form carries its documented
@@ -59,9 +59,6 @@ export const ROUTING_FORMS = Object.freeze([
   [/^\S+ \(pinned(?:, rung \d(?:, no stronger tier or effort)?|, review)\)$/, () => "pinned", "pinned"],
   [/^\S+ \(pinned(?:, clamped from \S+)?, rung \d, effort (\S+)\)$/, (m) => `pinned, effort ${m[1]}`, "pinned, effort <level>"],
   [/^\S+ \(pinned, clamped from \S+(?:, rung \d(?:, no stronger tier or effort)?|, review)?\)$/, () => "pinned, clamped", "pinned, clamped"],
-  [/^\S+ \(pooled: entry (\d+\/\d+)(?:, rung \d(?:, no stronger tier or effort)?|, review)\)$/, (m) => `pool ${m[1]}`, "pool <i>/<len>"],
-  [/^\S+ \(pooled: entry (\d+\/\d+)(?:, clamped from \S+)?, rung \d, effort (\S+)\)$/, (m) => `pool ${m[1]}, effort ${m[2]}`, "pool <i>/<len>, effort <level>"],
-  [/^\S+ \(pooled: entry (\d+\/\d+), clamped from \S+(?:, rung \d(?:, no stronger tier or effort)?|, review)\)$/, (m) => `pool ${m[1]} + clamped`, "pool <i>/<len> + clamped"],
 ]);
 export const PRODUCIBLE_ROUTING_LABELS = Object.freeze(ROUTING_FORMS.map(([, , template]) => template));
 

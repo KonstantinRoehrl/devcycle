@@ -26,7 +26,7 @@ import { decidingRow } from "./drive-row.mjs";
 import { isMain } from "./is-main.mjs";
 import { matchedLessons } from "./lesson-match.mjs";
 import { fieldText } from "./md-field.mjs";
-import { loadTable, parsePool, rank } from "./model-pool.mjs";
+import { loadTable, parsePin, rank } from "./model-tiers.mjs";
 import { ownScript } from "./own-script.mjs";
 import { attemptFacts, CAPPED_OUTCOME_RE, cappedOutcome, ceilingFrom, classStepOf, escalationPlanHash, escalationTarget, loadPolicy, parseEscalateToken, ranModelOf, resolveRole } from "./model-policy.mjs";
 import { parseRecordedLine } from "./resolve-knobs.mjs";
@@ -288,7 +288,7 @@ export function routeDispatch({ role, root, ledger, task, orchestrator, stepsUns
     knob = requested;
   }
   const { model, dispatch, effort, tier, rung, outcome } = resolveRole(policyRole, { ceiling, driven, knob, facts, escalation });
-  const asked = requested || (parsePool(knob).kind === "unset" ? undefined : knob);
+  const asked = requested || parsePin(knob);
   const routing = {
     role, ...(rung === null ? {} : { rung }), tier, effort, ceiling,
     ...(asked ? { requestedModel: asked } : {}),

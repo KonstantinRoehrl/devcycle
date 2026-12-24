@@ -134,23 +134,14 @@ test("count knobs: thresholds accept 0, the session cap refuses it, non-integers
   ]);
 });
 
-test("a *Model knob takes a single id or a pool, normalized; auto stays unset", () => {
-  const { knobs, explicit } = resolveKnobs(with_({ implementerModel: "claude-a, claude-b ,", taskReviewerModel: "claude-x", branchReviewModel: "auto" }));
-  assert.equal(knobs.implementerModel, "claude-a,claude-b");
-  assert.equal(knobs.taskReviewerModel, "claude-x");
-  assert.equal(knobs.branchReviewModel, "auto");
-  assert.deepEqual(explicit, ["implementerModel", "taskReviewerModel"]);
-  const bad = resolveKnobs(with_({ walkthroughModel: " , ," }));
-  assert.equal(bad.knobs.walkthroughModel, "auto");
-  assert.deepEqual(bad.warnings, ["walkthroughModel=, , is not one of auto, a model id, or a comma-separated pool of ids; using auto"]);
-});
-
-test("a *Model value with whitespace inside an id is out of set: it warns and falls back", () => {
-  for (const value of ["claude-sonnet-4-5 claude-opus-4-1", "claude-a,claude-b claude-c", "claude-a\tclaude-b"]) {
-    const { knobs, explicit, warnings } = resolveKnobs(with_({ implementerModel: value }));
-    assert.equal(knobs.implementerModel, "auto", value);
-    assert.deepEqual(explicit, [], value);
-    assert.deepEqual(warnings, [`implementerModel=${value} is not one of auto, a model id, or a comma-separated pool of ids; using auto`]);
+test("a model setting takes one id; auto stays unset; several ids warn and fall back", () => {
+  const { knobs, explicit } = resolveKnobs(with_({ implementerModel: " claude-x ", branchReviewModel: "auto" }));
+  assert.deepEqual([knobs.implementerModel, knobs.branchReviewModel, explicit], ["claude-x", "auto", ["implementerModel"]]);
+  for (const value of ["claude-a,claude-b", "claude-a,", "claude-a claude-b", "claude-a\tclaude-b", ", ,"]) {
+    const several = resolveKnobs(with_({ implementerModel: value }));
+    assert.equal(several.knobs.implementerModel, "auto", value);
+    assert.deepEqual(several.explicit, [], value);
+    assert.deepEqual(several.warnings, [`implementerModel=${value} is not one of auto | a model id; using auto`]);
   }
 });
 

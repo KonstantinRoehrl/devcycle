@@ -1259,7 +1259,7 @@ function modelTiers(ctx) {
   // 18. The model-tier table (references/model-tiers.json) is well-formed: every entry names a
   //     family, an integer rank and a compilable match, ranks ascend strictly, and no family
   //     repeats. The ceiling rule in references/model-routing.md is only as trustworthy as this ordering,
-  //     and scripts/model-pool.mjs reads it verbatim.
+  //     and scripts/model-tiers.mjs reads it verbatim.
   const TIERS_PATH_REL = "references/model-tiers.json";
   const tiersFile = join(root, TIERS_PATH_REL);
   if (!existsSync(tiersFile)) {

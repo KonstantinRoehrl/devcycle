@@ -22,7 +22,7 @@ import { resolveDepth } from "./depth-probe.mjs";
 import {
   ceilingFamily, escalationPlanHash, escalationTarget, familyOf, listedTasks, loadPolicy, parseEscalateToken, resolveRole,
 } from "./model-policy.mjs";
-import { loadTable, rank } from "./model-pool.mjs";
+import { loadTable, rank } from "./model-tiers.mjs";
 import { decidingRow, rowField } from "./drive-row.mjs";
 import { fieldValue, gateCommand, parseDispatchMap, planTaskFacts, taskBlocks, taskDependencies, taskFileMap, taskTestCommand } from "./task-files.mjs";
 import {

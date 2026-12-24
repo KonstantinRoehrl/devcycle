@@ -20,7 +20,7 @@ import { isMain } from "./is-main.mjs";
 import { eachRecord } from "./jsonl.mjs";
 import { field } from "./md-field.mjs";
 import { resolveRole } from "./model-policy.mjs";
-import { parsePool } from "./model-pool.mjs";
+import { parsePin } from "./model-tiers.mjs";
 import { slugify } from "./promotions.mjs";
 import { parseRecordedLine } from "./resolve-knobs.mjs";
 import { packageRoots, scanRisk } from "./review-risk.mjs";
@@ -165,9 +165,9 @@ function reviewerLines(root, state) {
   try {
     ceiling = resolveReset(process.env, root, { stage: "fast-path" }).model;
   } catch {
-    // An unmeasured session names no ceiling. A configured reviewer model still wins, held only to its
-    // own pool's top entry; with none set there is nothing to name.
-    ceiling = parsePool(knob).entries.at(-1) ?? "unknown";
+    // An unmeasured session names no ceiling. A configured reviewer model still wins, standing as its
+    // own ceiling; with none set there is nothing to name.
+    ceiling = parsePin(knob) ?? "unknown";
   }
   const { dispatch, effort } = resolveRole("task-reviewer", { ceiling, knob, facts: { classStep: 1 } });
   return dispatch ? [`reviewer-model: ${dispatch}`, `reviewer-effort: ${effort}`] : ["reviewer-model: no override"];

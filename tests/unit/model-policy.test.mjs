@@ -94,12 +94,12 @@ test("an unrankable ceiling has no fast tier: a dispatch falls to the session ti
     [null, null, "session", "model session (ceiling: unknown unranked)"]);
 });
 
-test("a set knob resolves through model-pool under the ceiling, its outcome verbatim", () => {
+test("a set knob resolves through model-tiers under the ceiling, its outcome verbatim", () => {
   assert.deepEqual(role("implementer", { ceiling: OPUS, knob: SONNET, facts: quiet }),
     { role: "implementer", model: SONNET, dispatch: "sonnet", effort: "inherit", tier: "knob", outcome: `model ${SONNET} (pinned, rung 1)`, rung: 1 });
   assert.equal(role("implementer", { ceiling: SONNET, knob: OPUS, facts: quiet }).outcome, `model ${SONNET} (pinned, clamped from ${OPUS}, rung 1)`);
-  assert.equal(role("task-reviewer", { ceiling: OPUS, knob: `${HAIKU},${SONNET}`, facts: { stat: { lines: 401, files: 1 } } }).outcome, `model ${HAIKU} (pooled: entry 1/2, review)`);
-  assert.equal(role("branch-review", { ceiling: OPUS, knob: `${HAIKU},${SONNET},${OPUS}` }).outcome, `model ${OPUS} (pooled: entry 3/3)`);
+  assert.equal(role("task-reviewer", { ceiling: OPUS, knob: SONNET, facts: { stat: { lines: 401, files: 1 } } }).outcome, `model ${SONNET} (pinned, review)`);
+  assert.equal(role("branch-review", { ceiling: OPUS, knob: HAIKU }).outcome, `model ${HAIKU} (pinned)`);
   assert.deepEqual(shape(role("walkthrough", { ceiling: UNRANKED, knob: SONNET })), [null, null, "knob", `model session (ceiling: ${UNRANKED} unranked)`]);
   assert.deepEqual(shape(role("walkthrough", { ceiling: UNRANKED, driven: true, knob: SONNET })), [UNRANKED, null, "knob", `model session (ceiling: ${UNRANKED} unranked)`]);
   assert.equal(role("walkthrough", { ceiling: FABLE, knob: SONNET }).outcome, `model ${SONNET} (pinned)`);
@@ -243,13 +243,13 @@ test("parseEscalateToken reads a listed family, none, and nothing else", () => {
   assert.equal(parseEscalateToken(row("escalate=opus:3")), null);
 });
 
-test("escalationTarget: one priced, dispatchable family above the session's, or a higher knob entry's family", () => {
+test("escalationTarget: one priced, dispatchable family above the session's, or a higher pin's family", () => {
   assert.deepEqual(escalationTarget({ ceiling: HAIKU }), { family: "sonnet", id: SONNET });
   assert.deepEqual(escalationTarget({ ceiling: SONNET }), OPUS_UP);
   assert.deepEqual(escalationTarget({ ceiling: OPUS }), { family: "fable", id: FABLE });
   assert.equal(escalationTarget({ ceiling: FABLE }), null);
   assert.equal(escalationTarget({ ceiling: "claude-nova-1" }), null);
-  assert.deepEqual(escalationTarget({ ceiling: HAIKU, knob: `${HAIKU},${OPUS}` }), OPUS_UP);
+  assert.deepEqual(escalationTarget({ ceiling: HAIKU, knob: OPUS }), OPUS_UP);
   assert.deepEqual(escalationTarget({ ceiling: SONNET, knob: "auto" }), OPUS_UP);
 });
 
@@ -276,7 +276,7 @@ test("ceilingFrom grants only a token family that ranks above the session's, whi
   assert.equal(granted("haiku"), null, "below the session's family");
   assert.equal(granted("sonnet"), null, "the session's own family");
   assert.deepEqual(granted("opus"), OPUS_UP);
-  assert.deepEqual(granted("fable"), { family: "fable", id: FABLE }, "a pool knob can name a family more than one above");
+  assert.deepEqual(granted("fable"), { family: "fable", id: FABLE }, "a pinned setting can name a family more than one above");
   assert.equal(granted("nova"), null, "a family the table cannot rank");
   const unranked = `auto model=${UNRANKED} effort=high opted=2026-11-29T10:00:00Z via=answer escalate=opus:3@${HASH}~unranked`;
   assert.deepEqual(granted("opus", unranked), OPUS_UP, "an unrankable session keeps the grant it always had");
@@ -362,7 +362,7 @@ const twiceFailed = { failures: 2, baseEffort: "high", effortReachable: true, ta
 
 test("a round an approval ran above the session is reviewed on its model, even short of the approved family", () => {
   const opts = { ceiling: SONNET, driven: true, escalation: FABLE_UP, policy: everyFileListed };
-  const implemented = role("implementer", { ...opts, knob: `${SONNET},${OPUS},${FABLE}`, facts: twiceFailed });
+  const implemented = role("implementer", { ...opts, knob: OPUS, facts: twiceFailed });
   assert.equal(implemented.model, OPUS);
   assert.deepEqual(shape(reviewOfRound(implemented, opts)), [OPUS, "opus", "escalated", `model escalated:${OPUS} (approved escalation)`]);
   const older = "claude-opus-4-1";
@@ -372,7 +372,7 @@ test("a round an approval ran above the session is reviewed on its model, even s
 test("a set reviewer knob is held to the model the lifted round ran on", () => {
   const opts = { ceiling: SONNET, driven: true, escalation: FABLE_UP, policy: everyFileListed };
   const implemented = role("implementer", { ...opts, knob: OPUS, facts: { task: { files: 1 } } });
-  for (const [knob, model] of [[FABLE, OPUS], [SONNET, SONNET], [`${SONNET},${OPUS},${FABLE}`, OPUS], [`${SONNET},${FABLE}`, SONNET]])
+  for (const [knob, model] of [[FABLE, OPUS], [SONNET, SONNET]])
     assert.equal(reviewOfRound(implemented, { ...opts, knob }).model, model, knob);
 });
 
@@ -383,11 +383,10 @@ test("no reviewer is lifted above the approval, whatever its round ran on", () =
 
 test("a round that stayed at or below the session lifts no reviewer above the ceiling", () => {
   const opts = { ceiling: OPUS, driven: true, escalation: FABLE_UP, policy: everyFileListed };
-  const implemented = role("implementer", { ...opts, knob: `${SONNET},${OPUS},${FABLE}`, facts: twiceFailed });
+  const implemented = role("implementer", { ...opts, knob: OPUS, facts: twiceFailed });
   assert.equal(implemented.model, OPUS);
   assert.deepEqual(shape(reviewOfRound(implemented, opts)), [OPUS, "opus", "session", `model session:${OPUS} (review, class step 1)`]);
-  for (const knob of [FABLE, `${SONNET},${FABLE}`])
-    assert.notEqual(reviewOfRound(implemented, { ...opts, knob }).model, FABLE, knob);
+  assert.notEqual(reviewOfRound(implemented, { ...opts, knob: FABLE }).model, FABLE);
 });
 
 test("a round pinned to an approved model of the fast family is reviewed on it", () => {
@@ -400,7 +399,7 @@ test("a round pinned to an approved model of the fast family is reviewed on it",
 test("ranModelOf names the model a dispatched round ran on, and none for the session tier", () => {
   for (const [outcome, model] of [
     [`model escalated:${FABLE} (approved escalation)`, FABLE],
-    [`model ${OPUS} (pooled: entry 2/3, rung 3)`, OPUS],
+    [`model ${OPUS} (pinned, rung 3, effort xhigh)`, OPUS],
     [`model fast:${SONNET} (rung 1, capped: opus not approved)`, SONNET],
     ["model session (rung 3)", null],
     [`model session:${SONNET} (review, class step 1)`, null],
@@ -431,29 +430,10 @@ test("describeEscalation names the approval for the driver log, or nothing when 
 const climbing = (failures, knob, { ceiling = SONNET, baseEffort = "high", effortReachable = true } = {}) =>
   role("implementer", { ceiling, knob, facts: { failures, baseEffort, effortReachable } });
 
-test("a pool the ceiling holds on one model has no stronger class, so every climb is effort", slowTier(), () => {
-  for (const [first, second] of [[SONNET, OPUS], [HAIKU, OPUS]]) {
-    const knob = `${first},${second}`;
-    const clamped = `model ${first} (pooled: entry 2/2, clamped from ${second}, rung 3`;
-    const rung3 = climbing(2, knob);
-    assert.deepEqual([rung3.model, rung3.effort, rung3.outcome], [first, climbing(1, knob).effort, `${clamped}, effort xhigh)`]);
-    assert.equal(climbing(1, knob, { baseEffort: "medium" }).effort, "high");
-    assert.equal(climbing(2, knob, { baseEffort: "medium" }).effort, "xhigh");
-    assert.equal(climbing(2, knob, { baseEffort: "xhigh" }).outcome, `${clamped}, no stronger tier or effort)`);
-    assert.equal(climbing(1, knob, { effortReachable: false }).outcome, `${clamped}, no stronger tier or effort)`);
-    assert.equal(routingLabel(rung3.outcome), "pool 2/2, effort xhigh");
-    assert.equal(routingLabel(climbing(2, knob, { baseEffort: "xhigh" }).outcome), "pool 2/2 + clamped");
-  }
-  const twice = climbing(2, `${SONNET},${SONNET}`, { baseEffort: "xhigh" }).outcome;
-  assert.equal(routingLabel(twice), "pool 2/2", twice);
-});
-
-test("a review follows the tier its implementer's round ran on, not the knob position that chose it", () => {
+test("a review follows the tier its implementer's round ran on, not the setting that chose it", () => {
   const reviewOf = (implemented, ceiling = OPUS) => role("task-reviewer", { ceiling, facts: { classStep: classStepOf(implemented.outcome) } }).tier;
   assert.equal(reviewOf(climbing(0, OPUS, { ceiling: OPUS })), "session", "a pin above the fast tier");
-  assert.equal(reviewOf(climbing(0, `${OPUS},${FABLE}`, { ceiling: OPUS })), "session", "pool entry 1 above the fast tier");
   assert.equal(reviewOf(climbing(0, OPUS, { ceiling: FABLE }), FABLE), "session", "between the fast tier and the session");
-  assert.equal(reviewOf(climbing(2, `${HAIKU},${SONNET}`, { ceiling: OPUS })), "fast", "pool entry 2 on the fast family");
   assert.equal(reviewOf(climbing(0, SONNET, { ceiling: OPUS })), "fast");
   assert.equal(reviewOf(climbing(2, undefined, { ceiling: OPUS })), "session");
 });
