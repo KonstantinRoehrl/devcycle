@@ -17,7 +17,7 @@ import {
   renderReport, buildJsonReport, repoShape, issueBody, issueDraftLines, vocabEntry, parseArgs, revertCandidates, winCandidates,
   recencyBand, lifecycle, StaleCulpritError, emitCandidates, formatCandidate,
   matchedCohorts, excessCost, workloadAdjustedSteps,
-  changelogEntry, regressionAttribution, excludedNote, formatReport,
+  changelogEntry, regressionAttribution,
   cohortTable, inferredUnknownDollars, overviewFor,
   COMPLIANCE_TYPES, UNPRICED_MODEL_SLUG, NoUnpricedModelError, unpricedModelIssueBody,
 } from "../../scripts/doctor.mjs";
@@ -584,7 +584,7 @@ test("a culprit drafted twice counts once, so Drafted cannot outrun Filed by re-
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
-// D-4: Drafted is an issue count, matching Filed and Resolved. The dedup above still holds — a
+// D-4: Drafted is an issue count, matching Filed. The dedup above still holds — a
 // re-drafted culprit is one draft — but the key is the draft, not the culprit alone, so two
 // genuinely different issues opened for the same culprit are two drafts.
 test("Drafted counts issues: two different issues for one culprit count twice", () => {
@@ -637,8 +637,6 @@ test("a failing gh renders unavailable, never zero", () => {
   try {
     const r = outerLoop(dir, () => { const e = new Error("gh: command not found"); e.code = "ENOENT"; throw e; });
     assert.equal(r.filed, "unavailable");
-    assert.equal(r.resolved, "unavailable");
-    assert.equal(r.medianTurnaroundDays, "unavailable");
     // Drafted comes from local files, so it still renders.
     assert.equal(r.drafted, 1);
   } finally { rmSync(dir, { recursive: true, force: true }); }
@@ -655,21 +653,7 @@ test("a missing reports directory is no drafts, not a crash", () => {
   assert.equal(outerLoop(join(tmpdir(), "doctor-reports-absent-xyz"), () => GH_RESPONSE).drafted, 0);
 });
 
-// Spec §12: filed/resolved/turnaround render from a fixture gh response, never from the network.
-// The vocabulary is injected on the same principle as the gh runner — references/culprits.json
-// carries no `resolved-in:` today, so the resolved and turnaround arithmetic would otherwise run
-// in no test at all.
-//
-// Release dates come from this repo's own CHANGELOG.md, whose 0.12.0 heading is dated
-// 2026-08-07; each createdAt below is that date minus the turnaround it is meant to produce.
-const TURNAROUND_VOCAB = [
-  { slug: "partial-evidence-capture", kind: "friction", "resolved-in": "0.12.0" },
-  { slug: "reviewer-role-confusion", kind: "friction", "resolved-in": "0.12.0" },
-  { slug: "stale-brief", kind: "friction", "resolved-in": "0.12.0" },
-  { slug: "fixed-but-unreleased", kind: "friction", "resolved-in": "99.0.0" },
-  { slug: "still-open", kind: "friction" },
-];
-
+// Spec §12: Filed renders from a fixture gh response, never from the network.
 // A slug of null is an issue the author opened by hand: no `[culprit:…]` title prefix, and so no
 // business in a count of what this report produced. The query carries no label filter any more,
 // so every issue the author ever opened on the upstream comes back and the title is what sorts
@@ -683,63 +667,39 @@ const issue = (number, slug, createdAt) => ({
   state: "OPEN",
 });
 
-const TURNAROUND_ISSUES = JSON.stringify([
-  issue(1, "partial-evidence-capture", "2026-08-05T00:00:00Z"), // 2 days to 0.12.0
-  issue(2, "reviewer-role-confusion", "2026-07-28T00:00:00Z"), // 10 days to 0.12.0
-  issue(3, "stale-brief", "2026-07-08T00:00:00Z"), // 30 days to 0.12.0
-  issue(4, "fixed-but-unreleased", "2026-08-01T00:00:00Z"), // resolved, but 99.0.0 has no date
-  issue(5, "still-open", "2026-08-01T00:00:00Z"), // no resolved-in
-  issue(6, null, "2026-08-01T00:00:00Z"), // not from this report at all
+const OUTER_LOOP_ISSUES = JSON.stringify([
+  issue(1, "partial-evidence-capture", "2026-08-05T00:00:00Z"),
+  issue(2, "reviewer-role-confusion", "2026-07-28T00:00:00Z"),
+  issue(3, "stale-brief", "2026-07-08T00:00:00Z"),
+  issue(4, "fixed-but-unreleased", "2026-08-01T00:00:00Z"),
+  issue(5, "still-open", "2026-08-01T00:00:00Z"),
+  issue(6, null, "2026-08-01T00:00:00Z"), // no title prefix: not from this report at all
 ]);
 
-test("outerLoop counts the issues this report produced, resolves the ones the vocabulary marks fixed, and medians their turnaround", () => {
+test("outerLoop reports drafted and filed issues, and no figure that needs a fix's release", () => {
   const dir = reportsFixture({});
   try {
-    const r = outerLoop(dir, () => TURNAROUND_ISSUES, TURNAROUND_VOCAB);
+    const measured = outerLoop(dir, () => OUTER_LOOP_ISSUES);
+    assert.deepEqual(Object.keys(measured).sort(), ["drafted", "draftedSince", "filed", "truncated"]);
     // Five of the six carry the title prefix; the hand-filed one is not this report's work.
-    assert.equal(r.filed, 5);
-    // The three dated ones plus the one fixed in an undated release; the other two are not fixed.
-    assert.equal(r.resolved, 4);
-    // Median of 2, 10 and 30 days — not their mean, which would be 14.
-    assert.equal(r.medianTurnaroundDays, 10);
+    assert.equal(measured.filed, 5);
+    const unavailable = outerLoop(dir, () => JSON.stringify({ message: "Not Found" }));
+    assert.deepEqual(Object.keys(unavailable).sort(), ["drafted", "draftedSince", "filed", "truncated"]);
+    assert.equal(unavailable.filed, "unavailable");
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
 // The filer this loop exists to serve has no push access on the upstream, so their issue carries
 // no labels at all — GitHub drops the ones they supply. Everything the section counts therefore
 // has to be readable from the title, which is the one part of the draft they can always set.
-test("an issue filed with no labels still counts and still resolves, read from its title", () => {
+test("an issue filed with no labels still counts, read from its title", () => {
   const dir = reportsFixture({});
   const unlabelled = JSON.stringify([{
     number: 9, title: "[culprit:partial-evidence-capture] evidence capture",
     labels: [], createdAt: "2026-08-05T00:00:00Z", closedAt: null, state: "OPEN",
   }]);
   try {
-    const r = outerLoop(dir, () => unlabelled, TURNAROUND_VOCAB);
-    assert.equal(r.filed, 1);
-    assert.equal(r.resolved, 1);
-    assert.equal(r.medianTurnaroundDays, 2);
-  } finally { rmSync(dir, { recursive: true, force: true }); }
-});
-
-test("an issue whose culprit is not marked fixed is excluded, never counted as an infinite turnaround", () => {
-  const dir = reportsFixture({});
-  try {
-    const r = outerLoop(dir, () => JSON.stringify([issue(5, "still-open", "2026-08-01T00:00:00Z")]), TURNAROUND_VOCAB);
-    assert.equal(r.filed, 1);
-    assert.equal(r.resolved, 0);
-    // null, not 0 and not "unavailable": gh answered, and no resolved culprit had a dated release.
-    assert.equal(r.medianTurnaroundDays, null);
-  } finally { rmSync(dir, { recursive: true, force: true }); }
-});
-
-test("gh answering with JSON that is not a list of issues renders unavailable, never a count", () => {
-  const dir = reportsFixture({});
-  try {
-    const r = outerLoop(dir, () => JSON.stringify({ message: "Not Found" }), TURNAROUND_VOCAB);
-    assert.equal(r.filed, "unavailable");
-    assert.equal(r.resolved, "unavailable");
-    assert.equal(r.medianTurnaroundDays, "unavailable");
+    assert.equal(outerLoop(dir, () => unlabelled).filed, 1);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
@@ -773,6 +733,14 @@ test("compiled knowledge groups landed lessons by version and rung, excluding re
   assert.ok(ck.rows.some((r) => r.rung === "r3" && r.lessons === 1));
 });
 
+test("the compiled-knowledge table counts lessons per version and rung, with no context-cost column", () => {
+  const compiled = compiledKnowledge([{ culpritId: "friction:a", rung: "r2", pluginVersion: "0.12.0", lifecycle: null }]);
+  assert.deepEqual(compiled.rows, [{ version: "0.12.0", rung: "r2", lessons: 1 }]);
+  const out = renderReport([sum()], ctx({ compiledKnowledge: compiled }));
+  assert.match(out, /\| Version \| Rung \| Lessons \|\n/);
+  assert.doesNotMatch(out, /Context cost/);
+});
+
 // --- the markdown report ---
 
 // A real fixture promotions set + journal, run through the shared verification engine so the
@@ -797,12 +765,12 @@ const PROMOTED_JOURNAL = [
   // Before held-one landed: proves its id can reach the journal, which is what makes it held.
   { event: "gate-fail", culprit: "held-one", ts: "2026-06-15T10:00:00.000Z", runId: "run-0" },
 ];
-const PROMOTED_VERIFICATION = verify(PROMOTED_PROMOTIONS, PROMOTED_JOURNAL, "0.14.0", { runCheck: defaultRunCheck });
+const PROMOTED_VERIFICATION = verify(PROMOTED_PROMOTIONS, PROMOTED_JOURNAL, { runCheck: defaultRunCheck });
 
 const ctx = (over = {}) => ({
   repo: "devcycle", today: "2026-08-13", scope: "every devcycle-tagged session",
   previousSummaries: null, vocab: VOCAB, promotions: [],
-  outerLoop: { drafted: 0, draftedSince: "0.13.0", filed: "unavailable", resolved: "unavailable", medianTurnaroundDays: "unavailable" },
+  outerLoop: { drafted: 0, draftedSince: "0.13.0", filed: "unavailable" },
   compiledKnowledge: { rows: [], note: "No data yet — this table fills in from the release that records `rung:` on promotion records." },
   verification: PROMOTED_VERIFICATION,
   ...over,
@@ -851,18 +819,14 @@ test("the section order is fixed", () => {
   assert.deepEqual(positions, [...positions].sort((a, b) => a - b), "sections are out of order");
 });
 
-test("the markdown report drops Outer loop and the resolved-in lines; --json keeps both", () => {
-  const verification = {
-    scoreboard: [], candidates: { escalation: [], retirement: [] },
-    resolvedIn: [{ culpritId: "partial-evidence-capture", resolvedIn: "0.12.0", verdict: "held", runsObserved: 2 }],
-  };
+test("the markdown report drops Outer loop; --json keeps it, beside the verification", () => {
+  const verification = { scoreboard: [], candidates: { escalation: [], retirement: [] } };
   const out = renderReport([sum()], ctx({ verification }));
   assert.ok(!out.includes("## Outer loop"), "the Outer loop section still renders");
-  assert.ok(!/resolved in 0\.12\.0/.test(out), "a resolved-in line still renders");
   assert.match(out, /_No promoted lesson has been measured against a run yet\._/);
   const json = buildJsonReport([sum()], ctx({ verification }));
   assert.equal(json.outer_loop.drafted, 0);
-  assert.equal(json.verification.resolvedIn[0].verdict, "held");
+  assert.deepEqual(json.verification, verification);
 });
 
 test("the culprit table names the slug, marks an unattributed key, and carries no Kind column", () => {
@@ -1212,7 +1176,7 @@ test("every legacy line-class still has a home in the rendered report", () => {
   const out = renderReport(COVERAGE_CORPUS, ctx());
   for (const needle of [
     // Header
-    "· Total cost: $180.00 ·",
+    `· Total cost: $180.00 · Prices as of ${PRICING.asOf}`,
     // Read this first
     "- UNPRICED MODEL: some-unpriced-model (3 requests)",
     "- Cache-write cost $4.00 (inferred: cache-write TTL, range $3.00–$6.00; 50.0% of cache-write tokens lack a TTL split).",
@@ -1252,6 +1216,7 @@ test("every legacy line-class still has a home in the rendered report", () => {
     "session 22222221 — turns 20 (main 15, subagent 5), depth median 40000 max 60000, cost $15.00, " +
       "models [claude-opus-5], tools [Read:2], quality: unavailable (no run record) " +
       "[stage costs inferred — forward-filled, no run record]",
+    "quality: unavailable (no run record) [in flight — excluded from medians]", // the in-flight session's line
     // The vintage itself, not the label: a report rendering "prices as of undefined" passed the
     // label-only needle, which is the failure the whole appendix footer exists to prevent.
     `prices as of ${PRICING.asOf}`, // appendix footer
@@ -1309,9 +1274,7 @@ test("compiled knowledge and the shipped column render empty rather than throwin
   assert.match(out, /\| Shipped \(observed\) \|/);
 });
 
-// The shipped report's own direction-of-travel line. Its only assertion used to sit on
-// formatReport, which main() no longer prints — so the line a reader actually sees could have
-// been dropped without failing anything.
+// The shipped report's own direction-of-travel line, under the table it summarises.
 test("the rendered report states the corpus direction of travel, under the cohort table it summarises", () => {
   // Normalized (#127): the trend only fires within one matched (profile|requestKind|
   // workloadBand) cohort, reliable (n>=3) on both ends — so every run below shares one workload.
@@ -1411,9 +1374,8 @@ test("the empty corpus renders a report rather than throwing", () => {
   assert.match(out, /no sessions matched/i);
 });
 
-// The cache-band caveat lines, pinned as whole strings rather than by shape. They are shipped
-// prose a reader acts on, and until now neither was asserted anywhere — which is exactly how the
-// affirmation came to be dropped from this report while formatReport still emitted it.
+// The cache-band caveat lines, pinned as whole strings rather than by shape: they are shipped
+// prose a reader acts on.
 const EXACT_LINE = "- Cache-write cost is exact: every cache write in this corpus carries its TTL split.";
 const NO_CAVEATS_LINE = "- No caveats apply to this corpus.";
 // sum() carries pluginVersion "0.12.0", which predates the run record, so its forward-filled
@@ -1951,7 +1913,7 @@ test("a recurred r2 promotion reaches the Actionability menu as a /devcycle:cycl
 
 test("a corpus with nothing measured yet renders the section without throwing", () => {
   const section = promotedSection(renderReport([sum()], ctx({
-    verification: { scoreboard: [], candidates: { escalation: [], retirement: [] }, resolvedIn: [] },
+    verification: { scoreboard: [], candidates: { escalation: [], retirement: [] } },
   })));
   assert.match(section, /## Previously promoted — did it hold/);
 });
@@ -1963,7 +1925,6 @@ test("a reinforcement candidate reaches the Actionability menu as a reinforce en
     verification: {
       scoreboard: [{ culpritId: "friction:held-win", rung: "r2", verdict: "held", runsObserved: 3, recurrences: 2, detail: null }],
       candidates: { escalation: [], retirement: [], reinforcement: [{ culpritId: "friction:held-win", rung: "r2", reason: "held 2×" }] },
-      resolvedIn: [],
     },
   })));
   assert.match(section, /Actionability — reinforce friction:held-win \(held 2×\) at r2/);
@@ -1979,7 +1940,6 @@ test("the reinforcement Actionability loop reads no undefined for null or pre-re
     verification: {
       scoreboard: [{ culpritId: "friction:legacy", rung: "r2", verdict: "held", runsObserved: 3, recurrences: 0, detail: null }],
       candidates: { escalation: [], retirement: [] },
-      resolvedIn: [],
     },
   })));
 });
@@ -1994,7 +1954,7 @@ test("a skipped r3 check renders its reason, not a bare unmeasurable", () => {
         culpritId: "friction:skipped-one", rung: "r3", verdict: "unmeasurable",
         runsObserved: 0, recurrences: 0, detail: "tests/unit/x.test.mjs (not run: pass --run-checks)",
       }],
-      candidates: { escalation: [], retirement: [] }, resolvedIn: [],
+      candidates: { escalation: [], retirement: [] },
     },
   })));
   assert.match(section, /not run: pass --run-checks/);
@@ -2007,7 +1967,7 @@ test("an errored r3 check renders the errored verdict and its reason", () => {
         culpritId: "friction:errored-one", rung: "r3", verdict: "errored",
         runsObserved: 0, recurrences: 0, detail: "npm test (errored: ETIMEDOUT)",
       }],
-      candidates: { escalation: [], retirement: [] }, resolvedIn: [],
+      candidates: { escalation: [], retirement: [] },
     },
   })));
   assert.match(section, /\berrored\b/);
@@ -2021,7 +1981,7 @@ test("a row with no detail renders unchanged, with no trailing separator", () =>
         culpritId: "friction:plain-one", rung: "r2", verdict: "held",
         runsObserved: 3, recurrences: 0, detail: null,
       }],
-      candidates: { escalation: [], retirement: [] }, resolvedIn: [],
+      candidates: { escalation: [], retirement: [] },
     },
   })));
   assert.match(section, /- friction:plain-one \(r2\): held over 3 runs\n/);
@@ -2271,14 +2231,6 @@ test("renderReport: with no provisional usage the headline and caveats read as b
   assert.doesNotMatch(text, /PROVISIONAL|provisional/);
 });
 
-test("formatReport: the plain-text report carries the provisional caveat and the split total", () => {
-  const text = formatReport([
-    { pluginVersion: "0.22.0", costUSD: 10, costByStage: { a: 10 }, medianDepth: 10, provisional: PROVISIONAL },
-  ]);
-  assert.match(text, /total cost \$10\.00 measured \+ ≈\$3\.50 provisional over 1 session/);
-  assert.match(text, /PROVISIONAL PRICE: claude-opus-5-9 \(12 requests, ≈\$3\.50\) priced as claude-opus-5-6/);
-});
-
 test("buildJsonReport: a session's provisional figure stays beside, never inside, its measured cost", () => {
   const json = buildJsonReport([
     sum({ id: "a1", pluginVersion: "0.22.0", costUSD: 10, costByStage: { execution: 10 }, provisional: PROVISIONAL }),
@@ -2286,14 +2238,6 @@ test("buildJsonReport: a session's provisional figure stays beside, never inside
   assert.deepEqual(json.sessions[0].provisional, PROVISIONAL);
   assert.equal(json.sessions[0].costUSD, 10);
   assert.equal("provisional" in json, false, "the aggregate lives under totals, which the CLI owns");
-});
-
-test("cacheBandLine: an inferred band is labelled as cache-write cost, not as the total", () => {
-  const text = formatReport([
-    { pluginVersion: "0.22.0", costByStage: { a: 1 }, medianDepth: 10,
-      cacheBand: { point: 1, low: 0.8, high: 1.2, fallbackShare: 0.5, collapsed: false } },
-  ]);
-  assert.match(text, /Cache-write cost \$1\.00 \(inferred: cache-write TTL, range \$0\.80–\$1\.20; 50\.0% of cache-write tokens lack a TTL split\)/);
 });
 
 const unpricedCorpus = () => [
@@ -2409,7 +2353,7 @@ test("outerLoop counts a filed [doctor:unpriced-model] issue as Filed", () => {
       { number: 12, title: "unpriced-model: something the author typed by hand", labels: [],
         createdAt: "2026-08-05T00:00:00Z", closedAt: null, state: "OPEN" },
     ]);
-    assert.equal(outerLoop(dir, () => filed, TURNAROUND_VOCAB).filed, 1);
+    assert.equal(outerLoop(dir, () => filed).filed, 1);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 

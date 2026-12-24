@@ -230,7 +230,6 @@ test("renderLearnReport renders verify candidates and the always-loaded budget l
       escalation: [{ culpritId: "friction:a", rung: "r2", reason: "recurred 3×" }],
       retirement: [{ culpritId: "friction:b", rung: "r2", reason: "held 6 runs since 2026-01-01" }],
     },
-    resolvedIn: [],
   };
   const budget = { netBytes: 320, withinBudget: true };
   const out = renderLearnReport({ candidates: CANDIDATES, promotions: PROMOTIONS, verification, budget });
@@ -249,7 +248,6 @@ test("renderLearnReport renders a reinforcement candidate and the renamed gradua
       retirement: [],
       reinforcement: [{ culpritId: "win:first-round-clean-accept", rung: "r1", reason: "held 5×" }],
     },
-    resolvedIn: [],
   };
   const out = renderLearnReport({ candidates: CANDIDATES, promotions: PROMOTIONS, verification });
   assert.match(out, /### Graduation \(r1\/r2 → r3\)/);

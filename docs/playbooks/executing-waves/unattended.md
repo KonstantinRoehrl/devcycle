@@ -89,7 +89,7 @@ With a cycle opted in, every `/devcycle:continue` at execution start does one of
   failures past `--max-backoff` — is restarted after the one start confirm (none under the `unattended`
   setting), which `references/drive.md` owns. Two such ends in a row with no
   progress become a question instead, so a run that fails the same way never loops.
-- **Ask.** A run that stopped for you — a gate, a stall, an environment failure, the dollar cap, or
+- **Ask.** A run that stopped for you — a gate, a stall, an environment failure, or
   your own `--stop` — becomes one question, its first option the matching restart
   (**Restart unattended**, or **Resume unattended** after a `--stop`), and always **Walk the waves
   manually** and **Leave it stopped**.
@@ -121,8 +121,8 @@ attaches or picks up the end.
 2. **One session per wave.** While the state is at `stage: execution` it starts
    `claude -p "/devcycle:continue --drive .devcycle/state.md"` with `--model <coordinator>`, `--effort <level>`
    (left out at `default`),
-   `--permission-mode auto`, `--output-format stream-json`, `--verbose` and the lean surface below
-   (plus `--max-budget-usd` when you set `--max-usd`), with `DEVCYCLE_NESTED_RUN`, `CLAUDECODE`,
+   `--permission-mode auto`, `--output-format stream-json`, `--verbose` and the lean surface below,
+   with `DEVCYCLE_NESTED_RUN`, `CLAUDECODE`,
    `CLAUDE_CODE_EFFORT_LEVEL` and the subagent model and effort overrides (`SCRUBBED_ENV` in
    [`scripts/drive-execution.mjs`](../../../scripts/drive-execution.mjs); what each does is the
    `subagent-model-precedence` row of
@@ -142,8 +142,8 @@ attaches or picks up the end.
 3. **One record per session.** As each session ends the driver appends a `drive` row to the cycle's
    run record: ledger and commit counts before and after, cost, last context depth, guard denials,
    and why the session ended. `/devcycle:doctor` reports driven and manual runs as separate cohorts.
-   A session that ends without reporting its cost — killed, or crashed — records none; toward
-   `--max-usd` it is charged an estimate: the requests it and its subagents made, read from the
+   A session that ends without reporting its cost — killed, or crashed — has it recorded as an
+   estimate in `costUsdEstimated`: the requests it and its subagents made, read from the
    stream and from the transcripts Claude Code keeps under `~/.claude/projects/`
    (`$CLAUDE_CONFIG_DIR/projects/` when that is set), each request's output counted as no less than
    half the characters it streamed or wrote to its transcript — a subagent's transcript records its
@@ -215,8 +215,7 @@ before effort was recorded is resolved at each start from `CLAUDE_EFFORT` and yo
   second death of the same role on a task stops for you (`needs-user`).
 
 Every wait is a wall-clock deadline checked at least once a minute, so a machine that sleeps
-through it starts the next session on waking. A spent `--max-usd` ends the run (exit 6) before any
-wait.
+through it starts the next session on waking.
 
 ## What it will not do
 
@@ -301,7 +300,6 @@ Your own terminal is not guarded. To work on something else meanwhile, use anoth
 | `--model <id>` | the coordinator under the `drive:` row's model | Runs every session's coordinator on this model instead. The ceiling, which every dispatch the scripts resolve stays under, is still the `drive:` row's model. |
 | `--effort <level>` | the `drive:` row's effort | Runs every session at another level instead, one of `EFFORT_LEVELS` in [`scripts/claude-settings.mjs`](../../../scripts/claude-settings.mjs); `default` passes no `--effort`. |
 | `--plugins <names>` | `none` | The plugins a session keeps beside devcycle and superpowers: `none`, a comma-separated list of names, or `all` for the full surface with MCP servers. `/devcycle:continue` passes the `drivePlugins` setting. |
-| `--max-usd <n>` | none | Total dollar cap across sessions; each session gets the remainder as `--max-budget-usd`. On a subscription plan the cost is an estimate; a session that reports no cost is charged one priced from its streamed usage and its transcripts. |
 | `--max-stalls <n>` | 2 | Consecutive sessions that add no ledger line beyond a dispatch's start or recorded ending before the driver gives up (exit 5). |
 | `--max-churn <n>` | 3 | Consecutive sessions that add ledger lines beyond a dispatch's start or recorded ending but no report, verdict or commit before the driver gives up (exit 5). |
 | `--max-backoff <minutes>` | 360 | Total time it backs off from transient failures and silent sessions before giving up (exit 6). A usage limit with a known reset is not charged. |
@@ -325,5 +323,5 @@ Your own terminal is not guarded. To work on something else meanwhile, use anoth
 | 3 | Environment: a pre-flight check failed — among them no `drive: auto` row, no effort level to run at, a start from a driven session, the Bash sandbox, or tracked changes a remaining task would overwrite —, another driver holds the lock, devcycle did not load in a session (another plugin's load errors do not count), authentication failed, or the API refused a request every session would make (a low credit balance, an unknown model, a key without access). The message names the check and its remedy. `--stop` exits 3 when no driver runs. |
 | 4 | Stopped for you: a session reached a gate. The reason and its detail are printed. |
 | 5 | Stalled: `--max-stalls` sessions in a row added no ledger line beyond a dispatch's start or recorded ending, or `--max-churn` sessions in a row added such lines but no report, verdict or commit — whether each ended or went silent. The last session's final text is printed — usually the question it could not ask. |
-| 6 | Budget: `--max-usd` is spent, or transient failures or silent sessions outlasted `--max-backoff`. |
+| 6 | Budget: transient failures or silent sessions outlasted `--max-backoff`. |
 | 130 | Stopped (`--stop`) or interrupted (a signal): the running session was stopped, its record and the result written and the lock released. |

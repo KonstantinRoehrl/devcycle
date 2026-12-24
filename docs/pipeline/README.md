@@ -262,7 +262,7 @@ progress without spending a model turn. How it runs, and how to watch and stop i
 ```mermaid
 ---
 title: unattended execution — the driver loop
-accDescr: Flowchart of the execution driver. After the user opts in at execution start and /devcycle:continue starts it, a fail-closed pre-flight runs; then, while the state is at execution, the driver starts one fresh claude -p session per wave, records it, waits out a usage limit until its reset and backs off from a transient failure, and ends on a stop the session signalled, transient failures past their cap, too many sessions in a row without ledger progress, or the dollar cap, succeeding only when the state reaches branch review.
+accDescr: Flowchart of the execution driver. After the user opts in at execution start and /devcycle:continue starts it, a fail-closed pre-flight runs; then, while the state is at execution, the driver starts one fresh claude -p session per wave, records it, waits out a usage limit until its reset and backs off from a transient failure, and ends on a stop the session signalled, transient failures past their cap, or too many sessions in a row without ledger progress, succeeding only when the state reaches branch review.
 ---
 flowchart TD
     OPT(["opt-in at execution start<br/>drive: auto in state.md · started by /devcycle:continue"]):::tool
@@ -280,8 +280,7 @@ flowchart TD
     LIMIT -->|"backoff cap reached"| E6(["exit 6"]):::tool
     LIMIT -->|no| PROG{"ledger progress?"}:::stage
     PROG -->|"no line beyond a dispatch start or ending --max-stalls in a row, or no report, verdict or commit --max-churn in a row"| E5(["exit 5 — last result printed"]):::tool
-    PROG -->|"within --max-usd"| STAGE
-    PROG -->|"--max-usd spent"| E6
+    PROG -->|yes| STAGE
 
     classDef stage fill:#EEEDFE,stroke:#534AB7,color:#3C3489;
     classDef tool fill:#E1F5EE,stroke:#0F6E56,color:#085041,stroke-dasharray:5 5;

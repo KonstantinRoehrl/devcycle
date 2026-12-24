@@ -462,7 +462,6 @@ const SCRIPT_RUNS = {
   "capture-evidence.mjs": () => ({ args: ["--task", "1", "--phase", "before", "--cmd", "true"], mutates: true }),
   "authored-claims-check.mjs": (f) => [f.report],
   "blast-radius-check.mjs": (f) => [f.plan, f.root],
-  "contract-staleness-check.mjs": (f) => ["--plugin-root", ROOT, "--repo-root", f.root],
   "dead-export-check.mjs": () => ({ args: ["--dir", ROOT], cwd: ROOT }),
   "dispatch-health.mjs": () => [],
   "drive-row.mjs": (f) => ({

@@ -310,7 +310,7 @@ test("a bare culprit-id round-trips through record → read → verify and joins
   const events = [
     { runId: "a".repeat(16), culprit: "fix-misses-the-convention", ts: "2026-02-01T00:00:00Z" },
   ];
-  const { scoreboard } = verify(promotions, events, "0.13.1", { root });
+  const { scoreboard } = verify(promotions, events, { root });
   const row = scoreboard.find((s) => s.culpritId === "fix-misses-the-convention");
   assert.ok(row, "the bare-slug promotion must join its journal event, not be silently dropped");
   assert.equal(row.verdict, "recurred");

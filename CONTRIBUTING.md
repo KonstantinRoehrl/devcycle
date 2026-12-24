@@ -134,7 +134,7 @@ Adding a stage, knob or state row needs no bump, only the contract fixture updat
 
 ### Moving an entry script
 
-When an entry script moves, its old path keeps a stub that forwards to the new owner and keeps the old exit semantics, until #608 removes every stub (`docs/design/README.md` § 20.3). The stub's header names #608 and that section, one unit test covers it, and it gains no behaviour of its own. `node scripts/xref-check.mjs` is the first: it runs `node scripts/validate.mjs --check 4,40,41`.
+When an entry script moves, its old path keeps a stub that forwards to the new owner and keeps the old exit semantics, until #608 removes every stub (`docs/design/README.md` § 20.3). The stub's header names #608 and that section, one unit test covers it, and it gains no behaviour of its own. `node scripts/xref-check.mjs` is the first: it runs `node scripts/validate.mjs --check 4,40,41`. `node scripts/contract-staleness-check.mjs` is the second: it prints `self-dev-check.mjs`'s evidence-contract comparison.
 
 ## Before opening a PR
 
@@ -405,12 +405,10 @@ notes come from the PR title rather than from a commit range.
 
 ### Watching a fix past release: the maintainer-cohort check
 
-`doctor --json`'s `verification.resolvedIn` tells one user whether a `resolved-in:` fix held for
-*their* own runs (the markdown report no longer renders the line), but no local journal sees
-whether it held fleet-wide. After a `resolved-in:` release ships, watch
-`gh issue list --label culprit:<slug> --label from-doctor` for that culprit-id: if new issues
-keep arriving post-release, the fix did not hold across the userbase even though it may show
-`held` in an individual doctor report.
+`doctor`'s "did it hold" check tells one user whether a promoted lesson held for *their* own runs, but
+no local journal sees whether a released fix held fleet-wide. After a release that fixes a culprit,
+watch `gh issue list --label culprit:<slug> --label from-doctor` for that culprit-id: if new issues
+keep arriving, the fix did not hold across the userbase.
 
 This is a maintainer habit, not a script. Automating it would need issue-tracker credentials no
 local run has, and would be one more surface to keep honest for a signal only a human should

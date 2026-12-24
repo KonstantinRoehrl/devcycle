@@ -20,7 +20,7 @@ import { matchedLessons } from "./lesson-match.mjs";
 import { findMaintenanceFindingById, readMaintenanceFindings } from "./maintenance-findings.mjs";
 import { parseFileList } from "./task-files.mjs";
 import { parseFlags, requireCount } from "./cli-flags.mjs";
-import { verify, installedVersion, defaultRunCheck } from "./verification.mjs";
+import { verify, defaultRunCheck } from "./verification.mjs";
 import { renderLearnReport, routingAdvisoriesSection } from "./learn-report.mjs";
 import { pricedDispatches } from "./dispatch-cost.mjs";
 import { routingAdvisories } from "./routing-advisories.mjs";
@@ -945,15 +945,14 @@ const HANDLERS = {
   },
 
   // The shared verification engine (scripts/verification.mjs) is the one owner of the recurrence
-  // math — this prints its full output: `{ scoreboard, candidates, resolvedIn }`. The engine's 2nd
-  // argument is the events ARRAY (it does `journalEvents.filter(...)`), and the installed version is
-  // the running plugin's own manifest, never an env var.
+  // math — this prints its full output: `{ scoreboard, candidates }`. The engine's 2nd argument is
+  // the events ARRAY (it does `journalEvents.filter(...)`).
   "--check-recurrence": {
     flags: { "--check-recurrence": "none", "--run-checks": "none", "--profile": "value" },
     run(flags, { root }) {
       console.log(
         JSON.stringify(
-          verify(readPromotions(root), journalEvents({ toplevel: root }).events, installedVersion(),
+          verify(readPromotions(root), journalEvents({ toplevel: root }).events,
             { root, profile: profileOf(flags), ...(flags["--run-checks"] ? { runCheck: defaultRunCheck } : {}) }),
           null,
           2,
@@ -1099,7 +1098,6 @@ const HANDLERS = {
       const verification = verify(
         promotions,
         journalEvents({ toplevel: root }).events,
-        installedVersion(),
         { root, costByKey, profile: profileOf(flags) },
       );
       const ledger = periodLedger({

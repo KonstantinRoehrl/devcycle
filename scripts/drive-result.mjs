@@ -126,7 +126,7 @@ function nextFor(result, stage) {
   if (RESUMABLE.has(key))
     return result.noProgressEnds >= NO_PROGRESS_LIMIT ? { next: "answer-gate", reason: "no-progress" } : { next: "restart" };
   if (result.outcome === "gate-stop") return { next: "answer-gate" };
-  // stalled, environment, stopped and budget/max-usd — and an outcome this reader does not know.
+  // stalled, environment, stopped, the budget/max-usd only an older driver wrote — and an outcome this reader does not know.
   return { next: "answer-gate", reason: key ?? null };
 }
 

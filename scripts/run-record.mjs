@@ -275,7 +275,7 @@ async function main() {
   const toplevel = flags.repo ?? gitToplevel(process.cwd());
   const intFields = new Set(["round", "blockingCount", "reviewRound", "retryIndex",
     "filesChanged", "filesCreated", "filesDeleted", "insertions", "deletions",
-    "plannedTaskCount", "waveCount", "filed", "degraded", "tokens", "toolUses", "durationMs",
+    "plannedTaskCount", "waveCount", "tokens", "toolUses", "durationMs",
     "steps", "peakDepth", "window", "toolResultChars", "warned", "refused",
     "inputTokens", "cacheWriteTokens", "cacheReadTokens", "outputTokens", "turns", "continuationOf",
     "specBytes", "planBytes", "tasks", "waves", "drafters", "sourcePrints",

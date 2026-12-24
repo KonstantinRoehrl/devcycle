@@ -68,8 +68,8 @@ export function notesForVersion(changelog, version) {
   const escaped = String(version).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   // Deliberately no `m` flag: with it, `$` in the lookahead matches end-of-*line*, so an
   // empty section would capture the next version's heading instead of stopping empty.
-  // `(?: — \d{4}-\d{2}-\d{2})?` — the release date, added 2026-08-13 so outer-loop turnaround has
-  // a per-version date to measure against. Optional, because every heading written before that
+  // `(?: — \d{4}-\d{2}-\d{2})?` — the release date, added 2026-08-13 and read by doctor's recency
+  // band. Optional, because every heading written before that
   // date carries none and `--notes-for` must still build a release body for those tags.
   const m = changelog.match(
     new RegExp(`(?:^|\\n)## ${escaped}(?: — \\d{4}-\\d{2}-\\d{2})?[ \\t]*\\n([\\s\\S]*?)(?=\\n## |$)`),

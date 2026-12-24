@@ -583,24 +583,6 @@ test("the workload subcommand computes real git diff stats and writes a schema-v
   assert.ok(line.insertions >= 1);
 });
 
-test("reconcile-reply and reconcile-resolve marker kinds validate", () => {
-  const schema = JSON.parse(
-    readFileSync(join(REPO_ROOT, "tests/fixtures/run-record.schema.json"), "utf8")
-  );
-  const reply = subSchemaFor(schema, "reconcile-reply");
-  assert.ok(reply, "reconcile-reply kind is declared");
-  assert.deepEqual(
-    validate({ kind: "reconcile-reply", runId: "0123456789abcdef", pr: "134", commentId: "555", replyHash: "9xk2" }, reply),
-    []);
-  const resolve = subSchemaFor(schema, "reconcile-resolve");
-  assert.ok(resolve, "reconcile-resolve kind is declared");
-  assert.deepEqual(
-    validate({ kind: "reconcile-resolve", runId: "0123456789abcdef", pr: "134", threadId: "PRRT_kwDOabc" }, resolve),
-    []);
-  // rejects non-numeric pr
-  assert.ok(validate({ kind: "reconcile-reply", runId: "0123456789abcdef", pr: "x", commentId: "5", replyHash: "a" }, reply).length > 0);
-});
-
 test("append --kind triage writes a schema-valid triage line", () => {
   const runs = makeTempDir("runs-triage-");
   const mk = run(["new", "--plugin-version", "0.0.0", "--plugin-sha", "abcdef1",
@@ -641,36 +623,6 @@ test("append --kind triage records size when a short path was confirmed, and ref
     "--requestKind", "feature", "--entryStage", "fast-path", "--size", "huge"], runs);
   assert.notStrictEqual(bad.status, 0);
   assert.match(bad.stderr, /size/);
-});
-
-test("append --kind review-writeback writes a schema-valid marker line (documented filing step)", () => {
-  const runs = makeTempDir("runs-review-writeback-");
-  const runId = run(
-    ["new", "--repo", "/tmp/demo-writeback", "--plugin-version", "0.13.0",
-     "--plugin-sha", "ded29c6", "--profile", "standard"],
-    runs
-  ).stdout.trim();
-  const r = run(
-    ["append", "--run", runId, "--repo", "/tmp/demo-writeback", "--kind", "review-writeback",
-     "--pr", "159", "--event", "COMMENT", "--filed", "3", "--degraded", "1"],
-    runs
-  );
-  assert.strictEqual(r.status, 0, r.stderr);
-  const lines = readFileSync(recordPath("/tmp/demo-writeback", runId), "utf8")
-    .split("\n").filter(Boolean).map(JSON.parse);
-  const marker = lines.find((o) => o.kind === "review-writeback");
-  assert.ok(marker, "a review-writeback line was appended");
-  assert.strictEqual(marker.pr, "159");
-  assert.strictEqual(marker.event, "COMMENT");
-  assert.strictEqual(marker.filed, 3);
-  assert.strictEqual(marker.degraded, 1);
-
-  const schema = JSON.parse(
-    readFileSync(join(REPO_ROOT, "tests/fixtures/run-record.schema.json"), "utf8")
-  );
-  const sub = subSchemaFor(schema, "review-writeback");
-  assert.ok(sub, "review-writeback kind is declared in the schema");
-  assert.deepEqual(validate(marker, sub), []);
 });
 
 test("gate-deferred-foreign-change stays a valid run-record event, so records written before the per-commit proof validate (#167, #324)", () => {
