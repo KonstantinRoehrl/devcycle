@@ -345,6 +345,11 @@ its report only.
 
 ## Releasing
 
+Before anything else, `node scripts/platform-sources.mjs staleness` has to exit 0: a Claude Code release
+may have changed a fact devcycle relies on.
+[`docs/platform-assumptions/sources.md`](docs/platform-assumptions/sources.md) says what each other exit
+asks for.
+
 A release starts with a **prep PR** into `dev`, titled `chore(release): prepare v<V>`, that carries
 the CHANGELOG prose and the version bump. On a branch off `origin/dev`, write the prose, run
 `node scripts/bump-version.mjs --subject "<release title>"`, and commit `.claude-plugin/plugin.json`,

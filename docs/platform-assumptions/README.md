@@ -26,8 +26,8 @@ Anthropic Engineering, "Harness design for long-running application development"
 - Assumption: a model's long context costs more and degrades past a measured depth, so a session starts fresh from files once carrying its context has cost as much as a reset, counting at a stage change what the next stage is expected to add, and never continues past a ceiling. devcycle's reason is measured cost and depth (decisions 2026-07-31, 2026-12-03 and 2026-12-23), a different assumption from the source post's context anxiety, so a model that fixes anxiety does not by itself retire the mechanism; the post names context resets as one of its own examples.
 - Why it exists: [docs/decisions/README.md](../decisions/README.md) 2026-07-31 — the context reset becomes binding at every boundary, and the stage budget is counted rather than estimated; its every-boundary default is superseded by 2026-12-03 — cost-based reset replaces the fixed 15/20 bands where cost is known (#531, #487)
 - Doc URL: https://code.claude.com/docs/en/context-window.md
-- Verified: verified against Claude Code 2.1.333 on 2026-12-01
-- Overlap: auto-compaction, which replaces the conversation with a summary when the window fills (https://code.claude.com/docs/en/model-config.md, "Set the auto-compact window")
+- Verified: verified against Claude Code 2.1.358 on 2026-12-24
+- Overlap: auto-compaction, which replaces the conversation with a summary at the auto-compact window, whose default the `auto-compact-window` row of `references/platform-sources.md` § Facts states (https://code.claude.com/docs/en/model-config.md, "Set the auto-compact window"), and idle compaction, which does the same to a long conversation left idle in an interactive session (https://code.claude.com/docs/en/settings-reference.md#idlecompaction)
 - Retest trigger: a model release with a larger usable window or cheaper long context; a Claude Code change to compaction
 - Ablation: protocol pending PC13 (#470)
 - Owner decision: kept

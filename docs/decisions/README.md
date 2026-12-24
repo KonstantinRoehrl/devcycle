@@ -5,6 +5,16 @@ reversal have somewhere to point. Newest first. Each entry: the decision, why, a
 supersedes. Historical documents (the dry-run report, platform notes, the founding spec)
 are evidence of their moment — they get a forward pointer here, never a rewrite.
 
+## 2026-12-24 — A fired retest trigger stops a release (#736)
+
+**Decision:** `node scripts/platform-sources.mjs staleness` compares the stamped facts with the changelog instead of with the version number, and the release runbook stops on a non-zero exit. `docs/platform-assumptions/retest-terms.json` lists the words per stamped item and the release up to which the changelog was read. The daily canary also checks the unattended driver's flags against `claude --help`.
+
+**Why:** every Claude Code release made every stamp read `behind`, so the output said nothing and nobody ran it. A retest trigger is prose, which no script can match, so the words are written down by hand.
+
+**Choices:** bug-fix lines count too, as the maintainer decided on 2026-12-24: more lines to read, fewer changes missed. One recorded release, `readThrough`, clears the lines that turned out not to matter, so a stamp still means that its fact was verified again. A changelog that cannot be read exits 3, never 0.
+
+**Not done:** the three code files that carry stamps have no terms. No step checks that a `claude -p` session loads the plugin, because no free way to do that is known.
+
 ## 2026-12-24 — Dispatch naming, effort and API failures are read from what Claude Code states (#738)
 
 **Decision:** three values come from Claude Code's own fields, with the older rule as the fallback where a field is missing.
