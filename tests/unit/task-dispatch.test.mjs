@@ -6,6 +6,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { claudeAt, makeRepo, PLUGIN_DIR, sh, spacedPluginCopy, writeInto } from "./helpers.mjs";
 import { briefPathFor, readDispatchFacts } from "../../scripts/task-dispatch.mjs";
+import { baseProofState } from "../../scripts/base-proof.mjs";
 import { advisorToken, advisorUnavailable, escalationPlanHash, CAPPED_OUTCOME_RE } from "../../scripts/model-policy.mjs";
 import { isNoVerdict, retryCount, taskEntries, unparseableFindings, MISSING_FINDINGS } from "../../scripts/task-ledger.mjs";
 import { deathsOf } from "../../scripts/dispatch-health.mjs";
@@ -382,6 +383,61 @@ test("a dispatch goes through on a manual row, the driver's own session, a walke
     assert.equal(r.status, 0, `${why}: ${r.stderr}`);
     assert.deepEqual(r.out.appended, ["5/dispatched/0/0"], why);
   }
+});
+
+// A gated repo at `stage`, walked by hand, with `lines` in its ledger.
+function baseRepo({ stage = "execution", lines = [], plan = GATED_PLAN } = {}) {
+  const repo = repoWithState([MANUAL_ROW, knobs("unattended")], stage);
+  writeInto(repo, "docs/plan.md", plan);
+  appendFileSync(join(repo, ".devcycle/ledger.md"), lines.map((l) => `- [2026-12-23T10:00:00Z] ${l}\n`).join(""));
+  return repo;
+}
+const { key: BASE_KEY } = baseProofState(GATED_PLAN, []);
+const baseLine = (outcome, event = "gate") => `task=base event=${event} outcome=${outcome} ref=none`;
+
+test("the first implementer dispatch is refused, writing nothing, while the plan's gate is unproven on the base", () => {
+  const cases = [
+    ["no proof", [], /has no proof on the untouched base/],
+    ["red", [baseLine(`base red (exit 1, ${BASE_KEY})`)], /a proof recorded red/],
+    ["unrunnable", [baseLine(`base unrunnable (${BASE_KEY})`)], /a proof recorded unrunnable/],
+    ["green for another gate", [baseLine("base green (00000000)")], /has no proof/],
+    ["only a sweep dispatched", ["task=4 event=dispatched outcome=sweep 2 targets ref=none"], /has no proof/],
+  ];
+  for (const [why, lines, message] of cases) {
+    const repo = baseRepo({ lines });
+    const r = dispatch(repo, implementer);
+    assert.equal(r.status, 2, why);
+    assert.match(r.out.error, message, why);
+    assert.match(r.out.error, /`npm run gate`.*base-proof\.mjs" --run 0123456789abcdef --plan docs\/plan\.md/, why);
+    assert.equal(ledgerLines(repo).length, lines.length, `${why}: a ledger line was written`);
+    for (const dir of ["briefs", "dispatch"]) assert.equal(existsSync(join(repo, ".devcycle", dir)), false, `${why}: ${dir} was written`);
+  }
+});
+
+test("a proven, skipped or accepted base, a running cycle, a gateless plan or another stage dispatches", () => {
+  const cases = [
+    ["green", { lines: [baseLine(`base green (${BASE_KEY})`)] }],
+    ["green after a red", { lines: [baseLine(`base red (exit 1, ${BASE_KEY})`), baseLine(`base green (${BASE_KEY})`)] }],
+    ["skipped", { lines: [baseLine(`base skipped (tests/new.mjs, ${BASE_KEY})`)] }],
+    ["accepted", { lines: [baseLine(`base red (exit 1, ${BASE_KEY})`), baseLine(`base red accepted (${BASE_KEY})`, "user-decision")] }],
+    ["another task already dispatched", { lines: ["task=4 event=dispatched outcome=model sonnet ref=none"] }],
+    ["no verification gate", { plan: GATED_PLAN.replace("**Verification gate:** `npm run gate`", "") }],
+    ["another stage", { stage: "fast-path" }],
+  ];
+  for (const [why, opts] of cases) assert.equal(dispatch(baseRepo(opts), implementer).status, 0, why);
+  assert.equal(dispatch(baseRepo(), ["--run", RUN, "--task", "5", "--role", "reviewer", "--round", "1"]).status, 0, "a reviewer is not refused");
+});
+
+test("after the one-wave row is written, a dispatch under the unattended knob goes through on the routed model with no driver", () => {
+  const repo = baseRepo({ lines: [baseLine(`base green (${BASE_KEY})`)] });
+  const statePath = join(repo, ".devcycle/state.md");
+  writeFileSync(statePath, readFileSync(statePath, "utf8").replace("via=answer", "via=one-wave"));
+  const r = dispatch(repo, [...implementer, "--orchestrator", "claude-opus-5-6"]);
+  assert.equal(r.status, 0, r.stderr);
+  assert.ok(r.out.dispatchModel, "the policy routed no model below the session's");
+  assert.ok(ledgerLines(repo).at(-1).includes(` event=dispatched outcome=${r.out.modelOutcome} `));
+  assert.ok(r.out.modelOutcome.includes(r.out.dispatchModel), r.out.modelOutcome);
+  assert.equal(existsSync(join(repo, ".devcycle/drive.log")), false);
 });
 
 test("--reattempt re-sends the saved implementer brief at the next retry, with no second lessons block or gate tail", () => {

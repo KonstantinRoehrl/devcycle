@@ -2372,6 +2372,16 @@ test("drive.md defines the one-wave row value and writes the manual row from dri
   assert.ok(manualRow.includes("`drive.writeVia`") && manualRow.includes("`one-wave`"), "the manual action must take via= from wave-setup and say why no driver starts");
 });
 
+test("executing-waves proves the base before wave 1, and drive.md answers a run stopped on it", () => {
+  const waves = read("playbooks/executing-waves.md");
+  const preflight = waves.slice(waves.indexOf("## Pre-flight, before wave 1"), waves.indexOf("## Wave formation"));
+  assert.ok(preflight.includes('scripts/base-proof.mjs" --run'), "the pre-flight must run base-proof.mjs");
+  const drive = read("references/drive.md");
+  assert.ok(drive.split("\n").some((l) => l.startsWith("| `needs-user` whose `detail` starts `base gate` |") && l.includes("the-base-gate-question")),
+    "the stopped-run table must route a base gate stop to its question");
+  assert.ok(drive.includes("\n## The base-gate question\n") && drive.includes("--accept-red"), "drive.md must own the base-gate question");
+});
+
 // #165/#235/#646 git guard: every devcycle agent is guarded unless exempted, so the tie is behavioural —
 // spawn the hook as each agent whose tools: grants Bash, in both spellings the harness may pass
 // (docs/platform-notes.md § (e)), and expect a hard reset denied. A new Bash agent is covered with no

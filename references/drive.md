@@ -63,7 +63,7 @@ exists, a changed `executionMode` no longer changes that, but its live value sti
 
 ## Answering a stopped run
 
-`drive.gate` carries the stop's `reason`, `detail`, `task`, `settled` and `pendingDecision`. Ask ONE AskUserQuestion, its options per reason below. Every option set also
+`drive.gate` carries the stop's `reason`, `detail`, `task`, `settled` and `pendingDecision`. Ask ONE AskUserQuestion, its options per reason below. Every option set but the `base gate` row's also
 offers **Walk the waves manually**, which rewrites the row to `manual` and walks as § Drive actions
 says, and **Leave it stopped**, which ends the session with the result
 left unhandled, so the next `/devcycle:continue` asks again.
@@ -73,7 +73,8 @@ left unhandled, so the next `/devcycle:continue` asks again.
 | `drive.gate.settled` true: `knob-drift`, `foreign-state`, `resume-check`, `branch`, `depth-at-start`, `no-driver`, `not-opted-in` | Settled: this session's own gates just answered it, so the question is § Drive actions' start confirm, skipped when this session already answered a start question or `drive.confirm` is false. Then run the start path. |
 | `needs-user` with `drive.gate.pendingDecision` set | The `pendingDecision` question of § Execution resume, asked here, or first in a manual walk; record `task=<n> event=user-decision outcome=task-<n>-review: <answer>`, which `references/resume.md` § Resuming a wave's per-task position reads as settling it. |
 | `needs-user` or `sweep-fallback`, `task` set otherwise — a blocked implementer, a retry cap, a refused commit, a human-required step, a sweep fallback | The stop's `detail` as the question; record `task=<n> event=user-decision outcome=<answer>`. |
-| `needs-user` or `sweep-fallback` with no `task` | The stop's `detail` as the question; record `task=drive event=user-decision outcome=<answer>`. Driver with no plugin version stops `needs-user`: restart Claude Code, then `/devcycle:continue`. |
+| `needs-user` whose `detail` starts `base gate` | The question `node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/drive.md the-base-gate-question` prints, whose four options replace the two above. Record `task=drive event=user-decision outcome=<answer>`, carry the answer out in this session, and run the start path only once `base-proof.mjs` answers `proceed`. |
+| `needs-user` or `sweep-fallback` with no `task` otherwise | The stop's `detail` as the question; record `task=drive event=user-decision outcome=<answer>`. Driver with no plugin version stops `needs-user`: restart Claude Code, then `/devcycle:continue`. |
 | `scope-change` | The stop's `detail` as the question: whether the cycle goes back to brainstorm or planning. The answer rewrites `stage:` to that stage, so no driver starts; continue there as § Resume says. |
 | `plugin-updated` | The stop's `detail`, with **Restart unattended** first. A session still on the old code would start another old driver, so the detail says to restart Claude Code before answering. Never settled: it must not restart on its own. |
 | `cycle-format` | The stop's `detail`, with **Restart unattended** first once its cause is fixed. `references/resume.md` § The format row says what each message asks for. Never settled. |
@@ -87,6 +88,23 @@ or `sweep-fallback` then run the start path, whose `--detach` marks the result h
 answer but **Leave it stopped** — **Walk the waves manually**, the `scope-change` answer — marks it
 handled itself:
 `node "${CLAUDE_PLUGIN_ROOT}/scripts/drive-execution.mjs" --mark-handled --state .devcycle/state.md`.
+
+## The base-gate question
+
+The plan's gate is red, or could not run, on the untouched base, so every task's commit would meet the
+same red. ONE AskUserQuestion naming the command and what `detail` says:
+
+- **Fix the environment** — the user fixes it.
+- **Change the plan's gate** — edit the plan's `**Verification gate:**` line, for example to run suites one
+  after another, or add a `**Proof paths:**` line, then run
+  `node "${CLAUDE_PLUGIN_ROOT}/scripts/plan-check.mjs" <plan>` on it. The edit lapses an `escalate=` approval.
+- **The red is expected** — say that every task's commit still needs a green gate, so this fits only when
+  the first task turns it green. Run
+  `node "${CLAUDE_PLUGIN_ROOT}/scripts/base-proof.mjs" --run <run id> --plan <plan> --accept-red`.
+- **Leave it stopped** — end the session with nothing written.
+
+After either of the first two, run `base-proof.mjs` again without `--accept-red`, and ask again while it
+does not answer `proceed`.
 
 ## The start path
 

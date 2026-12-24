@@ -1,7 +1,8 @@
 // Proves one commit green where no sibling's uncommitted edit can reach it (#324, #336): the gate
 // command runs in a scratch worktree detached at the commit, so a red there is the commit's own and
 // a green is a green of the commit that landed. It owns too when a red is proven again and the lines a
-// proof capture ends with. scripts/task-commit.mjs is its one proving caller (gate-resolve-check.mjs borrows only the worktree), and running
+// proof capture ends with. scripts/task-commit.mjs proves a task's commit with it and scripts/base-proof.mjs
+// the untouched base (gate-resolve-check.mjs borrows only the worktree), and running
 // the gate, committing and the ledger are coordinator duties (references/delegation.md § Coordinator
 // duties), never a dispatch's. A worktree a crash leaves registered names a directory makeTempDir's
 // exit handler removes, and git's own gc prunes such registrations (gc.worktreePruneExpire).

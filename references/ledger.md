@@ -76,6 +76,15 @@ Each prints one JSON object (`ok`, `action`, `appended` — the keys it wrote an
 run-record row — `depthBand` and `depthReset`) and exits non-zero only on a usage (2) or environment (3) error. A usage error names every missing required
 flag at once; `--help` answers `action: "usage"` with the script's `required` and `optional` flags, exit 0.
 
+- `node "${CLAUDE_PLUGIN_ROOT}/scripts/base-proof.mjs" --run <run-id> --plan <path> [--accept-red]`, once before the
+  first dispatch: proves the plan's `**Verification gate:**` at `HEAD` as the commit gate does, its capture
+  `.devcycle/evidence/base-gate.txt`. Its lines carry the reserved id `base` and end in `<key>`, a hash of the
+  gate and its `**Proof paths:**`, so a changed gate is proven again and a resume is not: `task=base event=gate`
+  `outcome=base green (<key>)`, `base skipped (<path>, <key>)` (red only for a path wave 1's one task creates),
+  `base red (exit <s>, <key>)` or `base unrunnable (<key>)`; and `event=user-decision outcome=base red accepted (<key>)`,
+  the user's answer, which a driven session may not give. `action` is `proceed`, `base-red` or
+  `proof-unrunnable`; with no gate, or once an implementer was dispatched, it proceeds and writes nothing.
+  The commit gate reads no `base` line.
 - `node "${CLAUDE_PLUGIN_ROOT}/scripts/task-dispatch.mjs" --run <run-id> --task <id> --role implementer|reviewer [--round <n> | --reattempt] [--steps-unspecified] [--orchestrator <id>] [--model <alias|id>]`,
   the brief on stdin, immediately before each dispatch: writes it to
   `.devcycle/briefs/<id>-<role>[-round-<n>].md` (an implementer's with its `**Lessons:**` line filled
@@ -93,8 +102,11 @@ flag at once; `--help` answers `action: "usage"` with the script's `required` an
   driver — a `drive: auto` row, or none under a recorded `executionMode=unattended` — and the
   caller lacks that live driver's token, at `stage: execution` or a stage outside the enum; the
   driver walks execution alone, so any other stage proceeds. It reads the recorded `knobs:` line,
-  never the live knob, and covers only this script: the sweep, commit and `follow-decision` resume
-  steps do not pass through it.
+  never the live knob. At `stage: execution` it also refuses the cycle's first implementer while the gate
+  has no green, skipped or accepted `base` line for its current key. A sweep and a `follow-decision`
+  step write their own lines, but any implementer or reviewer they dispatch goes through this script,
+  because `hooks/dispatch-guard.mjs` denies one whose brief it did not prepare or whose model it did
+  not route.
 - `node "${CLAUDE_PLUGIN_ROOT}/scripts/dispatch-health.mjs" [--record] [--stopped <task>] [--json] [--wait <ms>]`
   while dispatches are in flight: one line per in-flight dispatch of this session — state, elapsed
   time, tool uses, idle, last tool and next action; with `--record`, appends

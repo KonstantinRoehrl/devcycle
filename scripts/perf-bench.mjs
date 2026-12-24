@@ -18,6 +18,7 @@ import { appendFileSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFile
 import { loadavg } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { baseProofState, greenOutcome } from "./base-proof.mjs";
 import { median } from "./doctor.mjs";
 import { acquireDriveLock, driveTokenHash } from "./drive-lock.mjs";
 import { withHandoffRow, withStateRow } from "./handoff-mark.mjs";
@@ -134,7 +135,7 @@ export function makeBenchRepo({ active, driven = false, ahead = false, sessionId
     "- plan: docs/plan.md", "- plan-counts: planned=1 waves=1", "- ledger: .devcycle/ledger.md", "- checklist: none", `- run: ${runId}`,
     "- configured: no", "- updated: 2026-12-20T10:00:00Z", "",
   ].join("\n"));
-  writeFileSync(join(root, ".devcycle", "ledger.md"), `Plan: \`docs/plan.md\`\nRun: \`${runId}\`\nBranch: \`${branch}\` (cut from \`${cutFrom}\` at \`${sha.slice(0, 7)}\`)\nProfile: \`standard\` (evidence tail 40 lines)\n\n`);
+  writeFileSync(join(root, ".devcycle", "ledger.md"), `Plan: \`docs/plan.md\`\nRun: \`${runId}\`\nBranch: \`${branch}\` (cut from \`${cutFrom}\` at \`${sha.slice(0, 7)}\`)\nProfile: \`standard\` (evidence tail 40 lines)\n\n${provenBaseLine()}`);
 
   // recordPath reads DEVCYCLE_RUNS_DIR from the process environment, so it is set for this one call.
   const saved = process.env.DEVCYCLE_RUNS_DIR;
@@ -395,6 +396,9 @@ const TASK_BLOCK = [
 ].join("\n");
 const PLAN_HEADER = ["# Bench plan", "", "**Verification gate:** `true`", "", ""].join("\n");
 const DISPATCH_MAP = ["## Dispatch Map", "", "- Wave 1: Task 1 (file-disjoint)", ""].join("\n");
+// The base proof a cycle at execution holds, without which no implementer dispatch is timed.
+const provenBaseLine = () =>
+  `- [2026-12-20T10:00:00Z] task=base event=gate outcome=${greenOutcome(baseProofState(PLAN_HEADER, []).key)} ref=none key=base/gate/0/0\n`;
 const ONE_TASK_PLAN = PLAN_HEADER + TASK_BLOCK + "\n" + DISPATCH_MAP;
 
 const SPEC = ["# Bench spec", "", "## Goal", "", "- Time one call.", ""].join("\n");
@@ -465,6 +469,11 @@ const SCRIPT_RUNS = {
   "find-state-files.mjs": (f) => ["--dir", f.root],
   "capture-evidence.mjs": () => ({ args: ["--task", "1", "--phase", "before", "--cmd", "true"], mutates: true }),
   "authored-claims-check.mjs": (f) => [f.report],
+  "base-proof.mjs": (f) => ({
+    args: ["--run", f.runId, "--plan", "docs/plan.md"], mutates: true,
+    // Without the recorded proof, so each run proves the gate rather than reading that it was proven.
+    setup: (g) => writeFileSync(g.ledger, readFileSync(g.ledger, "utf8").replace(provenBaseLine(), "")),
+  }),
   "blast-radius-check.mjs": (f) => [f.plan, f.root],
   "dead-export-check.mjs": () => ({ args: ["--dir", ROOT], cwd: ROOT }),
   "dispatch-health.mjs": () => [],

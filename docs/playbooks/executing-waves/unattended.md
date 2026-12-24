@@ -101,7 +101,9 @@ With a cycle opted in, every `/devcycle:continue` at execution start does one of
 - **Ask.** A run that stopped for you — a gate, a stall, an environment failure, or
   your own `--stop` — becomes one question, its first option the matching restart
   (**Restart unattended**, or **Resume unattended** after a `--stop`), and always **Walk the waves
-  manually** and **Leave it stopped**.
+  manually** and **Leave it stopped**. A plan gate that was red before any task ran asks its own
+  question instead, with four choices: **Fix the environment**, **Change the plan's gate**, **The red
+  is expected** and **Leave it stopped**.
 - **Hand off.** When the run reaches branch review it emits the execution → branch-review handoff, whose
   action `references/handoff.md` § Reset rule decides.
 
