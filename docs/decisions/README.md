@@ -14,7 +14,7 @@ are evidence of their moment — they get a forward pointer here, never a rewrit
 **Supersedes:** the `Reset rule` row for `fast-path → finish`, so the 2026-12-23 look-ahead entry no longer decides that boundary; the ceiling and fallback override still does. It settles the fast path's half of #699.
 
 ```text
-budget: surface-budget.json surfaceTotal 8430
+budget: surface-budget.json surfaceTotal 8429
 budget: context-budget.json commands/cycle.md 116578
 budget: context-budget.json playbooks/finishing-the-cycle.md 48417
 budget: context-budget.json playbooks/onboarding-a-repo.md 31400

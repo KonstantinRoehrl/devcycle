@@ -14,20 +14,25 @@ included. The mini-cycle is seven steps:
    the default or an integration branch.
 2. **Implement in-session**, following `.devcycle/instructions.md` when triage wrote it, and produce
    the before/after evidence the triage-determined class requires with `capture-evidence.mjs --task
-   fast` (`.devcycle/evidence/fast-before.txt` and `fast-after.txt`).
+   fast` (`.devcycle/evidence/fast-before.txt` and `fast-after.txt`). A `convention` change's command
+   also runs every check the repo lists in `tests/fixtures/required-gate-checks.json`.
 3. **Escalation valve.** If implementation reveals the change isn't trivial after all, stop and
    re-enter the normal pipeline at scoping or brainstorm.
 4. **Commit** with a Conventional Commit subject, scoped per `references/commit-convention.md`,
    running `git add -N` first on any newly created file.
 5. **Light review.** `fast-path.mjs review` writes `.devcycle/reports/fast.md` from the captures and
-   the diff, and prints what exactly one `devcycle:task-reviewer` dispatch needs. A second round
-   follows a reject, or a later commit that changes behaviour; 2 rounds is the cap.
+   the diff, checks it the way the reviewer will, and prints what exactly one
+   `devcycle:task-reviewer` dispatch needs. A second round follows a reject, or a later commit that
+   changes behaviour; its reviewer reads the fix's diff and checks the first round's findings. 2
+   rounds is the cap.
 6. **Full checks, once**, after every finding and question is settled: the repo's documented list,
    and at least the touched package's whole test command, lint and format check.
 7. **Close.** `fast-path.mjs close` refuses a `resolved` status the findings file or the later commits
-   do not support, writes the status file, the `stage` row and `stage: finish`, and prints the
-   handoff block. The walk goes straight on to `playbooks/finishing-the-cycle.md` unless the context
-   ceiling (or the fallback bands) forces a clear.
+   do not support, and refuses on another branch, on a rewritten reviewed commit or, where it would
+   move on to finish, on uncommitted tracked files. It writes the status file, the `stage` row and
+   `stage: finish`, and prints the handoff block; a rerun prints that block again. The walk goes
+   straight on to `playbooks/finishing-the-cycle.md` unless the context ceiling (or the fallback
+   bands) forces a clear.
 
 No step shrinks because the change is small: a one-line change still gets its own topic branch,
 its own evidence files, and its own single reviewer dispatch — the moment it stops being small,

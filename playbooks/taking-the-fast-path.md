@@ -29,7 +29,8 @@ Read this stage's lessons: `node "${CLAUDE_PLUGIN_ROOT}/scripts/dream.mjs" --les
    `node "${CLAUDE_PLUGIN_ROOT}/scripts/capture-evidence.mjs" --task fast --phase <before|after|red> --cmd "<command>"`,
    which writes `.devcycle/evidence/fast-before.txt` and `.devcycle/evidence/fast-after.txt`
    (`red` only where `before` stays green). Before and after run the same command; for a
-   `convention` change, the narrowest documented one.
+   `convention` change, the narrowest documented one; where the repo has
+   `tests/fixtures/required-gate-checks.json`, one that runs every check it lists.
 3. **Escalation valve.** If implementation reveals the change is not trivial after all — the
    blast radius is spreading past what triage saw, or a real design choice has surfaced that
    the request didn't settle — stop, say so, and re-enter the normal pipeline at whichever
@@ -43,12 +44,14 @@ Read this stage's lessons: `node "${CLAUDE_PLUGIN_ROOT}/scripts/dream.mjs" --les
 5. **Light review.** With everything committed, write the report:
    `node "${CLAUDE_PLUGIN_ROOT}/scripts/fast-path.mjs" review --class <red-green|green-green|convention> [--round <n>]`
    Where they apply, add `--narrowing "<scope> — <reason>"` (a capture command narrowed to one
-   test file or name), `--deviations`, `--claims` and `--on-device`, one line each. Exit 1 is a
+   test file or name), `--deviations`, `--claims` and `--on-device`, one line each, marking any
+   count or line reference `(verified: <cmd>)` or `(assumption)`. Exit 1 is a
    refusal that names its reason; exit 3 is the risk question of § Routine tier.
 
    Dispatch exactly ONE `devcycle:task-reviewer` subagent with exactly what `review` printed, on
    the model its `reviewer-model:` line names (`no override`: pass none;
    `references/model-routing.md` owns the rule); it writes its verdict to the `findings:` path.
+   With a `prior-findings:` line, tell it to check each finding there is resolved.
    On reject: fix, re-capture the evidence, commit, run `review` with `--round 2` and dispatch
    again. A later commit that changes behaviour also needs that second round. No red-team: that
    belongs to the full branch-review stage. This one-reviewer floor is never profile-conditional:
@@ -95,10 +98,6 @@ playbook: its `(re)implement` row is step 2, its `dispatch the task reviewer` ro
 and the acceptance it says is never inferable from git is
 recorded only by step 7's `close` advancing `stage:` to `finish` — after which `/devcycle:continue`
 routes to `playbooks/finishing-the-cycle.md` and never re-enters here.
-
-**No step is optional because the change is small.** A one-line change still gets step 1's
-topic branch, step 2's evidence files, step 5's single reviewer dispatch, and — the moment it
-stops being small — step 3's valve rather than a push to the finish line.
 
 **Delegation.**
 `node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/delegation.md the-short-paths`

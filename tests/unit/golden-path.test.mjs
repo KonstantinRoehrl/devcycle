@@ -612,6 +612,9 @@ test("fast path — two bookkeeping calls, one run of the full checks after the 
   const close = at('node "${CLAUDE_PLUGIN_ROOT}/scripts/fast-path.mjs" close --status');
   assert.ok(review < reviewer && reviewer < checks && checks < close, "the steps are out of order");
   assert.match(t, /Cap: 2 rounds/);
+  assert.match(t.slice(0, t.indexOf("**Escalation valve.**")), /`tests\/fixtures\/required-gate-checks\.json`[^.]*every check/,
+    "a convention capture is chosen without the repo's required checks, which the report check refuses after the commit");
+  assert.match(t.slice(reviewer, checks), /`prior-findings:`/, "a second-round reviewer is not told to check the first round's findings");
   assert.ok(!t.includes("references/evidence.md file-backed-evidence"), "the session no longer reads what the script writes");
   assert.ok(read("references/handoff.md").includes("| fast-path → finish | Continue |"));
   assert.ok(read("playbooks/finishing-the-cycle.md").includes(".devcycle/findings/fast-path-status.md"));

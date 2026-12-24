@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, utimesSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { spawnSync } from "node:child_process";
 import platform from "../../workflows/lib/platform.js";
@@ -126,6 +126,7 @@ test("a routine risk signal or second package asks; trivial and --lens-review do
 test("round 2 diffs only from the head round 1 reviewed", () => {
   const dir = cycle();
   review(dir);
+  verdict(dir, "Verdict: needs-changes\nCulprit: novel:x\n");
   const first = git(dir, "rev-parse", "HEAD");
   writeInto(dir, "src/a.js", "export const a = 2;\n");
   commitAll(dir, "fix: y");
@@ -138,6 +139,7 @@ test("a rerun of round 2 keeps its diff base, and round 2 needs a round 1 report
   const dir = cycle();
   assert.equal(review(dir, "--round", "2").status, 1);
   review(dir);
+  verdict(dir, "Verdict: needs-changes\nCulprit: novel:x\n");
   const first = git(dir, "rev-parse", "HEAD");
   writeInto(dir, "src/a.js", "export const a = 2;\n");
   commitAll(dir, "fix: y");
@@ -267,4 +269,120 @@ test("close refuses a third round, an unknown status and residue with nowhere to
   assert.equal(run(dir, ["close", "--status", "resolved", "--rounds", "3"]).status, 1);
   assert.equal(run(dir, ["close", "--status", "done", "--rounds", "1"]).status, 1);
   assert.equal(run(dir, ["close", "--status", "exhausted-with-residue", "--rounds", "2"]).status, 1);
+});
+
+test("close refuses uncommitted tracked files for every status that would finish the cycle", () => {
+  const dir = cycle();
+  review(dir);
+  verdict(dir, "Verdict: accept\n");
+  writeInto(dir, "src/a.js", "unreviewed\n");
+  for (const args of [CLOSE, [...CLOSE, "--unreviewed", "why"],
+    ["close", "--status", "exhausted-with-residue", "--rounds", "1", "--residue", "1", "--carried-to", "PR description"]]) {
+    const r = run(dir, args);
+    assert.equal(r.status, 1, r.stdout);
+    assert.match(r.stderr, /uncommitted/);
+  }
+  assert.match(read(dir, ".devcycle/state.md"), /- stage: fast-path/);
+  assert.equal(run(dir, ["close", "--status", "exhausted-unresolved", "--rounds", "1"]).status, 3, "it leaves the cycle where it is");
+});
+
+test("close refuses another branch and a reviewed head that HEAD no longer contains", () => {
+  const elsewhere = cycle();
+  review(elsewhere);
+  verdict(elsewhere, "Verdict: accept\n");
+  sh("git", ["switch", "-qc", "other"], { cwd: elsewhere });
+  const wrong = run(elsewhere, CLOSE);
+  assert.equal(wrong.status, 1, wrong.stdout);
+  assert.match(wrong.stderr, /other is not the recorded branch fix\/x/);
+
+  const rewritten = cycle();
+  review(rewritten);
+  verdict(rewritten, "Verdict: accept\n");
+  sh("git", ["commit", "-q", "--amend", "-m", "fix: rewritten"], { cwd: rewritten });
+  const r = run(rewritten, [...CLOSE, "--unreviewed", "why"]);
+  assert.equal(r.status, 1, r.stdout);
+  assert.match(r.stderr, /no longer an ancestor of HEAD/);
+  assert.match(read(rewritten, ".devcycle/state.md"), /- stage: fast-path/);
+});
+
+test("round 2 names the round 1 findings for its reviewer, and refuses without them", () => {
+  const dir = cycle();
+  assert.doesNotMatch(review(dir).stdout, /^prior-findings:/m);
+  writeInto(dir, "src/a.js", "export const a = 2;\n");
+  commitAll(dir, "fix: y");
+  const missing = review(dir, "--round", "2");
+  assert.equal(missing.status, 1, missing.stdout);
+  assert.match(missing.stderr, /fast-round-1\.md is missing/);
+  assert.equal(review(dir, "--round", "2", "--lens-review").status, 0, "the lens review keeps its own findings");
+
+  const found = cycle();
+  review(found);
+  verdict(found, "Verdict: needs-changes\nCulprit: novel:x\n");
+  writeInto(found, "src/a.js", "export const a = 2;\n");
+  commitAll(found, "fix: y");
+  const r = review(found, "--round", "2");
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /^prior-findings: \.devcycle\/findings\/fast-round-1\.md$/m);
+});
+
+test("review refuses an unmarked claim in the report before printing any reviewer fact", () => {
+  const dir = cycle();
+  for (const flag of ["--deviations", "--claims", "--on-device", "--narrowing"]) {
+    const r = review(dir, flag, "src/a.js — src/a.js:1 left as is");
+    assert.equal(r.status, 1, `${flag}: ${r.stdout}`);
+    assert.match(r.stderr, /unverified line-reference claim "src\/a\.js:1"/);
+    assert.equal(r.stdout, "");
+  }
+  assert.equal(review(dir, "--claims", "2 files changed (assumption)").status, 0);
+});
+
+test("review names a red only when it was captured after this change's before capture", () => {
+  const red = ".devcycle/evidence/fast-red.txt";
+  const leftover = (dir) => {
+    writeInto(dir, red, capture(1, "# tests 1\n# pass 0\n# fail 1"));
+    const earlier = new Date(Date.now() - 60_000);
+    utimesSync(join(dir, red), earlier, earlier);
+  };
+  const failing = cycle();
+  leftover(failing);
+  assert.equal(review(failing).status, 0);
+  assert.doesNotMatch(read(failing, REPORT), /fast-red\.txt/);
+
+  const green = cycle();
+  writeInto(green, ".devcycle/evidence/fast-before.txt", capture(0, "# tests 1\n# pass 1\n# fail 0"));
+  leftover(green);
+  assert.equal(review(green).status, 1, "a leftover red is not this change's failing-first proof");
+});
+
+const endings = (dir) => rows(dir).filter((x) => x.kind === "session-end" && x.stage === "finish");
+
+test("a rerun after close marked the boundary repeats the boundary and block, and records nothing twice", () => {
+  const dir = cycle();
+  review(dir);
+  verdict(dir, "Verdict: accept\n");
+  assert.equal(run(dir, CLOSE, session(dir, 1_000)).status, 0);
+  assert.equal(endings(dir).length, 1);
+  // The session has moved on since, so a second ready mark would not match the first row.
+  const again = run(dir, CLOSE, session(dir, 2_000));
+  assert.equal(again.status, 0, again.stderr);
+  assert.match(again.stdout, /^boundary: continue$/m);
+  assert.match(again.stdout, /^No clear needed: carry on with finish/m);
+  assert.match(again.stdout, /## Handoff\n- Stage completed: fast-path/);
+  assert.equal(endings(dir).length, 1);
+  assert.equal(rows(dir).filter((x) => x.kind === "stage").length, 1);
+});
+
+test("a rerun after close died past the stage change marks the boundary it never marked", () => {
+  const dir = cycle();
+  review(dir);
+  verdict(dir, "Verdict: accept\n");
+  writeInto(dir, ".devcycle/state.md", read(dir, ".devcycle/state.md").replace("stage: fast-path", "stage: finish"));
+  const r = run(dir, CLOSE, session(dir, 1_000));
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /^boundary: continue$/m);
+  assert.match(r.stdout, /^handoff: ready \S+$/m);
+  assert.match(r.stdout, /## Handoff\n- Stage completed: fast-path/);
+  assert.match(read(dir, ".devcycle/state.md"), /- handoff: pending/);
+  assert.equal(endings(dir).length, 1);
+  assert.equal(rows(dir).filter((x) => x.kind === "stage").length, 0, "the stage row precedes the stage change");
 });
