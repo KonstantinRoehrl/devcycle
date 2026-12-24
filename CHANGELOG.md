@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.41.6 — 2026-12-24
+
+- fix: give every review lens the whole diff, walk one-wave runs in place and trim the routine path
+
+Every review lens now reads the whole diff, a one-wave run no longer needs a second session, and the routine path does less bookkeeping.
+
+**Review lenses read the whole diff (#671).** A lens fetched the diff itself, and on a large branch the output was cut before it was read while the result still counted as complete. The diff is now written once per round in pages, each ending in a code the lens has to return, and a result that misses one is refused. The receipt does not prove that a lens understood what it read.
+
+**Execution starts with less waste (#676, #675).** A plan with one wave is walked in the current session, with no driver and no question. The plan's verification gate is proven on the untouched base before the first task is dispatched, so a gate that was already red becomes a question rather than a surprise after the first review. A hand-written implementer or task-reviewer dispatch, or one on another model than the routed one, is now refused. No live session has followed these three steps yet.
+
+**Routine path (#675).** `scripts/fast-path.mjs` does the fast path's bookkeeping in two calls and refuses a `resolved` status that no accepting review supports. The full check list runs once, after the review, and no clear is asked for before finish unless the context ceiling requires it. A repository can name a command in `.claude/devcycle-instructions.json` that runs once, after you confirm the short path. The expected saving is an estimate from one recorded run, so #675 stays open.
+
+**Fewer guard refusals (#677).** The dispatch guard passes everyday read-only git and reads a quoted heredoc as text in the cases where it cannot run. The workload sensor runs in the background, so no Bash call waits for it.
+
+**Run records (#683, #689).** A run's size is its own diff, also in a linked worktree and after a rebase. A new record also holds the Claude Code version, model, effort and commit the run started with, and two size guesses made at triage.
+
+**Removed (#599).** `drive-execution.mjs --max-usd` now fails as an unknown flag; nothing could set it on a run `/devcycle:continue` started. Three run-record kinds that nothing wrote and three `/devcycle:doctor` figures that nothing fed are gone. `scripts/contract-staleness-check.mjs` is a forwarding stub, and `self-dev-check.mjs --preflight` prints its warning.
+
 ## 0.41.5 — 2026-12-23
 
 - fix: look ahead in the reset rule, price the 5.6 models and route review fixes
