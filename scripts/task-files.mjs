@@ -443,19 +443,34 @@ export function planTaskFacts(planText, task) {
   };
 }
 
+const DISPATCH_MAP_RE = /^## Dispatch Map\b/;
+
+// The `- Wave <n>: <rest>` lines of the plan's Dispatch Map, in file order. The map is the last such
+// heading outside a code fence: the plan template puts it last, and a plan about devcycle may quote
+// the heading, or a whole example map, anywhere else. A fence nobody closed is a slip, not an example,
+// so it hides nothing. Returns null when no such heading exists.
+export function dispatchMapWaves(planText) {
+  const fences = lineFences(planText);
+  const lines = planText.split("\n");
+  const quoted = (i) => (fences[i]?.close ?? null) !== null;
+  const heading = lines.findLastIndex((line, i) => !quoted(i) && DISPATCH_MAP_RE.test(line));
+  if (heading === -1) return null;
+  return [...lines.filter((_, i) => i >= heading && !quoted(i)).join("\n").matchAll(/^- Wave (\d+):\s*(.+)$/gm)]
+    .map(([, wave, rest]) => ({ wave: Number(wave), rest }));
+}
+
 // Only a task named in a wave's own task list counts as assigned: a mention inside a dependency
 // parenthetical, e.g. "- Wave 2: Task 3 (needs Task 1 and Task 2)", is a reference, not an
 // assignment. Returns null -- distinct from an empty Map -- when no heading exists at all, which
 // wave-disjointness-check reports as "cannot verify" rather than as a violation.
 export function parseDispatchMap(planText) {
-  const idx = planText.indexOf("## Dispatch Map");
-  if (idx === -1) return null;
+  const lines = dispatchMapWaves(planText);
+  if (lines === null) return null;
   const waves = new Map();
-  for (const m of planText.slice(idx).matchAll(/^- Wave (\d+):\s*(.+)$/gm)) {
-    const rest = m[2];
+  for (const { wave, rest } of lines) {
     const parenIdx = rest.indexOf("(");
     const taskListText = parenIdx === -1 ? rest : rest.slice(0, parenIdx);
-    waves.set(Number(m[1]), [...taskListText.matchAll(/Task (\d+)/g)].map((t) => Number(t[1])));
+    waves.set(wave, [...taskListText.matchAll(/Task (\d+)/g)].map((t) => Number(t[1])));
   }
   return waves;
 }

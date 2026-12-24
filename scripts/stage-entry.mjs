@@ -6,7 +6,8 @@
 // `planning` is refused while the state file's spec row names a spec that has no current approval.
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
+import { isMain } from "./is-main.mjs";
 import platform from "../workflows/lib/platform.js";
 import { parseFlags } from "./cli-flags.mjs";
 import { BARE } from "./citation-grammar.mjs";
@@ -111,4 +112,4 @@ function main(argv) {
   }
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) main(process.argv.slice(2));
+if (isMain(import.meta.url, process.argv[1])) main(process.argv.slice(2));

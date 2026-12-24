@@ -17,7 +17,8 @@
 // documented way — no --dir, over one operator's real corpus — would drop the fixture corpus's ids
 // and red that guard, leaving no way to tell the collision from a real coverage regression.
 import { existsSync, readFileSync } from "node:fs";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
+import { isMain } from "./is-main.mjs";
 import { parseFlags, requireValue } from "./cli-flags.mjs";
 import { atomicWrite } from "./atomic-write.mjs";
 import { findTranscriptFiles, owningSession, parseArgs, readRecords, summarizeSession } from "./doctor.mjs";
@@ -129,4 +130,4 @@ function main(argv) {
     console.error(`refresh-observed-models: unpriced by scripts/pricing.mjs: ${unpriced.join(", ")} — price them there`);
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) main(process.argv.slice(2));
+if (isMain(import.meta.url, process.argv[1])) main(process.argv.slice(2));

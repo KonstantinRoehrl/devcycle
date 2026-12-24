@@ -42,7 +42,8 @@
 //   5. Discard the pending draft in the UI, then run that restore-pending command: expect the
 //      draft back and the snapshot removed.
 import { execFileSync, spawnSync } from "node:child_process";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
+import { isMain } from "./is-main.mjs";
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
@@ -486,7 +487,7 @@ export function runReview({
   return { status: "submitted", commentCount: stampedComments.length };
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (isMain(import.meta.url, process.argv[1])) {
   try {
     const [sub, ...rest] = process.argv.slice(2);
     const { flags } = parseFlags(rest, {
