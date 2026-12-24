@@ -220,9 +220,10 @@ it changed no hook behaviour.
 `GIT_EXTERNAL_DIFF=<command> git diff` and `git -c core.pager=<command> log` are allowed for a
 dispatch, because the guard judges the subcommand and not what the variable or setting makes git
 start. A `-c` value holding a space is also read split there, which refuses it only when the word
-after the space is no read-only subcommand: a dispatch is denied `git -c 'core.pager=sh x' log` but
-not `git -c 'core.pager=rm log' log`. On the main thread a `git stash` named in such a variable is
-not seen either. It is left because telling which
+after the space is no read-only subcommand: a dispatch is denied `git -c 'core.pager=sh x' log`, and
+the harmless `git -c 'user.name=A B' log` with it, but not `git -c 'core.pager=rm log' log`. The main
+thread reads a value that only names who commits (`user.name`, `author.email` and the like) whole. A
+`git stash` named in such a variable is not seen there either. It is left because telling which
 variables and settings git runs as commands needs a list of its own. Never put such an assignment or
 `-c` setting in front of a read-only git.
 
@@ -237,23 +238,30 @@ Each of these is allowed where its plain spelling is denied:
 - a shell behind a recognised launcher at a pipe's end — `echo git stash | env sh`, `| sudo sh`,
   `| timeout 5 sh`, reviewers included: only a bare shell or `xargs <shell>` there is read as
   running its input;
-- `$$` right before a single quote — `X=$$'\' git reset --hard #'`: the second `$` and the quote are
-  read as opening a `$'…'` string, so the rest of the line becomes the assignment's value, while bash,
-  sh and dash run the git (zsh does not);
-- a `>` standing alone in quotes at a line's end, in a script piped into a shell —
-  `echo '# see a >⏎git stash' | sh`: split at blanks it reads as a redirection, and the next line's
-  `git` as its target;
-- a here-string in front of `.` — `<<<' git stash' . /dev/stdin`: its script is read as a
-  redirection's target, and `.` is no launcher the guard recognises;
+- a closing `)` with a redirection glued to it, on the main thread — `(git stash)2>/dev/null`: the
+  subcommand reads as `stash)2`, which a dispatch is refused;
+- an appending or indexed assignment, a negated subshell and a C-style loop with a brace body —
+  `X+=1 git stash`, `X[0]=1 git stash`, `!(git stash)`, `for ((;;)) { git stash; }`, reviewers included;
+- a quoted option that writes — `git log "--output=x"`, for a dispatch: only the bare option is read;
 - redirections only zsh reads that way — `git {fd}>x stash`, `git >! x stash`, `git >>| x stash`,
   `git &>| x stash`: `{fd}` or the file's name is taken for the subcommand, which a dispatch is
   refused;
 - `rtk` in front of another launcher — `rtk sh -c 'git stash'`, `rtk env git stash`, reviewers
   included — and, on the main thread, a push behind both: `env rtk git push origin main`.
 
-The first three were found in the driver branch's last review round; each fix is a grammar rule of
-its own that could no longer be re-reviewed. Write git and its subcommand plainly, and stop the
-driver before scripting git through a launcher.
+The first three were found in the driver branch's last review round and the others while #731 was
+reviewed. Each is rare and needs a grammar rule of its own, so they are left for a change that can
+review those rules. Write git and its subcommand plainly, and stop the driver before scripting git
+through a launcher.
+
+### A search pattern that names a git command can be refused beside a launcher (low)
+
+A value the line stores and expands is judged as a script when any command on the line runs text it is
+handed, because the guard does not track which command receives it. A dispatch is therefore denied
+`PATTERN='git (reset|stash)'; timeout 30 rg "$PATTERN" docs`, and the main thread of a cycle too when
+the value itself reads as a `git stash` (`PATTERN='git stash'; rg "$PATTERN" docs | xargs wc`). Without
+a launcher on the line both are allowed. It is left because following only shells would miss
+`ssh host "echo x; $CMD"`. Write the pattern into the search command itself.
 
 ### A launcher the guard does not recognise runs any git it is handed (low)
 
