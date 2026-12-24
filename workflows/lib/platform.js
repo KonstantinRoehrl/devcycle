@@ -527,6 +527,6 @@ function listProcesses(opts) {
 module.exports = {
   listProcesses, parsePosixPs, parseCimProcesses, joinWindowsRows,
   resolveCommand, spawnSpec, promptArgs, quoteCmdShimArg, systemRoot, projectSlug, toPosixPath, repoPath,
-  currentPlatform, isWindows, shCommand, parseMsysPs, treeTarget, signalTree, treeAlive, killChildTree, processStartTime, lstartFromTicks, startTimeMatches, holderAlive, readMachineId, readBootId, gitRootFromExecPath, msysTool,
+  currentPlatform, isWindows, shCommand, parseMsysPs, treeTarget, signalTree, treeAlive, killChildTree, processStartTime, lstartFromTicks, startTimeMatches, pidExists, holderAlive, readMachineId, readBootId, gitRootFromExecPath, msysTool,
   FAKE_BIN_MARKER, GUARDED_TOOLS,
 };
