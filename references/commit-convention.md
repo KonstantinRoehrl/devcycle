@@ -1,13 +1,13 @@
 # Commit convention — deriving and recording this repo's own commit-message rules
 
 The single owner of how a devcycle-driven commit's subject matches the target repo's own
-conventions. `playbooks/executing-waves.md` runs the derivation once, before wave 1's first
-commit; `playbooks/finishing-the-cycle.md` names this file when a PR title needs the same
+conventions. Every committing path derives them once, before its first commit;
+`playbooks/finishing-the-cycle.md` names this file when a PR title needs the same
 match.
 
 ## Deriving the convention
 
-Before wave 1's first commit, alongside the branch check `references/branch.md` owns:
+Before the run's first commit, alongside the branch check `references/branch.md` owns:
 
 1. Read the repo's own convention docs. The list of what to check is owned by
    `playbooks/reviewing-code.md`'s "Inventory the repo's own conventions before
@@ -22,7 +22,7 @@ Before wave 1's first commit, alongside the branch check `references/branch.md` 
 
 ## Recording the derivation
 
-Record it once, at the top of `.devcycle/ledger.md`, as a `Commit-convention:` preamble
+With a ledger, record it once, at the top of `.devcycle/ledger.md`, as a `Commit-convention:` preamble
 line alongside the existing `Plan:` / `Branch:` / `Profile:` lines — never in
 `.devcycle/state.md`, which is cycle-shaped, not commit-shaped. Example:
 

@@ -4,7 +4,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
-import { claudeConfigHome, EFFORT_LEVELS, MANAGED_SETTINGS_DIRS, PER_DISPATCH_EFFORT_SINCE, perDispatchEffort, permissionSettingsPaths, resolveEffort } from "../../scripts/claude-settings.mjs";
+import { claudeConfigHome, EFFORT_LEVELS, MANAGED_SETTINGS_DIRS, perDispatchEffort, permissionSettingsPaths, resolveEffort } from "../../scripts/claude-settings.mjs";
 
 const MODEL = "claude-sonnet-5-5";
 const LEVELS = "not one of low, medium, high, xhigh, max";
@@ -31,16 +31,10 @@ test("EFFORT_LEVELS are the five levels claude --effort accepts", () => {
   assert.deepEqual(EFFORT_LEVELS, ["low", "medium", "high", "xhigh", "max"]);
 });
 
-test("perDispatchEffort: reachable from 2.1.332 while CLAUDE_CODE_EFFORT_LEVEL is unset", () => {
-  const no = { reachable: false };
-  assert.equal(PER_DISPATCH_EFFORT_SINCE, "2.1.332");
-  assert.deepEqual(perDispatchEffort({ env: {}, version: "2.1.332" }), { reachable: true });
-  assert.deepEqual(perDispatchEffort({ env: {}, version: "2.1.336" }), { reachable: true });
-  assert.deepEqual(perDispatchEffort({ env: { CLAUDE_CODE_EFFORT_LEVEL: "" }, version: "2.2.0" }), { reachable: true });
-  assert.deepEqual(perDispatchEffort({ env: {}, version: "2.1.287" }), no);
-  assert.deepEqual(perDispatchEffort({ env: { CLAUDE_CODE_EFFORT_LEVEL: "high" }, version: "2.1.336" }), no);
-  assert.deepEqual(perDispatchEffort({ env: {}, version: null }), no);
-  assert.deepEqual(perDispatchEffort({ env: {}, version: "unknown" }), no);
+test("perDispatchEffort: reachable unless CLAUDE_CODE_EFFORT_LEVEL is set", () => {
+  assert.deepEqual(perDispatchEffort({ env: {} }), { reachable: true });
+  assert.deepEqual(perDispatchEffort({ env: { CLAUDE_CODE_EFFORT_LEVEL: "" } }), { reachable: true });
+  assert.deepEqual(perDispatchEffort({ env: { CLAUDE_CODE_EFFORT_LEVEL: "high" } }), { reachable: false });
 });
 
 test("claudeConfigHome is CLAUDE_CONFIG_DIR when set, and ~/.claude when it is unset or empty", () => {

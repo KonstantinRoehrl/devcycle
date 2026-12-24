@@ -18,7 +18,7 @@ included. The mini-cycle is seven steps:
    also runs every check the repo lists in `tests/fixtures/required-gate-checks.json`.
 3. **Escalation valve.** If implementation reveals the change isn't trivial after all, stop and
    re-enter the normal pipeline at scoping or brainstorm.
-4. **Commit** with a Conventional Commit subject, scoped per `references/commit-convention.md`,
+4. **Commit** with a subject in the repo's own convention, scoped per `references/commit-convention.md`,
    running `git add -N` first on any newly created file.
 5. **Light review.** `fast-path.mjs review` writes `.devcycle/reports/fast.md` from the captures and
    the diff, checks it the way the reviewer will, and prints what exactly one

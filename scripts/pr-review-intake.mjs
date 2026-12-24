@@ -10,7 +10,8 @@
 // scripts/redaction-check.mjs (--auto-redact --dir) exactly as issue-intake.mjs does.
 import { execFileSync } from "node:child_process";
 import platform from "../workflows/lib/platform.js";
-import { pathToFileURL, fileURLToPath } from "node:url";
+import { fileURLToPath } from "node:url";
+import { isMain } from "./is-main.mjs";
 import { join, dirname } from "node:path";
 import { readFileSync, writeFileSync, mkdirSync, readdirSync, existsSync } from "node:fs";
 import { parseFlags, requireValue } from "./cli-flags.mjs";
@@ -301,7 +302,7 @@ export function intake({
   };
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (isMain(import.meta.url, process.argv[1])) {
   try {
     const { flags } = parseFlags(process.argv.slice(2), {
       "--repo": "value",

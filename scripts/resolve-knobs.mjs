@@ -7,7 +7,7 @@
 // Its enum `values` own each fixed set: validate.mjs holds plugin.json's `options` lists to them.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { pathToFileURL } from "node:url";
+import { isMain } from "./is-main.mjs";
 import { claudeConfigHome } from "./claude-settings.mjs";
 import { parseFlags, requireValue } from "./cli-flags.mjs";
 import { parsePool } from "./model-pool.mjs";
@@ -205,7 +205,7 @@ function cli(argv) {
   }
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (isMain(import.meta.url, process.argv[1])) {
   try {
     cli(process.argv.slice(2));
   } catch (e) {

@@ -6,7 +6,7 @@
 // body must therefore do one of three things: close an issue (`Closes #n`), advance one without
 // closing it (`Refs #n`), or say there is none (a line reading `No issue`). Reads the body from
 // $PR_BODY rather than an argument, so PR text never reaches a shell command line.
-import { pathToFileURL } from "node:url";
+import { isMain } from "./is-main.mjs";
 import { closingIssues } from "./release-closing-refs.mjs";
 
 const REFS = /\brefs?:?\s+#\d+\b/i;
@@ -19,7 +19,7 @@ export function statesIssueRelation(body) {
   return closingIssues(body).length > 0 || REFS.test(prose) || NO_ISSUE.test(prose);
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (isMain(import.meta.url, process.argv[1])) {
   if (statesIssueRelation(process.env.PR_BODY)) process.exit(0);
   console.error(
     "pr-body-check: the PR body names no issue. Add `Closes #n` for an issue this PR fully fixes, " +

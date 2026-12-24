@@ -35,7 +35,7 @@ test("mod-inactive: a run on a mod-shipping version with agent-depth rows and no
   const [cohort] = complianceCandidatesOf([{ id: "s1", pluginVersion: "0.24.0", complianceCandidates: candidates }]);
   const line = formatComplianceCandidate(cohort);
   assert.match(line, /^CANDIDATE: mod-inactive depthRows=2 sessions=1/);
-  assert.match(line, /2\.1\.287/);
+  assert.match(line, /Claude Code below 2\.1\.354,/);
   assert.match(line, /allowManagedModsOnly/);
   assert.match(line, /never joined/);
 });

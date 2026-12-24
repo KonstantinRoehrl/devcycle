@@ -154,7 +154,7 @@ devcycle/                (public GitHub repo)
 ├── references/                   # L3 — one owner per convention; enumerated in §15.1
 ├── scripts/                      # L4 — validate.mjs, doctor.mjs, dream.mjs, the checkers, bump-version.mjs
 │   ├── leftover-processes.mjs         # the leaked-process-group signature and report the leftover-sensor reads; kills nothing (#395)
-├── types/index.d.ts              # the hooks module's $.state contract, named by plugin.json "types"
+├── types/index.d.ts              # the hooks module's $.state contract, which Claude Code finds by this path
 ├── workflows/                    # L4
 │   ├── lib/agent-cli.js          # shared subprocess layer: tagged logger, run(), claudeStructured()
 │   └── mechanical-sweep.js       # pipeline over file list, worktree isolation, verify stage

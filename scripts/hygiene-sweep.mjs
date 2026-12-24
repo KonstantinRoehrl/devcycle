@@ -11,7 +11,7 @@
 import { spawnSync } from "node:child_process";
 import { accessSync, closeSync, constants, copyFileSync, existsSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, readlinkSync, readSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { basename, dirname, extname, join, matchesGlob, normalize, relative, resolve } from "node:path";
-import { pathToFileURL } from "node:url";
+import { isMain } from "./is-main.mjs";
 import platform from "../workflows/lib/platform.js";
 import { parseFlags } from "./cli-flags.mjs";
 import { kindIndex, loadRegistry, sourcedKinds } from "./hygiene-registry.mjs";
@@ -1090,7 +1090,7 @@ function main(argv) {
     fullKinds: coverage.fullKinds }) + "\n");
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (isMain(import.meta.url, process.argv[1])) {
   try { main(process.argv.slice(2)); }
   catch (err) { process.stderr.write(`hygiene-sweep: ${err.message}\n`); process.exit(1); }
 }

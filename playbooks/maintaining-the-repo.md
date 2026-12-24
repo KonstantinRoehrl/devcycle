@@ -199,10 +199,10 @@ land or delete that branch first, or to proceed knowingly. `skipped` lines are r
      taken name gets `-2`, `-3`, …). Run `apply-pass --root <worktree>` with the confirmed dry run's resolution flags, then each accepted
      `dismiss --root <worktree>`, then commit the `written` paths with `git add` and the `deleted`
      paths with `git rm` — two pathspec commits, `docs(maintenance): record the <date> pass's
-     findings` and `docs(maintenance): remove findings resolved since the last pass`. On *open a PR*,
-     `git push -u origin <branch>` and `gh pr create --base "$base_branch"` under a Conventional Commit
-     title; on *commit only*, report the pass as **not landed**, naming the branch. Offer `git
-     worktree remove`. On *don't commit*, write nothing.
+     findings` and `docs(maintenance): remove findings resolved since the last pass`, reworded where
+     `node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/commit-convention.md deriving-the-convention` derives
+     another convention. On *open a PR*, `git push -u origin <branch>` and `gh pr create --base "$base_branch"` under
+     a title in it; on *commit only*, report the pass as **not landed**, naming the branch. Offer `git worktree remove`. On *don't commit*, write nothing.
    - **Per-lens cost rollup (§M7).** Read each lens reviewer's cost and append one
      `lens-cost` row per lens to step 1's run:
      `run-record.mjs append --kind lens-cost --stage maintain --lens <slug> --cost <dollars> --run

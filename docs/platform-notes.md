@@ -556,7 +556,8 @@ skill for the rest.
 
 **Consequence.** `hooks/devcycle-mod.mjs` is a plain `.mjs` under `modules`, imports only node-free
 leaves, derives its sink's path from `import.meta.url`, attaches its budget note to `context`, and
-stays inert below 2.1.287, the first release of the API it is written against. devcycle's own
+stays inert below the supported floor, `claudeCodeFloor` in `.github/claude-code/package.json`. Until
+2026-12-24 that was 2.1.287, the first release of the API it is written against. devcycle's own
 instructions file lives at `.claude/CLAUDE.md`. CI runs both strict validations and `claude plugin
 test .` on 2.1.287 and 2.1.292. [Since 2026-11-25 CI reads the versions it tests from `.github/claude-code/package.json`; see `docs/decisions/README.md`.] Whether `allowManagedModsOnly` refuses the whole `hooks.json` or
 only its `modules` cannot be checked without managed settings; doctor's `mod-inactive` candidate
@@ -569,6 +570,7 @@ mode's classifier, so the module is the one path to the terminal. `$.ui.notify` 
 user's `preferredNotifChannel`. Where a Claude Code build has no `$.ui.notify`, the relay does nothing; CI's two pinned versions lack the event, so `tests/mod/harness.ts` registers the handler only for `tests/mod/notify.test.ts`, which runs only where the CLI knows it.]
 [2026-11-25: "CI's two pinned versions" are those of that date; `.github/claude-code/package.json` names the versions CI tests now.]
 [2026-12-18: the module no longer attaches a budget note to `context`; the subagent budget was removed, see `docs/decisions/README.md`.]
+[2026-12-24: every supported release (2.1.354 and later) has `$.ui.notify`, so `tests/mod/harness.ts` now registers the handler in every hooks test.]
 
 ## (k) Headless `claude -p` as a driven session
 
@@ -755,7 +757,7 @@ turn anyway, and a hold that releases on a dead or quiet dispatch.
 
 ## (q) A hook-rewritten Bash call gets no auto-mode verdict
 
-Stamp: verified against Claude Code 2.1.353 on 2026-12-19.
+Stamp: verified against Claude Code 2.1.358 on 2026-12-24.
 
 **What was tried.** About 60 transcripts from 2026-11-05 to 2026-11-12 under `--permission-mode auto`,
 read for #432, with the user's RTK `PreToolUse` hook (`rtk hook claude`) rewriting Bash commands, for
@@ -775,9 +777,9 @@ evidence stays outside version control, in `.devcycle/diagnosis.md` § 2.
 - An allow rule cannot help, because it matches the input before the rewrite (§ (k), v5a).
   One rewrite also broke its command: `rtk grep` rejected the flag set it was given.
 
-**Consequence.** `references/delegation.md` § One Bash call per response owns the rule. Before
-Claude Code 2.1.353 a response that holds a `Bash` call holds no other tool call, and on every
-version a call refused this way is reissued once, alone, as the refusal directs.
+**Consequence.** `references/delegation.md` § One Bash call per response owns the rule. On
+every version a response that holds a `Bash` call holds no other tool call, and a call refused this
+way is reissued once, alone, as the refusal directs.
 `playbooks/executing-waves.md` and `agents/on-device-driver.md` point to it.
 
 **2026-12-18.** Two refusal kinds coexist in the same Claude Code versions (verified: a scan of the
@@ -791,7 +793,8 @@ refused again, and the cause was not separated (verified: `.devcycle/diagnosis.m
 scan of 2026-12-11 to 2026-12-18 found 106 refusals in 64 sessions, 55 of them collateral from parallel
 Bash calls (verified: transcript scan in `.devcycle/diagnosis.md`).
 
-**2026-12-19.** The platform fixed it. The Claude Code changelog lists 2.1.340 (2026-12-08), "Fixed
+**2026-12-19.** The refusal looked fixed, and was back within days (2026-12-24, below).
+The Claude Code changelog lists 2.1.340 (2026-12-08), "Fixed
 auto mode refusing many actions that one of your hooks had changed", and 2.1.353 (2026-12-18),
 "Fixed auto mode refusing a tool call once, so that Claude had to send it again, after a hook
 changed that call or an earlier one in the same reply" (https://code.claude.com/docs/en/changelog).
@@ -808,7 +811,23 @@ carrying either refusal text in `~/.claude/projects` transcripts modified since 
 refusals on every Claude Code version from 2.1.336 to 2.1.352 (2.1.352: 56 of 214 transcripts) and
 none on 2.1.353 (0 of 91), RTK active throughout; that is one day of 2.1.353 data. So no devcycle
 hook rewrites Bash input, the session-start notice (`hooks/rewrite-hook-notice.mjs`, #630) was
-retired, and #620 closed; the rule stays for versions before 2.1.353.
+retired, and #620 closed. The rule was limited to versions before 2.1.353, which was wrong.
+
+**2026-12-24.** The refusal is back (#715). Error tool results carrying a refusal text in this repo's
+transcripts modified since 2026-12-19, RTK active, counted on 2026-12-24:
+
+| Claude Code | Transcripts | Bash calls | Refused calls | Transcripts with a refusal | Rewritten call itself | Other call in the response |
+| --- | --- | --- | --- | --- | --- | --- |
+| 2.1.353 | 373 | 9,161 | 2 | 2 | 2 | 0 |
+| 2.1.357 | 202 | about 5,950 | 51 | 36 | 38 | 13 |
+| 2.1.358 | 106 | about 1,470 | 5 | 4 | 4 | 1 |
+
+A transcript that spans two versions counts under both. A second scan the same day, with a script of its own, found
+the same 51 on 2.1.357. The rewritten call's refusal now has two wordings: the one above, and "Auto mode flagged this
+Bash call as written, and a hook then changed it, so nothing has reviewed what would run" (6 of the 49 refused
+rewritten calls that scan found on 2.1.357 and 2.1.358; it ran later than the table's count, so it holds more 2.1.358
+refusals). Not every rewritten call is refused, and what decides it is not established. The changelog entries for
+2.1.354 to 2.1.358 do not mention the refusal.
 
 ## (r) Driving headless planning through its gates
 

@@ -191,8 +191,8 @@ so the first round's ids are `on-device-fix-1-<n>`. Log
 Each `toFix` item goes to a fresh `devcycle:implementer` dispatch with task id
 `on-device-fix-<round>-<n>`, `<n>` being the item's `#<n>`; its brief carries the item, the observed symptom, the evidence path,
 the spec path and an `**Evidence:**` class line, and never asks it to commit. Commit each fix on
-receipt, following `references/commit-convention.md`, then review `<pre-fix HEAD>..<fix commit>` with the engine and depth that
-`.devcycle/reports/branch-review.md`'s `Engine:` and `Depth:` lines record (`single` when the file
+receipt, following `references/commit-convention.md`, then review `<pre-fix HEAD>..<fix commit>` with the engine and lenses that
+`.devcycle/reports/branch-review.md`'s `Engine:` and `Risk:` lines record (`single` when the file
 is missing); the re-review reruns `select`, which rewrites `.devcycle/review/decision.json`, and fixes a blocking finding inside the same round. Relaunch the app (step 1's `stop`,
 `start`, `ready`) and re-walk only the fixed items, under the same gate as the first walk; each keeps
 its report line, now `passed (re-walk, round <round>)`, still plain `FAILED` (the round lives in

@@ -82,9 +82,9 @@ Read this stage's lessons: `node "${CLAUDE_PLUGIN_ROOT}/scripts/dream.mjs" --les
 5. **Verify the real tree, then commit.** Capture the confirmed verifyCommand in the real working tree the
    same way, `--phase after`, as `.devcycle/evidence/sweep-after.txt` — the script's worktree carries HEAD state
    for every non-target file, so this is the only green produced against the exact tree being committed. Red
-   → a hard stop: report verbatim, stop for a user decision, never commit. Green → ONE Conventional Commit
-   for the whole sweep, scoped per `${CLAUDE_PLUGIN_ROOT}/references/commit-convention.md`'s "Scoping the
-   commit": `git commit -- <the confirmed target files>`. Then record the resulting sha on a `sweepCommit:`
+   → a hard stop: report verbatim, stop for a user decision, never commit. Green → ONE commit for
+   the whole sweep, its subject derived and its files scoped per
+   `${CLAUDE_PLUGIN_ROOT}/references/commit-convention.md`: `git commit -- <the confirmed target files>`. Then record the resulting sha on a `sweepCommit:`
    line in `.devcycle/state.md` IMMEDIATELY, before any other action — resume's commit-marker check keys off
    that line rather than guessing which `git log` entry is the sweep's.
 6. **Light review.** Dispatch exactly ONE `devcycle:task-reviewer` subagent, on the model

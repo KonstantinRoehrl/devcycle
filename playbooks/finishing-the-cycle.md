@@ -65,9 +65,8 @@ commits in `.devcycle/reports/fast.md` go into `Carry-overs:` and the PR descrip
   not open a PR.
 - `push-allowed`: push the branch, and do not merge it.
 - `open-pr`: push the branch and open a PR, and do not merge it. Its title parses as a
-  Conventional Commit and additionally matches whatever
-  `references/commit-convention.md` derived for this run, recorded at
-  the top of `.devcycle/ledger.md`.
+  Conventional Commit and additionally matches whatever `references/commit-convention.md`
+  derived for this run, recorded at the top of `.devcycle/ledger.md`.
 
 **Screen this cycle's real artifacts for privacy.** Constraint 4 (`.devcycle/scope.md`) is a
 hard gate: `redaction-check.mjs` defaults to `git ls-files`, so gitignored `.devcycle/` has

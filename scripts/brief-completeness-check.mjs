@@ -13,7 +13,7 @@ import { extname, join } from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import {
-  taskBlocks, parseDispatchMap, filesFieldValue, fieldValue, verificationGate, verificationGateField, conventionCommand,
+  taskBlocks, parseDispatchMap, dispatchMapWaves, filesFieldValue, fieldValue, verificationGate, verificationGateField, conventionCommand,
   createdFiles, isTestPath, lineFences, fencedBlocks, isRedGreen, taskFileMap, taskTestCommand,
 } from "./task-files.mjs";
 import { gateRuleGaps, gapRemedy, gapSubject, loadGateRules } from "./gate-rules-check.mjs";
@@ -287,12 +287,10 @@ function testCommandErrors(num, block, files, planText) {
 // parentheses why it waits (playbooks/planning-waves.md § Execution strategy). Report-only: whether
 // the reason is a good one is the plan reviewer's call.
 function waveReasonNotes(planText) {
-  const idx = planText.indexOf("## Dispatch Map");
-  if (idx === -1) return [];
-  return [...planText.slice(idx).matchAll(/^- Wave (\d+):\s*(.+)$/gm)]
+  return (dispatchMapWaves(planText) ?? [])
     .slice(1)
-    .filter(([, , rest]) => !/\(.+\)/.test(rest))
-    .map(([, wave]) => `Wave ${wave}: no reason in parentheses — say why it waits (playbooks/planning-waves.md § Execution strategy)`);
+    .filter(({ rest }) => !/\(.+\)/.test(rest))
+    .map(({ wave }) => `Wave ${wave}: no reason in parentheses — say why it waits (playbooks/planning-waves.md § Execution strategy)`);
 }
 
 // repoRoot is the work tree whose required-checks manifest applies; plan-check passes its own. A `draft` is

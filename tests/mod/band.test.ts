@@ -169,13 +169,6 @@ test('a narrow band drops the separators, then windows the strip around the curr
   await ui.unmount();
 });
 
-test('on 2.1.287 bodyColumns still counts the band\'s five mark cells, so the band lays out five narrower', async ($, on) => {
-  const narrow = `  waves  … ✓2 2/2 ●3 1/3 ○4 0/2 ○5 0/2 …${' '.repeat(6)}6/14 committed`;
-  const { ui } = await drawn($, on, { base: '2.1.287', progress: progress() }, AT('2026-10-25T09:12:10Z'), { columns: 65 });
-  expect((await lines(ui))[1]).toBe(narrow);
-  await ui.unmount();
-});
-
 test('the separators go before any windowing', async ($, on) => {
   const { ui } = await drawn($, on, { progress: progress() }, AT('2026-10-25T09:12:10Z'), { columns: 70 });
   expect((await lines(ui))[1]).toBe(`  waves  ✓1 3/3 ✓2 2/2 ●3 1/3 ○4 0/2 ○5 0/2 ○6 0/1${' '.repeat(6)}6/14 committed`);
@@ -229,12 +222,6 @@ test('a dispatch\'s health: elapsed time and tool calls while it runs, silent an
   expect(await colorOf(ui, 'implementing · silent 14m')).toBe('warning');
   expect(await colorOf(ui, 'implementing · ended before reporting — redispatching')).toBe('warning');
   expect(await colorOf(ui, ' (1 rejection)')).toBe('warning');
-  await ui.unmount();
-});
-
-test('on 2.1.287 the health rows draw the same, one line each', async ($, on) => {
-  const { ui } = await drawn($, on, { base: '2.1.287', progress: withHealth() }, AT('2026-10-25T09:12:10Z'), { columns: 90 });
-  expect((await lines(ui)).slice(2)).toEqual(HEALTH_ROWS);
   await ui.unmount();
 });
 

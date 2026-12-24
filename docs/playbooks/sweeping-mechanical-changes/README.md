@@ -34,7 +34,7 @@ reverts those edits first, since a non-idempotent instruction applied twice woul
 commit doubled.
 
 Once the sweep's changes verify green in the real tree (`sweep-after.txt`), the whole sweep lands
-as ONE Conventional Commit scoped to the confirmed target files, with the resulting sha recorded
+as ONE commit in the repo's own convention, scoped to the confirmed target files, with the resulting sha recorded
 on `.devcycle/state.md`'s `sweepCommit:` line immediately. **Light review** dispatches exactly
 one `devcycle:task-reviewer` with the diff, both evidence files, and the sweep report; a fix
 stays within the confirmed target files (anything wider exceeds the sweep's mechanical scope and

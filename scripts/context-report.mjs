@@ -7,7 +7,7 @@
 import { readdirSync, existsSync } from "node:fs";
 import { join } from "node:path";
 import { spawnSync } from "node:child_process";
-import { pathToFileURL } from "node:url";
+import { isMain } from "./is-main.mjs";
 import { closure, diskReader } from "./context-closure.mjs";
 import { GRAMMAR_DIRS, PREFIXED, SECTION_READ, withoutSectionReads } from "./citation-grammar.mjs";
 import { parseFlags, requireValue } from "./cli-flags.mjs";
@@ -213,4 +213,4 @@ function main(argv) {
     console.log(`  ${d.file}  refs-only: ${d.refsOnly.join(", ") || "none"}  all-hops: ${d.allHops.join(", ") || "none"}`);
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) main(process.argv.slice(2));
+if (isMain(import.meta.url, process.argv[1])) main(process.argv.slice(2));
