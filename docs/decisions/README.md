@@ -5,6 +5,16 @@ reversal have somewhere to point. Newest first. Each entry: the decision, why, a
 supersedes. Historical documents (the dry-run report, platform notes, the founding spec)
 are evidence of their moment — they get a forward pointer here, never a rewrite.
 
+## 2026-12-24 — No `!` in titles while the version is below 1.0.0
+
+**Decision:** until 1.0.0, a breaking change is titled without `!`, and the PR body and the changelog name the break.
+
+**Why:** the release tooling turns `!` into a major bump, so one breaking refactor would release v1.0.0. The marker was already taken out of the Codex removal's title for this reason (#610).
+
+**Not done:** no check refuses `!`; the rule is in `CONTRIBUTING.md` and `docs/devcycle/lessons.md`. The semver mapping itself is unchanged.
+
+**Supersedes:** the `!` half of "PR titles must be Conventional Commits" in `CONTRIBUTING.md`, for versions below 1.0.0.
+
 ## 2026-12-24 — Unused scripts and dead doctor code removed (#599)
 
 **Decision:** the warning that the installed plugin's evidence contract is older than the repo's now comes from `scripts/self-dev-check.mjs --preflight`, and `scripts/contract-staleness-check.mjs` is a forwarding stub until #608. The run-record kinds `review-writeback`, `reconcile-reply` and `reconcile-resolve` are gone, and so is the unattended run's `--max-usd`. So are doctor's `resolved-in` figures and verdicts, the context-cost column of compiled knowledge, and the MCP names in the main-thread browser check.

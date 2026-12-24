@@ -80,7 +80,7 @@ that creates a non-test source file mentions a stub and pins its failing test in
 `**Detail:**` line gives a reason, and the Dispatch Map lists every task; it also notes, without
 failing, each prescribed git command the dispatch guard would deny an implementer), `blastRadius` (every JS/TS/Python file naming a changed file's basename (a changed non-code file's `<parent>/<basename>`), test or
 not, sits in some Files block; each finding opens with the task that declares the changed file. A file importing a changed code file by its extensionless path, and a paired test of a referencer an override cleared, are notes, never findings: measured on recent plans, both flagged far more files than any task changed), `contentCoupling` (no same-wave task's brief names a file another same-wave task
-edits), `gateRules` (each task's Files meet the repo's own `tests/fixtures/gate-rules.json`; devcycle's file says a surface markdown edit also touches its budget fixtures and `docs/decisions/README.md`, whose `budget:` lines `validate.mjs` holds the fixtures to, and a created `scripts/*.mjs` lists a surface file that invokes it; a repo without the file gets a note, never a finding),
+edits), `gateRules` (each task's Files meet the repo's own `tests/fixtures/gate-rules.json`; devcycle's file says a run-record schema change also lists the golden run record, and a created `scripts/*.mjs` lists a surface file that invokes it; a repo without the file gets a note, never a finding),
 `waveDisjointness` (no two same-wave tasks list the same file), `authoredClaims` (the
 factual-claim item's backstop: an unguarded `path.ext:line` reference or bare count claim,
 cleared by a `(verified: <cmd>)` or `(assumption)` marker), `briefFacts` (every path a brief
