@@ -3,6 +3,9 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import platformLayer from "../workflows/lib/platform.js";
+import { canonicalModelId } from "./depth-bands.mjs";
+import { compareSegments, parseModelId } from "./pricing.mjs";
 
 // The model effort levels of the model configuration page, https://code.claude.com/docs/en/model-config.md
 // verified against Claude Code 2.1.334 on 2026-12-02
@@ -48,32 +51,106 @@ function managedDropIns(dir) {
   }
 }
 
-// Local, then project, then user settings; a missing or unparseable file is skipped.
-function settingsFiles(env, cwd) {
-  const paths = [join(cwd, ".claude", "settings.local.json"), join(cwd, ".claude", "settings.json"), join(claudeConfigHome(env), "settings.json")];
-  return paths.flatMap((path) => {
-    try {
-      return [{ path, settings: JSON.parse(readFileSync(path, "utf8")) }];
-    } catch {
-      return [];
-    }
-  });
+const isObject = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
+
+function readSettings(path) {
+  try {
+    const settings = JSON.parse(readFileSync(path, "utf8"));
+    return isObject(settings) ? settings : null;
+  } catch {
+    return null;
+  }
 }
 
-// The effort precedence of docs/decisions/README.md (2026-10-25): CLAUDE_EFFORT, else the first
-// modelSettings["<model>"].effortLevel, else the first effortLevel, else Claude Code's default. The
-// first value found decides: one outside the levels its source takes is unresolvable, never passed over
-// for a later one. A file's "max" is no value found at all, since Claude Code does not read it either.
-export function resolveEffort({ env = process.env, cwd = process.cwd(), model }) {
+// A file's effortLevel "max" is no value at all, since Claude Code does not read it either.
+const isSet = (value) => value !== undefined && value !== "max";
+
+// Dropped before a merge, so a later managed file's "max" hides no level an earlier one set.
+const withoutUnsetEffort = ({ effortLevel, ...rest }) => (isSet(effortLevel) ? { effortLevel, ...rest } : rest);
+
+function mergeSettings(base, over) {
+  const models = { ...base.modelSettings };
+  for (const [key, entry] of Object.entries(over.modelSettings ?? {})) models[key] = { ...models[key], ...withoutUnsetEffort(entry ?? {}) };
+  return { ...base, ...withoutUnsetEffort(over), modelSettings: models };
+}
+
+// The settings sources in the order Claude Code ranks them: managed (its drop-ins merged over
+// managed-settings.json in name order), local, project, user. A missing or unparseable file is skipped.
+// fileOf names the file whose value a source holds.
+function settingsSources({ env, cwd, managedDir }) {
+  const read = (path) => ({ path, settings: readSettings(path) });
+  const source = (path) => ({ ...read(path), fileOf: () => path });
+  const managed = managedDir ? [join(managedDir, "managed-settings.json"), ...managedDropIns(join(managedDir, "managed-settings.d"))] : [];
+  const parts = managed.map(read).filter(({ settings }) => settings);
+  return [
+    {
+      settings: parts.length ? parts.map(({ settings }) => settings).reduce(mergeSettings, {}) : null,
+      fileOf: (pick) => parts.findLast(({ settings }) => isSet(pick(settings))).path,
+    },
+    source(join(cwd, ".claude", "settings.local.json")),
+    source(join(cwd, ".claude", "settings.json")),
+    { ...source(join(claudeConfigHome(env), "settings.json")), user: true },
+  ].filter(({ settings }) => settings);
+}
+
+// From these versions on, Claude Code ignores the user file's top-level effortLevel: row
+// `effort-resolution` of references/platform-sources.md § Facts.
+// verified against Claude Code 2.1.358 on 2026-12-24
+export const USER_EFFORT_IGNORED_FROM = Object.freeze({ opus: [5, 5], sonnet: [5, 5], haiku: [5, 5], fable: [5, 2] });
+
+// The family and version an id names; an alias names only its family, and any other id neither.
+function modelKey(id) {
+  const name = canonicalModelId(id);
+  return parseModelId(name) ?? (Object.hasOwn(USER_EFFORT_IGNORED_FROM, name) ? { family: name, version: null } : { name });
+}
+
+// A model this cannot place counts as newer: no --effort is safer than a level Claude Code ignores.
+function readsUserEffort(model) {
+  const { family, version } = model ? modelKey(model) : {};
+  const from = USER_EFFORT_IGNORED_FROM[family];
+  return Boolean(from && version) && compareSegments(version, from) < 0;
+}
+
+function sameModel(key, model) {
+  const [a, b] = [modelKey(key), modelKey(model)];
+  if (!a.family || !b.family) return a.name !== undefined && a.name === b.name;
+  return a.family === b.family && (!a.version || !b.version || compareSegments(a.version, b.version) === 0);
+}
+
+const modelEntries = (settings, model) => (model ? Object.entries(settings.modelSettings ?? {}) : []).filter(([key]) => sameModel(key, model));
+
+// The lowest maxEffortLevel any source sets, a per-model one standing in for its own source's top-level one.
+function effortCap(sources, model) {
+  const caps = sources.flatMap(({ settings }) => {
+    const own = modelEntries(settings, model).map(([, entry]) => entry?.maxEffortLevel).filter((cap) => EFFORT_LEVELS.includes(cap));
+    return own.length ? own : [settings.maxEffortLevel];
+  });
+  const ranks = caps.map((cap) => EFFORT_LEVELS.indexOf(cap)).filter((rank) => rank !== -1);
+  return ranks.length ? Math.min(...ranks) : EFFORT_LEVELS.length - 1;
+}
+
+const UNKNOWN_EFFORT = Object.freeze({ effort: "default", source: "default" });
+
+// The effort precedence of docs/decisions/README.md (2026-12-24): CLAUDE_EFFORT, else the first settings
+// source that sets a level for the model, its modelSettings entry before its top-level effortLevel, else
+// "default": no level is known. The first value found decides: one outside the levels its source takes is
+// unresolvable, never passed over for a later one.
+export function resolveEffort({ env = process.env, cwd = process.cwd(), model, managedDir = MANAGED_SETTINGS_DIRS[platformLayer.currentPlatform()] }) {
+  const sources = settingsSources({ env, cwd, managedDir });
   const level = (source, where, value, levels) => (levels.includes(value)
-    ? { effort: value, source }
+    ? { effort: EFFORT_LEVELS[Math.min(EFFORT_LEVELS.indexOf(value), effortCap(sources, model))], source }
     : { effort: null, source, problem: `${where} is ${JSON.stringify(value)}, not one of ${levels.join(", ")}` });
   if (env.CLAUDE_EFFORT) return level("env", "CLAUDE_EFFORT", env.CLAUDE_EFFORT, EFFORT_LEVELS);
-  const set = (value) => value !== undefined && value !== "max";
-  const files = settingsFiles(env, cwd);
-  const perModel = model ? files.find(({ settings }) => set(settings?.modelSettings?.[model]?.effortLevel)) : undefined;
-  if (perModel) return level("modelSettings", `modelSettings["${model}"].effortLevel in ${perModel.path}`, perModel.settings.modelSettings[model].effortLevel, SETTINGS_EFFORT_LEVELS);
-  const shared = files.find(({ settings }) => set(settings?.effortLevel));
-  if (shared) return level("effortLevel", `effortLevel in ${shared.path}`, shared.settings.effortLevel, SETTINGS_EFFORT_LEVELS);
-  return { effort: "default", source: "default" };
+  for (const { settings, fileOf, user } of sources) {
+    const entries = modelEntries(settings, model).filter(([, entry]) => isSet(entry?.effortLevel));
+    if (entries.length > 1) return { ...UNKNOWN_EFFORT };
+    if (entries.length) {
+      const [key, entry] = entries[0];
+      const file = fileOf((part) => part.modelSettings?.[key]?.effortLevel);
+      return level("modelSettings", `modelSettings["${key}"].effortLevel in ${file}`, entry.effortLevel, SETTINGS_EFFORT_LEVELS);
+    }
+    if (isSet(settings.effortLevel) && (!user || readsUserEffort(model)))
+      return level("effortLevel", `effortLevel in ${fileOf((part) => part.effortLevel)}`, settings.effortLevel, SETTINGS_EFFORT_LEVELS);
+  }
+  return { ...UNKNOWN_EFFORT };
 }

@@ -13,7 +13,7 @@ const FILE_LEVELS = "not one of low, medium, high, xhigh";
 // A checkout and a config home, both temp, with whichever settings files the test names; a string is
 // written as is (a torn file), anything else as JSON. CLAUDE_CONFIG_DIR always points at the temp home,
 // so nothing here reads the real ~/.claude.
-function world({ local, project, user } = {}) {
+function world({ local, project, user, managed, dropIns = {} } = {}) {
   const cwd = makeTempDir("devcycle-settings-cwd-");
   const config = makeTempDir("devcycle-settings-home-");
   const files = { local: join(cwd, ".claude", "settings.local.json"), project: join(cwd, ".claude", "settings.json"), user: join(config, "settings.json") };
@@ -22,9 +22,13 @@ function world({ local, project, user } = {}) {
     mkdirSync(dirname(files[name]), { recursive: true });
     writeFileSync(files[name], typeof value === "string" ? value : JSON.stringify(value));
   }
-  return { cwd, files, env: { CLAUDE_CONFIG_DIR: config } };
+  const managedDir = makeTempDir("devcycle-settings-managed-");
+  if (managed) writeFileSync(join(managedDir, "managed-settings.json"), JSON.stringify(managed));
+  mkdirSync(join(managedDir, "managed-settings.d"));
+  for (const [name, value] of Object.entries(dropIns)) writeFileSync(join(managedDir, "managed-settings.d", name), JSON.stringify(value));
+  return { cwd, files, managedDir, env: { CLAUDE_CONFIG_DIR: config } };
 }
-const effortIn = (w, env = {}, model = MODEL) => resolveEffort({ env: { ...w.env, ...env }, cwd: w.cwd, model });
+const effortIn = (w, env = {}, model = MODEL) => resolveEffort({ env: { ...w.env, ...env }, cwd: w.cwd, model, managedDir: w.managedDir });
 const perModel = (level, model = MODEL) => ({ modelSettings: { [model]: { effortLevel: level } } });
 
 test("EFFORT_LEVELS are the five levels claude --effort accepts", () => {
@@ -51,13 +55,63 @@ test("CLAUDE_EFFORT beats every settings file; an empty one counts as unset", ()
 
 // A settings file's "max" is a value Claude Code drops (its schema takes low|medium|high|xhigh there), so
 // the fixtures below use xhigh, the highest level a file can carry.
-test("the model's modelSettings entry beats effortLevel in any file, read local → project → user", () => {
+test("the first file that sets a level for the model decides, its modelSettings entry before its effortLevel", () => {
   const spread = world({ local: { effortLevel: "low" }, project: perModel("xhigh"), user: perModel("high") });
-  assert.deepEqual(effortIn(spread), { effort: "xhigh", source: "modelSettings" });
+  assert.deepEqual(effortIn(spread), { effort: "low", source: "effortLevel" });
+  assert.deepEqual(effortIn(world({ project: { ...perModel("xhigh"), effortLevel: "low" } })), { effort: "xhigh", source: "modelSettings" });
   assert.deepEqual(effortIn(world({ local: perModel("medium"), project: perModel("xhigh") })), { effort: "medium", source: "modelSettings" });
   assert.deepEqual(effortIn(world({ user: perModel("xhigh") })), { effort: "xhigh", source: "modelSettings" });
-  assert.deepEqual(effortIn(world({ user: { ...perModel("xhigh", "claude-opus-5-5"), effortLevel: "high" } })),
+  assert.deepEqual(effortIn(world({ project: { ...perModel("xhigh", "claude-opus-5-5"), effortLevel: "high" } })),
     { effort: "high", source: "effortLevel" }, "another model's entry was used");
+});
+
+test("the user file's effortLevel counts only for models older than Opus, Sonnet and Haiku 5.5 and Fable 5.2", () => {
+  const user = (extra = {}) => world({ user: { effortLevel: "high", ...extra } });
+  const unknown = { effort: "default", source: "default" };
+  for (const model of ["claude-haiku-5-5", "claude-sonnet-5-6", "claude-opus-5-5[1m]", "claude-opus-6", "claude-fable-5-2", "claude-mythos-5", "opus", "some-gateway-model", undefined])
+    assert.deepEqual(resolveEffort({ ...user(), model }), unknown, String(model));
+  for (const model of ["claude-haiku-4-5-20251001", "claude-sonnet-5", "claude-opus-5-4", "claude-fable-5-1"])
+    assert.deepEqual(effortIn(user(), {}, model), { effort: "high", source: "effortLevel" }, model);
+  assert.deepEqual(effortIn(user(perModel("low"))), { effort: "low", source: "modelSettings" }, "the user file's own entry still counts");
+  assert.deepEqual(effortIn(world({ project: { effortLevel: "high" } })), { effort: "high", source: "effortLevel" }, "a project level counts for every model");
+});
+
+test("a modelSettings entry matches its model's alias, [1m], dated and provider ids; an alias with several entries is unknown", () => {
+  const w = world({ user: { modelSettings: { "claude-opus-5-5": { effortLevel: "low" }, "claude-sonnet-5-6": { effortLevel: "xhigh" } } } });
+  for (const model of ["claude-opus-5-5", "claude-opus-5-5[1m]", "claude-opus-5-5-20260901", "us.anthropic.claude-opus-5-5-v1:0", "opus", "opus[1m]"])
+    assert.deepEqual(effortIn(w, {}, model), { effort: "low", source: "modelSettings" }, model);
+  assert.deepEqual(effortIn(w, {}, "claude-opus-5-6"), { effort: "default", source: "default" });
+  const two = world({ local: { modelSettings: { "claude-opus-5-5": { effortLevel: "low" }, "claude-opus-5-6": { effortLevel: "xhigh" } } }, project: { effortLevel: "high" } });
+  assert.deepEqual(effortIn(two, {}, "opus"), { effort: "default", source: "default" });
+  assert.deepEqual(effortIn(two, {}, "claude-opus-5-6[1m]"), { effort: "xhigh", source: "modelSettings" });
+  assert.deepEqual(effortIn(world({ project: perModel("low", "my-gateway-model") }), {}, "my-gateway-model"), { effort: "low", source: "modelSettings" });
+});
+
+test("managed settings come before every other file, a later drop-in over an earlier one and over managed-settings.json", () => {
+  assert.deepEqual(effortIn(world({ managed: { effortLevel: "low" }, local: perModel("xhigh") })), { effort: "low", source: "effortLevel" });
+  const merged = world({ managed: { effortLevel: "low" }, dropIns: { "10-a.json": { effortLevel: "medium" }, "20-b.json": { effortLevel: "high" } } });
+  assert.deepEqual(effortIn(merged), { effort: "high", source: "effortLevel" });
+  assert.deepEqual(effortIn(world({ managed: perModel("low"), dropIns: { "10-a.json": { effortLevel: "high" } } })), { effort: "low", source: "modelSettings" },
+    "the managed files are one source, so their entry for the model beats a drop-in's effortLevel");
+});
+
+test("the lowest maxEffortLevel of any file caps a known level, and a model's own cap replaces its file's", () => {
+  assert.deepEqual(effortIn(world({ local: { effortLevel: "xhigh" }, project: { maxEffortLevel: "high" }, user: { maxEffortLevel: "medium" } })), { effort: "medium", source: "effortLevel" });
+  assert.deepEqual(effortIn(world({ project: { effortLevel: "xhigh", maxEffortLevel: "low", modelSettings: { [MODEL]: { maxEffortLevel: "high" } } } })), { effort: "high", source: "effortLevel" });
+  assert.deepEqual(effortIn(world({ user: { maxEffortLevel: "high" } }), { CLAUDE_EFFORT: "max" }), { effort: "high", source: "env" });
+  assert.deepEqual(effortIn(world({ local: { effortLevel: "low" }, user: { maxEffortLevel: "max" } })), { effort: "low", source: "effortLevel" });
+  assert.deepEqual(effortIn(world({ user: { maxEffortLevel: "low" } })), { effort: "default", source: "default" }, "a cap is no level");
+});
+
+test("a max hides no level or cap it should not, and a bad managed value names its own file", () => {
+  const hidden = world({ managed: { effortLevel: "high" }, dropIns: { "10-a.json": { effortLevel: "max" } } });
+  assert.deepEqual(effortIn(hidden), { effort: "high", source: "effortLevel" });
+  const entry = world({ managed: perModel("medium"), dropIns: { "10-a.json": perModel("max") } });
+  assert.deepEqual(effortIn(entry), { effort: "medium", source: "modelSettings" });
+  const bad = world({ managed: { effortLevel: "low" }, dropIns: { "10-a.json": { effortLevel: "turbo" } } });
+  assert.equal(effortIn(bad).problem, `effortLevel in ${join(bad.managedDir, "managed-settings.d", "10-a.json")} is "turbo", ${FILE_LEVELS}`);
+  const uncapped = world({ project: { effortLevel: "xhigh", maxEffortLevel: "low", modelSettings: { [MODEL]: { maxEffortLevel: "max" } } } });
+  assert.deepEqual(effortIn(uncapped), { effort: "xhigh", source: "effortLevel" });
 });
 
 test("effortLevel is read local → project → user, and nothing set anywhere is Claude Code's default", () => {
@@ -77,7 +131,7 @@ test("max reaches the driver from CLAUDE_EFFORT, which reports the active turn's
 
 test("a max in a settings file is dropped as Claude Code drops it, so the next source decides and nothing refuses", () => {
   assert.deepEqual(effortIn(world({ user: { effortLevel: "max" } })), { effort: "default", source: "default" });
-  assert.deepEqual(effortIn(world({ project: perModel("max"), user: { effortLevel: "high" } })), { effort: "high", source: "effortLevel" });
+  assert.deepEqual(effortIn(world({ project: { ...perModel("max"), effortLevel: "high" } })), { effort: "high", source: "effortLevel" });
   assert.deepEqual(effortIn(world({ local: { effortLevel: "max" }, project: { effortLevel: "medium" } })), { effort: "medium", source: "effortLevel" });
   assert.deepEqual(effortIn(world({ local: perModel("max"), user: perModel("low") })), { effort: "low", source: "modelSettings" });
 });
@@ -88,10 +142,11 @@ test("a value outside the levels is unresolvable, naming where it was found, and
   const project = world({ project: perModel("auto"), user: { effortLevel: "high" } });
   assert.deepEqual(effortIn(project),
     { effort: null, source: "modelSettings", problem: `modelSettings["${MODEL}"].effortLevel in ${project.files.project} is "auto", ${FILE_LEVELS}` });
-  const user = world({ user: { effortLevel: 3 } });
-  assert.deepEqual(effortIn(user), { effort: null, source: "effortLevel", problem: `effortLevel in ${user.files.user} is 3, ${FILE_LEVELS}` });
-  assert.equal(effortIn(world({ local: { effortLevel: "low" }, user: perModel("turbo") })).effort, null,
-    "a later file's valid effortLevel stood in for the first modelSettings value found");
+  const shared = world({ project: { effortLevel: 3 }, user: perModel("high") });
+  assert.deepEqual(effortIn(shared), { effort: null, source: "effortLevel", problem: `effortLevel in ${shared.files.project} is 3, ${FILE_LEVELS}` });
+  assert.equal(effortIn(world({ local: { ...perModel("turbo"), effortLevel: "low" } })).effort, null,
+    "the file's valid effortLevel stood in for its unusable modelSettings value");
+  assert.deepEqual(effortIn(world({ user: { effortLevel: 3 } })), { effort: "default", source: "default" }, "an ignored key cannot refuse a start");
 });
 
 test("permissionSettingsPaths: local, project, user, then the managed file and its drop-ins in name order", () => {
