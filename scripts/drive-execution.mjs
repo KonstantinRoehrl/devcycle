@@ -29,7 +29,7 @@ import { readPluginList, surfaceArgs } from "./drive-surface.mjs";
 import { stopWindowOpen } from "./stop-files.mjs";
 import { follow, statusReport, WATCH_LEVELS, waitForEnd } from "./drive-watch.mjs";
 import { atomicWrite } from "./atomic-write.mjs";
-import { rejectedLimit, resetWaitMs, textLimit } from "./usage-limit.mjs";
+import { endingLimit, pendingRetry, rejectedLimit, resetWaitMs, textLimit } from "./usage-limit.mjs";
 import { isMain } from "./is-main.mjs";
 import { describeEscalation, escalationPlanHash, resolveRole } from "./model-policy.mjs";
 import { UNREADABLE_PLUGIN_VERSION, installedVersion } from "./verification.mjs";
@@ -82,14 +82,16 @@ const DRIVER_PLUGIN_VERSION = installedVersion();
 // holding epoch milliseconds) let tests run hours of waiting in milliseconds.
 const SLICE_MS = Number(process.env.DEVCYCLE_DRIVE_SLICE_MS) || 60_000;
 // A failure that says nothing about the work: an overloaded or unreachable API. An HTTP status decides
-// on its own, read only where the text calls it one, so "500 tokens" is none: a 5xx (529 is
-// overloaded), a 408 or a 429 passes. A refused key, an unknown model or a low credit balance fails
-// the same way in every session. Any other 4xx — tool-use blocks out of step, a request too large —
-// came from the one session's transcript, which the next session does not carry.
+// on its own, read from the text only where the stream states none and the text calls it one, so "500
+// tokens" is none: a 5xx (529 is overloaded), a 408 or a 429 passes. A refused key, an unknown model or
+// a low credit balance fails the same way in every session, and a 400 is taken to. Any other 4xx, such
+// as a request too large, came from the one session's transcript, which the next session does not carry.
 const API_STATUS = /(?:api error|status(?: code)?|HTTP(?:\/[\d.]+)?):?\s*(\d{3})\b|\b(5\d\d) (?:internal server error|bad gateway|service unavailable|gateway time-?out)\b/i;
 const PASSING_4XX = new Set([408, 429]);
 const REFUSED_4XX = new Set([401, 403, 404]);
 const REFUSED_TEXT = /credit balance|billing|invalid model/i;
+// A conversation grown too long can answer with a 400 too, and the next session does not carry it.
+const TOO_LONG_TEXT = /prompt is too long/i;
 const TRANSIENT_TEXT = /api error|overloaded|connection|timed? ?out|ECONNRESET|ECONNREFUSED|ETIMEDOUT|EAI_AGAIN|ENOTFOUND|socket hang up|fetch failed/i;
 const AUTH_TEXT = /\/login|not logged in|invalid api key|authentication_error|oauth token (has )?expired/i;
 // Minutes before the k-th consecutive transient retry; every later one waits the last figure.
@@ -511,20 +513,40 @@ const devcycleErrors = (errors) =>
     return typeof name !== "string" || /^devcycle(@|$)/.test(name);
   });
 
-// "transient" backs off, "refused" ends the run, and null leaves the session to be judged on its
-// progress like any other, which bounds a 4xx that does recur by --max-stalls.
-function apiFailure(text) {
-  const match = text.match(API_STATUS);
-  const status = Number(match?.[1] ?? match?.[2]);
-  if (status >= 500 || PASSING_4XX.has(status)) return "transient";
-  if (REFUSED_4XX.has(status) || REFUSED_TEXT.test(text)) return "refused";
-  if (status >= 400) return null;
-  return TRANSIENT_TEXT.test(text) ? "transient" : null;
+// The status the stream states (row `result-failure-fields` of references/platform-sources.md § Facts),
+// else the one the text names.
+function failureStatus({ result, resultText, retry }) {
+  if (typeof result.api_error_status === "number") return result.api_error_status;
+  if (typeof retry?.error_status === "number") return retry.error_status;
+  const match = resultText.match(API_STATUS);
+  return Number(match?.[1] ?? match?.[2]);
 }
+
+// "transient" backs off, "refused" and "invalid" (a 400) end the run, and null leaves the session to be
+// judged on its progress like any other, which bounds a 4xx that does recur by --max-stalls.
+export function apiFailure({ result, resultText = "", retry = null }) {
+  if (!result?.is_error) return null;
+  // A stated reason outranks the wording.
+  const reason = result.terminal_reason;
+  if (reason === "prompt_too_long" || (reason == null && TOO_LONG_TEXT.test(resultText))) return null;
+  const status = failureStatus({ result, resultText, retry });
+  if (status >= 500 || PASSING_4XX.has(status)) return "transient";
+  if (REFUSED_4XX.has(status) || REFUSED_TEXT.test(resultText)) return "refused";
+  if (status === 400) return "invalid";
+  if (status >= 400 || result.stop_reason === "refusal") return null;
+  // An API error with no status got no HTTP response at all.
+  return result.terminal_reason === "api_error" || TRANSIENT_TEXT.test(resultText) ? "transient" : null;
+}
+
+const FATAL_FAILURES = {
+  refused: { what: "the API refused the session's request, and retrying cannot fix that", fix: "fix what it names (the account's credit balance, the model id, the key's access)" },
+  invalid: { what: "the API rejected the session's request as invalid (HTTP 400), so the run stopped", fix: "fix what it names" },
+};
 
 function finalize(s, model) {
   const r = s.result;
-  s.resultText = typeof r?.result === "string" ? r.result : "";
+  // The result of a failed request can be empty; the error turn the session streamed then holds the message.
+  s.resultText = (typeof r?.result === "string" && r.result) || (r?.is_error && s.errorText) || "";
   s.costUsd = typeof r?.total_cost_usd === "number" ? r.total_cost_usd : null;
   // A session killed or crashed before its result event still spent money.
   if (s.costUsd === null) tallyTranscripts(s.requests, s.sessionId);
@@ -532,10 +554,11 @@ function finalize(s, model) {
   s.denials = Array.isArray(r?.permission_denials) ? r.permission_denials.length : 0;
   if (!s.environment && r?.is_error && AUTH_TEXT.test(s.resultText))
     s.environment = `authentication failed: ${s.resultText.split("\n")[0]}`;
-  if (!s.limit && r?.is_error) s.limit = textLimit(s.resultText);
-  if (!s.environment && !s.limit && r?.is_error && apiFailure(s.resultText) === "refused")
-    s.environment = `the API refused the session's request, and retrying cannot fix that: ${s.resultText.split("\n")[0]} — ` +
-      "fix what it names (the account's credit balance, the model id, the key's access), then restart the run from /devcycle:continue";
+  s.limit = endingLimit({ seen: s.limit, retry: s.retry, result: r && { ...r, result: s.resultText } });
+  s.limitEvent = s.limitEvent && s.limit !== null;
+  const fatal = !s.environment && !s.limit ? FATAL_FAILURES[apiFailure(s)] : undefined;
+  if (fatal)
+    s.environment = `${fatal.what}: ${s.resultText.split("\n")[0] || "(it gave no message)"} — ${fatal.fix}, then restart the run from /devcycle:continue`;
   return s;
 }
 
@@ -547,7 +570,7 @@ function markProgressed(ctx) {
 }
 
 function runSession(ctx, bin, args, log, n) {
-  const s = { sessionId: null, environment: null, result: null, limit: null, limitEvent: false, silent: false, tools: 0, depthTokens: null, model: null, requests: new Map(),
+  const s = { sessionId: null, environment: null, result: null, limit: null, limitEvent: false, retry: null, errorText: "", silent: false, tools: 0, depthTokens: null, model: null, requests: new Map(),
     pending: new Set(), deadDispatch: null };
   let seen = ledgerEntries(ctx.root, ctx.plan).length;
   return new Promise((settle, fail) => {
@@ -563,6 +586,7 @@ function runSession(ctx, bin, args, log, n) {
       }, IDLE_LIMIT_MS);
     };
     const onEvent = (e) => {
+      s.retry = pendingRetry(s.retry, e);
       if (e.type === "system" && e.subtype === "init") {
         s.sessionId = e.session_id ?? null;
         // `plugin_errors` is absent, not [], when there are none (docs/platform-notes.md § (k)).
@@ -582,7 +606,7 @@ function runSession(ctx, bin, args, log, n) {
           if (e.message?.model !== SYNTHETIC_MODEL) {
             s.depthTokens = contextDepth(e.message?.usage) ?? s.depthTokens;
             if (typeof e.message?.model === "string" && e.message.model) s.model = e.message.model;
-          }
+          } else s.errorText = (e.message.content ?? []).map((c) => c?.text ?? "").join("");
           for (const c of e.message?.content ?? []) if (c?.type === "tool_use" && typeof c.id === "string") s.pending.add(c.id);
         }
       } else if (e.type === "user" && !e.parent_tool_use_id) {
@@ -673,7 +697,7 @@ function holdReason(limit) {
 }
 
 function limitSignalPart(s) {
-  const signal = s.silent ? "idle" : s.result?.is_error && textLimit(s.resultText) ? "result text" : "rate_limit_event";
+  const signal = s.limit.signal ? s.limit.signal : s.silent ? "idle" : s.result?.is_error && textLimit(s.resultText) ? "result text" : "rate_limit_event";
   const info = Object.entries(s.limit.info ?? {}).map(([key, value]) => `${key}=${value}`).join(" ");
   return `; limit signal ${signal}: ${info}`;
 }
@@ -685,7 +709,7 @@ const backoffMs = (attempt) => BACKOFF_MINUTES[Math.min(attempt, BACKOFF_MINUTES
 // passes, so it is backed off and never counted as a stall or churn.
 function transientKind(s, before, after) {
   if (limitHolds(s) && !s.limit.resetAt) return "usage-limit";
-  if (s.result?.is_error && apiFailure(s.resultText) === "transient") return "api-error";
+  if (apiFailure(s) === "transient") return "api-error";
   if (s.result === null && !s.environment && !s.silent && !s.deadDispatch && after.lines === before.lines) return "no-result";
   return null;
 }
@@ -1066,7 +1090,7 @@ async function walk(ctx, opts, log, trap, runState) {
     writeRecord(ctx, s, { startedAt, before, after, waveAtStart, ...verdict }, n);
     const cost = s.costUsd !== null ? `, $${s.costUsd.toFixed(2)}` : s.spentUsd > 0 ? `, ~$${s.spentUsd.toFixed(2)} estimated` : "";
     if (s.limitEvent && !limitHolds(s)) log(`session ${n} · usage limit reached, continuing on usage credits`);
-    log(`session ${n} ended — ${verdict.exitReason}; ledger +${after.lines - before.lines}, commits +${after.committed - before.committed}${cost}${s.limitEvent ? limitSignalPart(s) : ""}`);
+    log(`session ${n} ended — ${verdict.exitReason}; ledger +${after.lines - before.lines}, commits +${after.committed - before.committed}${cost}${s.limitEvent || s.limit?.signal ? limitSignalPart(s) : ""}`);
     for (const waveEnd of waveEnds(ctx.planText, waveAtStart, inFlightFiles(ctx.planText, entriesAfter).wave)) log(waveEnd);
     if (verdict.message) log(verdict.message);
     if (verdict.code !== null) return endOf(verdict);

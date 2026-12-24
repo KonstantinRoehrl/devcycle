@@ -4,6 +4,7 @@ import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync } from "node:fs";
 import { delimiter, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { apiFailure } from "../../scripts/drive-execution.mjs";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { commitAll, makeFakeBin, makeRepo, sh, writeInto } from "./helpers.mjs";
 
@@ -150,16 +151,63 @@ test("an error that only mentions a 5xx figure, such as 500 tokens, is no server
   assert.doesNotMatch(r.log, /wait: transient failure/);
 });
 
-// Each session is a fresh `claude -p`, so a 4xx caused by one session's own transcript — tool-use
-// blocks out of step, a request grown too large — is not repeated by the next. A session that ends on
-// one is judged like any other: no wait, and a stall unless it progressed.
-test("an API error that belongs to its session — a 400 over its tool-use blocks, a 413 — starts a fresh session at once, and counts as a stall without progress", TIMEOUT, async () => {
-  const concurrency = 'API Error: 400 due to tool use concurrency issues. Run /rewind to recover the conversation.';
-  const orphaned = 'API Error: 400 {"type":"error","error":{"type":"invalid_request_error","message":"messages.12: `tool_use` ids were found without `tool_result` blocks immediately after: toolu_01"}}';
+test("apiFailure reads what the stream states before any wording", () => {
+  const failure = (fields, resultText = "", retry = null) => apiFailure({ result: { is_error: true, ...fields }, resultText, retry });
+  assert.equal(failure({ api_error_status: 400 }, "API Error: 529 overloaded"), "invalid");
+  assert.equal(failure({ api_error_status: 400 }, "Your credit balance is too low"), "refused");
+  assert.equal(failure({ api_error_status: 529 }, "API Error: 400 bad request"), "transient");
+  assert.equal(failure({ api_error_status: 404 }), "refused");
+  assert.equal(failure({ api_error_status: 413 }, "connection"), null);
+  assert.equal(failure({ api_error_status: null, terminal_reason: "api_error" }), "transient");
+  assert.equal(failure({ api_error_status: null, terminal_reason: "api_error", stop_reason: "refusal" }), null);
+  assert.equal(failure({ api_error_status: 400, terminal_reason: "prompt_too_long" }, "Prompt is too long"), null);
+  assert.equal(failure({}, 'API Error: 400 {"message":"prompt is too long: 1000001 tokens"}'), null, "a prompt too long, known only by its wording");
+  assert.equal(failure({ api_error_status: 400, terminal_reason: "api_error" }, "the tool's prompt is too long"), "invalid", "a stated reason outranks the wording");
+  assert.equal(failure({}, "", { error_status: 503 }), "transient");
+  assert.equal(failure({}, "", { error_status: null }), null);
+  assert.equal(failure({}, "API Error: 400 bad request"), "invalid", "the text decides where the stream states nothing");
+  assert.equal(apiFailure({ result: { is_error: false, api_error_status: 400 } }), null);
+  assert.equal(apiFailure({ result: null }), null);
+});
+
+test("a 400 ends the run at once with its message, exit 3, from the stated status, from the text, or from the streamed error turn", TIMEOUT, async () => {
+  const concurrency = "API Error: 400 due to tool use concurrency issues. Run /rewind to recover the conversation.";
+  const steps = [
+    { isError: true, result: "messages: field required", resultFields: { api_error_status: 400, terminal_reason: "api_error" }, message: "messages: field required" },
+    { isError: true, result: concurrency, message: concurrency },
+    { isError: true, resultFields: { api_error_status: 400, result: "" }, synthetic: true, message: "API Error" },
+    { isError: true, resultFields: { api_error_status: 400, result: "" }, message: "(it gave no message)" },
+  ];
+  for (const { message, ...step } of steps) {
+    const r = await drive(makeCycle(), [step, { ledger: DONE, stage: "branch-review" }]);
+    assert.equal(r.code, 3, r.out);
+    assert.equal(r.calls.length, 1, `retried: ${message}`);
+    assert.deepEqual(r.records.map((x) => x.exitReason), ["environment"]);
+    assert.ok(r.out.includes(`the API rejected the session's request as invalid (HTTP 400), so the run stopped: ${message} — fix what it names`), r.out);
+  }
+});
+
+test("a limit an api_retry was waiting out is waited to its reset and named in the log; a retry that went through is no limit", TIMEOUT, async () => {
+  const resetsAt = Math.floor((Date.now() + 600 * MINUTE) / 1000);
+  const retry = { type: "system", subtype: "api_retry", error_status: 429, usage_limit: { resets_at: resetsAt, rate_limit_type: "five_hour" } };
+  const held = await drive(makeCycle(), [{ isError: true, result: "", events: [retry] }, { ledger: DONE, stage: "branch-review" }], ["--max-backoff", "1"]);
+  assert.equal(held.code, 0, held.out);
+  assert.match(held.log, /wait: usage limit until its reset \(no usage credits reported\) — resuming at /);
+  assert.match(held.log, new RegExp(`limit signal api_retry: resetsAt=${resetsAt} rateLimitType=five_hour\n`));
+  const answered = { type: "assistant", parent_tool_use_id: null, message: { model: MODEL, content: [] } };
+  const passed = await drive(makeCycle(), [{ ledger: DONE, stage: "branch-review", events: [retry, answered] }]);
+  assert.equal(passed.code, 0, passed.out);
+  assert.doesNotMatch(passed.log, /usage credits|limit signal/);
+});
+
+// Each session is a fresh `claude -p`, so a request grown too large is not repeated by the next. A
+// session that ends on one is judged like any other: no wait, and a stall unless it progressed.
+test("an API error that belongs to its session — a prompt too long, a 413 — starts a fresh session at once, and counts as a stall without progress", TIMEOUT, async () => {
+  const tooLong = { result: "Prompt is too long", resultFields: { terminal_reason: "prompt_too_long" } };
   const tooLarge = 'API Error: 413 {"type":"error","error":{"type":"request_too_large","message":"Request exceeds the maximum allowed number of bytes."}}';
   const r = await drive(makeCycle(), [
-    { isError: true, result: concurrency, ledger: [line(1, "report-received")] },
-    { isError: true, result: orphaned },
+    { isError: true, ...tooLong, ledger: [line(1, "report-received")] },
+    { isError: true, ...tooLong },
     { isError: true, result: tooLarge },
   ]);
   assert.equal(r.code, 5, r.out);

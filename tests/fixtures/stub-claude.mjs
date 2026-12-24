@@ -120,6 +120,7 @@ const finish = () => {
     is_error: isError,
     result: step.result ?? "done",
     total_cost_usd: step.costUsd ?? 0.01,
+    ...step.resultFields,
     permission_denials: Array.from({ length: step.denials ?? 0 }, () => ({ tool_name: "Bash" })),
   });
   if (step.hangAfterResultMs) setTimeout(() => {}, step.hangAfterResultMs);

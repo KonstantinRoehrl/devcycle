@@ -10,7 +10,7 @@ import { basename, isAbsolute, join } from "node:path";
 import { field } from "./md-field.mjs";
 import { readStage } from "./stage-log.mjs";
 import { makeTempDir } from "./temp-dir.mjs";
-import { rejectedLimit, resetWaitMs, textLimit } from "./usage-limit.mjs";
+import { endingLimit, pendingRetry, rejectedLimit, resetWaitMs } from "./usage-limit.mjs";
 
 // The branch a replay's clone sits on: an integration branch (references/branch.md § Committing), so execution cuts
 // its own topic branch the way it does in a real repo instead of committing onto a detached HEAD.
@@ -97,20 +97,22 @@ export function legArgs({ prompt, resume, pluginDir, settings, model, maxBudgetU
 
 /**
  * A leg's stream-json output, reduced to what the replay needs. No result event reads as an error whose cost is unknown
- * (`costUsd: null`); `limit` is the last rejected rate-limit event's, else the limit an error result's text reports
- * (scripts/usage-limit.mjs), or null.
+ * (`costUsd: null`); `limit` is the usage limit the leg ended on (`endingLimit` in scripts/usage-limit.mjs), or null.
  */
 export function parseLeg(stdout) {
   let init = null;
   let result = null;
-  let limit = null;
+  let seen = null;
+  let retry = null;
   for (const line of String(stdout).split("\n")) {
     let e;
     try { e = JSON.parse(line); } catch { continue; }
     if (e?.type === "system" && e.subtype === "init") init = e;
     if (e?.type === "result") result = e;
-    limit = rejectedLimit(e) ?? limit;
+    seen = rejectedLimit(e) ?? seen;
+    retry = pendingRetry(retry, e);
   }
+  const limit = endingLimit({ seen, retry, result });
   if (!result) return { sessionId: init?.session_id ?? null, costUsd: null, text: null, isError: true, denials: 0, limit };
   return {
     sessionId: result.session_id ?? init?.session_id ?? null,
@@ -118,7 +120,7 @@ export function parseLeg(stdout) {
     text: typeof result.result === "string" ? result.result : null,
     isError: result.is_error === true,
     denials: Array.isArray(result.permission_denials) ? result.permission_denials.length : 0,
-    limit: limit ?? (result.is_error === true && typeof result.result === "string" ? textLimit(result.result) : null),
+    limit,
   };
 }
 
