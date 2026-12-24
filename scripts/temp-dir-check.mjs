@@ -4,9 +4,7 @@
 // convention enforced only by review is how the count reached 217 in the first place.
 //
 // Scope is the ESM surface makeTempDir serves: scripts/, tests/, hooks/. workflows/*.js is
-// CommonJS and out of scope — its one site already removes its directory explicitly
-// (workflows/mechanical-sweep.js:420, 519-520), so scanning it would report a violation
-// where there is no leak.
+// CommonJS, makes no temp directory and is out of scope.
 //
 // Only tmpdir()-ROOTED calls are violations. `mkdtempSync(join(dir, "..."))` nested inside an
 // already-registered parent is legal and stays legal: removing the parent takes the child.

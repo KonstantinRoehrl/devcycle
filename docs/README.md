@@ -66,7 +66,6 @@ directly.
 | [`verifying-on-device`](playbooks/verifying-on-device/README.md) | Launches the app, lets the browser driver settle what it can, and asks you one batch of proposed verdicts plus the items only your eyes can judge. |
 | [`finishing-the-cycle`](playbooks/finishing-the-cycle/README.md) | Resolves the effective git policy and hands back, pushes, or opens the PR. |
 | [`taking-the-fast-path`](playbooks/taking-the-fast-path/README.md) | Mini-cycle for confirmed trivial and routine requests: one review, one run of the full checks, straight on to finish. |
-| [`sweeping-mechanical-changes`](playbooks/sweeping-mechanical-changes/README.md) | Triage-confirmed bulk sweep behind a blast-radius gate. |
 | [`learning-from-sessions`](playbooks/learning-from-sessions/README.md) | Observe, propose, confirm, land: mines transcripts and memory for durable changes. |
 | [`profiling-sessions`](playbooks/profiling-sessions/README.md) | Runs and interprets the token, context, routing, and startup-cost analyzer; carries its script-rendered overview and trend summary into every cost-analysis reply; models the price table lacks are excluded from dollar figures and reported apart. |
 | [`onboarding-a-repo`](playbooks/onboarding-a-repo/README.md) | Detects a repo's real build/test/lint commands and scaffolds its setup. |
@@ -83,8 +82,7 @@ run locally.
 
 | Component | What it does |
 | --- | --- |
-| [`workflows/mechanical-sweep.js`](../workflows/mechanical-sweep.js) | Pilot-first bulk edit engine behind the sweep path. |
-| [`workflows/lib/agent-cli.js`](../workflows/lib/agent-cli.js) | The subprocess layer both workflow engines share to drive `claude` in print mode. |
+| [`workflows/lib/agent-cli.js`](../workflows/lib/agent-cli.js) | The subprocess layer that starts `claude` in print mode, for the unattended driver, its surface check and the planning benchmark. |
 | [`workflows/lib/platform.js`](../workflows/lib/platform.js) | The one owner of every operating-system difference: resolving and spawning a command (with the guard that keeps a test run from starting a real `claude` or `gh`) and handing a `.cmd` or `.bat` shim its prompt on stdin, Git for Windows' `sh`, `ps` and `kill`, process start times, machine identity, process listing, process-tree signals, and the project-directory and repo-relative path forms. Every function takes an injectable platform, so both branches run under test on any OS; `tests/unit/platform-ownership.test.mjs` fails on a platform check or a bare-name tool launch anywhere else. |
 | [`workflows/lib/result-store.js`](../workflows/lib/result-store.js) | The per-lens result files both branch-review engines keep under `.devcycle/review/<round>/`, and the keys that decide when a stopped round's finished work is reused. |
 | [`scripts/validate.mjs`](../scripts/validate.mjs) | The repo's validation entry point: the command line around `scripts/validate-checks.mjs`, which holds one function per check. `--check <ids>` runs only the named ones; the numbers 16, 28 and 33 are reserved and never reused. Checks 4, 40 and 41 are the cross-reference checks (plugin-root paths, relative links and anchors, `§M` labels) that `scripts/xref-check.mjs` used to run. |

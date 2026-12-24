@@ -5,6 +5,22 @@ reversal have somewhere to point. Newest first. Each entry: the decision, why, a
 supersedes. Historical documents (the dry-run report, platform notes, the founding spec)
 are evidence of their moment — they get a forward pointer here, never a rewrite.
 
+## 2026-12-24 — The mechanical sweep is removed (#648)
+
+**Decision:** the sweep stage is gone, with its workflow, playbook, reference, plan-task form and the `sweep-fallback` stop. A uniform edit across many files has no short path: it takes the normal walk, and planning cuts it into ordinary wave tasks. A plan that still marks a task `**Execution:** sweep` runs it as an ordinary task. The on-disk format rises to 3: a cycle stopped at `stage: sweep` resumes on the fast path, and a plan task stopped part-way through a sweep starts over as an ordinary one. The run-record schema still accepts `sweep`, `bulk` and `sweep-fallback`, and the lessons stages still accept `sweep`, so old records stay readable.
+
+**Why:** it was a second execution engine that nothing used: no `sweep` row in 2,400 recorded stage rows, and one task in all plan files, from 2026-08-07. Its text loaded in every cycle all the same.
+
+**Figures** (bytes each entry point loads, from `node scripts/context-report.mjs`, before and after): `commands/cycle.md` 117,348 to 115,782; `commands/continue.md` 91,765 to 90,561; `playbooks/executing-waves.md` 137,558 to 133,048; `playbooks/planning-waves.md` 76,460 to 75,675; `playbooks/finishing-the-cycle.md` 48,415 to 48,163.
+
+**Not done:** `workflows/lib/` stays where it is, although `workflows/` is also Claude Code's default scan path for dynamic workflows; the move belongs to #601. No shipped script calls `run()`, `claudeStructured()` or `makeLogger()` in `workflows/lib/agent-cli.js` any more, and they stay until that move.
+
+**Supersedes:** the sweep's part of 2026-12-24 — Every committing path derives the target repo's commit convention (#729), and the mention in `playbooks/sweeping-mechanical-changes.md` that an earlier entry left to this change.
+
+```text
+budget: context-budget.json playbooks/sweeping-mechanical-changes.md retired
+```
+
 ## 2026-12-24 — The advisor is removed (#726)
 
 **Decision:** an unattended run no longer offers, passes, counts or shows the Claude Code advisor. The start question, the `advisor=` answer and its cap, the `advisor-cap` stop, the consultation lines and the totals in the band, `--status` and the log are gone. A state file that still carries `advisor=` resumes as if it did not, and a run that had stopped on `advisor-cap` is asked about like any other stop. The run-record schema still accepts the old `advisor*` fields, and it and doctor still know the `advisor-cap` event.

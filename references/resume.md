@@ -24,7 +24,7 @@ other checkouts' cycles appear only when the caller's has none, or with `--all`.
 - branch: <git branch> (cut from <base> at <sha>)
 - request: <one line: what this cycle is building/fixing>
 - kind: <feature|bug|refactor|audit|docs|chore>
-- size: <trivial|routine|bulk|none — triage's confirmed short path>
+- size: <trivial|routine|none — triage's confirmed short path>
 - scope: <path or none>
 - audit: <path or none>
 - diagnosis: <path or none>
@@ -63,8 +63,8 @@ forward, and `/devcycle:cycle`'s `stage: done` reuse resets them with the rest.
   `.devcycle/ledger.md`'s `Plan:` header names the state file's `plan:` path and its `Run:` header,
   when it has one, the state file's `run:` id (a ledger without `Run:` predates it and is judged by
   `Plan:` alone). A ledger file whose header names another plan or run is a previous cycle's slot,
-  which `scripts/ledger-slot.mjs` archives before execution writes a new one, and a `plan: none` cycle (fast path,
-  sweep) never has one: neither is appended to. Once it exists, an apply instead appends a
+  which `scripts/ledger-slot.mjs` archives before execution writes a new one, and a `plan: none` cycle (fast path)
+  never has one: neither is appended to. Once it exists, an apply instead appends a
   `task=config event=user-decision` line in the shape
   `node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/ledger.md the-event-line`
   prints, outcome `knobs changed mid-cycle: <the compare lines joined by "; ">`, ref
@@ -236,9 +236,7 @@ it, not from conversation memory:
 | change absent, or present but uncommitted | (re)implement |
 | change committed | dispatch the task reviewer |
 
-A stage that records its own commit marker in `.devcycle/state.md` (e.g. `sweepCommit:`)
-checks it FIRST and treats the commit as present when `git merge-base --is-ancestor <sha> <branch>`
-exits 0 — never guessed from the log. A stage may add evidence rows for states this table
+A stage may add evidence rows for states this table
 does not name; it may never weaken the two rows above.
 
 ## Resuming at the recorded stage

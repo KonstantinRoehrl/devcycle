@@ -70,16 +70,14 @@ content cannot. Evidence is never profile-conditional; only `<N>` varies.
 ## File-backed evidence
 
 - Paths: `.devcycle/evidence/<task-id>-before.txt`, `.devcycle/evidence/<task-id>-after.txt`.
-  `<task-id>` is the plan's task number on the full pipeline, `fast` on the fast path,
-  `sweep` on the sweep path.
+  `<task-id>` is the plan's task number on the full pipeline, `fast` on the fast path.
 - Every `-before.txt`/`-after.txt`/`-red.txt` capture is written by
   `node "${CLAUDE_PLUGIN_ROOT}/scripts/capture-evidence.mjs" --task <task-id> --phase before|after|red [--cmd "<command>"]`,
   never by a hand-written redirect. It runs the command through `sh -c`, writes
   `# devcycle-cmd: <the string it ran>`, the combined output and `# exit <n>`, with the run's wall time as `# devcycle-duration-ms: <n>` right before the exit line; a run killed by a signal or unable to start ends with `# devcycle-capture-error: <message>`, and `--await` reports it, and prints the
   report lines to copy; `cmd:` is its printed string, byte for byte. Without `--cmd` it runs the
   task's gate command: a convention task's parenthetical, any other task's plan-header
-  `**Verification gate:**`. `--cmd` is required for `red` and for a task no plan names (`fast`,
-  `sweep`). A before/after capture whose `--cmd` is not the gate needs a `- Narrowing:` line. **Before and after:**
+  `**Verification gate:**`. `--cmd` is required for `red` and for a task no plan names (`fast`). A before/after capture whose `--cmd` is not the gate needs a `- Narrowing:` line. **Before and after:**
   the two headers are identical, or — `red-green`/`green-green` only — the before is the task's gate
   and the after is the report's `cmd:`, carrying the scope a `- Narrowing:` line declares (a sibling's
   uncommitted red forced a narrower after). `evidence-completeness-check.mjs <report> --task <task-id>`
@@ -157,10 +155,6 @@ defect as an inlined evidence tail.
 
 - `<N>` is pinned per dispatch in the brief as `**Evidence tail:** <N>`, sourced from the
   profile.
-- On the sweep path no implementer exists: the coordinator writes `sweep-before.txt` from
-  its own pre-sweep verify run on the clean tree, captured before the sweep script is
-  invoked, and `sweep-after.txt` from step 5's real-tree verify; `.devcycle/sweep-report.json`
-  keeps the per-file detail.
 
 ## Reviewer verdicts
 
