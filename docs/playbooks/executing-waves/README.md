@@ -14,7 +14,10 @@ implementers never commit — only the coordinator does, at step 7 of the per-ta
 wave 1, a pre-flight archives a ledger and per-task files a previous cycle left behind
 (`scripts/ledger-slot.mjs --reset`, when `wave-setup.mjs` reports the slot stale), settles branch
 discipline (the topic branch must exist and be recorded) and the commit-message convention, and
-patches any task whose plan-level requirements aren't yet reflected in its own steps.
+patches any task whose plan-level requirements aren't yet reflected in its own steps. Its last step
+proves the plan's verification gate on the untouched base (`scripts/base-proof.mjs`): a red gate, or
+one that could not run, is a question for the user before any task starts (a driven run stops to ask
+it), not the first task's failed commit.
 Commands the coordinator or an implementer runs must not leave background helpers behind; `references/evidence.md` § Background processes owns how, and a reviewer rejects a verification that does not bound them.
 
 A wave is formed from the plan's dependency declarations and file lists: every task whose
@@ -57,7 +60,8 @@ lands, never deferred to the end. At the last wave's boundary, execution updates
 Each step's bookkeeping runs through one script, so a session spends one call where it used to
 spend several: `wave-setup.mjs` hands `/devcycle:continue` the wave's resume position as one JSON
 object when the waves are walked rather than driven, `task-dispatch.mjs` writes a brief and its
-ledger line (refusing a driver's waves to any other session), `task-intake.mjs` checks and lints
+ledger line (refusing a driver's waves to any other session, and the first implementer while the
+gate is unproven on the base), `task-intake.mjs` checks and lints
 the implementer's report and, at `lean` and `standard`, writes the reviewer's brief too, and
 `task-verdict.mjs` records the reviewer's verdict and, on acceptance, runs `task-commit.mjs`, which
 runs the green gate and commits the task with a `Devcycle-Task:` trailer, finding an earlier commit

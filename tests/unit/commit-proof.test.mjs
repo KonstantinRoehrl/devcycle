@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { existsSync, lstatSync, mkdirSync, readFileSync, readlinkSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import platform from "../../workflows/lib/platform.js";
-import { LIMIT_PREFIX, linkPath, proofLine, proveCommit, provesGreen, removeProofLinks } from "../../scripts/commit-proof.mjs";
+import { LIMIT_PREFIX, linkPath, proofFooter, proofLine, proveCommit, proveTwice, provesGreen, removeProofLinks } from "../../scripts/commit-proof.mjs";
 import { writeCapture } from "../../scripts/evidence-capture.mjs";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { makeRepo, commitAll, writeInto, sh } from "./helpers.mjs";
@@ -76,6 +76,34 @@ test("a proof that cannot even make its temp directory is a failed run, never a 
     else process.env.TMPDIR = saved;
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+// A gate that appends to a file outside the worktree, so the test counts its runs.
+const counting = (dir, status) => `node -e "require('fs').appendFileSync('${platform.toPosixPath(join(dir, ".git", "runs"))}', 'x'); process.exit(${status})"`;
+
+test("proveTwice reruns only a runnable red, and returns every run beside the deciding one", () => {
+  const dir = repo();
+  try {
+    const sha = rev(dir, "HEAD");
+    const red = proveTwice(dir, sha, counting(dir, 3));
+    assert.deepEqual([red.run.status, red.runs.map((r) => r.status), red.unrunnable], [3, [3, 3], false]);
+    assert.equal(red.run, red.runs[1], "the second run decides");
+    const green = proveTwice(dir, sha, counting(dir, 0));
+    assert.deepEqual([green.run.status, green.runs.length], [0, 1]);
+    assert.equal(readFileSync(join(dir, ".git", "runs"), "utf8"), "xxx");
+    writeFileSync(join(dir, ".git/worktrees"), "a file where git keeps worktree registrations\n");
+    const never = proveTwice(dir, sha, "true");
+    assert.deepEqual([never.unrunnable, never.runs.length], [true, 1], "a proof that never ran is not run again");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("proofFooter names the tree, then the caller's notes, the proof paths and the limits", () => {
+  const proof = { sha: "s", tree: "t", parent: "p" };
+  assert.deepEqual(proofFooter({ proof, limits: [], proofPaths: [] }), [proofLine(proof)]);
+  assert.deepEqual(proofFooter({ proof, limits: ["gap"], proofPaths: [{ mode: "link", glob: "dist" }, { mode: "copy", glob: "a/*" }], notes: ["# note"] }),
+    [proofLine(proof), "# note", "# devcycle-proof-paths: link dist; copy a/*", `${LIMIT_PREFIX} gap`]);
 });
 
 test("provesGreen: a capture proves a sha green only when its proof line names that sha and its run passed", () => {

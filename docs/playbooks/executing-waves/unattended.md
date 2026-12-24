@@ -31,9 +31,20 @@ starts the driver with no question, recorded `via=knob` on the row and in the le
 `manual` walks every cycle without asking, recorded with `via=knob`. Under `unattended` a later
 session resuming the run asks no confirm either; a run that stopped for you still asks its question.
 Once a cycle has its `drive:` row, the row decides whether it runs unattended, and a changed setting
-only decides whether a start is confirmed. Only your answer or the `unattended` setting opts a cycle
+only decides whether a start is confirmed (a `via=one-wave` row is the exception, below). Only your answer or the `unattended` setting opts a cycle
 in; no agent opts in, answers a gate for you, or starts a driver outside
 `/devcycle:continue`.
+
+**A plan with one wave starts no driver.** A driver exists to give each wave a fresh session, and a
+plan with one wave has no boundary between waves, so a second session would only reload what this one
+has already read. Under `ask` and `unattended` the session walks the wave itself: it asks nothing,
+says in one line that no driver starts, and records `via=one-wave` on the `drive:` row, whatever model
+it runs on. That walk goes without four things only the driver brings: the advisor, a stronger model
+you approve, auto permission mode and the wait through a usage limit. It can therefore stop at a
+permission prompt while you are away. A cycle already opted in keeps its driver, and a run that
+stopped for you still asks its question. A `via=one-wave` row holds only while the plan has one wave:
+if the plan is later re-planned into several, the start goes as if there were no row, and writes the
+new one in its place.
 
 **The advisor.** A driven run may consult an advisor model of the family `advisorFamily` in
 [`scripts/model-policy.mjs`](../../../scripts/model-policy.mjs) picks: your model's family when it
@@ -92,7 +103,9 @@ With a cycle opted in, every `/devcycle:continue` at execution start does one of
 - **Ask.** A run that stopped for you — a gate, a stall, an environment failure, or
   your own `--stop` — becomes one question, its first option the matching restart
   (**Restart unattended**, or **Resume unattended** after a `--stop`), and always **Walk the waves
-  manually** and **Leave it stopped**.
+  manually** and **Leave it stopped**. A plan gate that was red before any task ran asks its own
+  question instead, with four choices: **Fix the environment**, **Change the plan's gate**, **The red
+  is expected** and **Leave it stopped**.
 - **Hand off.** When the run reaches branch review it emits the execution → branch-review handoff, whose
   action `references/handoff.md` § Reset rule decides.
 

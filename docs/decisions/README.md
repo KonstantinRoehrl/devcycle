@@ -14,8 +14,8 @@ are evidence of their moment — they get a forward pointer here, never a rewrit
 **Supersedes:** the `Reset rule` row for `fast-path → finish`, so the 2026-12-23 look-ahead entry no longer decides that boundary; the ceiling and fallback override still does. It settles the fast path's half of #699.
 
 ```text
-budget: surface-budget.json surfaceTotal 8419
-budget: context-budget.json commands/cycle.md 116242
+budget: surface-budget.json surfaceTotal 8463
+budget: context-budget.json commands/cycle.md 117756
 budget: context-budget.json playbooks/finishing-the-cycle.md 48417
 budget: context-budget.json playbooks/onboarding-a-repo.md 31400
 ```
@@ -50,6 +50,30 @@ budget: context-budget.json playbooks/onboarding-a-repo.md 31400
 **Accepted risk:** a script already on disk that runs a file a heredoc just wrote is not judged, as with a file the Write tool wrote, unless a line of that file is itself a git which discards work. The same holds, where the line runs no second program, for a shell script that a heredoc writes to a `.py`, `.js`, `.mjs` or `.cjs` file holding that language's import. A program that writes another program is seen where it is an interpreter's own code or a heredoc that reaches a `.py`, `.js`, `.mjs` or `.cjs` file, and only where the line names two commands that run one, so a generator in a file of another name, or read through `/dev/stdin`, and a loop that runs both files with one command, pass when the script they reach holds no line that is itself a git which discards work. A variable the line does not assign is trusted to be a path in front of a script (`node $S/x.mjs`), and a named `npx` checker or test runner loads the project's own code. Only git commands that discard work are denied inside a program, because probes build scratch repositories with `init`, `commit` and `push`. The background sensor no longer has an enforced timeout. A workload row is lost when the sensor's run for the last commit is killed at the session's end and no main-thread Bash call follows while the cycle is still in a stage that takes commits, and two commits within one sensor run can leave the older row last.
 
 **Supersedes:** 2026-10-23 — `git worktree` stays denied to guarded dispatches, for `git worktree list` only. Its reasons against `add`, `remove` and `prune` stand.
+
+## 2026-12-23 — A one-wave run is walked (#676)
+
+## 2026-12-23 — A one-wave run is walked; execution proves its gate and its dispatches first (#676, #675)
+
+**Decision:** three rules.
+
+1. The one-wave walk: with no `drive:` row, `executionMode` at `ask` or `unattended` and a plan whose Dispatch Map has one wave, `scripts/wave-setup.mjs` returns `manual` with `writeVia: "one-wave"`: the session writes the `manual` row with `via=one-wave`, says that no driver starts, and walks the wave, whatever its model. It reads the plan's wave count and no model. A `via=one-wave` row records the plan, not a choice, so once the plan has more than one wave it decides nothing. These decide as before: any other recorded row; `executionMode=manual` (`via=knob`); a plan with two or more waves, however many are left; a plan with no Dispatch Map; and a driver end that needs an answer: a stop for a person is still asked about, and under `unattended` a stop the session's own gates already settled still starts the driver.
+2. The base proof, the last pre-flight step, walked or driven: `scripts/base-proof.mjs` proves the plan's gate on the untouched base, and `scripts/task-dispatch.mjs` refuses the first implementer until it is green, skipped or accepted. A red is skipped only over paths the gate writes as paths, so `npm test` is asked about although the plan creates `test/`; a bare directory name (`pytest tests`) is asked about too. A proof the Bash tool's timeout cuts off runs again in the background, waited on with `--await`.
+3. The dispatch guard, in every session of the run, not only a `manual` one: `hooks/dispatch-guard.mjs` denies an implementer or task-reviewer dispatch that `task-dispatch.mjs` did not prepare, or whose model it did not route.
+
+**Why:** a one-wave run has no wave boundary, so a second session reloaded what the first had read. A walk on a model above the coordinator's can cost more: the estimate runs up to +$1.25 (Fable 5.2, 40 turns), and is +$0.06 for Fable even at the 17-turn median walked session. It rests on assumed turn counts, which is no basis for a threshold or a question. A gate that was red all along was found only after the first task's review. A session that walked by hand skipped the scripts, and with them the routed model and the depth check, although prose already forbade it.
+
+**Accepted limits:** the walk goes without the four things only the driver brings: the advisor, an approved stronger model, auto permission mode and the usage-limit wait. It can stop at a permission prompt while the user is away. The guard cannot catch a hand-written dispatch sent as another agent type with no brief path, or a `SendMessage` follow-up. It allows malformed input, against `CONTRIBUTING.md`'s rule for enforcement scripts, as `hooks/stop-guard.mjs` does.
+
+**Supersedes:** the 2026-10-29 entry "The unattended knob starts the driver", for one-wave plans only.
+
+```text
+budget: context-budget.json commands/continue.md 94665
+budget: context-budget.json commands/cycle.md 117437
+budget: context-budget.json playbooks/executing-waves.md 137981
+budget: surface-budget.json surfaceTotal 8448
+budget: surface-budget.json allHopsBytes:playbooks/planning-waves.md 153637
+```
 
 ## 2026-12-23 — A run record holds the run's own size, its conditions and an upfront estimate (#683, #689)
 

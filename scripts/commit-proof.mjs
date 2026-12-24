@@ -1,6 +1,8 @@
 // Proves one commit green where no sibling's uncommitted edit can reach it (#324, #336): the gate
 // command runs in a scratch worktree detached at the commit, so a red there is the commit's own and
-// a green is a green of the commit that landed. scripts/task-commit.mjs is its one proving caller (gate-resolve-check.mjs borrows only the worktree), and running
+// a green is a green of the commit that landed. It owns too when a red is proven again and the lines a
+// proof capture ends with. scripts/task-commit.mjs proves a task's commit with it and scripts/base-proof.mjs
+// the untouched base (gate-resolve-check.mjs borrows only the worktree), and running
 // the gate, committing and the ledger are coordinator duties (references/delegation.md § Coordinator
 // duties), never a dispatch's. A worktree a crash leaves registered names a directory makeTempDir's
 // exit handler removes, and git's own gc prunes such registrations (gc.worktreePruneExpire).
@@ -13,12 +15,13 @@ import { runShell } from "./evidence-capture.mjs";
 
 export const PROOF_PREFIX = "# devcycle-proof:";
 export const LIMIT_PREFIX = "# devcycle-proof-limit:";
+const PROOF_PATHS_PREFIX = "# devcycle-proof-paths:";
 const DEPENDENCY_DIRS = new Set(["node_modules", ".venv", "venv", "vendor"]);
 const SUBMODULE_LIMIT = "submodules (.gitmodules) are not populated in the proof worktree";
 
 const git = (cwd, args) => spawnSync("git", ["-C", cwd, ...args], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
 
-function gitOut(cwd, args) {
+export function gitOut(cwd, args) {
   const r = git(cwd, args);
   if (r.error || r.status !== 0)
     throw new Error(`git ${args[0]} failed: ${(r.stderr ?? "").trim() || r.error?.message || `exit ${r.status}`}`);
@@ -26,6 +29,15 @@ function gitOut(cwd, args) {
 }
 
 export const proofLine = ({ sha, tree, parent }) => `${PROOF_PREFIX} sha=${sha} tree=${tree} parent=${parent}`;
+
+// The lines a proof capture ends with: the tree proven, the caller's own `notes`, the plan's proof
+// paths and the proof's known limits.
+export const proofFooter = ({ proof, limits, proofPaths, notes = [] }) => [
+  proofLine(proof),
+  ...notes,
+  ...(proofPaths.length ? [`${PROOF_PATHS_PREFIX} ${proofPaths.map(({ mode, glob }) => `${mode} ${glob}`).join("; ")}`] : []),
+  ...limits.map((l) => `${LIMIT_PREFIX} ${l}`),
+];
 
 // A gate capture proves `sha` green when its proof line names that sha and the run's own exit line,
 // the one right before it, reads 0. The gate's output may print an exit line of its own.
@@ -261,4 +273,13 @@ export function proveCommit(root, sha, testCmd, { proofPaths = [] } = {}) {
   } catch (err) {
     return { proof, limits: [], unrunnable: true, run: { cmd: testCmd, status: 1, output: `devcycle: the proof could not run: ${err.message}\n` } };
   }
+}
+
+// `proveCommit`, a runnable red run once more: one the rerun turns green was the machine's, never the
+// commit's. `runs` holds every run in order; the other fields are the deciding run's.
+export function proveTwice(root, sha, testCmd, opts) {
+  const first = proveCommit(root, sha, testCmd, opts);
+  if (first.run.status === 0 || first.unrunnable) return { ...first, runs: [first.run] };
+  const rerun = proveCommit(root, sha, testCmd, opts);
+  return { ...rerun, runs: [first.run, rerun.run] };
 }

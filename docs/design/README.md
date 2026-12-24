@@ -129,9 +129,10 @@ devcycle/                (public GitHub repo)
 │   └── on-device-driver.md       # drives claude-in-chrome for the on-device stage, choosing the
 │                                 # browser on this computer; the only origin the browser guard below permits
 ├── hooks/                        # L4 — the hooks that ship (docs/decisions/README.md, 2026-08-20, 2026-09-02, 2026-09-05, 2026-10-07, 2026-10-30)
-│   ├── hooks.json                # registers the guards on PreToolUse (browser, destructive-git, stop-guard on every tool, and answer-recorder over Write|Edit), the commit-sensor, process-sensor, leftover-sensor and answer-recorder (over AskUserQuestion) on PostToolUse, the depth-sensor on SubagentStop, process-sensor and proceed-guard on Stop, and the hooks module under modules
+│   ├── hooks.json                # registers the guards on PreToolUse (browser, destructive-git, stop-guard on every tool, answer-recorder over Write|Edit, and dispatch-guard over Agent), the commit-sensor, process-sensor, leftover-sensor and answer-recorder (over AskUserQuestion) on PostToolUse, the depth-sensor on SubagentStop, process-sensor and proceed-guard on Stop, and the hooks module under modules
 │   ├── block-main-thread-browser.mjs  # denies browser calls from any origin but on-device-driver
 │   ├── stop-guard.mjs                 # while a /devcycle:stop request stands, denies a listed session's tool calls but the ones that finish the stop
+│   ├── dispatch-guard.mjs             # at execution, denies an implementer or task-reviewer dispatch that task-dispatch.mjs did not prepare, or on a model it did not route (#676)
 │   ├── proceed-guard.mjs              # Stop: blocks a walked session's turn end once after a Continue handoff mark with no --pending mark (#560)
 │   ├── answer-recorder.mjs            # PostToolUse(AskUserQuestion): records answers and a hold's decision line; PreToolUse(Write|Edit): guards the record (#543)
 │   ├── process-sensor.mjs             # PostToolUse/Stop: keeps .devcycle/processes.jsonl, the registry of background work /devcycle:stop reads
@@ -326,7 +327,7 @@ reader (the `red-team-reviewer` charter) checks every finding → dedup → rank
   while the cycle has no `drive:` row: `ask`, the default, asks Start unattended or Walk the waves
   manually; `manual` walks them in the session; `unattended` starts the driver with no question,
   recorded `via=knob`, and skips the start confirm on later resumes; a run that stopped for a person
-  still asks (decision log, 2026-10-29). A recorded row outranks it for the mode, and it is `live`, so a mid-cycle change is never knob drift. It takes no `auto`.
+  still asks (decision log, 2026-10-29). Under `ask` and `unattended` a one-wave plan is walked with no question, recorded `via=one-wave` (decision log, 2026-12-23). A recorded row outranks it for the mode (a `via=one-wave` row only while the plan has one wave), and it is `live`, so a mid-cycle change is never knob drift. It takes no `auto`.
 - `planningBudgetUSD` (added 2026-11-20) is a dollar ceiling on the planning stage's projected cost.
   Above it, planning asks whether to proceed, switch strategy or reduce scope. `0`, the default,
   sets no budget. It is not `live`, so a mid-cycle change shows as knob drift.
@@ -378,7 +379,7 @@ reader (the `red-team-reviewer` charter) checks every finding → dedup → rank
   `devcycle:spec-reviewer`, `devcycle:plan-drafter`, `devcycle:researcher`. The plugin id is not decoration:
   the harness passes `<plugin>:<name>` as a subagent's `agent_type`, which is the spelling the
   browser guard's allowlist must carry (`docs/platform-notes.md` § (e)).
-- Hooks: nine settings hooks and one hooks module — three guards, `block-main-thread-browser`, `block-destructive-git` and `stop-guard`, named for
+- Hooks: ten settings hooks and one hooks module — four guards, `block-main-thread-browser`, `block-destructive-git`, `stop-guard` and `dispatch-guard`, named for
   what they deny rather than whom they guard (the git guard was `block-reviewer-git-write` until it
   grew past reviewers, #235); a stop-time guard, `proceed-guard`; and four sensors, `workload-sensor`, `dispatch-sensor`, `process-sensor` and `leftover-sensor`, named for
   what they watch rather than for the record they write; and a recorder, `answer-recorder`, named for what it does. They are the only surface components not
@@ -631,7 +632,7 @@ Each promise carries indented child lines, one per clause, in one of two forms. 
   - `P3e-overwrite` guard `tests/unit/cycle-format.test.mjs` "a failed write restores from the backup, and a re-run reuses that backup" remove file `scripts/cycle-format.mjs`
 - **P4** Evidence over claims: test-first, captured gate evidence, fresh-context reviewers.
   - `P4a-test-first` guard `tests/unit/evidence-completeness-check.test.mjs` "a red-green report whose Before capture exited 0 fails" remove lines `^\s+"evidence-completeness-check: red-green report's Before capture exited 0` in `scripts/evidence-completeness-check.mjs`
-  - `P4b-evidence` guard `tests/unit/task-commit.test.mjs` "a red gate on a clean tree is the task's own: gate-fail, no commit, culprit and conformance=fail rows" remove lines `^\s+const first = proveCommit\(` in `scripts/task-commit.mjs`
+  - `P4b-evidence` guard `tests/unit/task-commit.test.mjs` "a red gate on a clean tree is the task's own: gate-fail, no commit, culprit and conformance=fail rows" remove lines `^\s+const .* = proveTwice\(` in `scripts/task-commit.mjs`
   - `P4c-fresh` guard `tests/unit/task-commit.test.mjs` "a commit is refused unless the task's latest verdict is an open accept: not after a red gate, not with no accept" remove lines `^\s+if \(blocker\)$|^\s+throw new UsageError\(.task \$\{task\} has no open accept` in `scripts/task-commit.mjs`
   - `P4c-brief` eval `evals/p4c-reviewer-brief` (authored, never run)
 - **P5** Execution can run unattended and stops at the first thing needing the user.
