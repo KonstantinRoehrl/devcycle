@@ -10,7 +10,7 @@ import {
 import { routingLabel } from "../../scripts/drive-progress.mjs";
 import { sha256Hex } from "../../scripts/plan-assemble.mjs";
 import { fileURLToPath } from "node:url";
-import { claudeAt, slowTier } from "./helpers.mjs";
+import { HIGH_EFFORT, slowTier } from "./helpers.mjs";
 
 const SCRIPT = fileURLToPath(new URL("../../scripts/model-policy.mjs", import.meta.url));
 const OPUS = "claude-opus-5-6";
@@ -156,7 +156,7 @@ test("the CLI prints resolveRole's result as one JSON line and exits 2 on a usag
 });
 
 test("--failures prints the model a fix implementer's next attempt runs on, looking up the effort itself", () => {
-  const attempt = (args, env = claudeAt("2.1.336")) =>
+  const attempt = (args, env = HIGH_EFFORT) =>
     spawnSync(process.execPath, [SCRIPT, "--role", "implementer", "--ceiling", OPUS, ...args], { encoding: "utf8", env: { ...process.env, ...env } });
   const routed = (args, env) => {
     const r = attempt(args, env);
@@ -166,7 +166,7 @@ test("--failures prints the model a fix implementer's next attempt runs on, look
   };
   assert.deepEqual(routed(["--knob", "auto", "--failures", "0"]), { dispatch: "sonnet", effort: "inherit", outcome: `model fast:${SONNET} (rung 1)` });
   assert.deepEqual(routed(["--knob", "auto", "--failures", "1"]), { dispatch: "sonnet", effort: "xhigh", outcome: `model fast:${SONNET} (rung 2, effort xhigh)` });
-  assert.deepEqual(routed(["--knob", "auto", "--failures", "1"], claudeAt("2.1.287")),
+  assert.deepEqual(routed(["--knob", "auto", "--failures", "1"], { ...HIGH_EFFORT, CLAUDE_CODE_EFFORT_LEVEL: "high" }),
     { dispatch: null, effort: "inherit", outcome: "model session (rung 3, rung 2 skipped: effort not reachable)" });
   assert.deepEqual(routed(["--knob", "auto", "--failures", "2"]), { dispatch: null, effort: "inherit", outcome: "model session (rung 3)" });
   assert.deepEqual(routed(["--knob", HAIKU, "--failures", "0"]), { dispatch: "haiku", effort: "inherit", outcome: `model ${HAIKU} (pinned, rung 1)` });

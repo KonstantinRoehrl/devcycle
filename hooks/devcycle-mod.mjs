@@ -18,9 +18,8 @@ import { fileUrlPath } from "./lib/file-url-path.mjs";
 import { activeRun } from "./lib/run-scope.mjs";
 import { cells, fitRow, joinDot, tierParts, width } from "./lib/row-format.mjs";
 
-// The first Claude Code whose hooks-module API this module is written against; below it the
-// early-access API differs, so the module stays inert (docs/platform-notes.md § (j)).
-const MIN_CLAUDE_CODE = [2, 1, 287];
+// The oldest Claude Code devcycle supports; below it the module stays inert (docs/platform-notes.md § (j)).
+const MIN_CLAUDE_CODE = [2, 1, 354];
 // A module's environment has no CLAUDE_PLUGIN_ROOT; its own file URL is the anchor.
 const SINK = fileUrlPath(new URL("./mod-sink.mjs", import.meta.url));
 const STATE_REL = ".devcycle/state.md";
@@ -166,8 +165,7 @@ async function updateMeter(st, $, e) {
 
 // scripts/handoff-mark.mjs prints one `notify: terminal <message>` line per handoff notification the
 // handoffNotification knob asks for. A Bash child has no terminal of its own, so the module raises it
-// through the person's notification channel; a Claude Code without $.ui.notify throws on the call, which
-// the catch below absorbs.
+// through the person's notification channel; the catches below absorb a refused notification.
 const HANDOFF_MARK_CALL = /handoff-mark\.mjs/;
 const TERMINAL_NOTICE = /^notify: terminal (.+)$/gm;
 
@@ -256,10 +254,6 @@ const SILENT_AFTER_MS = 120_000;
 const SPINNER = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
 const RUN_STATES = new Set(["running", "waiting", "stopped", "ended"]);
 const LIVE_STATES = new Set(["running", "waiting"]);
-// Below this Claude Code, AbovePrompt's bodyColumns still counts the five cells of the band's own
-// [-] mark (seen on 2.1.287; 2.1.292 reports them left out).
-const BODY_COLUMNS_LEAVE_MARK = [2, 1, 292];
-const MARK_COLUMNS = 5;
 
 const pad2 = (n) => String(n).padStart(2, "0");
 const clockTime = (iso) => {
@@ -501,9 +495,8 @@ async function drawBand(st, $, e, next) {
   if (e.props.hasSurvey) return next(e);
   const value = (await $.state.get(BAND))?.value;
   if (!value?.progress) return next(e);
-  const leavesMark = atLeast(await versionOf(st, $), BODY_COLUMNS_LEAVE_MARK);
   const maxRows = typeof e.props.maxRows === "number" ? e.props.maxRows : 0;
-  const lines = bandLines(value, e.props.bodyColumns - (leavesMark ? 0 : MARK_COLUMNS), maxRows);
+  const lines = bandLines(value, e.props.bodyColumns, maxRows);
   const { Box, Text } = $.ui.resolve(e);
   return h(Box, { flexDirection: "column" }, ...lines.map((line) =>
     h(Text, { wrap: "truncate" }, ...line.map((s) => (s.color ? h(Text, { color: s.color }, s.text) : s.text)))));

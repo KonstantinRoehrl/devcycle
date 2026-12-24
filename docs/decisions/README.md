@@ -5,6 +5,32 @@ reversal have somewhere to point. Newest first. Each entry: the decision, why, a
 supersedes. Historical documents (the dry-run report, platform notes, the founding spec)
 are evidence of their moment — they get a forward pointer here, never a rewrite.
 
+## 2026-12-24 — The Claude Code floor is 2.1.354 (#730)
+
+**Decision:** the supported floor rises from 2.1.287 to 2.1.354, and what only older releases needed goes with it: the drive band's column correction below 2.1.292, the version check before a retry raises a subagent's effort, the hooks tests' skip where `ui.notify` is missing, and the manifest's `types` key.
+
+**Why:** the fast tier is Sonnet 5.6, which Claude Code runs from 2.1.354 on (`model-config` docs page, read 2026-12-24), and the unattended driver starts its sessions on it. A release below that can refuse each driven session, and the driver would see only a stall. 2.1.354 is the lowest release that settles this; a higher floor would shut out more users for nothing devcycle needs. Without the `types` key `claude plugin validate --strict` passes on 2.1.354, 2.1.357 and 2.1.358, and Claude Code still finds `types/index.d.ts` by its path.
+
+**Cost:** on the day of the change npm's `stable` tag is 2.1.352, below the floor, so a user on that channel has to wait for it to move or install `latest`. Below the floor the hooks module stays off; nothing else checks the version.
+
+**Not done:** hooks do not use `onFailure` yet (#731), and `hooks/dispatch-sensor.mjs` still reads its values as before (#738).
+
+**Supersedes:** "The floor stays 2.1.287" in the 2026-11-25 entry on the Claude Code versions CI tests, and its boundary values for `tests/mod/guard.test.ts`, now 2.1.353 and 2.1.354.
+
+```text
+claude-code-floor: 2.1.354
+```
+
+## 2026-12-24 — The one-Bash-call rule has no version cutoff (#715)
+
+**Decision:** `references/delegation.md` § One Bash call per response binds on every Claude Code version and names the three refusal texts: two on the call a hook rewrote, one on the calls beside it.
+
+**Why:** the cutoff at 2.1.353 rested on one day of data. Auto mode refused 51 calls on 2.1.357 and 5 on 2.1.358, 14 of them calls that only shared a response with a rewritten one, which is the loss the rule prevents (`docs/platform-notes.md` § (q)).
+
+**Cost:** no parallel `Bash` calls, also for users without a rewriting hook. Limiting the rule to sessions with such a hook was not chosen: an agent cannot tell, and the session-start notice that told it was removed with #620.
+
+**Supersedes:** the version cutoff in 2026-12-19 — Retire the rewrite-hook notice; the one-Bash rule binds before Claude Code 2.1.353 (#620). The rest of that entry stands.
+
 ## 2026-12-24 — Every committing path derives the target repo's commit convention (#729)
 
 **Decision:** the fast path, the sweep, the learn run and the maintenance pass take their commit subjects from `references/commit-convention.md`, as execution already did, instead of naming Conventional Commits. The fast path and the maintenance pass now read that file's § Deriving the convention, which raises both ceilings below by about 1.1 KB. The other two already read the whole file.

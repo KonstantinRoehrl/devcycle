@@ -15,22 +15,22 @@ export const usage = (depth: number, model = HAIKU) =>
 
 export type World = {
   base?: string; nested?: string; cwd?: string; state?: string | null; joined?: boolean; mtime?: number;
-  statusThrows?: boolean; surfaces?: string[]; hangAppend?: boolean; root?: string | null; notifies?: boolean; notifyDenies?: boolean;
+  statusThrows?: boolean; surfaces?: string[]; hangAppend?: boolean; root?: string | null; notifyDenies?: boolean;
   progress?: string | null; progressMtime?: number;
 };
 export const PROGRESS = '/repo/.devcycle/drive-progress.json';
 export type Run = { argv: string[]; init?: { stdin?: string } };
 export type Seen = {
   runs: Run[]; status: (string | undefined)[]; versionReads: number; exists: string[]; touched: string[];
-  notified: { text: string; title?: string }[]; canNotify: boolean;
+  notified: { text: string; title?: string }[];
 };
 
 export function session(on: any, world: World = {}): Seen {
-  const seen: Seen = { runs: [], status: [], versionReads: 0, exists: [], touched: [], notified: [], canNotify: true };
+  const seen: Seen = { runs: [], status: [], versionReads: 0, exists: [], touched: [], notified: [] };
   const state = () => (world.state === undefined ? stateText() : world.state);
   on('session.version', () => {
     seen.versionReads += 1;
-    const v = world.base ?? '2.1.292';
+    const v = world.base ?? '2.1.354';
     return { value: { version: v, base: v } };
   });
   on('env.get', (_$: unknown, e: { name: string }) => ({ value: e.name === 'DEVCYCLE_NESTED_RUN' ? world.nested : undefined }));
@@ -58,13 +58,11 @@ export function session(on: any, world: World = {}): Seen {
     seen.status.push(e.text);
     return { value: undefined };
   });
-  if (world.notifies) {
-    on('ui.notify', (_$: unknown, e: { text: string; title?: string }) => {
-      if (world.notifyDenies) return { deny: 'notifications refused' };
-      seen.notified.push({ text: e.text, title: e.title });
-      return { value: { isSent: true, channel: 'terminal_bell' } };
-    });
-  }
+  on('ui.notify', (_$: unknown, e: { text: string; title?: string }) => {
+    if (world.notifyDenies) return { deny: 'notifications refused' };
+    seen.notified.push({ text: e.text, title: e.title });
+    return { value: { isSent: true, channel: 'terminal_bell' } };
+  });
   on('process.run', (_$: unknown, e: Run) => {
     seen.runs.push(e);
     if (e.argv[2] === 'append' && world.hangAppend) return new Promise(() => {});
@@ -72,20 +70,6 @@ export function session(on: any, world: World = {}): Seen {
     return { value: { exitCode: 0, stdout, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } };
   });
   return seen;
-}
-
-// Starts the turn, which is also where the module loads. A Claude Code without the `ui.notify` event (the floor,
-// 2.1.287, among them) refuses a handler for it there, at the first call on `$`, not at `on(...)`:
-// `canNotify` is then false and the test logs itself as skipped, the runner having no skip of its own.
-export async function startNotifying($: any, seen: Seen, name: string): Promise<boolean> {
-  try {
-    await $.turn.start({ text: 'go', turnId: 'm1' });
-  } catch (e) {
-    if (!String(e).includes('"ui.notify" is not an event')) throw e;
-    seen.canNotify = false;
-    console.log(`skipped (this Claude Code has no ui.notify event): ${name}`);
-  }
-  return seen.canNotify;
 }
 
 export type Engine = {

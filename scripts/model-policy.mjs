@@ -22,7 +22,6 @@ import { isMain } from "./is-main.mjs";
 import { sectionText } from "./md-sections.mjs";
 import { loadTable, parsePool, rank, resolveModel } from "./model-pool.mjs";
 import { sha256Hex } from "./plan-assemble.mjs";
-import { installedVersion } from "./platform-sources.mjs";
 import { PRICING, compareSegments, parseModelId } from "./pricing.mjs";
 
 export const POLICY_PATH = fileURLToPath(new URL("../references/model-policy.json", import.meta.url));
@@ -305,13 +304,13 @@ export function parseDrafterFactsTag(description) {
 }
 
 // What the ladder climbs on for an implementer's next attempt: its verified failures, and the effort a
-// retry can raise. Only a retry uses the effort, so no first attempt pays for a `claude --version`.
+// retry can raise. Only a retry uses the effort, so no first attempt reads the settings files.
 export function attemptFacts({ failures, ceiling, env = process.env, cwd = process.cwd() }) {
   const retried = failures > 0;
   return {
     failures,
     baseEffort: retried ? resolveEffort({ env, cwd, model: ceiling }).effort : null,
-    effortReachable: retried && perDispatchEffort({ env, version: installedVersion().version }).reachable,
+    effortReachable: retried && perDispatchEffort({ env }).reachable,
   };
 }
 

@@ -123,8 +123,8 @@ what comes next, `depthBand` is this session's band and `depthReset` the reset r
 3. **Dispatch devcycle:implementer** with that brief only, never session history or other tasks'
    reports, on the `dispatchModel` `task-dispatch.mjs` prints (no override when `null`) and, unless its
    `effort` is `inherit`, with that as the Agent tool's `effort` (`agent-effort-parameter` row;
-   `references/model-routing.md` § Roles), in a `Bash`-free response if `references/delegation.md`
-   § One Bash call per response binds. The dispatch prompt never
+   `references/model-routing.md` § Roles), in a `Bash`-free response (`references/delegation.md`
+   § One Bash call per response). The dispatch prompt never
    instructs the implementer to commit, stage, or push. Immediately before it, give the brief to
    `task-dispatch.mjs --role implementer` (a fix pass adds
    `--round <n>`; add `--steps-unspecified` when a step fails to name its file and expected behavior) on stdin as a quoted heredoc (`<<'EOF'`) — one `node` call, nothing chained to it,
