@@ -570,6 +570,7 @@ mode's classifier, so the module is the one path to the terminal. `$.ui.notify` 
 user's `preferredNotifChannel`. Where a Claude Code build has no `$.ui.notify`, the relay does nothing; CI's two pinned versions lack the event, so `tests/mod/harness.ts` registers the handler only for `tests/mod/notify.test.ts`, which runs only where the CLI knows it.]
 [2026-11-25: "CI's two pinned versions" are those of that date; `.github/claude-code/package.json` names the versions CI tests now.]
 [2026-12-18: the module no longer attaches a budget note to `context`; the subagent budget was removed, see `docs/decisions/README.md`.]
+[2026-12-24: every supported release (2.1.354 and later) has `$.ui.notify`, so `tests/mod/harness.ts` now registers the handler in every hooks test.]
 
 ## (k) Headless `claude -p` as a driven session
 
