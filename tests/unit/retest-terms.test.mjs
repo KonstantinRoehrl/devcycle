@@ -110,3 +110,30 @@ test("devcycle's own terms file covers its own docs", () => {
   const docs = Object.fromEntries(STAMPED_DOCS.map((path) => [path, readFileSync(join(ROOT, path), "utf8")]));
   assert.deepEqual(termsErrors(JSON.parse(readFileSync(join(ROOT, TERMS_JSON), "utf8")), docs), []);
 });
+
+test("a markdown escape in a changelog line does not hide a term, and the line is reported as published", () => {
+  const line = "* Fixed agent\\_type and BASH\\_MAX\\_TIMEOUT\\_MS";
+  for (const term of ["agent_type", "BASH_MAX_TIMEOUT_MS"]) {
+    const escaped = run({
+      registry: registry({ items: { "doc.md": { "A-1": { terms: [term] } } } }),
+      releases: [{ version: "2.1.13", lines: [line] }, { version: "2.1.10", lines: [] }],
+    });
+    assert.deepEqual(escaped.fired.map((f) => [f.key, f.matches]), [["A-1", [{ version: "2.1.13", line }]]], term);
+  }
+});
+
+test("a changelog with no release is unknown even when nothing is left to read, and a readable one is not", () => {
+  const nothingLeft = { registry: registry({ readThrough: "2.1.13" }) };
+  assert.deepEqual(run({ ...nothingLeft, releases: changelogReleases("") }).unknown, ["the changelog read covers no release"]);
+  assert.deepEqual(run(nothingLeft).unknown, []);
+});
+
+test("a model release line fires every register entry that names a model release as its retest trigger", () => {
+  const docs = Object.fromEntries(STAMPED_DOCS.map((path) => [path, readFileSync(join(ROOT, path), "utf8")]));
+  const terms = JSON.parse(readFileSync(join(ROOT, TERMS_JSON), "utf8"));
+  for (const line of ["* Added Claude Opus 9, $4/$20 per Mtok", "* Claude Opus 9 is now the default Opus model"]) {
+    const releases = [{ version: "99.0.0", lines: [line] }, { version: terms.readThrough, lines: [] }];
+    const keys = firedTriggers({ registry: terms, docs, releases, installed: "99.0.0" }).fired.map((f) => f.key);
+    for (const key of ["A-1", "A-2", "A-3", "A-4"]) assert.ok(keys.includes(key), `${key} did not fire on ${line}`);
+  }
+});

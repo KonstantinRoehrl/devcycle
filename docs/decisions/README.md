@@ -11,9 +11,11 @@ are evidence of their moment — they get a forward pointer here, never a rewrit
 
 **Why:** every Claude Code release made every stamp read `behind`, so the output said nothing and nobody ran it. A retest trigger is prose, which no script can match, so the words are written down by hand.
 
-**Choices:** bug-fix lines count too, as the maintainer decided on 2026-12-24: more lines to read, fewer changes missed. One recorded release, `readThrough`, clears the lines that turned out not to matter, so a stamp still means that its fact was verified again. A changelog that cannot be read exits 3, never 0.
+**Choices:** bug-fix lines count too, as the maintainer decided on 2026-12-24: more lines to read, fewer changes missed. Moving one recorded release, `readThrough`, clears every line read up to it. An affected item that could not be probed again keeps its old stamp and gets a dated note, so a stamp still means that its fact was verified again. A changelog that cannot be read exits 3, never 0.
 
 **Not done:** the three code files that carry stamps have no terms. No step checks that a `claude -p` session loads the plugin, because no free way to do that is known.
+
+**Supersedes:** `staleness` comparing each stamp with the installed version, exiting 0 and gating nothing, which never had an entry of its own.
 
 ## 2026-12-24 — The mechanical sweep is removed (#648)
 

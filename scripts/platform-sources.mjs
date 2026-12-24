@@ -236,7 +236,10 @@ async function triggerReport(installed, changelogPath) {
   }
   lines.push(...unknown.map((reason) => `${reason}: unknown`));
   lines.push(`staleness: ${checked} stamps against Claude Code ${installed.version} (${installed.source}), changelog read through ${registry.readThrough} — ${fired.length} fired, ${unknown.length} unknown`);
-  if (fired.length) lines.push(`Read each line above, re-verify and re-stamp what it changed, then set readThrough in ${TERMS_JSON} to ${installed.version}.`);
+  if (fired.length) {
+    const next = unknown.length ? `. Do not move readThrough in ${TERMS_JSON} until the whole range has been read.` : `, then set readThrough in ${TERMS_JSON} to ${installed.version}.`;
+    lines.push(`Read each line above, re-verify and re-stamp what it changed${next}`);
+  }
   return { text: lines.join("\n"), code: fired.length ? 1 : unknown.length ? 3 : 0 };
 }
 

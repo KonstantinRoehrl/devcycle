@@ -2,7 +2,7 @@
 import "./helpers.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync, writeFileSync } from "node:fs";
+import { cpSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { spawnSync } from "node:child_process";
 import { SOURCES_JSON, isAllowedUrl, sourcesErrors, readSources, installedVersion, stampStatus, digestFreshness, fetchSource } from "../../scripts/platform-sources.mjs";
@@ -245,6 +245,37 @@ test("staleness exits 3 when the changelog does not cover the range, so an unrea
   assert.equal(short.status, 3, short.stdout + short.stderr);
   assert.match(short.stdout, /the changelog read covers 98\.0\.0 to 99\.0\.0, not .*: unknown$/m);
   assert.equal(triggerRun([], { installed: "99.0.1" }).status, 3);
+});
+
+test("staleness exits 3 on an empty changelog even when no release is left to read, and 0 on a readable one", () => {
+  const { readThrough } = JSON.parse(readFileSync(join(REPO_ROOT, TERMS_JSON), "utf8"));
+  const file = join(makeTempDir("platform-changelog-"), "changelog.md");
+  const check = (text) => {
+    writeFileSync(file, text);
+    return spawnSync(process.execPath, [SCRIPT, "staleness", "--installed", readThrough, "--changelog", file], { encoding: "utf8" });
+  };
+  const empty = check("");
+  assert.equal(empty.status, 3, empty.stdout + empty.stderr);
+  assert.match(empty.stdout, /^the changelog read covers no release: unknown$/m);
+  const read = check(`**${readThrough}**\n\n* Changed compaction\n`);
+  assert.equal(read.status, 0, read.stdout + read.stderr);
+});
+
+// A copy of the script and the docs it reads, with one stamp broken so that part of the run is unknown.
+test("staleness does not advise moving readThrough while part of the range is unknown", () => {
+  const dir = makeTempDir("platform-checkout-");
+  for (const path of ["scripts", "workflows", "docs/platform-assumptions", "docs/platform-notes.md", "references/platform-sources.md"])
+    cpSync(join(REPO_ROOT, path), join(dir, path), { recursive: true });
+  const facts = join(dir, "references/platform-sources.md");
+  writeFileSync(facts, readFileSync(facts, "utf8").replace(/(verified against Claude Code \d+\.\d+)\.\d+( on )/, "$1$2"));
+  const { readThrough } = JSON.parse(readFileSync(join(dir, TERMS_JSON), "utf8"));
+  const changelog = join(dir, "changelog.md");
+  writeFileSync(changelog, `**99.0.0**\n\n* Changed compaction\n**${readThrough}**\n\n* Nothing\n`);
+  const res = spawnSync(process.execPath, [join(dir, "scripts/platform-sources.mjs"), "staleness", "--installed", "99.0.0", "--changelog", changelog], { encoding: "utf8" });
+  assert.equal(res.status, 1, res.stdout + res.stderr);
+  assert.match(res.stdout, / fired, 1 unknown\n/);
+  assert.match(res.stdout, /Do not move readThrough in docs\/platform-assumptions\/retest-terms\.json until the whole range has been read\.\n$/);
+  assert.doesNotMatch(res.stdout, /set readThrough/);
 });
 
 test("fetchSource takes a larger byte cap from its caller than the source list's", async () => {

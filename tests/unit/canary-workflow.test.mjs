@@ -9,7 +9,7 @@ import { chmodSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { spawnSync } from "node:child_process";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
-import { stepScript } from "./workflow-yaml.mjs";
+import { parseJobs, stepScript } from "./workflow-yaml.mjs";
 
 const PIN_STEP = "Re-run what failed on the pinned Claude Code";
 
@@ -198,4 +198,28 @@ test("the confirmation step retries the install on latest in the clean latest co
   assert.match(script, /claude plugin install devcycle@devcycle/);
   const block = text.slice(text.indexOf("id: plugin_install_confirm"));
   assert.match(block.slice(0, block.indexOf("run:")), /CLAUDE_CONFIG_DIR: \$\{\{ runner\.temp \}\}\/canary-config/);
+});
+
+// The canary's bump PR for a dropped flag has to fail its own CI, so Validate runs the same check.
+test("Validate's plugin-load job fails when claude --help no longer lists a flag the driver passes", () => {
+  const name = "Check that claude --help still lists every flag the unattended driver passes";
+  const workflow = readFileSync(".github/workflows/validate.yml", "utf8");
+  assert.ok(parseJobs(workflow)["plugin-load"].some((line) => line.trim() === `- name: ${name}`), `plugin-load has no step named "${name}"`);
+  const runStep = (stubFail) => {
+    const dir = makeTempDir("validate-flags-");
+    const bin = join(dir, "bin");
+    mkdirSync(bin);
+    for (const stubbed of ["claude", "node"]) {
+      writeFileSync(join(bin, stubbed), STUB);
+      chmodSync(join(bin, stubbed), 0o755);
+    }
+    return spawnSync("bash", ["-e", "-c", stepScript(workflow, name)], {
+      cwd: dir,
+      encoding: "utf8",
+      env: { PATH: `${bin}:${process.env.PATH}`, HOME: dir, RUNNER_TEMP: dir, STUB_DIR: dir, STUB_FAIL: stubFail },
+    });
+  };
+  assert.equal(runStep("").status, 0);
+  assert.notEqual(runStep("node scripts/canary-flag-check.mjs=all").status, 0);
+  assert.notEqual(runStep("claude --help=all").status, 0);
 });

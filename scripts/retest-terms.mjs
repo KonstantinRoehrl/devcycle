@@ -17,6 +17,7 @@ const BULLET = /^\s*[*-] /;
 const PAGE_LINK = /code\.claude\.com\/docs\/en\/([a-z0-9][a-z0-9/-]*)/g;
 const URL_TEXT = /https?:\/\/[^\s)]+/g;
 const PAGE_NAME = /`([a-z0-9][a-z0-9/-]*)` docs page/g;
+const MARKDOWN_ESCAPE = /\\([!-/:-@[-`{-~])/g;
 
 const isPlainObject = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
 const pagesOf = (text) => [...new Set([PAGE_LINK, PAGE_NAME].flatMap((re) => [...text.matchAll(re)].map((m) => m[1])))];
@@ -100,13 +101,19 @@ export function firedTriggers({ registry, docs, releases, installed }) {
         continue;
       }
       const terms = registry.items[path]?.[item.key]?.terms ?? [];
-      // A term such as /goal must not match a docs address; links count through `pages` alone.
-      const hit = (line) => terms.some((t) => line.replace(URL_TEXT, "").toLowerCase().includes(t.toLowerCase())) || linksOneOf(line, item.pages);
+      const hit = (published) => {
+        // The changelog page escapes markdown outside code spans, as in agent\_type.
+        const line = published.replace(MARKDOWN_ESCAPE, "$1");
+        // A term such as /goal must not match a docs address; links count through `pages` alone.
+        return terms.some((t) => line.replace(URL_TEXT, "").toLowerCase().includes(t.toLowerCase())) || linksOneOf(line, item.pages);
+      };
       const matches = releases
         .filter(({ version }) => cmpSemver(version, from) > 0 && cmpSemver(version, installed) <= 0)
         .flatMap(({ version, lines }) => lines.filter(hit).map((line) => ({ version, line })));
       if (matches.length) fired.push({ path, line: item.line, key: item.key, stamped: item.version, matches });
     }
   }
+  // An unread changelog is unknown even when every item already had nothing left to read.
+  if (!newest && !unknown.length) unknown.push("the changelog read covers no release");
   return { checked, fired, unknown };
 }

@@ -2,10 +2,10 @@
   "readThrough": "2.1.358",
   "items": {
     "docs/platform-assumptions/README.md": {
-      "A-1": { "terms": ["compact"] },
-      "A-2": { "terms": ["/code-review", "ultrareview"] },
-      "A-3": { "terms": ["agent team", "nested subagent"] },
-      "A-4": { "terms": ["ultraplan", "plan mode"] },
+      "A-1": { "terms": ["compact", "per Mtok", "now the default"] },
+      "A-2": { "terms": ["/code-review", "ultrareview", "per Mtok", "now the default"] },
+      "A-3": { "terms": ["agent team", "nested subagent", "per Mtok", "now the default"] },
+      "A-4": { "terms": ["ultraplan", "plan mode", "per Mtok", "now the default"] },
       "A-5": { "terms": ["--bare", "/goal", "/loop"] },
       "A-6": { "terms": ["Claude in Chrome", "/verify"] },
       "A-7": { "terms": ["/usage", "plugin eval"] },
