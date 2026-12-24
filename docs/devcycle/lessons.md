@@ -8,3 +8,9 @@
 - When a task replaces what a probe, gate or helper runs, or adds an importer to a shared helper, grep docs, CONTRIBUTING and source comments for the old name before finishing. [novel:replaced-mechanism-leaves-stale-name-in-docs-and-comments]
 - Keep checkout, worktree add, apply and the shelve verb out of implementer briefs (the dispatch is denied them); for a revert-and-restore, say read git show HEAD:<path> and write it back. [novel:hook-denied-git-verbs-in-dispatch-briefs]
 - When a brief forbids staging, have the coordinator stage a tracked-file deletion (git rm) before the after-capture; an implementer cannot stage, and tests that list tracked files read the missing path. [novel:tracked-deletion-by-no-stage-brief-reds-git-ls-files-test]
+- The Bash tool runs zsh here: quote every glob (`--include='*.mjs'`), and keep a command or a list of paths in an array, because zsh does not split an unquoted variable. [novel:zsh-unquoted-glob-and-unsplit-variable]
+- For a before/after comparison, copy the whole base with `git archive <ref> | tar -x -C <temp dir>`, never chosen files, since a missing module makes every base run crash; tests that call git need a worktree from the coordinator instead. [novel:partial-base-copy-voids-comparison]
+- Plan a new script together with its first non-test importer or stage call, and before removing a stage call grep for the script's other callers, because golden-path fails any script that nothing runs. [novel:new-or-orphaned-script-reds-reachability-legs]
+
+## finish
+- While the version is below 1.0.0, title a breaking change without `!` and name the break in the PR body, because `!` would release v1.0.0. [novel:breaking-marker-would-cut-a-major-release]

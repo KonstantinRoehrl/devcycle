@@ -10,10 +10,11 @@ graphify-out/
 # checkout, at every load; they are the CLI's, not this repo's.
 .claude-plugin/types/
 # A contributor's .claude/ holds Claude Code's local settings and worktree checkouts, so only
-# devcycle's own instructions file and its one repo-local `release` skill are tracked; any other
-# skill a contributor keeps under .claude/skills/ stays untracked.
+# devcycle's own instructions files (CLAUDE.md, devcycle-instructions.json) and its one repo-local
+# `release` skill are tracked; any other skill a contributor keeps under .claude/skills/ stays untracked.
 .claude/*
 !.claude/CLAUDE.md
+!.claude/devcycle-instructions.json
 !.claude/skills/
 .claude/skills/*
 !.claude/skills/release/

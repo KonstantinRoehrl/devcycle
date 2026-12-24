@@ -240,6 +240,34 @@ test("the sensor's end mark binds by brief and session and records whether the o
   assert.equal(markEnded({ root: w.root, sessionId: "other", transcriptPath, agentId: "a1" }), false);
 });
 
+// Task 5 past its implementer: a1's record is closed, the reviewer's is open, and a2, a task reviewer,
+// was told about the implementer's brief before its own.
+function reviewerNamingBothBriefs({ implementer = { agentId: "a1", endedAt: "2026-10-28T08:00:00Z" } } = {}) {
+  const w = world({ agents: { a2: "handback" }, record: { startedAt: "2026-10-28T07:00:00Z", sessionId: SID, ...implementer },
+    meta: { a2: { agentType: "devcycle:task-reviewer" } } });
+  writeInto(w.root, ".devcycle/dispatch/5-reviewer-1-0.json", JSON.stringify({ startedAt: "2026-10-28T08:00:00Z", sessionId: SID }) + "\n");
+  writeFileSync(agentFile(w, "a2"), readFileSync(agentFile(w, "a2"), "utf8")
+    .replace(".devcycle/briefs/5-implementer.md", ".devcycle/briefs/5-implementer.md then .devcycle/briefs/5-reviewer-round-1.md"));
+  return w;
+}
+
+test("a reviewer's stop ends the reviewer's record, though its prompt names the implementer's brief first", () => {
+  const w = reviewerNamingBothBriefs();
+  const before = recordOf(w);
+  assert.equal(markEnded({ root: w.root, sessionId: SID, transcriptPath: agentFile(w, "a2"), agentId: "a2", now: T0 + 2 * 60_000 }), true);
+  assert.deepEqual(recordOf(w), before);
+  const reviewer = recordAt(w, "5-reviewer-1-0");
+  assert.deepEqual([reviewer.agentId, reviewer.endedAt], ["a2", "2026-10-28T08:02:00.000Z"]);
+});
+
+test("a reviewer is never held or bound as the implementer whose brief it names", () => {
+  const w = reviewerNamingBothBriefs({ implementer: {} });
+  assert.deepEqual(holdStop({ root: w.root, sessionId: SID, transcriptPath: agentFile(w, "a2"), agentId: "a2" }), { hold: false });
+  const [d] = health(w, { now: T0 + 60_000 });
+  assert.deepEqual([d.role, d.state, d.agentId], ["implementer", "unbound", null]);
+  assert.equal(recordOf(w).agentId, undefined);
+});
+
 test("a long non-task dispatch is in flight with its last milestone until the final one or its end", () => {
   const w = world({ agents: { p1: "pending-tool" } });
   const p1 = join(w.env.CLAUDE_CONFIG_DIR, "projects", "-repo", SID, "subagents", "agent-p1.jsonl");

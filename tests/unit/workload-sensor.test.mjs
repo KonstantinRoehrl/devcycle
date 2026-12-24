@@ -10,10 +10,10 @@ import { fileURLToPath } from "node:url";
 
 const HOOK = fileURLToPath(new URL("../../hooks/workload-sensor.mjs", import.meta.url));
 
-function stateMd({ stage = "execution", kind = "feature", run = "00000000000000a1", base }) {
+function stateMd({ stage = "execution", kind = "feature", run = "00000000000000a1", base, from = "main" }) {
   return [
     "# devcycle state", `- stage: ${stage}`, "- root: /x",
-    base ? `- branch: topic (cut from main at ${base})` : "- branch: topic", "- request: x",
+    base ? `- branch: topic (cut from ${from} at ${base})` : "- branch: topic", "- request: x",
     `- kind: ${kind}`, "- plan-counts: planned=3 waves=2", `- run: ${run}`,
     "- updated: 2026-08-28T00:00:00Z", "",
   ].join("\n");
@@ -37,6 +37,7 @@ function workloads(runsDir, repoRoot) {
 
 function setup(kind = "feature") {
   const repo = makeRepo();
+  sh("git", ["checkout", "-q", "-b", "topic"], { cwd: repo });
   const base = spawnSync("git", ["-C", repo, "rev-parse", "HEAD"], { encoding: "utf8" }).stdout.trim();
   const runsDir = makeRepo();
   writeInto(repo, ".devcycle/state.md", stateMd({ base, kind }));
@@ -106,6 +107,7 @@ test("writes no phantom zero-diff record before any commit when the recorded bas
 test("writes a workload after a commit when the recorded base is abbreviated", () => {
   const repo = makeRepo();
   const base = spawnSync("git", ["-C", repo, "rev-parse", "HEAD"], { encoding: "utf8" }).stdout.trim().slice(0, 7);
+  sh("git", ["checkout", "-q", "-b", "topic"], { cwd: repo });
   const runsDir = makeRepo();
   writeInto(repo, ".devcycle/state.md", stateMd({ base }));
   writeInto(repo, "f.txt", "hello\nworld\n");
@@ -267,4 +269,216 @@ test("without an annotation, HEAD on an integration branch is a no-op — nothin
   commitAll(repo, "on dev");
   assert.strictEqual(callHook(repo, runsDir).status, 0);
   assert.strictEqual(workloads(runsDir, repo).length, 0);
+});
+
+// --- the base after a rebase: the branch point nearest to HEAD ---
+
+const git = (repo, ...args) =>
+  sh("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", ...args], { cwd: repo }).trim();
+const head = (repo) => git(repo, "rev-parse", "HEAD");
+function commitFile(repo, name, lines) {
+  writeInto(repo, name, Array.from({ length: lines }, (_, i) => `${name} ${i}\n`).join(""));
+  git(repo, "add", name);
+  git(repo, "commit", "-q", "-m", `add ${name}`);
+}
+// A repo on `dev`, cut from main, that ignores the state file, so only the named files are counted.
+function devRepo() {
+  const repo = makeRepo();
+  git(repo, "checkout", "-q", "-b", "dev");
+  writeInto(repo, ".gitignore", ".devcycle/\n");
+  git(repo, "add", ".gitignore");
+  git(repo, "commit", "-q", "-m", "ignore the state directory");
+  return { repo, runsDir: makeRepo() };
+}
+// Runs the sensor and returns [filesChanged, insertions] per workload row.
+function measure(repo, runsDir, state) {
+  writeInto(repo, ".devcycle/state.md", stateMd(state));
+  assert.strictEqual(callHook(repo, runsDir).status, 0);
+  return workloads(runsDir, repo).map((w) => [w.filesChanged, w.insertions]);
+}
+
+test("after a rebase onto an advanced integration branch the record holds only the branch's own changes", () => {
+  const { repo, runsDir } = devRepo();
+  const base = head(repo);
+  git(repo, "checkout", "-q", "-b", "topic");
+  commitFile(repo, "own.txt", 2);
+  git(repo, "checkout", "-q", "dev");
+  commitFile(repo, "others.txt", 9);
+  git(repo, "checkout", "-q", "topic");
+  git(repo, "rebase", "-q", "dev");
+  assert.deepStrictEqual(measure(repo, runsDir, { base, from: "dev" }), [[1, 2]]);
+});
+
+test("a rebase onto the remote copy of the integration branch counts while the local copy is behind", () => {
+  const { repo, runsDir } = devRepo();
+  const base = head(repo);
+  git(repo, "checkout", "-q", "-b", "elsewhere");
+  commitFile(repo, "others.txt", 9);
+  git(repo, "update-ref", "refs/remotes/origin/dev", "HEAD");
+  git(repo, "checkout", "-q", "-b", "topic", "dev");
+  commitFile(repo, "own.txt", 2);
+  git(repo, "rebase", "-q", "origin/dev");
+  assert.deepStrictEqual(measure(repo, runsDir, { base, from: "origin/dev" }), [[1, 2]]);
+});
+
+// `topic` is stacked on `parent`, which is cut from dev.
+function stackedRepo() {
+  const { repo, runsDir } = devRepo();
+  git(repo, "checkout", "-q", "-b", "parent");
+  commitFile(repo, "parent.txt", 5);
+  const base = head(repo);
+  git(repo, "checkout", "-q", "-b", "topic");
+  commitFile(repo, "own.txt", 2);
+  return { repo, runsDir, base };
+}
+
+test("a stacked branch does not count its parent's changes", () => {
+  const { repo, runsDir, base } = stackedRepo();
+  assert.deepStrictEqual(measure(repo, runsDir, { base, from: "parent" }), [[1, 2]]);
+});
+
+test("a stacked branch follows its parent when the parent is amended", () => {
+  const { repo, runsDir, base } = stackedRepo();
+  git(repo, "checkout", "-q", "parent");
+  writeInto(repo, "parent.txt", "amended\n");
+  git(repo, "commit", "-q", "-a", "--amend", "-m", "parent, amended");
+  git(repo, "rebase", "-q", "--onto", "parent", base, "topic");
+  assert.deepStrictEqual(measure(repo, runsDir, { base, from: "parent" }), [[1, 2]]);
+});
+
+test("a stacked branch moved onto the integration branch after its parent was squash-merged counts only its own changes", () => {
+  const { repo, runsDir, base } = stackedRepo();
+  git(repo, "checkout", "-q", "dev");
+  git(repo, "merge", "-q", "--squash", "parent");
+  git(repo, "commit", "-q", "-m", "parent, squashed");
+  commitFile(repo, "others.txt", 9);
+  git(repo, "rebase", "-q", "--onto", "dev", base, "topic");
+  assert.deepStrictEqual(measure(repo, runsDir, { base, from: "parent" }), [[1, 2]]);
+});
+
+test("the recorded base is used when no branch gives a branch point", () => {
+  const { repo, runsDir } = devRepo();
+  git(repo, "checkout", "-q", "-b", "topic");
+  git(repo, "branch", "-q", "-D", "dev", "main");
+  const base = head(repo);
+  commitFile(repo, "own.txt", 2);
+  assert.deepStrictEqual(measure(repo, runsDir, { base, from: "gone" }), [[1, 2]]);
+});
+
+test("with a recorded base, HEAD on an integration branch records nothing", () => {
+  const { repo, runsDir } = devRepo();
+  const base = head(repo);
+  commitFile(repo, "own.txt", 2);
+  assert.deepStrictEqual(measure(repo, runsDir, { base, from: "dev" }), []);
+});
+
+test("a topic branch whose commits the integration branch already holds records nothing", () => {
+  const { repo, runsDir } = devRepo();
+  const base = head(repo);
+  git(repo, "checkout", "-q", "-b", "topic");
+  commitFile(repo, "own.txt", 2);
+  git(repo, "branch", "-q", "-f", "dev", "topic");
+  assert.deepStrictEqual(measure(repo, runsDir, { base, from: "dev" }), []);
+});
+
+test("a cycle started on a topic branch that already has commits counts only what it added since the recorded base", () => {
+  const { repo, runsDir } = devRepo();
+  git(repo, "checkout", "-q", "-b", "topic");
+  commitFile(repo, "earlier.txt", 400);
+  const base = head(repo);
+  commitFile(repo, "own.txt", 2);
+  assert.deepStrictEqual(measure(repo, runsDir, { base, from: "dev" }), [[1, 2]]);
+});
+
+function amendParent(repo) {
+  git(repo, "checkout", "-q", "parent");
+  writeInto(repo, "parent.txt", "amended\n");
+  git(repo, "commit", "-q", "-a", "--amend", "-m", "parent, amended");
+}
+
+test("a branch cut from origin/<branch> keeps following that branch after it is amended", () => {
+  const { repo, runsDir, base } = stackedRepo();
+  amendParent(repo);
+  git(repo, "update-ref", "refs/remotes/origin/parent", "HEAD");
+  git(repo, "rebase", "-q", "--onto", "parent", base, "topic");
+  git(repo, "branch", "-q", "-D", "parent");
+  assert.deepStrictEqual(measure(repo, runsDir, { base, from: "origin/parent" }), [[1, 2]]);
+});
+
+test("a backticked cut annotation is read like a bare one", () => {
+  const { repo, runsDir, base } = stackedRepo();
+  assert.deepStrictEqual(measure(repo, runsDir, { base: `\`${base}\``, from: "`parent`" }), [[1, 2]]);
+});
+
+test("a stacked branch that merges the integration branch after its parent was squash-merged counts only its own changes", () => {
+  // The parent's old tip and the integration branch share no line of history after the squash.
+  const { repo, runsDir, base } = stackedRepo();
+  git(repo, "checkout", "-q", "dev");
+  git(repo, "merge", "-q", "--squash", "parent");
+  git(repo, "commit", "-q", "-m", "parent, squashed");
+  commitFile(repo, "others.txt", 900);
+  git(repo, "checkout", "-q", "topic");
+  git(repo, "merge", "-q", "--no-edit", "dev");
+  assert.deepStrictEqual(measure(repo, runsDir, { base, from: "parent" }), [[1, 2]]);
+});
+
+test("of two unrelated branch points the one with fewer changed lines is taken, whichever is found first", () => {
+  // The parent is not merged, so neither point is exact: the recorded base also counts others.txt,
+  // and the integration branch point also counts parent.txt.
+  const measured = (othersLines) => {
+    const { repo, runsDir, base } = stackedRepo();
+    git(repo, "checkout", "-q", "dev");
+    commitFile(repo, "others.txt", othersLines);
+    git(repo, "checkout", "-q", "topic");
+    git(repo, "merge", "-q", "--no-edit", "dev");
+    return measure(repo, runsDir, { base, from: "parent" });
+  };
+  assert.deepStrictEqual(measured(1), [[2, 3]]);
+  assert.deepStrictEqual(measured(900), [[2, 7]]);
+});
+
+test("a default branch named only by init.defaultBranch is shared, so HEAD on it records nothing", () => {
+  const repo = makeRepo(); const runsDir = makeRepo();
+  git(repo, "config", "init.defaultBranch", "trunk");
+  git(repo, "checkout", "-q", "-b", "trunk");
+  const base = head(repo);
+  commitFile(repo, "own.txt", 2);
+  assert.deepStrictEqual(measure(repo, runsDir, { base }), []);
+});
+
+test("'nothing to record' is remembered for the same HEAD and stage", () => {
+  // A recorded sha the repository no longer holds is an answer too, not a failed call.
+  for (const recorded of [null, "deadbeef"]) {
+    const { repo, runsDir } = devRepo();
+    const base = head(repo);
+    git(repo, "checkout", "-q", "-b", "topic");
+    commitFile(repo, "own.txt", 2);
+    git(repo, "branch", "-q", "-f", "dev", "topic");
+    const state = { base: recorded ?? base, from: "dev" };
+    assert.deepStrictEqual(measure(repo, runsDir, state), []);
+    git(repo, "branch", "-q", "-f", "dev", base); // a second search would now find something
+    assert.deepStrictEqual(measure(repo, runsDir, state), [], `recorded ${state.base}: searched again`);
+    assert.deepStrictEqual(measure(repo, runsDir, { ...state, stage: "finish" }), [[1, 2]]);
+  }
+});
+
+test("a failed git call is not remembered as 'nothing to record'", () => {
+  const { repo, runsDir } = devRepo();
+  const base = head(repo);
+  git(repo, "checkout", "-q", "-b", "topic");
+  git(repo, "branch", "-q", "-D", "main");
+  commitFile(repo, "own.txt", 2);
+  // `dev` names a commit the repository does not hold, so its merge-base fails.
+  writeInto(repo, ".git/refs/heads/dev", `${"deadbeef".repeat(5)}\n`);
+  assert.deepStrictEqual(measure(repo, runsDir, { base: null }), []);
+  writeInto(repo, ".git/refs/heads/dev", `${base}\n`);
+  assert.deepStrictEqual(measure(repo, runsDir, { base: null }), [[1, 2]]);
+});
+
+test("the workload sensor is the one hook no tool call waits for", () => {
+  // The guards must answer before the call runs, the leftover sensor prints a report, and the dispatch
+  // sensor reads the file the process sensor writes, so only this one may run in the background.
+  const { hooks } = JSON.parse(readFileSync(new URL("../../hooks/hooks.json", import.meta.url), "utf8"));
+  const background = Object.values(hooks).flat().flatMap((entry) => entry.hooks).filter((hook) => hook.async);
+  assert.deepEqual(background.map((hook) => /([\w-]+\.mjs)/.exec(hook.command)[1]), ["workload-sensor.mjs"]);
 });

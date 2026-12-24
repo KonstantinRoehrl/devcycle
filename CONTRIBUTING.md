@@ -134,7 +134,7 @@ Adding a stage, knob or state row needs no bump, only the contract fixture updat
 
 ### Moving an entry script
 
-When an entry script moves, its old path keeps a stub that forwards to the new owner and keeps the old exit semantics, until #608 removes every stub (`docs/design/README.md` § 20.3). The stub's header names #608 and that section, one unit test covers it, and it gains no behaviour of its own. `node scripts/xref-check.mjs` is the first: it runs `node scripts/validate.mjs --check 4,40,41`.
+When an entry script moves, its old path keeps a stub that forwards to the new owner and keeps the old exit semantics, until #608 removes every stub (`docs/design/README.md` § 20.3). The stub's header names #608 and that section, one unit test covers it, and it gains no behaviour of its own. `node scripts/xref-check.mjs` is the first: it runs `node scripts/validate.mjs --check 4,40,41`. `node scripts/contract-staleness-check.mjs` is the second: it prints `self-dev-check.mjs`'s evidence-contract comparison.
 
 ## Before opening a PR
 
@@ -148,6 +148,9 @@ node scripts/redaction-check.mjs      # no machine paths, session ids, or deny-l
 node scripts/duplication-check.mjs    # duplicated prose across commands/skills/playbooks/agents/references, and within a file — CI
 node scripts/temp-dir-check.mjs       # temp dirs created outside makeTempDir, which owns removing them — CI
 node scripts/budget-decisions.mjs --lower   # lowers every measured size ceiling above its figure, no decision entry needed; `--check-raises --base <ref>` fails a raise with no `budget:` line (CI runs it on PRs) — local
+node scripts/repo-instructions.mjs --paths <path,path>   # prints what the command in .claude/devcycle-instructions.json says for those files or directories (here: this section) — local
+node scripts/fast-path.mjs review --class <class>   # the fast path's bookkeeping after its commit: writes and checks .devcycle/reports/fast.md, runs the routine tier's risk scan and prints what the reviewer dispatch needs — local
+node scripts/fast-path.mjs close --status <status> --rounds <n>   # the fast path's close-out: checks the review, writes the status file and the stage row, sets stage: finish and prints the handoff block — local
 node scripts/stop-cycle.mjs list      # the cycles /devcycle:stop can stop, each with its stage and branch — local
 node scripts/stage-log.mjs read --state .devcycle/state.md --stage <stage>   # what a stage logged as finished, which is what a resume skips — local
 node scripts/citation-grammar.mjs     # the citation grammar's worklist (back-edge, owner-sentence, bare-read, bare-exists; --references: references nothing reads); exits 1 while any remain — local
@@ -280,7 +283,9 @@ squash-merged and the title becomes the squash subject, which drives the semver 
 (`fix:`→patch, `feat:`→minor, `!`→major), the changelog entry, and the
 release tag (`devcycle--vX.Y.Z`). Reserve `feat:` for substantial user-facing
 improvements; routine work — engine swaps, doc edits, refactors, small fixes — takes
-`refactor:`/`fix:`/`docs:`/`chore:` so the automated bump reflects real impact. A
+`refactor:`/`fix:`/`docs:`/`chore:` so the automated bump reflects real impact.
+While the version is below 1.0.0, leave the `!` out of every title and commit subject, because it
+would release v1.0.0; name the break in the PR body and the changelog instead. A
 malformed title fails CI; one that slipped through would ship no release. Evidence for
 behavior changes goes in the PR description; the structural checks above are the only
 merge gate.
@@ -405,12 +410,10 @@ notes come from the PR title rather than from a commit range.
 
 ### Watching a fix past release: the maintainer-cohort check
 
-`doctor --json`'s `verification.resolvedIn` tells one user whether a `resolved-in:` fix held for
-*their* own runs (the markdown report no longer renders the line), but no local journal sees
-whether it held fleet-wide. After a `resolved-in:` release ships, watch
-`gh issue list --label culprit:<slug> --label from-doctor` for that culprit-id: if new issues
-keep arriving post-release, the fix did not hold across the userbase even though it may show
-`held` in an individual doctor report.
+`doctor`'s "did it hold" check tells one user whether a promoted lesson held for *their* own runs, but
+no local journal sees whether a released fix held fleet-wide. After a release that fixes a culprit,
+watch `gh issue list --label culprit:<slug> --label from-doctor` for that culprit-id: if new issues
+keep arriving, the fix did not hold across the userbase.
 
 This is a maintainer habit, not a script. Automating it would need issue-tracker credentials no
 local run has, and would be one more surface to keep honest for a signal only a human should

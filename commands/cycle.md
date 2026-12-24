@@ -71,14 +71,11 @@ node "${CLAUDE_PLUGIN_ROOT}/scripts/resolve-knobs.mjs" \
 6. **Mark** the stage in progress:
    `node "${CLAUDE_PLUGIN_ROOT}/scripts/handoff-mark.mjs" --state .devcycle/state.md --pending`.
 
-While reading the plugin version, also run the evidence-contract staleness preflight: `node
-"${CLAUDE_PLUGIN_ROOT}/scripts/contract-staleness-check.mjs" --plugin-root "${CLAUDE_PLUGIN_ROOT}"
---repo-root <the target repo root>`. It is advisory and never blocks — on a `stale` line, surface
-its reinstall warning to the user before triage; any other line proceeds silently. Alongside it, run
-the self-development preflight: `node "${CLAUDE_PLUGIN_ROOT}/scripts/self-dev-check.mjs" --preflight
---repo <the target repo root>`. It is inert unless the repo under work is this plugin's own source,
-and advisory even there (every outcome exits 0) — but it records the installed-plugin baseline the
-finish stage's landing gate reads. Surface any line it prints alongside the staleness warning.
+While reading the plugin version, also run the self-development preflight: `node
+"${CLAUDE_PLUGIN_ROOT}/scripts/self-dev-check.mjs" --preflight --repo <the target repo root>`. It is
+inert unless the repo under work is this plugin's own source, and advisory even there (every outcome
+exits 0) — but it records the installed-plugin baseline the finish stage's landing gate reads.
+Surface any line it prints before triage, a reinstall warning above all.
 
 ## Triage the input
 
@@ -112,24 +109,26 @@ Triage first writes the request text (the issue body, for an issue) to `.devcycl
 
 **The confirmation, one question, always.** No verdict is ever acted on automatically. State in
 the question itself the entry stage the maturity verdict picked **and why**, the kind verdict,
-and the size verdict when one fired. Offer: **confirm** · **start at scoping instead**, the
-input being less settled than it reads · **take the offered short path**, only when one is on
-the table · **run the full pipeline**. When the entry stage is brainstorm and `ticket-readiness.mjs`
-reported `ready`, the question also says the ticket will be used as the spec, so confirming carries
-it (`references/brainstorm-ticket.md` owns the flow). Declined → the verdict is discarded, the normal
-maturity/kind walk applies, and nothing extra is recorded.
+the size verdict when one fired, and, for trivial or routine, the command
+`.claude/devcycle-instructions.json` declares, if any. Offer: **confirm** · **start at scoping
+instead**, the input being less settled than it reads · **take the offered short path**, only when
+one is on the table · **run the full pipeline**. When the entry stage is brainstorm and
+`ticket-readiness.mjs` reported `ready`, the question also says the ticket will be used as the spec,
+so confirming carries it (`references/brainstorm-ticket.md` owns the flow). Declined → the verdict is
+discarded, the normal maturity/kind walk applies, and nothing extra is recorded.
 
 Once confirmed, write `- kind: <the confirmed requestKind>` onto `.devcycle/state.md` — the exact
 form `- kind: <feature|bug|refactor|audit|docs|chore>` — and `- size: <trivial|routine|bulk|none>`
 (the confirmed short path), and append the triage run-record line:
-`run-record.mjs append --run <runId> --kind triage --requestKind <feature|bug|refactor|audit|docs|chore> --entryStage <the confirmed entry stage> [--size <trivial|routine|bulk>]`
-(`--size` only when a short path was confirmed). Written once per cycle, it gives doctor `requestKind`
-independently of the workload record. Once `stage:` names the entry stage, rerun § Before the first confirmation's step 6: turns count under the stage it prints.
+`run-record.mjs append --run <runId> --kind triage --requestKind <feature|bug|refactor|audit|docs|chore> --entryStage <the confirmed entry stage> [--size <trivial|routine|bulk>] --expectedFiles <1-2|3-10|11-30|31+|unknown> --expectedPackages <1|2-3|4+|unknown>`
+(`--size` only when a short path was confirmed; the last two are your guess from the request alone, never shown or asked: the files the finished diff changes, tests and docs included, and its packages (nearest manifest directory, else repo root)). Written once per cycle, it gives doctor `requestKind` independently of the workload record. Once `stage:` names the entry stage, rerun § Before the first confirmation's step 6: turns count under the stage it prints.
 
 On a confirmed short path, rewrite the state file with `stage: fast-path` (trivial or routine),
 `stage: sweep`, or `stage: audit` and enter that playbook from the walk below. For the sweep this is gate 1 of a
 two-step confirm; the second gate is the concrete file list and verify command, which the sweep
-playbook owns and runs before any agent edits.
+playbook owns and runs before any agent edits. On trivial or routine, run once, before the playbook's first step,
+`node "${CLAUDE_PLUGIN_ROOT}/scripts/repo-instructions.mjs" --paths <the request's paths, comma-separated, else .>`;
+a non-zero exit is reported and never blocks.
 
 ## Stage walk
 

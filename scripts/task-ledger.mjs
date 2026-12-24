@@ -41,7 +41,7 @@ export function parseLedgerLine(line) {
 }
 
 const ledgerText = (ledgerPath) => (existsSync(ledgerPath) ? readFileSync(ledgerPath, "utf8") : "");
-const ledgerEntries = (ledgerPath) => ledgerText(ledgerPath).split("\n").map(parseLedgerLine).filter(Boolean);
+export const ledgerEntries = (ledgerPath) => ledgerText(ledgerPath).split("\n").map(parseLedgerLine).filter(Boolean);
 export const taskEntries = (ledgerPath, task) => ledgerEntries(ledgerPath).filter((e) => e.task === task);
 
 // A ledger's `Plan:` preamble names the plan its lines belong to (references/resume.md § The state
@@ -52,15 +52,17 @@ export function ledgerPlan(ledgerPath) {
   return ledgerText(ledgerPath).match(LEDGER_PLAN_RE)?.[1] ?? null;
 }
 
-// The ledger's plan text for a plan task, or null when there is none to read: no plan named, no
-// plan file, or a task id that is no plan task number (`fast`, `sweep`).
-function taskPlanText(ledgerPath, task) {
+// The text of the plan the ledger names, or null when it names none or the file is absent.
+export function ledgerPlanText(ledgerPath) {
   const plan = ledgerPlan(ledgerPath);
-  if (!plan || !/^\d+$/.test(task)) return null;
+  if (!plan) return null;
   // The preamble's path is relative to the checkout whose .devcycle/ holds the ledger.
   const planPath = isAbsolute(plan) ? plan : join(dirname(dirname(ledgerPath)), plan);
   return existsSync(planPath) ? readFileSync(planPath, "utf8") : null;
 }
+
+// That text for a plan task: null too for an id that is no plan task number (`fast`, `sweep`).
+const taskPlanText = (ledgerPath, task) => (/^\d+$/.test(task) ? ledgerPlanText(ledgerPath) : null);
 
 // A task's gate command through the ledger's plan, or null when there is none to resolve.
 export function taskGate(ledgerPath, task) {

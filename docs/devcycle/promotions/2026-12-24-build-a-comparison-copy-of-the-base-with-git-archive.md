@@ -1,0 +1,14 @@
+# Build a comparison copy of the base with git archive
+- promotion-type: doc-edit
+- cluster-signature: novel:partial-base-copy-voids-comparison|6 occurrences|5 sessions
+- files-touched: docs/devcycle/lessons.md
+- affected-files: **
+- landed: 2026-12-24
+- commit: 
+- plugin-version: 0.41.5
+- sourced-from-memory: false
+- culprit-id: novel:partial-base-copy-voids-comparison
+- rung: r2
+- audience: repo-devs
+- verify: journal-recurrence
+- aliases: 

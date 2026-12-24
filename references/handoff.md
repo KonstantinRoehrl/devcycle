@@ -58,7 +58,7 @@ no such tool, say so and go on: a missing notification never holds a handoff. In
 driven session the call changes nothing.
 
 The run's `workload` record is not a boundary instruction: the `hooks/workload-sensor.mjs`
-commit-sensor refreshes it on each commit, so no `stage` boundary carries a step to write it.
+commit-sensor owns writing it, so no `stage` boundary carries a step for it.
 
 `Context depth:` is measured, not estimated: at every boundary this file names, run the depth
 probe the stage budget names —
@@ -99,7 +99,7 @@ fixed row gives its own; a `Reset rule` row takes the one the reset rule picks, 
 | execution → branch-review | Reset rule |
 | branch-review → on-device | Fresh session |
 | branch-review → finish (no rendered surface) | Reset rule |
-| fast-path → finish | Reset rule |
+| fast-path → finish | Continue |
 | sweep → finish | Reset rule |
 | on-device → finish | Reset rule |
 | on-device → on-device (Fix) | Fresh session |
@@ -108,7 +108,7 @@ fixed row gives its own; a `Reset rule` row takes the one the reset rule picks, 
 | receiving-review → brainstorm (reopen recommended) | Reset rule |
 | finish → (end) | Continue |
 
-Bias control at branch review lives in `playbooks/reviewing-code.md` § 4: every lens reviewer and the refutation reader is a fresh-context subagent, so the session that ran execution only orchestrates, and the reset rule decides `execution → branch-review` like any `Reset rule` row. The two `Fresh session` rows (the app and browser environment, not cost) and the two `Continue` rows are fixed: the reset rule never decides them.
+Bias control at branch review lives in `playbooks/reviewing-code.md` § 4: every lens reviewer and the refutation reader is a fresh-context subagent, so the session that ran execution only orchestrates, and the reset rule decides `execution → branch-review` like any `Reset rule` row. The two `Fresh session` rows (the app and browser environment, not cost) and the three `Continue` rows are fixed: the reset rule never decides them.
 
 **What a `Reset rule` row does.** The depth probe's `reset:` answer, priced for the next stage
 (`scripts/reset-rule.mjs` owns the rule), picks the row's action: `Continue` when it answers

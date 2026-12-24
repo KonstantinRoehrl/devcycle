@@ -208,21 +208,22 @@ function parseArgs(argv, knownFlags) {
   return { flags, knobs, objects };
 }
 
+// A failed git call is a failed measurement, never zero work: throw with git's own message so
+// the finish-stage call fails loudly, while the hook's non-zero-status guard keeps it a no-op.
+function gitOutput(cwd, args) {
+  const r = spawnSync("git", ["-C", cwd, ...args], { encoding: "utf8" });
+  if (r.error || r.status !== 0) {
+    const why = r.error?.message ?? ((r.stderr ?? "").trim() || `exit ${r.status}`);
+    throw new Error(`git ${args.join(" ")} failed in ${cwd}: ${why}`);
+  }
+  return r.stdout ?? "";
+}
+
 // Derives workload counts from git itself rather than the caller, so a workload line always
 // reflects what actually landed between base and HEAD — never a self-reported count.
 export function diffStats(base, cwd = process.cwd()) {
-  // A failed git call is a failed measurement, never zero work: throw with git's own message so
-  // the finish-stage call fails loudly, while the hook's non-zero-status guard keeps it a no-op.
-  const git = (args) => {
-    const r = spawnSync("git", ["-C", cwd, ...args], { encoding: "utf8" });
-    if (r.error || r.status !== 0) {
-      const why = r.error?.message ?? ((r.stderr ?? "").trim() || `exit ${r.status}`);
-      throw new Error(`git ${args.join(" ")} failed in ${cwd}: ${why}`);
-    }
-    return r.stdout ?? "";
-  };
-  const num = git(["diff", "--numstat", `${base}...HEAD`]);
-  const status = git(["diff", "--name-status", `${base}...HEAD`]);
+  const num = gitOutput(cwd, ["diff", "--numstat", `${base}...HEAD`]);
+  const status = gitOutput(cwd, ["diff", "--name-status", `${base}...HEAD`]);
   let insertions = 0, deletions = 0, filesChanged = 0;
   for (const line of num.split("\n").filter(Boolean)) {
     const [add, del] = line.split("\t");
@@ -261,7 +262,7 @@ function helpKind(rest) {
   return at >= 0 ? (rest[at + 1] ?? null) : (rest.find((arg) => arg.startsWith("--kind="))?.slice("--kind=".length) ?? null);
 }
 
-function main() {
+async function main() {
   const [sub, ...rest] = process.argv.slice(2);
   if (sub === "--help") return void process.stdout.write(`${USAGE}\n`);
   if (sub === "append" && rest.includes("--help")) return void process.stdout.write(`${appendUsage(helpKind(rest))}\n`);
@@ -274,7 +275,7 @@ function main() {
   const toplevel = flags.repo ?? gitToplevel(process.cwd());
   const intFields = new Set(["round", "blockingCount", "reviewRound", "retryIndex",
     "filesChanged", "filesCreated", "filesDeleted", "insertions", "deletions",
-    "plannedTaskCount", "waveCount", "filed", "degraded", "tokens", "toolUses", "durationMs",
+    "plannedTaskCount", "waveCount", "tokens", "toolUses", "durationMs",
     "steps", "peakDepth", "window", "toolResultChars", "warned", "refused",
     "inputTokens", "cacheWriteTokens", "cacheReadTokens", "outputTokens", "turns", "continuationOf",
     "specBytes", "planBytes", "tasks", "waves", "drafters", "sourcePrints",
@@ -287,6 +288,7 @@ function main() {
   const objectFields = new Set(["reads"]);
 
   if (sub === "new") {
+    const { runConditions } = await import("./run-conditions.mjs");
     const runId = randomBytes(8).toString("hex");
     writeLine(toplevel, runId, {
       kind: "run",
@@ -298,6 +300,7 @@ function main() {
       profile: flags.profile,
       knobs,
       startedAt: flags.startedAt ?? now(),
+      ...runConditions({ checkout: flags.repo ?? process.cwd() }),
     });
     process.stdout.write(runId + "\n");
   } else if (sub === "append") {
@@ -318,6 +321,11 @@ function main() {
     if (Object.keys(knobs).length) obj.knobs = knobs;
     if (["event", "agent-depth", "agent-trace", "agent-cost", "plan-stats", "session-end", "reset-cost"].includes(obj.kind) && obj.ts === undefined)
       obj.ts = now();
+    // An estimate nobody gave is recorded as unknown, so every new triage row carries both.
+    if (obj.kind === "triage") {
+      obj.expectedFiles ??= "unknown";
+      obj.expectedPackages ??= "unknown";
+    }
     // A driven session records its ending on its drive row, never as session-end: doctor reads this to
     // tell which sessions owe one. A row without it predates session-end records.
     if (obj.kind === "session" && obj.driven === undefined) obj.driven = Boolean(process.env.DEVCYCLE_DRIVE_TOKEN);
@@ -326,14 +334,20 @@ function main() {
     const runId = flags.run;
     if (!runId) die("workload requires --run <runId>");
     if (!flags.base) die("workload requires --base <sha>");
-    let stats;
-    try { stats = diffStats(flags.base, toplevel); } catch (e) { die(e.message); }
+    // The record path is shared by every worktree of the repo; the diff is the calling checkout's own.
+    const checkout = flags.repo ?? process.cwd();
+    let stats, baseCommit;
+    try {
+      stats = diffStats(flags.base, checkout);
+      baseCommit = gitOutput(checkout, ["merge-base", flags.base, "HEAD"]).trim();
+    } catch (e) { die(e.message); }
     const obj = {
       kind: "workload", runId,
       requestKind: flags.requestKind ?? die("workload requires --requestKind"),
       ...stats,
       plannedTaskCount: Number(flags["planned-task-count"] ?? 0),
       waveCount: Number(flags["wave-count"] ?? 0),
+      baseCommit,
     };
     writeLine(toplevel, runId, obj);
   } else {

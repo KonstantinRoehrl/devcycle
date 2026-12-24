@@ -19,7 +19,7 @@ import { PRICING, priceFor, costUSD, provisionalCostUSD, CACHE_WRITE_1H_MULTIPLI
 import { readPromotions } from "./promotions.mjs";
 import { atomicWrite } from "./atomic-write.mjs";
 // The shared verification engine (Wave 2): the one source of the promotion scoreboard, the
-// escalation/retirement candidates and the resolved-in lines, plus the installed plugin version.
+// escalation/retirement candidates, plus the installed plugin version.
 // doctor renders these, never recomputes them — the configDrift engine/renderer precedent.
 import { verify, installedVersion, releaseDates, defaultRunCheck } from "./verification.mjs";
 import { eachRecord } from "./jsonl.mjs";
@@ -447,9 +447,8 @@ export function lifecycle(versionsSeen, band, releaseDatesMap) {
   return preBand && newestSeen === preBand ? "unresolved" : "legacy";
 }
 
-// A run's workload record: every session window of one run carries the same line (the workload
-// sensor rewrites it on each HEAD-advancing commit), so the first member that has one stands for
-// the run. null when no member wrote one.
+// A run's workload record: readRunRecords puts the run's last row on every one of its sessions, so
+// any member that has one stands for the run. null when the run wrote none.
 function runWorkload(members) {
   return members.map((m) => m.workload).find((w) => w) ?? null;
 }
@@ -484,7 +483,10 @@ export function runAggregates(summaries) {
   const out = [];
   for (const [runId, members] of byRun) {
     const wl = runWorkload(members);
-    const changedLines = wl ? wl.insertions + wl.deletions : null;
+    // Planned tasks with nothing changed is a failed measurement, not a small run: such a size is
+    // unknown, so the run gets no band and enters no matched cohort.
+    const sizeUnknown = wl !== null && wl.plannedTaskCount > 0 && wl.filesChanged === 0;
+    const changedLines = wl && !sizeUnknown ? wl.insertions + wl.deletions : null;
     const qualities = members.map((m) => m.quality).filter(Boolean);
     out.push({
       runId,
@@ -495,7 +497,8 @@ export function runAggregates(summaries) {
       changedLines,
       // Raw observed workload counts, straight off the workload record; null (never 0) when the
       // run wrote none, so an absent record never reads as zero work (GC3).
-      filesChanged: wl?.filesChanged ?? null,
+      filesChanged: sizeUnknown ? null : wl?.filesChanged ?? null,
+      sizeUnknown,
       waveCount: wl?.waveCount ?? null,
       costUSD: members.reduce((n, m) => n + (m.costUSD ?? 0), 0),
       excludedRequests: members.reduce((n, m) => n + excludedRequestsOf(m), 0),
@@ -778,9 +781,10 @@ export function emitComplianceCandidates(turns, record) {
   // C1: playbooks/verifying-on-device.md dispatches agents/on-device-driver.md; driving a browser
   // is never the coordinator's. The most expensive session in the corpus cost $271.24 with
   // 103 computer and 38 javascript_tool calls on the main thread.
+  // Bare names only: hooks/hooks.json puts a hook on every `mcp__claude-in-chrome__` call that
+  // denies it from any origin but on-device-driver.
   const BROWSER_TOOLS = new Set([
     "computer", "javascript_tool",
-    "mcp__claude-in-chrome__computer", "mcp__claude-in-chrome__javascript_tool",
   ]);
   const browser = turns.filter((t) => !t.isSidechain && BROWSER_TOOLS.has(t.toolName)).length;
   if (browser > 0)
@@ -822,14 +826,16 @@ export function emitComplianceCandidates(turns, record) {
   if (gp > 0) out.push({ type: complianceType("general-purpose-search"), count: gp, total: dispatches.length, sessions_sampled: 1 });
 
   // C4 (issue #139): reached execution and committed but recorded no workload — the collection the
-  // commit-sensor hook (and finish's final refresh) should have written. GC3-safe by construction:
-  // no commits => silent; audit => silent (requestKind from the independent triage line, never the
-  // absent workload — the non-circular signal); workload present => silent; and a run predating the
-  // triage capture (no triage line) => silent, excluding every historical orphan by construction.
-  const missingCommits = record.commits ?? [];
-  if (missingCommits.length > 0 && !record.workload && record.triage && record.triage.requestKind !== "audit")
-    out.push({ type: complianceType("missing-workload"), commits: missingCommits.length,
-      requestKind: record.triage.requestKind, sessions_sampled: 1 });
+  // commit-sensor hook (and finish's final refresh) should have written. Decided per run, not per
+  // window (readRunRecords' commitRuns): the session that books a commit may not be the one the
+  // sensor wrote the workload in (#668). GC3-safe by construction: no commits => silent; audit =>
+  // silent (requestKind from the independent triage line, never the absent workload — the
+  // non-circular signal); a workload anywhere in the run => silent; and a run predating the triage
+  // capture (no triage line) => silent, excluding every historical orphan by construction.
+  for (const run of record.commitRuns ?? [])
+    if (!run.hasWorkload && run.requestKind && run.requestKind !== "audit")
+      out.push({ type: complianceType("missing-workload"), runId: run.runId, commits: run.commits,
+        requestKind: run.requestKind, sessions_sampled: 1 });
 
   // C5: planning produced a plan (planned tasks recorded) but no agent-depth row names the stage —
   // the dispatch-sensor hook was not loaded or missed, which must not read as "no dispatches".
@@ -995,7 +1001,7 @@ export function readRunRecords(dir = process.env.DEVCYCLE_RUNS_DIR ??
       // firstSeen/lastSeen as dead fields). The run line's runId/pluginVersion/profile/knobs/
       // schemaMismatch are file-scoped, not window-scoped: they apply to every window in the
       // file and do not reset on a `session` line.
-      let runId = null, pluginVersion = null, profile = null, knobs = null, schemaMismatch, triage = null;
+      let runId = null, pluginVersion = null, profile = null, knobs = null, schemaMismatch, triage = null, workload = null;
       let current = null;
       // The driver appends its `drive` row after the session it ran has ended, so the row is run-scoped
       // like `triage`, not window-scoped.
@@ -1027,7 +1033,7 @@ export function readRunRecords(dir = process.env.DEVCYCLE_RUNS_DIR ??
         else if (o.kind === "event") {
           if (current) windows.get(current).events.push(o);
         }
-        else if (o.kind === "workload") { if (current) windows.get(current).workloads.push(o); }
+        else if (o.kind === "workload") { workload = o; if (current) windows.get(current).workloads.push(o); }
         else if (o.kind === "lens-cost") { if (current) windows.get(current).lensCosts.push(o); }
         else if (o.kind === "agent-depth") { if (current) windows.get(current).agentDepths.push(o); }
         else if (o.kind === "agent-trace") { if (current) windows.get(current).agentTraces.push(o); }
@@ -1043,7 +1049,7 @@ export function readRunRecords(dir = process.env.DEVCYCLE_RUNS_DIR ??
       const runWindows = [...windows.values()];
       const planningWindow = [...windows].find(([, w]) => w.stages.some((s) => s.stage === "planning"))?.[0];
       const planningRun = { runId, pluginVersion,
-        plannedTaskCount: runWindows.flatMap((w) => w.workloads).at(-1)?.plannedTaskCount ?? 0,
+        plannedTaskCount: workload?.plannedTaskCount ?? 0,
         planningDepthRows: runWindows.flatMap((w) => w.agentDepths).filter((r) => r.stage === "planning").length };
       // mod-inactive and the COLLECTION GAP line are decided per run, like sensor-inactive, so the
       // comparison rides on the run's first window only. Distinct agentIds, not row counts: a
@@ -1058,13 +1064,17 @@ export function readRunRecords(dir = process.env.DEVCYCLE_RUNS_DIR ??
         onlyInTrace: [...traceIds].filter((id) => !depthIds.has(id)).length };
       const resetRun = { runId, walked: [...walked], latest: current,
         endings: [...new Map(sessionEnds.map((row) => [row.sessionHash, row])).values()] };
+      // missing-workload is decided per run too; it rides on the first window that booked a commit.
+      const commitWindow = [...windows].find(([, w]) => w.commits.length)?.[0];
+      const commitRun = { runId, commits: runWindows.flatMap((w) => w.commits).length,
+        requestKind: triage?.requestKind ?? null, hasWorkload: workload !== null };
       const firstWindow = [...windows.keys()][0];
       for (const [h, w] of windows) {
-        // The run's workload is the last workload line written for the session (a rerun overwrites
-        // an earlier estimate); null when the run wrote none (GC3 — workload-unknown, not zero).
+        // The run's workload is the last workload line in its file, whichever session wrote it (each
+        // supersedes the one before); null when the run wrote none (GC3 — workload-unknown, not zero).
         const rec = { runId, pluginVersion, profile, knobs, schemaMismatch, triage, ...w,
           runDispatches: runWindows.flatMap((x) => x.dispatches),
-          workload: w.workloads.at(-1) ?? null, planningRuns: h === planningWindow ? [planningRun] : [],
+          workload, commitRuns: h === commitWindow ? [commitRun] : [], planningRuns: h === planningWindow ? [planningRun] : [],
           traceRuns: h === firstWindow ? [traceRun] : [], resetRuns: h === firstWindow ? [resetRun] : [],
           drive: drives.length ? "auto" : "manual", driveRuns: h === firstWindow ? [{ runId, rows: drives }] : [] };
         const prior = bySession.get(h);
@@ -1085,12 +1095,12 @@ export function readRunRecords(dir = process.env.DEVCYCLE_RUNS_DIR ??
               sessionEnds: [...prior.sessionEnds, ...rec.sessionEnds],
               planningRuns: [...prior.planningRuns, ...rec.planningRuns],
               traceRuns: [...prior.traceRuns, ...rec.traceRuns],
+              commitRuns: [...prior.commitRuns, ...rec.commitRuns],
               resetRuns: [...prior.resetRuns, ...rec.resetRuns],
               driveRuns: [...prior.driveRuns, ...rec.driveRuns],
               drive: prior.drive === "auto" || rec.drive === "auto" ? "auto" : "manual",
               triage: rec.triage ?? prior.triage ?? null,
-              resumedStage: rec.resumedStage ?? prior.resumedStage ?? null,
-              workload: rec.workload ?? prior.workload ?? null }
+              resumedStage: rec.resumedStage ?? prior.resumedStage ?? null }
           : rec);
       }
     }
@@ -1123,24 +1133,6 @@ export function attributeFromRecord(turns, record) {
       attributionSource: dispatch || !turn.agentId ? "record" : "inferred",
     };
   });
-}
-
-// Task 36 dropped the writer-side dispatch.toolCalls field (self-reported, never trustworthy);
-// this derives the same figure from the transcript instead, reusing attributeFromRecord's own
-// within() windowing pattern rather than a second implementation of it.
-export function toolCallsForDispatch(turns, dispatch) {
-  const within = (t, a, b) => t >= Date.parse(a) && t < Date.parse(b);
-  const counts = {};
-  for (const turn of turns) {
-    const t = Date.parse(turn.timestamp);
-    if (!within(t, dispatch.startedAt, dispatch.endedAt)) continue;
-    const content = turn.message?.content;
-    if (!Array.isArray(content)) continue;
-    for (const item of content)
-      if (item?.type === "tool_use" && typeof item.name === "string")
-        counts[item.name] = (counts[item.name] ?? 0) + 1;
-  }
-  return counts;
 }
 
 // executing-waves.md step 6 legitimately appends a SECOND verdict line for the same
@@ -1415,8 +1407,10 @@ export function summarizeSession(sessionId, records, runRecords = new Map()) {
     drive: record?.drive ?? null,
     driveRuns: record?.driveRuns ?? [],
     resetRuns: record?.resetRuns ?? [],
-    // Joined by readRunRecords from the run's workload line; null when the run wrote none (GC3).
+    // The run's last workload line, joined by readRunRecords; null when the run wrote none (GC3).
+    // wroteWorkload says whether this session wrote one of the run's workload lines itself.
     workload: record?.workload ?? null,
+    wroteWorkload: (record?.workloads?.length ?? 0) > 0,
     // References/impact-scoring.md owns the formula; this is the only call site that scores a
     // session, and every table downstream reads the result rather than recomputing it.
     impact: record ? impactScores(record, costByStage) : null,
@@ -1502,8 +1496,9 @@ export function formatCandidate(c) {
 // compliance type (per (type, requestKind) for missing-workload) so a habit spread over N sessions
 // renders as ONE candidate carrying sessions_sampled=N and its occurrence field summed — the real
 // cohort count version-regression already carries (#128), not the per-session sessions_sampled=1 the
-// emitter seeds. versions merges to the known [min..max]; onDevicePath collapses to the sorted
-// distinct recorded paths, "unrecorded" when every source session was null.
+// emitter seeds. A missing-workload cohort's N counts runs, not sessions. versions merges to the
+// known [min..max]; onDevicePath collapses to the sorted distinct recorded paths, "unrecorded" when
+// every source session was null.
 export function complianceCandidatesOf(summaries) {
   // Group each session's per-type candidate into one corpus-wide cohort. type alone keys the first
   // three; missing-workload also keys on requestKind so a systemic feature-cycle gap stays distinct
@@ -1517,7 +1512,8 @@ export function complianceCandidatesOf(summaries) {
       let g = groups.get(key);
       if (!g) groups.set(key, (g = { type: c.type, members: [], sessions: new Set(), versions: [] }));
       g.members.push(c);
-      g.sessions.add(s.id);
+      // Only a missing-workload candidate names its run: one session can carry two runs' candidates.
+      g.sessions.add(c.runId ?? s.id);
       if (v) g.versions.push(v);
     }
   }
@@ -1578,9 +1574,9 @@ export function complianceCandidatesOf(summaries) {
 
 // Distinct from formatCandidate: these carry their own occurrence field (calls/inherited/count) and
 // no dollars, so reusing formatCandidate's field set would print unrelated columns. sessions_sampled
-// is the aggregated cohort size from complianceCandidatesOf (#128), rendered as `sessions=N` so a
-// reader can weigh how many sessions the flag rests on; versions renders as `versions=[min..max]`
-// when the cohort carried any known version (spec C5).
+// is the aggregated cohort size from complianceCandidatesOf (#128), rendered as `sessions=N`
+// (`cycles=N` for missing-workload) so a reader can weigh how much the flag rests on; versions
+// renders as `versions=[min..max]` when the cohort carried any known version (spec C5).
 export function formatComplianceCandidate(c) {
   const span = c.versions ? ` versions=[${c.versions[0]}..${c.versions[1]}]` : "";
   if (c.type === "main-thread-browser")
@@ -1605,7 +1601,7 @@ export function formatComplianceCandidate(c) {
     return `CANDIDATE: inherited-model ${pairs}${disagree} sessions=${c.sessions_sampled}${span}${ran}${note}`;
   }
   if (c.type === "missing-workload")
-    return `CANDIDATE: missing-workload commits=${c.commits} requestKind=${c.requestKind} sessions=${c.sessions_sampled}${span} — reached execution and committed but recorded no workload (collection gap — the commit-sensor hook should have written it)`;
+    return `CANDIDATE: missing-workload commits=${c.commits} requestKind=${c.requestKind} cycles=${c.sessions_sampled}${span} — reached execution and committed but recorded no workload (collection gap — the commit-sensor hook should have written it)`;
   if (c.type === "sensor-inactive")
     return `CANDIDATE: sensor-inactive stage=${c.stage} plannedTasks=${c.plannedTasks} sessions=${c.sessions_sampled}${span} — a planning stage produced a plan but recorded no agent-depth rows (is the dispatch-sensor hook loaded?)`;
   if (c.type === "mod-inactive")
@@ -1678,86 +1674,14 @@ const provisionalLine = (model, p) =>
   `PROVISIONAL PRICE: ${model} (${p.requests} requests, ≈${usd(p.dollars)}) priced as ${p.basedOn} — ` +
   "not in scripts/pricing.mjs; add a row";
 
-// The cache-TTL disclosure, in both its forms. Assembled once because formatReport and caveatLines
-// rendered identical text differing only by a leading bullet, and a reader must be able to tell a
-// band that was checked and found exact from one that was never checked.
+// The cache-TTL disclosure, in both its forms: a reader must be able to tell a band that was
+// checked and found exact from one that was never checked.
 function cacheBandLine(band) {
   return band.collapsed
     ? "Cache-write cost is exact: every cache write in this corpus carries its TTL split."
     : `Cache-write cost $${band.point.toFixed(2)} (inferred: cache-write TTL, range ` +
         `$${band.low.toFixed(2)}–$${band.high.toFixed(2)}; ` +
         `${(band.fallbackShare * 100).toFixed(1)}% of cache-write tokens lack a TTL split).`;
-}
-
-export function formatReport(summaries) {
-  const vintage = `prices as of ${PRICING.asOf}`;
-  if (!summaries.length) return `no sessions matched.\n\n${vintage}\n`;
-  const agg = aggregate(summaries);
-  const lines = [
-    `total cost ${totalCostText(agg)} over ${summaries.length} session(s)`,
-    `by model: ${ranked(agg.costByModel, usd) || "none"}`,
-    `by stage: ${ranked(agg.costByStage, usd) || "none"}`,
-    `by agent type: ${ranked(agg.costByAgentType, usd) || "none"}`,
-    `context depth: ${BAND_LABELS.map((l) => `${l} ${agg.bandCounts[l]}`).join(", ")}`,
-    `startup floor: ${
-      Object.entries(agg.startupFloor)
-        .sort((a, b) => median(b[1]) - median(a[1]))
-        .map(([k, v]) => `${k} median ${median(v)} min ${Math.min(...v)} (n=${v.length})`)
-        .join(", ") || "none"
-    }`,
-    `carry-weighted tokens by content class: ${ranked(agg.carryWeighted, (v) => Math.round(v)) || "none"}`,
-    `dispatches: ${agg.dispatches.total}, without an explicit model ${agg.dispatches.withoutModel}`,
-  ];
-  for (const [model, count] of Object.entries(agg.unpriced).sort((a, b) => b[1] - a[1]))
-    lines.push(`UNPRICED MODEL: ${model} (${count} requests)`);
-  for (const [model, p] of Object.entries(agg.provisional).sort((a, b) => b[1].requests - a[1].requests))
-    lines.push(provisionalLine(model, p));
-  // QC5: any value that remains inferred is labelled inferred at every render site (text and
-  // --json alike), never left to read as exact. Classes rendered here: cache-write TTL pricing
-  // (costBand, above) and forward-filled stage attribution (no run record for the session). A
-  // third exists at the per-turn level but is not surfaced in this session-level rollup: a
-  // concurrent-wave turn whose agentId matches no dispatch renders `attributionSource: "inferred"`
-  // in attributeFromRecord's own output — permanent, not conditional on any later dispatch
-  // eventually being recorded.
-  lines.push(cacheBandLine(agg.cacheBand));
-  for (const s of summaries)
-    if (s.attributionSource === "forward-filled")
-      lines.push(`  ${s.id}: stage costs are inferred (forward-filled — no run record).`);
-  const inFlightCount = summaries.filter((s) => s.inFlight).length;
-  if (inFlightCount > 0)
-    lines.push(
-      `note: ${inFlightCount} session(s) still in flight (newest record < 30 min old) — ` +
-        IN_FLIGHT_NOTE,
-    );
-  lines.push("", "Per-version cohorts:");
-  const direction = corpusDirectionOfTravel(runAggregates(summaries.filter((s) => !s.inFlight)));
-  lines.push(directionLine(direction));
-  for (const r of cohortTable(summaries))
-    lines.push(
-      `  ${r.version.padEnd(10)} n=${String(r.sessions).padStart(3)}  ` +
-      `total=$${r.total.toFixed(2).padStart(9)}  median/session=$${r.medianPerSession.toFixed(2).padStart(7)}  ` +
-      `median depth=${r.medianDepth === null ? "n/a" : r.medianDepth}  ` +
-      `quality: ${qualityText(r.quality)}` +
-      (r.inferred ? `   (inferred: ${r.inferred})` : "")
-    );
-  lines.push("");
-  for (const c of emitCandidates(summaries)) lines.push(formatCandidate(c));
-  for (const c of complianceCandidatesOf(summaries)) lines.push(formatComplianceCandidate(c));
-  lines.push("", vintage, DISCLOSURE, DEPTH_DISCLOSURE, "");
-  for (const s of summaries) {
-    // `?? {}` / `?? 0`: a summary built for a report-level assertion (as in the cost-band and
-    // forward-filled tests above) may carry only the fields its own test cares about — this loop
-    // must render *something* for it rather than throwing on a session-detail field it omitted.
-    const modelList = Object.keys(s.models ?? {}).join(", ") || "none";
-    const toolList = Object.entries(s.tools ?? {}).map(([k, v]) => `${k}:${v}`).join(", ") || "none";
-    lines.push(
-      `session ${s.id} — turns ${s.turns} (main ${s.mainTurns}, subagent ${s.subagentTurns}), ` +
-        `depth median ${s.medianDepth} max ${s.maxDepth}, cost ${usd(s.costUSD ?? 0)}, ` +
-        `models [${modelList}], tools [${toolList}], quality: ${qualityText(s.quality)}` +
-        (s.inFlight ? " [in flight — excluded from medians]" : ""),
-    );
-  }
-  return lines.join("\n");
 }
 
 // <slug>/<session>/subagents/agent-<id>.jsonl -> <session>; <slug>/<session>.jsonl -> <session>.
@@ -1789,7 +1713,7 @@ function mergeCounts(target, source) {
   for (const [k, v] of Object.entries(source)) target[k] = (target[k] ?? 0) + v;
 }
 
-// The --json counterpart of formatReport: same corpus, same QC5 labelling (every session
+// The --json counterpart of renderReport: same corpus, same QC5 labelling (every session
 // carries `inferred`, the report carries `cost_band`) — never left implicit the way a
 // human reader could infer from prose but a machine consumer of the JSON could not.
 // `ctx` is reportContext's output, the same object renderReport is handed, so the two forms of
@@ -2365,10 +2289,12 @@ export function versionProfileTable(summaries, promotions = []) {
     const subagentTurns = g.members.reduce((n, s) => n + (s.subagentTurns ?? 0), 0);
     // Turns/task must draw numerator and denominator from the same population, or turns from
     // workload-less sessions inflate the rate (issue #114). Scope both the summed turns and the
-    // planned-task count to sessions that carry a workload record — the runs where task data
-    // exists — so the figure reflects only those. null (never 0) when no such session (QC1).
+    // planned-task count to sessions that wrote a workload record themselves — the ones that did
+    // the tasks — so the figure reflects only those. A session in two runs may have written its row
+    // in the one it is not counted under, so it also needs a joined record. null (never 0) when no
+    // such session (QC1).
     // Exec main turns/task, the coordinator turns the per-task folds remove, shares both.
-    const taskBearing = g.members.filter((s) => s.workload);
+    const taskBearing = g.members.filter((s) => s.wroteWorkload && s.workload);
     // Planned tasks are counted once per run: a run split over several sessions repeats its
     // workload line on each of them, and summing those would divide the figure by the session count.
     const tasks = plannedTasksAcrossRuns(taskBearing);
@@ -2667,11 +2593,6 @@ export function parseDraftedMarkers(text) {
 const titleSlug = (title) =>
   parseDraftedMarkers(`Drafted: ${String(title ?? "").trim()}`)[0]?.slug ?? null;
 
-// Release dates come from the plugin's own CHANGELOG.md headings, back-filled 2026-08-13. A
-// heading with no date is omitted rather than defaulted: turnaround measured against a made-up
-// release date is a number that reads as fact and is not one. The parser now lives in
-// verification.mjs (the resolved-in verdict is its other consumer); imported above.
-
 // gh's stdout, or a thrown error. Short timeout: a hanging gh must not hang a report, and the
 // caller degrades to "unavailable" on any throw.
 const defaultGhRunner = (args) => {
@@ -2679,16 +2600,12 @@ const defaultGhRunner = (args) => {
   return execFileSync(spec.file, spec.args, { encoding: "utf8", timeout: 5000, stdio: ["ignore", "pipe", "ignore"], ...spec.options, windowsHide: true });
 };
 
-// `vocabOverride` is injected on the same principle as `ghRunner`: the resolved and turnaround
-// arithmetic below keys off `resolved-in:`, which no shipped vocabulary entry carries yet, so
-// without a substitutable vocabulary that arithmetic could only be exercised by editing
-// references/culprits.json. null means "read the shipped one", which is what every caller does.
-export function outerLoop(reportsDir, ghRunner = defaultGhRunner, vocabOverride = null) {
+export function outerLoop(reportsDir, ghRunner = defaultGhRunner) {
   // Drafted is local: it comes from this repo's own persisted reports, so it renders even when
   // gh is unavailable. Reports written before this phase carry no markers, which is why the
   // renderer qualifies the count rather than presenting it as "none drafted".
-  // D-4: Drafted is an issue count, so the outer-loop line reads as one funnel with Filed and
-  // Resolved rather than mixing units. The key stays deduped — one culprit drafted, declined at a
+  // D-4: Drafted is an issue count, so the outer-loop line reads as one funnel with Filed rather
+  // than mixing units. The key stays deduped — one culprit drafted, declined at a
   // gate and drafted again is one draft — but it keys on the draft, not on the culprit, so two
   // genuinely different issues for one culprit are two drafts.
   const draftedIssues = new Set();
@@ -2703,7 +2620,7 @@ export function outerLoop(reportsDir, ghRunner = defaultGhRunner, vocabOverride 
 
   const unavailable = {
     drafted, draftedSince: DRAFTED_SINCE,
-    filed: "unavailable", resolved: "unavailable", medianTurnaroundDays: "unavailable",
+    filed: "unavailable",
     truncated: false,
   };
 
@@ -2730,40 +2647,14 @@ export function outerLoop(reportsDir, ghRunner = defaultGhRunner, vocabOverride 
   // cut, so it is reported as a lower bound rather than as a number.
   const truncated = issues.length >= OUTER_LOOP_QUERY_LIMIT;
 
-  let vocab = vocabOverride;
-  if (vocab === null) {
-    try {
-      vocab = JSON.parse(readFileSync(join(PLUGIN_ROOT, "references", "culprits.json"), "utf8"));
-    } catch { vocab = []; }
-  }
-  const resolvedIn = new Map(
-    vocab.filter((e) => e && e["resolved-in"]).map((e) => [e.slug, e["resolved-in"]]),
-  );
-  let dates = new Map();
-  try { dates = releaseDates(readFileSync(RELEASE_CHANGELOG_PATH, "utf8")); } catch { dates = new Map(); }
-
   // Every issue this author opened on the upstream comes back now that the query filters by no
   // label; the ones this report produced are the ones whose title carries the `[culprit:<slug>]`,
   // `[compliance:<type>]` or `[doctor:<slug>]` prefix its drafts write.
   const filed = issues.filter((i) => titleSlug(i.title) !== null);
 
-  const turnarounds = [];
-  let resolved = 0;
-  for (const issue of filed) {
-    const version = resolvedIn.get(titleSlug(issue.title));
-    if (!version) continue; // no resolved-in: excluded, never counted as an infinite turnaround
-    resolved += 1;
-    const released = dates.get(version);
-    if (!released) continue;
-    const days = (Date.parse(`${released}T00:00:00Z`) - Date.parse(issue.createdAt)) / 86400000;
-    if (Number.isFinite(days)) turnarounds.push(days);
-  }
-
   return {
     drafted, draftedSince: DRAFTED_SINCE,
     filed: filed.length,
-    resolved,
-    medianTurnaroundDays: turnarounds.length ? Math.round(median(turnarounds)) : null,
     truncated,
   };
 }
@@ -2784,7 +2675,7 @@ export function compiledKnowledge(promotions = []) {
     if (!p.rung) continue;
     const version = p.pluginVersion ?? "unknown";
     const key = `${version} ${p.rung}`;
-    if (!groups.has(key)) groups.set(key, { version, rung: p.rung, lessons: 0, contextCost: null });
+    if (!groups.has(key)) groups.set(key, { version, rung: p.rung, lessons: 0 });
     groups.get(key).lessons += 1;
   }
   const rows = [...groups.values()].sort((a, b) =>
@@ -2813,8 +2704,8 @@ const GLOSSES = {
   "trend-summary": "Where cost is heading and how far to trust it, in three lines — every figure is the Overview's own.",
   "workload-observed":
     "The raw work each run did — files changed, changed lines, planned tasks, waves — straight " +
-    "off the run's workload record (observed, never derived). A run with no workload record is " +
-    "absent here, not zero.",
+    "off the run's last workload record (observed, never derived). A run with no workload record, or " +
+    "with an unknown size, is absent here, not zero.",
   "outcome-observed":
     "The raw result signals per run — conformance verdict, review rounds, retries — straight off " +
     "the run records (observed, not a computed rate).",
@@ -2957,9 +2848,10 @@ function reportScope(args) {
   return args.all ? "every transcript, tagged or not" : "every devcycle-tagged session";
 }
 
-// The caveat block, in formatReport's own order: unpriced models, the cache-write TTL band,
-// forward-filled stage attribution, and sessions still in flight. The band line always renders,
-// in formatReport's two forms — the inferred range when the band is open, the "cost is exact"
+// The caveat block, in this order: unpriced models, the cache-write TTL band, forward-filled
+// stage attribution, and sessions still in flight. A value that stays inferred is labelled as such
+// wherever it renders, never left to read as exact. The band line always renders,
+// in cacheBandLine's two forms — the inferred range when the band is open, the "cost is exact"
 // affirmation when it is collapsed — because a reader must be able to tell a band that was
 // checked and found exact from one that was never checked. The no-caveat fallback stays
 // reachable beside it: it is keyed off the caveat classes rather than off the emitted lines, so
@@ -2997,9 +2889,7 @@ function caveatLines(summaries, agg) {
   return out;
 }
 
-// One line per session, in the same shape formatReport's own detail loop emits. The two are
-// deliberately separate copies while formatReport is retained: this task keeps that function
-// byte-for-byte unchanged, so the shared line is folded into one owner when it is retired.
+// One line per session.
 function sessionDetailLines(summaries) {
   if (!summaries.length) return ["_No rows: no sessions matched._"];
   return summaries.map((s) => {
@@ -3126,11 +3016,12 @@ export function renderReport(summaries, ctx) {
   const overview = overviewFor(summaries, scope);
   L.push("", overview.markdown.overview, "", overview.markdown.trendSummary);
 
-  // The raw observed workload family (spec C3): one row per run that wrote a workload record,
-  // its raw counts straight off that record. Runs with no workload record have nothing to
-  // observe and drop out (changedLines is null exactly when no record was joined — GC3).
+  // The raw observed workload family (spec C3): one row per run whose size is known, its raw counts
+  // straight off its workload record. changedLines is null when the run wrote no record (GC3) or its
+  // record's size is unknown (runAggregates' sizeUnknown); the line under the table counts the latter.
   // (compliance is computed up front, above — see the collection-gap warning under Read this first.)
   section("## Workload (observed)", "workload-observed");
+  const unknownSizes = settledRuns.filter((r) => r.sizeUnknown).length;
   L.push(...markdownTable(
     ["Run", "Version", "Profile", "Request kind (observed)", "Band (derived)",
       "Files changed (observed)", "Changed lines (observed)", "Tasks (observed)", "Waves (observed)"],
@@ -3141,12 +3032,12 @@ export function renderReport(summaries, ctx) {
         r.runId.slice(0, 8), r.version, r.profile, r.requestKind, r.workloadBand,
         r.filesChanged, r.changedLines, r.tasks, r.waveCount,
       ]),
-    "no run carries a workload record yet",
+    unknownSizes ? "no run has a known size yet" : "no run carries a workload record yet",
   ));
-  const missingWorkload = compliance.filter((c) => c.type === "missing-workload");
-  const missingWorkloadSessions = missingWorkload.reduce((n, c) => n + c.sessions_sampled, 0);
-  if (missingWorkloadSessions)
-    L.push("", `> ${missingWorkloadSessions} cycle(s) committed work but recorded no workload — see ### Compliance (missing-workload). A thin or empty table above may reflect that collection gap, not absence of work.`);
+  if (unknownSizes)
+    L.push("", `> ${unknownSizes} cycle(s) left out of this table and of every matched-cohort comparison: the last workload record has planned tasks but 0 changed files, so the size is unknown.`);
+  if (missingWorkloadCycles)
+    L.push("", `> ${missingWorkloadCycles} cycle(s) committed work but recorded no workload — see ### Compliance (missing-workload). A thin or empty table above may reflect that collection gap, not absence of work.`);
 
   section("## Cost by version", "cost-by-version");
   L.push(...markdownTable(
@@ -3350,7 +3241,7 @@ export function renderReport(summaries, ctx) {
   // entry (held / recurred / unobserved / unmeasurable / broken / errored), then the
   // Actionability menu — each recurred lesson the engine flagged for escalation becomes a
   // `/devcycle:cycle` entry point the reader can run (playbooks/profiling-sessions.md).
-  const v = verification ?? { scoreboard: [], candidates: { escalation: [], retirement: [], reinforcement: [] }, resolvedIn: [] };
+  const v = verification ?? { scoreboard: [], candidates: { escalation: [], retirement: [], reinforcement: [] } };
   const overRuns = (n) => (n ? ` over ${n} run${n === 1 ? "" : "s"}` : "");
   if (!v.scoreboard.length) {
     L.push("_No promoted lesson has been measured against a run yet._");
@@ -3370,8 +3261,8 @@ export function renderReport(summaries, ctx) {
   section("## Compiled knowledge (cumulative, by version)", "compiled-knowledge");
   const ck = compiled ?? { rows: [], note: "Unavailable — the compiled-knowledge probe did not run." };
   L.push(...markdownTable(
-    ["Version", "Rung", "Lessons", "Context cost"],
-    ck.rows.map((r) => [r.version, r.rung, r.lessons, r.contextCost]),
+    ["Version", "Rung", "Lessons"],
+    ck.rows.map((r) => [r.version, r.rung, r.lessons]),
     ck.note.replace(/\.$/, ""),
   ));
 
@@ -3480,18 +3371,18 @@ function reportContext(args, result) {
 
 // The engine renders, doctor never recomputes: flatten every run record's journal events (the same
 // journalEvents set impactScores reads), tag each with its own record's runId so runsObserved can
-// count distinct runs, and hand them to verify() with the installed plugin version. A missing runs
-// directory or an unreadable plugin.json degrades to an empty verification rather than aborting the
-// whole report (QC7 — the same fail-safe safePromotions gives the promotion records).
+// count distinct runs, and hand them to verify(). A missing runs directory or any other failure
+// degrades to an empty verification rather than aborting the whole report (QC7 — the same fail-safe
+// safePromotions gives the promotion records).
 function promotionVerification(promotions, runChecks = false) {
   try {
     const events = [...readRunRecords().values()].flatMap((rec) =>
       journalEvents(rec).map((e) => ({ ...e, runId: e.runId ?? rec.runId })));
     // Opt-in only: without --run-checks the engine's non-executing default stands, so a report
     // over a freshly cloned repo cannot be made to run that repo's committed `- verify:` lines.
-    return verify(promotions, events, installedVersion(), runChecks ? { runCheck: defaultRunCheck } : {});
+    return verify(promotions, events, runChecks ? { runCheck: defaultRunCheck } : {});
   } catch {
-    return { scoreboard: [], candidates: { escalation: [], retirement: [], reinforcement: [] }, resolvedIn: [] };
+    return { scoreboard: [], candidates: { escalation: [], retirement: [], reinforcement: [] } };
   }
 }
 

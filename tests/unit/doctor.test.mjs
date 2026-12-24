@@ -11,20 +11,20 @@ import { spawnSync } from "node:child_process";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import {
   parseArgs, isDevcycleSession, contextDepth, depthBand, median,
-  summarizeSession, formatReport, budgetBand, resolveDepth,
+  summarizeSession, budgetBand, resolveDepth,
   extractPluginVersion, emitCandidates, configDrift, findTranscriptFiles,
   compareVersions, versionCohorts, isInFlight, IN_FLIGHT_MS, formatCandidate,
   cohortTable, readRunRecords, attributeFromRecord, costBand, buildJsonReport,
-  emitComplianceCandidates, complianceCandidatesOf, qualitySignals, corpusDirectionOfTravel, toolCallsForDispatch,
+  emitComplianceCandidates, complianceCandidatesOf, qualitySignals, corpusDirectionOfTravel,
   deriveEvents, attributedCost, impactScores,
   bandFor, recencyBand, inBand, runAggregates, versionProfileTable, culpritTable, lifecycle,
   renderReport, complianceIssueBody, COMPLIANCE_TYPES, NoComplianceCandidateError,
   formatComplianceCandidate, parseDraftedMarkers, complianceType, COMPLIANCE_TITLES,
-  ENTRY_TAGS, PLAYBOOK_STAGE, stageSignal, splitReason, excludedRequestsOf, excludedNote, stageByVersionTable,
+  PLAYBOOK_STAGE, stageSignal, splitReason, excludedRequestsOf, excludedNote, stageByVersionTable,
   owningSession, readRecords, inWindow, summarizeCorpus, groupFilesBySession, issueDraftLines, unpricedModelIssueBody, repoShape, UNPRICED_MODEL_SLUG,
   observedInheritance, KNOB_GOVERNED_AGENTS,
 } from "../../scripts/doctor.mjs";
-import { PRICING, costUSD, provisionalCostUSD } from "../../scripts/pricing.mjs";
+import { costUSD, provisionalCostUSD } from "../../scripts/pricing.mjs";
 import { usd } from "../../scripts/doctor-format.mjs";
 import { fileURLToPath } from "node:url";
 import platform from "../../workflows/lib/platform.js";
@@ -340,11 +340,6 @@ test("summarizeSession: no explicit attribution anywhere in the transcript stays
   const s = summarizeSession("sess-abcdef123456", [turn({}), turn({})]);
   assert.equal(Object.keys(s.costByStage).length, 1);
   assert.equal(s.costByStage.unattributed > 0, true);
-});
-
-test("formatReport: discloses the forward-fill attribution caveat", () => {
-  const out = formatReport([summarizeSession("sess-abcdef123456", [turn({ attributionSkill: "devcycle:cycle" })])]);
-  assert.match(out, /forward-filled/i);
 });
 
 // --- readRunRecords / attributeFromRecord: the preferred read-path over the run-record log ---
@@ -746,18 +741,9 @@ test("costBand reports 3000 of 4000 cache-write tokens unsplit, not 3000 of 2 re
   assert.ok(band.point >= band.low && band.point <= band.high);
 });
 
-test("the report says the band collapsed rather than printing a meaningless zero", () => {
-  const text = formatReport([
-    { pluginVersion: "0.10.1", costByStage: { a: 1.0 }, medianDepth: 10,
-      cacheBand: { point: 1.0, low: 1.0, high: 1.0, fallbackShare: 0, collapsed: true } },
-  ]);
-  assert.match(text, /every cache write carries its TTL|band collapses|exact/i);
-  assert.doesNotMatch(text, /±\$0\.00/);
-});
-
-// The test above feeds formatReport a hand-built cacheBand literal, so it stays green even if
-// summarizeSession never produces one — it pins the render, not the wiring. This one goes through
-// summarizeSession on real turns instead, so it fails if the producer is orphaned.
+// A render test fed a hand-built cacheBand literal stays green even if summarizeSession never
+// produces one. This one goes through summarizeSession on real turns, so it fails if the producer
+// is orphaned.
 test("summarizeSession: cacheBand covers only the priced turns, and an unpriced model still lands in the unpriced tally", () => {
   const splitUsage = {
     input_tokens: 0, cache_creation_input_tokens: 0, cache_read_input_tokens: 0, output_tokens: 0,
@@ -774,29 +760,21 @@ test("summarizeSession: cacheBand covers only the priced turns, and an unpriced 
   assert.equal(s.unpriced["claude-zephyr-9"], 1);
 });
 
-test("a forward-filled session is labelled inferred in text AND in --json", () => {
+test("a forward-filled session is labelled inferred in --json", () => {
   const summaries = [
     { pluginVersion: "0.10.1", costByStage: { a: 1.0 }, medianDepth: 10,
       attributionSource: "forward-filled" },
   ];
-  assert.match(formatReport(summaries), /inferred/i);
   const json = buildJsonReport(summaries);
   assert.strictEqual(json.sessions[0].inferred, "forward-filled");
 });
 
 // The test above hand-builds its summary literal, so it stays green even if summarizeSession
-// never rolls attributionSource up to the session level and even if the render line names a
-// field that does not exist — it pins the render, not the wiring or the field name. This one
-// runs a real record-less session through summarizeSession and both render sites, so it fails
-// on either bug: an unset s.attributionSource (json.inferred stays null, the text line never
-// fires) or a render line naming a nonexistent field (the text line prints "undefined" instead
-// of the session's real id).
-test("a record-less session's forward-filled attribution reaches the real rendered text and --json output, not a hand-built literal", () => {
+// never rolls attributionSource up to the session level. This one runs a real record-less session
+// through summarizeSession into the --json output, so an unset s.attributionSource fails it.
+test("a record-less session's forward-filled attribution reaches the --json output, not a hand-built literal", () => {
   const s = summarizeSession("sess-abcdef123456", [turn({ attributionSkill: "devcycle:cycle" })]);
   assert.strictEqual(s.attributionSource, "forward-filled");
-  const text = formatReport([s]);
-  assert.match(text, new RegExp(`${s.id}: stage costs are inferred \\(forward-filled`));
-  assert.doesNotMatch(text, /undefined: stage costs are inferred/);
   const json = buildJsonReport([s]);
   assert.strictEqual(json.sessions[0].inferred, "forward-filled");
 });
@@ -870,11 +848,6 @@ test("cli: an unpriced model gets its own line and is excluded from the dollar t
   const out = run(["--dir", dir]);
   assert.equal(out.status, 0, out.stderr);
   assert.match(out.stdout, /UNPRICED MODEL: claude-zephyr-9 \(1 requests?\)/);
-});
-
-test("formatReport: discloses the price vintage", () => {
-  const text = formatReport([]);
-  assert.match(text, new RegExp(`prices as of ${PRICING.asOf}`));
 });
 
 // emitCandidates() is computed but must actually reach the documented CLI surface — the
@@ -1336,11 +1309,14 @@ test("importClosure follows imports, re-exports and cycles, and each module once
   }
 });
 
-test("doctor.mjs's import closure has no dynamic import and no side-effect-only or single-quoted import", () => {
+// `run-record.mjs new` alone loads this one, and nothing doctor runs calls it, so a copy without it works.
+const LAZY_IMPORTS = { "run-record.mjs": 'import("./run-conditions.mjs")' };
+
+test("doctor.mjs's import closure has no other dynamic import and no side-effect-only or single-quoted import", () => {
   // importClosure reads only `from "./x.mjs"`; a module loaded any other way would be missing from
   // the copy installDoctor builds, and --drift would fail with a module-not-found stack.
   for (const name of importClosure(SCRIPTS_DIR, "doctor.mjs")) {
-    const text = readFileSync(join(SCRIPTS_DIR, name), "utf8");
+    const text = readFileSync(join(SCRIPTS_DIR, name), "utf8").replace(LAZY_IMPORTS[name] ?? "", "");
     assert.doesNotMatch(text, /\bimport\(/, `${name} imports dynamically`);
     assert.doesNotMatch(text, /^import ["']/m, `${name} has a side-effect-only import`);
     assert.doesNotMatch(text, /from '\.\//, `${name} imports with single quotes`);
@@ -1622,18 +1598,6 @@ test("in-flight sessions are excluded from cohort medians", () => {
   assert.strictEqual(c, undefined, "an in-flight session's partial cost moved a cohort median");
 });
 
-test("the report states how many sessions were excluded as in-flight", () => {
-  const rendered = { costUSD: 1.0, models: {}, tools: {} };
-  const text = formatReport([
-    { ...rendered, pluginVersion: "0.10.1", costByStage: { s: 1.0 }, medianDepth: 10, inFlight: false },
-    { ...rendered, pluginVersion: "0.10.1", costByStage: { s: 999.0 }, medianDepth: 10, inFlight: true },
-  ]);
-  assert.match(text, /in-flight/i);
-  assert.match(text, /1 session\(s\) still in flight/);
-  // Excluded from the medians, still counted in the corpus.
-  assert.match(text, /over 2 session\(s\)/);
-});
-
 test("a single-session cohort is marked low confidence", () => {
   const c = { type: "version-regression", skill: "s", delta_pct: 50, delta_dollars: 1,
               from_dollars: 2, dollars: 3, sessions_sampled: 1 };
@@ -1805,45 +1769,6 @@ test("cohortTable orders versions numerically with unknown last", () => {
   assert.deepStrictEqual(rows.map((r) => r.version), ["0.4.0", "0.9.2", "0.10.1", "unknown"]);
 });
 
-test("the default text report renders the cohort table", () => {
-  const rendered = { costUSD: 1.0, models: {}, tools: {} };
-  const text = formatReport([
-    { ...rendered, pluginVersion: "0.9.2", costByStage: { a: 1.0 }, medianDepth: 10 },
-    { ...rendered, pluginVersion: "0.10.1", costByStage: { a: 2.0 }, medianDepth: 20 },
-  ]);
-  assert.match(text, /0\.9\.2/);
-  assert.match(text, /0\.10\.1/);
-  // The version strings alone are already printed by the version-regression candidate line, so
-  // pin the table itself: a row per cohort carrying its n.
-  assert.match(text, /Per-version cohorts:/);
-  assert.match(text, /0\.9\.2\s+n=\s*1/);
-  assert.match(text, /0\.10\.1\s+n=\s*1/);
-});
-
-test("the text report's cohort table pairs each cohort's cost with its quality", () => {
-  const text = formatReport([
-    { pluginVersion: "0.9.2", costByStage: { a: 1.0 }, medianDepth: 10,
-      quality: { tasks: 2, reviewRounds: 3, retries: 1, blockingFindings: 1,
-                 conformanceFailures: 0, roundsPerTask: 1.5 } },
-    { pluginVersion: "0.10.1", costByStage: { a: 2.0 }, medianDepth: 20, quality: null },
-  ]);
-  const cohortLines = text.split("\n").filter((l) => /^\s*0\.\d/.test(l));
-  const v092Line = cohortLines.find((l) => l.includes("0.9.2"));
-  const v0101Line = cohortLines.find((l) => l.includes("0.10.1"));
-  assert.match(v092Line, /quality: 1\.5 rounds\/task/);
-  // Absent quality on a cohort row must render its own label, not read as zero rounds.
-  assert.match(v0101Line, /quality: (unavailable|no run record)/i);
-  assert.doesNotMatch(v0101Line, /0 review rounds/);
-});
-
-test("the report prints the depth-band fraction-of-window caveat", () => {
-  const rendered = { costUSD: 1.0, models: {}, tools: {} };
-  const text = formatReport([
-    { ...rendered, pluginVersion: "0.10.1", costByStage: { a: 1.0 }, medianDepth: 10 },
-  ]);
-  assert.match(text, /fraction of the .*window/i);
-});
-
 test("deriveEvents derives review-reject only for a record with no explicit review-reject event", () => {
   const verdicts = [{ taskId: "1", round: 1, blockingCount: 2, evidenceClass: "red-green", conformance: "fail" }];
   const legacy = deriveEvents({ verdicts, dispatches: [], stages: [], events: [] });
@@ -1896,24 +1821,8 @@ test("a corrective verdict line (same taskId+round, later conformance=fail) coll
 });
 
 test("a record-less run reports quality as absent, never as zero", () => {
+  // Zeroed signals would read as flawless work rather than as no data.
   assert.strictEqual(qualitySignals(null), null);
-  const text = formatReport([
-    { pluginVersion: "0.10.1", costByStage: { a: 1.0 }, medianDepth: 10,
-      attributionSource: "forward-filled", quality: null },
-  ]);
-  // "0 review rounds" would read as flawless work rather than as no data.
-  assert.doesNotMatch(text, /0 review rounds/);
-  assert.match(text, /quality: (unavailable|no run record)/i);
-});
-
-test("the report pairs cost with rounds per task so a cheaper-but-worse run is visible", () => {
-  const text = formatReport([
-    { pluginVersion: "0.13.0", costByStage: { a: 5.0 }, medianDepth: 10,
-      quality: { tasks: 4, reviewRounds: 12, retries: 5, blockingFindings: 9,
-                 conformanceFailures: 2, roundsPerTask: 3 } },
-  ]);
-  assert.match(text, /rounds\/task/i);
-  assert.match(text, /3/);
 });
 
 test("--json carries the quality signals beside the cost", () => {
@@ -1950,7 +1859,7 @@ const reviewDepthLines = (objects) => objects.map((o) => JSON.stringify(o)).join
 const reviewDepthEvent = (runId, reviewDepth, ts) =>
   ({ kind: "event", runId, event: "review-depth", stage: "branch-review", reviewDepth, ts });
 
-test("an old review-depth event that names the panel, its knob and consent still loads, and the report keeps no reviewDepth cohort", async () => {
+test("an old review-depth event that names the panel, its knob and consent still loads, and resolves no review depth", async () => {
   const dir = makeTempDir("runs-review-depth-");
   const slug = join(dir, "repo");
   mkdirSync(slug);
@@ -1969,7 +1878,6 @@ test("an old review-depth event that names the panel, its knob and consent still
     assert.equal(Object.hasOwn(doctor, gone), false, `${gone} is still exported`);
   const summary = { ...summarizeSession("sess-abcdef123456", [turn({})]), knobs: { reviewDepth: "panel" } };
   assert.equal(Object.hasOwn(summary, "resolvedReviewDepth"), false);
-  assert.ok(!formatReport([summary]).includes("Per-reviewDepth cohorts"));
 });
 
 test("impactScores: a review-depth event is a neutral marker, never an impact row", () => {
@@ -1977,13 +1885,15 @@ test("impactScores: a review-depth event is a neutral marker, never an impact ro
   assert.deepEqual(impactScores(record, {}).map((s) => s.event), []);
 });
 
-// --- C1: agents/on-device-driver.md dispatches its browser tools MCP-prefixed ---
+// --- C1: the MCP-prefixed browser tools are the hook's to deny, not this report's to count ---
 
-test("emitComplianceCandidates catches MCP-prefixed on-device-driver tool calls, not just bare names", () => {
-  const turns = [{ isSidechain: false, toolName: "mcp__claude-in-chrome__computer" }];
-  const record = { stages: [{ stage: "on-device", startedAt: "2026-01-01T00:00:00Z", endedAt: "2026-01-01T00:05:00Z", outcome: "complete", path: null }], dispatches: [], verdicts: [] };
-  const candidates = emitComplianceCandidates(turns, record);
-  assert.strictEqual(candidates.some((c) => c.type === "main-thread-browser"), true);
+test("the main-thread browser check counts only the bare tool names: the hook already denies the MCP ones", () => {
+  const record = { stages: [], dispatches: [], verdicts: [] };
+  const flagged = (toolName) => emitComplianceCandidates([{ isSidechain: false, toolName }], record)
+    .some((c) => c.type === "main-thread-browser");
+  for (const name of ["computer", "javascript_tool"]) assert.equal(flagged(name), true, name);
+  for (const name of ["mcp__claude-in-chrome__computer", "mcp__claude-in-chrome__javascript_tool"])
+    assert.equal(flagged(name), false, name);
 });
 
 // --- corpus-level direction of travel: one aggregate statement across all versions ---
@@ -2016,25 +1926,10 @@ test("corpusDirectionOfTravel reports insufficient-data for a corpus with only o
   assert.strictEqual(direction.deltaPct, null);
 });
 
-test("the text report renders the corpus direction of travel beside the cohort table", () => {
-  // Normalized (#127): the render sites now feed corpusDirectionOfTravel the run projection
+test("--json carries direction_of_travel as a top-level field", () => {
+  // Normalized (#127): the render sites feed corpusDirectionOfTravel the run projection
   // (runAggregates' output), which only exists for sessions carrying a runId + workload — and
   // only scores a version with a reliable (n>=3) cohort.
-  const wl = { requestKind: "feature", insertions: 50, deletions: 50, plannedTaskCount: 1 };
-  const run = (id, version, cost) => ({
-    id, runId: id.padEnd(16, "0"), pluginVersion: version, profile: "thorough", costUSD: cost,
-    costByStage: { "devcycle:cycle": cost }, medianDepth: 10, inFlight: false, models: {}, tools: {},
-    workload: wl,
-  });
-  const text = formatReport([
-    run("a", "0.1.0", 10), run("b", "0.1.0", 10), run("c", "0.1.0", 10),
-    run("d", "0.2.0", 6), run("e", "0.2.0", 6), run("f", "0.2.0", 6),
-  ]);
-  assert.match(text, /direction of travel: down/i);
-});
-
-test("--json carries direction_of_travel as a top-level field", () => {
-  // Normalized (#127): same run-projection contract as the text-report test above.
   const wl = { requestKind: "feature", insertions: 50, deletions: 50, plannedTaskCount: 1 };
   const run = (id, version, cost) => ({
     id, runId: id.padEnd(16, "0"), pluginVersion: version, profile: "thorough", costUSD: cost,
@@ -2047,18 +1942,6 @@ test("--json carries direction_of_travel as a top-level field", () => {
   ]);
   assert.strictEqual(json.direction_of_travel.direction, "down");
   assert.ok(typeof json.direction_of_travel.deltaPct === "number");
-});
-
-// --- toolCallsForDispatch: per-dispatch tool-call counts derived from the transcript window ---
-
-test("toolCallsForDispatch counts tool_use calls within a dispatch's time window, derived from the transcript", () => {
-  const turns = [
-    { timestamp: "2026-01-01T00:00:30Z", message: { content: [{ type: "tool_use", name: "Read" }] } },
-    { timestamp: "2026-01-01T00:05:00Z", message: { content: [{ type: "tool_use", name: "Edit" }] } }, // outside window
-  ];
-  const dispatch = { startedAt: "2026-01-01T00:00:00Z", endedAt: "2026-01-01T00:01:00Z" };
-  const counts = toolCallsForDispatch(turns, dispatch);
-  assert.deepStrictEqual(counts, { Read: 1 });
 });
 
 // --- M3: a concurrent-wave turn whose agentId matches no dispatch is inferred, not "record" ---
@@ -2405,7 +2288,7 @@ test("versionProfileTable divides execution main turns by the planned tasks Turn
   const withWorkload = vpSum({
     id: "w", mainTurns: 20, subagentTurns: 10,
     turnsByStage: { planning: { main: 8, subagent: 2 }, execution: { main: 12, subagent: 8 } },
-    workload: { requestKind: "feature", plannedTaskCount: 3, insertions: 1, deletions: 1 },
+    workload: { requestKind: "feature", plannedTaskCount: 3, insertions: 1, deletions: 1 }, wroteWorkload: true,
   });
   const withoutWorkload = vpSum({ id: "n", mainTurns: 100, turnsByStage: { execution: { main: 100, subagent: 0 } } });
   const [row] = versionProfileTable([withWorkload, withoutWorkload]);
@@ -2483,14 +2366,13 @@ test("readRunRecords carries file-scoped triage and window-scoped commits onto t
 
 test("emitComplianceCandidates: missing-workload fires and stays GC3-silent", () => {
   const base = { runId: "00000000000000a1", dispatches: [], stages: [] };
-  const commit = { taskId: "1", sha: "a".repeat(40) };
-  const triage = (k) => ({ requestKind: k, entryStage: "brainstorm" });
   const fire = (rec) => emitComplianceCandidates([], rec).some((c) => c.type === "missing-workload");
-  assert.ok(fire({ ...base, commits: [commit], workload: null, triage: triage("bug") }));
-  assert.ok(!fire({ ...base, commits: [], workload: null, triage: triage("bug") }));
-  assert.ok(!fire({ ...base, commits: [commit], workload: null, triage: triage("audit") }));
-  assert.ok(!fire({ ...base, commits: [commit], workload: { kind: "workload" }, triage: triage("bug") }));
-  assert.ok(!fire({ ...base, commits: [commit], workload: null, triage: null }));
+  const run = (over) => ({ ...base, commitRuns: [{ runId: base.runId, commits: 1, requestKind: "bug", hasWorkload: false, ...over }] });
+  assert.ok(fire(run({})));
+  assert.ok(!fire({ ...base, commitRuns: [] }));
+  assert.ok(!fire(run({ requestKind: "audit" })));
+  assert.ok(!fire(run({ hasWorkload: true })));
+  assert.ok(!fire(run({ requestKind: null })));
 });
 
 test("renderReport: a missing-workload compliance candidate surfaces a pointer under Workload (observed)", () => {
@@ -2852,11 +2734,6 @@ test("cohortTable: a cohort with excluded requests says so, and joins the no-ver
   assert.equal(by["0.22.0"], "4 requests on a model with no exact price excluded");
   assert.equal(by["0.21.0"], null);
   assert.equal(by.unknown, "no version detectable; 1 request on a model with no exact price excluded");
-});
-
-test("formatReport: the per-version line prints the cohort's inferred reason", () => {
-  const text = formatReport([withExcluded({ pluginVersion: "0.22.0", id: "a1" }, { "claude-zephyr-9": 4 })]);
-  assert.match(text, /0\.22\.0 .*\(inferred: 4 requests on a model with no exact price excluded\)/);
 });
 
 test("emitCandidates: a version delta that spans a cohort with excluded requests is marked inferred", () => {

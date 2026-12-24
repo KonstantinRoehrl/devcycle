@@ -7,7 +7,9 @@
 //   save-lenses --dir <resultDir> --ref <base>..<branch> --from <json>  the round's lens set
 //   lenses --dir <resultDir>                                         the saved lens set
 //   missing --dir <resultDir>                                        lenses with no current result, plus the stored results
-//   record --dir <resultDir> --lens <key> --from <json>              one reviewer's findings and strengths
+//   write-diff --dir <resultDir> --ref <base>..<branch>              the paged branch diff every lens reads
+//   record --dir <resultDir> --lens <key> --from <json>              one reviewer's findings and strengths, refused without a full receipt
+//   check-receipt --dir <resultDir> --ref <base>..<branch> --from <json>  the same receipt check, storing nothing
 //   record-refutation --dir <resultDir> --from <json>                the refutation reader's verdicts
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
@@ -15,6 +17,7 @@ import { join, resolve } from "node:path";
 import resultStore from "../workflows/lib/result-store.js";
 import { atomicWrite } from "./atomic-write.mjs";
 import { isMain } from "./is-main.mjs";
+import { receiptProblem, writeDiff } from "./review-diff.mjs";
 import { UsageError, runTaskScript, taskFlags } from "./task-ledger.mjs";
 
 const { RESULT_DIR_SHAPE, LENS_SET_FILE, REFUTATION_FILE, contentKey, lensResultFile, refutationKey, readJsonObject, createResultStore } =
@@ -24,6 +27,8 @@ const COMMANDS = {
   "save-lenses": { flags: { "--dir": "value", "--ref": "value", "--from": "value" }, required: ["--dir", "--ref", "--from"] },
   lenses: { flags: { "--dir": "value" }, required: ["--dir"] },
   missing: { flags: { "--dir": "value" }, required: ["--dir"] },
+  "write-diff": { flags: { "--dir": "value", "--ref": "value" }, required: ["--dir", "--ref"] },
+  "check-receipt": { flags: { "--dir": "value", "--ref": "value", "--from": "value" }, required: ["--dir", "--ref", "--from"] },
   record: { flags: { "--dir": "value", "--lens": "value", "--from": "value" }, required: ["--dir", "--lens", "--from"] },
   "record-refutation": { flags: { "--dir": "value", "--from": "value" }, required: ["--dir", "--from"] },
 };
@@ -69,6 +74,16 @@ function commitOf(rev) {
   }
 }
 
+function rangeOf(ref) {
+  const [base, branch] = splitRange(ref);
+  return { base: commitOf(base), branch: commitOf(branch) };
+}
+
+function requireReceipt(dir, range, payload) {
+  const problem = receiptProblem(dir, range, payload.receipt);
+  if (problem) throw new UsageError(problem);
+}
+
 function checkLenses(lenses) {
   if (!Array.isArray(lenses) || lenses.length === 0) return "lenses must be a non-empty array";
   const keys = new Set();
@@ -92,10 +107,10 @@ function loadLensSet(dir) {
 // What a lens result is keyed by: the commits reviewed, the charter, and the spec's text, so a moved
 // branch, a changed charter or an edited spec re-runs rather than replays.
 function roundInputs(set) {
-  const [base, branch] = splitRange(set.ref);
-  const commits = [commitOf(base), commitOf(branch)];
+  const range = rangeOf(set.ref);
+  const commits = [range.base, range.branch];
   const spec = set.specPath && existsSync(set.specPath) ? readFileSync(set.specPath, "utf8") : null;
-  return { reviewedInput: contentKey(...commits), jobKey: (lens) => contentKey("single-lens", ...commits, lens.charter, spec) };
+  return { range, reviewedInput: contentKey(...commits), jobKey: (lens) => contentKey("single-lens", ...commits, lens.charter, spec) };
 }
 
 // The scale a lens finding's severity takes, most severe first.
@@ -174,7 +189,8 @@ function record(dir, key, payload) {
     payload.findings.map((f, i) => checkFinding(f, `findings[${i}]`)).find(Boolean) ??
     strengths.map((x, i) => checkStrength(x, `strengths[${i}]`)).find(Boolean);
   if (problem) throw new UsageError(problem);
-  const { jobKey } = roundInputs(set);
+  const { range, jobKey } = roundInputs(set);
+  requireReceipt(dir, range, payload);
   const { store, notes } = storeFor(dir);
   const stored = store.put(lensResultFile(key), jobKey(lens), {
     findings: payload.findings.map((f) => asFinding(f, key)),
@@ -212,6 +228,11 @@ function runCommand(command, argv) {
   if (command === "save-lenses") return saveLenses(dir, flags["--ref"], readPayload(flags["--from"]));
   if (command === "lenses") return loadLensSet(dir);
   if (command === "missing") return missing(dir);
+  if (command === "write-diff") return writeDiff(dir, rangeOf(flags["--ref"]));
+  if (command === "check-receipt") {
+    requireReceipt(dir, rangeOf(flags["--ref"]), readPayload(flags["--from"]));
+    return { covered: true };
+  }
   if (command === "record") return record(dir, flags["--lens"], readPayload(flags["--from"]));
   return recordRefutation(dir, readPayload(flags["--from"]));
 }

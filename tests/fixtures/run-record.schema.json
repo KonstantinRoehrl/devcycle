@@ -16,7 +16,11 @@
         "repoSlug": { "type": "string", "pattern": "^[A-Za-z0-9._-]+-[0-9a-f]{8}$" },
         "profile": { "enum": ["lean", "standard", "thorough"] },
         "knobs": { "type": "object", "additionalProperties": { "type": "string" } },
-        "startedAt": { "type": "string", "format": "date-time" }
+        "startedAt": { "type": "string", "format": "date-time" },
+        "claudeCodeVersion": { "type": "string", "pattern": "^(unknown|\\d+\\.\\d+\\.\\d+)$" },
+        "sessionModel": { "type": "string", "pattern": "^(unknown|claude-[a-z]+(-\\d+)+)$" },
+        "sessionEffort": { "enum": ["low", "medium", "high", "xhigh", "max", "unknown"] },
+        "baseCommit": { "type": "string", "pattern": "^(unknown|[0-9a-f]{40}([0-9a-f]{24})?)$" }
       },
       "required": [
         "kind", "runId", "schemaVersion", "pluginVersion", "pluginSha",
@@ -139,7 +143,9 @@
         "runId": { "type": "string", "pattern": "^[0-9a-f]{16}$" },
         "requestKind": { "enum": ["feature", "bug", "refactor", "audit", "docs", "chore"] },
         "entryStage": { "enum": ["scoping", "audit", "diagnosis", "brainstorm", "planning", "fast-path", "sweep"] },
-        "size": { "enum": ["trivial", "routine", "bulk"] }
+        "size": { "enum": ["trivial", "routine", "bulk"] },
+        "expectedFiles": { "enum": ["1-2", "3-10", "11-30", "31+", "unknown"] },
+        "expectedPackages": { "enum": ["1", "2-3", "4+", "unknown"] }
       },
       "required": ["kind", "runId", "requestKind", "entryStage"],
       "additionalProperties": false
@@ -189,7 +195,8 @@
         "insertions": { "type": "integer", "minimum": 0 },
         "deletions": { "type": "integer", "minimum": 0 },
         "plannedTaskCount": { "type": "integer", "minimum": 0 },
-        "waveCount": { "type": "integer", "minimum": 0 }
+        "waveCount": { "type": "integer", "minimum": 0 },
+        "baseCommit": { "type": "string", "pattern": "^[0-9a-f]{40}([0-9a-f]{24})?$" }
       },
       "required": ["kind", "runId", "requestKind", "filesChanged", "filesCreated",
         "filesDeleted", "insertions", "deletions", "plannedTaskCount", "waveCount"],
@@ -211,45 +218,6 @@
         "cost": { "type": "number", "minimum": 0 }
       },
       "required": ["kind", "runId", "stage", "lens", "cost"],
-      "additionalProperties": false
-    },
-    {
-      "title": "review-writeback",
-      "type": "object",
-      "properties": {
-        "kind": { "const": "review-writeback" },
-        "runId": { "type": "string", "pattern": "^[0-9a-f]{16}$" },
-        "pr": { "type": "string", "pattern": "^[0-9]+$" },
-        "event": { "enum": ["COMMENT", "REQUEST_CHANGES", "APPROVE"] },
-        "filed": { "type": "integer", "minimum": 0 },
-        "degraded": { "type": "integer", "minimum": 0 }
-      },
-      "required": ["kind", "runId", "pr", "event", "filed", "degraded"],
-      "additionalProperties": false
-    },
-    {
-      "title": "reconcile-reply",
-      "type": "object",
-      "properties": {
-        "kind": { "const": "reconcile-reply" },
-        "runId": { "type": "string", "pattern": "^[0-9a-f]{16}$" },
-        "pr": { "type": "string", "pattern": "^[0-9]+$" },
-        "commentId": { "type": "string", "pattern": "^[0-9]+$" },
-        "replyHash": { "type": "string", "pattern": "^[0-9a-z]+$" }
-      },
-      "required": ["kind", "runId", "pr", "commentId", "replyHash"],
-      "additionalProperties": false
-    },
-    {
-      "title": "reconcile-resolve",
-      "type": "object",
-      "properties": {
-        "kind": { "const": "reconcile-resolve" },
-        "runId": { "type": "string", "pattern": "^[0-9a-f]{16}$" },
-        "pr": { "type": "string", "pattern": "^[0-9]+$" },
-        "threadId": { "type": "string", "minLength": 1 }
-      },
-      "required": ["kind", "runId", "pr", "threadId"],
       "additionalProperties": false
     },
     {

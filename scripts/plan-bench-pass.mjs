@@ -78,7 +78,7 @@ export function pickAnswer(answers, used, text) {
   return answers.findIndex((a, i) => (a.standing || !used.has(i)) && new RegExp(a.match, "i").test(text));
 }
 
-// The driver's floor (scripts/drive-execution.mjs sessionArgs): a remainder under half a cent must not render as a 0.00 cap.
+// A remainder under half a cent must not render as a 0.00 cap.
 const MIN_LEG_BUDGET_USD = 0.01;
 
 /**

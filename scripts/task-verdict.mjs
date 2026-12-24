@@ -89,7 +89,7 @@ const EXPECTED_VERDICT = "Verdict: accept, or Verdict: needs-changes with a Culp
 // markers a markdown author wraps them in, either case, and the `approve` / `approved` / `accepted` a
 // reviewer writes for accept; a `Verdict` heading may carry its word alone on the next line. A file
 // with no usable verdict returns `{ reason }`, one of a fixed set the ledger outcome names.
-function parseVerdict(text) {
+export function parseVerdict(text) {
   const lines = unfencedLines(unwrapWholeFence(text));
   const plain = lines.map((line) => line.replace(/[*`]/g, ""));
   const verdicts = new Set(plain.flatMap((line, i) => {

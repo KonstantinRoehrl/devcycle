@@ -14,8 +14,14 @@ import { isMain } from "./is-main.mjs";
 import { field } from "./md-field.mjs";
 import { ADVISOR_ALIASES, advisorToken, ceilingFamily, escalateToken, parseEscalateToken } from "./model-policy.mjs";
 import { runRows } from "./run-record.mjs";
+import { parseDispatchMap } from "./task-files.mjs";
 
 export { rowField };
+
+// The row as it decides how the waves run. `via=one-wave` records a property of the plan it was
+// written for, not a choice by the user or a knob, so on a plan with more waves it reads as no row.
+export const decidingRow = (row, planText) =>
+  rowField(row, "via") === "one-wave" && (parseDispatchMap(planText ?? "")?.size ?? 0) > 1 ? "" : row;
 
 const setField = (row, key, value) =>
   fieldRe(key).test(row) ? row.replace(fieldRe(key), () => `${key}=${value}`) : `${row} ${key}=${value}`;

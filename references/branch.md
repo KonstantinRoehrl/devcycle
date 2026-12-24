@@ -11,10 +11,12 @@ as below) or on an integration branch — `dev`, `develop`, `development`, `inte
 or one the user names — create a topic branch and write it to the `branch:` line of
 `.devcycle/state.md`. Never commit cycle work directly to either.
 Write that line as `- branch: <name> (cut from <base-branch> at <sha>)`, with `<sha>` from
-`git rev-parse --short HEAD` at the moment the branch is cut — the annotation is required, not
-decorative: `hooks/workload-sensor.mjs` reads it to bound the cycle's diff. Only when it is
-missing does the sensor derive a base itself, by the rule § Deriving a branch's file set states
-under **Base**.
+`git rev-parse --short HEAD` at the moment the branch is cut. The annotation is required. The run's
+size, and only that, is measured (`hooks/workload-sensor.mjs`) from the branch point nearest to HEAD
+out of `<sha>`, while HEAD descends from it, and the merge-bases with `<base-branch>` and each integration
+or default branch, local and `origin/` copies; with none, `<sha>`. Of unrelated points, the fewest
+changed lines to HEAD wins. On an integration or default branch, or when the nearest is HEAD itself,
+nothing is recorded.
 
 **Resolving the default branch.** Try, in order, `git symbolic-ref
 refs/remotes/origin/HEAD`, then `gh repo view --json defaultBranchRef`, then fall back
@@ -72,10 +74,8 @@ a command line.
 **Base.** An explicitly supplied base wins outright. With none supplied, the base is the
 merge-base **nearest to HEAD** among the sanctioned cut-points that resolve — the repo's
 integration branches, the list the committing rule above holds, and the default branch, resolved
-as above — chosen by ancestry, never by the order they are listed in. Which cut-point a branch
-descends from is a property of history, not of naming: a fixed order gets one topology wrong
-whichever way it is written, default-first over-billing a topic cut from an integration branch,
-integration-first over-billing one cut from the default. Each candidate is spelled the way
+as above — chosen by ancestry, never by the order they are listed in: any fixed order
+gets one topology wrong. Each candidate is spelled the way
 § "Names first" above prescribes; one that resolves neither way is not a cut-point here.
 
 **Changed files.** Resolve the merge base as its own step, check it, and only then diff:

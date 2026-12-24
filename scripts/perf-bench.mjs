@@ -7,7 +7,8 @@
 // Matching hooks of one event run in parallel and the tool call waits until all of them finish (the
 // hooks reference, code.claude.com/docs/en/hooks), so an event costs its slowest hook plus the
 // start-up contention of the others. The bench therefore times each event's whole hook set at once
-// (`parallel`) beside each hook alone, and `mine --bench` charges a call that parallel median.
+// (`parallel`) beside each hook alone, and `mine --bench` charges a call that parallel median. A hook
+// registered `async` runs in the background, so it is timed alone and left out of its event.
 //
 // Not measurable offline, and so reported as unknown: the harness's own dispatch around the hooks
 // module (`harnessDispatchMs`), and a hook's cost when Claude Code itself spawns it.
@@ -17,6 +18,7 @@ import { appendFileSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFile
 import { loadavg } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { baseProofState, greenOutcome } from "./base-proof.mjs";
 import { median } from "./doctor.mjs";
 import { acquireDriveLock, driveTokenHash } from "./drive-lock.mjs";
 import { withHandoffRow, withStateRow } from "./handoff-mark.mjs";
@@ -49,19 +51,22 @@ export function eventKey(hookEvent, scripts) {
 
 const scriptOf = (hook) => /([^/\\"'\s]+\.mjs)/.exec(hook.command ?? "")?.[1];
 
-/**
- * The script basenames of an event's `hooks/hooks.json` entries that fire for `toolName`, in file
- * order. `*` and a missing matcher match every tool; any other matcher is a regex over the whole
- * name. Stop and SubagentStop carry no tool, so they take every entry.
- */
-export function matchingScripts(hooksJson, hookEvent, toolName) {
+// An event's `hooks/hooks.json` entries that fire for `toolName`, in file order. `*` and a missing
+// matcher match every tool; any other matcher is a regex over the whole name. Stop and SubagentStop
+// carry no tool, so they take every entry.
+function matchingHooks(hooksJson, hookEvent, toolName) {
   const toolless = hookEvent === "Stop" || hookEvent === "SubagentStop";
   return (hooksJson.hooks?.[hookEvent] ?? []).flatMap((group) => {
     const matcher = group.matcher ?? "*";
     const fires = toolless || matcher === "*" || (toolName !== null && new RegExp(`^(?:${matcher})$`).test(toolName));
-    return fires ? (group.hooks ?? []).map(scriptOf).filter(Boolean) : [];
+    return fires ? (group.hooks ?? []).filter(scriptOf) : [];
   });
 }
+/** The script basenames of the hooks that fire for `toolName`, in file order. */
+export const matchingScripts = (hooksJson, hookEvent, toolName) => matchingHooks(hooksJson, hookEvent, toolName).map(scriptOf);
+/** Those the call waits for: every one not registered `async`. */
+export const waitedScripts = (hooksJson, hookEvent, toolName) =>
+  matchingHooks(hooksJson, hookEvent, toolName).filter((hook) => hook.async !== true).map(scriptOf);
 
 /**
  * The hook time a stage's calls cost: each call its event's parallel median, per `eventKey`. Unknown
@@ -71,7 +76,7 @@ export function hooksMs(toolCalls, counts, bench, hooksJson) {
   const medians = new Map(bench.events.map((e) => [e.key, e.parallel.median]));
   let total = 0;
   const charge = (hookEvent, tool, calls) => {
-    const scripts = matchingScripts(hooksJson, hookEvent, tool);
+    const scripts = waitedScripts(hooksJson, hookEvent, tool);
     if (!scripts.length || calls === 0) return true;
     const ms = medians.get(eventKey(hookEvent, scripts));
     if (ms === undefined) return false;
@@ -117,17 +122,20 @@ export function makeBenchRepo({ active, driven = false, ahead = false, sessionId
 
   git(root, ["commit", "-q", "--allow-empty", "-m", "bench"]);
   const sha = git(root, ["rev-parse", "HEAD"]);
-  const branch = git(root, ["rev-parse", "--abbrev-ref", "HEAD"]);
+  const cutFrom = git(root, ["rev-parse", "--abbrev-ref", "HEAD"]);
+  // A cycle works on a topic branch: the workload sensor records nothing on a default branch.
+  const branch = "bench-topic";
+  git(root, ["checkout", "-q", "-b", branch]);
   const runId = randomBytes(8).toString("hex");
   mkdirSync(join(root, ".devcycle"));
   const statePath = join(root, ".devcycle", "state.md");
   writeFileSync(statePath, [
-    "# devcycle state", "- format: 2", "- stage: execution", `- root: ${root}`, `- branch: ${branch} (cut from ${branch} at ${sha.slice(0, 7)})`,
+    "# devcycle state", "- format: 2", "- stage: execution", `- root: ${root}`, `- branch: ${branch} (cut from ${cutFrom} at ${sha.slice(0, 7)})`,
     "- request: bench", "- kind: chore", "- size: none", "- scope: none", "- audit: none", "- diagnosis: none", "- spec: none",
     "- plan: docs/plan.md", "- plan-counts: planned=1 waves=1", "- ledger: .devcycle/ledger.md", "- checklist: none", `- run: ${runId}`,
     "- configured: no", "- updated: 2026-12-20T10:00:00Z", "",
   ].join("\n"));
-  writeFileSync(join(root, ".devcycle", "ledger.md"), `Plan: \`docs/plan.md\`\nRun: \`${runId}\`\nBranch: \`${branch}\` (cut from \`${branch}\` at \`${sha.slice(0, 7)}\`)\nProfile: \`standard\` (evidence tail 40 lines)\n\n`);
+  writeFileSync(join(root, ".devcycle", "ledger.md"), `Plan: \`docs/plan.md\`\nRun: \`${runId}\`\nBranch: \`${branch}\` (cut from \`${cutFrom}\` at \`${sha.slice(0, 7)}\`)\nProfile: \`standard\` (evidence tail 40 lines)\n\n${provenBaseLine()}`);
 
   // recordPath reads DEVCYCLE_RUNS_DIR from the process environment, so it is set for this one call.
   const saved = process.env.DEVCYCLE_RUNS_DIR;
@@ -377,6 +385,8 @@ const NOT_BENCHED = {
   "issue-intake.mjs": "needs gh and the network", "issue-triage.mjs": "needs gh and the network", "pr-review-intake.mjs": "needs gh and the network",
   "pr-review-post.mjs": "needs gh and the network", "pr-diff-anchor.mjs": "needs gh and the network", "platform-sources.mjs": "needs the network",
   "on-device-launch.mjs": "starts a claude session", "drive-execution.mjs": "starts claude sessions",
+  "fast-path.mjs": "needs a cycle in mid fast path, and close moves it on, so a second run would not repeat the first",
+  "repo-instructions.mjs": "its time is that of the command the repo declares",
   "doctor.mjs": "its time is the size of the person's whole ~/.claude corpus, which the bench must not read; on a fixture corpus it times an empty one",
   "dream.mjs": "its time is the size of the person's whole ~/.claude corpus, which the bench must not read; on a fixture corpus it times an empty one",
 };
@@ -388,6 +398,9 @@ const TASK_BLOCK = [
 ].join("\n");
 const PLAN_HEADER = ["# Bench plan", "", "**Verification gate:** `true`", "", ""].join("\n");
 const DISPATCH_MAP = ["## Dispatch Map", "", "- Wave 1: Task 1 (file-disjoint)", ""].join("\n");
+// The base proof a cycle at execution holds, without which no implementer dispatch is timed.
+const provenBaseLine = () =>
+  `- [2026-12-20T10:00:00Z] task=base event=gate outcome=${greenOutcome(baseProofState(PLAN_HEADER, []).key)} ref=none key=base/gate/0/0\n`;
 const ONE_TASK_PLAN = PLAN_HEADER + TASK_BLOCK + "\n" + DISPATCH_MAP;
 
 const SPEC = ["# Bench spec", "", "## Goal", "", "- Time one call.", ""].join("\n");
@@ -458,8 +471,12 @@ const SCRIPT_RUNS = {
   "find-state-files.mjs": (f) => ["--dir", f.root],
   "capture-evidence.mjs": () => ({ args: ["--task", "1", "--phase", "before", "--cmd", "true"], mutates: true }),
   "authored-claims-check.mjs": (f) => [f.report],
+  "base-proof.mjs": (f) => ({
+    args: ["--run", f.runId, "--plan", "docs/plan.md"], mutates: true,
+    // Without the recorded proof, so each run proves the gate rather than reading that it was proven.
+    setup: (g) => writeFileSync(g.ledger, readFileSync(g.ledger, "utf8").replace(provenBaseLine(), "")),
+  }),
   "blast-radius-check.mjs": (f) => [f.plan, f.root],
-  "contract-staleness-check.mjs": (f) => ["--plugin-root", ROOT, "--repo-root", f.root],
   "dead-export-check.mjs": () => ({ args: ["--dir", ROOT], cwd: ROOT }),
   "dispatch-health.mjs": () => [],
   "drive-row.mjs": (f) => ({
@@ -607,9 +624,9 @@ const contentOf = (dirs) => [...snapshotOf(dirs)].map(([path, bytes]) => `${path
 
 /**
  * Every hook timed alone with and without an active cycle (the git guard also in a driven one), and
- * each event's whole hook set timed together in the active repo. Each active row says whether the call
- * did anything (`acts`): a sensor that finds nothing to record, or a guard that allows, is timing its
- * no-op path, and `benchActing` times the path that does the work.
+ * the hooks each event's call waits for timed together in the active repo. Each active row says whether
+ * the call did anything (`acts`): a sensor that finds nothing to record, or a guard that allows, is
+ * timing its no-op path, and `benchActing` times the path that does the work.
  */
 async function benchHooks({ runs, only, hooksJson }) {
   const active = makeBenchRepo({ active: true, sessionId: SESSION_ID });
@@ -630,12 +647,13 @@ async function benchHooks({ runs, only, hooksJson }) {
         driven: script === "block-destructive-git.mjs" ? quote(timeIn(drivenRepo(), script)) : null, outputBytes: inActive.outputBytes,
       });
     }
-    const key = eventKey(c.event, scripts);
-    if (scripts.length && !events.has(key)) {
-      const parallel = await timeParallel(scripts.map(hookArgv), { cwd: active.root, env: active.env, input: hookInput(c, active.root), runs });
-      const singles = hooks.filter((h) => h.event === c.label && scripts.includes(h.script)).map((h) => h.active.median);
+    const waited = waitedScripts(hooksJson, c.event, c.tool);
+    const key = eventKey(c.event, waited);
+    if (waited.length && (!only || waited.includes(only)) && !events.has(key)) {
+      const parallel = await timeParallel(waited.map(hookArgv), { cwd: active.root, env: active.env, input: hookInput(c, active.root), runs });
+      const singles = hooks.filter((h) => h.event === c.label && waited.includes(h.script)).map((h) => h.active.median);
       events.set(key, {
-        key, event: c.event, scripts, parallel: quote(parallel),
+        key, event: c.event, scripts: waited, parallel: quote(parallel),
         sumMedian: singles.reduce((a, b) => a + b, 0), slowestMedian: Math.max(...singles),
       });
     }
@@ -691,6 +709,11 @@ const ACTING_CASES = [
   {
     script: "block-destructive-git.mjs", label: "PreToolUse Bash (git stash in a live cycle)", event: "PreToolUse", tool: "Bash",
     fields: () => ({ tool_input: { command: "git stash" } }),
+    proves: "denied the call", proof: (_, run) => askedDeny(run),
+  },
+  {
+    script: "dispatch-guard.mjs", label: "PreToolUse Agent (a dispatch with no brief)", event: "PreToolUse", tool: "Agent",
+    fields: () => ({ tool_input: { description: "bench", prompt: "bench", subagent_type: "devcycle:implementer" } }),
     proves: "denied the call", proof: (_, run) => askedDeny(run),
   },
   {
@@ -807,7 +830,7 @@ export function renderBench(result) {
     "",
     "## Hook events, all matching hooks at once",
     "",
-    "The tool call waits for every matching hook, so an event costs the parallel figure; the sum and the slowest hook alone are for comparison.",
+    "The tool call waits for every matching hook not registered `async`, so an event costs the parallel figure; the sum and the slowest hook alone are for comparison.",
     "",
     table(["Event", "Hooks", "Sum (median)", "Slowest (median)", "Parallel (median / p95)"], events.map((e) => [e.event, e.scripts.join(", "), ms(e.sumMedian), ms(e.slowestMedian), pair(e.parallel)])),
     "",

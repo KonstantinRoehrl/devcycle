@@ -51,7 +51,7 @@ package directory its own `CLAUDE.md` stub, in addition to the root file.
    Lint: `<exact command, or "none detected">`
    ```
 
-   Domain risk areas no built-in signal covers (tenant isolation, locked records, synced or offline data) are declared as paths and content patterns in `.claude/devcycle-risk.json`, so the routine tier's scan and branch review see them.
+   Domain risk areas no built-in signal covers (tenant isolation, locked records, synced or offline data) are declared as paths and content patterns in `.claude/devcycle-risk.json`, so the routine tier's scan and branch review see them. A command that prints the repo's instructions for the touched packages is declared in `.claude/devcycle-instructions.json` (`docs/configuration/README.md`).
 
 2. **Per-package `CLAUDE.md` stubs**, one per detected package directory in a monorepo, same
    shape, naming only that package's own commands.

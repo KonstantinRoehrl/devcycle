@@ -33,6 +33,7 @@ const PLUGIN_ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
 // An advisory list is for reading: past this many paths the count carries the signal and the tail
 // is noise.
 const LIST_CAP = 20;
+const VERSION_RE = /<!--\s*evidence-contract-version:\s*(\d+)\s*-->/;
 
 const say = (message) => `self-dev-check: ${message}`;
 const norm = (p) => {
@@ -162,6 +163,45 @@ const group = (label, paths) =>
       (paths.length > LIST_CAP ? `, … and ${paths.length - LIST_CAP} more` : ""),
   );
 
+// Reads `<root>/references/evidence.md` and returns its `evidence-contract-version` marker as
+// an integer, or `null` when the file or the marker is missing.
+function readVersion(root) {
+  let text;
+  try {
+    text = readFileSync(join(root, "references", "evidence.md"), "utf8");
+  } catch {
+    return null;
+  }
+  const m = text.match(VERSION_RE);
+  return m ? Number(m[1]) : null;
+}
+
+// #238: a cached (installed) plugin's evidence-contract version can predate the target repo's.
+// Every branch is advisory: nothing blocks on any `kind`.
+export function contractStaleness({ pluginRoot, repoRoot }) {
+  if (norm(pluginRoot) === norm(repoRoot)) {
+    // Same tree on both sides (e.g. running the check against devcycle's own repo): there is
+    // nothing to compare, so this short-circuits before either version is even read.
+    return { kind: "same-root", message: "contract-staleness: ok (nothing to compare)" };
+  }
+  const pluginVersion = readVersion(pluginRoot);
+  const repoVersion = readVersion(repoRoot);
+  if (pluginVersion === null || repoVersion === null) {
+    const which = pluginVersion === null ? "plugin" : "repo";
+    return {
+      kind: "unknown",
+      message: `contract-staleness: unknown — ${which} evidence.md carries no version marker`,
+    };
+  }
+  if (pluginVersion < repoVersion) {
+    return {
+      kind: "stale",
+      message: `contract-staleness: stale — cached plugin contract v${pluginVersion} < repo v${repoVersion}; reinstall the plugin`,
+    };
+  }
+  return { kind: "ok", message: `contract-staleness: ok (version ${repoVersion})` };
+}
+
 // Records what the installed plugin looks like right now and reports how far it has drifted from
 // the repo. Advisory: a self-development cycle against a stale cache is normal and often
 // unavoidable — the defect is not knowing — so every outcome here exits 0, including a baseline
@@ -193,12 +233,15 @@ export function preflight({ pluginRoot, repoRoot }) {
     if (behind.paths.length) lines.push(group(behind.label, behind.paths));
     if (removed.length) lines.push(group("only in the installed copy, removed from the repo", removed));
   }
+  // Said on its own line: the file lists above are capped, so a contract bump can fall off them (#238).
+  const contract = contractStaleness({ pluginRoot, repoRoot });
+  if (contract.kind === "stale") lines.push(say(contract.message));
   return { inert: false, manifestPath, lines };
 }
 
 // `references/resume.md` owns the state file's `branch: <name> (cut from <base> at <sha>)` shape;
-// this is the runtime read of its base sha, the same annotation hooks/workload-sensor.mjs measures
-// a cycle's diff from. Null when there is no state file or no annotation in it.
+// this is the runtime read of its base sha. The run's size may be measured from a nearer commit
+// (`references/branch.md` § Committing). Null when there is no state file or no annotation in it.
 function recordedBase(repoRoot) {
   let text;
   try {

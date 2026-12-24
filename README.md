@@ -176,6 +176,7 @@ Execution can also walk its waves without you: when `/devcycle:continue` resumes
 asks whether to run them unattended, unless the `executionMode` setting already says (`unattended`
 starts the driver with no question, `manual` walks them), then starts a driver that gives each wave a fresh session, watches it, and stops at the
 first thing that needs you — see [running execution unattended](docs/playbooks/executing-waves/unattended.md).
+With `executionMode` at `ask` (the default) or `unattended`, a one-wave plan is walked in the session with no question and no driver.
 A band above the prompt shows the run's progress without spending a model turn.
 
 Every handoff records when it is safe to `/clear`; resuming before it warns you, and the
@@ -238,7 +239,8 @@ plugin ships. Start there.
   [`CONTRIBUTING.md`](CONTRIBUTING.md). `scripts/doctor.mjs` re-measures devcycle's own token
   profile from a local Claude Code session corpus, which is how the cost claims are kept honest
   rather than assumed; it reads each run's workload from records the `hooks/workload-sensor.mjs`
-  commit-sensor writes on every commit, not from a single finish-stage step, and reports agent
+  commit-sensor writes as a cycle commits ([`references/branch.md`](references/branch.md)
+  § Committing says when nothing is recorded), not from a single finish-stage step, and reports agent
   depth per stage from the per-subagent depth rows `hooks/dispatch-sensor.mjs` writes whenever a
   cycle's own session sees a subagent finish. The hooks module (`hooks/devcycle-mod.mjs`) adds an
   `agent-trace` row per finished subagent turn, which doctor cross-checks against those depth rows.
@@ -287,9 +289,9 @@ plugin ships. Start there.
   fix commits. The test-hygiene sweep reports disabled, hollow, redundant, obsolete and legacy tests, and `hygiene-sweep.mjs mutate` adds the tests StrykerJS or mutmut show would not notice the code changing, in a scratch copy of the tracked files on a separate consent. The plugin-only checks run only in devcycle's own source (`self-dev-check.mjs --is-source`).
 - The evidence-and-verification contract's gates: planning runs `scripts/plan-check.mjs` in its
   self-review — one fail-closed gate over eleven legs, including the gate-rules and
-  authored-claims checks, which also runs on each drafted task and on the plan assembled from them — and `/devcycle:cycle` runs
-  `scripts/contract-staleness-check.mjs` as an advisory preflight that warns when a cached plugin's
-  contract predates the target repo's. A host repo can declare plan-time gate rules in
+  authored-claims checks, which also runs on each drafted task and on the plan assembled from them — and, in
+  devcycle's own source, `scripts/self-dev-check.mjs --preflight` warns when the installed plugin's
+  contract predates the repo's. A host repo can declare plan-time gate rules in
   `tests/fixtures/gate-rules.json` (files a task that touches or creates matching paths must also
   list), which the `gateRules` leg holds every task to; without the file the leg passes with a
   note. A host repo can declare its whole-gate checks in the

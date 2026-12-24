@@ -600,6 +600,28 @@ test("routine: one verdict in triage, its tier in the fast-path playbook", () =>
   assert.match(read("references/resume.md"), /^- size: <trivial\|routine\|bulk\|none/m);
 });
 
+test("fast path — two bookkeeping calls, one run of the full checks after the review, no pause before finish", () => {
+  const t = read("playbooks/taking-the-fast-path.md");
+  const at = (needle) => {
+    assert.ok(t.includes(needle), `the playbook lost: ${needle}`);
+    return t.indexOf(needle);
+  };
+  const review = at('node "${CLAUDE_PLUGIN_ROOT}/scripts/fast-path.mjs" review --class');
+  const reviewer = at("Dispatch exactly ONE `devcycle:task-reviewer`");
+  const checks = at("**Full checks, once.**");
+  const close = at('node "${CLAUDE_PLUGIN_ROOT}/scripts/fast-path.mjs" close --status');
+  assert.ok(review < reviewer && reviewer < checks && checks < close, "the steps are out of order");
+  assert.match(t, /Cap: 2 rounds/);
+  assert.match(t.slice(0, t.indexOf("**Escalation valve.**")), /`tests\/fixtures\/required-gate-checks\.json`[^.]*every check/,
+    "a convention capture is chosen without the repo's required checks, which the report check refuses after the commit");
+  assert.match(t.slice(reviewer, checks), /`prior-findings:`/, "a second-round reviewer is not told to check the first round's findings");
+  assert.ok(!t.includes("references/evidence.md file-backed-evidence"), "the session no longer reads what the script writes");
+  assert.ok(read("references/handoff.md").includes("| fast-path → finish | Continue |"));
+  assert.ok(read("playbooks/finishing-the-cycle.md").includes(".devcycle/findings/fast-path-status.md"));
+  assert.ok(invokesScript("commands/cycle.md", "repo-instructions.mjs"));
+  assert.match(read("commands/cycle.md"), /repo-instructions\.mjs" --paths <[^>]*else \.>`/, "a request that names no file still gets the repo's instructions");
+});
+
 test("delegation/boundary-stop — the context action has three values and the reset rule rows stay", () => {
   const t = read("references/handoff.md");
   assert.ok(t.includes("`Continue`, `Clear + /devcycle:continue`, `Fresh session`"), "the action enum changed");
@@ -977,6 +999,26 @@ test("#438: the single engine asks lens-results.mjs which lenses are missing", (
   const code = read("playbooks/reviewing-code.md");
   assert.ok(hasHeading("playbooks/reviewing-code.md", "3. Engine selection"));
   assert.ok(code.includes('scripts/lens-results.mjs" missing --dir <resultDir>'), "§ 3 no longer asks the script which lenses are missing");
+});
+
+test("#671, #680: § 3 alone owns the diff file, the receipt check and the reviewer line", () => {
+  const engine = sectionText(read("playbooks/reviewing-code.md"), "3-engine-selection") ?? "";
+  for (const call of [
+    'scripts/lens-results.mjs" write-diff --dir <dir> --ref <base>..<branch>',
+    'scripts/lens-results.mjs" check-receipt --dir <dir> --ref <base>..<branch> --from',
+    'scripts/model-policy.mjs" --role branch-review --ceiling <this session\'s own model id> --knob "<branchReviewModel>"',
+    "`Lens reviewers: <n>, on <model>`",
+    "`Lens reviewers: 1, carrying all <n> lenses, on <model>`",
+  ]) assert.ok(engine.includes(call), `§ 3 no longer names: ${call}`);
+  const restating = surfaceFiles().filter((f) => f !== "playbooks/reviewing-code.md" && /write-diff|check-receipt/.test(read(f)));
+  assert.deepEqual(restating, [], "the diff file and its receipt have one owner");
+});
+
+test("#671: § 3's stop for a failing lens names the ledger event it withholds", () => {
+  const engine = sectionText(read("playbooks/reviewing-code.md"), "3-engine-selection") ?? "";
+  const vocabulary = read("references/ledger.md").match(/event=<([a-z|-]+)>/)?.[1].split("|") ?? [];
+  assert.ok(vocabulary.includes("review-verdict"), "references/ledger.md no longer lists review-verdict");
+  assert.ok(engine.includes("`review-verdict`"), "§ 3 no longer says a failing lens leaves the round without its verdict event");
 });
 
 test("branch review applies the checklist's applicability rule, and its own block carries the skip", () => {
@@ -2343,6 +2385,29 @@ test("hooks.json loads the hooks module, and the hub's Hooks table carries a row
   const hubRows = tableRows(read("docs/README.md"));
   for (const f of ["hooks/devcycle-mod.mjs", "hooks/mod-sink.mjs"])
     assert.ok(hubRows.some((row) => row.includes(`(../${f})`)), `docs/README.md's Hooks table must carry a row for ${f}`);
+});
+
+test("drive.md defines the one-wave row value and writes the manual row from drive.writeVia", () => {
+  const drive = read("references/drive.md");
+  assert.ok(drive.includes("- drive: manual chosen=<stamp> via=<answer|knob|one-wave>"), "the manual row's grammar must hold one-wave");
+  const manualRow = drive.split("\n").find((l) => l.startsWith("| `manual` |"));
+  assert.ok(manualRow.includes("`drive.writeVia`") && manualRow.includes("`one-wave`"), "the manual action must take via= from wave-setup and say why no driver starts");
+  const rowSection = drive.slice(drive.indexOf("**The `drive:` row.**"), drive.indexOf("## Answering a stopped run"));
+  assert.ok(rowSection.includes("in place of any `drive:` row it already has"), "a new row must replace a stale one, never join it");
+  assert.ok(/`via=one-wave` row[^.]*more than one wave/.test(rowSection), "drive.md must say when a one-wave row stops deciding");
+});
+
+test("executing-waves proves the base before wave 1, and drive.md answers a run stopped on it", () => {
+  const waves = read("playbooks/executing-waves.md");
+  const preflight = waves.slice(waves.indexOf("## Pre-flight, before wave 1"), waves.indexOf("## Wave formation"));
+  assert.ok(preflight.includes('scripts/base-proof.mjs" --run'), "the pre-flight must run base-proof.mjs");
+  assert.ok(preflight.includes("`run_in_background`") && preflight.includes("`--await`"), "a gate the foreground call cannot outlast needs a way to end");
+  const drive = read("references/drive.md");
+  const question = drive.slice(drive.indexOf("\n## The base-gate question\n"), drive.indexOf("\n## The start path\n"));
+  assert.ok(question.includes(".devcycle/evidence/base-gate.txt") && question.includes("--await"), "the question must say where an unrunnable proof's reason is and how a slow gate is re-proven");
+  assert.ok(drive.split("\n").some((l) => l.startsWith("| `needs-user` whose `detail` starts `base gate` |") && l.includes("the-base-gate-question")),
+    "the stopped-run table must route a base gate stop to its question");
+  assert.ok(drive.includes("\n## The base-gate question\n") && drive.includes("--accept-red"), "drive.md must own the base-gate question");
 });
 
 // #165/#235/#646 git guard: every devcycle agent is guarded unless exempted, so the tie is behavioural —

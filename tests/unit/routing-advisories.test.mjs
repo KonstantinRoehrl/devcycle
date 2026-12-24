@@ -357,10 +357,8 @@ test("comparator floor: an absent or degenerate floor throws rather than silentl
   assert.throws(() => routingAdvisories({ ...input, comparatorFloor: 0 }), /comparatorFloor/);
 });
 
-// The journal is keyed by session; a run is not. readRunRecords windows `workload` per session
-// (scripts/doctor.mjs), and a pre-`triage` run writes its workload line at the finish stage -- the
-// last window -- so an implementer dispatched in an earlier window resolves `workload: null` on its
-// own session record. § 2's join table keys the class, and the verdict, on runId.
+// The journal is keyed by session; a run is not, and § 2's join table keys the class, and the
+// verdict, on runId: either one found on any of a run's windows serves all of them.
 test("class and verdict resolve per run, not per session window", () => {
   const dispatches = [row("early", "1", "claude-sonnet-5", 1)];
   const runRecords = new Map([

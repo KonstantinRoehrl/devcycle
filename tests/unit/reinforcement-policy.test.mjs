@@ -149,7 +149,7 @@ test("verify(): a priced recurrence escalates on severity and a grounded win rei
   // idx = floor(0.6 * 3) = 1 -> cutoff $7.07, which the dear key "a" clears on its single
   // recurrence ($11.01) while the cheap keys sit below it — so severity is the sole escalation path.
   const costByKey = { a: 11.01, "cheap-one": 2.57, "cheap-two": 7.07 };
-  const out = verify(promotions, journal, "0.14.0",
+  const out = verify(promotions, journal,
     { now: Date.parse("2026-08-05"), costByKey, profile: "standard" });
   const escalated = out.candidates.escalation.find((e) => e.culpritId === "friction:a");
   assert.ok(escalated,

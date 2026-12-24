@@ -9,7 +9,7 @@ import platform from "../../workflows/lib/platform.js";
 import { writeInto } from "./helpers.mjs";
 import { repoSlug } from "../../scripts/run-record.mjs";
 import { MIN_ROWS } from "../../scripts/reset-rule.mjs";
-import { pendingLine, readyLine, resolveTranscript, transcriptReads, transcriptStage, transcriptStats, transcriptDepths, resolveDepth, windowFor, depthLine, ASSUMED_WINDOW } from "../../scripts/depth-probe.mjs";
+import { pendingLine, readyLine, resolveTranscript, transcriptReads, transcriptStage, transcriptStats, transcriptDepths, resolveDepth, windowFor, depthLine, ASSUMED_WINDOW, isMarkCall } from "../../scripts/depth-probe.mjs";
 import { sessionCosts } from "../../scripts/session-end.mjs";
 
 const SCRIPT = fileURLToPath(new URL("../../scripts/depth-probe.mjs", import.meta.url));
@@ -523,4 +523,11 @@ test("depthLine: the turns' source is named only where it differs from the reset
     reset: { action: "reset", rule: "cost", carried: 1.52, expected: 0.76, nextTurnsSource, resetCost: 2.11, resetCostSource: "measured" } });
   assert.match(line("measured"), /\(cost rule: carrying has cost \$1\.52, the next stage would add \$0\.76, a reset costs \$2\.11, measured\)$/);
   assert.match(line("fallback"), /the next stage would add \$0\.76 \(default estimate\), a reset costs \$2\.11, measured\)$/);
+});
+
+test("isMarkCall: the fast path's close is a mark too, its review call is not", () => {
+  const call = (command) => ({ type: "tool_use", name: "Bash", input: { command } });
+  assert.equal(isMarkCall(call('node "/p/scripts/fast-path.mjs" close --status resolved --rounds 1')), true);
+  assert.equal(isMarkCall(call("node /p/scripts/fast-path.mjs review --class red-green")), false);
+  assert.equal(isMarkCall(call("node /p/scripts/handoff-mark.mjs --pending")), true);
 });

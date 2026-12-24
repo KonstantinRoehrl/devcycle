@@ -1,16 +1,18 @@
 #!/usr/bin/env node
 // PostToolUse(Bash) hook — the workload commit-sensor (issue #139). After a coordinator commit it
 // (re)writes the run's `workload` record itself, so collection never depends on an agent remembering
-// the finish-stage step. It computes nothing: it re-derives run id, base sha, requestKind and plan
-// counts from .devcycle/state.md and shells out to run-record.mjs, whose `workload` subcommand
-// derives diffStats from git. Any error, malformed input, subagent origin, or absent/partial cycle =>
-// exit 0 with no stdout (PostToolUse cannot block; that is the canonical no-op). Counts/enums only.
+// the finish-stage step. It records no count of its own: it reads run id, requestKind, plan counts and
+// the branch annotation from .devcycle/state.md, finds the base and shells out to run-record.mjs, whose
+// `workload` subcommand derives diffStats from git. Any error, malformed input, subagent origin, or
+// absent/partial cycle => exit 0 with no stdout (PostToolUse cannot block; that is the canonical
+// no-op). Counts/enums only.
 import { readFileSync, writeFileSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { findStateFile } from "./lib/find-state-file.mjs";
-import { INTEGRATION_BRANCHES } from "../scripts/branch-names.mjs";
+import { INTEGRATION_BRANCHES, defaultBranches } from "../scripts/branch-names.mjs";
+import { parseCut } from "../scripts/branch-landed.mjs";
 
 const RUN_RECORD = fileURLToPath(new URL("../scripts/run-record.mjs", import.meta.url));
 // Every post-planning, commit-bearing stage. A HEAD-advancing coordinator commit can land in any
@@ -18,7 +20,7 @@ const RUN_RECORD = fileURLToPath(new URL("../scripts/run-record.mjs", import.met
 // during execution. Pre-implementation stages (scoping/audit/diagnosis/brainstorm/planning) stay
 // excluded so no workload is recorded before there is implementation work. Safe to fire in more
 // stages: the diff is always base...HEAD, doctor's workload join is last-wins, and the cursor
-// (lastHead+lastStage) still suppresses a redundant write at the same HEAD within a stage.
+// (lastHead+lastStage) still suppresses a repeat search or write at the same HEAD within a stage.
 const COMMIT_STAGES = new Set([
   "execution", "fast-path", "sweep", "branch-review", "on-device", "finish",
 ]);
@@ -41,61 +43,61 @@ function field(text, name) {
 }
 
 function parseState(text) {
-  const branch = field(text, "branch") ?? "";
-  const baseMatch = branch.match(/\(cut from .+ at ([0-9a-f]{7,40})\)/);
+  const cut = parseCut(field(text, "branch") ?? "");
   const counts = field(text, "plan-counts") ?? "";
   const planned = counts.match(/planned=(\d+)/);
   const waves = counts.match(/waves=(\d+)/);
   return {
     stage: field(text, "stage"), kind: field(text, "kind"), run: field(text, "run"),
-    base: baseMatch ? baseMatch[1] : null,
+    recorded: cut?.sha ?? null, parent: cut?.base ?? null,
     planned: planned ? planned[1] : "0", waves: waves ? waves[1] : "0",
   };
 }
 
-// The base to measure against when the branch line carries no `(cut from <base> at <sha>)`
-// annotation. references/branch.md § "Deriving a branch's file set" → Base owns the rule this
-// implements — the candidate set, the ancestry selection, and how each candidate is spelled; this
-// is its runtime spelling, which prose cannot hand a hook. Sensor-local and not that file's:
-// null — a no-op — when no candidate resolves, when HEAD is on a candidate branch itself, or when
-// the nearest merge-base is HEAD (nothing landed yet, the same phantom-zero-diff guard the
-// annotated path applies).
-function deriveBase(repoRoot) {
-  const git = (...args) => spawnSync("git", ["-C", repoRoot, ...args], { encoding: "utf8" });
-  const remoteHead = git("symbolic-ref", "--short", "refs/remotes/origin/HEAD");
-  const named = remoteHead.status === 0 ? remoteHead.stdout.trim().replace(/^origin\//, "") : "";
-  // main/master trails the reported default rather than replacing it, so the fallback stays
-  // reachable when `symbolic-ref` succeeds but names a branch this clone cannot resolve. The
-  // order is the candidate set's enumeration only; it no longer decides which candidate wins.
-  const candidates = [...new Set([...INTEGRATION_BRANCHES, ...(named ? [named] : []), "main", "master"])];
+// Lines that differ between `point` and HEAD; a binary file's "-" counts none.
+function changedLines(git, point) {
+  const numstat = git("diff", "--numstat", point, "HEAD");
+  if (numstat === null) return Infinity;
+  return numstat.split("\n").reduce((sum, line) => {
+    const [added, deleted] = line.split("\t");
+    return sum + (Number(added) || 0) + (Number(deleted) || 0);
+  }, 0);
+}
 
-  const current = git("rev-parse", "--abbrev-ref", "HEAD");
-  if (current.status !== 0) return null;
-  const branch = current.stdout.trim();
-  if (candidates.includes(branch)) return null;
+// Where the run's own diff starts. references/branch.md § Committing owns the rule; this is its
+// runtime form, which prose cannot hand a hook. Null means nothing is recorded.
+function measuredBase(git, repoRoot, head, { recorded, parent }) {
+  // main/master trail the resolved default rather than replacing it: origin/HEAD can name a branch
+  // this clone cannot resolve.
+  const shared = [...new Set([...INTEGRATION_BRANCHES, ...defaultBranches(repoRoot), "main", "master"])];
+  const branch = git("rev-parse", "--abbrev-ref", "HEAD");
+  if (!branch || shared.includes(branch)) return null;
 
-  let nearest = null;
-  for (const name of candidates) {
-    const ref = [`refs/heads/${name}`, `refs/remotes/origin/${name}`]
-      .find((r) => git("rev-parse", "--verify", "--quiet", r).status === 0);
-    if (!ref) continue;
-    const mergeBase = git("merge-base", ref, "HEAD");
-    if (mergeBase.status !== 0 || !mergeBase.stdout.trim()) continue;
-    const base = mergeBase.stdout.trim();
-    // Every candidate's merge-base is an ancestor of HEAD, so "nearer to HEAD" is exactly
-    // "descends from the other": the incumbent loses when it is an ancestor of the challenger.
-    // `--is-ancestor` also holds for two equal shas, so the `!==` keeps a tie with the earlier
-    // candidate — the same sha either way, and deterministic in which candidate produced it.
-    // Two bases on unrelated branches of the DAG are incomparable in both directions; the
-    // incumbent keeps the slot, which is the candidate list's own order.
-    if (nearest === null
-      || (base !== nearest && git("merge-base", "--is-ancestor", nearest, base).status === 0)) {
-      nearest = base;
-    }
+  // Both copies of a branch count: a rebase onto origin/dev usually leaves the local dev behind.
+  const refs = [...(parent ? [parent.replace(/^origin\//, "")] : []), ...shared]
+    .filter((name) => name !== branch)
+    .flatMap((name) => [`refs/heads/${name}`, `refs/remotes/origin/${name}`]);
+  // for-each-ref also matches by path prefix, so only the exact names are kept.
+  const existing = new Set((git("for-each-ref", "--format=%(refname)", ...refs) ?? "").split("\n"));
+  const isAncestor = (a, b) => git("merge-base", "--is-ancestor", a, b) !== null;
+  const recordedFull = recorded && git("rev-parse", "--verify", "--quiet", `${recorded}^{commit}`);
+  const points = new Set([
+    ...(recordedFull && isAncestor(recordedFull, "HEAD") ? [recordedFull] : []),
+    ...refs.filter((ref) => existing.has(ref)).map((ref) => git("merge-base", ref, "HEAD")).filter(Boolean),
+  ]);
+  // Every point is an ancestor of HEAD, so "nearer to HEAD" is exactly "descends from the other".
+  let nearest = [];
+  for (const point of points) {
+    if (nearest.some((other) => isAncestor(point, other))) continue;
+    nearest = [...nearest.filter((other) => !isAncestor(other, point)), point];
   }
-  if (nearest === null) return null;
-  const head = git("rev-parse", "HEAD");
-  return head.status === 0 && head.stdout.trim() === nearest ? null : nearest;
+  // More than one left means unrelated lines of history, which ancestry cannot rank.
+  if (nearest.length > 1) {
+    const sizes = new Map(nearest.map((point) => [point, changedLines(git, point)]));
+    nearest.sort((a, b) => sizes.get(a) - sizes.get(b));
+  }
+  const base = nearest[0] ?? recordedFull;
+  return base && base !== head ? base : null;
 }
 
 function main() {
@@ -115,34 +117,40 @@ function main() {
   const repoRoot = dirname(dirname(stateFile));
   const st = parseState(readFileSync(stateFile, "utf8"));
   if (!st.run || !st.kind || st.kind === "audit" || !COMMIT_STAGES.has(st.stage)) return;
-  const base = st.base ?? deriveBase(repoRoot);
-  if (!base) return;
-
-  const head = spawnSync("git", ["-C", repoRoot, "rev-parse", "HEAD"], { encoding: "utf8" });
-  if (head.status !== 0) return;
-  const sha = head.stdout.trim();
-  // Forbid a phantom zero-diff record when HEAD is still at the base commit (stage entered, no
-  // commit yet — GC3). The pipeline records `base` ABBREVIATED (a 7-char sha in state.md), so a
-  // raw `sha === st.base` never matches; normalize `base` to its full sha first. Fail-safe: an
-  // unresolvable/garbage base (rev-parse non-zero) no-ops like every other unrecognized input.
-  const baseFull = spawnSync("git", ["-C", repoRoot, "rev-parse", `${base}^{commit}`], { encoding: "utf8" });
-  if (baseFull.status !== 0) return;
-  if (sha === baseFull.stdout.trim()) return;
-
+  let failed = false;
+  // A git call's trimmed stdout, or null. Exit 1 is git answering "no" (not an ancestor, no common
+  // commit, no such object); any other non-zero status is a call that failed.
+  const git = (...args) => {
+    const r = spawnSync("git", ["-C", repoRoot, ...args], { encoding: "utf8" });
+    if (r.status !== 0 && r.status !== 1) failed = true;
+    return r.status === 0 ? r.stdout.trim() : null;
+  };
+  const sha = git("rev-parse", "HEAD");
+  // Both exits come before the base is looked for, which takes many git calls: this hook runs on
+  // every Bash call, and most of them move no HEAD. The recorded sha is abbreviated, and HEAD
+  // still at it means nothing has landed.
+  if (!sha || (st.recorded && sha.startsWith(st.recorded))) return;
   const cursorPath = join(repoRoot, ".devcycle", "workload-cursor.json");
   let cursor = {};
   try { cursor = JSON.parse(readFileSync(cursorPath, "utf8")); } catch { /* first write */ }
   if (cursor.lastHead === sha && cursor.lastStage === st.stage) return;
+  const remember = () => {
+    try {
+      writeFileSync(cursorPath, JSON.stringify({ lastHead: sha, lastStage: st.stage }));
+    } catch { /* cursor is best-effort */ }
+  };
+  const base = measuredBase(git, repoRoot, sha, st);
+  if (!base) {
+    // "Nothing to record" is an answer and is kept; after a failed call it is not one.
+    if (!failed) remember();
+    return;
+  }
 
   const w = spawnSync(process.execPath, [RUN_RECORD, "workload",
     "--run", st.run, "--base", base, "--requestKind", st.kind,
     "--planned-task-count", st.planned, "--wave-count", st.waves],
     { cwd: repoRoot, encoding: "utf8" });
-  if (w.status !== 0) return;
-
-  try {
-    writeFileSync(cursorPath, JSON.stringify({ lastHead: sha, lastStage: st.stage }));
-  } catch { /* cursor is best-effort */ }
+  if (w.status === 0) remember();
 }
 
 try { main(); } catch { /* PostToolUse cannot block; any failure is a silent no-op */ }

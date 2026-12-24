@@ -84,6 +84,7 @@ test("noProgressEndsAfter counts consecutive resumable ends without progress, ch
     [{ outcome: "failed", noProgressEnds: 1 }, 2],
     [{ outcome: "crashed", noProgressEnds: 1 }, 2],
     [{ outcome: "budget", reason: "wait-cap", noProgressEnds: 3 }, 4],
+    // A result an older driver left: no driver writes max-usd now.
     [{ outcome: "budget", reason: "max-usd", noProgressEnds: 3 }, 1],
     [{ outcome: "gate-stop", reason: "needs-user", noProgressEnds: 4 }, 1],
     [{ outcome: "stopped", noProgressEnds: 4 }, 1],
@@ -213,6 +214,7 @@ test("classifyDrive maps each outcome to its next step, copying the result's rea
     ["execution", { code: 4, outcome: "gate-stop", reason: "advisor-cap" }, "answer-gate", "advisor-cap"],
     ["execution", { code: 5, outcome: "stalled" }, "answer-gate", "stalled"],
     ["execution", { code: 3, outcome: "environment" }, "answer-gate", "environment"],
+    // A result an older driver left.
     ["execution", { code: 6, outcome: "budget", reason: "max-usd" }, "answer-gate", "max-usd"],
     ["execution", { code: 130, outcome: "stopped" }, "answer-gate", "stopped"],
   ];

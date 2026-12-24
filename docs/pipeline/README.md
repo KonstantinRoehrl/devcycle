@@ -217,12 +217,15 @@ Triage judges size, too. A request at typo, rename, or few-line-fix scale — me
 strict checklist, where any doubt on any criterion means not trivial — gets called out before
 the walk begins. devcycle announces that verdict and asks; only if you confirm does the run take
 the **fast path** instead: the change is implemented in the session you're already in, under the
-same evidence discipline a planned task gets, checked by one task-reviewer pass, then handed to
-the normal finish stage. Decline, and the full pipeline runs as if the question had never come up.
+same evidence discipline a planned task gets, checked by one task-reviewer pass, followed by one
+run of the full checks, then handed to the normal finish stage. Decline, and the full pipeline runs
+as if the question had never come up.
 A routine request — a ticket whose acceptance criteria and named files check out, inside one
 package, with no open design decision and no risk area — takes the same fast path with a risk scan
-before each commit and review; a hit asks you to escalate to the full cycle or stay routine with
-the full lens review.
+before the first commit and again before the review; a hit asks you to escalate to the full cycle
+or stay routine with the full lens review.
+A repo can name a command in `.claude/devcycle-instructions.json` that prints its instructions for
+the touched packages; it runs once after you confirm a trivial or routine request.
 Bulk-mechanical requests — one uniform edit rule across many files — take an analogous sweep
 path: after two confirmation gates the change runs through the pilot-first mechanical-sweep
 workflow instead of implementer waves.
@@ -232,7 +235,8 @@ rule ([`scripts/reset-rule.mjs`](../../scripts/reset-rule.mjs)) decides: the wal
 same session while what its context has cost to carry, plus what the next stage is expected to add,
 stays under the cost of a reset, and otherwise
 devcycle halts and asks you to run `/clear` and then `/devcycle:continue`. Some boundaries are fixed:
-entering on-device verification, or re-entering it after a fix, asks for a fresh session.
+entering on-device verification, or re-entering it after a fix, asks for a fresh session, and the
+fast path goes straight on to finish unless the context ceiling or the fallback bands force a clear.
 [`references/handoff.md`](../../references/handoff.md) owns the table, so a cycle plays out as
 one or more sessions. Nothing is lost across those stops — the scope, spec, plan,
 ledger, and state file on disk are what carry the run forward, and the conversation that
@@ -250,7 +254,8 @@ wave boundaries can be handed to a driver instead — next section.
 Opt in by answering **Start unattended** when execution starts, or set
 `executionMode` to `unattended` to start it with no question, and that session starts
 `scripts/drive-execution.mjs`, which takes over the one boundary that repeats inside execution,
-the one between waves, and always clears there. It starts a fresh `claude -p` session per wave — the
+the one between waves, and always clears there. With `executionMode` at `ask` (the default) or
+`unattended`, a one-wave plan is walked in the session with no question and no driver. The driver starts a fresh `claude -p` session per wave — the
 session `/clear` plus `/devcycle:continue` would give you — and ends at the branch-review handoff,
 at the first gate that needs you, or at a stall or a cap. Branch review, on-device verification and
 finish stay yours. The starting session watches the run, restarts a resumable end and asks you
@@ -262,7 +267,7 @@ progress without spending a model turn. How it runs, and how to watch and stop i
 ```mermaid
 ---
 title: unattended execution — the driver loop
-accDescr: Flowchart of the execution driver. After the user opts in at execution start and /devcycle:continue starts it, a fail-closed pre-flight runs; then, while the state is at execution, the driver starts one fresh claude -p session per wave, records it, waits out a usage limit until its reset and backs off from a transient failure, and ends on a stop the session signalled, transient failures past their cap, too many sessions in a row without ledger progress, or the dollar cap, succeeding only when the state reaches branch review.
+accDescr: Flowchart of the execution driver. After the user opts in at execution start and /devcycle:continue starts it, a fail-closed pre-flight runs; then, while the state is at execution, the driver starts one fresh claude -p session per wave, records it, waits out a usage limit until its reset and backs off from a transient failure, and ends on a stop the session signalled, transient failures past their cap, or too many sessions in a row without ledger progress, succeeding only when the state reaches branch review.
 ---
 flowchart TD
     OPT(["opt-in at execution start<br/>drive: auto in state.md · started by /devcycle:continue"]):::tool
@@ -280,8 +285,7 @@ flowchart TD
     LIMIT -->|"backoff cap reached"| E6(["exit 6"]):::tool
     LIMIT -->|no| PROG{"ledger progress?"}:::stage
     PROG -->|"no line beyond a dispatch start or ending --max-stalls in a row, or no report, verdict or commit --max-churn in a row"| E5(["exit 5 — last result printed"]):::tool
-    PROG -->|"within --max-usd"| STAGE
-    PROG -->|"--max-usd spent"| E6
+    PROG -->|yes| STAGE
 
     classDef stage fill:#EEEDFE,stroke:#534AB7,color:#3C3489;
     classDef tool fill:#E1F5EE,stroke:#0F6E56,color:#085041,stroke-dasharray:5 5;

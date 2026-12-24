@@ -5,7 +5,7 @@ everything the branch does against the spec that ordered it, before on-device ve
 
 This stage takes just three inputs from the execution handoff — the branch, the spec path, and
 the ledger path — and delegates the engine in full to `reviewing-code` (below): the single engine's lenses, where a
-matched risk signal is named (per that playbook's § 3) and how an oversize diff is chunked are
+matched risk signal is named and how every lens is shown the branch's diff (both that playbook's § 3) are
 all that engine's rules, restated nowhere here. The report's `Risk:` line says whether the risk scan asked for extra lenses and what the answer
 was, and in a cycle the stage records the engine that actually ran in the run
 record. What this stage owns instead is its own

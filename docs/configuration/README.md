@@ -73,7 +73,7 @@ and silently runs every knob at its fallback. [`docs/platform-notes.md`](../plat
 | `learnStalenessDays` | Days since the last `/devcycle:learn` before the finish stage nudges you to run it again | integer `0` or more (`0` nudges every cycle) | `14` |
 | `learnSessionCap` | How many sessions one `/devcycle:learn` run may mine | integer `1` or more (`0` is refused, not a no-op run) | `100` |
 | `handoffNotification` | Whether devcycle notifies you when a handoff is safe to clear and when an unattended run stops for you | `off` / `terminal` / `push` / `both` | `off` (`terminal` goes through Claude Code's own notification channel and, like `both`'s terminal half, does nothing on a Claude Code build without `$.ui.notify`; `push` sends a push notification where the session can) |
-| `executionMode` | How `/devcycle:continue` runs the waves at execution start; once the cycle records its choice, the live value still decides whether a start is confirmed | `ask` / `manual` / `unattended` | `ask` (asks Start unattended or Walk the waves manually; `manual` walks them in the session; `unattended` starts the driver with no question and resumes it without a confirm; a run that stopped for you still asks) |
+| `executionMode` | How `/devcycle:continue` runs the waves at execution start; once the cycle records its choice, the live value still decides whether a start is confirmed | `ask` / `manual` / `unattended` | `ask` (asks Start unattended or Walk the waves manually; `manual` walks them in the session; `unattended` starts the driver with no question and resumes it without a confirm; a run that stopped for you still asks). Under `ask` and `unattended`, a one-wave plan is walked in the session with no question and no driver |
 | `driveWatch` | How much of an unattended run the session that started it relays to you; each relayed line costs a model turn | `end` / `wave` / `all` | `end` (only the run's end, while the band above the prompt shows progress; `wave` adds session starts, finished waves, waits and stops; `all` adds every task outcome) |
 | `drivePlugins` | Which plugins an unattended run's sessions load besides devcycle and superpowers; they start with no MCP servers | `none` / `all` / comma-separated plugin names | `none` (`all` gives them every plugin and MCP server your own sessions load) |
 
@@ -92,26 +92,6 @@ your Claude Code permission settings deny `git push`, and whether the cycle ran 
 repo's default branch (direct pushes there are never allowed) — and falls back to
 `local-commits-only` behavior for that run if either is true, stating why in the finish
 stage's output. `local-commits-only` is unaffected either way; it never pushes.
-
-### The risk file: `.claude/devcycle-risk.json`
-
-A repo tunes the risk signals the branch review scans for with an optional tracked file:
-
-```json
-{
-  "paths": [{ "glob": "src/billing/**", "label": "billing" }],
-  "content": [{ "pattern": "stripe\\.", "label": "payment calls" }],
-  "quiet": [{ "signal": "hooks-guards", "reason": "hooks are this repo's core; every branch touches them" }]
-}
-```
-
-`paths` and `content` add signals with ids prefixed `repo:`. `quiet` stops a built-in signal (one
-of the eight ids `auth-security`, `hooks-guards`, `ci-release`, `data-migrations`,
-`secrets-config`, `dependencies`, `dangerous-calls`, `test-weakening`) from asking in this repo;
-each entry needs a non-empty `reason`, and a quieted signal that matched still shows in the report
-as `quieted: <label> — <reason>`. A missing file is fine. A file that does not parse or validate
-makes the scan fail, which means `single` with the file named. The file is tracked, and a repo
-that ignores `.claude/` needs a `!.claude/devcycle-risk.json` re-include in `.gitignore`.
 
 **`onDeviceGate`** governs the last verification. The stage launches the app itself, and every
 checklist item is tagged by what can settle it: `structural` (DOM, CSS values, exact text), which
@@ -165,3 +145,44 @@ have set one, expect every role in an interactive run that would take the sessio
 instead.
 The rule is owned by
 [`references/model-routing.md`](../../references/model-routing.md) § Model tiers.
+
+### The risk file: `.claude/devcycle-risk.json`
+
+A repo tunes the risk signals the branch review scans for with an optional tracked file:
+
+```json
+{
+  "paths": [{ "glob": "src/billing/**", "label": "billing" }],
+  "content": [{ "pattern": "stripe\\.", "label": "payment calls" }],
+  "quiet": [{ "signal": "hooks-guards", "reason": "hooks are this repo's core; every branch touches them" }]
+}
+```
+
+`paths` and `content` add signals with ids prefixed `repo:`. `quiet` stops a built-in signal (one
+of the eight ids `auth-security`, `hooks-guards`, `ci-release`, `data-migrations`,
+`secrets-config`, `dependencies`, `dangerous-calls`, `test-weakening`) from asking in this repo;
+each entry needs a non-empty `reason`, and a quieted signal that matched still shows in the report
+as `quieted: <label> — <reason>`. A missing file is fine. A file that does not parse or validate
+makes the scan fail, which means `single` with the file named. The file is tracked, and a repo
+that ignores `.claude/` needs a `!.claude/devcycle-risk.json` re-include in `.gitignore`.
+
+### The instructions file: `.claude/devcycle-instructions.json`
+
+A repo names the command that prints its own instructions for the code a change touches with an
+optional tracked file:
+
+```json
+{ "command": ["node", "tools/instructions.mjs", "{package}"] }
+```
+
+`command` is an argument list, run from the checkout's root without a shell, so it has no pipes,
+globs or variables. An element that is exactly `{package}` is replaced by the touched packages, one
+argument each: a touched file's package is its nearest directory holding a package manifest, a
+directory counts from itself, and the repo root is `.`. devcycle runs the command once, after a
+trivial or routine triage is confirmed, for the files and directories the request names, or for `.`
+when it names none.
+Its standard output is kept in `.devcycle/instructions.md`, and at most 24000 characters of it are
+printed. It has 60 seconds (`DEVCYCLE_INSTRUCTIONS_TIMEOUT_MS` overrides). A missing file is fine,
+and an unknown key is only noted. A file that does not parse or validate, a failing command or a
+timeout is reported and never blocks the cycle. A repo that ignores `.claude/` needs a
+`!.claude/devcycle-instructions.json` re-include in `.gitignore`.

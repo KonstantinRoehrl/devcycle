@@ -3,7 +3,7 @@
 import { readFileSync, readdirSync, statSync, existsSync } from "node:fs";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { spawnSync } from "node:child_process";
-import { SEMVER_RE, cmpSemver } from "./semver.mjs";
+import { SEMVER_RE } from "./semver.mjs";
 import { readPolicy } from "./reinforcement-policy.mjs";
 import { closure } from "./context-closure.mjs";
 import { CURRENT_FORMAT, contractErrors, liveLedgerPatterns } from "./cycle-format.mjs";
@@ -1006,8 +1006,9 @@ function runRecordShape(ctx) {
         // checked for real, live, every run, same as any other renamed field.
         // "startedAt" is always computed by the script itself (`flags.startedAt ?? new
         // Date().toISOString()...`, scripts/run-record.mjs:114) — no surface instruction ever
-        // needs to name `--started-at`.
-        const STRUCTURAL_FIELDS = new Set(["kind", "runId", "repoSlug", "schemaVersion", "startedAt"]);
+        // needs to name `--started-at`. The last four are what scripts/run-conditions.mjs reads.
+        const STRUCTURAL_FIELDS = new Set(["kind", "runId", "repoSlug", "schemaVersion", "startedAt",
+          "claudeCodeVersion", "sessionModel", "sessionEffort", "baseCommit"]);
         const FLAG_NAME = { pluginVersion: "plugin-version", pluginSha: "plugin-sha", sessionHash: "sessionId", knobs: "knob" };
         const RULE2_KINDS = new Set(["run", "session"]);
         for (const sub of subs.filter((s) => RULE2_KINDS.has(s.properties?.kind?.const)))
@@ -1027,8 +1028,8 @@ function culpritVocabulary(ctx) {
   const { root, fail, stages } = ctx;
   // 14. The culprit vocabulary (references/culprits.json) is well-formed: sorted, unique,
   //     lowercase-hyphen slugs of at most 6 words, kinds from the enum, phases from
-  //     commands/cycle.md's stage enum, semver since/resolved-in, resolved-in never earlier
-  //     than since. The file is part of the shipped surface, so absence is a failure.
+  //     commands/cycle.md's stage enum, semver since. The file is part of the shipped surface, so
+  //     absence is a failure.
   const culpritsPath = join(root, "references/culprits.json");
   const CULPRIT_KINDS = new Set([
     "friction", "correction", "rule-violation", "decision", "contradiction", "win",
@@ -1079,12 +1080,6 @@ function culpritVocabulary(ctx) {
             else if (!stages.has(p)) fail(`${at}: phase "${p}" is not in commands/cycle.md's stage enum`);
           }
         if (!SEMVER_RE.test(e.since ?? "")) fail(`${at}: since "${e.since}" is not semver`);
-        if ("resolved-in" in e) {
-          if (!SEMVER_RE.test(e["resolved-in"]))
-            fail(`${at}: resolved-in "${e["resolved-in"]}" is not semver`);
-          else if (SEMVER_RE.test(e.since ?? "") && cmpSemver(e["resolved-in"], e.since) < 0)
-            fail(`${at}: resolved-in ${e["resolved-in"]} precedes since ${e.since}`);
-        }
         for (const f of ["observes", "prevents"]) {
           if (!(f in e)) continue;
           if (f === "prevents" && e.kind !== "win") { fail(`${at}: "prevents" is only meaningful on a win-kind entry`); continue; }
@@ -1324,9 +1319,9 @@ function modelTiers(ctx) {
 
 function changelogDates(ctx) {
   const { root, fail } = ctx;
-  // 19. Every CHANGELOG version heading carries its release date. Outer-loop turnaround
-  //     (scripts/verification.mjs's releaseDates) measures issue createdAt against the release that
-  //     resolved it, so a heading with no date silently drops that release out of the metric.
+  // 19. Every CHANGELOG version heading carries its release date. Doctor's recency band reads the
+  //     dates (scripts/verification.mjs's releaseDates), so a heading with no date silently drops
+  //     that release out of the band.
   const changelogPath = join(root, "CHANGELOG.md");
   if (existsSync(changelogPath)) {
     const VERSION_HEADING = /^## \d+\.\d+\.\d+/;

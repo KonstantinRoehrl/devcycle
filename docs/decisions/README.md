@@ -5,6 +5,125 @@ reversal have somewhere to point. Newest first. Each entry: the decision, why, a
 supersedes. Historical documents (the dry-run report, platform notes, the founding spec)
 are evidence of their moment — they get a forward pointer here, never a rewrite.
 
+## 2026-12-24 — The fast path's bookkeeping is one script, and its full checks run once (#675)
+
+**Decision:** `scripts/fast-path.mjs` writes the fast path's report, loop status, `stage` row and state change in two calls, `review` and `close`, and refuses a `resolved` status that no accepting findings file supports. The full check list runs once, after the review. `fast-path → finish` is a fixed `Continue` row. A repo may name a command in `.claude/devcycle-instructions.json`, run once after the short path is confirmed. The reviewer's model is printed by the script, which treats the change as written on the session's model. The playbook no longer has the session read `references/evidence.md` § File-backed evidence and § Reviewer verdicts, or all of `references/branch.md`.
+
+**Why:** the one recorded routine run cost 7.5M tokens and 15.5 minutes, about 7 of them in three green runs of the full checks, and asked for a clear before finish that the user declined. The measurement, the step verdicts and what stays unverified are in `docs/playbooks/taking-the-fast-path/README.md` § What it costs. D1 to D7 of the design (bookkeeping, check order, the boundary row, where a repo names its command, when it runs, the reviewer model, where the measurement lives) were each compared with their alternatives before the choice.
+
+**Supersedes:** the `Reset rule` row for `fast-path → finish`, so the 2026-12-23 look-ahead entry no longer decides that boundary; the ceiling and fallback override still does. It settles the fast path's half of #699.
+
+```text
+budget: surface-budget.json surfaceTotal 8463
+budget: context-budget.json commands/cycle.md 117756
+budget: context-budget.json playbooks/finishing-the-cycle.md 48417
+budget: context-budget.json playbooks/onboarding-a-repo.md 31400
+```
+
+## 2026-12-24 — No `!` in titles while the version is below 1.0.0
+
+**Decision:** until 1.0.0, a breaking change is titled without `!`, and the PR body and the changelog name the break.
+
+**Why:** the release tooling turns `!` into a major bump, so one breaking refactor would release v1.0.0. The marker was already taken out of the Codex removal's title for this reason (#610).
+
+**Not done:** no check refuses `!`; the rule is in `CONTRIBUTING.md` and `docs/devcycle/lessons.md`. The semver mapping itself is unchanged.
+
+**Supersedes:** the `!` half of "PR titles must be Conventional Commits" in `CONTRIBUTING.md`, for versions below 1.0.0.
+
+## 2026-12-24 — Unused scripts and dead doctor code removed (#599)
+
+**Decision:** the warning that the installed plugin's evidence contract is older than the repo's now comes from `scripts/self-dev-check.mjs --preflight`, and `scripts/contract-staleness-check.mjs` is a forwarding stub until #608. The run-record kinds `review-writeback`, `reconcile-reply` and `reconcile-resolve` are gone, and so is the unattended run's `--max-usd`. So are doctor's `resolved-in` figures and verdicts, the context-cost column of compiled knowledge, and the MCP names in the main-thread browser check.
+
+**Why:** the preflight already runs at cycle start, so a second script there added only its own cost. No local run ever held one of the three kinds, and nothing reads them. Nothing could set `--max-usd` on a run `/devcycle:continue` starts, and a silently ignored cap would be worse than an unknown flag. No vocabulary entry carried `resolved-in` and nothing fed the context cost; `hooks/block-main-thread-browser.mjs` already denies the MCP names on the main thread.
+
+**Not done:** `plan-bench*` and `cost-model-fit` stay until C89 or C90 decides on their estimate and confirmation code (#692).
+
+**Supersedes:** nothing.
+
+## 2026-12-23 — The git guard reads a heredoc by its reader, and the workload sensor runs in the background (#677, #650)
+
+**Decision:** three changes to the Bash hooks.
+
+- `hooks/lib/read-only-git.mjs` decides, by option, which git subcommands only read; the rules for `add -N`, `config`, `remote`, `reflog` and `--output` stay in the guard. New for guarded dispatches: `check-ignore`, `show-ref`, listing forms of `branch` and `tag`, `worktree list`, and `archive` to standard output. An archive goes into an extracting `tar` only when that names a directory with `-C`. A zip archive stays denied: `unzip` unpacks into the current directory, and the guard watches only `tar`.
+- A quoted heredoc is text, on the main thread too, when `cat` or `tee` reads it or it is the program of Python or Node, and no command or assignment on its line could run it as shell. If a program on the line starts processes, every git its heredocs name must be read-only. For a dispatch, a program in a heredoc that runs a git which discards work is denied. The main thread is stricter: a line whose program starts processes and whose heredoc names any git keeps the strict reading. What `cat` or `tee` reads is not text beside a command that is not inert when one of its lines is itself a git which discards work (at its start, or behind a separator, a reserved word, a launcher or an assignment), because such a body is a script whoever runs it.
+- `hooks/workload-sensor.mjs` is registered `async`. The other hooks stay synchronous: the guards must answer first, the leftover sensor prints a report, and the dispatch sensor reads the file the process sensor writes.
+
+**Decided in branch review:**
+
+- Perl and Ruby are dropped from the heredoc rule: a line naming either is never text, and a git that discards work, named where a command starts in a heredoc program of theirs, is still denied (`qx{…}` and `%x{…}` are not seen, as before). No replayed command used them with a quoted heredoc, and their many ways to start a process let `git reset --hard` through.
+- A Python or Node program that is its line's only one starts processes unless all it imports is on a short list of standard modules that run no command of the program's choosing (`hooks/lib/program-text.mjs`). The list of known process calls it replaces missed `import os, sh`, `os.posix_spawnp` and a multi-line `from os import (system as run)`.
+- Where two commands of a line or more run an interpreter or `npx`, program code (an interpreter's heredoc body, its `-c` or `-e` code, text handed to it by a pipe or a here-string, a heredoc that reaches a Python or JavaScript file, visibly run or not) counts as starting processes whatever it says, because it can write what another one runs in a spelling no reader of imports and calls sees.
+- A Node import of a project file by path counts as starting nothing: the strict reading cost 8 replayed commands.
+
+**Why:** a replay of six days of dispatch commands found 634 denials among the 1037 commands this could affect; 431 of them pass now and no allowed command became denied. The largest group was a report written with `cat <<'EOF'` before a `node` check. Every Bash call also waited for the workload sensor, which prints nothing (finding 8 of `docs/audits/2026-12-20-performance-audit.md`).
+
+**Accepted risk:** a script already on disk that runs a file a heredoc just wrote is not judged, as with a file the Write tool wrote, unless a line of that file is itself a git which discards work. The same holds, where the line runs no second program, for a shell script that a heredoc writes to a `.py`, `.js`, `.mjs` or `.cjs` file holding that language's import. A program that writes another program is seen where it is an interpreter's own code or a heredoc that reaches a `.py`, `.js`, `.mjs` or `.cjs` file, and only where the line names two commands that run one, so a generator in a file of another name, or read through `/dev/stdin`, and a loop that runs both files with one command, pass when the script they reach holds no line that is itself a git which discards work. A variable the line does not assign is trusted to be a path in front of a script (`node $S/x.mjs`), and a named `npx` checker or test runner loads the project's own code. Only git commands that discard work are denied inside a program, because probes build scratch repositories with `init`, `commit` and `push`. The background sensor no longer has an enforced timeout. A workload row is lost when the sensor's run for the last commit is killed at the session's end and no main-thread Bash call follows while the cycle is still in a stage that takes commits, and two commits within one sensor run can leave the older row last.
+
+**Supersedes:** 2026-10-23 — `git worktree` stays denied to guarded dispatches, for `git worktree list` only. Its reasons against `add`, `remove` and `prune` stand.
+
+## 2026-12-23 — A one-wave run is walked (#676)
+
+## 2026-12-23 — A one-wave run is walked; execution proves its gate and its dispatches first (#676, #675)
+
+**Decision:** three rules.
+
+1. The one-wave walk: with no `drive:` row, `executionMode` at `ask` or `unattended` and a plan whose Dispatch Map has one wave, `scripts/wave-setup.mjs` returns `manual` with `writeVia: "one-wave"`: the session writes the `manual` row with `via=one-wave`, says that no driver starts, and walks the wave, whatever its model. It reads the plan's wave count and no model. A `via=one-wave` row records the plan, not a choice, so once the plan has more than one wave it decides nothing. These decide as before: any other recorded row; `executionMode=manual` (`via=knob`); a plan with two or more waves, however many are left; a plan with no Dispatch Map; and a driver end that needs an answer: a stop for a person is still asked about, and under `unattended` a stop the session's own gates already settled still starts the driver.
+2. The base proof, the last pre-flight step, walked or driven: `scripts/base-proof.mjs` proves the plan's gate on the untouched base, and `scripts/task-dispatch.mjs` refuses the first implementer until it is green, skipped or accepted. A red is skipped only over paths the gate writes as paths, so `npm test` is asked about although the plan creates `test/`; a bare directory name (`pytest tests`) is asked about too. A proof the Bash tool's timeout cuts off runs again in the background, waited on with `--await`.
+3. The dispatch guard, in every session of the run, not only a `manual` one: `hooks/dispatch-guard.mjs` denies an implementer or task-reviewer dispatch that `task-dispatch.mjs` did not prepare, or whose model it did not route.
+
+**Why:** a one-wave run has no wave boundary, so a second session reloaded what the first had read. A walk on a model above the coordinator's can cost more: the estimate runs up to +$1.25 (Fable 5.2, 40 turns), and is +$0.06 for Fable even at the 17-turn median walked session. It rests on assumed turn counts, which is no basis for a threshold or a question. A gate that was red all along was found only after the first task's review. A session that walked by hand skipped the scripts, and with them the routed model and the depth check, although prose already forbade it.
+
+**Accepted limits:** the walk goes without the four things only the driver brings: the advisor, an approved stronger model, auto permission mode and the usage-limit wait. It can stop at a permission prompt while the user is away. The guard cannot catch a hand-written dispatch sent as another agent type with no brief path, or a `SendMessage` follow-up. It allows malformed input, against `CONTRIBUTING.md`'s rule for enforcement scripts, as `hooks/stop-guard.mjs` does.
+
+**Supersedes:** the 2026-10-29 entry "The unattended knob starts the driver", for one-wave plans only.
+
+```text
+budget: context-budget.json commands/continue.md 94665
+budget: context-budget.json commands/cycle.md 117437
+budget: context-budget.json playbooks/executing-waves.md 137981
+budget: surface-budget.json surfaceTotal 8448
+budget: surface-budget.json allHopsBytes:playbooks/planning-waves.md 153637
+```
+
+## 2026-12-23 — A run record holds the run's own size, its conditions and an upfront estimate (#683, #689)
+
+**Decision:** `run-record.mjs workload` measures the checkout it is called from, and the commit sensor measures from the branch point nearest to HEAD, as `references/branch.md` § Committing says. `run-record.mjs new` reads the creating session's Claude Code version, model and effort from its transcript, and HEAD, itself. The triage row carries two bands the coordinator guesses from the request, `expectedFiles` and `expectedPackages`. Doctor takes a run's last workload row, gives a run with planned tasks and 0 changed files no size, and decides `missing-workload` once per run. The finish stage, which writes the row by hand where hooks are disabled, reads § Committing itself: a bare mention of the rule is one an agent does not open.
+
+**Why:** in a linked worktree the size was the main checkout's, and after a rebase it held other people's commits: one run went from 384 to 3841 insertions at finish. A run's conditions and its expected size cannot be recovered later. The script reads the conditions because a model can misname itself, and later means a deleted transcript. Two bands are as precise as a guess is, and counting the paths a request names is wrong for a vague one. #668 was doctor asking per session window: an interrupted session wrote the workload, a later one booked the commit.
+
+**Not done:** doctor does not match or group on the new fields until there is data, and old records are never rewritten.
+
+**Supersedes:** the sensor's use of the recorded cut point whenever the `branch:` line carries one.
+
+```text
+budget: context-budget.json commands/continue.md 92624
+budget: context-budget.json commands/cycle.md 116259
+budget: context-budget.json playbooks/executing-waves.md 134501
+budget: context-budget.json playbooks/finishing-the-cycle.md 48236
+budget: surface-budget.json allHopsBytes:playbooks/planning-waves.md 151596
+```
+
+## 2026-12-23 — Every lens gets the branch diff as a paged file and returns a receipt (#671)
+
+**Decision:** at branch scope (the check of named review comments aside) the review engine writes the diff once per round to `_diff.txt` in the round's directory (`.devcycle/review/standalone/` when the caller has none), in pages of at most 20,000 bytes and 600 lines. Each page ends in a marker line with a code taken from its content. Lockfiles, built and vendored files are listed with their line counts only, and a binary file has no lines to show. A move between such a path and any other is written as the removal of the old file and the addition of the new one, so the side that is not left out keeps its lines. git makes the diff from an empty bare repository of its own that reads the reviewed repository's objects, so no attributes file, git setting or `GIT_` variable can mark a text file binary, hide a submodule or reshape the patch. A lens reads the pages with Read and returns every code; `scripts/lens-results.mjs` `record`, or `check-receipt` where nothing is stored, refuses a receipt that misses one. After a second failed attempt of the same lens in a round (nothing returned, no readable block, or a refused one), a review that stores results stops and reports it; one that stores none finishes and names the lens as not covered. The engine also prints the reviewer model and the lens count before it dispatches (#680).
+
+**Why:**
+
+- Page size: Read refuses a range over its token limit, 25,000 by default, and a token is at least one byte, so 20,000 bytes plus line numbers fits under the default limit whatever the content is. Over the 60 `dev` commits up to 7be00e9c that is 3 pages at the median, 18 at p90 and 31 at most; 40,000 bytes would halve that and leave dense content unreadable.
+- Proof: the writer reads the file back, joins the pages and compares how many lines it adds and removes per file with `git diff-tree --numstat`, or, for a file whose type changed, with that count for each side against the empty tree. All 60 commits passed. A failing `write-diff` stops the review. `docs/known-issues.md` lists what can still go wrong with the file.
+- What the receipt does not prove: that the lens read or understood the lines above a marker, or that the marker came through Read. It is not tied to the Read calls, because the transcript format is not stable and a hook for it would run on every Read. (judgment)
+- Added tokens per lens, estimated from #651's fit (68.4k tokens plus 0.52 per diff character) and 3 tokens per line number (assumption): about 2.3k at the median diff for page markers and line numbers, 16k at p90. The larger change is diff text that used to be cut: a lens on the p90 diff (354,000 bytes) now carries about 184k tokens of it, so its peak is about 269k; on the largest of the 60 it is about 413k.
+
+**Revisit:** #651's thresholds stand and are now measured: `node scripts/perf-baseline.mjs mine` prints both figures beside them. On 2026-12-23, over 48 runs from 0.40.0 on and 284 reviewers, each counted once however often it stopped, peak context was 142,541 tokens at p90 and 0.7% breached. Both figures predate this change and cover the lenses and the refutation reader together. A figure that could not be measured counts as not over its threshold, so the printed verdict can rest on the other one alone.
+
+**Supersedes:** nothing; it builds the requirement #651's entry named.
+
+```text
+budget: surface-budget.json surfaceTotal 8415
+budget: surface-budget.json allHopsBytes:playbooks/reviewing-the-branch.md 164108
+budget: context-budget.json playbooks/reviewing-code.md 97954
+```
+
 ## 2026-12-23 — A script prints the model a findings-loop fix runs on (#685)
 
 **Decision:** `scripts/model-policy.mjs --role implementer` takes `--failures <n>` and looks up the session's effort itself, through `attemptFacts`, which `scripts/task-dispatch.mjs` now uses too. The findings loop of `playbooks/reviewing-the-branch.md`, which `/devcycle:reconcile` reuses, runs that exact call before each fix dispatch. The coordinator passes `<n>`, the earlier fixes of the same finding that failed: a re-review still raised it as blocking, or the fix's green gate came back red.

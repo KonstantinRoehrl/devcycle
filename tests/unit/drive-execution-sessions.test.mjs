@@ -1,5 +1,5 @@
 // scripts/drive-execution.mjs, how it judges and ends the sessions it starts: stalls, churn, silence,
-// usage limits, cost and --max-usd, advisor consultations, transcripts and stop reasons.
+// usage limits, cost, advisor consultations, transcripts and stop reasons.
 
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -18,6 +18,10 @@ import { DRIVER, MODEL, line, DONE, makeCycle, harness, calls, rowsOf, records, 
 // scripts/drive-signal.mjs's reasons, pinned verbatim: the driver passes each one through untouched.
 const STOP_REASONS = ["needs-user", "knob-drift", "foreign-state", "resume-check", "branch", "depth-at-start",
   "sweep-fallback", "scope-change", "no-driver", "not-opted-in", "cycle-format", "plugin-updated"];
+
+// What each session's drive row records as an estimate, in cents; null where the session reported its cost.
+const estimatesOf = (rows) => rows.map((r) => (r.costUsdEstimated === undefined ? null : Math.round(r.costUsdEstimated * 100) / 100));
+const FINISH = { ledger: DONE, stage: "branch-review", costUsd: 0 };
 
 const ADVISOR_ITER = { type: "advisor_message", model: "claude-opus-5-5", input_tokens: 22708, output_tokens: 296, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 };
 const advisorRow = () => `${effortRow("high")} ${advisorToken({ alias: "opus", ceiling: rowField(effortRow("high"), "model") })}`;
@@ -399,29 +403,18 @@ test("a drive-stop.json left from an earlier run is cleared before the next sess
   assert.equal(r.code, 0, r.out);
 });
 
-test("--max-usd caps the total and passes each session the remainder as --max-budget-usd", async () => {
-  const r = await drive(makeCycle(), [{ ledger: [line(1, "report-received")], costUsd: 0.6 }], { flags: ["--max-usd", "1"] });
-  assert.equal(r.code, 6, r.out);
-  assert.equal(r.calls.length, 2);
-  const budgetOf = (c) => c.argv[c.argv.indexOf("--max-budget-usd") + 1];
-  assert.deepEqual(r.calls.map(budgetOf), ["1.00", "0.40"]);
-  assert.equal(r.records.at(-1).exitReason, "budget");
-});
-
 // A session killed or crashed before its result event reports no cost; the driver prices the usage
-// it streamed instead, so the cap still holds. 300k uncached input tokens on claude-sonnet-5-5
-// ($2 per million) is $0.60 a session.
-test("a session that ends without a result event still counts toward --max-usd, priced from the usage it streamed", async () => {
+// it streamed instead. 300k uncached input tokens on claude-sonnet-5-5 ($2 per million) is $0.60 a
+// session.
+test("a session that ends without a result event is priced from the usage it streamed, once per request", async () => {
   const crashing = { ledger: [line(1, "report-received")], noResult: true, exitCode: 1, usage: { input_tokens: 300_000 } };
-  const budgetOf = (c) => c.argv[c.argv.indexOf("--max-budget-usd") + 1];
-  const r = await drive(makeCycle(), [crashing], { flags: ["--max-usd", "1"] });
-  assert.equal(r.code, 6, r.out);
-  assert.deepEqual(r.calls.map(budgetOf), ["1.00", "0.40"]);
-  assert.match(r.out, /spent \$1\.20 of --max-usd 1/);
+  const r = await drive(makeCycle(), [crashing, FINISH]);
+  assert.equal(r.code, 0, r.out);
+  assert.deepEqual(estimatesOf(r.records), [0.6, null]);
   // One request streamed once per content block is priced once.
-  const repeated = await drive(makeCycle(), [{ ...crashing, messageId: "msg_1", repeat: 3 }], { flags: ["--max-usd", "1"] });
-  assert.equal(repeated.code, 6, repeated.out);
-  assert.deepEqual(repeated.calls.map(budgetOf), ["1.00", "0.40"]);
+  const repeated = await drive(makeCycle(), [{ ...crashing, messageId: "msg_1", repeat: 3 }, FINISH]);
+  assert.equal(repeated.code, 0, repeated.out);
+  assert.deepEqual(estimatesOf(repeated.records), [0.6, null]);
   assert.match(repeated.out, /session 1 ended — [^\n]*, ~\$0\.60 estimated\n/);
 });
 
@@ -432,7 +425,6 @@ test("a session that ends without a result event still counts toward --max-usd, 
 // as Claude Code 2.1.296 writes them — so only its content's length says what it produced. The
 // stub's sessions are stub-session-<n>.
 test("a session that ends without a result event is also charged its subagents' spend, read from the transcripts it left", async () => {
-  const budgetOf = (c) => c.argv[c.argv.indexOf("--max-budget-usd") + 1];
   const assistant = (id, usage, content = []) => JSON.stringify({ type: "assistant", message: { id, model: MODEL, usage, content } });
   // One content block whose JSON is exactly `chars` characters long.
   const blockOf = (chars) => [{ type: "text", text: "x".repeat(chars - JSON.stringify([{ type: "text", text: "" }]).length) }];
@@ -449,53 +441,38 @@ test("a session that ends without a result event is also charged its subagents' 
   const subagent = [assistant("<sid>-sub", pending, blockOf(20_000)), assistant("<sid>-sub", pending, blockOf(20_000))];
   const files = { "<sid>.jsonl": [], "<sid>/subagents/agent-a1.jsonl": subagent, "<sid>/subagents/agent-a1.meta.json": ["{}"] };
   const root = makeCycle();
-  const h = harness([crashing], {});
+  const h = harness([crashing, crashing, FINISH], {});
   transcriptsFor(join(h.env.HOME, ".claude", "projects"), root, 3, files);
-  const r = await startDriver(root, h, ["--max-usd", "1"]).result();
-  assert.equal(r.code, 6, r.out);
-  assert.deepEqual(calls(h).map(budgetOf), ["1.00", "0.40"]);
-  assert.match(r.out, /spent \$1\.20 of --max-usd 1/);
+  const r = await startDriver(root, h).result();
+  assert.equal(r.code, 0, r.out);
+  assert.deepEqual(estimatesOf(records(h)), [0.6, 0.6, null]);
 
   // CLAUDE_CONFIG_DIR moves Claude Code's whole config home, transcripts included.
   const moved = makeCycle();
   const config = makeTempDir("devcycle-drive-config-");
-  const hm = harness([crashing], { CLAUDE_CONFIG_DIR: config });
+  const hm = harness([crashing, crashing, FINISH], { CLAUDE_CONFIG_DIR: config });
   transcriptsFor(join(config, "projects"), moved, 3, files);
-  const fromConfig = await startDriver(moved, hm, ["--max-usd", "1"]).result();
-  assert.equal(fromConfig.code, 6, fromConfig.out);
-  assert.deepEqual(calls(hm).map(budgetOf), ["1.00", "0.40"], "the transcripts under CLAUDE_CONFIG_DIR were not read");
+  const fromConfig = await startDriver(moved, hm).result();
+  assert.equal(fromConfig.code, 0, fromConfig.out);
+  assert.deepEqual(estimatesOf(records(hm)), [0.6, 0.6, null], "the transcripts under CLAUDE_CONFIG_DIR were not read");
 
   const nested = makeCycle();
-  // The last session finishes the cycle, so an uncharged run ends instead of crashing forever.
-  const wf = harness([crashing, crashing, { ledger: DONE, stage: "branch-review" }], {});
+  const wf = harness([crashing, crashing, FINISH], {});
   transcriptsFor(join(wf.env.HOME, ".claude", "projects"), nested, 3, { "<sid>.jsonl": [], [`<sid>/${WORKFLOW_RUN}/agent-w1.jsonl`]: subagent });
-  const workflow = await startDriver(nested, wf, ["--max-usd", "1"]).result();
-  assert.equal(workflow.code, 6, workflow.out);
-  assert.deepEqual(calls(wf).map(budgetOf), ["1.00", "0.40"], "a workflow agent's spend was not charged");
+  const workflow = await startDriver(nested, wf).result();
+  assert.equal(workflow.code, 0, workflow.out);
+  assert.deepEqual(estimatesOf(records(wf)), [0.6, 0.6, null], "a workflow agent's spend was not charged");
 
   // Both carry the request's 120 content blocks, the stub's 35-character one: 300k input tokens
   // ($0.60) and 2,100 output tokens ($0.02, or $0.04 with the characters counted twice).
   const shared = makeCycle();
-  const sh2 = harness([{ ...crashing, usage: { input_tokens: 300_000 }, messageId: "msg_main", repeat: 120 }], {});
+  const crashingShared = { ...crashing, usage: { input_tokens: 300_000 }, messageId: "msg_main", repeat: 120 };
+  const sh2 = harness([crashingShared, crashingShared, FINISH], {});
   const sharedRequest = assistant("msg_main", { input_tokens: 300_000, output_tokens: 1 }, [{ type: "tool_use", name: "Bash" }]);
   transcriptsFor(join(sh2.env.HOME, ".claude", "projects"), shared, 3, { "<sid>.jsonl": Array(120).fill(sharedRequest) });
-  const once = await startDriver(shared, sh2, ["--max-usd", "1"]).result();
-  assert.equal(once.code, 6, once.out);
-  assert.deepEqual(calls(sh2).map(budgetOf), ["1.00", "0.38"], "a request in both the stream and the transcript was priced twice");
-});
-
-test("a usage limit or a silent session still ends the driver once --max-usd is spent, instead of waiting", async () => {
-  const limited = await drive(makeCycle(), [{ rateLimitInSec: 1, costUsd: 2 }, { ledger: DONE, stage: "branch-review" }], { flags: ["--max-usd", "1"] });
-  assert.equal(limited.code, 6, limited.out);
-  assert.equal(limited.calls.length, 1, "the driver waited out the limit with the cap already spent");
-  assert.match(limited.out, /spent \$2\.00 of --max-usd 1/);
-  assert.match(limited.out, /session 1 ended — budget; [^\n]*, \$2\.00; limit signal rate_limit_event: status=rejected resetsAt=\d+\n/);
-
-  // The session must stream its usage before it is stopped, so it gets the slow-start allowance.
-  const silent = await drive(makeCycle(), [{ hangMs: 60000, usage: { input_tokens: 600_000 } }],
-    { flags: ["--max-usd", "1", "--max-backoff", "1"], env: { DEVCYCLE_DRIVE_IDLE_MS: "5000" } });
-  assert.equal(silent.code, 6, silent.out);
-  assert.match(silent.out, /spent \$1\.20 of --max-usd 1/);
+  const once = await startDriver(shared, sh2).result();
+  assert.equal(once.code, 0, once.out);
+  assert.deepEqual(estimatesOf(records(sh2)), [0.62, 0.62, null], "a request in both the stream and the transcript was priced twice");
 });
 
 // DEVCYCLE_DRIVE_IDLE_MS shortens the 30-minute silence after which the driver stops a session.
@@ -561,10 +538,7 @@ test("a gate stop copies the stop's reason, task and detail into the result; a s
   assert.deepEqual([resultOf(bare).reason, resultOf(bare).task], ["branch", null]);
 });
 
-test("a budget end records why: max-usd over the dollar cap, wait-cap past --max-backoff", async () => {
-  const spent = makeCycle();
-  assert.equal((await drive(spent, [{ ledger: [line(1, "report-received")], costUsd: 0.6 }], { flags: ["--max-usd", "1"] })).code, 6);
-  assert.deepEqual([resultOf(spent).outcome, resultOf(spent).reason], ["budget", "max-usd"]);
+test("a budget end records why: wait-cap past --max-backoff", async () => {
   // Silence is waited out like a limit with no reset, under Task 6's rules too, so a zero
   // --max-backoff reaches wait-cap at once, with no real-time wait.
   const capped = makeCycle();
@@ -637,9 +611,10 @@ test("the watchdog never acts while a sibling dispatch is running", async () => 
 
 test("a session with no result event records its priced estimate as costUsdEstimated, never as costUsd", async () => {
   const crashing = { ledger: [line(1, "report-received")], noResult: true, exitCode: 1, usage: { input_tokens: 300_000 } };
-  const r = await drive(makeCycle(), [crashing], { flags: ["--max-usd", "1"] });
-  assert.equal(r.code, 6, r.out);
-  assert.deepEqual(r.records.map((x) => [x.costUsd, Math.round(x.costUsdEstimated * 100) / 100]), [[undefined, 0.6], [undefined, 0.6]]);
+  const r = await drive(makeCycle(), [crashing, crashing, FINISH]);
+  assert.equal(r.code, 0, r.out);
+  assert.deepEqual(r.records.slice(0, 2).map((x) => [x.costUsd, Math.round(x.costUsdEstimated * 100) / 100]), [[undefined, 0.6], [undefined, 0.6]]);
   const measured = await drive(makeCycle(), [{ ledger: DONE, stage: "branch-review", costUsd: 0.25 }]);
   assert.deepEqual([measured.records[0].costUsd, measured.records[0].costUsdEstimated], [0.25, undefined]);
+  assert.match(measured.out, /session 1 ended — [^\n]*, \$0\.25\n/);
 });

@@ -6,6 +6,12 @@
       "when": { "creates": ["scripts/*.mjs"] },
       "requireOneOf": ["commands/*.md", "playbooks/*.md", "references/*.md", "agents/*.md", "skills/*/SKILL.md", ".github/workflows/*", "CONTRIBUTING.md"],
       "why": "golden-path C3 leg 3: a new CLI must be invoked from the surface; a module-only script overrides this naming its importer"
+    },
+    {
+      "id": "run-record-schema-needs-golden",
+      "when": { "touches": ["tests/fixtures/run-record.schema.json"] },
+      "require": ["tests/fixtures/run-record.golden.jsonl"],
+      "why": "validate.mjs fails a kind the schema declares that no golden line exercises"
     }
   ]
 }

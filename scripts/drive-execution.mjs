@@ -111,7 +111,6 @@ const KNOWN_FLAGS = {
   "--state": "value",
   "--model": "value",
   "--effort": "value",
-  "--max-usd": "value",
   "--max-stalls": "value",
   "--max-churn": "value",
   "--max-backoff": "value",
@@ -155,10 +154,6 @@ function parseArgs(argv) {
   const checkSandbox = "--check-sandbox" in flags;
   const state = requireValue(flags, "--state");
   if (!state && !checkSandbox) throw new Error("--state <path to .devcycle/state.md> is required");
-  const usd = requireValue(flags, "--max-usd", "a dollar amount");
-  const maxUsd = usd === undefined ? undefined : Number(usd);
-  if (maxUsd !== undefined && !(maxUsd > 0))
-    throw new Error(`--max-usd requires a positive dollar amount, got ${JSON.stringify(usd)}`);
   const effort = requireValue(flags, "--effort", `one of ${EFFORT_CHOICES.join(" | ")}`);
   if (effort !== undefined && !EFFORT_CHOICES.includes(effort))
     throw new Error(`--effort requires one of ${EFFORT_CHOICES.join(" | ")}, got ${JSON.stringify(effort)}`);
@@ -169,7 +164,6 @@ function parseArgs(argv) {
     plugins,
     checkSandbox,
     state,
-    maxUsd,
     model: requireValue(flags, "--model", "a model id"),
     effort,
     maxStalls: requireCount(flags, "--max-stalls") ?? 2,
@@ -416,12 +410,11 @@ function preflight(opts, { readList = true } = {}) {
   return ctx;
 }
 
-function sessionArgs(ctx, opts, spent) {
+function sessionArgs(ctx) {
   const args = ["-p", `/devcycle:continue --drive ${ctx.stateRel}`, "--model", ctx.model];
   if (ctx.effort !== "default") args.push("--effort", ctx.effort);
   if (ctx.advisor) args.push("--advisor", ctx.advisor);
   args.push("--permission-mode", "auto", "--output-format", "stream-json", "--verbose", ...ctx.surface.args);
-  if (opts.maxUsd !== undefined) args.push("--max-budget-usd", Math.max(opts.maxUsd - spent, 0.01).toFixed(2));
   return args;
 }
 
@@ -453,7 +446,7 @@ function stopSession(handle) {
 
 // Stream-json repeats a request's assistant event once per content block and reports its output
 // tokens before they are generated. So a request is priced once, with its output taken as no less
-// than half the characters it streamed or logged: an over-count, which is the side a cap may err on.
+// than half the characters it streamed or logged: an over-count rather than an under-count.
 function estimateUsd(requests, sessionModel) {
   let usd = 0;
   for (const { usage, model = sessionModel, chars } of requests.values()) {
@@ -744,29 +737,24 @@ function progressCounts(before, after, { stalls, churn }, limited) {
 }
 
 // The evaluation order the driver promises: an interrupt, a broken environment, a stop the session
-// signalled, then a usage limit with a known reset, a transient failure or a silent session (each
-// checks the dollar cap before any wait; silence also its stall and churn counts), the stage leaving
-// execution, then progress and the dollar cap.
-function judge({ ctx, opts, s, before, after, stalls, churn, spent, waited, attempts, interrupted }) {
+// signalled, then a usage limit with a known reset, a transient failure or a silent session (which
+// checks its stall and churn counts before any wait), the stage leaving execution, then progress.
+function judge({ ctx, opts, s, before, after, stalls, churn, waited, attempts, interrupted }) {
   const verdict = (exitReason, code, message, extra = {}) => ({ exitReason, code, message, stalls, churn, ...extra });
   if (interrupted) return verdict("interrupted", 130, "interrupted — the session was stopped and the lock released");
   if (s.environment) return verdict("environment", 3, s.environment);
   const stop = readStop(ctx.root);
   if (stop) return verdict("stopped", 4, `stopped for you — ${stop.reason}: ${stop.detail}`, { stopReason: stop.reason, stop });
-  const overBudget = opts.maxUsd !== undefined && spent >= opts.maxUsd;
   const transient = transientKind(s, before, after);
   const counts = progressCounts(before, after, { stalls, churn }, limitHolds(s) || Boolean(transient));
-  const budgetSpent = () => verdict("budget", 6, `spent $${spent.toFixed(2)} of --max-usd ${opts.maxUsd}`, { ...counts, reason: "max-usd" });
   const said = `The last session said:\n${s.resultText || "(no result)"}`;
   const stalled = (how = "") => verdict("stalled", 5, `stalled: ${counts.stalls} sessions in a row added no ledger line beyond a dispatch's start or ending${how}. ${said}`, counts);
   const churned = () => verdict("stalled", 5, `stalled: ${counts.churn} sessions in a row added ledger lines but no report, verdict or commit. ${said}`, counts);
   if (limitHolds(s) && s.limit.resetAt) {
-    if (overBudget) return budgetSpent();
     const ms = resetWaitMs(s.limit.resetAt, clockNow());
     return verdict("budget", null, null, { ...counts, wait: { ms, what: `usage limit until its reset (${holdReason(s.limit)})`, charged: false, kind: WAIT_KIND.usageLimit } });
   }
   if (transient) {
-    if (overBudget) return budgetSpent();
     const attempt = attempts + 1;
     const ms = backoffMs(attempt);
     if (waited + ms > opts.maxBackoffMs)
@@ -780,7 +768,6 @@ function judge({ ctx, opts, s, before, after, stalls, churn, spent, waited, atte
     // also counts toward a stall or churn, as an ended session would.
     if (counts.stalls >= opts.maxStalls) return stalled("; the last went silent with no usage-limit signal until the driver stopped it");
     if (counts.churn >= opts.maxChurn) return churned();
-    if (overBudget) return budgetSpent();
     if (waited + DEFAULT_BACKOFF_MS > opts.maxBackoffMs)
       return verdict("budget", 6, "a silent session: waiting it out would pass --max-backoff — the next /devcycle:continue restarts the run", { ...counts, reason: "wait-cap" });
     return verdict("budget", null, null, { ...counts, wait: { ms: DEFAULT_BACKOFF_MS, what: "silent session", charged: true, kind: WAIT_KIND.backoff } });
@@ -788,7 +775,6 @@ function judge({ ctx, opts, s, before, after, stalls, churn, spent, waited, atte
   if (s.deadDispatch) {
     if (counts.stalls >= opts.maxStalls) return stalled("; the last was stopped by the watchdog on a dispatch that ended without its output or went quiet");
     if (counts.churn >= opts.maxChurn) return churned();
-    if (overBudget) return budgetSpent();
     return verdict("dead-dispatch", null, null, counts);
   }
   const crashed = s.result === null;
@@ -796,7 +782,6 @@ function judge({ ctx, opts, s, before, after, stalls, churn, spent, waited, atte
   if (counts.stalls >= opts.maxStalls) return stalled();
   if (counts.churn >= opts.maxChurn) return churned();
   const reason = crashed ? "error" : counts.stalls ? "stalled" : s.resultText.includes(MID_WAVE_LABEL) ? "valve" : "handoff";
-  if (overBudget) return budgetSpent();
   return verdict(reason, null, null, counts);
 }
 
@@ -1066,7 +1051,6 @@ function endOf(verdict) {
 async function walk(ctx, opts, log, trap, runState) {
   let stalls = 0;
   let churn = 0;
-  let spent = 0;
   let waited = 0;
   let attempts = 0;
   for (let n = 1; ; n++) {
@@ -1105,7 +1089,7 @@ async function walk(ctx, opts, log, trap, runState) {
     Object.assign(runState, { state: "running", session: n, sessionStartedAt: startedAt, waitUntil: null, waitWhat: null, waitKind: null });
     if (n === 1 && ctx.surface.note) log(ctx.surface.note);
     log(`session ${n} starts — wave ${waveAtStart ?? "?"}, model ${ctx.model} (ceiling ${ctx.ceiling}${ctx.escalationNote}), effort ${ctx.effort}${ctx.advisorNote}, plugins ${ctx.surface.plugins}, mcp ${ctx.surface.mcp}`);
-    const s = await runSession(ctx, opts.bin, sessionArgs(ctx, opts, spent), log, n);
+    const s = await runSession(ctx, opts.bin, sessionArgs(ctx), log, n);
     runState.sessionStartedAt = null;
     s.advisorUse = s.advisorTally?.end(s.result) ?? null;
     // Carries the ended session until the next one's start re-reads the rows, its own among them.
@@ -1119,8 +1103,7 @@ async function walk(ctx, opts, log, trap, runState) {
       waited = 0;
       attempts = 0;
     }
-    spent += s.spentUsd;
-    const verdict = judge({ ctx, opts, s, before, after, stalls, churn, spent, waited, attempts, interrupted: trap.interrupted });
+    const verdict = judge({ ctx, opts, s, before, after, stalls, churn, waited, attempts, interrupted: trap.interrupted });
     ({ stalls, churn } = verdict);
     attempts = verdict.attempts ?? 0;
     writeRecord(ctx, s, { startedAt, before, after, waveAtStart, ...verdict }, n);
@@ -1157,7 +1140,7 @@ function recordEnd(ctx, end, startedAt) {
 async function drive(opts) {
   const ctx = preflight(opts);
   if (opts.dryRun) {
-    console.log(JSON.stringify({ dryRun: true, command: [opts.bin, ...sessionArgs(ctx, opts, 0)] }));
+    console.log(JSON.stringify({ dryRun: true, command: [opts.bin, ...sessionArgs(ctx)] }));
     return 0;
   }
   const trap = trapSignals(ctx);
