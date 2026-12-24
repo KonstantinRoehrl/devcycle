@@ -15,13 +15,14 @@ const PATH_SPELLING = /[./]/;
 // without a `--flag=` or `VAR=` opening or a `::test` or `:line` selector, a Go `dir/...` pattern
 // read as its directory — read from the root and from each such directory, one at a time, never
 // chained. A Python dotted module name (`tests.test_new`) is not read as a path. With
-// `spelledAsPathOnly`, a word counts only when it is written as a path or follows such a directory flag.
+// `spelledAsPathOnly`, a word counts only when it is written as a path, or is a directory such a flag or
+// a `cd` gives.
 function gatePaths(testCmd, spelledAsPathOnly) {
   const words = testCmd.split(/[\s;&|()<>'"`]+/).map((w) => w.replace(/^[^=]*=/, "").replace(/(::.*|(:\d+)+)$/, "")).filter(Boolean);
   const directories = [...testCmd.matchAll(GATE_DIRECTORY)].map((m) => m[1].replace(/^["']|["']$/g, ""));
-  const read = spelledAsPathOnly ? words.filter((w) => PATH_SPELLING.test(w)) : words;
+  const read = spelledAsPathOnly ? [...directories, ...words.filter((w) => PATH_SPELLING.test(w))] : words;
   const under = (base) => (w) => posix.join(base, w).replace(/\/+$/, "").replace(/\/\.\.\.$/, "");
-  return [...(spelledAsPathOnly ? directories.map(under("")) : []), ...["", ...directories].flatMap((base) => read.map(under(base)))];
+  return ["", ...directories].flatMap((base) => read.map(under(base)));
 }
 
 // A path with every directory above it, as `ls-tree -t` lists a commit's.
@@ -33,8 +34,9 @@ export const commitPaths = (root, commit) =>
 
 // The files and directories the gate command names that the task has — in `held`, or in or above an
 // entry of its `files` though never written — and `base` lacks, each once. A wildcard is lacking when
-// it matches nothing there. The base proof passes `spelledAsPathOnly`, since a path it finds excuses a
-// red; the commit gate reads every word, since a path it finds keeps a red the task's.
+// it matches nothing there. The base proof passes `spelledAsPathOnly` for a path that excuses a red;
+// where a path it finds keeps the red — the commit gate, and the base proof's look for a later task's
+// path — every word is read.
 export function missingGatePaths(gateCmd, { files, held = [], base, spelledAsPathOnly = false }) {
   const own = [...held, ...[...files].flatMap(withDirectories)];
   const holds = (paths, name) => (/[*?]/.test(name) ? paths.some((p) => posix.matchesGlob(p, name)) : paths.includes(name));

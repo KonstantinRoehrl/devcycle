@@ -76,17 +76,20 @@ export const plainLine = (text) =>
     .replace(/["'`$]/g, "").replace(/\s+/g, " ").trim();
 
 // The paths the gate names that `sha` lacks and some task's Files hold. A red over them says nothing
-// yet when wave 1's one task supplies them all; `late` is the first it does not, with its task.
+// yet when wave 1's one task supplies them all; `late` is the first it does not, with its task. Only
+// words written as paths excuse a red; any word can name a later task's path, which forbids the skip.
 function lackingPaths(root, sha, planText, gate) {
   const files = taskFileMap(planText);
   const base = commitPaths(root, sha);
-  const lackingFor = (tasks) =>
-    missingGatePaths(gate, { files: tasks.flatMap((n) => [...(files.get(n) ?? [])]), base, spelledAsPathOnly: true });
-  const lacking = lackingFor([...files.keys()]);
+  const lackingFor = (tasks, spelledAsPathOnly = true) =>
+    missingGatePaths(gate, { files: tasks.flatMap((n) => [...(files.get(n) ?? [])]), base, spelledAsPathOnly });
+  const all = [...files.keys()];
+  const lacking = lackingFor(all);
   const wave = parseDispatchMap(planText)?.get(1) ?? [];
   const supplied = new Set(wave.length === 1 ? lackingFor(wave) : []);
-  const path = lacking.find((p) => !supplied.has(p));
-  const late = path === undefined ? null : { path, task: [...files.keys()].find((n) => lackingFor([n]).includes(path)) };
+  const inWave = new Set(lackingFor(wave, false));
+  const path = lacking.find((p) => !supplied.has(p)) ?? lackingFor(all, false).find((p) => !inWave.has(p));
+  const late = path === undefined ? null : { path, task: all.find((n) => lackingFor([n], false).includes(path)) };
   return { lacking, late };
 }
 

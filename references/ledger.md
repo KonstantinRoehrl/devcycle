@@ -81,7 +81,7 @@ flag at once; `--help` answers `action: "usage"` with the script's `required` an
   `.devcycle/evidence/base-gate.txt`. Its lines carry the reserved id `base` and end in `<key>`, a hash of the
   gate and its `**Proof paths:**`, so a changed gate is proven again and a resume is not: `task=base event=gate`
   `outcome=base green (<key>)`, `base skipped (<path>, <key>)` (red only over paths wave 1's one task creates, each
-  written with a `/` or a `.` or following a directory flag such as `--prefix`, so no script name is read as one),
+  written with a `/` or a `.` or after `cd` or a directory flag; a later task's path blocks it however written),
   `base red (exit <s>, <key>)` or `base unrunnable (<key>)`; and `event=user-decision outcome=base red accepted (<key>)`,
   the user's answer, which a driven session may not give. `action` is `proceed`, `base-red` or
   `proof-unrunnable`; with no gate, or once an implementer was dispatched, it proceeds and writes nothing.

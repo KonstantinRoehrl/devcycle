@@ -6,6 +6,7 @@ import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs
 import { join } from "node:path";
 import { spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
+import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import * as baseProof from "../../scripts/base-proof.mjs";
@@ -118,6 +119,16 @@ test("a red on a path only wave 1's one task supplies is skipped; supplied later
   assert.equal(prove(cycle({ gate, files: { 1: creates, 2: other }, waves: [["Task 1", "Task 2"]] })).out.action, "base-red");
 });
 
+test("a later task's path is asked about however the gate writes it; wave 1's own does not stop the skip", () => {
+  const gate = "node check.mjs && ls tests";
+  const later = prove(cycle({ gate, files: { 1: "Create: check.mjs", 2: "Create: tests/test_a.py" } })).out;
+  assert.deepEqual([later.action, later.detail],
+    ["base-red", "base gate red (exit 1, tests comes only with task 2): node check.mjs and ls tests"]);
+  const own = cycle({ gate, files: { 1: "Create: check.mjs, tests/test_a.py", 2: "Modify: src/b.mjs" } });
+  assert.equal(prove(own).out.action, "proceed");
+  assert.deepEqual(outcomes(own), ["task=base event=gate outcome=base skipped (check.mjs, KEY)"]);
+});
+
 test("a red gate with a command word the plan also has as a path is asked about, not skipped", () => {
   for (const [gate, created] of [["node gate.mjs test", "test/a.test.js"], ["node gate.mjs run build", "build/out.js"], ["node gate.mjs run lint", "lint/rules.js"]]) {
     const repo = cycle({ gateScript: RED, gate, files: { 1: `Create: ${created}` }, waves: [["Task 1"]] });
@@ -130,6 +141,14 @@ test("a red over a directory only a directory flag names is still skipped", () =
   const repo = cycle({ gateScript: RED, gate: "node gate.mjs --dir web", files: { 1: "Create: web/a.mjs" }, waves: [["Task 1"]] });
   assert.equal(prove(repo).out.action, "proceed");
   assert.deepEqual(outcomes(repo), ["task=base event=gate outcome=base skipped (web, KEY)"]);
+});
+
+test("a red over a directory a flag names under a cd is skipped", () => {
+  const repo = cycle({ gate: "cd web && node ../gate.mjs --dir client", gateScript: RED, files: { 1: "Create: web/client/a.mjs" }, waves: [["Task 1"]] });
+  writeInto(repo, "web/keep.txt", "on the base\n");
+  commitAll(repo, "web");
+  assert.equal(prove(repo).out.action, "proceed");
+  assert.deepEqual(outcomes(repo), ["task=base event=gate outcome=base skipped (web/client, KEY)"]);
 });
 
 test("--accept-red records the user's acceptance of a recorded red, and only that", () => {
@@ -197,6 +216,31 @@ test("--await waits for a proof running elsewhere and answers with its result", 
   await done;
   assert.deepEqual([status, out.action, out.status, out.detail], [0, "base-red", 3, "base gate red (exit 3): node gate.mjs"]);
   assert.deepEqual(outcomes(repo), ["task=base event=gate outcome=base red (exit 3, KEY)"], "--await proved the base a second time");
+});
+
+test("--await keeps waiting for a proof slower than its start grace", async () => {
+  const started = join(makeTempDir("base-proof-signal-"), "started");
+  const repo = cycle({ gateScript: `import { writeFileSync } from "node:fs";\nwriteFileSync(${JSON.stringify(started)}, "");\n` +
+    "Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1500);\nprocess.exit(3);\n" });
+  const proving = spawn(process.execPath, ARGS, { cwd: repo, env: scriptEnv(), stdio: "ignore" });
+  const done = once(proving, "exit");
+  // Once the gate runs the proof has announced itself, so only the grace is left to outlast.
+  while (!existsSync(started) && proving.exitCode === null) await delay(50);
+  const { out } = prove(repo, ["--await"], { DEVCYCLE_AWAIT_START_GRACE_MS: "100" });
+  await done;
+  assert.deepEqual([out.action, out.status], ["base-red", 3], out.error);
+});
+
+test("--await within its start grace trusts neither an earlier proof's result nor a dead proof's pid", () => {
+  const repo = cycle({ gateScript: RED });
+  // The wait ends long before the grace does, as it would while a new proof has yet to announce itself.
+  const inGrace = { DEVCYCLE_AWAIT_START_GRACE_MS: "600000", DEVCYCLE_AWAIT_TIMEOUT_MS: "300" };
+  prove(repo);
+  const earlier = prove(repo, ["--await"], inGrace).out;
+  assert.deepEqual([earlier.action, earlier.base], ["wait", "running"], "an earlier proof's result");
+  writeFileSync(runFile(repo), JSON.stringify({ pid: spawnSync(process.execPath, ["-e", ""]).pid }));
+  const killed = prove(repo, ["--await"], inGrace).out;
+  assert.deepEqual([killed.action, killed.base], ["wait", "running"], killed.error);
 });
 
 test("--await answers wait while the proof still runs, and fails once its process is gone or none was started", () => {

@@ -446,7 +446,9 @@ test("a via=one-wave row on a plan that now has two waves is no recorded walk: u
   writeFileSync(statePath, readFileSync(statePath, "utf8").replace("via=answer", "via=one-wave"));
   const r = dispatch(repo, implementer);
   assert.equal(r.status, 2, r.stderr);
-  assert.match(r.out.error, /waves run under the driver/);
+  assert.match(r.out.error, /its `drive: manual [^`]*via=one-wave` row is disregarded because it was recorded while the plan had one wave and the plan now has several/);
+  assert.doesNotMatch(r.out.error, /no drive: row/);
+  assert.match(r.out.error, /waves run under the driver.*\/devcycle:continue.*Walk the waves manually/);
 });
 
 test("--reattempt re-sends the saved implementer brief at the next retry, with no second lessons block or gate tail", () => {

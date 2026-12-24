@@ -148,9 +148,14 @@ function refuseDriverOwnedWaves(ledger, cwd) {
   const { path: statePath, text: stateText } = state;
   const stage = fieldText(stateText, "stage");
   if (stage !== "execution" && isStage(stage)) return;
-  const row = decidingRow(fieldText(stateText, "drive"), ledgerPlanText(resolve(cwd, ledger)));
+  const written = fieldText(stateText, "drive");
+  const row = decidingRow(written, ledgerPlanText(resolve(cwd, ledger)));
   const unattended = parseRecordedLine(fieldText(stateText, "knobs")).executionMode === "unattended";
-  const recorded = /^auto\b/.test(row) ? "a drive: auto row" : !row && unattended ? "executionMode=unattended and no drive: row that decides" : null;
+  // A row the file holds but that does not decide is named, so the message agrees with what the file shows.
+  const without = written
+    ? `, and its \`drive: ${written}\` row is disregarded because it was recorded while the plan had one wave and the plan now has several`
+    : " and no drive: row";
+  const recorded = /^auto\b/.test(row) ? "a drive: auto row" : !row && unattended ? `executionMode=unattended${without}` : null;
   if (!recorded || holdsDriveToken(dirname(dirname(statePath)), statePath, process.env.DEVCYCLE_DRIVE_TOKEN)) return;
   throw new UsageError(
     `${statePath} records ${recorded}, so its waves run under the driver, and this session holds no live driver's token: ` +

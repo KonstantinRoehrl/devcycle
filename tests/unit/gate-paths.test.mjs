@@ -41,6 +41,12 @@ test("missingGatePaths with spelledAsPathOnly reads no command word as a path, a
   assert.deepEqual(missing("npm test", files, []), ["test"], "the commit gate reads every word as before");
 });
 
+test("missingGatePaths with spelledAsPathOnly reads a directory flag's value under each directory the command enters", () => {
+  const files = ["web/client/package.json", "web/sub/Makefile"];
+  for (const [cmd, path] of [["cd web && npm --prefix client test", "web/client"], ["cd web && make -C sub", "web/sub"]])
+    assert.deepEqual(missingGatePaths(cmd, { files, base: ["web"], spelledAsPathOnly: true }), [path], cmd);
+});
+
 test("missingGatePaths counts what the task's commit holds beside its Files", () => {
   assert.deepEqual(missing("node gen/out.mjs", [], ["tests"], ["gen", "gen/out.mjs"]), ["gen/out.mjs"]);
 });
