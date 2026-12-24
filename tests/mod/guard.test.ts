@@ -16,6 +16,16 @@ test('below Claude Code 2.1.354 the module is inert: no joined check, no record'
   expect(seen.runs).toEqual([]);
 });
 
+for (const base of ['2.1.355', '2.2.0']) {
+  test(`on Claude Code ${base}, above the oldest supported release, the module is active`, async ($, on) => {
+    const seen = session(on, { base });
+    engine(on);
+    await $.turn.start({ text: 'go', turnId: 'm1' });
+    await oneSubagentTurn($);
+    expect(appended(seen).length).toBe(1);
+  });
+}
+
 test('in a devcycle claude -p child (DEVCYCLE_NESTED_RUN set) the module is inert', async ($, on) => {
   const seen = session(on, { nested: '1' });
   engine(on);
