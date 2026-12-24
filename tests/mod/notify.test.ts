@@ -7,7 +7,7 @@ const PRINTED = `handoff: ready 2026-10-16T10:00:00Z\nnotify: terminal ${DONE}\n
 const stdoutOf = (command: string) => (command.includes('handoff-mark.mjs') ? PRINTED : 'notify: terminal not from the mark\n');
 
 test("a handoff-mark call's notify: terminal line is raised once through the notification channel, titled devcycle", async ($, on) => {
-  const seen = session(on, { notifies: true });
+  const seen = session(on);
   engine(on, { bashStdout: stdoutOf });
   await $.turn.start({ text: 'go', turnId: 'm1' });
   const ran = await bash($, MARK);
@@ -16,7 +16,7 @@ test("a handoff-mark call's notify: terminal line is raised once through the not
 });
 
 test('no notification from another command, or from a mark that printed no notify: terminal line', async ($, on) => {
-  const seen = session(on, { notifies: true });
+  const seen = session(on);
   engine(on, { bashStdout: (command) => (command.includes('handoff-mark.mjs') ? 'handoff: pending 2026-10-16T10:00:00Z\n' : stdoutOf(command)) });
   await $.turn.start({ text: 'go', turnId: 'm1' });
   await bash($, "echo 'notify: terminal not from the mark'");
@@ -25,7 +25,7 @@ test('no notification from another command, or from a mark that printed no notif
 });
 
 test('the relay needs no joined run', async ($, on) => {
-  const seen = session(on, { joined: false, state: null, notifies: true });
+  const seen = session(on, { joined: false, state: null });
   engine(on, { bashStdout: stdoutOf });
   await $.turn.start({ text: 'go', turnId: 'm1' });
   await bash($, MARK);
@@ -33,7 +33,7 @@ test('the relay needs no joined run', async ($, on) => {
 });
 
 test('a refused notification never fails or changes the Bash call', async ($, on) => {
-  const seen = session(on, { notifies: true, notifyDenies: true });
+  const seen = session(on, { notifyDenies: true });
   engine(on, { bashStdout: stdoutOf });
   await $.turn.start({ text: 'go', turnId: 'm1' });
   const ran = await bash($, MARK);

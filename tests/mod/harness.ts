@@ -15,7 +15,7 @@ export const usage = (depth: number, model = HAIKU) =>
 
 export type World = {
   base?: string; nested?: string; cwd?: string; state?: string | null; joined?: boolean; mtime?: number;
-  statusThrows?: boolean; surfaces?: string[]; hangAppend?: boolean; root?: string | null; notifies?: boolean; notifyDenies?: boolean;
+  statusThrows?: boolean; surfaces?: string[]; hangAppend?: boolean; root?: string | null; notifyDenies?: boolean;
   progress?: string | null; progressMtime?: number;
 };
 export const PROGRESS = '/repo/.devcycle/drive-progress.json';
@@ -58,13 +58,11 @@ export function session(on: any, world: World = {}): Seen {
     seen.status.push(e.text);
     return { value: undefined };
   });
-  if (world.notifies) {
-    on('ui.notify', (_$: unknown, e: { text: string; title?: string }) => {
-      if (world.notifyDenies) return { deny: 'notifications refused' };
-      seen.notified.push({ text: e.text, title: e.title });
-      return { value: { isSent: true, channel: 'terminal_bell' } };
-    });
-  }
+  on('ui.notify', (_$: unknown, e: { text: string; title?: string }) => {
+    if (world.notifyDenies) return { deny: 'notifications refused' };
+    seen.notified.push({ text: e.text, title: e.title });
+    return { value: { isSent: true, channel: 'terminal_bell' } };
+  });
   on('process.run', (_$: unknown, e: Run) => {
     seen.runs.push(e);
     if (e.argv[2] === 'append' && world.hangAppend) return new Promise(() => {});
