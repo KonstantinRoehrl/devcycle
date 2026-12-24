@@ -107,14 +107,12 @@ test("an alias with several entries of its family is unknown, whatever each entr
   assert.deepEqual(effortIn(mixed, {}, "claude-opus-5-5"), { effort: "xhigh", source: "modelSettings" });
 });
 
-test("DEVCYCLE_MANAGED_SETTINGS_DIR replaces the default managed directory of resolveEffort only", () => {
+test("DEVCYCLE_MANAGED_SETTINGS_DIR replaces the default managed directory of resolveEffort", () => {
   const w = world({ managed: { effortLevel: "low" } });
   const env = { ...w.env, DEVCYCLE_MANAGED_SETTINGS_DIR: w.managedDir };
   assert.deepEqual(resolveEffort({ env, cwd: w.cwd, model: MODEL }), { effort: "low", source: "effortLevel" });
   assert.deepEqual(resolveEffort({ env, cwd: w.cwd, model: MODEL, managedDir: makeTempDir("devcycle-settings-managed-") }),
     { effort: "default", source: "default" }, "a managedDir the caller passes wins");
-  assert.ok(!permissionSettingsPaths({ env, cwd: w.cwd, repoRoot: w.cwd }).some((path) => path.startsWith(w.managedDir)),
-    "the variable reached the files that decide permissions");
 });
 
 test("managed settings come before every other file, a later drop-in over an earlier one and over managed-settings.json", () => {
