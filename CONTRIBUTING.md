@@ -312,7 +312,7 @@ warning instead of holding the pin back. When the only fix the current version a
 floor rejects, devcycle now depends on the newer Claude Code, so the floor rises in the same PR, with
 its decisions entry.
 
-`.github/workflows/canary.yml` runs `claude plugin validate`, the hooks tests and a real install against the latest Claude Code once a day. When that release passes while `dev` still tests an older one, it opens a bump PR into `dev` to it, labelled `canary`, so CI follows what users install. On a suspected break it opens a bump PR to that release too, or comments on an open PR that already bumps to it. It replaces its own older bump PR once a newer release passes, unless someone pushed a commit to it.
+`.github/workflows/canary.yml` runs `claude plugin validate`, the hooks tests, a check that `claude --help` still lists every flag the unattended driver passes, and a real install against the latest Claude Code once a day. When that release passes while `dev` still tests an older one, it opens a bump PR into `dev` to it, labelled `canary`, so CI follows what users install. On a suspected break it opens a bump PR to that release too, or comments on an open PR that already bumps to it. It replaces its own older bump PR once a newer release passes, unless someone pushed a commit to it.
 A bump PR closed without merging, with its branch left in place, is not opened again for that version;
 deleting the branch too starts that version afresh. A `claude --version` the canary cannot read as
 `MAJOR.MINOR.PATCH` turns its run red and leaves open PRs alone.

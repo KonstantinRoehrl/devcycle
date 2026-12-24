@@ -66,6 +66,7 @@ function runPinStep(failed, stubFail = "") {
       VALIDATE_MARKETPLACE: outcome("validate_marketplace"),
       VALIDATE_MANIFEST: outcome("validate_manifest"),
       HOOKS_TESTS: outcome("hooks_tests"),
+      DRIVER_FLAGS: outcome("driver_flags"),
       PLUGIN_INSTALL: outcome("plugin_install"),
       LOAD_CHECK: outcome("load_check"),
     },
@@ -97,6 +98,12 @@ test("a re-run that fails is recorded as failure and the step itself still exits
   const run = runPinStep(["hooks_tests"], "claude plugin test .=all");
   assert.equal(run.status, 0, run.stderr);
   assert.deepEqual(run.outputs, ["install=success", "hooks_tests=failure"]);
+});
+
+test("the pin re-checks the driver's flags against its own help text, needing no marketplace", () => {
+  assert.deepEqual(runPinStep(["driver_flags"]).outputs, ["install=success", "driver_flags=success"]);
+  assert.deepEqual(runPinStep(["driver_flags"], "node scripts/canary-flag-check.mjs=all").outputs, ["install=success", "driver_flags=failure"]);
+  assert.deepEqual(runPinStep(["driver_flags"], "claude --help=all").outputs, ["install=success", "driver_flags=failure"]);
 });
 
 test("the pin retries its npm install three times, so one blip does not lose the pin", () => {
