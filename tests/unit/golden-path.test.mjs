@@ -616,6 +616,7 @@ test("fast path — two bookkeeping calls, one run of the full checks after the 
   assert.ok(read("references/handoff.md").includes("| fast-path → finish | Continue |"));
   assert.ok(read("playbooks/finishing-the-cycle.md").includes(".devcycle/findings/fast-path-status.md"));
   assert.ok(invokesScript("commands/cycle.md", "repo-instructions.mjs"));
+  assert.match(read("commands/cycle.md"), /repo-instructions\.mjs" --paths <[^>]*else \.>`/, "a request that names no file still gets the repo's instructions");
 });
 
 test("delegation/boundary-stop — the context action has three values and the reset rule rows stay", () => {

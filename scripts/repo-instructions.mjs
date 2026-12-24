@@ -2,7 +2,7 @@
 // Runs the command a repo names in .claude/devcycle-instructions.json and keeps what it prints, so the repo's own
 // instructions for the touched packages reach the cycle. No shell: a path or an argument is never interpreted.
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import path from "node:path";
 import platform from "../workflows/lib/platform.js";
 import { atomicWrite } from "./atomic-write.mjs";
@@ -44,6 +44,13 @@ function repoFile(root, given) {
   return relative;
 }
 
+// The package rule reads a path as a file, so a directory is passed as a file inside it: it resolves to its own package.
+function scopedFile(root, given) {
+  const relative = repoFile(root, given);
+  const full = path.join(root, relative);
+  return existsSync(full) && statSync(full).isDirectory() ? path.posix.join(relative, "_") : relative;
+}
+
 // A command with a directory part is resolved against the toplevel here: on Windows spawnSpec looks a
 // relative one up from this process's own directory.
 export function spawnFor([name, ...args], root, options) {
@@ -72,11 +79,11 @@ function run(argv, cwd) {
   const out = path.join(root, OUT);
   rmSync(out, { force: true });
   const { flags } = parseFlags(argv, { "--paths": "value" });
-  const given = requireValue(flags, "--paths", "a comma-separated list of files");
-  if (given === undefined) throw new Error("usage: repo-instructions.mjs --paths <file,file>");
+  const given = requireValue(flags, "--paths", "a comma-separated list of files or directories");
+  if (given === undefined) throw new Error("usage: repo-instructions.mjs --paths <path,path>");
   const config = loadConfig(root);
   if (!config) return console.log(`no ${CONFIG} — this repo declares no instructions command`);
-  const files = given.split(",").map((f) => f.trim()).filter(Boolean).map((f) => repoFile(root, f));
+  const files = given.split(",").map((f) => f.trim()).filter(Boolean).map((f) => scopedFile(root, f));
   const packages = packageRoots(files, root);
   const command = config.command.flatMap((c) => (c === PACKAGE ? packages : [c]));
   console.log(`ran: ${JSON.stringify(command)}`);

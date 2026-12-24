@@ -130,7 +130,7 @@ On a confirmed short path, rewrite the state file with `stage: fast-path` (trivi
 `stage: sweep`, or `stage: audit` and enter that playbook from the walk below. For the sweep this is gate 1 of a
 two-step confirm; the second gate is the concrete file list and verify command, which the sweep
 playbook owns and runs before any agent edits. On trivial or routine, run once, before the playbook's first step,
-`node "${CLAUDE_PLUGIN_ROOT}/scripts/repo-instructions.mjs" --paths <the files the request names, comma-separated>`;
+`node "${CLAUDE_PLUGIN_ROOT}/scripts/repo-instructions.mjs" --paths <the request's paths, comma-separated, else .>`;
 a non-zero exit is reported and never blocks.
 
 ## Stage walk

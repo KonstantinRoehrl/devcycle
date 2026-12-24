@@ -177,8 +177,10 @@ optional tracked file:
 
 `command` is an argument list, run from the checkout's root without a shell, so it has no pipes,
 globs or variables. An element that is exactly `{package}` is replaced by the touched packages, one
-argument each: a touched file's package is its nearest directory holding a package manifest, and the
-repo root is `.`. devcycle runs the command once, after a trivial or routine triage is confirmed.
+argument each: a touched file's package is its nearest directory holding a package manifest, a
+directory counts from itself, and the repo root is `.`. devcycle runs the command once, after a
+trivial or routine triage is confirmed, for the files and directories the request names, or for `.`
+when it names none.
 Its standard output is kept in `.devcycle/instructions.md`, and at most 24000 characters of it are
 printed. It has 60 seconds (`DEVCYCLE_INSTRUCTIONS_TIMEOUT_MS` overrides). A missing file is fine,
 and an unknown key is only noted. A file that does not parse or validate, a failing command or a

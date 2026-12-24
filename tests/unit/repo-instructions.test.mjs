@@ -42,6 +42,24 @@ test("{package} becomes the touched packages, one argument each, and the output 
   assert.equal(existsSync(join(dir, "pwned")), false);
 });
 
+test("a directory resolves to its own package, or the nearest one above it", () => {
+  const dir = repo(node("tools/echo.mjs", "{package}"));
+  writeInto(dir, "packages/a/src/x.js", "");
+  for (const [paths, packages] of [
+    ["packages/a", ["packages/a"]],
+    ["packages/a/", ["packages/a"]],
+    [join(dir, "packages/a"), ["packages/a"]],
+    ["packages/a/src", ["packages/a"]],
+    ["packages", ["."]],
+    [".", ["."]],
+    [dir, ["."]],
+  ]) {
+    const r = run(dir, paths);
+    assert.equal(r.status, 0, r.stderr);
+    assert.deepEqual(JSON.parse(readFileSync(join(dir, OUT), "utf8")), packages, paths);
+  }
+});
+
 test("a path outside the repo is refused", () => {
   const r = run(repo(node("tools/echo.mjs")), "../outside.js");
   assert.equal(r.status, 1);
