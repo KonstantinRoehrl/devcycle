@@ -17,7 +17,6 @@
 import { existsSync, mkdirSync, readFileSync, renameSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { spawnSync } from "node:child_process";
-import { advisorUseOfRun } from "./advisor-use.mjs";
 import { atomicWrite } from "./atomic-write.mjs";
 import { baseProofState } from "./base-proof.mjs";
 import { PLUGIN_ROOT_PLACEHOLDER } from "./citation-grammar.mjs";
@@ -29,9 +28,8 @@ import { matchedLessons } from "./lesson-match.mjs";
 import { fieldText } from "./md-field.mjs";
 import { loadTable, parsePool, rank } from "./model-pool.mjs";
 import { ownScript } from "./own-script.mjs";
-import { attemptFacts, CAPPED_OUTCOME_RE, cappedOutcome, ceilingFrom, classStepOf, escalationPlanHash, escalationTarget, loadPolicy, parseEscalateToken, ranModelOf, resolveRole, runAdvisor } from "./model-policy.mjs";
+import { attemptFacts, CAPPED_OUTCOME_RE, cappedOutcome, ceilingFrom, classStepOf, escalationPlanHash, escalationTarget, loadPolicy, parseEscalateToken, ranModelOf, resolveRole } from "./model-policy.mjs";
 import { parseRecordedLine } from "./resolve-knobs.mjs";
-import { runRows } from "./run-record.mjs";
 import { CLOSED_STAGE, PLUGIN_ROOT, loadStages } from "./stage-entry.mjs";
 import { now } from "./stamp.mjs";
 import {
@@ -245,11 +243,6 @@ function sentStepsUnspecified(root, ledger, task) {
 
 const POLICY_ROLES = { implementer: "implementer", reviewer: "task-reviewer" };
 
-// The advisor calls the run has used so far, read from its record; Infinity where they cannot be counted.
-function advisorUsedBy(statePath, stateText) {
-  return advisorUseOfRun(runRows(dirname(dirname(statePath)), fieldText(stateText, "run"))).used;
-}
-
 // The hash of the plan the state file names, or null when it names none or the file does not read.
 function planHashOf(stateText, statePath) {
   const planPath = fieldText(stateText, "plan").split(/\s+/)[0];
@@ -298,7 +291,6 @@ export function routeDispatch({ role, root, ledger, task, orchestrator, stepsUns
   const asked = requested || (parsePool(knob).kind === "unset" ? undefined : knob);
   const routing = {
     role, ...(rung === null ? {} : { rung }), tier, effort, ceiling,
-    ...(driven ? { advisor: runAdvisor(driveRow, env, { used: advisorUsedBy(statePath, stateText) }).advisor ?? "none" } : {}),
     ...(asked ? { requestedModel: asked } : {}),
     model, ...(dispatch ? { dispatchModel: dispatch } : {}), ...planned,
     stepsUnspecified: role === "reviewer" ? sentStepsUnspecified(root, ledger, task) : stepsUnspecified,

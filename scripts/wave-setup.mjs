@@ -20,7 +20,7 @@ import { parseHandoff } from "./handoff-mark.mjs";
 import { compareKnobs, parseRecordedLine, resolveKnobs } from "./resolve-knobs.mjs";
 import { resolveDepth } from "./depth-probe.mjs";
 import {
-  advisorFamily, advisorUnavailable, ceilingFamily, escalationPlanHash, escalationTarget, familyOf, listedTasks, loadPolicy, parseAdvisor, parseEscalateToken, resolveRole,
+  ceilingFamily, escalationPlanHash, escalationTarget, familyOf, listedTasks, loadPolicy, parseEscalateToken, resolveRole,
 } from "./model-policy.mjs";
 import { loadTable, rank } from "./model-pool.mjs";
 import { decidingRow, rowField } from "./drive-row.mjs";
@@ -145,7 +145,6 @@ const liveKnobs = (knobsLine) => resolveKnobs(knobsLine ? parseRecordedLine(knob
 function driveStatus(root, statePath, stateText, planText, lines, knobsLine) {
   const row = decidingRow(field(stateText, "drive") ?? "", planText);
   const [model, recordedVia, escalate] = ["model", "via", "escalate"].map((key) => rowField(row, key));
-  const advisor = parseAdvisor(row);
   // A row recorded before the knob existed carries no via=, and every such row was an answer.
   const via = recordedVia ?? (row ? "answer" : undefined);
   const live = readLiveDriveLock(root);
@@ -153,7 +152,7 @@ function driveStatus(root, statePath, stateText, planText, lines, knobsLine) {
   const optInLogged = lines.some((l) => l.task === "drive" && l.event === "user-decision");
   const lock = holder ? { pid: holder.pid, log: holder.log } : null;
   const { executionMode: mode, driveWatch: watch, drivePlugins: plugins } = liveKnobs(knobsLine);
-  return { opted: /^auto\b/.test(row), ...(model ? { model } : {}), ...(via ? { via } : {}), ...(escalate ? { escalate } : {}), ...(advisor ? { advisor } : {}),
+  return { opted: /^auto\b/.test(row), ...(model ? { model } : {}), ...(via ? { via } : {}), ...(escalate ? { escalate } : {}),
     lock, optInLogged, row: row.match(/^(auto|manual)\b/)?.[1] ?? null, mode, watch, plugins };
 }
 
@@ -323,7 +322,7 @@ function liveModel(env, cwd) {
   }
 }
 
-const NO_START_QUESTIONS = { escalation: null, ceilingMismatch: null, advisorOffer: null };
+const NO_START_QUESTIONS = { escalation: null, ceilingMismatch: null };
 
 // What a driver start may have to ask a person first (references/drive.md).
 function startQuestions({ drive, env, cwd, ...plan }) {
@@ -331,11 +330,9 @@ function startQuestions({ drive, env, cwd, ...plan }) {
   const recorded = drive.row === "auto" ? drive.model ?? null : null;
   const sessionModel = drive.row === "auto" ? recorded : live;
   const switched = recorded && live && familyOf(live) !== familyOf(recorded);
-  const family = sessionModel && !drive.advisor && !advisorUnavailable(env) ? advisorFamily(sessionModel) : null;
   return {
     escalation: predictEscalation({ ...plan, sessionModel }),
     ceilingMismatch: switched ? { row: recorded, live } : null,
-    advisorOffer: family ? { family } : null,
   };
 }
 
