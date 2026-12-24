@@ -116,6 +116,32 @@ test("parseDispatchMap returns null when no Dispatch Map heading exists", () => 
   assert.equal(parseDispatchMap("### Task 1: Only\n"), null);
 });
 
+// #728: a plan about devcycle quotes the heading before its real map.
+const REAL_MAP = "## Dispatch Map\n\n- Wave 1: Task 1\n- Wave 2: Task 2 (needs Task 1)\n- Wave 3: Task 3 (needs Task 2)\n";
+const quotedMaps = {
+  "in prose": "The plan ends with `## Dispatch Map`:\n\n- Wave 4: Task 9\n\n",
+  "on a line of its own": "## Dispatch Map\n\n- Wave 4: Task 9\n\n",
+  "in a code fence": "```markdown\n## Dispatch Map\n\n- Wave 4: Task 9\n```\n\n",
+};
+for (const [where, quote] of Object.entries(quotedMaps))
+  test(`parseDispatchMap ignores a Dispatch Map heading quoted ${where} before the real one`, () => {
+    assert.deepEqual([...parseDispatchMap(quote + REAL_MAP)], [[1, [1]], [2, [2]], [3, [3]]]);
+  });
+
+test("parseDispatchMap ignores a fenced heading after the real map, and is null when every heading is fenced", () => {
+  const fenced = "```markdown\n## Dispatch Map\n\n- Wave 4: Task 9\n```\n";
+  assert.deepEqual([...parseDispatchMap(`${REAL_MAP}\n${fenced}`).keys()], [1, 2, 3]);
+  assert.equal(parseDispatchMap(fenced), null);
+});
+
+test("parseDispatchMap accepts a heading that carries a suffix", () => {
+  assert.deepEqual([...parseDispatchMap(REAL_MAP.replace("Dispatch Map", "Dispatch Map (3 waves)")).keys()], [1, 2, 3]);
+});
+
+test("parseDispatchMap finds the heading in a plan with CRLF line endings", () => {
+  assert.deepEqual([...parseDispatchMap(REAL_MAP.replaceAll("\n", "\r\n")).keys()], [1, 2, 3]);
+});
+
 test("taskBlocks returns an empty array for a document with no task headings", () => {
   assert.deepEqual(taskBlocks("# Not a plan\n\nProse only.\n"), []);
 });
