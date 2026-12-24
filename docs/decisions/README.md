@@ -5,6 +5,16 @@ reversal have somewhere to point. Newest first. Each entry: the decision, why, a
 supersedes. Historical documents (the dry-run report, platform notes, the founding spec)
 are evidence of their moment — they get a forward pointer here, never a rewrite.
 
+## 2026-12-24 — Unused scripts and dead doctor code removed (#599)
+
+**Decision:** the warning that the installed plugin's evidence contract is older than the repo's now comes from `scripts/self-dev-check.mjs --preflight`, and `scripts/contract-staleness-check.mjs` is a forwarding stub until #608. The run-record kinds `review-writeback`, `reconcile-reply` and `reconcile-resolve` are gone, and so is the unattended run's `--max-usd`. So are doctor's `resolved-in` figures and verdicts, the context-cost column of compiled knowledge, and the MCP names in the main-thread browser check.
+
+**Why:** the preflight already runs at cycle start, so a second script there added only its own cost. No local run ever held one of the three kinds, and nothing reads them. Nothing could set `--max-usd` on a run `/devcycle:continue` starts, and a silently ignored cap would be worse than an unknown flag. No vocabulary entry carried `resolved-in` and nothing fed the context cost; `hooks/block-main-thread-browser.mjs` already denies the MCP names on the main thread.
+
+**Not done:** `plan-bench*` and `cost-model-fit` stay until C89 or C90 decides on their estimate and confirmation code (#692).
+
+**Supersedes:** nothing.
+
 ## 2026-12-23 — A run record holds the run's own size, its conditions and an upfront estimate (#683, #689)
 
 **Decision:** `run-record.mjs workload` measures the checkout it is called from, and the commit sensor measures from the branch point nearest to HEAD, as `references/branch.md` § Committing says. `run-record.mjs new` reads the creating session's Claude Code version, model and effort from its transcript, and HEAD, itself. The triage row carries two bands the coordinator guesses from the request, `expectedFiles` and `expectedPackages`. Doctor takes a run's last workload row, gives a run with planned tasks and 0 changed files no size, and decides `missing-workload` once per run. The finish stage, which writes the row by hand where hooks are disabled, reads § Committing itself: a bare mention of the rule is one an agent does not open.
