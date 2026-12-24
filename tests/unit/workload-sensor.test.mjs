@@ -474,3 +474,11 @@ test("a failed git call is not remembered as 'nothing to record'", () => {
   writeInto(repo, ".git/refs/heads/dev", `${base}\n`);
   assert.deepStrictEqual(measure(repo, runsDir, { base: null }), [[1, 2]]);
 });
+
+test("the workload sensor is the one hook no tool call waits for", () => {
+  // The guards must answer before the call runs, the leftover sensor prints a report, and the dispatch
+  // sensor reads the file the process sensor writes, so only this one may run in the background.
+  const { hooks } = JSON.parse(readFileSync(new URL("../../hooks/hooks.json", import.meta.url), "utf8"));
+  const background = Object.values(hooks).flat().flatMap((entry) => entry.hooks).filter((hook) => hook.async);
+  assert.deepEqual(background.map((hook) => /([\w-]+\.mjs)/.exec(hook.command)[1]), ["workload-sensor.mjs"]);
+});
