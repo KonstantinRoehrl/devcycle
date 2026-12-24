@@ -53,11 +53,11 @@ are evidence of their moment — they get a forward pointer here, never a rewrit
 **Supersedes:** the 2026-10-29 entry "The unattended knob starts the driver", for one-wave plans only.
 
 ```text
-budget: context-budget.json commands/continue.md 94678
-budget: context-budget.json commands/cycle.md 117775
-budget: context-budget.json playbooks/executing-waves.md 137983
-budget: surface-budget.json surfaceTotal 8458
-budget: surface-budget.json allHopsBytes:playbooks/planning-waves.md 153650
+budget: context-budget.json commands/continue.md 94665
+budget: context-budget.json commands/cycle.md 117437
+budget: context-budget.json playbooks/executing-waves.md 137981
+budget: surface-budget.json surfaceTotal 8448
+budget: surface-budget.json allHopsBytes:playbooks/planning-waves.md 153637
 ```
 
 ## 2026-12-23 — A run record holds the run's own size, its conditions and an upfront estimate (#683, #689)
