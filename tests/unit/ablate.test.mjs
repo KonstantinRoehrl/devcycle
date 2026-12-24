@@ -103,6 +103,53 @@ for (const [label, line, reason] of failing) {
   });
 }
 
+// The same rule as a script the test runs as a subprocess, so a broken script never fails to load here.
+const CLI_RULE =
+  'import { cap } from "./cap-lib.mjs";\nconst limit = 3;\nconst n = Number(process.argv[2]);\n' +
+  'if (n <= limit) process.exit(0);\nthrow new Error(`over the limit: ${cap(n)}`);\n';
+const CLI_LIB = "export const cap = (n) => n;\nexport const other = 1;\n";
+const CLI_TEST =
+  'import { test } from "node:test";\nimport assert from "node:assert/strict";\nimport { spawnSync } from "node:child_process";\n' +
+  'const run = (n) => spawnSync(process.execPath, ["scripts/cap.mjs", n], { encoding: "utf8" });\n' +
+  'test("over three is refused, three is not", () => {\n' +
+  '  assert.equal(run("3").status, 0);\n  assert.match(run("5").stderr, /over the limit: 5/);\n});\n';
+const subprocessResult = (target, path = "scripts/cap.mjs") => {
+  const dir = repo(
+    [`  - \`P1a\` guard \`tests/unit/cap.test.mjs\` "over three is refused, three is not" remove lines \`${target}\` in \`${path}\``],
+    { "scripts/cap.mjs": CLI_RULE, "scripts/cap-lib.mjs": CLI_LIB, "tests/unit/cap.test.mjs": CLI_TEST }
+  );
+  try {
+    return cli(["--promises"], dir);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+};
+
+const crashing = [
+  ["deletes a name a script the test runs still uses", ["^const limit"], /removal deletes a name that a script the test runs still uses \(ReferenceError: limit is not defined\)/],
+  ["deletes an export a script the test runs imports", ["^export const cap", "scripts/cap-lib.mjs"], /still uses \(SyntaxError: .*does not provide an export named 'cap'\)/],
+  ["leaves no code in the file", ["."], /removal leaves no code in scripts\/cap\.mjs/],
+];
+for (const [label, args, reason] of crashing) {
+  test(`--promises fails a removal that ${label}`, () => {
+    const r = subprocessResult(...args);
+    assert.equal(r.status, 1, r.stdout);
+    assert.match(r.stdout, reason);
+  });
+}
+
+// Each changes what the script decides, and the script then fails on purpose or by the changed path.
+for (const [label, target] of [
+  ["now refuses with an uncaught error of its own", "^if \\(n <= limit\\)"],
+  ["no longer refuses", "^throw new Error"],
+]) {
+  test(`--promises proves a removal after which a script the test runs ${label}`, () => {
+    const r = subprocessResult(target);
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    assert.match(r.stdout, /^ablate: P1a proven /m);
+  });
+}
+
 test("--promises fails a guard already red before removal", () => {
   const dir = repo([GOOD], { "scripts/rule.mjs": "export function limit(n) {\n  if (n > 3) return 4;\n  return n;\n}\n" });
   try {
