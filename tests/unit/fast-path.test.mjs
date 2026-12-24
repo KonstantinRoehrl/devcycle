@@ -7,7 +7,7 @@ import platform from "../../workflows/lib/platform.js";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { recordPath } from "../../scripts/run-record.mjs";
 import { gitToplevel } from "../../scripts/git-identity.mjs";
-import { cleanEnv, commitAll, makeRepo, sh, writeInto } from "./helpers.mjs";
+import { cleanEnv, commitAll, GIT_IDENT, makeRepo, sh, writeInto } from "./helpers.mjs";
 
 process.env.DEVCYCLE_RUNS_DIR = makeTempDir("fast-path-runs-");
 const SCRIPT = resolve("scripts/fast-path.mjs");
@@ -298,7 +298,7 @@ test("close refuses another branch and a reviewed head that HEAD no longer conta
   const rewritten = cycle();
   review(rewritten);
   verdict(rewritten, "Verdict: accept\n");
-  sh("git", ["commit", "-q", "--amend", "-m", "fix: rewritten"], { cwd: rewritten });
+  sh("git", [...GIT_IDENT, "commit", "-q", "--amend", "-m", "fix: rewritten"], { cwd: rewritten });
   const r = run(rewritten, [...CLOSE, "--unreviewed", "why"]);
   assert.equal(r.status, 1, r.stdout);
   assert.match(r.stderr, /no longer an ancestor of HEAD/);
