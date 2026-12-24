@@ -107,7 +107,7 @@ for (const [label, line, reason] of failing) {
 const CLI_RULE =
   'import { cap } from "./cap-lib.mjs";\nconst limit = 3;\nconst n = Number(process.argv[2]);\n' +
   'if (n <= limit) process.exit(0);\nthrow new Error(`over the limit: ${cap(n)}`);\n';
-const CLI_LIB = "export const cap = (n) => n;\nexport const other = 1;\n";
+const CLI_LIB = "#!/usr/bin/env node\n// The cap.\n/* Its\n   helpers. */\nexport const cap = (n) => n;\nexport const other = 1;\n";
 const CLI_TEST =
   'import { test } from "node:test";\nimport assert from "node:assert/strict";\nimport { spawnSync } from "node:child_process";\n' +
   'const run = (n) => spawnSync(process.execPath, ["scripts/cap.mjs", n], { encoding: "utf8" });\n' +
@@ -116,7 +116,7 @@ const CLI_TEST =
 const subprocessResult = (target, path = "scripts/cap.mjs") => {
   const dir = repo(
     [`  - \`P1a\` guard \`tests/unit/cap.test.mjs\` "over three is refused, three is not" remove lines \`${target}\` in \`${path}\``],
-    { "scripts/cap.mjs": CLI_RULE, "scripts/cap-lib.mjs": CLI_LIB, "tests/unit/cap.test.mjs": CLI_TEST }
+    { "scripts/cap.mjs": CLI_RULE, "scripts/cap-lib.mjs": CLI_LIB, "scripts/cap.txt": "3\n", "tests/unit/cap.test.mjs": CLI_TEST }
   );
   try {
     return cli(["--promises"], dir);
@@ -129,6 +129,8 @@ const crashing = [
   ["deletes a name a script the test runs still uses", ["^const limit"], /removal deletes a name that a script the test runs still uses \(ReferenceError: limit is not defined\)/],
   ["deletes an export a script the test runs imports", ["^export const cap", "scripts/cap-lib.mjs"], /still uses \(SyntaxError: .*does not provide an export named 'cap'\)/],
   ["leaves no code in the file", ["."], /removal leaves no code in scripts\/cap\.mjs/],
+  ["leaves only a shebang and comments in a script", ["^export", "scripts/cap-lib.mjs"], /removal leaves no code in scripts\/cap-lib\.mjs/],
+  ["empties a file that is not a script", [".", "scripts/cap.txt"], /removal leaves no code in scripts\/cap\.txt/],
 ];
 for (const [label, args, reason] of crashing) {
   test(`--promises fails a removal that ${label}`, () => {
