@@ -2184,3 +2184,138 @@ test("Claude Code blocks the call when the guard itself fails or times out", () 
   const guard = hooks.PreToolUse.flatMap((entry) => entry.hooks).find((h) => h.command.includes("hooks/block-destructive-git.mjs"));
   assert.equal(guard.onFailure, "block");
 });
+
+// The guard reads a command's words as the shell does: a quoted or escaped blank splits none, and a
+// redirection glued to a word ends it (#731).
+function spacedRepo() {
+  const cwd = cycleDir(stateAt("execution"));
+  const repo = join(cwd, "my repo");
+  mkdirSync(repo);
+  gitInit(repo, ["-b", "main"]);
+  spawnSync("git", ["-C", repo, "-c", "user.email=t@example.invalid", "-c", "user.name=t", "commit", "-q", "--allow-empty", "-m", "base"]);
+  return { cwd, repo: toPosixPath(repo) };
+}
+test("main thread: a quoted path, a quoted assignment or a glued redirection hides no git", () => {
+  const { cwd, repo } = spacedRepo();
+  decideAll("deny", [
+    'git -C "my dir" stash', "git -C 'my dir' stash", "git -C my\\ dir stash", 'git --git-dir "a status" stash',
+    `git -C "${repo}" push origin main`, `git -C "${repo}" push origin main>/dev/null`, 'git -C "my repo" push', 'git -C "$HOME/a b" push origin dev',
+    'git -C "$(echo "a b")" push origin dev', "git stash>/dev/null", "git>/dev/null stash", "git push origin dev>/dev/null",
+    "X='a b' git stash", 'X="a b" git -C "my dir" stash', "X='a b' sh -c 'git stash'", 'env git -C "my dir" push origin dev',
+    "xargs<list git stash", 'find . -exec git -C "my dir" stash \\;', '"/opt/my tools/git" stash',
+  ], (cmd) => decideMain(cwd, cmd));
+  decideAll("allow", [
+    'git -C "a stash" status', 'git -C "my dir" stash list', "git stash list>/dev/null", `git -C "${repo}" push origin feat/x>/dev/null`,
+    'git commit -m "x git stash y"', "X='git stash' true", "git log --format='%h>%s' stash",
+  ], (cmd) => decideMain(cwd, cmd));
+});
+
+test("main thread under a driver's lock: a quoted assignment hides no reset", () => {
+  const cwd = drivenDir({ live: true });
+  decideAll("deny", ["PAGER='less -R' git reset --hard", 'git -C "." reset --hard>/dev/null'], (cmd) => decideMain(cwd, cmd));
+});
+
+test("a dispatch may read in a path that holds a space, and still destroys nothing there", () => {
+  decideAll("deny", [
+    'git -C "/tmp/My Projects/diff" reset --hard', 'git -C "/tmp/a status" stash', "PAGER='less -R' git reset --hard", "git -C /tmp/a\\ log clean -fd",
+    // Git runs some `-c` values as commands: one holding a blank is read split there too, so `x` is
+    // taken for the subcommand.
+    'git -c "core.pager=sh x" log',
+    // Behind a launcher or beside a substitution the words are read both ways.
+    'env git -C "/tmp/a b" status', 'git -C "$(echo "a b")" status',
+  ], (cmd) => decide(REVIEWER, cmd));
+  decideAll("allow", [
+    'git -C "/tmp/My Projects/x" status', 'git -C "/tmp/My Projects/diff" status', "git -C '/tmp/my stash' log --format=\"%h %s\"",
+    "git -C /tmp/a\\ b diff>/dev/null", 'git --git-dir="/tmp/a b/.git" show HEAD', "X='a b' git status",
+  ], (cmd) => decide(REVIEWER, cmd));
+});
+
+// Split at blanks, a quoted `a->` at a line's end looks like a redirection: it takes no word with it.
+test("a quoted arrow in a script piped into a shell hides no git behind it", () => {
+  const scripts = ["echo '# see a->\ngit stash' | sh", "echo 'true ->\ngit stash' | bash"];
+  decideAll("deny", scripts, (cmd) => decide(REVIEWER, cmd));
+  const cwd = cycleDir(stateAt("execution"));
+  decideAll("deny", scripts, (cmd) => decideMain(cwd, cmd));
+});
+
+// Words split at blanks are judged as split too: cut at a glued redirection, a quoted script's first
+// word takes the git behind it away (#731).
+test("a quoted script piped into a shell hides no git behind a redirection inside it", () => {
+  const stashes = [
+    "echo 'true>x;/usr/bin/git stash' | sh", "echo 'make>log;/usr/local/bin/git stash' | zsh",
+    "echo 'a;true>x;/usr/bin/git stash' | xargs -0 sh -c",
+    // As split, `x>/bin/sh` reads as a shell.
+    "echo 'git stash' | x>/bin/sh",
+  ];
+  decideAll("deny", [
+    ...stashes, "echo ':>f;/usr/bin/git reset --hard' | sh", "echo 'true</dev/null&&/usr/bin/git clean -fdx' | bash",
+  ], (cmd) => decide(REVIEWER, cmd));
+  const cwd = cycleDir(stateAt("execution"));
+  // The cut words still count: only they show the stash in the first of these.
+  decideAll("deny", ["echo 'git stash>x' | sh", ...stashes], (cmd) => decideMain(cwd, cmd));
+});
+
+// A here-string's script is a redirection's target to the shell's words, and a launcher may run it.
+test("a here-string handed to a launcher is still read split at blanks", () => {
+  decideAll("deny", ["bash <<< 'cd x;git status'", "xargs env <<< 'X=1 git checkout -- a'"], (cmd) => decide(REVIEWER, cmd));
+  const cwd = drivenDir({ live: true });
+  decideAll("deny", [
+    "bash <<< 'true;git checkout -- a'", "bash <<<\"true;git checkout -- a\"", "env bash <<< 'a;git checkout -- a'",
+    "xargs env <<< 'X=1 git checkout -- a'",
+  ], (cmd) => decideMain(cwd, cmd));
+});
+
+test("a redirection glued inside a dispatch's substitution is judged both as split and cut", () => {
+  decideAll("deny", [
+    'echo "$(git status>x)"', 'echo "$(cd>x; git status)"', "H=$(git log>x)", 'eval>x "$(git log -1 --format=%B)"',
+  ], (cmd) => decide(REVIEWER, cmd));
+});
+
+// `rtk proxy` splits a lone argument into words, and `err`, `test` and `summary` join theirs into a
+// script for a shell, so a quoted argument there is a command (#731).
+test("a git handed to rtk as one quoted argument is judged as the command it is", () => {
+  const launchers = ["proxy", "err", "test", "summary"];
+  const stashes = [
+    ...launchers.flatMap((name) => [`rtk ${name} "git stash"`, `rtk ${name} 'git stash'`, `rtk ${name} 'git -C "my dir" stash'`]),
+    ...["err", "test", "summary"].flatMap((name) => [`rtk ${name} 'true && git stash'`, `rtk ${name} echo '; git stash'`, `rtk ${name} X=1 git stash`, `rtk ${name} ! git stash`]),
+    "rtk 'git stash'", "rtk proxy rtk test 'true;git stash'", "rtk proxy \"sh -c 'git stash'\"", "X=1 rtk -v test -- 'true && git stash' > log",
+    // No shell splits the command word itself, and the guard still reads it split.
+    "! 'git stash'",
+  ];
+  for (const origin of [REVIEWER, IMPLEMENTER]) {
+    decideAll("deny", [
+      ...stashes, ...launchers.map((name) => `rtk ${name} "git reset --hard"`), "X=1 rtk summary 'git clean -fdx'", '! "git reset --hard"',
+    ], (cmd) => decide(origin, cmd));
+    decideAll("allow", [
+      'rtk git -C "/tmp/my stash" status', "rtk test 'git status && git diff'", 'rtk err "npm test"', "rtk grep 'git stash' docs",
+      "rtk err grep 'git stash' docs", "rtk proxy grep '; git stash' docs",
+    ], (cmd) => decide(origin, cmd));
+  }
+  const cwd = cycleDir(stateAt("execution"));
+  decideAll("deny", stashes, (cmd) => decideMain(cwd, cmd));
+  decideAll("allow", ['rtk git -C "/tmp/my stash" status', "rtk test 'git stash list'"], (cmd) => decideMain(cwd, cmd));
+  const driven = drivenDir({ live: true });
+  decideAll("deny", launchers.map((name) => `rtk ${name} 'git reset --hard'`), (cmd) => decideMain(driven, cmd));
+});
+
+test("a redirection of both outputs or a here-string glued to a word hides no git", () => {
+  const { cwd, repo } = spacedRepo();
+  decideAll("deny", [
+    "bash<<<'git stash'", "bash&>/dev/null<<<'git stash'", "sh>log -c 'git stash'",
+    "git stash&>/dev/null", "git stash&>>log", "git&>/dev/null stash", "git push origin dev&>/dev/null", `git -C "${repo}" push origin main&>/dev/null`,
+    `git -C "${repo}" push origin main&>>log`, "git -C 'my dir' stash&>/dev/null",
+  ], (cmd) => decideMain(cwd, cmd));
+  decideAll("allow", ["git stash list&>/dev/null", "git log --format='%h&>x' stash", "git log --grep=a\\&\\>b stash", "true&>/dev/null"], (cmd) => decideMain(cwd, cmd));
+  const driven = drivenDir({ live: true });
+  decideAll("deny", ["git reset --hard&>/dev/null", "git&>/dev/null checkout main"], (cmd) => decideMain(driven, cmd));
+  decideAll("deny", ["git&>/dev/null reset --hard", "git&>>log clean -fdx", "git stash&>/dev/null"], (cmd) => decide(REVIEWER, cmd));
+  decideAll("allow", ["git status&>/dev/null", "git -C '/tmp/a b' diff&>/dev/null"], (cmd) => decide(REVIEWER, cmd));
+});
+
+// The depth limit's throw must reach the top: a rescan that swallows it would allow the call (#731).
+test("a trap cleanup nested too deeply to judge is denied", () => {
+  const deep = `${"$(".repeat(101)}true${")".repeat(101)}`;
+  const { decision, reason } = decideRaw({ agent_type: IMPLEMENTER, tool_input: { command: `trap 'kill $(jobs -p); echo ${deep}' EXIT` } });
+  assert.equal(decision, "deny");
+  assert.match(reason, /could not judge this command/);
+});

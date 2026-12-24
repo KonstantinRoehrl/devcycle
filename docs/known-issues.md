@@ -215,15 +215,16 @@ browser cases were run on fixture hook inputs (2026-12-02); the driver-lock, `$(
 cases were traced from the code, not run. It is left rather than fixed because the pass that found
 it changed no hook behaviour.
 
-### A quoted assignment holding a space hides the git after it (medium)
+### An assignment or option can make a read-only git run a command (medium)
 
-`X='a b' git stash`, `PAGER='less -R' git reset --hard` and, for a reviewer, the read-only-looking
-`GIT_EXTERNAL_DIFF='git stash;:' git diff` are allowed for reviewers and on the main thread, in a
-cycle and under a driver's lock. The guard splits a command into words on whitespace before it reads
-quotes (`segmentTokens`), so it drops `X='a` as an assignment and takes `b'` for the command; the git
-after it is never judged. It was found in the driver branch's last review round, where a quote-aware
-word split could no longer be re-reviewed. Until it is fixed, never put a quoted
-assignment containing a space in front of git.
+`GIT_EXTERNAL_DIFF=<command> git diff` and `git -c core.pager=<command> log` are allowed for a
+dispatch, because the guard judges the subcommand and not what the variable or setting makes git
+start. A `-c` value holding a space is also read split there, which refuses it only when the word
+after the space is no read-only subcommand: a dispatch is denied `git -c 'core.pager=sh x' log` but
+not `git -c 'core.pager=rm log' log`. On the main thread a `git stash` named in such a variable is
+not seen either. It is left because telling which
+variables and settings git runs as commands needs a list of its own. Never put such an assignment or
+`-c` setting in front of a read-only git.
 
 ### Some spellings still hide a git or its subcommand (low)
 
@@ -235,11 +236,24 @@ Each of these is allowed where its plain spelling is denied:
   word `git`), `strace --output f git $SUB` (only `-o` is known to take a value) and `env -a x git $X`;
 - a shell behind a recognised launcher at a pipe's end — `echo git stash | env sh`, `| sudo sh`,
   `| timeout 5 sh`, reviewers included: only a bare shell or `xargs <shell>` there is read as
-  running its input.
+  running its input;
+- `$$` right before a single quote — `X=$$'\' git reset --hard #'`: the second `$` and the quote are
+  read as opening a `$'…'` string, so the rest of the line becomes the assignment's value, while bash,
+  sh and dash run the git (zsh does not);
+- a `>` standing alone in quotes at a line's end, in a script piped into a shell —
+  `echo '# see a >⏎git stash' | sh`: split at blanks it reads as a redirection, and the next line's
+  `git` as its target;
+- a here-string in front of `.` — `<<<' git stash' . /dev/stdin`: its script is read as a
+  redirection's target, and `.` is no launcher the guard recognises;
+- redirections only zsh reads that way — `git {fd}>x stash`, `git >! x stash`, `git >>| x stash`,
+  `git &>| x stash`: `{fd}` or the file's name is taken for the subcommand, which a dispatch is
+  refused;
+- `rtk` in front of another launcher — `rtk sh -c 'git stash'`, `rtk env git stash`, reviewers
+  included — and, on the main thread, a push behind both: `env rtk git push origin main`.
 
-They were found in the driver branch's last review round; each fix is a grammar rule of its own that
-could no longer be re-reviewed. Write git and its subcommand plainly, and stop the driver before
-scripting git through a launcher.
+The first three were found in the driver branch's last review round; each fix is a grammar rule of
+its own that could no longer be re-reviewed. Write git and its subcommand plainly, and stop the
+driver before scripting git through a launcher.
 
 ### A launcher the guard does not recognise runs any git it is handed (low)
 
