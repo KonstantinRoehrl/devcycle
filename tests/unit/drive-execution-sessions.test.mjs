@@ -360,3 +360,22 @@ test("a session with no result event records its priced estimate as costUsdEstim
   assert.deepEqual([measured.records[0].costUsd, measured.records[0].costUsdEstimated], [0.25, undefined]);
   assert.match(measured.out, /session 1 ended — [^\n]*, \$0\.25\n/);
 });
+
+// The transcripts are listed only for a session that reported no cost, with no try around the call, so
+// a listing error that got out would end the run. A file where the folder belongs fails with ENOTDIR.
+test("a subagents folder, or a workflows folder, that cannot be listed leaves the run and its estimate as they were", async () => {
+  const crashing = { ledger: [line(1, "report-received")], noResult: true, exitCode: 1, usage: { input_tokens: 300_000 } };
+  for (const unlistable of [null, "subagents", "subagents/workflows"]) {
+    const root = makeCycle();
+    const r = await drive(root, [crashing, FINISH], {
+      beforeStart: (h) => {
+        // The main transcript is what gets the session's folder looked for.
+        writeTranscript(h, root, 1, "");
+        if (unlistable) writeInto(join(h.env.HOME, ".claude", "projects", platform.projectSlug(root)), `stub-session-1/${unlistable}`, "");
+      },
+    });
+    assert.equal(r.code, 0, `${unlistable}: ${r.out}`);
+    assert.equal(r.calls.length, 2, unlistable);
+    assert.deepEqual(estimatesOf(r.records), [0.6, null], unlistable);
+  }
+});

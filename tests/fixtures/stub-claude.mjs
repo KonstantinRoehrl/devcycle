@@ -22,9 +22,8 @@
 // `hangAfterResultMs` (stay alive and silent after it), `noResult` (exit without a result event, as a
 // crashed session does), `noInit` (exit before even the init event, as a `claude` that fails at
 // startup does; exit code 1 unless `exitCode` says otherwise), `exitCode`, `synthetic` (after the tool
-// use, one `<synthetic>` assistant event with an all-zero usage block, as an API-error turn writes),
-// `events` (an array of raw stream-json events, emitted as given) and `modelUsage` (the result event's
-// `modelUsage` object).
+// use, one `<synthetic>` assistant event with an all-zero usage block, as an API-error turn writes) and
+// `events` (an array of raw stream-json events, emitted as given).
 //
 // A step plays in this order: the init event; its `tool_use` event(s) when it sets `toolUseId`, since
 // in a real session the main-thread tool call is already pending while it writes the ledger; the file
@@ -121,7 +120,6 @@ const finish = () => {
     is_error: isError,
     result: step.result ?? "done",
     total_cost_usd: step.costUsd ?? 0.01,
-    ...(step.modelUsage ? { modelUsage: step.modelUsage } : {}),
     permission_denials: Array.from({ length: step.denials ?? 0 }, () => ({ tool_name: "Bash" })),
   });
   if (step.hangAfterResultMs) setTimeout(() => {}, step.hangAfterResultMs);

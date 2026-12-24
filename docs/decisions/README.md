@@ -13,7 +13,7 @@ are evidence of their moment — they get a forward pointer here, never a rewrit
 
 **Not done:** the depth and cost figures of old sessions that used an advisor are not corrected (#688 tracks doctor's cost). A user's own `advisorModel` setting still applies to driven sessions until Claude Code turns the advisor off.
 
-**Supersedes:** 2026-12-13 — the band header's advisor total (#578); 2026-12-09 — the advisor's cap, its questions and its run-record fields (#557, #558, #520), except the `rate-limit-event` fact; the advisor half of 2026-12-04 — the advisor and per-dispatch effort are stamped platform facts (#533).
+**Supersedes:** 2026-12-13 — the band header's advisor total (#578); 2026-12-09 — the advisor's cap, its questions and its run-record fields (#557, #558, #520), except the `rate-limit-event` fact; the advisor half of 2026-12-04 — the advisor and per-dispatch effort are stamped platform facts (#533); only the advisor part of 2026-12-04 — implementers climb a ladder on verified failures, and no pre-dispatch fact routes a task (#533, #521): the start question, and `model=` clearing `advisor=`.
 
 ## 2026-12-24 — The fast path's bookkeeping is one script, and its full checks run once (#675)
 

@@ -804,8 +804,8 @@ function writeRecord(ctx, s, r, n) {
 }
 
 // A stop found between sessions ended no session, so it leaves an event row, never a drive row.
-function recordDriverStop(ctx, event) {
-  const fields = { event, stage: "execution", ts: now() };
+function recordStopRequest(ctx) {
+  const fields = { event: "stop-request", stage: "execution", ts: now() };
   appendRunRecordOnce({ toplevel: gitToplevel(ctx.root), run: ctx.run, kind: "event", fields, matchKeys: ["event", "ts"] });
 }
 
@@ -1030,7 +1030,7 @@ async function walk(ctx, opts, log, trap, runState) {
     if (requested || trap.interrupted) {
       if (requested) {
         log("a --stop request is on disk; stopping before the next session");
-        recordDriverStop(ctx, "stop-request");
+        recordStopRequest(ctx);
       }
       return ended(130, "interrupted");
     }
