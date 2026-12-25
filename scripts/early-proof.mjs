@@ -60,7 +60,8 @@ const dropRun = (file, id) =>
 const isRunning = (run) => Number.isInteger(run.pid) && typeof run.startTime === "string" && isLiveHolder(run);
 
 const sameProof = (run, { tree, parent, gate, proofPaths }) =>
-  run.tree === tree && run.parent === parent && run.gate === gate && JSON.stringify(run.proofPaths) === JSON.stringify(proofPaths);
+  run.tree === tree &&
+  run.parent === parent && run.gate === gate && JSON.stringify(run.proofPaths) === JSON.stringify(proofPaths);
 
 // HEAD plus the task's changed Files as a commit no ref names, or null when the task changed nothing.
 function snapshot(root, files) {

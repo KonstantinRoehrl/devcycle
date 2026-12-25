@@ -586,6 +586,7 @@ Each promise carries indented child lines, one per clause, in one of two forms. 
 - **P4** Evidence over claims: test-first, captured gate evidence, fresh-context reviewers.
   - `P4a-test-first` guard `tests/unit/evidence-completeness-check.test.mjs` "a red-green report whose Before capture exited 0 fails" remove lines `^\s+"evidence-completeness-check: red-green report's Before capture exited 0` in `scripts/evidence-completeness-check.mjs`
   - `P4b-evidence` guard `tests/unit/task-commit.test.mjs` "a red gate on a clean tree is the task's own: gate-fail, no commit, culprit and conformance=fail rows" remove lines `^  if \(!undoCommit\(root, ctx\.branchName, sha\)\) return` in `scripts/task-commit.mjs`
+  - `P4b-early` guard `tests/unit/task-commit.test.mjs` "a file changed after the early proof started is proven again, on what was committed" remove lines `^  run\.tree === tree &&$` in `scripts/early-proof.mjs`
   - `P4c-fresh` guard `tests/unit/task-commit.test.mjs` "a commit is refused unless the task's latest verdict is an open accept: not after a red gate, not with no accept" remove lines `^\s+if \(blocker\)$|^\s+throw new UsageError\(.task \$\{task\} has no open accept` in `scripts/task-commit.mjs`
   - `P4c-brief` eval `evals/p4c-reviewer-brief` (authored, never run)
 - **P5** Execution can run unattended and stops at the first thing needing the user.

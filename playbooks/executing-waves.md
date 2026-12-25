@@ -147,7 +147,8 @@ what comes next, `depthBand` is this session's band and `depthReset` the reset r
    never from a dispatch (a coordinator duty), with `--test-cmd "<gateCmd>"`
    from the wave setup (no `gateCmd`: `"<testCmd>"`), and printed its result. It commits the task, then
    re-runs the test command itself and reads the exit status — never the implementer's word for it —
-   in a scratch worktree detached at that commit, which no sibling's uncommitted edit reaches.
+   in a scratch worktree detached at that commit, which no sibling's uncommitted edit reaches. That run may
+   already have happened during the review, on identical content, which `task-commit.mjs` decides (`references/ledger.md` § Task scripts).
    On failure, acceptance is blocked: no commit (it undoes its own), `gate-fail`, back to the
    implementer with the gate evidence its ledger line names, then the next round's review; after
    round 3, `needs-user`. `busy`: another call holds the gate; call again once it returns.

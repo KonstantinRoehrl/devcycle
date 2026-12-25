@@ -5,6 +5,18 @@ reversal have somewhere to point. Newest first. Each entry: the decision, why, a
 supersedes. Historical documents (the dry-run report, platform notes, the founding spec)
 are evidence of their moment — they get a forward pointer here, never a rewrite.
 
+## 2026-12-25 — A task's gate starts during its review, and a green proof can serve as a before (#661)
+
+**Decision:** `scripts/task-intake.mjs` starts a task's gate while its review runs, on a snapshot of the task's files, and the commit takes that run only when tree, parent, gate command and proof paths all equal its own. A `green-green` or `convention` task's `before` may print an existing green whole-gate capture instead of running one. Every commit is still proven.
+
+**Why:** in the median wave of two or more tasks, 31% of the time was commit proofs with no implementer or reviewer running (the #661 comment of 2026-12-25 holds the method).
+
+**What differs from a proof at commit time:** the gate sees another commit message, date and sha, and reads git-ignored inputs as they stand during the review.
+
+**Not chosen:** one gate per wave, which saved about 4 minutes on a multi-task wave with no red gate, nothing on single-task waves, and left commits inside a wave unproven; fingerprinting ignored inputs.
+
+**Cost:** a gate run is wasted when review rejects the task, and the machine carries a gate beside the reviewers.
+
 ## 2026-12-25 — Hand-bumped pins carry a check date, read at release (#764)
 
 **Decision:** each pinned tool in `references/hygiene-sweeps.json` carries `checkedOn`, the day someone last looked at its version, and `.github/node-pin.json` holds the same for `.nvmrc`, which now names an exact Node version. `node scripts/pin-staleness.mjs` fails a release on a date older than 90 days. No pull request's checks look at the age.

@@ -1,11 +1,12 @@
-import { test } from "node:test";
+import { afterEach, test } from "node:test";
 import assert from "node:assert/strict";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { spawnSync } from "node:child_process";
 import platform from "../../workflows/lib/platform.js";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
-import { commitAll, makeRepo, PLUGIN_DIR, spacedPluginCopy, writeInto } from "./helpers.mjs";
+import { commitAll, makeRepo, PLUGIN_DIR, sh, spacedPluginCopy, writeInto } from "./helpers.mjs";
+import { EARLY_RUN_FILE, cancelEarlyProof, takeEarlyProof } from "../../scripts/early-proof.mjs";
 import { acquireDriveLock, driveTokenHash, releaseDriveLock } from "../../scripts/drive-lock.mjs";
 import { fileURLToPath } from "node:url";
 
@@ -19,8 +20,15 @@ const SUMMARY = ["ℹ pass 3", "ℹ fail 0"].join("\n");
 const dispatchedLine = (retry, round = 0) =>
   `- [${STARTED}] task=5 event=dispatched outcome=implementer retry ${retry} ref=.devcycle/briefs/5-implementer.md key=5/dispatched/${round}/${retry}\n`;
 
+// A fixture whose plan has a gate and whose task files changed gets an early proof from intake.
+const repos = [];
+afterEach(() => {
+  for (const repo of repos.splice(0)) cancelEarlyProof(repo);
+});
+
 function fixture() {
   const repo = makeRepo();
+  repos.push(repo);
   writeInto(repo, ".devcycle/ledger.md", PREAMBLE + dispatchedLine(0));
   writeInto(repo, ".devcycle/dispatch/5-implementer-0-0.json", JSON.stringify({ startedAt: STARTED }) + "\n");
   writeInto(repo, ".devcycle/evidence/5-before.txt", "# devcycle-cmd: npm test\nnot ok 1 - adds\n");
@@ -511,4 +519,58 @@ test("a reviewer's row of the same task, round and retry does not drop the imple
   writeFileSync(record, readFileSync(record, "utf8").replace('"role":"implementer"', '"role":"reviewer"'));
   assert.deepEqual(intake(f).out.appended, ["rr:dispatch"]);
   assert.deepEqual(rows(f).map((row) => row.role), ["reviewer", "implementer"]);
+});
+
+// A checkout whose plan gives task 5 a gate and whose task file has changed.
+function gatedFixture({ gate = "cat src/a.mjs", changed = true } = {}) {
+  const f = fixture();
+  sh("git", ["config", "user.name", "devcycle-test"], { cwd: f.repo });
+  sh("git", ["config", "user.email", "test@devcycle.invalid"], { cwd: f.repo });
+  writeInto(f.repo, ".gitignore", ".devcycle/\n");
+  writeInto(f.repo, "docs/plan.md", ["# P", "", `**Verification gate:** \`${gate}\``, "", "### Task 5: T", "**Files:**", "- Modify: src/a.mjs",
+    "**Evidence:** red-green", "**Quality constraints:** none", "", "## Dispatch Map", "", "- Wave 1: Task 5", ""].join("\n"));
+  writeInto(f.repo, "src/a.mjs", "one\n");
+  commitAll(f.repo, "chore: seed");
+  if (changed) writeInto(f.repo, "src/a.mjs", "two\n");
+  for (const phase of ["before", "after"])
+    writeInto(f.repo, `.devcycle/evidence/5-${phase}.txt`, `# devcycle-cmd: ${gate}\n${SUMMARY}\n`);
+  writeInto(f.repo, ".devcycle/reports/5.md", report().replace("cmd: npm test", `cmd: ${gate}`));
+  return f;
+}
+
+for (const extra of [[], ["--compose-review"]])
+  test(`a report bound for review starts the task's gate at once${extra.length ? ", with --compose-review too" : ""}`, () => {
+    const f = gatedFixture();
+    const { out, stderr } = intake(f, extra);
+    assert.equal(out.action, "review", stderr);
+    assert.equal(out.earlyProof?.started, true, String(JSON.stringify(out.earlyProof)));
+    sh("git", ["commit", "--quiet", "-m", "feat: land", "--", "src/a.mjs"], { cwd: f.repo });
+    const sha = sh("git", ["rev-parse", "HEAD"], { cwd: f.repo }).trim();
+    const taken = takeEarlyProof(f.repo, { task: "5", sha, gate: "cat src/a.mjs", proofPaths: [] });
+    assert.deepEqual([taken.run.status, taken.run.output], [0, "two\n"]);
+  });
+
+test("an early proof that cannot start leaves the review as it was", () => {
+  const { out } = intake(gatedFixture({ changed: false }));
+  assert.equal(out.action, "review");
+  assert.equal(out.earlyProof?.started, false);
+  assert.match(out.earlyProof.reason, /no changed files/);
+});
+
+test("a proof-paths line that does not parse is a reason not to start, never an intake error", () => {
+  const f = gatedFixture();
+  const plan = readFileSync(join(f.repo, "docs/plan.md"), "utf8");
+  writeInto(f.repo, "docs/plan.md", plan.replace("# P\n", "# P\n\n**Proof paths:** dist\n"));
+  const { status, out } = intake(f);
+  assert.deepEqual([status, out.action, out.earlyProof?.started], [0, "review", false]);
+  assert.match(out.earlyProof.reason, /\*\*Proof paths:\*\* entry "dist"/);
+  assert.equal(existsSync(join(f.repo, EARLY_RUN_FILE)), false);
+});
+
+test("a bounced report starts nothing", () => {
+  const f = gatedFixture();
+  writeInto(f.repo, ".devcycle/reports/5.md", report("renamed src/a.mjs:12 for clarity").replace("cmd: npm test", "cmd: cat src/a.mjs"));
+  const { out } = intake(f);
+  assert.deepEqual([out.action, out.earlyProof], ["bounce", undefined]);
+  assert.equal(existsSync(join(f.repo, EARLY_RUN_FILE)), false);
 });

@@ -42,7 +42,7 @@ session that ends its turn exits about 600 s later
 ([`docs/platform-notes.md`](../../platform-notes.md) § (p)) and takes its running subagents with it. A
 dispatch that ended without its report is
 redispatched once per role, then it is the user's call. Concurrent tasks capture their own test
-command; the whole gate runs at commit.
+command; each commit is proven by the whole gate.
 
 Acceptance still isn't automatic on a reviewer's approval: the coordinator re-checks the actual
 git branch against the recorded one, commits with a Conventional Commit subject, then re-runs the
@@ -59,14 +59,17 @@ spend several: `wave-setup.mjs` hands `/devcycle:continue` the wave's resume pos
 object when the waves are walked rather than driven, `task-dispatch.mjs` writes a brief and its
 ledger line (refusing a driver's waves to any other session, and the first implementer while the
 gate is unproven on the base), `task-intake.mjs` checks and lints
-the implementer's report and writes the reviewer's brief, and
+the implementer's report, writes the reviewer's brief and starts the task's gate so it runs while the
+review does, and
 `task-verdict.mjs` records the reviewer's verdict and, on acceptance, runs `task-commit.mjs`, which
 runs the green gate and commits the task with a `Devcycle-Task:` trailer, finding an earlier commit
 of the same task instead of committing twice. Every ledger line they append carries an idempotency
 key, so a session that crashed mid-step re-runs it without duplicating a line. Implementers write
 their evidence through `capture-evidence.mjs` rather than by hand, with the task's own test command when the plan pins one or its steps name one, and the green gate runs the
 task's gate command in a scratch worktree checked out at the task's commit, where no sibling's
-uncommitted edit reaches it. A red gate is run once more, and a red the parent commit shares is held for the
+uncommitted edit reaches it. The run started during the review stands in for that one only when the
+commit holds exactly what it ran on; a rejected review or a stop cancels it. A task that changes no
+behavior can also reuse an earlier green gate run as its `before` instead of running it again. A red gate is run once more, and a red the parent commit shares is held for the
 user with the accept kept, rather than rejecting the round. The user answers a hold in one question, a
 hook records the answer and the decision, and a narrowed gate needs that recorded answer.
 
