@@ -1,0 +1,11 @@
+# The semantic-duplicate judgment is told it gets signatures and bodies, but the index holds only names, parameters and lines
+- finding-kind: maintenance-finding
+- finding-id: docs-drift:83da16d1
+- culprit-kind: docs-drift
+- severity: medium
+- confidence: verified
+- affected-files: references/hygiene-sweeps.md, scripts/hygiene-scanners-clones.mjs
+- first-seen: 2026-12-25
+- last-seen: 2026-12-25
+- passes: 1
+- verify: 

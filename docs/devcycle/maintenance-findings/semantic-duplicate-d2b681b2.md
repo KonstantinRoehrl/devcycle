@@ -1,0 +1,11 @@
+# The unattended driver reads another run's ledger lines as its own, so its dirty-file pre-flight lets through a tracked change that a remaining task will overwrite
+- finding-kind: maintenance-finding
+- finding-id: semantic-duplicate:d2b681b2
+- culprit-kind: semantic-duplicate
+- severity: medium
+- confidence: verified
+- affected-files: scripts/drive-execution.mjs, scripts/wave-setup.mjs, scripts/ledger-slot.mjs
+- first-seen: 2026-12-25
+- last-seen: 2026-12-25
+- passes: 1
+- verify: 

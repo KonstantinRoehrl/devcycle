@@ -1,0 +1,11 @@
+# 4 test-only-code items in scripts/verification.mjs
+- finding-kind: maintenance-finding
+- finding-id: test-only-code:651f4649
+- culprit-kind: test-only-code
+- severity: medium
+- confidence: verified
+- affected-files: scripts/verification.mjs
+- first-seen: 2026-12-25
+- last-seen: 2026-12-25
+- passes: 1
+- verify: 

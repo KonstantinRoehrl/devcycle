@@ -1,0 +1,11 @@
+# 1 test-only-code item in scripts/resolve-knobs.mjs
+- finding-kind: maintenance-finding
+- finding-id: test-only-code:b1f13ca6
+- culprit-kind: test-only-code
+- severity: medium
+- confidence: verified
+- affected-files: scripts/resolve-knobs.mjs
+- first-seen: 2026-12-25
+- last-seen: 2026-12-25
+- passes: 1
+- verify: 

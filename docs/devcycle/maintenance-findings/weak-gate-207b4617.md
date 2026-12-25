@@ -1,0 +1,11 @@
+# The promise prover stays green when a promise loses its executable guard or disappears
+- finding-kind: maintenance-finding
+- finding-id: weak-gate:207b4617
+- culprit-kind: weak-gate
+- severity: medium
+- confidence: verified
+- affected-files: scripts/ablate.mjs, docs/design/README.md
+- first-seen: 2026-12-25
+- last-seen: 2026-12-25
+- passes: 1
+- verify: 

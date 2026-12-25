@@ -1,0 +1,11 @@
+# 4 scattered-env-read items in env DEVCYCLE_RUNS_DIR
+- finding-kind: maintenance-finding
+- finding-id: scattered-env-read:788ba38d
+- culprit-kind: scattered-env-read
+- severity: low
+- confidence: verified
+- affected-files: scripts/doctor.mjs, scripts/journal.mjs, scripts/perf-baseline.mjs, scripts/run-record.mjs
+- first-seen: 2026-12-25
+- last-seen: 2026-12-25
+- passes: 1
+- verify: 

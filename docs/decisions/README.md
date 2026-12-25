@@ -16,6 +16,21 @@ are evidence of their moment — they get a forward pointer here, never a rewrit
 **Not done:** the three code files that carry stamps have no terms. No step checks that a `claude -p` session loads the plugin, because no free way to do that is known.
 
 **Supersedes:** `staleness` comparing each stamp with the installed version, exiting 0 and gating nothing, which never had an entry of its own.
+## 2026-12-24 — The git guard fails closed (#731)
+
+**Decision:** a git guard that crashes, times out or cannot start blocks the Bash call.
+
+**Why:** 2,000 nested `$(` crashed it and 520 outlasted its 5 s, and the call ran.
+
+**Cost:** without Node on the path every Bash call is blocked wherever the plugin is on, and a command the guard judges that nests deeper than 100 levels is denied even when it names no git. A dispatch stays refused `git -c "user.name=A B" log`: readable quotes do not decide for a `-c` value holding a space, because git runs some of those values as commands (`core.pager=sh x`), nor for the words behind a launcher, which may run them.
+
+**Also changed:** once quotes decide where words end, a quoted script has to be read as one wherever it runs. The guard now does that for what `rtk err`, `rtk test` and `rtk summary` run, for text piped into a shell, and for a value the line stores and then runs (`CMD='true; git stash'; eval "$CMD"`).
+
+**Not done:** the other hooks keep failing open, and one stated rule per kind of hook is still open.
+
+```text
+budget: surface-budget.json surfaceTotal 8219
+```
 
 ## 2026-12-24 — The mechanical sweep is removed (#648)
 
