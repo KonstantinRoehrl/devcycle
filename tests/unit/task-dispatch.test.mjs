@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { spawn, spawnSync } from "node:child_process";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
@@ -11,6 +11,8 @@ import { escalationPlanHash, CAPPED_OUTCOME_RE } from "../../scripts/model-polic
 import { isNoVerdict, retryCount, taskEntries, unparseableFindings, MISSING_FINDINGS } from "../../scripts/task-ledger.mjs";
 import { deathsOf } from "../../scripts/dispatch-health.mjs";
 import { acquireDriveLock, driveTokenHash, releaseDriveLock } from "../../scripts/drive-lock.mjs";
+import { settleFormat } from "../../scripts/cycle-format.mjs";
+import { checkState } from "../../scripts/resume-check.mjs";
 import { fileURLToPath } from "node:url";
 import platform from "../../workflows/lib/platform.js";
 
@@ -400,7 +402,6 @@ test("the first implementer dispatch is refused, writing nothing, while the plan
     ["red", [baseLine(`base red (exit 1, ${BASE_KEY})`)], /a proof recorded red/],
     ["unrunnable", [baseLine(`base unrunnable (${BASE_KEY})`)], /a proof recorded unrunnable/],
     ["green for another gate", [baseLine("base green (00000000)")], /has no proof/],
-    ["only a sweep dispatched", ["task=4 event=dispatched outcome=sweep 2 targets ref=none"], /has no proof/],
   ];
   for (const [why, lines, message] of cases) {
     const repo = baseRepo({ lines });
@@ -769,19 +770,15 @@ test("a listed task the user did not allow is noted capped on its implementer's 
     assert.match(sent.modelOutcome, /, capped: opus not approved\)$/);
 });
 
-const POOL = `${SONNET},${OPUS},claude-fable-5-2`;
-
-test("a driven reviewer of a pooled round an approval ran above the session runs on that round's model", () => {
-  const sent = listedRound((h) => `escalate=fable:5@${h}~sonnet`, { knobs: `implementerModel=${POOL}`, failures: 2 });
+test("a driven reviewer of a pinned round an approval ran above the session runs on that round's model", () => {
+  const sent = listedRound((h) => `escalate=fable:5@${h}~sonnet`, { knobs: `subagentModel=${OPUS}` });
   assert.deepEqual(sent.map((one) => one.model), [OPUS, OPUS]);
 });
 
 test("a capped reviewer row is noted exactly where allowing the task would have run that reviewer higher", () => {
   const noted = (opts) => listedRound((h) => `escalate=fable:3@${h}~sonnet`, opts).map((sent) => CAPPED_OUTCOME_RE.test(sent.modelOutcome));
-  assert.deepEqual(noted({ knobs: `implementerModel=${POOL}`, failures: 2 }), [true, true], "allowed, both would run Opus");
-  assert.deepEqual(noted({ knobs: `implementerModel=${POOL} taskReviewerModel=${SONNET},claude-fable-5-2`, failures: 2 }), [true, false],
-    "allowed, the round would run Opus, under which that reviewer pool holds Sonnet");
-  assert.deepEqual(noted({ knobs: `taskReviewerModel=${SONNET},${OPUS}` }), [true, true], "allowed, the round would run above the fast tier");
+  assert.deepEqual(noted({ knobs: `subagentModel=${OPUS}` }), [true, true], "allowed, both would run Opus");
+  assert.deepEqual(noted({ knobs: `subagentModel=${SONNET}` }), [false, false], "allowed, both would still run the pinned Sonnet");
 });
 
 test("--model-decision is gone, and --steps-unspecified goes with an implementer dispatch only", () => {
@@ -830,4 +827,27 @@ test("--continuation is gone: dispatch refuses it as a usage error and writes no
   assert.equal(r.status, 2);
   assert.match(r.out.error, /--continuation/);
   assert.equal(ledgerLines(repo).length, 1);
+});
+
+// A migrated cycle's next dispatches come from later sessions, which never saw the migration's report.
+test("a task the format migration restarted out of the sweep has its implementer told of the earlier edits, on every dispatch", () => {
+  const repo = makeRepo();
+  mkdirSync(join(repo, ".devcycle"), { recursive: true });
+  writeInto(repo, "docs/plan.md", "# plan\n");
+  const frozen = join(process.cwd(), "tests/fixtures/cycle-format/format-2");
+  const statePath = join(repo, ".devcycle/state.md");
+  writeFileSync(statePath, readFileSync(join(frozen, "state.md"), "utf8").replace("- root: /repo", `- root: ${repo}`).replace("- branch: feat/old-cycle (cut from dev at 0000000)", "- branch: main"));
+  copyFileSync(join(frozen, "ledger.md"), join(repo, ".devcycle/ledger.md"));
+  assert.equal(settleFormat(statePath, { checked: checkState(statePath) }).status, "migrated");
+
+  const briefOf = (task, args = [], brief = "# Brief\nDo the task.\n") => {
+    const r = dispatch(repo, ["--run", RUN, "--task", task, "--role", "implementer", ...args], brief);
+    assert.equal(r.status, 0, JSON.stringify(r.out));
+    return briefAt(repo, r.out.briefPath);
+  };
+  const warned = (text) => text.match(/may already hold some of the sweep's edits/g)?.length ?? 0;
+  for (const task of ["2", "3", "4", "5"]) assert.equal(warned(briefOf(task)), 1, `task ${task}`);
+  assert.equal(warned(briefOf("2", ["--reattempt"], "")), 1, "a re-attempt re-sends the warned brief once");
+  assert.equal(warned(briefOf("2", ["--round", "1"])), 1, "a fix pass composes a new brief, which needs it too");
+  assert.equal(warned(briefOf("6")), 0, "a task the migration left alone is told nothing");
 });

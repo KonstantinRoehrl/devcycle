@@ -2,13 +2,13 @@ import "./helpers.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  parsePolicy, readPolicy, severityPercentile, derivedSeverityThreshold,
+  parsePolicy, readPolicy, derivedSeverityThreshold,
 } from "../../scripts/reinforcement-policy.mjs";
 import { classifyCandidate, verify } from "../../scripts/verification.mjs";
 
 const GOOD = `<!-- reinforcement-policy:begin -->
 \`\`\`json
-{ "severityPercentileByProfile": { "lean": 70, "standard": 60, "thorough": 50 },
+{ "severityPercentile": 60,
   "culpritRecurrenceBar": 2, "winRecurrenceBar": 3, "graduationRuns": 3, "minPricedKeysForPercentile": 3,
   "routingAdvisoryConfidence": 0.95, "routingAdvisoryResamples": 20000,
   "routingAdvisoryComparatorFloor": 5 }
@@ -18,19 +18,18 @@ const GOOD = `<!-- reinforcement-policy:begin -->
 test("parsePolicy: happy path returns the typed object", () => {
   const p = parsePolicy(GOOD);
   assert.equal(p.culpritRecurrenceBar, 2);
-  assert.equal(p.severityPercentileByProfile.thorough, 50);
+  assert.equal(p.severityPercentile, 60);
 });
 
 test("parsePolicy: throws on each invariant", () => {
   assert.throws(() => parsePolicy(GOOD.replace('"graduationRuns": 3,', "")), /graduationRuns/);
   assert.throws(() => parsePolicy(GOOD.replace('"culpritRecurrenceBar": 2', '"culpritRecurrenceBar": 1.5')), /culpritRecurrenceBar/);
-  assert.throws(() => parsePolicy(GOOD.replace('"lean": 70', '"lean": 100')), /\(0,100\)/);
   assert.throws(() => parsePolicy(GOOD.replace('"winRecurrenceBar": 3', '"winRecurrenceBar": 2')), /strictly greater/);
 });
 
 test("parsePolicy: routing advisory fields are read and range-checked", () => {
   const block = (extra) => `<!-- reinforcement-policy:begin -->\n\`\`\`json\n${JSON.stringify({
-    severityPercentileByProfile: { lean: 70, standard: 60, thorough: 50 },
+    severityPercentile: 60,
     culpritRecurrenceBar: 2, winRecurrenceBar: 3, graduationRuns: 3, minPricedKeysForPercentile: 3,
     routingAdvisoryConfidence: 0.95, routingAdvisoryResamples: 20000,
     routingAdvisoryComparatorFloor: 5, ...extra,
@@ -69,21 +68,22 @@ test("readPolicy: the shipped file parses and holds the asymmetry", () => {
   assert.ok(p.winRecurrenceBar > p.culpritRecurrenceBar);
 });
 
-test("severityPercentile: falls back to standard for an unknown profile", () => {
-  const p = parsePolicy(GOOD);
-  assert.equal(severityPercentile(p, "thorough"), 50);
-  assert.equal(severityPercentile(p, "bogus"), 60);
+test("parsePolicy: one severity percentile, strictly inside (0, 100)", () => {
+  assert.equal(parsePolicy(GOOD).severityPercentile, 60);
+  assert.equal(readPolicy().severityPercentile, 60);
+  for (const bad of ["0", "100", "null"])
+    assert.throws(() => parsePolicy(GOOD.replace('"severityPercentile": 60', `"severityPercentile": ${bad}`)), /severityPercentile must be in \(0,100\)/);
 });
 
 test("derivedSeverityThreshold: pinned percentile math and min-sample guard", () => {
   const p = readPolicy();
   const vals = [2.57, 7.07, 8.46, 8.57, 11.01]; // N=5
-  // standard P=60 -> idx = floor(0.6*5)=3 -> sorted[3] = 8.57
-  assert.equal(derivedSeverityThreshold(vals, severityPercentile(p, "standard"), p.minPricedKeysForPercentile), 8.57);
-  // thorough P=50 -> idx = floor(0.5*5)=2 -> sorted[2] = 8.46
-  assert.equal(derivedSeverityThreshold(vals, severityPercentile(p, "thorough"), p.minPricedKeysForPercentile), 8.46);
+  // P=60 -> idx = floor(0.6*5)=3 -> sorted[3] = 8.57
+  assert.equal(derivedSeverityThreshold(vals, p.severityPercentile, p.minPricedKeysForPercentile), 8.57);
+  // P=50 -> idx = floor(0.5*5)=2 -> sorted[2] = 8.46
+  assert.equal(derivedSeverityThreshold(vals, 50, p.minPricedKeysForPercentile), 8.46);
   // below minKeys -> null
-  assert.equal(derivedSeverityThreshold([2.57, 7.07], severityPercentile(p, "standard"), p.minPricedKeysForPercentile), null);
+  assert.equal(derivedSeverityThreshold([2.57, 7.07], p.severityPercentile, p.minPricedKeysForPercentile), null);
 });
 
 // The propose-gate decision at its module boundary (QC4): every policy constant is read from
@@ -145,12 +145,12 @@ test("verify(): a priced recurrence escalates on severity and a grounded win rei
   const winEvents = Array.from({ length: P.winRecurrenceBar }, (_, i) =>
     ev("clean-round-one", `2026-07-${String(i + 2).padStart(2, "0")}T00:00:00Z`, `w${i}`));
   const journal = [...winEvents, ev("a", "2026-08-02T00:00:00Z", "ra")];
-  // A culprit-only priced corpus at minPricedKeysForPercentile. standard's P=60 derives
+  // A culprit-only priced corpus at minPricedKeysForPercentile. The policy's P=60 derives
   // idx = floor(0.6 * 3) = 1 -> cutoff $7.07, which the dear key "a" clears on its single
   // recurrence ($11.01) while the cheap keys sit below it — so severity is the sole escalation path.
   const costByKey = { a: 11.01, "cheap-one": 2.57, "cheap-two": 7.07 };
   const out = verify(promotions, journal,
-    { now: Date.parse("2026-08-05"), costByKey, profile: "standard" });
+    { now: Date.parse("2026-08-05"), costByKey });
   const escalated = out.candidates.escalation.find((e) => e.culpritId === "friction:a");
   assert.ok(escalated,
     "the priced single recurrence escalates — via the derived severity cutoff, not the floor or safety-net");

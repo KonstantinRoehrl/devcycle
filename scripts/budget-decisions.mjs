@@ -2,12 +2,15 @@
 // What the budget fixtures measure, the decisions log's `budget:` lines, and the two tools that keep a
 // ceiling one-way. `measureBudgets` owns the figures validate.mjs checks 9 and 15 compare against
 // tests/fixtures/surface-budget.json and context-budget.json, so the gate and anything that rewrites a
-// ceiling read one measurement. A figure above its ceiling fails the gate; a trim passes.
-//   --lower                      lowers every measured ceiling that sits above its figure, with no
-//                                decision entry; never raises a key, leaves the hand-set line caps
-//   --check-raises --base <ref>  fails each ceiling above its value at the merge base with <ref>
-//                                unless the decisions log's newest `budget:` line for the key names it
-//                                and this change added that line (the merge base's log lacks it)
+// ceiling read one measurement. A measured ceiling sits HEADROOM_PERCENT above its figure: growth
+// inside that passes, a figure above its ceiling fails the gate, and a trim passes.
+//   --lower                      lowers every measured ceiling that sits above its figure plus the
+//                                headroom to that value, with no decision entry; never raises a key,
+//                                leaves the hand-set line caps
+//   --check-raises --base <ref>  fails each ceiling above its value at the merge base with <ref> that
+//                                passes its figure plus the headroom, or that the decisions log's
+//                                newest `budget:` line for the key does not name in a line this change
+//                                added (the merge base's log lacks it)
 //
 // A decision that raises a ceiling carries one machine line per key, `budget: <fixture-basename> <key>
 // <value>`, at the start of a line. The log is newest first, so the first line for a key is its
@@ -21,6 +24,12 @@ import { DECISIONS_DOC } from "./doc-paths.mjs";
 import { closure } from "./context-closure.mjs";
 import { referenceReaders } from "./citation-grammar.mjs";
 import { parseFlags, requireValue } from "./cli-flags.mjs";
+
+// Room for routine growth without a fixture edit: in the fixtures' history nine in ten raises were
+// under about 4%.
+export const HEADROOM_PERCENT = 5;
+// Multiplies before it divides: 1400 * 1.05 drifts above 1470 and would round up to 1471.
+export const withHeadroom = (figure) => Math.ceil((figure * (100 + HEADROOM_PERCENT)) / 100);
 
 export const BUDGET_LINE = /^budget:\s+(\S+)\s+(\S+)\s+(\d+|retired)\s*$/;
 // An indented, list-item or capitalised near-miss is judged, not skipped: an ignored newer line
@@ -91,10 +100,25 @@ export function highFanInReferences(root) {
   return counts;
 }
 
+const FIXTURE_NAMES = ["surface-budget.json", "context-budget.json"];
+const fixtureFile = (root, name) => join(root, "tests/fixtures", name);
+
+// Check 15 keeps gating a reference's entry below FAN_IN_THRESHOLD readers, so its figure is needed for
+// as long as the entry is held. A missing or unparseable fixture counts as empty: validate.mjs reports it.
+function heldReferences(root) {
+  let fixture;
+  try {
+    fixture = JSON.parse(readFileSync(fixtureFile(root, "context-budget.json"), "utf8"));
+  } catch {
+    return [];
+  }
+  return Object.keys(fixture ?? {}).filter((key) => /^references\/[^/]+\.md$/.test(key) && existsSync(join(root, key)));
+}
+
 // `surface` is what surface-budget.json holds a measured ceiling for: the surface line total and one
 // all-hops closure per entry point. `context` is context-budget.json's: each entry point's refs-only
-// closure and each high-fan-in reference's own bytes. The hand-set line caps (commandMax, playbookMax,
-// repoSkillMax) are never measured.
+// closure and the own bytes of each reference that is high-fan-in or holds an entry. The hand-set line
+// caps (commandMax, playbookMax, repoSkillMax) are never measured.
 export function measureBudgets(root) {
   const surfaceTotal = SURFACE_DIRS.flatMap((d) => (existsSync(join(root, d)) ? [...markdownUnder(join(root, d))] : [])).reduce(
     (sum, p) => sum + lineCount(readFileSync(p, "utf8")),
@@ -106,7 +130,8 @@ export function measureBudgets(root) {
     context[entry] = closure(entry, { follow: "refs", root }).bytes;
     surface[`allHopsBytes:${entry}`] = closure(entry, { follow: "all", root }).bytes;
   }
-  for (const ref of highFanInReferences(root).keys()) context[ref] = Buffer.byteLength(readFileSync(join(root, ref), "utf8"));
+  for (const ref of [...highFanInReferences(root).keys(), ...heldReferences(root)])
+    context[ref] = Buffer.byteLength(readFileSync(join(root, ref), "utf8"));
   return { surface, context };
 }
 
@@ -123,11 +148,12 @@ function budgetLineCounts(logText) {
   return counts;
 }
 
-// One message per ceiling that is above its value at the base, or new since it, unless its newest
-// recorded `budget:` line names its current value and is new in this change — an older line that
-// `--lower` or a hand trim left behind never authorises raising the ceiling back. A cut or an
-// unchanged key is never reported. `baseLogText` is the decisions log at the base.
-export function raisedBudgetErrors({ fixtures, baseFixtures, logText, baseLogText = "", logPath = DECISIONS_DOC }) {
+// One message per ceiling that is above its value at the base, or new since it, when it passes its
+// figure plus the headroom, or when its newest recorded `budget:` line does not name its current value
+// in a line new to this change — an older line that `--lower` or a hand trim left behind never
+// authorises raising the ceiling back. A cut or an unchanged key is never reported. `measured` is keyed
+// as `fixtures` is; a key it lacks has no headroom to hold. `baseLogText` is the decisions log at the base.
+export function raisedBudgetErrors({ fixtures, baseFixtures, measured = {}, logText, baseLogText = "", logPath = DECISIONS_DOC }) {
   const { recorded, errors } = recordedBudgets(logText);
   const nowCounts = budgetLineCounts(logText);
   const baseCounts = budgetLineCounts(baseLogText);
@@ -137,6 +163,15 @@ export function raisedBudgetErrors({ fixtures, baseFixtures, logText, baseLogTex
       if (!Number.isInteger(value)) continue;
       const base = baseFixtures[fixture]?.[name];
       if (Number.isInteger(base) && value <= base) continue;
+      const figure = measured[fixture]?.[name];
+      // Ahead of the record check, whose message would ask to record a figure this one rejects.
+      if (Number.isInteger(figure) && value > withHeadroom(figure)) {
+        out.push(
+          `tests/fixtures/${fixture}: ${name} is ${value}, more than ${HEADROOM_PERCENT}% above its measured ${figure} — ` +
+            `set the ceiling to ${withHeadroom(figure)}`
+        );
+        continue;
+      }
       const triple = `${fixture} ${name} ${value}`;
       if (newestRecorded(recorded, fixture, name)?.value === value && (nowCounts.get(triple) ?? 0) > (baseCounts.get(triple) ?? 0)) continue;
       const since = Number.isInteger(base) ? `above the base's ${base}` : "new since the base";
@@ -148,23 +183,25 @@ export function raisedBudgetErrors({ fixtures, baseFixtures, logText, baseLogTex
   return out;
 }
 
-const FIXTURE_NAMES = ["surface-budget.json", "context-budget.json"];
-const fixtureFile = (root, name) => join(root, "tests/fixtures", name);
 const gitIn = (root, args) => spawnSync("git", ["-C", root, ...args], { encoding: "utf8" });
 
-// Rewrites each fixture so every key measureBudgets returns that the fixture holds above its figure
-// equals the figure, and returns how many ceilings that lowered.
+function measuredByFixture(root) {
+  const { surface, context } = measureBudgets(root);
+  return { "surface-budget.json": surface, "context-budget.json": context };
+}
+
+// Brings every measured ceiling that sits above its figure plus the headroom down to that value, and
+// returns how many ceilings that lowered.
 function lower(root) {
-  const measured = measureBudgets(root);
-  const figures = { "surface-budget.json": measured.surface, "context-budget.json": measured.context };
+  const figures = measuredByFixture(root);
   let lowered = 0;
   for (const name of FIXTURE_NAMES) {
     const file = fixtureFile(root, name);
     const fixture = JSON.parse(readFileSync(file, "utf8"));
     let changed = false;
     for (const [key, figure] of Object.entries(figures[name]))
-      if (Number.isInteger(fixture[key]) && fixture[key] > figure) {
-        fixture[key] = figure;
+      if (Number.isInteger(fixture[key]) && fixture[key] > withHeadroom(figure)) {
+        fixture[key] = withHeadroom(figure);
         lowered++;
         changed = true;
       }
@@ -207,6 +244,7 @@ function checkRaises(root, base) {
   const errors = raisedBudgetErrors({
     fixtures: Object.fromEntries(FIXTURE_NAMES.map((n) => [n, JSON.parse(readFileSync(fixtureFile(root, n), "utf8"))])),
     baseFixtures: fixturesAt(root, mergeBaseSha),
+    measured: measuredByFixture(root),
     baseLogText: baseLog,
     logText: existsSync(logFile) ? readFileSync(logFile, "utf8") : "",
   });

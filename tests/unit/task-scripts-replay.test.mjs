@@ -8,15 +8,15 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { appendFileSync, readFileSync, rmSync } from "node:fs";
+import { readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
-import { now } from "../../scripts/stamp.mjs";
 import { gitToplevel, repoSlug } from "../../scripts/run-record.mjs";
 import { rejectedOutcome } from "../../scripts/task-ledger.mjs";
 import { EFFORT_CAP } from "../../scripts/model-policy.mjs";
 import { makeRepo, commitAll, writeInto, sh, HIGH_EFFORT } from "./helpers.mjs";
+import { setup, positionOf } from "./wave-setup-harness.mjs";
 
 const RUN = "5c4a5c4a5c4a5c4a";
 const DECISION = "fast:claude-sonnet-5-6 (rung 1)";
@@ -45,8 +45,12 @@ const PLAN = [
   "**Files:**",
   "- Modify: src/c.txt",
   "",
-  "**Evidence:** green-green (behavior-preserving)",
+  "**Evidence:** red-green",
   "**Execution:** sweep",
+  "",
+  "## Dispatch Map",
+  "",
+  "- Wave 1: Task 1, Task 2, Task 3 (file-disjoint)",
   "",
 ].join("\n");
 
@@ -66,7 +70,7 @@ function fixture() {
   const cut = sh("git", ["rev-parse", "--short", "HEAD"], { cwd: dir }).trim();
   sh("git", ["checkout", "-q", "-b", "feat/replay"], { cwd: dir });
   writeInto(dir, ".devcycle/state.md",
-    `# devcycle state\n- stage: execution\n- branch: feat/replay (cut from main at ${cut})\n- plan: docs/plan.md\n- run: ${RUN}\n`);
+    `# devcycle state\n- stage: execution\n- root: ${dir}\n- branch: feat/replay (cut from main at ${cut})\n- plan: docs/plan.md\n- run: ${RUN}\n`);
   writeInto(dir, ".devcycle/ledger.md", [
     "Plan: `docs/plan.md`",
     `Branch: \`feat/replay\` (cut from \`main\` at \`${cut}\`)`,
@@ -127,13 +131,13 @@ const intake = (fx, task, report) =>
     "--model", "claude-haiku-4-5", "--model-source", "explicit", "--agent-id", `a${task}0f1e2d3c4b5a697`]);
 
 // Step 5 — the reviewer writes its own findings file; the verdict script reads it.
-function review(fx, task, round, verdict, evidenceClass = "red-green") {
+function review(fx, task, round, verdict) {
   const path = `.devcycle/findings/${task}-round-${round}.md`;
   if (verdict === "missing") rmSync(join(fx.dir, path), { force: true });
   else writeInto(fx.dir, path, verdict === "accept"
     ? "Verdict: accept\n"
     : "Verdict: needs-changes\nCulprit: fix-misses-the-convention\n\n1. [high] the edit keeps the seed value\n");
-  return call(fx, "task-verdict", ["--task", task, "--round", String(round), "--findings", path, "--evidence-class", evidenceClass]);
+  return call(fx, "task-verdict", ["--task", task, "--round", String(round), "--findings", path, "--evidence-class", "red-green"]);
 }
 
 const commitTask = (fx, task, testCmd, extra = []) =>
@@ -293,26 +297,16 @@ test("SC4 replay: a sibling's mid-flight edit cannot redden the proof, so the ta
   }
 });
 
-test("SC4 replay: a sweep task keeps its own two lines, then review, gate and commit run through the scripts", () => {
+test("SC4 replay: a task an older plan marks `Execution: sweep` runs as an ordinary task", () => {
   const fx = fixture();
   try {
-    // references/sweep-execution.md: the coordinator appends these two, around the sweep run.
-    const ledgerPath = join(fx.dir, ".devcycle/ledger.md");
-    appendFileSync(ledgerPath, `- [${now()}] task=3 event=dispatched outcome=sweep model ${DECISION} ref=.devcycle/sweep-args-3.json\n`);
-    writeInto(fx.dir, "src/c.txt", "swept\n");
-    writeInto(fx.dir, ".devcycle/sweep-report-3.json", `${JSON.stringify({ applied: ["src/c.txt"] })}\n`);
-    appendFileSync(ledgerPath, `- [${now()}] task=3 event=report-received outcome=complete ref=.devcycle/sweep-report-3.json\n`);
-    const reviewer = dispatchReviewer(fx, "3", 1);
-    assert.equal(review(fx, "3", 1, "accept", "green-green").action, "accepted");
-    const commit = commitTask(fx, "3", "grep -q swept src/c.txt");
+    const walk = setup({ repo: fx.dir, statePath: join(fx.dir, ".devcycle/state.md") }, { env: fx.env });
+    assert.deepEqual(walk.tasks.filter((t) => t.task === "3").map(positionOf), [{ task: "3", position: "not-dispatched", next: "dispatch-implementer" }]);
+    assert.ok(walk.dispatchable.some((t) => t.task === "3"), "wave-setup holds back the marked task");
+    const expected = acceptedTask(fx, "3", "src/c.txt");
+    const commit = commitTask(fx, "3", "grep -q done src/c.txt");
     assert.equal(commit.action, "committed");
-    assert.deepEqual(ledger(fx, "3"), [
-      `task=3 event=dispatched outcome=sweep model ${DECISION} ref=.devcycle/sweep-args-3.json`,
-      "task=3 event=report-received outcome=complete ref=.devcycle/sweep-report-3.json",
-      `task=3 event=review-round outcome=${REVIEW} ref=${reviewer.briefPath}`,
-      "task=3 event=review-verdict outcome=accepted ref=.devcycle/findings/3-round-1.md",
-      `task=3 event=committed outcome=green gate passed ref=${commit.sha}`,
-    ]);
+    assert.deepEqual(ledger(fx, "3"), [...expected, `task=3 event=committed outcome=green gate passed ref=${commit.sha}`]);
     assert.deepEqual(events(fx, "3"), ["gate-pass-clean"]);
   } finally {
     fx.cleanup();

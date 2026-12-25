@@ -1,0 +1,11 @@
+# 16 of the 94 findings-store records name files that no longer exist, and no record has been seen since 2026-10-23
+- finding-kind: maintenance-finding
+- finding-id: measurement-rot:9f994d7c
+- culprit-kind: measurement-rot
+- severity: low
+- confidence: verified
+- affected-files: docs/devcycle/maintenance-findings
+- first-seen: 2026-12-25
+- last-seen: 2026-12-25
+- passes: 1
+- verify: 

@@ -10,7 +10,7 @@ is a cache: every artifact is on disk, so the pipeline survives `/clear` and res
 
 ## Conventions this command does not restate
 
-- Knobs, the knob channel, the `profile`: `references/config.md`; model tiers: `references/model-routing.md`.
+- Knobs and the knob channel: `references/config.md`; model tiers: `references/model-routing.md`.
 - The first-run configuration, run only when its first-run test passes: `references/first-run-config.md`.
 - The state file's shape, lifecycle, ownership check: `references/resume.md`.
 - Stage boundaries — handoff shape, context actions, await gate: `references/handoff.md`.
@@ -31,19 +31,11 @@ the collision and ask — never overwrite it. After writing the state file, in t
 
 ```
 node "${CLAUDE_PLUGIN_ROOT}/scripts/resolve-knobs.mjs" \
-  --profile '${user_config.profile}' \
   --gitPolicy '${user_config.gitPolicy}' \
   --docTrackingPolicy '${user_config.docTrackingPolicy}' \
   --onDeviceGate '${user_config.onDeviceGate}' \
-  --implementerModel '${user_config.implementerModel}' \
-  --taskReviewerModel '${user_config.taskReviewerModel}' \
-  --branchReviewModel '${user_config.branchReviewModel}' \
-  --walkthroughModel '${user_config.walkthroughModel}' \
+  --subagentModel '${user_config.subagentModel}' \
   --planningStrategy '${user_config.planningStrategy}' \
-  --planningBudgetUSD '${user_config.planningBudgetUSD}' \
-  --learnStalenessSessions '${user_config.learnStalenessSessions}' \
-  --learnStalenessDays '${user_config.learnStalenessDays}' \
-  --learnSessionCap '${user_config.learnSessionCap}' \
   --handoffNotification '${user_config.handoffNotification}' \
   --executionMode '${user_config.executionMode}' \
   --driveWatch '${user_config.driveWatch}' \
@@ -51,8 +43,8 @@ node "${CLAUDE_PLUGIN_ROOT}/scripts/resolve-knobs.mjs" \
 ```
 
 2. **First-run test.** Only when the state file's `configured:` reads `no` **and** the `explicit:`
-   line names none of `profile`, `gitPolicy`, `docTrackingPolicy`,
-   `onDeviceGate`, read and run
+   line names none of `profile`, `gitPolicy`, `docTrackingPolicy`, `onDeviceGate`,
+   read and run
    `${CLAUDE_PLUGIN_ROOT}/references/first-run-config.md`; otherwise skip it unread. After it,
    rerun step 1's command with each value whose `claude plugin install --config` exited 0 in place
    of that knob's placeholder — install writes reach only later sessions' rendered text. A failed
@@ -62,10 +54,7 @@ node "${CLAUDE_PLUGIN_ROOT}/scripts/resolve-knobs.mjs" \
 4. **Persist** the final `knobs:` line onto the state file as `- knobs: <its values>`.
 5. **Mint**: `node ${CLAUDE_PLUGIN_ROOT}/scripts/run-record.mjs new --plugin-version <this plugin's
    plugin.json version> --plugin-sha <node "${CLAUDE_PLUGIN_ROOT}/scripts/self-dev-check.mjs"
-   --plugin-digest> --profile <profile> --knob gitPolicy=<value>
-   --knob onDeviceGate=<value> --knob implementerModel=<value>
-   --knob taskReviewerModel=<value> --knob branchReviewModel=<value> --knob walkthroughModel=<value>`,
-   every value read off the `knobs:` line, its id on the `run:` row. That content digest is the
+   --plugin-digest> --knobs '<the final knobs: line>'`, its id on the `run:` row. That content digest is the
    plugin identifier; the installed plugin is not a git checkout, so `git rev-parse` does not name it. Then:
    `run-record.mjs append --run <that id> --kind session --sessionId "$CLAUDE_CODE_SESSION_ID"`.
 6. **Mark** the stage in progress:
@@ -80,7 +69,7 @@ Surface any line it prints before triage, a reinstall warning above all.
 ## Triage the input
 
 Judge `$ARGUMENTS` on three axes, then confirm every verdict with the user in ONE
-AskUserQuestion **before any stage runs**. Nothing here is profile-conditional. The run record is minted by now, so an Other answer at this gate or any later one appends `user-correction-at-gate`; read `${CLAUDE_PLUGIN_ROOT}/references/ledger.md` § The run record's `event` row for its fields.
+AskUserQuestion **before any stage runs**. The run record is minted by now, so an Other answer at this gate or any later one appends `user-correction-at-gate`; read `${CLAUDE_PLUGIN_ROOT}/references/ledger.md` § The run record's `event` row for its fields.
 
 **Maturity** picks the entry stage: a rough idea, vague ticket, or one-liner starts at
 **scoping**; a detailed ticket or spec skips it for **brainstorm** as a validation pass, or
@@ -101,10 +90,9 @@ reports `ready` (cite its output; every `unresolved` entry is a file the request
 change sits inside one package (`scripts/review-risk.mjs` owns the package rule), no design decision is
 left open, and the request names no risk area: none of the built-in risk signals or the repo's
 `.claude/devcycle-risk.json`, nor tenant isolation, locked records or synced/offline data.
-**Bulk-mechanical** (`sweep`): one uniform edit rule applied with no per-file judgment, fully
-specified, many affected files (beyond fast-path scale) discoverable by search, success
-checkable by one command. Every verdict needs every criterion — any doubt disqualifies the verdict;
-trivial beats routine, routine beats bulk-mechanical, and an undiagnosed bug is never any of them.
+Every verdict needs every criterion — any doubt disqualifies the verdict; trivial beats routine, and
+an undiagnosed bug is never either. One uniform edit rule applied across many files has no short path:
+the normal walk applies, and planning cuts the edit into ordinary wave tasks.
 Triage first writes the request text (the issue body, for an issue) to `.devcycle/ticket.md`.
 
 **The confirmation, one question, always.** No verdict is ever acted on automatically. State in
@@ -118,22 +106,20 @@ so confirming carries it (`references/brainstorm-ticket.md` owns the flow). Decl
 discarded, the normal maturity/kind walk applies, and nothing extra is recorded.
 
 Once confirmed, write `- kind: <the confirmed requestKind>` onto `.devcycle/state.md` — the exact
-form `- kind: <feature|bug|refactor|audit|docs|chore>` — and `- size: <trivial|routine|bulk|none>`
+form `- kind: <feature|bug|refactor|audit|docs|chore>` — and `- size: <trivial|routine|none>`
 (the confirmed short path), and append the triage run-record line:
-`run-record.mjs append --run <runId> --kind triage --requestKind <feature|bug|refactor|audit|docs|chore> --entryStage <the confirmed entry stage> [--size <trivial|routine|bulk>] --expectedFiles <1-2|3-10|11-30|31+|unknown> --expectedPackages <1|2-3|4+|unknown>`
+`run-record.mjs append --run <runId> --kind triage --requestKind <feature|bug|refactor|audit|docs|chore> --entryStage <the confirmed entry stage> [--size <trivial|routine>] --expectedFiles <1-2|3-10|11-30|31+|unknown> --expectedPackages <1|2-3|4+|unknown>`
 (`--size` only when a short path was confirmed; the last two are your guess from the request alone, never shown or asked: the files the finished diff changes, tests and docs included, and its packages (nearest manifest directory, else repo root)). Written once per cycle, it gives doctor `requestKind` independently of the workload record. Once `stage:` names the entry stage, rerun § Before the first confirmation's step 6: turns count under the stage it prints.
 
-On a confirmed short path, rewrite the state file with `stage: fast-path` (trivial or routine),
-`stage: sweep`, or `stage: audit` and enter that playbook from the walk below. For the sweep this is gate 1 of a
-two-step confirm; the second gate is the concrete file list and verify command, which the sweep
-playbook owns and runs before any agent edits. On trivial or routine, run once, before the playbook's first step,
+On a confirmed short path, rewrite the state file with `stage: fast-path` (trivial or routine)
+or `stage: audit` and enter that playbook from the walk below. On trivial or routine, run once, before the playbook's first step,
 `node "${CLAUDE_PLUGIN_ROOT}/scripts/repo-instructions.mjs" --paths <the request's paths, comma-separated, else .>`;
 a non-zero exit is reported and never blocks.
 
 ## Stage walk
 
-Run these in order, rewriting the state file at every transition; two short paths bypass the walk on
-confirmation (`fast-path`, `sweep`), and `receiving-review`, a standalone `reconcile` stage entered
+Run these in order, rewriting the state file at every transition; one short path bypasses the walk on
+confirmation (`fast-path`), and `receiving-review`, a standalone `reconcile` stage entered
 directly, has a `references/stages.json` entry but no numbered one below. At each transition into a
 stage other than `done`, run `node "${CLAUDE_PLUGIN_ROOT}/scripts/stage-entry.mjs" <stage>` and follow
 what it prints: open the `entry:` playbook or invoke the `entry:` skill, and apply its `note:`. On a non-zero exit,
@@ -142,7 +128,7 @@ skill-entered stage (diagnosis, brainstorm) has no playbook to close it, so at i
 `${CLAUDE_PLUGIN_ROOT}/references/handoff.md` and emit its block there. The enum below is the
 stages' single source of truth — `scripts/validate.mjs` reads its literal form:
 
-- stage: <scoping|audit|diagnosis|brainstorm|planning|execution|branch-review|on-device|fast-path|sweep|receiving-review|finish|done>
+- stage: <scoping|audit|diagnosis|brainstorm|planning|execution|branch-review|on-device|fast-path|receiving-review|finish|done>
 
 Diagnosis and brainstorm have no playbook to say so: read `${CLAUDE_PLUGIN_ROOT}/references/stage-log.md` as each starts, and log and skip as it says.
 

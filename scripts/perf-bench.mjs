@@ -135,7 +135,7 @@ export function makeBenchRepo({ active, driven = false, ahead = false, sessionId
     "- plan: docs/plan.md", "- plan-counts: planned=1 waves=1", "- ledger: .devcycle/ledger.md", "- checklist: none", `- run: ${runId}`,
     "- configured: no", "- updated: 2026-12-20T10:00:00Z", "",
   ].join("\n"));
-  writeFileSync(join(root, ".devcycle", "ledger.md"), `Plan: \`docs/plan.md\`\nRun: \`${runId}\`\nBranch: \`${branch}\` (cut from \`${cutFrom}\` at \`${sha.slice(0, 7)}\`)\nProfile: \`standard\` (evidence tail 40 lines)\n\n${provenBaseLine()}`);
+  writeFileSync(join(root, ".devcycle", "ledger.md"), `Plan: \`docs/plan.md\`\nRun: \`${runId}\`\nBranch: \`${branch}\` (cut from \`${cutFrom}\` at \`${sha.slice(0, 7)}\`)\n\n${provenBaseLine()}`);
 
   // recordPath reads DEVCYCLE_RUNS_DIR from the process environment, so it is set for this one call.
   const saved = process.env.DEVCYCLE_RUNS_DIR;

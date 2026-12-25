@@ -200,7 +200,7 @@ test("claudeStructured reports an agent that outlives its timeout in the caller'
     )
   );
   assert.equal(res.ok, false);
-  assert.equal(res.error, "editor agent timed out", "the sweep surfaces this string verbatim; a generic one would hide which agent hung");
+  assert.equal(res.error, "editor agent timed out", "the caller surfaces this string verbatim;a generic one would hide which agent hung");
 });
 
 // 1500ms, not the 50ms above: here the number of attempts is the assertion, so
@@ -524,8 +524,8 @@ test("claudeStructured rejects array and primitive structured_output the same wa
   assert.deepEqual(res, { ok: true, value: { summary: "ok" }, cost: null });
 });
 
-test("makeLogger tags every line with its engine's name", () => {
-  const { log } = makeLogger("mechanical-sweep");
+test("makeLogger tags every line with its caller's name", () => {
+  const { log } = makeLogger("demo");
   const written = [];
   const saved = process.stderr.write;
   process.stderr.write = (chunk) => {
@@ -537,12 +537,8 @@ test("makeLogger tags every line with its engine's name", () => {
   } finally {
     process.stderr.write = saved;
   }
-  assert.deepEqual(written, ["[mechanical-sweep] editing a.js...\n"]);
+  assert.deepEqual(written, ["[demo] editing a.js...\n"]);
 });
-
-// makeLogger's `fatal` calls process.exit(1), so it is not callable in-process.
-// Its exit code and stderr shape are pinned end to end by the fatal test in
-// tests/unit/mechanical-sweep.test.mjs.
 
 test("claudeStructured marks its claude child as devcycle's own; run() leaves every other child's environment alone", async () => {
   const envLog = join(makeTempDir("devcycle-agent-cli-env-"), "env.json");

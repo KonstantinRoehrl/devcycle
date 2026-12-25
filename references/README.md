@@ -12,7 +12,7 @@ one line per entry; the hub (`README.md`) mirrors this roster in its surface tab
 | `branch.md` | Branch discipline — the rule every committing path follows and the derivation every branch-scoped stage runs to turn a branch into a file set. |
 | `checklist.md` | The on-device checklist contract — applicability, paths, header lines, item shape, dimensions, tiers, the `(auto)` boundary, the launch contract and the verdicts — shared by every stage that generates, walks or skips a checklist. |
 | `commit-convention.md` | How a devcycle-driven commit's subject matches the target repo's own commit-message rules — deriving and recording them. |
-| `config.md` | How devcycle resolves configuration — the knobs, the knob channel from commands to stages, and the profile. |
+| `config.md` | How devcycle resolves configuration — the knobs, the knob channel from commands to stages, and what no setting changes. |
 | `culprits.json` | The culprit vocabulary — each slug with its kind, phase, description, and the version it entered. |
 | `delegated-planning.md` | How planning splits a large plan across spike and per-task drafter dispatches — the run-scoped work files, the two brief shapes and the one merge. |
 | `delegation.md` | Who does the work inside a stage — the coordinator's closed duty list, the stage budget, the research-dispatch contract, and the return envelopes. |
@@ -27,11 +27,11 @@ one line per entry; the hub (`README.md`) mirrors this roster in its surface tab
 | `issue-folding.md` | How a caller folds a repo's open GitHub issues into ranked, verified claims — fetch and screen, decompose, classify, verify, rank and cluster — with each step's maintain and triage switch. |
 | `ledger.md` | The ledger's own write format — its preamble records and its per-event line. |
 | `loops.md` | What every bounded loop does when it runs out of rounds — the cap, the exhaustion statuses, and how each outcome is reported. |
-| `model-routing.md` | How a `*Model` knob's value becomes a dispatch model — the session and fast tiers, the ladder, and the ceiling. |
+| `model-routing.md` | How the `subagentModel` value becomes a dispatch model — the session and fast tiers, the ladder, and the ceiling. |
 | `model-tiers.json` | The model-tier table — each model family with its escalation rank and name-match pattern. |
 | `model-policy.json` | The model-selection policy — each devcycle role's layer, default tier, override knob, effort and limits; `scripts/model-policy.mjs` resolves it. Resolve a role with `node "${CLAUDE_PLUGIN_ROOT}/scripts/model-policy.mjs" --role <role> --ceiling <id>`. |
 | `output.md` | How every devcycle agent and playbook reports. |
-| `plan-task-format.md` | How one plan task is written — the task block, the three per-task declaration lines, Files derivation, No placeholders and the per-task checks; read by whoever drafts a task. |
+| `plan-task-format.md` | How one plan task is written — the task block, the per-task declaration lines, Files derivation, No placeholders and the per-task checks; read by whoever drafts a task. |
 | `platform-sources.json` | The live Claude Code source list — each source's id, kind, URL, fallback and byte cap, and the host allow-list every fetch is held to; checked by `scripts/validate.mjs` check 36. |
 | `platform-sources.md` | Where devcycle reads a volatile Claude Code fact live — the sources in fallback order, the fetch and offline rules, the verified stamp's prose, the digest's freshness rule, and the stamped § Facts table — one row per volatile fact, with its fallback, source and stamp. |
 | `quality-criteria.md` | What any devcycle review or plan measures against — the criteria catalog, sourcing precedence, seed best-practice index, and how the catalog reaches planning and execution. |
@@ -40,7 +40,6 @@ one line per entry; the hub (`README.md`) mirrors this roster in its surface tab
 | `review-comments.md` | How PR review comments are triaged — the six-bucket taxonomy, the comment-to-finding mapping, and the reply-posting contract for the `reconcile` command. |
 | `stage-log.md` | What each stage logs as it goes and what a resume then skips — the keys, the read-on-entry rule, and the stages that log nothing new. |
 | `stages.json` | The stage dispatch — each stage's entry playbook or skill and its re-entry note, printed by `scripts/stage-entry.mjs`. |
-| `sweep-execution.md` | How a plan task marked `**Execution:** sweep` runs inside the execution stage. |
 
 ## Citation grammar
 

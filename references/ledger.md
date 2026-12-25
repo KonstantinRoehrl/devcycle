@@ -5,19 +5,18 @@ The single owner of the ledger's *write* format: its preamble records and its pe
 position back *out* of it, `references/evidence.md` report and verdict shapes.
 
 Single source of truth for progress, at `.devcycle/ledger.md` — one ledger, never a second.
-`playbooks/executing-waves.md` creates the file, before any per-event line, with these four
+`playbooks/executing-waves.md` creates the file, before any per-event line, with these three
 records at the top, each written once, in this order:
 
 ```
 Plan: `<the plan path this stage was handed>`
 Run: `<the state file's run: id>`
 Branch: `<topic branch>` (cut from `<integration or default branch>` at `<sha>`)
-Profile: `<resolved profile>` (evidence tail <N> lines)
 ```
 
 `Run:` ties the ledger to this cycle's run, so a previous cycle's slot is told apart even when it
 named the same plan. `Branch:` is recorded once that playbook's pre-flight has the topic branch,
-`Profile:` from its own resolved profile, and its commit-convention pre-flight step appends a fifth line,
+and its commit-convention pre-flight step appends a fourth line,
 `Commit-convention:`, once its derivation runs —
 `references/commit-convention.md` owns that line's format. Then one appended line per event, in the
 shape § The event line gives.
@@ -49,7 +48,7 @@ two logs never merge. One row per write site, not a restatement of `tests/fixtur
 
 | kind | written | by |
 | --- | --- | --- |
-| `run` | once, after config resolution, before the first confirmation; the script adds the creating session's `claudeCodeVersion`, `sessionModel` and `sessionEffort`, and HEAD as `baseCommit`, each `unknown` when unreadable | `commands/cycle.md` |
+| `run` | once, after config resolution, before any confirmation; it holds every `knobs:` setting and the session's `claudeCodeVersion`, `sessionModel`, `sessionEffort` and HEAD as `baseCommit` (each `unknown` if unreadable) | `commands/cycle.md` |
 | `session` | once per real Claude Code session — cycle start, and the top of every `/devcycle:continue`; `driven` (`--driven`, stamped from the drive token when not passed) says whether a driver started it, and `scripts/doctor.mjs` expects a `session-end` row only where it is false | `commands/cycle.md`, `commands/continue.md` |
 | `stage` | at every stage boundary | `references/handoff.md` |
 | `dispatch` | one row per implementer dispatch, written at step 4 when its report is received (a missing or bounced report writes one too, with `outcome: rejected`), and one per reviewer dispatch, written at step 5 when its verdict is read. Nothing is written at dispatch time, and a reset writes no row. `role` says which of the two it is. Both carry the routing facts `tier`, `effort` and `ceiling` and the task facts `files`, `newFiles`, `deps`, `depCount`, `steps`, `stepsUnspecified` and `evidenceClass`. Some fields are conditional: `rung` appears on implementer rows only; `diffMeasured` on reviewer rows only, with `diffLines` and `diffFiles` when it is true; `advisor` only on older records, or on a dispatch sent before the update that removed it; `dispatchModel`, the alias sent, only when the dispatch overrode the model; `requestedModel` only when `--model` or a set knob asked for one. A second row for the same task, role, round and retry is not written | `scripts/task-intake.mjs`, `scripts/task-verdict.mjs` |
@@ -90,13 +89,13 @@ flag at once; `--help` answers `action: "usage"` with the script's `required` an
   The commit gate reads no `base` line.
 - `node "${CLAUDE_PLUGIN_ROOT}/scripts/task-dispatch.mjs" --run <run-id> --task <id> --role implementer|reviewer [--round <n> | --reattempt] [--steps-unspecified] [--orchestrator <id>] [--model <alias|id>]`,
   the brief on stdin, immediately before each dispatch: writes it to
-  `.devcycle/briefs/<id>-<role>[-round-<n>].md` (an implementer's with its `**Lessons:**` line filled
-  from the task's matched lessons), appends `dispatched` or `review-round`, each recording the policy's audit string as
+  `.devcycle/briefs/<id>-<role>[-round-<n>].md` (an implementer's with its matched lessons in `**Lessons:**`,
+  and a warning when a migration restarted the task), appends `dispatched` or `review-round`, each recording the policy's audit string as
   `outcome=model <…>` (`references/model-routing.md` § Roles), with that path as `ref=`, and keeps the dispatch's start
   time, which an implementer's `dispatch` row takes. A reviewer dispatch refuses any round but the
   task's next, and first moves aside a findings file already at that round's path. An explicit `--model` above the cycle's ceiling exits 3 and writes nothing. The result's routing fields are `model`, `dispatchModel`, `effort` (`inherit`, or the level to pass to the Agent tool), `rung` (null for a reviewer) and `modelOutcome`. `--reattempt` reads no
-  stdin: it re-sends the brief already saved for the task's open round (a reviewer) or its latest
-  `dispatched` round (an implementer) at the next retry, adding no lessons and no gate tail. An implementer
+  stdin: it re-sends the saved brief of the task's open round (a reviewer) or latest
+  `dispatched` round (an implementer) at the next retry, adding nothing to it. An implementer
   brief whose task resolves a gate ends with its `**Gate command:**` line, which cites
   `references/evidence.md` § File-backed evidence for the before/after rule. The dispatch record also
   names the session (`sessionId`), and `--capture-cmd "<cmd>"` (implementer only) ends the brief with
@@ -106,8 +105,8 @@ flag at once; `--help` answers `action: "usage"` with the script's `required` an
   caller lacks that live driver's token, at `stage: execution` or a stage outside the enum; the
   driver walks execution alone, so any other stage proceeds. It reads the recorded `knobs:` line,
   never the live knob. At `stage: execution` it also refuses the cycle's first implementer while the gate
-  has no green, skipped or accepted `base` line for its current key. A sweep and a `follow-decision`
-  step write their own lines, but any implementer or reviewer they dispatch goes through this script,
+  has no green, skipped or accepted `base` line for its current key. A `follow-decision`
+  step writes its own line, but any implementer or reviewer it dispatches goes through this script,
   because `hooks/dispatch-guard.mjs` denies one whose brief it did not prepare or whose model it did
   not route.
 - `node "${CLAUDE_PLUGIN_ROOT}/scripts/dispatch-health.mjs" [--record] [--stopped <task>] [--json] [--wait <ms>]`

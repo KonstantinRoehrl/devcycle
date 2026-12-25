@@ -247,6 +247,14 @@ jobs:
         env:
           CI: "true"
         run: claude plugin test . < /dev/null
+      # The canary's flag check, here too, so the bump PR it opens for a dropped flag fails as well.
+      - name: Check that claude --help still lists every flag the unattended driver passes
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        env:
+          CI: "true"
+        run: |
+          claude --help < /dev/null > "$RUNNER_TEMP/claude-help.txt"
+          node scripts/canary-flag-check.mjs "$RUNNER_TEMP/claude-help.txt"
       # A report, never a gate: it warns when the PR grew the always-on token cost against its base
       # and stays green. It runs on the current version's leg only, so a PR gets one warning, not
       # one per leg. The summary goes to its own file so stdout stays free for the warning.

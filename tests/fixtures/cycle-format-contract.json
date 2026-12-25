@@ -1,6 +1,9 @@
 {
-  "format": 2,
-  "retiredKnobs": ["crossModelReview", "subagentBudget", "reviewDepth"],
+  "format": 3,
+  "retiredKnobs": [
+    "crossModelReview", "subagentBudget", "reviewDepth", "implementerModel", "taskReviewerModel", "branchReviewModel",
+    "walkthroughModel", "planningBudgetUSD", "learnStalenessSessions", "learnStalenessDays", "learnSessionCap", "profile"
+  ],
   "stages": [
     "scoping",
     "audit",
@@ -11,7 +14,6 @@
     "branch-review",
     "on-device",
     "fast-path",
-    "sweep",
     "receiving-review",
     "finish",
     "done"
@@ -23,6 +25,7 @@
     "reviewDepth",
     "crossModelReview",
     "onDeviceGate",
+    "subagentModel",
     "implementerModel",
     "taskReviewerModel",
     "branchReviewModel",

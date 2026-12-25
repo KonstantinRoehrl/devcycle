@@ -32,6 +32,8 @@ import { gitToplevel, worktreeRoots } from "./git-identity.mjs";
 import { eachRecord } from "./jsonl.mjs";
 
 const CAP = 100;
+// The finish stage nudges toward the next learn run once either limit is reached.
+export const STALE_AFTER = Object.freeze({ sessions: 50, days: 14 });
 // Phase B reads at most cap + RANK_MARGIN sessions. mtime tracks a transcript's last append to
 // within write-flush latency, so the margin covers file copies and clock skew, not routine use.
 export const RANK_MARGIN = 25;
@@ -170,7 +172,7 @@ export function dedupeObservations(records) {
 // implementer's claim), and once win-savings become a number people act on, a self-reported win
 // is a number the reporting agent has an incentive to inflate. `groundingStage` names the source
 // role of the quoted turn; the one non-independent role is `execution` — the implementer
-// authoring a claim about its own work (a short-path fast-path/sweep author maps here too). Every
+// authoring a claim about its own work (a fast-path author maps here too). Every
 // other role — an independent review, verdict, or the human — is independent. Fail-closed: a win
 // whose groundingStage is absent, unrecognized, or `execution` is rejected. Win-only, so
 // culprit-kind records are never touched. This is the single source of truth for the rule; the
@@ -838,23 +840,18 @@ const USAGE =
   "usage: dream.mjs --plan [--cap N] [--include-oversized] | --extract <session-id> [--include-oversized] | " +
   "--commit-checkpoint <iso> | --record-promotion <json> | " +
   "--record-lifecycle <json> | --consolidate <culprit-id> | " +
-  "--check-recurrence [--run-checks] [--profile <lean|standard|thorough>] | --check-suppressed <culprit-id> | " +
+  "--check-recurrence [--run-checks] | --check-suppressed <culprit-id> | " +
   "--check-observations <slice-id> | " +
   "--journal-events [--since <iso>] | --legacy-similar <title> | --novel-slugs | --observations-deduped | --lessons <stage> | " +
   "--match --stage <stage> --files <csv> [--culprits <csv>] [--keywords <csv>] | --lesson <id> | " +
-  "--render-report <candidates.json> [--outcome] [--profile <lean|standard|thorough>] | " +
+  "--render-report <candidates.json> [--outcome] | " +
   "--routing-advisories | " +
   "--plan-landing --stage <stage> --line \"<lesson line>\" [--store repo|user-repo|user-global] | " +
-  "--staleness [--max-sessions N] [--max-days M] [--cap N]";
-
-// The severity percentile the propose gate reads is the profile's; an absent --profile is
-// "standard" (reinforcement-policy.mjs maps an unknown profile to it too). A present but empty one
-// is refused at parse, like every other valueless flag.
-const profileOf = (flags) => flags["--profile"] ?? "standard";
+  "--staleness";
 
 // One entry per subcommand: the flags its handler actually reads, each with its arity, and the
 // handler. Each subcommand's flags are parsed strictly, so a modifier another subcommand takes
-// (`--lessons audit --profile x`) is an error rather than a silent no-op. Every value flag must be
+// (`--lessons audit --outcome`) is an error rather than a silent no-op. Every value flag must be
 // non-empty — an unset shell variable fails here — except where an entry says otherwise.
 const HANDLERS = {
   "--plan": {
@@ -949,12 +946,12 @@ const HANDLERS = {
   // math — this prints its full output: `{ scoreboard, candidates }`. The engine's 2nd argument is
   // the events ARRAY (it does `journalEvents.filter(...)`).
   "--check-recurrence": {
-    flags: { "--check-recurrence": "none", "--run-checks": "none", "--profile": "value" },
+    flags: { "--check-recurrence": "none", "--run-checks": "none" },
     run(flags, { root }) {
       console.log(
         JSON.stringify(
           verify(readPromotions(root), journalEvents({ toplevel: root }).events,
-            { root, profile: profileOf(flags), ...(flags["--run-checks"] ? { runCheck: defaultRunCheck } : {}) }),
+            { root, ...(flags["--run-checks"] ? { runCheck: defaultRunCheck } : {}) }),
           null,
           2,
         ),
@@ -1065,7 +1062,7 @@ const HANDLERS = {
   },
 
   "--render-report": {
-    flags: { "--render-report": "value", "--outcome": "none", "--profile": "value" },
+    flags: { "--render-report": "value", "--outcome": "none" },
     run(flags, { root }) {
       const candidates = JSON.parse(readFileSync(flags["--render-report"], "utf8"));
       const budget = budgetStatus(alwaysLoadedNetBytes(candidates, root), hasSameRunRetirement(candidates));
@@ -1099,7 +1096,7 @@ const HANDLERS = {
       const verification = verify(
         promotions,
         journalEvents({ toplevel: root }).events,
-        { root, costByKey, profile: profileOf(flags) },
+        { root, costByKey },
       );
       const ledger = periodLedger({
         period: aggregateKeys(windows.period.summaries),
@@ -1173,14 +1170,8 @@ const HANDLERS = {
   // read-only nudge — it advances no checkpoint and mines nothing. Reuses planCandidates (QC2)
   // for the unmined-session count rather than re-walking transcripts.
   "--staleness": {
-    flags: { "--staleness": "none", "--max-sessions": "value", "--max-days": "value", "--cap": "value" },
+    flags: { "--staleness": "none" },
     run(flags, { root }) {
-      const cap = requireCount(flags, "--cap") ?? CAP;
-      // Floor 0, not 1: both flags carry a user-settable knob (learnStalenessSessions,
-      // learnStalenessDays) whose zero means "nudge me every cycle", and the finish stage that
-      // runs this probe has no tolerance for a non-zero exit.
-      const maxSessions = requireCount(flags, "--max-sessions", { min: 0 }) ?? 5;
-      const maxDays = requireCount(flags, "--max-days", { min: 0 }) ?? 14;
       const dsPath = join(root, ".devcycle", "distilling-state.md");
       const lastRun = existsSync(dsPath) ? (fieldText(readFileSync(dsPath, "utf8"), "last-run") || null) : null;
       // `never` (or an empty/missing line) means the corpus was never mined — the strongest stale
@@ -1189,16 +1180,15 @@ const HANDLERS = {
       // Only the count is needed, so Phase A alone answers it — this used to run a full plan,
       // reading every transcript in the corpus, to read one number. The mtime-approximate since
       // boundary is adequate for a nudge that asks only whether enough sessions have accrued.
-      const { candidates } = planCandidates({ repoRoot: root, projectsDir: resolveProjectsRoot(), since: literal, cap });
-      const unminedSessions = Math.min(candidates.length, cap);
+      const { candidates } = planCandidates({ repoRoot: root, projectsDir: resolveProjectsRoot(), since: literal, cap: CAP });
+      const unminedSessions = Math.min(candidates.length, CAP);
       // QC1: an unminable age is `null`, never `0` — a never-mined corpus has no elapsed days, and
       // reading that as zero days would falsely read as "just mined".
       const daysSince = literal ? Math.floor((Date.now() - Date.parse(literal)) / 86400000) : null;
-      const stale = literal == null || unminedSessions >= maxSessions
-        || (daysSince != null && daysSince >= maxDays);
-      console.log(JSON.stringify(
-        { stale, unminedSessions, daysSince, lastRun: literal, threshold: { maxSessions, maxDays } },
-        null, 2));
+      const stale = literal == null || unminedSessions >= STALE_AFTER.sessions
+        || (daysSince != null && daysSince >= STALE_AFTER.days);
+      const threshold = { maxSessions: STALE_AFTER.sessions, maxDays: STALE_AFTER.days };
+      console.log(JSON.stringify({ stale, unminedSessions, daysSince, lastRun: literal, threshold }, null, 2));
     },
   },
 };

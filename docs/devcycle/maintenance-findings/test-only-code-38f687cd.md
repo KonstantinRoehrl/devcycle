@@ -1,0 +1,11 @@
+# 3 test-only-code items in scripts/wave-setup.mjs
+- finding-kind: maintenance-finding
+- finding-id: test-only-code:38f687cd
+- culprit-kind: test-only-code
+- severity: medium
+- confidence: verified
+- affected-files: scripts/wave-setup.mjs
+- first-seen: 2026-12-25
+- last-seen: 2026-12-25
+- passes: 1
+- verify: 

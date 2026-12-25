@@ -133,8 +133,7 @@ function seededRepo() {
   const repo = realpathSync(makeRepo());
   const runsDir = makeTempDir("plan-stats-runs");
   const env = { ...process.env, DEVCYCLE_RUNS_DIR: runsDir };
-  const runId = spawnSync(process.execPath, [RUN_RECORD, "new", "--plugin-version", "0.32.2", "--plugin-sha", "ded29c6",
-    "--profile", "lean"], { encoding: "utf8", cwd: repo, env }).stdout.trim();
+  const runId = spawnSync(process.execPath, [RUN_RECORD, "new", "--plugin-version", "0.32.2", "--plugin-sha", "ded29c6"], { encoding: "utf8", cwd: repo, env }).stdout.trim();
   const append = (...args) => spawnSync(process.execPath, [RUN_RECORD, "append", "--run", runId, ...args], { encoding: "utf8", cwd: repo, env });
   assert.equal(append("--kind", "agent-cost", "--stage", "planning", "--agentType", "devcycle:plan-drafter",
     "--agentId", "a27cbd72da7b3b62f", "--model", "claude-sonnet-5-5", "--role", "drafter", "--inputTokens", "1",

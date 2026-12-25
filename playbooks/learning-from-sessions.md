@@ -13,13 +13,10 @@ Observe → propose → confirm → land. One loop. `--preview` stops after the 
 
 Announce the mode and the scope this run covers; report per `${CLAUDE_PLUGIN_ROOT}/references/output.md`.
 
-## Profile, instructions, checkpoints
+## Instructions and checkpoints
 
-Read `profile` from the `knobs:` line per `${CLAUDE_PLUGIN_ROOT}/references/config.md`
-§ Knob channel (learn depth row); the slice
-table below carries which slices each profile admits, `lean` — the memory store alone — included, so
-the checkpoint always advances. A free-text `instructions` argument steers *what the run looks for*:
-a synthesis pass, not an editor, so a line-targeted imperative is a no-op.
+A free-text `instructions` argument steers *what the run looks for*: a synthesis pass, not an
+editor, so a line-targeted imperative is a no-op.
 
 Two checkpoints, both file-based; neither is the pipeline's `.devcycle/state.md`, which this
 standalone playbook never creates, reads-modifies, or writes. The engine owns the corpus checkpoint,
@@ -29,10 +26,10 @@ advanced by `--commit-checkpoint` below; the other is this playbook's own
 
 ## Plan the corpus
 
-Run `node "${CLAUDE_PLUGIN_ROOT}/scripts/dream.mjs" --plan --cap <n>`, where `<n>` is the `knobs:`
-line's `learnSessionCap`; never walk transcripts directly. The engine's corpus spans every live git
-worktree of the invoking repo — a worktree run mines the main checkout and its siblings too —
-landing all results in the invoking checkout. It prints the manifest as JSON.
+Run `node "${CLAUDE_PLUGIN_ROOT}/scripts/dream.mjs" --plan`; never walk transcripts directly. The
+engine's corpus spans every live git worktree of the invoking repo — a worktree run mines the main
+checkout and its siblings too — landing all results in the invoking checkout. It prints the
+manifest as JSON.
 Every stage's work list is its own slice ids minus the manifest's `observations`, and `capped: true`
 is reported as a bounded run, never a failure. It also writes the corpus it resolved to
 `<git-toplevel>/.devcycle/dreaming/corpus.json`, which every `--extract` below reads instead of
@@ -61,11 +58,12 @@ check, artifact rewrite, and above all no checkpoint advance, as this run mined 
 
 **Before dispatching, gate on the estimate.** If the plan's `extractBytes` exceeds 10 MB, do not
 dispatch the full set: put the estimate to the user (`AskUserQuestion`) with the options of
-mining it as planned, narrowing the checkpoint window, or lowering `learnSessionCap` in `/plugin configure`.
+mining it as planned, narrowing the checkpoint window, or re-running `--plan --cap <n>` with a
+smaller number than the plan's `cap`.
 A plan reporting a non-empty `oversized` list names those sessions in the same question — they are
 skipped by default, and `--include-oversized` is what mines them.
 
-One dispatch per unmined slice the profile admits, per
+One dispatch per unmined slice, per
 `${CLAUDE_PLUGIN_ROOT}/references/delegation.md`, **each pinned to the fast tier in the dispatch
 itself, never inheriting the caller's model**. Run **at most 8 of those dispatches in flight at a
 time**; the ceiling bounds mining's own fan-out and is set here, for this stage alone. A
@@ -85,8 +83,8 @@ discipline: a verbatim `quote` is mandatory and a **stated reason** is required.
 first-round review accept *with a transcript-stated cause*, an explicitly praised technique, or a
 pattern that measurably shortened a stage each qualifies; "went well" with no stated cause is **not
 minable**. A win must also be grounded **independently of the work it praises**: set `groundingStage` to the source role of the quoted
-turn, and never let that role be the implementer grading its own work. The implementer's self-report — including a short-path
-(`fast-path`/`sweep`) author's claim about its own edit — is `execution`; an independent re-run, review, or verdict takes its verifying
+turn, and never let that role be the implementer grading its own work. The implementer's self-report — including a `fast-path`
+author's claim about its own edit — is `execution`; an independent re-run, review, or verdict takes its verifying
 role (`task-review`/`branch-review`/`on-device`); the human is `user`. A win whose grounding is
 `execution`, or carries no stage, is rejected at the map stage (`dream.mjs --check-observations`)
 and dropped from the candidate list. A win clusters into a culprit-id and lands through the r0–r3
@@ -100,12 +98,11 @@ nonzero at the cap: stop that slice, record status `exhausted-unresolved` per
 `${CLAUDE_PLUGIN_ROOT}/references/loops.md`, and surface the slice id as a decision point — an
 unverified slice is never reported as mined.
 
-| stage | slice source | `<slice-id>` | admitted at |
-| --- | --- | --- | --- |
-| memory store | the manifest's `memoryDir` — `MEMORY.md` and its linked entry files | `memory` | every profile, `lean` included |
-| archives / findings / ledgers | each manifest `archives[]` entry, via its `ledger.glob` + `index` and its `evidenceFiles` | `archive-<entry id>` | `standard`, `thorough` |
-| user-correction turns | each manifest session via `--extract`, filtered to correction turns | `<session-id>-corrections` | `standard`, `thorough` |
-| raw transcripts | each manifest session, read in full via `--extract` | `<session-id>` | `thorough` only |
+| stage | slice source | `<slice-id>` |
+| --- | --- | --- |
+| memory store | the manifest's `memoryDir` — `MEMORY.md` and its linked entry files | `memory` |
+| archives / findings / ledgers | each manifest `archives[]` entry, via its `ledger.glob` + `index` and its `evidenceFiles` | `archive-<entry id>` |
+| user-correction turns | each manifest session via `--extract`, filtered to correction turns | `<session-id>-corrections` |
 
 ## Cluster, screen, check recurrence
 
@@ -137,7 +134,7 @@ sensitive-flagged candidate and every `contradiction-resolution`). The partition
 not chosen by the reader**: no candidate moves into the bulk to avoid a per-item decision.
 Retirement candidates come from the engine, not this partition; step 6 of Confirm decides each per item.
 
-**Recurrence** is skipped at `lean`. At `standard` or `thorough`, run `--check-recurrence --profile <resolved profile>`: each
+**Recurrence** always runs: `--check-recurrence`. Each
 promotion carrying `verify: journal-recurrence` is checked by counting journal events with its
 culprit-id dated after it landed. Five verdicts, and the last three are load-bearing — `held` (the
 id has reached the journal at some date and not since landing; it still cannot prove the pattern
@@ -154,7 +151,7 @@ measurement. `--check-recurrence` runs an r3 `verify:` check only when passed `-
 Write `.devcycle/dreaming/<YYYY-MM-DD>-candidates.json` in exactly this shape — the renderer, the
 recurrence check and the promotion writer all read it, and a second shape breaks all three:
 
-    { repo, generatedAt, profile,
+    { repo, generatedAt,
       corpus: { sessions, from, to, capped, journalEvents, journalEmpty },
       checkpoint: { before, after },
       attribution: { vocabulary, novel },
@@ -172,7 +169,7 @@ landed candidate: it is what makes ladder-first checkable rather than claimed. A
 `sideA`/`sideB` is a plain string or `{ quote, session, culpritId }`; `chosen` is null until decided.
 
 Then render the proposal:
-`node "${CLAUDE_PLUGIN_ROOT}/scripts/dream.mjs" --render-report .devcycle/dreaming/<date>-candidates.json --profile <resolved profile>`.
+`node "${CLAUDE_PLUGIN_ROOT}/scripts/dream.mjs" --render-report .devcycle/dreaming/<date>-candidates.json`.
 It writes `.devcycle/dreaming/<date>-dream.md`, replacing a same-dated file, and prints that path. Advance the corpus
 checkpoint with `--commit-checkpoint <now, ISO-8601 UTC>`.
 
@@ -240,10 +237,10 @@ nothing, deleting no memory, starting no cycle, emitting no handoff block.
    scoreboard rows whose `detail` reads `<verify> (not run: pass --run-checks)`. When there are any,
    ask one `AskUserQuestion` listing each `verify:` command verbatim, how many there are, and the
    120-second bound on each; the consent holds for this run and is never remembered. **Yes** runs
-   `--check-recurrence --run-checks --profile <resolved profile>`: its `candidates.retirement` joins
+   `--check-recurrence --run-checks`: its `candidates.retirement` joins
    these proposals, and a `broken` or `errored` row is reported as what it is and retires nothing.
    **No** runs nothing, and this step says culprit retirement was skipped this run, and why. No such
-   row, or `lean` (which skipped Recurrence): no ask.
+   row: no ask.
 
    The rendered report's summary carries an `Always-loaded budget: <n> bytes (within budget)` line —
    the net bytes this run adds to the always-loaded surfaces — which reads `over budget — a same-run
@@ -301,8 +298,7 @@ creates `docs/devcycle/`. The trailing `false` makes failure visible — without
 status stands in for the render's — so read a non-zero exit as "no advisory this run": say so in
 the report and leave the artifact out of step 3's ask.
 It is advisory only — nothing in the pipeline reads it, and routing changes only when you read it
-and set a `*Model` knob, which `references/config.md`'s resolution order already treats as the one
-thing that beats the profile. The file is per-repo and is never plugin content.
+and set `subagentModel`. The file is per-repo and is never plugin content.
 
 3. **Offer to commit the freshly written output.** Read `docTrackingPolicy` from the `knobs:` line.
    When it permits tracking — `standard` or `all-tracked`, never `all-local` — name the side effect

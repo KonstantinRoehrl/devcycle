@@ -11,6 +11,7 @@ import { DECISIONS_DOC, ASSUMPTIONS_DOC } from "../../scripts/doc-paths.mjs";
 import { gitInit, commitAll, makePluginFixture as makeBaseFixture, writeInto, runValidate, checkResult, recordBudgets, rebaseline, FIXTURE_PLAYBOOK_HEAD } from "./helpers.mjs";
 import { recordStoreTrackingErrors, docsSubdirTrackingErrors } from "../../scripts/validate.mjs";
 import { CHECKS, RESERVED_CHECK_IDS, ARGUMENTS_SUBSTITUTIONS, formatResult, runChecks, buildContext } from "../../scripts/validate-checks.mjs";
+import { withHeadroom } from "../../scripts/budget-decisions.mjs";
 import { closure } from "../../scripts/context-closure.mjs";
 import { ROLES_TABLE_HEAD, rolesTableRows } from "../../scripts/model-policy.mjs";
 
@@ -124,8 +125,9 @@ test("user_config check: a declared knob inside a command's resolver invocation 
     dir,
     "commands/cycle.md",
     readFileSync(join(dir, "commands/cycle.md"), "utf8") +
-      "\n```\nnode \"${CLAUDE_PLUGIN_ROOT}/scripts/resolve-knobs.mjs\" \\\n  --profile '${user_config.profile}'\n```\n"
+      "\n```\nnode \"${CLAUDE_PLUGIN_ROOT}/scripts/resolve-knobs.mjs\" \\\n  --gitPolicy '${user_config.gitPolicy}'\n```\n"
   );
+  withUserConfig(dir, fixedSetKnobs());
   rebaseline(dir);
   ok(checkResult(dir, ["2"]));
 });
@@ -148,7 +150,8 @@ for (const [where, rel, body] of [
 test("user_config check: a resolver invocation copied into a playbook still fails — only command text is templated", () => {
   const dir = makePluginFixture();
   writeInto(dir, "scripts/resolve-knobs.mjs", "");
-  playbook(dir, "```\nnode \"${CLAUDE_PLUGIN_ROOT}/scripts/resolve-knobs.mjs\" \\\n  --profile '${user_config.profile}'\n```\n");
+  playbook(dir, "```\nnode \"${CLAUDE_PLUGIN_ROOT}/scripts/resolve-knobs.mjs\" \\\n  --gitPolicy '${user_config.gitPolicy}'\n```\n");
+  withUserConfig(dir, fixedSetKnobs());
   failsWith(checkResult(dir, ["2"]), /playbooks\/demoing-things\.md/, /outside the resolve-knobs\.mjs invocation/);
 });
 
@@ -185,7 +188,7 @@ test("user_config check: an unreadable knob list fails loudly rather than skippi
 });
 
 test("manifest check: a userConfig entry whose type is outside Claude Code's allowed set fails, naming the knob and the type", () => {
-  // Regression guard for 0.17.0: learnStalenessSessions/Days shipped with type "integer",
+  // Regression guard for 0.17.0: two settings shipped with type "integer",
   // which the plugin loader rejects (allowed: string|number|boolean|directory|file), so the
   // whole plugin failed to load on update. validate.mjs must catch an invalid manifest type
   // before it ships, not the user's loader after release.
@@ -252,9 +255,8 @@ const withUserConfig = (dir, userConfig) =>
   );
 const stringKnob = (fields) => ({ type: "string", title: "Knob", description: "Fixture knob.", ...fields });
 
-// The four fixed-set knobs as `/plugin configure` must list them: exactly the resolver's values.
+// The fixed-set knobs as `/plugin configure` must list them: exactly the resolver's values.
 const FIXED_SET_OPTIONS = {
-  profile: { default: "standard", options: ["lean", "standard", "thorough"] },
   gitPolicy: { default: "local-commits-only", options: ["local-commits-only", "push-allowed", "open-pr"] },
   docTrackingPolicy: { default: "standard", options: ["all-local", "standard", "all-tracked"] },
   onDeviceGate: { default: "auto", options: ["auto", "human-required", "auto-ok"] },
@@ -284,10 +286,10 @@ test("manifest check: an options list the plugin loader would reject fails, nami
 
 test("manifest check: a fixed-set knob whose options differ from the resolver's values fails, naming the knob and the expected list", () => {
   for (const [shape, key, fields] of [
-    ["missing", "profile", { default: "standard" }],
+    ["missing", "onDeviceGate", { default: "auto" }],
     ["a value short", "gitPolicy", { default: "local-commits-only", options: ["local-commits-only", "open-pr"] }],
     ["out of order", "docTrackingPolicy", { default: "standard", options: ["standard", "all-local", "all-tracked"] }],
-    ["auto on a knob whose values lack it", "profile", { default: "auto", options: ["auto", "lean", "standard", "thorough"] }],
+    ["auto on a knob whose values lack it", "gitPolicy", { default: "auto", options: ["auto", "local-commits-only", "push-allowed", "open-pr"] }],
   ]) {
     const dir = makePluginFixture();
     withUserConfig(dir, fixedSetKnobs({ [key]: fields }));
@@ -302,8 +304,8 @@ test("manifest check: fixed-set options matching the resolver pass, and knobs ou
   const dir = makePluginFixture();
   withUserConfig(dir, {
     ...fixedSetKnobs(),
-    implementerModel: stringKnob({ default: "auto" }),
-    learnSessionCap: { type: "number", title: "n", default: 100, description: "d" },
+    subagentModel: stringKnob({ default: "auto" }),
+    drivePlugins: stringKnob({ default: "none" }),
   });
   ok(checkResult(dir, ["manifests"]));
 });
@@ -317,7 +319,7 @@ test("devcycle: reference check: names resolving to an agent or a command all pa
   writeInto(dir, "references/config.md", "# Config\n");
   playbook(
     dir,
-    "Dispatch `devcycle:task-reviewer` with the `taskReviewerModel` per `references/config.md`, resume via `/devcycle:cycle`.\n" +
+    "Dispatch `devcycle:task-reviewer` with the `subagentModel` per `references/config.md`, resume via `/devcycle:cycle`.\n" +
       readSection("config.md")
   );
   rebaseline(dir);
@@ -913,7 +915,7 @@ test("state-file check: a fixture may carry a field the shape does not declare",
   // table does not name" — an extra row is not drift.
   const dir = makePluginFixture();
   declareState(dir);
-  stateFixture(dir, [...allFields(), "- sweepCommit: abc1234"]);
+  stateFixture(dir, [...allFields(), "- reviewCommit: abc1234"]);
   ok(checkResult(dir, ["12"]));
 });
 
@@ -969,7 +971,7 @@ test("state-file check: a resume.md that declares no template fails instead of g
 // not a copy of the working tree. The playbook below stands for the commands and references that
 // name the flags in the shipped surface, and the slugs keep their shipped entries under the
 // fixture's own stage enum.
-const RUN_RECORD_FLAGS = ["plugin-version", "plugin-sha", "profile", "knob", "sessionId", "driven", "stage"];
+const RUN_RECORD_FLAGS = ["plugin-version", "plugin-sha", "knobs", "sessionId", "driven", "stage"];
 const makeRunRecordFixture = () => {
   const dir = makePluginFixture();
   for (const rel of ["tests/fixtures/run-record.schema.json", "tests/fixtures/run-record.golden.jsonl"])
@@ -1084,21 +1086,35 @@ test("check 13 rule 2 fails when the schema declares a field no surface file's r
   assert.match(r.stdout + r.stderr, /orphanField/);
 });
 
-test("check 13 rule 2 fails when no surface instruction names --knob for the knobs field, and passes once one does", () => {
-  // Failing half: a surface whose every --knob became a longer flag that merely starts with it
-  // (--knobs, wave-setup.mjs's flag) must not be waved through.
+test("check 13 rule 2 fails when no surface instruction names --knobs for the knobs field, and passes once one does", () => {
+  // Failing half: a surface whose every --knobs became a longer flag that merely starts with it
+  // must not be waved through.
   const failDir = makeRunRecordFixture();
   const path = join(failDir, "playbooks/demoing-things.md");
-  writeFileSync(path, readFileSync(path, "utf8").replaceAll("--knob ", "--knobs "));
+  writeFileSync(path, readFileSync(path, "utf8").replaceAll("--knobs ", "--knobs-extra "));
   rebaseline(failDir);
   const rFail = checkResult(failDir, ["13"]);
   assert.notStrictEqual(rFail.status, 0);
   assert.match(rFail.stdout + rFail.stderr, /knobs/);
 
-  // Passing half: the unmodified fixture surface names --knob.
+  // Passing half: the unmodified fixture surface names --knobs.
   const passDir = makeRunRecordFixture();
   const rPass = checkResult(passDir, ["13"]);
   assert.strictEqual(rPass.status, 0, rPass.stdout + rPass.stderr);
+});
+
+test("check 13 rule 2 fails on a run-record.mjs new instruction that carries no --knobs, though the flag is named elsewhere", () => {
+  const mint = (flags) => `Mint: \`node "\${CLAUDE_PLUGIN_ROOT}/scripts/run-record.mjs" new --plugin-version <v>\n${flags}\`.\n`;
+  const outcome = (flags) => {
+    const dir = makeRunRecordFixture();
+    const path = join(dir, "playbooks/demoing-things.md");
+    writeFileSync(path, readFileSync(path, "utf8") + mint(flags));
+    rebaseline(dir);
+    return checkResult(dir, ["13"]);
+  };
+  failsWith(outcome("--plugin-sha <sha>"), /demoing-things\.md: a run-record\.mjs new instruction names no --knobs/);
+  const carried = outcome("--knobs '<the knobs: line>'");
+  assert.strictEqual(carried.status, 0, carried.stdout + carried.stderr);
 });
 
 test("check 13 catches a minimum that is not a number", () => {
@@ -1215,7 +1231,7 @@ test("budget baseline: surface growth past the baseline fails and names the over
   budget(dir, { surfaceTotal: 1 });
   const { stderr } = checkResult(dir, ["9"]);
   assert.match(stderr, /runtime surface \d+ lines > baseline 1/);
-  assert.match(stderr, /raise the baseline in this same commit/);
+  assert.match(stderr, /review the growth: trim it, or set the ceiling to \d+ \(5% headroom\) and record "budget: surface-budget\.json surfaceTotal \d+" in docs\/decisions\/README\.md/);
 });
 
 test("budget baseline: a surface smaller than the baseline passes and the baseline is not rewritten", () => {
@@ -1369,7 +1385,7 @@ test("context budget: growth past a playbook's baseline fails and names both num
   writeInto(dir, CONTEXT_PATH, JSON.stringify({ "playbooks/demoing-things.md": 1 }, null, 2) + "\n");
   const { stderr } = checkResult(dir, ["15"]);
   assert.match(stderr, /playbooks\/demoing-things\.md: \d+ bytes > baseline 1/);
-  assert.match(stderr, /raise the baseline in this same commit/);
+  assert.match(stderr, new RegExp(`set the ceiling to ${withHeadroom(fileBytes(dir, PLAYBOOK))} \\(5% headroom\\)`));
 });
 
 test("context budget: a command missing from the baseline fails — commands are entry points too — and names the figure to add", () => {
@@ -1382,7 +1398,7 @@ test("context budget: a command missing from the baseline fails — commands are
     stderr,
     new RegExp(
       `commands/cycle\\.md: no entry in tests/fixtures/context-budget\\.json — an entry point must declare its context budget; ` +
-        `add "commands/cycle\\.md": ${bytes}`
+        `add "commands/cycle\\.md": ${withHeadroom(bytes)}`
     )
   );
 });
@@ -1394,7 +1410,7 @@ test("context budget: growth past a command's baseline fails and names both numb
   assert.equal(status, 1);
   assert.match(
     stderr,
-    /commands\/cycle\.md: \d+ bytes > baseline 1 \(tests\/fixtures\/context-budget\.json, entry point plus its cited references\) — raise the baseline in this same commit/
+    /commands\/cycle\.md: \d+ bytes > baseline 1 \(tests\/fixtures\/context-budget\.json, entry point plus its cited references\) — review the growth: trim it, or set the ceiling to \d+ \(5% headroom\) and record "budget: context-budget\.json commands\/cycle\.md \d+"/
   );
 });
 
@@ -1468,7 +1484,7 @@ test("context budget: a reference read by 8 files with no entry fails, naming it
   hubReadBy(dir, 8);
   failsWith(
     checkResult(dir, ["15"]),
-    /references\/hub\.md: read by 8 files \(threshold 8\) and has no entry in tests\/fixtures\/context-budget\.json — a high-fan-in reference declares its own byte budget/
+    /references\/hub\.md: read by 8 files \(threshold 8\) and has no entry in tests\/fixtures\/context-budget\.json — a high-fan-in reference declares its own byte budget; add "references\/hub\.md": \d+/
   );
 });
 
@@ -1504,7 +1520,7 @@ test("context budget: a reference whose entry was retired while the file still e
     checkResult(dir, ["15"]),
     new RegExp(
       `references/hub\\.md: its context-budget entry was retired while the file still exists — ` +
-        `restore the entry at ${bytes}; an entry is removed only with its file`
+        `restore the entry at ${withHeadroom(bytes)}; an entry is removed only with its file`
     )
   );
 });
@@ -1515,7 +1531,7 @@ test("context budget: a reference with recorded budget lines but no entry fails 
   shedHubEntry(dir, [`budget: context-budget.json ${HUB} ${bytes}`]);
   failsWith(
     checkResult(dir, ["15"]),
-    new RegExp(`references/hub\\.md: its context-budget entry was retired while the file still exists — restore the entry at ${bytes}`)
+    new RegExp(`references/hub\\.md: its context-budget entry was retired while the file still exists — restore the entry at ${withHeadroom(bytes)}`)
   );
 });
 
@@ -1882,12 +1898,12 @@ test("4b: one file with two bare invocations is reported once per invocation, no
 
 test("4b: a bare workflows/ dispatch is caught too — workflows/ ships engines just as scripts/ does", () => {
   const dir = makePluginFixture();
-  playbook(dir, "Run `node workflows/mechanical-sweep.js` on the branch.\n");
+  playbook(dir, "Run `node workflows/demo-engine.js` on the branch.\n");
   failsWith(
     checkResult(dir, ["4b"]),
     /playbooks\/demoing-things\.md/,
-    /node workflows\/mechanical-sweep\.js/,
-    /\$\{CLAUDE_PLUGIN_ROOT\}\/workflows\/mechanical-sweep\.js/
+    /node workflows\/demo-engine\.js/,
+    /\$\{CLAUDE_PLUGIN_ROOT\}\/workflows\/demo-engine\.js/
   );
 });
 
@@ -2243,8 +2259,8 @@ test("dispatch-governance check: a citation in one step does not govern an unrel
   writeInto(dir, "agents/task-reviewer.md", "---\nname: task-reviewer\n---\n\nReviewer.\n");
   playbook(
     dir,
-    "## The sweep walk\n\n" +
-      "1. **Derive parameters.** Resolve `DEVCYCLE_SWEEP_MODEL` from the `implementerModel` knob.\n\n" +
+    "## The walk\n\n" +
+      "1. **Derive parameters.** Resolve the model from the `subagentModel` knob.\n\n" +
       "2. **Light review.** Dispatch exactly ONE `devcycle:task-reviewer` subagent with the diff.\n"
   );
   const { status, stderr } = checkResult(dir, ["23"]);
@@ -2290,7 +2306,7 @@ const reinforcementPolicyFixture = (dir, policy) => {
 test("reinforcement-policy check: a policy whose win bar is not strictly above the culprit bar fails, naming the file", () => {
   const dir = makePluginFixture();
   reinforcementPolicyFixture(dir, {
-    severityPercentileByProfile: { lean: 70, standard: 60, thorough: 50 },
+    severityPercentile: 60,
     culpritRecurrenceBar: 3,
     winRecurrenceBar: 3,
     graduationRuns: 3,
@@ -2445,7 +2461,7 @@ const ROLE_POLICY = {
   dispatchForm: "alias", fastFamily: "sonnet",
   roles: {
     driver: { layer: "Node script", default: "none: model-free", tier: "none", knob: null, effort: null },
-    implementer: { layer: "subagent", default: "fast; session tier on a signal", tier: "auto", knob: "implementerModel", effort: "inherit", limits: { maxFiles: 5 } },
+    implementer: { layer: "subagent", default: "fast; session tier on a signal", tier: "auto", knob: "subagentModel", effort: "inherit", limits: { maxFiles: 5 } },
   },
 };
 const withRoles = (dir, rows = rolesTableRows(ROLE_POLICY)) => {
@@ -2563,12 +2579,45 @@ test("volatile-fact stamp check: an unstamped note section, Facts row or code ow
   failsWith(checkResult(withFactOwners({ pricing: "export const X = 1;\n" }), ["37"]), /scripts\/pricing\.mjs: carries no verified stamp/);
 });
 
+// --- check 43: retest terms ---
+
+const withTerms = (items, body) => {
+  const dir = withFactOwners();
+  writeInto(dir, "docs/platform-assumptions/retest-terms.json", body ?? JSON.stringify({ readThrough: "2.1.334", items }));
+  return dir;
+};
+const NOTE_TERMS = { "docs/platform-notes.md": { "(a)": { terms: ["userConfig"] } } };
+const FACT_TERMS = { "references/platform-sources.md": { "bash-timeout-ceiling": { terms: [], reason: "a tool schema value" } } };
+
+test("retest terms check: a covered item passes, and a tree without the file is not checked", () => {
+  ok(checkResult(withTerms({ ...NOTE_TERMS, ...FACT_TERMS }), ["43"]));
+  ok(checkResult(withFactOwners(), ["43"]));
+});
+
+test("retest terms check: a stamped item without an entry, or a broken file, fails naming the file", () => {
+  failsWith(checkResult(withTerms(NOTE_TERMS), ["43"]), /docs\/platform-assumptions\/retest-terms\.json: references\/platform-sources\.md: stamped item "bash-timeout-ceiling" has no entry/);
+  failsWith(checkResult(withTerms(null, "{"), ["43"]), /docs\/platform-assumptions\/retest-terms\.json: not valid JSON/);
+});
+
 // One-way gate (assessment A1): a trim passes with the fixture unchanged, growth past a ceiling fails,
 // and the all-hops ceilings are gated by check 15 itself.
 test("context budget: an entry 300 B above its measured closure passes — a trim needs no fixture edit", () => {
   const dir = makePluginFixture();
   budgetContext(dir, { [PLAYBOOK]: fileBytes(dir, PLAYBOOK) + 300 });
   ok(checkResult(dir, ["15"]));
+});
+
+test("context budget: growth inside the headroom passes with no fixture edit, and one byte past it fails", () => {
+  const dir = makePluginFixture();
+  const measured = fileBytes(dir, PLAYBOOK);
+  budgetContext(dir, { [PLAYBOOK]: withHeadroom(measured) });
+  const text = readFileSync(join(dir, PLAYBOOK), "utf8");
+  const room = withHeadroom(measured) - measured;
+  assert.ok(room > 0, "the fixture playbook is too small to have headroom");
+  writeInto(dir, PLAYBOOK, text + "x".repeat(room));
+  ok(checkResult(dir, ["15"]));
+  writeInto(dir, PLAYBOOK, text + "x".repeat(room + 1));
+  failsWith(checkResult(dir, ["15"]), /playbooks\/demoing-things\.md: \d+ bytes > baseline \d+/);
 });
 
 test("context budget: an allHopsBytes ceiling below the entry's all-hops closure fails check 15", () => {
@@ -2744,7 +2793,7 @@ test("validate --check refuses a command line it cannot classify instead of runn
 test("registry: every check is registered once, after the first half, and no reserved number is reused", () => {
   const ids = CHECKS.map((c) => c.id);
   assert.deepEqual(ids.slice(21), ["15", "17", "18", "19", "20", "21", "22", "23", "24", "25", "record-stores", "26", "27",
-    "29", "30", "31", "32", "34", "35", "36", "37", "38", "39", "40", "41", "42"]);
+    "29", "30", "31", "32", "34", "35", "36", "37", "38", "39", "40", "41", "42", "43"]);
   assert.deepEqual(RESERVED_CHECK_IDS, ["16", "28", "33"]);
   for (const id of RESERVED_CHECK_IDS) assert.ok(!ids.includes(id), `reserved check ${id} is registered`);
 });

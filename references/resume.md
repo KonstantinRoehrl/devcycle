@@ -18,13 +18,13 @@ other checkouts' cycles appear only when the caller's has none, or with `--all`.
 
 ```markdown
 # devcycle state
-- format: 2
+- format: 3
 - stage: <the stage to RESUME at; the enum lives in commands/cycle.md>
 - root: <absolute repo toplevel this cycle belongs to>
 - branch: <git branch> (cut from <base> at <sha>)
 - request: <one line: what this cycle is building/fixing>
 - kind: <feature|bug|refactor|audit|docs|chore>
-- size: <trivial|routine|bulk|none — triage's confirmed short path>
+- size: <trivial|routine|none — triage's confirmed short path>
 - scope: <path or none>
 - audit: <path or none>
 - diagnosis: <path or none>
@@ -63,8 +63,8 @@ forward, and `/devcycle:cycle`'s `stage: done` reuse resets them with the rest.
   `.devcycle/ledger.md`'s `Plan:` header names the state file's `plan:` path and its `Run:` header,
   when it has one, the state file's `run:` id (a ledger without `Run:` predates it and is judged by
   `Plan:` alone). A ledger file whose header names another plan or run is a previous cycle's slot,
-  which `scripts/ledger-slot.mjs` archives before execution writes a new one, and a `plan: none` cycle (fast path,
-  sweep) never has one: neither is appended to. Once it exists, an apply instead appends a
+  which `scripts/ledger-slot.mjs` archives before execution writes a new one, and a `plan: none` cycle (fast path)
+  never has one: neither is appended to. Once it exists, an apply instead appends a
   `task=config event=user-decision` line in the shape
   `node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/ledger.md the-event-line`
   prints, outcome `knobs changed mid-cycle: <the compare lines joined by "; ">`, ref
@@ -167,7 +167,7 @@ the driver's next session stops on the version check and the next `/devcycle:con
 One line records the first-run configuration offer, one form per outcome:
 
 - `no` — the offer was never made.
-- `defaults` — the offer ran and wrote nothing, every answer matching its recommended default.
+- `defaults` — the offer ran and stored nothing.
 - `<date>` plus a KEY=VALUE list — the offer ran and wrote those; the drift notice has not run yet.
 - `<date>` alone — the drift notice in `references/config.md` § Knob channel ran against the list
   and retired it.
@@ -236,9 +236,7 @@ it, not from conversation memory:
 | change absent, or present but uncommitted | (re)implement |
 | change committed | dispatch the task reviewer |
 
-A stage that records its own commit marker in `.devcycle/state.md` (e.g. `sweepCommit:`)
-checks it FIRST and treats the commit as present when `git merge-base --is-ancestor <sha> <branch>`
-exits 0 — never guessed from the log. A stage may add evidence rows for states this table
+A stage may add evidence rows for states this table
 does not name; it may never weaken the two rows above.
 
 ## Resuming at the recorded stage
@@ -261,10 +259,7 @@ is recorded and why.
 
 `playbooks/executing-waves.md` re-enters by reading
 `.devcycle/state.md`, the plan's Dispatch Map, and the ledger, then resuming each task
-from its last ledger event, most specific row winning. Sweep rows key on the event's
-logged `outcome=` (a `sweep` token in it), never on the task's `**Execution:** sweep`
-marker: a bare `dispatched` on a sweep-marked task is a post-rejection implementer fix
-and takes the generic rows.
+from its last ledger event, most specific row winning.
 
 | ledger last event for a task | resume action |
 | --- | --- |
@@ -275,15 +270,13 @@ and takes the generic rows.
 | `review-round` (no verdict after it) | the reviewer's run may have died: re-attempt it for that round |
 | `dispatch-ended outcome=without output (implementer)` or `(reviewer)` | the dispatch ended without its report or findings file: re-attempt that role — a reviewer at the same round — within the cap below |
 | `review-verdict outcome=accepted` | run the green gate, commit |
-| `review-verdict outcome=rejected (blocking <n>)` or `rejected (green gate: …)` | re-dispatch the implementer with the findings or gate evidence — on a sweep-marked task, a fresh dispatch briefed per the rejection bullet, never a sweep re-run; the next review is the next round |
+| `review-verdict outcome=rejected (blocking <n>)` or `rejected (green gate: …)` | re-dispatch the implementer with the findings or gate evidence; the next review is the next round |
 | `review-verdict outcome=rejected (missing findings file)` or `rejected (unparseable findings file: …)` | re-dispatch the **reviewer** for that round, not the implementer |
 | `review-verdict outcome=deferred (concurrent sibling edits)` | commit again; the proof no longer defers (a record from before the per-commit proof) |
 | `committed` | task done — move to the next task |
 | `user-decision` | carry out the decision its `outcome=` records (`next: "follow-decision"`) |
 | `gate outcome=held (environmental: red on base, exit <s>)` | the gate was red on the task commit and its parent: the accept and any decision stand and no round is spent; the user decides (`playbooks/executing-waves.md` step 6), driven a `needs-user` stop |
 | `gate outcome=retried (…)` or `narrowed (…)` as the latest line | the proof was green and the `committed` line is missing: call `task-commit.mjs` again |
-| `dispatched outcome=sweep …` | no brief to re-dispatch: re-run the sweep bullets from the clean-targets check |
-| any other sweep-token outcome (`applied-none`, `dirty-targets`, `sweep hard stop: …`) | a decision was pending when the run died: re-present the fallback, never an automatic dispatch. Reasons come from the saved report, or for `dirty-targets` from the files the event names; a hard stop also carries its applied-files disclosure |
 
 A re-attempt goes through `task-dispatch.mjs --reattempt` (`references/ledger.md` § Task scripts), so
 each attempt has its own retry index and routing decision.

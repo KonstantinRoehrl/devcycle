@@ -15,7 +15,7 @@ import { driveTokenHash } from "../../scripts/drive-lock.mjs";
 import { reviewLoopId } from "../../scripts/review-loop.mjs";
 import { escalationPlanHash, loadPolicy } from "../../scripts/model-policy.mjs";
 import { formatKnobsLine, resolveKnobs } from "../../scripts/resolve-knobs.mjs";
-import { ROOT, SCRIPT, UNSET, KNOBS, LEAN, knobsWith, DRIVE_ROW, MANUAL_ROW, TOKEN, PLAN, entry, committed, keyed, positionOf, cycle, setup, driven, withLock, sessionEnv, overBudget, pastCeiling, withEmptyRuns, runEnd, ended, deadLock, stateOf } from "./wave-setup-harness.mjs";
+import { ROOT, SCRIPT, UNSET, KNOBS, DRIFTED, knobsWith, DRIVE_ROW, MANUAL_ROW, TOKEN, PLAN, entry, committed, keyed, positionOf, cycle, setup, driven, withLock, sessionEnv, overBudget, pastCeiling, withEmptyRuns, runEnd, ended, deadLock, stateOf } from "./wave-setup-harness.mjs";
 
 // No price for the model: the rule cannot cost the depth and falls back to the over-budget band.
 const unpricedOverBudget = (repo) => sessionEnv(repo, "claude-zephyr-9", { input: 52340, cacheRead: 100000 });
@@ -39,7 +39,7 @@ test("drive mode: only a session holding the live driver's token drives; not opt
   withLock(elsewhere, () => assert.equal(driven(elsewhere).stopReason, "no-driver"), join(elsewhere.repo, ".devcycle", "other-state.md"));
   const drift = cycle({ state: [DRIVE_ROW, `- ${KNOBS}`] });
   withLock(drift, () => assert.deepEqual(
-    [driven(drift, { knobsLine: LEAN }).stopReason, driven(drift, { knobsLine: KNOBS }).action], ["knob-drift", "resume"]));
+    [driven(drift, { knobsLine: DRIFTED }).stopReason, driven(drift, { knobsLine: KNOBS }).action], ["knob-drift", "resume"]));
   const moved = cycle(opted);
   sh("git", ["checkout", "-q", "main"], { cwd: moved.repo });
   withLock(moved, () => assert.deepEqual([driven(moved).stopReason, driven(moved).stopTask], ["branch", null]));
@@ -66,11 +66,6 @@ test("drive mode: only a session holding the live driver's token drives; not opt
   withLock(capped, () => {
     const r = driven(capped);
     assert.deepEqual([r.action, r.stopReason, r.stopDetail, r.stopTask], ["stop", "needs-user", "task 2: retry-cap", "2"]);
-  });
-  const swept = cycle({ ...opted, ledger: [committed(1), entry(2, "dispatched", "sweep 4 targets"), entry(2, "review-verdict", "applied-none")] });
-  withLock(swept, () => {
-    const r = driven(swept);
-    assert.deepEqual([r.action, r.stopReason, r.stopDetail, r.stopTask], ["stop", "sweep-fallback", "task 2: sweep-decision", "2"]);
   });
 });
 
@@ -131,7 +126,7 @@ test("drive.action: a live driver on this state file is attached to before knob 
   const c = cycle({ state: [DRIVE_ROW, `- ${KNOBS}`, "- spec: docs/gone.md"], ledger: [committed(1)] });
   sh("git", ["checkout", "-q", "main"], { cwd: c.repo });
   withLock(c, (lock) => {
-    const r = setup(c, { knobsLine: LEAN, env: overBudget(c.repo) });
+    const r = setup(c, { knobsLine: DRIFTED, env: overBudget(c.repo) });
     assert.deepEqual([r.action, r.drive.action, r.drive.lock], ["drive", "attach", { pid: process.pid, log: lock.log }]);
     assert.deepEqual([r.drive.result.running, r.drive.gate, r.drive.writeRow], [true, null, null]);
     assert.deepEqual([r.knobDrift, r.branch, r.depth, r.depthBand, r.wave, r.tasks, r.dispatchable, r.pendingDecision, r.entryLines],
@@ -278,7 +273,7 @@ test("drive.escalation: the uncommitted tasks whose implementer would escalate a
   assert.equal(one.drive.escalation, null, "a committed task is no candidate");
   const none = listing(cycle({ state: [DRIVE_ROW], plan: WIDE, ledger: [committed(1), committed(2), committed(3)] }));
   assert.equal(none.drive.escalation, null, "no uncommitted candidate asks nothing");
-  const pinned = cycle({ state: [DRIVE_ROW, `- ${KNOBS.replace("implementerModel=auto", "implementerModel=claude-haiku-4-5")}`], plan: WIDE });
+  const pinned = cycle({ state: [DRIVE_ROW, `- ${KNOBS.replace("subagentModel=auto", "subagentModel=claude-haiku-4-5")}`], plan: WIDE });
   assert.equal(listing(pinned, { knobsLine: null }).drive.escalation, null, "a pin that keeps the task at the session's model leaves nothing to approve");
 });
 

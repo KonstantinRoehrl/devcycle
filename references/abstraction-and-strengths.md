@@ -36,12 +36,10 @@ have earned their keep matters as much as which have not. The lens must be struc
 develop an anti-abstraction bias: a candidate that survives the deletion test is reported as a
 defended `KEEP`, carrying the same weight a `REMOVE` does.
 
-**Historical convergence is corroborating evidence, not a precondition.** At `standard` maintenance
-depth no history agent runs (`references/config.md` § The profile); the lens then reasons from
-consumer/implementation/invariant evidence alone and **states in the finding that historical
-evidence was not available**, the same "state what wasn't checked" discipline the audit stage uses.
-At `thorough` depth the history inspector's churn and convergence signal feeds this evidence
-directly.
+**Historical convergence is corroborating evidence, not a precondition.** No history dispatch runs:
+the lens reasons from consumer, implementation and invariant evidence and states in the finding that
+historical evidence was not available, the same "state what wasn't checked" discipline the audit
+stage uses.
 
 **Vocabulary hygiene.** Findings from this criterion name the same shape of thing the same way every
 time — `module`, `interface`, `implementation`, `seam`, `adapter` — never a different generic term

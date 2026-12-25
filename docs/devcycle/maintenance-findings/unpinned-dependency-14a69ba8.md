@@ -1,0 +1,11 @@
+# The 15 sweep tool pins have no update signal and no integrity pin, and .nvmrc pins Node by major only
+- finding-kind: maintenance-finding
+- finding-id: unpinned-dependency:14a69ba8
+- culprit-kind: unpinned-dependency
+- severity: low
+- confidence: verified
+- affected-files: references/hygiene-sweeps.json, .nvmrc, .github/dependabot.yml
+- first-seen: 2026-12-25
+- last-seen: 2026-12-25
+- passes: 1
+- verify: 

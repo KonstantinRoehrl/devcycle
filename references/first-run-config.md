@@ -6,47 +6,31 @@ Only `/devcycle:cycle` runs it — no other stage loads it.
 ## First-run configuration
 
 `/devcycle:cycle` runs this only when its first-run test passes — after it resolves knobs,
-before triage; no other command offers configuration. Nothing here is profile-conditional. Every question below takes an Other answer, and none of them journals one: `user-correction-at-gate` needs a run record, and this walkthrough runs before `/devcycle:cycle` mints it — `references/ledger.md` owns that condition.
+before triage; no other command offers configuration. Every question below takes an Other answer, and none of them journals one: `user-correction-at-gate` needs a run record, and this walkthrough runs before `/devcycle:cycle` mints it — `references/ledger.md` owns that condition.
 
 ### The first-run walkthrough
 
-ONE AskUserQuestion over `profile` — the preset that sizes cost against rigor across
-every stage:
-
-- **`standard` (recommended)** — the default; picking it is also "use defaults, don't
-  ask again". Devcycle-native engines, and a branch review with one reviewer per lens.
-- **`lean`** — fewer review rounds, shorter evidence tails.
-- **`thorough`** — upstream overlays, deepest audits.
-- **customize individual knobs** — take the three-knob path below instead.
-
-On a profile answer, write **only** the profile —
-`claude plugin install devcycle@devcycle --config profile=<value>` — and nothing else:
-writing any other knob would freeze this moment's value, because an explicitly configured
-knob beats the profile verbatim for as long as it stays configured (`references/config.md`
-§ Knob resolution), so the profile could never move it again. Report each install command's
-exit status — `/devcycle:cycle` re-resolves with only the values whose install exited 0.
-
-### The three-knob customize path
-
-Ask the three knobs in one AskUserQuestion batch — one line of meaning each, the default
-marked "(recommended)" — then write only the knobs whose answer differs from the offered
-default, one `--config` per changed knob. A knob the user simply accepted at its
-"(recommended)" value is left unwritten — same rationale as the walkthrough above: writing
-it would make that knob explicitly configured forever. If every
-answer matches its default, nothing is written. The three:
+ONE AskUserQuestion with three questions, one line of meaning each and the default
+marked "(recommended)":
 
 - `gitPolicy` — what the finish stage may do with the branch (`local-commits-only`
   recommended · `push-allowed` · `open-pr`).
 - `docTrackingPolicy` — what devcycle attempts to commit in a host repo (`standard`
   recommended · `all-local` · `all-tracked`); the repo's own `.gitignore` always wins.
-  Outside the profile matrix, like `gitPolicy`.
 - `onDeviceGate` — who judges the on-device checklist (`auto` recommended — the agent
   checks first, you judge the rest · `human-required` · `auto-ok`).
 
-Model knobs are excluded either way: models are chosen automatically per task unless you pin
-one in `/plugin configure`.
+Then write all three answers in one command, defaults included, so an accepted default is
+remembered and the next cycle does not offer the walkthrough again:
 
-Record what was written on the `configured:` line — the date plus the KEY=VALUE list, or
-`defaults` when the walkthrough ran and wrote nothing (a customize pass that accepted
-every default). Either way the line stops reading `no`, so the walkthrough is offered once
-and not again.
+`claude plugin install devcycle@devcycle --config gitPolicy=<value> --config docTrackingPolicy=<value> --config onDeviceGate=<value>`
+
+Report the command's exit status — `/devcycle:cycle` re-resolves with only the values whose
+install exited 0.
+
+`subagentModel` is not asked: models are chosen automatically per task unless you pin one in
+`/plugin configure`.
+
+Record the date and the KEY=VALUE list on the `configured:` line, or `defaults` when the command
+failed and nothing was stored. Either way the line stops reading `no`, so the walkthrough is
+offered once and not again.

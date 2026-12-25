@@ -23,7 +23,7 @@ Generating the on-device checklist used to be this skill's delta. It now belongs
 `docs/<feature>/on-device-checklist.md` in the same wave a task produces rendered changes
 and records the path in `.devcycle/state.md`. The verification-dimension catalogue and the
 `(auto)` boundary — including the rule that a script or screenshot never checks off an item
-— moved with it; see `docs/comparisons/executing-waves.md` (c)12 for the delta statement in
+— moved with it; see `docs/comparisons/executing-waves.md` (c)11 for the delta statement in
 its new home.
 
 This skill is now the on-device **stage** only: walkthrough, gate, handoff. It consumes the

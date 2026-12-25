@@ -39,13 +39,12 @@ shows which sections of an instruction file no test guards, and `node scripts/ab
 proves each guard `docs/design/README.md` § 19 names goes red without its rule. For any other change
 of that class, verify it locally by whatever means fits and say in the PR how you did.
 
-## Deterministic tests for the scripts and workflows
+## Deterministic tests for the scripts
 
-The Node code under `scripts/` and `workflows/` has ordinary unit tests in `tests/unit/`, one
-suite per script. The two workflow engines are run end to end with a fake `claude`
-executable placed first on `PATH`, so a full pipeline is exercised without a model call. If
-you change `mechanical-sweep.js` or any `scripts/*.mjs`, extend that
-script's suite with the behavior you changed.
+The Node code under `scripts/` and `workflows/lib/` has ordinary unit tests in `tests/unit/`, one
+suite per script. A script that starts `claude` is run end to end with a fake `claude`
+executable placed first on `PATH`, so it is exercised without a model call. If
+you change any `scripts/*.mjs`, extend that script's suite with the behavior you changed.
 
 Fixtures recorded from a real tool carry their provenance next to them:
 `tests/fixtures/maintain/README.md` names the tool, pin and command behind each recorded sweep
@@ -147,7 +146,7 @@ node scripts/validate.mjs             # manifests, command/skill frontmatter, de
 node scripts/redaction-check.mjs      # no machine paths, session ids, or deny-listed terms — CI
 node scripts/duplication-check.mjs    # duplicated prose across commands/skills/playbooks/agents/references, and within a file — CI
 node scripts/temp-dir-check.mjs       # temp dirs created outside makeTempDir, which owns removing them — CI
-node scripts/budget-decisions.mjs --lower   # lowers every measured size ceiling above its figure, no decision entry needed; `--check-raises --base <ref>` fails a raise with no `budget:` line (CI runs it on PRs) — local
+node scripts/budget-decisions.mjs --lower   # lowers every measured size ceiling to its figure plus 5%, no decision entry needed; `--check-raises --base <ref>` fails a raise with no `budget:` line or past that (CI runs it on PRs) — local
 node scripts/repo-instructions.mjs --paths <path,path>   # prints what the command in .claude/devcycle-instructions.json says for those files or directories (here: this section) — local
 node scripts/fast-path.mjs review --class <class>   # the fast path's bookkeeping after its commit: writes and checks .devcycle/reports/fast.md, runs the routine tier's risk scan and prints what the reviewer dispatch needs — local
 node scripts/fast-path.mjs close --status <status> --rounds <n>   # the fast path's close-out: checks the review, writes the status file and the stage row, sets stage: finish and prints the handoff block — local
@@ -199,15 +198,18 @@ Windows and PR-only jobs skip.
 
 When a playbook, command, agent or reference edit trips a size budget (lines for the surface; bytes
 for each entry point's context closure and for each reference read by at least eight files — agents
-count among a reference's readers), `validate.mjs` reports the measured value. The ceilings are
-one-way: growth past a ceiling fails and a trim passes. `node scripts/budget-decisions.mjs --lower`
-lowers every measured ceiling that sits above its figure, with no decision entry. A raise needs
-a decision in `docs/decisions/README.md` carrying one machine line per key it raises,
+count among a reference's readers), `validate.mjs` reports the measured value. A measured ceiling
+sits 5% above its figure, rounded up (`HEADROOM_PERCENT` in `scripts/budget-decisions.mjs`), so
+growth inside that headroom needs no fixture edit. Crossing a ceiling is the review trigger: look at
+what has grown since the ceiling was last set, then trim it or raise the ceiling to the new figure
+plus the headroom, never higher. A trim passes, and `node scripts/budget-decisions.mjs --lower`
+brings every ceiling above its figure plus the headroom down to that, with no decision entry. A
+raise needs a decision in `docs/decisions/README.md` carrying one machine line per key it raises,
 `budget: <fixture-basename> <key> <value>` (for example
 `budget: surface-budget.json surfaceTotal 5693`), in a fenced `text` block naming the new figure;
 CI's `Ceiling raises carry a decision entry` step runs
 `node scripts/budget-decisions.mjs --check-raises --base <ref>` against the PR base and fails a raise
-with no such line. A key removed from a fixture is closed with
+with no such line, or one past the headroom. A key removed from a fixture is closed with
 a newer `budget: <fixture-basename> <key> retired` line, since older entries are never rewritten;
 a reference's entry is removed only with its file, so check 15 fails one retired while the file
 still exists.
@@ -312,7 +314,7 @@ warning instead of holding the pin back. When the only fix the current version a
 floor rejects, devcycle now depends on the newer Claude Code, so the floor rises in the same PR, with
 its decisions entry.
 
-`.github/workflows/canary.yml` runs `claude plugin validate`, the hooks tests and a real install against the latest Claude Code once a day. When that release passes while `dev` still tests an older one, it opens a bump PR into `dev` to it, labelled `canary`, so CI follows what users install. On a suspected break it opens a bump PR to that release too, or comments on an open PR that already bumps to it. It replaces its own older bump PR once a newer release passes, unless someone pushed a commit to it.
+`.github/workflows/canary.yml` runs `claude plugin validate`, the hooks tests, a check that `claude --help` still lists every flag the unattended driver passes, and a real install against the latest Claude Code once a day. `validate.yml` runs the same flag check on every PR, so the bump PR for a dropped flag fails too. When that release passes while `dev` still tests an older one, it opens a bump PR into `dev` to it, labelled `canary`, so CI follows what users install. On a suspected break it opens a bump PR to that release too, or comments on an open PR that already bumps to it. It replaces its own older bump PR once a newer release passes, unless someone pushed a commit to it.
 A bump PR closed without merging, with its branch left in place, is not opened again for that version;
 deleting the branch too starts that version afresh. A `claude --version` the canary cannot read as
 `MAJOR.MINOR.PATCH` turns its run red and leaves open PRs alone.
@@ -344,6 +346,11 @@ GitHub holds issue state: the store keeps no copy of an issue, and a pass cites 
 its report only.
 
 ## Releasing
+
+Before anything else, `node scripts/platform-sources.mjs staleness` has to exit 0: a Claude Code release
+may have changed a fact devcycle relies on.
+[`docs/platform-assumptions/sources.md`](docs/platform-assumptions/sources.md) says what each other exit
+asks for.
 
 A release starts with a **prep PR** into `dev`, titled `chore(release): prepare v<V>`, that carries
 the CHANGELOG prose and the version bump. On a branch off `origin/dev`, write the prose, run

@@ -1,0 +1,11 @@
+# Step 4 of the maintain playbook depends on a doc-tracking decision that step 8 makes
+- finding-kind: maintenance-finding
+- finding-id: docs-drift:dc4287d9
+- culprit-kind: docs-drift
+- severity: low
+- confidence: verified
+- affected-files: playbooks/maintaining-the-repo.md
+- first-seen: 2026-12-25
+- last-seen: 2026-12-25
+- passes: 1
+- verify: 

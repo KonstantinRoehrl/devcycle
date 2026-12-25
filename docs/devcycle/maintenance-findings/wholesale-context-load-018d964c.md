@@ -1,0 +1,11 @@
+# Both entry commands point at a 1,564-word section to learn the fields of one event, a 40-word clause
+- finding-kind: maintenance-finding
+- finding-id: wholesale-context-load:018d964c
+- culprit-kind: wholesale-context-load
+- severity: medium
+- confidence: verified
+- affected-files: commands/continue.md, commands/cycle.md, references/ledger.md
+- first-seen: 2026-12-25
+- last-seen: 2026-12-25
+- passes: 1
+- verify: 

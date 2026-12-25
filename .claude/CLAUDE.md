@@ -38,9 +38,10 @@ gated by `scripts/validate.mjs` (its citation-grammar and closure-budget checks)
 - A `${CLAUDE_PLUGIN_ROOT}`-prefixed path is a read; a bare path names an owner —
   `references/README.md` § Citation grammar.
 - One owner per concept: move a rule, don't copy it — `CONTRIBUTING.md` § One owner per concept.
-- Line and closure ceilings live in `tests/fixtures/*budget*.json`. A trim needs no entry
-  (`node scripts/budget-decisions.mjs --lower`); a raise needs a `docs/decisions/README.md` entry
-  naming the new figure, enforced by `scripts/budget-decisions.mjs --check-raises`.
+- Line and closure ceilings live in `tests/fixtures/*budget*.json`; a measured one sits
+  `HEADROOM_PERCENT` (`scripts/budget-decisions.mjs`) above its figure, so only crossing it needs a
+  trim or a raise — never past that headroom, with a `docs/decisions/README.md` entry naming the new
+  figure (`--check-raises` enforces both); a trim needs no entry (`--lower`).
 - A PR body names an issue — `Closes #n` for a full fix, `Refs #n` to leave it open, or a `No issue` line; a closing keyword only takes effect once the release PR carries it to `main` — `CONTRIBUTING.md` § Closing issues.
 - `docs/devcycle/promotions/` and `docs/devcycle/maintenance-findings/` are ledgers written by
   `/devcycle:learn` and `/devcycle:maintain` — not hand-edited, not read wholesale.

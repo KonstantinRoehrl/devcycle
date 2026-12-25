@@ -8,19 +8,6 @@ Read this stage's lessons: `node "${CLAUDE_PLUGIN_ROOT}/scripts/dream.mjs" --les
 
 Read `${CLAUDE_PLUGIN_ROOT}/references/stage-log.md` now, and log and skip as it says.
 
-## Engine selection (keyed to `profile`)
-
-Read `profile` from the `knobs:` line per
-`node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/config.md knob-channel`. At **`lean` / `standard`** do not
-load `superpowers:writing-plans` — the Plan mechanics section below is self-contained. At
-**`thorough`** load it as the required sub-skill for all plan-writing mechanics; where the two disagree this
-playbook wins, and these rules of that section always override it — the plan header's "For agentic workers"
-line names `playbooks/executing-waves.md` as the executor (never upstream's
-subagent-vs-inline execution choice), the header carries a `**Verification gate:**` line, no task gets a
-commit step, every task is drafted per `references/plan-task-format.md` (§ Drafting each task below),
-and self-review item 7's plan gate runs. Everything outside that one section is unconditional, so a finished plan has
-the same shape whichever engine produced it.
-
 ## Feasibility gate — before any detailed planning
 
 Run a short feasibility pass and record an explicit verdict before writing any task:
@@ -84,15 +71,11 @@ report the suggestion to split it, and the user decides, either splitting or for
 `planningStrategy` on the `knobs:` line forces the drafting arm: `inline`, `checkpointed` and `grouped`
 force theirs, `status-quo` keeps the old threshold (`delegated` from 5 tasks), and `auto` runs the table.
 
-## Projected cost, budget and checkpoints
+## Projected cost and checkpoints
 
 **Estimate.** Before drafting, print the decision table's `projection`: its `dispatches`, its `tokens`, `$<usd>`,
-and whether it is calibrated (`projection.calibrated`); a `split` has none. Print the output's `warnings` with the figure: one means it was priced on the default session model. When `planningBudgetUSD` on the
-`knobs:` line is above `0` and `projection.usd` exceeds it, ask one AskUserQuestion, **Proceed** · **Switch
-strategy** · **Reduce scope**, labelling the figure "uncalibrated" while `projection.calibrated` is false, and log
-the answer as stage-log key `budget-answer` with `--data`. **Switch strategy** re-runs the table with the arm the
-user names as `--planningStrategy`, **Reduce scope** re-runs it on the cut the user narrows, and either logs
-`drafting-plan` again with every field, `spent` included; an Other answer appends `user-correction-at-gate` (`references/ledger.md` owns the condition).
+and whether it is calibrated (`projection.calibrated`); a `split` has none. Print the output's `warnings` with the figure: one means it was priced on the default
+session model.
 
 **Checkpoint.** `inline` and `checkpointed` log `plan-draft-<n>` as each task file lands. `checkpointed` writes
 `pack.md` after the cut, and an `inline` checkpoint before its handoff, in the shape
@@ -108,11 +91,9 @@ stays `planning`. The resumed session drafts from the `missing` and `nextGroup` 
 `references/resume.md` § Resuming at the recorded stage owns, then continues at its `next` (`assemble`, `checker`,
 `repair`, `gate` or `present`), reading `pack.md` and the task files, never the transcript.
 
-## Plan mechanics — the native engine (`lean` / `standard`)
+## Plan mechanics
 
-Skip this section at `thorough`, except self-review item 7 (plan gate), which the override list
-names; the sub-skill supplies the rest there, and `plan:` is written on `.devcycle/state.md` once it writes the
-plan file. **Where the plan goes:**
+**Where the plan goes:**
 `docs/superpowers/plans/YYYY-MM-DD-<topic>.md`, unless the user prefers another location. While planning, on every path, each task is its own work
 file `.devcycle/plan-work/<run id>/tasks/task-<n>.md`, beside `plan-header.md` and `dispatch-map.md`;
 `node "${CLAUDE_PLUGIN_ROOT}/scripts/plan-assemble.mjs" .devcycle/plan-work/<run id> --out <plan path> --state .devcycle/state.md`
@@ -155,15 +136,14 @@ re-review pass.
    `- Proportion override: <reason>`.
 7. **Plan gate:** run `node "${CLAUDE_PLUGIN_ROOT}/scripts/plan-check.mjs" <plan-path> --spec <spec-path>`;
    `plan-check.mjs --help` lists its legs and the override line forms. Once it returns, log `plan-gate`
-   with `--data '{"exit":<code>}'`, at `thorough` too. A non-zero exit is a stop — fix the plan or
-   record an override, never hand off around it.
+   with `--data '{"exit":<code>}'`. A non-zero exit is a stop — fix the plan or record an override,
+   never hand off around it.
 
 ## Drafting each task
 
 Whoever drafts a task — this session inline, or a drafter on the delegated path — reads
-`${CLAUDE_PLUGIN_ROOT}/references/plan-task-format.md` and follows it whatever the engine: the task
-template, the three per-task declaration lines, Files derivation, No placeholders and the per-task
-checks.
+`${CLAUDE_PLUGIN_ROOT}/references/plan-task-format.md` and follows it: the task template, the three
+per-task declaration lines, Files derivation, No placeholders and the per-task checks.
 
 ## Dispatch Map — required final section
 
@@ -215,9 +195,7 @@ append no session row: this session's is already on the run record.
 Committing the saved plan is gated the way the spec's commit is: read
 `docTrackingPolicy` from the `knobs:` line and check it against
 `node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/config.md doc-tracking-what-each-policy-commits`, then `git check-ignore` the plan's path, and commit with an explicit pathspec only when
-both permit it — otherwise the plan stays written and uncommitted. This paragraph is outside the
-Plan mechanics section, so it binds at `thorough` too, where the upstream skill has no
-plan-commit step of its own and `all-tracked` would otherwise never track a plan. A new
-`docs/<subdir>/` the repo means to track needs its own `!docs/<subdir>/` line in `.gitignore` —
-the blanket `docs/*` swallows it otherwise — plus an allowlist below any line that re-ignores its
-contents; a subdirectory `references/config.md` § Doc tracking keeps local needs neither.
+both permit it — otherwise the plan stays written and uncommitted. A new `docs/<subdir>/` the repo
+means to track needs its own `!docs/<subdir>/` line in `.gitignore` — the blanket `docs/*` swallows
+it otherwise — plus an allowlist below any line that re-ignores its contents; a subdirectory
+`references/config.md` § Doc tracking keeps local needs neither.

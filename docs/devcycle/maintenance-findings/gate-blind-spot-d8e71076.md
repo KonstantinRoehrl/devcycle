@@ -1,0 +1,11 @@
+# The hygiene sweep finds no stack in a repo of 482 JS files without a manifest, runs no tool, and still reports dead-code and duplicate-logic as complete
+- finding-kind: maintenance-finding
+- finding-id: gate-blind-spot:d8e71076
+- culprit-kind: gate-blind-spot
+- severity: medium
+- confidence: verified
+- affected-files: scripts/hygiene-sweep.mjs, references/hygiene-sweeps.json, references/hygiene-sweeps.md
+- first-seen: 2026-12-25
+- last-seen: 2026-12-25
+- passes: 1
+- verify: 

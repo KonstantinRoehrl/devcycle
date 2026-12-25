@@ -43,7 +43,7 @@ test("each wave-setup position reads as its band step, and every other position 
     "not-dispatched": "pending", dispatched: "implementing", "missing-report": "implementing",
     "report-received": "reviewing", "review-round": "reviewing", "missing-findings": "reviewing",
     rejected: "fixing", "intake-bounce": "fixing", accepted: "committing", deferred: "committing", committed: "committed",
-    "exhausted-unresolved": "needs-user", "sweep-decision": "needs-user", "sweep-dispatched": "needs-user",
+    "exhausted-unresolved": "needs-user",
     "user-decision": "needs-user", "retry-cap": "needs-user", blocked: "needs-user", unknown: "needs-user",
     "reset-implementer": "implementing", "reset-reviewer": "reviewing",
   };
@@ -203,8 +203,8 @@ test("routingLabel maps each ledger routing outcome to its band label and drops 
     ["model session (auto: no file list)", null],
     ["model claude-sonnet-5-5 (pinned, rung 1)", "pinned"],
     ["model claude-sonnet-5-5 (pinned, clamped from claude-opus-5-5, rung 1)", "pinned, clamped"],
-    ["model claude-sonnet-5-5 (pooled: entry 2/3, rung 2)", "pool 2/3"],
-    ["model claude-sonnet-5-5 (pooled: entry 2/3, clamped from claude-opus-5-5, rung 2)", "pool 2/3 + clamped"],
+    ["model claude-sonnet-5-5 (pooled: entry 2/3, rung 2)", null],
+    ["model claude-sonnet-5-5 (pooled: entry 2/3, clamped from claude-opus-5-5, rung 2)", null],
     ["model session (ceiling: claude-foo-9 unranked)", "ceiling"],
     ["model session (ceiling: no rung at or below claude-opus-5-5)", "ceiling"],
     ["model session (escalated, unreachable and unranked)", null],
@@ -338,8 +338,7 @@ test("the documented routing vocabulary is exactly the band's producible labels"
   assert.deepEqual([...documented].sort(), [...PRODUCIBLE_ROUTING_LABELS].sort());
   assert.equal(PRODUCIBLE_ROUTING_LABELS.length, ROUTING_FORMS.length);
   assert.deepEqual(PRODUCIBLE_ROUTING_LABELS, ["capped <family>", "approved", "start <rule>", "session, <why rung 2 was skipped>", "fast",
-    "fast, effort <level>", "fast, at its limit", "session", "ceiling", "pinned", "pinned, effort <level>", "pinned, clamped",
-    "pool <i>/<len>", "pool <i>/<len>, effort <level>", "pool <i>/<len> + clamped"]);
+    "fast, effort <level>", "fast, at its limit", "session", "ceiling", "pinned", "pinned, effort <level>", "pinned, clamped"]);
 });
 
 test("every ladder outcome reads as its label; a form with no producer reads as none", slowTier(), () => {
@@ -359,12 +358,11 @@ test("every ladder outcome reads as its label; a form with no producer reads as 
     [`model ${S} (pinned, rung 1)`, "pinned"], [`model ${S} (pinned, review)`, "pinned"], [`model ${S} (pinned, rung 3, no stronger tier or effort)`, "pinned"],
     [`model ${S} (pinned, rung 2, effort xhigh)`, "pinned, effort xhigh"],
     [`model ${S} (pinned, clamped from ${O}, rung 1)`, "pinned, clamped"],
-    [`model ${S} (pooled: entry 1/2, rung 1)`, "pool 1/2"], [`model ${O} (pooled: entry 2/2, review)`, "pool 2/2"],
-    [`model ${S} (pooled: entry 1/2, rung 2, effort xhigh)`, "pool 1/2, effort xhigh"],
-    [`model ${S} (pooled: entry 2/2, clamped from ${O}, rung 3)`, "pool 2/2 + clamped"],
   ]) assert.equal(routingLabel(outcome), label, outcome);
   for (const old of [`model fast:${S} (auto: files=1, deps=none, steps=specified)`, "model session (auto: escalated on files=9)",
-    `model escalated:${O} (auto: approved escalation on files=9)`, `model ${S} (pooled: rung 1/2)`])
+    `model escalated:${O} (auto: approved escalation on files=9)`, `model ${S} (pooled: rung 1/2)`,
+    `model ${S} (pooled: entry 1/2, rung 1)`, `model ${O} (pooled: entry 2/2, review)`,
+    `model ${S} (pooled: entry 1/2, rung 2, effort xhigh)`, `model ${S} (pooled: entry 2/2, clamped from ${O}, rung 3)`])
     assert.equal(routingLabel(old), null, old);
   assert.equal(routingLabel(`${RESET_OUTCOME} 1 of 2: model fast:${S} (rung 2, effort xhigh)`), "fast, effort xhigh");
 });
@@ -373,7 +371,7 @@ test("an approved escalation and a capped one read as their own labels, ahead of
   assert.equal(routingLabel("model escalated:claude-opus-5-5 (approved escalation)"), "approved");
   assert.equal(routingLabel("model fast:claude-sonnet-5-5 (rung 1, capped: opus not approved)"), "capped opus");
   assert.equal(routingLabel("model session:claude-opus-5-5 (rung 3, capped: fable not approved)"), "capped fable");
-  assert.equal(routingLabel("model claude-sonnet-5-5 (pooled: entry 2/2, clamped from claude-opus-5-5, rung 3, capped: opus not approved)"), "capped opus");
+  assert.equal(routingLabel("model claude-sonnet-5-5 (pinned, clamped from claude-opus-5-5, rung 3, capped: opus not approved)"), "capped opus");
   assert.equal(routingLabel("model escalated:claude-opus-5-5 (auto)"), null);
   assert.equal(routingLabel("model session:claude-opus-5-5 (rung 3)"), "session");
 });

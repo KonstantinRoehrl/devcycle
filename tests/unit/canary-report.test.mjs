@@ -11,7 +11,7 @@ import { makeTempDir } from "../../scripts/temp-dir.mjs";
 const OK = { outcome: "success" };
 const FAIL = { outcome: "failure" };
 const SKIP = { outcome: "skipped" };
-const green = { install: OK, validate_marketplace: OK, validate_manifest: OK, hooks_tests: OK, marketplace_add: OK, plugin_install: OK, load_check: OK, pin: SKIP };
+const green = { install: OK, validate_marketplace: OK, validate_manifest: OK, hooks_tests: OK, driver_flags: OK, marketplace_add: OK, plugin_install: OK, load_check: OK, pin: SKIP };
 const pinWith = (outputs) => ({ outcome: "success", outputs: { install: "success", ...outputs } });
 
 
@@ -64,6 +64,11 @@ test("the pin's marketplace outage is infrastructure, not repo-side", () => {
   assert.deepEqual(outage({ load_check: FAIL }, { load_check: "failure" }), { verdict: "infrastructure", step: null });
   assert.deepEqual(outage({ plugin_install: FAIL, load_check: SKIP, plugin_install_confirm: FAIL }, {}), { verdict: "infrastructure", step: null });
   assert.equal(computeVerdict({ ...green, load_check: FAIL, pin: pinWith({ marketplace_add: "success", load_check: "failure" }) }).verdict, "repo-side", "a pin whose marketplaces were fine is judged as before");
+});
+
+test("a driver flag missing on latest and listed on the pin is a break; missing on both is repo-side", () => {
+  assert.deepEqual(computeVerdict({ ...green, driver_flags: FAIL, pin: pinWith({ driver_flags: "success" }) }), { verdict: "break", step: "driver_flags" });
+  assert.deepEqual(computeVerdict({ ...green, driver_flags: FAIL, pin: pinWith({ driver_flags: "failure" }) }), { verdict: "repo-side", step: "driver_flags" });
 });
 
 // --- what the bump PR does ---
@@ -403,9 +408,10 @@ test("the pin step re-runs a failed plugin install, and the run still fails when
   const text = workflow();
   const pinIf = text.match(/id: pin\n\s+if: >-\n((?:\s+.*\n)+?)\s+continue-on-error/)[1];
   assert.match(pinIf, /steps\.plugin_install\.outcome == 'failure'/);
+  assert.match(pinIf, /steps\.driver_flags\.outcome == 'failure'/);
   assert.match(text, /PLUGIN_INSTALL: \$\{\{ steps\.plugin_install\.outcome \}\}/);
   const failRun = text.match(/- name: Fail the run when any check failed\n\s+if: >-\n((?:\s+.*\n)+?)\s+run:/)[1];
-  for (const id of ["install", "validate_marketplace", "validate_manifest", "hooks_tests", "marketplace_add", "plugin_install", "load_check"]) {
+  for (const id of ["install", "validate_marketplace", "validate_manifest", "hooks_tests", "driver_flags", "marketplace_add", "plugin_install", "load_check"]) {
     assert.match(failRun, new RegExp(`steps\\.${id}\\.outcome == 'failure'`), `${id} missing from the final failure gate`);
   }
 });

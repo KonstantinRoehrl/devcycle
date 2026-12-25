@@ -1,0 +1,11 @@
+# run-record.mjs loads run-conditions.mjs through a dynamic import only to dodge an import ring that a four-line location rule closes
+- finding-kind: maintenance-finding
+- finding-id: import-cycle:73f83c98
+- culprit-kind: import-cycle
+- severity: low
+- confidence: verified
+- affected-files: scripts/run-record.mjs, scripts/run-conditions.mjs, scripts/reset-figures.mjs, scripts/depth-probe.mjs
+- first-seen: 2026-12-25
+- last-seen: 2026-12-25
+- passes: 1
+- verify: 

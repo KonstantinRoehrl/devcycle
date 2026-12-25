@@ -1,0 +1,11 @@
+# 1 semantic-duplicate item in semantic hashSession,sha256
+- finding-kind: maintenance-finding
+- finding-id: semantic-duplicate:1c50eb39
+- culprit-kind: semantic-duplicate
+- severity: medium
+- confidence: verified
+- affected-files: scripts/doctor.mjs
+- first-seen: 2026-12-25
+- last-seen: 2026-12-25
+- passes: 1
+- verify: 

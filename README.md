@@ -18,14 +18,12 @@ ledger that nets win savings against culprit cost, and a routing advisory that m
 model actually cost per accepted task — so the pipeline gets better the more you use
 it.
 
-Policy — what it may do with git, which models it runs, how deep reviews go — is
-configuration, not something you re-explain each session, and a single `profile` preset sets
-the cost-versus-rigor level for all of it at once. devcycle is built entirely on the
-[superpowers] plugin (a required dependency): superpowers is the toolkit, devcycle is the
-guide for using it as a repeatable pipeline. Brainstorming and debugging are upstream's,
-unmodified; devcycle adds the stages, gates, and mechanics around them, and ships compact
-native planning and execution engines that overlay their upstream counterparts only at the
-`thorough` profile. When others have likely solved your problem, or the design rests on facts
+Policy — what it may do with git, which models it runs — is configuration, not something you
+re-explain each session. devcycle is built entirely on the [superpowers] plugin (a required
+dependency): superpowers is the toolkit, devcycle is the guide for using it as a repeatable
+pipeline. Brainstorming and debugging are upstream's, unmodified; devcycle adds the stages,
+gates, and mechanics around them, and always runs planning and execution on its own compact
+native engines. When others have likely solved your problem, or the design rests on facts
 from outside your repo, brainstorm looks at how others solved it once it has its own approaches,
 tells you so in one line, lets you stop it, and records in the spec what the research changed or
 confirmed.
@@ -114,6 +112,8 @@ automatically from the official Claude Code plugin directory; afterwards
 Requires Claude Code 2.1.354 or later, the first release that runs Sonnet 5.6, which devcycle picks for
 unattended sessions and for the first attempt at each planned task. On an earlier release its hooks module also stays off.
 
+devcycle's hooks and scripts run on [Node.js](https://nodejs.org/), so `node` must be on the `PATH` Claude Code starts with. Without it every Bash call is blocked in every project where the plugin is enabled, because the hook that stops destructive git commands blocks a call it cannot check.
+
 On Windows, devcycle also needs [Git for Windows](https://gitforwindows.org/): its commands run in the Bash tool, the on-device stage launches the app through Git for Windows' `sh`, and stopping or listing processes uses its `ps` and `kill`. When devcycle cannot find one of them, it stops and names the missing tool; set `CLAUDE_CODE_GIT_BASH_PATH` to Git for Windows' `bin\bash.exe` if it is installed somewhere unusual.
 
 CI tests every change on two exact Claude Code versions, the floor above and a current release, both
@@ -188,9 +188,8 @@ re-checks and what it redoes before any stage work, so finished work is neither 
 **Add `.devcycle/` to the target repo's `.gitignore`** — none of it belongs in git history.
 What devcycle attempts to commit *outside* that directory is `docTrackingPolicy`'s call.
 
-`profile` is the one knob most people need — it sets the cost-versus-rigor level for the whole
-run at once. The full configuration surface is in
-[`docs/configuration/`](docs/configuration/README.md).
+Every setting has a working default, so devcycle runs without any configuration. The full
+configuration surface is in [`docs/configuration/`](docs/configuration/README.md).
 
 ## Troubleshooting
 
@@ -208,6 +207,9 @@ run at once. The full configuration surface is in
   Set the option in `/plugin configure`. Configured and still ignored under
   `claude --plugin-dir`? That load never sees configured values —
   [`docs/platform-notes.md`](docs/platform-notes.md) § (h).
+- **Every Bash call is blocked, in projects without a cycle too** — Claude Code cannot start the hook
+  that checks git commands, most often because `node` is not on its `PATH`. Install Node.js or fix the
+  `PATH`, then restart Claude Code; `claude plugin disable devcycle@devcycle` lifts the block meanwhile.
 - **A command fails on a path that starts with `/scripts/`** — a plugin script was named
   with `${CLAUDE_PLUGIN_ROOT}` in text that reached a shell, where that token is empty: Claude Code
   substitutes it into the plugin's command and agent content, and no shell has it. A dispatch brief
@@ -256,12 +258,11 @@ plugin ships. Start there.
   planning strategies).
   At the task cut planning also prints a projected dispatch, token and dollar figure
   (`scripts/plan-cost.mjs`, which prices each fast-tier dispatch on the model the model policy runs it on),
-  asks whether to proceed, switch strategy or reduce scope when an optional
-  `planningBudgetUSD` is exceeded, and can clear and resume mid-planning from disk, past the
-  drafting too, since the assembly, the checker and repair rounds and the plan gate are logged as each
-  finishes (`scripts/plan-resume.mjs`); the figure is labelled uncalibrated until a benchmark pass calibrates it
-  ([`docs/playbooks/planning-waves/README.md`](docs/playbooks/planning-waves/README.md) § Projected cost, the
-  budget and resume).
+  and can clear and resume mid-planning from disk, past the drafting too, since the assembly, the checker
+  and repair rounds and the plan gate are logged as each finishes (`scripts/plan-resume.mjs`); the figure
+  is labelled uncalibrated until a benchmark pass calibrates it
+  ([`docs/playbooks/planning-waves/README.md`](docs/playbooks/planning-waves/README.md) § Projected cost and
+  resume).
   The depth gate runs `scripts/depth-probe.mjs`, which asks `scripts/reset-rule.mjs` whether carrying the session, through the next stage at a stage change, costs more than a reset, and
   measures one transcript without loading doctor. Every `/devcycle:doctor` cost-analysis reply
   carries a per-version and per-stage overview, rendered by `scripts/doctor-overview.mjs` from
@@ -284,9 +285,7 @@ plugin ships. Start there.
   and duplication sweeps ship in it; its coverage statement names, per scanner, the source files that scanner does not read, and `run --ref` reads the findings store for the judgment at that ref. A tool that can run repo code runs only on that pass's consent. Beside
   them, the complexity sweep measures every function with lizard (radon as its Python
   fallback) against the repo's own linter thresholds and ranks files by complexity × churn; a
-  complex but stable file goes on a watch list rather than being verified, and at `thorough` the
-  history inspector's churn table (`finalize --history`) re-ranks the hotspots and raises those with
-  fix commits. The test-hygiene sweep reports disabled, hollow, redundant, obsolete and legacy tests, and `hygiene-sweep.mjs mutate` adds the tests StrykerJS or mutmut show would not notice the code changing, in a scratch copy of the tracked files on a separate consent. The plugin-only checks run only in devcycle's own source (`self-dev-check.mjs --is-source`).
+  complex but stable file goes on a watch list rather than being verified. The test-hygiene sweep reports disabled, hollow, redundant, obsolete and legacy tests, and `hygiene-sweep.mjs mutate` adds the tests StrykerJS or mutmut show would not notice the code changing, in a scratch copy of the tracked files on a separate consent. The plugin-only checks run only in devcycle's own source (`self-dev-check.mjs --is-source`).
 - The evidence-and-verification contract's gates: planning runs `scripts/plan-check.mjs` in its
   self-review — one fail-closed gate over eleven legs, including the gate-rules and
   authored-claims checks, which also runs on each drafted task and on the plan assembled from them — and, in

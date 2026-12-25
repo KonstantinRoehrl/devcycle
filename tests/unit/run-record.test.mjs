@@ -10,6 +10,7 @@ import platform from "../../workflows/lib/platform.js";
 import { repoSlug, hashSession, recordPath, gitToplevel, diffStats, runRows } from "../../scripts/run-record.mjs";
 import { readRunRecords } from "../../scripts/doctor.mjs";
 import { EFFORT_LEVELS } from "../../scripts/claude-settings.mjs";
+import { ROSTER, formatKnobsLine } from "../../scripts/resolve-knobs.mjs";
 
 const SCRIPT = fileURLToPath(new URL("../../scripts/run-record.mjs", import.meta.url));
 const REPO_ROOT = fileURLToPath(new URL("../..", import.meta.url));
@@ -62,7 +63,7 @@ test("new mints a run id and writes a schema-valid run line", () => {
   const runs = makeTempDir("runs-");
   const r = run(
     ["new", "--repo", "/tmp/demo", "--plugin-version", "0.13.0",
-     "--plugin-sha", "ded29c6", "--profile", "thorough", "--knob", "gitPolicy=open-pr"],
+     "--plugin-sha", "ded29c6", "--knobs", "gitPolicy=open-pr"],
     runs
   );
   assert.strictEqual(r.status, 0, r.stderr);
@@ -73,7 +74,7 @@ test("new mints a run id and writes a schema-valid run line", () => {
   const first = JSON.parse(readFileSync(p, "utf8").split("\n")[0]);
   assert.strictEqual(first.kind, "run");
   assert.strictEqual(first.schemaVersion, 1);
-  assert.strictEqual(first.profile, "thorough");
+  assert.strictEqual(first.profile, "standard");
   assert.deepStrictEqual(first.knobs, { gitPolicy: "open-pr" });
 });
 
@@ -81,7 +82,7 @@ test("append adds one line per call and never rewrites earlier lines", () => {
   const runs = makeTempDir("runs-");
   const runId = run(
     ["new", "--repo", "/tmp/demo2", "--plugin-version", "0.13.0",
-     "--plugin-sha", "ded29c6", "--profile", "lean"],
+     "--plugin-sha", "ded29c6"],
     runs
   ).stdout.trim();
   for (const task of ["1", "2"]) {
@@ -102,7 +103,7 @@ test("append rejects a missing required field before writing anything", () => {
   const runs = makeTempDir("runs-");
   const runId = run(
     ["new", "--repo", "/tmp/demo3", "--plugin-version", "0.13.0",
-     "--plugin-sha", "ded29c6", "--profile", "lean"],
+     "--plugin-sha", "ded29c6"],
     runs
   ).stdout.trim();
   const r = run(
@@ -120,35 +121,30 @@ test("new rejects a required field that is present but explicitly undefined", ()
   // --plugin-sha is omitted entirely, so flags["plugin-sha"] is JS `undefined`, and the object
   // literal in main() still sets pluginSha: undefined — "pluginSha" in obj is true even though
   // no real value exists. The pattern check on pluginSha (a controlled regex) would still catch
-  // this by accident; profile has no pattern, so route the assertion through the field with no
-  // pattern/enum guard to isolate the definedness bug specifically.
+  // this by accident; route the assertion through pluginVersion, the field with no pattern/enum
+  // guard, to isolate the definedness bug specifically.
   const r = run(
-    ["new", "--repo", "/tmp/demo6", "--plugin-sha", "ded29c6", "--profile", "thorough"],
+    ["new", "--repo", "/tmp/demo6", "--plugin-sha", "ded29c6"],
     runs
   );
   assert.notStrictEqual(r.status, 0);
   assert.match(r.stderr, /pluginVersion/);
 });
 
-test("a --knob or --json flag with no = does not crash the process", () => {
+test("a --json pair with no = is refused by name, never recorded as a garbled key", () => {
   const runs = makeTempDir("runs-");
-  const r = run(
-    ["new", "--repo", "/tmp/demo7", "--plugin-version", "0.13.0", "--plugin-sha", "ded29c6",
-     "--profile", "thorough", "--knob", "malformed-no-equals"],
-    runs
-  );
-  // Today: value.indexOf("=") returns -1, so value.slice(0, -1) and value.slice(0) silently
-  // produce a garbage key/value pair instead of failing loudly — the real bug is that this
-  // exits 0 with corrupted data rather than exit 1 with a clear message.
-  assert.notStrictEqual(r.status, 0);
-  assert.match(r.stderr, /--knob/);
+  const runId = run([...MINT, "--repo", "/tmp/demo7"], runs).stdout.trim();
+  const r = run(["append", "--repo", "/tmp/demo7", "--run", runId, "--kind", "session", "--sessionId", "s",
+    "--json", "malformed"], runs);
+  assert.equal(r.status, 1);
+  assert.equal(r.stderr, 'run-record: --json requires KEY=VALUE, got "malformed"\n');
 });
 
 test("append rejects an enum value the schema does not permit", () => {
   const runs = makeTempDir("runs-");
   const runId = run(
     ["new", "--repo", "/tmp/demo4", "--plugin-version", "0.13.0",
-     "--plugin-sha", "ded29c6", "--profile", "lean"],
+     "--plugin-sha", "ded29c6"],
     runs
   ).stdout.trim();
   const r = run(
@@ -167,7 +163,7 @@ test("append writes a session line carrying only a hash, never a raw session id"
   const runs = makeTempDir("runs-");
   const runId = run(
     ["new", "--repo", "/tmp/demo5", "--plugin-version", "0.13.0",
-     "--plugin-sha", "ded29c6", "--profile", "lean"],
+     "--plugin-sha", "ded29c6"],
     runs
   ).stdout.trim();
   const r = run(
@@ -185,7 +181,7 @@ test("append rejects a dispatch reviewRound below the schema's minimum", () => {
   const runs = makeTempDir("runs-");
   const runId = run(
     ["new", "--repo", "/tmp/demo8", "--plugin-version", "0.13.0",
-     "--plugin-sha", "ded29c6", "--profile", "lean"],
+     "--plugin-sha", "ded29c6"],
     runs
   ).stdout.trim();
   const r = run(
@@ -206,7 +202,7 @@ test("append rejects a dispatch retryIndex below the schema's minimum", () => {
   const runs = makeTempDir("runs-");
   const runId = run(
     ["new", "--repo", "/tmp/demo9", "--plugin-version", "0.13.0",
-     "--plugin-sha", "ded29c6", "--profile", "lean"],
+     "--plugin-sha", "ded29c6"],
     runs
   ).stdout.trim();
   const r = run(
@@ -225,7 +221,7 @@ test("append rejects a verdict round below the schema's minimum", () => {
   const runs = makeTempDir("runs-");
   const runId = run(
     ["new", "--repo", "/tmp/demo10", "--plugin-version", "0.13.0",
-     "--plugin-sha", "ded29c6", "--profile", "lean"],
+     "--plugin-sha", "ded29c6"],
     runs
   ).stdout.trim();
   const r = run(
@@ -242,7 +238,7 @@ test("append rejects a verdict blockingCount below the schema's minimum", () => 
   const runs = makeTempDir("runs-");
   const runId = run(
     ["new", "--repo", "/tmp/demo11", "--plugin-version", "0.13.0",
-     "--plugin-sha", "ded29c6", "--profile", "lean"],
+     "--plugin-sha", "ded29c6"],
     runs
   ).stdout.trim();
   const r = run(
@@ -283,7 +279,7 @@ test("new derives repoSlug from the real git toplevel, not the invoking cwd", ()
   mkdirSync(nestedDir, { recursive: true });
 
   const r = spawnSync(process.execPath, [SCRIPT, "new", "--plugin-version", "0.13.0",
-    "--plugin-sha", "ded29c6", "--profile", "thorough"], {
+    "--plugin-sha", "ded29c6"], {
     encoding: "utf8", cwd: nestedDir,
     env: { ...process.env, DEVCYCLE_RUNS_DIR: runs },
   });
@@ -586,8 +582,7 @@ test("the workload subcommand computes real git diff stats and writes a schema-v
 
 test("append --kind triage writes a schema-valid triage line", () => {
   const runs = makeTempDir("runs-triage-");
-  const mk = run(["new", "--plugin-version", "0.0.0", "--plugin-sha", "abcdef1",
-    "--profile", "standard"], runs);
+  const mk = run(["new", "--plugin-version", "0.0.0", "--plugin-sha", "abcdef1"], runs);
   const runId = mk.stdout.trim();
   const r = run(["append", "--run", runId, "--kind", "triage",
     "--requestKind", "bug", "--entryStage", "brainstorm"], runs);
@@ -601,8 +596,7 @@ test("append --kind triage writes a schema-valid triage line", () => {
 
 test("append --kind triage rejects a requestKind outside the enum", () => {
   const runs = makeTempDir("runs-triage-bad-");
-  const runId = run(["new", "--plugin-version", "0.0.0", "--plugin-sha", "abcdef1",
-    "--profile", "standard"], runs).stdout.trim();
+  const runId = run(["new", "--plugin-version", "0.0.0", "--plugin-sha", "abcdef1"], runs).stdout.trim();
   const r = run(["append", "--run", runId, "--kind", "triage",
     "--requestKind", "epic", "--entryStage", "brainstorm"], runs);
   assert.notStrictEqual(r.status, 0);
@@ -611,8 +605,7 @@ test("append --kind triage rejects a requestKind outside the enum", () => {
 
 test("append --kind triage records size when a short path was confirmed, and refuses an unknown size", () => {
   const runs = makeTempDir("runs-triage-size-");
-  const runId = run(["new", "--plugin-version", "0.0.0", "--plugin-sha", "abcdef1",
-    "--profile", "standard"], runs).stdout.trim();
+  const runId = run(["new", "--plugin-version", "0.0.0", "--plugin-sha", "abcdef1"], runs).stdout.trim();
   const ok = run(["append", "--run", runId, "--kind", "triage",
     "--requestKind", "feature", "--entryStage", "fast-path", "--size", "routine"], runs);
   assert.strictEqual(ok.status, 0, ok.stderr);
@@ -686,7 +679,7 @@ test("dispatch: agentId is accepted and optional", () => {
 });
 
 function newRun(runs, repo) {
-  return run(["new", "--repo", repo, "--plugin-version", "0.23.0", "--plugin-sha", "ded29c6", "--profile", "lean"], runs).stdout.trim();
+  return run(["new", "--repo", repo, "--plugin-version", "0.23.0", "--plugin-sha", "ded29c6"], runs).stdout.trim();
 }
 const lastLine = (repo, runId) => JSON.parse(readFileSync(recordPath(repo, runId), "utf8").trim().split("\n").at(-1));
 
@@ -923,7 +916,7 @@ test("writeLine is exported and appends one validated row to the run's record", 
 
 // Each subcommand parses its argv through scripts/cli-flags.mjs, so a flag it never reads is an
 // error instead of a value that silently vanishes from the row.
-const MINT = ["new", "--plugin-version", "0.13.0", "--plugin-sha", "ded29c6", "--profile", "standard"];
+const MINT = ["new", "--plugin-version", "0.13.0", "--plugin-sha", "ded29c6"];
 
 test("new refuses an unrecognised flag and writes no run line", () => {
   const runs = makeTempDir("runs-");
@@ -1007,48 +1000,69 @@ test("a value flag followed by another flag names the valueless one", () => {
   assert.equal(r.stderr, "run-record: --stage requires a value\n");
 });
 
-test("a cycle-start mint with one --knob per knob still records every knob", () => {
+const KNOB_VALUES = Object.fromEntries(ROSTER.map(({ key, fallback }) => [key, fallback]));
+
+test("new --knobs records every setting of the resolver's line", () => {
   const runs = makeTempDir("runs-");
-  const knobs = {
-    gitPolicy: "open-pr", onDeviceGate: "auto",
-    implementerModel: "auto", taskReviewerModel: "auto", branchReviewModel: "auto",
-    walkthroughModel: "auto",
-  };
-  const r = run([...MINT, "--repo", "/tmp/demo-flags9",
-    ...Object.entries(knobs).flatMap(([k, v]) => ["--knob", `${k}=${v}`])], runs);
+  const line = formatKnobsLine({ ...KNOB_VALUES, gitPolicy: "open-pr", drivePlugins: "one,two" });
+  const r = run([...MINT, "--repo", "/tmp/demo-knobs1", "--knobs", line], runs);
   assert.equal(r.status, 0, r.stderr);
-  const row = JSON.parse(readFileSync(recordPath("/tmp/demo-flags9", r.stdout.trim()), "utf8"));
-  assert.deepEqual(row.knobs, knobs);
+  const row = JSON.parse(readFileSync(recordPath("/tmp/demo-knobs1", r.stdout.trim()), "utf8"));
+  assert.deepEqual(row.knobs, { ...KNOB_VALUES, gitPolicy: "open-pr", drivePlugins: "one,two" });
 });
 
-test("a run minted before crossModelReview was retired still records it and reads back", () => {
+test("new --knobs refuses a line that names no setting, and writes no run line", () => {
   const runs = makeTempDir("runs-");
-  const r = run([...MINT, "--repo", "/tmp/demo-flags-retired", "--knob", "crossModelReview=false", "--knob", "gitPolicy=open-pr"], runs);
+  const r = run([...MINT, "--repo", "/tmp/demo-knobs2", "--knobs", "knobs:"], runs);
+  assert.equal(r.status, 1);
+  assert.equal(r.stderr, "run-record: --knobs names no setting: pass the knobs: line scripts/resolve-knobs.mjs printed\n");
+  assert.equal(existsSync(runs) ? readdirSync(runs).length : 0, 0);
+});
+
+test("new records the standard profile on every header and refuses --profile", () => {
+  const runs = makeTempDir("runs-");
+  const r = run([...MINT, "--repo", "/tmp/demo-profile1", "--knobs", "knobs: gitPolicy=open-pr"], runs);
   assert.equal(r.status, 0, r.stderr);
-  const row = JSON.parse(readFileSync(recordPath("/tmp/demo-flags-retired", r.stdout.trim()), "utf8"));
-  assert.deepEqual(row.knobs, { crossModelReview: "false", gitPolicy: "open-pr" });
-  // readRunRecords keys a run by its session rows, so a bare mint reads back as nothing.
-  const session = run(["append", "--run", r.stdout.trim(), "--repo", "/tmp/demo-flags-retired",
-    "--kind", "session", "--sessionId", "s"], runs);
+  const row = JSON.parse(readFileSync(recordPath("/tmp/demo-profile1", r.stdout.trim()), "utf8"));
+  assert.deepEqual([row.profile, row.knobs], ["standard", { gitPolicy: "open-pr" }]);
+  const refused = run([...MINT, "--repo", "/tmp/demo-profile2", "--profile", "lean"], runs);
+  assert.equal(refused.status, 1);
+  assert.match(refused.stderr, /unrecognised flag --profile/);
+});
+
+test("new takes the settings as one line, never one flag per setting", () => {
+  const runs = makeTempDir("runs-");
+  const r = run([...MINT, "--repo", "/tmp/demo-knobs3", "--knob", "gitPolicy=open-pr"], runs);
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /unrecognised flag --knob/);
+});
+
+// The header of an older run holds settings `new` no longer reads off the resolver's line, so the
+// minted header is rewritten on disk. readRunRecords keys a run by its session rows.
+function readBackWithKnobs(repo, knobs) {
+  const runs = makeTempDir("runs-");
+  const r = run([...MINT, "--repo", repo], runs);
+  assert.equal(r.status, 0, r.stderr);
+  const path = recordPath(repo, r.stdout.trim());
+  writeFileSync(path, JSON.stringify({ ...JSON.parse(readFileSync(path, "utf8")), knobs }) + "\n");
+  const session = run(["append", "--run", r.stdout.trim(), "--repo", repo, "--kind", "session", "--sessionId", "s"], runs);
   assert.equal(session.status, 0, session.stderr);
-  const record = readRunRecords(runs).get(hashSession("s"));
-  assert.deepEqual(record?.knobs, { crossModelReview: "false", gitPolicy: "open-pr" });
+  return readRunRecords(runs).get(hashSession("s"))?.knobs;
+}
+
+test("a run minted before crossModelReview was retired still records it and reads back", () => {
+  const knobs = { crossModelReview: "false", gitPolicy: "open-pr" };
+  assert.deepEqual(readBackWithKnobs("/tmp/demo-flags-retired", knobs), knobs);
 });
 
 test("a run minted before reviewDepth was retired still records it and reads back", () => {
-  const runs = makeTempDir("runs-");
-  const r = run([...MINT, "--repo", "/tmp/demo-flags-retired-depth", "--knob", "reviewDepth=panel", "--knob", "gitPolicy=open-pr"], runs);
-  assert.equal(r.status, 0, r.stderr);
-  const row = JSON.parse(readFileSync(recordPath("/tmp/demo-flags-retired-depth", r.stdout.trim()), "utf8"));
-  assert.deepEqual(row.knobs, { reviewDepth: "panel", gitPolicy: "open-pr" });
+  const knobs = { reviewDepth: "panel", gitPolicy: "open-pr" };
+  assert.deepEqual(readBackWithKnobs("/tmp/demo-flags-retired-depth", knobs), knobs);
 });
 
 test("a run minted before subagentBudget was retired still records it and reads back", () => {
-  const runs = makeTempDir("runs-");
-  const r = run([...MINT, "--repo", "/tmp/demo-flags-retired-budget", "--knob", "subagentBudget=warn", "--knob", "gitPolicy=open-pr"], runs);
-  assert.equal(r.status, 0, r.stderr);
-  const row = JSON.parse(readFileSync(recordPath("/tmp/demo-flags-retired-budget", r.stdout.trim()), "utf8"));
-  assert.deepEqual(row.knobs, { subagentBudget: "warn", gitPolicy: "open-pr" });
+  const knobs = { subagentBudget: "warn", gitPolicy: "open-pr" };
+  assert.deepEqual(readBackWithKnobs("/tmp/demo-flags-retired-budget", knobs), knobs);
 });
 
 test("a session row for a resumed closed cycle records stage done", () => {
@@ -1367,8 +1381,7 @@ test("runRows reads one run's record from the repo's runs dir, skipping a torn l
 
 test("append --kind event spec-review carries specSource, and refuses an unknown source", () => {
   const runs = makeTempDir("runs-spec-source-");
-  const runId = run(["new", "--plugin-version", "0.0.0", "--plugin-sha", "abcdef1",
-    "--profile", "standard"], runs).stdout.trim();
+  const runId = run(["new", "--plugin-version", "0.0.0", "--plugin-sha", "abcdef1"], runs).stdout.trim();
   const ok = run(["append", "--run", runId, "--kind", "event", "--event", "spec-review",
     "--stage", "brainstorm", "--result", "pass", "--specSource", "ticket"], runs);
   assert.strictEqual(ok.status, 0, ok.stderr);
@@ -1383,8 +1396,7 @@ test("append --kind event spec-review carries specSource, and refuses an unknown
 
 test("append --kind session records the stage a resume names, and refuses one outside the enum", () => {
   const runs = makeTempDir("runs-session-stage-");
-  const runId = run(["new", "--plugin-version", "0.0.0", "--plugin-sha", "abcdef1",
-    "--profile", "standard"], runs).stdout.trim();
+  const runId = run(["new", "--plugin-version", "0.0.0", "--plugin-sha", "abcdef1"], runs).stdout.trim();
   const ok = run(["append", "--run", runId, "--kind", "session", "--sessionId", "s-1", "--stage", "execution"], runs);
   assert.strictEqual(ok.status, 0, ok.stderr);
   const row = readFileSync(recordPath(gitToplevel(process.cwd()), runId), "utf8")
@@ -1454,7 +1466,7 @@ function mintIn(records, env = {}) {
   const dir = join(projects, platform.projectSlug(repo));
   mkdirSync(dir);
   if (records) writeFileSync(join(dir, `${SESSION_ID}.jsonl`), records.map((o) => JSON.stringify(o)).join("\n") + "\n");
-  const r = run(["new", "--plugin-version", "0.13.0", "--plugin-sha", "ded29c6", "--profile", "standard"], makeTempDir("runs-"),
+  const r = run(["new", "--plugin-version", "0.13.0", "--plugin-sha", "ded29c6"], makeTempDir("runs-"),
     { cwd: repo, env: { CLAUDE_CODE_SESSION_ID: SESSION_ID, CLAUDE_DOCTOR_PROJECTS: projects, ...env } });
   assert.strictEqual(r.status, 0, r.stderr);
   assert.match(r.stdout, /^[0-9a-f]{16}\n$/, "the run id is the only stdout");
@@ -1489,7 +1501,7 @@ test("new records unknown for a condition it cannot read or whose form is not th
 test("new --repo takes the base commit from that checkout, not the one it is called from", () => {
   const [repo, caller] = [makeRepo(), makeRepo()];
   gitIn(repo, "commit", "-q", "--allow-empty", "-m", "only here");
-  const r = run(["new", "--repo", repo, "--plugin-version", "0.13.0", "--plugin-sha", "ded29c6", "--profile", "standard"],
+  const r = run(["new", "--repo", repo, "--plugin-version", "0.13.0", "--plugin-sha", "ded29c6"],
     makeTempDir("runs-"), { cwd: caller });
   assert.strictEqual(r.status, 0, r.stderr);
   assert.strictEqual(lastRow(repo, r.stdout.trim(), "run").baseCommit, gitIn(repo, "rev-parse", "HEAD"));
@@ -1504,7 +1516,7 @@ test("the schema's model pattern and effort list match the ones new writes by", 
 
 test("new outside a git repository records an unknown base commit", () => {
   const dir = makeTempDir("rr-no-repo-");
-  const r = run(["new", "--plugin-version", "0.13.0", "--plugin-sha", "ded29c6", "--profile", "standard"], makeTempDir("runs-"), { cwd: dir });
+  const r = run(["new", "--plugin-version", "0.13.0", "--plugin-sha", "ded29c6"], makeTempDir("runs-"), { cwd: dir });
   assert.strictEqual(r.status, 0, r.stderr);
   assert.strictEqual(lastRow(gitToplevel(dir), r.stdout.trim(), "run").baseCommit, "unknown");
 });

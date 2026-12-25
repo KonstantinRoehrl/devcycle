@@ -1,0 +1,11 @@
+# The mining step of the learning playbook carries the subagent's record schema and grounding rules, which a script already enforces
+- finding-kind: maintenance-finding
+- finding-id: wholesale-context-load:d0eca460
+- culprit-kind: wholesale-context-load
+- severity: low
+- confidence: verified
+- affected-files: playbooks/learning-from-sessions.md
+- first-seen: 2026-12-25
+- last-seen: 2026-12-25
+- passes: 1
+- verify: 

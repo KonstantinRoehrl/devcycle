@@ -1,0 +1,11 @@
+# The hook that runs on every subagent stop loads 71 modules because four scripts import each other in a ring
+- finding-kind: maintenance-finding
+- finding-id: import-cycle:198b6dd2
+- culprit-kind: import-cycle
+- severity: medium
+- confidence: verified
+- affected-files: scripts/dispatch-health.mjs, scripts/task-dispatch.mjs, scripts/base-proof.mjs, scripts/capture-evidence.mjs, hooks/dispatch-sensor.mjs
+- first-seen: 2026-12-25
+- last-seen: 2026-12-25
+- passes: 1
+- verify: 

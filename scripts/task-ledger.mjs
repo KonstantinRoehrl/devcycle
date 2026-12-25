@@ -61,7 +61,7 @@ export function ledgerPlanText(ledgerPath) {
   return existsSync(planPath) ? readFileSync(planPath, "utf8") : null;
 }
 
-// That text for a plan task: null too for an id that is no plan task number (`fast`, `sweep`).
+// That text for a plan task: null too for an id that is no plan task number (`fast`).
 const taskPlanText = (ledgerPath, task) => (/^\d+$/.test(task) ? ledgerPlanText(ledgerPath) : null);
 
 // A task's gate command through the ledger's plan, or null when there is none to resolve.

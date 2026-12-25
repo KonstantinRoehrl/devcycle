@@ -14,7 +14,7 @@ import { LEDGER_LINE_RE, LEDGER_PLAN_RE, parseLedgerLine, rejectedOutcome } from
 import { LEDGER_RUN_RE } from "./ledger-slot.mjs";
 import { KNOB_RENAMES } from "./resolve-knobs.mjs";
 
-export const CURRENT_FORMAT = 2;
+export const CURRENT_FORMAT = 3;
 
 const STATE = "state.md";
 const LEDGER = "ledger.md";
@@ -64,11 +64,32 @@ function migrateOneToTwo(files) {
   return { files: { ...files, [LEDGER]: lines.join("\n") }, notes: [`${LEDGER}: ${what} now ${uncounted === 1 ? "counts" : "count"} as blocking, so a retried task can still move to a stronger model`] };
 }
 
+// Format 2 could leave a task mid-way through the mechanical sweep, which no longer exists: its last
+// line, or the last before the user's answer, is one the sweep wrote. Such a task starts over as an
+// ordinary one, so its lines stop being events and stay readable behind a prefix. A task the sweep
+// already handed to a review or a commit keeps its lines, whose rows are the ordinary ones.
+const SWEEP_OUTCOME = /\bsweep\b|\bapplied-none\b|\bdirty-targets\b/;
+const RETIRED_LINE = "sweep removed, task starts over: ";
+
+function migrateTwoToThree(files) {
+  const ledger = files[LEDGER];
+  if (ledger === null || ledger.match(LEDGER_PLAN_RE)?.[1] !== planOf(files[STATE])) return { files, notes: [] };
+  const lastStep = new Map();
+  for (const entry of eventLines(ledger).map(parseLedgerLine))
+    if (entry.event !== "user-decision" || entry.outcome.startsWith("sweep dirty-targets")) lastStep.set(entry.task, entry);
+  const restarted = new Set([...lastStep].filter(([task, { outcome }]) => /^\d+$/.test(task) && SWEEP_OUTCOME.test(outcome)).map(([task]) => task));
+  if (restarted.size === 0) return { files, notes: [] };
+  const lines = ledger.split("\n").map((line) => (restarted.has(parseLedgerLine(line)?.task) ? `${RETIRED_LINE}${line}` : line));
+  const notes = [...restarted].map((task) => `${LEDGER}: task ${task} was part-way through the removed mechanical sweep and now runs as an ordinary task; its files may already hold some of the sweep's edits`);
+  return { files: { ...files, [LEDGER]: lines.join("\n") }, notes };
+}
+
 // No gaps from 0, and never retired, so every older format always has a path. `renames` maps a
 // retired stage name to its replacement: the settle rewrites the row, and validate check 29 reads it.
 export const MIGRATIONS = [
   { from: 0, to: 1, renames: {}, migrate: migrateZeroToOne },
   { from: 1, to: 2, renames: {}, migrate: migrateOneToTwo },
+  { from: 2, to: 3, renames: { sweep: "fast-path" }, migrate: migrateTwoToThree },
 ];
 
 export function formatVerdict(text, current = CURRENT_FORMAT) {
@@ -97,6 +118,11 @@ export function stampFormat(text, n) {
 }
 
 const readIfPresent = (path) => (existsSync(path) ? readFileSync(path, "utf8") : null);
+
+// Whether the 2 to 3 step restarted this task. Its report is relayed once; the retired lines stay, so a
+// later session reads the fact from them.
+export const restartedFromSweep = (ledgerPath, task) => (readIfPresent(ledgerPath) ?? "").split("\n")
+  .some((line) => line.startsWith(RETIRED_LINE) && parseLedgerLine(line.slice(RETIRED_LINE.length))?.task === task);
 
 function applySteps(files, from, { migrations, current, answer }) {
   let next = files;

@@ -100,15 +100,6 @@ docs page says so, and the `sub-agents` page names it for choosing the Opus vers
 and nobody has probed their effect on a driven run. It is left rather than fixed because what the
 driver strips is not changed on an unprobed effect.
 
-### Sweep tasks' ledger lines carry no idempotency key (low)
-
-The task scripts append every ledger line under a lockfile with a `key=` that makes a crash re-run
-append nothing twice, but a sweep task's `dispatched outcome=sweep` and `report-received` lines are
-still appended by hand as `references/sweep-execution.md` describes, with no key and no lock. A
-driven session that dies between a sweep's dispatch and its report, then re-runs it, can leave a
-duplicate line; the resume table still reads the task's position correctly, so the cost is a noisier
-ledger, not a wrong resume.
-
 ### A starter killed while reclaiming a stale lock blocks the next start (low)
 
 A driver replaces a stale `.devcycle/drive.lock` only while it holds a second file,
@@ -197,10 +188,6 @@ Limits of devcycle on Windows outside the driver, recorded with why each was lef
 
 A launcher that starts a server in the background and exits leaves a process group with no leader. On macOS and Linux the stop signals what remains, since the kernel never gives a live group's id to another process. Git for Windows gives no such guarantee: it hands out any pid no live process holds, the old group's id included. So on Windows `scripts/on-device-launch.mjs stop` signals nothing there: it keeps the entry, exits non-zero, and prints the `kill -- -<pgid>` to run from Git Bash once you have checked the group is your app's.
 
-### On Windows, a sweep's verify command can leave a background process running until the sweep ends (low)
-
-A verify command that starts a process in the background and exits leaves it in a group with no leader. `run()` in `workflows/lib/agent-cli.js` ends the command's group only while its shell is alive, for the reason above, so what remains runs on until `workflows/mechanical-sweep.js` exits and Windows ends the processes Node started without `detached`.
-
 ## Branch diff file — `scripts/review-diff.mjs`
 
 ### A branch that commits the review directory as a symlink moves the diff file outside it (low)
@@ -228,15 +215,17 @@ browser cases were run on fixture hook inputs (2026-12-02); the driver-lock, `$(
 cases were traced from the code, not run. It is left rather than fixed because the pass that found
 it changed no hook behaviour.
 
-### A quoted assignment holding a space hides the git after it (medium)
+### An assignment or option can make a read-only git run a command (medium)
 
-`X='a b' git stash`, `PAGER='less -R' git reset --hard` and, for a reviewer, the read-only-looking
-`GIT_EXTERNAL_DIFF='git stash;:' git diff` are allowed for reviewers and on the main thread, in a
-cycle and under a driver's lock. The guard splits a command into words on whitespace before it reads
-quotes (`segmentTokens`), so it drops `X='a` as an assignment and takes `b'` for the command; the git
-after it is never judged. It was found in the driver branch's last review round, where a quote-aware
-word split could no longer be re-reviewed. Until it is fixed, never put a quoted
-assignment containing a space in front of git.
+`GIT_EXTERNAL_DIFF=<command> git diff` and `git -c core.pager=<command> log` are allowed for a
+dispatch, because the guard judges the subcommand and not what the variable or setting makes git
+start. A `-c` value holding a space is also read split there, which refuses it only when the word
+after the space is no read-only subcommand: a dispatch is denied `git -c 'core.pager=sh x' log`, and
+the harmless `git -c 'user.name=A B' log` with it, but not `git -c 'core.pager=rm log' log`. The main
+thread reads a value that only names who commits (`user.name`, `author.email` and the like) whole. A
+`git stash` named in such a variable is not seen there either. It is left because telling which
+variables and settings git runs as commands needs a list of its own. Never put such an assignment or
+`-c` setting in front of a read-only git.
 
 ### Some spellings still hide a git or its subcommand (low)
 
@@ -248,11 +237,46 @@ Each of these is allowed where its plain spelling is denied:
   word `git`), `strace --output f git $SUB` (only `-o` is known to take a value) and `env -a x git $X`;
 - a shell behind a recognised launcher at a pipe's end — `echo git stash | env sh`, `| sudo sh`,
   `| timeout 5 sh`, reviewers included: only a bare shell or `xargs <shell>` there is read as
-  running its input.
+  running its input;
+- a closing `)` with a redirection glued to it, on the main thread — `(git stash)2>/dev/null`: the
+  subcommand reads as `stash)2`, which a dispatch is refused;
+- an appending or indexed assignment, a negated subshell and a C-style loop with a brace body —
+  `X+=1 git stash`, `X[0]=1 git stash`, `!(git stash)`, `for ((;;)) { git stash; }`, reviewers included;
+- a quoted option that writes — `git log "--output=x"`, for a dispatch: only the bare option is read;
+- a command kept in an array and run from it — `c=(git stash); "${c[@]}"`, reviewers included: only a
+  value stored as one word is read as a script;
+- a `{ …; }` group, `if` or loop piped into a shell, and a pipe into a shell inside a heredoc that a shell
+  runs — `{ echo 'git stash'; } | sh`, reviewers included: only the command next to the pipe is read, and
+  only on the line itself; nor is a here-string that command reads (`cat <<< 'git stash' | sh`);
+- redirections only zsh reads that way — `git {fd}>x stash`, `git >! x stash`, `git >>| x stash`,
+  `git &>| x stash`: `{fd}` or the file's name is taken for the subcommand, which a dispatch is
+  refused;
+- `rtk` in front of another launcher — `rtk sh -c 'git stash'`, `rtk env git stash`, reviewers
+  included — and, on the main thread, a push behind both: `env rtk git push origin main`.
 
-They were found in the driver branch's last review round; each fix is a grammar rule of its own that
-could no longer be re-reviewed. Write git and its subcommand plainly, and stop the driver before
-scripting git through a launcher.
+The first three were found in the driver branch's last review round and the others while #731 was
+reviewed. Each is rare and needs a grammar rule of its own, so they are left for a change that can
+review those rules. Write git and its subcommand plainly, and stop the driver before scripting git
+through a launcher.
+
+### Harmless text that quotes a git command can be refused (low)
+
+A value the line stores and expands is judged as a script when any command on the line runs text it is
+handed (a launcher, `.`, `source`, `trap`, find's `-exec`, an interpreter given code, or a variable as the
+command word), because the guard does not track which command receives it. A dispatch is therefore denied
+`PATTERN='git (reset|stash)'; timeout 30 rg "$PATTERN" docs`, and the main thread of a cycle too when
+the value itself reads as a `git stash` (`PATTERN='git stash'; rg "$PATTERN" docs | xargs wc`). Prose
+with an apostrophe is refused there when it holds the word git, because its quotes do not close
+(`MSG="docs: don't stash while git is shared"; timeout 60 git commit -m "$MSG"`): a second piece may close
+them, so passing it let a real script through. Without such a command on the line all of these are
+allowed. It is left because following only shells would miss `ssh host "echo x; $CMD"`. Write the pattern
+or the message into the command itself, or give the message as a file.
+
+A dispatch is also denied a heredoc that writes a compact JSON array quoting a git in backticks
+(``["see `git grep` now"]``) when an interpreter given code and another program follow on the line. A
+JSON object on one line is allowed unless its first key is empty or holds a `$` or a backslash; the array
+is left because an unquoted `[` starts a pattern the shell may expand into a command. Write the file with
+the Write tool.
 
 ### A launcher the guard does not recognise runs any git it is handed (low)
 

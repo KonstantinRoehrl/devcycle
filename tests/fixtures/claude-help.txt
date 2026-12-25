@@ -1,0 +1,22 @@
+Usage: claude [options] [command] [prompt]
+
+Claude Code - starts an interactive session by default, use -p/--print for
+non-interactive output
+
+Options:
+  --disallowedTools, --disallowed-tools <tools...>  Tool names to deny
+  --effort <level>                      Effort level for the current session
+  --mcp-config <configs...>             Load MCP servers from JSON files or
+                                        strings
+  --model <model>                       Model for the current session
+  --output-format <format>              Output format (only works with --print):
+                                        "text", "json" or "stream-json"
+  --permission-mode <mode>              Permission mode to use for the session
+  -p, --print                           Print response and exit (useful for
+                                        pipes)
+  --settings <file-or-json>             Settings file or JSON string to load
+  --strict-mcp-config                   Only use MCP servers from --mcp-config
+  --verbose                             Override the verbose setting
+
+Commands:
+  plugin                                Manage plugins

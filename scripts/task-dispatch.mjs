@@ -1,9 +1,10 @@
 #!/usr/bin/env node
 // Called once per implementer or reviewer dispatch, immediately before it: writes the brief the
 // coordinator composed (stdin) — an implementer's with its matched lessons and gate command filled
-// in, every plugin-root placeholder replaced — appends the dispatch's ledger line, and keeps its start time and session for the
-// `dispatch` run-record row task-intake writes later and for dispatch-health.mjs, which binds the
-// agent to it. A session that dies mid-dispatch therefore still leaves the line that tells the
+// in (and, for a task a format migration restarted, a warning that its files may hold earlier edits),
+// every plugin-root placeholder replaced — appends the dispatch's ledger line, and keeps its start
+// time and session for the `dispatch` run-record row task-intake writes later and for
+// dispatch-health.mjs, which binds the agent to it. A session that dies mid-dispatch therefore still leaves the line that tells the
 // resume table where the task stood. A reviewer dispatch takes the task's next review round only,
 // and moves aside any findings file already at that round's path, so the verdict task-verdict
 // reads back is this dispatch's reviewer's or none. A `--reattempt` dispatch re-sends the brief an
@@ -20,13 +21,14 @@ import { spawnSync } from "node:child_process";
 import { atomicWrite } from "./atomic-write.mjs";
 import { baseProofState } from "./base-proof.mjs";
 import { PLUGIN_ROOT_PLACEHOLDER } from "./citation-grammar.mjs";
+import { restartedFromSweep } from "./cycle-format.mjs";
 import { resolveDepth } from "./depth-probe.mjs";
 import { holdsDriveToken } from "./drive-lock.mjs";
 import { decidingRow } from "./drive-row.mjs";
 import { isMain } from "./is-main.mjs";
 import { matchedLessons } from "./lesson-match.mjs";
 import { fieldText } from "./md-field.mjs";
-import { loadTable, parsePool, rank } from "./model-pool.mjs";
+import { loadTable, parsePin, rank } from "./model-tiers.mjs";
 import { ownScript } from "./own-script.mjs";
 import { attemptFacts, CAPPED_OUTCOME_RE, cappedOutcome, ceilingFrom, classStepOf, escalationPlanHash, escalationTarget, loadPolicy, parseEscalateToken, ranModelOf, resolveRole } from "./model-policy.mjs";
 import { parseRecordedLine } from "./resolve-knobs.mjs";
@@ -62,6 +64,10 @@ const gateLine = (cmd, evidenceClass) =>
     ? `, byte for byte the same command (${BEFORE_AFTER_OWNER}).\n`
     : `; if a sibling's uncommitted red forces a narrower after, keep the before on this command ` +
       `and declare the narrowing with a \`- Narrowing:\` line (${BEFORE_AFTER_OWNER}).\n`);
+
+// For a task restarted out of the removed sweep, whose implementer would otherwise apply an edit twice.
+const EARLIER_EDITS = "**Earlier edits:** this task was part-way through the removed mechanical sweep, so its listed files " +
+  "may already hold some of the sweep's edits. Check what each file holds before changing it, and apply no edit twice.\n";
 
 // A task's own test command, pinned in the plan or named by its steps, is its capture command in every
 // wave: the whole gate still runs at commit in an isolated worktree, where no sibling's edit reaches it.
@@ -288,7 +294,7 @@ export function routeDispatch({ role, root, ledger, task, orchestrator, stepsUns
     knob = requested;
   }
   const { model, dispatch, effort, tier, rung, outcome } = resolveRole(policyRole, { ceiling, driven, knob, facts, escalation });
-  const asked = requested || (parsePool(knob).kind === "unset" ? undefined : knob);
+  const asked = requested || parsePin(knob);
   const routing = {
     role, ...(rung === null ? {} : { rung }), tier, effort, ceiling,
     ...(asked ? { requestedModel: asked } : {}),
@@ -360,7 +366,8 @@ export function dispatch(argv, brief, cwd = process.cwd()) {
     // and the evidence check agree with no hand slicing (references/evidence.md § File-backed evidence).
     const gate = role === "implementer" ? taskGate(ledger, task) : null;
     filled = role === "implementer" ? withLessons(brief, root, ledger, task) : { text: brief };
-    const tail = briefTail(gate, captureCmd);
+    const warning = role === "implementer" && restartedFromSweep(resolve(cwd, ledger), task) ? `\n${EARLIER_EDITS}` : "";
+    const tail = `${warning}${briefTail(gate, captureCmd)}`;
     const body = withPluginRoot(tail ? `${filled.text.replace(/\n*$/, "\n")}${tail}` : filled.text);
     atomicWrite(join(root, briefPath), body);
   }
