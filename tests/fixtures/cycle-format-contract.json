@@ -2,7 +2,7 @@
   "format": 2,
   "retiredKnobs": [
     "crossModelReview", "subagentBudget", "reviewDepth", "implementerModel", "taskReviewerModel", "branchReviewModel",
-    "walkthroughModel", "planningBudgetUSD", "learnStalenessSessions", "learnStalenessDays", "learnSessionCap"
+    "walkthroughModel", "planningBudgetUSD", "learnStalenessSessions", "learnStalenessDays", "learnSessionCap", "profile"
   ],
   "stages": [
     "scoping",

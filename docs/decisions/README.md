@@ -5,6 +5,16 @@ reversal have somewhere to point. Newest first. Each entry: the decision, why, a
 supersedes. Historical documents (the dry-run report, platform notes, the founding spec)
 are evidence of their moment — they get a forward pointer here, never a rewrite.
 
+## 2026-12-24 — One rigor level (#600)
+
+**Decision:** the `profile` setting leaves, and every run does what `standard` did. The user approved it on 2026-12-24. With it go the upstream planning and execution overlays of `thorough`, the history inspector, raw-transcript mining, and the shorter and longer limits of `lean` and `thorough`. A stored value and a `profile=` token on an old `knobs:` line are ignored silently. Run records keep the `profile` field, so doctor still compares old versions.
+
+**Why:** of 332 recorded runs, 277 used `standard`, 54 `thorough`, the last on 2026-09-10, and one `lean`. Each dimension the other two levels changed was a second path to keep correct in prose, scripts and tests.
+
+**Cost:** a `thorough` plan that was in progress during the update starts drafting again.
+
+**Supersedes:** "one `profile` knob sizes the pipeline; an unset knob takes the profile's value" and "`lean` and `standard` run devcycle-native engines; upstream overlays move to `thorough`" (both 2026-07-26).
+
 ## 2026-12-24 — One model setting, no learn or budget settings (#600)
 
 **Decision:** eight settings leave and one arrives. `subagentModel`, `auto` or one model id, replaces the four per-role model options for implementers, task reviewers, branch review and the on-device walkthrough. The planning budget and the three learn settings have no replacement: planning prints its estimate, and `scripts/dream.mjs` fixes the learn limits. A removed setting is ignored silently, whether `settings.json` stores it or an old `knobs:` line names it. `scripts/model-pool.mjs` had a command line nothing called, so it leaves no forwarding stub.

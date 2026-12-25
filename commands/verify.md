@@ -13,7 +13,6 @@ Resolve knobs first, per `${CLAUDE_PLUGIN_ROOT}/references/config.md` § Knob ch
 
 ```
 node "${CLAUDE_PLUGIN_ROOT}/scripts/resolve-knobs.mjs" \
-  --profile '${user_config.profile}' \
   --gitPolicy '${user_config.gitPolicy}' \
   --docTrackingPolicy '${user_config.docTrackingPolicy}' \
   --onDeviceGate '${user_config.onDeviceGate}' \

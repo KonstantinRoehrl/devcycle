@@ -435,6 +435,9 @@ bisected, not how each release renders the pick-list.
 the same way the loader would, and holds each of the eight to exactly `scripts/resolve-knobs.mjs`'s `ROSTER` values, in
 order.
 
+[Added 2026-12-25: the `profile` option has since been removed (#600), so it is no longer one of
+the options that declare `options`.]
+
 ## (h) A `--plugin-dir` load sees no configured values
 
 Stamp: verified against Claude Code 2.1.334 on 2026-12-02.

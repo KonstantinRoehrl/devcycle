@@ -1375,7 +1375,7 @@ test("--drift resolves its changelog from the script's own location, not the wor
   // The documented invocation runs doctor from the target repo, where ./references does not
   // exist; CLAUDE_PLUGIN_ROOT is not in a script's environment (docs/platform-notes.md (c)).
   const cwd = makeTempDir("doctor-drift-foreign-cwd-");
-  writeFileSync(join(cwd, "CLAUDE.md"), "profile: standard\n", "utf8");
+  writeFileSync(join(cwd, "CLAUDE.md"), "gitPolicy: open-pr\n", "utf8");
   try {
     const res = run(["--drift", join(cwd, "CLAUDE.md")], { CLAUDE_PLUGIN_ROOT: "" }, cwd);
     assert.equal(res.status, 0, `stderr: ${res.stderr}`);

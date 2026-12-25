@@ -18,14 +18,12 @@ ledger that nets win savings against culprit cost, and a routing advisory that m
 model actually cost per accepted task — so the pipeline gets better the more you use
 it.
 
-Policy — what it may do with git, which models it runs, how deep reviews go — is
-configuration, not something you re-explain each session, and a single `profile` preset sets
-the cost-versus-rigor level for all of it at once. devcycle is built entirely on the
-[superpowers] plugin (a required dependency): superpowers is the toolkit, devcycle is the
-guide for using it as a repeatable pipeline. Brainstorming and debugging are upstream's,
-unmodified; devcycle adds the stages, gates, and mechanics around them, and ships compact
-native planning and execution engines that overlay their upstream counterparts only at the
-`thorough` profile. When others have likely solved your problem, or the design rests on facts
+Policy — what it may do with git, which models it runs — is configuration, not something you
+re-explain each session. devcycle is built entirely on the [superpowers] plugin (a required
+dependency): superpowers is the toolkit, devcycle is the guide for using it as a repeatable
+pipeline. Brainstorming and debugging are upstream's, unmodified; devcycle adds the stages,
+gates, and mechanics around them, and always runs planning and execution on its own compact
+native engines. When others have likely solved your problem, or the design rests on facts
 from outside your repo, brainstorm looks at how others solved it once it has its own approaches,
 tells you so in one line, lets you stop it, and records in the spec what the research changed or
 confirmed.
@@ -188,9 +186,8 @@ re-checks and what it redoes before any stage work, so finished work is neither 
 **Add `.devcycle/` to the target repo's `.gitignore`** — none of it belongs in git history.
 What devcycle attempts to commit *outside* that directory is `docTrackingPolicy`'s call.
 
-`profile` is the one knob most people need — it sets the cost-versus-rigor level for the whole
-run at once. The full configuration surface is in
-[`docs/configuration/`](docs/configuration/README.md).
+Every setting has a working default, so devcycle runs without any configuration. The full
+configuration surface is in [`docs/configuration/`](docs/configuration/README.md).
 
 ## Troubleshooting
 

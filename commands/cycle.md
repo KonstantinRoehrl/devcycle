@@ -10,7 +10,7 @@ is a cache: every artifact is on disk, so the pipeline survives `/clear` and res
 
 ## Conventions this command does not restate
 
-- Knobs, the knob channel, the `profile`: `references/config.md`; model tiers: `references/model-routing.md`.
+- Knobs and the knob channel: `references/config.md`; model tiers: `references/model-routing.md`.
 - The first-run configuration, run only when its first-run test passes: `references/first-run-config.md`.
 - The state file's shape, lifecycle, ownership check: `references/resume.md`.
 - Stage boundaries — handoff shape, context actions, await gate: `references/handoff.md`.
@@ -31,7 +31,6 @@ the collision and ask — never overwrite it. After writing the state file, in t
 
 ```
 node "${CLAUDE_PLUGIN_ROOT}/scripts/resolve-knobs.mjs" \
-  --profile '${user_config.profile}' \
   --gitPolicy '${user_config.gitPolicy}' \
   --docTrackingPolicy '${user_config.docTrackingPolicy}' \
   --onDeviceGate '${user_config.onDeviceGate}' \
@@ -44,8 +43,8 @@ node "${CLAUDE_PLUGIN_ROOT}/scripts/resolve-knobs.mjs" \
 ```
 
 2. **First-run test.** Only when the state file's `configured:` reads `no` **and** the `explicit:`
-   line names none of `profile`, `gitPolicy`, `docTrackingPolicy`,
-   `onDeviceGate`, read and run
+   line names none of `gitPolicy`, `docTrackingPolicy`, `onDeviceGate`,
+   read and run
    `${CLAUDE_PLUGIN_ROOT}/references/first-run-config.md`; otherwise skip it unread. After it,
    rerun step 1's command with each value whose `claude plugin install --config` exited 0 in place
    of that knob's placeholder — install writes reach only later sessions' rendered text. A failed
@@ -70,7 +69,7 @@ Surface any line it prints before triage, a reinstall warning above all.
 ## Triage the input
 
 Judge `$ARGUMENTS` on three axes, then confirm every verdict with the user in ONE
-AskUserQuestion **before any stage runs**. Nothing here is profile-conditional. The run record is minted by now, so an Other answer at this gate or any later one appends `user-correction-at-gate`; read `${CLAUDE_PLUGIN_ROOT}/references/ledger.md` § The run record's `event` row for its fields.
+AskUserQuestion **before any stage runs**. The run record is minted by now, so an Other answer at this gate or any later one appends `user-correction-at-gate`; read `${CLAUDE_PLUGIN_ROOT}/references/ledger.md` § The run record's `event` row for its fields.
 
 **Maturity** picks the entry stage: a rough idea, vague ticket, or one-liner starts at
 **scoping**; a detailed ticket or spec skips it for **brainstorm** as a validation pass, or

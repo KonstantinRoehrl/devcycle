@@ -29,6 +29,11 @@ test("one depth: every pass runs the existing criteria and Abstraction, with no 
   assert.match(pb, /Complexity hotspots/);
 });
 
+test("a pass emits no workload record, and says where its cost shows", () => {
+  assert.match(pb, /emits \*\*no\*\* `workload` record/);
+  assert.match(pb, /Cost by stage/);
+});
+
 test("fan-out ceiling: bounded concurrent + total lenses with a hard stop", () => {
   assert.match(pb, /at most 5|5 concurrent/i);
   assert.match(pb, /at most 9 total LLM dispatches/);

@@ -18,7 +18,7 @@ export const ROOT = process.cwd();
 export const SCRIPT = join(ROOT, "scripts/wave-setup.mjs");
 export const UNSET = Object.fromEntries(ROSTER.map(({ key }) => [key, ""]));
 export const KNOBS = formatKnobsLine(resolveKnobs(UNSET).knobs);
-export const LEAN = KNOBS.replace("profile=standard", "profile=lean");
+export const DRIFTED = KNOBS.replace("gitPolicy=local-commits-only", "gitPolicy=open-pr");
 // The fresh knobs: line with only executionMode set.
 export const knobsWith = (mode) => formatKnobsLine(resolveKnobs({ ...UNSET, executionMode: mode }).knobs);
 export const DRIVE_ROW = "- drive: auto model=claude-haiku-4-5 opted=2026-10-08T10:00:00Z";

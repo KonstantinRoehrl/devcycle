@@ -16,7 +16,6 @@ import { parsePin } from "./model-tiers.mjs";
 // A `live` knob's reader takes the global value itself rather than the `knobs:` line
 // (references/config.md § Knob channel), so a cycle cannot keep an older value of it.
 export const ROSTER = [
-  { key: "profile", kind: "enum", values: ["lean", "standard", "thorough"], fallback: "standard" },
   { key: "gitPolicy", kind: "enum", values: ["local-commits-only", "push-allowed", "open-pr"], fallback: "local-commits-only" },
   { key: "docTrackingPolicy", kind: "enum", values: ["all-local", "standard", "all-tracked"], fallback: "standard" },
   { key: "onDeviceGate", kind: "enum", values: ["auto", "human-required", "auto-ok"], fallback: "auto" },

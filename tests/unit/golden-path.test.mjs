@@ -549,20 +549,23 @@ test("commands/continue-depth — the ownership check sits in the re-derive sect
   assert.ok(t.indexOf("## Re-derive position from files\n") < t.indexOf("## Resume\n"), "the re-derive section no longer precedes the resume");
 });
 
-test("commands/first-run-config — the walkthrough is one profile question that writes the profile", () => {
+test("commands/first-run-config — one batch of three questions, and every answer is stored", () => {
   const t = read("references/first-run-config.md");
   assert.ok(hasHeading("references/first-run-config.md", "The first-run walkthrough"));
-  assert.ok(hasHeading("references/first-run-config.md", "The three-knob customize path"));
-  assert.ok(t.includes("AskUserQuestion"), "the walkthrough no longer asks through AskUserQuestion");
-  for (const option of ["`standard`", "`lean`", "`thorough`"]) assert.ok(t.includes(option), `walkthrough option missing: ${option}`);
-  assert.ok(t.includes("claude plugin install devcycle@devcycle --config profile=<value>"), "the profile write command is not stated");
+  assert.ok(t.includes("ONE AskUserQuestion"), "the walkthrough no longer asks in one batch");
+  for (const key of ["gitPolicy", "docTrackingPolicy", "onDeviceGate"]) {
+    assert.ok(t.includes(`- \`${key}\` — `), `the walkthrough lost ${key}`);
+    assert.ok(t.includes(`--config ${key}=<value>`), `the write command for ${key} is not stated`);
+  }
+  assert.doesNotMatch(t, /profile|customize/);
+  assert.match(read("commands/cycle.md").replace(/\s+/g, " "), /names none of `gitPolicy`, `docTrackingPolicy`, `onDeviceGate`/);
 });
 
-test("commands/profile-resolution — the profile enum, the round-cap row and the legacy marker match their owners", () => {
-  const t = read("references/config.md");
+test("commands/knob-resolution — what no setting changes has one list, and the legacy marker stays accepted", () => {
   assert.ok(hasHeading("references/config.md", "Knob resolution"));
-  assert.ok(t.includes("| branch-review round cap | 2 | 3 | 5 |"), "round-cap row changed");
-  assert.ok(t.includes("`lean | standard | thorough`"), "the profile enum changed");
+  const fixed = sectionText(read("references/config.md"), "what-no-setting-changes") ?? "";
+  for (const rule of ["state file", "handoff blocks", "evidence classes", "green gate", "branch discipline", "interview rule"])
+    assert.ok(fixed.replace(/\s+/g, " ").includes(rule), `the list lost: ${rule}`);
   assert.match(read("references/resume.md"), /· profile-asked/, "the legacy profile-asked marker must stay documented as accepted on read");
 });
 
@@ -845,7 +848,7 @@ test("every stage runs one engine: no upstream planning or execution skill, and 
     "playbooks/receiving-review.md", "playbooks/verifying-on-device.md", "playbooks/taking-the-fast-path.md", "commands/continue.md",
     "references/evidence.md", "references/ledger.md", "references/output.md", "references/commit-convention.md", "references/stage-log.md",
   ]) {
-    const text = read(file).replace(/^ {2}--profile .*$/gm, "");
+    const text = read(file);
     assert.doesNotMatch(text, /`lean`|`thorough`|`profile`|the profile|profile-conditional|every profile/i, file);
     assert.doesNotMatch(text, /superpowers:(?:writing-plans|subagent-driven-development|test-driven-development)/, file);
   }
@@ -1061,7 +1064,7 @@ test("every removed setting has a changelog record and stays in the contract as 
   const changelog = read("docs/configuration/config-changelog.md");
   for (const key of [
     "crossModelReview", "subagentBudget", "reviewDepth", "implementerModel", "taskReviewerModel", "branchReviewModel",
-    "walkthroughModel", "planningBudgetUSD", "learnStalenessSessions", "learnStalenessDays", "learnSessionCap",
+    "walkthroughModel", "planningBudgetUSD", "learnStalenessSessions", "learnStalenessDays", "learnSessionCap", "profile",
   ]) {
     assert.match(changelog, new RegExp(`change: removed\\n  key: ${key}\\n  note: "[^"]+"`), key);
     assert.ok(retiredKnobs.includes(key), `${key} is not a retired contract knob`);

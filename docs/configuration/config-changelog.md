@@ -248,6 +248,10 @@ marker with the version the change lands in, since only the release computes tha
   change: removed
   key: learnSessionCap
   note: "one /devcycle:learn run mines at most CAP sessions, fixed in scripts/dream.mjs, unless its --cap flag says otherwise; a stored value is ignored and can be deleted from settings.json"
+- version: "unreleased"
+  change: removed
+  key: profile
+  note: "every run now does what standard did (#600); a stored value is ignored and can be deleted from settings.json"
 ```
 
 ## Root cause — `devcycle:continue` cost regression at 0.12.0 (#82)

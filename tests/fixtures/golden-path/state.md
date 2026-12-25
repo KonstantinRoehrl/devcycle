@@ -16,5 +16,5 @@
 - checklist: none
 - run: none
 - configured: no
-- knobs: profile=standard gitPolicy=local-commits-only docTrackingPolicy=standard onDeviceGate=human-required subagentModel=auto planningStrategy=auto handoffNotification=off executionMode=ask driveWatch=end drivePlugins=none
+- knobs: gitPolicy=local-commits-only docTrackingPolicy=standard onDeviceGate=human-required subagentModel=auto planningStrategy=auto handoffNotification=off executionMode=ask driveWatch=end drivePlugins=none
 - updated: 2026-01-01T00:00:00Z

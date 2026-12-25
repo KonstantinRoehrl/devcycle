@@ -16,17 +16,6 @@
     }
   ],
   "userConfig": {
-    "profile": {
-      "type": "string",
-      "title": "Pipeline profile",
-      "default": "standard",
-      "options": [
-        "lean",
-        "standard",
-        "thorough"
-      ],
-      "description": "Cost/rigor preset. One of: lean, standard, thorough. Individual knobs override it when explicitly configured. Default: standard."
-    },
     "gitPolicy": {
       "type": "string",
       "title": "Git policy",
@@ -77,7 +66,7 @@
         "human-required",
         "auto-ok"
       ],
-      "description": "Who judges the on-device checklist. auto (default): the agent launches the app and checks what it can, and you answer one batch of its proposed verdicts plus a question for each item that needs your eyes. human-required: you judge every item, one question each. auto-ok: the agent's pass may close the stage unless it saw a failure, and what it could not check is reported unverified. The profile never sets it. One of: auto, human-required, auto-ok. Default: auto."
+      "description": "Who judges the on-device checklist. auto (default): the agent launches the app and checks what it can, and you answer one batch of its proposed verdicts plus a question for each item that needs your eyes. human-required: you judge every item, one question each. auto-ok: the agent's pass may close the stage unless it saw a failure, and what it could not check is reported unverified. One of: auto, human-required, auto-ok. Default: auto."
     },
     "executionMode": {
       "type": "string",

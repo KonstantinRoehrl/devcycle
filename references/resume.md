@@ -167,7 +167,7 @@ the driver's next session stops on the version check and the next `/devcycle:con
 One line records the first-run configuration offer, one form per outcome:
 
 - `no` — the offer was never made.
-- `defaults` — the offer ran and wrote nothing, every answer matching its recommended default.
+- `defaults` — the offer ran and stored nothing.
 - `<date>` plus a KEY=VALUE list — the offer ran and wrote those; the drift notice has not run yet.
 - `<date>` alone — the drift notice in `references/config.md` § Knob channel ran against the list
   and retired it.
