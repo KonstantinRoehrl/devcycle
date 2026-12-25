@@ -91,9 +91,9 @@ Unless a line says otherwise, it holds at every profile.
   emitted with the outstanding findings as carry-overs and `stage: branch-review` kept in
   `.devcycle/state.md` so the cycle resumes here.
 - **Config and model routing** through `references/config.md` (the
-  unset-placeholder rule) and `references/model-routing.md` (`subagentModel`).
+  unset-placeholder rule) and `references/model-routing.md` (`branchReviewModel`).
 - **Producer-side routing of the next stage's model.** A handoff to on-device carries
-  `Start the fresh session on <model>` (resolved from `subagentModel`) because the
+  `Start the fresh session on <model>` (resolved from `walkthroughModel`) because the
   on-device session's model is chosen by whoever launches it — an instruction inside that
   session would arrive too late. A skip to finish carries no such line.
 - **Plain-language findings**: symptom first, mechanism second.

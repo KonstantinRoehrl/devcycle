@@ -239,11 +239,11 @@ marker with the version the change lands in, since only the release computes tha
 - version: "unreleased"
   change: removed
   key: learnStalenessSessions
-  note: "the finish stage's learn reminder fires at a fixed number of unmined sessions, STALE_AFTER in scripts/dream.mjs; a stored value is ignored and can be deleted from settings.json"
+  note: "the finish stage's learn reminder now fires at 50 (was 5) or 14 days, unmined sessions or days since the last run, whichever comes first, fixed as STALE_AFTER in scripts/dream.mjs; a stored value is ignored and can be deleted from settings.json"
 - version: "unreleased"
   change: removed
   key: learnStalenessDays
-  note: "the finish stage's learn reminder fires after a fixed number of days, STALE_AFTER in scripts/dream.mjs; a stored value is ignored and can be deleted from settings.json"
+  note: "the finish stage's learn reminder now fires at 50 (was 5) or 14 days, unmined sessions or days since the last run, whichever comes first, fixed as STALE_AFTER in scripts/dream.mjs; a stored value is ignored and can be deleted from settings.json"
 - version: "unreleased"
   change: removed
   key: learnSessionCap

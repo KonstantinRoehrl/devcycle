@@ -3,7 +3,7 @@
 // implementer climbs, the qualified rules, and the audit string every resolution records.
 // references/model-policy.json holds the data; this file resolves it. scripts/task-ledger.mjs owns the
 // count of verified failures the ladder climbs on. scripts/model-tiers.mjs keeps the knob arithmetic
-// (pin and ceiling) and is called here for a set `*Model` knob;
+// (pin and ceiling) and is called here for a set `subagentModel`;
 // references/model-routing.md states the policy in prose for the reader. It also owns the `escalate=` token a driven run's drive row
 // can carry (what the user approved above the session's model, bound to the ceiling family it was
 // answered under) and the capped note a refused escalation records.

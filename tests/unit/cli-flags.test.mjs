@@ -182,30 +182,30 @@ test("a flag declared with an arity that is neither kind is refused", () => {
   assert.throws(() => parseFlags(["--dir", "x"], { "--dir": "path" }), /--dir declares an unknown arity/);
 });
 
-// run-record passes `--knob KEY=VALUE` once per knob; a last-wins "value" flag kept only the last.
-const REPEATING = { "--knob": "repeat", "--run": "value" };
+// run-record passes `--json KEY=VALUE` once per field; a last-wins "value" flag kept only the last.
+const REPEATING = { "--json": "repeat", "--run": "value" };
 
 test("a repeat flag keeps every occurrence in argv order, in either form", () => {
-  const { flags } = parseFlags(["--knob", "a=1", "--run", "r", "--knob=b=2"], REPEATING);
-  assert.deepEqual(flags, { "--knob": ["a=1", "b=2"], "--run": "r" });
-  assert.deepEqual(parseFlags(["--knob=k=v=w"], REPEATING).flags, { "--knob": ["k=v=w"] });
+  const { flags } = parseFlags(["--json", "a=1", "--run", "r", "--json=b=2"], REPEATING);
+  assert.deepEqual(flags, { "--json": ["a=1", "b=2"], "--run": "r" });
+  assert.deepEqual(parseFlags(["--json=k=v=w"], REPEATING).flags, { "--json": ["k=v=w"] });
 });
 
 test("a repeat flag given once is still an array, and an absent one is absent", () => {
-  assert.deepEqual(parseFlags(["--knob", "a=1"], REPEATING).flags, { "--knob": ["a=1"] });
-  assert.equal("--knob" in parseFlags(["--run", "r"], REPEATING).flags, false);
+  assert.deepEqual(parseFlags(["--json", "a=1"], REPEATING).flags, { "--json": ["a=1"] });
+  assert.equal("--json" in parseFlags(["--run", "r"], REPEATING).flags, false);
 });
 
 test("without requireValues a valueless flag still comes back undefined", () => {
   assert.deepEqual(parseFlags(["--run"], REPEATING).flags, { "--run": undefined });
-  assert.deepEqual(parseFlags(["--knob", "--run", "r"], REPEATING).flags, { "--knob": [undefined], "--run": "r" });
+  assert.deepEqual(parseFlags(["--json", "--run", "r"], REPEATING).flags, { "--json": [undefined], "--run": "r" });
 });
 
 test('requireValues "present" refuses a missing value and accepts an empty one', () => {
   const present = { requireValues: "present" };
   assert.throws(() => parseFlags(["--run"], REPEATING, present), /^Error: --run requires a value$/);
-  assert.throws(() => parseFlags(["--run", "--knob", "a=1"], REPEATING, present), /^Error: --run requires a value$/);
-  assert.throws(() => parseFlags(["--knob", "a=1", "--knob"], REPEATING, present), /^Error: --knob requires a value$/);
+  assert.throws(() => parseFlags(["--run", "--json", "a=1"], REPEATING, present), /^Error: --run requires a value$/);
+  assert.throws(() => parseFlags(["--json", "a=1", "--json"], REPEATING, present), /^Error: --json requires a value$/);
   assert.deepEqual(parseFlags(["--run", ""], REPEATING, present).flags, { "--run": "" });
   assert.deepEqual(parseFlags(["--run="], REPEATING, present).flags, { "--run": "" });
 });
@@ -214,7 +214,7 @@ test('requireValues "nonEmpty" also refuses a blank value, in either form', () =
   const nonEmpty = { requireValues: "nonEmpty" };
   assert.throws(() => parseFlags(["--run", ""], REPEATING, nonEmpty), /^Error: --run requires a value$/);
   assert.throws(() => parseFlags(["--run=  "], REPEATING, nonEmpty), /^Error: --run requires a value$/);
-  assert.throws(() => parseFlags(["--knob", "a=1", "--knob", " "], REPEATING, nonEmpty), /^Error: --knob requires a value$/);
+  assert.throws(() => parseFlags(["--json", "a=1", "--json", " "], REPEATING, nonEmpty), /^Error: --json requires a value$/);
   assert.deepEqual(parseFlags(["--run", "r"], REPEATING, nonEmpty).flags, { "--run": "r" });
 });
 

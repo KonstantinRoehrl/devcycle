@@ -927,7 +927,7 @@ function stateShape(ctx) {
 }
 
 function runRecordShape(ctx) {
-  const { root, fail } = ctx;
+  const { root, fail, rel } = ctx;
   // 13. The run record's shape is declared once, in tests/fixtures/run-record.schema.json, and
   //     exercised by a golden fixture. A declaration nothing exercises is the failure this check
   //     exists to prevent — the same reason check 12 fails on an empty subject.
@@ -1000,16 +1000,12 @@ function runRecordShape(ctx) {
         // literal `--flag`, so this grep-for-`--flag` rule cannot pass against that prose style no
         // matter how complete it is. Those other kinds keep their protection at the kind level via
         // the exercised-kind check above (existing, unchanged) rather than per field.
-        // "knobs" is no longer structurally exempt: it is produced by repeated `--knob key=value`
-        // flags, so FLAG_NAME below points it at the literal `--knob` flag (singular: wave-setup.mjs's
-        // `--knobs` is a different flag, which the whole-flag match below does not count) and it is
-        // checked for real, live, every run, same as any other renamed field.
         // "startedAt" is always computed by the script itself (`flags.startedAt ?? new
         // Date().toISOString()...`, scripts/run-record.mjs:114) — no surface instruction ever
         // needs to name `--started-at`. The last four are what scripts/run-conditions.mjs reads.
         const STRUCTURAL_FIELDS = new Set(["kind", "runId", "repoSlug", "schemaVersion", "startedAt",
           "claudeCodeVersion", "sessionModel", "sessionEffort", "baseCommit"]);
-        const FLAG_NAME = { pluginVersion: "plugin-version", pluginSha: "plugin-sha", sessionHash: "sessionId", knobs: "knob" };
+        const FLAG_NAME = { pluginVersion: "plugin-version", pluginSha: "plugin-sha", sessionHash: "sessionId" };
         const RULE2_KINDS = new Set(["run", "session"]);
         for (const sub of subs.filter((s) => RULE2_KINDS.has(s.properties?.kind?.const)))
           for (const field of Object.keys(sub.properties ?? {})) {
@@ -1019,6 +1015,12 @@ function runRecordShape(ctx) {
             if (!named)
               fail(`tests/fixtures/run-record.schema.json: "${sub.title}.${field}" is declared but no surface instruction names --${flag}`);
           }
+        // wave-setup.mjs takes a --knobs too, so finding the flag somewhere says nothing about the run
+        // header: every instruction that mints one has to carry it.
+        for (const [p, text] of ctx.surfaceTexts)
+          for (const [mint] of text.matchAll(/`[^`]*run-record\.mjs"? new\s[^`]*`/g))
+            if (!/--knobs(?![\w-])/.test(mint))
+              fail(`${rel(p)}: a run-record.mjs new instruction names no --knobs, so the run it mints records no setting`);
       }
     }
   }
