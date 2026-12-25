@@ -1,7 +1,12 @@
 // hooks/lib/read-only-git.mjs: which git subcommands, with which options, only read (#677).
 import test from "node:test";
 import assert from "node:assert/strict";
-import { isGitCommand, isOnlyAPath, mayRunACommand, onlyReads, onlyReadsSettings, writesOutput } from "../../hooks/lib/read-only-git.mjs";
+import { spawnSync } from "node:child_process";
+import { existsSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { isGitCommand, isOnlyAPath, mayRunACommand, onlyReads, onlyReadsSettings, TAKES_NO_WORD, TAKES_THE_NEXT_WORD, writesOutput } from "../../hooks/lib/read-only-git.mjs";
+import { makeTempDir } from "../../scripts/temp-dir.mjs";
+import { gitInit } from "./helpers.mjs";
 
 test("a filled-in word is only a path where its fixed text keeps it from being an option", () => {
   for (const word of ["src/*.js", "app/[id]/page.tsx", "app/\\[id\\]/page.tsx", "src/{a,b}", "~/msg", "*.pyc", "[id].tsx", "'a b'/*", "\"docs\"/*.md", "*.log)", "'$x'/*"])
@@ -79,7 +84,7 @@ test("--output writes a file only where git reads it as an option (#732)", () =>
   assert.equal(writesOutput("diff", ["--", "--output=f", "$E"]), false);
   // Only an option typed exactly ends the reading or takes the next word: a quote, a backslash or a closer is git's.
   for (const args of [["'-S)'", "--output=f"], ["-S}", "--output=f"], ["--\\'", "--output=f"], ["'--)'", "--output=f"], ["'--'", "--output=f"],
-    ["-G", "--output=f"], ["--author", "--output=f"], ["'-O'", "--", "--output=f"], ["$'--output=f'"]])
+    ["'-G'", "--output=f"], ["--author\\", "--output=f"], ["'-O'", "--", "--output=f"], ["$'--output=f'"]])
     assert.equal(writesOutput("log", args), true, args.join(" "));
   // Only `diff` and `log` are read that far.
   for (const sub of ["shortlog", "show", "add"]) assert.equal(writesOutput(sub, ["--", "--output=f"]), true, sub);
@@ -100,4 +105,46 @@ test("an assignment may run a command when git reads it as a program or a settin
 test("isGitCommand knows a git command from the prose after the word git", () => {
   for (const word of ["status", "reset", "worktree", "symbolic-ref"]) assert.equal(isGitCommand(word), true, word);
   for (const word of ["repository", "{cmd}", "args", undefined]) assert.equal(isGitCommand(word), false, String(word));
+});
+
+test("-G, --author and a value behind a flag take --output, and a word git log drops first ends that reading", () => {
+  for (const args of [["-G", "--output"], ["--author", "--output"], ["--oneline", "--grep", "--output"], ["-p", "-S", "--output", "--", "hooks"], ["--stat", "-S", "--output="], ["-n5", "--since=1w", "-S", "--output"]])
+    assert.equal(writesOutput("log", args), false, args.join(" "));
+  assert.equal(writesOutput("grep", ["-f", "--output"]), false);
+  for (const args of [["--grep", "-q", "-S", "--output=f"], ["-S", "-q", "--grep", "--output=f"], ["--source", "-S", "--output=f"], ["--oneline", "--grep", "-L", "1,1:f", "-S", "--output=f"],
+    ["--src-prefix", "-S", "--output=f"], ["-p", "-G", "$x", "--output=f"]])
+    assert.equal(writesOutput("log", args), true, args.join(" "));
+});
+
+// The lists of options that take the next word, or none, are asked of git itself: a wrong entry lets a write by.
+test("git takes the word for every option listed so, and no listed flag takes the option behind it", () => {
+  const dir = makeTempDir("devcycle-read-only-git-");
+  const probe = join(dir, "probe");
+  const git = (...args) => spawnSync("git", ["-C", dir, "-c", "user.name=t", "-c", "user.email=t@example.invalid", ...args], { encoding: "utf8", input: "" });
+  gitInit(dir, ["-b", "main"]);
+  for (const text of ["a", "b"]) {
+    writeFileSync(join(dir, "f"), text);
+    git("add", "f");
+    git("commit", "-qm", text);
+  }
+  writeFileSync(join(dir, "f"), "c");
+  const writes = (...args) => {
+    rmSync(probe, { force: true });
+    git(...args, `--output=${probe}`);
+    return existsSync(probe);
+  };
+  assert.ok(writes("log") && writes("diff"), "git writes the file where nothing takes the option");
+  assert.ok(["--grep", "--author", "-S", "-G"].every((option) => TAKES_THE_NEXT_WORD.has(option)) && TAKES_NO_WORD.has("--oneline"));
+  for (const option of TAKES_THE_NEXT_WORD)
+    for (const sub of ["log", "diff"]) assert.equal(writes(sub, option), false, `${sub} ${option}`);
+  const unread = [];
+  for (const flag of TAKES_NO_WORD) {
+    const readers = ["log", "diff"].filter((sub) => writes(sub, flag));
+    if (!readers.length) unread.push(flag);
+    for (const sub of readers)
+      for (const option of TAKES_THE_NEXT_WORD) assert.equal(writes(sub, flag, option), false, `${sub} ${flag} ${option}`);
+  }
+  assert.deepEqual(unread, [], "no git reads these flags, so the check above never ran for them");
+  // Why `-q` is no listed flag: `git log` drops it first, so `--grep` takes `-S` and the file is written.
+  assert.equal(writes("log", "--grep", "-q", "-S"), true);
 });

@@ -1,8 +1,8 @@
 // Which git subcommands, with which options, only read (#165, #677), for hooks/block-destructive-git.mjs,
 // which adds its own rules for `add -N` and `git grep -O`; the forms of `config`, `remote` and `reflog`, the
-// `--output` check and the assignments that make git run a command are here too. A subcommand that reads in one form
-// and writes in another is matched against the options that keep it reading, so an unknown or abbreviated
-// option is never read-only.
+// `--output` check, the assignments that make git run a command and the reading form a refusal names are here
+// too. A subcommand that reads in one form and writes in another is matched against the options that keep it
+// reading, so an unknown or abbreviated option is never read-only.
 const ALWAYS = new Set([
   "diff", "log", "show", "status", "blame", "rev-parse", "ls-files", "ls-tree", "cat-file",
   "describe", "grep", "shortlog", "merge-base", "rev-list", "name-rev", "for-each-ref",
@@ -87,6 +87,18 @@ const SETTINGS_READS = {
 /** Whether a `config`, `remote` or `reflog` only reads, its words free of quotes. */
 export const onlyReadsSettings = (sub, args) => Object.hasOwn(SETTINGS_READS, sub) && SETTINGS_READS[sub](args);
 
+/** The forms that read, of a subcommand that also writes, as a refusal names them. */
+export const READING_FORMS = {
+  branch: "`git branch -a` and `git branch --list <pattern>` list",
+  tag: "`git tag -l <pattern>` lists",
+  worktree: "`git worktree list` reads",
+  "symbolic-ref": "`git symbolic-ref <name>` reads",
+  archive: "`git archive <tree>` to standard output reads",
+  config: "`git config --get <name>` and `git config --list` read",
+  remote: "`git remote`, `git remote -v` and `git remote show <name>` read",
+  reflog: "`git reflog` and `git reflog show` read",
+};
+
 /** What the shell fills in: an expansion, a substitution (the guard's `\u0001` stands for one), a glob, a leading `~` or a brace list. */
 export const FILLED_IN = /[$`*?[\u0001]|^~|\{[^}]*(?:,|\.\.)/;
 
@@ -109,32 +121,41 @@ export const normalizeArg = (token) => token.replace(/['"\\]/g, "").replace(/[)}
 // spelling can only add a refusal.
 const namesOutput = (arg) => /^--output(?:=|$)/.test(normalizeArg(arg.replace(/\$(?=['"])/g, "")));
 // `git grep` has no `--output`, so it writes nothing; the word still passes there only where it is surely
-// the pattern behind `-e` or a word behind `--`.
+// the value of `-e` or `-f`, or a word behind `--`.
 function grepMayReadOutput(args) {
   const filled = args.findIndex((arg) => FILLED_IN.test(arg));
   const end = args.indexOf("--");
-  return args.some((arg, k) => namesOutput(arg) && ((filled !== -1 && filled < k) || (args[k - 1] !== "-e" && (end === -1 || k < end))));
+  return args.some((arg, k) => namesOutput(arg) && ((filled !== -1 && filled < k) || (!["-e", "-f"].includes(args[k - 1]) && (end === -1 || k < end))));
 }
 // `--output` makes a git that prints a diff write a file. It is no option behind `--` or as the value of
-// `-S` or `--grep`, and only `diff` and `log` are read that far. Those three words count only when typed
-// exactly so, for a quote, a backslash or a closer may be part of what git receives (`'-S)'`). `-S` and
-// `--grep` count only as the first word: `git log` removes `-L <range>`, `--decorate-refs <p>` and
-// `--decorate-refs-exclude <p>` before it parses the rest, so words that are not neighbours as typed can be
-// neighbours for git. `--` needs no such limit, as git looks for it before it parses the rest, but behind an
-// option it may be that option's value (`git log -L --`). A word the shell fills in may be empty or any
+// `-S`, `-G`, `--grep` or `--author`, and only `diff` and `log` are read that far. A word counts only when typed
+// exactly so, for a quote, a backslash or a closer may be part of what git receives (`'-S)'`). Such a value
+// counts only where every option in front is one of these or takes no word: `git log` removes `-L <range>`,
+// `--decorate-refs <p>`, `-q`, `--source` and more before it parses the rest, so words that are not neighbours as
+// typed can be neighbours for git. `--` needs no such limit, as git looks for it before it parses the rest, but
+// behind an option it may be that option's value (`git log -L --`). A word the shell fills in may be empty or any
 // option: behind one, nothing ends the reading.
 const OUTPUT_PAST = new Set(["diff", "log"]);
-const OUTPUT_VALUE_NEXT = new Set(["--grep", "-S"]);
+export const TAKES_THE_NEXT_WORD = new Set(["--grep", "--author", "-S", "-G"]);
+/** Flags that take no next word, none of them one that `git log` removes. */
+export const TAKES_NO_WORD = new Set(["--oneline", "-p", "--patch", "--stat", "--numstat", "--shortstat", "--name-only", "--name-status",
+  "--summary", "--raw", "--all", "--no-merges", "--merges", "--first-parent", "--reverse", "--graph", "--follow", "-i", "-E", "-F",
+  "--regexp-ignore-case", "--extended-regexp", "--fixed-strings", "--pickaxe-all", "--pickaxe-regex", "--color", "--no-color", "--cached", "--staged"]);
+const GLUED_VALUE = /^(?:--[a-z][\w-]*=|-n?\d|-U\d)/;
 /** Whether a git may write a file for an `--output` among these words, each as typed. */
 export function writesOutput(sub, args) {
   if (sub === "grep") return grepMayReadOutput(args);
   let unsure = !OUTPUT_PAST.has(sub);
+  let neighbours = true; // whether git sees the words so far as typed
   for (let k = 0; k < args.length; k += 1) {
     if (namesOutput(args[k])) return true;
     unsure ||= FILLED_IN.test(args[k]);
-    if (unsure || normalizeArg(args[k - 1] ?? "").startsWith("-")) continue;
-    if (args[k] === "--") return false;
-    if (k === 0 && OUTPUT_VALUE_NEXT.has(args[k]) && !FILLED_IN.test(args[k + 1] ?? "")) k += 1;
+    if (unsure) continue;
+    if (args[k] === "--" && !normalizeArg(args[k - 1] ?? "").startsWith("-")) return false;
+    if (neighbours && TAKES_THE_NEXT_WORD.has(args[k]) && !FILLED_IN.test(args[k + 1] ?? "")) {
+      k += 1;
+      neighbours = !normalizeArg(args[k] ?? "").startsWith("-");
+    } else neighbours &&= !normalizeArg(args[k]).startsWith("-") || TAKES_NO_WORD.has(args[k]) || GLUED_VALUE.test(args[k]);
   }
   return false;
 }

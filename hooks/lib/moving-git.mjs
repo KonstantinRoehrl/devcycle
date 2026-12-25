@@ -51,6 +51,8 @@ const FORMS = {
   // refuses one that is also a commit.
   reset({ options, names, paths }, onDisk) {
     if (has(options, null, ["hard", 1], ["merge", 2], ["keep", 1])) return true;
+    // Patch mode changes only the index, from a commit too.
+    if (has(options, /^-[A-Za-z]*p/, ["patch", 4]) && !has(options, null, ["no-patch", 4])) return false;
     const [first] = names;
     if (paths.length || names.length > 1 || first === undefined || first === "HEAD" || first === "@") return false;
     return has(options, null, ["soft", 1]) || !(onDisk(first) || isNoCommit(first));
@@ -68,7 +70,7 @@ const FORMS = {
   clean: ({ front }) => !cleanIsDryRun(front),
   commit: ({ front }) => amends(front),
   branch: ({ options }) => has(options, /^-(?:(?!u)[A-Za-z])*[fDMC]/, ["force", 4]),
-  rm: ({ options }) => !has(options, /^-[A-Za-z]*n/, ["cached", 1], ["dry-run", 1]),
+  rm: ({ options }) => !has(options, /^-[A-Za-z]*n/, ["cached", 1], ["dry-run", 1]) || has(options, null, ["no-cached", 4], ["no-dry-run", 4]),
   // Only rebase has `--autosquash` too, so the others take a shorter `--autostash`.
   rebase: autostashes(6),
   pull: autostashes(2),
@@ -80,7 +82,7 @@ const FORMS = {
 
 /** The subcommands whose options decide whether they are in the set, each with one that puts it there. */
 export const DECIDING_OPTION = {
-  reset: "--hard", checkout: "--force", switch: "--force", restore: "--worktree", clean: "--no-dry-run", commit: "--amend", branch: "-D", rm: "--force",
+  reset: "--hard", checkout: "--force", switch: "--force", restore: "--worktree", clean: "--no-dry-run", commit: "--amend", branch: "-D", rm: "--no-cached",
   rebase: "--autostash", pull: "--autostash", merge: "--autostash",
 };
 

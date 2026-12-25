@@ -2,6 +2,11 @@
 // table pairs the forms in the set with their closest harmless spelling.
 import test from "node:test";
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { existsSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { makeTempDir } from "../../scripts/temp-dir.mjs";
+import { gitInit } from "./helpers.mjs";
 import { DECIDING_OPTION, movesOrDestroys, movesTheCheckout } from "../../hooks/lib/moving-git.mjs";
 
 const ON_DISK = new Set(["a.txt", "docs", "."]);
@@ -72,4 +77,29 @@ test("every subcommand whose options decide names one that puts it in the set", 
 test("a driver's lock also holds back every switch, checkout and rebase, a rebasing pull included", () => {
   expectAll(true, locked, ["git switch x", "git checkout main", "git checkout -b y", "git rebase main", "git rebase --continue", "git pull --rebase", "git pull -r", "git pull --reb=merges"]);
   expectAll(false, locked, ["git pull", "git pull --no-rebase", "git pull --rebase=false", "git commit -m x", "git status"]);
+});
+
+test("a reset in patch mode changes only the index, and --no-patch or --no-cached undoes the harmless form", () => {
+  expectAll(false, inSet, ["git reset -p", "git reset -p HEAD~1", "git reset -qp main", "git reset --patch HEAD~1", "git reset --patc main -- a.txt"]);
+  expectAll(true, inSet, ["git reset -p --no-patch HEAD~1", "git reset --patch --hard HEAD~1", "git rm --cached --no-cached a.txt", "git rm -n --no-dry-run a.txt"]);
+});
+
+test("git itself keeps HEAD and the file where those forms are left out of the set, and not where they are in it", () => {
+  const dir = makeTempDir("devcycle-moving-git-");
+  const git = (...args) => spawnSync("git", ["-C", dir, "-c", "user.name=t", "-c", "user.email=t@example.invalid", ...args], { encoding: "utf8", input: "" });
+  gitInit(dir, ["-b", "main"]);
+  for (const text of ["a", "b"]) {
+    writeFileSync(join(dir, "a.txt"), text);
+    git("add", "a.txt");
+    git("commit", "-qm", text);
+  }
+  const head = () => git("rev-parse", "HEAD").stdout;
+  const tip = head();
+  git("reset", "-p", "HEAD~1");
+  git("reset", "--patch", "HEAD~1");
+  assert.equal(head(), tip);
+  git("reset", "-p", "--no-patch", "HEAD~1");
+  assert.notEqual(head(), tip);
+  git("rm", "-qf", "--cached", "--no-cached", "a.txt");
+  assert.equal(existsSync(join(dir, "a.txt")), false);
 });

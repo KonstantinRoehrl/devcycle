@@ -3030,3 +3030,104 @@ test("a heredoc a shell may run beside a message stays judged (#732)", () => {
   for (const origin of [IMPLEMENTER, REVIEWER])
     decideAll("deny", [piped("git commit -F -", "a message"), piped("cat", body, "'EOF'", " | gh pr create -F -"), piped("gh pr create -F -", "$(git push)", "EOF")], (cmd) => decide(origin, cmd));
 });
+
+// A refusal names what passes (#732): the cause is the option or assignment the git reads without, never its
+// harmless subcommand.
+test("a dispatch refused a read for an option or an assignment is told which to drop (#732)", () => {
+  const reason = (command) => why(command, { agent_type: REVIEWER });
+  for (const [command, said] of [
+    ["git -c core.quotepath=false status", /`-c`, `--config-env` and `--exec-path` choose what git runs: leave it out/],
+    ["git -c core.pager=cat log -1", /`-c`, `--config-env` and `--exec-path`/],
+    ["GIT_AUTHOR_NAME=x git log", /`GIT_AUTHOR_NAME=…` in front may make git run a program: leave it out/],
+    ["GIT_LFS_SKIP_SMUDGE=1 git status", /`GIT_LFS_SKIP_SMUDGE=…`/],
+    ["GIT_PAGER=less git log -1", /`GIT_PAGER=…`/],
+    ["git grep -nO x", /`-O` hands the files to a program: leave it out, `git grep -l` names them/],
+    ["git log -1 --output=x", /`--output` makes git write a file: leave it out and read what git prints/],
+    ["git grep --output x", /behind `-e` or `--`/],
+    ["git config a.b c", /`git config --get <name>` and `git config --list` read/],
+    ["git remote add x y", /`git remote`, `git remote -v` and `git remote show <name>` read/],
+    ["git reflog expire", /`git reflog` and `git reflog show` read/],
+    ["git symbolic-ref HEAD refs/heads/x", /`git symbolic-ref <name>` reads/],
+    ["git branch x", /`git branch -a` and `git branch --list <pattern>` list/],
+    ["git tag v1", /`git tag -l <pattern>` lists/],
+    ["git worktree add x", /`git worktree list` reads/],
+    ["git archive -o f HEAD", /`git archive <tree>` to standard output reads/],
+  ]) {
+    assert.match(reason(command), said, command);
+    assert.doesNotMatch(reason(command), /destructive/, command);
+  }
+  // Dropping the option would not make these pass, so it is not offered.
+  for (const command of ["git -c a.b=c reset --hard", "GIT_PAGER=less git stash", "git checkout --output=x"]) {
+    assert.match(reason(command), /may not run destructive\/ambiguous git/, command);
+    assert.doesNotMatch(reason(command), /leave it out/, command);
+  }
+});
+
+test("a dispatch's refusal of an export or a launcher's assignment says to drop it (#732)", () => {
+  for (const command of ["export GIT_EXTERNAL_DIFF=rm; git diff", "PAGER=x; export PAGER; git log", "PAGER=x bash <<'EOF'\ngit log\nEOF"])
+    assert.match(why(command, { agent_type: REVIEWER }), /[Ll]eave (?:it|the export) out/, command);
+});
+
+test("a variable exported apart from its assignment is refused like one exported with it (#732)", () => {
+  reviewer("deny", [
+    "PAGER=x; export PAGER; git log", "GIT_EXTERNAL_DIFF=rm; export GIT_EXTERNAL_DIFF; git diff", "export PAGER; PAGER=x; git log",
+    "GIT_PAGER='sh x' && declare -x GIT_PAGER && git log", "PAGER=x; typeset -x PAGER; git log", "PAGER=x export PAGER; git log",
+    "set -a; PAGER=x; git log", "set -eao pipefail; GIT_EXTERNAL_DIFF=rm; git diff", "set -o allexport; PAGER=x; git log",
+  ]);
+  reviewer("allow", [
+    "PAGER=cat; export PAGER; git log", "PAGER=; export PAGER; git log", "GIT_DIR=.git; export GIT_DIR; git status", "export PAGER; git log",
+    "PAGER=x; export FOO; git log", "PAGER=x; export PAGER; ls", "set -e; git log", "set -a; FOO=1; git log", "set -o pipefail; git log",
+  ]);
+});
+
+test("an assignment in front of a launcher reaches the git the launcher runs (#732)", () => {
+  reviewer("deny", [
+    "GIT_EXTERNAL_DIFF=rm find . -maxdepth 0 -exec git diff \\;", "GIT_EXTERNAL_DIFF=rm find . -maxdepth 0 -exec git diff {} +",
+    "PAGER=x find . -exec rtk git log \\;", "PAGER=x bash <<'EOF'\ngit log\nEOF", "echo git log | PAGER=x sh", "GIT_EXTERNAL_DIFF=rm . /dev/stdin <<<'git diff'",
+  ]);
+  reviewer("allow", [
+    "GIT_DIR=.git find . -maxdepth 0 -exec git diff \\;", "find . -maxdepth 0 -exec git diff \\;", "PAGER=cat bash <<'EOF'\ngit log\nEOF",
+    "PAGER=less timeout 5 ls",
+  ]);
+  // A GIT_DIR in front of a find places nothing for the cycle rule, which keeps refusing what it cannot place.
+  const { cwd, other } = sharedCheckout();
+  mainThread("deny", [`GIT_DIR=${other}/.git find . -maxdepth 0 -exec git reset --hard \\;`], cwd);
+});
+
+test("a dispatch may search history for the word --output where git reads it as a value (#732)", () => {
+  reviewer("allow", [
+    'git log -G "--output"', 'git log --author "--output"', 'git grep -f "--output"', 'git log --oneline --grep "--output"',
+    'git log -p -S "--output" -- hooks', 'git diff --stat -S "--output="',
+  ]);
+  reviewer("deny", [
+    "git log --grep -q -S --output=x", "git log -S -q --grep --output=x", "git log --oneline --grep -L 1,1:f -S --output=x",
+    "git log -p --decorate-refs z -S --output=x", "git log --source -S --output=x", "git log --src-prefix -S --output=x",
+    "git log --grep x --output=x", "git diff --stat --output=x",
+  ]);
+});
+
+test("a cycle refusal's way out fits the command refused (#732)", () => {
+  const { cwd } = sharedCheckout();
+  const reason = (command) => decideRaw({ cwd, tool_input: { command } }).reason.split(" command: ")[0];
+  // Only a word the shell fills in stands in the way: say how to write it, not the form just typed.
+  for (const command of ["git rm --cached -r $dir", "git clean -n $dir", "git restore --staged $(git diff --name-only --cached)",
+    "git diff --name-only | grep a | xargs git restore --staged", "git rm --cached $(git ls-files -i -c --exclude-standard)"]) {
+    assert.match(reason(command), /cannot read git \w+'s options.*put paths behind `--`/, command);
+    assert.doesNotMatch(reason(command), /keeps the files|still lists|still unstages|`--force`/, command);
+  }
+  // The typed form is refused with the word written out too.
+  assert.match(reason("git reset --hard $X"), /moves a branch or destroys.*git revert/);
+  for (const [command, said] of [
+    ["git branch -f topic HEAD~2", /`git branch <name> <commit>` still creates a new branch/],
+    ["git branch -M topic", /`git branch -m` still renames a branch to a name not yet taken/],
+    ["git branch -C topic other", /`git branch -c` still copies a branch to a name not yet taken/],
+    ["git branch -D topic", /`git branch -d` still deletes a merged branch/],
+    ["git branch -d --force topic", /`git branch -d` still deletes a merged branch/],
+  ]) assert.match(reason(command), said, command);
+  for (const command of ["git -C ~/other reset --hard", "git -C $D reset --hard", "git --work-tree=$W reset --hard"]) {
+    assert.match(reason(command), /For another repository write its path out: the guard cannot read `(~\/other|\$D|\$W)`/, command);
+    assert.doesNotMatch(reason(command), /name it with `git -C <dir>`/, command);
+  }
+  mainThread("deny", ["git rm --cached --no-cached a.txt", "git reset -p --no-patch HEAD~1"], cwd);
+  mainThread("allow", ["git reset -p HEAD~1", "git reset --patch main", "git rm --cached -r -- $dir", "git rm --cached -r \"$dir\""], cwd);
+});

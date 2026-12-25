@@ -219,11 +219,12 @@ browser guard still read `agent_type` alone, and a devcycle agent's main thread 
 ### An assignment can make a read-only git run a command (low)
 
 On the main thread, a `git stash` named in a variable that git runs as a command
-(`GIT_EXTERNAL_DIFF='git stash' git diff`) is not seen. A devcycle agent is refused such an
-assignment in front of a git, but not a variable exported apart from its assignment
-(`GIT_PAGER=x; export GIT_PAGER; git log`, or `set -a`) or one that chooses which configuration git
-reads (`HOME`, `XDG_CONFIG_HOME`). It is left because seeing these means following a variable across
-commands. Never set a variable that git runs as a command.
+(`GIT_EXTERNAL_DIFF='git stash' git diff`) is not seen. A guarded dispatch is refused such an
+assignment, but not one of a variable its session already exports, reassigned on its own
+(`PAGER=x; git log`), one that `read`, `printf -v` or a loop sets before an export, or one that chooses which
+configuration git reads (`HOME`, `XDG_CONFIG_HOME`). It is left because seeing these means knowing the
+session's environment or following a value across commands. Never set a variable that git runs as a
+command.
 
 ### An option the shell assembles can write a file (low)
 
@@ -342,12 +343,18 @@ back out of git and run (`git log -1 --format=%B | sh`), is not seen, like other
 into a shell.
 
 A dispatch is also denied an `--output` that writes nothing, except where it plainly is a value or a
-path. For `git diff` and `git log` that is as the value of a `-S` or `--grep` that is the first word
-after the subcommand (`git log -p -S --output=x` is denied), or behind a `--` that follows no option;
-for `git grep` it is behind `-e` or `--`. No word the shell fills in may come before it. A command
-holding `$`, a backtick, a redirection, a parenthesis, a brace, `!`, `#`, `^` or a non-ASCII character
-gets no such reading (`git grep -e '--output' 2>/dev/null` is denied): the guard does not track which
-word such a character removes. Put `-S` or `--grep` first and leave those characters out.
+path. For `git diff` and `git log` that is as the value of `-S`, `-G`, `--grep` or `--author`, where
+every option in front is a plain flag such as `-p`, `--stat` or `--oneline`
+(`hooks/lib/read-only-git.mjs` lists them; `git log -q -S --output=x` is denied), or behind a `--` that
+follows no option; for `git grep` it is behind `-e`, `-f` or `--`. No word the shell fills in may come
+before it. A command holding `$`, a backtick, a redirection, a parenthesis, a brace, `!`, `#`, `^` or a
+non-ASCII character gets no such reading (`git grep -e '--output' 2>/dev/null` is denied): the guard
+does not track which word such a character removes. Put the searching option first and leave those
+characters out.
+
+A dispatch is denied a variable that could make git run a command in front of a launcher on any line
+that names git, whether or not the launcher runs one (`PAGER=less timeout 60 rg git docs`). Set it
+inside the command, or leave it out.
 
 A dispatch is also denied a heredoc that writes a compact JSON array quoting a git in backticks
 (``["see `git grep` now"]``) when an interpreter given code and another program follow on the line. A

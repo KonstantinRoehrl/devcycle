@@ -14,7 +14,8 @@
 // or by an interpreter's -e/-c code, a `{ … }` group or `( … )` subshell, a substitution it cannot
 // classify as read-only, an option that writes a file or chooses what git runs (`git diff
 // --output=<file>`, `git -c`, `git grep -O`), or an assignment that can start a program
-// (`GIT_EXTERNAL_DIFF=…`, `PAGER=…`, in front of it or exported on a line that runs git) — is denied,
+// (`GIT_EXTERNAL_DIFF=…`, `PAGER=…`, in front of it, or on a line that runs git in front of a command that
+// runs others or exported, with its assignment or apart from it) — is denied,
 // and so is any git in text the guard cannot parse. A command the guard cannot judge, because it fails on it or
 // the text nests more than MAX_NESTING levels deep, is denied whether or not it names git (#731);
 // `onFailure` in hooks/hooks.json covers a timeout or a guard that does not start. A substitution body is classified for a guarded dispatch
@@ -115,8 +116,9 @@
 // test runner that loads the project's own code, zsh's short loop (`for x (1)
 // sh s`), whose command is read as part of the loop header, a variable or brace list that itself holds an
 // option (`git archive "$F"`, `git diff {--output=x,HEAD}`), a `git grep -O` that the shell fills in through a glob or a variable
-// (`git grep $X`; only the heredoc reading counts a variable that begins its word), a variable exported
-// apart from its assignment (`PAGER=x; export PAGER`, `set -a`) or one that chooses which configuration
+// (`git grep $X`; only the heredoc reading counts a variable that begins its word), a variable the session
+// already exports that the line only reassigns (`PAGER=x; git log`), one that `read`, `printf -v` or a loop
+// sets before an export, one that chooses which configuration
 // git reads (`HOME`, `XDG_CONFIG_HOME`), a `tar -x -C` that names the checkout itself, a commit archive
 // unpacked by another tool, from inside a program or by a later call,
 // a substitution's output run as code by something the guard does not judge as a git —
@@ -140,7 +142,7 @@ import { findStateFile } from "./lib/find-state-file.mjs";
 import { cleanIsDryRun, DECIDING_OPTION, isLongOption, movesOrDestroys, movesTheCheckout } from "./lib/moving-git.mjs";
 import { pollDenyTail, isPollLoop } from "./lib/poll-guard.mjs";
 import { namedGits, processCause, SEPARATORS } from "./lib/program-text.mjs";
-import { ASSIGNMENT, CONFIGURES, FILLED_IN, isGitCommand, isOnlyAPath, mayRunACommand, normalizeArg, onlyReads, onlyReadsSettings, writesOutput } from "./lib/read-only-git.mjs";
+import { ASSIGNMENT, CONFIGURES, FILLED_IN, isGitCommand, isOnlyAPath, mayRunACommand, normalizeArg, onlyReads, onlyReadsSettings, READING_FORMS, writesOutput } from "./lib/read-only-git.mjs";
 import { isProtectedBranch } from "../scripts/branch-names.mjs";
 import { DRIVE_LOCK_REL, readLiveDriveLock } from "../scripts/drive-lock.mjs";
 
@@ -415,21 +417,50 @@ function gitOnlyReads(tokens, i, typed = true) {
 // CLOSER is.
 const KEEPS_EVERY_WORD = /^[\w \t\n.,:/=@%+'"\\;&|*?[\]~-]*$/.test(command);
 
-// A git segment is read-only iff its subcommand is confidently inspection-only.
-function gitSegmentIsReadOnly(tokens, i, typed = true) {
-  const sub = tokens[i];
-  if (sub === undefined) return false;          // bare `git` → not classifiable → deny
+// What makes a git write a file or run a command whatever its subcommand, each with what to do instead.
+function optionCauses(tokens, i, typed) {
   const rest = tokens.slice(i + 1);
+  const name = normalizeHead(tokens[i] ?? "");
+  const causes = [];
   // `-c`, `--config-env` and `--exec-path` choose what git runs, and so does `git grep -O`.
-  if (tokens.slice(1, i).map(normalizeArg).some((option) => CONFIGURES.test(option))) return false;
-  const name = normalizeHead(sub);
+  if (tokens.slice(1, i).map(normalizeArg).some((option) => CONFIGURES.test(option)))
+    causes.push("`-c`, `--config-env` and `--exec-path` choose what git runs: leave it out");
   // Words that may not be the shell's, a program's literals among them, follow one it fills in (`$`),
   // behind which nothing ends the reading.
   const asTyped = typed && KEEPS_EVERY_WORD ? rest : ["$", ...rest];
-  if (writesOutput(name, asTyped) || (name === "grep" && grepOpensFiles(rest))) return false;
+  if (writesOutput(name, asTyped))
+    causes.push(name === "grep" ? "`--output` passes only as a pattern or a path: put it behind `-e` or `--`" : "`--output` makes git write a file: leave it out and read what git prints");
+  if (name === "grep" && grepOpensFiles(rest)) causes.push("`-O` hands the files to a program: leave it out, `git grep -l` names them");
+  return causes;
+}
+
+function subcommandReads(tokens, i, typed) {
+  const sub = tokens[i];
+  const rest = tokens.slice(i + 1);
+  if (sub === undefined) return false;          // bare `git` → not classifiable → deny
   if (gitOnlyReads(tokens, i, typed)) return true;
   if (sub === "add") return rest.some((a) => a === "-N" || a === "--intent-to-add"); // the one carve-out
   return settingsOnlyRead(sub, rest);            // everything else (checkout/reset/clean/stash/…) → deny
+}
+
+// A git segment is read-only iff its subcommand is confidently inspection-only and nothing else makes it write.
+const gitSegmentIsReadOnly = (tokens, i, typed = true) => subcommandReads(tokens, i, typed) && !optionCauses(tokens, i, typed).length;
+
+// What a dispatch is told about a git it may not run; null for one it may. An assignment or an option is named
+// only where the git reads without it.
+function dispatchRefusal(tokens, i, env) {
+  const assigned = env.map(normalizeArg).filter(mayRunACommand)
+    .map((assignment) => `\`${ASSIGNMENT.exec(assignment)[1]}=…\` in front may make git run a program: leave it out`);
+  const causes = [...assigned, ...optionCauses(tokens, i, true)];
+  const reads = subcommandReads(["git", ...tokens.slice(i)], 1, true); // without the options in front
+  if (reads && !causes.length) return null;
+  const sub = tokens[i] ?? "git";
+  const name = normalizeHead(sub);
+  const form = Object.hasOwn(READING_FORMS, name) ? READING_FORMS[name] : undefined;
+  const instead = reads ? causes.join("; ") : form;
+  return instead === undefined
+    ? `run destructive/ambiguous git — guarded dispatches are read-only apart from \`git add -N\` (${sub}).`
+    : `run this git (${sub}): ${instead}. Guarded dispatches are read-only apart from \`git add -N\`.`;
 }
 // A `config`, `remote` or `reflog` has to read both as written and free of quotes, so a quoted verb or a
 // glued `)` stays refused (`(git remote -v)` aside) and a quoted option still counts. A `)` standing behind
@@ -557,9 +588,9 @@ function argumentsOf(tokens, i) {
   const end = args.findIndex((word) => separatorAt(word) !== -1);
   return (end === -1 ? args : [...args.slice(0, end), args[end].slice(0, separatorAt(args[end]))].filter(Boolean)).filter((word) => !/^\)+$/.test(word));
 }
-function movesHere(tokens, i, { dirs }) {
+function movesHere(tokens, i, { dirs }, args = argumentsOf(tokens, i)) {
   const base = resolve(cwd, ...(dirs.every(readableWord) ? dirs.map(normalizeArg) : []));
-  return movesOrDestroys(subcommandOf(tokens, i), argumentsOf(tokens, i).map(normalizeArg), (word) => existsSync(resolve(base, word)));
+  return movesOrDestroys(subcommandOf(tokens, i), args.map(normalizeArg), (word) => existsSync(resolve(base, word)));
 }
 // A `$'…'` or `$"…"` text written out is one word too, also as a commit message's glued value. One that
 // starts with `-`, an escape or a `$` may spell an option, so it stays unread.
@@ -572,6 +603,18 @@ function mayDestroy(tokens, i) {
   const dashDash = args.map(normalizeArg).indexOf("--");
   // Joined and split again as the shell quotes them: a split at blanks cuts a quoted message into pieces.
   return quotedBlankWords((dashDash === -1 ? args : args.slice(0, dashDash)).join(" ")).some(mayBecomeAnOption);
+}
+// A git's arguments as typed: without the words in front of `--` that the shell fills in and that may be
+// options, what a substitution holds among them.
+function writtenArguments(tokens, i) {
+  const line = argumentsOf(tokens, i).join(" ");
+  const scan = scanShell(line);
+  const words = quotedBlankWords(scan
+    ? replaceSpans(line, scan.substitutions.filter((sub) => sub.top).map((sub) => [sub.start, sub.end, standsFor(line, sub)]))
+    : line.replace(/(?:\$\(|`)[\s\S]*$/, "$x"));
+  const dashDash = words.map(normalizeArg).indexOf("--");
+  const end = dashDash === -1 ? words.length : dashDash;
+  return [...words.slice(0, end).filter((word) => !mayBecomeAnOption(word)), ...words.slice(end)];
 }
 // The directory holding the `.git` above a path, or null.
 function checkoutOf(path) {
@@ -607,6 +650,14 @@ function actsOnTheCycle(repo, env) {
     return checkout === null ? isInside(path, root) : checkout === own;
   });
 }
+// Deleting, renaming, copying and moving a branch each have their own harmless form.
+function branchWayOut(args) {
+  const asks = (letters, long) => args.some((arg) => new RegExp(`^-[A-Za-z]*[${letters}]`).test(arg) || isLongOption(arg, long, 3));
+  if (asks("dD", "delete")) return "`git branch -d` still deletes a merged branch. ";
+  if (asks("mM", "move")) return "`git branch -m` still renames a branch to a name not yet taken. ";
+  if (asks("cC", "copy")) return "`git branch -c` still copies a branch to a name not yet taken. ";
+  return "`git branch <name> <commit>` still creates a new branch. ";
+}
 const WAY_OUT = {
   reset: "Undo a commit with `git revert`; `git reset` and `git reset -- <paths>` still unstage. ",
   checkout: "To change branch, write `git switch <branch>`; edit a file to change its content. ",
@@ -614,7 +665,7 @@ const WAY_OUT = {
   restore: "`git restore --staged <paths>` still unstages; edit a file to change its content. ",
   clean: "`git clean -n` still lists what it would delete. ",
   commit: "Make a new commit instead of amending. ",
-  branch: "`git branch -d` still deletes a merged branch. ",
+  branch: branchWayOut,
   rm: "`git rm --cached <paths>` keeps the files. ",
   rebase: "Rebase without --autostash. ",
   pull: "Pull without --autostash. ",
@@ -624,8 +675,18 @@ const WAY_OUT = {
   "checkout-index": "`git show :<path>` still reads a staged file. ",
 };
 const WRITE_IT_OUT = "Write the options out, double-quote what the shell fills in, or put paths behind `--`. ";
-const cycleDenyReason = (sub, unread) =>
-  denyReason("", `${unread ? unreadableOption(sub) : "it moves a branch or destroys uncommitted work in the checkout every agent shares"}. ${unread ? WRITE_IT_OUT : ""}${WAY_OUT[sub] ?? ""}For another repository name it with \`git -C <dir>\`; if the user wants exactly this, they can run it in their own terminal.`, `git ${sub}`);
+// `unread`: only a word the shell fills in stands in the way, so the way out is how to write it.
+function cycleDenyReason(sub, unread, args, { dirs, gitDir, workTree }) {
+  const wayOut = typeof WAY_OUT[sub] === "function" ? WAY_OUT[sub](args.map(normalizeArg)) : WAY_OUT[sub] ?? "";
+  const why = unread
+    ? `${unreadableOption(sub)}. ${WRITE_IT_OUT}`
+    : `it moves a branch or destroys uncommitted work in the checkout every agent shares. ${wayOut}`;
+  const path = [...dirs, gitDir, workTree].find((dir) => dir !== undefined && !readableWord(dir));
+  const elsewhere = path === undefined
+    ? "For another repository name it with `git -C <dir>`"
+    : `For another repository write its path out: the guard cannot read \`${path}\``;
+  return denyReason("", `${why}${elsewhere}; if the user wants exactly this, they can run it in their own terminal.`, `git ${sub}`);
+}
 // A reset or clean option the shell fills in may be `--hard` or `--no-dry-run`; a word `isPath` takes is none.
 function fillsDestructiveOption(tokens, i, isPath = isOnlyAPath) {
   const sub = normalizeHead(tokens[i] ?? "");
@@ -1334,6 +1395,16 @@ function judgedBehind(command) {
   return at !== -1 && runsCode(run.slice(at)) ? run.slice(at) : null;
 }
 
+// The names the line assigns a value that may make git run a program, read once, for an export apart from it.
+let runners;
+const assignedRunners = () => (runners ??= new Set(command.split(SEPARATORS).flatMap(quotedBlankWords).map(normalizeArg)
+  .filter(mayRunACommand).map((assignment) => ASSIGNMENT.exec(assignment)[1])));
+// Whether a command exports such a variable, with its value, by its name alone or by exporting every one.
+function exportsARunner(head, args) {
+  if (EXPORTS.has(head)) return args.some((arg) => mayRunACommand(arg) || assignedRunners().has(arg));
+  return (head === "set" || head === "setopt") && args.some((arg) => /^-[A-Za-z]*a/.test(arg) || /^all_?export$/i.test(arg)) && assignedRunners().size > 0;
+}
+
 // A quoted script split at blanks starts with its open quote. The cycle rule judges such a script as its own
 // text (`shellRunSpans`), where its separators still end a command.
 const OPENS_A_QUOTE = /^(['"])(?!.*\1)/s;
@@ -1346,6 +1417,9 @@ function classifyCommand(written, env, moves = true, loose = false) {
   const standIn = gitStandIn(tokens);
   if (standIn) return classifyCommand(["git", ...tokens.slice(standIn)], env, moves, loose);
   const head = normalizeHead(tokens[0]);
+  // What is assigned in front of a command that runs others reaches the git it runs.
+  if (guarded && env.some((a) => mayRunACommand(normalizeArg(a))) && (runsText(tokens) || launchesCommand(tokens)) && (namesGit ??= GIT_WORD.test(command)))
+    return denyReason("set a variable that can make git run a command in front of a command that runs others, on a line that runs git. Leave it out.", "");
   if (head === "find") {
     for (const launched of findCommands(tokens)) {
       const reason = classifyCommand(launched, [], moves, loose);
@@ -1379,8 +1453,8 @@ function classifyCommand(written, env, moves = true, loose = false) {
     toConfirm.add(describePullRequest(tokens));
   }
   // Whether the command names git is tested once, as CLOSER is, however many exports it holds.
-  if (guarded && EXPORTS.has(head) && tokens.slice(1).some((a) => mayRunACommand(normalizeArg(a))) && (namesGit ??= GIT_WORD.test(command)))
-    return denyReason("export a variable that can make git run a command on a line that runs git.", "");
+  if (guarded && exportsARunner(head, tokens.slice(1).map(normalizeArg)) && (namesGit ??= GIT_WORD.test(command)))
+    return denyReason("export a variable that can make git run a command on a line that runs git. Leave the export out.", "");
   if (head !== "git") return null; // non-git command (basename never `git`) → allowed
   const { i, repo } = gitSubcommand(tokens);
   if (tokens[i] !== undefined && !readableWord(tokens[i])) {
@@ -1394,7 +1468,10 @@ function classifyCommand(written, env, moves = true, loose = false) {
   }
   if (!guarded && moves && cycleStage !== null) {
     const unread = mayDestroy(tokens, i);
-    if ((unread || movesHere(tokens, i, repo)) && actsOnTheCycle(repo, env)) return cycleDenyReason(subcommandOf(tokens, i), unread);
+    if ((unread || movesHere(tokens, i, repo)) && actsOnTheCycle(repo, env)) {
+      const written = writtenArguments(tokens, i);
+      return cycleDenyReason(subcommandOf(tokens, i), unread && !movesHere(tokens, i, repo, written), written, repo);
+    }
   }
   if (!guarded && !loose && cycleStage !== null && normalizeHead(tokens[i] ?? "") === "push") {
     const why = pushRefusal(tokens, i, repo, env);
@@ -1402,13 +1479,13 @@ function classifyCommand(written, env, moves = true, loose = false) {
     // A reading that cuts a substitution into pieces may meet a push a message only names; what it runs is read apart.
     if (pushNeedsConsent && moves && actsOnTheCycle(repo, env)) toConfirm.add(describePush(tokens, i, repo));
   }
-  const denied = guarded ? env.some((a) => mayRunACommand(normalizeArg(a))) || !gitSegmentIsReadOnly(tokens, i) : stashIsDestructive(tokens, i);
-  if (denied)
-    return denyReason(
-      `run destructive/ambiguous git — guarded dispatches are read-only apart from \`git add -N\` (${tokens[i] ?? "git"}).`,
-      `\`git ${normalizeHead(tokens[i] ?? "") || "stash"}\` discards every in-flight implementer's uncommitted edits across the shared checkout.`
-    );
-  return null;
+  if (guarded) {
+    const refusal = dispatchRefusal(tokens, i, env);
+    return refusal && denyReason(refusal, "");
+  }
+  return stashIsDestructive(tokens, i)
+    ? denyReason("", `\`git ${normalizeHead(tokens[i] ?? "") || "stash"}\` discards every in-flight implementer's uncommitted edits across the shared checkout.`)
+    : null;
 }
 
 // What a command can do with text it carries as DATA — a quoted heredoc body, single-quoted text —
