@@ -119,8 +119,8 @@ compaction is the point, not a reduction in what the stage does.
    `references/handoff.md`, including the context action and, for any action but
    `Continue`, the gate that stops the run until the user acts. Upstream has no
    context-lifecycle contract.
-5. **Model routing from configuration.** This stage's one model setting,
-   `subagentModel`, resolves through
+5. **Model routing from configuration.** This stage's two knobs —
+   `implementerModel` and `taskReviewerModel` — resolve through
    `references/model-routing.md`: an explicit id binds verbatim, otherwise the file's
    dispatch-time predicates pick the session or fast tier, and every dispatch
    logs the decision and its inputs to the ledger. Upstream's complexity tiering

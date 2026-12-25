@@ -116,6 +116,9 @@ export function resolveKnobs(raw, { stored = {} } = {}) {
     return entry.fallback;
   };
   for (const entry of ROSTER) knobs[entry.key] = resolveOne(entry);
+  // The first-run walkthrough once stored `profile` alone, so a user holding it has already answered
+  // it: commands/cycle.md's first-run test reads this line. The value itself resolves nothing.
+  if (stored.profile !== undefined) explicit.push("profile");
   return { knobs, explicit, warnings };
 }
 

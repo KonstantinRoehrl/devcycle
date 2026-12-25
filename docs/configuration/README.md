@@ -50,7 +50,7 @@ and silently runs every knob at its fallback. [`docs/platform-notes.md`](../plat
 | `driveWatch` | How much of an unattended run the session that started it relays to you; each relayed line costs a model turn | `end` / `wave` / `all` | `end` (only the run's end, while the band above the prompt shows progress; `wave` adds session starts, finished waves, waits and stops; `all` adds every task outcome) |
 | `drivePlugins` | Which plugins an unattended run's sessions load besides devcycle and superpowers; they start with no MCP servers | `none` / `all` / comma-separated plugin names | `none` (`all` gives them every plugin and MCP server your own sessions load) |
 
-## Other options
+## Option notes
 
 Most runs never touch any of these settings.
 

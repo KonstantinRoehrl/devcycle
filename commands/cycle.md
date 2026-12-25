@@ -43,7 +43,7 @@ node "${CLAUDE_PLUGIN_ROOT}/scripts/resolve-knobs.mjs" \
 ```
 
 2. **First-run test.** Only when the state file's `configured:` reads `no` **and** the `explicit:`
-   line names none of `gitPolicy`, `docTrackingPolicy`, `onDeviceGate`,
+   line names none of `profile`, `gitPolicy`, `docTrackingPolicy`, `onDeviceGate`,
    read and run
    `${CLAUDE_PLUGIN_ROOT}/references/first-run-config.md`; otherwise skip it unread. After it,
    rerun step 1's command with each value whose `claude plugin install --config` exited 0 in place

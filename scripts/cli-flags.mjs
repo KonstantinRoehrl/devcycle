@@ -11,7 +11,7 @@
 // this module got wrong: a flat list of names had no room to say "takes no value", so every flag
 // was treated as value-taking and a valueless one swallowed the bare path meant for --dir.
 // `"repeat"` takes a value like `"value"` but keeps every occurrence, in argv order, as an array:
-// run-record's `--knob KEY=VALUE` is passed once per knob, and a last-wins `"value"` would keep one.
+// run-record's `--json KEY=VALUE` is passed once per field, and a last-wins `"value"` would keep one.
 const ARITIES = new Set(["value", "none", "repeat"]);
 
 // What `requireValues` may ask for. Opt-in so the consumers written before it keep their behaviour.

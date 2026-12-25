@@ -14,8 +14,7 @@ models and the on-device gate by their stages).
 
 1. **An explicitly configured value wins, verbatim**: one that is neither a
    literal `${user_config...}` placeholder nor `auto`, and that lies inside the
-   knob's allowed set. It beats any documented default, for as long as it stays
-   configured.
+   knob's allowed set. It beats any documented default.
 2. **Everything else falls back** — a literal placeholder and `auto` are unset, a
    value outside the knob's allowed set is invalid, and both take the same route to
    the knob's fallback in § The knob roster. `auto` is sanctioned on every knob: it is
@@ -37,7 +36,7 @@ stages through one channel:
   placeholder as its first configuration step. That invocation is the only place a
   `${user_config.<key>}` may appear; `scripts/validate.mjs` fails one anywhere else. It prints
   `knobs: <key>=<value> …` in roster order and `explicit: <keys>`, listing a key when its accepted
-  value differs from the fallback or the user settings file stores that value (`auto` never is). A
+  value differs from the fallback or the user settings file stores that value (`auto` never is), plus a stored `profile`. A
   non-zero exit — a missing or unknown flag, or a configured value whose single quote broke the
   invocation's quoting — is reported and stops the run; the cure for the last is correcting that
   value in `/plugin configure`. A stderr warning
@@ -54,7 +53,7 @@ stages through one channel:
   takes from the fresh line its `--knobs` argument carries — `executionMode` choosing the run's mode
   only while the state file has no `drive:` row, and whether a start is confirmed throughout
   (`references/drive.md` § Drive actions).
-- **Drift notice.** Values are global, as `/plugin configure` stores them. Where the state file's `configured:` line records a KEY=VALUE list, `/devcycle:cycle`
+- **Drift notice.** Values are global. Where the state file's `configured:` line records a KEY=VALUE list, `/devcycle:cycle`
   and `/devcycle:continue` rerun their final resolver invocation with
   `--compare '<that configured: line>'` appended, and for each key it prints show the repo's
   recorded value, the global value now in effect, and the

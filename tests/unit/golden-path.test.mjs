@@ -557,7 +557,7 @@ test("commands/first-run-config — one batch of three questions, and every answ
     assert.ok(t.includes(`--config ${key}=<value>`), `the write command for ${key} is not stated`);
   }
   assert.doesNotMatch(t, /profile|customize/);
-  assert.match(read("commands/cycle.md").replace(/\s+/g, " "), /names none of `gitPolicy`, `docTrackingPolicy`, `onDeviceGate`/);
+  assert.match(read("commands/cycle.md").replace(/\s+/g, " "), /names none of `profile`, `gitPolicy`, `docTrackingPolicy`, `onDeviceGate`/);
 });
 
 test("commands/knob-resolution — what no setting changes has one list, and the legacy marker stays accepted", () => {

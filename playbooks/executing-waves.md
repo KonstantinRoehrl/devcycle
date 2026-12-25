@@ -63,8 +63,8 @@ what comes next, `depthBand` is this session's band and `depthReset` the reset r
    from the saved brief, as `dispatched` does.
 2. **Slice the brief**, carrying exactly: the task's id (the plan's task number); `**Files:**`
    (create/modify/test); `**Interfaces:**` (consumes/produces, exact signatures); `**Dependencies:**`; the
-   `**Evidence:**` class from the plan; an `**Evidence tail:** <N>` line, `<N>` as
-   `references/evidence.md` § File-backed evidence says; the
+   `**Evidence:**` class from the plan; an `**Evidence tail:** <N>` line, `<N>` from
+   `${CLAUDE_PLUGIN_ROOT}/references/evidence.md` § File-backed evidence; the
    task's steps; its `**Lessons:**` line, which `task-dispatch.mjs` fills with the matched lessons, and
    the `**Gate command:**` line it appends, neither sliced by hand; the global constraints and pinned
    interfaces that apply; the task's quality constraints
@@ -72,7 +72,7 @@ what comes next, `depthBand` is this session's band and `depthReset` the reset r
    `"{{devcycle-root}}/references/delegation.md"` § Read discipline.
    Nothing else, and nothing restated that a named reference owns —
    `references/evidence.md` owns the evidence classes, the evidence file paths (keyed
-   on the task id, which is why every brief carries it), and the report shape the implementer must produce.
+   on the task id, hence in every brief), and the report shape the implementer must produce.
    One exception: the claim-marker sentence is restated, because the implementer needs it where it
    writes the report and a brief does not preload `references/evidence.md`.
    - **Carry the claim-marker sentence verbatim:** "Every `path.ext:line` reference and every count

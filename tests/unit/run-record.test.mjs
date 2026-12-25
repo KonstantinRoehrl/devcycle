@@ -131,6 +131,15 @@ test("new rejects a required field that is present but explicitly undefined", ()
   assert.match(r.stderr, /pluginVersion/);
 });
 
+test("a --json pair with no = is refused by name, never recorded as a garbled key", () => {
+  const runs = makeTempDir("runs-");
+  const runId = run([...MINT, "--repo", "/tmp/demo7"], runs).stdout.trim();
+  const r = run(["append", "--repo", "/tmp/demo7", "--run", runId, "--kind", "session", "--sessionId", "s",
+    "--json", "malformed"], runs);
+  assert.equal(r.status, 1);
+  assert.equal(r.stderr, 'run-record: --json requires KEY=VALUE, got "malformed"\n');
+});
+
 test("append rejects an enum value the schema does not permit", () => {
   const runs = makeTempDir("runs-");
   const runId = run(

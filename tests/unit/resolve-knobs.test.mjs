@@ -42,10 +42,20 @@ test("a removed setting is ignored silently, stored in settings.json or written 
   const home = makeTempDir("knob-removed-");
   writeInto(home, "settings.json", JSON.stringify({ pluginConfigs: { "devcycle@devcycle": { options: REMOVED } } }));
   const stored = cli(argv(UNSET), home);
-  assert.deepEqual([stored.status, stored.stdout, stored.stderr], [0, `${STANDARD_DEFAULTS}\nexplicit:\n`, ""]);
+  // `profile` is named for the first-run test alone; nothing else about a removed key shows.
+  assert.deepEqual([stored.status, stored.stdout, stored.stderr], [0, `${STANDARD_DEFAULTS}\nexplicit: profile\n`, ""]);
   const old = `${STANDARD_DEFAULTS} ${Object.entries(REMOVED).map(([key, value]) => `${key}=${value}`).join(" ")}`;
   const resumed = cli([...argv(UNSET), "--compare", old]);
   assert.deepEqual([resumed.status, resumed.stdout, resumed.stderr], [0, "", ""]);
+});
+
+test("a user who stored only the retired profile passes /devcycle:cycle's first-run test as configured, without a notice", () => {
+  const home = makeTempDir("knob-profile-only-");
+  writeInto(home, "settings.json", JSON.stringify({ pluginConfigs: { "devcycle@devcycle": { options: { profile: "standard" } } } }));
+  const r = cli(argv(UNSET), home);
+  assert.deepEqual([r.status, r.stdout, r.stderr], [0, `${STANDARD_DEFAULTS}\nexplicit: profile\n`, ""]);
+  const test = readFileSync(join(process.cwd(), "commands/cycle.md"), "utf8").match(/\*\*First-run test\.\*\*[\s\S]*?read and run/)[0];
+  assert.match(test, /`profile`/, "the first-run test must count the answer the resolver names");
 });
 
 test("planningStrategy is a non-live enum, auto unless set, and compares like any recorded knob", () => {

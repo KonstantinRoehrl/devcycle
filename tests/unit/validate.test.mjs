@@ -1102,6 +1102,20 @@ test("check 13 rule 2 fails when no surface instruction names --knobs for the kn
   assert.strictEqual(rPass.status, 0, rPass.stdout + rPass.stderr);
 });
 
+test("check 13 rule 2 fails on a run-record.mjs new instruction that carries no --knobs, though the flag is named elsewhere", () => {
+  const mint = (flags) => `Mint: \`node "\${CLAUDE_PLUGIN_ROOT}/scripts/run-record.mjs" new --plugin-version <v>\n${flags}\`.\n`;
+  const outcome = (flags) => {
+    const dir = makeRunRecordFixture();
+    const path = join(dir, "playbooks/demoing-things.md");
+    writeFileSync(path, readFileSync(path, "utf8") + mint(flags));
+    rebaseline(dir);
+    return checkResult(dir, ["13"]);
+  };
+  failsWith(outcome("--plugin-sha <sha>"), /demoing-things\.md: a run-record\.mjs new instruction names no --knobs/);
+  const carried = outcome("--knobs '<the knobs: line>'");
+  assert.strictEqual(carried.status, 0, carried.stdout + carried.stderr);
+});
+
 test("check 13 catches a minimum that is not a number", () => {
   const dir = makeRunRecordFixture();
   const schemaPath = join(dir, "tests/fixtures/run-record.schema.json");
