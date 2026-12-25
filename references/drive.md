@@ -22,7 +22,7 @@ action, answer the gates § Execution resume names first, then act on `drive.act
 | `ask` | One AskUserQuestion — how execution runs: **Start unattended** · **Walk the waves manually**. Write the row from the answer with `via=answer`, then run the start path or act as `manual`. |
 | `start` | When `drive.writeRow` is `auto`, first write the `auto` row with `via=knob`. Then, when `drive.confirm` is true and this session has not already answered a start question, ask the start confirm, ONE AskUserQuestion: **Resume unattended** · **Walk the waves manually** · **Leave it stopped**, the last two as § Answering a stopped run says. Then run the start path. |
 | `gate` | The last run stopped for a person. A settled stop with `drive.confirm` false asks nothing: write the `auto` row with `via=knob` when `drive.writeRow` is `auto`, then run the start path. Otherwise ask the stopped run's question; unless the answer left unattended, write the `auto` row first when the state file has none, then run the start path. |
-| `manual` | When `drive.writeRow` is `manual`, write a `manual` row with `drive.writeVia` as its `via=`; on `one-wave`, say in one line that no driver starts because the run has one wave. Whenever this session writes a `manual` row, here or on a **Walk the waves manually** answer, it re-runs `wave-setup.mjs` and takes only `tasks`, `dispatchable`, `wave` and `entryLines` from it, its gates already answered. Then walk the waves in this session: the rest of § Execution resume, as without a driver. |
+| `manual` | When `drive.writeRow` is `manual`, write a `manual` row with `drive.writeVia` as its `via=`; on `one-wave`, say in one line that no driver starts because the run has one wave. Whenever this session writes a `manual` row, here or on a **Walk the waves manually** answer, it re-runs `wave-setup.mjs` and takes only `tasks`, `dispatchable`, `wave`, `entryLines` and any top-level `gateCmd` from it, its gates already answered. Then walk the waves in this session: the rest of § Execution resume, as without a driver. |
 | `unavailable` | This machine cannot take the driver's lock, so no driver can start; only Windows reports it, and `drive.reason` says why. ONE AskUserQuestion naming `drive.reason`: **Walk the waves manually** · **Leave it stopped**. **Walk the waves manually** writes the `manual` row with `via=answer` (rewriting an `auto` row), marks the result handled as § Answering a stopped run says, then acts as `manual`. **Leave it stopped** ends the session with nothing written. |
 | `none` | A driven session (`--drive`): § A driven session governs, and nothing in this table applies. |
 
@@ -148,7 +148,7 @@ In this order, never dispatching a task from this session:
    whatever `drive.confirm` says: **Run under <live>** runs
    `node "${CLAUDE_PLUGIN_ROOT}/scripts/drive-row.mjs" --state .devcycle/state.md --ceiling <drive.ceilingMismatch.live> --effort <the depth probe's effort>`
    and reruns `wave-setup.mjs` as § Execution resume runs it; a `null` effort stops the start
-   instead, the row unchanged, as § Drive actions says. **Keep <row>** leaves the row. When
+   instead, the row unchanged, as § The drive row says. **Keep <row>** leaves the row. When
    `live` ranks above `row`, the question says the run will cost more.
 4. **Ask which tasks may use a stronger model.** `wave-setup.mjs`'s `drive.escalation` is not null
    only when a qualified rule lists a task. Then ask ONE AskUserQuestion, whatever `drive.confirm`

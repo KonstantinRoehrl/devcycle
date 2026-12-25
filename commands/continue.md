@@ -116,7 +116,8 @@ Before answering one whose rule is `references/resume.md` § The state file, pri
   `node ${CLAUDE_PLUGIN_ROOT}/scripts/run-record.mjs append --run <state.run> --kind session --sessionId "$CLAUDE_CODE_SESSION_ID" --stage execution`.
 - `knobDrift` lines with `state.knobsDeclined` false → step 2b's knob-change question;
   `state.knobsLine` null → write `- knobs:` from the fresh line, as step 2b says.
-- `branch.verdict` `switch-needed`, `integration` or `elsewhere` → step 4's rules.
+- `branch.verdict` `switch-needed`, `integration` or `elsewhere` → step 4's rules; `elsewhere`'s gate and its
+  choices are `node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/resume.md when-git-disagrees-with-the-state-file`.
 - `depth.reset.action` `reset` or `reset-at-boundary` → § Resume's depth rule; `unknown` → proceed.
 - `pendingDecision`, unless `drive.gate` has it → that task's `exhausted-unresolved` loop is the user's decision.
 - `handoff.ask` → step 2a's not-ready question, or its recovery gate when `handoff.uncontrolled` is set, before acting on `drive.action`.

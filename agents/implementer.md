@@ -95,6 +95,7 @@ Every `path.ext:line` reference and every count in your report carries `(verifie
 
 On a red-green or green-green task whose brief carries a `**Capture command:**` line, capture both the before and the after with it and copy the brief's `- Narrowing:` line. Otherwise, when a sibling's uncommitted red forces a narrower capture, keep the before on the gate command, narrow only the after, and declare it as `- Narrowing: <selector/scope> — <reason>` — never narrow silently. The before/after rule is `references/evidence.md` § File-backed evidence's.
 Before your verification starts anything in the background, read `node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/evidence.md background-processes` and bound it as that section says.
+Before you explain a red test as pre-existing, flaky, unrelated or environmental, read `node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/evidence.md reviewer-verdicts`: that explanation needs the logged reproduction it requires.
 
 Report in the shape `references/evidence.md` pins, with `<N>` taken from
 the brief's `**Evidence tail:** <N>` line. If the brief has no such line,

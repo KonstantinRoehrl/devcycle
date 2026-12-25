@@ -41,6 +41,10 @@ claim and couldn't find a scenario, that claim does not appear in your
 findings — silence on a claim means you tried and failed to break it, not
 that you skipped it.
 
+The evidence a finding needs is what
+`node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/findings.md evidence-discipline`
+prints; read it before you report one.
+
 Rank findings by severity with the vocabulary
 `node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/findings.md severity`
 prints, and give each the core fields

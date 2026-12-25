@@ -44,7 +44,9 @@ including its instruction to produce the diff yourself.
    brief didn't authorize.
 2. **Correctness** — read the actual diff and reason about it directly; don't
    take the implementer's report on faith. Re-run the verification command
-   yourself where practical to confirm the claimed result.
+   yourself where practical to confirm the claimed result. Before you raise a
+   finding, read `node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/findings.md evidence-discipline`:
+   it sets what counts as one.
 3. **Evidence** — read these three sections and judge the report against them
    (a brief with no `**Evidence:**` class line is `red-green`):
    `node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/evidence.md the-three-evidence-classes`,
@@ -59,6 +61,8 @@ including its instruction to produce the diff yourself.
    - Reject a report that states a load-bearing claim about source state as bare fact with no backing command and no assumption label (`references/evidence.md` § Authored claims).
    - Run `node "${CLAUDE_PLUGIN_ROOT}/scripts/authored-claims-check.mjs" <report>` and reject on a non-zero exit whose flagged claims carry no `(verified: <cmd>)` or `(assumption)` marker.
    - Judge any `- Narrowing:` declaration's reason per `references/evidence.md` § Reviewer verdicts.
+   - When the brief's or report's verification starts background work, read
+     `node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/evidence.md background-processes` for the bound it needs.
    - For a `red-green` task, apply `references/evidence.md` § Reviewer verdicts' discriminating-failure condition to the red/before output.
 
 ## Reviewer hygiene

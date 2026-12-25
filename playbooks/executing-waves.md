@@ -65,7 +65,7 @@ what comes next, `depthBand` is this session's band and `depthReset` the reset r
 2. **Slice the brief**, carrying exactly: the task's id (the plan's task number); `**Files:**`
    (create/modify/test); `**Interfaces:**` (consumes/produces, exact signatures); `**Dependencies:**`; the
    `**Evidence:**` class from the plan; an `**Evidence tail:** <N>` line, `<N>` as
-   `references/evidence.md` § File-backed evidence pins it; the
+   `references/evidence.md` § Preloading a class into a brief pins it; the
    task's steps; its `**Lessons:**` line, which `task-dispatch.mjs` fills with the matched lessons, and
    the `**Gate command:**` line it appends, neither sliced by hand; the global constraints and pinned
    interfaces that apply; the task's quality constraints
@@ -180,7 +180,7 @@ what comes next, `depthBand` is this session's band and `depthReset` the reset r
 
 **Waiting on dispatches.** While a dispatch is in flight, a walked session waits on its
 notification, a self-wake (`ScheduleWakeup`, `Monitor`) within 5 minutes. A driven session never
-ends its turn to wait (when it ends is `commands/continue.md` § Drive mode's): it adds `--wait 590000`
+ends its turn to wait (when it ends is `references/drive.md` § A driven session's): it adds `--wait 590000`
 to the check below, a Bash call at the Bash tool's maximum timeout (the `bash-timeout-ceiling` row
 of `references/platform-sources.md` § Facts), and repeats it. On every wake and before every wait,
 first run `node "${CLAUDE_PLUGIN_ROOT}/scripts/dispatch-health.mjs" --record` and act on each line's

@@ -26,13 +26,13 @@ are evidence of their moment — they get a forward pointer here, never a rewrit
 **Unverified:** that the share falls under 16% on new sessions, which keeps #697 open.
 
 ```text
-budget: context-budget.json agents/implementer.md 21592
+budget: context-budget.json agents/implementer.md 24629
 budget: context-budget.json agents/on-device-driver.md 16145
 budget: context-budget.json agents/plan-drafter.md 15109
-budget: context-budget.json agents/red-team-reviewer.md 26916
+budget: context-budget.json agents/red-team-reviewer.md 30069
 budget: context-budget.json agents/researcher.md 11987
 budget: context-budget.json agents/spec-reviewer.md 4884
-budget: context-budget.json agents/task-reviewer.md 30364
+budget: context-budget.json agents/task-reviewer.md 33734
 ```
 
 ## 2026-12-25 — The rule against printing files through Bash is deleted (#697)

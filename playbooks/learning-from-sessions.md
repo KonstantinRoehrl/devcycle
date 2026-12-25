@@ -254,8 +254,8 @@ If the engine errors, times out, or leaves its corpus unreadable, report that an
 
 ## Land, ladder-first
 
-Follow `${CLAUDE_PLUGIN_ROOT}/references/branch.md`'s Committing rule first (a topic branch off any
-default or integration branch), minus its `branch:`-line write. Every landing names the **highest
+Follow the Committing rule `node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/branch.md committing`
+prints first (a topic branch off any default or integration branch), minus its `branch:`-line write. Every landing names the **highest
 mechanizable rung** and records `whyNotHigher`:
 
 - **r3 mechanical** — a check in the repo's own infrastructure. `verify:` is its path or the command

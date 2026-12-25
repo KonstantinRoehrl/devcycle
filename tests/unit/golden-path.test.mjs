@@ -861,7 +861,8 @@ test("every stage runs one engine: no upstream planning or execution skill, and 
 test("the round cap and the evidence tail each have one owner", () => {
   const configuration = sectionText(read("playbooks/reviewing-the-branch.md"), "configuration") ?? "";
   assert.match(configuration, /\*\*round cap\*\* for the findings loop is 3\b/);
-  const evidence = sectionText(read("references/evidence.md"), "file-backed-evidence") ?? "";
+  // The section the coordinator prints while it writes a brief (playbooks/executing-waves.md step 2).
+  const evidence = sectionText(read("references/evidence.md"), "preloading-a-class-into-a-brief") ?? "";
   assert.match(evidence, /`<N>` is 20\b/);
   for (const file of ["playbooks/receiving-review.md", "playbooks/verifying-on-device.md"])
     assert.match(read(file).replace(/\s+/g, " "), /round cap[^.]*`(?:\$\{CLAUDE_PLUGIN_ROOT\}\/)?playbooks\/reviewing-the-branch\.md` § Configuration/, file);

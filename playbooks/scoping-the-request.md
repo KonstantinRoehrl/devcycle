@@ -61,7 +61,7 @@ Never one question per message. A question answered via Other appends `user-corr
    question is informed by what the repo already shows. Never ask what the repo can
    answer.
    Research is a dispatch, not an inline reading exercise: run the repo-research procedure
-   `${CLAUDE_PLUGIN_ROOT}/references/delegation.md` owns (`## Research dispatches`), which
+   `node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/delegation.md research-dispatches` prints, which
    covers search precedence, the fast tier and the read-only-and-silent rule.
    Relevance here is judged against the request itself — scope is not yet
    confirmed — starting from root repo-orientation docs (a `project.md`,

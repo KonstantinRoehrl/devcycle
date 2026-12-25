@@ -34,8 +34,9 @@ package directory its own `CLAUDE.md` stub, in addition to the root file.
 
 ## Output
 
-0. **Branch check, before any write** — `${CLAUDE_PLUGIN_ROOT}/references/branch.md`'s
-   Committing rule, which already covers this playbook's standalone case.
+0. **Branch check, before any write** — the Committing rule
+   `node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/branch.md committing` prints, which already covers
+   this playbook's standalone case.
 
 1. **Root `CLAUDE.md`.** Create one holding only a `## devcycle onboarding` section, or append
    that section to an existing file — never a blind overwrite of content above or below it.
@@ -78,8 +79,8 @@ package directory its own `CLAUDE.md` stub, in addition to the root file.
    touch existing entries, and never add a line already covered by one already there; the
    repo's own `.gitignore` always wins over anything devcycle proposes.
 
-6. **Commit the scaffold**, scoped per
-   `${CLAUDE_PLUGIN_ROOT}/references/commit-convention.md`'s "Scoping the commit": the root
+6. **Commit the scaffold**, scoped as
+   `node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/commit-convention.md scoping-the-commit` prints: the root
    and per-package `CLAUDE.md` files, plus any `.gitignore` lines just added, are the only
    things this run authored. If `git check-ignore` covers a written path, write it and skip
    the commit for that file; the repo's own ignore rules decide.

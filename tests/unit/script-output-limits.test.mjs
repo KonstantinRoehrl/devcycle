@@ -90,12 +90,18 @@ test("a scan with ten referencers and a check of ten claims stay under their lim
   for (const user of users) assert.ok(check.text.includes(user), `${user} is not named`);
 });
 
-test("dream --lessons and resolve-knobs stay under their limits in this repo", () => {
-  for (const stage of ["planning", "execution", "branch-review"]) {
-    const r = run("dream.mjs", ["--lessons", stage], ROOT);
-    assert.equal(r.status, 0, r.text);
-    within("dream.mjs", r);
-  }
+// A fixture store, not this repo's own: that one grows with every landed lesson.
+test("dream --lessons stays under its limit on ten lessons a stage and prints each one", () => {
+  const c = cycle();
+  const lessons = Array.from({ length: 10 }, (_, i) => `- ${"check the call site ".repeat(10)}[novel:fixture-${i}]`);
+  writeInto(c.repo, "docs/devcycle/lessons.md", `# Lessons\n\n## execution\n${lessons.join("\n")}\n`);
+  const r = run("dream.mjs", ["--lessons", "execution"], c.repo);
+  assert.equal(r.status, 0, r.text);
+  within("dream.mjs", r);
+  for (const lesson of lessons) assert.ok(r.text.includes(lesson), `${lesson} is not printed`);
+});
+
+test("resolve-knobs stays under its limit in this repo", () => {
   const values = Object.fromEntries(KNOBS.replace(/^knobs: /, "").split(" ").map((pair) => pair.split("=")));
   const r = run("resolve-knobs.mjs", Object.entries(values).flatMap(([k, v]) => [`--${k}`, v]), ROOT);
   assert.equal(r.status, 0, r.text);

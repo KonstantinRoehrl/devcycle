@@ -71,7 +71,7 @@ assumed answers until the user replies.
 ## 2. Research and lens construction
 
 **On an audit run**, first run the repo-research procedure
-`${CLAUDE_PLUGIN_ROOT}/references/delegation.md` owns (`## Research dispatches`), filtered by the
+`node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/delegation.md research-dispatches` prints, filtered by the
 confirmed criteria and scope rather than the request's wording. Source any criterion no local
 convention covers in `references/quality-criteria.md`'s order; that precedence
 is binding and is cited per finding. Without web access the sweep still runs against repo conventions

@@ -3,7 +3,7 @@
 // a fixture transcript root, so nothing here reads the real ~/.claude.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { appendFileSync, existsSync, mkdirSync,readFileSync, realpathSync, utimesSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, realpathSync, utimesSync, writeFileSync } from "node:fs";
 import { delimiter, dirname, join } from "node:path";
 import { hostname } from "node:os";
 import { spawn, spawnSync } from "node:child_process";
@@ -20,7 +20,7 @@ import { holderLiveness } from "../../scripts/drive-result.mjs";
 import { GATE_RETRIED_OUTCOME, gateHeldOutcome, gateNarrowedOutcome, parseLedgerLine, RESET_OUTCOME } from "../../scripts/task-ledger.mjs";
 import { reviewLoopId } from "../../scripts/review-loop.mjs";
 import { gitToplevel, hashSession, repoSlug } from "../../scripts/run-record.mjs";
-import { ROOT, SCRIPT, KNOBS, DRIFTED, knobsWith, DRIVE_ROW, MANUAL_ROW, TOKEN, PLAN, entry, committed, keyed, positionOf, cycle, WALK, setup, driven, withLock, overBudget, pastCeiling, withEmptyRuns, runEnd, ended, deadLock, stateOf } from "./wave-setup-harness.mjs";
+import { ROOT, SCRIPT, KNOBS, DRIFTED, knobsWith, DRIVE_ROW, MANUAL_ROW, TOKEN, PLAN, entry, committed, keyed, positionOf, cycle, WALK, setup, driven, withLock, sessionEnv, overBudget, pastCeiling, withEmptyRuns, runEnd, ended, deadLock, stateOf } from "./wave-setup-harness.mjs";
 
 const UNPARSEABLE = "rejected (unparseable findings file: no verdict line)";
 // A reset report an older ledger carries, for each role, and one past the cap the removed protocol had: a fresh attempt from the brief.
@@ -754,10 +754,10 @@ test("a task's **Test command:** pin is its testCmd, ahead of the command its st
 // The CLI prints what the next step acts on; the whole result goes to the file it names (#697).
 const GATED = PLAN.replace("# Fixture plan\n", "# Fixture plan\n\n**Verification gate:** `npm run gate`\n");
 const cliHome = () => makeTempDir("wave-setup-home-");
-const printed = (c, args = []) => {
+const printed = (c, session = {}) => {
   const home = cliHome();
-  const r = spawnSync(process.execPath, [SCRIPT, "--state", c.statePath, "--knobs", WALK, ...args],
-    { cwd: c.repo, encoding: "utf8", env: { PATH: process.env.PATH, HOME: home, CLAUDE_DOCTOR_PROJECTS: home } });
+  const r = spawnSync(process.execPath, [SCRIPT, "--state", c.statePath, "--knobs", WALK],
+    { cwd: c.repo, encoding: "utf8", env: { PATH: process.env.PATH, HOME: home, CLAUDE_DOCTOR_PROJECTS: home, ...session } });
   assert.equal(r.status, 0, r.stderr);
   return JSON.parse(r.stdout);
 };
@@ -784,6 +784,31 @@ test("cli: a walked wave prints every field a reader names and leaves the bulk t
   assert.equal(out.gateCmd, "npm run gate");
   assert.deepEqual(out.tasks[1], { task: "2", position: "not-dispatched", next: "dispatch-implementer", files: ["src/b.mjs", "tests/b.test.mjs"],
     evidenceClass: "green-green", testCmd: "node --test tests/b.test.mjs", reviewRound: 1 });
+});
+
+// What the drive step's readers name beyond a walk's: references/drive.md and commands/continue.md § Drive mode.
+const DRIVE_FIELDS = [
+  "drive.model", "drive.via", "drive.escalate", "drive.escalation", "drive.ceilingMismatch", "drive.result", "drive.gate",
+  "overview.waves", "overview.tasks", "overview.committed", "overview.nextWave", "overview.perWave",
+];
+
+test("cli: a drive step prints every field its readers name, the run's end and the per-wave overview among them", () => {
+  const c = ended(cycle({ ledger: [committed(1)], state: [`${DRIVE_ROW} escalate=none@0000000000000000~haiku`] }),
+    runEnd("gate-stop", { reason: "needs-user", task: "2" }));
+  // A session on another family than the row's model, so the ceiling question is there to be printed.
+  const out = printed(c, sessionEnv(c.repo, "claude-opus-5"));
+  assert.deepEqual([out.action, out.drive.action, out.detail], ["drive", "gate", detailOf(c)]);
+  for (const path of DRIVE_FIELDS) assert.notEqual(at(out, path), undefined, `the print lost ${path}, which a reader names`);
+  const kept = JSON.parse(readFileSync(detailOf(c), "utf8"));
+  assert.deepEqual([out.overview, out.drive.result], [kept.overview, kept.drive.result]);
+});
+
+test("cli: a depth that calls for a reset prints with its figures, not the action alone", () => {
+  const c = cycle({ ledger: [committed(1)] });
+  const out = printed(c, pastCeiling(c.repo));
+  const kept = JSON.parse(readFileSync(detailOf(c), "utf8"));
+  assert.equal(kept.depth.reset.action, "reset");
+  assert.deepEqual(out.depth, kept.depth);
 });
 
 test("cli: gate commands that differ stay on their tasks, and a missing knobs line still prints as null", () => {
