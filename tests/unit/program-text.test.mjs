@@ -211,8 +211,9 @@ test("long runs of blanks, quotes and brackets are read in linear time", () => {
 });
 
 test("namedGits reads a large text in linear time", () => {
-  const text = "# see git status in the notes of this long line of prose\n".repeat(8000);
+  // 32,000 lines, so a quadratic read misses the 3,000 ms bound; at 8,000 it can stay under it.
+  const text = "# see git status in the notes of this long line of prose\n".repeat(32000);
   const started = Date.now();
-  assert.equal(namedGits(text).length, 8000);
+  assert.equal(namedGits(text).length, 32000);
   assert.ok(Date.now() - started < 3000, `took ${Date.now() - started} ms`);
 });
