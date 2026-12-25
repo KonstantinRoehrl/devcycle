@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { spawn, spawnSync } from "node:child_process";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { HIGH_EFFORT, makeRepo, PLUGIN_DIR, sh, spacedPluginCopy, writeInto } from "./helpers.mjs";
-import { briefPathFor, readDispatchFacts } from "../../scripts/task-dispatch.mjs";
+import { briefPathFor, diffStat, readDispatchFacts } from "../../scripts/task-dispatch.mjs";
 import { baseProofState } from "../../scripts/base-proof.mjs";
 import { escalationPlanHash, CAPPED_OUTCOME_RE } from "../../scripts/model-policy.mjs";
 import { isNoVerdict, retryCount, taskEntries, unparseableFindings, MISSING_FINDINGS } from "../../scripts/task-ledger.mjs";
@@ -578,6 +578,12 @@ test("rung 2 is skipped while CLAUDE_CODE_EFFORT_LEVEL keeps a per-dispatch effo
   const r = dispatch(repo, [...implementer, "--round", "1", "--orchestrator", OPUS], undefined, { ...HIGH_EFFORT, CLAUDE_CODE_EFFORT_LEVEL: "high" });
   assert.equal(r.status, 0, r.stderr);
   assert.equal(r.out.modelOutcome, "model session (rung 3, rung 2 skipped: effort not reachable)");
+});
+
+test("diffStat counts an untracked file whose path git would quote", () => {
+  const repo = routedRepo();
+  writeInto(repo, "src/ä.txt", "a\nb\n");
+  assert.deepEqual(diffStat(repo, ["src/ä.txt"]), { lines: 2, files: 1 });
 });
 
 test("a reviewer follows the class its implementer's round ran on, and records the diff it measured", () => {
