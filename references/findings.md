@@ -21,8 +21,10 @@ Exactly four values, lowercase, on every surface:
 A severity weighs how wrong the current behavior is together with its blast radius — how much of the system or user base the wrong behavior touches.
 
 **Blocking-ness is derived, never carried as a separate field.** `critical` and `high`
-block; `medium` and `low` are carry-overs. Any surface that gates on "blocking findings"
-means exactly those two tiers.
+block, whether the finding is `verified` or `suspected`; a refuted finding never blocks;
+`medium` and `low` do not block. Any surface that gates on "blocking findings" means
+exactly this. What is fixed now and what is carried over belongs to
+`playbooks/reviewing-the-branch.md` § Findings loop.
 
 **A severity is never lowered** to close a loop faster, to reach a cap, or to reduce a
 finding count. A vocabulary that can be bargained with makes every verdict built on it
@@ -75,6 +77,9 @@ Same evidence bar as a defect: no `file:line`, no strength, exactly as below.
   "there may be more of these" are not findings. If it could not be pointed at in a file, it
   does not appear at all.
 - Every finding rests on an actually-traced code path, never a pattern-match guess.
+- A blocking finding's `claim` carries its traced trigger: the input or state, and the
+  `file:line` steps to the wrong result. When it is missing, the refutation reader traces it in
+  `verification` or answers `unverified`.
 - Cross-reference the existing tests before flagging: if a test already exercises the
   concern, the finding is a test-coverage gap, not a live bug.
 - **A causal claim resolves to a named commit, PR, or promotion record, or it is labeled
@@ -139,6 +144,9 @@ False-positive guards, binding on every reviewing surface, to be read before jud
 ## Machine shape
 
 `playbooks/reviewing-code.md` § 3 step 1 owns the per-finding JSON shape and `scripts/lens-results.mjs` validates it, so the shape is read there and not restated here.
-How that shape carries the fields above: the refutation reader's `verified` verdict IS the Confidence field (`true` →
-`verified`, `false` → `suspected`), and `claim` carries Title, What's wrong and Why it's wrong
-in one to two sentences, symptom first. Unverified findings are marked, never dropped.
+How that shape carries the fields above: the refutation reader's outcome is the Confidence field
+(`verified` → `verified`, `unverified` → `suspected`). A refuted finding has none: it leaves the
+findings list and is listed with the reason. `needsExecution` marks a finding reading cannot
+settle, which counts as `verified` only once its scenario was run. `claim` carries Title, What's
+wrong and Why it's wrong in one to two sentences, symptom first. Unverified findings are marked,
+never dropped.

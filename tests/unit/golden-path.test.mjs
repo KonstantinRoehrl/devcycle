@@ -999,6 +999,28 @@ test("reviewing-the-branch/fix-dispatch-model — the findings loop prints each 
     "reconcile no longer reuses the findings loop");
 });
 
+test("#721: the findings loop fixes medium findings in their round and says what the cap does with each kind", () => {
+  const loop = sectionText(read("playbooks/reviewing-the-branch.md"), "findings-loop-bounded-by-the-round-cap") ?? "";
+  const rows = loop.split("\n").filter((l) => /^\s*\|/.test(l) && !/^\s*\|\s*-/.test(l)).map((l) => l.split("|").slice(1, -1).map((c) => c.trim()));
+  const row = (...words) => rows.filter(([situation]) => words.every((w) => situation.toLowerCase().includes(w)));
+  const [capMedium] = row("cap reached", "medium");
+  assert.ok(capMedium?.[1].includes("`resolved`"), "the cap with only medium findings open does not say `resolved`");
+  const [capBlocking] = row("cap reached", "blocking");
+  assert.ok(capBlocking?.[1].includes("`exhausted-unresolved`"), "the cap with a blocking finding open does not say `exhausted-unresolved`");
+  assert.equal(row("rounds left").length, 3, "a case with rounds left is missing");
+  assert.ok(!/`medium` and `low` — are recorded as carry-overs/.test(loop.replace(/\s+/g, " ")), "medium findings are still carried over");
+  assert.ok(loop.includes("--carry"), "an open finding is not handed to the next round's reader");
+});
+
+test("#680: references/findings.md alone says which outcome blocks, and the branch review shows refuted findings", () => {
+  const severity = (sectionText(read("references/findings.md"), "severity") ?? "").replace(/\s+/g, " ");
+  for (const word of ["`verified`", "`suspected`", "refuted"]) assert.ok(severity.includes(word), `§ Severity does not say what ${word} does to blocking`);
+  assert.ok(!/`medium` and `low` are carry-overs/.test(severity), "§ Severity still calls medium a carry-over");
+  assert.ok(read("references/findings.md").includes("`needsExecution`"), "no rule acts on needsExecution");
+  const report = sectionText(read("playbooks/reviewing-the-branch.md"), "review-report") ?? "";
+  assert.match(report, /^- Refuted: /m, "the branch review report has no line for refuted findings");
+});
+
 test("reviewing-the-branch/engine-selection — the report's engine and rounds lines come from their templates", () => {
   const t = read("playbooks/reviewing-the-branch.md");
   assert.ok(hasHeading("playbooks/reviewing-the-branch.md", "Engine selection"));

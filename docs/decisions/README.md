@@ -5,6 +5,18 @@ reversal have somewhere to point. Newest first. Each entry: the decision, why, a
 supersedes. Historical documents (the dry-run report, platform notes, the founding spec)
 are evidence of their moment — they get a forward pointer here, never a rewrite.
 
+## 2026-12-25 — Review findings: medium ones are fixed at once, unverified serious ones block (#680, #721)
+
+**Decision:** medium findings are fixed in the round that raised them (maintainer, 2026-12-24) and re-reviewed. An unverified `critical` or `high` finding blocks, and a refuted one never does. Repeats are merged before refutation by the refutation reader, on a script's proposal.
+
+**Why:** in five reviews every medium finding was fixed at once, and at least three had to ask first. A serious finding nobody could settle must not pass unseen.
+
+**Not chosen:** `medium` as blocking, a knob, closing a medium-only round without a re-review, a separate merge reader, or the coordinator merging.
+
+**Unverified:** how many repeats the merge removes, and what the extra fixes cost.
+
+**Supersedes:** the carry-over rule for medium findings.
+
 ## 2026-12-25 — Hand-bumped pins carry a check date, read at release (#764)
 
 **Decision:** each pinned tool in `references/hygiene-sweeps.json` carries `checkedOn`, the day someone last looked at its version, and `.github/node-pin.json` holds the same for `.nvmrc`, which now names an exact Node version. `node scripts/pin-staleness.mjs` fails a release on a date older than 90 days. No pull request's checks look at the age.

@@ -2,12 +2,12 @@
 
 The last step of an audit run — standalone `/devcycle:review` or the pipeline's Audit stage — and
 of a `/devcycle:maintain` pass. [`reviewing-code`](../reviewing-code/README.md) reads it once its
-verify → dedup → rank step has returned the findings; the in-cycle branch-review stage never
+merge → verify → rank steps have returned the findings; the in-cycle branch-review stage never
 reaches it, because it takes its findings back inline instead.
 
 It writes `docs/audits/YYYY-MM-DD-<topic>.md`: every finding at the detailed document tier, a
-coverage statement of what was and was not read (silent truncation never reads as completeness),
-and a provenance header naming the audited branch, the audited sha, and a PR link — each line
+coverage statement of what was and was not read (silent truncation never reads as completeness)
+that also names each refuted finding with the reason, and a provenance header naming the audited branch, the audited sha, and a PR link — each line
 omitted rather than guessed when it cannot be determined. Where one finding's reliability rests on
 another's fix, the document says so and closes with a suggested sequencing line. The document is a
 local per-run snapshot it does **not** commit (audit reports stay local at every policy depth).

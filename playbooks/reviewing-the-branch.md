@@ -106,45 +106,55 @@ green and diff tidy, and still fail its spec:
 
    Within a cycle the count is never restarted. A session that finds it already at the cap
    opens no further round — it re-presents the outstanding blocking findings for a user
-   decision, per 5's second terminal state, and says so when the last round died with no verdict. Only the user may grant rounds beyond the cap, and
+   decision, per 5's `exhausted-unresolved` row, and says so when the last round died with no verdict. Only the user may grant rounds beyond the cap, and
    only explicitly: record that as `task=branch event=user-decision outcome=review-cap extended
    to <n>`, treat `<n>` as the cap from then on, and note that granting it via Other also
    appends `user-correction-at-gate` — `references/ledger.md` owns both.
-2. **Only blocking findings re-open the loop.** **Blocking means `critical` or `high`** —
-   `references/findings.md` owns the severity vocabulary and derives
-   blocking from it, and neither is restated here. Each blocking finding goes to a fresh
-   `devcycle:implementer` dispatch — brief = the finding plus the spec path; never the review
-   conversation. Immediately before each one, run
+2. **Blocking and `medium` findings re-open the loop.** **Blocking means `critical` or `high`** —
+   `references/findings.md` owns the severity vocabulary, derives blocking from it and says which
+   outcomes block, none of it restated here. A round's blocking and `medium` findings go to a fix
+   without a question, each to a fresh `devcycle:implementer` dispatch — brief = the finding plus
+   the spec path; never the review conversation. A refuted finding gets none, and `low` findings are
+   carry-overs from the round they are raised. A `suspected` finding says so in its brief, and its
+   fix starts by reproducing it; when it cannot be reproduced, the implementer reports the commands
+   and output and changes nothing. Immediately before each dispatch, run
 
    ```bash
    node "${CLAUDE_PLUGIN_ROOT}/scripts/model-policy.mjs" --role implementer --ceiling <this session's own model id> --knob "<subagentModel>" --failures <count>
    ```
 
    where `<count>` is the number of earlier fixes of this same finding that failed: the re-review
-   still raised it as blocking, or the fix's green gate came back red (`0` for a finding's first fix).
+   still raised it, or the fix's green gate came back red (`0` for a finding's first fix).
    Pass the printed `dispatch` as the Agent tool's `model` (no override only when it is `null`) and,
    unless the printed `effort` is `inherit`, that as its `effort`.
 
    It is an implementer dispatch bound by the same evidence contract every other
    one is, so the brief carries a minted task-id (`branch-fix-<round>-<n>`) and an
    `**Evidence:**` class line, and asks the implementer to check the fix against the repo
-   conventions it touches, not just satisfy the finding's literal wording. Non-blocking
-   findings — `medium` and `low` — are recorded as carry-overs the round they are first
-   raised, and never re-open the loop or consume a round.
+   conventions it touches, not just satisfy the finding's literal wording. When the user asks for
+   `medium` findings to be left in this review, carry them over and log
+   `task=branch event=user-decision outcome=medium findings carried over`.
 3. **Rounds 2..N are narrow.** The fix-dispatch brief never instructs the implementer to
    commit; the coordinator commits each fix on receipt. Once it has, re-run the same engine
    over the fix diff — `<this round's pre-fix HEAD>..<the fix commit>`, never an earlier
-   execution-stage commit — plus a re-check of the specific findings the previous round raised,
-   not a fresh whole-branch pass. Round 1 already covered the branch.
-4. The loop ends as soon as a round leaves no blocking findings outstanding: verdict `resolved`,
-   with any non-blocking residue listed as carry-overs in the handoff. Never close the gate on
+   execution-stage commit — not a fresh whole-branch pass. Round 1 already covered the branch.
+   The previous round's findings are re-checked through
+   `--carry <the previous round directory>/_refutation.json` (`playbooks/reviewing-code.md` § 3).
+   When the fixes changed nothing there is no diff, so no lens runs and the refutation reader
+   alone judges the carried findings; it still counts as a round. A carried finding that comes back
+   refuted is listed as fixed after a commit meant to fix it, and as refuted without one.
+4. The loop ends as soon as a round leaves no blocking or `medium` finding open: verdict
+   `resolved`, with any residue listed as carry-overs in the handoff. Never close the gate on
    "fixed" without the re-review.
-5. **At the cap (round N complete), exactly two terminal states, named by `references/loops.md`:**
-   - **No blocking findings outstanding → verdict `resolved`.** The residue is non-blocking;
-     list it as carry-overs in the handoff.
-   - **Blocking findings outstanding → verdict `exhausted-unresolved`.** The stage stops here
-     and reports the outstanding findings for a user decision. It does not hand off to on-device
-     and does not proceed to finishing.
+5. **What a round with open findings leads to, in `references/loops.md`'s status words:**
+
+   | Situation | What happens |
+   | --- | --- |
+   | Blocking and medium findings open, rounds left | Fix both; one narrow re-review covers both. |
+   | Only medium findings open, rounds left | Fix them; one narrow re-review follows. |
+   | The re-review raises or repeats a medium finding, rounds left | The same rule applies. |
+   | Cap reached, only medium findings open | `resolved`; they become carry-overs, with no question and no extension. |
+   | Cap reached, a blocking finding open | `exhausted-unresolved`: stop and report for a user decision, with no hand-off to on-device or finishing. |
 
 **The cap bounds effort, never truth.** Reaching the cap does not convert an outstanding
 blocking finding into a pass; `references/loops.md` owns that rule and
@@ -165,13 +175,15 @@ unconditional, and the cap's own value never softens it.
 - Findings:
   1. [severity] <symptom first, plain language — what goes wrong, then the mechanism>
 - Carry-overs: <non-blocking findings accepted as residue, or "none">
+- Refuted: <findings the reader disproved, each with its reason, or "none">
 - Verdict: <one of `${CLAUDE_PLUGIN_ROOT}/references/loops.md`'s three values — never an ad-hoc `pass`>
 ```
 
 The engine line records what actually ran, and its value is one of the two above — no
 variants. The risk line says whether the risk scan asked for extra lenses and what the answer was, worded per
 `playbooks/reviewing-code.md` § 4. `[severity]` is one of the four values `references/findings.md` defines; the
-carry-overs line holds exactly the non-blocking ones. Findings in plain everyday language,
+carry-overs line covers `low` findings, and `medium` ones left at the cap or by the user's
+decision. Findings in plain everyday language,
 symptom first; jargon only where it adds precision.
 
 Write the report to `.devcycle/reports/branch-review.md`, replacing any earlier one:
