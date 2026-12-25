@@ -18,25 +18,12 @@ is every gate of the stage it resumes: an Other answer at any of them appends
 ## Drive mode
 
 A trailing `ARGUMENTS: --drive <state-path>` line means a driver process started this session;
-without that line, skip this section. In drive mode:
+without that line, skip this section. In drive mode, first read
+`node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/drive.md a-driven-session`, then:
 
-- The state file is `<state-path>`: no enumeration, no "which one" question. Take § Execution
-  resume with `--drive` added to its `wave-setup.mjs` call; that call stops `no-driver` unless a
-  live driver lock names this state file and this session carries that driver's token, and
-  `not-opted-in` without its `drive: auto` row. On `no-driver`, report `stopDetail` and end the
-  session without signalling: `drive-stop.json` belongs to a driver this session does not have.
-- Every ask becomes a stop, never asked and never answered:
-  `node "${CLAUDE_PLUGIN_ROOT}/scripts/drive-signal.mjs" <reason> --detail '<the question or failed check: one line, no ; & | $( or backtick>' [--task <n>] --state <state-path>`,
-  then end the session. A `wave-setup.mjs` stop passes its `stopReason`, with `--task <stopTask>`
-  when set. A later gate passes `branch`, `scope-change` or `needs-user` (an
-  `exhausted-unresolved` loop, a blocked implementer, a retry cap, a refused commit — `task-commit.mjs`
-  `nothing-to-commit`, `commit-failed` or `unproven-commit` —, a human-required step a `note:` names),
-  with `--task` when the gate is one task's; any other gate, `needs-user`.
 - In the first driven session, the one whose `drive.optInLogged` is false, append
   `- [<stamp>] task=drive event=user-decision outcome=unattended (model=<drive.model>, via=<drive.via>[, escalate=<drive.escalate>]) ref=.devcycle/state.md`
   to the ledger right after executing-waves' pre-flight writes its preamble, before any dispatch.
-- At a wave boundary, or at the stage end (`stage: branch-review`), once the handoff block is
-  emitted, end the session and never enter the next stage: in headless mode, ending it is the clear.
 
 ## Re-derive position from files
 
@@ -49,7 +36,7 @@ without that line, skip this section. In drive mode:
    <description>` to start one. Stop there. A chosen file at `stage: execution` resumes through
    § Execution resume below, in place of steps 2–4 and § Resume's depth check.
 2. Run the ownership check on the chosen file before trusting anything in it, per
-   `${CLAUDE_PLUGIN_ROOT}/references/resume.md`. A `root:` mismatch stops the
+   `node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/resume.md the-state-file`. A `root:` mismatch stops the
    resume and goes to the user; it is never resolved silently. Once it passes, append this
    session's line to the run record the state file's `run:` row names — `node
    ${CLAUDE_PLUGIN_ROOT}/scripts/run-record.mjs append --run <that id>
@@ -60,13 +47,13 @@ without that line, skip this section. In drive mode:
    means `state.md` is stale or its format can't be settled (a recorded spec/plan/checklist artifact is gone, the recorded branch no
    longer exists — a leftover from a completed or abandoned cycle — or the stage is not a real enum
    value), or the cycle's branch already landed, or it belongs to another checkout (those two are gates, per
-   `${CLAUDE_PLUGIN_ROOT}/references/resume.md` § When git disagrees with the state file): surface the
+   `node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/resume.md when-git-disagrees-with-the-state-file`): surface the
    specific finding and ask the user how to proceed rather than continuing on the stale record. On success it
    also prints the stage's `entry:` and `note:` lines; when the `note:` names a human-required step, re-walk
    that step on resume rather than assuming a stale `state.md` already cleared it.
-   On its last line, `handoff: pending`, ask the not-ready question `${CLAUDE_PLUGIN_ROOT}/references/resume.md`
+   On its last line, `handoff: pending`, ask the not-ready question `references/resume.md`
    § The state file holds — its recovery gate after an `uncontrolled:` line — unless it printed `stopped:`.
-   A `format-question:` or `format-report:` line → `${CLAUDE_PLUGIN_ROOT}/references/resume.md` § The format row.
+   A `format-question:` or `format-report:` line → `node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/resume.md the-format-row`.
 2b. Resolve knobs per the knob channel
    `node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/config.md knob-channel`
    prints — only now, once the ownership check and `resume-check` have passed:
@@ -91,7 +78,7 @@ node "${CLAUDE_PLUGIN_ROOT}/scripts/resolve-knobs.mjs" \
    values**, leaving `- knobs:` as it is. The comparison never prints a live knob (§ Knob channel:
    `executionMode`, `driveWatch`, `drivePlugins`), so a keep could not hold it.
    Whatever the comparison printed, update the `knobs-declined:`/`knobs-changed:` rows and record
-   an apply as `${CLAUDE_PLUGIN_ROOT}/references/resume.md` § The state file specifies. A state
+   an apply as `references/resume.md` § The state file specifies. A state
    file with no `- knobs:` line gets one written from the fresh line without asking. Then the
    drift notice, per § Knob channel.
 3. Read only what this stage's resume needs: the state file always and, beyond it —
@@ -102,8 +89,10 @@ node "${CLAUDE_PLUGIN_ROOT}/scripts/resolve-knobs.mjs" \
 
    Each is on `references/delegation.md`'s exempt list, which is why it is read directly. The
    entered stage's playbook still reads whatever its own steps require.
-4. Settle the branch and derive position from git evidence per
-   `${CLAUDE_PLUGIN_ROOT}/references/resume.md` — falling back to `${CLAUDE_PLUGIN_ROOT}/references/branch.md`
+4. Settle the branch per
+   `node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/resume.md settle-the-branch-first-before-reading-anything-else`,
+   then derive position from git evidence per
+   `node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/resume.md then-derive-position-from-git-evidence` — falling back to `${CLAUDE_PLUGIN_ROOT}/references/branch.md`
    only when no topic branch was ever recorded. **The mismatch rule that file defers to is this command's
    own:** when the current branch differs from the recorded one, tell the user and ask before switching;
    never switch branches silently. A branch another worktree holds is that section's gate, never a switch.
@@ -115,7 +104,9 @@ resolver command first, unchanged (it reads no state file), then
 `node "${CLAUDE_PLUGIN_ROOT}/scripts/wave-setup.mjs" --state <the chosen state file> --knobs '<the knobs: line it printed>'`.
 It runs the ownership check, `resume-check`, the knob comparison, the branch check and the depth
 probe, and prints one JSON object. Under `action: "drive"` the drive step decides and nothing is
-walked from it. Every gate stays this command's, answered first; it reads their inputs there:
+walked from it. Every gate stays this command's, answered first; it reads their inputs there.
+Before answering one whose rule is `references/resume.md` § The state file, print it if step 2 did not:
+`node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/resume.md the-state-file`.
 
 - `action: "stop"` → report `stopDetail` and stop; `foreign-state`, `resume-check` and `cycle-format` go to the
   user as steps 2 and 2a say.
@@ -167,7 +158,7 @@ When a stop is recorded, close it next: `node "${CLAUDE_PLUGIN_ROOT}/scripts/sto
 
 Continue at the recorded stage by following the `entry:` and `note:` lines `resume-check.mjs`
 printed. If it printed `no entry line`, report its reason, then read
-`${CLAUDE_PLUGIN_ROOT}/references/resume.md` § Resuming at the recorded stage, which names the
+`node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/resume.md resuming-at-the-recorded-stage`, which names the
 file that owns the dispatch.
 
 From there the pipeline behaves as under `/devcycle:cycle`: state-file updates, and at

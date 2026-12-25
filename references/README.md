@@ -7,6 +7,7 @@ one line per entry; the hub (`README.md`) mirrors this roster in its surface tab
 | --- | --- |
 | `abstraction-and-strengths.md` | The Abstraction criterion and the Strengths rule — read by every caller of the review engine; the Abstraction criterion applies on audit runs (`/devcycle:review` or the audit stage, any scope) and `/devcycle:maintain`. |
 | `assessment.md` | How an assessment run of `/devcycle:review` differs from an audit run — promises, the earned-place and quality criteria, the verdict tree, the concept inventory, leads, earlier audits, usage evidence and slices; read only from `commands/review.md`. |
+| `brainstorm-notes.md` | devcycle's notes on upstream brainstorming — the question batches, the research dispatch, the spec's commit gate, the claims checks, the spec review and the approval call. |
 | `brainstorm-research.md` | Prior-art and outside-fact research in brainstorm — when it runs, own approaches first, the research dispatch, the revisit, conflicts, the spec's record and offline behaviour. |
 | `brainstorm-ticket.md` | The ticket-as-spec brainstorm pass — when a ready ticket replaces the drafted spec, the copy, the claims check, when the spec reviewer runs, and the annotation it records. |
 | `branch.md` | Branch discipline — the rule every committing path follows and the derivation every branch-scoped stage runs to turn a branch into a file set. |
@@ -16,7 +17,7 @@ one line per entry; the hub (`README.md`) mirrors this roster in its surface tab
 | `culprits.json` | The culprit vocabulary — each slug with its kind, phase, description, and the version it entered. |
 | `delegated-planning.md` | How planning splits a large plan across spike and per-task drafter dispatches — the run-scoped work files, the two brief shapes and the one merge. |
 | `delegation.md` | Who does the work inside a stage — the coordinator's closed duty list, the stage budget, the research-dispatch contract, and the return envelopes. |
-| `drive.md` | What `/devcycle:continue` does with unattended execution at execution start — the drive actions, the stopped-run question, the start path and watch, the run's end, and the `drive:` row's two forms and writers. |
+| `drive.md` | What `/devcycle:continue` does with unattended execution at execution start — the drive actions, the stopped-run question, the start path and watch, the run's end, the `drive:` row's two forms and writers, and a driven session's rules. |
 | `evidence.md` | How devcycle proves a task did what it claims — the evidence classes, the file-backed contract, the report and verdict shapes — and what a verification command may leave behind. |
 | `findings.md` | How a finding is expressed — the four-value severity vocabulary with blocking derived, the core and document field sets, the evidence discipline and the machine shape. |
 | `first-run-config.md` | devcycle's first-run configuration dialogue. |
