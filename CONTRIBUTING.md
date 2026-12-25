@@ -387,7 +387,7 @@ before merging the release PR.
 walks these steps in order and does the issue and roadmap bookkeeping around them.
 
 Squash-merge the release PR **with its own title** once checks pass. `Release` re-runs the Linux
-gates on `main`, reuses the Windows result when that exact tree has already passed (and runs the
+gates on the pushed commit, reuses the Windows result when that exact tree has already passed (and runs the
 Windows tests otherwise), then tags `devcycle--vX.Y.Z` and publishes the GitHub release from that
 version's CHANGELOG section. A re-run of `Release` after a failed publish finds the tag and publishes the missing release from it; when the tag and the release both exist, it changes nothing and exits 0.
 

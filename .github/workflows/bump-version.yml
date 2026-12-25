@@ -21,6 +21,9 @@ jobs:
   # run it is waiting for.
   validate:
     uses: ./.github/workflows/validate.yml
+    # The sha, not the branch: a ref would follow `main` if it moves or the run is re-run later.
+    with:
+      commit: ${{ github.sha }}
     # A called workflow's jobs get no more than the caller grants, and the tree lookup in its
     # `changes` job needs `actions: read`.
     permissions:

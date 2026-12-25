@@ -9,7 +9,7 @@ import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { read, parseJobs } from "./workflow-yaml.mjs";
 
 const ok = (...ids) => Object.fromEntries(ids.map((id) => [id, { result: "success" }]));
-const ALL = ["validate", "windows", "versions", "plugin-load", "pr-title", "pr-issue-reference", "commit-convention"];
+const ALL = ["changes", "validate","windows", "versions", "plugin-load", "pr-title", "pr-issue-reference", "commit-convention"];
 
 test("every needed job green passes the gate", () => {
   assert.deepEqual(gateVerdict(ok(...ALL), { windowsRequired: true }), { ok: true, failures: [] });
@@ -40,6 +40,13 @@ test("a Windows skip passes when Windows was not required, and fails when it was
   const skipped = { ...ok(...ALL), windows: { result: "skipped" } };
   assert.equal(gateVerdict(skipped, { windowsRequired: false }).ok, true);
   assert.deepEqual(gateVerdict(skipped, { windowsRequired: true }).failures, ["windows: skipped, but the changes job said Windows must run"]);
+});
+
+test("a failed changes job fails the gate even though every job that needs it was skipped", () => {
+  const skipped = Object.fromEntries(["validate", "windows", "versions", "plugin-load"].map((id) => [id, { result: "skipped" }]));
+  const v = gateVerdict({ ...ok(...ALL), ...skipped, changes: { result: "failure" } }, { windowsRequired: false });
+  assert.equal(v.ok, false);
+  assert.ok(v.failures.includes("changes: failure"));
 });
 
 test("an unknown result fails the gate rather than passing it", () => {

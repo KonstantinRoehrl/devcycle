@@ -93,10 +93,14 @@ test("release: the in-line validate call grants the tree lookup actions: read", 
   assert.match(job, /^ {6}contents: read$/m);
 });
 
-test("validate: no workflow_call input remains once Prepare release is gone", () => {
+test("release: the in-line validate call passes the pushed commit, and the changes job checks it out", () => {
   const yaml = read(VALIDATE);
-  assert.match(yaml, /^ {2}workflow_call:$/m);
-  assert.doesNotMatch(yaml, /inputs\.ref/);
+  assert.match(yaml, /^ {2}workflow_call:\n {4}inputs:\n {6}commit:\n(?: {8}.+\n)*? {8}type: string$/m, "validate.yml takes no commit input");
+  assert.match(parseJobs(read(RELEASE)).validate.join("\n"), /^ {4}with:\n {6}commit: \$\{\{ github\.sha \}\}$/m,
+    "Release does not say which commit it is about to tag");
+  assert.match(parseJobs(yaml).changes.join("\n"),
+    /^ {10}ref: \$\{\{ inputs\.commit \|\| github\.event_name == 'schedule' && 'dev' \|\| github\.ref \}\}$/m,
+    "the changes job checks out the branch tip instead of the commit Release passed");
 });
 
 // One stub for git, gh and node. Every call is appended to $STUB_DIR/calls. The tag lookup answers from
@@ -263,13 +267,22 @@ test("validate: the Windows job runs as file shards whose names carry the tier a
   assert.match(windows, /DEVCYCLE_TEST_TIER: \$\{\{ needs\.changes\.outputs\.tier \}\}/);
 });
 
-test("validate: each shard checks out the commit whose tree the changes job read", () => {
+test("validate: every job after changes checks out the commit it recorded", () => {
   const jobs = parseJobs(read(VALIDATE));
   const changes = jobs.changes.join("\n");
   const step = changes.match(/^ {6}commit: \$\{\{ steps\.(\w+)\.outputs\.commit \}\}$/m)?.[1];
   assert.ok(step, "the changes job does not output the commit it checked out, so a moved ref is tested under the old tree's name");
   assert.match(changes, new RegExp(`id: ${step}\\n {8}run: echo "commit=\\$\\(git rev-parse HEAD\\)" >> "\\$GITHUB_OUTPUT"`));
-  assert.match(jobs.windows.join("\n"), /^ {10}ref: \$\{\{ needs\.changes\.outputs\.commit \|\| /m);
+  const checkouts = Object.entries(jobs).filter(([id, body]) => id !== "changes" && body.join("\n").includes("uses: actions/checkout@"));
+  assert.ok(checkouts.length >= 5, "the job parser found too few checkouts to prove anything");
+  for (const [id, body] of checkouts) {
+    const job = body.join("\n");
+    // A job that runs on pull requests only never sees a release or the weekly run, so it keeps the event's own commit.
+    if (/^ {4}if: github\.event_name == 'pull_request'/m.test(job)) continue;
+    assert.match(job, /^ {10}ref: \$\{\{ needs\.changes\.outputs\.commit \|\| github\.event_name == 'schedule' && 'dev' \|\| github\.ref \}\}$/m,
+      `${id} checks out the branch tip, which can be newer than the commit Release tags`);
+    assert.match(job, /^ {4}needs: (?:changes|\[(?:[\w-]+, )*changes(?:, [\w-]+)*\])$/m, `${id} reads the recorded commit without needing the changes job`);
+  }
 });
 
 test("validate: a weekly run validates dev at the full tier, and its concurrency group is its own", () => {
