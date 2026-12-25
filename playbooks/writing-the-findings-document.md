@@ -42,7 +42,7 @@ resolve are the audit run's two entries and `/devcycle:maintain`:
   `playbooks/maintaining-the-repo.md` § Boundaries forbids it to create, read or
   write one and forbids a handoff block, so it writes no `branch:` line, holds no stage and records no
   `audit:` line. It writes this document uncommitted as above; its store commit is that playbook's
-  step 8, which never commits on the checked-out branch.
+  step 7, which never commits on the checked-out branch.
 
 **Then stop.** Present the ranked list; the user picks, and each pick starts its own
 `/devcycle:cycle` naming that finding — never auto-chain. This playbook is **read-only**: it fixes

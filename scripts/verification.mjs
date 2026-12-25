@@ -29,9 +29,8 @@ export function releaseDates(changelogText) {
   return dates;
 }
 
-// Bounded like every other child this repo spawns (AGENT_TIMEOUT_MS in workflows/lib/agent-cli.js,
-// VERIFY_TIMEOUT_MS in workflows/mechanical-sweep.js). Tighter than those 15-minute bounds because a
-// doctor report runs every r3 check in sequence while a human waits on it.
+// Bounded like every other child this repo spawns (AGENT_TIMEOUT_MS in workflows/lib/agent-cli.js).
+// Tighter than that 15-minute bound because a doctor report runs every r3 check in sequence while a human waits on it.
 export const VERIFY_TIMEOUT_MS = 120_000;
 export const VERIFY_MAX_BUFFER = 8 * 1024 * 1024;
 

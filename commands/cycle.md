@@ -90,10 +90,9 @@ reports `ready` (cite its output; every `unresolved` entry is a file the request
 change sits inside one package (`scripts/review-risk.mjs` owns the package rule), no design decision is
 left open, and the request names no risk area: none of the built-in risk signals or the repo's
 `.claude/devcycle-risk.json`, nor tenant isolation, locked records or synced/offline data.
-**Bulk-mechanical** (`sweep`): one uniform edit rule applied with no per-file judgment, fully
-specified, many affected files (beyond fast-path scale) discoverable by search, success
-checkable by one command. Every verdict needs every criterion — any doubt disqualifies the verdict;
-trivial beats routine, routine beats bulk-mechanical, and an undiagnosed bug is never any of them.
+Every verdict needs every criterion — any doubt disqualifies the verdict; trivial beats routine, and
+an undiagnosed bug is never either. One uniform edit rule applied across many files has no short path:
+the normal walk applies, and planning cuts the edit into ordinary wave tasks.
 Triage first writes the request text (the issue body, for an issue) to `.devcycle/ticket.md`.
 
 **The confirmation, one question, always.** No verdict is ever acted on automatically. State in
@@ -107,22 +106,20 @@ so confirming carries it (`references/brainstorm-ticket.md` owns the flow). Decl
 discarded, the normal maturity/kind walk applies, and nothing extra is recorded.
 
 Once confirmed, write `- kind: <the confirmed requestKind>` onto `.devcycle/state.md` — the exact
-form `- kind: <feature|bug|refactor|audit|docs|chore>` — and `- size: <trivial|routine|bulk|none>`
+form `- kind: <feature|bug|refactor|audit|docs|chore>` — and `- size: <trivial|routine|none>`
 (the confirmed short path), and append the triage run-record line:
-`run-record.mjs append --run <runId> --kind triage --requestKind <feature|bug|refactor|audit|docs|chore> --entryStage <the confirmed entry stage> [--size <trivial|routine|bulk>] --expectedFiles <1-2|3-10|11-30|31+|unknown> --expectedPackages <1|2-3|4+|unknown>`
+`run-record.mjs append --run <runId> --kind triage --requestKind <feature|bug|refactor|audit|docs|chore> --entryStage <the confirmed entry stage> [--size <trivial|routine>] --expectedFiles <1-2|3-10|11-30|31+|unknown> --expectedPackages <1|2-3|4+|unknown>`
 (`--size` only when a short path was confirmed; the last two are your guess from the request alone, never shown or asked: the files the finished diff changes, tests and docs included, and its packages (nearest manifest directory, else repo root)). Written once per cycle, it gives doctor `requestKind` independently of the workload record. Once `stage:` names the entry stage, rerun § Before the first confirmation's step 6: turns count under the stage it prints.
 
-On a confirmed short path, rewrite the state file with `stage: fast-path` (trivial or routine),
-`stage: sweep`, or `stage: audit` and enter that playbook from the walk below. For the sweep this is gate 1 of a
-two-step confirm; the second gate is the concrete file list and verify command, which the sweep
-playbook owns and runs before any agent edits. On trivial or routine, run once, before the playbook's first step,
+On a confirmed short path, rewrite the state file with `stage: fast-path` (trivial or routine)
+or `stage: audit` and enter that playbook from the walk below. On trivial or routine, run once, before the playbook's first step,
 `node "${CLAUDE_PLUGIN_ROOT}/scripts/repo-instructions.mjs" --paths <the request's paths, comma-separated, else .>`;
 a non-zero exit is reported and never blocks.
 
 ## Stage walk
 
-Run these in order, rewriting the state file at every transition; two short paths bypass the walk on
-confirmation (`fast-path`, `sweep`), and `receiving-review`, a standalone `reconcile` stage entered
+Run these in order, rewriting the state file at every transition; one short path bypasses the walk on
+confirmation (`fast-path`), and `receiving-review`, a standalone `reconcile` stage entered
 directly, has a `references/stages.json` entry but no numbered one below. At each transition into a
 stage other than `done`, run `node "${CLAUDE_PLUGIN_ROOT}/scripts/stage-entry.mjs" <stage>` and follow
 what it prints: open the `entry:` playbook or invoke the `entry:` skill, and apply its `note:`. On a non-zero exit,
@@ -131,7 +128,7 @@ skill-entered stage (diagnosis, brainstorm) has no playbook to close it, so at i
 `${CLAUDE_PLUGIN_ROOT}/references/handoff.md` and emit its block there. The enum below is the
 stages' single source of truth — `scripts/validate.mjs` reads its literal form:
 
-- stage: <scoping|audit|diagnosis|brainstorm|planning|execution|branch-review|on-device|fast-path|sweep|receiving-review|finish|done>
+- stage: <scoping|audit|diagnosis|brainstorm|planning|execution|branch-review|on-device|fast-path|receiving-review|finish|done>
 
 Diagnosis and brainstorm have no playbook to say so: read `${CLAUDE_PLUGIN_ROOT}/references/stage-log.md` as each starts, and log and skip as it says.
 

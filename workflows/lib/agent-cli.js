@@ -1,13 +1,9 @@
-// agent-cli.js — the subprocess layer both workflow engines share.
+// agent-cli.js — the subprocess layer that starts `claude` in print mode.
 //
-// mechanical-sweep.js drives `claude` in print mode with
-// a schema-validated envelope, and needs three pieces: a tagged
-// stderr logger, a buffered subprocess runner with a kill timeout, and the
-// structured-agent call itself. They differ only in retry count, working
-// directory, permission mode, and the words they put in their error strings —
-// all parameters here, so neither engine keeps a private copy.
+// run() is a buffered runner with a kill timeout, claudeStructured() a call with a
+// schema-validated envelope on top of it, and makeLogger() a tagged stderr logger.
 //
-// spawnStreaming serves a third, different caller: the unattended execution
+// spawnStreaming serves a different caller: the unattended execution
 // driver, which streams one long `claude -p` session line by line instead of
 // buffering a structured call.
 
@@ -18,8 +14,7 @@ const { spawnSpec, promptArgs, quoteCmdShimArg, isWindows, treeTarget, killChild
 
 const AGENT_TIMEOUT_MS = 15 * 60 * 1000;
 
-// Tagged stderr logging. Each engine makes its own pair so its lines stay
-// attributable: makeLogger("mechanical-sweep").
+// Tagged stderr logging. Each caller makes its own pair so its lines stay attributable.
 function makeLogger(tag) {
   const log = (msg) => process.stderr.write(`[${tag}] ${msg}\n`);
   const fatal = (msg) => {
@@ -66,7 +61,7 @@ function killGroup(child) {
 // says `cmd` is the layer's shCommand file, so the tree to kill is the shell's MSYS group. Settles on the child's `exit`, draining for DRAIN_GRACE_MS, not on `close`. Settling
 // ends the call by contract, so it destroys the stdio pipes on every path and, where a survivor is
 // still holding them, sweeps the group first: a grandchild that inherited those pipes would
-// otherwise hold the parent's event loop open long after the promise resolved (the engine writes
+// otherwise hold the parent's event loop open long after the promise resolved (the caller writes
 // its report and then hangs). `input`, when given, is written to the child's stdin, which is then ended.
 // Never rejects:
 // transport failures come back on the resolved value as { spawnError } or { timedOut } so callers
@@ -268,7 +263,7 @@ async function claudeStructured({ prompt, tools, schema, model, cwd, permissionM
       continue;
     }
     if (!envelope.is_error && envelope.structured_output !== undefined) {
-      // Every schema both engines pass is an object schema, so null / an array / a primitive here
+      // Every schema passed here is an object schema, so null / an array / a primitive here
       // is a validation failure (audit 2026-09-05 L3) and takes the retry path like an is_error envelope.
       if (!isPlainObject(envelope.structured_output)) {
         if (attempt === attempts) return { ok: false, error: `${errors.agent} returned a non-object structured output` };

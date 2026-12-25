@@ -31,7 +31,7 @@ one line per entry; the hub (`README.md`) mirrors this roster in its surface tab
 | `model-tiers.json` | The model-tier table — each model family with its escalation rank and name-match pattern. |
 | `model-policy.json` | The model-selection policy — each devcycle role's layer, default tier, override knob, effort and limits; `scripts/model-policy.mjs` resolves it. Resolve a role with `node "${CLAUDE_PLUGIN_ROOT}/scripts/model-policy.mjs" --role <role> --ceiling <id>`. |
 | `output.md` | How every devcycle agent and playbook reports. |
-| `plan-task-format.md` | How one plan task is written — the task block, the three per-task declaration lines, Files derivation, No placeholders and the per-task checks; read by whoever drafts a task. |
+| `plan-task-format.md` | How one plan task is written — the task block, the per-task declaration lines, Files derivation, No placeholders and the per-task checks; read by whoever drafts a task. |
 | `platform-sources.json` | The live Claude Code source list — each source's id, kind, URL, fallback and byte cap, and the host allow-list every fetch is held to; checked by `scripts/validate.mjs` check 36. |
 | `platform-sources.md` | Where devcycle reads a volatile Claude Code fact live — the sources in fallback order, the fetch and offline rules, the verified stamp's prose, the digest's freshness rule, and the stamped § Facts table — one row per volatile fact, with its fallback, source and stamp. |
 | `quality-criteria.md` | What any devcycle review or plan measures against — the criteria catalog, sourcing precedence, seed best-practice index, and how the catalog reaches planning and execution. |
@@ -40,7 +40,6 @@ one line per entry; the hub (`README.md`) mirrors this roster in its surface tab
 | `review-comments.md` | How PR review comments are triaged — the six-bucket taxonomy, the comment-to-finding mapping, and the reply-posting contract for the `reconcile` command. |
 | `stage-log.md` | What each stage logs as it goes and what a resume then skips — the keys, the read-on-entry rule, and the stages that log nothing new. |
 | `stages.json` | The stage dispatch — each stage's entry playbook or skill and its re-entry note, printed by `scripts/stage-entry.mjs`. |
-| `sweep-execution.md` | How a plan task marked `**Execution:** sweep` runs inside the execution stage. |
 
 ## Citation grammar
 

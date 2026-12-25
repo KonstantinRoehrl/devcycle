@@ -50,7 +50,6 @@ const RESET_REPORT_RE = new RegExp(`^${RESET_OUTCOME} \\d+ of \\d+`);
 // The events a reset report was written under, and the role each one re-attempts: a ledger written
 // before the hand-over protocol was removed still carries them, and reads as a fresh attempt from the brief.
 const RESET_REPORT_ROLE = { "report-received": "implementer", "review-verdict": "reviewer" };
-const SWEEP_TOKEN = /\bsweep\b|\bapplied-none\b|\bdirty-targets\b/;
 const IMPLEMENTER_NEXT = new Set(["dispatch-implementer", "redispatch-implementer", "fix"]);
 // The stops continue's own gates compute and answer on the very call that reads the driver's result,
 // so a driver that stopped on one needs no question of its own.
@@ -81,12 +80,8 @@ export function taskPosition(lines, { pendingLoop = null, retries = () => 0 } = 
   if (!last) return { position: "not-dispatched", next: "dispatch-implementer" };
   const { event, outcome } = last;
   if (event === "committed") return { position: "committed", next: "done" };
-  // references/sweep-execution.md logs a dirty target as a user-decision line before anyone answers it.
-  if (outcome.startsWith("sweep dirty-targets")) return { position: "sweep-decision", next: "needs-user" };
   if (event === "user-decision") return { position: "user-decision", next: "follow-decision" };
   if (event === GATE_EVENT) return heldStatus(outcome) === null ? { position: "gate-noted", next: "commit" } : { position: "gate-held", next: "needs-user" };
-  if (event === "dispatched" && outcome.startsWith("sweep")) return { position: "sweep-dispatched", next: "rerun-sweep" };
-  if (SWEEP_TOKEN.test(outcome)) return { position: "sweep-decision", next: "needs-user" };
   if (event === DISPATCH_ENDED) {
     const role = endedRole(outcome);
     const next = deathRoute(lines, role);
@@ -463,8 +458,6 @@ function readSetup(opts) {
     return stop("branch", `recorded ${result.branch.recorded ?? "none"}, current ${result.branch.current ?? "unknown"}: ${result.branch.verdict}${result.branch.worktree ? ` (checked out in ${result.branch.worktree})` : ""}`);
   if (startsTooDeep(depth.reset))
     return stop("depth-at-start", `the session starts at ${depth.tokens} tokens (${depth.reset.action} by the ${depth.reset.rule} rule, band ${depth.band})`);
-  const sweep = result.tasks.find((t) => t.position === "sweep-decision");
-  if (sweep) return stop("sweep-fallback", `task ${sweep.task}: sweep-decision`, sweep.task);
   const waiting = result.tasks.find((t) => t.next === "needs-user");
   if (waiting) return stop("needs-user", `task ${waiting.task}: ${waiting.position}`, waiting.task);
   return result;

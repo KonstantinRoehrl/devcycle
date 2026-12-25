@@ -1,7 +1,7 @@
 # Plan task format
 
 How one task of a plan is written, by whoever drafts it: `playbooks/planning-waves.md` inline, or a
-drafter on the delegated path (`references/delegated-planning.md`). It binds under every engine.
+drafter on the delegated path (`references/delegated-planning.md`).
 
 ## The task block
 
@@ -43,7 +43,7 @@ suite run is step 1. Never a commit step.
 
 **Test command.** A `red-green` or `green-green` task carries ``**Test command:** `<cmd>` `` right after its `**Evidence:**` line: one code span that runs the task's own tests and those of its files' direct importers, never the plan's `**Verification gate:**`. The implementer captures its before and after with it; the whole gate still runs at commit in an isolated worktree. In a plan of two or more tasks, `plan-check.mjs` fails a test-class task that has neither this line nor a step naming its test file, and one whose command is the gate.
 
-## The three per-task declaration lines
+## The per-task declaration lines
 
 - `**Dependencies:**` — **derived, not decreed**: a task depends on exactly the tasks whose produced
   interfaces or files it consumes, nothing more, unless a real ordering constraint exists that
@@ -53,13 +53,6 @@ suite run is step 1. Never a commit step.
   `Tasks 1+4 committed`.
 - `**Evidence:**` — read the three classes and their exact declaration forms from
   `node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/evidence.md the-three-evidence-classes`; use those forms verbatim.
-- `**Execution:** sweep` — optional, and declared only when the task is one uniform edit rule applied
-  identically across its whole file list AND the task body pins all three sweep parameters verbatim:
-  the instruction, the concrete file list, and the verifyCommand. Executing-waves then runs the task
-  through `workflows/mechanical-sweep.js` instead of dispatching an implementer, so the evidence
-  class stays orthogonal and is typically `green-green (behavior-preserving)`. Any per-file judgment
-  in the rule disqualifies the marker; a normal implementer takes the
-  task. Wave placement rules are unchanged.
 
 ## Per-task checks
 

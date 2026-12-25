@@ -49,7 +49,7 @@ Anthropic Engineering, "Harness design for long-running application development"
 - Why it exists: no creating entry: the mechanism pre-dates the decision log, which begins 2026-07-22
 - Doc URL: https://code.claude.com/docs/en/agents.md
 - Verified: verified against Claude Code 2.1.333 on 2026-12-01
-- Overlap: agent teams (https://code.claude.com/docs/en/agent-teams.md) and subagents spawning subagents (https://code.claude.com/docs/en/sub-agents.md); dynamic workflows are already adopted, see the watch list
+- Overlap: agent teams (https://code.claude.com/docs/en/agent-teams.md) and subagents spawning subagents (https://code.claude.com/docs/en/sub-agents.md); dynamic workflows and `/batch`, see the watch list
 - Retest trigger: a model release that holds a multi-task plan in one context; a first-party orchestrator that schedules file-disjoint work
 - Ablation: protocol pending PC13 (#470)
 - Owner decision: kept
@@ -116,7 +116,8 @@ Anthropic Engineering, "Harness design for long-running application development"
 | Feature | URL | Verified | Disposition | Mechanism ids |
 | --- | --- | --- | --- | --- |
 | `/goal` | https://code.claude.com/docs/en/goal.md | verified against Claude Code 2.1.333 on 2026-12-01 | overlap | A-5 |
-| Dynamic workflows (devcycle's `workflows/`) | https://code.claude.com/docs/en/workflows.md | verified against Claude Code 2.1.333 on 2026-12-01 | adopted | — |
+| Dynamic workflows | https://code.claude.com/docs/en/workflows.md | verified against Claude Code 2.1.358 on 2026-12-24 | overlap | A-3 |
+| `/batch` | https://code.claude.com/docs/en/commands.md | verified against Claude Code 2.1.358 on 2026-12-24 | overlap | A-3 |
 | Advisor tool | https://code.claude.com/docs/en/advisor.md | verified against Claude Code 2.1.358 on 2026-12-24 | retired | — |
 | Agent view | https://code.claude.com/docs/en/agent-view.md | verified against Claude Code 2.1.333 on 2026-12-01 | overlap | A-5 |
 | Agent teams | https://code.claude.com/docs/en/agent-teams.md | verified against Claude Code 2.1.333 on 2026-12-01 | overlap | A-3, A-5 |

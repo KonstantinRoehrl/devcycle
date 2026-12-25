@@ -136,7 +136,6 @@ export const PLAYBOOK_STAGE = Object.freeze({
   "reviewing-the-branch": "branch-review",
   "verifying-on-device": "on-device",
   "taking-the-fast-path": "fast-path",
-  "sweeping-mechanical-changes": "sweep",
   "receiving-review": "receiving-review",
   "finishing-the-cycle": "finish",
   "profiling-sessions": "doctor",

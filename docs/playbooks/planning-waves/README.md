@@ -22,9 +22,9 @@ history; when a brief cannot be made self-contained, the smaller context wins), 
 few and large (every wave boundary is a session restart under unattended drive, so each wave
 line after the first says in parentheses why it waits). Every task is drafted per
 `references/plan-task-format.md`, which owns the
-template (`Files`, `Interfaces`, the `Quality constraints` line and the three per-task declaration
-lines: `Dependencies` derived from what's actually consumed, `Evidence` in one of the three classes
-evidence.md owns, and an optional `Execution: sweep` marker for one uniform edit rule), No
+template (`Files`, `Interfaces`, the `Quality constraints` line and the per-task declaration
+lines: `Dependencies` derived from what's actually consumed and `Evidence` in one of the three classes
+evidence.md owns), No
 placeholders and the per-task checks. The playbook's own Plan mechanics section supplies the plan
 header and the self-review, with no upstream planning skill loaded: the executor named in the plan
 header is `executing-waves.md`, the header names the repo's whole verification gate as one

@@ -190,8 +190,8 @@ run, an Other answer appends `user-correction-at-gate`, whose rule `references/l
 ## Cross-references
 
 `playbooks/maintaining-the-repo.md` is the sibling external-input engine
-and its live anchors are: step 7 heading
-`**GitHub issues as a second input source — read-only, all depths.**`, its
-`**Decompose before classify.**` and `**Classify each fragment, after decomposition.**`
-bullets, and its plain `## Boundaries` header. This file's decompose-then-classify shape is
-the same discipline for review comments; keep the two from drifting.
+and its live anchors are: step 6 heading
+`**GitHub issues as a second input source — read-only, in every pass.**` and its plain
+`## Boundaries` header. This file's decompose-then-classify shape is the same discipline for
+review comments as `references/issue-folding.md` § Decompose and § Classify; keep the two
+from drifting.

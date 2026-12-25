@@ -1,5 +1,5 @@
 {
-  "format": 2,
+  "format": 3,
   "retiredKnobs": [
     "crossModelReview", "subagentBudget", "reviewDepth", "implementerModel", "taskReviewerModel", "branchReviewModel",
     "walkthroughModel", "planningBudgetUSD", "learnStalenessSessions", "learnStalenessDays", "learnSessionCap", "profile"
@@ -14,7 +14,6 @@
     "branch-review",
     "on-device",
     "fast-path",
-    "sweep",
     "receiving-review",
     "finish",
     "done"

@@ -28,7 +28,7 @@ without that line, skip this section. In drive mode:
 - Every ask becomes a stop, never asked and never answered:
   `node "${CLAUDE_PLUGIN_ROOT}/scripts/drive-signal.mjs" <reason> --detail '<the question or failed check: one line, no ; & | $( or backtick>' [--task <n>] --state <state-path>`,
   then end the session. A `wave-setup.mjs` stop passes its `stopReason`, with `--task <stopTask>`
-  when set. A later gate passes `branch`, `scope-change`, `sweep-fallback` or `needs-user` (an
+  when set. A later gate passes `branch`, `scope-change` or `needs-user` (an
   `exhausted-unresolved` loop, a blocked implementer, a retry cap, a refused commit — `task-commit.mjs`
   `nothing-to-commit`, `commit-failed` or `unproven-commit` —, a human-required step a `note:` names),
   with `--task` when the gate is one task's; any other gate, `needs-user`.
