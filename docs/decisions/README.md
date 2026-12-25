@@ -16,6 +16,7 @@ are evidence of their moment — they get a forward pointer here, never a rewrit
 **Unverified:** that reviewers follow it, since nothing blocks them technically.
 
 **Known gap:** a fully rewritten branch is not caught when its old commits are checked out on a detached HEAD, or on a branch that does not track it and has another name or the base's name.
+Nor is a checkout holding only the first part of the reviewed branch when another remote has a branch of the base's name at that part, since every remote's same-named branch is trusted as base.
 
 ```text
 budget: context-budget.json playbooks/reviewing-code.md 88800
