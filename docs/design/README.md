@@ -642,6 +642,7 @@ Each promise carries indented child lines, one per clause, in one of two forms. 
   - `P6c-git-policy` guard `tests/unit/git-policy.test.mjs` "a Bash(git push:*) deny in the project settings clamps to local-commits-only" remove file `scripts/git-policy.mjs`
   - `P6d-doc-policy` guard `tests/unit/resolve-knobs.test.mjs` "an all-unset invocation resolves every knob to its standard fallback, nothing explicit, no warning" remove lines `key: "docTrackingPolicy"` in `scripts/resolve-knobs.mjs`
   - `P6e-fail-closed` guard `tests/unit/block-destructive-git.test.mjs` "Claude Code blocks the call when the guard itself fails or times out" remove lines `"onFailure": "block"` in `hooks/hooks.json`
+  - `P6f-ask-first` guard `tests/unit/block-destructive-git.test.mjs` "under local-commits-only a push or a new pull request asks the user, and is denied to an agent (#732)" remove lines `^\s+decide\("ask",` in `hooks/block-destructive-git.mjs`
 - **P7** Cost honesty: devcycle measures its own token cost. Learning from its sessions is on watch: if no lesson promotion lands by 2027-03-01, learning is cut to the journal, doctor's "did it hold" check and `--lessons`/`--match` delivery.
   - `P7a-cost` guard `tests/unit/dispatch-sensor.test.mjs` "a finished subagent leaves one agent-depth row with its final depth" remove file `hooks/dispatch-sensor.mjs`
   - `P7b-watch` guard `tests/unit/doctor-report.test.mjs` "the previously-promoted section renders every verdict word from the engine scoreboard" remove lines `^  section\("## Previously promoted` in `scripts/doctor.mjs`

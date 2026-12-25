@@ -61,7 +61,7 @@
 // below, no until/while loop that sleeps (hooks/lib/poll-guard.mjs); and for those and the main thread of a
 // cycle, no live `$(jobs -p)`, which is empty under zsh. Other non-git commands (tests, greps) are allowed.
 // A cycle is active while a .devcycle/state.md above the call's cwd reports a stage other than done. Guarded by the allowlist: every
-// devcycle agent (#646, below), and any other subagent (a call carrying `agent_id`) while a cycle is active
+// devcycle agent (#646, below), and any other subagent (a call carrying `agent_id`) only while a cycle is active
 // (#732). A call that is neither is the main thread, in a session started with `--agent` too. In a cycle
 // it may not run `git stash`, push to a protected branch (or one the guard cannot resolve), or move a branch
 // or destroy uncommitted work in the cycle's checkout (hooks/lib/moving-git.mjs owns that set; a git in
@@ -79,7 +79,7 @@
 // is put to the user (`permissionDecision: "ask"`) once nothing on the line is denied, each one named with its
 // remote or repository and its branch as typed (`describePush`, `describePullRequest`), and a guarded
 // dispatch's is denied.
-// No other subagent is guarded. Of `worktree` only `list` is read-only, and no scratch checkout is an
+// Of `worktree` only `list` is read-only, and no scratch checkout is an
 // exception: the per-commit proof makes its own inside scripts/task-commit.mjs, whose child processes a Bash-tool hook
 // never sees. A dispatch that needs a clean tree unpacks `git archive` into a directory it names; a
 // command that archives a commit and extracts a `tar` naming none is denied.
@@ -195,18 +195,13 @@ const deny = (reason) => decide("deny", reason);
 // refused (below).
 const cwd = typeof input.cwd === "string" && input.cwd ? input.cwd : process.cwd();
 const stateFile = findStateFile(cwd);
-function activeCycleStage() {
-  if (!stateFile) return null;
-  let stage;
-  try { stage = readFileSync(stateFile, "utf8").match(/^- stage:\s*(\S+)/m)?.[1]; } catch { return null; }
-  return stage && stage !== "done" ? stage : null;
-}
-const cycleStage = activeCycleStage();
+let state = "";
+try { if (stateFile) state = readFileSync(stateFile, "utf8"); } catch { /* unreadable state file → not in a cycle */ }
+const cycleField = (pattern) => state.match(pattern)?.[1];
+const stage = cycleField(/^- stage:\s*(\S+)/m);
+const cycleStage = stage && stage !== "done" ? stage : null;
 // `gitPolicy` as the finish stage reads it, from the cycle's own `knobs:` line; the plugin option stands in
 // for a line without it.
-function cycleField(pattern) {
-  try { return readFileSync(stateFile, "utf8").match(pattern)?.[1]; } catch { return undefined; }
-}
 const pushNeedsConsent = cycleStage !== null &&
   (cycleField(/^- knobs:.*?\bgitPolicy=(\S+)/m) ?? process.env.CLAUDE_PLUGIN_OPTION_GITPOLICY) === "local-commits-only";
 // Only a subagent's or a teammate's call carries `agent_id`; the main thread of a session started with

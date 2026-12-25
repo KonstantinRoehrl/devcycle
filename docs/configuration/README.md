@@ -87,8 +87,8 @@ the branch (never merge); `open-pr` lets it push and open a pull request (never 
 either). Merging is always yours.
 
 Under `local-commits-only` devcycle does not push on its own. A push or `gh pr create` you ask
-for during a cycle shows you a permission prompt first; in an unattended run, where nobody can
-answer, it is refused.
+for during a cycle shows you a permission prompt first. In an unattended run nobody can answer it:
+Claude Code's documentation says the call is then refused, and devcycle has not measured that.
 
 Configuring `push-allowed` or `open-pr` doesn't guarantee a push happens: the finish
 stage also checks two things outside this config before it pushes anything — whether

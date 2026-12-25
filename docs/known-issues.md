@@ -268,6 +268,15 @@ the set are left because the pass that built it (#732) did not take them in; the
 configuration, its ref store or a shell's own reading of the line. Stop the driver before moving a
 branch, and write git and its options plainly.
 
+### The refusal of a push in an unattended run is not measured (medium)
+
+Under `gitPolicy: local-commits-only` the guard asks about a push from the main thread, and in an
+unattended run nobody can answer. Claude Code's documentation says the call is then refused; no run
+has shown it, under `--permission-mode auto` included
+([`references/platform-sources.md`](../references/platform-sources.md), row `hook-ask`). If that is
+wrong, an unattended run pushes despite the setting. It is left because measuring it takes a paid
+headless session.
+
 ### Some pull requests are opened without the question (low)
 
 Under `gitPolicy: local-commits-only` the guard sees a new pull request only as `gh pr create` or
