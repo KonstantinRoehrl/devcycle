@@ -304,8 +304,8 @@ Each of these is allowed where its plain spelling is denied:
 - redirections only zsh reads that way — `git {fd}>x stash`, `git >! x stash`, `git >>| x stash`,
   `git &>| x stash`: `{fd}` or the file's name is taken for the subcommand, which a dispatch is
   refused;
-- `rtk` in front of another launcher — `rtk sh -c 'git stash'`, `rtk env git stash`, reviewers
-  included — and, on the main thread, a push behind both: `env rtk git push origin main`.
+- `rtk` in front of another launcher — `rtk sh -c 'git stash'`, `rtk env git stash`,
+  `rtk env git push origin main`, reviewers included.
 
 The first three were found in the driver branch's last review round, the `-` one while #732 was
 fixed and the others while #731 was reviewed. Each is rare and needs a grammar rule of its own, so

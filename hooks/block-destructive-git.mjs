@@ -54,7 +54,8 @@
 // owns which commands take one). A launcher's own options and
 // operands are read past to the command it runs, an interpreter's code included; a command word that is
 // a substitution naming git (`$(which git)`) is read as git, and so is the variable `$GIT` as a command's first word (not behind a
-// launcher); and `rtk` is a transparent launcher whose git is classified like any other.
+// launcher); and `rtk` is a transparent launcher whose git is classified like any other, behind another
+// launcher too.
 // Scope is git, the `gh pr create` of the push policy below, plus two non-git rules: for the guarded origins
 // below, no until/while loop that sleeps (hooks/lib/poll-guard.mjs); and for those and the main thread of a
 // cycle, no live `$(jobs -p)`, which is empty under zsh. Other non-git commands (tests, greps) are allowed.
@@ -1066,6 +1067,8 @@ const splitAtBlanks = (text) => openGroups(text.split(/\s+/).filter(Boolean));
 const IDENTITY_VALUE = /^(?:user|author|committer)\.(?:name|email)=/i;
 const holdsBlank = (word = "") => /\s/.test(word);
 const launches = (tokens) => tokens.length > 0 && (WRAPPERS.has(normalizeHead(tokens[0])) || launchesCommand(tokens));
+// rtk splits a command word holding a blank (`env rtk 'git stash'`), so that word is no quoted data.
+const rtkSplits = (tokens) => [pastLaunchers(tokens), ...findCommands(tokens)].some((run) => holdsBlank(rtkCall(run)?.words[0]));
 const setsSpacedConfig = (tokens) => normalizeHead(tokens[0] ?? "") === "git" &&
   tokens.slice(1, gitSubcommand(tokens).i).some((token, k, options) =>
     normalizeArg(options[k - 1] ?? "") === "-c" && holdsBlank(token) && (guarded || !IDENTITY_VALUE.test(normalizeArg(token))));
@@ -1077,7 +1080,7 @@ function segmentReadings(segment) {
   const spaced = () => blankReadings(splitAtBlanks(segment)).map(commandIn);
   if (scan === null) return [...spaced(), command];
   const { tokens, env } = command;
-  const loose = launches(tokens) && !reachesAShell(tokens);
+  const loose = launches(tokens) && !reachesAShell(tokens) && !rtkSplits(tokens);
   const split = (more = []) => [...[...spaced(), ...more].map((reading) => ({ ...reading, loose })), command];
   if (substitutions.length) return split();
   const pieces = tokens.flatMap(splitAtBlanks);
@@ -1278,13 +1281,19 @@ function gitStandIn(tokens) {
   return line.slice(0, end).split(" ").length;
 }
 
-// What is judged behind a launcher chain that names no git: the interpreter it reaches, with the code it runs,
-// or, where a pull request is put to the user, its `gh`; null for anything else. The chain is followed no further
-// than a person writes one and the first word naming an interpreter taken from there, so a long one is read once.
-function judgedBehind(command) {
-  let run = command;
+// The command behind a chain of launchers, followed no further than a person writes one.
+function pastLaunchers(tokens) {
+  let run = tokens;
   for (let depth = 0; depth < LAUNCHER_CHAIN && WRAPPERS.has(normalizeHead(run[0] ?? "")); depth += 1)
     run = launchedCommand(normalizeHead(run[0]), run.slice(1)).command;
+  return run;
+}
+
+// What is judged behind a launcher chain that names no git: the interpreter it reaches, with the code it runs,
+// or, where a pull request is put to the user, its `gh`; null for anything else. The first word naming an
+// interpreter is taken from where the chain ends, so a long one is read once.
+function judgedBehind(command) {
+  const run = pastLaunchers(command);
   const reached = pushNeedsConsent ? unwrapRtk(run) : [];
   if (normalizeHead(reached[0] ?? "") === "gh") return reached;
   const at = run.findIndex(namesInterpreter);
@@ -1297,7 +1306,8 @@ const OPENS_A_QUOTE = /^(['"])(?!.*\1)/s;
 let namesGit;
 // `moves`: whether the cycle rule judges this reading of the command. `loose`: the lock and push rules skip
 // it too.
-function classifyCommand(tokens, env, moves = true, loose = false) {
+function classifyCommand(written, env, moves = true, loose = false) {
+  const tokens = unwrapRtk(written); // what a launcher or a find runs may start with `rtk`
   if (!tokens.length) return null;
   const standIn = gitStandIn(tokens);
   if (standIn) return classifyCommand(["git", ...tokens.slice(standIn)], env, moves, loose);
@@ -1616,7 +1626,8 @@ function shellRunSpans(text, scan) {
   const running = new Set(scan.segments.filter((segment, k) => {
     const { tokens } = scannedTokens(text, segment);
     const { tokens: words } = commandOf(text.slice(segment.start, segment.end));
-    const readings = [tokens, words, cutAtRedirections(tokens), commandOf(commands[k].line).tokens, ...findCommands(tokens), ...findCommands(words)];
+    const found = [...findCommands(tokens), ...findCommands(words)].map(unwrapRtk);
+    const readings = [tokens, words, cutAtRedirections(tokens), commandOf(commands[k].line).tokens, ...found];
     return readings.some(runsText) &&
       (guarded || wordsOf(commands[k].line).some(takesCode) || readings.some((reading) => runsText(reading) && reachesAShell(reading)));
   }));
@@ -2562,8 +2573,9 @@ function verdictOn(written) {
     if (reason) return reason;
   }
   for (const { start, end } of scan.segments) {
-    const script = rtkScript(stripLeading(withoutRedirections(wordsOf(text.slice(start, end)))));
-    const reason = script === null ? null : verdict(script);
+    const words = stripLeading(withoutRedirections(wordsOf(text.slice(start, end))));
+    const scripts = [words, ...findCommands(words)].map((run) => rtkScript(pastLaunchers(run)));
+    const reason = firstVerdict(scripts.filter((script) => script !== null));
     if (reason) return reason;
   }
   const piped = pipedIntoShell(text, scan);

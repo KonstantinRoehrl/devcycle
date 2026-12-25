@@ -487,6 +487,23 @@ test("rtk is a transparent launcher: the git it runs is still classified", () =>
     assert.equal(decide(REVIEWER, cmd), "allow", `expected allow for rtk-launched read-only git: ${cmd}`);
 });
 
+test("a launcher in front of rtk hides no git from the cycle or lock rule (#732)", () => {
+  const cycle = under({ cwd: cycleDir(stateAt("execution")) });
+  const driven = under({ cwd: drivenDir({ live: true }) });
+  const reviewer = (cmd) => decide(REVIEWER, cmd);
+  const destroys = ["timeout 5 rtk git reset --hard", "env rtk git clean -fdx", "nice rtk git checkout -- .", "timeout 60 rtk git commit --amend",
+    "env rtk git branch -D x", "timeout 5 rtk git restore .", "env rtk proxy git reset --hard", "xargs rtk git reset",
+    "env rtk err 'git reset --hard'", "env rtk summary 'true; git reset --hard'", "nice rtk test 'git clean -fdx'", 'env rtk proxy "git reset --hard"',
+    'env rtk "git reset --hard"', "find . -exec rtk git reset --hard \\;", "find . -exec rtk 'git reset --hard' \\;", "find . -exec rtk run 'git reset --hard' \\;", "find . -exec rtk err 'git reset --hard' \\;"];
+  decideAll("deny", destroys, cycle);
+  decideAll("deny", destroys, driven);
+  decideAll("deny", ["find . -exec rtk git reset --hard \\;", "find . -exec rtk git stash \\;", "find . -exec rtk git push origin main \\;"], reviewer);
+  decideAll("deny", ["find . -exec rtk git stash \\;", "find . -exec rtk git push origin main \\;", "env rtk git push origin main"], cycle);
+  decideAll("deny", ["env rtk git rebase main", "env rtk git pull --rebase"], driven);
+  decideAll("allow", ["env rtk git rebase main", "env rtk git pull --rebase", "env rtk git status", "env rtk grep git src", "env rtk err 'npm run reset'",
+    "env rtk git commit -m 'reset the rm and clean'", "env rtk git log --grep reset", "find . -exec rtk git commit -m clean \\;", "find . -name reset -exec rtk grep git {} \\;"], cycle);
+});
+
 // QC9: every way the plan review (coverage F1–F3) found to run a git through text the new parser
 // could read as data — denied before this change, so each must stay denied. Bash and zsh run the git
 // in every one: a glued or leading redirection, a reader on a continuation line, a shell reader
@@ -2896,6 +2913,14 @@ test("a pull request behind a chain of launchers, or with a head the shell fills
   decideAll("ask", opens, under({ cwd }));
   decideAll("deny", opens, under({ cwd, agent_type: IMPLEMENTER, agent_id: "agent-1" }));
   decideAll("allow", ["gh pr create -H=chore/findings", "gh pr create --head=chore/findings"], under({ cwd }));
+});
+
+test("a push or a pull request behind a launcher and rtk is still asked about (#732)", () => {
+  const { cwd } = policyRepo("local-commits-only");
+  const sends = ["env rtk git push origin feat/thing", "env rtk err 'git push origin feat/thing'", 'env rtk "git push origin feat/thing"',
+    "find . -exec rtk git push origin feat/thing ';'", "find . -exec rtk gh pr create \\;"];
+  decideAll("ask", sends, under({ cwd }));
+  decideAll("deny", sends, under({ cwd, agent_type: IMPLEMENTER, agent_id: "agent-1" }));
 });
 
 test("a question never softens a denial on the same line (#732)", () => {
