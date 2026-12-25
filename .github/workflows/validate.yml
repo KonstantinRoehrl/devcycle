@@ -286,8 +286,9 @@ jobs:
   pr-issue-reference:
     name: PR body names an issue or says there is none
     # Only PRs into dev: the release PR (into main) and the back-merge PR (main into dev) are written
-    # by workflows, and a bot's dependency bump has no issue to cite.
-    if: github.event_name == 'pull_request' && github.base_ref == 'dev' && github.head_ref != 'main' && github.actor != 'dependabot[bot]'
+    # by workflows, and a bot's dependency bump has no issue to cite. A fork's branch can also be
+    # named `main`, so the back-merge is the one whose head is in this repository.
+    if: github.event_name == 'pull_request' && github.base_ref == 'dev' && !(github.head_ref == 'main' && github.event.pull_request.head.repo.full_name == github.repository) && github.actor != 'dependabot[bot]'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
