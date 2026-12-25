@@ -200,20 +200,20 @@ before reviewing it.
 
 ## Git guard — `hooks/block-destructive-git.mjs`
 
-### A session started with `--agent` is not treated as the main thread (low)
+### A session started with `--agent` is not always treated as the main thread (low)
 
 The main thread of a session started with `--agent` carries that agent's `agent_type`
 (`docs/platform-notes.md` § (f), measured with a plugin agent), and devcycle's hooks take a
 non-empty one for another origin. Every devcycle agent is guarded by this hook, so a session started
 with `--agent <devcycle agent>` has its main thread held to the dispatch's read-only allowlist, and
 with `on-device-driver` `hooks/block-main-thread-browser.mjs` also lets it drive the browser. With an
-`--agent` session of a non-devcycle agent, this guard applies neither its cycle rules (the `git stash`
-and `$(jobs -p)` bans) nor its driver-lock rule there. For any `--agent` session, devcycle agent or
+`--agent` session of a non-devcycle agent this guard treats the main thread as any other, telling a
+subagent by its `agent_id` (#732). For any `--agent` session, devcycle agent or
 not, `hooks/workload-sensor.mjs` and `hooks/leftover-sensor.mjs` do nothing, so a commit made there
-writes no workload record from the sensor. The `git stash`, guarded-agent and
-browser cases were run on fixture hook inputs (2026-12-02); the driver-lock, `$(jobs -p)` and sensor
-cases were traced from the code, not run. It is left rather than fixed because the pass that found
-it changed no hook behaviour.
+writes no workload record from the sensor. The guarded-agent and
+browser cases were run on fixture hook inputs (2026-12-02); the sensor
+cases were traced from the code, not run. It is left rather than fixed because the sensors and the
+browser guard still read `agent_type` alone, and a devcycle agent's main thread is that agent.
 
 ### An assignment can make a read-only git run a command (low)
 
@@ -230,6 +230,37 @@ commands. Never set a variable that git runs as a command.
 dispatch and writes the file: the guard reads options from the words as written. It is left because
 refusing every word the shell fills in would refuse `git diff $(git merge-base HEAD main)`. Write
 options out.
+
+### The cycle and driver-lock rules leave some branch moves and overwrites open (low)
+
+These hold on the main thread; a devcycle agent, and any subagent in a cycle, is held to the
+read-only allowlist instead.
+
+- Under a driver's lock `merge`, `cherry-pick`, `revert`, a plain `pull` and `commit` still move the
+  branch, and `rebase.autoStash` and `pull.rebase` set in configuration or through `-c` are not read.
+- A branch moved from another worktree of the same repository is not seen
+  (`git -C <worktree> branch -f main HEAD`); under the lock only a worktree nested below the checkout
+  is.
+- A `branch` or `commit` whose option a variable supplies passes (`git branch $X topic`,
+  `git commit $X`). In a cycle without a driver's lock so does such a `switch` (`git switch $X main`),
+  and a `checkout` of one word the guard cannot find on disk: `git checkout "$FILE"`,
+  `git checkout $(git ls-files -m)`, `xargs git checkout`, or the path of a deleted file.
+- Some commands that move a branch or overwrite work are outside the set: `symbolic-ref HEAD`,
+  `fetch` into a local branch (`git fetch . HEAD:main`), `am`, `bisect`, `mv -f`, `apply` and
+  `submodule update --force`, and without a lock `switch --orphan`.
+- Git run by an interpreter's code or by `trap` is not judged in a cycle
+  (`python3 -c 'os.system("git reset --hard")'`); under the lock only `checkout`, `switch`, `reset`
+  and `clean` are seen in interpreter code.
+- `$(which git)` behind a launcher passes (`env $(which git) reset --hard`).
+- A `cd` in front on the same line is not followed: `cd <checkout> && git reset --hard` from a folder
+  outside any cycle passes, and `cd <other repository> && git reset --hard` from inside one is
+  refused. Name the repository with `git -C <dir>`.
+
+An agent is judged by its `cwd`: one in a worktree nested below the checkout stays read-only, and one
+whose `cwd` has left the checkout is not guarded unless it is a devcycle agent. The commands outside
+the set are left because the pass that built it (#732) did not take them in; the rest need git's
+configuration, its ref store or a shell's own reading of the line. Stop the driver before moving a
+branch, and write git and its options plainly.
 
 ### Some spellings still hide a git or its subcommand (low)
 
@@ -269,12 +300,16 @@ A value the line stores and expands is judged as a script when any command on th
 handed (a launcher, `.`, `source`, `trap`, find's `-exec`, an interpreter given code, or a variable as the
 command word), because the guard does not track which command receives it. A dispatch is therefore denied
 `PATTERN='git (reset|stash)'; timeout 30 rg "$PATTERN" docs`, and the main thread of a cycle too when
-the value itself reads as a `git stash` (`PATTERN='git stash'; rg "$PATTERN" docs | xargs wc`). Prose
+the value itself reads as a git it refuses (`PATTERN='git stash'; rg "$PATTERN" docs | xargs wc`). Prose
 with an apostrophe is refused there when it holds the word git, because its quotes do not close
 (`MSG="docs: don't stash while git is shared"; timeout 60 git commit -m "$MSG"`): a second piece may close
 them, so passing it let a real script through. Without such a command on the line all of these are
 allowed. It is left because following only shells would miss `ssh host "echo x; $CMD"`. Write the pattern
 or the message into the command itself, or give the message as a file.
+
+The main thread of a cycle is also refused a file written by a heredoc when one of its lines starts
+with a git it refuses there and another command on the line could run the file (`cat > msg <<'EOF'`,
+a line starting `git reset --hard`, then `git commit -F msg`). Write such a file with the Write tool.
 
 A dispatch is also denied an `--output` that writes nothing, except where it plainly is a value or a
 path. For `git diff` and `git log` that is as the value of a `-S` or `--grep` that is the first word
@@ -295,8 +330,8 @@ the Write tool.
 The guard judges a git behind a launcher only when the launcher is in its `WRAPPERS` set, is find's
 `-exec`, or is an interpreter given code with `-e`/`-c`. Any other launcher (`su -c`, `parallel`,
 `trap`) passes its git through, spelled out (`su -c 'git checkout main' me`) or read from a file by a
-substitution (`trap '$(cat s)' EXIT`), so on the main thread it can move the branch while a driver
-holds the checkout. It is left rather than fixed because the launcher list is a bounded denylist: no
+substitution (`trap '$(cat s)' EXIT`), so on the main thread it can move the branch or destroy work
+in a cycle or while a driver holds the checkout. It is left rather than fixed because the launcher list is a bounded denylist: no
 finite list names every program that runs its arguments. Stop the driver before scripting git
 through such a launcher.
 

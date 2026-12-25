@@ -50,15 +50,20 @@
 // operands are read past to the command it runs, an interpreter's code included; a command word that is
 // a substitution naming git (`$(which git)`) is read as git, and so is the variable `$GIT` as a command's first word (not behind a
 // launcher); and `rtk` is a transparent launcher whose git is classified like any other.
-// Scope is git, plus two non-git rules: for the guarded dispatches below, no until/while loop that
-// sleeps (hooks/lib/poll-guard.mjs); and for those and the main thread of a cycle, no live `$(jobs -p)`,
-// which is empty under zsh. Other non-git commands (tests, greps) are allowed. Every devcycle agent
-// origin is guarded by the allowlist (#646, below), and the main
-// thread (no agent_type) is guarded for `git stash` and for a `git push` to a protected branch (or one
-// it cannot resolve) while a .devcycle/state.md above the call's cwd
-// reports a stage other than done, and for a branch-moving or tree-destroying git while a live driver
-// lock sits beside that state file; under either, a git whose subcommand it cannot read is denied,
-// and under the lock so is a reset or clean whose options it cannot read. Every other origin is never
+// Scope is git, plus two non-git rules: for the guarded origins below, no until/while loop that sleeps
+// (hooks/lib/poll-guard.mjs); and for those and the main thread of a cycle, no live `$(jobs -p)`, which is
+// empty under zsh. Other non-git commands (tests, greps) are allowed. A cycle is active while a
+// .devcycle/state.md above the call's cwd reports a stage other than done. Guarded by the allowlist: every
+// devcycle agent (#646, below), and any other subagent (a call carrying `agent_id`) while a cycle is active
+// (#732). A call that is neither is the main thread, in a session started with `--agent` too. In a cycle
+// it may not run `git stash`, push to a protected branch (or one the guard cannot resolve), or move a branch
+// or destroy uncommitted work in the cycle's checkout (hooks/lib/moving-git.mjs owns that set; a git in
+// another repository or in a worktree nested below the checkout is free). While a live driver lock sits
+// beside the state file it may not do that to the checkout or a folder below it, nor switch, check out or
+// rebase there. Under either, a git whose subcommand the guard cannot read is denied; so is a reset or
+// clean whose options it cannot read, and in a cycle a restore or rm too. What a substitution runs is
+// judged there as the commands it holds, what it prints only where a shell runs it, and the line around it
+// with the substitution as one word, so a commit message naming a hard reset passes. No other subagent is
 // guarded. Of `worktree` only `list` is read-only, and no scratch checkout is an exception: the
 // per-commit proof makes its own inside scripts/task-commit.mjs, whose child processes a Bash-tool hook
 // never sees. A dispatch that needs a clean tree unpacks `git archive` into a directory it names; a
@@ -109,11 +114,15 @@
 // which the Write tool or a second Bash call could write just as well. Closing any
 // of these needs a shell-grade tokenizer, whose maintenance cost outweighs the evasion it stops for
 // this threat model; if the origins ever stop being cooperative, that trade is what to revisit.
+// The main thread's rules leave more open than the allowlist does — an interpreter's code, a path a
+// variable supplies, a `cd` in front, git settings that rebase or autostash: docs/known-issues.md § Git
+// guard lists them.
 import { spawnSync } from "node:child_process";
-import { readdirSync, readFileSync, realpathSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, realpathSync } from "node:fs";
 import { dirname, isAbsolute, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { findStateFile } from "./lib/find-state-file.mjs";
+import { cleanIsDryRun, isLongOption, movesOrDestroys, movesTheCheckout } from "./lib/moving-git.mjs";
 import { pollDenyTail, isPollLoop } from "./lib/poll-guard.mjs";
 import { namedGits, processCause, SEPARATORS } from "./lib/program-text.mjs";
 import { ASSIGNMENT, CONFIGURES, FILLED_IN, isGitCommand, mayRunACommand, normalizeArg, onlyReads, onlyReadsSettings, writesOutput } from "./lib/read-only-git.mjs";
@@ -130,12 +139,13 @@ const rawAgentType = input.agent_type;
 const agentType = typeof rawAgentType === "string" ? rawAgentType.trim() : "";
 
 // Guarded unless exempt (#646): every devcycle agent holds a read-only git contract, and three of them
-// once held Bash outside a hand-kept list. An origin is guarded when it is `devcycle:<name>` — any name,
+// once held Bash outside a hand-kept list. An origin is devcycle's when it is `devcycle:<name>` — any name,
 // so an agent added later arrives guarded — or the bare name of a file in this plugin's agents/
 // directory, the spelling a session started with `--agent` carries (docs/platform-notes.md § (f)).
 // Another plugin's `<plugin>:<name>` is never stripped to a bare name: that would guard an agent this
 // plugin does not own. EXEMPT_AGENT_TYPES is the only way out, and it is empty: an entry needs a
-// reason here and an edit to golden-path's every-Bash-agent test.
+// reason here and an edit to golden-path's every-Bash-agent test. Any other subagent is guarded only while
+// a cycle is active, since it shares the checkout with the cycle's agents (#732).
 const EXEMPT_AGENT_TYPES = [];
 const PLUGIN_PREFIX = "devcycle:";
 function devcycleAgentNames() {
@@ -152,8 +162,6 @@ function isGuardedOrigin(origin) {
   const name = origin.startsWith(PLUGIN_PREFIX) ? origin.slice(PLUGIN_PREFIX.length) : devcycleAgentNames().includes(origin) ? origin : null;
   return name !== null && name !== "" && !EXEMPT_AGENT_TYPES.includes(name);
 }
-const guarded = isGuardedOrigin(agentType);
-
 const allow = () => process.exit(0); // no output = defer to normal permission flow
 const deny = (reason) => {
   process.stdout.write(JSON.stringify({
@@ -166,28 +174,32 @@ const deny = (reason) => {
   process.exit(0);
 };
 
-// Main thread (agent_type absent): only `git stash` is guarded, and only while a cycle is active —
-// a stash discards every in-flight implementer's uncommitted edits across the shared checkout
-// (#235). The active cycle is read the way hooks/workload-sensor.mjs reads it: walk upward from the
-// hook input's cwd for .devcycle/state.md and take its stage: line. No state file, `stage: done`,
-// or a malformed file → not in a cycle → allow. Everything else on the main thread stays
-// unguarded — the coordinator legitimately commits, switches branches and merges — unless a driver
-// holds the checkout (below).
+// The main thread keeps its git, since the coordinator legitimately commits, switches branches and merges.
+// While a cycle is active it is refused a stash, which discards every in-flight implementer's uncommitted
+// edits across the shared checkout (#235), a push to a protected branch, and whatever else moves a branch
+// or destroys uncommitted work there (#732). The active cycle is read the way hooks/workload-sensor.mjs
+// reads it: walk upward from the hook input's cwd for .devcycle/state.md and take its stage: line. No state
+// file, `stage: done`, or a malformed file → not in a cycle. A driver holding the checkout adds to what is
+// refused (below).
 const cwd = typeof input.cwd === "string" && input.cwd ? input.cwd : process.cwd();
+const stateFile = findStateFile(cwd);
 function activeCycleStage() {
-  const stateFile = findStateFile(cwd);
   if (!stateFile) return null;
   let stage;
   try { stage = readFileSync(stateFile, "utf8").match(/^- stage:\s*(\S+)/m)?.[1]; } catch { return null; }
   return stage && stage !== "done" ? stage : null;
 }
-const cycleStage = agentType === "" ? activeCycleStage() : null;
+const cycleStage = activeCycleStage();
+// Only a subagent's or a teammate's call carries `agent_id`; the main thread of a session started with
+// `--agent` carries `agent_type` alone (docs/platform-notes.md § (f)).
+const isSubagent = typeof input.agent_id === "string" && input.agent_id.trim() !== "";
+const isDevcycleAgent = isGuardedOrigin(agentType);
+const guarded = isDevcycleAgent || (isSubagent && cycleStage !== null);
 // While a driver runs unattended execution here, it holds .devcycle/drive.lock beside the state
 // file, and the checkout is its: the main thread of every session in it — driven or the user's
 // own — may not move the branch or destroy the tree. A lock whose holder is gone changes nothing.
 // The holder comes back with `root`, the checkout it holds.
 function liveDriveLock() {
-  const stateFile = findStateFile(cwd);
   if (!stateFile) return null;
   const root = dirname(dirname(stateFile));
   try {
@@ -197,17 +209,19 @@ function liveDriveLock() {
     return null;
   }
 }
-const driveLock = agentType === "" ? liveDriveLock() : null;
+const driveLock = guarded || isSubagent ? null : liveDriveLock();
 if (!guarded && cycleStage === null && driveLock === null) allow();
 
 const command = typeof input.tool_input?.command === "string" ? input.tool_input.command : "";
 
 // Every deny names its origin class and the offending spelling, so the transcript explains itself: a
-// guarded dispatch is told what its allowlist forbids, the main thread which stash spelling tripped
-// the cycle-scoped ban.
+// guarded dispatch is told what its allowlist forbids, the main thread which command tripped the
+// cycle-scoped rule.
 const denyReason = (guardedTail, mainThreadTail, mainThreadSubject = "git stash") =>
   (guarded
-    ? `devcycle: reviewer/implementer dispatch (${agentType}) may not ${guardedTail}`
+    ? isDevcycleAgent
+      ? `devcycle: reviewer/implementer dispatch (${agentType}) may not ${guardedTail}`
+      : `devcycle: a subagent (${agentType || "unnamed"}) may only read git while a devcycle cycle is active (stage: ${cycleStage}), so it may not ${guardedTail} Report what needs doing and leave the git work to the main session.`
     : `devcycle: main thread may not run ${mainThreadSubject} while a devcycle cycle is active (stage: ${cycleStage}) — ${mainThreadTail}`) +
   ` command: ${command.slice(0, 200)}`;
 
@@ -215,7 +229,10 @@ const denyReason = (guardedTail, mainThreadTail, mainThreadSubject = "git stash"
 // An error inside that guard reads as "not a poll loop", so it can never crash the hook.
 let pollLoop = false;
 try { pollLoop = guarded && isPollLoop(command); } catch { /* not a poll loop */ }
-if (pollLoop) deny(denyReason(pollDenyTail(agentType), ""));
+if (pollLoop) deny(isDevcycleAgent
+  ? denyReason(pollDenyTail(agentType), "")
+  // Not `denyReason`: a subagent's refusal there is about reading git, and this one is not.
+  : `devcycle: while a devcycle cycle is active (stage: ${cycleStage}), a subagent (${agentType || "unnamed"}) may not ${pollDenyTail(agentType)}. command: ${command.slice(0, 200)}`);
 
 // Command-LAUNCHERS that run their trailing arguments as a command, so a git after one is EXECUTED
 // → deny-on-ambiguity when git appears. This is a bounded denylist (per the design's § Parser
@@ -477,32 +494,80 @@ function pushRefusal(tokens, i, { dirs, gitDir, workTree }, env) {
 // coordinator can run that directly). Same normalizer, so a quoted or grouped spelling counts.
 const mentionsStash = (tokens) => tokens.some((t) => normalizeHead(t) === "stash");
 
-// Under a live driver lock: a checkout or switch that can move the branch (a checkout with paths
-// after `--` restores files and moves nothing), a hard reset, and a clean that is not a dry run —
-// `clean.requireForce` may be off in any config or through `-c`, so a missing `-f` proves nothing.
-// git's subcommands take any unambiguous prefix of a long option: `--har` is `--hard`.
-const isLongOption = (arg, name, minLength = 1) => arg.length >= 2 + minLength && `--${name}`.startsWith(arg);
-function cleanIsDryRun(options) {
-  let dryRun = false;
-  for (let k = 0; k < options.length; k += 1) {
-    const a = options[k];
-    if (/^-[qifdxX]*e$/.test(a) || isLongOption(a, "exclude")) k += 1; // the pattern is the next word
-    else if (/^-[qifdxX]*n/.test(a) || isLongOption(a, "dry-run")) dryRun = true;
-    else if (isLongOption(a, "no-dry-run", 4)) dryRun = false;
+const subcommandOf = (tokens, i) => normalizeHead(tokens[i] ?? "").replace(/[;&|].*$/s, "");
+// Where a word ends the command, with a separator outside its quotes and escapes; -1 where it does not.
+const separatorAt = (word) => word.replace(/\\[\s\S]|'[^']*'|"(?:[^"\\]|\\[\s\S])*"/g, (quoted) => "_".repeat(quoted.length)).search(/[;&|]/);
+// A script split at blanks runs on past the command's own end (`git checkout main; ls`).
+function argumentsOf(tokens, i) {
+  if (separatorAt(tokens[i] ?? "") !== -1) return [];
+  const args = tokens.slice(i + 1);
+  const end = args.findIndex((word) => separatorAt(word) !== -1);
+  return (end === -1 ? args : [...args.slice(0, end), args[end].slice(0, separatorAt(args[end]))].filter(Boolean)).filter((word) => !/^\)+$/.test(word));
+}
+function movesHere(tokens, i, { dirs }) {
+  const base = resolve(cwd, ...(dirs.every(readableWord) ? dirs.map(normalizeArg) : []));
+  return movesOrDestroys(subcommandOf(tokens, i), argumentsOf(tokens, i).map(normalizeArg), (word) => existsSync(resolve(base, word)));
+}
+// In a cycle a word that may turn into an option counts as one where the option decides.
+const OPTION_DECIDES = new Set(["reset", "clean", "restore", "rm"]);
+function mayDestroy(tokens, i) {
+  if (!OPTION_DECIDES.has(subcommandOf(tokens, i))) return false;
+  const args = argumentsOf(tokens, i);
+  const dashDash = args.map(normalizeArg).indexOf("--");
+  return (dashDash === -1 ? args : args.slice(0, dashDash)).some((word) => !staysOneWord(word));
+}
+// The directory holding the `.git` above a path, or null.
+function checkoutOf(path) {
+  for (let dir = realPath(path); ; dir = dirname(dir)) {
+    if (existsSync(join(dir, ".git"))) return dir;
+    if (dirname(dir) === dir) return null;
   }
-  return dryRun;
 }
-function movesOrDestroys(tokens, i) {
-  const sub = normalizeHead(tokens[i] ?? "");
-  const rest = tokens.slice(i + 1).map(normalizeArg);
-  const dashDash = rest.indexOf("--");
-  const options = dashDash === -1 ? rest : rest.slice(0, dashDash);
-  if (sub === "switch") return true;
-  if (sub === "checkout") return dashDash === -1 || dashDash === rest.length - 1;
-  if (sub === "reset") return options.some((a) => isLongOption(a, "hard"));
-  if (sub === "clean") return !cleanIsDryRun(options);
-  return false;
+const isInside = (path, root) => path === root || path.startsWith(root + sep);
+// Whether a git's work tree or git dir satisfies `holds`; true for one the guard cannot place.
+// `-C <dir>` runs git in another directory, each relative to the one before. `--git-dir`/GIT_DIR and
+// `--work-tree`/GIT_WORK_TREE (the option wins over the variable) can send it back, relative to
+// where `-C` left it: without a work tree, that directory is the work tree; without a git dir, git
+// finds the one above it. A path the guard cannot read, or GIT_DIR/GIT_WORK_TREE set anywhere but
+// in front of this git, may be any checkout.
+function reaches({ dirs, gitDir, workTree }, env, holds) {
+  const fromEnv = (name) => env.findLast((a) => a.startsWith(`${name}=`))?.slice(name.length + 1);
+  const repoDir = gitDir ?? fromEnv("GIT_DIR");
+  const tree = workTree ?? fromEnv("GIT_WORK_TREE");
+  const paths = [...dirs, repoDir, tree].filter((path) => path !== undefined);
+  const ownVariables = env.filter((a) => /^GIT_(?:DIR|WORK_TREE)=/.test(a)).length;
+  if (paths.some((path) => !readableWord(path)) || (command.match(GIT_REPO_VARIABLES) ?? []).length > ownVariables) return true;
+  const base = resolve(cwd, ...dirs.map(normalizeArg));
+  return [tree ?? ".", repoDir ?? "."].some((path) => holds(realPath(resolve(base, normalizeArg(path)))));
 }
+// The cycle rule judges only a git that acts on the cycle's own checkout, not one in another repository or
+// in a worktree nested below it. Where there is no `.git` to tell, the path decides.
+function actsOnTheCycle(repo, env) {
+  const root = realPath(dirname(dirname(stateFile)));
+  const own = checkoutOf(root);
+  return reaches(repo, env, (path) => {
+    const checkout = checkoutOf(path);
+    return checkout === null ? isInside(path, root) : checkout === own;
+  });
+}
+const WAY_OUT = {
+  reset: "Undo a commit with `git revert`; `git reset` and `git reset -- <paths>` still unstage. ",
+  checkout: "To change branch, write `git switch <branch>`; edit a file to change its content. ",
+  switch: "Switch without forcing it. ",
+  restore: "`git restore --staged <paths>` still unstages; edit a file to change its content. ",
+  clean: "`git clean -n` still lists what it would delete. ",
+  commit: "Make a new commit instead of amending. ",
+  branch: "`git branch -d` still deletes a merged branch. ",
+  rm: "`git rm --cached <paths>` keeps the files. ",
+  rebase: "Rebase without --autostash. ",
+  pull: "Pull without --autostash. ",
+  merge: "Merge without --autostash. ",
+  "update-ref": "`git branch <name> <commit>` still creates a branch. ",
+  "read-tree": "`git show <commit>:<path>` still reads a file of a commit. ",
+  "checkout-index": "`git show :<path>` still reads a staged file. ",
+};
+const cycleDenyReason = (sub, unread) =>
+  denyReason("", `${unread ? unreadableOption(sub) : "it moves a branch or destroys uncommitted work in the checkout every agent shares"}. ${WAY_OUT[sub] ?? ""}For another repository name it with \`git -C <dir>\`; if the user wants exactly this, they can run it in their own terminal.`, `git ${sub}`);
 // A reset or clean option the shell fills in may be `--hard` or `--no-dry-run`.
 function fillsDestructiveOption(tokens, i) {
   const sub = normalizeHead(tokens[i] ?? "");
@@ -522,29 +587,13 @@ function onlyLooks(tokens, i) {
   const dashDash = rest.indexOf("--");
   return sub === "clean" && !fillsDestructiveOption(tokens, i) && cleanIsDryRun(dashDash === -1 ? rest : rest.slice(0, dashDash));
 }
+const UNREAD_OPTION = { reset: "--hard", clean: "--no-dry-run", restore: "--worktree", rm: "--force" };
 const unreadableOption = (sub) =>
-  `the guard cannot read git ${sub}'s options here (a substitution or a variable supplies one, and it may be \`${sub === "reset" ? "--hard" : "--no-dry-run"}\`)`;
-// `-C <dir>` runs git in another directory, each relative to the one before; a git sent outside
-// the checkout the driver holds cannot move its branch or touch its tree. `--git-dir`/GIT_DIR and
-// `--work-tree`/GIT_WORK_TREE (the option wins over the variable) can send it back, relative to
-// where `-C` left it: without a work tree, that directory is the work tree; without a git dir, git
-// finds the one above it. A path the guard cannot read, or GIT_DIR/GIT_WORK_TREE set anywhere but
-// in front of this git, may be the checkout itself.
+  `the guard cannot read git ${sub}'s options here (a substitution or a variable supplies one, and it may be \`${UNREAD_OPTION[sub]}\`)`;
 const GIT_REPO_VARIABLES = /\bGIT_(?:DIR|WORK_TREE)\b/g;
-function insideDriveRoot({ dirs, gitDir, workTree }, env) {
-  const fromEnv = (name) => env.findLast((a) => a.startsWith(`${name}=`))?.slice(name.length + 1);
-  const repoDir = gitDir ?? fromEnv("GIT_DIR");
-  const tree = workTree ?? fromEnv("GIT_WORK_TREE");
-  const paths = [...dirs, repoDir, tree].filter((p) => p !== undefined);
-  const ownVariables = env.filter((a) => /^GIT_(?:DIR|WORK_TREE)=/.test(a)).length;
-  if (paths.some((p) => !readableWord(p)) || (command.match(GIT_REPO_VARIABLES) ?? []).length > ownVariables) return true;
-  const base = resolve(cwd, ...dirs.map(normalizeArg));
+function insideDriveRoot(repo, env) {
   const root = realPath(driveLock.root);
-  const inside = (path) => {
-    const target = realPath(resolve(base, normalizeArg(path)));
-    return target === root || target.startsWith(root + sep);
-  };
-  return inside(tree ?? ".") || inside(repoDir ?? ".");
+  return reaches(repo, env, (path) => isInside(path, root));
 }
 // Behind a wrapper or a substitution the subcommand is out of sight: any of these words in a command
 // that runs git is denied, the way the stash rule reads the word `stash`.
@@ -995,11 +1044,12 @@ function withShortWords(text) {
 
 // The text's commands, cut at every separator, and `whole`, those the shell ends elsewhere; each read as
 // written and with its long words cut short.
-function classifySegments(text, whole = []) {
+// `moves`: whether the cycle rule judges these readings, which cut what a substitution holds into pieces.
+function classifySegments(text, whole = [], moves = true) {
   const commands = [text, withShortWords(text)].flatMap((reading) => reading.split(SEPARATORS));
   for (const segment of new Set([...commands, ...whole, ...whole.map(withShortWords)])) {
     for (const { tokens, env } of segmentReadings(segment)) {
-      const reason = classifyCommand(tokens, env);
+      const reason = classifyCommand(tokens, env, moves);
       if (reason) return reason;
     }
   }
@@ -1143,15 +1193,19 @@ function codeBehind(command) {
   return at !== -1 && runsCode(run.slice(at)) ? run.slice(at) : null;
 }
 
+// A quoted script split at blanks starts with its open quote. The cycle rule judges such a script as its own
+// text (`shellRunSpans`), where its separators still end a command.
+const OPENS_A_QUOTE = /^(['"])(?!.*\1)/s;
 let namesGit;
-function classifyCommand(tokens, env) {
+// `moves`: whether the cycle rule judges this reading of the command.
+function classifyCommand(tokens, env, moves = true) {
   if (!tokens.length) return null;
   const standIn = gitStandIn(tokens);
-  if (standIn) return classifyCommand(["git", ...tokens.slice(standIn)], env);
+  if (standIn) return classifyCommand(["git", ...tokens.slice(standIn)], env, moves);
   const head = normalizeHead(tokens[0]);
   if (head === "find") {
     for (const launched of findCommands(tokens)) {
-      const reason = classifyCommand(launched, []);
+      const reason = classifyCommand(launched, [], moves);
       if (reason) return reason;
     }
     return null;
@@ -1165,7 +1219,7 @@ function classifyCommand(tokens, env) {
     const launch = code ? null : launchedCommand(head, words);
     if (!words.some((t) => normalizeHead(t) === "git")) { // e.g. `timeout 30 npm test` → allow; `timeout 30 node -e '…'` is read on
       const interpreter = launch && codeBehind(launch.command);
-      return interpreter && classifyCommand(interpreter, []);
+      return interpreter && classifyCommand(interpreter, [], moves);
     }
     // `command -v git` and `command -V git` say where git is and run nothing.
     if (head === "command" && (launch.options.has("-v") || launch.options.has("-V"))) return null;
@@ -1175,7 +1229,7 @@ function classifyCommand(tokens, env) {
         "run git behind a shell wrapper (deny-on-ambiguity).",
         "a git behind a shell wrapper can hide one (deny-on-ambiguity)."
       );
-    return launch && classifyCommand(head === "xargs" ? xargsCommand(launch) : launch.command, []);
+    return launch && classifyCommand(head === "xargs" ? xargsCommand(launch) : launch.command, [], moves && !OPENS_A_QUOTE.test(launch.command[0] ?? ""));
   }
   // Whether the command names git is tested once, as CLOSER is, however many exports it holds.
   if (guarded && EXPORTS.has(head) && tokens.slice(1).some((a) => mayRunACommand(normalizeArg(a))) && (namesGit ??= GIT_WORD.test(command)))
@@ -1187,8 +1241,13 @@ function classifyCommand(tokens, env) {
     if (reason) return reason;
   }
   if (!guarded && driveLock !== null) {
-    const why = movesOrDestroys(tokens, i) ? "" : fillsDestructiveOption(tokens, i) ? unreadableOption(normalizeHead(tokens[i])) : null;
+    const moved = movesTheCheckout(subcommandOf(tokens, i), argumentsOf(tokens, i).map(normalizeArg)) || movesHere(tokens, i, repo);
+    const why = fillsDestructiveOption(tokens, i) ? unreadableOption(subcommandOf(tokens, i)) : moved ? "" : null;
     if (why !== null && insideDriveRoot(repo, env)) return driveDenyReason(why);
+  }
+  if (!guarded && moves && cycleStage !== null) {
+    const unread = mayDestroy(tokens, i);
+    if ((unread || movesHere(tokens, i, repo)) && actsOnTheCycle(repo, env)) return cycleDenyReason(subcommandOf(tokens, i), unread);
   }
   if (!guarded && cycleStage !== null && normalizeHead(tokens[i] ?? "") === "push") {
     const why = pushRefusal(tokens, i, repo, env);
@@ -1494,16 +1553,38 @@ function firstVerdict(scripts) {
 // (a stated bound), and the tripwire judges the whole command for a git inside one.
 const withoutSubstitutions = (script) =>
   replaceSpans(script, (scanShell(script)?.substitutions ?? []).filter((sub) => sub.top).map((sub) => [sub.start, sub.end, ""]));
+// What a command prints, taken as its arguments past its options: each quoted or escaped one, and all of
+// them where there is one.
+function printedBy(words) {
+  const args = pastOptions(commandIn(withoutRedirections(words)).tokens);
+  const quoted = args.filter((word) => unquoted(word) !== word).map(unquoted);
+  return quoted.length ? [...quoted, args.map(unquoted).join(" ")] : [args.join(" ")];
+}
+// Whether a command, its substitutions each one opaque word, runs what one prints: it is the command word,
+// or a shell, `eval`, `.`, `source` or `ssh` is, behind launchers or not.
+function runsWhatItIsHanded(tokens) {
+  let run = tokens;
+  for (let depth = 0; run.length && depth < LAUNCHER_CHAIN; depth += 1) {
+    const head = normalizeHead(run[0]);
+    if (run[0].includes(SUBSTITUTED) || SHELLS.has(head) || head === "eval" || head === "ssh") return true;
+    if (!WRAPPERS.has(head)) return false;
+    run = unwrapRtk(launchedCommand(head, run.slice(1)).command);
+  }
+  return run.length > 0;
+}
+// The scripts such commands get from their substitutions: `eval "$(cat <<'EOF' …)"`, `sh -c "$(echo '…')"`.
+function printedIntoCode(text, scan) {
+  return segmentCommands(text, scan).filter(({ line, subs }) => subs.length && runsWhatItIsHanded(commandOf(line).tokens)).flatMap(({ subs }) => subs.flatMap(({ inner }) => {
+    const printed = scanShell(inner);
+    if (!printed) return [];
+    return [...printed.heredocs.map((doc) => inner.slice(doc.start, doc.end)), ...printed.segments.flatMap(({ start, end }) => printedBy(wordsOf(inner.slice(start, end))))];
+  }));
+}
 // The scripts a pipe or a here-string hands a shell, each as the shell receives it: a tar may sit there.
 function scriptsFedToShells(text, scan) {
   const { commands, feeders } = shellFeeders(text, scan);
   const words = (k) => wordsOf(text.slice(scan.segments[k].start, scan.segments[k].end));
-  // A feeder's arguments past its options: each quoted or escaped one, and all of them where there is one.
-  const scripts = feeders.flatMap((k) => {
-    const args = pastOptions(commandIn(withoutRedirections(words(k))).tokens);
-    const quoted = args.filter((word) => unquoted(word) !== word).map(unquoted);
-    return quoted.length ? [...quoted, args.map(unquoted).join(" ")] : [args.join(" ")];
-  });
+  const scripts = feeders.flatMap((k) => printedBy(words(k)));
   for (const [k, readings] of commands.entries()) {
     if (!readings.some(runsItsInput)) continue;
     const written = words(k);
@@ -1535,12 +1616,14 @@ function discardsWork(command, depth = 0) {
   if (findCommands(run).some((found) => discardsWork(found, launchers + 1))) return true;
   return launchers > depth && [...command.map(scriptIn), gluedScript(run)].some((script) => script !== null && discardingLine(script) !== undefined);
 }
+// A substitution as one word. One naming git may be the command word, so it stands as `$GIT`; `openers`
+// says which spellings count.
+const asOneWord = (text, sub, openers) => (openers.includes(text[sub.start]) && GIT_WORD.test(sub.inner) ? "$GIT" : SUBSTITUTED);
 // The commands of a text that hold a substitution, each read with it as one word, so the words around it
-// stay whole (`git -C $(…) reset`). A `$(…)` naming git may be the command word: it stands as `$GIT`.
+// stay whole (`git -C $(…) reset`). A command starting with a backtick is prose here, so only `$(…)` counts.
 function withOneWordEach(text, scan) {
   if (!scan) return [];
-  const word = (sub) => (text[sub.start] === "$" && GIT_WORD.test(sub.inner) ? "$GIT" : SUBSTITUTED);
-  return segmentCommands(text, scan, word).filter(({ subs }) => subs.length).map(({ line }) => line);
+  return segmentCommands(text, scan, (sub) => asOneWord(text, sub, "$")).filter(({ subs }) => subs.length).map(({ line }) => line);
 }
 // Read as the shell splits it where the line parses, and at every separator where it does not; a command
 // holding a substitution is read both as written and with each one as a word. A git in the middle of a
@@ -2243,7 +2326,13 @@ function substitutionTripwire(text) {
 // that does not parse is denied when it names git (on the main thread: git and stash) and otherwise
 // classified as raw text, so every spelling the normalizer already denies (`g"i"t reset`, `\git …`)
 // stays denied.
+// Each text is judged once: a script inside a substitution is reached both ways at every level it nests.
+const verdicts = new Map();
 function verdict(written) {
+  if (!verdicts.has(written)) verdicts.set(written, verdictOn(written));
+  return verdicts.get(written);
+}
+function verdictOn(written) {
   const text = joinLines(written);
   const scan = scanShell(text);
   if (!scan) {
@@ -2257,6 +2346,13 @@ function verdict(written) {
   }
   const run = firstVerdict(shellRunSpans(text, scan).map((span) => quotedContent(text, span)));
   if (run) return run;
+  // On the main thread what a substitution runs is judged as the commands it holds, and the line around it
+  // (further down) with each one as a word: its text may be a message that only names a git.
+  const substituted = guarded ? [] : outermost(scan.substitutions);
+  if (substituted.length) {
+    const reason = firstVerdict([...substituted.map((sub) => sub.inner), ...printedIntoCode(text, scan)]);
+    if (reason) return reason;
+  }
   for (const { start, end } of scan.segments) {
     const script = rtkScript(stripLeading(withoutRedirections(wordsOf(text.slice(start, end)))));
     const reason = script === null ? null : verdict(script);
@@ -2285,8 +2381,12 @@ function verdict(written) {
       ...scan.singleQuotes.filter((span) => singleQuotedIsData(text, scan, span))
         .map(([start, end]) => [start, end, text.slice(start, end).replace(SUBSTITUTION_TOKENS, " ")])];
   const shellJoins = shellJoinSpans(text, scan, 0, (doc) => dataDocs.includes(doc));
+  const aroundSubstitutions = () => classifySegments(
+    replaceSpans(text, [...dataBodies, ...shellJoins, ...substituted.map((sub) => [sub.start, sub.end, asOneWord(text, sub, "$`")])]),
+    wholeCommands(texts, (own, sub) => asOneWord(own, sub, "$`")));
   const reason = substitutionTripwire(replaceSpans(text, ignored)) ??
-    classifySegments(replaceSpans(text, [...dataBodies, ...shellJoins, ...readOnlySubs]), wholeCommands(texts, wordFor));
+    classifySegments(replaceSpans(text, [...dataBodies, ...shellJoins, ...readOnlySubs]), wholeCommands(texts, wordFor), substituted.length === 0) ??
+    (substituted.length ? aroundSubstitutions() : null);
   if (heredocs.unread === null) return reason;
   // A dispatch may not write a script with such a line beside a command that could run it, even where the
   // classifier reads the line itself past (`env -S'git …'`).
@@ -2299,6 +2399,12 @@ function verdict(written) {
     classifySegments(replaceSpans(text, [...dataBodies, ...meant, ...joins, ...readOnlySubs]),
       wholeCommands(shellTexts(text, scan, (doc) => dataDocs.includes(doc) || docs.includes(doc)), wordFor));
   return otherwise === null ? unreadHeredocReason(heredocs.unread) : reason;
+}
+
+// The substitutions that sit in no other one.
+function outermost(substitutions) {
+  let end = -1;
+  return [...substitutions].sort((a, b) => a.start - b.start).filter((sub) => sub.start >= end && ((end = sub.end), true));
 }
 
 // The segment classifier splits on raw separators; these spans make it end a command only where the
@@ -2348,6 +2454,7 @@ function judge() {
     const reason = verdict(command);
     if (reason || !MAY_HOLD_A_PRECOMMAND.test(command.replace(/\\\n/g, ""))) return reason;
     dropsPrecommands = true;
+    verdicts.clear(); // they were reached with those words kept
     return verdict(command);
   } catch (error) {
     return `devcycle: the git guard could not judge this command (${error.message}), so it is denied. command: ${command.slice(0, 200)}`;

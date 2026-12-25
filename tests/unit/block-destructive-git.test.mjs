@@ -338,10 +338,10 @@ test("every Bash-holding devcycle agent is guarded: a hard reset and a stash are
       assert.equal(decide(origin, cmd), "deny", `expected deny for ${origin}: ${cmd}`);
 });
 
-test("a devcycle: origin the guard has never seen is guarded; a foreign or unknown origin is not (#646)", () => {
+test("a devcycle: origin the guard has never seen is guarded; a foreign or unknown origin outside a cycle is not (#646)", () => {
   assert.equal(decide("devcycle:future-agent", "git reset --hard HEAD~1"), "deny");
-  for (const origin of ["other-plugin:implementer", "general-purpose", "Explore", "future-agent"])
-    assert.equal(decide(origin, "git checkout -- x"), "allow", `expected allow for origin: ${origin}`);
+  for (const agent_type of ["other-plugin:implementer", "general-purpose", "Explore", "future-agent"])
+    assert.equal(decideRaw({ agent_type, agent_id: "agent-1", cwd: cycleDir(null), tool_input: { command: "git checkout -- x" } }).decision, "allow", `expected allow for origin: ${agent_type}`);
 });
 
 test("main thread + git stash is denied while a cycle is active, through every spelling the parser sees", () => {
@@ -639,12 +639,12 @@ test("main thread + a live driver lock: moving the branch or destroying the tree
   assert.match(reason, new RegExp(`if pid ${process.pid} is no longer running \\(after a reboot, say\\), remove \\.devcycle/drive\\.lock\\. command: git checkout main$`));
 });
 
-test("main thread + a stale driver lock changes nothing", () => {
+test("main thread + a stale driver lock leaves the cycle's own rule: switching branch passes, destroying does not", () => {
   const cwd = drivenDir({ live: false });
   // The cycle's stash rule cannot read these subcommands, so they may be stash: denied by that rule.
   const unreadable = ["git $(echo switch) main", "git \"$(printf checkout)\" main"];
   for (const cmd of [...MOVES_OR_DESTROYS, ...MOVES_BEHIND_A_SUBSTITUTION_OR_HEREDOC].filter((cmd) => !unreadable.includes(cmd)))
-    assert.equal(decideMain(cwd, cmd), "allow", `expected allow under a stale lock: ${cmd}`);
+    assert.equal(decideMain(cwd, cmd), /reset|clean/.test(cmd) ? "deny" : "allow", `under a stale lock: ${cmd}`);
   for (const cmd of unreadable)
     assert.match(decideRaw({ cwd, tool_input: { command: cmd } }).reason, /^devcycle: main thread may not run git stash/);
   assert.equal(decideMain(cwd, "git stash"), "deny", "the stash rule still holds");
@@ -712,9 +712,9 @@ test("main thread + a live driver lock: git's separate-value options, abbreviati
   for (const cmd of ["git --git-dir .git checkout main", "git --work-tree . reset --hard", "git --namespace x switch main",
     "git --super-prefix x/ checkout main", "git --config-env core.x=HOME clean -fd", "git reset --har", "git reset --h HEAD~1",
     "git clean --forc -d", "git clean --f", "git -c clean.requireForce=false clean -dx", "git clean -dx", "git clean -f -e -n",
-    "git clean -fd -- -n", "git clean -n --no-dry-run -f", "git clean -fdx --exclude=/-n"])
+    "git clean -fd -- -n", "git clean -n --no-dry-run -f", "git clean -fdx --exclude=/-n", "git reset --soft HEAD~1"])
     assert.equal(decideMain(cwd, cmd), "deny", `expected deny under a live driver lock: ${cmd}`);
-  for (const cmd of ["git clean -n", "git clean -nd", "git clean -dn", "git clean --dry-run -fdx", "git clean --dry -f", "git reset --soft HEAD~1",
+  for (const cmd of ["git clean -n", "git clean -nd", "git clean -dn", "git clean --dry-run -fdx", "git clean --dry -f",
     "git --git-dir .git log -1"])
     assert.equal(decideMain(cwd, cmd), "allow", `expected allow under a live driver lock: ${cmd}`);
   assert.equal(decideMain(cycleDir(stateAt("execution")), "git --git-dir .git stash"), "deny");
@@ -722,19 +722,19 @@ test("main thread + a live driver lock: git's separate-value options, abbreviati
   assert.equal(decide(REVIEWER, "git --work-tree . checkout -- x"), "deny");
 });
 
-// A checkout with paths after `--` restores files whatever comes before it; `-C` pointing outside
+// A checkout with paths after `--` overwrites files whatever comes before it (#732); `-C` pointing outside
 // the checkout the driver holds is another repository's business; a separator inside quotes ends
 // no command.
-test("main thread + a live driver lock: file restores, other repositories and quoted separators are allowed", () => {
+test("main thread + a live driver lock: other repositories and quoted separators are allowed, file restores are not", () => {
   const cwd = drivenDir({ live: true });
   // A path inside command text is the one a POSIX shell reads: forward slashes, since it eats a backslash.
   const other = toPosixPath(cycleDir(null));
   const locked = toPosixPath(cwd);
-  for (const cmd of ["git checkout -q -- f", "git checkout HEAD -- f", "git checkout main -- a b", `git -C ${other} checkout main`,
+  for (const cmd of [`git -C ${other} checkout main`,
     `git -C ${other} reset --hard`, "echo 'a; git checkout main'", "echo \"a; git reset --hard\"", "git commit -m 'wip; git switch main next'",
     "echo 'a\ngit checkout main'", "bash <<'EOF'\necho 'a; git checkout main'\nEOF"])
     assert.equal(decideMain(cwd, cmd), "allow", `expected allow under a live driver lock: ${cmd}`);
-  for (const cmd of ["git checkout main --", `git -C ${other} -C ${locked} checkout main`, "git -C sub checkout main", `git -C ${locked}/sub/.. switch main`,
+  for (const cmd of ["git checkout -q -- f", "git checkout HEAD -- f", "git checkout main -- a b", "git checkout main --", `git -C ${other} -C ${locked} checkout main`, "git -C sub checkout main", `git -C ${locked}/sub/.. switch main`,
     "sh -c 'true; git checkout main'"])
     assert.equal(decideMain(cwd, cmd), "deny", `expected deny under a live driver lock: ${cmd}`);
 });
@@ -1072,7 +1072,7 @@ test("reviewer: git archive and git clone stay denied", () => {
 test("every guarded origin gets the substitution rule, an unguarded one is untouched", () => {
   for (const origin of ["devcycle:implementer", "devcycle:red-team-reviewer", "devcycle:spec-reviewer"])
     assert.equal(decide(origin, "git diff $(git merge-base HEAD origin/dev)..HEAD"), "allow", origin);
-  assert.equal(decide("Explore", "echo $(git reset --hard)"), "allow");
+  assert.equal(decideRaw({ agent_type: "Explore", agent_id: "agent-1", cwd: cycleDir(null), tool_input: { command: "echo $(git reset --hard)" } }).decision, "allow");
 });
 
 // A43 (#646): the substitution tripwire matched `\bgit\b` inside a file name, so a read-only command that
@@ -2646,5 +2646,109 @@ test("reading a form, an option or a launcher more closely lets nothing new thro
 test("a long chain of launchers with no git in it is judged in time (#732)", () => {
   const started = Date.now();
   assert.equal(decide(REVIEWER, `${"nice ".repeat(5000)}echo`), "allow");
+  assert.ok(Date.now() - started < 3000, `took ${Date.now() - started} ms`);
+});
+
+// #732: who is guarded, and the one set of commands that move a branch or destroy work. Which form of a
+// command belongs to it is tests/unit/moving-git.test.mjs's; here it is where and for whom the set holds.
+const SUBAGENT = { agent_type: "general-purpose", agent_id: "agent-1" };
+const ask = (input) => (command) => decideRaw({ ...input, tool_input: { command } }).decision;
+
+test("any subagent is read-only inside a cycle and untouched outside one (#732)", () => {
+  const cwd = cycleDir(stateAt("execution"));
+  for (const origin of [SUBAGENT, { agent_type: "other-plugin:implementer", agent_id: "agent-1" }, { agent_id: "agent-1" }]) {
+    decideAll("deny", ["git stash", "git reset --hard HEAD~1", "git commit -m x", "git add .", "git push"], ask({ ...origin, cwd }));
+    decideAll("allow", ["git status", "git add -N x", "ls"], ask({ ...origin, cwd }));
+  }
+  for (const outside of [cycleDir(null), cycleDir(stateAt("done"))])
+    decideAll("allow", ["git stash", "git reset --hard HEAD~1", "git commit -m x"], ask({ ...SUBAGENT, cwd: outside }));
+  const { reason } = decideRaw({ ...SUBAGENT, cwd, tool_input: { command: "git stash" } });
+  assert.match(reason, /a subagent \(general-purpose\) may only read git while a devcycle cycle is active \(stage: execution\).*leave the git work to the main session/);
+});
+
+test("the main thread of a session started with --agent is held to the main thread's rules (#732)", () => {
+  const input = { agent_type: "my-agent", cwd: cycleDir(stateAt("execution")) };
+  decideAll("allow", ["git commit -m x", "git add .", "git status"], ask(input));
+  decideAll("deny", ["git stash", "git reset --hard"], ask(input));
+});
+
+// A checkout in an open cycle with a file and a folder, a worktree nested below it, and another repository.
+function sharedCheckout() {
+  const { cwd, git } = topicRepo();
+  writeFileSync(join(cwd, "a.txt"), "a");
+  mkdirSync(join(cwd, "docs"));
+  git("worktree", "add", "-q", "-b", "feat/other", join(cwd, "wt"));
+  const other = makeTempDir("devcycle-git-guard-");
+  gitInit(other, ["-b", "main"]);
+  return { cwd, other: toPosixPath(other) };
+}
+
+test("the main thread of a cycle may not move a branch or destroy work, in any spelling the stash rule sees (#732)", () => {
+  const { cwd } = sharedCheckout();
+  mainThread("deny", [
+    "git reset --hard HEAD~3", "git checkout -- .", "git checkout a.txt", "git clean -fdx", "git branch -D x", "git restore .", "git commit --amend --no-edit", "git rm -rf .", "git update-ref refs/heads/x HEAD",
+    "sh -c 'git reset --hard'", "timeout 60 git clean -fd", "env git reset --hard", "x=$(git reset --hard)", 'git commit -m "$(git reset --hard)"', "cat <<EOF\n$(git reset --hard)\nEOF",
+    "bash <<'EOF'\ngit reset --hard\nEOF", "echo 'git reset --hard' | sh", "(git reset --hard)", "if true; then git reset --hard; fi", "rtk git reset --hard", 'git "reset" --hard',
+    "git reset $OPTS", "git clean -n $X", "git restore --staged $X", "git reset --hard $(git merge-base HEAD main)",
+  ], cwd);
+  mainThread("allow", [
+    "git switch main", "git checkout main", "git checkout -b y origin/dev", "git rebase main", "git rebase --continue", "git pull --rebase", "git merge main", "git commit -m x", "git reset HEAD a.txt", "git clean -n",
+    "git switch -c y $(git merge-base HEAD main)", 'git restore --staged "$F"',
+  ], cwd);
+});
+
+test("text that only names such a command is refused nothing on the main thread of a cycle (#732)", () => {
+  const { cwd } = sharedCheckout();
+  const message = "\"$(cat <<'EOF'\nfix: say why git reset --hard is refused\n\ngit clean -fd ran here\ngit rebase --autostash\nEOF\n)\"";
+  mainThread("allow", [
+    `git commit -m ${message}`, `gh pr create --body ${message}`, "git commit -m 'docs: explain git reset --hard and --amend'", "sh -c 'git diff > x; rm x'", "bash -c 'git checkout main; ls docs'",
+    "echo 'git reset --hard' > notes", "grep -rn 'git reset --hard' docs", "cat > n.md <<'EOF'\ngit reset --hard\nEOF",
+  ], cwd);
+});
+
+test("a substitution on the line hides no script and no command from the cycle rule (#732)", () => {
+  const { cwd } = sharedCheckout();
+  mainThread("deny", [
+    "echo $(date); bash <<'EOF'\ngit reset --hard\nEOF", "echo $(date); cat > s <<'EOF'\ngit reset --hard\nEOF\nsh s",
+    "$(which git) reset --hard", "`which git` clean -fdx", '"$(command -v git)" checkout -- .', "git commit -m a\\;b --amend", "git commit -m a\\;b --amend $(date)",
+  ], cwd);
+  mainThread("allow", ["echo $(date); cat > n.md <<'EOF'\nwhy git reset --hard is refused\nEOF", "git commit -m 'a;b' $(date)", "$(which git) status", "`which git` status"], cwd);
+});
+
+test("the cycle rule follows the checkout a git acts on: another repository or a nested worktree is free (#732)", () => {
+  const { cwd, other } = sharedCheckout();
+  mainThread("allow", [
+    `git -C ${other} reset --hard`, `git -C ${other} checkout -- .`, "git -C wt reset --hard", "git -C wt rm a.txt", `git --git-dir=${other}/.git --work-tree=${other} reset --hard`,
+  ], cwd);
+  mainThread("deny", [
+    "git -C . reset --hard", "git -C docs clean -fd", "git -C wt/.. reset --hard", "git -C $D reset --hard", "git --work-tree . reset --hard", `git --work-tree=${other} reset --hard`,
+    `git -C ${other} --git-dir=${toPosixPath(cwd)}/.git reset --hard`,
+  ], cwd);
+  mainThread("allow", ["git reset --hard"], join(cwd, "wt"));
+});
+
+test("a refusal by the cycle rule names what passes instead (#732)", () => {
+  const { cwd } = sharedCheckout();
+  const reason = (command) => decideRaw({ cwd, tool_input: { command } }).reason;
+  assert.match(reason("git commit --amend"), /main thread may not run git commit while .*stage: finish.*Make a new commit.*git -C <dir>.*their own terminal/);
+  assert.match(reason("git checkout docs"), /git switch <branch>/);
+  assert.match(reason("git reset --hard"), /git revert/);
+  assert.match(reason("git reset $OPTS"), /cannot read git reset's options/);
+});
+
+test("a live driver lock refuses the same set, and rebasing with it (#732)", () => {
+  const cwd = drivenDir({ live: true });
+  mainThread("deny", [
+    "git rebase main", "git pull --rebase", "git reset HEAD~1", "git commit --amend --no-edit", "git branch -f topic HEAD~2", "git branch -D topic", "git update-ref refs/heads/x HEAD", "git rm -rf .",
+    "git read-tree -u --reset HEAD", "git checkout-index -f -a", "git restore .", "x=$(git rebase main)", "sh -c 'git rebase main'",
+  ], cwd);
+  mainThread("allow", ["git status", "git pull --no-rebase", "git commit -m 'fix: rm and rebase'", "git reset HEAD a.txt"], cwd);
+});
+
+test("a script nested in substitutions is judged well inside the hook's timeout (#732)", () => {
+  const cwd = cycleDir(stateAt("execution"));
+  const started = Date.now();
+  assert.equal(decideMain(cwd, `${'sh -c "$('.repeat(40)}git status${')"'.repeat(40)}`), "allow");
+  assert.equal(decideMain(cwd, `${'sh -c "$('.repeat(40)}git reset --hard${')"'.repeat(40)}`), "deny");
   assert.ok(Date.now() - started < 3000, `took ${Date.now() - started} ms`);
 });
