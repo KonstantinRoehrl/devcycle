@@ -348,8 +348,9 @@ function verifyCaptureHeaders(beforeM, afterM, { narrowable = false } = {}) {
     );
     process.exit(1);
   }
-  // A reused before is the whole gate's capture, held by checkReusedBefore instead of this pairing.
-  if (!isGateCapture(beforeM)) refuseUnequalHeaders(before, after, narrowable);
+  // A reused before is the whole gate's capture, so a test class pairs it with the after as it does an own
+  // one. A convention one need not match: checkReusedBefore holds it to the gate implying the command.
+  if (narrowable || !isGateCapture(beforeM)) refuseUnequalHeaders(before, after, narrowable);
   return { header: after.header, afterPath: after.path, afterResolved: after.resolved };
 }
 // #75 (cont.): agreeing with each other is not enough — a header narrower than the report's

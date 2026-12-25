@@ -262,8 +262,15 @@ test("a green-green before points at the base's whole-gate proof and runs nothin
   assert.deepEqual([r.status, r.stdout], [0, lines], r.stderr);
   assert.equal(ownCapture(repo), false);
   const waited = before(repo, "--await");
-  assert.equal(waited.status, 0, waited.stderr);
-  assert.match(waited.stdout, /^- Before: \.devcycle\/evidence\/base-gate\.txt \(exit 0\)$/m);
+  assert.deepEqual([waited.status, waited.stdout], [0, lines], waited.stderr);
+});
+
+test("--await takes an earlier dispatch's reused command for nothing, and answers with the gate's", () => {
+  const { repo } = provenCheckout();
+  assert.equal(before(repo, "--cmd", "exit 7").status, 0);
+  writeInto(repo, ".devcycle/dispatch/3-implementer-0-0.json", JSON.stringify({ startedAt: "2099-01-01T00:00:00Z", sessionId: "s" }) + "\n");
+  const waited = before(repo, "--await");
+  assert.equal(waited.stdout.split("\n")[0], `- Evidence: green-green | cmd: ${PROVEN_GATE}`, waited.stderr);
 });
 
 test("a convention before is reused only when the gate implies its command", () => {

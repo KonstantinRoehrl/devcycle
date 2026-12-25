@@ -1093,6 +1093,16 @@ test("a before that names a green whole-gate proof of an ancestor passes, for bo
   }
 });
 
+test("a reused before leaves the after held to its declared scope, as an own gate before does", (t) => {
+  const options = { cmd: "true", narrowing: "tests/unit/parser.test.mjs — a sibling's red" };
+  const own = gatedCheckout(t, { ...options, beforeHeader: "npm run gate", evidence: "green-green (behavior-preserving)" });
+  for (const [name, { dir }] of Object.entries({ own, reused: reusedCheckout(t, options) })) {
+    const res = runIn(dir);
+    assert.equal(res.status, 1, `${name}: ${res.stdout}`);
+    assert.match(res.stderr, /after does not carry the declared scope/, name);
+  }
+});
+
 test("a reused before is refused with the condition it fails", (t) => {
   const refused = (fx, why) => {
     const res = runIn(fx.dir);

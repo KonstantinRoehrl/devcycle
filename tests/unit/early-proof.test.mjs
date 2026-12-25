@@ -2,8 +2,8 @@
 // repo and ends its proof, so no detached process outlives the suite.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { spawnSync } from "node:child_process";
+import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { spawn, spawnSync } from "node:child_process";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import platform from "../../workflows/lib/platform.js";
@@ -198,9 +198,7 @@ test("a run or a launch whose run file is gone or is another run's ends without 
 
 test("a cancel that overlaps a new start leaves the new run's file and worktree", { skip: platform.isWindows() }, (t) => {
   const fx = fixture(t);
-  const [stopped, next, laterFile] = [join(fx.out, "stopped"), join(fx.out, "next"), join(fx.out, "later.json")];
-  mkdirSync(stopped);
-  mkdirSync(next);
+  const [stopped, next, laterFile] = [makeTempDir("devcycle-proof-"), makeTempDir("devcycle-proof-"), join(fx.out, "later.json")];
   const later = JSON.stringify({ id: "later", task: "2", dir: next });
   writeFileSync(laterFile, later);
   writeRun(fx, { id: "first", task: "1", dir: stopped, pid: 999999999, startTime: "Thu Jan  1 00:00:00 1970" });
@@ -239,4 +237,83 @@ test("a run whose start time cannot be read is not started", { skip: platform.is
   assert.match(started.reason, /could not be started/);
   assert.equal(existsSync(runFile(fx)), false);
   assert.equal(worktrees(fx), 1);
+});
+
+// takeEarlyProof in a process of its own: one that can be killed mid-wait, or timed out if it never returns.
+const TAKE = `import { takeEarlyProof } from ${JSON.stringify(new URL("../../scripts/early-proof.mjs", import.meta.url).href)};
+const [root, facts] = process.argv.slice(1);
+process.stdout.write(JSON.stringify(takeEarlyProof(root, JSON.parse(facts))));`;
+const takeArgs = (fx, sha, gate) => ["--input-type=module", "-e", TAKE, fx.dir, JSON.stringify({ task: "1", sha, gate, proofPaths: [] })];
+// Starts a taker and kills it once it says it waits — or after `bound`, should it never say so — and
+// returns what it wrote to stderr.
+async function killedTaker(fx, sha, gate) {
+  const log = join(fx.out, "taker.log");
+  const fd = openSync(log, "w");
+  const child = spawn(process.execPath, takeArgs(fx, sha, gate), { stdio: ["ignore", "ignore", fd] });
+  closeSync(fd);
+  const exited = new Promise((done) => child.once("exit", done));
+  for (const bound = Date.now() + 30_000; !/waiting/.test(readFileSync(log, "utf8")) && Date.now() < bound;) sleepSync(50);
+  child.kill("SIGKILL");
+  await exited;
+  return readFileSync(log, "utf8");
+}
+
+test("a hung run whose waiting taker is gone is cancelled by the next one, not waited on again", async (t) => {
+  const fx = fixture(t);
+  writeInto(fx.dir, "src/a.txt", "a1\n");
+  const hung = "while :; do sleep 0.1; done";
+  assert.equal(start(fx, { gate: hung }).started, true);
+  const sha = land(fx, "src/a.txt");
+  const said = await killedTaker(fx, sha, hung);
+  assert.ok(existsSync(runFile(fx)), "the run outlives the taker that was killed");
+  const retry = spawnSync(process.execPath, takeArgs(fx, sha, hung), { encoding: "utf8", timeout: 20_000 });
+  assert.deepEqual([retry.status, retry.stdout], [0, "null"], "the retry gave up on the hung run");
+  assert.equal(existsSync(runFile(fx)), false);
+  assert.equal(worktrees(fx), 1);
+  assert.match(said, /^.*waiting.*\n$/, "a taker says in one line that it waits");
+});
+
+test("a finished run is still reused after the taker that waited on it was killed", async (t) => {
+  const fx = fixture(t);
+  writeInto(fx.dir, "src/a.txt", "a1\n");
+  const go = join(fx.out, "go");
+  const held = `n=0; while [ ! -e '${go}' ] && [ $n -lt 600 ]; do sleep 0.1; n=$((n+1)); done`;
+  assert.equal(start(fx, { gate: held }).started, true);
+  const sha = land(fx, "src/a.txt");
+  await killedTaker(fx, sha, held);
+  writeFileSync(go, "");
+  waitFor(() => /"result"/.test(readFileSync(runFile(fx), "utf8")), "the early result");
+  assert.equal(take(fx, sha, { gate: held }).run.status, 0);
+});
+
+test("cancel leaves no temp directory of the run it stops", (t) => {
+  const temp = makeTempDir("early-proof-tmp-");
+  const saved = ["TMPDIR", "TEMP", "TMP"].map((name) => [name, process.env[name]]);
+  for (const [name] of saved) process.env[name] = temp;
+  t.after(() => {
+    for (const [name, value] of saved) value === undefined ? delete process.env[name] : (process.env[name] = value);
+  });
+  const fx = fixture(t);
+  writeInto(fx.dir, "src/a.txt", "a1\n");
+  const going = join(fx.out, "going");
+  assert.equal(start(fx, { gate: `: > '${going}'; while :; do sleep 0.1; done` }).started, true);
+  waitFor(() => existsSync(going), "the gate's start");
+  const left = () => readdirSync(temp).filter((name) => /^devcycle-(run|proof|early-index)-/.test(name));
+  assert.ok(left().some((name) => name.startsWith("devcycle-run-")), "the running gate holds its output directory");
+  assert.equal(cancelEarlyProof(fx.dir), true);
+  assert.deepEqual(left(), []);
+});
+
+test("cancel removes no directory but a proof worktree directly under the temp root", (t) => {
+  const fx = fixture(t);
+  const nested = join(fx.out, "devcycle-proof-nested");
+  const foreign = makeTempDir("early-proof-foreign-");
+  t.after(() => rmSync(foreign, { recursive: true, force: true }));
+  for (const dir of [nested, foreign]) {
+    writeInto(dir, "keep", "keep\n");
+    writeRun(fx, { id: "x", task: "1", dir, pid: 999999999, startTime: "Thu Jan  1 00:00:00 1970" });
+    assert.equal(cancelEarlyProof(fx.dir), true);
+    assert.equal(existsSync(join(dir, "keep")), true, dir);
+    assert.equal(existsSync(runFile(fx)), false);
+  }
 });

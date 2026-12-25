@@ -27,7 +27,9 @@ export const AWAIT_POLL_MS = 200;
 
 const capturePaths = (root, task, phase) => {
   const rel = `.devcycle/evidence/${task}-${phase}.txt`;
-  return { rel, abs: join(root, rel), marker: join(root, `.devcycle/evidence/${task}-${phase}.running`) };
+  const beside = (suffix) => join(root, `.devcycle/evidence/${task}-${phase}.${suffix}`);
+  // `asked` keeps the command a reused before answered: it writes no capture for --await to read it from.
+  return { rel, abs: join(root, rel), marker: beside("running"), asked: beside("reused") };
 };
 const reportLines = (phase, evidenceClass, cmd, rel, status) => {
   const label = phase[0].toUpperCase() + phase.slice(1);
@@ -139,7 +141,7 @@ export const beforeFacts = (ledger, task, gate, cmd) => ({
 function awaitCapture({ root, ledger, task, phase }) {
   const gate = taskGate(ledger, task);
   const evidenceClass = gate?.evidenceClass ?? "<class>";
-  const { rel, abs, marker } = capturePaths(root, task, phase);
+  const { rel, abs, marker, asked } = capturePaths(root, task, phase);
   const started = Date.now();
   let since = null;
   for (;;) {
@@ -150,13 +152,17 @@ function awaitCapture({ root, ledger, task, phase }) {
         throw new Error(`the ${phase} capture for task ${task} died (pid ${m.pid} is gone, its marker left behind)${existsSync(`${abs}.partial`) ? ` — its output so far is in ${rel}.partial` : ""} — re-run the capture in the foreground`);
     } else {
       const floor = since ?? currentDispatchStartMs(root, task);
-      if (existsSync(abs) && (floor === null || statSync(abs).mtimeMs >= floor)) break;
+      const isCurrent = (file) => existsSync(file) && (floor === null || statSync(file).mtimeMs >= floor);
+      if (isCurrent(abs)) break;
       if (Date.now() - started >= AWAIT_START_GRACE_MS) {
         if (since !== null) throw new Error(`the ${phase} capture for task ${task} ended without writing ${rel} — re-run the capture in the foreground`);
         // A reused before writes nothing to wait for. Asked only after the grace, so a capture still
         // starting up is not answered for.
-        const reused = phase === "before" && gate ? reusableBefore(root, beforeFacts(ledger, task, gate, gate.cmd)) : null;
-        if (reused) return reportLines(phase, evidenceClass, gate.cmd, reused, 0);
+        if (phase === "before" && gate) {
+          const cmd = (isCurrent(asked) ? readMarker(asked)?.cmd : null) ?? gate.cmd;
+          const reused = reusableBefore(root, beforeFacts(ledger, task, gate, cmd));
+          if (reused) return reportLines(phase, evidenceClass, cmd, reused, 0);
+        }
         if (existsSync(abs)) throw new Error(`${rel} predates this dispatch — it is an earlier attempt's; run the capture again`);
         throw new UsageError(`no ${phase} capture is running or written for task ${task} — run the capture first`);
       }
@@ -194,8 +200,11 @@ export function captureEvidence(argv, cwd = process.cwd()) {
     throw new UsageError(`no gate command resolves for task ${task} (no plan in the ledger, or no gate for this task in it) — pass --cmd`);
   if (/[\r\n]/.test(cmd)) throw new UsageError("--cmd must be one line: the capture's header holds it on its first line");
   const reused = phase === "before" ? reusableBefore(root, beforeFacts(ledger, task, gate, cmd)) : null;
-  if (reused) return reportLines(phase, gate.evidenceClass, cmd, reused, 0);
-  const { rel, marker } = capturePaths(root, task, phase);
+  const { rel, marker, asked } = capturePaths(root, task, phase);
+  if (reused) {
+    atomicWrite(asked, JSON.stringify({ cmd }) + "\n");
+    return reportLines(phase, gate.evidenceClass, cmd, reused, 0);
+  }
   mkdirSync(dirname(marker), { recursive: true });
   atomicWrite(marker, JSON.stringify({ pid: process.pid, startedAt: new Date().toISOString(), cmd }) + "\n");
   let run;

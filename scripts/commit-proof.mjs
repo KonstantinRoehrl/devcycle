@@ -14,6 +14,8 @@ import { makeTempDir } from "./temp-dir.mjs";
 import { runShell } from "./evidence-capture.mjs";
 
 export const PROOF_PREFIX = "# devcycle-proof:";
+// What a proof worktree's directory name opens with, under the temp root.
+export const WORKTREE_PREFIX = "devcycle-proof-";
 export const LIMIT_PREFIX = "# devcycle-proof-limit:";
 const PROOF_PATHS_PREFIX = "# devcycle-proof-paths:";
 const DEPENDENCY_DIRS = new Set(["node_modules", ".venv", "venv", "vendor"]);
@@ -256,7 +258,7 @@ export function removeProofWorktree(root, dir) {
 // cannot be added is `{ added: false, error }`; whatever the setup or `fn` throws propagates, the
 // worktree removed first. `onWorktree(dir)` hears of the directory before git does, so a caller that can
 // be killed has it on record.
-export function withDetachedWorktree(root, ref, fn, { prefix = "devcycle-proof-", proofPaths = [], onWorktree } = {}) {
+export function withDetachedWorktree(root, ref, fn, { prefix = WORKTREE_PREFIX, proofPaths = [], onWorktree } = {}) {
   let dir = null;
   try {
     dir = makeTempDir(prefix);

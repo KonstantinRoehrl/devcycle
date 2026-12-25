@@ -107,7 +107,7 @@ what comes next, `depthBand` is this session's band and `depthReset` the reset r
    no `$(…)` in its flags: the one form the git guard reads as data. Dispatch the file at its
    `briefPath`, never the piped text. Its prompt names that
    path verbatim: `dispatch-health.mjs` binds the agent to its dispatch by it. Add `--capture-cmd "<testCmd>"` whenever the wave setup gives the task a `testCmd` (none when it is null): the implementer captures its own tests,
-   and the whole gate runs at commit (`references/evidence.md` § File-backed evidence). The
+   and the whole gate is the commit's proof, not the implementer's (`references/ledger.md` § Task scripts). The
    implementer returns the envelope `references/delegation.md` defines, never the report body; its
    on-device count triggers the checklist below.
 4. **Intake.** `task-intake.mjs`, given the envelope's `report:` path and `status:` and the task

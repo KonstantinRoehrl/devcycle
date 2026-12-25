@@ -23,7 +23,7 @@ produce, in exactly one of these forms:
 - ``**Evidence:** convention (`<command>`)`` — non-code tasks (docs, config) and
   repos with no test suite: the repo's documented verification command as exactly one code span,
   its before/after output captured the same way — both run the identical, untruncated command,
-  even if both exit 0. Its `cmd:` may also be the plan's `**Verification gate:**`.
+  even if both exit 0 (a reused before aside). Its `cmd:` may also be the plan's `**Verification gate:**`.
 
 The class is planning's call, not the implementer's: derive it from what the task actually
 changes, and never declare `red-green` where no failing test can exist — that forces the
@@ -78,7 +78,7 @@ Every class's brief also carries the report's tail length: `<N>` is 20, pinned i
   `# devcycle-cmd: <the string it ran>`, the combined output and `# exit <n>`, with the run's wall time as `# devcycle-duration-ms: <n>` right before the exit line; a run killed by a signal or unable to start ends with `# devcycle-capture-error: <message>`, and `--await` reports it, and prints the
   report lines to copy; `cmd:` is its printed string, byte for byte. Without `--cmd` it runs the
   task's gate command: a convention task's parenthetical, any other task's plan-header
-  `**Verification gate:**`. `--cmd` is required for `red` and for a task no plan names (`fast`). A before/after capture whose `--cmd` is not the gate needs a `- Narrowing:` line. **Before and after:**
+  `**Verification gate:**`. `--cmd` is required for `red` and for a task no plan names (`fast`). **Before and after**, a reused `convention` before aside:
   the two headers are identical, or — `red-green`/`green-green` only — the before is the task's gate
   and the after is the report's `cmd:`, carrying the scope a `- Narrowing:` line declares (a sibling's
   uncommitted red forced a narrower after). `evidence-completeness-check.mjs <report> --task <task-id>`
@@ -90,9 +90,9 @@ Every class's brief also carries the report's tail length: `<N>` is 20, pinned i
   `--phase before` may run nothing and print an existing proof as the `- Before:` line: of the green
   `base-gate.txt` and `<task-id>-gate.txt` captures, the one nearest `HEAD`, only if it ran the
   plan's whole gate and no later commit touches the task's files (`convention`: that gate must also
-  be an `&&` list holding the command). The capture helper decides; the headers then need not match.
+  be an `&&` list holding the command). The capture helper decides; `convention` headers then need not match.
 - A brief whose task resolves a test command (a `**Test command:**` pin, `references/plan-task-format.md`, or a step naming its test file) carries a `**Capture command:**` line: both captures run that command,
-  with the `- Narrowing:` line the brief supplies (identical headers, which the rule above covers).
+  with the `- Narrowing:` line the brief supplies (a pair the rule above covers).
   `node "${CLAUDE_PLUGIN_ROOT}/scripts/evidence-completeness-check.mjs" <report>` also mechanizes the narrow-selector guard — a `cmd:` naming one test file or
   carrying a test-name filter flag. The concurrent-wave case, a whole-suite red from a sibling's
   uncommitted edit, can reach an implementer's capture but not the coordinator's gate, which

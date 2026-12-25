@@ -5,20 +5,21 @@
 // run file a checkout holds, the detached process that proves the snapshot, and when its result may
 // stand in for a proof of the real commit: tree, parent, gate command and proof paths all equal. How a
 // commit is proven stays scripts/commit-proof.mjs's; scripts/task-commit.mjs takes the result.
-import { mkdirSync, readFileSync, rmSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { basename, dirname, join } from "node:path";
 import { spawn, spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import platform from "../workflows/lib/platform.js";
 import { atomicWrite } from "./atomic-write.mjs";
-import { gitOut, proofFooter, proveCommit, removeProofWorktree } from "./commit-proof.mjs";
+import { WORKTREE_PREFIX, gitOut, proofFooter, proveCommit, removeProofWorktree } from "./commit-proof.mjs";
 import { writeCapture } from "./evidence-capture.mjs";
 import { LockTimeoutError, isLiveHolder, processStartTime, withFileLock } from "./file-lock.mjs";
 import { changedTaskFiles } from "./gate-paths.mjs";
 import { isMain } from "./is-main.mjs";
 import { sleepSync } from "./sleep.mjs";
-import { makeTempDir } from "./temp-dir.mjs";
+import { makeTempDir, sweepTempDirs } from "./temp-dir.mjs";
 
 export const EARLY_RUN_FILE = ".devcycle/evidence/early-gate.run.json";
 const SUBJECT = "chore: early gate proof";
@@ -129,6 +130,18 @@ export function startEarlyProof({ root, ledger, task, files, gate, proofPaths })
   }
 }
 
+// The run is detached, so a hung one outlives a taker killed while waiting on it and would hold every
+// retry. A taker puts its process on the unfinished run before waiting; false once that process is gone.
+function claimWait(file, id) {
+  return withRunLock(file, () => {
+    const run = readRun(file);
+    if (run?.id !== id || run.result) return true;
+    if (run.taker && !isLiveHolder(run.taker)) return false;
+    merge(file, id, { taker: { pid: process.pid, startTime: processStartTime(process.pid) } });
+    return true;
+  });
+}
+
 // The early run of exactly what commit `sha` holds, waited for while it runs, or null when there is none
 // to use. The run file is spent either way.
 export function takeEarlyProof(root, { task, sha, gate, proofPaths }) {
@@ -141,6 +154,13 @@ export function takeEarlyProof(root, { task, sha, gate, proofPaths }) {
     return null;
   }
   const { id } = run;
+  if (!run.result && isRunning(run)) {
+    if (!claimWait(file, id)) {
+      cancelEarlyProof(root);
+      return null;
+    }
+    process.stderr.write(`task ${task}: waiting for the gate run started ahead of this commit (pid ${run.pid})\n`);
+  }
   while (run?.id === id && !run.result && isRunning(run)) {
     sleepSync(POLL_MS);
     run = readRun(file);
@@ -164,11 +184,21 @@ function stopTree(target) {
   } catch {
     // The tree may have ended by itself between the look and the signal; the wait below decides.
   }
-  for (const end = Date.now() + STOP_WAIT_MS; platform.treeAlive(target) !== false && Date.now() < end;) sleepSync(20);
+  // The leader too: until it is reaped its temp directories still have a living owner.
+  const alive = () => platform.treeAlive(target) !== false || platform.pidExists(target.pid);
+  for (const end = Date.now() + STOP_WAIT_MS; alive() && Date.now() < end;) sleepSync(20);
 }
 
-// Ends the early run, its whole process tree and its worktree, and drops the run file. Given `task`,
-// only that task's. Returns whether there was one to end.
+// The run file is data on disk, so only a directory a run could have made is removed recursively: a proof
+// worktree's name, directly under the temp root.
+function isProofWorktree(dir) {
+  if (typeof dir !== "string" || !existsSync(tmpdir())) return false;
+  const name = basename(dir);
+  return name.startsWith(WORKTREE_PREFIX) && dir === join(realpathSync.native(tmpdir()), name);
+}
+
+// Ends the early run, its whole process tree, its worktree and temp directories, and drops the run file.
+// Given `task`, only that task's. Returns whether there was one to end.
 export function cancelEarlyProof(root, { task } = {}) {
   const file = join(root, EARLY_RUN_FILE);
   // The first look takes no lock: with no run file, its directory may not exist either.
@@ -180,7 +210,8 @@ export function cancelEarlyProof(root, { task } = {}) {
   // Read again: the run may have recorded its worktree while it was being stopped.
   const now = readRun(file);
   const dir = now?.id === run.id ? now.dir : run.dir;
-  if (dir) removeProofWorktree(root, dir);
+  if (isProofWorktree(dir)) removeProofWorktree(root, dir);
+  sweepTempDirs();
   dropRun(file, run.id);
   return true;
 }

@@ -151,6 +151,8 @@ not parse, a commit proof running, another task's run still usable on this `HEAD
 already started, or a process that cannot be launched. A checkout holds one run. The commit gate takes it as
 its proof's first run, waiting while it runs, only when task, tree, parent, gate command and proof paths all
 equal the commit's, and never under `--narrow-test-cmd`; any other commit cancels it and proves afresh. A
+commit that waits says so on stderr and records its process on the run: a run still unfinished once that
+process is gone is cancelled and proven afresh, so a hung one holds one call, not every retry. A
 rejecting `review-verdict` cancels that task's run (a findings file with no verdict does not), and
 `stop-cycle.mjs finalize` cancels whatever runs.
 
