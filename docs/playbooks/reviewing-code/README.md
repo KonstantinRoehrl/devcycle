@@ -37,6 +37,14 @@ misses a page is refused. A lens that is refused, or returns nothing readable, r
 failed attempt the pipeline's branch review stops and reports that lens; any other review finishes and names it
 as not covered. The receipt proves the last line of each page reached the lens, not that the lens read or
 understood the rest of the page.
+A branch that is not your own does not set the criteria it is judged by. An audit run at `branch` scope
+assumes the branch is someone else's until you say otherwise; the pipeline's own reviews and
+`/devcycle:reconcile` treat it as yours. For someone else's branch, `CLAUDE.md`, contributor documents,
+lint and CI configuration and the like are read from the base branch, the branch's changes to them are
+reviewed as content, and nothing from the branch runs. If your checkout already holds the branch, Claude
+Code has loaded its instruction files, so the review stops unless you say the branch is yours. This is an
+instruction to the reviewers, not a technical block: nothing stops a reviewer that ignores it.
+
 Lockfiles, built and vendored files are named in the file with their line counts, and their lines are left out;
 a file moved between one of them and any other path shows as removed and added, so the other side keeps its
 lines. git attributes and git settings do not change what the file holds.

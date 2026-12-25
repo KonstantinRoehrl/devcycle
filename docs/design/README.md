@@ -483,8 +483,9 @@ audit is no longer a separate file. The branch review's separation is unchanged.
 so the branch-review stage — which delegates to `reviewing-code.md` in full — no longer loads it.)*
 
 **Blocking is derived.** Severity is `critical` / `high` / `medium` / `low`, and blocking
-means `critical` or `high` — not a separate field a reviewer can set independently. Before
-this, `reviewing-the-branch` gated on "blocking findings" without defining the word; the gate
+means a `critical` or `high` finding that is verified or unverified; a refuted one does not
+block. It is not a separate field a reviewer can set independently. Before this,
+`reviewing-the-branch` gated on "blocking findings" without defining the word; the gate
 is now stricter and predictable. Deliberately: a vocabulary that can be bargained with makes
 every verdict built on it unreadable.
 

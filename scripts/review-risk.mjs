@@ -30,7 +30,7 @@ function git(args, cwd, options = {}) {
 const isValidRefName = (name, cwd) => !SHELL_UNSAFE.test(name) && run(["check-ref-format", "--allow-onelevel", name], cwd).status === 0;
 
 // Spelled the way this clone resolves it: the bare name, else origin/<name>.
-function resolveRef(name, cwd) {
+export function resolveRef(name, cwd) {
   if (!isValidRefName(name, cwd)) throw new Error(`"${name}" is not a valid ref name`);
   for (const spelling of [name, `origin/${name}`])
     if (run(["rev-parse", "--verify", "--quiet", `${spelling}^{commit}`], cwd).status === 0) return spelling;

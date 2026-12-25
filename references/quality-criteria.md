@@ -14,6 +14,7 @@ Binding, and cited per finding:
 1. **The repo's own documented convention** — `CONTRIBUTING.md`, `ARCHITECTURE.md`,
    `CLAUDE.md` / `AGENTS.md`, ADRs, style guides, linter/formatter/CI config. A repo that
    has decided something outranks generic advice that disagrees, however fashionable.
+   `scripts/review-conventions.mjs` holds the file patterns for these categories.
 2. **The vendor's or project's current official documentation** for the stack in question.
 3. **Community standards** with broad adoption.
 4. **Anything else** — a blog post, a rule of thumb — the weakest source, named as such

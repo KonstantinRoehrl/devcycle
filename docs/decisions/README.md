@@ -5,6 +5,20 @@ reversal have somewhere to point. Newest first. Each entry: the decision, why, a
 supersedes. Historical documents (the dry-run report, platform notes, the founding spec)
 are evidence of their moment — they get a forward pointer here, never a rewrite.
 
+## 2026-12-25 — A branch that is not the user's own does not set its review's criteria (#680)
+
+**Decision:** whose branch it is follows from the caller, and the user can correct it at the interview. For a branch that is not the user's own, conventions come from the base's tip, and nothing from the branch runs.
+
+**Why:** instruction files on an unmerged branch are an attack path: a branch can tell its own reviewers to find nothing.
+
+**Not chosen:** reading the commit authors, since anyone can write an email into a commit; asking for the pull request's author, which needs the network.
+
+**Unverified:** that reviewers follow it, since nothing blocks them technically.
+
+```text
+budget: context-budget.json playbooks/reviewing-code.md 88800
+```
+
 ## 2026-12-25 — Review findings: medium ones are fixed at once, unverified serious ones block (#680, #721)
 
 **Decision:** medium findings are fixed in the round that raised them (maintainer, 2026-12-24) and re-reviewed. An unverified `critical` or `high` finding blocks, and a refuted one never does. Repeats are merged before refutation by the refutation reader, on a script's proposal.

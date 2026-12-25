@@ -1021,6 +1021,14 @@ test("#680: references/findings.md alone says which outcome blocks, and the bran
   assert.match(report, /^- Refuted: /m, "the branch review report has no line for refuted findings");
 });
 
+test("#680: reviewing-code.md owns the trust rule, runs its script, and the reviewer agent points at it", () => {
+  const trust = sectionText(read("playbooks/reviewing-code.md"), "whose-branch-it-is");
+  assert.ok(trust, "the trust rule has no section of its own");
+  assert.ok(trust.includes('node "${CLAUDE_PLUGIN_ROOT}/scripts/review-conventions.mjs" --base "$base" --branch "$branch"'), "the trust rule does not ask the script which commit to read from");
+  assert.ok(trust.includes("`references/branch.md` § Deriving a branch's file set"), "the worktree offer it overrides is not named");
+  assert.ok(read("agents/red-team-reviewer.md").includes("§ Whose branch it is"), "the agent's licence to run tests names no exception");
+});
+
 test("reviewing-the-branch/engine-selection — the report's engine and rounds lines come from their templates", () => {
   const t = read("playbooks/reviewing-the-branch.md");
   assert.ok(hasHeading("playbooks/reviewing-the-branch.md", "Engine selection"));
