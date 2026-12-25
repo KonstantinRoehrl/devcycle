@@ -480,9 +480,10 @@ test("format: a typed --drive with no token is refused before any migration", ()
   assert.doesNotMatch(stateOf(c), /^- format:/m);
 });
 
-// Only what the script needs. Windows PowerShell, which reads process start times, needs its system
-// variables to start within the read timeout.
-const bareEnv = (home) => ({ PATH: process.env.PATH, SystemRoot: process.env.SystemRoot, LOCALAPPDATA: process.env.LOCALAPPDATA,
+// The inherited environment without what names a session or a driver. Windows PowerShell, which reads
+// process start times, can outlast the read timeout in a nearly empty one.
+const bareEnv = (home) => ({
+  ...Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^(CLAUDE|DEVCYCLE_|GIT_)/i.test(name))),
   HOME: home, CLAUDE_DOCTOR_PROJECTS: home });
 
 test("cli: one JSON object on stdout; a usage error exits 2, a state file outside git exits 3", () => {
