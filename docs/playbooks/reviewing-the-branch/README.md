@@ -16,7 +16,9 @@ reviews the whole branch; blocking (`critical`/`high`) and `medium` findings are
 that raised them, without a question, and `low` ones are carried over; each fix goes to a fresh
 implementer dispatch the coordinator commits before a narrow re-review of the fix diff and the
 previous round's findings; and the loop is bounded by a per-cycle round cap tracked
-through `.devcycle/ledger.md`'s `review-round` events. A round that dies stays spent, and the
+through `.devcycle/ledger.md`'s `review-round` events. Findings folded in from a `code-review` run
+you started yourself get a reference, a verdict and a re-check like a lens's own. A `medium` finding
+you ask to leave is carried over: it is not brought back and no longer counts as open. A round that dies stays spent, and the
 next round runs only the lenses and refutations missing from `.devcycle/review/round-<d>/`. The cap bounds effort, never truth — it
 never converts an outstanding blocking finding into a pass.
 

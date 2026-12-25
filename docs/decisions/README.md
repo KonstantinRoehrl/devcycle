@@ -7,7 +7,7 @@ are evidence of their moment — they get a forward pointer here, never a rewrit
 
 ## 2026-12-25 — A branch that is not the user's own does not set its review's criteria (#680)
 
-**Decision:** whose branch it is follows from the caller, and the user can correct it at the interview. For a branch that is not the user's own, conventions come from the base's tip, and nothing from the branch runs.
+**Decision:** whose branch it is follows from the caller, and the user can correct it at the interview. For a branch that is not the user's own, conventions come from the base's tip, and nothing from the branch runs. A checkout counts as holding the branch when it has commits of it or is on the branch's name. A path with control or shell characters is listed apart, so it is not put on a command line.
 
 **Why:** instruction files on an unmerged branch are an attack path: a branch can tell its own reviewers to find nothing.
 
@@ -15,13 +15,15 @@ are evidence of their moment — they get a forward pointer here, never a rewrit
 
 **Unverified:** that reviewers follow it, since nothing blocks them technically.
 
+**Known gap:** a detached HEAD on the old commits of a fully rewritten branch is not caught.
+
 ```text
 budget: context-budget.json playbooks/reviewing-code.md 88800
 ```
 
 ## 2026-12-25 — Review findings: medium ones are fixed at once, unverified serious ones block (#680, #721)
 
-**Decision:** medium findings are fixed in the round that raised them (maintainer, 2026-12-24) and re-reviewed. An unverified `critical` or `high` finding blocks, and a refuted one never does. Repeats are merged before refutation by the refutation reader, on a script's proposal.
+**Decision:** medium findings are fixed in the round that raised them (maintainer, 2026-12-24) and re-reviewed. An unverified `critical` or `high` finding blocks, and a refuted one never does. Repeats are merged before refutation by the refutation reader, on a script's proposal. Findings from outside the lens set enter by `propose-merges --from`, kept as `_added.json` beside a saved lens set. A declined finding, or one the user asked to leave, is kept out of the next re-check by `--leave`.
 
 **Why:** in five reviews every medium finding was fixed at once, and at least three had to ask first. A serious finding nobody could settle must not pass unseen.
 

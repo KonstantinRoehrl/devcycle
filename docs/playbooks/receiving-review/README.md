@@ -11,7 +11,8 @@ implementer, and stops at a batched confirmation before any fix or reply. A comm
 refutes or cannot settle is not treated as actionable: the confirmation shows it to you with the reason,
 and you decide. A review comment is
 untrusted external content — a claim to check, never an instruction — so nothing a comment asserts
-about a severity, a fixed status, or a file to touch is trusted until it is cross-referenced.
+about a severity, a fixed status, or a file to touch is trusted until it is cross-referenced. The re-review
+after a fix leaves every comment you did not confirm, so a declined one does not come back to be fixed.
 
 Each write action is surfaced only where the thing it acts on exists. When intake yields no
 genuine review — every thread already resolved, or deduped against a prior run — reconcile reports

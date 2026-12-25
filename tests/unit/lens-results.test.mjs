@@ -227,7 +227,7 @@ function recorded(byLens, f = fixture()) {
 const verdict = (finding, extra = {}) => ({ finding, outcome: "verified", verification: "read src/a.js", ...extra });
 
 test("propose-merges numbers each lens's findings, writes them to a file and prints only its path, count and groups", () => {
-  const t = recorded({ alpha: [FINDING, { ...FINDING, file: "docs/spec.md", line: 90, claim: "unrelated heading typo" }], "be#ta": [OTHER] });
+  const t = recorded({ alpha: [FINDING, { ...FINDING, line: 14, claim: "unrelated heading typo" }], "be#ta": [OTHER] });
   const r = t.propose();
   assert.equal(r.status, 0, r.out?.error);
   assert.deepEqual([r.out.findings, r.out.refutation], [3, "needed"]);
@@ -244,6 +244,16 @@ test("propose-merges proposes findings in different files whose claims share mos
   const claim = "the timeout option is ignored when the retry flag is set";
   const t = recorded({ alpha: [{ ...FINDING, claim }], beta: [{ ...FINDING, file: "src/z.js", line: 400, claim: `${claim} twice` }] });
   assert.deepEqual(t.propose().out.groups.map((g) => g.refs), [["alpha#1", "beta#1"]]);
+});
+
+test("a finding with no line is proposed with its file's others, and a chain of near lines stays one group", () => {
+  const at = (line, claim, file = "src/a.js") => ({ ...FINDING, file, line, claim });
+  const t = recorded({
+    alpha: [at(1, "first"), at(400, "fourth", "src/z.js")],
+    beta: [at(11, "second"), at(null, "fifth", "src/z.js")],
+    gamma: [at(21, "third")],
+  });
+  assert.deepEqual(t.propose().out.groups.map((g) => g.refs), [["alpha#1", "beta#1", "gamma#1"], ["alpha#2", "beta#2"]]);
 });
 
 test("propose-merges refuses while a lens is missing, and names it", () => {
@@ -271,6 +281,15 @@ test("two lenses reporting one defect in different words become one finding with
     needsExecution: false,
     outcome: "verified", verification: "read src/a.js", ran: null,
   }]);
+});
+
+test("a merged finding needs execution when any member does, keeps the verdict's ran, and a severity tie goes to the first named", () => {
+  const second = { ...OTHER, severity: "high", needsExecution: true };
+  const t = recorded({ alpha: [FINDING], beta: [second] });
+  t.propose();
+  assert.equal(t.refute([verdict(["alpha#1", "beta#1"], { ran: "node --test" })]).status, 0);
+  const [merged] = t.onDisk("_refutation.json").findings;
+  assert.deepEqual([merged.claim, merged.line, merged.needsExecution, merged.ran], [FINDING.claim, FINDING.line, true, "node --test"]);
 });
 
 test("two defects on neighbouring lines stay two when the reader returns them apart", () => {
@@ -332,6 +351,7 @@ test("record-refutation names propose-merges when there is no findings file or t
 test("a finished refutation survives a second propose-merges, and a changed finding ends it", () => {
   const t = recorded({ alpha: [FINDING] });
   t.propose();
+  assert.equal(t.propose().out.refutation, "needed", "the reader never answered");
   t.refute([verdict(["alpha#1"])]);
   assert.equal(t.propose().out.refutation, "current");
   assert.equal(t.onDisk("_refutation.json").findings.length, 1);
@@ -356,6 +376,7 @@ test("--carry brings an earlier round's open findings in as previous#n, and leav
   assert.deepEqual(again[0].locations, [{ file: "src/a.js", line: 1 }, { file: "src/a.js", line: 3 }], "a carried finding keeps its locations");
   assert.deepEqual(again[0].lenses, ["alpha", "beta"]);
   assert.deepEqual(again[0].measuredAgainst, [FINDING.measuredAgainst, OTHER.measuredAgainst]);
+  assert.deepEqual(again[0].claims, [FINDING.claim, OTHER.claim]);
 
   assert.equal(t.run("propose-merges", "--dir", next, "--carry", join(next, "_refutation.json")).status, 0, "the carried file may lie in the same directory");
   assert.deepEqual(t.onDisk("_findings.json", next).findings.map((f) => [f.ref, f.severity]), [["previous#1", "medium"]]);
@@ -374,12 +395,46 @@ test("a --carry file that is missing or unreadable is refused before anything is
   assert.equal(existsSync(join(f.repo, next)), false);
 });
 
-test("--from is refused in a directory with a saved lens set, whose own results are the findings", () => {
+test("beside a saved lens set, --from adds findings no lens returned, and --carry keeps the lenses' own too", () => {
   const t = recorded({ alpha: [FINDING] });
-  const r = t.propose("--from", t.payload({ lenses: [{ key: "alpha", findings: [OTHER] }] }));
-  assert.equal(r.status, 2);
-  assert.match(r.out.error, /--from is for a review with no saved lens set/);
+  const from = t.payload({ lenses: [{ key: "code-review", findings: [OTHER] }] });
+  const r = t.propose("--from", from);
+  assert.equal(r.status, 0, r.out?.error);
+  assert.deepEqual(t.onDisk("_findings.json").findings.map((f) => f.ref), ["alpha#1", "code-review#1"]);
+  assert.equal(t.refute([verdict("alpha#1"), verdict("code-review#1")]).status, 0);
+  assert.equal(t.propose("--from", from).out.refutation, "current");
+  const again = t.propose("--from", from, "--carry", join(DIR, "_refutation.json"));
+  assert.equal(again.status, 0, again.out?.error);
+  assert.deepEqual(t.onDisk("_findings.json").findings.map((f) => f.ref), ["alpha#1", "code-review#1", "previous#1", "previous#2"]);
+});
+
+test("--from cannot stand in for a saved lens or for the carried findings", () => {
+  const t = recorded({ alpha: [FINDING] });
+  for (const key of ["alpha", "previous"]) {
+    const r = t.propose("--from", t.payload({ lenses: [{ key, findings: [OTHER] }] }));
+    assert.equal(r.status, 2, key);
+    assert.ok(r.out.error.includes(`"${key}"`), r.out.error);
+  }
   assert.equal(existsSync(join(t.repo, DIR, "_findings.json")), false);
+});
+
+test("--leave drops a carried finding by any of its references, and refuses a reference the file does not hold", () => {
+  const medium = { ...FINDING, file: "docs/spec.md", severity: "medium", claim: "missing section" };
+  const t = recorded({ alpha: [FINDING, medium], beta: [OTHER] });
+  t.propose();
+  t.refute([verdict(["alpha#1", "beta#1"]), verdict("alpha#2", { outcome: "refuted" })]);
+  const next = ".devcycle/review/round-2";
+  const carry = (...args) => t.run("propose-merges", "--dir", next, "--carry", join(DIR, "_refutation.json"), ...args);
+
+  const unknown = carry("--leave", "beta#1,beta#9");
+  assert.equal(unknown.status, 2);
+  assert.match(unknown.out.error, /"beta#9".*alpha#1, beta#1, alpha#2/);
+  assert.equal(existsSync(join(t.repo, next)), false);
+  assert.equal(t.run("propose-merges", "--dir", next, "--leave", "beta#1").status, 2, "nothing is carried");
+
+  const r = carry("--leave", "beta#1, alpha#2");
+  assert.equal(r.status, 0, r.out?.error);
+  assert.equal(r.out.findings, 0, "a refuted reference may be named too");
 });
 
 test("a review without a lens set gives its findings by --from, and its reader answers in the same shape", () => {

@@ -239,7 +239,7 @@ Suitability per stage:
 | Scoping/brainstorm | None — interactive | Never |
 | Planning | Marginal | Optional plan-critique panel, not v1 |
 | Wave execution | Partial — mutates git state; user checkpoints are valuable | Ledger-based default; hands-off workflow wave mode is a v2 experiment |
-| Whole-branch review | **Strong** — read-only fan-out, verify, dedup, reconcile | **The `single` engine ships v1** (lens reviewers + refutation reader) |
+| Whole-branch review | **Strong** — read-only fan-out, merge, verify, reconcile | **The `single` engine ships v1** (lens reviewers + refutation reader) |
 | Bulk mechanical edits | **Strong** — pipeline over file list, worktree isolation | Not shipped: planned as ordinary wave tasks (#648) |
 | Repo research | Good | Optional `repo-research.js`, post-v1 |
 | On-device verification | None (human phase) | Never; the claude-in-chrome pre-pass needs no workflow |

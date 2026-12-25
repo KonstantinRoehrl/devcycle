@@ -60,7 +60,8 @@ dirtier means, and that its verdict is discarded and re-run, is owned there and 
 
 Never plan a review around the built-in `code-review` skill: why is entry A-8 of
 `docs/platform-assumptions/README.md`. It is an opportunistic fold-in only: if the
-user has run it on the branch independently, fold its findings in and record the engine as
+user has run it on the branch independently, fold its findings in through `propose-merges --from`
+(`playbooks/reviewing-code.md` § 3) and record the engine as
 `single + user-run code-review`.
 
 ## Spec-compliance layer
@@ -139,12 +140,14 @@ green and diff tidy, and still fail its spec:
    over the fix diff — `<this round's pre-fix HEAD>..<the fix commit>`, never an earlier
    execution-stage commit — not a fresh whole-branch pass. Round 1 already covered the branch.
    The previous round's findings are re-checked through
-   `--carry <the previous round directory>/_refutation.json` (`playbooks/reviewing-code.md` § 3).
+   `--carry <the previous round directory>/_refutation.json`, with `--leave` naming the `medium` ones
+   the user asked to leave (`playbooks/reviewing-code.md` § 3).
    When the fixes changed nothing there is no diff, so no lens runs and the refutation reader
    alone judges the carried findings; it still counts as a round. A carried finding that comes back
    refuted is listed as fixed after a commit meant to fix it, and as refuted without one.
 4. The loop ends as soon as a round leaves no blocking or `medium` finding open: verdict
-   `resolved`, with any residue listed as carry-overs in the handoff. Never close the gate on
+   `resolved`, with any residue listed as carry-overs in the handoff. A `medium` finding the user
+   asked to leave is such residue, not an open finding, here and in 5's table. Never close the gate on
    "fixed" without the re-review.
 5. **What a round with open findings leads to, in `references/loops.md`'s status words:**
 

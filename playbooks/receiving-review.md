@@ -110,6 +110,10 @@ built here:
 - Round counter keyed `task=reconcile`, `ref=` the run id; task-ids
   `reconcile-fix-<round>-<n>`.
 - The coordinator commits on receipt of each accepted fix, per its normal duties.
+- The loop's first re-check carries § Cross-reference's `.devcycle/review/standalone/_refutation.json`, and it
+  leaves every item § Batched confirmation did not confirm `actionable-valid`: name each one's `refs`, its claim
+  giving the comment id, with `propose-merges --leave`
+  (`${CLAUDE_PLUGIN_ROOT}/playbooks/reviewing-code.md` § 3).
 - **Fix-completion reply.** After the fix loop lands a fix and the coordinator commits it, the
   coordinator synthesizes a 1–2 sentence summary **from the committed diff** — **repo-relative**
   paths only, never a host path — and drafts `Fixed in <sha>: <summary>` to

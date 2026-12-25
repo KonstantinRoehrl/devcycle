@@ -29,6 +29,10 @@ refuted; refuted ones are reported with their reason, and the findings are ranke
 is nothing to judge, carried findings included, or when the round's verdicts are already stored. An answer
 the script refuses goes back to the same reader to correct.
 
+The proposal step, `lens-results.mjs propose-merges`, also takes findings no lens returned, through `--from`,
+beside a saved lens set too. A re-check of an earlier round passes that round's findings with `--carry`, and
+`--leave` names the ones not to bring back.
+
 When a review covers a branch (the check of named review comments aside), each lens reads the diff from one
 file instead of running `git diff`, whose output Claude Code cuts past about 30,000 characters. If that file
 cannot be written and proved, the review stops before any lens starts. The file is split into numbered pages,
@@ -37,18 +41,21 @@ misses a page is refused. A lens that is refused, or returns nothing readable, r
 failed attempt the pipeline's branch review stops and reports that lens; any other review finishes and names it
 as not covered. The receipt proves the last line of each page reached the lens, not that the lens read or
 understood the rest of the page.
-A branch that is not your own does not set the criteria it is judged by. An audit run at `branch` scope
-assumes the branch is someone else's until you say otherwise; the pipeline's own reviews and
-`/devcycle:reconcile` treat it as yours. For someone else's branch, `CLAUDE.md`, contributor documents,
-lint and CI configuration and the like are read from the base branch, the branch's changes to them are
-reviewed as content, and nothing from the branch runs. If your checkout already holds the branch, Claude
-Code has loaded its instruction files, so the review stops unless you say the branch is yours. This is an
-instruction to the reviewers, not a technical block: nothing stops a reviewer that ignores it.
-
 Lockfiles, built and vendored files are named in the file with their line counts, and their lines are left out;
 a file moved between one of them and any other path shows as removed and added, so the other side keeps its
 lines. git attributes and git settings do not change what the file holds.
 Every review also prints how many lens reviewers it is about to start and on which model.
+
+A branch that is not your own does not set the criteria it is judged by. An audit run at `branch` scope
+assumes the branch is someone else's until you say otherwise; the pipeline's own reviews and
+`/devcycle:reconcile` treat it as yours. For someone else's branch, `CLAUDE.md`, contributor documents,
+coding standards, lint and CI configuration and the like, and any document they point at, are read from
+the base branch. The branch's changes to them are reviewed as content, nothing from the branch runs, and a
+file path holding shell or control characters is never put on a command line. Every reviewer's prompt
+states these rules. If your checkout already holds the branch, Claude Code has loaded its instruction
+files, so the review stops unless you say the branch is yours. A checkout holds the branch when it has any
+of the branch's own commits, or when it is on a branch of that name or one that tracks it. This is an
+instruction to the reviewers, not a technical block: nothing stops a reviewer that ignores it.
 
 Reviewers work from fresh context — the scope, criteria, and spec path only, never the
 authoring conversation — and never write the tree they're reviewing (formatters and linters run

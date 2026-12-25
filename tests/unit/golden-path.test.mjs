@@ -1007,14 +1007,23 @@ test("#721: the findings loop fixes medium findings in their round and says what
   assert.ok(capMedium?.[1].includes("`resolved`"), "the cap with only medium findings open does not say `resolved`");
   const [capBlocking] = row("cap reached", "blocking");
   assert.ok(capBlocking?.[1].includes("`exhausted-unresolved`"), "the cap with a blocking finding open does not say `exhausted-unresolved`");
-  assert.equal(row("rounds left").length, 3, "a case with rounds left is missing");
-  assert.ok(!/`medium` and `low` — are recorded as carry-overs/.test(loop.replace(/\s+/g, " ")), "medium findings are still carried over");
+  const roundsLeft = row("rounds left");
+  assert.equal(roundsLeft.length, 3, "a case with rounds left is missing");
+  for (const [situation, outcome] of roundsLeft) assert.match(outcome ?? "", /^(Fix\b|The same rule applies)/, `"${situation}" no longer fixes`);
+  const prose = loop.replace(/\s+/g, " ");
+  assert.ok(prose.includes("**Blocking and `medium` findings re-open the loop.**"), "medium findings no longer re-open the loop");
+  assert.ok(prose.includes("blocking and `medium` findings go to a fix"), "a medium finding no longer goes to a fix");
+  assert.ok(prose.includes("leaves no blocking or `medium` finding open"), "the loop can end with a medium finding open");
+  assert.ok(!/`medium` and `low` — are recorded as carry-overs/.test(prose), "medium findings are still carried over");
   assert.ok(loop.includes("--carry"), "an open finding is not handed to the next round's reader");
 });
 
 test("#680: references/findings.md alone says which outcome blocks, and the branch review shows refuted findings", () => {
   const severity = (sectionText(read("references/findings.md"), "severity") ?? "").replace(/\s+/g, " ");
-  for (const word of ["`verified`", "`suspected`", "refuted"]) assert.ok(severity.includes(word), `§ Severity does not say what ${word} does to blocking`);
+  assert.ok(severity.includes("`critical` and `high` block, whether the finding is `verified` or `suspected`"), "§ Severity no longer blocks a suspected critical or high finding");
+  assert.ok(severity.includes("a refuted finding never blocks"), "§ Severity no longer says a refuted finding does not block");
+  const restating = surfaceFiles().filter((f) => f !== "references/findings.md" && /refuted finding never blocks|`verified` or `suspected`/.test(read(f).replace(/\s+/g, " ")));
+  assert.deepEqual(restating, [], "which outcome blocks has a second owner");
   assert.ok(!/`medium` and `low` are carry-overs/.test(severity), "§ Severity still calls medium a carry-over");
   assert.ok(read("references/findings.md").includes("`needsExecution`"), "no rule acts on needsExecution");
   const report = sectionText(read("playbooks/reviewing-the-branch.md"), "review-report") ?? "";
@@ -1026,6 +1035,15 @@ test("#680: reviewing-code.md owns the trust rule, runs its script, and the revi
   assert.ok(trust, "the trust rule has no section of its own");
   assert.ok(trust.includes('node "${CLAUDE_PLUGIN_ROOT}/scripts/review-conventions.mjs" --base "$base" --branch "$branch"'), "the trust rule does not ask the script which commit to read from");
   assert.ok(trust.includes("`references/branch.md` § Deriving a branch's file set"), "the worktree offer it overrides is not named");
+  const rules = trust.replace(/\s+/g, " ");
+  assert.ok(rules.includes("Every reviewer prompt says the branch is not the user's own and carries them"), "the reviewer prompts no longer carry the rules");
+  assert.ok(rules.includes("`git show <ref>:<path>`, never from the branch"), "conventions are no longer read from the base");
+  assert.ok(rules.includes("Run nothing from the branch: no test, build, script, hook or install"), "code from the branch may run");
+  assert.ok(rules.includes("no probe that loads its code"), "a probe may load the branch's code");
+  assert.ok(rules.includes("stays `unverified`"), "a finding that needs execution is no longer left unverified");
+  assert.ok(rules.includes("is never put on a command line or into a charter"), "an unsafe path may reach a command line");
+  assert.ok(rules.includes("Offer no worktree of the branch"), "a worktree of the branch may be offered");
+  assert.match(rules, /With `checkedOut: true`[^-]*say so and stop/, "a checkout that holds the branch no longer stops the run");
   assert.ok(read("agents/red-team-reviewer.md").includes("§ Whose branch it is"), "the agent's licence to run tests names no exception");
 });
 
