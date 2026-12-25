@@ -1,4 +1,4 @@
-# Configuration — knobs and profile
+# Configuration — the knobs
 
 The single owner of how devcycle resolves configuration. A playbook, command, or agent
 that needs any of this names this file and does not restate it.
@@ -14,18 +14,14 @@ models and the on-device gate by their stages).
 
 1. **An explicitly configured value wins, verbatim**: one that is neither a
    literal `${user_config...}` placeholder nor `auto`, and that lies inside the
-   knob's allowed set. It beats the profile and any documented default, for as
-   long as it stays configured. For a `*Model` knob the allowed set includes an
-   ordered, comma-separated pool of ids as well as a single id —
-   `references/model-routing.md` owns what a pool means.
+   knob's allowed set. It beats any documented default.
 2. **Everything else falls back** — a literal placeholder and `auto` are unset, a
    value outside the knob's allowed set is invalid, and both take the same route to
    the knob's fallback in § The knob roster. `auto` is sanctioned on every knob: it is
    how a user hands the choice back without deleting the key, and is never the invalid
    case. On `onDeviceGate` the fallback is `auto` itself, a pick its
-   owning playbook makes at stage time; on the `*Model` knobs it is derived per
+   owning playbook makes at stage time; on `subagentModel` it is derived per
    `references/model-routing.md`.
-3. **`profile` itself** takes the same two steps, and falls back to `standard`.
 
 `scripts/resolve-knobs.mjs` is the executable form of this order; nothing else resolves a knob.
 
@@ -36,11 +32,11 @@ loads, never in a file a stage opens with Read (`docs/platform-notes.md` § (a))
 stages through one channel:
 
 - **Commands resolve.** Every entry command except `/devcycle:doctor`, which consumes no knob,
-  runs `node "${CLAUDE_PLUGIN_ROOT}/scripts/resolve-knobs.mjs"` with all seventeen rendered
-  placeholders as its first configuration step. That invocation is the only place a
+  runs `node "${CLAUDE_PLUGIN_ROOT}/scripts/resolve-knobs.mjs"` with every rendered
+  placeholder as its first configuration step. That invocation is the only place a
   `${user_config.<key>}` may appear; `scripts/validate.mjs` fails one anywhere else. It prints
   `knobs: <key>=<value> …` in roster order and `explicit: <keys>`, listing a key when its accepted
-  value differs from the fallback or the user settings file stores that value (`auto` never is). A
+  value differs from the fallback or the user settings file stores that value (`auto` never is), plus a stored `profile`. A
   non-zero exit — a missing or unknown flag, or a configured value whose single quote broke the
   invocation's quoting — is reported and stops the run; the cure for the last is correcting that
   value in `/plugin configure`. A stderr warning
@@ -51,14 +47,13 @@ stages through one channel:
   no longer in context, and in place of the printed line whenever `/devcycle:continue` kept this
   cycle's values over changed global ones. A stage that finds neither stops and asks for its entry
   command to be re-run (`/devcycle:continue` inside a cycle); it never falls back to defaults on
-  its own. Profile-row values — round cap, evidence tail, engine, audit, learn and maintenance
-  depth — are looked up in § The profile under the `knobs:` line's `profile`. Three values are read
-  elsewhere, and their `ROSTER` entries are `live`, so `--compare` leaves them out:
+  its own. Three values are read elsewhere, and their `ROSTER` entries are `live`, so `--compare`
+  leaves them out:
   `executionMode`, `driveWatch` and `drivePlugins`, which `scripts/wave-setup.mjs`
   takes from the fresh line its `--knobs` argument carries — `executionMode` choosing the run's mode
   only while the state file has no `drive:` row, and whether a start is confirmed throughout
   (`references/drive.md` § Drive actions).
-- **Drift notice.** Values are global, as `/plugin configure` stores them. Where the state file's `configured:` line records a KEY=VALUE list, `/devcycle:cycle`
+- **Drift notice.** Values are global. Where the state file's `configured:` line records a KEY=VALUE list, `/devcycle:cycle`
   and `/devcycle:continue` rerun their final resolver invocation with
   `--compare '<that configured: line>'` appended, and for each key it prints show the repo's
   recorded value, the global value now in effect, and the
@@ -78,19 +73,11 @@ carry the same keys; without it the copies drift one release at a time.
 
 | Knob | Owner | Falls back to |
 | --- | --- | --- |
-| `profile` | § The profile, below | `standard` |
 | `gitPolicy` | `playbooks/finishing-the-cycle.md` | `local-commits-only` |
 | `docTrackingPolicy` | § Doc tracking, below | `standard` |
 | `onDeviceGate` | `playbooks/verifying-on-device.md` | `auto` — agent first, per `playbooks/verifying-on-device.md` § The gate, where an in-session delegation overrides it for the cycle |
-| `implementerModel` | `playbooks/executing-waves.md` | `auto` — `references/model-routing.md` derives it per task |
-| `taskReviewerModel` | `playbooks/executing-waves.md` | `auto` — `references/model-routing.md` derives it per task |
-| `branchReviewModel` | `playbooks/reviewing-the-branch.md` | `auto` — the session's own model |
-| `walkthroughModel` | `playbooks/verifying-on-device.md` | `auto` — the session's own model, per `references/model-routing.md` § Roles |
+| `subagentModel` | `references/model-routing.md` | `auto` — `references/model-routing.md` derives it for each dispatch |
 | `planningStrategy` | `playbooks/planning-waves.md` | `auto` — the decision table, `scripts/plan-strategy.mjs` |
-| `planningBudgetUSD` | `playbooks/planning-waves.md` | `0` — no budget |
-| `learnStalenessSessions` | § Learn staleness | `5` |
-| `learnStalenessDays` | § Learn staleness | `14` |
-| `learnSessionCap` | § Learn staleness | `100` |
 | `handoffNotification` | `references/handoff.md` | `off` |
 | `executionMode` | `references/drive.md` | `ask` |
 | `driveWatch` | `references/drive.md` | `end` |
@@ -105,59 +92,21 @@ resolution order above owns what each resolves to, and this column only names th
 The state file's `configured:` line records what the first-run offer wrote and is never a source
 of knob values; `references/resume.md` owns its forms.
 
-## The profile
+## What no setting changes
 
-`profile` ∈ `lean | standard | thorough`, default `standard`.
-
-| | `lean` | `standard` | `thorough` |
-| --- | --- | --- | --- |
-| planning / execution engine | devcycle-native compact | devcycle-native compact | upstream overlays |
-| evidence tail in reports | 10 lines | 20 lines | 50 lines |
-| branch-review round cap | 2 | 3 | 5 |
-| audit depth | named criteria, ranked findings | full criteria sweep | full sweep + adversarial verification |
-| learn depth | journal + memory | + archives / findings / ledgers + user-correction turns | + raw transcripts |
-| maintenance depth | existing-criteria lenses only | + abstraction (degraded evidence if no history) | + history (bounded traversal) |
-
-Which column applies, and when a knob overrides it, is the resolution order above —
-this table supplies the values, not the rule for choosing them.
-
-How many reviewers each engine dispatches is `playbooks/reviewing-code.md` § 3's.
-
-The learn depth column controls how deep a run mines, staged densest signal
-first: **journal → memory → archives/findings/ledgers → user-correction turns → raw transcript text**.
-Gating is by profile, never by token budget or a signal heuristic — a budget gate would make
-coverage nondeterministic and destroy the marginal-vs-first-run comparison the measurement gate
-depends on.
-
-The reinforcement severity percentile also keys on profile — a leaner profile sets a higher "severe"
-bar and reinforces less readily, a thorough one a lower bar — but its value is not a column here:
-`references/reinforcement-policy.md` owns `severityPercentileByProfile`, and the matrix above keeps no
-copy of it.
-
-The maintenance depth row governs `/devcycle:maintain`'s longitudinal lenses: **lean** runs the
-existing criteria only; **standard** adds the Abstraction criterion
-(`references/abstraction-and-strengths.md`), which degrades to
-consumer/implementation/invariant evidence and states the gap when no history exists;
-**thorough** also dispatches the history inspector within its bounded traversal window.
-Resolves through the same knob order as `audit depth`. A maintenance pass emits no `workload` run-record,
-because it produces no diff, so doctor's `## At a glance` and `EXCESS-COST` views leave it out; its
-cost stays in the `## Cost by stage` / `## Cost by version` tables.
-
-**Never profile-conditional:** the state file, handoff blocks, evidence classes, the
+No configured value changes any of these: the state file, handoff blocks, evidence classes, the
 coordinator's green gate, the `gitPolicy` clamps, branch discipline, the one-`task-reviewer`
 floor on short paths, the brainstorm spec-claims review, and the never-assume interview rule. A
-`lean` run may skip a stage; it never fakes one and never reports a gate as passed that did not
-run.
+run may skip a stage; it never fakes one and never reports a gate as passed that did not run.
 
 First-run configuration lives in `references/first-run-config.md`, which `/devcycle:cycle` loads
 only when its first-run test passes — no other stage loads it.
 
 ## Doc tracking — what each policy commits
 
-`docTrackingPolicy` ∈ `all-local | standard | all-tracked`, default `standard`. It sits outside
-the profile matrix, so no profile column moves it. This table is the single owner of what each
-policy does with each artifact devcycle writes; a stage that writes one names this table instead
-of deciding for itself.
+`docTrackingPolicy` ∈ `all-local | standard | all-tracked`, default `standard`. No other setting
+moves it. This table is the single owner of what each policy does with each artifact devcycle
+writes; a stage that writes one names this table instead of deciding for itself.
 
 | Artifact | `all-local` | `standard` (default) | `all-tracked` |
 | --- | --- | --- | --- |
@@ -189,29 +138,7 @@ any path `git check-ignore` vetoes, names the side effect, asks the user, then c
 explicit pathspec. `playbooks/learning-from-sessions.md`'s step 3 is the
 reference implementation of that order.
 
-## Learn staleness
-
-`learnStalenessSessions` (default `5`) and `learnStalenessDays` (default `14`) are two
-non-profile integer knobs, each accepting `0` or more — **`0` nudges after every cycle**.
-They sit outside the profile matrix — no profile column moves them — and gate the single
-staleness nudge `playbooks/finishing-the-cycle.md` surfaces at cycle end.
-
-That playbook runs `scripts/dream.mjs --staleness`, which reads the distilling checkpoint's
-`last-run:` (`.devcycle/distilling-state.md`, owned by
-`playbooks/learning-from-sessions.md`) and reports whether enough
-unmined sessions or elapsed days have accrued to warrant another `/devcycle:learn` pass.
-**Whichever threshold crosses first triggers the nudge** — `learnStalenessSessions` unmined
-sessions since `last-run:`, or `learnStalenessDays` days since it — and a corpus that was
-never mined (`last-run:` unset or `never`) is always stale. The nudge is advisory: it never
-forces a mining run and advances no checkpoint.
-
-`learnSessionCap` reaches the engine the same way: `playbooks/learning-from-sessions.md`
-and `playbooks/finishing-the-cycle.md` pass `--cap <n>` to
-`scripts/dream.mjs --plan` and `--staleness` respectively. **Its minimum is `1`**, unlike the two
-thresholds above: a cap of `0` is refused rather than mining nothing and printing a manifest
-indistinguishable from a corpus with nothing left to mine.
-
 ## Model tiers
 
-`references/model-routing.md` owns how a `*Model` knob's value becomes a dispatch model — read it
+`references/model-routing.md` owns how the `subagentModel` value becomes a dispatch model — read it
 where a stage dispatches.

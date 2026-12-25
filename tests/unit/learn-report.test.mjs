@@ -4,7 +4,7 @@ import { renderLearnReport, allTimeRollup, routingAdvisoriesSection } from "../.
 
 const baseArgs = () => ({
   candidates: {
-    repo: "devcycle", generatedAt: "2026-09-09T00:00:00Z", profile: "thorough",
+    repo: "devcycle", generatedAt: "2026-09-09T00:00:00Z",
     corpus: { sessions: 12, from: "2026-08-01", to: "2026-09-01", capped: false, journalEvents: 0, journalEmpty: true },
     checkpoint: { before: null, after: "2026-09-01" },
     attribution: { vocabulary: 0, novel: 0 },
@@ -16,7 +16,6 @@ const baseArgs = () => ({
 const CANDIDATES = {
   repo: "devcycle",
   generatedAt: "2026-08-14T00:00:00Z",
-  profile: "thorough",
   corpus: { sessions: 9, from: "2026-08-01", to: "2026-08-14", capped: false, journalEvents: 214, journalEmpty: false },
   checkpoint: { before: "2026-08-01T00:00:00Z", after: "2026-08-14T00:00:00Z" },
   attribution: { vocabulary: 17, novel: 3 },
@@ -70,6 +69,11 @@ test("the two modes differ only in the top heading's proposal-vs-outcome wording
   assert.match(a, /^# Learn Report \(proposal\) — devcycle — 2026-08-14$/m);
   assert.match(b, /^# Learn Report \(outcome\) — devcycle — 2026-08-14$/m);
   assert.deepEqual(tableHeaders(a), tableHeaders(b), "column order is identical in both modes");
+});
+
+test("the corpus line opens on the session count", () => {
+  const report = renderLearnReport({ candidates: CANDIDATES, promotions: PROMOTIONS });
+  assert.match(report, /^Corpus: 9 sessions \(2026-08-01 → 2026-08-14\) · Capped: no$/m);
 });
 
 test("a landed candidate renders every D9 field of its entry", () => {

@@ -1,0 +1,11 @@
+# 2 test-only-code items in scripts/depth-probe.mjs
+- finding-kind: maintenance-finding
+- finding-id: test-only-code:328bd5f4
+- culprit-kind: test-only-code
+- severity: medium
+- confidence: verified
+- affected-files: scripts/depth-probe.mjs
+- first-seen: 2026-12-25
+- last-seen: 2026-12-25
+- passes: 1
+- verify: 

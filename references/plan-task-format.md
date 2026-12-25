@@ -1,7 +1,7 @@
 # Plan task format
 
 How one task of a plan is written, by whoever drafts it: `playbooks/planning-waves.md` inline, or a
-drafter on the delegated path (`references/delegated-planning.md`). It binds under every engine.
+drafter on the delegated path (`references/delegated-planning.md`).
 
 ## The task block
 

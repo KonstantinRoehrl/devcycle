@@ -1,0 +1,11 @@
+# result-store.js is a CommonJS module with one consumer, still indexed as shared by two review engines
+- finding-kind: maintenance-finding
+- finding-id: needless-layer:f1f1e68b
+- culprit-kind: needless-layer
+- severity: low
+- confidence: verified
+- affected-files: workflows/lib/result-store.js, scripts/lens-results.mjs, docs/README.md
+- first-seen: 2026-12-25
+- last-seen: 2026-12-25
+- passes: 1
+- verify: 

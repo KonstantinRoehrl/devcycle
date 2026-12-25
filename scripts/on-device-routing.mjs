@@ -3,7 +3,7 @@
 // were waived or accepted and carry over — joined from the results report beside the checklist and
 // the on-device stage's ledger lines. Callers: playbooks/finishing-the-cycle.md § On-device
 // decisions (without --cap, where every open item refuses) and playbooks/verifying-on-device.md
-// § Failed items (with the profile's branch-review round cap). Run it as
+// § Failed items (with the branch review's round cap). Run it as
 // `on-device-routing.mjs --state <path> [--cap <n>]`; it prints one JSON object.
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";

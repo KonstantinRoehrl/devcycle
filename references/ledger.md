@@ -5,19 +5,18 @@ The single owner of the ledger's *write* format: its preamble records and its pe
 position back *out* of it, `references/evidence.md` report and verdict shapes.
 
 Single source of truth for progress, at `.devcycle/ledger.md` — one ledger, never a second.
-`playbooks/executing-waves.md` creates the file, before any per-event line, with these four
+`playbooks/executing-waves.md` creates the file, before any per-event line, with these three
 records at the top, each written once, in this order:
 
 ```
 Plan: `<the plan path this stage was handed>`
 Run: `<the state file's run: id>`
 Branch: `<topic branch>` (cut from `<integration or default branch>` at `<sha>`)
-Profile: `<resolved profile>` (evidence tail <N> lines)
 ```
 
 `Run:` ties the ledger to this cycle's run, so a previous cycle's slot is told apart even when it
 named the same plan. `Branch:` is recorded once that playbook's pre-flight has the topic branch,
-`Profile:` from its own resolved profile, and its commit-convention pre-flight step appends a fifth line,
+and its commit-convention pre-flight step appends a fourth line,
 `Commit-convention:`, once its derivation runs —
 `references/commit-convention.md` owns that line's format. Then one appended line per event, in the
 shape § The event line gives.
@@ -49,7 +48,7 @@ two logs never merge. One row per write site, not a restatement of `tests/fixtur
 
 | kind | written | by |
 | --- | --- | --- |
-| `run` | once, after config resolution, before the first confirmation; the script adds the creating session's `claudeCodeVersion`, `sessionModel` and `sessionEffort`, and HEAD as `baseCommit`, each `unknown` when unreadable | `commands/cycle.md` |
+| `run` | once, after config resolution, before any confirmation; it holds every `knobs:` setting and the session's `claudeCodeVersion`, `sessionModel`, `sessionEffort` and HEAD as `baseCommit` (each `unknown` if unreadable) | `commands/cycle.md` |
 | `session` | once per real Claude Code session — cycle start, and the top of every `/devcycle:continue`; `driven` (`--driven`, stamped from the drive token when not passed) says whether a driver started it, and `scripts/doctor.mjs` expects a `session-end` row only where it is false | `commands/cycle.md`, `commands/continue.md` |
 | `stage` | at every stage boundary | `references/handoff.md` |
 | `dispatch` | one row per implementer dispatch, written at step 4 when its report is received (a missing or bounced report writes one too, with `outcome: rejected`), and one per reviewer dispatch, written at step 5 when its verdict is read. Nothing is written at dispatch time, and a reset writes no row. `role` says which of the two it is. Both carry the routing facts `tier`, `effort` and `ceiling` and the task facts `files`, `newFiles`, `deps`, `depCount`, `steps`, `stepsUnspecified` and `evidenceClass`. Some fields are conditional: `rung` appears on implementer rows only; `diffMeasured` on reviewer rows only, with `diffLines` and `diffFiles` when it is true; `advisor` only on older records, or on a dispatch sent before the update that removed it; `dispatchModel`, the alias sent, only when the dispatch overrode the model; `requestedModel` only when `--model` or a set knob asked for one. A second row for the same task, role, round and retry is not written | `scripts/task-intake.mjs`, `scripts/task-verdict.mjs` |

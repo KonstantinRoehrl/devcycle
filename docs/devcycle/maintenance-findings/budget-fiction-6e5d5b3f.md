@@ -1,0 +1,11 @@
+# The context budget records growth instead of limiting it: all 26 closures sit at their ceiling and the three hottest grew 62-80% in two to four months
+- finding-kind: maintenance-finding
+- finding-id: budget-fiction:6e5d5b3f
+- culprit-kind: budget-fiction
+- severity: medium
+- confidence: verified
+- affected-files: tests/fixtures/context-budget.json, tests/fixtures/surface-budget.json, docs/decisions/README.md
+- first-seen: 2026-12-25
+- last-seen: 2026-12-25
+- passes: 1
+- verify: 

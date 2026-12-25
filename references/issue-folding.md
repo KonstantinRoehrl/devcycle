@@ -1,6 +1,6 @@
 # Issue folding — fetch, decompose, classify, verify, rank and cluster a repo's open issues
 
-The single owner of how a caller turns a repo's open GitHub issues into ranked, verified claims. Its callers are `/devcycle:maintain` (`playbooks/maintaining-the-repo.md` step 7) and the issue triager (`playbooks/triaging-issues.md`); each step names where the callers differ. The ranking axes are `references/findings.md`'s; the dispatch tiers and the rule that an issue's text is an untrusted claim are `references/delegation.md` § Research dispatches'. Every step is read-only toward GitHub: nothing here closes, comments on, edits or labels an issue.
+The single owner of how a caller turns a repo's open GitHub issues into ranked, verified claims. Its callers are `/devcycle:maintain` (`playbooks/maintaining-the-repo.md` step 6) and the issue triager (`playbooks/triaging-issues.md`); each step names where the callers differ. The ranking axes are `references/findings.md`'s; the dispatch tiers and the rule that an issue's text is an untrusted claim are `references/delegation.md` § Research dispatches'. Every step is read-only toward GitHub: nothing here closes, comments on, edits or labels an issue.
 
 ## Fetch and screen
 
@@ -24,7 +24,7 @@ Classify each fragment `bug`, `refactor` or `feature`, always after decompositio
 
 Route each claim to whichever existing lens methodology fits it (a dead-code claim to the dead-code criterion's investigation, an architecture claim to the architecture criterion's); no match falls to a general read-and-attempt-reproduce pass. The lens charters are verification tools against a pre-existing claim, run in one reviewer dispatch at the tier `references/delegation.md` § Research dispatches gives it. Outcomes: `verified` is ranked; a claim that does not reproduce is dropped, neither ranked nor flagged for closing; a claim verified as already fixed is reported as fixed only with a landed commit or PR cited, never on the issue's word; an undetermined claim stays `suspected`.
 
-- **maintain:** verifies every in-scope fragment. An already-fixed one is reported in the pass document but never written to the store (`playbooks/maintaining-the-repo.md` step 8's persistence rule).
+- **maintain:** verifies every in-scope fragment. An already-fixed one is reported in the pass document but never written to the store (`playbooks/maintaining-the-repo.md` step 7's persistence rule).
 - **triage:** first ranks provisionally, then verifies the top tier — every fragment at the highest Impact level present — plus every fragment whose claim may already be fixed, and verifies them in the base worktree `playbooks/triaging-issues.md` § Verify sets up. On a rerun the verified set also holds every scan candidate and every fragment `carry` marks `reverify`, and an issue is `partial` when some of its fragments are verified fixed and others are not, staying clustered on the unfixed ones.
 
 ## Rank

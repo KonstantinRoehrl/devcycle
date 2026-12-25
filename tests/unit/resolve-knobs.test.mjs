@@ -18,18 +18,44 @@ const cli = (args, home = makeTempDir("knob-cli-")) =>
   spawnSync(process.execPath, [SCRIPT, ...args], { encoding: "utf8", env: { ...process.env, CLAUDE_CONFIG_DIR: home } });
 
 const STANDARD_DEFAULTS =
-  "knobs: profile=standard gitPolicy=local-commits-only docTrackingPolicy=standard " +
-  "onDeviceGate=auto implementerModel=auto taskReviewerModel=auto " +
-  "branchReviewModel=auto walkthroughModel=auto planningStrategy=auto planningBudgetUSD=0 learnStalenessSessions=5 learnStalenessDays=14 learnSessionCap=100 " +
-  "handoffNotification=off executionMode=ask driveWatch=end drivePlugins=none";
+  "knobs: gitPolicy=local-commits-only docTrackingPolicy=standard onDeviceGate=auto " +
+  "subagentModel=auto planningStrategy=auto handoffNotification=off executionMode=ask driveWatch=end drivePlugins=none";
 
-test("the roster carries the 17 shipped knobs in config.md's roster order", () => {
+test("the roster carries the shipped settings in config.md's roster order", () => {
   assert.deepEqual(ROSTER.map(({ key }) => key), [
-    "profile", "gitPolicy", "docTrackingPolicy", "onDeviceGate",
-    "implementerModel", "taskReviewerModel", "branchReviewModel", "walkthroughModel", "planningStrategy", "planningBudgetUSD",
-    "learnStalenessSessions", "learnStalenessDays", "learnSessionCap", "handoffNotification", "executionMode",
-    "driveWatch", "drivePlugins",
+    "gitPolicy", "docTrackingPolicy", "onDeviceGate", "subagentModel", "planningStrategy",
+    "handoffNotification", "executionMode", "driveWatch", "drivePlugins",
   ]);
+});
+
+const REMOVED = {
+  crossModelReview: "false", reviewDepth: "panel", subagentBudget: "warn",
+  implementerModel: "claude-opus-5-6", taskReviewerModel: "claude-haiku-5-5,claude-opus-5-6", branchReviewModel: "claude-opus-5-6",
+  walkthroughModel: "claude-sonnet-5-6", planningBudgetUSD: "25", learnStalenessSessions: "3", learnStalenessDays: "7", learnSessionCap: "50", profile: "thorough",
+};
+
+test("a removed setting is ignored silently, stored in settings.json or written on an old knobs: line", () => {
+  for (const key of Object.keys(REMOVED)) {
+    assert.ok(!ROSTER.some((e) => e.key === key), `${key} is still on the roster`);
+    assert.ok(!Object.hasOwn(KNOB_RENAMES, key), `${key} would print a rename notice`);
+  }
+  const home = makeTempDir("knob-removed-");
+  writeInto(home, "settings.json", JSON.stringify({ pluginConfigs: { "devcycle@devcycle": { options: REMOVED } } }));
+  const stored = cli(argv(UNSET), home);
+  // `profile` is named for the first-run test alone; nothing else about a removed key shows.
+  assert.deepEqual([stored.status, stored.stdout, stored.stderr], [0, `${STANDARD_DEFAULTS}\nexplicit: profile\n`, ""]);
+  const old = `${STANDARD_DEFAULTS} ${Object.entries(REMOVED).map(([key, value]) => `${key}=${value}`).join(" ")}`;
+  const resumed = cli([...argv(UNSET), "--compare", old]);
+  assert.deepEqual([resumed.status, resumed.stdout, resumed.stderr], [0, "", ""]);
+});
+
+test("a user who stored only the retired profile passes /devcycle:cycle's first-run test as configured, without a notice", () => {
+  const home = makeTempDir("knob-profile-only-");
+  writeInto(home, "settings.json", JSON.stringify({ pluginConfigs: { "devcycle@devcycle": { options: { profile: "standard" } } } }));
+  const r = cli(argv(UNSET), home);
+  assert.deepEqual([r.status, r.stdout, r.stderr], [0, `${STANDARD_DEFAULTS}\nexplicit: profile\n`, ""]);
+  const test = readFileSync(join(process.cwd(), "commands/cycle.md"), "utf8").match(/\*\*First-run test\.\*\*[\s\S]*?read and run/)[0];
+  assert.match(test, /`profile`/, "the first-run test must count the answer the resolver names");
 });
 
 test("planningStrategy is a non-live enum, auto unless set, and compares like any recorded knob", () => {
@@ -49,21 +75,6 @@ test("planningStrategy is a non-live enum, auto unless set, and compares like an
     [{ key: "planningStrategy", old: "auto", new: "inline" }]);
 });
 
-test("planningBudgetUSD is a non-live usd knob: a non-negative dollar amount of at most two decimals, 0 unless set", () => {
-  assert.deepEqual(ROSTER.find((e) => e.key === "planningBudgetUSD"), { key: "planningBudgetUSD", kind: "usd", fallback: "0" });
-  for (const [value, resolved] of [["25", "25"], ["12.5", "12.5"], ["150.00", "150"], ["007.25", "7.25"]]) {
-    const { knobs, explicit, warnings } = resolveKnobs(with_({ planningBudgetUSD: value }));
-    assert.deepEqual([knobs.planningBudgetUSD, explicit, warnings], [resolved, ["planningBudgetUSD"], []], value);
-  }
-  for (const value of ["-5", "1.234", "1e3", "$20", ".5", "5."]) {
-    const { knobs, explicit, warnings } = resolveKnobs(with_({ planningBudgetUSD: value }));
-    assert.deepEqual([knobs.planningBudgetUSD, explicit], ["0", []], value);
-    assert.deepEqual(warnings, [`planningBudgetUSD=${value} is not one of a non-negative dollar amount with at most two decimals; using 0`]);
-  }
-  assert.deepEqual(compareKnobs({ planningBudgetUSD: "0" }, resolveKnobs(with_({ planningBudgetUSD: "40" })).knobs),
-    [{ key: "planningBudgetUSD", old: "0", new: "40" }]);
-});
-
 test("empty, a literal placeholder and auto are the three unset forms", () => {
   for (const v of ["", "   ", "${user_config.gitPolicy}", "auto", " auto ", undefined]) assert.equal(isUnset(v), true, String(v));
   assert.equal(isUnset("open-pr"), false);
@@ -78,79 +89,35 @@ test("an all-unset invocation resolves every knob to its standard fallback, noth
   }
 });
 
-test("onDeviceGate lists auto first and falls back to it; no knob falls back to a profile row", () => {
+test("onDeviceGate lists auto first and falls back to it", () => {
   assert.deepEqual(ROSTER.find((e) => e.key === "onDeviceGate"),
     { key: "onDeviceGate", kind: "enum", values: ["auto", "human-required", "auto-ok"], fallback: "auto" });
-  assert.ok(ROSTER.every((e) => typeof e.fallback === "string"), "a knob still falls back to a profile row");
-  assert.ok(ROSTER.every((e) => !("profileRow" in e)));
 });
 
-test("onDeviceGate resolves to auto on every profile when unset", () => {
-  for (const profile of ["lean", "standard", "thorough"]) {
-    const { knobs, explicit } = resolveKnobs(with_({ profile }), { stored: { profile } });
-    assert.equal(knobs.onDeviceGate, "auto", profile);
-    assert.deepEqual(explicit, ["profile"]);
-  }
-});
-
-test("profile is no value of onDeviceGate: it warns and falls back to auto", () => {
-  const { knobs, explicit, warnings } = resolveKnobs(with_({ onDeviceGate: "profile" }));
-  assert.equal(knobs.onDeviceGate, "auto");
-  assert.deepEqual(explicit, []);
-  assert.deepEqual(warnings, ["onDeviceGate=profile is not one of auto | human-required | auto-ok; using auto"]);
-});
-
-test("an explicit in-set value wins verbatim over the profile row", () => {
-  const { knobs, explicit } = resolveKnobs(with_({ profile: "thorough", onDeviceGate: "human-required", gitPolicy: "open-pr" }));
+test("an explicit in-set value wins verbatim over the fallback", () => {
+  const { knobs, explicit } = resolveKnobs(with_({ onDeviceGate: "human-required", gitPolicy: "open-pr" }));
   assert.equal(knobs.onDeviceGate, "human-required");
   assert.equal(knobs.gitPolicy, "open-pr");
-  assert.deepEqual(explicit, ["profile", "gitPolicy", "onDeviceGate"]);
+  assert.deepEqual(explicit, ["gitPolicy", "onDeviceGate"]);
 });
 
 test("an out-of-set value warns naming knob, value, allowed set and fallback, then falls back", () => {
-  const { knobs, explicit, warnings } = resolveKnobs(with_({ profile: "thorough", onDeviceGate: "deep" }));
+  const { knobs, explicit, warnings } = resolveKnobs(with_({ gitPolicy: "open-pr", onDeviceGate: "deep" }));
   assert.equal(knobs.onDeviceGate, "auto");
-  assert.deepEqual(explicit, ["profile"]);
+  assert.deepEqual(explicit, ["gitPolicy"]);
   assert.deepEqual(warnings, ["onDeviceGate=deep is not one of auto | human-required | auto-ok; using auto"]);
 });
 
-test("an invalid profile falls back to standard with a warning", () => {
-  const { knobs, warnings } = resolveKnobs(with_({ profile: "extreme" }));
-  assert.equal(knobs.profile, "standard");
-  assert.deepEqual(warnings, ["profile=extreme is not one of lean | standard | thorough; using standard"]);
-});
-
-test("count knobs: thresholds accept 0, the session cap refuses it, non-integers are refused", () => {
-  const ok = resolveKnobs(with_({ learnStalenessSessions: "0", learnStalenessDays: "007" }));
-  assert.equal(ok.knobs.learnStalenessSessions, "0");
-  assert.equal(ok.knobs.learnStalenessDays, "7");
-  assert.deepEqual(ok.explicit, ["learnStalenessSessions", "learnStalenessDays"]);
-  const bad = resolveKnobs(with_({ learnSessionCap: "0", learnStalenessDays: "2.5" }));
-  assert.equal(bad.knobs.learnSessionCap, "100");
-  assert.equal(bad.knobs.learnStalenessDays, "14");
-  assert.deepEqual(bad.warnings, [
-    "learnStalenessDays=2.5 is not one of a whole number of at least 0; using 14",
-    "learnSessionCap=0 is not one of a whole number of at least 1; using 100",
-  ]);
-});
-
-test("a *Model knob takes a single id or a pool, normalized; auto stays unset", () => {
-  const { knobs, explicit } = resolveKnobs(with_({ implementerModel: "claude-a, claude-b ,", taskReviewerModel: "claude-x", branchReviewModel: "auto" }));
-  assert.equal(knobs.implementerModel, "claude-a,claude-b");
-  assert.equal(knobs.taskReviewerModel, "claude-x");
-  assert.equal(knobs.branchReviewModel, "auto");
-  assert.deepEqual(explicit, ["implementerModel", "taskReviewerModel"]);
-  const bad = resolveKnobs(with_({ walkthroughModel: " , ," }));
-  assert.equal(bad.knobs.walkthroughModel, "auto");
-  assert.deepEqual(bad.warnings, ["walkthroughModel=, , is not one of auto, a model id, or a comma-separated pool of ids; using auto"]);
-});
-
-test("a *Model value with whitespace inside an id is out of set: it warns and falls back", () => {
-  for (const value of ["claude-sonnet-4-5 claude-opus-4-1", "claude-a,claude-b claude-c", "claude-a\tclaude-b"]) {
-    const { knobs, explicit, warnings } = resolveKnobs(with_({ implementerModel: value }));
-    assert.equal(knobs.implementerModel, "auto", value);
-    assert.deepEqual(explicit, [], value);
-    assert.deepEqual(warnings, [`implementerModel=${value} is not one of auto, a model id, or a comma-separated pool of ids; using auto`]);
+test("a model setting takes one id; auto stays unset; several ids warn and fall back", () => {
+  const { knobs, explicit } = resolveKnobs(with_({ subagentModel: " claude-x " }));
+  assert.deepEqual([knobs.subagentModel, explicit], ["claude-x", ["subagentModel"]]);
+  const unset = resolveKnobs(with_({ subagentModel: "auto" }));
+  assert.deepEqual([unset.knobs.subagentModel, unset.explicit], ["auto", []]);
+  for (const value of ["claude-a,claude-b", "claude-a,", "claude-a claude-b", "claude-a\tclaude-b", ", ,"]) {
+    const several = resolveKnobs(with_({ subagentModel: value }));
+    assert.equal(several.knobs.subagentModel, "auto", value);
+    assert.deepEqual(several.explicit, [], value);
+    assert.deepEqual(several.warnings, [`subagentModel=${value} is not one of auto | a model id; using auto`]);
   }
 });
 
@@ -161,17 +128,17 @@ test("a printed knobs: line round-trips to no change over the out-of-set and edg
     UNSET,
     with_(Object.fromEntries(ROSTER.map(({ key }) => [key, ""]))),
     with_(Object.fromEntries(ROSTER.map(({ key }) => [key, "auto"]))),
-    with_({ profile: "lean" }),
-    with_({ profile: "thorough", onDeviceGate: "human-required", gitPolicy: "open-pr" }),
-    with_({ profile: "thorough", onDeviceGate: "deep" }),
-    with_({ profile: "thorough", docTrackingPolicy: "all-tracked", onDeviceGate: "auto-ok" }),
-    with_({ profile: "extreme", gitPolicy: "yolo" }),
-    with_({ learnStalenessSessions: "0", learnStalenessDays: "007" }),
-    with_({ learnSessionCap: "0", learnStalenessDays: "2.5" }),
-    with_({ implementerModel: "claude-a, claude-b ,", taskReviewerModel: "claude-x", branchReviewModel: "auto" }),
-    with_({ walkthroughModel: " , ," }),
-    with_({ implementerModel: "claude-sonnet-4-5 claude-opus-4-1" }),
-    with_({ taskReviewerModel: "claude-a,claude-b claude-c", branchReviewModel: "claude-a\tclaude-b" }),
+    with_({ docTrackingPolicy: "all-local" }),
+    with_({ onDeviceGate: "human-required", gitPolicy: "open-pr" }),
+    with_({ onDeviceGate: "deep" }),
+    with_({ docTrackingPolicy: "all-tracked", onDeviceGate: "auto-ok" }),
+    with_({ docTrackingPolicy: "extreme", gitPolicy: "yolo" }),
+    with_({ subagentModel: "claude-a, claude-b ," }),
+    with_({ subagentModel: "claude-x" }),
+    with_({ subagentModel: " , ," }),
+    with_({ subagentModel: "claude-sonnet-4-5 claude-opus-4-1" }),
+    with_({ subagentModel: "claude-a,claude-b claude-c" }),
+    with_({ subagentModel: "claude-a\tclaude-b" }),
   ];
   for (const raw of corpus) {
     const { knobs } = resolveKnobs(raw);
@@ -187,36 +154,22 @@ test("the explicit line is bare when nothing is explicit", () => {
 });
 
 test("a recorded line yields only roster key=value tokens", () => {
-  assert.deepEqual(parseRecordedLine("- knobs: profile=lean gitPolicy=open-pr implementerModel=a,b"), { profile: "lean", gitPolicy: "open-pr", implementerModel: "a,b" });
+  assert.deepEqual(parseRecordedLine("- knobs: docTrackingPolicy=all-local gitPolicy=open-pr subagentModel=a,b"), { docTrackingPolicy: "all-local", gitPolicy: "open-pr", subagentModel: "a,b" });
   assert.deepEqual(parseRecordedLine("2026-08-06 gitPolicy=open-pr, reviewDepth=auto · profile-asked"), { gitPolicy: "open-pr" });
   assert.deepEqual(parseRecordedLine("defaults"), {});
-});
-
-test("a knobs: line recorded before crossModelReview was retired resumes with no knob change", () => {
-  const OLD_LINE =
-    "knobs: profile=standard gitPolicy=local-commits-only docTrackingPolicy=standard reviewDepth=auto " +
-    "crossModelReview=false onDeviceGate=auto implementerModel=auto taskReviewerModel=auto " +
-    "branchReviewModel=auto walkthroughModel=auto planningStrategy=auto planningBudgetUSD=0 learnStalenessSessions=5 learnStalenessDays=14 learnSessionCap=100 subagentBudget=warn " +
-    "handoffNotification=off executionMode=ask driveWatch=end drivePlugins=none";
-  const recorded = parseRecordedLine(OLD_LINE);
-  assert.equal(Object.hasOwn(recorded, "crossModelReview"), false);
-  assert.deepEqual(compareKnobs(recorded, resolveKnobs(UNSET).knobs), []);
-  const res = cli([...argv(UNSET), "--compare", OLD_LINE]);
-  assert.equal(res.status, 0, res.stderr);
-  assert.equal(res.stdout, "");
 });
 
 test("compare reports exactly the differing keys, and nothing on agreement", () => {
   const { knobs } = resolveKnobs(with_({ gitPolicy: "open-pr" }));
   assert.deepEqual(compareKnobs(parseRecordedLine(formatKnobsLine(knobs)), knobs), []);
-  assert.deepEqual(compareKnobs({ gitPolicy: "local-commits-only", profile: "standard" }, knobs), [{ key: "gitPolicy", old: "local-commits-only", new: "open-pr" }]);
+  assert.deepEqual(compareKnobs({ gitPolicy: "local-commits-only", docTrackingPolicy: "standard" }, knobs), [{ key: "gitPolicy", old: "local-commits-only", new: "open-pr" }]);
 });
 
 test("compare skips a recorded auto only on a knob whose resolution never prints auto", () => {
-  const { knobs } = resolveKnobs(with_({ implementerModel: "claude-x", onDeviceGate: "auto-ok", gitPolicy: "open-pr" }));
-  assert.deepEqual(compareKnobs({ gitPolicy: "auto", onDeviceGate: "auto", implementerModel: "auto" }, knobs), [
+  const { knobs } = resolveKnobs(with_({ subagentModel: "claude-x", onDeviceGate: "auto-ok", gitPolicy: "open-pr" }));
+  assert.deepEqual(compareKnobs({ gitPolicy: "auto", onDeviceGate: "auto", subagentModel: "auto" }, knobs), [
     { key: "onDeviceGate", old: "auto", new: "auto-ok" },
-    { key: "implementerModel", old: "auto", new: "claude-x" },
+    { key: "subagentModel", old: "auto", new: "claude-x" },
   ]);
 });
 
@@ -232,24 +185,6 @@ test("compare leaves out a live knob, whose reader takes the global value and ne
   assert.deepEqual(compareKnobs({ executionMode: "unattended" }, knobs), []);
   assert.deepEqual(compareKnobs({ executionMode: "unattended", gitPolicy: "local-commits-only" }, knobs), [{ key: "gitPolicy", old: "local-commits-only", new: "open-pr" }]);
   assert.deepEqual(ROSTER.filter((e) => e.live).map(({ key }) => key), ["executionMode", "driveWatch", "drivePlugins"]);
-});
-
-test("reviewDepth is retired: off the roster, and a knobs: line carrying any of its values, panel included, resumes with no knob change", () => {
-  assert.ok(!ROSTER.some((e) => e.key === "reviewDepth"));
-  const OLD_LINE = STANDARD_DEFAULTS.replace("docTrackingPolicy=standard ", "docTrackingPolicy=standard reviewDepth=panel ");
-  const recorded = parseRecordedLine(OLD_LINE);
-  assert.equal(Object.hasOwn(recorded, "reviewDepth"), false);
-  assert.deepEqual(compareKnobs(recorded, resolveKnobs(UNSET).knobs), []);
-  const res = cli([...argv(UNSET), "--compare", OLD_LINE]);
-  assert.equal(res.status, 0, res.stderr);
-  assert.equal(res.stdout, "");
-  for (const value of ["auto", "profile", "single", "panel"])
-    assert.deepEqual(compareKnobs({ reviewDepth: value }, resolveKnobs(UNSET).knobs), [], value);
-});
-
-test("subagentBudget is retired: off the roster, and an old knobs: line carrying it compares clean", () => {
-  assert.ok(!ROSTER.some((e) => e.key === "subagentBudget"));
-  assert.deepEqual(compareKnobs({ subagentBudget: "enforce" }, resolveKnobs(with_({})).knobs), []);
 });
 
 test("a stored value for a retired setting is ignored silently: same output as no stored value, no warning", () => {
@@ -302,11 +237,6 @@ test("handoffNotification is a non-live enum, off unless set, and compares like 
   assert.deepEqual(compareKnobs({ gitPolicy: "local-commits-only" }, knobs), [], "a recorded line that predates the knob is never a difference");
 });
 
-test("config.md's profile matrix has no on-device row", () => {
-  const config = readFileSync("references/config.md", "utf8");
-  assert.ok(!config.split("\n").some((l) => l.startsWith("| on-device gate")), "config.md's profile matrix still carries an on-device row");
-});
-
 test("cli: an all-unset invocation prints the knobs and explicit lines and exits 0", () => {
   const r = cli(argv(UNSET));
   assert.equal(r.status, 0, r.stderr);
@@ -317,7 +247,7 @@ test("cli: an all-unset invocation prints the knobs and explicit lines and exits
 test("cli: a missing knob flag exits 1 naming it", () => {
   const r = cli(argv(UNSET).slice(2));
   assert.equal(r.status, 1);
-  assert.match(r.stderr, /^resolve-knobs: missing --profile/);
+  assert.match(r.stderr, /^resolve-knobs: missing --gitPolicy/);
 });
 
 test("cli: an unknown flag exits 1 naming it", () => {
@@ -334,7 +264,7 @@ test("cli: an out-of-set value warns on stderr and still exits 0", () => {
 
 test("cli: --compare prints only the differing keys, and nothing on agreement", () => {
   const raw = with_({ gitPolicy: "open-pr" });
-  const differ = cli([...argv(raw), "--compare", "- knobs: gitPolicy=local-commits-only profile=standard"]);
+  const differ = cli([...argv(raw), "--compare", "- knobs: gitPolicy=local-commits-only docTrackingPolicy=standard"]);
   assert.equal(differ.status, 0, differ.stderr);
   assert.equal(differ.stdout, "gitPolicy: local-commits-only → open-pr\n");
   const agree = cli([...argv(raw), "--compare", "knobs: gitPolicy=open-pr"]);
@@ -343,18 +273,18 @@ test("cli: --compare prints only the differing keys, and nothing on agreement", 
 
 test("cli: --compare prints nothing for an executionMode-only difference, but still prints a non-live knob's", () => {
   const raw = with_({ executionMode: "manual" });
-  const liveOnly = cli([...argv(raw), "--compare", "- knobs: profile=standard executionMode=ask"]);
+  const liveOnly = cli([...argv(raw), "--compare", "- knobs: docTrackingPolicy=standard executionMode=ask"]);
   assert.equal(liveOnly.status, 0, liveOnly.stderr);
   assert.equal(liveOnly.stdout, "");
-  const mixed = cli([...argv(raw), "--compare", "- knobs: profile=lean executionMode=ask"]);
+  const mixed = cli([...argv(raw), "--compare", "- knobs: docTrackingPolicy=all-local executionMode=ask"]);
   assert.equal(mixed.status, 0, mixed.stderr);
-  assert.equal(mixed.stdout, "profile: lean → standard\n");
+  assert.equal(mixed.stdout, "docTrackingPolicy: all-local → standard\n");
 });
 
 test("cli: driveWatch and drivePlugins print on the knobs: line, and --compare prints nothing for them", () => {
   const raw = with_({ driveWatch: "all", drivePlugins: "figma" });
   assert.match(cli(argv(raw)).stdout.split("\n")[0], / executionMode=ask driveWatch=all drivePlugins=figma$/);
-  const r = cli([...argv(raw), "--compare", "- knobs: profile=standard driveWatch=end drivePlugins=none"]);
+  const r = cli([...argv(raw), "--compare", "- knobs: docTrackingPolicy=standard driveWatch=end drivePlugins=none"]);
   assert.equal(r.status, 0, r.stderr);
   assert.equal(r.stdout, "");
 });
@@ -367,7 +297,7 @@ test("cli: --json prints knobs, explicit and warnings", () => {
   assert.equal(out.warnings.length, 1);
 });
 
-const RENAMES = { oldGit: "gitPolicy", oldProfile: "profile" };
+const RENAMES = { oldGit: "gitPolicy" };
 
 test("a rename map starts empty", () => {
   assert.deepEqual(KNOB_RENAMES, {});
@@ -441,13 +371,13 @@ test("options rendered as their declared defaults and stored nowhere are not exp
 });
 
 test("a value equal to the fallback is explicit only when the stored options carry the same value", () => {
-  const raw = with_({ profile: "standard", planningBudgetUSD: "0", gitPolicy: "local-commits-only" });
-  assert.deepEqual(resolveKnobs(raw, { stored: { profile: "standard", planningBudgetUSD: "0" } }).explicit, ["profile", "planningBudgetUSD"]);
-  assert.deepEqual(resolveKnobs(raw, { stored: { gitPolicy: "open-pr", profile: "nonsense" } }).explicit, []);
+  const raw = with_({ gitPolicy: "local-commits-only", docTrackingPolicy: "standard" });
+  assert.deepEqual(resolveKnobs(raw, { stored: { gitPolicy: "local-commits-only", docTrackingPolicy: "standard" } }).explicit, ["gitPolicy", "docTrackingPolicy"]);
+  assert.deepEqual(resolveKnobs(raw, { stored: { gitPolicy: "open-pr", docTrackingPolicy: "nonsense" } }).explicit, []);
 });
 
 test("a value that differs from the fallback is explicit without any stored option", () => {
-  assert.deepEqual(resolveKnobs(with_({ profile: "lean", planningBudgetUSD: "25" })).explicit, ["profile", "planningBudgetUSD"]);
+  assert.deepEqual(resolveKnobs(with_({ docTrackingPolicy: "all-local", subagentModel: "claude-x" })).explicit, ["docTrackingPolicy", "subagentModel"]);
 });
 
 test("an injected default under the new key still takes the old key's stored value", () => {
@@ -463,9 +393,9 @@ test("the fallback value stored under the new key wins over the old key", () => 
 });
 
 test("cli: explicit: reads the user settings file for a value equal to its default", () => {
-  const raw = with_({ profile: "standard", driveWatch: "end" });
+  const raw = with_({ docTrackingPolicy: "standard", driveWatch: "end" });
   const home = makeTempDir("knob-cli-");
-  writeInto(home, "settings.json", JSON.stringify({ pluginConfigs: { "devcycle@devcycle": { options: { profile: "standard" } } } }));
-  assert.equal(cli(argv(raw), home).stdout.split("\n")[1], "explicit: profile");
+  writeInto(home, "settings.json", JSON.stringify({ pluginConfigs: { "devcycle@devcycle": { options: { docTrackingPolicy: "standard" } } } }));
+  assert.equal(cli(argv(raw), home).stdout.split("\n")[1], "explicit: docTrackingPolicy");
   assert.equal(cli(argv(raw)).stdout.split("\n")[1], "explicit:");
 });

@@ -1,0 +1,11 @@
+# Every execution session reads four references whole (9,157 words) to use about 2,400 of them
+- finding-kind: maintenance-finding
+- finding-id: wholesale-context-load:dc11a05b
+- culprit-kind: wholesale-context-load
+- severity: medium
+- confidence: verified
+- affected-files: playbooks/executing-waves.md, references/ledger.md, references/config.md, references/model-routing.md, references/delegation.md
+- first-seen: 2026-12-25
+- last-seen: 2026-12-25
+- passes: 1
+- verify: 

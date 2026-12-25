@@ -16,17 +16,6 @@
     }
   ],
   "userConfig": {
-    "profile": {
-      "type": "string",
-      "title": "Pipeline profile",
-      "default": "standard",
-      "options": [
-        "lean",
-        "standard",
-        "thorough"
-      ],
-      "description": "Cost/rigor preset. One of: lean, standard, thorough. Individual knobs override it when explicitly configured. Default: standard."
-    },
     "gitPolicy": {
       "type": "string",
       "title": "Git policy",
@@ -49,29 +38,11 @@
       ],
       "description": "What devcycle attempts to commit of the specs, plans, lessons, promotion records and audit reports it writes (the repo's own .gitignore always wins, and a few artifacts sit outside the policy). One of: all-local (commit none of them), standard (commit lessons and promotion records; keep specs, plans and audit reports local), all-tracked (also commit specs + plans). Default: standard."
     },
-    "implementerModel": {
+    "subagentModel": {
       "type": "string",
-      "title": "Implementer model",
+      "title": "Subagent model",
       "default": "auto",
-      "description": "Model id, a comma-separated pool of ids ordered from simplest to most capable, or 'auto' (default) to let devcycle's dispatch script pick per task. A pool picks by task complexity; no value ever dispatches above the orchestrator's own model tier. Default: auto."
-    },
-    "taskReviewerModel": {
-      "type": "string",
-      "title": "Task reviewer model",
-      "default": "auto",
-      "description": "Model id, a comma-separated pool of ids ordered from simplest to most capable, or 'auto' (default) to let devcycle's dispatch script pick per task. A pool picks by task complexity; no value ever dispatches above the orchestrator's own model tier. Default: auto."
-    },
-    "walkthroughModel": {
-      "type": "string",
-      "title": "Walkthrough model",
-      "default": "auto",
-      "description": "Model id, a comma-separated pool of ids ordered from simplest to most capable, or 'auto' (default) to use the session's own model. A pool always uses its most capable id that the orchestrator's own model tier allows; no value ever dispatches above that tier. Default: auto."
-    },
-    "branchReviewModel": {
-      "type": "string",
-      "title": "Branch review model",
-      "default": "auto",
-      "description": "Model id, a comma-separated pool of ids ordered from simplest to most capable, or 'auto' (default) to use the session's own model. A pool always uses its most capable id that the orchestrator's own model tier allows; no value ever dispatches above that tier. Default: auto."
+      "description": "One model id for implementers, task reviewers, branch review and the on-device walkthrough, or 'auto' (default) to let devcycle pick per task. No value ever dispatches above the session's own model. Default: auto."
     },
     "planningStrategy": {
       "type": "string",
@@ -86,12 +57,6 @@
       ],
       "description": "How the planning stage drafts a plan. auto (default) picks by the decision table; status-quo applies the delegation thresholds (per-task drafters from 5 tasks); inline always drafts in the planning session itself. grouped dispatches one drafter per group of tasks; checkpointed drafts in the planning session, saving a checkpoint after each task group. Forces an arm for the planning benchmark. One of: auto, status-quo, inline, grouped, checkpointed. Default: auto."
     },
-    "planningBudgetUSD": {
-      "type": "number",
-      "title": "Planning budget (USD)",
-      "default": 0,
-      "description": "A dollar ceiling for the planning stage's projected cost. When the projection at the task cut exceeds it, planning asks whether to proceed, switch strategy or reduce scope. A non-negative amount with at most two decimals; 0 (default) sets no budget. Default: 0."
-    },
     "onDeviceGate": {
       "type": "string",
       "title": "On-device gate",
@@ -101,25 +66,7 @@
         "human-required",
         "auto-ok"
       ],
-      "description": "Who judges the on-device checklist. auto (default): the agent launches the app and checks what it can, and you answer one batch of its proposed verdicts plus a question for each item that needs your eyes. human-required: you judge every item, one question each. auto-ok: the agent's pass may close the stage unless it saw a failure, and what it could not check is reported unverified. The profile never sets it. One of: auto, human-required, auto-ok. Default: auto."
-    },
-    "learnStalenessSessions": {
-      "type": "number",
-      "title": "Learn staleness — sessions",
-      "default": 5,
-      "description": "How many sessions may accrue since the last /devcycle:learn before the finish stage surfaces a (non-forcing) nudge to mine again. Whichever of this or learnStalenessDays crosses first triggers the nudge. Minimum 0, and 0 nudges after every cycle. Default: 5."
-    },
-    "learnStalenessDays": {
-      "type": "number",
-      "title": "Learn staleness — days",
-      "default": 14,
-      "description": "How many days may pass since the last /devcycle:learn before the finish stage surfaces a (non-forcing) nudge to mine again. Whichever of this or learnStalenessSessions crosses first triggers the nudge. Minimum 0, and 0 nudges after every cycle. Default: 14."
-    },
-    "learnSessionCap": {
-      "type": "number",
-      "title": "Learn session cap",
-      "default": 100,
-      "description": "How many sessions a single /devcycle:learn run may mine. Planning ranks candidates by recency and reads only this many, so raising it raises the run's cost proportionally. Minimum 1 — a cap of 0 is refused rather than silently mining nothing. Default: 100."
+      "description": "Who judges the on-device checklist. auto (default): the agent launches the app and checks what it can, and you answer one batch of its proposed verdicts plus a question for each item that needs your eyes. human-required: you judge every item, one question each. auto-ok: the agent's pass may close the stage unless it saw a failure, and what it could not check is reported unverified. One of: auto, human-required, auto-ok. Default: auto."
     },
     "executionMode": {
       "type": "string",
@@ -130,7 +77,7 @@
         "manual",
         "unattended"
       ],
-      "description": "How /devcycle:continue runs a cycle's waves at the start of its execution stage. One of: ask (asks Start unattended or Walk the waves manually), manual (walks the waves in the session, no question), unattended (starts the unattended driver, no question, and resumes it without a confirm; a run that stopped for a person still asks). Under ask and unattended, a one-wave plan is walked in the session with no question and no driver. A cycle's recorded choice decides unattended or walked; the live value decides whether a start is confirmed. Profile-independent. Default: ask."
+      "description": "How /devcycle:continue runs a cycle's waves at the start of its execution stage. One of: ask (asks Start unattended or Walk the waves manually), manual (walks the waves in the session, no question), unattended (starts the unattended driver, no question, and resumes it without a confirm; a run that stopped for a person still asks). Under ask and unattended, a one-wave plan is walked in the session with no question and no driver. A cycle's recorded choice decides unattended or walked; the live value decides whether a start is confirmed. Default: ask."
     },
     "driveWatch": {
       "type": "string",
@@ -141,13 +88,13 @@
         "wave",
         "all"
       ],
-      "description": "How much of an unattended run the session that started it relays to you while it runs; each relayed line costs a model turn. One of: end (only the run's end; the band above the prompt shows progress), wave (also session starts, finished waves, waits and stops, for a session that shows no band), all (every task outcome too). Read at each start. Profile-independent. Default: end."
+      "description": "How much of an unattended run the session that started it relays to you while it runs; each relayed line costs a model turn. One of: end (only the run's end; the band above the prompt shows progress), wave (also session starts, finished waves, waits and stops, for a session that shows no band), all (every task outcome too). Read at each start. Default: end."
     },
     "drivePlugins": {
       "type": "string",
       "title": "Drive plugins",
       "default": "none",
-      "description": "Which plugins an unattended run's sessions load besides devcycle and superpowers, which they always keep; they start with no MCP servers. One of: none (no others), a comma-separated list of plugin names (those too), all (every plugin and MCP server your own sessions load). Read at each start. Profile-independent. Default: none."
+      "description": "Which plugins an unattended run's sessions load besides devcycle and superpowers, which they always keep; they start with no MCP servers. One of: none (no others), a comma-separated list of plugin names (those too), all (every plugin and MCP server your own sessions load). Read at each start. Default: none."
     },
     "handoffNotification": {
       "type": "string",
@@ -159,7 +106,7 @@
         "push",
         "both"
       ],
-      "description": "Whether devcycle tells you when a handoff is safe to clear and when an unattended run stops for you. One of: off (no notification), terminal (Claude Code's own notification channel, which by its default setting sends a desktop notification in Ghostty, kitty or iTerm2, iTerm2 only once its alerts are on; in Terminal.app at most a silent bell, when its \"Audible bell\" is off; nothing in other terminals), push (a push notification, where the session can send one), both. A cycle keeps the value it recorded. Profile-independent. Default: off."
+      "description": "Whether devcycle tells you when a handoff is safe to clear and when an unattended run stops for you. One of: off (no notification), terminal (Claude Code's own notification channel, which by its default setting sends a desktop notification in Ghostty, kitty or iTerm2, iTerm2 only once its alerts are on; in Terminal.app at most a silent bell, when its \"Audible bell\" is off; nothing in other terminals), push (a push notification, where the session can send one), both. A cycle keeps the value it recorded. Default: off."
     }
   }
 }

@@ -90,48 +90,40 @@ export function resolveCommand(tool, { repoRoot, onPath = onPathDefault }) {
 export const CHURN_WINDOW = ["--since=6 months ago", "-n", "500"];
 
 export function churnByFile(repoRoot) {
-  const r = git(repoRoot, ["log", ...CHURN_WINDOW, "--no-renames", "--numstat", "--format=%x1e"]);
+  const r = git(repoRoot, ["log", ...CHURN_WINDOW, "--no-renames", "--numstat", "--format="]);
   const churn = new Map(), lines = new Map();
-  if (r.status !== 0) return { churn, lines, commits: [], error: firstLine(r.stderr) };
-  const commits = [];
-  for (const part of r.stdout.split("\x1e")) {
-    const touched = [];
-    for (const row of part.split("\n")) {
-      const m = /^(\d+|-)\t(\d+|-)\t(.+)$/.exec(row);
-      if (!m) continue;
-      const [, added, deleted, file] = m;
-      churn.set(file, (churn.get(file) ?? 0) + 1);
-      lines.set(file, (lines.get(file) ?? 0) + (added === "-" ? 0 : Number(added)) + (deleted === "-" ? 0 : Number(deleted)));
-      touched.push(file);
-    }
-    if (touched.length) commits.push(touched);
+  if (r.status !== 0) return { churn, lines, error: firstLine(r.stderr) };
+  for (const row of r.stdout.split("\n")) {
+    const m = /^(\d+|-)\t(\d+|-)\t(.+)$/.exec(row);
+    if (!m) continue;
+    const [, added, deleted, file] = m;
+    churn.set(file, (churn.get(file) ?? 0) + 1);
+    lines.set(file, (lines.get(file) ?? 0) + (added === "-" ? 0 : Number(added)) + (deleted === "-" ? 0 : Number(deleted)));
   }
-  return { churn, lines, commits, error: null };
+  return { churn, lines, error: null };
 }
 
 const firstLine = (text) => (text ?? "").split("\n").find((l) => l.trim())?.trim() ?? "no output";
 
 // A candidate with a `clusterKey` joins the cluster of every candidate sharing it and names that cluster's anchor.
 // A cluster weighs the sum of its members' numeric `score` when any member has one, else its file count.
-export function clusterCandidates(candidates, churn, commits = []) {
+export function clusterCandidates(candidates, churn) {
   const byId = new Map();
   const scores = new Map();
   for (const c of candidates.filter((x) => !x.cleared)) {
     const keyed = c.clusterKey !== undefined;
     const anchor = keyed ? c.anchor : c.line !== null || c.symbol !== null ? c.file : dirname(c.file);
     const clusterId = `${c.kind}:${keyed ? c.clusterKey : anchor}`;
-    const cl = byId.get(clusterId) ?? { clusterId, sweep: c.sweep, kind: c.kind, anchor, files: [], candidates: [], blastRadius: 0, coChange: 0 };
+    const cl = byId.get(clusterId) ?? { clusterId, sweep: c.sweep, kind: c.kind, anchor, files: [], candidates: [], blastRadius: 0 };
     if (!cl.files.includes(c.file)) cl.files.push(c.file);
     cl.candidates.push(c.id);
     if (typeof c.score === "number") scores.set(clusterId, (scores.get(clusterId) ?? 0) + c.score);
     byId.set(clusterId, cl);
   }
   const clusters = [...byId.values()];
-  const commitSets = commits.map((list) => new Set(list));
   for (const cl of clusters) {
     cl.files.sort();
     cl.blastRadius = (scores.get(cl.clusterId) ?? cl.files.length) * (1 + cl.files.reduce((n, f) => n + (churn.get(f) ?? 0), 0));
-    if (cl.files.length > 1) cl.coChange = commitSets.filter((set) => cl.files.filter((f) => set.has(f)).length >= 2).length;
   }
   return clusters.sort((a, b) => b.blastRadius - a.blastRadius || (a.clusterId < b.clusterId ? -1 : 1));
 }
@@ -531,7 +523,7 @@ const NEEDS_CONSENT_NOTE = { executing: "executing class: needs this pass's cons
   mutation: "mutation class: needs this pass's mutation consent, then hygiene-sweep.mjs mutate" };
 
 export function runSweep({ repoRoot, outDir, consent = { executing: false, coverage: false }, registry = loadRegistry(),
-  runTool = defaultRunTool, files, churn, lines = new Map(), commits = [], now = Date.now(), onPath = onPathDefault, hotspots = null,
+  runTool = defaultRunTool, files, churn, lines = new Map(), now = Date.now(), onPath = onPathDefault, hotspots = null,
   storeRef = null, scanners = SCANNERS, adapters = ADAPTERS, blameCap = BLAME_CAP_FILES, extraCandidates = [], extraSource = "extra" }) {
   outDir = resolve(outDir);
   mkdirSync(outDir, { recursive: true });
@@ -541,7 +533,6 @@ export function runSweep({ repoRoot, outDir, consent = { executing: false, cover
     const measured = churnByFile(repoRoot);
     churn = measured.churn;
     lines = measured.lines;
-    commits = measured.commits;
     if (measured.error) degraded.push(`git log failed (${measured.error}); blast radius fell back to the file count`);
   }
   const stacks = detectStacks(files, registry);
@@ -584,7 +575,7 @@ export function runSweep({ repoRoot, outDir, consent = { executing: false, cover
       method: "extra", downloaded: false, version: null, note: `${extras.length} candidates from ${extraSource}` });
   const candidates = withIds([...toolCandidates, ...scanned.candidates]);
   const kinds = kindIndex(registry);
-  const clusters = clusterCandidates(candidates, churn, commits).map((cl) => ({ ...cl, route: kinds.get(cl.kind)?.route ?? "verification" }));
+  const clusters = clusterCandidates(candidates, churn).map((cl) => ({ ...cl, route: kinds.get(cl.kind)?.route ?? "verification" }));
   const judgment = judgmentInputs({ repoRoot, storeRef, kinds, candidates, material: scanned.material, degraded });
   const sweeps = {};
   for (const [id, def] of Object.entries(registry.sweeps)) {
@@ -871,42 +862,21 @@ function addedCandidates(added, kinds) {
   return { candidates, answers };
 }
 
-// Clusters of the added candidates, joined to a scanned cluster that shares their id; co-change stays the scanned cluster's.
+// Clusters of the added candidates, joined to a scanned cluster that shares their id.
 function withAddedClusters(clusters, candidates, added, churn) {
   const fresh = new Map(clusterCandidates(added, new Map(Object.entries(churn))).map((cl) => [cl.clusterId, cl]));
   const byId = new Map(candidates.map((c) => [c.id, c]));
   for (const hit of clusters.filter((cl) => fresh.has(cl.clusterId))) {
     const members = [...hit.candidates.map((id) => byId.get(id)), ...added.filter((c) => `${c.kind}:${c.clusterKey}` === hit.clusterId)];
-    fresh.set(hit.clusterId, { ...clusterCandidates(members, new Map(Object.entries(churn)))[0], coChange: hit.coChange });
+    fresh.set(hit.clusterId, clusterCandidates(members, new Map(Object.entries(churn)))[0]);
   }
   return [...clusters.filter((cl) => !fresh.has(cl.clusterId)), ...fresh.values()];
 }
 
-const HISTORY_SHAPE = "history must be { files: [{ file, commits, fixCommits }] } with non-negative integer counts";
-
-// The history inspector's table, as a file -> { commits, fixCommits } lookup.
-export function historyIndex(history) {
-  const count = (n) => Number.isInteger(n) && n >= 0;
-  if (!Array.isArray(history?.files) || !history.files.every((f) => hasText(f?.file) && count(f.commits) && count(f.fixCommits)))
-    throw new Error(HISTORY_SHAPE);
-  return new Map(history.files.map((f) => [f.file, { commits: f.commits, fixCommits: f.fixCommits }]));
-}
-
-// A history kind's candidate in a file with fix commits is raised one level, held at the kind's cap unless the kind lets `fix-commits` through.
-function raisedByFixCommits(o, kind, fixCommits) {
-  const next = SEVERITY_ORDER[Math.min(SEVERITY_ORDER.indexOf(o.severity) + 1, SEVERITY_ORDER.length - 1)];
-  const severity = kind.raiseBeyondCapWhen.includes("fix-commits") ? next : capSeverity(next, kind.maxSeverity);
-  return { ...o, severity, note: [o.note, `fix commits: ${fixCommits}`].filter(Boolean).join("; ") };
-}
-
-const DEPTHS = ["lean", "standard", "thorough"];
 const ascending = (a, b) => (a < b ? -1 : 1);
 
-export function finalizeSweep({ outDir, verdicts, judgments = null, depth = "standard", lcov = null, runId = null, repoRoot,
-  registry = loadRegistry(), previousCounts, history = null }) {
-  if (!DEPTHS.includes(depth)) throw new Error("--depth must be lean, standard or thorough");
-  const historyByFile = history === null ? null : historyIndex(history);
-  const byHistory = depth === "thorough" ? historyByFile : null;
+export function finalizeSweep({ outDir, verdicts, judgments = null, lcov = null, runId = null, repoRoot,
+  registry = loadRegistry(), previousCounts }) {
   const found = readJson(join(outDir, "candidates.json"));
   const coverage = readJson(join(outDir, "coverage.json"));
   const inputs = readJson(join(outDir, "judgment-inputs.json")).items;
@@ -927,14 +897,11 @@ export function finalizeSweep({ outDir, verdicts, judgments = null, depth = "sta
   const judgedById = indexAnswers([...(judgments?.verdicts ?? []), ...added.answers], { byId, kinds, route: "judgment", noun: "judgment" });
   const lcovFiles = lcov === null ? null : parseLcov(lcov, repoRoot);
   const anchorOf = new Map(clusters.flatMap((cl) => cl.candidates.map((id) => [id, cl.anchor])));
-  const historyRank = (cl) => !byHistory || !kinds.get(cl.kind).history ? 0
-    : cl.candidates.reduce((n, id) => n + (byId.get(id).score ?? 0), 0) * (1 + (byHistory.get(cl.anchor)?.commits ?? 0));
   const outcomes = new Map();
   for (const c of candidates) {
     const kind = kinds.get(c.kind);
     const o = outcomeOf(c, kind.route === "judgment" ? judgedById.get(c.id) : verdictById.get(c.id), kind);
-    const fixCommits = byHistory && kind.history && o.outcome !== "cleared" ? byHistory.get(anchorOf.get(c.id))?.fixCommits ?? 0 : 0;
-    outcomes.set(c.id, { ...(fixCommits > 0 ? raisedByFixCommits(o, kind, fixCommits) : o), uncovered: lcovFiles !== null && isUncovered(lcovFiles, c) });
+    outcomes.set(c.id, { ...o, uncovered: lcovFiles !== null && isUncovered(lcovFiles, c) });
   }
   // A candidate whose subject was cleared goes with it, whatever its own verdict said.
   for (const c of candidates) {
@@ -958,9 +925,8 @@ export function finalizeSweep({ outDir, verdicts, judgments = null, depth = "sta
       [k, { verified: 0, suspected: 0, cleared: 0, complete: block.fullKinds.includes(k) }]));
     for (const c of candidates.filter((x) => kinds.get(x.kind).sweep === sweep)) categories[c.kind][outcomes.get(c.id).outcome] += 1;
     counts.sweeps[sweep] = { categories };
-    const ranked = clusters.filter((cl) => kinds.get(cl.kind).sweep === sweep).sort((a, b) =>
-      historyRank(b) - historyRank(a) || (depth === "thorough" ? b.coChange - a.coChange : 0) || b.blastRadius - a.blastRadius ||
-      ascending(a.clusterId, b.clusterId));
+    const ranked = clusters.filter((cl) => kinds.get(cl.kind).sweep === sweep)
+      .sort((a, b) => b.blastRadius - a.blastRadius || ascending(a.clusterId, b.clusterId));
     const blocks = [], own = [];
     for (const cl of ranked) {
       if (kinds.get(cl.kind).route === "watch") continue;
@@ -998,12 +964,10 @@ export function finalizeSweep({ outDir, verdicts, judgments = null, depth = "sta
         return `${k} ${before.count} → ${c.verified + c.suspected}`;
       })
       : ["no earlier counted pass on this machine"];
-    const ranksHistory = byHistory !== null && Object.keys(def.kinds).some((k) => kinds.get(k).history);
-    const order = `${ranksHistory ? "history then " : ""}${depth === "thorough" ? "co-change then blast-radius order" : "blast-radius order"}`;
     const watch = candidates.filter((c) => kinds.get(c.kind).sweep === sweep && kinds.get(c.kind).route === "watch" && outcomes.get(c.id).outcome !== "cleared")
       .sort((a, b) => (b.score ?? 0) - (a.score ?? 0) || ascending(a.anchor ?? a.file, b.anchor ?? b.file))
       .map((c) => `- \`${c.anchor ?? c.file}\`: score ${c.score ?? 0}, ${found.churn?.[c.file] ?? 0} commits`);
-    sections[sweep] = [`## ${block.title}`, `Findings: ${own.length}, in ${order}. Cleared: ${cleared}.`, ...blocks,
+    sections[sweep] = [`## ${block.title}`, `Findings: ${own.length}, in blast-radius order. Cleared: ${cleared}.`, ...blocks,
       ...(watch.length ? ["### Watch", watch.join("\n")] : []),
       "### Coverage", coverageStatement(coverage, sweep, def.kinds, registry), "### Trending", trending[sweep].map((t) => `- ${t}`).join("\n")].join("\n\n") + "\n";
   }
@@ -1020,11 +984,11 @@ export function finalizeSweep({ outDir, verdicts, judgments = null, depth = "sta
 
 const USAGE = "usage: hygiene-sweep.mjs run --out <dir> [--repo <root>] [--consent-executing] [--consent-coverage] [--hotspots <file>] [--extra-candidates <file>] [--ref <ref>]\n" +
   "       hygiene-sweep.mjs mutate --out <dir> [--repo <root>] --consent-mutation\n" +
-  "       hygiene-sweep.mjs finalize --dir <dir> --verdicts <file> [--judgments <file>] [--depth lean|standard|thorough] [--lcov <file>] [--history <file>] [--run <runId>] [--repo <root>]";
+  "       hygiene-sweep.mjs finalize --dir <dir> --verdicts <file> [--judgments <file>] [--lcov <file>] [--run <runId>] [--repo <root>]";
 
 function mainFinalize(rest) {
-  const { flags } = parseFlags(rest, { "--dir": "value", "--verdicts": "value", "--judgments": "value", "--depth": "value", "--lcov": "value", "--history": "value",
-    "--run": "value", "--repo": "value" }, { requireValues: "nonEmpty" });
+  const { flags } = parseFlags(rest, { "--dir": "value", "--verdicts": "value", "--judgments": "value", "--lcov": "value", "--run": "value", "--repo": "value" },
+    { requireValues: "nonEmpty" });
   for (const f of ["--dir", "--verdicts"]) if (!flags[f]) throw new Error(`${f} is required; ${USAGE}`);
   const verdicts = readJson(flags["--verdicts"]);
   if (!Array.isArray(verdicts)) throw new Error(`${flags["--verdicts"]} must hold a JSON array of verdicts`);
@@ -1039,13 +1003,7 @@ function mainFinalize(rest) {
     try { lcov = readFileSync(flags["--lcov"], "utf8"); }
     catch (err) { throw new Error(`cannot read ${flags["--lcov"]}: ${err.message}`); }
   }
-  let history = null;
-  if (flags["--history"]) {
-    history = readJson(flags["--history"]);
-    try { historyIndex(history); }
-    catch (err) { throw new Error(`${flags["--history"]}: ${err.message}`); }
-  }
-  const { entries, counts, ratchet } = finalizeSweep({ outDir: flags["--dir"], verdicts, judgments, depth: flags["--depth"] ?? "standard", lcov, history,
+  const { entries, counts, ratchet } = finalizeSweep({ outDir: flags["--dir"], verdicts, judgments, lcov,
     runId: flags["--run"] ?? null, repoRoot: resolve(flags["--repo"] ?? process.cwd()) });
   const total = (o) => Object.values(counts.sweeps).flatMap((s) => Object.values(s.categories)).reduce((n, c) => n + c[o], 0);
   process.stdout.write(JSON.stringify({ dir: resolve(flags["--dir"]), entries: entries.length,

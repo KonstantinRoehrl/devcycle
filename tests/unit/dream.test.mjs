@@ -27,6 +27,7 @@ import {
   RANK_MARGIN,
   MAX_SESSION_BYTES,
   partitionLedgerSessions,
+  STALE_AFTER,
 } from "../../scripts/dream.mjs";
 import { eachRecord } from "../../scripts/jsonl.mjs";
 
@@ -794,7 +795,7 @@ test("planCorpus: unmined lists exactly the sessions with no observation file", 
   const minedSlice = before.sessions.find((s) => s.id === "mined").slice;
   const freshSlice = before.sessions.find((s) => s.id === "fresh").slice;
   writeObservationFile(root, minedSlice, []);
-  // A non-session slice: the memory store is mined at every profile and has no session id.
+  // A non-session slice: the memory store is mined every run and has no session id.
   writeObservationFile(root, "memory", []);
   const m = planCorpus({ repoRoot: root, projectsDir: proj, since: null });
   assert.deepEqual(m.unmined, [freshSlice], "unmined is the session-shaped work list");
@@ -1468,7 +1469,6 @@ function writeCandidateFixture() {
     JSON.stringify({
       repo: "devcycle",
       generatedAt: "2026-08-14T00:00:00Z",
-      profile: "thorough",
       corpus: {
         sessions: 9,
         from: "2026-08-01",
@@ -1850,7 +1850,6 @@ function writeBudgetFixture({ evict }) {
     JSON.stringify({
       repo: "devcycle",
       generatedAt: "2026-08-15T00:00:00Z",
-      profile: "thorough",
       corpus: { sessions: 3, from: "2026-08-01", to: "2026-08-15", capped: false, journalEvents: 4, journalEmpty: false },
       checkpoint: { before: "2026-08-01T00:00:00Z", after: "2026-08-15T00:00:00Z" },
       attribution: { vocabulary: 1, novel: 0 },
@@ -2171,7 +2170,7 @@ test("--staleness reports stale via the days threshold when last-run is long pas
   const root = realpathSync(repo());
   writeLastRun(root, "2020-01-01T00:00:00Z");
   // Empty corpus isolates the days trigger from the session-count trigger.
-  const r = run(["--staleness", "--max-sessions", "5", "--max-days", "14"], root);
+  const r = run(["--staleness"], root);
   assert.equal(r.status, 0, r.stderr);
   const out = JSON.parse(r.stdout);
   assert.ok("unminedSessions" in out && "daysSince" in out && "lastRun" in out);
@@ -2185,11 +2184,11 @@ test("--staleness reports stale via the session-count threshold with a recent la
   const recent = new Date(Date.now() - 2 * 86400000).toISOString(); // 2 days ago → days NOT crossed
   const after = new Date(Date.now() - 86400000).toISOString(); // 1 day ago → unmined
   writeLastRun(root, recent);
-  const projects = seedStaleCorpus(root, Array.from({ length: 5 }, (_, i) => [`s${i}`, after]));
-  const r = run(["--staleness", "--max-sessions", "5", "--max-days", "14"], root, { CLAUDE_DREAM_PROJECTS: projects });
+  const projects = seedStaleCorpus(root, Array.from({ length: STALE_AFTER.sessions }, (_, i) => [`s${i}`, after]));
+  const r = run(["--staleness"], root, { CLAUDE_DREAM_PROJECTS: projects });
   assert.equal(r.status, 0, r.stderr);
   const out = JSON.parse(r.stdout);
-  assert.equal(out.unminedSessions, 5);
+  assert.equal(out.unminedSessions, STALE_AFTER.sessions);
   assert.ok(out.daysSince < 14, "the days trigger must not fire, so the session count is what makes it stale");
   assert.equal(out.stale, true);
 });
@@ -2198,14 +2197,14 @@ test("--staleness counts candidates from metadata rather than running a full pla
   const root = realpathSync(repo());
   const recent = new Date(Date.now() - 2 * 86400000).toISOString(); // days threshold not crossed
   writeLastRun(root, recent);
-  // Timestamp-free transcripts: the metadata count is 5, while the full plan this branch used to
+  // Timestamp-free transcripts: the metadata count reaches the session limit, while the full plan this branch used to
   // run reports 0 and would call a stale corpus fresh. The timestamped fixtures above return the
   // same number either way, so only this one fails a revert to planCorpus.
-  const projects = seedStaleCorpus(root, ["s0", "s1", "s2", "s3", "s4"].map((id) => [id, null]));
-  const r = run(["--staleness", "--max-sessions", "5", "--max-days", "14"], root, { CLAUDE_DREAM_PROJECTS: projects });
+  const projects = seedStaleCorpus(root, Array.from({ length: STALE_AFTER.sessions }, (_, i) => [`s${i}`, null]));
+  const r = run(["--staleness"], root, { CLAUDE_DREAM_PROJECTS: projects });
   assert.equal(r.status, 0, r.stderr);
   const out = JSON.parse(r.stdout);
-  assert.equal(out.unminedSessions, 5, "a plan that content-reads these transcripts counts 0 of them");
+  assert.equal(out.unminedSessions, STALE_AFTER.sessions, "a plan that content-reads these transcripts counts 0 of them");
   assert.ok(out.daysSince < 14, "the days trigger must not fire, so the session count is what makes it stale");
   assert.equal(out.stale, true);
 });
@@ -2214,8 +2213,8 @@ test("--staleness reports not-stale when neither threshold is crossed (L1)", () 
   const root = realpathSync(repo());
   const recent = new Date(Date.now() - 2 * 86400000).toISOString(); // 2 days ago → under 14
   writeLastRun(root, recent);
-  // Empty corpus → 0 unmined sessions, under the 5 floor: the negative side of the gate.
-  const r = run(["--staleness", "--max-sessions", "5", "--max-days", "14"], root);
+  // Empty corpus → 0 unmined sessions, under the session limit: the negative side of the gate.
+  const r = run(["--staleness"], root);
   assert.equal(r.status, 0, r.stderr);
   const out = JSON.parse(r.stdout);
   assert.equal(out.unminedSessions, 0);
@@ -2937,14 +2936,10 @@ test("--plan honours an explicit --cap", () => {
   assert.equal(plan.capped, true);
 });
 
-// A numeric flag's value arrives from a shell substitution — the learn playbook writes
-// `--cap ${user_config.learnSessionCap}` — so an unset knob reaches the CLI as an empty token or
-// as the literal placeholder. Both used to pass a bare Number() as 0/NaN, empty the manifest, and
-// still exit 0, which reads exactly like a corpus with nothing left to mine.
-// `0` is not on this list: it is refused only where the flag's floor is one (`--cap`), and is a
-// legitimate "nudge me every cycle" for the staleness thresholds, so each test below adds it to
-// its own list where its flag refuses it.
-const BAD_NUMERIC = ["", "abc", "${user_config.learnSessionCap}", "-1", "2.5"];
+// `--plan --cap` takes its number from whoever types the command, so an empty token or an
+// unsubstituted placeholder can reach it. A bare Number() reads them as 0/NaN, empties the
+// manifest and still exits 0, which looks exactly like a corpus with nothing left to mine.
+const BAD_NUMERIC = ["", "abc", "${user_config.anySetting}", "-1", "2.5"];
 
 test("--plan refuses a --cap that is not a positive integer instead of mining nothing", () => {
   const root = realpathSync(repo());
@@ -2956,78 +2951,48 @@ test("--plan refuses a --cap that is not a positive integer instead of mining no
   }
 });
 
-test("--staleness refuses a --cap, --max-sessions or --max-days that is not a whole number", () => {
-  const root = realpathSync(repo());
-  writeLastRun(root, "2020-01-01T00:00:00Z");
-  // `--cap 0` is the do-nothing run the coercion bug produced silently, so zero stays refused
-  // there; the two thresholds carry it as a meaningful value and are checked below instead.
-  for (const [flag, bad] of [["--cap", [...BAD_NUMERIC, "0"]], ["--max-sessions", BAD_NUMERIC], ["--max-days", BAD_NUMERIC]]) {
-    for (const value of bad) {
-      const r = run(["--staleness", flag, value], root);
-      assert.equal(r.status, 1,
-        `${flag} ${JSON.stringify(value)} must fail; got status ${r.status} and report ${r.stdout}`);
-      assert.match(r.stderr, new RegExp(flag), "the message must name the flag the operator has to fix");
-    }
+const daysAgo = (days) => new Date(Date.now() - days * 86400000).toISOString();
+const staleness = (root, projects) => {
+  const r = run(["--staleness"], root, projects ? { CLAUDE_DREAM_PROJECTS: projects } : undefined);
+  assert.equal(r.status, 0, r.stderr);
+  return JSON.parse(r.stdout);
+};
+const unmined = (root, count) => seedStaleCorpus(root, Array.from({ length: count }, (_, i) => [`s${i}`, daysAgo(0.5)]));
+
+test("--staleness nudges at 50 unmined sessions, and not at 49", () => {
+  assert.deepEqual(STALE_AFTER, { sessions: 50, days: 14 });
+  for (const [count, stale] of [[49, false], [50, true]]) {
+    const root = realpathSync(repo());
+    writeLastRun(root, daysAgo(1));
+    const out = staleness(root, unmined(root, count));
+    assert.deepEqual([out.unminedSessions, out.stale], [count, stale]);
+    assert.deepEqual(out.threshold, { maxSessions: 50, maxDays: 14 });
   }
 });
 
-// `learnStalenessSessions` and `learnStalenessDays` are user-settable knobs with no minimum in the
-// manifest, and finishing-the-cycle.md pipes them straight into these two flags. Zero is the
-// natural way to ask for a nudge every cycle, and the finish stage has no tolerance for a probe
-// that exits 1 — so zero must nudge, not fail.
-test("--staleness accepts 0 for --max-sessions and --max-days and nudges every cycle", () => {
-  const root = realpathSync(repo());
-  const recent = new Date(Date.now() - 2 * 86400000).toISOString();
-  writeLastRun(root, recent);
-  // The corpus is empty and the checkpoint is two days old, so the default thresholds report
-  // not-stale (the test above this fixture's shape). At zero, both thresholds are crossed.
-  const r = run(["--staleness", "--max-sessions", "0", "--max-days", "0"], root);
-  assert.equal(r.status, 0, r.stderr);
-  const out = JSON.parse(r.stdout);
-  assert.deepEqual(out.threshold, { maxSessions: 0, maxDays: 0 }, "the zeros must reach the probe, not be swallowed by the defaults");
-  // Only that both zeros survive parsing and that the probe nudges: with maxSessions 0 the session
-  // clause is true for any corpus and short-circuits the `||`, so this case cannot bind either
-  // comparison on its own. The two below do that, one threshold each.
-  assert.equal(out.stale, true, "a zero threshold means every cycle is stale enough to nudge");
+test("--staleness nudges 14 days after the last run, and not after 13", () => {
+  for (const [days, stale] of [[13, false], [14, true]]) {
+    const root = realpathSync(repo());
+    writeLastRun(root, daysAgo(days));
+    const out = staleness(root);
+    assert.deepEqual([out.unminedSessions, out.daysSince, out.stale], [0, days, stale]);
+  }
 });
 
-// One threshold each, with the other clause held false and this one sitting exactly on the
-// boundary — the only place `>=` and `>` disagree, so a comparison flipped either way fails here.
-test("--staleness nudges on the days threshold alone when --max-days is 0", () => {
+test("--staleness takes no limit of its own", () => {
   const root = realpathSync(repo());
-  writeLastRun(root, new Date().toISOString()); // mined just now → daysSince 0, on the threshold
-  const r = run(["--staleness", "--max-sessions", "5", "--max-days", "0"], root);
-  assert.equal(r.status, 0, r.stderr);
-  const out = JSON.parse(r.stdout);
-  assert.equal(out.unminedSessions, 0,
-    "the empty corpus must leave the session clause false, or the days comparison is not what decides this");
-  assert.equal(out.daysSince, 0, "days must sit on the threshold, or `>` and `>=` agree and nothing is bound");
-  assert.equal(out.stale, true, "at maxDays 0 a corpus mined today is already due for the next nudge");
+  for (const flag of ["--max-sessions", "--max-days", "--cap"]) {
+    const r = run(["--staleness", flag, "5"], root);
+    assert.equal(r.status, 1, `${flag} was accepted`);
+    assert.match(r.stderr, new RegExp(`unrecognised flag ${flag}`));
+  }
 });
 
-test("--staleness nudges on the session threshold alone when --max-sessions is 0", () => {
-  const root = realpathSync(repo());
-  writeLastRun(root, new Date().toISOString()); // mined just now → the days clause cannot fire
-  const r = run(["--staleness", "--max-sessions", "0", "--max-days", "14"], root);
-  assert.equal(r.status, 0, r.stderr);
-  const out = JSON.parse(r.stdout);
-  assert.equal(out.daysSince, 0,
-    "the fresh checkpoint must leave the days clause false, or the session comparison is not what decides this");
-  assert.equal(out.unminedSessions, 0,
-    "the session count must sit on the threshold, or `>` and `>=` agree and nothing is bound");
-  assert.equal(out.stale, true, "at maxSessions 0 an empty corpus is already due for the next nudge");
-});
-
-test("a valid numeric flag value still reaches --plan and --staleness unchanged", () => {
+test("a valid numeric flag value still reaches --plan unchanged", () => {
   const root = realpathSync(repo());
   const plan = run(["--plan", "--cap", "5"], root);
   assert.equal(plan.status, 0, plan.stderr);
   assert.equal(JSON.parse(plan.stdout).cap, 5);
-
-  writeLastRun(root, "2020-01-01T00:00:00Z");
-  const staleness = run(["--staleness", "--max-sessions", "5", "--max-days", "14", "--cap", "7"], root);
-  assert.equal(staleness.status, 0, staleness.stderr);
-  assert.deepEqual(JSON.parse(staleness.stdout).threshold, { maxSessions: 5, maxDays: 14 });
 });
 
 // The ledger, end to end through --render-report: the dollars in the report come from doctor's own
@@ -3255,13 +3220,6 @@ test("cli: a modifier the subcommand does not take is refused, not ignored", () 
   const r = run(["--lessons", "audit", "--profile", "thorough"], REPO_ROOT, { DEVCYCLE_LEARNINGS_DIR: learnings });
   assert.equal(r.status, 1);
   assert.equal(r.stderr, "dream: unrecognised flag --profile\n");
-  assert.equal(r.stdout, "");
-});
-
-test("cli: a valueless --profile is refused instead of becoming standard", () => {
-  const r = run(["--check-recurrence", "--profile"], REPO_ROOT, { DEVCYCLE_RUNS_DIR: makeTempDir("dream-runs-") });
-  assert.equal(r.status, 1);
-  assert.equal(r.stderr, "dream: --profile requires a value\n");
   assert.equal(r.stdout, "");
 });
 

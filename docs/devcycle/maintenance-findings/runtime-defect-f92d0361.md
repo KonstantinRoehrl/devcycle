@@ -1,0 +1,11 @@
+# One dead dispatch can be recorded twice when the driver's watchdog and the session race, which sends the task to the user instead of one redispatch
+- finding-kind: maintenance-finding
+- finding-id: runtime-defect:f92d0361
+- culprit-kind: runtime-defect
+- severity: low
+- confidence: suspected
+- affected-files: scripts/dispatch-health.mjs, scripts/task-ledger.mjs, scripts/drive-execution.mjs
+- first-seen: 2026-12-25
+- last-seen: 2026-12-25
+- passes: 1
+- verify: 

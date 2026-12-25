@@ -205,7 +205,6 @@ function kindErrors(path, def) {
     else if (def.maxSeverity === undefined) errors.push(`${path}.raiseBeyondCapWhen: needs a maxSeverity`);
   }
   if (def.route !== undefined && !ROUTES.includes(def.route)) errors.push(`${path}.route: must be one of ${ROUTES.join(", ")}`);
-  if (def.history !== undefined && typeof def.history !== "boolean") errors.push(`${path}.history: must be a boolean`);
   return errors;
 }
 
@@ -402,7 +401,6 @@ export function kindIndex(registry) {
         maxSeverity: def.maxSeverity ?? null,
         raiseBeyondCapWhen: def.raiseBeyondCapWhen ?? [],
         route: def.route ?? "verification",
-        history: def.history ?? false,
         ...(def.dependsOnKinds && { dependsOnKinds: def.dependsOnKinds }),
         ...(def.needsSymbolLevelSource && { needsSymbolLevelSource: true }),
       });

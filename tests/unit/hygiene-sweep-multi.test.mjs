@@ -54,7 +54,7 @@ const sweep = (over = {}) => {
   const repo = over.repo ?? repoWith(TREE);
   return runSweep({ repoRoot: repo, outDir: join(makeTempDir("hyg-multi-out-"), "sweep"), registry: twoSweeps(),
     runTool: () => ({ status: 0, stdout: "", stderr: "", error: null }), files: Object.keys(TREE), churn: new Map([["src/a.js", 3]]),
-    commits: [], onPath: () => true, scanners: [...SCANNERS.filter((s) => s.id !== "twin-scan"), twinScan, twinIndex], ...over });
+    onPath: () => true, scanners: [...SCANNERS.filter((s) => s.id !== "twin-scan"), twinScan, twinIndex], ...over });
 };
 const read = (out, name) => JSON.parse(readFileSync(join(out, name), "utf8"));
 
@@ -100,15 +100,10 @@ test("verification clusters interleave across sweeps; judgment clusters come las
   assert.deepEqual(orderForVerification(only, ["dead-code"]), only, "one sweep keeps today's order");
 });
 
-test("candidates.json persists churn, and each cluster counts the commits that touch two of its files", () => {
+test("candidates.json persists churn", () => {
   const out = join(makeTempDir("hyg-multi-out-"), "sweep");
-  sweep({ outDir: out, commits: [["src/a.js", "src/b.js"], ["src/a.js"], ["src/b.js", "src/a.js", "x"]] });
-  const written = read(out, "candidates.json");
-  assert.deepEqual(written.churn, { "src/a.js": 3 });
-  assert.equal(written.clusters.find((cl) => cl.kind === "twin").coChange, 2);
-  const lone = clusterCandidates([{ id: "x", sweep: "dead-code", kind: "dead-code", file: "a.ts", line: 1, symbol: "x", cleared: null }],
-    new Map(), [["a.ts"], ["a.ts", "b.ts"]]);
-  assert.equal(lone[0].coChange, 0, "a one-file cluster never co-changes");
+  sweep({ outDir: out });
+  assert.deepEqual(read(out, "candidates.json").churn, { "src/a.js": 3 });
 });
 
 test("a hotspot-scoped scanner sees only the hotspot files, and its row says where they came from", () => {
@@ -225,7 +220,7 @@ function finalized(over = {}) {
   const { candidates } = sweep({ outDir: out, ...(over.run ?? {}) });
   const registry = over.registry ?? twoSweeps();
   const result = finalizeSweep({ outDir: out, verdicts: over.verdicts?.(candidates) ?? VERIFIED_TWINS(candidates),
-    judgments: over.judgments ?? null, depth: over.depth ?? "standard", repoRoot: out, registry, previousCounts: null });
+    judgments: over.judgments ?? null, repoRoot: out, registry, previousCounts: null });
   return { out, candidates, ...result };
 }
 
@@ -313,31 +308,12 @@ test("a severity raise stops at the kind's cap unless the verdict names a reason
   assert.throws(() => finalized({ verdicts: raise({ raiseReason: "" }) }), /invalid raiseReason for/);
 });
 
-test("at thorough, a sweep's clusters order by co-change first, then blast radius", () => {
-  const out = makeTempDir("hyg-multi-hand-");
-  const cand = (id, file) => ({ id, sweep: "twins", kind: "twin", source: "twin-scan", file, line: 1, symbol: id, detail: "", noisy: false, cleared: null });
-  const cluster = (key, files, ids, blastRadius, coChange) => ({ clusterId: `twin:${key}`, sweep: "twins", kind: "twin", route: "verification",
-    anchor: key, files, candidates: ids, blastRadius, coChange });
-  writeFileSync(join(out, "candidates.json"), JSON.stringify({ candidates: [cand("p", "a.js"), cand("q", "b.js")],
-    clusters: [cluster("wide", ["a.js"], ["p"], 5, 0), cluster("tight", ["b.js"], ["q"], 1, 3)], churn: {} }));
-  const block = (title, noun, kinds) => ({ title, noun, noToolStacks: [], notCovered: [], sweepKinds: kinds, sourcedKinds: kinds, fullKinds: [] });
-  const dead = Object.keys(loadRegistry().sweeps["dead-code"].kinds);
-  const complexity = loadRegistry().sweeps.complexity;
-  const complexityKinds = Object.keys(complexity.kinds);
-  writeFileSync(join(out, "coverage.json"), JSON.stringify({ stacks: [], dependenciesInstalled: true, consent: { executing: false, coverage: false },
-    config: { staleTodoDays: 365, source: "registry" }, hotspots: { source: "churn", files: [] }, degraded: [], rows: [],
-    sweeps: { "dead-code": block("Dead code", "dead-code", dead), complexity: { ...block(complexity.title, complexity.noun, complexityKinds),
-      notCovered: complexity.notCovered, notes: [] }, twins: block("Twins", "twins", ["twin", "judged-twin"]) },
-    sweepKinds: [...dead, ...complexityKinds, "twin", "judged-twin"], sourcedKinds: [], fullKinds: [] }));
-  writeFileSync(join(out, "judgment-inputs.json"), JSON.stringify({ items: [] }));
-  const verdicts = [{ candidateId: "p", outcome: "verified", note: "x" }, { candidateId: "q", outcome: "verified", note: "y" }];
-  const order = (depth) => finalizeSweep({ outDir: out, verdicts, depth, repoRoot: out, registry: twoSweeps(), previousCounts: null })
-    .entries.map((e) => e.canonicalLocation);
-  assert.deepEqual(order("standard"), ["wide", "tight"]);
-  assert.deepEqual(order("thorough"), ["tight", "wide"]);
-  assert.match(readFileSync(join(out, "section-twins.md"), "utf8"), /^## Twins\n\nFindings: 2, in co-change then blast-radius order\./);
-  writeFileSync(join(out, "coverage.json"), JSON.stringify({ ...JSON.parse(readFileSync(join(out, "coverage.json"), "utf8")), sweeps: {} }));
-  assert.throws(() => order("standard"), /coverage.json has no block for sweep "dead-code"/);
+test("finalize refuses a coverage.json that has no block for a registered sweep", () => {
+  const out = join(makeTempDir("hyg-multi-out-"), "sweep");
+  sweep({ outDir: out });
+  writeFileSync(join(out, "coverage.json"), JSON.stringify({ ...read(out, "coverage.json"), sweeps: {} }));
+  assert.throws(() => finalizeSweep({ outDir: out, verdicts: [], repoRoot: out, registry: twoSweeps(), previousCounts: null }),
+    /coverage.json has no block for sweep "dead-code"/);
 });
 
 test("finalize --run appends one set of sweep-count rows per sweep, once", () => {
@@ -368,7 +344,7 @@ function scoredSweeps() {
   const reg = twoSweeps();
   reg.config.hotCommits = 4;
   reg.sweeps.cx = { title: "Cx", noun: "cx", notCovered: [],
-    kinds: { "cx-hot": { severity: "medium", history: true }, "cx-watch": { severity: "low", route: "watch" } } };
+    kinds: { "cx-hot": { severity: "medium" }, "cx-watch": { severity: "low", route: "watch" } } };
   const cxTool = (id, extra) => ({ id, sweep: "cx", stacks: ["js-ts"], kinds: ["cx-hot", "cx-watch"], adapter: "cx", version: "1.0.0",
     command: { path: id }, modes: { static: { invocations: [{ id: "main", args: ["."] }] } }, ...extra });
   reg.tools.push(cxTool("cx-fallback", { fallbackFor: "cx-primary" }), cxTool("cx-primary", {}));

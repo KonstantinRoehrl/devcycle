@@ -1,0 +1,11 @@
+# Five always-loaded command descriptions repeat 'Standalone: no cycle is started.' and two carry internal taxonomy
+- finding-kind: maintenance-finding
+- finding-id: wholesale-context-load:a8393e61
+- culprit-kind: wholesale-context-load
+- severity: low
+- confidence: verified
+- affected-files: commands/review.md, commands/reconcile.md, commands/doctor.md, commands/onboard.md, commands/learn.md, commands/verify.md
+- first-seen: 2026-12-25
+- last-seen: 2026-12-25
+- passes: 1
+- verify: 

@@ -57,15 +57,13 @@ form is retired.
 
 ## Preloading a class into a brief
 
-The content a dispatching stage splices into a task's brief, per class: `red-green` at
-`thorough`, the relevant **superpowers:test-driven-development** content (required);
-`red-green` at `lean`/`standard`, an excerpt carrying exactly three things and nothing beyond
-them — write the failing test first, run it and capture the red output before writing
-implementation code, then write only enough code to pass and capture the green output;
-`green-green` and `convention`, no TDD splice but the exact suite or convention command their
-before/after evidence must run. Plus any convention-skill content the task needs — never an
-instruction for the subagent to fetch a skill itself, which it can silently skip where injected
-content cannot. Evidence is never profile-conditional; only `<N>` varies.
+The content a dispatching stage splices into a task's brief, per class: `red-green`, an excerpt
+carrying exactly three things and nothing beyond them — write the failing test first, run it and
+capture the red output before writing implementation code, then write only enough code to pass and
+capture the green output; `green-green` and `convention`, no TDD splice but the exact suite or
+convention command their before/after evidence must run. Plus any convention-skill content the task
+needs — never an instruction for the subagent to fetch a skill itself, which it can silently skip
+where injected content cannot.
 
 ## File-backed evidence
 
@@ -153,8 +151,7 @@ defect as an inlined evidence tail.
 - On-device items: <list, or none>
 ```
 
-- `<N>` is pinned per dispatch in the brief as `**Evidence tail:** <N>`, sourced from the
-  profile.
+- `<N>` is 20, pinned in the brief as `**Evidence tail:** <N>`.
 
 ## Reviewer verdicts
 

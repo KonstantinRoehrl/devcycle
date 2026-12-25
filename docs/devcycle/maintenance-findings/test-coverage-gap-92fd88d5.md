@@ -1,0 +1,11 @@
+# The review-intake command line, its paste mode and its real redaction call are untested, and redaction fails open
+- finding-kind: maintenance-finding
+- finding-id: test-coverage-gap:92fd88d5
+- culprit-kind: test-coverage-gap
+- severity: low
+- confidence: verified
+- affected-files: scripts/pr-review-intake.mjs, tests/unit/pr-review-intake.test.mjs
+- first-seen: 2026-12-25
+- last-seen: 2026-12-25
+- passes: 1
+- verify: 

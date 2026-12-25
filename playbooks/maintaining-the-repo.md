@@ -6,7 +6,7 @@ playbook to assess the repository."
 
 This playbook wraps the shared review engine (`playbooks/reviewing-code.md`)
 rather than adding a second one: it orients the pass graph-first, gathers deterministic facts, then
-runs depth-gated longitudinal lenses through that engine. It adds no control plane of its own — the
+runs longitudinal lenses through that engine. It adds no control plane of its own — the
 one engine touch is the optional orientation/hotspot input the engine already documents — and
 stays inside § Boundaries.
 
@@ -38,12 +38,8 @@ cut; only `gh pr create --base` takes `$base_branch`, as GitHub rejects an `orig
 `stranded <ref>` line is an earlier pass's store writes that never landed: stop and ask whether to
 land or delete that branch first, or to proceed knowingly. `skipped` lines are reported, not blocking.
 
-1. **Resolve maintenance depth.** Read `profile` from the `knobs:` line per
-   `${CLAUDE_PLUGIN_ROOT}/references/config.md` § Knob channel and read its **maintenance depth** row:
-   `lean` = existing criteria only; `standard` = + the **Abstraction** criterion; `thorough` = + the
-   history inspector.
-   Then mint this pass's run record:
-   `node "${CLAUDE_PLUGIN_ROOT}/scripts/run-record.mjs" new --plugin-version <this plugin's plugin.json version> --plugin-sha <node "${CLAUDE_PLUGIN_ROOT}/scripts/self-dev-check.mjs" --plugin-digest> --profile <profile>`
+1. **Mint the pass's run record.**
+   `node "${CLAUDE_PLUGIN_ROOT}/scripts/run-record.mjs" new --plugin-version <this plugin's plugin.json version> --plugin-sha <node "${CLAUDE_PLUGIN_ROOT}/scripts/self-dev-check.mjs" --plugin-digest> --knobs '<the knobs: line>'`
    prints the `<runId>` every later `--run <runId>` names. Then, as its own Bash call:
    `run-record.mjs append --run <runId> --kind session --sessionId "$CLAUDE_CODE_SESSION_ID"`.
 2. **Scoping gate (mandatory, before any dispatch).** Run `reviewing-code.md` § 1's criteria
@@ -64,23 +60,23 @@ land or delete that branch first, or to proceed knowingly. `skipped` lines are r
 4. **Deterministic-facts pre-pass.** Gather what tooling establishes exactly — dependency audit,
    lint, the hygiene sweep — and hand the lenses those facts as evidence.
    The hygiene sweep runs first, covering every sweep `${CLAUDE_PLUGIN_ROOT}/references/hygiene-sweeps.json` registers (dead code, duplication, complexity and test hygiene) in one pass: `node "${CLAUDE_PLUGIN_ROOT}/scripts/hygiene-sweep.mjs" run --out .devcycle/maintain/sweep-<date> --hotspots .devcycle/maintain/sweep-<date>/hotspots.txt`
-   writes candidate clusters and coverage rows — tooling facts like the others — and its `finalize` (step 8) writes one section per registered sweep. Its contract is `${CLAUDE_PLUGIN_ROOT}/references/hygiene-sweeps.md`.
+   writes candidate clusters and coverage rows — tooling facts like the others — and its `finalize` (step 7) writes one section per registered sweep. Its contract is `${CLAUDE_PLUGIN_ROOT}/references/hygiene-sweeps.md`.
    Add `--consent-executing` and `--consent-coverage` for each step 2 yes, `--ref "$base"` whenever
-   step 8's doc-tracking veto does not apply, and omit `--hotspots` when step 3 yields no list. In devcycle's
+   step 7's doc-tracking veto does not apply, and omit `--hotspots` when step 3 yields no list. In devcycle's
    own source (`node "${CLAUDE_PLUGIN_ROOT}/scripts/self-dev-check.mjs" --is-source` prints `source`), first write
    `node "${CLAUDE_PLUGIN_ROOT}/scripts/dead-export-check.mjs" --json > .devcycle/maintain/sweep-<date>/dead-exports.json`
    and add `--extra-candidates .devcycle/maintain/sweep-<date>/dead-exports.json` to `run`. On step 2's mutation
    yes, run `node "${CLAUDE_PLUGIN_ROOT}/scripts/hygiene-sweep.mjs" mutate --out <dir> --consent-mutation` after
-   `run` and before the verification dispatch. It runs at every depth,
+   `run` and before the verification dispatch. It runs in every pass,
    and a `<concern>` narrows the lens criteria, never the sweep. `<dir>` below is its `--out`.
    - **Verify the sweep.** One dispatch per `references/hygiene-sweeps.md` § Verification reads
      `<dir>/candidates.json` and verifies the clusters whose `route` is `verification`; save the verdicts array it returns as `<dir>/verdicts.json`. On the
      coverage yes, run the repo's documented test command with coverage, writing under `<dir>/`, and
-     keep its lcov path for step 8; a failed run or a non-lcov report is named in the coverage
+     keep its lcov path for step 7; a failed run or a non-lcov report is named in the coverage
      statement instead.
    - **Judge the sweep.** One dispatch per `references/hygiene-sweeps.md` § Judgment reads
      `<dir>/judgment-inputs.json`; save the object it returns as `<dir>/judgments.json`. With
-     `{ "items": [] }` it is not dispatched and step 8 omits `--judgments`.
+     `{ "items": [] }` it is not dispatched and step 7 omits `--judgments`.
    - **Plugin-only checks.** Only when `node "${CLAUDE_PLUGIN_ROOT}/scripts/self-dev-check.mjs" --is-source`
      prints `source`, also run the `duplication-check.mjs` pattern
      (`${CLAUDE_PLUGIN_ROOT}/scripts/duplication-check.mjs`), dead-export detection
@@ -94,14 +90,9 @@ land or delete that branch first, or to proceed knowingly. `skipped` lines are r
    Never spend an LLM lens re-deriving a tooling fact. The coverage statement
    names every pre-pass source that did not run, with why, and
    every area or kind a source that did run left unchecked; an unreachable tool's fact is omitted.
-5. **History (thorough only).** Dispatch `devcycle:history-inspector` at the **fast tier** within its
-   bounded traversal window (the smaller of the last 500 commits or 6 months, owned by the agent).
-   Fold its churn/convergence signal into the Abstraction charter's historical-convergence input and
-   keep its own findings. Save the fenced JSON churn table its report carries, verbatim, as
-   `<dir>/history.json`, the file step 8's `finalize --history` reads.
-6. **Depth-gated criteria → the engine.** Confirmed criteria = existing criteria always; **standard**
-   adds **abstraction** — read `${CLAUDE_PLUGIN_ROOT}/references/abstraction-and-strengths.md` for
-   its method; **thorough** additionally carries **history** evidence. Follow
+5. **The criteria and the engine.** The confirmed criteria are always the existing criteria plus
+   **Abstraction** — read `${CLAUDE_PLUGIN_ROOT}/references/abstraction-and-strengths.md` for
+   its method. Follow
    `${CLAUDE_PLUGIN_ROOT}/playbooks/reviewing-code.md` at `repo` scope (a whole-repo review runs `single` and asks no risk question), handing it the confirmed
    criteria, the **hotspot file list** (which scopes its `--match … --files` call rather than the
    whole tree), and the **digest** (its optional orientation input). The engine owns the lens
@@ -111,11 +102,10 @@ land or delete that branch first, or to proceed knowingly. `skipped` lines are r
    with `<dir>/verdicts.json`) as tooling facts, the complexity hotspots among them, in place of the
    **dead or unreachable code** criterion and the measured part of the **complexity** criterion. Only
    its "needless layers, options or generality" judgment stays with the lenses. A lens finding on a
-   cluster's anchor, or on a hotspot's file, merges by step 8's merge rule.
-7. **GitHub issues as a second input source — read-only, all depths.** Unless the scoping gate
-   excluded it, fold in the target repo's own open issues alongside the lens findings; this runs at
-   every profile depth (lean, standard, thorough), since it is a separate input source, not a
-   depth-gated lens. A `<concern>` argument narrows which fragments are in scope the same way it
+   cluster's anchor, or on a hotspot's file, merges by step 7's merge rule.
+6. **GitHub issues as a second input source — read-only, in every pass.** Unless the scoping gate
+   excluded it, fold in the target repo's own open issues alongside the lens findings, as a separate
+   input source. A `<concern>` argument narrows which fragments are in scope the same way it
    narrows lens criteria.
    Follow `${CLAUDE_PLUGIN_ROOT}/references/issue-folding.md` as its maintain caller, with these
    maintain-specific parts:
@@ -131,17 +121,16 @@ land or delete that branch first, or to proceed knowingly. `skipped` lines are r
    - **Merge.** Selecting a merged fragment still starts a separate `/devcycle:cycle` naming that
      finding; maintenance never touches the issue on GitHub.
 
-8. **Persistence across passes (§M5) — after the ranked findings exist.** The engine (step 6) and
-   issue-folding (step 7) produce the ranked findings; this step gives them cross-pass memory
+7. **Persistence across passes (§M5) — after the ranked findings exist.** The engine (step 5) and
+   issue-folding (step 6) produce the ranked findings; this step gives them cross-pass memory
    through one command, `node "${CLAUDE_PLUGIN_ROOT}/scripts/maintenance-findings.mjs" <verb>`, whose
    `apply-pass`, `dismiss` and `stranded` verbs are the store's only write path — never edit a
    record by hand. The store holds no issue records — `${CLAUDE_PLUGIN_ROOT}/CONTRIBUTING.md`
    § What belongs in `docs/` owns the defect-state split — so a folded issue's number stays on its
    `Origin:` line in the pass document.
-   - **Fold in the sweep.** Run `node "${CLAUDE_PLUGIN_ROOT}/scripts/hygiene-sweep.mjs" finalize --dir <dir> --verdicts <dir>/verdicts.json --run <runId> --depth <depth>`
-     (this pass's maintenance depth from step 1), adding `--judgments <dir>/judgments.json` when step 4
-     judged, `--lcov <file>` when step 4's coverage run produced one and, at `thorough`,
-     `--history <dir>/history.json` from step 5. Each `<dir>/section-<sweep>.md` becomes its own section
+   - **Fold in the sweep.** Run `node "${CLAUDE_PLUGIN_ROOT}/scripts/hygiene-sweep.mjs" finalize --dir <dir> --verdicts <dir>/verdicts.json --run <runId>`,
+     adding `--judgments <dir>/judgments.json` when step 4 judged and `--lcov <file>` when step 4's
+     coverage run produced one. Each `<dir>/section-<sweep>.md` becomes its own section
      of the findings document, under the heading it carries (**Dead code**, **Duplication / single source of truth**,
      **Complexity hotspots**, **Test hygiene**), and `<dir>/entries.json`'s entries join the pass file.
    - **Write the pass file.** Write `.devcycle/maintain/pass-<date>.json`, `<date>` the pass
@@ -215,8 +204,8 @@ A repo-wide multi-lens pass is the unbounded fan-out shape that has historically
 
 - the existing per-lens delegation budget (`references/delegation.md`,
   ~30 tool calls / ~15 files) applies **per lens**;
-- a global pass ceiling of **at most 5 concurrent lens reviewers** and **at most 10 total LLM dispatches
-  per pass** (≤5 lenses + 1 history inspector + 1 issue decompose/classify + 1 issue verification
+- a global pass ceiling of **at most 5 concurrent lens reviewers** and **at most 9 total LLM dispatches
+  per pass** (≤5 lenses + 1 issue decompose/classify + 1 issue verification
   + 1 sweep verification + 1 sweep judgment; the deterministic pre-pass, the sweep's `run` and `finalize`, and the
   `issue-intake.mjs` fetch are bounded tool commands, not LLM lenses). Every hygiene sweep shares the
   one sweep verification and the one sweep judgment, so no later sweep raises this ceiling again;
@@ -224,8 +213,7 @@ A repo-wide multi-lens pass is the unbounded fan-out shape that has historically
   (`node "${CLAUDE_PLUGIN_ROOT}/scripts/depth-probe.mjs"`) answers it; read which resets those are with
   `node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/handoff.md the-ceiling-overrides-the-table`;
   on a hard stop the coverage statement names the unswept remainder;
-- every dispatch resolves its model per `${CLAUDE_PLUGIN_ROOT}/references/model-routing.md`; the
-  history inspector routes to the fast tier.
+- every dispatch resolves its model per `${CLAUDE_PLUGIN_ROOT}/references/model-routing.md`.
 
 ## Boundaries
 
@@ -233,9 +221,9 @@ A repo-wide multi-lens pass is the unbounded fan-out shape that has historically
 - Mutates no code and no GitHub issue, ever.
 - Issue-folding is read-only: `gh issue list`/`view` only, never `close`/`comment`/`edit`/`label`.
 - Ends at the ranked findings document, a **local** per-run report (`references/config.md` § Doc
-  tracking, audit-report row = local at all depths) exactly as
+  tracking, audit-report row: always local) exactly as
   `playbooks/writing-the-findings-document.md` writes it.
-- Writes the per-finding `docs/devcycle/maintenance-findings/` store only through step 8's CLI and
+- Writes the per-finding `docs/devcycle/maintenance-findings/` store only through step 7's CLI and
   only after its commit gate: on its own `chore/maintenance-findings-<date>` branch in a worktree,
   pushed as a PR only on the user's say — in the checkout only when doc tracking vetoes committing
   it; still no code or issue mutation.

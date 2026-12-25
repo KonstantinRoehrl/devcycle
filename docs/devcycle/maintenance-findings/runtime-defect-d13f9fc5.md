@@ -1,0 +1,11 @@
+# A blank numeric flag is recorded as a measured 0 with exit 0, and a non-numeric string passes three cost fields
+- finding-kind: maintenance-finding
+- finding-id: runtime-defect:d13f9fc5
+- culprit-kind: runtime-defect
+- severity: medium
+- confidence: verified
+- affected-files: scripts/run-record.mjs
+- first-seen: 2026-12-25
+- last-seen: 2026-12-25
+- passes: 1
+- verify: 

@@ -9,10 +9,7 @@ Read this stage's lessons: `node "${CLAUDE_PLUGIN_ROOT}/scripts/dream.mjs" --les
 
 ## Learn staleness nudge
 
-Read `learnStalenessSessions`, `learnStalenessDays` and `learnSessionCap` from the `knobs:` line
-per `${CLAUDE_PLUGIN_ROOT}/references/config.md` § Knob channel (§ Learn staleness owns what they
-mean), then run
-`node "${CLAUDE_PLUGIN_ROOT}/scripts/dream.mjs" --staleness --max-sessions <sessions> --max-days <days> --cap <cap>`.
+Run `node "${CLAUDE_PLUGIN_ROOT}/scripts/dream.mjs" --staleness`.
 It reads the distilling checkpoint's `last-run:` and prints
 `{ stale, unminedSessions, daysSince, lastRun, threshold }`. When `stale` is `true`, surface
 **exactly one** line in this stage's report:

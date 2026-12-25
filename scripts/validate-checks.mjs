@@ -12,6 +12,7 @@ import { floorErrors } from "./claude-code-floor.mjs";
 import { assumptionErrors } from "./assumption-register.mjs";
 import { SOURCES_JSON, sourcesErrors } from "./platform-sources.mjs";
 import { PLATFORM_NOTES, FACTS_DOC, STAMPED_CODE_OWNERS, platformFactErrors } from "./platform-facts.mjs";
+import { STAMPED_DOCS, TERMS_JSON, termsErrors } from "./retest-terms.mjs";
 import { OWNER_FILE, readVersions } from "./claude-code-versions.mjs";
 import { validateRegistry } from "./hygiene-registry.mjs";
 import { rolesTableErrors } from "./model-policy.mjs";
@@ -937,7 +938,7 @@ function stateShape(ctx) {
 }
 
 function runRecordShape(ctx) {
-  const { root, fail } = ctx;
+  const { root, fail, rel } = ctx;
   // 13. The run record's shape is declared once, in tests/fixtures/run-record.schema.json, and
   //     exercised by a golden fixture. A declaration nothing exercises is the failure this check
   //     exists to prevent — the same reason check 12 fails on an empty subject.
@@ -1010,16 +1011,11 @@ function runRecordShape(ctx) {
         // literal `--flag`, so this grep-for-`--flag` rule cannot pass against that prose style no
         // matter how complete it is. Those other kinds keep their protection at the kind level via
         // the exercised-kind check above (existing, unchanged) rather than per field.
-        // "knobs" is no longer structurally exempt: it is produced by repeated `--knob key=value`
-        // flags, so FLAG_NAME below points it at the literal `--knob` flag (singular: wave-setup.mjs's
-        // `--knobs` is a different flag, which the whole-flag match below does not count) and it is
-        // checked for real, live, every run, same as any other renamed field.
-        // "startedAt" is always computed by the script itself (`flags.startedAt ?? new
-        // Date().toISOString()...`, scripts/run-record.mjs:114) — no surface instruction ever
-        // needs to name `--started-at`. The last four are what scripts/run-conditions.mjs reads.
-        const STRUCTURAL_FIELDS = new Set(["kind", "runId", "repoSlug", "schemaVersion", "startedAt",
+        // "startedAt" and "profile" are written by the script itself, so no surface instruction ever
+        // names a flag for them. The last four are what scripts/run-conditions.mjs reads.
+        const STRUCTURAL_FIELDS = new Set(["kind", "runId", "repoSlug", "schemaVersion", "startedAt", "profile",
           "claudeCodeVersion", "sessionModel", "sessionEffort", "baseCommit"]);
-        const FLAG_NAME = { pluginVersion: "plugin-version", pluginSha: "plugin-sha", sessionHash: "sessionId", knobs: "knob" };
+        const FLAG_NAME = { pluginVersion: "plugin-version", pluginSha: "plugin-sha", sessionHash: "sessionId" };
         const RULE2_KINDS = new Set(["run", "session"]);
         for (const sub of subs.filter((s) => RULE2_KINDS.has(s.properties?.kind?.const)))
           for (const field of Object.keys(sub.properties ?? {})) {
@@ -1029,6 +1025,12 @@ function runRecordShape(ctx) {
             if (!named)
               fail(`tests/fixtures/run-record.schema.json: "${sub.title}.${field}" is declared but no surface instruction names --${flag}`);
           }
+        // wave-setup.mjs takes a --knobs too, so finding the flag somewhere says nothing about the run
+        // header: every instruction that mints one has to carry it.
+        for (const [p, text] of ctx.surfaceTexts)
+          for (const [mint] of text.matchAll(/`[^`]*run-record\.mjs"? new\s[^`]*`/g))
+            if (!/--knobs(?![\w-])/.test(mint))
+              fail(`${rel(p)}: a run-record.mjs new instruction names no --knobs, so the run it mints records no setting`);
       }
     }
   }
@@ -1270,7 +1272,7 @@ function modelTiers(ctx) {
   // 18. The model-tier table (references/model-tiers.json) is well-formed: every entry names a
   //     family, an integer rank and a compilable match, ranks ascend strictly, and no family
   //     repeats. The ceiling rule in references/model-routing.md is only as trustworthy as this ordering,
-  //     and scripts/model-pool.mjs reads it verbatim.
+  //     and scripts/model-tiers.mjs reads it verbatim.
   const TIERS_PATH_REL = "references/model-tiers.json";
   const tiersFile = join(root, TIERS_PATH_REL);
   if (!existsSync(tiersFile)) {
@@ -1531,7 +1533,7 @@ function hooksRegistration(ctx) {
 function dispatchGovernance(ctx) {
   const { root, fail, namesIn } = ctx;
   // 23. Every dispatch instruction in playbooks/ and commands/ names its governing model-tier
-  //     rule -- a *Model knob, references/model-routing.md (or references/config.md), or an inline
+  //     rule -- subagentModel, references/model-routing.md (or references/config.md), or an inline
   //     "fast tier"/"session tier" -- so a dispatch is never silently undocumented (issue #171).
   //     Checks presence of a citation, not that it is the correct one, the same posture check 11
   //     takes for a reference's consumer. The window is the dispatch's own enclosing numbered
@@ -1542,7 +1544,7 @@ function dispatchGovernance(ctx) {
   {
     const DISPATCH_RE = /(?:Dispatch\s+(?:exactly ONE\s+)?`?devcycle:[a-z-]+`?|`?devcycle:[a-z-]+`?\s+dispatch\b)/gi;
     const GOVERNANCE_RE =
-      /implementerModel|taskReviewerModel|branchReviewModel|walkthroughModel|references\/model-routing\.md|references\/config\.md|\bfast tier\b|\bsession tier\b/i;
+      /subagentModel|references\/model-routing\.md|references\/config\.md|\bfast tier\b|\bsession tier\b/i;
     const STEP_RE = /^\d+\.\s/;
     const HEADING_RE = /^#{1,6}\s/;
     for (const dir of ["playbooks", "commands"]) {
@@ -1565,7 +1567,7 @@ function dispatchGovernance(ctx) {
           if (!GOVERNANCE_RE.test(unitText))
             fail(
               `${dir}/${f}:${lineNo}: dispatch "${m[0]}" names no governing model-tier rule (a ` +
-                `*Model knob, references/model-routing.md, references/config.md, or "fast tier"/` +
+                `subagentModel, references/model-routing.md, references/config.md, or "fast tier"/` +
                 `"session tier") in its enclosing step -- see references/model-routing.md § Model tiers`
             );
         }
@@ -1804,6 +1806,23 @@ function platformFacts(ctx) {
   for (const message of platformFactErrors({ notes: textOrNull(PLATFORM_NOTES), sources: textOrNull(FACTS_DOC), owners })) fail(message);
 }
 
+function retestTerms(ctx) {
+  const { fail, textOrNull } = ctx;
+  // 43. Every stamped item of the three stamped docs says which changelog words should send someone back
+  //     to it, or why none could. A tree without the file, a fixture plugin, has nothing to hold.
+  const text = textOrNull(TERMS_JSON);
+  if (text === null) return;
+  let registry;
+  try {
+    registry = JSON.parse(text);
+  } catch (err) {
+    fail(`${TERMS_JSON}: not valid JSON — ${err.message}`);
+    return;
+  }
+  const docs = Object.fromEntries(STAMPED_DOCS.map((path) => [path, textOrNull(path)]).filter(([, body]) => body !== null));
+  for (const message of termsErrors(registry, docs)) fail(`${TERMS_JSON}: ${message}`);
+}
+
 function promiseP8(ctx) {
   const { root, fail, skillIds, skillPath, textOrNull } = ctx;
   // 38. Promise P8 (docs/design/README.md § 19): every standalone tool the promise lists ships as a
@@ -1895,6 +1914,7 @@ export const CHECKS = [
   { id: "40", title: "every relative markdown link names a file, and a heading that file has", run: relativeLinks },
   { id: "41", title: "every §M label cited has a definition", run: sectionLabels },
   { id: "42", title: "instruction text states its rules plainly", run: instructionStyle },
+  { id: "43", title: "every stamped platform fact names its retest terms", run: retestTerms },
 ];
 
 // Runs the registered checks, in CHECKS order, only those named when `ids` is given. An id no check is

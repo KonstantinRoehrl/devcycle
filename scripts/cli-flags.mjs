@@ -11,7 +11,7 @@
 // this module got wrong: a flat list of names had no room to say "takes no value", so every flag
 // was treated as value-taking and a valueless one swallowed the bare path meant for --dir.
 // `"repeat"` takes a value like `"value"` but keeps every occurrence, in argv order, as an array:
-// run-record's `--knob KEY=VALUE` is passed once per knob, and a last-wins `"value"` would keep one.
+// run-record's `--json KEY=VALUE` is passed once per field, and a last-wins `"value"` would keep one.
 const ARITIES = new Set(["value", "none", "repeat"]);
 
 // What `requireValues` may ask for. Opt-in so the consumers written before it keep their behaviour.
@@ -129,11 +129,10 @@ export function requireValue(flags, name, noun = "a path argument") {
 // capped a session corpus at nothing and printed a manifest indistinguishable from a fully mined
 // corpus.
 //
-// `min` is a parameter because the flags sharing this owner do not share a floor, and hardcoding
-// one broke the other: `--cap 0` asks for the same do-nothing run the coercion bug produced
-// silently, while `--max-sessions 0` carries the user-settable learnStalenessSessions knob and is
-// how a user asks to be nudged every cycle. The default stays 1, so a caller inherits the strict
-// floor and only a caller whose zero means something says so.
+// `min` is a parameter because the flags sharing this owner do not share a floor: `--cap 0` asks
+// for the same do-nothing run the coercion bug produced silently, while `--failures 0` in
+// model-policy.mjs means no attempt has failed yet. The default stays 1, so a caller inherits the
+// strict floor and only a caller whose zero means something says so.
 //
 // Builds on requireValue so the empty and missing-value half keeps one owner and one message, and
 // so a rejected value names its flag and its constraint at either floor.

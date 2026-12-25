@@ -1,0 +1,11 @@
+# A task whose files include a non-ASCII or quoted path cannot be recovered after an interrupted commit, because task-commit does not recognise its own commit
+- finding-kind: maintenance-finding
+- finding-id: runtime-defect:fdae4a29
+- culprit-kind: runtime-defect
+- severity: medium
+- confidence: suspected
+- affected-files: scripts/task-commit.mjs, scripts/task-dispatch.mjs
+- first-seen: 2026-12-25
+- last-seen: 2026-12-25
+- passes: 1
+- verify: 

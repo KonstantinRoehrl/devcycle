@@ -2,7 +2,7 @@
 // the P1-P12 rubric of spec §10 scored against its bars. Pure: it reads the rows doctor.mjs already
 // loaded and returns one object, never a file, a clock or the environment.
 import { usd, markdownTable } from "./doctor-format.mjs";
-import { rank } from "./model-pool.mjs";
+import { rank } from "./model-tiers.mjs";
 import { loadPolicy } from "./model-policy.mjs";
 
 /**

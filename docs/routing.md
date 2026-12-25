@@ -1,7 +1,7 @@
 # Routing — intent to entry point, and what each command may do
 
 The single owner of the user-facing surface. No existing reference fits: `${CLAUDE_PLUGIN_ROOT}/references/config.md`
-owns knobs and profiles, `references/model-routing.md` owns model routing,
+owns knobs, `references/model-routing.md` owns model routing,
 `${CLAUDE_PLUGIN_ROOT}/references/delegation.md` owns who does the work once a
 stage is running, and none of them maps a user's intent to an entry point or says what a command may
 do before its first confirmation. The table covers skills as well as commands: a skill is `read-only` or `confirm-first`, and
@@ -71,7 +71,7 @@ cost, depth and model routing — not the code), and from `learn` (distilling se
 rules — not assessing the repo). Its cross-pass memory — the per-finding
 `docs/devcycle/maintenance-findings/` store — is a devcycle-owned record of the kind the
 `read-only` definition above admits, not a write outside one: a pass writes it only through the
-playbook's step 8 — after a commit gate the user answers, on its own
+playbook's step 7 — after a commit gate the user answers, on its own
 `chore/maintenance-findings-<date>` branch in a worktree, pushed as a PR only on confirmation; or,
 when doc tracking vetoes committing it, uncommitted in the checkout with no gate asked. Whether
 that store is committed at all is the doc-tracking policy's call, never this class's (`${CLAUDE_PLUGIN_ROOT}/references/config.md` § Doc tracking, whose

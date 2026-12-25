@@ -20,19 +20,19 @@ Task boundaries are then drawn to three considerations: maximize parallelism
 self-contained, with exact interfaces pinned so concurrent implementers never need each other's
 history; when a brief cannot be made self-contained, the smaller context wins), and keep waves
 few and large (every wave boundary is a session restart under unattended drive, so each wave
-line after the first says in parentheses why it waits). Every task is drafted per `references/plan-task-format.md` under every engine: it owns the
+line after the first says in parentheses why it waits). Every task is drafted per
+`references/plan-task-format.md`, which owns the
 template (`Files`, `Interfaces`, the `Quality constraints` line and the per-task declaration
 lines: `Dependencies` derived from what's actually consumed and `Evidence` in one of the three classes
 evidence.md owns), No
-placeholders and the per-task checks. At `lean`/`standard` the playbook's Plan Mechanics section
-supplies the plan header and the self-review; at `thorough` the `superpowers:writing-plans`
-sub-skill supplies those mechanics instead, with rules this playbook
-always keeps regardless: the executor named in the plan header is always `executing-waves.md`,
-the header names the repo's whole verification gate as one `**Verification gate:**` command — the
-single command every test-class task's evidence captures and the green gate re-runs — no task
-ever carries a commit step, and the plan gate below runs on the finished plan.
+placeholders and the per-task checks. The playbook's own Plan mechanics section supplies the plan
+header and the self-review, with no upstream planning skill loaded: the executor named in the plan
+header is `executing-waves.md`, the header names the repo's whole verification gate as one
+`**Verification gate:**` command — the single command every test-class task's evidence captures and
+the green gate re-runs — no task carries a commit step, and the plan gate below runs on the finished
+plan.
 
-Three rules hold under both engines. A planner derives each task's `Files` block by running
+Three rules hold for every plan. A planner derives each task's `Files` block by running
 `scripts/blast-radius-check.mjs --scan` on the files the task modifies: an advisory pass over every
 text code file, not only JS/TS/Python, that matches the symbols each file declares (plus any
 `--symbol` given) and its basename with or without the extension, and tags each referencer `test`,
@@ -139,7 +139,7 @@ flowchart TD
 Playbook-internal — for where Planning sits in the pipeline, see
 [docs/pipeline/](../../pipeline/README.md).
 
-## Projected cost, the budget and resume
+## Projected cost and resume
 
 At the task cut, planning prints the projected cost of the strategy the decision table chose,
 before any drafter runs: dispatches, tokens and dollars, by role. The projection comes from
@@ -150,12 +150,9 @@ the session on the model the run uses, and every fast-tier drafter and edge chec
 [`references/model-policy.json`](../../../references/model-policy.json) resolves the fast tier to under that
 session.
 
-The `planningBudgetUSD` knob ([`docs/configuration/README.md`](../../configuration/README.md))
-sets a dollar ceiling, and its default of `0` sets none. When the projection exceeds the ceiling,
-planning asks one question with three answers: **proceed**, **switch strategy** or **reduce
-scope**. While the estimate is uncalibrated, the question labels the figure as such. Whether it is
-calibrated is decided by the passes recorded in [`scripts/plan-cost.mjs`](../../../scripts/plan-cost.mjs)
-(`CALIBRATION`, `isCalibrated`). It records none yet. `scripts/cost-model-fit.mjs` reads each replay's
+The printed figure says whether it is calibrated, which is decided by the passes recorded in
+[`scripts/plan-cost.mjs`](../../../scripts/plan-cost.mjs) (`CALIBRATION`, `isCalibrated`). It records
+none yet, so every figure is labelled uncalibrated. `scripts/cost-model-fit.mjs` reads each replay's
 recorded estimate, so it still reports 0 of 2 passes within ±35%. Re-projected offline with fast dispatches
 priced as the policy runs them, over the replays whose old figure reproduced, the `phase3` pass's worst miss
 is +28.1%, but the large-entry pass's is still +428.7%, so the estimate stays advisory (decision log,

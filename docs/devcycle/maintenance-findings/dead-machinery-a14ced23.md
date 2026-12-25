@@ -1,0 +1,11 @@
+# The routing-rule machinery runs against an empty rule list with no date at which empty counts as the answer
+- finding-kind: maintenance-finding
+- finding-id: dead-machinery:a14ced23
+- culprit-kind: dead-machinery
+- severity: low
+- confidence: verified
+- affected-files: references/model-policy.json, scripts/model-policy.mjs, scripts/routing-bar.mjs
+- first-seen: 2026-12-25
+- last-seen: 2026-12-25
+- passes: 1
+- verify: 

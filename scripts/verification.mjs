@@ -4,7 +4,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import platform from "../workflows/lib/platform.js";
 import { runsObserved, isIso } from "./journal.mjs";
-import { readPolicy, severityPercentile, derivedSeverityThreshold } from "./reinforcement-policy.mjs";
+import { readPolicy, derivedSeverityThreshold } from "./reinforcement-policy.mjs";
 import { lessonKind, isConsolidated } from "./lessons.mjs";
 
 const PLUGIN_ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -151,11 +151,11 @@ export function retirementEligibility({ kind, rung, consolidated, verdict, scrip
 export function verify(promotions, journalEvents, opts = {}) {
   const { runCheck = skipRunCheck, root = process.cwd(),
     timeoutMs = VERIFY_TIMEOUT_MS, maxBuffer = VERIFY_MAX_BUFFER,
-    policy = readPolicy(), costByKey = {}, profile = "standard" } = opts;
-  // One cutoff per call: the profile's severity percentile of the priced corpus, or null when the
+    policy = readPolicy(), costByKey = {} } = opts;
+  // One cutoff per call: the policy's severity percentile of the priced corpus, or null when the
   // corpus is below minPricedKeysForPercentile (read downstream as the recurrence bar, never $0).
   const severityCutoff = derivedSeverityThreshold(
-    Object.values(costByKey), severityPercentile(policy, profile), policy.minPricedKeysForPercentile);
+    Object.values(costByKey), policy.severityPercentile, policy.minPricedKeysForPercentile);
   const scored = promotions.filter((p) => !p.lifecycle && p.culpritId);
   const scoreboard = [], escalation = [], retirement = [], reinforcement = [];
   const byList = { escalation, reinforcement };

@@ -1,0 +1,11 @@
+# Six tests bound wall-clock time with absolute limits; the tightest failed once under load in this pass
+- finding-kind: maintenance-finding
+- finding-id: flaky-test:7070f4c0
+- culprit-kind: flaky-test
+- severity: low
+- confidence: verified
+- affected-files: tests/unit/program-text.test.mjs, tests/unit/block-destructive-git.test.mjs, tests/unit/drive-execution.test.mjs, tests/unit/agent-cli.test.mjs
+- first-seen: 2026-12-25
+- last-seen: 2026-12-25
+- passes: 1
+- verify: 

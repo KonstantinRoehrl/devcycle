@@ -125,8 +125,9 @@ test("user_config check: a declared knob inside a command's resolver invocation 
     dir,
     "commands/cycle.md",
     readFileSync(join(dir, "commands/cycle.md"), "utf8") +
-      "\n```\nnode \"${CLAUDE_PLUGIN_ROOT}/scripts/resolve-knobs.mjs\" \\\n  --profile '${user_config.profile}'\n```\n"
+      "\n```\nnode \"${CLAUDE_PLUGIN_ROOT}/scripts/resolve-knobs.mjs\" \\\n  --gitPolicy '${user_config.gitPolicy}'\n```\n"
   );
+  withUserConfig(dir, fixedSetKnobs());
   rebaseline(dir);
   ok(checkResult(dir, ["2"]));
 });
@@ -149,7 +150,8 @@ for (const [where, rel, body] of [
 test("user_config check: a resolver invocation copied into a playbook still fails — only command text is templated", () => {
   const dir = makePluginFixture();
   writeInto(dir, "scripts/resolve-knobs.mjs", "");
-  playbook(dir, "```\nnode \"${CLAUDE_PLUGIN_ROOT}/scripts/resolve-knobs.mjs\" \\\n  --profile '${user_config.profile}'\n```\n");
+  playbook(dir, "```\nnode \"${CLAUDE_PLUGIN_ROOT}/scripts/resolve-knobs.mjs\" \\\n  --gitPolicy '${user_config.gitPolicy}'\n```\n");
+  withUserConfig(dir, fixedSetKnobs());
   failsWith(checkResult(dir, ["2"]), /playbooks\/demoing-things\.md/, /outside the resolve-knobs\.mjs invocation/);
 });
 
@@ -186,7 +188,7 @@ test("user_config check: an unreadable knob list fails loudly rather than skippi
 });
 
 test("manifest check: a userConfig entry whose type is outside Claude Code's allowed set fails, naming the knob and the type", () => {
-  // Regression guard for 0.17.0: learnStalenessSessions/Days shipped with type "integer",
+  // Regression guard for 0.17.0: two settings shipped with type "integer",
   // which the plugin loader rejects (allowed: string|number|boolean|directory|file), so the
   // whole plugin failed to load on update. validate.mjs must catch an invalid manifest type
   // before it ships, not the user's loader after release.
@@ -253,9 +255,8 @@ const withUserConfig = (dir, userConfig) =>
   );
 const stringKnob = (fields) => ({ type: "string", title: "Knob", description: "Fixture knob.", ...fields });
 
-// The four fixed-set knobs as `/plugin configure` must list them: exactly the resolver's values.
+// The fixed-set knobs as `/plugin configure` must list them: exactly the resolver's values.
 const FIXED_SET_OPTIONS = {
-  profile: { default: "standard", options: ["lean", "standard", "thorough"] },
   gitPolicy: { default: "local-commits-only", options: ["local-commits-only", "push-allowed", "open-pr"] },
   docTrackingPolicy: { default: "standard", options: ["all-local", "standard", "all-tracked"] },
   onDeviceGate: { default: "auto", options: ["auto", "human-required", "auto-ok"] },
@@ -285,10 +286,10 @@ test("manifest check: an options list the plugin loader would reject fails, nami
 
 test("manifest check: a fixed-set knob whose options differ from the resolver's values fails, naming the knob and the expected list", () => {
   for (const [shape, key, fields] of [
-    ["missing", "profile", { default: "standard" }],
+    ["missing", "onDeviceGate", { default: "auto" }],
     ["a value short", "gitPolicy", { default: "local-commits-only", options: ["local-commits-only", "open-pr"] }],
     ["out of order", "docTrackingPolicy", { default: "standard", options: ["standard", "all-local", "all-tracked"] }],
-    ["auto on a knob whose values lack it", "profile", { default: "auto", options: ["auto", "lean", "standard", "thorough"] }],
+    ["auto on a knob whose values lack it", "gitPolicy", { default: "auto", options: ["auto", "local-commits-only", "push-allowed", "open-pr"] }],
   ]) {
     const dir = makePluginFixture();
     withUserConfig(dir, fixedSetKnobs({ [key]: fields }));
@@ -303,8 +304,8 @@ test("manifest check: fixed-set options matching the resolver pass, and knobs ou
   const dir = makePluginFixture();
   withUserConfig(dir, {
     ...fixedSetKnobs(),
-    implementerModel: stringKnob({ default: "auto" }),
-    learnSessionCap: { type: "number", title: "n", default: 100, description: "d" },
+    subagentModel: stringKnob({ default: "auto" }),
+    drivePlugins: stringKnob({ default: "none" }),
   });
   ok(checkResult(dir, ["manifests"]));
 });
@@ -318,7 +319,7 @@ test("devcycle: reference check: names resolving to an agent or a command all pa
   writeInto(dir, "references/config.md", "# Config\n");
   playbook(
     dir,
-    "Dispatch `devcycle:task-reviewer` with the `taskReviewerModel` per `references/config.md`, resume via `/devcycle:cycle`.\n" +
+    "Dispatch `devcycle:task-reviewer` with the `subagentModel` per `references/config.md`, resume via `/devcycle:cycle`.\n" +
       readSection("config.md")
   );
   rebaseline(dir);
@@ -970,7 +971,7 @@ test("state-file check: a resume.md that declares no template fails instead of g
 // not a copy of the working tree. The playbook below stands for the commands and references that
 // name the flags in the shipped surface, and the slugs keep their shipped entries under the
 // fixture's own stage enum.
-const RUN_RECORD_FLAGS = ["plugin-version", "plugin-sha", "profile", "knob", "sessionId", "driven", "stage"];
+const RUN_RECORD_FLAGS = ["plugin-version", "plugin-sha", "knobs", "sessionId", "driven", "stage"];
 const makeRunRecordFixture = () => {
   const dir = makePluginFixture();
   for (const rel of ["tests/fixtures/run-record.schema.json", "tests/fixtures/run-record.golden.jsonl"])
@@ -1085,21 +1086,35 @@ test("check 13 rule 2 fails when the schema declares a field no surface file's r
   assert.match(r.stdout + r.stderr, /orphanField/);
 });
 
-test("check 13 rule 2 fails when no surface instruction names --knob for the knobs field, and passes once one does", () => {
-  // Failing half: a surface whose every --knob became a longer flag that merely starts with it
-  // (--knobs, wave-setup.mjs's flag) must not be waved through.
+test("check 13 rule 2 fails when no surface instruction names --knobs for the knobs field, and passes once one does", () => {
+  // Failing half: a surface whose every --knobs became a longer flag that merely starts with it
+  // must not be waved through.
   const failDir = makeRunRecordFixture();
   const path = join(failDir, "playbooks/demoing-things.md");
-  writeFileSync(path, readFileSync(path, "utf8").replaceAll("--knob ", "--knobs "));
+  writeFileSync(path, readFileSync(path, "utf8").replaceAll("--knobs ", "--knobs-extra "));
   rebaseline(failDir);
   const rFail = checkResult(failDir, ["13"]);
   assert.notStrictEqual(rFail.status, 0);
   assert.match(rFail.stdout + rFail.stderr, /knobs/);
 
-  // Passing half: the unmodified fixture surface names --knob.
+  // Passing half: the unmodified fixture surface names --knobs.
   const passDir = makeRunRecordFixture();
   const rPass = checkResult(passDir, ["13"]);
   assert.strictEqual(rPass.status, 0, rPass.stdout + rPass.stderr);
+});
+
+test("check 13 rule 2 fails on a run-record.mjs new instruction that carries no --knobs, though the flag is named elsewhere", () => {
+  const mint = (flags) => `Mint: \`node "\${CLAUDE_PLUGIN_ROOT}/scripts/run-record.mjs" new --plugin-version <v>\n${flags}\`.\n`;
+  const outcome = (flags) => {
+    const dir = makeRunRecordFixture();
+    const path = join(dir, "playbooks/demoing-things.md");
+    writeFileSync(path, readFileSync(path, "utf8") + mint(flags));
+    rebaseline(dir);
+    return checkResult(dir, ["13"]);
+  };
+  failsWith(outcome("--plugin-sha <sha>"), /demoing-things\.md: a run-record\.mjs new instruction names no --knobs/);
+  const carried = outcome("--knobs '<the knobs: line>'");
+  assert.strictEqual(carried.status, 0, carried.stdout + carried.stderr);
 });
 
 test("check 13 catches a minimum that is not a number", () => {
@@ -2245,7 +2260,7 @@ test("dispatch-governance check: a citation in one step does not govern an unrel
   playbook(
     dir,
     "## The walk\n\n" +
-      "1. **Derive parameters.** Resolve the model from the `implementerModel` knob.\n\n" +
+      "1. **Derive parameters.** Resolve the model from the `subagentModel` knob.\n\n" +
       "2. **Light review.** Dispatch exactly ONE `devcycle:task-reviewer` subagent with the diff.\n"
   );
   const { status, stderr } = checkResult(dir, ["23"]);
@@ -2291,7 +2306,7 @@ const reinforcementPolicyFixture = (dir, policy) => {
 test("reinforcement-policy check: a policy whose win bar is not strictly above the culprit bar fails, naming the file", () => {
   const dir = makePluginFixture();
   reinforcementPolicyFixture(dir, {
-    severityPercentileByProfile: { lean: 70, standard: 60, thorough: 50 },
+    severityPercentile: 60,
     culpritRecurrenceBar: 3,
     winRecurrenceBar: 3,
     graduationRuns: 3,
@@ -2446,7 +2461,7 @@ const ROLE_POLICY = {
   dispatchForm: "alias", fastFamily: "sonnet",
   roles: {
     driver: { layer: "Node script", default: "none: model-free", tier: "none", knob: null, effort: null },
-    implementer: { layer: "subagent", default: "fast; session tier on a signal", tier: "auto", knob: "implementerModel", effort: "inherit", limits: { maxFiles: 5 } },
+    implementer: { layer: "subagent", default: "fast; session tier on a signal", tier: "auto", knob: "subagentModel", effort: "inherit", limits: { maxFiles: 5 } },
   },
 };
 const withRoles = (dir, rows = rolesTableRows(ROLE_POLICY)) => {
@@ -2562,6 +2577,26 @@ test("volatile-fact stamp check: an unstamped note section, Facts row or code ow
   failsWith(checkResult(withFactOwners({ notes: "# Notes\n\n## (a) One\n\nBody.\n" }), ["37"]), /docs\/platform-notes\.md: § \(a\) does not open with a parseable/);
   failsWith(checkResult(withFactOwners({ facts: FACTS_MD.replace(FACT_STAMP, "unchecked") }), ["37"]), /references\/platform-sources\.md § Facts: row bash-timeout-ceiling: unparseable stamp "unchecked"/);
   failsWith(checkResult(withFactOwners({ pricing: "export const X = 1;\n" }), ["37"]), /scripts\/pricing\.mjs: carries no verified stamp/);
+});
+
+// --- check 43: retest terms ---
+
+const withTerms = (items, body) => {
+  const dir = withFactOwners();
+  writeInto(dir, "docs/platform-assumptions/retest-terms.json", body ?? JSON.stringify({ readThrough: "2.1.334", items }));
+  return dir;
+};
+const NOTE_TERMS = { "docs/platform-notes.md": { "(a)": { terms: ["userConfig"] } } };
+const FACT_TERMS = { "references/platform-sources.md": { "bash-timeout-ceiling": { terms: [], reason: "a tool schema value" } } };
+
+test("retest terms check: a covered item passes, and a tree without the file is not checked", () => {
+  ok(checkResult(withTerms({ ...NOTE_TERMS, ...FACT_TERMS }), ["43"]));
+  ok(checkResult(withFactOwners(), ["43"]));
+});
+
+test("retest terms check: a stamped item without an entry, or a broken file, fails naming the file", () => {
+  failsWith(checkResult(withTerms(NOTE_TERMS), ["43"]), /docs\/platform-assumptions\/retest-terms\.json: references\/platform-sources\.md: stamped item "bash-timeout-ceiling" has no entry/);
+  failsWith(checkResult(withTerms(null, "{"), ["43"]), /docs\/platform-assumptions\/retest-terms\.json: not valid JSON/);
 });
 
 // One-way gate (assessment A1): a trim passes with the fixture unchanged, growth past a ceiling fails,
@@ -2758,7 +2793,7 @@ test("validate --check refuses a command line it cannot classify instead of runn
 test("registry: every check is registered once, after the first half, and no reserved number is reused", () => {
   const ids = CHECKS.map((c) => c.id);
   assert.deepEqual(ids.slice(21), ["15", "17", "18", "19", "20", "21", "22", "23", "24", "25", "record-stores", "26", "27",
-    "29", "30", "31", "32", "34", "35", "36", "37", "38", "39", "40", "41", "42"]);
+    "29", "30", "31", "32", "34", "35", "36", "37", "38", "39", "40", "41", "42", "43"]);
   assert.deepEqual(RESERVED_CHECK_IDS, ["16", "28", "33"]);
   for (const id of RESERVED_CHECK_IDS) assert.ok(!ids.includes(id), `reserved check ${id} is registered`);
 });

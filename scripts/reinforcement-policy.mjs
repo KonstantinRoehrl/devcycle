@@ -19,14 +19,9 @@ export function parsePolicy(text) {
   try { policy = JSON.parse(m[1]); }
   catch (e) { throw new Error(`reinforcement-policy: block is not valid JSON — ${e.message}`); }
 
-  const table = policy.severityPercentileByProfile;
-  if (!table || typeof table !== "object")
-    throw new Error("reinforcement-policy: severityPercentileByProfile missing");
-  for (const profile of ["lean", "standard", "thorough"]) {
-    const p = table[profile];
-    if (!Number.isFinite(p) || p <= 0 || p >= 100)
-      throw new Error(`reinforcement-policy: severityPercentileByProfile.${profile} must be in (0,100), got ${JSON.stringify(p)}`);
-  }
+  const percentile = policy.severityPercentile;
+  if (!Number.isFinite(percentile) || percentile <= 0 || percentile >= 100)
+    throw new Error(`reinforcement-policy: severityPercentile must be in (0,100), got ${JSON.stringify(percentile)}`);
   for (const key of ["culpritRecurrenceBar", "winRecurrenceBar", "graduationRuns", "minPricedKeysForPercentile"]) {
     if (!Number.isInteger(policy[key]) || policy[key] < 1)
       throw new Error(`reinforcement-policy: ${key} must be an integer >= 1, got ${JSON.stringify(policy[key])}`);
@@ -52,11 +47,6 @@ export function parsePolicy(text) {
 
 export function readPolicy(path = DEFAULT_POLICY_PATH) {
   return parsePolicy(readFileSync(path, "utf8"));
-}
-
-export function severityPercentile(policy, profile) {
-  const table = policy.severityPercentileByProfile;
-  return table[profile] ?? table.standard;
 }
 
 export function derivedSeverityThreshold(costValues, percentile, minKeys) {

@@ -1,0 +1,11 @@
+# The decision log is 502 KB, ships with every install and has no size ceiling
+- finding-kind: maintenance-finding
+- finding-id: unbounded-growth:6ee976bc
+- culprit-kind: unbounded-growth
+- severity: medium
+- confidence: verified
+- affected-files: docs/decisions/README.md
+- first-seen: 2026-12-25
+- last-seen: 2026-12-25
+- passes: 1
+- verify: 

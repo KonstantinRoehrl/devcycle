@@ -1,0 +1,11 @@
+# The platform notes still give the invocation of a workflow file that was deleted on 2026-12-19
+- finding-kind: maintenance-finding
+- finding-id: docs-drift:8244a2ea
+- culprit-kind: docs-drift
+- severity: low
+- confidence: verified
+- affected-files: docs/platform-notes.md
+- first-seen: 2026-12-25
+- last-seen: 2026-12-25
+- passes: 1
+- verify: 
