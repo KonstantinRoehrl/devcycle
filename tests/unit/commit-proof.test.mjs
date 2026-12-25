@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { existsSync, lstatSync, mkdirSync, readFileSync, readlinkSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import platform from "../../workflows/lib/platform.js";
-import { LIMIT_PREFIX, linkPath, proofFooter, proofLine, proveCommit, proveTwice, provesGreen, removeProofLinks } from "../../scripts/commit-proof.mjs";
+import { LIMIT_PREFIX, linkPath, proofFooter, proofLine, proveCommit, proveTwice, provesGreen, removeProofLinks, removeProofWorktree } from "../../scripts/commit-proof.mjs";
 import { writeCapture } from "../../scripts/evidence-capture.mjs";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { makeRepo, commitAll, writeInto, sh } from "./helpers.mjs";
@@ -420,5 +420,38 @@ test("without proof paths a gate reading an ignored build directory stays red, a
     assert.deepEqual(limits, []);
   } finally {
     rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("proveTwice takes a first run made elsewhere: a green one runs nothing, a red one is rerun once", () => {
+  const dir = repo();
+  try {
+    const sha = rev(dir, "HEAD");
+    const first = (status) => ({ ...proveCommit(dir, sha, `exit ${status}`), marker: true });
+    const green = proveTwice(dir, sha, "exit 9", { first: first(0) });
+    assert.deepEqual([green.run.status, green.runs.length, green.marker], [0, 1, true]);
+    const red = proveTwice(dir, sha, "exit 0", { first: first(4) });
+    assert.deepEqual([red.run.status, red.runs.map((r) => r.status), red.marker], [0, [4, 0], undefined]);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("removeProofWorktree takes away a worktree git still holds locked, as a run killed while adding one leaves it", () => {
+  // Without its `.git` file git refuses to remove the worktree until the directory is gone too.
+  for (const dotGit of ["written", "not yet written"]) {
+    const dir = repo();
+    const wt = makeTempDir("devcycle-proof-locked-");
+    try {
+      sh("git", ["worktree", "add", "--quiet", "--detach", wt, "HEAD"], { cwd: dir });
+      sh("git", ["worktree", "lock", wt], { cwd: dir });
+      if (dotGit === "not yet written") rmSync(join(wt, ".git"));
+      removeProofWorktree(dir, wt);
+      assert.equal(worktrees(dir), 1, dotGit);
+      assert.equal(existsSync(wt), false, dotGit);
+    } finally {
+      rmSync(wt, { recursive: true, force: true });
+      rmSync(dir, { recursive: true, force: true });
+    }
   }
 });

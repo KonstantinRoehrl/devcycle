@@ -5,7 +5,8 @@
 // script's own run of the task's gate command (--test-cmd), never a
 // report's word, against the commit it has just made: scripts/commit-proof.mjs runs it in a scratch
 // worktree detached at that commit, where no sibling's uncommitted edit reaches it, and a red proof
-// takes the commit back.
+// takes the commit back. A proof scripts/early-proof.mjs started for that same content stands in for the
+// first run; a narrowed gate never takes one.
 // Each commit carries a `Devcycle-Task: <run>/<task>` trailer, so a re-run after a crash finds it
 // and appends only the ledger and run-record lines still missing instead of committing twice.
 import { readFileSync } from "node:fs";
@@ -16,7 +17,8 @@ import { gateCommand, proofPaths, taskFileMap } from "./task-files.mjs";
 import { field } from "./md-field.mjs";
 import { writeCapture } from "./evidence-capture.mjs";
 import { proofFooter, proveCommit, proveTwice, provesGreen } from "./commit-proof.mjs";
-import { commitPaths, missingGatePaths } from "./gate-paths.mjs";
+import { changedTaskFiles, commitPaths, missingGatePaths } from "./gate-paths.mjs";
+import { cancelEarlyProof, takeEarlyProof } from "./early-proof.mjs";
 import { LockTimeoutError, withFileLock } from "./file-lock.mjs";
 import { eachRecord } from "./jsonl.mjs";
 import { ANSWERS_FILE, narrowingAnswered, readAnswerRecords } from "./hold-answers.mjs";
@@ -133,6 +135,7 @@ const gateCapture = (task) => `.devcycle/evidence/${task}-gate.txt`;
 const PARENT_PREFIX = "# devcycle-proof-parent:";
 const PARENT_CMD_PREFIX = "# devcycle-proof-parent-cmd:";
 const NARROWED_PREFIX = "# devcycle-proof-narrowed:";
+const EARLY_PREFIX = "# devcycle-proof-early:";
 
 function provenAlready(root, task, sha) {
   try {
@@ -158,36 +161,6 @@ function undoCommit(root, branchName, sha) {
   const added = paths("A");
   if (added.length) gitOut(root, ["add", "-N", "--", ...added]);
   return true;
-}
-
-// The task's changed Files the commit names, and those `git add` must take: all but a path already
-// gone from the index — a staged deletion, a staged rename's source — which `git add` refuses as
-// matching nothing. A path new to the index and since deleted from the work tree — added, renamed or
-// copied, then removed — is no change against HEAD: `git add` drops it from the index, after which
-// git knows it nowhere and a commit naming it fails. `-z` keeps paths verbatim; a rename's or copy's
-// source path follows its entry as a field of its own. Either status column may carry the R — X for a
-// staged rename, Y for a work-tree one `git add -N <new>` made visible — and a renamed-away Files path
-// is a deletion the commit takes.
-function changedTaskFiles(cwd, files) {
-  const fields = gitOut(cwd, ["status", "--porcelain=v1", "-z", "--untracked-files=all", "--", ...files]).split("\0");
-  const changed = [];
-  const toAdd = [];
-  const take = (path, { add = true, commit = true } = {}) => {
-    if (!files.has(path)) return;
-    if (commit) changed.push(path);
-    if (add) toAdd.push(path);
-  };
-  for (let i = 0; i < fields.length; i++) {
-    const entry = fields[i];
-    if (!entry) continue;
-    const [x, y] = entry;
-    take(entry.slice(3), { add: x !== "D", commit: !(/[ARC]/.test(x) && y === "D") });
-    if (!/[RC]/.test(x + y)) continue;
-    const source = fields[++i];
-    if (y === "R") take(source);
-    else if (x === "R") take(source, { add: false });
-  }
-  return { changed, toAdd };
 }
 
 function appendRows({ toplevel, run }, specs) {
@@ -271,7 +244,7 @@ function unaccepted(entries, task) {
   return decided > at ? null : verdict;
 }
 
-function recordCommit(ctx, sha) {
+function recordCommit(ctx, sha, proof) {
   const { ledgerPath, task } = ctx;
   const appended = [];
   if (appendLedgerLine(ledgerPath, { task, event: "committed", outcome: "green gate passed", ref: sha }).appended)
@@ -279,7 +252,7 @@ function recordCommit(ctx, sha) {
   const committed = latestKeyed(ledgerPath, task, "committed");
   appended.push(...appendRows(ctx, [
     ["event", { event: "gate-pass-clean", stage: "execution", task, culprit: null, ts: committed.stamp }, ["event", "task"]],
-    ["commit", { taskId: task, sha }, ["taskId", "sha"]],
+    ["commit", { taskId: task, sha, ...(proof && { proof }) }, ["taskId", "sha"]],
   ]));
   return [...appended, ...reconcileGateRows(ctx)];
 }
@@ -291,15 +264,24 @@ function recordCommit(ctx, sha) {
 // branch's index, so with another branch checked out a red stops at `branch-mismatch` and the commit stays.
 function proveAndRecord(ctx, sha, action, result) {
   const { root, task } = ctx;
-  const { proof, limits, unrunnable, run, runs } = proveTwice(root, sha, ctx.proofCmd, { proofPaths: ctx.proofPaths });
+  let early = null;
+  if (ctx.narrowTestCmd === undefined) early = takeEarlyProof(root, { task, sha, gate: ctx.proofCmd, proofPaths: ctx.proofPaths });
+  else cancelEarlyProof(root);
+  const { proof, limits, unrunnable, run, runs, earlySha } = proveTwice(root, sha, ctx.proofCmd, { proofPaths: ctx.proofPaths, first: early });
   const rerun = runs.length > 1;
-  const notes = ctx.narrowTestCmd === undefined ? [] : [`${NARROWED_PREFIX} plan gate=${ctx.testCmd}`];
+  // Only the early run carries `earlySha`: a rerun that decides is a fresh one.
+  const source = earlySha ? "early" : "fresh";
+  const notes = [
+    ...(ctx.narrowTestCmd === undefined ? [] : [`${NARROWED_PREFIX} plan gate=${ctx.testCmd}`]),
+    ...(earlySha ? [`${EARLY_PREFIX} sha=${earlySha}`] : []),
+  ];
   const footer = proofFooter({ proof, limits, proofPaths: ctx.proofPaths, notes });
   const evidenceRef = writeCapture(root, gateCapture(task), runs, footer);
   if (run.status === 0) {
     const retried = rerun ? recordGateNote(ctx, GATE_RETRIED_OUTCOME, evidenceRef) : [];
     const narrowed = ctx.narrowTestCmd === undefined ? [] : recordGateNote(ctx, gateNarrowedOutcome(ctx.testCmd), evidenceRef);
-    return result(action, { gate: "pass", sha, ...(rerun && { retried: true }), appended: [...retried, ...narrowed, ...recordCommit(ctx, sha)] });
+    const appended = [...retried, ...narrowed, ...recordCommit(ctx, sha, source)];
+    return result(action, { gate: "pass", sha, proof: source, ...(rerun && { retried: true }), appended });
   }
   if (latestKeyed(ctx.ledgerPath, task, "committed")?.ref === sha)
     return result(unrunnable ? "proof-unrunnable" : "unproven-commit", { gate: "fail", sha, ...(unrunnable && { reason: run.output.trim() }), appended: [] });
