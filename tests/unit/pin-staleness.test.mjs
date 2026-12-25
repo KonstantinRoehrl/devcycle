@@ -29,6 +29,12 @@ test("a pin is stale from the day after the limit, and a date in the future is r
   assert.deepEqual(stalePins(all, "2026-02-15").map((p) => p.name), ["newer"]);
 });
 
+test("a date one day ahead of the UTC date passes, since it can already be that day locally, and two days ahead does not", () => {
+  assert.deepEqual(stalePins(all, "2026-02-28"), []);
+  assert.deepEqual(stalePins(all, "2026-02-27").map((p) => [p.name, p.ageDays]), [["newer", -2]]);
+  assert.match(report(all, "2026-02-27").text, /newer v2\.1, last checked 2026-03-01, a date after today/);
+});
+
 test("the report names each stale pin, its file and what to do, and passes when none is stale", () => {
   const stale = report(all, "2026-04-02");
   assert.equal(stale.code, 1);

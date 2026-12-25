@@ -28,10 +28,11 @@ export function pins({ registry, nodePin }) {
 }
 
 // A date after today is reported too: it would otherwise keep a pin unexamined for as long as the typo reaches.
+// One day ahead passes: today is the UTC date, and a checkedOn written in local time can already be the next day.
 export function stalePins(list, today) {
   return list
     .map((pin) => ({ ...pin, ageDays: (Date.parse(today) - Date.parse(pin.checkedOn)) / DAY_MS }))
-    .filter(({ ageDays }) => ageDays > MAX_AGE_DAYS || ageDays < 0);
+    .filter(({ ageDays }) => ageDays > MAX_AGE_DAYS || ageDays < -1);
 }
 
 export function nodePinErrors(nvmrc, nodePin) {
