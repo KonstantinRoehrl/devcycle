@@ -9,6 +9,7 @@
 // across the whole surface — commands, playbooks, references, agents and workflows — and
 // belong to no single script. Adding new assertions here is the intended path:
 // they go in this file rather than a parallel golden-path suite.
+import { DECLINE_LABELS, GO_LABELS } from "../../hooks/lib/drive-start.mjs";
 import { INTEGRATION_BRANCHES } from "../../scripts/branch-names.mjs";
 import { CURRENT_FORMAT } from "../../scripts/cycle-format.mjs";
 import test from "node:test";
@@ -2783,6 +2784,13 @@ test("the start path sends the absolute start alone, and handles a pause before 
   const denied = start.indexOf('! node "<absolute plugin root>/scripts/drive-execution.mjs"');
   assert.ok(alone > -1 && start.indexOf("`echo`", sent) > -1, "the start may be wrapped in another command, which the hooks module does not approve");
   assert.ok(alone < pause && pause < denied, "the start path must say what to do on a pause, between the sent start and the denial's ! line");
+});
+
+test("the answers the hooks module reads before approving a start are options drive.md offers", () => {
+  const drive = read("references/drive.md");
+  const offered = sectionText(drive, "drive-actions") + sectionText(drive, "answering-a-stopped-run");
+  for (const label of [...GO_LABELS, ...DECLINE_LABELS])
+    assert.ok(offered.includes(`**${label}**`), `no question in drive.md offers "${label}", which hooks/lib/drive-start.mjs reads`);
 });
 
 test("the stopped-run call in drive.md marks the handoff and cites the push rule handoff.md owns", () => {

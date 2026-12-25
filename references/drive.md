@@ -137,7 +137,9 @@ In this order, never dispatching a task from this session:
    `node "${CLAUDE_PLUGIN_ROOT}/scripts/drive-execution.mjs" --state "<absolute state path>" --detach --plugins <drive.plugins>`.
    Send it as a Bash call of its own, exactly as written, with the plugin root and state path absolute:
    no `cd`, variable, `echo` or other command around it. In auto mode the hooks module approves
-   exactly that call on an opted-in cycle; any other shape goes to auto mode's classifier.
+   exactly that call for the session's own opted-in cycle (the nearest state file at or above its
+   project root), and not while a driver stop waits on the user (`docs/decisions/README.md`,
+   2026-12-25); any other shape goes to auto mode's classifier.
    - It prints `{"pid":<n>,"log":".devcycle/drive.log","logOffset":<n>}` once the driver holds
      its lock and has marked the previous result handled: keep `logOffset`, then mark the handoff
      ready:

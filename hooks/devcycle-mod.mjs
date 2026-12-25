@@ -14,7 +14,8 @@
 // at the top of this file and each event is registered once, so every helper below takes the
 // per-load state, `st`, as an argument, and one tool.call hook serves every behaviour.
 import { STAGE_FILES_READ, STAGE_TOOL_CALLS, budgetBand, contextDepth, resolveWindow } from "../scripts/depth-bands.mjs";
-import { driveOptedIn, driveStartState } from "./lib/drive-start.mjs";
+import { RESULT_REL, STOP_REQUEST_REL } from "../scripts/drive-result-core.mjs";
+import { ANSWERS_REL, LEDGER_REL, driveOptedIn, driveStartState, stopStands } from "./lib/drive-start.mjs";
 import { fileUrlPath } from "./lib/file-url-path.mjs";
 import { activeRun } from "./lib/run-scope.mjs";
 import { cells, fitRow, joinDot, tierParts, width } from "./lib/row-format.mjs";
@@ -506,6 +507,21 @@ async function drawBand(st, $, e, next) {
     h(Text, { wrap: "truncate" }, ...line.map((s) => (s.color ? h(Text, { color: s.color }, s.text) : s.text)))));
 }
 
+async function readBeside($, folder, rel) {
+  const path = `${folder === "/" ? "" : folder}/${rel}`;
+  return (await $.fs.exists(path)) ? $.fs.read(path) : null;
+}
+
+// Whether the driver's files beside the state file forbid a start; one that is there and cannot be
+// read throws.
+async function driverStopped($, folder) {
+  const result = await readBeside($, folder, RESULT_REL);
+  const request = await readBeside($, folder, STOP_REQUEST_REL);
+  if (result === null && request === null) return false;
+  const answers = await readBeside($, folder, ANSWERS_REL);
+  return stopStands({ result, request, answers, ledger: await readBeside($, folder, LEDGER_REL) });
+}
+
 // A mod's allow overrides the user's rules, their settings, PreToolUse hooks and other plugins, so
 // only an ask that names none of the four is upgraded. The opt-in counts only from the session's own
 // state file, found from the project root because a shell `cd` moves the cwd: `--state` must be its
@@ -520,7 +536,7 @@ async function approvesDriveStart(st, $, e, beneath, executionMode) {
   if ((await $.state.get({ plugin: "engine", key: "mode" }))?.value !== "auto") return false;
   const { stateFile, folder } = await findStateFile($, await $.session.root());
   if (state !== stateFile) return false;
-  return driveOptedIn(await $.fs.read(stateFile), folder, executionMode);
+  return driveOptedIn(await $.fs.read(stateFile), folder, executionMode) && !(await driverStopped($, folder));
 }
 
 export function register(on, options) {

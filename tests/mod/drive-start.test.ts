@@ -204,3 +204,76 @@ test('a state file written after the turn began counts', async ($, on) => {
   world.state = ANSWERED;
   expect((await ask($)).decision).toBe('allow');
 });
+
+// A driver that ended: what it left beside the state file, and what was answered and recorded since.
+const RESULT = '/repo/.devcycle/drive-result.json';
+const REQUEST = '/repo/.devcycle/drive-stop-request';
+const ANSWERS = '/repo/.devcycle/answers.jsonl';
+const LEDGER = '/repo/.devcycle/ledger.md';
+const ENDED = '2026-12-25T11:00:00Z';
+const LATER = '2026-12-25T11:05:00Z';
+const end = (outcome: string, extra: Record<string, unknown> = {}) =>
+  JSON.stringify({ outcome, reason: null, startedAt: '2026-12-25T10:00:00Z', endedAt: ENDED, noProgressEnds: 0, ...extra });
+const STOPPED = end('stopped');
+const gate = (reason: string) => end('gate-stop', { reason });
+const answered = (label: string, stamp = LATER) => `${JSON.stringify({ stamp, toolUseId: 't', answers: { 'How should it go on?': label } })}\n`;
+const decided = (stamp = LATER) => `- [${stamp}] task=2 event=user-decision outcome=use the other library ref=.devcycle/state.md\n`;
+const onDisk = (files: Record<string, string | undefined>) =>
+  Object.fromEntries(Object.entries(files).filter(([, text]) => text !== undefined)) as Record<string, string>;
+type Left = { result?: string; request?: string; answers?: string; ledger?: string };
+const left = ({ result, request, answers, ledger }: Left): World =>
+  ({ files: onDisk({ [RESULT]: result, [REQUEST]: request, [ANSWERS]: answers, [LEDGER]: ledger }) });
+
+for (const [name, disk] of Object.entries({
+  'after --stop': { result: STOPPED },
+  'after a --stop the driver has not read yet': { result: end('crashed', { endedAt: null }), request: `${ENDED}\n` },
+  'after a gate stop nobody answered': { result: gate('needs-user') },
+  'after a settled gate stop whose start confirm is open': { result: gate('branch') },
+  'after a stall nobody answered': { result: end('stalled') },
+  'after an environment failure nobody answered': { result: end('environment') },
+  'after two ends without progress': { result: end('failed', { noProgressEnds: 2 }) },
+  'after an end the module does not know': { result: end('something-new') },
+  'when a gate stop was left stopped': { result: gate('plugin-updated'), answers: answered('Leave it stopped') },
+  'when a stopped run was left stopped': { result: STOPPED, answers: answered('Leave it stopped') },
+  'when a stopped run went to a manual walk': { result: STOPPED, answers: answered('Walk the waves manually') },
+  'when a restart was taken back': { result: STOPPED, answers: answered('Resume unattended') + answered('Leave it stopped', '2026-12-25T11:06:00Z') },
+  'when the only resume answer is older than the stop': { result: STOPPED, answers: answered('Resume unattended', '2026-12-25T10:30:00Z') },
+  'when only another question was answered after --stop': { result: STOPPED, answers: answered("keep this cycle's values") },
+  'when a stopped run has a recorded decision but no restart answer': { result: STOPPED, answers: answered("keep this cycle's values"), ledger: decided() },
+  'when a --stop followed a needs-user stop that was answered': { result: gate('needs-user'), request: `${ENDED}\n`, answers: answered('Use the other one'), ledger: decided() },
+  'when the restart was answered before the driver recorded its end': { result: STOPPED, request: '2026-12-25T10:30:00Z\n', answers: answered('Resume unattended', '2026-12-25T10:45:00Z') },
+  'when an answer only mentions a restart': { result: STOPPED, answers: answered('Resume unattended tomorrow, not now') },
+  'when only another question was answered at a needs-user stop': { result: gate('needs-user'), answers: answered("keep this cycle's values") },
+  'when a needs-user decision predates the stop': { result: gate('needs-user'), answers: answered('Use the other one'), ledger: decided('2026-12-25T10:30:00Z') },
+  'when a decision was recorded that no user gave': { result: gate('needs-user'), ledger: decided() },
+  'when a needs-user stop was left stopped and recorded': { result: gate('needs-user'), answers: answered('Leave it stopped'), ledger: decided() },
+  'when the start confirm after an interrupted run was left stopped': { result: end('interrupted'), answers: answered('Leave it stopped') },
+  'with a result it cannot read': { result: '{torn' },
+  'with an answer record it cannot read': { result: STOPPED, answers: `{torn\n${answered('Resume unattended')}` },
+  'with a stop request that carries no stamp': { request: '', answers: answered('Resume unattended') },
+} as Record<string, Left>)) {
+  test(`${name} the start command is left to Claude Code`, async ($, on) => {
+    expect(await check($, on, { world: left(disk) })).toEqual(PLAIN_ASK);
+  });
+}
+
+for (const [name, disk] of Object.entries({
+  'after an interrupted run': { result: end('interrupted') },
+  'after a failed run': { result: end('failed', { noProgressEnds: 1 }) },
+  'after a run that waited too long': { result: end('wait-cap') },
+  'after a crashed run, which records no end time': { result: end('crashed', { endedAt: null }) },
+  'after a completed run the cycle was rewound from': { result: end('complete') },
+  'after a run that left execution': { result: end('left-execution') },
+  'once a stopped run was resumed': { result: STOPPED, answers: answered('Resume unattended') },
+  'once a --stop the driver never read was resumed': { result: end('crashed', { endedAt: null }), request: `${ENDED}\n`, answers: answered('Resume unattended') },
+  'once a gate stop was restarted': { result: gate('cycle-format'), answers: answered('Restart unattended (Recommended)') },
+  'once a stop left stopped was restarted later': { result: end('stalled'), answers: answered('Leave it stopped') + answered('Restart unattended', '2026-12-25T11:06:00Z') },
+  'once a resumed run answered its later questions too': { result: STOPPED, answers: answered('Resume unattended') + answered('Allow all', '2026-12-25T11:06:00Z') },
+  'once the ask setting was answered to start': { result: STOPPED, answers: answered('Start unattended') },
+  'once a needs-user stop was answered and recorded': { result: gate('needs-user'), answers: answered('Use the other one'), ledger: decided() },
+  'when a run was left stopped before the last one ran': { result: end('interrupted'), answers: answered('Leave it stopped', '2026-12-25T09:00:00Z') },
+} as Record<string, Left>)) {
+  test(`${name} the start command is approved`, async ($, on) => {
+    expect((await check($, on, { world: left(disk) })).decision).toBe('allow');
+  });
+}

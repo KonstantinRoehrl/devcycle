@@ -132,7 +132,9 @@ what it writes are run-record rows of ids, counts and enum values. In any sessio
 terminal notification `scripts/handoff-mark.mjs` asks for (`handoffNotification`). In auto mode it
 approves one Bash command without the classifier's check: the start of devcycle's own unattended
 driver, only for the session's own cycle once you opted it in to unattended execution, and not when
-the start has to leave Claude Code's Bash sandbox. Every other command, and any call your own rules
+the start has to leave Claude Code's Bash sandbox. To tell whether a stopped run is still waiting for
+you, it reads the driver's last result, your recorded answers and the ledger beside that cycle's
+state file. Every other command, and any call your own rules
 or hooks decided, is left to Claude Code
 ([when it applies, and what is untested](docs/playbooks/executing-waves/unattended.md#when-devcycle-approves-its-own-start)).
 In a joined
