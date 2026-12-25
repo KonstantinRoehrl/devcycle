@@ -17,6 +17,24 @@ are evidence of their moment — they get a forward pointer here, never a rewrit
 
 **Supersedes:** the `.nvmrc` and hygiene-sweep rows of the "Not tracked by Dependabot" table in the 2026-11-25 entry on the Claude Code versions CI tests.
 
+## 2026-12-25 — Script output has a limit, and agents have a closure budget (#697)
+
+**Decision:** `tests/unit/script-output-limits.test.mjs` limits what the longest-carried scripts print on a normal call. `scripts/wave-setup.mjs` prints the fields the next step acts on and writes the whole result to a file its output names. `scripts/plan-check.mjs` prints findings that differ only in their paths on one line. Agents load the reference section they execute through `scripts/read-section.mjs`, and each file in `agents/` is an entry point with its own context ceiling.
+
+**Why:** measured on main sessions, 2026-12-01 to 2026-12-25, with carry as the next entry defines it: devcycle's scripts were about 17.7% of Bash carry, partly estimated for mixed calls. Of that share, `read-section` was 50.5%, `wave-setup` 12.8%, `dream` 7.1%, `find-state-files` 4.0% and `plan-check` 3.4%. `find-state-files` needed only a limit. Of 471 subagent transcripts that opened `references/evidence.md` since 2026-12-20, 443 loaded it whole.
+
+**Unverified:** that the share falls under 16% on new sessions, which keeps #697 open.
+
+```text
+budget: context-budget.json agents/implementer.md 21592
+budget: context-budget.json agents/on-device-driver.md 16145
+budget: context-budget.json agents/plan-drafter.md 15109
+budget: context-budget.json agents/red-team-reviewer.md 26916
+budget: context-budget.json agents/researcher.md 11987
+budget: context-budget.json agents/spec-reviewer.md 4884
+budget: context-budget.json agents/task-reviewer.md 30364
+```
+
 ## 2026-12-25 — The rule against printing files through Bash is deleted (#697)
 
 **Decision:** `references/delegation.md` § Read discipline no longer forbids printing file contents through Bash. "Bound the read" and "read a file once" stay, and apply to whichever tool reads the file.

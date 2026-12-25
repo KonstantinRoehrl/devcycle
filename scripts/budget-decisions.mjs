@@ -60,7 +60,7 @@ export const newestRecorded = (recorded, fixture, name) => recorded.get(`${fixtu
 // The markdown validate.mjs check 9 counts and check 15 reads as a reference's readers.
 export const SURFACE_DIRS = ["playbooks", "commands", "agents", "references", "skills"];
 // The directories whose top-level markdown files are entry points; skills add skills/<id>/SKILL.md.
-export const ENTRY_POINT_DIRS = ["commands", "playbooks"];
+export const ENTRY_POINT_DIRS = ["commands", "playbooks", "agents"];
 // Check 15 holds a reference this many surface files read to its own context-budget entry: its
 // bytes land in every reader's closure, so its growth is charged that many times over.
 export const FAN_IN_THRESHOLD = 8;
@@ -79,7 +79,7 @@ const namesIn = (root, dir) => (existsSync(join(root, dir)) ? readdirSync(join(r
 // Counted the way `wc -l` counts: a file's closing newline terminates its last line.
 export const lineCount = (text) => (text === "" ? 0 : text.replace(/\n$/, "").split("\n").length);
 
-// Every command, playbook and skill entry point, as repo-relative paths.
+// Every command, playbook, agent and skill entry point, as repo-relative paths.
 export function entryPointPaths(root) {
   const skillsDir = join(root, "skills");
   const skills = existsSync(skillsDir)

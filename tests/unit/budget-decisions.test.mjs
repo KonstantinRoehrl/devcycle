@@ -3,8 +3,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { readFileSync, rmSync } from "node:fs";
+import { readdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { recordedBudgets, raisedBudgetErrors, newestRecorded, measureBudgets, withHeadroom } from "../../scripts/budget-decisions.mjs";
 import { closure } from "../../scripts/context-closure.mjs";
 import { makePluginFixture, writeInto, gitInit, commitAll } from "./helpers.mjs";
@@ -215,5 +216,17 @@ test("--check-raises rejects raising a trimmed ceiling back to a figure an older
     assert.equal(green.status, 0, green.stdout + green.stderr);
   } finally {
     rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("every agent is an entry point: its closure is measured and held to a ceiling", () => {
+  const repo = fileURLToPath(new URL("../..", import.meta.url));
+  const { context } = measureBudgets(repo);
+  const held = JSON.parse(readFileSync(join(repo, "tests/fixtures/context-budget.json"), "utf8"));
+  const agents = readdirSync(join(repo, "agents")).filter((f) => f.endsWith(".md")).map((f) => `agents/${f}`);
+  assert.ok(agents.length > 0);
+  for (const agent of agents) {
+    assert.equal(context[agent], closure(agent, { follow: "refs", root: repo }).bytes, `${agent} is not measured`);
+    assert.ok(held[agent] >= context[agent], `${agent} has no ceiling that holds its ${context[agent]} bytes`);
   }
 });

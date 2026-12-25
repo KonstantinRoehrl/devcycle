@@ -198,8 +198,9 @@ Windows and PR-only jobs skip.
 - `scripts/ci-gate.mjs` (CI only) decides `CI passed` from the other jobs' results.
 
 When a playbook, command, agent or reference edit trips a size budget (lines for the surface; bytes
-for each entry point's context closure and for each reference read by at least eight files — agents
-count among a reference's readers), `validate.mjs` reports the measured value. A measured ceiling
+for each entry point's context closure, where commands, playbooks, agents and skills are the entry
+points, and for each reference read by at least eight files — agents count among a reference's
+readers), `validate.mjs` reports the measured value. A measured ceiling
 sits 5% above its figure, rounded up (`HEADROOM_PERCENT` in `scripts/budget-decisions.mjs`), so
 growth inside that headroom needs no fixture edit. Crossing a ceiling is the review trigger: look at
 what has grown since the ceiling was last set, then trim it or raise the ceiling to the new figure
@@ -214,6 +215,10 @@ with no such line, or one past the headroom. A key removed from a fixture is clo
 a newer `budget: <fixture-basename> <key> retired` line, since older entries are never rewritten;
 a reference's entry is removed only with its file, so check 15 fails one retired while the file
 still exists.
+
+`tests/unit/script-output-limits.test.mjs` is the limit on what a script's normal call may print, for
+the scripts whose output a session carries longest. A script that needs more room writes the rest to
+a file its output names; raising a limit there is a decision.
 
 A command, skill or playbook fewer than five lines under its `commandMax` or `playbookMax` ceiling draws
 `validate: notice: <file>: <n> lines, fewer than 5 under the <key> ceiling <max>`. The notice never
