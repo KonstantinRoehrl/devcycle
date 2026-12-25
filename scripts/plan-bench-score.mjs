@@ -20,9 +20,8 @@ export function replayBreakdowns(replayDir) {
 
 /**
  * Whether the replay ran the arm it was meant to: the planningStrategy its state file's `knobs:` line
- * resolved, compared with the arm. The run record does not carry that knob (commands/cycle.md's
- * `--knob` list omits it), so the state file is the one place the session's own value is kept; a replay
- * with no state file or no planningStrategy on the line cannot be checked and is `arm-unverified`.
+ * resolved, compared with the arm. The state file is read because it sits in the replay directory; a
+ * replay with no state file or no planningStrategy on the line cannot be checked and is `arm-unverified`.
  * @param {string} replayDir a `<passDir>/<id>--<arm>` directory
  * @param {string} arm the arm the replay was started as
  * @returns {{armCheck: "verified"|"arm-mismatch"|"arm-unverified", armSeen: string|null}}

@@ -42,8 +42,8 @@ land or delete that branch first, or to proceed knowingly. `skipped` lines are r
    `${CLAUDE_PLUGIN_ROOT}/references/config.md` § Knob channel and read its **maintenance depth** row:
    `lean` = existing criteria only; `standard` = + the **Abstraction** criterion; `thorough` = + the
    history inspector.
-   Then mint this pass's run record:
-   `node "${CLAUDE_PLUGIN_ROOT}/scripts/run-record.mjs" new --plugin-version <this plugin's plugin.json version> --plugin-sha <node "${CLAUDE_PLUGIN_ROOT}/scripts/self-dev-check.mjs" --plugin-digest> --profile <profile>`
+   Then mint the run record:
+   `node "${CLAUDE_PLUGIN_ROOT}/scripts/run-record.mjs" new --plugin-version <this plugin's plugin.json version> --plugin-sha <node "${CLAUDE_PLUGIN_ROOT}/scripts/self-dev-check.mjs" --plugin-digest> --knobs '<the knobs: line>'`
    prints the `<runId>` every later `--run <runId>` names. Then, as its own Bash call:
    `run-record.mjs append --run <runId> --kind session --sessionId "$CLAUDE_CODE_SESSION_ID"`.
 2. **Scoping gate (mandatory, before any dispatch).** Run `reviewing-code.md` § 1's criteria

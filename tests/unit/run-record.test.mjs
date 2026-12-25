@@ -10,6 +10,7 @@ import platform from "../../workflows/lib/platform.js";
 import { repoSlug, hashSession, recordPath, gitToplevel, diffStats, runRows } from "../../scripts/run-record.mjs";
 import { readRunRecords } from "../../scripts/doctor.mjs";
 import { EFFORT_LEVELS } from "../../scripts/claude-settings.mjs";
+import { ROSTER, formatKnobsLine } from "../../scripts/resolve-knobs.mjs";
 
 const SCRIPT = fileURLToPath(new URL("../../scripts/run-record.mjs", import.meta.url));
 const REPO_ROOT = fileURLToPath(new URL("../..", import.meta.url));
@@ -62,7 +63,7 @@ test("new mints a run id and writes a schema-valid run line", () => {
   const runs = makeTempDir("runs-");
   const r = run(
     ["new", "--repo", "/tmp/demo", "--plugin-version", "0.13.0",
-     "--plugin-sha", "ded29c6", "--profile", "thorough", "--knob", "gitPolicy=open-pr"],
+     "--plugin-sha", "ded29c6", "--profile", "thorough", "--knobs", "gitPolicy=open-pr"],
     runs
   );
   assert.strictEqual(r.status, 0, r.stderr);
@@ -130,18 +131,13 @@ test("new rejects a required field that is present but explicitly undefined", ()
   assert.match(r.stderr, /pluginVersion/);
 });
 
-test("a --knob or --json flag with no = does not crash the process", () => {
+test("a --json pair with no = is refused by name, never recorded as a garbled key", () => {
   const runs = makeTempDir("runs-");
-  const r = run(
-    ["new", "--repo", "/tmp/demo7", "--plugin-version", "0.13.0", "--plugin-sha", "ded29c6",
-     "--profile", "thorough", "--knob", "malformed-no-equals"],
-    runs
-  );
-  // Today: value.indexOf("=") returns -1, so value.slice(0, -1) and value.slice(0) silently
-  // produce a garbage key/value pair instead of failing loudly — the real bug is that this
-  // exits 0 with corrupted data rather than exit 1 with a clear message.
-  assert.notStrictEqual(r.status, 0);
-  assert.match(r.stderr, /--knob/);
+  const runId = run([...MINT, "--repo", "/tmp/demo7"], runs).stdout.trim();
+  const r = run(["append", "--repo", "/tmp/demo7", "--run", runId, "--kind", "session", "--sessionId", "s",
+    "--json", "malformed"], runs);
+  assert.equal(r.status, 1);
+  assert.equal(r.stderr, 'run-record: --json requires KEY=VALUE, got "malformed"\n');
 });
 
 test("append rejects an enum value the schema does not permit", () => {
@@ -1007,48 +1003,61 @@ test("a value flag followed by another flag names the valueless one", () => {
   assert.equal(r.stderr, "run-record: --stage requires a value\n");
 });
 
-test("a cycle-start mint with one --knob per knob still records every knob", () => {
+const KNOB_VALUES = Object.fromEntries(ROSTER.map(({ key, fallback }) => [key, fallback]));
+const NO_PROFILE_MINT = ["new", "--plugin-version", "0.13.0", "--plugin-sha", "ded29c6"];
+
+test("new --knobs records every setting of the resolver's line, and its profile in the header's own field", () => {
   const runs = makeTempDir("runs-");
-  const knobs = {
-    gitPolicy: "open-pr", onDeviceGate: "auto",
-    implementerModel: "auto", taskReviewerModel: "auto", branchReviewModel: "auto",
-    walkthroughModel: "auto",
-  };
-  const r = run([...MINT, "--repo", "/tmp/demo-flags9",
-    ...Object.entries(knobs).flatMap(([k, v]) => ["--knob", `${k}=${v}`])], runs);
+  const line = formatKnobsLine({ ...KNOB_VALUES, gitPolicy: "open-pr", drivePlugins: "one,two" });
+  const r = run([...NO_PROFILE_MINT, "--repo", "/tmp/demo-knobs1", "--knobs", line], runs);
   assert.equal(r.status, 0, r.stderr);
-  const row = JSON.parse(readFileSync(recordPath("/tmp/demo-flags9", r.stdout.trim()), "utf8"));
-  assert.deepEqual(row.knobs, knobs);
+  const row = JSON.parse(readFileSync(recordPath("/tmp/demo-knobs1", r.stdout.trim()), "utf8"));
+  const { profile, ...rest } = { ...KNOB_VALUES, gitPolicy: "open-pr", drivePlugins: "one,two" };
+  assert.equal(row.profile, profile);
+  assert.deepEqual(row.knobs, rest);
 });
 
-test("a run minted before crossModelReview was retired still records it and reads back", () => {
+test("new --knobs refuses a line that names no setting, and writes no run line", () => {
   const runs = makeTempDir("runs-");
-  const r = run([...MINT, "--repo", "/tmp/demo-flags-retired", "--knob", "crossModelReview=false", "--knob", "gitPolicy=open-pr"], runs);
+  const r = run([...NO_PROFILE_MINT, "--profile", "standard", "--repo", "/tmp/demo-knobs2", "--knobs", "knobs:"], runs);
+  assert.equal(r.status, 1);
+  assert.equal(r.stderr, "run-record: --knobs names no setting: pass the knobs: line scripts/resolve-knobs.mjs printed\n");
+  assert.equal(existsSync(runs) ? readdirSync(runs).length : 0, 0);
+});
+
+test("new takes the settings as one line, never one flag per setting", () => {
+  const runs = makeTempDir("runs-");
+  const r = run([...MINT, "--repo", "/tmp/demo-knobs3", "--knob", "gitPolicy=open-pr"], runs);
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /unrecognised flag --knob/);
+});
+
+// The header of an older run holds settings `new` no longer reads off the resolver's line, so the
+// minted header is rewritten on disk. readRunRecords keys a run by its session rows.
+function readBackWithKnobs(repo, knobs) {
+  const runs = makeTempDir("runs-");
+  const r = run([...MINT, "--repo", repo], runs);
   assert.equal(r.status, 0, r.stderr);
-  const row = JSON.parse(readFileSync(recordPath("/tmp/demo-flags-retired", r.stdout.trim()), "utf8"));
-  assert.deepEqual(row.knobs, { crossModelReview: "false", gitPolicy: "open-pr" });
-  // readRunRecords keys a run by its session rows, so a bare mint reads back as nothing.
-  const session = run(["append", "--run", r.stdout.trim(), "--repo", "/tmp/demo-flags-retired",
-    "--kind", "session", "--sessionId", "s"], runs);
+  const path = recordPath(repo, r.stdout.trim());
+  writeFileSync(path, JSON.stringify({ ...JSON.parse(readFileSync(path, "utf8")), knobs }) + "\n");
+  const session = run(["append", "--run", r.stdout.trim(), "--repo", repo, "--kind", "session", "--sessionId", "s"], runs);
   assert.equal(session.status, 0, session.stderr);
-  const record = readRunRecords(runs).get(hashSession("s"));
-  assert.deepEqual(record?.knobs, { crossModelReview: "false", gitPolicy: "open-pr" });
+  return readRunRecords(runs).get(hashSession("s"))?.knobs;
+}
+
+test("a run minted before crossModelReview was retired still records it and reads back", () => {
+  const knobs = { crossModelReview: "false", gitPolicy: "open-pr" };
+  assert.deepEqual(readBackWithKnobs("/tmp/demo-flags-retired", knobs), knobs);
 });
 
 test("a run minted before reviewDepth was retired still records it and reads back", () => {
-  const runs = makeTempDir("runs-");
-  const r = run([...MINT, "--repo", "/tmp/demo-flags-retired-depth", "--knob", "reviewDepth=panel", "--knob", "gitPolicy=open-pr"], runs);
-  assert.equal(r.status, 0, r.stderr);
-  const row = JSON.parse(readFileSync(recordPath("/tmp/demo-flags-retired-depth", r.stdout.trim()), "utf8"));
-  assert.deepEqual(row.knobs, { reviewDepth: "panel", gitPolicy: "open-pr" });
+  const knobs = { reviewDepth: "panel", gitPolicy: "open-pr" };
+  assert.deepEqual(readBackWithKnobs("/tmp/demo-flags-retired-depth", knobs), knobs);
 });
 
 test("a run minted before subagentBudget was retired still records it and reads back", () => {
-  const runs = makeTempDir("runs-");
-  const r = run([...MINT, "--repo", "/tmp/demo-flags-retired-budget", "--knob", "subagentBudget=warn", "--knob", "gitPolicy=open-pr"], runs);
-  assert.equal(r.status, 0, r.stderr);
-  const row = JSON.parse(readFileSync(recordPath("/tmp/demo-flags-retired-budget", r.stdout.trim()), "utf8"));
-  assert.deepEqual(row.knobs, { subagentBudget: "warn", gitPolicy: "open-pr" });
+  const knobs = { subagentBudget: "warn", gitPolicy: "open-pr" };
+  assert.deepEqual(readBackWithKnobs("/tmp/demo-flags-retired-budget", knobs), knobs);
 });
 
 test("a session row for a resumed closed cycle records stage done", () => {

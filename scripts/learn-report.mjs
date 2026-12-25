@@ -164,7 +164,7 @@ function directionNote(c) {
 
 // The routing advisory, as a report section and as the body of
 // docs/devcycle/routing-advisories.md. Advisory only: nothing dispatches on it. Routing changes
-// when a human reads this and sets a *Model knob, which references/config.md's resolution order
+// when a human reads this and sets subagentModel, which references/config.md's resolution order
 // already treats as the one thing that beats the profile.
 export function routingAdvisoriesSection(a) {
   const lines = [];
@@ -221,7 +221,7 @@ export function routingAdvisoriesSection(a) {
     "- **Window.** The corpus is whatever the journal and transcripts hold, not a controlled trial;",
     "  a cell's composition shifts as the repo's work shifts.",
     "",
-    "Nothing reads this advisory. Routing changes only when a human sets a `*Model` knob via",
+    "Nothing reads this advisory. Routing changes only when a human sets `subagentModel` via",
     "`claude plugin install --config`.",
   );
   return lines.join("\n");

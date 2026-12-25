@@ -273,7 +273,7 @@ test("drive.escalation: the uncommitted tasks whose implementer would escalate a
   assert.equal(one.drive.escalation, null, "a committed task is no candidate");
   const none = listing(cycle({ state: [DRIVE_ROW], plan: WIDE, ledger: [committed(1), committed(2), committed(3)] }));
   assert.equal(none.drive.escalation, null, "no uncommitted candidate asks nothing");
-  const pinned = cycle({ state: [DRIVE_ROW, `- ${KNOBS.replace("implementerModel=auto", "implementerModel=claude-haiku-4-5")}`], plan: WIDE });
+  const pinned = cycle({ state: [DRIVE_ROW, `- ${KNOBS.replace("subagentModel=auto", "subagentModel=claude-haiku-4-5")}`], plan: WIDE });
   assert.equal(listing(pinned, { knobsLine: null }).drive.escalation, null, "a pin that keeps the task at the session's model leaves nothing to approve");
 });
 

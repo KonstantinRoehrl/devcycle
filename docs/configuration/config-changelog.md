@@ -211,6 +211,43 @@ marker with the version the change lands in, since only the release computes tha
   change: removed
   key: reviewDepth
   note: "the panel review engine was removed and every review runs one reviewer per lens (#626); a risk signal now asks whether to add lenses instead; a stored value is ignored and can be deleted from settings.json"
+- version: "unreleased"
+  change: added
+  key: subagentModel
+  default: auto
+  note: "one model id for implementers, task reviewers, branch review and the on-device walkthrough, or auto to let devcycle pick per task (#600)"
+- version: "unreleased"
+  change: removed
+  key: implementerModel
+  note: "subagentModel now names the model for implementers, task reviewers, branch review and the on-device walkthrough; set subagentModel to pin a model; a stored value is ignored and can be deleted from settings.json"
+- version: "unreleased"
+  change: removed
+  key: taskReviewerModel
+  note: "subagentModel now covers the task reviewers; set subagentModel to pin a model; a stored value is ignored and can be deleted from settings.json"
+- version: "unreleased"
+  change: removed
+  key: branchReviewModel
+  note: "subagentModel now covers the branch review; set subagentModel to pin a model; a stored value is ignored and can be deleted from settings.json"
+- version: "unreleased"
+  change: removed
+  key: walkthroughModel
+  note: "subagentModel now covers the on-device walkthrough; set subagentModel to pin a model; a stored value is ignored and can be deleted from settings.json"
+- version: "unreleased"
+  change: removed
+  key: planningBudgetUSD
+  note: "planning prints its cost estimate and asks nothing about a budget (#600); a stored value is ignored and can be deleted from settings.json"
+- version: "unreleased"
+  change: removed
+  key: learnStalenessSessions
+  note: "the finish stage's learn reminder now fires at 50 (was 5) or 14 days, unmined sessions or days since the last run, whichever comes first, fixed as STALE_AFTER in scripts/dream.mjs; a stored value is ignored and can be deleted from settings.json"
+- version: "unreleased"
+  change: removed
+  key: learnStalenessDays
+  note: "the finish stage's learn reminder now fires at 50 (was 5) or 14 days, unmined sessions or days since the last run, whichever comes first, fixed as STALE_AFTER in scripts/dream.mjs; a stored value is ignored and can be deleted from settings.json"
+- version: "unreleased"
+  change: removed
+  key: learnSessionCap
+  note: "one /devcycle:learn run mines at most CAP sessions, fixed in scripts/dream.mjs, unless its --cap flag says otherwise; a stored value is ignored and can be deleted from settings.json"
 ```
 
 ## Root cause — `devcycle:continue` cost regression at 0.12.0 (#82)

@@ -84,15 +84,11 @@ report the suggestion to split it, and the user decides, either splitting or for
 `planningStrategy` on the `knobs:` line forces the drafting arm: `inline`, `checkpointed` and `grouped`
 force theirs, `status-quo` keeps the old threshold (`delegated` from 5 tasks), and `auto` runs the table.
 
-## Projected cost, budget and checkpoints
+## Projected cost and checkpoints
 
 **Estimate.** Before drafting, print the decision table's `projection`: its `dispatches`, its `tokens`, `$<usd>`,
-and whether it is calibrated (`projection.calibrated`); a `split` has none. Print the output's `warnings` with the figure: one means it was priced on the default session model. When `planningBudgetUSD` on the
-`knobs:` line is above `0` and `projection.usd` exceeds it, ask one AskUserQuestion, **Proceed** · **Switch
-strategy** · **Reduce scope**, labelling the figure "uncalibrated" while `projection.calibrated` is false, and log
-the answer as stage-log key `budget-answer` with `--data`. **Switch strategy** re-runs the table with the arm the
-user names as `--planningStrategy`, **Reduce scope** re-runs it on the cut the user narrows, and either logs
-`drafting-plan` again with every field, `spent` included; an Other answer appends `user-correction-at-gate` (`references/ledger.md` owns the condition).
+and whether it is calibrated (`projection.calibrated`); a `split` has none. Print the output's `warnings` with the figure: one means it was priced on the default
+session model.
 
 **Checkpoint.** `inline` and `checkpointed` log `plan-draft-<n>` as each task file lands. `checkpointed` writes
 `pack.md` after the cut, and an `inline` checkpoint before its handoff, in the shape

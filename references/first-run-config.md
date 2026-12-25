@@ -43,7 +43,7 @@ answer matches its default, nothing is written. The three:
 - `onDeviceGate` — who judges the on-device checklist (`auto` recommended — the agent
   checks first, you judge the rest · `human-required` · `auto-ok`).
 
-Model knobs are excluded either way: models are chosen automatically per task unless you pin
+`subagentModel` is excluded either way: models are chosen automatically per task unless you pin
 one in `/plugin configure`.
 
 Record what was written on the `configured:` line — the date plus the KEY=VALUE list, or

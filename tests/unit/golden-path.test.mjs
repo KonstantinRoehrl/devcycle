@@ -975,7 +975,7 @@ test("reviewing-the-branch/bounded-review-loop — the findings loop is bounded 
 
 test("reviewing-the-branch/fix-dispatch-model — the findings loop prints each fix's model, and reconcile reuses that loop", () => {
   const loop = sectionText(read("playbooks/reviewing-the-branch.md"), "findings-loop-bounded-by-the-round-cap") ?? "";
-  assert.ok(loop.includes('node "${CLAUDE_PLUGIN_ROOT}/scripts/model-policy.mjs" --role implementer --ceiling <this session\'s own model id> --knob "<implementerModel>" --failures <count>'),
+  assert.ok(loop.includes('node "${CLAUDE_PLUGIN_ROOT}/scripts/model-policy.mjs" --role implementer --ceiling <this session\'s own model id> --knob "<subagentModel>" --failures <count>'),
     "the findings loop no longer runs the exact call that prints a fix implementer's model");
   assert.ok((sectionText(read("playbooks/receiving-review.md"), "the-actionable-path") ?? "").includes("${CLAUDE_PLUGIN_ROOT}/playbooks/reviewing-the-branch.md"),
     "reconcile no longer reuses the findings loop");
@@ -1005,7 +1005,7 @@ test("#671, #680: § 3 alone owns the diff file, the receipt check and the revie
   for (const call of [
     'scripts/lens-results.mjs" write-diff --dir <dir> --ref <base>..<branch>',
     'scripts/lens-results.mjs" check-receipt --dir <dir> --ref <base>..<branch> --from',
-    'scripts/model-policy.mjs" --role branch-review --ceiling <this session\'s own model id> --knob "<branchReviewModel>"',
+    'scripts/model-policy.mjs" --role branch-review --ceiling <this session\'s own model id> --knob "<subagentModel>"',
     "`Lens reviewers: <n>, on <model>`",
     "`Lens reviewers: 1, carrying all <n> lenses, on <model>`",
   ]) assert.ok(engine.includes(call), `§ 3 no longer names: ${call}`);
@@ -1045,11 +1045,17 @@ test("branch review applies the checklist's applicability rule, and its own bloc
   assert.ok(stageNotes["on-device"].note.includes("human-required"), "the on-device re-entry note no longer names the human-required step");
 });
 
-test("reviewDepth is retired: a changelog notice and a retired contract knob", () => {
-  assert.match(read("docs/configuration/config-changelog.md"), /change: removed\n  key: reviewDepth\n  note: "[^"]+"/);
-  const contract = JSON.parse(read("tests/fixtures/cycle-format-contract.json"));
-  assert.ok(contract.retiredKnobs.includes("reviewDepth"), "reviewDepth is not a retired contract knob");
-  assert.ok(contract.knobs.includes("reviewDepth"), "the contract's knob list lost reviewDepth, which silences the format check");
+test("every removed setting has a changelog record and stays in the contract as retired", () => {
+  const { knobs, retiredKnobs } = JSON.parse(read("tests/fixtures/cycle-format-contract.json"));
+  const changelog = read("docs/configuration/config-changelog.md");
+  for (const key of [
+    "crossModelReview", "subagentBudget", "reviewDepth", "implementerModel", "taskReviewerModel", "branchReviewModel",
+    "walkthroughModel", "planningBudgetUSD", "learnStalenessSessions", "learnStalenessDays", "learnSessionCap",
+  ]) {
+    assert.match(changelog, new RegExp(`change: removed\\n  key: ${key}\\n  note: "[^"]+"`), key);
+    assert.ok(retiredKnobs.includes(key), `${key} is not a retired contract knob`);
+    assert.ok(knobs.includes(key), `the contract's knob list lost ${key}, which silences the format check`);
+  }
 });
 
 test("reviewing-code § 3 asks the risk-lens question through review-risk.mjs, and branch review records the answer", () => {
@@ -2832,22 +2838,22 @@ test("planning-waves runs the decision table and honours planningStrategy", () =
   assert.ok(flatSection.indexOf('plan-stats.mjs" spent') < flatSection.indexOf("as stage-log key `drafting-plan`"), "spent is read before the drafting-plan row is logged");
 });
 
-// #450: the projected-cost gate, the mid-planning checkpoint and the handoff's planning: line. Each
+// #450: the printed projection, the mid-planning checkpoint and the handoff's planning: line. Each
 // phrase names a real field or command of plan-strategy, plan-stats, plan-resume or interface-lock.
-test("planning prints the projection, asks over planningBudgetUSD, checkpoints mid-stage and hands off the plan-stats line", () => {
+test("planning prints the projection, checkpoints mid-stage and hands off the plan-stats line", () => {
   const flat = (text) => text.replace(/\s+/g, " ");
   const playbook = read("playbooks/planning-waves.md");
-  assert.ok(hasHeading("playbooks/planning-waves.md", "Projected cost, budget and checkpoints"), "planning-waves.md lost § Projected cost, budget and checkpoints");
-  const section = flat(playbook.split("\n## Projected cost, budget and checkpoints\n")[1]?.split("\n## ")[0] ?? "");
+  assert.ok(hasHeading("playbooks/planning-waves.md", "Projected cost and checkpoints"), "planning-waves.md lost § Projected cost and checkpoints");
+  const section = flat(playbook.split("\n## Projected cost and checkpoints\n")[1]?.split("\n## ")[0] ?? "");
   for (const token of [
-    "`projection`", "`projection.calibrated`", "`projection.usd`", "`planningBudgetUSD`",
-    "**Proceed** · **Switch strategy** · **Reduce scope**",
-    "`budget-answer`", "`plan-draft-<n>`", "`plan-checkpoint-<k>`", "`drafting-plan`",
+    "`projection`", "`projection.calibrated`", "`plan-draft-<n>`", "`plan-checkpoint-<k>`",
     "`missing`", "`nextGroup`", "`plan-resume.mjs`",
     'scripts/read-section.mjs" references/delegated-planning.md the-context-pack',
     'scripts/depth-probe.mjs"',
     "--state .devcycle/state.md --ready --action clear --completed 'planning group <k> of <m>'",
-  ]) assert.ok(section.includes(token), `§ Projected cost, budget and checkpoints no longer names: ${token}`);
+  ]) assert.ok(section.includes(token), `§ Projected cost and checkpoints no longer names: ${token}`);
+  for (const file of ["playbooks/planning-waves.md", "references/stage-log.md"])
+    assert.doesNotMatch(read(file), /budget-answer|planningBudgetUSD/, `${file} still asks about a planning budget`);
   assert.ok(section.indexOf("`plan-checkpoint-<k>`") < section.indexOf("handoff-mark.mjs"), "the checkpoint must be logged before the handoff is marked ready");
   assert.ok(citesPath("playbooks/planning-waves.md", "references/resume.md"), "the playbook must cite references/resume.md, which owns plan-resume's one invocation");
   assert.ok(hasHeading("playbooks/planning-waves.md", "Handoff — required final output"), "planning-waves.md lost its handoff section");
@@ -2859,7 +2865,7 @@ test("planning prints the projection, asks over planningBudgetUSD, checkpoints m
   const ref = flat(read("references/handoff.md"));
   assert.ok(ref.includes("`planning: strategy=<s> drafters=<n> est=$X actual=$Y`"), "handoff.md no longer puts the planning: line template in the planning block");
   const log = read("references/stage-log.md");
-  for (const key of ["`budget-answer`", "`plan-checkpoint-<k>`"]) assert.ok(log.includes(key), `stage-log.md lost ${key}`);
+  assert.ok(log.includes("`plan-checkpoint-<k>`"), "stage-log.md lost `plan-checkpoint-<k>`");
   const planStatsRow = read("references/ledger.md").split("\n").find((l) => l.startsWith("| `plan-stats` |")) ?? "";
   for (const field of ["`estUsd`", "`coordinatorDepthPct`"]) assert.ok(planStatsRow.includes(field), `the plan-stats ledger row no longer names ${field}`);
   for (const file of ["references/delegated-planning.md", "agents/plan-drafter.md"])
@@ -2867,9 +2873,9 @@ test("planning prints the projection, asks over planningBudgetUSD, checkpoints m
 });
 
 test("the planning checkpoint and the run-record table follow the reset rule", () => {
-  const checkpoints = sectionText(read("playbooks/planning-waves.md"), "projected-cost-budget-and-checkpoints");
+  const checkpoints = sectionText(read("playbooks/planning-waves.md"), "projected-cost-and-checkpoints");
   for (const token of ["`reset:`", "`reset-at-boundary`", "`plan-checkpoint-<k>`"])
-    assert.ok(checkpoints.includes(token), `§ Projected cost, budget and checkpoints must name ${token}`);
+    assert.ok(checkpoints.includes(token), `§ Projected cost and checkpoints must name ${token}`);
   const ledger = read("references/ledger.md");
   for (const kind of ["session-end", "reset-cost"]) assert.ok(ledger.includes(`| \`${kind}\` |`), `no run-record row for ${kind}`);
   assert.ok(ledger.includes("`endRule`"), "the drive and agent-trace rows do not name endRule");

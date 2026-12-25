@@ -28,28 +28,28 @@
       "layer": "subagent",
       "default": "fast tier; a verified failure raises its effort, then the session tier",
       "tier": "auto",
-      "knob": "implementerModel",
+      "knob": "subagentModel",
       "effort": "inherit"
     },
     "task-reviewer": {
       "layer": "subagent",
       "default": "fast tier; the session tier when its implementer's round ran there",
       "tier": "auto",
-      "knob": "taskReviewerModel",
+      "knob": "subagentModel",
       "effort": "inherit"
     },
     "branch-review": {
       "layer": "subagent",
       "default": "session tier",
       "tier": "session",
-      "knob": "branchReviewModel",
+      "knob": "subagentModel",
       "effort": "inherit"
     },
     "walkthrough": {
       "layer": "subagent",
       "default": "session tier",
       "tier": "session",
-      "knob": "walkthroughModel",
+      "knob": "subagentModel",
       "effort": "inherit"
     },
     "planning-session": {

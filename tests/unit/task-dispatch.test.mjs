@@ -770,19 +770,15 @@ test("a listed task the user did not allow is noted capped on its implementer's 
     assert.match(sent.modelOutcome, /, capped: opus not approved\)$/);
 });
 
-const POOL = `${SONNET},${OPUS},claude-fable-5-2`;
-
-test("a driven reviewer of a pooled round an approval ran above the session runs on that round's model", () => {
-  const sent = listedRound((h) => `escalate=fable:5@${h}~sonnet`, { knobs: `implementerModel=${POOL}`, failures: 2 });
+test("a driven reviewer of a pinned round an approval ran above the session runs on that round's model", () => {
+  const sent = listedRound((h) => `escalate=fable:5@${h}~sonnet`, { knobs: `subagentModel=${OPUS}` });
   assert.deepEqual(sent.map((one) => one.model), [OPUS, OPUS]);
 });
 
 test("a capped reviewer row is noted exactly where allowing the task would have run that reviewer higher", () => {
   const noted = (opts) => listedRound((h) => `escalate=fable:3@${h}~sonnet`, opts).map((sent) => CAPPED_OUTCOME_RE.test(sent.modelOutcome));
-  assert.deepEqual(noted({ knobs: `implementerModel=${POOL}`, failures: 2 }), [true, true], "allowed, both would run Opus");
-  assert.deepEqual(noted({ knobs: `implementerModel=${POOL} taskReviewerModel=${SONNET},claude-fable-5-2`, failures: 2 }), [true, false],
-    "allowed, the round would run Opus, under which that reviewer pool holds Sonnet");
-  assert.deepEqual(noted({ knobs: `taskReviewerModel=${SONNET},${OPUS}` }), [true, true], "allowed, the round would run above the fast tier");
+  assert.deepEqual(noted({ knobs: `subagentModel=${OPUS}` }), [true, true], "allowed, both would run Opus");
+  assert.deepEqual(noted({ knobs: `subagentModel=${SONNET}` }), [false, false], "allowed, both would still run the pinned Sonnet");
 });
 
 test("--model-decision is gone, and --steps-unspecified goes with an implementer dispatch only", () => {

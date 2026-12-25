@@ -1,6 +1,9 @@
 {
   "format": 3,
-  "retiredKnobs": ["crossModelReview", "subagentBudget", "reviewDepth"],
+  "retiredKnobs": [
+    "crossModelReview", "subagentBudget", "reviewDepth", "implementerModel", "taskReviewerModel", "branchReviewModel",
+    "walkthroughModel", "planningBudgetUSD", "learnStalenessSessions", "learnStalenessDays", "learnSessionCap"
+  ],
   "stages": [
     "scoping",
     "audit",
@@ -22,6 +25,7 @@
     "reviewDepth",
     "crossModelReview",
     "onDeviceGate",
+    "subagentModel",
     "implementerModel",
     "taskReviewerModel",
     "branchReviewModel",

@@ -5,6 +5,27 @@ reversal have somewhere to point. Newest first. Each entry: the decision, why, a
 supersedes. Historical documents (the dry-run report, platform notes, the founding spec)
 are evidence of their moment — they get a forward pointer here, never a rewrite.
 
+## 2026-12-24 — One model setting, no learn or budget settings (#600)
+
+**Decision:** eight settings leave and one arrives. `subagentModel`, `auto` or one model id, replaces the four per-role model options for implementers, task reviewers, branch review and the on-device walkthrough. The planning budget and the three learn settings have no replacement: planning prints its estimate, and `scripts/dream.mjs` fixes the learn limits. One of those limits changes what a user who configured nothing sees: the learn reminder now fires at 50 (was 5) or 14 days, unmined sessions or days since the last run, whichever comes first. A removed setting is ignored silently, whether `settings.json` stores it or an old `knobs:` line names it. `scripts/model-pool.mjs` had a command line nothing called, so it leaves no forwarding stub.
+
+**Why:** a setting that was never moved off its default costs a line in every entry command and a row in every copy of the roster, and offers nothing for it. Each verdict rests on the recorded use:
+
+| Setting | Read by | Default | Recorded use | Verdict |
+| --- | --- | --- | --- | --- |
+| `profile` | six playbooks, four scripts | `standard` | standard 277, thorough 54 (last 2026-09-10), lean 1 | remove in the next pull request |
+| `gitPolicy` | finish stage | `local-commits-only` | has left its default | keep |
+| `docTrackingPolicy` | every stage that writes a document | `standard` | was not recorded | keep, now recorded |
+| `onDeviceGate` | on-device stage | `auto` | has left its default | keep |
+| `implementerModel`, `taskReviewerModel`, `branchReviewModel`, `walkthroughModel` | model policy | `auto` | `auto` in 324 of 325 runs | replace with `subagentModel` |
+| `planningStrategy` | planning stage | `auto` | inline 103, checkpointed 11, grouped 3, status-quo 0 | keep; #605 decides |
+| `planningBudgetUSD` | planning stage | `0` | never set | remove; the estimate is still printed |
+| `learnStalenessSessions`, `learnStalenessDays` | finish stage | `5`, `14` | never set | remove; `STALE_AFTER` in `scripts/dream.mjs` fixes both, at 50 (was 5) or 14 days |
+| `learnSessionCap` | learn loop | `100` | never set | remove; `CAP` in `scripts/dream.mjs` fixes it |
+| `handoffNotification`, `executionMode`, `drivePlugins` | handoff, execution start | `off`, `ask`, `none` | have left their defaults | keep |
+| `driveWatch` | unattended driver | `end` | was not recorded | keep, now recorded |
+
+**Supersedes:** the four separate model options of "model options default to `auto`" (2026-07-23), whose default and binding explicit id hold for `subagentModel`; "`planningBudgetUSD` sets a dollar ceiling on planning" (2026-11-20); the budget question of "Planning prints its projected cost, asks over a budget and can clear mid-stage" (2026-11-20); and the `learnSessionCap` setting of the 2026-09-09 learn-corpus hardening.
 ## 2026-12-24 — A fired retest trigger stops a release (#736)
 
 **Decision:** `node scripts/platform-sources.mjs staleness` compares the stamped facts with the changelog instead of with the version number, and the release runbook stops on a non-zero exit. `docs/platform-assumptions/retest-terms.json` lists the words per stamped item and the release up to which the changelog was read. The daily canary also checks the unattended driver's flags against `claude --help`.

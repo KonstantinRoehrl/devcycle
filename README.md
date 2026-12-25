@@ -261,12 +261,11 @@ plugin ships. Start there.
   planning strategies).
   At the task cut planning also prints a projected dispatch, token and dollar figure
   (`scripts/plan-cost.mjs`, which prices each fast-tier dispatch on the model the model policy runs it on),
-  asks whether to proceed, switch strategy or reduce scope when an optional
-  `planningBudgetUSD` is exceeded, and can clear and resume mid-planning from disk, past the
-  drafting too, since the assembly, the checker and repair rounds and the plan gate are logged as each
-  finishes (`scripts/plan-resume.mjs`); the figure is labelled uncalibrated until a benchmark pass calibrates it
-  ([`docs/playbooks/planning-waves/README.md`](docs/playbooks/planning-waves/README.md) § Projected cost, the
-  budget and resume).
+  and can clear and resume mid-planning from disk, past the drafting too, since the assembly, the checker
+  and repair rounds and the plan gate are logged as each finishes (`scripts/plan-resume.mjs`); the figure
+  is labelled uncalibrated until a benchmark pass calibrates it
+  ([`docs/playbooks/planning-waves/README.md`](docs/playbooks/planning-waves/README.md) § Projected cost and
+  resume).
   The depth gate runs `scripts/depth-probe.mjs`, which asks `scripts/reset-rule.mjs` whether carrying the session, through the next stage at a stage change, costs more than a reset, and
   measures one transcript without loading doctor. Every `/devcycle:doctor` cost-analysis reply
   carries a per-version and per-stage overview, rendered by `scripts/doctor-overview.mjs` from

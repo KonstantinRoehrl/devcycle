@@ -29,10 +29,10 @@ advanced by `--commit-checkpoint` below; the other is this playbook's own
 
 ## Plan the corpus
 
-Run `node "${CLAUDE_PLUGIN_ROOT}/scripts/dream.mjs" --plan --cap <n>`, where `<n>` is the `knobs:`
-line's `learnSessionCap`; never walk transcripts directly. The engine's corpus spans every live git
-worktree of the invoking repo — a worktree run mines the main checkout and its siblings too —
-landing all results in the invoking checkout. It prints the manifest as JSON.
+Run `node "${CLAUDE_PLUGIN_ROOT}/scripts/dream.mjs" --plan`; never walk transcripts directly. The
+engine's corpus spans every live git worktree of the invoking repo — a worktree run mines the main
+checkout and its siblings too — landing all results in the invoking checkout. It prints the
+manifest as JSON.
 Every stage's work list is its own slice ids minus the manifest's `observations`, and `capped: true`
 is reported as a bounded run, never a failure. It also writes the corpus it resolved to
 `<git-toplevel>/.devcycle/dreaming/corpus.json`, which every `--extract` below reads instead of
@@ -61,7 +61,8 @@ check, artifact rewrite, and above all no checkpoint advance, as this run mined 
 
 **Before dispatching, gate on the estimate.** If the plan's `extractBytes` exceeds 10 MB, do not
 dispatch the full set: put the estimate to the user (`AskUserQuestion`) with the options of
-mining it as planned, narrowing the checkpoint window, or lowering `learnSessionCap` in `/plugin configure`.
+mining it as planned, narrowing the checkpoint window, or re-running `--plan --cap <n>` with a
+smaller number than the plan's `cap`.
 A plan reporting a non-empty `oversized` list names those sessions in the same question — they are
 skipped by default, and `--include-oversized` is what mines them.
 
@@ -301,7 +302,7 @@ creates `docs/devcycle/`. The trailing `false` makes failure visible — without
 status stands in for the render's — so read a non-zero exit as "no advisory this run": say so in
 the report and leave the artifact out of step 3's ask.
 It is advisory only — nothing in the pipeline reads it, and routing changes only when you read it
-and set a `*Model` knob, which `references/config.md`'s resolution order already treats as the one
+and set `subagentModel`, which `references/config.md`'s resolution order already treats as the one
 thing that beats the profile. The file is per-repo and is never plugin content.
 
 3. **Offer to commit the freshly written output.** Read `docTrackingPolicy` from the `knobs:` line.

@@ -72,7 +72,7 @@ test("review writes a report the completeness check accepts and prints the dispa
 });
 
 test("review names the instructions file when triage wrote one, and a pinned reviewer model wins", () => {
-  const dir = cycle({ knobs: "profile=lean taskReviewerModel=claude-sonnet-5-5" });
+  const dir = cycle({ knobs: "profile=lean subagentModel=claude-sonnet-5-5" });
   writeInto(dir, ".devcycle/instructions.md", "rules");
   const r = review(dir);
   assert.match(r.stdout, /^instructions: \.devcycle\/instructions\.md$/m);

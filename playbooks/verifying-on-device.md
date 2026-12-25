@@ -54,8 +54,8 @@ Either way this stage launches the app itself, from the checkout it runs in (§ 
 Runs in a **fresh session** — it needs only the checklist path and the branch, nothing from
 the implementation conversation. Its model cannot be routed from inside it, so the
 recommendation travels producer-side: the branch-review handoff carries a `Start the fresh
-session on <model>` line, resolved from `walkthroughModel` per
-`references/model-routing.md`. Where that knob derives rather than pins, the
+session on <model>` line, resolved from `subagentModel` for the `walkthrough` role per
+`references/model-routing.md`. Where that setting is `auto` rather than a pinned id, the
 walkthrough takes the session tier (`references/model-routing.md` § Roles).
 
 § The gate decides which of steps 2, 4 and 5 run.
@@ -82,7 +82,7 @@ holds the recorded lines and the new ones.
    once they say it is up.
 2. **Agent pass** (`auto`, `auto-ok`). Dispatch `devcycle:on-device-driver` with the launched URL
    and every `structural` and `agent-observable` item. It runs on this session's model, the one
-   `walkthroughModel` recommended above. The driver reports observations, never a verdict. When it
+   `subagentModel` recommended above for the `walkthrough` role. The driver reports observations, never a verdict. When it
    returns `blocked` with a browser list, ask once (AskUserQuestion): one option per browser, this
    computer's first, then **Open a confirmation screen in every connected Chrome extension**, and
    re-dispatch it with the chosen `deviceId` or that request. Run
@@ -182,8 +182,8 @@ now** · **Waive them** (with a reason) · **Accept them as known carry-overs**.
 through Other, which appends `user-correction-at-gate` (`references/ledger.md`). Record one ledger
 line per item, `task=on-device event=user-decision outcome=failed-item #<n> <item text>: fix|waive (<reason>)|accept ref=<the results path>`.
 Any `fix` keeps `stage: on-device` and ends the session with a handoff whose `Carry-overs:` ends
-`Start the fresh session on <model>.`, `<model>` being what `branchReviewModel` resolves to per
-`references/model-routing.md`, the tier branch review used.
+`Start the fresh session on <model>.`, `<model>` being what `subagentModel` resolves to for the
+`branch-review` role per `references/model-routing.md`, the tier branch review used.
 
 **A fix round.** `<round>` is the number logged on this round's line, the script's `round` plus one,
 so the first round's ids are `on-device-fix-1-<n>`. Log

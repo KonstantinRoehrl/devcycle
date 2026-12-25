@@ -1309,14 +1309,15 @@ test("importClosure follows imports, re-exports and cycles, and each module once
   }
 });
 
-// `run-record.mjs new` alone loads this one, and nothing doctor runs calls it, so a copy without it works.
-const LAZY_IMPORTS = { "run-record.mjs": 'import("./run-conditions.mjs")' };
+// `run-record.mjs new` alone loads these two, and nothing doctor runs calls it, so a copy without them works.
+const LAZY_IMPORTS = { "run-record.mjs": ['import("./run-conditions.mjs")', 'import("./resolve-knobs.mjs")'] };
 
 test("doctor.mjs's import closure has no other dynamic import and no side-effect-only or single-quoted import", () => {
   // importClosure reads only `from "./x.mjs"`; a module loaded any other way would be missing from
   // the copy installDoctor builds, and --drift would fail with a module-not-found stack.
   for (const name of importClosure(SCRIPTS_DIR, "doctor.mjs")) {
-    const text = readFileSync(join(SCRIPTS_DIR, name), "utf8").replace(LAZY_IMPORTS[name] ?? "", "");
+    let text = readFileSync(join(SCRIPTS_DIR, name), "utf8");
+    for (const lazy of LAZY_IMPORTS[name] ?? []) text = text.replace(lazy, "");
     assert.doesNotMatch(text, /\bimport\(/, `${name} imports dynamically`);
     assert.doesNotMatch(text, /^import ["']/m, `${name} has a side-effect-only import`);
     assert.doesNotMatch(text, /from '\.\//, `${name} imports with single quotes`);

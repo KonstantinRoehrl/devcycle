@@ -35,15 +35,8 @@ node "${CLAUDE_PLUGIN_ROOT}/scripts/resolve-knobs.mjs" \
   --gitPolicy '${user_config.gitPolicy}' \
   --docTrackingPolicy '${user_config.docTrackingPolicy}' \
   --onDeviceGate '${user_config.onDeviceGate}' \
-  --implementerModel '${user_config.implementerModel}' \
-  --taskReviewerModel '${user_config.taskReviewerModel}' \
-  --branchReviewModel '${user_config.branchReviewModel}' \
-  --walkthroughModel '${user_config.walkthroughModel}' \
+  --subagentModel '${user_config.subagentModel}' \
   --planningStrategy '${user_config.planningStrategy}' \
-  --planningBudgetUSD '${user_config.planningBudgetUSD}' \
-  --learnStalenessSessions '${user_config.learnStalenessSessions}' \
-  --learnStalenessDays '${user_config.learnStalenessDays}' \
-  --learnSessionCap '${user_config.learnSessionCap}' \
   --handoffNotification '${user_config.handoffNotification}' \
   --executionMode '${user_config.executionMode}' \
   --driveWatch '${user_config.driveWatch}' \
@@ -62,10 +55,7 @@ node "${CLAUDE_PLUGIN_ROOT}/scripts/resolve-knobs.mjs" \
 4. **Persist** the final `knobs:` line onto the state file as `- knobs: <its values>`.
 5. **Mint**: `node ${CLAUDE_PLUGIN_ROOT}/scripts/run-record.mjs new --plugin-version <this plugin's
    plugin.json version> --plugin-sha <node "${CLAUDE_PLUGIN_ROOT}/scripts/self-dev-check.mjs"
-   --plugin-digest> --profile <profile> --knob gitPolicy=<value>
-   --knob onDeviceGate=<value> --knob implementerModel=<value>
-   --knob taskReviewerModel=<value> --knob branchReviewModel=<value> --knob walkthroughModel=<value>`,
-   every value read off the `knobs:` line, its id on the `run:` row. That content digest is the
+   --plugin-digest> --knobs '<the final knobs: line>'`, its id on the `run:` row. That content digest is the
    plugin identifier; the installed plugin is not a git checkout, so `git rev-parse` does not name it. Then:
    `run-record.mjs append --run <that id> --kind session --sessionId "$CLAUDE_CODE_SESSION_ID"`.
 6. **Mark** the stage in progress:

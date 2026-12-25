@@ -166,7 +166,7 @@ function die(msg) {
 // field of another kind still reaches validate() and its "not declared for kind" message.
 const NEW_FLAGS = {
   "--plugin-version": "value", "--plugin-sha": "value", "--profile": "value", "--startedAt": "value",
-  "--repo": "value", "--knob": "repeat",
+  "--repo": "value", "--knobs": "value",
 };
 const WORKLOAD_FLAGS = {
   "--run": "value", "--base": "value", "--requestKind": "value", "--planned-task-count": "value",
@@ -178,7 +178,7 @@ function appendFlags() {
   return {
     ...Object.fromEntries(fields.map((f) => [`--${f}`, "value"])),
     "--run": "value", "--kind": "value", "--repo": "value", "--sessionId": "value",
-    "--knob": "repeat", "--json": "repeat",
+    "--json": "repeat",
   };
 }
 
@@ -191,22 +191,20 @@ function parseArgs(argv, knownFlags) {
   } catch (e) {
     die(e.message);
   }
-  const flags = {}, knobs = {}, objects = {};
+  const flags = {}, objects = {};
   for (const [flag, value] of Object.entries(parsed.flags)) {
     const name = flag.slice(2);
-    if (name !== "knob" && name !== "json") {
+    if (name !== "json") {
       flags[name] = value;
       continue;
     }
     for (const pair of value) {
       const eq = pair.indexOf("=");
-      if (eq < 1) die(`--${name} requires KEY=VALUE, got "${pair}"`);
-      const key = pair.slice(0, eq), raw = pair.slice(eq + 1);
-      if (name === "knob") knobs[key] = raw;
-      else objects[key] = JSON.parse(raw);
+      if (eq < 1) die(`--json requires KEY=VALUE, got "${pair}"`);
+      objects[pair.slice(0, eq)] = JSON.parse(pair.slice(eq + 1));
     }
   }
-  return { flags, knobs, objects };
+  return { flags, objects };
 }
 
 // A failed git call is a failed measurement, never zero work: throw with git's own message so
@@ -272,7 +270,7 @@ async function main() {
   const flagMaps = { new: () => NEW_FLAGS, append: appendFlags, workload: () => WORKLOAD_FLAGS };
   if (!Object.hasOwn(flagMaps, sub)) die(USAGE);
   const knownFlags = flagMaps[sub]();
-  const { flags, knobs, objects } = parseArgs(rest, knownFlags);
+  const { flags, objects } = parseArgs(rest, knownFlags);
   const toplevel = flags.repo ?? gitToplevel(process.cwd());
   const intFields = new Set(["round", "blockingCount", "reviewRound", "retryIndex",
     "filesChanged", "filesCreated", "filesDeleted", "insertions", "deletions",
@@ -289,7 +287,13 @@ async function main() {
   const objectFields = new Set(["reads"]);
 
   if (sub === "new") {
+    // Imported here, not at the top: hooks load this module and must not pay for either.
     const { runConditions } = await import("./run-conditions.mjs");
+    const { parseRecordedLine } = await import("./resolve-knobs.mjs");
+    const recorded = flags.knobs === undefined ? {} : parseRecordedLine(flags.knobs);
+    if (flags.knobs !== undefined && !Object.keys(recorded).length)
+      die("--knobs names no setting: pass the knobs: line scripts/resolve-knobs.mjs printed");
+    const { profile, ...settings } = recorded;
     const runId = randomBytes(8).toString("hex");
     writeLine(toplevel, runId, {
       kind: "run",
@@ -298,8 +302,8 @@ async function main() {
       pluginVersion: flags["plugin-version"],
       pluginSha: flags["plugin-sha"],
       repoSlug: repoSlug(toplevel),
-      profile: flags.profile,
-      knobs,
+      profile: flags.profile ?? profile,
+      knobs: settings,
       startedAt: flags.startedAt ?? now(),
       ...runConditions({ checkout: flags.repo ?? process.cwd() }),
     });
@@ -319,7 +323,6 @@ async function main() {
       else obj[k] = (intFields.has(k) || floatFields.has(k)) && !sub?.properties?.[k]?.enum ? Number(v) : v;
     }
     for (const [k, v] of Object.entries(objects)) obj[k] = v;
-    if (Object.keys(knobs).length) obj.knobs = knobs;
     if (["event", "agent-depth", "agent-trace", "agent-cost", "plan-stats", "session-end", "reset-cost"].includes(obj.kind) && obj.ts === undefined)
       obj.ts = now();
     // An estimate nobody gave is recorded as unknown, so every new triage row carries both.

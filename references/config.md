@@ -15,15 +15,13 @@ models and the on-device gate by their stages).
 1. **An explicitly configured value wins, verbatim**: one that is neither a
    literal `${user_config...}` placeholder nor `auto`, and that lies inside the
    knob's allowed set. It beats the profile and any documented default, for as
-   long as it stays configured. For a `*Model` knob the allowed set includes an
-   ordered, comma-separated pool of ids as well as a single id —
-   `references/model-routing.md` owns what a pool means.
+   long as it stays configured.
 2. **Everything else falls back** — a literal placeholder and `auto` are unset, a
    value outside the knob's allowed set is invalid, and both take the same route to
    the knob's fallback in § The knob roster. `auto` is sanctioned on every knob: it is
    how a user hands the choice back without deleting the key, and is never the invalid
    case. On `onDeviceGate` the fallback is `auto` itself, a pick its
-   owning playbook makes at stage time; on the `*Model` knobs it is derived per
+   owning playbook makes at stage time; on `subagentModel` it is derived per
    `references/model-routing.md`.
 3. **`profile` itself** takes the same two steps, and falls back to `standard`.
 
@@ -36,8 +34,8 @@ loads, never in a file a stage opens with Read (`docs/platform-notes.md` § (a))
 stages through one channel:
 
 - **Commands resolve.** Every entry command except `/devcycle:doctor`, which consumes no knob,
-  runs `node "${CLAUDE_PLUGIN_ROOT}/scripts/resolve-knobs.mjs"` with all seventeen rendered
-  placeholders as its first configuration step. That invocation is the only place a
+  runs `node "${CLAUDE_PLUGIN_ROOT}/scripts/resolve-knobs.mjs"` with every rendered
+  placeholder as its first configuration step. That invocation is the only place a
   `${user_config.<key>}` may appear; `scripts/validate.mjs` fails one anywhere else. It prints
   `knobs: <key>=<value> …` in roster order and `explicit: <keys>`, listing a key when its accepted
   value differs from the fallback or the user settings file stores that value (`auto` never is). A
@@ -82,15 +80,8 @@ carry the same keys; without it the copies drift one release at a time.
 | `gitPolicy` | `playbooks/finishing-the-cycle.md` | `local-commits-only` |
 | `docTrackingPolicy` | § Doc tracking, below | `standard` |
 | `onDeviceGate` | `playbooks/verifying-on-device.md` | `auto` — agent first, per `playbooks/verifying-on-device.md` § The gate, where an in-session delegation overrides it for the cycle |
-| `implementerModel` | `playbooks/executing-waves.md` | `auto` — `references/model-routing.md` derives it per task |
-| `taskReviewerModel` | `playbooks/executing-waves.md` | `auto` — `references/model-routing.md` derives it per task |
-| `branchReviewModel` | `playbooks/reviewing-the-branch.md` | `auto` — the session's own model |
-| `walkthroughModel` | `playbooks/verifying-on-device.md` | `auto` — the session's own model, per `references/model-routing.md` § Roles |
+| `subagentModel` | `references/model-routing.md` | `auto` — `references/model-routing.md` derives it for each dispatch |
 | `planningStrategy` | `playbooks/planning-waves.md` | `auto` — the decision table, `scripts/plan-strategy.mjs` |
-| `planningBudgetUSD` | `playbooks/planning-waves.md` | `0` — no budget |
-| `learnStalenessSessions` | § Learn staleness | `5` |
-| `learnStalenessDays` | § Learn staleness | `14` |
-| `learnSessionCap` | § Learn staleness | `100` |
 | `handoffNotification` | `references/handoff.md` | `off` |
 | `executionMode` | `references/drive.md` | `ask` |
 | `driveWatch` | `references/drive.md` | `end` |
@@ -189,29 +180,7 @@ any path `git check-ignore` vetoes, names the side effect, asks the user, then c
 explicit pathspec. `playbooks/learning-from-sessions.md`'s step 3 is the
 reference implementation of that order.
 
-## Learn staleness
-
-`learnStalenessSessions` (default `5`) and `learnStalenessDays` (default `14`) are two
-non-profile integer knobs, each accepting `0` or more — **`0` nudges after every cycle**.
-They sit outside the profile matrix — no profile column moves them — and gate the single
-staleness nudge `playbooks/finishing-the-cycle.md` surfaces at cycle end.
-
-That playbook runs `scripts/dream.mjs --staleness`, which reads the distilling checkpoint's
-`last-run:` (`.devcycle/distilling-state.md`, owned by
-`playbooks/learning-from-sessions.md`) and reports whether enough
-unmined sessions or elapsed days have accrued to warrant another `/devcycle:learn` pass.
-**Whichever threshold crosses first triggers the nudge** — `learnStalenessSessions` unmined
-sessions since `last-run:`, or `learnStalenessDays` days since it — and a corpus that was
-never mined (`last-run:` unset or `never`) is always stale. The nudge is advisory: it never
-forces a mining run and advances no checkpoint.
-
-`learnSessionCap` reaches the engine the same way: `playbooks/learning-from-sessions.md`
-and `playbooks/finishing-the-cycle.md` pass `--cap <n>` to
-`scripts/dream.mjs --plan` and `--staleness` respectively. **Its minimum is `1`**, unlike the two
-thresholds above: a cap of `0` is refused rather than mining nothing and printing a manifest
-indistinguishable from a corpus with nothing left to mine.
-
 ## Model tiers
 
-`references/model-routing.md` owns how a `*Model` knob's value becomes a dispatch model — read it
+`references/model-routing.md` owns how the `subagentModel` value becomes a dispatch model — read it
 where a stage dispatches.

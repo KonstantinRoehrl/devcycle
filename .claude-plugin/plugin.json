@@ -49,29 +49,11 @@
       ],
       "description": "What devcycle attempts to commit of the specs, plans, lessons, promotion records and audit reports it writes (the repo's own .gitignore always wins, and a few artifacts sit outside the policy). One of: all-local (commit none of them), standard (commit lessons and promotion records; keep specs, plans and audit reports local), all-tracked (also commit specs + plans). Default: standard."
     },
-    "implementerModel": {
+    "subagentModel": {
       "type": "string",
-      "title": "Implementer model",
+      "title": "Subagent model",
       "default": "auto",
-      "description": "Model id, a comma-separated pool of ids ordered from simplest to most capable, or 'auto' (default) to let devcycle's dispatch script pick per task. A pool picks by task complexity; no value ever dispatches above the orchestrator's own model tier. Default: auto."
-    },
-    "taskReviewerModel": {
-      "type": "string",
-      "title": "Task reviewer model",
-      "default": "auto",
-      "description": "Model id, a comma-separated pool of ids ordered from simplest to most capable, or 'auto' (default) to let devcycle's dispatch script pick per task. A pool picks by task complexity; no value ever dispatches above the orchestrator's own model tier. Default: auto."
-    },
-    "walkthroughModel": {
-      "type": "string",
-      "title": "Walkthrough model",
-      "default": "auto",
-      "description": "Model id, a comma-separated pool of ids ordered from simplest to most capable, or 'auto' (default) to use the session's own model. A pool always uses its most capable id that the orchestrator's own model tier allows; no value ever dispatches above that tier. Default: auto."
-    },
-    "branchReviewModel": {
-      "type": "string",
-      "title": "Branch review model",
-      "default": "auto",
-      "description": "Model id, a comma-separated pool of ids ordered from simplest to most capable, or 'auto' (default) to use the session's own model. A pool always uses its most capable id that the orchestrator's own model tier allows; no value ever dispatches above that tier. Default: auto."
+      "description": "One model id for implementers, task reviewers, branch review and the on-device walkthrough, or 'auto' (default) to let devcycle pick per task. No value ever dispatches above the session's own model. Default: auto."
     },
     "planningStrategy": {
       "type": "string",
@@ -86,12 +68,6 @@
       ],
       "description": "How the planning stage drafts a plan. auto (default) picks by the decision table; status-quo applies the delegation thresholds (per-task drafters from 5 tasks); inline always drafts in the planning session itself. grouped dispatches one drafter per group of tasks; checkpointed drafts in the planning session, saving a checkpoint after each task group. Forces an arm for the planning benchmark. One of: auto, status-quo, inline, grouped, checkpointed. Default: auto."
     },
-    "planningBudgetUSD": {
-      "type": "number",
-      "title": "Planning budget (USD)",
-      "default": 0,
-      "description": "A dollar ceiling for the planning stage's projected cost. When the projection at the task cut exceeds it, planning asks whether to proceed, switch strategy or reduce scope. A non-negative amount with at most two decimals; 0 (default) sets no budget. Default: 0."
-    },
     "onDeviceGate": {
       "type": "string",
       "title": "On-device gate",
@@ -102,24 +78,6 @@
         "auto-ok"
       ],
       "description": "Who judges the on-device checklist. auto (default): the agent launches the app and checks what it can, and you answer one batch of its proposed verdicts plus a question for each item that needs your eyes. human-required: you judge every item, one question each. auto-ok: the agent's pass may close the stage unless it saw a failure, and what it could not check is reported unverified. The profile never sets it. One of: auto, human-required, auto-ok. Default: auto."
-    },
-    "learnStalenessSessions": {
-      "type": "number",
-      "title": "Learn staleness — sessions",
-      "default": 5,
-      "description": "How many sessions may accrue since the last /devcycle:learn before the finish stage surfaces a (non-forcing) nudge to mine again. Whichever of this or learnStalenessDays crosses first triggers the nudge. Minimum 0, and 0 nudges after every cycle. Default: 5."
-    },
-    "learnStalenessDays": {
-      "type": "number",
-      "title": "Learn staleness — days",
-      "default": 14,
-      "description": "How many days may pass since the last /devcycle:learn before the finish stage surfaces a (non-forcing) nudge to mine again. Whichever of this or learnStalenessSessions crosses first triggers the nudge. Minimum 0, and 0 nudges after every cycle. Default: 14."
-    },
-    "learnSessionCap": {
-      "type": "number",
-      "title": "Learn session cap",
-      "default": 100,
-      "description": "How many sessions a single /devcycle:learn run may mine. Planning ranks candidates by recency and reads only this many, so raising it raises the run's cost proportionally. Minimum 1 — a cap of 0 is refused rather than silently mining nothing. Default: 100."
     },
     "executionMode": {
       "type": "string",

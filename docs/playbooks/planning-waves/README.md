@@ -139,7 +139,7 @@ flowchart TD
 Playbook-internal — for where Planning sits in the pipeline, see
 [docs/pipeline/](../../pipeline/README.md).
 
-## Projected cost, the budget and resume
+## Projected cost and resume
 
 At the task cut, planning prints the projected cost of the strategy the decision table chose,
 before any drafter runs: dispatches, tokens and dollars, by role. The projection comes from
@@ -150,12 +150,9 @@ the session on the model the run uses, and every fast-tier drafter and edge chec
 [`references/model-policy.json`](../../../references/model-policy.json) resolves the fast tier to under that
 session.
 
-The `planningBudgetUSD` knob ([`docs/configuration/README.md`](../../configuration/README.md))
-sets a dollar ceiling, and its default of `0` sets none. When the projection exceeds the ceiling,
-planning asks one question with three answers: **proceed**, **switch strategy** or **reduce
-scope**. While the estimate is uncalibrated, the question labels the figure as such. Whether it is
-calibrated is decided by the passes recorded in [`scripts/plan-cost.mjs`](../../../scripts/plan-cost.mjs)
-(`CALIBRATION`, `isCalibrated`). It records none yet. `scripts/cost-model-fit.mjs` reads each replay's
+The printed figure says whether it is calibrated, which is decided by the passes recorded in
+[`scripts/plan-cost.mjs`](../../../scripts/plan-cost.mjs) (`CALIBRATION`, `isCalibrated`). It records
+none yet, so every figure is labelled uncalibrated. `scripts/cost-model-fit.mjs` reads each replay's
 recorded estimate, so it still reports 0 of 2 passes within ±35%. Re-projected offline with fast dispatches
 priced as the policy runs them, over the replays whose old figure reproduced, the `phase3` pass's worst miss
 is +28.1%, but the large-entry pass's is still +428.7%, so the estimate stays advisory (decision log,

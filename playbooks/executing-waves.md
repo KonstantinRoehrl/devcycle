@@ -3,10 +3,9 @@
 ## Engine
 
 Read `profile` first from the `knobs:` line per `${CLAUDE_PLUGIN_ROOT}/references/config.md`
-§ Knob channel, and follow § The profile; this stage's two model knobs, `implementerModel` and
-`taskReviewerModel`, come off the same line and route per
-`${CLAUDE_PLUGIN_ROOT}/references/model-routing.md` (`walkthroughModel` and `branchReviewModel`
-belong to later stages). Every agent this playbook dispatches reports per `references/output.md`.
+§ Knob channel, and follow § The profile; this stage's model setting, `subagentModel`,
+comes off the same line and routes its implementers and task reviewers per
+`${CLAUDE_PLUGIN_ROOT}/references/model-routing.md`. Every agent this playbook dispatches reports per `references/output.md`.
 Read `${CLAUDE_PLUGIN_ROOT}/references/delegation.md` and follow it: it settles what the coordinator
 does itself and what it delegates — including the stage budget, which binds this playbook hardest.
 
