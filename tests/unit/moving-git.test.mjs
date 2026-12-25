@@ -17,9 +17,14 @@ test("a reset is in the set when it moves HEAD or the tree, not when it only uns
     "git reset --soft HEAD"]);
 });
 
+test("a lone reset word the shell can only fill with paths unstages, and one that may name a commit does not", () => {
+  expectAll(false, inSet, ["git reset src/*.ts", "git reset app/[id]/page.tsx", "git reset src/a?.ts", "git reset ~/x"]);
+  expectAll(true, inSet, ["git reset --soft src/*.ts", "git reset --hard src/*.ts", "git reset :/fix*", "git reset HEAD^{/wip*}", "git reset @{push}[0]", "git reset HEAD~1"]);
+});
+
 test("a checkout is in the set when it overwrites files or forces, not when it changes or creates a branch", () => {
   expectAll(true, inSet, ["git checkout -- .", "git checkout .", "git checkout a.txt", "git checkout docs", "git checkout main a.txt", "git checkout -f main", "git checkout -qf main",
-    "git checkout --force main", "git checkout -B x", "git checkout -m main", "git checkout -p", "git checkout --theirs gone.txt", "git checkout *.txt", "git checkout :/"]);
+    "git checkout --force main", "git checkout -B x", "git checkout -m main", "git checkout -p", "git checkout --theirs gone.txt", "git checkout *.txt", "git checkout :/", "git checkout ~/x", "git checkout docs/{a,b}"]);
   expectAll(false, inSet, ["git checkout main", "git checkout main --", "git checkout -", "git checkout -b y", "git checkout -b y origin/dev", "git checkout -bfoo", "git checkout --track origin/x",
     "git checkout --detach", "git checkout"]);
 });

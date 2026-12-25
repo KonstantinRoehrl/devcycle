@@ -90,6 +90,18 @@ export const onlyReadsSettings = (sub, args) => Object.hasOwn(SETTINGS_READS, su
 /** What the shell fills in: an expansion, a substitution (the guard's `\u0001` stands for one), a glob, a leading `~` or a brace list. */
 export const FILLED_IN = /[$`*?[\u0001]|^~|\{[^}]*(?:,|\.\.)/;
 
+// Text in quotes or behind a backslash is fixed, so only its word characters, dashes and dots are kept.
+const FIXED_TEXT = /\\([\s\S])|'([^']*)'|"((?:[^"\\$`]|\\[\s\S])*)"/g;
+/**
+ * Whether a word the shell fills in, as typed, can only be a path: a glob, brace list or `~` behind fixed text
+ * that is no dash, or in front of an extension, which no option git takes ends in. A variable or a substitution
+ * may be split into any word.
+ */
+export function isOnlyAPath(word) {
+  const shape = word.replace(/\)+$/, "").replace(FIXED_TEXT, (_, escaped, single, double) => (escaped ?? single ?? double).replace(/[^\w.-]/g, "="));
+  return !/[$`"'\u0001]/.test(shape) && (/^[^-*?[{]/.test(shape) || (!shape.startsWith("-") && /\.\w+$/.test(shape)));
+}
+
 /** An argument without its quotes and a glued closing group, its path kept: `--exclude=/-n` is not `-n`. */
 export const normalizeArg = (token) => token.replace(/['"\\]/g, "").replace(/[)}]+$/, "");
 

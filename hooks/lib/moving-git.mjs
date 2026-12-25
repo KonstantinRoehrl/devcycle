@@ -27,8 +27,12 @@ function atDashDash(args) {
 }
 const has = (options, short, ...longs) => options.some((option) => short?.test(option) || longs.some(([name, min]) => isLongOption(option, name, min)));
 
-// A word that is a path on disk, or a pathspec git matches against paths.
-const namesAPath = (word, onDisk) => /^:|[*?[]/.test(word) || onDisk(word);
+// A glob or a brace list. A ref name holds no `*?[` and starts with no `~`; a revision holds them only in a
+// search, spelled with `^`, `:` or `@{`.
+const GLOB = /[*?[]|\{[^}]*(?:,|\.\.)/;
+const isNoCommit = (word) => word.startsWith("~") || (GLOB.test(word) && !/[\^:~]|@\{/.test(word));
+// A word that is a path on disk, or one the shell or git matches against paths.
+const namesAPath = (word, onDisk) => /^[:~]/.test(word) || GLOB.test(word) || onDisk(word);
 
 // In a cluster the first letter that takes a value takes the rest of the word as it (`-minit`), so the
 // next word is a value only where that letter ends the cluster.
@@ -49,7 +53,7 @@ const FORMS = {
     if (has(options, null, ["hard", 1], ["merge", 2], ["keep", 1])) return true;
     const [first] = names;
     if (paths.length || names.length > 1 || first === undefined || first === "HEAD" || first === "@") return false;
-    return has(options, null, ["soft", 1]) || !onDisk(first);
+    return has(options, null, ["soft", 1]) || !(onDisk(first) || isNoCommit(first));
   },
   // With -b or its kin the words name a branch and where it starts; without, a second word is a path.
   checkout({ options, names, paths }, onDisk) {

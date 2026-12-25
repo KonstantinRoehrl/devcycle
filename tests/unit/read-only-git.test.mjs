@@ -1,7 +1,14 @@
 // hooks/lib/read-only-git.mjs: which git subcommands, with which options, only read (#677).
 import test from "node:test";
 import assert from "node:assert/strict";
-import { isGitCommand, mayRunACommand, onlyReads, onlyReadsSettings, writesOutput } from "../../hooks/lib/read-only-git.mjs";
+import { isGitCommand, isOnlyAPath, mayRunACommand, onlyReads, onlyReadsSettings, writesOutput } from "../../hooks/lib/read-only-git.mjs";
+
+test("a filled-in word is only a path where its fixed text keeps it from being an option", () => {
+  for (const word of ["src/*.js", "app/[id]/page.tsx", "app/\\[id\\]/page.tsx", "src/{a,b}", "~/msg", "*.pyc", "[id].tsx", "'a b'/*", "\"docs\"/*.md", "*.log)", "'$x'/*"])
+    assert.equal(isOnlyAPath(word), true, word);
+  for (const word of ["*", "?x", "[id]", "-*.md", "\\-*", "'-'*", "''*", "{--amend,x}", "src/$X", "\"$X\"*.js", "src/$(cat x)", "src/`cat x`", "$'-'*", "*.[ch]", "*(N)", "$xargs_input"])
+    assert.equal(isOnlyAPath(word), false, word);
+});
 
 const reads = (line) => {
   const [sub, ...args] = line.split(" ").filter(Boolean);

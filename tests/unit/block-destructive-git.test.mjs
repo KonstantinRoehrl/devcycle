@@ -1029,6 +1029,33 @@ test("main thread in a cycle: an option the shell fills in is refused for every 
   decideAll("allow", ["git commit $X", "git branch $X topic"], (cmd) => decideMain(cycleDir(stateAt("done")), cmd));
 });
 
+test("a word the shell can only fill with paths refuses no command that is outside the set", () => {
+  const cycle = cycleDir(stateAt("execution"));
+  const driven = drivenDir({ live: true });
+  const unstages = ["git restore --staged src/*.js", "git restore --staged app/\\[id\\]/page.tsx", "git restore --staged app/[id]/page.tsx", "git restore --staged src/{a,b}.ts",
+    "git reset HEAD src/*.ts", "git reset -q HEAD app/[id]/page.tsx", "git reset src/*.ts", "git reset ~/x", "git rm --cached *.pyc", "git clean -n *.log", "(git clean -n *.log)",
+    "git diff --cached --name-only | xargs git reset", "git diff --cached --name-only | xargs git restore --staged", "git diff --name-only 2>/dev/null |\n xargs git reset -q HEAD",
+    "git ls-files -z '*.pyc' | xargs -0 git rm --cached", "git ls-files | xargs -I{} git restore --staged {}", "git diff --name-only $(git merge-base HEAD main) | xargs git reset"];
+  decideAll("allow", unstages, (cmd) => decideMain(cycle, cmd));
+  // A lock still refuses the word `reset` behind a launcher, whatever follows it.
+  const launchedReset = /xargs git reset/;
+  decideAll("allow", unstages.filter((cmd) => !launchedReset.test(cmd)), (cmd) => decideMain(driven, cmd));
+  decideAll("deny", unstages.filter((cmd) => launchedReset.test(cmd)), (cmd) => decideMain(driven, cmd));
+  decideAll("allow", ["git commit -m x docs/*.md", "git commit -F ~/msg", "git commit -m x -F docs/[ab].md"], (cmd) => decideMain(cycle, cmd));
+  // A word that may still be an option, and a path the command would overwrite or delete.
+  decideAll("deny", ["git clean -n *", "git restore --staged *", "git reset HEAD ?x", "git commit -m x -*.md", "git commit -m x {--amend,x}", "git commit -m x src/$X", 'git commit -m x "$X"*',
+    "git reset HEAD src/*.ts $X", "git reset --hard src/*", "git reset --soft src/*", "git reset ':/fix*'", "git reset 'HEAD^{/wip*}'", "git checkout ~/x", "git checkout src/{a,b}.js",
+    "git checkout docs/*.md", "git restore src/*.js", "git rm src/*.js", "git clean -f src/*"], (cmd) => decideMain(cycle, cmd));
+  // Behind xargs only a git that prints file names, piped straight in, gives paths.
+  decideAll("deny", ["echo --hard | xargs git reset", "git diff | xargs git reset", "git ls-files --format=x | xargs git reset", "cat files | xargs git restore --staged",
+    "(echo --hard; git ls-files) | xargs git reset", "git ls-files | xargs git reset; echo --hard | xargs git reset", "git ls-files | xargs -a opts git reset",
+    "git ls-files | xargs --arg-file=opts git reset", "git ls-files | xargs git reset < opts", "git ls-files || xargs git reset", "git ls-files | xargs git",
+    "git ls-files | xargs git reset; echo --hard | x\"\"args git reset", "git ls-files | xargs git reset; sh -c 'echo --hard | xargs git reset'",
+    "git diff --name-only | xargs git checkout", "git diff --name-only | xargs git restore", "git ls-files | xargs git rm", "git ls-files | xargs git reset --hard",
+    "echo --amend | xargs git commit"], (cmd) => decideMain(cycle, cmd));
+  decideAll("deny", ["git reset HEAD src/*.ts", "git clean -n *.log", "git diff --cached --name-only | xargs git reset"], (cmd) => decide(IMPLEMENTER, cmd));
+});
+
 // The commit fold carries task-commit.mjs's `--test-cmd` on task-verdict.mjs's call: the same
 // git-free substitution, allowed on it exactly as on task-commit.mjs's.
 const TASK_VERDICT = "node \"${CLAUDE_PLUGIN_ROOT}/scripts/task-verdict.mjs\" --task 3 --round 1 --findings .devcycle/findings/3-round-1.md --evidence-class red-green --plan docs/plan.md";

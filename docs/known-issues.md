@@ -244,9 +244,12 @@ read-only allowlist instead.
   is.
 - A word in double quotes counts as one word and no option, so an option a variable holds there passes
   (`git commit "$X"`, `git branch "$X" topic`), as does, without a driver's lock, a `checkout` of one
-  word the guard cannot find on disk: `git checkout "$FILE"`, or the path of a deleted file. The other
-  way round, an unquoted glob or `~` counts as filled in (`git commit -m x docs/*.md` is refused):
-  quote it or put the paths behind `--`.
+  word the guard cannot find on disk: `git checkout "$FILE"`, or the path of a deleted file.
+- A glob, brace list or `~` that can only be a path passes, as does what `xargs` reads straight from a
+  git that prints file names, so a file named like an option there goes unjudged. The other way round, a
+  word that may still be an option is refused even where it names files (`git clean -n *`, or
+  `git diff --name-only | grep x | xargs git reset`): double-quote it or put the paths behind `--`
+  (`xargs git reset --`).
 - Some commands that move a branch or overwrite work are outside the set: `symbolic-ref HEAD`,
   `fetch` into a local branch (`git fetch . HEAD:main`), `am`, `bisect`, `mv -f`, `apply` and
   `submodule update --force`, and without a lock `switch --orphan`.

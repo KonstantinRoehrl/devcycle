@@ -68,9 +68,11 @@
 // beside the state file it may not do that to the checkout or a folder below it, nor switch, check out or
 // rebase there. Under either, a git whose subcommand the guard cannot read is denied; so is a reset or
 // clean whose options it cannot read, and in a cycle any other subcommand whose options decide (the same
-// file lists them), where a word the shell may split counts as an option. What a substitution runs is
-// judged there as the commands it holds, what it prints only where a shell runs it, and the line around it
-// with the substitution as one word, so a commit message naming a hard reset passes.
+// file lists them). A word the shell fills in counts as an option there unless it is double-quoted or can
+// only be a path (`isOnlyAPath`), as what `xargs` reads straight from a git that prints file names can.
+// What a substitution runs is judged there as the commands it holds, what it prints only where a shell runs
+// it, and the line around it with the substitution as one word, so a commit message naming a hard reset
+// passes.
 // While the cycle's `gitPolicy` is `local-commits-only` (the state file's `knobs:` line, else the plugin
 // option) devcycle pushes nothing on its own: the main thread's push or `gh pr create` of the cycle's checkout
 // is put to the user (`permissionDecision: "ask"`) once nothing on the line is denied, each one named with its
@@ -127,8 +129,9 @@
 // of these needs a shell-grade tokenizer, whose maintenance cost outweighs the evasion it stops for
 // this threat model; if the origins ever stop being cooperative, that trade is what to revisit.
 // The main thread's rules leave more open than the allowlist does — an interpreter's code, a path or an
-// option a quoted word holds in a variable, a `cd` in front, git settings that rebase or autostash, a pull
-// request opened some way other than `gh pr create`: docs/known-issues.md § Git guard lists them.
+// option a quoted word holds in a variable, a file named like an option where only paths are expected, a
+// `cd` in front, git settings that rebase or autostash, a pull request opened some way other than
+// `gh pr create`: docs/known-issues.md § Git guard lists them.
 import { spawnSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, realpathSync } from "node:fs";
 import { dirname, isAbsolute, join, resolve, sep } from "node:path";
@@ -137,7 +140,7 @@ import { findStateFile } from "./lib/find-state-file.mjs";
 import { cleanIsDryRun, DECIDING_OPTION, isLongOption, movesOrDestroys, movesTheCheckout } from "./lib/moving-git.mjs";
 import { pollDenyTail, isPollLoop } from "./lib/poll-guard.mjs";
 import { namedGits, processCause, SEPARATORS } from "./lib/program-text.mjs";
-import { ASSIGNMENT, CONFIGURES, FILLED_IN, isGitCommand, mayRunACommand, normalizeArg, onlyReads, onlyReadsSettings, writesOutput } from "./lib/read-only-git.mjs";
+import { ASSIGNMENT, CONFIGURES, FILLED_IN, isGitCommand, isOnlyAPath, mayRunACommand, normalizeArg, onlyReads, onlyReadsSettings, writesOutput } from "./lib/read-only-git.mjs";
 import { isProtectedBranch } from "../scripts/branch-names.mjs";
 import { DRIVE_LOCK_REL, readLiveDriveLock } from "../scripts/drive-lock.mjs";
 
@@ -561,7 +564,7 @@ function movesHere(tokens, i, { dirs }) {
 // A `$'…'` or `$"…"` text written out is one word too, also as a commit message's glued value. One that
 // starts with `-`, an escape or a `$` may spell an option, so it stays unread.
 const WRITTEN_DOLLAR_QUOTE = /^(?:-[A-Za-z]*m|--message=)?\$(?:'(?![-\\])(?:[^'\\]|\\[\s\S])*'|"(?![-\\$`])(?:[^"\\$`]|\\[\s\S])*")\)*$/;
-const mayBecomeAnOption = (word) => !staysOneWord(word.replaceAll(SUBSTITUTED_PATH, "")) && !WRITTEN_DOLLAR_QUOTE.test(word);
+const mayBecomeAnOption = (word) => !staysOneWord(word.replaceAll(SUBSTITUTED_PATH, "")) && !isOnlyAPath(word) && !WRITTEN_DOLLAR_QUOTE.test(word);
 // In a cycle a word that may turn into an option counts as one where the option decides.
 function mayDestroy(tokens, i) {
   if (!Object.hasOwn(DECIDING_OPTION, subcommandOf(tokens, i))) return false;
@@ -623,13 +626,13 @@ const WAY_OUT = {
 const WRITE_IT_OUT = "Write the options out, double-quote what the shell fills in, or put paths behind `--`. ";
 const cycleDenyReason = (sub, unread) =>
   denyReason("", `${unread ? unreadableOption(sub) : "it moves a branch or destroys uncommitted work in the checkout every agent shares"}. ${unread ? WRITE_IT_OUT : ""}${WAY_OUT[sub] ?? ""}For another repository name it with \`git -C <dir>\`; if the user wants exactly this, they can run it in their own terminal.`, `git ${sub}`);
-// A reset or clean option the shell fills in may be `--hard` or `--no-dry-run`.
-function fillsDestructiveOption(tokens, i) {
+// A reset or clean option the shell fills in may be `--hard` or `--no-dry-run`; a word `isPath` takes is none.
+function fillsDestructiveOption(tokens, i, isPath = isOnlyAPath) {
   const sub = normalizeHead(tokens[i] ?? "");
   if (sub !== "reset" && sub !== "clean") return false;
   const raw = tokens.slice(i + 1);
   const dashDash = raw.map(normalizeArg).indexOf("--");
-  return (dashDash === -1 ? raw : raw.slice(0, dashDash)).some((a) => !readableWord(a));
+  return (dashDash === -1 ? raw : raw.slice(0, dashDash)).some((a) => !readableWord(a) && !isPath(a));
 }
 // `git stash list`, `stash show` and a dry-run `clean` discard nothing, so a line holding one makes no
 // heredoc a script, though a dispatch may not run them itself. `--output` writes a file, and a `clean`
@@ -640,7 +643,8 @@ function onlyLooks(tokens, i) {
   const sub = normalizeHead(tokens[i] ?? "");
   if (sub === "stash") return !stashIsDestructive(tokens, i);
   const dashDash = rest.indexOf("--");
-  return sub === "clean" && !fillsDestructiveOption(tokens, i) && cleanIsDryRun(dashDash === -1 ? rest : rest.slice(0, dashDash));
+  // A dispatch is judged by this too, so here any filled-in word counts.
+  return sub === "clean" && !fillsDestructiveOption(tokens, i, () => false) && cleanIsDryRun(dashDash === -1 ? rest : rest.slice(0, dashDash));
 }
 const unreadableOption = (sub) =>
   `the guard cannot read git ${sub}'s options here (a substitution, a variable, a glob or xargs supplies one, and it may be \`${DECIDING_OPTION[sub]}\`)`;
@@ -1221,12 +1225,42 @@ function launchedCommand(head, words, mayBeCommand = () => false) {
   return found(words.slice(at));
 }
 // xargs runs its command with the words it reads appended, or put in place of its -I/-J string (`-i`
-// and `--replace` default to `{}`): each is XARGS_INPUT, a word the guard cannot read.
-const XARGS_INPUT = "$xargs_input";
+// and `--replace` default to `{}`): each is `xargsInput`, a word the guard cannot read.
+let xargsInput = "$xargs_input";
 function xargsCommand({ command, options }) {
   const replace = options.get("-I") || options.get("-J") ||
     (options.has("-i") || options.has("--replace") ? options.get("-i") || options.get("--replace") || "{}" : "");
-  return replace ? command.map((word) => (word.includes(replace) ? XARGS_INPUT : word)) : [...command, XARGS_INPUT];
+  return replace ? command.map((word) => (word.includes(replace) ? xargsInput : word)) : [...command, xargsInput];
+}
+
+// Where every `xargs` the main thread's command names reads a pipe straight from a git that prints file names,
+// what it adds is paths, and is spelled as a glob of them. From any other source, a file named by -a or `<`
+// included, it may be an option.
+const NAMES_ONLY = { diff: /^--name-only$/, grep: /^(?:-l|--files-with-matches|--name-only)$/ };
+function printsFileNames(words) {
+  const { tokens } = commandIn(words);
+  // A word closing a group means the pipe carries what the whole group prints.
+  if (normalizeHead(tokens[0] ?? "") !== "git" || words.some((word) => word === "}" || word.endsWith(")"))) return false;
+  const { i } = gitSubcommand(tokens);
+  const sub = normalizeHead(tokens[i] ?? "");
+  const args = tokens.slice(i + 1).map(normalizeArg);
+  if (sub === "ls-files") return !args.some((arg) => isLongOption(arg, "format"));
+  return Object.hasOwn(NAMES_ONLY, sub) && args.some((arg) => NAMES_ONLY[sub].test(arg));
+}
+function xargsReadsOnlyPaths(text) {
+  const named = text.match(/\bxargs\b/g)?.length;
+  const scan = named && scanShell(text);
+  if (!scan) return false;
+  const commands = segmentCommands(text, scan).map(({ line }, k) => ({ words: wordsOf(line), sep: scan.segments[k].sep }))
+    .filter(({ words, sep }) => words.length || sep !== "\n"); // `… |⏎ xargs`
+  const runs = commands.map(({ words }, k) => ({ words, tokens: commandIn(words).tokens, before: commands[k - 1] }))
+    .filter(({ tokens }) => normalizeHead(tokens[0] ?? "") === "xargs");
+  // One named elsewhere, in a quoted script or a substitution, has a source the guard does not see.
+  return runs.length === named && runs.every(({ words, tokens, before }) => {
+    const options = [...launchedCommand("xargs", tokens.slice(1)).options.keys()];
+    return before?.sep === "|" && printsFileNames(before.words) &&
+      !options.some((option) => option === "-a" || option.startsWith("--a")) && !words.some((word) => /^\d*<(?!\()/.test(word));
+  });
 }
 
 // Under `local-commits-only` devcycle pushes nothing on its own, but the user may: what the main thread is
@@ -2673,6 +2707,7 @@ function runsJobsPids(text) {
 function judge() {
   try {
     if ((guarded || cycleStage !== null) && runsJobsPids(command)) return JOBS_PIDS_DENY;
+    if (!guarded && xargsReadsOnlyPaths(joinLines(command))) xargsInput = "./*xargs_input";
     const reason = verdict(command);
     if (reason || !MAY_HOLD_A_PRECOMMAND.test(command.replace(/\\\n/g, ""))) return reason;
     dropsPrecommands = true;
