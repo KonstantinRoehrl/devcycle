@@ -142,7 +142,7 @@
   "tools": [
     {
       "id": "knip", "sweep": "dead-code", "symbolLevel": true, "stacks": ["js-ts"], "kinds": ["dead-code", "test-only-code", "over-exported"],
-      "adapter": "knip", "version": "6.44.2", "needsDependencies": true,
+      "adapter": "knip", "version": "6.44.2", "checkedOn": "2026-11-22", "needsDependencies": true,
       "command": { "fetch": ["npx", "-y", "knip@6.44.2"] },
       "modes": {
         "static": {
@@ -368,7 +368,7 @@
     },
     {
       "id": "tsc", "sweep": "dead-code", "stacks": ["js-ts"], "kinds": ["dead-code"],
-      "adapter": "tsc", "version": "6.0.3", "needsDependencies": true, "okExit": [0, 2],
+      "adapter": "tsc", "version": "6.0.3", "checkedOn": "2026-11-22", "needsDependencies": true, "okExit": [0, 2],
       "when": { "anyFile": ["tsconfig.json"] }, "projects": { "config": "tsconfig.json", "cap": 20 },
       "command": { "local": "node_modules/.bin/tsc", "fetch": ["npx", "-y", "-p", "typescript@6.0.3", "tsc"], "versionArgs": ["--version"] },
       "modes": {
@@ -381,19 +381,19 @@
     },
     {
       "id": "vulture", "sweep": "dead-code", "stacks": ["python"], "kinds": ["dead-code"],
-      "adapter": "raw", "version": "2.16", "okExit": [0, 3],
+      "adapter": "raw", "version": "2.16", "checkedOn": "2026-11-22", "okExit": [0, 3],
       "command": { "path": "vulture", "versionArgs": ["--version"] },
       "modes": { "static": { "invocations": [ { "id": "main", "args": [".", "--min-confidence", "60", "--sort-by-size"] } ] } }
     },
     {
       "id": "staticcheck", "sweep": "dead-code", "stacks": ["go"], "kinds": ["dead-code"],
-      "adapter": "raw", "version": "v0.8.2", "okExit": [0, 1], "lineFilter": "\\(U1000\\)",
+      "adapter": "raw", "version": "v0.8.2", "checkedOn": "2026-11-22", "okExit": [0, 1], "lineFilter": "\\(U1000\\)",
       "command": { "fetch": ["go", "run", "honnef.co/go/tools/cmd/staticcheck@v0.8.2"] },
       "modes": { "static": { "invocations": [ { "id": "main", "args": ["-checks", "U1000", "./..."] } ] } }
     },
     {
       "id": "deadcode", "sweep": "dead-code", "stacks": ["go"], "kinds": ["dead-code"],
-      "adapter": "raw", "version": "v0.52.0", "okExit": [0],
+      "adapter": "raw", "version": "v0.52.0", "checkedOn": "2026-11-22", "okExit": [0],
       "command": { "fetch": ["go", "run", "golang.org/x/tools/cmd/deadcode@v0.52.0"] },
       "modes": { "static": { "invocations": [ { "id": "main", "args": ["-test", "./..."] } ] } }
     },
@@ -410,7 +410,7 @@
     },
     {
       "id": "cargo-machete", "sweep": "dead-code", "stacks": ["rust"], "kinds": ["dead-code"],
-      "adapter": "raw", "outputFormat": "cargo-machete", "version": "0.9.2", "okExit": [0, 1],
+      "adapter": "raw", "outputFormat": "cargo-machete", "version": "0.9.2", "checkedOn": "2026-11-22", "okExit": [0, 1],
       "command": { "path": "cargo-machete", "versionArgs": ["--version"] },
       "modes": { "static": { "invocations": [ { "id": "main", "args": ["."] } ] } }
     },
@@ -433,45 +433,45 @@
     },
     {
       "id": "purgecss", "sweep": "dead-code", "stacks": ["web"], "kinds": ["dead-code"],
-      "adapter": "raw", "outputFormat": "purgecss-json", "version": "9.1.0", "okExit": [0],
+      "adapter": "raw", "outputFormat": "purgecss-json", "version": "9.1.0", "checkedOn": "2026-11-22", "okExit": [0],
       "command": { "fetch": ["npx", "-y", "purgecss@9.1.0"] },
       "modes": { "static": { "invocations": [ { "id": "main", "args": ["--css", "**/*.css", "--content", "**/*.{html,js,ts,jsx,tsx,vue,svelte}", "--rejected"] } ] } }
     },
     {
       "id": "eslint", "sweep": "dead-code", "stacks": ["js-ts"], "kinds": ["dead-code"],
-      "adapter": "raw", "version": "10.14.0", "okExit": [0, 1], "lineFilter": "no-unused-|no-unreachable",
+      "adapter": "raw", "version": "10.14.0", "checkedOn": "2026-11-22", "okExit": [0, 1], "lineFilter": "no-unused-|no-unreachable",
       "when": { "anyFile": ["eslint.config.js", "eslint.config.mjs", "eslint.config.cjs", "eslint.config.ts", ".eslintrc.json", ".eslintrc.js"] },
       "command": { "local": "node_modules/.bin/eslint", "versionArgs": ["--version"] },
       "modes": { "executing": { "invocations": [ { "id": "main", "args": ["-f", "unix", "--cache", "--cache-location", "{scratch}/eslintcache", "."] } ] } }
     },
     {
       "id": "jscpd", "sweep": "duplication", "stacks": ["js-ts", "python", "go", "rust", "dotnet", "web", "angular"], "kinds": ["duplicate-logic"],
-      "adapter": "jscpd", "version": "5.4.3", "okExit": [0],
+      "adapter": "jscpd", "version": "5.4.3", "checkedOn": "2026-11-28", "okExit": [0],
       "command": { "fetch": ["npx", "-y", "jscpd@5.4.3"] },
       "modes": { "static": { "invocations": [ { "id": "main", "args": ["--reporters", "json", "--output", "{scratch}/report", "--silent", "--min-tokens", "50", "--ignore", "**/node_modules/**,**/dist/**,**/build/**,**/out/**,**/vendor/**,**/*.min.js,**/*.lock,**/package-lock.json,**/pnpm-lock.yaml,**/yarn.lock,**/fixtures/**,**/__fixtures__/**,**/generated/**,**/tests/**,**/test/**,**/__tests__/**,**/docs/**,**/*.test.*,**/*.spec.*", "."] } ] } }
     },
     {
       "id": "lizard", "sweep": "complexity", "stacks": ["js-ts", "python", "go", "rust", "dotnet"], "kinds": ["complexity-hotspot", "complexity-watch"],
-      "adapter": "lizard", "version": "1.26.1", "okExit": [0, 1],
+      "adapter": "lizard", "version": "1.26.1", "checkedOn": "2026-11-28", "okExit": [0, 1],
       "command": { "path": "lizard", "fetch": ["uvx", "lizard@1.26.1"], "versionArgs": ["--version"] },
       "modes": { "static": { "invocations": [ { "id": "main", "args": ["--csv", "-Ecognitive", "-ENS", "."] } ] } }
     },
     {
       "id": "radon", "sweep": "complexity", "stacks": ["python"], "kinds": ["complexity-hotspot", "complexity-watch"],
-      "adapter": "radon", "version": "6.0.1", "fallbackFor": "lizard", "okExit": [0],
+      "adapter": "radon", "version": "6.0.1", "checkedOn": "2026-11-28", "fallbackFor": "lizard", "okExit": [0],
       "command": { "path": "radon", "fetch": ["uvx", "radon@6.0.1"], "versionArgs": ["--version"] },
       "modes": { "static": { "invocations": [ { "id": "main", "args": ["cc", "-j", "."] } ] } }
     },
     {
       "id": "stryker", "sweep": "test-hygiene", "stacks": ["js-ts"], "kinds": ["mutation-blind-test"],
-      "adapter": "stryker", "version": "10.1.1",
+      "adapter": "stryker", "version": "10.1.1", "checkedOn": "2026-12-11",
       "when": { "packageDependency": ["vitest", "jest", "mocha"] },
       "command": { "local": "node_modules/.bin/stryker" },
       "modes": { "mutation": { "invocations": [ { "id": "default", "args": ["run", "{scratch}/stryker.config.json"] } ] } }
     },
     {
       "id": "mutmut", "sweep": "test-hygiene", "stacks": ["python"], "kinds": ["mutation-blind-test"],
-      "adapter": "mutmut", "version": "3.10.0",
+      "adapter": "mutmut", "version": "3.10.0", "checkedOn": "2026-12-11",
       "command": { "path": "mutmut", "versionArgs": ["--version"] },
       "modes": { "mutation": { "invocations": [ { "id": "default", "args": ["run"] } ] } }
     }
