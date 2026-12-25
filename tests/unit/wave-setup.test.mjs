@@ -480,9 +480,14 @@ test("format: a typed --drive with no token is refused before any migration", ()
   assert.doesNotMatch(stateOf(c), /^- format:/m);
 });
 
+// Only what the script needs. Windows PowerShell, which reads process start times, needs its system
+// variables to start within the read timeout.
+const bareEnv = (home) => ({ PATH: process.env.PATH, SystemRoot: process.env.SystemRoot, LOCALAPPDATA: process.env.LOCALAPPDATA,
+  HOME: home, CLAUDE_DOCTOR_PROJECTS: home });
+
 test("cli: one JSON object on stdout; a usage error exits 2, a state file outside git exits 3", () => {
   const home = makeTempDir("wave-setup-home-");
-  const env = { PATH: process.env.PATH, HOME: home, CLAUDE_DOCTOR_PROJECTS: home };
+  const env = bareEnv(home);
   const run = (args, opts = {}) => spawnSync(process.execPath, [SCRIPT, ...args], { env, encoding: "utf8", ...opts });
   const c = cycle({ ledger: [committed(1)] });
   const ok = run(["--state", c.statePath, "--knobs", WALK], { cwd: c.repo });
@@ -755,9 +760,8 @@ test("a task's **Test command:** pin is its testCmd, ahead of the command its st
 const GATED = PLAN.replace("# Fixture plan\n", "# Fixture plan\n\n**Verification gate:** `npm run gate`\n");
 const cliHome = () => makeTempDir("wave-setup-home-");
 const printed = (c, session = {}) => {
-  const home = cliHome();
   const r = spawnSync(process.execPath, [SCRIPT, "--state", c.statePath, "--knobs", WALK],
-    { cwd: c.repo, encoding: "utf8", env: { PATH: process.env.PATH, HOME: home, CLAUDE_DOCTOR_PROJECTS: home, ...session } });
+    { cwd: c.repo, encoding: "utf8", env: { ...bareEnv(cliHome()), ...session } });
   assert.equal(r.status, 0, r.stderr);
   return JSON.parse(r.stdout);
 };
