@@ -10,7 +10,7 @@ is a cache: every artifact is on disk, so the pipeline survives `/clear` and res
 
 ## Conventions this command does not restate
 
-- Knobs, the knob channel, the `profile`: `references/config.md`; model tiers: `references/model-routing.md`.
+- Knobs and the knob channel: `references/config.md`; model tiers: `references/model-routing.md`.
 - The first-run configuration, run only when its first-run test passes: `references/first-run-config.md`.
 - The state file's shape, lifecycle, ownership check: `references/resume.md`.
 - Stage boundaries — handoff shape, context actions, await gate: `references/handoff.md`.
@@ -20,30 +20,23 @@ is a cache: every artifact is on disk, so the pipeline survives `/clear` and res
 ## Before the first confirmation
 
 Until the first confirmation, this command may only read the repository, write `.devcycle/state.md`
-in the shape `${CLAUDE_PLUGIN_ROOT}/references/resume.md` § The state file gives, resolve config,
+in the shape `node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/resume.md the-state-file` prints, resolve config,
 then mint the run record and append its `session` line. No branch, no commit. These are the
 pipeline's first actions, so a cycle interrupted mid-scoping still leaves something to resume from.
 A state file at `stage: done` is reused — carry `configured:`, re-resolve `knobs:`, mint a fresh
 `run:` and `session` line, reset the rest, ask nothing; not a collision. At any other stage, surface
 the collision and ask — never overwrite it. After writing the state file, in this order:
 
-1. **Resolve knobs** per `${CLAUDE_PLUGIN_ROOT}/references/config.md` § Knob channel:
+1. **Resolve knobs** per the knob channel `node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/config.md knob-channel`
+   prints:
 
 ```
 node "${CLAUDE_PLUGIN_ROOT}/scripts/resolve-knobs.mjs" \
-  --profile '${user_config.profile}' \
   --gitPolicy '${user_config.gitPolicy}' \
   --docTrackingPolicy '${user_config.docTrackingPolicy}' \
   --onDeviceGate '${user_config.onDeviceGate}' \
-  --implementerModel '${user_config.implementerModel}' \
-  --taskReviewerModel '${user_config.taskReviewerModel}' \
-  --branchReviewModel '${user_config.branchReviewModel}' \
-  --walkthroughModel '${user_config.walkthroughModel}' \
+  --subagentModel '${user_config.subagentModel}' \
   --planningStrategy '${user_config.planningStrategy}' \
-  --planningBudgetUSD '${user_config.planningBudgetUSD}' \
-  --learnStalenessSessions '${user_config.learnStalenessSessions}' \
-  --learnStalenessDays '${user_config.learnStalenessDays}' \
-  --learnSessionCap '${user_config.learnSessionCap}' \
   --handoffNotification '${user_config.handoffNotification}' \
   --executionMode '${user_config.executionMode}' \
   --driveWatch '${user_config.driveWatch}' \
@@ -51,8 +44,8 @@ node "${CLAUDE_PLUGIN_ROOT}/scripts/resolve-knobs.mjs" \
 ```
 
 2. **First-run test.** Only when the state file's `configured:` reads `no` **and** the `explicit:`
-   line names none of `profile`, `gitPolicy`, `docTrackingPolicy`,
-   `onDeviceGate`, read and run
+   line names none of `profile`, `gitPolicy`, `docTrackingPolicy`, `onDeviceGate`,
+   read and run
    `${CLAUDE_PLUGIN_ROOT}/references/first-run-config.md`; otherwise skip it unread. After it,
    rerun step 1's command with each value whose `claude plugin install --config` exited 0 in place
    of that knob's placeholder — install writes reach only later sessions' rendered text. A failed
@@ -62,10 +55,7 @@ node "${CLAUDE_PLUGIN_ROOT}/scripts/resolve-knobs.mjs" \
 4. **Persist** the final `knobs:` line onto the state file as `- knobs: <its values>`.
 5. **Mint**: `node ${CLAUDE_PLUGIN_ROOT}/scripts/run-record.mjs new --plugin-version <this plugin's
    plugin.json version> --plugin-sha <node "${CLAUDE_PLUGIN_ROOT}/scripts/self-dev-check.mjs"
-   --plugin-digest> --profile <profile> --knob gitPolicy=<value>
-   --knob onDeviceGate=<value> --knob implementerModel=<value>
-   --knob taskReviewerModel=<value> --knob branchReviewModel=<value> --knob walkthroughModel=<value>`,
-   every value read off the `knobs:` line, its id on the `run:` row. That content digest is the
+   --plugin-digest> --knobs '<the final knobs: line>'`, its id on the `run:` row. That content digest is the
    plugin identifier; the installed plugin is not a git checkout, so `git rev-parse` does not name it. Then:
    `run-record.mjs append --run <that id> --kind session --sessionId "$CLAUDE_CODE_SESSION_ID"`.
 6. **Mark** the stage in progress:
@@ -80,7 +70,7 @@ Surface any line it prints before triage, a reinstall warning above all.
 ## Triage the input
 
 Judge `$ARGUMENTS` on three axes, then confirm every verdict with the user in ONE
-AskUserQuestion **before any stage runs**. Nothing here is profile-conditional. The run record is minted by now, so an Other answer at this gate or any later one appends `user-correction-at-gate`; read `${CLAUDE_PLUGIN_ROOT}/references/ledger.md` § The run record's `event` row for its fields.
+AskUserQuestion **before any stage runs**. The run record is minted by now, so an Other answer at this gate or any later one appends `user-correction-at-gate`; its fields are the `event` row of the run record `node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/ledger.md the-run-record` prints.
 
 **Maturity** picks the entry stage: a rough idea, vague ticket, or one-liner starts at
 **scoping**; a detailed ticket or spec skips it for **brainstorm** as a validation pass, or
@@ -134,7 +124,7 @@ confirmation (`fast-path`), and `receiving-review`, a standalone `reconcile` sta
 directly, has a `references/stages.json` entry but no numbered one below. At each transition into a
 stage other than `done`, run `node "${CLAUDE_PLUGIN_ROOT}/scripts/stage-entry.mjs" <stage>` and follow
 what it prints: open the `entry:` playbook or invoke the `entry:` skill, and apply its `note:`. On a non-zero exit,
-report its reason, then read `${CLAUDE_PLUGIN_ROOT}/references/resume.md` § Resuming at the recorded stage. A
+report its reason, then read `node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/resume.md resuming-at-the-recorded-stage`. A
 skill-entered stage (diagnosis, brainstorm) has no playbook to close it, so at its boundary read
 `${CLAUDE_PLUGIN_ROOT}/references/handoff.md` and emit its block there. The enum below is the
 stages' single source of truth — `scripts/validate.mjs` reads its literal form:
@@ -154,29 +144,9 @@ Diagnosis and brainstorm have no playbook to say so: read `${CLAUDE_PLUGIN_ROOT}
    on the `diagnosis:` line, and pinned precisely enough for planning to turn the reproduction into
    the fix task's failing test. How to fix it belongs to brainstorm, which takes the report as its
    context; if diagnosis overturns the confirmed scope, return to scoping.
-4. **brainstorm** — A ready ticket that is not routine runs `${CLAUDE_PLUGIN_ROOT}/references/brainstorm-ticket.md`
-   instead of upstream brainstorming; the notes below are the drafted spec's. Otherwise it is
-   `superpowers:brainstorming` (upstream, unmodified) with five notes on top. Ask in AskUserQuestion batches (the
-   `ask-user-question-limits` row of `references/platform-sources.md` § Facts) with concrete options plus Other, not
-   upstream's one at a time. Outside facts and prior art come only from brainstorm's one research dispatch, judged
-   after recon and before the first batch, as
-   `node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/brainstorm-research.md when-research-runs`
-   prints. Gate upstream's "commit the design document to git" step per
-   `${CLAUDE_PLUGIN_ROOT}/references/config.md` § Doc tracking: read `docTrackingPolicy` from the `knobs:` line first,
-   then `git check-ignore` the spec's path — write the file and skip the commit unless both permit it; a permitted
-   commit follows `${CLAUDE_PLUGIN_ROOT}/references/branch.md` § Committing. Before that commit gate, run
-   `node "${CLAUDE_PLUGIN_ROOT}/scripts/authored-claims-check.mjs" <spec-path>` — a blocking lint that flags an
-   unguarded `path.ext:line` reference or bare count claim, cleared by a `(verified: <cmd>)` or `(assumption)`
-   marker on the same or an adjacent line. Once that lint passes, dispatch `devcycle:spec-reviewer` on the spec path
-   at the **session tier**, alongside upstream's builder check: that check takes the spec's repo claims on trust,
-   while this one checks them against live code, so neither replaces the other. Fix its findings in the spec and rerun
-   the lint; a finding only the user can settle joins the builder check's questions in the message that ends with
-   the approval question. After its last pass, write its **Verified** list to `.devcycle/spec-verified.md` and run
-   `node "${CLAUDE_PLUGIN_ROOT}/scripts/spec-claims.mjs" write --spec <spec-path> --verified .devcycle/spec-verified.md`.
-   Record the result on the `spec:` line in the annotation `references/resume.md` defines and, when a run record exists, as the
-   `spec-review` event `references/ledger.md` defines (`run-record.mjs append --kind event --stage brainstorm`). On approval run
-   `node "${CLAUDE_PLUGIN_ROOT}/scripts/spec-claims.mjs" approve --spec <spec-path> --state .devcycle/state.md` before the
-   commit gate; the approved spec goes to planning below, never directly to upstream's writing-plans.
+4. **brainstorm** — `superpowers:brainstorming` (upstream, unmodified) with devcycle's notes on top: as the stage
+   starts, read `${CLAUDE_PLUGIN_ROOT}/references/brainstorm-notes.md`, which also says when a ready ticket replaces
+   upstream's pass. The approved spec goes to planning below.
 5. **planning** — wave-based plan.
 6. **execution**.
 7. **branch-review**.

@@ -34,8 +34,9 @@ package directory its own `CLAUDE.md` stub, in addition to the root file.
 
 ## Output
 
-0. **Branch check, before any write** — `${CLAUDE_PLUGIN_ROOT}/references/branch.md`'s
-   Committing rule, which already covers this playbook's standalone case.
+0. **Branch check, before any write** — the Committing rule
+   `node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/branch.md committing` prints, which already covers
+   this playbook's standalone case.
 
 1. **Root `CLAUDE.md`.** Create one holding only a `## devcycle onboarding` section, or append
    that section to an existing file — never a blind overwrite of content above or below it.
@@ -66,9 +67,9 @@ package directory its own `CLAUDE.md` stub, in addition to the root file.
 
 5. **`.gitignore` doc-tracking setup.** Into the host repo's `.gitignore` (creating it if
    absent) goes `.devcycle/` unconditionally — run scratch no policy tracks. For the rest,
-   read `docTrackingPolicy` from the `knobs:` line and find it in
-   `${CLAUDE_PLUGIN_ROOT}/references/config.md` § Doc tracking and read down that table's
-   column for the resolved policy, taking **only rows
+   read `docTrackingPolicy` from the `knobs:` line and find it in the doc-tracking table
+   `node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/config.md doc-tracking-what-each-policy-commits`
+   prints and read down that table's column for the resolved policy, taking **only rows
    whose cell in it reads `local` or `commit`**: a cell in any other vocabulary states a
    boundary, not a policy, and contributes no line under any policy. Each `local` cell
    contributes its row's path verbatim, never widened to the tree around it — that path is what
@@ -78,8 +79,8 @@ package directory its own `CLAUDE.md` stub, in addition to the root file.
    touch existing entries, and never add a line already covered by one already there; the
    repo's own `.gitignore` always wins over anything devcycle proposes.
 
-6. **Commit the scaffold**, scoped per
-   `${CLAUDE_PLUGIN_ROOT}/references/commit-convention.md`'s "Scoping the commit": the root
+6. **Commit the scaffold**, scoped as
+   `node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/commit-convention.md scoping-the-commit` prints: the root
    and per-package `CLAUDE.md` files, plus any `.gitignore` lines just added, are the only
    things this run authored. If `git check-ignore` covers a written path, write it and skip
    the commit for that file; the repo's own ignore rules decide.

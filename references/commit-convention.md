@@ -23,7 +23,7 @@ Before the run's first commit, alongside the branch check `references/branch.md`
 ## Recording the derivation
 
 With a ledger, record it once, at the top of `.devcycle/ledger.md`, as a `Commit-convention:` preamble
-line alongside the existing `Plan:` / `Branch:` / `Profile:` lines — never in
+line alongside the existing `Plan:` / `Branch:` lines — never in
 `.devcycle/state.md`, which is cycle-shaped, not commit-shaped. Example:
 
 ```

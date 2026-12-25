@@ -6,7 +6,7 @@ import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
-import { finalizeSweep, historyIndex } from "../../scripts/hygiene-sweep.mjs";
+import { finalizeSweep } from "../../scripts/hygiene-sweep.mjs";
 import { loadRegistry } from "../../scripts/hygiene-registry.mjs";
 import { gitToplevel, runsDirForRepo } from "../../scripts/run-record.mjs";
 
@@ -28,7 +28,7 @@ const D = cand("css-classes-keyframes", "src/styles.css", 6, ".btn-primary", "de
 const E = cand("angular-io", "src/app/hero.component.ts", 6, "unboundInput", "dead-code");
 const F = cand("tsc", "src/widget.ts", 2, "neverRead", "dead-code");
 const cluster = (kind, anchor, files, ids, blastRadius) => ({ clusterId: `${kind}:${anchor}`, sweep: "dead-code", kind, route: "verification", anchor, files,
-  candidates: ids, blastRadius, coChange: 0 });
+  candidates: ids, blastRadius });
 const CLUSTERS = [
   cluster("dead-code", "src/util.ts", ["src/util.ts"], [A.id], 3),
   cluster("test-only-code", "src/util.ts", ["src/util.ts"], [B.id, H.id], 3),
@@ -222,11 +222,11 @@ test("finalize: the Trending baseline is strictly earlier than the pass being fi
   assert.ok(section.includes("- dead-code 0 → 3"), `a later pass must not be the baseline:\n${section}`);
 });
 
-// A complexity-shaped second sweep: a scored, history-ranked kind and a section-only watch kind.
+// A complexity-shaped second sweep: a scored kind and a section-only watch kind.
 function cxRegistry() {
   const reg = structuredClone(registry);
   reg.sweeps.cx = { title: "Cx", noun: "cx", notCovered: ["css"],
-    kinds: { "cx-hot": { severity: "medium", history: true }, "cx-watch": { severity: "low", route: "watch" } } };
+    kinds: { "cx-hot": { severity: "medium" }, "cx-watch": { severity: "low", route: "watch" } } };
   return reg;
 }
 const cx = (kind, file, score, evidence) => ({ id: `lizard:${file}:0:`, sweep: "cx", kind, source: "lizard", file, line: null, symbol: null,
@@ -236,7 +236,7 @@ const X2 = cx("cx-hot", "src/b.js", 10, ["`mid` L3: ccn 22 > 20 (ESLint complexi
 const W1 = cx("cx-watch", "src/c.js", 8, ["`w` L1: ccn 21 > 20 (ESLint complexity)", "churn: 1 commits, 2 lines"]);
 const W2 = cx("cx-watch", "src/d.js", 12, ["`v` L1: ccn 23 > 20 (ESLint complexity)", "churn: 0 commits, 0 lines"]);
 const cxCluster = (c, blastRadius) => ({ clusterId: `cx-hot:${c.file}`, sweep: "cx", kind: "cx-hot", route: "verification", anchor: c.file,
-  files: [c.file], candidates: [c.id], blastRadius, coChange: 0 });
+  files: [c.file], candidates: [c.id], blastRadius });
 const CX_VERDICTS = [{ candidateId: X1.id, outcome: "verified", note: "read hot()" }, { candidateId: X2.id, outcome: "verified", note: "read mid()" }];
 function cxDir() {
   const dir = makeTempDir("hygiene-finalize-cx-");
@@ -250,7 +250,6 @@ function cxDir() {
   return dir;
 }
 const cxFinalize = (extra = {}) => finalizeSweep({ outDir: cxDir(), verdicts: CX_VERDICTS, repoRoot: "/r", registry: cxRegistry(), previousCounts: null, ...extra });
-const HISTORY = { files: [{ file: "src/b.js", commits: 20, fixCommits: 2 }, { file: "src/a.js", commits: 1, fixCommits: 0 }] };
 
 test("finalize: watch candidates are counted and listed, never entries, and their evidence and notes render", () => {
   const { entries, counts, sections } = cxFinalize();
@@ -266,39 +265,4 @@ test("finalize: watch candidates are counted and listed, never entries, and thei
   assert.ok(!s.includes("watch: complex but stable"), "watch candidates have no finding bullet");
   assert.doesNotMatch(sections["dead-code"], /### Watch/);
   assert.throws(() => cxFinalize({ verdicts: [...CX_VERDICTS, { candidateId: W1.id, outcome: "verified", note: "x" }] }), /routes to watch/);
-});
-
-test("finalize --history at thorough reorders history kinds by commits and raises fix-commit files", () => {
-  const plain = cxFinalize({ depth: "thorough" });
-  assert.deepEqual(plain.entries.map((e) => e.canonicalLocation), ["src/a.js", "src/b.js"]);
-  const ranked = cxFinalize({ depth: "thorough", history: HISTORY });
-  assert.deepEqual(ranked.entries.map((e) => [e.canonicalLocation, e.severity]), [["src/b.js", "high"], ["src/a.js", "medium"]]);
-  assert.match(ranked.sections.cx, /Findings: 2, in history then co-change then blast-radius order\./);
-  assert.ok(ranked.sections.cx.includes("- `src/b.js`: verified (read mid(); fix commits: 2)"), ranked.sections.cx);
-  const standard = cxFinalize({ depth: "standard", history: HISTORY });
-  assert.deepEqual(standard.entries.map((e) => [e.canonicalLocation, e.severity]), [["src/a.js", "medium"], ["src/b.js", "medium"]],
-    "history acts only at thorough");
-  const deadPlain = finalize(sweepDir(), { depth: "thorough" });
-  const deadHistory = finalize(sweepDir(), { depth: "thorough", history: { files: [{ file: "src/widget.ts", commits: 50, fixCommits: 3 }] } });
-  assert.deepEqual(deadHistory.entries, deadPlain.entries, "a sweep without a history kind is unchanged");
-  assert.equal(deadHistory.sections["dead-code"], deadPlain.sections["dead-code"]);
-});
-
-test("historyIndex validates the inspector table, and the CLI refuses a bad --history file", () => {
-  assert.deepEqual([...historyIndex(HISTORY)], [["src/b.js", { commits: 20, fixCommits: 2 }], ["src/a.js", { commits: 1, fixCommits: 0 }]]);
-  for (const bad of [null, {}, { files: {} }, { files: [{ file: "a", commits: -1, fixCommits: 0 }] }, { files: [{ file: 3, commits: 1, fixCommits: 0 }] }])
-    assert.throws(() => historyIndex(bad), /history must be \{ files: \[\{ file, commits, fixCommits \}\] \}/);
-  const dir = sweepDir();
-  const verdicts = join(dir, "verdicts.json");
-  writeFileSync(verdicts, JSON.stringify(VERDICTS));
-  const badFile = join(dir, "history.json");
-  writeFileSync(badFile, JSON.stringify({ files: "nope" }));
-  const r = spawnSync(process.execPath, [SCRIPT, "finalize", "--dir", dir, "--verdicts", verdicts, "--depth", "thorough", "--history", badFile, "--repo", dir],
-    { encoding: "utf8" });
-  assert.equal(r.status, 1);
-  assert.match(r.stderr, /^hygiene-sweep: .*history\.json: history must be/);
-  writeFileSync(badFile, JSON.stringify(HISTORY));
-  const ok = spawnSync(process.execPath, [SCRIPT, "finalize", "--dir", dir, "--verdicts", verdicts, "--depth", "thorough", "--history", badFile, "--repo", dir],
-    { encoding: "utf8" });
-  assert.equal(ok.status, 0, ok.stderr);
 });

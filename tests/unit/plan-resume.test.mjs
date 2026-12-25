@@ -211,19 +211,16 @@ test("checker path: a round is done when every batch file is filled, and finding
   assert.equal(after([...reassembled, row("plan-gate", 6, { exit: 0 })], round(2, 2)).next, "present");
 });
 
-test("thorough is read from the profile: no plan drafts, a plan gates, and a passing gate row presents", () => {
-  const thorough = (rows, planOnDisk) => view(planPosition({ rows, taskFiles: [], cut: null, pack: false, profile: "thorough", planOnDisk }));
-  assert.deepEqual(thorough([], false), { next: "draft", steps: { "plan-gate": "pending" } });
-  assert.deepEqual(thorough([], true), { next: "gate", steps: { "plan-gate": "pending" } });
-  assert.deepEqual(thorough([row("plan-gate", 1, { exit: 1 })], true), { next: "gate", steps: { "plan-gate": "re-verify" } });
-  assert.deepEqual(thorough([row("plan-gate", 1, { exit: 0 })], true), { next: "present", steps: { "plan-gate": "re-verify" } });
-  const cutButNoTaskFiles = planPosition({ rows: drafted("inline"), taskFiles: [], cut: [{ num: 1 }], pack: false, profile: "thorough", planOnDisk: true });
-  assert.equal(cutButNoTaskFiles.next, "gate", "the sub-skill writes no task file, so missing drafts do not hold a thorough plan");
+test("an old knobs: line naming the thorough profile changes no step", () => {
+  const run = draftedRun();
+  const plain = view(readPlanPosition(run.state));
+  writeFileSync(run.state, `${STATE}- knobs: profile=thorough gitPolicy=open-pr\n`);
+  assert.deepEqual(view(readPlanPosition(run.state)), plain);
 });
 
-test("a lean run stopped before its cut drafts next, with no drafting row and no cut", () => {
+test("a run stopped before its cut drafts next, with no drafting row and no cut", () => {
   const rows = [row("feasibility-verdict", 1), row("research-map", 2)];
-  assert.deepEqual(view(planPosition({ rows, taskFiles: [], cut: null, pack: false, profile: "lean" })), {
+  assert.deepEqual(view(planPosition({ rows, taskFiles: [], cut: null, pack: false })), {
     next: "draft", steps: { "plan-assembled": "pending", "plan-gate": "pending" },
   });
 });
@@ -251,6 +248,9 @@ test("readPlanPosition checks the logged assembly against the plan on disk and a
   assemble(run, false);
   writeFileSync(run.state, `${STATE}- plan: plan.md\n`);
   assert.equal(steps().steps["plan-assembled"], "ambiguous", "a plan on plan: with no plan-assembled row");
+  // This test file exists, and sits outside the run's checkout.
+  writeFileSync(run.state, `${STATE}- plan: ${relative(run.root, fileURLToPath(import.meta.url))}\n`);
+  assert.equal(steps().steps["plan-assembled"], "pending", "a plan: path outside the checkout's root is not this run's plan");
   assemble(run);
   assert.deepEqual(steps(), { next: "checker", steps: { "plan-assembled": "done", "checker-round-1": "pending", "plan-gate": "pending" } });
   const task2 = readFileSync(join(run.root, `${WORK}/tasks/task-2.md`), "utf8");
@@ -275,11 +275,6 @@ test("readPlanPosition checks the logged assembly against the plan on disk and a
   run.log("plan-gate", { data: { exit: 0 } });
   assert.equal(steps().next, "present");
   assert.deepEqual(readPlanPosition(run.state).drafted, [1, 2]);
-  writeFileSync(run.state, `${STATE}- plan: plan.md\n- knobs: profile=thorough gitPolicy=commit\n`);
-  assert.deepEqual(steps(), { next: "present", steps: { "plan-gate": "re-verify" } }, "the knobs: line's profile picks the thorough path");
-  // This test file exists, and sits outside the run's checkout.
-  writeFileSync(run.state, `${STATE}- plan: ${relative(run.root, fileURLToPath(import.meta.url))}\n- knobs: profile=thorough\n`);
-  assert.equal(steps().next, "draft", "a plan: path outside the checkout's root is not this run's plan");
 });
 
 test("readPlanPosition throws the CLI's messages instead of exiting", () => {

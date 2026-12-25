@@ -4,25 +4,24 @@ The standalone command `/devcycle:learn`'s playbook: observe → propose → con
 loop mining this repo's sessions and memory for recurring patterns — entered directly, never as
 a stage of the guided cycle, and it starts no cycle.
 
-The loop plans its corpus from `dream.mjs --plan --cap`, bounded by the `learnSessionCap` sessions
-you configure, rather than walking transcripts directly — so a run's cost follows the sessions it
+The loop plans its corpus from `dream.mjs --plan`, bounded by the engine's fixed session cap,
+rather than walking transcripts directly — so a run's cost follows the sessions it
 mines, not every session ever recorded on the machine. The run-record journal is read first and is
 never itself mined, so a cold-start repo with no journal falls through to the memory store and
 mining rather than reporting nothing found. One number gates dispatch: an estimated extraction over
 10 MB comes back to you first. Sessions too large to read at all are skipped by default and are not
 counted into that estimate, so they raise no question of their own — the plan's skipped list is named
-inside the 10 MB question when it fires, and `--include-oversized` is what mines them. Each unmined
-slice the resolved profile admits — the memory store at every profile,
-archives/findings/ledgers and user-correction turns at `standard`/`thorough`, raw transcripts at
-`thorough` only — gets one fast-tier dispatch, at most 8 of them in flight at a time, that writes
-and self-verifies its own observation file, so an interrupted run resumes rather than re-mining. A `win`
+inside the 10 MB question when it fires, and `--include-oversized` is what mines them. Every run
+mines the memory store, the archives, findings and ledgers, and the user-correction turns. Each
+unmined slice gets one fast-tier dispatch, at most 8 of them in flight at a time, that writes and
+self-verifies its own observation file, so an interrupted run resumes rather than re-mining. A `win`
 observation additionally carries the independent source role it was grounded in; a win grounded
 only in the implementer's own (execution-stage) work is rejected at the map-stage self-verify and
 dropped from the candidate list, so a self-reported win cannot enter the ledger ungraded. A
 single dispatch then reads the full deduped observation store
 plus the journal's grouped events, assigns every candidate a stable culprit-id before clustering,
-screens for anything sensitive, partitions bulk from explicit candidates, and checks recurrence
-(`standard`/`thorough`) against prior promotions. The result is written as one dated candidate
+screens for anything sensitive, partitions bulk from explicit candidates, and always checks
+recurrence against prior promotions. The result is written as one dated candidate
 JSON and rendered into a proposal document that surfaces the run's graduation, reinforcement, and
 consolidation candidates alongside retirement — now graduation-gated, so a culprit retires only
 once its script check ran green at r3, never on a journal-scored `held`, and a win only once it is
@@ -55,7 +54,7 @@ words are reachable only from a cell that measurably costs more per dispatch tha
 comparator. The compared cell has no floor — a thin one produces an interval that
 spans 1.0, or none at all, and says so. Every transcript that joined to no run, every exclusion,
 and every resample the bootstrap discarded is counted in the artifact. It is advisory: nothing in
-the pipeline reads it, and routing changes only when you set a `*Model` knob.
+the pipeline reads it, and routing changes only when you set `subagentModel`.
 
 ## How it fits
 - Up: [the pipeline](../../pipeline/README.md) — devcycle's guided cycle; `learn` sits outside it
@@ -69,7 +68,7 @@ title: learning-from-sessions — the observe-propose-confirm-land loop
 accDescr: Playbook-internal flowchart of the learn loop, from planning a capped corpus through the pre-dispatch gate on the estimated extraction size — whose answer either proceeds to mining or loops back to re-plan a narrower corpus — and mining unmined slices, then clustering, screening and recurrence-checking into a rendered candidate proposal, the --preview exit, and a default run's Confirm routing and ladder-first Land steps ending at the outcome-mode report.
 ---
 flowchart TD
-    PLAN("Plan the corpus — dream.mjs --plan --cap, bounded by learnSessionCap; journal read first, never mined"):::stage
+    PLAN("Plan the corpus — dream.mjs --plan, bounded by the engine's fixed session cap; journal read first, never mined"):::stage
     PLAN --> GATE{"Estimated extraction over 10 MB?"}:::stage
     GATE -->|yes| ASK(["back to you — mine as planned, narrow the window, or lower the cap"]):::tool
     GATE -->|no| MINE

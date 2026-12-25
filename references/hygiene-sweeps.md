@@ -17,12 +17,11 @@ per file or directory, ordered by blast radius: weight × (1 + churn over § Com
 window), the weight a cluster's file count or, where its candidates carry a `score`, their sum) and `coverage.json`. `run` covers every registered sweep in one pass and tags each
 candidate, row and cluster with its sweep; a candidate's `clusterKey` and `anchor` (stable, no line
 number) group a cluster, and a candidate that names a cluster carries `:<kind>:<clusterKey>` at the end
-of its id, so two candidates of one location and symbol stay distinct. It persists per-file churn and each cluster's `coChange`, takes
+of its id, so two candidates of one location and symbol stay distinct. It persists per-file churn, takes
 `--hotspots <file>` (one repo-relative path per line, the hotspot scope for scanners that scope to
 it), and writes `judgment-inputs.json` for the judgment-routed kinds. `hygiene-sweep.mjs finalize`
 turns verdicts (`--judgments` for judgment-routed kinds) into pass-file entries, counts and one
-`section-<sweep>.md` per sweep; `--depth thorough` orders a section by co-change first, and
-`--history <file>` (the history inspector's table, § Report, store and ratchet) re-ranks it. `run`
+`section-<sweep>.md` per sweep, each ordered by blast radius. `run`
 takes `--ref <ref>`, meaning what it does for `apply-pass --ref` (`finalize` reads the `judgment-inputs.json`
 `run` wrote and takes none): the open judgment records are
 read from the findings store committed at that ref, a failed read makes the judgment kinds partial with a
@@ -98,12 +97,7 @@ One finding per cluster, its `canonicalLocation` the cluster anchor with no line
 persistence works unchanged. The section orders clusters by blast radius; the document's severity-first rank is unchanged. A candidate may carry
 `evidence` lines, each rendered beneath it as a sub-bullet. A `watch`-route kind is never verified
 and never stored: its candidates are listed under `### Watch` by score, counted as suspected, and raise
-no finding. At `--depth thorough`, `--history <file>` re-ranks the clusters of a kind the registry marks
-`history` by score × (1 + commits), and raises each such candidate with fix commits one severity
-level, held at the kind's cap unless the kind lets `fix-commits` through; the raised severity
-persists because the store keeps the higher severity. The file is `{ "files": [{ "file", "commits",
-"fixCommits" }] }` with non-negative integer counts, the history inspector's fenced table saved
-verbatim; `finalize` exits 1 on any other shape. `finalize --run <id>` appends one set of `sweep-count` rows per
+no finding. `finalize --run <id>` appends one set of `sweep-count` rows per
 sweep, one row per kind (`sweep`, `category`, `verified`, `suspected`, `cleared`, `complete`), to the
 pass's run record, once.
 Trending compares against the latest counted pass that started strictly earlier on this machine (run
@@ -125,7 +119,7 @@ applies and the sweep has a built-in scanner, `<noun>` the sweep's registry noun
 tool for this stack; not measured" where it has none; each tool's per-sweep notes (a config file not
 read statically, a metric a fallback tool cannot measure, files excluded before measurement by
 category, lizard's skipped duplicate files); and the registry's `notCovered` list. The
-sweep runs in every pass and at every depth (`lean`, `standard`, `thorough`), whatever the
+sweep runs in every pass, whatever the
 `<concern>`; the statement says when it was partial. A partial row's note says its kinds stay unresolved
 until the languages it lists are covered or excluded. A repo that tracks one shell or PowerShell script
 therefore sees the constant and env-read kinds stay unresolved: that is by design, so a gap is never read as
@@ -221,7 +215,7 @@ Hot versus watch is decided at `run`: a file with at least `config.hotCommits` c
 window is a `complexity-hotspot`, routed to verification; any other is a `complexity-watch`, complex
 but stable, routed to `watch`. A repo-root `.devcycle-hygiene.json` overrides `hotCommits` as it does
 `staleTodoDays`. The one churn window (`CHURN_WINDOW` in `scripts/hygiene-sweep.mjs`) is the last
-500 commits within the last 6 months; the history inspector's table uses the same window.
+500 commits within the last 6 months.
 
 Thresholds come from the repo's own root linter config, read statically: ESLint rules, ruff, flake8
 and pylint settings, golangci-lint's gocyclo, gocognit, nestif and funlen. Where a repo sets none,

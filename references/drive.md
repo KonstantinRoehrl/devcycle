@@ -1,9 +1,9 @@
 # Drive — what /devcycle:continue does with unattended execution
 
-`commands/continue.md` § Execution resume reads this file one section at a time, at `stage:
-execution` only. `scripts/wave-setup.mjs` decides the drive action and `scripts/drive-execution.mjs`
-runs the driver; this file holds what the session does with each action, the two forms of the
-state file's `drive:` row and who writes them. The authority rules are the decision log's
+`commands/continue.md` reads this file one section at a time, at `stage: execution` only.
+`scripts/wave-setup.mjs` decides the drive action and `scripts/drive-execution.mjs` runs the driver;
+this file holds what the session does with each action, the two forms of the state file's `drive:`
+row and who writes them, and a driven session's rules. The authority rules are the decision log's
 (`docs/decisions/README.md`, 2026-10-13 — Unattended execution).
 
 An Other answer to any question in this file appends `user-correction-at-gate` to the cycle's run
@@ -22,15 +22,20 @@ action, answer the gates § Execution resume names first, then act on `drive.act
 | `ask` | One AskUserQuestion — how execution runs: **Start unattended** · **Walk the waves manually**. Write the row from the answer with `via=answer`, then run the start path or act as `manual`. |
 | `start` | When `drive.writeRow` is `auto`, first write the `auto` row with `via=knob`. Then, when `drive.confirm` is true and this session has not already answered a start question, ask the start confirm, ONE AskUserQuestion: **Resume unattended** · **Walk the waves manually** · **Leave it stopped**, the last two as § Answering a stopped run says. Then run the start path. |
 | `gate` | The last run stopped for a person. A settled stop with `drive.confirm` false asks nothing: write the `auto` row with `via=knob` when `drive.writeRow` is `auto`, then run the start path. Otherwise ask the stopped run's question; unless the answer left unattended, write the `auto` row first when the state file has none, then run the start path. |
-| `manual` | When `drive.writeRow` is `manual`, write a `manual` row with `drive.writeVia` as its `via=`; on `one-wave`, say in one line that no driver starts because the run has one wave. Whenever this session writes a `manual` row, here or on a **Walk the waves manually** answer, it re-runs `wave-setup.mjs` and takes only `tasks`, `dispatchable`, `wave` and `entryLines` from it, its gates already answered. Then walk the waves in this session: the rest of § Execution resume, as without a driver. |
+| `manual` | When `drive.writeRow` is `manual`, write a `manual` row with `drive.writeVia` as its `via=`; on `one-wave`, say in one line that no driver starts because the run has one wave. Whenever this session writes a `manual` row, here or on a **Walk the waves manually** answer, it re-runs `wave-setup.mjs` and takes only `tasks`, `dispatchable`, `wave`, `entryLines` and any top-level `gateCmd` from it, its gates already answered. Then walk the waves in this session: the rest of § Execution resume, as without a driver. |
 | `unavailable` | This machine cannot take the driver's lock, so no driver can start; only Windows reports it, and `drive.reason` says why. ONE AskUserQuestion naming `drive.reason`: **Walk the waves manually** · **Leave it stopped**. **Walk the waves manually** writes the `manual` row with `via=answer` (rewriting an `auto` row), marks the result handled as § Answering a stopped run says, then acts as `manual`. **Leave it stopped** ends the session with nothing written. |
-| `none` | A driven session (`--drive`): `commands/continue.md` § Drive mode governs, and nothing here applies. |
+| `none` | A driven session (`--drive`): § A driven session governs, and nothing in this table applies. |
 
 The start path is `node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/drive.md the-start-path`
 and the stopped run's question
 `node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/drive.md answering-a-stopped-run`.
 
-**The `drive:` row.** It takes exactly one of two forms:
+A session about to write a `drive:` row first reads
+`node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/drive.md the-drive-row`.
+
+## The drive row
+
+The `drive:` row takes exactly one of two forms:
 
 - `- drive: auto model=<id> effort=<level|default> opted=<stamp> via=<answer|knob>[ escalate=<family>:<n>[,<n>…]@<hash>~<ceilingFamily>|none@<hash>~<ceilingFamily>]` — the waves run unattended;
 - `- drive: manual chosen=<stamp> via=<answer|knob|one-wave>` — they are walked in an interactive session.
@@ -44,7 +49,8 @@ row through `drive.writeRow`: a `manual` row, or an `auto` row when the knob is 
 (`docs/decisions/README.md`, 2026-10-29 — The unattended knob starts the driver).
 `via=one-wave` records that the plan has one wave, so there is no wave boundary for a driver to cross and the session walks it, whatever its model (2026-12-23 — A one-wave run is walked). A `via=one-wave` row decides nothing once the plan has more than one wave.
 
-`escalate=` records the start path's escalation answer (step 4): `<family>:<n>,…` names the tasks whose escalated dispatches may run on that model family, one above `model=`'s, and `none` that the user allowed none; `<hash>` is the plan file's `escalationPlanHash` (`scripts/model-policy.mjs` owns the token's grammar and the hash). A token for another plan grants nothing, and the next start asks again; no token means not asked yet. `~<ceilingFamily>` binds the token to the family of the `model=` it was answered under, so a token under another ceiling, or one written without it, grants nothing. `model=` keeps its meaning: an approval never replaces it.
+For a row that carries `escalate=`, read
+`node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/drive.md the-escalation-token`.
 
 Only these write
 the row: `drive.writeRow`; `ask`'s answer; an answer that starts the driver on a state file with no
@@ -57,6 +63,29 @@ the state file in full with the row added, in place of any `drive:` row it alrea
 (`references/resume.md` § The state file). A row decides whether the waves run unattended: once it
 exists, a changed `executionMode` no longer changes that, but its live value still sets
 `drive.confirm`.
+
+## The escalation token
+
+`escalate=` records the start path's escalation answer (step 4): `<family>:<n>,…` names the tasks whose escalated dispatches may run on that model family, one above `model=`'s, and `none` that the user allowed none; `<hash>` is the plan file's `escalationPlanHash` (`scripts/model-policy.mjs` owns the token's grammar and the hash). A token for another plan grants nothing, and the next start asks again; no token means not asked yet. `~<ceilingFamily>` binds the token to the family of the `model=` it was answered under, so a token under another ceiling, or one written without it, grants nothing. `model=` keeps its meaning: an approval never replaces it.
+
+## A driven session
+
+These rules apply when `commands/continue.md` § Drive mode does; `<state-path>` is the path its `--drive` line names.
+
+- The state file is `<state-path>`: no enumeration, no "which one" question. Take § Execution
+  resume with `--drive` added to its `wave-setup.mjs` call; that call stops `no-driver` unless a
+  live driver lock names this state file and this session carries that driver's token, and
+  `not-opted-in` without its `drive: auto` row. On `no-driver`, report `stopDetail` and end the
+  session without signalling: `drive-stop.json` belongs to a driver this session does not have.
+- Every ask becomes a stop, never asked and never answered:
+  `node "${CLAUDE_PLUGIN_ROOT}/scripts/drive-signal.mjs" <reason> --detail '<the question or failed check: one line, no ; & | $( or backtick>' [--task <n>] --state <state-path>`,
+  then end the session. A `wave-setup.mjs` stop passes its `stopReason`, with `--task <stopTask>`
+  when set. A later gate passes `branch`, `scope-change` or `needs-user` (an
+  `exhausted-unresolved` loop, a blocked implementer, a retry cap, a refused commit — `task-commit.mjs`
+  `nothing-to-commit`, `commit-failed` or `unproven-commit` —, a human-required step a `note:` names),
+  with `--task` when the gate is one task's; any other gate, `needs-user`.
+- At a wave boundary, or at the stage end (`stage: branch-review`), once the handoff block is
+  emitted, end the session and never enter the next stage: in headless mode, ending it is the clear.
 
 ## Answering a stopped run
 
@@ -119,7 +148,7 @@ In this order, never dispatching a task from this session:
    whatever `drive.confirm` says: **Run under <live>** runs
    `node "${CLAUDE_PLUGIN_ROOT}/scripts/drive-row.mjs" --state .devcycle/state.md --ceiling <drive.ceilingMismatch.live> --effort <the depth probe's effort>`
    and reruns `wave-setup.mjs` as § Execution resume runs it; a `null` effort stops the start
-   instead, the row unchanged, as § Drive actions says. **Keep <row>** leaves the row. When
+   instead, the row unchanged, as § The drive row says. **Keep <row>** leaves the row. When
    `live` ranks above `row`, the question says the run will cost more.
 4. **Ask which tasks may use a stronger model.** `wave-setup.mjs`'s `drive.escalation` is not null
    only when a qualified rule lists a task. Then ask ONE AskUserQuestion, whatever `drive.confirm`

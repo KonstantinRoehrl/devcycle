@@ -5,10 +5,10 @@ description: "Assess a repository's longitudinal health — how its abstractions
 # /devcycle:maintain
 
 Assess a repository's longitudinal health — how its abstractions and history are trending —
-and write a ranked findings document. The pass runs depth-gated longitudinal lenses, keeps a
-cross-pass findings store so how long a finding has persisted is part of how it ranks, and at the
-`thorough` profile adds a history inspector. It stops at that document: assess-then-stop,
-starting no cycle.
+and write a ranked findings document. The pass runs longitudinal lenses over the existing review
+criteria plus Abstraction, and keeps a cross-pass findings store, so how long a finding has
+persisted is part of how it ranks. It stops at that document: assess-then-stop, starting no
+cycle.
 
 - `/devcycle:maintain` — assess the whole repository.
 - `/devcycle:maintain <concern>` — narrow the audit's criteria to that concern (e.g.
@@ -21,25 +21,21 @@ even in a repo that has a branch by that name. maintain has no branch scope — 
 is a whole-repo property, not a diff's.
 
 A pass also folds in the target repo's own **open GitHub issues** as a read-only second input
-source. `references/issue-folding.md` owns that pipeline, and `playbooks/maintaining-the-repo.md` step 7 is its maintain caller.
+source. `references/issue-folding.md` owns that pipeline, and `playbooks/maintaining-the-repo.md` step 6 is its maintain caller.
 
-Resolve knobs first, per `${CLAUDE_PLUGIN_ROOT}/references/config.md` § Knob channel — run this exactly as rendered:
+Resolve knobs first, per the knob channel
+`node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/config.md knob-channel`
+prints.
+
+Run the resolver below exactly as rendered:
 
 ```
 node "${CLAUDE_PLUGIN_ROOT}/scripts/resolve-knobs.mjs" \
-  --profile '${user_config.profile}' \
   --gitPolicy '${user_config.gitPolicy}' \
   --docTrackingPolicy '${user_config.docTrackingPolicy}' \
   --onDeviceGate '${user_config.onDeviceGate}' \
-  --implementerModel '${user_config.implementerModel}' \
-  --taskReviewerModel '${user_config.taskReviewerModel}' \
-  --branchReviewModel '${user_config.branchReviewModel}' \
-  --walkthroughModel '${user_config.walkthroughModel}' \
+  --subagentModel '${user_config.subagentModel}' \
   --planningStrategy '${user_config.planningStrategy}' \
-  --planningBudgetUSD '${user_config.planningBudgetUSD}' \
-  --learnStalenessSessions '${user_config.learnStalenessSessions}' \
-  --learnStalenessDays '${user_config.learnStalenessDays}' \
-  --learnSessionCap '${user_config.learnSessionCap}' \
   --handoffNotification '${user_config.handoffNotification}' \
   --executionMode '${user_config.executionMode}' \
   --driveWatch '${user_config.driveWatch}' \
@@ -47,6 +43,6 @@ node "${CLAUDE_PLUGIN_ROOT}/scripts/resolve-knobs.mjs" \
 ```
 
 Follow `${CLAUDE_PLUGIN_ROOT}/playbooks/maintaining-the-repo.md`. It starts no cycle, writes no state
-file, and writes its findings store only through that playbook's step 8.
+file, and writes its findings store only through that playbook's step 7.
 
 Report per `${CLAUDE_PLUGIN_ROOT}/references/output.md`.

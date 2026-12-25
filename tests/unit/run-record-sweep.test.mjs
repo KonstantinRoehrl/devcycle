@@ -10,8 +10,7 @@ const SCRIPT = fileURLToPath(new URL("../../scripts/run-record.mjs", import.meta
 const env = (runsDir) => ({ ...process.env, DEVCYCLE_RUNS_DIR: runsDir });
 const run = (args, runsDir) => execFileSync("node", [SCRIPT, ...args], { encoding: "utf8", env: env(runsDir) });
 const tryRun = (args, runsDir) => spawnSync("node", [SCRIPT, ...args], { encoding: "utf8", env: env(runsDir) });
-const newRun = (repo, runsDir) => run(["new", "--plugin-version", "0.33.0", "--plugin-sha", "a".repeat(40),
-  "--profile", "standard", "--repo", repo], runsDir).trim();
+const newRun = (repo, runsDir) => run(["new", "--plugin-version", "0.33.0", "--plugin-sha", "a".repeat(40), "--repo", repo], runsDir).trim();
 function lines(runsDir) {
   const repoDir = join(runsDir, readdirSync(runsDir)[0]);
   return readFileSync(join(repoDir, readdirSync(repoDir)[0]), "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l));

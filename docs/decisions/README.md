@@ -15,10 +15,144 @@ are evidence of their moment — they get a forward pointer here, never a rewrit
 
 **Not done:** the bounds [`docs/known-issues.md`](../known-issues.md) § Git guard lists for the cycle and driver-lock rules, and for the pull requests opened without the question.
 
+## 2026-12-25 — Hand-bumped pins carry a check date, read at release (#764)
+
+**Decision:** each pinned tool in `references/hygiene-sweeps.json` carries `checkedOn`, the day someone last looked at its version, and `.github/node-pin.json` holds the same for `.nvmrc`, which now names an exact Node version. `node scripts/pin-staleness.mjs` fails a release on a date older than 90 days. No pull request's checks look at the age.
+
+**Why:** neither pin had an update signal, and Node's major-only pin let CI's Node change under an unchanged tree.
+
+**Not chosen:** a weekly CI failure, which turns red on a date rather than a change; registry queries, which need the network; Renovate, a second update bot.
+
+**Cost:** a stale pin surfaces only at a release, and a date says nobody looked, not that a newer version exists.
+
+**Supersedes:** the `.nvmrc` and hygiene-sweep rows of the "Not tracked by Dependabot" table in the 2026-11-25 entry on the Claude Code versions CI tests.
+
+## 2026-12-25 — Script output has a limit, and agents have a closure budget (#697)
+
+**Decision:** `tests/unit/script-output-limits.test.mjs` limits what the longest-carried scripts print on a normal call. `scripts/wave-setup.mjs` prints the fields the next step acts on and writes the whole result to a file its output names. `scripts/plan-check.mjs` prints findings that differ only in their paths on one line. Agents load the reference section they execute through `scripts/read-section.mjs`, and each file in `agents/` is an entry point with its own context ceiling.
+
+**Why:** measured on main sessions, 2026-12-01 to 2026-12-25, with carry as the next entry defines it: devcycle's scripts were about 17.7% of Bash carry, partly estimated for mixed calls. Of that share, `read-section` was 50.5%, `wave-setup` 12.8%, `dream` 7.1%, `find-state-files` 4.0% and `plan-check` 3.4%. `find-state-files` needed only a limit. Of 471 subagent transcripts that opened `references/evidence.md` since 2026-12-20, 443 loaded it whole.
+
+**Unverified:** that the share falls under 16% on new sessions, which keeps #697 open.
+
 ```text
-budget: surface-budget.json surfaceTotal 8221
+budget: context-budget.json agents/implementer.md 24629
+budget: context-budget.json agents/on-device-driver.md 16145
+budget: context-budget.json agents/plan-drafter.md 15109
+budget: context-budget.json agents/red-team-reviewer.md 30069
+budget: context-budget.json agents/researcher.md 11987
+budget: context-budget.json agents/spec-reviewer.md 4884
+budget: context-budget.json agents/task-reviewer.md 33734
 ```
 
+## 2026-12-25 — The rule against printing files through Bash is deleted (#697)
+
+**Decision:** `references/delegation.md` § Read discipline no longer forbids printing file contents through Bash. "Bound the read" and "read a file once" stay, and apply to whichever tool reads the file.
+
+**Why:** measured on local transcripts that mention devcycle, 2026-12-01 to 2026-12-25, where carry is output characters times the later requests of the same transcript up to a compaction. Print-only calls were 20.6% of main-session and 28.8% of subagent Bash carry, and mixed calls 50.3% and 36.7%, so the rule was not followed. The largest print-only result was 29,994 characters, while 2,893 of 15,805 subagent `Read` results passed 30,000. For the same whole file, `Read` returned a median 4.8% more than `cat` over 140 pairs.
+
+**Not chosen:** enforcing the rule in the Bash hook.
+
+**Cost:** a file printed through Bash may be read again more often. Whole files were read again in 5.3% of subagent `cat` calls against 0.4% of `Read` calls (2.3% against 0.4% in main sessions), which is 0.6% and 0.2% of Bash carry.
+
+**Unverified:** whether total cost changes, which needs new sessions.
+
+## 2026-12-24 — A measured size ceiling sits 5% above its figure (#739)
+
+**Decision:** every measured ceiling in `tests/fixtures/surface-budget.json` and `context-budget.json` is its figure plus 5%, rounded up. Growth inside the headroom needs no fixture edit and no entry here. Crossing a ceiling fails `validate.mjs` and is the review trigger: trim, or raise the ceiling to the new figure plus 5% with a `budget:` line. `--check-raises` also fails a raise above that, and `--lower` brings a ceiling down to it after a trim. The hand-set line caps `commandMax`, `playbookMax` and `repoSkillMax` are unchanged.
+
+**Why:** with every ceiling equal to its figure, any growth was a raise, so the gate recorded growth instead of bounding it. From 2026-12-01 to 2026-12-24, 34 of 91 non-merge commits on `dev` edited these fixtures, and parallel branches collided on them. In the fixtures' history half of all raises were under 0.8% and nine in ten under about 4%.
+
+**Not chosen:** measuring against the PR base with no stored figure, as `scripts/always-on-cost.mjs` does. It ends the collisions, but many small PRs could add up with no review.
+
+**Cost:** an entry can grow by up to 5% before anyone reviews it.
+
+**Supersedes:** in the 2026-12-20 entry on one-way ceilings (#597), the part that sets a ceiling to its measured figure.
+
+```text
+budget: surface-budget.json surfaceTotal 8325
+budget: surface-budget.json allHopsBytes:playbooks/reviewing-the-branch.md 164842
+budget: surface-budget.json allHopsBytes:playbooks/planning-waves.md 153019
+budget: context-budget.json commands/continue.md 94258
+budget: context-budget.json commands/cycle.md 114191
+budget: context-budget.json commands/doctor.md 2210
+budget: context-budget.json commands/learn.md 11916
+budget: context-budget.json commands/maintain.md 13198
+budget: context-budget.json commands/onboard.md 12218
+budget: context-budget.json commands/reconcile.md 19970
+budget: context-budget.json commands/review.md 33918
+budget: context-budget.json commands/stop.md 4465
+budget: context-budget.json commands/verify.md 19679
+budget: context-budget.json playbooks/executing-waves.md 131207
+budget: context-budget.json playbooks/finishing-the-cycle.md 45106
+budget: context-budget.json playbooks/learning-from-sessions.md 53892
+budget: context-budget.json playbooks/maintaining-the-repo.md 97535
+budget: context-budget.json playbooks/onboarding-a-repo.md 27711
+budget: context-budget.json playbooks/planning-waves.md 73770
+budget: context-budget.json playbooks/profiling-sessions.md 47213
+budget: context-budget.json playbooks/receiving-review.md 119740
+budget: context-budget.json playbooks/reviewing-code.md 96734
+budget: context-budget.json playbooks/reviewing-the-branch.md 58882
+budget: context-budget.json playbooks/scoping-the-request.md 38988
+budget: context-budget.json playbooks/taking-the-fast-path.md 31738
+budget: context-budget.json playbooks/triaging-issues.md 27964
+budget: context-budget.json playbooks/verifying-on-device.md 64624
+budget: context-budget.json playbooks/writing-issues.md 5675
+budget: context-budget.json playbooks/writing-the-findings-document.md 72499
+budget: context-budget.json references/branch.md 7130
+budget: context-budget.json references/config.md 9854
+budget: context-budget.json references/delegation.md 13992
+budget: context-budget.json references/evidence.md 16005
+budget: context-budget.json references/handoff.md 12212
+budget: context-budget.json references/model-routing.md 10235
+budget: context-budget.json references/output.md 734
+budget: context-budget.json skills/triage-issues/SKILL.md 1538
+budget: context-budget.json skills/write-issue/SKILL.md 1406
+```
+
+## 2026-12-24 — One rigor level (#600)
+
+**Decision:** the `profile` setting leaves, and every run does what `standard` did. The user approved it on 2026-12-24. With it go the upstream planning and execution overlays of `thorough`, the history inspector, raw-transcript mining, and the shorter and longer limits of `lean` and `thorough`. A stored value and a `profile=` token on an old `knobs:` line are ignored silently, and a stored value still counts as an answer to the first-run walkthrough, which once wrote it alone. Run records keep the `profile` field, so doctor still compares old versions.
+
+**Why:** of 332 recorded runs, 277 used `standard`, 54 `thorough`, the last on 2026-09-10, and one `lean`. Each dimension the other two levels changed was a second path to keep correct in prose, scripts and tests.
+
+**Cost:** a `thorough` plan that was in progress during the update starts drafting again.
+
+**Supersedes:** "one `profile` knob sizes the pipeline; an unset knob takes the profile's value" and "`lean` and `standard` run devcycle-native engines; upstream overlays move to `thorough`" (both 2026-07-26).
+
+## 2026-12-24 — One model setting, no learn or budget settings (#600)
+
+**Decision:** eight settings leave and one arrives. `subagentModel`, `auto` or one model id, replaces the four per-role model options for implementers, task reviewers, branch review and the on-device walkthrough. The planning budget and the three learn settings have no replacement: planning prints its estimate, and `scripts/dream.mjs` fixes the learn limits. One of those limits changes what a user who configured nothing sees: the learn reminder now fires at 50 (was 5) or 14 days, unmined sessions or days since the last run, whichever comes first. A removed setting is ignored silently, whether `settings.json` stores it or an old `knobs:` line names it. `scripts/model-pool.mjs` had a command line nothing called, so it leaves no forwarding stub.
+
+**Why:** a setting that was never moved off its default costs a line in every entry command and a row in every copy of the roster, and offers nothing for it. Each verdict rests on the recorded use:
+
+| Setting | Read by | Default | Recorded use | Verdict |
+| --- | --- | --- | --- | --- |
+| `profile` | six playbooks, four scripts | `standard` | standard 277, thorough 54 (last 2026-09-10), lean 1 | remove in the next pull request |
+| `gitPolicy` | finish stage | `local-commits-only` | has left its default | keep |
+| `docTrackingPolicy` | every stage that writes a document | `standard` | was not recorded | keep, now recorded |
+| `onDeviceGate` | on-device stage | `auto` | has left its default | keep |
+| `implementerModel`, `taskReviewerModel`, `branchReviewModel`, `walkthroughModel` | model policy | `auto` | `auto` in 324 of 325 runs | replace with `subagentModel` |
+| `planningStrategy` | planning stage | `auto` | inline 103, checkpointed 11, grouped 3, status-quo 0 | keep; #605 decides |
+| `planningBudgetUSD` | planning stage | `0` | never set | remove; the estimate is still printed |
+| `learnStalenessSessions`, `learnStalenessDays` | finish stage | `5`, `14` | never set | remove; `STALE_AFTER` in `scripts/dream.mjs` fixes both, at 50 (was 5) or 14 days |
+| `learnSessionCap` | learn loop | `100` | never set | remove; `CAP` in `scripts/dream.mjs` fixes it |
+| `handoffNotification`, `executionMode`, `drivePlugins` | handoff, execution start | `off`, `ask`, `none` | have left their defaults | keep |
+| `driveWatch` | unattended driver | `end` | was not recorded | keep, now recorded |
+
+**Supersedes:** the four separate model options of "model options default to `auto`" (2026-07-23), whose default and binding explicit id hold for `subagentModel`; "`planningBudgetUSD` sets a dollar ceiling on planning" (2026-11-20); the budget question of "Planning prints its projected cost, asks over a budget and can clear mid-stage" (2026-11-20); and the `learnSessionCap` setting of the 2026-09-09 learn-corpus hardening.
+
+## 2026-12-24 — A fired retest trigger stops a release (#736)
+
+**Decision:** `node scripts/platform-sources.mjs staleness` compares the stamped facts with the changelog instead of with the version number, and the release runbook stops on a non-zero exit. `docs/platform-assumptions/retest-terms.json` lists the words per stamped item and the release up to which the changelog was read. The daily canary also checks the unattended driver's flags against `claude --help`.
+
+**Why:** every Claude Code release made every stamp read `behind`, so the output said nothing and nobody ran it. A retest trigger is prose, which no script can match, so the words are written down by hand.
+
+**Choices:** bug-fix lines count too, as the maintainer decided on 2026-12-24: more lines to read, fewer changes missed. Moving one recorded release, `readThrough`, clears every line read up to it. An affected item that could not be probed again keeps its old stamp and gets a dated note, so a stamp still means that its fact was verified again. A changelog that cannot be read exits 3, never 0.
+
+**Not done:** the three code files that carry stamps have no terms. No step checks that a `claude -p` session loads the plugin, because no free way to do that is known.
+
+**Supersedes:** `staleness` comparing each stamp with the installed version, exiting 0 and gating nothing, which never had an entry of its own.
 ## 2026-12-24 — The git guard fails closed (#731)
 
 **Decision:** a git guard that crashes, times out or cannot start blocks the Bash call.
@@ -1967,6 +2101,8 @@ rolling issue went unseen. A bump PR is checked like any other change, and it is
 | The `superpowers` plugin dependency and the `claude-plugins-official` marketplace | Unversioned: resolved from the marketplace at install, so there is nothing to bump. |
 | Runner images (`ubuntu-24.04`, `windows-2025`) | Pinned image labels, not a Dependabot ecosystem. |
 | The hygiene-sweep tool versions in `references/hygiene-sweeps.json` | A runtime registry `/devcycle:maintain` runs in other repos, not a manifest of this one. Bumped by hand. |
+
+*(Superseded 2026-12-25, above: the Node and hygiene-sweep pins are still bumped by hand, and a check date on each is now read at release.)*
 
 ```text
 claude-code-floor: 2.1.287

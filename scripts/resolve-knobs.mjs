@@ -10,25 +10,17 @@ import { join } from "node:path";
 import { isMain } from "./is-main.mjs";
 import { claudeConfigHome } from "./claude-settings.mjs";
 import { parseFlags, requireValue } from "./cli-flags.mjs";
-import { parsePool } from "./model-pool.mjs";
+import { parsePin } from "./model-tiers.mjs";
 
 // Roster order is references/config.md § The knob roster's order, and the order `knobs:` prints in.
 // A `live` knob's reader takes the global value itself rather than the `knobs:` line
 // (references/config.md § Knob channel), so a cycle cannot keep an older value of it.
 export const ROSTER = [
-  { key: "profile", kind: "enum", values: ["lean", "standard", "thorough"], fallback: "standard" },
   { key: "gitPolicy", kind: "enum", values: ["local-commits-only", "push-allowed", "open-pr"], fallback: "local-commits-only" },
   { key: "docTrackingPolicy", kind: "enum", values: ["all-local", "standard", "all-tracked"], fallback: "standard" },
   { key: "onDeviceGate", kind: "enum", values: ["auto", "human-required", "auto-ok"], fallback: "auto" },
-  { key: "implementerModel", kind: "model", fallback: "auto" },
-  { key: "taskReviewerModel", kind: "model", fallback: "auto" },
-  { key: "branchReviewModel", kind: "model", fallback: "auto" },
-  { key: "walkthroughModel", kind: "model", fallback: "auto" },
+  { key: "subagentModel", kind: "model", fallback: "auto" },
   { key: "planningStrategy", kind: "enum", values: ["auto", "status-quo", "inline", "grouped", "checkpointed"], fallback: "auto" },
-  { key: "planningBudgetUSD", kind: "usd", fallback: "0" },
-  { key: "learnStalenessSessions", kind: "count", min: 0, fallback: "5" },
-  { key: "learnStalenessDays", kind: "count", min: 0, fallback: "14" },
-  { key: "learnSessionCap", kind: "count", min: 1, fallback: "100" },
   { key: "handoffNotification", kind: "enum", values: ["off", "terminal", "push", "both"], fallback: "off" },
   { key: "executionMode", kind: "enum", values: ["ask", "manual", "unattended"], fallback: "ask", live: true },
   { key: "driveWatch", kind: "enum", values: ["end", "wave", "all"], fallback: "end", live: true },
@@ -86,16 +78,8 @@ export function inSet(entry, value) {
   switch (entry.kind) {
     case "enum":
       return entry.values.includes(v) ? v : null;
-    case "count":
-      return /^\d+$/.test(v) && Number(v) >= entry.min ? String(Number(v)) : null;
-    case "usd":
-      return /^\d+(\.\d{1,2})?$/.test(v) ? String(Number(v)) : null;
-    case "model": {
-      // An id with whitespace inside it would print unquoted on the knobs: line and split apart
-      // when parseRecordedLine reads that line back, so it is refused rather than normalized.
-      const pool = parsePool(v);
-      return pool.kind === "unset" || pool.entries.some((id) => /\s/.test(id)) ? null : pool.entries.join(",");
-    }
+    case "model":
+      return parsePin(v);
     case "list":
       // `none` and `all` are whole values, never members of a list.
       if (v === "none" || v === "all") return v;
@@ -109,14 +93,10 @@ export function allowedSet(entry) {
   switch (entry.kind) {
     case "enum":
       return entry.values.join(" | ");
-    case "count":
-      return `a whole number of at least ${entry.min}`;
-    case "usd":
-      return "a non-negative dollar amount with at most two decimals";
     case "list":
       return "none, all, or a comma-separated list of plugin names";
     default:
-      return "auto, a model id, or a comma-separated pool of ids";
+      return "auto | a model id";
   }
 }
 
@@ -136,6 +116,9 @@ export function resolveKnobs(raw, { stored = {} } = {}) {
     return entry.fallback;
   };
   for (const entry of ROSTER) knobs[entry.key] = resolveOne(entry);
+  // The first-run walkthrough once stored `profile` alone, so a user holding it has already answered
+  // it: commands/cycle.md's first-run test reads this line. The value itself resolves nothing.
+  if (stored.profile !== undefined) explicit.push("profile");
   return { knobs, explicit, warnings };
 }
 
@@ -160,8 +143,8 @@ export function parseRecordedLine(line, renames = KNOB_RENAMES) {
 }
 
 // A recorded `auto` on a knob whose fallback is not `auto` is only the unset spelling, which that
-// knob's resolution never prints, so it is no difference. Where the fallback is `auto` -- the
-// `*Model` knobs, onDeviceGate -- the line prints it, so a recorded `auto` is a value
+// knob's resolution never prints, so it is no difference. Where the fallback is `auto` --
+// subagentModel, onDeviceGate -- the line prints it, so a recorded `auto` is a value
 // like any other. A live knob is never a difference: keeping its recorded value would change
 // nothing its reader does.
 export function compareKnobs(recorded, knobs) {
@@ -170,8 +153,7 @@ export function compareKnobs(recorded, knobs) {
     if (entry.live || !Object.hasOwn(recorded, entry.key)) continue;
     const old = recorded[entry.key];
     if (old === "auto" && entry.fallback !== "auto") continue;
-    const comparable = entry.kind === "model" && old !== "auto" ? parsePool(old).entries.join(",") : old;
-    if (comparable !== knobs[entry.key]) changes.push({ key: entry.key, old, new: knobs[entry.key] });
+    if (old !== knobs[entry.key]) changes.push({ key: entry.key, old, new: knobs[entry.key] });
   }
   return changes;
 }

@@ -1,18 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
 import { EFFORT_CAP, classStepOf, ladderRung, loadPolicy, qualifiedRules, resolveRole, stepEffort } from "../../scripts/model-policy.mjs";
-import * as pool from "../../scripts/model-pool.mjs";
-import { fileURLToPath } from "node:url";
 
 const OPUS = "claude-opus-5-6";
 const SONNET = "claude-sonnet-5-6";
-const HAIKU = "claude-haiku-5-5";
 const FABLE = "claude-fable-5-2";
 const UNRANKED = "claude-nova-1";
 const policy = loadPolicy();
-const table = pool.loadTable();
-const POOL_CLI = fileURLToPath(new URL("../../scripts/model-pool.mjs", import.meta.url));
 const impl = (failures, opts = {}) => resolveRole("implementer", {
   ceiling: OPUS, policy, ...opts,
   facts: { failures, baseEffort: "high", effortReachable: true, ...(opts.facts ?? {}) },
@@ -84,15 +78,6 @@ test("a pin keeps its model on every rung and climbs effort only", () => {
   assert.equal(impl(0, { ceiling: SONNET, knob: OPUS }).outcome, `model ${SONNET} (pinned, clamped from ${OPUS}, rung 1)`);
 });
 
-test("a pool's class step picks its entry; effort climbs inside an entry", () => {
-  const two = `${SONNET},${OPUS}`;
-  assert.deepEqual(pick(impl(0, { knob: two })), [SONNET, "sonnet", "inherit", "knob", `model ${SONNET} (pooled: entry 1/2, rung 1)`, 1]);
-  assert.equal(impl(1, { knob: two }).outcome, `model ${SONNET} (pooled: entry 1/2, rung 2, effort xhigh)`);
-  assert.deepEqual(pick(impl(2, { knob: two })), [OPUS, "opus", "inherit", "knob", `model ${OPUS} (pooled: entry 2/2, rung 3)`, 3]);
-  assert.equal(impl(2, { ceiling: SONNET, knob: two }).outcome, `model ${SONNET} (pooled: entry 2/2, clamped from ${OPUS}, rung 3, effort xhigh)`);
-  assert.equal(impl(2, { knob: `${HAIKU},${SONNET}` }).outcome, `model ${SONNET} (pooled: entry 2/2, rung 3)`);
-});
-
 test("a start rule begins its task on rung 3; a list rule lets an approval lift it", () => {
   const start = (newFiles) => impl(0, { policy: withRules([START]), facts: { task: { newFiles } } });
   assert.deepEqual(pick(start(1)), [null, null, "inherit", "session", "model session (rung 3, start rule test-start)", 3]);
@@ -123,7 +108,6 @@ test("a task reviewer follows its implementer's class step, with no line or file
   assert.deepEqual(pick(review(1)), [null, null, "inherit", "session", "model session (review, class step 1)", null]);
   assert.equal(review(1, { driven: true }).outcome, `model session:${OPUS} (review, class step 1)`);
   assert.equal(review(1, { ceiling: SONNET }).outcome, `model fast:${SONNET} (review, class step 1)`);
-  assert.equal(review(1, { knob: `${HAIKU},${SONNET}` }).outcome, `model ${SONNET} (pooled: entry 2/2, review)`);
   assert.equal(review(0, { knob: SONNET }).outcome, `model ${SONNET} (pinned, review)`);
   assert.equal(resolveRole("task-reviewer", { ceiling: OPUS, policy, facts: {} }).outcome, `model fast:${SONNET} (review, class step 0)`);
 });
@@ -132,7 +116,6 @@ test("classStepOf reads from a dispatched outcome whether the round ran above th
   for (const [outcome, step] of [
     [`model fast:${SONNET} (rung 1)`, 0], [`model fast:${SONNET} (rung 2, effort xhigh)`, 0],
     ["model session (rung 3)", 1], [`model session:${OPUS} (rung 3)`, 1], [`model escalated:${FABLE} (approved escalation)`, 1],
-    [`model ${OPUS} (pooled: entry 2/2, rung 3)`, 1], [`model ${OPUS} (pooled: entry 3/3, rung 3)`, 1], [`model ${SONNET} (pooled: entry 2/2, rung 3)`, 0],
     [`model ${OPUS} (pinned, rung 1)`, 1], ["", 0],
     [`model ${SONNET} (pinned, rung 2, effort xhigh)`, 0], [`model session (ceiling: ${UNRANKED} unranked)`, 1],
   ]) assert.equal(classStepOf(outcome), step, outcome);
@@ -143,15 +126,3 @@ test("an unrankable ceiling still falls to the session tier with its own wording
   assert.equal(resolveRole("branch-review", { ceiling: OPUS, policy }).rung, null);
 });
 
-test("model-pool resolves a class step to a pool entry, clamped to the ceiling, and drops the rung arithmetic", () => {
-  const three = `${HAIKU},${SONNET},${OPUS}`;
-  assert.deepEqual(pool.resolveModel({ value: three, classStep: 1, orchestratorId: OPUS, table }), { model: SONNET, outcome: `model ${SONNET} (pooled: entry 2/3)` });
-  assert.deepEqual(pool.resolveModel({ value: three, classStep: 5, orchestratorId: OPUS, table }), { model: OPUS, outcome: `model ${OPUS} (pooled: entry 3/3)` });
-  assert.deepEqual(pool.resolveModel({ value: three, classStep: 2, orchestratorId: SONNET, table }), { model: SONNET, outcome: `model ${SONNET} (pooled: entry 3/3, clamped from ${OPUS})` });
-  assert.deepEqual(pool.resolveModel({ value: three, orchestratorId: OPUS, table }), { model: HAIKU, outcome: `model ${HAIKU} (pooled: entry 1/3)` });
-  assert.equal(pool.rungFor, undefined);
-  const cli = spawnSync(process.execPath, [POOL_CLI, "--value", three, "--orchestrator", OPUS, "--class-step", "1"], { encoding: "utf8" });
-  assert.equal(cli.status, 0, cli.stderr);
-  assert.equal(JSON.parse(cli.stdout).outcome, `model ${SONNET} (pooled: entry 2/3)`);
-  assert.equal(spawnSync(process.execPath, [POOL_CLI, "--value", three, "--orchestrator", OPUS, "--signals", "1"], { encoding: "utf8" }).status, 1);
-});

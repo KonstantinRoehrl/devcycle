@@ -2,40 +2,15 @@
 
 ## Engine
 
-Read `profile` first from the `knobs:` line per `${CLAUDE_PLUGIN_ROOT}/references/config.md`
-§ Knob channel, and follow § The profile; this stage's two model knobs, `implementerModel` and
-`taskReviewerModel`, come off the same line and route per
-`${CLAUDE_PLUGIN_ROOT}/references/model-routing.md` (`walkthroughModel` and `branchReviewModel`
-belong to later stages). Every agent this playbook dispatches reports per `references/output.md`.
+Read this stage's model setting, `subagentModel`, from the `knobs:` line as
+`node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/config.md knob-channel` says; it
+routes this stage's implementers and task reviewers per
+`${CLAUDE_PLUGIN_ROOT}/references/model-routing.md`. Every agent this playbook
+dispatches reports per `references/output.md`.
 Read `${CLAUDE_PLUGIN_ROOT}/references/delegation.md` and follow it: it settles what the coordinator
 does itself and what it delegates — including the stage budget, which binds this playbook hardest.
 
 Read this stage's lessons: `node "${CLAUDE_PLUGIN_ROOT}/scripts/dream.mjs" --lessons execution`. No store, no output.
-
-At **`lean` / `standard`**, do not load **superpowers:subagent-driven-development** — the mechanics
-below are self-contained. At **`thorough`**, load it, since it owns brief slicing and file
-handoffs, the review/fix loop, implementer-status handling, reviewer-prompt construction, and
-continuous execution, and these deltas are the only places devcycle differs from it.
-
-- Its tail does not apply: its final-code-reviewer dispatch and its finishing-a-development-branch
-  step are replaced by devcycle's reviewing-the-branch and finish stages.
-- Its Pre-Flight Plan Review (the conflict scan before Task 1) runs ahead of the pre-flight below,
-  but its table and rulings never enter the ledger: a conflict the spec does not settle goes to the
-  user (driven: a `needs-user` stop).
-- Its never-start-on-main rule is replaced by `references/branch.md`, which also forbids the
-  integration branches that file names.
-- Its file-handoff mechanics know of neither the quality-constraint ids, the task id, nor the
-  `**Evidence tail:** <N>` line: add all three to the sliced brief exactly as step 2 defines them.
-- Its reviewer-prompt rules govern the wording of the step 5 dispatch.
-- Its `scripts/review-package` does not apply: devcycle implementers do not commit, so there is
-  nothing to package; step 5's reviewer produces the diff itself.
-- Its implementers-commit convention does not apply — the coordinator commits, at step 7.
-- Its progress-file path is replaced by `.devcycle/ledger.md`, in `references/ledger.md`'s line
-  format: no `Ruling:` line is ever written there.
-- Its "Execute all tasks from the plan without stopping" yields to the wave boundary: a session
-  ends at its wave's last commit, driven or not.
-- Its "Rulings, not stalls" does not apply: an exhausted-unresolved task, a `status: blocked` report
-  and every escalation it stops for become a user decision (driven: a `needs-user` stop).
 
 ## Pre-flight, before wave 1
 
@@ -74,8 +49,7 @@ Map order, less any not yet dispatched whose files overlap a task in flight or o
 its `wave` stays the lowest Map wave with an uncommitted task. Invariants: never advance a dependent
 task before its dependency's commit lands; never place two tasks touching the same file in one wave,
 even if both are declared independent; and keep as many file-disjoint implementers concurrent as the
-wave allows. (That last one refines upstream's no-parallel-implementers rule, which guards against
-file conflicts these invariants already preserve.)
+wave allows.
 
 ## Per-task cycle
 
@@ -90,15 +64,16 @@ what comes next, `depthBand` is this session's band and `depthReset` the reset r
    from the saved brief, as `dispatched` does.
 2. **Slice the brief**, carrying exactly: the task's id (the plan's task number); `**Files:**`
    (create/modify/test); `**Interfaces:**` (consumes/produces, exact signatures); `**Dependencies:**`; the
-   `**Evidence:**` class from the plan; an `**Evidence tail:** <N>` line, `<N>` from the profile; the
+   `**Evidence:**` class from the plan; an `**Evidence tail:** <N>` line, `<N>` as
+   `references/evidence.md` § Preloading a class into a brief pins it; the
    task's steps; its `**Lessons:**` line, which `task-dispatch.mjs` fills with the matched lessons, and
    the `**Gate command:**` line it appends, neither sliced by hand; the global constraints and pinned
    interfaces that apply; the task's quality constraints
    resolved; the claim-marker sentence below; and one read,
-   `"{{devcycle-root}}/references/delegation.md"` § Read discipline.
+   `node "{{devcycle-root}}/scripts/read-section.mjs" references/delegation.md read-discipline`.
    Nothing else, and nothing restated that a named reference owns —
    `references/evidence.md` owns the evidence classes, the evidence file paths (keyed
-   on the task id, which is why every brief carries it), and the report shape the implementer must produce.
+   on the task id, hence in every brief), and the report shape the implementer must produce.
    One exception: the claim-marker sentence is restated, because the implementer needs it where it
    writes the report and a brief does not preload `references/evidence.md`.
    - **Carry the claim-marker sentence verbatim:** "Every `path.ext:line` reference and every count
@@ -108,8 +83,9 @@ what comes next, `depthBand` is this session's band and `depthReset` the reset r
      `## Quality Constraints` section that the task's `**Quality constraints:**` ids name — a bare `QC3`
      is unreadable to an implementer — **never the whole criteria catalog or the whole section**
      (`references/quality-criteria.md`'s cost rule); `none`, or no such section, adds nothing.
-   - **Preload what the evidence class needs:** splice exactly what
-     `${CLAUDE_PLUGIN_ROOT}/references/evidence.md` § Preloading a class into a brief names.
+   - **Preload what the evidence class needs:** splice exactly what the output of
+     `node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/evidence.md preloading-a-class-into-a-brief`
+     names.
    - **Name plugin scripts by the root placeholder, quoted:** a brief writes a plugin script as
      `"{{devcycle-root}}/scripts/<name>.mjs"`, which `task-dispatch.mjs` replaces with the plugin's
      root (quoted: it may contain a space) — never as a literal `${CLAUDE_PLUGIN_ROOT}` path, which
@@ -137,7 +113,7 @@ what comes next, `depthBand` is this session's band and `depthReset` the reset r
 4. **Intake.** `task-intake.mjs`, given the envelope's `report:` path and `status:` and the task
    notification's agent id as `--agent-id`, and as `--model` the dispatch's model id (the `model` task-dispatch printed, or
    this session's own id when it printed `null`), checks the report against its evidence class and lints
-   it — the envelope's `report:` field is a claim, not proof. At `lean` / `standard` add
+   it — the envelope's `report:` field is a claim, not proof. Add
    `--compose-review`: a `review` result then also writes step 5's reviewer brief and its
    `review-round` line, and prints `reviewBriefPath`, `findingsPath` and `reviewRound`. `review` →
    step 5. `bounce` or `missing-report` → back to the implementer with its `findings`, no reviewer
@@ -150,15 +126,15 @@ what comes next, `depthBand` is this session's band and `depthReset` the reset r
    `git diff -U10 HEAD -- <files>`. It returns the task-reviewer envelope `references/delegation.md`
    defines; the reviewer writes its verdict block to `.devcycle/findings/<task-id>-round-<n>.md`
    itself (the dispatch supplies the path and round n).
-   Dispatch the file at intake's `reviewBriefPath`; when intake printed none (at `thorough`, a
+   Dispatch the file at intake's `reviewBriefPath`; when intake printed none (a
    `missing-findings` re-dispatch, the `dispatch-reviewer` resume position), give its brief to
    `task-dispatch.mjs --role reviewer --round <n>` the same way
    first (a `missing-findings` re-dispatch uses `--reattempt` in place of `--round` and the brief). The
    script resolves the reviewer (`references/model-routing.md` § Model tiers), resumed or not; dispatch on the `dispatchModel` it prints. Read the verdict with
    `task-verdict.mjs --round <n> --findings <that path> --evidence-class <evidenceClass> --plan <plan> --test-cmd "<gateCmd>" --subject "<subject>"`
    (plus `--trailers` when the convention carries any), which commits an accepted task in-process.
-   The wave setup's `tasks[]` gives each uncommitted task its `reviewRound`, `evidenceClass`, `testCmd`
-   and `gateCmd`.
+   The wave setup's `tasks[]` gives each uncommitted task its `reviewRound`, `evidenceClass` and
+   `testCmd`; `gateCmd` stands once at the top when every uncommitted task shares it, else on the task.
    `accepted` → step 6. `rejected` → the findings path back to the implementer (step 3), then the
    next round's review. `missing-findings` (an absent or unparseable findings file, named by
    `reason`) → re-dispatch the reviewer for the same round with that `reason` (and `expected`, the
@@ -204,7 +180,7 @@ what comes next, `depthBand` is this session's band and `depthReset` the reset r
 
 **Waiting on dispatches.** While a dispatch is in flight, a walked session waits on its
 notification, a self-wake (`ScheduleWakeup`, `Monitor`) within 5 minutes. A driven session never
-ends its turn to wait (when it ends is `commands/continue.md` § Drive mode's): it adds `--wait 590000`
+ends its turn to wait (when it ends is `references/drive.md` § A driven session's): it adds `--wait 590000`
 to the check below, a Bash call at the Bash tool's maximum timeout (the `bash-timeout-ceiling` row
 of `references/platform-sources.md` § Facts), and repeats it. On every wake and before every wait,
 first run `node "${CLAUDE_PLUGIN_ROOT}/scripts/dispatch-health.mjs" --record` and act on each line's
@@ -264,4 +240,6 @@ finishing).
 
 `/devcycle:continue` resumes this stage through `scripts/wave-setup.mjs`: its JSON carries the
 settled branch, each task's `next` action from the resume table `references/resume.md` owns, and
-the `dispatchable` tasks with their brief inputs. Act on it; never re-derive position yourself.
+in `dispatchable` the ids of the tasks to dispatch, whose brief inputs are in `tasks`. `detail` names
+the file with the full result; open it only when a field is missing from the print. Act on the JSON;
+never re-derive position yourself.

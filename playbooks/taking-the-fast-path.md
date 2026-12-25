@@ -55,8 +55,7 @@ Read this stage's lessons: `node "${CLAUDE_PLUGIN_ROOT}/scripts/dream.mjs" --les
    With a `prior-findings:` line, tell it to check each finding there is resolved.
    On reject: fix, re-capture the evidence, commit, run `review` with `--round 2` and dispatch
    again. A later commit that changes behaviour also needs that second round. No red-team: that
-   belongs to the full branch-review stage. This one-reviewer floor is never profile-conditional:
-   a `lean` run runs it too.
+   belongs to the full branch-review stage. This one-reviewer floor always holds.
 
    Cap: 2 rounds. One round is one reviewer dispatch plus its fix.
 6. **Full checks, once.** After every finding is settled and every question it raises is
@@ -93,10 +92,10 @@ the standard `.devcycle/ledger.md` line but is unused, there being no wave dispa
 
 ## Resume (`/devcycle:continue`)
 
-On re-entry at `stage: fast-path`, `/devcycle:continue` has already read
-`references/resume.md` at its ownership check, and its rows bind here. Mapped onto this
-playbook: its `(re)implement` row is step 2, its `dispatch the task reviewer` row is step 5,
-and the acceptance it says is never inferable from git is
+On re-entry at `stage: fast-path`, `/devcycle:continue` has already printed
+`references/resume.md`'s git-evidence rows, and they bind here. Mapped onto this
+playbook: the `(re)implement` row is step 2, the `dispatch the task reviewer` row is step 5,
+and acceptance, never inferable from git, is
 recorded only by step 7's `close` advancing `stage:` to `finish` — after which `/devcycle:continue`
 routes to `playbooks/finishing-the-cycle.md` and never re-enters here.
 

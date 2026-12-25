@@ -146,7 +146,7 @@ node scripts/validate.mjs             # manifests, command/skill frontmatter, de
 node scripts/redaction-check.mjs      # no machine paths, session ids, or deny-listed terms — CI
 node scripts/duplication-check.mjs    # duplicated prose across commands/skills/playbooks/agents/references, and within a file — CI
 node scripts/temp-dir-check.mjs       # temp dirs created outside makeTempDir, which owns removing them — CI
-node scripts/budget-decisions.mjs --lower   # lowers every measured size ceiling above its figure, no decision entry needed; `--check-raises --base <ref>` fails a raise with no `budget:` line (CI runs it on PRs) — local
+node scripts/budget-decisions.mjs --lower   # lowers every measured size ceiling to its figure plus 5%, no decision entry needed; `--check-raises --base <ref>` fails a raise with no `budget:` line or past that (CI runs it on PRs) — local
 node scripts/repo-instructions.mjs --paths <path,path>   # prints what the command in .claude/devcycle-instructions.json says for those files or directories (here: this section) — local
 node scripts/fast-path.mjs review --class <class>   # the fast path's bookkeeping after its commit: writes and checks .devcycle/reports/fast.md, runs the routine tier's risk scan and prints what the reviewer dispatch needs — local
 node scripts/fast-path.mjs close --status <status> --rounds <n>   # the fast path's close-out: checks the review, writes the status file and the stage row, sets stage: finish and prints the handoff block — local
@@ -156,6 +156,7 @@ node scripts/citation-grammar.mjs     # the citation grammar's worklist (back-ed
 node scripts/context-report.mjs       # per command and playbook: refs-only and all-hops closure words; --diff <ref> lists citations that lost their prefix; --diff <ref> --markdown prints per-entry-point byte deltas (CI writes them to every PR run's job summary, even when Validate fails) — local
 node scripts/always-on-cost.mjs       # the plugin's always-on token cost from claude plugin details, offline; --diff <ref> compares it with <ref> and warns, never fails, when it grew (CI reports each PR against its base in the job summary) — CI
 node scripts/risk-calibration.mjs --repo <label>,<ref>,<path>…   # the built-in risk signals' ask-rate per repo; --write regenerates tests/fixtures/risk-calibration.json, required after any scripts/risk-signals.mjs edit — local
+node scripts/pin-staleness.mjs        # hand-bumped pins (hygiene-sweep tool versions, .nvmrc) nobody has checked lately; a release needs it to exit 0 (§ Releasing) — local
 node scripts/plan-bench.mjs estimate   # the planning benchmark's spend estimate for one pass over .devcycle/plan-bench/manifest.json; `run --go-ahead <token>` replays it (paid: only on the user's go-ahead) and `score` re-scores a finished pass — local
 node scripts/cost-model-fit.mjs --runs <dir>   # the planning cost model's F, t, r and o per role, fitted from the agent-cost rows of a runs directory — local
 node scripts/perf-baseline.mjs mine   # devcycle's timing baseline (#650): per-stage wall-clock, user wait, agent-active and the three-way overhead split from run records and transcripts; prints its definitions — local
@@ -197,19 +198,27 @@ Windows and PR-only jobs skip.
 - `scripts/ci-gate.mjs` (CI only) decides `CI passed` from the other jobs' results.
 
 When a playbook, command, agent or reference edit trips a size budget (lines for the surface; bytes
-for each entry point's context closure and for each reference read by at least eight files — agents
-count among a reference's readers), `validate.mjs` reports the measured value. The ceilings are
-one-way: growth past a ceiling fails and a trim passes. `node scripts/budget-decisions.mjs --lower`
-lowers every measured ceiling that sits above its figure, with no decision entry. A raise needs
-a decision in `docs/decisions/README.md` carrying one machine line per key it raises,
+for each entry point's context closure, where commands, playbooks, agents and skills are the entry
+points, and for each reference read by at least eight files — agents count among a reference's
+readers), `validate.mjs` reports the measured value. A measured ceiling
+sits 5% above its figure, rounded up (`HEADROOM_PERCENT` in `scripts/budget-decisions.mjs`), so
+growth inside that headroom needs no fixture edit. Crossing a ceiling is the review trigger: look at
+what has grown since the ceiling was last set, then trim it or raise the ceiling to the new figure
+plus the headroom, never higher. A trim passes, and `node scripts/budget-decisions.mjs --lower`
+brings every ceiling above its figure plus the headroom down to that, with no decision entry. A
+raise needs a decision in `docs/decisions/README.md` carrying one machine line per key it raises,
 `budget: <fixture-basename> <key> <value>` (for example
 `budget: surface-budget.json surfaceTotal 5693`), in a fenced `text` block naming the new figure;
 CI's `Ceiling raises carry a decision entry` step runs
 `node scripts/budget-decisions.mjs --check-raises --base <ref>` against the PR base and fails a raise
-with no such line. A key removed from a fixture is closed with
+with no such line, or one past the headroom. A key removed from a fixture is closed with
 a newer `budget: <fixture-basename> <key> retired` line, since older entries are never rewritten;
 a reference's entry is removed only with its file, so check 15 fails one retired while the file
 still exists.
+
+`tests/unit/script-output-limits.test.mjs` is the limit on what a script's normal call may print, for
+the scripts whose output a session carries longest. A script that needs more room writes the rest to
+a file its output names; raising a limit there is a decision.
 
 A command, skill or playbook fewer than five lines under its `commandMax` or `playbookMax` ceiling draws
 `validate: notice: <file>: <n> lines, fewer than 5 under the <key> ceiling <max>`. The notice never
@@ -311,7 +320,7 @@ warning instead of holding the pin back. When the only fix the current version a
 floor rejects, devcycle now depends on the newer Claude Code, so the floor rises in the same PR, with
 its decisions entry.
 
-`.github/workflows/canary.yml` runs `claude plugin validate`, the hooks tests and a real install against the latest Claude Code once a day. When that release passes while `dev` still tests an older one, it opens a bump PR into `dev` to it, labelled `canary`, so CI follows what users install. On a suspected break it opens a bump PR to that release too, or comments on an open PR that already bumps to it. It replaces its own older bump PR once a newer release passes, unless someone pushed a commit to it.
+`.github/workflows/canary.yml` runs `claude plugin validate`, the hooks tests, a check that `claude --help` still lists every flag the unattended driver passes, and a real install against the latest Claude Code once a day. `validate.yml` runs the same flag check on every PR, so the bump PR for a dropped flag fails too. When that release passes while `dev` still tests an older one, it opens a bump PR into `dev` to it, labelled `canary`, so CI follows what users install. On a suspected break it opens a bump PR to that release too, or comments on an open PR that already bumps to it. It replaces its own older bump PR once a newer release passes, unless someone pushed a commit to it.
 A bump PR closed without merging, with its branch left in place, is not opened again for that version;
 deleting the branch too starts that version afresh. A `claude --version` the canary cannot read as
 `MAJOR.MINOR.PATCH` turns its run red and leaves open PRs alone.
@@ -343,6 +352,15 @@ GitHub holds issue state: the store keeps no copy of an issue, and a pass cites 
 its report only.
 
 ## Releasing
+
+Before anything else, `node scripts/platform-sources.mjs staleness` has to exit 0: a Claude Code release
+may have changed a fact devcycle relies on.
+[`docs/platform-assumptions/sources.md`](docs/platform-assumptions/sources.md) says what each other exit
+asks for.
+
+`node scripts/pin-staleness.mjs` has to exit 0 too. On exit 1, compare each pin it names with its latest
+release, bump it or keep it, set its `checkedOn` either way, and merge that into `dev` in a PR before
+going on. Exit 2 means a pin is unreadable or `.nvmrc` and `.github/node-pin.json` disagree: fix that first.
 
 A release starts with a **prep PR** into `dev`, titled `chore(release): prepare v<V>`, that carries
 the CHANGELOG prose and the version bump. On a branch off `origin/dev`, write the prose, run
@@ -379,7 +397,7 @@ before merging the release PR.
 walks these steps in order and does the issue and roadmap bookkeeping around them.
 
 Squash-merge the release PR **with its own title** once checks pass. `Release` re-runs the Linux
-gates on `main`, reuses the Windows result when that exact tree has already passed (and runs the
+gates on the pushed commit, reuses the Windows result when that exact tree has already passed (and runs the
 Windows tests otherwise), then tags `devcycle--vX.Y.Z` and publishes the GitHub release from that
 version's CHANGELOG section. A re-run of `Release` after a failed publish finds the tag and publishes the missing release from it; when the tag and the release both exist, it changes nothing and exits 0.
 

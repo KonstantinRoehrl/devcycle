@@ -36,27 +36,26 @@ function repo(children, extra = {}) {
 
 test("parseGuards reads guard and eval lines from section 19 only", () => {
   const text = design([GOOD, "  - `P1b` eval `evals/p1b-case` (authored, never run)",
-    '  - `P1c` guard `tests/unit/rule.test.mjs` "limit caps at three" remove section `## Gate` in `playbooks/x.md`',
-    '  - `P1d` guard `tests/unit/rule.test.mjs` "limit caps at three" remove file `scripts/rule.mjs`']);
+    '  - `P1c` guard `tests/unit/rule.test.mjs` "limit caps at three" remove section `## Gate` in `playbooks/x.md`']);
   const { guards, evals, errors } = parseGuards(text);
   assert.deepEqual(errors, []);
   assert.deepEqual(guards.map((g) => [g.id, g.promise, g.removal.kind, g.removal.target, g.removal.path]), [
     ["P1a", "P1", "lines", "if \\(n > 3\\)", "scripts/rule.mjs"],
     ["P1c", "P1", "section", "## Gate", "playbooks/x.md"],
-    ["P1d", "P1", "file", null, "scripts/rule.mjs"],
   ]);
   assert.equal(guards[0].name, "limit caps at three");
   assert.deepEqual(evals, [{ id: "P1b", promise: "P1", dir: "evals/p1b-case" }]);
 });
 
-test("parseGuards reports a malformed line, a duplicate id, a target on a file removal and a bare promise", () => {
+test("parseGuards reports a malformed line, a duplicate id, a file removal and a bare promise", () => {
   const text = design([GOOD, GOOD, "  - `P1e` guard tests/unit/rule.test.mjs limit",
-    '  - `P1f` guard `tests/unit/rule.test.mjs` "x" remove file `a.md` in `b.md`']);
+    '  - `P1f` guard `tests/unit/rule.test.mjs` "x" remove file `scripts/rule.mjs`']);
   const bare = text.replace("## 20.", "- **P2** Nothing guards this.\n\n## 20.");
   const { errors } = parseGuards(bare);
   assert.equal(errors.length, 4, errors.join("\n"));
   assert.ok(errors.some((e) => /P1a/.test(e) && /duplicate/i.test(e)));
   assert.ok(errors.some((e) => /P2/.test(e)));
+  assert.ok(errors.some((e) => /^a promise guard may not remove a whole file.*\(P1f\)/.test(e)), errors.join("\n"));
 });
 
 test("applyRemoval drops matching lines, or a section up to the next heading of its level outside fences", () => {
@@ -88,6 +87,7 @@ const failing = [
   ["a test name that matches nothing", '  - `P1a` guard `tests/unit/rule.test.mjs` "no such test" remove lines `if \\(n > 3\\)` in `scripts/rule.mjs`', /matched no test/],
   ["a removal that matches nothing", '  - `P1a` guard `tests/unit/rule.test.mjs` "limit caps at three" remove lines `^zzz` in `scripts/rule.mjs`', /removal matched nothing/],
   ["a removal that breaks syntax", '  - `P1a` guard `tests/unit/rule.test.mjs` "limit caps at three" remove lines `^}` in `scripts/rule.mjs`', /removal breaks scripts\/rule\.mjs syntax/],
+  ["a removal that breaks the test's import", '  - `P1a` guard `tests/unit/rule.test.mjs` "limit caps at three" remove lines `^\\}$|^  return n;$|if \\(n > 3\\)|^export function limit` in `scripts/rule.mjs`', /removal breaks the test's import, so the test never ran/],
 ];
 for (const [label, line, reason] of failing) {
   test(`--promises fails ${label}`, () => {
@@ -100,6 +100,55 @@ for (const [label, line, reason] of failing) {
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+}
+
+// The same rule as a script the test runs as a subprocess, so a broken script never fails to load here.
+const CLI_RULE =
+  'import { cap } from "./cap-lib.mjs";\nconst limit = 3;\nconst n = Number(process.argv[2]);\n' +
+  'if (n <= limit) process.exit(0);\nthrow new Error(`over the limit: ${cap(n)}`);\n';
+const CLI_LIB = "#!/usr/bin/env node\n// The cap.\n/* Its\n   helpers. */\nexport const cap = (n) => n;\nexport const other = 1;\n";
+const CLI_TEST =
+  'import { test } from "node:test";\nimport assert from "node:assert/strict";\nimport { spawnSync } from "node:child_process";\n' +
+  'const run = (n) => spawnSync(process.execPath, ["scripts/cap.mjs", n], { encoding: "utf8" });\n' +
+  'test("over three is refused, three is not", () => {\n' +
+  '  assert.equal(run("3").status, 0);\n  assert.match(run("5").stderr, /over the limit: 5/);\n});\n';
+const subprocessResult = (target, path = "scripts/cap.mjs") => {
+  const dir = repo(
+    [`  - \`P1a\` guard \`tests/unit/cap.test.mjs\` "over three is refused, three is not" remove lines \`${target}\` in \`${path}\``],
+    { "scripts/cap.mjs": CLI_RULE, "scripts/cap-lib.mjs": CLI_LIB, "scripts/cap.txt": "3\n", "tests/unit/cap.test.mjs": CLI_TEST }
+  );
+  try {
+    return cli(["--promises"], dir);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+};
+
+const crashing = [
+  ["deletes a name a script the test runs still uses", ["^const limit"], /removal deletes a name that a script the test runs still uses \(ReferenceError: limit is not defined\)/],
+  ["deletes an export a script the test runs imports", ["^export const cap", "scripts/cap-lib.mjs"], /still uses \(SyntaxError: .*does not provide an export named 'cap'\)/],
+  ["leaves no code in the file", ["."], /removal leaves no code in scripts\/cap\.mjs/],
+  ["leaves only a shebang and comments in a script", ["^export", "scripts/cap-lib.mjs"], /removal leaves no code in scripts\/cap-lib\.mjs/],
+  ["empties a file that is not a script", [".", "scripts/cap.txt"], /removal leaves no code in scripts\/cap\.txt/],
+];
+for (const [label, args, reason] of crashing) {
+  test(`--promises fails a removal that ${label}`, () => {
+    const r = subprocessResult(...args);
+    assert.equal(r.status, 1, r.stdout);
+    assert.match(r.stdout, reason);
+  });
+}
+
+// Each changes what the script decides, and the script then fails on purpose or by the changed path.
+for (const [label, target] of [
+  ["now refuses with an uncaught error of its own", "^if \\(n <= limit\\)"],
+  ["no longer refuses", "^throw new Error"],
+]) {
+  test(`--promises proves a removal after which a script the test runs ${label}`, () => {
+    const r = subprocessResult(target);
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    assert.match(r.stdout, /^ablate: P1a proven /m);
   });
 }
 

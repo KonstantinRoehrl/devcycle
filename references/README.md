@@ -7,16 +7,17 @@ one line per entry; the hub (`README.md`) mirrors this roster in its surface tab
 | --- | --- |
 | `abstraction-and-strengths.md` | The Abstraction criterion and the Strengths rule — read by every caller of the review engine; the Abstraction criterion applies on audit runs (`/devcycle:review` or the audit stage, any scope) and `/devcycle:maintain`. |
 | `assessment.md` | How an assessment run of `/devcycle:review` differs from an audit run — promises, the earned-place and quality criteria, the verdict tree, the concept inventory, leads, earlier audits, usage evidence and slices; read only from `commands/review.md`. |
+| `brainstorm-notes.md` | devcycle's notes on upstream brainstorming — the question batches, the research dispatch, the spec's commit gate, the claims checks, the spec review and the approval call. |
 | `brainstorm-research.md` | Prior-art and outside-fact research in brainstorm — when it runs, own approaches first, the research dispatch, the revisit, conflicts, the spec's record and offline behaviour. |
 | `brainstorm-ticket.md` | The ticket-as-spec brainstorm pass — when a ready ticket replaces the drafted spec, the copy, the claims check, when the spec reviewer runs, and the annotation it records. |
 | `branch.md` | Branch discipline — the rule every committing path follows and the derivation every branch-scoped stage runs to turn a branch into a file set. |
 | `checklist.md` | The on-device checklist contract — applicability, paths, header lines, item shape, dimensions, tiers, the `(auto)` boundary, the launch contract and the verdicts — shared by every stage that generates, walks or skips a checklist. |
 | `commit-convention.md` | How a devcycle-driven commit's subject matches the target repo's own commit-message rules — deriving and recording them. |
-| `config.md` | How devcycle resolves configuration — the knobs, the knob channel from commands to stages, and the profile. |
+| `config.md` | How devcycle resolves configuration — the knobs, the knob channel from commands to stages, and what no setting changes. |
 | `culprits.json` | The culprit vocabulary — each slug with its kind, phase, description, and the version it entered. |
 | `delegated-planning.md` | How planning splits a large plan across spike and per-task drafter dispatches — the run-scoped work files, the two brief shapes and the one merge. |
 | `delegation.md` | Who does the work inside a stage — the coordinator's closed duty list, the stage budget, the research-dispatch contract, and the return envelopes. |
-| `drive.md` | What `/devcycle:continue` does with unattended execution at execution start — the drive actions, the stopped-run question, the start path and watch, the run's end, and the `drive:` row's two forms and writers. |
+| `drive.md` | What `/devcycle:continue` does with unattended execution at execution start — the drive actions, the stopped-run question, the start path and watch, the run's end, the `drive:` row's two forms and writers, and a driven session's rules. |
 | `evidence.md` | How devcycle proves a task did what it claims — the evidence classes, the file-backed contract, the report and verdict shapes — and what a verification command may leave behind. |
 | `findings.md` | How a finding is expressed — the four-value severity vocabulary with blocking derived, the core and document field sets, the evidence discipline and the machine shape. |
 | `first-run-config.md` | devcycle's first-run configuration dialogue. |
@@ -27,7 +28,7 @@ one line per entry; the hub (`README.md`) mirrors this roster in its surface tab
 | `issue-folding.md` | How a caller folds a repo's open GitHub issues into ranked, verified claims — fetch and screen, decompose, classify, verify, rank and cluster — with each step's maintain and triage switch. |
 | `ledger.md` | The ledger's own write format — its preamble records and its per-event line. |
 | `loops.md` | What every bounded loop does when it runs out of rounds — the cap, the exhaustion statuses, and how each outcome is reported. |
-| `model-routing.md` | How a `*Model` knob's value becomes a dispatch model — the session and fast tiers, the ladder, and the ceiling. |
+| `model-routing.md` | How the `subagentModel` value becomes a dispatch model — the session and fast tiers, the ladder, and the ceiling. |
 | `model-tiers.json` | The model-tier table — each model family with its escalation rank and name-match pattern. |
 | `model-policy.json` | The model-selection policy — each devcycle role's layer, default tier, override knob, effort and limits; `scripts/model-policy.mjs` resolves it. Resolve a role with `node "${CLAUDE_PLUGIN_ROOT}/scripts/model-policy.mjs" --role <role> --ceiling <id>`. |
 | `output.md` | How every devcycle agent and playbook reports. |

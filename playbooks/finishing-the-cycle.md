@@ -9,10 +9,7 @@ Read this stage's lessons: `node "${CLAUDE_PLUGIN_ROOT}/scripts/dream.mjs" --les
 
 ## Learn staleness nudge
 
-Read `learnStalenessSessions`, `learnStalenessDays` and `learnSessionCap` from the `knobs:` line
-per `${CLAUDE_PLUGIN_ROOT}/references/config.md` § Knob channel (§ Learn staleness owns what they
-mean), then run
-`node "${CLAUDE_PLUGIN_ROOT}/scripts/dream.mjs" --staleness --max-sessions <sessions> --max-days <days> --cap <cap>`.
+Run `node "${CLAUDE_PLUGIN_ROOT}/scripts/dream.mjs" --staleness`.
 It reads the distilling checkpoint's `last-run:` and prints
 `{ stale, unminedSessions, daysSince, lastRun, threshold }`. When `stale` is `true`, surface
 **exactly one** line in this stage's report:
@@ -28,8 +25,9 @@ stage's report as a notice. It kills nothing and never changes this stage's outc
 
 ## Configured policy
 
-Read `gitPolicy` from the `knobs:` line per `${CLAUDE_PLUGIN_ROOT}/references/config.md`
-§ Knob channel — one of `local-commits-only` | `push-allowed` | `open-pr`. Call
+Read `gitPolicy` from the `knobs:` line per the knob channel
+`node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/config.md knob-channel`
+prints — one of `local-commits-only` | `push-allowed` | `open-pr`. Call
 the result the **configured policy**; the script below reads the same `knobs:` value. Never offer the
 first-run configuration walkthrough here — it belongs to `/devcycle:cycle` only.
 

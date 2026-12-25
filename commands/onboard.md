@@ -12,23 +12,19 @@ allowlist for confirmation before writing it.
 Re-running on an already-onboarded repo detects the existing scaffold and offers
 update/merge — it never silently overwrites.
 
-Resolve knobs first, per `${CLAUDE_PLUGIN_ROOT}/references/config.md` § Knob channel — run this exactly as rendered:
+Resolve knobs first, per the knob channel
+`node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/config.md knob-channel`
+prints.
+
+Run the resolver below exactly as rendered:
 
 ```
 node "${CLAUDE_PLUGIN_ROOT}/scripts/resolve-knobs.mjs" \
-  --profile '${user_config.profile}' \
   --gitPolicy '${user_config.gitPolicy}' \
   --docTrackingPolicy '${user_config.docTrackingPolicy}' \
   --onDeviceGate '${user_config.onDeviceGate}' \
-  --implementerModel '${user_config.implementerModel}' \
-  --taskReviewerModel '${user_config.taskReviewerModel}' \
-  --branchReviewModel '${user_config.branchReviewModel}' \
-  --walkthroughModel '${user_config.walkthroughModel}' \
+  --subagentModel '${user_config.subagentModel}' \
   --planningStrategy '${user_config.planningStrategy}' \
-  --planningBudgetUSD '${user_config.planningBudgetUSD}' \
-  --learnStalenessSessions '${user_config.learnStalenessSessions}' \
-  --learnStalenessDays '${user_config.learnStalenessDays}' \
-  --learnSessionCap '${user_config.learnSessionCap}' \
   --handoffNotification '${user_config.handoffNotification}' \
   --executionMode '${user_config.executionMode}' \
   --driveWatch '${user_config.driveWatch}' \

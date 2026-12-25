@@ -16,15 +16,15 @@ Read this stage's lessons: `node "${CLAUDE_PLUGIN_ROOT}/scripts/dream.mjs" --les
 
 ## Configuration
 
-Read every knob and the profile from the `knobs:` line per
-`${CLAUDE_PLUGIN_ROOT}/references/config.md` § Knob channel; none of the resolution is repeated
-here. What this stage consumes:
+Read every knob from the `knobs:` line per the knob channel
+`node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/config.md knob-channel`
+prints; none of the resolution is repeated here. What this stage consumes:
 
-- `branchReviewModel` — routed per `${CLAUDE_PLUGIN_ROOT}/references/model-routing.md`. What it
-  resolves to — an explicit model id, binding, or the session tier — is what every rule below
-  means by "the branch-review model".
-- `implementerModel` — the knob § Findings loop's fix dispatches pass to the call that prints their model.
-- The **round cap** for the findings loop is the profile's branch-review round cap.
+- `subagentModel` — routed per `${CLAUDE_PLUGIN_ROOT}/references/model-routing.md`. What it
+  resolves to for the `branch-review` role — an explicit model id, binding, or the session tier — is
+  what every rule below means by "the branch-review model". § Findings loop's fix dispatches pass the
+  same setting to the call that prints their model.
+- The **round cap** for the findings loop is 3.
 
 ## Engine selection
 
@@ -117,7 +117,7 @@ green and diff tidy, and still fail its spec:
    conversation. Immediately before each one, run
 
    ```bash
-   node "${CLAUDE_PLUGIN_ROOT}/scripts/model-policy.mjs" --role implementer --ceiling <this session's own model id> --knob "<implementerModel>" --failures <count>
+   node "${CLAUDE_PLUGIN_ROOT}/scripts/model-policy.mjs" --role implementer --ceiling <this session's own model id> --knob "<subagentModel>" --failures <count>
    ```
 
    where `<count>` is the number of earlier fixes of this same finding that failed: the re-review
@@ -150,7 +150,7 @@ green and diff tidy, and still fail its spec:
 blocking finding into a pass; `references/loops.md` owns that rule and
 the vocabulary for each exhaustion outcome. Severity itself is not this stage's to adjust:
 `references/findings.md` owns it, including what may and may not change it. This guardrail is
-unconditional — it holds at every profile, and the cap's own value never softens it.
+unconditional, and the cap's own value never softens it.
 
 ## Review report
 
@@ -212,8 +212,9 @@ emit the block per `${CLAUDE_PLUGIN_ROOT}/references/handoff.md`, with:
 - Artifacts: the review report location and the branch
 - Carry-overs: the accepted non-blocking findings (or `none`), followed by `Start the fresh
   session on <model>.` — this stage's job, because the on-device session's model is chosen by
-  whoever launches it. `<model>` is whatever the `knobs:` line's `walkthroughModel`
-  resolves to per `${CLAUDE_PLUGIN_ROOT}/references/model-routing.md`, named by its present id.
+  whoever launches it. `<model>` is whatever the `knobs:` line's `subagentModel`
+  resolves to for the `walkthrough` role per `${CLAUDE_PLUGIN_ROOT}/references/model-routing.md`, named
+  by its present id.
 
 An `exhausted-unresolved` verdict at the cap still emits this stage's block — the outcome IS
 the stage result. Keep `stage: branch-review` in `.devcycle/state.md` so the cycle resumes here

@@ -1253,6 +1253,42 @@ test("the shipped changelog marks crossModelReview removed, so drift flags a lef
   }
 });
 
+// Every line of `lines` as one drift target, read against the shipped changelog.
+function shippedDrift(lines) {
+  const dir = makeTempDir("doctor-drift-word-key-");
+  const targetPath = join(dir, "CLAUDE.md");
+  writeFileSync(targetPath, lines.join("\n") + "\n", "utf8");
+  try {
+    return configDrift(targetPath).findings.map((f) => [f.match, f.key]);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+test("configDrift leaves prose, flags and file names that merely contain a one-word key alone", () => {
+  assert.deepStrictEqual(shippedDrift([
+    "Profile the hot path before optimising: profile the hot path.",
+    "The user profile page lives under src/profile.",
+    "Start it with --profile dev, or --profile=dev.",
+    "Exports go in ~/.zprofile: nowhere else.",
+    "Read ~/.profile = the login shell file.",
+    "Profiles: see the docs; myprofile=1 is unrelated.",
+  ]), []);
+});
+
+test("configDrift flags a one-word key written as a setting", () => {
+  const lines = [
+    "profile: lean",
+    "knobs: gitPolicy=open-pr profile=thorough",
+    '"profile": "lean",',
+    "Set `profile` to thorough for this repo.",
+    "Dispatch at ${user_config.profile}.",
+    "- profile : standard",
+    "- **profile**: lean",
+  ];
+  assert.deepStrictEqual(shippedDrift(lines), lines.map((line) => [line, "profile"]));
+});
+
 test("configDrift returns no findings for a target file with no stale references", () => {
   const dir = makeTempDir("doctor-drift-clean-");
   const changelogPath = join(dir, "config-changelog.md");
@@ -1309,14 +1345,15 @@ test("importClosure follows imports, re-exports and cycles, and each module once
   }
 });
 
-// `run-record.mjs new` alone loads this one, and nothing doctor runs calls it, so a copy without it works.
-const LAZY_IMPORTS = { "run-record.mjs": 'import("./run-conditions.mjs")' };
+// `run-record.mjs new` alone loads these two, and nothing doctor runs calls it, so a copy without them works.
+const LAZY_IMPORTS = { "run-record.mjs": ['import("./run-conditions.mjs")', 'import("./resolve-knobs.mjs")'] };
 
 test("doctor.mjs's import closure has no other dynamic import and no side-effect-only or single-quoted import", () => {
   // importClosure reads only `from "./x.mjs"`; a module loaded any other way would be missing from
   // the copy installDoctor builds, and --drift would fail with a module-not-found stack.
   for (const name of importClosure(SCRIPTS_DIR, "doctor.mjs")) {
-    const text = readFileSync(join(SCRIPTS_DIR, name), "utf8").replace(LAZY_IMPORTS[name] ?? "", "");
+    let text = readFileSync(join(SCRIPTS_DIR, name), "utf8");
+    for (const lazy of LAZY_IMPORTS[name] ?? []) text = text.replace(lazy, "");
     assert.doesNotMatch(text, /\bimport\(/, `${name} imports dynamically`);
     assert.doesNotMatch(text, /^import ["']/m, `${name} has a side-effect-only import`);
     assert.doesNotMatch(text, /from '\.\//, `${name} imports with single quotes`);
@@ -1374,7 +1411,7 @@ test("--drift resolves its changelog from the script's own location, not the wor
   // The documented invocation runs doctor from the target repo, where ./references does not
   // exist; CLAUDE_PLUGIN_ROOT is not in a script's environment (docs/platform-notes.md (c)).
   const cwd = makeTempDir("doctor-drift-foreign-cwd-");
-  writeFileSync(join(cwd, "CLAUDE.md"), "profile: standard\n", "utf8");
+  writeFileSync(join(cwd, "CLAUDE.md"), "gitPolicy: open-pr\n", "utf8");
   try {
     const res = run(["--drift", join(cwd, "CLAUDE.md")], { CLAUDE_PLUGIN_ROOT: "" }, cwd);
     assert.equal(res.status, 0, `stderr: ${res.stderr}`);

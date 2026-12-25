@@ -12,7 +12,7 @@ import { field } from "./md-field.mjs";
 import { parseDispatchMap } from "./task-files.mjs";
 import { codeBlocksLeg } from "./lint-plan-code-blocks.mjs";
 import { briefCompletenessLeg } from "./brief-completeness-check.mjs";
-import { blastRadiusLeg } from "./blast-radius-check.mjs";
+import { blastRadiusLeg, SCAN_CODE_EXT } from "./blast-radius-check.mjs";
 import { contentCouplingLeg } from "./content-coupling-check.mjs";
 import { gateRulesLeg } from "./gate-rules-check.mjs";
 import { waveDisjointnessLeg } from "./wave-disjointness-check.mjs";
@@ -134,11 +134,40 @@ function stateSpecPath(repoRoot) {
   return token && token !== "none" && existsSync(path) && statSync(path).isFile() ? path : null;
 }
 
+// A path in a message: anything with a `/`, else a bare name with a source, Markdown, data or style extension.
+const PATH_CHAR = String.raw`[\w@~*+[\]-]`;
+const PATH_EXT = [...[...SCAN_CODE_EXT].map((e) => e.slice(1)), "md", "mdx", "json", "jsonl", "yaml", "yml", "toml", "css", "scss", "less"].join("|");
+const PATH_IN_TEXT = new RegExp(String.raw`(?:(?:${PATH_CHAR}|\.)*\/)+${PATH_CHAR}*(?:\.${PATH_CHAR}+)*|\.?${PATH_CHAR}+(?:\.${PATH_CHAR}+)*\.(?:${PATH_EXT})(?![\w-]|\.\w)`, "g");
+
+// The printed lines, unprefixed: three or more of one leg that differ only in their paths share one (#697).
+export function findingLines(findings) {
+  const groups = new Map();
+  for (const { leg, text } of findings) {
+    const paths = [];
+    const message = `${leg}: ${text.replace(PATH_IN_TEXT, (path) => {
+      if (!paths.includes(path)) paths.push(path);
+      return `<${paths.indexOf(path) + 1}>`;
+    })}`;
+    if (!groups.has(message)) groups.set(message, []);
+    groups.get(message).push({ line: `${leg}: ${text}`, paths });
+  }
+  return [...groups].flatMap(([message, group]) => {
+    const { paths } = group[0];
+    if (group.length < 3 || paths.length === 0) return group.map((g) => g.line);
+    const legend = paths.map((_, i) => `<${i + 1}>`).join(" · ");
+    return [`${message} — ${group.length} findings, ${legend}: ${group.map((g) => g.paths.join(" · ")).join("; ")}`];
+  });
+}
+
+const printLines = (entries) => {
+  for (const line of findingLines(entries)) console.error(`plan-check: ${line}`);
+};
+
 // A passing run stays compact: each leg's notes collapse to one count line unless --verbose asks
 // for them. A failing run always lists them, since a note can explain the finding beside it.
 function printNotes(notes, { listAll }) {
   if (listAll) {
-    for (const n of notes) console.error(`plan-check: ${n.leg}: ${n.text}`);
+    printLines(notes);
     return;
   }
   const counts = new Map();
@@ -171,7 +200,7 @@ function main(argv) {
   const planText = readFileSync(planPath, "utf8");
   const { findings, notes, legs } = planCheck(planText, { planPath, repoRoot, only, specText, draft });
   printNotes(notes, { listAll: verbose || findings.length > 0 });
-  for (const f of findings) console.error(`plan-check: ${f.leg}: ${f.text}`);
+  printLines(findings);
   // A draft is a work file, not the gate of record: only the assembled plan's run is recorded.
   if (!draft) try { recordGateRan(repoRoot, [...new Set(findings.map((f) => f.leg))].sort(), planDigest(planText)); } catch { /* recording is best-effort */ }
   if (findings.length) process.exit(1);

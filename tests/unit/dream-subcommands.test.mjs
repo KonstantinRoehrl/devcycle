@@ -61,24 +61,23 @@ test("each subcommand's modifiers are the ones its handler reads", () => {
   const accepts = {
     "--plan": ["--cap", "3", "--include-oversized", "--run-checks"],
     "--extract": ["--include-oversized"],
-    "--check-recurrence": ["--run-checks", "--profile", "lean"],
+    "--check-recurrence": ["--run-checks"],
     "--journal-events": ["--since", "2026-10-01T00:00:00Z"],
     "--match": ["--stage", "execution", "--files", "a.mjs", "--culprits", "c", "--keywords", "k"],
-    "--render-report": ["--outcome", "--profile", "lean"],
+    "--render-report": ["--outcome"],
     "--plan-landing": ["--stage", "execution", "--line", "- t [c]", "--store", "repo"],
-    "--staleness": ["--max-sessions", "0", "--max-days", "0", "--cap", "5"],
+    "--staleness": [],
   };
   for (const [name, modifiers] of Object.entries(accepts)) {
     const argv = [name, ...(TAKES_VALUE.has(name) ? ["v"] : []), ...modifiers];
     assert.doesNotThrow(() => selectSubcommand(argv), name);
   }
-  // --profile belongs to two subcommands only.
-  assert.throws(() => selectSubcommand(["--lessons", "audit", "--profile", "lean"]), /unrecognised flag --profile/);
-  assert.throws(() => selectSubcommand(["--plan", "--profile", "lean"]), /unrecognised flag --profile/);
+  for (const argv of [["--check-recurrence", "--profile", "lean"], ["--render-report", "c.json", "--profile", "lean"], ["--plan", "--profile", "lean"]])
+    assert.throws(() => selectSubcommand(argv), /unrecognised flag --profile/, argv[0]);
 });
 
 test("value flags must be non-empty, except --match's lists, which may be empty", () => {
-  assert.throws(() => selectSubcommand(["--check-recurrence", "--profile", ""]), /^Error: --profile requires a value$/);
+  assert.throws(() => selectSubcommand(["--journal-events", "--since", ""]), /^Error: --since requires a value$/);
   assert.throws(() => selectSubcommand(["--lessons", " "]), /^Error: --lessons requires a value$/);
   assert.deepEqual(selectSubcommand(["--match", "--stage", "execution", "--files", ""]).flags,
     { "--match": true, "--stage": "execution", "--files": "" });
@@ -126,9 +125,7 @@ test("every documented dream.mjs invocation parses", () => {
   const found = documentedInvocations();
   for (const { file, span, argv } of found)
     assert.doesNotThrow(() => assert.ok(selectSubcommand(argv)), `${file}: \`${span}\``);
-  // Not vacuous: the prose documents every subcommand, including --check-recurrence's --profile,
-  // which the usage string used to omit.
+  // Not vacuous: the prose documents every subcommand.
   assert.deepEqual([...new Set(found.map((f) => selectSubcommand(f.argv).name))].sort(), [...SUBCOMMANDS].sort());
-  assert.ok(found.some(({ argv }) => argv[0] === "--check-recurrence" && argv.includes("--profile")));
   assert.ok(found.length >= 38, `expected the full set of documented calls, got ${found.length}`);
 });

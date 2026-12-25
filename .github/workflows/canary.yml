@@ -65,6 +65,13 @@ jobs:
         if: steps.install.outcome == 'success'
         continue-on-error: true
         run: claude plugin test . < /dev/null
+      - name: Check the unattended driver's flags against latest
+        id: driver_flags
+        if: steps.install.outcome == 'success'
+        continue-on-error: true
+        run: |
+          claude --help < /dev/null > "$RUNNER_TEMP/claude-help.txt"
+          node scripts/canary-flag-check.mjs "$RUNNER_TEMP/claude-help.txt"
       - name: Add the marketplaces in a clean config on latest
         id: marketplace_add
         if: steps.install.outcome == 'success'
@@ -104,13 +111,14 @@ jobs:
         id: pin
         if: >-
           steps.validate_marketplace.outcome == 'failure' || steps.validate_manifest.outcome == 'failure' ||
-          steps.hooks_tests.outcome == 'failure' || steps.plugin_install.outcome == 'failure' ||
-          steps.load_check.outcome == 'failure'
+          steps.hooks_tests.outcome == 'failure' || steps.driver_flags.outcome == 'failure' ||
+          steps.plugin_install.outcome == 'failure' || steps.load_check.outcome == 'failure'
         continue-on-error: true
         env:
           VALIDATE_MARKETPLACE: ${{ steps.validate_marketplace.outcome }}
           VALIDATE_MANIFEST: ${{ steps.validate_manifest.outcome }}
           HOOKS_TESTS: ${{ steps.hooks_tests.outcome }}
+          DRIVER_FLAGS: ${{ steps.driver_flags.outcome }}
           PLUGIN_INSTALL: ${{ steps.plugin_install.outcome }}
           LOAD_CHECK: ${{ steps.load_check.outcome }}
           CLAUDE_CONFIG_DIR: ${{ runner.temp }}/pin-config
@@ -143,6 +151,10 @@ jobs:
           plugin_install_on_pin() {
             retry claude plugin install devcycle@devcycle < /dev/null
           }
+          driver_flags_on_pin() {
+            claude --help < /dev/null > "$RUNNER_TEMP/pin-claude-help.txt" \
+              && node scripts/canary-flag-check.mjs "$RUNNER_TEMP/pin-claude-help.txt"
+          }
           load_check_on_pin() {
             plugin_install_on_pin \
               && claude plugin list --json < /dev/null > "$RUNNER_TEMP/pin-plugin-list.json" \
@@ -151,6 +163,7 @@ jobs:
           if [ "$VALIDATE_MARKETPLACE" = failure ]; then record validate_marketplace claude plugin validate . --strict < /dev/null; fi
           if [ "$VALIDATE_MANIFEST" = failure ]; then record validate_manifest claude plugin validate .claude-plugin/plugin.json --strict < /dev/null; fi
           if [ "$HOOKS_TESTS" = failure ]; then record hooks_tests claude plugin test . < /dev/null; fi
+          if [ "$DRIVER_FLAGS" = failure ]; then record driver_flags driver_flags_on_pin; fi
           if [ "$PLUGIN_INSTALL" = failure ] || [ "$LOAD_CHECK" = failure ]; then
             record marketplace_add marketplaces_on_pin
             if grep -qx marketplace_add=success "$GITHUB_OUTPUT"; then
@@ -181,7 +194,7 @@ jobs:
         if: >-
           steps.install.outcome == 'failure' || steps.validate_marketplace.outcome == 'failure' ||
           steps.validate_manifest.outcome == 'failure' || steps.hooks_tests.outcome == 'failure' ||
-          steps.marketplace_add.outcome == 'failure' || steps.plugin_install.outcome == 'failure' ||
+          steps.driver_flags.outcome == 'failure' || steps.marketplace_add.outcome == 'failure' || steps.plugin_install.outcome == 'failure' ||
           steps.plugin_install_confirm.outcome == 'failure' || steps.load_check.outcome == 'failure'
         run: exit 1
   report:

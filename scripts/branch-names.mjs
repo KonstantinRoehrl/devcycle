@@ -21,4 +21,7 @@ export function defaultBranches(cwd) {
 
 // `main` and `master` are protected beside a default of another name too. They are not added to
 // defaultBranches, whose empty result says the default cannot be resolved.
-export const isProtectedBranch = (cwd, name) => [...INTEGRATION_BRANCHES, ...USUAL_DEFAULT_BRANCHES].includes(name) || defaultBranches(cwd).includes(name);
+export function isProtectedBranch(cwd, name) {
+  if (INTEGRATION_BRANCHES.includes(name)) return true;
+  return USUAL_DEFAULT_BRANCHES.includes(name) || defaultBranches(cwd).includes(name);
+}

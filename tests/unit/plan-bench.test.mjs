@@ -78,10 +78,10 @@ test("goAheadToken is 12 hex characters and changes with any input", () => {
     assert.notEqual(goAheadToken({ ...base, ...over }), t, JSON.stringify(over));
 });
 
-test("benchKnobs pins every knob but the arm and the implementer model", () => {
-  assert.deepEqual(benchKnobs("inline", { implementerModel: "claude-sonnet-5-5" }), {
-    profile: "standard", gitPolicy: "local-commits-only", docTrackingPolicy: "all-local",
-    onDeviceGate: "auto-ok", implementerModel: "claude-sonnet-5-5", handoffNotification: "off",
+test("benchKnobs pins every knob but the arm and the subagent model", () => {
+  assert.deepEqual(benchKnobs("inline", { subagentModel: "claude-sonnet-5-5" }), {
+    gitPolicy: "local-commits-only", docTrackingPolicy: "all-local",
+    onDeviceGate: "auto-ok", subagentModel: "claude-sonnet-5-5", handoffNotification: "off",
     executionMode: "manual", planningStrategy: "inline",
   });
 });

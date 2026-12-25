@@ -127,3 +127,10 @@ test("release-pr: a title that is not a Conventional Commit fails the step befor
     assert.deepEqual(bad.calls, []);
   }
 });
+
+test("the release runbook runs the staleness check first and stops on any non-zero exit", () => {
+  const flow = read(RUNBOOK).split("## Release flow")[1].split("\n## ")[0];
+  const first = flow.match(/^1\. .*$/m)[0];
+  assert.match(first, /`node scripts\/platform-sources\.mjs staleness`\. Stop the release on any non-zero exit\./);
+  assert.ok(first.indexOf("staleness") < first.indexOf("Then scope by"), "the check comes before the release is scoped");
+});

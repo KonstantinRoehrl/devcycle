@@ -20,7 +20,7 @@ import { isMain } from "./is-main.mjs";
 import { eachRecord } from "./jsonl.mjs";
 import { field } from "./md-field.mjs";
 import { resolveRole } from "./model-policy.mjs";
-import { parsePool } from "./model-pool.mjs";
+import { parsePin } from "./model-tiers.mjs";
 import { slugify } from "./promotions.mjs";
 import { parseRecordedLine } from "./resolve-knobs.mjs";
 import { packageRoots, scanRisk } from "./review-risk.mjs";
@@ -34,8 +34,8 @@ const REPORT = ".devcycle/reports/fast.md";
 const STATUS = ".devcycle/findings/fast-path-status.md";
 const ROUND_CAP = 2;
 const STATUSES = ["resolved", "exhausted-with-residue", "exhausted-unresolved"];
-// references/config.md § The profile: the report's evidence tail.
-const TAIL_LINES = { lean: 10, standard: 20, thorough: 50 };
+// references/evidence.md owns this figure: the lines of the after capture a report tails.
+const TAIL_LINES = 20;
 const SHA = /^[0-9a-f]{40}$/;
 // The reviewer rejects a report on either, so both run before one is dispatched.
 const REPORT_CHECKS = [
@@ -118,8 +118,6 @@ function reportText({ root, state, evidenceClass, files, flags, round, base, hea
   const ownRed = existsSync(join(root, captureFile("red"))) && capturedAt(root, "red") >= capturedAt(root, "before");
   const red = evidenceClass === "red-green" && ownRed ? readCapture(root, "red") : null;
   const captures = [before, red, after].filter(Boolean);
-  const profile = parseRecordedLine(field(state, "knobs") ?? "").profile;
-  const tail = TAIL_LINES[profile] ?? TAIL_LINES.standard;
   const evidenceLine = (label, c) => `- ${label}: ${c.rel} (exit ${c.exit})`;
   const narrowing = flags["--narrowing"];
   return {
@@ -131,8 +129,8 @@ function reportText({ root, state, evidenceClass, files, flags, round, base, hea
       evidenceLine("Before", before),
       ...(red ? [evidenceLine("Before", red)] : []),
       evidenceLine("After", after),
-      `- Tail (after, last ${tail} lines):`,
-      ...after.body.slice(-tail).map((line) => `  ${line}`),
+      `- Tail (after, last ${TAIL_LINES} lines):`,
+      ...after.body.slice(-TAIL_LINES).map((line) => `  ${line}`),
       `- Deviations: ${flags["--deviations"] ?? "none"}`,
       ...(narrowing ? [`- Narrowing: ${narrowing}`] : []),
       `- Claims: ${flags["--claims"] ?? "none"}`,
@@ -160,14 +158,14 @@ function riskQuestion(root, cutSha) {
 }
 
 function reviewerLines(root, state) {
-  const knob = parseRecordedLine(field(state, "knobs") ?? "").taskReviewerModel;
+  const knob = parseRecordedLine(field(state, "knobs") ?? "").subagentModel;
   let ceiling;
   try {
     ceiling = resolveReset(process.env, root, { stage: "fast-path" }).model;
   } catch {
-    // An unmeasured session names no ceiling. A configured reviewer model still wins, held only to its
-    // own pool's top entry; with none set there is nothing to name.
-    ceiling = parsePool(knob).entries.at(-1) ?? "unknown";
+    // An unmeasured session names no ceiling. A configured reviewer model still wins, standing as its
+    // own ceiling; with none set there is nothing to name.
+    ceiling = parsePin(knob) ?? "unknown";
   }
   const { dispatch, effort } = resolveRole("task-reviewer", { ceiling, knob, facts: { classStep: 1 } });
   return dispatch ? [`reviewer-model: ${dispatch}`, `reviewer-effort: ${effort}`] : ["reviewer-model: no override"];

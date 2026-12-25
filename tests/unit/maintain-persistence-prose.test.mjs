@@ -60,24 +60,24 @@ const between = (text, start, end) => {
   const to = text.indexOf(end, from + start.length);
   return text.slice(from, to === -1 ? undefined : to);
 };
-const passStart = between(playbook, "**Pass start", "1. **Resolve maintenance depth");
-const step8 = between(playbook, "8. **Persistence", "## Fan-out ceiling");
+const passStart = between(playbook, "**Pass start", "1. **Mint the pass's run record");
+const step7 = between(playbook, "7. **Persistence", "## Fan-out ceiling");
 
 test("the doc-tracking veto is decided before the comparison, so a veto previews the store it writes", () => {
-  const compare = step8.indexOf("**Compare against the store");
+  const compare = step7.indexOf("**Compare against the store");
   assert.notEqual(compare, -1);
   for (const veto of ["docTrackingPolicy", "git check-ignore"]) {
-    const at = step8.indexOf(veto);
+    const at = step7.indexOf(veto);
     assert.ok(at !== -1 && at < compare, `${veto} must be resolved before the store comparison`);
   }
-  assert.match(step8, /--ref "\$base"/);
-  assert.match(step8, /--root <checkout>`?,? no `--ref`/);
-  assert.match(step8, /preview and the write read the same store/);
-  assert.match(step8, /--root <checkout>[^.]*--resolve[^.]*confirmed/);
+  assert.match(step7, /--ref "\$base"/);
+  assert.match(step7, /--root <checkout>`?,? no `--ref`/);
+  assert.match(step7, /preview and the write read the same store/);
+  assert.match(step7, /--root <checkout>[^.]*--resolve[^.]*confirmed/);
 });
 
 test("folded GitHub issues are ranked in the pass document but never written to the pass file", () => {
-  assert.match(between(step8, "**Write the pass file.**", "   - **"), /Origin: github-issue/);
+  assert.match(between(step7, "**Write the pass file.**", "   - **"), /Origin: github-issue/);
 });
 
 test("a pass fetches its base first, and gh pr create takes the bare branch name", () => {
@@ -85,8 +85,8 @@ test("a pass fetches its base first, and gh pr create takes the bare branch name
   assert.match(passStart, /origin\/<name>/);
   assert.match(passStart, /offline|no `origin` remote/);
   assert.match(passStart, /stranded --base "\$base"/);
-  assert.match(step8, /git worktree add -b [^\n]* "\$base"/);
-  assert.match(step8, /gh pr create --base "\$base_branch"/);
+  assert.match(step7, /git worktree add -b [^\n]* "\$base"/);
+  assert.match(step7, /gh pr create --base "\$base_branch"/);
   assert.doesNotMatch(playbook, /gh pr create --base "\$base"/);
 });
 
@@ -104,10 +104,10 @@ test("the staleness warning fires whenever the base is not a freshly fetched rem
   );
 });
 
-const step1 = between(playbook, "1. **Resolve maintenance depth", "2. **Scoping gate");
+const step1 = between(playbook, "1. **Mint the pass's run record", "2. **Scoping gate");
 const step2 = between(playbook, "2. **Scoping gate", "3. **Orientation");
-const step4 = between(playbook, "4. **Deterministic-facts pre-pass", "5. **History");
-const step6 = between(playbook, "6. **Depth-gated criteria", "7. **GitHub issues");
+const step4 = between(playbook, "4. **Deterministic-facts pre-pass", "5. **The criteria and the engine");
+const step5 = between(playbook, "5. **The criteria and the engine", "6. **GitHub issues");
 
 test("a pass mints its own run record before any dispatch, so every --run <runId> names a real run", () => {
   assert.match(step1, /scripts\/run-record\.mjs" new --plugin-version/);
@@ -120,7 +120,7 @@ test("the scoping gate asks this pass's sweep consent and records it on the run"
   assert.match(step2, /--kind sweep-consent --consentExecuting true\|false --consentCoverage true\|false/);
 });
 
-test("step 4 runs the sweep at every depth, by consent, and verifies it in one dispatch", () => {
+test("step 4 runs the sweep in every pass, by consent, and verifies it in one dispatch", () => {
   assert.match(step4, /hygiene-sweep\.mjs" run --out \.devcycle\/maintain\/sweep-<date>/);
   assert.match(step4, /--consent-executing/);
   assert.match(step4, /--consent-coverage/);
@@ -128,9 +128,9 @@ test("step 4 runs the sweep at every depth, by consent, and verifies it in one d
   assert.match(step4, /<dir>\/verdicts\.json/);
   assert.match(step4, /\*\*Judge the sweep\.\*\*/);
   assert.match(step4, /<dir>\/judgments\.json/);
-  assert.match(step4, /every depth/);
+  assert.match(step4, /It runs in every pass/);
   assert.match(step4, /--hotspots \.devcycle\/maintain\/sweep-<date>\/hotspots\.txt/);
-  assert.match(step4, /`--ref "\$base"` whenever\s+step 8's doc-tracking veto does not apply/);
+  assert.match(step4, /`--ref "\$base"` whenever\s+step 7's doc-tracking veto does not apply/);
   assert.match(step4, /omit `--hotspots` when step 3 yields no list/);
   assert.match(step4, /\*\*Judge the sweep\.\*\* One dispatch per `references\/hygiene-sweeps\.md` § Judgment/);
   assert.match(step4, /names every pre-pass source that did not run/);
@@ -148,29 +148,29 @@ test("the plugin-only checks run only in devcycle's own source", () => {
 });
 
 test("lenses get the verified clusters instead of the dead-code criterion", () => {
-  assert.match(step6, /\*\*dead or unreachable code\*\*/);
-  assert.match(step6, /verified clusters/);
+  assert.match(step5, /\*\*dead or unreachable code\*\*/);
+  assert.match(step5, /verified clusters/);
 });
 
-test("step 8 folds the sweep in and resolves a sweep kind only when its sources all ran", () => {
-  assert.match(step8, /hygiene-sweep\.mjs" finalize --dir <dir> --verdicts <dir>\/verdicts\.json --run <runId>/);
-  assert.match(step8, /--depth <depth>/);
-  assert.match(step8, /--judgments <dir>\/judgments\.json/);
-  assert.doesNotMatch(step8, /hygiene-sweep\.mjs" finalize[^\n]*--ref/);
-  assert.match(step8, /<dir>\/section-<sweep>\.md/);
-  assert.match(step8, /<dir>\/entries\.json/);
-  assert.match(step8, /--sweep-coverage <dir>\/coverage\.json/);
-  assert.match(step8, /fullKinds/);
-  assert.match(step8, /a sweep gap is not one of these/);
+test("step 7 folds the sweep in and resolves a sweep kind only when its sources all ran", () => {
+  assert.match(step7, /hygiene-sweep\.mjs" finalize --dir <dir> --verdicts <dir>\/verdicts\.json --run <runId>/);
+  assert.doesNotMatch(step7, /--depth|--history/);
+  assert.match(step7, /--judgments <dir>\/judgments\.json/);
+  assert.doesNotMatch(step7, /hygiene-sweep\.mjs" finalize[^\n]*--ref/);
+  assert.match(step7, /<dir>\/section-<sweep>\.md/);
+  assert.match(step7, /<dir>\/entries\.json/);
+  assert.match(step7, /--sweep-coverage <dir>\/coverage\.json/);
+  assert.match(step7, /fullKinds/);
+  assert.match(step7, /a sweep gap is not one of these/);
 });
 
-const resolutionBullet = between(step8, "**Resolution", "   - **Offer dismissal");
+const resolutionBullet = between(step7, "**Resolution", "   - **Offer dismissal");
 
 test("every apply-pass instruction carries the resolution flags together, tied to the confirmed dry run", () => {
   assert.doesNotMatch(playbook, /apply-pass \[--resolve\]/, "the bracketed form lets --sweep-coverage alone delete records");
   assert.match(resolutionBullet, /only on a confirmed run/);
   assert.match(resolutionBullet, /a decline passes neither/);
-  assert.match(step8, /Run `apply-pass --root <worktree>`[^.]*confirmed dry run's resolution flags/);
+  assert.match(step7, /Run `apply-pass --root <worktree>`[^.]*confirmed dry run's resolution flags/);
 });
 
 test("sweep resolution is refused when the pass has no finalized sweep, and the statement says why", () => {
@@ -212,8 +212,8 @@ test("step 4 feeds the dead exports to run, and runs mutate on the mutation yes 
   assert.ok(mutate < step4.indexOf("**Verify the sweep.**"), "mutate comes before the verification dispatch");
 });
 
-test("step 8 lists the test-hygiene section heading", () => {
-  assert.match(step8, /\*\*Test hygiene\*\*/);
+test("step 7 lists the test-hygiene section heading", () => {
+  assert.match(step7, /\*\*Test hygiene\*\*/);
 });
 
 test("the sweep contract carries the test-hygiene method, the mutation consent and its safety rule", () => {

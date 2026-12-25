@@ -49,7 +49,7 @@ new one in its place.
 **A stronger model than yours.** No dispatch of an unattended run goes above the model you opted in
 on unless a rule in [`references/model-policy.json`](../../../references/model-policy.json)'s
 `qualifiedRules` lists the task and you allow it at the start, which lifts that task's implementer.
-A round that then runs above your model is reviewed on the model it ran on, and a `taskReviewerModel`
+A round that then runs above your model is reviewed on the model it ran on, and a `subagentModel`
 you set is held at or below it. The list is empty until a rule
 passes the bar [`scripts/routing-bar.mjs`](../../../scripts/routing-bar.mjs) judges, so the
 stronger-model question does not appear today. A task you did not allow is reported capped at the
@@ -99,7 +99,8 @@ attaches or picks up the end.
 1. **Pre-flight, fail closed** (exit 3 on any failure). It requires the `drive: auto` row, `stage: execution` and
    a run id; it refuses a start from a driven session (`DEVCYCLE_DRIVE_TOKEN` set); it requires the
    checkout to be on the state's recorded branch, a resolvable default branch, and the recorded
-   branch to be neither the default branch nor an integration branch; it refuses a tracked change
+   branch to be neither the default branch nor an integration branch; it refuses a ledger slot another
+   plan or run left, naming the `scripts/ledger-slot.mjs --reset` command that archives it; it refuses a tracked change
    to a file a task neither in flight nor committed will write, listing every such path with its
    task (`commit, stash or revert it — task <n> writes this file`), and logs the tracked changes no
    remaining task writes as left alone (untracked files and `.devcycle/` are ignored, and a crashed
@@ -263,7 +264,7 @@ Your own terminal is not guarded. To work on something else meanwhile, use anoth
   once `/devcycle:continue` attaches it again. Its header names the driver session — the session whose `--wait` is live, which registers itself in `.devcycle/drive-watcher.json` — with its model, effort, context use (`ctx NN%`), the run's elapsed time and its tokens, or `no watcher` and the drive row's model when no live wait is registered; while a driven session runs, a `session <n>` row below it shows that session the same way, with its own elapsed time; a strip shows each wave's
   committed count (`✓` done, `●` current, `○` pending) and the total; one row per task of the
   current wave shows its step — pending, implementing, reviewing, fixing, committing or
-  needs-user, with the review round and any rejections — or `✓ committed`. A running task's row adds the model its dispatch runs on, its effort and `ctx`, the routing outcome that picked the model (`fast`, `fast, effort <level>` after a failure raised its effort, `fast, at its limit`, `session`, `session, <why rung 2 was skipped>`, `start <rule>`, `approved` for a task you allowed a stronger model, `capped <family>` for one that would have used a family you did not allow, `ceiling`, `pinned`, `pinned, effort <level>`, `pinned, clamped`, `pool <i>/<len>`, `pool <i>/<len>, effort <level>` or `pool <i>/<len> + clamped`), its elapsed time, tool count and tokens; on a narrow terminal a row drops its tokens, then its `ctx`, before it cuts its step, round or rejection warning, and a band taller than the prompt area allows folds the wave's committed and pending rows into one; a quiet one shows `? … silent <m>` and one that ended without its output
+  needs-user, with the review round and any rejections — or `✓ committed`. A running task's row adds the model its dispatch runs on, its effort and `ctx`, the routing outcome that picked the model (`fast`, `fast, effort <level>` after a failure raised its effort, `fast, at its limit`, `session`, `session, <why rung 2 was skipped>`, `start <rule>`, `approved` for a task you allowed a stronger model, `capped <family>` for one that would have used a family you did not allow, `ceiling`, `pinned`, `pinned, effort <level>` or `pinned, clamped`), its elapsed time, tool count and tokens; on a narrow terminal a row drops its tokens, then its `ctx`, before it cuts its step, round or rejection warning, and a band taller than the prompt area allows folds the wave's committed and pending rows into one; a quiet one shows `? … silent <m>` and one that ended without its output
   `↻ … ended before reporting — redispatching`, both in warning. A driven dispatch that names the
   cycle's ceiling reads with the same routing labels. A wait shows `⏸ <what> — resumes <time>`, a stop for you
   `✖ stopped for you — <detail>`, and the end `✓ run complete` or `✖ run ended: <outcome>`, each
@@ -323,7 +324,7 @@ Your own terminal is not guarded. To work on something else meanwhile, use anoth
 | 0 | Done: the state reached `branch-review`. `/devcycle:continue` emits the branch-review handoff. |
 | 1 | Unexpected driver error, or the state left execution for a stage other than branch review. `--stop` exits 1 (POSIX only) when the driver cannot be signalled, or `ps` cannot confirm the pid is still the driver's. |
 | 2 | Usage error: an unknown flag or value, a missing `--state`, a malformed number. |
-| 3 | Environment: a pre-flight check failed — among them no `drive: auto` row, no effort level to run at, a start from a driven session, the Bash sandbox, or tracked changes a remaining task would overwrite —, another driver holds the lock, devcycle did not load in a session (another plugin's load errors do not count), authentication failed, or the API refused a request every session would make (a low credit balance, an unknown model, a key without access) or a request the API calls invalid (a 400). The message names the check and its remedy. `--stop` exits 3 when no driver runs. |
+| 3 | Environment: a pre-flight check failed — among them no `drive: auto` row, no effort level to run at, a start from a driven session, the Bash sandbox, a ledger slot another plan or run left, or tracked changes a remaining task would overwrite —, another driver holds the lock, devcycle did not load in a session (another plugin's load errors do not count), authentication failed, or the API refused a request every session would make (a low credit balance, an unknown model, a key without access) or a request the API calls invalid (a 400). The message names the check and its remedy. `--stop` exits 3 when no driver runs. |
 | 4 | Stopped for you: a session reached a gate. The reason and its detail are printed. |
 | 5 | Stalled: `--max-stalls` sessions in a row added no ledger line beyond a dispatch's start or recorded ending, or `--max-churn` sessions in a row added such lines but no report, verdict or commit — whether each ended or went silent. The last session's final text is printed — usually the question it could not ask. |
 | 6 | Budget: transient failures or silent sessions outlasted `--max-backoff`. |

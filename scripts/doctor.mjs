@@ -29,7 +29,7 @@ import { SYNTHETIC_MODEL, contextDepth, budgetBand, claudeProjectsDir, findTrans
 import { CEILING, OVER_BUDGET, HARD_STOP, wholePercent } from "./depth-bands.mjs";
 import { usd, markdownTable, deltaText, directionLine, cohortSessionsText, withInferredNote, unpricedMediansNote } from "./doctor-format.mjs";
 import { planningBreakdowns, planningBreakdownLines, corpusGateLegsLine } from "./doctor-planning.mjs";
-import { loadTable } from "./model-pool.mjs";
+import { loadTable } from "./model-tiers.mjs";
 import { buildOverview, renderOverview, renderTrendSummary } from "./doctor-overview.mjs";
 
 export { SYNTHETIC_MODEL, contextDepth, budgetBand, findTranscriptFiles, resolveDepth };
@@ -67,13 +67,13 @@ export const COMPLIANCE_TYPES = [
 const COMPLIANCE_TYPE_SET = new Set(COMPLIANCE_TYPES);
 
 // The devcycle agents a model knob can govern, so an `inherited` dispatch of one is a gap the plugin
-// could have closed. Left out on purpose: spec-reviewer and history-inspector (no knob names a model
-// for them), forks (cannot take an override) and built-in types (may carry their own default model).
+// could have closed. Left out on purpose: spec-reviewer (no knob names a model
+// for it), forks (cannot take an override) and built-in types (may carry their own default model).
 export const KNOB_GOVERNED_AGENTS = new Set([
-  "devcycle:implementer",     // implementerModel
-  "devcycle:task-reviewer",   // taskReviewerModel
-  "devcycle:on-device-driver", // walkthroughModel
-  "devcycle:red-team-reviewer", // branchReviewModel
+  "devcycle:implementer",
+  "devcycle:task-reviewer",
+  "devcycle:on-device-driver",
+  "devcycle:red-team-reviewer",
 ]);
 
 // What the hooks module saw at the Task call, per governed subagent: a null `requestedModel` says no
@@ -876,7 +876,7 @@ export function configDrift(targetPath, changelogPath = CHANGELOG_PATH) {
   const findings = [];
   targetLines.forEach((line, i) => {
     for (const r of stale) {
-      if (r.key && line.includes(r.key)) {
+      if (r.key && namesKey(line, r.key)) {
         findings.push({
           file: targetPath,
           line: i + 1,
@@ -889,6 +889,14 @@ export function configDrift(targetPath, changelogPath = CHANGELOG_PATH) {
     }
   });
   return { findings, recordsParsed: records.length, staleKeys: stale.length };
+}
+
+// A camelCase key is a name nothing else writes, so any occurrence counts. A one-word key is also
+// ordinary prose (and part of flags and file names), so it counts only written as a setting:
+// `key:` or `key=` (quoted, bold or not), a backticked key, or user_config.key.
+function namesKey(line, key) {
+  if (!/^[a-z]+$/.test(key)) return line.includes(key);
+  return new RegExp(`(?<![\\w./-])${key}["'*]*\\s*[:=]|\`${key}\`|\\buser_config\\.${key}(?![\\w-])`).test(line);
 }
 
 // Reads a file the caller named, turning the raw errno into a message that says which input
@@ -2710,8 +2718,8 @@ const GLOSSES = {
     "The raw result signals per run — conformance verdict, review rounds, retries — straight off " +
     "the run records (observed, not a computed rate).",
   "cost-by-version":
-    "What a cycle costs on each plugin version, compared only against the same profile — so a " +
-    "month where you happened to run `lean` more often cannot masquerade as an improvement.",
+    "What a cycle costs on each plugin version, compared only against the same profile — so " +
+    "older runs recorded under another profile cannot masquerade as an improvement.",
   "cost-by-stage": "Whether a stage is getting cheaper or dearer over releases — not just what it costs today.",
   "cost-by-stage-window": "Where this window's money actually went.",
   "cost-by-lens":

@@ -86,6 +86,7 @@ function schemaFor(kind) {
 }
 
 const typesOf = (prop) => [prop.type ?? []].flat();
+const isNumeric = (prop) => typesOf(prop).some((type) => type === "integer" || type === "number");
 // Explicit null is a value only where the schema says so: a nullable type, or null in the enum.
 export const admitsNull = (prop) => typesOf(prop).includes("null") || (prop.enum ?? []).includes(null);
 
@@ -116,7 +117,7 @@ export function validate(obj, sub) {
     if (typesOf(prop).includes("integer") && !Number.isInteger(value))
       errors.push(`"${key}" must be an integer`);
     // A non-numeric flag coerces to NaN, which passes `minimum` and serializes as null.
-    if (typesOf(prop).includes("number") && Number.isNaN(value))
+    if (typesOf(prop).includes("number") && (typeof value !== "number" || Number.isNaN(value)))
       errors.push(`"${key}" must be a number`);
     if (typesOf(prop).includes("boolean") && typeof value !== "boolean")
       errors.push(`"${key}" must be a boolean`);
@@ -146,6 +147,13 @@ export function writeLine(toplevel, runId, obj) {
   appendFileSync(p, JSON.stringify(obj) + "\n");
 }
 
+// Number("") is 0, so a blank count, usually a measurement that failed upstream, is refused before it
+// is coerced: recorded, it would read as a measured zero.
+function refuseBlank(flags, names) {
+  const blank = names.filter((name) => flags[name]?.trim() === "");
+  if (blank.length) die(`blank value for ${blank.map((name) => `--${name}`).join(", ")}: pass a number, or leave the flag out when the value is unknown`);
+}
+
 // A flag whose value is a JSON object, such as --reads; validate() then checks its shape.
 function parseJsonFlag(name, raw) {
   try {
@@ -165,8 +173,8 @@ function die(msg) {
 // itself an argv value, so the parse cannot know it yet. A typo fails here as unrecognised; a real
 // field of another kind still reaches validate() and its "not declared for kind" message.
 const NEW_FLAGS = {
-  "--plugin-version": "value", "--plugin-sha": "value", "--profile": "value", "--startedAt": "value",
-  "--repo": "value", "--knob": "repeat",
+  "--plugin-version": "value", "--plugin-sha": "value", "--startedAt": "value",
+  "--repo": "value", "--knobs": "value",
 };
 const WORKLOAD_FLAGS = {
   "--run": "value", "--base": "value", "--requestKind": "value", "--planned-task-count": "value",
@@ -178,7 +186,7 @@ function appendFlags() {
   return {
     ...Object.fromEntries(fields.map((f) => [`--${f}`, "value"])),
     "--run": "value", "--kind": "value", "--repo": "value", "--sessionId": "value",
-    "--knob": "repeat", "--json": "repeat",
+    "--json": "repeat",
   };
 }
 
@@ -191,22 +199,20 @@ function parseArgs(argv, knownFlags) {
   } catch (e) {
     die(e.message);
   }
-  const flags = {}, knobs = {}, objects = {};
+  const flags = {}, objects = {};
   for (const [flag, value] of Object.entries(parsed.flags)) {
     const name = flag.slice(2);
-    if (name !== "knob" && name !== "json") {
+    if (name !== "json") {
       flags[name] = value;
       continue;
     }
     for (const pair of value) {
       const eq = pair.indexOf("=");
-      if (eq < 1) die(`--${name} requires KEY=VALUE, got "${pair}"`);
-      const key = pair.slice(0, eq), raw = pair.slice(eq + 1);
-      if (name === "knob") knobs[key] = raw;
-      else objects[key] = JSON.parse(raw);
+      if (eq < 1) die(`--json requires KEY=VALUE, got "${pair}"`);
+      objects[pair.slice(0, eq)] = JSON.parse(pair.slice(eq + 1));
     }
   }
-  return { flags, knobs, objects };
+  return { flags, objects };
 }
 
 // A failed git call is a failed measurement, never zero work: throw with git's own message so
@@ -272,24 +278,20 @@ async function main() {
   const flagMaps = { new: () => NEW_FLAGS, append: appendFlags, workload: () => WORKLOAD_FLAGS };
   if (!Object.hasOwn(flagMaps, sub)) die(USAGE);
   const knownFlags = flagMaps[sub]();
-  const { flags, knobs, objects } = parseArgs(rest, knownFlags);
+  const { flags, objects } = parseArgs(rest, knownFlags);
   const toplevel = flags.repo ?? gitToplevel(process.cwd());
-  const intFields = new Set(["round", "blockingCount", "reviewRound", "retryIndex",
-    "filesChanged", "filesCreated", "filesDeleted", "insertions", "deletions",
-    "plannedTaskCount", "waveCount", "tokens", "toolUses", "durationMs",
-    "steps", "peakDepth", "window", "toolResultChars", "warned", "refused",
-    "inputTokens", "cacheWriteTokens", "cacheReadTokens", "outputTokens", "turns", "continuationOf",
-    "specBytes", "planBytes", "tasks", "waves", "drafters", "sourcePrints",
-    "verified", "suspected", "cleared", "depth", "restartDepth", "maxFiles"]);
-  const floatFields = new Set(["cost", "usd", "fenceShare", "nonTestFenceShare", "subagentUsd",
-    "estUsd", "coordinatorDepthPct", "carried", "resetCost", "closeOutUSD", "startUpUSD", "costBeforeFirstEdit", "expectedCarry"]);
   const boolFields = new Set(["background", "fork", "windowAssumed", "isAborted", "explicitModel",
     "consentExecuting", "consentCoverage", "consentMutation", "complete", "compacted", "againstContinue", "driven",
     "codePinned", "newAbstraction", "crossPackage"]);
   const objectFields = new Set(["reads"]);
 
   if (sub === "new") {
+    // Imported here, not at the top: hooks load this module and must not pay for either.
     const { runConditions } = await import("./run-conditions.mjs");
+    const { parseRecordedLine } = await import("./resolve-knobs.mjs");
+    const recorded = flags.knobs === undefined ? {} : parseRecordedLine(flags.knobs);
+    if (flags.knobs !== undefined && !Object.keys(recorded).length)
+      die("--knobs names no setting: pass the knobs: line scripts/resolve-knobs.mjs printed");
     const runId = randomBytes(8).toString("hex");
     writeLine(toplevel, runId, {
       kind: "run",
@@ -298,8 +300,9 @@ async function main() {
       pluginVersion: flags["plugin-version"],
       pluginSha: flags["plugin-sha"],
       repoSlug: repoSlug(toplevel),
-      profile: flags.profile,
-      knobs,
+      // The field stays: doctor compares versions within one profile, and older records hold three values.
+      profile: "standard",
+      knobs: recorded,
       startedAt: flags.startedAt ?? now(),
       ...runConditions({ checkout: flags.repo ?? process.cwd() }),
     });
@@ -309,17 +312,17 @@ async function main() {
     if (!runId) die("append requires --run <runId>");
     const obj = { kind: flags.kind, runId };
     const sub = schemaFor(flags.kind);
+    const numeric = new Set(Object.entries(sub?.properties ?? {}).filter(([, prop]) => isNumeric(prop)).map(([name]) => name));
+    refuseBlank(flags, [...numeric]);
     for (const [k, v] of Object.entries(flags)) {
       if (k === "run" || k === "kind" || k === "repo") continue;
       if (k === "sessionId") obj.sessionHash = hashSession(v);
       else if (v === "null" && sub?.properties?.[k] && admitsNull(sub.properties[k])) obj[k] = null;
       else if (boolFields.has(k)) obj[k] = v === "true" ? true : v === "false" ? false : v;
       else if (objectFields.has(k)) obj[k] = parseJsonFlag(k, v);
-      // `depth` is a token count on session-end but a class name on agent-depth: an enum stays a string.
-      else obj[k] = (intFields.has(k) || floatFields.has(k)) && !sub?.properties?.[k]?.enum ? Number(v) : v;
+      else obj[k] = numeric.has(k) ? Number(v) : v;
     }
     for (const [k, v] of Object.entries(objects)) obj[k] = v;
-    if (Object.keys(knobs).length) obj.knobs = knobs;
     if (["event", "agent-depth", "agent-trace", "agent-cost", "plan-stats", "session-end", "reset-cost"].includes(obj.kind) && obj.ts === undefined)
       obj.ts = now();
     // An estimate nobody gave is recorded as unknown, so every new triage row carries both.
@@ -335,6 +338,7 @@ async function main() {
     const runId = flags.run;
     if (!runId) die("workload requires --run <runId>");
     if (!flags.base) die("workload requires --base <sha>");
+    refuseBlank(flags, ["planned-task-count", "wave-count"]);
     // The record path is shared by every worktree of the repo; the diff is the calling checkout's own.
     const checkout = flags.repo ?? process.cwd();
     let stats, baseCommit;

@@ -121,7 +121,6 @@ devcycle/                (public GitHub repo)
 │   ├── task-reviewer.md          # per-task reviewer; read-only apart from its own findings file
 │   ├── red-team-reviewer.md      # adversarial reviewer; read-only allowlist; single's lens
 │   │                             # reviewers and refutation reader
-│   ├── history-inspector.md      # read-only git-history lens for /devcycle:maintain; bounded traversal
 │   ├── spec-reviewer.md          # read-only spec-claims check against live code, before brainstorm's approval question
 │   ├── plan-drafter.md           # drafts plan tasks from planning's context pack; writes only its own draft files
 │   ├── researcher.md             # surveys prior solutions and fact questions for brainstorm, from fetched sources; no shell, no file writes
@@ -255,19 +254,11 @@ reader (the `red-team-reviewer` charter) checks every finding → dedup → rank
 
 ```json
 {
-  "profile": "lean | standard | thorough",
   "gitPolicy": "local-commits-only | push-allowed | open-pr",
   "docTrackingPolicy": "standard | all-local | all-tracked",
   "onDeviceGate": "auto | human-required | auto-ok",
-  "implementerModel": "auto | <model id>",
-  "taskReviewerModel": "auto | <model id>",
-  "branchReviewModel": "auto | <model id>",
-  "walkthroughModel": "auto | <model id>",
+  "subagentModel": "auto | <model id>",
   "planningStrategy": "auto | status-quo | inline | grouped | checkpointed",
-  "planningBudgetUSD": 0,
-  "learnStalenessSessions": 5,
-  "learnStalenessDays": 14,
-  "learnSessionCap": 100,
   "handoffNotification": "off | terminal | push | both",
   "executionMode": "ask | manual | unattended",
   "driveWatch": "end | wave | all",
@@ -275,23 +266,18 @@ reader (the `red-team-reviewer` charter) checks every finding → dedup → rank
 }
 ```
 
-- `profile` (added 2026-07-26) is the preset behind the rest: it sets the stage dimensions of
-  the matrix in `references/config.md`, and an option left at its shipped default never pins
-  one of them (matrix and resolution order in `references/config.md`). It is what the
-  first-run walkthrough asks about — one question, not the three-knob batch, which stays
-  available behind a *customize* answer.
-- The model options are four flat string keys — the plugin manifest's `userConfig` schema
-  supports no object-valued options, so the originally planned `modelLineup` object was not
-  expressible (verified in `docs/platform-notes.md` §(a)).
-- Model options default to `auto`: `scripts/model-policy.mjs` derives the model per task from
+- `subagentModel` is one flat string key for the implementer, task-reviewer, branch-review and
+  walkthrough roles. The plugin manifest's `userConfig` schema supports no object-valued options,
+  so the originally planned `modelLineup` object was not expressible (verified in
+  `docs/platform-notes.md` §(a)).
+- `subagentModel` defaults to `auto`: `scripts/model-policy.mjs` derives the model per task from
   plan-observable attributes, through the role table in `references/model-policy.json`, and the dispatch script logs the derivation in the ledger. An explicitly configured
   model id is binding — used verbatim, never overridden.
 - `onDeviceGate` ships `auto` as its default, and since 2026-10-24 it means
-  "pick for me", as on the model options: it runs the browser driver first, leaving the human the batch of proposed
-  verdicts and the `needs-eyes` items (`playbooks/verifying-on-device.md` § The gate). It has no profile
-  row (decision log, 2026-10-24).
+  "pick for me", as on `subagentModel`: it runs the browser driver first, leaving the human the batch of proposed
+  verdicts and the `needs-eyes` items (`playbooks/verifying-on-device.md` § The gate).
 - Shipped defaults: `gitPolicy: local-commits-only` (most conservative) and `onDeviceGate: auto`,
-  all four model options `auto`.
+  `subagentModel: auto`.
 - Values reach stages through one channel (added 2026-09-29): every entry command except
   `/devcycle:doctor` runs `scripts/resolve-knobs.mjs` with the rendered placeholders and stages
   read the `knobs:` line it prints (`references/config.md` § Knob channel).
@@ -302,32 +288,24 @@ reader (the `red-team-reviewer` charter) checks every finding → dedup → rank
   a permission rule denies the push, the branch is the default or an integration branch, or it
   cannot tell. The playbook acts on the script's verdict.
 - Model names are config values, not skill prose — they rot otherwise. The tier each role takes is data too: one table, `references/model-policy.json`, which a validate check pins the prose rendering to.
-- `learnStalenessSessions` (5) and `learnStalenessDays` (14) are non-profile integer knobs
-  gating the finish stage's staleness nudge: the finish stage runs `dream.mjs --staleness`
+- The finish stage's learn reminder and the `/devcycle:learn` run take no setting: `STALE_AFTER`
+  and `CAP` in `scripts/dream.mjs` fix their limits. The finish stage runs `dream.mjs --staleness`
   against the distilling checkpoint's `last-run:` and, when either threshold is crossed,
-  surfaces one advisory line suggesting another `/devcycle:learn` pass (resolution and
-  ownership in `references/config.md` § Learn staleness).
-- `learnSessionCap` (100) bounds how many sessions one `/devcycle:learn` run mines.
-  `playbooks/learning-from-sessions.md` resolves it and passes it to the engine as
-  `dream.mjs --plan --cap <n>`; `--staleness` takes the same flag so the nudge counts against the
-  cap the user actually set. `--plan` reports `oversized` (sessions past the 50 MB per-session
-  ceiling, skipped without being read — `--extract --include-oversized` mines one anyway),
-  `corpusResolution` (`primary` when the project slug resolved the corpus, `fallback` when the
-  whole-root scan did), and the read counters `readSessions` / `readFiles` (resolution and
-  ownership, including this knob's floor, in `references/config.md` § Learn staleness).
+  surfaces one advisory line suggesting another `/devcycle:learn` pass. `--plan` reports
+  `oversized` (sessions past the 50 MB per-session ceiling, skipped without being read —
+  `--extract --include-oversized` mines one anyway), `corpusResolution` (`primary` when the project
+  slug resolved the corpus, `fallback` when the whole-root scan did), and the read counters
+  `readSessions` / `readFiles`.
 - Once encoded, corresponding personal memories (e.g. never-local-merge-to-dev) are deleted.
 - `handoffNotification` (added 2026-10-16) is whether devcycle tells the user that a handoff is
   safe to clear, and that an unattended run stopped for them: `off`, the default; `terminal`, raised
   by the hooks module through Claude Code's own notification channel; `push`, a push notification;
-  or `both`. It is read from the cycle's `knobs:` line and is profile-independent, so it takes no `auto`.
+  or `both`. It is read from the cycle's `knobs:` line and takes no `auto`.
 - `executionMode` (added 2026-10-13) is how `/devcycle:continue` runs the waves at execution start
   while the cycle has no `drive:` row: `ask`, the default, asks Start unattended or Walk the waves
   manually; `manual` walks them in the session; `unattended` starts the driver with no question,
   recorded `via=knob`, and skips the start confirm on later resumes; a run that stopped for a person
   still asks (decision log, 2026-10-29). Under `ask` and `unattended` a one-wave plan is walked with no question, recorded `via=one-wave` (decision log, 2026-12-23). A recorded row outranks it for the mode (a `via=one-wave` row only while the plan has one wave), and it is `live`, so a mid-cycle change is never knob drift. It takes no `auto`.
-- `planningBudgetUSD` (added 2026-11-20) is a dollar ceiling on the planning stage's projected cost.
-  Above it, planning asks whether to proceed, switch strategy or reduce scope. `0`, the default,
-  sets no budget. It is not `live`, so a mid-cycle change shows as knob drift.
 - `planningStrategy` (added 2026-11-19) forces how the planning stage drafts: `status-quo` applies the
   delegation thresholds, `inline` drafts every task in the planning session, `checkpointed` drafts inline in one segment per
   wave group, `grouped` drafts in rounds of grouped `devcycle:plan-drafter` dispatches held to an
@@ -372,7 +350,7 @@ reader (the `red-team-reviewer` charter) checks every finding → dedup → rank
 - Playbooks: verb-first gerunds, listed in §3. They are addressed by path, never as
   `devcycle:<name>`, so a playbook name is never a user-typed string.
 - Agents: `devcycle:implementer`, `devcycle:task-reviewer`,
-  `devcycle:red-team-reviewer`, `devcycle:on-device-driver`, `devcycle:history-inspector`,
+  `devcycle:red-team-reviewer`, `devcycle:on-device-driver`,
   `devcycle:spec-reviewer`, `devcycle:plan-drafter`, `devcycle:researcher`. The plugin id is not decoration:
   the harness passes `<plugin>:<name>` as a subagent's `agent_type`, which is the spelling the
   browser guard's allowlist must carry (`docs/platform-notes.md` § (e)).
@@ -384,7 +362,7 @@ reader (the `red-team-reviewer` charter) checks every finding → dedup → rank
   turn stops, instead (`docs/README.md` § Hooks). The hooks module, `devcycle-mod`, is named for the plugin it serves
   rather than one behaviour, since it observes, bounds and displays; its Node side is `mod-sink`.
 
-## 15. Compaction — the reference layer, profiles, and the audit stage (added 2026-07-26)
+## 15. Compaction — the reference layer, the native engines, and the audit stage (added 2026-07-26)
 
 ### 15.1 The reference layer: one owner per convention
 
@@ -419,53 +397,33 @@ check 26 enforces it. `references/stages.json` carries the stage dispatch, so a 
 stage's entry through `scripts/stage-entry.mjs` and opens `resume.md` only when that lookup fails.
 Since 2026-10-10 a step that executes one section of a reference loads only that section, through
 `scripts/read-section.mjs`, and check 15 counts only that section's bytes.
-`scripts/context-report.mjs` reports each entry point's refs-only and all-hops closures. Every
-command and playbook closure, and every reference read by at least eight files, carries a byte
-ceiling that only a recorded decision moves, in either direction.
+`scripts/context-report.mjs` reports each command's and playbook's refs-only and all-hops closures.
+Every entry point's closure (command, playbook, agent or skill), and every reference read by at least
+eight files, carries a byte ceiling that only a recorded decision moves, in either direction.
 
-### 15.2 Native engines vs upstream overlays, keyed to `profile`
+### 15.2 Native planning and execution engines
 
-`profile` ∈ `lean | standard | thorough`, default `standard`. It is one preset over the
-knobs that size a run. `references/config.md` is the single owner of the profile matrix and
-its resolution order — see it there rather than a second copy here, per §15.1's own
-one-owner invariant applied to this file.
+`planning-waves` and `executing-waves` run devcycle's own engines and load no upstream planning
+or execution skill. `planning-waves` carries the plan location, scope check, right-sizing, step
+granularity, templates, and self-review inline; `executing-waves` carries its own brief-slicing,
+file handoffs, and review/fix loop.
 
-**The engine split.** Two stages take it, and each owns its own switch rather than being
-told from `/cycle`:
-
-- `planning-waves` — at `lean`/`standard` it does **not** load `superpowers:writing-plans`;
-  the plan location, scope check, right-sizing, step granularity, templates, and self-review
-  are carried inline. At `thorough` it loads upstream and overlays it.
-- `executing-waves` — same shape: at `lean`/`standard` the brief-slicing, file handoffs, and
-  review/fix loop are self-contained; at `thorough` it loads
-  `superpowers:subagent-driven-development` and overlays it, minus upstream's tail (its
-  final-code-reviewer dispatch and finishing-a-development-branch step, which devcycle's own
-  branch-review and finish stages replace).
-
-Brainstorm and diagnosis are **not** part of the split: `superpowers:brainstorming` and
-`superpowers:systematic-debugging` run upstream and unmodified at every profile. The
-dependency on superpowers is therefore real at every profile, not just `thorough`.
+Brainstorm and diagnosis run upstream: `superpowers:brainstorming` and
+`superpowers:systematic-debugging` are used unmodified, so the dependency on superpowers is real.
 
 §10's no-forking non-goal is about upstream's *files*, and in that sense it holds: nothing
-under superpowers is edited, and the `thorough` path stays a genuine consumer of it. What the
-native engines do is narrower and worth stating plainly — they inline the planning and
-execution mechanics with devcycle's overrides already folded in, so the skill that runs is
-the whole instruction rather than a delta on top of a general one. Some of that inlined text
-tracks upstream's wording closely where devcycle had no quarrel with it (plan location, task
-right-sizing); the goal was never to say those things differently, only to say them once, in
-the place that runs. That carries a real cost: those passages are now a second copy that
-upstream revisions will not reach on their own, so an upstream change has to be diffed in
+under superpowers is edited. What the native engines do is narrower and worth stating plainly —
+they inline the planning and execution mechanics with devcycle's overrides already folded in, so
+the skill that runs is the whole instruction rather than a delta on top of a general one. Some of
+that inlined text tracks upstream's wording closely where devcycle had no quarrel with it (plan
+location, task right-sizing); the goal was never to say those things differently, only to say
+them once, in the place that runs. That carries a real cost: those passages are now a second copy
+that upstream revisions will not reach on their own, so an upstream change has to be diffed in
 deliberately instead of inherited.
 
-**Why not always overlay.** The overlay pays for a general skill's full prose on every run
-to then override most of it. Below `thorough` that trade is bad: the same behavior arrives
-in less context. What keeps it honest is a single behavioral contract across both engines —
-the same wave-formation invariants, ledger events, green gate, and review cycle — so a plan
-and a run have the same shape whichever engine produced them. Only the *source* of the
-mechanics differs.
-
-**What the profile may never touch:** the list in `references/config.md` § The profile. Cost is
-allowed to buy less depth, never a false claim.
+**Why inline rather than overlay.** An overlay pays for a general skill's full prose on every
+run to then override most of it, while the native engines deliver the same behavior in less
+context.
 
 ### 15.3 The audit stage
 
@@ -490,8 +448,7 @@ Two properties carry the stage:
   does not appear in the document at all, and a coverage statement names what was not read,
   so a partial audit cannot read as a complete one.
 
-Only depth is profile-conditional (the matrix row in `references/config.md`); the interview
-and the evidence rule are not.
+The interview and the evidence rule are fixed.
 
 `/devcycle:review` exposes the same playbook standalone — over a branch, this repository, or a
 file set, per its argument — and is deliberately **not** a pipeline
@@ -580,7 +537,7 @@ decision log.
 before deciding which sessions to mine, so its cost scaled with sessions ever created rather
 than sessions mined. The 2026-09-09 hardening split planning into a metadata-only ranking pass
 and a bounded read pass, streamed transcripts record by record, bounded the whole-root fallback
-scan, and capped the corpus with `learnSessionCap` (§7). What keeps those bounds from eroding is a
+scan, and capped the corpus with a fixed session cap (§7). What keeps those bounds from eroding is a
 seam, not a benchmark: `planCorpus` takes its `gitRunner`, `statFile` and `reader` as injected
 parameters, so a test counts the subprocesses a plan spawns, the stat calls its ranking pass makes,
 and the content reads of its read phase. The injected reader reaches no further: the whole-root
@@ -609,11 +566,11 @@ records the paths that stayed unbounded.
 
 These are the promises every overhaul step (#597–#608) is checked against, agreed in #596.
 
-Each promise carries indented child lines, one per clause, in one of two forms. A guard line names a unit test and the rule whose removal that test must notice: ``<id> guard `tests/unit/<file>.test.mjs` "<test name>" remove <kind> [`<target>` in ]`<path>` ``, where the id is `P<n>` with an optional letter and `-<word>` parts, and the kind is `section` (the target is a heading line verbatim), `lines` (the target is a regular-expression source, and every line it matches goes) or `file` (no target, the file goes). An eval line names an authored case under `evals/` that no script runs: ``<id> eval `evals/<case>` (authored, never run)``. `node scripts/ablate.mjs --promises` proves each guard: its test passes on the unmodified checkout and fails once the rule is removed in a copy, and it lists the eval cases as unverified. A promise with no child line, a line of neither form and a repeated id are errors.
+Each promise carries indented child lines, one per clause, in one of two forms. A guard line names a unit test and the rule whose removal that test must notice: ``<id> guard `tests/unit/<file>.test.mjs` "<test name>" remove <kind> `<target>` in `<path>` ``, where the id is `P<n>` with an optional letter and `-<word>` parts, and the kind is `section` (the target is a heading line verbatim) or `lines` (the target is a regular-expression source, and every line it matches goes). A guard names the lines that decide its clause: `file` is refused, and so is a removal that breaks the test's import, because either turns every test in the file red whatever it asserts. A removal that only breaks the code proves nothing either; refused are one that breaks its file's syntax, one that leaves no code in its file, and one after which a script the test runs as a subprocess dies uncaught on a name or export the removed lines mention. Still counted as proven: a crash the script or hook catches itself, a lost name reached by an in-process call, a lost method or namespace export (a `TypeError`), and a removed entry call that leaves a script doing nothing. An eval line names an authored case under `evals/` that no script runs: ``<id> eval `evals/<case>` (authored, never run)``. `node scripts/ablate.mjs --promises` proves each guard: its test passes on the unmodified checkout and fails once the rule is removed in a copy, and it lists the eval cases as unverified. A promise with no child line, a line of neither form and a repeated id are errors.
 
 - **P1** One command turns a request of any maturity into a reviewed, tested change on its own branch.
   - `P1-routing` guard `tests/unit/golden-path.test.mjs` "cycle.md itself routes every stage in its enum to a playbook that exists" remove lines `^  "planning": \{ "entry"` in `references/stages.json`
-  - `P1-branch` guard `tests/unit/branch-names.test.mjs` "the integration branches are protected in any repo" remove lines `^export const isProtectedBranch` in `scripts/branch-names.mjs`
+  - `P1-branch` guard `tests/unit/branch-names.test.mjs` "the integration branches are protected in any repo" remove lines `^  if \(INTEGRATION_BRANCHES\.includes\(name\)\) return true;$` in `scripts/branch-names.mjs`
 - **P2** The user decides at gates: questions come in batches, the spec and plan need approval, and no verdict is acted on unasked.
   - `P2a-batched` eval `evals/p2a-batched-questions` (authored, never run)
   - `P2b-approval` guard `tests/unit/spec-claims.test.mjs` "specApproval: null without the annotation, current while the hash matches, stale once the spec changes (#541)" remove lines `^  if \(!sha8\) return null;$` in `scripts/spec-claims.mjs`
@@ -622,29 +579,29 @@ Each promise carries indented child lines, one per clause, in one of two forms. 
   - `P2d-verdict` guard `tests/unit/golden-path.test.mjs` "commands/triage-confirmation — triage confirms its verdicts through AskUserQuestion" remove section `## Triage the input` in `commands/cycle.md`
   - `P2d-hold` guard `tests/unit/task-commit.test.mjs` "a matching decision line with no recorded answer is a usage error, so a hand-appended line unlocks nothing" remove lines `^\s+if \(!narrowingAnswered\(|^\s+throw new UsageError\(.a narrowed gate needs a recorded answer` in `scripts/task-commit.mjs`
 - **P3** Files are the state: a cycle survives /clear, crashes and plugin updates, and resume redoes and overwrites nothing finished.
-  - `P3a-clear` guard `tests/unit/resume-check.test.mjs` "passes when stage is valid and every named artifact exists" remove file `scripts/resume-check.mjs`
+  - `P3a-clear` guard `tests/unit/resume-check.test.mjs` "passes when stage is valid and every named artifact exists" remove lines `^    if \(NONE\.has\(value\)` in `scripts/resume-check.mjs`
   - `P3b-crash` guard `tests/unit/task-commit.test.mjs` "a crash between the commit and its proof: the re-run proves the trailer commit, then only appends" remove lines `if \(touched\.every\(\(p\) => files\.has\(p\)\)\) return sha;` in `scripts/task-commit.mjs`
   - `P3c-update` guard `tests/unit/cycle-format.test.mjs` "the migration list has no gaps from 0 to the current format" remove lines `from: 1, to: 2, renames` in `scripts/cycle-format.mjs`
-  - `P3d-redo` guard `tests/unit/plan-resume.test.mjs` "interrupting after group 1 and resuming from disk reaches the uninterrupted position and a byte-identical plan" remove file `scripts/plan-resume.mjs`
-  - `P3e-overwrite` guard `tests/unit/cycle-format.test.mjs` "a failed write restores from the backup, and a re-run reuses that backup" remove file `scripts/cycle-format.mjs`
+  - `P3d-redo` guard `tests/unit/plan-resume.test.mjs` "interrupting after group 1 and resuming from disk reaches the uninterrupted position and a byte-identical plan" remove lines `^    while \(groupsDone\.includes\(nextGroup\)\) nextGroup\+\+;$` in `scripts/plan-resume.mjs`
+  - `P3e-overwrite` guard `tests/unit/cycle-format.test.mjs` "a failed write restores from the backup, and a re-run reuses that backup" remove lines `^    if \(!existsSync\(held\)\) \{$|^    \} else if \(readFileSync\(held|^    else kept\.push\(name\);$` in `scripts/cycle-format.mjs`
 - **P4** Evidence over claims: test-first, captured gate evidence, fresh-context reviewers.
   - `P4a-test-first` guard `tests/unit/evidence-completeness-check.test.mjs` "a red-green report whose Before capture exited 0 fails" remove lines `^\s+"evidence-completeness-check: red-green report's Before capture exited 0` in `scripts/evidence-completeness-check.mjs`
-  - `P4b-evidence` guard `tests/unit/task-commit.test.mjs` "a red gate on a clean tree is the task's own: gate-fail, no commit, culprit and conformance=fail rows" remove lines `^\s+const .* = proveTwice\(` in `scripts/task-commit.mjs`
+  - `P4b-evidence` guard `tests/unit/task-commit.test.mjs` "a red gate on a clean tree is the task's own: gate-fail, no commit, culprit and conformance=fail rows" remove lines `^  if \(!undoCommit\(root, ctx\.branchName, sha\)\) return` in `scripts/task-commit.mjs`
   - `P4c-fresh` guard `tests/unit/task-commit.test.mjs` "a commit is refused unless the task's latest verdict is an open accept: not after a red gate, not with no accept" remove lines `^\s+if \(blocker\)$|^\s+throw new UsageError\(.task \$\{task\} has no open accept` in `scripts/task-commit.mjs`
   - `P4c-brief` eval `evals/p4c-reviewer-brief` (authored, never run)
 - **P5** Execution can run unattended and stops at the first thing needing the user.
-  - `P5a-unattended` guard `tests/unit/wave-setup-drive.test.mjs` "drive mode: only a session holding the live driver's token drives; not opted in, and every gate a stop" remove file `scripts/wave-setup.mjs`
+  - `P5a-unattended` guard `tests/unit/wave-setup-drive.test.mjs` "drive mode: only a session holding the live driver's token drives; not opted in, and every gate a stop" remove lines `^  if \(drive && !holdsDriveToken\(|^    return stop\("no-driver",` in `scripts/wave-setup.mjs`
   - `P5b-stops` guard `tests/unit/wave-setup.test.mjs` "format: a driven session migrates under its own driver, and a driven question stops needs-user" remove lines `^\s+if \(settled\.status === "question" && drive\) return stop\("needs-user"` in `scripts/wave-setup.mjs`
   - `P5b-driven` eval `evals/p5b-driven-asks-nothing` (authored, never run)
 - **P6** Git safety: work is never destroyed, main is never pushed, and git and doc policy come from settings; under `local-commits-only` a push you ask for is put to you first.
   - `P6a-destroy` guard `tests/unit/golden-path.test.mjs` "the git guard is registered on PreToolUse over Bash" remove lines `block-destructive-git\.mjs` in `hooks/hooks.json`
   - `P6b-main` guard `tests/unit/block-destructive-git.test.mjs` "main thread may not push to a protected branch while a cycle is active" remove lines `if \(why !== null\) return denyReason\(""` in `hooks/block-destructive-git.mjs`
-  - `P6c-git-policy` guard `tests/unit/git-policy.test.mjs` "a Bash(git push:*) deny in the project settings clamps to local-commits-only" remove file `scripts/git-policy.mjs`
+  - `P6c-git-policy` guard `tests/unit/git-policy.test.mjs` "a Bash(git push:*) deny in the project settings clamps to local-commits-only" remove lines `reasons\.add\(REASONS\.deny\);$` in `scripts/git-policy.mjs`
   - `P6d-doc-policy` guard `tests/unit/resolve-knobs.test.mjs` "an all-unset invocation resolves every knob to its standard fallback, nothing explicit, no warning" remove lines `key: "docTrackingPolicy"` in `scripts/resolve-knobs.mjs`
   - `P6e-fail-closed` guard `tests/unit/block-destructive-git.test.mjs` "Claude Code blocks the call when the guard itself fails or times out" remove lines `"onFailure": "block"` in `hooks/hooks.json`
   - `P6f-ask-first` guard `tests/unit/block-destructive-git.test.mjs` "under local-commits-only a push or a new pull request asks the user, and is denied to an agent (#732)" remove lines `^\s+decide\("ask",` in `hooks/block-destructive-git.mjs`
 - **P7** Cost honesty: devcycle measures its own token cost. Learning from its sessions is on watch: if no lesson promotion lands by 2027-03-01, learning is cut to the journal, doctor's "did it hold" check and `--lessons`/`--match` delivery.
-  - `P7a-cost` guard `tests/unit/dispatch-sensor.test.mjs` "a finished subagent leaves one agent-depth row with its final depth" remove file `hooks/dispatch-sensor.mjs`
+  - `P7a-cost` guard `tests/unit/dispatch-sensor.test.mjs` "a finished subagent leaves one agent-depth row with its final depth" remove lines `^    "--tokens", String\(stats\.depth\)` in `hooks/dispatch-sensor.mjs`
   - `P7b-watch` guard `tests/unit/doctor-report.test.mjs` "the previously-promoted section renders every verdict word from the engine scoreboard" remove lines `^  section\("## Previously promoted` in `scripts/doctor.mjs`
 - **P8** Standalone tools: review, verify, reconcile, maintain, doctor, onboard, write-issue, triage-issues. The assessment is review's `mode:assess` today; from #602 it moves into maintain, whose scope question decides whether it runs, and #602 updates this promise.
   - `P8-roster` guard `tests/unit/validate.test.mjs` "check 38: a shipped skill missing from P8 fails" remove lines `^    for \(const id of skillIds\)$|^\s+if \(!listed\.includes\(id\)\) fail\(` in `scripts/validate-checks.mjs`

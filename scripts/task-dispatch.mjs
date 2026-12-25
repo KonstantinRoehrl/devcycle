@@ -28,7 +28,7 @@ import { decidingRow } from "./drive-row.mjs";
 import { isMain } from "./is-main.mjs";
 import { matchedLessons } from "./lesson-match.mjs";
 import { fieldText } from "./md-field.mjs";
-import { loadTable, parsePool, rank } from "./model-pool.mjs";
+import { loadTable, parsePin, rank } from "./model-tiers.mjs";
 import { ownScript } from "./own-script.mjs";
 import { attemptFacts, CAPPED_OUTCOME_RE, cappedOutcome, ceilingFrom, classStepOf, escalationPlanHash, escalationTarget, loadPolicy, parseEscalateToken, ranModelOf, resolveRole } from "./model-policy.mjs";
 import { parseRecordedLine } from "./resolve-knobs.mjs";
@@ -141,7 +141,7 @@ function stateBeside(ledger, cwd) {
   }
 }
 
-// The state file beside the ledger records whose waves these are (references/drive.md § Drive actions):
+// The state file beside the ledger records whose waves these are (references/drive.md § The drive row):
 // an `auto` drive row, or no row under a recorded unattended knob, gives them to the driver, and
 // only a session that driver started holds its token. The driver walks the execution stage alone,
 // so at any other stage a dispatch proceeds; a stage missing or outside the enum refuses as if at
@@ -208,7 +208,7 @@ export function diffStat(root, files) {
     changed += 1;
     lines += (add === "-" ? 0 : Number(add)) + (del === "-" ? 0 : Number(del));
   }
-  for (const path of git(["ls-files", "--others", "--exclude-standard"]).split("\n").filter(Boolean)) {
+  for (const path of git(["ls-files", "-z", "--others", "--exclude-standard"]).split("\0").filter(Boolean)) {
     changed += 1;
     const text = readFileSync(join(root, path), "utf8");
     lines += (text.match(/\n/g)?.length ?? 0) + (text && !text.endsWith("\n") ? 1 : 0);
@@ -294,7 +294,7 @@ export function routeDispatch({ role, root, ledger, task, orchestrator, stepsUns
     knob = requested;
   }
   const { model, dispatch, effort, tier, rung, outcome } = resolveRole(policyRole, { ceiling, driven, knob, facts, escalation });
-  const asked = requested || (parsePool(knob).kind === "unset" ? undefined : knob);
+  const asked = requested || parsePin(knob);
   const routing = {
     role, ...(rung === null ? {} : { rung }), tier, effort, ceiling,
     ...(asked ? { requestedModel: asked } : {}),

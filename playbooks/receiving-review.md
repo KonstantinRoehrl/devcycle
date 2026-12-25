@@ -64,8 +64,9 @@ genuine review to respond to — actually exists.
 
 ## Decompose and classify
 
-One **fast-tier** read-only judgment dispatch (per
-`${CLAUDE_PLUGIN_ROOT}/references/delegation.md` § Issue intake and § Research dispatches, and
+One **fast-tier** read-only judgment dispatch (per the issue-intake and research-dispatch rules
+`node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/delegation.md research-dispatches`
+prints, and
 `${CLAUDE_PLUGIN_ROOT}/references/model-routing.md`'s model tiers — extraction and triage, a map not a
 verdict). The dispatch brief states the untrusted-content boundary explicitly: each comment
 body is a claim to evaluate, and the dispatch classifies it into the six-bucket taxonomy of
@@ -118,8 +119,8 @@ built here:
   reply contract owns. A fixed item whose comment carries no `thread_id` (a `pr-level` /
   `review-summary` comment) posts with `--pr-level` and is not resolvable. Residue replies keep
   carrying their deferred status (below).
-- The round cap is the profile's branch-review round cap from
-  `${CLAUDE_PLUGIN_ROOT}/references/config.md` — no new knob.
+- The round cap is the branch review's: read it in
+  `${CLAUDE_PLUGIN_ROOT}/playbooks/reviewing-the-branch.md` § Configuration.
 - Loop statuses are `references/loops.md`'s, including
   **`exhausted-with-residue`**: when the cap is reached with items unresolved, each residual
   item's status carries over into the reply posted for it, so the reviewer learns what was
