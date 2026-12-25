@@ -1,0 +1,11 @@
+# 4 scattered-env-read items in env CLAUDE_CODE_SESSION_ID
+- finding-kind: maintenance-finding
+- finding-id: scattered-env-read:279b3ae9
+- culprit-kind: scattered-env-read
+- severity: low
+- confidence: verified
+- affected-files: scripts/dispatch-health.mjs, scripts/drive-signal.mjs, scripts/run-transcripts.mjs, scripts/task-dispatch.mjs
+- first-seen: 2026-12-25
+- last-seen: 2026-12-25
+- passes: 1
+- verify: 

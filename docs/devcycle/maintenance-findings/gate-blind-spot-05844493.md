@@ -1,0 +1,11 @@
+# Agent definitions are exempt from the citation grammar, so a reviewer cannot tell which of its plugin-root paths it must open
+- finding-kind: maintenance-finding
+- finding-id: gate-blind-spot:05844493
+- culprit-kind: gate-blind-spot
+- severity: medium
+- confidence: verified
+- affected-files: agents/task-reviewer.md, agents/red-team-reviewer.md, references/README.md, scripts/citation-grammar.mjs
+- first-seen: 2026-12-25
+- last-seen: 2026-12-25
+- passes: 1
+- verify: 

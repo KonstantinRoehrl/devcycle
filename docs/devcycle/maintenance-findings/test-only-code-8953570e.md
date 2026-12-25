@@ -1,0 +1,11 @@
+# 1 test-only-code item in scripts/brief-completeness-check.mjs
+- finding-kind: maintenance-finding
+- finding-id: test-only-code:8953570e
+- culprit-kind: test-only-code
+- severity: medium
+- confidence: verified
+- affected-files: scripts/brief-completeness-check.mjs
+- first-seen: 2026-12-25
+- last-seen: 2026-12-25
+- passes: 1
+- verify: 

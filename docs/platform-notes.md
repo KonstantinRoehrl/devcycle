@@ -400,6 +400,11 @@ without waiting for such a hook, does not enforce its `timeout` once it runs in 
 a `claude -p` session ends one still running at teardown. These are the page's statements, not
 measured here, and the stamp above does not cover them.]
 
+[Added 2026-12-24, from the changelog and not probed: 2.1.349 changed `PostToolUse` hooks to get
+little or no output from a command with `sleep` that moves to the background, and 2.1.352 to see an
+empty success from a command over a minute old that moves when a subagent has a message (on Bedrock,
+Vertex and Foundry or with telemetry off, not in `claude -p` or on self-hosted runners).]
+
 ## (g) `userConfig` value lists: `options`
 
 Stamp: verified against Claude Code 2.1.287 on 2026-10-02.
@@ -667,6 +672,10 @@ capture hook on every event and a plugin holding a deny-all `PreToolUse` guard, 
 shells and subagents only. `scripts/stop-cycle.mjs` stamps a `TaskStop`-ed subagent's dispatch itself,
 since no `SubagentStop` will, and reports a Monitor's stop as unconfirmed.
 
+[Added 2026-12-24, from the changelog and not probed: 2.1.329 changed `Stop` and `SubagentStop` to
+list a Monitor's script in `background_tasks` as `monitor`, not `shell`, so the statement above that
+a Monitor is never listed can no longer be relied on.]
+
 ## (m) What a plugin update does to a running cycle
 
 Stamp: verified against Claude Code 2.1.316 on 2026-10-31.
@@ -725,6 +734,10 @@ Stamp: verified against Claude Code 2.1.318 on 2026-11-05.
 
 **Consequence.** `hooks/dispatch-sensor.mjs` is the one `SubagentStop` handler, so nothing marks ended a stop it held: it holds an implementer whose owed report is missing, counting holds on the dispatch record (cap 3) rather than trusting `stop_hook_active`, and `scripts/dispatch-health.mjs` reads a hold newer than the transcript's last record as in flight for a minute. The CI-pinned versions (2.1.287, 2.1.292) [those were CI's versions on that date; `.github/claude-code/package.json` names today's] are assumed to honour the block; where one does not, the agent ends, the `heldAt` grace lapses and the transcript classifier records the death as before.
 
+[Added 2026-12-24, from the changelog and not probed: 2.1.353 fixed a `SubagentStop` block having no
+effect on a subagent that reports through `SubagentHandback`, which it now holds up to
+`CLAUDE_CODE_STOP_HOOK_BLOCK_CAP` times.]
+
 ## (p) Headless `-p` stops background subagents 10 minutes after the last turn
 
 Stamp: verified against Claude Code 2.1.322 on 2026-11-12.
@@ -759,6 +772,10 @@ session. A driven coordinator waits inside its turn with `dispatch-health.mjs --
 session's `Stop` while a dispatch still works (`scripts/dispatch-health.mjs` `holdTurnEnd`). Each
 layer covers the others' failure: a Claude Code without the variable, a coordinator that ends its
 turn anyway, and a hold that releases on a dead or quiet dispatch.
+
+[Added 2026-12-24, from the changelog and not probed: 2.1.354 fixed `claude -p` stopping background
+subagents and workflows after the default 10 minutes while a scheduled wakeup still kept the run
+open.]
 
 ## (q) A hook-rewritten Bash call gets no auto-mode verdict
 

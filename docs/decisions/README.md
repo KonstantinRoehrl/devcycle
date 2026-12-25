@@ -37,6 +37,33 @@ are evidence of their moment — they get a forward pointer here, never a rewrit
 
 **Supersedes:** the four separate model options of "model options default to `auto`" (2026-07-23), whose default and binding explicit id hold for `subagentModel`; "`planningBudgetUSD` sets a dollar ceiling on planning" (2026-11-20); the budget question of "Planning prints its projected cost, asks over a budget and can clear mid-stage" (2026-11-20); and the `learnSessionCap` setting of the 2026-09-09 learn-corpus hardening.
 
+## 2026-12-24 — A fired retest trigger stops a release (#736)
+
+**Decision:** `node scripts/platform-sources.mjs staleness` compares the stamped facts with the changelog instead of with the version number, and the release runbook stops on a non-zero exit. `docs/platform-assumptions/retest-terms.json` lists the words per stamped item and the release up to which the changelog was read. The daily canary also checks the unattended driver's flags against `claude --help`.
+
+**Why:** every Claude Code release made every stamp read `behind`, so the output said nothing and nobody ran it. A retest trigger is prose, which no script can match, so the words are written down by hand.
+
+**Choices:** bug-fix lines count too, as the maintainer decided on 2026-12-24: more lines to read, fewer changes missed. Moving one recorded release, `readThrough`, clears every line read up to it. An affected item that could not be probed again keeps its old stamp and gets a dated note, so a stamp still means that its fact was verified again. A changelog that cannot be read exits 3, never 0.
+
+**Not done:** the three code files that carry stamps have no terms. No step checks that a `claude -p` session loads the plugin, because no free way to do that is known.
+
+**Supersedes:** `staleness` comparing each stamp with the installed version, exiting 0 and gating nothing, which never had an entry of its own.
+## 2026-12-24 — The git guard fails closed (#731)
+
+**Decision:** a git guard that crashes, times out or cannot start blocks the Bash call.
+
+**Why:** 2,000 nested `$(` crashed it and 520 outlasted its 5 s, and the call ran.
+
+**Cost:** without Node on the path every Bash call is blocked wherever the plugin is on, and a command the guard judges that nests deeper than 100 levels is denied even when it names no git. A dispatch stays refused `git -c "user.name=A B" log`: readable quotes do not decide for a `-c` value holding a space, because git runs some of those values as commands (`core.pager=sh x`), nor for the words behind a launcher, which may run them.
+
+**Also changed:** once quotes decide where words end, a quoted script has to be read as one wherever it runs. The guard now does that for what `rtk err`, `rtk test` and `rtk summary` run, for text piped into a shell, and for a value the line stores and then runs (`CMD='true; git stash'; eval "$CMD"`).
+
+**Not done:** the other hooks keep failing open, and one stated rule per kind of hook is still open.
+
+```text
+budget: surface-budget.json surfaceTotal 8219
+```
+
 ## 2026-12-24 — The mechanical sweep is removed (#648)
 
 **Decision:** the sweep stage is gone, with its workflow, playbook, reference, plan-task form and the `sweep-fallback` stop. A uniform edit across many files has no short path: it takes the normal walk, and planning cuts it into ordinary wave tasks. A plan that still marks a task `**Execution:** sweep` runs it as an ordinary task. The on-disk format rises to 3: a cycle stopped at `stage: sweep` resumes on the fast path, and a plan task stopped part-way through a sweep starts over as an ordinary one. The run-record schema still accepts `sweep`, `bulk` and `sweep-fallback`, and the lessons stages still accept `sweep`, so old records stay readable.

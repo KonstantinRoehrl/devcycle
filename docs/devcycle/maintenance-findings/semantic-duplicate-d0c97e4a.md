@@ -1,0 +1,11 @@
+# 1 semantic-duplicate item in semantic fieldPath,first,known,recorded,recordedValue
+- finding-kind: maintenance-finding
+- finding-id: semantic-duplicate:d0c97e4a
+- culprit-kind: semantic-duplicate
+- severity: medium
+- confidence: verified
+- affected-files: scripts/wave-setup.mjs
+- first-seen: 2026-12-25
+- last-seen: 2026-12-25
+- passes: 1
+- verify: 

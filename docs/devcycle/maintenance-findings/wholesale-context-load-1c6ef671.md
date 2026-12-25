@@ -1,0 +1,11 @@
+# Every execution session loads 282 words that apply only at the thorough profile, and every walked resume 263 words of drive-mode rules it is told to skip
+- finding-kind: maintenance-finding
+- finding-id: wholesale-context-load:1c6ef671
+- culprit-kind: wholesale-context-load
+- severity: low
+- confidence: verified
+- affected-files: playbooks/executing-waves.md, commands/continue.md
+- first-seen: 2026-12-25
+- last-seen: 2026-12-25
+- passes: 1
+- verify: 

@@ -1,0 +1,11 @@
+# A fork pull request whose head branch is named main skips the issue-reference check and still passes
+- finding-kind: maintenance-finding
+- finding-id: ci-gate-gap:c6a5cb78
+- culprit-kind: ci-gate-gap
+- severity: low
+- confidence: suspected
+- affected-files: .github/workflows/validate.yml, scripts/ci-gate.mjs
+- first-seen: 2026-12-25
+- last-seen: 2026-12-25
+- passes: 1
+- verify: 

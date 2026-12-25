@@ -1,0 +1,11 @@
+# 1 semantic-duplicate item in semantic median,median
+- finding-kind: maintenance-finding
+- finding-id: semantic-duplicate:9f68b4cb
+- culprit-kind: semantic-duplicate
+- severity: medium
+- confidence: verified
+- affected-files: scripts/doctor.mjs
+- first-seen: 2026-12-25
+- last-seen: 2026-12-25
+- passes: 1
+- verify: 

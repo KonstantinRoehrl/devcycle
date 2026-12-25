@@ -1,0 +1,11 @@
+# 70 test-only-code items in scripts/doctor.mjs
+- finding-kind: maintenance-finding
+- finding-id: test-only-code:76df9bec
+- culprit-kind: test-only-code
+- severity: medium
+- confidence: verified
+- affected-files: scripts/doctor.mjs
+- first-seen: 2026-12-25
+- last-seen: 2026-12-25
+- passes: 1
+- verify: 

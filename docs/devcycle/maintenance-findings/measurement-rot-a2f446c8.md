@@ -1,0 +1,11 @@
+# The redundant-test scanner is almost always wrong (1 real in 17 checked), and its 156 unchecked candidates are written to the findings store
+- finding-kind: maintenance-finding
+- finding-id: measurement-rot:a2f446c8
+- culprit-kind: measurement-rot
+- severity: medium
+- confidence: verified
+- affected-files: scripts/hygiene-scanners-tests.mjs, scripts/hygiene-sweep.mjs, playbooks/maintaining-the-repo.md
+- first-seen: 2026-12-25
+- last-seen: 2026-12-25
+- passes: 1
+- verify: 

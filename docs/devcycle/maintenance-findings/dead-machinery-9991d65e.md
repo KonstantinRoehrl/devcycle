@@ -1,0 +1,11 @@
+# The policy field dispatchForm has one value and no reader
+- finding-kind: maintenance-finding
+- finding-id: dead-machinery:9991d65e
+- culprit-kind: dead-machinery
+- severity: low
+- confidence: verified
+- affected-files: references/model-policy.json, tests/unit/model-policy.test.mjs, tests/unit/validate.test.mjs
+- first-seen: 2026-12-25
+- last-seen: 2026-12-25
+- passes: 1
+- verify: 

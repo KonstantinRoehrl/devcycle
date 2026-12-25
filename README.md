@@ -112,6 +112,8 @@ automatically from the official Claude Code plugin directory; afterwards
 Requires Claude Code 2.1.354 or later, the first release that runs Sonnet 5.6, which devcycle picks for
 unattended sessions and for the first attempt at each planned task. On an earlier release its hooks module also stays off.
 
+devcycle's hooks and scripts run on [Node.js](https://nodejs.org/), so `node` must be on the `PATH` Claude Code starts with. Without it every Bash call is blocked in every project where the plugin is enabled, because the hook that stops destructive git commands blocks a call it cannot check.
+
 On Windows, devcycle also needs [Git for Windows](https://gitforwindows.org/): its commands run in the Bash tool, the on-device stage launches the app through Git for Windows' `sh`, and stopping or listing processes uses its `ps` and `kill`. When devcycle cannot find one of them, it stops and names the missing tool; set `CLAUDE_CODE_GIT_BASH_PATH` to Git for Windows' `bin\bash.exe` if it is installed somewhere unusual.
 
 CI tests every change on two exact Claude Code versions, the floor above and a current release, both
@@ -205,6 +207,9 @@ configuration surface is in [`docs/configuration/`](docs/configuration/README.md
   Set the option in `/plugin configure`. Configured and still ignored under
   `claude --plugin-dir`? That load never sees configured values —
   [`docs/platform-notes.md`](docs/platform-notes.md) § (h).
+- **Every Bash call is blocked, in projects without a cycle too** — Claude Code cannot start the hook
+  that checks git commands, most often because `node` is not on its `PATH`. Install Node.js or fix the
+  `PATH`, then restart Claude Code; `claude plugin disable devcycle@devcycle` lifts the block meanwhile.
 - **A command fails on a path that starts with `/scripts/`** — a plugin script was named
   with `${CLAUDE_PLUGIN_ROOT}` in text that reached a shell, where that token is empty: Claude Code
   substitutes it into the plugin's command and agent content, and no shell has it. A dispatch brief
