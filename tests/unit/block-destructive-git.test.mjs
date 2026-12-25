@@ -2358,23 +2358,17 @@ test("a script stored in a variable and run on the same line is judged as the sc
   mainThread("allow", [`MSG='true; git stash'; echo "$MSG"`, "X='git stash' true", `git commit -m "$MSG"`, `MSG='true; git stash'; git commit -m "$MSG"`]);
 });
 
-test("a stored value whose quotes do not close is prose unless a command of it starts with git", () => {
-  const prose = [
-    `Q="the guard's git rules"; rg -n "$Q" docs | xargs wc -l`,
-    `MSG="fix: don't run git twice"; timeout 60 node scripts/x.mjs --subject "$MSG"`,
-    `source ~/.nvm/nvm.sh; Q="the guard's git rules"; rg -n "$Q" docs`,
+// A later piece may close the quote, and bash runs the whole lines in front of it, so prose that names git
+// is refused with such a script.
+test("a stored value whose quotes do not close is refused when it names git", () => {
+  const stashes = [
+    `CMD="git stash 'x"; $CMD`, `CMD="echo git stash | sh\necho '"; eval "$CMD"`, `CMD="echo git stash | sh; echo '"; CMD+="done'"; eval "$CMD"`,
+    `CMD="# don't lose work\necho git stash | sh\necho \\""; eval "$CMD"`,
   ];
-  const commit = `MSG="docs: don't stash while git is shared"; timeout 60 git commit -m "$MSG"`;
-  const stash = `CMD="git stash 'x"; $CMD`;
-  const reset = `CMD="true; git reset --hard 'x"; eval "$CMD"`;
-  const lineBefore = `CMD="echo git stash | sh\necho '"; eval "$CMD"`; // bash runs the whole lines first
-  dispatches("allow", prose);
-  dispatches("deny", [stash, reset, lineBefore]);
-  mainThread("allow", [commit]);
-  mainThread("deny", [stash, lineBefore]);
-  const driven = drivenDir({ live: true });
-  mainThread("allow", [commit, `MSG="docs: don't reset git by hand"; timeout 60 node x.mjs "$MSG"`], driven);
-  mainThread("deny", [stash, reset], driven);
+  dispatches("deny", [...stashes, `CMD="true; git reset --hard 'x"; eval "$CMD"`]);
+  dispatches("allow", [`Q="the guard's git rules"; rg -n "$Q" docs`, `Q="the guard's rules"; rg -n "$Q" docs | xargs wc -l`]);
+  mainThread("deny", stashes);
+  mainThread("allow", [`MSG="docs: don't stash while git is shared"; git commit -m "$MSG"`]);
 });
 
 test("a dispatch may write compact JSON that quotes a read-only git beside two programs", () => {

@@ -247,7 +247,7 @@ Each of these is allowed where its plain spelling is denied:
   value stored as one word is read as a script;
 - a `{ …; }` group, `if` or loop piped into a shell, and a pipe into a shell inside a heredoc that a shell
   runs — `{ echo 'git stash'; } | sh`, reviewers included: only the command next to the pipe is read, and
-  only on the line itself;
+  only on the line itself; nor is a here-string that command reads (`cat <<< 'git stash' | sh`);
 - redirections only zsh reads that way — `git {fd}>x stash`, `git >! x stash`, `git >>| x stash`,
   `git &>| x stash`: `{fd}` or the file's name is taken for the subcommand, which a dispatch is
   refused;
@@ -265,14 +265,18 @@ A value the line stores and expands is judged as a script when any command on th
 handed (a launcher, `.`, `source`, `trap`, find's `-exec`, an interpreter given code, or a variable as the
 command word), because the guard does not track which command receives it. A dispatch is therefore denied
 `PATTERN='git (reset|stash)'; timeout 30 rg "$PATTERN" docs`, and the main thread of a cycle too when
-the value itself reads as a `git stash` (`PATTERN='git stash'; rg "$PATTERN" docs | xargs wc`). Without
-such a command on the line both are allowed. It is left because following only shells would miss
-`ssh host "echo x; $CMD"`. Write the pattern into the search command itself.
+the value itself reads as a `git stash` (`PATTERN='git stash'; rg "$PATTERN" docs | xargs wc`). Prose
+with an apostrophe is refused there when it holds the word git, because its quotes do not close
+(`MSG="docs: don't stash while git is shared"; timeout 60 git commit -m "$MSG"`): a second piece may close
+them, so passing it let a real script through. Without such a command on the line all of these are
+allowed. It is left because following only shells would miss `ssh host "echo x; $CMD"`. Write the pattern
+or the message into the command itself, or give the message as a file.
 
 A dispatch is also denied a heredoc that writes a compact JSON array quoting a git in backticks
 (``["see `git grep` now"]``) when an interpreter given code and another program follow on the line. A
-JSON object is allowed; the array is left because an unquoted `[` starts a pattern the shell may expand
-into a command. Write the file with the Write tool.
+JSON object on one line is allowed unless its first key is empty or holds a `$` or a backslash; the array
+is left because an unquoted `[` starts a pattern the shell may expand into a command. Write the file with
+the Write tool.
 
 ### A launcher the guard does not recognise runs any git it is handed (low)
 

@@ -1411,9 +1411,9 @@ function pipedIntoShell(text, scan) {
   return firstVerdict(scriptsFedToShells(text, scan));
 }
 // The first denial among scripts the text runs, each judged once.
-function firstVerdict(scripts, judgeOne = verdict) {
+function firstVerdict(scripts) {
   for (const script of new Set(scripts)) {
-    const reason = judgeOne(script);
+    const reason = verdict(script);
     if (reason) return reason;
   }
   return null;
@@ -2144,14 +2144,6 @@ function storedScripts(text, scan, texts) {
   const parts = [text, ...scan.substitutions.map((sub) => sub.inner)].flatMap((part) => part.split(SEPARATORS));
   return parts.some((part) => runsStoredText(commandOf(part).tokens)) ? scripts : [];
 }
-// A stored value that leaves a quote open is as often prose (`Q="the guard's git rules"`) as a script, so
-// failing to parse does not deny it: the split at blanks judges the command each of its parts starts with.
-// bash runs the lines in front of that quote before it fails, so they are judged as the script they are.
-function storedVerdict(script) {
-  const open = scanShell(script) ? undefined : [...script.matchAll(BLANK_WORD)].find(([word]) => word === "'" || word === '"');
-  if (!open) return verdict(script);
-  return verdict(script.slice(0, Math.max(script.lastIndexOf("\n", open.index), 0))) ?? classifySegments(script);
-}
 
 // The substitution tripwire, unchanged in what it matches: a substitution token plus the word git
 // (and, on the main thread, the word stash) — but over the text minus what is proven data or
@@ -2208,7 +2200,7 @@ function verdict(written) {
   if (guarded && unpacksOverTheTree(text, scan, (doc) => dataDocs.includes(doc) && !heredocs.shell.includes(doc)))
     return denyReason("unpack a git archive over the working tree — name the directory with `tar -x -C <dir>`.", "");
   const texts = shellTexts(text, scan, (doc) => dataDocs.includes(doc));
-  const stored = firstVerdict(storedScripts(text, scan, texts), storedVerdict);
+  const stored = firstVerdict(storedScripts(text, scan, texts));
   if (stored) return stored;
   const dataBodies = dataDocs.map((doc) => [doc.start, doc.end, ""]);
   const readOnly = new Set(inert ? [] : scan.substitutions.filter((sub) => readOnlySubstitution(text, scan, sub)));
