@@ -2304,6 +2304,8 @@ test("a redirection of both outputs or a here-string glued to a word hides no gi
     "bash<<<'git stash'", "bash&>/dev/null<<<'git stash'", "sh>log -c 'git stash'",
     "git stash&>/dev/null", "git stash&>>log", "git&>/dev/null stash", "git push origin dev&>/dev/null", `git -C "${repo}" push origin main&>/dev/null`,
     `git -C "${repo}" push origin main&>>log`, "git -C 'my dir' stash&>/dev/null",
+    // A `"` nested in double quotes misplaces the words; the split at blanks still finds the shell.
+    `X="$(<'"')" bash>log -c 'ls / && git push origin dev'`, `X="\${Y#'"'}" bash>log -c 'ls / && git push origin dev'`,
   ], (cmd) => decideMain(cwd, cmd));
   decideAll("allow", ["git stash list&>/dev/null", "git log --format='%h&>x' stash", "git log --grep=a\\&\\>b stash", "true&>/dev/null"], (cmd) => decideMain(cwd, cmd));
   const driven = drivenDir({ live: true });
@@ -2345,11 +2347,46 @@ test("a script stored in a variable and run on the same line is judged as the sc
     `export CMD='git stash'; eval "\${CMD}"`, "CMD='git stash'; $CMD", `CMD='true; git stash'; echo "$CMD" | sh`,
     `CMD='true; git stash'; x=$(true); echo "$(eval "$CMD")"`, `bash <<'EOF'\nCMD='true; git stash'\neval "$CMD"\nEOF`,
     "X=$$'\\' git stash #'", "<<<' git stash' . /dev/stdin", "<<<'git stash' sh",
+    `CMD='git stash'; trap "$CMD" EXIT`, `CMD='true; git stash'; echo "$(eval "$CMD")"`,
   ];
-  dispatches("deny", [...stashes, `CMD='true; git reset --hard'; eval "$CMD"`, `CMD='cd . && git reset --hard'; eval "$CMD"`]);
+  dispatches("deny", [
+    ...stashes, `CMD='true; git reset --hard'; eval "$CMD"`, `CMD='cd . && git reset --hard'; eval "$CMD"`,
+    `CMD='true; git reset --hard'; perl -e "system('$CMD')"`, "echo $$'\\'; git reset --hard #'",
+  ]);
   dispatches("allow", [`CMD='true; git status'; eval "$CMD"`, "X='git stash' true", `MSG='true; git stash'; echo "$MSG"`]);
   mainThread("deny", stashes);
   mainThread("allow", [`MSG='true; git stash'; echo "$MSG"`, "X='git stash' true", `git commit -m "$MSG"`, `MSG='true; git stash'; git commit -m "$MSG"`]);
+});
+
+test("a stored value whose quotes do not close is prose unless a command of it starts with git", () => {
+  const prose = [
+    `Q="the guard's git rules"; rg -n "$Q" docs | xargs wc -l`,
+    `MSG="fix: don't run git twice"; timeout 60 node scripts/x.mjs --subject "$MSG"`,
+    `source ~/.nvm/nvm.sh; Q="the guard's git rules"; rg -n "$Q" docs`,
+  ];
+  const commit = `MSG="docs: don't stash while git is shared"; timeout 60 git commit -m "$MSG"`;
+  const stash = `CMD="git stash 'x"; $CMD`;
+  const reset = `CMD="true; git reset --hard 'x"; eval "$CMD"`;
+  const lineBefore = `CMD="echo git stash | sh\necho '"; eval "$CMD"`; // bash runs the whole lines first
+  dispatches("allow", prose);
+  dispatches("deny", [stash, reset, lineBefore]);
+  mainThread("allow", [commit]);
+  mainThread("deny", [stash, lineBefore]);
+  const driven = drivenDir({ live: true });
+  mainThread("allow", [commit, `MSG="docs: don't reset git by hand"; timeout 60 node x.mjs "$MSG"`], driven);
+  mainThread("deny", [stash, reset], driven);
+});
+
+test("a dispatch may write compact JSON that quotes a read-only git beside two programs", () => {
+  const written = (json) => `cat > x.json <<'E'\n${json}\nE\nnode -e 'JSON.parse(1)' && node y.mjs`;
+  dispatches("allow", [
+    written('{"q":"see `git grep` now"}'), written('{"q": "see `git grep` now"}'),
+    written('{"q":"see `git grep` now","n":1}'), written('{"q":"`git grep` now"}'),
+  ]);
+  dispatches("deny", [
+    written('{"q":"see `git stash` now"}'), written('{"$(git grep x)",y}'), written('{,"a "}"$(git grep x)"'),
+    written('{eval,"a $(git grep x)"}'), '"$(git grep x)" y', '"$(git grep x) y"', '{"$(git grep x)",}', '{"q":,}"$(git grep x)"',
+  ]);
 });
 
 test("a shell that reads a pipe or a here-string is one whatever redirection is glued to it", () => {
@@ -2382,7 +2419,7 @@ test("text piped into a shell is judged as the script it is", () => {
   ]);
   dispatches("allow", ["echo 'true;ls' | sh", "printf 'a;b\\n' | bash"]);
   mainThread("deny", [
-    "echo 'true;git stash' | sh", "echo 'git stash;' | sh", `echo 'git -C "my dir" push origin dev' | sh`, `echo -e 'git -C "my dir" stash' | sh`,
+    "echo true ';git' stash | sh", "echo 'true;git stash' | sh", "echo 'git stash;' | sh", `echo 'git -C "my dir" push origin dev' | sh`, `echo -e 'git -C "my dir" stash' | sh`,
   ]);
   mainThread("allow", ["echo 'true;git status' | sh", `echo 'git -C "my dir" push origin feat/x' | sh`]);
 });
@@ -2408,7 +2445,7 @@ test("an escaped `;`, `&` or `|` splits no command the shell keeps whole", () =>
 });
 
 test("a blank inside an unquoted `${…}` or an array assignment hides no git", () => {
-  const stashes = ["X=${Y:-a b} git stash", "X=(a b) git stash"];
+  const stashes = ["X=${Y:-a b} git stash", "X=(a b) git stash", "X=a\\;b Y=${Z:-c d} git stash"];
   dispatches("deny", [
     "X=${Y:-a b} git reset --hard", ...stashes, "X=(a b) git checkout -- .", "X=${Y:-${Z:-a b} c} git reset --hard",
     'X=${Y:-"a } b"} git reset --hard', "X=(a\nb) git reset --hard", "X=${Y:-a;b} git reset --hard",

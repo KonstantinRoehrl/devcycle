@@ -69,7 +69,9 @@
 // that assembles the word `git` (`G=git; $G reset --hard`, `${x}git …`, `git${IFS}reset …`, zsh's
 // `=git` EQUALS form), an ANSI-C `$'…'` body that spells it, or the blank or separator in front of it,
 // with a numeric escape (`$'\x67it' …`), a script a variable gets from `read`, `printf -v` or a loop
-// and the line then runs, a shell FUNCTION or
+// and the line then runs, a command kept in an array and run from it (`c=(git reset --hard); "${c[@]}"`),
+// a `{ …; }` group, `if` or loop piped into a shell (`{ echo 'git reset --hard'; } | sh`), a pipe into a
+// shell inside a heredoc that a shell runs, a shell FUNCTION or
 // `case` label that hides it (`f(){ git reset; }; f`, `case x in *) git reset;; esac`, and so a `tar` in
 // a `case` branch of the command itself), a
 // metacharacter glued flush against a neighbour (`f(){`), and a git OBFUSCATED by a backslash or
@@ -1308,6 +1310,9 @@ function readOnlyBody(inner) {
 }
 // Stands for the substitution in its segment, so the words around it can be read.
 const SUBSTITUTED = "\u0001";
+// A command word that is a whole JSON object (`{"q":…}`) starts with its key, through a brace list too, so
+// a substitution further on never names what runs.
+const JSON_OBJECT = /^\{"[^"\\$`\u0001]+":[\s\S]*\},?$/;
 // Whether the substitution's output is run as code or becomes a git's command, subcommand or options
 // before the subcommand: the segment holding it, read with the substitution as one opaque word, must
 // not be headed by it, by eval/source/./a launcher or an interpreter's code option, and a git
@@ -1326,7 +1331,7 @@ function outputStaysData(text, scan, sub) {
     if (!tokens.length) return true;
     if (raw.slice(0, raw.length - stripped.length).some((word) => word.includes(SUBSTITUTED))) return false;
     const head = normalizeHead(tokens[0]);
-    if (tokens[0].includes(SUBSTITUTED) || head === "eval" || head === "source" || head === "." || WRAPPERS.has(head) || launchesCommand(tokens)) return false;
+    if ((tokens[0].includes(SUBSTITUTED) && !JSON_OBJECT.test(tokens[0])) || head === "eval" || head === "source" || head === "." || WRAPPERS.has(head) || launchesCommand(tokens)) return false;
     if (head !== "git") return true;
     const { i } = gitSubcommand(tokens);
     return !tokens.slice(0, i + 1).some((word) => word.includes(SUBSTITUTED)) && gitOnlyReads(tokens, i) && gitIsInert(tokens);
@@ -1406,9 +1411,9 @@ function pipedIntoShell(text, scan) {
   return firstVerdict(scriptsFedToShells(text, scan));
 }
 // The first denial among scripts the text runs, each judged once.
-function firstVerdict(scripts) {
+function firstVerdict(scripts, judgeOne = verdict) {
   for (const script of new Set(scripts)) {
-    const reason = verdict(script);
+    const reason = judgeOne(script);
     if (reason) return reason;
   }
   return null;
@@ -2139,6 +2144,14 @@ function storedScripts(text, scan, texts) {
   const parts = [text, ...scan.substitutions.map((sub) => sub.inner)].flatMap((part) => part.split(SEPARATORS));
   return parts.some((part) => runsStoredText(commandOf(part).tokens)) ? scripts : [];
 }
+// A stored value that leaves a quote open is as often prose (`Q="the guard's git rules"`) as a script, so
+// failing to parse does not deny it: the split at blanks judges the command each of its parts starts with.
+// bash runs the lines in front of that quote before it fails, so they are judged as the script they are.
+function storedVerdict(script) {
+  const open = scanShell(script) ? undefined : [...script.matchAll(BLANK_WORD)].find(([word]) => word === "'" || word === '"');
+  if (!open) return verdict(script);
+  return verdict(script.slice(0, Math.max(script.lastIndexOf("\n", open.index), 0))) ?? classifySegments(script);
+}
 
 // The substitution tripwire, unchanged in what it matches: a substitution token plus the word git
 // (and, on the main thread, the word stash) — but over the text minus what is proven data or
@@ -2195,7 +2208,7 @@ function verdict(written) {
   if (guarded && unpacksOverTheTree(text, scan, (doc) => dataDocs.includes(doc) && !heredocs.shell.includes(doc)))
     return denyReason("unpack a git archive over the working tree — name the directory with `tar -x -C <dir>`.", "");
   const texts = shellTexts(text, scan, (doc) => dataDocs.includes(doc));
-  const stored = firstVerdict(storedScripts(text, scan, texts));
+  const stored = firstVerdict(storedScripts(text, scan, texts), storedVerdict);
   if (stored) return stored;
   const dataBodies = dataDocs.map((doc) => [doc.start, doc.end, ""]);
   const readOnly = new Set(inert ? [] : scan.substitutions.filter((sub) => readOnlySubstitution(text, scan, sub)));
