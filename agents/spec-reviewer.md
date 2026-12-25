@@ -38,6 +38,6 @@ list, one line per confirmed claim, exactly
 `paths: none` for a claim no file backs; the coordinator saves this list for planning.
 
 Shape it per `${CLAUDE_PLUGIN_ROOT}/references/output.md`. A claim you call verified names its
-command, as `${CLAUDE_PLUGIN_ROOT}/references/evidence.md` § Authored claims asks of every
-load-bearing claim. Your model is the coordinator's to name at dispatch: the session tier
-(`${CLAUDE_PLUGIN_ROOT}/references/model-routing.md` § Model tiers).
+command, as `node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/evidence.md authored-claims`
+asks of every load-bearing claim. Your model is the coordinator's to name at dispatch:
+the session tier (`references/model-routing.md` § Model tiers).

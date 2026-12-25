@@ -17,6 +17,18 @@ are evidence of their moment — they get a forward pointer here, never a rewrit
 
 **Supersedes:** the `.nvmrc` and hygiene-sweep rows of the "Not tracked by Dependabot" table in the 2026-11-25 entry on the Claude Code versions CI tests.
 
+## 2026-12-25 — The rule against printing files through Bash is deleted (#697)
+
+**Decision:** `references/delegation.md` § Read discipline no longer forbids printing file contents through Bash. "Bound the read" and "read a file once" stay, and apply to whichever tool reads the file.
+
+**Why:** measured on local transcripts that mention devcycle, 2026-12-01 to 2026-12-25, where carry is output characters times the later requests of the same transcript up to a compaction. Print-only calls were 20.6% of main-session and 28.8% of subagent Bash carry, and mixed calls 50.3% and 36.7%, so the rule was not followed. The largest print-only result was 29,994 characters, while 2,893 of 15,805 subagent `Read` results passed 30,000. For the same whole file, `Read` returned a median 4.8% more than `cat` over 140 pairs.
+
+**Not chosen:** enforcing the rule in the Bash hook.
+
+**Cost:** a file printed through Bash may be read again more often. Whole files were read again in 5.3% of subagent `cat` calls against 0.4% of `Read` calls (2.3% against 0.4% in main sessions), which is 0.6% and 0.2% of Bash carry.
+
+**Unverified:** whether total cost changes, which needs new sessions.
+
 ## 2026-12-24 — A measured size ceiling sits 5% above its figure (#739)
 
 **Decision:** every measured ceiling in `tests/fixtures/surface-budget.json` and `context-budget.json` is its figure plus 5%, rounded up. Growth inside the headroom needs no fixture edit and no entry here. Crossing a ceiling fails `validate.mjs` and is the review trigger: trim, or raise the ceiling to the new figure plus 5% with a `budget:` line. `--check-raises` also fails a raise above that, and `--lower` brings a ceiling down to it after a trim. The hand-set line caps `commandMax`, `playbookMax` and `repoSkillMax` are unchanged.

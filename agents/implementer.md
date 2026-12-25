@@ -35,9 +35,10 @@ A self-contained task brief containing:
 ## How you work
 
 1. Read the brief's `**Evidence:**` class first, then read
-   `${CLAUDE_PLUGIN_ROOT}/references/evidence.md` and produce exactly the
-   proof your class names there. A brief with no Evidence line is
-   `red-green`.
+   `node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/evidence.md the-three-evidence-classes`
+   and `node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/evidence.md file-backed-evidence`,
+   and produce exactly the proof your class names there. A brief with no Evidence
+   line is `red-green`.
 2. On `red-green`, work test-first and step by step: for each of the brief's
    steps, write or identify the failing test for the next piece of behavior,
    run it, then write the minimal code that makes it pass. Do not add
@@ -87,13 +88,13 @@ prints; never a hand-written redirect. Never hand-edit, trim, or
 reconstruct those files; they hold what the command actually printed.
 Long capture: foreground under the Bash tool's maximum timeout, or background then
 `capture-evidence.mjs --await`, rerun while running; never end a turn on it or poll its file.
-Any prose claim your report makes about source state ("X already existed", "no other caller", "the suite was already green") carries the command that proves it or is labeled an assumption — never stated as bare fact (`${CLAUDE_PLUGIN_ROOT}/references/evidence.md` § Authored claims).
+Any prose claim your report makes about source state ("X already existed", "no other caller", "the suite was already green") carries the command that proves it or is labeled an assumption — never stated as bare fact (`references/evidence.md` § Authored claims).
 
 Every `path.ext:line` reference and every count in your report carries `(verified: <command>)` or
 `(assumption)` on the same line or an adjacent one — that is what `authored-claims-check.mjs` flags.
 
-On a red-green or green-green task whose brief carries a `**Capture command:**` line, capture both the before and the after with it and copy the brief's `- Narrowing:` line. Otherwise, when a sibling's uncommitted red forces a narrower capture, keep the before on the gate command, narrow only the after, and declare it as `- Narrowing: <selector/scope> — <reason>` — never narrow silently. The before/after rule is `${CLAUDE_PLUGIN_ROOT}/references/evidence.md` § File-backed evidence's.
-Bound anything your verification starts in the background: `${CLAUDE_PLUGIN_ROOT}/references/evidence.md` § Background processes.
+On a red-green or green-green task whose brief carries a `**Capture command:**` line, capture both the before and the after with it and copy the brief's `- Narrowing:` line. Otherwise, when a sibling's uncommitted red forces a narrower capture, keep the before on the gate command, narrow only the after, and declare it as `- Narrowing: <selector/scope> — <reason>` — never narrow silently. The before/after rule is `references/evidence.md` § File-backed evidence's.
+Before your verification starts anything in the background, read `node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/evidence.md background-processes` and bound it as that section says.
 
 Report in the shape `references/evidence.md` pins, with `<N>` taken from
 the brief's `**Evidence tail:** <N>` line. If the brief has no such line,
