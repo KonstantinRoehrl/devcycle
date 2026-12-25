@@ -20,13 +20,14 @@ const { toPosixPath } = platform;
 
 const HOOK = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "hooks", "block-destructive-git.mjs");
 
-// Spawns the hook with a crafted PreToolUse stdin; returns the decision and the deny reason.
-function decideRaw(input) {
-  const r = spawnSync("node", [HOOK], { input: JSON.stringify(input), encoding: "utf8" });
+// Spawns the hook with a crafted PreToolUse stdin; returns the decision and its reason. The plugin option
+// the hook reads is only what a case sets, never the one of the session that runs the suite.
+function decideRaw(input, { CLAUDE_PLUGIN_OPTION_GITPOLICY } = {}) {
+  const r = spawnSync("node", [HOOK], { input: JSON.stringify(input), encoding: "utf8", env: { ...process.env, CLAUDE_PLUGIN_OPTION_GITPOLICY } });
   assert.equal(r.status, 0, `hook exited ${r.status}, stderr: ${r.stderr}`);
   if (r.stdout.trim() === "") return { decision: "allow", reason: "" };
   const out = JSON.parse(r.stdout).hookSpecificOutput ?? {};
-  return { decision: out.permissionDecision === "deny" ? "deny" : "allow", reason: out.permissionDecisionReason ?? "" };
+  return { decision: out.permissionDecision ?? "allow", reason: out.permissionDecisionReason ?? "" };
 }
 
 // Returns "deny" or "allow" for a given agent_type + Bash command.
@@ -2751,4 +2752,68 @@ test("a script nested in substitutions is judged well inside the hook's timeout 
   assert.equal(decideMain(cwd, `${'sh -c "$('.repeat(40)}git status${')"'.repeat(40)}`), "allow");
   assert.equal(decideMain(cwd, `${'sh -c "$('.repeat(40)}git reset --hard${')"'.repeat(40)}`), "deny");
   assert.ok(Date.now() - started < 3000, `took ${Date.now() - started} ms`);
+});
+
+// #732: `gitPolicy: local-commits-only` keeps devcycle from pushing on its own. The user may still push:
+// the main thread's push is put to them, an agent's is denied.
+const LOCAL_ONLY = { CLAUDE_PLUGIN_OPTION_GITPOLICY: "local-commits-only" };
+function policyRepo(policy) {
+  const repo = topicRepo();
+  writeFileSync(join(repo.cwd, ".devcycle", "state.md"),
+    `${stateAt("finish")}- branch: feat/thing (cut from main at 0000000)\n${policy ? `- knobs: profile=standard gitPolicy=${policy} docTrackingPolicy=standard\n` : ""}`);
+  return repo;
+}
+const under = (input, env = {}) => (command) => decideRaw({ ...input, tool_input: { command } }, env).decision;
+
+test("under local-commits-only a push or a new pull request asks the user, and is denied to an agent (#732)", () => {
+  const { cwd } = policyRepo("local-commits-only");
+  const pushes = ["git push -u origin feat/thing", "git push --force", "gh pr create", "gh pr new --fill", "gh -R o/r pr create", "rtk gh pr create", "timeout 9 gh pr create", "url=$(gh pr create --fill)",
+    "sh -c 'git push origin feat/thing'", "git push && echo ok", "gh pr create --head feat/thing"];
+  decideAll("ask", pushes, under({ cwd }));
+  for (const agent_type of [IMPLEMENTER, "general-purpose"]) decideAll("deny", pushes, under({ cwd, agent_type, agent_id: "agent-1" }));
+  const { reason } = decideRaw({ cwd, tool_input: { command: "git push --force" } });
+  assert.match(reason, /gitPolicy is local-commits-only, so devcycle does not push on its own\. Confirm to run this git push\. command: git push --force$/);
+});
+
+test("a pull request behind a chain of launchers, or with a head the shell fills in, is still asked about (#732)", () => {
+  const { cwd } = policyRepo("local-commits-only");
+  const opens = ["nice timeout 9 gh pr create", "env rtk gh pr create", 'gh pr create --head "$B"', 'gh pr create --head="$(git branch --show-current)"', "gh pr create -H=feat/thing"];
+  decideAll("ask", opens, under({ cwd }));
+  decideAll("deny", opens, under({ cwd, agent_type: IMPLEMENTER, agent_id: "agent-1" }));
+  decideAll("allow", ["gh pr create -H=chore/findings", "gh pr create --head=chore/findings"], under({ cwd }));
+});
+
+test("a question never softens a denial on the same line (#732)", () => {
+  const { cwd } = policyRepo("local-commits-only");
+  decideAll("deny", ["git push origin main", "git push && git stash", "git stash; gh pr create", "gh pr create; git reset --hard"], under({ cwd }));
+});
+
+test("the cycle's own knobs line decides the push policy, and the plugin option only without one (#732)", () => {
+  const ask = ["git push", "gh pr create"];
+  decideAll("allow", ask, under({ cwd: policyRepo("open-pr").cwd }, LOCAL_ONLY));
+  decideAll("ask", ask, under({ cwd: policyRepo("local-commits-only").cwd }, { CLAUDE_PLUGIN_OPTION_GITPOLICY: "open-pr" }));
+  decideAll("ask", ask, under({ cwd: policyRepo(null).cwd }, LOCAL_ONLY));
+  decideAll("allow", ask, under({ cwd: policyRepo(null).cwd }));
+  decideAll("allow", ask, under({ cwd: cycleDir(null) }, LOCAL_ONLY));
+});
+
+test("local-commits-only leaves alone what is no push of the cycle's checkout (#732)", () => {
+  const { cwd, git } = policyRepo("local-commits-only");
+  git("worktree", "add", "-q", "-b", "chore/findings", join(cwd, "wt"));
+  decideAll("allow", ["git -C wt push -u origin chore/findings", "gh pr create --head chore/findings", "gh pr create -H me:chore/findings", "gh pr view", "echo 'git push later'", "echo 'run `git push` later'",
+    "git commit -m 'git push and gh pr create'", "git commit -m \"$(echo 'run git push; gh pr create')\"", "git commit -F <(cat <<'EOF'\ngit push\ngh pr create\nEOF\n)"], under({ cwd }));
+  decideAll("allow", ["git push -u origin chore/findings", "gh pr create --fill"], under({ cwd: join(cwd, "wt") }));
+});
+
+test("a quoted wildcard refspec is denied like a bare one (#732)", () => {
+  const { cwd } = topicRepo();
+  decideAll("deny", ["git push origin '+refs/heads/*:refs/heads/*'", 'git push origin "refs/heads/*"', "git push origin +refs/heads/*:refs/heads/*"], under({ cwd }));
+});
+
+test("main and master stay protected where origin/HEAD names another branch (#732)", () => {
+  const { cwd, git } = topicRepo();
+  git("update-ref", "refs/remotes/origin/develop", "HEAD");
+  git("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/develop");
+  decideAll("deny", ["git push origin main", "git push origin master", "git push origin develop"], under({ cwd }));
+  decideAll("allow", ["git push origin feat/thing"], under({ cwd }));
 });

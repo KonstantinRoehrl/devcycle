@@ -82,16 +82,20 @@ and silently runs every knob at its fallback. [`docs/platform-notes.md`](../plat
 The remaining sixteen knobs above are secondary to `profile` — most runs never touch them.
 
 **`gitPolicy`** is the pipeline's blast radius: `local-commits-only` means it only ever
-commits on a local branch and hands it to you (never pushes); `push-allowed` lets it push
+commits on a local branch and hands it to you; `push-allowed` lets it push
 the branch (never merge); `open-pr` lets it push and open a pull request (never merge that
 either). Merging is always yours.
+
+Under `local-commits-only` devcycle does not push on its own. A push or `gh pr create` you ask
+for during a cycle shows you a permission prompt first; in an unattended run, where nobody can
+answer, it is refused.
 
 Configuring `push-allowed` or `open-pr` doesn't guarantee a push happens: the finish
 stage also checks two things outside this config before it pushes anything — whether
 your Claude Code permission settings deny `git push`, and whether the cycle ran on the
 repo's default branch (direct pushes there are never allowed) — and falls back to
 `local-commits-only` behavior for that run if either is true, stating why in the finish
-stage's output. `local-commits-only` is unaffected either way; it never pushes.
+stage's output. `local-commits-only` is unaffected either way.
 
 **`onDeviceGate`** governs the last verification. The stage launches the app itself, and every
 checklist item is tagged by what can settle it: `structural` (DOM, CSS values, exact text), which

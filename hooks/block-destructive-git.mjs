@@ -50,10 +50,10 @@
 // operands are read past to the command it runs, an interpreter's code included; a command word that is
 // a substitution naming git (`$(which git)`) is read as git, and so is the variable `$GIT` as a command's first word (not behind a
 // launcher); and `rtk` is a transparent launcher whose git is classified like any other.
-// Scope is git, plus two non-git rules: for the guarded origins below, no until/while loop that sleeps
-// (hooks/lib/poll-guard.mjs); and for those and the main thread of a cycle, no live `$(jobs -p)`, which is
-// empty under zsh. Other non-git commands (tests, greps) are allowed. A cycle is active while a
-// .devcycle/state.md above the call's cwd reports a stage other than done. Guarded by the allowlist: every
+// Scope is git, the `gh pr create` of the push policy below, plus two non-git rules: for the guarded origins
+// below, no until/while loop that sleeps (hooks/lib/poll-guard.mjs); and for those and the main thread of a
+// cycle, no live `$(jobs -p)`, which is empty under zsh. Other non-git commands (tests, greps) are allowed.
+// A cycle is active while a .devcycle/state.md above the call's cwd reports a stage other than done. Guarded by the allowlist: every
 // devcycle agent (#646, below), and any other subagent (a call carrying `agent_id`) while a cycle is active
 // (#732). A call that is neither is the main thread, in a session started with `--agent` too. In a cycle
 // it may not run `git stash`, push to a protected branch (or one the guard cannot resolve), or move a branch
@@ -63,9 +63,13 @@
 // rebase there. Under either, a git whose subcommand the guard cannot read is denied; so is a reset or
 // clean whose options it cannot read, and in a cycle a restore or rm too. What a substitution runs is
 // judged there as the commands it holds, what it prints only where a shell runs it, and the line around it
-// with the substitution as one word, so a commit message naming a hard reset passes. No other subagent is
-// guarded. Of `worktree` only `list` is read-only, and no scratch checkout is an exception: the
-// per-commit proof makes its own inside scripts/task-commit.mjs, whose child processes a Bash-tool hook
+// with the substitution as one word, so a commit message naming a hard reset passes.
+// While the cycle's `gitPolicy` is `local-commits-only` (the state file's `knobs:` line, else the plugin
+// option) devcycle pushes nothing on its own: the main thread's push or `gh pr create` of the cycle's checkout
+// is put to the user (`permissionDecision: "ask"`) once nothing on the line is denied, and a guarded
+// dispatch's is denied.
+// No other subagent is guarded. Of `worktree` only `list` is read-only, and no scratch checkout is an
+// exception: the per-commit proof makes its own inside scripts/task-commit.mjs, whose child processes a Bash-tool hook
 // never sees. A dispatch that needs a clean tree unpacks `git archive` into a directory it names; a
 // command that archives a commit and extracts a `tar` naming none is denied.
 //
@@ -115,8 +119,8 @@
 // of these needs a shell-grade tokenizer, whose maintenance cost outweighs the evasion it stops for
 // this threat model; if the origins ever stop being cooperative, that trade is what to revisit.
 // The main thread's rules leave more open than the allowlist does — an interpreter's code, a path a
-// variable supplies, a `cd` in front, git settings that rebase or autostash: docs/known-issues.md § Git
-// guard lists them.
+// variable supplies, a `cd` in front, git settings that rebase or autostash, a pull request opened some way
+// other than `gh pr create`: docs/known-issues.md § Git guard lists them.
 import { spawnSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, realpathSync } from "node:fs";
 import { dirname, isAbsolute, join, resolve, sep } from "node:path";
@@ -163,16 +167,11 @@ function isGuardedOrigin(origin) {
   return name !== null && name !== "" && !EXEMPT_AGENT_TYPES.includes(name);
 }
 const allow = () => process.exit(0); // no output = defer to normal permission flow
-const deny = (reason) => {
-  process.stdout.write(JSON.stringify({
-    hookSpecificOutput: {
-      hookEventName: "PreToolUse",
-      permissionDecision: "deny",
-      permissionDecisionReason: reason,
-    },
-  }));
+const decide = (permissionDecision, permissionDecisionReason) => {
+  process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision, permissionDecisionReason } }));
   process.exit(0);
 };
+const deny = (reason) => decide("deny", reason);
 
 // The main thread keeps its git, since the coordinator legitimately commits, switches branches and merges.
 // While a cycle is active it is refused a stash, which discards every in-flight implementer's uncommitted
@@ -190,6 +189,13 @@ function activeCycleStage() {
   return stage && stage !== "done" ? stage : null;
 }
 const cycleStage = activeCycleStage();
+// `gitPolicy` as the finish stage reads it, from the cycle's own `knobs:` line; the plugin option stands in
+// for a line without it.
+function cycleField(pattern) {
+  try { return readFileSync(stateFile, "utf8").match(pattern)?.[1]; } catch { return undefined; }
+}
+const pushNeedsConsent = cycleStage !== null &&
+  (cycleField(/^- knobs:.*?\bgitPolicy=(\S+)/m) ?? process.env.CLAUDE_PLUGIN_OPTION_GITPOLICY) === "local-commits-only";
 // Only a subagent's or a teammate's call carries `agent_id`; the main thread of a session started with
 // `--agent` carries `agent_type` alone (docs/platform-notes.md § (f)).
 const isSubagent = typeof input.agent_id === "string" && input.agent_id.trim() !== "";
@@ -472,6 +478,8 @@ function pushRefusal(tokens, i, { dirs, gitDir, workTree }, env) {
     return name && name !== "HEAD" ? name : null;
   };
   const refspecs = positional.slice(repoOption ? 0 : 1);
+  const wildcard = refspecs.find((spec) => spec.includes("*"));
+  if (wildcard !== undefined) return `its refspec \`${wildcard}\` pushes every branch the wildcard matches, protected ones included`;
   const destinations = [];
   for (const spec of refspecs.length ? refspecs : ["HEAD"]) {
     const refspec = spec.replace(/^\+/, "");
@@ -958,7 +966,7 @@ function unwrapRtk(tokens) {
   if (call === null) return tokens;
   if (call.handed) return unwrapRtk(call.handed);
   if (call.sub === "run") return ["sh", ...call.words.slice(1)];
-  return call.sub === "git" || holdsBlank(call.words[0]) ? call.words : tokens;
+  return call.sub === "git" || call.sub === "gh" || holdsBlank(call.words[0]) ? call.words : tokens;
 }
 // `err`, `test` and `summary` join their words into a script for a shell, and `proxy` splits a lone one, so
 // a quoted blank or separator, an assignment and a reserved word count there as they do at a line's start:
@@ -1169,6 +1177,30 @@ function xargsCommand({ command, options }) {
   return replace ? command.map((word) => (word.includes(replace) ? XARGS_INPUT : word)) : [...command, XARGS_INPUT];
 }
 
+// Under `local-commits-only` devcycle pushes nothing on its own, but the user may: what the main thread is
+// about to push or open is put to them, unless something else on the line is denied; an agent's is denied.
+// `gh` has no `-C`, so it acts where the call runs; a `--head` that names another branch than the cycle's is
+// not the cycle's.
+let consent = null;
+const HEAD_GLUED = /^(?:--head=|-H=?(?=.))/;
+function opensAPullRequest(tokens) {
+  const words = [];
+  let head; // as typed: one the shell fills in may be the cycle's branch
+  for (let k = 1; k < tokens.length; k += 1) {
+    const word = normalizeArg(tokens[k]);
+    if (/^(?:-R|--repo)$/.test(word)) k += 1;
+    else if (/^(?:-H|--head)$/.test(word)) head = tokens[(k += 1)] ?? "";
+    else if (HEAD_GLUED.test(word)) head = tokens[k];
+    else if (!word.startsWith("-")) words.push(word);
+  }
+  if (words[0] !== "pr" || !["create", "new"].includes(words[1])) return false;
+  if (guarded) return true;
+  const own = cycleField(/^- branch:\s*(\S+)/m);
+  const elsewhere = head !== undefined && own !== undefined && readableWord(head) &&
+    normalizeArg(head).replace(HEAD_GLUED, "").replace(/^[^:]*:/, "") !== own;
+  return !elsewhere && actsOnTheCycle({ dirs: [] }, []);
+}
+
 // A command word that is a substitution naming git (`$(which git)`, `` `command -v git` ``) or the
 // variable $GIT, double-quoted or not, runs git as surely as the word git itself. A split at
 // blanks leaves a substitution spread over several tokens; returns how many make up the word, or 0.
@@ -1183,12 +1215,15 @@ function gitStandIn(tokens) {
   return line.slice(0, end).split(" ").length;
 }
 
-// The interpreter a launcher chain reaches, with the code it runs, or null. The chain is followed no further
+// What is judged behind a launcher chain that names no git: the interpreter it reaches, with the code it runs,
+// or, where a pull request is put to the user, its `gh`; null for anything else. The chain is followed no further
 // than a person writes one and the first word naming an interpreter taken from there, so a long one is read once.
-function codeBehind(command) {
+function judgedBehind(command) {
   let run = command;
   for (let depth = 0; depth < LAUNCHER_CHAIN && WRAPPERS.has(normalizeHead(run[0] ?? "")); depth += 1)
     run = launchedCommand(normalizeHead(run[0]), run.slice(1)).command;
+  const reached = pushNeedsConsent ? unwrapRtk(run) : [];
+  if (normalizeHead(reached[0] ?? "") === "gh") return reached;
   const at = run.findIndex(namesInterpreter);
   return at !== -1 && runsCode(run.slice(at)) ? run.slice(at) : null;
 }
@@ -1218,8 +1253,8 @@ function classifyCommand(tokens, env, moves = true) {
     const words = code ? codeWords(tokens.slice(1)) : tokens.slice(1);
     const launch = code ? null : launchedCommand(head, words);
     if (!words.some((t) => normalizeHead(t) === "git")) { // e.g. `timeout 30 npm test` → allow; `timeout 30 node -e '…'` is read on
-      const interpreter = launch && codeBehind(launch.command);
-      return interpreter && classifyCommand(interpreter, [], moves);
+      const behind = launch && judgedBehind(launch.command);
+      return behind && classifyCommand(behind, [], moves);
     }
     // `command -v git` and `command -V git` say where git is and run nothing.
     if (head === "command" && (launch.options.has("-v") || launch.options.has("-V"))) return null;
@@ -1230,6 +1265,10 @@ function classifyCommand(tokens, env, moves = true) {
         "a git behind a shell wrapper can hide one (deny-on-ambiguity)."
       );
     return launch && classifyCommand(head === "xargs" ? xargsCommand(launch) : launch.command, [], moves && !OPENS_A_QUOTE.test(launch.command[0] ?? ""));
+  }
+  if (head === "gh" && pushNeedsConsent && (guarded || moves) && opensAPullRequest(tokens)) {
+    if (guarded) return denyReason("open a pull request while the cycle's gitPolicy is local-commits-only. Report that it needs opening and leave it to the main session.", "");
+    consent ??= "this pull request";
   }
   // Whether the command names git is tested once, as CLOSER is, however many exports it holds.
   if (guarded && EXPORTS.has(head) && tokens.slice(1).some((a) => mayRunACommand(normalizeArg(a))) && (namesGit ??= GIT_WORD.test(command)))
@@ -1252,6 +1291,8 @@ function classifyCommand(tokens, env, moves = true) {
   if (!guarded && cycleStage !== null && normalizeHead(tokens[i] ?? "") === "push") {
     const why = pushRefusal(tokens, i, repo, env);
     if (why !== null) return denyReason("", why, "this git push");
+    // A reading that cuts a substitution into pieces may meet a push a message only names; what it runs is read apart.
+    if (pushNeedsConsent && moves && actsOnTheCycle(repo, env)) consent ??= "this git push";
   }
   const denied = guarded ? env.some((a) => mayRunACommand(normalizeArg(a))) || !gitSegmentIsReadOnly(tokens, i) : stashIsDestructive(tokens, i);
   if (denied)
@@ -1668,7 +1709,10 @@ function singleQuotedIsData(text, scan, span) {
   const segment = segmentAt(scan, span[0]);
   if (!segment || !feedsNoGit(text, segment)) return false;
   const inner = scanShell(content);
-  return inner !== null && !inner.substitutions.some((sub) => GIT_WORD.test(sub.inner)) && verdict(content) === null;
+  const asked = consent; // reading the text as a command asks nothing: it is data here
+  const passes = inner !== null && !inner.substitutions.some((sub) => GIT_WORD.test(sub.inner)) && verdict(content) === null;
+  consent = asked;
+  return passes;
 }
 
 // Text with each [start, end) span replaced (spans may nest; an inner one is dropped with its outer).
@@ -2326,11 +2370,18 @@ function substitutionTripwire(text) {
 // that does not parse is denied when it names git (on the main thread: git and stash) and otherwise
 // classified as raw text, so every spelling the normalizer already denies (`g"i"t reset`, `\git …`)
 // stays denied.
-// Each text is judged once: a script inside a substitution is reached both ways at every level it nests.
+// Each text is judged once, what it asks kept with its reason: a script inside a substitution is reached both
+// ways at every level it nests.
 const verdicts = new Map();
 function verdict(written) {
-  if (!verdicts.has(written)) verdicts.set(written, verdictOn(written));
-  return verdicts.get(written);
+  if (!verdicts.has(written)) {
+    const asked = consent;
+    consent = null;
+    verdicts.set(written, { reason: verdictOn(written), consent });
+    consent = asked;
+  }
+  consent ??= verdicts.get(written).consent;
+  return verdicts.get(written).reason;
 }
 function verdictOn(written) {
   const text = joinLines(written);
@@ -2349,8 +2400,10 @@ function verdictOn(written) {
   // On the main thread what a substitution runs is judged as the commands it holds, and the line around it
   // (further down) with each one as a word: its text may be a message that only names a git.
   const substituted = guarded ? [] : outermost(scan.substitutions);
-  if (substituted.length) {
-    const reason = firstVerdict([...substituted.map((sub) => sub.inner), ...printedIntoCode(text, scan)]);
+  // The tripwire watches for git alone, so an agent's `$(gh pr create)` is judged as the main thread's is.
+  const judged = guarded && pushNeedsConsent ? outermost(scan.substitutions).filter((sub) => /\bgh\b/.test(sub.inner)) : substituted;
+  if (judged.length) {
+    const reason = firstVerdict([...judged.map((sub) => sub.inner), ...printedIntoCode(text, scan)]);
     if (reason) return reason;
   }
   for (const { start, end } of scan.segments) {
@@ -2462,4 +2515,6 @@ function judge() {
 }
 const reason = judge();
 if (reason) deny(reason);
+if (consent !== null)
+  decide("ask", `devcycle: this cycle's gitPolicy is local-commits-only, so devcycle does not push on its own. Confirm to run ${consent}. command: ${command.slice(0, 200)}`);
 allow();

@@ -167,7 +167,8 @@ that run during execution (`defaultBranches` in `scripts/branch-names.mjs`, used
 `scripts/wave-setup.mjs` and `scripts/task-commit.mjs`) skip that step and, without `origin/HEAD`,
 treat every local branch among `git config init.defaultBranch`, `main` and `master` as the default,
 so a resume never waits on the network. A repo with none of them gets no driver: its pre-flight
-exits 3 and names the fix.
+exits 3 and names the fix. `main` and `master` are protected from a push in every repository; this
+list only decides which branch is the default.
 
 ### Dead-dispatch detection reads undocumented transcript files (low)
 
@@ -261,6 +262,15 @@ whose `cwd` has left the checkout is not guarded unless it is a devcycle agent. 
 the set are left because the pass that built it (#732) did not take them in; the rest need git's
 configuration, its ref store or a shell's own reading of the line. Stop the driver before moving a
 branch, and write git and its options plainly.
+
+### Some pull requests are opened without the question (low)
+
+Under `gitPolicy: local-commits-only` the guard sees a new pull request only as `gh pr create` or
+`gh pr new`. `gh api`, a `gh` alias, `$(which gh)`, a subcommand a variable supplies (`gh pr $VERB`)
+and `gh` run by an interpreter's code pass unasked, reviewers included. It is left because each needs
+GitHub's API, the user's `gh` configuration or a shell's own reading of the line. The reverse also
+happens: a line naming a push in a file a heredoc writes, beside a command that could run it
+(`cat > msg <<'EOF'`, then `git commit -F msg`), shows the prompt although nothing is pushed.
 
 ### Some spellings still hide a git or its subcommand (low)
 
