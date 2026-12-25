@@ -1,0 +1,11 @@
+# 7 scattered-env-read items in env DEVCYCLE_DRIVE_TOKEN
+- finding-kind: maintenance-finding
+- finding-id: scattered-env-read:78bf2769
+- culprit-kind: scattered-env-read
+- severity: low
+- confidence: verified
+- affected-files: hooks/dispatch-sensor.mjs, hooks/proceed-guard.mjs, scripts/base-proof.mjs, scripts/drive-execution.mjs, scripts/plan-bench.mjs, scripts/run-record.mjs, scripts/task-dispatch.mjs
+- first-seen: 2026-12-25
+- last-seen: 2026-12-25
+- passes: 1
+- verify: 

@@ -1,0 +1,11 @@
+# Two readers of transcript text blocks join them differently, so a handoff mark that starts a second block is missed by the depth probe
+- finding-kind: maintenance-finding
+- finding-id: semantic-duplicate:ca068149
+- culprit-kind: semantic-duplicate
+- severity: medium
+- confidence: verified
+- affected-files: scripts/depth-probe.mjs, scripts/dispatch-health.mjs
+- first-seen: 2026-12-25
+- last-seen: 2026-12-25
+- passes: 1
+- verify: 

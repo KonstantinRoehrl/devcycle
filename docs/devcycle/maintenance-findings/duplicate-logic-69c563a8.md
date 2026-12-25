@@ -1,0 +1,11 @@
+# 5 duplicate-logic items in body isObject,isPlainObject
+- finding-kind: maintenance-finding
+- finding-id: duplicate-logic:69c563a8
+- culprit-kind: duplicate-logic
+- severity: medium
+- confidence: verified
+- affected-files: scripts/claude-settings.mjs, scripts/git-policy.mjs, scripts/plan-bench.mjs, scripts/platform-sources.mjs, workflows/lib/agent-cli.js
+- first-seen: 2026-12-25
+- last-seen: 2026-12-25
+- passes: 1
+- verify: 

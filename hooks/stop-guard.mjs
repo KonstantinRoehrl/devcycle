@@ -4,9 +4,10 @@
 // next tool call. A request binds only the sessions it lists and only until STOP_TTL_MS, so a dead stop
 // command or a session started later is never blocked. Once finalize has removed the request, the
 // state file's `stopped:` row keeps the listed sessions' subagents halted; the main thread is free, so
-// /devcycle:continue works in the same session. Deny shape and fail-open follow
-// hooks/block-destructive-git.mjs: malformed input or any error is an allow, because a broken guard
-// must never brick a session. run-record.mjs loads only once a request or row is in reach.
+// /devcycle:continue works in the same session. The deny shape follows hooks/block-destructive-git.mjs.
+// Unlike that guard this one fails open, malformed input or any error being an allow: it sees every
+// tool, and a broken one must never brick a session. run-record.mjs loads only once a request or row is
+// in reach.
 import { appendFileSync, readFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { field } from "../scripts/md-field-core.mjs";

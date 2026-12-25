@@ -1,0 +1,11 @@
+# The sweep contract says two read-only dispatches write their result files, while the playbook says the coordinator saves what they return
+- finding-kind: maintenance-finding
+- finding-id: docs-drift:326bf80e
+- culprit-kind: docs-drift
+- severity: medium
+- confidence: verified
+- affected-files: references/hygiene-sweeps.md, playbooks/maintaining-the-repo.md
+- first-seen: 2026-12-25
+- last-seen: 2026-12-25
+- passes: 1
+- verify: 

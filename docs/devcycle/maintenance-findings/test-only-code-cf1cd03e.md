@@ -1,0 +1,11 @@
+# 13 test-only-code items in scripts/dream.mjs
+- finding-kind: maintenance-finding
+- finding-id: test-only-code:cf1cd03e
+- culprit-kind: test-only-code
+- severity: medium
+- confidence: verified
+- affected-files: scripts/dream.mjs
+- first-seen: 2026-12-25
+- last-seen: 2026-12-25
+- passes: 1
+- verify: 

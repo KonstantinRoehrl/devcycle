@@ -1,0 +1,11 @@
+# 1 redundant-test item in redundant tests/unit/golden-path.test.mjs#dreaming-across-sessions/sensitive-content-screening — screening belongs to the cluster, screen and recurrence step
+- finding-kind: maintenance-finding
+- finding-id: redundant-test:a129ab9f
+- culprit-kind: redundant-test
+- severity: low
+- confidence: verified
+- affected-files: tests/unit/golden-path.test.mjs
+- first-seen: 2026-12-25
+- last-seen: 2026-12-25
+- passes: 1
+- verify: 

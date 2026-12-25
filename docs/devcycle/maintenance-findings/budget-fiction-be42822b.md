@@ -1,0 +1,11 @@
+# The maintain pass's binding ceiling of 10 dispatches cannot be obeyed: its own steps need 12
+- finding-kind: maintenance-finding
+- finding-id: budget-fiction:be42822b
+- culprit-kind: budget-fiction
+- severity: medium
+- confidence: verified
+- affected-files: playbooks/maintaining-the-repo.md, playbooks/reviewing-code.md, tests/unit/maintaining-the-repo.test.mjs, docs/playbooks/maintaining-the-repo/README.md
+- first-seen: 2026-12-25
+- last-seen: 2026-12-25
+- passes: 1
+- verify: 

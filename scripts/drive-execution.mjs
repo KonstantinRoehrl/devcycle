@@ -398,7 +398,7 @@ function preflight(opts, { readList = true } = {}) {
   return ctx;
 }
 
-function sessionArgs(ctx) {
+export function sessionArgs(ctx) {
   const args = ["-p", `/devcycle:continue --drive ${ctx.stateRel}`, "--model", ctx.model];
   if (ctx.effort !== "default") args.push("--effort", ctx.effort);
   args.push("--permission-mode", "auto", "--output-format", "stream-json", "--verbose", ...ctx.surface.args);

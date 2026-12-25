@@ -1,0 +1,11 @@
+# 6 duplicate-logic items in body escape,escapeRe,escapeRegExp,escaped
+- finding-kind: maintenance-finding
+- finding-id: duplicate-logic:2d984025
+- culprit-kind: duplicate-logic
+- severity: medium
+- confidence: verified
+- affected-files: scripts/ablate.mjs, scripts/blast-radius-check.mjs, scripts/citation-grammar.mjs, scripts/hygiene-complexity.mjs, scripts/hygiene-scanners-tests.mjs, scripts/hygiene-test-units.mjs
+- first-seen: 2026-12-25
+- last-seen: 2026-12-25
+- passes: 1
+- verify: 

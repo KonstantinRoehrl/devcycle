@@ -17,7 +17,7 @@ import { OWNER_FILE, PACKAGE, bumpCurrent, parseVersions } from "./claude-code-v
 const LABEL = "canary";
 const BASE = "dev";
 const CANARY_BRANCH = "canary/claude-code-";
-const SUSPECT_STEPS = { validate_marketplace: "the marketplace validator", validate_manifest: "the manifest validator", hooks_tests: "the hooks module's tests", plugin_install: "the real plugin install", load_check: "the installed plugin's load" };
+const SUSPECT_STEPS = { validate_marketplace: "the marketplace validator", validate_manifest: "the manifest validator", hooks_tests: "the hooks module's tests", driver_flags: "the unattended driver's command-line flags", plugin_install: "the real plugin install", load_check: "the installed plugin's load" };
 const INFRASTRUCTURE_STEPS = ["install", "marketplace_add"];
 
 // A fetch can fail without Claude Code being at fault. The pin's marketplace outage and an install that

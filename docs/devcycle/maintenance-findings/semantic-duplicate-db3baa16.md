@@ -1,0 +1,11 @@
+# 1 semantic-duplicate item in semantic metaOf,readSidecar
+- finding-kind: maintenance-finding
+- finding-id: semantic-duplicate:db3baa16
+- culprit-kind: semantic-duplicate
+- severity: medium
+- confidence: verified
+- affected-files: hooks/dispatch-sensor.mjs
+- first-seen: 2026-12-25
+- last-seen: 2026-12-25
+- passes: 1
+- verify: 

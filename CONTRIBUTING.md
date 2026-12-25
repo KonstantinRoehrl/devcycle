@@ -311,7 +311,7 @@ warning instead of holding the pin back. When the only fix the current version a
 floor rejects, devcycle now depends on the newer Claude Code, so the floor rises in the same PR, with
 its decisions entry.
 
-`.github/workflows/canary.yml` runs `claude plugin validate`, the hooks tests and a real install against the latest Claude Code once a day. When that release passes while `dev` still tests an older one, it opens a bump PR into `dev` to it, labelled `canary`, so CI follows what users install. On a suspected break it opens a bump PR to that release too, or comments on an open PR that already bumps to it. It replaces its own older bump PR once a newer release passes, unless someone pushed a commit to it.
+`.github/workflows/canary.yml` runs `claude plugin validate`, the hooks tests, a check that `claude --help` still lists every flag the unattended driver passes, and a real install against the latest Claude Code once a day. `validate.yml` runs the same flag check on every PR, so the bump PR for a dropped flag fails too. When that release passes while `dev` still tests an older one, it opens a bump PR into `dev` to it, labelled `canary`, so CI follows what users install. On a suspected break it opens a bump PR to that release too, or comments on an open PR that already bumps to it. It replaces its own older bump PR once a newer release passes, unless someone pushed a commit to it.
 A bump PR closed without merging, with its branch left in place, is not opened again for that version;
 deleting the branch too starts that version afresh. A `claude --version` the canary cannot read as
 `MAJOR.MINOR.PATCH` turns its run red and leaves open PRs alone.
@@ -343,6 +343,11 @@ GitHub holds issue state: the store keeps no copy of an issue, and a pass cites 
 its report only.
 
 ## Releasing
+
+Before anything else, `node scripts/platform-sources.mjs staleness` has to exit 0: a Claude Code release
+may have changed a fact devcycle relies on.
+[`docs/platform-assumptions/sources.md`](docs/platform-assumptions/sources.md) says what each other exit
+asks for.
 
 A release starts with a **prep PR** into `dev`, titled `chore(release): prepare v<V>`, that carries
 the CHANGELOG prose and the version bump. On a branch off `origin/dev`, write the prose, run

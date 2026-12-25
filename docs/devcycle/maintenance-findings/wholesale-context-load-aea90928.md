@@ -1,0 +1,11 @@
+# Every task-reviewer and implementer dispatch is told to read whole references for one section each, about 4,700 unused words per task and round
+- finding-kind: maintenance-finding
+- finding-id: wholesale-context-load:aea90928
+- culprit-kind: wholesale-context-load
+- severity: medium
+- confidence: verified
+- affected-files: agents/task-reviewer.md, agents/implementer.md, agents/red-team-reviewer.md, playbooks/executing-waves.md
+- first-seen: 2026-12-25
+- last-seen: 2026-12-25
+- passes: 1
+- verify: 
