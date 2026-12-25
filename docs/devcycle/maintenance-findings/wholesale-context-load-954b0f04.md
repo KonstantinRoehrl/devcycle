@@ -1,0 +1,11 @@
+# Every non-execution resume reads all 3,354 words of resume.md for a 183-word ownership check that the next step's script runs anyway
+- finding-kind: maintenance-finding
+- finding-id: wholesale-context-load:954b0f04
+- culprit-kind: wholesale-context-load
+- severity: medium
+- confidence: verified
+- affected-files: commands/continue.md, references/resume.md, scripts/resume-check.mjs
+- first-seen: 2026-12-25
+- last-seen: 2026-12-25
+- passes: 1
+- verify: 

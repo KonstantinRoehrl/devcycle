@@ -1,0 +1,11 @@
+# 1 semantic-duplicate item in semantic inFlightFiles,wavePosition
+- finding-kind: maintenance-finding
+- finding-id: semantic-duplicate:90e3d2d0
+- culprit-kind: semantic-duplicate
+- severity: medium
+- confidence: verified
+- affected-files: scripts/drive-execution.mjs
+- first-seen: 2026-12-25
+- last-seen: 2026-12-25
+- passes: 1
+- verify: 

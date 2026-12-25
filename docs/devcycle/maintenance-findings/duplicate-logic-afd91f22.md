@@ -1,0 +1,11 @@
+# 6 duplicate-logic items in body git,gitIn
+- finding-kind: maintenance-finding
+- finding-id: duplicate-logic:afd91f22
+- culprit-kind: duplicate-logic
+- severity: medium
+- confidence: verified
+- affected-files: scripts/always-on-cost.mjs, scripts/budget-decisions.mjs, scripts/context-report.mjs, scripts/resume-check.mjs, scripts/spec-claims.mjs, scripts/ticket-readiness.mjs
+- first-seen: 2026-12-25
+- last-seen: 2026-12-25
+- passes: 1
+- verify: 

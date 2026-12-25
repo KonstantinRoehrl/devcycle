@@ -1,0 +1,11 @@
+# Churn counts every released change twice: 38-44% of the sweep's churn rows are release squashes replayed through the back-merge
+- finding-kind: maintenance-finding
+- finding-id: measurement-rot:e153e74f
+- culprit-kind: measurement-rot
+- severity: medium
+- confidence: verified
+- affected-files: scripts/hygiene-sweep.mjs, agents/history-inspector.md, scripts/hygiene-complexity.mjs, references/hygiene-sweeps.md
+- first-seen: 2026-12-25
+- last-seen: 2026-12-25
+- passes: 1
+- verify: 

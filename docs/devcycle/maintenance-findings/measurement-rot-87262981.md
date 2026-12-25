@@ -1,0 +1,11 @@
+# Fix-typed commits bundle features, so fix share overstates defect pressure
+- finding-kind: maintenance-finding
+- finding-id: measurement-rot:87262981
+- culprit-kind: measurement-rot
+- severity: low
+- confidence: verified
+- affected-files: agents/history-inspector.md, scripts/hygiene-sweep.mjs
+- first-seen: 2026-12-25
+- last-seen: 2026-12-25
+- passes: 1
+- verify: 

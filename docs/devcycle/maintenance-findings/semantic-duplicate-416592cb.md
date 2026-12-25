@@ -1,0 +1,11 @@
+# One literal null line in a run record makes every later once-only append for that run throw, because task-ledger keeps its own copy of the shared reader
+- finding-kind: maintenance-finding
+- finding-id: semantic-duplicate:416592cb
+- culprit-kind: semantic-duplicate
+- severity: medium
+- confidence: verified
+- affected-files: scripts/task-ledger.mjs, scripts/run-record.mjs, scripts/jsonl.mjs
+- first-seen: 2026-12-25
+- last-seen: 2026-12-25
+- passes: 1
+- verify: 

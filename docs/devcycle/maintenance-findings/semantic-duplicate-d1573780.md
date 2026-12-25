@@ -1,0 +1,11 @@
+# 1 semantic-duplicate item in semantic dispatchRecordPath,openRecords
+- finding-kind: maintenance-finding
+- finding-id: semantic-duplicate:d1573780
+- culprit-kind: semantic-duplicate
+- severity: medium
+- confidence: verified
+- affected-files: scripts/task-dispatch.mjs
+- first-seen: 2026-12-25
+- last-seen: 2026-12-25
+- passes: 1
+- verify: 
