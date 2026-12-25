@@ -279,7 +279,9 @@ test("validate: every job after changes checks out the commit it recorded", () =
     const job = body.join("\n");
     // A job that runs on pull requests only never sees a release or the weekly run, so it keeps the event's own commit.
     if (/^ {4}if: github\.event_name == 'pull_request'/m.test(job)) continue;
-    assert.match(job, /^ {10}ref: \$\{\{ needs\.changes\.outputs\.commit \|\| github\.event_name == 'schedule' && 'dev' \|\| github\.ref \}\}$/m,
+    // `ci-passed` runs even when `changes` failed and recorded nothing, so it also takes the commit Release passed.
+    const passed = id === "ci-passed" ? "inputs\\.commit \\|\\| " : "";
+    assert.match(job, new RegExp(`^ {10}ref: \\$\\{\\{ needs\\.changes\\.outputs\\.commit \\|\\| ${passed}github\\.event_name == 'schedule' && 'dev' \\|\\| github\\.ref \\}\\}$`, "m"),
       `${id} checks out the branch tip, which can be newer than the commit Release tags`);
     assert.match(job, /^ {4}needs: (?:changes|\[(?:[\w-]+, )*changes(?:, [\w-]+)*\])$/m, `${id} reads the recorded commit without needing the changes job`);
   }
