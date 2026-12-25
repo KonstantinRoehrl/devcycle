@@ -1228,6 +1228,7 @@ test("a stash deny keeps its own wording, and a guarded dispatch still may not p
 // pairs what passes with its closest spelling that must not.
 const heredoc = (reader, body, after = "") => `${reader} <<'EOF'\n${body}\nEOF${after}`;
 const PY_RESET = "import subprocess\nsubprocess.run(['git','reset','--hard'])";
+const PY_OS_RESET = "import os\nos.system(\"git reset --hard\")";
 // Every row is asked before the assertion, so a red run names all the rows that differ, not the first.
 function decideAll(want, commands, ask) {
   assert.deepEqual(commands.filter((cmd) => ask(cmd) !== want), [], `expected ${want} for each of these`);
@@ -2479,4 +2480,171 @@ test("a line of ten thousand quoted words is judged well inside the hook's timeo
     assert.equal(decideMain(cwd, command), "allow");
     assert.ok(Date.now() - started < 3000, `took ${Date.now() - started} ms`);
   }
+});
+
+// #732: what the read-only allowlist let through although it writes or can run a command, each table
+// beside the closest spelling that only reads.
+const reviewer = (want, commands) => decideAll(want, commands, (cmd) => decide(REVIEWER, cmd));
+
+test("a dispatch's symbolic-ref, remote and config pass only in the forms that read (#732)", () => {
+  reviewer("deny", [
+    "git symbolic-ref HEAD refs/heads/main", "git symbolic-ref -d HEAD", "git symbolic-ref -m x HEAD refs/heads/y",
+    "git remote -v remove origin", "git remote --verbose update", "git config -- core.worktree --list", "git config a.b --list c", "git config --get a --unset b",
+  ]);
+  reviewer("allow", [
+    "git symbolic-ref HEAD", "git symbolic-ref --quiet --short refs/remotes/origin/HEAD", "git remote", "git remote -v", "(git remote -v)", "git remote show origin",
+    "git config --get user.name", "git config --global --get user.name", "git config -f x --get a.b", "git config --file=x --list", "git config --type bool --get a.b", "git config -l",
+  ]);
+});
+
+test("a dispatch's read-only git may carry nothing that writes a file or makes it run a command (#732)", () => {
+  reviewer("deny", [
+    'git diff "--output=a.txt"', "git diff '--output' a.txt", "git log --author x --output=y",
+    "git -c diff.external=rm diff", "git -c core.pager=cat log", "git --config-env=a.b=C diff", "git --exec-path=/tmp/x diff",
+    "git grep -Orm TODO", "git grep -nO TODO", "git grep --open-files-in-pager=rm TODO",
+    "GIT_EXTERNAL_DIFF=rm git diff", "GIT_PAGER=less git log", "PAGER='sh x' git log", "GIT_CONFIG_COUNT=1 git diff", "export GIT_EXTERNAL_DIFF=rm; git diff",
+  ]);
+  reviewer("allow", [
+    'git grep -n -e "--output=" -- hooks', 'git log --grep "--output"', "git log -S --output= -- x", "git diff -- --output=x", "git --no-pager log", "git grep -n TODO", "git grep -e O TODO",
+    "GIT_DIR=.git git status", "GIT_OPTIONAL_LOCKS=0 git status", "GIT_PAGER=cat git log", "PAGER= git log", "FOO=1 git status", "export GIT_EXTERNAL_DIFF=rm",
+  ]);
+});
+
+// A quote, a backslash or a closing mark can be part of the word git receives: `-S)` is `-S` with its
+// value attached and `--)` does not end the options, so git reads the `--output` behind them.
+test("only an option typed exactly ends the reading for --output or takes it as a value (#732)", () => {
+  reviewer("deny", [
+    "git log '-S)' --output=hooks/x.mjs", "git diff '-G}' --output=x", "git log -S\\' --output=x", "git log -S\"'\" --output=x", "git log -S\\\\ --output=x",
+    "git log -S} --output=x", "git diff '--}' --output=x", "git log '--)' --output=x", "git log --\\' --output=x", `echo "$(git log '-S)' --output=x)"`,
+    "git diff $'--output=x'", 'git diff $"--output=x"',
+    // Only `diff` and `log` are read past an `--output`.
+    "git add -- -N --output=x", "git shortlog HEAD -- --output=x",
+  ]);
+  reviewer("allow", ["git log -S --output= -- x", "git diff -- --output=x", "git diff -- --output=x | head", 'git log --grep "--output"', "(git diff HEAD)"]);
+});
+
+// The guard cuts a read-only substitution out before it reads the words, and a redirection, a zsh glob
+// qualifier or a brace can take a word away, so what stands in front of a `--` or a `-S` may be an option.
+test("--output is not read past where a word of the command may be gone (#732)", () => {
+  reviewer("deny", [
+    "git shortlog HEAD $(git log -1 --format=%x2dO) -- --output=x", "git diff $(git log -1 --format=%x2dO) -S --output=x",
+    "git log `git log -1 --format=%x2dO` -S --output=x", "git diff -O {v}>f -S --output=x", "git log -S {v}>f -- --output=x",
+    "git diff -O >! f -- --output=x", "git log -O &>| f -- --output=x", "git diff -O zz(N) -S --output=x",
+    "(git diff -- --output=x)", "git diff -- --output=x 2>/dev/null",
+  ]);
+  reviewer("allow", ["git diff $(git log -1 --format=%x2dO) -S", "git diff -S x > f", "git grep -n -e x -- hooks 2>/dev/null"]);
+});
+
+// `git log` takes `-L <range>` and `--decorate-refs <p>` out before it reads the rest, so `--grep -L r -S`
+// reaches it as `--grep -S`: `--grep` takes `-S`, and the `--output` behind them is an option.
+test("-S and --grep take the next word past an --output only as the first word (#732)", () => {
+  reviewer("deny", [
+    "git log --grep --decorate-refs z -S --output=hooks/x.mjs", "git log -S --decorate-refs z --grep --output=hooks/x.mjs",
+    "git log --grep -L 1,1:README.md -S --output=hooks/x.mjs", "git log -S --decorate-refs-exclude z --grep --output=hooks/x.mjs",
+    "git log -p --grep --decorate-refs z -S --output x",
+  ]);
+  reviewer("allow", [
+    "git log --grep --output=hooks/x.mjs", "git log -S --output x", "git log --decorate-refs z -- --output=x",
+    "git log -L 1,1:README.md -- --output=x",
+  ]);
+});
+
+// The same words hide `git grep -O` behind an option that only looks as if it took the next one.
+test("only an option typed exactly takes git grep's next word as its value (#732)", () => {
+  reviewer("deny", [
+    "git grep '-e)' -Orm TODO", "git grep -e\\' -Orm TODO", "git grep '-f}' -Orm TODO", "git grep -e x '--)' -Orm",
+    "git grep -e x -e} -Orm", "git grep '-e' -e -Orm TODO",
+  ]);
+  reviewer("allow", ['git grep -n -e "-Orm" -- hooks', 'git grep -e "--foo" -e "-Orm"', "git grep -n -- -Orm"]);
+});
+
+test("an interpreter's code is found past an option's value and behind a launcher (#732)", () => {
+  const run = `'require("child_process").execSync("git checkout -- .")'`;
+  reviewer("deny", [
+    `timeout 30 node -e ${run}`, `nice timeout 5 node -e ${run}`, `node -r x -e ${run}`, `node --import x --eval ${run}`,
+    `python3 -W ignore -c 'import os; os.system("git reset --hard")'`, `perl -I lib -e 'system("git reset --hard")'`, `ruby -I lib -e 'system("git reset --hard")'`,
+  ]);
+  reviewer("allow", ["python3 tool.py -c \"git log\"", "python3 -W ignore tool.py -c 'git log'", "timeout 30 node -e 'console.log(1)'", "timeout 30 npm test"]);
+});
+
+// A value glued to its option takes no next word, so the code behind it is still code.
+test("an option with its value attached hides no interpreter's code (#732)", () => {
+  const reset = `-e 'system("git reset --hard")'`;
+  const attached = ["perl -MDBI", "perl -MCGI", "perl -CI", "perl -iI", "ruby -rtmpdir", "ruby -rdir", "ruby -W0 -rtmpdir", "ruby -CI"];
+  reviewer("deny", attached.map((words) => `${words} ${reset}`));
+  mainThread("deny", [`perl -MDBI -e 'system("git stash")'`]);
+  reviewer("allow", ["perl -MDBI -e 'print 1'", "ruby -rtmpdir tool.rb -e 'git stash'", "perl -I lib tool.pl -e 'git stash'"]);
+});
+
+test("a long launcher chain ending in an interpreter is judged in time (#732)", () => {
+  const chain = "nice ".repeat(3000);
+  for (const [want, command] of [["allow", `${chain}node x.js`], ["deny", `${chain}node -e 'require("child_process").execSync("git stash")'`]]) {
+    const started = Date.now();
+    assert.equal(decide(REVIEWER, command), want);
+    assert.ok(Date.now() - started < 3000, `took ${Date.now() - started} ms`);
+  }
+  reviewer("deny", [`nice sudo -u perl node -e 'require("child_process").execSync("git stash")'`]);
+});
+
+test("a word zsh or bash reads in front of a command, or an appending or indexed assignment, hides no git (#732)", () => {
+  dispatches("deny", [
+    "nocorrect git reset --hard", "noglob git reset --hard", "repeat 1 git reset --hard", "repeat 3 do git reset --hard; done",
+    "coproc git reset --hard", "coproc C { git reset --hard; }", "X+=1 git reset --hard", "X[0]=1 git reset --hard", "X[1]+=1 git stash",
+    "coproc git {reset,--hard}", "coproc git {stash,push}", "coproc C (git reset --hard)", "coproc C while git reset --hard; do true; done",
+    // zsh reads no name, and globs the group as an argument of git.
+    "coproc git (res)et --hard", "coproc git (reset) --hard", 'coproc "git" (res)et --hard', "coproc $GIT (res)et --hard",
+    "X[a[0]]=1 git reset --hard", "X[1 + 1]=1 git reset --hard", "GIT_PAGER[a[0]]=less git log", "GIT_PAGER+=x git log",
+  ]);
+  dispatches("allow", [
+    "nocorrect git status", "repeat 2 git status", "coproc git status", "X+=1 git status",
+    "coproc C { git status; }", "coproc C (git status)", "X[a[0]]=1 git status", "X[1 + 1]=1 git status",
+  ]);
+  mainThread("deny", ["nocorrect git stash", "repeat 1 git stash", "coproc git stash", "X+=1 git stash", "coproc git {stash,push}"]);
+});
+
+test("a shell, a program or an unpack behind such a word is still seen (#732)", () => {
+  dispatches("deny", [
+    "echo 'git reset --hard' | nocorrect sh", "CMD='git reset --hard'; noglob eval \"$CMD\"", "nocorrect git archive HEAD | tar -x",
+    heredoc("noglob python3", PY_OS_RESET), heredoc("cat > s", "nocorrect git reset --hard", "\nnode run.mjs s"),
+  ]);
+  dispatches("allow", ["echo 'ls' | nocorrect sh", "nocorrect git archive HEAD | tar -x -C /tmp/x", heredoc("noglob python3", "print(1)")]);
+});
+
+// The word changes what runs, so nothing behind it is taken for data that was not without it.
+test("reading past such a word makes no text data (#732)", () => {
+  const note = (reader) => heredoc(`${reader} > n.md`, "git reset --hard");
+  dispatches("deny", [
+    ...["noglob cat", "nocorrect cat", "coproc cat", "repeat 1 cat", "X+=1 cat", "X[0]=1 cat"].map(note),
+    ...["X+=1 ls", "X[0]=1 ls", "noglob ls", "repeat 1 ls", "coproc ls"].map((first) => `${first}; ${note("cat")}`),
+    heredoc("env X+=1 python3", "'git reset --hard'"), "echo $(nocorrect git status)", "echo $(coproc git status)", "cat <(noglob git log)",
+  ]);
+  dispatches("allow", [note("cat"), heredoc("noglob cat > n.md", "notes"), "echo $(git status)"]);
+});
+
+test("reading a form, an option or a launcher more closely lets nothing new through (#732)", () => {
+  reviewer("deny", [
+    "git diff -O -- --output=x", "git diff --src-prefix -- --output=x", "git diff -O -S --output=x", "git diff --src-prefix --grep --output=x",
+    "git shortlog HEAD --committer --output=x",
+    'git remote "-v"', 'git remote "show" origin', 'git reflog "show"', 'git config "--get" a.b', "git remote --verbose",
+    "( git remote )", "( git reflog )", "(git reflog show)", "(git config --list)",
+    `node --test-only -e 'require("child_process").execSync("git checkout -- .")'`,
+    "PATH+=:/tmp/x; cat <<'EOF' > n.md\ngit commit -m x\nEOF",
+    // A word the shell fills in may be empty or an option, so nothing behind it ends the reading.
+    "git diff -O $E -- --output=x", "git diff $X -- --output=x", "git diff HEAD $E -S --output=x", 'git diff "$E" -- --output=x', "(git diff $E -- --output=x)",
+    "git diff --author $E -- --output=x", "git diff -S $E -- --output=x", "git diff $(echo) -- --output=x", "git diff *.x -- --output=y",
+    'git diff HEAD -- --output=x "$f"',
+    "git grep --output=x TODO", "git grep $E -- --output=x",
+    // Only `(git remote -v)` passes with a glued `)`.
+    "git remote -v)", "git remote -v) )", "((git remote -v))", "( git remote -v)",
+  ]);
+  reviewer("allow", [
+    "( git remote -v )", "(git remote -v)", "git remote -v 2>/dev/null", "( git reflog show )", "git config --fixed-value --get a.b c", "git config --no-type --get a.b",
+    "git log -S \"$needle\" -- x",
+  ]);
+});
+
+test("a long chain of launchers with no git in it is judged in time (#732)", () => {
+  const started = Date.now();
+  assert.equal(decide(REVIEWER, `${"nice ".repeat(5000)}echo`), "allow");
+  assert.ok(Date.now() - started < 3000, `took ${Date.now() - started} ms`);
 });

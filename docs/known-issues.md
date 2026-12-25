@@ -215,17 +215,21 @@ browser cases were run on fixture hook inputs (2026-12-02); the driver-lock, `$(
 cases were traced from the code, not run. It is left rather than fixed because the pass that found
 it changed no hook behaviour.
 
-### An assignment or option can make a read-only git run a command (medium)
+### An assignment can make a read-only git run a command (low)
 
-`GIT_EXTERNAL_DIFF=<command> git diff` and `git -c core.pager=<command> log` are allowed for a
-dispatch, because the guard judges the subcommand and not what the variable or setting makes git
-start. A `-c` value holding a space is also read split there, which refuses it only when the word
-after the space is no read-only subcommand: a dispatch is denied `git -c 'core.pager=sh x' log`, and
-the harmless `git -c 'user.name=A B' log` with it, but not `git -c 'core.pager=rm log' log`. The main
-thread reads a value that only names who commits (`user.name`, `author.email` and the like) whole. A
-`git stash` named in such a variable is not seen there either. It is left because telling which
-variables and settings git runs as commands needs a list of its own. Never put such an assignment or
-`-c` setting in front of a read-only git.
+On the main thread, a `git stash` named in a variable that git runs as a command
+(`GIT_EXTERNAL_DIFF='git stash' git diff`) is not seen. A devcycle agent is refused such an
+assignment in front of a git, but not a variable exported apart from its assignment
+(`GIT_PAGER=x; export GIT_PAGER; git log`, or `set -a`) or one that chooses which configuration git
+reads (`HOME`, `XDG_CONFIG_HOME`). It is left because seeing these means following a variable across
+commands. Never set a variable that git runs as a command.
+
+### An option the shell assembles can write a file (low)
+
+`git diff {--output=x,HEAD}`, or `git diff $F` where `$F` holds `--output=x`, is allowed for a
+dispatch and writes the file: the guard reads options from the words as written. It is left because
+refusing every word the shell fills in would refuse `git diff $(git merge-base HEAD main)`. Write
+options out.
 
 ### Some spellings still hide a git or its subcommand (low)
 
@@ -240,9 +244,9 @@ Each of these is allowed where its plain spelling is denied:
   running its input;
 - a closing `)` with a redirection glued to it, on the main thread — `(git stash)2>/dev/null`: the
   subcommand reads as `stash)2`, which a dispatch is refused;
-- an appending or indexed assignment, a negated subshell and a C-style loop with a brace body —
-  `X+=1 git stash`, `X[0]=1 git stash`, `!(git stash)`, `for ((;;)) { git stash; }`, reviewers included;
-- a quoted option that writes — `git log "--output=x"`, for a dispatch: only the bare option is read;
+- a negated subshell and a C-style loop with a brace body — `!(git stash)`,
+  `for ((;;)) { git stash; }`, reviewers included;
+- zsh's `-` in front of a command — `- git stash`, reviewers included;
 - a command kept in an array and run from it — `c=(git stash); "${c[@]}"`, reviewers included: only a
   value stored as one word is read as a script;
 - a `{ …; }` group, `if` or loop piped into a shell, and a pipe into a shell inside a heredoc that a shell
@@ -254,10 +258,10 @@ Each of these is allowed where its plain spelling is denied:
 - `rtk` in front of another launcher — `rtk sh -c 'git stash'`, `rtk env git stash`, reviewers
   included — and, on the main thread, a push behind both: `env rtk git push origin main`.
 
-The first three were found in the driver branch's last review round and the others while #731 was
-reviewed. Each is rare and needs a grammar rule of its own, so they are left for a change that can
-review those rules. Write git and its subcommand plainly, and stop the driver before scripting git
-through a launcher.
+The first three were found in the driver branch's last review round, the `-` one while #732 was
+fixed and the others while #731 was reviewed. Each is rare and needs a grammar rule of its own, so
+they are left for a change that can review those rules. Write git and its subcommand plainly, and
+stop the driver before scripting git through a launcher.
 
 ### Harmless text that quotes a git command can be refused (low)
 
@@ -271,6 +275,14 @@ with an apostrophe is refused there when it holds the word git, because its quot
 them, so passing it let a real script through. Without such a command on the line all of these are
 allowed. It is left because following only shells would miss `ssh host "echo x; $CMD"`. Write the pattern
 or the message into the command itself, or give the message as a file.
+
+A dispatch is also denied an `--output` that writes nothing, except where it plainly is a value or a
+path. For `git diff` and `git log` that is as the value of a `-S` or `--grep` that is the first word
+after the subcommand (`git log -p -S --output=x` is denied), or behind a `--` that follows no option;
+for `git grep` it is behind `-e` or `--`. No word the shell fills in may come before it. A command
+holding `$`, a backtick, a redirection, a parenthesis, a brace, `!`, `#`, `^` or a non-ASCII character
+gets no such reading (`git grep -e '--output' 2>/dev/null` is denied): the guard does not track which
+word such a character removes. Put `-S` or `--grep` first and leave those characters out.
 
 A dispatch is also denied a heredoc that writes a compact JSON array quoting a git in backticks
 (``["see `git grep` now"]``) when an interpreter given code and another program follow on the line. A

@@ -12,8 +12,10 @@
 // git behind a RECOGNIZED shell/exec wrapper (sh -c, xargs, eval, ssh, or a process/privilege/
 // scheduling launcher in the bounded WRAPPERS set: setsid/sudo/exec/taskset/…), run by find's -exec
 // or by an interpreter's -e/-c code, a `{ … }` group or `( … )` subshell, a substitution it cannot
-// classify as read-only, or a write-capable option (git diff --output=<file>) — is denied, and so is
-// any git in text the guard cannot parse. A command the guard cannot judge, because it fails on it or
+// classify as read-only, an option that writes a file or chooses what git runs (`git diff
+// --output=<file>`, `git -c`, `git grep -O`), or an assignment that can start a program
+// (`GIT_EXTERNAL_DIFF=…`, `PAGER=…`, in front of it or exported on a line that runs git) — is denied,
+// and so is any git in text the guard cannot parse. A command the guard cannot judge, because it fails on it or
 // the text nests more than MAX_NESTING levels deep, is denied whether or not it names git (#731);
 // `onFailure` in hooks/hooks.json covers a timeout or a guard that does not start. A substitution body is classified for a guarded dispatch
 // (#276): `$(…)`, backticks, `<(…)`, `>(…)` and `=(…)` holding only read-only gits (and inert commands
@@ -25,6 +27,8 @@
 // words and process substitution are NOT a bound: a head that is a reserved word (`if`, `!`,
 // `for … do`, `while … do`) is stripped until the real command is reached, and `<(`/`>(` are denied
 // like backticks and `$(` — that spec's rule is that a missed destructive command is not acceptable.
+// Nor do `nocorrect`, `noglob`, `repeat <n>`, `coproc`, `X+=1` or `X[0]=1` in front of a command hide a
+// git: a command is judged again with them dropped (#732, `stripLeading` owns how).
 // A quoted heredoc body read by cat or tee, or that is the program of python or node, is text when
 // nothing on its line could run it as shell (#677, `heredocText` owns the conditions, and what the
 // guard cannot read there fails them). What cat or tee reads is never text beside a command that is not
@@ -43,8 +47,8 @@
 // runs as shell, what a pipeline prints into a bare shell, `.`, `source` or `xargs <shell>` (not a shell
 // behind another launcher), and a value the line assigns and expands beside such a command, a `trap` or a
 // variable as the command word, are judged as the commands they hold; a launcher's own options and
-// operands are read past to the command it runs; a command word that is a substitution naming git
-// (`$(which git)`) is read as git, and so is the variable `$GIT` as a command's first word (not behind a
+// operands are read past to the command it runs, an interpreter's code included; a command word that is
+// a substitution naming git (`$(which git)`) is read as git, and so is the variable `$GIT` as a command's first word (not behind a
 // launcher); and `rtk` is a transparent launcher whose git is classified like any other.
 // Scope is git, plus two non-git rules: for the guarded dispatches below, no until/while loop that
 // sleeps (hooks/lib/poll-guard.mjs); and for those and the main thread of a cycle, no live `$(jobs -p)`,
@@ -90,11 +94,12 @@
 // a variable the line does
 // not assign in front of a script path (`node $S/x.mjs`, trusted to be a path), a named `npx` checker or
 // test runner that loads the project's own code, zsh's short loop (`for x (1)
-// sh s`), whose command is read as part of the loop header, a quoted variable that itself holds an
-// option (`git archive "$F"`), a `git grep -O` that the shell fills in on a line where `git grep` is inert
-// anyway, or elsewhere through a glob or a variable that does not begin its word (`git grep -$X`), a
-// `tar -x -C` that names the checkout itself, a commit archive unpacked
-// by another tool, from inside a program or by a later call,
+// sh s`), whose command is read as part of the loop header, a variable or brace list that itself holds an
+// option (`git archive "$F"`, `git diff {--output=x,HEAD}`), a `git grep -O` that the shell fills in through a glob or a variable
+// (`git grep $X`; only the heredoc reading counts a variable that begins its word), a variable exported
+// apart from its assignment (`PAGER=x; export PAGER`, `set -a`) or one that chooses which configuration
+// git reads (`HOME`, `XDG_CONFIG_HOME`), a `tar -x -C` that names the checkout itself, a commit archive
+// unpacked by another tool, from inside a program or by a later call,
 // a substitution's output run as code by something the guard does not judge as a git —
 // sent through a pipe (`echo $(git show HEAD:x.sh) | sh`), stored and run later
 // (`X=$(git show HEAD:x.sh); eval "$X"`), or run by an unlisted launcher or interpreter
@@ -111,7 +116,7 @@ import { fileURLToPath } from "node:url";
 import { findStateFile } from "./lib/find-state-file.mjs";
 import { pollDenyTail, isPollLoop } from "./lib/poll-guard.mjs";
 import { namedGits, processCause, SEPARATORS } from "./lib/program-text.mjs";
-import { isGitCommand, onlyReads } from "./lib/read-only-git.mjs";
+import { ASSIGNMENT, CONFIGURES, FILLED_IN, isGitCommand, mayRunACommand, normalizeArg, onlyReads, onlyReadsSettings, writesOutput } from "./lib/read-only-git.mjs";
 import { isProtectedBranch } from "../scripts/branch-names.mjs";
 import { DRIVE_LOCK_REL, readLiveDriveLock } from "../scripts/drive-lock.mjs";
 
@@ -240,11 +245,24 @@ const CODE_OPTIONS = new Map([
   ["perl", /^-[A-Za-z]*[eE]/], ["ruby", /^-[A-Za-z]*e/], ["python", /^-[A-Za-z]*c/],
   ["node", /^(?:-[A-Za-z]*[ep][A-Za-z]*|--eval|--print)(?:=|$)/],
 ]);
+// Their options in front of the script that take the next word as a value, which is then no script. A
+// short one does so only behind flags: in `-MDBI` or `-rtmpdir` its letters are a value already.
+const INTERPRETER_VALUE_NEXT = new Map([
+  ["perl", /^-[acfghlnpsStTuUvwWX]*I$/], ["ruby", /^(?:-[acdhlnpsSvwy]*[IrCE]|--encoding|--external-encoding|--internal-encoding)$/],
+  ["python", /^(?:-[bBdEhiIOPqRsSuvVx]*[WX]|--check-hash-based-pycs)$/],
+  ["node", /^(?:-r|-C|--require|--import|--loader|--experimental-loader|--conditions|--env-file|--env-file-if-exists|--input-type|--title|--test-(?:reporter|reporter-destination|name-pattern|skip-pattern|concurrency|timeout|shard)|--max-old-space-size)$/],
+]);
+const unversioned = (word) => normalizeHead(word).replace(/[\d.]+$/, "");
+const namesInterpreter = (word) => CODE_OPTIONS.has(unversioned(word));
 function runsCode(tokens) {
-  const option = CODE_OPTIONS.get(normalizeHead(tokens[0] ?? "").replace(/[\d.]+$/, ""));
+  const language = unversioned(tokens[0] ?? "");
+  const option = CODE_OPTIONS.get(language);
   if (!option) return false;
-  for (let k = 1; k < tokens.length && normalizeArg(tokens[k]).startsWith("-"); k += 1)
+  for (let k = 1; k < tokens.length && normalizeArg(tokens[k]).startsWith("-"); k += 1) {
     if (option.test(normalizeArg(tokens[k]))) return true;
+    // A word starting with `-` is read as an option even where it is a value: skipping it could skip the code.
+    if (INTERPRETER_VALUE_NEXT.get(language).test(normalizeArg(tokens[k])) && !normalizeArg(tokens[k + 1] ?? "").startsWith("-")) k += 1;
+  }
   return false;
 }
 // The commands a find runs, each up to its `;` or `{} +`; none for any other command.
@@ -264,9 +282,6 @@ const launchesCommand = (tokens) => findCommands(tokens).length > 0 || runsCode(
 // The words of code an interpreter runs, cut at its punctuation: `system("git` holds the word git.
 const codeWords = (tokens) => tokens.flatMap((t) => t.replace(/['"\\]/g, "").split(/[^\w./-]+/)).filter(Boolean);
 
-// What the shell fills in: an expansion, a substitution (SUBSTITUTED stands for one), a glob, a leading
-// `~` or a brace list.
-const FILLED_IN = /[$`*?[\u0001]|^~|\{[^}]*(?:,|\.\.)/;
 // A word the shell passes on exactly as written: nothing filled in outside its single quotes, or its
 // double quotes holding none. Anything else may become any word, so the guard cannot read it.
 function readableWord(token) {
@@ -297,9 +312,6 @@ function normalizeHead(token) {
   const slash = t.lastIndexOf("/");
   return slash === -1 ? t : t.slice(slash + 1);
 }
-// An argument loses its quotes and a glued closing group the way a head does, but keeps its path:
-// `--exclude=/-n` is not `-n`.
-const normalizeArg = (token) => token.replace(/['"\\]/g, "").replace(/[)}]+$/, "");
 
 // git's global options that take the next word as their value (git.c's handle_options; each also
 // has a `--opt=<value>` spelling, which is one word).
@@ -363,23 +375,37 @@ function gitOnlyReads(tokens, i, typed = true) {
   return onlyReads(normalizeHead(tokens[i] ?? ""), words, tokens.slice(1, i).map(normalizeArg));
 }
 
+// Whether the words read for a git are the ones the shell passes it. A read-only substitution is cut out
+// of the text before they are read, and a redirection, a zsh glob qualifier or a brace can take a word
+// away, so only a command written without any of those may be read past an `--output`. Tested once, as
+// CLOSER is.
+const KEEPS_EVERY_WORD = /^[\w \t\n.,:/=@%+'"\\;&|*?[\]~-]*$/.test(command);
+
 // A git segment is read-only iff its subcommand is confidently inspection-only.
-function gitSegmentIsReadOnly(tokens, i, typed) {
+function gitSegmentIsReadOnly(tokens, i, typed = true) {
   const sub = tokens[i];
   if (sub === undefined) return false;          // bare `git` → not classifiable → deny
   const rest = tokens.slice(i + 1);
-  // git's `--output=<file>` / `--output <file>` writes/overwrites that file, so a read-only
-  // subcommand (the diff-generating family accepts it) carrying it is not inspection-only → deny.
-  // Judge only this one write flag; deny-on-ambiguity backstops any other write option. A quoted
-  // subcommand is read unquoted below, so its words are here too.
-  const written = normalizeHead(sub) === sub ? rest : rest.map(normalizeArg);
-  if (written.some((a) => a === "--output" || a.startsWith("--output="))) return false;
+  // `-c`, `--config-env` and `--exec-path` choose what git runs, and so does `git grep -O`.
+  if (tokens.slice(1, i).map(normalizeArg).some((option) => CONFIGURES.test(option))) return false;
+  const name = normalizeHead(sub);
+  // Words that may not be the shell's, a program's literals among them, follow one it fills in (`$`),
+  // behind which nothing ends the reading.
+  const asTyped = typed && KEEPS_EVERY_WORD ? rest : ["$", ...rest];
+  if (writesOutput(name, asTyped) || (name === "grep" && grepOpensFiles(rest))) return false;
   if (gitOnlyReads(tokens, i, typed)) return true;
   if (sub === "add") return rest.some((a) => a === "-N" || a === "--intent-to-add"); // the one carve-out
-  if (sub === "config") return rest.some((a) => a === "--get" || a === "--get-all" || a === "--list" || a === "-l");
-  if (sub === "remote") return rest.length === 0 || rest[0] === "-v" || rest[0] === "show";
-  if (sub === "reflog") return rest.length === 0 || rest[0] === "show";
-  return false;                                  // everything else (checkout/reset/clean/stash/…) → deny
+  return settingsOnlyRead(sub, rest);            // everything else (checkout/reset/clean/stash/…) → deny
+}
+// A `config`, `remote` or `reflog` has to read both as written and free of quotes, so a quoted verb or a
+// glued `)` stays refused (`(git remote -v)` aside) and a quoted option still counts. A `)` standing behind
+// an argument closes a group; a lone one stays, or `( git remote )` would pass.
+// The words do not show the `(` that closes on `-v)`, so the command does; tested once, as CLOSER is.
+const LISTS_REMOTES_IN_PARENTHESES = /\(git remote -v\)/.test(command);
+function settingsOnlyRead(sub, rest) {
+  const written = sub === "remote" && LISTS_REMOTES_IN_PARENTHESES ? rest.map((word) => (word === "-v)" ? "-v" : word)) : [...rest];
+  while (written.length > 1 && CLOSER.test(written.at(-1))) written.pop();
+  return onlyReadsSettings(sub, written) && onlyReadsSettings(sub, written.map(normalizeArg));
 }
 
 // Main-thread classification: only a stash subcommand other than `list`/`show` is denied. Both
@@ -819,6 +845,27 @@ function scanShell(text) {
 const RESERVED = new Set(["if", "then", "elif", "else", "fi", "do", "done", "while", "until", "!", "{", "(", "}", ")"]);
 const LOOP_HEADS = new Set(["for", "select"]);
 
+// A shell also reads these in front of a command (#732): zsh's `nocorrect`, `noglob` and `repeat <n>`,
+// either shell's `coproc`, and an appending or indexed assignment. bash reads a name behind `coproc` only
+// in front of a compound command, and takes blanks inside a subscript as part of it. A command is judged
+// first as written and, where its text may hold one of these, again with them dropped: what either reading
+// denies is denied, so dropping one never makes data of text that was not.
+let dropsPrecommands = false;
+const MAY_HOLD_A_PRECOMMAND = /nocorrect|noglob|repeat|coproc|\+=|\]=/;
+const COMPOUND = new Set(["{", "if", "for", "while", "until", "case", "select", "[["]);
+const OPENS_A_SUBSCRIPT = /^[A-Za-z_]\w*\[/;
+// How many of the leading words the one at the head takes with it; 0 for a command's own name.
+function precommandLength(words) {
+  const [head, second = "", third = ""] = words;
+  if (head === "nocorrect" || head === "noglob" || ASSIGNMENT.test(head)) return 1;
+  if (head === "repeat") return 2;
+  // In front of a `(…)` zsh reads no name and globs the group as git's argument, so a dispatch's git stays
+  // the command, refused as `git (…)` is.
+  if (head === "coproc" && third.startsWith("(")) return guarded && (normalizeHead(second) === "git" || gitStandIn([second])) ? 1 : 2;
+  if (head === "coproc") return COMPOUND.has(third) ? 2 : 1;
+  return OPENS_A_SUBSCRIPT.test(head) ? words.findIndex((word) => /\]\+?=/.test(word)) + 1 : 0;
+}
+
 // Drop leading env-assignments, grouping tokens, reserved words and loop headers so the head
 // re-derives to the real command. Returns the remaining tokens (possibly none).
 function stripLeading(tokens) {
@@ -826,13 +873,15 @@ function stripLeading(tokens) {
   for (;;) {
     if (!t.length) return t;
     const head = t[0];
-    if (/^[A-Za-z_][A-Za-z0-9_]*=/.test(head) || RESERVED.has(head) || /^\(+$/.test(head)) { t = t.slice(1); continue; }
+    if (PLAIN_ASSIGNMENT.test(head) || RESERVED.has(head) || /^\(+$/.test(head)) { t = t.slice(1); continue; }
     if (LOOP_HEADS.has(head)) {
       const doAt = t.indexOf("do");
       t = doAt === -1 ? [] : t.slice(doAt + 1);
       continue;
     }
-    return t;
+    const taken = dropsPrecommands ? precommandLength(t) : 0;
+    if (!taken) return t;
+    t = t.slice(taken);
   }
 }
 
@@ -1016,7 +1065,7 @@ function launchedCommand(head, words, mayBeCommand = () => false) {
   const options = new Map();
   const names = [];
   let k = 0;
-  const assigns = () => assignments && ASSIGNMENT.test(normalizeArg(words[k] ?? ""));
+  const assigns = () => assignments && PLAIN_ASSIGNMENT.test(normalizeArg(words[k] ?? ""));
   const assign = () => names.push(normalizeArg(words[k++]).split("=")[0]);
   const found = (command) => ({ command, options, names, end: k });
   nextWord: while (k < words.length) {
@@ -1084,6 +1133,17 @@ function gitStandIn(tokens) {
   return line.slice(0, end).split(" ").length;
 }
 
+// The interpreter a launcher chain reaches, with the code it runs, or null. The chain is followed no further
+// than a person writes one and the first word naming an interpreter taken from there, so a long one is read once.
+function codeBehind(command) {
+  let run = command;
+  for (let depth = 0; depth < LAUNCHER_CHAIN && WRAPPERS.has(normalizeHead(run[0] ?? "")); depth += 1)
+    run = launchedCommand(normalizeHead(run[0]), run.slice(1)).command;
+  const at = run.findIndex(namesInterpreter);
+  return at !== -1 && runsCode(run.slice(at)) ? run.slice(at) : null;
+}
+
+let namesGit;
 function classifyCommand(tokens, env) {
   if (!tokens.length) return null;
   const standIn = gitStandIn(tokens);
@@ -1102,8 +1162,11 @@ function classifyCommand(tokens, env) {
     // splits it at blanks leaves a quote character glued to the word (`'git`, `"git`), and a wrapper may
     // also name git by path — normalizeHead reduces every such spelling to `git` before comparing.
     const words = code ? codeWords(tokens.slice(1)) : tokens.slice(1);
-    if (!words.some((t) => normalizeHead(t) === "git")) return null; // e.g. `timeout 30 npm test` → allow
     const launch = code ? null : launchedCommand(head, words);
+    if (!words.some((t) => normalizeHead(t) === "git")) { // e.g. `timeout 30 npm test` → allow; `timeout 30 node -e '…'` is read on
+      const interpreter = launch && codeBehind(launch.command);
+      return interpreter && classifyCommand(interpreter, []);
+    }
     // `command -v git` and `command -V git` say where git is and run nothing.
     if (head === "command" && (launch.options.has("-v") || launch.options.has("-V"))) return null;
     if (!guarded && driveLock !== null && mentionsDriveWord(words)) return driveDenyReason();
@@ -1114,6 +1177,9 @@ function classifyCommand(tokens, env) {
       );
     return launch && classifyCommand(head === "xargs" ? xargsCommand(launch) : launch.command, []);
   }
+  // Whether the command names git is tested once, as CLOSER is, however many exports it holds.
+  if (guarded && EXPORTS.has(head) && tokens.slice(1).some((a) => mayRunACommand(normalizeArg(a))) && (namesGit ??= GIT_WORD.test(command)))
+    return denyReason("export a variable that can make git run a command on a line that runs git.", "");
   if (head !== "git") return null; // non-git command (basename never `git`) → allowed
   const { i, repo } = gitSubcommand(tokens);
   if (tokens[i] !== undefined && !readableWord(tokens[i])) {
@@ -1128,7 +1194,7 @@ function classifyCommand(tokens, env) {
     const why = pushRefusal(tokens, i, repo, env);
     if (why !== null) return denyReason("", why, "this git push");
   }
-  const denied = guarded ? !gitSegmentIsReadOnly(tokens, i) : stashIsDestructive(tokens, i);
+  const denied = guarded ? env.some((a) => mayRunACommand(normalizeArg(a))) || !gitSegmentIsReadOnly(tokens, i) : stashIsDestructive(tokens, i);
   if (denied)
     return denyReason(
       `run destructive/ambiguous git — guarded dispatches are read-only apart from \`git add -N\` (${tokens[i] ?? "git"}).`,
@@ -1153,7 +1219,8 @@ const INERT_COMMANDS = new Set(["cat", "tee", "echo", "printf", "mkdir", "touch"
 // The heredoc readers: they copy the body to a file or to the output and nothing else. devcycle's
 // own task-dispatch.mjs is one too, run alone — it writes the brief it reads on stdin to .devcycle/briefs/.
 const HEREDOC_READERS = new Set(["cat", "tee"]);
-const ASSIGNMENT = /^[A-Za-z_][A-Za-z0-9_]*=/;
+const PLAIN_ASSIGNMENT = /^[A-Za-z_][A-Za-z0-9_]*=/;
+const EXPORTS = new Set(["export", "declare", "typeset"]);
 const PIPES = new Set(["|", "|&"]);
 // A command name with any redirection glued to it dropped (`cat>f`, `bash<<'EOF'`).
 const commandName = (token) => normalizeHead(token.split(/[<>]/)[0]);
@@ -1186,24 +1253,29 @@ const MAY_BECOME_AN_OPTION = /^(?:""|'')*(?:\$(?:[\w@*#?!$=~^+-]|\{)|\{[^}]*(?:,
 // Read as whole words up to `--`, each substitution as one word, which may also come out empty: its
 // words are not grep's, and one that is no read-only git is the tripwire's to deny. `filledIn` also
 // counts a word that may become `-O`: only for reading a heredoc as text, since everywhere else a
-// `git grep` is inert, and refusing there would deny lines that were never denied for it.
+// `git grep` is inert, and refusing there would deny lines that were never denied for it. A word takes the
+// next one, or ends the options, only when typed exactly so (`'-e)'` is `-e` with its pattern), and after an
+// option typed any other way none does.
 function grepOpensFiles(args, { filledIn = false } = {}) {
   const line = args.join(" ");
   const substituted = (scanShell(line)?.substitutions ?? []).filter((sub) => sub.top).map((sub) => [sub.start, sub.end, SUBSTITUTED]);
   let isValue = false;
+  let unsure = false;
   for (const word of withoutRedirections(wordsOf(replaceSpans(line, substituted)))) {
     if (filledIn && MAY_BECOME_AN_OPTION.test(word)) return true;
     const option = normalizeArg(word.replaceAll(SUBSTITUTED, "").replace(/^\$(?=['"])/, ""));
-    if (!isValue && option === "--") return false;
-    if (!isValue && GREP_OPENS.test(option)) return true;
-    isValue = !isValue && GREP_VALUE_NEXT.test(option);
+    if (!isValue) {
+      if (word === "--" && !unsure) return false;
+      if (GREP_OPENS.test(option)) return true;
+      unsure ||= option !== word && option.startsWith("-");
+    }
+    isValue = !isValue && !unsure && GREP_VALUE_NEXT.test(word);
   }
   return false;
 }
 function gitIsInert(tokens) {
   const { i } = gitSubcommand(tokens);
-  const runsACommand = (option) => option === "-c" || option.startsWith("--config-env") || option.startsWith("--exec-path");
-  if (tokens.slice(1, i).map(normalizeArg).some(runsACommand)) return false;
+  if (tokens.slice(1, i).map(normalizeArg).some((option) => CONFIGURES.test(option))) return false;
   const sub = normalizeHead(tokens[i] ?? "");
   if (sub === "grep" && grepOpensFiles(tokens.slice(i + 1))) return false;
   return gitOnlyReads(tokens, i) || sub === "add";
@@ -1620,7 +1692,7 @@ function passedOn(head, words) {
     : /^-.$/.test(name) && `${values}${passes.flags}`.includes(name[1]));
   if (![...options.keys()].every(known)) return null;
   // Past its first assignment `env` reads an option as the command's name.
-  const assigned = words.slice(0, end).map((word) => ASSIGNMENT.test(normalizeArg(word)));
+  const assigned = words.slice(0, end).map((word) => PLAIN_ASSIGNMENT.test(normalizeArg(word)));
   if (assigned.includes(true) && assigned.slice(assigned.indexOf(true)).includes(false)) return null;
   if (passes.operand && end < words.length && !passes.operand.test(normalizeArg(words[end]))) return null;
   const at = end + operands;
@@ -1702,7 +1774,7 @@ function unsafeVariables(commands) {
   };
   for (const { line } of commands) {
     const words = wordsOf(line);
-    for (const word of words) if (ASSIGNMENT.test(word) && isUnsafe(word.slice(word.indexOf("=") + 1))) unsafe.add(word.split("=")[0]);
+    for (const word of words) if (PLAIN_ASSIGNMENT.test(word) && isUnsafe(word.slice(word.indexOf("=") + 1))) unsafe.add(word.split("=")[0]);
     const loop = words.findIndex((word) => word === "for" || word === "select");
     // With no `in` list the loop runs over the shell's own arguments.
     if (loop !== -1 && (words[loop + 2] !== "in" || words.slice(loop + 3).some(isUnsafe))) unsafe.add(words[loop + 1]);
@@ -1837,9 +1909,9 @@ function programsOnLine({ line, tokens }, onwards) {
   const program = (word, value = unquoted(word)) => ({ code: readableWord(word) ? value : null, language });
   const found = [];
   let k = 0;
-  while (ASSIGNMENT.test(words[k] ?? "")) k += 1;
+  while (PLAIN_ASSIGNMENT.test(words[k] ?? "")) k += 1;
   // In front of the command, or handed to `export` or `env`.
-  for (const word of words.map(unquoted)) if (ASSIGNMENT.test(word)) found.push(fragment(word.slice(word.indexOf("=") + 1)));
+  for (const word of words.map(unquoted)) if (PLAIN_ASSIGNMENT.test(word)) found.push(fragment(word.slice(word.indexOf("=") + 1)));
   for (let j = k; j < words.length; j += 1) {
     if (!words[j].startsWith("<<<")) continue;
     const word = words[j].slice(3) || (words[j + 1] ?? "");
@@ -2069,7 +2141,7 @@ function scriptIn(word) {
   return script !== word && WORD_END.test(script) ? script : null;
 }
 // A command word the shell fills in may name the tar; an assignment and a script are no command word.
-const mayBeTar = (word) => isTar(word) || (/[$`\u0001]/.test(normalizeHead(word)) && !ASSIGNMENT.test(word) && scriptIn(word) === null);
+const mayBeTar = (word) => isTar(word) || (/[$`\u0001]/.test(normalizeHead(word)) && !PLAIN_ASSIGNMENT.test(word) && scriptIn(word) === null);
 // The command at the end of a chain of launchers (`env X=1 timeout 5 $TAR` runs $TAR).
 function commandRunBy(tokens) {
   const head = normalizeHead(tokens[0] ?? "");
@@ -2273,6 +2345,9 @@ function runsJobsPids(text) {
 function judge() {
   try {
     if ((guarded || cycleStage !== null) && runsJobsPids(command)) return JOBS_PIDS_DENY;
+    const reason = verdict(command);
+    if (reason || !MAY_HOLD_A_PRECOMMAND.test(command.replace(/\\\n/g, ""))) return reason;
+    dropsPrecommands = true;
     return verdict(command);
   } catch (error) {
     return `devcycle: the git guard could not judge this command (${error.message}), so it is denied. command: ${command.slice(0, 200)}`;
