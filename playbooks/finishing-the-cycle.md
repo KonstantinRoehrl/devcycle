@@ -25,8 +25,9 @@ stage's report as a notice. It kills nothing and never changes this stage's outc
 
 ## Configured policy
 
-Read `gitPolicy` from the `knobs:` line per `${CLAUDE_PLUGIN_ROOT}/references/config.md`
-§ Knob channel — one of `local-commits-only` | `push-allowed` | `open-pr`. Call
+Read `gitPolicy` from the `knobs:` line per the knob channel
+`node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/config.md knob-channel`
+prints — one of `local-commits-only` | `push-allowed` | `open-pr`. Call
 the result the **configured policy**; the script below reads the same `knobs:` value. Never offer the
 first-run configuration walkthrough here — it belongs to `/devcycle:cycle` only.
 
