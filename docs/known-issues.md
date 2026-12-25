@@ -242,10 +242,11 @@ read-only allowlist instead.
 - A branch moved from another worktree of the same repository is not seen
   (`git -C <worktree> branch -f main HEAD`); under the lock only a worktree nested below the checkout
   is.
-- A `branch` or `commit` whose option a variable supplies passes (`git branch $X topic`,
-  `git commit $X`). In a cycle without a driver's lock so does such a `switch` (`git switch $X main`),
-  and a `checkout` of one word the guard cannot find on disk: `git checkout "$FILE"`,
-  `git checkout $(git ls-files -m)`, `xargs git checkout`, or the path of a deleted file.
+- A word in double quotes counts as one word and no option, so an option a variable holds there passes
+  (`git commit "$X"`, `git branch "$X" topic`), as does, without a driver's lock, a `checkout` of one
+  word the guard cannot find on disk: `git checkout "$FILE"`, or the path of a deleted file. The other
+  way round, an unquoted glob or `~` counts as filled in (`git commit -m x docs/*.md` is refused):
+  quote it or put the paths behind `--`.
 - Some commands that move a branch or overwrite work are outside the set: `symbolic-ref HEAD`,
   `fetch` into a local branch (`git fetch . HEAD:main`), `am`, `bisect`, `mv -f`, `apply` and
   `submodule update --force`, and without a lock `switch --orphan`.

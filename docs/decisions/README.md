@@ -11,7 +11,7 @@ are evidence of their moment — they get a forward pointer here, never a rewrit
 
 **Why:** agents of other plugins shared the checkout unguarded, the main thread could still discard their work, and `local-commits-only` was only an instruction, so nothing stopped a push.
 
-**Cost:** an agent in its own worktree below the checkout cannot commit during a cycle, and undoing a commit by reset or amend takes the user's own terminal. In an unattended run nobody can answer the question, so the push is refused there.
+**Cost:** an agent in its own worktree below the checkout cannot commit during a cycle, undoing a commit by reset or amend takes the user's own terminal, and on a command whose options decide, a value the shell fills in has to be double-quoted. In an unattended run nobody can answer the question, so the push is refused there.
 
 **Not done:** the bounds [`docs/known-issues.md`](../known-issues.md) § Git guard lists for the cycle and driver-lock rules, and for the pull requests opened without the question.
 

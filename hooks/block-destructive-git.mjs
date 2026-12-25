@@ -66,7 +66,8 @@
 // another repository or in a worktree nested below the checkout is free). While a live driver lock sits
 // beside the state file it may not do that to the checkout or a folder below it, nor switch, check out or
 // rebase there. Under either, a git whose subcommand the guard cannot read is denied; so is a reset or
-// clean whose options it cannot read, and in a cycle a restore or rm too. What a substitution runs is
+// clean whose options it cannot read, and in a cycle any other subcommand whose options decide (the same
+// file lists them), where a word the shell may split counts as an option. What a substitution runs is
 // judged there as the commands it holds, what it prints only where a shell runs it, and the line around it
 // with the substitution as one word, so a commit message naming a hard reset passes.
 // While the cycle's `gitPolicy` is `local-commits-only` (the state file's `knobs:` line, else the plugin
@@ -123,15 +124,15 @@
 // which the Write tool or a second Bash call could write just as well. Closing any
 // of these needs a shell-grade tokenizer, whose maintenance cost outweighs the evasion it stops for
 // this threat model; if the origins ever stop being cooperative, that trade is what to revisit.
-// The main thread's rules leave more open than the allowlist does — an interpreter's code, a path a
-// variable supplies, a `cd` in front, git settings that rebase or autostash, a pull request opened some way
-// other than `gh pr create`: docs/known-issues.md § Git guard lists them.
+// The main thread's rules leave more open than the allowlist does — an interpreter's code, a path or an
+// option a quoted word holds in a variable, a `cd` in front, git settings that rebase or autostash, a pull
+// request opened some way other than `gh pr create`: docs/known-issues.md § Git guard lists them.
 import { spawnSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, realpathSync } from "node:fs";
 import { dirname, isAbsolute, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { findStateFile } from "./lib/find-state-file.mjs";
-import { cleanIsDryRun, isLongOption, movesOrDestroys, movesTheCheckout } from "./lib/moving-git.mjs";
+import { cleanIsDryRun, DECIDING_OPTION, isLongOption, movesOrDestroys, movesTheCheckout } from "./lib/moving-git.mjs";
 import { pollDenyTail, isPollLoop } from "./lib/poll-guard.mjs";
 import { namedGits, processCause, SEPARATORS } from "./lib/program-text.mjs";
 import { ASSIGNMENT, CONFIGURES, FILLED_IN, isGitCommand, mayRunACommand, normalizeArg, onlyReads, onlyReadsSettings, writesOutput } from "./lib/read-only-git.mjs";
@@ -521,13 +522,17 @@ function movesHere(tokens, i, { dirs }) {
   const base = resolve(cwd, ...(dirs.every(readableWord) ? dirs.map(normalizeArg) : []));
   return movesOrDestroys(subcommandOf(tokens, i), argumentsOf(tokens, i).map(normalizeArg), (word) => existsSync(resolve(base, word)));
 }
+// A `$'…'` or `$"…"` text written out is one word too, also as a commit message's glued value. One that
+// starts with `-`, an escape or a `$` may spell an option, so it stays unread.
+const WRITTEN_DOLLAR_QUOTE = /^(?:-[A-Za-z]*m|--message=)?\$(?:'(?![-\\])(?:[^'\\]|\\[\s\S])*'|"(?![-\\$`])(?:[^"\\$`]|\\[\s\S])*")\)*$/;
+const mayBecomeAnOption = (word) => !staysOneWord(word.replaceAll(SUBSTITUTED_PATH, "")) && !WRITTEN_DOLLAR_QUOTE.test(word);
 // In a cycle a word that may turn into an option counts as one where the option decides.
-const OPTION_DECIDES = new Set(["reset", "clean", "restore", "rm"]);
 function mayDestroy(tokens, i) {
-  if (!OPTION_DECIDES.has(subcommandOf(tokens, i))) return false;
+  if (!Object.hasOwn(DECIDING_OPTION, subcommandOf(tokens, i))) return false;
   const args = argumentsOf(tokens, i);
   const dashDash = args.map(normalizeArg).indexOf("--");
-  return (dashDash === -1 ? args : args.slice(0, dashDash)).some((word) => !staysOneWord(word));
+  // Joined and split again as the shell quotes them: a split at blanks cuts a quoted message into pieces.
+  return quotedBlankWords((dashDash === -1 ? args : args.slice(0, dashDash)).join(" ")).some(mayBecomeAnOption);
 }
 // The directory holding the `.git` above a path, or null.
 function checkoutOf(path) {
@@ -579,8 +584,9 @@ const WAY_OUT = {
   "read-tree": "`git show <commit>:<path>` still reads a file of a commit. ",
   "checkout-index": "`git show :<path>` still reads a staged file. ",
 };
+const WRITE_IT_OUT = "Write the options out, double-quote what the shell fills in, or put paths behind `--`. ";
 const cycleDenyReason = (sub, unread) =>
-  denyReason("", `${unread ? unreadableOption(sub) : "it moves a branch or destroys uncommitted work in the checkout every agent shares"}. ${WAY_OUT[sub] ?? ""}For another repository name it with \`git -C <dir>\`; if the user wants exactly this, they can run it in their own terminal.`, `git ${sub}`);
+  denyReason("", `${unread ? unreadableOption(sub) : "it moves a branch or destroys uncommitted work in the checkout every agent shares"}. ${unread ? WRITE_IT_OUT : ""}${WAY_OUT[sub] ?? ""}For another repository name it with \`git -C <dir>\`; if the user wants exactly this, they can run it in their own terminal.`, `git ${sub}`);
 // A reset or clean option the shell fills in may be `--hard` or `--no-dry-run`.
 function fillsDestructiveOption(tokens, i) {
   const sub = normalizeHead(tokens[i] ?? "");
@@ -600,9 +606,8 @@ function onlyLooks(tokens, i) {
   const dashDash = rest.indexOf("--");
   return sub === "clean" && !fillsDestructiveOption(tokens, i) && cleanIsDryRun(dashDash === -1 ? rest : rest.slice(0, dashDash));
 }
-const UNREAD_OPTION = { reset: "--hard", clean: "--no-dry-run", restore: "--worktree", rm: "--force" };
 const unreadableOption = (sub) =>
-  `the guard cannot read git ${sub}'s options here (a substitution or a variable supplies one, and it may be \`${UNREAD_OPTION[sub]}\`)`;
+  `the guard cannot read git ${sub}'s options here (a substitution, a variable, a glob or xargs supplies one, and it may be \`${DECIDING_OPTION[sub]}\`)`;
 const GIT_REPO_VARIABLES = /\bGIT_(?:DIR|WORK_TREE)\b/g;
 function insideDriveRoot(repo, env) {
   const root = realPath(driveLock.root);
@@ -1032,7 +1037,7 @@ const setsSpacedConfig = (tokens) => normalizeHead(tokens[0] ?? "") === "git" &&
 function segmentReadings(segment) {
   const scan = scanShell(segment);
   const substitutions = (scan?.substitutions ?? []).filter((sub) => sub.top);
-  const words = wordsOf(replaceSpans(segment, substitutions.map((sub) => [sub.start, sub.end, SUBSTITUTED])));
+  const words = wordsOf(replaceSpans(segment, substitutions.map((sub) => [sub.start, sub.end, standsFor(segment, sub)])));
   const command = commandIn(withoutRedirections(words));
   const spaced = () => blankReadings(splitAtBlanks(segment)).map(commandIn);
   if (scan === null) return [...spaced(), command];
@@ -1492,6 +1497,9 @@ function readOnlyBody(inner) {
 }
 // Stands for the substitution in its segment, so the words around it can be read.
 const SUBSTITUTED = "\u0001";
+// A process substitution gives the path of one file, so it stands as one and is never an option.
+const SUBSTITUTED_PATH = `/dev/fd/${SUBSTITUTED}`;
+const standsFor = (text, sub) => ("<>=".includes(text[sub.start]) ? SUBSTITUTED_PATH : SUBSTITUTED);
 // A command word that is a whole JSON object (`{"q":…}`) starts with its key, through a brace list too, so
 // a substitution further on never names what runs.
 const JSON_OBJECT = /^\{"[^"\\$`\u0001]+":[\s\S]*\},?$/;
@@ -1688,7 +1696,7 @@ function discardsWork(command, depth = 0) {
 }
 // A substitution as one word. One naming git may be the command word, so it stands as `$GIT`; `openers`
 // says which spellings count.
-const asOneWord = (text, sub, openers) => (openers.includes(text[sub.start]) && GIT_WORD.test(sub.inner) ? "$GIT" : SUBSTITUTED);
+const asOneWord = (text, sub, openers) => (openers.includes(text[sub.start]) && GIT_WORD.test(sub.inner) ? "$GIT" : standsFor(text, sub));
 // The commands of a text that hold a substitution, each read with it as one word, so the words around it
 // stay whole (`git -C $(…) reset`). A command starting with a backtick is prose here, so only `$(…)` counts.
 function withOneWordEach(text, scan) {

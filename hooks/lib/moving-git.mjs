@@ -74,6 +74,12 @@ const FORMS = {
   "checkout-index": () => true,
 };
 
+/** The subcommands whose options decide whether they are in the set, each with one that puts it there. */
+export const DECIDING_OPTION = {
+  reset: "--hard", checkout: "--force", switch: "--force", restore: "--worktree", clean: "--no-dry-run", commit: "--amend", branch: "-D", rm: "--force",
+  rebase: "--autostash", pull: "--autostash", merge: "--autostash",
+};
+
 /**
  * Whether `git <sub> <args>` moves a branch or destroys uncommitted work. Switching to or creating a
  * branch, rebasing and unstaging do not.

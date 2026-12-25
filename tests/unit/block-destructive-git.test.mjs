@@ -987,6 +987,31 @@ test("main thread + a live driver lock: a shell-filled reset or clean option is 
   assert.match(decideRaw({ cwd, tool_input: { command: "git reset $(cat opts)" } }).reason, /substitution/);
 });
 
+test("main thread in a cycle: an option the shell fills in is refused for every subcommand whose form decides", () => {
+  const cwd = cycleDir(stateAt("execution"));
+  const filled = ["git commit $X", "git commit -m x $FLAGS", "git branch $X topic", "git branch -d $BRANCHES", "git switch $X main", "git checkout $X", "git checkout $(cat opts)",
+    "git merge $X main", "git rebase $X", "git pull $X", "git commit $(cat opts)", "git -C . commit $X", "timeout 60 git commit $X", "echo --amend | xargs git commit",
+    "git switch -c y $(git merge-base HEAD main)", "git commit -m x `cat opts`",
+    // `$'…'` is one written word, so one that spells an option is still unread.
+    "git commit -m x $'--amend'", "git commit -m x $'\\x2d\\x2damend'", "git reset $'--hard'", 'git branch $"-D" topic'];
+  decideAll("deny", filled, (cmd) => decideMain(cwd, cmd));
+  for (const [cmd, sub, option] of [["git commit $X", "commit", "--amend"], ["git branch $X topic", "branch", "-D"], ["git rebase $X", "rebase", "--autostash"]]) {
+    const { reason } = decideRaw({ cwd, tool_input: { command: cmd } });
+    assert.ok(reason.includes(`cannot read git ${sub}'s options`) && reason.includes(`\`${option}\``), reason);
+    assert.match(reason, /double-quote what the shell fills in/);
+  }
+  decideAll("allow", ['git commit -m "$MSG"', 'git commit -am "fix: $X"', "git commit -m \"$(cat <<'EOF'\nfix: x\nEOF\n)\"", "git commit -m $'fix: x\\n\\nit\\'s done'",
+    "git commit --message=$'fix: x'", 'git commit -m $"fix: x"', 'git commit -F "$FILE"', "git commit -m x -- $FILES", "git commit -m 'docs: reset, rm and clean cost $5'", 'git switch "$BRANCH"',
+    'git switch -c "$NAME" "$BASE"', 'git checkout "$BRANCH"', 'git branch -d "$B"', "git branch --list 'feat/*'", 'git merge --no-ff "$B"', 'git rebase "$BASE"',
+    'git pull --rebase "$REMOTE"', "git rebase", "git pull --rebase", "git log $OPTS", "git add $FILES", "git diff $X", "git -C /tmp commit $X",
+    // A process substitution is the path of one file, never an option.
+    "git commit -F <(cat msg)", "git commit --file=<(printf '%s' x)", "git commit -F <(cat <<'EOF'\nfix: x\nEOF\n)",
+    // A script a shell runs from a heredoc is judged the same way, its quoted words whole.
+    "bash <<'EOF'\ngit commit -F <(cat msg)\nEOF", "bash <<'EOF'\ngit commit -m \"$(date) x\"\nEOF", "bash <<'EOF'\ngit switch \"$(cat b) x\"\nEOF"], (cmd) => decideMain(cwd, cmd));
+  decideAll("deny", ["bash <<'EOF'\ngit commit $X\nEOF", "bash <<'EOF'\ngit commit -m x $(cat opts)\nEOF", "bash <<'EOF'\ngit commit -F <(cat msg)$X\nEOF"], (cmd) => decideMain(cwd, cmd));
+  decideAll("allow", ["git commit $X", "git branch $X topic"], (cmd) => decideMain(cycleDir(stateAt("done")), cmd));
+});
+
 // The commit fold carries task-commit.mjs's `--test-cmd` on task-verdict.mjs's call: the same
 // git-free substitution, allowed on it exactly as on task-commit.mjs's.
 const TASK_VERDICT = "node \"${CLAUDE_PLUGIN_ROOT}/scripts/task-verdict.mjs\" --task 3 --round 1 --findings .devcycle/findings/3-round-1.md --evidence-class red-green --plan docs/plan.md";
@@ -2736,7 +2761,7 @@ test("the main thread of a cycle may not move a branch or destroy work, in any s
   ], cwd);
   mainThread("allow", [
     "git switch main", "git checkout main", "git checkout -b y origin/dev", "git rebase main", "git rebase --continue", "git pull --rebase", "git merge main", "git commit -m x", "git reset HEAD a.txt", "git clean -n",
-    "git switch -c y $(git merge-base HEAD main)", 'git restore --staged "$F"',
+    'git switch -c y "$(git merge-base HEAD main)"', 'git restore --staged "$F"',
   ], cwd);
 });
 
@@ -2755,7 +2780,7 @@ test("a substitution on the line hides no script and no command from the cycle r
     "echo $(date); bash <<'EOF'\ngit reset --hard\nEOF", "echo $(date); cat > s <<'EOF'\ngit reset --hard\nEOF\nsh s",
     "$(which git) reset --hard", "`which git` clean -fdx", '"$(command -v git)" checkout -- .', "git commit -m a\\;b --amend", "git commit -m a\\;b --amend $(date)",
   ], cwd);
-  mainThread("allow", ["echo $(date); cat > n.md <<'EOF'\nwhy git reset --hard is refused\nEOF", "git commit -m 'a;b' $(date)", "$(which git) status", "`which git` status"], cwd);
+  mainThread("allow", ["echo $(date); cat > n.md <<'EOF'\nwhy git reset --hard is refused\nEOF", "git commit -m 'a;b' \"$(date)\"", "$(which git) status", "`which git` status"], cwd);
 });
 
 test("the cycle rule follows the checkout a git acts on: another repository or a nested worktree is free (#732)", () => {

@@ -2,7 +2,7 @@
 // table pairs the forms in the set with their closest harmless spelling.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { movesOrDestroys, movesTheCheckout } from "../../hooks/lib/moving-git.mjs";
+import { DECIDING_OPTION, movesOrDestroys, movesTheCheckout } from "../../hooks/lib/moving-git.mjs";
 
 const ON_DISK = new Set(["a.txt", "docs", "."]);
 const split = (command) => command.split(" ").slice(1);
@@ -57,6 +57,11 @@ test("a rebase, pull or merge is in the set only with --autostash, and the plumb
     "git read-tree -u --reset HEAD", "git checkout-index -f -a"]);
   expectAll(false, inSet, ["git rebase main", "git rebase --continue", "git rebase --autosquash main", "git rebase --no-autostash main", "git pull", "git pull --rebase", "git pull --all", "git merge main",
     "git merge --abort", "git status", "git constructor"]);
+});
+
+test("every subcommand whose options decide names one that puts it in the set", () => {
+  assert.deepEqual(Object.keys(DECIDING_OPTION).sort(), ["branch", "checkout", "clean", "commit", "merge", "pull", "rebase", "reset", "restore", "rm", "switch"]);
+  for (const [sub, option] of Object.entries(DECIDING_OPTION)) assert.ok(movesOrDestroys(sub, [option], () => false), `${sub} ${option}`);
 });
 
 test("a driver's lock also holds back every switch, checkout and rebase, a rebasing pull included", () => {
