@@ -10,9 +10,10 @@
 //   write-diff --dir <resultDir> --ref <base>..<branch>              the paged branch diff every lens reads
 //   record --dir <resultDir> --lens <key> --from <json>              one reviewer's findings and strengths, refused without a full receipt
 //   check-receipt --dir <resultDir> --ref <base>..<branch> --from <json>  the same receipt check, storing nothing
-//   record-refutation --dir <resultDir> --from <json>                the refutation reader's verdicts
+//   propose-merges --dir <dir> [--from <json>] [--carry <json>]      every finding under a reference, with the groups that may be one defect
+//   record-refutation --dir <dir> --from <json>                      the refutation reader's verdicts, merged by reference
 import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, rmSync } from "node:fs";
 import { join, resolve } from "node:path";
 import resultStore from "../workflows/lib/result-store.js";
 import { atomicWrite } from "./atomic-write.mjs";
@@ -20,7 +21,7 @@ import { isMain } from "./is-main.mjs";
 import { receiptProblem, writeDiff } from "./review-diff.mjs";
 import { UsageError, runTaskScript, taskFlags } from "./task-ledger.mjs";
 
-const { RESULT_DIR_SHAPE, LENS_SET_FILE, REFUTATION_FILE, contentKey, lensResultFile, refutationKey, readJsonObject, createResultStore } =
+const { RESULT_DIR_SHAPE, LENS_SET_FILE, FINDINGS_FILE, REFUTATION_FILE, contentKey, lensResultFile, readJsonObject, createResultStore } =
   resultStore;
 
 const COMMANDS = {
@@ -30,8 +31,14 @@ const COMMANDS = {
   "write-diff": { flags: { "--dir": "value", "--ref": "value" }, required: ["--dir", "--ref"] },
   "check-receipt": { flags: { "--dir": "value", "--ref": "value", "--from": "value" }, required: ["--dir", "--ref", "--from"] },
   record: { flags: { "--dir": "value", "--lens": "value", "--from": "value" }, required: ["--dir", "--lens", "--from"] },
+  "propose-merges": { flags: { "--dir": "value", "--from": "value", "--carry": "value" }, required: ["--dir"] },
   "record-refutation": { flags: { "--dir": "value", "--from": "value" }, required: ["--dir", "--from"] },
 };
+
+// The reference key of findings carried from an earlier round, which no lens may take.
+const CARRIED_KEY = "previous";
+const NEAR_LINES = 10;
+const SHARED_WORDS = 3;
 
 const nonEmpty = (x) => typeof x === "string" && x.trim() !== "";
 const lineOk = (x) => x.line === undefined || x.line === null || (Number.isInteger(x.line) && x.line > 0);
@@ -84,11 +91,12 @@ function requireReceipt(dir, range, payload) {
   if (problem) throw new UsageError(problem);
 }
 
-function checkLenses(lenses) {
+function checkLenses(lenses, hasBody = (l) => nonEmpty(l.charter), body = "charter") {
   if (!Array.isArray(lenses) || lenses.length === 0) return "lenses must be a non-empty array";
   const keys = new Set();
   for (const l of lenses) {
-    if (!l || !nonEmpty(l.key) || !nonEmpty(l.charter)) return "each lens needs a non-empty key and charter";
+    if (!l || !nonEmpty(l.key) || !hasBody(l)) return `each lens needs a non-empty key and ${body}`;
+    if (l.key === CARRIED_KEY) return `lens key "${CARRIED_KEY}" is reserved for findings carried from an earlier round`;
     if (keys.has(l.key)) return `lens key "${l.key}" appears twice`;
     keys.add(l.key);
   }
@@ -115,6 +123,8 @@ function roundInputs(set) {
 
 // The scale a lens finding's severity takes, most severe first.
 export const SEVERITIES = Object.freeze(["critical", "high", "medium", "low"]);
+// What the refutation reader may conclude about a finding.
+export const OUTCOMES = Object.freeze(["verified", "unverified", "refuted"]);
 
 function checkFinding(f, at) {
   if (!f || typeof f !== "object") return `${at} is not an object`;
@@ -199,25 +209,168 @@ function record(dir, key, payload) {
   return { recorded: key, stored, findings: payload.findings.length, strengths: strengths.length, notes };
 }
 
-function recordRefutation(dir, payload) {
-  const set = loadLensSet(dir);
-  if (!Array.isArray(payload.verdicts)) throw new UsageError("verdicts must be an array");
-  payload.verdicts.forEach((v, i) => {
-    const problem = !v || typeof v !== "object" ? `verdicts[${i}] is not an object` : checkFinding(v.finding, `verdicts[${i}].finding`);
-    if (problem) throw new UsageError(problem);
-    if (!nonEmpty(v.finding.lens)) throw new UsageError(`verdicts[${i}].finding.lens must be a non-empty string`);
-    if (typeof v.verified !== "boolean" || !nonEmpty(v.verification)) {
-      throw new UsageError(`verdicts[${i}] needs a boolean verified and a non-empty verification`);
-    }
-  });
-  const { reviewedInput } = roundInputs(set);
-  const { store, notes } = storeFor(dir);
-  let stored = 0;
-  for (const v of payload.verdicts) {
-    const key = refutationKey(reviewedInput, asFinding(v.finding, v.finding.lens));
-    if (store.put(REFUTATION_FILE, key, { verified: v.verified, verification: v.verification })) stored++;
+function givenLenses(payload) {
+  const problem =
+    checkLenses(payload.lenses, (l) => Array.isArray(l.findings), "findings array") ??
+    payload.lenses.flatMap((l, i) => l.findings.map((f, n) => checkFinding(f, `lenses[${i}].findings[${n}]`))).find(Boolean);
+  if (problem) throw new UsageError(problem);
+  return payload.lenses.map(({ key, findings }) => ({ lens: key, findings: findings.map((f) => asFinding(f, key)) }));
+}
+
+function storedLenses(dir) {
+  const { missing: absent, results } = missing(dir);
+  if (absent.length) throw new Error(`no current result for lens ${absent.join(", ")}: record it, then run propose-merges again`);
+  return results;
+}
+
+// An earlier round's findings that are still open, under this round's references.
+function carriedFindings(path) {
+  const earlier = readJsonObject(path);
+  if (!Array.isArray(earlier?.findings)) throw new UsageError(`--carry must name an earlier round's readable ${REFUTATION_FILE}, got "${path}"`);
+  return earlier.findings
+    .filter((f) => f.severity !== "low" && f.outcome !== "refuted")
+    .map(({ refs, outcome, verification, ran, ...f }, i) => ({ ref: `${CARRIED_KEY}#${i + 1}`, ...f, previously: { outcome, verification } }));
+}
+
+const wordsOf = (claim) => new Set(claim.toLowerCase().match(/[\p{L}\p{N}]{3,}/gu) ?? []);
+
+function matchReasons(a, b) {
+  const reasons = [];
+  if (a.file === b.file) {
+    if (a.line === null || b.line === null) reasons.push("same file, a line not given");
+    else if (Math.abs(a.line - b.line) <= NEAR_LINES) reasons.push(`same file, lines at most ${NEAR_LINES} apart`);
   }
-  return { recorded: payload.verdicts.length, stored, notes };
+  const [shorter, longer] = [wordsOf(a.claim), wordsOf(b.claim)].sort((x, y) => x.size - y.size);
+  const shared = [...shorter].filter((word) => longer.has(word)).length;
+  if (shared >= SHARED_WORDS && shared * 2 >= shorter.size) reasons.push("claims share most of their words");
+  return reasons;
+}
+
+// Pairs that share a member become one group, so a chain of matches is proposed together.
+function proposedGroups(findings) {
+  let groups = [];
+  for (let j = 1; j < findings.length; j++) {
+    for (let i = 0; i < j; i++) {
+      const reasons = matchReasons(findings[i], findings[j]);
+      if (!reasons.length) continue;
+      const touching = groups.filter((g) => g.members.has(i) || g.members.has(j));
+      groups = groups.filter((g) => !touching.includes(g));
+      groups.push({
+        members: new Set([i, j, ...touching.flatMap((g) => [...g.members])]),
+        reasons: new Set([...touching.flatMap((g) => [...g.reasons]), ...reasons]),
+      });
+    }
+  }
+  return groups
+    .map((g) => ({ members: [...g.members].sort((a, b) => a - b), why: [...g.reasons].join("; ") }))
+    .sort((a, b) => a.members[0] - b.members[0])
+    .map(({ members, why }) => ({ refs: members.map((i) => findings[i].ref), why }));
+}
+
+function proposeMerges(dir, from, carry) {
+  const hasSet = existsSync(join(dir, LENS_SET_FILE));
+  if (from && hasSet) throw new UsageError(`--from is for a review with no saved lens set, and ${dir} has one`);
+  // Read before any write: --carry may name this directory's own refutation file.
+  const carried = carry ? carriedFindings(carry) : [];
+  let results = [];
+  if (from) results = givenLenses(readPayload(from));
+  else if (hasSet || !carry) results = storedLenses(dir);
+  const findings = [...results.flatMap((r) => r.findings.map((f, i) => ({ ref: `${r.lens}#${i + 1}`, ...f }))), ...carried];
+  const document = { reviewed: hasSet ? roundInputs(loadLensSet(dir)).range : null, findings, groups: proposedGroups(findings) };
+
+  const file = resolve(dir, FINDINGS_FILE);
+  const { store, notes } = storeFor(dir);
+  const current =
+    hasSet &&
+    JSON.stringify(readJsonObject(file)) === JSON.stringify(document) &&
+    Array.isArray(readJsonObject(join(dir, REFUTATION_FILE))?.findings);
+  let stored = true;
+  if (!current) {
+    rmSync(join(dir, REFUTATION_FILE), { force: true });
+    stored = store.save(FINDINGS_FILE, document);
+  }
+  return { file, findings: findings.length, groups: document.groups, refutation: current ? "current" : "needed", stored, notes };
+}
+
+function readFindings(dir) {
+  const path = join(dir, FINDINGS_FILE);
+  const saved = readJsonObject(path);
+  if (!Array.isArray(saved?.findings)) throw new Error(`no findings file at ${path}: run propose-merges first`);
+  if (saved.reviewed && JSON.stringify(saved.reviewed) !== JSON.stringify(roundInputs(loadLensSet(dir)).range)) {
+    throw new Error(`the reviewed commits have moved since ${path} was written: run propose-merges again`);
+  }
+  return saved;
+}
+
+// Every verdict is checked before any is stored.
+function readVerdicts(verdicts, findings) {
+  if (!Array.isArray(verdicts)) throw new UsageError("verdicts must be an array");
+  const byRef = new Map(findings.map((f) => [f.ref, f]));
+  const example = JSON.stringify([findings[0]?.ref ?? "<lens>#1"]);
+  const taken = new Set();
+  return verdicts.map((v, i) => {
+    const refuse = (field, problem) => {
+      throw new UsageError(`verdicts[${i}].${field} ${problem}`);
+    };
+    const refs = typeof v?.finding === "string" ? [v.finding] : v?.finding;
+    if (!Array.isArray(refs) || !refs.length || !refs.every(nonEmpty)) refuse("finding", `must be a list of references such as ${example}`);
+    for (const ref of refs) {
+      if (!byRef.has(ref)) refuse("finding", `holds "${ref}", which matches no finding; the references are ${[...byRef.keys()].join(", ")}`);
+      if (taken.has(ref)) refuse("finding", `names "${ref}" a second time; each reference belongs to one verdict`);
+      taken.add(ref);
+    }
+    if (!OUTCOMES.includes(v.outcome)) refuse("outcome", `must be one of ${OUTCOMES.join(", ")}, such as "refuted" for ${example}`);
+    if (!nonEmpty(v.verification)) refuse("verification", `must say what was read or run for ${example} and what it showed`);
+    const ran = nonEmpty(v.ran) ? v.ran : null;
+    const toRun = refs.find((ref) => byRef.get(ref).needsExecution);
+    if (v.outcome === "verified" && toRun && !ran) refuse("ran", `must name the command that was run: "${toRun}" needs execution to be verified`);
+    return { members: refs.map((ref) => byRef.get(ref)), outcome: v.outcome, verification: v.verification, ran };
+  });
+}
+
+const unique = (values) => [...new Map(values.map((value) => [JSON.stringify(value), value])).values()];
+
+// A carried finding is already merged, so its lists are taken as they are.
+function mergeFindings(members) {
+  const worst = members.reduce((a, b) => (SEVERITIES.indexOf(b.severity) < SEVERITIES.indexOf(a.severity) ? b : a));
+  return {
+    refs: members.map((m) => m.ref),
+    file: worst.file,
+    line: worst.line,
+    claim: worst.claim,
+    severity: worst.severity,
+    locations: unique(members.flatMap((m) => m.locations ?? [{ file: m.file, line: m.line }])),
+    lenses: unique(members.flatMap((m) => m.lenses ?? [m.lens])),
+    claims: unique(members.flatMap((m) => m.claims ?? [m.claim])),
+    measuredAgainst: unique(members.flatMap((m) => m.measuredAgainst)),
+    needsExecution: members.some((m) => m.needsExecution),
+  };
+}
+
+function recordRefutation(dir, payload) {
+  const { reviewed, findings } = readFindings(dir);
+  const judged = readVerdicts(payload.verdicts, findings);
+  const named = new Set(judged.flatMap((v) => v.members.map((m) => m.ref)));
+  const unjudged = findings.filter((f) => !named.has(f.ref));
+  const merged = [
+    ...judged.map(({ members, ...verdict }) => ({ ...mergeFindings(members), ...verdict })),
+    ...unjudged.map((f) => ({
+      ...mergeFindings([f]),
+      outcome: "unverified",
+      verification: "The refutation reader returned no verdict for this finding.",
+      ran: null,
+    })),
+  ];
+  const { store, notes } = storeFor(dir);
+  const stored = store.save(REFUTATION_FILE, { reviewed, findings: merged });
+  return {
+    file: resolve(dir, REFUTATION_FILE),
+    findings: merged.length,
+    outcomes: Object.fromEntries(OUTCOMES.map((outcome) => [outcome, merged.filter((f) => f.outcome === outcome).length])),
+    unjudged: unjudged.map((f) => f.ref),
+    stored,
+    notes,
+  };
 }
 
 function runCommand(command, argv) {
@@ -234,6 +387,7 @@ function runCommand(command, argv) {
     return { covered: true };
   }
   if (command === "record") return record(dir, flags["--lens"], readPayload(flags["--from"]));
+  if (command === "propose-merges") return proposeMerges(dir, flags["--from"], flags["--carry"]);
   return recordRefutation(dir, readPayload(flags["--from"]));
 }
 

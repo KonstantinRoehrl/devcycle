@@ -22,9 +22,12 @@ branch review each lens's result is kept in the round directory under `.devcycle
 rerun runs only what is missing. A matched risk signal asks whether to add lenses: `scripts/review-risk.mjs`
 scans the change, the playbook's § 3 owns the question and the rule (an unattended run adds them without
 asking), and the report's `Risk:` line shows the answer. For a small one-package diff with no risk signal
-(`select`'s `lensPlan: combined`), `single` dispatches one combined-lens reviewer, and the
-refutation reader only when it returned findings. Every finding is then adversarially refuted
-by a second reader, deduplicated across lenses, and ranked before anything is reported.
+(`select`'s `lensPlan: combined`), `single` dispatches one combined-lens reviewer. Before refutation,
+findings that may be one defect are proposed for merging; the refutation reader confirms the merges by
+reading the code and then tries to refute each merged finding once. It ends as verified, unverified or
+refuted; refuted ones are reported with their reason, and the findings are ranked. No reader runs when there
+is nothing to judge, carried findings included, or when the round's verdicts are already stored. An answer
+the script refuses goes back to the same reader to correct.
 
 When a review covers a branch (the check of named review comments aside), each lens reads the diff from one
 file instead of running `git diff`, whose output Claude Code cuts past about 30,000 characters. If that file
@@ -78,7 +81,7 @@ flowchart TD
     CRIT --> CHARTER("Group into 2–5 lens charters, by kind"):::stage
     CHARTER --> DISPATCH("Dispatch each lens charter in parallel"):::stage
     DISPATCH --> AGG
-    AGG("Refute each finding, dedup across lenses, rank"):::stage
+    AGG("Merge repeats, refute each finding once, rank"):::stage
     AGG --> CALLER{"audit run or branch-review?"}:::stage
     CALLER -->|"audit run"| DOC[("docs/audits/YYYY-MM-DD-&lt;topic&gt;.md")]:::structural
     CALLER -->|"branch-review"| RETURN("Return findings inline — this playbook's role ends here"):::stage

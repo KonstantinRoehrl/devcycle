@@ -83,6 +83,9 @@ gone, it is not already-addressed and re-enters classification. Each surviving c
 `Confidence:` field per `references/evidence.md` — `verified` with its
 traced evidence, or `suspected` — becoming a `${CLAUDE_PLUGIN_ROOT}/references/findings.md`-shaped
 item via that reference's comment→finding mapping, with `Origin: pr-review #<comment-id>`.
+The refutation reader merges nothing here: each comment keeps its own verdict, and its claim names the
+comment id. A comment that comes back `refuted` or `unverified` is not `actionable-valid`;
+§ Batched confirmation shows it with the reader's reason, for the user to decide.
 
 ## Batched confirmation
 
@@ -122,9 +125,9 @@ built here:
 - The round cap is the branch review's: read it in
   `${CLAUDE_PLUGIN_ROOT}/playbooks/reviewing-the-branch.md` § Configuration.
 - Loop statuses are `references/loops.md`'s, including
-  **`exhausted-with-residue`**: when the cap is reached with items unresolved, each residual
-  item's status carries over into the reply posted for it, so the reviewer learns what was
-  deferred and why.
+  **`exhausted-with-residue`**: when the cap is reached with items unresolved, even medium
+  ones alone, each residual item's status carries over into the reply posted for it, so the
+  reviewer learns what was deferred and why.
 
 ## The non-actionable path
 

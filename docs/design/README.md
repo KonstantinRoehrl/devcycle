@@ -245,7 +245,7 @@ Suitability per stage:
 | On-device verification | None (human phase) | Never; the claude-in-chrome pre-pass needs no workflow |
 
 `single` shape: 2–5 lens reviewers (one fresh read-only reviewer per criteria lens) → one refutation
-reader (the `red-team-reviewer` charter) checks every finding → dedup → rank.
+reader (the `red-team-reviewer` charter): merge → verify → rank.
 
 ---
 
@@ -473,7 +473,7 @@ two whole-scope reviews need both. One combined file would force every consumer 
 halves — the cost §15.1 exists to avoid.
 
 **One shared engine.** `playbooks/reviewing-code.md` owns what both whole-scope reviews
-share: lens construction from the criteria, the depth line, the fresh-context rule, and verify → dedup → rank. `playbooks/reviewing-the-branch.md`
+share: lens construction from the criteria, the depth line, the fresh-context rule, and merge → verify → rank. `playbooks/reviewing-the-branch.md`
 stays a separate file because its stops, outputs and lifecycle genuinely differ — it enumerates
 a spec and runs a bounded rounds loop, where the audit interviews for criteria and stops for a
 user selection. *(Amended 2026-08-06: the audit's own two steps — the criteria interview and the

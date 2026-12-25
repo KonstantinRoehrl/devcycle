@@ -21,7 +21,7 @@ test("a lens file and the refutation file keep their on-disk bytes", () => {
   const s = store.createResultStore(dir, quiet);
   const finding = { file: "src/a.js", line: 1, claim: "wrong value", severity: "high", measuredAgainst: "the spec", needsExecution: false, lens: "alpha" };
   s.put("alpha.json", "k1", { findings: [finding], strengths: [] });
-  s.put("_refutation.json", "r1", { verified: true, verification: "read src/a.js" });
+  s.save("_refutation.json", { reviewed: null, findings: [] });
   s.save("_lenses.json", { scope: { ref: "HEAD" } });
   assert.equal(
     readFileSync(join(dir, "alpha.json"), "utf8"),
@@ -29,7 +29,7 @@ test("a lens file and the refutation file keep their on-disk bytes", () => {
       '        "severity": "high",\n        "measuredAgainst": "the spec",\n        "needsExecution": false,\n        "lens": "alpha"\n' +
       '      }\n    ],\n    "strengths": []\n  }\n}\n',
   );
-  assert.equal(readFileSync(join(dir, "_refutation.json"), "utf8"), '{\n  "r1": {\n    "verified": true,\n    "verification": "read src/a.js"\n  }\n}\n');
+  assert.equal(readFileSync(join(dir, "_refutation.json"), "utf8"), '{\n  "reviewed": null,\n  "findings": []\n}\n');
   assert.equal(readFileSync(join(dir, "_lenses.json"), "utf8"), '{\n  "scope": {\n    "ref": "HEAD"\n  }\n}\n');
 });
 
@@ -62,14 +62,4 @@ test("a write that fails is logged and returns false, never throws", () => {
   assert.equal(s.save("_lenses.json", {}), false);
   assert.deepEqual(logged, ["result file alpha.json not written: disk full", "result file _lenses.json not written: disk full"]);
   assert.equal(existsSync(join(dir, "alpha.json")), false);
-});
-
-test("the refutation key changes with the reviewed input and with every finding field", () => {
-  const f = { file: "a", line: 1, claim: "c", severity: "high", measuredAgainst: "m", needsExecution: false, lens: "x" };
-  const base = store.refutationKey("input", f);
-  assert.equal(base, store.contentKey("input", "a", 1, "c", "high", "m", false, "x"));
-  assert.notEqual(store.refutationKey("other", f), base);
-  for (const [field, value] of Object.entries({ file: "b", line: 2, claim: "d", severity: "low", measuredAgainst: "n", needsExecution: true, lens: "y" })) {
-    assert.notEqual(store.refutationKey("input", { ...f, [field]: value }), base, field);
-  }
 });
