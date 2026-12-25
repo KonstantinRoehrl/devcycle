@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.41.8 — 2026-12-25
+
+- fix: make the git guard fail closed, prune the settings and remove the mechanical sweep
+
+The git guard now blocks what it cannot judge, devcycle has nine settings in place of seventeen, and the mechanical sweep is gone.
+
+**The git guard fails closed (#731).** A guard that crashes, times out or cannot start now blocks the Bash call. It reads quotes and redirections the way the shell does, so a quoted path with a space no longer hides the subcommand. Without Node on the `PATH`, every Bash call is blocked wherever the plugin is enabled. An agent stays refused `git -c "user.name=A B" log`, and a few harmless lines that run a stored string through a launcher are now refused too.
+
+**Fewer settings (#600).** `subagentModel`, `auto` or one model id, replaces `implementerModel`, `taskReviewerModel`, `branchReviewModel` and `walkthroughModel`; a model pinned under an old name is not carried over. `profile` is gone and every run does what `standard` did; a `thorough` plan in progress is drafted again. `planningBudgetUSD` and the three learn settings are gone. One change reaches users who configured nothing: the learn reminder now fires at 50 unmined sessions (was 5) or 14 days.
+
+**The mechanical sweep is removed (#648).** A uniform edit across many files is planned as ordinary tasks, and a plan task still marked as a sweep runs as one. The cycle format rises to 3, so an older plugin version cannot resume a cycle once this one has migrated it.
+
+**Stale platform facts stop a release (#736).** The release runbook checks the facts devcycle relies on against the Claude Code changelog, and CI fails when `claude --help` no longer lists a flag the unattended driver passes.
+
+**Stronger checks on devcycle itself (#739).** The promise guards now fail for the rule they protect, and a size ceiling sits 5% above its figure so that only real growth needs a decision.
+
 ## 0.41.7 — 2026-12-24
 
 - fix: remove the advisor, raise the Claude Code floor to 2.1.354 and read platform values as stated
@@ -791,7 +807,6 @@ subject disappeared (issue closed, file deleted, code fixed) never transitioned 
 open forever. This pass swept 86 → 63 open records, each verified against the live repo or
 GitHub. The engine gap itself is unfixed — closed-issue, vanished-subject, and staleness sweeps
 are queued as a roadmap item.
->>>>>>> origin/dev
 
 ## 0.19.0 — 2026-09-04
 
