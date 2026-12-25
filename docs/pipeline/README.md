@@ -268,7 +268,7 @@ accDescr: Flowchart of the execution driver. After the user opts in at execution
 ---
 flowchart TD
     OPT(["opt-in at execution start<br/>drive: auto in state.md · started by /devcycle:continue"]):::tool
-    OPT --> PRE{"pre-flight — lock · drive row · stage · topic branch · default branch known<br/>no tracked change a remaining task writes · model window · no sandbox · not a driven session's start"}:::stage
+    OPT --> PRE{"pre-flight — lock · drive row · stage · topic branch · default branch known<br/>ledger slot this run's · no tracked change a remaining task writes · model window · no sandbox · not a driven session's start"}:::stage
     PRE -->|"a check fails"| E3(["exit 3"]):::tool
     PRE -->|passes| STAGE{"state at stage: execution?"}:::stage
     STAGE -->|"branch-review"| E0(["exit 0 — ready for branch review"]):::tool

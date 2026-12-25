@@ -127,7 +127,7 @@ test("cli: the session's transcript is found under CLAUDE_CONFIG_DIR's projects 
   assert.equal(JSON.parse(r.stdout).depth, 600);
 });
 
-// The drive row's effort= is this field (references/drive.md § Drive actions). The checkout and the
+// The drive row's effort= is this field (references/drive.md § The drive row). The checkout and the
 // config home are temp, the managed directory is empty and CLAUDE_EFFORT is dropped unless a case sets
 // it, so no real setting is read.
 test("cli: --json adds the effort resolved for the probed model", () => {

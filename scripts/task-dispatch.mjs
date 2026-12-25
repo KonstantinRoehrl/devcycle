@@ -141,7 +141,7 @@ function stateBeside(ledger, cwd) {
   }
 }
 
-// The state file beside the ledger records whose waves these are (references/drive.md § Drive actions):
+// The state file beside the ledger records whose waves these are (references/drive.md § The drive row):
 // an `auto` drive row, or no row under a recorded unattended knob, gives them to the driver, and
 // only a session that driver started holds its token. The driver walks the execution stage alone,
 // so at any other stage a dispatch proceeds; a stage missing or outside the enum refuses as if at
@@ -208,7 +208,7 @@ export function diffStat(root, files) {
     changed += 1;
     lines += (add === "-" ? 0 : Number(add)) + (del === "-" ? 0 : Number(del));
   }
-  for (const path of git(["ls-files", "--others", "--exclude-standard"]).split("\n").filter(Boolean)) {
+  for (const path of git(["ls-files", "-z", "--others", "--exclude-standard"]).split("\0").filter(Boolean)) {
     changed += 1;
     const text = readFileSync(join(root, path), "utf8");
     lines += (text.match(/\n/g)?.length ?? 0) + (text && !text.endsWith("\n") ? 1 : 0);

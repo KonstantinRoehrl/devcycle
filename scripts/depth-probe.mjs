@@ -410,7 +410,7 @@ function main(argv) {
     console.error(`depth-probe: ${e.message}`);
     process.exit(1);
   }
-  // The drive row records this effort beside the model (references/drive.md § Drive actions).
+  // The drive row records this effort beside the model (references/drive.md § The drive row).
   if (json) {
     const { effort, problem } = resolveEffort({ env: process.env, cwd: process.cwd(), model: r.model });
     r = { ...r, effort, effortProblem: problem ?? null };

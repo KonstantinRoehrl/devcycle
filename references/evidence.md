@@ -65,6 +65,9 @@ convention command their before/after evidence must run. Plus any convention-ski
 needs — never an instruction for the subagent to fetch a skill itself, which it can silently skip
 where injected content cannot.
 
+Every class's brief also carries the report's tail length: `<N>` is 20, pinned in the brief as
+`**Evidence tail:** <N>`.
+
 ## File-backed evidence
 
 - Paths: `.devcycle/evidence/<task-id>-before.txt`, `.devcycle/evidence/<task-id>-after.txt`.
@@ -150,8 +153,6 @@ defect as an inlined evidence tail.
 - Claims: every prose claim about source state carries its backing command, or is labeled an assumption (per § Authored claims); none stated as bare fact
 - On-device items: <list, or none>
 ```
-
-- `<N>` is 20, pinned in the brief as `**Evidence tail:** <N>`.
 
 ## Reviewer verdicts
 

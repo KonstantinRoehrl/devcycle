@@ -23,7 +23,11 @@ is a whole-repo property, not a diff's.
 A pass also folds in the target repo's own **open GitHub issues** as a read-only second input
 source. `references/issue-folding.md` owns that pipeline, and `playbooks/maintaining-the-repo.md` step 6 is its maintain caller.
 
-Resolve knobs first, per `${CLAUDE_PLUGIN_ROOT}/references/config.md` § Knob channel — run this exactly as rendered:
+Resolve knobs first, per the knob channel
+`node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/config.md knob-channel`
+prints.
+
+Run the resolver below exactly as rendered:
 
 ```
 node "${CLAUDE_PLUGIN_ROOT}/scripts/resolve-knobs.mjs" \

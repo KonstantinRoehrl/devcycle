@@ -1546,6 +1546,58 @@ test("run, triage and workload rows written before these fields stay valid", () 
   }
 });
 
+// Every numeric field of every kind append can write, read off the schema so a new one is covered.
+const NUMERIC_FIELDS = JSON.parse(readFileSync(join(REPO_ROOT, "tests/fixtures/run-record.schema.json"), "utf8")).oneOf
+  .map((s) => ({
+    kind: s.properties.kind.const,
+    fields: Object.entries(s.properties).filter(([, prop]) => [prop.type].flat().some((t) => t === "integer" || t === "number")).map(([field]) => field),
+  }))
+  .filter(({ fields }) => fields.length);
+const appendWith = (kind, fields, value, runs) =>
+  run(["append", "--run", "0f1e2d3c4b5a6978", "--repo", "/tmp/demo-numeric", "--kind", kind, ...fields.flatMap((f) => [`--${f}`, value])], runs);
+
+test("append coerces every field the schema types as integer or number", () => {
+  assert.ok(NUMERIC_FIELDS.length > 5, "the schema lists no numeric fields");
+  const runs = makeTempDir("runs-");
+  for (const { kind, fields } of NUMERIC_FIELDS)
+    assert.doesNotMatch(appendWith(kind, fields, "1", runs).stderr, /must be (an integer|a number)/, kind);
+});
+
+test("append refuses a blank or non-numeric value for every numeric field, naming the field, and writes no row", () => {
+  const runs = makeTempDir("runs-");
+  for (const { kind, fields } of NUMERIC_FIELDS)
+    for (const value of ["", " ", "abc"]) {
+      const r = appendWith(kind, fields, value, runs);
+      assert.strictEqual(r.status, 1, `${kind} ${JSON.stringify(value)}`);
+      const named = value === "abc" ? (f) => new RegExp(`"${f}" must be (an integer|a number)`) : (f) => new RegExp(`blank value for .*--${f}\\b`);
+      for (const field of fields) assert.match(r.stderr, named(field), `${kind} ${JSON.stringify(value)}`);
+    }
+  assert.ok(!existsSync(recordPath("/tmp/demo-numeric", "0f1e2d3c4b5a6978")));
+});
+
+test("append refuses a blank count on an otherwise valid row", () => {
+  const runs = makeTempDir("runs-");
+  const depth = (...counts) => run(["append", "--run", "0f1e2d3c4b5a6978", "--repo", "/tmp/demo-blank", "--kind", "agent-depth",
+    "--stage", "execution", "--agentType", "x", "--model", "m", "--depth", "ok", ...counts], runs);
+  const blank = depth("--tokens", "", "--toolUses", " ", "--durationMs", "");
+  assert.strictEqual(blank.status, 1);
+  assert.match(blank.stderr, /blank value for --tokens, --toolUses, --durationMs/);
+  assert.ok(!existsSync(recordPath("/tmp/demo-blank", "0f1e2d3c4b5a6978")));
+  assert.strictEqual(depth("--tokens", "0", "--toolUses", "0", "--durationMs", "0").status, 0, "a measured zero is still a value");
+});
+
+test("workload refuses a blank task or wave count, and still reads an omitted one as 0", () => {
+  const runs = makeTempDir("runs-");
+  const repo = makeRepo();
+  const workload = (...counts) => run(["workload", "--run", "0f1e2d3c4b5a6978", "--repo", repo, "--base", "HEAD", "--requestKind", "bug", ...counts], runs);
+  const blank = workload("--planned-task-count", "", "--wave-count", " ");
+  assert.strictEqual(blank.status, 1);
+  assert.match(blank.stderr, /blank value for --planned-task-count, --wave-count/);
+  assert.strictEqual(workload().status, 0);
+  const row = lastRow(repo, "0f1e2d3c4b5a6978", "workload");
+  assert.deepStrictEqual([row.plannedTaskCount, row.waveCount], [0, 0]);
+});
+
 test("importing run-record.mjs does not load the transcript reader", () => {
   const script = `const { registerHooks } = await import("node:module");
     const seen = []; registerHooks({ load: (url, ctx, next) => { seen.push(url); return next(url, ctx); } });

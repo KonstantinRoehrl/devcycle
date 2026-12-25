@@ -16,9 +16,9 @@ Read this stage's lessons: `node "${CLAUDE_PLUGIN_ROOT}/scripts/dream.mjs" --les
 
 ## Configuration
 
-Read every knob from the `knobs:` line per
-`${CLAUDE_PLUGIN_ROOT}/references/config.md` § Knob channel; none of the resolution is repeated
-here. What this stage consumes:
+Read every knob from the `knobs:` line per the knob channel
+`node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/config.md knob-channel`
+prints; none of the resolution is repeated here. What this stage consumes:
 
 - `subagentModel` — routed per `${CLAUDE_PLUGIN_ROOT}/references/model-routing.md`. What it
   resolves to for the `branch-review` role — an explicit model id, binding, or the session tier — is

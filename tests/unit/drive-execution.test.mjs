@@ -17,7 +17,7 @@ import { childEnv, classifyTrackedChanges, inFlightFiles, pickCoordinator, SCRUB
 import { escalationPlanHash } from "../../scripts/model-policy.mjs";
 import { classifyDrive, HANDLED_REL, readDriveResult, readHandledResult, RESULT_REL, STOP_REQUEST_REL } from "../../scripts/drive-result.mjs";
 import { sh, slowTier, writeInto } from "./helpers.mjs";
-import { DRIVER, MODEL, PLAN, line, DONE, makeCycle, harness, calls, rowsOf, records, startDriver, drive, effortRow, statePathOf, resultOf, driveLogOf, seedDispatch } from "./drive-execution-harness.mjs";
+import { DRIVER, MODEL, PLAN, RUN, line, DONE, makeCycle, harness, calls, rowsOf, records, startDriver, drive, effortRow, statePathOf, resultOf, driveLogOf, seedDispatch } from "./drive-execution-harness.mjs";
 
 // Pre-flight only: --dry-run spawns nothing and takes no lock.
 function dryRun(root, flags = [], env = {}) {
@@ -646,6 +646,31 @@ test("pre-flight lists every tracked change a remaining task would overwrite, mo
   assert.ok(r.out.includes(`tracked changes a remaining task would overwrite: ${many.map((p) => remedy(p, 2)).join("; ")}`), r.out);
 });
 
+test("pre-flight refuses a ledger slot another plan or run left, naming the reset, and never reads its lines as this run's", () => {
+  const root = makeCycle();
+  const ledgerOf = (plan, run) => writeInto(root, ".devcycle/ledger.md",
+    [`Plan: \`${plan}\``, `Run: \`${run}\``, "", ...DONE.map((entry) => `- [2026-10-08T00:00:00Z] ${entry}`), ""].join("\n"));
+  const refusal = /the ledger slot holds files of another plan or run.*ledger-slot\.mjs" --state "[^"]*state\.md" --reset/;
+  writeInto(root, "src/b.txt", "edited before the run\n");
+
+  for (const [plan, run] of [["docs/plan.md", "fedcba9876543210"], ["docs/old-plan.md", RUN]]) {
+    ledgerOf(plan, run);
+    const stale = dryRun(root);
+    assert.equal(stale.code, 3, stale.out);
+    assert.match(stale.out, refusal);
+  }
+
+  ledgerOf("docs/plan.md", RUN);
+  const own = dryRun(root);
+  assert.equal(own.code, 0, `this run's own ledger commits task 2, so its file is left alone: ${own.out}`);
+
+  rmSync(join(root, ".devcycle/ledger.md"));
+  writeInto(root, ".devcycle/briefs/1-implementer.md", "another cycle's brief\n");
+  const orphaned = dryRun(root);
+  assert.equal(orphaned.code, 3, orphaned.out);
+  assert.match(orphaned.out, refusal);
+});
+
 test("tracked changes no remaining task writes — outside the plan, or only in a committed task's Files — are left alone and listed in drive.log", async () => {
   const root = makeCycle();
   writeInto(root, ".devcycle/ledger.md", readFileSync(join(root, ".devcycle/ledger.md"), "utf8") + `- [2026-10-08T00:00:00Z] ${DONE[0]}\n`);
@@ -678,14 +703,14 @@ test("classifyTrackedChanges allows in-flight Files, refuses a remaining task's 
   assert.deepEqual(classifyTrackedChanges(plan, committed(1, 2), paths), { refused: [], leftAlone: ["other.txt", "src/a.txt", "src/b.txt"] });
 });
 
-test("a ledger whose Plan: preamble names another plan is a previous cycle's: its lines count as no progress", () => {
+test("a ledger another run leaves in the slot during a session counts as no progress of this run", async () => {
   const root = makeCycle();
-  writeInto(root, ".devcycle/ledger.md",
-    "Plan: `docs/old-plan.md`\nBranch: `feat/drive` (cut from `main` at `0000000`)\n\n" + `- [2026-10-08T00:00:00Z] ${DONE[0]}\n`);
-  // Read as this plan's, Task 1 would be committed and an edit to its file a stray change.
-  writeInto(root, "src/a.txt", "half-done implementer edit\n");
-  const r = dryRun(root);
-  assert.equal(r.code, 0, r.out);
+  const prelude = `if (process.argv[2] !== "plugin") require("node:fs").writeFileSync(${JSON.stringify(join(root, ".devcycle/ledger.md"))}, "Plan: \`docs/plan.md\`\\nRun: \`fedcba9876543210\`\\n\\n");\n`;
+  const h = harness([{ ledger: DONE }], {}, { prelude });
+  const r = await startDriver(root, h, ["--max-stalls", "1"]).result();
+  assert.match(readFileSync(join(root, ".devcycle/ledger.md"), "utf8"), /event=committed/, "the session wrote no ledger line");
+  assert.equal(r.code, 5, r.out);
+  assert.deepEqual(records(h).map((x) => [x.ledgerLinesAfter, x.committedAfter]), [[0, 0]]);
 });
 
 test("pre-flight refuses a state without the drive row, a state off execution, a model whose window cannot hold a session start, and a sandbox", () => {

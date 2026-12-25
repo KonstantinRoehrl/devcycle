@@ -156,6 +156,7 @@ node scripts/citation-grammar.mjs     # the citation grammar's worklist (back-ed
 node scripts/context-report.mjs       # per command and playbook: refs-only and all-hops closure words; --diff <ref> lists citations that lost their prefix; --diff <ref> --markdown prints per-entry-point byte deltas (CI writes them to every PR run's job summary, even when Validate fails) — local
 node scripts/always-on-cost.mjs       # the plugin's always-on token cost from claude plugin details, offline; --diff <ref> compares it with <ref> and warns, never fails, when it grew (CI reports each PR against its base in the job summary) — CI
 node scripts/risk-calibration.mjs --repo <label>,<ref>,<path>…   # the built-in risk signals' ask-rate per repo; --write regenerates tests/fixtures/risk-calibration.json, required after any scripts/risk-signals.mjs edit — local
+node scripts/pin-staleness.mjs        # hand-bumped pins (hygiene-sweep tool versions, .nvmrc) nobody has checked lately; a release needs it to exit 0 (§ Releasing) — local
 node scripts/plan-bench.mjs estimate   # the planning benchmark's spend estimate for one pass over .devcycle/plan-bench/manifest.json; `run --go-ahead <token>` replays it (paid: only on the user's go-ahead) and `score` re-scores a finished pass — local
 node scripts/cost-model-fit.mjs --runs <dir>   # the planning cost model's F, t, r and o per role, fitted from the agent-cost rows of a runs directory — local
 node scripts/perf-baseline.mjs mine   # devcycle's timing baseline (#650): per-stage wall-clock, user wait, agent-active and the three-way overhead split from run records and transcripts; prints its definitions — local
@@ -197,8 +198,9 @@ Windows and PR-only jobs skip.
 - `scripts/ci-gate.mjs` (CI only) decides `CI passed` from the other jobs' results.
 
 When a playbook, command, agent or reference edit trips a size budget (lines for the surface; bytes
-for each entry point's context closure and for each reference read by at least eight files — agents
-count among a reference's readers), `validate.mjs` reports the measured value. A measured ceiling
+for each entry point's context closure, where commands, playbooks, agents and skills are the entry
+points, and for each reference read by at least eight files — agents count among a reference's
+readers), `validate.mjs` reports the measured value. A measured ceiling
 sits 5% above its figure, rounded up (`HEADROOM_PERCENT` in `scripts/budget-decisions.mjs`), so
 growth inside that headroom needs no fixture edit. Crossing a ceiling is the review trigger: look at
 what has grown since the ceiling was last set, then trim it or raise the ceiling to the new figure
@@ -213,6 +215,10 @@ with no such line, or one past the headroom. A key removed from a fixture is clo
 a newer `budget: <fixture-basename> <key> retired` line, since older entries are never rewritten;
 a reference's entry is removed only with its file, so check 15 fails one retired while the file
 still exists.
+
+`tests/unit/script-output-limits.test.mjs` is the limit on what a script's normal call may print, for
+the scripts whose output a session carries longest. A script that needs more room writes the rest to
+a file its output names; raising a limit there is a decision.
 
 A command, skill or playbook fewer than five lines under its `commandMax` or `playbookMax` ceiling draws
 `validate: notice: <file>: <n> lines, fewer than 5 under the <key> ceiling <max>`. The notice never
@@ -352,6 +358,10 @@ may have changed a fact devcycle relies on.
 [`docs/platform-assumptions/sources.md`](docs/platform-assumptions/sources.md) says what each other exit
 asks for.
 
+`node scripts/pin-staleness.mjs` has to exit 0 too. On exit 1, compare each pin it names with its latest
+release, bump it or keep it, set its `checkedOn` either way, and merge that into `dev` in a PR before
+going on. Exit 2 means a pin is unreadable or `.nvmrc` and `.github/node-pin.json` disagree: fix that first.
+
 A release starts with a **prep PR** into `dev`, titled `chore(release): prepare v<V>`, that carries
 the CHANGELOG prose and the version bump. On a branch off `origin/dev`, write the prose, run
 `node scripts/bump-version.mjs --subject "<release title>"`, and commit `.claude-plugin/plugin.json`,
@@ -387,7 +397,7 @@ before merging the release PR.
 walks these steps in order and does the issue and roadmap bookkeeping around them.
 
 Squash-merge the release PR **with its own title** once checks pass. `Release` re-runs the Linux
-gates on `main`, reuses the Windows result when that exact tree has already passed (and runs the
+gates on the pushed commit, reuses the Windows result when that exact tree has already passed (and runs the
 Windows tests otherwise), then tags `devcycle--vX.Y.Z` and publishes the GitHub release from that
 version's CHANGELOG section. A re-run of `Release` after a failed publish finds the tag and publishes the missing release from it; when the tag and the release both exist, it changes nothing and exits 0.
 

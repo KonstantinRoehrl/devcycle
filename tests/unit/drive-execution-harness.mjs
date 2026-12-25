@@ -13,7 +13,7 @@ import platform from "../../workflows/lib/platform.js";
 
 export const DRIVER = fileURLToPath(new URL("../../scripts/drive-execution.mjs", import.meta.url));
 const STUB_URL = new URL("../fixtures/stub-claude.mjs", import.meta.url).href;
-const RUN = "0123456789abcdef";
+export const RUN = "0123456789abcdef";
 export const MODEL = "claude-sonnet-5-5";
 export const PLAN = [
   "# Fixture plan", "",

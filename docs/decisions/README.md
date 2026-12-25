@@ -21,6 +21,48 @@ are evidence of their moment — they get a forward pointer here, never a rewrit
 
 **Supersedes:** nothing. In the 2026-10-29 entry "The unattended knob starts the driver", a denied start still goes straight to the `!` line; what changed is that a paused start, which auto mode says is not a denial, is sent once more first.
 
+## 2026-12-25 — Hand-bumped pins carry a check date, read at release (#764)
+
+**Decision:** each pinned tool in `references/hygiene-sweeps.json` carries `checkedOn`, the day someone last looked at its version, and `.github/node-pin.json` holds the same for `.nvmrc`, which now names an exact Node version. `node scripts/pin-staleness.mjs` fails a release on a date older than 90 days. No pull request's checks look at the age.
+
+**Why:** neither pin had an update signal, and Node's major-only pin let CI's Node change under an unchanged tree.
+
+**Not chosen:** a weekly CI failure, which turns red on a date rather than a change; registry queries, which need the network; Renovate, a second update bot.
+
+**Cost:** a stale pin surfaces only at a release, and a date says nobody looked, not that a newer version exists.
+
+**Supersedes:** the `.nvmrc` and hygiene-sweep rows of the "Not tracked by Dependabot" table in the 2026-11-25 entry on the Claude Code versions CI tests.
+
+## 2026-12-25 — Script output has a limit, and agents have a closure budget (#697)
+
+**Decision:** `tests/unit/script-output-limits.test.mjs` limits what the longest-carried scripts print on a normal call. `scripts/wave-setup.mjs` prints the fields the next step acts on and writes the whole result to a file its output names. `scripts/plan-check.mjs` prints findings that differ only in their paths on one line. Agents load the reference section they execute through `scripts/read-section.mjs`, and each file in `agents/` is an entry point with its own context ceiling.
+
+**Why:** measured on main sessions, 2026-12-01 to 2026-12-25, with carry as the next entry defines it: devcycle's scripts were about 17.7% of Bash carry, partly estimated for mixed calls. Of that share, `read-section` was 50.5%, `wave-setup` 12.8%, `dream` 7.1%, `find-state-files` 4.0% and `plan-check` 3.4%. `find-state-files` needed only a limit. Of 471 subagent transcripts that opened `references/evidence.md` since 2026-12-20, 443 loaded it whole.
+
+**Unverified:** that the share falls under 16% on new sessions, which keeps #697 open.
+
+```text
+budget: context-budget.json agents/implementer.md 24629
+budget: context-budget.json agents/on-device-driver.md 16145
+budget: context-budget.json agents/plan-drafter.md 15109
+budget: context-budget.json agents/red-team-reviewer.md 30069
+budget: context-budget.json agents/researcher.md 11987
+budget: context-budget.json agents/spec-reviewer.md 4884
+budget: context-budget.json agents/task-reviewer.md 33734
+```
+
+## 2026-12-25 — The rule against printing files through Bash is deleted (#697)
+
+**Decision:** `references/delegation.md` § Read discipline no longer forbids printing file contents through Bash. "Bound the read" and "read a file once" stay, and apply to whichever tool reads the file.
+
+**Why:** measured on local transcripts that mention devcycle, 2026-12-01 to 2026-12-25, where carry is output characters times the later requests of the same transcript up to a compaction. Print-only calls were 20.6% of main-session and 28.8% of subagent Bash carry, and mixed calls 50.3% and 36.7%, so the rule was not followed. The largest print-only result was 29,994 characters, while 2,893 of 15,805 subagent `Read` results passed 30,000. For the same whole file, `Read` returned a median 4.8% more than `cat` over 140 pairs.
+
+**Not chosen:** enforcing the rule in the Bash hook.
+
+**Cost:** a file printed through Bash may be read again more often. Whole files were read again in 5.3% of subagent `cat` calls against 0.4% of `Read` calls (2.3% against 0.4% in main sessions), which is 0.6% and 0.2% of Bash carry.
+
+**Unverified:** whether total cost changes, which needs new sessions.
+
 ## 2026-12-24 — A measured size ceiling sits 5% above its figure (#739)
 
 **Decision:** every measured ceiling in `tests/fixtures/surface-budget.json` and `context-budget.json` is its figure plus 5%, rounded up. Growth inside the headroom needs no fixture edit and no entry here. Crossing a ceiling fails `validate.mjs` and is the review trigger: trim, or raise the ceiling to the new figure plus 5% with a `budget:` line. `--check-raises` also fails a raise above that, and `--lower` brings a ceiling down to it after a trim. The hand-set line caps `commandMax`, `playbookMax` and `repoSkillMax` are unchanged.
@@ -2065,6 +2107,8 @@ rolling issue went unseen. A bump PR is checked like any other change, and it is
 | The `superpowers` plugin dependency and the `claude-plugins-official` marketplace | Unversioned: resolved from the marketplace at install, so there is nothing to bump. |
 | Runner images (`ubuntu-24.04`, `windows-2025`) | Pinned image labels, not a Dependabot ecosystem. |
 | The hygiene-sweep tool versions in `references/hygiene-sweeps.json` | A runtime registry `/devcycle:maintain` runs in other repos, not a manifest of this one. Bumped by hand. |
+
+*(Superseded 2026-12-25, above: the Node and hygiene-sweep pins are still bumped by hand, and a check date on each is now read at release.)*
 
 ```text
 claude-code-floor: 2.1.287

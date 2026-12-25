@@ -11,7 +11,8 @@ longitudinal criteria — fixed, not discovered — into that same step-1 interv
 scoping gate mandates the hard STOP) rather than skipping it, and it owes that findings document
 exactly as an audit run does. **The branch-review stage** (`playbooks/reviewing-the-branch.md`)
 skips both, inheriting the cycle spec's criteria and taking its findings back inline. Read
-settings from the `knobs:` line per `${CLAUDE_PLUGIN_ROOT}/references/config.md` § Knob channel;
+settings from the `knobs:` line as
+`node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/config.md knob-channel` says;
 an audit sweeps every confirmed criterion. Report per `${CLAUDE_PLUGIN_ROOT}/references/output.md`.
 
 Read this stage's lessons: `node "${CLAUDE_PLUGIN_ROOT}/scripts/dream.mjs" --lessons audit`. No store, no output.
@@ -70,9 +71,9 @@ assumed answers until the user replies.
 ## 2. Research and lens construction
 
 **On an audit run**, first run the repo-research procedure
-`${CLAUDE_PLUGIN_ROOT}/references/delegation.md` owns (`## Research dispatches`), filtered by the
+`node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/delegation.md research-dispatches` prints, filtered by the
 confirmed criteria and scope rather than the request's wording. Source any criterion no local
-convention covers in `${CLAUDE_PLUGIN_ROOT}/references/quality-criteria.md`'s order; that precedence
+convention covers in `references/quality-criteria.md`'s order; that precedence
 is binding and is cited per finding. Without web access the sweep still runs against repo conventions
 plus that file's seed index, recording the limit in the coverage statement. **`/devcycle:maintain`**
 has already oriented itself (its own playbook's step 3) and hands that result down as the digest
@@ -180,7 +181,7 @@ is the printed `model`, or this session's own model when it is `null`. Pass the 
    `{"findings":[…],"strengths":[…]}`, plus the `receipt` when there is a diff file:
    each finding carries `file`, `line` (an integer or `null`), `claim`, `severity`, `measuredAgainst` and `needsExecution`, each strength `file`, `line`, `claim`
    and `measuredAgainst`. This step owns the per-finding JSON shape, and `scripts/lens-results.mjs`
-   validates it. The agent's Verdict format is for standalone dispatch only.
+   validates it.
 2. **Result files** — only with a `resultDir`, a directory directly under `.devcycle/review/` that only the
    branch-review stage passes. Run
    `node "${CLAUDE_PLUGIN_ROOT}/scripts/lens-results.mjs" missing --dir <resultDir>` first. A saved

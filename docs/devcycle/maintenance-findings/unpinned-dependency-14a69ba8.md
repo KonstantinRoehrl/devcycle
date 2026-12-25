@@ -1,4 +1,4 @@
-# The 15 sweep tool pins have no update signal and no integrity pin, and .nvmrc pins Node by major only
+# The 15 sweep tool pins have no integrity pin
 - finding-kind: maintenance-finding
 - finding-id: unpinned-dependency:14a69ba8
 - culprit-kind: unpinned-dependency

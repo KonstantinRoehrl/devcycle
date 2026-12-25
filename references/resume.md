@@ -28,7 +28,7 @@ other checkouts' cycles appear only when the caller's has none, or with `--all`.
 - scope: <path or none>
 - audit: <path or none>
 - diagnosis: <path or none>
-- spec: <path or none> [(spec review: clean|findings|ticket) — only once brainstorm's review ran; `ticket` — the spec is a ticket copy (`references/brainstorm-ticket.md`)] [(spec approved <sha8>) — written on the user's approval (`commands/cycle.md` step 4); trusted only while the spec's sha256 still starts with `<sha8>`, which `scripts/resume-check.mjs` reports as `spec: approved` or `spec: approval stale`]
+- spec: <path or none> [(spec review: clean|findings|ticket) — only once brainstorm's review ran; `ticket` — the spec is a ticket copy (`references/brainstorm-ticket.md`)] [(spec approved <sha8>) — written on the user's approval (`references/brainstorm-notes.md`); trusted only while the spec's sha256 still starts with `<sha8>`, which `scripts/resume-check.mjs` reports as `spec: approved` or `spec: approval stale`]
 - plan: <path or none>
 - plan-counts: planned=<n> waves=<n>
 - ledger: .devcycle/ledger.md

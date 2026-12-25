@@ -121,7 +121,7 @@ function findTaskCommit(cwd, range, value, files) {
   for (const line of log.split("\n").filter(Boolean)) {
     const [sha, values = ""] = line.split("\t");
     if (!values.split(",").map((v) => v.trim()).includes(value)) continue;
-    const touched = gitOut(cwd, ["diff-tree", "--no-commit-id", "--name-only", "-r", "--root", sha]).split("\n").filter(Boolean);
+    const touched = gitOut(cwd, ["diff-tree", "--no-commit-id", "--name-only", "-r", "-z", "--root", sha]).split("\0").filter(Boolean);
     if (touched.every((p) => files.has(p))) return sha;
   }
   return null;

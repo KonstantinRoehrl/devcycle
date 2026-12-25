@@ -125,7 +125,8 @@ approves the unattended driver's own start).
 1. **Pre-flight, fail closed** (exit 3 on any failure). It requires the `drive: auto` row, `stage: execution` and
    a run id; it refuses a start from a driven session (`DEVCYCLE_DRIVE_TOKEN` set); it requires the
    checkout to be on the state's recorded branch, a resolvable default branch, and the recorded
-   branch to be neither the default branch nor an integration branch; it refuses a tracked change
+   branch to be neither the default branch nor an integration branch; it refuses a ledger slot another
+   plan or run left, naming the `scripts/ledger-slot.mjs --reset` command that archives it; it refuses a tracked change
    to a file a task neither in flight nor committed will write, listing every such path with its
    task (`commit, stash or revert it — task <n> writes this file`), and logs the tracked changes no
    remaining task writes as left alone (untracked files and `.devcycle/` are ignored, and a crashed
@@ -347,7 +348,7 @@ Your own terminal is not guarded. To work on something else meanwhile, use anoth
 | 0 | Done: the state reached `branch-review`. `/devcycle:continue` emits the branch-review handoff. |
 | 1 | Unexpected driver error, or the state left execution for a stage other than branch review. `--stop` exits 1 (POSIX only) when the driver cannot be signalled, or `ps` cannot confirm the pid is still the driver's. |
 | 2 | Usage error: an unknown flag or value, a missing `--state`, a malformed number. |
-| 3 | Environment: a pre-flight check failed — among them no `drive: auto` row, no effort level to run at, a start from a driven session, the Bash sandbox, or tracked changes a remaining task would overwrite —, another driver holds the lock, devcycle did not load in a session (another plugin's load errors do not count), authentication failed, or the API refused a request every session would make (a low credit balance, an unknown model, a key without access) or a request the API calls invalid (a 400). The message names the check and its remedy. `--stop` exits 3 when no driver runs. |
+| 3 | Environment: a pre-flight check failed — among them no `drive: auto` row, no effort level to run at, a start from a driven session, the Bash sandbox, a ledger slot another plan or run left, or tracked changes a remaining task would overwrite —, another driver holds the lock, devcycle did not load in a session (another plugin's load errors do not count), authentication failed, or the API refused a request every session would make (a low credit balance, an unknown model, a key without access) or a request the API calls invalid (a 400). The message names the check and its remedy. `--stop` exits 3 when no driver runs. |
 | 4 | Stopped for you: a session reached a gate. The reason and its detail are printed. |
 | 5 | Stalled: `--max-stalls` sessions in a row added no ledger line beyond a dispatch's start or recorded ending, or `--max-churn` sessions in a row added such lines but no report, verdict or commit — whether each ended or went silent. The last session's final text is printed — usually the question it could not ask. |
 | 6 | Budget: transient failures or silent sessions outlasted `--max-backoff`. |

@@ -10,7 +10,11 @@ Reconcile the pull-request review named in `$ARGUMENTS`. Grammar:
 comment→finding classification, the fix loop, the reply and consent gates, and finish. Do not
 restate or replace its process here.
 
-Resolve knobs first, per `${CLAUDE_PLUGIN_ROOT}/references/config.md` § Knob channel — run this exactly as rendered:
+Resolve knobs first, per the knob channel
+`node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/config.md knob-channel`
+prints.
+
+Run the resolver below exactly as rendered:
 
 ```
 node "${CLAUDE_PLUGIN_ROOT}/scripts/resolve-knobs.mjs" \
