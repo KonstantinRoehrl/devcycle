@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { delimiter, join } from "node:path";
 import { spawn, spawnSync } from "node:child_process";
-import { makeRepo, writeInto } from "./helpers.mjs";
+import { commitAll, makeRepo, sh, writeInto } from "./helpers.mjs";
+import { gateImplies } from "../../scripts/capture-evidence.mjs";
 import { captureToFile, runShell } from "../../scripts/evidence-capture.mjs";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { fileURLToPath } from "node:url";
@@ -225,4 +226,77 @@ test("--await reports a capture's error footer, and a dead capture names its par
   const dead = awaitCapture(repo2);
   assert.equal(dead.status, 1);
   assert.match(dead.stderr, /died .*its output so far is in \.devcycle\/evidence\/3-after\.txt\.partial/);
+});
+
+test("gateImplies: only exact && segments of a gate with no shell state imply a command", () => {
+  const gate = "node scripts/a.mjs && npm test && npm run lint";
+  for (const cmd of [gate, "npm test", "node scripts/a.mjs && npm run lint"]) assert.equal(gateImplies(gate, cmd), true, cmd);
+  for (const cmd of ["npm test -- --extra", "npm run", "npm test; npm run lint", "npm test || npm run lint", "npm test | tail", "npm test > out", "npm test $(x)"])
+    assert.equal(gateImplies(gate, cmd), false, cmd);
+  for (const other of ["npm test; npm run lint", "npm run lint || npm test", "npm test | tail", "cd web && npm test", "export A=1 && npm test", "A=1 && npm test", "source env && npm test", ". env && npm test", "npm test & npm run lint"])
+    assert.equal(gateImplies(other, "npm test"), false, other);
+});
+
+const PROVEN_GATE = `${GATE} && true`;
+function provenCheckout({ evidence = "green-green (behavior-preserving)", narrowed = false, cmd = PROVEN_GATE, exit = 0, name = "base-gate.txt" } = {}) {
+  const repo = checkout({ plan: PLAN.replace(`\`${GATE}\``, `\`${PROVEN_GATE}\``).replace("green-green (behavior-preserving)", evidence) });
+  writeInto(repo, ".gitignore", ".devcycle/\n");
+  writeInto(repo, "a.mjs", "export {};\n");
+  writeInto(repo, "b.mjs", "export {};\n");
+  commitAll(repo, "chore: seed");
+  const prove = (file, header = cmd, status = exit) => {
+    const sha = sh("git", ["rev-parse", "HEAD"], { cwd: repo }).trim();
+    writeInto(repo, `.devcycle/evidence/${file}`, `# devcycle-cmd: ${header}\nℹ pass 1\n# exit ${status}\n# devcycle-proof: sha=${sha} tree=x parent=y\n` +
+      (narrowed ? "# devcycle-proof-narrowed: plan gate=x\n" : ""));
+  };
+  prove(name);
+  return { repo, prove };
+}
+const before = (repo, ...extra) => capture(repo, ["--task", "3", "--phase", "before", ...extra]);
+const ownCapture = (repo) => existsSync(join(repo, ".devcycle/evidence/3-before.txt"));
+
+test("a green-green before points at the base's whole-gate proof and runs nothing, --await included", () => {
+  const { repo } = provenCheckout();
+  const lines = "- Evidence: green-green | cmd: exit 7\n- Before: .devcycle/evidence/base-gate.txt (exit 0)\n";
+  const r = before(repo, "--cmd", "exit 7");
+  assert.deepEqual([r.status, r.stdout], [0, lines], r.stderr);
+  assert.equal(ownCapture(repo), false);
+  const waited = before(repo, "--await");
+  assert.equal(waited.status, 0, waited.stderr);
+  assert.match(waited.stdout, /^- Before: \.devcycle\/evidence\/base-gate\.txt \(exit 0\)$/m);
+});
+
+test("a convention before is reused only when the gate implies its command", () => {
+  const implied = provenCheckout({ evidence: "convention (`true`)" }).repo;
+  assert.match(before(implied).stdout, /^- Before: \.devcycle\/evidence\/base-gate\.txt \(exit 0\)$/m);
+  const other = provenCheckout({ evidence: "convention (`echo other`)" }).repo;
+  assert.match(before(other).stdout, /^- Before: \.devcycle\/evidence\/3-before\.txt \(exit 0\)$/m);
+});
+
+test("a red-green before, a red, narrowed or foreign proof, and a later commit to the task's files all capture afresh", () => {
+  const cases = {
+    "red-green": provenCheckout({ evidence: "red-green" }).repo,
+    "a red base": provenCheckout({ exit: 1 }).repo,
+    "a narrowed proof": provenCheckout({ narrowed: true, name: "2-gate.txt" }).repo,
+    "a proof of another command": provenCheckout({ cmd: "true", name: "2-gate.txt" }).repo,
+  };
+  const touched = provenCheckout();
+  writeInto(touched.repo, "a.mjs", "export const a = 1;\n");
+  commitAll(touched.repo, "feat: a sibling touched the task's file");
+  cases["a later commit to the task's file"] = touched.repo;
+  for (const [name, repo] of Object.entries(cases)) {
+    assert.match(before(repo, "--cmd", "true").stdout, /^- Before: \.devcycle\/evidence\/3-before\.txt \(exit 0\)$/m, name);
+    assert.equal(ownCapture(repo), true, name);
+  }
+});
+
+test("the nearest proof decides: a whole-gate one is used, a narrower one is not walked past", () => {
+  const { repo, prove } = provenCheckout();
+  writeInto(repo, "b.mjs", "export const b = 1;\n");
+  commitAll(repo, "feat: a sibling");
+  assert.match(before(repo, "--cmd", "true").stdout, /base-gate\.txt/, "an unproven commit that leaves the task's files alone");
+  prove("2-gate.txt");
+  assert.match(before(repo, "--cmd", "true").stdout, /2-gate\.txt/);
+  prove("2-gate.txt", "true");
+  assert.match(before(repo, "--cmd", "true").stdout, /3-before\.txt/);
 });

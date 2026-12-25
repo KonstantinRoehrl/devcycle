@@ -3,15 +3,19 @@
 // copy (references/evidence.md § File-backed evidence). With no --cmd it runs the task's resolved gate
 // command, so the capture's header, the report's cmd: and the task's gate are one string. --await waits
 // in the foreground for a capture of that task and phase running elsewhere, then prints its lines
-// (references/evidence.md § File-backed evidence).
-import { existsSync, mkdirSync, readFileSync, rmSync, statSync } from "node:fs";
+// (references/evidence.md § File-backed evidence). It owns too when a `before` is not run at all but
+// points at an existing whole-gate proof of the base.
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { atomicWrite } from "./atomic-write.mjs";
+import { PROOF_PREFIX, gitOut, provesGreen } from "./commit-proof.mjs";
 import { currentDispatchStartMs } from "./dispatch-health.mjs";
 import { isMain } from "./is-main.mjs";
 import { captureToFile } from "./evidence-capture.mjs";
+import { shellHazards, shellSegments } from "./shell-words.mjs";
 import { sleepSync } from "./sleep.mjs";
-import { HelpRequest, UsageError, checkTaskId, taskFlags, taskGate, usageLine, workTreeRoot } from "./task-ledger.mjs";
+import { HelpRequest, UsageError, checkTaskId, taskFiles, taskFlags, taskGate, usageLine, workTreeRoot } from "./task-ledger.mjs";
 
 const FLAGS = { "--task": "value", "--phase": "value", "--cmd": "value", "--ledger": "value", "--await": "none" };
 const PHASES = ["before", "after", "red"];
@@ -45,9 +49,96 @@ export const alive = (pid) => {
   }
 };
 
+const EVIDENCE_DIR = ".devcycle/evidence";
+// These classes' `before` only shows a command green on the base; a red-green one is its own failing test.
+const REUSING_CLASSES = new Set(["green-green", "convention"]);
+// scripts/task-commit.mjs ends a proof that ran less than the plan's gate with this line.
+const NARROWED_PREFIX = "# devcycle-proof-narrowed:";
+const CHANGES_SHELL_STATE = new Set(["cd", "pushd", "popd", "export", "unset", "source", ".", "set", "eval", "exec", "exit"]);
+const ASSIGNMENT_RE = /^[A-Za-z_]\w*\+?=/;
+const QUOTED_OR_ESCAPED_RE = /\\.|'[^']*'|"(?:\\.|[^"\\])*"/g;
+
+// The segments of a plain `&&` list, where exit 0 means every segment ran and passed; null for anything
+// else. shellSegments drops the operators it splits on, so the other ones are looked for here.
+function andListSegments(command) {
+  const operators = command.replace(QUOTED_OR_ESCAPED_RE, "_").replaceAll("&&", " ");
+  if (shellHazards(command).length || /[;&|()\r\n]/.test(operators)) return null;
+  const segments = shellSegments(command);
+  const stateful = segments.some((words) => CHANGES_SHELL_STATE.has(words[0]) || words.every((w) => ASSIGNMENT_RE.test(w)));
+  return segments.length && !stateful ? segments : null;
+}
+
+export function gateImplies(gateCmd, cmd) {
+  const gate = andListSegments(gateCmd);
+  const part = andListSegments(cmd);
+  if (!gate || !part) return false;
+  const proven = new Set(gate.map((words) => JSON.stringify(words)));
+  return part.every((words) => proven.has(JSON.stringify(words)));
+}
+
+// The capture at `rel` and the commit it proves green, or null.
+function greenProof(root, rel) {
+  let text;
+  try {
+    text = readFileSync(resolve(root, rel), "utf8");
+  } catch {
+    return null;
+  }
+  const opening = `${PROOF_PREFIX} sha=`;
+  const sha = text.split("\n").findLast((line) => line.startsWith(opening))?.slice(opening.length).split(" ")[0];
+  return sha && provesGreen(text, sha) ? { sha, text } : null;
+}
+
+// Why the gate capture at `rel` cannot stand in for this task's `before`, or null when it can.
+export function reusedBeforeProblem(root, rel, { files, evidenceClass, planGate, cmd }) {
+  if (!REUSING_CLASSES.has(evidenceClass))
+    return `${rel} cannot be a ${evidenceClass} task's before: only a green-green or convention before is reused, a red-green one is its own failing test`;
+  const proof = greenProof(root, rel);
+  if (!proof) return `${rel} does not prove any commit green`;
+  const { sha, text } = proof;
+  if (spawnSync("git", ["-C", root, "merge-base", "--is-ancestor", sha, "HEAD"]).status !== 0)
+    return `${rel} proves ${sha}, which is not an ancestor of HEAD`;
+  const lines = text.split("\n");
+  if (lines[0] !== `# devcycle-cmd: ${planGate}` || lines.some((line) => line.startsWith(NARROWED_PREFIX)))
+    return `${rel} is not a proof of the plan's whole gate (${planGate})`;
+  // With no Files to name, every later change counts as one of the task's.
+  const touched = gitOut(root, ["--literal-pathspecs", "log", "-m", "--first-parent", "--name-only", "--format=", "-z", `${sha}..HEAD`, "--", ...(files ?? [])])
+    .split(/[\0\n]/).find(Boolean);
+  if (touched) return `${rel} proves ${sha}, and a later commit touches ${touched}, which the task may change`;
+  if (evidenceClass === "convention" && !gateImplies(planGate, cmd))
+    return `${rel} proves the plan's gate, which does not imply the task's command (${cmd})`;
+  return null;
+}
+
+// The gate capture a `before` may point at instead of running: of those proving a commit green, the
+// one nearest HEAD. An older one is never tried, so a nearer proof of less is not walked past.
+export function reusableBefore(root, facts) {
+  if (!REUSING_CLASSES.has(facts.evidenceClass) || !facts.planGate || !existsSync(join(root, EVIDENCE_DIR))) return null;
+  const proofs = readdirSync(join(root, EVIDENCE_DIR))
+    .filter((name) => name.endsWith("-gate.txt") && !name.endsWith("-early-gate.txt"))
+    .map((name) => ({ rel: `${EVIDENCE_DIR}/${name}`, sha: greenProof(root, `${EVIDENCE_DIR}/${name}`)?.sha }))
+    .filter((proof) => proof.sha);
+  if (!proofs.length) return null;
+  const history = gitOut(root, ["rev-list", "HEAD"]).split("\n");
+  const ranked = proofs.map((proof) => ({ ...proof, age: history.indexOf(proof.sha) })).filter((proof) => proof.age >= 0);
+  const nearest = Math.min(...ranked.map((proof) => proof.age));
+  return ranked.find((proof) => proof.age === nearest && !reusedBeforeProblem(root, proof.rel, facts))?.rel ?? null;
+}
+
+// What the reuse conditions are judged on, from the task's resolved gate. A task that is not
+// `convention` has the plan's gate as its own command, and carries it only there.
+export const beforeFacts = (ledger, task, gate, cmd) => ({
+  files: taskFiles(ledger, task),
+  evidenceClass: gate?.evidenceClass,
+  planGate: gate?.source === "plan-gate" ? gate.cmd : gate?.planGate,
+  cmd,
+});
+
 // A capture counts only when it is this one's: written after the marker appeared or, with no marker
 // seen, since this task's current dispatch started — never a file an earlier attempt left on the path.
-function awaitCapture({ root, task, phase, evidenceClass }) {
+function awaitCapture({ root, ledger, task, phase }) {
+  const gate = taskGate(ledger, task);
+  const evidenceClass = gate?.evidenceClass ?? "<class>";
   const { rel, abs, marker } = capturePaths(root, task, phase);
   const started = Date.now();
   let since = null;
@@ -62,6 +153,10 @@ function awaitCapture({ root, task, phase, evidenceClass }) {
       if (existsSync(abs) && (floor === null || statSync(abs).mtimeMs >= floor)) break;
       if (Date.now() - started >= AWAIT_START_GRACE_MS) {
         if (since !== null) throw new Error(`the ${phase} capture for task ${task} ended without writing ${rel} — re-run the capture in the foreground`);
+        // A reused before writes nothing to wait for. Asked only after the grace, so a capture still
+        // starting up is not answered for.
+        const reused = phase === "before" && gate ? reusableBefore(root, beforeFacts(ledger, task, gate, gate.cmd)) : null;
+        if (reused) return reportLines(phase, evidenceClass, gate.cmd, reused, 0);
         if (existsSync(abs)) throw new Error(`${rel} predates this dispatch — it is an earlier attempt's; run the capture again`);
         throw new UsageError(`no ${phase} capture is running or written for task ${task} — run the capture first`);
       }
@@ -88,7 +183,7 @@ export function captureEvidence(argv, cwd = process.cwd()) {
   const ledger = flags["--ledger"] ? resolve(cwd, flags["--ledger"]) : join(root, ".devcycle/ledger.md");
   if (flags["--await"]) {
     if (flags["--cmd"] !== undefined) throw new UsageError("--await waits on a running capture and takes no --cmd");
-    return awaitCapture({ root, task, phase, evidenceClass: taskGate(ledger, task)?.evidenceClass ?? "<class>" });
+    return awaitCapture({ root, ledger, task, phase });
   }
   const explicit = flags["--cmd"]?.trim();
   if (phase === "red" && !explicit)
@@ -98,6 +193,8 @@ export function captureEvidence(argv, cwd = process.cwd()) {
   if (!cmd)
     throw new UsageError(`no gate command resolves for task ${task} (no plan in the ledger, or no gate for this task in it) — pass --cmd`);
   if (/[\r\n]/.test(cmd)) throw new UsageError("--cmd must be one line: the capture's header holds it on its first line");
+  const reused = phase === "before" ? reusableBefore(root, beforeFacts(ledger, task, gate, cmd)) : null;
+  if (reused) return reportLines(phase, gate.evidenceClass, cmd, reused, 0);
   const { rel, marker } = capturePaths(root, task, phase);
   mkdirSync(dirname(marker), { recursive: true });
   atomicWrite(marker, JSON.stringify({ pid: process.pid, startedAt: new Date().toISOString(), cmd }) + "\n");

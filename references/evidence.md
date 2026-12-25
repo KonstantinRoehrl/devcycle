@@ -1,6 +1,6 @@
 # Evidence — classes, the file-backed contract, report and verdict shapes
 
-<!-- evidence-contract-version: 2 -->
+<!-- evidence-contract-version: 3 -->
 
 The single owner of how devcycle proves a task did what it claims, and of what a verification command may leave behind. A playbook, command,
 or agent that needs any of this names this file and does not restate it.
@@ -86,6 +86,11 @@ Every class's brief also carries the report's tail length: `<N>` is 20, pinned i
   `cmd:` that differs from the gate with no `- Narrowing:` line. Run a capture in the foreground under the Bash tool's
   maximum timeout; a longer one in the background, then wait with `capture-evidence.mjs --await`,
   rerun while still running. Never end your turn on a running capture, nor poll its file.
+- A `green-green` or `convention` before only shows its command green on the base, so
+  `--phase before` may run nothing and print an existing proof as the `- Before:` line: of the green
+  `base-gate.txt` and `<task-id>-gate.txt` captures, the one nearest `HEAD`, only if it ran the
+  plan's whole gate and no later commit touches the task's files (`convention`: that gate must also
+  be an `&&` list holding the command). The capture helper decides; the headers then need not match.
 - A brief whose task resolves a test command (a `**Test command:**` pin, `references/plan-task-format.md`, or a step naming its test file) carries a `**Capture command:**` line: both captures run that command,
   with the `- Narrowing:` line the brief supplies (identical headers, which the rule above covers).
   `node "${CLAUDE_PLUGIN_ROOT}/scripts/evidence-completeness-check.mjs" <report>` also mechanizes the narrow-selector guard — a `cmd:` naming one test file or
@@ -111,7 +116,8 @@ Every class's brief also carries the report's tail length: `<N>` is 20, pinned i
   or a linked `vendor` (a Composer path repository) reads the shared checkout, and submodules are
   never populated in the proof worktree. Every linked `node_modules` adds `<rel> dependency links
   resolve outside the worktree`. A `node_modules/.bin` link with an absolute target into the
-  shared checkout reads it too, with no note.
+  shared checkout reads it too, with no note. `<task-id>-early-gate.txt` holds a gate run started
+  during review; `# devcycle-proof-early: sha=<sha>` in a gate capture names the commit it ran on.
 - A plan header line `**Proof paths:** <entry>; <entry>`, each entry `link <glob>` or `copy <glob>`
   over the shared tree's git-ignored paths (`scripts/task-files.mjs` `proofPaths` parses it,
   `scripts/commit-proof.mjs` applies it), links or copies those paths into the proof worktree, each
@@ -157,7 +163,7 @@ defect as an inlined evidence tail.
 ## Reviewer verdicts
 
 The reviewer reads the named evidence files directly rather than trusting the tail in the
-report. Reject when:
+report; a reused before by its header and closing lines, never whole. Reject when:
 
 - a named evidence file is missing or empty;
 - an exit status contradicts the declared class with no explanation for it — a `red-green`
