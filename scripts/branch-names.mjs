@@ -18,4 +18,6 @@ export function defaultBranches(cwd) {
     .filter((name) => name && git("show-ref", "--verify", "--quiet", `refs/heads/${name}`).status === 0);
 }
 
-export const isProtectedBranch = (cwd, name) => INTEGRATION_BRANCHES.includes(name) || defaultBranches(cwd).includes(name);
+// `main` and `master` are protected beside a default of another name too. They are not added to
+// defaultBranches, whose empty result says the default cannot be resolved.
+export const isProtectedBranch =(cwd, name) => [...INTEGRATION_BRANCHES, "main", "master"].includes(name) || defaultBranches(cwd).includes(name);
