@@ -294,9 +294,10 @@ run's result, releases the lock and exits 130. The next `/devcycle:continue` ask
 (`references/drive.md`; none under the `unattended` setting) before restarting an interrupted run,
 and the stopped run's question before resuming a stopped one.
 
-If auto mode or another permission check denies the start, the session prints a `!` line for you
-to type, which runs the start as your own command. Once the driver holds its lock the session
-marks the handoff ready, so you can clear it and attach later with `/devcycle:continue`.
+In auto mode devcycle approves its own start, and only that one command, on a cycle you opted in to
+unattended execution, so the session can start the driver without you. If a permission check still
+denies the start, the session prints a `!` line for you to type, which runs it as your own command.
+Once the driver holds its lock the session marks the handoff ready, so you can clear it and attach later with `/devcycle:continue`.
 
 ### What the coordinator does itself
 

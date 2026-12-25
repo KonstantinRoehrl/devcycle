@@ -2774,6 +2774,15 @@ test("the unattended knob starts the driver through the drive actions table; a d
   assert.ok(read("references/handoff.md").includes("`via=knob`"), "handoff.md no longer names the knob opt-in");
 });
 
+test("the start path sends the start alone and resends it once after an auto-mode pause", () => {
+  const start = sectionText(read("references/drive.md"), "the-start-path").replace(/\s+/g, " ");
+  assert.ok(start.includes("Send it as a Bash call of its own, exactly as written"), "the start may be wrapped in another command, which the hooks module does not approve");
+  const pause = start.indexOf("- Auto mode pauses the start");
+  assert.ok(pause > -1, "the start path does not say what to do when auto mode pauses the start");
+  assert.ok(pause < start.indexOf("- The start is denied by a permission check"), "the pause must come before the denial it falls back to");
+  assert.match(start.slice(pause), /^- Auto mode pauses the start[^-]*send the same call once more, on its own\. Treat a second pause as a denial\./);
+});
+
 test("the stopped-run call in drive.md marks the handoff and cites the push rule handoff.md owns", () => {
   const ends = sectionText(read("references/drive.md"), "when-the-run-ends").replace(/\s+/g, " ");
   const call = ends.indexOf("--ready --action stopped");

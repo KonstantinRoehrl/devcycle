@@ -135,6 +135,9 @@ In this order, never dispatching a task from this session:
    Bash tool's sandbox override, which asks the user to approve it. The start, `<drive.plugins>`
    being `wave-setup.mjs`'s `drive.plugins`:
    `node "${CLAUDE_PLUGIN_ROOT}/scripts/drive-execution.mjs" --state .devcycle/state.md --detach --plugins <drive.plugins>`.
+   Send it as a Bash call of its own, exactly as written, with the plugin root as an absolute path:
+   no `cd`, variable, `echo` or other command around it. In auto mode the hooks module approves
+   exactly that call on an opted-in cycle; any other shape goes to auto mode's classifier.
    - It prints `{"pid":<n>,"log":".devcycle/drive.log","logOffset":<n>}` once the driver holds
      its lock and has marked the previous result handled: keep `logOffset`, then mark the handoff
      ready:
@@ -143,6 +146,8 @@ In this order, never dispatching a task from this session:
      `node "<plugin root>/scripts/drive-execution.mjs" --state "<absolute state path>" --detach --plugins <drive.plugins>`
      for a terminal that is not a Claude Code session, and offer **Walk the waves manually**, whose
      answer marks the result handled as § Answering a stopped run says.
+   - Auto mode pauses the start, saying that no part of it ran: send the same call once more, on
+     its own. Treat a second pause as a denial.
    - The start is denied by a permission check, the auto-mode classifier included: print, for the
      user to type in this session,
      `! node "<absolute plugin root>/scripts/drive-execution.mjs" --state "<absolute state path>" --detach --plugins <drive.plugins>`,

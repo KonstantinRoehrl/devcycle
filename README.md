@@ -129,7 +129,10 @@ every hook it registers and every engine call it makes. In every session it look
 runs a short Node check (`node hooks/mod-sink.mjs check-joined`) to learn whether this session
 joined the run. Beyond that it acts only in a session that joined an active devcycle run, where
 what it writes are run-record rows of ids, counts and enum values. In any session it also relays the
-terminal notification `scripts/handoff-mark.mjs` asks for (`handoffNotification`). In a joined
+terminal notification `scripts/handoff-mark.mjs` asks for (`handoffNotification`). In auto mode it
+approves one Bash command without the classifier's check: the start of devcycle's own unattended
+driver, and only on a cycle you opted in to unattended execution. Every other command, and any call
+your own rules or hooks decided, is left to Claude Code. In a joined
 session it checks the one file `.devcycle/drive-progress.json` beside the state file about every 300
 ms (reading it only when it changed) to draw the drive band above the prompt while an unattended run's
 driver is running or an ended run awaits `/devcycle:continue`; that file is written by the

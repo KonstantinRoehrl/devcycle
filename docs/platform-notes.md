@@ -581,6 +581,7 @@ user's `preferredNotifChannel`. Where a Claude Code build has no `$.ui.notify`, 
 [2026-11-25: "CI's two pinned versions" are those of that date; `.github/claude-code/package.json` names the versions CI tests now.]
 [2026-12-18: the module no longer attaches a budget note to `context`; the subagent budget was removed, see `docs/decisions/README.md`.]
 [2026-12-24: every supported release (2.1.354 and later) has `$.ui.notify`, so `tests/mod/harness.ts` now registers the handler in every hooks test.]
+[Added 2026-12-25, on Claude Code 2.1.358 with a Max login and no managed settings: what a `tool.check` hook sees and does in auto mode. Scratch-plugin sessions (`claude -p --permission-mode auto --debug-file`) each ran one Bash call. `next(e)` answered `ask` with only a `reason` for a command no rule covers, and the classifier then took 2.6 to 3.1 s; a hook that returned `allow` skipped it, in 5 to 28 ms, six sessions each. That `allow` also overrode the user's ask rule, the user's deny rule, and a `PreToolUse` hook's ask and deny, one session each. The ask rule's answer named `rule` and the hooks' answers `hook`; the type declarations add `setting` and `plugin`. The event does not carry the permission mode; `$.state.get({ plugin: "engine", key: "mode" })` gives it. So the module approves only an `ask` that names none of those four. Not measured: a session where the built-in mod guard loads.]
 
 ## (k) Headless `claude -p` as a driven session
 

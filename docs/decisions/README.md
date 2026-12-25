@@ -5,6 +5,20 @@ reversal have somewhere to point. Newest first. Each entry: the decision, why, a
 supersedes. Historical documents (the dry-run report, platform notes, the founding spec)
 are evidence of their moment — they get a forward pointer here, never a rewrite.
 
+## 2026-12-25 — The hooks module approves the unattended driver's own start (#751)
+
+**Decision:** in auto mode, `hooks/devcycle-mod.mjs` answers `allow` for one Bash command: `node <this plugin's scripts/drive-execution.mjs>` with exactly `--state`, `--detach` and `--plugins`. It must be the main session's call, and the state file it names must hold a `- drive: auto` row. A row with `via=knob` counts only while `executionMode` is still `unattended`. Every other command is left to Claude Code. The start path sends the start as a call of its own, sends it once more after a pause, and then falls back to the `!` line.
+
+**Why:** since Claude Code 2.1.357 auto mode's classifier pauses the start: 40 of 62 start calls in one user's transcripts from #751, none of 167 before. A run that should need nobody then needed a person to begin. The driver is part of the plugin, and starting it is what the user opted in to.
+
+**This skips a safety check on purpose, so it is narrow.** An `allow` from a mod also overrides the user's own ask and deny rules and every `PreToolUse` hook, devcycle's git guard and stop guard included (`docs/platform-notes.md` § (j)). So the module approves only an ask that no rule, hook, setting or other plugin made. The driver's other flags are not covered, since `--claude` names the program it runs. A start that leaves the sandbox still asks the user. The sessions the driver starts stay in auto mode.
+
+**Not chosen:** starting the driver from the module with `$.process.run`, which hides the start from the transcript; naming the permission mode on the command line, which only might convince the classifier; an allow rule in the user's settings, which a plugin cannot ship and whose path changes with every version; asking a start question again, after which 30 of 49 starts were still paused.
+
+**Not done:** the driven sessions' own script calls can be paused the same way, which nobody has measured. Five live starts in a row on the finished change were not run.
+
+**Supersedes:** in the 2026-10-29 entry "The unattended knob starts the driver", only that a denied start goes straight to the `!` line.
+
 ## 2026-12-24 — A measured size ceiling sits 5% above its figure (#739)
 
 **Decision:** every measured ceiling in `tests/fixtures/surface-budget.json` and `context-budget.json` is its figure plus 5%, rounded up. Growth inside the headroom needs no fixture edit and no entry here. Crossing a ceiling fails `validate.mjs` and is the review trigger: trim, or raise the ceiling to the new figure plus 5% with a `budget:` line. `--check-raises` also fails a raise above that, and `--lower` brings a ceiling down to it after a trim. The hand-set line caps `commandMax`, `playbookMax` and `repoSkillMax` are unchanged.

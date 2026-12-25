@@ -64,8 +64,10 @@ With a cycle opted in, every `/devcycle:continue` at execution start does one of
   instead), starts the driver with `--detach`, and prints an overview — `<W> waves · <T> tasks ·
   <C> committed — next: wave <w>`, then each wave's tasks. Inside Claude Code's Bash sandbox the
   start runs outside it, through one permission prompt; refused, you get the command for a terminal
-  that is not a Claude Code session, or the manual walk. Denied by a permission check, auto mode's
-  included, you get a `!` line to type, which runs the start as your own command. On a Windows
+  that is not a Claude Code session, or the manual walk. In auto mode devcycle's hooks module
+  approves this one start command itself, so auto mode's classifier does not hold it up; your own
+  deny and ask rules and hooks still apply. Denied by a permission check all the same, you get a `!`
+  line to type, which runs the start as your own command. On a Windows
   machine whose PowerShell cannot read process start times the driver cannot take its lock, so
   before anything is written you are asked one question instead, **Walk the waves manually** or
   **Leave it stopped** (`unavailable` in `references/drive.md` § Drive actions).
