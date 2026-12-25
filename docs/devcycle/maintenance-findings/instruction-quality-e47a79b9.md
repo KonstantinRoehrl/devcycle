@@ -1,0 +1,11 @@
+# Step 8 of the maintain playbook is one 994-word step with nine sub-procedures and two spec markers that resolve to nothing
+- finding-kind: maintenance-finding
+- finding-id: instruction-quality:e47a79b9
+- culprit-kind: instruction-quality
+- severity: low
+- confidence: verified
+- affected-files: playbooks/maintaining-the-repo.md
+- first-seen: 2026-12-25
+- last-seen: 2026-12-25
+- passes: 1
+- verify: 

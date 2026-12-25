@@ -1,0 +1,11 @@
+# An empty stage row in the state file reads as stage '-', because the regex lets whitespace run across the newline
+- finding-kind: maintenance-finding
+- finding-id: runtime-defect:9f2f7c1e
+- culprit-kind: runtime-defect
+- severity: low
+- confidence: verified
+- affected-files: hooks/block-destructive-git.mjs, hooks/workload-sensor.mjs
+- first-seen: 2026-12-25
+- last-seen: 2026-12-25
+- passes: 1
+- verify: 

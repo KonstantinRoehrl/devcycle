@@ -1,0 +1,11 @@
+# 3 missing-owner items in value .devcycle/ledger.md
+- finding-kind: maintenance-finding
+- finding-id: missing-owner:8fe3b733
+- culprit-kind: missing-owner
+- severity: medium
+- confidence: verified
+- affected-files: scripts/dispatch-health.mjs, scripts/drive-execution.mjs, scripts/hold-answers.mjs
+- first-seen: 2026-12-25
+- last-seen: 2026-12-25
+- passes: 1
+- verify: 

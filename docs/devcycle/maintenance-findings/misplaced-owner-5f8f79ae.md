@@ -1,0 +1,11 @@
+# One import runs from scripts into hooks: the run-scope rule lives in the hooks folder although nothing in it is hook-specific
+- finding-kind: maintenance-finding
+- finding-id: misplaced-owner:5f8f79ae
+- culprit-kind: misplaced-owner
+- severity: low
+- confidence: verified
+- affected-files: hooks/lib/run-scope.mjs, scripts/stop-cycle.mjs
+- first-seen: 2026-12-25
+- last-seen: 2026-12-25
+- passes: 1
+- verify: 

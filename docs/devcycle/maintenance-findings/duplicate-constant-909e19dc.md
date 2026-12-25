@@ -1,0 +1,11 @@
+# 2 duplicate-constant items in constant LEDGER_REL=.devcycle/ledger.md
+- finding-kind: maintenance-finding
+- finding-id: duplicate-constant:909e19dc
+- culprit-kind: duplicate-constant
+- severity: medium
+- confidence: verified
+- affected-files: scripts/dispatch-health.mjs, scripts/drive-execution.mjs
+- first-seen: 2026-12-25
+- last-seen: 2026-12-25
+- passes: 1
+- verify: 

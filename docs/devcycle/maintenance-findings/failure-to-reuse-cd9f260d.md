@@ -1,0 +1,11 @@
+# Importing validate.mjs without an entry script throws, because it and ablate.mjs hand-roll the main-module check 86 other files take from is-main.mjs
+- finding-kind: maintenance-finding
+- finding-id: failure-to-reuse:cd9f260d
+- culprit-kind: failure-to-reuse
+- severity: low
+- confidence: verified
+- affected-files: scripts/validate.mjs, scripts/ablate.mjs
+- first-seen: 2026-12-25
+- last-seen: 2026-12-25
+- passes: 1
+- verify: 

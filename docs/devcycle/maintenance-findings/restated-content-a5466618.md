@@ -1,0 +1,11 @@
+# The coordinator must dig a nine-way action mapping out of three long paragraphs that ledger.md then describes again; 73 agent-read blocks exceed 150 words
+- finding-kind: maintenance-finding
+- finding-id: restated-content:a5466618
+- culprit-kind: restated-content
+- severity: medium
+- confidence: verified
+- affected-files: playbooks/executing-waves.md, references/ledger.md
+- first-seen: 2026-12-25
+- last-seen: 2026-12-25
+- passes: 1
+- verify: 
