@@ -46,7 +46,10 @@
 // naming git) and single-quoted text are data (#276, #284); quoted text a launcher, `.` or `source`
 // runs as shell, what a pipeline prints into a bare shell, `.`, `source` or `xargs <shell>` (not a shell
 // behind another launcher), and a value the line assigns and expands beside such a command, a `trap` or a
-// variable as the command word, are judged as the commands they hold; a launcher's own options and
+// variable as the command word, are judged as the commands they hold. On the main thread quoted text
+// behind a launcher is judged only where the launcher reaches a shell (`reachesAShell` owns which do),
+// and elsewhere the cycle, lock and push rules do not read a quoted message's words or a comment's as a
+// git's arguments; a launcher's own options and
 // operands are read past to the command it runs, an interpreter's code included; a command word that is
 // a substitution naming git (`$(which git)`) is read as git, and so is the variable `$GIT` as a command's first word (not behind a
 // launcher); and `rtk` is a transparent launcher whose git is classified like any other.
@@ -1015,7 +1018,8 @@ function commandIn(raw) {
 // too, with the words cut into pieces, for a launcher, for a command word holding a blank, which `rtk`
 // splits, and for a `-c` value holding one, which git may run as a command: a launcher may run a
 // here-string, which the words drop as a redirection's target. On the main thread a `-c` value naming
-// only who commits is no such command.
+// only who commits is no such command. Behind a launcher that reaches no shell those splits are `loose`:
+// they cut a quoted message and a comment into words, so the cycle, lock and push rules do not judge them.
 const splitAtBlanks = (text) => openGroups(text.split(/\s+/).filter(Boolean));
 const IDENTITY_VALUE = /^(?:user|author|committer)\.(?:name|email)=/i;
 const holdsBlank = (word = "") => /\s/.test(word);
@@ -1029,10 +1033,13 @@ function segmentReadings(segment) {
   const words = wordsOf(replaceSpans(segment, substitutions.map((sub) => [sub.start, sub.end, SUBSTITUTED])));
   const command = commandIn(withoutRedirections(words));
   const spaced = () => blankReadings(splitAtBlanks(segment)).map(commandIn);
-  if (scan === null || substitutions.length) return [...spaced(), command];
+  if (scan === null) return [...spaced(), command];
   const { tokens, env } = command;
+  const loose = launches(tokens) && !reachesAShell(tokens);
+  const split = (more = []) => [...[...spaced(), ...more].map((reading) => ({ ...reading, loose })), command];
+  if (substitutions.length) return split();
   const pieces = tokens.flatMap(splitAtBlanks);
-  return launches(tokens) || launches(pieces) || holdsBlank(tokens[0]) || setsSpacedConfig(tokens) ? [...spaced(), { tokens: pieces, env }, command] : [command];
+  return launches(tokens) || launches(pieces) || holdsBlank(tokens[0]) || setsSpacedConfig(tokens) ? split([{ tokens: pieces, env }]) : [command];
 }
 
 // `${…}` and `NAME=(…)` are one word to the shell, whatever blanks and separators they hold.
@@ -1056,8 +1063,8 @@ function withShortWords(text) {
 function classifySegments(text, whole = [], moves = true) {
   const commands = [text, withShortWords(text)].flatMap((reading) => reading.split(SEPARATORS));
   for (const segment of new Set([...commands, ...whole, ...whole.map(withShortWords)])) {
-    for (const { tokens, env } of segmentReadings(segment)) {
-      const reason = classifyCommand(tokens, env, moves);
+    for (const { tokens, env, loose } of segmentReadings(segment)) {
+      const reason = classifyCommand(tokens, env, moves && !loose, loose);
       if (reason) return reason;
     }
   }
@@ -1232,15 +1239,16 @@ function judgedBehind(command) {
 // text (`shellRunSpans`), where its separators still end a command.
 const OPENS_A_QUOTE = /^(['"])(?!.*\1)/s;
 let namesGit;
-// `moves`: whether the cycle rule judges this reading of the command.
-function classifyCommand(tokens, env, moves = true) {
+// `moves`: whether the cycle rule judges this reading of the command. `loose`: the lock and push rules skip
+// it too.
+function classifyCommand(tokens, env, moves = true, loose = false) {
   if (!tokens.length) return null;
   const standIn = gitStandIn(tokens);
-  if (standIn) return classifyCommand(["git", ...tokens.slice(standIn)], env, moves);
+  if (standIn) return classifyCommand(["git", ...tokens.slice(standIn)], env, moves, loose);
   const head = normalizeHead(tokens[0]);
   if (head === "find") {
     for (const launched of findCommands(tokens)) {
-      const reason = classifyCommand(launched, [], moves);
+      const reason = classifyCommand(launched, [], moves, loose);
       if (reason) return reason;
     }
     return null;
@@ -1254,7 +1262,7 @@ function classifyCommand(tokens, env, moves = true) {
     const launch = code ? null : launchedCommand(head, words);
     if (!words.some((t) => normalizeHead(t) === "git")) { // e.g. `timeout 30 npm test` → allow; `timeout 30 node -e '…'` is read on
       const behind = launch && judgedBehind(launch.command);
-      return behind && classifyCommand(behind, [], moves);
+      return behind && classifyCommand(behind, [], moves, loose);
     }
     // `command -v git` and `command -V git` say where git is and run nothing.
     if (head === "command" && (launch.options.has("-v") || launch.options.has("-V"))) return null;
@@ -1264,7 +1272,7 @@ function classifyCommand(tokens, env, moves = true) {
         "run git behind a shell wrapper (deny-on-ambiguity).",
         "a git behind a shell wrapper can hide one (deny-on-ambiguity)."
       );
-    return launch && classifyCommand(head === "xargs" ? xargsCommand(launch) : launch.command, [], moves && !OPENS_A_QUOTE.test(launch.command[0] ?? ""));
+    return launch && classifyCommand(head === "xargs" ? xargsCommand(launch) : launch.command, [], moves && !OPENS_A_QUOTE.test(launch.command[0] ?? ""), loose);
   }
   if (head === "gh" && pushNeedsConsent && (guarded || moves) && opensAPullRequest(tokens)) {
     if (guarded) return denyReason("open a pull request while the cycle's gitPolicy is local-commits-only. Report that it needs opening and leave it to the main session.", "");
@@ -1279,7 +1287,7 @@ function classifyCommand(tokens, env, moves = true) {
     const reason = unreadableSubcommandReason();
     if (reason) return reason;
   }
-  if (!guarded && driveLock !== null) {
+  if (!guarded && !loose && driveLock !== null) {
     const moved = movesTheCheckout(subcommandOf(tokens, i), argumentsOf(tokens, i).map(normalizeArg)) || movesHere(tokens, i, repo);
     const why = fillsDestructiveOption(tokens, i) ? unreadableOption(subcommandOf(tokens, i)) : moved ? "" : null;
     if (why !== null && insideDriveRoot(repo, env)) return driveDenyReason(why);
@@ -1288,7 +1296,7 @@ function classifyCommand(tokens, env, moves = true) {
     const unread = mayDestroy(tokens, i);
     if ((unread || movesHere(tokens, i, repo)) && actsOnTheCycle(repo, env)) return cycleDenyReason(subcommandOf(tokens, i), unread);
   }
-  if (!guarded && cycleStage !== null && normalizeHead(tokens[i] ?? "") === "push") {
+  if (!guarded && !loose && cycleStage !== null && normalizeHead(tokens[i] ?? "") === "push") {
     const why = pushRefusal(tokens, i, repo, env);
     if (why !== null) return denyReason("", why, "this git push");
     // A reading that cuts a substitution into pieces may meet a push a message only names; what it runs is read apart.
@@ -1534,19 +1542,24 @@ function quotedContent(text, [start, end]) {
   const body = text.slice(start + 1, end - 1);
   return text[start] === '"' ? body.replace(/\\([\\"$`\n])/g, (_, c) => (c === "\n" ? "" : c)) : body;
 }
-// Whether a command runs text it is handed: a launcher, or `.` and `source`, which run what they read.
+// Whether a command may run text it is handed: a launcher, or `.` and `source`, which run what they read.
 function runsText(tokens) {
   const head = normalizeHead(tokens[0] ?? "");
   return WRAPPERS.has(head) || head === "." || head === "source";
 }
 // Quoted text such a command runs as shell — `sh -c '…'`, `bash<<<'…'`, `ssh host "…"`, find's `-exec sh
 // -c '…'` — is judged as the command it is, where a separator inside it ends a command again. The command
-// is found in both splits of the words: at blanks, and as the shell does, redirections dropped.
+// is found in both splits of the words: at blanks, and as the shell does, redirections dropped. A dispatch
+// is held to that for any launcher; on the main thread the launcher has to reach a shell, or a message or a
+// search pattern behind it would be read as a command.
 function shellRunSpans(text, scan) {
-  const running = new Set(scan.segments.filter((segment) => {
+  const commands = segmentCommands(text, scan);
+  const running = new Set(scan.segments.filter((segment, k) => {
     const { tokens } = scannedTokens(text, segment);
     const { tokens: words } = commandOf(text.slice(segment.start, segment.end));
-    return [tokens, words, cutAtRedirections(tokens.slice(0, 1)), ...findCommands(tokens), ...findCommands(words)].some(runsText);
+    const readings = [tokens, words, cutAtRedirections(tokens), commandOf(commands[k].line).tokens, ...findCommands(tokens), ...findCommands(words)];
+    return readings.some(runsText) &&
+      (guarded || wordsOf(commands[k].line).some(takesCode) || readings.some((reading) => runsText(reading) && reachesAShell(reading)));
   }));
   return [...scan.singleQuotes, ...scan.doubleQuotes].filter(([start]) => running.has(segmentAt(scan, start)));
 }
@@ -1601,21 +1614,35 @@ function printedBy(words) {
   const quoted = args.filter((word) => unquoted(word) !== word).map(unquoted);
   return quoted.length ? [...quoted, args.map(unquoted).join(" ")] : [args.join(" ")];
 }
-// Whether a command, its substitutions each one opaque word, runs what one prints: it is the command word,
-// or a shell, `eval`, `.`, `source` or `ssh` is, behind launchers or not.
-function runsWhatItIsHanded(tokens) {
+// Behind a launcher a path, `.` or a word the shell fills in may be the command, though it is no plain name.
+const mayBeCommandPath = (word) => scriptIn(word) === null && /[/$`\u0001]|^\.$/.test(normalizeArg(word));
+// Whether a command, its substitutions each one opaque word, hands what it is given to a shell, or runs what
+// one prints: the command word is a substitution, or a shell, `eval`, `.`, `source`, `ssh`, `watch` or an
+// option that takes a command (`env -S`, `flock -c`) is reached, behind launchers or not, and in what a
+// `find` runs. Behind a launcher a command word the shell fills in may name a shell, and a launcher left
+// with no command may open one (`sudo -s <<< …`). A shell named with its `-c` or a here-string anywhere
+// behind a launcher counts too: an option the guard does not know may have left the walk at its value
+// (`env -a x bash -c …`).
+const takesCode = (word, k, words) => /^(?:sh|bash|zsh|dash)$/.test(normalizeHead(word)) && /^(?:-[A-Za-z]*c|<<<)/.test(normalizeArg(words[k + 1] ?? ""));
+function reachesAShell(tokens, finds = 0) {
+  if (finds === LAUNCHER_CHAIN || (WRAPPERS.has(normalizeHead(tokens[0] ?? "")) && tokens.some(takesCode))) return true;
   let run = tokens;
   for (let depth = 0; run.length && depth < LAUNCHER_CHAIN; depth += 1) {
     const head = normalizeHead(run[0]);
-    if (run[0].includes(SUBSTITUTED) || SHELLS.has(head) || head === "eval" || head === "ssh") return true;
+    if (run[0].includes(SUBSTITUTED) || SHELLS.has(head) || head === "eval" || head === "ssh" || head === "watch") return true;
+    if (depth > 0 && /[$`]/.test(head)) return true;
+    if (head === "find") return findCommands(run).some((found) => reachesAShell(found, finds + 1));
     if (!WRAPPERS.has(head)) return false;
-    run = unwrapRtk(launchedCommand(head, run.slice(1)).command);
+    const { commands = "", longCommands = [] } = LAUNCHER_OPTIONS.get(head) ?? {};
+    const { command, options } = launchedCommand(head, run.slice(1), mayBeCommandPath);
+    if ([...commands].some((letter) => options.has(`-${letter}`)) || longCommands.some((name) => options.has(name))) return true;
+    run = unwrapRtk(command);
   }
-  return run.length > 0;
+  return tokens.length > 0;
 }
 // The scripts such commands get from their substitutions: `eval "$(cat <<'EOF' …)"`, `sh -c "$(echo '…')"`.
 function printedIntoCode(text, scan) {
-  return segmentCommands(text, scan).filter(({ line, subs }) => subs.length && runsWhatItIsHanded(commandOf(line).tokens)).flatMap(({ subs }) => subs.flatMap(({ inner }) => {
+  return segmentCommands(text, scan).filter(({ line, subs }) => subs.length && reachesAShell(commandOf(line).tokens)).flatMap(({ subs }) => subs.flatMap(({ inner }) => {
     const printed = scanShell(inner);
     if (!printed) return [];
     return [...printed.heredocs.map((doc) => inner.slice(doc.start, doc.end)), ...printed.segments.flatMap(({ start, end }) => printedBy(wordsOf(inner.slice(start, end))))];

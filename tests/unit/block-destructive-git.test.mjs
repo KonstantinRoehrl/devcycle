@@ -901,6 +901,48 @@ test("main thread: a git behind a launcher's option values is still read", () =>
     assert.equal(decideMain(cycle, cmd), "deny", `expected deny for main-thread stash: ${cmd}`);
 });
 
+// A launcher runs no shell of its own, so what it hands its command quoted is that command's argument.
+const QUOTES_GIT_BEHIND_A_LAUNCHER = [
+  "timeout 30 rg 'git reset --hard' docs", 'timeout 30 grep -rn "git checkout -- ." docs', "nice grep -c 'git clean -fd' README.md",
+  "timeout 600 git log --grep 'git reset --hard'", "env FOO=1 gh issue comment 5 --body 'git rm now refused'",
+  "env FOO='a b' gh issue comment 5 --body 'git reset --hard'", "timeout 30 /usr/bin/grep -rn 'git reset --hard' .",
+  'timeout 600 git commit -m "fix: x; git clean -fd"', 'timeout 600 git commit -m "fix: x\ngit reset --hard is refused"',
+  'nohup git commit -m "fix: x\ngit reset --hard is refused"', "timeout 600 git commit -m \"$(cat <<'EOF'\nfix: x\ngit reset --hard\nEOF\n)\"",
+];
+// Nor are a quoted message's words, or a comment's, git's own options and arguments there.
+const WORDS_BEHIND_A_LAUNCHER = [
+  'timeout 60 git commit -m "docs: refuse --amend"', "timeout 60 git commit -m 'fix: x; git reset --hard is refused'",
+  "timeout 60 git checkout main # back", 'timeout 60 git commit -m "$(date): refuse --amend"',
+  "find . -name x -exec git commit -m 'refuse --amend' \\;", "timeout 60 git push origin feat/thing # not main",
+];
+test("main thread: quoted text and comments behind a launcher that runs no shell are data", () => {
+  const under = (cwd) => (cmd) => decideMain(cwd, cmd);
+  const data = [...QUOTES_GIT_BEHIND_A_LAUNCHER, ...WORDS_BEHIND_A_LAUNCHER];
+  decideAll("allow", data, under(cycleDir(stateAt("execution"))));
+  const driven = under(drivenDir({ live: true }));
+  // Under a lock the four words it looks for behind a launcher stay refused; a message naming none passes.
+  decideAll("allow", ['timeout 60 git commit -m "docs: refuse --amend"', "timeout 30 rg 'git rebase main' docs",
+    "timeout 600 git commit -m 'fix: x; git rebase main'"], driven);
+  decideAll("deny", ["timeout 5 git rebase main", "timeout 5 sh -c 'git rebase main'"], driven);
+});
+
+test("a shell that a launcher reaches still runs the quoted text", () => {
+  decideAll("deny", [
+    "timeout 5 sh -c 'git reset --hard'", "timeout 5 /bin/sh -c 'git reset --hard' x", "nice bash -lc 'git clean -fd'",
+    'env X=1 zsh -c "git reset --hard"', "timeout 5 eval 'git reset --hard'", "timeout 5 ssh host 'git reset --hard'",
+    "watch -n 1 'git reset --hard'", "timeout 5 watch 'git clean -fd'", "env -S 'git reset --hard'", "env -S'git reset --hard'",
+    "env --split-string='git reset --hard'", "flock /tmp/l -c 'git reset --hard'", "script -c 'git reset --hard' log",
+    "timeout 5 sh <<< 'git reset --hard'", "sudo -s <<< 'git reset --hard'", "timeout 5 \"$SHELL\" -c 'git reset --hard'",
+    "timeout 5 $(which sh) -c 'git reset --hard'", "find . -name x -exec timeout 5 sh -c 'git reset --hard' \\;",
+    "timeout 5 find . -exec sh -c 'git reset --hard' \\;", "timeout 5 xargs -I{} sh -c 'git reset --hard {}'",
+    "timeout 5 rtk run 'git reset --hard'", "env -S git\\ reset\\ --hard", "bash -c git\\ reset\\ --hard",
+    "timeout 5 git reset --hard", 'timeout 5 git "reset" --hard',
+    // Launcher options the guard does not know leave their value looking like the command.
+    "env -a x bash -c 'git reset --hard'", "strace --output f sh -c 'git reset --hard'", "env -a x sh <<< 'git reset --hard'",
+  ], (cmd) => decideMain(cycleDir(stateAt("execution")), cmd));
+  decideAll("deny", QUOTES_GIT_BEHIND_A_LAUNCHER, (cmd) => decide(IMPLEMENTER, cmd));
+});
+
 // A git with no subcommand behind a launcher runs no subcommand to read, exactly as when it is typed
 // directly; `command -v git` and `command -V git` only say where git is.
 test("main thread: a launched git with no subcommand, and command -v git, are allowed", () => {
