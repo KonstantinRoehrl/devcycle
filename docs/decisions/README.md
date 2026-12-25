@@ -5,6 +5,16 @@ reversal have somewhere to point. Newest first. Each entry: the decision, why, a
 supersedes. Historical documents (the dry-run report, platform notes, the founding spec)
 are evidence of their moment — they get a forward pointer here, never a rewrite.
 
+## 2026-12-25 — A Windows test shard times out after 19 minutes (#751)
+
+**Decision:** each shard of `validate.yml`'s `windows` job is cancelled after 19 minutes: the slowest measured shard, 732 s, plus half, rounded up to whole minutes.
+
+**Why:** the suite outgrew the 12-minute limit. Shard 2 took 535 s on a recent tree with the same tests in it, then three runs about 1.35x to 1.44x slower per test were all cancelled at 732 s with no failed test and tests still to run. Successful runs of one shard have ranged from 251 s to 622 s, so one slow runner is enough to cross a limit set close to the typical time. The 732 s is a lower bound, since neither run finished.
+
+**Not chosen:** more shards, which changes the job names that `scripts/ci-changes.mjs` reads for tree reuse.
+
+**Supersedes:** the sentence "A shard times out after 12 minutes: 442 s plus half, rounded up" in [CI is one gated workflow](#2026-12-12--ci-is-one-gated-workflow-that-validates-each-tree-once-576).
+
 ## 2026-12-25 — The hooks module approves the unattended driver's own start (#751)
 
 **Decision:** in auto mode, `hooks/devcycle-mod.mjs` answers `allow` for one Bash command: `node <this plugin's scripts/drive-execution.mjs>` with exactly `--state`, `--detach` and `--plugins`. It must be the main session's call. `--state` must be the absolute path of the session's own state file: the nearest `.devcycle/state.md` at or above the session's project root, not the shell's current folder. That file must hold a `- drive: auto` row, a `root:` row naming its own folder, and no `stopped:` row. A row with `via=knob` counts only while `executionMode` is still `unattended`. The driver's last end must not be waiting on the user (next paragraph). Every other command is left to Claude Code. The start path sends the start as a call of its own, sends it once more after a pause, and then falls back to the `!` line. The branch review and the user's decisions of 2026-12-25 narrowed the first design to these rules. The project root is where the session started unless `/cd`, a host's directory change or a worktree move took it elsewhere, and the approval follows it. Accepted: a cycle in a worktree that is not the project root gets auto mode's pause again.
