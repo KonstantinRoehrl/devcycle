@@ -2791,6 +2791,8 @@ test("the answers the hooks module reads before approving a start are options dr
   const offered = sectionText(drive, "drive-actions") + sectionText(drive, "answering-a-stopped-run");
   for (const label of [...GO_LABELS, ...DECLINE_LABELS])
     assert.ok(offered.includes(`**${label}**`), `no question in drive.md offers "${label}", which hooks/lib/drive-start.mjs reads`);
+  for (const token of ["`task=<n> event=user-decision", "`task=drive event=user-decision"])
+    assert.ok(offered.includes(token), `drive.md records no ${token}\`, the task id hooks/lib/drive-start.mjs matches a stop's decision by`);
 });
 
 test("the stopped-run call in drive.md marks the handoff and cites the push rule handoff.md owns", () => {

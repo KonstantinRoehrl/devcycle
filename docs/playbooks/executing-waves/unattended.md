@@ -105,10 +105,11 @@ it. The project root is normally the folder the session started in. A shell `cd`
 worktree that is not the project root gets auto mode's pause again.
 
 It also does not approve while a stopped run is waiting for you: after `--stop`, or after a stop that
-asks you something, until you answer that it should go on, and not after you chose **Leave it
-stopped**. It reads your answer from the option you picked. Where a stop's question has options of
-its own, any answer counts once the session has written it to the ledger. So you get the pause when
-you answer any other stop's question in your own words, and when a run that stopped at one of its
+asks you something, until you answer that it should go on. After **Leave it stopped**, only a later
+answer that it should go on lifts this. It reads your answer from the option you picked. Where a
+stop's question has options of its own, any answer counts once the session has then written it to
+the ledger for the stopped task; a decision recorded for another task or for a changed setting does
+not. So you get the pause when you answer any other stop's question in your own words, and when a run that stopped at one of its
 own checks (a changed setting, the wrong branch) is restarted without asking you anything. An
 interrupted, failed or crashed run restarts as before.
 

@@ -61,7 +61,7 @@ test("what the answer recorder and the ledger writer write releases a needs-user
   recordAnswers(root, { toolUseId: "t", answers: { "Which library?": "the other one" } });
   writeInto(root, LEDGER_REL, "");
   appendLedgerLine(join(root, LEDGER_REL), { task: "2", event: "user-decision", outcome: "the other library", ref: ".devcycle/state.md" });
-  const result = JSON.stringify({ outcome: "gate-stop", reason: "needs-user", endedAt: "2000-01-01T00:00:00Z" });
+  const result = JSON.stringify({ outcome: "gate-stop", reason: "needs-user", task: "2", endedAt: "2000-01-01T00:00:00Z" });
   const [answers, ledger] = [ANSWERS_REL, LEDGER_REL].map((rel) => readFileSync(join(root, rel), "utf8"));
   assert.equal(stopStands({ result, request: null, answers, ledger }), false);
   assert.equal(stopStands({ result, request: null, answers, ledger: null }), true);

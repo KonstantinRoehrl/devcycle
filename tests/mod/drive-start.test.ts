@@ -215,9 +215,12 @@ const LATER = '2026-12-25T11:05:00Z';
 const end = (outcome: string, extra: Record<string, unknown> = {}) =>
   JSON.stringify({ outcome, reason: null, startedAt: '2026-12-25T10:00:00Z', endedAt: ENDED, noProgressEnds: 0, ...extra });
 const STOPPED = end('stopped');
-const gate = (reason: string) => end('gate-stop', { reason });
+const gate = (reason: string, task: string | null = null) => end('gate-stop', { reason, task });
 const answered = (label: string, stamp = LATER) => `${JSON.stringify({ stamp, toolUseId: 't', answers: { 'How should it go on?': label } })}\n`;
-const decided = (stamp = LATER) => `- [${stamp}] task=2 event=user-decision outcome=use the other library ref=.devcycle/state.md\n`;
+// references/drive.md records a stop's decision under its task, or `drive` when the stop names none.
+const decided = (stamp = LATER, task = 'drive') => `- [${stamp}] task=${task} event=user-decision outcome=use the other library ref=.devcycle/state.md\n`;
+const KNOBS = answered("keep this cycle's values", '2026-12-25T11:10:00Z');
+const KNOBS_LINE = decided('2026-12-25T11:10:00Z', 'config');
 const onDisk = (files: Record<string, string | undefined>) =>
   Object.fromEntries(Object.entries(files).filter(([, text]) => text !== undefined)) as Record<string, string>;
 type Left = { result?: string; request?: string; answers?: string; ledger?: string };
@@ -247,6 +250,11 @@ for (const [name, disk] of Object.entries({
   'when a needs-user decision predates the stop': { result: gate('needs-user'), answers: answered('Use the other one'), ledger: decided('2026-12-25T10:30:00Z') },
   'when a decision was recorded that no user gave': { result: gate('needs-user'), ledger: decided() },
   'when a needs-user stop was left stopped and recorded': { result: gate('needs-user'), answers: answered('Leave it stopped'), ledger: decided() },
+  'when a needs-user stop left stopped is followed by the changed-settings question': { result: gate('needs-user', '3'), answers: answered('Leave it stopped') + KNOBS, ledger: decided(LATER, '3') + KNOBS_LINE },
+  'when a needs-user stop was left stopped right after the changed-settings question': { result: gate('needs-user', '3'), answers: answered("keep this cycle's values") + answered('Leave it stopped', '2026-12-25T11:06:00Z'), ledger: decided(LATER, 'config') + decided('2026-12-25T11:06:00Z', '3') },
+  'when only the changed-settings question was answered and recorded at a needs-user stop': { result: gate('needs-user', '3'), answers: KNOBS, ledger: KNOBS_LINE },
+  "when another task's decision was recorded at a needs-user stop": { result: gate('needs-user', '3'), answers: answered('Use the other one'), ledger: decided(LATER, '2') },
+  "when a task's decision was recorded at a needs-user stop that names no task": { result: gate('needs-user'), answers: answered('Use the other one'), ledger: decided(LATER, '2') },
   'when the start confirm after an interrupted run was left stopped': { result: end('interrupted'), answers: answered('Leave it stopped') },
   'with a result it cannot read': { result: '{torn' },
   'with an answer record it cannot read': { result: STOPPED, answers: `{torn\n${answered('Resume unattended')}` },
@@ -270,7 +278,11 @@ for (const [name, disk] of Object.entries({
   'once a stop left stopped was restarted later': { result: end('stalled'), answers: answered('Leave it stopped') + answered('Restart unattended', '2026-12-25T11:06:00Z') },
   'once a resumed run answered its later questions too': { result: STOPPED, answers: answered('Resume unattended') + answered('Allow all', '2026-12-25T11:06:00Z') },
   'once the ask setting was answered to start': { result: STOPPED, answers: answered('Start unattended') },
-  'once a needs-user stop was answered and recorded': { result: gate('needs-user'), answers: answered('Use the other one'), ledger: decided() },
+  'once a needs-user stop naming no task was answered and recorded': { result: gate('needs-user'), answers: answered('Use the other one'), ledger: decided() },
+  "once a task's needs-user stop was answered and recorded": { result: gate('needs-user', '3'), answers: answered('Use the other one'), ledger: decided(LATER, '3') },
+  "once a needs-user stop's own question was answered after the changed-settings one": { result: gate('needs-user', '3'), answers: KNOBS + answered('Use the other one', '2026-12-25T11:12:00Z'), ledger: KNOBS_LINE + decided('2026-12-25T11:12:00Z', '3') },
+  'once an answered and recorded needs-user stop was followed by another question': { result: gate('needs-user', '3'), answers: answered('Use the other one') + KNOBS, ledger: decided(LATER, '3') + KNOBS_LINE },
+  'once a needs-user stop left stopped was answered later': { result: gate('needs-user', '3'), answers: answered('Leave it stopped') + answered('Use the other one', '2026-12-25T11:10:00Z'), ledger: decided(LATER, '3') + decided('2026-12-25T11:10:00Z', '3') },
   'when a run was left stopped before the last one ran': { result: end('interrupted'), answers: answered('Leave it stopped', '2026-12-25T09:00:00Z') },
 } as Record<string, Left>)) {
   test(`${name} the start command is approved`, async ($, on) => {

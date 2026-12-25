@@ -50,22 +50,27 @@ export const DECLINE_LABELS = Object.freeze(["Walk the waves manually", "Leave i
 
 const GO = new RegExp(`^(?:${GO_LABELS.join("|")})(?: \\(Recommended\\))?$`, "u");
 const STAMP = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/u;
-const DECISION = /^- \[([^\]]+)\] task=\S+ event=user-decision /gmu;
+const DECISION = /^- \[([^\]]+)\] task=(\S+) event=user-decision /gmu;
 
-// What the user last said about starting, in the answers recorded after `since`.
+// What the user last said about starting, in the answers recorded after `since`, and when they
+// first answered anything after the last time they declined.
 function answersSince(records, since) {
-  let answered = false;
+  let answeredAt = null;
   let last = null;
   for (const line of records.split("\n")) {
     if (!line.trim()) continue;
     const { stamp, answers } = JSON.parse(line);
     if (!(stamp > since)) continue;
-    answered = true;
     const given = Object.values(answers).map(String);
-    if (given.some((a) => DECLINE_LABELS.some((label) => a.includes(label)))) last = "decline";
-    else if (given.some((a) => GO.test(a))) last = "go";
+    if (given.some((a) => DECLINE_LABELS.some((label) => a.includes(label)))) {
+      last = "decline";
+      answeredAt = null;
+      continue;
+    }
+    answeredAt ??= stamp;
+    if (given.some((a) => GO.test(a))) last = "go";
   }
-  return { answered, last };
+  return { answeredAt, last };
 }
 
 // Whether the last driver's end forbids a start: the user left it stopped, or it waits on an answer
@@ -79,12 +84,14 @@ export function stopStands({ result, request, answers, ledger }) {
   if (end !== null) stamps.push(end.endedAt ?? end.startedAt);
   if (!stamps.every((stamp) => STAMP.test(stamp))) return true;
   const since = stamps.sort().at(-1);
-  const { answered, last } = answersSince(answers ?? "", since);
-  if (last === "decline") return true;
+  const { answeredAt, last } = answersSince(answers ?? "", since);
+  if (last === "go") return false;
   // A request on disk is a --stop the driver has not recorded, or could not.
-  if (last === "go" || (request === null && nextFor(end, "execution").next !== "answer-gate")) return false;
-  // A needs-user question's own options are free text, so it is answered once the user answered
-  // something and the session recorded the decision.
+  if (last !== "decline" && request === null && nextFor(end, "execution").next !== "answer-gate") return false;
+  // A needs-user question's own options are free text, so it is answered, an earlier decline taken
+  // back, once the user answered something and the session then recorded the stopped task's decision.
   const needsUser = request === null && end.outcome === "gate-stop" && end.reason === "needs-user";
-  return !(needsUser && answered && [...(ledger ?? "").matchAll(DECISION)].some(([, stamp]) => stamp > since));
+  if (!needsUser || answeredAt === null) return true;
+  const task = String(end.task ?? "drive");
+  return ![...(ledger ?? "").matchAll(DECISION)].some(([, stamp, decided]) => decided === task && stamp >= answeredAt);
 }
