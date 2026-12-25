@@ -39,7 +39,7 @@ The roadmap is `docs/superpowers/specs/2026-08-15-devcycle-roadmap.md`. It is gi
 
 Why each step exists: `CONTRIBUTING.md` § Releasing.
 
-1. Scope by the `chore(release): prepare vX.Y.Z` line in `origin/dev`'s oneline log, never a ref range.
+1. On an up-to-date `origin/dev` checkout, run `node scripts/platform-sources.mjs staleness`. Stop the release on any non-zero exit. On 1, clear the fired stamps as `docs/platform-assumptions/sources.md` says, in a PR into `dev`, then start again. On 3, ask the maintainer. Then scope by the `chore(release): prepare vX.Y.Z` line in `origin/dev`'s oneline log, never a ref range.
 2. Pick the version from the commit types since that line.
 3. Draft the CHANGELOG prose headless at the top of `CHANGELOG.md`, in a temporary worktree off `origin/dev`. Run `node scripts/validate.mjs` there first, and start from `release-scope.mjs`'s changelog lines.
 4. In that worktree, on a topic branch, run `node scripts/budget-decisions.mjs --lower`, then `node scripts/bump-version.mjs --subject "<release title>"`, then commit and open the prep PR into `dev` as `CONTRIBUTING.md` § Releasing says.

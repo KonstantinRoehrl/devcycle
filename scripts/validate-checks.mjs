@@ -12,6 +12,7 @@ import { floorErrors } from "./claude-code-floor.mjs";
 import { assumptionErrors } from "./assumption-register.mjs";
 import { SOURCES_JSON, sourcesErrors } from "./platform-sources.mjs";
 import { PLATFORM_NOTES, FACTS_DOC, STAMPED_CODE_OWNERS, platformFactErrors } from "./platform-facts.mjs";
+import { STAMPED_DOCS, TERMS_JSON, termsErrors } from "./retest-terms.mjs";
 import { OWNER_FILE, readVersions } from "./claude-code-versions.mjs";
 import { validateRegistry } from "./hygiene-registry.mjs";
 import { rolesTableErrors } from "./model-policy.mjs";
@@ -1793,6 +1794,23 @@ function platformFacts(ctx) {
   for (const message of platformFactErrors({ notes: textOrNull(PLATFORM_NOTES), sources: textOrNull(FACTS_DOC), owners })) fail(message);
 }
 
+function retestTerms(ctx) {
+  const { fail, textOrNull } = ctx;
+  // 43. Every stamped item of the three stamped docs says which changelog words should send someone back
+  //     to it, or why none could. A tree without the file, a fixture plugin, has nothing to hold.
+  const text = textOrNull(TERMS_JSON);
+  if (text === null) return;
+  let registry;
+  try {
+    registry = JSON.parse(text);
+  } catch (err) {
+    fail(`${TERMS_JSON}: not valid JSON — ${err.message}`);
+    return;
+  }
+  const docs = Object.fromEntries(STAMPED_DOCS.map((path) => [path, textOrNull(path)]).filter(([, body]) => body !== null));
+  for (const message of termsErrors(registry, docs)) fail(`${TERMS_JSON}: ${message}`);
+}
+
 function promiseP8(ctx) {
   const { root, fail, skillIds, skillPath, textOrNull } = ctx;
   // 38. Promise P8 (docs/design/README.md § 19): every standalone tool the promise lists ships as a
@@ -1884,6 +1902,7 @@ export const CHECKS = [
   { id: "40", title: "every relative markdown link names a file, and a heading that file has", run: relativeLinks },
   { id: "41", title: "every §M label cited has a definition", run: sectionLabels },
   { id: "42", title: "instruction text states its rules plainly", run: instructionStyle },
+  { id: "43", title: "every stamped platform fact names its retest terms", run: retestTerms },
 ];
 
 // Runs the registered checks, in CHECKS order, only those named when `ids` is given. An id no check is

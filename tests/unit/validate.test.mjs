@@ -2563,6 +2563,26 @@ test("volatile-fact stamp check: an unstamped note section, Facts row or code ow
   failsWith(checkResult(withFactOwners({ pricing: "export const X = 1;\n" }), ["37"]), /scripts\/pricing\.mjs: carries no verified stamp/);
 });
 
+// --- check 43: retest terms ---
+
+const withTerms = (items, body) => {
+  const dir = withFactOwners();
+  writeInto(dir, "docs/platform-assumptions/retest-terms.json", body ?? JSON.stringify({ readThrough: "2.1.334", items }));
+  return dir;
+};
+const NOTE_TERMS = { "docs/platform-notes.md": { "(a)": { terms: ["userConfig"] } } };
+const FACT_TERMS = { "references/platform-sources.md": { "bash-timeout-ceiling": { terms: [], reason: "a tool schema value" } } };
+
+test("retest terms check: a covered item passes, and a tree without the file is not checked", () => {
+  ok(checkResult(withTerms({ ...NOTE_TERMS, ...FACT_TERMS }), ["43"]));
+  ok(checkResult(withFactOwners(), ["43"]));
+});
+
+test("retest terms check: a stamped item without an entry, or a broken file, fails naming the file", () => {
+  failsWith(checkResult(withTerms(NOTE_TERMS), ["43"]), /docs\/platform-assumptions\/retest-terms\.json: references\/platform-sources\.md: stamped item "bash-timeout-ceiling" has no entry/);
+  failsWith(checkResult(withTerms(null, "{"), ["43"]), /docs\/platform-assumptions\/retest-terms\.json: not valid JSON/);
+});
+
 // One-way gate (assessment A1): a trim passes with the fixture unchanged, growth past a ceiling fails,
 // and the all-hops ceilings are gated by check 15 itself.
 test("context budget: an entry 300 B above its measured closure passes — a trim needs no fixture edit", () => {
@@ -2744,7 +2764,7 @@ test("validate --check refuses a command line it cannot classify instead of runn
 test("registry: every check is registered once, after the first half, and no reserved number is reused", () => {
   const ids = CHECKS.map((c) => c.id);
   assert.deepEqual(ids.slice(21), ["15", "17", "18", "19", "20", "21", "22", "23", "24", "25", "record-stores", "26", "27",
-    "29", "30", "31", "32", "34", "35", "36", "37", "38", "39", "40", "41", "42"]);
+    "29", "30", "31", "32", "34", "35", "36", "37", "38", "39", "40", "41", "42", "43"]);
   assert.deepEqual(RESERVED_CHECK_IDS, ["16", "28", "33"]);
   for (const id of RESERVED_CHECK_IDS) assert.ok(!ids.includes(id), `reserved check ${id} is registered`);
 });

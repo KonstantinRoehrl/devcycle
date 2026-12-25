@@ -2,10 +2,11 @@
 import "./helpers.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync, writeFileSync } from "node:fs";
+import { cpSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { spawnSync } from "node:child_process";
 import { SOURCES_JSON, isAllowedUrl, sourcesErrors, readSources, installedVersion, stampStatus, digestFreshness, fetchSource } from "../../scripts/platform-sources.mjs";
+import { STAMPED_DOCS, TERMS_JSON, stampedItems } from "../../scripts/retest-terms.mjs";
 import { readVersions } from "../../scripts/claude-code-versions.mjs";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { fileURLToPath } from "node:url";
@@ -196,7 +197,7 @@ test("fetchSource refuses a usage error before any fetch", async () => {
   assert.equal(calls.length, 0);
 });
 
-test("the staleness command prints each stamp's status and a summary, and exits 0", () => {
+test("staleness --file prints each stamp's status by version alone and a summary, and exits 0", () => {
   const dir = makeTempDir("platform-sources-");
   const file = join(dir, "register.md");
   writeFileSync(file, [
@@ -217,12 +218,81 @@ test("the staleness command prints each stamp's status and a summary, and exits 
   ].join("\n"));
 });
 
+// The real terms and docs, with a made-up changelog that starts where the recorded reading ended.
+const triggerRun = (newLines, { installed = "99.0.0", oldest } = {}) => {
+  const { readThrough } = JSON.parse(readFileSync(join(REPO_ROOT, TERMS_JSON), "utf8"));
+  const file = join(makeTempDir("platform-changelog-"), "changelog.md");
+  writeFileSync(file, ["**99.0.0**", "", ...newLines, "", `**${oldest ?? readThrough}**`, "", "* Changed compaction"].join("\n"));
+  return spawnSync(process.execPath, [SCRIPT, "staleness", "--installed", installed, "--changelog", file], { encoding: "utf8" });
+};
+
+test("staleness exits 1 on a fired trigger, printing the entry and the changelog line", () => {
+  const res = triggerRun(["* Changed `claude -p` to run with `--bare` by default"]);
+  assert.equal(res.status, 1, res.stderr);
+  assert.match(res.stdout, /^docs\/platform-assumptions\/README\.md:\d+: A-5: fired, stamped \d+\.\d+\.\d+\n {2}99\.0\.0 \* Changed `claude -p` to run with `--bare` by default$/m);
+  assert.match(res.stdout, / fired, 0 unknown\nRead each line above, re-verify and re-stamp what it changed, then set readThrough in docs\/platform-assumptions\/retest-terms\.json to 99\.0\.0\.\n$/);
+});
+
+test("staleness exits 0 when the newer releases mention no term, over the stamps of all three docs", () => {
+  const res = triggerRun(["* Improved nothing in particular"]);
+  assert.equal(res.status, 0, res.stdout + res.stderr);
+  const stamps = STAMPED_DOCS.reduce((n, path) => n + stampedItems(readFileSync(join(REPO_ROOT, path), "utf8")).length, 0);
+  assert.match(res.stdout, new RegExp(`^staleness: ${stamps} stamps against Claude Code 99\\.0\\.0 \\(--installed\\), changelog read through \\d+\\.\\d+\\.\\d+ — 0 fired, 0 unknown\\n$`));
+});
+
+test("staleness exits 3 when the changelog does not cover the range, so an unread release is never clean", () => {
+  const short = triggerRun(["* Improved nothing in particular"], { oldest: "98.0.0" });
+  assert.equal(short.status, 3, short.stdout + short.stderr);
+  assert.match(short.stdout, /the changelog read covers 98\.0\.0 to 99\.0\.0, not .*: unknown$/m);
+  assert.equal(triggerRun([], { installed: "99.0.1" }).status, 3);
+});
+
+test("staleness exits 3 on an empty changelog even when no release is left to read, and 0 on a readable one", () => {
+  const { readThrough } = JSON.parse(readFileSync(join(REPO_ROOT, TERMS_JSON), "utf8"));
+  const file = join(makeTempDir("platform-changelog-"), "changelog.md");
+  const check = (text) => {
+    writeFileSync(file, text);
+    return spawnSync(process.execPath, [SCRIPT, "staleness", "--installed", readThrough, "--changelog", file], { encoding: "utf8" });
+  };
+  const empty = check("");
+  assert.equal(empty.status, 3, empty.stdout + empty.stderr);
+  assert.match(empty.stdout, /^the changelog read covers no release: unknown$/m);
+  const read = check(`**${readThrough}**\n\n* Changed compaction\n`);
+  assert.equal(read.status, 0, read.stdout + read.stderr);
+});
+
+// A copy of the script and the docs it reads, with one stamp broken so that part of the run is unknown.
+test("staleness does not advise moving readThrough while part of the range is unknown", () => {
+  const dir = makeTempDir("platform-checkout-");
+  for (const path of ["scripts", "workflows", "docs/platform-assumptions", "docs/platform-notes.md", "references/platform-sources.md"])
+    cpSync(join(REPO_ROOT, path), join(dir, path), { recursive: true });
+  const facts = join(dir, "references/platform-sources.md");
+  writeFileSync(facts, readFileSync(facts, "utf8").replace(/(verified against Claude Code \d+\.\d+)\.\d+( on )/, "$1$2"));
+  const { readThrough } = JSON.parse(readFileSync(join(dir, TERMS_JSON), "utf8"));
+  const changelog = join(dir, "changelog.md");
+  writeFileSync(changelog, `**99.0.0**\n\n* Changed compaction\n**${readThrough}**\n\n* Nothing\n`);
+  const res = spawnSync(process.execPath, [join(dir, "scripts/platform-sources.mjs"), "staleness", "--installed", "99.0.0", "--changelog", changelog], { encoding: "utf8" });
+  assert.equal(res.status, 1, res.stdout + res.stderr);
+  assert.match(res.stdout, / fired, 1 unknown\n/);
+  assert.match(res.stdout, /Do not move readThrough in docs\/platform-assumptions\/retest-terms\.json until the whole range has been read\.\n$/);
+  assert.doesNotMatch(res.stdout, /set readThrough/);
+});
+
+test("fetchSource takes a larger byte cap from its caller than the source list's", async () => {
+  const registry = realRegistry();
+  registry.sources[3].maxBytes = 100;
+  const { fetcher } = fakeFetcher(new Response("x".repeat(300)));
+  assert.equal((await fetched(registry, "changelog", { fetcher, maxBytes: 250 })).body.length, 250);
+});
+
 test("the CLI exits 2 with its usage on a usage error, before any fetch", () => {
   const run = (...args) => spawnSync(process.execPath, [SCRIPT, ...args], { encoding: "utf8" });
   for (const [args, message] of [
     [[], /a subcommand is required/],
     [["staleness", "--installed", "2.1"], /--installed "2\.1" is not X\.Y\.Z/],
     [["staleness", "--file", "no/such/file.md", "--installed", "2.1.333"], /--file no\/such\/file\.md does not exist/],
+    [["staleness", "--changelog", "no/such/log.md", "--installed", "2.1.333"], /--changelog no\/such\/log\.md does not exist/],
+    [["staleness", "--file", "README.md", "--changelog", "README.md"], /--file compares versions only and takes no --changelog/],
     [["fetch", "nope"], /unknown source "nope"/],
     [["fetch", "docs-page"], /"docs-page" needs --page <slug>/],
     [["fetch", "docs-mcp"], /"docs-mcp" is an MCP server/],
