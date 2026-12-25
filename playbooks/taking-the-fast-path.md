@@ -55,8 +55,7 @@ Read this stage's lessons: `node "${CLAUDE_PLUGIN_ROOT}/scripts/dream.mjs" --les
    With a `prior-findings:` line, tell it to check each finding there is resolved.
    On reject: fix, re-capture the evidence, commit, run `review` with `--round 2` and dispatch
    again. A later commit that changes behaviour also needs that second round. No red-team: that
-   belongs to the full branch-review stage. This one-reviewer floor is never profile-conditional:
-   a `lean` run runs it too.
+   belongs to the full branch-review stage. This one-reviewer floor always holds.
 
    Cap: 2 rounds. One round is one reviewer dispatch plus its fix.
 6. **Full checks, once.** After every finding is settled and every question it raises is

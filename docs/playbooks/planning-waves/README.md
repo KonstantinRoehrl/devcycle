@@ -20,19 +20,19 @@ Task boundaries are then drawn to three considerations: maximize parallelism
 self-contained, with exact interfaces pinned so concurrent implementers never need each other's
 history; when a brief cannot be made self-contained, the smaller context wins), and keep waves
 few and large (every wave boundary is a session restart under unattended drive, so each wave
-line after the first says in parentheses why it waits). Every task is drafted per `references/plan-task-format.md` under every engine: it owns the
+line after the first says in parentheses why it waits). Every task is drafted per
+`references/plan-task-format.md`, which owns the
 template (`Files`, `Interfaces`, the `Quality constraints` line and the three per-task declaration
 lines: `Dependencies` derived from what's actually consumed, `Evidence` in one of the three classes
 evidence.md owns, and an optional `Execution: sweep` marker for one uniform edit rule), No
-placeholders and the per-task checks. At `lean`/`standard` the playbook's Plan Mechanics section
-supplies the plan header and the self-review; at `thorough` the `superpowers:writing-plans`
-sub-skill supplies those mechanics instead, with rules this playbook
-always keeps regardless: the executor named in the plan header is always `executing-waves.md`,
-the header names the repo's whole verification gate as one `**Verification gate:**` command — the
-single command every test-class task's evidence captures and the green gate re-runs — no task
-ever carries a commit step, and the plan gate below runs on the finished plan.
+placeholders and the per-task checks. The playbook's own Plan mechanics section supplies the plan
+header and the self-review, with no upstream planning skill loaded: the executor named in the plan
+header is `executing-waves.md`, the header names the repo's whole verification gate as one
+`**Verification gate:**` command — the single command every test-class task's evidence captures and
+the green gate re-runs — no task carries a commit step, and the plan gate below runs on the finished
+plan.
 
-Three rules hold under both engines. A planner derives each task's `Files` block by running
+Three rules hold for every plan. A planner derives each task's `Files` block by running
 `scripts/blast-radius-check.mjs --scan` on the files the task modifies: an advisory pass over every
 text code file, not only JS/TS/Python, that matches the symbols each file declares (plus any
 `--symbol` given) and its basename with or without the extension, and tags each referencer `test`,

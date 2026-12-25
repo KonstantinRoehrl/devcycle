@@ -118,8 +118,8 @@ built here:
   reply contract owns. A fixed item whose comment carries no `thread_id` (a `pr-level` /
   `review-summary` comment) posts with `--pr-level` and is not resolvable. Residue replies keep
   carrying their deferred status (below).
-- The round cap is the profile's branch-review round cap from
-  `${CLAUDE_PLUGIN_ROOT}/references/config.md` — no new knob.
+- The round cap is the branch review's: read it in
+  `${CLAUDE_PLUGIN_ROOT}/playbooks/reviewing-the-branch.md` § Configuration.
 - Loop statuses are `references/loops.md`'s, including
   **`exhausted-with-residue`**: when the cap is reached with items unresolved, each residual
   item's status carries over into the reply posted for it, so the reviewer learns what was

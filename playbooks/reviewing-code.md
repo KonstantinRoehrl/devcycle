@@ -7,13 +7,12 @@ additive, per the Strengths rule `references/abstraction-and-strengths.md` owns.
 standalone, or `/devcycle:cycle`'s audit stage, at any scope below — runs the criteria interview
 (step 1), then hands off to `playbooks/writing-the-findings-document.md`.
 **`/devcycle:maintain`** (`playbooks/maintaining-the-repo.md`) is a third class: it brings its own
-longitudinal criteria — depth-gated, not discovered — into that same step-1 interview (its own
+longitudinal criteria — fixed, not discovered — into that same step-1 interview (its own
 scoping gate mandates the hard STOP) rather than skipping it, and it owes that findings document
 exactly as an audit run does. **The branch-review stage** (`playbooks/reviewing-the-branch.md`)
 skips both, inheriting the cycle spec's criteria and taking its findings back inline. Read
-`profile` first from the `knobs:` line per `${CLAUDE_PLUGIN_ROOT}/references/config.md` § Knob
-channel (`audit depth` sets how far an audit sweeps) and report per
-`${CLAUDE_PLUGIN_ROOT}/references/output.md`.
+settings from the `knobs:` line per `${CLAUDE_PLUGIN_ROOT}/references/config.md` § Knob channel;
+an audit sweeps every confirmed criterion. Report per `${CLAUDE_PLUGIN_ROOT}/references/output.md`.
 
 Read this stage's lessons: `node "${CLAUDE_PLUGIN_ROOT}/scripts/dream.mjs" --lessons audit`. No store, no output.
 
@@ -40,7 +39,7 @@ where contents are read from per "Deriving a branch's file set" in
 - **Expand to the feature dependency graph**: trace outward from the changed files (callers, callees,
   shared types and DTOs, tests, config and schema of the same feature) until an iteration adds
   nothing, and review that stabilized set — correctness routinely depends on untouched code.
-- **Frontier**: if that set exceeds what the profile can genuinely read, review the highest-risk
+- **Frontier**: if that set exceeds what one pass can genuinely read, review the highest-risk
   subset and name **every** file left at the frontier, with its reason, in the coverage statement.
 
 ## 1. Discovery and the criteria interview — audit runs and `/devcycle:maintain` (maintain skips discovery, not the interview)
@@ -236,8 +235,8 @@ a normalization step every other code path performs can read as correct from the
 still be wrong in practice. Unverified findings are marked, never dropped; findings are then
 deduplicated across lenses and ranked: read `${CLAUDE_PLUGIN_ROOT}/references/findings.md` for
 the severity vocabulary, core fields, evidence discipline and machine ordering they follow. The risk answer
-never weakens step 1 or this pass, which is real machinery at every profile rather than a paragraph
-performed by hand. A red test explained
+never weakens step 1 or this pass, which is real machinery rather than a paragraph performed by
+hand. A red test explained
 as pre-existing/flaky/unrelated/environmental without a logged clean-HEAD-vs-change reproduction
 is rejected, per `references/evidence.md` § Reviewer verdicts.
 

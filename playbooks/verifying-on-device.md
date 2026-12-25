@@ -170,9 +170,9 @@ the last reported in the handoff as a walk that did not run, never as done. An O
 In-cycle, on entry, first rewrite each results-report line from the latest `item-<n>` line or
 `batch-answer` with a `round` above 0, so a re-walk a stop interrupted is not walked again. Then run
 `node "${CLAUDE_PLUGIN_ROOT}/scripts/on-device-routing.mjs" --state .devcycle/state.md --cap <cap>`,
-on entry and again once the results report is written. `<cap>` is the profile's branch-review round
-cap, as `playbooks/reviewing-the-branch.md` § Configuration reads it — a deliberate deviation from
-`references/loops.md`'s "a number, in the loop's own text": one figure bounds both fix loops. On
+on entry and again once the results report is written. `<cap>` is the branch review's round cap: read
+it in `${CLAUDE_PLUGIN_ROOT}/playbooks/reviewing-the-branch.md` § Configuration. One figure bounds both
+fix loops, a deliberate deviation from `references/loops.md`'s "a number, in the loop's own text". On
 entry, `undecided` items go straight to the question below, with no re-walk, and `toFix` items run a
 fix round; with neither, walk as § The walkthrough says.
 
