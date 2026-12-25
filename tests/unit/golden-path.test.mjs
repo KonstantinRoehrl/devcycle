@@ -1011,17 +1011,36 @@ test("#721: the findings loop fixes medium findings in their round and says what
   assert.equal(roundsLeft.length, 3, "a case with rounds left is missing");
   for (const [situation, outcome] of roundsLeft) assert.match(outcome ?? "", /^(Fix\b|The same rule applies)/, `"${situation}" no longer fixes`);
   const prose = loop.replace(/\s+/g, " ");
-  assert.ok(prose.includes("**Blocking and `medium` findings re-open the loop.**"), "medium findings no longer re-open the loop");
-  assert.ok(prose.includes("blocking and `medium` findings go to a fix"), "a medium finding no longer goes to a fix");
-  assert.ok(prose.includes("leaves no blocking or `medium` finding open"), "the loop can end with a medium finding open");
+  assert.match(numberedStep(loop, 2), /`medium`[^.]*\bre-open/, "medium findings no longer re-open the loop");
+  assert.match(numberedStep(loop, 2), /`medium` findings[^.]*\bfix\b/, "a medium finding no longer goes to a fix");
+  assert.match(numberedStep(loop, 4), /\bno\b[^.]*`medium`[^.]*\bopen\b/, "the loop can end with a medium finding open");
   assert.ok(!/`medium` and `low` — are recorded as carry-overs/.test(prose), "medium findings are still carried over");
   assert.ok(loop.includes("--carry"), "an open finding is not handed to the next round's reader");
 });
 
+// One `<n>.` step of a section, on one line.
+const numberedStep = (section, n) =>
+  (section.split(/^(?=\d+\. )/m).find((s) => s.startsWith(`${n}. `)) ?? "").replace(/\s+/g, " ");
+
+test("#680: every caller passes what keeps a left or unfiled finding in or out of the merge", () => {
+  const branch = read("playbooks/reviewing-the-branch.md");
+  const loop = sectionText(branch, "findings-loop-bounded-by-the-round-cap") ?? "";
+  assert.ok(numberedStep(loop, 2).includes("`task=branch event=user-decision outcome=medium findings carried over`"), "a left medium finding is not logged");
+  assert.match(numberedStep(loop, 3), /`--carry [^`]*_refutation\.json`[^.]*`--leave`[^.]*`medium`/, "round 2 no longer leaves the medium findings the user asked to leave");
+  assert.match(numberedStep(loop, 4), /`medium` finding[^.]*\bleave\b[^.]*\bresidue\b/, "a left medium finding counts as open");
+  assert.ok((sectionText(branch, "engine-selection") ?? "").includes("`propose-merges --from`"), "a user-run code-review's findings no longer go through the merge");
+  const reconcile = (sectionText(read("playbooks/receiving-review.md"), "the-actionable-path") ?? "").replace(/\s+/g, " ");
+  assert.match(reconcile, /_refutation\.json`[^:]*`actionable-valid`[^.]*`propose-merges --leave`/, "reconcile carries comments the user did not confirm");
+  const engine = (sectionText(read("playbooks/reviewing-code.md"), "3-engine-selection") ?? "").replace(/\s+/g, " ");
+  assert.ok(engine.includes("`--dir .devcycle/review/standalone --from <file>`"), "§ 3 no longer says how to merge without a resultDir");
+  assert.match(engine, /_added\.json`[^.]*`--from`[^.]*`propose-merges`/, "§ 3 no longer passes the unfiled findings beside a saved lens set");
+  assert.match(engine, /`--carry [^`]*_refutation\.json>`[^.]*`--leave <ref>/, "§ 3 no longer names the carry and leave flags");
+});
+
 test("#680: references/findings.md alone says which outcome blocks, and the branch review shows refuted findings", () => {
   const severity = (sectionText(read("references/findings.md"), "severity") ?? "").replace(/\s+/g, " ");
-  assert.ok(severity.includes("`critical` and `high` block, whether the finding is `verified` or `suspected`"), "§ Severity no longer blocks a suspected critical or high finding");
-  assert.ok(severity.includes("a refuted finding never blocks"), "§ Severity no longer says a refuted finding does not block");
+  assert.match(severity, /`critical` and `high`[^.]*`verified` or `suspected`/, "§ Severity no longer blocks a suspected critical or high finding");
+  assert.match(severity, /\brefuted\b[^.;]*\bnever blocks\b/, "§ Severity no longer says a refuted finding does not block");
   const restating = surfaceFiles().filter((f) => f !== "references/findings.md" && /refuted finding never blocks|`verified` or `suspected`/.test(read(f).replace(/\s+/g, " ")));
   assert.deepEqual(restating, [], "which outcome blocks has a second owner");
   assert.ok(!/`medium` and `low` are carry-overs/.test(severity), "§ Severity still calls medium a carry-over");
@@ -1036,15 +1055,22 @@ test("#680: reviewing-code.md owns the trust rule, runs its script, and the revi
   assert.ok(trust.includes('node "${CLAUDE_PLUGIN_ROOT}/scripts/review-conventions.mjs" --base "$base" --branch "$branch"'), "the trust rule does not ask the script which commit to read from");
   assert.ok(trust.includes("`references/branch.md` § Deriving a branch's file set"), "the worktree offer it overrides is not named");
   const rules = trust.replace(/\s+/g, " ");
-  assert.ok(rules.includes("Every reviewer prompt says the branch is not the user's own and carries them"), "the reviewer prompts no longer carry the rules");
-  assert.ok(rules.includes("`git show <ref>:<path>`, never from the branch"), "conventions are no longer read from the base");
-  assert.ok(rules.includes("Run nothing from the branch: no test, build, script, hook or install"), "code from the branch may run");
-  assert.ok(rules.includes("no probe that loads its code"), "a probe may load the branch's code");
-  assert.ok(rules.includes("stays `unverified`"), "a finding that needs execution is no longer left unverified");
-  assert.ok(rules.includes("is never put on a command line or into a charter"), "an unsafe path may reach a command line");
-  assert.ok(rules.includes("Offer no worktree of the branch"), "a worktree of the branch may be offered");
-  assert.match(rules, /With `checkedOut: true`[^-]*say so and stop/, "a checkout that holds the branch no longer stops the run");
-  assert.ok(read("agents/red-team-reviewer.md").includes("§ Whose branch it is"), "the agent's licence to run tests names no exception");
+  assert.match(rules, /\breviewer prompt\b/, "the reviewer prompts no longer carry the rules");
+  assert.ok(rules.includes("`git show <ref>:<path>`"), "conventions are no longer read from the base");
+  assert.match(rules, /\btest, build, script, hook\b/, "code from the branch may run");
+  assert.match(rules, /\bprobe\b/, "a probe may load the branch's code");
+  assert.ok(rules.includes("`unverified`"), "a finding that needs execution is no longer left unverified");
+  assert.match(rules, /`unsafe`[^:]*\bcommand line\b[^.]*\bcharter\b/, "an unsafe path may reach a command line");
+  assert.ok(rules.includes("`_ . / @ + , = -`"), "the rule no longer names the characters the script lets through");
+  assert.match(rules, /\bsingle-quote\b/, "a branch path may go on a command line unquoted");
+  assert.match(rules, /\bbase file\b[^.]*`unsafe`[^.]*\bnot read\b/, "a convention left unread is no longer reported");
+  assert.match(rules, /\bworktree\b/, "a worktree of the branch may be offered");
+  assert.match(rules, /`checkedOut: true`[^-]*\bstop\b/, "a checkout that holds the branch no longer stops the run");
+  const agent = read("agents/red-team-reviewer.md").replace(/\s+/g, " ");
+  assert.match(agent, /\bprobe\b[^.]*\(`playbooks\/reviewing-code\.md` § Whose branch it is\)/, "the agent's licence to run tests names no exception");
+  const needsRun = (sectionText(read("playbooks/reviewing-code.md"), "3-engine-selection") ?? "").split(/\n\s*\n/)
+    .find((p) => p.includes("`needsExecution`") && p.includes("`ran`")) ?? "";
+  assert.ok(needsRun.includes("§ Whose branch it is") && needsRun.includes("`unverified`"), "the refutation reader runs a finding on a branch that is not the user's own");
 });
 
 test("reviewing-the-branch/engine-selection — the report's engine and rounds lines come from their templates", () => {

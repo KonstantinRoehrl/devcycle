@@ -51,11 +51,12 @@ assumes the branch is someone else's until you say otherwise; the pipeline's own
 `/devcycle:reconcile` treat it as yours. For someone else's branch, `CLAUDE.md`, contributor documents,
 coding standards, lint and CI configuration and the like, and any document they point at, are read from
 the base branch. The branch's changes to them are reviewed as content, nothing from the branch runs, and a
-file path holding shell or control characters is never put on a command line. Every reviewer's prompt
-states these rules. If your checkout already holds the branch, Claude Code has loaded its instruction
-files, so the review stops unless you say the branch is yours. A checkout holds the branch when it has any
-of the branch's own commits, or when it is on a branch of that name or one that tracks it. This is an
-instruction to the reviewers, not a technical block: nothing stops a reviewer that ignores it.
+file path holding anything but letters, digits, spaces and `_ . / @ + , = -` is never put on a command line.
+Every reviewer's prompt states these rules. If your checkout already holds the branch, Claude Code has loaded
+its instruction files, so the review stops unless you say the branch is yours. A checkout holds the branch
+when it has commits of it that are not on the base (its upstream and a remote's branch of the same name count
+as the base), or when it is on a branch that tracks it or has its name, other than the base's name. This is
+an instruction to the reviewers, not a technical block: nothing stops a reviewer that ignores it.
 
 Reviewers work from fresh context — the scope, criteria, and spec path only, never the
 authoring conversation — and never write the tree they're reviewing (formatters and linters run

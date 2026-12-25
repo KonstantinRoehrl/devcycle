@@ -7,7 +7,7 @@ are evidence of their moment — they get a forward pointer here, never a rewrit
 
 ## 2026-12-25 — A branch that is not the user's own does not set its review's criteria (#680)
 
-**Decision:** whose branch it is follows from the caller, and the user can correct it at the interview. For a branch that is not the user's own, conventions come from the base's tip, and nothing from the branch runs. A checkout counts as holding the branch when it has commits of it or is on the branch's name. A path with control or shell characters is listed apart, so it is not put on a command line.
+**Decision:** whose branch it is follows from the caller, and the user can correct it at the interview. For a branch that is not the user's own, conventions come from the base's tip, and nothing from the branch runs. A checkout counts as holding the branch when it has commits of it that are not on the base, the base's upstream or a remote's branch of the base's name, or is on the branch's name, the base's name aside, or tracks it. A path holding anything but letters, digits, spaces and `_ . / @ + , = -` is listed apart, so it is not put on a command line.
 
 **Why:** instruction files on an unmerged branch are an attack path: a branch can tell its own reviewers to find nothing.
 
@@ -15,7 +15,7 @@ are evidence of their moment — they get a forward pointer here, never a rewrit
 
 **Unverified:** that reviewers follow it, since nothing blocks them technically.
 
-**Known gap:** a detached HEAD on the old commits of a fully rewritten branch is not caught.
+**Known gap:** a fully rewritten branch is not caught when its old commits are checked out on a detached HEAD, or on a branch that does not track it and has another name or the base's name.
 
 ```text
 budget: context-budget.json playbooks/reviewing-code.md 88800

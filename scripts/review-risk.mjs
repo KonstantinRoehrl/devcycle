@@ -14,7 +14,7 @@ import { BUILTIN_SIGNALS } from "./risk-signals.mjs";
 export { isExcluded } from "./generated-paths.mjs";
 // git accepts these in a ref name and a shell does not (references/branch.md § Deriving a branch's
 // file set); refused here too, so a name this script accepts is one a playbook can quote safely.
-export const SHELL_UNSAFE = /[$`'"\\;&|<>\n]/;
+const SHELL_UNSAFE = /[$`'"\\;&|<>\n]/;
 
 const run = (args, cwd, options = {}) => spawnSync("git", ["-C", cwd, ...args], { encoding: "utf8", ...options });
 

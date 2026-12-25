@@ -5,7 +5,7 @@ import { spawnSync } from "node:child_process";
 import { posix } from "node:path";
 import { gitOut } from "./commit-proof.mjs";
 import { isMain } from "./is-main.mjs";
-import { resolveRef, SHELL_UNSAFE } from "./review-risk.mjs";
+import { resolveRef } from "./review-risk.mjs";
 import { runTaskScript, taskFlags, UsageError } from "./task-ledger.mjs";
 
 // The categories of references/quality-criteria.md § Precedence item 1. Paths are matched lower-cased
@@ -16,7 +16,10 @@ const CONVENTION_PATTERNS = Object.freeze([
   "**/contributing/**/*.{md,mdx,rst,adoc,txt}",
   // agent instructions
   "**/{claude,claude.local,agents,gemini,copilot-instructions}.md",
-  "**/cursorrules",
+  "**/{cursorrules,windsurfrules,clinerules}",
+  "**/{windsurfrules,clinerules}/**",
+  "**/cursor/rules/**",
+  "**/github/instructions/**",
   // decision records
   "**/{adr,adrs,decisions}/**/*.{md,mdx,rst,adoc,txt}",
   // style guides, coding standards and conventions
@@ -43,7 +46,7 @@ export function isConventionFile(path) {
 }
 
 // The branch chooses its paths, and a reviewer may splice a listed one into a command line or a charter.
-const isUnsafePath = (path) => /\p{Cc}/u.test(path) || SHELL_UNSAFE.test(path);
+const isUnsafePath = (path) => !/^[\p{L}\p{Nd} _./@+,=-]*$/u.test(path);
 
 // For the git queries that say "no" with exit 1: trimmed stdout, or null for that answer.
 const gitAnswer = (cwd, args) => {
@@ -62,30 +65,52 @@ const commitOf = (name, cwd) => {
   } catch (error) {
     throw new UsageError(error.message);
   }
-  return { spelling, sha: gitOut(cwd, ["rev-parse", "--verify", `${spelling}^{commit}`]).trim() };
+  return {
+    sha: gitOut(cwd, ["rev-parse", "--verify", `${spelling}^{commit}`]).trim(),
+    // The full ref name, empty for a commit named any other way.
+    ref: gitOut(cwd, ["rev-parse", "--symbolic-full-name", spelling]).trim(),
+  };
 };
 
 // A local or remote-tracking branch's name without its namespace and remote; nothing for any other ref.
 const branchName = (ref) => /^refs\/(?:heads|remotes\/[^/]+)\/(.+)$/.exec(ref)?.[1];
 
-// The name test is for a rewritten branch: the checkout still holds its old commits, which the new tip no longer shares.
-function holdsBranch(cwd, baseTip, branch) {
+const upstreamOf = (cwd, ref) => (ref ? gitOut(cwd, ["for-each-ref", "--format=%(upstream)", ref]).trim() : "");
+
+// The refs that show what is on the base when its local spelling is stale: its upstream and every remote's
+// branch of its name. One of the latter that holds the whole reviewed branch may be that branch, so it shows nothing.
+function baseRefs(cwd, base, reviewed) {
+  const name = branchName(base.ref);
+  const sameName = gitOut(cwd, ["for-each-ref", "--format=%(refname)", "refs/remotes"]).split("\n")
+    .filter((ref) => name && branchName(ref) === name && !isAncestor(cwd, reviewed.sha, ref));
+  const upstream = upstreamOf(cwd, base.ref);
+  // A configured upstream that was never fetched, or was pruned, resolves to nothing.
+  const fetched = upstream && upstream !== reviewed.ref && gitAnswer(cwd, ["rev-parse", "--verify", "--quiet", upstream]) !== null;
+  return [base.sha, ...sameName, ...(fetched ? [upstream] : [])];
+}
+
+function holdsBranch(cwd, base, branch) {
   const head = gitOut(cwd, ["rev-parse", "--verify", "HEAD"]).trim();
-  if (isAncestor(cwd, head, baseTip)) return false;
+  if (isAncestor(cwd, head, base.sha)) return false;
   const shared = gitAnswer(cwd, ["merge-base", "--all", head, branch.sha])?.split("\n") ?? [];
-  if (shared.some((commit) => !isAncestor(cwd, commit, baseTip))) return true;
+  const onBase = baseRefs(cwd, base, branch);
+  if (shared.some((commit) => !onBase.some((ref) => isAncestor(cwd, commit, ref)))) return true;
+  // The rest is for a rewritten branch: the checkout still holds its old commits, which the new tip no longer shares.
   const current = gitAnswer(cwd, ["symbolic-ref", "-q", "HEAD"]);
-  const reviewed = branchName(gitOut(cwd, ["rev-parse", "--symbolic-full-name", branch.spelling]).trim());
-  if (!current || !reviewed) return false;
-  const upstream = gitOut(cwd, ["for-each-ref", "--format=%(upstream)", current]).trim();
-  return [current, upstream].some((ref) => branchName(ref) === reviewed);
+  if (!current) return false;
+  const own = [current, upstreamOf(cwd, current)];
+  if (branch.ref && own.includes(branch.ref)) return true;
+  // Every repository has a branch of the base's name, so that name alone says nothing.
+  const name = branchName(branch.ref);
+  return Boolean(name) && name !== branchName(base.ref) && own.some((ref) => branchName(ref) === name);
 }
 
 const STATUS = Object.freeze({ A: "added", D: "deleted" });
 
 /** The base's convention files, the ones the branch changes, and whether this checkout holds the branch's work. */
 export function reviewConventions({ base, branch, cwd = process.cwd() }) {
-  const baseTip = commitOf(base, cwd).sha;
+  const baseCommit = commitOf(base, cwd);
+  const baseTip = baseCommit.sha;
   const reviewed = commitOf(branch, cwd);
   let mergeBase;
   try {
@@ -107,7 +132,7 @@ export function reviewConventions({ base, branch, cwd = process.cwd() }) {
     files: atBase.filter((path) => !isUnsafePath(path)).sort(),
     changed: changed.filter((c) => !isUnsafePath(c.path)),
     unsafe,
-    checkedOut: holdsBranch(cwd, baseTip, reviewed),
+    checkedOut: holdsBranch(cwd, baseCommit, reviewed),
   };
 }
 
