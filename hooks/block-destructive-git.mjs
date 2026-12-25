@@ -72,7 +72,8 @@
 // with the substitution as one word, so a commit message naming a hard reset passes.
 // While the cycle's `gitPolicy` is `local-commits-only` (the state file's `knobs:` line, else the plugin
 // option) devcycle pushes nothing on its own: the main thread's push or `gh pr create` of the cycle's checkout
-// is put to the user (`permissionDecision: "ask"`) once nothing on the line is denied, and a guarded
+// is put to the user (`permissionDecision: "ask"`) once nothing on the line is denied, each one named with its
+// remote or repository and its branch as typed (`describePush`, `describePullRequest`), and a guarded
 // dispatch's is denied.
 // No other subagent is guarded. Of `worktree` only `list` is read-only, and no scratch checkout is an
 // exception: the per-commit proof makes its own inside scripts/task-commit.mjs, whose child processes a Bash-tool hook
@@ -457,33 +458,47 @@ function stashIsDestructive(tokens, i) {
 const PUSH_SWEEPS = [["all", 1], ["mirror", 1], ["branches", 1]];
 const PUSH_VALUE_OPTIONS = [["repo", 3], ["push-option", 2], ["receive-pack", 5], ["exec", 2]];
 const isPushOption = (name, options) => options.some(([long, minLength]) => isLongOption(name, long, minLength));
+// A push's arguments, free of quotes: its positional words, the first option that pushes every branch,
+// `--repo`'s value and whether `--tags` is among them.
+function pushArguments(args) {
+  const positional = [];
+  let sweep, repo, tags = false;
+  for (let k = 0; k < args.length; k += 1) {
+    const arg = args[k];
+    if (arg === "--") { positional.push(...args.slice(k + 1)); break; }
+    if (arg.startsWith("--")) {
+      const [name, ...joined] = arg.split("=");
+      if (isPushOption(name, PUSH_SWEEPS)) sweep ??= name;
+      if (isLongOption(name, "tags", 2)) tags = true;
+      if (!isPushOption(name, PUSH_VALUE_OPTIONS)) continue;
+      const value = joined.length ? joined.join("=") : args[(k += 1)] ?? "";
+      if (isLongOption(name, "repo", 3)) repo = value;
+    } else if (arg.length > 1 && arg.startsWith("-")) {
+      if (arg.indexOf("o", 1) === arg.length - 1) k += 1; // `-o <value>`; `-oVALUE` carries it in the word
+    } else positional.push(arg);
+  }
+  return { positional, sweep, repo, tags };
+}
+// What a git prints in a directory; empty where it fails.
+function gitPrints(dir, ...args) {
+  const run = spawnSync("git", ["-C", dir, ...args], { encoding: "utf8", windowsHide: true });
+  return run.status === 0 ? run.stdout.trim() : "";
+}
+// Empty for a detached HEAD or no repository.
+function currentBranch(dir) {
+  const name = gitPrints(dir, "rev-parse", "--abbrev-ref", "HEAD");
+  return name === "HEAD" ? "" : name;
+}
 function pushRefusal(tokens, i, { dirs, gitDir, workTree }, env) {
   if (tokens.slice(i + 1).some((word) => !readableWord(word)))
     return "a word of it is filled in by the shell (a variable, substitution or glob), so the guard cannot read where it pushes";
   if (gitDir !== undefined || workTree !== undefined || dirs.some((dir) => !readableWord(dir)) || env.some((a) => /^GIT_(?:DIR|WORK_TREE)=/.test(a)))
     return "it runs in a repository the guard cannot place (--git-dir, --work-tree, GIT_DIR or an unreadable -C)";
-  const args = tokens.slice(i + 1).map(normalizeArg);
-  const positional = [];
-  let repoOption = false;
-  for (let k = 0; k < args.length; k += 1) {
-    const arg = args[k];
-    if (arg === "--") { positional.push(...args.slice(k + 1)); break; }
-    if (arg.startsWith("--")) {
-      const name = arg.split("=")[0];
-      if (isPushOption(name, PUSH_SWEEPS)) return `it pushes every branch (${name}), protected ones included`;
-      if (isLongOption(name, "repo", 3)) repoOption = true;
-      if (isPushOption(name, PUSH_VALUE_OPTIONS) && !arg.includes("=")) k += 1;
-    } else if (arg.length > 1 && arg.startsWith("-")) {
-      if (arg.indexOf("o", 1) === arg.length - 1) k += 1; // `-o <value>`; `-oVALUE` carries it in the word
-    } else positional.push(arg);
-  }
+  const { positional, sweep, repo } = pushArguments(tokens.slice(i + 1).map(normalizeArg));
+  if (sweep !== undefined) return `it pushes every branch (${sweep}), protected ones included`;
   const repoDir = resolve(cwd, ...dirs.map(normalizeArg));
-  const currentBranch = () => {
-    const head = spawnSync("git", ["-C", repoDir, "rev-parse", "--abbrev-ref", "HEAD"], { encoding: "utf8", windowsHide: true });
-    const name = head.status === 0 ? head.stdout.trim() : "";
-    return name && name !== "HEAD" ? name : null;
-  };
-  const refspecs = positional.slice(repoOption ? 0 : 1);
+  // With `--repo` every positional word is judged as a refspec, the one git takes for the remote too.
+  const refspecs = positional.slice(repo === undefined ? 1 : 0);
   const wildcard = refspecs.find((spec) => spec.includes("*"));
   if (wildcard !== undefined) return `its refspec \`${wildcard}\` pushes every branch the wildcard matches, protected ones included`;
   const destinations = [];
@@ -494,13 +509,33 @@ function pushRefusal(tokens, i, { dirs, gitDir, workTree }, env) {
     if (destination === "" || (colon !== -1 && destination === "HEAD"))
       return `its refspec \`${spec}\` leaves the destination to git, so the guard cannot read it`;
     if (destination === "HEAD" || destination === "@") {
-      const branch = currentBranch();
-      if (branch === null) return "it pushes HEAD and the current branch cannot be resolved (detached HEAD or not a repository)";
+      const branch = currentBranch(repoDir);
+      if (!branch) return "it pushes HEAD and the current branch cannot be resolved (detached HEAD or not a repository)";
       destinations.push(branch);
     } else if (!destination.startsWith("refs/") || destination.startsWith("refs/heads/")) destinations.push(destination.replace(/^refs\/heads\//, "").replace(/^heads\//, "")); // git resolves `heads/x` to `refs/heads/x`
   }
   const protectedBranch = destinations.find((name) => isProtectedBranch(repoDir, name));
   return protectedBranch === undefined ? null : `it pushes the protected branch \`${protectedBranch}\`; push the topic branch and open a pull request instead`;
+}
+// The push prompt names each push by the shell's words for it, so that every reading of one says the same:
+// a split at blanks cuts a quoted word apart and keeps a comment.
+const shellWords = (tokens) => withoutRedirections(wordsOf(tokens.join(" ")));
+function describePush(tokens, i, { dirs }) {
+  const words = shellWords(tokens.slice(i + 1));
+  const { positional, repo, tags } = pushArguments(words.map(normalizeArg).filter(Boolean));
+  // git takes a positional remote over `--repo`.
+  const [remote = repo, ...refspecs] = positional;
+  const repoDir = resolve(cwd, ...dirs.map(normalizeArg));
+  const branch = currentBranch(repoDir);
+  const configured = remote === undefined ? gitPrints(repoDir, "for-each-ref", "--format=%(push:remotename)", `refs/heads/${branch}`) : "";
+  const unnamed = configured ? `git uses \`${configured}\`` : "git picks its default";
+  const to = remote === undefined ? `no remote typed: ${unnamed}` : `remote \`${remote}\``;
+  const named = refspecs.map((spec) => (/^\+?(?:HEAD|@)$/.test(spec) ? `\`${spec}\`, the current one being \`${branch}\`` : `\`${spec}\``));
+  const what = named.length
+    ? `${named.length > 1 ? "branches" : "branch"} ${named.join(", ")}`
+    : `no branch typed: ${tags ? "every tag, `--tags`" : `the current one is \`${branch}\``}`;
+  const typed = ["git", ...tokens.slice(1, i + 1), ...words].join(" ").replace(/[\s)}]+$/, "");
+  return `\`${typed}\` (${to}, ${what})`;
 }
 
 // Behind a wrapper or substitution the main thread cannot see the subcommand either; a `stash`
@@ -1195,18 +1230,32 @@ function xargsCommand({ command, options }) {
 // about to push or open is put to them, unless something else on the line is denied; an agent's is denied.
 // `gh` has no `-C`, so it acts where the call runs; a `--head` that names another branch than the cycle's is
 // not the cycle's.
-let consent = null;
+const toConfirm = new Set(); // each push and pull request the user is asked about, as described
 const HEAD_GLUED = /^(?:--head=|-H=?(?=.))/;
-function opensAPullRequest(tokens) {
+const REPO_GLUED = /^(?:--repo=|-R=?(?=.))/;
+// gh's words apart from `--repo` and `--head`, and those two's values as typed.
+function ghArguments(tokens) {
   const words = [];
-  let head; // as typed: one the shell fills in may be the cycle's branch
+  let head, repo;
   for (let k = 1; k < tokens.length; k += 1) {
     const word = normalizeArg(tokens[k]);
-    if (/^(?:-R|--repo)$/.test(word)) k += 1;
+    if (/^(?:-R|--repo)$/.test(word)) repo = tokens[(k += 1)] ?? "";
+    else if (REPO_GLUED.test(word)) repo = tokens[k];
     else if (/^(?:-H|--head)$/.test(word)) head = tokens[(k += 1)] ?? "";
     else if (HEAD_GLUED.test(word)) head = tokens[k];
     else if (!word.startsWith("-")) words.push(word);
   }
+  return { words, head, repo };
+}
+function describePullRequest(tokens) {
+  const { head, repo } = ghArguments(shellWords(tokens));
+  const value = (typed, glued) => (/[$`\u0001]/.test(typed) ? "filled in by the shell" : `\`${normalizeArg(typed).replace(glued, "")}\``);
+  const where = repo === undefined ? "no repository typed: gh picks it" : `repository ${value(repo, REPO_GLUED)}`;
+  const what = head === undefined ? `no branch typed: the current one is \`${currentBranch(cwd)}\`` : `branch ${value(head, HEAD_GLUED)}`;
+  return `\`gh pr create\` (${where}, ${what})`;
+}
+function opensAPullRequest(tokens) {
+  const { words, head } = ghArguments(tokens); // a head the shell fills in may be the cycle's branch
   if (words[0] !== "pr" || !["create", "new"].includes(words[1])) return false;
   if (guarded) return true;
   const own = cycleField(/^- branch:\s*(\S+)/m);
@@ -1283,7 +1332,7 @@ function classifyCommand(tokens, env, moves = true, loose = false) {
   }
   if (head === "gh" && pushNeedsConsent && (guarded || moves) && opensAPullRequest(tokens)) {
     if (guarded) return denyReason("open a pull request while the cycle's gitPolicy is local-commits-only. Report that it needs opening and leave it to the main session.", "");
-    consent ??= "this pull request";
+    toConfirm.add(describePullRequest(tokens));
   }
   // Whether the command names git is tested once, as CLOSER is, however many exports it holds.
   if (guarded && EXPORTS.has(head) && tokens.slice(1).some((a) => mayRunACommand(normalizeArg(a))) && (namesGit ??= GIT_WORD.test(command)))
@@ -1307,7 +1356,7 @@ function classifyCommand(tokens, env, moves = true, loose = false) {
     const why = pushRefusal(tokens, i, repo, env);
     if (why !== null) return denyReason("", why, "this git push");
     // A reading that cuts a substitution into pieces may meet a push a message only names; what it runs is read apart.
-    if (pushNeedsConsent && moves && actsOnTheCycle(repo, env)) consent ??= "this git push";
+    if (pushNeedsConsent && moves && actsOnTheCycle(repo, env)) toConfirm.add(describePush(tokens, i, repo));
   }
   const denied = guarded ? env.some((a) => mayRunACommand(normalizeArg(a))) || !gitSegmentIsReadOnly(tokens, i) : stashIsDestructive(tokens, i);
   if (denied)
@@ -1746,9 +1795,9 @@ function singleQuotedIsData(text, scan, span) {
   const segment = segmentAt(scan, span[0]);
   if (!segment || !feedsNoGit(text, segment)) return false;
   const inner = scanShell(content);
-  const asked = consent; // reading the text as a command asks nothing: it is data here
+  const asked = [...toConfirm]; // reading the text as a command asks nothing: it is data here
   const passes = inner !== null && !inner.substitutions.some((sub) => GIT_WORD.test(sub.inner)) && verdict(content) === null;
-  consent = asked;
+  keepToConfirm(asked);
   return passes;
 }
 
@@ -2474,15 +2523,20 @@ function substitutionTripwire(text) {
 // Each text is judged once, what it asks kept with its reason: a script inside a substitution is reached both
 // ways at every level it nests.
 const verdicts = new Map();
+function keepToConfirm(pushes) {
+  toConfirm.clear();
+  for (const push of pushes) toConfirm.add(push);
+}
 function verdict(written) {
   if (!verdicts.has(written)) {
-    const asked = consent;
-    consent = null;
-    verdicts.set(written, { reason: verdictOn(written), consent });
-    consent = asked;
+    const asked = [...toConfirm];
+    toConfirm.clear();
+    verdicts.set(written, { reason: verdictOn(written), asks: [...toConfirm] });
+    keepToConfirm(asked);
   }
-  consent ??= verdicts.get(written).consent;
-  return verdicts.get(written).reason;
+  const { reason, asks } = verdicts.get(written);
+  for (const push of asks) toConfirm.add(push);
+  return reason;
 }
 function verdictOn(written) {
   const text = joinLines(written);
@@ -2618,6 +2672,6 @@ function judge() {
 }
 const reason = judge();
 if (reason) deny(reason);
-if (consent !== null)
-  decide("ask", `devcycle: this cycle's gitPolicy is local-commits-only, so devcycle does not push on its own. Confirm to run ${consent}. command: ${command.slice(0, 200)}`);
+if (toConfirm.size)
+  decide("ask", `devcycle: this cycle's gitPolicy is local-commits-only, so devcycle does not push on its own. Confirm to run ${[...toConfirm].join(" and ")}. command: ${command.slice(0, 200)}`);
 allow();

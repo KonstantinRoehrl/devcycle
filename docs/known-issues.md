@@ -273,6 +273,13 @@ GitHub's API, the user's `gh` configuration or a shell's own reading of the line
 happens: a line naming a push in a file a heredoc writes, beside a command that could run it
 (`cat > msg <<'EOF'`, then `git commit -F msg`), shows the prompt although nothing is pushed.
 
+### A push can go to a branch neither the guard nor its prompt names (low)
+
+For a push that types no refspec the guard judges, and the permission prompt names, the current branch.
+`push.default` set to `upstream` or `matching`, or a `remote.<name>.push` refspec, can send other
+branches, a protected one included. It is left because the guard reads the command, not where git's
+configuration sends it. Name the remote and the branch.
+
 ### Some spellings still hide a git or its subcommand (low)
 
 Each of these is allowed where its plain spelling is denied:

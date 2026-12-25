@@ -2838,8 +2838,56 @@ test("under local-commits-only a push or a new pull request asks the user, and i
     "sh -c 'git push origin feat/thing'", "git push && echo ok", "gh pr create --head feat/thing"];
   decideAll("ask", pushes, under({ cwd }));
   for (const agent_type of [IMPLEMENTER, "general-purpose"]) decideAll("deny", pushes, under({ cwd, agent_type, agent_id: "agent-1" }));
-  const { reason } = decideRaw({ cwd, tool_input: { command: "git push --force" } });
-  assert.match(reason, /gitPolicy is local-commits-only, so devcycle does not push on its own\. Confirm to run this git push\. command: git push --force$/);
+});
+
+// The question, without the echo of the command: what it names survives a command too long to echo.
+function asked(cwd, command) {
+  const { decision, reason } = decideRaw({ cwd, tool_input: { command } });
+  assert.equal(decision, "ask", command);
+  const [, question] = /^devcycle: this cycle's gitPolicy is local-commits-only, so devcycle does not push on its own\. Confirm to run (.*)\. command: /s.exec(reason) ?? [];
+  assert.ok(question, reason);
+  return question;
+}
+
+test("the push prompt names the branch and the remote as typed (#732)", () => {
+  const { cwd } = policyRepo("local-commits-only");
+  const named = [
+    ["git push origin feat/thing", "`git push origin feat/thing` (remote `origin`, branch `feat/thing`)"],
+    ["git push -u up 'HEAD:review/x'", "`git push -u up 'HEAD:review/x'` (remote `up`, branch `HEAD:review/x`)"],
+    ["(git push origin feat/thing other)", "`git push origin feat/thing other` (remote `origin`, branches `feat/thing`, `other`)"],
+    ["git push origin HEAD", "`git push origin HEAD` (remote `origin`, branch `HEAD`, the current one being `feat/thing`)"],
+    ["git push --repo=up", "`git push --repo=up` (remote `up`, no branch typed: the current one is `feat/thing`)"],
+    ["git push --repo up origin feat/thing", "`git push --repo up origin feat/thing` (remote `origin`, branch `feat/thing`)"],
+    ["git push --tags origin", "`git push --tags origin` (remote `origin`, no branch typed: every tag, `--tags`)"],
+  ];
+  for (const [command, question] of named) assert.equal(asked(cwd, command), question);
+  assert.equal(asked(cwd, `git commit -m "${"a long subject ".repeat(30)}" && git push origin feat/thing`), named[0][1]);
+});
+
+test("the push prompt says where a push that types no remote goes (#732)", () => {
+  const { cwd, git } = policyRepo("local-commits-only");
+  assert.equal(asked(cwd, "git push --force"), "`git push --force` (no remote typed: git picks its default, no branch typed: the current one is `feat/thing`)");
+  git("config", "branch.feat/thing.remote", "up");
+  git("remote", "add", "up", "/nonexistent");
+  assert.equal(asked(cwd, "git push --force"), "`git push --force` (no remote typed: git uses `up`, no branch typed: the current one is `feat/thing`)");
+});
+
+test("the push prompt names every push of a line once, however often the line is read (#732)", () => {
+  const { cwd } = policyRepo("local-commits-only");
+  const first = "`git push origin feat/thing` (remote `origin`, branch `feat/thing`)";
+  assert.equal(asked(cwd, "git push origin feat/thing && git push up other 2>&1 | tail -1"), `${first} and \`git push up other\` (remote \`up\`, branch \`other\`)`);
+  for (const command of ["timeout 9 git push origin feat/thing # publish", "git push origin feat/thing >log; git push origin feat/thing", "echo \"$(date)\" && git push origin feat/thing",
+    "url=$(git push origin feat/thing)", "sh -c 'git push origin feat/thing'", "rtk git push origin feat/thing"])
+    assert.equal(asked(cwd, command), first, command);
+});
+
+test("the prompt for a new pull request names the branch and the repository (#732)", () => {
+  const { cwd } = policyRepo("local-commits-only");
+  assert.equal(asked(cwd, "gh pr create --fill"), "`gh pr create` (no repository typed: gh picks it, no branch typed: the current one is `feat/thing`)");
+  for (const command of ["gh -R o/r pr create --head feat/thing --title \"$(date)\"", "gh pr new --repo=o/r -H feat/thing", "timeout 9 gh pr create -Ro/r --head=feat/thing"])
+    assert.equal(asked(cwd, command), "`gh pr create` (repository `o/r`, branch `feat/thing`)", command);
+  assert.equal(asked(cwd, "git push origin feat/thing && gh pr create"),
+    "`git push origin feat/thing` (remote `origin`, branch `feat/thing`) and `gh pr create` (no repository typed: gh picks it, no branch typed: the current one is `feat/thing`)");
 });
 
 test("a pull request behind a chain of launchers, or with a head the shell fills in, is still asked about (#732)", () => {
