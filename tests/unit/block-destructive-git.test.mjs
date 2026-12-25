@@ -333,7 +333,7 @@ test("implementer + destructive git is denied, read-only git and git add -N are 
 });
 
 test("every Bash-holding devcycle agent is guarded: a hard reset and a stash are denied (#646)", () => {
-  for (const origin of ["history-inspector", "devcycle:history-inspector", "plan-drafter", "devcycle:plan-drafter", "on-device-driver", "devcycle:on-device-driver"])
+  for (const origin of ["plan-drafter", "devcycle:plan-drafter", "on-device-driver", "devcycle:on-device-driver"])
     for (const cmd of ["git reset --hard HEAD~1", "git stash"])
       assert.equal(decide(origin, cmd), "deny", `expected deny for ${origin}: ${cmd}`);
 });

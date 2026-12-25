@@ -124,8 +124,9 @@ test("user_config check: a declared knob inside a command's resolver invocation 
     dir,
     "commands/cycle.md",
     readFileSync(join(dir, "commands/cycle.md"), "utf8") +
-      "\n```\nnode \"${CLAUDE_PLUGIN_ROOT}/scripts/resolve-knobs.mjs\" \\\n  --profile '${user_config.profile}'\n```\n"
+      "\n```\nnode \"${CLAUDE_PLUGIN_ROOT}/scripts/resolve-knobs.mjs\" \\\n  --gitPolicy '${user_config.gitPolicy}'\n```\n"
   );
+  withUserConfig(dir, fixedSetKnobs());
   rebaseline(dir);
   ok(checkResult(dir, ["2"]));
 });
@@ -148,7 +149,8 @@ for (const [where, rel, body] of [
 test("user_config check: a resolver invocation copied into a playbook still fails — only command text is templated", () => {
   const dir = makePluginFixture();
   writeInto(dir, "scripts/resolve-knobs.mjs", "");
-  playbook(dir, "```\nnode \"${CLAUDE_PLUGIN_ROOT}/scripts/resolve-knobs.mjs\" \\\n  --profile '${user_config.profile}'\n```\n");
+  playbook(dir, "```\nnode \"${CLAUDE_PLUGIN_ROOT}/scripts/resolve-knobs.mjs\" \\\n  --gitPolicy '${user_config.gitPolicy}'\n```\n");
+  withUserConfig(dir, fixedSetKnobs());
   failsWith(checkResult(dir, ["2"]), /playbooks\/demoing-things\.md/, /outside the resolve-knobs\.mjs invocation/);
 });
 
@@ -252,9 +254,8 @@ const withUserConfig = (dir, userConfig) =>
   );
 const stringKnob = (fields) => ({ type: "string", title: "Knob", description: "Fixture knob.", ...fields });
 
-// The four fixed-set knobs as `/plugin configure` must list them: exactly the resolver's values.
+// The fixed-set knobs as `/plugin configure` must list them: exactly the resolver's values.
 const FIXED_SET_OPTIONS = {
-  profile: { default: "standard", options: ["lean", "standard", "thorough"] },
   gitPolicy: { default: "local-commits-only", options: ["local-commits-only", "push-allowed", "open-pr"] },
   docTrackingPolicy: { default: "standard", options: ["all-local", "standard", "all-tracked"] },
   onDeviceGate: { default: "auto", options: ["auto", "human-required", "auto-ok"] },
@@ -284,10 +285,10 @@ test("manifest check: an options list the plugin loader would reject fails, nami
 
 test("manifest check: a fixed-set knob whose options differ from the resolver's values fails, naming the knob and the expected list", () => {
   for (const [shape, key, fields] of [
-    ["missing", "profile", { default: "standard" }],
+    ["missing", "onDeviceGate", { default: "auto" }],
     ["a value short", "gitPolicy", { default: "local-commits-only", options: ["local-commits-only", "open-pr"] }],
     ["out of order", "docTrackingPolicy", { default: "standard", options: ["standard", "all-local", "all-tracked"] }],
-    ["auto on a knob whose values lack it", "profile", { default: "auto", options: ["auto", "lean", "standard", "thorough"] }],
+    ["auto on a knob whose values lack it", "gitPolicy", { default: "auto", options: ["auto", "local-commits-only", "push-allowed", "open-pr"] }],
   ]) {
     const dir = makePluginFixture();
     withUserConfig(dir, fixedSetKnobs({ [key]: fields }));
@@ -969,7 +970,7 @@ test("state-file check: a resume.md that declares no template fails instead of g
 // not a copy of the working tree. The playbook below stands for the commands and references that
 // name the flags in the shipped surface, and the slugs keep their shipped entries under the
 // fixture's own stage enum.
-const RUN_RECORD_FLAGS = ["plugin-version", "plugin-sha", "profile", "knobs", "sessionId", "driven", "stage"];
+const RUN_RECORD_FLAGS = ["plugin-version", "plugin-sha", "knobs", "sessionId", "driven", "stage"];
 const makeRunRecordFixture = () => {
   const dir = makePluginFixture();
   for (const rel of ["tests/fixtures/run-record.schema.json", "tests/fixtures/run-record.golden.jsonl"])
@@ -1084,6 +1085,23 @@ test("check 13 rule 2 fails when the schema declares a field no surface file's r
   assert.match(r.stdout + r.stderr, /orphanField/);
 });
 
+test("check 13 rule 2 fails when no surface instruction names --knobs for the knobs field, and passes once one does", () => {
+  // Failing half: a surface whose every --knobs became a longer flag that merely starts with it
+  // must not be waved through.
+  const failDir = makeRunRecordFixture();
+  const path = join(failDir, "playbooks/demoing-things.md");
+  writeFileSync(path, readFileSync(path, "utf8").replaceAll("--knobs ", "--knobs-extra "));
+  rebaseline(failDir);
+  const rFail = checkResult(failDir, ["13"]);
+  assert.notStrictEqual(rFail.status, 0);
+  assert.match(rFail.stdout + rFail.stderr, /knobs/);
+
+  // Passing half: the unmodified fixture surface names --knobs.
+  const passDir = makeRunRecordFixture();
+  const rPass = checkResult(passDir, ["13"]);
+  assert.strictEqual(rPass.status, 0, rPass.stdout + rPass.stderr);
+});
+
 test("check 13 rule 2 fails on a run-record.mjs new instruction that carries no --knobs, though the flag is named elsewhere", () => {
   const mint = (flags) => `Mint: \`node "\${CLAUDE_PLUGIN_ROOT}/scripts/run-record.mjs" new --plugin-version <v>\n${flags}\`.\n`;
   const outcome = (flags) => {
@@ -1093,7 +1111,7 @@ test("check 13 rule 2 fails on a run-record.mjs new instruction that carries no 
     rebaseline(dir);
     return checkResult(dir, ["13"]);
   };
-  failsWith(outcome("--profile <profile>"), /demoing-things\.md: a run-record\.mjs new instruction names no --knobs/);
+  failsWith(outcome("--plugin-sha <sha>"), /demoing-things\.md: a run-record\.mjs new instruction names no --knobs/);
   const carried = outcome("--knobs '<the knobs: line>'");
   assert.strictEqual(carried.status, 0, carried.stdout + carried.stderr);
 });
@@ -2287,7 +2305,7 @@ const reinforcementPolicyFixture = (dir, policy) => {
 test("reinforcement-policy check: a policy whose win bar is not strictly above the culprit bar fails, naming the file", () => {
   const dir = makePluginFixture();
   reinforcementPolicyFixture(dir, {
-    severityPercentileByProfile: { lean: 70, standard: 60, thorough: 50 },
+    severityPercentile: 60,
     culpritRecurrenceBar: 3,
     winRecurrenceBar: 3,
     graduationRuns: 3,

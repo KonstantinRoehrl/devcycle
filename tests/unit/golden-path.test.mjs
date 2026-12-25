@@ -548,20 +548,23 @@ test("commands/continue-depth — the ownership check sits in the re-derive sect
   assert.ok(t.indexOf("## Re-derive position from files\n") < t.indexOf("## Resume\n"), "the re-derive section no longer precedes the resume");
 });
 
-test("commands/first-run-config — the walkthrough is one profile question that writes the profile", () => {
+test("commands/first-run-config — one batch of three questions, and every answer is stored", () => {
   const t = read("references/first-run-config.md");
   assert.ok(hasHeading("references/first-run-config.md", "The first-run walkthrough"));
-  assert.ok(hasHeading("references/first-run-config.md", "The three-knob customize path"));
-  assert.ok(t.includes("AskUserQuestion"), "the walkthrough no longer asks through AskUserQuestion");
-  for (const option of ["`standard`", "`lean`", "`thorough`"]) assert.ok(t.includes(option), `walkthrough option missing: ${option}`);
-  assert.ok(t.includes("claude plugin install devcycle@devcycle --config profile=<value>"), "the profile write command is not stated");
+  assert.ok(t.includes("ONE AskUserQuestion"), "the walkthrough no longer asks in one batch");
+  for (const key of ["gitPolicy", "docTrackingPolicy", "onDeviceGate"]) {
+    assert.ok(t.includes(`- \`${key}\` — `), `the walkthrough lost ${key}`);
+    assert.ok(t.includes(`--config ${key}=<value>`), `the write command for ${key} is not stated`);
+  }
+  assert.doesNotMatch(t, /profile|customize/);
+  assert.match(read("commands/cycle.md").replace(/\s+/g, " "), /names none of `profile`, `gitPolicy`, `docTrackingPolicy`, `onDeviceGate`/);
 });
 
-test("commands/profile-resolution — the profile enum, the round-cap row and the legacy marker match their owners", () => {
-  const t = read("references/config.md");
+test("commands/knob-resolution — what no setting changes has one list, and the legacy marker stays accepted", () => {
   assert.ok(hasHeading("references/config.md", "Knob resolution"));
-  assert.ok(t.includes("| branch-review round cap | 2 | 3 | 5 |"), "round-cap row changed");
-  assert.ok(t.includes("`lean | standard | thorough`"), "the profile enum changed");
+  const fixed = sectionText(read("references/config.md"), "what-no-setting-changes") ?? "";
+  for (const rule of ["state file", "handoff blocks", "evidence classes", "green gate", "branch discipline", "interview rule"])
+    assert.ok(fixed.replace(/\s+/g, " ").includes(rule), `the list lost: ${rule}`);
   assert.match(read("references/resume.md"), /· profile-asked/, "the legacy profile-asked marker must stay documented as accepted on read");
 });
 
@@ -687,10 +690,13 @@ test("doctor/severity-ranking-and-actionability — findings vocabulary is cited
   assert.ok(t.includes("YYYY-MM-DD-report.md"), "the persisted report's file name changed");
 });
 
-test("learn runs the records' checks through --check-recurrence --run-checks under the resolved profile", () => {
+test("learn runs the records' checks through --check-recurrence --run-checks, and mines the same slices every run", () => {
   const t = read("playbooks/learning-from-sessions.md");
-  assert.ok(t.includes("`--check-recurrence --run-checks --profile <resolved profile>`"));
+  assert.ok(t.includes("`--check-recurrence --run-checks`"));
   assert.ok(hasHeading("playbooks/learning-from-sessions.md", "Cluster, screen, check recurrence"));
+  assert.ok(t.includes("| stage | slice source | `<slice-id>` |\n"), "the slice table changed its columns");
+  for (const slice of ["`memory`", "`archive-<entry id>`", "`<session-id>-corrections`"]) assert.ok(t.includes(slice), slice);
+  assert.doesNotMatch(t, /--profile|`lean`|`thorough`|raw transcripts/);
 });
 
 test("dreaming-across-sessions/contradiction-not-auto-resolved — a contradiction is its own candidate kind", () => {
@@ -711,7 +717,7 @@ test("dreaming-across-sessions/cross-session-evidence — observations carry a c
 
 test("dreaming-across-sessions/dual-invocation-checkpoint — a fresh artifact is reused and the checkpoint advances through its flag", () => {
   const t = read("playbooks/learning-from-sessions.md");
-  assert.ok(hasHeading("playbooks/learning-from-sessions.md", "Profile, instructions, checkpoints"));
+  assert.ok(hasHeading("playbooks/learning-from-sessions.md", "Instructions and checkpoints"));
   assert.ok(t.includes("`artifactFresh`") && t.includes("`artifactPath`"), "the fresh-artifact fields are gone");
   assert.ok(t.includes("--commit-checkpoint"), "the checkpoint flag is gone");
 });
@@ -835,19 +841,26 @@ test("executing-waves/return-envelopes — a dispatch returns counts and paths, 
   assert.ok(t.includes("findings: .devcycle/findings/<task-id>-round-<n>.md | none"), "reviewer findings field missing");
 });
 
-// V20: at `thorough` the upstream overlay is loaded, and three of its statements would otherwise
-// override devcycle's wave stop, user decisions and ledger format. The quotes are pinned so a
-// reword of the delta cannot drop the statement it overrides; the memo cites their source.
-test("thorough deltas: the upstream statements the overlay overrides are quoted in the playbook and cited in the comparison memo", () => {
-  const waves = read("playbooks/executing-waves.md");
-  const memo = read("docs/comparisons/executing-waves.md");
-  assert.match(memo, /superpowers 6\.4\.2/);
-  for (const quote of ["Execute all tasks from the plan without stopping", "Rulings, not stalls"]) {
-    assert.ok(waves.includes(`"${quote}"`), `executing-waves.md no longer quotes upstream's "${quote}"`);
-    assert.ok(memo.includes(quote), `the comparison memo no longer cites upstream's "${quote}"`);
+test("every stage runs one engine: no upstream planning or execution skill, and no passage that branches on a profile", () => {
+  for (const file of [
+    "playbooks/planning-waves.md", "playbooks/executing-waves.md", "playbooks/reviewing-the-branch.md", "playbooks/reviewing-code.md",
+    "playbooks/receiving-review.md", "playbooks/verifying-on-device.md", "playbooks/taking-the-fast-path.md", "commands/continue.md",
+    "references/evidence.md", "references/ledger.md", "references/output.md", "references/commit-convention.md", "references/stage-log.md",
+  ]) {
+    const text = read(file);
+    assert.doesNotMatch(text, /`lean`|`thorough`|`profile`|the profile|profile-conditional|every profile/i, file);
+    assert.doesNotMatch(text, /superpowers:(?:writing-plans|subagent-driven-development|test-driven-development)/, file);
   }
-  assert.ok(memo.includes("Ruling: <what you decided>"), "the comparison memo no longer cites upstream's Ruling line");
-  assert.ok(waves.includes("`Ruling:`"), "executing-waves.md no longer names the Ruling line it overrides");
+  assert.ok(hasHeading("playbooks/planning-waves.md", "Plan mechanics"));
+});
+
+test("the round cap and the evidence tail each have one owner", () => {
+  const configuration = sectionText(read("playbooks/reviewing-the-branch.md"), "configuration") ?? "";
+  assert.match(configuration, /\*\*round cap\*\* for the findings loop is 3\b/);
+  const evidence = sectionText(read("references/evidence.md"), "file-backed-evidence") ?? "";
+  assert.match(evidence, /`<N>` is 20\b/);
+  for (const file of ["playbooks/receiving-review.md", "playbooks/verifying-on-device.md"])
+    assert.match(read(file).replace(/\s+/g, " "), /round cap[^.]*`(?:\$\{CLAUDE_PLUGIN_ROOT\}\/)?playbooks\/reviewing-the-branch\.md` § Configuration/, file);
 });
 
 test("the safety valve ends the session mid-wave on a reset that forces a clear, with the sanctioned label", () => {
@@ -1050,7 +1063,7 @@ test("every removed setting has a changelog record and stays in the contract as 
   const changelog = read("docs/configuration/config-changelog.md");
   for (const key of [
     "crossModelReview", "subagentBudget", "reviewDepth", "implementerModel", "taskReviewerModel", "branchReviewModel",
-    "walkthroughModel", "planningBudgetUSD", "learnStalenessSessions", "learnStalenessDays", "learnSessionCap",
+    "walkthroughModel", "planningBudgetUSD", "learnStalenessSessions", "learnStalenessDays", "learnSessionCap", "profile",
   ]) {
     assert.match(changelog, new RegExp(`change: removed\\n  key: ${key}\\n  note: "[^"]+"`), key);
     assert.ok(retiredKnobs.includes(key), `${key} is not a retired contract knob`);
@@ -1174,8 +1187,8 @@ test("step 6 proves the task's commit through task-commit.mjs and names the unru
   assert.match(gate, /in a scratch worktree detached at that commit/, "step 6 no longer proves the commit in a scratch worktree");
 });
 
-// #374: two coordinator turns per task fold into the scripts before them — intake writes the reviewer brief at
-// lean/standard, and the verdict call carries the commit's flags; task-dispatch fills the brief's lessons.
+// #374: two coordinator turns per task fold into the scripts before them — intake writes the reviewer brief, and
+// the verdict call carries the commit's flags; task-dispatch fills the brief's lessons.
 test("the per-task cycle folds the reviewer brief into intake and the commit into an accepted verdict", () => {
   const waves = read("playbooks/executing-waves.md");
   const intake = waves.match(/\n4\. \*\*Intake\.\*\*[\s\S]*?\n5\. /)?.[0] ?? "";

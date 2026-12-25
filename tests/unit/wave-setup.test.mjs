@@ -20,7 +20,7 @@ import { holderLiveness } from "../../scripts/drive-result.mjs";
 import { GATE_RETRIED_OUTCOME, gateHeldOutcome, gateNarrowedOutcome, parseLedgerLine, RESET_OUTCOME } from "../../scripts/task-ledger.mjs";
 import { reviewLoopId } from "../../scripts/review-loop.mjs";
 import { gitToplevel, hashSession, repoSlug } from "../../scripts/run-record.mjs";
-import { ROOT, SCRIPT, KNOBS, LEAN, knobsWith, DRIVE_ROW, MANUAL_ROW, TOKEN, PLAN, entry, committed, keyed, positionOf, cycle, WALK, setup, driven, withLock, overBudget, pastCeiling, withEmptyRuns, runEnd, ended, deadLock, stateOf } from "./wave-setup-harness.mjs";
+import { ROOT, SCRIPT, KNOBS, DRIFTED, knobsWith, DRIVE_ROW, MANUAL_ROW, TOKEN, PLAN, entry, committed, keyed, positionOf, cycle, WALK, setup, driven, withLock, overBudget, pastCeiling, withEmptyRuns, runEnd, ended, deadLock, stateOf } from "./wave-setup-harness.mjs";
 
 const UNPARSEABLE = "rejected (unparseable findings file: no verdict line)";
 // A reset report an older ledger carries, for each role, and one past the cap the removed protocol had: a fresh attempt from the brief.
@@ -235,14 +235,14 @@ test("references/resume.md's per-task position table has a row for every ledger 
 
 test("knob drift compares the recorded knobs: line with the fresh one; a matching knobs-declined row is flagged", () => {
   const c = cycle({ state: [`- ${KNOBS}`] });
-  const r = setup(c, { knobsLine: LEAN });
-  assert.deepEqual(r.knobDrift, ["profile: standard → lean"]);
+  const r = setup(c, { knobsLine: DRIFTED });
+  assert.deepEqual(r.knobDrift, ["gitPolicy: local-commits-only → open-pr"]);
   assert.equal(r.state.knobsLine, KNOBS.replace(/^knobs: /, ""));
   assert.equal(r.state.knobsDeclined, false);
   assert.deepEqual(setup(c, { knobsLine: KNOBS }).knobDrift, []);
-  const declined = cycle({ state: [`- ${KNOBS}`, `- knobs-declined: ${LEAN.replace(/^knobs: /, "")}`] });
-  assert.equal(setup(declined, { knobsLine: LEAN }).state.knobsDeclined, true);
-  const unrecorded = setup(cycle(), { knobsLine: LEAN });
+  const declined = cycle({ state: [`- ${KNOBS}`, `- knobs-declined: ${DRIFTED.replace(/^knobs: /, "")}`] });
+  assert.equal(setup(declined, { knobsLine: DRIFTED }).state.knobsDeclined, true);
+  const unrecorded = setup(cycle(), { knobsLine: DRIFTED });
   assert.deepEqual([unrecorded.knobDrift, unrecorded.state.knobsLine], [[], null]);
 });
 

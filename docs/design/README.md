@@ -121,7 +121,6 @@ devcycle/                (public GitHub repo)
 │   ├── task-reviewer.md          # per-task reviewer; read-only apart from its own findings file
 │   ├── red-team-reviewer.md      # adversarial reviewer; read-only allowlist; single's lens
 │   │                             # reviewers and refutation reader
-│   ├── history-inspector.md      # read-only git-history lens for /devcycle:maintain; bounded traversal
 │   ├── spec-reviewer.md          # read-only spec-claims check against live code, before brainstorm's approval question
 │   ├── plan-drafter.md           # drafts plan tasks from planning's context pack; writes only its own draft files
 │   ├── researcher.md             # surveys prior solutions and fact questions for brainstorm, from fetched sources; no shell, no file writes
@@ -254,7 +253,6 @@ reader (the `red-team-reviewer` charter) checks every finding → dedup → rank
 
 ```json
 {
-  "profile": "lean | standard | thorough",
   "gitPolicy": "local-commits-only | push-allowed | open-pr",
   "docTrackingPolicy": "standard | all-local | all-tracked",
   "onDeviceGate": "auto | human-required | auto-ok",
@@ -267,11 +265,6 @@ reader (the `red-team-reviewer` charter) checks every finding → dedup → rank
 }
 ```
 
-- `profile` (added 2026-07-26) is the preset behind the rest: it sets the stage dimensions of
-  the matrix in `references/config.md`, and an option left at its shipped default never pins
-  one of them (matrix and resolution order in `references/config.md`). It is what the
-  first-run walkthrough asks about — one question, not the three-knob batch, which stays
-  available behind a *customize* answer.
 - `subagentModel` is one flat string key for the implementer, task-reviewer, branch-review and
   walkthrough roles. The plugin manifest's `userConfig` schema supports no object-valued options,
   so the originally planned `modelLineup` object was not expressible (verified in
@@ -281,8 +274,7 @@ reader (the `red-team-reviewer` charter) checks every finding → dedup → rank
   model id is binding — used verbatim, never overridden.
 - `onDeviceGate` ships `auto` as its default, and since 2026-10-24 it means
   "pick for me", as on `subagentModel`: it runs the browser driver first, leaving the human the batch of proposed
-  verdicts and the `needs-eyes` items (`playbooks/verifying-on-device.md` § The gate). It has no profile
-  row (decision log, 2026-10-24).
+  verdicts and the `needs-eyes` items (`playbooks/verifying-on-device.md` § The gate).
 - Shipped defaults: `gitPolicy: local-commits-only` (most conservative) and `onDeviceGate: auto`,
   `subagentModel: auto`.
 - Values reach stages through one channel (added 2026-09-29): every entry command except
@@ -307,7 +299,7 @@ reader (the `red-team-reviewer` charter) checks every finding → dedup → rank
 - `handoffNotification` (added 2026-10-16) is whether devcycle tells the user that a handoff is
   safe to clear, and that an unattended run stopped for them: `off`, the default; `terminal`, raised
   by the hooks module through Claude Code's own notification channel; `push`, a push notification;
-  or `both`. It is read from the cycle's `knobs:` line and is profile-independent, so it takes no `auto`.
+  or `both`. It is read from the cycle's `knobs:` line and takes no `auto`.
 - `executionMode` (added 2026-10-13) is how `/devcycle:continue` runs the waves at execution start
   while the cycle has no `drive:` row: `ask`, the default, asks Start unattended or Walk the waves
   manually; `manual` walks them in the session; `unattended` starts the driver with no question,
@@ -357,7 +349,7 @@ reader (the `red-team-reviewer` charter) checks every finding → dedup → rank
 - Playbooks: verb-first gerunds, listed in §3. They are addressed by path, never as
   `devcycle:<name>`, so a playbook name is never a user-typed string.
 - Agents: `devcycle:implementer`, `devcycle:task-reviewer`,
-  `devcycle:red-team-reviewer`, `devcycle:on-device-driver`, `devcycle:history-inspector`,
+  `devcycle:red-team-reviewer`, `devcycle:on-device-driver`,
   `devcycle:spec-reviewer`, `devcycle:plan-drafter`, `devcycle:researcher`. The plugin id is not decoration:
   the harness passes `<plugin>:<name>` as a subagent's `agent_type`, which is the spelling the
   browser guard's allowlist must carry (`docs/platform-notes.md` § (e)).
@@ -369,7 +361,7 @@ reader (the `red-team-reviewer` charter) checks every finding → dedup → rank
   turn stops, instead (`docs/README.md` § Hooks). The hooks module, `devcycle-mod`, is named for the plugin it serves
   rather than one behaviour, since it observes, bounds and displays; its Node side is `mod-sink`.
 
-## 15. Compaction — the reference layer, profiles, and the audit stage (added 2026-07-26)
+## 15. Compaction — the reference layer, the native engines, and the audit stage (added 2026-07-26)
 
 ### 15.1 The reference layer: one owner per convention
 
@@ -408,49 +400,29 @@ Since 2026-10-10 a step that executes one section of a reference loads only that
 command and playbook closure, and every reference read by at least eight files, carries a byte
 ceiling that only a recorded decision moves, in either direction.
 
-### 15.2 Native engines vs upstream overlays, keyed to `profile`
+### 15.2 Native planning and execution engines
 
-`profile` ∈ `lean | standard | thorough`, default `standard`. It is one preset over the
-knobs that size a run. `references/config.md` is the single owner of the profile matrix and
-its resolution order — see it there rather than a second copy here, per §15.1's own
-one-owner invariant applied to this file.
+`planning-waves` and `executing-waves` run devcycle's own engines and load no upstream planning
+or execution skill. `planning-waves` carries the plan location, scope check, right-sizing, step
+granularity, templates, and self-review inline; `executing-waves` carries its own brief-slicing,
+file handoffs, and review/fix loop.
 
-**The engine split.** Two stages take it, and each owns its own switch rather than being
-told from `/cycle`:
-
-- `planning-waves` — at `lean`/`standard` it does **not** load `superpowers:writing-plans`;
-  the plan location, scope check, right-sizing, step granularity, templates, and self-review
-  are carried inline. At `thorough` it loads upstream and overlays it.
-- `executing-waves` — same shape: at `lean`/`standard` the brief-slicing, file handoffs, and
-  review/fix loop are self-contained; at `thorough` it loads
-  `superpowers:subagent-driven-development` and overlays it, minus upstream's tail (its
-  final-code-reviewer dispatch and finishing-a-development-branch step, which devcycle's own
-  branch-review and finish stages replace).
-
-Brainstorm and diagnosis are **not** part of the split: `superpowers:brainstorming` and
-`superpowers:systematic-debugging` run upstream and unmodified at every profile. The
-dependency on superpowers is therefore real at every profile, not just `thorough`.
+Brainstorm and diagnosis run upstream: `superpowers:brainstorming` and
+`superpowers:systematic-debugging` are used unmodified, so the dependency on superpowers is real.
 
 §10's no-forking non-goal is about upstream's *files*, and in that sense it holds: nothing
-under superpowers is edited, and the `thorough` path stays a genuine consumer of it. What the
-native engines do is narrower and worth stating plainly — they inline the planning and
-execution mechanics with devcycle's overrides already folded in, so the skill that runs is
-the whole instruction rather than a delta on top of a general one. Some of that inlined text
-tracks upstream's wording closely where devcycle had no quarrel with it (plan location, task
-right-sizing); the goal was never to say those things differently, only to say them once, in
-the place that runs. That carries a real cost: those passages are now a second copy that
-upstream revisions will not reach on their own, so an upstream change has to be diffed in
+under superpowers is edited. What the native engines do is narrower and worth stating plainly —
+they inline the planning and execution mechanics with devcycle's overrides already folded in, so
+the skill that runs is the whole instruction rather than a delta on top of a general one. Some of
+that inlined text tracks upstream's wording closely where devcycle had no quarrel with it (plan
+location, task right-sizing); the goal was never to say those things differently, only to say
+them once, in the place that runs. That carries a real cost: those passages are now a second copy
+that upstream revisions will not reach on their own, so an upstream change has to be diffed in
 deliberately instead of inherited.
 
-**Why not always overlay.** The overlay pays for a general skill's full prose on every run
-to then override most of it. Below `thorough` that trade is bad: the same behavior arrives
-in less context. What keeps it honest is a single behavioral contract across both engines —
-the same wave-formation invariants, ledger events, green gate, and review cycle — so a plan
-and a run have the same shape whichever engine produced them. Only the *source* of the
-mechanics differs.
-
-**What the profile may never touch:** the list in `references/config.md` § The profile. Cost is
-allowed to buy less depth, never a false claim.
+**Why inline rather than overlay.** An overlay pays for a general skill's full prose on every
+run to then override most of it, while the native engines deliver the same behavior in less
+context.
 
 ### 15.3 The audit stage
 
@@ -475,8 +447,7 @@ Two properties carry the stage:
   does not appear in the document at all, and a coverage statement names what was not read,
   so a partial audit cannot read as a complete one.
 
-Only depth is profile-conditional (the matrix row in `references/config.md`); the interview
-and the evidence rule are not.
+The interview and the evidence rule are fixed.
 
 `/devcycle:review` exposes the same playbook standalone — over a branch, this repository, or a
 file set, per its argument — and is deliberately **not** a pipeline

@@ -1001,10 +1001,9 @@ function runRecordShape(ctx) {
         // literal `--flag`, so this grep-for-`--flag` rule cannot pass against that prose style no
         // matter how complete it is. Those other kinds keep their protection at the kind level via
         // the exercised-kind check above (existing, unchanged) rather than per field.
-        // "startedAt" is always computed by the script itself (`flags.startedAt ?? new
-        // Date().toISOString()...`, scripts/run-record.mjs:114) — no surface instruction ever
-        // needs to name `--started-at`. The last four are what scripts/run-conditions.mjs reads.
-        const STRUCTURAL_FIELDS = new Set(["kind", "runId", "repoSlug", "schemaVersion", "startedAt",
+        // "startedAt" and "profile" are written by the script itself, so no surface instruction ever
+        // names a flag for them. The last four are what scripts/run-conditions.mjs reads.
+        const STRUCTURAL_FIELDS = new Set(["kind", "runId", "repoSlug", "schemaVersion", "startedAt", "profile",
           "claudeCodeVersion", "sessionModel", "sessionEffort", "baseCommit"]);
         const FLAG_NAME = { pluginVersion: "plugin-version", pluginSha: "plugin-sha", sessionHash: "sessionId" };
         const RULE2_KINDS = new Set(["run", "session"]);

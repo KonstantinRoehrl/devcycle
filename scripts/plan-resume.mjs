@@ -15,7 +15,6 @@ import { taskBlocks } from "./task-files.mjs";
 import { parseCut } from "./plan-strategy.mjs";
 import { atomicWrite } from "./atomic-write.mjs";
 import { makeTempDir } from "./temp-dir.mjs";
-import { parseRecordedLine } from "./resolve-knobs.mjs";
 
 const USAGE = "usage: plan-resume.mjs --state <path>";
 const GROUP_KEY = /^plan-group-(\d+)$/;
@@ -40,11 +39,9 @@ const stepStatus = (row, done, ambiguous = false) => (row ? (done ? "done" : "re
 function postDraftSteps({ rows, path, assembled, checker, planOnDisk }) {
   const assembly = rowOf(rows, "plan-assembled");
   const steps = [];
-  if (path !== "thorough") {
-    const edits = rows.filter(({ key }) => DRAFT_KEY.test(key) || REPAIR_KEY.test(key));
-    const current = assembly !== undefined && assembled?.matches === true && edits.every((row) => loggedAfter(rows, assembly, row));
-    steps.push({ id: "plan-assembled", status: stepStatus(assembly, current, planOnDisk) });
-  }
+  const edits = rows.filter(({ key }) => DRAFT_KEY.test(key) || REPAIR_KEY.test(key));
+  const current = assembly !== undefined && assembled?.matches === true && edits.every((row) => loggedAfter(rows, assembly, row));
+  steps.push({ id: "plan-assembled", status: stepStatus(assembly, current, planOnDisk) });
   if (path === "checker") {
     const round = rowOf(rows, "checker-round-1");
     const { expected, filled = 0 } = checker.get(1) ?? {};
@@ -61,11 +58,9 @@ function postDraftSteps({ rows, path, assembled, checker, planOnDisk }) {
   return steps;
 }
 
-function nextStep({ rows, path, cut, missing, steps, planOnDisk }) {
+function nextStep({ rows, path, cut, missing, steps }) {
   const status = (id) => steps.find((step) => step.id === id)?.status;
   const gate = rowOf(rows, "plan-gate");
-  // The sub-skill writes a thorough plan whole, so only the plan file and the gate say where it stands.
-  if (path === "thorough") return !planOnDisk ? "draft" : gate?.data?.exit === 0 ? "present" : "gate";
   if (rowOf(rows, "drafting-plan") === undefined && cut === null) return "draft";
   if (missing.length > 0) return "draft";
   if (status("plan-assembled") !== "done") return "assemble";
@@ -75,7 +70,7 @@ function nextStep({ rows, path, cut, missing, steps, planOnDisk }) {
   return gate?.data?.exit === 0 && loggedAfter(rows, gate, assembly) ? "present" : "gate";
 }
 
-export function planPosition({ rows, taskFiles, cut, pack, refExists = () => true, assembled = null, checker = new Map(), planOnDisk = false, profile = null }) {
+export function planPosition({ rows, taskFiles, cut, pack, refExists = () => true, assembled = null, checker = new Map(), planOnDisk = false }) {
   const groupsDone = numbersOf(rows, GROUP_KEY);
   const filed = new Set(taskFiles);
   const drafted = numbersOf(rows, DRAFT_KEY).filter((num) => filed.has(num));
@@ -91,9 +86,9 @@ export function planPosition({ rows, taskFiles, cut, pack, refExists = () => tru
     .map(({ key }) => key.slice(SECTION_PREFIX.length))
     .sort();
   const strategy = rowOf(rows, "drafting-plan")?.data?.strategy ?? null;
-  const path = profile === "thorough" ? "thorough" : CHECKER_STRATEGIES.has(strategy) ? "checker" : "inline";
+  const path = CHECKER_STRATEGIES.has(strategy) ? "checker" : "inline";
   const steps = postDraftSteps({ rows, path, assembled, checker, planOnDisk });
-  return { strategy, groupsDone, nextGroup, drafted, missing, sections, pack, next: nextStep({ rows, path, cut, missing, steps, planOnDisk }), steps };
+  return { strategy, groupsDone, nextGroup, drafted, missing, sections, pack, next: nextStep({ rows, path, cut, missing, steps }), steps };
 }
 
 const readOrNull = (path) => (existsSync(path) ? readFileSync(path) : null);
@@ -193,7 +188,6 @@ export function readPlanPosition(statePath) {
     assembled: assemblyCheck(rowOf(rows, "plan-assembled"), root, workDir),
     checker: checkerRounds(workDir),
     planOnDisk: planPath !== null && existsSync(planPath),
-    profile: parseRecordedLine(field(stateText, "knobs") ?? "").profile ?? null,
   });
 }
 

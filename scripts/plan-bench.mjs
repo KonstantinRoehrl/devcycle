@@ -136,7 +136,7 @@ export function goAheadToken({ manifestText, answersTexts, arms, passId, budget,
  */
 export function benchKnobs(arm, { subagentModel }) {
   return {
-    profile: "standard", gitPolicy: "local-commits-only", docTrackingPolicy: "all-local",
+    gitPolicy: "local-commits-only", docTrackingPolicy: "all-local",
     onDeviceGate: "auto-ok", subagentModel, handoffNotification: "off",
     executionMode: "manual", planningStrategy: arm,
   };

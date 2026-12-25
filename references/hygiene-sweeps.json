@@ -52,7 +52,7 @@
       "title": "Complexity hotspots",
       "noun": "complexity",
       "kinds": {
-        "complexity-hotspot": { "severity": "medium", "history": true },
+        "complexity-hotspot": { "severity": "medium" },
         "complexity-watch": { "severity": "low", "route": "watch" }
       },
       "notCovered": [

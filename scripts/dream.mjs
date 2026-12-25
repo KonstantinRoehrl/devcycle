@@ -840,23 +840,18 @@ const USAGE =
   "usage: dream.mjs --plan [--cap N] [--include-oversized] | --extract <session-id> [--include-oversized] | " +
   "--commit-checkpoint <iso> | --record-promotion <json> | " +
   "--record-lifecycle <json> | --consolidate <culprit-id> | " +
-  "--check-recurrence [--run-checks] [--profile <lean|standard|thorough>] | --check-suppressed <culprit-id> | " +
+  "--check-recurrence [--run-checks] | --check-suppressed <culprit-id> | " +
   "--check-observations <slice-id> | " +
   "--journal-events [--since <iso>] | --legacy-similar <title> | --novel-slugs | --observations-deduped | --lessons <stage> | " +
   "--match --stage <stage> --files <csv> [--culprits <csv>] [--keywords <csv>] | --lesson <id> | " +
-  "--render-report <candidates.json> [--outcome] [--profile <lean|standard|thorough>] | " +
+  "--render-report <candidates.json> [--outcome] | " +
   "--routing-advisories | " +
   "--plan-landing --stage <stage> --line \"<lesson line>\" [--store repo|user-repo|user-global] | " +
   "--staleness";
 
-// The severity percentile the propose gate reads is the profile's; an absent --profile is
-// "standard" (reinforcement-policy.mjs maps an unknown profile to it too). A present but empty one
-// is refused at parse, like every other valueless flag.
-const profileOf = (flags) => flags["--profile"] ?? "standard";
-
 // One entry per subcommand: the flags its handler actually reads, each with its arity, and the
 // handler. Each subcommand's flags are parsed strictly, so a modifier another subcommand takes
-// (`--lessons audit --profile x`) is an error rather than a silent no-op. Every value flag must be
+// (`--lessons audit --outcome`) is an error rather than a silent no-op. Every value flag must be
 // non-empty — an unset shell variable fails here — except where an entry says otherwise.
 const HANDLERS = {
   "--plan": {
@@ -951,12 +946,12 @@ const HANDLERS = {
   // math — this prints its full output: `{ scoreboard, candidates }`. The engine's 2nd argument is
   // the events ARRAY (it does `journalEvents.filter(...)`).
   "--check-recurrence": {
-    flags: { "--check-recurrence": "none", "--run-checks": "none", "--profile": "value" },
+    flags: { "--check-recurrence": "none", "--run-checks": "none" },
     run(flags, { root }) {
       console.log(
         JSON.stringify(
           verify(readPromotions(root), journalEvents({ toplevel: root }).events,
-            { root, profile: profileOf(flags), ...(flags["--run-checks"] ? { runCheck: defaultRunCheck } : {}) }),
+            { root, ...(flags["--run-checks"] ? { runCheck: defaultRunCheck } : {}) }),
           null,
           2,
         ),
@@ -1067,7 +1062,7 @@ const HANDLERS = {
   },
 
   "--render-report": {
-    flags: { "--render-report": "value", "--outcome": "none", "--profile": "value" },
+    flags: { "--render-report": "value", "--outcome": "none" },
     run(flags, { root }) {
       const candidates = JSON.parse(readFileSync(flags["--render-report"], "utf8"));
       const budget = budgetStatus(alwaysLoadedNetBytes(candidates, root), hasSameRunRetirement(candidates));
@@ -1101,7 +1096,7 @@ const HANDLERS = {
       const verification = verify(
         promotions,
         journalEvents({ toplevel: root }).events,
-        { root, costByKey, profile: profileOf(flags) },
+        { root, costByKey },
       );
       const ledger = periodLedger({
         period: aggregateKeys(windows.period.summaries),

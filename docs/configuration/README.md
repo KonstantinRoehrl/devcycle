@@ -1,37 +1,18 @@
 # Configuration
 
 Set options with `/plugin configure devcycle@devcycle` (or
-`claude plugin install devcycle@devcycle --config KEY=VALUE`). In `/plugin configure`, `profile`,
-`gitPolicy`, `docTrackingPolicy` and `onDeviceGate` are pick-lists with their
-default preselected. Everything has a working default; configure nothing and the pipeline still
-runs. The first time `/devcycle:cycle` runs with nothing configured, it asks one question — which
-`profile` to run — and never asks again; answer *customize* instead and it asks the three
-behavioral options in one batch.
+`claude plugin install devcycle@devcycle --config KEY=VALUE`). In `/plugin configure`,
+`gitPolicy`, `docTrackingPolicy` and `onDeviceGate` are pick-lists with their default
+preselected. Everything has a working default; configure nothing and the pipeline still runs.
+The first time `/devcycle:cycle` runs with none of those three configured, it asks for all of
+them in one batch and stores every answer, so it does not ask again.
 
 The knob history — every `userConfig` addition, rename, and deprecation and the version each
 landed in — is [`config-changelog.md`](config-changelog.md), read by `doctor`'s config-drift mode
 and stamped by the release step.
 
-## `profile`
-
-**`profile`** is the one knob most people need. It is a preset that sizes the whole run — which
-engines the stages use, how deep the review goes, how much evidence reports carry — so you don't
-tune options one at a time to say "cheaper" or "be thorough". `lean` is the cheapest pass,
-`standard` is the default, and `thorough` is the most rigorous: it swaps in the upstream planning
-and execution overlays, allows more review rounds, and carries the longest evidence tails. The dimension-by-dimension matrix — every stage dimension against all three profiles —
-lives in [`references/config.md`](../../references/config.md) § The profile, which owns it.
-
-Resolution order, in one rule: **an option you configured explicitly wins verbatim, always;
-an option left at its default never pins anything the profile governs.** The profile sets the
-stage dimensions in the matrix `references/config.md` owns, and a value you pinned stands: the profile never
-moves it. A `profile` that is unset or set to anything outside
-the three reads as `standard`.
-
-What the profile never touches: the state file, handoff blocks, evidence classes, the
-coordinator's green gate re-run, the `gitPolicy` clamps, branch discipline, the
-one-reviewer floor on the short paths, and the rule that nothing is assumed instead of
-interviewed for. A `lean` run may skip a stage; it never fakes one, and never reports a
-gate as passed that did not run.
+What no setting changes, the gates and the interview rule among it, is listed in
+[`references/config.md`](../../references/config.md) § What no setting changes.
 
 ## How a knob reaches a stage
 
@@ -59,7 +40,6 @@ and silently runs every knob at its fallback. [`docs/platform-notes.md`](../plat
 
 | Option | What it controls | Values | Default |
 | --- | --- | --- | --- |
-| `profile` | Cost against rigor, across every stage at once | `lean` / `standard` / `thorough` | `standard` |
 | `gitPolicy` | What the finish stage may do with git | `local-commits-only` / `push-allowed` / `open-pr` | `local-commits-only` |
 | `docTrackingPolicy` | What devcycle attempts to commit (the repo's `.gitignore` still decides what lands) | `standard` / `all-local` / `all-tracked` | `standard` |
 | `onDeviceGate` | Who settles the on-device checklist | `auto` / `human-required` / `auto-ok` | `auto` (the agent checks first; you judge the rest) |
@@ -70,9 +50,9 @@ and silently runs every knob at its fallback. [`docs/platform-notes.md`](../plat
 | `driveWatch` | How much of an unattended run the session that started it relays to you; each relayed line costs a model turn | `end` / `wave` / `all` | `end` (only the run's end, while the band above the prompt shows progress; `wave` adds session starts, finished waves, waits and stops; `all` adds every task outcome) |
 | `drivePlugins` | Which plugins an unattended run's sessions load besides devcycle and superpowers; they start with no MCP servers | `none` / `all` / comma-separated plugin names | `none` (`all` gives them every plugin and MCP server your own sessions load) |
 
-## Other options
+## Option notes
 
-The other settings above are secondary to `profile` — most runs never touch them.
+Most runs never touch any of these settings.
 
 **`gitPolicy`** is the pipeline's blast radius: `local-commits-only` means it only ever
 commits on a local branch and hands it to you (never pushes); `push-allowed` lets it push
@@ -100,8 +80,7 @@ close the stage unless it saw a failure, explicitly listing what remains unverif
 the human, it never fakes the checkmarks. Telling the on-device session to walk the checklist
 itself applies `auto-ok` for the rest of that cycle, whatever this option says. Every `FAILED` item
 then needs your decision — fix it on the branch now, waive it, or accept it as a known carry-over —
-before finish closes the cycle. No profile sets this option, so a `lean` run that
-should close on the agent pass sets `auto-ok` itself. [`references/checklist.md`](../../references/checklist.md)
+before finish closes the cycle. [`references/checklist.md`](../../references/checklist.md)
 owns the tiers and verdicts, [`playbooks/verifying-on-device.md`](../../playbooks/verifying-on-device.md)
 § The gate what each value does. A branch with nothing that renders skips the stage in branch
 review, so this option never comes into play there.

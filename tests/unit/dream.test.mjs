@@ -795,7 +795,7 @@ test("planCorpus: unmined lists exactly the sessions with no observation file", 
   const minedSlice = before.sessions.find((s) => s.id === "mined").slice;
   const freshSlice = before.sessions.find((s) => s.id === "fresh").slice;
   writeObservationFile(root, minedSlice, []);
-  // A non-session slice: the memory store is mined at every profile and has no session id.
+  // A non-session slice: the memory store is mined every run and has no session id.
   writeObservationFile(root, "memory", []);
   const m = planCorpus({ repoRoot: root, projectsDir: proj, since: null });
   assert.deepEqual(m.unmined, [freshSlice], "unmined is the session-shaped work list");
@@ -1469,7 +1469,6 @@ function writeCandidateFixture() {
     JSON.stringify({
       repo: "devcycle",
       generatedAt: "2026-08-14T00:00:00Z",
-      profile: "thorough",
       corpus: {
         sessions: 9,
         from: "2026-08-01",
@@ -1851,7 +1850,6 @@ function writeBudgetFixture({ evict }) {
     JSON.stringify({
       repo: "devcycle",
       generatedAt: "2026-08-15T00:00:00Z",
-      profile: "thorough",
       corpus: { sessions: 3, from: "2026-08-01", to: "2026-08-15", capped: false, journalEvents: 4, journalEmpty: false },
       checkpoint: { before: "2026-08-01T00:00:00Z", after: "2026-08-15T00:00:00Z" },
       attribution: { vocabulary: 1, novel: 0 },
@@ -3222,13 +3220,6 @@ test("cli: a modifier the subcommand does not take is refused, not ignored", () 
   const r = run(["--lessons", "audit", "--profile", "thorough"], REPO_ROOT, { DEVCYCLE_LEARNINGS_DIR: learnings });
   assert.equal(r.status, 1);
   assert.equal(r.stderr, "dream: unrecognised flag --profile\n");
-  assert.equal(r.stdout, "");
-});
-
-test("cli: a valueless --profile is refused instead of becoming standard", () => {
-  const r = run(["--check-recurrence", "--profile"], REPO_ROOT, { DEVCYCLE_RUNS_DIR: makeTempDir("dream-runs-") });
-  assert.equal(r.status, 1);
-  assert.equal(r.stderr, "dream: --profile requires a value\n");
   assert.equal(r.stdout, "");
 });
 

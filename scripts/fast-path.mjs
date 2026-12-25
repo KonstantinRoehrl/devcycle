@@ -34,8 +34,8 @@ const REPORT = ".devcycle/reports/fast.md";
 const STATUS = ".devcycle/findings/fast-path-status.md";
 const ROUND_CAP = 2;
 const STATUSES = ["resolved", "exhausted-with-residue", "exhausted-unresolved"];
-// references/config.md § The profile: the report's evidence tail.
-const TAIL_LINES = { lean: 10, standard: 20, thorough: 50 };
+// references/evidence.md owns this figure: the lines of the after capture a report tails.
+const TAIL_LINES = 20;
 const SHA = /^[0-9a-f]{40}$/;
 // The reviewer rejects a report on either, so both run before one is dispatched.
 const REPORT_CHECKS = [
@@ -118,8 +118,6 @@ function reportText({ root, state, evidenceClass, files, flags, round, base, hea
   const ownRed = existsSync(join(root, captureFile("red"))) && capturedAt(root, "red") >= capturedAt(root, "before");
   const red = evidenceClass === "red-green" && ownRed ? readCapture(root, "red") : null;
   const captures = [before, red, after].filter(Boolean);
-  const profile = parseRecordedLine(field(state, "knobs") ?? "").profile;
-  const tail = TAIL_LINES[profile] ?? TAIL_LINES.standard;
   const evidenceLine = (label, c) => `- ${label}: ${c.rel} (exit ${c.exit})`;
   const narrowing = flags["--narrowing"];
   return {
@@ -131,8 +129,8 @@ function reportText({ root, state, evidenceClass, files, flags, round, base, hea
       evidenceLine("Before", before),
       ...(red ? [evidenceLine("Before", red)] : []),
       evidenceLine("After", after),
-      `- Tail (after, last ${tail} lines):`,
-      ...after.body.slice(-tail).map((line) => `  ${line}`),
+      `- Tail (after, last ${TAIL_LINES} lines):`,
+      ...after.body.slice(-TAIL_LINES).map((line) => `  ${line}`),
       `- Deviations: ${flags["--deviations"] ?? "none"}`,
       ...(narrowing ? [`- Narrowing: ${narrowing}`] : []),
       `- Claims: ${flags["--claims"] ?? "none"}`,

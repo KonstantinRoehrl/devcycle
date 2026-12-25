@@ -4,7 +4,7 @@
 // maintenance-finding: GitHub owns issue state, so the store keeps no issue record (CONTRIBUTING.md
 // owns that split). Reuses promotions.mjs's and md-field.mjs's helpers rather than re-declaring
 // them (QC1).
-// Also the store's only CLI — apply-pass, dismiss, stranded — which /devcycle:maintain's step 8 runs.
+// Also the store's only CLI — apply-pass, dismiss, stranded — which /devcycle:maintain's step 7 runs.
 import { existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { execFileSync, spawnSync } from "node:child_process";

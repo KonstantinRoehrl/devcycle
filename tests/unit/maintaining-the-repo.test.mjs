@@ -23,20 +23,20 @@ test("orientation feeds a hotspot list to --match, not the whole tree", () => {
   assert.match(pb, /--match|--files/);
 });
 
-test("depth gates the lenses: standard adds abstraction, thorough adds history", () => {
-  assert.match(pb, /maintenance depth/i);
-  assert.match(pb, /standard[^\n]*abstraction/i);
-  assert.match(pb, /thorough[^\n]*history/i);
+test("one depth: every pass runs the existing criteria and Abstraction, with no history dispatch", () => {
+  assert.match(pb, /existing criteria[^.]*\*\*Abstraction\*\*/i);
+  assert.doesNotMatch(pb, /history-inspector|history\.json|--history|--depth|`lean`|`thorough`/);
+  assert.match(pb, /Complexity hotspots/);
 });
 
-test("history is dispatched at the fast tier within its traversal bound", () => {
-  assert.match(pb, /history-inspector/);
-  assert.match(pb, /fast tier/i);
+test("a pass emits no workload record, and says where its cost shows", () => {
+  assert.match(pb, /emits \*\*no\*\* `workload` record/);
+  assert.match(pb, /Cost by stage/);
 });
 
 test("fan-out ceiling: bounded concurrent + total lenses with a hard stop", () => {
   assert.match(pb, /at most 5|5 concurrent/i);
-  assert.match(pb, /at most 10 total LLM dispatches/);
+  assert.match(pb, /at most 9 total LLM dispatches/);
   assert.match(pb, /\+ 1 sweep verification/);
   assert.match(pb, /\+ 1 sweep judgment/);
   assert.match(pb, /hard stop|20%/i);
@@ -47,10 +47,10 @@ test("still read-only: starts no cycle, writes no state file", () => {
   assert.match(pb, /starts no cycle|no .*state file/i);
 });
 
-test("issue-folding: fetch is read-only via issue-intake.mjs, runs at all depths", () => {
+test("issue-folding: fetch is read-only via issue-intake.mjs, runs in every pass", () => {
   assert.match(pb, /issue-intake\.mjs/);
   assert.match(pb, /read-only/i);
-  assert.match(pb, /all (profile )?depths|every depth|lean.*standard.*thorough/i);
+  assert.match(pb, /read-only, in every pass/);
 });
 
 test("the issue-folding reference owns the six steps, in order", () => {
@@ -84,7 +84,7 @@ test("each step that differs carries a maintain/triage switch, and only triage c
   assert.match(section("## Cluster"), /\/devcycle:cycle/);
 });
 
-test("maintain step 7 reads the reference and keeps its own parts", () => {
+test("maintain step 6 reads the reference and keeps its own parts", () => {
   assert.ok(pb.includes("${CLAUDE_PLUGIN_ROOT}/references/issue-folding.md"));
   assert.match(pb, /issue-intake\.mjs" --repo <owner\/name> --scratch \.devcycle\/issue-intake\/<pass>`/);
   assert.doesNotMatch(pb, /--include-tracked/);
@@ -107,10 +107,4 @@ test("the pre-pass also runs the dead-export and xref checks, as advisory facts"
   assert.match(pb, /dead-export-check\.mjs/);
   assert.match(pb, /validate\.mjs" --check 4,40,41/);
   assert.match(pb, /advisory/i);
-});
-
-test("the history inspector's churn table is saved as history.json and handed to finalize --history", () => {
-  assert.match(pb, /history\.json/);
-  assert.match(pb, /--history/);
-  assert.match(pb, /Complexity hotspots/);
 });

@@ -11,8 +11,7 @@ const run = (args, runsDir) =>
   execFileSync("node", [SCRIPT, ...args], { encoding: "utf8", env: { ...process.env, DEVCYCLE_RUNS_DIR: runsDir } });
 
 function newRun(repo, runsDir) {
-  return run(["new", "--plugin-version", "0.15.0", "--plugin-sha", "a".repeat(40),
-    "--profile", "thorough", "--repo", repo], runsDir).trim();
+  return run(["new", "--plugin-version", "0.15.0", "--plugin-sha", "a".repeat(40), "--repo", repo], runsDir).trim();
 }
 function readLines(runsDir) {
   const repoDir = join(runsDir, readdirSync(runsDir)[0]);

@@ -77,9 +77,9 @@ The reinforcement gate reads the same per-occurrence cost from one more consumer
 measurable keys only — of each culprit's `costPerOccurrence`, so an unpriced key is simply absent, never
 `$0`. `scripts/verification.mjs`'s `verify()`/`classifyCandidate` then take a percentile over those
 values as the severity cutoff a culprit's `costPerOccurrence × recurrences` must clear before it
-escalates. The percentile itself keys on the pipeline profile and lives in
-`references/reinforcement-policy.md`, not restated here; below its `minPricedKeysForPercentile` priced
-keys the cutoff degrades to `null` (read downstream as the recurrence bar), never a `$0` fast-track.
+escalates. The percentile itself lives in `references/reinforcement-policy.md`, not restated here;
+below its `minPricedKeysForPercentile` priced keys the cutoff degrades to `null` (read downstream as
+the recurrence bar), never a `$0` fast-track.
 
 ## Signals that are derived, not written
 

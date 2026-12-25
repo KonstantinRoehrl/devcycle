@@ -8,7 +8,7 @@ agent that needs this names this file and does not restate it.
 > Findings, deviations, and the required fields — nothing else. Silence on a point means you
 > had nothing to report about it.
 
-This is unconditional: the profile sizes the evidence tail, not the discipline.
+This is unconditional.
 
 Any command transcript in a report or finding must be real captured output, never narration
 typeset to look like output: paste the real output with its exit status, or drop the

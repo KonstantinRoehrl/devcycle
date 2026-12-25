@@ -5,13 +5,10 @@ each task through a fresh implementer, a read-only reviewer, a deterministic gre
 commit the coordinator makes per task (as it also does in branch review, audit, onboarding,
 and the fast path).
 
-At `lean`/`standard` this playbook's own mechanics are self-contained; at `thorough` it loads
-**superpowers:subagent-driven-development** (REQUIRED) for brief slicing, file handoffs, and the
-review/fix loop, but overrides several of that skill's defaults: devcycle's own
-reviewing-the-branch and finish stages replace its final-code-reviewer and
-finishing-a-development-branch steps, its progress file is replaced by `.devcycle/ledger.md`, and
-implementers never commit — only the coordinator does, at step 7 of the per-task cycle. Before
-wave 1, a pre-flight archives a ledger and per-task files a previous cycle left behind
+The stage runs on the playbook's own mechanics, with no upstream execution skill loaded: brief
+slicing, file handoffs and the review/fix loop are the playbook's, progress goes to
+`.devcycle/ledger.md`, and implementers never commit — only the coordinator does, at step 7 of the
+per-task cycle. Before wave 1, a pre-flight archives a ledger and per-task files a previous cycle left behind
 (`scripts/ledger-slot.mjs --reset`, when `wave-setup.mjs` reports the slot stale), settles branch
 discipline (the topic branch must exist and be recorded) and the commit-message convention, and
 patches any task whose plan-level requirements aren't yet reflected in its own steps. Its last step
@@ -62,7 +59,7 @@ spend several: `wave-setup.mjs` hands `/devcycle:continue` the wave's resume pos
 object when the waves are walked rather than driven, `task-dispatch.mjs` writes a brief and its
 ledger line (refusing a driver's waves to any other session, and the first implementer while the
 gate is unproven on the base), `task-intake.mjs` checks and lints
-the implementer's report and, at `lean` and `standard`, writes the reviewer's brief too, and
+the implementer's report and writes the reviewer's brief, and
 `task-verdict.mjs` records the reviewer's verdict and, on acceptance, runs `task-commit.mjs`, which
 runs the green gate and commits the task with a `Devcycle-Task:` trailer, finding an earlier commit
 of the same task instead of committing twice. Every ledger line they append carries an idempotency

@@ -18,7 +18,7 @@ const STATUS = ".devcycle/findings/fast-path-status.md";
 const git = (cwd, ...args) => spawnSync("git", args, { cwd, encoding: "utf8" }).stdout.trim();
 const capture = (exit, body) => `# devcycle-cmd: ${CMD}\n${body}\n# devcycle-duration-ms: 5\n# exit ${exit}\n`;
 
-function cycle({ size = "routine", knobs = "profile=lean", file = "src/a.js" } = {}) {
+function cycle({ size = "routine", knobs = "gitPolicy=local-commits-only", file = "src/a.js" } = {}) {
   const dir = makeRepo();
   writeInto(dir, ".gitignore", ".devcycle/\n");
   writeInto(dir, "package.json", "{}");
@@ -71,8 +71,19 @@ test("review writes a report the completeness check accepts and prints the dispa
   assert.doesNotMatch(r.stdout, /^instructions:/m);
 });
 
+test("review's report carries the last 20 lines of the capture, whatever profile an old knobs: line names", () => {
+  const body = Array.from({ length: 30 }, (_, i) => `line ${i + 1}`).join("\n");
+  for (const knobs of ["gitPolicy=open-pr", "profile=lean", "profile=thorough"]) {
+    const dir = cycle({ knobs });
+    writeInto(dir, ".devcycle/evidence/fast-after.txt", capture(0, `${body}\n# tests 1\n# pass 1\n# fail 0`));
+    const r = review(dir);
+    assert.equal(r.status, 0, r.stderr);
+    assert.match(read(dir, REPORT), /- Tail \(after, last 20 lines\):\n {2}line 14\n/, knobs);
+  }
+});
+
 test("review names the instructions file when triage wrote one, and a pinned reviewer model wins", () => {
-  const dir = cycle({ knobs: "profile=lean subagentModel=claude-sonnet-5-5" });
+  const dir = cycle({ knobs: "subagentModel=claude-sonnet-5-5" });
   writeInto(dir, ".devcycle/instructions.md", "rules");
   const r = review(dir);
   assert.match(r.stdout, /^instructions: \.devcycle\/instructions\.md$/m);
