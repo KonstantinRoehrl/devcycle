@@ -893,10 +893,10 @@ export function configDrift(targetPath, changelogPath = CHANGELOG_PATH) {
 
 // A camelCase key is a name nothing else writes, so any occurrence counts. A one-word key is also
 // ordinary prose (and part of flags and file names), so it counts only written as a setting:
-// `key:` or `key=` (quoted or not), a backticked key, or user_config.key.
+// `key:` or `key=` (quoted, bold or not), a backticked key, or user_config.key.
 function namesKey(line, key) {
   if (!/^[a-z]+$/.test(key)) return line.includes(key);
-  return new RegExp(`(?<![\\w./-])${key}["']?\\s*[:=]|\`${key}\`|\\buser_config\\.${key}(?![\\w-])`).test(line);
+  return new RegExp(`(?<![\\w./-])${key}["'*]*\\s*[:=]|\`${key}\`|\\buser_config\\.${key}(?![\\w-])`).test(line);
 }
 
 // Reads a file the caller named, turning the raw errno into a message that says which input

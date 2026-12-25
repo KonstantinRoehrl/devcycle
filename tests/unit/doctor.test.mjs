@@ -1284,6 +1284,7 @@ test("configDrift flags a one-word key written as a setting", () => {
     "Set `profile` to thorough for this repo.",
     "Dispatch at ${user_config.profile}.",
     "- profile : standard",
+    "- **profile**: lean",
   ];
   assert.deepStrictEqual(shippedDrift(lines), lines.map((line) => [line, "profile"]));
 });

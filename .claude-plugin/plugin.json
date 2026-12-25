@@ -77,7 +77,7 @@
         "manual",
         "unattended"
       ],
-      "description": "How /devcycle:continue runs a cycle's waves at the start of its execution stage. One of: ask (asks Start unattended or Walk the waves manually), manual (walks the waves in the session, no question), unattended (starts the unattended driver, no question, and resumes it without a confirm; a run that stopped for a person still asks). Under ask and unattended, a one-wave plan is walked in the session with no question and no driver. A cycle's recorded choice decides unattended or walked; the live value decides whether a start is confirmed.. Default: ask."
+      "description": "How /devcycle:continue runs a cycle's waves at the start of its execution stage. One of: ask (asks Start unattended or Walk the waves manually), manual (walks the waves in the session, no question), unattended (starts the unattended driver, no question, and resumes it without a confirm; a run that stopped for a person still asks). Under ask and unattended, a one-wave plan is walked in the session with no question and no driver. A cycle's recorded choice decides unattended or walked; the live value decides whether a start is confirmed. Default: ask."
     },
     "driveWatch": {
       "type": "string",
@@ -88,13 +88,13 @@
         "wave",
         "all"
       ],
-      "description": "How much of an unattended run the session that started it relays to you while it runs; each relayed line costs a model turn. One of: end (only the run's end; the band above the prompt shows progress), wave (also session starts, finished waves, waits and stops, for a session that shows no band), all (every task outcome too). Read at each start.. Default: end."
+      "description": "How much of an unattended run the session that started it relays to you while it runs; each relayed line costs a model turn. One of: end (only the run's end; the band above the prompt shows progress), wave (also session starts, finished waves, waits and stops, for a session that shows no band), all (every task outcome too). Read at each start. Default: end."
     },
     "drivePlugins": {
       "type": "string",
       "title": "Drive plugins",
       "default": "none",
-      "description": "Which plugins an unattended run's sessions load besides devcycle and superpowers, which they always keep; they start with no MCP servers. One of: none (no others), a comma-separated list of plugin names (those too), all (every plugin and MCP server your own sessions load). Read at each start.. Default: none."
+      "description": "Which plugins an unattended run's sessions load besides devcycle and superpowers, which they always keep; they start with no MCP servers. One of: none (no others), a comma-separated list of plugin names (those too), all (every plugin and MCP server your own sessions load). Read at each start. Default: none."
     },
     "handoffNotification": {
       "type": "string",
@@ -106,7 +106,7 @@
         "push",
         "both"
       ],
-      "description": "Whether devcycle tells you when a handoff is safe to clear and when an unattended run stops for you. One of: off (no notification), terminal (Claude Code's own notification channel, which by its default setting sends a desktop notification in Ghostty, kitty or iTerm2, iTerm2 only once its alerts are on; in Terminal.app at most a silent bell, when its \"Audible bell\" is off; nothing in other terminals), push (a push notification, where the session can send one), both. A cycle keeps the value it recorded.. Default: off."
+      "description": "Whether devcycle tells you when a handoff is safe to clear and when an unattended run stops for you. One of: off (no notification), terminal (Claude Code's own notification channel, which by its default setting sends a desktop notification in Ghostty, kitty or iTerm2, iTerm2 only once its alerts are on; in Terminal.app at most a silent bell, when its \"Audible bell\" is off; nothing in other terminals), push (a push notification, where the session can send one), both. A cycle keeps the value it recorded. Default: off."
     }
   }
 }
