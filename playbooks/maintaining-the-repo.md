@@ -26,10 +26,13 @@ Read this stage's lessons: `node "${CLAUDE_PLUGIN_ROOT}/scripts/dream.mjs" --les
 This playbook's limits are § Boundaries'.
 
 **Pass start — before anything is dispatched.** Resolve `$base_branch` — the integration branch when
-one exists, else the default branch — per `${CLAUDE_PLUGIN_ROOT}/references/branch.md` § Committing,
+one exists, else the default branch — per the committing rule
+`node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/branch.md committing` prints,
 by its bare name. Store PRs merge on GitHub, so the local branch usually lags them: run
 `git fetch origin "$base_branch"`, then bind `$base` to `origin/<name>` whenever it resolves, fetched
-now or earlier, else per `${CLAUDE_PLUGIN_ROOT}/references/branch.md` § "Names first". When the
+now or earlier. Otherwise `$base` takes the form `references/branch.md` § "Names first" gives, in the
+section `node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/branch.md deriving-a-branchs-file-set`
+prints. When the
 fetch fails (offline, no `origin`) or `origin/<name>` still does not resolve (a `--single-branch`
 clone fetches only `FETCH_HEAD`), report that the comparison may miss store records landed since
 `$base` was last updated. `$base` feeds the stranded check, the store comparison and the worktree
@@ -52,8 +55,9 @@ land or delete that branch first, or to proceed knowingly. `skipped` lines are r
    (the `resolveGraphAvailability` predicate as a CLI, printing `{available,reason}`; `--skills`
    is split on commas only, so pass the list comma-separated — a space-separated value is read as
    one non-matching entry and silently degrades to the `Explore` fallback); on the graph
-   path dispatch the Research procedure (`${CLAUDE_PLUGIN_ROOT}/references/delegation.md`
-   § Research dispatches) to read the report and query for high-centrality/high-churn nodes, else a
+   path dispatch the Research procedure
+   `node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/delegation.md research-dispatches`
+   prints, to read the report and query for high-centrality/high-churn nodes, else a
    bounded read-only `Explore` dispatch. Produce one compact **repo digest** and a **hotspot file
    list** handed to every lens. The coordinator writes the hotspot list, one repo-relative path per
    line, to `.devcycle/maintain/sweep-<date>/hotspots.txt` before step 4, the file `run --hotspots` reads.
@@ -142,8 +146,9 @@ land or delete that branch first, or to proceed knowingly. `skipped` lines are r
      it, and ids are never written to `references/culprits.json`. Two entries deriving one id reject
      the pass: merge them (highest severity, union of affected files, the clearer title) and re-run.
    - **Decide the doc-tracking veto — before comparing.** Read `docTrackingPolicy` from the
-     `knobs:` line and check it against `${CLAUDE_PLUGIN_ROOT}/references/config.md` § Doc tracking,
-     then `git check-ignore`
+     `knobs:` line and check it against the table
+     `node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/config.md doc-tracking-what-each-policy-commits`
+     prints, then `git check-ignore`
      the store path; either one vetoing committing the store is a veto. It picks the store every
      dry run below reads: under a veto, the checkout's (`--root <checkout>`, no `--ref`), which
      holds earlier uncommitted passes; otherwise the one committed at `"$base"` (`--ref "$base"`),
@@ -183,7 +188,7 @@ land or delete that branch first, or to proceed knowingly. `skipped` lines are r
      checkout, and leave the store uncommitted. Otherwise ask one question: *commit the store on
      `chore/maintenance-findings-<date>` and open a PR* · *commit only* · *don't commit*.
    - **Write and land.** On either commit answer, cut the branch per
-     `${CLAUDE_PLUGIN_ROOT}/references/branch.md` § Committing's standalone-worktree rule:
+     `references/branch.md` § Committing's standalone-worktree rule:
      `git worktree add -b chore/maintenance-findings-<date> .devcycle/maintain/wt-<date> "$base"` (a
      taken name gets `-2`, `-3`, …). Run `apply-pass --root <worktree>` with the confirmed dry run's resolution flags, then each accepted
      `dismiss --root <worktree>`, then commit the `written` paths with `git add` and the `deleted`

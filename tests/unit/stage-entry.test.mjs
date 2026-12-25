@@ -29,7 +29,7 @@ test("a playbook entry prints as an absolute path that exists, with an empty not
 test("a skill entry prints verbatim and a surface path in the note prints absolute", () => {
   const e = stageEntry("brainstorm");
   assert.equal(e.entry, "superpowers:brainstorming");
-  assert.ok(e.note.includes(platform.toPosixPath(join(PLUGIN_ROOT, "commands/cycle.md"))), e.note);
+  assert.ok(e.note.includes(platform.toPosixPath(join(PLUGIN_ROOT, "references/brainstorm-notes.md"))), e.note);
 });
 
 test("a surface path in a note prints absolute whatever its name's case or punctuation", () => {

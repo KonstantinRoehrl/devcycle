@@ -52,7 +52,7 @@ stages through one channel:
   `executionMode`, `driveWatch` and `drivePlugins`, which `scripts/wave-setup.mjs`
   takes from the fresh line its `--knobs` argument carries — `executionMode` choosing the run's mode
   only while the state file has no `drive:` row, and whether a start is confirmed throughout
-  (`references/drive.md` § Drive actions).
+  (`references/drive.md` § The drive row).
 - **Drift notice.** Values are global. Where the state file's `configured:` line records a KEY=VALUE list, `/devcycle:cycle`
   and `/devcycle:continue` rerun their final resolver invocation with
   `--compare '<that configured: line>'` appended, and for each key it prints show the repo's

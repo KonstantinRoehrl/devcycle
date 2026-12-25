@@ -138,8 +138,9 @@ same lines in its handoff (§ Standalone runs).
 
 ## The gate
 
-Read `onDeviceGate` from the `knobs:` line per `${CLAUDE_PLUGIN_ROOT}/references/config.md`
-§ Knob channel. What each resolved value means here:
+Read `onDeviceGate` from the `knobs:` line per the knob channel
+`node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/config.md knob-channel`
+prints. What each resolved value means here:
 
 | Value | Agent pass | The human answers | The stage is complete when |
 | --- | --- | --- | --- |

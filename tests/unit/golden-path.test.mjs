@@ -192,7 +192,7 @@ test("cycle.md's first state-file write reads references/resume.md for the shape
   const section = sectionOf(cycle, "Before the first confirmation");
   const write = sentences(section).find((s) => s.text.includes("write `.devcycle/state.md`"));
   assert.ok(write, "commands/cycle.md § Before the first confirmation no longer writes `.devcycle/state.md`");
-  assert.ok(write.text.includes("${CLAUDE_PLUGIN_ROOT}/references/resume.md"), `the state-file write carries no read of references/resume.md: "${write.text}"`);
+  assert.ok(write.text.includes('scripts/read-section.mjs" references/resume.md the-state-file'), `the state-file write carries no read of the state file's shape: "${write.text}"`);
 });
 
 test("every playbook path referenced anywhere in the surface resolves", () => {
@@ -861,7 +861,8 @@ test("every stage runs one engine: no upstream planning or execution skill, and 
 test("the round cap and the evidence tail each have one owner", () => {
   const configuration = sectionText(read("playbooks/reviewing-the-branch.md"), "configuration") ?? "";
   assert.match(configuration, /\*\*round cap\*\* for the findings loop is 3\b/);
-  const evidence = sectionText(read("references/evidence.md"), "file-backed-evidence") ?? "";
+  // The section the coordinator prints while it writes a brief (playbooks/executing-waves.md step 2).
+  const evidence = sectionText(read("references/evidence.md"), "preloading-a-class-into-a-brief") ?? "";
   assert.match(evidence, /`<N>` is 20\b/);
   for (const file of ["playbooks/receiving-review.md", "playbooks/verifying-on-device.md"])
     assert.match(read(file).replace(/\s+/g, " "), /round cap[^.]*`(?:\$\{CLAUDE_PLUGIN_ROOT\}\/)?playbooks\/reviewing-the-branch\.md` § Configuration/, file);
@@ -1514,9 +1515,6 @@ const gatingSections = (text) =>
 const DESCRIBES_NOT_GATES = [
   // Its one question picks which cycle to stop: no decision of the run, and nothing to record.
   "commands/stop.md § # /devcycle:stop",
-  // Describes what the brainstorm stage does with AskUserQuestion; cycle.md's own gate is in
-  // `## Triage the input`, which cites correctly.
-  "commands/cycle.md § ## Stage walk",
   // Says the affected-areas list is one "confirmed ... with the user"; the confirming itself is the
   // interview in `## The discipline`, which cites the write site. This section writes the summary
   // the interview produced and asks nothing of its own.
@@ -2395,34 +2393,29 @@ test("every shipped agent is named by DESIGN.md's blueprint, DESIGN.md §13, and
 
 // #304: the brainstorm stage's independent spec-claims review. Step 4 keeps the dispatch, its tier,
 // its order (after the claims lint, alongside upstream's builder check) and its recording, or fails.
-test("cycle.md's brainstorm step dispatches the spec-claims reviewer at the session tier and records it", () => {
-  const text = read("commands/cycle.md");
-  const start = text.indexOf("4. **brainstorm**");
-  const end = text.indexOf("5. **planning**", start);
-  assert.ok(start >= 0 && end > start, "commands/cycle.md must carry brainstorm as step 4, followed by planning as step 5");
-  const step = text.slice(start, end);
-  assert.ok(step.includes("`devcycle:spec-reviewer`"), "step 4 must dispatch devcycle:spec-reviewer");
+test("the brainstorm notes dispatch the spec-claims reviewer at the session tier and record it", () => {
+  const step = read("references/brainstorm-notes.md");
+  assert.ok(step.includes("`devcycle:spec-reviewer`"), "the notes must dispatch devcycle:spec-reviewer");
   assert.ok(step.includes("`spec-review` event") && step.includes("`references/ledger.md`"), "the result must be recorded as the spec-review run-record event ledger.md owns");
   assert.ok(step.includes("`spec:` line") && step.includes("`references/resume.md`"), "the result must be recorded on the spec: line in the annotation resume.md owns");
   assert.match(read("references/resume.md"), /- spec: <path or none> \[\(spec review: clean\|findings\|ticket\)/, "resume.md's state template must define the spec: annotation");
   assert.ok(read("references/resume.md").includes("(spec approved <sha8>)"), "resume.md must define the spec approved annotation");
-  assert.ok(step.includes('scripts/spec-claims.mjs" approve'), "step 4 must run spec-claims.mjs approve at the user's approval");
+  assert.ok(step.includes('scripts/spec-claims.mjs" approve'), "the notes must run spec-claims.mjs approve at the user's approval");
   assert.ok(
     step.indexOf("authored-claims-check.mjs") < step.indexOf("devcycle:spec-reviewer"),
     "the spec-claims review must be ordered after the authored-claims lint"
   );
   assert.ok(step.includes('scripts/spec-claims.mjs" write') && step.includes("--verified .devcycle/spec-verified.md"),
-    "step 4 must persist the reviewer's Verified list through spec-claims.mjs write");
+    "the notes must persist the reviewer's Verified list through spec-claims.mjs write");
   assert.match(read("agents/spec-reviewer.md"), /- <claim> · paths: <repo path>\[, <repo path>…\] · cmd: `<command that confirmed it>`/,
     "the reviewer's Verified line must be the shape spec-claims.mjs parseVerified reads");
 });
 
 // #526, #550: brainstorm's outside facts go through its one research dispatch, owned by one reference.
-test("cycle.md's brainstorm step sends outside facts through the research rule's owner", () => {
-  const text = read("commands/cycle.md");
-  const step = text.slice(text.indexOf("4. **brainstorm**"), text.indexOf("5. **planning**"));
+test("the brainstorm notes send outside facts through the research rule's owner", () => {
+  const step = read("references/brainstorm-notes.md");
   assert.match(step, /read-section\.mjs"\s+references\/brainstorm-research\.md\s+when-research-runs/,
-    "step 4 must print the when-research-runs rule from its owner");
+    "the notes must print the when-research-runs rule from its owner");
   assert.ok(step.indexOf("brainstorm-research.md") < step.indexOf("authored-claims-check.mjs"),
     "the research rule comes before the spec checks");
   const research = read("references/delegation.md").split("\n## Research dispatches\n")[1].split("\n## ")[0];
@@ -2454,7 +2447,7 @@ test("drive.md defines the one-wave row value and writes the manual row from dri
   assert.ok(drive.includes("- drive: manual chosen=<stamp> via=<answer|knob|one-wave>"), "the manual row's grammar must hold one-wave");
   const manualRow = drive.split("\n").find((l) => l.startsWith("| `manual` |"));
   assert.ok(manualRow.includes("`drive.writeVia`") && manualRow.includes("`one-wave`"), "the manual action must take via= from wave-setup and say why no driver starts");
-  const rowSection = drive.slice(drive.indexOf("**The `drive:` row.**"), drive.indexOf("## Answering a stopped run"));
+  const rowSection = sectionText(drive, "the-drive-row");
   assert.ok(rowSection.includes("in place of any `drive:` row it already has"), "a new row must replace a stale one, never join it");
   assert.ok(/`via=one-wave` row[^.]*more than one wave/.test(rowSection), "drive.md must say when a one-wave row stops deciding");
 });
@@ -2784,13 +2777,15 @@ test("the stopped-run call in drive.md marks the handoff and cites the push rule
 });
 
 test("an answer that starts the driver on a state with no auto row names the auto row and via=answer", () => {
-  const actions = sectionText(read("references/drive.md"), "drive-actions");
+  const drive = read("references/drive.md");
+  const actions = sectionText(drive, "drive-actions");
   const gateRow = actions.split("\n").find((l) => l.startsWith("| `gate`"));
   assert.ok(gateRow, "the drive actions table lost its gate row");
   assert.ok(gateRow.includes("`auto` row"), "the gate row no longer names the auto row it writes before the start path");
-  assert.ok(actions.includes("via=answer"), "drive.md no longer records the answer opt-in as via=answer");
+  const row = sectionText(drive, "the-drive-row");
+  assert.ok(row.includes("via=answer"), "drive.md no longer records the answer opt-in as via=answer");
   for (const answer of ["**Resume unattended**", "**Restart unattended**"])
-    assert.ok(actions.replace(/\s+/g, " ").includes(answer), `drive.md no longer names the gate answer ${answer}`);
+    assert.ok(row.replace(/\s+/g, " ").includes(answer), `drive.md no longer names the gate answer ${answer}`);
 });
 
 test("a closed cycle is never marked pending: continue.md stops on closed: before the --pending mark", () => {
@@ -2953,9 +2948,7 @@ test("ticket as the spec: one owner, cited from brainstorm, recorded as its own 
   for (const needle of ["ticket-readiness", "Spec source: ticket", "authored-claims-check.mjs", "spec-claims.mjs\" write",
     "devcycle:spec-reviewer", "unresolved", "## Decisions at the gate", "(spec review: ticket)", "--specSource ticket"])
     assert.ok(ref.includes(needle), `references/brainstorm-ticket.md lost: ${needle}`);
-  const cycle = read("commands/cycle.md");
-  const step = cycle.slice(cycle.indexOf("4. **brainstorm**"), cycle.indexOf("5. **planning**"));
-  assert.ok(step.includes("${CLAUDE_PLUGIN_ROOT}/references/brainstorm-ticket.md"), "step 4 must cite the ticket-as-spec owner");
+  assert.ok(read("references/brainstorm-notes.md").includes("${CLAUDE_PLUGIN_ROOT}/references/brainstorm-ticket.md"), "the notes must cite the ticket-as-spec owner");
   assert.match(read("references/README.md"), /^\| `brainstorm-ticket\.md` \|/m);
 });
 
@@ -2999,4 +2992,21 @@ test("a playbook that names Conventional Commits cites the owner of the target r
   for (const f of readdirSync(join(root, "playbooks")).filter((name) => name.endsWith(".md")))
     for (const line of read(`playbooks/${f}`).split("\n").filter((l) => /conventional commit/i.test(l)))
       assert.ok(line.includes("references/commit-convention.md"), `playbooks/${f}: ${line.trim()}`);
+});
+
+// #697: text only one branch of a run needs loads on that branch alone.
+test("branch-only sections sit behind their condition: the drive row, the escalation token, a driven session and the brainstorm notes", () => {
+  const drive = read("references/drive.md");
+  const actions = sectionText(drive, "drive-actions");
+  assert.ok(!actions.includes("- drive: auto model=") && !actions.includes("`escalate=` records"), "the action table still carries the row's forms or the escalation token");
+  for (const slug of ["the-drive-row", "the-escalation-token", "a-driven-session"]) assert.ok(sectionText(drive, slug), `references/drive.md has no ${slug} section`);
+  assert.ok(actions.includes('scripts/read-section.mjs" references/drive.md the-drive-row'), "a session that writes the row is not sent to its forms");
+  const mode = sectionText(read("commands/continue.md"), "drive-mode");
+  assert.ok(mode.includes('scripts/read-section.mjs" references/drive.md a-driven-session'), "a driven session is not sent to its rules");
+  assert.ok(!mode.includes("drive-signal.mjs"), "an interactive resume still loads the driven session's rules");
+  const cycle = read("commands/cycle.md");
+  const step = cycle.slice(cycle.indexOf("4. **brainstorm**"), cycle.indexOf("5. **planning**"));
+  assert.ok(step.includes("${CLAUDE_PLUGIN_ROOT}/references/brainstorm-notes.md"), "step 4 does not read the brainstorm notes");
+  assert.ok(!step.includes("spec-claims.mjs"), "cycle.md still carries the notes themselves");
+  assert.ok(JSON.parse(read("references/stages.json")).brainstorm.note.includes("references/brainstorm-notes.md"), "a resumed brainstorm is not sent to the notes");
 });
