@@ -208,7 +208,7 @@ export function diffStat(root, files) {
     changed += 1;
     lines += (add === "-" ? 0 : Number(add)) + (del === "-" ? 0 : Number(del));
   }
-  for (const path of git(["ls-files", "--others", "--exclude-standard"]).split("\n").filter(Boolean)) {
+  for (const path of git(["ls-files", "-z", "--others", "--exclude-standard"]).split("\0").filter(Boolean)) {
     changed += 1;
     const text = readFileSync(join(root, path), "utf8");
     lines += (text.match(/\n/g)?.length ?? 0) + (text && !text.endsWith("\n") ? 1 : 0);

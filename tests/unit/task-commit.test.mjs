@@ -245,6 +245,26 @@ test("a crash between the commit and its proof: the re-run proves the trailer co
   }
 });
 
+// git C-quotes such a path wherever a call leaves out -z.
+test("a commit whose path git would quote is found and recorded again after its committed line is lost", () => {
+  const fx = fixture();
+  try {
+    planWith(fx, "src/ä.txt");
+    commitAll(fx.dir, "docs: plan the new file");
+    createFile(fx, "src/ä.txt");
+    const first = commitTask(fx);
+    assert.equal(first.out.action, "committed", JSON.stringify(first.out));
+    const ledger = join(fx.dir, ".devcycle/ledger.md");
+    writeFileSync(ledger, readFileSync(ledger, "utf8").split("\n").filter((l) => !l.includes("event=committed")).join("\n"));
+    const again = commitTask(fx);
+    assert.equal(again.out.action, "already-committed", JSON.stringify(again.out));
+    assert.equal(again.out.sha, first.out.sha);
+    assert.equal(ledgerLines(fx).filter((l) => l.includes("event=committed")).length, 1);
+  } finally {
+    cleanup(fx);
+  }
+});
+
 test("a crash before a red proof: the re-run undoes the trailer commit and rejects the round", () => {
   const fx = fixture();
   try {
