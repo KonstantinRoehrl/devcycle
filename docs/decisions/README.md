@@ -11,7 +11,7 @@ are evidence of their moment — they get a forward pointer here, never a rewrit
 
 **Why:** 2,000 nested `$(` crashed it and 520 outlasted its 5 s, and the call ran.
 
-**Cost:** without Node on the path every Bash call is blocked wherever the plugin is on, and a command the guard judges that nests deeper than 100 levels is denied even when it names no git. A dispatch stays refused `git -c "user.name=A B" log`: a `-c` value holding a space is the one place where readable quotes do not decide, because git runs some of those values as commands (`core.pager=sh x`).
+**Cost:** without Node on the path every Bash call is blocked wherever the plugin is on, and a command the guard judges that nests deeper than 100 levels is denied even when it names no git. A dispatch stays refused `git -c "user.name=A B" log`: readable quotes do not decide for a `-c` value holding a space, because git runs some of those values as commands (`core.pager=sh x`), nor for the words behind a launcher, which may run them.
 
 **Also changed:** once quotes decide where words end, a quoted script has to be read as one wherever it runs. The guard now does that for what `rtk err`, `rtk test` and `rtk summary` run, for text piped into a shell, and for a value the line stores and then runs (`CMD='true; git stash'; eval "$CMD"`).
 

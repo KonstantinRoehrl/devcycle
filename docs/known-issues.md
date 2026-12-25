@@ -243,6 +243,11 @@ Each of these is allowed where its plain spelling is denied:
 - an appending or indexed assignment, a negated subshell and a C-style loop with a brace body —
   `X+=1 git stash`, `X[0]=1 git stash`, `!(git stash)`, `for ((;;)) { git stash; }`, reviewers included;
 - a quoted option that writes — `git log "--output=x"`, for a dispatch: only the bare option is read;
+- a command kept in an array and run from it — `c=(git stash); "${c[@]}"`, reviewers included: only a
+  value stored as one word is read as a script;
+- a `{ …; }` group, `if` or loop piped into a shell, and a pipe into a shell inside a heredoc that a shell
+  runs — `{ echo 'git stash'; } | sh`, reviewers included: only the command next to the pipe is read, and
+  only on the line itself;
 - redirections only zsh reads that way — `git {fd}>x stash`, `git >! x stash`, `git >>| x stash`,
   `git &>| x stash`: `{fd}` or the file's name is taken for the subcommand, which a dispatch is
   refused;
@@ -254,14 +259,20 @@ reviewed. Each is rare and needs a grammar rule of its own, so they are left for
 review those rules. Write git and its subcommand plainly, and stop the driver before scripting git
 through a launcher.
 
-### A search pattern that names a git command can be refused beside a launcher (low)
+### Harmless text that quotes a git command can be refused (low)
 
 A value the line stores and expands is judged as a script when any command on the line runs text it is
-handed, because the guard does not track which command receives it. A dispatch is therefore denied
+handed (a launcher, `.`, `source`, `trap`, find's `-exec`, an interpreter given code, or a variable as the
+command word), because the guard does not track which command receives it. A dispatch is therefore denied
 `PATTERN='git (reset|stash)'; timeout 30 rg "$PATTERN" docs`, and the main thread of a cycle too when
 the value itself reads as a `git stash` (`PATTERN='git stash'; rg "$PATTERN" docs | xargs wc`). Without
-a launcher on the line both are allowed. It is left because following only shells would miss
+such a command on the line both are allowed. It is left because following only shells would miss
 `ssh host "echo x; $CMD"`. Write the pattern into the search command itself.
+
+A dispatch is also denied a heredoc that writes a compact JSON array quoting a git in backticks
+(``["see `git grep` now"]``) when an interpreter given code and another program follow on the line. A
+JSON object is allowed; the array is left because an unquoted `[` starts a pattern the shell may expand
+into a command. Write the file with the Write tool.
 
 ### A launcher the guard does not recognise runs any git it is handed (low)
 
