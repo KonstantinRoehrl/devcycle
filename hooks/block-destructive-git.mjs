@@ -49,7 +49,9 @@
 // variable as the command word, are judged as the commands they hold. On the main thread quoted text
 // behind a launcher is judged only where the launcher reaches a shell (`reachesAShell` owns which do),
 // and elsewhere the cycle, lock and push rules do not read a quoted message's words or a comment's as a
-// git's arguments; a launcher's own options and
+// git's arguments. On the main thread too, a heredoc that only becomes a commit, tag or note message, or a `gh`
+// body, on standard input is text, quoted or not, what its substitutions run judged as commands (`takesAMessage`
+// owns which commands take one). A launcher's own options and
 // operands are read past to the command it runs, an interpreter's code included; a command word that is
 // a substitution naming git (`$(which git)`) is read as git, and so is the variable `$GIT` as a command's first word (not behind a
 // launcher); and `rtk` is a transparent launcher whose git is classified like any other.
@@ -2253,6 +2255,70 @@ function heredocText(text, scan) {
   return { ...unreadBecause(namedCommand(reader), spoilt), bodies, shell };
 }
 
+// The message of a commit, tag or note and the body of a pull request, issue or release, read from standard
+// input, are text on the main thread. Another program fed a heredoc may run it, so only these are known.
+const GIT_TAKES_A_MESSAGE = new Set(["commit", "tag", "notes"]);
+const GH_TAKES_A_BODY = new Set(["pr", "issue", "release"]);
+// The option that names standard input, its `-` glued on or the next word.
+const GIT_MESSAGE_FILE = /^(?:-[afinopqsvz]*F|--file)$/;
+const GIT_MESSAGE_ON_STDIN = /^(?:-[afinopqsvz]*F|--file=)-$/;
+const GH_BODY_FILE = /^(?:-F|--(?:body|notes)-file)$/;
+const GH_BODY_ON_STDIN = /^(?:-F=?|--(?:body|notes)-file=)-$/;
+// With these the text reaches an editor, which may be any program, or is printed back.
+const HANDS_ON_THE_TEXT = /^(?:-[A-Za-z]*e[A-Za-z]*|--e(?:d|di|dit|ditor)?|--dry-run)$/;
+const readsStdin = (args, option, glued) => args.some((word, k) => glued.test(word) || (option.test(word) && args[k + 1] === "-"));
+// Whether a command, its substitutions each one word, is a git or gh that only keeps what it reads there.
+function takesAMessage(line) {
+  const { tokens, names } = commandOf(line);
+  const run = tokens.length ? launchedBy(tokens) : null;
+  if (!run?.length || !COMMAND_WORD.test(run[0].replace(/['"\\]/g, "").replace(/^[({]+/, ""))) return false;
+  const launched = tokens.slice(0, -run.length).map(normalizeArg).filter((word) => PLAIN_ASSIGNMENT.test(word)).map((word) => word.split("=")[0]);
+  if ([...names, ...launched].some((name) => CHANGES_WHAT_RUNS.test(name))) return false;
+  if (!run.every(staysOneWord)) return false; // a word the shell splits may be one of those options
+  const args = run.slice(1).map(normalizeArg);
+  if (args.some((word) => HANDS_ON_THE_TEXT.test(word))) return false;
+  const name = commandName(run[0]);
+  if (name === "gh") {
+    const sub = args.find((word, k) => !word.startsWith("-") && !/^(?:-R|--repo)$/.test(args[k - 1] ?? ""));
+    return GH_TAKES_A_BODY.has(sub) && readsStdin(args, GH_BODY_FILE, GH_BODY_ON_STDIN);
+  }
+  if (name !== "git") return false;
+  const { i } = gitSubcommand(run);
+  const settings = run.slice(1, i).map(normalizeArg);
+  return settings.every((word, k) => !CONFIGURES.test(word) || (word === "-c" && IDENTITY_VALUE.test(settings[k + 1] ?? ""))) &&
+    GIT_TAKES_A_MESSAGE.has(normalizeArg(run[i] ?? "")) && readsStdin(run.slice(i + 1).map(normalizeArg), GIT_MESSAGE_FILE, GIT_MESSAGE_ON_STDIN);
+}
+// The heredocs that only ever become such a message: read by that git or gh, or handed to it by a bare
+// `cat`, with nothing piped behind it but commands that print. Those of a substitution count too (`url=$(gh …)`):
+// its commands are judged apart, and its text again where its output reaches a shell.
+function messageHeredocs(text, scan) {
+  if (scan.complex || !scan.heredocs.length) return []; // `heredocs` holds those inside substitutions too
+  const nested = outermost(scan.substitutions).flatMap((sub) => {
+    const inner = scanShell(sub.inner);
+    const from = sub.end - 1 - sub.inner.length;
+    return inner ? messageHeredocs(sub.inner, inner).map(({ start, end }) => ({ start: from + start, end: from + end })) : [];
+  });
+  const commands = segmentCommands(text, scan);
+  const tokensOf = (k) => commandOf(commands[k].line).tokens;
+  const pipedTo = (k) => {
+    let next = k + 1;
+    while (scan.segments[next].sep === "\n" && !tokensOf(next).length) next += 1; // `… |⏎ git commit -F -`
+    return next;
+  };
+  const isBareCat = (k) => !commands[k].subs.length && !writesAFile(wordsOf(commands[k].line)) && /^cat( -)?$/.test(tokensOf(k).join(" "));
+  return [...nested, ...scan.heredocs.filter((doc) => {
+    if (!doc.top) return false;
+    let k = doc.segment;
+    if (isBareCat(k) && PIPES.has(scan.segments[k].sep)) k = pipedTo(k);
+    if (!takesAMessage(commands[k].line)) return false;
+    while (PIPES.has(scan.segments[k].sep)) {
+      k = pipedTo(k);
+      if (!PRINTS_ONLY.has(commandName(tokensOf(k)[0] ?? ""))) return false;
+    }
+    return true;
+  })];
+}
+
 // `git archive … | tar -x` without `-C` overwrites the working tree, uncommitted edits included, so a
 // command that runs both is denied unless every extracting tar names its directory. What the shell fills
 // in may be the tar or the option that extracts. A `-C` that points back at the checkout is a stated bound.
@@ -2443,7 +2509,9 @@ function verdictOn(written) {
   const heredocs = heredocText(text, scan);
   if (heredocs.reason) return heredocs.reason;
   const inert = lineIsInert(text, scan);
-  const dataDocs = inert ? scan.heredocs.filter((doc) => (doc.quoted || doc.top) && readOnlyAsData(text, scan, doc.segment)) : heredocs.bodies;
+  const fileData = inert ? scan.heredocs.filter((doc) => (doc.quoted || doc.top) && readOnlyAsData(text, scan, doc.segment)) : heredocs.bodies;
+  // What an unquoted message's substitutions run is judged above, with every other substitution's.
+  const dataDocs = guarded ? fileData : [...fileData, ...messageHeredocs(text, scan)];
   // A body a program may run as a script is read for its unpack with the rest of the command.
   if (guarded && unpacksOverTheTree(text, scan, (doc) => dataDocs.includes(doc) && !heredocs.shell.includes(doc)))
     return denyReason("unpack a git archive over the working tree — name the directory with `tar -x -C <dir>`.", "");

@@ -2859,3 +2859,49 @@ test("main and master stay protected where origin/HEAD names another branch (#73
   decideAll("deny", ["git push origin main", "git push origin master", "git push origin develop"], under({ cwd }));
   decideAll("allow", ["git push origin feat/thing"], under({ cwd }));
 });
+
+// What git or gh reads on standard input as a message or a body is text on the main thread.
+const piped = (command, body, quote = "'EOF'", after = "") => `${command} <<${quote}${after}\n${body}\nEOF`;
+const A_MESSAGE = ["fix: say what is refused", "", "git rebase --autostash is refused", "git reset --hard too", "git rm the old file", "git stash pop", "git clean -fd",
+  "git commit --amend is now refused.", "git checkout main", "git push origin main"].join("\n");
+const TAKES_A_MESSAGE = ["git commit -F -", "git commit -aF -", "git commit -qF-", "git commit --file -", "git commit --file=-", "git -C . commit -F -", "git -c user.name=t commit -F -",
+  "rtk git commit -F -", "timeout 60 git commit -F -", "env A=1 git commit -F -", "git add -A && git commit -F -", "git tag -a v1 -F -", "git notes add -F -", "gh pr create --title t --body-file -",
+  'gh pr create --title "$(date)" -F -', "gh -R o/r issue create -t t --body-file=-", "gh issue comment 3 --body-file -", "gh release create v1 --notes-file -"];
+const messages = ["'EOF'", "EOF"].flatMap((quote) => [
+  ...TAKES_A_MESSAGE.map((command) => piped(command, A_MESSAGE, quote)),
+  piped("git commit -F -", A_MESSAGE, quote, " 2>&1 | tail -3"),
+  piped("cat", A_MESSAGE, quote, " | git commit -F -"),
+  piped("cat", A_MESSAGE, quote, " | gh pr create --body-file - | tail -1"),
+  `cat <<${quote} |\n${A_MESSAGE}\nEOF\ngit commit -F -`,
+  `url=$(${piped("gh issue create -t t -F -", A_MESSAGE, quote)}\n)`,
+]);
+
+test("a message or body read from a heredoc on standard input is text on the main thread (#732)", () => {
+  mainThread("allow", messages);
+  mainThread("allow", messages, drivenDir({ live: true }));
+  const { cwd } = policyRepo("local-commits-only");
+  decideAll("allow", [piped("git commit -F -", "git push origin main\ngh pr create")], under({ cwd }));
+  // Quoted, the shell reads nothing in it.
+  mainThread("allow", [piped("git commit -F -", "see $(git reset --hard) and `git stash`")]);
+});
+
+test("a heredoc a shell may run beside a message stays judged (#732)", () => {
+  const body = "git reset --hard";
+  const stillJudged = ["'EOF'", "EOF"].flatMap((quote) => [
+    piped("bash", body, quote), piped("cat", body, quote, " | sh"), piped("git commit -F -", body, quote, " | sh"),
+    piped("cat", body, quote, " | git commit -F - | bash"), piped("cat", body, quote, " | git commit -F - && git reset --hard"),
+    `${piped("cat", body, quote, " >s | git commit -F -")}\nsh s`, `${piped("tee s", body, quote, " | git commit -F -")}\nsh s`,
+    `eval "$(${piped("cat", body, quote)}\n)"`, `bash -c "$(${piped("git commit -F -", body, quote)}\n)"`,
+    // Not a message: another file is named, an editor or other settings get hold of it, or the program is another.
+    piped("git commit", body, quote), piped("git commit -F msg", body, quote), piped("git commit -e -F -", body, quote), piped("git commit --edit -F -", body, quote),
+    piped("git commit --e -F -", body, quote), piped("git commit $OPTS -F -", body, quote), piped("git commit -F - $(printf %s -e)", body, quote),
+    piped("GIT_EDITOR=sh git commit -F -", body, quote), piped("git -c core.editor=sh commit -F -", body, quote), piped("./git commit -F -", body, quote),
+    piped("gh alias set x --shell -", body, quote), piped("su me", body, quote), piped("source /dev/stdin", body, quote), piped("docker exec -i c sh", body, quote),
+  ]);
+  mainThread("deny", [...stillJudged,
+    piped("git commit -F -", "see $(git reset --hard)", "EOF"), piped("git commit -F -", "see `git stash`", "EOF"),
+    piped("git commit --amend -F -", "a message"), piped("git commit -F -", "a message", "'EOF'", " && git reset --hard"),
+  ]);
+  for (const origin of [IMPLEMENTER, REVIEWER])
+    decideAll("deny", [piped("git commit -F -", "a message"), piped("cat", body, "'EOF'", " | gh pr create -F -"), piped("gh pr create -F -", "$(git push)", "EOF")], (cmd) => decide(origin, cmd));
+});

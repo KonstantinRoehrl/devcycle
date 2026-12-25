@@ -7,7 +7,7 @@ are evidence of their moment — they get a forward pointer here, never a rewrit
 
 ## 2026-12-25 — The git guard covers every subagent and asks before a push (#732)
 
-**Decision:** while a cycle is active every subagent may only read git, and the main thread is refused one shared set of commands that move a branch or destroy uncommitted work. Rebasing stays allowed there and is refused under the driver lock. A push or new pull request under `gitPolicy: local-commits-only` asks and never refuses the user, the cycle's own `knobs:` line decides the policy, and `main` and `master` are always protected.
+**Decision:** while a cycle is active every subagent may only read git, and the main thread is refused one shared set of commands that move a branch or destroy uncommitted work. Rebasing stays allowed there and is refused under the driver lock. A push or new pull request under `gitPolicy: local-commits-only` asks and never refuses the user, the cycle's own `knobs:` line decides the policy, and `main` and `master` are always protected. On the main thread a heredoc that git or `gh` reads on standard input as a message or body is text, for a fixed list of commands rather than for every program that is no shell, which the guard cannot tell apart from one that runs its input.
 
 **Why:** agents of other plugins shared the checkout unguarded, the main thread could still discard their work, and `local-commits-only` was only an instruction, so nothing stopped a push.
 

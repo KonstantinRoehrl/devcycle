@@ -321,6 +321,15 @@ The main thread of a cycle is also refused a file written by a heredoc when one 
 with a git it refuses there and another command on the line could run the file (`cat > msg <<'EOF'`,
 a line starting `git reset --hard`, then `git commit -F msg`). Write such a file with the Write tool.
 
+A heredoc handed on standard input straight to `git commit`, `git tag` or `git notes` as the message, or to
+`gh pr`, `gh issue` or `gh release` as the body, is text there, also through a bare `cat`. Any other
+spelling keeps the reading above: an editor or a dry run asked for, a `-c` setting other than who commits,
+a word the shell may split (`git -C $DIR commit`; quote it as `"$DIR"`), a launcher besides `env`, `nice`, `time`, `timeout` and `rtk`, or another program (`git merge -F -`,
+`gh api --input -`, `mail`, `curl -d @-`), which the guard does not tell from one that runs what it reads
+(`su`, `docker exec -i … sh`). Give such a program the text as a file. A message written this way, then read
+back out of git and run (`git log -1 --format=%B | sh`), is not seen, like other repository content piped
+into a shell.
+
 A dispatch is also denied an `--output` that writes nothing, except where it plainly is a value or a
 path. For `git diff` and `git log` that is as the value of a `-S` or `--grep` that is the first word
 after the subcommand (`git log -p -S --output=x` is denied), or behind a `--` that follows no option;
