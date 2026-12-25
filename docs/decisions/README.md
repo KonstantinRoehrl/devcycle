@@ -5,6 +5,18 @@ reversal have somewhere to point. Newest first. Each entry: the decision, why, a
 supersedes. Historical documents (the dry-run report, platform notes, the founding spec)
 are evidence of their moment — they get a forward pointer here, never a rewrite.
 
+## 2026-12-25 — Hand-bumped pins carry a check date, read at release (#764)
+
+**Decision:** each pinned tool in `references/hygiene-sweeps.json` carries `checkedOn`, the day someone last looked at its version, and `.github/node-pin.json` holds the same for `.nvmrc`, which now names an exact Node version. `node scripts/pin-staleness.mjs` fails a release on a date older than 90 days. No pull request's checks look at the age.
+
+**Why:** neither pin had an update signal, and Node's major-only pin let CI's Node change under an unchanged tree.
+
+**Not chosen:** a weekly CI failure, which turns red on a date rather than a change; registry queries, which need the network; Renovate, a second update bot.
+
+**Cost:** a stale pin surfaces only at a release, and a date says nobody looked, not that a newer version exists.
+
+**Supersedes:** the `.nvmrc` and hygiene-sweep rows of the "Not tracked by Dependabot" table in the 2026-11-25 entry on the Claude Code versions CI tests.
+
 ## 2026-12-24 — A measured size ceiling sits 5% above its figure (#739)
 
 **Decision:** every measured ceiling in `tests/fixtures/surface-budget.json` and `context-budget.json` is its figure plus 5%, rounded up. Growth inside the headroom needs no fixture edit and no entry here. Crossing a ceiling fails `validate.mjs` and is the review trigger: trim, or raise the ceiling to the new figure plus 5% with a `budget:` line. `--check-raises` also fails a raise above that, and `--lower` brings a ceiling down to it after a trim. The hand-set line caps `commandMax`, `playbookMax` and `repoSkillMax` are unchanged.
@@ -2049,6 +2061,8 @@ rolling issue went unseen. A bump PR is checked like any other change, and it is
 | The `superpowers` plugin dependency and the `claude-plugins-official` marketplace | Unversioned: resolved from the marketplace at install, so there is nothing to bump. |
 | Runner images (`ubuntu-24.04`, `windows-2025`) | Pinned image labels, not a Dependabot ecosystem. |
 | The hygiene-sweep tool versions in `references/hygiene-sweeps.json` | A runtime registry `/devcycle:maintain` runs in other repos, not a manifest of this one. Bumped by hand. |
+
+*(Superseded 2026-12-25, above: the Node and hygiene-sweep pins are still bumped by hand, and a check date on each is now read at release.)*
 
 ```text
 claude-code-floor: 2.1.287

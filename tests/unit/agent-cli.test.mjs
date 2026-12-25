@@ -304,7 +304,8 @@ setTimeout(() => {}, 4000);
   const res = await run(process.execPath, ["-e", child], { timeoutMs: 200 });
   const elapsed = Date.now() - started;
   assert.equal(res.timedOut, true);
-  assert.ok(elapsed < 200 + agentCli.DRAIN_GRACE_MS + 1000, `settled after ${elapsed}ms; the grandchild must not hold the promise`);
+  // The sleepers live 4,000 ms, so a run that waited for them still fails this bound.
+  assert.ok(elapsed < 3000, `settled after ${elapsed}ms; the grandchild must not hold the promise`);
   const pid = Number(res.stdout.trim());
   assert.ok(Number.isInteger(pid) && pid > 0, `grandchild pid must be on stdout, got ${JSON.stringify(res.stdout)}`);
   assert.equal(await waitForExit(pid, 500), true, "the grandchild must be dead after the group kill");

@@ -6,6 +6,7 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { ADAPTERS as ADAPTER_IMPLEMENTATIONS, ignoreGlobs } from "./hygiene-adapters.mjs";
+import { isValidCalendarDate } from "./promotions.mjs";
 
 export const REGISTRY_PATH = fileURLToPath(new URL("../references/hygiene-sweeps.json", import.meta.url));
 
@@ -171,6 +172,16 @@ function optionalFieldErrors(path, tool) {
   return errors;
 }
 
+// Shape only, never age: the gate runs on every pull request, and a date that passes must not turn one red.
+// scripts/pin-staleness.mjs judges the age, at release.
+function checkedOnErrors(path, { version, checkedOn }) {
+  if (version === "repo-toolchain")
+    return checkedOn === undefined ? [] : [`${path}.checkedOn: a "repo-toolchain" version is not pinned here, so it has no check date`];
+  return typeof checkedOn === "string" && isValidCalendarDate(checkedOn)
+    ? []
+    : [`${path}.checkedOn: must be the YYYY-MM-DD day the pinned version was last checked`];
+}
+
 function toolErrors(tool, index, stackKeys, sweeps) {
   const label = isObject(tool) && typeof tool.id === "string" && tool.id ? tool.id : String(index);
   const path = `tools[${label}]`;
@@ -184,6 +195,7 @@ function toolErrors(tool, index, stackKeys, sweeps) {
   if (!ADAPTERS.includes(tool.adapter)) errors.push(`${path}.adapter: must be one of ${ADAPTERS.join(", ")}`);
   if (tool.version !== "repo-toolchain" && !(typeof tool.version === "string" && VERSION_RE.test(tool.version)))
     errors.push(`${path}.version: must be a pinned version or "repo-toolchain"`);
+  errors.push(...checkedOnErrors(path, tool));
   errors.push(...commandErrors(path, tool), ...optionalFieldErrors(path, tool));
   if (!isObject(tool.modes) || !Object.keys(tool.modes).length || !subsetOf(Object.keys(tool.modes), MODES))
     errors.push(`${path}.modes: must be a non-empty object keyed by ${MODES.join(" | ")}`);

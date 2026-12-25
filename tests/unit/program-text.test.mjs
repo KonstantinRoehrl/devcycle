@@ -203,14 +203,17 @@ test("long runs of blanks, quotes and brackets are read in linear time", () => {
     for (const options of [{}, { language: "python", stringsAreData: true }, { language: "node", stringsAreData: true }, { fragment: true }]) {
       const started = Date.now();
       startsProcesses(text, options);
-      assert.ok(Date.now() - started < 1000, `took ${Date.now() - started} ms for ${text.slice(0, 20)}`);
+      // 3,000 ms is the limit the git guard's own timing tests use, so a loaded machine passes;
+      // quadratic reading of the long blank or quote runs takes longer than that.
+      assert.ok(Date.now() - started < 3000, `took ${Date.now() - started} ms for ${text.slice(0, 20)}`);
     }
   }
 });
 
 test("namedGits reads a large text in linear time", () => {
-  const text = "# see git status in the notes of this long line of prose\n".repeat(8000);
+  // 32,000 lines, so a quadratic read misses the 3,000 ms bound; at 8,000 it can stay under it.
+  const text = "# see git status in the notes of this long line of prose\n".repeat(32000);
   const started = Date.now();
-  assert.equal(namedGits(text).length, 8000);
-  assert.ok(Date.now() - started < 1000, `took ${Date.now() - started} ms`);
+  assert.equal(namedGits(text).length, 32000);
+  assert.ok(Date.now() - started < 3000, `took ${Date.now() - started} ms`);
 });

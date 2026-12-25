@@ -60,7 +60,7 @@ test("validate.yml's matrix and Canary's pin re-run read the versions through th
   const validate = readFileSync(".github/workflows/validate.yml", "utf8");
   assert.match(validate, /node scripts\/claude-code-versions\.mjs matrix/);
   assert.match(validate, /cli: \$\{\{ fromJSON\(needs\.versions\.outputs\.matrix\) \}\}/);
-  assert.match(validate, /^ {4}needs: versions$/m);
+  assert.match(validate, /^ {4}needs: \[changes, versions\]$/m);
   const canary = readFileSync(".github/workflows/canary.yml", "utf8");
   assert.match(canary, /pin="\$\(node scripts\/claude-code-versions\.mjs current\)"/);
   assert.doesNotMatch(canary, /canary-report\.mjs pin/);
