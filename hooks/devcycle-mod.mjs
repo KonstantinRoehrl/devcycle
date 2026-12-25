@@ -68,12 +68,12 @@ async function enabled(st, $) {
   return atLeast(await versionOf(st, $), MIN_CLAUDE_CODE) && (await st.notNested);
 }
 
-// The session's own state file: the nearest one at or above `dir`, or null. `root` is the first
-// directory holding a `.git` that the walk passed on the way.
+// The session's own state file: the nearest one at or above `dir`, or null, and the `folder` it was
+// found under. `root` is the first directory holding a `.git` that the walk passed on the way.
 async function findStateFile($, dir) {
   let root = null;
   for (let i = 0; i < MAX_WALK; i++) {
-    if (await $.fs.exists(stateFileIn(dir))) return { stateFile: stateFileIn(dir), root };
+    if (await $.fs.exists(stateFileIn(dir))) return { stateFile: stateFileIn(dir), folder: dir, root };
     if (root === null && (await $.fs.exists(gitIn(dir)))) root = dir;
     if (parentOf(dir) === dir) break;
     dir = parentOf(dir);
@@ -508,8 +508,9 @@ async function drawBand(st, $, e, next) {
 
 // A mod's allow overrides the user's rules, their settings, PreToolUse hooks and other plugins, so
 // only an ask that names none of the four is upgraded. The opt-in counts only from the session's own
-// state file: any other path `--state` names is never read. The walk starts afresh, since the cached
-// scope may predate that file. The cheap checks lead: every Bash call runs this.
+// state file, found from the project root because a shell `cd` moves the cwd: `--state` must be its
+// absolute path, and no other file is read. The walk starts afresh, since the cached scope may
+// predate that file. The cheap checks lead: every Bash call runs this.
 async function approvesDriveStart(st, $, e, beneath, executionMode) {
   if (beneath.decision !== "ask") return false;
   if ([beneath.rule, beneath.hook, beneath.setting, beneath.plugin].some((source) => source !== undefined)) return false;
@@ -517,11 +518,9 @@ async function approvesDriveStart(st, $, e, beneath, executionMode) {
   const state = driveStartState(e.input.command, DRIVER);
   if (state === null || !(await enabled(st, $))) return false;
   if ((await $.state.get({ plugin: "engine", key: "mode" }))?.value !== "auto") return false;
-  const cwd = await $.session.cwd();
-  const named = /^([A-Za-z]:)?\//.test(state) ? state : `${cwd}/${state.replace(/^\.\//, "")}`;
-  const { stateFile } = await findStateFile($, cwd);
-  if (named !== stateFile) return false;
-  return driveOptedIn(await $.fs.read(stateFile), executionMode);
+  const { stateFile, folder } = await findStateFile($, await $.session.root());
+  if (state !== stateFile) return false;
+  return driveOptedIn(await $.fs.read(stateFile), folder, executionMode);
 }
 
 export function register(on, options) {

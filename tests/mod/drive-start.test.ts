@@ -7,19 +7,20 @@ import type { World } from './harness.ts';
 
 const ROOT = decodeURIComponent(new URL('../..', import.meta.url).pathname).replace(/\/$/, '');
 const SCRIPT = `${ROOT}/scripts/drive-execution.mjs`;
-const START = `node "${SCRIPT}" --state .devcycle/state.md --detach --plugins all`;
+const OWN = '/repo/.devcycle/state.md';
+const START = `node "${SCRIPT}" --state "${OWN}" --detach --plugins all`;
 const PLAIN_ASK = { decision: 'ask', reason: 'This command requires approval' };
-const row = (text: string) => `${stateText()}- drive: ${text}\n`;
+const rootedAt = (dir: string) => `${stateText()}- root: ${dir}\n`;
+const row = (text: string, dir = '/repo') => `${rootedAt(dir)}- drive: ${text}\n`;
 const ANSWERED = row('auto model=claude-opus-5-6 effort=high opted=2026-12-25T10:00:00Z via=answer');
 const BY_KNOB = row('auto model=claude-opus-5-6 effort=high opted=2026-12-25T10:00:00Z via=knob');
 const MANUAL = row('manual chosen=2026-12-25T10:00:00Z via=answer');
-const OWN = '/repo/.devcycle/state.md';
-const naming = (path: string) => START.replace('--state .devcycle/state.md', `--state ${path}`);
+const naming = (path: string) => START.replace(`"${OWN}"`, path);
 const plugins = (value: string) => START.replace('--plugins all', `--plugins ${value}`);
 
 type Call = { command?: string; input?: Record<string, unknown>; agentId?: string; mode?: string; beneath?: Record<string, unknown>; world?: World };
 
-// The session runs at /repo, where its state file is, so the start's relative --state names it.
+// The session's project root is /repo, where its state file is, and by default its shell is there too.
 function arrange(on: any, { mode = 'auto', beneath = PLAIN_ASK, world = {} }: Call = {}) {
   const seen = session(on, { state: ANSWERED, cwd: '/repo', files: {}, ...world });
   on('state.get', () => ({ value: { value: mode, version: 1 } }));
@@ -37,9 +38,7 @@ async function check($: any, on: any, call: Call = {}) {
 for (const [name, command] of Object.entries({
   'as the start path prints it': START,
   'with an unquoted script path': START.replaceAll('"', ''),
-  'with an absolute state path': naming(`"${OWN}"`),
-  'with a state path that starts with ./': naming('./.devcycle/state.md'),
-  'with its flags in another order': `node "${SCRIPT}" --detach --plugins none --state .devcycle/state.md`,
+  'with its flags in another order': `node "${SCRIPT}" --detach --plugins none --state "${OWN}"`,
 })) {
   test(`the start command ${name} is approved`, async ($, on) => {
     expect((await check($, on, { command })).decision).toBe('allow');
@@ -60,7 +59,9 @@ for (const [name, command] of Object.entries({
   'a flag where a value belongs': START.replace('all', '--claude'),
   'a start without --detach': START.replace(' --detach', ''),
   'a start without --plugins': START.replace(' --plugins all', ''),
-  'a start without --state': START.replace(' --state .devcycle/state.md', ''),
+  'a start without --state': START.replace(` --state "${OWN}"`, ''),
+  'a relative state path': naming('.devcycle/state.md'),
+  'a relative state path that starts with ./': naming('./.devcycle/state.md'),
   'a command after it': `${START}; echo "exit $?"`,
   'a command before it': `cd /repo && ${START}`,
   'a pipe': `${START} | cat`,
@@ -116,7 +117,12 @@ test('a start that leaves the sandbox still asks the user', async ($, on) => {
 });
 
 for (const [name, world] of Object.entries({
-  'no drive row': { state: stateText() },
+  'no drive row': { state: rootedAt('/repo') },
+  'a stopped run': { state: `${ANSWERED}- stopped: 2026-12-25T11:00:00Z .devcycle/stop.json\n` },
+  'a stopped row left blank': { state: `${ANSWERED}- stopped:\n` },
+  'no root row': { state: ANSWERED.replace('- root: /repo\n', '') },
+  "another folder's root row": { state: row('auto model=x via=answer', '/elsewhere/repo') },
+  'a root row naming a folder above its own': { state: row('auto model=x via=answer', '/') },
   'a manual row': { state: MANUAL },
   'an unknown via': { state: row('auto model=x via=guess') },
   'an empty via': { state: row('auto model=x via=') },
@@ -154,22 +160,37 @@ for (const [name, { own, path }] of Object.entries({
   });
 }
 
-test('a session in a subdirectory that passes the absolute path of its state file is approved', async ($, on) => {
-  expect((await check($, on, { command: naming(OWN), world: { cwd: '/repo/src' } })).decision).toBe('allow');
+test('a shell that moved elsewhere does not keep the start of its own state file from approval', async ($, on) => {
+  expect((await check($, on, { world: { cwd: '/other' } })).decision).toBe('allow');
 });
 
-test('a relative --state is read from the session directory, not from where the state file was found', async ($, on) => {
-  expect(await check($, on, { world: { cwd: '/repo/src' } })).toEqual(PLAIN_ASK);
+// The shell's folder has an opt-in of its own, which is no answer from this session's user.
+for (const [name, path] of Object.entries({
+  'by its absolute path': '/repo/vendor/lib/.devcycle/state.md',
+  'by a relative path': '.devcycle/state.md',
+})) {
+  test(`after a cd into an opted-in folder, a start naming its state file ${name} is left to Claude Code`, async ($, on) => {
+    const nested = '/repo/vendor/lib/.devcycle/state.md';
+    const files = { [nested]: row('auto model=x via=answer', '/repo/vendor/lib') };
+    const seen = arrange(on, { world: { state: MANUAL, cwd: '/repo/vendor/lib', files } });
+    expect(await ask($, naming(path))).toEqual(PLAIN_ASK);
+    expect(seen.touched).not.toContain(nested);
+  });
+}
+
+test('a project root below the state file finds the nearest one above it', async ($, on) => {
+  expect((await check($, on, { world: { sessionRoot: '/repo/src' } })).decision).toBe('allow');
 });
 
 test('a state file further up than the nearest one is not the session\'s own', async ($, on) => {
-  const world = { cwd: '/repo/src', files: { '/repo/src/.devcycle/state.md': MANUAL } };
-  expect(await check($, on, { command: naming(OWN), world })).toEqual(PLAIN_ASK);
+  const world = { sessionRoot: '/repo/src', files: { '/repo/src/.devcycle/state.md': row('manual via=answer', '/repo/src') } };
+  expect(await check($, on, { world })).toEqual(PLAIN_ASK);
 });
 
 test('the nearest state file is the one whose row counts', async ($, on) => {
-  const world = { cwd: '/repo/src', state: MANUAL, files: { '/repo/src/.devcycle/state.md': ANSWERED } };
-  expect((await check($, on, { world })).decision).toBe('allow');
+  const nested = '/repo/src/.devcycle/state.md';
+  const world = { sessionRoot: '/repo/src', state: MANUAL, files: { [nested]: row('auto model=x via=answer', '/repo/src') } };
+  expect((await check($, on, { command: naming(nested), world })).decision).toBe('allow');
 });
 
 test('a state file written after the turn began counts', async ($, on) => {

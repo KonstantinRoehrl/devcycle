@@ -132,10 +132,10 @@ In this order, never dispatching a task from this session:
    or `--escalate none@<drive.escalation.planHash>` when it allows none.
 5. **Start the driver.** Run `node "${CLAUDE_PLUGIN_ROOT}/scripts/drive-execution.mjs" --check-sandbox`
    first. When it prints `{"sandboxed":true}`, run the start below outside the sandbox through the
-   Bash tool's sandbox override, which asks the user to approve it. The start, `<drive.plugins>`
-   being `wave-setup.mjs`'s `drive.plugins`:
-   `node "${CLAUDE_PLUGIN_ROOT}/scripts/drive-execution.mjs" --state .devcycle/state.md --detach --plugins <drive.plugins>`.
-   Send it as a Bash call of its own, exactly as written, with the plugin root as an absolute path:
+   Bash tool's sandbox override. The hooks module does not approve a start sent that way, so it
+   still asks the user. The start, `<drive.plugins>` being `wave-setup.mjs`'s `drive.plugins`:
+   `node "${CLAUDE_PLUGIN_ROOT}/scripts/drive-execution.mjs" --state "<absolute state path>" --detach --plugins <drive.plugins>`.
+   Send it as a Bash call of its own, exactly as written, with the plugin root and state path absolute:
    no `cd`, variable, `echo` or other command around it. In auto mode the hooks module approves
    exactly that call on an opted-in cycle; any other shape goes to auto mode's classifier.
    - It prints `{"pid":<n>,"log":".devcycle/drive.log","logOffset":<n>}` once the driver holds

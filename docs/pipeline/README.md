@@ -294,8 +294,11 @@ run's result, releases the lock and exits 130. The next `/devcycle:continue` ask
 (`references/drive.md`; none under the `unattended` setting) before restarting an interrupted run,
 and the stopped run's question before resuming a stopped one.
 
-In auto mode devcycle approves its own start, and only that one command, on a cycle you opted in to
-unattended execution, so the session can start the driver without you. If a permission check still
+In auto mode devcycle approves its own start, and only that one command, for the session's own cycle
+once you opted it in to unattended execution, so the session can start the driver without you; a
+start that has to leave Claude Code's Bash sandbox still asks you
+([when it applies, and what is untested](../playbooks/executing-waves/unattended.md#when-devcycle-approves-its-own-start)).
+If a permission check still
 denies the start, the session prints a `!` line for you to type, which runs it as your own command.
 Once the driver holds its lock the session marks the handoff ready, so you can clear it and attach later with `/devcycle:continue`.
 

@@ -27,7 +27,10 @@ export function driveStartState(command, script) {
   return flags.size === 3 ? flags.get("--state") : null;
 }
 
-export function driveOptedIn(stateText, executionMode) {
+// `folder` is where the state file was found: a `root:` row naming any other means the file was not
+// written for this checkout. A stopped run keeps its `drive:` row.
+export function driveOptedIn(stateText, folder, executionMode) {
+  if (field(stateText, "root") !== folder || field(stateText, "stopped") !== null) return false;
   const row = field(stateText, "drive");
   if (row?.split(/\s/)[0] !== "auto") return false;
   const via = rowField(row, "via");

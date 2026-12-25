@@ -64,9 +64,8 @@ With a cycle opted in, every `/devcycle:continue` at execution start does one of
   instead), starts the driver with `--detach`, and prints an overview — `<W> waves · <T> tasks ·
   <C> committed — next: wave <w>`, then each wave's tasks. Inside Claude Code's Bash sandbox the
   start runs outside it, through one permission prompt; refused, you get the command for a terminal
-  that is not a Claude Code session, or the manual walk. In auto mode devcycle's hooks module
-  approves this one start command itself, so auto mode's classifier does not hold it up; your own
-  deny and ask rules and hooks still apply. Denied by a permission check all the same, you get a `!`
+  that is not a Claude Code session, or the manual walk. In auto mode devcycle can approve this
+  start itself (§ When devcycle approves its own start). Denied by a permission check, you get a `!`
   line to type, which runs the start as your own command. On a Windows
   machine whose PowerShell cannot read process start times the driver cannot take its lock, so
   before anything is written you are asked one question instead, **Walk the waves manually** or
@@ -95,6 +94,18 @@ With a cycle opted in, every `/devcycle:continue` at execution start does one of
 Every relayed line costs a turn on your account like any session, which is why `end` relays none.
 If a usage limit leaves the watch unarmed, the driver runs on; your next `/devcycle:continue`
 attaches or picks up the end.
+
+## When devcycle approves its own start
+
+In auto mode devcycle's hooks module approves the driver start, so auto mode's classifier does not
+hold it up. It does so only for the session's own cycle, the nearest `.devcycle/state.md` at or above
+the folder the session started in, once you opted that cycle in and while `/devcycle:stop` has not
+stopped it. A cycle in another worktree gets auto mode's pause again. Your own deny and ask rules and
+hooks still apply, and a start that has to leave Claude Code's Bash sandbox still asks you. A start
+written with Windows backslash paths is not approved. Team, Enterprise and managed-settings logins,
+where Claude Code's built-in mod guard loads, were not measured. The exact conditions are in
+[`docs/decisions/`](../../decisions/README.md) (2026-12-25 — The hooks module approves the
+unattended driver's own start).
 
 ## What the driver does
 
