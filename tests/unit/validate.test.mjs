@@ -11,6 +11,7 @@ import { DECISIONS_DOC, ASSUMPTIONS_DOC } from "../../scripts/doc-paths.mjs";
 import { gitInit, commitAll, makePluginFixture as makeBaseFixture, writeInto, runValidate, checkResult, recordBudgets, rebaseline, FIXTURE_PLAYBOOK_HEAD } from "./helpers.mjs";
 import { recordStoreTrackingErrors, docsSubdirTrackingErrors } from "../../scripts/validate.mjs";
 import { CHECKS, RESERVED_CHECK_IDS, ARGUMENTS_SUBSTITUTIONS, formatResult, runChecks, buildContext } from "../../scripts/validate-checks.mjs";
+import { withHeadroom } from "../../scripts/budget-decisions.mjs";
 import { closure } from "../../scripts/context-closure.mjs";
 import { ROLES_TABLE_HEAD, rolesTableRows } from "../../scripts/model-policy.mjs";
 
@@ -1230,7 +1231,7 @@ test("budget baseline: surface growth past the baseline fails and names the over
   budget(dir, { surfaceTotal: 1 });
   const { stderr } = checkResult(dir, ["9"]);
   assert.match(stderr, /runtime surface \d+ lines > baseline 1/);
-  assert.match(stderr, /raise the baseline in this same commit/);
+  assert.match(stderr, /review the growth: trim it, or set the ceiling to \d+ \(5% headroom\) and record "budget: surface-budget\.json surfaceTotal \d+" in docs\/decisions\/README\.md/);
 });
 
 test("budget baseline: a surface smaller than the baseline passes and the baseline is not rewritten", () => {
@@ -1384,7 +1385,7 @@ test("context budget: growth past a playbook's baseline fails and names both num
   writeInto(dir, CONTEXT_PATH, JSON.stringify({ "playbooks/demoing-things.md": 1 }, null, 2) + "\n");
   const { stderr } = checkResult(dir, ["15"]);
   assert.match(stderr, /playbooks\/demoing-things\.md: \d+ bytes > baseline 1/);
-  assert.match(stderr, /raise the baseline in this same commit/);
+  assert.match(stderr, new RegExp(`set the ceiling to ${withHeadroom(fileBytes(dir, PLAYBOOK))} \\(5% headroom\\)`));
 });
 
 test("context budget: a command missing from the baseline fails — commands are entry points too — and names the figure to add", () => {
@@ -1397,7 +1398,7 @@ test("context budget: a command missing from the baseline fails — commands are
     stderr,
     new RegExp(
       `commands/cycle\\.md: no entry in tests/fixtures/context-budget\\.json — an entry point must declare its context budget; ` +
-        `add "commands/cycle\\.md": ${bytes}`
+        `add "commands/cycle\\.md": ${withHeadroom(bytes)}`
     )
   );
 });
@@ -1409,7 +1410,7 @@ test("context budget: growth past a command's baseline fails and names both numb
   assert.equal(status, 1);
   assert.match(
     stderr,
-    /commands\/cycle\.md: \d+ bytes > baseline 1 \(tests\/fixtures\/context-budget\.json, entry point plus its cited references\) — raise the baseline in this same commit/
+    /commands\/cycle\.md: \d+ bytes > baseline 1 \(tests\/fixtures\/context-budget\.json, entry point plus its cited references\) — review the growth: trim it, or set the ceiling to \d+ \(5% headroom\) and record "budget: context-budget\.json commands\/cycle\.md \d+"/
   );
 });
 
@@ -1483,7 +1484,7 @@ test("context budget: a reference read by 8 files with no entry fails, naming it
   hubReadBy(dir, 8);
   failsWith(
     checkResult(dir, ["15"]),
-    /references\/hub\.md: read by 8 files \(threshold 8\) and has no entry in tests\/fixtures\/context-budget\.json — a high-fan-in reference declares its own byte budget/
+    /references\/hub\.md: read by 8 files \(threshold 8\) and has no entry in tests\/fixtures\/context-budget\.json — a high-fan-in reference declares its own byte budget; add "references\/hub\.md": \d+/
   );
 });
 
@@ -1519,7 +1520,7 @@ test("context budget: a reference whose entry was retired while the file still e
     checkResult(dir, ["15"]),
     new RegExp(
       `references/hub\\.md: its context-budget entry was retired while the file still exists — ` +
-        `restore the entry at ${bytes}; an entry is removed only with its file`
+        `restore the entry at ${withHeadroom(bytes)}; an entry is removed only with its file`
     )
   );
 });
@@ -1530,7 +1531,7 @@ test("context budget: a reference with recorded budget lines but no entry fails 
   shedHubEntry(dir, [`budget: context-budget.json ${HUB} ${bytes}`]);
   failsWith(
     checkResult(dir, ["15"]),
-    new RegExp(`references/hub\\.md: its context-budget entry was retired while the file still exists — restore the entry at ${bytes}`)
+    new RegExp(`references/hub\\.md: its context-budget entry was retired while the file still exists — restore the entry at ${withHeadroom(bytes)}`)
   );
 });
 
@@ -2604,6 +2605,19 @@ test("context budget: an entry 300 B above its measured closure passes — a tri
   const dir = makePluginFixture();
   budgetContext(dir, { [PLAYBOOK]: fileBytes(dir, PLAYBOOK) + 300 });
   ok(checkResult(dir, ["15"]));
+});
+
+test("context budget: growth inside the headroom passes with no fixture edit, and one byte past it fails", () => {
+  const dir = makePluginFixture();
+  const measured = fileBytes(dir, PLAYBOOK);
+  budgetContext(dir, { [PLAYBOOK]: withHeadroom(measured) });
+  const text = readFileSync(join(dir, PLAYBOOK), "utf8");
+  const room = withHeadroom(measured) - measured;
+  assert.ok(room > 0, "the fixture playbook is too small to have headroom");
+  writeInto(dir, PLAYBOOK, text + "x".repeat(room));
+  ok(checkResult(dir, ["15"]));
+  writeInto(dir, PLAYBOOK, text + "x".repeat(room + 1));
+  failsWith(checkResult(dir, ["15"]), /playbooks\/demoing-things\.md: \d+ bytes > baseline \d+/);
 });
 
 test("context budget: an allHopsBytes ceiling below the entry's all-hops closure fails check 15", () => {

@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import { recordedBudgets, raisedBudgetErrors, newestRecorded, measureBudgets } from "../../scripts/budget-decisions.mjs";
+import { recordedBudgets, raisedBudgetErrors, newestRecorded, measureBudgets, withHeadroom } from "../../scripts/budget-decisions.mjs";
 import { closure } from "../../scripts/context-closure.mjs";
 import { makePluginFixture, writeInto, gitInit, commitAll } from "./helpers.mjs";
 
@@ -42,6 +42,35 @@ test("measureBudgets returns the figures checks 9 and 15 measure, keyed as the f
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test("withHeadroom is the figure plus 5%, rounded up, with no floating-point drift", () => {
+  assert.deepEqual([0, 1, 100, 101, 1400].map(withHeadroom), [0, 2, 105, 107, 1470]);
+});
+
+test("measureBudgets measures a reference the fixture holds an entry for, however few files read it", () => {
+  const dir = makePluginFixture();
+  try {
+    writeInto(dir, "references/held.md", "# Held\n\nText.\n");
+    assert.equal(measureBudgets(dir).context["references/held.md"], undefined);
+    writeInto(dir, "tests/fixtures/context-budget.json", JSON.stringify({ ...fixtureOf(dir, "context-budget.json"), "references/held.md": 500 }) + "\n");
+    assert.equal(measureBudgets(dir).context["references/held.md"], Buffer.byteLength("# Held\n\nText.\n"));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("a recorded raise more than the headroom above its measured figure is reported with the ceiling to set", () => {
+  const args = (value) => ({
+    fixtures: { "context-budget.json": { "playbooks/a.md": value } },
+    baseFixtures: { "context-budget.json": { "playbooks/a.md": 90 } },
+    measured: { "context-budget.json": { "playbooks/a.md": 100 } },
+    logText: `budget: context-budget.json playbooks/a.md ${value}\n`, logPath: DOC,
+  });
+  assert.deepEqual(raisedBudgetErrors(args(105)), []);
+  const errs = raisedBudgetErrors(args(106));
+  assert.equal(errs.length, 1);
+  assert.match(errs[0], /playbooks\/a\.md is 106, more than 5% above its measured 100 — set the ceiling to 105/);
 });
 
 test("a raise with no budget: line naming the new figure is reported", () => {
@@ -84,18 +113,18 @@ test("a raise to a figure only the base log recorded is reported; a line this ch
   assert.deepEqual(raisedBudgetErrors({ ...args, logText: old, baseLogText: "" }), []);
 });
 
-test("--lower brings measured ceilings down to their figures and leaves the line caps alone", () => {
+test("--lower brings measured ceilings down to their figures plus the headroom and leaves the line caps alone", () => {
   const dir = makePluginFixture();
   try {
     const ctx = fixtureOf(dir, "context-budget.json");
     writeInto(dir, "tests/fixtures/context-budget.json",
-      JSON.stringify(Object.fromEntries(Object.keys(ctx).map((k) => [k, ctx[k] + 1000])), null, 2) + "\n");
+      JSON.stringify(Object.fromEntries(Object.keys(ctx).map((k) => [k, ctx[k] * 2])), null, 2) + "\n");
     const surface = fixtureOf(dir, "surface-budget.json");
     const r = cli(["--lower"], dir);
     assert.equal(r.status, 0, r.stderr);
     assert.match(r.stdout, /budget-decisions: lowered \d+ ceiling/);
     const m = measureBudgets(dir);
-    assert.deepEqual(fixtureOf(dir, "context-budget.json"), Object.fromEntries(Object.keys(ctx).map((k) => [k, m.context[k]])));
+    assert.deepEqual(fixtureOf(dir, "context-budget.json"), Object.fromEntries(Object.keys(ctx).map((k) => [k, withHeadroom(m.context[k])])));
     const after = fixtureOf(dir, "surface-budget.json");
     assert.equal(after.commandMax, surface.commandMax);
     assert.equal(after.playbookMax, surface.playbookMax);
@@ -113,6 +142,28 @@ test("--lower never raises a ceiling that sits below its measured figure", () =>
     writeInto(dir, "tests/fixtures/context-budget.json", JSON.stringify(low, null, 2) + "\n");
     cli(["--lower"], dir);
     assert.deepEqual(fixtureOf(dir, "context-budget.json"), low);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("--check-raises fails a recorded raise that widens the headroom", () => {
+  const dir = makePluginFixture();
+  try {
+    gitInit(dir, ["-b", "main"]);
+    commitAll(dir, "base");
+    const ctx = fixtureOf(dir, "context-budget.json");
+    const raiseTo = (value) => {
+      writeInto(dir, "tests/fixtures/context-budget.json", JSON.stringify({ ...ctx, "commands/cycle.md": value }, null, 2) + "\n");
+      writeInto(dir, DOC, `# Decision log\n\n\`\`\`text\nbudget: context-budget.json commands/cycle.md ${value}\n\`\`\`\n`);
+      return cli(["--check-raises", "--base", "main"], dir);
+    };
+    const ceiling = withHeadroom(measureBudgets(dir).context["commands/cycle.md"]);
+    const red = raiseTo(ceiling + 1);
+    assert.equal(red.status, 1, red.stdout + red.stderr);
+    assert.match(red.stdout, /commands\/cycle\.md is \d+, more than 5% above its measured \d+/);
+    const green = raiseTo(ceiling);
+    assert.equal(green.status, 0, green.stdout + green.stderr);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

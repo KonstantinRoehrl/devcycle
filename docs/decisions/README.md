@@ -5,6 +5,59 @@ reversal have somewhere to point. Newest first. Each entry: the decision, why, a
 supersedes. Historical documents (the dry-run report, platform notes, the founding spec)
 are evidence of their moment — they get a forward pointer here, never a rewrite.
 
+## 2026-12-24 — A measured size ceiling sits 5% above its figure (#739)
+
+**Decision:** every measured ceiling in `tests/fixtures/surface-budget.json` and `context-budget.json` is its figure plus 5%, rounded up. Growth inside the headroom needs no fixture edit and no entry here. Crossing a ceiling fails `validate.mjs` and is the review trigger: trim, or raise the ceiling to the new figure plus 5% with a `budget:` line. `--check-raises` also fails a raise above that, and `--lower` brings a ceiling down to it after a trim. The hand-set line caps `commandMax`, `playbookMax` and `repoSkillMax` are unchanged.
+
+**Why:** with every ceiling equal to its figure, any growth was a raise, so the gate recorded growth instead of bounding it. From 2026-12-01 to 2026-12-24, 34 of 91 non-merge commits on `dev` edited these fixtures, and parallel branches collided on them. In the fixtures' history half of all raises were under 0.8% and nine in ten under about 4%.
+
+**Not chosen:** measuring against the PR base with no stored figure, as `scripts/always-on-cost.mjs` does. It ends the collisions, but many small PRs could add up with no review.
+
+**Cost:** an entry can grow by up to 5% before anyone reviews it.
+
+**Supersedes:** in the 2026-12-20 entry on one-way ceilings (#597), the part that sets a ceiling to its measured figure.
+
+```text
+budget: surface-budget.json surfaceTotal 8325
+budget: surface-budget.json allHopsBytes:playbooks/reviewing-the-branch.md 164842
+budget: surface-budget.json allHopsBytes:playbooks/planning-waves.md 153019
+budget: context-budget.json commands/continue.md 94258
+budget: context-budget.json commands/cycle.md 114191
+budget: context-budget.json commands/doctor.md 2210
+budget: context-budget.json commands/learn.md 11916
+budget: context-budget.json commands/maintain.md 13198
+budget: context-budget.json commands/onboard.md 12218
+budget: context-budget.json commands/reconcile.md 19970
+budget: context-budget.json commands/review.md 33918
+budget: context-budget.json commands/stop.md 4465
+budget: context-budget.json commands/verify.md 19679
+budget: context-budget.json playbooks/executing-waves.md 131207
+budget: context-budget.json playbooks/finishing-the-cycle.md 45106
+budget: context-budget.json playbooks/learning-from-sessions.md 53892
+budget: context-budget.json playbooks/maintaining-the-repo.md 97535
+budget: context-budget.json playbooks/onboarding-a-repo.md 27711
+budget: context-budget.json playbooks/planning-waves.md 73770
+budget: context-budget.json playbooks/profiling-sessions.md 47213
+budget: context-budget.json playbooks/receiving-review.md 119740
+budget: context-budget.json playbooks/reviewing-code.md 96734
+budget: context-budget.json playbooks/reviewing-the-branch.md 58882
+budget: context-budget.json playbooks/scoping-the-request.md 38988
+budget: context-budget.json playbooks/taking-the-fast-path.md 31738
+budget: context-budget.json playbooks/triaging-issues.md 27964
+budget: context-budget.json playbooks/verifying-on-device.md 64624
+budget: context-budget.json playbooks/writing-issues.md 5675
+budget: context-budget.json playbooks/writing-the-findings-document.md 72499
+budget: context-budget.json references/branch.md 7130
+budget: context-budget.json references/config.md 9854
+budget: context-budget.json references/delegation.md 13992
+budget: context-budget.json references/evidence.md 16005
+budget: context-budget.json references/handoff.md 12212
+budget: context-budget.json references/model-routing.md 10235
+budget: context-budget.json references/output.md 734
+budget: context-budget.json skills/triage-issues/SKILL.md 1538
+budget: context-budget.json skills/write-issue/SKILL.md 1406
+```
+
 ## 2026-12-24 — One rigor level (#600)
 
 **Decision:** the `profile` setting leaves, and every run does what `standard` did. The user approved it on 2026-12-24. With it go the upstream planning and execution overlays of `thorough`, the history inspector, raw-transcript mining, and the shorter and longer limits of `lean` and `thorough`. A stored value and a `profile=` token on an old `knobs:` line are ignored silently, and a stored value still counts as an answer to the first-run walkthrough, which once wrote it alone. Run records keep the `profile` field, so doctor still compares old versions.

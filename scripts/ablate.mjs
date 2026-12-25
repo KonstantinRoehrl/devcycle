@@ -29,6 +29,11 @@ const CHILD = /^\s+- `P/;
 const FENCE = /^\s*(`{3,}|~{3,})(.*)$/;
 const HEADING = /^(#{1,6})\s+(.*?)\s*$/;
 const bare = (line) => (line.endsWith("\r") ? line.slice(0, -1) : line);
+const isScript = (rel) => [".mjs", ".js", ".cjs"].includes(extname(rel));
+const COMMENTS = /^#!.*|\/\*[\s\S]*?\*\/|^\s*\/\/.*$/gm;
+// The two errors only a lost binding raises. Any other uncaught error can be the very behaviour the
+// guard changes, such as a refusal thrown on purpose.
+const LOST_NAME = /^(?:ReferenceError: (\S+) is not defined|SyntaxError: The requested module .+ does not provide an export named '([^']+)')$/;
 
 // The guards and eval cases § 19 lists, and one error per line that breaks the grammar.
 export function parseGuards(designText) {
@@ -71,10 +76,11 @@ export function parseGuards(designText) {
       continue;
     }
     const [, , file, name, kind, target, path] = guard;
-    if (kind === "file" && target) bad(`a file removal takes no target (${id})`);
-    else if (kind !== "file" && !target) bad(`a ${kind} removal needs a target (${id})`);
+    if (kind === "file")
+      bad(`a promise guard may not remove a whole file, which only breaks the test's import (${id}): remove the lines that decide the clause`);
+    else if (!target) bad(`a ${kind} removal needs a target (${id})`);
     else if (kind === "lines" && !validRegExp(target)) bad(`the target of ${id} is not a regular expression`);
-    else guards.push({ id, promise: promiseId, file, name, removal: { kind, target: target ?? null, path } });
+    else guards.push({ id, promise: promiseId, file, name, removal: { kind, target, path } });
   }
   closeBullet();
   return { guards, evals, errors };
@@ -137,18 +143,28 @@ function copyTree(root, files) {
   return dir;
 }
 
+// Loaded into every Node process a test run starts, so an error a script leaves uncaught is recorded
+// even though the test sees only that script's output.
+function crashProbe(log) {
+  const source =
+    `import { appendFileSync } from "node:fs";process.on("uncaughtExceptionMonitor", (e) => ` +
+    `appendFileSync(${JSON.stringify(log)}, String(e?.name) + ": " + String(e?.message).split("\\n")[0] + "\\n"));`;
+  return `--import=data:text/javascript,${encodeURIComponent(source)}`;
+}
+
 // `NODE_TEST_CONTEXT` would make a child `node --test` report to this process's runner instead of
 // printing TAP; a drive token would let the copy's tests act as the driven session.
-function childEnv() {
+function childEnv(nodeOption) {
   const env = { ...process.env };
+  if (nodeOption) env.NODE_OPTIONS = [env.NODE_OPTIONS, nodeOption].filter(Boolean).join(" ");
   delete env.NODE_TEST_CONTEXT;
   delete env.DEVCYCLE_DRIVE_TOKEN;
   return env;
 }
 
-function runNode(args, cwd) {
+function runNode(args, cwd, nodeOption) {
   return new Promise((resolve) => {
-    const child = spawn(process.execPath, args, { cwd, env: childEnv(), stdio: ["ignore", "pipe", "pipe"] });
+    const child = spawn(process.execPath, args, { cwd, env: childEnv(nodeOption), stdio: ["ignore", "pipe", "pipe"] });
     let stdout = "";
     let timedOut = false;
     child.stdout.on("data", (chunk) => (stdout += chunk));
@@ -166,17 +182,24 @@ function runNode(args, cwd) {
 
 const escapeRegExp = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
-// One test file run in `cwd`, narrowed to the test `name` when given: the tests it ran and the names that failed.
+// One test file run in `cwd`, narrowed to the test `name` when given: the tests it ran, the names that failed
+// and the errors its processes left uncaught.
 async function runTests(cwd, file, name) {
   const args = ["--test", "--test-isolation=none", "--test-reporter=tap"];
   if (name !== undefined) args.push(`--test-name-pattern=^${escapeRegExp(name)}$`);
-  const run = await runNode([...args, file], cwd);
+  const scratch = makeTempDir("ablate-crashes-");
+  const log = join(scratch, "uncaught");
+  const run = await runNode([...args, file], cwd, crashProbe(log));
+  const uncaught = existsSync(log) ? readFileSync(log, "utf8").split("\n").filter(Boolean) : [];
+  rmSync(scratch, { recursive: true, force: true });
   const count = (re) => Number(re.exec(run.stdout)?.[1] ?? 0);
   return {
+    uncaught,
     timedOut: run.timedOut,
     green: run.status === 0 && count(/^# fail (\d+)$/m) === 0,
     tests: count(/^# tests (\d+)$/m),
-    failed: [...run.stdout.matchAll(/^not ok \d+ - (.+)$/gm)].map((m) => m[1]),
+    // TAP escapes a backslash and `#` in a name; a guard's name is compared unescaped.
+    failed: [...run.stdout.matchAll(/^not ok \d+ - (.+)$/gm)].map((m) => m[1].replace(/\\([\\#])/g, "$1")),
   };
 }
 
@@ -204,9 +227,8 @@ function baselineFailure(run) {
 // the rule's guard going red.
 async function parses(dir, rel) {
   const path = join(dir, rel);
-  const ext = extname(rel);
-  if ([".mjs", ".js", ".cjs"].includes(ext)) return (await runNode(["--check", path], dir)).status === 0;
-  if (ext === ".json") {
+  if (isScript(rel)) return (await runNode(["--check", path], dir)).status === 0;
+  if (extname(rel) === ".json") {
     try {
       JSON.parse(readFileSync(path, "utf8"));
     } catch {
@@ -216,25 +238,38 @@ async function parses(dir, rel) {
   return true;
 }
 
+// A removal that leaves no code behind is a whole-file removal, whatever lines name it.
+const leavesNothing = (text, rel) => !(isScript(rel) ? text.replace(COMMENTS, "") : text).trim();
+
+// Whether an uncaught error reports a name that a removed line mentions: the removal deleted its binding.
+function lostRemovedName(error, { kind, target }, original) {
+  const found = LOST_NAME.exec(error);
+  if (!found || kind !== "lines") return false;
+  const word = new RegExp(`(?<![\\w$])${escapeRegExp(found[1] ?? found[2])}(?![\\w$])`);
+  const removed = new RegExp(target);
+  return original.split("\n").some((line) => removed.test(bare(line)) && word.test(line));
+}
+
 // Removes the guard's rule in a fresh copy and reruns its test: a failure reason, or null when it went red.
 async function proveRemoval(root, files, guard) {
   const dir = copyTree(root, files);
   try {
     const { kind, target, path } = guard.removal;
     const abs = join(dir, path);
-    if (kind === "file") {
-      if (!existsSync(abs)) return "removal matched nothing";
-      rmSync(abs);
-    } else {
-      const removed = existsSync(abs) ? applyRemoval(readFileSync(abs, "utf8"), { kind, target }) : null;
-      if (removed === null) return "removal matched nothing";
-      writeFileSync(abs, removed);
-      if (!(await parses(dir, path))) return `removal breaks ${path} syntax`;
-    }
+    const original = existsSync(abs) ? readFileSync(abs, "utf8") : null;
+    const removed = original === null ? null : applyRemoval(original, { kind, target });
+    if (removed === null) return "removal matched nothing";
+    if (leavesNothing(removed, path)) return `removal leaves no code in ${path}, which is a whole-file removal`;
+    writeFileSync(abs, removed);
+    if (!(await parses(dir, path))) return `removal breaks ${path} syntax`;
     const run = await runTests(dir, guard.file, guard.name);
     if (run.timedOut) return "timed out";
     if (run.tests === 0) return "matched no test";
-    return run.green ? "stays green after removal" : null;
+    if (run.green) return "stays green after removal";
+    // A test file that fails to load is red under its own path, never under the guard's test.
+    if (!run.failed.includes(guard.name)) return "removal breaks the test's import, so the test never ran";
+    const crash = run.uncaught.find((error) => lostRemovedName(error, guard.removal, original));
+    return crash ? `removal deletes a name that a script the test runs still uses (${crash})` : null;
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

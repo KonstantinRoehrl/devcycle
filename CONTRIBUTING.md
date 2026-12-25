@@ -146,7 +146,7 @@ node scripts/validate.mjs             # manifests, command/skill frontmatter, de
 node scripts/redaction-check.mjs      # no machine paths, session ids, or deny-listed terms — CI
 node scripts/duplication-check.mjs    # duplicated prose across commands/skills/playbooks/agents/references, and within a file — CI
 node scripts/temp-dir-check.mjs       # temp dirs created outside makeTempDir, which owns removing them — CI
-node scripts/budget-decisions.mjs --lower   # lowers every measured size ceiling above its figure, no decision entry needed; `--check-raises --base <ref>` fails a raise with no `budget:` line (CI runs it on PRs) — local
+node scripts/budget-decisions.mjs --lower   # lowers every measured size ceiling to its figure plus 5%, no decision entry needed; `--check-raises --base <ref>` fails a raise with no `budget:` line or past that (CI runs it on PRs) — local
 node scripts/repo-instructions.mjs --paths <path,path>   # prints what the command in .claude/devcycle-instructions.json says for those files or directories (here: this section) — local
 node scripts/fast-path.mjs review --class <class>   # the fast path's bookkeeping after its commit: writes and checks .devcycle/reports/fast.md, runs the routine tier's risk scan and prints what the reviewer dispatch needs — local
 node scripts/fast-path.mjs close --status <status> --rounds <n>   # the fast path's close-out: checks the review, writes the status file and the stage row, sets stage: finish and prints the handoff block — local
@@ -198,15 +198,18 @@ Windows and PR-only jobs skip.
 
 When a playbook, command, agent or reference edit trips a size budget (lines for the surface; bytes
 for each entry point's context closure and for each reference read by at least eight files — agents
-count among a reference's readers), `validate.mjs` reports the measured value. The ceilings are
-one-way: growth past a ceiling fails and a trim passes. `node scripts/budget-decisions.mjs --lower`
-lowers every measured ceiling that sits above its figure, with no decision entry. A raise needs
-a decision in `docs/decisions/README.md` carrying one machine line per key it raises,
+count among a reference's readers), `validate.mjs` reports the measured value. A measured ceiling
+sits 5% above its figure, rounded up (`HEADROOM_PERCENT` in `scripts/budget-decisions.mjs`), so
+growth inside that headroom needs no fixture edit. Crossing a ceiling is the review trigger: look at
+what has grown since the ceiling was last set, then trim it or raise the ceiling to the new figure
+plus the headroom, never higher. A trim passes, and `node scripts/budget-decisions.mjs --lower`
+brings every ceiling above its figure plus the headroom down to that, with no decision entry. A
+raise needs a decision in `docs/decisions/README.md` carrying one machine line per key it raises,
 `budget: <fixture-basename> <key> <value>` (for example
 `budget: surface-budget.json surfaceTotal 5693`), in a fenced `text` block naming the new figure;
 CI's `Ceiling raises carry a decision entry` step runs
 `node scripts/budget-decisions.mjs --check-raises --base <ref>` against the PR base and fails a raise
-with no such line. A key removed from a fixture is closed with
+with no such line, or one past the headroom. A key removed from a fixture is closed with
 a newer `budget: <fixture-basename> <key> retired` line, since older entries are never rewritten;
 a reference's entry is removed only with its file, so check 15 fails one retired while the file
 still exists.
