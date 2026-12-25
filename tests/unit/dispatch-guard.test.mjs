@@ -124,7 +124,7 @@ test("another agent type sent to do a task's work is told how to dispatch it, wi
 });
 
 test("outside the scope every call is allowed: another stage, a session that never joined, no cycle, another tool, malformed input", () => {
-  for (const stage of ["fast-path", "branch-review", "sweep"]) assert.equal(decide(cycle({ stage })), "allow", stage);
+  for (const stage of ["fast-path", "branch-review"]) assert.equal(decide(cycle({ stage })), "allow", stage);
   assert.equal(decide(cycle({ joined: "someone-else" })), "allow");
   assert.equal(decide({ repo: makeTempDir("dispatch-guard-bare-") }), "allow");
   assert.equal(decide(cycle(), {}, { tool_name: "Read" }), "allow");

@@ -69,9 +69,9 @@ left unhandled, so the next `/devcycle:continue` asks again.
 | --- | --- |
 | `drive.gate.settled` true: `knob-drift`, `foreign-state`, `resume-check`, `branch`, `depth-at-start`, `no-driver`, `not-opted-in` | Settled: this session's own gates just answered it, so the question is § Drive actions' start confirm, skipped when this session already answered a start question or `drive.confirm` is false. Then run the start path. |
 | `needs-user` with `drive.gate.pendingDecision` set | The `pendingDecision` question of § Execution resume, asked here, or first in a manual walk; record `task=<n> event=user-decision outcome=task-<n>-review: <answer>`, which `references/resume.md` § Resuming a wave's per-task position reads as settling it. |
-| `needs-user` or `sweep-fallback`, `task` set otherwise — a blocked implementer, a retry cap, a refused commit, a human-required step, a sweep fallback | The stop's `detail` as the question; record `task=<n> event=user-decision outcome=<answer>`. |
+| `needs-user`, `task` set otherwise — a blocked implementer, a retry cap, a refused commit, a human-required step | The stop's `detail` as the question; record `task=<n> event=user-decision outcome=<answer>`. |
 | `needs-user` whose `detail` starts `base gate` | The question `node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/drive.md the-base-gate-question` prints, whose four options replace the two above. Record `task=drive event=user-decision outcome=<answer>`, carry the answer out in this session, and run the start path only once `base-proof.mjs` answers `proceed`. |
-| `needs-user` or `sweep-fallback` with no `task` otherwise | The stop's `detail` as the question; record `task=drive event=user-decision outcome=<answer>`. Driver with no plugin version stops `needs-user`: restart Claude Code, then `/devcycle:continue`. |
+| `needs-user` with no `task` otherwise | The stop's `detail` as the question; record `task=drive event=user-decision outcome=<answer>`. Driver with no plugin version stops `needs-user`: restart Claude Code, then `/devcycle:continue`. |
 | `scope-change` | The stop's `detail` as the question: whether the cycle goes back to brainstorm or planning. The answer rewrites `stage:` to that stage, so no driver starts; continue there as § Resume says. |
 | `plugin-updated` | The stop's `detail`, with **Restart unattended** first. A session still on the old code would start another old driver, so the detail says to restart Claude Code before answering. Never settled: it must not restart on its own. |
 | `cycle-format` | The stop's `detail`, with **Restart unattended** first once its cause is fixed. `references/resume.md` § The format row says what each message asks for. Never settled. |
@@ -80,7 +80,7 @@ left unhandled, so the next `/devcycle:continue` asks again.
 
 Append each record as one ledger line with `ref=.devcycle/state.md`, in the shape `node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/ledger.md the-event-line`
 prints. **Resume unattended**, **Restart unattended**, a settled stop and an answered `needs-user`
-or `sweep-fallback` then run the start path, whose `--detach` marks the result handled. Every other
+then run the start path, whose `--detach` marks the result handled. Every other
 answer but **Leave it stopped** — **Walk the waves manually**, the `scope-change` answer — marks it
 handled itself:
 `node "${CLAUDE_PLUGIN_ROOT}/scripts/drive-execution.mjs" --mark-handled --state .devcycle/state.md`.

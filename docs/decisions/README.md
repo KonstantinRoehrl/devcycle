@@ -27,6 +27,22 @@ are evidence of their moment — they get a forward pointer here, never a rewrit
 
 **Supersedes:** the four separate model options of "model options default to `auto`" (2026-07-23), whose default and binding explicit id hold for `subagentModel`; "`planningBudgetUSD` sets a dollar ceiling on planning" (2026-11-20); the budget question of "Planning prints its projected cost, asks over a budget and can clear mid-stage" (2026-11-20); and the `learnSessionCap` setting of the 2026-09-09 learn-corpus hardening.
 
+## 2026-12-24 — The mechanical sweep is removed (#648)
+
+**Decision:** the sweep stage is gone, with its workflow, playbook, reference, plan-task form and the `sweep-fallback` stop. A uniform edit across many files has no short path: it takes the normal walk, and planning cuts it into ordinary wave tasks. A plan that still marks a task `**Execution:** sweep` runs it as an ordinary task. The on-disk format rises to 3: a cycle stopped at `stage: sweep` resumes on the fast path, and a plan task stopped part-way through a sweep starts over as an ordinary one. The run-record schema still accepts `sweep`, `bulk` and `sweep-fallback`, and the lessons stages still accept `sweep`, so old records stay readable.
+
+**Why:** it was a second execution engine that nothing used: no `sweep` row in 2,400 recorded stage rows, and one task in all plan files, from 2026-08-07. Its text loaded in every cycle all the same.
+
+**Figures** (bytes each entry point loads, from `node scripts/context-report.mjs`, before and after): `commands/cycle.md` 117,348 to 115,782; `commands/continue.md` 91,765 to 90,561; `playbooks/executing-waves.md` 137,558 to 133,048; `playbooks/planning-waves.md` 76,460 to 75,675; `playbooks/finishing-the-cycle.md` 48,415 to 48,163.
+
+**Not done:** `workflows/lib/` stays where it is, although `workflows/` is also Claude Code's default scan path for dynamic workflows; the move belongs to #601. No shipped script calls `run()`, `claudeStructured()` or `makeLogger()` in `workflows/lib/agent-cli.js` any more, and they stay until that move.
+
+**Supersedes:** the sweep's part of 2026-12-24 — Every committing path derives the target repo's commit convention (#729), and the mention in `playbooks/sweeping-mechanical-changes.md` that an earlier entry left to this change.
+
+```text
+budget: context-budget.json playbooks/sweeping-mechanical-changes.md retired
+```
+
 ## 2026-12-24 — Dispatch naming, effort and API failures are read from what Claude Code states (#738)
 
 **Decision:** three values come from Claude Code's own fields, with the older rule as the fallback where a field is missing.

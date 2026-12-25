@@ -230,22 +230,12 @@ and findings paths — so a cut-off anywhere resumes from them.
 review, or uncommitted, stop here — before forming the next wave — and follow ## Wave boundaries and
 handoff below.
 
-### Sweep-executed tasks
-
-A task whose plan entry carries `**Execution:** sweep` replaces steps 2–3 with one mechanical-sweep
-run; steps 4–7 here then apply with six deltas, step 4 being the `report-received` line that file
-names rather than `task-intake.mjs`. Read
-`${CLAUDE_PLUGIN_ROOT}/references/sweep-execution.md` and apply its deltas to that task; for the
-run itself, follow only the invocation contract it names from steps 2–4 of
-`${CLAUDE_PLUGIN_ROOT}/playbooks/sweeping-mechanical-changes.md`, and wherever those steps and
-the deltas disagree, the deltas win.
-
 ## Ledger
 
 Progress is written to `.devcycle/ledger.md`; the task scripts append every per-task line. Read
 `${CLAUDE_PLUGIN_ROOT}/references/ledger.md` for the format of the rest — the preamble (its `Run:`
 line is the state file's `run:` id; pre-flight steps 2–3 supply its `Branch:` and
-`Commit-convention:` lines), a sweep's own lines, `user-decision`.
+`Commit-convention:` lines), `user-decision`.
 
 ## UI and on-device outcomes
 

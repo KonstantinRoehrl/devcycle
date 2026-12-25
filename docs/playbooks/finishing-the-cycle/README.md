@@ -56,7 +56,7 @@ Before any cleanup, the stage unconditionally copies this cycle's audit trail �
 files into that same archive. Only then does it clear the ephemeral set that only ever existed to
 pass content between dispatches (`.devcycle/reports/*`, `.devcycle/evidence/*`,
 `.devcycle/findings/*`, `.devcycle/plan-work/<run id>/*`, `.devcycle/research/*`,
-sweep-argument/report files, generated per-task briefs). This cycle's files — modified since the
+generated per-task briefs). This cycle's files — modified since the
 run started — go without a question, except any whose archive copy failed. If the run's start time
 cannot be read, only `plan-work/<run id>/` counts as this cycle's and the rest is asked about. Leftovers from earlier
 cycles are listed with their count and size and removed only on an explicit yes to one question.

@@ -23,7 +23,7 @@ Generating the on-device checklist used to be this skill's delta. It now belongs
 `docs/<feature>/on-device-checklist.md` in the same wave a task produces rendered changes
 and records the path in `.devcycle/state.md`. The verification-dimension catalogue and the
 `(auto)` boundary — including the rule that a script or screenshot never checks off an item
-— moved with it; see `docs/comparisons/executing-waves.md` (c)12 for the delta statement in
+— moved with it; see `docs/comparisons/executing-waves.md` (c)11 for the delta statement in
 its new home.
 
 This skill is now the on-device **stage** only: walkthrough, gate, handoff. It consumes the
@@ -83,7 +83,7 @@ its gate function, red-flags list, or rationalization table.
   instead and a severity, waived with a reason, or unverified.
 - **Producer-side model routing.** The walkthrough's model cannot be chosen from inside the
   session that already exists, so the recommendation travels in the branch-review handoff
-  as `Start the fresh session on <model>`, resolved from `walkthroughModel` per
+  as `Start the fresh session on <model>`, resolved from `subagentModel` per
   `references/model-routing.md`; where that knob derives rather than pins, the walkthrough takes
   the fast tier, since it is interview mechanics. No upstream analogue.
 - **The `onDeviceGate` conditional.** `auto`: complete once every item has an `(auto)` tick,

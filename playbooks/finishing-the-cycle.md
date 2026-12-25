@@ -151,7 +151,7 @@ before the handoff block below, in `/devcycle:continue`'s close-merged flow befo
 written. Remove the files whose only purpose was to pass content between dispatches.
 
 1. **Enumerate.** The ephemeral set is exactly: `.devcycle/reports/*`, `.devcycle/evidence/*`,
-   `.devcycle/findings/*`, `.devcycle/plan-work/<run id>/*`, `.devcycle/research/*`, `.devcycle/sweep-args-*.json`, `.devcycle/sweep-report*.json`, and
+   `.devcycle/findings/*`, `.devcycle/plan-work/<run id>/*`, `.devcycle/research/*`, and
    any generated per-task brief files. Nothing else is a candidate.
 2. **Split.** This cycle's files are those modified at or after the `startedAt` of the `run` line
    opening this cycle's run record, plus all of `.devcycle/plan-work/<run id>/`. `<run id>` is the
@@ -161,8 +161,7 @@ written. Remove the files whose only purpose was to pass content between dispatc
    cannot be read (the command fails, as it does with an ENOENT stack for a missing record, or prints nothing), only `.devcycle/plan-work/<run id>/` is this cycle's and every other file is a
    prior leftover, which step 4 asks about.
 3. **Remove this cycle's files without asking.** A file under a directory the archive step copies
-   is removed only if its copy succeeded; a failed copy keeps it, reported. The sweep argument and
-   report files are never archived and are removed regardless.
+   is removed only if its copy succeeded; a failed copy keeps it, reported.
 4. **Ask once about prior leftovers.** Present their list and what it totals — file count and size
    — in one question, answered inside a cycle run: an Other answer appends
    `user-correction-at-gate`, whose rule `references/ledger.md` owns. Remove them only on an
@@ -175,8 +174,8 @@ cycle's audit trail. Never anything tracked by git: check with `git ls-files --e
 ignored in every repo. Never anything outside the repo root.
 
 Cleanup never blocks the finish and never changes its verdict: a declined question, or a removal
-that fails, is reported and the stage completes regardless. The fast path and the sweep path
-reach this stage too, so they inherit it.
+that fails, is reported and the stage completes regardless. The fast path reaches
+this stage too, so it inherits it.
 
 ## Handoff — the pipeline's final block
 

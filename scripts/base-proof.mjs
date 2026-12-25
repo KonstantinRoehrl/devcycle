@@ -55,14 +55,14 @@ function planProofPaths(planText) {
 }
 
 // What the ledger's `entries` say about this plan's gate on the base. `needed` is whether the gate
-// still has to be proven before an implementer may start: a sweep's `dispatched` line starts none.
+// still has to be proven before an implementer may start.
 export function baseProofState(planText, entries) {
   const gate = verificationGate(planText);
   if (gate === null) return { gate, key: null, status: null, needed: false };
   const key = createHash("sha256").update(JSON.stringify([gate, planProofPaths(planText)])).digest("hex").slice(0, 8);
   const latest = entries.findLast((e) => e.task === BASE && e.outcome.endsWith(`${key})`));
   const status = STATUS_OPENINGS.find(([, opening]) => latest?.outcome.startsWith(opening))?.[0] ?? null;
-  const implementing = entries.some((e) => e.event === "dispatched" && !e.outcome.startsWith("sweep"));
+  const implementing = entries.some((e) => e.event === "dispatched");
   return { gate, key, status, needed: !implementing && !SETTLED.has(status) };
 }
 

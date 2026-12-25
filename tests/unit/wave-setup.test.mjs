@@ -48,11 +48,7 @@ test("every resume-table row maps a task's last ledger event to its next action,
     [[entry(2, "report-received", "rejected (missing report file)", ".devcycle/reports/2.md")], "missing-report", "redispatch-implementer"],
     [[entry(2, "review-verdict", "deferred (concurrent sibling edits)")], "deferred", "commit"],
     [[committed(2)], "committed", "done"],
-    [[entry(2, "dispatched", "sweep 4 targets")], "sweep-dispatched", "rerun-sweep"],
-    [[entry(2, "dispatched", "sweep 4 targets"), entry(2, "review-verdict", "applied-none")], "sweep-decision", "needs-user"],
     [[entry(2, "user-decision", "keep the residue")], "user-decision", "follow-decision"],
-    [[entry(2, "user-decision", "sweep dirty-targets src/b.mjs")], "sweep-decision", "needs-user"],
-    [[entry(2, "user-decision", "sweep again once src/b.mjs is clean")], "user-decision", "follow-decision"],
     ...RESET_ROWS,
   ];
   for (const [lines, position, next, reason] of rows)

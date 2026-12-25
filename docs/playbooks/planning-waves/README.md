@@ -21,9 +21,9 @@ self-contained, with exact interfaces pinned so concurrent implementers never ne
 history; when a brief cannot be made self-contained, the smaller context wins), and keep waves
 few and large (every wave boundary is a session restart under unattended drive, so each wave
 line after the first says in parentheses why it waits). Every task is drafted per `references/plan-task-format.md` under every engine: it owns the
-template (`Files`, `Interfaces`, the `Quality constraints` line and the three per-task declaration
-lines: `Dependencies` derived from what's actually consumed, `Evidence` in one of the three classes
-evidence.md owns, and an optional `Execution: sweep` marker for one uniform edit rule), No
+template (`Files`, `Interfaces`, the `Quality constraints` line and the per-task declaration
+lines: `Dependencies` derived from what's actually consumed and `Evidence` in one of the three classes
+evidence.md owns), No
 placeholders and the per-task checks. At `lean`/`standard` the playbook's Plan Mechanics section
 supplies the plan header and the self-review; at `thorough` the `superpowers:writing-plans`
 sub-skill supplies those mechanics instead, with rules this playbook

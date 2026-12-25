@@ -86,8 +86,8 @@ discipline: a verbatim `quote` is mandatory and a **stated reason** is required.
 first-round review accept *with a transcript-stated cause*, an explicitly praised technique, or a
 pattern that measurably shortened a stage each qualifies; "went well" with no stated cause is **not
 minable**. A win must also be grounded **independently of the work it praises**: set `groundingStage` to the source role of the quoted
-turn, and never let that role be the implementer grading its own work. The implementer's self-report — including a short-path
-(`fast-path`/`sweep`) author's claim about its own edit — is `execution`; an independent re-run, review, or verdict takes its verifying
+turn, and never let that role be the implementer grading its own work. The implementer's self-report — including a `fast-path`
+author's claim about its own edit — is `execution`; an independent re-run, review, or verdict takes its verifying
 role (`task-review`/`branch-review`/`on-device`); the human is `user`. A win whose grounding is
 `execution`, or carries no stage, is rejected at the map stage (`dream.mjs --check-observations`)
 and dropped from the candidate list. A win clusters into a culprit-id and lands through the r0–r3

@@ -22,7 +22,7 @@ const RUN_RECORD = fileURLToPath(new URL("../scripts/run-record.mjs", import.met
 // stages: the diff is always base...HEAD, doctor's workload join is last-wins, and the cursor
 // (lastHead+lastStage) still suppresses a repeat search or write at the same HEAD within a stage.
 const COMMIT_STAGES = new Set([
-  "execution", "fast-path", "sweep", "branch-review", "on-device", "finish",
+  "execution", "fast-path", "branch-review", "on-device", "finish",
 ]);
 
 // Returns the parsed stdin object, or `null` as a distinct sentinel for "unreadable" — a JSON

@@ -30,7 +30,6 @@ does that (`references/resume.md` § Review acceptance is never inferable from g
 | on-device | `batch-answer`; `item-<id>` (verdict and evidence, `(auto)` ticks included) | items with a recorded verdict. The app is relaunched, because the stop ended it |
 | audit | `criteria-confirmed` (criteria, scope and audit plan in `--data`); `research-map` (`--ref`). Only the audit stage logs: `/devcycle:review` and `/devcycle:maintain` share its playbook and own no state file | the criteria interview; research. The sweep itself re-runs, and the finished document is already on `audit:` |
 | diagnosis | `reproduction` (steps and evidence); `hypothesis-<n>` (what was tested and the result) | a confirmed reproduction; tested hypotheses. The report is already on `diagnosis:` |
-| execution, fast-path | nothing new: the ledger, commit markers and git evidence already give exact positions | — |
-| sweep | nothing new: its § Resume reverts and re-runs from clean, the one exception to exact resume | — |
+| execution, fast-path | nothing new: the ledger and git evidence already give exact positions | — |
 | finish | nothing new: every step before `stage: done` re-derives from git, the knobs and `on-device-routing.mjs`, and repeats safely. A second push is a no-op, and `gh pr create` refuses a second PR and names the first (assumption). After `stage: done` the cycle is closed, so the archive and cleanup offer are not resumed | — |
 | receiving-review | nothing new: it re-enters through its own § Finish | — |

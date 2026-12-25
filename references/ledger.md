@@ -90,13 +90,13 @@ flag at once; `--help` answers `action: "usage"` with the script's `required` an
   The commit gate reads no `base` line.
 - `node "${CLAUDE_PLUGIN_ROOT}/scripts/task-dispatch.mjs" --run <run-id> --task <id> --role implementer|reviewer [--round <n> | --reattempt] [--steps-unspecified] [--orchestrator <id>] [--model <alias|id>]`,
   the brief on stdin, immediately before each dispatch: writes it to
-  `.devcycle/briefs/<id>-<role>[-round-<n>].md` (an implementer's with its `**Lessons:**` line filled
-  from the task's matched lessons), appends `dispatched` or `review-round`, each recording the policy's audit string as
+  `.devcycle/briefs/<id>-<role>[-round-<n>].md` (an implementer's with its matched lessons in `**Lessons:**`,
+  and a warning when a migration restarted the task), appends `dispatched` or `review-round`, each recording the policy's audit string as
   `outcome=model <…>` (`references/model-routing.md` § Roles), with that path as `ref=`, and keeps the dispatch's start
   time, which an implementer's `dispatch` row takes. A reviewer dispatch refuses any round but the
   task's next, and first moves aside a findings file already at that round's path. An explicit `--model` above the cycle's ceiling exits 3 and writes nothing. The result's routing fields are `model`, `dispatchModel`, `effort` (`inherit`, or the level to pass to the Agent tool), `rung` (null for a reviewer) and `modelOutcome`. `--reattempt` reads no
-  stdin: it re-sends the brief already saved for the task's open round (a reviewer) or its latest
-  `dispatched` round (an implementer) at the next retry, adding no lessons and no gate tail. An implementer
+  stdin: it re-sends the saved brief of the task's open round (a reviewer) or latest
+  `dispatched` round (an implementer) at the next retry, adding nothing to it. An implementer
   brief whose task resolves a gate ends with its `**Gate command:**` line, which cites
   `references/evidence.md` § File-backed evidence for the before/after rule. The dispatch record also
   names the session (`sessionId`), and `--capture-cmd "<cmd>"` (implementer only) ends the brief with
@@ -106,8 +106,8 @@ flag at once; `--help` answers `action: "usage"` with the script's `required` an
   caller lacks that live driver's token, at `stage: execution` or a stage outside the enum; the
   driver walks execution alone, so any other stage proceeds. It reads the recorded `knobs:` line,
   never the live knob. At `stage: execution` it also refuses the cycle's first implementer while the gate
-  has no green, skipped or accepted `base` line for its current key. A sweep and a `follow-decision`
-  step write their own lines, but any implementer or reviewer they dispatch goes through this script,
+  has no green, skipped or accepted `base` line for its current key. A `follow-decision`
+  step writes its own line, but any implementer or reviewer it dispatches goes through this script,
   because `hooks/dispatch-guard.mjs` denies one whose brief it did not prepare or whose model it did
   not route.
 - `node "${CLAUDE_PLUGIN_ROOT}/scripts/dispatch-health.mjs" [--record] [--stopped <task>] [--json] [--wait <ms>]`
