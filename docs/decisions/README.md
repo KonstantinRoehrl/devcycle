@@ -107,7 +107,7 @@ The planning rules the issue quotes from superpowers, BMAD-METHOD, spec-kit, cla
 
 **Not chosen:**
 
-- The issue's starting point, about 3 files or 200 lines: it flags 583 of the 907 tasks (64%), against 56 (6%) for 500 lines.
+- The issue's starting point, about 3 files or 200 lines: it flags 583 of the 907 tasks (64%), against 56 (6%) for 500 lines. In other repositories the 500-line bound applies far more often: 251 of 1,146 tasks (22%) are above it, 151 of them among the 682 on Sonnet 5.5 or 5.6 (also 22%).
 - A fan-out of parallel tasks plus an integration task for every wide edit: it adds a review, a gate and a commit per task, and one wave.
 - A bound on plan steps: 7 of 32 tasks with more than 8 steps were rejected, against 13 of 190 with fewer. Too few tasks, but a possible second signal.
 - No bound: cheapest on average, but nothing would stop an outlier.
