@@ -10,7 +10,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { once } from "node:events";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
-import { sh, slowTier, writeInto } from "./helpers.mjs";
+import { sh, slowTier, writeInto, sessionlessEnv } from "./helpers.mjs";
 import { CURRENT_FORMAT, MIGRATIONS, settleFormat, stampFormat } from "../../scripts/cycle-format.mjs";
 import { checkState } from "../../scripts/resume-check.mjs";
 import { isLiveHolder } from "../../scripts/file-lock.mjs";
@@ -480,15 +480,9 @@ test("format: a typed --drive with no token is refused before any migration", ()
   assert.doesNotMatch(stateOf(c), /^- format:/m);
 });
 
-// The inherited environment without what names a session or a driver. Windows PowerShell, which reads
-// process start times, can outlast the read timeout in a nearly empty one.
-const bareEnv = (home) => ({
-  ...Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^(CLAUDE|DEVCYCLE_|GIT_)/i.test(name))),
-  HOME: home, CLAUDE_DOCTOR_PROJECTS: home });
-
 test("cli: one JSON object on stdout; a usage error exits 2, a state file outside git exits 3", () => {
   const home = makeTempDir("wave-setup-home-");
-  const env = bareEnv(home);
+  const env = sessionlessEnv(home);
   const run = (args, opts = {}) => spawnSync(process.execPath, [SCRIPT, ...args], { env, encoding: "utf8", ...opts });
   const c = cycle({ ledger: [committed(1)] });
   const ok = run(["--state", c.statePath, "--knobs", WALK], { cwd: c.repo });
@@ -762,7 +756,7 @@ const GATED = PLAN.replace("# Fixture plan\n", "# Fixture plan\n\n**Verification
 const cliHome = () => makeTempDir("wave-setup-home-");
 const printed = (c, session = {}) => {
   const r = spawnSync(process.execPath, [SCRIPT, "--state", c.statePath, "--knobs", WALK],
-    { cwd: c.repo, encoding: "utf8", env: { ...bareEnv(cliHome()), ...session } });
+    { cwd: c.repo, encoding: "utf8", env: { ...sessionlessEnv(cliHome()), ...session } });
   assert.equal(r.status, 0, r.stderr);
   return JSON.parse(r.stdout);
 };

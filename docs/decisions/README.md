@@ -9,7 +9,7 @@ are evidence of their moment — they get a forward pointer here, never a rewrit
 
 **Decision:** `validate.yml` keeps running the Windows unit tests on every code change before it merges, with the same shards, tiers, tree reuse and required check. The failures whose cause is known are fixed there:
 
-- `workflows/lib/platform.js` gives each PowerShell start a `PSModulePath` when the caller's environment has none. Without one, PowerShell can hang until its limit, 15 s for each start-time read.
+- Tests whose scripts read process start times get the inherited environment, without what names a session or a driver. In a nearly empty one, PowerShell can hang until its limit, 15 s for each start-time read. Having `workflows/lib/platform.js` supply a `PSModulePath` holding only Windows PowerShell's own module folder was tried and dropped: both kinds of read still hung (run 51959940496). A caller that starts the scripts in such an environment is therefore still affected.
 - A starter of the unattended driver waits up to 15 s, not 2 s, for another starter's reclaim (`scripts/drive-lock.mjs`), and tries once more when its own process query used up that wait.
 - Three kinds of test no longer depend on luck: a report and a dispatch falling in the same second, a cold process listing finishing within the leftover hook's 4 s, and an exited process's pid staying unused.
 
