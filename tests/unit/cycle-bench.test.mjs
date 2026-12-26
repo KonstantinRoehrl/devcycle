@@ -128,7 +128,7 @@ test("cli run refuses inside a driven session and without the matching go-ahead"
 });
 
 test("the command is documented where contributors look", () => {
-  assert.match(readFileSync(join(dirname(CLI), "..", "CONTRIBUTING.md"), "utf8"), /node scripts\/cycle-bench\.mjs/);
+  assert.match(readFileSync(join(dirname(CLI), "..", "CONTRIBUTING.md"), "utf8"), /^node scripts\/cycle-bench\.mjs .*`overhead --pairs/m);
 });
 
 // A fake `claude` for whole runs. CB_LEG names what the session does: `commit` commits a change and
@@ -136,20 +136,56 @@ test("the command is documented where contributors look", () => {
 // driver; `driver-in-leg` starts one and, as a headless session does, stays up until it has ended. A
 // `/devcycle:continue` leg finds the cycle done. CB_BREAK=diff leaves the runner unable to write the diff.
 const FAKE_CLAUDE = `
-const { appendFileSync, mkdirSync, readFileSync, writeFileSync } = require("node:fs");
+const { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } = require("node:fs");
 const { createHash } = require("node:crypto");
 const { spawnSync } = require("node:child_process");
 const { join } = require("node:path");
 const args = process.argv.slice(2);
 const log = (row) => appendFileSync(process.env.CB_LOG, JSON.stringify(row) + "\\n");
+// Posts one span to wherever the session's tracing points, as Claude Code's exporter would.
+const sendSpan = (name) => {
+  const url = process.env.OTEL_EXPORTER_OTLP_ENDPOINT;
+  const body = JSON.stringify({ resourceSpans: [{ scopeSpans: [{ spans: [{ name }] }] }] });
+  if (url) spawnSync(process.execPath, ["-e", "fetch(process.argv[1] + '/v1/traces', { method: 'POST', body: process.argv[2] })", url, body]);
+};
 // What the driver itself starts is only noted: it must reach this fake with the run's settings.
-if (process.env.DEVCYCLE_DRIVE_TOKEN) { log({ driven: args }); process.exit(0); }
+if (process.env.DEVCYCLE_DRIVE_TOKEN) {
+  log({ driven: args });
+  if (args[0] === "-p" && !process.env.CB_NO_DRIVEN_SPANS) sendSpan("driven");
+  process.exit(0);
+}
 if (args[0] === "--version") { console.log("2.1.358 (Claude Code)"); process.exit(0); }
 if (args[0] === "plugin") {
   console.log(JSON.stringify([{ id: "devcycle@devcycle", version: "0.41.9", enabled: true, installPath: process.env.CB_PLUGIN }]));
   process.exit(0);
 }
-log({ args, path0: process.env.PATH.split(require("node:path").delimiter)[0], envFile: process.env.CLAUDE_ENV_FILE });
+const telemetry = Object.fromEntries(Object.entries(process.env).filter(([key]) => /TELEMETRY|^OTEL_|BETA_TRACING/.test(key)));
+// An overhead session: ten Bash calls, and 300 ms more outside the API when it is traced.
+if (args[1].startsWith("Run these")) {
+  const traced = telemetry.CLAUDE_CODE_ENABLE_TELEMETRY === "1";
+  log({ args, traced });
+  // The first session of a CB_LIMIT pass ends on a usage limit that resets in half a minute.
+  if (process.env.CB_LIMIT && !existsSync(process.env.CB_LOG + ".limited")) {
+    writeFileSync(process.env.CB_LOG + ".limited", "");
+    console.log(JSON.stringify({ type: "rate_limit_event", rate_limit_info: { status: "rejected", resetsAt: Math.floor(Date.now() / 1000) + 30 } }));
+    console.log(JSON.stringify({ type: "result", total_cost_usd: 0, result: "usage limit", is_error: true }));
+    return;
+  }
+  sendSpan("overhead");
+  for (let i = 0; i < 10; i++)
+    console.log(JSON.stringify({ type: "assistant", message: { content: [{ type: "tool_use", id: "tu" + i, name: "Bash" }] } }));
+  console.log(JSON.stringify({ type: "result", session_id: "sid-o", total_cost_usd: 0.01, result: "done", is_error: false, duration_ms: traced ? 9300 : 9000, duration_api_ms: 5000 }));
+  return;
+}
+log({ args, path0: process.env.PATH.split(require("node:path").delimiter)[0], envFile: process.env.CLAUDE_ENV_FILE, telemetry });
+// CB_SPANS=none exports nothing; CB_SPANS=unwritable leaves the collector unable to write what it is sent.
+if (process.env.CB_SPANS === "unwritable") {
+  const spans = join(process.env.DEVCYCLE_RUNS_DIR, "..", "spans.jsonl");
+  rmSync(spans);
+  mkdirSync(spans);
+}
+if (process.env.CB_SPANS !== "none") sendSpan("leg");
+if (process.env.CB_BREAK === "collector") mkdirSync(join(process.env.DEVCYCLE_RUNS_DIR, "..", "..", "b", "spans.jsonl"), { recursive: true });
 const sleep = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 mkdirSync(".devcycle", { recursive: true });
 const mode = args[1] === "/devcycle:continue" ? "done" : process.env.CB_LEG;
@@ -245,12 +281,8 @@ if (args.includes("--stop")) {
 }
 `;
 
-// One run through the CLI: estimate for the token, then run with it, both against the fakes.
-function benchRun({ path = "plain", leg = "commit", budget = "10", pluginVersion = "0.41.9", pass = "p1", extraEnv = {} } = {}) {
-  const { dir, sha } = repo();
-  writeFileSync(join(dir, "t.md"), "Change a.txt\n");
-  const manifest = join(dir, "m.json");
-  writeFileSync(manifest, JSON.stringify({ repoPath: dir, baseSha: sha, pluginVersion, runs: [run("a", path, 5)] }));
+// The fake `claude` and installed driver, and the environment that leads to them.
+function fakes(extraEnv) {
   const plugin = makeTempDir("cycle-bench-plugin-");
   writeInto(plugin, "scripts/drive-execution.mjs", fakeDriver());
   const log = join(makeTempDir("cycle-bench-log-"), "calls.jsonl");
@@ -259,15 +291,26 @@ function benchRun({ path = "plain", leg = "commit", budget = "10", pluginVersion
   // The fake is first on PATH too, so nothing here can reach a real `claude` by name.
   const env = {
     ...process.env, DEVCYCLE_DRIVE_TOKEN: "", PLAN_BENCH_STUB_ONLY: "1", DEVCYCLE_DRIVE_POLL_MS: "100",
-    CB_LOG: log, CB_LEG: leg, CB_PLUGIN: plugin, CLAUDE_CONFIG_DIR: makeTempDir("cycle-bench-config-"),
+    CB_LOG: log, CB_PLUGIN: plugin, CLAUDE_CONFIG_DIR: makeTempDir("cycle-bench-config-"),
     PATH: [fakeBin, process.env.PATH].join(delimiter), ...extraEnv,
   };
+  return { bin, env, calls: () => (existsSync(log) ? jsonLines(log) : []) };
+}
+
+const jsonLines = (file) => readFileSync(file, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l));
+
+// One run through the CLI: estimate for the token, then run with it, both against the fakes.
+function benchRun({ path = "plain", leg = "commit", budget = "10", pluginVersion = "0.41.9", pass = "p1", more: moreRuns = [], extraEnv = {} } = {}) {
+  const { dir, sha } = repo();
+  writeFileSync(join(dir, "t.md"), "Change a.txt\n");
+  const manifest = join(dir, "m.json");
+  writeFileSync(manifest, JSON.stringify({ repoPath: dir, baseSha: sha, pluginVersion, runs: [run("a", path, 5), ...moreRuns] }));
+  const { bin, env, calls } = fakes({ CB_LEG: leg, ...extraEnv });
   const cli = (sub, ...more) => spawnSync(process.execPath, [CLI, sub, "--manifest", manifest, "--pass", pass, "--budget", budget, ...more], { cwd: dir, encoding: "utf8", env, timeout: 120_000 });
   const token = /^go-ahead: ([0-9a-f]{12})$/m.exec(cli("estimate").stdout)?.[1];
   const r = cli("run", "--go-ahead", token, "--claude", bin);
   const out = join(dir, ".devcycle", "cycle-bench", "passes", pass, "a");
-  const calls = existsSync(log) ? readFileSync(log, "utf8").trim().split("\n").map((l) => JSON.parse(l)) : [];
-  return { r, out, calls, outcome: () => JSON.parse(readFileSync(join(out, "outcome.json"), "utf8")), rerun: () => cli("run", "--go-ahead", token, "--claude", bin) };
+  return { r, out, calls: calls(), outcome: () => JSON.parse(readFileSync(join(out, "outcome.json"), "utf8")), rerun: () => cli("run", "--go-ahead", token, "--claude", bin) };
 }
 
 test("cli run takes a plain ticket to its commit and keeps what the run left", () => {
@@ -412,4 +455,86 @@ test("cli run refuses another installed plugin version, before any session start
   assert.equal(r.status, 1);
   assert.match(r.stderr, /installed devcycle is 0\.41\.9, the manifest wants 0\.1\.0/);
   assert.deepEqual(calls, []);
+});
+
+const spanNames = (runDir) => jsonLines(join(runDir, "spans.jsonl")).map((s) => s.name);
+
+test("every leg is traced to its run's collector, whatever telemetry the caller had set", async () => {
+  const { r, out, calls, outcome } = benchRun({ extraEnv: { OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: "http://example.invalid", OTEL_LOG_USER_PROMPTS: "1" } });
+  assert.equal(r.status, 0, r.stderr);
+  const { telemetry } = calls[0];
+  assert.match(telemetry.OTEL_EXPORTER_OTLP_ENDPOINT ?? "", /^http:\/\/127\.0\.0\.1:\d+$/);
+  assert.deepEqual([telemetry.OTEL_EXPORTER_OTLP_TRACES_ENDPOINT, telemetry.OTEL_LOG_USER_PROMPTS], [undefined, "0"]);
+  assert.equal(telemetry.ENABLE_BETA_TRACING_DETAILED, "1");
+  assert.deepEqual(spanNames(out), ["leg"]);
+  const { legTraced, driverTraced, spanWriteError } = outcome();
+  assert.deepEqual([legTraced, driverTraced, spanWriteError], [true, null, null]);
+  // The collector is gone with the run.
+  await assert.rejects(fetch(`${telemetry.OTEL_EXPORTER_OTLP_ENDPOINT}/v1/traces`, { method: "POST", body: "{}" }));
+});
+
+test("a driver's sessions are traced through the launcher, and the run says whether their spans arrived", () => {
+  const traced = benchRun({ path: "full", leg: "execution" });
+  assert.ok(spanNames(traced.out).includes("driven"), "the driven session's span is kept");
+  assert.equal(traced.outcome().driverTraced, true);
+  const silent = benchRun({ path: "full", leg: "execution", extraEnv: { CB_NO_DRIVEN_SPANS: "1" } });
+  assert.equal(silent.outcome().driverTraced, false);
+});
+
+test("a run whose spans were lost says so", () => {
+  const silent = benchRun({ extraEnv: { CB_SPANS: "none" } });
+  assert.equal(silent.outcome().legTraced, false);
+  assert.match(silent.r.stdout, /no spans arrived from a leg session/);
+  const unwritable = benchRun({ extraEnv: { CB_SPANS: "unwritable" } });
+  assert.match(unwritable.r.stdout, /the span collector could not write every span: /);
+  assert.ok(unwritable.outcome().spanWriteError);
+});
+
+test("a span collector that cannot start stops the pass before that run spends anything", () => {
+  const { r, out, calls } = benchRun({ budget: "20", more: [run("b", "plain", 5)], extraEnv: { CB_BREAK: "collector" } });
+  assert.equal(r.status, 1, r.stdout);
+  assert.match(r.stderr, /span collector did not start/);
+  assert.equal(calls.filter((c) => c.args).length, 1, "only the first run started a session");
+  assert.equal(existsSync(join(out, "..", "b", "outcome.json")), false);
+});
+
+// One overhead pass through the CLI: the first call shows the token, the second spends against the fake.
+function overheadPass({ pairs = "2", budget = "5", extraEnv = {} } = {}) {
+  const { dir } = repo();
+  const { bin, env, calls } = fakes(extraEnv);
+  const cli = (...more) => spawnSync(process.execPath, [CLI, "overhead", "--pairs", pairs, "--pass", "o1", "--budget", budget, ...more], { cwd: dir, encoding: "utf8", env, timeout: 120_000 });
+  const token = /^go-ahead: ([0-9a-f]{12})$/m.exec(cli().stdout)?.[1];
+  const r = cli("--go-ahead", token, "--claude", bin);
+  return { r, out: join(dir, ".devcycle", "cycle-bench", "passes", "o1"), calls: calls(), cli };
+}
+
+test("overhead runs each pair with tracing off and on in alternating order and prints the extra time per call", () => {
+  const { r, out, calls } = overheadPass();
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(calls.map((c) => c.traced), [false, true, true, false]);
+  for (const { args } of calls) assert.equal(args[args.indexOf("--model") + 1], "claude-haiku-5-5");
+  const o = JSON.parse(readFileSync(join(out, "overhead.json"), "utf8"));
+  assert.deepEqual([o.perCallMs, o.pairs, o.usd, o.measured.map((p) => p.calls)], [30, 2, 0.04, [10, 10]]);
+  assert.deepEqual(spanNames(out), ["overhead", "overhead"]);
+  assert.match(r.stdout, /30\.0 ms per tool call .*2 of 2 pairs/);
+});
+
+test("overhead says how long it waits on a usage limit", () => {
+  const preload = join(makeTempDir("cycle-bench-preload-"), "skip-limit-wait.mjs");
+  // A limit's wait is a minute at least, so this runner returns from such a wait at once.
+  writeFileSync(preload, `const wait = Atomics.wait;\nAtomics.wait = (a, i, v, ms) => (ms >= 60_000 ? "timed-out" : wait(a, i, v, ms));\n`);
+  const { r } = overheadPass({ pairs: "1", extraEnv: { CB_LIMIT: "1", NODE_OPTIONS: `--import=${pathToFileURL(preload)}` } });
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stderr, /overhead hit a usage limit; waiting 2 min for its reset/);
+});
+
+test("overhead keeps run's spend rules: no pair past the budget, and none inside a driven session", () => {
+  const { r, out, calls } = overheadPass({ budget: "0.1" });
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(calls, []);
+  assert.equal(JSON.parse(readFileSync(join(out, "overhead.json"), "utf8")).perCallMs, null);
+  assert.match(r.stdout, /unknown.*0 of 2 pairs/);
+  const driven = overheadPass({ extraEnv: { DEVCYCLE_DRIVE_TOKEN: "x" } });
+  assert.match(driven.r.stderr, /never starts inside a driven session/);
+  assert.deepEqual(driven.calls, []);
 });

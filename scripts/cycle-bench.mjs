@@ -2,14 +2,16 @@
 // The profiling-cycle runner (#789): takes one ticket through a whole cycle in a scratch clone, on the planning
 // benchmark's leg loop (scripts/plan-bench-pass.mjs runLegs), and keeps what each run left under
 // .devcycle/cycle-bench/passes/<pass>/<run id>/. A run takes the full pipeline, the routine short path, or no
-// devcycle at all, always with the installed plugin. Only `run`, given the go-ahead token `estimate` prints,
-// launches a session, and never from a driven one. PLAN_BENCH_STUB_ONLY=1 makes `run` refuse the real `claude`,
-// as for scripts/plan-bench.mjs; the tests set it. `launch` is what a run's own `claude` launcher calls.
+// devcycle at all, always with the installed plugin. Every session is traced to a collector on this machine
+// (scripts/perf-collect.mjs), and `overhead` measures what that tracing costs. Only `run` and `overhead`, each given
+// the go-ahead token it was shown, launch a session, and never from a driven one. PLAN_BENCH_STUB_ONLY=1 makes them
+// refuse the real `claude`, as for scripts/plan-bench.mjs; the tests set it. `launch` is what a run's own `claude`
+// launcher calls, and `collect` is the collector's process.
 //
 // The manifest is {repoPath, baseSha, pluginVersion, model?, effort?, runs: [{id, path, ticket, expectedUsd}]},
 // `path` one of routine|full|plain and `ticket` a file relative to the manifest's directory.
-import { spawnSync } from "node:child_process";
-import { appendFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { spawn, spawnSync } from "node:child_process";
+import { appendFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { loadavg } from "node:os";
 import { basename, delimiter, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -24,6 +26,7 @@ import { readPluginList } from "./drive-surface.mjs";
 import { isMain } from "./is-main.mjs";
 import { eachRecord } from "./jsonl.mjs";
 import { field } from "./md-field.mjs";
+import { DRAIN_MS, drivenMarker, drivenTracingEnv, legMarker, lostMarker, overheadOf, startCollector, tracingEnv, withoutTracing } from "./perf-collect.mjs";
 import { collectTranscripts, cutClone, legArgs, legEnv, parseLeg, runLegs } from "./plan-bench-pass.mjs";
 import { goAheadToken, PlanBenchError } from "./plan-bench.mjs";
 import { PLANNING_DEFAULT_MODELS } from "./pricing.mjs";
@@ -34,7 +37,7 @@ import { now } from "./stamp.mjs";
 import { makeTempDir } from "./temp-dir.mjs";
 
 const { spawnSpec } = agentCli;
-const { isWindows, resolveCommand, toPosixPath } = platform;
+const { isWindows, pidExists, resolveCommand, toPosixPath } = platform;
 
 const BENCH_DIR = ".devcycle/cycle-bench";
 const PATHS = ["routine", "full", "plain"];
@@ -44,6 +47,15 @@ const CYCLE_LEG_CAP = 40;
 const LEG_TIMEOUT_HOURS = 8;
 const DRIVER_POLL_MS = 30_000;
 const STOP_SIGNALS = ["SIGINT", "SIGTERM", "SIGHUP"];
+const COLLECTOR_START_MS = 10_000;
+const COLLECTOR_PARENT_POLL_MS = 2000;
+const OVERHEAD_MODEL = "claude-haiku-5-5";
+const OVERHEAD_CALLS = 10;
+// What one such session is expected to cost; the pass budget caps what it may.
+const OVERHEAD_SESSION_USD = 0.1;
+const OVERHEAD_PROMPT =
+  `Run these ${OVERHEAD_CALLS} Bash commands, each in its own tool call, one after another and nothing else: ` +
+  `${Array.from({ length: OVERHEAD_CALLS }, (_, i) => `echo ${i + 1}`).join(", ")}. Then reply with the single word done.`;
 // A short-path run in any of these has left the short path. scoping, audit and diagnosis are not listed: the state
 // file can name one of them while triage is still asking which path to take.
 const OFF_SHORT_PATH = new Set(["brainstorm", "planning", "execution", "branch-review", "on-device"]);
@@ -178,13 +190,14 @@ const bashPath = (path) => (isWindows() ? toPosixPath(path.replace(/^([A-Za-z]):
 
 /**
  * Writes the run's `claude` into `dir`: the real one, started with the run's --settings values. A driver builds its
- * sessions' argv itself, so this is how they get the legs' plugin options. Returns `env` with the launcher first on
- * PATH, and with a CLAUDE_ENV_FILE that puts it first again in a Bash tool whose shell profile reordered PATH.
+ * sessions' argv itself, so this is how they get the legs' plugin options, and Claude Code hands no OTEL_* variable
+ * to the commands it runs, so this is how they are traced. Returns `env` with the launcher first on PATH, and with a
+ * CLAUDE_ENV_FILE that puts it first again in a Bash tool whose shell profile reordered PATH.
  */
-function installLauncher({ dir, real, settings, env }) {
+function installLauncher({ dir, real, settings, tracing, env }) {
   mkdirSync(dir, { recursive: true });
   const config = join(dir, "launch.json");
-  writeFileSync(config, JSON.stringify({ real, settings, log: join(dir, "calls.jsonl") }));
+  writeFileSync(config, JSON.stringify({ real, settings, tracing, log: join(dir, "calls.jsonl") }));
   const command = [process.execPath, fileURLToPath(import.meta.url), "launch", config];
   writeFileSync(join(dir, "claude"), `#!/bin/sh\nexec ${command.map(shellQuote).join(" ")} "$@"\n`, { mode: 0o755 });
   if (isWindows()) writeFileSync(join(dir, "claude.cmd"),`@${command.map((part) => `"${part}"`).join(" ")} %*\r\n`);
@@ -209,7 +222,8 @@ function mergeSettings(theirs, ours) {
 // What the launcher runs. Only a session takes --settings, so `plugin list` and the like pass through; the values
 // are merged into a --settings the caller passed, because the CLI keeps only one.
 function launch(configPath, argv) {
-  const { real, settings, log } = JSON.parse(readFileSync(configPath, "utf8"));
+  const { real, settings, tracing, log } = JSON.parse(readFileSync(configPath, "utf8"));
+  const env = tracing ? { ...withoutTracing(process.env), ...tracing[process.env.DEVCYCLE_DRIVE_TOKEN ? "driven" : "leg"] } : process.env;
   const args = [...argv];
   if (args.includes("-p") || args.includes("--print")) {
     const at = args.indexOf("--settings");
@@ -221,12 +235,12 @@ function launch(configPath, argv) {
     }
     appendFileSync(log, JSON.stringify({ driven: Boolean(process.env.DEVCYCLE_DRIVE_TOKEN) }) + "\n");
   }
-  const spec = spawnSpec(real, args, { env: process.env });
+  const spec = spawnSpec(real, args, { env });
   // A stop signals the whole process group. Gone before `claude`, the launcher would have the driver kill the group
   // while `claude` is still shutting down.
   const outlast = () => {};
   for (const signal of STOP_SIGNALS) process.on(signal, outlast);
-  const r = spawnSync(spec.file, spec.args, { stdio: "inherit", windowsHide: true, ...spec.options });
+  const r = spawnSync(spec.file, spec.args, { env, stdio: "inherit", windowsHide: true, ...spec.options });
   // Before the re-raise below, which the handlers would otherwise swallow.
   for (const signal of STOP_SIGNALS) process.off(signal, outlast);
   if (r.error) throw new Error(`claude did not run: ${r.error.message}`);
@@ -306,12 +320,22 @@ function writeDiff(dir, baseSha, out) {
 
 const load = () => (isWindows() ? null : loadavg());
 
+// A limit's reset can be hours off, so the wait is announced.
+const waitForReset = (who) => (ms) => {
+  console.error(`cycle-bench: ${who} hit a usage limit; waiting ${Math.ceil(ms / 60_000)} min for its reset`);
+  sleepSync(ms);
+};
+
 // Drives one run's sessions in its clone, and whatever driver they leave running.
-function driveSessions({ run, ticket, dir, out, budgetUsd, claude, installed, plugins, model, effort }) {
+function driveSessions({ run, ticket, dir, out, budgetUsd, claude, installed, plugins, model, effort, port }) {
   const runsDir = join(out, "runs");
   const launcherDir = join(out, "launcher");
   const settings = cycleSettings({ path: run.path, plugins });
-  const env = installLauncher({ dir: launcherDir, real: claude, settings, env: legEnv(process.env, runsDir) });
+  const env = installLauncher({
+    dir: launcherDir, real: claude, settings,
+    tracing: { leg: tracingEnv(port), driven: drivenTracingEnv(port) },
+    env: { ...withoutTracing(legEnv(process.env, runsDir)), ...tracingEnv(port) },
+  });
   const driverEnv = Object.fromEntries(Object.entries(env).filter(([key]) => key !== "CLAUDE_CODE_SESSION_ID"));
   const pollMs = Number(process.env.DEVCYCLE_DRIVE_POLL_MS) || DRIVER_POLL_MS;
   const supervised = { installPath: installed.installPath, dir, runsDir, env: driverEnv, pollMs };
@@ -373,10 +397,7 @@ function driveSessions({ run, ticket, dir, out, budgetUsd, claude, installed, pl
         // what follows is a fresh leg that reads the driver's result, not an answer to the old session.
         return { verdict: startedAfterThisLeg && verdict === "question" ? "next" : verdict, error: leg.isError ? leg.text : null };
       },
-      sleep: (ms) => {
-        console.error(`cycle-bench: ${run.id} hit a usage limit; waiting ${Math.ceil(ms / 60_000)} min for its reset`);
-        sleepSync(ms);
-      },
+      sleep: waitForReset(run.id),
     });
   } finally {
     // Nothing keeps spending after its run is over.
@@ -411,6 +432,45 @@ function keepRun({ dir, out, baseSha, rows, driven }) {
   }
 }
 
+// The collector is its own process: this one blocks on every leg and could not answer an export.
+function startCollectorProcess(dir) {
+  const out = join(dir, "spans.jsonl");
+  const ready = join(dir, "collector.json");
+  const child = spawn(process.execPath, [fileURLToPath(import.meta.url), "collect", out, ready, String(process.pid)], { stdio: "ignore", windowsHide: true });
+  child.on("error", () => {});
+  const deadline = Date.now() + COLLECTOR_START_MS;
+  while (!readIfThere(ready).endsWith("\n") && Date.now() < deadline) sleepSync(20);
+  const said = readIfThere(ready).endsWith("\n") ? JSON.parse(readIfThere(ready)) : { error: `no port after ${COLLECTOR_START_MS / 1000} s` };
+  rmSync(ready, { force: true });
+  if (!said.port) {
+    child.kill();
+    throw new PlanBenchError(`the span collector did not start: ${said.error}`);
+  }
+  return {
+    out,
+    port: said.port,
+    stop: () => {
+      sleepSync(DRAIN_MS);
+      child.kill();
+    },
+  };
+}
+
+// Stays up until the runner kills it, or is gone without having done so.
+function collect([out, ready, runner]) {
+  const say = (state) => writeFileSync(ready, `${JSON.stringify(state)}\n`);
+  startCollector({ out, port: 0 }).then(
+    ({ port }) => {
+      say({ port });
+      setInterval(() => { if (!pidExists(Number(runner))) process.exit(0); }, COLLECTOR_PARENT_POLL_MS);
+    },
+    (err) => {
+      say({ error: err.message });
+      process.exitCode = 1;
+    },
+  );
+}
+
 // One run, from its clone to its outcome.json.
 function takeRun({ run, ticket, passDir, manifest, ...context }) {
   const out = join(passDir, run.id);
@@ -419,6 +479,8 @@ function takeRun({ run, ticket, passDir, manifest, ...context }) {
     id: run.id, path: run.path, ticket: run.ticket, model: context.model, effort: context.effort,
     pluginVersion: context.installed.version, claudeCodeVersion: context.claudeCodeVersion, startedAt: now(), loadBefore: load(),
   };
+  // Before the clone and outside the try: a collector that cannot start ends the pass with nothing spent on this run.
+  const collector = startCollectorProcess(out);
   let outcome;
   let dir = null;
   try {
@@ -427,13 +489,19 @@ function takeRun({ run, ticket, passDir, manifest, ...context }) {
     if (run.path !== "plain")
       console.log(`cycle-bench: ${run.id}: interrupting this runner does not stop a detached driver, which keeps spending; stop it with: ` +
         `node "${driverScript(context.installed.installPath)}" --stop --state "${statePathOf(dir)}"`);
-    const { rows, ...driven } = driveSessions({ ...context, run, ticket, dir, out });
+    const { rows, ...driven } = driveSessions({ ...context, run, ticket, dir, out, port: collector.port });
     outcome = keepRun({ dir, out, baseSha: manifest.baseSha, rows, driven });
   } catch (err) {
     // Past the clone the run's spend is unknown, so it counts as having used all it was given.
     outcome = { outcome: "error", error: err.message, usd: dir === null ? 0 : context.budgetUsd, usdSource: null, legs: [], legsUsd: null, driverUsd: null };
+  } finally {
+    collector.stop();
   }
-  return { ...about, ...outcome, endedAt: now(), loadAfter: load() };
+  // null where no such session ran.
+  const legTraced = outcome.legs.length ? existsSync(legMarker(collector.out)) : null;
+  const driverTraced = outcome.driverStartedBy ? existsSync(drivenMarker(collector.out)) : null;
+  const spanWriteError = readIfThere(lostMarker(collector.out)).trim() || null;
+  return { ...about, ...outcome, legTraced, driverTraced, spanWriteError, endedAt: now(), loadAfter: load() };
 }
 
 // readPluginList drops the version and install path, which this runner needs.
@@ -453,17 +521,26 @@ function claudeCodeVersionOf(claude, cwd) {
   return /\d+\.\d+\.\d+/.exec(r.stdout ?? "")?.[0] ?? null;
 }
 
-const KNOWN_FLAGS = { "--manifest": "value", "--pass": "value", "--budget": "value" };
-const RUN_FLAGS = { ...KNOWN_FLAGS, "--go-ahead": "value", "--claude": "value" };
+const PASS_FLAGS = { "--pass": "value", "--budget": "value" };
+const CONSENT_FLAGS = { "--go-ahead": "value", "--claude": "value" };
+const KNOWN_FLAGS = { "--manifest": "value", ...PASS_FLAGS };
+const RUN_FLAGS = { ...KNOWN_FLAGS, ...CONSENT_FLAGS };
+const OVERHEAD_FLAGS = { "--pairs": "value", ...PASS_FLAGS, ...CONSENT_FLAGS };
 
-function readPass(flags, root) {
-  const manifestPath = requireValue(flags, "--manifest");
+// The pass id and budget every subcommand takes, after the one flag of its own.
+function passFlags(flags, root, own) {
+  const ownValue = requireValue(flags, own);
   const passId = requireValue(flags, "--pass", "a pass id");
   const budgetText = requireValue(flags, "--budget", "a dollar amount");
-  if (!manifestPath || !passId || !budgetText) throw new PlanBenchError("--manifest, --pass and --budget are required");
+  if (!ownValue || !passId || !budgetText) throw new PlanBenchError(`${own}, --pass and --budget are required`);
   const budget = Number(budgetText);
   if (!(budget > 0)) throw new PlanBenchError(`--budget ${budgetText}: expected a positive dollar amount`);
   if (!ID.test(passId)) throw new PlanBenchError(`--pass ${passId}: expected lowercase letters, digits and dashes`);
+  return { ownValue, passId, budget, passDir: join(root, BENCH_DIR, "passes", passId) };
+}
+
+function readPass(flags, root) {
+  const { ownValue: manifestPath, passId, budget, passDir } = passFlags(flags, root, "--manifest");
   let manifestText;
   let manifest;
   try { manifestText = readFileSync(manifestPath, "utf8"); } catch { throw new PlanBenchError(`no manifest at ${manifestPath}`); }
@@ -476,18 +553,42 @@ function readPass(flags, root) {
   });
   const totalUsd = cents(sum(runs.map((r) => r.expectedUsd)));
   const token = goAheadToken({ manifestText, answersTexts: tickets, arms: runs.map((r) => r.id), passId, budget, totalUsd });
-  return { manifest, runs, tickets, budget, passId, totalUsd, token, passDir: join(root, BENCH_DIR, "passes", passId) };
+  return { manifest, runs, tickets, budget, passId, totalUsd, token, passDir };
+}
+
+const passDirTaken = (passDir) =>
+  existsSync(passDir) && readdirSync(passDir).length > 0 ? [`pass directory ${passDir} already holds a run; pick a new --pass id`] : [];
+
+function report(problems) {
+  for (const problem of problems) console.error(`cycle-bench: ${problem}`);
+  return problems.length > 0;
 }
 
 // What would make a pass die after money is spent; prints each problem and says whether there was one.
 function refusedByPreflight({ manifest, passDir }) {
   const git = (...args) => spawnSync("git", ["-C", manifest.repoPath, ...args], { stdio: "ignore", windowsHide: true }).status === 0;
-  const problems = [];
-  if (existsSync(passDir) && readdirSync(passDir).length > 0) problems.push(`pass directory ${passDir} already holds a run; pick a new --pass id`);
+  const problems = passDirTaken(passDir);
   if (!git("rev-parse", "--git-dir")) problems.push(`repoPath ${manifest.repoPath} is not a git repository`);
   else if (!git("cat-file", "-e", `${manifest.baseSha}^{commit}`)) problems.push(`baseSha ${manifest.baseSha} does not exist in ${manifest.repoPath}`);
-  for (const problem of problems) console.error(`cycle-bench: ${problem}`);
-  return problems.length > 0;
+  return report(problems);
+}
+
+function refuseDriven(sub) {
+  if (process.env.DEVCYCLE_DRIVE_TOKEN) throw new PlanBenchError(`${sub} never starts inside a driven session: a paid run needs the user's go-ahead in an interactive session (estimate is still allowed)`);
+}
+
+// The claude to spend with, or null when this pass was not given the go-ahead for what it was just shown.
+function approvedClaude(flags, token) {
+  if (requireValue(flags, "--go-ahead", "the go-ahead token the estimate printed") !== token) {
+    console.log("no go-ahead: show the user this estimate, and rerun with --go-ahead <token> only once they approve this pass");
+    return null;
+  }
+  const bin = requireValue(flags, "--claude", "a claude binary") ?? "claude";
+  if (process.env.PLAN_BENCH_STUB_ONLY && !("--claude" in flags)) throw new PlanBenchError("refusing to launch the real claude: PLAN_BENCH_STUB_ONLY is set; pass --claude <stub>");
+  // Resolved before any launcher is on PATH, so a launcher can never start itself.
+  const found = resolveCommand(bin, { env: process.env });
+  if (!found) throw new PlanBenchError(`no claude binary at ${bin}`);
+  return resolve(found);
 }
 
 function estimateText({ runs, totalUsd, budget, passId, token }) {
@@ -508,6 +609,9 @@ function outcomeLine(o, run) {
   const notes = [
     o.driverStartedBy === "runner" ? "the runner started the driver" : null,
     o.driverThroughLauncher === false ? "no driver session went through the launcher, so none got the run's plugin options" : null,
+    o.legTraced === false ? "no spans arrived from a leg session" : null,
+    o.driverTraced === false ? "no spans arrived from a driver session" : null,
+    o.spanWriteError ? `the span collector could not write every span: ${o.spanWriteError.slice(0, 200)}` : null,
     o.usdSource === "legs-and-driver" && o.sessions !== null
       ? `no cost-state record for ${o.sessions - o.sessionsWithCostState} of ${o.sessions} sessions, so the dollars are what the legs and the driver reported`
       : null,
@@ -526,21 +630,13 @@ function estimate(argv, root) {
 
 // The paid subcommand. The order of the refusals is the consent contract: nothing is spent before the last one passed.
 function run(argv, root) {
-  if (process.env.DEVCYCLE_DRIVE_TOKEN) throw new PlanBenchError("run never starts inside a driven session: a paid run needs the user's go-ahead in an interactive session (estimate is still allowed)");
+  refuseDriven("run");
   const { flags } = parseFlags(argv, RUN_FLAGS);
   const pass = readPass(flags, root);
   if (refusedByPreflight(pass)) return 2;
   console.log(estimateText(pass));
-  if (requireValue(flags, "--go-ahead", "the go-ahead token the estimate printed") !== pass.token) {
-    console.log("no go-ahead: show the user this estimate, and rerun with --go-ahead <token> only once they approve this pass");
-    return 3;
-  }
-  const bin = requireValue(flags, "--claude", "a claude binary") ?? "claude";
-  if (process.env.PLAN_BENCH_STUB_ONLY && !("--claude" in flags)) throw new PlanBenchError("refusing to launch the real claude: PLAN_BENCH_STUB_ONLY is set; pass --claude <stub>");
-  // Resolved before any launcher is on PATH, so a launcher can never start itself.
-  const found = resolveCommand(bin, { env: process.env });
-  if (!found) throw new PlanBenchError(`no claude binary at ${bin}`);
-  const claude = resolve(found);
+  const claude = approvedClaude(flags, pass.token);
+  if (claude === null) return 3;
   const installed = installedDevcycle(claude, root);
   const list = readPluginList({ bin: claude, cwd: root });
   if (!installed || !list.ok) throw new PlanBenchError("cannot read the installed devcycle from `claude plugin list --json`");
@@ -569,12 +665,112 @@ function run(argv, root) {
   return 0;
 }
 
+const bashCalls = (file) =>
+  new Set(jsonlRows(file)
+    .flatMap((row) => (row.type === "assistant" ? row.message?.content ?? [] : []))
+    .filter((block) => block.type === "tool_use" && block.name === "Bash")
+    .map((block) => block.id)).size;
+
+// One session on the benchmark's leg loop, its stream kept in `log`. Its times are unknown unless it ran whole in one leg.
+function overheadSession({ claude, cwd, env, budgetUsd, log }) {
+  let spawned = 0;
+  let calls = 0;
+  let times = null;
+  const result = runLegs({
+    prompt: OVERHEAD_PROMPT, answers: [], budgetUsd, legCap: 1, sleep: waitForReset("overhead"),
+    classify: ({ leg }) => ({ verdict: leg.isError ? "error" : "end:done", error: leg.isError ? leg.text : null }),
+    spawnLeg: ({ prompt, resume, maxBudgetUsd }) => {
+      const args = legArgs({ prompt, resume, pluginDir: null, settings: {}, model: OVERHEAD_MODEL, maxBudgetUsd });
+      const stdout = spawnClaude(claude, args, { cwd, env });
+      spawned += 1;
+      writeFileSync(log, stdout);
+      calls = bashCalls(log);
+      const { durationMs, durationApiMs } = parseLeg(stdout);
+      times = { durationMs, durationApiMs };
+      return stdout;
+    },
+  });
+  const whole = result.outcome === "done" && spawned === 1;
+  return { calls, ...(whole ? times : { durationMs: null, durationApiMs: null }), usd: sum(result.legs.map((l) => l.costUsd)), error: result.error };
+}
+
+// The paid pairs, under run's spend rules: a pair starts only while its expected cost still fits.
+function overheadPairs({ claude, passDir, budget, pairs }) {
+  const runsDir = join(passDir, "runs");
+  mkdirSync(runsDir, { recursive: true });
+  const collector = startCollectorProcess(passDir);
+  const measured = [];
+  try {
+    const cwd = makeTempDir("cycle-bench-overhead-");
+    const off = withoutTracing(legEnv(process.env, runsDir));
+    const env = { off, on: { ...off, ...tracingEnv(collector.port) } };
+    const runs = Array.from({ length: pairs }, (_, i) => ({ id: `pair-${i + 1}`, expectedUsd: 2 * OVERHEAD_SESSION_USD }));
+    runAll({ runs, budget }, {
+      runOne: (_, { budgetUsd }) => {
+        // Alternating, so a machine that slows down or speeds up does not count for or against tracing.
+        const order = measured.length % 2 ? ["on", "off"] : ["off", "on"];
+        const legs = {};
+        let usd = 0;
+        for (const mode of order) {
+          const log = join(passDir, `pair-${measured.length + 1}-${mode}.jsonl`);
+          legs[mode] = overheadSession({ claude, cwd, env: env[mode], budgetUsd: budgetUsd - usd, log });
+          usd += legs[mode].usd;
+        }
+        const calls = legs.off.calls === legs.on.calls && legs.off.calls > 0 ? legs.off.calls : null;
+        measured.push({ order, calls, off: legs.off, on: legs.on, usd });
+        return { usd };
+      },
+    });
+  } finally {
+    collector.stop();
+  }
+  return measured;
+}
+
+// Without the go-ahead token it only shows the estimate, which is how the token is got.
+function overhead(argv, root) {
+  refuseDriven("overhead");
+  const { flags } = parseFlags(argv, OVERHEAD_FLAGS);
+  const { ownValue, passId, budget, passDir } = passFlags(flags, root, "--pairs");
+  const pairs = Number(ownValue);
+  if (!(Number.isInteger(pairs) && pairs > 0)) throw new PlanBenchError(`--pairs ${ownValue}: expected a positive whole number`);
+  if (report(passDirTaken(passDir))) return 2;
+  const totalUsd = cents(pairs * 2 * OVERHEAD_SESSION_USD);
+  const token = goAheadToken({ manifestText: "overhead", answersTexts: [OVERHEAD_PROMPT], arms: [OVERHEAD_MODEL, String(pairs)], passId, budget, totalUsd });
+  console.log([
+    `estimate: $${totalUsd.toFixed(2)} for pass ${passId} (budget $${budget.toFixed(2)}): ${pairs} pairs of ${OVERHEAD_MODEL} sessions, ` +
+      `$${OVERHEAD_SESSION_USD.toFixed(2)} expected per session`,
+    ...(totalUsd > budget ? ["The estimate is over the budget: a pair whose expected dollars no longer fit what is left is dropped."] : []),
+    `go-ahead: ${token}`,
+  ].join("\n"));
+  const claude = approvedClaude(flags, token);
+  if (claude === null) return 3;
+  const measured = overheadPairs({ claude, passDir, budget, pairs });
+  const summary = overheadOf(measured);
+  const usd = sum(measured.map((p) => p.usd));
+  const result = {
+    model: OVERHEAD_MODEL, claudeCodeVersion: claudeCodeVersionOf(claude, root), pairsAsked: pairs, ...summary,
+    usd: Math.round(usd * 10_000) / 10_000, measured,
+  };
+  writeFileSync(join(passDir, "overhead.json"), `${JSON.stringify(result, null, 2)}\n`);
+  const error = measured.flatMap((p) => [p.off.error, p.on.error]).find(Boolean);
+  if (error) console.log(`a session failed: ${error.slice(0, 200)}`);
+  const perCall = summary.perCallMs === null ? "unknown" : `${summary.perCallMs.toFixed(1)} ms`;
+  console.log(`tracing overhead: ${perCall} per tool call (median extra time outside the API), ${summary.pairs} of ${pairs} pairs measured, $${usd.toFixed(2)}`);
+  console.log(`pass ${passId}: ${passDir}`);
+  return 0;
+}
+
 const SUBCOMMANDS = {
   estimate: (argv) => estimate(argv, gitToplevel(process.cwd())),
   run: (argv) => run(argv, gitToplevel(process.cwd())),
+  overhead: (argv) => overhead(argv, gitToplevel(process.cwd())),
   launch: ([config, ...args]) => launch(config, args),
+  collect,
 };
-const USAGE = "usage: cycle-bench.mjs <estimate|run> --manifest <path> --pass <id> --budget <usd> [run: --go-ahead <token> --claude <bin>]";
+const USAGE =
+  "usage: cycle-bench.mjs <estimate|run> --manifest <path> --pass <id> --budget <usd> [run: --go-ahead <token> --claude <bin>]\n" +
+  "       cycle-bench.mjs overhead --pairs <n> --pass <id> --budget <usd> [--go-ahead <token> --claude <bin>]";
 
 function main(argv) {
   const [sub, ...rest] = argv;
@@ -591,4 +787,8 @@ function main(argv) {
 }
 
 // The budget-watch worker shares the main thread's argv, so it must not run the command again.
-if (isMainThread && isMain(import.meta.url, process.argv[1])) process.exit(main(process.argv.slice(2)));
+if (isMainThread && isMain(import.meta.url, process.argv[1])) {
+  const status = main(process.argv.slice(2));
+  // `collect` gives none: it stays up, serving.
+  if (status !== undefined) process.exit(status);
+}
