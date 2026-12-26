@@ -102,16 +102,35 @@ test("a listing that fails is unavailable, never no leftovers, and the CLI says 
   assert.equal(formatUnavailable("x"), "devcycle: this machine's processes cannot be listed, so leftover process groups cannot be checked: x. Nothing was killed.");
 });
 
+// A cold PowerShell start can outlast the listing's own limit, which the leftover hook's five seconds
+// set. These tests are about a listing that arrives, so on Windows that one failure, and no other, is
+// asked again, and each repeat is printed.
+function arrivedListing(t, opts) {
+  const deadline = Date.now() + 60_000;
+  for (;;) {
+    const listing = platform.listProcesses(opts);
+    const slowStart = platform.isWindows() && !listing.ok && /through PowerShell.*ETIMEDOUT/.test(listing.reason);
+    if (!slowStart || Date.now() >= deadline) return listing;
+    t.diagnostic(`asked again: ${listing.reason}`);
+  }
+}
+
 test("the real listing sees a bounded child in its own group, and no leftover while it leads", async (t) => {
-  const sh = platform.shCommand("sleep 10");
+  const sh = platform.shCommand("sleep 90");
   const child = spawn(sh.file, sh.args, { detached: true, stdio: "ignore", windowsHide: true });
   await new Promise((resolve) => child.once("spawn", resolve));
   const target = platform.treeTarget(child, { viaMsysSh: true });
   t.after(() => { try { platform.signalTree(target, "SIGKILL"); } catch { /* already gone */ } });
-  const listing = platform.listProcesses();
+  const listing = arrivedListing(t);
   assert.equal(listing.ok, true, listing.reason);
   assert.ok(listing.rows.some((p) => p.pgid === target.pgid), "the child's group is listed");
   assert.equal(leftoverGroups(listing.rows).some((g) => g.pgid === target.pgid), false);
+});
+
+test("the real listing arrives in an environment holding little more than PATH", { skip: process.platform !== "win32" && "Windows only: PowerShell needs PSModulePath" }, (t) => {
+  const listing = arrivedListing(t, { env: { PATH: process.env.PATH, SystemRoot: process.env.SystemRoot } });
+  assert.equal(listing.ok, true, listing.reason);
+  assert.ok(listing.rows.length > 0);
 });
 
 test("run directly it exits 0", () => {

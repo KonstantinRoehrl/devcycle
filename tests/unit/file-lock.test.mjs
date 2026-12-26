@@ -5,21 +5,28 @@ import { join } from "node:path";
 import childProcess, { spawn, spawnSync } from "node:child_process";
 import { syncBuiltinESMExports } from "node:module";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
+import { deadPid } from "./helpers.mjs";
 import { LockTimeoutError, lstartFromTicks, processStartTime, isLiveHolder, startedAsRecorded, withFileLock } from "../../scripts/file-lock.mjs";
 
 const LOCK_MODULE = new URL("../../scripts/file-lock.mjs", import.meta.url).href;
 const ATOMIC_MODULE = new URL("../../scripts/atomic-write.mjs", import.meta.url).href;
 
-// A pid that was alive a moment ago and is not now: the shape a killed lock holder leaves behind.
-const deadPid = () => spawnSync(process.execPath, ["-e", "0"]).pid;
+// A pid that was alive a moment ago and is not now. Only the start-time test needs one; every other
+// test takes deadPid, which no process can be given.
+const exitedPid = () => spawnSync(process.execPath, ["-e", "0"]).pid;
 
-// Windows hands a freed pid to a new process quickly, so one dead pid can be live again by the time
-// it is read; a reading that is never null across several fresh dead pids is the bug.
+// Windows hands a freed pid to a new process quickly, so one exited pid can be live again by the time
+// it is read; a reading that is never null across several fresh exited pids is the bug.
 test("processStartTime: a live pid has a start time, a finished one has none", () => {
   assert.match(processStartTime(process.pid) ?? "", /\d{4}/);
   const readings = [];
-  for (let attempt = 0; attempt < 5 && readings.at(-1) !== null; attempt++) readings.push(processStartTime(deadPid()));
-  assert.equal(readings.at(-1), null, `every dead pid read a start time: ${readings.join(", ")}`);
+  for (let attempt = 0; attempt < 5 && readings.at(-1) !== null; attempt++) readings.push(processStartTime(exitedPid()));
+  assert.equal(readings.at(-1), null, `every exited pid read a start time: ${readings.join(", ")}`);
+});
+
+test("deadPid names no process", () => {
+  assert.equal(isLiveHolder({ pid: deadPid(), startTime: null }), false);
+  assert.equal(processStartTime(deadPid()), null);
 });
 
 test("processStartTime: one process reads the same start time whatever the caller's timezone and locale", () => {

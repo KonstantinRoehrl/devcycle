@@ -5,6 +5,27 @@ reversal have somewhere to point. Newest first. Each entry: the decision, why, a
 supersedes. Historical documents (the dry-run report, platform notes, the founding spec)
 are evidence of their moment — they get a forward pointer here, never a rewrite.
 
+## 2026-12-26 — The Windows unit tests stay before merge, and their known flakes are fixed at the cause (#788)
+
+**Decision:** `validate.yml` keeps running the Windows unit tests on every code change before it merges, with the same shards, tiers, tree reuse and required check. The failures whose cause is known are fixed there:
+
+- `workflows/lib/platform.js` gives each PowerShell start a `PSModulePath` when the caller's environment has none. Without one, PowerShell can hang until its limit, 15 s for each start-time read.
+- A starter of the unattended driver waits up to 15 s, not 2 s, for another starter's reclaim (`scripts/drive-lock.mjs`), and tries once more when its own process query used up that wait.
+- Three kinds of test no longer depend on luck: a report and a dispatch falling in the same second, a cold process listing finishing within the leftover hook's 4 s, and an exited process's pid staying unused.
+
+**Why:** between 2026-12-13 and 2026-12-26 Windows caught three product defects before merge that Linux could not see: the commit proof ran uncommitted source, every evidence capture exited 1, and a directory in place of an advisor transcript was not reported as unreadable (a feature since removed). The first two are in the path of every gated task. Of 22 Windows-only failed shards, 14 were real and 8 flaky; another 12 shards timed out, pushed over the limit by the PowerShell hang together with the size of the suite and slow runners. The cost: in 82 runs whose first attempt was green, Windows finished a median 243 s after every other job (361 s at the 90th percentile); 22 of 114 runs with Windows tests were red for Windows alone; and at least ten commits exist only because of it. Runner time is free for a public repository.
+
+**Not chosen:**
+
+- Running Windows after the merge to `dev`: PRs would not wait, but `dev` could be red until a Windows defect is fixed.
+- Running it only for releases and weekly: a failure could come from a week of merges.
+- Dropping it: Windows support would be untested.
+- A small set of Windows tests: the three defects were in ordinary scripts, and no rule was found that would have picked their tests.
+
+**Exception to rule C-4** ([What CI must contain](#2026-12-12--what-ci-must-contain-and-how-it-is-run-576)): the `task-intake` test that a report bound for review starts the gate failed once on Windows, for a reason not found. It is neither fixed nor skipped, since a skip would lose its Windows coverage over one failure. #790 tracks it with its likely cause: `atomicWrite` fails on Windows while another process reads the file.
+
+**Corrects:** the reason in [A Windows test shard times out after 19 minutes](#2026-12-25--a-windows-test-shard-times-out-after-19-minutes-751). The shards were slow not only because the suite had grown: the PowerShell hang added to it. The 19 minutes stay until runs after this change have been measured.
+
 ## 2026-12-26 — The task-size bound is estimated, enforced at the plan gate and compared at the commit (#669)
 
 Phase 2 of #669, for the bound decided in phase 1 (the entry below).

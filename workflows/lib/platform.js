@@ -175,6 +175,13 @@ function powershell(env) {
   return envValue(env, "DEVCYCLE_POWERSHELL") || (root ? path.win32.join(root, "System32", "WindowsPowerShell", "v1.0", "powershell.exe") : "powershell.exe");
 }
 
+// Windows PowerShell started without PSModulePath can hang before it runs its command, so a caller's bare
+// environment gets PowerShell's own module folder; a path the caller set is kept.
+function powershellEnv(env) {
+  if (envValue(env, "PSMODULEPATH")) return env;
+  return { ...env, PSModulePath: path.win32.join(systemRoot(env), "System32", "WindowsPowerShell", "v1.0", "Modules") };
+}
+
 // Judged by stdout alone: PowerShell's exit code for a missing pid depends on how the expression is
 // written, and its error text is localized. Nothing on stdout — no such pid, another user's process,
 // a PowerShell that cannot run or timed out — is null.
@@ -182,7 +189,7 @@ function readWindowsStart(pid, env) {
   if (!Number.isInteger(pid)) return null;
   const command = `$p = Get-Process -Id ${pid} -ErrorAction SilentlyContinue; if ($p) { $p.StartTime.ToUniversalTime().Ticks }`;
   const r = spawnSync(powershell(env), ["-NoProfile", "-NonInteractive", "-Command", command],
-    { encoding: "utf8", windowsHide: true, timeout: POWERSHELL_TIMEOUT_MS });
+    { encoding: "utf8", env: powershellEnv(env), windowsHide: true, timeout: POWERSHELL_TIMEOUT_MS });
   const ticks = (r.stdout ?? "").trim();
   return /^\d+$/.test(ticks) ? lstartFromTicks(ticks) : null;
 }
@@ -516,7 +523,7 @@ function listProcesses(opts) {
     }
     const msys = msysRows(o);
     const r = o.spawnSync(powershell(o.env), ["-NoProfile", "-NonInteractive", "-Command", CIM_LISTING],
-      { encoding: "utf8", windowsHide: true, timeout: WINDOWS_LISTING_TIMEOUT_MS, maxBuffer: 64 * 1024 * 1024 });
+      { encoding: "utf8", env: powershellEnv(o.env), windowsHide: true, timeout: WINDOWS_LISTING_TIMEOUT_MS, maxBuffer: 64 * 1024 * 1024 });
     if (r.error || r.status !== 0) return { ok: false, reason: failed("Get-CimInstance Win32_Process through PowerShell", r) };
     return { ok: true, rows: joinWindowsRows(msys, parseCimProcesses(r.stdout)) };
   } catch (err) {
@@ -528,5 +535,5 @@ module.exports = {
   listProcesses, parsePosixPs, parseCimProcesses, joinWindowsRows,
   resolveCommand, spawnSpec, promptArgs, quoteCmdShimArg, systemRoot, projectSlug, toPosixPath, repoPath,
   currentPlatform, isWindows, shCommand, parseMsysPs, treeTarget, signalTree, treeAlive, killChildTree, processStartTime, lstartFromTicks, startTimeMatches, pidExists, holderAlive, readMachineId, readBootId, gitRootFromExecPath, msysTool,
-  FAKE_BIN_MARKER, GUARDED_TOOLS,
+  FAKE_BIN_MARKER, GUARDED_TOOLS, POWERSHELL_TIMEOUT_MS,
 };

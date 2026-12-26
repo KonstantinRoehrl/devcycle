@@ -2,15 +2,15 @@
 // a "live" holder is this test process itself, alive for the whole test.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { join } from "node:path";
 import { hostname } from "node:os";
-import { spawn, spawnSync } from "node:child_process";
+import childProcess, { spawn } from "node:child_process";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { DRIVE_LOCK_REL, acquireDriveLock, driveLockUnavailable, driveTokenHash, holdsDriveToken, lockNamesState, readLiveDriveLock, releaseDriveLock } from "../../scripts/drive-lock.mjs";
 import { processStartTime } from "../../scripts/file-lock.mjs";
-import { slowTier } from "./helpers.mjs";
+import { deadPid, slowTier } from "./helpers.mjs";
 
 const DRIVE_LOCK_MODULE = new URL("../../scripts/drive-lock.mjs", import.meta.url).href;
 const paths = (dir) => ({ statePath: join(dir, ".devcycle", "state.md"), logPath: join(dir, ".devcycle", "drive.log") });
@@ -19,8 +19,6 @@ function writeLock(dir, holder, path = lockFile(dir)) {
   mkdirSync(join(dir, ".devcycle"), { recursive: true });
   writeFileSync(path, typeof holder === "string" ? holder : JSON.stringify(holder));
 }
-// The pid of a process that has already exited.
-const deadPid = () => spawnSync(process.execPath, ["-e", ""]).pid;
 const EPOCH = "Thu Jan  1 00:00:00 1970";
 const staleHolder = () => ({ pid: deadPid(), startTime: EPOCH, hostname: hostname(), state: "s", log: "l" });
 
@@ -174,6 +172,67 @@ test("a reclaim mutex its dead owner left behind fails closed, naming both files
   writeLock(dir, staleHolder());
   writeLock(dir, { pid: deadPid(), startTime: EPOCH, hostname: hostname() }, `${lockFile(dir)}.reclaim`);
   assert.throws(() => acquireDriveLock(dir, paths(dir)), /a starter died while reclaiming .*drive\.lock; if no driver runs, remove .*drive\.lock\.reclaim/);
+  assert.equal(readLiveDriveLock(dir), null);
+});
+
+// What this process leaves at the reclaim mutex while `pid` holds it.
+const holdReclaim = (dir, pid) => {
+  const mutex = `${lockFile(dir)}.reclaim`;
+  writeLock(dir, { pid, startTime: processStartTime(pid), hostname: hostname() }, mutex);
+  return () => rmSync(mutex, { force: true });
+};
+
+test("a starter waits out a reclaim that takes three seconds, then takes the lock", async () => {
+  const dir = makeTempDir("drive-lock-");
+  writeLock(dir, staleHolder());
+  const endReclaim = holdReclaim(dir, process.pid);
+  const child = spawn(process.execPath, ["--input-type=module", "-e", `
+    import { acquireDriveLock } from ${JSON.stringify(DRIVE_LOCK_MODULE)};
+    process.stdout.write("started ");
+    process.stdout.write(acquireDriveLock(${JSON.stringify(dir)}, { statePath: "s", logPath: "l" }).ok ? "ok" : "held");`],
+  { stdio: ["ignore", "pipe", "inherit"] });
+  let out = "";
+  child.stdout.on("data", (d) => { out += d; });
+  child.stdout.once("data", () => setTimeout(endReclaim, 3000));
+  await new Promise((resolve) => child.on("close", resolve));
+  assert.equal(out, "started ok");
+});
+
+test("a starter whose one look at the reclaimer used up the whole wait tries once more", (t) => {
+  const dir = makeTempDir("drive-lock-");
+  writeLock(dir, staleHolder());
+  const endReclaim = holdReclaim(dir, process.ppid);
+  const { now } = Date;
+  const { spawnSync: run } = childProcess;
+  let late = 0;
+  t.mock.method(Date, "now", () => now() + late);
+  // The look is a process query. This one takes a minute and says nothing, and the reclaim ends meanwhile.
+  t.mock.method(childProcess, "spawnSync", (file, args, options) => {
+    if (!args.some((arg) => new RegExp(`\\b${process.ppid}\\b`).test(arg))) return run(file, args, options);
+    late = 60_000;
+    endReclaim();
+    return { status: null, stdout: "", stderr: "", error: new Error("ETIMEDOUT") };
+  });
+  const r = acquireDriveLock(dir, paths(dir));
+  assert.equal(r.ok, true);
+  assert.equal(late, 60_000, "the reclaimer was never looked at");
+  releaseDriveLock(dir, r.lock);
+});
+
+test("a starter gives up on a live reclaimer that outlasts the wait, and takes no lock", (t) => {
+  const dir = makeTempDir("drive-lock-");
+  writeLock(dir, staleHolder());
+  const endReclaim = holdReclaim(dir, process.pid);
+  const { now } = Date;
+  let polls = 0;
+  t.mock.method(Date, "now", () => now() + polls * 5_000);
+  // Each poll takes five seconds of the mocked clock and none of the real one. The reclaim ends after
+  // a hundred, so a lock that never gives up takes it and fails here instead of looping forever.
+  t.mock.method(Atomics, "wait", () => {
+    if (++polls === 100) endReclaim();
+    return "timed-out";
+  });
+  assert.throws(() => acquireDriveLock(dir, paths(dir)), /another starter has been reclaiming .*drive\.lock for \d+ ms/);
   assert.equal(readLiveDriveLock(dir), null);
 });
 
