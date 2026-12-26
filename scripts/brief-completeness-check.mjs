@@ -2,22 +2,27 @@
 // Pre-flight check for a devcycle plan: every "### Task N" block must carry the required
 // dispatch fields, the Evidence value must name a valid class, a red-green task that creates a
 // non-test source file must carry a stub step, a red-green task must pin its failing test code in a
-// fenced block, a Detail line must say why, "## Dispatch Map" must list every task (outside a draft), every
+// fenced block and list a test file in Files (or say why not), a Detail line must say why, "## Dispatch Map" must list every task (outside a draft), every
 // pinned gate command must run the repo's required checks, and a Files block must meet the repo's gate rules (devcycle's own: an edited budgeted file lists the size baselines it trips and the decisions log
 // that holds them), and a git command a step prescribes that the dispatch guard denies an
 // implementer is reported as a note, never a failure. In a plan of two or more tasks a red-green or
-// green-green task must also resolve a test command of its own, never the plan's gate. Modeled on wave-disjointness-check.mjs; a
-// brief missing a field makes the implementer guess. See references/evidence.md and playbooks/planning-waves.md.
+// green-green task must also resolve a test command of its own, never the plan's gate, and
+// step-commands.mjs holds the baseline-step and repo-wide step-command rules.
+// Modeled on wave-disjointness-check.mjs; a brief missing a field makes the implementer guess.
+// See references/evidence.md and playbooks/planning-waves.md.
 import { readFileSync, existsSync } from "node:fs";
 import { extname, join } from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import {
   taskBlocks, parseDispatchMap, dispatchMapWaves, filesFieldValue, fieldValue, verificationGate, verificationGateField, conventionCommand,
-  createdFiles, isTestPath, lineFences, fencedBlocks, isRedGreen, taskFileMap, taskTestCommand,
+  createdFiles, testFiles, lineFences, fencedBlocks, isRedGreen, taskFileMap, taskTestCommand,
 } from "./task-files.mjs";
+import { SHELL_FENCE_INFO, COMMAND_LINE_RE, briefCommands, logicalLines, baselineErrors, wideCommandNotes } from "./step-commands.mjs";
 import { gateRuleGaps, gapRemedy, gapSubject, loadGateRules } from "./gate-rules-check.mjs";
 import { isMain } from "./is-main.mjs";
+import { testFileClass } from "./generated-paths.mjs";
+import { SOURCE_EXTENSIONS } from "./hygiene-scanners.mjs";
 
 const REQUIRED_FIELDS = ["Files", "Interfaces", "Dependencies", "Evidence", "Quality constraints"];
 // The evidence classes references/evidence.md defines; evidence-completeness-check.mjs reads them here too.
@@ -92,35 +97,20 @@ function gateLineErrors(planText) {
 // most hits on real plans quote a denied spelling rather than prescribe it (docs/decisions/README.md).
 const GUARD_HOOK = fileURLToPath(new URL("../hooks/block-destructive-git.mjs", import.meta.url));
 const GUARDED_ORIGIN = "devcycle:implementer";
-const SHELL_FENCE_INFO = new Set(["bash", "sh", "zsh", "shell", "console"]);
-const CODE_SPAN_RE = /(?<!`)(`+)(?!`)(.+?)(?<!`)\1(?!`)/g;
 const GIT_WORD_RE = /\bgit\b/;
 const EVIDENCE_LINE_RE = /^\*\*Evidence:\*\*/;
 
-// Every inline code span, and every line of a shell fence, that names git. Other fences hold test
-// code whose git runs through execFileSync, which a Bash hook never sees. The task's convention
-// command is skipped on its **Evidence:** line only, where the capture helper runs it as its own
-// child process; a step that has the implementer type it is still scanned.
+// Every prescribed command that names git; a fence that is not a shell's holds test code whose git runs
+// through execFileSync, which a Bash hook never sees. The task's convention command is skipped on its
+// **Evidence:** line only, where the capture helper runs it as its own child process; a step that has the
+// implementer type it is still scanned.
 function prescribedGitCommands(block) {
   const convention = conventionCommand(fieldValue(block, "Evidence") ?? "");
-  const found = [];
-  const fences = lineFences(block);
-  for (const [i, line] of block.split("\n").entries()) {
-    const fence = fences[i];
-    if (fence) {
-      if (i !== fence.open && i !== fence.close && SHELL_FENCE_INFO.has(fence.info)) {
-        const command = line.trim().replace(/^\$\s+/, "");
-        if (command && !command.startsWith("#")) found.push(command);
-      }
-      continue;
-    }
-    const runByCapture = EVIDENCE_LINE_RE.test(line) ? convention : null;
-    for (const span of line.matchAll(CODE_SPAN_RE)) {
-      const command = span[2].trim();
-      if (command !== runByCapture) found.push(command);
-    }
-  }
-  return [...new Set(found)].filter((command) => GIT_WORD_RE.test(command));
+  const lines = block.split("\n");
+  const commands = briefCommands(block)
+    .filter(({ line, command }) => command !== convention || !EVIDENCE_LINE_RE.test(lines[line]))
+    .map(({ command }) => command);
+  return [...new Set(commands)].filter((command) => GIT_WORD_RE.test(command));
 }
 
 function guardDenial(command, { repoRoot, hookPath = GUARD_HOOK }) {
@@ -165,8 +155,6 @@ export function guardDenialNotes(blocks, { repoRoot, hookPath = GUARD_HOOK }) {
 // missing-module error that passes vacuously once the file exists (references/evidence.md § The
 // three evidence classes). Code extensions only: a created doc, fixture or config never runs, and a
 // `.d.ts` declaration file has no runtime to stub.
-const SOURCE_EXTENSIONS = new Set([".mjs", ".cjs", ".js", ".jsx", ".ts", ".tsx", ".mts", ".cts", ".py",
-  ".rb", ".go", ".rs", ".java", ".kt", ".swift", ".sh"]);
 const DECLARATION_FILE_RE = /\.d\.[mc]?ts$/i;
 const STUB_RE = /\bstub/i;
 
@@ -174,12 +162,36 @@ function stubErrors(num, block) {
   if (!isRedGreen(block)) return [];
   const files = filesFieldValue(block);
   if (!files) return [];
-  const created = [...createdFiles(files)].filter((path) => SOURCE_EXTENSIONS.has(extname(path).toLowerCase()) && !DECLARATION_FILE_RE.test(path) && !isTestPath(path));
+  const created = [...createdFiles(files)].filter((path) => SOURCE_EXTENSIONS.has(extname(path).toLowerCase()) && !DECLARATION_FILE_RE.test(path) && testFileClass(path) === null);
   if (created.length === 0 || STUB_RE.test(block.replace(files, ""))) return [];
   return [
     `Task ${num}: **Evidence:** red-green creates ${created[0]} but no step writes a stub for it — add a step before the ` +
       "failing test that writes a minimal stub, so the red is an assertion failure rather than a missing module " +
       "(references/evidence.md § The three evidence classes)",
+  ];
+}
+
+// #545: the implementer touches only the listed files, so a test file left out is one it may not write.
+// Outside `Test:` only a code file counts, not a fixture or doc under a test directory.
+// A fenced override line is a quoted example, not a declaration.
+const TEST_OVERRIDE_RE = /^\s*-\s*Test-file override:\s*(.*)$/;
+// Languages tests are written in that SOURCE_EXTENSIONS, read by other scans, does not list: pgTAP, bats, Gherkin.
+const TEST_ONLY_EXTENSIONS = new Set([".sql", ".bats", ".feature"]);
+
+function testFileErrors(num, block, files) {
+  if (!isRedGreen(block)) return [];
+  const fences = lineFences(block);
+  const override = block.split("\n").map((line, i) => (fences[i] ? null : line.match(TEST_OVERRIDE_RE))).find(Boolean);
+  if (override) return override[1].trim() ? [] : [`Task ${num}: malformed override (needs "- Test-file override: <reason>")`];
+  const field = filesFieldValue(block);
+  const isTestCode = (path) => {
+    const ext = extname(path).toLowerCase();
+    return (SOURCE_EXTENSIONS.has(ext) || TEST_ONLY_EXTENSIONS.has(ext)) && testFileClass(path) !== null;
+  };
+  if (!field || testFiles(field).size > 0 || files.some(isTestCode)) return [];
+  return [
+    `Task ${num}: **Evidence:** red-green lists no test file in **Files:** — add a \`Test:\` entry, or a \`- Test-file override: <reason>\` line ` +
+      "when its tests sit inside a listed source file (references/plan-task-format.md § The task block)",
   ];
 }
 
@@ -223,7 +235,6 @@ const NON_TEST_FENCE_INFO = new Set([
   "bat", "cmd", "batch", "ksh", "dash", "fish", "output", "stdout", "stderr", "log", "tap",
 ]);
 const JUDGED_BY_LINES_INFO = new Set(["", "text", "plaintext", "txt"]);
-const COMMAND_LINE_RE = /^(?:\$\s+)?(?:[A-Za-z_]\w*=\S*\s+)*(?:node|npm|npx|pnpm|yarn|bun|deno|python3?|pytest|go|cargo|git|make|sh|bash|env|claude|jest|vitest|tsc|php|composer|dotnet|mvn|gradle|ruby|rspec|cd)(?:\s|$)/;
 // What a test runner prints, per runner. node: the ✖ ✔ ℹ ▶ marks, TAP `ok 1`/`not ok 1`, an assertion or Error
 // line, and the `Expected:`/`Actual:` lines of a failure diff. pytest: a `====` banner, `E   ` assertion lines,
 // `FAILED`/`PASSED`/`ERROR`, a `<file>.py F.` progress line and `<n> failed`/`<n> passed`. go: `=== RUN`,
@@ -238,28 +249,11 @@ const OUTPUT_LINE_RE = new RegExp(
     "|\\S+\\.py [.FEsx]+$|\\d+ (?:passed|failed)\\b)",
 );
 
-// A command wrapped with a trailing `\` is one logical line. A `#` comment ends at its own line break,
-// even when it ends in `\`, so it never carries into the line below.
-function logicalLines(lines) {
-  const joined = [];
-  let carry = "";
-  for (const line of lines) {
-    const text = line.trim();
-    if (text.startsWith("#")) joined.push(text);
-    else if (text.endsWith("\\")) carry += `${text.slice(0, -1)} `;
-    else {
-      joined.push(carry + text);
-      carry = "";
-    }
-  }
-  if (carry) joined.push(carry.trim());
-  return joined;
-}
-
 function holdsTestCode(block, fence) {
   if (NON_TEST_FENCE_INFO.has(fence.info)) return false;
   if (!JUDGED_BY_LINES_INFO.has(fence.info)) return true;
   return logicalLines(block.split("\n").slice(fence.open + 1, fence.close ?? undefined))
+    .map(({ text }) => text)
     .filter((line) => line !== "" && !line.startsWith("#"))
     .some((line) => !COMMAND_LINE_RE.test(line) && !OUTPUT_LINE_RE.test(line));
 }
@@ -306,6 +300,7 @@ export function briefCompletenessLeg(planText, { planPath, repoRoot = process.cw
   // The stub and guard legs read only a task's own brief; the other legs keep the whole-block read.
   const ownBriefs = taskBlocks(planText, { stopAtPlanSection: true });
   const filesByTask = taskFileMap(planText);
+  const wideNotes = [];
   for (const [index, { num, text: block }] of blocks.entries()) {
     for (const field of REQUIRED_FIELDS) {
       const val = readField(block, field);
@@ -325,8 +320,14 @@ export function briefCompletenessLeg(planText, { planPath, repoRoot = process.cw
         );
       }
     }
-    errors.push(...stubErrors(num, ownBriefs[index].text), ...fenceErrors(num, ownBriefs[index].text), ...detailErrors(num, ownBriefs[index].text));
-    if (!draft && blocks.length >= 2) errors.push(...testCommandErrors(num, block, [...(filesByTask.get(num) ?? [])], planText));
+    const files = [...(filesByTask.get(num) ?? [])];
+    const own = ownBriefs[index].text;
+    errors.push(...stubErrors(num, own), ...fenceErrors(num, own), ...testFileErrors(num, own, files), ...detailErrors(num, own));
+    if (!draft && blocks.length >= 2) errors.push(...testCommandErrors(num, block, files, planText));
+    if (!draft) {
+      errors.push(...baselineErrors(num, own, planText));
+      wideNotes.push(...wideCommandNotes(num, own, files, { planText, repoRoot }));
+    }
   }
 
   // An incomplete Files block is not only a missing field: a brief that mandates doc growth but
@@ -363,7 +364,7 @@ export function briefCompletenessLeg(planText, { planPath, repoRoot = process.cw
   return {
     findings: errors,
     ok: `ok -- ${blocks.length} task(s), all required fields present`,
-    notes: [...guardDenialNotes(ownBriefs, { repoRoot }), ...gateNotes, ...(draft ? [] : waveReasonNotes(planText))],
+    notes: [...guardDenialNotes(ownBriefs, { repoRoot }), ...wideNotes, ...gateNotes, ...(draft ? [] : waveReasonNotes(planText))],
   };
 }
 

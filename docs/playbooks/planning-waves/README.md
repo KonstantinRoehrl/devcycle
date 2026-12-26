@@ -76,9 +76,11 @@ mirrored-file parity, proportion, and the plan gate last — fixing what it find
 inline, with no separate re-review pass. The plan gate is one command,
 `scripts/plan-check.mjs`, running thirteen legs over the plan: `codeBlocks` (pasted JS/mjs code
 blocks parse), `briefCompleteness` (every task carries its required fields, a `red-green` task
-that creates a non-test source file mentions a stub and pins its failing test in a fenced block, a
-`**Detail:**` line gives a reason, and the Dispatch Map lists every task; it also notes, without
-failing, each prescribed git command the dispatch guard would deny an implementer), `blastRadius` (every JS/TS/Python file naming a changed file's basename (a changed non-code file's `<parent>/<basename>`), test or
+that creates a non-test source file mentions a stub, every `red-green` task lists its test file and pins its failing test in a fenced block, a
+`**Detail:**` line gives a reason, a `green-green` task's baseline step runs the gate, the task's `**Test command:**` line or the capture helper,
+and the Dispatch Map lists every task; it also notes, without failing, each prescribed git command the dispatch
+guard would deny an implementer, and each step command that runs a gate tool across the repo for a task whose
+files sit in one package), `blastRadius` (every JS/TS/Python file naming a changed file's basename (a changed non-code file's `<parent>/<basename>`), test or
 not, sits in some Files block; each finding opens with the task that declares the changed file. A file importing a changed code file by its extensionless path, and a paired test of a referencer an override cleared, are notes, never findings: measured on recent plans, both flagged far more files than any task changed), `contentCoupling` (no same-wave task's brief names a file another same-wave task
 edits), `gateRules` (each task's Files meet the repo's own `tests/fixtures/gate-rules.json`; devcycle's file says a run-record schema change also lists the golden run record, and a created `scripts/*.mjs` lists a surface file that invokes it; a repo without the file gets a note, never a finding),
 `waveDisjointness` (no two same-wave tasks list the same file), `authoredClaims` (the
@@ -97,9 +99,9 @@ gives a reason; `plan-strategy.mjs` already warns at the task cut) and `untracke
 file git ignores names the one that proves it on an `**Untracked output:**` line, and only such a task does).
 `--draft` runs seven of the legs on one drafted
 task file. `node scripts/plan-check.mjs --help` prints the same legs and override forms. It fails closed: a plan with no
-`## Dispatch Map` is a finding before any leg runs. Five findings clear by an explicit override
+`## Dispatch Map` is a finding before any leg runs. Six findings clear by an explicit override
 line instead of a fix — `- Blast-radius override:`, `- Content-coupling override:`,
-`- Gate-rule override:`, `- Citation override:` and `- Proportion override:`, each with a reason. A non-zero exit is a hard stop, resolved by
+`- Gate-rule override:`, `- Citation override:`, `- Proportion override:` and `- Test-file override:`, each with a reason. A non-zero exit is a hard stop, resolved by
 fixing the plan or recording an override, never by handing off around it. On success the gate
 prints one ok line, with each leg's notes (such as cleared overrides) reduced to a count unless
 `--verbose` lists them; a failing run always lists them. A run in progress records a `gate-ran`

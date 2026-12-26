@@ -12,7 +12,8 @@ import { field } from "./md-field.mjs";
 import { parseDispatchMap } from "./task-files.mjs";
 import { codeBlocksLeg } from "./lint-plan-code-blocks.mjs";
 import { briefCompletenessLeg } from "./brief-completeness-check.mjs";
-import { blastRadiusLeg, SCAN_CODE_EXT } from "./blast-radius-check.mjs";
+import { blastRadiusLeg } from "./blast-radius-check.mjs";
+import { SOURCE_EXTENSIONS } from "./hygiene-scanners.mjs";
 import { contentCouplingLeg } from "./content-coupling-check.mjs";
 import { gateRulesLeg } from "./gate-rules-check.mjs";
 import { waveDisjointnessLeg } from "./wave-disjointness-check.mjs";
@@ -52,7 +53,7 @@ export const DRAFT_LEGS = Object.freeze(["codeBlocks", "briefCompleteness", "gat
 // "run it; fix or override".
 export const LEG_HELP = Object.freeze({
   codeBlocks: "pasted JS/mjs code blocks parse.",
-  briefCompleteness: "every task carries Files / Interfaces / Dependencies / a valid Evidence class / Quality constraints, a `red-green` task pins its failing test code in a fenced block and mentions a stub when it creates a non-test source file, and a `**Detail:**` line reads `code-pinned — <reason>` (or the older `interface-pinned — <reason>`, `red-green` only); outside `--draft`, the header carries one `**Verification gate:**` code span, pinned gates run every required-checks manifest entry, in a plan of two or more tasks every red-green or green-green task resolves a test command (a `**Test command:**` pin or a step naming its test file) other than the gate, and the Dispatch Map lists every task. It also notes, never failing, each prescribed git command the dispatch guard denies.",
+  briefCompleteness: "every task carries Files / Interfaces / Dependencies / a valid Evidence class / Quality constraints, a `red-green` task pins its failing test code in a fenced block, lists its test file in Files (or carries a `- Test-file override: <reason>` line) and mentions a stub when it creates a non-test source file, and a `**Detail:**` line reads `code-pinned — <reason>` (or the older `interface-pinned — <reason>`, `red-green` only); outside `--draft`, the header carries one `**Verification gate:**` code span, pinned gates run every required-checks manifest entry, in a plan of two or more tasks every red-green or green-green task resolves a test command (a `**Test command:**` pin or a step naming its test file) other than the gate, a `green-green` task's first step, when it names any command, includes the gate, its `**Test command:**` line or a `capture-evidence.mjs` call, and the Dispatch Map lists every task. It also notes, never failing, each prescribed git command the dispatch guard denies, and each step command that runs one of the gate's tools across the repo while the task's files sit in one package.",
   blastRadius: "every JS/TS/Python file naming a changed file's basename (a non-code file's `<parent>/<basename>`), test or not, sits in some Files block, each finding opening with the task that declares the changed file; an extensionless import of a changed code file, and a test named after a referencer an override cleared, are notes, never findings.",
   contentCoupling: "no same-wave task's brief names a file another same-wave task edits.",
   gateRules: "each task's Files meet the repo's own `tests/fixtures/gate-rules.json`: every file a `require` rule names is listed, a `requireOneOf` rule finds another listed file matching one of its globs, and a required file that matches a rule pulls that rule in too. With no rules file it passes with a note; a malformed one is a finding.",
@@ -72,6 +73,7 @@ const OVERRIDE_FORMS = [
   "- Gate-rule override: <trigger-file | required-file | rule-id> — <reason>",
   "- Citation override: <path> — <reason>",
   "- Proportion override: <reason>",
+  "- Test-file override: <reason>",
 ];
 
 export function helpText() {
@@ -142,7 +144,7 @@ function stateSpecPath(repoRoot) {
 
 // A path in a message: anything with a `/`, else a bare name with a source, Markdown, data or style extension.
 const PATH_CHAR = String.raw`[\w@~*+[\]-]`;
-const PATH_EXT = [...[...SCAN_CODE_EXT].map((e) => e.slice(1)), "md", "mdx", "json", "jsonl", "yaml", "yml", "toml", "css", "scss", "less"].join("|");
+const PATH_EXT = [...[...SOURCE_EXTENSIONS].map((e) => e.slice(1)), "md", "mdx", "json", "jsonl", "yaml", "yml", "toml", "css", "scss", "less"].join("|");
 const PATH_IN_TEXT = new RegExp(String.raw`(?:(?:${PATH_CHAR}|\.)*\/)+${PATH_CHAR}*(?:\.${PATH_CHAR}+)*|\.?${PATH_CHAR}+(?:\.${PATH_CHAR}+)*\.(?:${PATH_EXT})(?![\w-]|\.\w)`, "g");
 
 // The printed lines, unprefixed: three or more of one leg that differ only in their paths share one (#697).

@@ -6,7 +6,7 @@ import { spawnSync } from "node:child_process";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { taskFileMap } from "../../scripts/task-files.mjs";
 import { BUDGET_STYLE_GATE_RULES } from "./helpers.mjs";
-import { guardDenialNotes } from "../../scripts/brief-completeness-check.mjs";
+import { briefCompletenessLeg, guardDenialNotes } from "../../scripts/brief-completeness-check.mjs";
 
 const SCRIPT = join(process.cwd(), "scripts/brief-completeness-check.mjs");
 
@@ -34,6 +34,7 @@ const COMPLETE = `# Plan
 ### Task 1: Thing
 **Files:**
 - Create: \`a.mjs\`
+- Test: \`a.test.mjs\`
 **Interfaces:**
 - Consumes: nothing.
 **Dependencies:** none (completely independent)
@@ -145,7 +146,7 @@ test("the Files field this gate accepts is the same one the plan gates parse", (
   // a plan passes brief-completeness and then dies in wave-disjointness on a "no blocks found".
   const r = run(INLINE_FILES);
   assert.equal(r.code, 0, r.out);
-  assert.deepEqual([...(taskFileMap(INLINE_FILES).get(1) ?? new Set())], ["a.mjs"]);
+  assert.deepEqual([...(taskFileMap(INLINE_FILES).get(1) ?? new Set())], ["a.mjs", "a.test.mjs"]);
 });
 
 test("a missing Files field is still named as missing", () => {
@@ -155,7 +156,7 @@ test("a missing Files field is still named as missing", () => {
 });
 
 test("a Files field present but blank is still named as empty", () => {
-  const r = run(COMPLETE.replace("**Files:**\n- Create: `a.mjs`", "**Files:**"));
+  const r = run(COMPLETE.replace("**Files:**\n- Create: `a.mjs`\n- Test: `a.test.mjs`", "**Files:**"));
   assert.equal(r.code, 1);
   assert.match(r.out, /Task 1: \*\*Files:\*\* field is empty/);
 });
@@ -336,6 +337,13 @@ test("a line of a shell fence is a prescribed command; a line of a JS fence is n
   assert.deepEqual(notesIn(js.out), [], js.out);
 });
 
+test("a git command wrapped over two fence lines is read whole, and one in a trailing comment is not prescribed", () => {
+  const r = run(withStep("delete it:\n```bash\ngit \\\n  rm a.mjs\nls  # then git rm b.mjs\n```"));
+  assert.equal(r.code, 0, r.out);
+  assert.equal(notesIn(r.out).length, 1, r.out);
+  assert.match(notesIn(r.out)[0], /`git rm a\.mjs`/);
+});
+
 test("an allowed git command, a repeated one and the task's own convention command add no extra note", () => {
   const allowed = run(withStep("Run `git status --short`"));
   assert.deepEqual(notesIn(allowed.out), [], allowed.out);
@@ -406,6 +414,48 @@ test("a path under Modify, or on a Delete line, is never read as created", () =>
   assert.equal(r.code, 0, r.out);
 });
 
+// #545: the implementer touches only the listed files, so its test file has to be one of them.
+const NO_TEST_FILE = COMPLETE.replace("- Test: `a.test.mjs`\n", "");
+
+test("a red-green task that lists no test file is a finding naming the task and the missing Test: entry (#545)", () => {
+  const r = run(NO_TEST_FILE);
+  assert.equal(r.code, 1, r.out);
+  assert.match(r.out, /Task 1: \*\*Evidence:\*\* red-green lists no test file in \*\*Files:\*\* — add a `Test:` entry, or a `- Test-file override: <reason>` line/);
+});
+
+test("a Test: entry, a test path under another label, or an override with a reason passes (#545)", () => {
+  assert.equal(run(COMPLETE).code, 0);
+  for (const line of ["- Test: `checks/a.mjs`", "- Modify: `tests/a.test.mjs`", "- Modify: `Shop.Tests/CartTests.cs`"]) {
+    const r = run(NO_TEST_FILE.replace("- Create: `a.mjs`\n", `- Create: \`a.mjs\`\n${line}\n`));
+    assert.equal(r.code, 0, `${line}\n${r.out}`);
+  }
+  const override = (reason) => run(NO_TEST_FILE.replace("- [ ] step", `- Test-file override:${reason}\n- [ ] step`));
+  assert.equal(override(" the tests are a #[cfg(test)] module in the listed file").code, 0);
+  assert.equal(override("").code, 1);
+  assert.match(override("").out, /Task 1: malformed override \(needs "- Test-file override: <reason>"\)/);
+});
+
+test("a fixture or doc under a test directory is not the task's test file (#545)", () => {
+  for (const file of ["tests/fixtures/context-budget.json", "tests/README.md"]) {
+    const r = run(NO_TEST_FILE.replace("- Create: `a.mjs`\n", `- Create: \`a.mjs\`\n- Modify: \`${file}\`\n`));
+    assert.match(r.out, /Task 1: \*\*Evidence:\*\* red-green lists no test file in \*\*Files:\*\*/, `${file}\n${r.out}`);
+  }
+});
+
+test("a pgTAP, bats or Gherkin file under a test directory is the task's test file (#545)", () => {
+  for (const file of ["supabase/tests/x_test.sql", "test/cli.bats", "tests/features/login.feature"]) {
+    const r = run(NO_TEST_FILE.replace("- Create: `a.mjs`\n", `- Create: \`a.mjs\`\n- Modify: \`${file}\`\n`));
+    assert.equal(r.code, 0, `${file}\n${r.out}`);
+  }
+});
+
+test("a green-green or convention task needs no test file in Files (#545)", () => {
+  for (const evidence of ["green-green (behavior-preserving)", "convention (`npm test`)"]) {
+    const r = run(NO_TEST_FILE.replace("**Evidence:** red-green", `**Evidence:** ${evidence}`));
+    assert.equal(r.code, 0, `${evidence}\n${r.out}`);
+  }
+});
+
 // --- branch-review round 1: the stub and guard legs read only the task's own brief ---
 
 test("a stub named in a section after the last task does not silence the stub leg", () => {
@@ -418,6 +468,18 @@ test("a git command in a section after the last task is not blamed on that task"
   const r = run(COMPLETE + "\n## Self-review\n- cleanup: `git rm old.mjs`\n");
   assert.equal(r.code, 0, r.out);
   assert.deepEqual(notesIn(r.out), [], r.out);
+});
+
+test("the stub rule reads the shared source set and knows a .NET or Java test file (#686)", () => {
+  for (const file of ["src/Cart.cs", "src/Cart.php", "src/cart.cpp", "build.kts", "src/Cart.scala"]) {
+    const r = run(NO_STUB.replace("`a.mjs`", `\`${file}\``));
+    assert.equal(r.code, 1, file);
+    assert.ok(r.out.includes(`Task 1: **Evidence:** red-green creates ${file} but no step writes a stub for it`), r.out);
+  }
+  for (const file of ["Shop.Tests/CartTests.cs", "src/CartTest.java"]) {
+    const r = run(NO_STUB.replace("`a.mjs`", `\`${file}\``));
+    assert.equal(r.code, 0, `${file}\n${r.out}`);
+  }
 });
 
 test("a SwiftPM Tests/ file, a conftest.py and a .d.ts declaration file never need a stub", () => {
@@ -631,7 +693,7 @@ test("a # comment ending in a backslash does not swallow the next line (O3)", ()
 });
 
 test("a wave line after the first with no reason in parentheses is a note, never a failure", () => {
-  const second = COMPLETE.replace("## Dispatch Map", "### Task 2: Other\n**Files:**\n- Create: `b.mjs`\n**Interfaces:**\n- Consumes: nothing.\n" +
+  const second = COMPLETE.replace("## Dispatch Map", "### Task 2: Other\n**Files:**\n- Create: `b.mjs`\n- Test: `b.test.mjs`\n**Interfaces:**\n- Consumes: nothing.\n" +
     "**Dependencies:** Task 1 (consumes a.mjs)\n**Evidence:** red-green\n**Test command:** `npm run test:b`\n**Quality constraints:** none\n**Lessons:**\n" +
     "- [ ] Write a minimal stub for `b.mjs`\n- [ ] step\n```js\ntest(\"y\", () => {});\n```\n## Dispatch Map");
   const bare = run(second.replace("- Wave 1: Task 1 (no deps)\n", "- Wave 1: Task 1 (no deps)\n- Wave 2: Task 2\n"));
@@ -668,6 +730,31 @@ test("a pin, or a step span naming the task's test file, resolves the command; a
   assert.equal(r.code, 0, r.out);
   const convention = run(twoTaskPlan(testTask(1, { pin: "node --test m1.test.mjs" }), testTask(2, { evidence: "convention (`npm run lint`)" })));
   assert.equal(convention.code, 0, convention.out);
+});
+
+test("a green-green task whose baseline step runs neither the gate nor its Test command line fails, naming the task (#539)", () => {
+  const green = (step, pin) => run(twoTaskPlan(testTask(1, { pin: "node --test m1.test.mjs" }),
+    testTask(2, { evidence: "green-green (behavior-preserving)", pin, step: "- [ ] step" }).replace("- [ ] Write a minimal stub for `m2.mjs`", step)));
+  const shortened = green("- [ ] Baseline: `node --test m2.test.mjs` — green.", null);
+  assert.equal(shortened.code, 1, shortened.out);
+  assert.match(shortened.out, /Task 2: its baseline step runs `node --test m2\.test\.mjs`, not the command its evidence is captured with/);
+  for (const [step, pin] of [["- [ ] Baseline: `node --test m2.test.mjs` — green.", "node --test m2.test.mjs"], ["- [ ] Baseline: `npm test` — green.", "node --test m2.test.mjs"]]) {
+    const r = green(step, pin);
+    assert.equal(r.code, 0, r.out);
+  }
+});
+
+test("a repo-wide lint step in a one-package task is a note that never fails the plan (#538)", () => {
+  const dir = realpathSync(makeTempDir("bcc-"));
+  mkdirSync(join(dir, "packages/web"), { recursive: true });
+  writeFileSync(join(dir, "packages/web/package.json"), "{}");
+  const lint = (command) => COMPLETE.replace("`npm test`", "`npm test && npx eslint .`").replace("- Create: `a.mjs`\n- Test: `a.test.mjs`",
+    "- Create: `packages/web/a.mjs`\n- Test: `packages/web/a.test.mjs`").replace("- [ ] step", `- [ ] Run \`${command}\` — clean.`);
+  const leg = (command) => briefCompletenessLeg(lint(command), { planPath: "plan.md", repoRoot: dir }, { includeGateRules: false });
+  const wide = leg("npx eslint .");
+  assert.deepEqual(wide.findings, []);
+  assert.equal(wide.notes.filter((n) => n.startsWith("Task 1: step command `npx eslint .` runs across the whole repo")).length, 1, wide.notes.join("\n"));
+  assert.deepEqual(leg("npx eslint packages/web").notes, []);
 });
 
 test("a one-task plan never needs a test command", () => {

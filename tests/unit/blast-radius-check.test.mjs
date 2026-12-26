@@ -4,7 +4,8 @@ import { mkdirSync, writeFileSync, realpathSync, symlinkSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { spawnSync } from "node:child_process";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
-import { referenceToken, stemOf, namesFile, namesByStem, quotedPathStemRe, pairedStem } from "../../scripts/blast-radius-check.mjs";
+import { CODE_EXT, referenceToken, stemOf, namesFile, namesByStem, quotedPathStemRe, pairedStem } from "../../scripts/blast-radius-check.mjs";
+import { SOURCE_EXTENSIONS } from "../../scripts/hygiene-scanners.mjs";
 
 const SCRIPT = join(process.cwd(), "scripts/blast-radius-check.mjs");
 
@@ -510,6 +511,11 @@ test("documented miss: a stem on an import line with no quoted path passes, and 
   assert.match(scan(repo, "pkg/widget.py").out, /pkg\/use\.py \(consumer\)/);
 });
 
+test("every extension the failing gate walks is in the shared source set, which holds the C++ endings --scan read alone (#686)", () => {
+  assert.deepEqual([...CODE_EXT].filter((ext) => !SOURCE_EXTENSIONS.has(ext)), []);
+  for (const ext of [".cxx", ".hh", ".mm"]) assert.ok(SOURCE_EXTENSIONS.has(ext), ext);
+});
+
 // --- --scan: the planner's advisory pass while deriving a Files block ---
 
 function scan(repo, ...args) {
@@ -605,6 +611,15 @@ test("--scan takes only an ES module's exports, declared inline or in an export 
   assert.equal(r.code, 0);
   assert.match(r.out, /symbols: listedThing, inlineThing\n/);
   assert.doesNotMatch(r.out, /helperWalk|other\.mjs/);
+});
+
+test("--scan reads and parses every type in the shared source set, shell and PowerShell included (#686)", () => {
+  const repo = makeRepo({ "bin/deploy.sh": "function release_all() {\n  :\n}\n", "tools/run.ps1": "& bin/deploy.sh\n", "tools/ci.bash": "release_all\n" });
+  const r = scan(repo, "bin/deploy.sh");
+  assert.equal(r.code, 0);
+  assert.match(r.out, /symbols: release_all/);
+  assert.match(r.out, /tools\/run\.ps1/);
+  assert.match(r.out, /tools\/ci\.bash/);
 });
 
 // --- --scan: the output says what it did not look at ---

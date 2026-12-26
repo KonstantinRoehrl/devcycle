@@ -13,7 +13,7 @@ const SCRIPT = fileURLToPath(new URL("../../scripts/plan-check.mjs", import.meta
 const WAVE = fileURLToPath(new URL("../../scripts/wave-disjointness-check.mjs", import.meta.url));
 
 const task = (n, files) => [
-  `### Task ${n}: Thing ${n}`, "", "**Files:**", ...files.map((f) => `- Modify: ${f}`), "",
+  `### Task ${n}: Thing ${n}`, "", "**Files:**", ...files.map((f) => `- Modify: ${f}`), `- Test: tests/t${n}.test.mjs`, "",
   "**Interfaces:**", "- Consumes: nothing.", "- Produces: nothing.", "",
   "**Dependencies:** none (completely independent)", "**Evidence:** red-green", "**Test command:** `npm run test:unit`", "**Estimated lines:** 40",
   "**Quality constraints:** none", "**Lessons:**", "", "- [ ] step", "```js", "assert.ok(true);", "```", "",
@@ -317,7 +317,7 @@ test("a red-green task creating a source file with no stub trips only briefCompl
   assert.match(r.stderr, /^plan-check: briefCompleteness: Task 2: prescribes `git rm src\/old\.mjs`/m);
 });
 
-test("--help prints every leg's check in LEGS order and the five override forms, exit 0", async () => {
+test("--help prints every leg's check in LEGS order and the six override forms, exit 0", async () => {
   const planCheck = await import("../../scripts/plan-check.mjs");
   assert.deepEqual(Object.keys(planCheck.LEG_HELP ?? {}), Object.keys(planCheck.LEGS));
   assert.ok(Object.isFrozen(planCheck.LEG_HELP));
@@ -330,12 +330,13 @@ test("--help prints every leg's check in LEGS order and the five override forms,
   assert.deepEqual(lines.slice(2, 15).map((l) => l.split(":")[0]), Object.keys(planCheck.LEGS));
   assert.match(r.stdout, /^gateRules: .*tests\/fixtures\/gate-rules\.json/m);
   assert.equal(lines[15], "--draft: the path is one drafted task file; runs codeBlocks, briefCompleteness, gateRules, authoredClaims, briefFacts, taskSize, untrackedOutput and records nothing.");
-  assert.deepEqual(lines.slice(16, 23), ["", "Overrides (each needs a reason):",
+  assert.deepEqual(lines.slice(16, 24), ["", "Overrides (each needs a reason):",
     "- Blast-radius override: <changed-file> [→ <referencer>[, <referencer>…]] — <reason>",
     "- Content-coupling override: Task B → <file> (Task A) — <reason>",
     "- Gate-rule override: <trigger-file | required-file | rule-id> — <reason>",
     "- Citation override: <path> — <reason>",
-    "- Proportion override: <reason>"]);
+    "- Proportion override: <reason>",
+    "- Test-file override: <reason>"]);
 });
 
 test("--spec feeds the proportion leg; without it the state file's spec: line does", () => {
@@ -378,6 +379,15 @@ test("--draft still fails a task missing a field", () => {
   const r = draftRun(repo, join(repo, "tasks/task-1.md"));
   assert.equal(r.status, 1);
   assert.match(r.stderr, /plan-check: briefCompleteness: Task 1: missing \*\*Quality constraints:\*\* field/);
+});
+
+test("--draft still fails a red-green task that lists no test file (#545)", () => {
+  const repo = realpathSync(makeTempDir("plan-check-draft-no-test"));
+  writeInto(repo, "src/a.txt", "");
+  writeInto(repo, "tasks/task-1.md", task(1, ["src/a.txt"]).replace("- Test: tests/t1.test.mjs\n", ""));
+  const r = draftRun(repo, join(repo, "tasks/task-1.md"));
+  assert.equal(r.status, 1, r.stdout);
+  assert.match(r.stderr, /plan-check: briefCompleteness: Task 1: \*\*Evidence:\*\* red-green lists no test file in \*\*Files:\*\*/);
 });
 
 test("--draft resolves a path a sibling task file creates or the draft's Consumes (Task N) line names", () => {

@@ -10,12 +10,12 @@ import { withDetachedWorktree } from "./commit-proof.mjs";
 
 export const SHELL_BUILTINS = Object.freeze([":", ".", "[", "alias", "cd", "command", "echo", "eval", "exec", "exit", "export", "false", "printf", "pwd", "read", "set", "shift", "source", "test", "true", "type", "ulimit", "umask", "unset", "wait"]);
 
-const PACKAGE_RUNNERS = new Set(["npm", "pnpm", "yarn"]);
+export const PACKAGE_RUNNERS = new Set(["npm", "pnpm", "yarn"]);
 const ASSIGNMENT_RE = /^[A-Za-z_][A-Za-z0-9_]*=/;
 
 // The words of each `&&`, `||`, `;`, `|` or newline segment of `cmd`, one layer of quotes removed
 // from each and leading `NAME=value` assignments dropped. An operator inside quotes separates nothing.
-function commandSegments(cmd) {
+export function commandSegments(cmd) {
   const segments = [];
   let words = [];
   let word = "";
@@ -66,13 +66,13 @@ function resolves(token, { worktree, created }) {
 }
 
 // The package script a `npm|pnpm|yarn run <script>`, `run-script <script>` or `test` segment runs, or null.
-function packageScript([runner, verb, name]) {
+export function packageScript([runner, verb, name]) {
   if (!PACKAGE_RUNNERS.has(runner)) return null;
   if (verb === "test") return "test";
   return (verb === "run" || verb === "run-script") && name ? name : null;
 }
 
-function packageScripts(worktree) {
+export function packageScripts(worktree) {
   try {
     return JSON.parse(readFileSync(join(worktree, "package.json"), "utf8")).scripts ?? {};
   } catch {

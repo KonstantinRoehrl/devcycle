@@ -63,9 +63,9 @@ what comes next, `depthBand` is this session's band and `depthReset` the reset r
    committed task is done — never re-dispatch it. An old ledger's `reset-implementer` or `reset-reviewer` re-dispatches
    from the saved brief, as `dispatched` does.
 2. **Slice the brief**, carrying exactly: the task's id (the plan's task number); `**Files:**`
-   (create/modify/test); `**Interfaces:**` (consumes/produces, exact signatures); `**Dependencies:**`; the
-   `**Evidence:**` class from the plan; an `**Evidence tail:** <N>` line, `<N>` as
-   `references/evidence.md` § Preloading a class into a brief pins it; the
+   (create/modify/test) and any `- Test-file override:` line; `**Interfaces:**` (consumes/produces, exact
+   signatures); `**Dependencies:**`; the `**Evidence:**` class from the plan; an `**Evidence tail:** <N>` line, `<N>`
+   as `references/evidence.md` § Preloading a class into a brief pins it; the
    task's steps; its `**Lessons:**` line, which `task-dispatch.mjs` fills with the matched lessons, and
    the `**Gate command:**` line it appends, neither sliced by hand; the global constraints and pinned
    interfaces that apply; the task's quality constraints

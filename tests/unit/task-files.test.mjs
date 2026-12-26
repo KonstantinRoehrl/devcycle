@@ -706,6 +706,27 @@ test("TEST_IDIOM_RE still matches async python tests, runner-namespace .test cal
     assert.ok(TEST_IDIOM_RE.test(s), s);
 });
 
+const CS_TESTS = {
+  NUnit: "[TestCase(1, 2)]\npublic void Adds(int a, int b)\n{\n    Assert.That(Sum.Of(a, b), Is.EqualTo(3));\n}",
+  xUnit: '[Fact(DisplayName = "adds")]\npublic void Adds()\n{\n    Sum.Of(1, 2).Should().Be(3);\n}',
+  MSTest: "[TestMethod]\npublic void Adds()\n{\n    Sum.Of(1, 2).Should().Be(3);\n}",
+};
+
+test("TEST_IDIOM_RE finds a C# test by its attribute or an Assert. call, never by production code (#686)", () => {
+  for (const s of [...Object.values(CS_TESTS), "[Test]", '  [Test, Category("slow")]', "[TestCaseSource(nameof(Cases))]", "[Theory]", "[DataTestMethod]",
+    "    Assert.Equal(3, sum);", "await Assert.ThrowsAsync<E>(f);", "var ex = Assert.Throws<E>(f);"])
+    assert.ok(TEST_IDIOM_RE.test(s), s);
+  for (const s of ["public int Add(int a, int b) => a + b;", "Debug.Assert(a > 0);", "[Serializable]\npublic class Test {}", "[TestFixture]", "[Testable]", "// [Test]", "seen[Test] = true;"])
+    assert.ok(!TEST_IDIOM_RE.test(s), s);
+});
+
+test("nonTestFenceShare exempts a C# test in each framework and still counts a C# block without one (#686)", () => {
+  for (const [framework, body] of Object.entries(CS_TESTS))
+    assert.equal(nonTestFenceShare(`# Plan\n\n${taskOf(1, "red-green", fenceOf("csharp", body))}`), 0, framework);
+  const production = `# Plan\n\n${taskOf(1, "red-green", fenceOf("cs", "public static int Of(int a, int b)\n{\n    Debug.Assert(a > 0);\n    return a + b;\n}"))}`;
+  assert.equal(nonTestFenceShare(production), fenceShare(production));
+});
+
 test("nonTestFenceShare exempts a red-green task's failing-test fence and nothing else", () => {
   const testOnly = `# Plan\n\n${taskOf(1, "red-green", fenceOf("js", TEST_BODY))}`;
   assert.ok(fenceShare(testOnly) > 0.3);

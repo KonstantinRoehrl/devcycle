@@ -570,8 +570,9 @@ export const TEST_CODE_INFO = new Set([
 // (`await expect(f()).rejects`, `export const x = test(...)`), but the call itself must stay a bare
 // runner call: `const ok = RE.test(x)` is still not a test. `.test(` counts only on the runner
 // namespaces Deno, QUnit and Bun; a bare `assert expr` is a Python assert statement, and `async def
-// test_` is covered by the `async` prefix.
-export const TEST_IDIOM_RE = /^\s*(?:await\s+|async\s+|export\s+(?:default\s+)?|(?:const|let|var)\s+\w+\s*=\s*(?:await\s+)?)*(?:(?:test|it|describe)(?:\.\w+)*\s*\(|(?:Deno|QUnit|Bun)\.test\s*\(|assert\s*[.(]|assert[ \t]+\S|expect\s*\(|def test_|func Test|#\[test\])/m;
+// test_` is covered by the `async` prefix. C# is read by its NUnit, xUnit and MSTest attributes and
+// its `Assert.` calls; `Debug.Assert(` is production code.
+export const TEST_IDIOM_RE = /^\s*(?:await\s+|async\s+|export\s+(?:default\s+)?|(?:const|let|var)\s+\w+\s*=\s*(?:await\s+)?)*(?:(?:test|it|describe)(?:\.\w+)*\s*\(|(?:Deno|QUnit|Bun)\.test\s*\(|assert\s*[.(]|assert[ \t]+\S|expect\s*\(|def test_|func Test|#\[test\]|\[(?:Test|TestCase|TestCaseSource|Fact|Theory|TestMethod|DataTestMethod)\s*[\](,]|Assert\.\w)/m;
 
 // The 0-based line indexes of the fences a red-green task writes to state its failing test: a closed
 // fence in a language, whose lines between the fence lines read as a test.
@@ -618,11 +619,13 @@ export const TEST_PATH_SUFFIXES = [...TEST_FILE_SUFFIXES, ".test.jsx", ".test.ts
 
 const TEST_COMMAND_LINE_RE = /^\*\*Test command:\*\*[ \t]*(.*?)[ \t]*$/m;
 
+export const pinnedTestCommand = (block) => block.match(TEST_COMMAND_LINE_RE)?.[1].match(SINGLE_SPAN_RE)?.[1].trim() || null;
+
 // The task's own test run: a `**Test command:**` line holding one code span pins it; otherwise the
 // last code span in a step line that names one of its test files and carries arguments. null when
 // neither resolves; the coordinator derives it then.
 export function taskTestCommand(block, files) {
-  const pinned = block.match(TEST_COMMAND_LINE_RE)?.[1].match(SINGLE_SPAN_RE)?.[1].trim();
+  const pinned = pinnedTestCommand(block);
   if (pinned) return pinned;
   const tests = files.filter((f) => TEST_PATH_SUFFIXES.some((suffix) => f.endsWith(suffix)));
   let command = null;
