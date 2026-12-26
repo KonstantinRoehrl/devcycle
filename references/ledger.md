@@ -191,3 +191,13 @@ a deliberate Bash write to the answers file is not stopped. A narrowed run write
 command>)` before `committed`, and its capture carries a `# devcycle-proof-narrowed: plan gate=<the
 plan's gate command>` line. The escalation ladder climbs on every rejection a red gate writes, and
 counts a review round once (`distinctRejections` in `scripts/task-ledger.mjs`).
+
+A task whose plan block carries an `**Untracked output:**` line has nothing to commit. In place of the
+commit and its gate, `task-commit.mjs` checks that the declared file exists, is not empty and is ignored
+by git, and that no tracked file changed (by ctime) since the task's first `dispatched` line, leaving out
+the **Files:** of the plan's other uncommitted tasks. It then appends `committed outcome=no commit
+(untracked output)` with that file as `ref=`, writes no run-record row and returns `recorded`; a repeat
+call returns the same and adds nothing. A failed check returns `output-check-failed` with a `reason` and
+writes nothing; the same call completes the task once the cause is fixed. A tracked file deleted before
+the task started still counts, having no ctime. So does a submodule git's diff names, whose directory
+time says nothing about the files inside it.

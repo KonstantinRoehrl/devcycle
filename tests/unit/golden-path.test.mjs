@@ -27,6 +27,7 @@ import { sectionText } from "../../scripts/md-sections.mjs";
 import { STAGE_TOOL_CALLS, STAGE_FILES_READ } from "../../scripts/depth-bands.mjs";
 import { EFFORT_CAP, fastTierId, loadPolicy, newestPricedId, resolveRole } from "../../scripts/model-policy.mjs";
 import { gitToplevel, repoSlug } from "../../scripts/run-record.mjs";
+import { UNTRACKED_OUTCOME } from "../../scripts/task-ledger.mjs";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { commitAll, makeRepo, sh, writeInto } from "./helpers.mjs";
 
@@ -275,14 +276,18 @@ test("every bounded loop names a cap", () => {
 });
 
 // The green-gate invariant: a commit is recorded only after the gate ran, so the fixture must
-// carry a commit to judge, that commit must name the gate's outcome, and the events that gate
-// it — the report and the accepted verdict — must precede it for the same task.
+// carry a commit to judge, that commit must name the gate's outcome (or that the task had nothing
+// to commit), and the events that gate it — the report and the accepted verdict — must precede it
+// for the same task.
 test("the ledger fixture records a gated commit, never a bare one", () => {
   const events = ledgerEvents();
   const committed = events.filter((e) => e.event === "committed");
   assert.ok(committed.length > 0, "the ledger fixture records no `event=committed` — the green-gate assertions would run over nothing");
   for (const c of committed) {
-    assert.match(c.outcome, /green gate passed/, `a commit was recorded with outcome "${c.outcome}", which does not name the gate`);
+    assert.ok(
+      c.outcome === UNTRACKED_OUTCOME || /green gate passed/.test(c.outcome),
+      `a commit was recorded with outcome "${c.outcome}", which names neither the gate nor an untracked output`
+    );
     const before = events.filter((e) => e.task === c.task && e.at < c.at);
     assert.ok(
       before.some((e) => e.event === "report-received"),

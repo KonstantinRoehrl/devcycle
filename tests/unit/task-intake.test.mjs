@@ -574,3 +574,18 @@ test("a bounced report starts nothing", () => {
   assert.deepEqual([out.action, out.earlyProof], ["bounce", undefined]);
   assert.equal(existsSync(join(f.repo, EARLY_RUN_FILE)), false);
 });
+
+test("the reviewer brief of a task with a declared untracked output says to read the files, not a diff", () => {
+  const f = planned();
+  writeInto(f.repo, ".gitignore", ".devcycle/\nnotes/\n");
+  writeInto(f.repo, "docs/plan.md", ["# P", "", "**Verification gate:** `npm test`", "", "### Task 5: T", "**Files:**", "- Create: notes/v.md",
+    "**Evidence:** convention (`npm test`)", "**Untracked output:** `notes/v.md`", "**Quality constraints:** none", "",
+    "## Dispatch Map", "", "- Wave 1: Task 5", ""].join("\n"));
+  const r = intake(f, ["--compose-review"]);
+  assert.equal(r.out.action, "review", JSON.stringify(r.out));
+  const brief = readFileSync(join(f.repo, r.out.reviewBriefPath), "utf8");
+  assert.match(brief, /^Review task 5's untracked output against its implementer brief\. Read-only/m);
+  assert.match(brief, /^The task's output is `notes\/v\.md`, which git ignores, so there is no diff: read the files above directly\./m);
+  assert.match(brief, /^ {2}- `notes\/v\.md`$/m);
+  assert.doesNotMatch(brief, /git add -N|git diff/);
+});

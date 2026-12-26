@@ -472,3 +472,48 @@ test("fold 3: an accept recorded without the commit, then the call re-run with t
     fx.cleanup();
   }
 });
+
+// A task whose only output git ignores (#711): the same scripts carry it from dispatch to done with no
+// commit, and the task that depends on it becomes dispatchable.
+const UNTRACKED_PLAN = [
+  "# Plan", "",
+  "### Task 1: verdict", "", "**Files:**", "- Create: `.devcycle/notes/verdict.md`", "",
+  "**Dependencies:** none (completely independent)", "**Evidence:** convention (`npm test`)", "**Untracked output:** `.devcycle/notes/verdict.md`", "",
+  "### Task 2: uses it", "", "**Files:**", "- Modify: src/b.txt", "",
+  "**Dependencies:** Task 1 (consumes its verdict)", "**Evidence:** red-green", "",
+  "## Dispatch Map", "", "- Wave 1: Task 1 (no dependencies)", "- Wave 2: Task 2 (needs Task 1 committed)", "",
+].join("\n");
+
+test("a task with a declared untracked output finishes without a commit and unblocks its dependent", () => {
+  const fx = fixture();
+  try {
+    writeInto(fx.dir, "docs/plan.md", UNTRACKED_PLAN);
+    commitAll(fx.dir, "docs: plan");
+    const sha = sh("git", ["rev-parse", "HEAD"], { cwd: fx.dir }).trim();
+    const dispatchable = () => setup({ statePath: join(fx.dir, ".devcycle/state.md"), repo: fx.dir }).dispatchable.map((t) => t.task);
+    assert.deepEqual(dispatchable(), ["1"]);
+    dispatchImplementer(fx, "1");
+    writeInto(fx.dir, ".devcycle/notes/verdict.md", "It holds.\n");
+    for (const phase of ["before", "after"]) writeInto(fx.dir, `.devcycle/evidence/1-${phase}.txt`, "# devcycle-cmd: npm test\nℹ pass 1\nℹ fail 0\n");
+    writeInto(fx.dir, ".devcycle/reports/1.md", [
+      "## Task report", "- Files changed: .devcycle/notes/verdict.md", "- Evidence: convention | cmd: npm test",
+      "- Before: .devcycle/evidence/1-before.txt (exit 0)", "- After: .devcycle/evidence/1-after.txt (exit 0)",
+      "- Tail (after, last 2 lines):", "  ℹ pass 1", "  ℹ fail 0", "- Deviations: none", "- Claims: none", "- On-device items: none", "",
+    ].join("\n"));
+    const received = intake(fx, "1", ".devcycle/reports/1.md");
+    assert.equal(received.action, "review", JSON.stringify(received));
+    assert.deepEqual(received.earlyProof, { started: false, reason: "the task has no changed files" });
+    dispatchReviewer(fx, "1", 1);
+    const findings = ".devcycle/findings/1-round-1.md";
+    writeInto(fx.dir, findings, "Verdict: accept\n");
+    const out = call(fx, "task-verdict", ["--task", "1", "--round", "1", "--findings", findings, "--evidence-class", "convention",
+      "--plan", "docs/plan.md", "--test-cmd", "npm test", "--subject", "docs: record the verdict"]);
+    assert.equal(out.action, "recorded", JSON.stringify(out));
+    assert.equal(ledger(fx, "1").at(-1), "task=1 event=committed outcome=no commit (untracked output) ref=.devcycle/notes/verdict.md");
+    assert.equal(sh("git", ["rev-parse", "HEAD"], { cwd: fx.dir }).trim(), sha, "nothing was committed");
+    assert.deepEqual(events(fx, "1"), [], "no gate-pass-clean event: no gate ran");
+    assert.deepEqual(dispatchable(), ["2"]);
+  } finally {
+    fx.cleanup();
+  }
+});

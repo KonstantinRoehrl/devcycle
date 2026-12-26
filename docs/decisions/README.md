@@ -5,6 +5,18 @@ reversal have somewhere to point. Newest first. Each entry: the decision, why, a
 supersedes. Historical documents (the dry-run report, platform notes, the founding spec)
 are evidence of their moment — they get a forward pointer here, never a rewrite.
 
+## 2026-12-26 — A task whose only output is untracked finishes without a commit (#711)
+
+**Decision:**
+
+- **Declared, never inferred.** A plan task names its proof on an `**Untracked output:**` line. Without it, a task with nothing to commit still stops, since that usually means the work is missing.
+- **The `committed` ledger event is reused** with the outcome `no commit (untracked output)`. Every reader that decides whether a task is done keys on that event, so dependents unblock and a resume works. A new event would need every reader and a ledger format bump; an empty commit would put noise in the branch history.
+- **No gate run.** No tracked content changed, so the gate could only repeat what `HEAD` already answered. No `commit` row and no `gate-pass-clean` event claims otherwise.
+- **"No tracked file changed" means since the task was first dispatched**, by ctime, and leaves out the files of the plan's unfinished tasks. A clean-tree rule would stop on a sibling's edits and on what the user had uncommitted before the run.
+- **The plan gate also fails an undeclared task that lists only ignored files**: it is certain to stop at its commit.
+
+**Known limits:** a tracked file deleted before the run has no ctime and stops the task; an edit to an unfinished sibling's file is put down to that sibling; a submodule git shows as changed counts whenever it changed, its directory's time saying nothing about its files; a sibling task covers such a submodule only by listing it or a directory above it; a submodule nested inside one that is set to ignore its changes is not seen; the progress panel shows the task as committed.
+
 ## 2026-12-26 — The git guard gets no exception for the temp root (#717, #742)
 
 **Decision:** a throwaway repository is built by a Node program in two calls, one that writes it and one that runs it. The guard gets no exception for the temp root. Denials are recorded without the command text (#742).

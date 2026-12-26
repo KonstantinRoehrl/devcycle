@@ -56,6 +56,8 @@ suite run is step 1. Never a commit step.
 - `**Estimated lines:**` — the task's changed lines, as `<n>`, or `<n> — <reason>` above the bound
   `playbooks/planning-waves.md` § Plan mechanics sets. Correct the cut's figure once the draft is written; as a
   rough check, a commit typically changes 0.6 to 1.3 times the lines of its task's plan text (assumption).
+- `**Untracked output:**` — only on a task whose every file git ignores (a verdict, a note): `` `<path>` ``,
+  the one listed file that proves it. Class `convention`; the task finishes without a commit.
 
 ## Per-task checks
 

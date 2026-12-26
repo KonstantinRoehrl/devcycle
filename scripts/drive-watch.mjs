@@ -11,7 +11,7 @@ import { cappedTasks, classifyDrive, LOG_REL } from "./drive-result.mjs";
 import { PROGRESS_REL, WAIT_KIND } from "./drive-progress.mjs";
 import { CACHE_LIFETIME_MS, cacheWindow, registerWatcher, sessionTranscript, unregisterWatcher } from "./drive-watcher.mjs";
 import { isMain } from "./is-main.mjs";
-import { GATE_EVENT, GATE_RED_OPENING, isRejection, rejectedRound } from "./task-ledger.mjs";
+import { GATE_EVENT, GATE_RED_OPENING, isRejection, rejectedRound, UNTRACKED_OUTCOME } from "./task-ledger.mjs";
 
 export const LOG_TAIL_LINES = 40;
 export const WATCH_LEVELS = ["end", "wave", "all"];
@@ -73,8 +73,9 @@ export function createRelay(level = "all") {
     if (event !== "committed") return message;
     const seen = rounds.get(task);
     rounds.delete(task);
-    if (!seen?.fromFirst) return `task ${task} committed`;
-    return `task ${task} committed (${seen.highest} review round${seen.highest === 1 ? "" : "s"})`;
+    const done = outcome === UNTRACKED_OUTCOME ? `task ${task} done, ${UNTRACKED_OUTCOME}` : `task ${task} committed`;
+    if (!seen?.fromFirst) return done;
+    return `${done} (${seen.highest} review round${seen.highest === 1 ? "" : "s"})`;
   };
   const countRound = (rawLine) => {
     const entry = driverMessage(rawLine)?.match(LEDGER_LINE);

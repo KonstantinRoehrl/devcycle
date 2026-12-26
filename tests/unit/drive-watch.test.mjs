@@ -588,3 +588,19 @@ test("the driver's --wait forwards a keep-alive as one JSON line and exits 0", (
   assert.equal(r.status, 0, r.stderr || "the wait did not return");
   assert.deepEqual(JSON.parse(r.stdout), { keepalive: true, running: true, progress: "running", deadline: iso(sent + HOUR) });
 });
+
+test("a task finished without a commit says so on its line, with its round count when the relay has one", () => {
+  const relay = createRelay("all");
+  const lines = [
+    "session 1 · 4 tool calls · task=1 event=review-round round=1 outcome=model fast",
+    "session 1 · 6 tool calls · task=1 event=review-verdict round=1 outcome=accepted",
+    "session 1 · 7 tool calls · task=1 event=committed round=0 outcome=no commit (untracked output)",
+    "session 1 · 8 tool calls · task=2 event=committed round=0 outcome=no commit (untracked output)",
+  ];
+  assert.deepEqual(lines.map((message) => relay.push(STAMP + message)), [
+    null,
+    null,
+    "task 1 done, no commit (untracked output) (1 review round)",
+    "task 2 done, no commit (untracked output)",
+  ]);
+});

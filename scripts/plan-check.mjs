@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// One plan gate: twelve legs over one plan file, fail-closed on a missing Dispatch Map, one compact
+// One plan gate: thirteen legs over one plan file, fail-closed on a missing Dispatch Map, one compact
 // line on success. `--draft` gates one drafted task file with the per-task legs instead. Each leg lives in (and is exported by) the script that still serves it standalone.
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync, statSync } from "node:fs";
@@ -22,6 +22,7 @@ import { proportionLeg } from "./proportion-check.mjs";
 import { crossTaskLeg } from "./cross-task-check.mjs";
 import { gateResolveLeg } from "./gate-resolve-check.mjs";
 import { TASK_LINE_BOUND, taskSizeLeg } from "./task-size-check.mjs";
+import { untrackedOutputLeg } from "./untracked-output.mjs";
 
 const RUN_RECORD = fileURLToPath(new URL("./run-record.mjs", import.meta.url));
 const STAGES = new Set(["scoping", "audit", "diagnosis", "brainstorm", "planning", "execution",
@@ -41,10 +42,11 @@ export const LEGS = {
   crossTask: crossTaskLeg,
   gateResolve: gateResolveLeg,
   taskSize: taskSizeLeg,
+  untrackedOutput: untrackedOutputLeg,
 };
 
 // The legs that read one task's own brief, the ones `--draft` runs on a task file before the plan exists.
-export const DRAFT_LEGS = Object.freeze(["codeBlocks", "briefCompleteness", "gateRules", "authoredClaims", "briefFacts", "taskSize"]);
+export const DRAFT_LEGS = Object.freeze(["codeBlocks", "briefCompleteness", "gateRules", "authoredClaims", "briefFacts", "taskSize", "untrackedOutput"]);
 
 // What each leg checks, in LEGS order: `plan-check --help` prints it, so the playbook need only say
 // "run it; fix or override".
@@ -61,6 +63,7 @@ export const LEG_HELP = Object.freeze({
   crossTask: "every code span a `- Consumes (Task N):` line pins appears in a Produces line of Task N; no task brief carries a placeholder or a \"similar to Task N\" back-reference outside a code span; a definition two tasks pin with differing text is a note.",
   gateResolve: "resolves every pinned gate command's executables in one scratch worktree at HEAD (builtins, paths, PATH, node_modules/.bin, package.json scripts; tools a task creates count); a missing one fails, or is a note when a task edits package.json.",
   taskSize: `every task carries an \`**Estimated lines:** <number>\` line; above ${TASK_LINE_BOUND} it fails unless the line adds \`— <reason>\`, which is then a note.`,
+  untrackedOutput: "a task whose every listed file git ignores names one on an `**Untracked output:**` line; a task with that line is class `convention`, lists the path it names, and lists only ignored files inside the repository. Outside a git work tree the checks that ask git are skipped.",
 });
 
 const OVERRIDE_FORMS = [

@@ -82,7 +82,7 @@ These rules apply when `commands/continue.md` § Drive mode does; `<state-path>`
   then end the session. A `wave-setup.mjs` stop passes its `stopReason`, with `--task <stopTask>`
   when set. A later gate passes `branch`, `scope-change` or `needs-user` (an
   `exhausted-unresolved` loop, a blocked implementer, a retry cap, a refused commit — `task-commit.mjs`
-  `nothing-to-commit`, `commit-failed` or `unproven-commit` —, a human-required step a `note:` names),
+  `nothing-to-commit`, `output-check-failed`, `commit-failed` or `unproven-commit` —, a human-required step a `note:` names),
   with `--task` when the gate is one task's; any other gate, `needs-user`.
 - At a wave boundary, or at the stage end (`stage: branch-review`), once the handoff block is
   emitted, end the session and never enter the next stage: in headless mode, ending it is the clear.

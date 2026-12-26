@@ -1459,3 +1459,14 @@ test("a driven session's env holds none of the subagent model or effort override
     for (const [k, v] of Object.entries(saved)) if (v === undefined) delete process.env[k]; else process.env[k] = v;
   }
 });
+
+test("a task recorded without a commit counts as done, so the run goes on to the next wave and ends", async () => {
+  const root = makeCycle();
+  const r = await drive(root, [
+    { ledger: [line(1, "dispatched"), "task=1 event=committed outcome=no commit (untracked output) ref=.devcycle/notes/verdict.md"] },
+    { ledger: [line(2, "dispatched"), DONE[1]], stage: "branch-review" },
+  ]);
+  assert.equal(r.code, 0, r.out);
+  assert.deepEqual(r.records.map((x) => [x.exitReason, x.waveAtStart, x.committedAfter]), [["handoff", 1, 1], ["handoff", 2, 2]]);
+  assert.match(r.out, /task=1 event=committed outcome=no commit \(untracked output\)/);
+});

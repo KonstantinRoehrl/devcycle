@@ -24,7 +24,8 @@ and name the command (`hooks/lib/poll-guard.mjs`'s `REVIEWER_POLL_DENY_TAIL` own
 
 The reviewer-dispatch payload
 `playbooks/executing-waves.md` step 5 enumerates,
-including its instruction to produce the diff yourself.
+including its instruction to produce the diff yourself. A task whose output git ignores has no diff:
+review it by reading its files.
 
 ## What you check
 
