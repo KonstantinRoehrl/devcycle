@@ -95,10 +95,13 @@ flag at once; `--help` answers `action: "usage"` with the script's `required` an
   time, which an implementer's `dispatch` row takes. A reviewer dispatch refuses any round but the
   task's next, and first moves aside a findings file already at that round's path. An explicit `--model` above the cycle's ceiling exits 3 and writes nothing. The result's routing fields are `model`, `dispatchModel`, `effort` (`inherit`, or the level to pass to the Agent tool), `rung` (null for a reviewer) and `modelOutcome`. `--reattempt` reads no
   stdin: it re-sends the saved brief of the task's open round (a reviewer) or latest
-  `dispatched` round (an implementer) at the next retry, adding nothing to it. An implementer
-  brief whose task resolves a gate ends with its `**Gate command:**` line, which cites
+  `dispatched` round (an implementer) at the next retry. An implementer sent after an
+  attempt that wrote no report since it started finds an `## Earlier attempt` section last in its
+  brief, holding that attempt's uncommitted files, captures and transcript end; each dispatch
+  replaces it, and a reviewer's brief never has one. An implementer brief whose task resolves a
+  gate carries, after the composed text, its `**Gate command:**` line, which cites
   `references/evidence.md` § File-backed evidence for the before/after rule. The dispatch record also
-  names the session (`sessionId`), and `--capture-cmd "<cmd>"` (implementer only) ends the brief with
+  names the session (`sessionId`), and `--capture-cmd "<cmd>"` (implementer only) adds to the brief
   a `**Capture command:**` line and the `- Narrowing:` line its capture needs. It
   refuses (exit 2, writing nothing) when the state file beside the ledger gives the waves to the
   driver — a `drive: auto` row, or none under a recorded `executionMode=unattended` — and the

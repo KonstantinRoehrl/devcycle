@@ -1,14 +1,16 @@
 #!/usr/bin/env node
 // Called once per implementer or reviewer dispatch, immediately before it: writes the brief the
 // coordinator composed (stdin) — an implementer's with its matched lessons and gate command filled
-// in (and, for a task a format migration restarted, a warning that its files may hold earlier edits),
+// in (and, for a task a format migration restarted, a warning that its files may hold earlier edits,
+// and, after an attempt that ended without its report, scripts/attempt-note.mjs's note on it),
 // every plugin-root placeholder replaced — appends the dispatch's ledger line, and keeps its start
 // time and session for the `dispatch` run-record row task-intake writes later and for
 // dispatch-health.mjs, which binds the agent to it. A session that dies mid-dispatch therefore still leaves the line that tells the
 // resume table where the task stood. A reviewer dispatch takes the task's next review round only,
 // and moves aside any findings file already at that round's path, so the verdict task-verdict
 // reads back is this dispatch's reviewer's or none. A `--reattempt` dispatch re-sends the brief an
-// earlier dispatch saved, at the next retry, so every attempt has its own ledger line and start record.
+// earlier dispatch saved, at the next retry, so every attempt has its own ledger line and start record;
+// an implementer's is re-sent with the note as it holds now.
 // The dispatch also resolves its own model through scripts/model-policy.mjs: it passes the cycle's
 // ceiling, the task's verified-failure count and plan facts and, for a reviewer, its implementer's
 // class step. The policy's audit string is the ledger line's outcome; the facts go in the dispatch record.
@@ -17,14 +19,16 @@
 // Contract: references/ledger.md § Task scripts.
 import { existsSync, mkdirSync, readFileSync, renameSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
-import { spawnSync } from "node:child_process";
 import { atomicWrite } from "./atomic-write.mjs";
+import { attemptNote, withNote } from "./attempt-note.mjs";
 import { baseProofState } from "./base-proof.mjs";
 import { PLUGIN_ROOT_PLACEHOLDER } from "./citation-grammar.mjs";
 import { restartedFromSweep } from "./cycle-format.mjs";
 import { resolveDepth } from "./depth-probe.mjs";
+import { briefPathFor, dispatchRecordPath, roundFindingsPath } from "./dispatch-paths.mjs";
 import { holdsDriveToken } from "./drive-lock.mjs";
 import { decidingRow } from "./drive-row.mjs";
+import { fileChanges } from "./gate-paths.mjs";
 import { isMain } from "./is-main.mjs";
 import { matchedLessons } from "./lesson-match.mjs";
 import { fieldText } from "./md-field.mjs";
@@ -47,10 +51,6 @@ const FLAGS = {
 const ROLES = new Set(["implementer", "reviewer"]);
 const LESSONS_LINE_RE = /^\*\*Lessons:\*\*.*$/m;
 const LESSONS_HEADER = "**Lessons:** (pull a full record with a line's --lesson hint only if you are about to work in the area it names; a concern line carries none and is self-contained)";
-
-// The brief's path for a dispatch: dispatch-health.mjs binds a subagent's transcript to its dispatch by
-// finding this path in the dispatch prompt.
-export const briefPathFor = (task, role, round) => `.devcycle/briefs/${task}-${role}${round ? `-round-${round}` : ""}.md`;
 
 // Where the before/after capture rule lives: every gated brief cites it rather than restating it.
 const BEFORE_AFTER_OWNER = "references/evidence.md § File-backed evidence owns the before/after rule";
@@ -79,12 +79,6 @@ function briefTail(gate, captureCmd) {
   const gateTail = gate ? (captureCmd ? `**Gate command:** \`${gate.cmd}\`\n` : gateLine(gate.cmd, gate.evidenceClass)) : "";
   return gateTail || captureCmd ? `\n${gateTail}${captureCmd ? captureLines(captureCmd) : ""}` : "";
 }
-
-// The round's findings path, as references/delegation.md names it: the reviewer writes its verdict
-// there, and task-verdict reads it back.
-export const roundFindingsPath = (task, round) => `.devcycle/findings/${task}-round-${round}.md`;
-
-const dispatchRecordPath = (task, role, round, retry) => `.devcycle/dispatch/${task}-${role}-${round}-${retry}.json`;
 
 // A dispatch's start record, or null with none.
 export function readDispatchRecord(root, { task, role, round, retry }) {
@@ -193,27 +187,10 @@ function reattemptRound(ledger, task, role) {
   return last.round;
 }
 
-// The task's uncommitted diff over its own files, as the reviewer will see it: tracked edits from
-// numstat, plus each new (untracked) file's lines, since diff cannot see a file the index lacks.
+// The task's uncommitted diff over its own files, as the reviewer will see it.
 export function diffStat(root, files) {
-  const git = (args) => {
-    const r = spawnSync("git", ["-C", root, ...args, "--", ...files], { encoding: "utf8" });
-    if (r.status !== 0) throw new Error(`git ${args.join(" ")} failed in ${root}: ${r.stderr ?? r.error?.message}`);
-    return r.stdout;
-  };
-  let lines = 0;
-  let changed = 0;
-  for (const row of git(["diff", "--numstat", "HEAD"]).split("\n").filter(Boolean)) {
-    const [add, del] = row.split("\t");
-    changed += 1;
-    lines += (add === "-" ? 0 : Number(add)) + (del === "-" ? 0 : Number(del));
-  }
-  for (const path of git(["ls-files", "-z", "--others", "--exclude-standard"]).split("\0").filter(Boolean)) {
-    changed += 1;
-    const text = readFileSync(join(root, path), "utf8");
-    lines += (text.match(/\n/g)?.length ?? 0) + (text && !text.endsWith("\n") ? 1 : 0);
-  }
-  return { lines, files: changed };
+  const changes = fileChanges(root, files);
+  return { lines: changes.reduce((sum, { added, removed }) => sum + added + removed, 0), files: changes.length };
 }
 
 // The diff a reviewer is sent to, for the record only: it never changes the model.
@@ -359,17 +336,22 @@ export function dispatch(argv, brief, cwd = process.cwd()) {
   if (reattempt && !existsSync(join(root, briefPath))) throw new UsageError(`no saved brief at ${briefPath} to re-attempt`);
   mkdirSync(join(root, ".devcycle/briefs"), { recursive: true });
   mkdirSync(join(root, ".devcycle/dispatch"), { recursive: true });
+  // Read before this dispatch's record and ledger line exist, so it is not taken for an earlier attempt.
+  const note = role === "implementer" ? attemptNote({ root, ledgerPath: resolve(cwd, ledger), task }) : null;
   // The saved brief of a re-attempt already carries its lessons block and gate tail.
   let filled = {};
   if (!reattempt) {
-    // An implementer brief ends with the task's resolved gate, so the brief, the capture helper's cmd:
+    // An implementer brief carries the task's resolved gate, so the brief, the capture helper's cmd:
     // and the evidence check agree with no hand slicing (references/evidence.md § File-backed evidence).
     const gate = role === "implementer" ? taskGate(ledger, task) : null;
-    filled = role === "implementer" ? withLessons(brief, root, ledger, task) : { text: brief };
+    // A note already on the composed brief goes first, or the lessons and gate would be added after it.
+    filled = role === "implementer" ? withLessons(withNote(brief, null), root, ledger, task) : { text: brief };
     const warning = role === "implementer" && restartedFromSweep(resolve(cwd, ledger), task) ? `\n${EARLIER_EDITS}` : "";
     const tail = `${warning}${briefTail(gate, captureCmd)}`;
     const body = withPluginRoot(tail ? `${filled.text.replace(/\n*$/, "\n")}${tail}` : filled.text);
-    atomicWrite(join(root, briefPath), body);
+    atomicWrite(join(root, briefPath), role === "implementer" ? withNote(body, note) : body);
+  } else if (role === "implementer") {
+    atomicWrite(join(root, briefPath), withNote(readFileSync(join(root, briefPath), "utf8"), note));
   }
   if (role === "reviewer") setAside(root, roundFindingsPath(task, round), retry);
   atomicWrite(join(root, dispatchRecordPath(task, role, round, retry)),
