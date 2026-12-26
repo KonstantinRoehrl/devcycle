@@ -85,9 +85,10 @@ export function baselineErrors(num, block, planText) {
 }
 
 const RUNNERS = new Set(["npx", "bunx"]);
-const RUNNER_VERBS = new Set(["npm exec", "pnpm exec", "pnpm dlx", "yarn exec", "yarn dlx"]);
-// A script file has no package-scoped form, so an interpreter is a tool only with an option after it.
+const RUNNER_VERBS = new Set(["npm exec", "pnpm exec", "pnpm dlx", "yarn exec", "yarn dlx", "bun x"]);
 const INTERPRETERS = new Set(["node", "deno", "bun", "python", "python3", "ruby", "php"]);
+// Like `-m`, these name nothing to run without the word after them.
+const SCRIPT_VERBS = new Set(["bun run", "deno run", "deno task"]);
 const SUBCOMMAND_RE = /^[A-Za-z][\w:-]*$/;
 // File housekeeping around a gate's tools: none of it checks the repo.
 const SETUP_COMMANDS = new Set(["mkdir", "rm", "cp", "mv", "touch"]);
@@ -130,14 +131,23 @@ function invocation(call) {
   return script === null ? words : [words[0], "run", script, ...words.slice(words[1] === "test" ? 2 : 3)];
 }
 
+// An interpreter's first argument is part of what it runs: `python manage.py` is a tool, and
+// `node --test` never matches `node tool.mjs`.
+function interpreterWords(words) {
+  const [name, next, third] = words;
+  if (!next) return null;
+  if (next === "-m") return words.slice(0, 3);
+  if (SCRIPT_VERBS.has(`${name} ${next}`)) return third && !third.startsWith("-") ? words.slice(0, 3) : null;
+  return words.slice(0, 2);
+}
+
 // The leading words that identify what an invocation runs, or null when it names no tool.
 function toolWords(words, repoRoot) {
   const [name, next] = words;
   if (!name || SHELL_BUILTINS.includes(name) || SETUP_COMMANDS.has(name)) return null;
   // A package manager's next word is always its subcommand, even where a directory shares the name.
   if (PACKAGE_RUNNERS.has(name) && packageScript(words) === null) return next ? [name, next] : null;
-  // `-m` alone would make every Python module the same tool.
-  if (INTERPRETERS.has(name)) return next?.startsWith("-") ? words.slice(0, next === "-m" ? 3 : 2) : null;
+  if (INTERPRETERS.has(name)) return interpreterWords(words);
   if (packageScript(words) !== null) return words.slice(0, 3);
   return next && SUBCOMMAND_RE.test(next) && !existsSync(join(repoRoot, next)) ? [name, next] : [name];
 }

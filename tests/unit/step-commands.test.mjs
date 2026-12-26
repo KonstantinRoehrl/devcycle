@@ -92,7 +92,38 @@ test("a step command scoped to the package, by directory, name, file or cd, is n
     assert.deepEqual(wide(command), [], command);
 });
 
-test("no note for the gate itself, a tool the gate does not run, a script, or a task outside one package", () => {
+const noteCount = (rows) => {
+  for (const [gate, command, count, extra] of rows) assert.equal(noted(gate, command, extra), count, `${gate} / ${command}`);
+};
+
+test("a script or subcommand the gate runs through an interpreter is noted when a step runs it across the repo", () => {
+  noteCount([
+    ["python manage.py test && flake8", "python manage.py test", 1],
+    ["php artisan test", "php artisan test --parallel", 1],
+    ["node scripts/lint.mjs && npm test", "node scripts/lint.mjs", 1],
+    ["npm run check", "node scripts/lint.mjs", 1, { "package.json": JSON.stringify({ scripts: { check: "node scripts/lint.mjs" } }) }],
+    ["bun run lint && bun test", "bun run lint", 1],
+    ["deno task lint && deno test", "deno task lint", 1],
+    ["bun x eslint .", "npx eslint .", 1],
+  ]);
+});
+
+test("an interpreter's other script, subcommand or a scoped form of the gate's is not noted", () => {
+  noteCount([
+    ["python manage.py test && flake8", "python other.py", 0],
+    ["python manage.py test && flake8", "python manage.py test web", 0],
+    ["python manage.py test && flake8", "cd packages/web && python manage.py test", 0],
+    ["php artisan test && composer lint", "php artisan test packages/web", 0],
+    ["node scripts/lint.mjs && npm test", "node scripts/lint.mjs src/view.ts", 0],
+    ["node --test && npm run lint", "node tool.mjs", 0],
+    ["bun run lint && bun test", "bun run db:seed", 0],
+    ["deno task lint && deno test", "deno task seed", 0],
+    ["deno run -A scripts/lint.ts", "deno run -A scripts/seed.ts", 0],
+    ["bun x eslint .", "bun x prettier --check .", 0],
+  ]);
+});
+
+test("no note for the gate itself, a tool the gate does not run, a script it does not run, or a task outside one package", () => {
   assert.deepEqual(wide("npm run lint && node --test"), []);
   assert.deepEqual(wide("npx prettier --check ."), []);
   assert.deepEqual(wide("npx eslint .", { gate: "./check.sh" }), []);

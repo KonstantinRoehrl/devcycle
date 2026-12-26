@@ -22,7 +22,8 @@ adds 11, all in plans older than the 2026-12-20 rule, each an undeclared narrowe
 not in the repo).
 
 **Known limits:** a script run without `run` (`yarn lint`) is not followed, and a step that runs a tool the gate
-reaches only through another script is not noted.
+reaches only through another script is not noted. An interpreter's script is compared without its own subcommand,
+so `python manage.py migrate` is noted beside a gate's `python manage.py test`. `deno run -A <script>` is not noted.
 
 ## 2026-12-26 — A task whose only output is untracked finishes without a commit (#711)
 
