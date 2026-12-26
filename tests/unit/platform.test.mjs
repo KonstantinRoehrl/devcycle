@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, writeFileSync } from "node:fs";
 import { delimiter, join } from "node:path";
-import { spawn, spawnSync } from "node:child_process";
+import childProcess, { spawn, spawnSync } from "node:child_process";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import platform from "../../workflows/lib/platform.js";
@@ -506,6 +506,28 @@ test("listProcesses on Windows is unavailable when PowerShell or Git for Windows
   const noGit = fakeListing();
   const opts = { ...noGit.opts("win32"), tool: () => { throw new Error("devcycle on Windows needs Git for Windows: ps.exe was not found"); } };
   assert.deepEqual(listProcesses(opts), { ok: false, reason: "devcycle on Windows needs Git for Windows: ps.exe was not found" });
+});
+
+test("both PowerShell queries get a module path when the environment has none, and keep the one it has", (t) => {
+  const seen = [];
+  const run = (file, args, options) => {
+    if (/powershell/i.test(file)) seen.push(options.env);
+    return { status: 0, stdout: "", stderr: "" };
+  };
+  t.mock.method(childProcess, "spawnSync", run);
+  const envsOf = (env) => {
+    seen.length = 0;
+    // Another pid: a process's own start time is read once and kept.
+    processStartTime(process.ppid, { platform: "win32", env });
+    listProcesses({ platform: "win32", env, spawnSync: run, tool: (name) => name });
+    return [...seen];
+  };
+  const bare = { SystemRoot: "D:\\Win", KEEP: "1" };
+  const supplied = { ...bare, PSModulePath: "D:\\Win\\System32\\WindowsPowerShell\\v1.0\\Modules" };
+  assert.deepEqual(envsOf(bare), [supplied, supplied]);
+  assert.deepEqual(envsOf({}).map((env) => env?.PSModulePath), Array(2).fill("C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\Modules"));
+  const own = { ...bare, PsModulePath: "X:\\modules" };
+  assert.deepEqual(envsOf(own), [own, own]);
 });
 
 test("DEVCYCLE_PS replaces the listing with a POSIX-format fake on any OS", () => {
