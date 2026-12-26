@@ -42,9 +42,11 @@ export function sh(cmd, args, opts = {}) {
 
 // `git init` for a throwaway repo. Git for Windows' system config sets core.autocrlf=true, which a
 // fresh repo would inherit and then rewrite fixture line endings (#419 RC8); `false` keeps LF.
+// The identity is set locally because a CI runner has no global one to commit with.
 export function gitInit(dir, args = []) {
   sh("git", ["init", "-q", ...args], { cwd: dir });
   sh("git", ["config", "core.autocrlf", "false"], { cwd: dir });
+  for (const setting of GIT_IDENT.filter((arg) => arg !== "-c")) sh("git", ["config", ...setting.split("=")], { cwd: dir });
 }
 
 // A pid no process has: far above what Linux, macOS or Windows hands out. The pid of a process that has
