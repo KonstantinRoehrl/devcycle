@@ -159,3 +159,55 @@ test("pollDenyTail picks the implementer's tail only for the implementer", () =>
   for (const origin of ["devcycle:task-reviewer", "red-team-reviewer", "devcycle:spec-reviewer"])
     assert.equal(pollDenyTail(origin), REVIEWER_POLL_DENY_TAIL, origin);
 });
+
+test("a shift, or a redirect glued to a heredoc's delimiter, does not hide the loop behind it (#742)", () => {
+  for (const c of [
+    "echo $((n << 1))\nwhile true; do sleep 5; done",
+    "x=$(( (n + 1) << 2 ))\nuntil test -f x; do sleep 5; done",
+    "((n <<= 1))\nwhile true; do sleep 5; done",
+    "cat <<EOF>out.txt\nhi\nEOF\nwhile true; do sleep 5; done",
+    "cat <<'EOF'>>out.txt\nhi\nEOF\nwhile true; do sleep 5; done",
+    "cat <<-EOF>out.txt\n\thi\n\tEOF\nwhile true; do sleep 5; done",
+    "cat << EOF>out.txt\nhi\nEOF\nwhile true; do sleep 5; done",
+  ]) assert.equal(isPollLoop(c), true, c);
+  for (const c of [
+    "echo $((n << 1))\nsleep 5",
+    "cat <<EOF>poll.sh\nwhile true; do sleep 5; done\nEOF",
+    "cat <<'E>F'\nwhile true; do sleep 5; done\nE>F",
+  ]) assert.equal(isPollLoop(c), false, c);
+});
+
+test("an arithmetic for loop with no condition never ends, so its sleep is a poll (#742)", () => {
+  for (const c of ["for ((;;)); do sleep 5; done", "for (( ; ; )); do sleep 5; done", "for ((i=0;;i++)); do sleep 5; done", "for((;;)); do sleep 5; done", "for ((;;))\ndo\n  sleep 5\ndone"])
+    assert.equal(isPollLoop(c), true, c);
+  for (const c of ["for ((i=0;i<3;i++)); do sleep 5; done", "for ((i=0; i < (1 << 2); i++)); do sleep 5; done", "for ((;;)); do echo x; done", "for i in 1 2; do sleep 5; done"])
+    assert.equal(isPollLoop(c), false, c);
+});
+
+test("a while loop that only reads its input is bounded by it; any other read loop still waits (#742)", () => {
+  for (const c of [
+    'while read f; do curl -s "$f"; sleep 1; done < urls.txt',
+    'while IFS= read -r f; do sleep 1; done < urls.txt',
+    'cat urls.txt | while read -r a b; do sleep 1; done',
+    "while read f\ndo\n  sleep 1\ndone < urls.txt",
+  ]) assert.equal(isPollLoop(c), false, c);
+  for (const c of [
+    "while ! read f; do sleep 1; done < pipe",
+    "until read f; do sleep 1; done < pipe",
+    "while read f < state; do sleep 1; done",
+    "while read f <state; do sleep 1; done",
+    "while read f || true; do sleep 1; done < urls.txt",
+    "while read f; true; do sleep 1; done < urls.txt",
+    "while true; do read f; sleep 1; done < urls.txt",
+    "while read f; do until test -f \"$f\"; do sleep 1; done; done < urls.txt",
+    "while true; do while read f; do sleep 1; done < urls.txt; done",
+  ]) assert.equal(isPollLoop(c), true, c);
+});
+
+test("a 200 KB command of shifts and parentheses is scanned within seconds (#742)", () => {
+  for (const c of ["echo $((".repeat(30_000), "for ((".repeat(30_000), "cat <<EOF>x; ".repeat(15_000)]) {
+    const started = Date.now();
+    isPollLoop(c);
+    assert.ok(Date.now() - started < 2_000, c.slice(0, 20));
+  }
+});

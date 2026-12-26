@@ -1,13 +1,16 @@
 // A guarded devcycle dispatch waiting on a capture in an until/while loop that sleeps can wait forever:
 // #385's implementer polled for a marker line an earlier `&&` step's failure meant would never be
 // written. The bounded forms are a foreground capture under the Bash tool's own timeout, or a
-// background one waited on with capture-evidence.mjs --await, which blocks in Node. A `for` loop is bounded by its list,
-// and a loop that never sleeps is not a wait.
+// background one waited on with capture-evidence.mjs --await, which blocks in Node. A loop that never sleeps is not a wait.
+// A `for` loop is bounded by its list or its `((…))` condition; with that condition blank it never ends and counts like
+// `while`. A `while` loop whose whole condition is one plain `read` (assignments, `read`, its options and names) ends with
+// its input, so it is bounded too, and one fed by a pipe that never ends is left alone. `until read`, `! read` and a
+// `read` with a redirection, a pipe or a second command beside it still count.
 //
 // One left-to-right pass, linear in the command's length (a hook must answer whatever it is fed): a
 // word counts as a loop keyword or as `sleep` only in command position and unquoted, comments and
-// heredoc bodies are skipped as data, and a `sleep` is a poll only inside an open until/while
-// loop's own do…done body (or its condition), nested loops tracked on a stack. A sleep spelled by path
+// heredoc bodies are skipped as data (inside `((…))` a `<<` is a shift and opens none), and a `sleep` is a
+// poll only inside an open polling loop's own do…done body (or its condition), nested loops tracked on a stack. A sleep spelled by path
 // (`/bin/sleep`) or behind a wrapper (`env`, `timeout`, `nohup`…) still counts, and the string a
 // `bash -c` or `eval` runs is scanned as a script of its own, to a fixed depth so the work stays linear.
 // Like the git guard beside it, this is a backstop for cooperative dispatches, not a shell parser:
@@ -45,10 +48,27 @@ function consumesOperand(wrapper, word) {
   return false;
 }
 
+// Follows a `while`'s condition while it may still be one plain `read`, and returns null once that is settled:
+// the loop stops polling only if `do` comes right after the `read`.
+function followCondition(condition, { raw, value, bare, quoted }) {
+  if (!condition.read) {
+    if (ASSIGNMENT.test(raw)) return condition;
+    condition.read = !quoted && value === "read";
+    return condition.read ? condition : null;
+  }
+  if (!condition.ended) return /[<>]/.test(bare) ? null : condition;
+  if (!quoted && value === "do") condition.loop.polls = false;
+  return null;
+}
+
 function scanScript(text, depth) {
   const length = text.length;
-  const loops = []; // one frame per open loop: { polls: until/while, body: past its `do` }
-  let pollingBodies = 0; // open until/while frames past their `do`
+  const loops = []; // one frame per open loop: { polls: may wait forever, body: past its `do` }
+  let pollingBodies = 0; // open polling frames past their `do`
+  let condition = null; // the newest `while`, as { loop, read, ended }, while its condition may be one plain `read`
+  let arithmetic = 0; // parentheses open since an unquoted `((`
+  let forLoop = null; // the frame of a `for` whose `((` header may come next
+  let header = null; // that header, as { loop, depth, semicolons, blank: nothing between the semicolons so far }
   let commandStart = true;
   let wrapper = null; // a wrapper command whose operands are being skipped to reach the command word
   let shellFlags = null; // a `bash`-like word seen; { script } is set once its -c flag is, so the next word is the script
@@ -70,14 +90,23 @@ function scanScript(text, depth) {
     heredocs = [];
   };
 
-  const readWord = () => {
+  // A heredoc's delimiter, glued to its `<<` or `asDelimiter` the next word, ends at an unquoted `<` or `>`.
+  const readWord = (asDelimiter) => {
     let value = "";
-    let bare = ""; // the word's unquoted characters: only an unquoted `<<` opens a heredoc
+    let bare = ""; // the word's unquoted characters
     let quoted = false;
+    let heredoc = null; // { at: where in `value` the delimiter starts, stripTabs } once an unquoted `<<` is read
     while (i < length) {
       const c = text[i];
       if (c === " " || c === "\t" || SEPARATORS.has(c)) break;
-      if (c === "\\") {
+      if ((c === "<" || c === ">") && ((asDelimiter && (value || quoted)) || (heredoc && value.length > heredoc.at))) break;
+      if (c === "<" && text[i + 1] === "<" && !arithmetic) {
+        const operator = text[i + 2] === "<" ? "<<<" : text[i + 2] === "-" ? "<<-" : "<<";
+        value += operator;
+        bare += operator;
+        i += operator.length;
+        if (operator !== "<<<") heredoc = { at: value.length, stripTabs: operator === "<<-" };
+      } else if (c === "\\") {
         value += text[i + 1] ?? "";
         quoted = true;
         i += 2;
@@ -99,37 +128,68 @@ function scanScript(text, depth) {
         i += 1;
       }
     }
-    return { value, bare, quoted };
+    return { value, bare, quoted, heredoc };
   };
 
-  const noteHeredoc = (word, bare) => {
-    const at = word.indexOf("<<");
-    if (!bare.includes("<<") || word[at + 2] === "<") return;
-    const stripTabs = word[at + 2] === "-";
-    const delimiter = word.slice(at + (stripTabs ? 3 : 2));
-    if (delimiter) heredocs.push({ delimiter, stripTabs });
-    else heredocWantsDelimiter = { stripTabs };
+  const readHeaderSeparator = (c) => {
+    if (arithmetic < header.depth) {
+      header = null;
+    } else if (c === ";" && arithmetic === header.depth) {
+      header.semicolons += 1;
+      if (header.semicolons < 2) return;
+      if (header.blank && !header.loop.body) header.loop.polls = true;
+      header = null;
+    } else if (header.semicolons === 1 && c !== "\n") {
+      header.blank = false;
+    }
+  };
+
+  const readSeparator = (c) => {
+    if (condition) {
+      if (c === "\n") condition.ended ||= condition.read;
+      else if (c === ";" && condition.read && !condition.ended) condition.ended = true;
+      else condition = null;
+    }
+    // `((` may also be two subshells, so what it holds is still scanned as commands.
+    if (c === "(" && text[i + 1] === "(" && (forLoop || !arithmetic)) {
+      arithmetic += 2;
+      if (forLoop) header = { loop: forLoop, depth: arithmetic, semicolons: 0, blank: true };
+      i += 2;
+    } else {
+      if (arithmetic) arithmetic += c === "(" ? 1 : c === ")" ? -1 : 0;
+      if (header) readHeaderSeparator(c);
+      i += 1;
+      if (c === "\n") skipHeredocBodies();
+    }
+    if (c !== "\n") forLoop = null;
   };
 
   while (i < length) {
     const c = text[i];
     if (c === " " || c === "\t") { i += 1; continue; }
     if (c === "\\" && text[i + 1] === "\n") { i += 2; continue; }
-    if (c === "\n") { i += 1; skipHeredocBodies(); commandStart = true; wrapper = shellFlags = null; continue; }
-    if (SEPARATORS.has(c)) { i += 1; commandStart = true; wrapper = shellFlags = null; continue; }
+    if (SEPARATORS.has(c)) { readSeparator(c); commandStart = true; wrapper = shellFlags = null; continue; }
     if (c === "#") {
       const end = text.indexOf("\n", i);
       i = end === -1 ? length : end;
       continue;
     }
 
-    const { value, bare, quoted } = readWord();
+    const start = i;
+    const { value, bare, quoted, heredoc } = readWord(heredocWantsDelimiter !== null);
+    forLoop = null;
+    if (header?.semicolons === 1) header.blank = false;
+    if (condition) condition = followCondition(condition, { raw: text.slice(start, i), value, bare, quoted });
     if (heredocWantsDelimiter) {
       heredocs.push({ delimiter: value, ...heredocWantsDelimiter });
       heredocWantsDelimiter = null;
       continue;
     }
-    noteHeredoc(value, bare);
+    if (heredoc) {
+      const delimiter = value.slice(heredoc.at);
+      if (delimiter) heredocs.push({ delimiter, stripTabs: heredoc.stripTabs });
+      else heredocWantsDelimiter = { stripTabs: heredoc.stripTabs };
+    }
     if (shellFlags) {
       if (shellFlags.script) {
         shellFlags = null;
@@ -157,9 +217,13 @@ function scanScript(text, depth) {
     }
     if (!commandStart || quoted) { commandStart = false; continue; }
 
-    if (value === "while" || value === "until") loops.push({ polls: true, body: false });
-    else if (value === "for" || value === "select") loops.push({ polls: false, body: false });
-    else if (value === "do") {
+    if (value === "while" || value === "until") {
+      loops.push({ polls: true, body: false });
+      if (value === "while") condition = { loop: loops.at(-1), read: false, ended: false };
+    } else if (value === "for" || value === "select") {
+      loops.push({ polls: false, body: false });
+      if (value === "for") forLoop = loops.at(-1);
+    } else if (value === "do") {
       const loop = loops.at(-1);
       if (loop && !loop.body) {
         loop.body = true;
