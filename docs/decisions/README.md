@@ -10,6 +10,7 @@ are evidence of their moment — they get a forward pointer here, never a rewrit
 **Decision:**
 
 - A `green-green` baseline step runs the gate or the written `**Test command:**` line. An inferred command does not count, because a shortened step would match itself.
+  Any command in step 1 may be that one, or a `capture-evidence.mjs` call, so a precheck beside it passes.
 - A repo-wide step command is only a note.
 - A `red-green` task lists its test file or says why not.
 - `--scan` and the stub rule read `SOURCE_EXTENSIONS`, while the failing blast-radius gate keeps JS/TS/Python.

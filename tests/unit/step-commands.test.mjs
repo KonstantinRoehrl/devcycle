@@ -33,6 +33,18 @@ test("a baseline step that runs the gate or the test command, or names no comman
   assert.deepEqual(baseline(["- [ ] Write the failing test, run `npm test` — red."], { evidence: "red-green" }), []);
 });
 
+test("a baseline step passes when any of its commands is the gate, the test command or a capture helper call", () => {
+  const helper = 'node "${CLAUDE_PLUGIN_ROOT}/scripts/capture-evidence.mjs" --task 4 --phase before';
+  assert.deepEqual(baseline([`- [ ] Baseline: \`${helper}\` — green.`]), []);
+  assert.deepEqual(baseline(["- [ ] Baseline:", "```bash", "node --version", "npm test && npm run build", "```"]), []);
+  assert.deepEqual(baseline(["- [ ] Check `git status --porcelain`, then `npm run test:web` — green."], { pin: "npm run test:web" }), []);
+  assert.deepEqual(baseline(["- [ ] Check `node --version`, then `./check.sh` — green."], {}, "./check.sh"), []);
+  const [finding, ...rest] = baseline(["- [ ] Check `node --version`, then `npm test` — green."]);
+  assert.equal(rest.length, 0);
+  assert.match(finding, /runs `node --version` and `npm test`, not the command/);
+  assert.equal(baseline(["- [ ] Run `node --test scripts/capture-evidence.mjs` — green."]).length, 1, "testing the helper is not calling it");
+});
+
 function monorepo(extra = {}) {
   const repo = realpathSync(makeTempDir("step-commands-"));
   const files = {

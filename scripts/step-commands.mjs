@@ -11,6 +11,8 @@ export const SHELL_FENCE_INFO = new Set(["bash", "sh", "zsh", "shell", "console"
 const CODE_SPAN_RE = /(?<!`)(`+)(?!`)(.+?)(?<!`)\1(?!`)/g;
 export const COMMAND_LINE_RE = /^(?:\$\s+)?(?:[A-Za-z_]\w*=\S*\s+)*(?:node|npm|npx|pnpm|yarn|bun|deno|python3?|pytest|go|cargo|git|make|sh|bash|env|claude|jest|vitest|tsc|php|composer|dotnet|mvn|gradle|ruby|rspec|cd)(?:\s|$)/;
 const STEP_LINE_RE = /^\s*- \[[ xX]\] /;
+// The capture helper run by node, which runs the pinned command itself.
+const CAPTURE_CALL_RE = /^(?:[A-Za-z_]\w*=\S*\s+)*node\s+["']?(?:[^"'\s]*\/)?scripts\/capture-evidence\.mjs["']?(?:\s|$)/;
 
 // Every inline code span and every line of a shell fence, with its 0-based line. Other fences hold
 // test code, whose commands no shell is asked to run.
@@ -43,13 +45,14 @@ export function baselineErrors(num, block, planText) {
   const gate = verificationGate(planText);
   if (gate === null) return [];
   const [first, next = Infinity] = stepLines(block);
-  const command = briefCommands(block).find((c) => c.line >= first && c.line < next && COMMAND_LINE_RE.test(c.command))?.command;
+  const step = briefCommands(block).filter((c) => c.line >= first && c.line < next).map((c) => c.command);
   const pinned = pinnedTestCommand(block);
-  if (command === undefined || command === gate || command === pinned) return [];
+  const named = step.filter((command) => COMMAND_LINE_RE.test(command));
+  if (named.length === 0 || step.some((command) => command === gate || command === pinned || CAPTURE_CALL_RE.test(command))) return [];
   const remedy = pinned
     ? `run the task's **Test command:** \`${pinned}\` or the plan's **Verification gate:** \`${gate}\``
     : `run the plan's **Verification gate:** \`${gate}\`, or declare the narrower command on a **Test command:** line`;
-  return [`Task ${num}: its baseline step runs \`${command}\`, not the command its evidence is captured with — ${remedy} (references/plan-task-format.md § The task block)`];
+  return [`Task ${num}: its baseline step runs ${named.map((command) => `\`${command}\``).join(" and ")}, not the command its evidence is captured with — ${remedy} (references/plan-task-format.md § The task block)`];
 }
 
 const RUNNERS = new Set(["npx", "bunx"]);

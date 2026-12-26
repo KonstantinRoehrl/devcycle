@@ -77,7 +77,7 @@ inline, with no separate re-review pass. The plan gate is one command,
 `scripts/plan-check.mjs`, running thirteen legs over the plan: `codeBlocks` (pasted JS/mjs code
 blocks parse), `briefCompleteness` (every task carries its required fields, a `red-green` task
 that creates a non-test source file mentions a stub, every `red-green` task lists its test file and pins its failing test in a fenced block, a
-`**Detail:**` line gives a reason, a `green-green` task's baseline step runs the gate or the task's `**Test command:**` line,
+`**Detail:**` line gives a reason, a `green-green` task's baseline step runs the gate, the task's `**Test command:**` line or the capture helper,
 and the Dispatch Map lists every task; it also notes, without failing, each prescribed git command the dispatch
 guard would deny an implementer, and each step command that runs a gate tool across the repo for a task whose
 files sit in one package), `blastRadius` (every JS/TS/Python file naming a changed file's basename (a changed non-code file's `<parent>/<basename>`), test or
