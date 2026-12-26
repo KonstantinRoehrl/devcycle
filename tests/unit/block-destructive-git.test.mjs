@@ -20,13 +20,14 @@ const { toPosixPath } = platform;
 
 const HOOK = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "hooks", "block-destructive-git.mjs");
 
-// Spawns the hook with a crafted PreToolUse stdin; returns the decision and the deny reason.
-function decideRaw(input) {
-  const r = spawnSync("node", [HOOK], { input: JSON.stringify(input), encoding: "utf8" });
+// Spawns the hook with a crafted PreToolUse stdin; returns the decision and its reason. The plugin option
+// the hook reads is only what a case sets, never the one of the session that runs the suite.
+function decideRaw(input, { CLAUDE_PLUGIN_OPTION_GITPOLICY } = {}) {
+  const r = spawnSync("node", [HOOK], { input: JSON.stringify(input), encoding: "utf8", env: { ...process.env, CLAUDE_PLUGIN_OPTION_GITPOLICY } });
   assert.equal(r.status, 0, `hook exited ${r.status}, stderr: ${r.stderr}`);
   if (r.stdout.trim() === "") return { decision: "allow", reason: "" };
   const out = JSON.parse(r.stdout).hookSpecificOutput ?? {};
-  return { decision: out.permissionDecision === "deny" ? "deny" : "allow", reason: out.permissionDecisionReason ?? "" };
+  return { decision: out.permissionDecision ?? "allow", reason: out.permissionDecisionReason ?? "" };
 }
 
 // Returns "deny" or "allow" for a given agent_type + Bash command.
@@ -338,10 +339,10 @@ test("every Bash-holding devcycle agent is guarded: a hard reset and a stash are
       assert.equal(decide(origin, cmd), "deny", `expected deny for ${origin}: ${cmd}`);
 });
 
-test("a devcycle: origin the guard has never seen is guarded; a foreign or unknown origin is not (#646)", () => {
+test("a devcycle: origin the guard has never seen is guarded; a foreign or unknown origin outside a cycle is not (#646)", () => {
   assert.equal(decide("devcycle:future-agent", "git reset --hard HEAD~1"), "deny");
-  for (const origin of ["other-plugin:implementer", "general-purpose", "Explore", "future-agent"])
-    assert.equal(decide(origin, "git checkout -- x"), "allow", `expected allow for origin: ${origin}`);
+  for (const agent_type of ["other-plugin:implementer", "general-purpose", "Explore", "future-agent"])
+    assert.equal(decideRaw({ agent_type, agent_id: "agent-1", cwd: cycleDir(null), tool_input: { command: "git checkout -- x" } }).decision, "allow", `expected allow for origin: ${agent_type}`);
 });
 
 test("main thread + git stash is denied while a cycle is active, through every spelling the parser sees", () => {
@@ -484,6 +485,23 @@ test("rtk is a transparent launcher: the git it runs is still classified", () =>
     assert.equal(decide(REVIEWER, cmd), "deny", `expected deny for rtk-launched git: ${cmd}`);
   for (const cmd of ["rtk git diff", "rtk git log -3", "rtk grep git src", "rtk proxy git status", "rtk err git status"])
     assert.equal(decide(REVIEWER, cmd), "allow", `expected allow for rtk-launched read-only git: ${cmd}`);
+});
+
+test("a launcher in front of rtk hides no git from the cycle or lock rule (#732)", () => {
+  const cycle = under({ cwd: cycleDir(stateAt("execution")) });
+  const driven = under({ cwd: drivenDir({ live: true }) });
+  const reviewer = (cmd) => decide(REVIEWER, cmd);
+  const destroys = ["timeout 5 rtk git reset --hard", "env rtk git clean -fdx", "nice rtk git checkout -- .", "timeout 60 rtk git commit --amend",
+    "env rtk git branch -D x", "timeout 5 rtk git restore .", "env rtk proxy git reset --hard", "xargs rtk git reset",
+    "env rtk err 'git reset --hard'", "env rtk summary 'true; git reset --hard'", "nice rtk test 'git clean -fdx'", 'env rtk proxy "git reset --hard"',
+    'env rtk "git reset --hard"', "find . -exec rtk git reset --hard \\;", "find . -exec rtk 'git reset --hard' \\;", "find . -exec rtk run 'git reset --hard' \\;", "find . -exec rtk err 'git reset --hard' \\;"];
+  decideAll("deny", destroys, cycle);
+  decideAll("deny", destroys, driven);
+  decideAll("deny", ["find . -exec rtk git reset --hard \\;", "find . -exec rtk git stash \\;", "find . -exec rtk git push origin main \\;"], reviewer);
+  decideAll("deny", ["find . -exec rtk git stash \\;", "find . -exec rtk git push origin main \\;", "env rtk git push origin main"], cycle);
+  decideAll("deny", ["env rtk git rebase main", "env rtk git pull --rebase"], driven);
+  decideAll("allow", ["env rtk git rebase main", "env rtk git pull --rebase", "env rtk git status", "env rtk grep git src", "env rtk err 'npm run reset'",
+    "env rtk git commit -m 'reset the rm and clean'", "env rtk git log --grep reset", "find . -exec rtk git commit -m clean \\;", "find . -name reset -exec rtk grep git {} \\;"], cycle);
 });
 
 // QC9: every way the plan review (coverage F1–F3) found to run a git through text the new parser
@@ -639,12 +657,12 @@ test("main thread + a live driver lock: moving the branch or destroying the tree
   assert.match(reason, new RegExp(`if pid ${process.pid} is no longer running \\(after a reboot, say\\), remove \\.devcycle/drive\\.lock\\. command: git checkout main$`));
 });
 
-test("main thread + a stale driver lock changes nothing", () => {
+test("main thread + a stale driver lock leaves the cycle's own rule: switching branch passes, destroying does not", () => {
   const cwd = drivenDir({ live: false });
   // The cycle's stash rule cannot read these subcommands, so they may be stash: denied by that rule.
   const unreadable = ["git $(echo switch) main", "git \"$(printf checkout)\" main"];
   for (const cmd of [...MOVES_OR_DESTROYS, ...MOVES_BEHIND_A_SUBSTITUTION_OR_HEREDOC].filter((cmd) => !unreadable.includes(cmd)))
-    assert.equal(decideMain(cwd, cmd), "allow", `expected allow under a stale lock: ${cmd}`);
+    assert.equal(decideMain(cwd, cmd), /reset|clean/.test(cmd) ? "deny" : "allow", `under a stale lock: ${cmd}`);
   for (const cmd of unreadable)
     assert.match(decideRaw({ cwd, tool_input: { command: cmd } }).reason, /^devcycle: main thread may not run git stash/);
   assert.equal(decideMain(cwd, "git stash"), "deny", "the stash rule still holds");
@@ -712,9 +730,9 @@ test("main thread + a live driver lock: git's separate-value options, abbreviati
   for (const cmd of ["git --git-dir .git checkout main", "git --work-tree . reset --hard", "git --namespace x switch main",
     "git --super-prefix x/ checkout main", "git --config-env core.x=HOME clean -fd", "git reset --har", "git reset --h HEAD~1",
     "git clean --forc -d", "git clean --f", "git -c clean.requireForce=false clean -dx", "git clean -dx", "git clean -f -e -n",
-    "git clean -fd -- -n", "git clean -n --no-dry-run -f", "git clean -fdx --exclude=/-n"])
+    "git clean -fd -- -n", "git clean -n --no-dry-run -f", "git clean -fdx --exclude=/-n", "git reset --soft HEAD~1"])
     assert.equal(decideMain(cwd, cmd), "deny", `expected deny under a live driver lock: ${cmd}`);
-  for (const cmd of ["git clean -n", "git clean -nd", "git clean -dn", "git clean --dry-run -fdx", "git clean --dry -f", "git reset --soft HEAD~1",
+  for (const cmd of ["git clean -n", "git clean -nd", "git clean -dn", "git clean --dry-run -fdx", "git clean --dry -f",
     "git --git-dir .git log -1"])
     assert.equal(decideMain(cwd, cmd), "allow", `expected allow under a live driver lock: ${cmd}`);
   assert.equal(decideMain(cycleDir(stateAt("execution")), "git --git-dir .git stash"), "deny");
@@ -722,19 +740,19 @@ test("main thread + a live driver lock: git's separate-value options, abbreviati
   assert.equal(decide(REVIEWER, "git --work-tree . checkout -- x"), "deny");
 });
 
-// A checkout with paths after `--` restores files whatever comes before it; `-C` pointing outside
+// A checkout with paths after `--` overwrites files whatever comes before it (#732); `-C` pointing outside
 // the checkout the driver holds is another repository's business; a separator inside quotes ends
 // no command.
-test("main thread + a live driver lock: file restores, other repositories and quoted separators are allowed", () => {
+test("main thread + a live driver lock: other repositories and quoted separators are allowed, file restores are not", () => {
   const cwd = drivenDir({ live: true });
   // A path inside command text is the one a POSIX shell reads: forward slashes, since it eats a backslash.
   const other = toPosixPath(cycleDir(null));
   const locked = toPosixPath(cwd);
-  for (const cmd of ["git checkout -q -- f", "git checkout HEAD -- f", "git checkout main -- a b", `git -C ${other} checkout main`,
+  for (const cmd of [`git -C ${other} checkout main`,
     `git -C ${other} reset --hard`, "echo 'a; git checkout main'", "echo \"a; git reset --hard\"", "git commit -m 'wip; git switch main next'",
     "echo 'a\ngit checkout main'", "bash <<'EOF'\necho 'a; git checkout main'\nEOF"])
     assert.equal(decideMain(cwd, cmd), "allow", `expected allow under a live driver lock: ${cmd}`);
-  for (const cmd of ["git checkout main --", `git -C ${other} -C ${locked} checkout main`, "git -C sub checkout main", `git -C ${locked}/sub/.. switch main`,
+  for (const cmd of ["git checkout -q -- f", "git checkout HEAD -- f", "git checkout main -- a b", "git checkout main --", `git -C ${other} -C ${locked} checkout main`, "git -C sub checkout main", `git -C ${locked}/sub/.. switch main`,
     "sh -c 'true; git checkout main'"])
     assert.equal(decideMain(cwd, cmd), "deny", `expected deny under a live driver lock: ${cmd}`);
 });
@@ -900,6 +918,48 @@ test("main thread: a git behind a launcher's option values is still read", () =>
     assert.equal(decideMain(cycle, cmd), "deny", `expected deny for main-thread stash: ${cmd}`);
 });
 
+// A launcher runs no shell of its own, so what it hands its command quoted is that command's argument.
+const QUOTES_GIT_BEHIND_A_LAUNCHER = [
+  "timeout 30 rg 'git reset --hard' docs", 'timeout 30 grep -rn "git checkout -- ." docs', "nice grep -c 'git clean -fd' README.md",
+  "timeout 600 git log --grep 'git reset --hard'", "env FOO=1 gh issue comment 5 --body 'git rm now refused'",
+  "env FOO='a b' gh issue comment 5 --body 'git reset --hard'", "timeout 30 /usr/bin/grep -rn 'git reset --hard' .",
+  'timeout 600 git commit -m "fix: x; git clean -fd"', 'timeout 600 git commit -m "fix: x\ngit reset --hard is refused"',
+  'nohup git commit -m "fix: x\ngit reset --hard is refused"', "timeout 600 git commit -m \"$(cat <<'EOF'\nfix: x\ngit reset --hard\nEOF\n)\"",
+];
+// Nor are a quoted message's words, or a comment's, git's own options and arguments there.
+const WORDS_BEHIND_A_LAUNCHER = [
+  'timeout 60 git commit -m "docs: refuse --amend"', "timeout 60 git commit -m 'fix: x; git reset --hard is refused'",
+  "timeout 60 git checkout main # back", 'timeout 60 git commit -m "$(date): refuse --amend"',
+  "find . -name x -exec git commit -m 'refuse --amend' \\;", "timeout 60 git push origin feat/thing # not main",
+];
+test("main thread: quoted text and comments behind a launcher that runs no shell are data", () => {
+  const under = (cwd) => (cmd) => decideMain(cwd, cmd);
+  const data = [...QUOTES_GIT_BEHIND_A_LAUNCHER, ...WORDS_BEHIND_A_LAUNCHER];
+  decideAll("allow", data, under(cycleDir(stateAt("execution"))));
+  const driven = under(drivenDir({ live: true }));
+  // Under a lock the four words it looks for behind a launcher stay refused; a message naming none passes.
+  decideAll("allow", ['timeout 60 git commit -m "docs: refuse --amend"', "timeout 30 rg 'git rebase main' docs",
+    "timeout 600 git commit -m 'fix: x; git rebase main'"], driven);
+  decideAll("deny", ["timeout 5 git rebase main", "timeout 5 sh -c 'git rebase main'"], driven);
+});
+
+test("a shell that a launcher reaches still runs the quoted text", () => {
+  decideAll("deny", [
+    "timeout 5 sh -c 'git reset --hard'", "timeout 5 /bin/sh -c 'git reset --hard' x", "nice bash -lc 'git clean -fd'",
+    'env X=1 zsh -c "git reset --hard"', "timeout 5 eval 'git reset --hard'", "timeout 5 ssh host 'git reset --hard'",
+    "watch -n 1 'git reset --hard'", "timeout 5 watch 'git clean -fd'", "env -S 'git reset --hard'", "env -S'git reset --hard'",
+    "env --split-string='git reset --hard'", "flock /tmp/l -c 'git reset --hard'", "script -c 'git reset --hard' log",
+    "timeout 5 sh <<< 'git reset --hard'", "sudo -s <<< 'git reset --hard'", "timeout 5 \"$SHELL\" -c 'git reset --hard'",
+    "timeout 5 $(which sh) -c 'git reset --hard'", "find . -name x -exec timeout 5 sh -c 'git reset --hard' \\;",
+    "timeout 5 find . -exec sh -c 'git reset --hard' \\;", "timeout 5 xargs -I{} sh -c 'git reset --hard {}'",
+    "timeout 5 rtk run 'git reset --hard'", "env -S git\\ reset\\ --hard", "bash -c git\\ reset\\ --hard",
+    "timeout 5 git reset --hard", 'timeout 5 git "reset" --hard',
+    // Launcher options the guard does not know leave their value looking like the command.
+    "env -a x bash -c 'git reset --hard'", "strace --output f sh -c 'git reset --hard'", "env -a x sh <<< 'git reset --hard'",
+  ], (cmd) => decideMain(cycleDir(stateAt("execution")), cmd));
+  decideAll("deny", QUOTES_GIT_BEHIND_A_LAUNCHER, (cmd) => decide(IMPLEMENTER, cmd));
+});
+
 // A git with no subcommand behind a launcher runs no subcommand to read, exactly as when it is typed
 // directly; `command -v git` and `command -V git` only say where git is.
 test("main thread: a launched git with no subcommand, and command -v git, are allowed", () => {
@@ -942,6 +1002,58 @@ test("main thread + a live driver lock: a shell-filled reset or clean option is 
   assert.match(decideRaw({ cwd, tool_input: { command: "git reset $OPTS HEAD~1" } }).reason, /cannot read git reset's options/);
   assert.match(decideRaw({ cwd, tool_input: { command: "git clean -n $OPTS" } }).reason, /cannot read git clean's options/);
   assert.match(decideRaw({ cwd, tool_input: { command: "git reset $(cat opts)" } }).reason, /substitution/);
+});
+
+test("main thread in a cycle: an option the shell fills in is refused for every subcommand whose form decides", () => {
+  const cwd = cycleDir(stateAt("execution"));
+  const filled = ["git commit $X", "git commit -m x $FLAGS", "git branch $X topic", "git branch -d $BRANCHES", "git switch $X main", "git checkout $X", "git checkout $(cat opts)",
+    "git merge $X main", "git rebase $X", "git pull $X", "git commit $(cat opts)", "git -C . commit $X", "timeout 60 git commit $X", "echo --amend | xargs git commit",
+    "git switch -c y $(git merge-base HEAD main)", "git commit -m x `cat opts`",
+    // `$'…'` is one written word, so one that spells an option is still unread.
+    "git commit -m x $'--amend'", "git commit -m x $'\\x2d\\x2damend'", "git reset $'--hard'", 'git branch $"-D" topic'];
+  decideAll("deny", filled, (cmd) => decideMain(cwd, cmd));
+  for (const [cmd, sub, option] of [["git commit $X", "commit", "--amend"], ["git branch $X topic", "branch", "-D"], ["git rebase $X", "rebase", "--autostash"]]) {
+    const { reason } = decideRaw({ cwd, tool_input: { command: cmd } });
+    assert.ok(reason.includes(`cannot read git ${sub}'s options`) && reason.includes(`\`${option}\``), reason);
+    assert.match(reason, /double-quote what the shell fills in/);
+  }
+  decideAll("allow", ['git commit -m "$MSG"', 'git commit -am "fix: $X"', "git commit -m \"$(cat <<'EOF'\nfix: x\nEOF\n)\"", "git commit -m $'fix: x\\n\\nit\\'s done'",
+    "git commit --message=$'fix: x'", 'git commit -m $"fix: x"', 'git commit -F "$FILE"', "git commit -m x -- $FILES", "git commit -m 'docs: reset, rm and clean cost $5'", 'git switch "$BRANCH"',
+    'git switch -c "$NAME" "$BASE"', 'git checkout "$BRANCH"', 'git branch -d "$B"', "git branch --list 'feat/*'", 'git merge --no-ff "$B"', 'git rebase "$BASE"',
+    'git pull --rebase "$REMOTE"', "git rebase", "git pull --rebase", "git log $OPTS", "git add $FILES", "git diff $X", "git -C /tmp commit $X",
+    // A process substitution is the path of one file, never an option.
+    "git commit -F <(cat msg)", "git commit --file=<(printf '%s' x)", "git commit -F <(cat <<'EOF'\nfix: x\nEOF\n)",
+    // A script a shell runs from a heredoc is judged the same way, its quoted words whole.
+    "bash <<'EOF'\ngit commit -F <(cat msg)\nEOF", "bash <<'EOF'\ngit commit -m \"$(date) x\"\nEOF", "bash <<'EOF'\ngit switch \"$(cat b) x\"\nEOF"], (cmd) => decideMain(cwd, cmd));
+  decideAll("deny", ["bash <<'EOF'\ngit commit $X\nEOF", "bash <<'EOF'\ngit commit -m x $(cat opts)\nEOF", "bash <<'EOF'\ngit commit -F <(cat msg)$X\nEOF"], (cmd) => decideMain(cwd, cmd));
+  decideAll("allow", ["git commit $X", "git branch $X topic"], (cmd) => decideMain(cycleDir(stateAt("done")), cmd));
+});
+
+test("a word the shell can only fill with paths refuses no command that is outside the set", () => {
+  const cycle = cycleDir(stateAt("execution"));
+  const driven = drivenDir({ live: true });
+  const unstages = ["git restore --staged src/*.js", "git restore --staged app/\\[id\\]/page.tsx", "git restore --staged app/[id]/page.tsx", "git restore --staged src/{a,b}.ts",
+    "git reset HEAD src/*.ts", "git reset -q HEAD app/[id]/page.tsx", "git reset src/*.ts", "git reset ~/x", "git rm --cached *.pyc", "git clean -n *.log", "(git clean -n *.log)",
+    "git diff --cached --name-only | xargs git reset", "git diff --cached --name-only | xargs git restore --staged", "git diff --name-only 2>/dev/null |\n xargs git reset -q HEAD",
+    "git ls-files -z '*.pyc' | xargs -0 git rm --cached", "git ls-files | xargs -I{} git restore --staged {}", "git diff --name-only $(git merge-base HEAD main) | xargs git reset"];
+  decideAll("allow", unstages, (cmd) => decideMain(cycle, cmd));
+  // A lock still refuses the word `reset` behind a launcher, whatever follows it.
+  const launchedReset = /xargs git reset/;
+  decideAll("allow", unstages.filter((cmd) => !launchedReset.test(cmd)), (cmd) => decideMain(driven, cmd));
+  decideAll("deny", unstages.filter((cmd) => launchedReset.test(cmd)), (cmd) => decideMain(driven, cmd));
+  decideAll("allow", ["git commit -m x docs/*.md", "git commit -F ~/msg", "git commit -m x -F docs/[ab].md"], (cmd) => decideMain(cycle, cmd));
+  // A word that may still be an option, and a path the command would overwrite or delete.
+  decideAll("deny", ["git clean -n *", "git restore --staged *", "git reset HEAD ?x", "git commit -m x -*.md", "git commit -m x {--amend,x}", "git commit -m x src/$X", 'git commit -m x "$X"*',
+    "git reset HEAD src/*.ts $X", "git reset --hard src/*", "git reset --soft src/*", "git reset ':/fix*'", "git reset 'HEAD^{/wip*}'", "git checkout ~/x", "git checkout src/{a,b}.js",
+    "git checkout docs/*.md", "git restore src/*.js", "git rm src/*.js", "git clean -f src/*"], (cmd) => decideMain(cycle, cmd));
+  // Behind xargs only a git that prints file names, piped straight in, gives paths.
+  decideAll("deny", ["echo --hard | xargs git reset", "git diff | xargs git reset", "git ls-files --format=x | xargs git reset", "cat files | xargs git restore --staged",
+    "(echo --hard; git ls-files) | xargs git reset", "git ls-files | xargs git reset; echo --hard | xargs git reset", "git ls-files | xargs -a opts git reset",
+    "git ls-files | xargs --arg-file=opts git reset", "git ls-files | xargs git reset < opts", "git ls-files || xargs git reset", "git ls-files | xargs git",
+    "git ls-files | xargs git reset; echo --hard | x\"\"args git reset", "git ls-files | xargs git reset; sh -c 'echo --hard | xargs git reset'",
+    "git diff --name-only | xargs git checkout", "git diff --name-only | xargs git restore", "git ls-files | xargs git rm", "git ls-files | xargs git reset --hard",
+    "echo --amend | xargs git commit"], (cmd) => decideMain(cycle, cmd));
+  decideAll("deny", ["git reset HEAD src/*.ts", "git clean -n *.log", "git diff --cached --name-only | xargs git reset"], (cmd) => decide(IMPLEMENTER, cmd));
 });
 
 // The commit fold carries task-commit.mjs's `--test-cmd` on task-verdict.mjs's call: the same
@@ -1072,7 +1184,7 @@ test("reviewer: git archive and git clone stay denied", () => {
 test("every guarded origin gets the substitution rule, an unguarded one is untouched", () => {
   for (const origin of ["devcycle:implementer", "devcycle:red-team-reviewer", "devcycle:spec-reviewer"])
     assert.equal(decide(origin, "git diff $(git merge-base HEAD origin/dev)..HEAD"), "allow", origin);
-  assert.equal(decide("Explore", "echo $(git reset --hard)"), "allow");
+  assert.equal(decideRaw({ agent_type: "Explore", agent_id: "agent-1", cwd: cycleDir(null), tool_input: { command: "echo $(git reset --hard)" } }).decision, "allow");
 });
 
 // A43 (#646): the substitution tripwire matched `\bgit\b` inside a file name, so a read-only command that
@@ -1228,6 +1340,7 @@ test("a stash deny keeps its own wording, and a guarded dispatch still may not p
 // pairs what passes with its closest spelling that must not.
 const heredoc = (reader, body, after = "") => `${reader} <<'EOF'\n${body}\nEOF${after}`;
 const PY_RESET = "import subprocess\nsubprocess.run(['git','reset','--hard'])";
+const PY_OS_RESET = "import os\nos.system(\"git reset --hard\")";
 // Every row is asked before the assertion, so a red run names all the rows that differ, not the first.
 function decideAll(want, commands, ask) {
   assert.deepEqual(commands.filter((cmd) => ask(cmd) !== want), [], `expected ${want} for each of these`);
@@ -2479,4 +2592,542 @@ test("a line of ten thousand quoted words is judged well inside the hook's timeo
     assert.equal(decideMain(cwd, command), "allow");
     assert.ok(Date.now() - started < 3000, `took ${Date.now() - started} ms`);
   }
+});
+
+// #732: what the read-only allowlist let through although it writes or can run a command, each table
+// beside the closest spelling that only reads.
+const reviewer = (want, commands) => decideAll(want, commands, (cmd) => decide(REVIEWER, cmd));
+
+test("a dispatch's symbolic-ref, remote and config pass only in the forms that read (#732)", () => {
+  reviewer("deny", [
+    "git symbolic-ref HEAD refs/heads/main", "git symbolic-ref -d HEAD", "git symbolic-ref -m x HEAD refs/heads/y",
+    "git remote -v remove origin", "git remote --verbose update", "git config -- core.worktree --list", "git config a.b --list c", "git config --get a --unset b",
+  ]);
+  reviewer("allow", [
+    "git symbolic-ref HEAD", "git symbolic-ref --quiet --short refs/remotes/origin/HEAD", "git remote", "git remote -v", "(git remote -v)", "git remote show origin",
+    "git config --get user.name", "git config --global --get user.name", "git config -f x --get a.b", "git config --file=x --list", "git config --type bool --get a.b", "git config -l",
+  ]);
+});
+
+test("a dispatch's read-only git may carry nothing that writes a file or makes it run a command (#732)", () => {
+  reviewer("deny", [
+    'git diff "--output=a.txt"', "git diff '--output' a.txt", "git log --author x --output=y",
+    "git -c diff.external=rm diff", "git -c core.pager=cat log", "git --config-env=a.b=C diff", "git --exec-path=/tmp/x diff",
+    "git grep -Orm TODO", "git grep -nO TODO", "git grep --open-files-in-pager=rm TODO",
+    "GIT_EXTERNAL_DIFF=rm git diff", "GIT_PAGER=less git log", "PAGER='sh x' git log", "GIT_CONFIG_COUNT=1 git diff", "export GIT_EXTERNAL_DIFF=rm; git diff",
+  ]);
+  reviewer("allow", [
+    'git grep -n -e "--output=" -- hooks', 'git log --grep "--output"', "git log -S --output= -- x", "git diff -- --output=x", "git --no-pager log", "git grep -n TODO", "git grep -e O TODO",
+    "GIT_DIR=.git git status", "GIT_OPTIONAL_LOCKS=0 git status", "GIT_PAGER=cat git log", "PAGER= git log", "FOO=1 git status", "export GIT_EXTERNAL_DIFF=rm",
+  ]);
+});
+
+// A quote, a backslash or a closing mark can be part of the word git receives: `-S)` is `-S` with its
+// value attached and `--)` does not end the options, so git reads the `--output` behind them.
+test("only an option typed exactly ends the reading for --output or takes it as a value (#732)", () => {
+  reviewer("deny", [
+    "git log '-S)' --output=hooks/x.mjs", "git diff '-G}' --output=x", "git log -S\\' --output=x", "git log -S\"'\" --output=x", "git log -S\\\\ --output=x",
+    "git log -S} --output=x", "git diff '--}' --output=x", "git log '--)' --output=x", "git log --\\' --output=x", `echo "$(git log '-S)' --output=x)"`,
+    "git diff $'--output=x'", 'git diff $"--output=x"',
+    // Only `diff` and `log` are read past an `--output`.
+    "git add -- -N --output=x", "git shortlog HEAD -- --output=x",
+  ]);
+  reviewer("allow", ["git log -S --output= -- x", "git diff -- --output=x", "git diff -- --output=x | head", 'git log --grep "--output"', "(git diff HEAD)"]);
+});
+
+// The guard cuts a read-only substitution out before it reads the words, and a redirection, a zsh glob
+// qualifier or a brace can take a word away, so what stands in front of a `--` or a `-S` may be an option.
+test("--output is not read past where a word of the command may be gone (#732)", () => {
+  reviewer("deny", [
+    "git shortlog HEAD $(git log -1 --format=%x2dO) -- --output=x", "git diff $(git log -1 --format=%x2dO) -S --output=x",
+    "git log `git log -1 --format=%x2dO` -S --output=x", "git diff -O {v}>f -S --output=x", "git log -S {v}>f -- --output=x",
+    "git diff -O >! f -- --output=x", "git log -O &>| f -- --output=x", "git diff -O zz(N) -S --output=x",
+    "(git diff -- --output=x)", "git diff -- --output=x 2>/dev/null",
+  ]);
+  reviewer("allow", ["git diff $(git log -1 --format=%x2dO) -S", "git diff -S x > f", "git grep -n -e x -- hooks 2>/dev/null"]);
+});
+
+// `git log` takes `-L <range>` and `--decorate-refs <p>` out before it reads the rest, so `--grep -L r -S`
+// reaches it as `--grep -S`: `--grep` takes `-S`, and the `--output` behind them is an option.
+test("-S and --grep take the next word past an --output only as the first word (#732)", () => {
+  reviewer("deny", [
+    "git log --grep --decorate-refs z -S --output=hooks/x.mjs", "git log -S --decorate-refs z --grep --output=hooks/x.mjs",
+    "git log --grep -L 1,1:README.md -S --output=hooks/x.mjs", "git log -S --decorate-refs-exclude z --grep --output=hooks/x.mjs",
+    "git log -p --grep --decorate-refs z -S --output x",
+  ]);
+  reviewer("allow", [
+    "git log --grep --output=hooks/x.mjs", "git log -S --output x", "git log --decorate-refs z -- --output=x",
+    "git log -L 1,1:README.md -- --output=x",
+  ]);
+});
+
+// The same words hide `git grep -O` behind an option that only looks as if it took the next one.
+test("only an option typed exactly takes git grep's next word as its value (#732)", () => {
+  reviewer("deny", [
+    "git grep '-e)' -Orm TODO", "git grep -e\\' -Orm TODO", "git grep '-f}' -Orm TODO", "git grep -e x '--)' -Orm",
+    "git grep -e x -e} -Orm", "git grep '-e' -e -Orm TODO",
+  ]);
+  reviewer("allow", ['git grep -n -e "-Orm" -- hooks', 'git grep -e "--foo" -e "-Orm"', "git grep -n -- -Orm"]);
+});
+
+test("an interpreter's code is found past an option's value and behind a launcher (#732)", () => {
+  const run = `'require("child_process").execSync("git checkout -- .")'`;
+  reviewer("deny", [
+    `timeout 30 node -e ${run}`, `nice timeout 5 node -e ${run}`, `node -r x -e ${run}`, `node --import x --eval ${run}`,
+    `python3 -W ignore -c 'import os; os.system("git reset --hard")'`, `perl -I lib -e 'system("git reset --hard")'`, `ruby -I lib -e 'system("git reset --hard")'`,
+  ]);
+  reviewer("allow", ["python3 tool.py -c \"git log\"", "python3 -W ignore tool.py -c 'git log'", "timeout 30 node -e 'console.log(1)'", "timeout 30 npm test"]);
+});
+
+// A value glued to its option takes no next word, so the code behind it is still code.
+test("an option with its value attached hides no interpreter's code (#732)", () => {
+  const reset = `-e 'system("git reset --hard")'`;
+  const attached = ["perl -MDBI", "perl -MCGI", "perl -CI", "perl -iI", "ruby -rtmpdir", "ruby -rdir", "ruby -W0 -rtmpdir", "ruby -CI"];
+  reviewer("deny", attached.map((words) => `${words} ${reset}`));
+  mainThread("deny", [`perl -MDBI -e 'system("git stash")'`]);
+  reviewer("allow", ["perl -MDBI -e 'print 1'", "ruby -rtmpdir tool.rb -e 'git stash'", "perl -I lib tool.pl -e 'git stash'"]);
+});
+
+test("a long launcher chain ending in an interpreter is judged in time (#732)", () => {
+  const chain = "nice ".repeat(3000);
+  for (const [want, command] of [["allow", `${chain}node x.js`], ["deny", `${chain}node -e 'require("child_process").execSync("git stash")'`]]) {
+    const started = Date.now();
+    assert.equal(decide(REVIEWER, command), want);
+    assert.ok(Date.now() - started < 3000, `took ${Date.now() - started} ms`);
+  }
+  reviewer("deny", [`nice sudo -u perl node -e 'require("child_process").execSync("git stash")'`]);
+});
+
+test("a word zsh or bash reads in front of a command, or an appending or indexed assignment, hides no git (#732)", () => {
+  dispatches("deny", [
+    "nocorrect git reset --hard", "noglob git reset --hard", "repeat 1 git reset --hard", "repeat 3 do git reset --hard; done",
+    "coproc git reset --hard", "coproc C { git reset --hard; }", "X+=1 git reset --hard", "X[0]=1 git reset --hard", "X[1]+=1 git stash",
+    "coproc git {reset,--hard}", "coproc git {stash,push}", "coproc C (git reset --hard)", "coproc C while git reset --hard; do true; done",
+    // zsh reads no name, and globs the group as an argument of git.
+    "coproc git (res)et --hard", "coproc git (reset) --hard", 'coproc "git" (res)et --hard', "coproc $GIT (res)et --hard",
+    "X[a[0]]=1 git reset --hard", "X[1 + 1]=1 git reset --hard", "GIT_PAGER[a[0]]=less git log", "GIT_PAGER+=x git log",
+  ]);
+  dispatches("allow", [
+    "nocorrect git status", "repeat 2 git status", "coproc git status", "X+=1 git status",
+    "coproc C { git status; }", "coproc C (git status)", "X[a[0]]=1 git status", "X[1 + 1]=1 git status",
+  ]);
+  mainThread("deny", ["nocorrect git stash", "repeat 1 git stash", "coproc git stash", "X+=1 git stash", "coproc git {stash,push}"]);
+});
+
+test("a shell, a program or an unpack behind such a word is still seen (#732)", () => {
+  dispatches("deny", [
+    "echo 'git reset --hard' | nocorrect sh", "CMD='git reset --hard'; noglob eval \"$CMD\"", "nocorrect git archive HEAD | tar -x",
+    heredoc("noglob python3", PY_OS_RESET), heredoc("cat > s", "nocorrect git reset --hard", "\nnode run.mjs s"),
+  ]);
+  dispatches("allow", ["echo 'ls' | nocorrect sh", "nocorrect git archive HEAD | tar -x -C /tmp/x", heredoc("noglob python3", "print(1)")]);
+});
+
+// The word changes what runs, so nothing behind it is taken for data that was not without it.
+test("reading past such a word makes no text data (#732)", () => {
+  const note = (reader) => heredoc(`${reader} > n.md`, "git reset --hard");
+  dispatches("deny", [
+    ...["noglob cat", "nocorrect cat", "coproc cat", "repeat 1 cat", "X+=1 cat", "X[0]=1 cat"].map(note),
+    ...["X+=1 ls", "X[0]=1 ls", "noglob ls", "repeat 1 ls", "coproc ls"].map((first) => `${first}; ${note("cat")}`),
+    heredoc("env X+=1 python3", "'git reset --hard'"), "echo $(nocorrect git status)", "echo $(coproc git status)", "cat <(noglob git log)",
+  ]);
+  dispatches("allow", [note("cat"), heredoc("noglob cat > n.md", "notes"), "echo $(git status)"]);
+});
+
+test("reading a form, an option or a launcher more closely lets nothing new through (#732)", () => {
+  reviewer("deny", [
+    "git diff -O -- --output=x", "git diff --src-prefix -- --output=x", "git diff -O -S --output=x", "git diff --src-prefix --grep --output=x",
+    "git shortlog HEAD --committer --output=x",
+    'git remote "-v"', 'git remote "show" origin', 'git reflog "show"', 'git config "--get" a.b', "git remote --verbose",
+    "( git remote )", "( git reflog )", "(git reflog show)", "(git config --list)",
+    `node --test-only -e 'require("child_process").execSync("git checkout -- .")'`,
+    "PATH+=:/tmp/x; cat <<'EOF' > n.md\ngit commit -m x\nEOF",
+    // A word the shell fills in may be empty or an option, so nothing behind it ends the reading.
+    "git diff -O $E -- --output=x", "git diff $X -- --output=x", "git diff HEAD $E -S --output=x", 'git diff "$E" -- --output=x', "(git diff $E -- --output=x)",
+    "git diff --author $E -- --output=x", "git diff -S $E -- --output=x", "git diff $(echo) -- --output=x", "git diff *.x -- --output=y",
+    'git diff HEAD -- --output=x "$f"',
+    "git grep --output=x TODO", "git grep $E -- --output=x",
+    // Only `(git remote -v)` passes with a glued `)`.
+    "git remote -v)", "git remote -v) )", "((git remote -v))", "( git remote -v)",
+  ]);
+  reviewer("allow", [
+    "( git remote -v )", "(git remote -v)", "git remote -v 2>/dev/null", "( git reflog show )", "git config --fixed-value --get a.b c", "git config --no-type --get a.b",
+    "git log -S \"$needle\" -- x",
+  ]);
+});
+
+test("a long chain of launchers with no git in it is judged in time (#732)", () => {
+  const started = Date.now();
+  assert.equal(decide(REVIEWER, `${"nice ".repeat(5000)}echo`), "allow");
+  assert.ok(Date.now() - started < 3000, `took ${Date.now() - started} ms`);
+});
+
+// #732: who is guarded, and the one set of commands that move a branch or destroy work. Which form of a
+// command belongs to it is tests/unit/moving-git.test.mjs's; here it is where and for whom the set holds.
+const SUBAGENT = { agent_type: "general-purpose", agent_id: "agent-1" };
+const ask = (input) => (command) => decideRaw({ ...input, tool_input: { command } }).decision;
+
+test("any subagent is read-only inside a cycle and untouched outside one (#732)", () => {
+  const cwd = cycleDir(stateAt("execution"));
+  for (const origin of [SUBAGENT, { agent_type: "other-plugin:implementer", agent_id: "agent-1" }, { agent_id: "agent-1" }]) {
+    decideAll("deny", ["git stash", "git reset --hard HEAD~1", "git commit -m x", "git add .", "git push"], ask({ ...origin, cwd }));
+    decideAll("allow", ["git status", "git add -N x", "ls"], ask({ ...origin, cwd }));
+  }
+  for (const outside of [cycleDir(null), cycleDir(stateAt("done"))])
+    decideAll("allow", ["git stash", "git reset --hard HEAD~1", "git commit -m x"], ask({ ...SUBAGENT, cwd: outside }));
+  const { reason } = decideRaw({ ...SUBAGENT, cwd, tool_input: { command: "git stash" } });
+  assert.match(reason, /a subagent \(general-purpose\) may only read git while a devcycle cycle is active \(stage: execution\).*leave the git work to the main session/);
+});
+
+test("the main thread of a session started with --agent is held to the main thread's rules (#732)", () => {
+  const input = { agent_type: "my-agent", cwd: cycleDir(stateAt("execution")) };
+  decideAll("allow", ["git commit -m x", "git add .", "git status"], ask(input));
+  decideAll("deny", ["git stash", "git reset --hard"], ask(input));
+});
+
+// A checkout in an open cycle with a file and a folder, a worktree nested below it, and another repository.
+function sharedCheckout() {
+  const { cwd, git } = topicRepo();
+  writeFileSync(join(cwd, "a.txt"), "a");
+  mkdirSync(join(cwd, "docs"));
+  git("worktree", "add", "-q", "-b", "feat/other", join(cwd, "wt"));
+  const other = makeTempDir("devcycle-git-guard-");
+  gitInit(other, ["-b", "main"]);
+  return { cwd, other: toPosixPath(other) };
+}
+
+test("the main thread of a cycle may not move a branch or destroy work, in any spelling the stash rule sees (#732)", () => {
+  const { cwd } = sharedCheckout();
+  mainThread("deny", [
+    "git reset --hard HEAD~3", "git checkout -- .", "git checkout a.txt", "git clean -fdx", "git branch -D x", "git restore .", "git commit --amend --no-edit", "git rm -rf .", "git update-ref refs/heads/x HEAD",
+    "sh -c 'git reset --hard'", "timeout 60 git clean -fd", "env git reset --hard", "x=$(git reset --hard)", 'git commit -m "$(git reset --hard)"', "cat <<EOF\n$(git reset --hard)\nEOF",
+    "bash <<'EOF'\ngit reset --hard\nEOF", "echo 'git reset --hard' | sh", "(git reset --hard)", "if true; then git reset --hard; fi", "rtk git reset --hard", 'git "reset" --hard',
+    "git reset $OPTS", "git clean -n $X", "git restore --staged $X", "git reset --hard $(git merge-base HEAD main)",
+  ], cwd);
+  mainThread("allow", [
+    "git switch main", "git checkout main", "git checkout -b y origin/dev", "git rebase main", "git rebase --continue", "git pull --rebase", "git merge main", "git commit -m x", "git reset HEAD a.txt", "git clean -n",
+    'git switch -c y "$(git merge-base HEAD main)"', 'git restore --staged "$F"',
+  ], cwd);
+});
+
+test("text that only names such a command is refused nothing on the main thread of a cycle (#732)", () => {
+  const { cwd } = sharedCheckout();
+  const message = "\"$(cat <<'EOF'\nfix: say why git reset --hard is refused\n\ngit clean -fd ran here\ngit rebase --autostash\nEOF\n)\"";
+  mainThread("allow", [
+    `git commit -m ${message}`, `gh pr create --body ${message}`, "git commit -m 'docs: explain git reset --hard and --amend'", "sh -c 'git diff > x; rm x'", "bash -c 'git checkout main; ls docs'",
+    "echo 'git reset --hard' > notes", "grep -rn 'git reset --hard' docs", "cat > n.md <<'EOF'\ngit reset --hard\nEOF",
+  ], cwd);
+});
+
+test("a substitution on the line hides no script and no command from the cycle rule (#732)", () => {
+  const { cwd } = sharedCheckout();
+  mainThread("deny", [
+    "echo $(date); bash <<'EOF'\ngit reset --hard\nEOF", "echo $(date); cat > s <<'EOF'\ngit reset --hard\nEOF\nsh s",
+    "$(which git) reset --hard", "`which git` clean -fdx", '"$(command -v git)" checkout -- .', "git commit -m a\\;b --amend", "git commit -m a\\;b --amend $(date)",
+  ], cwd);
+  mainThread("allow", ["echo $(date); cat > n.md <<'EOF'\nwhy git reset --hard is refused\nEOF", "git commit -m 'a;b' \"$(date)\"", "$(which git) status", "`which git` status"], cwd);
+});
+
+test("the cycle rule follows the checkout a git acts on: another repository or a nested worktree is free (#732)", () => {
+  const { cwd, other } = sharedCheckout();
+  mainThread("allow", [
+    `git -C ${other} reset --hard`, `git -C ${other} checkout -- .`, "git -C wt reset --hard", "git -C wt rm a.txt", `git --git-dir=${other}/.git --work-tree=${other} reset --hard`,
+  ], cwd);
+  mainThread("deny", [
+    "git -C . reset --hard", "git -C docs clean -fd", "git -C wt/.. reset --hard", "git -C $D reset --hard", "git --work-tree . reset --hard", `git --work-tree=${other} reset --hard`,
+    `git -C ${other} --git-dir=${toPosixPath(cwd)}/.git reset --hard`,
+  ], cwd);
+  mainThread("allow", ["git reset --hard"], join(cwd, "wt"));
+});
+
+test("a refusal by the cycle rule names what passes instead (#732)", () => {
+  const { cwd } = sharedCheckout();
+  const reason = (command) => decideRaw({ cwd, tool_input: { command } }).reason;
+  assert.match(reason("git commit --amend"), /main thread may not run git commit while .*stage: finish.*Make a new commit.*git -C <dir>.*their own terminal/);
+  assert.match(reason("git checkout docs"), /git switch <branch>/);
+  assert.match(reason("git reset --hard"), /git revert/);
+  assert.match(reason("git reset $OPTS"), /cannot read git reset's options/);
+});
+
+test("a live driver lock refuses the same set, and rebasing with it (#732)", () => {
+  const cwd = drivenDir({ live: true });
+  mainThread("deny", [
+    "git rebase main", "git pull --rebase", "git reset HEAD~1", "git commit --amend --no-edit", "git branch -f topic HEAD~2", "git branch -D topic", "git update-ref refs/heads/x HEAD", "git rm -rf .",
+    "git read-tree -u --reset HEAD", "git checkout-index -f -a", "git restore .", "x=$(git rebase main)", "sh -c 'git rebase main'",
+  ], cwd);
+  mainThread("allow", ["git status", "git pull --no-rebase", "git commit -m 'fix: rm and rebase'", "git reset HEAD a.txt"], cwd);
+});
+
+test("a script nested in substitutions is judged well inside the hook's timeout (#732)", () => {
+  const cwd = cycleDir(stateAt("execution"));
+  const started = Date.now();
+  assert.equal(decideMain(cwd, `${'sh -c "$('.repeat(40)}git status${')"'.repeat(40)}`), "allow");
+  assert.equal(decideMain(cwd, `${'sh -c "$('.repeat(40)}git reset --hard${')"'.repeat(40)}`), "deny");
+  assert.ok(Date.now() - started < 3000, `took ${Date.now() - started} ms`);
+});
+
+// #732: `gitPolicy: local-commits-only` keeps devcycle from pushing on its own. The user may still push:
+// the main thread's push is put to them, an agent's is denied.
+const LOCAL_ONLY = { CLAUDE_PLUGIN_OPTION_GITPOLICY: "local-commits-only" };
+function policyRepo(policy) {
+  const repo = topicRepo();
+  writeFileSync(join(repo.cwd, ".devcycle", "state.md"),
+    `${stateAt("finish")}- branch: feat/thing (cut from main at 0000000)\n${policy ? `- knobs: profile=standard gitPolicy=${policy} docTrackingPolicy=standard\n` : ""}`);
+  return repo;
+}
+const under = (input, env = {}) => (command) => decideRaw({ ...input, tool_input: { command } }, env).decision;
+
+test("under local-commits-only a push or a new pull request asks the user, and is denied to an agent (#732)", () => {
+  const { cwd } = policyRepo("local-commits-only");
+  const pushes = ["git push -u origin feat/thing", "git push --force", "gh pr create", "gh pr new --fill", "gh -R o/r pr create", "rtk gh pr create", "timeout 9 gh pr create", "url=$(gh pr create --fill)",
+    "sh -c 'git push origin feat/thing'", "git push && echo ok", "gh pr create --head feat/thing"];
+  decideAll("ask", pushes, under({ cwd }));
+  for (const agent_type of [IMPLEMENTER, "general-purpose"]) decideAll("deny", pushes, under({ cwd, agent_type, agent_id: "agent-1" }));
+});
+
+// The question, without the echo of the command: what it names survives a command too long to echo.
+function asked(cwd, command) {
+  const { decision, reason } = decideRaw({ cwd, tool_input: { command } });
+  assert.equal(decision, "ask", command);
+  const [, question] = /^devcycle: this cycle's gitPolicy is local-commits-only, so devcycle does not push on its own\. Confirm to run (.*)\. command: /s.exec(reason) ?? [];
+  assert.ok(question, reason);
+  return question;
+}
+
+test("the push prompt names the branch and the remote as typed (#732)", () => {
+  const { cwd } = policyRepo("local-commits-only");
+  const named = [
+    ["git push origin feat/thing", "`git push origin feat/thing` (remote `origin`, branch `feat/thing`)"],
+    ["git push -u up 'HEAD:review/x'", "`git push -u up 'HEAD:review/x'` (remote `up`, branch `HEAD:review/x`)"],
+    ["(git push origin feat/thing other)", "`git push origin feat/thing other` (remote `origin`, branches `feat/thing`, `other`)"],
+    ["git push origin HEAD", "`git push origin HEAD` (remote `origin`, branch `HEAD`, the current one being `feat/thing`)"],
+    ["git push --repo=up", "`git push --repo=up` (remote `up`, no branch typed: the current one is `feat/thing`)"],
+    ["git push --repo up origin feat/thing", "`git push --repo up origin feat/thing` (remote `origin`, branch `feat/thing`)"],
+    ["git push --tags origin", "`git push --tags origin` (remote `origin`, no branch typed: every tag, `--tags`)"],
+  ];
+  for (const [command, question] of named) assert.equal(asked(cwd, command), question);
+  assert.equal(asked(cwd, `git commit -m "${"a long subject ".repeat(30)}" && git push origin feat/thing`), named[0][1]);
+});
+
+test("the push prompt says where a push that types no remote goes (#732)", () => {
+  const { cwd, git } = policyRepo("local-commits-only");
+  assert.equal(asked(cwd, "git push --force"), "`git push --force` (no remote typed: git picks its default, no branch typed: the current one is `feat/thing`)");
+  git("config", "branch.feat/thing.remote", "up");
+  git("remote", "add", "up", "/nonexistent");
+  assert.equal(asked(cwd, "git push --force"), "`git push --force` (no remote typed: git uses `up`, no branch typed: the current one is `feat/thing`)");
+});
+
+test("the push prompt names every push of a line once, however often the line is read (#732)", () => {
+  const { cwd } = policyRepo("local-commits-only");
+  const first = "`git push origin feat/thing` (remote `origin`, branch `feat/thing`)";
+  assert.equal(asked(cwd, "git push origin feat/thing && git push up other 2>&1 | tail -1"), `${first} and \`git push up other\` (remote \`up\`, branch \`other\`)`);
+  for (const command of ["timeout 9 git push origin feat/thing # publish", "git push origin feat/thing >log; git push origin feat/thing", "echo \"$(date)\" && git push origin feat/thing",
+    "url=$(git push origin feat/thing)", "sh -c 'git push origin feat/thing'", "rtk git push origin feat/thing"])
+    assert.equal(asked(cwd, command), first, command);
+});
+
+test("the prompt for a new pull request names the branch and the repository (#732)", () => {
+  const { cwd } = policyRepo("local-commits-only");
+  assert.equal(asked(cwd, "gh pr create --fill"), "`gh pr create` (no repository typed: gh picks it, no branch typed: the current one is `feat/thing`)");
+  for (const command of ["gh -R o/r pr create --head feat/thing --title \"$(date)\"", "gh pr new --repo=o/r -H feat/thing", "timeout 9 gh pr create -Ro/r --head=feat/thing"])
+    assert.equal(asked(cwd, command), "`gh pr create` (repository `o/r`, branch `feat/thing`)", command);
+  assert.equal(asked(cwd, "git push origin feat/thing && gh pr create"),
+    "`git push origin feat/thing` (remote `origin`, branch `feat/thing`) and `gh pr create` (no repository typed: gh picks it, no branch typed: the current one is `feat/thing`)");
+});
+
+test("a pull request behind a chain of launchers, or with a head the shell fills in, is still asked about (#732)", () => {
+  const { cwd } = policyRepo("local-commits-only");
+  const opens = ["nice timeout 9 gh pr create", "env rtk gh pr create", 'gh pr create --head "$B"', 'gh pr create --head="$(git branch --show-current)"', "gh pr create -H=feat/thing"];
+  decideAll("ask", opens, under({ cwd }));
+  decideAll("deny", opens, under({ cwd, agent_type: IMPLEMENTER, agent_id: "agent-1" }));
+  decideAll("allow", ["gh pr create -H=chore/findings", "gh pr create --head=chore/findings"], under({ cwd }));
+});
+
+test("a push or a pull request behind a launcher and rtk is still asked about (#732)", () => {
+  const { cwd } = policyRepo("local-commits-only");
+  const sends = ["env rtk git push origin feat/thing", "env rtk err 'git push origin feat/thing'", 'env rtk "git push origin feat/thing"',
+    "find . -exec rtk git push origin feat/thing ';'", "find . -exec rtk gh pr create \\;"];
+  decideAll("ask", sends, under({ cwd }));
+  decideAll("deny", sends, under({ cwd, agent_type: IMPLEMENTER, agent_id: "agent-1" }));
+});
+
+test("a question never softens a denial on the same line (#732)", () => {
+  const { cwd } = policyRepo("local-commits-only");
+  decideAll("deny", ["git push origin main", "git push && git stash", "git stash; gh pr create", "gh pr create; git reset --hard"], under({ cwd }));
+});
+
+test("the cycle's own knobs line decides the push policy, and the plugin option only without one (#732)", () => {
+  const ask = ["git push", "gh pr create"];
+  decideAll("allow", ask, under({ cwd: policyRepo("open-pr").cwd }, LOCAL_ONLY));
+  decideAll("ask", ask, under({ cwd: policyRepo("local-commits-only").cwd }, { CLAUDE_PLUGIN_OPTION_GITPOLICY: "open-pr" }));
+  decideAll("ask", ask, under({ cwd: policyRepo(null).cwd }, LOCAL_ONLY));
+  decideAll("allow", ask, under({ cwd: policyRepo(null).cwd }));
+  decideAll("allow", ask, under({ cwd: cycleDir(null) }, LOCAL_ONLY));
+});
+
+test("local-commits-only leaves alone what is no push of the cycle's checkout (#732)", () => {
+  const { cwd, git } = policyRepo("local-commits-only");
+  git("worktree", "add", "-q", "-b", "chore/findings", join(cwd, "wt"));
+  decideAll("allow", ["git -C wt push -u origin chore/findings", "gh pr create --head chore/findings", "gh pr create -H me:chore/findings", "gh pr view", "echo 'git push later'", "echo 'run `git push` later'",
+    "git commit -m 'git push and gh pr create'", "git commit -m \"$(echo 'run git push; gh pr create')\"", "git commit -F <(cat <<'EOF'\ngit push\ngh pr create\nEOF\n)"], under({ cwd }));
+  decideAll("allow", ["git push -u origin chore/findings", "gh pr create --fill"], under({ cwd: join(cwd, "wt") }));
+});
+
+test("a quoted wildcard refspec is denied like a bare one (#732)", () => {
+  const { cwd } = topicRepo();
+  decideAll("deny", ["git push origin '+refs/heads/*:refs/heads/*'", 'git push origin "refs/heads/*"', "git push origin +refs/heads/*:refs/heads/*"], under({ cwd }));
+});
+
+test("main and master stay protected where origin/HEAD names another branch (#732)", () => {
+  const { cwd, git } = topicRepo();
+  git("update-ref", "refs/remotes/origin/develop", "HEAD");
+  git("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/develop");
+  decideAll("deny", ["git push origin main", "git push origin master", "git push origin develop"], under({ cwd }));
+  decideAll("allow", ["git push origin feat/thing"], under({ cwd }));
+});
+
+// What git or gh reads on standard input as a message or a body is text on the main thread.
+const piped = (command, body, quote = "'EOF'", after = "") => `${command} <<${quote}${after}\n${body}\nEOF`;
+const A_MESSAGE = ["fix: say what is refused", "", "git rebase --autostash is refused", "git reset --hard too", "git rm the old file", "git stash pop", "git clean -fd",
+  "git commit --amend is now refused.", "git checkout main", "git push origin main"].join("\n");
+const TAKES_A_MESSAGE = ["git commit -F -", "git commit -aF -", "git commit -qF-", "git commit --file -", "git commit --file=-", "git -C . commit -F -", "git -c user.name=t commit -F -",
+  "rtk git commit -F -", "timeout 60 git commit -F -", "env A=1 git commit -F -", "git add -A && git commit -F -", "git tag -a v1 -F -", "git notes add -F -", "gh pr create --title t --body-file -",
+  'gh pr create --title "$(date)" -F -', "gh -R o/r issue create -t t --body-file=-", "gh issue comment 3 --body-file -", "gh release create v1 --notes-file -"];
+const messages = ["'EOF'", "EOF"].flatMap((quote) => [
+  ...TAKES_A_MESSAGE.map((command) => piped(command, A_MESSAGE, quote)),
+  piped("git commit -F -", A_MESSAGE, quote, " 2>&1 | tail -3"),
+  piped("cat", A_MESSAGE, quote, " | git commit -F -"),
+  piped("cat", A_MESSAGE, quote, " | gh pr create --body-file - | tail -1"),
+  `cat <<${quote} |\n${A_MESSAGE}\nEOF\ngit commit -F -`,
+  `url=$(${piped("gh issue create -t t -F -", A_MESSAGE, quote)}\n)`,
+]);
+
+test("a message or body read from a heredoc on standard input is text on the main thread (#732)", () => {
+  mainThread("allow", messages);
+  mainThread("allow", messages, drivenDir({ live: true }));
+  const { cwd } = policyRepo("local-commits-only");
+  decideAll("allow", [piped("git commit -F -", "git push origin main\ngh pr create")], under({ cwd }));
+  // Quoted, the shell reads nothing in it.
+  mainThread("allow", [piped("git commit -F -", "see $(git reset --hard) and `git stash`")]);
+});
+
+test("a heredoc a shell may run beside a message stays judged (#732)", () => {
+  const body = "git reset --hard";
+  const stillJudged = ["'EOF'", "EOF"].flatMap((quote) => [
+    piped("bash", body, quote), piped("cat", body, quote, " | sh"), piped("git commit -F -", body, quote, " | sh"),
+    piped("cat", body, quote, " | git commit -F - | bash"), piped("cat", body, quote, " | git commit -F - && git reset --hard"),
+    `${piped("cat", body, quote, " >s | git commit -F -")}\nsh s`, `${piped("tee s", body, quote, " | git commit -F -")}\nsh s`,
+    `eval "$(${piped("cat", body, quote)}\n)"`, `bash -c "$(${piped("git commit -F -", body, quote)}\n)"`,
+    // Not a message: another file is named, an editor or other settings get hold of it, or the program is another.
+    piped("git commit", body, quote), piped("git commit -F msg", body, quote), piped("git commit -e -F -", body, quote), piped("git commit --edit -F -", body, quote),
+    piped("git commit --e -F -", body, quote), piped("git commit $OPTS -F -", body, quote), piped("git commit -F - $(printf %s -e)", body, quote),
+    piped("GIT_EDITOR=sh git commit -F -", body, quote), piped("git -c core.editor=sh commit -F -", body, quote), piped("./git commit -F -", body, quote),
+    piped("gh alias set x --shell -", body, quote), piped("su me", body, quote), piped("source /dev/stdin", body, quote), piped("docker exec -i c sh", body, quote),
+  ]);
+  mainThread("deny", [...stillJudged,
+    piped("git commit -F -", "see $(git reset --hard)", "EOF"), piped("git commit -F -", "see `git stash`", "EOF"),
+    piped("git commit --amend -F -", "a message"), piped("git commit -F -", "a message", "'EOF'", " && git reset --hard"),
+  ]);
+  for (const origin of [IMPLEMENTER, REVIEWER])
+    decideAll("deny", [piped("git commit -F -", "a message"), piped("cat", body, "'EOF'", " | gh pr create -F -"), piped("gh pr create -F -", "$(git push)", "EOF")], (cmd) => decide(origin, cmd));
+});
+
+// A refusal names what passes (#732): the cause is the option or assignment the git reads without, never its
+// harmless subcommand.
+test("a dispatch refused a read for an option or an assignment is told which to drop (#732)", () => {
+  const reason = (command) => why(command, { agent_type: REVIEWER });
+  for (const [command, said] of [
+    ["git -c core.quotepath=false status", /`-c`, `--config-env` and `--exec-path` choose what git runs: leave it out/],
+    ["git -c core.pager=cat log -1", /`-c`, `--config-env` and `--exec-path`/],
+    ["GIT_AUTHOR_NAME=x git log", /`GIT_AUTHOR_NAME=…` in front may make git run a program: leave it out/],
+    ["GIT_LFS_SKIP_SMUDGE=1 git status", /`GIT_LFS_SKIP_SMUDGE=…`/],
+    ["GIT_PAGER=less git log -1", /`GIT_PAGER=…`/],
+    ["git grep -nO x", /`-O` hands the files to a program: leave it out, `git grep -l` names them/],
+    ["git log -1 --output=x", /`--output` makes git write a file: leave it out and read what git prints/],
+    ["git grep --output x", /behind `-e` or `--`/],
+    ["git config a.b c", /`git config --get <name>` and `git config --list` read/],
+    ["git remote add x y", /`git remote`, `git remote -v` and `git remote show <name>` read/],
+    ["git reflog expire", /`git reflog` and `git reflog show` read/],
+    ["git symbolic-ref HEAD refs/heads/x", /`git symbolic-ref <name>` reads/],
+    ["git branch x", /`git branch -a` and `git branch --list <pattern>` list/],
+    ["git tag v1", /`git tag -l <pattern>` lists/],
+    ["git worktree add x", /`git worktree list` reads/],
+    ["git archive -o f HEAD", /`git archive <tree>` to standard output reads/],
+  ]) {
+    assert.match(reason(command), said, command);
+    assert.doesNotMatch(reason(command), /destructive/, command);
+  }
+  // Dropping the option would not make these pass, so it is not offered.
+  for (const command of ["git -c a.b=c reset --hard", "GIT_PAGER=less git stash", "git checkout --output=x"]) {
+    assert.match(reason(command), /may not run destructive\/ambiguous git/, command);
+    assert.doesNotMatch(reason(command), /leave it out/, command);
+  }
+});
+
+test("a dispatch's refusal of an export or a launcher's assignment says to drop it (#732)", () => {
+  for (const command of ["export GIT_EXTERNAL_DIFF=rm; git diff", "PAGER=x; export PAGER; git log", "PAGER=x bash <<'EOF'\ngit log\nEOF"])
+    assert.match(why(command, { agent_type: REVIEWER }), /[Ll]eave (?:it|the export) out/, command);
+});
+
+test("a variable exported apart from its assignment is refused like one exported with it (#732)", () => {
+  reviewer("deny", [
+    "PAGER=x; export PAGER; git log", "GIT_EXTERNAL_DIFF=rm; export GIT_EXTERNAL_DIFF; git diff", "export PAGER; PAGER=x; git log",
+    "GIT_PAGER='sh x' && declare -x GIT_PAGER && git log", "PAGER=x; typeset -x PAGER; git log", "PAGER=x export PAGER; git log",
+    "set -a; PAGER=x; git log", "set -eao pipefail; GIT_EXTERNAL_DIFF=rm; git diff", "set -o allexport; PAGER=x; git log",
+  ]);
+  reviewer("allow", [
+    "PAGER=cat; export PAGER; git log", "PAGER=; export PAGER; git log", "GIT_DIR=.git; export GIT_DIR; git status", "export PAGER; git log",
+    "PAGER=x; export FOO; git log", "PAGER=x; export PAGER; ls", "set -e; git log", "set -a; FOO=1; git log", "set -o pipefail; git log",
+  ]);
+});
+
+test("an assignment in front of a launcher reaches the git the launcher runs (#732)", () => {
+  reviewer("deny", [
+    "GIT_EXTERNAL_DIFF=rm find . -maxdepth 0 -exec git diff \\;", "GIT_EXTERNAL_DIFF=rm find . -maxdepth 0 -exec git diff {} +",
+    "PAGER=x find . -exec rtk git log \\;", "PAGER=x bash <<'EOF'\ngit log\nEOF", "echo git log | PAGER=x sh", "GIT_EXTERNAL_DIFF=rm . /dev/stdin <<<'git diff'",
+  ]);
+  reviewer("allow", [
+    "GIT_DIR=.git find . -maxdepth 0 -exec git diff \\;", "find . -maxdepth 0 -exec git diff \\;", "PAGER=cat bash <<'EOF'\ngit log\nEOF",
+    "PAGER=less timeout 5 ls",
+  ]);
+  // A GIT_DIR in front of a find places nothing for the cycle rule, which keeps refusing what it cannot place.
+  const { cwd, other } = sharedCheckout();
+  mainThread("deny", [`GIT_DIR=${other}/.git find . -maxdepth 0 -exec git reset --hard \\;`], cwd);
+});
+
+test("a dispatch may search history for the word --output where git reads it as a value (#732)", () => {
+  reviewer("allow", [
+    'git log -G "--output"', 'git log --author "--output"', 'git grep -f "--output"', 'git log --oneline --grep "--output"',
+    'git log -p -S "--output" -- hooks', 'git diff --stat -S "--output="',
+  ]);
+  reviewer("deny", [
+    "git log --grep -q -S --output=x", "git log -S -q --grep --output=x", "git log --oneline --grep -L 1,1:f -S --output=x",
+    "git log -p --decorate-refs z -S --output=x", "git log --source -S --output=x", "git log --src-prefix -S --output=x",
+    "git log --grep x --output=x", "git diff --stat --output=x",
+  ]);
+});
+
+test("a cycle refusal's way out fits the command refused (#732)", () => {
+  const { cwd } = sharedCheckout();
+  const reason = (command) => decideRaw({ cwd, tool_input: { command } }).reason.split(" command: ")[0];
+  // Only a word the shell fills in stands in the way: say how to write it, not the form just typed.
+  for (const command of ["git rm --cached -r $dir", "git clean -n $dir", "git restore --staged $(git diff --name-only --cached)",
+    "git diff --name-only | grep a | xargs git restore --staged", "git rm --cached $(git ls-files -i -c --exclude-standard)"]) {
+    assert.match(reason(command), /cannot read git \w+'s options.*put paths behind `--`/, command);
+    assert.doesNotMatch(reason(command), /keeps the files|still lists|still unstages|`--force`/, command);
+  }
+  // The typed form is refused with the word written out too.
+  assert.match(reason("git reset --hard $X"), /moves a branch or destroys.*git revert/);
+  for (const [command, said] of [
+    ["git branch -f topic HEAD~2", /`git branch <name> <commit>` still creates a new branch/],
+    ["git branch -M topic", /`git branch -m` still renames a branch to a name not yet taken/],
+    ["git branch -C topic other", /`git branch -c` still copies a branch to a name not yet taken/],
+    ["git branch -D topic", /`git branch -d` still deletes a merged branch/],
+    ["git branch -d --force topic", /`git branch -d` still deletes a merged branch/],
+  ]) assert.match(reason(command), said, command);
+  for (const command of ["git -C ~/other reset --hard", "git -C $D reset --hard", "git --work-tree=$W reset --hard"]) {
+    assert.match(reason(command), /For another repository write its path out: the guard cannot read `(~\/other|\$D|\$W)`/, command);
+    assert.doesNotMatch(reason(command), /name it with `git -C <dir>`/, command);
+  }
+  mainThread("deny", ["git rm --cached --no-cached a.txt", "git reset -p --no-patch HEAD~1"], cwd);
+  mainThread("allow", ["git reset -p HEAD~1", "git reset --patch main", "git rm --cached -r -- $dir", "git rm --cached -r \"$dir\""], cwd);
 });

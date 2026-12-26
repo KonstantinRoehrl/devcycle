@@ -6,6 +6,8 @@ effective git policy, act on it, then close the state file.
 The stage reads `gitPolicy` from the `knobs:` line — `local-commits-only`
 (default), `push-allowed`, or `open-pr` — read once per run; this stage never re-offers the
 first-run configuration walkthrough, which belongs to `/devcycle:cycle` alone.
+The git guard (`hooks/block-destructive-git.mjs`) reads the same knob during a cycle: under
+`local-commits-only` a push or new pull request you ask for is put to you first.
 The stage runs `scripts/git-policy.mjs`, which decides the **effective policy** and prints it with
 the `Git policy:` line the handoff carries. The script clamps to `local-commits-only` regardless of
 what was configured whenever a permission rule denies the push, the cycle's branch is the repo's

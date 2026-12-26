@@ -167,7 +167,8 @@ that run during execution (`defaultBranches` in `scripts/branch-names.mjs`, used
 `scripts/wave-setup.mjs` and `scripts/task-commit.mjs`) skip that step and, without `origin/HEAD`,
 treat every local branch among `git config init.defaultBranch`, `main` and `master` as the default,
 so a resume never waits on the network. A repo with none of them gets no driver: its pre-flight
-exits 3 and names the fix.
+exits 3 and names the fix. `main` and `master` are protected from a push in every repository; this
+list only decides which branch is the default.
 
 ### Dead-dispatch detection reads undocumented transcript files (low)
 
@@ -200,32 +201,97 @@ before reviewing it.
 
 ## Git guard — `hooks/block-destructive-git.mjs`
 
-### A session started with `--agent` is not treated as the main thread (low)
+### A session started with `--agent` is not always treated as the main thread (low)
 
 The main thread of a session started with `--agent` carries that agent's `agent_type`
 (`docs/platform-notes.md` § (f), measured with a plugin agent), and devcycle's hooks take a
 non-empty one for another origin. Every devcycle agent is guarded by this hook, so a session started
 with `--agent <devcycle agent>` has its main thread held to the dispatch's read-only allowlist, and
 with `on-device-driver` `hooks/block-main-thread-browser.mjs` also lets it drive the browser. With an
-`--agent` session of a non-devcycle agent, this guard applies neither its cycle rules (the `git stash`
-and `$(jobs -p)` bans) nor its driver-lock rule there. For any `--agent` session, devcycle agent or
+`--agent` session of a non-devcycle agent this guard treats the main thread as any other, telling a
+subagent by its `agent_id` (#732). For any `--agent` session, devcycle agent or
 not, `hooks/workload-sensor.mjs` and `hooks/leftover-sensor.mjs` do nothing, so a commit made there
-writes no workload record from the sensor. The `git stash`, guarded-agent and
-browser cases were run on fixture hook inputs (2026-12-02); the driver-lock, `$(jobs -p)` and sensor
-cases were traced from the code, not run. It is left rather than fixed because the pass that found
-it changed no hook behaviour.
+writes no workload record from the sensor. The guarded-agent and
+browser cases were run on fixture hook inputs (2026-12-02); the sensor
+cases were traced from the code, not run. It is left rather than fixed because the sensors and the
+browser guard still read `agent_type` alone, and a devcycle agent's main thread is that agent.
 
-### An assignment or option can make a read-only git run a command (medium)
+### An assignment can make a read-only git run a command (low)
 
-`GIT_EXTERNAL_DIFF=<command> git diff` and `git -c core.pager=<command> log` are allowed for a
-dispatch, because the guard judges the subcommand and not what the variable or setting makes git
-start. A `-c` value holding a space is also read split there, which refuses it only when the word
-after the space is no read-only subcommand: a dispatch is denied `git -c 'core.pager=sh x' log`, and
-the harmless `git -c 'user.name=A B' log` with it, but not `git -c 'core.pager=rm log' log`. The main
-thread reads a value that only names who commits (`user.name`, `author.email` and the like) whole. A
-`git stash` named in such a variable is not seen there either. It is left because telling which
-variables and settings git runs as commands needs a list of its own. Never put such an assignment or
-`-c` setting in front of a read-only git.
+On the main thread, a `git stash` named in a variable that git runs as a command
+(`GIT_EXTERNAL_DIFF='git stash' git diff`) is not seen. A guarded dispatch is refused such an
+assignment, but not one of a variable its session already exports, reassigned on its own
+(`PAGER=x; git log`), one that `read`, `printf -v` or a loop sets before an export, or one that chooses which
+configuration git reads (`HOME`, `XDG_CONFIG_HOME`). It is left because seeing these means knowing the
+session's environment or following a value across commands. Never set a variable that git runs as a
+command.
+
+### An option the shell assembles can write a file (low)
+
+`git diff {--output=x,HEAD}`, or `git diff $F` where `$F` holds `--output=x`, is allowed for a
+dispatch and writes the file: the guard reads options from the words as written. It is left because
+refusing every word the shell fills in would refuse `git diff $(git merge-base HEAD main)`. Write
+options out.
+
+### The cycle and driver-lock rules leave some branch moves and overwrites open (low)
+
+These hold on the main thread; a devcycle agent, and any subagent in a cycle, is held to the
+read-only allowlist instead.
+
+- Under a driver's lock `merge`, `cherry-pick`, `revert`, a plain `pull` and `commit` still move the
+  branch, and `rebase.autoStash` and `pull.rebase` set in configuration or through `-c` are not read.
+- A branch moved from another worktree of the same repository is not seen
+  (`git -C <worktree> branch -f main HEAD`); under the lock only a worktree nested below the checkout
+  is.
+- A word in double quotes counts as one word and no option, so an option a variable holds there passes
+  (`git commit "$X"`, `git branch "$X" topic`), as does, without a driver's lock, a `checkout` of one
+  word the guard cannot find on disk: `git checkout "$FILE"`, or the path of a deleted file.
+- A glob, brace list or `~` that can only be a path passes, as does what `xargs` reads straight from a
+  git that prints file names, so a file named like an option there goes unjudged. The other way round, a
+  word that may still be an option is refused even where it names files (`git clean -n *`, or
+  `git diff --name-only | grep x | xargs git reset`): double-quote it or put the paths behind `--`
+  (`xargs git reset --`).
+- Some commands that move a branch or overwrite work are outside the set: `symbolic-ref HEAD`,
+  `fetch` into a local branch (`git fetch . HEAD:main`), `am`, `bisect`, `mv -f`, `apply` and
+  `submodule update --force`, and without a lock `switch --orphan`.
+- Git run by an interpreter's code or by `trap` is not judged in a cycle
+  (`python3 -c 'os.system("git reset --hard")'`); under the lock only `checkout`, `switch`, `reset`
+  and `clean` are seen in interpreter code.
+- `$(which git)` behind a launcher passes (`env $(which git) reset --hard`).
+- A `cd` in front on the same line is not followed: `cd <checkout> && git reset --hard` from a folder
+  outside any cycle passes, and `cd <other repository> && git reset --hard` from inside one is
+  refused. Name the repository with `git -C <dir>`.
+
+An agent is judged by its `cwd`: one in a worktree nested below the checkout stays read-only, and one
+whose `cwd` has left the checkout is not guarded unless it is a devcycle agent. The commands outside
+the set are left because the pass that built it (#732) did not take them in; the rest need git's
+configuration, its ref store or a shell's own reading of the line. Stop the driver before moving a
+branch, and write git and its options plainly.
+
+### The refusal of a push in an unattended run is not measured (medium)
+
+Under `gitPolicy: local-commits-only` the guard asks about a push from the main thread, and in an
+unattended run nobody can answer. Claude Code's documentation says the call is then refused; no run
+has shown it, under `--permission-mode auto` included
+([`references/platform-sources.md`](../references/platform-sources.md), row `hook-ask`). If that is
+wrong, an unattended run pushes despite the setting. It is left because measuring it takes a paid
+headless session.
+
+### Some pull requests are opened without the question (low)
+
+Under `gitPolicy: local-commits-only` the guard sees a new pull request only as `gh pr create` or
+`gh pr new`. `gh api`, a `gh` alias, `$(which gh)`, a subcommand a variable supplies (`gh pr $VERB`)
+and `gh` run by an interpreter's code pass unasked, reviewers included. It is left because each needs
+GitHub's API, the user's `gh` configuration or a shell's own reading of the line. The reverse also
+happens: a line naming a push in a file a heredoc writes, beside a command that could run it
+(`cat > msg <<'EOF'`, then `git commit -F msg`), shows the prompt although nothing is pushed.
+
+### A push can go to a branch neither the guard nor its prompt names (low)
+
+For a push that types no refspec the guard judges, and the permission prompt names, the current branch.
+`push.default` set to `upstream` or `matching`, or a `remote.<name>.push` refspec, can send other
+branches, a protected one included. It is left because the guard reads the command, not where git's
+configuration sends it. Name the remote and the branch.
 
 ### Some spellings still hide a git or its subcommand (low)
 
@@ -240,9 +306,9 @@ Each of these is allowed where its plain spelling is denied:
   running its input;
 - a closing `)` with a redirection glued to it, on the main thread — `(git stash)2>/dev/null`: the
   subcommand reads as `stash)2`, which a dispatch is refused;
-- an appending or indexed assignment, a negated subshell and a C-style loop with a brace body —
-  `X+=1 git stash`, `X[0]=1 git stash`, `!(git stash)`, `for ((;;)) { git stash; }`, reviewers included;
-- a quoted option that writes — `git log "--output=x"`, for a dispatch: only the bare option is read;
+- a negated subshell and a C-style loop with a brace body — `!(git stash)`,
+  `for ((;;)) { git stash; }`, reviewers included;
+- zsh's `-` in front of a command — `- git stash`, reviewers included;
 - a command kept in an array and run from it — `c=(git stash); "${c[@]}"`, reviewers included: only a
   value stored as one word is read as a script;
 - a `{ …; }` group, `if` or loop piped into a shell, and a pipe into a shell inside a heredoc that a shell
@@ -251,13 +317,13 @@ Each of these is allowed where its plain spelling is denied:
 - redirections only zsh reads that way — `git {fd}>x stash`, `git >! x stash`, `git >>| x stash`,
   `git &>| x stash`: `{fd}` or the file's name is taken for the subcommand, which a dispatch is
   refused;
-- `rtk` in front of another launcher — `rtk sh -c 'git stash'`, `rtk env git stash`, reviewers
-  included — and, on the main thread, a push behind both: `env rtk git push origin main`.
+- `rtk` in front of another launcher — `rtk sh -c 'git stash'`, `rtk env git stash`,
+  `rtk env git push origin main`, reviewers included.
 
-The first three were found in the driver branch's last review round and the others while #731 was
-reviewed. Each is rare and needs a grammar rule of its own, so they are left for a change that can
-review those rules. Write git and its subcommand plainly, and stop the driver before scripting git
-through a launcher.
+The first three were found in the driver branch's last review round, the `-` one while #732 was
+fixed and the others while #731 was reviewed. Each is rare and needs a grammar rule of its own, so
+they are left for a change that can review those rules. Write git and its subcommand plainly, and
+stop the driver before scripting git through a launcher.
 
 ### Harmless text that quotes a git command can be refused (low)
 
@@ -265,12 +331,39 @@ A value the line stores and expands is judged as a script when any command on th
 handed (a launcher, `.`, `source`, `trap`, find's `-exec`, an interpreter given code, or a variable as the
 command word), because the guard does not track which command receives it. A dispatch is therefore denied
 `PATTERN='git (reset|stash)'; timeout 30 rg "$PATTERN" docs`, and the main thread of a cycle too when
-the value itself reads as a `git stash` (`PATTERN='git stash'; rg "$PATTERN" docs | xargs wc`). Prose
+the value itself reads as a git it refuses (`PATTERN='git stash'; rg "$PATTERN" docs | xargs wc`). Prose
 with an apostrophe is refused there when it holds the word git, because its quotes do not close
 (`MSG="docs: don't stash while git is shared"; timeout 60 git commit -m "$MSG"`): a second piece may close
 them, so passing it let a real script through. Without such a command on the line all of these are
 allowed. It is left because following only shells would miss `ssh host "echo x; $CMD"`. Write the pattern
 or the message into the command itself, or give the message as a file.
+
+The main thread of a cycle is also refused a file written by a heredoc when one of its lines starts
+with a git it refuses there and another command on the line could run the file (`cat > msg <<'EOF'`,
+a line starting `git reset --hard`, then `git commit -F msg`). Write such a file with the Write tool.
+
+A heredoc handed on standard input straight to `git commit`, `git tag` or `git notes` as the message, or to
+`gh pr`, `gh issue` or `gh release` as the body, is text there, also through a bare `cat`. Any other
+spelling keeps the reading above: an editor or a dry run asked for, a `-c` setting other than who commits,
+a word the shell may split (`git -C $DIR commit`; quote it as `"$DIR"`), a launcher besides `env`, `nice`, `time`, `timeout` and `rtk`, or another program (`git merge -F -`,
+`gh api --input -`, `mail`, `curl -d @-`), which the guard does not tell from one that runs what it reads
+(`su`, `docker exec -i … sh`). Give such a program the text as a file. A message written this way, then read
+back out of git and run (`git log -1 --format=%B | sh`), is not seen, like other repository content piped
+into a shell.
+
+A dispatch is also denied an `--output` that writes nothing, except where it plainly is a value or a
+path. For `git diff` and `git log` that is as the value of `-S`, `-G`, `--grep` or `--author`, where
+every option in front is a plain flag such as `-p`, `--stat` or `--oneline`
+(`hooks/lib/read-only-git.mjs` lists them; `git log -q -S --output=x` is denied), or behind a `--` that
+follows no option; for `git grep` it is behind `-e`, `-f` or `--`. No word the shell fills in may come
+before it. A command holding `$`, a backtick, a redirection, a parenthesis, a brace, `!`, `#`, `^` or a
+non-ASCII character gets no such reading (`git grep -e '--output' 2>/dev/null` is denied): the guard
+does not track which word such a character removes. Put the searching option first and leave those
+characters out.
+
+A dispatch is denied a variable that could make git run a command in front of a launcher on any line
+that names git, whether or not the launcher runs one (`PAGER=less timeout 60 rg git docs`). Set it
+inside the command, or leave it out.
 
 A dispatch is also denied a heredoc that writes a compact JSON array quoting a git in backticks
 (``["see `git grep` now"]``) when an interpreter given code and another program follow on the line. A
@@ -283,8 +376,8 @@ the Write tool.
 The guard judges a git behind a launcher only when the launcher is in its `WRAPPERS` set, is find's
 `-exec`, or is an interpreter given code with `-e`/`-c`. Any other launcher (`su -c`, `parallel`,
 `trap`) passes its git through, spelled out (`su -c 'git checkout main' me`) or read from a file by a
-substitution (`trap '$(cat s)' EXIT`), so on the main thread it can move the branch while a driver
-holds the checkout. It is left rather than fixed because the launcher list is a bounded denylist: no
+substitution (`trap '$(cat s)' EXIT`), so on the main thread it can move the branch or destroy work
+in a cycle or while a driver holds the checkout. It is left rather than fixed because the launcher list is a bounded denylist: no
 finite list names every program that runs its arguments. Stop the driver before scripting git
 through such a launcher.
 

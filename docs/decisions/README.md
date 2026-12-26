@@ -5,6 +5,16 @@ reversal have somewhere to point. Newest first. Each entry: the decision, why, a
 supersedes. Historical documents (the dry-run report, platform notes, the founding spec)
 are evidence of their moment — they get a forward pointer here, never a rewrite.
 
+## 2026-12-25 — The git guard covers every subagent and asks before a push (#732)
+
+**Decision:** while a cycle is active every subagent may only read git, and the main thread is refused one shared set of commands that move a branch or destroy uncommitted work. Rebasing stays allowed there and is refused under the driver lock. A push or new pull request under `gitPolicy: local-commits-only` asks and never refuses the user, the cycle's own `knobs:` line decides the policy, and `main` and `master` are always protected. On the main thread a heredoc that git or `gh` reads on standard input as a message or body is text, for a fixed list of commands rather than for every program that is no shell, which the guard cannot tell apart from one that runs its input.
+
+**Why:** agents of other plugins shared the checkout unguarded, the main thread could still discard their work, and `local-commits-only` was only an instruction, so nothing stopped a push.
+
+**Cost:** an agent in its own worktree below the checkout cannot commit during a cycle, undoing a commit by reset or amend takes the user's own terminal, and on a command whose options decide, a value the shell fills in that could be an option has to be double-quoted. A dispatch is also refused a variable that could make git run a command in front of a launcher on a line naming git, whatever the launcher runs. In an unattended run nobody can answer the question; Claude Code documents that the push is then refused, which is not measured.
+
+**Not done:** the bounds [`docs/known-issues.md`](../known-issues.md) § Git guard lists for the cycle and driver-lock rules, and for the pull requests opened without the question.
+
 ## 2026-12-25 — A Windows test shard times out after 19 minutes (#751)
 
 **Decision:** each shard of `validate.yml`'s `windows` job is cancelled after 19 minutes: the slowest measured shard, 732 s, plus half, rounded up to whole minutes.

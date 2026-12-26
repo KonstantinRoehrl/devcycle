@@ -287,7 +287,7 @@ test("a guard note alone leaves plan-check passing, counted by default and liste
   assert.match(quiet.stderr, /^plan-check: briefCompleteness: 1 note\(s\) — rerun with --verbose to list them$/m);
   const loud = run(p, { args: ["--verbose"] });
   assert.equal(loud.status, 0, loud.stderr);
-  assert.match(loud.stderr, /^plan-check: briefCompleteness: Task 2: prescribes `git worktree add \.\.\/wt`, which the dispatch guard denies an implementer — .*\(worktree\)\./m);
+  assert.match(loud.stderr, /^plan-check: briefCompleteness: Task 2: prescribes `git worktree add \.\.\/wt`, which the dispatch guard denies an implementer — .*\(worktree\): `git worktree list` reads\./m);
 });
 
 test("a red-green task creating a source file with no stub trips only briefCompleteness, with a guard note listed beside it", () => {
