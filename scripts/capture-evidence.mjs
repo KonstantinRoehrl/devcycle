@@ -15,7 +15,7 @@ import { isMain } from "./is-main.mjs";
 import { captureToFile } from "./evidence-capture.mjs";
 import { shellHazards, shellSegments } from "./shell-words.mjs";
 import { sleepSync } from "./sleep.mjs";
-import { HelpRequest, UsageError, checkTaskId, taskFiles, taskFlags, taskGate, usageLine, workTreeRoot } from "./task-ledger.mjs";
+import { HelpRequest, UsageError, checkTaskId, taskEntries, taskFiles, taskFlags, taskGate, usageLine, workTreeRoot } from "./task-ledger.mjs";
 
 const FLAGS = { "--task": "value", "--phase": "value", "--cmd": "value", "--ledger": "value", "--await": "none" };
 const PHASES = ["before", "after", "red"];
@@ -148,6 +148,20 @@ export function readCapture(text) {
   };
 }
 
+export const writtenSince = (path, since) => existsSync(path) && statSync(path).mtimeMs >= since;
+
+// The task's implementer dispatches the ledger records, oldest first.
+export const implementerDispatches = (ledgerPath, task) => taskEntries(ledgerPath, task)
+  .filter((e) => e.event === "dispatched" && e.key)
+  .map((e) => ({ round: Number(e.key.split("/")[2]), startedAt: Date.parse(e.stamp) }));
+
+// Whether `abs` holds a finished capture this task's dispatches could have written. `fast` is every
+// change's id and is never dispatched, so its file may be an abandoned change's.
+function finishedByTask(ledger, task, abs) {
+  const first = implementerDispatches(ledger, task)[0];
+  return first !== undefined && writtenSince(abs, first.startedAt) && readCapture(readFileSync(abs, "utf8")).status !== null;
+}
+
 // A capture counts only when it is this one's: written after the marker appeared or, with no marker
 // seen, since this task's current dispatch started — never a file an earlier attempt left on the path.
 function awaitCapture({ root, ledger, task, phase }) {
@@ -224,7 +238,7 @@ export function captureEvidence(argv, cwd = process.cwd()) {
   mkdirSync(dirname(marker), { recursive: true });
   atomicWrite(marker, JSON.stringify({ pid: process.pid, startedAt: new Date().toISOString(), cmd }) + "\n");
   // Once files are edited a before cannot be taken again, so a failed rerun must not replace a finished one.
-  const keepOnError = phase === "before" && existsSync(abs) && readCapture(readFileSync(abs, "utf8")).status !== null;
+  const keepOnError = phase === "before" && finishedByTask(ledger, task, abs);
   let run;
   try {
     run = captureToFile(root, rel, root, cmd, { keepOnError });

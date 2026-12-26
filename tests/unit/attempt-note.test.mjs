@@ -208,6 +208,14 @@ test("a capture that ended on an error line is said to have failed, never kept o
   assert.match(note(c), /\n- Captures:\n {2}- `\.devcycle\/evidence\/5-before\.txt` \(failed: killed by SIGTERM\)\n {2}- `\.devcycle\/evidence\/5-red\.txt` \(failed: killed by SIGTERM\)\n {2}- `\.devcycle\/evidence\/5-after\.txt` \(failed: killed by SIGTERM\)\n- No before capture finished\. Capture it now/);
 });
 
+test("a failed rerun held in the `.partial` is said to have failed, with its reason", () => {
+  const c = cycle();
+  edit(c);
+  capture(c, "before", 0, 1);
+  put(c, ".devcycle/evidence/5-before.txt.partial", KILLED_CAPTURE, 2);
+  assert.match(note(c), /\n {2}- `\.devcycle\/evidence\/5-before\.txt\.partial` \(failed: killed by SIGTERM\)\n/);
+});
+
 test("what cannot be read is said, and never stops the dispatch", () => {
   const unread = cycle({ dispatches: [{ minute: 0, sessionId: "gone" }] });
   assert.equal(note(unread), null, "nothing to show and nothing to read");

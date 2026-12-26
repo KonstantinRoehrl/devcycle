@@ -2,11 +2,11 @@
 // report (#540, #623): what is uncommitted in the task's files, which captures exist, and what that
 // attempt was doing. All of it is read back from disk, so nothing is asked of the attempt that died.
 // scripts/task-dispatch.mjs puts the section in the brief.
-import { existsSync, readFileSync, statSync } from "node:fs";
-import { capturePaths, readCapture } from "./capture-evidence.mjs";
+import { readFileSync, statSync } from "node:fs";
+import { capturePaths, implementerDispatches, readCapture, writtenSince } from "./capture-evidence.mjs";
 import { unfinishedAttempts } from "./dispatch-health.mjs";
 import { fileChanges } from "./gate-paths.mjs";
-import { taskEntries, taskFiles } from "./task-ledger.mjs";
+import { taskFiles } from "./task-ledger.mjs";
 
 export const NOTE_MARKER = "<!-- devcycle:earlier-attempt -->";
 export const MESSAGE_MAX = 600;
@@ -55,11 +55,10 @@ function uncommitted(root, ledgerPath, task) {
   return { changes, lines };
 }
 
-const writtenSince = (path, since) => existsSync(path) && statSync(path).mtimeMs >= since;
-
 // The phase's captures written since `since`; `exit` is null for one that is unfinished or failed. A
-// `.partial` newer than the capture file is a rerun that never ended. An after in that file is left out:
-// it ran on older code than the rerun. A before is listed beside it, as the next attempt may rest on it.
+// `.partial` newer than the capture file is a rerun that did not replace it: one cut off before it ended,
+// or a failed before. An after in that file is left out: it ran on older code than the rerun. A before is
+// listed beside it, as the next attempt may rest on it.
 // So is a red, which is meant to run on code without the fix: unmentioned, it could be overwritten by one
 // retaken over the implementation.
 function capturesSince(root, task, phase, since) {
@@ -70,10 +69,10 @@ function capturesSince(root, task, phase, since) {
     const { status, failure } = readCapture(readFileSync(abs, "utf8"));
     finished = { rel, exit: status, failure, writtenAt: statSync(abs).mtimeMs };
   }
-  const rerunDied = writtenSince(partial, since) && !(finished && statSync(partial).mtimeMs <= finished.writtenAt);
-  if (!rerunDied) return finished ? [finished] : [];
-  const unfinished = { rel: `${rel}.partial`, exit: null };
-  return finished && phase !== "after" ? [finished, unfinished] : [unfinished];
+  const held = writtenSince(partial, since) && !(finished && statSync(partial).mtimeMs <= finished.writtenAt);
+  if (!held) return finished ? [finished] : [];
+  const rerun = { rel: `${rel}.partial`, exit: null, failure: readCapture(readFileSync(partial, "utf8")).failure };
+  return finished && phase !== "after" ? [finished, rerun] : [rerun];
 }
 
 // A red or after speaks for its own round only; the before is the task's, from its first dispatch on.
@@ -82,9 +81,7 @@ function capturesSince(root, task, phase, since) {
 function captureLines(root, ledgerPath, task, round, changes) {
   const edited = !changes || changes.length > 0;
   const ran = changes ? "ran" : "may have run";
-  const sent = taskEntries(ledgerPath, task)
-    .filter((e) => e.event === "dispatched" && e.key)
-    .map((e) => ({ round: Number(e.key.split("/")[2]), startedAt: Date.parse(e.stamp) }));
+  const sent = implementerDispatches(ledgerPath, task);
   const firstStart = sent[0].startedAt;
   const roundStart = sent.find((s) => s.round === round).startedAt;
   const captures = ["before", "red", "after"].flatMap((phase) =>
