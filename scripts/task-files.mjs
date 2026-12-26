@@ -432,13 +432,33 @@ export function taskFileMap(planText) {
 export const ESTIMATE_LABEL = "**Estimated lines:**";
 const ESTIMATE_VALUE_RE = /^([1-9]\d*)(?:\s*—\s*(\S.*))?$/;
 
-export function taskEstimate(block) {
+// The value of a block's first `label` line outside a fence, or null when it has none.
+function labelLineValue(block, label) {
   const fences = lineFences(block);
-  const line = block.split("\n").find((l, i) => !fences[i] && l.startsWith(ESTIMATE_LABEL));
-  if (line === undefined) return null;
-  const value = line.slice(ESTIMATE_LABEL.length).trim();
+  const line = block.split("\n").find((l, i) => !fences[i] && l.startsWith(label));
+  return line === undefined ? null : line.slice(label.length).trim();
+}
+
+export function taskEstimate(block) {
+  const value = labelLineValue(block, ESTIMATE_LABEL);
+  if (value === null) return null;
   const [, lines, reason = null] = value.match(ESTIMATE_VALUE_RE) ?? [];
   return lines ? { lines: Number(lines), reason } : { lines: null, value };
+}
+
+// The one file that proves a task whose every file git ignores (references/plan-task-format.md).
+export const UNTRACKED_LABEL = "**Untracked output:**";
+
+export function untrackedOutput(block) {
+  const value = labelLineValue(block, UNTRACKED_LABEL);
+  if (value === null) return null;
+  const span = value.match(SINGLE_SPAN_RE)?.[1] ?? "";
+  return { path: /\s/.test(span) ? null : normalizeFileToken(span), value };
+}
+
+export function taskUntrackedOutput(planText, task) {
+  const block = taskBlocks(planText, { stopAtPlanSection: true }).find((b) => b.num === Number(task))?.text;
+  return block === undefined ? null : (untrackedOutput(block)?.path ?? null);
 }
 
 // Routing facts for a task's dispatch row and for the qualified rules read before its dispatch.

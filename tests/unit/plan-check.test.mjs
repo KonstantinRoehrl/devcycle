@@ -32,10 +32,10 @@ function run(planText, { repo = realpathSync(makeTempDir("plan-check-repo")), ar
     env: { ...process.env, DEVCYCLE_RUNS_DIR: makeTempDir("plan-check-runs"), ...env } });
 }
 
-test("a clean plan prints one ok line naming all twelve legs", () => {
+test("a clean plan prints one ok line naming all thirteen legs", () => {
   const r = run(plan(task(1, ["src/a.txt"]) + task(2, ["src/b.txt"])));
   assert.equal(r.status, 0, r.stderr);
-  assert.equal(r.stdout.trim(), "plan-check: ok — 12 leg(s): codeBlocks, briefCompleteness, blastRadius, contentCoupling, gateRules, waveDisjointness, authoredClaims, briefFacts, proportion, crossTask, gateResolve, taskSize");
+  assert.equal(r.stdout.trim(), "plan-check: ok — 13 leg(s): codeBlocks, briefCompleteness, blastRadius, contentCoupling, gateRules, waveDisjointness, authoredClaims, briefFacts, proportion, crossTask, gateResolve, taskSize, untrackedOutput");
 });
 
 test("the same surface edit passes the gateRules leg in a repo with no rules file, with a note", () => {
@@ -153,7 +153,7 @@ test("a passing run summarizes each leg's notes as one count line", () => {
   assert.equal(r.status, 0, r.stderr);
   assert.match(r.stderr, COUNT_LINE);
   assert.doesNotMatch(r.stderr, /override --/);
-  assert.match(r.stdout, /^plan-check: ok — 12 leg\(s\)/);
+  assert.match(r.stdout, /^plan-check: ok — 13 leg\(s\)/);
 });
 
 test("--verbose lists every note on a passing run", () => {
@@ -213,6 +213,7 @@ const TRIPS = {
   crossTask: () => run(plan(task(1, ["src/a.txt"]) + withProse(2, ["src/b.txt"], "handle edge cases"))),
   // The fixture plan's gate is `npm test`, which a repo at HEAD with no package.json cannot run.
   gateResolve: () => run(plan(task(1, ["src/a.txt"]) + task(2, ["src/b.txt"])), { repo: realpathSync(makeRepo()) }),
+  untrackedOutput: () => run(plan(task(1, ["src/a.txt"]) + task(2, ["src/b.txt"]).replace("**Estimated lines:** 40\n", "**Estimated lines:** 40\n**Untracked output:** `src/b.txt`\n"))),
 };
 
 test("a task above the size bound fails the plan and its own draft until it gives a reason", () => {
@@ -326,10 +327,10 @@ test("--help prints every leg's check in LEGS order and the five override forms,
   const lines = r.stdout.split("\n");
   assert.match(lines[0], /^usage: plan-check\.mjs .*\[--help\]$/);
   assert.equal(lines[1], "");
-  assert.deepEqual(lines.slice(2, 14).map((l) => l.split(":")[0]), Object.keys(planCheck.LEGS));
+  assert.deepEqual(lines.slice(2, 15).map((l) => l.split(":")[0]), Object.keys(planCheck.LEGS));
   assert.match(r.stdout, /^gateRules: .*tests\/fixtures\/gate-rules\.json/m);
-  assert.equal(lines[14], "--draft: the path is one drafted task file; runs codeBlocks, briefCompleteness, gateRules, authoredClaims, briefFacts, taskSize and records nothing.");
-  assert.deepEqual(lines.slice(15, 22), ["", "Overrides (each needs a reason):",
+  assert.equal(lines[15], "--draft: the path is one drafted task file; runs codeBlocks, briefCompleteness, gateRules, authoredClaims, briefFacts, taskSize, untrackedOutput and records nothing.");
+  assert.deepEqual(lines.slice(16, 23), ["", "Overrides (each needs a reason):",
     "- Blast-radius override: <changed-file> [→ <referencer>[, <referencer>…]] — <reason>",
     "- Content-coupling override: Task B → <file> (Task A) — <reason>",
     "- Gate-rule override: <trigger-file | required-file | rule-id> — <reason>",
@@ -363,11 +364,11 @@ test("--draft gates one task file with the per-task legs, needs no Dispatch Map 
   const r = spawnSync(process.execPath, [SCRIPT, "--draft", join(repo, "tasks/task-1.md"), repo],
     { encoding: "utf8", cwd: repo, env: { ...process.env, DEVCYCLE_RUNS_DIR: runs } });
   assert.equal(r.status, 0, r.stderr);
-  assert.equal(r.stdout.trim(), "plan-check: ok — draft, 6 leg(s): codeBlocks, briefCompleteness, gateRules, authoredClaims, briefFacts, taskSize");
+  assert.equal(r.stdout.trim(), "plan-check: ok — draft, 7 leg(s): codeBlocks, briefCompleteness, gateRules, authoredClaims, briefFacts, taskSize, untrackedOutput");
   assert.deepEqual(readdirSync(runs, { recursive: true }), [], "a draft run records no gate-ran event");
   const bad = draftRun(repo, join(repo, "tasks/task-1.md"), ["--only", "proportion"]);
   assert.equal(bad.status, 1);
-  assert.match(bad.stderr, /plan-check: --draft runs only codeBlocks, briefCompleteness, gateRules, authoredClaims, briefFacts, taskSize/);
+  assert.match(bad.stderr, /plan-check: --draft runs only codeBlocks, briefCompleteness, gateRules, authoredClaims, briefFacts, taskSize, untrackedOutput/);
 });
 
 test("--draft still fails a task missing a field", () => {

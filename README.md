@@ -298,8 +298,8 @@ plugin ships. Start there.
   fallback) against the repo's own linter thresholds and ranks files by complexity × churn; a
   complex but stable file goes on a watch list rather than being verified. The test-hygiene sweep reports disabled, hollow, redundant, obsolete and legacy tests, and `hygiene-sweep.mjs mutate` adds the tests StrykerJS or mutmut show would not notice the code changing, in a scratch copy of the tracked files on a separate consent. The plugin-only checks run only in devcycle's own source (`self-dev-check.mjs --is-source`).
 - The evidence-and-verification contract's gates: planning runs `scripts/plan-check.mjs` in its
-  self-review — one fail-closed gate over twelve legs, including the gate-rules,
-  authored-claims and task-size checks (each task estimates its changed lines, and one above the bound
+  self-review — one fail-closed gate over thirteen legs, including the gate-rules,
+  authored-claims, task-size and untracked-output checks (each task estimates its changed lines, and one above the bound
   says why it stays whole), which also runs on each drafted task and on the plan assembled from them — and, in
   devcycle's own source, `scripts/self-dev-check.mjs --preflight` warns when the installed plugin's
   contract predates the repo's. A host repo can declare plan-time gate rules in
