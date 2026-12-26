@@ -3027,6 +3027,27 @@ test("a heredoc a shell may run beside a message stays judged (#732)", () => {
     decideAll("deny", [piped("git commit -F -", "a message"), piped("cat", body, "'EOF'", " | gh pr create -F -"), piped("gh pr create -F -", "$(git push)", "EOF")], (cmd) => decide(origin, cmd));
 });
 
+test("a substitution in a redirection does not hide the shell that runs the body (#732)", () => {
+  const body = "git reset --hard";
+  mainThread("deny", [
+    piped("2>$(echo /dev/null) bash 2>$(echo /dev/null) -s git commit -F -", body),
+    piped("2>`echo /dev/null` bash 2>`echo /dev/null` -s git commit -F -", body),
+  ]);
+});
+
+test("a substitution the shell expands once the message is its input keeps the body judged (#732)", () => {
+  const body = "git reset --hard";
+  mainThread("deny", [
+    piped("A=$(bash) git commit -F -", body),
+    piped("git commit -F -", body, "'EOF'", " 2>$(bash)"),
+    piped("git commit -F -", body, "'EOF'", ' >"$(bash)"'),
+    piped("cat", body, "'EOF'", ' | git commit -F - -m "$(sh)"'),
+    piped("cat", body, "'EOF'", " | { git commit -F -; } 2>$(bash)"),
+  ]);
+  // Expanded before the message is read, so it cannot run it.
+  mainThread("allow", [piped('git commit -m "$(date)" -F -', body)]);
+});
+
 // A refusal names what passes (#732): the cause is the option or assignment the git reads without, never its
 // harmless subcommand.
 test("a dispatch refused a read for an option or an assignment is told which to drop (#732)", () => {

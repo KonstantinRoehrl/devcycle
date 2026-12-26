@@ -2569,9 +2569,15 @@ function messageHeredocs(text, scan) {
     const from = sub.end - 1 - sub.inner.length;
     return inner ? messageHeredocs(sub.inner, inner).map(({ start, end }) => ({ start: from + start, end: from + end })) : [];
   });
-  // Each substitution stands as a word of its own, so the option in front of one can be told.
-  const marks = new Map(scan.substitutions.map((sub, n) => [sub, `${SUBSTITUTED}<${n}>`]));
+  // Each substitution stands as a word of its own, so the option in front of one can be told. The mark holds no
+  // shell metacharacter, which unquoted would read as a redirection and take the next word with it.
+  const marks = new Map(scan.substitutions.map((sub, n) => [sub, `${SUBSTITUTED}${n}${SUBSTITUTED}`]));
   const commands = segmentCommands(text, scan, (sub) => marks.get(sub));
+  // A substitution the shell expands once the text is standard input may run it: behind a pipe any on the line
+  // (a group's redirection too), else one in a redirection's target or, under zsh, in an assignment in front.
+  const marked = (words) => words.filter((word) => word.includes(SUBSTITUTED)).length;
+  const mayRunTheText = (k, piped) =>
+    piped ? scan.substitutions.length > 0 : marked(commandOf(commands[k].line).tokens) < marked(wordsOf(commands[k].line));
   const tokensOf = (k) => commandOf(commands[k].line).tokens;
   const pipedTo = (k) => {
     let next = k + 1;
@@ -2594,7 +2600,7 @@ function messageHeredocs(text, scan) {
     if (!doc.top) return false;
     let k = doc.segment;
     if (isBareCat(k) && PIPES.has(scan.segments[k].sep)) k = pipedTo(k);
-    return takesAMessage(commands[k].line) && onlyPrintedOn(k);
+    return takesAMessage(commands[k].line) && !mayRunTheText(k, k !== doc.segment) && onlyPrintedOn(k);
   })];
 }
 
