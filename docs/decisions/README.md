@@ -29,6 +29,8 @@ Phase 1 of #669: the decision only. No rule or script enforces it yet; that is p
 | 3 files, all models | 30 of 390, 8% (5-11) | 45 of 517, 9% (7-11) |
 | 12 files, all models | 70 of 845, 8% (7-10) | 5 of 62, 8% (3-18) |
 
+Each row above looks at one size alone, so the other is mixed into it. With both counted together, every doubling of changed lines raises the odds of a rejection (rejected tasks per accepted one) by 41%, more than chance would explain, while the number of files has no effect (the odds are multiplied by 0.94, which chance alone easily explains).
+
 In 1,146 tasks from other repositories, 682 of them on Sonnet 5.5 or 5.6, 6% were rejected up to 500 lines and 10% above, and 7% up to 3 files and 6% above.
 
 **How far the data carries:**
