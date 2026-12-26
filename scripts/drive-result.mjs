@@ -6,6 +6,7 @@
 import { existsSync, mkdirSync, readFileSync, renameSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { atomicWrite } from "./atomic-write.mjs";
+import { nextFor, RESULT_REL, RESUMABLE, resumableKey, STOP_REQUEST_REL } from "./drive-result-core.mjs";
 import { lockNamesState, readDriveLockHolder, readLiveDriveLock } from "./drive-lock.mjs";
 import { processStartTime, startedAsRecorded } from "./file-lock.mjs";
 import { field } from "./md-field.mjs";
@@ -13,15 +14,8 @@ import { CAPPED_OUTCOME_RE } from "./model-policy.mjs";
 import { parseLedgerLine } from "./task-ledger.mjs";
 
 export const LOG_REL = ".devcycle/drive.log";
-export const RESULT_REL = ".devcycle/drive-result.json";
 export const HANDLED_REL = ".devcycle/drive-result.handled.json";
-export const STOP_REQUEST_REL = ".devcycle/drive-stop-request";
-// The ends a restart retries as they are: none of them needs a person.
-export const RESUMABLE = new Set(["interrupted", "failed", "wait-cap", "crashed"]);
-// A run that ends this many times in a row without progress fails the same way every time.
-const NO_PROGRESS_LIMIT = 2;
-
-const resumableKey = (result) => (result.outcome === "budget" ? result.reason : result.outcome);
+export { RESULT_REL, RESUMABLE, STOP_REQUEST_REL };
 
 function readJson(path) {
   try {
@@ -114,20 +108,6 @@ function stageOf(statePath) {
   } catch {
     return null;
   }
-}
-
-function nextFor(result, stage) {
-  if (result.outcome === "complete" || result.outcome === "left-execution") {
-    // The cycle was rewound to execution since: that run's end no longer describes it.
-    if (stage === "execution") return { next: "none" };
-    return { next: result.outcome === "complete" ? "branch-review" : "resume-stage" };
-  }
-  const key = resumableKey(result);
-  if (RESUMABLE.has(key))
-    return result.noProgressEnds >= NO_PROGRESS_LIMIT ? { next: "answer-gate", reason: "no-progress" } : { next: "restart" };
-  if (result.outcome === "gate-stop") return { next: "answer-gate" };
-  // stalled, environment, stopped, the budget/max-usd only an older driver wrote — and an outcome this reader does not know.
-  return { next: "answer-gate", reason: key ?? null };
 }
 
 export function classifyDrive({ statePath }) {
