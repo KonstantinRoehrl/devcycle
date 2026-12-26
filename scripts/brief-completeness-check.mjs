@@ -14,10 +14,12 @@ import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import {
   taskBlocks, parseDispatchMap, dispatchMapWaves, filesFieldValue, fieldValue, verificationGate, verificationGateField, conventionCommand,
-  createdFiles, isTestPath, lineFences, fencedBlocks, isRedGreen, taskFileMap, taskTestCommand,
+  createdFiles, lineFences, fencedBlocks, isRedGreen, taskFileMap, taskTestCommand,
 } from "./task-files.mjs";
 import { gateRuleGaps, gapRemedy, gapSubject, loadGateRules } from "./gate-rules-check.mjs";
 import { isMain } from "./is-main.mjs";
+import { testFileClass } from "./generated-paths.mjs";
+import { SOURCE_EXTENSIONS } from "./hygiene-scanners.mjs";
 
 const REQUIRED_FIELDS = ["Files", "Interfaces", "Dependencies", "Evidence", "Quality constraints"];
 // The evidence classes references/evidence.md defines; evidence-completeness-check.mjs reads them here too.
@@ -165,8 +167,6 @@ export function guardDenialNotes(blocks, { repoRoot, hookPath = GUARD_HOOK }) {
 // missing-module error that passes vacuously once the file exists (references/evidence.md § The
 // three evidence classes). Code extensions only: a created doc, fixture or config never runs, and a
 // `.d.ts` declaration file has no runtime to stub.
-const SOURCE_EXTENSIONS = new Set([".mjs", ".cjs", ".js", ".jsx", ".ts", ".tsx", ".mts", ".cts", ".py",
-  ".rb", ".go", ".rs", ".java", ".kt", ".swift", ".sh"]);
 const DECLARATION_FILE_RE = /\.d\.[mc]?ts$/i;
 const STUB_RE = /\bstub/i;
 
@@ -174,7 +174,7 @@ function stubErrors(num, block) {
   if (!isRedGreen(block)) return [];
   const files = filesFieldValue(block);
   if (!files) return [];
-  const created = [...createdFiles(files)].filter((path) => SOURCE_EXTENSIONS.has(extname(path).toLowerCase()) && !DECLARATION_FILE_RE.test(path) && !isTestPath(path));
+  const created = [...createdFiles(files)].filter((path) => SOURCE_EXTENSIONS.has(extname(path).toLowerCase()) && !DECLARATION_FILE_RE.test(path) && testFileClass(path) === null);
   if (created.length === 0 || STUB_RE.test(block.replace(files, ""))) return [];
   return [
     `Task ${num}: **Evidence:** red-green creates ${created[0]} but no step writes a stub for it — add a step before the ` +

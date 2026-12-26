@@ -420,6 +420,18 @@ test("a git command in a section after the last task is not blamed on that task"
   assert.deepEqual(notesIn(r.out), [], r.out);
 });
 
+test("the stub rule reads the shared source set and knows a .NET or Java test file (#686)", () => {
+  for (const file of ["src/Cart.cs", "src/Cart.php", "src/cart.cpp", "build.kts", "src/Cart.scala"]) {
+    const r = run(NO_STUB.replace("`a.mjs`", `\`${file}\``));
+    assert.equal(r.code, 1, file);
+    assert.ok(r.out.includes(`Task 1: **Evidence:** red-green creates ${file} but no step writes a stub for it`), r.out);
+  }
+  for (const file of ["Shop.Tests/CartTests.cs", "src/CartTest.java"]) {
+    const r = run(NO_STUB.replace("`a.mjs`", `\`${file}\``));
+    assert.equal(r.code, 0, `${file}\n${r.out}`);
+  }
+});
+
 test("a SwiftPM Tests/ file, a conftest.py and a .d.ts declaration file never need a stub", () => {
   for (const file of ["Tests/AppTests/AppTests.swift", "conftest.py", "types/index.d.ts", "types/a.d.mts", "types/b.d.cts"]) {
     const r = run(NO_STUB.replace("`a.mjs`", `\`${file}\``));

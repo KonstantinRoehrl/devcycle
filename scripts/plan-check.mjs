@@ -12,7 +12,8 @@ import { field } from "./md-field.mjs";
 import { parseDispatchMap } from "./task-files.mjs";
 import { codeBlocksLeg } from "./lint-plan-code-blocks.mjs";
 import { briefCompletenessLeg } from "./brief-completeness-check.mjs";
-import { blastRadiusLeg, SCAN_CODE_EXT } from "./blast-radius-check.mjs";
+import { blastRadiusLeg } from "./blast-radius-check.mjs";
+import { SOURCE_EXTENSIONS } from "./hygiene-scanners.mjs";
 import { contentCouplingLeg } from "./content-coupling-check.mjs";
 import { gateRulesLeg } from "./gate-rules-check.mjs";
 import { waveDisjointnessLeg } from "./wave-disjointness-check.mjs";
@@ -142,7 +143,7 @@ function stateSpecPath(repoRoot) {
 
 // A path in a message: anything with a `/`, else a bare name with a source, Markdown, data or style extension.
 const PATH_CHAR = String.raw`[\w@~*+[\]-]`;
-const PATH_EXT = [...[...SCAN_CODE_EXT].map((e) => e.slice(1)), "md", "mdx", "json", "jsonl", "yaml", "yml", "toml", "css", "scss", "less"].join("|");
+const PATH_EXT = [...[...SOURCE_EXTENSIONS].map((e) => e.slice(1)), "md", "mdx", "json", "jsonl", "yaml", "yml", "toml", "css", "scss", "less"].join("|");
 const PATH_IN_TEXT = new RegExp(String.raw`(?:(?:${PATH_CHAR}|\.)*\/)+${PATH_CHAR}*(?:\.${PATH_CHAR}+)*|\.?${PATH_CHAR}+(?:\.${PATH_CHAR}+)*\.(?:${PATH_EXT})(?![\w-]|\.\w)`, "g");
 
 // The printed lines, unprefixed: three or more of one leg that differ only in their paths share one (#697).
