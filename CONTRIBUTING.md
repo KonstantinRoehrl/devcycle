@@ -142,7 +142,7 @@ runs the commands marked CI below. The ones marked local never run there, so a r
 catch them for you — `doctor.mjs` above all:
 
 ```
-node scripts/validate.mjs             # manifests, command/skill frontmatter, description budget, routing table (incl. description/consequence parity), fences, cross-references (checks 4, 40, 41), tracked docs the ignore rules veto — CI
+node scripts/validate.mjs             # manifests, command/skill frontmatter, description budget, routing table (incl. description/consequence parity), fences, cross-references (checks 4, 40, 41), tracked docs the ignore rules veto, leftover merge markers — CI
 node scripts/redaction-check.mjs      # no machine paths, session ids, or deny-listed terms — CI
 node scripts/duplication-check.mjs    # duplicated prose across commands/skills/playbooks/agents/references, and within a file — CI
 node scripts/temp-dir-check.mjs       # temp dirs created outside makeTempDir, which owns removing them — CI

@@ -2799,7 +2799,7 @@ test("validate --check refuses a command line it cannot classify instead of runn
 test("registry: every check is registered once, after the first half, and no reserved number is reused", () => {
   const ids = CHECKS.map((c) => c.id);
   assert.deepEqual(ids.slice(21), ["15", "17", "18", "19", "20", "21", "22", "23", "24", "25", "record-stores", "26", "27",
-    "29", "30", "31", "32", "34", "35", "36", "37", "38", "39", "40", "41", "42", "43"]);
+    "29", "30", "31", "32", "34", "35", "36", "37", "38", "39", "40", "41", "42", "43", "44"]);
   assert.deepEqual(RESERVED_CHECK_IDS, ["16", "28", "33"]);
   for (const id of RESERVED_CHECK_IDS) assert.ok(!ids.includes(id), `reserved check ${id} is registered`);
 });
@@ -2887,4 +2887,36 @@ test("check 42 allows $ARGUMENTS only at the commands' substitution points", () 
   failsWith(checkResult(dir, ["42"]),
     /commands\/cycle\.md:7: \$ARGUMENTS outside a substitution point/,
     /commands\/maintain\.md:3: \$ARGUMENTS outside a substitution point/);
+});
+
+// --- check 44: leftover merge markers ---
+
+// The markers are built here, so this file holds no line that starts with one.
+const [OURS, BASE, THEIRS] = ["<", "|", ">"].map((c) => c.repeat(7));
+
+test("check 44 fails each leftover merge marker, naming the file and line", () => {
+  const dir = makePluginFixture();
+  writeInto(dir, "CHANGELOG.md", `# Changelog\n\n${OURS} HEAD\na\n${BASE} base\nb\n=======\nc\n${THEIRS} topic\n`);
+  const r = checkResult(dir, ["44"]);
+  failsWith(r, /CHANGELOG\.md:3: leftover merge marker/, /CHANGELOG\.md:5: leftover merge marker/, /CHANGELOG\.md:9: leftover merge marker/);
+  assert.equal(r.stderr.split("\n").filter((l) => l.startsWith(" - ")).length, 3, r.stderr);
+});
+
+test("check 44 passes a marker inside a line, a setext underline, a table row and a binary file", () => {
+  const dir = makePluginFixture();
+  writeInto(dir, "docs/notes.md", `Title\n=======\n\nA \`${OURS}\` line.\n  ${THEIRS} indented\n| | |\n`);
+  writeInto(dir, "docs/blob.bin", `\0\n${OURS} HEAD\n`);
+  ok(checkResult(dir, ["44"]));
+});
+
+test("check 44 in a checkout reads what git tracks or would track, not an ignored file", () => {
+  const dir = makePluginFixture();
+  writeInto(dir, ".gitignore", "drafts/\n");
+  writeInto(dir, "drafts/conflict.md", `${OURS} HEAD\n`);
+  writeInto(dir, "notes.txt", `${THEIRS} topic\n`);
+  gitInit(dir, ["-b", "main"]);
+  commitAll(dir, "base");
+  const r = checkResult(dir, ["44"]);
+  failsWith(r, /notes\.txt:1: leftover merge marker/);
+  assert.doesNotMatch(r.stderr, /drafts/);
 });
