@@ -619,11 +619,13 @@ export const TEST_PATH_SUFFIXES = [...TEST_FILE_SUFFIXES, ".test.jsx", ".test.ts
 
 const TEST_COMMAND_LINE_RE = /^\*\*Test command:\*\*[ \t]*(.*?)[ \t]*$/m;
 
+export const pinnedTestCommand = (block) => block.match(TEST_COMMAND_LINE_RE)?.[1].match(SINGLE_SPAN_RE)?.[1].trim() || null;
+
 // The task's own test run: a `**Test command:**` line holding one code span pins it; otherwise the
 // last code span in a step line that names one of its test files and carries arguments. null when
 // neither resolves; the coordinator derives it then.
 export function taskTestCommand(block, files) {
-  const pinned = block.match(TEST_COMMAND_LINE_RE)?.[1].match(SINGLE_SPAN_RE)?.[1].trim();
+  const pinned = pinnedTestCommand(block);
   if (pinned) return pinned;
   const tests = files.filter((f) => TEST_PATH_SUFFIXES.some((suffix) => f.endsWith(suffix)));
   let command = null;

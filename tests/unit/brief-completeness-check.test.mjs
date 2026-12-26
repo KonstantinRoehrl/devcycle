@@ -6,7 +6,7 @@ import { spawnSync } from "node:child_process";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { taskFileMap } from "../../scripts/task-files.mjs";
 import { BUDGET_STYLE_GATE_RULES } from "./helpers.mjs";
-import { guardDenialNotes } from "../../scripts/brief-completeness-check.mjs";
+import { briefCompletenessLeg, guardDenialNotes } from "../../scripts/brief-completeness-check.mjs";
 
 const SCRIPT = join(process.cwd(), "scripts/brief-completeness-check.mjs");
 
@@ -709,6 +709,31 @@ test("a pin, or a step span naming the task's test file, resolves the command; a
   assert.equal(r.code, 0, r.out);
   const convention = run(twoTaskPlan(testTask(1, { pin: "node --test m1.test.mjs" }), testTask(2, { evidence: "convention (`npm run lint`)" })));
   assert.equal(convention.code, 0, convention.out);
+});
+
+test("a green-green task whose baseline step runs neither the gate nor its Test command line fails, naming the task (#539)", () => {
+  const green = (step, pin) => run(twoTaskPlan(testTask(1, { pin: "node --test m1.test.mjs" }),
+    testTask(2, { evidence: "green-green (behavior-preserving)", pin, step: "- [ ] step" }).replace("- [ ] Write a minimal stub for `m2.mjs`", step)));
+  const shortened = green("- [ ] Baseline: `node --test m2.test.mjs` — green.", null);
+  assert.equal(shortened.code, 1, shortened.out);
+  assert.match(shortened.out, /Task 2: its baseline step runs `node --test m2\.test\.mjs`, not the command its evidence is captured with/);
+  for (const [step, pin] of [["- [ ] Baseline: `node --test m2.test.mjs` — green.", "node --test m2.test.mjs"], ["- [ ] Baseline: `npm test` — green.", "node --test m2.test.mjs"]]) {
+    const r = green(step, pin);
+    assert.equal(r.code, 0, r.out);
+  }
+});
+
+test("a repo-wide lint step in a one-package task is a note that never fails the plan (#538)", () => {
+  const dir = realpathSync(makeTempDir("bcc-"));
+  mkdirSync(join(dir, "packages/web"), { recursive: true });
+  writeFileSync(join(dir, "packages/web/package.json"), "{}");
+  const lint = (command) => COMPLETE.replace("`npm test`", "`npm test && npx eslint .`").replace("- Create: `a.mjs`\n- Test: `a.test.mjs`",
+    "- Create: `packages/web/a.mjs`\n- Test: `packages/web/a.test.mjs`").replace("- [ ] step", `- [ ] Run \`${command}\` — clean.`);
+  const leg = (command) => briefCompletenessLeg(lint(command), { planPath: "plan.md", repoRoot: dir }, { includeGateRules: false });
+  const wide = leg("npx eslint .");
+  assert.deepEqual(wide.findings, []);
+  assert.equal(wide.notes.filter((n) => n.startsWith("Task 1: step command `npx eslint .` runs across the whole repo")).length, 1, wide.notes.join("\n"));
+  assert.deepEqual(leg("npx eslint packages/web").notes, []);
 });
 
 test("a one-task plan never needs a test command", () => {

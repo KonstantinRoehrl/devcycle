@@ -6,8 +6,10 @@
 // pinned gate command must run the repo's required checks, and a Files block must meet the repo's gate rules (devcycle's own: an edited budgeted file lists the size baselines it trips and the decisions log
 // that holds them), and a git command a step prescribes that the dispatch guard denies an
 // implementer is reported as a note, never a failure. In a plan of two or more tasks a red-green or
-// green-green task must also resolve a test command of its own, never the plan's gate. Modeled on wave-disjointness-check.mjs; a
-// brief missing a field makes the implementer guess. See references/evidence.md and playbooks/planning-waves.md.
+// green-green task must also resolve a test command of its own, never the plan's gate, and
+// step-commands.mjs holds the baseline-step and repo-wide step-command rules.
+// Modeled on wave-disjointness-check.mjs; a brief missing a field makes the implementer guess.
+// See references/evidence.md and playbooks/planning-waves.md.
 import { readFileSync, existsSync } from "node:fs";
 import { extname, join } from "node:path";
 import { spawnSync } from "node:child_process";
@@ -16,6 +18,7 @@ import {
   taskBlocks, parseDispatchMap, dispatchMapWaves, filesFieldValue, fieldValue, verificationGate, verificationGateField, conventionCommand,
   createdFiles, testFiles, lineFences, fencedBlocks, isRedGreen, taskFileMap, taskTestCommand,
 } from "./task-files.mjs";
+import { SHELL_FENCE_INFO, COMMAND_LINE_RE, briefCommands, baselineErrors, wideCommandNotes } from "./step-commands.mjs";
 import { gateRuleGaps, gapRemedy, gapSubject, loadGateRules } from "./gate-rules-check.mjs";
 import { isMain } from "./is-main.mjs";
 import { testFileClass } from "./generated-paths.mjs";
@@ -94,35 +97,20 @@ function gateLineErrors(planText) {
 // most hits on real plans quote a denied spelling rather than prescribe it (docs/decisions/README.md).
 const GUARD_HOOK = fileURLToPath(new URL("../hooks/block-destructive-git.mjs", import.meta.url));
 const GUARDED_ORIGIN = "devcycle:implementer";
-const SHELL_FENCE_INFO = new Set(["bash", "sh", "zsh", "shell", "console"]);
-const CODE_SPAN_RE = /(?<!`)(`+)(?!`)(.+?)(?<!`)\1(?!`)/g;
 const GIT_WORD_RE = /\bgit\b/;
 const EVIDENCE_LINE_RE = /^\*\*Evidence:\*\*/;
 
-// Every inline code span, and every line of a shell fence, that names git. Other fences hold test
-// code whose git runs through execFileSync, which a Bash hook never sees. The task's convention
-// command is skipped on its **Evidence:** line only, where the capture helper runs it as its own
-// child process; a step that has the implementer type it is still scanned.
+// Every prescribed command that names git; a fence that is not a shell's holds test code whose git runs
+// through execFileSync, which a Bash hook never sees. The task's convention command is skipped on its
+// **Evidence:** line only, where the capture helper runs it as its own child process; a step that has the
+// implementer type it is still scanned.
 function prescribedGitCommands(block) {
   const convention = conventionCommand(fieldValue(block, "Evidence") ?? "");
-  const found = [];
-  const fences = lineFences(block);
-  for (const [i, line] of block.split("\n").entries()) {
-    const fence = fences[i];
-    if (fence) {
-      if (i !== fence.open && i !== fence.close && SHELL_FENCE_INFO.has(fence.info)) {
-        const command = line.trim().replace(/^\$\s+/, "");
-        if (command && !command.startsWith("#")) found.push(command);
-      }
-      continue;
-    }
-    const runByCapture = EVIDENCE_LINE_RE.test(line) ? convention : null;
-    for (const span of line.matchAll(CODE_SPAN_RE)) {
-      const command = span[2].trim();
-      if (command !== runByCapture) found.push(command);
-    }
-  }
-  return [...new Set(found)].filter((command) => GIT_WORD_RE.test(command));
+  const lines = block.split("\n");
+  const commands = briefCommands(block)
+    .filter(({ line, command }) => command !== convention || !EVIDENCE_LINE_RE.test(lines[line]))
+    .map(({ command }) => command);
+  return [...new Set(commands)].filter((command) => GIT_WORD_RE.test(command));
 }
 
 function guardDenial(command, { repoRoot, hookPath = GUARD_HOOK }) {
@@ -240,7 +228,6 @@ const NON_TEST_FENCE_INFO = new Set([
   "bat", "cmd", "batch", "ksh", "dash", "fish", "output", "stdout", "stderr", "log", "tap",
 ]);
 const JUDGED_BY_LINES_INFO = new Set(["", "text", "plaintext", "txt"]);
-const COMMAND_LINE_RE = /^(?:\$\s+)?(?:[A-Za-z_]\w*=\S*\s+)*(?:node|npm|npx|pnpm|yarn|bun|deno|python3?|pytest|go|cargo|git|make|sh|bash|env|claude|jest|vitest|tsc|php|composer|dotnet|mvn|gradle|ruby|rspec|cd)(?:\s|$)/;
 // What a test runner prints, per runner. node: the ✖ ✔ ℹ ▶ marks, TAP `ok 1`/`not ok 1`, an assertion or Error
 // line, and the `Expected:`/`Actual:` lines of a failure diff. pytest: a `====` banner, `E   ` assertion lines,
 // `FAILED`/`PASSED`/`ERROR`, a `<file>.py F.` progress line and `<n> failed`/`<n> passed`. go: `=== RUN`,
@@ -323,6 +310,7 @@ export function briefCompletenessLeg(planText, { planPath, repoRoot = process.cw
   // The stub and guard legs read only a task's own brief; the other legs keep the whole-block read.
   const ownBriefs = taskBlocks(planText, { stopAtPlanSection: true });
   const filesByTask = taskFileMap(planText);
+  const wideNotes = [];
   for (const [index, { num, text: block }] of blocks.entries()) {
     for (const field of REQUIRED_FIELDS) {
       const val = readField(block, field);
@@ -346,6 +334,10 @@ export function briefCompletenessLeg(planText, { planPath, repoRoot = process.cw
     const own = ownBriefs[index].text;
     errors.push(...stubErrors(num, own), ...fenceErrors(num, own), ...testFileErrors(num, own, files), ...detailErrors(num, own));
     if (!draft && blocks.length >= 2) errors.push(...testCommandErrors(num, block, files, planText));
+    if (!draft) {
+      errors.push(...baselineErrors(num, own, planText));
+      wideNotes.push(...wideCommandNotes(num, own, files, { planText, repoRoot }));
+    }
   }
 
   // An incomplete Files block is not only a missing field: a brief that mandates doc growth but
@@ -382,7 +374,7 @@ export function briefCompletenessLeg(planText, { planPath, repoRoot = process.cw
   return {
     findings: errors,
     ok: `ok -- ${blocks.length} task(s), all required fields present`,
-    notes: [...guardDenialNotes(ownBriefs, { repoRoot }), ...gateNotes, ...(draft ? [] : waveReasonNotes(planText))],
+    notes: [...guardDenialNotes(ownBriefs, { repoRoot }), ...wideNotes, ...gateNotes, ...(draft ? [] : waveReasonNotes(planText))],
   };
 }
 

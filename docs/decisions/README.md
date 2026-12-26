@@ -5,6 +5,24 @@ reversal have somewhere to point. Newest first. Each entry: the decision, why, a
 supersedes. Historical documents (the dry-run report, platform notes, the founding spec)
 are evidence of their moment — they get a forward pointer here, never a rewrite.
 
+## 2026-12-26 — The plan gate reads step commands, and the scan shares one extension set (#538, #539, #545, #686)
+
+**Decision:**
+
+- A `green-green` baseline step runs the gate or the written `**Test command:**` line. An inferred command does not count, because a shortened step would match itself.
+- A repo-wide step command is only a note.
+- A `red-green` task lists its test file or says why not.
+- `--scan` and the stub rule read `SOURCE_EXTENSIONS`, while the failing blast-radius gate keeps JS/TS/Python.
+
+**Why:** #539 as filed asked for the gate alone, which contradicts the 2026-12-20 decision (#653).
+
+**Measured:** on 57 plans dated November and December 2026 the test-file rule adds no finding and the baseline rule
+adds 11, all in plans older than the 2026-12-20 rule, each an undeclared narrower baseline (assumption: local plans,
+not in the repo).
+
+**Known limits:** a script run without `run` (`yarn lint`) is not followed, and a step that runs a tool the gate
+reaches only through another script is not noted.
+
 ## 2026-12-26 — A task whose only output is untracked finishes without a commit (#711)
 
 **Decision:**

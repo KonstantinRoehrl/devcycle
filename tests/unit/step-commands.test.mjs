@@ -1,0 +1,77 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { realpathSync } from "node:fs";
+import { makeTempDir } from "../../scripts/temp-dir.mjs";
+import { baselineErrors, briefCommands, wideCommandNotes } from "../../scripts/step-commands.mjs";
+import { writeInto } from "./helpers.mjs";
+
+const planOf = (gate, block) => `# P\n\n**Verification gate:** \`${gate}\`\n\n${block}`;
+const brief = (steps, { evidence = "green-green (behavior-preserving)", pin = null } = {}) => [
+  "### Task 1: T", "**Files:**", "- Modify: `packages/web/src/view.ts`", `**Evidence:** ${evidence}`,
+  ...(pin ? [`**Test command:** \`${pin}\``] : []), "**Lessons:**", ...steps, "",
+].join("\n");
+const baseline = (steps, opts, gate = "npm test && npm run build") => baselineErrors(1, brief(steps, opts), planOf(gate, brief(steps, opts)));
+
+test("briefCommands lists code spans and shell-fence lines with their line, never another fence's lines or a comment", () => {
+  const text = ["Run `npm test`.", "```bash", "# a note", "$ npm run lint", "```", "```js", "run(`x`);", "```"].join("\n");
+  assert.deepEqual(briefCommands(text), [{ line: 0, command: "npm test" }, { line: 3, command: "npm run lint" }]);
+});
+
+test("a baseline step that runs neither the gate nor a declared test command is a finding naming all three", () => {
+  const [undeclared, ...rest] = baseline(["- [ ] Baseline: `node --test packages/web/src/view.test.ts` — green."]);
+  assert.equal(rest.length, 0);
+  assert.match(undeclared, /^Task 1: its baseline step runs `node --test packages\/web\/src\/view\.test\.ts`, not the command its evidence is captured with — run the plan's \*\*Verification gate:\*\* `npm test && npm run build`, or declare the narrower command on a \*\*Test command:\*\* line/);
+  const [shortened] = baseline(["- [ ] Baseline: `npm test` — green."], { pin: "npm run test:web" });
+  assert.match(shortened, /runs `npm test`, .* run the task's \*\*Test command:\*\* `npm run test:web` or the plan's \*\*Verification gate:\*\*/);
+  assert.equal(baseline(["- [ ] Baseline:", "```bash", "npm test", "```"]).length, 1, "a shell fence in step 1 counts");
+});
+
+test("a baseline step that runs the gate or the test command, or names no command, passes", () => {
+  assert.deepEqual(baseline(["- [ ] Baseline: `npm test && npm run build` — green."]), []);
+  assert.deepEqual(baseline(["- [ ] Baseline: `npm run test:web` — green."], { pin: "npm run test:web" }), []);
+  assert.deepEqual(baseline(["- [ ] Run the task's **Test command:** on `view.ts` — green.", "- [ ] Then `npm test`."]), []);
+  assert.deepEqual(baseline(["- [ ] Write the failing test, run `npm test` — red."], { evidence: "red-green" }), []);
+});
+
+function monorepo(extra = {}) {
+  const repo = realpathSync(makeTempDir("step-commands-"));
+  const files = {
+    "package.json": JSON.stringify({ name: "root", scripts: { lint: "eslint ." } }),
+    "packages/web/package.json": JSON.stringify({ name: "@acme/site" }), "packages/web/src/view.ts": "export const v = 1;\n", ...extra,
+  };
+  for (const [path, text] of Object.entries(files)) writeInto(repo, path, text);
+  return repo;
+}
+const wide = (command, { gate = "npm run lint && node --test", files = ["packages/web/src/view.ts"], repoRoot = monorepo() } = {}) => {
+  const block = brief([`- [ ] Run \`${command}\` — clean.`]);
+  return wideCommandNotes(1, block, files, { planText: planOf(gate, block), repoRoot });
+};
+
+test("a step command that runs a gate tool across the repo is noted when the task's files sit in one package", () => {
+  for (const command of ["npx eslint .", "eslint .", "npm run lint", "node --test", "npx --no-install eslint ."]) {
+    const notes = wide(command);
+    assert.equal(notes.length, 1, command);
+    assert.ok(notes[0].startsWith(`Task 1: step command \`${command}\` runs across the whole repo, while the task's files all sit in packages/web — `), notes[0]);
+  }
+});
+
+test("a step command scoped to the package, by directory, name, file or cd, is not noted", () => {
+  for (const command of ["npx eslint packages/web", "cd packages/web && npx eslint .", "npm run lint --workspace @acme/site", "npm run lint -- --filter=web", "node --test src/view.ts"])
+    assert.deepEqual(wide(command), [], command);
+});
+
+test("no note for the gate itself, a tool the gate does not run, a script, or a task outside one package", () => {
+  assert.deepEqual(wide("npm run lint && node --test"), []);
+  assert.deepEqual(wide("npx prettier --check ."), []);
+  assert.deepEqual(wide("npx eslint .", { gate: "./check.sh" }), []);
+  assert.deepEqual(wide("node tool.mjs"), []);
+  assert.deepEqual(wide("node tool.mjs", { gate: "node tool.mjs" }), []);
+  assert.deepEqual(wide("npx eslint .", { files: ["packages/web/src/view.ts", "README.md"] }), []);
+  assert.deepEqual(wide("npx eslint .", { files: ["README.md"] }), []);
+});
+
+test("an absolute path or one outside the repo is left out of the package lookup instead of hanging it", () => {
+  const repoRoot = realpathSync(makeTempDir("step-commands-"));
+  assert.deepEqual(wide("npx eslint .", { gate: "npx eslint .", files: ["/etc/foo/bar.md", "../x/y.md"], repoRoot }), []);
+  assert.equal(wide("npx eslint .", { files: ["/etc/foo/bar.md", "packages/web/src/view.ts"] }).length, 1);
+});

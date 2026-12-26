@@ -1,0 +1,119 @@
+// The commands a plan task's brief prescribes, and plan-check's two `briefCompleteness` rules about them:
+// a green-green baseline step runs the command its evidence is captured with (a finding), and a step
+// command that runs a gate tool across the repo for a one-package task is reported (a note).
+import { existsSync, readFileSync } from "node:fs";
+import { isAbsolute, join, posix } from "node:path";
+import { fieldValue, lineFences, pinnedTestCommand, verificationGate } from "./task-files.mjs";
+import { SHELL_BUILTINS, commandSegments, packageScript, packageScripts } from "./gate-resolve-check.mjs";
+import { packageRoots } from "./review-risk.mjs";
+
+export const SHELL_FENCE_INFO = new Set(["bash", "sh", "zsh", "shell", "console"]);
+const CODE_SPAN_RE = /(?<!`)(`+)(?!`)(.+?)(?<!`)\1(?!`)/g;
+export const COMMAND_LINE_RE = /^(?:\$\s+)?(?:[A-Za-z_]\w*=\S*\s+)*(?:node|npm|npx|pnpm|yarn|bun|deno|python3?|pytest|go|cargo|git|make|sh|bash|env|claude|jest|vitest|tsc|php|composer|dotnet|mvn|gradle|ruby|rspec|cd)(?:\s|$)/;
+const STEP_LINE_RE = /^\s*- \[[ xX]\] /;
+
+// Every inline code span and every line of a shell fence, with its 0-based line. Other fences hold
+// test code, whose commands no shell is asked to run.
+export function briefCommands(block) {
+  const found = [];
+  const fences = lineFences(block);
+  for (const [i, line] of block.split("\n").entries()) {
+    const fence = fences[i];
+    if (fence) {
+      if (i !== fence.open && i !== fence.close && SHELL_FENCE_INFO.has(fence.info)) {
+        const command = line.trim().replace(/^\$\s+/, "");
+        if (command && !command.startsWith("#")) found.push({ line: i, command });
+      }
+      continue;
+    }
+    for (const span of line.matchAll(CODE_SPAN_RE)) found.push({ line: i, command: span[2].trim() });
+  }
+  return found;
+}
+
+function stepLines(block) {
+  const fences = lineFences(block);
+  return block.split("\n").flatMap((line, i) => (!fences[i] && STEP_LINE_RE.test(line) ? [i] : []));
+}
+
+// Only a written **Test command:** line counts: the command inferred from a step naming its test file
+// would let a shortened baseline match itself.
+export function baselineErrors(num, block, planText) {
+  if ((fieldValue(block, "Evidence") ?? "").split(/\s+/)[0] !== "green-green") return [];
+  const gate = verificationGate(planText);
+  if (gate === null) return [];
+  const [first, next = Infinity] = stepLines(block);
+  const command = briefCommands(block).find((c) => c.line >= first && c.line < next && COMMAND_LINE_RE.test(c.command))?.command;
+  const pinned = pinnedTestCommand(block);
+  if (command === undefined || command === gate || command === pinned) return [];
+  const remedy = pinned
+    ? `run the task's **Test command:** \`${pinned}\` or the plan's **Verification gate:** \`${gate}\``
+    : `run the plan's **Verification gate:** \`${gate}\`, or declare the narrower command on a **Test command:** line`;
+  return [`Task ${num}: its baseline step runs \`${command}\`, not the command its evidence is captured with — ${remedy} (references/plan-task-format.md § The task block)`];
+}
+
+const RUNNERS = new Set(["npx", "bunx"]);
+const RUNNER_VERBS = new Set(["npm exec", "pnpm exec", "pnpm dlx", "yarn exec", "yarn dlx"]);
+// A script file has no package-scoped form, so an interpreter is a tool only with an option after it.
+const INTERPRETERS = new Set(["node", "deno", "bun", "python", "python3", "ruby", "php"]);
+const SUBCOMMAND_RE = /^[A-Za-z][\w:-]*$/;
+
+// A segment's words without its package runner, a package script spelled `<manager> run <script>`.
+function invocation(segment) {
+  let start = RUNNERS.has(segment[0]) ? 1 : RUNNER_VERBS.has(`${segment[0]} ${segment[1]}`) ? 2 : 0;
+  if (start) while (segment[start]?.startsWith("-")) start++;
+  const words = segment.slice(start);
+  const script = packageScript(words);
+  return script === null ? words : [words[0], "run", script, ...words.slice(words[1] === "test" ? 2 : 3)];
+}
+
+// The leading words that identify what an invocation runs, or null when it names no tool.
+function toolWords(words, repoRoot) {
+  const [name, next] = words;
+  if (!name || SHELL_BUILTINS.includes(name)) return null;
+  // `-m` alone would make every Python module the same tool.
+  if (INTERPRETERS.has(name)) return next?.startsWith("-") ? words.slice(0, next === "-m" ? 3 : 2) : null;
+  if (packageScript(words) !== null) return words.slice(0, 3);
+  return next && SUBCOMMAND_RE.test(next) && !existsSync(join(repoRoot, next)) ? [name, next] : [name];
+}
+
+function gateTools(gate, repoRoot) {
+  const scripts = packageScripts(repoRoot);
+  const segments = commandSegments(gate).flatMap((segment) => {
+    const script = packageScript(segment);
+    return script !== null && Object.hasOwn(scripts, script) ? [segment, ...commandSegments(String(scripts[script]))] : [segment];
+  });
+  return segments.map((segment) => toolWords(invocation(segment), repoRoot)).filter(Boolean);
+}
+
+function manifestName(repoRoot, pkg) {
+  try {
+    return JSON.parse(readFileSync(join(repoRoot, pkg, "package.json"), "utf8")).name;
+  } catch {
+    return undefined;
+  }
+}
+
+const escapeRegExp = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+export function wideCommandNotes(num, block, files, { planText, repoRoot }) {
+  // packageRoots never returns on an absolute path when the root holds no manifest.
+  const inside = files.map((f) => posix.normalize(f)).filter((f) => !isAbsolute(f) && f.split("/")[0] !== "..");
+  const packages = packageRoots(inside, repoRoot);
+  const gate = verificationGate(planText);
+  if (packages.length !== 1 || packages[0] === "." || gate === null) return [];
+  const [pkg] = packages;
+  const tools = gateTools(gate, repoRoot);
+  const scopes = [pkg, posix.basename(pkg), manifestName(repoRoot, pkg), ...inside.map((f) => posix.basename(f))].filter(Boolean);
+  const namesScope = new RegExp(`(?<![\\w-])(?:${scopes.map(escapeRegExp).join("|")})(?![\\w-])`);
+  const [firstStep] = stepLines(block);
+  const commands = new Set(briefCommands(block).filter((c) => c.line >= firstStep).map((c) => c.command));
+  const runsGateTool = (command) => commandSegments(command).some((segment) => {
+    const words = invocation(segment);
+    return tools.some((tool) => tool.every((word, i) => words[i] === word));
+  });
+  return [...commands]
+    .filter((command) => command !== gate && !namesScope.test(command) && runsGateTool(command))
+    .map((command) => `Task ${num}: step command \`${command}\` runs across the whole repo, while the task's files all sit in ${pkg} — ` +
+      "scope it to that package where the tool has a scoped form (references/plan-task-format.md § The task block)");
+}
