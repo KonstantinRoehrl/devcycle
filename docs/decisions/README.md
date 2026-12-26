@@ -76,7 +76,7 @@ A figure was kept only if it was measured on a current model, meaning one releas
 | SWE-Bench Pro, success falls as files rise | measured on Opus 4.1 and GPT-5, 2025 |
 | SWE-Bench Mobile, 18% against 2% | measured on late-2025 models such as Opus 4.5 and GPT 5.2, on one iOS codebase |
 | METR, about 50 minutes | measured on Claude 3.7 Sonnet, and in human task time, which a plan does not hold |
-| CAID, +25.6% and +14.7% | both gains are on MiniMax 2.5, not a Claude model; Claude Sonnet 4.5 (2025) gained about 6 points, at 2 and 4 times the cost |
+| CAID, +25.6% and +14.7% | a gain to copy must show on a current Claude model, which devcycle runs on: these are on MiniMax 2.5, and Claude Sonnet 4.5 (2025) gained only about 6 points, at 2 and 4 times the cost |
 | MAST, +15.6% | measured on one multi-agent system, ChatDev, traced on GPT-4o |
 | ADaPT | tested on text games and web tasks, 2023 |
 | Agentless | tested on SWE-bench Lite, 2024 |
