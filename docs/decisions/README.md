@@ -15,7 +15,7 @@ are evidence of their moment — they get a forward pointer here, never a rewrit
 - **"No tracked file changed" means since the task was first dispatched**, by ctime, and leaves out the files of the plan's unfinished tasks. A clean-tree rule would stop on a sibling's edits and on what the user had uncommitted before the run.
 - **The plan gate also fails an undeclared task that lists only ignored files**: it is certain to stop at its commit.
 
-**Known limits:** a tracked file deleted before the run has no ctime and stops the task; an edit to an unfinished sibling's file is put down to that sibling; the progress panel shows the task as committed.
+**Known limits:** a tracked file deleted before the run has no ctime and stops the task; an edit to an unfinished sibling's file is put down to that sibling; a submodule git shows as changed counts whenever it changed, its directory's time saying nothing about its files; a sibling task covers such a submodule only by listing it or a directory above it; a submodule nested inside one that is set to ignore its changes is not seen; the progress panel shows the task as committed.
 
 ## 2026-12-26 — The git guard gets no exception for the temp root (#717, #742)
 

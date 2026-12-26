@@ -9,6 +9,8 @@
 // first run; a narrowed gate never takes one.
 // Each commit carries a `Devcycle-Task: <run>/<task>` trailer, so a re-run after a crash finds it
 // and appends only the ledger and run-record lines still missing instead of committing twice.
+// A task that declares its output untracked is recorded without a commit, gate or trailer
+// (references/ledger.md § Task scripts).
 import { readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { spawnSync } from "node:child_process";

@@ -63,9 +63,20 @@ export function outputProblem(root, path, { since, except }) {
   if (!answer?.ignored.has(path)) return `the declared output ${path} is not ignored by git`;
   const listed = new Set([...except].map((p) => normalizeScanPath(p, root)?.replace(/\/+$/, "")));
   // The repository's own settings can leave a changed submodule out of the diff.
-  const changed = gitOut(root, ["diff", "--name-only", "--no-renames", "--ignore-submodules=untracked", "-z", "HEAD"]).split("\0")
-    .filter((p) => p && !withDirectories(p).some((d) => listed.has(d)) && changedSince(root, p, since));
-  return changed.length ? `tracked files changed since the task started: ${changed.join(", ")}` : null;
+  const raw = gitOut(root, ["diff", "--raw", "--no-renames", "--ignore-submodules=untracked", "-z", "HEAD"]).split("\0");
+  const files = [];
+  const submodules = [];
+  // Each change is two fields: the old and new modes (160000 is a submodule) with the rest, then the path.
+  for (let i = 0; i + 1 < raw.length; i += 2) {
+    const [modes, changed] = [raw[i], raw[i + 1]];
+    if (withDirectories(changed).some((d) => listed.has(d)) || !changedSince(root, changed, since)) continue;
+    (/^:(\d+ )?160000 /.test(modes) ? submodules : files).push(changed);
+  }
+  // A submodule's change cannot be dated, so its reason claims no time.
+  return [
+    files.length && `tracked files changed since the task started: ${files.join(", ")}`,
+    submodules.length && `submodules with uncommitted or out-of-date content, which must be clean: ${submodules.join(", ")}`,
+  ].filter(Boolean).join("; ") || null;
 }
 
 // git fails the whole call on a path outside the repository, so none is ever passed to it.
@@ -96,7 +107,7 @@ export function untrackedOutputLeg(planText, { repoRoot }) {
       if (outsideRepo(file)) find(`${file} is outside the repository`);
       else if (answer?.unchecked.has(file))
         find(`git cannot check whether ${file} is ignored, as with a path behind a symlinked directory or inside a submodule`);
-      else if (answer && !answer.ignored.has(file)) find(`${file} is not ignored by git, so the task has something to commit`);
+      else if (answer && !answer.ignored.has(file)) find(`${file} is not ignored by git, so the task has something to commit — ignore that path, or drop the ${UNTRACKED_LABEL} line and commit it`);
     }
   }
   return { findings };

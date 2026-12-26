@@ -27,7 +27,7 @@ function repoWithUncheckable() {
   return root;
 }
 
-const task = (files,{ output = null, evidence = "convention (`npm test`)", num = 1 } = {}) => [
+const task = (files, { output = null, evidence = "convention (`npm test`)", num = 1 } = {}) => [
   `### Task ${num}: Thing`, "", "**Files:**", ...files.map((f) => `- Create: \`${f}\``), "",
   `**Evidence:** ${evidence}`, ...(output === null ? [] : [`**Untracked output:** ${output}`]), "",
 ].join("\n");

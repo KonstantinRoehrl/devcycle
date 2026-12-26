@@ -35,7 +35,7 @@ function fixture({ dispatched = LONG_AGO, plan = PLAN } = {}) {
   writeInto(dir, ".devcycle/state.md", `# devcycle state\n- stage: execution\n- branch: feat/topic (cut from main at ${cut})\n- run: ${RUN}\n`);
   writeInto(dir, ".devcycle/ledger.md", [
     "Plan: `docs/plan.md`", "",
-    `- [${dispatched}] task=1 event=dispatched outcome=model x ref=none key=1/dispatched/0/0`,
+    ...(dispatched === null ? [] : [`- [${dispatched}] task=1 event=dispatched outcome=model x ref=none key=1/dispatched/0/0`]),
     "- [2026-01-01T00:00:01Z] task=1 event=review-round outcome=round 1 ref=none key=1/review-round/1/0",
     "- [2026-01-01T00:00:02Z] task=1 event=review-verdict outcome=accepted ref=.devcycle/findings/1-round-1.md key=1/review-verdict/1/0", "",
   ].join("\n"));
@@ -137,6 +137,20 @@ test("an edit from before the task started does not stop it", () => {
   assert.equal(commitTask(fx).action, "recorded");
 });
 
+test("the first dispatch dates the task, not a later one", () => {
+  const fx = fixture();
+  writeInto(fx.dir, "src/a.txt", "stray\n");
+  appendFileSync(join(fx.dir, ".devcycle/ledger.md"), `- [${AHEAD}] task=1 event=dispatched outcome=model x ref=none key=1/dispatched/0/1\n`);
+  refuses(fx, /^tracked files changed since the task started: src\/a\.txt$/);
+});
+
+test("with no dispatch in the ledger every tracked change counts", () => {
+  const fx = fixture({ dispatched: null });
+  assert.doesNotMatch(ledger(fx), /event=dispatched/);
+  writeInto(fx.dir, "src/a.txt", "stray\n");
+  refuses(fx, /^tracked files changed since the task started: src\/a\.txt$/);
+});
+
 test("an unfinished sibling's file does not stop the task, and a finished one's does", () => {
   const fx = fixture();
   writeInto(fx.dir, "src/b.txt", "sibling at work\n");
@@ -173,7 +187,7 @@ test("a changed submodule stops the task and is named, whatever its directory's 
   const fx = fixture({ dispatched: AHEAD });
   addSubmodule(fx);
   writeInto(fx.dir, "vendor/lib/src/x.txt", "edited in place\n");
-  refuses(fx, /^tracked files changed since the task started: vendor\/lib$/);
+  refuses(fx, /^submodules with uncommitted or out-of-date content, which must be clean: vendor\/lib$/);
   writeInto(fx.dir, "vendor/lib/src/x.txt", "seed\n");
   assert.equal(commitTask(fx).action, "recorded");
 });
@@ -189,8 +203,16 @@ test("a repository set to ignore submodule changes does not hide one", () => {
   sh("git", ["commit", "-q", "-m", "chore: ignore lib changes"], { cwd: byGitmodules.dir });
   for (const fx of [byConfig, byGitmodules]) {
     writeInto(fx.dir, "vendor/lib/src/x.txt", "edited in place\n");
-    refuses(fx, /^tracked files changed since the task started: vendor\/lib$/);
+    refuses(fx, /^submodules with uncommitted or out-of-date content, which must be clean: vendor\/lib$/);
   }
+});
+
+test("a changed tracked file and a changed submodule are each named for what they are", () => {
+  const fx = fixture();
+  addSubmodule(fx);
+  writeInto(fx.dir, "vendor/lib/src/x.txt", "edited in place\n");
+  writeInto(fx.dir, "src/a.txt", "stray\n");
+  refuses(fx, /^tracked files changed since the task started: src\/a\.txt; submodules with uncommitted or out-of-date content, which must be clean: vendor\/lib$/);
 });
 
 test("a changed submodule an unfinished sibling lists does not stop the task", () => {
