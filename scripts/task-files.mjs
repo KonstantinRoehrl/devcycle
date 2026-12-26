@@ -570,8 +570,9 @@ export const TEST_CODE_INFO = new Set([
 // (`await expect(f()).rejects`, `export const x = test(...)`), but the call itself must stay a bare
 // runner call: `const ok = RE.test(x)` is still not a test. `.test(` counts only on the runner
 // namespaces Deno, QUnit and Bun; a bare `assert expr` is a Python assert statement, and `async def
-// test_` is covered by the `async` prefix.
-export const TEST_IDIOM_RE = /^\s*(?:await\s+|async\s+|export\s+(?:default\s+)?|(?:const|let|var)\s+\w+\s*=\s*(?:await\s+)?)*(?:(?:test|it|describe)(?:\.\w+)*\s*\(|(?:Deno|QUnit|Bun)\.test\s*\(|assert\s*[.(]|assert[ \t]+\S|expect\s*\(|def test_|func Test|#\[test\])/m;
+// test_` is covered by the `async` prefix. C# is read by its NUnit, xUnit and MSTest attributes and
+// its `Assert.` calls; `Debug.Assert(` is production code.
+export const TEST_IDIOM_RE = /^\s*(?:await\s+|async\s+|export\s+(?:default\s+)?|(?:const|let|var)\s+\w+\s*=\s*(?:await\s+)?)*(?:(?:test|it|describe)(?:\.\w+)*\s*\(|(?:Deno|QUnit|Bun)\.test\s*\(|assert\s*[.(]|assert[ \t]+\S|expect\s*\(|def test_|func Test|#\[test\]|\[(?:Test|TestCase|TestCaseSource|Fact|Theory|TestMethod|DataTestMethod)\s*[\](,]|Assert\.\w)/m;
 
 // The 0-based line indexes of the fences a red-green task writes to state its failing test: a closed
 // fence in a language, whose lines between the fence lines read as a test.
