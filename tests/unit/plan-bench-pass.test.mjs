@@ -494,6 +494,15 @@ const limitedLeg = (resetsAt, sid = "s1") => [
   result({ session_id: sid, is_error: true, total_cost_usd: 0, result: "You've hit your 5-hour limit" }),
 ].join("\n");
 
+test("parseLeg keeps a finished turn whose only errors are actions auto mode could not check", () => {
+  const unchecked = "Auto mode could not check some actions Claude tried, so they did not run: Bash. To run them, try again or use another permission mode. [auto_mode_unchecked]";
+  const flagged = (over) => parseLeg(result({ is_error: true, subtype: "success", errors: [unchecked], ...over })).isError;
+  assert.equal(flagged({}), false);
+  assert.equal(flagged({ errors: [unchecked, "API Error: 500"] }), true);
+  assert.equal(flagged({ errors: [] }), true);
+  assert.equal(flagged({ subtype: "error_during_execution" }), true);
+});
+
 test("parseLeg reads a rejected rate_limit_event as the leg's usage limit, with or without a reset", () => {
   assert.equal(parseLeg(limitedLeg(1795273200)).limit.resetAt, 1795273200);
   assert.equal(parseLeg(limitedLeg(undefined)).limit.resetAt, null);

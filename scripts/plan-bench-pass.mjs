@@ -102,6 +102,11 @@ export function legArgs({ prompt, resume, pluginDir, settings, model, maxBudgetU
   ];
 }
 
+// Claude Code flags a turn as an error when auto mode could not check one of its actions, though the turn ran to its end
+// and the session goes on without that action.
+const onlyUncheckedActions = ({ subtype, errors }) =>
+  subtype === "success" && Array.isArray(errors) && errors.length > 0 && errors.every((e) => String(e).endsWith("[auto_mode_unchecked]"));
+
 /**
  * A leg's stream-json output, reduced to what the replay needs. No result event reads as an error whose cost is unknown
  * (`costUsd: null`); `limit` is the usage limit the leg ended on (`endingLimit` in scripts/usage-limit.mjs), or null.
@@ -128,7 +133,7 @@ export function parseLeg(stdout) {
     sessionId: result.session_id ?? init?.session_id ?? null,
     costUsd: typeof result.total_cost_usd === "number" ? result.total_cost_usd : 0,
     text: typeof result.result === "string" ? result.result : null,
-    isError: result.is_error === true,
+    isError: result.is_error === true && !onlyUncheckedActions(result),
     denials: Array.isArray(result.permission_denials) ? result.permission_denials.length : 0,
     limit,
     ...durations,
