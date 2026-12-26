@@ -53,7 +53,7 @@ two logs never merge. One row per write site, not a restatement of `tests/fixtur
 | `stage` | at every stage boundary | `references/handoff.md` |
 | `dispatch` | one row per implementer dispatch, written at step 4 when its report is received (a missing or bounced report writes one too, with `outcome: rejected`), and one per reviewer dispatch, written at step 5 when its verdict is read. Nothing is written at dispatch time, and a reset writes no row. `role` says which of the two it is. Both carry the routing facts `tier`, `effort` and `ceiling` and the task facts `files`, `newFiles`, `deps`, `depCount`, `steps`, `stepsUnspecified` and `evidenceClass`. Some fields are conditional: `rung` appears on implementer rows only; `diffMeasured` on reviewer rows only, with `diffLines` and `diffFiles` when it is true; `advisor` only on older records, or on a dispatch sent before the update that removed it; `dispatchModel`, the alias sent, only when the dispatch overrode the model; `requestedModel` only when `--model` or a set knob asked for one. A second row for the same task, role, round and retry is not written | `scripts/task-intake.mjs`, `scripts/task-verdict.mjs` |
 | `verdict` | once per review round, at step 5 (after `event=review-verdict`) — never at step 4, since `round`/`blockingCount`/`conformance` are unknown until review runs | `scripts/task-verdict.mjs`, `scripts/task-commit.mjs` |
-| `commit` | once per task commit, at step 7 | `scripts/task-commit.mjs`, run in-process by `scripts/task-verdict.mjs` on an accepted verdict |
+| `commit` | once per task commit, at step 7; `proof` is `early` when the run that decided the gate started before the commit (§ Task scripts), else `fresh`, and absent on a commit found already proven | `scripts/task-commit.mjs`, run in-process by `scripts/task-verdict.mjs` on an accepted verdict |
 | `drive` | once per driven session, at its end, carrying the session's resolved `effort` and its `costUsd` as reported, or `costUsdEstimated` when the session reported none; read by `scripts/doctor.mjs`; `endRule` names what ended the session — `table` at the wave boundary, the reset rule (`ceiling` or `fallback`) at a valve exit or a `depth-at-start` stop, else its exit reason; the `advisor*` fields are only on older records (`tests/fixtures/run-record.schema.json` owns the shapes) | `scripts/drive-execution.mjs` |
 | `session-end` | at every walked `--ready` mark and at a `/devcycle:stop` — the stage the state file holds then (`done` for the finishing session), the rule that decided (`cost`, `ceiling`, `fallback`, `table` for a fixed row, `stopped`), the recommended action (a `started` mark records `table` and `reset`, the driver's sessions being the clear; a `stopped` mark `stopped` and `continue`), the depth, `carried`, the reset cost and its source, the close-out cost and the model that prices it, and whether the session auto-compacted (`carried` restarts at any compaction). Optional: `endedStage` and `turns`, the stage open at this mark and this session's main-thread requests on it so far (absent on a driver start, a stop or a stage never marked `--pending`), and `expectedCarry`, the dollars the next stage was expected to add (absent when no stage change was priced). It records the recommendation, not the person's choice. A session appends one for every distinct ending; `scripts/reset-figures.mjs` takes the last per session and stage, and for turns the last with `turns` per session and `endedStage`; `scripts/doctor.mjs`'s rule table the last per session | `scripts/session-end.mjs`, called by `scripts/handoff-mark.mjs` and `scripts/stop-cycle.mjs` |
 | `reset-cost` | once per session that began with `/devcycle:continue` resuming the cycle, at its first walked `--ready` — its start-up cost up to its first work call (a state-file edit before its `--pending` mark is a gate's, not work), the depth there as `restartDepth`, its model, the stage that mark printed (no mark, no row: a resume that goes straight to the driver runs no mark and does no work, so it leaves only its `session-end` row), and `againstContinue` when the run's last `session-end` row from another session is at that stage and recommended `continue`, which a `stopped` row never counts as. `scripts/reset-figures.mjs` takes the repository's reset cost from these rows and the `session-end` close-out costs | `scripts/session-end.mjs` |
@@ -122,7 +122,7 @@ flag at once; `--help` answers `action: "usage"` with the script's `required` an
   a missing report, or one with no `- Evidence:` line, appends `outcome=rejected (missing report file)` (`missing-report`);
   a report failing `authored-claims-check.mjs` or `evidence-completeness-check.mjs --task <id>` (its
   `cmd:` held to the task's gate through this ledger's plan) appends `outcome=rejected (intake bounce)` with its findings file as `ref=` (`bounce`); a clean one appends
-  `outcome=complete` (`review`), whose result carries the reviewer's `reviewModel`, `reviewDispatchModel` and `reviewDecision`. Each of these writes the `dispatch` row. With
+  `outcome=complete` (`review`), whose result carries the reviewer's `reviewModel`, `reviewDispatchModel` and `reviewDecision`, and `earlyProof` (the early proof, below). Each of these writes the `dispatch` row. With
   `--compose-review`, `review` also composes the reviewer brief and runs the reviewer dispatch above
   in-process, adding `reviewBriefPath`, `findingsPath` and `reviewRound`; a `review-round` for that
   round already after the latest `report-received` makes it write nothing and print those paths.
@@ -142,6 +142,19 @@ flag at once; `--help` answers `action: "usage"` with the script's `required` an
   and `--subject` (`references/commit-convention.md` § The task commit), an `accepted` verdict runs
   that commit in-process and prints its result, the verdict's own fields under `verdict`; part of
   that set is a usage error.
+
+The early proof (`scripts/early-proof.mjs`): a `review` result of intake starts one run of the task's gate,
+detached, on an unreferenced commit of `HEAD` plus the task's changed **Files:**, its capture
+`.devcycle/evidence/<id>-early-gate.txt`. `earlyProof` is `{started: true, sha, pid}` or
+`{started: false, reason}`: nothing starts with no gate, no changed Files, a `**Proof paths:**` line that does
+not parse, a commit proof running, another task's run still usable on this `HEAD`, a run of this content
+already started, or a process that cannot be launched. A checkout holds one run. The commit gate takes it as
+its proof's first run, waiting while it runs, only when task, tree, parent, gate command and proof paths all
+equal the commit's, and never under `--narrow-test-cmd`; any other commit cancels it and proves afresh. A
+commit that waits says so on stderr and records its process on the run: a run still unfinished once that
+process is gone is cancelled and proven afresh, so a hung one holds one call, not every retry. A
+rejecting `review-verdict` cancels that task's run (a findings file with no verdict does not), and
+`stop-cycle.mjs finalize` cancels whatever runs.
 
 A red green gate (`scripts/task-commit.mjs`) runs its proof once more on the same commit; green then
 commits after a `gate outcome=retried (red, then green)` line. A red that persists rejects its round as

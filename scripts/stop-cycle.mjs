@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // What /devcycle:stop runs (commands/stop.md). Each subcommand prints one JSON object and is safe to
-// repeat. It signals only what the driver lock and the on-device launch record name, through their
-// owners, and it never deletes a draft, commits or resets the tree.
+// repeat. It signals only what the driver lock, the on-device launch record and the early-proof run file
+// name, through their owners, and it never deletes a draft, commits or resets the tree.
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { setTimeout as defaultSleep } from "node:timers/promises";
@@ -13,6 +13,7 @@ import { markStopped } from "./dispatch-health.mjs";
 import { readDriveLockHolder } from "./drive-lock.mjs";
 import { SIGNAL_GRACE_MS, stopDriver } from "./drive-execution.mjs";
 import { holderRunning } from "./drive-result.mjs";
+import { cancelEarlyProof } from "./early-proof.mjs";
 import { describe, findStateFiles } from "./find-state-files.mjs";
 import { markHandoff, withStateRow, withoutStateRow } from "./handoff-mark.mjs";
 import { isMain } from "./is-main.mjs";
@@ -102,6 +103,17 @@ const launchFailure = (err) => {
   if (err.code) return `could not read the launch record (${err.code})`;
   return err instanceof SyntaxError ? "could not read the launch record (it is not valid JSON)" : err.message;
 };
+
+// A gate started ahead of its commit runs detached, so neither the driver's stop nor a session's reaches it.
+function stopEarlyProof(root) {
+  const entry = { id: "early gate proof", kind: "proof" };
+  try {
+    const ended = cancelEarlyProof(root) ? [{ ...entry, how: "cancelled the gate run started ahead of its commit" }] : [];
+    return { ended, kept: [] };
+  } catch (err) {
+    return { ended: [], kept: [{ ...entry, reason: err.message }] };
+  }
+}
 
 // A repeat finds nothing left to stop, which must not erase what the first run stopped.
 const mergedActions = (earlier, driver, onDevice) => {
@@ -237,10 +249,12 @@ export async function finalizeStop({ state, env = process.env, sleep = defaultSl
   const subagents = foregroundSubagents(devcycleDir, root, stateText, run, driver);
   for (const { record } of subagents.ended)
     if (record.agentId) mark({ root, sessionId: record.sessionId, agentId: record.agentId, now: now() });
+  const proof = stopEarlyProof(root);
   const stopped = uniqueBy([
     ...(prior?.stopped ?? []),
     ...(driver?.exit === 0 ? [{ id: "driver", kind: "driver", how: driver.detail }] : []),
     ...(onDevice?.stopped ? [{ id: "on-device app", kind: "app", how: `stopped ${onDevice.stopped} launched process group(s)` }] : []),
+    ...proof.ended,
     ...retired.map((p) => ({ id: p.id, kind: p.kind, how: howStopped(p) })),
   ]);
   const left = uniqueBy([
@@ -249,6 +263,7 @@ export async function finalizeStop({ state, env = process.env, sleep = defaultSl
     ...(onDevice?.mismatched ?? []).map((pid) => ({ id: `pid ${pid}`, kind: "app", reason: "it is not the process the launch started, so it was left alone" })),
     ...(onDevice?.left ?? []).map(({ pid, detail }) => ({ id: `pid ${pid}`, kind: "app", reason: detail })),
     ...(onDevice?.error ? [{ id: "on-device app", kind: "app", reason: onDevice.error }] : []),
+    ...proof.kept,
     ...[...(run ? openProcesses(devcycleDir, { run, now: now() }) : []), ...subagents.listed]
       .map((p) => ({ id: p.id, kind: p.kind, reason: leftReason(p, caller) })),
     ...(stage === "on-device" ? [{ id: "browser tabs", kind: "tabs", reason: "tabs the on-device driver opened may remain, and devcycle keeps no record of them: close them yourself" }] : []),

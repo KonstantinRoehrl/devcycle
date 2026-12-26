@@ -86,6 +86,7 @@ function schemaFor(kind) {
 }
 
 const typesOf = (prop) => [prop.type ?? []].flat();
+const isNumeric = (prop) => typesOf(prop).some((type) => type === "integer" || type === "number");
 // Explicit null is a value only where the schema says so: a nullable type, or null in the enum.
 export const admitsNull = (prop) => typesOf(prop).includes("null") || (prop.enum ?? []).includes(null);
 
@@ -116,7 +117,7 @@ export function validate(obj, sub) {
     if (typesOf(prop).includes("integer") && !Number.isInteger(value))
       errors.push(`"${key}" must be an integer`);
     // A non-numeric flag coerces to NaN, which passes `minimum` and serializes as null.
-    if (typesOf(prop).includes("number") && Number.isNaN(value))
+    if (typesOf(prop).includes("number") && (typeof value !== "number" || Number.isNaN(value)))
       errors.push(`"${key}" must be a number`);
     if (typesOf(prop).includes("boolean") && typeof value !== "boolean")
       errors.push(`"${key}" must be a boolean`);
@@ -144,6 +145,13 @@ export function writeLine(toplevel, runId, obj) {
   const p = recordPath(toplevel, runId);
   mkdirSync(dirname(p), { recursive: true });
   appendFileSync(p, JSON.stringify(obj) + "\n");
+}
+
+// Number("") is 0, so a blank count, usually a measurement that failed upstream, is refused before it
+// is coerced: recorded, it would read as a measured zero.
+function refuseBlank(flags, names) {
+  const blank = names.filter((name) => flags[name]?.trim() === "");
+  if (blank.length) die(`blank value for ${blank.map((name) => `--${name}`).join(", ")}: pass a number, or leave the flag out when the value is unknown`);
 }
 
 // A flag whose value is a JSON object, such as --reads; validate() then checks its shape.
@@ -272,15 +280,6 @@ async function main() {
   const knownFlags = flagMaps[sub]();
   const { flags, objects } = parseArgs(rest, knownFlags);
   const toplevel = flags.repo ?? gitToplevel(process.cwd());
-  const intFields = new Set(["round", "blockingCount", "reviewRound", "retryIndex",
-    "filesChanged", "filesCreated", "filesDeleted", "insertions", "deletions",
-    "plannedTaskCount", "waveCount", "tokens", "toolUses", "durationMs",
-    "steps", "peakDepth", "window", "toolResultChars", "warned", "refused",
-    "inputTokens", "cacheWriteTokens", "cacheReadTokens", "outputTokens", "turns", "continuationOf",
-    "specBytes", "planBytes", "tasks", "waves", "drafters", "sourcePrints",
-    "verified", "suspected", "cleared", "depth", "restartDepth", "maxFiles"]);
-  const floatFields = new Set(["cost", "usd", "fenceShare", "nonTestFenceShare", "subagentUsd",
-    "estUsd", "coordinatorDepthPct", "carried", "resetCost", "closeOutUSD", "startUpUSD", "costBeforeFirstEdit", "expectedCarry"]);
   const boolFields = new Set(["background", "fork", "windowAssumed", "isAborted", "explicitModel",
     "consentExecuting", "consentCoverage", "consentMutation", "complete", "compacted", "againstContinue", "driven",
     "codePinned", "newAbstraction", "crossPackage"]);
@@ -313,14 +312,15 @@ async function main() {
     if (!runId) die("append requires --run <runId>");
     const obj = { kind: flags.kind, runId };
     const sub = schemaFor(flags.kind);
+    const numeric = new Set(Object.entries(sub?.properties ?? {}).filter(([, prop]) => isNumeric(prop)).map(([name]) => name));
+    refuseBlank(flags, [...numeric]);
     for (const [k, v] of Object.entries(flags)) {
       if (k === "run" || k === "kind" || k === "repo") continue;
       if (k === "sessionId") obj.sessionHash = hashSession(v);
       else if (v === "null" && sub?.properties?.[k] && admitsNull(sub.properties[k])) obj[k] = null;
       else if (boolFields.has(k)) obj[k] = v === "true" ? true : v === "false" ? false : v;
       else if (objectFields.has(k)) obj[k] = parseJsonFlag(k, v);
-      // `depth` is a token count on session-end but a class name on agent-depth: an enum stays a string.
-      else obj[k] = (intFields.has(k) || floatFields.has(k)) && !sub?.properties?.[k]?.enum ? Number(v) : v;
+      else obj[k] = numeric.has(k) ? Number(v) : v;
     }
     for (const [k, v] of Object.entries(objects)) obj[k] = v;
     if (["event", "agent-depth", "agent-trace", "agent-cost", "plan-stats", "session-end", "reset-cost"].includes(obj.kind) && obj.ts === undefined)
@@ -338,6 +338,7 @@ async function main() {
     const runId = flags.run;
     if (!runId) die("workload requires --run <runId>");
     if (!flags.base) die("workload requires --base <sha>");
+    refuseBlank(flags, ["planned-task-count", "wave-count"]);
     // The record path is shared by every worktree of the repo; the diff is the calling checkout's own.
     const checkout = flags.repo ?? process.cwd();
     let stats, baseCommit;

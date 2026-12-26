@@ -6,7 +6,8 @@ import { spawnSync } from "node:child_process";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { parseLedgerLine } from "../../scripts/task-ledger.mjs";
 import { taskPosition } from "../../scripts/wave-setup.mjs";
-import { makeRepo, writeInto } from "./helpers.mjs";
+import { makeRepo, sh, writeInto } from "./helpers.mjs";
+import { EARLY_RUN_FILE, cancelEarlyProof, startEarlyProof } from "../../scripts/early-proof.mjs";
 import { fileURLToPath } from "node:url";
 
 const SCRIPT = fileURLToPath(new URL("../../scripts/task-verdict.mjs", import.meta.url));
@@ -546,4 +547,22 @@ test("an implementer's row of the same task, round and retry does not drop the r
   const record = join(f.runsDir, slug, `${RUN}.jsonl`);
   writeFileSync(record, readFileSync(record, "utf8").replace('"role":"reviewer"', '"role":"implementer"'));
   assert.deepEqual(verdict(f).out.appended, ["rr:dispatch"]);
+});
+
+test("a rejection cancels its own task's early proof and no other's; an accept leaves it for the commit", (t) => {
+  const running = (task, findings) => {
+    const f = fixture();
+    t.after(() => cancelEarlyProof(f.repo));
+    sh("git", ["config", "user.name", "devcycle-test"], { cwd: f.repo });
+    sh("git", ["config", "user.email", "test@devcycle.invalid"], { cwd: f.repo });
+    writeInto(f.repo, "src/a.txt", "a1\n");
+    const started = startEarlyProof({ root: f.repo, ledger: ledgerPath(f), task, files: new Set(["src/a.txt"]), gate: "while :; do sleep 0.1; done", proofPaths: [] });
+    assert.equal(started.started, true, JSON.stringify(started));
+    writeInto(f.repo, ".devcycle/findings/5-round-1.md", findings);
+    verdict(f);
+    return existsSync(join(f.repo, EARLY_RUN_FILE));
+  };
+  assert.equal(running("5", REJECT), false, "its own rejection ends it");
+  assert.equal(running("6", REJECT), true, "a sibling's proof runs on");
+  assert.equal(running("5", ACCEPT), true, "the commit takes it");
 });

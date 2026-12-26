@@ -3,7 +3,7 @@
 // a fixture transcript root, so nothing here reads the real ~/.claude.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { appendFileSync, mkdirSync, readFileSync, realpathSync, utimesSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, realpathSync, utimesSync, writeFileSync } from "node:fs";
 import { delimiter, dirname, join } from "node:path";
 import { hostname } from "node:os";
 import { spawn, spawnSync } from "node:child_process";
@@ -20,7 +20,7 @@ import { holderLiveness } from "../../scripts/drive-result.mjs";
 import { GATE_RETRIED_OUTCOME, gateHeldOutcome, gateNarrowedOutcome, parseLedgerLine, RESET_OUTCOME } from "../../scripts/task-ledger.mjs";
 import { reviewLoopId } from "../../scripts/review-loop.mjs";
 import { gitToplevel, hashSession, repoSlug } from "../../scripts/run-record.mjs";
-import { ROOT, SCRIPT, KNOBS, DRIFTED, knobsWith, DRIVE_ROW, MANUAL_ROW, TOKEN, PLAN, entry, committed, keyed, positionOf, cycle, WALK, setup, driven, withLock, overBudget, pastCeiling, withEmptyRuns, runEnd, ended, deadLock, stateOf } from "./wave-setup-harness.mjs";
+import { ROOT, SCRIPT, KNOBS, DRIFTED, knobsWith, DRIVE_ROW, MANUAL_ROW, TOKEN, PLAN, entry, committed, keyed, positionOf, cycle, WALK, setup, driven, withLock, sessionEnv, overBudget, pastCeiling, withEmptyRuns, runEnd, ended, deadLock, stateOf } from "./wave-setup-harness.mjs";
 
 const UNPARSEABLE = "rejected (unparseable findings file: no verdict line)";
 // A reset report an older ledger carries, for each role, and one past the cap the removed protocol had: a fresh attempt from the brief.
@@ -480,9 +480,15 @@ test("format: a typed --drive with no token is refused before any migration", ()
   assert.doesNotMatch(stateOf(c), /^- format:/m);
 });
 
+// The inherited environment without what names a session or a driver. Windows PowerShell, which reads
+// process start times, can outlast the read timeout in a nearly empty one.
+const bareEnv = (home) => ({
+  ...Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^(CLAUDE|DEVCYCLE_|GIT_)/i.test(name))),
+  HOME: home, CLAUDE_DOCTOR_PROJECTS: home });
+
 test("cli: one JSON object on stdout; a usage error exits 2, a state file outside git exits 3", () => {
   const home = makeTempDir("wave-setup-home-");
-  const env = { PATH: process.env.PATH, HOME: home, CLAUDE_DOCTOR_PROJECTS: home };
+  const env = bareEnv(home);
   const run = (args, opts = {}) => spawnSync(process.execPath, [SCRIPT, ...args], { env, encoding: "utf8", ...opts });
   const c = cycle({ ledger: [committed(1)] });
   const ok = run(["--state", c.statePath, "--knobs", WALK], { cwd: c.repo });
@@ -749,4 +755,96 @@ test("a task's **Test command:** pin is its testCmd, ahead of the command its st
   const fresh = setup(cycle({ plan: pinned }));
   assert.deepEqual(fresh.dispatchable.map((d) => [d.task, d.testCmd]),
     [["1", "node --test tests/a.test.mjs"], ["2", "node --test tests/b.test.mjs tests/b2.test.mjs"]]);
+});
+
+// The CLI prints what the next step acts on; the whole result goes to the file it names (#697).
+const GATED = PLAN.replace("# Fixture plan\n", "# Fixture plan\n\n**Verification gate:** `npm run gate`\n");
+const cliHome = () => makeTempDir("wave-setup-home-");
+const printed = (c, session = {}) => {
+  const r = spawnSync(process.execPath, [SCRIPT, "--state", c.statePath, "--knobs", WALK],
+    { cwd: c.repo, encoding: "utf8", env: { ...bareEnv(cliHome()), ...session } });
+  assert.equal(r.status, 0, r.stderr);
+  return JSON.parse(r.stdout);
+};
+const detailOf = (c) => join(dirname(c.statePath), "wave-setup.json");
+const at = (object, path) => path.split(".").reduce((value, key) => value?.[key], object);
+// Every field commands/continue.md, references/drive.md, references/resume.md and playbooks/executing-waves.md name.
+const READ_FIELDS = [
+  "action", "wave", "tasks", "dispatchable", "pendingDecision", "entryLines", "knobDrift", "ledgerSlot", "formatQuestion", "formatReport",
+  "state.stage", "state.branch", "state.request", "state.run", "state.plan", "state.knobsLine", "state.knobsDeclined", "state.stopped",
+  "branch.verdict", "depth.reset.action", "handoff.ask", "handoff.uncontrolled",
+  "drive.action", "drive.writeRow", "drive.writeVia", "drive.confirm", "drive.gate", "drive.optInLogged", "drive.watch", "drive.plugins", "drive.lock",
+];
+
+test("cli: a walked wave prints every field a reader names and leaves the bulk to the file it names", () => {
+  const c = cycle({ ledger: [committed(1)], plan: GATED, state: [`- ${WALK}`] });
+  const out = printed(c);
+  assert.deepEqual([out.action, out.detail], ["resume", detailOf(c)]);
+  for (const path of READ_FIELDS) assert.notEqual(at(out, path), undefined, `the print lost ${path}, which a reader names`);
+  const full = setup(c);
+  const kept = JSON.parse(readFileSync(detailOf(c), "utf8"));
+  assert.deepEqual([kept.tasks, kept.dispatchable, kept.state, kept.overview], [full.tasks, full.dispatchable, full.state, full.overview]);
+  assert.deepEqual(out.dispatchable, ["2"]);
+  assert.equal(out.state.knobsLine, "recorded");
+  assert.equal(out.gateCmd, "npm run gate");
+  assert.deepEqual(out.tasks[1], { task: "2", position: "not-dispatched", next: "dispatch-implementer", files: ["src/b.mjs", "tests/b.test.mjs"],
+    evidenceClass: "green-green", testCmd: "node --test tests/b.test.mjs", reviewRound: 1 });
+});
+
+// What the drive step's readers name beyond a walk's: references/drive.md and commands/continue.md § Drive mode.
+const DRIVE_FIELDS = [
+  "drive.model", "drive.via", "drive.escalate", "drive.escalation", "drive.ceilingMismatch", "drive.result", "drive.gate",
+  "overview.waves", "overview.tasks", "overview.committed", "overview.nextWave", "overview.perWave",
+];
+
+test("cli: a drive step prints every field its readers name, the run's end and the per-wave overview among them", () => {
+  const c = ended(cycle({ ledger: [committed(1)], state: [`${DRIVE_ROW} escalate=none@0000000000000000~haiku`] }),
+    runEnd("gate-stop", { reason: "needs-user", task: "2" }));
+  // A session on another family than the row's model, so the ceiling question is there to be printed.
+  const out = printed(c, sessionEnv(c.repo, "claude-opus-5"));
+  assert.deepEqual([out.action, out.drive.action, out.detail], ["drive", "gate", detailOf(c)]);
+  for (const path of DRIVE_FIELDS) assert.notEqual(at(out, path), undefined, `the print lost ${path}, which a reader names`);
+  const kept = JSON.parse(readFileSync(detailOf(c), "utf8"));
+  assert.deepEqual([out.overview, out.drive.result], [kept.overview, kept.drive.result]);
+});
+
+test("cli: a depth that calls for a reset prints with its figures, not the action alone", () => {
+  const c = cycle({ ledger: [committed(1)] });
+  const out = printed(c, pastCeiling(c.repo));
+  const kept = JSON.parse(readFileSync(detailOf(c), "utf8"));
+  assert.equal(kept.depth.reset.action, "reset");
+  assert.deepEqual(out.depth, kept.depth);
+});
+
+test("cli: gate commands that differ stay on their tasks, and a missing knobs line still prints as null", () => {
+  const mixed = GATED.replace("**Dependencies:** Tasks 1+2 committed", "**Dependencies:** Task 1 (consumes its file)");
+  const out = printed(cycle({ ledger: [committed(1)], plan: mixed }));
+  assert.equal("gateCmd" in out, false);
+  assert.deepEqual(out.tasks.filter((t) => t.next !== "done").map((t) => [t.task, t.gateCmd]), [["2", "npm run gate"], ["3", "node scripts/validate.mjs"]]);
+  assert.equal(out.state.knobsLine, null);
+});
+
+test("cli: a stop prints in full and writes no file", () => {
+  const c = cycle({ root: "/somewhere/else" });
+  const out = printed(c);
+  assert.deepEqual([out.action, out.stopReason, "detail" in out, existsSync(detailOf(c))], ["stop", "foreign-state", false, false]);
+  assert.match(out.stopDetail, /somewhere/);
+});
+
+test("cli: attaching to a running driver prints in full and leaves the driven session's file alone", () => {
+  const c = cycle({ ledger: [], state: [DRIVE_ROW] });
+  writeFileSync(detailOf(c), "the driven session's\n");
+  withLock(c, () => {
+    const out = printed(c);
+    assert.deepEqual([out.action, out.drive.action, "detail" in out], ["drive", "attach", false]);
+  });
+  assert.equal(readFileSync(detailOf(c), "utf8"), "the driven session's\n");
+});
+
+test("cli: a detail file that cannot be written leaves the whole result in the print", () => {
+  const c = cycle({ ledger: [committed(1)], plan: GATED });
+  mkdirSync(detailOf(c));
+  const out = printed(c);
+  assert.equal("detail" in out, false);
+  assert.deepEqual(out.dispatchable, setup(c).dispatchable);
 });

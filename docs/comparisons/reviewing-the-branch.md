@@ -75,19 +75,19 @@ Unless a line says otherwise, it holds at every profile.
   that the spec never asked for, and cross-check the ledger against what is actually on the
   branch. Upstream's `{PLAN_OR_REQUIREMENTS}` placeholder accepts a pasted summary; we
   require the file.
-- **Findings loop bounded by the profile's round cap.** Round 1 reviews the whole branch;
-  only blocking findings re-open the loop, each going to a fresh `devcycle:implementer`
+- **Findings loop bounded by a round cap.** Round 1 reviews the whole branch;
+  blocking and `medium` findings re-open the loop, each going to a fresh `devcycle:implementer`
   dispatch briefed with the finding and the spec path, never the review conversation;
   rounds 2..N are narrow, re-running the same engine over the fix diff plus a re-check of
-  the previous round's findings. Non-blocking findings become carry-overs and never consume
+  the previous round's findings. `low` findings become carry-overs and never consume
   a round. Upstream's verdict is one-shot.
-- **The cap bounds effort, never truth** — unconditional, at every profile and every cap
+- **The cap bounds effort, never truth** — unconditional, at every cap
   value. Reaching the cap never converts an outstanding blocking finding into a pass, and a
   finding is never downgraded in severity to close the loop faster. At the cap there are
-  exactly two terminal states: no blocking findings outstanding → `pass` with carry-overs,
-  or blocking findings outstanding → `fixes-required`, which stops the stage for a user
+  exactly two terminal states: no blocking findings outstanding → `resolved` with carry-overs,
+  or blocking findings outstanding → `exhausted-unresolved`, which stops the stage for a user
   decision and hands off to neither on-device nor finishing.
-- **A handoff even on `fixes-required`.** The stop IS the stage result: the block is
+- **A handoff even on `exhausted-unresolved`.** The stop IS the stage result: the block is
   emitted with the outstanding findings as carry-overs and `stage: branch-review` kept in
   `.devcycle/state.md` so the cycle resumes here.
 - **Config and model routing** through `references/config.md` (the
@@ -116,9 +116,10 @@ profile. devcycle's side of each resolution is unconditional.
    against whatever text fills `{PLAN_OR_REQUIREMENTS}`. **Resolution:** the spec path is
    always passed and the reviewer reads the file itself; a summary is never a substitute.
 3. **Verdict model: one-shot vs loop.** Upstream ends at "Ready to merge? Yes / No / With
-   fixes". **Resolution:** the verdict feeds the bounded findings loop — blocking findings
-   always trigger implementer fixes and a re-review, and the gate closes only on a round
-   that leaves none outstanding, or stops at the cap as `fixes-required`.
+   fixes". **Resolution:** the verdict feeds the bounded findings loop — blocking and `medium`
+   findings go to implementer fixes and a re-review, and the gate closes on a round that leaves
+   none of them open. At the cap, open `medium` findings become carry-overs, and an open blocking
+   one stops the stage as `exhausted-unresolved`.
 4. **Which engine, given the built-in `code-review` skill.** Upstream's template predates
    that skill and would appear to compete with it on the single path. **Resolution,
    changed 2026-07-26:** there is no competition, because no review is planned around

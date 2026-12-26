@@ -5,7 +5,6 @@ import { existsSync, readFileSync, readdirSync, writeFileSync, mkdirSync } from 
 import { join, dirname, isAbsolute } from "node:path";
 import { fileURLToPath } from "node:url";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
-import store from "../../workflows/lib/result-store.js";
 import { makeRepo, commitAll, receiptOf, sh } from "./helpers.mjs";
 import { SEVERITIES } from "../../scripts/lens-results.mjs";
 
@@ -210,20 +209,270 @@ test("record refuses a lens that is not in the saved lens set", () => {
   assert.match(r.out.error, /"gamma" is not in the saved lens set/);
 });
 
-test("record-refutation stores each verdict under the panel's refutation key", () => {
-  const { repo, run, save, payload } = fixture();
-  save();
-  const finding = { ...FINDING, needsExecution: false, lens: "alpha" };
-  const r = run("record-refutation", "--dir", DIR, "--from", payload({ verdicts: [{ finding, verified: true, verification: "read src/a.js" }] }));
-  assert.equal(r.status, 0, r.stderr);
-  assert.deepEqual([r.out.recorded, r.out.stored], [1, 1]);
-  const commits = ["HEAD~1", "HEAD"].map((rev) => sh("git", ["rev-parse", rev], { cwd: repo }).trim());
-  const key = store.refutationKey(store.contentKey(...commits), finding);
-  assert.deepEqual(JSON.parse(readFileSync(join(repo, DIR, "_refutation.json"), "utf8")), {
-    [key]: { verified: true, verification: "read src/a.js" },
+const OTHER = { file: "src/a.js", line: 3, claim: "callers get the previous export", severity: "critical", measuredAgainst: "docs/other.md" };
+
+// Saves a lens set with one lens per key and records each lens's findings.
+function recorded(byLens, f = fixture()) {
+  assert.equal(f.save(Object.keys(byLens).map((key) => ({ key, charter: `${key} review.` }))).status, 0);
+  const receipt = f.receipt();
+  for (const [key, findings] of Object.entries(byLens)) {
+    const r = f.run("record", "--dir", DIR, "--lens", key, "--from", f.payload({ findings, receipt }));
+    assert.equal(r.status, 0, r.stderr);
+  }
+  const onDisk = (name, dir = DIR) => JSON.parse(readFileSync(join(f.repo, dir, name), "utf8"));
+  const propose = (...args) => f.run("propose-merges", "--dir", DIR, ...args);
+  const refute = (verdicts, dir = DIR) => f.run("record-refutation", "--dir", dir, "--from", f.payload({ verdicts }));
+  return { ...f, onDisk, propose, refute };
+}
+const verdict = (finding, extra = {}) => ({ finding, outcome: "verified", verification: "read src/a.js", ...extra });
+
+test("propose-merges numbers each lens's findings, writes them to a file and prints only its path, count and groups", () => {
+  const t = recorded({ alpha: [FINDING, { ...FINDING, line: 14, claim: "unrelated heading typo" }], "be#ta": [OTHER] });
+  const r = t.propose();
+  assert.equal(r.status, 0, r.out?.error);
+  assert.deepEqual([r.out.findings, r.out.refutation], [3, "needed"]);
+  assert.ok(isAbsolute(r.out.file));
+  assert.ok(!JSON.stringify(r.out).includes(FINDING.claim), "the claims belong in the file");
+  const saved = t.onDisk("_findings.json");
+  assert.deepEqual(saved.findings.map((f) => f.ref), ["alpha#1", "alpha#2", "be#ta#1"]);
+  assert.deepEqual(saved.reviewed.branch, sh("git", ["rev-parse", "HEAD"], { cwd: t.repo }).trim());
+  assert.deepEqual(r.out.groups.map((g) => g.refs), [["alpha#1", "be#ta#1"]], "close lines in one file are proposed, the far one is not");
+  assert.ok(r.out.groups[0].why.length > 0);
+});
+
+test("propose-merges proposes findings in different files whose claims share most of their words", () => {
+  const claim = "the timeout option is ignored when the retry flag is set";
+  const t = recorded({ alpha: [{ ...FINDING, claim }], beta: [{ ...FINDING, file: "src/z.js", line: 400, claim: `${claim} twice` }] });
+  assert.deepEqual(t.propose().out.groups.map((g) => g.refs), [["alpha#1", "beta#1"]]);
+});
+
+test("a finding with no line is proposed with its file's others, and a chain of near lines stays one group", () => {
+  const at = (line, claim, file = "src/a.js") => ({ ...FINDING, file, line, claim });
+  const t = recorded({
+    alpha: [at(1, "first"), at(400, "fourth", "src/z.js")],
+    beta: [at(11, "second"), at(null, "fifth", "src/z.js")],
+    gamma: [at(21, "third")],
   });
-  const bad = run("record-refutation", "--dir", DIR, "--from", payload({ verdicts: [{ finding, verified: "yes", verification: "x" }] }));
+  assert.deepEqual(t.propose().out.groups.map((g) => g.refs), [["alpha#1", "beta#1", "gamma#1"], ["alpha#2", "beta#2"]]);
+});
+
+test("propose-merges refuses while a lens is missing, and names it", () => {
+  const f = fixture();
+  f.save();
+  f.run("record", "--dir", DIR, "--lens", "alpha", "--from", f.payload({ findings: [FINDING], receipt: f.receipt() }));
+  const r = f.run("propose-merges", "--dir", DIR);
+  assert.equal(r.status, 3);
+  assert.match(r.out.error, /beta/);
+});
+
+test("two lenses reporting one defect in different words become one finding with both locations and the higher severity", () => {
+  const t = recorded({ alpha: [FINDING], beta: [OTHER] });
+  t.propose();
+  const r = t.refute([verdict(["alpha#1", "beta#1"])]);
+  assert.equal(r.status, 0, r.out?.error);
+  assert.deepEqual([r.out.findings, r.out.outcomes, r.out.unjudged], [1, { verified: 1, unverified: 0, refuted: 0 }, []]);
+  assert.deepEqual(t.onDisk("_refutation.json").findings, [{
+    refs: ["alpha#1", "beta#1"],
+    file: OTHER.file, line: OTHER.line, claim: OTHER.claim, severity: "critical",
+    locations: [{ file: "src/a.js", line: 1 }, { file: "src/a.js", line: 3 }],
+    lenses: ["alpha", "beta"],
+    claims: [FINDING.claim, OTHER.claim],
+    measuredAgainst: [FINDING.measuredAgainst, OTHER.measuredAgainst],
+    needsExecution: false,
+    outcome: "verified", verification: "read src/a.js", ran: null,
+  }]);
+});
+
+test("a merged finding needs execution when any member does, keeps the verdict's ran, and a severity tie goes to the first named", () => {
+  const second = { ...OTHER, severity: "high", needsExecution: true };
+  const t = recorded({ alpha: [FINDING], beta: [second] });
+  t.propose();
+  assert.equal(t.refute([verdict(["alpha#1", "beta#1"], { ran: "node --test" })]).status, 0);
+  const [merged] = t.onDisk("_refutation.json").findings;
+  assert.deepEqual([merged.claim, merged.line, merged.needsExecution, merged.ran], [FINDING.claim, FINDING.line, true, "node --test"]);
+});
+
+test("two defects on neighbouring lines stay two when the reader returns them apart", () => {
+  const t = recorded({ alpha: [FINDING], beta: [OTHER] });
+  assert.equal(t.propose().out.groups.length, 1, "the script does propose them");
+  const r = t.refute([verdict("alpha#1"), verdict(["beta#1"], { outcome: "refuted" })]);
+  assert.equal(r.status, 0, r.out?.error);
+  assert.deepEqual(t.onDisk("_refutation.json").findings.map((f) => [f.refs, f.severity, f.outcome]),
+    [[["alpha#1"], "high", "verified"], [["beta#1"], "critical", "refuted"]]);
+});
+
+test("a finding no verdict names is stored as unverified and listed as unjudged", () => {
+  const t = recorded({ alpha: [FINDING], beta: [OTHER] });
+  t.propose();
+  const r = t.refute([verdict(["alpha#1"])]);
+  assert.equal(r.status, 0, r.out?.error);
+  assert.deepEqual([r.out.unjudged, r.out.outcomes], [["beta#1"], { verified: 1, unverified: 1, refuted: 0 }]);
+  const left = t.onDisk("_refutation.json").findings.find((f) => f.refs[0] === "beta#1");
+  assert.equal(left.outcome, "unverified");
+  assert.match(left.verification, /no verdict/);
+});
+
+test("a refused verdict exits 2, stores nothing and says what was expected", () => {
+  const t = recorded({ alpha: [FINDING, { ...FINDING, line: 2, needsExecution: true }], beta: [OTHER] });
+  t.propose();
+  const reworded = { ...FINDING, claim: "the value is wrong", needsExecution: false, lens: "alpha" };
+  const refused = [
+    [[verdict(reworded)], /verdicts\[0\]\.finding.*"alpha#1"/],
+    [[verdict({ ...reworded, claim: FINDING.claim })], /verdicts\[0\]\.finding.*"alpha#1"/],
+    [[verdict(0)], /verdicts\[0\]\.finding.*"alpha#1"/],
+    [[verdict([])], /verdicts\[0\]\.finding.*"alpha#1"/],
+    [[verdict("finding 1")], /"finding 1".*alpha#1, alpha#2, beta#1/],
+    [[verdict(["alpha#1"]), verdict(["beta#1", "alpha#1"])], /verdicts\[1\]\.finding.*"alpha#1"/],
+    [[verdict(["alpha#1"], { outcome: true })], /verdicts\[0\]\.outcome.*verified, unverified, refuted/],
+    [[verdict(["alpha#1"], { verification: " " })], /verdicts\[0\]\.verification/],
+    [[verdict(["alpha#1", "alpha#2"])], /verdicts\[0\]\.ran.*alpha#2/],
+  ];
+  for (const [verdicts, message] of refused) {
+    const r = t.refute(verdicts);
+    assert.equal(r.status, 2, JSON.stringify(verdicts));
+    assert.match(r.out.error, message);
+  }
+  assert.equal(existsSync(join(t.repo, DIR, "_refutation.json")), false);
+  assert.equal(t.refute([verdict(["alpha#2"], { ran: "node --test" })]).status, 0);
+  assert.equal(t.refute([verdict(["alpha#2"], { outcome: "unverified" })]).status, 0, "only a verified outcome needs ran");
+});
+
+test("record-refutation names propose-merges when there is no findings file or the branch has moved", () => {
+  const t = recorded({ alpha: [FINDING] });
+  assert.equal(t.refute([verdict(["alpha#1"])]).status, 3);
+  t.propose();
+  writeFileSync(join(t.repo, "src", "a.js"), "module.exports = 2;\n");
+  commitAll(t.repo, "move the branch");
+  const moved = t.refute([verdict(["alpha#1"])]);
+  assert.equal(moved.status, 3);
+  assert.match(moved.out.error, /propose-merges/);
+});
+
+test("a finished refutation survives a second propose-merges, and a changed finding ends it", () => {
+  const t = recorded({ alpha: [FINDING] });
+  t.propose();
+  assert.equal(t.propose().out.refutation, "needed", "the reader never answered");
+  t.refute([verdict(["alpha#1"])]);
+  assert.equal(t.propose().out.refutation, "current");
+  assert.equal(t.onDisk("_refutation.json").findings.length, 1);
+  t.run("record", "--dir", DIR, "--lens", "alpha", "--from", t.payload({ findings: [OTHER], receipt: receiptOf(join(t.repo, DIR, "_diff.txt")) }));
+  assert.equal(t.propose().out.refutation, "needed");
+  assert.equal(existsSync(join(t.repo, DIR, "_refutation.json")), false);
+});
+
+test("--carry brings an earlier round's open findings in as previous#n, and leaves refuted and low ones", () => {
+  const low = { ...FINDING, file: "docs/spec.md", line: 90, severity: "low", claim: "heading typo" };
+  const medium = { ...FINDING, file: "docs/spec.md", line: 1, severity: "medium", claim: "missing section" };
+  const t = recorded({ alpha: [FINDING, low, medium], beta: [OTHER, { ...OTHER, file: "src/z.js", claim: "unused branch" }] });
+  t.propose();
+  t.refute([verdict(["alpha#1", "beta#1"], { outcome: "unverified" }), verdict(["alpha#2"]), verdict(["alpha#3"]), verdict(["beta#2"], { outcome: "refuted" })]);
+  const next = ".devcycle/review/round-2";
+  const r = t.run("propose-merges", "--dir", next, "--carry", join(DIR, "_refutation.json"));
+  assert.equal(r.status, 0, r.out?.error);
+  const carried = t.onDisk("_findings.json", next).findings;
+  assert.deepEqual(carried.map((f) => [f.ref, f.severity]), [["previous#1", "critical"], ["previous#2", "medium"]]);
+  assert.equal(t.refute([verdict(["previous#1"], { outcome: "refuted" }), verdict(["previous#2"])], next).status, 0);
+  const again = t.onDisk("_refutation.json", next).findings;
+  assert.deepEqual(again[0].locations, [{ file: "src/a.js", line: 1 }, { file: "src/a.js", line: 3 }], "a carried finding keeps its locations");
+  assert.deepEqual(again[0].lenses, ["alpha", "beta"]);
+  assert.deepEqual(again[0].measuredAgainst, [FINDING.measuredAgainst, OTHER.measuredAgainst]);
+  assert.deepEqual(again[0].claims, [FINDING.claim, OTHER.claim]);
+
+  assert.equal(t.run("propose-merges", "--dir", next, "--carry", join(next, "_refutation.json")).status, 0, "the carried file may lie in the same directory");
+  assert.deepEqual(t.onDisk("_findings.json", next).findings.map((f) => [f.ref, f.severity]), [["previous#1", "medium"]]);
+});
+
+test("a --carry file that is missing or unreadable is refused before anything is written", () => {
+  const f = fixture();
+  const next = ".devcycle/review/round-2";
+  const garbled = join(f.repo, "garbled.json");
+  writeFileSync(garbled, "{");
+  for (const carry of [join(DIR, "_refutation.json"), garbled]) {
+    const r = f.run("propose-merges", "--dir", next, "--carry", carry);
+    assert.equal(r.status, 2, carry);
+    assert.match(r.out.error, /--carry must name/);
+  }
+  assert.equal(existsSync(join(f.repo, next)), false);
+});
+
+test("beside a saved lens set, --from adds findings no lens returned, and --carry keeps the lenses' own too", () => {
+  const t = recorded({ alpha: [FINDING] });
+  const from = t.payload({ lenses: [{ key: "code-review", findings: [OTHER] }] });
+  const r = t.propose("--from", from);
+  assert.equal(r.status, 0, r.out?.error);
+  assert.deepEqual(t.onDisk("_findings.json").findings.map((f) => f.ref), ["alpha#1", "code-review#1"]);
+  assert.equal(t.refute([verdict("alpha#1"), verdict("code-review#1")]).status, 0);
+  assert.equal(t.propose("--from", from).out.refutation, "current");
+  const again = t.propose("--from", from, "--carry", join(DIR, "_refutation.json"));
+  assert.equal(again.status, 0, again.out?.error);
+  assert.deepEqual(t.onDisk("_findings.json").findings.map((f) => f.ref), ["alpha#1", "code-review#1", "previous#1", "previous#2"]);
+});
+
+test("--from cannot stand in for a saved lens or for the carried findings", () => {
+  const t = recorded({ alpha: [FINDING] });
+  for (const key of ["alpha", "previous"]) {
+    const r = t.propose("--from", t.payload({ lenses: [{ key, findings: [OTHER] }] }));
+    assert.equal(r.status, 2, key);
+    assert.ok(r.out.error.includes(`"${key}"`), r.out.error);
+  }
+  assert.equal(existsSync(join(t.repo, DIR, "_findings.json")), false);
+});
+
+test("--leave drops a carried finding by any of its references, and refuses a reference the file does not hold", () => {
+  const medium = { ...FINDING, file: "docs/spec.md", severity: "medium", claim: "missing section" };
+  const t = recorded({ alpha: [FINDING, medium], beta: [OTHER] });
+  t.propose();
+  t.refute([verdict(["alpha#1", "beta#1"]), verdict("alpha#2", { outcome: "refuted" })]);
+  const next = ".devcycle/review/round-2";
+  const carry = (...args) => t.run("propose-merges", "--dir", next, "--carry", join(DIR, "_refutation.json"), ...args);
+
+  const unknown = carry("--leave", "beta#1,beta#9");
+  assert.equal(unknown.status, 2);
+  assert.match(unknown.out.error, /"beta#9".*alpha#1, beta#1, alpha#2/);
+  assert.equal(existsSync(join(t.repo, next)), false);
+  assert.equal(t.run("propose-merges", "--dir", next, "--leave", "beta#1").status, 2, "nothing is carried");
+
+  const r = carry("--leave", "beta#1, alpha#2");
+  assert.equal(r.status, 0, r.out?.error);
+  assert.equal(r.out.findings, 0, "a refuted reference may be named too");
+});
+
+test("a review without a lens set gives its findings by --from, and its reader answers in the same shape", () => {
+  const f = fixture();
+  const dir = ".devcycle/review/standalone";
+  const lenses = [{ key: "alpha", findings: [FINDING] }, { key: "beta", findings: [OTHER] }];
+  const r = f.run("propose-merges", "--dir", dir, "--from", f.payload({ lenses }));
+  assert.equal(r.status, 0, r.out?.error);
+  assert.equal(f.run("record-refutation", "--dir", dir, "--from", f.payload({ verdicts: [verdict(["alpha#1", "beta#1"])] })).status, 0);
+  const bad = f.run("propose-merges", "--dir", dir, "--from", f.payload({ lenses: [{ key: "alpha", findings: [{ ...FINDING, severity: "urgent" }] }] }));
   assert.equal(bad.status, 2);
+  assert.match(bad.out.error, /severity must be one of/);
+  assert.equal(f.run("propose-merges", "--dir", DIR).status, 3, "nothing to read");
+});
+
+test("the lens key previous is reserved", () => {
+  const r = fixture().save([{ key: "previous", charter: "x" }]);
+  assert.equal(r.status, 2);
+  assert.match(r.out.error, /previous/);
+});
+
+test("record-refutation accepts the example verdict playbooks/reviewing-code.md shows the reader", () => {
+  const playbook = readFileSync(new URL("../../playbooks/reviewing-code.md", import.meta.url), "utf8");
+  const example = [...playbook.matchAll(/^ *```json\n([\s\S]*?)^ *```/gm)].map((m) => m[1]).find((block) => block.includes('"verdicts"'));
+  assert.ok(example, "§ 3 shows no complete verdict");
+  const { verdicts } = JSON.parse(example);
+  const refs = verdicts.flatMap((v) => v.finding);
+  const count = {};
+  for (const ref of refs) {
+    const [, key, n] = /^(.*)#(\d+)$/.exec(ref);
+    count[key] = Math.max(count[key] ?? 0, Number(n));
+  }
+  const byLens = Object.fromEntries(Object.entries(count).map(([key, n]) => [key, Array.from({ length: n }, (_, i) => ({ ...FINDING, line: i + 1, needsExecution: true }))]));
+  const t = recorded(byLens);
+  t.propose();
+  const r = t.refute(verdicts);
+  assert.equal(r.status, 0, r.out?.error);
+  assert.deepEqual(new Set(verdicts.map((v) => v.outcome)), new Set(["verified", "refuted"]));
 });
 
 test("a directory outside .devcycle/review/ and a ref git would read as an option are refused", () => {

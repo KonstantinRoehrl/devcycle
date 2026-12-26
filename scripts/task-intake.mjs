@@ -3,6 +3,8 @@
 // evidence line, runs the two report lints a reviewer would otherwise spend a round on, and writes
 // the `report-received` ledger line and the `dispatch` run-record row for the task's latest
 // dispatch. The envelope's `status:` arrives as --status, since the report itself carries none.
+// A report bound for review also starts the task's gate (scripts/early-proof.mjs), so it runs beside
+// the review.
 // With --compose-review, a report bound for review also gets its reviewer brief and dispatch here;
 // task-dispatch resolves the reviewer's model from the task's diff, so the coordinator never reads it.
 // Contract: references/ledger.md § Task scripts; resume rows and retry caps: references/resume.md.
@@ -13,14 +15,16 @@ import { fileURLToPath } from "node:url";
 import platform from "../workflows/lib/platform.js";
 import { atomicWrite } from "./atomic-write.mjs";
 import { authoredClaimsLeg } from "./authored-claims-check.mjs";
+import { startEarlyProof } from "./early-proof.mjs";
 import { gitToplevel } from "./git-identity.mjs";
 import { isMain } from "./is-main.mjs";
 import { field } from "./md-field.mjs";
 import { PLUGIN_ROOT } from "./stage-entry.mjs";
 import { now } from "./stamp.mjs";
 import { dispatch, implementerStartedAt, readDispatchFacts, roundFindingsPath, routeDispatch } from "./task-dispatch.mjs";
+import { proofPaths } from "./task-files.mjs";
 import {
-  UsageError, appendLedgerLine, appendRunRecordOnce, checkIds, latestKeyed, ledgerKey,
+  UsageError, appendLedgerLine, appendRunRecordOnce, checkIds, latestKeyed, ledgerKey, ledgerPlanText,
   nextReviewRound, retryCount, runTaskScript, taskEntries, taskFiles, taskFlags, taskGate, workTreeRoot,
 } from "./task-ledger.mjs";
 
@@ -72,6 +76,19 @@ function constraintsOf(briefText) {
     if (inSection || inLabelBlock) kept.push(line);
   }
   return kept.join("\n").trim();
+}
+
+// The task's gate, started now so its commit need not wait for it. A proof-paths line that does not
+// parse starts nothing: the commit reports it.
+function startTaskProof(root, ledger, task) {
+  let paths;
+  try {
+    paths = proofPaths(ledgerPlanText(ledger) ?? "");
+  } catch (err) {
+    return { started: false, reason: err.message };
+  }
+  const files = taskFiles(ledger, task) ?? new Set();
+  return startEarlyProof({ root, ledger, task, files, gate: taskGate(ledger, task)?.cmd ?? null, proofPaths: paths });
 }
 
 // A report's `- Before:`/`- After:` value is "<path> (exit <n>)" (references/evidence.md § Task report).
@@ -208,12 +225,13 @@ export function intake(argv, cwd = process.cwd()) {
   }
   ledgerLine("complete", reportRel);
   dispatchRow("complete");
+  const earlyProof = startTaskProof(root, ledger, task);
   const orchestrator = flags["--orchestrator"];
   const route = routeDispatch({ role: "reviewer", root, ledger, task, orchestrator, cwd });
   const routing = { reviewModel: route.model, reviewDispatchModel: route.dispatchModel, reviewDecision: route.modelOutcome };
-  if (!flags["--compose-review"]) return { ...base, action: "review", ...routing, appended };
+  if (!flags["--compose-review"]) return { ...base, action: "review", earlyProof, ...routing, appended };
   const review = composeReview({ root, ledger, run, task, cwd, ledgerFlag: flags["--ledger"], orchestrator, reportRel, report: text, dispatched, routing });
-  return { ...base, action: "review", ...review, appended: [...appended, ...review.appended] };
+  return { ...base, action: "review", earlyProof, ...review, appended: [...appended, ...review.appended] };
 }
 
 if (isMain(import.meta.url, process.argv[1])) runTaskScript("task-intake", () => intake(process.argv.slice(2)));

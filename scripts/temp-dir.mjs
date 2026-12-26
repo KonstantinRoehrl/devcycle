@@ -77,21 +77,27 @@ function sweepDeadOwners(root, folder, scope) {
   }
 }
 
-// Sweeps `root` on the first call for it. A failure costs only the later cleanup, never the caller.
+// Removes what dead owners left under `root`, and answers where this process's record goes, or null where
+// none can be kept. A failure costs only the later cleanup, never the caller: for a caller that has just
+// ended an owner and will not wait for a later process's first call.
+export function sweepTempDirs(root = tmpdir()) {
+  try {
+    const folder = ownersFolder(root);
+    if (!folder) return null;
+    const scope = pidScope();
+    sweepDeadOwners(root, folder, scope);
+    return { folder, scope };
+  } catch {
+    return null;
+  }
+}
+
+// Sweeps `root` on the first call for it. With no record the exit handler still covers this process.
 function recordFor(root) {
   if (!records.has(root)) {
-    records.set(root, null);
-    try {
-      const folder = ownersFolder(root);
-      if (folder) {
-        const scope = pidScope();
-        sweepDeadOwners(root, folder, scope);
-        // The random tail keeps worker threads, which share a pid, on records of their own.
-        records.set(root, join(folder, `${scope}-${process.pid}-${Math.random().toString(36).slice(2)}`));
-      }
-    } catch {
-      // No record: the exit handler still covers this process.
-    }
+    const swept = sweepTempDirs(root);
+    // The random tail keeps worker threads, which share a pid, on records of their own.
+    records.set(root, swept && join(swept.folder, `${swept.scope}-${process.pid}-${Math.random().toString(36).slice(2)}`));
   }
   return records.get(root);
 }

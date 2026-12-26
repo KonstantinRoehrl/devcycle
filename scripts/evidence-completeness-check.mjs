@@ -14,6 +14,7 @@ import { readFileSync, existsSync } from "node:fs";
 import { basename, dirname, join, resolve, isAbsolute } from "node:path";
 import { proseLines } from "./authored-claims-check.mjs";
 import { VALID_EVIDENCE_CLASSES, REQUIRED_CHECKS_PATH, readRequiredChecks, missingRequiredChecks } from "./brief-completeness-check.mjs";
+import { beforeFacts, reusedBeforeProblem } from "./capture-evidence.mjs";
 import { parseFlags } from "./cli-flags.mjs";
 import { isMain } from "./is-main.mjs";
 import { TEST_FILE_SUFFIXES } from "./task-files.mjs";
@@ -21,7 +22,7 @@ import { taskGate, workTreeRoot } from "./task-ledger.mjs";
 
 // The evidence contract's version (references/evidence.md's `<!-- evidence-contract-version: N -->`
 // marker is the doc-side twin of this constant).
-export const CONTRACT_VERSION = 2;
+export const CONTRACT_VERSION = 3;
 // The version that introduced the `# devcycle-cmd:` capture header: a capture without one predates
 // that version, so the header-missing error names it rather than the current one.
 const HEADER_SINCE_VERSION = 1;
@@ -29,7 +30,7 @@ const HEADER_SINCE_VERSION = 1;
 const USAGE =
   "usage: node scripts/evidence-completeness-check.mjs <report-file> [--task <id>] [--ledger <path>] [--required-checks <path>]";
 // The report under check and its task's gate: main() sets them before any check below reads them.
-let reportPath, text, classPhrase, cmd, taskArg, requiredChecksArg, gate, cmdIsGate;
+let reportPath, text, classPhrase, cmd, taskArg, requiredChecksArg, ledgerPath, gate, cmdIsGate;
 
 // A report authored in markdown often wraps the class and cmd tokens in backticks for
 // styling; that's cosmetic, not a different command, so every extracted token strips it
@@ -45,11 +46,11 @@ const EVIDENCE_PRESENT_RE = /^-\s*Evidence:/m;
 // #282/#337: the task's gate, read through the one resolver the capture helper uses. The ledger sits
 // at the work-tree root, wherever in the checkout the check runs; outside a git checkout the cwd stands
 // in. A run with no --task, or a cycle planned without a gate, has no gate to compare against.
-function defaultLedgerPath() {
+function checkoutRoot() {
   try {
-    return join(workTreeRoot(), ".devcycle/ledger.md");
+    return workTreeRoot();
   } catch {
-    return resolve(".devcycle/ledger.md");
+    return process.cwd();
   }
 }
 
@@ -347,7 +348,9 @@ function verifyCaptureHeaders(beforeM, afterM, { narrowable = false } = {}) {
     );
     process.exit(1);
   }
-  refuseUnequalHeaders(before, after, narrowable);
+  // A reused before is the whole gate's capture, so a test class pairs it with the after as it does an own
+  // one. A convention one need not match: checkReusedBefore holds it to the gate implying the command.
+  if (narrowable || !isGateCapture(beforeM)) refuseUnequalHeaders(before, after, narrowable);
   return { header: after.header, afterPath: after.path, afterResolved: after.resolved };
 }
 // #75 (cont.): agreeing with each other is not enough — a header narrower than the report's
@@ -386,6 +389,22 @@ function enforceRequiredChecks(commandStr) {
 }
 
 const firstBeforeLine = () => text.matchAll(BEFORE_LINE_RE).next().value;
+const isGateCapture = (lineMatch) => evidencePath(lineMatch).endsWith("-gate.txt");
+
+// A before naming a `-gate.txt` capture is a proof of the base reused as this task's before
+// (references/evidence.md § File-backed evidence), judged by the conditions the capture helper reuses on.
+function checkReusedBefore() {
+  const line = firstBeforeLine();
+  if (!line || !isGateCapture(line)) return;
+  const before = captureHeaderOrExit(line, "before");
+  const problem = gate
+    ? reusedBeforeProblem(checkoutRoot(), before.resolved, beforeFacts(ledgerPath, taskArg, gate, cmd))
+    : `${before.path} is a gate capture, and no gate resolves for the task to judge its reuse (run with --task <id>)`;
+  if (problem) {
+    console.error(`evidence-completeness-check: ${problem}`);
+    process.exit(1);
+  }
+}
 
 // The gate-equality and failure-attribution checks print every finding they collect and exit once at
 // the end, so one intake bounce names all of them; the checks below keep their first-failure exits.
@@ -570,7 +589,8 @@ function main(argv) {
     process.exit(1);
   }
 
-  gate = taskArg ? taskGate(ledgerArg ? resolve(ledgerArg) : defaultLedgerPath(), taskArg) : null;
+  ledgerPath = ledgerArg ? resolve(ledgerArg) : join(checkoutRoot(), ".devcycle/ledger.md");
+  gate = taskArg ? taskGate(ledgerPath, taskArg) : null;
   if (taskArg && !gate)
     console.log(
       `evidence-completeness-check: notice — no gate command resolves for task ${taskArg} (no plan in the ledger, or no gate for this task in it); the gate comparison is skipped`,
@@ -601,6 +621,7 @@ function main(argv) {
   requireExitStatuses();
   checkGateEquality();
   checkFailureAttribution();
+  checkReusedBefore();
 
   if (classPhrase.startsWith("convention")) checkConventionReport();
   if (/^(red-green|green-green)\b/.test(classPhrase)) checkTestClassReport();

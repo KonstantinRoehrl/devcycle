@@ -7,7 +7,11 @@ disable-model-invocation: true
 
 Observe → propose → confirm → land. One loop.
 
-Resolve knobs first, per `${CLAUDE_PLUGIN_ROOT}/references/config.md` § Knob channel — run this exactly as rendered:
+Resolve knobs first, per the knob channel
+`node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/config.md knob-channel`
+prints.
+
+Run the resolver below exactly as rendered:
 
 ```
 node "${CLAUDE_PLUGIN_ROOT}/scripts/resolve-knobs.mjs" \

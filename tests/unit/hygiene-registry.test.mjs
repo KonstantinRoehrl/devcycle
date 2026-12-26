@@ -46,6 +46,12 @@ test("every executing-capable tool keeps a read-only invocation", () => {
         assert.ok(!inv.args.some((a) => ["--fix", "--write", "--with-metadata", "--output-file"].includes(a)), `${t.id}/${inv.id}`);
 });
 
+test("every pinned tool says when its version was last checked, and only a pinned tool does", () => {
+  expectError((r) => { delete tool(r, "knip").checkedOn; }, /^tools\[knip\]\.checkedOn: /);
+  expectError((r) => { tool(r, "knip").checkedOn = "2026-02-30"; }, /^tools\[knip\]\.checkedOn: /);
+  expectError((r) => { tool(r, "cargo-check").checkedOn = "2026-11-22"; }, /^tools\[cargo-check\]\.checkedOn: /);
+});
+
 test("validateRegistry names each violation by path", () => {
   expectError((r) => { tool(r, "knip").stacks = ["cobol"]; }, /^tools\[knip\]\.stacks: /);
   expectError((r) => { tool(r, "tsc").kinds = ["no-such-kind"]; }, /^tools\[tsc\]\.kinds: /);

@@ -6,7 +6,7 @@ import { spawnSync } from "node:child_process";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { commitAll, makeRepo, writeInto, BUDGET_STYLE_GATE_RULES } from "./helpers.mjs";
 import { repoSlug, gitToplevel } from "../../scripts/run-record.mjs";
-import { planDigest } from "../../scripts/plan-check.mjs";
+import { findingLines, planDigest } from "../../scripts/plan-check.mjs";
 import { fileURLToPath } from "node:url";
 
 const SCRIPT = fileURLToPath(new URL("../../scripts/plan-check.mjs", import.meta.url));
@@ -287,7 +287,7 @@ test("a guard note alone leaves plan-check passing, counted by default and liste
   assert.match(quiet.stderr, /^plan-check: briefCompleteness: 1 note\(s\) — rerun with --verbose to list them$/m);
   const loud = run(p, { args: ["--verbose"] });
   assert.equal(loud.status, 0, loud.stderr);
-  assert.match(loud.stderr, /^plan-check: briefCompleteness: Task 2: prescribes `git worktree add \.\.\/wt`, which the dispatch guard denies an implementer — .*\(worktree\)\./m);
+  assert.match(loud.stderr, /^plan-check: briefCompleteness: Task 2: prescribes `git worktree add \.\.\/wt`, which the dispatch guard denies an implementer — .*\(worktree\): `git worktree list` reads\./m);
 });
 
 test("a red-green task creating a source file with no stub trips only briefCompleteness, with a guard note listed beside it", () => {
@@ -398,4 +398,51 @@ test("every gate-ran event carries the digest of the plan it checked", () => {
   const events = gateRan(text);
   assert.equal(events.length, 1);
   assert.equal(events[0].planDigest, planDigest(text));
+});
+
+// Findings that repeat one message over many files share a line, and every file stays named (#697).
+const omits = (file, fixture) => ({ leg: "gateRules", text: `Task 1 edits ${file} but its Files omit ${fixture} — add it` });
+
+test("findingLines: three findings with one message print it once and name every file", () => {
+  const found = [omits("references/a.md", "tests/fixtures/x.json"), omits("references/a.md", "tests/fixtures/y.json"), omits("references/b.md", "tests/fixtures/x.json")];
+  assert.deepEqual(findingLines(found), [
+    "gateRules: Task 1 edits <1> but its Files omit <2> — add it — 3 findings, <1> · <2>: references/a.md · tests/fixtures/x.json; references/a.md · tests/fixtures/y.json; references/b.md · tests/fixtures/x.json",
+  ]);
+});
+
+test("findingLines: two alike findings, another leg's, and ones that differ in more than a path stay as they are", () => {
+  const two = [omits("references/a.md", "x.json"), omits("references/b.md", "x.json")];
+  assert.deepEqual(findingLines(two), two.map((f) => `${f.leg}: ${f.text}`));
+  const legs = [omits("a.md", "x.json"), omits("b.md", "x.json"), { ...omits("c.md", "x.json"), leg: "blastRadius" }];
+  assert.deepEqual(findingLines(legs), legs.map((f) => `${f.leg}: ${f.text}`));
+  const tasks = [1, 2, 3].map((n) => ({ leg: "briefFacts", text: `Task ${n}: "src/a.txt" is gone` }));
+  assert.deepEqual(findingLines(tasks), tasks.map((f) => `${f.leg}: ${f.text}`));
+  const pathless = [1, 2, 3].map(() => ({ leg: "proportion", text: "the plan is too long" }));
+  assert.deepEqual(findingLines(pathless), pathless.map((f) => `${f.leg}: ${f.text}`));
+});
+
+test("cli: a file many others reference fails with one line that names each of them", () => {
+  const repo = realpathSync(makeRepo());
+  writeInto(repo, "lib/core.mjs", "export const core = 1;\n");
+  const users = ["one", "two", "three", "four"].map((n) => writeInto(repo, `lib/${n}.mjs`, 'import { core } from "./core.mjs";\nexport default core;\n') && `lib/${n}.mjs`);
+  commitAll(repo, "init");
+  const r = run(plan(task(1, ["lib/core.mjs"]) + task(2, ["src/b.txt"])), { repo, args: ["--only", "blastRadius"] });
+  assert.equal(r.status, 1);
+  const lines = r.stderr.trim().split("\n").filter((l) => l.startsWith("plan-check: blastRadius: Task 1"));
+  assert.equal(lines.length, 1, r.stderr);
+  for (const user of users) assert.ok(lines[0].includes(user), `${user} is missing from: ${lines[0]}`);
+});
+
+test("cli: the override notes a failing run lists share a line as findings do, reason and files included", () => {
+  const repo = realpathSync(makeRepo());
+  writeInto(repo, "lib/core.mjs", "export const core = 1;\n");
+  const users = ["one", "two", "three", "four"].map((n) => `lib/${n}.mjs`);
+  for (const user of users) writeInto(repo, user, 'import { core } from "./core.mjs";\nexport default core;\n');
+  commitAll(repo, "init");
+  const cleared = task(1, ["lib/core.mjs"]).replace("**Lessons:**", "**Lessons:**\n\n- Blast-radius override: lib/core.mjs — its export stays");
+  const r = run(plan(cleared + task(2, ["src/b.txt"])), { repo, args: ["--only", "blastRadius", "--verbose"] });
+  assert.equal(r.status, 0, r.stderr);
+  const lines = r.stderr.trim().split("\n").filter((l) => l.includes("its export stays"));
+  assert.equal(lines.length, 1, r.stderr);
+  for (const user of users) assert.ok(lines[0].includes(user), `${user} is missing from: ${lines[0]}`);
 });

@@ -11,7 +11,7 @@ import { join, dirname } from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { findStateFile } from "./lib/find-state-file.mjs";
-import { INTEGRATION_BRANCHES, defaultBranches } from "../scripts/branch-names.mjs";
+import { INTEGRATION_BRANCHES, USUAL_DEFAULT_BRANCHES, defaultBranches } from "../scripts/branch-names.mjs";
 import { parseCut } from "../scripts/branch-landed.mjs";
 
 const RUN_RECORD = fileURLToPath(new URL("../scripts/run-record.mjs", import.meta.url));
@@ -69,7 +69,7 @@ function changedLines(git, point) {
 function measuredBase(git, repoRoot, head, { recorded, parent }) {
   // main/master trail the resolved default rather than replacing it: origin/HEAD can name a branch
   // this clone cannot resolve.
-  const shared = [...new Set([...INTEGRATION_BRANCHES, ...defaultBranches(repoRoot), "main", "master"])];
+  const shared = [...new Set([...INTEGRATION_BRANCHES, ...defaultBranches(repoRoot), ...USUAL_DEFAULT_BRANCHES])];
   const branch = git("rev-parse", "--abbrev-ref", "HEAD");
   if (!branch || shared.includes(branch)) return null;
 

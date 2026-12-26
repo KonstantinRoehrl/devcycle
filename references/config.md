@@ -5,8 +5,8 @@ that needs any of this names this file and does not restate it.
 
 ## Knob resolution
 
-Knob values reach stages through the channel below, each read by the stage
-playbook that consumes it (gitPolicy by `playbooks/finishing-the-cycle.md`,
+Each stage playbook reads its knobs through the channel below
+(gitPolicy by `playbooks/finishing-the-cycle.md` and the git guard,
 docTrackingPolicy by every stage that writes an artifact — § Doc tracking below owns which —
 models and the on-device gate by their stages).
 
@@ -52,7 +52,7 @@ stages through one channel:
   `executionMode`, `driveWatch` and `drivePlugins`, which `scripts/wave-setup.mjs`
   takes from the fresh line its `--knobs` argument carries — `executionMode` choosing the run's mode
   only while the state file has no `drive:` row, and whether a start is confirmed throughout
-  (`references/drive.md` § Drive actions).
+  (`references/drive.md` § The drive row).
 - **Drift notice.** Values are global. Where the state file's `configured:` line records a KEY=VALUE list, `/devcycle:cycle`
   and `/devcycle:continue` rerun their final resolver invocation with
   `--compare '<that configured: line>'` appended, and for each key it prints show the repo's

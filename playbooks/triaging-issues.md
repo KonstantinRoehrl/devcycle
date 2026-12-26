@@ -62,4 +62,4 @@ Run `next` and write the new report to the path `next` prints, so a same-day rer
 
 ## Cost
 
-Decompose and classify run as one read-only dispatch over the `needsDecompose` issues only, at the tier `${CLAUDE_PLUGIN_ROOT}/references/delegation.md` § Research dispatches gives issue intake. Verification runs at the session tier, and only on the set § Verify names, so an unchanged rerun costs a fraction of a first run.
+Decompose and classify run as one read-only dispatch over the `needsDecompose` issues only, at the tier `node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/delegation.md research-dispatches` prints for issue intake. Verification runs at the session tier, and only on the set § Verify names, so an unchanged rerun costs a fraction of a first run.

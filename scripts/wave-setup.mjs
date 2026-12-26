@@ -3,13 +3,15 @@
 // resume-check, the knob comparison, the branch verdict, the depth probe, the plan's overview, the
 // ledger slot and the drive action, then every current-wave task's position per references/resume.md
 // § Resuming a wave's per-task position with its brief inputs until it is committed, and the next
-// implementer dispatches — one JSON object on stdout. It never appends the run's session row: the
-// hooks module (hooks/devcycle-mod.mjs) joins a session to its run only when it sees that append as a
-// main-loop Bash call of its own, so commands/continue.md keeps it so.
+// implementer dispatches — one JSON object, written whole to DETAIL_FILE beside the state file and
+// trimmed on stdout. It never appends the run's session row: the hooks module (hooks/devcycle-mod.mjs)
+// joins a session to its run only when it sees that append as a main-loop Bash call of its own, so
+// commands/continue.md keeps it so.
 import { readFileSync } from "node:fs";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import { spawnSync } from "node:child_process";
 import { isMain } from "./is-main.mjs";
+import { atomicWrite } from "./atomic-write.mjs";
 import { UNREADABLE_PLUGIN_VERSION, installedVersion } from "./verification.mjs";
 import { field } from "./md-field.mjs";
 import { describe } from "./find-state-files.mjs";
@@ -471,13 +473,52 @@ export function waveSetup(opts) {
   return readSetup({ ...opts, settle: (checked) => settleFormat(abs, { checked, answer: formatAnswer, driven: drive }) });
 }
 
+export const DETAIL_FILE = "wave-setup.json";
+
+// A stop and an attach are acted on as they stand. Beside a running driver the detail file is also the
+// driven session's, which an attaching session must not overwrite.
+const trimmable = (result) => result.action !== "stop" && result.drive?.action !== "attach";
+
+// The CLI's print: the fields the next step acts on, `detail` naming the file that holds the whole result.
+export function printedSetup(result, detail) {
+  if (!trimmable(result) || !detail) return result;
+  const { state, depth, dispatchable, drive: { result: driver, ...drive }, overview: { perWave, ...overview } } = result;
+  const uncommitted = result.tasks.filter((t) => t.next !== "done");
+  const sharedGate = uncommitted.length > 0 && uncommitted.every((t) => t.gateCmd === uncommitted[0].gateCmd);
+  return {
+    ...result,
+    detail,
+    state: { ...state, knobsLine: state.knobsLine ? "recorded" : null },
+    depth: depth?.reset.action === "continue" ? { reset: { action: "continue" } } : depth,
+    tasks: result.tasks.map(({ evidence, gateCmd, ...task }) => sharedGate || gateCmd === undefined ? task : { ...task, gateCmd }),
+    ...(sharedGate && { gateCmd: uncommitted[0].gateCmd }),
+    dispatchable: dispatchable.map((d) => d.task),
+    drive: driver?.next === "none" ? drive : { ...drive, result: driver },
+    // Only the drive step's start path prints the per-wave lines.
+    overview: result.action === "drive" ? { ...overview, perWave } : overview,
+  };
+}
+
+// The written file's path, or null when nothing was written and the print has to carry everything.
+function writeDetail(result, statePath) {
+  if (!trimmable(result)) return null;
+  const path = join(dirname(resolve(statePath)), DETAIL_FILE);
+  try {
+    atomicWrite(path, JSON.stringify(result) + "\n");
+    return path;
+  } catch {
+    return null;
+  }
+}
+
 const FLAGS = { "--state": "value", "--drive": "none", "--knobs": "value", "--ledger": "value", "--format-answer": "value" };
 
 function cli(argv) {
   const flags = taskFlags(argv, FLAGS, ["--state"]);
   const formatAnswer = flags["--format-answer"] ?? null;
   if (formatAnswer !== null && formatAnswer !== "yes" && formatAnswer !== "no") throw new UsageError(`--format-answer takes yes or no, got ${JSON.stringify(formatAnswer)}`);
-  return waveSetup({ statePath: flags["--state"], drive: flags["--drive"] === true, knobsLine: flags["--knobs"] ?? null, ledgerPath: flags["--ledger"] ?? null, formatAnswer });
+  const result = waveSetup({ statePath: flags["--state"], drive: flags["--drive"] === true, knobsLine: flags["--knobs"] ?? null, ledgerPath: flags["--ledger"] ?? null, formatAnswer });
+  return printedSetup(result, writeDetail(result, flags["--state"]));
 }
 
 if (isMain(import.meta.url, process.argv[1])) runTaskScript("wave-setup", () => cli(process.argv.slice(2)));

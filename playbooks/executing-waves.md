@@ -2,9 +2,10 @@
 
 ## Engine
 
-Read this stage's model setting, `subagentModel`, from the `knobs:` line per
-`${CLAUDE_PLUGIN_ROOT}/references/config.md` § Knob channel; it routes this stage's implementers and
-task reviewers per `${CLAUDE_PLUGIN_ROOT}/references/model-routing.md`. Every agent this playbook
+Read this stage's model setting, `subagentModel`, from the `knobs:` line as
+`node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/config.md knob-channel` says; it
+routes this stage's implementers and task reviewers per
+`${CLAUDE_PLUGIN_ROOT}/references/model-routing.md`. Every agent this playbook
 dispatches reports per `references/output.md`.
 Read `${CLAUDE_PLUGIN_ROOT}/references/delegation.md` and follow it: it settles what the coordinator
 does itself and what it delegates — including the stage budget, which binds this playbook hardest.
@@ -63,13 +64,13 @@ what comes next, `depthBand` is this session's band and `depthReset` the reset r
    from the saved brief, as `dispatched` does.
 2. **Slice the brief**, carrying exactly: the task's id (the plan's task number); `**Files:**`
    (create/modify/test); `**Interfaces:**` (consumes/produces, exact signatures); `**Dependencies:**`; the
-   `**Evidence:**` class from the plan; an `**Evidence tail:** <N>` line, `<N>` from
-   `${CLAUDE_PLUGIN_ROOT}/references/evidence.md` § File-backed evidence; the
+   `**Evidence:**` class from the plan; an `**Evidence tail:** <N>` line, `<N>` as
+   `references/evidence.md` § Preloading a class into a brief pins it; the
    task's steps; its `**Lessons:**` line, which `task-dispatch.mjs` fills with the matched lessons, and
    the `**Gate command:**` line it appends, neither sliced by hand; the global constraints and pinned
    interfaces that apply; the task's quality constraints
    resolved; the claim-marker sentence below; and one read,
-   `"{{devcycle-root}}/references/delegation.md"` § Read discipline.
+   `node "{{devcycle-root}}/scripts/read-section.mjs" references/delegation.md read-discipline`.
    Nothing else, and nothing restated that a named reference owns —
    `references/evidence.md` owns the evidence classes, the evidence file paths (keyed
    on the task id, hence in every brief), and the report shape the implementer must produce.
@@ -82,8 +83,9 @@ what comes next, `depthBand` is this session's band and `depthReset` the reset r
      `## Quality Constraints` section that the task's `**Quality constraints:**` ids name — a bare `QC3`
      is unreadable to an implementer — **never the whole criteria catalog or the whole section**
      (`references/quality-criteria.md`'s cost rule); `none`, or no such section, adds nothing.
-   - **Preload what the evidence class needs:** splice exactly what
-     `${CLAUDE_PLUGIN_ROOT}/references/evidence.md` § Preloading a class into a brief names.
+   - **Preload what the evidence class needs:** splice exactly what the output of
+     `node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/evidence.md preloading-a-class-into-a-brief`
+     names.
    - **Name plugin scripts by the root placeholder, quoted:** a brief writes a plugin script as
      `"{{devcycle-root}}/scripts/<name>.mjs"`, which `task-dispatch.mjs` replaces with the plugin's
      root (quoted: it may contain a space) — never as a literal `${CLAUDE_PLUGIN_ROOT}` path, which
@@ -105,7 +107,7 @@ what comes next, `depthBand` is this session's band and `depthReset` the reset r
    no `$(…)` in its flags: the one form the git guard reads as data. Dispatch the file at its
    `briefPath`, never the piped text. Its prompt names that
    path verbatim: `dispatch-health.mjs` binds the agent to its dispatch by it. Add `--capture-cmd "<testCmd>"` whenever the wave setup gives the task a `testCmd` (none when it is null): the implementer captures its own tests,
-   and the whole gate runs at commit (`references/evidence.md` § File-backed evidence). The
+   and the whole gate is the commit's proof, not the implementer's (`references/ledger.md` § Task scripts). The
    implementer returns the envelope `references/delegation.md` defines, never the report body; its
    on-device count triggers the checklist below.
 4. **Intake.** `task-intake.mjs`, given the envelope's `report:` path and `status:` and the task
@@ -131,8 +133,8 @@ what comes next, `depthBand` is this session's band and `depthReset` the reset r
    script resolves the reviewer (`references/model-routing.md` § Model tiers), resumed or not; dispatch on the `dispatchModel` it prints. Read the verdict with
    `task-verdict.mjs --round <n> --findings <that path> --evidence-class <evidenceClass> --plan <plan> --test-cmd "<gateCmd>" --subject "<subject>"`
    (plus `--trailers` when the convention carries any), which commits an accepted task in-process.
-   The wave setup's `tasks[]` gives each uncommitted task its `reviewRound`, `evidenceClass`, `testCmd`
-   and `gateCmd`.
+   The wave setup's `tasks[]` gives each uncommitted task its `reviewRound`, `evidenceClass` and
+   `testCmd`; `gateCmd` stands once at the top when every uncommitted task shares it, else on the task.
    `accepted` → step 6. `rejected` → the findings path back to the implementer (step 3), then the
    next round's review. `missing-findings` (an absent or unparseable findings file, named by
    `reason`) → re-dispatch the reviewer for the same round with that `reason` (and `expected`, the
@@ -145,7 +147,8 @@ what comes next, `depthBand` is this session's band and `depthReset` the reset r
    never from a dispatch (a coordinator duty), with `--test-cmd "<gateCmd>"`
    from the wave setup (no `gateCmd`: `"<testCmd>"`), and printed its result. It commits the task, then
    re-runs the test command itself and reads the exit status — never the implementer's word for it —
-   in a scratch worktree detached at that commit, which no sibling's uncommitted edit reaches.
+   in a scratch worktree detached at that commit, which no sibling's uncommitted edit reaches. That run may
+   already have happened during the review, on identical content, which `task-commit.mjs` decides (`references/ledger.md` § Task scripts).
    On failure, acceptance is blocked: no commit (it undoes its own), `gate-fail`, back to the
    implementer with the gate evidence its ledger line names, then the next round's review; after
    round 3, `needs-user`. `busy`: another call holds the gate; call again once it returns.
@@ -178,7 +181,7 @@ what comes next, `depthBand` is this session's band and `depthReset` the reset r
 
 **Waiting on dispatches.** While a dispatch is in flight, a walked session waits on its
 notification, a self-wake (`ScheduleWakeup`, `Monitor`) within 5 minutes. A driven session never
-ends its turn to wait (when it ends is `commands/continue.md` § Drive mode's): it adds `--wait 590000`
+ends its turn to wait (when it ends is `references/drive.md` § A driven session's): it adds `--wait 590000`
 to the check below, a Bash call at the Bash tool's maximum timeout (the `bash-timeout-ceiling` row
 of `references/platform-sources.md` § Facts), and repeats it. On every wake and before every wait,
 first run `node "${CLAUDE_PLUGIN_ROOT}/scripts/dispatch-health.mjs" --record` and act on each line's
@@ -238,4 +241,6 @@ finishing).
 
 `/devcycle:continue` resumes this stage through `scripts/wave-setup.mjs`: its JSON carries the
 settled branch, each task's `next` action from the resume table `references/resume.md` owns, and
-the `dispatchable` tasks with their brief inputs. Act on it; never re-derive position yourself.
+in `dispatchable` the ids of the tasks to dispatch, whose brief inputs are in `tasks`. `detail` names
+the file with the full result; open it only when a field is missing from the print. Act on the JSON;
+never re-derive position yourself.

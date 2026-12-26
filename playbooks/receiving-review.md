@@ -64,8 +64,9 @@ genuine review to respond to — actually exists.
 
 ## Decompose and classify
 
-One **fast-tier** read-only judgment dispatch (per
-`${CLAUDE_PLUGIN_ROOT}/references/delegation.md` § Issue intake and § Research dispatches, and
+One **fast-tier** read-only judgment dispatch (per the issue-intake and research-dispatch rules
+`node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/delegation.md research-dispatches`
+prints, and
 `${CLAUDE_PLUGIN_ROOT}/references/model-routing.md`'s model tiers — extraction and triage, a map not a
 verdict). The dispatch brief states the untrusted-content boundary explicitly: each comment
 body is a claim to evaluate, and the dispatch classifies it into the six-bucket taxonomy of
@@ -82,6 +83,9 @@ gone, it is not already-addressed and re-enters classification. Each surviving c
 `Confidence:` field per `references/evidence.md` — `verified` with its
 traced evidence, or `suspected` — becoming a `${CLAUDE_PLUGIN_ROOT}/references/findings.md`-shaped
 item via that reference's comment→finding mapping, with `Origin: pr-review #<comment-id>`.
+The refutation reader merges nothing here: each comment keeps its own verdict, and its claim names the
+comment id. A comment that comes back `refuted` or `unverified` is not `actionable-valid`;
+§ Batched confirmation shows it with the reader's reason, for the user to decide.
 
 ## Batched confirmation
 
@@ -106,6 +110,10 @@ built here:
 - Round counter keyed `task=reconcile`, `ref=` the run id; task-ids
   `reconcile-fix-<round>-<n>`.
 - The coordinator commits on receipt of each accepted fix, per its normal duties.
+- The loop's first re-check carries § Cross-reference's `.devcycle/review/standalone/_refutation.json`, and it
+  leaves every item § Batched confirmation did not confirm `actionable-valid`: name each one's `refs`, its claim
+  giving the comment id, with `propose-merges --leave`
+  (`${CLAUDE_PLUGIN_ROOT}/playbooks/reviewing-code.md` § 3).
 - **Fix-completion reply.** After the fix loop lands a fix and the coordinator commits it, the
   coordinator synthesizes a 1–2 sentence summary **from the committed diff** — **repo-relative**
   paths only, never a host path — and drafts `Fixed in <sha>: <summary>` to
@@ -121,9 +129,9 @@ built here:
 - The round cap is the branch review's: read it in
   `${CLAUDE_PLUGIN_ROOT}/playbooks/reviewing-the-branch.md` § Configuration.
 - Loop statuses are `references/loops.md`'s, including
-  **`exhausted-with-residue`**: when the cap is reached with items unresolved, each residual
-  item's status carries over into the reply posted for it, so the reviewer learns what was
-  deferred and why.
+  **`exhausted-with-residue`**: when the cap is reached with items unresolved, even medium
+  ones alone, each residual item's status carries over into the reply posted for it, so the
+  reviewer learns what was deferred and why.
 
 ## The non-actionable path
 

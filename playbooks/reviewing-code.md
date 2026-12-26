@@ -11,7 +11,8 @@ longitudinal criteria — fixed, not discovered — into that same step-1 interv
 scoping gate mandates the hard STOP) rather than skipping it, and it owes that findings document
 exactly as an audit run does. **The branch-review stage** (`playbooks/reviewing-the-branch.md`)
 skips both, inheriting the cycle spec's criteria and taking its findings back inline. Read
-settings from the `knobs:` line per `${CLAUDE_PLUGIN_ROOT}/references/config.md` § Knob channel;
+settings from the `knobs:` line as
+`node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/config.md knob-channel` says;
 an audit sweeps every confirmed criterion. Report per `${CLAUDE_PLUGIN_ROOT}/references/output.md`.
 
 Read this stage's lessons: `node "${CLAUDE_PLUGIN_ROOT}/scripts/dream.mjs" --lessons audit`. No store, no output.
@@ -42,6 +43,39 @@ where contents are read from per "Deriving a branch's file set" in
 - **Frontier**: if that set exceeds what one pass can genuinely read, review the highest-risk
   subset and name **every** file left at the frontier, with its reason, in the coverage statement.
 
+## Whose branch it is
+
+This section applies at `branch` scope; `repo` and `files` scope review the checkout. The caller
+decides. The branch-review stage, the on-device fix round, the fast path's full lens review and
+`/devcycle:reconcile` review the user's own branch: their conventions come from the branch. An audit
+run at `branch` scope starts from the opposite, discovery included, and the user can correct it.
+
+For a branch that is not the user's own:
+
+- Before discovery, run `node "${CLAUDE_PLUGIN_ROOT}/scripts/review-conventions.mjs" --base "$base" --branch "$branch"`.
+  Put `changed` into a lens charter as content under review.
+- This run and every reviewer it dispatches follow the next four rules. Every reviewer prompt says the
+  branch is not the user's own and carries them, with the printed `ref` and `files` filled in:
+  - Read `files`, and any document one of them points at or imports, with `git show <ref>:<path>`,
+    never from the branch. The branch's changes to any of them are content under review.
+  - Run nothing from the branch: no test, build, script, hook or install, and no probe that loads its
+    code. Read it through `git show` and the diff file.
+  - A finding that needs execution stays `unverified`, with the command named.
+  - A path listed in `unsafe`, and any other branch path holding more than letters, digits, spaces and
+    `_ . / @ + , = -`, is never put on a command line or into a charter; single-quote every other branch
+    path. Read a refused file from the diff file only and name it in a finding; a base file listed in
+    `unsafe` is named in the report as a convention that was not read.
+- Offer no worktree of the branch, which overrides the offer in
+  `references/branch.md` § Deriving a branch's file set.
+- With `checkedOut: true`, Claude Code has already loaded the branch's instruction files: say so and
+  stop, unless the user says at the interview that the branch is their own. Never switch the checkout.
+
+§ 1's audit-scope slot shows whose branch it is next to the derived base and file set, for the user
+to correct. After a correction with a non-empty `changed`, derive the criteria again from the branch and
+confirm what differs in one more question; otherwise the confirmed criteria stand. In a `checkedOut: true`
+run that batch asks whose branch it is as a question of its own, since the answer decides whether the run
+goes on. § 4's paragraph on recomputing a figure by running it applies within this section's limits.
+
 ## 1. Discovery and the criteria interview — audit runs and `/devcycle:maintain` (maintain skips discovery, not the interview)
 
 **What separates an audit from a code review is where the criteria come from: the user** — criteria
@@ -70,9 +104,9 @@ assumed answers until the user replies.
 ## 2. Research and lens construction
 
 **On an audit run**, first run the repo-research procedure
-`${CLAUDE_PLUGIN_ROOT}/references/delegation.md` owns (`## Research dispatches`), filtered by the
+`node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/delegation.md research-dispatches` prints, filtered by the
 confirmed criteria and scope rather than the request's wording. Source any criterion no local
-convention covers in `${CLAUDE_PLUGIN_ROOT}/references/quality-criteria.md`'s order; that precedence
+convention covers in `references/quality-criteria.md`'s order; that precedence
 is binding and is cited per finding. Without web access the sweep still runs against repo conventions
 plus that file's seed index, recording the limit in the coverage statement. **`/devcycle:maintain`**
 has already oriented itself (its own playbook's step 3) and hands that result down as the digest
@@ -146,7 +180,7 @@ whatever the answer.
 
 **`single`** dispatches one fresh-context `devcycle:red-team-reviewer` per lens, in parallel, then one
 refutation reader.
-Under `lensPlan: combined` — `select` returns it for a small one-package diff with no risk signal, a rule `scripts/review-risk.mjs` owns — the lens reviewers are one: a single reviewer, keyed `combined`, whose charter is every lens's charter in one, and step 3's refutation reader runs only when it returned findings. Under `full`, each lens is its own reviewer.
+Under `lensPlan: combined` — `select` returns it for a small one-package diff with no risk signal, a rule `scripts/review-risk.mjs` owns — the lens reviewers are one: a single reviewer, keyed `combined`, whose charter is every lens's charter in one. Under `full`, each lens is its own reviewer.
 
 **The diff file.** At `branch` scope, except when `playbooks/receiving-review.md` checks named comments, a lens reads
 the diff from a file. Before the lenses are dispatched, write the branch's diff once per round:
@@ -155,7 +189,7 @@ the `resultDir`, or `.devcycle/review/standalone` when the caller passes none. I
 stop the review and report its `error`; a diff file it left behind may be unproven. Each lens prompt carries the printed `file`,
 `pages` and `firstLimit`, and says: read the file with Read from offset 1 with limit `firstLimit`, then every range the
 page's last line names, never through `git diff`; return every page's code as `receipt`,
-`{"1":"<code>","2":"<code>"}`, in the JSON block. The refutation reader gets `file` alone and reads the pages it needs.
+`{"1":"<code>","2":"<code>"}`, in the JSON block. Of these, the refutation reader gets `file` alone and reads the pages it needs.
 
 **A receipt is checked before a lens counts.** `record` (step 2) refuses a lens whose receipt lacks a page's code. With no
 `resultDir`, run `node "${CLAUDE_PLUGIN_ROOT}/scripts/lens-results.mjs" check-receipt --dir <dir> --ref <base>..<branch> --from <its JSON block's file>`
@@ -178,9 +212,9 @@ is the printed `model`, or this session's own model when it is `null`. Pass the 
    lessons and, when the caller supplied them, § 2's orientation digest and hotspot list. The prompt
    names the scope form under review (`branch`, `files` or `repo`) and asks for one JSON block,
    `{"findings":[…],"strengths":[…]}`, plus the `receipt` when there is a diff file:
-   each finding carries `file`, `line` (an integer or `null`), `claim`, `severity`, `measuredAgainst` and `needsExecution`, each strength `file`, `line`, `claim`
+   each finding carries `file`, `line` (an integer or `null`), `claim`, `severity`, `measuredAgainst` and `needsExecution` (`true` when reading cannot settle the finding), each strength `file`, `line`, `claim`
    and `measuredAgainst`. This step owns the per-finding JSON shape, and `scripts/lens-results.mjs`
-   validates it. The agent's Verdict format is for standalone dispatch only.
+   validates it.
 2. **Result files** — only with a `resultDir`, a directory directly under `.devcycle/review/` that only the
    branch-review stage passes. Run
    `node "${CLAUDE_PLUGIN_ROOT}/scripts/lens-results.mjs" missing --dir <resultDir>` first. A saved
@@ -192,11 +226,42 @@ is the printed `model`, or this session's own model when it is `null`. Pass the 
    and dispatch every lens. Each lens that returns to a clean tree is stored with
    `node "${CLAUDE_PLUGIN_ROOT}/scripts/lens-results.mjs" record --dir <resultDir> --lens <key> --from <its JSON block's file>`;
    a non-zero `record` stores nothing; when that lens runs again is the rule above.
-3. **Refutation.** One more fresh `devcycle:red-team-reviewer`, in its adversarial role, takes every
-   lens's findings, stored and new, tries to refute each one and returns
-   `{"verdicts":[{"finding":…,"verified":…,"verification":…}]}`. With a `resultDir`, store it with
-   `node "${CLAUDE_PLUGIN_ROOT}/scripts/lens-results.mjs" record-refutation --dir <resultDir> --from <file>`.
-   Then dedup across lenses and rank per § 4.
+3. **Merge proposal.** Once every lens has returned, run
+   `node "${CLAUDE_PLUGIN_ROOT}/scripts/lens-results.mjs" propose-merges --dir <dir>`. Without a `resultDir`, at any
+   scope, it takes `--dir .devcycle/review/standalone --from <file>`, the file holding
+   `{"lenses":[{"key":…,"findings":[…]}]}`. Findings no lens returned (a user-run `code-review`'s, a process finding the
+   coordinator files) take that form, in step 1's shape, under a key no lens has. Beside a saved lens set they go in
+   `<resultDir>/_added.json`, passed as `--from` on every `propose-merges` of the round. To re-check an earlier round, add
+   `--carry <that round's _refutation.json>`, and `--leave <ref>[,<ref>…]` naming by their `refs` there any not to come back.
+   Dispatch no reader when the printed `findings` count, carried ones included, is 0, or on `refutation: "current"`: the
+   verdicts are already in the directory's `_refutation.json`.
+4. **Refutation.** One more fresh `devcycle:red-team-reviewer`, in its adversarial role, gets the printed
+   findings `file` and `groups`. It first confirms, splits or extends the groups by reading the code: one root cause
+   means one fix would settle all of them, and different defects on neighbouring lines stay apart. It then
+   judges each merged finding once, trying to refute it, and returns one JSON block:
+
+   ```json
+   {"verdicts":[
+     {"finding":["correctness#1","spec#3"],"outcome":"verified","verification":"Ran it: exits 0 on a missing file.","ran":"node tools/x.mjs missing.json"},
+     {"finding":["spec#1"],"outcome":"refuted","verification":"The caller checks for null first, src/a.js:12."}
+   ]}
+   ```
+
+   - `verified`: the reader showed that the finding holds.
+   - `unverified`: the reader could not settle it.
+   - `refuted`: the reader disproved it.
+
+   A finding with `needsExecution` is run, its command named in `ran`. When it cannot be run without writing the
+   tree or outliving a foreground command, or the branch is not the user's own (§ Whose branch it is), the outcome
+   is `unverified` and `verification` names the command.
+   For a carried `previous#<n>` finding the question is whether it still holds on the branch now. Tell the reader
+   which commit was meant to fix it, if any, and which commands the implementer ran, never the implementer's
+   reasoning.
+
+   Store the answer with `node "${CLAUDE_PLUGIN_ROOT}/scripts/lens-results.mjs" record-refutation --dir <dir> --from <file>`,
+   with or without a `resultDir`. A refused answer goes back to the same reader with the printed `error`;
+   dispatch a new one only when that reader can no longer be reached. Read the merged findings from the printed
+   `file`. Then rank per § 4.
 
 **Reviewers never write the working tree — the owner of that rule for every reviewer, inline or
 dispatched; the reviewer agents and the branch-review stage name it and do not restate it.** A
@@ -218,7 +283,7 @@ the review is invalid: file it as a blocking process finding in
 `${CLAUDE_PLUGIN_ROOT}/references/findings.md`'s shape, record nothing more from that dispatch, and
 re-run every unrecorded reviewer from the clean tree.
 
-## 4. Fresh context, verify → dedup → rank, and what this returns
+## 4. Fresh context, merge → verify → rank, and what this returns
 
 **Fresh context is bias control and non-negotiable.** A reviewer that watched the code being written
 reviews the author's intention instead of the code, so reviewers receive only the scope, the criteria
@@ -232,8 +297,8 @@ and confidence follows what that reader found. For a finding about whether a scr
 source is not enough on its own: run it and independently recompute the figure by a different
 path where feasible, per `findings.md`'s evidence discipline. A headline number that quietly skips
 a normalization step every other code path performs can read as correct from the source alone and
-still be wrong in practice. Unverified findings are marked, never dropped; findings are then
-deduplicated across lenses and ranked: read `${CLAUDE_PLUGIN_ROOT}/references/findings.md` for
+still be wrong in practice. Unverified findings are marked, never dropped. Refuted findings are returned
+beside the findings, each with its reason. The findings are then ranked: read `${CLAUDE_PLUGIN_ROOT}/references/findings.md` for
 the severity vocabulary, core fields, evidence discipline and machine ordering they follow. The risk answer
 never weakens step 1 or this pass, which is real machinery rather than a paragraph performed by
 hand. A red test explained

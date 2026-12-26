@@ -7,7 +7,8 @@ stage never reads this file: it takes its findings back inline at step 4.
 Every finding also carries the **document tier** `references/findings.md` lists — detailed enough to
 start work from that one finding alone: what, where, why, how. The document adds a **coverage
 statement** of what was read and what was not (areas skipped, criteria the evidence was thin for,
-limits the scope imposed; silent truncation must never read as completeness) and a **provenance
+limits the scope imposed; silent truncation must never read as completeness), which also names each
+refuted finding with the reason, one line each, and a **provenance
 header** whose every line is **omitted rather than guessed** when it cannot be determined: the audited
 **branch**, the **sha of the audited content** (that branch's tip at `branch` scope, the sweep's
 checkout HEAD otherwise — never this document's own topic branch, which need not contain the audited
@@ -88,7 +89,8 @@ Orchestration, once the three conditions hold:
    `degraded` and **degrades into the review summary body**, never dropped.
 4. **Draft each body through the comment-body contract** — read the `## The comment-body contract`
    subsection of `${CLAUDE_PLUGIN_ROOT}/references/review-comments.md` and draft to the body shape and
-   attribution footer it pins; this step does not restate them.
+   attribution footer it pins; this step does not restate them. The body for a merged finding names
+   its other locations.
 5. **Screen every draft** — inline bodies and the summary body alike — by writing each body to a temp
    file and screening it with `node "${CLAUDE_PLUGIN_ROOT}/scripts/redaction-check.mjs" --file
    <draft> --repo <owner/name>`, the PR's own repo; a body that would leak a host path or secret is

@@ -1129,7 +1129,7 @@ function contextBudget(ctx) {
   // 15. Measured context against committed ceilings, one-way: a figure above its ceiling fails, a
   //     figure at or below it passes — neither a trim nor growth inside the headroom needs a fixture
   //     edit, and a raise is a decision.
-  //     Per entry point (a command, a skill or a playbook): its own bytes
+  //     Per entry point (a command, a skill, a playbook or an agent): its own bytes
   //     plus every reference reachable from it through ${CLAUDE_PLUGIN_ROOT} citations, in
   //     tests/fixtures/context-budget.json; a high-fan-in reference's own bytes, same file; and each
   //     entry point's all-hops closure where tests/fixtures/surface-budget.json holds an

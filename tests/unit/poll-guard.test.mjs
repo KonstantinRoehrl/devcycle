@@ -1,10 +1,13 @@
 // hooks/lib/poll-guard.mjs: a guarded devcycle dispatch may not wait on evidence in an until/while loop
-// that sleeps — the #385 hang — while the main thread and every other agent are untouched.
+// that sleeps — the #385 hang — nor may any subagent inside an open cycle (#732); the main thread may.
 import test from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { isPollLoop, pollDenyTail, POLL_DENY_TAIL, REVIEWER_POLL_DENY_TAIL } from "../../hooks/lib/poll-guard.mjs";
 import { fileURLToPath } from "node:url";
+import { makeTempDir } from "../../scripts/temp-dir.mjs";
 
 const HOOK = fileURLToPath(new URL("../../hooks/block-destructive-git.mjs", import.meta.url));
 const POLL = 'until grep -q "^# exit" .devcycle/evidence/5-after.txt; do sleep 5; done';
@@ -97,8 +100,8 @@ test("wrappers, shells and text around a sleep stay allowed unless a poll loop h
   ]) assert.equal(isPollLoop(c), false, c);
 });
 
-function hook(agentType, command, options = {}) {
-  const r = spawnSync(process.execPath, [HOOK], { input: JSON.stringify({ agent_type: agentType, cwd: process.cwd(), tool_input: { command } }), encoding: "utf8", ...options });
+function hook(agentType, command, { input = {}, ...options } = {}) {
+  const r = spawnSync(process.execPath, [HOOK], { input: JSON.stringify({ agent_type: agentType, cwd: process.cwd(), tool_input: { command }, ...input }), encoding: "utf8", ...options });
   assert.equal(r.signal, null, "the hook must answer before the timeout kills it");
   return r.stdout ? JSON.parse(r.stdout).hookSpecificOutput : null;
 }
@@ -114,11 +117,26 @@ test("every guarded origin's poll loop is denied", () => {
     assert.equal(hook(origin, POLL)?.permissionDecision, "deny", origin);
 });
 
-test("the main thread and an unguarded agent may still loop", () => {
+// A subagent that is not devcycle's is guarded only inside an open cycle, so its folder decides.
+const exploreIn = (cwd) => ({ input: { agent_id: "agent-1", cwd } });
+
+test("the main thread, and an agent that is not devcycle's outside a cycle, may still loop", () => {
+  const outside = makeTempDir("devcycle-poll-guard-");
   for (const c of LOOP_FORMS) {
     assert.equal(hook("", c), null, c);
-    assert.equal(hook("Explore", c), null, c);
+    assert.equal(hook("Explore", c, exploreIn(outside)), null, c);
   }
+});
+
+test("an agent that is not devcycle's may not poll inside an open cycle (#732)", () => {
+  const cwd = makeTempDir("devcycle-poll-guard-");
+  mkdirSync(join(cwd, ".devcycle"));
+  writeFileSync(join(cwd, ".devcycle", "state.md"), "# devcycle state\n- stage: execution\n");
+  const out = hook("Explore", POLL, exploreIn(cwd));
+  assert.equal(out?.permissionDecision, "deny");
+  const [refusal] = out.permissionDecisionReason.split(" command: ");
+  assert.match(refusal, /a subagent \(Explore\) may not poll in an until\/while loop that sleeps.*foreground with the Bash tool's timeout: 600000/);
+  assert.doesNotMatch(refusal, /\bgit\b/);
 });
 
 test("a 200 KB command full of loop keywords gets the hook's answer within seconds", () => {

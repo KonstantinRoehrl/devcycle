@@ -14,6 +14,7 @@ import { gitToplevel, repoSlug } from "../../scripts/run-record.mjs";
 import { taskEntries, verifiedFailures } from "../../scripts/task-ledger.mjs";
 import { provesGreen } from "../../scripts/commit-proof.mjs";
 import { decisionOutcome } from "../../scripts/hold-answers.mjs";
+import { cancelEarlyProof, startEarlyProof } from "../../scripts/early-proof.mjs";
 import { makeRepo, commitAll, writeInto, sh } from "./helpers.mjs";
 
 const SCRIPT = fileURLToPath(new URL("../../scripts/task-commit.mjs", import.meta.url));
@@ -239,6 +240,26 @@ test("a crash between the commit and its proof: the re-run proves the trailer co
     const again = commitTask(fx, { testCmd: "exit 1" });
     assert.equal(again.out.action, "already-committed", "a commit its capture proves green is not proven again");
     assert.deepEqual(again.out.appended, [], "a second re-run appends nothing");
+    assert.equal(ledgerLines(fx).filter((l) => l.includes("event=committed")).length, 1);
+  } finally {
+    cleanup(fx);
+  }
+});
+
+// git C-quotes such a path wherever a call leaves out -z.
+test("a commit whose path git would quote is found and recorded again after its committed line is lost", () => {
+  const fx = fixture();
+  try {
+    planWith(fx, "src/ä.txt");
+    commitAll(fx.dir, "docs: plan the new file");
+    createFile(fx, "src/ä.txt");
+    const first = commitTask(fx);
+    assert.equal(first.out.action, "committed", JSON.stringify(first.out));
+    const ledger = join(fx.dir, ".devcycle/ledger.md");
+    writeFileSync(ledger, readFileSync(ledger, "utf8").split("\n").filter((l) => !l.includes("event=committed")).join("\n"));
+    const again = commitTask(fx);
+    assert.equal(again.out.action, "already-committed", JSON.stringify(again.out));
+    assert.equal(again.out.sha, first.out.sha);
     assert.equal(ledgerLines(fx).filter((l) => l.includes("event=committed")).length, 1);
   } finally {
     cleanup(fx);
@@ -1281,6 +1302,82 @@ test("a malformed proof-paths line is a usage error before anything is committed
     assert.match(out.error, /\*\*Proof paths:\*\* entry "move dist" is not/);
     assert.equal(head(fx), before);
   } finally {
+    cleanup(fx);
+  }
+});
+
+const early = (fx, gate) => startEarlyProof({
+  root: fx.dir, ledger: join(fx.dir, ".devcycle/ledger.md"), task: "1", files: new Set(["src/a.txt"]), gate, proofPaths: [],
+});
+const counted = (fx, rest) => `echo run >> '${join(fx.home, "runs")}'; ${rest}`;
+const runCount = (fx) => readFileSync(join(fx.home, "runs"), "utf8").trim().split("\n").length;
+const gateText = (fx) => readFileSync(join(fx.dir, ".devcycle/evidence/1-gate.txt"), "utf8");
+
+test("an early proof of the committed content is the commit's proof: the gate runs once", () => {
+  const fx = fixture();
+  try {
+    writeInto(fx.dir, "src/a.txt", "a1\n");
+    const gate = counted(fx, "cat src/a.txt");
+    const started = early(fx, gate);
+    assert.equal(started.started, true, JSON.stringify(started));
+    const { out } = commitTask(fx, { testCmd: gate });
+    assert.deepEqual([out.action, out.gate, out.proof], ["committed", "pass", "early"], JSON.stringify(out));
+    assert.equal(runCount(fx), 1);
+    assert.equal(provesGreen(gateText(fx), out.sha), true, "a resume reads it as the real commit's proof");
+    assert.match(gateText(fx), new RegExp(`\\n# devcycle-proof-early: sha=${started.sha}\\n`));
+    assert.equal(rows(fx).find((r) => r.kind === "commit").proof, "early");
+  } finally {
+    cancelEarlyProof(fx.dir);
+    cleanup(fx);
+  }
+});
+
+test("a file changed after the early proof started is proven again, on what was committed", () => {
+  const fx = fixture();
+  try {
+    writeInto(fx.dir, "src/a.txt", "a1\n");
+    assert.equal(early(fx, "cat src/a.txt").started, true);
+    writeInto(fx.dir, "src/a.txt", "a2\n");
+    const { out } = commitTask(fx, { testCmd: "cat src/a.txt" });
+    assert.deepEqual([out.action, out.proof], ["committed", "fresh"], JSON.stringify(out));
+    assert.match(gateText(fx), /^# devcycle-cmd: cat src\/a\.txt\na2\n/);
+    assert.doesNotMatch(gateText(fx), /devcycle-proof-early/);
+    assert.equal(rows(fx).find((r) => r.kind === "commit").proof, "fresh");
+  } finally {
+    cancelEarlyProof(fx.dir);
+    cleanup(fx);
+  }
+});
+
+test("an early red is the first of the two runs a red gets, and the round is rejected as before", () => {
+  const fx = fixture();
+  try {
+    writeInto(fx.dir, "src/a.txt", "a1\n");
+    const gate = counted(fx, "! grep -q a1 src/a.txt");
+    const parent = head(fx);
+    assert.equal(early(fx, gate).started, true);
+    const { out } = commitTask(fx, { testCmd: gate });
+    assert.equal(out.action, "gate-fail", JSON.stringify(out));
+    assert.equal(runCount(fx), 3, "the early run, one rerun and the parent's");
+    assert.equal(head(fx), parent, "the commit is taken back");
+  } finally {
+    cancelEarlyProof(fx.dir);
+    cleanup(fx);
+  }
+});
+
+test("a narrowed gate never takes an early proof, even when it equals the plan's gate", () => {
+  const fx = fixture();
+  try {
+    writeInto(fx.dir, "src/a.txt", "a1\n");
+    answer(fx, "true");
+    decide(fx, "task-1-review narrow gate: true");
+    assert.equal(early(fx, "true").started, true);
+    const { out } = commitTask(fx, { testCmd: "true", extra: ["--narrow-test-cmd", "true"] });
+    assert.deepEqual([out.action, out.proof], ["committed", "fresh"], JSON.stringify(out));
+    assert.match(gateText(fx), /# devcycle-proof-narrowed: plan gate=true/);
+  } finally {
+    cancelEarlyProof(fx.dir);
     cleanup(fx);
   }
 });
