@@ -914,5 +914,7 @@ test("a brief that quotes the note's marker keeps what is below it, on a first d
   const quoting = `# Brief\n\n${NOTE_MARKER}\n## Earlier attempt\n\n## Constraints\n- none\n`;
   const composed = send(["--role", "implementer"], quoting);
   assert.ok(composed.startsWith(quoting), composed);
+  // The dispatch above starts a new attempt; only a report written after it finishes that one.
+  writeInto(repo, ".devcycle/reports/5.md", "report\n");
   assert.equal(send(["--role", "implementer", "--reattempt"]), composed);
 });
