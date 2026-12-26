@@ -10,7 +10,7 @@ import { withDetachedWorktree } from "./commit-proof.mjs";
 
 export const SHELL_BUILTINS = Object.freeze([":", ".", "[", "alias", "cd", "command", "echo", "eval", "exec", "exit", "export", "false", "printf", "pwd", "read", "set", "shift", "source", "test", "true", "type", "ulimit", "umask", "unset", "wait"]);
 
-const PACKAGE_RUNNERS = new Set(["npm", "pnpm", "yarn"]);
+export const PACKAGE_RUNNERS = new Set(["npm", "pnpm", "yarn"]);
 const ASSIGNMENT_RE = /^[A-Za-z_][A-Za-z0-9_]*=/;
 
 // The words of each `&&`, `||`, `;`, `|` or newline segment of `cmd`, one layer of quotes removed

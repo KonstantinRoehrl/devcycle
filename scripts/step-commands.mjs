@@ -2,9 +2,9 @@
 // a green-green baseline step runs the command its evidence is captured with (a finding), and a step
 // command that runs a gate tool across the repo for a one-package task is reported (a note).
 import { existsSync, readFileSync } from "node:fs";
-import { isAbsolute, join, posix } from "node:path";
+import { isAbsolute, join, posix, resolve } from "node:path";
 import { fieldValue, lineFences, pinnedTestCommand, verificationGate } from "./task-files.mjs";
-import { SHELL_BUILTINS, commandSegments, packageScript, packageScripts } from "./gate-resolve-check.mjs";
+import { PACKAGE_RUNNERS, SHELL_BUILTINS, commandSegments, packageScript, packageScripts } from "./gate-resolve-check.mjs";
 import { packageRoots } from "./review-risk.mjs";
 
 export const SHELL_FENCE_INFO = new Set(["bash", "sh", "zsh", "shell", "console"]);
@@ -57,9 +57,40 @@ const RUNNER_VERBS = new Set(["npm exec", "pnpm exec", "pnpm dlx", "yarn exec", 
 // A script file has no package-scoped form, so an interpreter is a tool only with an option after it.
 const INTERPRETERS = new Set(["node", "deno", "bun", "python", "python3", "ruby", "php"]);
 const SUBCOMMAND_RE = /^[A-Za-z][\w:-]*$/;
+// File housekeeping around a gate's tools: none of it checks the repo.
+const SETUP_COMMANDS = new Set(["mkdir", "rm", "cp", "mv", "touch"]);
+const DIR_OPTIONS = new Set(["--prefix", "--dir", "-C", "--cwd"]);
+const WORKSPACE_OPTIONS = new Set(["--workspace", "-w", "--filter", "-F"]);
+
+// A package-manager segment without the options ahead of its subcommand and script name, the
+// directory they move it to, and whether they point it away from the repo as a whole.
+function managerCall(segment) {
+  const [name, ...rest] = segment;
+  let dir = ".";
+  let narrowed = false;
+  if (!PACKAGE_RUNNERS.has(name)) return { words: segment, dir, narrowed };
+  const words = [name];
+  let i = 0;
+  while (i < rest.length && (words.length === 1 || (words.length === 2 && /^run(-script)?$/.test(words[1])))) {
+    const word = rest[i++];
+    if (!word.startsWith("-")) {
+      words.push(word);
+      continue;
+    }
+    const [option, inline] = word.split("=");
+    // pnpm's -w is --workspace-root: it takes no value.
+    const workspace = WORKSPACE_OPTIONS.has(option) && !(name === "pnpm" && option === "-w");
+    if (!workspace && !DIR_OPTIONS.has(option)) continue;
+    const value = inline ?? rest[i++];
+    if (!workspace) dir = value ?? ".";
+    narrowed = true;
+  }
+  return { words: [...words, ...rest.slice(i)], dir, narrowed };
+}
 
 // A segment's words without its package runner, a package script spelled `<manager> run <script>`.
-function invocation(segment) {
+function invocation(call) {
+  const { words: segment } = managerCall(call);
   let start = RUNNERS.has(segment[0]) ? 1 : RUNNER_VERBS.has(`${segment[0]} ${segment[1]}`) ? 2 : 0;
   if (start) while (segment[start]?.startsWith("-")) start++;
   const words = segment.slice(start);
@@ -70,7 +101,9 @@ function invocation(segment) {
 // The leading words that identify what an invocation runs, or null when it names no tool.
 function toolWords(words, repoRoot) {
   const [name, next] = words;
-  if (!name || SHELL_BUILTINS.includes(name)) return null;
+  if (!name || SHELL_BUILTINS.includes(name) || SETUP_COMMANDS.has(name)) return null;
+  // A package manager's next word is always its subcommand, even where a directory shares the name.
+  if (PACKAGE_RUNNERS.has(name) && packageScript(words) === null) return next ? [name, next] : null;
   // `-m` alone would make every Python module the same tool.
   if (INTERPRETERS.has(name)) return next?.startsWith("-") ? words.slice(0, next === "-m" ? 3 : 2) : null;
   if (packageScript(words) !== null) return words.slice(0, 3);
@@ -78,12 +111,16 @@ function toolWords(words, repoRoot) {
 }
 
 function gateTools(gate, repoRoot) {
-  const scripts = packageScripts(repoRoot);
-  const segments = commandSegments(gate).flatMap((segment) => {
-    const script = packageScript(segment);
-    return script !== null && Object.hasOwn(scripts, script) ? [segment, ...commandSegments(String(scripts[script]))] : [segment];
+  return commandSegments(gate).flatMap((segment) => {
+    const { words, dir } = managerCall(segment);
+    const cwd = resolve(repoRoot, dir);
+    const scripts = packageScripts(cwd);
+    const script = packageScript(words);
+    const tools = [toolWords(invocation(segment), repoRoot)];
+    if (script !== null && Object.hasOwn(scripts, script))
+      tools.push(...commandSegments(String(scripts[script])).map((inner) => toolWords(invocation(inner), cwd)));
+    return tools.filter(Boolean);
   });
-  return segments.map((segment) => toolWords(invocation(segment), repoRoot)).filter(Boolean);
 }
 
 function manifestName(repoRoot, pkg) {
@@ -109,6 +146,7 @@ export function wideCommandNotes(num, block, files, { planText, repoRoot }) {
   const [firstStep] = stepLines(block);
   const commands = new Set(briefCommands(block).filter((c) => c.line >= firstStep).map((c) => c.command));
   const runsGateTool = (command) => commandSegments(command).some((segment) => {
+    if (managerCall(segment).narrowed) return false;
     const words = invocation(segment);
     return tools.some((tool) => tool.every((word, i) => words[i] === word));
   });

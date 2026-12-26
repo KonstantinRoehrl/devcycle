@@ -75,3 +75,43 @@ test("an absolute path or one outside the repo is left out of the package lookup
   assert.deepEqual(wide("npx eslint .", { gate: "npx eslint .", files: ["/etc/foo/bar.md", "../x/y.md"], repoRoot }), []);
   assert.equal(wide("npx eslint .", { files: ["/etc/foo/bar.md", "packages/web/src/view.ts"] }).length, 1);
 });
+
+const noted = (gate, command, extra) => wide(command, { gate, repoRoot: monorepo(extra) }).length;
+
+test("options before a package manager's subcommand, or file housekeeping, leave other commands of that executable alone", () => {
+  for (const [gate, ...commands] of [
+    ["npm --prefix web run lint && npm --prefix web test", "npm ci", "npm run db:seed", "npm --version"],
+    ["pnpm -r test", "pnpm install", "pnpm run db:seed", "pnpm --version"],
+    ["yarn --cwd web test", "yarn install", "yarn db:seed"],
+    ["npm --version && npm test", "npm ci"],
+    ["pnpm build", "pnpm install"],
+    ["mkdir -p tmp && node --test", "mkdir -p out"],
+  ])
+    for (const command of commands) assert.equal(noted(gate, command, { "build/out.js": "" }), 0, `${gate} / ${command}`);
+});
+
+test("options before a package manager's subcommand do not hide the subcommand", () => {
+  for (const [gate, command] of [
+    ["npm --prefix web run lint && npm --prefix web test", "npm test"],
+    ["pnpm -r test", "pnpm test"],
+    ["yarn --cwd=web test", "yarn test"],
+    ["pnpm run lint", "pnpm -w run lint"],
+    ["npm run lint", "npm run --silent lint"],
+  ])
+    assert.equal(noted(gate, command), 1, `${gate} / ${command}`);
+});
+
+test("a gate script run in another directory is expanded through that directory's package.json", () => {
+  const web = { "packages/web/package.json": JSON.stringify({ scripts: { lint: "eslint src" } }) };
+  for (const gate of ["npm --prefix packages/web run lint", "pnpm -C packages/web run lint", "yarn --cwd packages/web run lint"])
+    assert.equal(noted(gate, "npx eslint .", web), 1, gate);
+});
+
+test("a step command that a directory or workspace option points elsewhere is not noted", () => {
+  for (const [gate, command] of [
+    ["npm run lint", "npm --prefix tools run lint"],
+    ["pnpm -r test", "pnpm --filter api test"],
+    ["npm test", "npm -w api test"],
+  ])
+    assert.equal(noted(gate, command), 0, `${gate} / ${command}`);
+});
