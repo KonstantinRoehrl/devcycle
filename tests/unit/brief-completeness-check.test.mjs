@@ -435,6 +435,20 @@ test("a Test: entry, a test path under another label, or an override with a reas
   assert.match(override("").out, /Task 1: malformed override \(needs "- Test-file override: <reason>"\)/);
 });
 
+test("a fixture or doc under a test directory is not the task's test file (#545)", () => {
+  for (const file of ["tests/fixtures/context-budget.json", "tests/README.md"]) {
+    const r = run(NO_TEST_FILE.replace("- Create: `a.mjs`\n", `- Create: \`a.mjs\`\n- Modify: \`${file}\`\n`));
+    assert.match(r.out, /Task 1: \*\*Evidence:\*\* red-green lists no test file in \*\*Files:\*\*/, `${file}\n${r.out}`);
+  }
+});
+
+test("a pgTAP, bats or Gherkin file under a test directory is the task's test file (#545)", () => {
+  for (const file of ["supabase/tests/x_test.sql", "test/cli.bats", "tests/features/login.feature"]) {
+    const r = run(NO_TEST_FILE.replace("- Create: `a.mjs`\n", `- Create: \`a.mjs\`\n- Modify: \`${file}\`\n`));
+    assert.equal(r.code, 0, `${file}\n${r.out}`);
+  }
+});
+
 test("a green-green or convention task needs no test file in Files (#545)", () => {
   for (const evidence of ["green-green (behavior-preserving)", "convention (`npm test`)"]) {
     const r = run(NO_TEST_FILE.replace("**Evidence:** red-green", `**Evidence:** ${evidence}`));

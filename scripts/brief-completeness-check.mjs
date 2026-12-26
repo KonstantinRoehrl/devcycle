@@ -172,8 +172,11 @@ function stubErrors(num, block) {
 }
 
 // #545: the implementer touches only the listed files, so a test file left out is one it may not write.
+// Outside `Test:` only a code file counts, not a fixture or doc under a test directory.
 // A fenced override line is a quoted example, not a declaration.
 const TEST_OVERRIDE_RE = /^\s*-\s*Test-file override:\s*(.*)$/;
+// Languages tests are written in that SOURCE_EXTENSIONS, read by other scans, does not list: pgTAP, bats, Gherkin.
+const TEST_ONLY_EXTENSIONS = new Set([".sql", ".bats", ".feature"]);
 
 function testFileErrors(num, block, files) {
   if (!isRedGreen(block)) return [];
@@ -181,7 +184,11 @@ function testFileErrors(num, block, files) {
   const override = block.split("\n").map((line, i) => (fences[i] ? null : line.match(TEST_OVERRIDE_RE))).find(Boolean);
   if (override) return override[1].trim() ? [] : [`Task ${num}: malformed override (needs "- Test-file override: <reason>")`];
   const field = filesFieldValue(block);
-  if (!field || testFiles(field).size > 0 || files.some((path) => testFileClass(path) !== null)) return [];
+  const isTestCode = (path) => {
+    const ext = extname(path).toLowerCase();
+    return (SOURCE_EXTENSIONS.has(ext) || TEST_ONLY_EXTENSIONS.has(ext)) && testFileClass(path) !== null;
+  };
+  if (!field || testFiles(field).size > 0 || files.some(isTestCode)) return [];
   return [
     `Task ${num}: **Evidence:** red-green lists no test file in **Files:** — add a \`Test:\` entry, or a \`- Test-file override: <reason>\` line ` +
       "when its tests sit inside a listed source file (references/plan-task-format.md § The task block)",
