@@ -14,12 +14,15 @@ const LISTED_MAX = 20;
 const HEADING = `${NOTE_MARKER}\n## Earlier attempt\n\n`;
 // A whole line only: a brief or a quoted message may name the marker in passing.
 const MARKER_LINE = new RegExp(`^${NOTE_MARKER}$`, "gm");
+// Only withNote writes it: a brief may quote the marker and the heading, so neither shows where a
+// section this module appended begins unless the brief also ends with this line.
+const END_LINE = "<!-- devcycle:earlier-attempt-end -->";
 
 // `brief` with `note` last, in place of any note it already ends with; a null note only removes.
 export function withNote(brief, note) {
-  const at = [...brief.matchAll(MARKER_LINE)].at(-1)?.index;
+  const at = brief.trimEnd().endsWith(`\n${END_LINE}`) ? [...brief.matchAll(MARKER_LINE)].at(-1)?.index : undefined;
   const bare = at === undefined ? brief : brief.slice(0, at).replace(/\n\n$/, "\n");
-  return note ? `${bare.replace(/\n*$/, "\n")}\n${note}` : bare;
+  return note ? `${bare.replace(/\n*$/, "\n")}\n${note}${END_LINE}\n` : bare;
 }
 
 const oneLine = (text) => text.replace(/\s+/g, " ").trim();

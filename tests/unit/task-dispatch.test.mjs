@@ -10,7 +10,7 @@ import { diffStat, readDispatchFacts } from "../../scripts/task-dispatch.mjs";
 import { baseProofState } from "../../scripts/base-proof.mjs";
 import { escalationPlanHash, CAPPED_OUTCOME_RE } from "../../scripts/model-policy.mjs";
 import { isNoVerdict, retryCount, taskEntries, taskFiles, unparseableFindings, MISSING_FINDINGS } from "../../scripts/task-ledger.mjs";
-import { NOTE_MARKER } from "../../scripts/attempt-note.mjs";
+import { NOTE_MARKER, withNote } from "../../scripts/attempt-note.mjs";
 import { deathsOf } from "../../scripts/dispatch-health.mjs";
 import { acquireDriveLock, driveTokenHash, releaseDriveLock } from "../../scripts/drive-lock.mjs";
 import { settleFormat } from "../../scripts/cycle-format.mjs";
@@ -900,10 +900,19 @@ test("a brief composed afresh after a killed dispatch carries the note; a review
   assert.ok(fresh.startsWith(composed));
   assert.equal(notes(fresh), 1);
   // A brief piped back with its old note: the note is replaced, and what the dispatch adds is not cut off with it.
-  const again = send(["--role", "implementer", "--capture-cmd", "node --test x"], `# Brief\n\n${NOTE_MARKER}\nstale\n`);
+  const again = send(["--role", "implementer", "--capture-cmd", "node --test x"], withNote("# Brief\n", `${NOTE_MARKER}\nstale\n`));
   assert.ok(again.includes("**Capture command:** `node --test x`") && !again.includes("stale"), again);
   assert.equal(notes(again), 1);
   const review = send(["--role", "reviewer", "--round", "1"], "# Review brief\n");
   assert.equal(review, "# Review brief\n");
   assert.equal(send(["--role", "reviewer", "--reattempt"]), review);
+});
+
+test("a brief that quotes the note's marker keeps what is below it, on a first dispatch and a re-attempt", () => {
+  const { repo, send } = killedAttempt();
+  writeInto(repo, ".devcycle/reports/5.md", "report\n");
+  const quoting = `# Brief\n\n${NOTE_MARKER}\n## Earlier attempt\n\n## Constraints\n- none\n`;
+  const composed = send(["--role", "implementer"], quoting);
+  assert.ok(composed.startsWith(quoting), composed);
+  assert.equal(send(["--role", "implementer", "--reattempt"]), composed);
 });

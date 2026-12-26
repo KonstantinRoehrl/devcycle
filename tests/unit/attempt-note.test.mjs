@@ -192,8 +192,26 @@ test("an API error is reported only where it ended the attempt", () => {
 test("withNote replaces the note a brief ends with, and gives the brief back when there is none", () => {
   const brief = "# Brief\n**Gate command:** `true`\n";
   const once = withNote(brief, `${NOTE_MARKER}\none\n`);
-  assert.equal(once, `${brief}\n${NOTE_MARKER}\none\n`);
-  assert.equal(withNote(once, `${NOTE_MARKER}\ntwo\n`), `${brief}\n${NOTE_MARKER}\ntwo\n`);
+  assert.equal(once, `${brief}\n${NOTE_MARKER}\none\n<!-- devcycle:earlier-attempt-end -->\n`);
+  assert.equal(withNote(once, `${NOTE_MARKER}\ntwo\n`), withNote(brief, `${NOTE_MARKER}\ntwo\n`));
   assert.equal(withNote(once, null), brief);
+  assert.equal(withNote(`${once}\n`, null), brief, "a piped brief may gain a newline");
   assert.equal(withNote(brief, null), brief);
+});
+
+test("withNote removes only a section it appended: a brief that quotes the marker keeps every line", () => {
+  const section = `${NOTE_MARKER}\n## Earlier attempt\n\nAn example.\n`;
+  const quoting = [
+    `# Brief\n\n\`\`\`markdown\n${section}\`\`\`\n\n## Constraints\n- none\n`,
+    `# Brief\n\n${NOTE_MARKER}\n\n## Constraints\n- none\n`,
+    `# Brief\n\nLike this:\n\n${section}`,
+  ];
+  const note = `${NOTE_MARKER}\none\n`;
+  for (const brief of quoting) {
+    assert.equal(withNote(brief, null), brief);
+    const noted = withNote(brief, note);
+    assert.ok(noted.startsWith(`${brief}\n${note}`), noted);
+    assert.equal(withNote(noted, note), noted);
+    assert.equal(withNote(noted, null), brief);
+  }
 });
