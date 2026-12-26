@@ -31,7 +31,7 @@ function gatePaths(testCmd, spelledAsPathOnly) {
 }
 
 // A path with every directory above it, as `ls-tree -t` lists a commit's.
-const withDirectories = (path) => path.split("/").map((_, i, parts) => parts.slice(0, i + 1).join("/"));
+export const withDirectories = (path) => path.split("/").map((_, i, parts) => parts.slice(0, i + 1).join("/"));
 
 // Every file and directory `commit` holds.
 export const commitPaths = (root, commit) =>

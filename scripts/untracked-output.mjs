@@ -3,7 +3,9 @@
 import { spawnSync } from "node:child_process";
 import { lstatSync } from "node:fs";
 import { isAbsolute, join, posix } from "node:path";
+import { normalizeScanPath } from "./blast-radius-check.mjs";
 import { gitOut } from "./commit-proof.mjs";
+import { withDirectories } from "./gate-paths.mjs";
 import { extractFiles, fieldValue, filesFieldValue, taskBlocks, UNTRACKED_LABEL, untrackedOutput } from "./task-files.mjs";
 
 // Which of `paths` git ignores, and which it cannot answer for (behind a symlinked directory, inside a
@@ -48,7 +50,7 @@ function changedSince(root, path, since) {
 }
 
 // Why a declared output cannot be recorded as its task's proof, or null. `except` are the paths
-// another task may still be editing.
+// another task may still be editing, as its **Files:** spells them; a directory covers what is under it.
 export function outputProblem(root, path, { since, except }) {
   const stat = lstatSync(join(root, path), { throwIfNoEntry: false });
   if (!stat) return `the declared output ${path} does not exist`;
@@ -57,8 +59,9 @@ export function outputProblem(root, path, { since, except }) {
   const answer = ignoredByGit(root, [path]);
   if (answer?.unchecked.has(path)) return `git cannot check whether the declared output ${path} is ignored`;
   if (!answer?.ignored.has(path)) return `the declared output ${path} is not ignored by git`;
+  const listed = new Set([...except].map((p) => normalizeScanPath(p, root)?.replace(/\/+$/, "")));
   const changed = gitOut(root, ["diff", "--name-only", "--no-renames", "-z", "HEAD"]).split("\0")
-    .filter((p) => p && !except.has(p) && changedSince(root, p, since));
+    .filter((p) => p && !withDirectories(p).some((d) => listed.has(d)) && changedSince(root, p, since));
   return changed.length ? `tracked files changed since the task started: ${changed.join(", ")}` : null;
 }
 

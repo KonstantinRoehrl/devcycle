@@ -147,6 +147,17 @@ test("an unfinished sibling's file does not stop the task, and a finished one's 
   refuses(after, /started: src\/b\.txt$/);
 });
 
+test("a sibling's directory entry and its ./ path cover its files, and no others", () => {
+  const fx = fixture({ plan: PLAN.replace("- Modify: src/b.txt", "- Create: `src/gen/`\n- Modify: `./src/b.txt`") });
+  writeInto(fx.dir, "src/gen/x.txt", "sibling at work\n");
+  sh("git", ["add", "-N", "src/gen/x.txt"], { cwd: fx.dir });
+  writeInto(fx.dir, "src/b.txt", "sibling at work\n");
+  writeInto(fx.dir, "src/a.txt", "stray\n");
+  refuses(fx, /^tracked files changed since the task started: src\/a\.txt$/);
+  sh("git", ["checkout", "--", "src/a.txt"], { cwd: fx.dir });
+  assert.equal(commitTask(fx).action, "recorded");
+});
+
 test("without the declaration the same task still stops with nothing to commit", () => {
   const fx = fixture({ plan: PLAN.replace("**Untracked output:** `notes/verdict.md`\n", "") });
   const before = ledger(fx);
