@@ -64,6 +64,10 @@ const POLL = "until test -f x; do sleep 5; done";
 const BOUNDED = `set --; work & set -- "$@" $!; trap 'kill "$@" 2>/dev/null' EXIT`;
 const NOTE = "import { spawnSync } from \"node:child_process\";\nconst help = `\ngit stash\n`;";
 const message = (quote) => `git commit -m "$(cat <<${quote}EOF${quote}\nfix: handle the stash list\nEOF\n)"`;
+// A stray `)`, which bash 3.2 may take for the end of the substitution, so no quoting of the delimiter helps.
+const STRAY = "fix: say what git stash does\n\n1) refused :)";
+const inSubstitution = (command) => `${command} "$(cat <<'EOF'\n${STRAY}\nEOF\n)"`;
+const onStdin = (command) => `${command} <<'EOF'\n${STRAY}\nEOF`;
 const TOO_DEEP = `git log ${"$(echo ".repeat(200)}x${")".repeat(200)}`;
 
 // The advice places the program: one written into the shared checkout dirties the tree under review.
@@ -96,6 +100,9 @@ const REFUSALS = [
   ["heredoc-program", "reviewer", DESTROYING_PROGRAM, THROWAWAY_SAID, [WRITE_PROGRAM, RUN_PROGRAM], {}, null],
   ["substitution", "reviewer", "echo \"$(git reset --hard)\"", /in its own call/, ["git status"], {}, null],
   ["substitution", "main", message(""), /<<'EOF'/, [message("'")], {}, null],
+  ["substitution", "main", inSubstitution("git commit -m"), /`git commit -F - <<'EOF'`/, [onStdin("git commit -F -")], {}, null],
+  ["substitution", "main", inSubstitution("gh pr create --title t --body"), /`--body-file -`/, [onStdin("gh pr create --title t --body-file -")], {}, null],
+  ["substitution", "main", inSubstitution("gh release create v1 --notes"), /`--notes-file -`/, [onStdin("gh release create v1 --notes-file -")], {}, null],
   ["unparsable", "reviewer", "git log \"", /Close it/, ["git log"], {}, null],
   ["unparsable", "main", "git stash list \"", /Close it/, ["git stash list"], {}, null],
   ["archive-unpack", "reviewer", "git archive HEAD | tar -x", /`tar -x -C <dir>`/, ["git archive HEAD | tar -x -C /tmp/x"], {}, null],

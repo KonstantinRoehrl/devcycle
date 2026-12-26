@@ -2741,7 +2741,8 @@ function substitutionTripwire(text) {
   return denyReason(
     "run git inside a command substitution (deny-on-ambiguity). Run it in its own call.",
     "this command names `stash` and runs git inside a command substitution, which can hide one (deny-on-ambiguity). " +
-    "Run that git in its own call; for a message in a heredoc, quote its delimiter (`<<'EOF'`).",
+    "Run that git in its own call; for a message in a heredoc, pass it on standard input with a quoted delimiter and no `$(…)`: " +
+    "`git commit -F - <<'EOF'` (gh: `--body-file -`, or `--notes-file -` for a release).",
     undefined, { rule: "substitution" }
   );
 }
