@@ -57,11 +57,19 @@ function uncommitted(root, ledgerPath, task) {
 
 const writtenSince = (path, since) => existsSync(path) && statSync(path).mtimeMs >= since;
 
-// The phase's capture written since `since`, or null; `exit` is null while it is unfinished.
-function captureSince(root, task, phase, since) {
+// The phase's captures written since `since`; `exit` is null while one is unfinished. A `.partial` newer
+// than the finished file is a rerun that never ended, so the finished red or after ran on older code and
+// is left out. A finished before is listed beside it: the next attempt still rests on it.
+function capturesSince(root, task, phase, since) {
   const { rel, abs } = capturePaths(root, task, phase);
-  if (writtenSince(abs, since)) return { rel, exit: captureExit(readFileSync(abs, "utf8")), writtenAt: statSync(abs).mtimeMs };
-  return writtenSince(`${abs}.partial`, since) ? { rel, exit: null } : null;
+  const partial = `${abs}.partial`;
+  const finished = writtenSince(abs, since)
+    ? { rel, exit: captureExit(readFileSync(abs, "utf8")), writtenAt: statSync(abs).mtimeMs }
+    : null;
+  const rerunDied = writtenSince(partial, since) && !(finished && statSync(partial).mtimeMs <= finished.writtenAt);
+  if (!rerunDied) return finished ? [finished] : [];
+  const unfinished = { rel: `${rel}.partial`, exit: null };
+  return finished && phase === "before" ? [finished, unfinished] : [unfinished];
 }
 
 // A red or after speaks for its own round only; the before is the task's, from its first dispatch on.
@@ -72,10 +80,8 @@ function captureLines(root, ledgerPath, task, round, edited) {
     .map((e) => ({ round: Number(e.key.split("/")[2]), startedAt: Date.parse(e.stamp) }));
   const firstStart = sent[0].startedAt;
   const roundStart = sent.find((s) => s.round === round).startedAt;
-  const captures = ["before", "red", "after"].flatMap((phase) => {
-    const capture = captureSince(root, task, phase, phase === "before" ? firstStart : roundStart);
-    return capture ? [{ phase, ...capture }] : [];
-  });
+  const captures = ["before", "red", "after"].flatMap((phase) =>
+    capturesSince(root, task, phase, phase === "before" ? firstStart : roundStart).map((c) => ({ phase, ...c })));
   const before = captures.find((c) => c.phase === "before" && c.exit !== null);
   // Taken before any second attempt, it cannot have run on another attempt's edits.
   const advice = before && before.writtenAt < (sent[1]?.startedAt ?? Infinity)

@@ -151,7 +151,7 @@ test("the before's advice follows when it was taken, and is absent when nothing 
   const none = cycle();
   edit(none);
   put(none, ".devcycle/evidence/5-before.txt.partial", "# devcycle-cmd: npm test\n", 2);
-  assert.match(note(none), /5-before\.txt` \(unfinished\)\n- No before capture finished\. Capture it now, and say under Deviations that it ran on edited files\./);
+  assert.match(note(none), /5-before\.txt\.partial` \(unfinished\)\n- No before capture finished\. Capture it now, and say under Deviations that it ran on edited files\./);
   const reused = cycle();
   edit(reused);
   put(reused, ".devcycle/evidence/5-before.reused", "{}\n", 2);
@@ -160,6 +160,33 @@ test("the before's advice follows when it was taken, and is absent when nothing 
   const clean = cycle();
   capture(clean, "before", 0, 1);
   assert.match(note(clean), /Nothing uncommitted in this task's files\.\n- Captures:\n {2}- `\.devcycle\/evidence\/5-before\.txt` \(exit 0\)\n/);
+});
+
+// capture-evidence writes `.partial` and renames it when the command ends, so a killed rerun leaves both.
+const partial = (c, phase, minute) => put(c, `.devcycle/evidence/5-${phase}.txt.partial`, "# devcycle-cmd: npm test\nhalf\n", minute);
+
+test("a rerun that died is reported as unfinished, not hidden behind the older finished file", () => {
+  const c = cycle();
+  edit(c);
+  capture(c, "after", 0, 1);
+  partial(c, "after", 2);
+  assert.match(note(c), /\n- Captures:\n {2}- `\.devcycle\/evidence\/5-after\.txt\.partial` \(unfinished\)\n- No before capture finished/);
+  const stale = cycle();
+  edit(stale);
+  partial(stale, "after", 1);
+  capture(stale, "after", 0, 2);
+  assert.match(note(stale), /\n- Captures:\n {2}- `\.devcycle\/evidence\/5-after\.txt` \(exit 0\)\n/);
+  assert.doesNotMatch(note(stale), /partial/);
+});
+
+test("a rerun of the before that died is listed beside the finished before, which is still kept", () => {
+  const c = cycle();
+  edit(c);
+  capture(c, "before", 0, 1);
+  partial(c, "before", 2);
+  const written = note(c);
+  assert.match(written, /5-before\.txt` \(exit 0\): keep it, and do not rerun[^\n]*\n {2}- `\.devcycle\/evidence\/5-before\.txt\.partial` \(unfinished\)\n/);
+  assert.doesNotMatch(written, /No before capture finished/);
 });
 
 test("what cannot be read is said, and never stops the dispatch", () => {
