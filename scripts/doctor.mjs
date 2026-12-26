@@ -1019,7 +1019,7 @@ export function readRunRecords(dir = process.env.DEVCYCLE_RUNS_DIR ??
       // Sessions whose row says a person walks them, so each owes a session-end row.
       const walked = new Set();
       const windows = new Map(); // sessionHash -> { stages, dispatches, verdicts, events, workloads }, file order
-      for (const line of readFileSync(join(dir, repo.name, f), "utf8").split("\n").filter(Boolean)) {
+      for (const [fileLine, line] of readFileSync(join(dir, repo.name, f), "utf8").split("\n").filter(Boolean).entries()) {
         let o;
         try { o = JSON.parse(line); } catch { continue; } // a torn trailing line is normal
         if (o.kind === "run") {
@@ -1036,7 +1036,7 @@ export function readRunRecords(dir = process.env.DEVCYCLE_RUNS_DIR ??
           // The stage a resume names rides on the session's first row that carries one.
           windows.get(current).resumedStage ??= o.stage || null;
         } else if (o.kind === "stage") { if (current) windows.get(current).stages.push(o); }
-        else if (o.kind === "dispatch") { if (current) windows.get(current).dispatches.push(o); }
+        else if (o.kind === "dispatch") { if (current) windows.get(current).dispatches.push({ ...o, fileLine }); }
         else if (o.kind === "verdict") { if (current) windows.get(current).verdicts.push(o); }
         else if (o.kind === "event") {
           if (current) windows.get(current).events.push(o);
@@ -1047,7 +1047,7 @@ export function readRunRecords(dir = process.env.DEVCYCLE_RUNS_DIR ??
         else if (o.kind === "agent-trace") { if (current) windows.get(current).agentTraces.push(o); }
         else if (o.kind === "agent-cost") { if (current) windows.get(current).agentCosts.push(o); }
         else if (o.kind === "plan-stats") { if (current) windows.get(current).planStats.push(o); }
-        else if (o.kind === "commit") { if (current) windows.get(current).commits.push(o); }
+        else if (o.kind === "commit") { if (current) windows.get(current).commits.push({ ...o, fileLine }); }
         else if (o.kind === "session-end") { if (current) { windows.get(current).sessionEnds.push(o); sessionEnds.push(o); } }
         else if (o.kind === "triage") { triage = { requestKind: o.requestKind, entryStage: o.entryStage }; }
         else if (o.kind === "drive") drives.push(o);
@@ -1250,6 +1250,9 @@ function planningRowsOf(record) {
     events: journalEvents(record),
     blocked: dispatches.filter((d) => d.outcome === "blocked").length,
     retried: dispatches.filter((d) => (d.retryIndex ?? 0) > 0).length,
+    // The two sides of the task-size comparison; planningBreakdowns narrows them to one run.
+    implementerDispatches: dispatches.filter((d) => d.role === "implementer"),
+    commits: record.commits ?? [],
   };
 }
 

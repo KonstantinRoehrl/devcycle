@@ -23,8 +23,8 @@ few and large (every wave boundary is a session restart under unattended drive, 
 line after the first says in parentheses why it waits). Every task is drafted per
 `references/plan-task-format.md`, which owns the
 template (`Files`, `Interfaces`, the `Quality constraints` line and the per-task declaration
-lines: `Dependencies` derived from what's actually consumed and `Evidence` in one of the three classes
-evidence.md owns), No
+lines: `Dependencies` derived from what's actually consumed, `Evidence` in one of the three classes
+evidence.md owns and `Estimated lines`, held to the size bound the playbook sets), No
 placeholders and the per-task checks. The playbook's own Plan mechanics section supplies the plan
 header and the self-review, with no upstream planning skill loaded: the executor named in the plan
 header is `executing-waves.md`, the header names the repo's whole verification gate as one
@@ -74,7 +74,7 @@ checks `references/plan-task-format.md` owns (placeholder scan, factual-claim ac
 and pinned-code cross-check, and the per-draft gate), type consistency, no count-only enumeration,
 mirrored-file parity, proportion, and the plan gate last — fixing what it finds
 inline, with no separate re-review pass. The plan gate is one command,
-`scripts/plan-check.mjs`, running eleven legs over the plan: `codeBlocks` (pasted JS/mjs code
+`scripts/plan-check.mjs`, running twelve legs over the plan: `codeBlocks` (pasted JS/mjs code
 blocks parse), `briefCompleteness` (every task carries its required fields, a `red-green` task
 that creates a non-test source file mentions a stub and pins its failing test in a fenced block, a
 `**Detail:**` line gives a reason, and the Dispatch Map lists every task; it also notes, without
@@ -91,7 +91,9 @@ above the warn figures, a failure above the higher ones unless a reason is recor
 placeholder or a "similar to Task N" back-reference) and `gateResolve` (every gate command the plan pins
 resolves its executables in a scratch worktree at HEAD: a shell builtin, a path, a `PATH` binary, a
 `node_modules/.bin` entry, a `package.json` script's own commands, or a file a task creates; a missing one
-fails, or is a note when a task edits `package.json`). `--draft` runs five of the legs on one drafted
+fails, or is a note when a task edits `package.json`) and `taskSize` (every task carries an
+`**Estimated lines:**` line, and one above the bound `playbooks/planning-waves.md` § Plan mechanics sets
+gives a reason; `plan-strategy.mjs` already warns at the task cut). `--draft` runs six of the legs on one drafted
 task file. `node scripts/plan-check.mjs --help` prints the same legs and override forms. It fails closed: a plan with no
 `## Dispatch Map` is a finding before any leg runs. Five findings clear by an explicit override
 line instead of a fix — `- Blast-radius override:`, `- Content-coupling override:`,
@@ -124,10 +126,10 @@ flowchart TD
     FEAS -->|"NO-GO — blocking unknown"| REPORT("Report the blocker for a user decision; no detailed plan written"):::stage
     FEAS -->|GO| QC("Derive Quality Constraints from the criteria catalog, filtered to scope"):::stage
     QC --> CUT("Cut tasks to three considerations: maximize parallelism, minimize each brief's context, keep waves few"):::stage
-    CUT --> TASK("Each task gets Files · Interfaces · Dependencies · Evidence class · Quality constraints · Lessons"):::stage
+    CUT --> TASK("Each task gets Files · Interfaces · Dependencies · Evidence class · Estimated lines · Quality constraints · Lessons"):::stage
     TASK --> MAP[("Dispatch Map — tasks grouped into file-disjoint waves")]:::structural
     MAP --> SELFREVIEW("Self-review items 1–6, fixed inline as it goes"):::stage
-    SELFREVIEW --> GATE{"Item 7, last — plan-check.mjs clean (eleven legs)?"}:::stage
+    SELFREVIEW --> GATE{"Item 7, last — plan-check.mjs clean (twelve legs)?"}:::stage
     GATE -->|"no — fix the plan or record an override"| SELFREVIEW
     GATE -->|yes| HANDOFF("Handoff — state.md set to stage: execution, plan path recorded"):::stage
 
@@ -178,7 +180,8 @@ both match the plan file, and the plan gate always reruns.
 At handoff, [`scripts/plan-stats.mjs`](../../../scripts/plan-stats.mjs) prints the planning line, whose
 format [`references/handoff.md`](../../../references/handoff.md) owns, and records `estUsd` (the
 whole-stage estimate, `est` plus `spent`) and `coordinatorDepthPct` on its row. Doctor's Planning breakdown then prints the projection error for the
-run as a `projection:` line, and the P5 row, coordinator depth at handoff, whose bar is `<= 15%`.
+run as a `projection:` line, a `task sizes:` line comparing the tasks' line estimates with what their
+commits changed (naming each estimated within the bound and committed above it), and the P5 row, coordinator depth at handoff, whose bar is `<= 15%`.
 
 ## Benchmarking planning strategies
 

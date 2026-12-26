@@ -17,6 +17,7 @@ a source file through `cat`, `sed -n`, `head` or `tail`.
 Reproduce every signature your brief pins verbatim. If a pinned interface cannot hold, stop and say
 so in a one-line summary beginning `stopped: <what pin cannot hold>`, and write no draft for that
 task; the coordinator owns Interfaces.
+Above the size bound with no reason briefed, keep the draft, invent none, return `over-bound: Task <n>, about <lines> lines`.
 
 In a later drafting round your brief also names `interfaces.lock.md`: reproduce every signature you consume from it
 verbatim, and run `node "${CLAUDE_PLUGIN_ROOT}/scripts/interface-lock.mjs" check <work dir> --tasks <your task numbers>` before you return. A task you cannot

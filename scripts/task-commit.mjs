@@ -244,15 +244,26 @@ function unaccepted(entries, task) {
   return decided > at ? null : verdict;
 }
 
+// The lines the commit changed, added plus deleted: review fixes are in it, and a rename stays
+// unpaired so a moved file counts on both sides. A binary file counts as none, and a failed git call
+// leaves the figure out rather than recording 0.
+function committedLines(root, sha) {
+  const r = git(root, ["diff-tree", "--no-commit-id", "--numstat", "--no-renames", "-r", "--root", sha]);
+  if (r.error || r.status !== 0) return undefined;
+  return r.stdout.split("\n").filter(Boolean)
+    .reduce((sum, line) => sum + line.split("\t").slice(0, 2).reduce((n, count) => n + (Number(count) || 0), 0), 0);
+}
+
 function recordCommit(ctx, sha, proof) {
   const { ledgerPath, task } = ctx;
   const appended = [];
   if (appendLedgerLine(ledgerPath, { task, event: "committed", outcome: "green gate passed", ref: sha }).appended)
     appended.push(ledgerKey({ task, event: "committed" }));
   const committed = latestKeyed(ledgerPath, task, "committed");
+  const lines = committedLines(ctx.root, sha);
   appended.push(...appendRows(ctx, [
     ["event", { event: "gate-pass-clean", stage: "execution", task, culprit: null, ts: committed.stamp }, ["event", "task"]],
-    ["commit", { taskId: task, sha, ...(proof && { proof }) }, ["taskId", "sha"]],
+    ["commit", { taskId: task, sha, ...(proof && { proof }), ...(lines !== undefined && { lines }) }, ["taskId", "sha"]],
   ]));
   return [...appended, ...reconcileGateRows(ctx)];
 }
