@@ -3168,6 +3168,12 @@ test("a dispatch may run the plain reads that were denied by name (#742)", () =>
   ]);
 });
 
+// bash closes a group with `}` only where a command starts: behind a setting's name it is the value written.
+test("a `}` behind a setting's name is not dropped as a group's closer (#742)", () => {
+  reviewer("deny", ["{ :; }; git config core.hooksPath }", "{ :; }; git config user.name }", "{ :; }; git config --global user.name }", "{ git config user.name }"]);
+  reviewer("allow", ["{ git config user.name; }", "{ git config --get user.name; }", "{ :; }; git config --get user.name }", "(git config user.name)"]);
+});
+
 // The commit and pull request spelling Claude Code itself uses: a bare `cat` hands a quoted heredoc to the
 // option that takes the text, so the body is a message, as one on standard input is.
 const passed = (command, body, { quote = "'EOF'", after = "" } = {}) => `${command}"$(cat <<${quote}\n${body}\nEOF\n)"${after}`;

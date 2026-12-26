@@ -503,12 +503,14 @@ function dispatchRefusal(tokens, i, env) {
 }
 // A `config`, `remote` or `reflog` has to read both as written and free of quotes, so a quoted verb or a
 // glued `)` stays refused (`(git remote -v)` aside) and a quoted option still counts. A `)` standing behind
-// an argument closes a group; a lone one stays, or `( git remote )` would pass.
+// an argument closes a group; a lone one stays, or `( git remote )` would pass. Behind a setting's name a `}` is
+// not dropped: bash hands it to git as the value to set.
 // The words do not show the `(` that closes on `-v)`, so the command does; tested once, as CLOSER is.
 const LISTS_REMOTES_IN_PARENTHESES = /\(git remote -v\)/.test(command);
 function settingsOnlyRead(sub, rest) {
   const written = sub === "remote" && LISTS_REMOTES_IN_PARENTHESES ? rest.map((word) => (word === "-v)" ? "-v" : word)) : [...rest];
-  while (written.length > 1 && CLOSER.test(written.at(-1))) written.pop();
+  const closer = sub === "config" ? /^\)+$/ : CLOSER;
+  while (written.length > 1 && closer.test(written.at(-1))) written.pop();
   return onlyReadsSettings(sub, written) && onlyReadsSettings(sub, written.map(normalizeArg));
 }
 
