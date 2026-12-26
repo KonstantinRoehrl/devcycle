@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readFileSync, readSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { delimiter, join } from "node:path";
 import { spawn, spawnSync } from "node:child_process";
-import { commitAll, makeRepo, sh, writeInto } from "./helpers.mjs";
+import { commitAll, deadPid, makeRepo, sh, writeInto } from "./helpers.mjs";
 import { gateImplies } from "../../scripts/capture-evidence.mjs";
 import { captureToFile, runShell } from "../../scripts/evidence-capture.mjs";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
@@ -115,7 +115,7 @@ test("--await gives up at its bound saying the capture still runs, and reports a
   const slow = awaitCapture(repo, { DEVCYCLE_AWAIT_TIMEOUT_MS: "400" });
   assert.equal(slow.status, 1);
   assert.match(slow.stderr, /still running .*run --await again/);
-  writeInto(repo, ".devcycle/evidence/3-after.running", JSON.stringify({ pid: spawnSync("true").pid, startedAt: new Date().toISOString(), cmd: "x" }));
+  writeInto(repo, ".devcycle/evidence/3-after.running", JSON.stringify({ pid: deadPid(), startedAt: new Date().toISOString(), cmd: "x" }));
   const dead = awaitCapture(repo);
   assert.equal(dead.status, 1);
   assert.match(dead.stderr, /died .*re-run the capture in the foreground/);
@@ -222,7 +222,7 @@ test("--await reports a capture's error footer, and a dead capture names its par
   assert.match(failed.stderr, /the after capture for task 3 failed: killed by SIGKILL — its output is in \.devcycle\/evidence\/3-after\.txt/);
   const repo2 = checkout();
   writeInto(repo2, ".devcycle/evidence/3-after.txt.partial", "# devcycle-cmd: x\nhalf\n");
-  writeInto(repo2, ".devcycle/evidence/3-after.running", JSON.stringify({ pid: spawnSync("true").pid, startedAt: new Date().toISOString(), cmd: "x" }));
+  writeInto(repo2, ".devcycle/evidence/3-after.running", JSON.stringify({ pid: deadPid(), startedAt: new Date().toISOString(), cmd: "x" }));
   const dead = awaitCapture(repo2);
   assert.equal(dead.status, 1);
   assert.match(dead.stderr, /died .*its output so far is in \.devcycle\/evidence\/3-after\.txt\.partial/);
