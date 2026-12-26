@@ -5,6 +5,16 @@ reversal have somewhere to point. Newest first. Each entry: the decision, why, a
 supersedes. Historical documents (the dry-run report, platform notes, the founding spec)
 are evidence of their moment — they get a forward pointer here, never a rewrite.
 
+## 2026-12-26 — A dead implementer's note is read from disk, not written by the agent (#540, #623)
+
+**Decision:** when an implementer is dispatched after an attempt that ended without its report, `scripts/task-dispatch.mjs` ends the brief with an `## Earlier attempt` section: the task's uncommitted files, the captures that still count, the call the attempt was in and its last message. Reviewers get none about a dead reviewer. The death cap is unchanged.
+
+**Why:** the next attempt received the same brief word for word and redid what was already in the tree. In 1,136 local implementer transcripts (assumption for a reader without them) a dispatch took a median of 22 turns and 3.3% ended without a report, so a checkpoint the agent writes would cost every dispatch about 3 turns for the few that die, and hold nothing for a kill before the first one.
+
+**Not chosen:** a checkpoint file the implementer refreshes, as #540 proposed; a one-line note on each `capture-evidence.mjs` call, which is the next step if these notes prove too thin.
+
+**Unverified:** that a re-dispatched implementer saves turns by it, which needs live runs.
+
 ## 2026-12-25 — A task's gate starts during its review, and a green proof can serve as a before (#661)
 
 **Decision:** `scripts/task-intake.mjs` starts a task's gate while its review runs, on a snapshot of the task's files, and the commit takes that run only when tree, parent, gate command and proof paths all equal its own. A `green-green` or `convention` task's `before` may print an existing green whole-gate capture instead of running one. Every commit is still proven.
