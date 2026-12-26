@@ -49,7 +49,7 @@ In 1,146 tasks from other repositories, 682 of them on Sonnet 5.5 or 5.6, 6% wer
 
 Rejections per 1,000 changed lines do not fall with smaller tasks: 0.29 for tasks of 201 to 500 lines (219 tasks), 0.24 above (56). Each extra task costs an implementer start of about $0.29 (349 tasks, Sonnet 5.5 and 5.6), a review of $0.23 (median of 360, Sonnet 5.5), a whole gate of 4.9 minutes (median, #661) and a commit.
 
-**A file limit would slow most waves.** Replaying 230 unattended waves with every task cut to 3 files changes 179 of them. The longest implementer gets a median 1.1 minutes shorter, and 8 of the 179 finish sooner at 4.9 minutes per extra gate, 25 at 2.5. The replay runs gates one after another; since #661 a gate can overlap the review.
+**A file limit would slow most waves.** Replaying 230 unattended waves on Sonnet 5.5 and 5.6 with every task cut to 3 files changes 179 of them. The longest implementer gets a median 1.1 minutes shorter, and 8 of the 179 finish sooner at 4.9 minutes per extra gate. If the extra gates took no time, the saving would be 501 of the about 5,200 minutes those sessions ran (10%). The replay runs gates one after another; since #661 a gate can overlap the review.
 
 **Interrupted dispatches:** 9 of 646 implementer runs in November and December 2026, all but four of the 646 on Sonnet 5.5 or 5.6, ended without a report, 4 of them at a usage limit. They cost about 2% of what the runs cost. That is too few to set a size by.
 
