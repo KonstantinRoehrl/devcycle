@@ -58,8 +58,10 @@ function uncommitted(root, ledgerPath, task) {
 const writtenSince = (path, since) => existsSync(path) && statSync(path).mtimeMs >= since;
 
 // The phase's captures written since `since`; `exit` is null for one that is unfinished or failed. A
-// `.partial` newer than the capture file is a rerun that never ended, so the file's red or after ran on
-// older code and is left out. Its before is listed beside it: the next attempt may still rest on it.
+// `.partial` newer than the capture file is a rerun that never ended. An after in that file is left out:
+// it ran on older code than the rerun. A before is listed beside it, as the next attempt may rest on it.
+// So is a red, which is meant to run on code without the fix: unmentioned, it could be overwritten by one
+// retaken over the implementation.
 function capturesSince(root, task, phase, since) {
   const { rel, abs } = capturePaths(root, task, phase);
   const partial = `${abs}.partial`;
@@ -71,7 +73,7 @@ function capturesSince(root, task, phase, since) {
   const rerunDied = writtenSince(partial, since) && !(finished && statSync(partial).mtimeMs <= finished.writtenAt);
   if (!rerunDied) return finished ? [finished] : [];
   const unfinished = { rel: `${rel}.partial`, exit: null };
-  return finished && phase === "before" ? [finished, unfinished] : [unfinished];
+  return finished && phase !== "after" ? [finished, unfinished] : [unfinished];
 }
 
 // A red or after speaks for its own round only; the before is the task's, from its first dispatch on.

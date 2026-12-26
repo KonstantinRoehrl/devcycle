@@ -189,6 +189,14 @@ test("a rerun of the before that died is listed beside the finished before, whic
   assert.doesNotMatch(written, /No before capture finished/);
 });
 
+test("a rerun of the red that died is listed beside the finished red, which ran without the fix", () => {
+  const c = cycle();
+  edit(c);
+  capture(c, "red", 1, 1);
+  partial(c, "red", 2);
+  assert.match(note(c), /\n- Captures:\n {2}- `\.devcycle\/evidence\/5-red\.txt` \(exit 1\)\n {2}- `\.devcycle\/evidence\/5-red\.txt\.partial` \(unfinished\)\n/);
+});
+
 // The shape evidence-capture.mjs writes for a run killed on a signal: an exit line, then the error.
 const KILLED_CAPTURE = "# devcycle-cmd: npm test\nhalf\n# devcycle-duration-ms: 5\n# exit 1\n# devcycle-capture-error: killed by SIGTERM\n";
 
