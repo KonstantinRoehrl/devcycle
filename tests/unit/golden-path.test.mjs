@@ -9,6 +9,7 @@
 // across the whole surface — commands, playbooks, references, agents and workflows — and
 // belong to no single script. Adding new assertions here is the intended path:
 // they go in this file rather than a parallel golden-path suite.
+import { DECLINE_LABELS, GO_LABELS } from "../../hooks/lib/drive-start.mjs";
 import { INTEGRATION_BRANCHES } from "../../scripts/branch-names.mjs";
 import { CURRENT_FORMAT } from "../../scripts/cycle-format.mjs";
 import test from "node:test";
@@ -997,6 +998,80 @@ test("reviewing-the-branch/fix-dispatch-model — the findings loop prints each 
     "the findings loop no longer runs the exact call that prints a fix implementer's model");
   assert.ok((sectionText(read("playbooks/receiving-review.md"), "the-actionable-path") ?? "").includes("${CLAUDE_PLUGIN_ROOT}/playbooks/reviewing-the-branch.md"),
     "reconcile no longer reuses the findings loop");
+});
+
+test("#721: the findings loop fixes medium findings in their round and says what the cap does with each kind", () => {
+  const loop = sectionText(read("playbooks/reviewing-the-branch.md"), "findings-loop-bounded-by-the-round-cap") ?? "";
+  const rows = loop.split("\n").filter((l) => /^\s*\|/.test(l) && !/^\s*\|\s*-/.test(l)).map((l) => l.split("|").slice(1, -1).map((c) => c.trim()));
+  const row = (...words) => rows.filter(([situation]) => words.every((w) => situation.toLowerCase().includes(w)));
+  const [capMedium] = row("cap reached", "medium");
+  assert.ok(capMedium?.[1].includes("`resolved`"), "the cap with only medium findings open does not say `resolved`");
+  const [capBlocking] = row("cap reached", "blocking");
+  assert.ok(capBlocking?.[1].includes("`exhausted-unresolved`"), "the cap with a blocking finding open does not say `exhausted-unresolved`");
+  const roundsLeft = row("rounds left");
+  assert.equal(roundsLeft.length, 3, "a case with rounds left is missing");
+  for (const [situation, outcome] of roundsLeft) assert.match(outcome ?? "", /^(Fix\b|The same rule applies)/, `"${situation}" no longer fixes`);
+  const prose = loop.replace(/\s+/g, " ");
+  assert.match(numberedStep(loop, 2), /`medium`[^.]*\bre-open/, "medium findings no longer re-open the loop");
+  assert.match(numberedStep(loop, 2), /`medium` findings[^.]*\bfix\b/, "a medium finding no longer goes to a fix");
+  assert.match(numberedStep(loop, 4), /\bno\b[^.]*`medium`[^.]*\bopen\b/, "the loop can end with a medium finding open");
+  assert.ok(!/`medium` and `low` — are recorded as carry-overs/.test(prose), "medium findings are still carried over");
+  assert.ok(loop.includes("--carry"), "an open finding is not handed to the next round's reader");
+});
+
+// One `<n>.` step of a section, on one line.
+const numberedStep = (section, n) =>
+  (section.split(/^(?=\d+\. )/m).find((s) => s.startsWith(`${n}. `)) ?? "").replace(/\s+/g, " ");
+
+test("#680: every caller passes what keeps a left or unfiled finding in or out of the merge", () => {
+  const branch = read("playbooks/reviewing-the-branch.md");
+  const loop = sectionText(branch, "findings-loop-bounded-by-the-round-cap") ?? "";
+  assert.ok(numberedStep(loop, 2).includes("`task=branch event=user-decision outcome=medium findings carried over`"), "a left medium finding is not logged");
+  assert.match(numberedStep(loop, 3), /`--carry [^`]*_refutation\.json`[^.]*`--leave`[^.]*`medium`/, "round 2 no longer leaves the medium findings the user asked to leave");
+  assert.match(numberedStep(loop, 4), /`medium` finding[^.]*\bleave\b[^.]*\bresidue\b/, "a left medium finding counts as open");
+  assert.ok((sectionText(branch, "engine-selection") ?? "").includes("`propose-merges --from`"), "a user-run code-review's findings no longer go through the merge");
+  const reconcile = (sectionText(read("playbooks/receiving-review.md"), "the-actionable-path") ?? "").replace(/\s+/g, " ");
+  assert.match(reconcile, /_refutation\.json`[^:]*`actionable-valid`[^.]*`propose-merges --leave`/, "reconcile carries comments the user did not confirm");
+  const engine = (sectionText(read("playbooks/reviewing-code.md"), "3-engine-selection") ?? "").replace(/\s+/g, " ");
+  assert.ok(engine.includes("`--dir .devcycle/review/standalone --from <file>`"), "§ 3 no longer says how to merge without a resultDir");
+  assert.match(engine, /_added\.json`[^.]*`--from`[^.]*`propose-merges`/, "§ 3 no longer passes the unfiled findings beside a saved lens set");
+  assert.match(engine, /`--carry [^`]*_refutation\.json>`[^.]*`--leave <ref>/, "§ 3 no longer names the carry and leave flags");
+});
+
+test("#680: references/findings.md alone says which outcome blocks, and the branch review shows refuted findings", () => {
+  const severity = (sectionText(read("references/findings.md"), "severity") ?? "").replace(/\s+/g, " ");
+  assert.match(severity, /`critical` and `high`[^.]*`verified` or `suspected`/, "§ Severity no longer blocks a suspected critical or high finding");
+  assert.match(severity, /\brefuted\b[^.;]*\bnever blocks\b/, "§ Severity no longer says a refuted finding does not block");
+  const restating = surfaceFiles().filter((f) => f !== "references/findings.md" && /refuted finding never blocks|`verified` or `suspected`/.test(read(f).replace(/\s+/g, " ")));
+  assert.deepEqual(restating, [], "which outcome blocks has a second owner");
+  assert.ok(!/`medium` and `low` are carry-overs/.test(severity), "§ Severity still calls medium a carry-over");
+  assert.ok(read("references/findings.md").includes("`needsExecution`"), "no rule acts on needsExecution");
+  const report = sectionText(read("playbooks/reviewing-the-branch.md"), "review-report") ?? "";
+  assert.match(report, /^- Refuted: /m, "the branch review report has no line for refuted findings");
+});
+
+test("#680: reviewing-code.md owns the trust rule, runs its script, and the reviewer agent points at it", () => {
+  const trust = sectionText(read("playbooks/reviewing-code.md"), "whose-branch-it-is");
+  assert.ok(trust, "the trust rule has no section of its own");
+  assert.ok(trust.includes('node "${CLAUDE_PLUGIN_ROOT}/scripts/review-conventions.mjs" --base "$base" --branch "$branch"'), "the trust rule does not ask the script which commit to read from");
+  assert.ok(trust.includes("`references/branch.md` § Deriving a branch's file set"), "the worktree offer it overrides is not named");
+  const rules = trust.replace(/\s+/g, " ");
+  assert.match(rules, /\breviewer prompt\b/, "the reviewer prompts no longer carry the rules");
+  assert.ok(rules.includes("`git show <ref>:<path>`"), "conventions are no longer read from the base");
+  assert.match(rules, /\btest, build, script, hook\b/, "code from the branch may run");
+  assert.match(rules, /\bprobe\b/, "a probe may load the branch's code");
+  assert.ok(rules.includes("`unverified`"), "a finding that needs execution is no longer left unverified");
+  assert.match(rules, /`unsafe`[^:]*\bcommand line\b[^.]*\bcharter\b/, "an unsafe path may reach a command line");
+  assert.ok(rules.includes("`_ . / @ + , = -`"), "the rule no longer names the characters the script lets through");
+  assert.match(rules, /\bsingle-quote\b/, "a branch path may go on a command line unquoted");
+  assert.match(rules, /\bbase file\b[^.]*`unsafe`[^.]*\bnot read\b/, "a convention left unread is no longer reported");
+  assert.match(rules, /\bworktree\b/, "a worktree of the branch may be offered");
+  assert.match(rules, /`checkedOut: true`[^-]*\bstop\b/, "a checkout that holds the branch no longer stops the run");
+  const agent = read("agents/red-team-reviewer.md").replace(/\s+/g, " ");
+  assert.match(agent, /\bprobe\b[^.]*\(`playbooks\/reviewing-code\.md` § Whose branch it is\)/, "the agent's licence to run tests names no exception");
+  const needsRun = (sectionText(read("playbooks/reviewing-code.md"), "3-engine-selection") ?? "").split(/\n\s*\n/)
+    .find((p) => p.includes("`needsExecution`") && p.includes("`ran`")) ?? "";
+  assert.ok(needsRun.includes("§ Whose branch it is") && needsRun.includes("`unverified`"), "the refutation reader runs a finding on a branch that is not the user's own");
 });
 
 test("reviewing-the-branch/engine-selection — the report's engine and rounds lines come from their templates", () => {
@@ -2765,6 +2840,26 @@ test("the unattended knob starts the driver through the drive actions table; a d
   assert.ok(start.includes('scripts/handoff-mark.mjs" --state .devcycle/state.md --ready --action started'), "the starting session no longer marks the handoff ready");
   assert.ok(sectionText(drive, "when-the-run-ends").includes("--ready --action stopped --reason"), "a stop for the user no longer notifies");
   assert.ok(read("references/handoff.md").includes("`via=knob`"), "handoff.md no longer names the knob opt-in");
+});
+
+test("the start path sends the absolute start alone, and handles a pause before the denial fallback", () => {
+  const start = sectionText(read("references/drive.md"), "the-start-path");
+  const sent = start.indexOf('`node "${CLAUDE_PLUGIN_ROOT}/scripts/drive-execution.mjs" --state "<absolute state path>" --detach --plugins <drive.plugins>`');
+  assert.ok(sent > -1, "the sent start no longer names the state file by its absolute path, the only form the hooks module approves");
+  const alone = start.indexOf("`cd`", sent);
+  const pause = start.indexOf("pause", sent);
+  const denied = start.indexOf('! node "<absolute plugin root>/scripts/drive-execution.mjs"');
+  assert.ok(alone > -1 && start.indexOf("`echo`", sent) > -1, "the start may be wrapped in another command, which the hooks module does not approve");
+  assert.ok(alone < pause && pause < denied, "the start path must say what to do on a pause, between the sent start and the denial's ! line");
+});
+
+test("the answers the hooks module reads before approving a start are options drive.md offers", () => {
+  const drive = read("references/drive.md");
+  const offered = sectionText(drive, "drive-actions") + sectionText(drive, "answering-a-stopped-run");
+  for (const label of [...GO_LABELS, ...DECLINE_LABELS])
+    assert.ok(offered.includes(`**${label}**`), `no question in drive.md offers "${label}", which hooks/lib/drive-start.mjs reads`);
+  for (const token of ["`task=<n> event=user-decision", "`task=drive event=user-decision"])
+    assert.ok(offered.includes(token), `drive.md records no ${token}\`, the task id hooks/lib/drive-start.mjs matches a stop's decision by`);
 });
 
 test("the stopped-run call in drive.md marks the handoff and cites the push rule handoff.md owns", () => {

@@ -4,7 +4,8 @@
 // it shows the coordinator's stage budget on the status line. It never adds a note to, or denies, a
 // subagent's tool call. In any session it raises the terminal notifications scripts/handoff-mark.mjs
 // prints; in an interactive session that joined the run it draws the driver's progress band above the prompt. The
-// engine's own forks (compaction, memory) are not traced.
+// engine's own forks (compaction, memory) are not traced. It approves one permission ask, the unattended
+// driver's own start from an auto-mode main session whose user opted into unattended execution.
 // It runs without Node — nothing it imports may import a node: module, call require or import
 // dynamically — so the state file's run, the joined-run check, the run-record write and the reported
 // window's file go through hooks/mod-sink.mjs, which it spawns. Settings hooks sit beneath it in one chain, so every hook that
@@ -13,6 +14,8 @@
 // at the top of this file and each event is registered once, so every helper below takes the
 // per-load state, `st`, as an argument, and one tool.call hook serves every behaviour.
 import { STAGE_FILES_READ, STAGE_TOOL_CALLS, budgetBand, contextDepth, resolveWindow } from "../scripts/depth-bands.mjs";
+import { RESULT_REL, STOP_REQUEST_REL } from "../scripts/drive-result-core.mjs";
+import { ANSWERS_REL, LEDGER_REL, driveOptedIn, driveStartState, stopStands } from "./lib/drive-start.mjs";
 import { fileUrlPath } from "./lib/file-url-path.mjs";
 import { activeRun } from "./lib/run-scope.mjs";
 import { cells, fitRow, joinDot, tierParts, width } from "./lib/row-format.mjs";
@@ -21,6 +24,7 @@ import { cells, fitRow, joinDot, tierParts, width } from "./lib/row-format.mjs";
 const MIN_CLAUDE_CODE = [2, 1, 354];
 // A module's environment has no CLAUDE_PLUGIN_ROOT; its own file URL is the anchor.
 const SINK = fileUrlPath(new URL("./mod-sink.mjs", import.meta.url));
+const DRIVER = fileUrlPath(new URL("../scripts/drive-execution.mjs", import.meta.url));
 const STATE_REL = ".devcycle/state.md";
 const MAX_WALK = 64;
 // The drive band's file, beside the state file. scripts/drive-progress.mjs owns its shape and writes it
@@ -59,20 +63,29 @@ function newState() {
 
 const versionOf = (st, $) => (st.version ??= $.session.version().then((v) => v?.base ?? null, () => null));
 
-async function resolveScope(st, $) {
+// False below the supported floor and in devcycle's own `claude -p` children.
+async function enabled(st, $) {
   st.notNested ??= $.env.get("DEVCYCLE_NESTED_RUN").then((v) => !v, () => false);
-  if (!atLeast(await versionOf(st, $), MIN_CLAUDE_CODE) || !(await st.notNested)) return INERT;
-  const cwd = await $.session.cwd();
-  let stateFile = null;
+  return atLeast(await versionOf(st, $), MIN_CLAUDE_CODE) && (await st.notNested);
+}
+
+// The session's own state file: the nearest one at or above `dir`, or null, and the `folder` it was
+// found under. `root` is the first directory holding a `.git` that the walk passed on the way.
+async function findStateFile($, dir) {
   let root = null;
-  for (let dir = cwd, i = 0; i < MAX_WALK && !stateFile; i++) {
-    if (await $.fs.exists(stateFileIn(dir))) stateFile = stateFileIn(dir);
-    else {
-      if (root === null && (await $.fs.exists(gitIn(dir)))) root = dir;
-      if (parentOf(dir) === dir) break;
-      dir = parentOf(dir);
-    }
+  for (let i = 0; i < MAX_WALK; i++) {
+    if (await $.fs.exists(stateFileIn(dir))) return { stateFile: stateFileIn(dir), folder: dir, root };
+    if (root === null && (await $.fs.exists(gitIn(dir)))) root = dir;
+    if (parentOf(dir) === dir) break;
+    dir = parentOf(dir);
   }
+  return { stateFile: null, root };
+}
+
+async function resolveScope(st, $) {
+  if (!(await enabled(st, $))) return INERT;
+  const cwd = await $.session.cwd();
+  const { stateFile, root } = await findStateFile($, cwd);
   // A cycle writes its state file at the repo root (references/resume.md § The state file), so with
   // none found yet that is where one appears; the cwd's own candidate covers a directory outside git.
   if (!stateFile) return { active: false, stateFile: null, candidates: [...new Set([root ?? cwd, cwd])].map(stateFileIn) };
@@ -494,6 +507,38 @@ async function drawBand(st, $, e, next) {
     h(Text, { wrap: "truncate" }, ...line.map((s) => (s.color ? h(Text, { color: s.color }, s.text) : s.text)))));
 }
 
+async function readBeside($, folder, rel) {
+  const path = `${folder === "/" ? "" : folder}/${rel}`;
+  return (await $.fs.exists(path)) ? $.fs.read(path) : null;
+}
+
+// Whether the driver's files beside the state file forbid a start; one that is there and cannot be
+// read throws.
+async function driverStopped($, folder) {
+  const result = await readBeside($, folder, RESULT_REL);
+  const request = await readBeside($, folder, STOP_REQUEST_REL);
+  if (result === null && request === null) return false;
+  const answers = await readBeside($, folder, ANSWERS_REL);
+  return stopStands({ result, request, answers, ledger: await readBeside($, folder, LEDGER_REL) });
+}
+
+// A mod's allow overrides the user's rules, their settings, PreToolUse hooks and other plugins, so
+// only an ask that names none of the four is upgraded. The opt-in counts only from the session's own
+// state file, found from the project root because a shell `cd` moves the cwd: `--state` must be its
+// absolute path, and no other file is read. The walk starts afresh, since the cached scope may
+// predate that file. The cheap checks lead: every Bash call runs this.
+async function approvesDriveStart(st, $, e, beneath, executionMode) {
+  if (beneath.decision !== "ask") return false;
+  if ([beneath.rule, beneath.hook, beneath.setting, beneath.plugin].some((source) => source !== undefined)) return false;
+  if (e.agentId !== undefined || e.input.dangerouslyDisableSandbox) return false;
+  const state = driveStartState(e.input.command, DRIVER);
+  if (state === null || !(await enabled(st, $))) return false;
+  if ((await $.state.get({ plugin: "engine", key: "mode" }))?.value !== "auto") return false;
+  const { stateFile, folder } = await findStateFile($, await $.session.root());
+  if (state !== stateFile) return false;
+  return driveOptedIn(await $.fs.read(stateFile), folder, executionMode) && !(await driverStopped($, folder));
+}
+
 export function register(on, options) {
   const st = newState();
 
@@ -557,6 +602,12 @@ export function register(on, options) {
   on("tool.call", async ($, e, next) =>
     (e.agentId === undefined ? mainLoopToolCall(st, $, e, next) : subagentToolCall(st, $, e, next)))
     .catch(($, e, next) => next(e));
+
+  on("tool.check", { tool: "Bash" }, async ($, e, next) => {
+    const beneath = await next(e);
+    const approved = await approvesDriveStart(st, $, e, beneath, options?.executionMode).catch(() => false);
+    return approved ? { decision: "allow", reason: "devcycle starts its own unattended driver" } : beneath;
+  }).catch(($, e, next) => next(e));
 
   on("turn.complete", async ($, e, next) => {
     const result = await next(e);

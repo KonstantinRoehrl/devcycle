@@ -100,7 +100,7 @@ land or delete that branch first, or to proceed knowingly. `skipped` lines are r
    `${CLAUDE_PLUGIN_ROOT}/playbooks/reviewing-code.md` at `repo` scope (a whole-repo review runs `single` and asks no risk question), handing it the confirmed
    criteria, the **hotspot file list** (which scopes its `--match … --files` call rather than the
    whole tree), and the **digest** (its optional orientation input). The engine owns the lens
-   dispatch and dedup-and-rank; `playbooks/writing-the-findings-document.md` writes the ranked
+   dispatch, merge, verify and rank; `playbooks/writing-the-findings-document.md` writes the ranked
    `docs/audits/` document.
    The lenses do not re-sweep step 4's ground: they get the verified clusters (`<dir>/candidates.json`
    with `<dir>/verdicts.json`) as tooling facts, the complexity hotspots among them, in place of the

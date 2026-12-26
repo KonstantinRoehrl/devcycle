@@ -1,10 +1,14 @@
 // result-store.js — the per-lens result files the branch-review engine keeps under
 // .devcycle/review/<round>/, so a stopped round loses nothing that finished.
 //
-// `<dir>/<lens>.json` maps a job key to `{ findings, strengths }`, and `_refutation.json` maps a
-// refutation key to `{ verified, verification }`. `_lenses.json` holds the round's lens set. An
-// entry is keyed by a hash of what it reviewed, so a moved branch, a changed charter or an edited
-// spec re-runs rather than replays.
+// `<dir>/<lens>.json` maps a job key to `{ findings, strengths }`, and `_lenses.json` holds the
+// round's lens set. A lens entry is keyed by a hash of what it reviewed, so a moved branch, a changed
+// charter or an edited spec re-runs rather than replays.
+//
+// `_findings.json` is `{ reviewed, findings, groups }`: every finding under its `<lens>#<n>`
+// reference, with the groups that may be one defect. `_refutation.json` is `{ reviewed, findings }`:
+// the merged findings with their verdicts. `reviewed` is the `{ base, branch }` commits, or null
+// without a saved lens set.
 //
 // CommonJS like the rest of workflows/lib; scripts/lens-results.mjs default-imports it.
 
@@ -16,6 +20,8 @@ const { join } = require("node:path");
 
 const RESULT_DIR_SHAPE = /(^|\/)\.devcycle\/review\/[^/]+$/;
 const LENS_SET_FILE = "_lenses.json";
+// A round's findings under their references, what a verdict names.
+const FINDINGS_FILE = "_findings.json";
 const REFUTATION_FILE = "_refutation.json";
 
 const contentKey = (...parts) => createHash("sha256").update(JSON.stringify(parts)).digest("hex");
@@ -23,10 +29,6 @@ const contentKey = (...parts) => createHash("sha256").update(JSON.stringify(part
 // A caller-supplied lens key becomes one path component: encoding removes every "/", and the
 // ".json" suffix means no key can resolve to "." or "..".
 const lensResultFile = (lensKey) => `${encodeURIComponent(lensKey)}.json`;
-
-// A verdict holds only for the input it was reached on, so the reviewed input is part of the key.
-const refutationKey = (reviewedInput, f) =>
-  contentKey(reviewedInput, f.file, f.line, f.claim, f.severity, f.measuredAgainst, f.needsExecution, f.lens);
 
 function readJsonObject(path) {
   try {
@@ -68,10 +70,10 @@ function createResultStore(dir, { atomicWrite, log }) {
 module.exports = {
   RESULT_DIR_SHAPE,
   LENS_SET_FILE,
+  FINDINGS_FILE,
   REFUTATION_FILE,
   contentKey,
   lensResultFile,
-  refutationKey,
   readJsonObject,
   createResultStore,
 };

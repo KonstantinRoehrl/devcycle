@@ -67,7 +67,9 @@
       "terminal-notifications": { "terms": ["preferredNotifChannel", "terminal bell", "desktop notification"] },
       "managed-settings-paths": { "terms": ["managed-settings"] },
       "bash-deny-rule-matching": { "terms": ["deny rule"] },
-      "hook-on-failure": { "terms": ["onFailure"] }
+      "hook-on-failure": { "terms": ["onFailure"] },
+      "hook-plugin-option": { "terms": ["CLAUDE_PLUGIN_OPTION"] },
+      "hook-ask": { "terms": ["permissionDecision"] }
     }
   }
 }

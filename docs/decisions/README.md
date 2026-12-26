@@ -17,6 +17,77 @@ are evidence of their moment — they get a forward pointer here, never a rewrit
 
 **Cost:** a gate run is wasted when review rejects the task, and the machine carries a gate beside the reviewers.
 
+**Budgets:** this change and the review findings rules (#776) each fit the ceiling alone and pass it together: the branch review loads 154670 bytes.
+
+```text
+budget: surface-budget.json allHopsBytes:playbooks/reviewing-the-branch.md 162404
+```
+
+## 2026-12-25 — A branch that is not the user's own does not set its review's criteria (#680)
+
+**Decision:** whose branch it is follows from the caller, and the user can correct it at the interview. For a branch that is not the user's own, conventions come from the base's tip, and nothing from the branch runs. A checkout counts as holding the branch when it has commits of it that are not on the base, the base's upstream or a remote's branch of the base's name, or is on the branch's name, the base's name aside, or tracks it. A path holding anything but letters, digits, spaces and `_ . / @ + , = -` is listed apart, so it is not put on a command line.
+
+**Why:** instruction files on an unmerged branch are an attack path: a branch can tell its own reviewers to find nothing.
+
+**Not chosen:** reading the commit authors, since anyone can write an email into a commit; asking for the pull request's author, which needs the network.
+
+**Unverified:** that reviewers follow it, since nothing blocks them technically.
+
+**Known gap:** a fully rewritten branch is not caught when its old commits are checked out on a detached HEAD, or on a branch that does not track it and has another name or the base's name.
+Nor is a checkout holding only the first part of the reviewed branch when another remote has a branch of the base's name at that part, since every remote's same-named branch is trusted as base.
+
+```text
+budget: context-budget.json playbooks/reviewing-code.md 88800
+```
+
+## 2026-12-25 — Review findings: medium ones are fixed at once, unverified serious ones block (#680, #721)
+
+**Decision:** medium findings are fixed in the round that raised them (maintainer, 2026-12-24) and re-reviewed. An unverified `critical` or `high` finding blocks, and a refuted one never does. Repeats are merged before refutation by the refutation reader, on a script's proposal. Findings from outside the lens set enter by `propose-merges --from`, kept as `_added.json` beside a saved lens set. A declined finding, or one the user asked to leave, is kept out of the next re-check by `--leave`.
+
+**Why:** in five reviews every medium finding was fixed at once, and at least three had to ask first. A serious finding nobody could settle must not pass unseen.
+
+**Not chosen:** `medium` as blocking, a knob, closing a medium-only round without a re-review, a separate merge reader, or the coordinator merging.
+
+**Unverified:** how many repeats the merge removes, and what the extra fixes cost.
+
+**Supersedes:** the carry-over rule for medium findings.
+
+## 2026-12-25 — The git guard covers every subagent and asks before a push (#732)
+
+**Decision:** while a cycle is active every subagent may only read git, and the main thread is refused one shared set of commands that move a branch or destroy uncommitted work. Rebasing stays allowed there and is refused under the driver lock. A push or new pull request under `gitPolicy: local-commits-only` asks and never refuses the user, the cycle's own `knobs:` line decides the policy, and `main` and `master` are always protected. On the main thread a heredoc that git or `gh` reads on standard input as a message or body is text, for a fixed list of commands rather than for every program that is no shell, which the guard cannot tell apart from one that runs its input.
+
+**Why:** agents of other plugins shared the checkout unguarded, the main thread could still discard their work, and `local-commits-only` was only an instruction, so nothing stopped a push.
+
+**Cost:** an agent in its own worktree below the checkout cannot commit during a cycle, undoing a commit by reset or amend takes the user's own terminal, and on a command whose options decide, a value the shell fills in that could be an option has to be double-quoted. A dispatch is also refused a variable that could make git run a command in front of a launcher on a line naming git, whatever the launcher runs. In an unattended run nobody can answer the question; Claude Code documents that the push is then refused, which is not measured.
+
+**Not done:** the bounds [`docs/known-issues.md`](../known-issues.md) § Git guard lists for the cycle and driver-lock rules, and for the pull requests opened without the question.
+
+## 2026-12-25 — A Windows test shard times out after 19 minutes (#751)
+
+**Decision:** each shard of `validate.yml`'s `windows` job is cancelled after 19 minutes: the slowest measured shard, 732 s, plus half, rounded up to whole minutes.
+
+**Why:** the suite outgrew the 12-minute limit. Shard 2 took 535 s on a recent tree with the same tests in it, then three runs about 1.35x to 1.44x slower per test were all cancelled at 732 s with no failed test and tests still to run. Successful runs of one shard have ranged from 251 s to 622 s, so one slow runner is enough to cross a limit set close to the typical time. The 732 s is a lower bound, since neither run finished.
+
+**Not chosen:** more shards, which changes the job names that `scripts/ci-changes.mjs` reads for tree reuse.
+
+**Supersedes:** the sentence "A shard times out after 12 minutes: 442 s plus half, rounded up" in [CI is one gated workflow](#2026-12-12--ci-is-one-gated-workflow-that-validates-each-tree-once-576).
+
+## 2026-12-25 — The hooks module approves the unattended driver's own start (#751)
+
+**Decision:** in auto mode, `hooks/devcycle-mod.mjs` answers `allow` for one Bash command: `node <this plugin's scripts/drive-execution.mjs>` with exactly `--state`, `--detach` and `--plugins`. It must be the main session's call. `--state` must be the absolute path of the session's own state file: the nearest `.devcycle/state.md` at or above the session's project root, not the shell's current folder. That file must hold a `- drive: auto` row, a `root:` row naming its own folder, and no `stopped:` row. A row with `via=knob` counts only while `executionMode` is still `unattended`. The driver's last end must not be waiting on the user (next paragraph). Every other command is left to Claude Code. The start path sends the start as a call of its own, sends it once more after a pause, and then falls back to the `!` line. The branch review and the user's decisions of 2026-12-25 narrowed the first design to these rules. The project root is where the session started unless `/cd`, a host's directory change or a worktree move took it elsewhere, and the approval follows it. Accepted: a cycle in a worktree that is not the project root gets auto mode's pause again.
+
+**A stop that waits on the user:** the module also reads, beside the state file, the driver's result and stop request, the recorded answers and the ledger. An end that `/devcycle:continue` treats as a gate, not as a restart (`scripts/drive-result-core.mjs` owns that rule), or a `--stop` request still on disk, needs an answer recorded after it: **Start unattended**, **Resume unattended** or **Restart unattended**. A `needs-user` stop offers its own options, so there any answer counts, once the session then records the stopped task's `user-decision` ledger line (`task=drive` when the stop names no task); another task's line, or a changed setting's (`task=config`), does not. A last answer of **Leave it stopped** or **Walk the waves manually** refuses, after any end, until a later start answer or, at a `needs-user` stop, a later answer with that line after it. A file that cannot be read or parsed refuses. Accepted: an answer in the user's own words to any other question, and a restart after a settled stop that asks nothing, get the pause.
+
+**Why:** since Claude Code 2.1.357 auto mode's classifier pauses the start: 40 of 62 start calls in one user's transcripts from #751, none of 167 before. A run that should need nobody then needed a person to begin. The driver is part of the plugin, and starting it is what the user opted in to.
+
+**This skips a safety check on purpose, so it is narrow.** An `allow` from a mod also overrides the user's own ask and deny rules and every `PreToolUse` hook, devcycle's git guard and stop guard included (`docs/platform-notes.md` § (j)). So the module approves only an ask that no rule, hook, setting or other plugin made. The driver's other flags are not covered, since `--claude` names the program it runs. A start that leaves the sandbox still asks the user. The `root:` match keeps a state file committed by someone else from counting as this user's opt-in; it does not stop the model editing this user's own state file. The sessions the driver starts stay in auto mode.
+
+**Not chosen:** starting the driver from the module with `$.process.run`, which hides the start from the transcript; naming the permission mode on the command line, which only might convince the classifier; an allow rule in the user's settings, which a plugin cannot ship and whose path changes with every version; asking a start question again, after which 30 of 49 starts were still paused (a loose measure: any answered question mentioning "unattended" counted).
+
+**Not done:** the driven sessions' own script calls can be paused the same way, which nobody has measured. Five live starts in a row on the finished change were not run. On Windows probably no start is approved, however it is written, if the project root comes back with backslashes; this is untested. **Leave it stopped** at a start confirm before any run has ended is not seen. Team, Enterprise and managed-settings logins, where Claude Code's built-in mod guard loads, were not measured.
+
+**Supersedes:** nothing. In the 2026-10-29 entry "The unattended knob starts the driver", a denied start still goes straight to the `!` line; what changed is that a paused start, which auto mode says is not a denial, is sent once more first.
+
 ## 2026-12-25 — Hand-bumped pins carry a check date, read at release (#764)
 
 **Decision:** each pinned tool in `references/hygiene-sweeps.json` carries `checkedOn`, the day someone last looked at its version, and `.github/node-pin.json` holds the same for `.nvmrc`, which now names an exact Node version. `node scripts/pin-staleness.mjs` fails a release on a date older than 90 days. No pull request's checks look at the age.

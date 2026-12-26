@@ -24,7 +24,7 @@ import { eachRecord } from "./jsonl.mjs";
 import { ANSWERS_FILE, narrowingAnswered, readAnswerRecords } from "./hold-answers.mjs";
 import { gitToplevel, recordPath, validateCulprit } from "./run-record.mjs";
 import { isMain } from "./is-main.mjs";
-import { INTEGRATION_BRANCHES, defaultBranches } from "./branch-names.mjs";
+import { INTEGRATION_BRANCHES, USUAL_DEFAULT_BRANCHES, defaultBranches } from "./branch-names.mjs";
 import {
   ROUND_CAP, exhaustReviewLoop, narrowCommandProblem, narrowDecision, narrowingDecided, pendingReviewLoop, reviewLoopId,
 } from "./review-loop.mjs";
@@ -112,7 +112,7 @@ function sinceCut(cwd, cut) {
   if (cut) return [`${cut}..HEAD`];
   // No recorded cut: exclude every cut-point references/branch.md names (§ Committing's integration
   // branches and the default branch, each candidate when it is unresolved).
-  const cutPoints = new Set([...INTEGRATION_BRANCHES, ...defaultBranches(cwd), "main", "master"]);
+  const cutPoints = new Set([...INTEGRATION_BRANCHES, ...defaultBranches(cwd), ...USUAL_DEFAULT_BRANCHES]);
   const exclude = ["refs/remotes/origin/HEAD", ...[...cutPoints].flatMap((n) => [`refs/heads/${n}`, `refs/remotes/origin/${n}`])]
     .filter((ref) => git(cwd, ["rev-parse", "--verify", "--quiet", ref]).status === 0);
   return exclude.length ? ["HEAD", "--not", ...exclude] : ["HEAD"];

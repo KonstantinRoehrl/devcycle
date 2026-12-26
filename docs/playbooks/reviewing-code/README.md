@@ -22,9 +22,16 @@ branch review each lens's result is kept in the round directory under `.devcycle
 rerun runs only what is missing. A matched risk signal asks whether to add lenses: `scripts/review-risk.mjs`
 scans the change, the playbook's § 3 owns the question and the rule (an unattended run adds them without
 asking), and the report's `Risk:` line shows the answer. For a small one-package diff with no risk signal
-(`select`'s `lensPlan: combined`), `single` dispatches one combined-lens reviewer, and the
-refutation reader only when it returned findings. Every finding is then adversarially refuted
-by a second reader, deduplicated across lenses, and ranked before anything is reported.
+(`select`'s `lensPlan: combined`), `single` dispatches one combined-lens reviewer. Before refutation,
+findings that may be one defect are proposed for merging; the refutation reader confirms the merges by
+reading the code and then tries to refute each merged finding once. It ends as verified, unverified or
+refuted; refuted ones are reported with their reason, and the findings are ranked. No reader runs when there
+is nothing to judge, carried findings included, or when the round's verdicts are already stored. An answer
+the script refuses goes back to the same reader to correct.
+
+The proposal step, `lens-results.mjs propose-merges`, also takes findings no lens returned, through `--from`,
+beside a saved lens set too. A re-check of an earlier round passes that round's findings with `--carry`, and
+`--leave` names the ones not to bring back.
 
 When a review covers a branch (the check of named review comments aside), each lens reads the diff from one
 file instead of running `git diff`, whose output Claude Code cuts past about 30,000 characters. If that file
@@ -38,6 +45,18 @@ Lockfiles, built and vendored files are named in the file with their line counts
 a file moved between one of them and any other path shows as removed and added, so the other side keeps its
 lines. git attributes and git settings do not change what the file holds.
 Every review also prints how many lens reviewers it is about to start and on which model.
+
+A branch that is not your own does not set the criteria it is judged by. An audit run at `branch` scope
+assumes the branch is someone else's until you say otherwise; the pipeline's own reviews and
+`/devcycle:reconcile` treat it as yours. For someone else's branch, `CLAUDE.md`, contributor documents,
+coding standards, lint and CI configuration and the like, and any document they point at, are read from
+the base branch. The branch's changes to them are reviewed as content, nothing from the branch runs, and a
+file path holding anything but letters, digits, spaces and `_ . / @ + , = -` is never put on a command line.
+Every reviewer's prompt states these rules. If your checkout already holds the branch, Claude Code has loaded
+its instruction files, so the review stops unless you say the branch is yours. A checkout holds the branch
+when it has commits of it that are not on the base (its upstream and a remote's branch of the same name count
+as the base), or when it is on a branch that tracks it or has its name, other than the base's name. This is
+an instruction to the reviewers, not a technical block: nothing stops a reviewer that ignores it.
 
 Reviewers work from fresh context — the scope, criteria, and spec path only, never the
 authoring conversation — and never write the tree they're reviewing (formatters and linters run
@@ -78,7 +97,7 @@ flowchart TD
     CRIT --> CHARTER("Group into 2–5 lens charters, by kind"):::stage
     CHARTER --> DISPATCH("Dispatch each lens charter in parallel"):::stage
     DISPATCH --> AGG
-    AGG("Refute each finding, dedup across lenses, rank"):::stage
+    AGG("Merge repeats, refute each finding once, rank"):::stage
     AGG --> CALLER{"audit run or branch-review?"}:::stage
     CALLER -->|"audit run"| DOC[("docs/audits/YYYY-MM-DD-&lt;topic&gt;.md")]:::structural
     CALLER -->|"branch-review"| RETURN("Return findings inline — this playbook's role ends here"):::stage

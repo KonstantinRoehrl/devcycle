@@ -512,6 +512,7 @@ const SCRIPT_RUNS = {
   // The finish stage's own screen: machine identity in the local `.devcycle/` is advisory there, and the bench repo's
   // state file names a temp directory, which on Windows sits under a user's home.
   "redaction-check.mjs": () => ["--advisory-identity", "--own-repo", "--dir", ".devcycle"],
+  "review-conventions.mjs": () => ["--base", "HEAD", "--branch", "HEAD"],
   "review-risk.mjs": () => ["scan", "--base", "HEAD"],
   "self-dev-check.mjs": () => ["--is-source"],
   "spec-claims.mjs": (f) => ["check", "--spec", f.spec],
