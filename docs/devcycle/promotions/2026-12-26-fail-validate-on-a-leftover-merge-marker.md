@@ -1,0 +1,14 @@
+# Fail validate on a leftover merge marker
+- promotion-type: enforcement-gap
+- cluster-signature: novel:no-check-for-leftover-merge-markers|2 occurrences|1 sessions
+- files-touched: scripts/validate-checks.mjs, tests/unit/validate.test.mjs, CONTRIBUTING.md
+- affected-files: **
+- landed: 2026-12-26
+- commit: f53669fd
+- plugin-version: 0.41.9
+- sourced-from-memory: false
+- culprit-id: novel:no-check-for-leftover-merge-markers
+- rung: r3
+- audience: repo-devs
+- verify: node scripts/validate.mjs --check 44
+- aliases: 

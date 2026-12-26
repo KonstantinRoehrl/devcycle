@@ -1,0 +1,14 @@
+# List the docs a behaviour change makes stale in that task's Files
+- promotion-type: doc-edit
+- cluster-signature: novel:behaviour-docs-left-out-of-task-files|23 occurrences|10 sessions
+- files-touched: docs/devcycle/lessons.md
+- affected-files: **
+- landed: 2026-12-26
+- commit: 
+- plugin-version: 0.41.9
+- sourced-from-memory: false
+- culprit-id: novel:behaviour-docs-left-out-of-task-files
+- rung: r2
+- audience: repo-devs
+- verify: journal-recurrence
+- aliases: 

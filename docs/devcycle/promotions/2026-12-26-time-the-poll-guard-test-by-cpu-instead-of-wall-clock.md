@@ -1,0 +1,14 @@
+# Time the poll guard test by CPU instead of wall clock
+- promotion-type: enforcement-gap
+- cluster-signature: novel:poll-guard-timing-test-load-flaky|6 occurrences|3 sessions
+- files-touched: tests/unit/poll-guard.test.mjs
+- affected-files: **
+- landed: 2026-12-26
+- commit: 16035536
+- plugin-version: 0.41.9
+- sourced-from-memory: false
+- culprit-id: novel:poll-guard-timing-test-load-flaky
+- rung: r3
+- audience: repo-devs
+- verify: node --test tests/unit/poll-guard.test.mjs
+- aliases: 

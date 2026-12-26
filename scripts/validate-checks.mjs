@@ -1865,6 +1865,20 @@ function promiseP9(ctx) {
       fail(`promise P9: ${path} reuses the name of the cited upstream skill superpowers:${name} — superpowers stays unmodified, so a local skill or agent must not shadow it`);
 }
 
+// A line of `=======` alone is not matched: Markdown underlines a heading with it.
+const MERGE_MARKER_RE = /^(<{7}|>{7}|\|{7})/;
+
+function mergeMarkers(ctx) {
+  // 44. No tracked text file carries a leftover merge marker. A file holding a NUL byte is binary.
+  for (const p of ctx.walk(ctx.root)) {
+    const text = readFileSync(p, "utf8");
+    if (text.includes("\0")) continue;
+    text.split("\n").forEach((line, i) => {
+      if (MERGE_MARKER_RE.test(line)) ctx.fail(`${ctx.rel(p)}:${i + 1}: leftover merge marker — resolve the conflict and delete the line`);
+    });
+  }
+}
+
 // In validate's run order. A numbered check keeps the number its code comment gives it. Three numbers
 // are reserved and never registered or reused: 16 was a second parser of the ${CLAUDE_PLUGIN_ROOT}
 // citations check 4 already tests; 28 was the budget-decision gate, gone because a trim needs no
@@ -1918,6 +1932,7 @@ export const CHECKS = [
   { id: "41", title: "every §M label cited has a definition", run: sectionLabels },
   { id: "42", title: "instruction text states its rules plainly", run: instructionStyle },
   { id: "43", title: "every stamped platform fact names its retest terms", run: retestTerms },
+  { id: "44", title: "no tracked text file carries a leftover merge marker", run: mergeMarkers },
 ];
 
 // Runs the registered checks, in CHECKS order, only those named when `ids` is given. An id no check is
