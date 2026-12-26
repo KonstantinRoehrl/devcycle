@@ -10,7 +10,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import * as baseProof from "../../scripts/base-proof.mjs";
-import { commitAll, makeRepo, sh, writeInto } from "./helpers.mjs";
+import { commitAll, deadPid, makeRepo, sh, writeInto } from "./helpers.mjs";
 
 const SCRIPT = fileURLToPath(new URL("../../scripts/base-proof.mjs", import.meta.url));
 const RUN = "0123456789abcdef";
@@ -235,7 +235,7 @@ test("--await within its start grace trusts neither an earlier proof's result no
   prove(repo);
   const earlier = prove(repo, ["--await"], inGrace).out;
   assert.deepEqual([earlier.action, earlier.base], ["wait", "running"], "an earlier proof's result");
-  writeFileSync(runFile(repo), JSON.stringify({ pid: spawnSync(process.execPath, ["-e", ""]).pid }));
+  writeFileSync(runFile(repo), JSON.stringify({ pid: deadPid() }));
   const killed = prove(repo, ["--await"], inGrace).out;
   assert.deepEqual([killed.action, killed.base], ["wait", "running"], killed.error);
 });
@@ -249,8 +249,7 @@ test("--await answers wait while the proof still runs, and fails once its proces
   writeInto(repo, ".devcycle/evidence/base-gate.run.json", JSON.stringify({ pid: process.pid }));
   const waiting = prove(repo, ["--await"], quick);
   assert.deepEqual([waiting.status, waiting.out.action], [0, "wait"]);
-  const gone = spawnSync(process.execPath, ["-e", ""]).pid;
-  writeFileSync(runFile(repo), JSON.stringify({ pid: gone }));
+  writeFileSync(runFile(repo), JSON.stringify({ pid: deadPid() }));
   const died = prove(repo, ["--await"], quick);
   assert.equal(died.status, 3);
   assert.match(died.out.error, /died/);

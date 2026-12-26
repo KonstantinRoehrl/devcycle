@@ -15,7 +15,7 @@ import { taskEntries, verifiedFailures } from "../../scripts/task-ledger.mjs";
 import { provesGreen } from "../../scripts/commit-proof.mjs";
 import { decisionOutcome } from "../../scripts/hold-answers.mjs";
 import { cancelEarlyProof, startEarlyProof } from "../../scripts/early-proof.mjs";
-import { makeRepo, commitAll, writeInto, sh } from "./helpers.mjs";
+import { deadPid, makeRepo, commitAll, writeInto, sh } from "./helpers.mjs";
 
 const SCRIPT = fileURLToPath(new URL("../../scripts/task-commit.mjs", import.meta.url));
 const RUN = "0123456789abcdef";
@@ -384,8 +384,7 @@ test("a proof lock whose holder has exited is taken over", () => {
   const fx = fixture();
   try {
     writeInto(fx.dir, "src/a.txt", "a1\n");
-    const dead = spawnSync(process.execPath, ["-e", "0"]).pid;
-    writeFileSync(join(fx.dir, ".devcycle/task-commit.lock"), JSON.stringify({ pid: dead, startTime: "Mon Jan  1 00:00:00 1990", hostname: "h" }));
+    writeFileSync(join(fx.dir, ".devcycle/task-commit.lock"), JSON.stringify({ pid: deadPid(), startTime: "Mon Jan  1 00:00:00 1990", hostname: "h" }));
     assert.equal(commitTask(fx).out.action, "committed");
   } finally {
     cleanup(fx);
