@@ -10,7 +10,7 @@
 // (also `agent_id`), empty/absent on the main thread, set to the subagent's name inside one.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { spawnSync } from "node:child_process";
@@ -164,7 +164,7 @@ const LAUNCH = join(process.cwd(), "scripts/on-device-launch.mjs");
 const launch = (sub, dir, session = "s1") =>
   spawnSync("node", [LAUNCH, sub, "--dir", dir], { encoding: "utf8", env: { ...process.env, CLAUDE_CODE_SESSION_ID: session } });
 
-test("a standalone verify denies its own session's browser calls until stop, and no other session's (#735)", () => {
+test("a standalone verify denies its own session's browser calls, a stop notwithstanding, until walk-end (#735)", () => {
   const dir = cycleAt(null);
   assert.equal(launch("walk", dir).status, 0);
   const r = call(browserCall(), dir);
@@ -174,13 +174,29 @@ test("a standalone verify denies its own session's browser calls until stop, and
   assert.equal(denied(call(browserCall({ session_id: undefined }), dir)), false);
   assert.equal(denied(call(browserCall({ agent_type: "devcycle:on-device-driver", agent_id: "d" }), dir)), false);
   assert.equal(launch("stop", dir).status, 0);
+  assert.equal(denied(call(browserCall(), dir)), true, "a restart of the app must not end the walk");
+  assert.equal(launch("walk-end", dir).status, 0);
   assert.equal(denied(call(browserCall(), dir)), false);
+});
+
+test("two verify sessions in one checkout each stay guarded until their own walk-end (#735)", () => {
+  const dir = cycleAt(null);
+  const guarded = (session_id) => denied(call(browserCall({ session_id }), dir));
+  for (const session of ["a", "b"]) assert.equal(launch("walk", dir, session).status, 0);
+  assert.deepEqual([guarded("a"), guarded("b")], [true, true], "a second walk must not take over the first one's mark");
+  assert.equal(launch("stop", dir, "b").status, 0);
+  assert.deepEqual([guarded("a"), guarded("b")], [true, true], "another session's stop must not end this walk");
+  assert.equal(launch("walk-end", dir, "b").status, 0);
+  assert.deepEqual([guarded("a"), guarded("b")], [true, false]);
 });
 
 test("a verify marker left behind stops binding after four hours, and an unreadable one never binds (#735)", () => {
   const dir = cycleAt(null);
   assert.equal(launch("walk", dir).status, 0);
-  const path = join(dir, ".devcycle/verify-walk.json");
+  const marks = join(dir, ".devcycle/verify-walk");
+  assert.equal(existsSync(marks), true);
+  const [name] = readdirSync(marks);
+  const path = join(marks, name);
   const marker = JSON.parse(readFileSync(path, "utf8"));
   const aged = (hours) => writeFileSync(path, JSON.stringify({ ...marker, startedAt: new Date(Date.now() - hours * 3_600_000).toISOString() }));
   aged(3.9);

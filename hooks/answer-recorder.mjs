@@ -2,8 +2,8 @@
 // Two events, one record. PostToolUse(AskUserQuestion): writes the user's answers to
 // .devcycle/answers.jsonl and, for a hold's answer, its user-decision ledger line (scripts/hold-answers.mjs
 // owns what counts); observe-only, so any error or malformed input exits 0 with no stdout.
-// PreToolUse(Write|Edit): denies a write to that record, which only this hook may make, holds devcycle's
-// read-only agents to their own files (hooks/lib/agent-write-limits.mjs), and allows everything else,
+// PreToolUse(Write|Edit): denies a write to that record, which only this hook may make, applies devcycle's
+// read-only agents' write limits (hooks/lib/agent-write-limits.mjs), and allows everything else,
 // an error included.
 import { readFileSync } from "node:fs";
 import { basename, dirname, resolve } from "node:path";

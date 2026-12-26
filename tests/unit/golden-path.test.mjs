@@ -892,6 +892,17 @@ test("the agents name the git guard instead of repeating the commands it denies 
   }
 });
 
+// A bare path to the owning section is not a read and no hook stops a `Bash` write, so each reviewer
+// holding `Bash` has to be told in its own prompt.
+test("the diff reviewers are told that Bash never writes the tree (#734)", () => {
+  for (const name of ["task-reviewer", "red-team-reviewer"]) {
+    const text = read(`agents/${name}.md`).replace(/\s+/g, " ");
+    assert.match(text, /`Bash` never writes the tree\b/, `agents/${name}.md no longer bans a Bash write`);
+  }
+  const redTeam = read("agents/red-team-reviewer.md").replace(/\s+/g, " ");
+  assert.match(redTeam, /`Bash` never writes the tree\b[^.;]*\bformatter\b[^.;]*\bwrite mode\b/, "the ban no longer covers formatters in write mode");
+});
+
 test("fast-path/mini-cycle — the fast path keeps its evidence files and its task reviewer", () => {
   const t = read("playbooks/taking-the-fast-path.md");
   assert.ok(hasHeading("playbooks/taking-the-fast-path.md", "The mini-cycle"));
@@ -2519,7 +2530,10 @@ test("the browser guard is named by DESIGN.md's blueprint and the hub's inventor
 
 test("a standalone verify marks its walk for the browser guard (#735)", () => {
   const section = sectionText(read("playbooks/verifying-on-device.md"), "standalone-runs") ?? "";
-  assert.ok(section.includes('node "${CLAUDE_PLUGIN_ROOT}/scripts/on-device-launch.mjs" walk'), "§ Standalone runs no longer marks the walk");
+  assert.ok(section.includes('node "${CLAUDE_PLUGIN_ROOT}/scripts/on-device-launch.mjs" walk`'), "§ Standalone runs no longer marks the walk");
+  assert.ok(section.includes('node "${CLAUDE_PLUGIN_ROOT}/scripts/on-device-launch.mjs" walk-end`'),
+    "the walk must end its own mark without stop, which also restarts the app mid-walk");
+  assert.match(section.replace(/\s+/g, " "), /When the walk ends \([^)]*\), run `node [^`]*on-device-launch\.mjs" walk-end`/, "§ Standalone runs must run walk-end at every end of the walk, not only in a throwaway worktree");
 });
 
 test("hooks.json loads the hooks module, and the hub's Hooks table carries a row for it and for its sink", () => {

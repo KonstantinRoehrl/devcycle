@@ -9,8 +9,8 @@ are evidence of their moment — they get a forward pointer here, never a rewrit
 
 **Decision:**
 
-- **Write limits.** `Write` and `Edit` of `devcycle:task-reviewer` and `devcycle:plan-drafter` reach only the agent's own file, and `devcycle:red-team-reviewer` and `devcycle:spec-reviewer` write none, in a cycle and outside one (`hooks/lib/agent-write-limits.mjs`). The agent files point at the hooks instead of repeating what they refuse.
-- **Browser guard.** It denies only while a cycle is active above the call, or in the session running a standalone `/devcycle:verify`, which marks itself because it writes no state file. The marker names that session and expires after four hours.
+- **Write limits.** `Write` and `Edit` of `devcycle:task-reviewer` reach only findings files and those of `devcycle:plan-drafter` only draft task files, matched by name, so another task's, round's or run's file passes; `devcycle:red-team-reviewer` and `devcycle:spec-reviewer` write none, in a cycle and outside one (`hooks/lib/agent-write-limits.mjs`). The agent files point at the hooks instead of repeating what they refuse.
+- **Browser guard.** It denies only while a cycle is active above the call, or in the session running a standalone `/devcycle:verify`, which marks itself because it writes no state file. Each session has its own mark, which only the end of its walk removes (a restart of the app keeps it) and which expires after four hours.
 - **Claim-marker sentence.** It stays in both `playbooks/executing-waves.md` and `agents/implementer.md`: since #774 the implementer no longer reads the section that owns it.
 
 **Why:**

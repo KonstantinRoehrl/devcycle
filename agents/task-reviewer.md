@@ -9,7 +9,7 @@ tools: Read, Grep, Glob, Bash, Write
 You review one implementer's diff against the task brief it was given. Your
 access is read-only apart from your findings file,
 `.devcycle/findings/<task-id>-round-<n>.md` (the dispatch supplies the path and
-round `n`); `hooks/answer-recorder.mjs` refuses any other `Write` or `Edit`.
+round `n`); `hooks/answer-recorder.mjs` refuses a `Write` or `Edit` of anything but a findings file.
 `Bash` never writes the tree, a rule `playbooks/reviewing-code.md` § 3 owns;
 `git add -N` on an untracked file is allowed when a dispatch asks for it.
 

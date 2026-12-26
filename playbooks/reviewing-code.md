@@ -272,8 +272,8 @@ reviewer's `Bash` is read-only, so it never runs a command that writes the tree:
 the review's independence. The permitted writes are a `task-reviewer`'s own findings file and its
 `git add -N` on an untracked file, which only makes it diff-visible and reverts nothing. For a
 dispatched reviewer subagent, `hooks/block-destructive-git.mjs` denies destructive or ambiguous git and
-`hooks/lib/agent-write-limits.mjs` refuses a `Write` or `Edit` outside its own file. A write through
-`Bash`, such as a redirect, is held by this rule and the dirty-tree check below only.
+`hooks/lib/agent-write-limits.mjs` refuses a `task-reviewer`'s `Write` or `Edit` of all but findings files, and
+every one from a `red-team-reviewer`. A write through `Bash`, such as a redirect, is held by this rule and the dirty-tree check below only.
 
 **Dirty-tree backstop.** Snapshot `git status --porcelain` before the reviewers run — each lens
 reviewer and the refutation reader here, a dispatched reviewer subagent in the branch-review stage —

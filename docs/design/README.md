@@ -132,13 +132,13 @@ devcycle/                (public GitHub repo)
 │   ├── stop-guard.mjs                 # while a /devcycle:stop request stands, denies a listed session's tool calls but the ones that finish the stop
 │   ├── dispatch-guard.mjs             # at execution, denies an implementer or task-reviewer dispatch that task-dispatch.mjs did not prepare, or on a model it did not route (#676)
 │   ├── proceed-guard.mjs              # Stop: blocks a walked session's turn end once after a Continue handoff mark with no --pending mark (#560)
-│   ├── answer-recorder.mjs            # PostToolUse(AskUserQuestion): records answers and a hold's decision line; PreToolUse(Write|Edit): guards the record (#543) and holds the read-only agents to their own files (#734)
+│   ├── answer-recorder.mjs            # PostToolUse(AskUserQuestion): records answers and a hold's decision line; PreToolUse(Write|Edit): guards the record (#543) and applies the read-only agents' write limits (#734)
 │   ├── process-sensor.mjs             # PostToolUse/Stop: keeps .devcycle/processes.jsonl, the registry of background work /devcycle:stop reads
 │   ├── leftover-sensor.mjs            # PostToolUse(Bash): reports process groups that look leaked to a joined main thread; kills nothing (#395)
 │   ├── block-destructive-git.mjs      # denies destructive git from a devcycle agent and, mid-cycle, from any subagent (#165, #732); on the main thread mid-cycle denies git stash (#235), whatever moves a branch or destroys uncommitted work (#732), and a push to a protected branch or one it cannot resolve (P6), and under local-commits-only puts any other push or new pull request to the user, naming its remote and branch, and denies an agent's; also denies a guarded dispatch an until/while loop that sleeps; also denies a live $(jobs -p) (#395); fails closed (#731)
 │   ├── lib/find-state-file.mjs        # the bounded .devcycle/state.md walk the git guard and both sensors key off
 │   ├── lib/agent-write-limits.mjs     # where each read-only agent may Write or Edit, which answer-recorder applies (#734)
-│   ├── lib/verify-walk.mjs            # the session-bound marker of a standalone /devcycle:verify walk the browser guard reads (#735)
+│   ├── lib/verify-walk.mjs            # the per-session marks of standalone /devcycle:verify walks the browser guard reads (#735)
 │   ├── lib/moving-git.mjs             # which git commands move a branch or destroy uncommitted work, the one set the git guard's cycle and driver-lock rules share (#732)
 │   ├── lib/missed-proceed.mjs         # the missed-proceed rule proceed-guard applies
 │   ├── lib/poll-guard.mjs             # the until/while-loop-that-sleeps check the git guard applies to a guarded dispatch (#385)
