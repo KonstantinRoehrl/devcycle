@@ -5,6 +5,12 @@ reversal have somewhere to point. Newest first. Each entry: the decision, why, a
 supersedes. Historical documents (the dry-run report, platform notes, the founding spec)
 are evidence of their moment — they get a forward pointer here, never a rewrite.
 
+## 2026-12-26 — The git guard gets no exception for the temp root (#717, #742)
+
+**Decision:** a throwaway repository is built by a Node program in two calls, one that writes it and one that runs it. The guard gets no exception for the temp root. Denials are recorded without the command text (#742).
+
+**Why:** an exception would have to resolve `cd`, `-C`, symlinks, `GIT_DIR` and linked worktrees, and one miss reaches the user's checkout (#717).
+
 ## 2026-12-26 — The Windows unit tests stay before merge, and their known flakes are fixed at the cause (#788)
 
 **Decision:** `validate.yml` keeps running the Windows unit tests on every code change before it merges, with the same shards, tiers, tree reuse and required check. The failures whose cause is known are fixed there:

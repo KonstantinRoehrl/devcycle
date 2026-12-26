@@ -40,7 +40,7 @@ and silently runs every knob at its fallback. [`docs/platform-notes.md`](../plat
 
 | Option | What it controls | Values | Default |
 | --- | --- | --- | --- |
-| `gitPolicy` | What the finish stage may do with git | `local-commits-only` / `push-allowed` / `open-pr` | `local-commits-only` |
+| `gitPolicy` | What devcycle may do with the branch, at the finish stage and in the git guard, which asks before a push under `local-commits-only` | `local-commits-only` / `push-allowed` / `open-pr` | `local-commits-only` |
 | `docTrackingPolicy` | What devcycle attempts to commit (the repo's `.gitignore` still decides what lands) | `standard` / `all-local` / `all-tracked` | `standard` |
 | `onDeviceGate` | Who settles the on-device checklist | `auto` / `human-required` / `auto-ok` | `auto` (the agent checks first; you judge the rest) |
 | `subagentModel` | Model for implementers, task reviewers, branch review and the on-device walkthrough | `auto` / model id | `auto` (derived per task for implementers and task reviewers, your session's model for the other two; set a model id to pin all four) |

@@ -2,11 +2,12 @@
 // which adds its own rules for `add -N` and `git grep -O`; the forms of `config`, `remote` and `reflog`, the
 // `--output` check, the assignments that make git run a command and the reading form a refusal names are here
 // too. A subcommand that reads in one form and writes in another is matched against the options that keep it
-// reading, so an unknown or abbreviated option is never read-only.
+// reading, so an unknown or abbreviated option is never read-only; `stash` reads behind `list` or `show` alone.
 const ALWAYS = new Set([
   "diff", "log", "show", "status", "blame", "rev-parse", "ls-files", "ls-tree", "cat-file",
   "describe", "grep", "shortlog", "merge-base", "rev-list", "name-rev", "for-each-ref",
   "diff-tree", "diff-index", "whatchanged", "check-ignore", "show-ref",
+  "version", "range-diff", "diff-files", "cherry", "show-branch", "count-objects", "verify-commit",
 ]);
 
 // A name after one of these selects what to list; without one, `git branch x` and `git tag x` create x.
@@ -60,29 +61,33 @@ const SYMBOLIC_REF_READS = new Set(["-q", "--quiet", "--short", "--recurse", "--
 const readsSymbolicRef = (args) =>
   args.filter((arg) => !arg.startsWith("-")).length === 1 && args.every((arg) => !arg.startsWith("-") || SYMBOLIC_REF_READS.has(arg));
 
-// `git config` reads only behind an action that reads, given before a name or `--`: `config -- a.b --list`
-// sets a.b. Every other option must be one that picks the file, the type or the output.
-const CONFIG_ACTIONS = new Set(["--get", "--get-all", "--list", "-l"]);
+// `git config` reads behind an action that reads, given before a name or `--` (`config -- a.b --list` sets
+// a.b), or with no action and one name that is the last word: git reads no option behind a name, so whatever
+// follows, `--global` too, is the value to set. That name holds a dot, which `edit` and `list`, commands to a
+// newer git, do not, and no word there is filled in by the shell, which could add the value. Every other option
+// must be one that picks the file, the type or the output.
+const CONFIG_ACTIONS = new Set(["--get", "--get-all", "--get-regexp", "--list", "-l"]);
 const CONFIG_PICKS = new Set(["--global", "--system", "--local", "--worktree", "--show-origin", "--show-scope", "--null", "-z", "--name-only",
   "--includes", "--no-includes", "--fixed-value", "--no-type", "--bool", "--int", "--bool-or-int", "--bool-or-str", "--path", "--expiry-date"]);
 const CONFIG_PICKS_VALUE = new Set(["--file", "-f", "--blob", "--type", "--default"]);
 function readsConfig(args) {
   let reads = false;
-  let named = false;
+  const names = []; // where each positional word stands
   for (let k = 0; k < args.length; k += 1) {
     const [name, value] = args[k].split(/=(.*)/s);
     if (args[k] === "--") return reads;
-    if (!args[k].startsWith("-")) named = true;
-    else if (CONFIG_ACTIONS.has(args[k])) reads ||= !named;
+    if (!args[k].startsWith("-")) names.push(k);
+    else if (CONFIG_ACTIONS.has(args[k])) reads ||= !names.length;
     else if (CONFIG_PICKS_VALUE.has(name)) k += value === undefined ? 1 : 0;
     else if (!CONFIG_PICKS.has(args[k])) return false;
   }
-  return reads;
+  return reads || (names.length === 1 && names[0] === args.length - 1 && args[names[0]].includes(".") && !args.some((arg) => FILLED_IN.test(arg)));
 }
 const SETTINGS_READS = {
   config: readsConfig,
-  remote: (args) => args.length === 0 || args[0] === "show" || (args.length === 1 && args[0] === "-v"),
-  reflog: (args) => args.length === 0 || args[0] === "show",
+  remote: (args) => args.length === 0 || args[0] === "show" || args[0] === "get-url" || (args.length === 1 && args[0] === "-v"),
+  // An option in front leaves git no subcommand to find: what follows is read as its log's.
+  reflog: (args) => args.length === 0 || args[0] === "show" || args[0].startsWith("-"),
 };
 /** Whether a `config`, `remote` or `reflog` only reads, its words free of quotes. */
 export const onlyReadsSettings = (sub, args) => Object.hasOwn(SETTINGS_READS, sub) && SETTINGS_READS[sub](args);
@@ -97,6 +102,7 @@ export const READING_FORMS = {
   config: "`git config --get <name>` and `git config --list` read",
   remote: "`git remote`, `git remote -v` and `git remote show <name>` read",
   reflog: "`git reflog` and `git reflog show` read",
+  stash: "`git stash list` and `git stash show` read",
 };
 
 /** What the shell fills in: an expansion, a substitution (the guard's `\u0001` stands for one), a glob, a leading `~` or a brace list. */
@@ -183,6 +189,8 @@ export function onlyReads(sub, args, globals = []) {
   if (sub === "branch" || sub === "tag") return onlyLists(sub, args);
   if (sub === "worktree") return onlyListsWorktrees(args);
   if (sub === "symbolic-ref") return readsSymbolicRef(args);
+  // `-?` is the guard's mark for words it cannot read.
+  if (sub === "stash") return (args[0] === "list" || args[0] === "show") && !args.includes("-?");
   return sub === "archive" && archivesToStdout(args, globals);
 }
 

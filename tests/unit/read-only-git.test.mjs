@@ -28,12 +28,13 @@ test("a listing, a query and an archive to standard output only read", () => {
     "tag", "tag -l v0.4*", "tag -n3", "tag --sort=-v:refname", "tag --points-at HEAD",
     "worktree list", "worktree list --porcelain -z",
     "archive HEAD", "archive --format=tar --prefix=a/ HEAD src", "archive --format tar.gz -9 HEAD",
+    "version", "stash list", "stash show -p", "range-diff a...b", "diff-files --name-only", "cherry -v main", "show-branch", "count-objects -v", "verify-commit HEAD",
   ]) assert.equal(reads(line), true, line);
 });
 
 test("the same subcommands do not only read once a word creates, moves, deletes, writes a file or runs a command", () => {
   for (const line of [
-    "reset --hard", "stash", "add x",
+    "reset --hard", "stash", "stash pop", "stash list-all", "add x",
     "branch x", "branch -D x", "branch -av x", "branch --show-current x", "branch --delete --list x", "branch --set-upstream-to=o/x", "branch -m a b", "branch --sort refname x",
     "tag v1", "tag -d v1", "tag -l -d v1", "tag -a v1", "tag -v v1", "tag -f v1",
     "worktree", "worktree add x", "worktree remove x", "worktree prune", "worktree list x",
@@ -66,9 +67,12 @@ test("config, remote and reflog only read in the forms that read (#732)", () => 
     const [sub, ...args] = line.split(" ");
     return onlyReadsSettings(sub, args);
   };
-  for (const line of ["config --get a.b", "config -f x --type=bool --list", "remote", "remote -v", "remote show o", "reflog", "reflog show"])
+  for (const line of ["config --get a.b", "config -f x --type=bool --list", "remote", "remote -v", "remote show o", "reflog", "reflog show",
+    "config a.b", "config --global a.b", "config --get-regexp ^a", "remote get-url o", "reflog -n 5"])
     assert.equal(readsSettings(line), true, line);
-  for (const line of ["config a.b c", "config a.b --list", "config -- a.b --list", "config --get a --unset b", "remote -v remove o", "reflog expire", "status"])
+  // Behind a name git reads no option: the word is the value it sets.
+  for (const line of ["config a.b c", "config a.b --list", "config a.b --global", "config a.b --file a.b", "config -- a.b --list", "config --get a --unset b",
+    "config edit", "config list", "config --file $F a.b", "remote -v remove o", "reflog expire", "status"])
     assert.equal(readsSettings(line), false, line);
 });
 

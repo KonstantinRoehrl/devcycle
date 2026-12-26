@@ -95,7 +95,7 @@ what comes next, `depthBand` is this session's band and `depthReset` the reset r
      `mv`, with both paths under `**Files:**` — `scripts/task-commit.mjs` stages a deleted or
      renamed-away Files path itself. Any other git write, `git rm --cached` included, is never a brief
      command, and a git a brief nests in `$(…)` or backticks is read-only: `hooks/block-destructive-git.mjs`
-     denies any other.
+     denies any other. A brief never suggests a way round the guard (`playbooks/reviewing-code.md` § 3).
 3. **Dispatch devcycle:implementer** with that brief only, never session history or other tasks'
    reports, on the `dispatchModel` `task-dispatch.mjs` prints (no override when `null`) and, unless its
    `effort` is `inherit`, with that as the Agent tool's `effort` (`agent-effort-parameter` row;
