@@ -25,7 +25,7 @@ export const AWAIT_TIMEOUT_MS = Number(process.env.DEVCYCLE_AWAIT_TIMEOUT_MS) ||
 export const AWAIT_START_GRACE_MS = Number(process.env.DEVCYCLE_AWAIT_START_GRACE_MS) || 5_000;
 export const AWAIT_POLL_MS = 200;
 
-const capturePaths = (root, task, phase) => {
+export const capturePaths = (root, task, phase) => {
   const rel = `.devcycle/evidence/${task}-${phase}.txt`;
   const beside = (suffix) => join(root, `.devcycle/evidence/${task}-${phase}.${suffix}`);
   // `asked` keeps the command a reused before answered: it writes no capture for --await to read it from.
@@ -136,6 +136,12 @@ export const beforeFacts = (ledger, task, gate, cmd) => ({
   cmd,
 });
 
+// A finished capture's exit status, or null when it has none.
+export function captureExit(text) {
+  const status = [...text.matchAll(/^# exit (\d+)$/gm)].at(-1)?.[1];
+  return status === undefined ? null : Number(status);
+}
+
 // A capture counts only when it is this one's: written after the marker appeared or, with no marker
 // seen, since this task's current dispatch started — never a file an earlier attempt left on the path.
 function awaitCapture({ root, ledger, task, phase }) {
@@ -175,9 +181,9 @@ function awaitCapture({ root, ledger, task, phase }) {
   const failure = text.match(/^# devcycle-capture-error: (.*)$/m)?.[1];
   if (failure !== undefined) throw new Error(`the ${phase} capture for task ${task} failed: ${failure} — its output is in ${rel}`);
   const cmd = text.match(/^# devcycle-cmd: (.*)$/m)?.[1];
-  const status = [...text.matchAll(/^# exit (\d+)$/gm)].at(-1)?.[1];
-  if (cmd === undefined || status === undefined) throw new Error(`${rel} is not a finished capture (no devcycle-cmd header or exit line)`);
-  return reportLines(phase, evidenceClass, cmd, rel, Number(status));
+  const status = captureExit(text);
+  if (cmd === undefined || status === null) throw new Error(`${rel} is not a finished capture (no devcycle-cmd header or exit line)`);
+  return reportLines(phase, evidenceClass, cmd, rel, status);
 }
 
 export function captureEvidence(argv, cwd = process.cwd()) {
