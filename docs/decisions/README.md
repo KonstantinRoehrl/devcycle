@@ -17,7 +17,7 @@ Phase 1 of #669: the decision only. No rule or script enforces it yet; that is p
 - **Interrupted work.** No checkpoint commits and no notes written by the agent. The design in progress for #540 and #623 covers it: when a task is dispatched again, its brief gets a note, built from disk, on what the earlier attempt left.
 - **Waves.** "Fewer, larger waves" in `playbooks/planning-waves.md` stays, and so does what a task's Files block lists.
 
-**Why:** in devcycle's own runs, reviewers reject larger changes more often, and the number of files makes no difference.
+**Why:** in devcycle's own runs, reviewers reject larger changes more often, and no effect of the number of files shows up.
 
 **Measured** on 907 tasks from 157 runs, 2026-08-16 to 2026-12-26: run records joined to each task's commits. The scan was a one-off on one machine; neither it nor the run records are in the repository. It kept numbered plan tasks that have an implementer dispatch and a review verdict on record, and whose recorded commits all resolve, are shared with no other task and touch a file outside `docs/superpowers/` (paths left out of the sizes). Implementers ran on Sonnet 5.5 (471 tasks), Opus 5.5 (137), Sonnet 5.6 (82), Sonnet 5 (77), Opus 4.8 (53), Opus 5 (22) and Haiku 4.5 (3); 62 recorded only an alias. "Rejected" is the reviewer's first verdict; a round lost to a red gate is not counted. Brackets are 95% intervals.
 
@@ -29,7 +29,7 @@ Phase 1 of #669: the decision only. No rule or script enforces it yet; that is p
 | 3 files, all models | 30 of 390, 8% (5-11) | 45 of 517, 9% (7-11) |
 | 12 files, all models | 70 of 845, 8% (7-10) | 5 of 62, 8% (3-18) |
 
-Each row above looks at one size alone, so the other is mixed into it. With both counted together, every doubling of changed lines raises the odds of a rejection (rejected tasks per accepted one) by 41%, more than chance would explain, while the number of files has no effect (the odds are multiplied by 0.94, which chance alone easily explains).
+Each row above looks at one size alone, so the other is mixed into it. With both counted together, every doubling of changed lines raises the odds of a rejection (rejected tasks per accepted one) by 41%, more than chance would explain, while no effect of the number of files can be detected (the odds are multiplied by 0.94, which chance alone easily explains).
 
 In 1,146 tasks from other repositories, 682 of them on Sonnet 5.5 or 5.6, 6% were rejected up to 500 lines and 10% above, and 7% up to 3 files and 6% above.
 
@@ -51,7 +51,7 @@ In 1,146 tasks from other repositories, 682 of them on Sonnet 5.5 or 5.6, 6% wer
 
 Rejections per 1,000 changed lines do not fall with smaller tasks: 0.29 for tasks of 201 to 500 lines (219 tasks), 0.24 above (56). Each extra task costs an implementer start of about $0.29 (349 tasks, Sonnet 5.5 and 5.6), a review of $0.23 (median of 360, Sonnet 5.5), a whole gate of 4.9 minutes (median, #661) and a commit.
 
-**A file limit would slow most waves.** Replaying 230 unattended waves on Sonnet 5.5 and 5.6 with every task cut to 3 files changes 179 of them. The longest implementer gets a median 1.1 minutes shorter, and 8 of the 179 finish sooner at 4.9 minutes per extra gate. If the extra gates took no time, the saving would be 501 of the about 5,200 minutes those sessions ran (10%). The replay runs gates one after another; since #661 a gate can overlap the review.
+**A file limit would slow most waves.** Replaying 230 unattended waves on Sonnet 5.5 and 5.6 with every task cut to 3 files changes 179 of them. The longest implementer gets a median 1.1 minutes shorter, and 8 of the 179 finish sooner at 4.9 minutes per extra gate. If the extra gates took no time, the saving would be 501 of the about 5,100 minutes that the sessions running those waves took (10%). The replay runs gates one after another; since #661 a gate can overlap the review.
 
 **Interrupted dispatches:** 9 of 646 implementer runs in November and December 2026, all but four of the 646 on Sonnet 5.5 or 5.6, ended without a report, 4 of them at a usage limit. They cost about 2% of what the runs cost. That is too few to set a size by.
 
@@ -76,7 +76,7 @@ A figure was kept only if it was measured on a current model, meaning one releas
 | SWE-Bench Pro, success falls as files rise | measured on Opus 4.1 and GPT-5, 2025 |
 | SWE-Bench Mobile, 18% against 2% | measured on late-2025 models such as Opus 4.5 and GPT 5.2, on one iOS codebase |
 | METR, about 50 minutes | measured on Claude 3.7 Sonnet, and in human task time, which a plan does not hold |
-| CAID, +25.6% and +14.7% | a gain to copy must show on a current Claude model, which devcycle runs on: these are on MiniMax 2.5, and Claude Sonnet 4.5 (2025) gained only about 6 points, at 2 and 4 times the cost |
+| CAID, +25.6% and +14.7% | a gain to copy must show on a current Claude model, which devcycle runs on: these are on MiniMax 2.5, and Claude Sonnet 4.5 (2025) gained only about 6 points on each of two benchmarks, at 2 times the cost on PaperBench and about 4 times on Commit0-Lite |
 | MAST, +15.6% | measured on one multi-agent system, ChatDev, traced on GPT-4o |
 | ADaPT | tested on text games and web tasks, 2023 |
 | Agentless | tested on SWE-bench Lite, 2024 |
