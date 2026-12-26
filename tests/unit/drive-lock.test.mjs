@@ -219,6 +219,23 @@ test("a starter whose one look at the reclaimer used up the whole wait tries onc
   releaseDriveLock(dir, r.lock);
 });
 
+test("a starter gives up on a live reclaimer that outlasts the wait, and takes no lock", (t) => {
+  const dir = makeTempDir("drive-lock-");
+  writeLock(dir, staleHolder());
+  const endReclaim = holdReclaim(dir, process.pid);
+  const { now } = Date;
+  let polls = 0;
+  t.mock.method(Date, "now", () => now() + polls * 5_000);
+  // Each poll takes five seconds of the mocked clock and none of the real one. The reclaim ends after
+  // a hundred, so a lock that never gives up takes it and fails here instead of looping forever.
+  t.mock.method(Atomics, "wait", () => {
+    if (++polls === 100) endReclaim();
+    return "timed-out";
+  });
+  assert.throws(() => acquireDriveLock(dir, paths(dir)), /another starter has been reclaiming .*drive\.lock for \d+ ms/);
+  assert.equal(readLiveDriveLock(dir), null);
+});
+
 // Spec § 6 "Second driver … exit 3" must hold when the previous driver died hard and two starters
 // race for its stale lock: each starter is a separate process, released by one stdin write so they
 // call acquireDriveLock together, and kept alive until every answer is in, so a lock taken in a
