@@ -14,21 +14,50 @@ const STEP_LINE_RE = /^\s*- \[[ xX]\] /;
 // The capture helper run by node, which runs the pinned command itself.
 const CAPTURE_CALL_RE = /^(?:[A-Za-z_]\w*=\S*\s+)*node\s+["']?(?:[^"'\s]*\/)?scripts\/capture-evidence\.mjs["']?(?:\s|$)/;
 
-// Every inline code span and every line of a shell fence, with its 0-based line. Other fences hold
+// A command wrapped with a trailing `\` is one logical line, reported at the line it starts on. A `#`
+// comment ends at its own line break, even when it ends in `\`, so it never carries into the line below.
+export function logicalLines(lines) {
+  const joined = [];
+  let carry = "", start = null;
+  for (const [i, line] of lines.entries()) {
+    const text = line.trim();
+    if (text.startsWith("#")) joined.push({ at: i, text });
+    else if (text.endsWith("\\")) {
+      start ??= i;
+      carry += `${text.slice(0, -1).trimEnd()} `;
+    } else {
+      joined.push({ at: start ?? i, text: (carry + text).trim() });
+      carry = "";
+      start = null;
+    }
+  }
+  if (carry) joined.push({ at: start, text: carry.trim() });
+  return joined;
+}
+
+// Escapes and quoted strings are matched so a `#` inside them survives. It runs over a whole fence body,
+// because a string may close on a later line; an unbalanced quote keeps the rest of its line.
+const COMMENT_RE = /\\.|'[^']*'|"(?:\\.|[^"\\])*"|["'].*|(?<!\S)#.*/g;
+
+function fenceCommands(lines) {
+  const body = lines.map((line) => line.trim().replace(/^\$\s+/, "")).join("\n");
+  return logicalLines(body.replace(COMMENT_RE, (part) => (part.startsWith("#") ? "" : part)).split("\n"));
+}
+
+// Every inline code span and every command of a shell fence, with its 0-based line. Other fences hold
 // test code, whose commands no shell is asked to run.
 export function briefCommands(block) {
   const found = [];
   const fences = lineFences(block);
-  for (const [i, line] of block.split("\n").entries()) {
+  const lines = block.split("\n");
+  for (const [i, line] of lines.entries()) {
     const fence = fences[i];
-    if (fence) {
-      if (i !== fence.open && i !== fence.close && SHELL_FENCE_INFO.has(fence.info)) {
-        const command = line.trim().replace(/^\$\s+/, "");
-        if (command && !command.startsWith("#")) found.push({ line: i, command });
-      }
-      continue;
+    if (!fence) {
+      for (const span of line.matchAll(CODE_SPAN_RE)) found.push({ line: i, command: span[2].trim() });
+    } else if (i === fence.open && SHELL_FENCE_INFO.has(fence.info)) {
+      for (const { at, text } of fenceCommands(lines.slice(i + 1, fence.close ?? undefined)))
+        if (text) found.push({ line: i + 1 + at, command: text });
     }
-    for (const span of line.matchAll(CODE_SPAN_RE)) found.push({ line: i, command: span[2].trim() });
   }
   return found;
 }

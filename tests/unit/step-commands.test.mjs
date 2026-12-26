@@ -17,6 +17,26 @@ test("briefCommands lists code spans and shell-fence lines with their line, neve
   assert.deepEqual(briefCommands(text), [{ line: 0, command: "npm test" }, { line: 3, command: "npm run lint" }]);
 });
 
+test("briefCommands joins a wrapped shell-fence line and drops its trailing comment, never a quoted or in-word #", () => {
+  const text = [
+    "```bash", "npm run lint && \\", "  npm test  # expect green", "echo 'a # b' \"c # d\" ${#x} e#f # gone",
+    "echo x # note \\", "$ # a prompt before a comment", "npm ci # don't", 'echo "fix', 'closes # 12" && npm test', "```",
+  ].join("\n");
+  assert.deepEqual(briefCommands(text), [
+    { line: 1, command: "npm run lint && npm test" },
+    { line: 3, command: "echo 'a # b' \"c # d\" ${#x} e#f" },
+    { line: 4, command: "echo x" },
+    { line: 6, command: "npm ci" },
+    { line: 7, command: 'echo "fix' },
+    { line: 8, command: 'closes # 12" && npm test' },
+  ]);
+});
+
+test("a baseline step that copies the gate or the test command wrapped or commented in a fence passes", () => {
+  assert.deepEqual(baseline(["- [ ] Baseline:", "```bash", "npm test && \\", "  npm run build", "```"]), []);
+  assert.deepEqual(baseline(["- [ ] Baseline:", "```bash", "npm run test:web  # expect green", "```"], { pin: "npm run test:web" }), []);
+});
+
 test("a baseline step that runs neither the gate nor a declared test command is a finding naming all three", () => {
   const [undeclared, ...rest] = baseline(["- [ ] Baseline: `node --test packages/web/src/view.test.ts` — green."]);
   assert.equal(rest.length, 0);
@@ -86,6 +106,18 @@ test("an absolute path or one outside the repo is left out of the package lookup
   const repoRoot = realpathSync(makeTempDir("step-commands-"));
   assert.deepEqual(wide("npx eslint .", { gate: "npx eslint .", files: ["/etc/foo/bar.md", "../x/y.md"], repoRoot }), []);
   assert.equal(wide("npx eslint .", { files: ["/etc/foo/bar.md", "packages/web/src/view.ts"] }).length, 1);
+});
+
+test("a trailing comment in a fence neither scopes a step command nor hides a copy of the gate", () => {
+  const repoRoot = monorepo();
+  const notes = (...lines) => {
+    const block = brief(["- [ ] Run:", "```bash", ...lines, "```"]);
+    return wideCommandNotes(1, block, ["packages/web/src/view.ts"], { planText: planOf("npm run lint && node --test", block), repoRoot });
+  };
+  assert.deepEqual(notes("npm run lint && \\", "  node --test  # all of it"), []);
+  const [note, ...rest] = notes("npx eslint .  # web only later");
+  assert.equal(rest.length, 0);
+  assert.match(note, /step command `npx eslint \.` runs across the whole repo/);
 });
 
 const noted = (gate, command, extra) => wide(command, { gate, repoRoot: monorepo(extra) }).length;

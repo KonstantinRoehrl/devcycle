@@ -18,7 +18,7 @@ import {
   taskBlocks, parseDispatchMap, dispatchMapWaves, filesFieldValue, fieldValue, verificationGate, verificationGateField, conventionCommand,
   createdFiles, testFiles, lineFences, fencedBlocks, isRedGreen, taskFileMap, taskTestCommand,
 } from "./task-files.mjs";
-import { SHELL_FENCE_INFO, COMMAND_LINE_RE, briefCommands, baselineErrors, wideCommandNotes } from "./step-commands.mjs";
+import { SHELL_FENCE_INFO, COMMAND_LINE_RE, briefCommands, logicalLines, baselineErrors, wideCommandNotes } from "./step-commands.mjs";
 import { gateRuleGaps, gapRemedy, gapSubject, loadGateRules } from "./gate-rules-check.mjs";
 import { isMain } from "./is-main.mjs";
 import { testFileClass } from "./generated-paths.mjs";
@@ -242,28 +242,11 @@ const OUTPUT_LINE_RE = new RegExp(
     "|\\S+\\.py [.FEsx]+$|\\d+ (?:passed|failed)\\b)",
 );
 
-// A command wrapped with a trailing `\` is one logical line. A `#` comment ends at its own line break,
-// even when it ends in `\`, so it never carries into the line below.
-function logicalLines(lines) {
-  const joined = [];
-  let carry = "";
-  for (const line of lines) {
-    const text = line.trim();
-    if (text.startsWith("#")) joined.push(text);
-    else if (text.endsWith("\\")) carry += `${text.slice(0, -1)} `;
-    else {
-      joined.push(carry + text);
-      carry = "";
-    }
-  }
-  if (carry) joined.push(carry.trim());
-  return joined;
-}
-
 function holdsTestCode(block, fence) {
   if (NON_TEST_FENCE_INFO.has(fence.info)) return false;
   if (!JUDGED_BY_LINES_INFO.has(fence.info)) return true;
   return logicalLines(block.split("\n").slice(fence.open + 1, fence.close ?? undefined))
+    .map(({ text }) => text)
     .filter((line) => line !== "" && !line.startsWith("#"))
     .some((line) => !COMMAND_LINE_RE.test(line) && !OUTPUT_LINE_RE.test(line));
 }

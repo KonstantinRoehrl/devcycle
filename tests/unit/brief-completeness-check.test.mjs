@@ -337,6 +337,13 @@ test("a line of a shell fence is a prescribed command; a line of a JS fence is n
   assert.deepEqual(notesIn(js.out), [], js.out);
 });
 
+test("a git command wrapped over two fence lines is read whole, and one in a trailing comment is not prescribed", () => {
+  const r = run(withStep("delete it:\n```bash\ngit \\\n  rm a.mjs\nls  # then git rm b.mjs\n```"));
+  assert.equal(r.code, 0, r.out);
+  assert.equal(notesIn(r.out).length, 1, r.out);
+  assert.match(notesIn(r.out)[0], /`git rm a\.mjs`/);
+});
+
 test("an allowed git command, a repeated one and the task's own convention command add no extra note", () => {
   const allowed = run(withStep("Run `git status --short`"));
   assert.deepEqual(notesIn(allowed.out), [], allowed.out);
