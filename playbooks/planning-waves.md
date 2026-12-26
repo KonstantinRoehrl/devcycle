@@ -108,7 +108,7 @@ configuration, scaffolding, and documentation steps into the task whose delivera
 split only where a reviewer could reject one task while approving its neighbor. How each task's steps are written is `references/plan-task-format.md`'s.
 Estimate each task as it is cut: at most about 500 changed lines, added plus deleted, tests included, with no
 limit on files, so one change across many files is one task. Above that, split it into parts that own separate
-files and share a wave unless one needs the other; where no such split exists it stays whole and its estimate says why.
+files and share a wave unless one needs the other; where no such split exists it stays whole and its estimate says why, as does a `sizeReason` in the cut.
 
 **Plan header — every plan starts with it:** an H1 `<Feature Name> Implementation Plan`; a blockquote
 for agentic workers naming `playbooks/executing-waves.md` as the

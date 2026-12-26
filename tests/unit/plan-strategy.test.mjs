@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { writeInto } from "./helpers.mjs";
-import { THRESHOLDS, PROFILE, taskWeight, cutMetrics, groupCut, chooseStrategy, parseCut } from "../../scripts/plan-strategy.mjs";
+import { THRESHOLDS, PROFILE, taskWeight, cutMetrics, groupCut, chooseStrategy, parseCut, sizeWarnings } from "../../scripts/plan-strategy.mjs";
 import * as planCost from "../../scripts/plan-cost.mjs";
 import { fileURLToPath } from "node:url";
 
@@ -265,6 +265,13 @@ test("the CLI warns about a cut task above the size bound or with no line estima
   assert.match(out.warnings[0], /^above the 500-line bound: Task 1 \(501\), Task 2 \(900\); split where/);
   assert.match(out.warnings[1], /^no estimated lines: Task 3, Task 4; add "lines" to the cut$/);
   assert.deepEqual({ ...out, warnings: [] }, sized);
+});
+
+test("a task above the bound that gives its reason in the cut is not warned about; a blank reason still is", () => {
+  assert.deepEqual(sizeWarnings([task(1, 1, { lines: 900, sizeReason: "one rename across many files" })]), []);
+  const [warning, ...rest] = sizeWarnings([task(1, 1, { lines: 900, sizeReason: "  " }), task(2, 1, { lines: 640, sizeReason: "one rename" })]);
+  assert.deepEqual(rest, []);
+  assert.match(warning, /^above the 500-line bound: Task 1 \(900\);/);
 });
 
 test("the CLI exits 2 on a usage error and 1 on an unreadable cut", () => {

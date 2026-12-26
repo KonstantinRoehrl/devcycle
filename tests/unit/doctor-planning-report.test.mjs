@@ -137,6 +137,14 @@ test("renderReport: task sizes counts only a task with both figures, and is unkn
   assert.deepEqual(sizeLines([sent("1", 100), { ...landed("1", 40), runId: "ffffffffffffffff" }]), ["task sizes: unknown"]);
 });
 
+test("renderReport: task sizes takes the figures recorded last, whichever session's summary is listed first", () => {
+  const later = "sess-planning-breakdown-2";
+  const session = { kind: "session", runId: RUN, sessionHash: createHash("sha256").update(later).digest("hex") };
+  const records = readRunRecords(runsDir([...BASE, PLAN_STATS, sent("1", 100), landed("1", 80), session, sent("1", 300), landed("1", 310)]));
+  const summaries = [summarizeSession(later, [{ ...turn, sessionId: later }], records), summarizeSession(SESSION, [turn], records)];
+  assert.match(planningSection(renderReport(summaries, ctx)), /^task sizes: 1 task · estimated 300 · actual 310 lines /m);
+});
+
 test("renderReport: P5 reads the plan-stats row's coordinator depth as a percent against the 15% bar", () => {
   const dir = runsDir([...BASE, { ...PLAN_STATS, coordinatorDepthPct: 17.1 }]);
   const section = planningSection(renderReport([summarizeSession(SESSION, [turn], readRunRecords(dir))], ctx));

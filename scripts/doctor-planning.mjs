@@ -270,8 +270,10 @@ export function planningBreakdowns(summaries, { tierTable = [], policy = loadPol
   for (const [runId, members] of byRun) {
     if (!members.some((m) => m.planningRows.hasPlanning)) continue;
     const minutes = sumKnown(members.map((m) => m.planningRows.planningMs));
-    // One session can hold two runs with the same task numbers, so a size row is joined by its own runId.
-    const ofRun = (key) => members.flatMap((m) => m.planningRows[key] ?? []).filter((r) => r.runId === runId);
+    // One session can hold two runs with the same task numbers, so a size row is joined by its own runId. A commit
+    // row carries no time, and summaries come in no particular order, so the record file's line order says which is last.
+    const ofRun = (key) => members.flatMap((m) => m.planningRows[key] ?? []).filter((r) => r.runId === runId)
+      .sort((a, b) => (a.fileLine ?? 0) - (b.fileLine ?? 0));
     out.push({ runId, breakdown: planningBreakdown({
       agentCosts: members.flatMap((m) => m.planningRows.agentCosts),
       planStats: members.flatMap((m) => m.planningRows.planStats).at(-1) ?? null,

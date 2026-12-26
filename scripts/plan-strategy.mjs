@@ -5,8 +5,9 @@
 // tunes them, and the figures it settles on move here with a docs/decisions/README.md entry.
 //
 // A cut task is { num, wave, deps: number[], files: string[], produces: number, lines?, codePinned?,
-// newAbstraction?, crossPackage? }. `produces` counts the interfaces the task produces; `lines` estimates
-// its changed lines, and a task above the bound or without it is warned about, never refused.
+// newAbstraction?, crossPackage?, sizeReason? }. `produces` counts the interfaces the task produces; `lines`
+// estimates its changed lines, and a task without it, or above the bound with no `sizeReason`, is warned about,
+// never refused.
 import { readFileSync } from "node:fs";
 import { isMain } from "./is-main.mjs";
 import { parseFlags } from "./cli-flags.mjs";
@@ -105,11 +106,12 @@ function capWarnings(grouping, n) {
 // Size warnings at the cut, one line per kind, so a task is split before anything is drafted for it.
 export function sizeWarnings(cut) {
   const sized = (task) => Number.isInteger(task.lines) && task.lines > 0;
-  const above = cut.filter((task) => sized(task) && task.lines > TASK_LINE_BOUND);
+  const reasoned = (task) => typeof task.sizeReason === "string" && task.sizeReason.trim() !== "";
+  const above = cut.filter((task) => sized(task) && task.lines > TASK_LINE_BOUND && !reasoned(task));
   const unsized = cut.filter((task) => !sized(task));
   const warnings = [];
   if (above.length)
-    warnings.push(`above the ${TASK_LINE_BOUND}-line bound: ${above.map((task) => `Task ${task.num} (${task.lines})`).join(", ")}; split where a reviewer could reject one part and accept the other, or give the reason`);
+    warnings.push(`above the ${TASK_LINE_BOUND}-line bound: ${above.map((task) => `Task ${task.num} (${task.lines})`).join(", ")}; split where a reviewer could reject one part and accept the other, or give the reason as "sizeReason" in the cut`);
   if (unsized.length)
     warnings.push(`no estimated lines: ${unsized.map((task) => `Task ${task.num}`).join(", ")}; add "lines" to the cut`);
   return warnings;
