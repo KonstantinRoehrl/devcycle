@@ -34,6 +34,7 @@ const COMPLETE = `# Plan
 ### Task 1: Thing
 **Files:**
 - Create: \`a.mjs\`
+- Test: \`a.test.mjs\`
 **Interfaces:**
 - Consumes: nothing.
 **Dependencies:** none (completely independent)
@@ -145,7 +146,7 @@ test("the Files field this gate accepts is the same one the plan gates parse", (
   // a plan passes brief-completeness and then dies in wave-disjointness on a "no blocks found".
   const r = run(INLINE_FILES);
   assert.equal(r.code, 0, r.out);
-  assert.deepEqual([...(taskFileMap(INLINE_FILES).get(1) ?? new Set())], ["a.mjs"]);
+  assert.deepEqual([...(taskFileMap(INLINE_FILES).get(1) ?? new Set())], ["a.mjs", "a.test.mjs"]);
 });
 
 test("a missing Files field is still named as missing", () => {
@@ -155,7 +156,7 @@ test("a missing Files field is still named as missing", () => {
 });
 
 test("a Files field present but blank is still named as empty", () => {
-  const r = run(COMPLETE.replace("**Files:**\n- Create: `a.mjs`", "**Files:**"));
+  const r = run(COMPLETE.replace("**Files:**\n- Create: `a.mjs`\n- Test: `a.test.mjs`", "**Files:**"));
   assert.equal(r.code, 1);
   assert.match(r.out, /Task 1: \*\*Files:\*\* field is empty/);
 });
@@ -406,6 +407,34 @@ test("a path under Modify, or on a Delete line, is never read as created", () =>
   assert.equal(r.code, 0, r.out);
 });
 
+// #545: the implementer touches only the listed files, so its test file has to be one of them.
+const NO_TEST_FILE = COMPLETE.replace("- Test: `a.test.mjs`\n", "");
+
+test("a red-green task that lists no test file is a finding naming the task and the missing Test: entry (#545)", () => {
+  const r = run(NO_TEST_FILE);
+  assert.equal(r.code, 1, r.out);
+  assert.match(r.out, /Task 1: \*\*Evidence:\*\* red-green lists no test file in \*\*Files:\*\* — add a `Test:` entry, or a `- Test-file override: <reason>` line/);
+});
+
+test("a Test: entry, a test path under another label, or an override with a reason passes (#545)", () => {
+  assert.equal(run(COMPLETE).code, 0);
+  for (const line of ["- Test: `checks/a.mjs`", "- Modify: `tests/a.test.mjs`", "- Modify: `Shop.Tests/CartTests.cs`"]) {
+    const r = run(NO_TEST_FILE.replace("- Create: `a.mjs`\n", `- Create: \`a.mjs\`\n${line}\n`));
+    assert.equal(r.code, 0, `${line}\n${r.out}`);
+  }
+  const override = (reason) => run(NO_TEST_FILE.replace("- [ ] step", `- Test-file override:${reason}\n- [ ] step`));
+  assert.equal(override(" the tests are a #[cfg(test)] module in the listed file").code, 0);
+  assert.equal(override("").code, 1);
+  assert.match(override("").out, /Task 1: malformed override \(needs "- Test-file override: <reason>"\)/);
+});
+
+test("a green-green or convention task needs no test file in Files (#545)", () => {
+  for (const evidence of ["green-green (behavior-preserving)", "convention (`npm test`)"]) {
+    const r = run(NO_TEST_FILE.replace("**Evidence:** red-green", `**Evidence:** ${evidence}`));
+    assert.equal(r.code, 0, `${evidence}\n${r.out}`);
+  }
+});
+
 // --- branch-review round 1: the stub and guard legs read only the task's own brief ---
 
 test("a stub named in a section after the last task does not silence the stub leg", () => {
@@ -643,7 +672,7 @@ test("a # comment ending in a backslash does not swallow the next line (O3)", ()
 });
 
 test("a wave line after the first with no reason in parentheses is a note, never a failure", () => {
-  const second = COMPLETE.replace("## Dispatch Map", "### Task 2: Other\n**Files:**\n- Create: `b.mjs`\n**Interfaces:**\n- Consumes: nothing.\n" +
+  const second = COMPLETE.replace("## Dispatch Map", "### Task 2: Other\n**Files:**\n- Create: `b.mjs`\n- Test: `b.test.mjs`\n**Interfaces:**\n- Consumes: nothing.\n" +
     "**Dependencies:** Task 1 (consumes a.mjs)\n**Evidence:** red-green\n**Test command:** `npm run test:b`\n**Quality constraints:** none\n**Lessons:**\n" +
     "- [ ] Write a minimal stub for `b.mjs`\n- [ ] step\n```js\ntest(\"y\", () => {});\n```\n## Dispatch Map");
   const bare = run(second.replace("- Wave 1: Task 1 (no deps)\n", "- Wave 1: Task 1 (no deps)\n- Wave 2: Task 2\n"));

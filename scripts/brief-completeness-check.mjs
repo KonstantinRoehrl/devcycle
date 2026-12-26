@@ -2,7 +2,7 @@
 // Pre-flight check for a devcycle plan: every "### Task N" block must carry the required
 // dispatch fields, the Evidence value must name a valid class, a red-green task that creates a
 // non-test source file must carry a stub step, a red-green task must pin its failing test code in a
-// fenced block, a Detail line must say why, "## Dispatch Map" must list every task (outside a draft), every
+// fenced block and list a test file in Files (or say why not), a Detail line must say why, "## Dispatch Map" must list every task (outside a draft), every
 // pinned gate command must run the repo's required checks, and a Files block must meet the repo's gate rules (devcycle's own: an edited budgeted file lists the size baselines it trips and the decisions log
 // that holds them), and a git command a step prescribes that the dispatch guard denies an
 // implementer is reported as a note, never a failure. In a plan of two or more tasks a red-green or
@@ -14,7 +14,7 @@ import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import {
   taskBlocks, parseDispatchMap, dispatchMapWaves, filesFieldValue, fieldValue, verificationGate, verificationGateField, conventionCommand,
-  createdFiles, lineFences, fencedBlocks, isRedGreen, taskFileMap, taskTestCommand,
+  createdFiles, testFiles, lineFences, fencedBlocks, isRedGreen, taskFileMap, taskTestCommand,
 } from "./task-files.mjs";
 import { gateRuleGaps, gapRemedy, gapSubject, loadGateRules } from "./gate-rules-check.mjs";
 import { isMain } from "./is-main.mjs";
@@ -183,6 +183,23 @@ function stubErrors(num, block) {
   ];
 }
 
+// #545: the implementer touches only the listed files, so a test file left out is one it may not write.
+// A fenced override line is a quoted example, not a declaration.
+const TEST_OVERRIDE_RE = /^\s*-\s*Test-file override:\s*(.*)$/;
+
+function testFileErrors(num, block, files) {
+  if (!isRedGreen(block)) return [];
+  const fences = lineFences(block);
+  const override = block.split("\n").map((line, i) => (fences[i] ? null : line.match(TEST_OVERRIDE_RE))).find(Boolean);
+  if (override) return override[1].trim() ? [] : [`Task ${num}: malformed override (needs "- Test-file override: <reason>")`];
+  const field = filesFieldValue(block);
+  if (!field || testFiles(field).size > 0 || files.some((path) => testFileClass(path) !== null)) return [];
+  return [
+    `Task ${num}: **Evidence:** red-green lists no test file in **Files:** — add a \`Test:\` entry, or a \`- Test-file override: <reason>\` line ` +
+      "when its tests sit inside a listed source file (references/plan-task-format.md § The task block)",
+  ];
+}
+
 // `**Detail:** code-pinned — <reason>` marks a task whose pinned code leaves behaviour the tests do not
 // fix; the older `interface-pinned — <reason>` (#331) lets a red-green task describe its implementation
 // in prose while its interfaces, failing test code and gate commands stay pinned
@@ -325,8 +342,10 @@ export function briefCompletenessLeg(planText, { planPath, repoRoot = process.cw
         );
       }
     }
-    errors.push(...stubErrors(num, ownBriefs[index].text), ...fenceErrors(num, ownBriefs[index].text), ...detailErrors(num, ownBriefs[index].text));
-    if (!draft && blocks.length >= 2) errors.push(...testCommandErrors(num, block, [...(filesByTask.get(num) ?? [])], planText));
+    const files = [...(filesByTask.get(num) ?? [])];
+    const own = ownBriefs[index].text;
+    errors.push(...stubErrors(num, own), ...fenceErrors(num, own), ...testFileErrors(num, own, files), ...detailErrors(num, own));
+    if (!draft && blocks.length >= 2) errors.push(...testCommandErrors(num, block, files, planText));
   }
 
   // An incomplete Files block is not only a missing field: a brief that mandates doc growth but

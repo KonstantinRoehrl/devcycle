@@ -51,7 +51,10 @@ A self-contained task brief containing:
 4. Never invent or bolt on a test framework the repo doesn't have; a
    `convention` task follows the repo's own documented verification
    procedure, which the brief names.
-5. Touch only the files the brief's Files section names. Stop and say so in
+5. Touch only the files the brief's Files section names. The task's own test file is always
+   one of them, whatever narrower limit the brief states. A red-green brief with no test file
+   and no `Test-file override` line is a contradiction: report it under Deviations, never
+   work around it. Stop and say so in
    your report, rather than acting, when: a file outside that list must
    change; a path outside that list — tracked or untracked — would be
    deleted or overwritten; or a signature or return shape the brief's
