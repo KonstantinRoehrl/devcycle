@@ -3,8 +3,12 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { ANSWERS_REL, LEDGER_REL, stopStands } from "../../hooks/lib/drive-start.mjs";
 import { STEP_ROLE } from "../../scripts/drive-progress.mjs";
-import { slowTier } from "./helpers.mjs";
+import { ANSWERS_FILE, recordAnswers } from "../../scripts/hold-answers.mjs";
+import { appendLedgerLine } from "../../scripts/task-ledger.mjs";
+import { makeTempDir } from "../../scripts/temp-dir.mjs";
+import { slowTier, writeInto } from "./helpers.mjs";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const ENTRY = join(ROOT, "hooks", "devcycle-mod.mjs");
@@ -26,7 +30,7 @@ function closureOf(entry) {
 
 test("the hooks module's import closure is the node-free leaves and nothing else", () => {
   assert.deepEqual(closureOf(ENTRY).map((f) => relative(ROOT, f).replaceAll("\\", "/")).sort(), [
-    "hooks/devcycle-mod.mjs", "hooks/lib/file-url-path.mjs", "hooks/lib/row-format.mjs", "hooks/lib/run-scope.mjs", "scripts/depth-bands.mjs", "scripts/md-field-core.mjs", "scripts/pricing.mjs",
+    "hooks/devcycle-mod.mjs", "hooks/lib/drive-start.mjs", "hooks/lib/file-url-path.mjs", "hooks/lib/row-format.mjs", "hooks/lib/run-scope.mjs", "scripts/depth-bands.mjs", "scripts/drive-result-core.mjs", "scripts/drive-row-core.mjs", "scripts/md-field-core.mjs", "scripts/pricing.mjs",
   ]);
 });
 
@@ -48,6 +52,19 @@ test("the hooks module's STEP_ROLE equals the one scripts/drive-progress.mjs wri
   assert.ok(literal, "hooks/devcycle-mod.mjs declares no single-line `const STEP_ROLE = { … };`");
   const copy = Object.fromEntries([...literal[1].matchAll(/(\w+):\s*"([^"]+)"/g)].map((m) => [m[1], m[2]]));
   assert.deepEqual(copy, STEP_ROLE);
+});
+
+// The module reads the recorded answers and the ledger without their Node writers, so this runs the writers.
+test("what the answer recorder and the ledger writer write releases a needs-user stop", slowTier(), () => {
+  assert.equal(ANSWERS_REL, ANSWERS_FILE);
+  const root = makeTempDir("devcycle-mod-closure-");
+  recordAnswers(root, { toolUseId: "t", answers: { "Which library?": "the other one" } });
+  writeInto(root, LEDGER_REL, "");
+  appendLedgerLine(join(root, LEDGER_REL), { task: "2", event: "user-decision", outcome: "the other library", ref: ".devcycle/state.md" });
+  const result = JSON.stringify({ outcome: "gate-stop", reason: "needs-user", task: "2", endedAt: "2000-01-01T00:00:00Z" });
+  const [answers, ledger] = [ANSWERS_REL, LEDGER_REL].map((rel) => readFileSync(join(root, rel), "utf8"));
+  assert.equal(stopStands({ result, request: null, answers, ledger }), false);
+  assert.equal(stopStands({ result, request: null, answers, ledger: null }), true);
 });
 
 // The hooks module no longer asks the reset rule (its closure above omits reset-rule.mjs); the depth probe is its one caller.

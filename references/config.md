@@ -5,8 +5,8 @@ that needs any of this names this file and does not restate it.
 
 ## Knob resolution
 
-Knob values reach stages through the channel below, each read by the stage
-playbook that consumes it (gitPolicy by `playbooks/finishing-the-cycle.md`,
+Each stage playbook reads its knobs through the channel below
+(gitPolicy by `playbooks/finishing-the-cycle.md` and the git guard,
 docTrackingPolicy by every stage that writes an artifact — § Doc tracking below owns which —
 models and the on-device gate by their stages).
 

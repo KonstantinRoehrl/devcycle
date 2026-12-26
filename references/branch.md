@@ -6,10 +6,10 @@ file; none of them restate either rule.
 
 ## Committing
 
-Before any stage that commits: if the checkout is on the repo's default branch (resolved
+Before any stage that commits: if the checkout is on `main`, `master`, the default branch (resolved
 as below) or on an integration branch — `dev`, `develop`, `development`, `integration`,
 or one the user names — create a topic branch and write it to the `branch:` line of
-`.devcycle/state.md`. Never commit cycle work directly to either.
+`.devcycle/state.md`. Never commit cycle work to any.
 Write that line as `- branch: <name> (cut from <base-branch> at <sha>)`, with `<sha>` from
 `git rev-parse --short HEAD` at the moment the branch is cut. The annotation is required. The run's
 size, and only that, is measured (`hooks/workload-sensor.mjs`) from the branch point nearest to HEAD

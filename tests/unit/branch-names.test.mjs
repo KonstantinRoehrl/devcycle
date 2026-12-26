@@ -21,7 +21,6 @@ test("origin/HEAD names the default branch, whatever it is called", () => {
   sh("git", ["symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/trunk"], { cwd: repo });
   assert.deepEqual(defaultBranches(repo), ["trunk"]);
   assert.equal(isProtectedBranch(repo, "trunk"), true);
-  assert.equal(isProtectedBranch(repo, "main"), false);
 });
 
 test("without origin/HEAD, init.defaultBranch names it when that branch exists", () => {
@@ -37,6 +36,15 @@ test("an unresolved default protects every candidate that exists, and none when 
   const unnamed = repoOn("trunk");
   assert.deepEqual(defaultBranches(unnamed), []);
   assert.equal(isProtectedBranch(unnamed, "trunk"), false);
+});
+
+test("main and master are protected whatever the default is, and an unresolved default stays empty (#732)", () => {
+  const repo = repoOn("trunk", ["main"]);
+  sh("git", ["symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/trunk"], { cwd: repo });
+  const unnamed = repoOn("topic");
+  for (const cwd of [repo, unnamed]) for (const name of ["main", "master"]) assert.equal(isProtectedBranch(cwd, name), true, name);
+  assert.deepEqual(defaultBranches(repo), ["trunk"]);
+  assert.deepEqual(defaultBranches(unnamed), []);
 });
 
 test("the integration branches are protected in any repo", () => {
