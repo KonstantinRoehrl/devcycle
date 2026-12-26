@@ -13,8 +13,9 @@ before triage; no other command offers configuration. Every question below takes
 ONE AskUserQuestion with three questions, one line of meaning each and the default
 marked "(recommended)":
 
-- `gitPolicy` — what the finish stage may do with the branch (`local-commits-only`
-  recommended · `push-allowed` · `open-pr`).
+- `gitPolicy` — what devcycle may do with the branch, at the finish stage and in the git guard,
+  which asks before a push under `local-commits-only` (`local-commits-only` recommended ·
+  `push-allowed` · `open-pr`).
 - `docTrackingPolicy` — what devcycle attempts to commit in a host repo (`standard`
   recommended · `all-local` · `all-tracked`); the repo's own `.gitignore` always wins.
 - `onDeviceGate` — who judges the on-device checklist (`auto` recommended — the agent

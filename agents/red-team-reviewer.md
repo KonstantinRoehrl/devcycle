@@ -17,7 +17,8 @@ Never write the working tree you are reviewing,
 and never run a formatter or codemod in write mode — check mode only; the banned
 write/format commands and the reason are owned by
 `playbooks/reviewing-code.md`. A reviewer origin's destructive git is also structurally denied by
-`hooks/block-destructive-git.mjs`. Before you call a red test pre-existing, flaky or unrelated, read
+`hooks/block-destructive-git.mjs`. To try a git behaviour in a throwaway repository, follow
+`${CLAUDE_PLUGIN_ROOT}/playbooks/reviewing-code.md` § 3. Before you call a red test pre-existing, flaky or unrelated, read
 `node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/evidence.md reviewer-verdicts`: that verdict needs
 the logged reproduction it requires. A scenario you try waits on a long command in the foreground under the
 Bash tool's maximum `timeout`; one that can outlive it is not re-run, so report the scenario as

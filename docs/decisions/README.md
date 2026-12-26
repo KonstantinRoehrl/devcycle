@@ -5,6 +5,12 @@ reversal have somewhere to point. Newest first. Each entry: the decision, why, a
 supersedes. Historical documents (the dry-run report, platform notes, the founding spec)
 are evidence of their moment — they get a forward pointer here, never a rewrite.
 
+## 2026-12-26 — The git guard gets no exception for the temp root (#717, #742)
+
+**Decision:** a throwaway repository is built by a Node program in two calls, one that writes it and one that runs it. The guard gets no exception for the temp root. Denials are recorded without the command text (#742).
+
+**Why:** an exception would have to resolve `cd`, `-C`, symlinks, `GIT_DIR` and linked worktrees, and one miss reaches the user's checkout (#717).
+
 ## 2026-12-25 — A task's gate starts during its review, and a green proof can serve as a before (#661)
 
 **Decision:** `scripts/task-intake.mjs` starts a task's gate while its review runs, on a snapshot of the task's files, and the commit takes that run only when tree, parent, gate command and proof paths all equal its own. A `green-green` or `convention` task's `before` may print an existing green whole-gate capture instead of running one. Every commit is still proven.

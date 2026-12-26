@@ -271,10 +271,11 @@ through it starts the next session on waking.
 The driver commits as it goes, on the recorded topic branch. Do not switch branches, edit tracked
 files or commit in that checkout until it exits. While its lock is live, devcycle's git guard
 denies, on the main thread of every Claude Code session in that checkout: any `switch`, `checkout`
-or `rebase` (`pull --rebase` included), and every other command that moves a branch or destroys
-uncommitted work (a `reset` that does more than unstage, a `restore` of the working tree, a `clean`
-that is not a dry run, `rm`, `commit --amend`, a forced `branch`, `update-ref` and the like;
-`hooks/lib/moving-git.mjs` owns the list). It follows a git sent back to the checkout with
+or `rebase` (`pull --rebase` included), and the commands of the set `hooks/lib/moving-git.mjs` owns
+(a `reset` that does more than unstage, a `restore` of the working tree, a `clean` that is not a dry
+run, `rm`, `commit --amend`, a forced `branch`, `update-ref` and the like). `merge`, `cherry-pick`,
+`revert`, a plain `pull` and `commit` still move the branch (`docs/known-issues.md` § Git guard).
+The guard follows a git sent back to the checkout with
 `--git-dir`, `--work-tree`, `GIT_DIR` or `GIT_WORK_TREE`, and also denies any git whose subcommand
 it cannot read (a substitution, a variable or `xargs git` supplies it) and a `reset` or `clean`
 whose options it cannot read (`git reset $OPTS`). A `/devcycle:continue` attaches to the running

@@ -25,7 +25,7 @@
         "push-allowed",
         "open-pr"
       ],
-      "description": "What the finish stage may do with the branch. One of: local-commits-only, push-allowed, open-pr. Default: local-commits-only."
+      "description": "What devcycle may do with the branch, at the finish stage and in the git guard, which asks before a push under local-commits-only. One of: local-commits-only, push-allowed, open-pr. Default: local-commits-only."
     },
     "docTrackingPolicy": {
       "type": "string",
