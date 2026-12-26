@@ -13,6 +13,10 @@ import { shellSegments } from "./shell-words.mjs";
 
 const TRANSCRIPT_TYPES = new Set(["user", "assistant", "api-request", "attachment", "queue-operation"]);
 const GATE_SCRIPTS = new Set(["capture-evidence", "task-verdict", "task-commit", "base-proof"]);
+const DRIVER_SCRIPT = "drive-execution";
+// Drive rows are stamped to the second and the driver works between one row and the next, so rows this
+// close are one unbroken drive.
+const DRIVER_STEP_MS = 5000;
 const WAITING_FLAGS = new Set(["--await", "--wait"]);
 const BEFORE_COMMAND = new Set(["do", "then", "else", "if", "elif", "while", "until", "!", "time", "nohup", "env"]);
 const CI_RE = /^gh (run (watch|view|list)|pr checks)\b/;
@@ -202,7 +206,7 @@ function callSource(call) {
   if (call.name === "AskUserQuestion") return { ...source, layer: "wait", label: "answer", meta: {}, mark: { kind: "person" } };
   if (call.label === "agent launch" && agentId && call.result.status !== "async_launched") return { ...source, mark: { kind: "agent", agentId } };
   if (call.movedTo) return { ...source, mark: { kind: "moved", taskId: call.movedTo } };
-  if (call.label === "poll") return { ...source, mark: { kind: "poll" } };
+  if (call.label === "poll") return { ...source, mark: { kind: call.script === DRIVER_SCRIPT ? "driver" : "poll" } };
   return source;
 }
 
@@ -318,7 +322,8 @@ const waitFor = (start, end, label, lane, delayMs, found = "recorded") => ({ sta
 export function buildTimeline({ rows, sessions }) {
   const unknown = new Set();
   const drive = unionWindows(rows.filter((r) => r.kind === "drive")
-    .map((r) => [Date.parse(r.startedAt), Date.parse(r.endedAt)]).filter(([a, b]) => b >= a));
+    .map((r) => [Date.parse(r.startedAt), Date.parse(r.endedAt)]).filter(([a, b]) => b >= a)
+    .map(([a, b]) => [a, b + DRIVER_STEP_MS])).map(([a, b]) => [a, b - DRIVER_STEP_MS]);
   if (sessions.some((s) => !s.records)) unknown.add("session transcript");
 
   const sessionLanes = sessions.filter((s) => s.records)
@@ -372,10 +377,14 @@ export function buildTimeline({ rows, sessions }) {
         const label = toolLabel(call.name, call.input);
         const outcome = own.findLast((e) => e.status)?.status;
         const failed = outcome ? outcome !== "completed" : null;
+        const script = scriptOf(call.input?.command ?? "");
+        // The driver, or its watcher, run by a session that is not itself driven.
+        const driver = parent.kind === "main" && script.script === DRIVER_SCRIPT;
+        const mark = driver ? "driver" : label === "poll" && "poll";
         const child = {
-          id: `task-${backgroundTaskId}`, kind: "task", role: null,
-          segments: [{ start: call.start, end, layer: "tools", label, meta: { target: targetOf(call.name, call.input) }, ...(label === "poll" && { mark: { kind: "poll", start: call.start, end } }) }],
-          calls: [{ start: call.start, end, label, ...scriptOf(call.input?.command ?? ""), failed }],
+          id: `task-${backgroundTaskId}`, kind: "task", role: null, driver,
+          segments: [{ start: call.start, end, layer: "tools", label, meta: { target: targetOf(call.name, call.input) }, ...(mark && { mark: { kind: mark, start: call.start, end } }) }],
+          calls: [{ start: call.start, end, label, ...script, failed }],
         };
         lanes.set(child.id, child);
         children.push({ parent, child, call, taskId: backgroundTaskId, returned: null });
@@ -404,17 +413,41 @@ export function buildTimeline({ rows, sessions }) {
     links.push(link(lane, start, "person", start, kinds[0], found), link("person", end, lane, end, kinds[1], found));
   };
   const laneOfTask = (taskId) => lanes.get(`agent-${taskId}`) ?? lanes.get(`task-${taskId}`);
+  const drivenLanes = sessionLanes.filter((lane) => lane.kind === "driven");
+  // A stretch a session, or the driver's own command, spent on the driver: each driven session while it
+  // runs, which no record names as waited for, and what `between` makes of the rest.
+  const onDriver = (lane, [start, end], between) => {
+    const pieces = [];
+    let from = start;
+    for (const session of drivenLanes) {
+      const [a, b] = [Math.max(from, session.segments[0].start), Math.min(end, endOf(session))];
+      if (b <= a) continue;
+      if (a > from) pieces.push(...between(from, a));
+      pieces.push(waitFor(a, b, "driven session", session.id, 0, "inferred"));
+      links.push(link(session.id, b, lane.id, b, "session", "inferred"));
+      from = b;
+    }
+    return from < end ? [...pieces, ...between(from, end)] : pieces;
+  };
   const resolve = (lane, segment) => {
     const { mark, ...plain } = segment;
     if (!mark) return [plain];
     const { start, end } = plain;
     const delayFrom = (ts) => end - Math.min(ts, end);
     if (mark.kind === "person") {
-      return splitByDrive([start, end], drive).map((piece) => {
-        if (piece.driven) return handOver(piece);
-        ask(lane.id, piece, plain.label, ["question", "answer"], "recorded");
-        return waitFor(piece.start, piece.end, plain.label, "person", 0);
+      return splitByDrive([start, end], drive).flatMap((piece) => {
+        if (!piece.driven) {
+          ask(lane.id, piece, plain.label, ["question", "answer"], "recorded");
+          return [waitFor(piece.start, piece.end, plain.label, "person", 0)];
+        }
+        // A driven session's own idle time is the driver's; an attended one's is spent on what the driver runs.
+        return lane.kind === "main" ? onDriver(lane, [piece.start, piece.end], (a, b) => [handOver({ start: a, end: b })]) : [handOver(piece)];
       });
+    }
+    if (mark.kind === "driver" && (lane.kind === "main" || lane.kind === "task")) {
+      // Outside the drive rows (a usage limit's reset, say) the command keeps its own label.
+      return onDriver(lane, [start, end], (a, b) => splitByDrive([a, b], drive)
+        .map((piece) => (piece.driven ? handOver(piece) : { ...plain, start: piece.start, end: piece.end })));
     }
     if (mark.kind === "notice") {
       const target = laneOfTask(mark.taskId);
@@ -433,8 +466,9 @@ export function buildTimeline({ rows, sessions }) {
       return [target ? waitFor(start, end, plain.label, target.id, delayFrom(endOf(target))) : plain];
     }
     const target = [...lanes.values()]
-      // Strictly inside: two lanes ending together would otherwise wait for each other.
-      .filter((other) => other !== lane && other.kind !== "main" && endOf(other) > mark.start && endOf(other) < mark.end)
+      // Strictly inside: two lanes ending together would otherwise wait for each other. So would a session
+      // and the driver's command, which waits for that session.
+      .filter((other) => other !== lane && other.kind !== "main" && !other.driver && endOf(other) > mark.start && endOf(other) < mark.end)
       .sort((a, b) => endOf(a) - endOf(b)).at(-1);
     if (!target) return [plain];
     links.push(link(target.id, Math.min(endOf(target), end), lane.id, end, "poll", "inferred"));
@@ -442,15 +476,25 @@ export function buildTimeline({ rows, sessions }) {
   };
   for (const lane of lanes.values()) lane.segments = lane.segments.flatMap((segment) => resolve(lane, segment));
 
-  // Between sessions: the person's time, or the driver's inside a drive window.
+  // Between sessions: the person's time, or the driver's inside a drive window. A session starts from the
+  // earlier one that ends last; a driven one from the driven session the driver went straight on from,
+  // else from the driver's own command when one is running.
+  const drivers = [...lanes.values()].filter((lane) => lane.driver);
   let running = null;
+  let lastDriven = null;
   for (const lane of sessionLanes) {
     const start = lane.segments[0].start;
-    if (running && start > endOf(running)) {
-      const gap = [endOf(running), start];
+    let before = running;
+    if (lane.kind === "driven") {
+      const straightOn = lastDriven && endOf(lastDriven) <= start && splitByDrive([endOf(lastDriven), start], drive).every((p) => p.driven);
+      before = (straightOn ? lastDriven : drivers.find((d) => d.segments[0].start < start && start < endOf(d))) ?? running;
+      if (!lastDriven || endOf(lane) > endOf(lastDriven)) lastDriven = lane;
+    }
+    if (before && start > endOf(before)) {
+      const gap = [endOf(before), start];
       const pieces = splitByDrive(gap, drive);
       if (pieces.some((p) => p.driven)) {
-        links.push(link(running.id, gap[0], lane.id, gap[0], "session", "inferred"));
+        links.push(link(before.id, gap[0], lane.id, gap[0], "session", "inferred"));
         lane.segments.unshift(...pieces.map((piece) => {
           if (piece.driven) return handOver(piece);
           ask(lane.id, piece, "between sessions", ["session", "session"], "inferred");
@@ -458,9 +502,9 @@ export function buildTimeline({ rows, sessions }) {
         }));
       } else {
         person.push({ start: gap[0], end: gap[1], layer: "person", label: "between sessions", meta: {} });
-        links.push(link(running.id, gap[0], "person", gap[0], "session", "inferred"), link("person", gap[1], lane.id, gap[1], "session", "inferred"));
+        links.push(link(before.id, gap[0], "person", gap[0], "session", "inferred"), link("person", gap[1], lane.id, gap[1], "session", "inferred"));
       }
-    } else if (running) links.push(link(running.id, start, lane.id, start, "session", "inferred"));
+    } else if (before) links.push(link(before.id, start, lane.id, start, "session", "inferred"));
     if (!running || endOf(lane) > endOf(running)) running = lane;
   }
 

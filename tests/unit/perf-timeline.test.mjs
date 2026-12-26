@@ -8,8 +8,9 @@ import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { hashSession } from "../../scripts/run-record.mjs";
 import { buildTimeline, classifyCommand, loadSessions } from "../../scripts/perf-timeline.mjs";
 import { DEFINITIONS } from "../../scripts/perf-mine.mjs";
+import { criticalPath, namedLevers, savedBy } from "../../scripts/perf-path.mjs";
 import { traceEvents } from "../../scripts/perf-trace.mjs";
-import { MAIN, PLUGIN, ROWS, RUN, enqueued, notified, only, prompt, req, res, s, said, think, use } from "./perf-timeline-fixture.mjs";
+import { MAIN, PLUGIN, ROWS, RUN, T0, enqueued, notified, only, prompt, req, res, s, said, think, use } from "./perf-timeline-fixture.mjs";
 
 const CLI = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "scripts", "perf-baseline.mjs");
 const lane = (t, id) => t.lanes.find((l) => l.id === id);
@@ -200,7 +201,71 @@ test("a notice a subagent got only as a queued command is a recorded delivery", 
 });
 
 test("the report's definitions name the timeline's own layers and labels", () => {
-  for (const term of ["harness", "first byte", "thinking", "tool input", "wait delay"]) assert.ok(DEFINITIONS.includes(`\`${term}\``), term);
+  for (const term of ["harness", "first byte", "thinking", "tool input", "wait delay", "driven session"]) assert.ok(DEFINITIONS.includes(`\`${term}\``), term);
+});
+
+// An attended session's records over two driven sessions that only think, 20-100 and 130-300, each inside
+// its own drive row.
+const thinking = (sessionHash, from, to) => ({ sessionHash, driven: true, subagents: [], records: [prompt(from), req(from, "d"), think(to, "d", 0, (to - from) * 1000)] });
+const overDrive = (records, windows = [[15, 120], [121, 320]]) => ({
+  rows: [...ROWS, ...windows.map(([a, b]) => ({ kind: "drive", runId: "r1", startedAt: new Date(s(a)).toISOString(), endedAt: new Date(s(b)).toISOString() }))],
+  sessions: [{ sessionHash: "h0", driven: false, records, subagents: [] }, thinking("h1", 20, 100), thinking("h2", 130, 300)],
+});
+const DRIVER = `node "${PLUGIN}/scripts/drive-execution.mjs" --state /repo/.devcycle/state.md`;
+const inBackground = (command) => [
+  prompt(0), req(0, "r"), use(5, "r", 0, "drv", "Bash", { command, run_in_background: true }, 1000), res(6, "drv", { backgroundTaskId: "drv" }),
+  req(7, "r2"), said(10, "r2"), enqueued(330, "drv"), notified(331, "drv"), req(332, "r3"), said(340, "r3"),
+];
+const pieces = (path) => path.map((p) => [p.lane, (p.start - T0) / 1000, (p.end - T0) / 1000, p.label]);
+const saved = (timeline, id) => savedBy(timeline, namedLevers([id]), 1) / 1000;
+const driverLane = (own) => [
+  ["tools", own, 10], ["harness", "driver hand-over", 5], ["wait", "driven session", 80], ["harness", "driver hand-over", 30],
+  ["wait", "driven session", 170], ["harness", "driver hand-over", 20], ["tools", own, 10],
+];
+
+test("a session idle through a drive waits for each driven session while it runs, so the path goes into them", () => {
+  const t = buildTimeline(overDrive([prompt(0), req(0, "r"), said(10, "r"), prompt(400), req(400, "r2"), said(410, "r2")]));
+  assert.deepEqual(shape(lane(t, "session-1")), [
+    ["model", "undivided", 10], ["wait", "prompt", 5], ["harness", "driver hand-over", 5], ["wait", "driven session", 80],
+    ["harness", "driver hand-over", 30], ["wait", "driven session", 170], ["harness", "driver hand-over", 20], ["wait", "prompt", 80], ["model", "undivided", 10],
+  ]);
+  assert.deepEqual(pieces(criticalPath(t)), [
+    ["session-1", 0, 10, "undivided"], ["person", 10, 15, "prompt"], ["session-1", 15, 20, "driver hand-over"], ["session-2", 20, 100, "thinking"],
+    ["session-3", 100, 130, "driver hand-over"], ["session-3", 130, 300, "thinking"], ["session-1", 300, 320, "driver hand-over"],
+    ["person", 320, 400, "prompt"], ["session-1", 400, 410, "undivided"],
+  ]);
+  assert.deepEqual([saved(t, "driver-hand-over"), saved(t, "thinking")], [55, 250]);
+  assert.ok(t.links.some((l) => l.kind === "session" && l.from.lane === "session-2" && l.to.lane === "session-3"), "the driver went straight on");
+});
+
+test("the driver run or watched as a background command waits for each driven session, and hands over between them", () => {
+  for (const [command, own] of [[DRIVER, "devcycle script"], [`${DRIVER} --wait`, "poll"]]) {
+    const t = buildTimeline(overDrive(inBackground(command)));
+    assert.deepEqual(shape(lane(t, "task-drv")), driverLane(own));
+    assert.deepEqual(pieces(criticalPath(t)).filter(([id]) => id !== "session-1"), [
+      ["task-drv", 5, 15, own], ["task-drv", 15, 20, "driver hand-over"], ["session-2", 20, 100, "thinking"],
+      ["session-3", 100, 130, "driver hand-over"], ["session-3", 130, 300, "thinking"],
+      ["task-drv", 300, 320, "driver hand-over"], ["task-drv", 320, 330, own],
+    ]);
+    assert.deepEqual([saved(t, "driver-hand-over"), saved(t, "thinking")], [55, 250]);
+  }
+});
+
+test("a session blocked on the driver's watcher waits for the driven sessions, not for whatever else ended inside it", () => {
+  const t = buildTimeline(overDrive([prompt(0), req(0, "r"), use(5, "r", 0, "w", "Bash", { command: `${DRIVER} --wait` }, 1000), res(330, "w"), req(331, "r2"), said(340, "r2")]));
+  assert.deepEqual(shape(lane(t, "session-1")).slice(2, 9), driverLane("poll"));
+});
+
+test("a poll inside a driven session never waits for the driver's watcher, which is waiting for that session", () => {
+  const run = overDrive([prompt(0), req(0, "r"), use(5, "r", 0, "drv", "Bash", { command: `${DRIVER} --wait`, run_in_background: true }, 1000), res(6, "drv", { backgroundTaskId: "drv" }), enqueued(200, "drv")]);
+  run.sessions = [run.sessions[0], { sessionHash: "h1", driven: true, subagents: [], records: [prompt(20), req(20, "d"), use(25, "d", 0, "p", "Bash", { command: "sleep 200" }, 1000), res(250, "p")] }];
+  assert.deepEqual(shape(lane(buildTimeline(run), "session-2")).at(-1), ["tools", "poll", 225]);
+});
+
+test("a session the driver started after waiting outside its drive rows still moves with the one before it", () => {
+  const t = buildTimeline(overDrive(inBackground(DRIVER), [[15, 110], [125, 320]]));
+  assert.ok(t.links.some((l) => l.kind === "session" && l.from.lane === "task-drv" && l.to.lane === "session-3"));
+  assert.equal(saved(t, "thinking"), 250);
 });
 
 test("a gap nothing explains stays unexplained", () => {
