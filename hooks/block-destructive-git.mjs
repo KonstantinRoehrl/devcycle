@@ -6,7 +6,8 @@
 // the incident that destroyed an uncommitted round-2 diff. This is the structural backstop,
 // mirroring hooks/block-main-thread-browser.mjs: origin is read from the hook input's agent_type
 // (namespaced for a plugin agent, per docs/platform-notes.md § (e)); for a GUARDED dispatch origin
-// a git invocation must reduce to an allowlisted read-only subcommand or the call is denied.
+// a git invocation must reduce to an allowlisted read-only subcommand, or be `git --version` with no other
+// word, or the call is denied.
 // Deny-on-ambiguity carries the safety within what the parser sees: a git it cannot confidently
 // classify as read-only — a destructive subcommand,
 // git behind a RECOGNIZED shell/exec wrapper (sh -c, xargs, eval, ssh, or a process/privilege/
@@ -51,8 +52,9 @@
 // behind a launcher is judged only where the launcher reaches a shell (`reachesAShell` owns which do),
 // and elsewhere the cycle, lock and push rules do not read a quoted message's words or a comment's as a
 // git's arguments. On the main thread too, a heredoc that only becomes a commit, tag or note message, or a `gh`
-// body, on standard input is text, quoted or not, what its substitutions run judged as commands (`takesAMessage`
-// owns which commands take one). A launcher's own options and
+// body, on standard input is text, quoted or not, what its substitutions run judged as commands; so is a
+// quoted one a bare `cat` hands, inside `"$(…)"`, to the option that takes that text (`messageCommand` owns
+// which commands take one). A launcher's own options and
 // operands are read past to the command it runs, an interpreter's code included; a command word that is
 // a substitution naming git (`$(which git)`) is read as git, and so is the variable `$GIT` as a command's first word (not behind a
 // launcher); and `rtk` is a transparent launcher whose git is classified like any other, behind another
@@ -429,10 +431,13 @@ function optionCauses(tokens, i, typed) {
   return causes;
 }
 
+// The one git with no subcommand that only reads.
+const onlyAsksTheVersion = (tokens) => tokens.length === 2 && normalizeArg(tokens[1]) === "--version";
+
 function subcommandReads(tokens, i, typed) {
   const sub = tokens[i];
   const rest = tokens.slice(i + 1);
-  if (sub === undefined) return false;          // bare `git` → not classifiable → deny
+  if (sub === undefined) return onlyAsksTheVersion(tokens); // any other bare git is not classifiable → deny
   if (gitOnlyReads(tokens, i, typed)) return true;
   if (sub === "add") return rest.some((a) => a === "-N" || a === "--intent-to-add"); // the one carve-out
   return settingsOnlyRead(sub, rest);            // everything else (checkout/reset/clean/stash/…) → deny
@@ -447,7 +452,8 @@ function dispatchRefusal(tokens, i, env) {
   const assigned = env.map(normalizeArg).filter(mayRunACommand)
     .map((assignment) => `\`${ASSIGNMENT.exec(assignment)[1]}=…\` in front may make git run a program: leave it out`);
   const causes = [...assigned, ...optionCauses(tokens, i, true)];
-  const reads = subcommandReads(["git", ...tokens.slice(i)], 1, true); // without the options in front
+  // Asked without the options in front, `--version` among them.
+  const reads = onlyAsksTheVersion(tokens) || subcommandReads(["git", ...tokens.slice(i)], 1, true);
   if (reads && !causes.length) return null;
   const sub = tokens[i] ?? "git";
   const name = normalizeHead(sub);
@@ -2441,29 +2447,73 @@ const GH_BODY_ON_STDIN = /^(?:-F=?|--(?:body|notes)-file=)-$/;
 // With these the text reaches an editor, which may be any program, or is printed back.
 const HANDS_ON_THE_TEXT = /^(?:-[A-Za-z]*e[A-Za-z]*|--e(?:d|di|dit|ditor)?|--dry-run)$/;
 const readsStdin = (args, option, glued) => args.some((word, k) => glued.test(word) || (option.test(word) && args[k + 1] === "-"));
-// Whether a command, its substitutions each one word, is a git or gh that only keeps what it reads there.
-function takesAMessage(line) {
+// A command, its substitutions each one word, that is a git or gh which only keeps a message it is given:
+// its name and the words behind it (a git's behind the subcommand); null for any other command.
+function messageCommand(line) {
   const { tokens, names } = commandOf(line);
   const run = tokens.length ? launchedBy(tokens) : null;
-  if (!run?.length || !COMMAND_WORD.test(run[0].replace(/['"\\]/g, "").replace(/^[({]+/, ""))) return false;
+  if (!run?.length || !COMMAND_WORD.test(run[0].replace(/['"\\]/g, "").replace(/^[({]+/, ""))) return null;
   const launched = tokens.slice(0, -run.length).map(normalizeArg).filter((word) => PLAIN_ASSIGNMENT.test(word)).map((word) => word.split("=")[0]);
-  if ([...names, ...launched].some((name) => CHANGES_WHAT_RUNS.test(name))) return false;
-  if (!run.every(staysOneWord)) return false; // a word the shell splits may be one of those options
+  if ([...names, ...launched].some((name) => CHANGES_WHAT_RUNS.test(name))) return null;
+  if (!run.every(staysOneWord)) return null; // a word the shell splits may be one of those options
   const args = run.slice(1).map(normalizeArg);
-  if (args.some((word) => HANDS_ON_THE_TEXT.test(word))) return false;
+  if (args.some((word) => HANDS_ON_THE_TEXT.test(word))) return null;
   const name = commandName(run[0]);
   if (name === "gh") {
     const sub = args.find((word, k) => !word.startsWith("-") && !/^(?:-R|--repo)$/.test(args[k - 1] ?? ""));
-    return GH_TAKES_A_BODY.has(sub) && readsStdin(args, GH_BODY_FILE, GH_BODY_ON_STDIN);
+    return GH_TAKES_A_BODY.has(sub) ? { name, args } : null;
   }
-  if (name !== "git") return false;
+  if (name !== "git") return null;
   const { i } = gitSubcommand(run);
   const settings = run.slice(1, i).map(normalizeArg);
-  return settings.every((word, k) => !CONFIGURES.test(word) || (word === "-c" && IDENTITY_VALUE.test(settings[k + 1] ?? ""))) &&
-    GIT_TAKES_A_MESSAGE.has(normalizeArg(run[i] ?? "")) && readsStdin(run.slice(i + 1).map(normalizeArg), GIT_MESSAGE_FILE, GIT_MESSAGE_ON_STDIN);
+  const keeps = settings.every((word, k) => !CONFIGURES.test(word) || (word === "-c" && IDENTITY_VALUE.test(settings[k + 1] ?? ""))) &&
+    GIT_TAKES_A_MESSAGE.has(normalizeArg(run[i] ?? ""));
+  return keeps ? { name, args: run.slice(i + 1).map(normalizeArg) } : null;
 }
-// The heredocs that only ever become such a message: read by that git or gh, or handed to it by a bare
-// `cat`, with nothing piped behind it but commands that print. Those of a substitution count too (`url=$(gh …)`):
+// Whether that command reads the message from standard input.
+function takesAMessage(line) {
+  const command = messageCommand(line);
+  if (!command) return false;
+  return command.name === "gh" ? readsStdin(command.args, GH_BODY_FILE, GH_BODY_ON_STDIN) : readsStdin(command.args, GIT_MESSAGE_FILE, GIT_MESSAGE_ON_STDIN);
+}
+// The options that take the text itself, as the word in front of it or glued to it.
+const GIT_MESSAGE_OPTION = { next: /^(?:-[afinopqsvz]*m|--message)$/, glued: /^(?:-[afinopqsvz]*m|--message=)/ };
+const GH_TEXT_OPTION = { next: /^(?:-[tbn]|--(?:title|body|notes))$/, glued: /^(?:-[tbn]|--(?:title|body|notes)=)/ };
+// Whether the word holding `mark` is such an option's value.
+function takesAsAValue(line, mark) {
+  const command = messageCommand(line);
+  if (!command) return false;
+  const { next, glued } = command.name === "gh" ? GH_TEXT_OPTION : GIT_MESSAGE_OPTION;
+  return command.args.some((word, k) => word.includes(mark) && (next.test(command.args[k - 1] ?? "") || glued.test(word)));
+}
+// The opening of a substitution that runs a bare `cat` on one quoted heredoc, up to the body.
+const CATS_A_QUOTED_HEREDOC = /\$\([ \t\n]*cat(?: -)?[ \t]*<<-?[ \t]*(?:'[\w.-]+'|"[\w.-]+"|\\[\w.-]+)[ \t]*\n/y;
+// bash 3.2, the /bin/bash and /bin/sh of macOS, counts parentheses and quotes through such a body, so a `)`
+// there may end the substitution and the rest of the body then runs. One that closes a `(` of its own line,
+// with no quote or backslash between the two, cannot.
+function closesOnlyItsOwn(body) {
+  let open = 0;
+  for (let k = 0; k < body.length; k += 1) {
+    if (/['"`\\\n]/.test(body[k])) open = 0;
+    else if (body[k] === "(" && body[k - 1] !== "\\") open += 1;
+    else if (body[k] === ")" && (open -= 1) < 0) return false;
+  }
+  return true;
+}
+// The heredoc that is all a substitution in double quotes holds, so its body is one word of the line as
+// written: nothing piped, redirected or run behind the `cat`. Undefined for any other substitution.
+function quotedCatHeredoc(text, scan, sub) {
+  CATS_A_QUOTED_HEREDOC.lastIndex = sub.start;
+  if (!CATS_A_QUOTED_HEREDOC.test(text)) return undefined;
+  const body = CATS_A_QUOTED_HEREDOC.lastIndex;
+  const doc = scan.heredocs.find(({ start }) => start === body);
+  // The body slice ends with the delimiter's line, which holds neither parenthesis.
+  if (!doc || !closesOnlyItsOwn(text.slice(body, doc.end)) || !/^[ \t\n]*\)$/.test(text.slice(doc.end, sub.end))) return undefined;
+  return scan.doubleQuotes.some(([start, end]) => start < sub.start && sub.end < end) ? doc : undefined;
+}
+// The heredocs that only ever become such a message: read by that git or gh, handed to it by a bare
+// `cat` through a pipe, or by `"$(cat <<'EOF' …)"` as the value of an option that takes the text, in each
+// case with nothing piped behind it but commands that print. Those of a substitution count too (`url=$(gh …)`):
 // its commands are judged apart, and its text again where its output reaches a shell.
 function messageHeredocs(text, scan) {
   if (scan.complex || !scan.heredocs.length) return []; // `heredocs` holds those inside substitutions too
@@ -2472,7 +2522,9 @@ function messageHeredocs(text, scan) {
     const from = sub.end - 1 - sub.inner.length;
     return inner ? messageHeredocs(sub.inner, inner).map(({ start, end }) => ({ start: from + start, end: from + end })) : [];
   });
-  const commands = segmentCommands(text, scan);
+  // Each substitution stands as a word of its own, so the option in front of one can be told.
+  const marks = new Map(scan.substitutions.map((sub, n) => [sub, `${SUBSTITUTED}<${n}>`]));
+  const commands = segmentCommands(text, scan, (sub) => marks.get(sub));
   const tokensOf = (k) => commandOf(commands[k].line).tokens;
   const pipedTo = (k) => {
     let next = k + 1;
@@ -2480,16 +2532,22 @@ function messageHeredocs(text, scan) {
     return next;
   };
   const isBareCat = (k) => !commands[k].subs.length && !writesAFile(wordsOf(commands[k].line)) && /^cat( -)?$/.test(tokensOf(k).join(" "));
-  return [...nested, ...scan.heredocs.filter((doc) => {
-    if (!doc.top) return false;
-    let k = doc.segment;
-    if (isBareCat(k) && PIPES.has(scan.segments[k].sep)) k = pipedTo(k);
-    if (!takesAMessage(commands[k].line)) return false;
+  const onlyPrintedOn = (k) => {
     while (PIPES.has(scan.segments[k].sep)) {
       k = pipedTo(k);
       if (!PRINTS_ONLY.has(commandName(tokensOf(k)[0] ?? ""))) return false;
     }
     return true;
+  };
+  const passed = scan.substitutions.filter((sub) => sub.top).flatMap((sub) => {
+    const doc = quotedCatHeredoc(text, scan, sub);
+    return doc && takesAsAValue(commands[sub.segment].line, marks.get(sub)) && onlyPrintedOn(sub.segment) ? [doc] : [];
+  });
+  return [...nested, ...passed, ...scan.heredocs.filter((doc) => {
+    if (!doc.top) return false;
+    let k = doc.segment;
+    if (isBareCat(k) && PIPES.has(scan.segments[k].sep)) k = pipedTo(k);
+    return takesAMessage(commands[k].line) && onlyPrintedOn(k);
   })];
 }
 
