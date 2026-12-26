@@ -149,6 +149,8 @@ them when it exits.
 
 In a session whose repo has an active devcycle cycle, a hook (`hooks/answer-recorder.mjs`) records your answers to the questions the agent asks you. After each `AskUserQuestion` call it appends the question text and your answer, typed text included, to `.devcycle/answers.jsonl` beside the state file, and, in the cycle's ledger, writes the decision line when a question about a held task gate names that task and your answer is one of its three options (a narrowing also needs its command). It sends nothing anywhere, and the file stays in the gitignored `.devcycle/`. It also refuses an agent's `Write` or `Edit` to that file.
 
+The browser guard (`hooks/block-main-thread-browser.mjs`) refuses Claude in Chrome calls from anything but devcycle's browser driver only while the repo has an active cycle, or, for at most four hours, in the session running `/devcycle:verify`. Everywhere else Claude in Chrome works as it does without devcycle. devcycle also limits what its review and drafting agents may change with `Write` and `Edit`, in a cycle and outside one: the task reviewer only findings files (any task's or round's), the plan drafter only draft task files (any run's), and the red-team and spec reviewers no file at all. A shell redirect is not covered.
+
 For the on-device verification stage's agent pass, also install the claude-in-chrome
 plugin — Claude Code's integration with your own Chrome (without it, the stage still launches
 the app, but every checklist item falls to you).

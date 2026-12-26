@@ -5,6 +5,25 @@ reversal have somewhere to point. Newest first. Each entry: the decision, why, a
 supersedes. Historical documents (the dry-run report, platform notes, the founding spec)
 are evidence of their moment — they get a forward pointer here, never a rewrite.
 
+## 2026-12-26 — Read-only agents get write limits, and the browser guard acts only in a cycle or a verify (#734, #735)
+
+**Decision:**
+
+- **Write limits.** `Write` and `Edit` of `devcycle:task-reviewer` reach only findings files and those of `devcycle:plan-drafter` only draft task files, matched by name, so another task's, round's or run's file passes; `devcycle:red-team-reviewer` and `devcycle:spec-reviewer` write none, in a cycle and outside one (`hooks/lib/agent-write-limits.mjs`). The agent files point at the hooks instead of repeating what they refuse.
+- **Browser guard.** It denies only while a cycle is active above the call, or in the session running a standalone `/devcycle:verify`, which marks itself because it writes no state file. Each session has its own mark, which only the end of its walk removes (a restart of the app keeps it) and which expires after four hours.
+- **Claim-marker sentence.** It stays in both `playbooks/executing-waves.md` and `agents/implementer.md`: since #774 the implementer no longer reads the section that owns it.
+
+**Why:**
+
+- A limit held only by prose did not bind an agent whose `tools:` grant allows the write.
+- Only the `devcycle:` spelling is limited, since a bare `task-reviewer` may be a user's own agent.
+- The limits live in `hooks/answer-recorder.mjs`, which already runs on every `Write` and `Edit`, so no call starts another process.
+- The session binding and the four hours keep a crashed verify run's marker from binding other work.
+
+**Not covered:** a write through `Bash`, such as a redirect (`docs/known-issues.md`).
+
+**Supersedes:** the reach into every session, cycle or not, that the 2026-08-20 entry on shipping hooks accepted.
+
 ## 2026-12-26 — A plan task has a size bound of about 500 changed lines, and no file limit (#669)
 
 Phase 1 of #669: the decision only. No rule or script enforces it yet; that is phase 2.

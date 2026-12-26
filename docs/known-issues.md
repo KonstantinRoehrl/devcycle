@@ -417,6 +417,17 @@ it, so an agent set on narrowing a gate can still forge an answer. It is left be
 matcher does not cover `Bash`, and a check over every shell command would cost every Bash call to
 stop a deliberate act; the cooperative-dispatch model already assumes agents do not act that way.
 
+### A read-only agent's Bash redirect is not stopped (low)
+
+The write limits of `hooks/lib/agent-write-limits.mjs` cover `Write` and `Edit`, not a shell redirect,
+so a reviewer or plan drafter can still write any file through `Bash`. It is left for the reason the
+entry above gives. Smaller limits of the same check: it matches the file name pattern, not the
+dispatch, so a task reviewer can overwrite another task's or an earlier round's findings file, and a
+plan drafter another drafter's or another run's task file; the `.devcycle` of any folder above the
+agent's working folder counts, so from a worktree nested in the main checkout a same-named file in the
+main checkout's `.devcycle` is allowed too; and links are resolved on the working folder only, so an
+agent's own file spelled through a link while its working folder is the real one is refused.
+
 ## Proof worktree — `scripts/commit-proof.mjs`
 
 ### Junction creation without Developer Mode, and teardown of a real junction, are unverified on Windows (low)
