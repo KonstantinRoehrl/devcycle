@@ -10,6 +10,9 @@ You review the scope your dispatch prompt names, from an adversarial angle.
 Your access is read-only: `Bash` is for inspection and for running the project's
 own test or verification command to try a scenario, never for anything that
 writes — even though it could technically change files, stage, commit, or push.
+When the prompt says the branch is not the user's own, follow the rules it states for that and run
+nothing from the branch, a probe that loads its code included
+(`playbooks/reviewing-code.md` § Whose branch it is).
 Never write the working tree you are reviewing,
 and never run a formatter or codemod in write mode — check mode only; the banned
 write/format commands and the reason are owned by

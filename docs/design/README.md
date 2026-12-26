@@ -241,13 +241,13 @@ Suitability per stage:
 | Scoping/brainstorm | None — interactive | Never |
 | Planning | Marginal | Optional plan-critique panel, not v1 |
 | Wave execution | Partial — mutates git state; user checkpoints are valuable | Ledger-based default; hands-off workflow wave mode is a v2 experiment |
-| Whole-branch review | **Strong** — read-only fan-out, verify, dedup, reconcile | **The `single` engine ships v1** (lens reviewers + refutation reader) |
+| Whole-branch review | **Strong** — read-only fan-out, merge, verify, reconcile | **The `single` engine ships v1** (lens reviewers + refutation reader) |
 | Bulk mechanical edits | **Strong** — pipeline over file list, worktree isolation | Not shipped: planned as ordinary wave tasks (#648) |
 | Repo research | Good | Optional `repo-research.js`, post-v1 |
 | On-device verification | None (human phase) | Never; the claude-in-chrome pre-pass needs no workflow |
 
 `single` shape: 2–5 lens reviewers (one fresh read-only reviewer per criteria lens) → one refutation
-reader (the `red-team-reviewer` charter) checks every finding → dedup → rank.
+reader (the `red-team-reviewer` charter): merge → verify → rank.
 
 ---
 
@@ -475,7 +475,7 @@ two whole-scope reviews need both. One combined file would force every consumer 
 halves — the cost §15.1 exists to avoid.
 
 **One shared engine.** `playbooks/reviewing-code.md` owns what both whole-scope reviews
-share: lens construction from the criteria, the depth line, the fresh-context rule, and verify → dedup → rank. `playbooks/reviewing-the-branch.md`
+share: lens construction from the criteria, the depth line, the fresh-context rule, and merge → verify → rank. `playbooks/reviewing-the-branch.md`
 stays a separate file because its stops, outputs and lifecycle genuinely differ — it enumerates
 a spec and runs a bounded rounds loop, where the audit interviews for criteria and stops for a
 user selection. *(Amended 2026-08-06: the audit's own two steps — the criteria interview and the
@@ -485,8 +485,9 @@ audit is no longer a separate file. The branch review's separation is unchanged.
 so the branch-review stage — which delegates to `reviewing-code.md` in full — no longer loads it.)*
 
 **Blocking is derived.** Severity is `critical` / `high` / `medium` / `low`, and blocking
-means `critical` or `high` — not a separate field a reviewer can set independently. Before
-this, `reviewing-the-branch` gated on "blocking findings" without defining the word; the gate
+means a `critical` or `high` finding that is verified or unverified; a refuted one does not
+block. It is not a separate field a reviewer can set independently. Before this,
+`reviewing-the-branch` gated on "blocking findings" without defining the word; the gate
 is now stricter and predictable. Deliberately: a vocabulary that can be bargained with makes
 every verdict built on it unreadable.
 

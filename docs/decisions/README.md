@@ -5,6 +5,35 @@ reversal have somewhere to point. Newest first. Each entry: the decision, why, a
 supersedes. Historical documents (the dry-run report, platform notes, the founding spec)
 are evidence of their moment — they get a forward pointer here, never a rewrite.
 
+## 2026-12-25 — A branch that is not the user's own does not set its review's criteria (#680)
+
+**Decision:** whose branch it is follows from the caller, and the user can correct it at the interview. For a branch that is not the user's own, conventions come from the base's tip, and nothing from the branch runs. A checkout counts as holding the branch when it has commits of it that are not on the base, the base's upstream or a remote's branch of the base's name, or is on the branch's name, the base's name aside, or tracks it. A path holding anything but letters, digits, spaces and `_ . / @ + , = -` is listed apart, so it is not put on a command line.
+
+**Why:** instruction files on an unmerged branch are an attack path: a branch can tell its own reviewers to find nothing.
+
+**Not chosen:** reading the commit authors, since anyone can write an email into a commit; asking for the pull request's author, which needs the network.
+
+**Unverified:** that reviewers follow it, since nothing blocks them technically.
+
+**Known gap:** a fully rewritten branch is not caught when its old commits are checked out on a detached HEAD, or on a branch that does not track it and has another name or the base's name.
+Nor is a checkout holding only the first part of the reviewed branch when another remote has a branch of the base's name at that part, since every remote's same-named branch is trusted as base.
+
+```text
+budget: context-budget.json playbooks/reviewing-code.md 88800
+```
+
+## 2026-12-25 — Review findings: medium ones are fixed at once, unverified serious ones block (#680, #721)
+
+**Decision:** medium findings are fixed in the round that raised them (maintainer, 2026-12-24) and re-reviewed. An unverified `critical` or `high` finding blocks, and a refuted one never does. Repeats are merged before refutation by the refutation reader, on a script's proposal. Findings from outside the lens set enter by `propose-merges --from`, kept as `_added.json` beside a saved lens set. A declined finding, or one the user asked to leave, is kept out of the next re-check by `--leave`.
+
+**Why:** in five reviews every medium finding was fixed at once, and at least three had to ask first. A serious finding nobody could settle must not pass unseen.
+
+**Not chosen:** `medium` as blocking, a knob, closing a medium-only round without a re-review, a separate merge reader, or the coordinator merging.
+
+**Unverified:** how many repeats the merge removes, and what the extra fixes cost.
+
+**Supersedes:** the carry-over rule for medium findings.
+
 ## 2026-12-25 — The git guard covers every subagent and asks before a push (#732)
 
 **Decision:** while a cycle is active every subagent may only read git, and the main thread is refused one shared set of commands that move a branch or destroy uncommitted work. Rebasing stays allowed there and is refused under the driver lock. A push or new pull request under `gitPolicy: local-commits-only` asks and never refuses the user, the cycle's own `knobs:` line decides the policy, and `main` and `master` are always protected. On the main thread a heredoc that git or `gh` reads on standard input as a message or body is text, for a fixed list of commands rather than for every program that is no shell, which the guard cannot tell apart from one that runs its input.

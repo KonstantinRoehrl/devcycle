@@ -12,7 +12,7 @@ availability probe picks a graph-backed research dispatch over a bounded `Explor
 and runs a deterministic-facts pre-pass — dependency audit, lint, the hygiene sweeps (dead code, duplication, complexity and test hygiene), whose candidates one verification dispatch confirms and whose judgment-routed kinds one judgment dispatch reviews, and the duplication, dead-export and cross-reference checks only when the repo is devcycle's own source — so the engine's lenses receive tooling facts instead of
 re-deriving them. The confirmed criteria, always the existing ones plus **Abstraction**, are then
 handed to `reviewing-code.md` at `repo` scope, which
-owns the lens dispatch and dedup-and-rank, then hands off to
+owns the lens dispatch, merge, verify and rank, then hands off to
 [`writing-the-findings-document`](../writing-the-findings-document/README.md) for the ranked
 `docs/audits/` document itself.
 
