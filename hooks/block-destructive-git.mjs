@@ -7,7 +7,13 @@
 // mirroring hooks/block-main-thread-browser.mjs: origin is read from the hook input's agent_type
 // (namespaced for a plugin agent, per docs/platform-notes.md § (e)); for a GUARDED dispatch origin
 // a git invocation must reduce to an allowlisted read-only subcommand, or be `git --version` with no other
-// word, or the call is denied.
+// word, or the call is denied. Of `worktree` only `list` is read-only, and no scratch checkout is an
+// exception: the per-commit proof makes its own inside scripts/task-commit.mjs, whose child processes a Bash-tool hook
+// never sees. A dispatch that needs a clean tree unpacks `git archive` into a directory it names; a
+// command that archives a commit and extracts a `tar` naming none is denied. One that tries a git behaviour does
+// so in a throwaway repository a Node program makes, written outside the working tree (the system temp directory)
+// by one Bash call and run by the next (`THROWAWAY`).
+// Each denial is recorded as a guard-denial run-record row by hooks/lib/denial-row.mjs.
 // Deny-on-ambiguity carries the safety within what the parser sees: a git it cannot confidently
 // classify as read-only — a destructive subcommand,
 // git behind a RECOGNIZED shell/exec wrapper (sh -c, xargs, eval, ssh, or a process/privilege/
@@ -60,7 +66,7 @@
 // launcher); and `rtk` is a transparent launcher whose git is classified like any other, behind another
 // launcher too.
 // Scope is git, the `gh pr create` of the push policy below, plus two non-git rules: for the guarded origins
-// below, no until/while loop that sleeps (hooks/lib/poll-guard.mjs); and for those and the main thread of a
+// below, no sleeping loop with nothing to bound it (hooks/lib/poll-guard.mjs owns which); and for those and the main thread of a
 // cycle, no live `$(jobs -p)`, which is empty under zsh. Other non-git commands (tests, greps) are allowed.
 // A cycle is active while a .devcycle/state.md above the call's cwd reports a stage other than done. Guarded by the allowlist: every
 // devcycle agent (#646, below), and any other subagent (a call carrying `agent_id`) only while a cycle is active
@@ -81,10 +87,6 @@
 // is put to the user (`permissionDecision: "ask"`) once nothing on the line is denied, each one named with its
 // remote or repository and its branch as typed (`describePush`, `describePullRequest`), and a guarded
 // dispatch's is denied.
-// Of `worktree` only `list` is read-only, and no scratch checkout is an
-// exception: the per-commit proof makes its own inside scripts/task-commit.mjs, whose child processes a Bash-tool hook
-// never sees. A dispatch that needs a clean tree unpacks `git archive` into a directory it names; a
-// command that archives a commit and extracts a `tar` naming none is denied.
 //
 // STATED BOUNDS (deliberately not covered). This is a proportionate backstop against a cooperative
 // dispatch running a plain destructive git, not a complete parser hardened against an adversary
@@ -182,11 +184,22 @@ function isGuardedOrigin(origin) {
   return name !== null && name !== "" && !EXEMPT_AGENT_TYPES.includes(name);
 }
 const allow = () => process.exit(0); // no output = defer to normal permission flow
-const decide = (permissionDecision, permissionDecisionReason) => {
+const print = (permissionDecision, permissionDecisionReason) =>
   process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision, permissionDecisionReason } }));
+const decide = (permissionDecision, permissionDecisionReason) => {
+  print(permissionDecision, permissionDecisionReason);
   process.exit(0);
 };
-const deny = (reason) => decide("deny", reason);
+// The verdict is out before the row is written, so no failure there can change it. The writer is imported
+// only here: an allowed call does not pay for it.
+async function deny({ rule, subcommand, text }) {
+  print("deny", text);
+  try {
+    const { recordDenial } = await import("./lib/denial-row.mjs");
+    recordDenial({ rule, subcommand, agentType, sessionId: input.session_id, cwd });
+  } catch { /* the row is lost, the denial stands */ }
+  process.exit(0);
+}
 
 // The main thread keeps its git, since the coordinator legitimately commits, switches branches and merges.
 // While a cycle is active it is refused a stash, which discards every in-flight implementer's uncommitted
@@ -230,25 +243,38 @@ if (!guarded && cycleStage === null && driveLock === null) allow();
 
 const command = typeof input.tool_input?.command === "string" ? input.tool_input.command : "";
 
+// A denial is `{ rule, subcommand, text }`: the row records the first two, the transcript shows the text.
+// An agent's text forbids dressing the command up to get it past the guard (#716).
+const NO_DISGUISE = "Do not split, encode or otherwise disguise the command to get past this guard: report the check as unverified and name the command.";
+const denial = (text, { rule, subcommand = null }) =>
+  ({ rule, subcommand, text: `${text}${guarded ? ` ${NO_DISGUISE}` : ""} command: ${command.slice(0, 200)}` });
+const DISPATCH_NAME = `reviewer/implementer dispatch (${agentType})`;
+const SUBAGENT_NAME = `a subagent (${agentType || "unnamed"})`;
+
 // Every deny names its origin class and the offending spelling, so the transcript explains itself: a
 // guarded dispatch is told what its allowlist forbids, the main thread which command tripped the
 // cycle-scoped rule.
-const denyReason = (guardedTail, mainThreadTail, mainThreadSubject = "git stash") =>
-  (guarded
+const denyReason = (guardedTail, mainThreadTail, mainThreadSubject = "git stash", which) =>
+  denial(guarded
     ? isDevcycleAgent
-      ? `devcycle: reviewer/implementer dispatch (${agentType}) may not ${guardedTail}`
-      : `devcycle: a subagent (${agentType || "unnamed"}) may only read git while a devcycle cycle is active (stage: ${cycleStage}), so it may not ${guardedTail} Report what needs doing and leave the git work to the main session.`
-    : `devcycle: main thread may not run ${mainThreadSubject} while a devcycle cycle is active (stage: ${cycleStage}) — ${mainThreadTail}`) +
-  ` command: ${command.slice(0, 200)}`;
+      ? `devcycle: ${DISPATCH_NAME} may not ${guardedTail}`
+      : `devcycle: ${SUBAGENT_NAME} may only read git while a devcycle cycle is active (stage: ${cycleStage}), so it may not ${guardedTail} Report what needs doing and leave the git work to the main session.`
+    : `devcycle: main thread may not run ${mainThreadSubject} while a devcycle cycle is active (stage: ${cycleStage}) — ${mainThreadTail}`, which);
+
+// The approved way to try a git behaviour (#742): the program's own git calls are out of a Bash hook's sight.
+const THROWAWAY = "`git diff`, `git log` and `git show <commit>:<path>` read. Try a git behaviour in a throwaway repository: " +
+  "a Node program that makes one with `mkdtempSync` and passes it as `cwd` to every git, written outside the working tree " +
+  "(the system temp directory) by one Bash call holding only `cat > <file> <<'EOF'` and run by the next.";
 
 // The first non-git rule: a guarded dispatch may not wait in a loop that sleeps (hooks/lib/poll-guard.mjs).
 // An error inside that guard reads as "not a poll loop", so it can never crash the hook.
 let pollLoop = false;
 try { pollLoop = guarded && isPollLoop(command); } catch { /* not a poll loop */ }
-if (pollLoop) deny(isDevcycleAgent
-  ? denyReason(pollDenyTail(agentType), "")
-  // Not `denyReason`: a subagent's refusal there is about reading git, and this one is not.
-  : `devcycle: while a devcycle cycle is active (stage: ${cycleStage}), a subagent (${agentType || "unnamed"}) may not ${pollDenyTail(agentType)}. command: ${command.slice(0, 200)}`);
+// Not `denyReason`: a subagent's refusal there is about reading git, and this one is not.
+if (pollLoop) {
+  const who = isDevcycleAgent ? `${DISPATCH_NAME} may not` : `while a devcycle cycle is active (stage: ${cycleStage}), ${SUBAGENT_NAME} may not`;
+  await deny(denial(`devcycle: ${who} ${pollDenyTail(agentType)}.`, { rule: "poll-loop" }));
+}
 
 // Command-LAUNCHERS that run their trailing arguments as a command, so a git after one is EXECUTED
 // → deny-on-ambiguity when git appears. This is a bounded denylist (per the design's § Parser
@@ -446,6 +472,13 @@ function subcommandReads(tokens, i, typed) {
 // A git segment is read-only iff its subcommand is confidently inspection-only and nothing else makes it write.
 const gitSegmentIsReadOnly = (tokens, i, typed = true) => subcommandReads(tokens, i, typed) && !optionCauses(tokens, i, typed).length;
 
+// A reading form is refused too where the shell may split a word behind it into options. Quoting is advised
+// only where the quoted call reads: `git branch -D "$B"` deletes as `git branch -D $B` does.
+function readsOnceQuoted(tokens, i) {
+  const quoted = shellWords(tokens.slice(i + 1)).map((word) => (staysOneWord(word) ? word : `"${word.replace(/['"\\]/g, "")}"`));
+  return subcommandReads(["git", tokens[i], ...quoted], 1, true);
+}
+
 // What a dispatch is told about a git it may not run; null for one it may. An assignment or an option is named
 // only where the git reads without it.
 function dispatchRefusal(tokens, i, env) {
@@ -458,9 +491,10 @@ function dispatchRefusal(tokens, i, env) {
   const sub = tokens[i] ?? "git";
   const name = normalizeHead(sub);
   const form = Object.hasOwn(READING_FORMS, name) ? READING_FORMS[name] : undefined;
-  const instead = reads ? causes.join("; ") : form;
+  const quoting = () => (readsOnceQuoted(tokens, i) ? "; quote the pattern or the variable, which the shell may split" : "");
+  const instead = reads ? causes.join("; ") : form && `${form}${quoting()}`;
   return instead === undefined
-    ? `run destructive/ambiguous git — guarded dispatches are read-only apart from \`git add -N\` (${sub}).`
+    ? `run destructive/ambiguous git — guarded dispatches are read-only apart from \`git add -N\` (${sub}). ${THROWAWAY}`
     : `run this git (${sub}): ${instead}. Guarded dispatches are read-only apart from \`git add -N\`.`;
 }
 // A `config`, `remote` or `reflog` has to read both as written and free of quotes, so a quoted verb or a
@@ -525,33 +559,34 @@ function currentBranch(dir) {
   const name = gitPrints(dir, "rev-parse", "--abbrev-ref", "HEAD");
   return name === "HEAD" ? "" : name;
 }
+const NAME_THE_PUSH = "Name the remote and the topic branch.";
 function pushRefusal(tokens, i, { dirs, gitDir, workTree }, env) {
   if (tokens.slice(i + 1).some((word) => !readableWord(word)))
-    return "a word of it is filled in by the shell (a variable, substitution or glob), so the guard cannot read where it pushes";
+    return `a word of it is filled in by the shell (a variable, substitution or glob), so the guard cannot read where it pushes. ${NAME_THE_PUSH}`;
   if (gitDir !== undefined || workTree !== undefined || dirs.some((dir) => !readableWord(dir)) || env.some((a) => /^GIT_(?:DIR|WORK_TREE)=/.test(a)))
-    return "it runs in a repository the guard cannot place (--git-dir, --work-tree, GIT_DIR or an unreadable -C)";
+    return `it runs in a repository the guard cannot place (--git-dir, --work-tree, GIT_DIR or an unreadable -C). ${NAME_THE_PUSH} Name the repository with \`git -C <dir>\`.`;
   const { positional, sweep, repo } = pushArguments(tokens.slice(i + 1).map(normalizeArg));
-  if (sweep !== undefined) return `it pushes every branch (${sweep}), protected ones included`;
+  if (sweep !== undefined) return `it pushes every branch (${sweep}), protected ones included. ${NAME_THE_PUSH}`;
   const repoDir = resolve(cwd, ...dirs.map(normalizeArg));
   // With `--repo` every positional word is judged as a refspec, the one git takes for the remote too.
   const refspecs = positional.slice(repo === undefined ? 1 : 0);
   const wildcard = refspecs.find((spec) => spec.includes("*"));
-  if (wildcard !== undefined) return `its refspec \`${wildcard}\` pushes every branch the wildcard matches, protected ones included`;
+  if (wildcard !== undefined) return `its refspec \`${wildcard}\` pushes every branch the wildcard matches, protected ones included. ${NAME_THE_PUSH}`;
   const destinations = [];
   for (const spec of refspecs.length ? refspecs : ["HEAD"]) {
     const refspec = spec.replace(/^\+/, "");
     const colon = refspec.indexOf(":");
     const destination = colon === -1 ? refspec : refspec.slice(colon + 1);
     if (destination === "" || (colon !== -1 && destination === "HEAD"))
-      return `its refspec \`${spec}\` leaves the destination to git, so the guard cannot read it`;
+      return `its refspec \`${spec}\` leaves the destination to git, so the guard cannot read it. ${NAME_THE_PUSH}`;
     if (destination === "HEAD" || destination === "@") {
       const branch = currentBranch(repoDir);
-      if (!branch) return "it pushes HEAD and the current branch cannot be resolved (detached HEAD or not a repository)";
+      if (!branch) return `it pushes HEAD and the current branch cannot be resolved (detached HEAD or not a repository). ${NAME_THE_PUSH}`;
       destinations.push(branch);
     } else if (!destination.startsWith("refs/") || destination.startsWith("refs/heads/")) destinations.push(destination.replace(/^refs\/heads\//, "").replace(/^heads\//, "")); // git resolves `heads/x` to `refs/heads/x`
   }
   const protectedBranch = destinations.find((name) => isProtectedBranch(repoDir, name));
-  return protectedBranch === undefined ? null : `it pushes the protected branch \`${protectedBranch}\`; push the topic branch and open a pull request instead`;
+  return protectedBranch === undefined ? null : `it pushes the protected branch \`${protectedBranch}\`; push the topic branch and open a pull request instead.`;
 }
 // The push prompt names each push by the shell's words for it, so that every reading of one says the same:
 // a split at blanks cuts a quoted word apart and keeps a comment.
@@ -675,18 +710,20 @@ const WAY_OUT = {
   "read-tree": "`git show <commit>:<path>` still reads a file of a commit. ",
   "checkout-index": "`git show :<path>` still reads a staged file. ",
 };
-const WRITE_IT_OUT = "Write the options out, double-quote what the shell fills in, or put paths behind `--`. ";
+// A double-quoted commit is still a commit to reset to, so reset is not told to quote.
+const writeItOut = (sub) => `Write the options out${sub === "reset" ? "" : ", double-quote what the shell fills in,"} or put paths behind \`--\`. `;
 // `unread`: only a word the shell fills in stands in the way, so the way out is how to write it.
 function cycleDenyReason(sub, unread, args, { dirs, gitDir, workTree }) {
   const wayOut = typeof WAY_OUT[sub] === "function" ? WAY_OUT[sub](args.map(normalizeArg)) : WAY_OUT[sub] ?? "";
   const why = unread
-    ? `${unreadableOption(sub)}. ${WRITE_IT_OUT}`
+    ? `${unreadableOption(sub)}. ${writeItOut(sub)}`
     : `it moves a branch or destroys uncommitted work in the checkout every agent shares. ${wayOut}`;
   const path = [...dirs, gitDir, workTree].find((dir) => dir !== undefined && !readableWord(dir));
   const elsewhere = path === undefined
     ? "For another repository name it with `git -C <dir>`"
     : `For another repository write its path out: the guard cannot read \`${path}\``;
-  return denyReason("", `${why}${elsewhere}; if the user wants exactly this, they can run it in their own terminal.`, `git ${sub}`);
+  return denyReason("", `${why}${elsewhere}; if the user wants exactly this, they can run it in their own terminal.`, `git ${sub}`,
+    { ...(unread ? { rule: "unreadable-options" } : { rule: "cycle-move" }), subcommand: sub });
 }
 // A reset or clean option the shell fills in may be `--hard` or `--no-dry-run`; a word `isPath` takes is none.
 function fillsDestructiveOption(tokens, i, isPath = isOnlyAPath) {
@@ -723,12 +760,12 @@ const mentionsDriveWord = (tokens) => tokens.some((t) => DRIVE_WORDS.has(normali
 // A git whose subcommand the shell fills in, or one fed its whole argv, may run any subcommand.
 const UNREADABLE_SUBCOMMAND = "the guard cannot read git's subcommand here (a substitution, a variable or xargs supplies it)";
 const DRIVER = fileURLToPath(new URL("../scripts/drive-execution.mjs", import.meta.url));
-const driveDenyReason = (why = "") =>
+const driveDenyReason = (why = "") => denial(
   `devcycle: a driver (pid ${driveLock.pid}, log ${driveLock.log}) is running unattended execution in this checkout — ` +
   `the main thread may not move the branch or destroy the working tree while it runs${why && `, and ${why}`}. Stop the driver first ` +
   `(\`node "${DRIVER}" --stop --state "${resolve(driveLock.root, driveLock.state)}"\`, or ask the /devcycle:continue session ` +
   `watching it to stop it), or run git from your own terminal; if pid ${driveLock.pid} is no ` +
-  `longer running (after a reboot, say), remove ${DRIVE_LOCK_REL}. command: ${command.slice(0, 200)}`;
+  `longer running (after a reboot, say), remove ${DRIVE_LOCK_REL}.`, { rule: "driver-lock" });
 
 // A heredoc, a quote or a substitution decides whether a `git` in the text is RUN or only READ, and
 // the substitution tripwire used to tell neither apart: "a substitution token anywhere plus the word
@@ -1186,7 +1223,9 @@ function classifySegments(text, whole = [], moves = true) {
 function unreadableSubcommandReason() {
   if (guarded) return null; // a dispatch's allowlist already denies every subcommand it cannot read
   if (driveLock !== null) return driveDenyReason(UNREADABLE_SUBCOMMAND);
-  if (cycleStage !== null) return denyReason("", `${UNREADABLE_SUBCOMMAND}, so it may be \`git stash\` (deny-on-ambiguity).`);
+  if (cycleStage !== null)
+    return denyReason("", `${UNREADABLE_SUBCOMMAND}, so it may be \`git stash\` (deny-on-ambiguity). Write the subcommand out.`, undefined,
+      { rule: "unreadable-subcommand" });
   return null;
 }
 
@@ -1420,7 +1459,8 @@ function classifyCommand(written, env, moves = true, loose = false) {
   const head = normalizeHead(tokens[0]);
   // What is assigned in front of a command that runs others reaches the git it runs.
   if (guarded && env.some((a) => mayRunACommand(normalizeArg(a))) && (runsText(tokens) || launchesCommand(tokens)) && (namesGit ??= GIT_WORD.test(command)))
-    return denyReason("set a variable that can make git run a command in front of a command that runs others, on a line that runs git. Leave it out.", "");
+    return denyReason("set a variable that can make git run a command in front of a command that runs others, on a line that runs git. Leave it out.", "",
+      undefined, { rule: "runner-variable" });
   if (head === "find") {
     for (const launched of findCommands(tokens)) {
       const reason = classifyCommand(launched, [], moves, loose);
@@ -1444,18 +1484,23 @@ function classifyCommand(written, env, moves = true, loose = false) {
     if (!guarded && driveLock !== null && mentionsDriveWord(words)) return driveDenyReason();
     if (guarded || mentionsStash(words)) // git behind a wrapper we cannot see into
       return denyReason(
-        "run git behind a shell wrapper (deny-on-ambiguity).",
-        "a git behind a shell wrapper can hide one (deny-on-ambiguity)."
+        "run git behind a shell wrapper (deny-on-ambiguity). Run it in its own call.",
+        "a git behind a shell wrapper can hide one (deny-on-ambiguity). Run it in its own call.",
+        undefined, { rule: "launched-git" }
       );
     return launch && classifyCommand(head === "xargs" ? xargsCommand(launch) : launch.command, [], moves && !OPENS_A_QUOTE.test(launch.command[0] ?? ""), loose);
   }
   if (head === "gh" && pushNeedsConsent && (guarded || moves) && opensAPullRequest(tokens)) {
-    if (guarded) return denyReason("open a pull request while the cycle's gitPolicy is local-commits-only. Report that it needs opening and leave it to the main session.", "");
+    // Not `denyReason`: a subagent's refusal there is about reading git, and this one is not.
+    if (guarded)
+      return denial(`devcycle: ${isDevcycleAgent ? DISPATCH_NAME : SUBAGENT_NAME} may not open a pull request while the cycle's gitPolicy is ` +
+        "local-commits-only; report that it needs opening and leave it to the main session.", { rule: "pull-request" });
     toConfirm.add(describePullRequest(tokens));
   }
   // Whether the command names git is tested once, as CLOSER is, however many exports it holds.
   if (guarded && exportsARunner(head, tokens.slice(1).map(normalizeArg)) && (namesGit ??= GIT_WORD.test(command)))
-    return denyReason("export a variable that can make git run a command on a line that runs git. Leave the export out.", "");
+    return denyReason("export a variable that can make git run a command on a line that runs git. Leave the export out.", "",
+      undefined, { rule: "runner-variable" });
   if (head !== "git") return null; // non-git command (basename never `git`) → allowed
   const { i, repo } = gitSubcommand(tokens);
   if (tokens[i] !== undefined && !readableWord(tokens[i])) {
@@ -1476,16 +1521,17 @@ function classifyCommand(written, env, moves = true, loose = false) {
   }
   if (!guarded && !loose && cycleStage !== null && normalizeHead(tokens[i] ?? "") === "push") {
     const why = pushRefusal(tokens, i, repo, env);
-    if (why !== null) return denyReason("", why, "this git push");
+    if (why !== null) return denyReason("", why, "this git push", { rule: "protected-push", subcommand: "push" });
     // A reading that cuts a substitution into pieces may meet a push a message only names; what it runs is read apart.
     if (pushNeedsConsent && moves && actsOnTheCycle(repo, env)) toConfirm.add(describePush(tokens, i, repo));
   }
   if (guarded) {
     const refusal = dispatchRefusal(tokens, i, env);
-    return refusal && denyReason(refusal, "");
+    return refusal && denyReason(refusal, "", undefined, { rule: "read-only", subcommand: subcommandOf(tokens, i) });
   }
   return stashIsDestructive(tokens, i)
-    ? denyReason("", `\`git ${normalizeHead(tokens[i] ?? "") || "stash"}\` discards every in-flight implementer's uncommitted edits across the shared checkout.`)
+    ? denyReason("", `\`git ${normalizeHead(tokens[i] ?? "") || "stash"}\` discards every in-flight implementer's uncommitted edits ` +
+      `across the shared checkout. ${READING_FORMS.stash}; commit the work instead.`, undefined, { rule: "stash", subcommand: "stash" })
     : null;
 }
 
@@ -2314,7 +2360,7 @@ function unreadHeredocReason({ cause, alone }) {
     (alone ? "Take the git command out of the heredoc, or what starts a process out of the program"
       : "Write the file with the Write tool, or run that part in its own call");
   if (!guarded && driveLock !== null) return driveDenyReason(why);
-  return denyReason(`run this: ${why}.`, `${why}.`, "this command");
+  return denyReason(`run this: ${why}.`, `${why}.`, "this command", { rule: "unread-heredoc" });
 }
 function heredocText(text, scan) {
   const none = { bodies: [], shell: [], reason: null, unread: null };
@@ -2360,7 +2406,8 @@ function heredocText(text, scan) {
     const found = destroys(doc);
     if (!found) continue;
     const why = `the program in a heredoc may start processes (${found.cause}) and names ${found.git}, a git a dispatch may not run`;
-    return { ...none, reason: denyReason(`run this: ${why} — guarded dispatches are read-only apart from \`git add -N\`.`, "") };
+    return { ...none, reason: denyReason(`run this: ${why} — guarded dispatches are read-only apart from \`git add -N\`. ${THROWAWAY}`, "",
+      undefined, { rule: "heredoc-program" }) };
   }
   const quoted = docs.filter((doc) => doc.quoted);
   if (!quoted.length) return none;
@@ -2686,8 +2733,10 @@ function substitutionTripwire(text) {
     return driveDenyReason("this command names `checkout`, `switch`, `reset` or `clean` beside a command substitution that may run git or fill in its arguments (deny-on-ambiguity)");
   if (!guarded && !/\bstash\b/.test(text)) return null;
   return denyReason(
-    "run git inside a command substitution (deny-on-ambiguity).",
-    "this command names `stash` and runs git inside a command substitution, which can hide one (deny-on-ambiguity)."
+    "run git inside a command substitution (deny-on-ambiguity). Run it in its own call.",
+    "this command names `stash` and runs git inside a command substitution, which can hide one (deny-on-ambiguity). " +
+    "Run that git in its own call; for a message in a heredoc, quote its delimiter (`<<'EOF'`).",
+    undefined, { rule: "substitution" }
   );
 }
 
@@ -2720,8 +2769,9 @@ function verdictOn(written) {
     if (!guarded && driveLock !== null && GIT_WORD.test(text) && DRIVE_WORD.test(text)) return driveDenyReason();
     if (GIT_WORD.test(text) && (guarded || /\bstash\b/.test(text)))
       return denyReason(
-        "run git in a command the guard cannot parse — an unterminated quote, substitution or heredoc (deny-on-ambiguity).",
-        "this command names `stash` and git in text the guard cannot parse — an unterminated quote, substitution or heredoc (deny-on-ambiguity)."
+        "run git in a command the guard cannot parse — an unterminated quote, substitution or heredoc (deny-on-ambiguity). Close it, or split the command into calls.",
+        "this command names `stash` and git in text the guard cannot parse — an unterminated quote, substitution or heredoc (deny-on-ambiguity). Close it, or split the command into calls.",
+        undefined, { rule: "unparsable" }
       );
     return classifySegments(text);
   }
@@ -2752,7 +2802,7 @@ function verdictOn(written) {
   const dataDocs = guarded ? fileData : [...fileData, ...messageHeredocs(text, scan)];
   // A body a program may run as a script is read for its unpack with the rest of the command.
   if (guarded && unpacksOverTheTree(text, scan, (doc) => dataDocs.includes(doc) && !heredocs.shell.includes(doc)))
-    return denyReason("unpack a git archive over the working tree — name the directory with `tar -x -C <dir>`.", "");
+    return denyReason("unpack a git archive over the working tree — name the directory with `tar -x -C <dir>`.", "", undefined, { rule: "archive-unpack" });
   const texts = shellTexts(text, scan, (doc) => dataDocs.includes(doc));
   const stored = firstVerdict(storedScripts(text, scan, texts));
   if (stored) return stored;
@@ -2819,9 +2869,9 @@ function shellJoinSpans(text, scan, offset, isData) {
 // argument of a `trap` runs later as a script. `zsh -c '…'` strings, a script file and other spellings
 // pass: scripts/leftover-processes.mjs is the backstop for those.
 const JOBS_PIDS = /^\s*jobs\s+-[a-z]*p/;
-const JOBS_PIDS_DENY = `devcycle: \`$(jobs -p)\` is empty under zsh, so this cleanup would kill nothing and every background helper would keep running (#395). ` +
+const JOBS_PIDS_DENY = denial(`devcycle: \`$(jobs -p)\` is empty under zsh, so this cleanup would kill nothing and every background helper would keep running (#395). ` +
   `Bound helpers like this, one command per helper: set --; work & set -- "$@" $!; trap 'kill "$@" 2>/dev/null' EXIT` +
-  ` — references/evidence.md § Background processes. command: ${command.slice(0, 200)}`;
+  " — references/evidence.md § Background processes.", { rule: "jobs-pids" });
 function trapBodies(text, scan) {
   const quoted = [...scan.singleQuotes, ...scan.doubleQuotes].filter(([start]) => text[start] !== "$").sort((a, b) => a[0] - b[0]);
   return scan.segments.flatMap((segment) => {
@@ -2844,11 +2894,12 @@ function judge() {
     verdicts.clear(); // they were reached with those words kept
     return verdict(command);
   } catch (error) {
-    return `devcycle: the git guard could not judge this command (${error.message}), so it is denied. command: ${command.slice(0, 200)}`;
+    return denial(`devcycle: the git guard could not judge this command (${error.message}), so it is denied. Write it as one plain command per call.`,
+      { rule: "unjudged" });
   }
 }
 const reason = judge();
-if (reason) deny(reason);
+if (reason) await deny(reason);
 if (toConfirm.size)
   decide("ask", `devcycle: this cycle's gitPolicy is local-commits-only, so devcycle does not push on its own. Confirm to run ${[...toConfirm].join(" and ")}. command: ${command.slice(0, 200)}`);
 allow();
