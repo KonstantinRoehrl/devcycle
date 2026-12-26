@@ -62,4 +62,4 @@ Why each step exists: `CONTRIBUTING.md` § Releasing.
 
 ## Pitfalls seen
 
-- A closing keyword lost because a squash subject ended in an issue number. The collector now follows each commit's associated PR; step 8 is the second line of defence.
+- A closing keyword lost because a squash subject ended in an issue number. The collector now follows each commit's associated merged PR; step 8 is the second line of defence.
