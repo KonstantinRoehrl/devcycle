@@ -74,7 +74,9 @@ Excluded: 266 runs below 0.40.0 and 3 that never reached execution. Runs with a 
 
 Each cell is median / p90 over the runs where it is known, with n. Source: `.devcycle/perf/mine.json` and `mine.md`, from the commands in "How to re-measure". User wait is a person's wait (the `task-notification` rule above); agent-active is wall-clock minus user wait; agent work is the stage's wall-clock outside the union of the waits and every measured item (the "Agent work" bullet of the printed definitions), less the hooks sum.
 
-| Stage | Wall-clock | User wait | Agent-active | Agent work |
+**Superseded: the review-round, agent-work and overlap figures, and finding 3.** They read recorded subagent durations, which were inflated; `docs/audits/2026-12-26-critical-path-profile.md` says where the time goes. Corrected medians for 0.40.0 to 0.41.4 (**n=50 runs**; `node scripts/perf-baseline.mjs mine --since 0.40.0 --until 0.41.4 --json`, then a per-run sum over stages): per cycle, review rounds 1925 s (p90 4594 s) and agent work 3096 s (p90 11634 s). The per-cycle figures are over all 50. Per stage, review rounds / agent work: brainstorm 233 s / 465 s (n=40), planning 0 s / 539 s (n=50), execution 646 s / 610 s (n=50), branch-review 929 s / 592 s (n=50), on-device 0 s / 0 s (n=50), finish 0 s / 135 s (n=42). Overlap factor, median / p90: brainstorm 1.00 / 1.04 (n=40), planning 1.00 / 1.37 (n=48), execution 1.64 / 2.09 (n=50), branch-review 1.52 / 2.00 (n=50), on-device 1.23 / 1.65 (n=8), finish 1.03 / 2.14 (n=36), audit 2.72 / 2.72 (n=1). The sample has six more runs than this audit's 44; the per-cycle wall-clock and agent-active medians read the same as below (15463 s and 8753 s).
+
+| Stage | Wall-clock | User wait | Agent-active | Agent work (superseded) |
 | --- | --- | --- | --- | --- |
 | brainstorm | 1255 s / 2946 s (n=34) | 371 s / 1769 s (n=34) | 692 s / 1201 s (n=34) | 235 s / 829 s (n=34) |
 | planning | 728 s / 3416 s (n=44) | 44 s / 2175 s (n=44) | 703 s / 1981 s (n=44) | 513 s / 1505 s (n=44) |
@@ -88,7 +90,7 @@ Each cell is median / p90 over the runs where it is known, with n. Source: `.dev
 
 Machine and model items, one column each. **Every cell here is summed over concurrent work**: parallel implementers and parallel reviewers add up, so a cell can exceed the stage's wall-clock and none of it is time on the critical path (the "Columns sum, agent work does not" bullet). Hooks are the bench's no-op-path figure per call times the call count (run 1).
 
-| Stage | Hooks | Scripts | Capture | Dispatch | Start-up | Hand-off | Driven model | Review rounds |
+| Stage | Hooks | Scripts | Capture | Dispatch | Start-up | Hand-off | Driven model | Review rounds (superseded) |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | brainstorm | 10 s / 14 s (n=34) | 2 s / 5 s (n=34) | 0 s / 0 s (n=34) | 3 s / 5 s (n=34) | 0 s / 0 s (n=34) | 0 s / 0 s (n=34) | 45 s / 71 s (n=34) | 309 s / 1383 s (n=34) |
 | planning | 5 s / 22 s (n=44) | 0 s / 28 s (n=44) | 0 s / 0 s (n=44) | 0 s / 43 s (n=44) | 0 s / 12 s (n=44) | 0 s / 0 s (n=44) | 144 s / 507 s (n=44) | 0 s / 0 s (n=44) |
@@ -102,7 +104,7 @@ Machine and model items, one column each. **Every cell here is summed over concu
 
 How concurrent each stage is: the sum of its item columns (scripts, capture, dispatch, start-up, hand-off, driven model, review rounds; not hooks, which have no interval) divided by the time those items cover outside the person's waits (`busyMs` minus user wait in `mine.json`). 1.00 means the items ran one after another; above 1, they ran at the same time. Medians over the runs where both are known.
 
-| Stage | Overlap factor (median / p90) | Runs |
+| Stage | Overlap factor (median / p90), superseded: see the note under "Per stage" | Runs |
 | --- | --- | --- |
 | brainstorm | 1.04 / 2.39 | 34 |
 | planning | 1.00 / 1.08 | 42 |
@@ -131,8 +133,8 @@ Attended and unattended, from `mine`'s second table. The two classes overlap in 
 Observations:
 
 - Execution is not mostly a person's wait. Its wall-clock median is 6400 s against a user wait of 321 s (p90 10042 s) and agent-active of 4537 s; the attended wait is 135 s at the median and the wait between sessions 25 s (p90 6254 s). Branch-review is the same: wall-clock 3115 s, user wait 227 s median but 31813 s at p90, the days a branch review can sit open.
-- Agent work in execution is 569 s (p90 6664 s) and in branch-review 286 s, and both are floors, not measures of how long the agent worked: `dispatch-health --wait` and the proof inside `task-verdict` are boundary scripts, so their intervals count as machine items, and the implementers' own coding during them falls inside those intervals (assumption: from the definition of a boundary script and the 2702 s a cycle that `dispatch-health` calls sum to; the instrument cannot separate an implementer's work from the coordinator's wait on it).
-- In the serial stages (overlap factor about 1: brainstorm, planning, finish) agent work reads straight: planning 513 s of 703 s agent-active, brainstorm 235 s of 692 s, finish 119 s of 153 s.
+- (Superseded figures: see the note under "Per stage".) Agent work in execution is 569 s (p90 6664 s) and in branch-review 286 s, and both are floors, not measures of how long the agent worked: `dispatch-health --wait` and the proof inside `task-verdict` are boundary scripts, so their intervals count as machine items, and the implementers' own coding during them falls inside those intervals (assumption: from the definition of a boundary script and the 2702 s a cycle that `dispatch-health` calls sum to; the instrument cannot separate an implementer's work from the coordinator's wait on it).
+- (Superseded figures: see the note under "Per stage".) In the serial stages (overlap factor about 1: brainstorm, planning, finish) agent work reads straight: planning 513 s of 703 s agent-active, brainstorm 235 s of 692 s, finish 119 s of 153 s.
 - The audit, diagnosis and scoping rows are n=1, n=4 and n=2: shown for completeness, not read.
 
 Per cycle (summed over a run's stages; the summed items are over concurrent work, labelled again in the table). Source: `mine.json`, by the snippet in "How to re-measure".
@@ -142,7 +144,7 @@ Per cycle (summed over a run's stages; the summed items are over concurrent work
 | Wall-clock | 15463 s | 65565 s | 44 |
 | User wait | 4662 s | 46429 s | 44 |
 | Agent-active | 8753 s | 26448 s | 44 |
-| Agent work | 2500 s | 11232 s | 44 |
+| Agent work (superseded) | 2500 s | 11232 s | 44 |
 | Hooks | 78 s | 204 s | 44 |
 | Scripts | 3892 s | 10413 s | 44 |
 | Capture | 1594 s | 7188 s | 44 |
@@ -150,7 +152,7 @@ Per cycle (summed over a run's stages; the summed items are over concurrent work
 | Session start-up | 25 s | 72 s | 44 |
 | Driver hand-off | 0 s | 0 s | 44 |
 | Driven model | 666 s | 1762 s | 44 |
-| Review rounds | 2419 s | 20746 s | 44 |
+| Review rounds (superseded) | 2419 s | 20746 s | 44 |
 
 ## Hooks
 
@@ -434,7 +436,7 @@ Ranked by the time a change would save **on the critical path** of a cycle. Only
 | --- | --- | --- | --- | --- |
 | 1 | Capture runs the whole gate and reruns it | 1594 s (p90 7188 s) | 1865 s on the one replayed web wave pair (modelled); `unknown` elsewhere | no |
 | 2 | `dispatch-health --wait` is waiting | 2702 s | 0 s (a wait for implementers) | no |
-| 3 | Review rounds | 2419 s (p90 20746 s) | `unknown` | no |
+| 3 | Review rounds (superseded, see below) | 2419 s (p90 20746 s) | `unknown` | no |
 | 4 | Per-commit proofs run serially inside `task-verdict` | 805 s | `unknown` | no |
 | 5 | Script calls beyond waits and proofs | 149 s | `unknown` | no |
 | 6 | Hook invocations as separate fresh processes | 78 s (p90 204 s) | `unknown` | no |
@@ -450,7 +452,7 @@ Ranked by the time a change would save **on the critical path** of a cycle. Only
 
 **2. `dispatch-health --wait` is waiting, not machine time** — component: `dispatch-health.mjs`. Per call 136 s median, 591 s p90 (675 calls), 13 calls and **2702 s per cycle** summed (median over runs); the call is capped by the tool ceiling and re-issued, so a long dispatch costs several coordinator turns. It is the coordinator waiting for an implementer, off devcycle's machine budget and not a saving: **0 s** on the critical path. It also hides the implementers' own work inside its interval (see the observations on agent work). Remedy: none for the time; the repeated turns are a token cost for the cost audits. Quick-fix: no. Owner: step 13 (#606).
 
-**3. Review rounds** — component: reviewer dispatches in the run record (`agent-depth` rows). Summed over concurrent reviewers: 2419 s per cycle median (p90 20746 s); in branch-review the items overlap by a factor of 2.43 (median; p90 8.00), so a large part of that sum ran at the same time. The offline record does not say how much of the stage a remedy would remove, so the saving on the critical path is `unknown`; the review-chunking spike is #651. Quick-fix: no. Owner: step 14 (#607).
+**3. Review rounds** — **Superseded:** the figures below rest on inflated recorded durations; the corrected ones are in the note under "Per stage", and `docs/audits/2026-12-26-critical-path-profile.md` gives each reviewer role's share of the model time on the critical path. Component: reviewer dispatches in the run record (`agent-depth` rows). Summed over concurrent reviewers: 2419 s per cycle median (p90 20746 s); in branch-review the items overlap by a factor of 2.43 (median; p90 8.00), so a large part of that sum ran at the same time. The offline record does not say how much of the stage a remedy would remove, so the saving on the critical path is `unknown`; the review-chunking spike is #651. Quick-fix: no. Owner: step 14 (#607).
 
 **4. Per-commit proofs run serially inside `task-verdict`** — component: `task-verdict.mjs` calls that commit in the same call (`scripts/task-verdict.mjs`'s header: an accepted verdict commits in the same call, which runs the whole gate in an isolated worktree; the call's length is the proof's, an assumption from that header). Per call 120 s median, 332 s p90 (337 calls); 6 calls and **805 s per cycle** summed. The coordinator issues these calls one at a time, but the implementers of the other tasks keep working during each, so how much of the 805 s is on the critical path is `unknown`; at least the last proof of each wave is. Remedy: run the independent tasks' proofs concurrently and reuse one baseline (#661); a 3-task wave replays at 2 × 446 s of whole gate on web app A and 2 × 292 s on devcycle (the step 8 arithmetic, summed). Quick-fix: no. Owner: step 13 (#606).
 
