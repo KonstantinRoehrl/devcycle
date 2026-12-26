@@ -32,6 +32,11 @@ export const DEFINITIONS = `## Definitions
   3. **Agent work.** The wall-clock left after the union of their time intervals: the time intervals of every machine item (b to f), devcycle-driven model turn and review round, plus the user waits, are merged inside the stage window, so work that ran in parallel counts once, and the remainder is agent work. Hooks have no intervals: when the bench figure is present it is subtracted as a sum. An item with no source at all (hooks without the bench, review rounds in a run with no \`agent-depth\` row) is left out and listed unknown, so the agent work then reads as an upper bound.
 - **Columns sum, agent work does not.** Each machine, driven-model and review-rounds column adds its own items one by one, so parallel implementers or parallel reviewers make a column larger than the time they took; the hooks column, which the bench fills in, adds every call the same way. No column is critical-path time. Only agent work uses the union.
 - **Reviewer context.** The peak is the largest context of any one request in a branch-review reviewer's transcript (input, cache-read and cache-write tokens), joined to its \`agent-depth\` row by agent id. The row's own token count is the last request's, which is low again after a compaction, so it is not the peak. The breach share is the rows whose depth reads \`breach\` over the rows whose depth is known. A row does not say whether its reviewer was a lens or the refutation reader, so both figures cover both. Standalone reviews have no run record and are not counted.
+- **Timeline layers.** \`timeline\` cuts every lane into back-to-back segments, each in one layer: \`model\` (a request running), \`hooks\` (a hook whose record holds its duration), \`tools\` (a tool call running), \`harness\` (Claude Code or the driver between two steps), \`wait\` (waiting for the person or for another lane), \`person\` (the person's own lane) and \`unexplained\` (no record accounts for the gap). A request shows over a hook and a hook over a tool call; of overlapping calls, the one that ends last.
+- **Timeline model labels.** A request runs from its \`api-request\` record to its last block. \`thinking\` and \`tool input\` are the blocks that carry their own duration, \`first byte\` is the time before the first of them and \`text\` is the rest. A request of text alone, or one missing a duration it should carry, is \`undivided\` as a whole. A \`tool input\` segment also says what the call writes: \`bookkeeping\` (devcycle's state, scripts and dispatches), \`code\` or \`other\`.
+- **Timeline tool labels.** A shell call is labelled by what it runs: \`gate\` (\`capture-evidence\`, \`task-verdict\`, \`task-commit\`, \`base-proof\`), \`ci\`, \`tests and builds\`, \`poll\` (a devcycle script with \`--await\` or \`--wait\`, or a command that sleeps or follows a file), \`devcycle script\`, \`other shell\`. Other tools are \`read\`, \`edit\`, \`web\`, \`skill\`, \`mcp\`, \`agent launch\` and \`other tool\`. A call that asked to run in the background, and every \`Monitor\`, is \`background launch\` in the calling lane, and its work is a lane of its own.
+- **Timeline harness labels.** \`harness\` time runs from a prompt, result or notice to the next request (\`prompt to next request\`, \`result to next request\`, \`notice to next request\`). \`driver hand-over\` is a gap inside a \`drive\` row's window, \`hand-back\` runs from a subagent's last block to its report being queued, \`notice delivery\` is a notice for work already done before the gap began, and \`between hooks\` is the rest of a gap that hooks cut.
+- **Timeline waits.** A \`wait\` names the lane it waited for: the person (\`answer\`, \`prompt\`, \`between sessions\`), an \`agent\`, a \`background task\`, or what a \`poll\` watched. A blocking command that Claude Code moved to the background keeps its tool label and waits for the task's lane. The \`wait delay\` is the part of a wait after the awaited work was done; the moment waited for is the wait's end less its delay, which can be before the awaited lane ends. A wait is \`inferred\` when no record names what it waited for.
 - **Unknown is never zero, never negative.** A figure whose source record is missing reads \`unknown\` (\`null\` in JSON). A zero means the source was read and held none. Review rounds and agent work read unknown when a reviewer's row has no agent id or its transcript is missing; agent work also when the remainder would be negative. Aggregates count only the runs where a figure is known.
 `;
 
@@ -119,6 +124,10 @@ export function hookCalls(hooksJson, toolCalls, counts) {
 
 const blocksOf = (rec) => (Array.isArray(rec.message?.content) ? rec.message.content : []);
 
+/** Whether a `user` record is a person's or the driver's prompt, not a tool result, a meta record or a background notice. */
+export const isUserPrompt = (rec) => !rec.isMeta && rec.origin?.kind !== "task-notification"
+  && (typeof rec.message?.content === "string" || (blocksOf(rec).some((b) => b.type === "text") && !blocksOf(rec).some((b) => b.type === "tool_result")));
+
 // Whether a tool call reads devcycle's instructions or writes its state, per DEFINITIONS (2).
 function targetsDevcycle(use) {
   const input = use.input ?? {};
@@ -167,7 +176,6 @@ function scan(records, { main, agents = new Map() }) {
       else if (prev !== null && toolUses.length && toolUses.every(targetsDevcycle)) events.push({ kind: "driven", ts, ms: ts - prev, spans: [[prev, ts]] });
       sawAssistant = true;
     } else {
-      const content = rec.message?.content;
       const results = blocksOf(rec).filter((b) => b.type === "tool_result");
       for (const result of results) {
         const use = uses.get(result.tool_use_id);
@@ -184,7 +192,7 @@ function scan(records, { main, agents = new Map() }) {
           }
         }
       }
-      const prompt = !rec.isMeta && rec.origin?.kind !== "task-notification" && (typeof content === "string" || (blocksOf(rec).some((b) => b.type === "text") && !results.length));
+      const prompt = isUserPrompt(rec);
       const answer = results.some((r) => uses.get(r.tool_use_id)?.name === "AskUserQuestion");
       if (main && (prompt || answer) && prev !== null) events.push({ kind: "wait", ts, ms: ts - prev, spans: [[prev, ts]] });
     }
@@ -491,7 +499,7 @@ function loadTranscript(file) {
   return records;
 }
 
-function loadSubagents(mainFile) {
+function subagentFiles(mainFile) {
   const dir = join(dirname(mainFile), basename(mainFile, ".jsonl"), "subagents");
   let names;
   try {
@@ -501,8 +509,27 @@ function loadSubagents(mainFile) {
   }
   return names.sort().flatMap((name) => {
     const agentId = /^agent-(.+)\.jsonl$/.exec(name)?.[1];
-    return agentId ? [{ agentId, records: loadTranscript(join(dir, name)) }] : [];
+    return agentId ? [{ agentId, file: join(dir, name) }] : [];
   });
+}
+
+/** One session transcript and those of its subagents, each read by `load`. */
+export function readSession(mainFile, load) {
+  return { records: load(mainFile), subagents: subagentFiles(mainFile).map(({ agentId, file }) => ({ agentId, records: load(file) })) };
+}
+
+/**
+ * The sessions a run record's rows name, with their transcripts read by `load`. A session whose
+ * transcript is not found has `records: null`.
+ */
+export function runSessions(rows, env, load = loadTranscript) {
+  const drivenBy = new Map(rows.filter((r) => r.kind === "session" && r.sessionHash).map((r) => [r.sessionHash, r.driven === true]));
+  const files = new Map(runTranscripts({ sessionHashes: [...drivenBy.keys()], env }).map((t) => [t.sessionHash, t.file]));
+  return [...drivenBy].map(([sessionHash, driven]) => ({
+    sessionHash,
+    driven,
+    ...(files.has(sessionHash) ? readSession(files.get(sessionHash), load) : { records: null, subagents: [] }),
+  }));
 }
 
 function runFiles(runsDir) {
@@ -534,13 +561,7 @@ export function mine({ runsDir, env = process.env, since = DEFAULT_SINCE, until,
       excluded.push({ runId, reason });
       continue;
     }
-    const drivenBy = new Map(rows.filter((r) => r.kind === "session" && r.sessionHash).map((r) => [r.sessionHash, r.driven === true]));
-    const files = new Map(runTranscripts({ sessionHashes: [...drivenBy.keys()], env }).map((t) => [t.sessionHash, t.file]));
-    const sessions = [...drivenBy].map(([sessionHash, driven]) => {
-      const mainFile = files.get(sessionHash);
-      return { sessionHash, driven, records: mainFile ? loadTranscript(mainFile) : null, subagents: mainFile ? loadSubagents(mainFile) : [] };
-    });
-    runs.push(mineRun({ rows, label: labelOf(slug, labels, raw), sessions }));
+    runs.push(mineRun({ rows, label: labelOf(slug, labels, raw), sessions: runSessions(rows, env) }));
   }
   return { definitions: DEFINITIONS, env: environment(), since, until, runs, excluded, aggregate: aggregateOf(runs), reviewerContext: reviewerContext(runs) };
 }

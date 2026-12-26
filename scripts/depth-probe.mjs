@@ -68,7 +68,6 @@
 // toolInputStreamMs — perf-timeline.mjs
 // attachment.durationMs — perf-timeline.mjs
 // attachment.hookEvent — perf-timeline.mjs
-// attachment.toolUseID — perf-timeline.mjs
 // queue-operation.operation — perf-timeline.mjs
 // queue-operation.content — perf-timeline.mjs
 // isMeta — perf-mine.mjs
@@ -78,6 +77,15 @@
 // toolUseResult.status — perf-mine.mjs, perf-timeline.mjs
 // cost-state.totalCostUSD — cycle-bench.mjs
 // api-request, requestRef, apiBlockIndex, thinkingDurationMs, toolInputStreamMs, attachment, queue-operation, isMeta, origin.kind, toolUseResult, cost-state verified against Claude Code 2.1.358 on 2026-12-26
+// origin.handback — perf-timeline.mjs
+// origin.senderTaskId — perf-timeline.mjs
+// toolUseResult.taskId — perf-timeline.mjs
+// content[].is_error — perf-timeline.mjs
+// input.subagent_type — perf-timeline.mjs
+// input.run_in_background — perf-timeline.mjs
+// attachment.type — perf-timeline.mjs
+// attachment.prompt — perf-timeline.mjs
+// origin.handback, origin.senderTaskId, toolUseResult.taskId, content[].is_error, input.subagent_type, input.run_in_background, attachment.type, attachment.prompt verified against Claude Code 2.1.358 on 2026-12-26
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { basename, isAbsolute, join, resolve } from "node:path";
 import platform from "../workflows/lib/platform.js";

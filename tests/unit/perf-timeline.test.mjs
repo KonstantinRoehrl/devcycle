@@ -1,0 +1,275 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { makeTempDir } from "../../scripts/temp-dir.mjs";
+import { hashSession } from "../../scripts/run-record.mjs";
+import { buildTimeline, classifyCommand, loadSessions } from "../../scripts/perf-timeline.mjs";
+import { DEFINITIONS } from "../../scripts/perf-mine.mjs";
+import { traceEvents } from "../../scripts/perf-trace.mjs";
+import { MAIN, PLUGIN, ROWS, RUN, enqueued, notified, only, prompt, req, res, s, said, think, use } from "./perf-timeline-fixture.mjs";
+
+const CLI = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "scripts", "perf-baseline.mjs");
+const lane = (t, id) => t.lanes.find((l) => l.id === id);
+const shape = (l) => l.segments.map((g) => [g.layer, g.label, (g.end - g.start) / 1000]);
+
+test("one request splits into first byte, thinking and tool input, then the tool and the harness gap", () => {
+  const t = buildTimeline(only([
+    prompt(0), req(0, "r"), think(10, "r", 0, 7000), use(14, "r", 1, "c", "Bash", { command: "ls" }, 4000), res(20, "c"),
+    req(21, "r2"), said(24, "r2"),
+  ]));
+  assert.deepEqual(shape(lane(t, "session-1")), [
+    ["model", "first byte", 3], ["model", "thinking", 7], ["model", "tool input", 4], ["tools", "other shell", 6],
+    ["harness", "result to next request", 1], ["model", "undivided", 3],
+  ]);
+});
+
+test("a missing timing field leaves the request undivided and is reported, never read as 0", () => {
+  const t = buildTimeline(only([prompt(0), req(0, "r"), think(10, "r", 0), said(12, "r", 1)]));
+  assert.deepEqual(shape(lane(t, "session-1")), [["model", "undivided", 12]]);
+  assert.deepEqual(t.unknown, ["thinkingDurationMs"]);
+});
+
+test("segments of a lane are back to back and never overlap", () => {
+  for (const l of buildTimeline(RUN).lanes.filter((x) => x.id !== "person"))
+    for (let i = 1; i < l.segments.length; i += 1) assert.equal(l.segments[i].start, l.segments[i - 1].end, `${l.id} segment ${i}`);
+});
+
+test("a background gate is its own lane, and the session waits for it with the notice's delay", () => {
+  const t = buildTimeline(RUN);
+  assert.deepEqual(shape(lane(t, "task-t1")), [["tools", "gate", 94]]);
+  const wait = lane(t, "session-1").segments.find((g) => g.awaits?.lane === "task-t1");
+  assert.deepEqual([wait.layer, wait.start, wait.end, wait.awaits.delayMs, wait.awaits.found], ["wait", s(110), s(201), 1000, "recorded"]);
+});
+
+test("an agent is linked at both ends, and a question to the person", () => {
+  const t = buildTimeline(RUN);
+  const kinds = t.links.map((l) => `${l.kind} ${l.from.lane}>${l.to.lane} ${l.found}`);
+  for (const link of [
+    "launch session-1>agent-ag1 recorded", "handback agent-ag1>session-1 recorded",
+    "question session-1>person recorded", "answer person>session-1 recorded", "session person>session-2 inferred",
+  ]) assert.ok(kinds.includes(link), `${link} in ${kinds.join(", ")}`);
+  assert.deepEqual(shape(lane(t, "person")), [["person", "answer", 50], ["person", "between sessions", 25]]);
+});
+
+test("a polling command waits for the background task that ends inside it, by inference", () => {
+  const poll = { command: "until [ -f done ]; do sleep 5; done" };
+  const t = buildTimeline(only([
+    ...MAIN.slice(0, MAIN.findIndex((r) => r.id === "r5")),
+    req(108, "r5"), use(110, "r5", 0, "p", "Bash", poll, 1000), { type: "queue-operation", operation: "enqueue", timestamp: new Date(s(200)).toISOString(), content: "<task-id>t1</task-id>" },
+    res(204, "p"), req(205, "r6"), said(206, "r6"),
+  ]));
+  const wait = lane(t, "session-1").segments.find((g) => g.awaits?.lane === "task-t1");
+  assert.deepEqual([wait.end, wait.awaits.delayMs, wait.awaits.found], [s(204), 4000, "inferred"]);
+});
+
+const handedBack = (sec, agentId) => ({ type: "user", isMeta: true, timestamp: new Date(s(sec)).toISOString(), origin: { kind: "peer", handback: true, senderTaskId: agentId }, message: { role: "user", content: "secret report" } });
+
+test("an agent's report that arrives as a message ends the wait for that agent", () => {
+  const run = only([...MAIN.slice(0, MAIN.findIndex((r) => r.type === "queue-operation")), handedBack(95, "ag1"), req(96, "r4"), said(97, "r4")]);
+  run.sessions[0].subagents = [{ agentId: "ag1", records: [prompt(7), req(8, "a1"), said(90, "a1")] }];
+  const t = buildTimeline(run);
+  const wait = lane(t, "session-1").segments.find((g) => g.awaits?.lane === "agent-ag1");
+  assert.deepEqual([wait.layer, wait.end, wait.awaits.delayMs], ["wait", s(95), 5000]);
+  assert.ok(t.links.some((l) => l.kind === "handback" && l.to.at === s(95)));
+});
+
+test("a resumed agent's later report is waited for from its latest work, not its first notice", () => {
+  const run = only([
+    ...MAIN.slice(0, MAIN.findIndex((r) => r.id === "r4")), said(104, "r3b"),
+    handedBack(300, "ag1"), req(301, "r7"), said(302, "r7"),
+  ]);
+  run.sessions[0].subagents = [{ agentId: "ag1", records: [prompt(7), req(8, "a1"), said(90, "a1"), prompt(110), req(111, "a2"), said(298, "a2")] }];
+  const waits = lane(buildTimeline(run), "session-1").segments.filter((g) => g.awaits?.lane === "agent-ag1");
+  assert.deepEqual([waits.at(-1).end, waits.at(-1).awaits.delayMs], [s(300), 2000]);
+});
+
+test("a wait cut by hooks is carried by its longest piece, and the call's other piece stays the call", () => {
+  const hook = { type: "attachment", timestamp: new Date(s(204)).toISOString(), attachment: { durationMs: 1000, hookEvent: "PostToolUse" } };
+  const t = buildTimeline(only([
+    ...MAIN.slice(0, MAIN.findIndex((r) => r.id === "r5")),
+    req(108, "r5"), use(110, "r5", 0, "p", "Bash", { command: "sleep 100" }, 1000), { type: "queue-operation", operation: "enqueue", timestamp: new Date(s(200)).toISOString(), content: "<task-id>t1</task-id>" },
+    hook, res(205, "p"),
+  ]));
+  assert.deepEqual(shape(lane(t, "session-1")).slice(-3), [["wait", "poll", 93], ["hooks", "PostToolUse", 1], ["tools", "poll", 1]]);
+});
+
+test("a background command that only polls waits for what ends inside it", () => {
+  const t = buildTimeline(only([
+    prompt(0), req(0, "r"), use(5, "r", 0, "g", "Bash", { command: "npm test", run_in_background: true }, 1000), res(6, "g", { backgroundTaskId: "work" }),
+    use(7, "r", 1, "w", "Bash", { command: "until [ -f done ]; do sleep 5; done", run_in_background: true }, 1000), res(8, "w", { backgroundTaskId: "watch" }),
+    { type: "queue-operation", operation: "enqueue", timestamp: new Date(s(60)).toISOString(), content: "<task-id>work</task-id>" },
+    { type: "queue-operation", operation: "enqueue", timestamp: new Date(s(64)).toISOString(), content: "<task-id>watch</task-id>" },
+  ]));
+  const [wait] = lane(t, "task-watch").segments;
+  assert.deepEqual([wait.layer, wait.awaits.lane, wait.awaits.delayMs, wait.awaits.found], ["wait", "task-work", 4000, "inferred"]);
+});
+
+test("a monitor is a background task too, and its notice ends the wait for it", () => {
+  const notice = "<task-notification>\n<task-id>mon</task-id>\n<event>secret line</event>\n</task-notification>";
+  const t = buildTimeline(only([
+    prompt(0), req(0, "r"), use(5, "r", 0, "m", "Monitor", { command: "gh run watch 12" }, 1000), res(6, "m", { taskId: "mon" }),
+    req(7, "r2"), said(10, "r2"),
+    { type: "queue-operation", operation: "enqueue", timestamp: new Date(s(60)).toISOString(), content: notice },
+    { type: "user", timestamp: new Date(s(61)).toISOString(), origin: { kind: "task-notification" }, message: { role: "user", content: notice } },
+    req(62, "r3"), said(63, "r3"),
+  ]));
+  assert.deepEqual(shape(lane(t, "task-mon")), [["tools", "ci", 55]]);
+  const wait = lane(t, "session-1").segments.find((g) => g.awaits?.lane === "task-mon");
+  assert.deepEqual([wait.layer, wait.end - wait.start, wait.awaits.delayMs], ["wait", 51_000, 1000]);
+});
+
+test("a subagent's background command is a lane although its result carries only the harness's text", () => {
+  const moved = "secret output\nCommand did not complete within its 600s timeout and was moved to the background (ID: slow). It is still running.";
+  const started = "Command running in background with ID: quick. Output is being written to: /tmp/x.";
+  const text = (sec, id, content) => ({ type: "user", timestamp: new Date(s(sec)).toISOString(), message: { role: "user", content: [{ type: "tool_result", tool_use_id: id, content }] } });
+  const ended = (sec, id) => ({ type: "queue-operation", operation: "enqueue", timestamp: new Date(s(sec)).toISOString(), content: `<task-id>${id}</task-id>` });
+  const home = makeTempDir("perf-timeline-");
+  const file = join(home, "s-two.jsonl");
+  writeFileSync(file, [
+    prompt(0), req(0, "r"), use(5, "r", 0, "a", "Bash", { command: "npm test" }, 1000), text(605, "a", moved),
+    req(606, "r2"), use(607, "r2", 0, "b", "Bash", { command: "gh run watch 12", run_in_background: true }, 500), text(608, "b", started),
+    ended(700, "slow"), ended(710, "quick"),
+  ].map((r) => JSON.stringify(r)).join("\n"));
+  const t = buildTimeline(only(JSON.parse(`[${readFileSync(file, "utf8").split("\n").join(",")}]`)));
+  assert.deepEqual([shape(lane(t, "task-slow")), shape(lane(t, "task-quick"))], [[["tools", "tests and builds", 695]], [["tools", "ci", 103]]]);
+  assert.deepEqual(buildTimeline(loadSessions([file])).lanes.map((l) => l.id), ["session-1", "task-slow", "task-quick"]);
+});
+
+test("a blocking command that was moved to the background is a wait on it, not a launch", () => {
+  const records = [
+    prompt(0), req(0, "r"), use(5, "r", 0, "a", "Bash", { command: "npm test" }, 1000), res(605, "a", { backgroundTaskId: "slow" }),
+    req(606, "r2"), use(607, "r2", 0, "b", "Bash", { command: "npm test", run_in_background: true }, 500), res(608, "b", { backgroundTaskId: "asked" }),
+    enqueued(700, "slow"), enqueued(710, "asked"), notified(701, "slow"), req(702, "r3"), said(703, "r3"),
+  ];
+  const home = makeTempDir("perf-timeline-");
+  const file = join(home, "s-moved.jsonl");
+  writeFileSync(file, records.map((r) => JSON.stringify(r)).join("\n"));
+  for (const t of [buildTimeline(only(records)), buildTimeline(loadSessions([file]))]) {
+    const main = lane(t, "session-1");
+    const blocking = main.segments.find((g) => g.start === s(5));
+    assert.deepEqual([blocking.layer, blocking.label, blocking.end, blocking.awaits],
+      ["wait", "tests and builds", s(605), { lane: "task-slow", delayMs: 0, found: "recorded" }]);
+    assert.deepEqual(main.calls.map((c) => [c.label, c.failed]), [["tests and builds", null], ["background launch", false]]);
+    assert.deepEqual(shape(lane(t, "task-slow")), [["tools", "tests and builds", 695]]);
+  }
+});
+
+test("an agent resumed in a later session keeps the work of both in one lane", () => {
+  const session = (sessionHash, records, work) => ({ sessionHash, driven: false, records, subagents: [{ agentId: "ag1", records: work }] });
+  const t = buildTimeline({ rows: ROWS, sessions: [
+    session("h1", [prompt(0), req(1, "r1"), use(5, "r1", 0, "c", "Agent", {}, 1000), res(92, "c", { status: "completed", agentId: "ag1" })],
+      [prompt(7), req(8, "a1"), said(90, "a1")]),
+    session("h2", [prompt(299), req(300, "r2"), said(305, "r2"), handedBack(330, "ag1"), req(331, "r3"), said(332, "r3")],
+      [prompt(300), req(301, "a2"), said(320, "a2")]),
+  ] });
+  const agent = lane(t, "agent-ag1");
+  assert.deepEqual([agent.segments[0].start, agent.segments.at(-1).end], [s(7), s(320)]);
+  const delays = ["session-1", "session-2"].map((id) => lane(t, id).segments.find((g) => g.awaits?.lane === "agent-ag1")?.awaits.delayMs);
+  assert.deepEqual(delays, [2000, 10_000]);
+});
+
+test("a hand-back nothing records as delivered is inferred, and none reaches a session that had already ended", () => {
+  const launch = (sec, id) => [use(sec, "r", 0, id, "Bash", { command: "npm test", run_in_background: true }, 1000), res(sec + 1, id, { backgroundTaskId: id })];
+  const t = buildTimeline(only([prompt(0), req(0, "r"), ...launch(5, "early"), ...launch(7, "late"), enqueued(9, "early"), req(10, "r2"), said(20, "r2"), enqueued(60, "late")]));
+  const back = t.links.filter((l) => l.kind === "handback").map((l) => [l.from.lane, l.to.at, l.found]);
+  assert.deepEqual(back, [["task-early", s(9), "inferred"]]);
+  const { traceEvents: events } = traceEvents(t);
+  for (const end of events.filter((e) => e.ph === "f")) assert.ok(end.ts >= events.find((e) => e.ph === "s" && e.id === end.id).ts, `arrow ${end.id} runs backwards`);
+});
+
+test("a notice a subagent got only as a queued command is a recorded delivery", () => {
+  const queued = { type: "attachment", timestamp: new Date(s(25)).toISOString(), attachment: { type: "queued_command", prompt: "<task-notification>\n<task-id>sub</task-id>\n</task-notification>" } };
+  const work = [
+    prompt(7), req(8, "a1"), use(10, "a1", 0, "g", "Bash", { command: "npm test", run_in_background: true }, 500), res(11, "g", { backgroundTaskId: "sub" }),
+    req(12, "a2"), said(18, "a2"), enqueued(20, "sub"), queued, req(26, "a3"), said(50, "a3"),
+  ];
+  const home = makeTempDir("perf-timeline-");
+  const file = join(home, "s-queued.jsonl");
+  mkdirSync(join(home, "s-queued", "subagents"), { recursive: true });
+  writeFileSync(file, JSON.stringify(prompt(0)) + "\n" + JSON.stringify(said(60, "r")));
+  writeFileSync(join(home, "s-queued", "subagents", "agent-ag1.jsonl"), work.map((r) => JSON.stringify(r)).join("\n"));
+  const run = only([prompt(0), said(60, "r")]);
+  run.sessions[0].subagents = [{ agentId: "ag1", records: work }];
+  for (const t of [buildTimeline(run), buildTimeline(loadSessions([file]))]) {
+    const back = t.links.filter((l) => l.kind === "handback").map((l) => [l.from.lane, l.to.lane, l.to.at, l.found]);
+    assert.deepEqual(back, [["task-sub", "agent-ag1", s(25), "recorded"]]);
+  }
+});
+
+test("the report's definitions name the timeline's own layers and labels", () => {
+  for (const term of ["harness", "first byte", "thinking", "tool input", "wait delay"]) assert.ok(DEFINITIONS.includes(`\`${term}\``), term);
+});
+
+test("a gap nothing explains stays unexplained", () => {
+  const t = buildTimeline(only([prompt(0), req(0, "r"), said(10, "r"), req(100, "r2"), said(104, "r2")]));
+  assert.deepEqual(shape(lane(t, "session-1"))[1], ["unexplained", "unexplained", 90]);
+});
+
+test("commands are classed by what they run", () => {
+  for (const [command, label] of [
+    [`node "${PLUGIN}/scripts/capture-evidence.mjs" --task 1`, "gate"],
+    [`node "${PLUGIN}/scripts/task-verdict.mjs" --run x`, "gate"],
+    [`node "${PLUGIN}/scripts/stamp.mjs" now`, "devcycle script"],
+    [`node "${PLUGIN}/scripts/dispatch-health.mjs" --wait 5000`, "poll"],
+    ["sleep 60; cat out.txt", "poll"],
+    ["gh run watch 12", "ci"],
+    ["gh pr checks --watch", "ci"],
+    ["node --test tests/unit/a.test.mjs", "tests and builds"],
+    ["cd web && npm run build", "tests and builds"],
+    ["git status", "other shell"],
+  ]) assert.equal(classifyCommand(command), label, command);
+});
+
+test("tool input is split by what the call writes", () => {
+  const target = (name, input) => {
+    const t = buildTimeline(only([prompt(0), req(0, "r"), use(5, "r", 0, "c", name, input, 2000), res(6, "c")]));
+    return lane(t, "session-1").segments.find((g) => g.label === "tool input").meta.target;
+  };
+  assert.equal(target("Write", { file_path: "/repo/.devcycle/reports/1.md" }), "bookkeeping");
+  assert.equal(target("Write", { file_path: "/repo/docs/superpowers/plans/p.md" }), "bookkeeping");
+  assert.equal(target("Bash", { command: `node ${PLUGIN}/scripts/stamp.mjs now` }), "bookkeeping");
+  assert.equal(target("Agent", { prompt: "x" }), "bookkeeping");
+  assert.equal(target("Edit", { file_path: "/repo/src/a.mjs" }), "code");
+  assert.equal(target("Bash", { command: "ls" }), "other");
+});
+
+test("the trace file nests slices per lane, keeps every arrow end inside a slice, and holds no content", () => {
+  const { traceEvents: events } = traceEvents(buildTimeline(RUN));
+  const slices = events.filter((e) => e.ph === "X");
+  assert.ok(slices.length > 10);
+  for (const tid of new Set(slices.map((e) => e.tid))) {
+    const own = slices.filter((e) => e.tid === tid).sort((a, b) => a.ts - b.ts);
+    for (let i = 1; i < own.length; i += 1) assert.ok(own[i].ts >= own[i - 1].ts + own[i - 1].dur, `overlap on ${tid}`);
+  }
+  const ends = events.filter((e) => e.ph === "s" || e.ph === "f");
+  assert.ok(ends.length >= 8);
+  for (const e of ends) assert.ok(slices.some((x) => x.tid === e.tid && e.ts >= x.ts && e.ts < x.ts + x.dur), `loose ${e.ph} ${e.id}`);
+  assert.ok(events.some((e) => e.ph === "M" && e.name === "thread_name"));
+  const text = JSON.stringify(events);
+  for (const secret of ["secret words", "npm test", "capture-evidence", "/opt/"]) assert.equal(text.includes(secret), false, secret);
+});
+
+test("cli timeline reads a run by id or plain session files, and writes the trace", () => {
+  const home = makeTempDir("perf-timeline-");
+  const project = join(home, "config", "projects", "-repo");
+  const runs = join(home, "runs", "devcycle-cc59abf5");
+  mkdirSync(project, { recursive: true });
+  mkdirSync(runs, { recursive: true });
+  const lines = (rows) => rows.map((r) => JSON.stringify(r)).join("\n") + "\n";
+  writeFileSync(join(project, "s-one.jsonl"), lines(MAIN));
+  writeFileSync(join(runs, "r1.jsonl"), lines([...ROWS, { kind: "session", runId: "r1", sessionHash: hashSession("s-one"), driven: false }]));
+  const cli = (...args) => spawnSync(process.execPath, [CLI, "timeline", ...args], { encoding: "utf8" });
+  const out = join(home, "trace.json");
+  const byRun = cli("--run", "r1", "--runs-dir", join(home, "runs"), "--config-dir", join(home, "config"), "--trace", out, "--json");
+  assert.equal(byRun.status, 0, byRun.stderr);
+  assert.ok(JSON.parse(byRun.stdout).lanes.some((l) => l.id === "task-t1"));
+  assert.match(readFileSync(out, "utf8"), /^\{"/);
+  const byFile = cli("--sessions", join(project, "s-one.jsonl"), "--json");
+  assert.ok(JSON.parse(byFile.stdout).lanes.some((l) => l.id === "session-1"));
+  const missing = cli("--run", "nope", "--runs-dir", join(home, "runs"));
+  assert.equal(missing.status, 2);
+  assert.match(missing.stderr, /no run nope/);
+});

@@ -4,31 +4,41 @@
 // split (agent work, devcycle machine time, devcycle-driven model time). The definitions are printed
 // with every report and are owned by perf-mine.mjs. `bench` times devcycle's own machinery (hooks,
 // the hooks module, boundary scripts) as fresh processes and feeds `mine --bench`, which fills the
-// per-stage hooks column. Offline: it spends nothing.
-import { readFileSync } from "node:fs";
+// per-stage hooks column. `timeline` lays one run, or plain session transcripts, out as lanes with what
+// each waited for, and can write them as a trace file. Offline: it spends nothing.
+import { readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { isMain } from "./is-main.mjs";
 import { parseFlags, requireCount, requireValue } from "./cli-flags.mjs";
 import { mine, renderMine, withHooks } from "./perf-mine.mjs";
 import { bench, hooksMs, renderBench } from "./perf-bench.mjs";
+import { buildTimeline, loadRun, loadSessions, renderTimeline } from "./perf-timeline.mjs";
+import { traceEvents } from "./perf-trace.mjs";
 
-const USAGE = "usage: perf-baseline.mjs mine [--runs-dir <dir>] [--config-dir <dir>] [--since <version>] [--until <version>] [--labels <json-file>] [--bench <bench-json-file>] [--raw] [--json] | bench [--runs <n>] [--only <script>] [--json]";
+const USAGE = "usage: perf-baseline.mjs mine [--runs-dir <dir>] [--config-dir <dir>] [--since <version>] [--until <version>] [--labels <json-file>] [--bench <bench-json-file>] [--raw] [--json] | bench [--runs <n>] [--only <script>] [--json] | timeline (--run <id> | --sessions <file,…>) [--runs-dir <dir>] [--config-dir <dir>] [--trace <file>] [--json]";
 const MINE_FLAGS = { "--runs-dir": "value", "--config-dir": "value", "--since": "value", "--until": "value", "--labels": "value", "--bench": "value", "--raw": "none", "--json": "none" };
 const BENCH_FLAGS = { "--runs": "value", "--only": "value", "--json": "none" };
+const TIMELINE_FLAGS = { "--run": "value", "--sessions": "value", "--runs-dir": "value", "--config-dir": "value", "--trace": "value", "--json": "none" };
 
 const readJson = (path) => JSON.parse(readFileSync(path, "utf8"));
 const pluginHooksJson = () => readJson(new URL("../hooks/hooks.json", import.meta.url));
 
-function runMine(rest) {
-  const { flags } = parseFlags(rest, MINE_FLAGS);
+// Where the run records are, and the environment their transcripts are found in.
+function sources(flags) {
   const runsDir = requireValue(flags, "--runs-dir") ?? process.env.DEVCYCLE_RUNS_DIR ?? join(homedir(), ".claude", "devcycle", "runs");
   const configDir = requireValue(flags, "--config-dir");
+  return { runsDir, env: configDir ? { ...process.env, CLAUDE_CONFIG_DIR: configDir } : process.env };
+}
+
+function runMine(rest) {
+  const { flags } = parseFlags(rest, MINE_FLAGS);
+  const { runsDir, env } = sources(flags);
   const labelsFile = requireValue(flags, "--labels");
   const benchFile = requireValue(flags, "--bench");
   let result = mine({
     runsDir,
-    env: configDir ? { ...process.env, CLAUDE_CONFIG_DIR: configDir } : process.env,
+    env,
     since: requireValue(flags, "--since", "a version"),
     until: requireValue(flags, "--until", "a version"),
     labels: labelsFile ? readJson(labelsFile) : undefined,
@@ -48,14 +58,27 @@ async function runBench(rest) {
   console.log("--json" in flags ? JSON.stringify(result, null, 2) : renderBench(result));
 }
 
+function runTimeline(rest) {
+  const { flags } = parseFlags(rest, TIMELINE_FLAGS);
+  const runId = requireValue(flags, "--run", "a run id");
+  const files = requireValue(flags, "--sessions", "transcript paths");
+  const traceFile = requireValue(flags, "--trace");
+  if (Boolean(runId) === Boolean(files)) throw new Error("timeline takes one of --run <id> and --sessions <file,…>");
+  const timeline = buildTimeline(runId ? loadRun({ runId, ...sources(flags) }) : loadSessions(files.split(",")));
+  if (traceFile) writeFileSync(traceFile, JSON.stringify(traceEvents(timeline)));
+  console.log("--json" in flags ? JSON.stringify(timeline, null, 2) : renderTimeline(timeline));
+}
+
+const COMMANDS = { mine: runMine, bench: runBench, timeline: runTimeline };
+
 export async function main(argv) {
   const [command, ...rest] = argv;
-  if (command !== "mine" && command !== "bench") {
+  if (!Object.hasOwn(COMMANDS, command)) {
     console.error(USAGE);
     return 2;
   }
   try {
-    await (command === "mine" ? runMine(rest) : runBench(rest));
+    await COMMANDS[command](rest);
   } catch (err) {
     console.error(`perf-baseline: ${err.message}\n${USAGE}`);
     return 2;
