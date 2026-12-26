@@ -5,6 +5,24 @@ reversal have somewhere to point. Newest first. Each entry: the decision, why, a
 supersedes. Historical documents (the dry-run report, platform notes, the founding spec)
 are evidence of their moment — they get a forward pointer here, never a rewrite.
 
+## 2026-12-25 — A task's gate starts during its review, and a green proof can serve as a before (#661)
+
+**Decision:** `scripts/task-intake.mjs` starts a task's gate while its review runs, on a snapshot of the task's files, and the commit takes that run only when tree, parent, gate command and proof paths all equal its own. A `green-green` or `convention` task's `before` may print an existing green whole-gate capture instead of running one. Every commit is still proven.
+
+**Why:** in the median wave of two or more tasks, 31% of the time was commit proofs with no implementer or reviewer running (the #661 comment of 2026-12-25 holds the method).
+
+**What differs from a proof at commit time:** the gate sees another commit message, date and sha, and reads git-ignored inputs as they stand during the review.
+
+**Not chosen:** one gate per wave, which saved about 4 minutes on a multi-task wave with no red gate, nothing on single-task waves, and left commits inside a wave unproven; fingerprinting ignored inputs.
+
+**Cost:** a gate run is wasted when review rejects the task, and the machine carries a gate beside the reviewers.
+
+**Budgets:** this change and the review findings rules (#776) each fit the ceiling alone and pass it together: the branch review loads 154670 bytes.
+
+```text
+budget: surface-budget.json allHopsBytes:playbooks/reviewing-the-branch.md 162404
+```
+
 ## 2026-12-25 — A branch that is not the user's own does not set its review's criteria (#680)
 
 **Decision:** whose branch it is follows from the caller, and the user can correct it at the interview. For a branch that is not the user's own, conventions come from the base's tip, and nothing from the branch runs. A checkout counts as holding the branch when it has commits of it that are not on the base, the base's upstream or a remote's branch of the base's name, or is on the branch's name, the base's name aside, or tracks it. A path holding anything but letters, digits, spaces and `_ . / @ + , = -` is listed apart, so it is not put on a command line.

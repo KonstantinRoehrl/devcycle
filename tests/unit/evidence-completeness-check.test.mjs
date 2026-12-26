@@ -4,7 +4,7 @@ import { mkdirSync, readFileSync, writeFileSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { spawnSync } from "node:child_process";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
-import { gitInit } from "./helpers.mjs";
+import { commitAll, gitInit, sh } from "./helpers.mjs";
 
 const SCRIPT = join(process.cwd(), "scripts/evidence-completeness-check.mjs");
 
@@ -1059,4 +1059,65 @@ test("a green-green report whose Before capture exited 0 is not held to a red", 
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+// A report whose Before names a whole-gate proof instead of a capture of its own.
+function reusedCheckout(t, { evidence = "green-green (behavior-preserving)", cmd = "npm run gate", proven = "npm run gate", exit = 0, narrowing = null } = {}) {
+  const { dir, write } = gatedCheckout(t, { cmd, evidence, narrowing, git: true });
+  write(".gitignore", ".devcycle/\n");
+  write("a.mjs", "export {};\n");
+  commitAll(dir, "chore: seed");
+  const sha = sh("git", ["rev-parse", "HEAD"], { cwd: dir }).trim();
+  const prove = (named) => write(".devcycle/evidence/base-gate.txt",
+    `# devcycle-cmd: ${proven}\n${NODE_SUMMARY}\n# exit ${exit}\n# devcycle-proof: sha=${named} tree=x parent=y\n`);
+  prove(sha);
+  const report = readFileSync(join(dir, ".devcycle/reports/4.md"), "utf8");
+  write(".devcycle/reports/4.md", report.replace(".devcycle/evidence/4-before.txt (exit 1)", ".devcycle/evidence/base-gate.txt (exit 0)"));
+  return { dir, write, prove };
+}
+
+test("a before that names a green whole-gate proof of an ancestor passes, for both classes", (t) => {
+  for (const options of [
+    {},
+    { cmd: "npm test", narrowing: "npm test — the task's own test command" },
+    { evidence: "convention (`npm run lint`)", cmd: "npm run lint", proven: "npm run gate" },
+  ]) {
+    const { dir, write, prove } = reusedCheckout(t, options);
+    if (options.evidence) {
+      write("docs/plan.md", readFileSync(join(dir, "docs/plan.md"), "utf8").replace("`npm run gate`", "`npm run lint && npm run gate`"));
+      const sha = sh("git", ["rev-parse", "HEAD"], { cwd: dir }).trim();
+      write(".devcycle/evidence/base-gate.txt", `# devcycle-cmd: npm run lint && npm run gate\n${NODE_SUMMARY}\n# exit 0\n# devcycle-proof: sha=${sha} tree=x parent=y\n`);
+    } else prove(sh("git", ["rev-parse", "HEAD"], { cwd: dir }).trim());
+    const res = runIn(dir);
+    assert.equal(res.status, 0, `${JSON.stringify(options)}: ${res.stderr}`);
+  }
+});
+
+test("a reused before leaves the after held to its declared scope, as an own gate before does", (t) => {
+  const options = { cmd: "true", narrowing: "tests/unit/parser.test.mjs — a sibling's red" };
+  const own = gatedCheckout(t, { ...options, beforeHeader: "npm run gate", evidence: "green-green (behavior-preserving)" });
+  for (const [name, { dir }] of Object.entries({ own, reused: reusedCheckout(t, options) })) {
+    const res = runIn(dir);
+    assert.equal(res.status, 1, `${name}: ${res.stdout}`);
+    assert.match(res.stderr, /after does not carry the declared scope/, name);
+  }
+});
+
+test("a reused before is refused with the condition it fails", (t) => {
+  const refused = (fx, why) => {
+    const res = runIn(fx.dir);
+    assert.equal(res.status, 1, String(why));
+    assert.match(res.stderr, why);
+  };
+  refused(reusedCheckout(t, { evidence: "red-green" }), /red-green/);
+  refused(reusedCheckout(t, { exit: 1 }), /does not prove .* green/);
+  refused(reusedCheckout(t, { proven: "npm test" }), /whole gate/);
+  refused(reusedCheckout(t, { evidence: "convention (`npm run lint`)", cmd: "npm run lint" }), /does not imply/);
+  const foreign = reusedCheckout(t);
+  foreign.prove("0".repeat(40));
+  refused(foreign, /not an ancestor/);
+  const touched = reusedCheckout(t);
+  touched.write("a.mjs", "export const a = 1;\n");
+  commitAll(touched.dir, "feat: a sibling touched the task's file");
+  refused(touched, /touches a\.mjs/);
 });

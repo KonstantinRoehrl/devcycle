@@ -781,7 +781,7 @@ test("a dispatch brief names plugin scripts by the placeholder task-dispatch rep
 test("the evidence contract's doc marker and the check's CONTRACT_VERSION agree", () => {
   const doc = read("references/evidence.md").match(/<!-- evidence-contract-version: (\d+) -->/)?.[1];
   const code = read("scripts/evidence-completeness-check.mjs").match(/^export const CONTRACT_VERSION = (\d+);$/m)?.[1];
-  assert.equal(doc, "2");
+  assert.equal(doc, "3");
   assert.equal(code, doc);
 });
 

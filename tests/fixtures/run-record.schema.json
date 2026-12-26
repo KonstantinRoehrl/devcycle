@@ -130,7 +130,8 @@
         "kind": { "const": "commit" },
         "runId": { "type": "string", "pattern": "^[0-9a-f]{16}$" },
         "taskId": { "type": "string" },
-        "sha": { "type": "string", "pattern": "^[0-9a-f]{40}$" }
+        "sha": { "type": "string", "pattern": "^[0-9a-f]{40}$" },
+        "proof": { "enum": ["early", "fresh"] }
       },
       "required": ["kind", "runId", "taskId", "sha"],
       "additionalProperties": false

@@ -1,8 +1,8 @@
 // Proves one commit green where no sibling's uncommitted edit can reach it (#324, #336): the gate
 // command runs in a scratch worktree detached at the commit, so a red there is the commit's own and
 // a green is a green of the commit that landed. It owns too when a red is proven again and the lines a
-// proof capture ends with. scripts/task-commit.mjs proves a task's commit with it and scripts/base-proof.mjs
-// the untouched base (gate-resolve-check.mjs borrows only the worktree), and running
+// proof capture ends with. scripts/task-commit.mjs proves a task's commit with it, scripts/early-proof.mjs a
+// snapshot of it and scripts/base-proof.mjs the untouched base (gate-resolve-check.mjs borrows only the worktree), and running
 // the gate, committing and the ledger are coordinator duties (references/delegation.md § Coordinator
 // duties), never a dispatch's. A worktree a crash leaves registered names a directory makeTempDir's
 // exit handler removes, and git's own gc prunes such registrations (gc.worktreePruneExpire).
@@ -14,17 +14,19 @@ import { makeTempDir } from "./temp-dir.mjs";
 import { runShell } from "./evidence-capture.mjs";
 
 export const PROOF_PREFIX = "# devcycle-proof:";
+// What a proof worktree's directory name opens with, under the temp root.
+export const WORKTREE_PREFIX = "devcycle-proof-";
 export const LIMIT_PREFIX = "# devcycle-proof-limit:";
 const PROOF_PATHS_PREFIX = "# devcycle-proof-paths:";
 const DEPENDENCY_DIRS = new Set(["node_modules", ".venv", "venv", "vendor"]);
 const SUBMODULE_LIMIT = "submodules (.gitmodules) are not populated in the proof worktree";
 
-const git = (cwd, args) => spawnSync("git", ["-C", cwd, ...args], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
+const git = (cwd, args, env) => spawnSync("git", ["-C", cwd, ...args], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024, env });
 
-export function gitOut(cwd, args) {
-  const r = git(cwd, args);
+export function gitOut(cwd, args, { env } = {}) {
+  const r = git(cwd, args, env);
   if (r.error || r.status !== 0)
-    throw new Error(`git ${args[0]} failed: ${(r.stderr ?? "").trim() || r.error?.message || `exit ${r.status}`}`);
+    throw new Error(`git ${args.find((a) => !a.startsWith("-"))} failed: ${(r.stderr ?? "").trim() || r.error?.message || `exit ${r.status}`}`);
   return r.stdout;
 }
 
@@ -236,37 +238,48 @@ export function removeProofLinks(worktree) {
   return removed.sort();
 }
 
+// Takes a proof worktree away: its links, its registration, its directory, in that order. It never throws.
+// A run killed while git was still adding one leaves the registration locked, which takes `--force`
+// twice, or without a `.git` file, which git removes only once the directory is gone.
+export function removeProofWorktree(root, dir) {
+  try {
+    removeProofLinks(dir);
+  } catch {}
+  const unregister = () => git(root, ["worktree", "remove", "--force", "--force", dir]).status === 0;
+  const unregistered = unregister();
+  try {
+    rmSync(dir, { recursive: true, force: true });
+  } catch {}
+  if (!unregistered) unregister();
+}
+
 // Runs `fn(dir, limits)` in a scratch worktree detached at `ref` and always removes it again. `limits`
 // are the known gaps of that worktree (submodules, linked dependency directories). A worktree that
 // cannot be added is `{ added: false, error }`; whatever the setup or `fn` throws propagates, the
-// worktree removed first.
-export function withDetachedWorktree(root, ref, fn, { prefix = "devcycle-proof-", proofPaths = [] } = {}) {
+// worktree removed first. `onWorktree(dir)` hears of the directory before git does, so a caller that can
+// be killed has it on record.
+export function withDetachedWorktree(root, ref, fn, { prefix = WORKTREE_PREFIX, proofPaths = [], onWorktree } = {}) {
   let dir = null;
   try {
     dir = makeTempDir(prefix);
+    onWorktree?.(dir);
     const add = git(root, ["worktree", "add", "--quiet", "--detach", dir, ref]);
     if (add.status !== 0) return { added: false, error: (add.stderr ?? "").trim() };
     const limits = [...(existsSync(join(dir, ".gitmodules")) ? [SUBMODULE_LIMIT] : []), ...linkDependencyDirs(root, dir, { proofPaths })];
     return { added: true, value: fn(dir, limits) };
   } finally {
-    if (dir) {
-      try {
-        removeProofLinks(dir);
-      } catch {}
-      git(root, ["worktree", "remove", "--force", dir]);
-      rmSync(dir, { recursive: true, force: true });
-    }
+    if (dir) removeProofWorktree(root, dir);
   }
 }
 
 // Runs `testCmd` in a scratch worktree detached at `sha`. A proof that cannot run — no worktree, temp
 // dir, link or spawn — is a failed run carrying the reason and marked `unrunnable`, never a throw: the
 // caller undoes the commit either way, but a gate that never ran says nothing about the task.
-export function proveCommit(root, sha, testCmd, { proofPaths = [] } = {}) {
+export function proveCommit(root, sha, testCmd, { proofPaths = [], onWorktree } = {}) {
   const [tree, parent = "none"] = gitOut(root, ["show", "-s", "--format=%T %P", sha]).trim().split(" ");
   const proof = { sha, tree, parent };
   try {
-    const proved = withDetachedWorktree(root, sha, (dir, limits) => ({ limits, unrunnable: false, run: runShell(dir, testCmd) }), { proofPaths });
+    const proved = withDetachedWorktree(root, sha, (dir, limits) => ({ limits, unrunnable: false, run: runShell(dir, testCmd) }), { proofPaths, onWorktree });
     if (!proved.added)
       return { proof, limits: [], unrunnable: true, run: { cmd: testCmd, status: 1, output: `devcycle: the proof worktree could not be made: ${proved.error}\n` } };
     return { proof, ...proved.value };
@@ -276,9 +289,10 @@ export function proveCommit(root, sha, testCmd, { proofPaths = [] } = {}) {
 }
 
 // `proveCommit`, a runnable red run once more: one the rerun turns green was the machine's, never the
-// commit's. `runs` holds every run in order; the other fields are the deciding run's.
+// commit's. `runs` holds every run in order; the other fields are the deciding run's. `opts.first`, shaped
+// like `proveCommit`'s result, is a first run already made and takes its place.
 export function proveTwice(root, sha, testCmd, opts) {
-  const first = proveCommit(root, sha, testCmd, opts);
+  const first = opts?.first ?? proveCommit(root, sha, testCmd, opts);
   if (first.run.status === 0 || first.unrunnable) return { ...first, runs: [first.run] };
   const rerun = proveCommit(root, sha, testCmd, opts);
   return { ...rerun, runs: [first.run, rerun.run] };

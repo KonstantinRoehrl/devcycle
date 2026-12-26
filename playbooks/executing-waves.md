@@ -107,7 +107,7 @@ what comes next, `depthBand` is this session's band and `depthReset` the reset r
    no `$(…)` in its flags: the one form the git guard reads as data. Dispatch the file at its
    `briefPath`, never the piped text. Its prompt names that
    path verbatim: `dispatch-health.mjs` binds the agent to its dispatch by it. Add `--capture-cmd "<testCmd>"` whenever the wave setup gives the task a `testCmd` (none when it is null): the implementer captures its own tests,
-   and the whole gate runs at commit (`references/evidence.md` § File-backed evidence). The
+   and the whole gate is the commit's proof, not the implementer's (`references/ledger.md` § Task scripts). The
    implementer returns the envelope `references/delegation.md` defines, never the report body; its
    on-device count triggers the checklist below.
 4. **Intake.** `task-intake.mjs`, given the envelope's `report:` path and `status:` and the task
@@ -147,7 +147,8 @@ what comes next, `depthBand` is this session's band and `depthReset` the reset r
    never from a dispatch (a coordinator duty), with `--test-cmd "<gateCmd>"`
    from the wave setup (no `gateCmd`: `"<testCmd>"`), and printed its result. It commits the task, then
    re-runs the test command itself and reads the exit status — never the implementer's word for it —
-   in a scratch worktree detached at that commit, which no sibling's uncommitted edit reaches.
+   in a scratch worktree detached at that commit, which no sibling's uncommitted edit reaches. That run may
+   already have happened during the review, on identical content, which `task-commit.mjs` decides (`references/ledger.md` § Task scripts).
    On failure, acceptance is blocked: no commit (it undoes its own), `gate-fail`, back to the
    implementer with the gate evidence its ledger line names, then the next round's review; after
    round 3, `needs-user`. `busy`: another call holds the gate; call again once it returns.

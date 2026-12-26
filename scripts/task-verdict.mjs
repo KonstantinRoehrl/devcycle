@@ -7,6 +7,7 @@
 // A rejected round 3 is the review loop's exhaustion: its status file is written per
 // references/loops.md and the task becomes a user decision (references/resume.md). task-commit.mjs
 // writes the same status when the green gate rejects round 3's acceptance.
+// A rejection also cancels the task's early gate proof (scripts/early-proof.mjs).
 // Given task-commit.mjs's --plan, --test-cmd and --subject, an accepted verdict commits in the same
 // call, and the result is the commit's with this verdict under `verdict`.
 // Contract: references/ledger.md § Task scripts.
@@ -14,6 +15,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import platform from "../workflows/lib/platform.js";
 import { DISPATCH_ENDED } from "./dispatch-health.mjs";
+import { cancelEarlyProof } from "./early-proof.mjs";
 import { gitToplevel } from "./git-identity.mjs";
 import { isMain } from "./is-main.mjs";
 import { ROUND_CAP, exhaustReviewLoop } from "./review-loop.mjs";
@@ -271,6 +273,8 @@ export function verdict(argv, cwd = process.cwd()) {
   const [first] = distinctRejections([...later, line], isOwnRejection);
   row("event", { event: "review-reject", stage: "execution", task, culprit: parsed.culprit, attributedBy: "coordinator", ts: first.stamp },
     ["event", "task", "ts"]);
+  // A fix will change the rejected content, so its early proof could never be used.
+  cancelEarlyProof(root, { task });
   if (!loopId) return { ...result, action: "rejected" };
   return { ...result, action: "needs-user", reason: "review loop exhausted-unresolved", loopId };
 }
