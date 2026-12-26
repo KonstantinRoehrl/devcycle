@@ -8,8 +8,8 @@ import * as planCost from "../../scripts/plan-cost.mjs";
 import { fileURLToPath } from "node:url";
 
 const SCRIPT = fileURLToPath(new URL("../../scripts/plan-strategy.mjs", import.meta.url));
-const task = (num, wave, { deps = [], files = [`f${num}.mjs`, `t${num}.mjs`, `g${num}.mjs`], produces = 2, ...flags } = {}) =>
-  ({ num, wave, deps, files, produces, ...flags });
+const task = (num, wave, { deps = [], files = [`f${num}.mjs`, `t${num}.mjs`, `g${num}.mjs`], produces = 2, lines = 100, ...flags } = {}) =>
+  ({ num, wave, deps, files, produces, lines, ...flags });
 // Tasks numbered consecutively, `sizes[i]` of them in wave i + 1; each later-wave task depends on the first task of the wave before.
 function wideCut(sizes) {
   const cut = [];
@@ -249,6 +249,22 @@ test("the CLI prices a dated snapshot --sessionModel as its undated priced id, a
   assert.equal(unknownDated.est, base.est, "the default session model prices it");
   assert.equal(unknownDated.warnings.length, 1);
   assert.match(unknownDated.warnings[0], /claude-nope-9-20251101/);
+});
+
+test("the CLI warns about a cut task above the size bound or with no line estimate, and keeps the strategy", () => {
+  const dir = makeTempDir("plan-strategy-");
+  const run = (cut) => {
+    const r = spawnSync("node", [SCRIPT, writeInto(dir, "cut.json", JSON.stringify(cut)), "--sessionModel", "claude-sonnet-5-5"], { encoding: "utf8" });
+    assert.equal(r.status, 0, r.stderr);
+    return JSON.parse(r.stdout);
+  };
+  const sized = run([task(1, 1, { lines: 500 }), task(2, 1), task(3, 1), task(4, 1)]);
+  assert.deepEqual(sized.warnings, []);
+  const out = run([task(1, 1, { lines: 501 }), task(2, 1, { lines: 900 }), task(3, 1, { lines: null }), task(4, 1, { lines: 0 })]);
+  assert.equal(out.warnings.length, 2);
+  assert.match(out.warnings[0], /^above the 500-line bound: Task 1 \(501\), Task 2 \(900\); split where/);
+  assert.match(out.warnings[1], /^no estimated lines: Task 3, Task 4; add "lines" to the cut$/);
+  assert.deepEqual({ ...out, warnings: [] }, sized);
 });
 
 test("the CLI exits 2 on a usage error and 1 on an unreadable cut", () => {

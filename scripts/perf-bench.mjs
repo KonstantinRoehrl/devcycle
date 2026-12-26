@@ -393,7 +393,7 @@ const NOT_BENCHED = {
 
 const TASK_BLOCK = [
   "### Task 1: Only task", "**Files:**", "- Create: src/a.mjs",
-  "**Interfaces:** none", "**Dependencies:** none (completely independent)", "**Evidence:** convention (`true`)", "**Quality constraints:** none", "**Lessons:**", "",
+  "**Interfaces:** none", "**Dependencies:** none (completely independent)", "**Evidence:** convention (`true`)", "**Estimated lines:** 10", "**Quality constraints:** none", "**Lessons:**", "",
   "- [ ] Run `true` — expect exit 0.", "",
 ].join("\n");
 const PLAN_HEADER = ["# Bench plan", "", "**Verification gate:** `true`", "", ""].join("\n");

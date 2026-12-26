@@ -105,13 +105,36 @@ test("renderReport: a run recorded before reads shows no drafters, an unknown pr
 test("renderReport: the projection line follows the failing legs line, setting the estimate beside the actual with the signed error", () => {
   const dir = runsDir([...BASE, { ...PLAN_STATS, estUsd: 3 }]);
   const section = planningSection(renderReport([summarizeSession(SESSION, [turn], readRunRecords(dir))], ctx));
-  assert.match(section, /^Failing plan-check legs: none\.\nprojection: est \$3\.00 · actual \$2\.50 · error \+19\.9%\nPlan defects: /m);
+  assert.match(section, /^Failing plan-check legs: none\.\nprojection: est \$3\.00 · actual \$2\.50 · error \+19\.9%\ntask sizes: unknown\nPlan defects: /m);
 });
 
 test("renderReport: a run with no recorded estimate prints the projection line with unknown estimate and error", () => {
   const dir = runsDir([...BASE, PLAN_STATS]);
   const section = planningSection(renderReport([summarizeSession(SESSION, [turn], readRunRecords(dir))], ctx));
   assert.match(section, /^projection: est unknown · actual \$2\.50 · error unknown$/m);
+});
+
+const sent = (taskId, estimatedLines, extra = {}) => ({ kind: "dispatch", runId: RUN, taskId, agentType: "devcycle:implementer", model: "claude-sonnet-5-5",
+  modelSource: "policy", startedAt: TS, endedAt: TS, outcome: "complete", reviewRound: 0, retryIndex: 0, role: "implementer",
+  ...(estimatedLines === null ? {} : { estimatedLines }), ...extra });
+const landed = (taskId, lines) => ({ kind: "commit", runId: RUN, taskId, sha: "a".repeat(40), ...(lines === null ? {} : { lines }) });
+const sizeLines = (rows) => {
+  const section = planningSection(renderReport([summarizeSession(SESSION, [turn], readRunRecords(runsDir([...BASE, PLAN_STATS, ...rows])))], ctx));
+  return section.split("\n").filter((l) => /^(task sizes|estimated within)/.test(l));
+};
+
+test("renderReport: task sizes sets each task's estimate beside its commit once, and names one that grew past the bound", () => {
+  assert.deepEqual(sizeLines([sent("1", 320), sent("1", 320, { reviewRound: 1 }), sent("2", 640), sent("3", 280), landed("1", 610), landed("2", 700), landed("3", 300)]), [
+    "task sizes: 3 tasks · estimated 1240 · actual 1610 lines · error -23.0% · above 500: 1 planned, 2 actual",
+    "estimated within the bound, committed above it: 1 (320 → 610)",
+  ]);
+});
+
+test("renderReport: task sizes counts only a task with both figures, and is unknown with none", () => {
+  assert.deepEqual(sizeLines([sent("1", 100), sent("2", null), sent("3", 50), landed("1", 80), landed("2", 40), landed("3", null)]),
+    ["task sizes: 1 task · estimated 100 · actual 80 lines · error +25.0% · above 500: 0 planned, 0 actual"]);
+  assert.deepEqual(sizeLines([sent("1", null), landed("1", 40)]), ["task sizes: unknown"]);
+  assert.deepEqual(sizeLines([sent("1", 100), { ...landed("1", 40), runId: "ffffffffffffffff" }]), ["task sizes: unknown"]);
 });
 
 test("renderReport: P5 reads the plan-stats row's coordinator depth as a percent against the 15% bar", () => {

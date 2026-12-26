@@ -552,6 +552,14 @@ const verdictLine = (repo, outcome, round, retry) => appendFileSync(join(repo, "
   `- [2026-12-05T10:00:0${retry}Z] task=5 event=review-verdict outcome=${outcome} ref=.devcycle/findings/5-round-${round}.md key=5/review-verdict/${round}/${retry}\n`);
 const routingOf = (repo, role, round, retry) => readDispatchFacts(repo, { task: "5", role, round, retry });
 
+test("a task's line estimate is recorded on its implementer and reviewer dispatches", () => {
+  const repo = routedRepo({ deps: "none (completely independent)\n**Estimated lines:** 320" });
+  assert.equal(dispatch(repo, [...implementer, "--orchestrator", OPUS]).status, 0);
+  assert.equal(routingOf(repo, "implementer", 0, 0).estimatedLines, 320);
+  assert.equal(dispatch(repo, [...reviewer, "--orchestrator", OPUS]).status, 0);
+  assert.equal(routingOf(repo, "reviewer", 1, 0).estimatedLines, 320);
+});
+
 test("an implementer climbs one rung per verified failure, and records the facts it was routed on", () => {
   const repo = routedRepo({ files: ["src/a.mjs", "src/b.mjs"], deps: "Task 2 (consumes its X interface)" });
   const env = HIGH_EFFORT;

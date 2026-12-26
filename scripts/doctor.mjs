@@ -1250,6 +1250,9 @@ function planningRowsOf(record) {
     events: journalEvents(record),
     blocked: dispatches.filter((d) => d.outcome === "blocked").length,
     retried: dispatches.filter((d) => (d.retryIndex ?? 0) > 0).length,
+    // The two sides of the task-size comparison; planningBreakdowns narrows them to one run.
+    implementerDispatches: dispatches.filter((d) => d.role === "implementer"),
+    commits: record.commits ?? [],
   };
 }
 

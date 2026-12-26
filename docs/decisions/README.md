@@ -5,6 +5,28 @@ reversal have somewhere to point. Newest first. Each entry: the decision, why, a
 supersedes. Historical documents (the dry-run report, platform notes, the founding spec)
 are evidence of their moment — they get a forward pointer here, never a rewrite.
 
+## 2026-12-26 — The task-size bound is estimated, enforced at the plan gate and compared at the commit (#669)
+
+Phase 2 of #669, for the bound decided in phase 1 (the entry below).
+
+**Decision:**
+
+- **Estimate early, record both.** Each task states `**Estimated lines:**`. The task cut warns about a task above the bound or unestimated, the plan gate's `taskSize` leg fails one that has no estimate, a malformed one, or one above the bound with no reason, and the run record keeps the estimate beside the committed lines, which doctor prints together.
+- **One constant** in `scripts/task-size-check.mjs`; the rule in prose is `playbooks/planning-waves.md` § Plan mechanics, and a test fails when the two numbers differ.
+- **A report, not a gate, after planning.** A commit larger than its estimate neither fails nor warns.
+- **The size is recorded at the commit**, because a squash merge drops the task commits.
+- **Older plans get no exemption:** one would also let through a new plan that forgot every estimate. A plan that reaches the gate again needs the lines added.
+
+**Why:** a bound nothing checks is not followed, and the second measurement phase 1 asked for needs the sizes on record. Checking only after drafting would find a large task once it was paid for, and correcting the next plan from past errors has no estimates to learn from yet.
+
+**How rough an estimate is:** in 372 past tasks the commit changed a median of 0.8 times the lines of the task's own plan text, half between 0.6 and 1.3 times (assumption: a one-off local scan, not in the repository).
+
+**Already ruled out by phase 1:** a file limit, a fan-out wave with an integration task, checkpoint commits, and any change to what a Files block lists.
+
+**Not measured:** planning cost, because the planning benchmark is paid.
+
+**Supersedes:** "No rule or script enforces it yet" in the phase 1 entry.
+
 ## 2026-12-26 — Read-only agents get write limits, and the browser guard acts only in a cycle or a verify (#734, #735)
 
 **Decision:**

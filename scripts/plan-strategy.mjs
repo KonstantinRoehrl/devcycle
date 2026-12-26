@@ -4,8 +4,9 @@
 // stage-log key `drafting-plan`. THRESHOLDS and PROFILE are initial values: the planning benchmark
 // tunes them, and the figures it settles on move here with a docs/decisions/README.md entry.
 //
-// A cut task is { num, wave, deps: number[], files: string[], produces: number, codePinned?,
-// newAbstraction?, crossPackage? }. `produces` counts the interfaces the task produces.
+// A cut task is { num, wave, deps: number[], files: string[], produces: number, lines?, codePinned?,
+// newAbstraction?, crossPackage? }. `produces` counts the interfaces the task produces; `lines` estimates
+// its changed lines, and a task above the bound or without it is warned about, never refused.
 import { readFileSync } from "node:fs";
 import { isMain } from "./is-main.mjs";
 import { parseFlags } from "./cli-flags.mjs";
@@ -13,6 +14,7 @@ import { PLANNING_MODELS, PROFILE, draftTier, drafterFacts, planningModels, proj
 import { drafterFactsTag } from "./model-policy.mjs";
 import { canonicalModelId } from "./depth-bands.mjs";
 import { parseModelId, priceFor } from "./pricing.mjs";
+import { TASK_LINE_BOUND } from "./task-size-check.mjs";
 
 export { PROFILE, taskWeight };
 
@@ -98,6 +100,19 @@ function capWarnings(grouping, n) {
     }
   }
   return warnings.map((warning) => `; warning: ${warning}`).join("");
+}
+
+// Size warnings at the cut, one line per kind, so a task is split before anything is drafted for it.
+export function sizeWarnings(cut) {
+  const sized = (task) => Number.isInteger(task.lines) && task.lines > 0;
+  const above = cut.filter((task) => sized(task) && task.lines > TASK_LINE_BOUND);
+  const unsized = cut.filter((task) => !sized(task));
+  const warnings = [];
+  if (above.length)
+    warnings.push(`above the ${TASK_LINE_BOUND}-line bound: ${above.map((task) => `Task ${task.num} (${task.lines})`).join(", ")}; split where a reviewer could reject one part and accept the other, or give the reason`);
+  if (unsized.length)
+    warnings.push(`no estimated lines: ${unsized.map((task) => `Task ${task.num}`).join(", ")}; add "lines" to the cut`);
+  return warnings;
 }
 
 export function chooseStrategy(cut, knob = "auto", models = PLANNING_MODELS) {
@@ -226,7 +241,7 @@ function main(argv) {
   // falls back to its undated id (the grammar's owner is pricing.mjs), and an id neither form prices keeps
   // the default and says so, because a guessed price would be presented as a measured one. An omitted flag
   // says so too: the default is Opus, so a Sonnet session would otherwise be silently overpriced.
-  const warnings = [];
+  const warnings = sizeWarnings(cut);
   let models = PLANNING_MODELS;
   const sessionModel = flags["--sessionModel"];
   if (sessionModel === undefined) {
