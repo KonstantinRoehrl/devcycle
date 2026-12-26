@@ -58,8 +58,8 @@ When a brief cannot be made self-contained, prefer the smaller context: a longer
 ## Delegated planning — thresholds
 
 **3+ independent feasibility unknowns** → parallel spikes. Drafting follows a decision table, run once the
-task cut exists: write the cut as `.devcycle/plan-work/<run id>/task-cut.json` (the shape
-`scripts/plan-strategy.mjs` documents) and run
+task cut exists: write the cut, with each task's `lines`, as `.devcycle/plan-work/<run id>/task-cut.json`
+(the shape `scripts/plan-strategy.mjs` documents) and run
 `node "${CLAUDE_PLUGIN_ROOT}/scripts/plan-strategy.mjs" <cut path> --planningStrategy <value> --sessionModel <id>`, the id
 being `model` in `node "${CLAUDE_PLUGIN_ROOT}/scripts/depth-probe.mjs" --json` (omit the flag when the probe fails). Log its
 `strategy`, `groups`, `drafters` and `est`, the cut path as `cut`, and `spent`, the dollars of planning already spent, printed by
@@ -74,8 +74,8 @@ force theirs, `status-quo` keeps the old threshold (`delegated` from 5 tasks), a
 ## Projected cost and checkpoints
 
 **Estimate.** Before drafting, print the decision table's `projection`: its `dispatches`, its `tokens`, `$<usd>`,
-and whether it is calibrated (`projection.calibrated`); a `split` has none. Print the output's `warnings` with the figure: one means it was priced on the default
-session model.
+and whether it is calibrated (`projection.calibrated`); a `split` has none. Print the output's `warnings` with the figure: fix a size warning in the cut before drafting; any other means it was
+priced on the default session model.
 
 **Checkpoint.** `inline` and `checkpointed` log `plan-draft-<n>` as each task file lands. `checkpointed` writes
 `pack.md` after the cut, and an `inline` checkpoint before its handoff, in the shape
@@ -106,6 +106,9 @@ software on its own.
 and is worth a fresh reviewer's gate, ending in an independently testable deliverable: fold setup,
 configuration, scaffolding, and documentation steps into the task whose deliverable needs them, and
 split only where a reviewer could reject one task while approving its neighbor. How each task's steps are written is `references/plan-task-format.md`'s.
+Estimate each task as it is cut: at most about 500 changed lines, added plus deleted, tests included, with no
+limit on files, so one change across many files is one task. Above that, split it into parts that own separate
+files and share a wave unless one needs the other; where no such split exists it stays whole and its estimate says why, as does a `sizeReason` in the cut.
 
 **Plan header — every plan starts with it:** an H1 `<Feature Name> Implementation Plan`; a blockquote
 for agentic workers naming `playbooks/executing-waves.md` as the

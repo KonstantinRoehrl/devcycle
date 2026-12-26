@@ -41,7 +41,7 @@ run it and confirm red / write the minimal code / run it and confirm green, open
 stub when the task creates the module under test, so the red is an assertion failure and not a missing module; for `green-green`, the baseline
 suite run is step 1. Never a commit step.
 
-**Test command.** A `red-green` or `green-green` task carries ``**Test command:** `<cmd>` `` right after its `**Evidence:**` line: one code span that runs the task's own tests and those of its files' direct importers, never the plan's `**Verification gate:**`. The implementer captures its before and after with it; the whole gate still runs at commit in an isolated worktree. In a plan of two or more tasks, `plan-check.mjs` fails a test-class task that has neither this line nor a step naming its test file, and one whose command is the gate.
+**Test command.** A `red-green` or `green-green` task carries ``**Test command:** `<cmd>` `` after its `**Evidence:**` line: one code span that runs the task's own tests and those of its files' direct importers, never the plan's `**Verification gate:**`. The implementer captures its before and after with it; the whole gate still runs at commit in an isolated worktree. In a plan of two or more tasks, `plan-check.mjs` fails a test-class task that has neither this line nor a step naming its test file, and one whose command is the gate.
 
 ## The per-task declaration lines
 
@@ -53,6 +53,9 @@ suite run is step 1. Never a commit step.
   `Tasks 1+4 committed`.
 - `**Evidence:**` — read the three classes and their exact declaration forms from
   `node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/evidence.md the-three-evidence-classes`; use those forms verbatim.
+- `**Estimated lines:**` — the task's changed lines, as `<n>`, or `<n> — <reason>` above the bound
+  `playbooks/planning-waves.md` § Plan mechanics sets. Correct the cut's figure once the draft is written; as a
+  rough check, a commit typically changes 0.6 to 1.3 times the lines of its task's plan text (assumption).
 
 ## Per-task checks
 

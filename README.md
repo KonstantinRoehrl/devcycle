@@ -258,7 +258,8 @@ plugin ships. Start there.
   `agent-trace` row per finished subagent turn, which doctor cross-checks against those depth rows.
   The same sensor prices each finished subagent into an `agent-cost` row, and with the `plan-stats` row
   the planning handoff writes, doctor prints a per-run Planning breakdown: dollars by planning role,
-  each drafter's turns and model, source-file prints, a tier-fit flag and the P1–P12 planning rubric.
+  each drafter's turns and model, source-file prints, a tier-fit flag, a `task sizes:` line setting each
+  task's estimate beside the lines its commit changed, and the P1–P12 planning rubric.
   Planning picks its drafting strategy from the task cut (a decision table in `scripts/plan-strategy.mjs`):
   small cuts draft inline, wide loosely coupled ones through grouped `devcycle:plan-drafter` dispatches
   held to an interface lock, which read a shared context pack and `references/plan-task-format.md` rather
@@ -297,8 +298,9 @@ plugin ships. Start there.
   fallback) against the repo's own linter thresholds and ranks files by complexity × churn; a
   complex but stable file goes on a watch list rather than being verified. The test-hygiene sweep reports disabled, hollow, redundant, obsolete and legacy tests, and `hygiene-sweep.mjs mutate` adds the tests StrykerJS or mutmut show would not notice the code changing, in a scratch copy of the tracked files on a separate consent. The plugin-only checks run only in devcycle's own source (`self-dev-check.mjs --is-source`).
 - The evidence-and-verification contract's gates: planning runs `scripts/plan-check.mjs` in its
-  self-review — one fail-closed gate over eleven legs, including the gate-rules and
-  authored-claims checks, which also runs on each drafted task and on the plan assembled from them — and, in
+  self-review — one fail-closed gate over twelve legs, including the gate-rules,
+  authored-claims and task-size checks (each task estimates its changed lines, and one above the bound
+  says why it stays whole), which also runs on each drafted task and on the plan assembled from them — and, in
   devcycle's own source, `scripts/self-dev-check.mjs --preflight` warns when the installed plugin's
   contract predates the repo's. A host repo can declare plan-time gate rules in
   `tests/fixtures/gate-rules.json` (files a task that touches or creates matching paths must also
