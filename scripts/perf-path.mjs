@@ -357,7 +357,7 @@ export function pathErrors(table, mined) {
   });
 }
 
-const minutes = (ms) => (ms === null || ms === undefined ? "unknown" : (ms / 60_000).toFixed(1));
+export const minutes = (ms) => (ms === null || ms === undefined ? "unknown" : (ms / 60_000).toFixed(1));
 
 /** The critical path, what each change would save and the joint replay, as markdown. */
 export function renderPath({ path, pathTable: { stages, outsideMs, lengthMs }, mined, shares, whatIf: savings, joint }) {
