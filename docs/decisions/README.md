@@ -37,7 +37,7 @@ In 1,146 tasks from other repositories, 682 of them on Sonnet 5.5 or 5.6, 6% wer
 - The sizes are final, so a fix adds lines to a rejected task. For 222 tasks the diff was measured before the first verdict, and there the rise starts nearer 300 lines: 9 of 173 rejected up to 300, 6 of 23 from 301 to 500, 5 of 26 above. The user chose 500 knowing this.
 - Rejection is the only quality measure. Defects found later were not traced to a task.
 
-**The bound is a limit on one bad task, not a saving.** On Sonnet 5.5 and 5.6 there is no size at which cost jumps:
+**The bound is a limit on one bad task, not a saving.** On Sonnet 5.5 and 5.6 there is no size at which cost jumps. The largest tasks cost the most each, but cost per 1,000 changed lines (a size group's total implementer cost divided by its total lines) falls in every group below, from $7.57 to $1.85:
 
 | Changed lines | First implementer run, median | Implementer cost per task, median | Tasks with a cost |
 | --- | --- | --- | --- |
