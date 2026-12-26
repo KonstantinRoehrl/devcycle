@@ -13,12 +13,12 @@ import platformLayer from "../workflows/lib/platform.js";
 import { isLiveHolder } from "./file-lock.mjs";
 import { sleepSync } from "./sleep.mjs";
 
-const { isWindows, processStartTime, readBootId, readMachineId } = platformLayer;
+const { isWindows, processStartTime, readBootId, readMachineId, POWERSHELL_TIMEOUT_MS } = platformLayer;
 
 export const DRIVE_LOCK_REL = ".devcycle/drive.lock";
-// Every look at another starter is a process query, on Windows a PowerShell start that alone may take
-// 15 s (workflows/lib/platform.js), so a shorter wait gives up on a starter that is only slow.
-const RECLAIM_WAIT_MS = 15_000;
+// Every look at another starter is a process query, which on Windows may take the whole PowerShell
+// limit, so a shorter wait gives up on a starter that is only slow.
+const RECLAIM_WAIT_MS = POWERSHELL_TIMEOUT_MS;
 const POLL_MS = 10;
 
 const lockPath = (toplevel) => join(toplevel, DRIVE_LOCK_REL);
