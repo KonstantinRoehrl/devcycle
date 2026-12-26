@@ -123,6 +123,15 @@ test("an interpreter's other script, subcommand or a scoped form of the gate's i
   ]);
 });
 
+test("where the gate runs a subcommand, only a step that runs the same subcommand is noted", () => {
+  noteCount([
+    ["go test ./...", "go test -race ./...", 1],
+    ["go test ./...", "go build ./...", 0],
+    ["make test", "make test -j4", 1],
+    ["make test", "make lint", 0],
+  ]);
+});
+
 test("no note for the gate itself, a tool the gate does not run, a script it does not run, or a task outside one package", () => {
   assert.deepEqual(wide("npm run lint && node --test"), []);
   assert.deepEqual(wide("npx prettier --check ."), []);

@@ -381,6 +381,15 @@ test("--draft still fails a task missing a field", () => {
   assert.match(r.stderr, /plan-check: briefCompleteness: Task 1: missing \*\*Quality constraints:\*\* field/);
 });
 
+test("--draft still fails a red-green task that lists no test file (#545)", () => {
+  const repo = realpathSync(makeTempDir("plan-check-draft-no-test"));
+  writeInto(repo, "src/a.txt", "");
+  writeInto(repo, "tasks/task-1.md", task(1, ["src/a.txt"]).replace("- Test: tests/t1.test.mjs\n", ""));
+  const r = draftRun(repo, join(repo, "tasks/task-1.md"));
+  assert.equal(r.status, 1, r.stdout);
+  assert.match(r.stderr, /plan-check: briefCompleteness: Task 1: \*\*Evidence:\*\* red-green lists no test file in \*\*Files:\*\*/);
+});
+
 test("--draft resolves a path a sibling task file creates or the draft's Consumes (Task N) line names", () => {
   const repo = realpathSync(makeTempDir("plan-check-draft-sibling"));
   const consumer = task(3, ["src/new.mjs"]);
