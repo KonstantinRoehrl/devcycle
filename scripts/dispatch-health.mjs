@@ -12,12 +12,12 @@ import { join } from "node:path";
 import { roleOfAgentType } from "./agent-role.mjs";
 import { atomicWrite } from "./atomic-write.mjs";
 import { claudeProjectsDir, contextDepth, lastUsageOf } from "./depth-probe.mjs";
+import { briefPathFor, dispatchRecordPath, roundFindingsPath } from "./dispatch-paths.mjs";
 import { isMain } from "./is-main.mjs";
 import { eachRecord } from "./jsonl.mjs";
 import { ownScript } from "./own-script.mjs";
 import { BASH_TIMEOUT_CEILING_MS } from "./platform-limits.mjs";
 import { sleepSync } from "./sleep.mjs";
-import { briefPathFor, roundFindingsPath } from "./task-dispatch.mjs";
 import { HelpRequest, UsageError, appendLedgerLine, nextRetry, parseLedgerLine, taskEntries, taskFlags, usageLine, workTreeRoot } from "./task-ledger.mjs";
 
 export const DISPATCH_ENDED = "dispatch-ended";
@@ -135,13 +135,15 @@ function callSummary(name, input) {
 // interrupt marker (a denied tool call, or the session killed under it), or a final assistant message
 // with no tool call — an API error message (a usage limit) among them. Hook attachments and a torn
 // trailing line are skipped, so a call whose result line was torn reads pending. The last usage record is
-// the model, effort and depth the dispatch actually runs on.
+// the model, effort and depth the dispatch actually runs on. `lastText` is what the agent itself said last;
+// `endError` is the API error the transcript ends on, unlike `apiError`, which it may have recovered from.
 export function readTranscript(file) {
   if (!existsSync(file)) return null;
   let first = null;
   let last = null;
   let lastTool = null;
   let apiError = null;
+  let lastText = null;
   let usageRecord = null;
   const uses = [];
   const returned = new Set();
@@ -151,6 +153,7 @@ export function readTranscript(file) {
     last = r;
     usageRecord = lastUsageOf(r) ? r : usageRecord;
     if (r.isApiErrorMessage === true) apiError = textOf(r.message?.content);
+    else if (r.type === "assistant") lastText = textOf(r.message?.content).trim() || lastText;
     for (const b of Array.isArray(r.message?.content) ? r.message.content : []) {
       if (r.type === "assistant" && b?.type === "tool_use") {
         uses.push(b);
@@ -165,12 +168,12 @@ export function readTranscript(file) {
     return { id: String(b.id ?? ""), name, summary: callSummary(name, b.input), completed: returned.has(b.id) };
   });
   const pending = calls.findLast((c) => !c.completed);
-  const toolCalls = { toolUses: calls.length, lastTool, apiError, calls, pendingCall: pending ? { name: pending.name, summary: pending.summary } : null };
+  const toolCalls = { toolUses: calls.length, lastTool, apiError, lastText, calls, pendingCall: pending ? { name: pending.name, summary: pending.summary } : null };
   const usage = usageRecord && {
     model: usageRecord.message.model, effort: typeof usageRecord.effort === "string" ? usageRecord.effort : null, tokens: contextDepth(usageRecord.message.usage),
   };
   const mtimeMs = statSync(file).mtimeMs;
-  if (!first) return { firstStamp: null, prompt: "", ...toolCalls, usage, terminal: false, pendingSince: null, mtimeMs, lastStamp: null };
+  if (!first) return { firstStamp: null, prompt: "", ...toolCalls, endError: null, usage, terminal: false, pendingSince: null, mtimeMs, lastStamp: null };
   const blocks = Array.isArray(last.message?.content) ? last.message.content : [];
   const callsTool = blocks.some((b) => b?.type === "tool_use");
   const terminal = last.toolEndsTurn === true
@@ -178,6 +181,7 @@ export function readTranscript(file) {
     || (last.type === "assistant" && FINAL_STOPS.has(last.message?.stop_reason) && !callsTool);
   return {
     firstStamp: Date.parse(first.timestamp) || null, prompt: textOf(first.message?.content), ...toolCalls, usage, terminal,
+    endError: last.isApiErrorMessage === true ? apiError : null,
     pendingSince: last.type === "assistant" && callsTool ? Date.parse(last.timestamp) || null : null, mtimeMs,
     lastStamp: Date.parse(last.timestamp) || null,
   };
@@ -247,7 +251,7 @@ function openRecords(root, ledgerPath, keep) {
     const role = IN_FLIGHT[e.event];
     if (!role || !e.key) return [];
     const [, , round, retry] = e.key.split("/").map(Number);
-    const recordPath = `.devcycle/dispatch/${e.task}-${role}-${round}-${retry}.json`;
+    const recordPath = dispatchRecordPath(e.task, role, round, retry);
     const record = readJson(join(root, recordPath));
     return record && keep(record) && !record.stopped ? [{ task: e.task, role, round, retry, recordPath, record }] : [];
   });
@@ -260,9 +264,9 @@ const inFlightRecords = (root, ledgerPath, sessionId) => openRecords(root, ledge
 // Every session's, for /devcycle:stop, which reports what a second terminal's cycle still has running.
 export const cycleDispatches = (root, ledgerPath = join(root, LEDGER_REL)) => openRecords(root, ledgerPath, () => true);
 
-// A transcript binds to the record whose brief its dispatch prompt names, unless it is an agent of the
-// other role, started at or after the record; the earliest such wins. The agent id is written back, so later calls read one file.
-function bindRecord(root, rec, agents, claimed) {
+// A transcript belongs to the record whose brief its dispatch prompt names, unless it is an agent of the
+// other role, started at or after the record; the earliest such wins.
+function matchRecord(rec, agents, claimed) {
   if (rec.record.agentId) return agents.find((a) => a.agentId === rec.record.agentId) ?? null;
   const brief = briefPathFor(rec.task, rec.role, rec.round);
   const startedMs = Date.parse(rec.record.startedAt);
@@ -271,10 +275,45 @@ function bindRecord(root, rec, agents, claimed) {
     .map((a) => ({ ...a, first: firstMessage(a.file) }))
     .filter((a) => a.first && Date.parse(a.first.timestamp) >= startedMs && textOf(a.first.message?.content).includes(brief))
     .sort((a, b) => Date.parse(a.first.timestamp) - Date.parse(b.first.timestamp))[0];
-  if (!hit) return null;
+  return hit ?? null;
+}
+
+// The agent id is written back, so later calls read one file.
+function bindRecord(root, rec, agents, claimed) {
+  const hit = matchRecord(rec, agents, claimed);
+  if (!hit || rec.record.agentId) return hit;
   rec.record = { ...rec.record, agentId: hit.agentId };
   atomicWrite(join(root, rec.recordPath), JSON.stringify(rec.record) + "\n");
   return hit;
+}
+
+// The task's implementer dispatches since the last one that wrote its report, newest first, so a next
+// attempt can be told what they did. Read-only: a dead dispatch's record stays as it was left. They
+// bind newest first, so that one which never launched is not given its successor's agent.
+export function unfinishedAttempts({ root, ledgerPath = join(root, LEDGER_REL), task, env = process.env }) {
+  const role = "implementer";
+  const attempts = [];
+  for (const e of taskEntries(ledgerPath, task).filter((e) => e.event === "dispatched" && e.key).reverse()) {
+    const [, , round, retry] = e.key.split("/").map(Number);
+    const record = readJson(join(root, dispatchRecordPath(task, role, round, retry)));
+    const rec = { task, role, round, retry, record: { ...record, startedAt: record?.startedAt ?? e.stamp } };
+    if (outputPresent(root, rec)) break;
+    attempts.push(rec);
+  }
+  const claimed = new Set(attempts.map((a) => a.record.agentId).filter(Boolean));
+  return attempts.map((rec) => {
+    const { sessionId, agentId, startedAt } = rec.record;
+    const slugDir = sessionSlugDir(sessionId, env);
+    const agents = slugDir ? sessionAgents(slugDir, sessionId) : [];
+    const agent = matchRecord(rec, agents, claimed);
+    if (agent) claimed.add(agent.agentId);
+    const neverLaunched = !agent && !agentId && agents.some((a) => firstMessage(a.file));
+    return {
+      round: rec.round, retry: rec.retry, startedAt,
+      launched: agent ? true : neverLaunched ? false : null,
+      transcript: agent ? readTranscript(agent.file) : null,
+    };
+  });
 }
 
 // The last well-formed `<stamp> <i>/<n> <what finished>` line of a progress log

@@ -14,7 +14,7 @@ Phase 1 of #669: the decision only. No rule or script enforces it yet; that is p
 - **Bound.** A task is planned to change at most about 500 lines, added plus deleted, tests included. The number is provisional. There is no limit on files.
 - **Split trigger.** A task expected to pass the bound is split where a reviewer could reject one part and accept the other. The parts own separate files, and share a wave unless one needs the other. Where no such line exists, the task stays whole and the plan says why.
 - **One change across many files** is one task until it passes the bound. The 27-file task that prompted the issue changed 329 lines, so it would stay one task.
-- **Interrupted work.** No checkpoint commits and no notes written by the agent. The design in progress for #540 and #623 covers it: when a task is dispatched again, its brief gets a note, built from disk, on what the earlier attempt left.
+- **Interrupted work.** No checkpoint commits and no notes written by the agent. The note decided for #540 and #623 (#784, the entry below) covers it: when a task is dispatched again, its brief gets a note, built from disk, on what the earlier attempt left.
 - **Waves.** "Fewer, larger waves" in `playbooks/planning-waves.md` stays, and so does what a task's Files block lists.
 
 **Why:** in devcycle's own runs, reviewers reject larger changes more often, and no effect of the number of files shows up.
@@ -98,7 +98,7 @@ The planning rules the issue quotes from superpowers, BMAD-METHOD, spec-kit, cla
 | Test, read, fix loop | `managed_agents/CMA_iterate_fix_failing_tests.ipynb` | red and green captures per task | none |
 | Grader that cannot see the writer's reasoning | `managed_agents/CMA_verify_with_outcome_grader.ipynb` | a fresh reviewer gets the brief, report and diff | none |
 | Specialists with their own tools | `managed_agents/CMA_coordinate_specialist_team.ipynb` | separate implementer, reviewer and researcher | none |
-| Spend cap; files "stay intact" at the pause | `managed_agents/CMA_cap_session_spend.ipynb` | edits stay in the tree after a cut-off | the #540 note, in progress |
+| Spend cap; files "stay intact" at the pause | `managed_agents/CMA_cap_session_spend.ipynb` | edits stay in the tree after a cut-off | the #540 note (#784) |
 | Advisor on demand | `managed_agents/CMA_consult_an_advisor.ipynb` | removed (2026-12-24, #726) | none |
 | Exploring an unfamiliar codebase | `managed_agents/CMA_explore_unfamiliar_codebase.ipynb` | research before planning | none |
 | A script holds the plan; finished agents are not redone | `claude_agent_sdk/08_Dynamic_workflows.ipynb` | plan file, wave script, ledger | none |
@@ -115,6 +115,16 @@ The planning rules the issue quotes from superpowers, BMAD-METHOD, spec-kit, cla
 **Left to phase 2:** lines are unknown when a plan is written, so the planner writes an estimate per task, `scripts/plan-check.mjs` fails one above the bound that gives no reason, and the estimates are compared with the commits. Two acceptance lines of #669 no longer fit this decision: the fixture that turns 12 files into parallel tasks plus an integration task, and the test that a resume does not redo committed work, since an interrupted task has no commit.
 
 **Measure again** once 80 tasks above 500 lines have run on Sonnet 5.5 or later (40 now), or when the default implementer model changes.
+
+## 2026-12-26 — A dead implementer's note is read from disk, not written by the agent (#540, #623)
+
+**Decision:** when an implementer is dispatched after an attempt that ended without its report, `scripts/task-dispatch.mjs` ends the brief with an `## Earlier attempt` section: the task's uncommitted files, the captures that still count, the call the attempt was in and its last message. Reviewers get none about a dead reviewer. The death cap is unchanged.
+
+**Why:** the next attempt received the same brief word for word and redid what was already in the tree. In 1,136 local implementer transcripts (assumption for a reader without them) a dispatch took a median of 22 turns and 3.3% ended without a report, so a checkpoint the agent writes would cost every dispatch about 3 turns for the few that die, and hold nothing for a kill before the first one.
+
+**Not chosen:** a checkpoint file the implementer refreshes, as #540 proposed; a one-line note on each `capture-evidence.mjs` call, which is the next step if these notes prove too thin.
+
+**Unverified:** that a re-dispatched implementer saves turns by it, which needs live runs.
 
 ## 2026-12-25 — A task's gate starts during its review, and a green proof can serve as a before (#661)
 

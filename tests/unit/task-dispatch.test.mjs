@@ -5,10 +5,12 @@ import { join } from "node:path";
 import { spawn, spawnSync } from "node:child_process";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { HIGH_EFFORT, makeRepo, PLUGIN_DIR, sh, spacedPluginCopy, writeInto } from "./helpers.mjs";
-import { briefPathFor, diffStat, readDispatchFacts } from "../../scripts/task-dispatch.mjs";
+import { briefPathFor } from "../../scripts/dispatch-paths.mjs";
+import { diffStat, readDispatchFacts } from "../../scripts/task-dispatch.mjs";
 import { baseProofState } from "../../scripts/base-proof.mjs";
 import { escalationPlanHash, CAPPED_OUTCOME_RE } from "../../scripts/model-policy.mjs";
-import { isNoVerdict, retryCount, taskEntries, unparseableFindings, MISSING_FINDINGS } from "../../scripts/task-ledger.mjs";
+import { isNoVerdict, retryCount, taskEntries, taskFiles, unparseableFindings, MISSING_FINDINGS } from "../../scripts/task-ledger.mjs";
+import { NOTE_MARKER, withNote } from "../../scripts/attempt-note.mjs";
 import { deathsOf } from "../../scripts/dispatch-health.mjs";
 import { acquireDriveLock, driveTokenHash, releaseDriveLock } from "../../scripts/drive-lock.mjs";
 import { settleFormat } from "../../scripts/cycle-format.mjs";
@@ -469,7 +471,7 @@ test("--reattempt takes the latest implementer dispatch's round, so a fix pass i
   dispatch(repo, ["--run", RUN, "--task", "5", "--role", "implementer", "--round", "1"], "# Fix pass\n");
   const r = dispatch(repo, ["--run", RUN, "--task", "5", "--role", "implementer", "--reattempt"], "");
   assert.deepEqual([r.out.round, r.out.retry, r.out.briefPath], [1, 2, ".devcycle/briefs/5-implementer-round-1.md"]);
-  assert.equal(briefAt(repo, ".devcycle/briefs/5-implementer-round-1.md"), "# Fix pass\n");
+  assert.equal(withNote(briefAt(repo, ".devcycle/briefs/5-implementer-round-1.md"), null), "# Fix pass\n");
 });
 
 test("--reattempt re-sends a reviewer at its open round", () => {
@@ -856,4 +858,61 @@ test("a task the format migration restarted out of the sweep has its implementer
   assert.equal(warned(briefOf("2", ["--reattempt"], "")), 1, "a re-attempt re-sends the warned brief once");
   assert.equal(warned(briefOf("2", ["--round", "1"])), 1, "a fix pass composes a new brief, which needs it too");
   assert.equal(warned(briefOf("6")), 0, "a task the migration left alone is told nothing");
+});
+
+// Task 5 dispatched by a session whose agent was then killed: an edit in the tree, a transcript that ends
+// mid-call, and no report.
+function killedAttempt() {
+  const repo = gatedRepo();
+  const sid = "sess-killed-1";
+  const config = makeTempDir("task-dispatch-config-");
+  const env = { CLAUDE_CODE_SESSION_ID: sid, CLAUDE_CONFIG_DIR: config };
+  const send = (args, brief = "") => {
+    const r = dispatch(repo, ["--run", RUN, "--task", "5", ...args], brief, env);
+    assert.equal(r.status, 0, JSON.stringify(r.out));
+    return briefAt(repo, r.out.briefPath);
+  };
+  const composed = send(["--role", "implementer"], "# Brief for task 5\n");
+  const timestamp = new Date().toISOString();
+  writeInto(config, `projects/-repo/${sid}/subagents/agent-a1.jsonl`, [
+    { type: "user", timestamp, message: { role: "user", content: "Your brief is .devcycle/briefs/5-implementer.md" } },
+    { type: "assistant", timestamp, message: { role: "assistant", content: [{ type: "text", text: "Red next." }, { type: "tool_use", id: "t1", name: "Bash", input: { command: "npm test" } }] } },
+  ].map((r) => JSON.stringify(r)).join("\n") + "\n");
+  const [file] = taskFiles(join(repo, ".devcycle/ledger.md"), "5");
+  writeInto(repo, file, "half done\n");
+  return { repo, send, composed, file };
+}
+const notes = (brief) => brief.split(NOTE_MARKER).length - 1;
+
+test("a killed dispatch leaves a note the next brief carries, once however often it dies; a finished one leaves none", () => {
+  const { repo, send, composed, file } = killedAttempt();
+  const next = send(["--role", "implementer", "--reattempt"]);
+  assert.ok(next.startsWith(`${composed}\n${NOTE_MARKER}\n`), next);
+  for (const part of [`\`${file}\``, "Running when it ended: `npm test`", "> Red next."]) assert.ok(next.includes(part), `${part}\n${next}`);
+  assert.equal(notes(send(["--role", "implementer", "--reattempt"])), 1);
+  writeInto(repo, ".devcycle/reports/5.md", "report\n");
+  assert.equal(send(["--role", "implementer", "--reattempt"]), composed);
+});
+
+test("a brief composed afresh after a killed dispatch carries the note; a reviewer's never does", () => {
+  const { send, composed } = killedAttempt();
+  const fresh = send(["--role", "implementer"], "# Brief for task 5\n");
+  assert.ok(fresh.startsWith(composed));
+  assert.equal(notes(fresh), 1);
+  // A brief piped back with its old note: the note is replaced, and what the dispatch adds is not cut off with it.
+  const again = send(["--role", "implementer", "--capture-cmd", "node --test x"], withNote("# Brief\n", `${NOTE_MARKER}\nstale\n`));
+  assert.ok(again.includes("**Capture command:** `node --test x`") && !again.includes("stale"), again);
+  assert.equal(notes(again), 1);
+  const review = send(["--role", "reviewer", "--round", "1"], "# Review brief\n");
+  assert.equal(review, "# Review brief\n");
+  assert.equal(send(["--role", "reviewer", "--reattempt"]), review);
+});
+
+test("a brief that quotes the note's marker keeps what is below it, on a first dispatch and a re-attempt", () => {
+  const { repo, send } = killedAttempt();
+  writeInto(repo, ".devcycle/reports/5.md", "report\n");
+  const quoting = `# Brief\n\n${NOTE_MARKER}\n## Earlier attempt\n\n## Constraints\n- none\n`;
+  const composed = send(["--role", "implementer"], quoting);
+  assert.ok(composed.startsWith(quoting), composed);
+  assert.equal(send(["--role", "implementer", "--reattempt"]), composed);
 });

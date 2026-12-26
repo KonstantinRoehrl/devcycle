@@ -38,14 +38,16 @@ const endsInNewline = (fd) => {
 
 // Writes the capture to `<rel>.partial` as the command runs and renames it into place when it ends, so
 // `<rel>` is never a half file. Never throws for a command that fails; the result's `error` says why a
-// capture ended on an error line instead of an exit line.
-export function captureToFile(root, rel, cwd, cmd) {
+// capture ended on an error line instead of an exit line. With `keepOnError` such a run is not renamed:
+// it stays in the `.partial`, and the file already at `rel` is left alone.
+export function captureToFile(root, rel, cwd, cmd, { keepOnError = false } = {}) {
   const abs = join(root, rel);
   const partial = `${abs}.partial`;
   mkdirSync(dirname(abs), { recursive: true });
   // Not "a+": on Windows an append-only handle cannot be written through by the shell that inherits it.
   const fd = openSync(partial, "w+");
   let run;
+  let finished = false;
   try {
     writeSync(fd, `# devcycle-cmd: ${cmd}\n`);
     run = spawnInto(fd, cwd, cmd);
@@ -55,10 +57,11 @@ export function captureToFile(root, rel, cwd, cmd) {
     }
     const newline = endsInNewline(fd) ? "" : "\n";
     writeSync(fd, `${newline}# devcycle-duration-ms: ${run.durationMs}\n# exit ${run.status}\n${run.error ? `# devcycle-capture-error: ${run.error}\n` : ""}`);
+    finished = !run.error;
     return { cmd, ...run };
   } finally {
     closeSync(fd);
-    renameSync(partial, abs);
+    if (finished || !keepOnError) renameSync(partial, abs);
   }
 }
 
