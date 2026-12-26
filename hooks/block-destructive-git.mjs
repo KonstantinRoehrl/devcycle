@@ -265,6 +265,10 @@ const denyReason = (guardedTail, mainThreadTail, mainThreadSubject = "git stash"
 const THROWAWAY = "`git diff`, `git log` and `git show <commit>:<path>` read. Try a git behaviour in a throwaway repository: " +
   "a Node program that makes one with `mkdtempSync` and passes it as `cwd` to every git, written outside the working tree " +
   "(the system temp directory) by one Bash call holding only `cat > <file> <<'EOF'` and run by the next.";
+// What gets past a refused wrapper or substitution is the git written without it, and only where that git
+// passes on its own, so the text says which one does.
+const droppedByAgent = (what) => `Write the command without the ${what}: a git that reads then passes. ${THROWAWAY}`;
+const STASH_READS_ONLY = `of stash, only ${READING_FORMS.stash.replace(/ read$/, " pass")}.`;
 
 // The first non-git rule: a guarded dispatch may not wait in a loop that sleeps (hooks/lib/poll-guard.mjs).
 // An error inside that guard reads as "not a poll loop", so it can never crash the hook.
@@ -1484,8 +1488,8 @@ function classifyCommand(written, env, moves = true, loose = false) {
     if (!guarded && driveLock !== null && mentionsDriveWord(words)) return driveDenyReason();
     if (guarded || mentionsStash(words)) // git behind a wrapper we cannot see into
       return denyReason(
-        "run git behind a shell wrapper (deny-on-ambiguity). Run it in its own call.",
-        "a git behind a shell wrapper can hide one (deny-on-ambiguity). Run it in its own call.",
+        `run git behind a shell wrapper (deny-on-ambiguity). ${droppedByAgent("wrapper")}`,
+        `a git behind a shell wrapper can hide one (deny-on-ambiguity). Write the command without the wrapper; ${STASH_READS_ONLY}`,
         undefined, { rule: "launched-git" }
       );
     return launch && classifyCommand(head === "xargs" ? xargsCommand(launch) : launch.command, [], moves && !OPENS_A_QUOTE.test(launch.command[0] ?? ""), loose);
@@ -2751,9 +2755,10 @@ function substitutionTripwire(text) {
     return driveDenyReason("this command names `checkout`, `switch`, `reset` or `clean` beside a command substitution that may run git or fill in its arguments (deny-on-ambiguity)");
   if (!guarded && !/\bstash\b/.test(text)) return null;
   return denyReason(
-    "run git inside a command substitution (deny-on-ambiguity). Run it in its own call.",
+    `run git inside a command substitution (deny-on-ambiguity). ${droppedByAgent("substitution")}`,
     "this command names `stash` and runs git inside a command substitution, which can hide one (deny-on-ambiguity). " +
-    "Run that git in its own call; for a message in a heredoc, pass it on standard input with a quoted delimiter and no `$(…)`: " +
+    `Write that git as a command of its own, without the substitution; ${STASH_READS_ONLY} ` +
+    "For a message in a heredoc, pass it on standard input with a quoted delimiter and no `$(…)`: " +
     "`git commit -F - <<'EOF'` (gh: `--body-file -`, or `--notes-file -` for a release).",
     undefined, { rule: "substitution" }
   );

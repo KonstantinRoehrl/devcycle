@@ -72,6 +72,9 @@ const TOO_DEEP = `git log ${"$(echo ".repeat(200)}x${")".repeat(200)}`;
 
 // The advice places the program: one written into the shared checkout dirties the tree under review.
 const THROWAWAY_SAID = /throwaway repository.*Node program.*written outside the working tree \(the system temp directory\)/;
+// Dropping a wrapper or a substitution lets only a reading git through, so an agent is told that and where to try the rest.
+const droppedSaid = (what) => new RegExp(`without the ${what}: a git that reads then passes\\..*${THROWAWAY_SAID.source}`);
+const ONLY_STASH_READS = /without the (?:wrapper|substitution); of stash, only `git stash list` and `git stash show` pass\./;
 
 const policy = { gitPolicy: "local-commits-only" };
 const driven = { driven: true };
@@ -85,8 +88,10 @@ const REFUSALS = [
   ["read-only", "reviewer", "git tag -l v*", /quote/i, ["git tag -l 'v*'"], {}, "tag"],
   ["runner-variable", "reviewer", "export GIT_EXTERNAL_DIFF=rm; git diff", /Leave the export out/, ["git diff"], {}, null],
   ["runner-variable", "reviewer", "PAGER=x bash <<'EOF'\ngit log\nEOF", /Leave it out/, ["git log"], {}, null],
-  ["launched-git", "reviewer", "timeout 5 git status", /in its own call/, ["git status"], {}, null],
-  ["launched-git", "main", "timeout 5 bash -c \"$X git stash\"", /in its own call/, ["git stash list"], {}, null],
+  ["launched-git", "reviewer", "timeout 5 git status", droppedSaid("wrapper"), ["git status"], {}, null],
+  ["launched-git", "reviewer", "timeout 5 git reset --hard", droppedSaid("wrapper"), [WRITE_PROGRAM, RUN_PROGRAM], {}, null],
+  ["launched-git", "main", "timeout 5 bash -c \"$X git stash\"", ONLY_STASH_READS, ["git stash list"], {}, null],
+  ["launched-git", "main", "timeout 5 git stash", ONLY_STASH_READS, ["git stash list", "git stash show"], {}, null],
   ["pull-request", "reviewer", "gh pr create --fill", /leave it to the main session/, [], policy, null],
   ["pull-request", "other", "gh pr create --fill", /leave it to the main session/, [], policy, null],
   ["unreadable-subcommand", "main", "git $(echo log)", /Write the subcommand out/, ["git log"], {}, null],
@@ -98,7 +103,9 @@ const REFUSALS = [
   ["stash", "main", "git stash", /`git stash list` and `git stash show`/, ["git stash list", "git stash show"], {}, "stash"],
   ["unread-heredoc", "main", `cat > n.mjs <<'EOF'\n${NOTE}\nEOF\nnode n.mjs`, /in its own call/, [`cat > n.mjs <<'EOF'\n${NOTE}\nEOF`, "node n.mjs"], {}, null],
   ["heredoc-program", "reviewer", DESTROYING_PROGRAM, THROWAWAY_SAID, [WRITE_PROGRAM, RUN_PROGRAM], {}, null],
-  ["substitution", "reviewer", "echo \"$(git reset --hard)\"", /in its own call/, ["git status"], {}, null],
+  ["substitution", "reviewer", "x=$(git config user.name)", droppedSaid("substitution"), ["git config user.name"], {}, null],
+  ["substitution", "reviewer", "echo \"$(git reset --hard)\"", droppedSaid("substitution"), [WRITE_PROGRAM, RUN_PROGRAM], {}, null],
+  ["substitution", "main", "echo \"$(git log --grep=stash)\"", ONLY_STASH_READS, ["git log --grep=stash"], {}, null],
   ["substitution", "main", message(""), /<<'EOF'/, [message("'")], {}, null],
   ["substitution", "main", inSubstitution("git commit -m"), /`git commit -F - <<'EOF'`/, [onStdin("git commit -F -")], {}, null],
   ["substitution", "main", inSubstitution("gh pr create --title t --body"), /`--body-file -`/, [onStdin("gh pr create --title t --body-file -")], {}, null],
