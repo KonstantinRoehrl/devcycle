@@ -24,6 +24,117 @@ are evidence of their moment — they get a forward pointer here, never a rewrit
 
 **Supersedes:** the reach into every session, cycle or not, that the 2026-08-20 entry on shipping hooks accepted.
 
+## 2026-12-26 — A plan task has a size bound of about 500 changed lines, and no file limit (#669)
+
+Phase 1 of #669: the decision only. No rule or script enforces it yet; that is phase 2.
+
+**Decision:**
+
+- **Bound.** A task is planned to change at most about 500 lines, added plus deleted, tests included. The number is provisional. There is no limit on files.
+- **Split trigger.** A task expected to pass the bound is split where a reviewer could reject one part and accept the other. The parts own separate files, and share a wave unless one needs the other. Where no such line exists, the task stays whole and the plan says why.
+- **One change across many files** is one task until it passes the bound. The 27-file task that prompted the issue changed 329 lines, so it would stay one task.
+- **Interrupted work.** No checkpoint commits and no notes written by the agent. The note decided for #540 and #623 (#784, the entry below) covers it: when a task is dispatched again, its brief gets a note, built from disk, on what the earlier attempt left.
+- **Waves.** "Fewer, larger waves" in `playbooks/planning-waves.md` stays, and so does what a task's Files block lists.
+
+**Why:** in devcycle's own runs, reviewers reject larger changes more often, and no effect of the number of files shows up.
+
+**Measured** on 907 tasks from 157 runs, 2026-08-16 to 2026-12-26: run records joined to each task's commits. The scan was a one-off on one machine; neither it nor the run records are in the repository. It kept numbered plan tasks that have an implementer dispatch and a review verdict on record, and whose recorded commits all resolve, are shared with no other task and touch a file outside `docs/superpowers/` (paths left out of the sizes). Implementers ran on Sonnet 5.5 (471 tasks), Opus 5.5 (137), Sonnet 5.6 (82), Sonnet 5 (77), Opus 4.8 (53), Opus 5 (22) and Haiku 4.5 (3); 62 recorded only an alias. "Rejected" is the reviewer's first verdict; a round lost to a red gate is not counted. Brackets are 95% intervals.
+
+| Rejected | At or below | Above |
+| --- | --- | --- |
+| 500 lines, all models | 62 of 851, 7% (6-9) | 13 of 56, 23% (14-36) |
+| 500 lines, Sonnet 5.5 and 5.6 | 34 of 513, 7% (5-9) | 9 of 40, 23% (12-38) |
+| 300 lines, all models | 53 of 759, 7% (5-9) | 22 of 148, 15% (10-21) |
+| 3 files, all models | 30 of 390, 8% (5-11) | 45 of 517, 9% (7-11) |
+| 12 files, all models | 70 of 845, 8% (7-10) | 5 of 62, 8% (3-18) |
+
+Each row above looks at one size alone, so the other is mixed into it. With both counted together, every doubling of changed lines raises the odds of a rejection (rejected tasks per accepted one) by 41%, more than chance would explain, while no effect of the number of files can be detected (the odds are multiplied by 0.94, which chance alone easily explains).
+
+In 1,146 tasks from other repositories, 682 of them on Sonnet 5.5 or 5.6, 6% were rejected up to 500 lines and 10% above, and 7% up to 3 files and 6% above.
+
+**How far the data carries:**
+
+- It shows that large tasks are rejected more often. It is too thin to place the line: 56 tasks are above 500 lines, 40 of them on Sonnet 5.5 or 5.6.
+- The sizes are final, so a fix adds lines to a rejected task. For 222 tasks the diff was measured before the first verdict, and there the rise starts nearer 300 lines: 9 of 173 rejected up to 300, 6 of 23 from 301 to 500, 5 of 26 above. The user chose 500 knowing this.
+- Rejection is the only quality measure. Defects found later were not traced to a task.
+
+**The bound is a limit on one bad task, not a saving.** On Sonnet 5.5 and 5.6 there is no size at which cost jumps. The largest tasks cost the most each, but cost per 1,000 changed lines (a size group's total implementer cost divided by its total lines) falls in every group below, from $7.57 to $1.85:
+
+| Changed lines | First implementer run, median | Implementer cost per task, median | Tasks with a cost |
+| --- | --- | --- | --- |
+| 1-100 | 5.2 min | $0.34 | 134 |
+| 101-200 | 6.0 min | $0.49 | 103 |
+| 201-300 | 7.7 min | $0.75 | 52 |
+| 301-500 | 6.2 min | $0.73 | 47 |
+| above 500 | 9.6 min | $1.36 | 33 |
+
+Rejections per 1,000 changed lines do not fall with smaller tasks: 0.29 for tasks of 201 to 500 lines (219 tasks), 0.24 above (56). Each extra task costs an implementer start of about $0.29 (349 tasks, Sonnet 5.5 and 5.6), a review of $0.23 (median of 360, Sonnet 5.5), a whole gate of 4.9 minutes (median, #661) and a commit.
+
+**A file limit would slow most waves.** Replaying 230 unattended waves on Sonnet 5.5 and 5.6 with every task cut to 3 files changes 179 of them. The longest implementer gets a median 1.1 minutes shorter, and 8 of the 179 finish sooner at 4.9 minutes per extra gate. If the extra gates took no time, the saving would be 501 of the about 5,100 minutes that the sessions running those waves took (10%). The replay runs gates one after another; since #661 a gate can overlap the review.
+
+**Interrupted dispatches:** 9 of 646 implementer runs in November and December 2026, all but four of the 646 on Sonnet 5.5 or 5.6, ended without a report, 4 of them at a usage limit. They cost about 2% of what the runs cost. That is too few to set a size by.
+
+**Do smaller tasks mean more session restarts?** Only when they add waves. In all 37 unattended runs that ran undisturbed and recorded a wave count, there was one session per wave. Extra tasks in the same wave add none; a separate integration task after them would add one.
+
+**Published figures kept.** Pages were read on 2026-12-26.
+
+| Figure | Model and task type | What it supports |
+| --- | --- | --- |
+| Three generic ways of splitting scored 1.4 to 9.2 points below one agent; splitting only where the work separates was about level ([2609.19759](https://arxiv.org/html/2609.19759), preprint) | GPT-5.6 Luna and DeepSeek-V4-Pro, coding benchmarks, 2026; no Claude model | splitting has a price |
+| Agents match the reference up to about 5 files, then change too few ([2608.09802](https://arxiv.org/html/2608.09802)) | Sonnet 4.6 and Kimi-K2.5, multi-file coding, 2026 | the case against having no file limit |
+| 16 agents were stuck on one task until it was divided by file ([Anthropic](https://www.anthropic.com/engineering/building-c-compiler)) | Opus 4.6, coding, 2026 | split where the work separates |
+
+The second one conflicts with the data above, and the user chose the local data. The paper's own reading is that the agents did not fail to find the right files: they often edited the core files and stopped short of peripheral call sites, documentation, configuration files and test fixtures that needed the same change.
+
+**Published figures dropped:**
+
+A figure was kept only if it was measured on a current model, meaning one released in 2026. Most rows below are older; CAID and AgenticFlict are out for other reasons, given in their rows.
+
+| Source | Why |
+| --- | --- |
+| SWE-Bench Pro, success falls as files rise | measured on Opus 4.1 and GPT-5, 2025 |
+| SWE-Bench Mobile, 18% against 2% | measured on late-2025 models such as Opus 4.5 and GPT 5.2, on one iOS codebase |
+| METR, about 50 minutes | measured on Claude 3.7 Sonnet, and in human task time, which a plan does not hold |
+| CAID, +25.6% and +14.7% | a gain to copy must show on a current Claude model, which devcycle runs on: these are on MiniMax 2.5, and Claude Sonnet 4.5 (2025) gained only about 6 points on each of two benchmarks, at 2 times the cost on PaperBench and about 4 times on Commit0-Lite |
+| MAST, +15.6% | measured on one multi-agent system, ChatDev, traced on GPT-4o |
+| ADaPT | tested on text games and web tasks, 2023 |
+| Agentless | tested on SWE-bench Lite, 2024 |
+| AgenticFlict, 27.67% | counts conflicts between unrelated pull requests, not between parallel tasks |
+| Anthropic, long-running harnesses | Opus 4.5 (2025), building a whole app from one prompt, not a planned task |
+| Anthropic, multi-agent research | Opus 4 and Sonnet 4, on web research |
+
+The planning rules the issue quotes from superpowers, BMAD-METHOD, spec-kit, claude-task-master, Kiro, GSD, Codex, Cognition and Claude Code's agent teams come without a measurement. BMAD-METHOD's "roughly 500 changed lines (excluding tests)" agrees with the bound but is no evidence for it.
+
+**Compared with [anthropics/claude-cookbooks](https://github.com/anthropics/claude-cookbooks)** at `6456e201` (2026-12-15). No notebook sizes a coding task in files or lines, and none covers one edit across many files. No pattern leads to a change here.
+
+| Pattern | Notebook | devcycle today | Change |
+| --- | --- | --- | --- |
+| Chaining, routing, parallel calls | `patterns/agents/basic_workflows.ipynb` | stages, model tiers, waves | none |
+| Orchestrator splits the work at run time | `patterns/agents/orchestrator_workers.ipynb`, `async_multi_agent_orchestration.ipynb`, `latency_multi_agent.ipynb` | the plan fixes tasks and waves first | none |
+| Evaluator loop without a round cap | `patterns/agents/evaluator_optimizer.ipynb` | a reviewer per task, 3 rounds at most | none |
+| Large model plans, small ones work; narrower briefs "raised our bill" | `managed_agents/CMA_plan_big_execute_small.ipynb` | session model plans, Sonnet implements | none; supports a loose bound |
+| One agent from issue to PR | `managed_agents/CMA_orchestrate_issue_to_pr.ipynb` | one implementer per task | none |
+| Test, read, fix loop | `managed_agents/CMA_iterate_fix_failing_tests.ipynb` | red and green captures per task | none |
+| Grader that cannot see the writer's reasoning | `managed_agents/CMA_verify_with_outcome_grader.ipynb` | a fresh reviewer gets the brief, report and diff | none |
+| Specialists with their own tools | `managed_agents/CMA_coordinate_specialist_team.ipynb` | separate implementer, reviewer and researcher | none |
+| Spend cap; files "stay intact" at the pause | `managed_agents/CMA_cap_session_spend.ipynb` | edits stay in the tree after a cut-off | the #540 note (#784) |
+| Advisor on demand | `managed_agents/CMA_consult_an_advisor.ipynb` | removed (2026-12-24, #726) | none |
+| Exploring an unfamiliar codebase | `managed_agents/CMA_explore_unfamiliar_codebase.ipynb` | research before planning | none |
+| A script holds the plan; finished agents are not redone | `claude_agent_sdk/08_Dynamic_workflows.ipynb` | plan file, wave script, ledger | none |
+| Code decides every proof and fix | `claude_agent_sdk/pr_review_crew/` | scripts run each gate and commit | none |
+| Notes that outlive the context | `tool_use/context_engineering/`, `tool_use/automatic-context-compaction.ipynb` | state file, ledger, stage log | none |
+
+**Not chosen:**
+
+- The issue's starting point, about 3 files or 200 lines: it flags 583 of the 907 tasks (64%), against 56 (6%) for 500 lines. In other repositories the 500-line bound applies far more often: 251 of 1,146 tasks (22%) are above it, 151 of them among the 682 on Sonnet 5.5 or 5.6 (also 22%).
+- A fan-out of parallel tasks plus an integration task for every wide edit: it adds a review, a gate and a commit per task, and one wave.
+- A bound on plan steps: 7 of 32 tasks with more than 8 steps were rejected, against 13 of 190 with fewer. Too few tasks, but a possible second signal.
+- No bound: cheapest on average, but nothing would stop an outlier.
+
+**Left to phase 2:** lines are unknown when a plan is written, so the planner writes an estimate per task, `scripts/plan-check.mjs` fails one above the bound that gives no reason, and the estimates are compared with the commits. Two acceptance lines of #669 no longer fit this decision: the fixture that turns 12 files into parallel tasks plus an integration task, and the test that a resume does not redo committed work, since an interrupted task has no commit.
+
+**Measure again** once 80 tasks above 500 lines have run on Sonnet 5.5 or later (40 now), or when the default implementer model changes.
+
 ## 2026-12-26 — A dead implementer's note is read from disk, not written by the agent (#540, #623)
 
 **Decision:** when an implementer is dispatched after an attempt that ended without its report, `scripts/task-dispatch.mjs` ends the brief with an `## Earlier attempt` section: the task's uncommitted files, the captures that still count, the call the attempt was in and its last message. Reviewers get none about a dead reviewer. The death cap is unchanged.
