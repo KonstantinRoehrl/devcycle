@@ -7,7 +7,7 @@ import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSyn
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
-import { makeRepo, commitAll, writeInto, sh } from "./helpers.mjs";
+import { makeRepo, commitAll, gitInit, writeInto, sh } from "./helpers.mjs";
 
 const GATE = "npm test";
 const SCRIPT = fileURLToPath(new URL("../../scripts/task-commit.mjs", import.meta.url));
@@ -155,6 +155,48 @@ test("a sibling's directory entry and its ./ path cover its files, and no others
   writeInto(fx.dir, "src/a.txt", "stray\n");
   refuses(fx, /^tracked files changed since the task started: src\/a\.txt$/);
   sh("git", ["checkout", "--", "src/a.txt"], { cwd: fx.dir });
+  assert.equal(commitTask(fx).action, "recorded");
+});
+
+// A submodule at vendor/lib holding one committed file in a nested directory; nothing is cloned.
+function addSubmodule(fx) {
+  writeInto(fx.dir, "vendor/lib/src/x.txt", "seed\n");
+  const lib = join(fx.dir, "vendor/lib");
+  gitInit(lib);
+  commitAll(lib, "chore: seed");
+  const sha = sh("git", ["rev-parse", "HEAD"], { cwd: lib }).trim();
+  sh("git", ["update-index", "--add", "--cacheinfo", `160000,${sha},vendor/lib`], { cwd: fx.dir });
+  sh("git", ["commit", "-q", "-m", "chore: add lib"], { cwd: fx.dir });
+}
+
+test("a changed submodule stops the task and is named, whatever its directory's time", () => {
+  const fx = fixture({ dispatched: AHEAD });
+  addSubmodule(fx);
+  writeInto(fx.dir, "vendor/lib/src/x.txt", "edited in place\n");
+  refuses(fx, /^tracked files changed since the task started: vendor\/lib$/);
+  writeInto(fx.dir, "vendor/lib/src/x.txt", "seed\n");
+  assert.equal(commitTask(fx).action, "recorded");
+});
+
+test("a repository set to ignore submodule changes does not hide one", () => {
+  const byConfig = fixture();
+  addSubmodule(byConfig);
+  sh("git", ["config", "diff.ignoreSubmodules", "all"], { cwd: byConfig.dir });
+  const byGitmodules = fixture();
+  addSubmodule(byGitmodules);
+  writeInto(byGitmodules.dir, ".gitmodules", '[submodule "lib"]\n\tpath = vendor/lib\n\turl = ./vendor/lib\n\tignore = all\n');
+  sh("git", ["add", ".gitmodules"], { cwd: byGitmodules.dir });
+  sh("git", ["commit", "-q", "-m", "chore: ignore lib changes"], { cwd: byGitmodules.dir });
+  for (const fx of [byConfig, byGitmodules]) {
+    writeInto(fx.dir, "vendor/lib/src/x.txt", "edited in place\n");
+    refuses(fx, /^tracked files changed since the task started: vendor\/lib$/);
+  }
+});
+
+test("a changed submodule an unfinished sibling lists does not stop the task", () => {
+  const fx = fixture({ plan: PLAN.replace("- Modify: src/b.txt", "- Modify: `vendor/lib`") });
+  addSubmodule(fx);
+  writeInto(fx.dir, "vendor/lib/src/x.txt", "sibling at work\n");
   assert.equal(commitTask(fx).action, "recorded");
 });
 

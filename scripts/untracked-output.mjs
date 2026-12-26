@@ -40,10 +40,12 @@ export function ignoredByGit(root, paths) {
   return { ignored, unchecked };
 }
 
-// A deleted file has no ctime to date it by, so it always counts.
+// A deleted file has no ctime to date it by, so it always counts. So does a directory: git's diff names
+// one only for a submodule, whose own ctime does not move with the files inside it.
 function changedSince(root, path, since) {
   try {
-    return lstatSync(join(root, path)).ctimeMs >= since;
+    const stat = lstatSync(join(root, path));
+    return stat.isDirectory() || stat.ctimeMs >= since;
   } catch {
     return true;
   }
@@ -60,7 +62,8 @@ export function outputProblem(root, path, { since, except }) {
   if (answer?.unchecked.has(path)) return `git cannot check whether the declared output ${path} is ignored`;
   if (!answer?.ignored.has(path)) return `the declared output ${path} is not ignored by git`;
   const listed = new Set([...except].map((p) => normalizeScanPath(p, root)?.replace(/\/+$/, "")));
-  const changed = gitOut(root, ["diff", "--name-only", "--no-renames", "-z", "HEAD"]).split("\0")
+  // The repository's own settings can leave a changed submodule out of the diff.
+  const changed = gitOut(root, ["diff", "--name-only", "--no-renames", "--ignore-submodules=untracked", "-z", "HEAD"]).split("\0")
     .filter((p) => p && !withDirectories(p).some((d) => listed.has(d)) && changedSince(root, p, since));
   return changed.length ? `tracked files changed since the task started: ${changed.join(", ")}` : null;
 }

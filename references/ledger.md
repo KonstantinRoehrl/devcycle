@@ -199,4 +199,5 @@ the **Files:** of the plan's other uncommitted tasks. It then appends `committed
 (untracked output)` with that file as `ref=`, writes no run-record row and returns `recorded`; a repeat
 call returns the same and adds nothing. A failed check returns `output-check-failed` with a `reason` and
 writes nothing; the same call completes the task once the cause is fixed. A tracked file deleted before
-the task started still counts, having no ctime.
+the task started still counts, having no ctime. So does a submodule git's diff names, whose directory
+time says nothing about the files inside it.
