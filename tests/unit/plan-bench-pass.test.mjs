@@ -56,9 +56,9 @@ test("legArgs is the driver's headless flag set plus the settings, resume and sp
 test("parseLeg reads the last result event, and a missing one is an error carrying the init session", () => {
   const out = [JSON.stringify({ type: "system", subtype: "init", session_id: "s0" }), "not json",
     result({ session_id: "s1", total_cost_usd: 1.25, result: "Question?", permission_denials: [{}, {}] })].join("\n");
-  assert.deepEqual(parseLeg(out), { sessionId: "s1", costUsd: 1.25, text: "Question?", isError: false, denials: 2, limit: null });
+  assert.deepEqual(parseLeg(out), { sessionId: "s1", costUsd: 1.25, text: "Question?", isError: false, denials: 2, limit: null, durationMs: null, durationApiMs: null });
   assert.deepEqual(parseLeg(JSON.stringify({ type: "system", subtype: "init", session_id: "s0" })),
-    { sessionId: "s0", costUsd: null, text: null, isError: true, denials: 0, limit: null });
+    { sessionId: "s0", costUsd: null, text: null, isError: true, denials: 0, limit: null, durationMs: null, durationApiMs: null });
 });
 
 // A scripted replay: each leg returns its stdout and leaves the state text the next readState() sees.
@@ -462,6 +462,14 @@ test("runEntryArm resets the stall count when a leg moves something between two 
   const s = scripted([{ state: PLANNED }, ...Array.from({ length: LEG_CAPS.execute }, (_, i) => ({ state: at(`b${Math.floor(i / 2)}`) }))]);
   const r = runEntryArm({ execute: true, prompt: "go", answers: ANSWERS, budgetUsd: 100, ...s });
   assert.equal(r.outcome, "leg-cap", "an idle leg then one that moves never makes two idle legs in a row");
+});
+
+test("runEntryArm resets the stall count at a gate question inside execution", () => {
+  const stuck = state({ stage: "execution", plan: "docs/p.md", handoff: "ready 2026-11-19T00:00:00Z" });
+  const asking = state({ stage: "execution", plan: "docs/p.md", handoff: "pending 2026-11-19T00:00:00Z" });
+  const s = scripted([{ state: PLANNED }, { state: stuck }, { state: asking, text: "triage?" }, { state: stuck }, { state: state({ stage: "branch-review" }) }]);
+  const r = runEntryArm({ execute: true, prompt: "go", answers: ANSWERS, budgetUsd: 100, ...s });
+  assert.deepEqual([r.outcome, r.legs.map((l) => l.verdict)], ["executed", ["done", "next", "question", "next", "done"]]);
 });
 
 test("classifyLeg: a ready planning handoff is a checkpoint when the leg logged a plan-checkpoint, a NO-GO when it did not", () => {

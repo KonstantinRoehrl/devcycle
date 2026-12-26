@@ -44,6 +44,13 @@ export const planPrompt = (specRel, execute = false) =>
 // the hooks module inert, and the others misreport the session.
 const DRIVER_ENV = ["DEVCYCLE_DRIVE_TOKEN", "DEVCYCLE_DRIVER_PLUGIN_VERSION", "DEVCYCLE_NESTED_RUN", "CLAUDECODE", "CLAUDE_EFFORT"];
 
+/** A benchmark leg's environment: `env` without what a driver or a nesting session set, its run record written to `runsDir`. */
+export const legEnv = (env, runsDir) => ({
+  ...Object.fromEntries(Object.entries(env).filter(([key]) => !DRIVER_ENV.includes(key))),
+  DEVCYCLE_RUNS_DIR: runsDir,
+  CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS: "0",
+});
+
 const handoffReady = (stateText) => /^ready\b/.test(field(stateText, "handoff") ?? "");
 
 /**
@@ -83,14 +90,14 @@ const MIN_LEG_BUDGET_USD = 0.01;
 
 /**
  * The argv of one headless leg — the driver's flags (docs/platform-notes.md § (k)) plus the bench
- * settings and a spend cap.
+ * settings and a spend cap. With no `pluginDir` the installed plugin is the one that loads.
  */
-export function legArgs({ prompt, resume, pluginDir, settings, model, maxBudgetUsd }) {
+export function legArgs({ prompt, resume, pluginDir, settings, model, maxBudgetUsd, effort }) {
   return [
     "-p", prompt, ...(resume ? ["--resume", resume] : []),
-    "--plugin-dir", pluginDir, "--settings", JSON.stringify(settings),
+    ...(pluginDir ? ["--plugin-dir", pluginDir] : []), "--settings", JSON.stringify(settings),
     "--strict-mcp-config", "--mcp-config", '{"mcpServers":{}}',
-    "--model", model, "--max-budget-usd", Math.max(maxBudgetUsd, MIN_LEG_BUDGET_USD).toFixed(2),
+    "--model", model, ...(effort ? ["--effort", effort] : []), "--max-budget-usd", Math.max(maxBudgetUsd, MIN_LEG_BUDGET_USD).toFixed(2),
     "--permission-mode", "auto", "--output-format", "stream-json", "--verbose",
   ];
 }
@@ -98,6 +105,7 @@ export function legArgs({ prompt, resume, pluginDir, settings, model, maxBudgetU
 /**
  * A leg's stream-json output, reduced to what the replay needs. No result event reads as an error whose cost is unknown
  * (`costUsd: null`); `limit` is the usage limit the leg ended on (`endingLimit` in scripts/usage-limit.mjs), or null.
+ * `durationMs` and `durationApiMs` are null when the result states none.
  */
 export function parseLeg(stdout) {
   let init = null;
@@ -113,7 +121,9 @@ export function parseLeg(stdout) {
     retry = pendingRetry(retry, e);
   }
   const limit = endingLimit({ seen, retry, result });
-  if (!result) return { sessionId: init?.session_id ?? null, costUsd: null, text: null, isError: true, denials: 0, limit };
+  const ms = (value) => (typeof value === "number" ? value : null);
+  const durations = { durationMs: ms(result?.duration_ms), durationApiMs: ms(result?.duration_api_ms) };
+  if (!result) return { sessionId: init?.session_id ?? null, costUsd: null, text: null, isError: true, denials: 0, limit, ...durations };
   return {
     sessionId: result.session_id ?? init?.session_id ?? null,
     costUsd: typeof result.total_cost_usd === "number" ? result.total_cost_usd : 0,
@@ -121,10 +131,82 @@ export function parseLeg(stdout) {
     isError: result.is_error === true,
     denials: Array.isArray(result.permission_denials) ? result.permission_denials.length : 0,
     limit,
+    ...durations,
   };
 }
 
 const round2 = (n) => Math.round(n * 100) / 100;
+
+/**
+ * The benchmark's leg loop: spawns headless legs until `classify` ends the run, the budget is spent or the leg cap is
+ * reached. A usage limit is waited out, a question is answered by resuming its session, and `next` starts a fresh
+ * `/devcycle:continue` leg.
+ * @param {{prompt: string, answers: {match: string, reply: string, standing?: boolean}[], budgetUsd: number, legCap: number,
+ *   classify: (input: {leg: object}) => {verdict: string, error?: string|null}, settle?: () => number,
+ *   spawnLeg: (args: {prompt: string, resume: string|null, maxBudgetUsd: number}) => string,
+ *   sleep?: (ms: number) => void, now?: () => number}} input
+ *   `classify` returns `next`, `question`, `error` or `end:<outcome>`. `settle` runs after every spawn and returns the
+ *   dollars spent outside the legs since its last call. A leg the usage limit stopped never counts toward `legCap`.
+ * @returns {{outcome: string, usd: number, legs: {sessionId: string|null, costUsd: number, denials: number, verdict: string}[],
+ *   question: string|null, error: string|null}}
+ */
+export function runLegs({ prompt, answers, budgetUsd, legCap, classify, settle = () => 0, spawnLeg, sleep = sleepSync, now = Date.now }) {
+  const legs = [];
+  const used = new Set();
+  let resume = null;
+  let next = prompt;
+  let spent = 0;
+  let limitWaits = 0;
+  const end = (outcome, question = null, error = null) => ({ outcome, usd: round2(spent), legs, question, error });
+  while (legs.filter((l) => l.verdict !== "rate-limited").length < legCap) {
+    if (spent >= budgetUsd) return end("budget-stop");
+    // A leg that never reports its cost (killed at --leg-timeout, or ended with no result event) may have spent up to the
+    // cap it ran under, so it is charged that cap: real spend stays within the budget however many legs die.
+    const cap = Math.max(budgetUsd - spent, MIN_LEG_BUDGET_USD);
+    const charged = (sessionId, reason) => {
+      spent += cap;
+      legs.push({ sessionId, costUsd: cap, denials: 0, verdict: "error" });
+      return end("error", null, `${reason}; charged its $${cap.toFixed(2)} spend cap`);
+    };
+    let leg;
+    try { leg = parseLeg(spawnLeg({ prompt: next, resume, maxBudgetUsd: cap })); } catch (err) {
+      spent += settle();
+      return err.killed ? charged(null, err.message) : end("error", null, err.message);
+    }
+    spent += settle();
+    if (leg.costUsd === null) return charged(leg.sessionId, "the leg ended with no result event");
+    spent += leg.costUsd;
+    const record = (verdict) => legs.push({ sessionId: leg.sessionId, costUsd: leg.costUsd, denials: leg.denials, verdict });
+    if (leg.limit) {
+      record("rate-limited");
+      const waitMs = leg.limit.resetAt === null ? null : resetWaitMs(leg.limit.resetAt, now());
+      if (waitMs === null || waitMs > MAX_LIMIT_WAIT_MS || limitWaits >= LIMIT_WAITS) return end("rate-limited");
+      limitWaits += 1;
+      sleep(waitMs);
+      // A leg the limit stopped before its session started is re-run as it was; any other resumes its own session.
+      if (leg.sessionId) {
+        resume = leg.sessionId;
+        next = LIMIT_RESUME_PROMPT;
+      }
+      continue;
+    }
+    const { verdict, error = null } = classify({ leg });
+    record(verdict);
+    if (verdict === "error") return end("error", null, error);
+    if (verdict.startsWith("end:")) return end(verdict.slice("end:".length));
+    if (verdict === "next") {
+      resume = null;
+      next = CONTINUE_PROMPT;
+      continue;
+    }
+    const i = pickAnswer(answers, used, leg.text);
+    if (i === -1) return end("unanswered", leg.text);
+    used.add(i);
+    resume = leg.sessionId;
+    next = answers[i].reply;
+  }
+  return end("leg-cap");
+}
 
 /**
  * Drives one entry × arm to its outcome. Pure apart from `spawnLeg` and `readState`.
@@ -140,82 +222,45 @@ const round2 = (n) => Math.round(n * 100) / 100;
  *   (the leg it followed stays in `legs` and `usd`); every other outcome leaves it null
  */
 export function runEntryArm({
-  execute, prompt, answers, budgetUsd, spawnLeg, readState, readProgress = readState, readCheckpoints = () => 0, sleep = sleepSync, now = Date.now,
+  execute, prompt, answers, budgetUsd, spawnLeg, readState, readProgress = readState, readCheckpoints = () => 0, sleep, now,
 }) {
-  const legs = [];
-  const used = new Set();
+  // One note per spawned leg, in leg order: the phase it ran in and, once classified, its `classifyLeg` verdict.
+  const notes = [];
   let phase = "plan";
-  let resume = null;
-  let next = prompt;
-  let spent = 0;
   let stalledLegs = 0;
-  let limitWaits = 0;
-  const end = (outcome, question = null, error = null) => ({ outcome, usd: round2(spent), legs, question, error });
-  while (legs.filter((l) => l.verdict !== "rate-limited").length < legCapFor(execute)) {
-    if (spent >= budgetUsd) return end("budget-stop");
-    // A leg that never reports its cost (killed at --leg-timeout, or ended with no result event) may have spent up to the
-    // cap it ran under, so it is charged that cap: real spend stays within the budget however many legs die.
-    const cap = Math.max(budgetUsd - spent, MIN_LEG_BUDGET_USD);
-    const charged = (sessionId, reason) => {
-      spent += cap;
-      legs.push({ phase, sessionId, costUsd: cap, denials: 0, verdict: "error" });
-      return end("error", null, `${reason}; charged its $${cap.toFixed(2)} spend cap`);
-    };
-    const before = phase === "execute" ? progressKey(readProgress()) : null;
-    // A corrupt run id makes readCheckpoints throw; that ends this replay as an error with the spend so far kept, not the pass.
-    let checkpointsBefore = 0;
-    if (phase === "plan") try { checkpointsBefore = readCheckpoints(); } catch (err) { return end("error", null, err.message); }
-    let leg;
-    try { leg = parseLeg(spawnLeg({ prompt: next, resume, maxBudgetUsd: cap })); } catch (err) { return err.killed ? charged(null, err.message) : end("error", null, err.message); }
-    if (leg.costUsd === null) return charged(leg.sessionId, "the leg ended with no result event");
-    spent += leg.costUsd;
-    if (leg.limit) {
-      legs.push({ phase, sessionId: leg.sessionId, costUsd: leg.costUsd, denials: leg.denials, verdict: "rate-limited" });
-      const waitMs = leg.limit.resetAt === null ? null : resetWaitMs(leg.limit.resetAt, now());
-      if (waitMs === null || waitMs > MAX_LIMIT_WAIT_MS || limitWaits >= LIMIT_WAITS) return end("rate-limited");
-      limitWaits += 1;
-      sleep(waitMs);
-      // A leg the limit stopped before its session started is re-run as it was; any other resumes its own session.
-      if (leg.sessionId) {
-        resume = leg.sessionId;
-        next = LIMIT_RESUME_PROMPT;
-      }
-      continue;
-    }
+  let before = null;
+  let checkpointsBefore = 0;
+  const classify = ({ leg }) => {
     let checkpointed = false;
+    // A corrupt run id makes readCheckpoints throw; that ends this replay as an error with the spend so far kept, not the pass.
     if (phase === "plan") {
-      try { checkpointed = readCheckpoints() > checkpointsBefore; } catch (err) {
-        legs.push({ phase, sessionId: leg.sessionId, costUsd: leg.costUsd, denials: leg.denials, verdict: "error" });
-        return end("error", null, err.message);
-      }
+      try { checkpointed = readCheckpoints() > checkpointsBefore; } catch (err) { return { verdict: "error", error: err.message }; }
     }
     const verdict = classifyLeg({ phase, stateText: readState(), leg, checkpointed });
-    legs.push({ phase, sessionId: leg.sessionId, costUsd: leg.costUsd, denials: leg.denials, verdict });
-    if (verdict === "error") return end("error");
-    if (verdict === "no-go") return end("no-go");
-    if (verdict === "checkpoint") {
-      resume = null;
-      next = CONTINUE_PROMPT;
-      continue;
-    }
-    if (verdict === "done" && (phase === "execute" || !execute)) return end(phase === "plan" ? "planned" : "executed");
+    notes.at(-1).verdict = verdict;
+    if (verdict === "error") return { verdict };
+    if (verdict === "no-go") return { verdict: "end:no-go" };
+    if (verdict === "checkpoint") return { verdict: "next" };
+    if (verdict === "done" && (phase === "execute" || !execute)) return { verdict: phase === "plan" ? "end:planned" : "end:executed" };
+    // A gate question is not an idle leg: like any verdict but a `next` that moved nothing, it resets the count.
     if (phase === "execute") {
       stalledLegs = verdict === "next" && progressKey(readProgress()) === before ? stalledLegs + 1 : 0;
-      if (stalledLegs >= STALL_LEGS) return end("stalled");
+      if (stalledLegs >= STALL_LEGS) return { verdict: "end:stalled" };
     }
-    if (verdict === "done" || verdict === "next") {
-      phase = "execute";
-      resume = null;
-      next = CONTINUE_PROMPT;
-      continue;
-    }
-    const i = pickAnswer(answers, used, leg.text);
-    if (i === -1) return end("unanswered", leg.text);
-    used.add(i);
-    resume = leg.sessionId;
-    next = answers[i].reply;
-  }
-  return end("leg-cap");
+    if (verdict === "question") return { verdict };
+    phase = "execute";
+    return { verdict: "next" };
+  };
+  const result = runLegs({
+    prompt, answers, budgetUsd, legCap: legCapFor(execute), classify, sleep, now,
+    spawnLeg: (args) => {
+      before = phase === "execute" ? progressKey(readProgress()) : null;
+      if (phase === "plan") checkpointsBefore = readCheckpoints();
+      notes.push({ phase });
+      return spawnLeg(args);
+    },
+  });
+  return { ...result, legs: result.legs.map((l, i) => ({ phase: notes[i].phase, ...l, verdict: notes[i].verdict ?? l.verdict })) };
 }
 
 /**
@@ -241,10 +286,11 @@ export const specSource = ({ repoPath, specPath }) => (isAbsolute(specPath) ? sp
 
 /**
  * A scratch clone of `repoPath` on `BENCH_BASE_BRANCH` at `baseSha`, with the entry's spec copied in. A clone, not a
- * worktree: a replay's execution leg cuts branches, which must never land in the source repo.
- * @returns {{dir: string, specRel: string}}
+ * worktree: a replay's execution leg cuts branches, which must never land in the source repo. `defaultBranch`, when
+ * given, is also set to `baseSha`: the clone has no remote, so a driver resolves the default branch from local ones.
+ * @returns {{dir: string, specRel: string|null}} `specRel` is null when no `specPath` is given
  */
-export function cutClone({ repoPath, baseSha, specPath, parent }) {
+export function cutClone({ repoPath, baseSha, specPath, parent, defaultBranch }) {
   const dir = join(parent, "repo");
   const git = (args) => {
     const r = spawnSync("git", args, { encoding: "utf8" });
@@ -254,6 +300,8 @@ export function cutClone({ repoPath, baseSha, specPath, parent }) {
   git(["-C", dir, "checkout", "--quiet", "-B", BENCH_BASE_BRANCH, baseSha]);
   // A replay must not be able to push to, or fetch from, the repo it was cut from.
   git(["-C", dir, "remote", "remove", "origin"]);
+  if (defaultBranch && defaultBranch !== BENCH_BASE_BRANCH) git(["-C", dir, "branch", "--quiet", "--force", defaultBranch, baseSha]);
+  if (!specPath) return { dir, specRel: null };
   const specRel = isAbsolute(specPath) ? `docs/superpowers/specs/${basename(specPath)}` : specPath;
   const source = specSource({ repoPath, specPath });
   mkdirSync(join(dir, specRel, ".."), { recursive: true });
@@ -308,7 +356,7 @@ function replay({ entry, arm, answers, budgetUsd, out, pluginDir, model, setting
   let dir;
   let specRel;
   try { ({ dir, specRel } = cutClone({ ...entry, parent: makeTempDir("plan-bench-") })); } catch (err) { return fail(err); }
-  const legEnv = { ...Object.fromEntries(Object.entries(env).filter(([key]) => !DRIVER_ENV.includes(key))), DEVCYCLE_RUNS_DIR: join(out, "runs"), CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS: "0" };
+  const childEnv = legEnv(env, join(out, "runs"));
   const statePath = join(dir, ".devcycle", "state.md");
   const ledgerPath = join(dir, ".devcycle", "ledger.md");
   const readIfThere = (path) => (existsSync(path) ? readFileSync(path, "utf8") : "");
@@ -329,7 +377,7 @@ function replay({ entry, arm, answers, budgetUsd, out, pluginDir, model, setting
       sleepSync(ms);
     },
     spawnLeg: ({ prompt, resume, maxBudgetUsd }) => {
-      const stdout = spawn(legArgs({ prompt, resume, pluginDir, settings: settingsFor(arm), model, maxBudgetUsd }), { cwd: dir, env: legEnv });
+      const stdout = spawn(legArgs({ prompt, resume, pluginDir, settings: settingsFor(arm), model, maxBudgetUsd }), { cwd: dir, env: childEnv });
       writeFileSync(join(out, `leg-${++n}.jsonl`), stdout);
       return stdout;
     },
