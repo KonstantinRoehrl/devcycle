@@ -154,6 +154,7 @@ function awaitCapture({ root, ledger, task, phase }) {
   const gate = taskGate(ledger, task);
   const evidenceClass = gate?.evidenceClass ?? "<class>";
   const { rel, abs, marker, asked } = capturePaths(root, task, phase);
+  const partial = `${abs}.partial`;
   const started = Date.now();
   let since = null;
   for (;;) {
@@ -161,12 +162,18 @@ function awaitCapture({ root, ledger, task, phase }) {
     if (m) {
       since = Date.parse(m.startedAt);
       if (!Number.isInteger(m.pid) || !alive(m.pid))
-        throw new Error(`the ${phase} capture for task ${task} died (pid ${m.pid} is gone, its marker left behind)${existsSync(`${abs}.partial`) ? ` — its output so far is in ${rel}.partial` : ""} — re-run the capture in the foreground`);
+        throw new Error(`the ${phase} capture for task ${task} died (pid ${m.pid} is gone, its marker left behind)${existsSync(partial) ? ` — its output so far is in ${rel}.partial` : ""} — re-run the capture in the foreground`);
     } else {
       const floor = since ?? currentDispatchStartMs(root, task);
       const isCurrent = (file) => existsSync(file) && (floor === null || statSync(file).mtimeMs >= floor);
-      if (isCurrent(abs)) break;
+      // A failed rerun of the before stays in the `.partial`, beside the finished one it did not replace.
+      const failedRerun = phase === "before" && isCurrent(partial);
+      if (!failedRerun && isCurrent(abs)) break;
       if (Date.now() - started >= AWAIT_START_GRACE_MS) {
+        if (failedRerun) {
+          const why = readCapture(readFileSync(partial, "utf8")).failure ?? "it did not finish";
+          throw new Error(`the ${phase} capture for task ${task} failed: ${why} — its output is in ${rel}.partial`);
+        }
         if (since !== null) throw new Error(`the ${phase} capture for task ${task} ended without writing ${rel} — re-run the capture in the foreground`);
         // A reused before writes nothing to wait for. Asked only after the grace, so a capture still
         // starting up is not answered for.
@@ -209,20 +216,25 @@ export function captureEvidence(argv, cwd = process.cwd()) {
     throw new UsageError(`no gate command resolves for task ${task} (no plan in the ledger, or no gate for this task in it) — pass --cmd`);
   if (/[\r\n]/.test(cmd)) throw new UsageError("--cmd must be one line: the capture's header holds it on its first line");
   const reused = phase === "before" ? reusableBefore(root, beforeFacts(ledger, task, gate, cmd)) : null;
-  const { rel, marker, asked } = capturePaths(root, task, phase);
+  const { rel, abs, marker, asked } = capturePaths(root, task, phase);
   if (reused) {
     atomicWrite(asked, JSON.stringify({ cmd }) + "\n");
     return reportLines(phase, gate.evidenceClass, cmd, reused, 0);
   }
   mkdirSync(dirname(marker), { recursive: true });
   atomicWrite(marker, JSON.stringify({ pid: process.pid, startedAt: new Date().toISOString(), cmd }) + "\n");
+  // Once files are edited a before cannot be taken again, so a failed rerun must not replace a finished one.
+  const keepOnError = phase === "before" && existsSync(abs) && readCapture(readFileSync(abs, "utf8")).status !== null;
   let run;
   try {
-    run = captureToFile(root, rel, root, cmd);
+    run = captureToFile(root, rel, root, cmd, { keepOnError });
   } finally {
     rmSync(marker, { force: true });
   }
-  if (run.error) throw new Error(`the ${phase} capture failed: ${run.error} — its output is in ${rel}`);
+  if (run.error) {
+    const where = keepOnError ? `${rel}.partial; the finished ${rel} is left as it was` : rel;
+    throw new Error(`the ${phase} capture failed: ${run.error} — its output is in ${where}`);
+  }
   // The class comes from the plan; a task no plan resolves keeps a placeholder the evidence check rejects.
   return reportLines(phase, gate?.evidenceClass ?? "<class>", cmd, rel, run.status);
 }

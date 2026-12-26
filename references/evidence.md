@@ -75,7 +75,7 @@ Every class's brief also carries the report's tail length: `<N>` is 20, pinned i
 - Every `-before.txt`/`-after.txt`/`-red.txt` capture is written by
   `node "${CLAUDE_PLUGIN_ROOT}/scripts/capture-evidence.mjs" --task <task-id> --phase before|after|red [--cmd "<command>"]`,
   never by a hand-written redirect. It runs the command through `sh -c`, writes
-  `# devcycle-cmd: <the string it ran>`, the combined output and `# exit <n>`, with the run's wall time as `# devcycle-duration-ms: <n>` right before the exit line; a run killed by a signal or unable to start ends with `# devcycle-capture-error: <message>`, and `--await` reports it, and prints the
+  `# devcycle-cmd: <the string it ran>`, the combined output and `# exit <n>`, with its wall time as `# devcycle-duration-ms: <n>` before the exit line; a run killed by a signal or unable to start ends with `# devcycle-capture-error: <message>`, and `--await` reports it (a failed before rerun stays `.partial`) and prints the
   report lines to copy; `cmd:` is its printed string, byte for byte. Without `--cmd` it runs the
   task's gate command: a convention task's parenthetical, any other task's plan-header
   `**Verification gate:**`. `--cmd` is required for `red` and for a task no plan names (`fast`). **Before and after**, a reused `convention` before aside:

@@ -89,8 +89,8 @@ test("a report built from the helper's printed lines passes the evidence check a
   assert.equal(r.status, 0, r.stderr);
 });
 
-const awaitCapture = (repo, env = {}) =>
-  spawnSync(process.execPath, [SCRIPT, "--await", "--task", "3", "--phase", "after"], { cwd: repo, encoding: "utf8", env: { ...process.env, ...env } });
+const awaitCapture = (repo, env = {}, phase = "after") =>
+  spawnSync(process.execPath, [SCRIPT, "--await", "--task", "3", "--phase", phase], { cwd: repo, encoding: "utf8", env: { ...process.env, ...env } });
 const marker = (repo) => join(repo, ".devcycle/evidence/3-after.running");
 
 test("--await blocks until a background capture finishes, then prints the lines a foreground capture prints", async () => {
@@ -226,6 +226,60 @@ test("--await reports a capture's error footer, and a dead capture names its par
   const dead = awaitCapture(repo2);
   assert.equal(dead.status, 1);
   assert.match(dead.stderr, /died .*its output so far is in \.devcycle\/evidence\/3-after\.txt\.partial/);
+});
+
+const run = (repo, phase, cmd) => capture(repo, ["--task", "3", "--phase", phase, "--cmd", cmd]);
+const KILLED = "echo half; kill -TERM $$";
+const partialBefore = (repo) => join(repo, ".devcycle/evidence/3-before.txt.partial");
+
+test("a killed rerun of a before keeps the finished one, and it and --await report the failure", { skip: process.platform === "win32" && "POSIX only: a signal kill is not a Windows exit" }, () => {
+  const repo = checkout();
+  assert.equal(run(repo, "before", "echo baseline").status, 0);
+  const finished = evidence(repo, "3-before.txt");
+  const killed = run(repo, "before", KILLED);
+  assert.equal(killed.status, 1);
+  assert.equal(evidence(repo, "3-before.txt"), finished);
+  assert.match(evidence(repo, "3-before.txt.partial"), /\nhalf\n[\s\S]*\n# devcycle-capture-error: killed by SIGTERM\n$/);
+  assert.match(killed.stderr, /before capture failed: killed by SIGTERM — its output is in \.devcycle\/evidence\/3-before\.txt\.partial; the finished \.devcycle\/evidence\/3-before\.txt is left as it was$/m);
+  const waited = awaitCapture(repo, { DEVCYCLE_AWAIT_START_GRACE_MS: "300" }, "before");
+  assert.equal(waited.status, 1, waited.stdout);
+  assert.match(waited.stderr, /before capture for task 3 failed: killed by SIGTERM — its output is in \.devcycle\/evidence\/3-before\.txt\.partial$/m);
+  assert.equal(run(repo, "before", "echo again").status, 0);
+  assert.equal(existsSync(partialBefore(repo)), false, "a finished rerun leaves no partial");
+  assert.equal(awaitCapture(repo, {}, "before").stdout, "- Evidence: green-green | cmd: echo again\n- Before: .devcycle/evidence/3-before.txt (exit 0)\n");
+});
+
+test("--await that watched a before rerun die does not answer with the finished one", { skip: process.platform === "win32" && "POSIX only: a signal kill is not a Windows exit" }, async () => {
+  const repo = checkout();
+  assert.equal(run(repo, "before", "echo baseline").status, 0);
+  const background = spawn(process.execPath, [SCRIPT, "--task", "3", "--phase", "before", "--cmd", `sleep 1; ${KILLED}`], { cwd: repo });
+  const backgroundDone = new Promise((done) => background.on("close", done));
+  while (!existsSync(join(repo, ".devcycle/evidence/3-before.running"))) await new Promise((tick) => setTimeout(tick, 20));
+  const waited = awaitCapture(repo, { DEVCYCLE_AWAIT_START_GRACE_MS: "300" }, "before");
+  assert.equal(await backgroundDone, 1);
+  assert.equal(waited.status, 1, waited.stdout);
+  assert.match(waited.stderr, /before capture for task 3 failed: killed by SIGTERM/);
+});
+
+test("only a finished before is kept: a failed one and an after are replaced by a killed rerun", { skip: process.platform === "win32" && "POSIX only: a signal kill is not a Windows exit" }, () => {
+  const repo = checkout();
+  run(repo, "before", "echo first; kill -TERM $$");
+  run(repo, "before", KILLED);
+  assert.match(evidence(repo, "3-before.txt"), /^half$/m);
+  assert.equal(existsSync(partialBefore(repo)), false);
+  run(repo, "after", "echo baseline");
+  run(repo, "after", KILLED);
+  assert.match(evidence(repo, "3-after.txt"), /^half$/m);
+  assert.equal(existsSync(join(repo, ".devcycle/evidence/3-after.txt.partial")), false);
+});
+
+test("captureToFile with keepOnError leaves the file when the command cannot spawn", () => {
+  const root = makeTempDir("capture-keep-");
+  writeInto(root, "kept.txt", "earlier\n");
+  const result = captureToFile(root, "kept.txt", join(root, "no-such-dir"), "true", { keepOnError: true });
+  assert.equal(result.status, null);
+  assert.equal(readFileSync(join(root, "kept.txt"), "utf8"), "earlier\n");
+  assert.match(readFileSync(join(root, "kept.txt.partial"), "utf8"), /^# devcycle-capture-error: cannot run "true": /m);
 });
 
 test("gateImplies: only exact && segments of a gate with no shell state imply a command", () => {
