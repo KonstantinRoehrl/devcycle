@@ -16,7 +16,9 @@ import { sleepSync } from "./sleep.mjs";
 const { isWindows, processStartTime, readBootId, readMachineId } = platformLayer;
 
 export const DRIVE_LOCK_REL = ".devcycle/drive.lock";
-const RECLAIM_WAIT_MS = 2000;
+// Every look at another starter is a process query, on Windows a PowerShell start that alone may take
+// 15 s (workflows/lib/platform.js), so a shorter wait gives up on a starter that is only slow.
+const RECLAIM_WAIT_MS = 15_000;
 const POLL_MS = 10;
 
 const lockPath = (toplevel) => join(toplevel, DRIVE_LOCK_REL);
@@ -153,13 +155,15 @@ export function acquireDriveLock(toplevel, { statePath, logPath, tokenHash = nul
   mkdirSync(dirname(path), { recursive: true });
   const deadline = Date.now() + RECLAIM_WAIT_MS;
   for (;;) {
+    // Read before the pass, so a pass whose own process query outlasted the wait is followed by one more.
+    const lastTry = Date.now() >= deadline;
     if (publish(path, content)) return { ok: true, lock };
     const raw = readRaw(path);
     if (raw === null) continue; // released between the link and the read
     const holder = parseHolder(raw);
     if (isLive(holder)) return { ok: false, holder };
     if (reclaim(path, raw, lock)) continue;
-    if (Date.now() >= deadline) throw new Error(`drive-lock: another starter has been reclaiming ${path} for ${RECLAIM_WAIT_MS} ms`);
+    if (lastTry) throw new Error(`drive-lock: another starter has been reclaiming ${path} for ${RECLAIM_WAIT_MS} ms`);
     sleepSync(POLL_MS);
   }
 }

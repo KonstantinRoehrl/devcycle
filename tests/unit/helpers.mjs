@@ -47,6 +47,10 @@ export function gitInit(dir, args = []) {
   sh("git", ["config", "core.autocrlf", "false"], { cwd: dir });
 }
 
+// A pid no process has: far above what Linux, macOS or Windows hands out. The pid of a process that has
+// just exited will not do, because Windows soon gives it to another.
+export const deadPid = () => 2147483644;
+
 // Throwaway git repo with one empty root commit on main.
 export function makeRepo() {
   const dir = makeTempDir("devcycle-test-repo-");

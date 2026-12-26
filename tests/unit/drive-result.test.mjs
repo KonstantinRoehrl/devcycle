@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
 import { hostname } from "node:os";
 import { join } from "node:path";
-import { spawn, spawnSync } from "node:child_process";
+import { spawn } from "node:child_process";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { processStartTime } from "../../scripts/file-lock.mjs";
 import { acquireDriveLock, DRIVE_LOCK_REL, readDriveLockHolder } from "../../scripts/drive-lock.mjs";
@@ -13,7 +13,7 @@ import {
   cappedTasks, classifyDrive, driverMayRun, HANDLED_REL, holderLiveness, holderRunning, markResultHandled, noProgressEndsAfter, readDriveResult,
   readHandledResult, RESULT_REL, RESUMABLE, writeCrashedResult, writeDriveResult,
 } from "../../scripts/drive-result.mjs";
-import { slowTier } from "./helpers.mjs";
+import { deadPid, slowTier } from "./helpers.mjs";
 
 function cycle(stage = "execution") {
   const root = makeTempDir("drive-result-");
@@ -26,7 +26,7 @@ const writeLock = (root, fields) =>
   writeFileSync(join(root, DRIVE_LOCK_REL), JSON.stringify({ hostname: hostname(), state: ".devcycle/state.md", log: ".devcycle/drive.log", ...fields }));
 const live = () => ({ pid: process.pid, startTime: processStartTime(process.pid) });
 // A child that has exited and been reaped: its pid names no process.
-const dead = () => ({ pid: spawnSync(process.execPath, ["-e", ""]).pid, startTime: processStartTime(process.pid) });
+const dead = () => ({ pid: deadPid(), startTime: processStartTime(process.pid) });
 const reused = () => ({ pid: process.pid, startTime: "Thu Jan  1 00:00:00 1970" });
 const result = (fields = {}) => ({
   code: 1, outcome: "failed", reason: null, task: null, detail: "", startedAt: "2026-10-13T00:00:00Z",

@@ -1,16 +1,14 @@
 // scripts/drive-watcher.mjs: which session watches an unattended run, and that session's last usage record.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { SYNTHETIC_MODEL } from "../../scripts/depth-probe.mjs";
 import { processStartTime } from "../../scripts/file-lock.mjs";
 import { CACHE_LIFETIME_MS, WATCHER_FILE, cacheWindow, driverTier, liveWatcher, registerWatcher, sessionTranscript, unregisterWatcher, watcherPath } from "../../scripts/drive-watcher.mjs";
-import { slowTier } from "./helpers.mjs";
+import { deadPid, slowTier } from "./helpers.mjs";
 
-const deadPid = () => Number(spawnSync(process.execPath, ["-e", "process.stdout.write(String(process.pid))"], { encoding: "utf8" }).stdout);
 function cycle() {
   const root = makeTempDir("drive-watcher-");
   mkdirSync(join(root, ".devcycle"));
