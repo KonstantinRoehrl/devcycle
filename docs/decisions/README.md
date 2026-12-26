@@ -67,18 +67,20 @@ The second one conflicts with the data above, and the user chose the local data.
 
 **Published figures dropped:**
 
+A figure was kept only if it was measured on a current model, meaning one released in 2026. Most rows below are older; CAID and AgenticFlict are out for other reasons, given in their rows.
+
 | Source | Why |
 | --- | --- |
-| SWE-Bench Pro, success falls as files rise | Opus 4.1 and GPT-5, 2025 |
-| SWE-Bench Mobile, 18% against 2% | late-2025 models such as Opus 4.5 and GPT 5.2, one iOS codebase |
-| METR, about 50 minutes | Claude 3.7 Sonnet, and measured in human time |
-| CAID, +25.6% and +14.7% | both on MiniMax 2.5; Claude Sonnet 4.5 gained about 6 points at 2 and 4 times the cost |
-| MAST, +15.6% | a system traced on GPT-4o |
-| ADaPT | text games and web tasks, 2023 |
-| Agentless | SWE-bench Lite, 2024 |
-| AgenticFlict, 27.67% | conflicts between unrelated pull requests |
-| Anthropic, long-running harnesses | Opus 4.5, a whole app from one prompt |
-| Anthropic, multi-agent research | Opus 4 and Sonnet 4, web research |
+| SWE-Bench Pro, success falls as files rise | measured on Opus 4.1 and GPT-5, 2025 |
+| SWE-Bench Mobile, 18% against 2% | measured on late-2025 models such as Opus 4.5 and GPT 5.2, on one iOS codebase |
+| METR, about 50 minutes | measured on Claude 3.7 Sonnet, and in human task time, which a plan does not hold |
+| CAID, +25.6% and +14.7% | both gains are on MiniMax 2.5, not a Claude model; Claude Sonnet 4.5 (2025) gained about 6 points, at 2 and 4 times the cost |
+| MAST, +15.6% | measured on one multi-agent system, ChatDev, traced on GPT-4o |
+| ADaPT | tested on text games and web tasks, 2023 |
+| Agentless | tested on SWE-bench Lite, 2024 |
+| AgenticFlict, 27.67% | counts conflicts between unrelated pull requests, not between parallel tasks |
+| Anthropic, long-running harnesses | Opus 4.5 (2025), building a whole app from one prompt, not a planned task |
+| Anthropic, multi-agent research | Opus 4 and Sonnet 4, on web research |
 
 The planning rules the issue quotes from superpowers, BMAD-METHOD, spec-kit, claude-task-master, Kiro, GSD, Codex, Cognition and Claude Code's agent teams come without a measurement. BMAD-METHOD's "roughly 500 changed lines (excluding tests)" agrees with the bound but is no evidence for it.
 
