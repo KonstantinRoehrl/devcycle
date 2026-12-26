@@ -19,7 +19,7 @@ Phase 1 of #669: the decision only. No rule or script enforces it yet; that is p
 
 **Why:** in devcycle's own runs, reviewers reject larger changes more often, and the number of files makes no difference.
 
-**Measured** on 907 tasks from 157 runs, 2026-08-16 to 2026-12-26: run records joined to each task's commits. Implementers ran on Sonnet 5.5 (471 tasks), Opus 5.5 (137), Sonnet 5.6 (82), Sonnet 5 (77), Opus 4.8 (53), Opus 5 (22) and Haiku 4.5 (3); 62 recorded only an alias. "Rejected" is the reviewer's first verdict; a round lost to a red gate is not counted. Brackets are 95% intervals.
+**Measured** on 907 tasks from 157 runs, 2026-08-16 to 2026-12-26: run records joined to each task's commits. The scan was a one-off on one machine; neither it nor the run records are in the repository. It kept numbered plan tasks that have an implementer dispatch and a review verdict on record, and whose recorded commits all resolve, are shared with no other task and touch a file outside `docs/superpowers/` (paths left out of the sizes). Implementers ran on Sonnet 5.5 (471 tasks), Opus 5.5 (137), Sonnet 5.6 (82), Sonnet 5 (77), Opus 4.8 (53), Opus 5 (22) and Haiku 4.5 (3); 62 recorded only an alias. "Rejected" is the reviewer's first verdict; a round lost to a red gate is not counted. Brackets are 95% intervals.
 
 | Rejected | At or below | Above |
 | --- | --- | --- |
