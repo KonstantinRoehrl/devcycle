@@ -11,7 +11,7 @@ import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { nextReviewRound, parseLedgerLine, taskEntries } from "../../scripts/task-ledger.mjs";
 import {
   DEATH_CAP, DISPATCH_ENDED, HOLD_CAP, HOLD_GRACE_MS, QUIET_MS, UNBOUND_MS, deathRoute, deathsOf, dispatchHealth, endedOutcome, endedRole, formatDispatch, lastMilestone,
-  currentDispatchStartMs, holdReason, holdStop, markEnded, markStopped, readTranscript, recordDeath, recordRunning, WAIT_MAX_MS, waitForDispatches,
+  currentDispatchStartMs, holdReason, holdStop, markEnded, markStopped, readTranscript, recordDeath, recordRunning, unfinishedAttempts, WAIT_MAX_MS, waitForDispatches,
 } from "../../scripts/dispatch-health.mjs";
 import { makeRepo, PLUGIN_DIR, spacedPluginCopy, writeInto } from "./helpers.mjs";
 
@@ -492,4 +492,67 @@ test("a hold names its command by this plugin's own root, quoted so a root conta
   const backgroundTasks = [{ id: "b1", type: "shell", status: "running", command: 'node "/x/scripts/capture-evidence.mjs" --task 5 --phase after' }];
   const command = spaced.holdReason({ task: "5", holds: 1, backgroundTasks }).match(/`(node [^`]+)`/)[1];
   assert.equal(command, `node "${platform.toPosixPath(plugin)}/scripts/capture-evidence.mjs" --await --task 5 --phase after`);
+});
+
+// #540, #623: what scripts/attempt-note.mjs tells the next attempt is read from the one that died.
+test("readTranscript keeps the last thing the agent said, and an API error only where it ended the transcript", () => {
+  const cutOff = readTranscript(FIX("api-error"));
+  assert.deepEqual([cutOff.lastText, cutOff.endError], [null, cutOff.apiError], "the platform's error is not the agent's message");
+  const said = readTranscript(FIX("final-text"));
+  assert.deepEqual([typeof said.lastText, said.endError], ["string", null]);
+  const recovered = join(makeTempDir("dispatch-health-recovered-"), "agent-r1.jsonl");
+  writeFileSync(recovered, readFileSync(FIX("api-error"), "utf8").trimEnd() + "\n" + JSON.stringify({
+    type: "assistant", timestamp: "2026-11-21T18:00:00.000Z", message: { role: "assistant", stop_reason: "end_turn", content: [{ type: "text", text: "Carrying on." }] },
+  }) + "\n");
+  const after = readTranscript(recovered);
+  assert.deepEqual([after.lastText, after.endError, after.apiError === null], ["Carrying on.", null, false]);
+});
+
+const dispatchedAt = (retry, round = 0) =>
+  `- [2026-10-28T08:0${retry}:00Z] task=5 event=dispatched outcome=model x ref=.devcycle/briefs/5-implementer.md key=5/dispatched/${round}/${retry}\n`;
+const attemptsOf = (w) => unfinishedAttempts({ root: w.root, task: "5", env: w.env });
+const secondAttempt = (w, record = { startedAt: "2026-10-28T08:01:00Z", sessionId: SID }) => {
+  writeInto(w.root, ".devcycle/ledger.md", PREAMBLE + DISPATCHED + dispatchedAt(1));
+  writeInto(w.root, ".devcycle/dispatch/5-implementer-0-1.json", JSON.stringify(record) + "\n");
+};
+
+test("unfinishedAttempts binds a dead dispatch whose record never got its agent id, and writes nothing back", () => {
+  const w = world({ agents: { a1: "pending-tool" } });
+  const attempts = attemptsOf(w);
+  assert.equal(attempts.length, 1);
+  const [only] = attempts;
+  assert.deepEqual([only.round, only.retry, only.startedAt, only.launched, only.transcript.toolUses], [0, 0, "2026-10-28T08:00:00Z", true, 2]);
+  assert.equal("agentId" in JSON.parse(readFileSync(join(w.root, ".devcycle/dispatch/5-implementer-0-0.json"), "utf8")), false);
+});
+
+test("unfinishedAttempts stops at the last dispatch that wrote its report, and an earlier round's report is not a later dispatch's", () => {
+  const w = world({ agents: { a1: "handback" } });
+  secondAttempt(w);
+  const report = join(w.root, ".devcycle/reports/5.md");
+  writeInto(w.root, ".devcycle/reports/5.md", "report\n");
+  utimesSync(report, new Date(T0 + 30_000), new Date(T0 + 30_000));
+  assert.deepEqual(attemptsOf(w).map((a) => a.retry), [1], "written before the second dispatch started");
+  utimesSync(report, new Date(T0 + 90_000), new Date(T0 + 90_000));
+  assert.deepEqual(attemptsOf(w), []);
+});
+
+test("unfinishedAttempts tells a dispatch that never launched from one whose transcript cannot be read", () => {
+  const w = world({ agents: { a1: "pending-tool" } });
+  secondAttempt(w);
+  assert.deepEqual(attemptsOf(w).map((a) => [a.retry, a.launched]), [[1, false], [0, true]], "the second dispatch started after the only agent");
+  // An agent that started after both belongs to the newest: the dispatch before it never launched.
+  const late = agentFile(w, "a1");
+  writeFileSync(late, readFileSync(late, "utf8").replaceAll("T08:00:0", "T08:01:0"));
+  assert.deepEqual(attemptsOf(w).map((a) => [a.retry, a.launched]), [[1, true], [0, false]]);
+  secondAttempt(w, { startedAt: "2026-10-28T08:01:00Z", sessionId: "gone" });
+  assert.deepEqual(attemptsOf(w).map((a) => [a.retry, a.launched, a.transcript === null])[0], [1, null, true]);
+});
+
+test("the dispatch and health scripts do not import each other, directly or through another script", () => {
+  const imports = (rel) => [...readFileSync(join(PLUGIN_DIR, "scripts", rel), "utf8").matchAll(/^(?:import|export)\b[^;]*?from "\.\/([\w-]+\.mjs)";/gm)].map((m) => m[1]);
+  const seen = new Set();
+  const walk = (rel) => { if (!seen.has(rel)) { seen.add(rel); imports(rel).forEach(walk); } };
+  walk("dispatch-health.mjs");
+  assert.ok(seen.has("dispatch-paths.mjs"), "the walk follows imports");
+  assert.equal(seen.has("task-dispatch.mjs"), false);
 });

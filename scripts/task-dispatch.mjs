@@ -23,6 +23,7 @@ import { baseProofState } from "./base-proof.mjs";
 import { PLUGIN_ROOT_PLACEHOLDER } from "./citation-grammar.mjs";
 import { restartedFromSweep } from "./cycle-format.mjs";
 import { resolveDepth } from "./depth-probe.mjs";
+import { briefPathFor, dispatchRecordPath, roundFindingsPath } from "./dispatch-paths.mjs";
 import { holdsDriveToken } from "./drive-lock.mjs";
 import { decidingRow } from "./drive-row.mjs";
 import { isMain } from "./is-main.mjs";
@@ -47,10 +48,6 @@ const FLAGS = {
 const ROLES = new Set(["implementer", "reviewer"]);
 const LESSONS_LINE_RE = /^\*\*Lessons:\*\*.*$/m;
 const LESSONS_HEADER = "**Lessons:** (pull a full record with a line's --lesson hint only if you are about to work in the area it names; a concern line carries none and is self-contained)";
-
-// The brief's path for a dispatch: dispatch-health.mjs binds a subagent's transcript to its dispatch by
-// finding this path in the dispatch prompt.
-export const briefPathFor = (task, role, round) => `.devcycle/briefs/${task}-${role}${round ? `-round-${round}` : ""}.md`;
 
 // Where the before/after capture rule lives: every gated brief cites it rather than restating it.
 const BEFORE_AFTER_OWNER = "references/evidence.md § File-backed evidence owns the before/after rule";
@@ -79,12 +76,6 @@ function briefTail(gate, captureCmd) {
   const gateTail = gate ? (captureCmd ? `**Gate command:** \`${gate.cmd}\`\n` : gateLine(gate.cmd, gate.evidenceClass)) : "";
   return gateTail || captureCmd ? `\n${gateTail}${captureCmd ? captureLines(captureCmd) : ""}` : "";
 }
-
-// The round's findings path, as references/delegation.md names it: the reviewer writes its verdict
-// there, and task-verdict reads it back.
-export const roundFindingsPath = (task, round) => `.devcycle/findings/${task}-round-${round}.md`;
-
-const dispatchRecordPath = (task, role, round, retry) => `.devcycle/dispatch/${task}-${role}-${round}-${retry}.json`;
 
 // A dispatch's start record, or null with none.
 export function readDispatchRecord(root, { task, role, round, retry }) {
