@@ -63,7 +63,7 @@ Rejections per 1,000 changed lines do not fall with smaller tasks: 0.29 for task
 | Agents match the reference up to about 5 files, then change too few ([2608.09802](https://arxiv.org/html/2608.09802)) | Sonnet 4.6 and Kimi-K2.5, multi-file coding, 2026 | the case against having no file limit |
 | 16 agents were stuck on one task until it was divided by file ([Anthropic](https://www.anthropic.com/engineering/building-c-compiler)) | Opus 4.6, coding, 2026 | split where the work separates |
 
-The second one conflicts with the data above, and the user chose the local data. A likely reason for the difference, not tested: those agents had to find the files, while a devcycle brief lists them.
+The second one conflicts with the data above, and the user chose the local data. The paper's own reading is that the agents did not fail to find the right files: they often edited the core files and stopped short of peripheral call sites, documentation, configuration files and test fixtures that needed the same change.
 
 **Published figures dropped:**
 
