@@ -99,6 +99,7 @@ function fixture() {
     result(32, 55, "b1"),
     said(32, 58),
   ]));
+  writeFileSync(join(project, S_DRV_B, "subagents", "agent-rv1.jsonl"), jsonl([userText(36, 30, "review"), said(38, 0)]));
   return { runsDir, configDir, env: { ...process.env, CLAUDE_CONFIG_DIR: configDir } };
 }
 
@@ -170,7 +171,7 @@ test("tool calls, Stop and SubagentStop counts map through hooks.json to calls p
   const r1 = r1Of(mine({ runsDir, env }));
   assert.deepEqual(r1.stages.execution.toolCalls, { Bash: 3, Agent: 1 });
   assert.equal(r1.stages.execution.stops, 1);
-  assert.equal(r1.stages.execution.subagents, 1);
+  assert.equal(r1.stages.execution.subagents, 2);
   assert.deepEqual(r1.toolCalls, { Bash: 4, AskUserQuestion: 1, Read: 1, Write: 1, Agent: 1 });
   const calls = (event, script) => r1.hookCalls.filter((h) => h.event === event && h.script === script).reduce((n, h) => n + h.calls, 0);
   assert.equal(calls("PreToolUse", "block-destructive-git.mjs"), 4);
@@ -181,7 +182,7 @@ test("tool calls, Stop and SubagentStop counts map through hooks.json to calls p
   assert.equal(calls("PostToolUse", "process-sensor.mjs"), 5);
   assert.equal(calls("PostToolUse", "answer-recorder.mjs"), 1);
   assert.equal(calls("Stop", "proceed-guard.mjs"), 1);
-  assert.equal(calls("SubagentStop", "dispatch-sensor.mjs"), 1);
+  assert.equal(calls("SubagentStop", "dispatch-sensor.mjs"), 2);
   assert.equal(hookCalls(HOOKS, { Monitor: 2 }, { stops: 0, subagents: 0 }).find((h) => h.event === "PostToolUse" && h.script === "process-sensor.mjs").calls, 2);
 });
 
@@ -193,6 +194,8 @@ test("a run whose transcripts are missing reads unknown, never zero, and the agg
   assert.equal(r4.stages.execution.userWaitMs, null);
   assert.equal(r4.stages.execution.machine.captureMs, null);
   assert.equal(r4.stages.execution.reviewRoundsMs, null);
+  assert.equal(r4.stages.execution.waitSpans, null);
+  assert.deepEqual(r4.stages.execution.windows, [[T0, T0 + 60 * 60_000]]);
   assert.deepEqual(res.aggregate.execution.wallMs, { median: 2_700_000, p90: 3_600_000, n: 2 });
   assert.deepEqual(res.aggregate.execution.userWaitMs, { median: 420_000, p90: 420_000, n: 1 });
   assert.match(renderMine(res), /unknown/);
@@ -291,7 +294,7 @@ test("concurrent machine items count once toward agent work: parallel captures n
 test("agent work is unknown, never negative or zero, when a remainder cannot be computed", () => {
   const records = [userText(10, 0, "go"), said(10, 30), said(30, 0)];
   const unplaced = scenario({ from: 10, to: 30, sessions: [{ records }], rows: [{ kind: "agent-depth", stage: "execution", agentType: "devcycle:task-reviewer", agentId: "r", durationMs: 60_000 }] });
-  assert.equal(unplaced.agentWorkMs, null, "a review row with no end timestamp has no interval");
+  assert.equal(unplaced.agentWorkMs, null, "a review row whose reviewer has no transcript has no interval");
   assert.ok(unplaced.unknown.includes("agentWorkMs"));
   const result = { definitions: DEFINITIONS, env: { machine: "m", node: "n", claude: "c" }, since: "0.40.0", excluded: [], aggregate: {}, runs: [{ runId: "x", repo: "test", pluginVersion: "0.41.3", toolCalls: {}, hookCalls: [], scripts: {}, captures: [], unknownShapes: 0, stages: { execution: scenario({ from: 10, to: 30, sessions: [{ records }] }) } }] };
   const hooked = withHooks(result, () => 3_600_000);
@@ -391,4 +394,80 @@ test("reviewer context: each threshold reopens the decision alone, at neither it
   const md = renderMine(mine({ runsDir, env }));
   assert.match(md, /\| Peak context, p90 \| unknown/);
   assert.match(md, /Revisit the no-splitting decision: unknown\./);
+});
+
+const reviewRun = (depthRows, subagents) => mineRun({
+  label: "devcycle",
+  rows: [
+    { kind: "run", runId: "rr", pluginVersion: "0.41.9" },
+    { kind: "stage", runId: "rr", stage: "branch-review", startedAt: iso(0), endedAt: iso(60) },
+    ...depthRows,
+  ],
+  sessions: [{ sessionHash: "h", driven: false, records: [userText(0, 0, "go"), said(59, 0)], subagents }],
+}).stages["branch-review"];
+const depthRow = (agentId, min) => ({ kind: "agent-depth", runId: "rr", stage: "branch-review", agentType: "devcycle:red-team-reviewer", agentId, durationMs: 50 * 60_000, ts: iso(min) });
+
+test("review rounds take the agent's own duration from its transcript, not the recorded one", () => {
+  const stage = reviewRun([depthRow("a1", 14)], [{ agentId: "a1", records: [userText(10, 0, "review"), said(14, 0)] }]);
+  assert.equal(stage.reviewRoundsMs, 4 * 60_000);
+});
+
+test("an agent with two depth rows counts once in review rounds", () => {
+  const stage = reviewRun([depthRow("a1", 12), depthRow("a1", 14)], [{ agentId: "a1", records: [userText(10, 0, "review"), said(14, 0)] }]);
+  assert.equal(stage.reviewRoundsMs, 4 * 60_000);
+});
+
+test("a review round with no transcript reads unknown, and so does agent work", () => {
+  const stage = reviewRun([depthRow("gone", 14)], []);
+  assert.equal(stage.reviewRoundsMs, null);
+  assert.equal(stage.agentWorkMs, null);
+});
+
+test("a review row with no agent id reads unknown, and so does agent work", () => {
+  const stage = reviewRun([depthRow(undefined, 14)], [{ agentId: "a1", records: [userText(10, 0, "review"), said(14, 0)] }]);
+  assert.equal(stage.reviewRoundsMs, null);
+  assert.equal(stage.agentWorkMs, null);
+});
+
+test("a reviewer belongs to the stage of its first row: whole interval in review rounds, only the part inside that stage is busy", () => {
+  const row = (stage, min) => ({ kind: "agent-depth", stage, agentType: "devcycle:task-reviewer", agentId: "a1", ts: iso(min) });
+  const { stages } = mineRun({
+    label: "devcycle",
+    rows: [
+      { kind: "stage", stage: "planning", startedAt: iso(0), endedAt: iso(10) },
+      { kind: "stage", stage: "execution", startedAt: iso(10), endedAt: iso(20) },
+      row("planning", 14), row("execution", 15),
+    ],
+    sessions: [{ sessionHash: "h", driven: false, records: [userText(0, 0, "go"), said(0, 30), said(20, 0)], subagents: [{ agentId: "a1", records: [userText(8, 0, "review"), said(14, 0)] }] }],
+  });
+  assert.equal(stages.planning.reviewRoundsMs, 6 * 60_000);
+  assert.equal(stages.execution.reviewRoundsMs, 0);
+  assert.equal(stages.planning.agentWorkMs, 10 * 60_000 - 30_000 - 2 * 60_000);
+  assert.equal(stages.execution.agentWorkMs, 10 * 60_000);
+});
+
+test("a stage carries its windows and the user waits inside them", () => {
+  const { stages } = mineRun({
+    label: "devcycle",
+    rows: [{ kind: "run", runId: "w" }, { kind: "stage", stage: "planning", startedAt: iso(0), endedAt: iso(10) }],
+    sessions: [{ sessionHash: "h", driven: false, subagents: [], records: [userText(0, 0, "go"), said(2, 0), userText(5, 0, "next"), said(10, 0)] }],
+  });
+  assert.deepEqual(stages.planning.windows, [[T0, T0 + 10 * 60_000]]);
+  assert.deepEqual(stages.planning.waitSpans, [[T0 + 2 * 60_000, T0 + 5 * 60_000]]);
+});
+
+test("mine: --until bounds the sample, and runIds selects a run the default sample leaves out", () => {
+  const { runsDir, configDir } = fixture();
+  const env = { ...process.env, CLAUDE_CONFIG_DIR: configDir };
+  assert.deepEqual(mine({ runsDir, env, until: "0.41.0" }).runs.map((r) => r.runId), ["r4"]);
+  assert.deepEqual(mine({ runsDir, env, runIds: ["r3"] }).runs.map((r) => r.runId), ["r3"]);
+});
+
+test("the CLI's mine takes --until, and the report's sample line names the version range", () => {
+  const { runsDir, configDir } = fixture();
+  const ok = spawnSync(process.execPath, [CLI, "mine", "--runs-dir", runsDir, "--config-dir", configDir, "--until", "0.41.0"], { encoding: "utf8" });
+  assert.equal(ok.status, 0, ok.stderr);
+  assert.match(ok.stdout, /^Runs on 0\.40\.0 to 0\.41\.0 that reached execution: 1\.$/m);
+  assert.match(ok.stdout, /^Excluded: 2 outside that version range; 1 never reached execution \(r3\)\.$/m);
+  assert.match(spawnSync(process.execPath, [CLI, "nope"], { encoding: "utf8" }).stderr, /--until <version>/);
 });

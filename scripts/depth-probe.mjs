@@ -60,6 +60,24 @@
 // subagents/*.meta.json modelNotNamed — dispatch-sensor.mjs
 // subagents/*.meta.json launchedOnNamedModel — dispatch-sensor.mjs
 // modelNotNamed, launchedOnNamedModel verified against Claude Code 2.1.358 on 2026-12-24 (the `sidecar-model-flags` row of `references/platform-sources.md` § Facts)
+// api-request.id — perf-timeline.mjs
+// api-request.timestamp — perf-timeline.mjs
+// requestRef — perf-timeline.mjs
+// apiBlockIndex — perf-timeline.mjs
+// thinkingDurationMs — perf-timeline.mjs
+// toolInputStreamMs — perf-timeline.mjs
+// attachment.durationMs — perf-timeline.mjs
+// attachment.hookEvent — perf-timeline.mjs
+// attachment.toolUseID — perf-timeline.mjs
+// queue-operation.operation — perf-timeline.mjs
+// queue-operation.content — perf-timeline.mjs
+// isMeta — perf-mine.mjs
+// origin.kind — perf-mine.mjs, perf-timeline.mjs
+// toolUseResult.backgroundTaskId — perf-timeline.mjs
+// toolUseResult.agentId — perf-mine.mjs, perf-timeline.mjs
+// toolUseResult.status — perf-mine.mjs, perf-timeline.mjs
+// cost-state.totalCostUSD — cycle-bench.mjs
+// api-request, requestRef, apiBlockIndex, thinkingDurationMs, toolInputStreamMs, attachment, queue-operation, isMeta, origin.kind, toolUseResult, cost-state verified against Claude Code 2.1.358 on 2026-12-26
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { basename, isAbsolute, join, resolve } from "node:path";
 import platform from "../workflows/lib/platform.js";
@@ -105,13 +123,17 @@ export function findTranscriptFiles(dir) {
 // The one last-usage rule the depth probe, the dispatch watchdog and the driver session's tail read share.
 export const lastUsageOf = (r) => (r.message?.usage && r.message.model && r.message.model !== SYNTHETIC_MODEL ? r.message : null);
 
+// The record types a transcript writes for its own turns. An attachment can be inherited from the parent
+// session, with the parent's timestamp.
+export const TIMELINE = new Set(["user", "assistant", "system"]);
+
 export function transcriptStats(file) {
   let last = null;
   let toolUses = 0;
   let first = null;
   let end = null;
   eachRecord(file, (r) => {
-    const t = Date.parse(r.timestamp ?? "");
+    const t = TIMELINE.has(r.type) ? Date.parse(r.timestamp ?? "") : NaN;
     if (Number.isFinite(t)) {
       first ??= t;
       end = t;

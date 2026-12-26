@@ -16,7 +16,7 @@ import { basename, dirname, join } from "node:path";
 import { eachRecord } from "./jsonl.mjs";
 import { runTranscripts } from "./run-transcripts.mjs";
 import { compareVersions, median } from "./doctor.mjs";
-import { contextDepth, lastUsageOf } from "./depth-probe.mjs";
+import { TIMELINE, contextDepth, lastUsageOf } from "./depth-probe.mjs";
 import platform from "../workflows/lib/platform.js";
 
 export const DEFINITIONS = `## Definitions
@@ -28,17 +28,16 @@ export const DEFINITIONS = `## Definitions
 - **Attended and unattended.** A stage's session span is split by the \`driven\` flag; its user wait is split the same way, by the session the waiting gap lies in, and its agent-active time is that span minus that wait. The gaps between sessions belong to neither: their wait is its own figure (\`between sessions\`), and their hand-off and the stage time outside every session are not split. An unattended wait is the gap before a prompt the driver injected, not a person's wait. An attended session can stay open while the driver's sessions run, so the two classes overlap in time and do not add up to the stage.
 - **Agent-active, split three ways.**
   1. **devcycle machine time**, each item its own column: (a) hooks, the slowest matching hook per event times its calls, filled in by the bench and unknown here; (b) boundary scripts, every \`Bash\` call running a script under the installed plugin root, from the \`tool_use\` record to its \`tool_result\`; (c) \`capture-evidence.mjs\` calls, kept out of (b); (d) dispatch latency, an \`Agent\` call to the subagent transcript's first record and its last record to the result; (e) session start-up, a session's first record to its first assistant record; (f) driver hand-off, a gap between two sessions that falls inside a \`drive\` row's window.
-  2. **devcycle-driven model time.** The generation time of an assistant turn (its timestamp minus the previous record's) whose every tool call targets devcycle: a plugin script, a read or write under the plugin or \`.devcycle/\`, an \`AskUserQuestion\`, or a \`devcycle:\` skill. A turn with any other tool call, or none, is agent work. Review rounds, the wall time of the reviewer dispatches from the run record's \`agent-depth\` rows, are their own sub-row.
-  3. **Agent work.** The wall-clock left after the union of their time intervals: the time intervals of every machine item (b to f), devcycle-driven model turn and review round, plus the user waits, are merged inside the stage window, so work that ran in parallel counts once, and the remainder is agent work. Hooks have no intervals: when the bench figure is present it is subtracted as a sum. An item with no source at all (hooks without the bench, review rounds with no \`agent-depth\` row) is left out and listed unknown, so the agent work then reads as an upper bound.
+  2. **devcycle-driven model time.** The generation time of an assistant turn (its timestamp minus the previous record's) whose every tool call targets devcycle: a plugin script, a read or write under the plugin or \`.devcycle/\`, an \`AskUserQuestion\`, or a \`devcycle:\` skill. A turn with any other tool call, or none, is agent work. Review rounds are their own sub-row: each reviewer named by the run record's \`agent-depth\` rows counts once, in the stage of its first row, from the first to the last record of its own transcript. The duration a row recorded is not read.
+  3. **Agent work.** The wall-clock left after the union of their time intervals: the time intervals of every machine item (b to f), devcycle-driven model turn and review round, plus the user waits, are merged inside the stage window, so work that ran in parallel counts once, and the remainder is agent work. Hooks have no intervals: when the bench figure is present it is subtracted as a sum. An item with no source at all (hooks without the bench, review rounds in a run with no \`agent-depth\` row) is left out and listed unknown, so the agent work then reads as an upper bound.
 - **Columns sum, agent work does not.** Each machine, driven-model and review-rounds column adds its own items one by one, so parallel implementers or parallel reviewers make a column larger than the time they took; the hooks column, which the bench fills in, adds every call the same way. No column is critical-path time. Only agent work uses the union.
 - **Reviewer context.** The peak is the largest context of any one request in a branch-review reviewer's transcript (input, cache-read and cache-write tokens), joined to its \`agent-depth\` row by agent id. The row's own token count is the last request's, which is low again after a compaction, so it is not the peak. The breach share is the rows whose depth reads \`breach\` over the rows whose depth is known. A row does not say whether its reviewer was a lens or the refutation reader, so both figures cover both. Standalone reviews have no run record and are not counted.
-- **Unknown is never zero, never negative.** A figure whose source record is missing reads \`unknown\` (\`null\` in JSON). A zero means the source was read and held none. Agent work reads unknown when a review round has no end timestamp, or when the remainder would be negative. Aggregates count only the runs where a figure is known.
+- **Unknown is never zero, never negative.** A figure whose source record is missing reads \`unknown\` (\`null\` in JSON). A zero means the source was read and held none. Review rounds and agent work read unknown when a reviewer's row has no agent id or its transcript is missing; agent work also when the remainder would be negative. Aggregates count only the runs where a figure is known.
 `;
 
 export const PLUGIN_SCRIPT_RE = /(?:plugins\/cache\/devcycle\/devcycle\/[^/\s"']+|\$\{?CLAUDE_PLUGIN_ROOT\}?)\/scripts\/([a-z0-9-]+)\.mjs/;
 
 const IDLE_MS = 20 * 60_000;
-const TIMELINE = new Set(["user", "assistant", "system"]);
 const MACHINE_FIELDS = ["hooksMs", "scriptsMs", "captureMs", "dispatchMs", "startupMs", "driverHandoffMs"];
 const AGGREGATED = [
   "wallMs", "userWaitMs", "agentActiveMs", "attendedMs", "unattendedMs",
@@ -194,8 +193,8 @@ function scan(records, { main, agents = new Map() }) {
   return { events, unknownShapes, first, last };
 }
 
-const emptyStage = (wallMs) => ({
-  wallMs, userWaitMs: null, idle: [], agentActiveMs: null, attendedMs: null, unattendedMs: null,
+const emptyStage = (windows) => ({
+  windows, waitSpans: null, wallMs: sum(windows.map(length)), userWaitMs: null, idle: [], agentActiveMs: null, attendedMs: null, unattendedMs: null,
   attendedWaitMs: null, unattendedWaitMs: null, betweenSessionsWaitMs: null, attendedActiveMs: null, unattendedActiveMs: null, busyMs: null,
   machine: Object.fromEntries(MACHINE_FIELDS.map((f) => [f, null])),
   drivenModelMs: null, reviewRoundsMs: null, agentWorkMs: null, unknown: [], toolCalls: {}, stops: 0, subagents: 0,
@@ -232,6 +231,16 @@ function reviewersOf(depthRows, sessions) {
   return [...reviewers.values()];
 }
 
+// One entry per reviewer of any stage, in the stage of its first row; a row with no agent id stands alone.
+function reviewRoundsOf(depthRows) {
+  const reviews = new Map();
+  for (const row of depthRows.filter((r) => String(r.agentType).includes("review"))) {
+    const key = row.agentId ?? row;
+    if (!reviews.has(key)) reviews.set(key, { stage: row.stage, agentId: row.agentId });
+  }
+  return [...reviews.values()];
+}
+
 let hooksJsonCache;
 const pluginHooksJson = () => (hooksJsonCache ??= JSON.parse(readFileSync(new URL("../hooks/hooks.json", import.meta.url), "utf8")));
 
@@ -259,13 +268,7 @@ export function mineRun({ rows, label, sessions }) {
   const known = sessions.length > 0 && sessions.every((s) => s.records);
 
   const stages = {};
-  for (const [name, w] of windows) {
-    const stage = emptyStage(sum(w.map(length)));
-    stage.reviewRoundsMs = depthRows.length
-      ? sum(depthRows.filter((r) => r.stage === name && String(r.agentType).includes("review")).map((r) => r.durationMs ?? 0))
-      : null;
-    stages[name] = stage;
-  }
+  for (const [name, w] of windows) stages[name] = emptyStage(w);
 
   const run = { runId: runRow.runId ?? "", repo: label, pluginVersion: runRow.pluginVersion ?? "", toolCalls: {}, hookCalls: [], scripts: {}, captures: [], reviewers: reviewersOf(depthRows, sessions), unknownShapes: 0, stages };
   if (!known) {
@@ -275,12 +278,14 @@ export function mineRun({ rows, label, sessions }) {
 
   const spans = [];
   const events = [];
+  const transcripts = new Map();
   for (const session of sessions) {
     const agents = new Map();
     for (const sub of session.subagents ?? []) {
       const scanned = scan(sub.records, { main: false });
       run.unknownShapes += scanned.unknownShapes;
       agents.set(sub.agentId, scanned);
+      transcripts.set(sub.agentId, scanned);
       events.push(...scanned.events);
       if (scanned.first !== null) events.push({ kind: "subagent", ts: scanned.first });
     }
@@ -295,10 +300,17 @@ export function mineRun({ rows, label, sessions }) {
   for (const [name, stage] of Object.entries(stages)) {
     Object.assign(stage, { userWaitMs: 0, attendedMs: 0, unattendedMs: 0, drivenModelMs: 0 });
     for (const field of MACHINE_FIELDS) stage.machine[field] = field === "hooksMs" ? null : 0;
-    const rows = depthRows.filter((r) => r.stage === name && String(r.agentType).includes("review"));
-    const ends = rows.map((r) => [time(r.ts), r.durationMs ?? 0]);
-    stage.reviewUnplaced = ends.some(([end, ms]) => ms > 0 && end === null);
-    acc.get(name).items.push(...ends.filter(([end]) => end !== null).flatMap(([end, ms]) => clip([end - ms, end], windows.get(name))));
+  }
+  const reviews = reviewRoundsOf(depthRows);
+  for (const [name, stage] of Object.entries(stages)) {
+    const found = reviews.filter((r) => r.stage === name).map((r) => transcripts.get(r.agentId));
+    if (found.some((t) => t === undefined || t.first === null)) {
+      acc.get(name).reviewUnread = true;
+      continue;
+    }
+    const intervals = found.map((t) => [t.first, t.last]);
+    if (depthRows.length) stage.reviewRoundsMs = sum(intervals.map(length));
+    acc.get(name).items.push(...intervals.flatMap((interval) => clip(interval, windows.get(name))));
   }
   const addWait = (name, from, to, kind) => {
     const stage = stages[name];
@@ -349,8 +361,9 @@ export function mineRun({ rows, label, sessions }) {
 
   const total = (intervals) => sum(unionWindows(intervals).map(length));
   for (const [name, stage] of Object.entries(stages)) {
-    const { wait, items, span } = acc.get(name);
-    stage.userWaitMs = total(wait.all);
+    const { wait, items, span, reviewUnread } = acc.get(name);
+    stage.waitSpans = unionWindows(wait.all);
+    stage.userWaitMs = sum(stage.waitSpans.map(length));
     stage.attendedMs = total(span.attended);
     stage.unattendedMs = total(span.unattended);
     stage.attendedWaitMs = total(wait.attended);
@@ -358,8 +371,7 @@ export function mineRun({ rows, label, sessions }) {
     stage.betweenSessionsWaitMs = total(wait.between);
     stage.attendedActiveMs = stage.attendedMs - stage.attendedWaitMs;
     stage.unattendedActiveMs = stage.unattendedMs - stage.unattendedWaitMs;
-    stage.busyMs = stage.reviewUnplaced ? null : total([...wait.all, ...items]);
-    delete stage.reviewUnplaced;
+    stage.busyMs = reviewUnread ? null : total([...wait.all, ...items]);
   }
 
   for (const stage of Object.values(stages)) derive(stage);
@@ -499,10 +511,16 @@ function runFiles(runsDir) {
 }
 
 /**
- * Every run record under `runsDir` at or above `since` that reached execution, mined into per-stage timing.
- * @param {{ runsDir: string, env?: object, since?: string, labels?: Record<string, string>, raw?: boolean }} opts
+ * Every run record under `runsDir` from `since` to `until` that reached execution, mined into per-stage
+ * timing. `runIds` selects exactly those runs instead, whatever their version or stages.
+ * @param {{ runsDir: string, env?: object, since?: string, until?: string, runIds?: string[], labels?: Record<string, string>, raw?: boolean }} opts
  */
-export function mine({ runsDir, env = process.env, since = DEFAULT_SINCE, labels = {}, raw = false }) {
+export function mine({ runsDir, env = process.env, since = DEFAULT_SINCE, until, runIds, labels = {}, raw = false }) {
+  const inRange = (version) => Boolean(version) && compareVersions(version, since) >= 0 && (!until || compareVersions(version, until) <= 0);
+  const exclusionOf = (runRow, rows) => {
+    if (!inRange(runRow.pluginVersion)) return "version";
+    return rows.some((r) => r.kind === "stage" && r.stage === "execution") ? null : "no-execution";
+  };
   const runs = [];
   const excluded = [];
   for (const { slug, file } of runFiles(runsDir)) {
@@ -510,12 +528,10 @@ export function mine({ runsDir, env = process.env, since = DEFAULT_SINCE, labels
     eachRecord(file, (row) => { rows.push(row); });
     const runRow = rows.find((r) => r.kind === "run") ?? {};
     const runId = runRow.runId ?? basename(file, ".jsonl");
-    if (!runRow.pluginVersion || compareVersions(runRow.pluginVersion, since) < 0) {
-      excluded.push({ runId, reason: "version" });
-      continue;
-    }
-    if (!rows.some((r) => r.kind === "stage" && r.stage === "execution")) {
-      excluded.push({ runId, reason: "no-execution" });
+    if (runIds && !runIds.includes(runId)) continue;
+    const reason = runIds ? null : exclusionOf(runRow, rows);
+    if (reason) {
+      excluded.push({ runId, reason });
       continue;
     }
     const drivenBy = new Map(rows.filter((r) => r.kind === "session" && r.sessionHash).map((r) => [r.sessionHash, r.driven === true]));
@@ -526,7 +542,7 @@ export function mine({ runsDir, env = process.env, since = DEFAULT_SINCE, labels
     });
     runs.push(mineRun({ rows, label: labelOf(slug, labels, raw), sessions }));
   }
-  return { definitions: DEFINITIONS, env: environment(), since, runs, excluded, aggregate: aggregateOf(runs), reviewerContext: reviewerContext(runs) };
+  return { definitions: DEFINITIONS, env: environment(), since, until, runs, excluded, aggregate: aggregateOf(runs), reviewerContext: reviewerContext(runs) };
 }
 
 const UNKNOWN = "unknown";
@@ -548,12 +564,12 @@ export function renderMine(result) {
     result.definitions,
     "## Sample",
     "",
-    `Runs on ${result.since} or later that reached execution: ${runs.length}.`,
+    `Runs on ${result.since} ${result.until ? `to ${result.until}` : "or later"} that reached execution: ${runs.length}.`,
   ];
   const perRepo = {};
   for (const r of runs) perRepo[r.repo] = (perRepo[r.repo] ?? 0) + 1;
   if (runs.length) out.push(`By repo: ${Object.entries(perRepo).map(([repo, n]) => `${repo} ${n}`).join(", ")}.`);
-  const byReason = { version: "below the --since version", "no-execution": "never reached execution" };
+  const byReason = { version: result.until ? "outside that version range" : "below the --since version", "no-execution": "never reached execution" };
   const excludedParts = Object.entries(byReason).flatMap(([reason, text]) => {
     const ids = excluded.filter((e) => e.reason === reason).map((e) => e.runId);
     return ids.length ? [`${ids.length} ${text}${reason === "no-execution" ? ` (${ids.join(", ")})` : ""}`] : [];

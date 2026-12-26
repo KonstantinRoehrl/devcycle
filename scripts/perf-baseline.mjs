@@ -13,8 +13,8 @@ import { parseFlags, requireCount, requireValue } from "./cli-flags.mjs";
 import { mine, renderMine, withHooks } from "./perf-mine.mjs";
 import { bench, hooksMs, renderBench } from "./perf-bench.mjs";
 
-const USAGE = "usage: perf-baseline.mjs mine [--runs-dir <dir>] [--config-dir <dir>] [--since <version>] [--labels <json-file>] [--bench <bench-json-file>] [--raw] [--json] | bench [--runs <n>] [--only <script>] [--json]";
-const MINE_FLAGS = { "--runs-dir": "value", "--config-dir": "value", "--since": "value", "--labels": "value", "--bench": "value", "--raw": "none", "--json": "none" };
+const USAGE = "usage: perf-baseline.mjs mine [--runs-dir <dir>] [--config-dir <dir>] [--since <version>] [--until <version>] [--labels <json-file>] [--bench <bench-json-file>] [--raw] [--json] | bench [--runs <n>] [--only <script>] [--json]";
+const MINE_FLAGS = { "--runs-dir": "value", "--config-dir": "value", "--since": "value", "--until": "value", "--labels": "value", "--bench": "value", "--raw": "none", "--json": "none" };
 const BENCH_FLAGS = { "--runs": "value", "--only": "value", "--json": "none" };
 
 const readJson = (path) => JSON.parse(readFileSync(path, "utf8"));
@@ -30,6 +30,7 @@ function runMine(rest) {
     runsDir,
     env: configDir ? { ...process.env, CLAUDE_CONFIG_DIR: configDir } : process.env,
     since: requireValue(flags, "--since", "a version"),
+    until: requireValue(flags, "--until", "a version"),
     labels: labelsFile ? readJson(labelsFile) : undefined,
     raw: "--raw" in flags,
   });
