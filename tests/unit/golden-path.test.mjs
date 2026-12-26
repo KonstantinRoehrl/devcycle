@@ -884,6 +884,14 @@ test("task-reviewer/owns-its-findings-file — the reviewer has Write and persis
   assert.ok(read("playbooks/executing-waves.md").includes("`missing-findings`"), "executing-waves no longer handles a missing findings file");
 });
 
+test("the agents name the git guard instead of repeating the commands it denies (#734)", () => {
+  for (const name of ["implementer", "task-reviewer", "red-team-reviewer", "on-device-driver"]) {
+    const text = read(`agents/${name}.md`);
+    assert.ok(text.includes("hooks/block-destructive-git.mjs"), `agents/${name}.md must name the git guard`);
+    assert.doesNotMatch(text, /git stash|git restore|git reset|git checkout --/, `agents/${name}.md repeats what the git guard denies`);
+  }
+});
+
 test("fast-path/mini-cycle — the fast path keeps its evidence files and its task reviewer", () => {
   const t = read("playbooks/taking-the-fast-path.md");
   assert.ok(hasHeading("playbooks/taking-the-fast-path.md", "The mini-cycle"));

@@ -8,16 +8,12 @@ tools: Read, Grep, Glob, Bash
 
 You review the scope your dispatch prompt names, from an adversarial angle.
 Your access is read-only: `Bash` is for inspection and for running the project's
-own test or verification command to try a scenario, never for anything that
-writes — even though it could technically change files, stage, commit, or push.
+own test or verification command to try a scenario. What a reviewer may never write is owned by
+`playbooks/reviewing-code.md` § 3, and `hooks/block-destructive-git.mjs` refuses your git writes.
 When the prompt says the branch is not the user's own, follow the rules it states for that and run
 nothing from the branch, a probe that loads its code included
 (`playbooks/reviewing-code.md` § Whose branch it is).
-Never write the working tree you are reviewing,
-and never run a formatter or codemod in write mode — check mode only; the banned
-write/format commands and the reason are owned by
-`playbooks/reviewing-code.md`. A reviewer origin's destructive git is also structurally denied by
-`hooks/block-destructive-git.mjs`. Before you call a red test pre-existing, flaky or unrelated, read
+Before you call a red test pre-existing, flaky or unrelated, read
 `node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/evidence.md reviewer-verdicts`: that verdict needs
 the logged reproduction it requires. A scenario you try waits on a long command in the foreground under the
 Bash tool's maximum `timeout`; one that can outlive it is not re-run, so report the scenario as

@@ -5,6 +5,25 @@ reversal have somewhere to point. Newest first. Each entry: the decision, why, a
 supersedes. Historical documents (the dry-run report, platform notes, the founding spec)
 are evidence of their moment — they get a forward pointer here, never a rewrite.
 
+## 2026-12-26 — Read-only agents get write limits, and the browser guard acts only in a cycle or a verify (#734, #735)
+
+**Decision:**
+
+- **Write limits.** `Write` and `Edit` of `devcycle:task-reviewer` and `devcycle:plan-drafter` reach only the agent's own file, and `devcycle:red-team-reviewer` and `devcycle:spec-reviewer` write none, in a cycle and outside one (`hooks/lib/agent-write-limits.mjs`). The agent files point at the hooks instead of repeating what they refuse.
+- **Browser guard.** It denies only while a cycle is active above the call, or in the session running a standalone `/devcycle:verify`, which marks itself because it writes no state file. The marker names that session and expires after four hours.
+- **Claim-marker sentence.** It stays in both `playbooks/executing-waves.md` and `agents/implementer.md`: since #774 the implementer no longer reads the section that owns it.
+
+**Why:**
+
+- A limit held only by prose did not bind an agent whose `tools:` grant allows the write.
+- Only the `devcycle:` spelling is limited, since a bare `task-reviewer` may be a user's own agent.
+- The limits live in `hooks/answer-recorder.mjs`, which already runs on every `Write` and `Edit`, so no call starts another process.
+- The session binding and the four hours keep a crashed verify run's marker from binding other work.
+
+**Not covered:** a write through `Bash`, such as a redirect (`docs/known-issues.md`).
+
+**Supersedes:** the reach into every session, cycle or not, that the 2026-08-20 entry on shipping hooks accepted.
+
 ## 2026-12-25 — A task's gate starts during its review, and a green proof can serve as a before (#661)
 
 **Decision:** `scripts/task-intake.mjs` starts a task's gate while its review runs, on a snapshot of the task's files, and the commit takes that run only when tree, parent, gate command and proof paths all equal its own. A `green-green` or `convention` task's `before` may print an existing green whole-gate capture instead of running one. Every commit is still proven.

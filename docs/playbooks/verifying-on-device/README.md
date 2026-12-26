@@ -48,7 +48,8 @@ model — fixes, reviews and re-walks only those items. A re-walk ends `passed`,
 under `auto-ok` or a delegated walk, `unverified` for a fix no one could observe (carried as residue,
 never `passed`); a `FAILED` line's symptom ends with `(evidence: <path>)` when the driver captured one;
 standalone, it writes no state file at all, since an existing one belongs to someone else's
-in-flight cycle.
+in-flight cycle. A standalone run instead sets a marker that tells the browser guard to send this
+session's browser calls to the driver until the walk's `stop`, for at most four hours.
 
 ## How it fits
 - Up: [the pipeline](../../pipeline/README.md) — where on-device verification sits, between
