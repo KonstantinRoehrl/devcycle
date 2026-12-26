@@ -47,6 +47,10 @@ export function gitInit(dir, args = []) {
   sh("git", ["config", "core.autocrlf", "false"], { cwd: dir });
 }
 
+// A pid no process has: far above what Linux, macOS or Windows hands out. The pid of a process that has
+// just exited will not do, because Windows soon gives it to another.
+export const deadPid = () => 2147483644;
+
 // Throwaway git repo with one empty root commit on main.
 export function makeRepo() {
   const dir = makeTempDir("devcycle-test-repo-");
@@ -329,3 +333,9 @@ export const BUDGET_STYLE_GATE_RULES = JSON.stringify({
 // The receipt a lens that read every page returns: each page's code, read from the diff file's marker lines.
 export const receiptOf = (file) =>
   Object.fromEntries([...readFileSync(file, "utf8").matchAll(/^=== page (\d+) of \d+ \| code ([0-9a-f]{8})/gm)].map((m) => [m[1], m[2]]));
+
+// The inherited environment without what names a session or a driver, for a test that runs a script as
+// a fresh process. Windows PowerShell, which reads process start times, can hang in a nearly empty one.
+export const sessionlessEnv = (home) => ({
+  ...Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^(CLAUDE|DEVCYCLE_|GIT_)/i.test(name))),
+  HOME: home, CLAUDE_DOCTOR_PROJECTS: home });

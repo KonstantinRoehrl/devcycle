@@ -16,7 +16,7 @@ import { windowFor } from "../../scripts/depth-bands.mjs";
 import { childEnv, classifyTrackedChanges, inFlightFiles, pickCoordinator, SCRUBBED_ENV, SESSION_START_TOKENS, stopDriver } from "../../scripts/drive-execution.mjs";
 import { escalationPlanHash } from "../../scripts/model-policy.mjs";
 import { classifyDrive, HANDLED_REL, readDriveResult, readHandledResult, RESULT_REL, STOP_REQUEST_REL } from "../../scripts/drive-result.mjs";
-import { sh, slowTier, writeInto } from "./helpers.mjs";
+import { deadPid, sh, slowTier, writeInto } from "./helpers.mjs";
 import { DRIVER, MODEL, PLAN, RUN, line, DONE, makeCycle, harness, calls, rowsOf, records, startDriver, drive, effortRow, statePathOf, resultOf, driveLogOf, seedDispatch } from "./drive-execution-harness.mjs";
 
 // Pre-flight only: --dry-run spawns nothing and takes no lock.
@@ -515,8 +515,7 @@ test("the plugin list is read once per driver run: a detached start reads it in 
 // meets: the lock module fails closed on a reclaim a dead starter left half-done (scripts/drive-lock.mjs).
 test("--detach relays a driver that fails to start: its own stderr lines from this run, and its exit code", () => {
   const root = makeCycle();
-  const dead = spawnSync(process.execPath, ["-e", ""]).pid;
-  const stale = { pid: dead, startTime: "Thu Jan  1 00:00:00 1970" };
+  const stale = { pid: deadPid(), startTime: "Thu Jan  1 00:00:00 1970" };
   writeLock(root, stale);
   writeFileSync(`${lockPath(root)}.reclaim`, JSON.stringify({ hostname: hostname(), ...stale }));
   writeInto(root, ".devcycle/drive.log", "drive-execution: an earlier run's refusal\n");
@@ -533,8 +532,7 @@ test("--detach relays a driver that fails to start: its own stderr lines from th
 // a second here. The detach timeout this once read is set short, so a wait that gives up would show.
 test("--detach waits for a slow driver until it takes the lock, with no time limit", async () => {
   const root = makeCycle();
-  const dead = spawnSync(process.execPath, ["-e", ""]).pid;
-  writeLock(root, { pid: dead, startTime: "Thu Jan  1 00:00:00 1970" });
+  writeLock(root, { pid: deadPid(), startTime: "Thu Jan  1 00:00:00 1970" });
   const mutex = `${lockPath(root)}.reclaim`;
   writeFileSync(mutex, JSON.stringify({ hostname: hostname(), pid: process.pid, startTime: processStartTime(process.pid) }));
   const h = harness([{ ledger: DONE, stage: "branch-review" }], { DEVCYCLE_DRIVE_DETACH_TIMEOUT_MS: "300" });
@@ -1325,7 +1323,6 @@ function seedWatcher(root, home, pid) {
   writeFileSync(join(home, ".claude", "projects", "-w", "watch-1.jsonl"), JSON.stringify({ type: "assistant", timestamp: "2026-11-25T10:00:00.000Z",
     effort: "xhigh", message: { role: "assistant", model: OPUS, content: [], usage: { input_tokens: 230_100 } } }) + "\n");
 }
-const deadPidOf = () => Number(spawnSync(process.execPath, ["-e", "process.stdout.write(String(process.pid))"], { encoding: "utf8" }).stdout);
 
 test("the driver row is the live watcher's session: its model, effort and depth; with its pid dead, the drive row's model and no watcher", async () => {
   const live = makeCycle({ drive: effortRow("high") });
@@ -1333,7 +1330,7 @@ test("the driver row is the live watcher's session: its model, effort and depth;
   assert.equal(r.code, 0, r.out);
   assert.deepEqual(readProgress(live).driver, { model: OPUS, effort: "xhigh", tokens: 230_100, window: windowFor(OPUS).window, watcher: true });
   const dead = makeCycle({ drive: effortRow("high") });
-  const d = await drive(dead, [{ ledger: DONE, stage: "branch-review" }], { beforeStart: (h) => seedWatcher(dead, h.env.HOME, deadPidOf()) });
+  const d = await drive(dead, [{ ledger: DONE, stage: "branch-review" }], { beforeStart: (h) => seedWatcher(dead, h.env.HOME, deadPid()) });
   assert.equal(d.code, 0, d.out);
   assert.deepEqual(readProgress(dead).driver, { model: MODEL, effort: "high", watcher: false });
 });

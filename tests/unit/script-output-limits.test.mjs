@@ -11,7 +11,7 @@ import { spawnSync } from "node:child_process";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { SECTION_READ } from "../../scripts/citation-grammar.mjs";
 import { sectionText } from "../../scripts/md-sections.mjs";
-import { commitAll, writeInto } from "./helpers.mjs";
+import { commitAll, sessionlessEnv, writeInto } from "./helpers.mjs";
 import { ROOT, KNOBS, PLAN, WALK, committed, cycle } from "./wave-setup-harness.mjs";
 
 // Characters a normal call may print.
@@ -28,7 +28,7 @@ const LIMITS = {
 const SECTION_LIMIT = 11400;
 
 const home = makeTempDir("output-limits-home-");
-const env = { PATH: process.env.PATH, HOME: home, CLAUDE_DOCTOR_PROJECTS: home, DEVCYCLE_RUNS_DIR: join(home, "runs") };
+const env = { ...sessionlessEnv(home), DEVCYCLE_RUNS_DIR: join(home, "runs") };
 const run = (script, args, cwd) => {
   const r = spawnSync(process.execPath, [join(ROOT, "scripts", script), ...args], { cwd, env, encoding: "utf8" });
   return { status: r.status, text: r.stdout + r.stderr };

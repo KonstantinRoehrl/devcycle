@@ -11,6 +11,189 @@ are evidence of their moment — they get a forward pointer here, never a rewrit
 
 **Why:** an exception would have to resolve `cd`, `-C`, symlinks, `GIT_DIR` and linked worktrees, and one miss reaches the user's checkout (#717).
 
+## 2026-12-26 — The Windows unit tests stay before merge, and their known flakes are fixed at the cause (#788)
+
+**Decision:** `validate.yml` keeps running the Windows unit tests on every code change before it merges, with the same shards, tiers, tree reuse and required check. The failures whose cause is known are fixed there:
+
+- Tests whose scripts read process start times get the inherited environment, without what names a session or a driver. In a nearly empty one, PowerShell can hang until its limit, 15 s for each start-time read. Having `workflows/lib/platform.js` supply a `PSModulePath` holding only Windows PowerShell's own module folder was tried and dropped: both kinds of read still hung (run 51959940496). A caller that starts the scripts in such an environment is therefore still affected.
+- A starter of the unattended driver waits up to 15 s, not 2 s, for another starter's reclaim (`scripts/drive-lock.mjs`), and tries once more when its own process query used up that wait.
+- Three kinds of test no longer depend on luck: a report and a dispatch falling in the same second, a cold process listing finishing within the leftover hook's 4 s, and an exited process's pid staying unused.
+
+**Why:** between 2026-12-13 and 2026-12-26 Windows caught three product defects before merge that Linux could not see: the commit proof ran uncommitted source, every evidence capture exited 1, and a directory in place of an advisor transcript was not reported as unreadable (a feature since removed). The first two are in the path of every gated task. Of 22 Windows-only failed shards, 14 were real and 8 flaky; another 12 shards timed out, pushed over the limit by the PowerShell hang together with the size of the suite and slow runners. The cost: in 82 runs whose first attempt was green, Windows finished a median 243 s after every other job (361 s at the 90th percentile); 22 of 114 runs with Windows tests were red for Windows alone; and at least ten commits exist only because of it. Runner time is free for a public repository.
+
+**Not chosen:**
+
+- Running Windows after the merge to `dev`: PRs would not wait, but `dev` could be red until a Windows defect is fixed.
+- Running it only for releases and weekly: a failure could come from a week of merges.
+- Dropping it: Windows support would be untested.
+- A small set of Windows tests: the three defects were in ordinary scripts, and no rule was found that would have picked their tests.
+
+**Exception to rule C-4** ([What CI must contain](#2026-12-12--what-ci-must-contain-and-how-it-is-run-576)): the `task-intake` test that a report bound for review starts the gate failed once on Windows, for a reason not found. It is neither fixed nor skipped, since a skip would lose its Windows coverage over one failure. #790 tracks it with its likely cause: `atomicWrite` fails on Windows while another process reads the file.
+
+**Corrects:** the reason in [A Windows test shard times out after 19 minutes](#2026-12-25--a-windows-test-shard-times-out-after-19-minutes-751). The shards were slow not only because the suite had grown: the PowerShell hang added to it. The 19 minutes stay until runs after this change have been measured.
+
+## 2026-12-26 — The task-size bound is estimated, enforced at the plan gate and compared at the commit (#669)
+
+Phase 2 of #669, for the bound decided in phase 1 (the entry below).
+
+**Decision:**
+
+- **Estimate early, record both.** Each task states `**Estimated lines:**`. The task cut warns about a task above the bound or unestimated, the plan gate's `taskSize` leg fails one that has no estimate, a malformed one, or one above the bound with no reason, and the run record keeps the estimate beside the committed lines, which doctor prints together.
+- **One constant** in `scripts/task-size-check.mjs`; the rule in prose is `playbooks/planning-waves.md` § Plan mechanics, and a test fails when the two numbers differ.
+- **A report, not a gate, after planning.** A commit larger than its estimate neither fails nor warns.
+- **The size is recorded at the commit**, because a squash merge drops the task commits.
+- **Older plans get no exemption:** one would also let through a new plan that forgot every estimate. A plan that reaches the gate again needs the lines added.
+
+**Why:** a bound nothing checks is not followed, and the second measurement phase 1 asked for needs the sizes on record. Checking only after drafting would find a large task once it was paid for, and correcting the next plan from past errors has no estimates to learn from yet.
+
+**How rough an estimate is:** in 372 past tasks the commit changed a median of 0.8 times the lines of the task's own plan text, half between 0.6 and 1.3 times (assumption: a one-off local scan, not in the repository).
+
+**Already ruled out by phase 1:** a file limit, a fan-out wave with an integration task, checkpoint commits, and any change to what a Files block lists.
+
+**Not measured:** planning cost, because the planning benchmark is paid.
+
+**Supersedes:** "No rule or script enforces it yet" in the phase 1 entry.
+
+## 2026-12-26 — Read-only agents get write limits, and the browser guard acts only in a cycle or a verify (#734, #735)
+
+**Decision:**
+
+- **Write limits.** `Write` and `Edit` of `devcycle:task-reviewer` reach only findings files and those of `devcycle:plan-drafter` only draft task files, matched by name, so another task's, round's or run's file passes; `devcycle:red-team-reviewer` and `devcycle:spec-reviewer` write none, in a cycle and outside one (`hooks/lib/agent-write-limits.mjs`). The agent files point at the hooks instead of repeating what they refuse.
+- **Browser guard.** It denies only while a cycle is active above the call, or in the session running a standalone `/devcycle:verify`, which marks itself because it writes no state file. Each session has its own mark, which only the end of its walk removes (a restart of the app keeps it) and which expires after four hours.
+- **Claim-marker sentence.** It stays in both `playbooks/executing-waves.md` and `agents/implementer.md`: since #774 the implementer no longer reads the section that owns it.
+
+**Why:**
+
+- A limit held only by prose did not bind an agent whose `tools:` grant allows the write.
+- Only the `devcycle:` spelling is limited, since a bare `task-reviewer` may be a user's own agent.
+- The limits live in `hooks/answer-recorder.mjs`, which already runs on every `Write` and `Edit`, so no call starts another process.
+- The session binding and the four hours keep a crashed verify run's marker from binding other work.
+
+**Not covered:** a write through `Bash`, such as a redirect (`docs/known-issues.md`).
+
+**Supersedes:** the reach into every session, cycle or not, that the 2026-08-20 entry on shipping hooks accepted.
+
+## 2026-12-26 — A plan task has a size bound of about 500 changed lines, and no file limit (#669)
+
+Phase 1 of #669: the decision only. No rule or script enforces it yet; that is phase 2.
+
+**Decision:**
+
+- **Bound.** A task is planned to change at most about 500 lines, added plus deleted, tests included. The number is provisional. There is no limit on files.
+- **Split trigger.** A task expected to pass the bound is split where a reviewer could reject one part and accept the other. The parts own separate files, and share a wave unless one needs the other. Where no such line exists, the task stays whole and the plan says why.
+- **One change across many files** is one task until it passes the bound. The 27-file task that prompted the issue changed 329 lines, so it would stay one task.
+- **Interrupted work.** No checkpoint commits and no notes written by the agent. The note decided for #540 and #623 (#784, the entry below) covers it: when a task is dispatched again, its brief gets a note, built from disk, on what the earlier attempt left.
+- **Waves.** "Fewer, larger waves" in `playbooks/planning-waves.md` stays, and so does what a task's Files block lists.
+
+**Why:** in devcycle's own runs, reviewers reject larger changes more often, and no effect of the number of files shows up.
+
+**Measured** on 907 tasks from 157 runs, 2026-08-16 to 2026-12-26: run records joined to each task's commits. The scan was a one-off on one machine; neither it nor the run records are in the repository. It kept numbered plan tasks that have an implementer dispatch and a review verdict on record, and whose recorded commits all resolve, are shared with no other task and touch a file outside `docs/superpowers/` (paths left out of the sizes). Implementers ran on Sonnet 5.5 (471 tasks), Opus 5.5 (137), Sonnet 5.6 (82), Sonnet 5 (77), Opus 4.8 (53), Opus 5 (22) and Haiku 4.5 (3); 62 recorded only an alias. "Rejected" is the reviewer's first verdict; a round lost to a red gate is not counted. Brackets are 95% intervals.
+
+| Rejected | At or below | Above |
+| --- | --- | --- |
+| 500 lines, all models | 62 of 851, 7% (6-9) | 13 of 56, 23% (14-36) |
+| 500 lines, Sonnet 5.5 and 5.6 | 34 of 513, 7% (5-9) | 9 of 40, 23% (12-38) |
+| 300 lines, all models | 53 of 759, 7% (5-9) | 22 of 148, 15% (10-21) |
+| 3 files, all models | 30 of 390, 8% (5-11) | 45 of 517, 9% (7-11) |
+| 12 files, all models | 70 of 845, 8% (7-10) | 5 of 62, 8% (3-18) |
+
+Each row above looks at one size alone, so the other is mixed into it. With both counted together, every doubling of changed lines raises the odds of a rejection (rejected tasks per accepted one) by 41%, more than chance would explain, while no effect of the number of files can be detected (the odds are multiplied by 0.94, which chance alone easily explains).
+
+In 1,146 tasks from other repositories, 682 of them on Sonnet 5.5 or 5.6, 6% were rejected up to 500 lines and 10% above, and 7% up to 3 files and 6% above.
+
+**How far the data carries:**
+
+- It shows that large tasks are rejected more often. It is too thin to place the line: 56 tasks are above 500 lines, 40 of them on Sonnet 5.5 or 5.6.
+- The sizes are final, so a fix adds lines to a rejected task. For 222 tasks the diff was measured before the first verdict, and there the rise starts nearer 300 lines: 9 of 173 rejected up to 300, 6 of 23 from 301 to 500, 5 of 26 above. The user chose 500 knowing this.
+- Rejection is the only quality measure. Defects found later were not traced to a task.
+
+**The bound is a limit on one bad task, not a saving.** On Sonnet 5.5 and 5.6 there is no size at which cost jumps. The largest tasks cost the most each, but cost per 1,000 changed lines (a size group's total implementer cost divided by its total lines) falls in every group below, from $7.57 to $1.85:
+
+| Changed lines | First implementer run, median | Implementer cost per task, median | Tasks with a cost |
+| --- | --- | --- | --- |
+| 1-100 | 5.2 min | $0.34 | 134 |
+| 101-200 | 6.0 min | $0.49 | 103 |
+| 201-300 | 7.7 min | $0.75 | 52 |
+| 301-500 | 6.2 min | $0.73 | 47 |
+| above 500 | 9.6 min | $1.36 | 33 |
+
+Rejections per 1,000 changed lines do not fall with smaller tasks: 0.29 for tasks of 201 to 500 lines (219 tasks), 0.24 above (56). Each extra task costs an implementer start of about $0.29 (349 tasks, Sonnet 5.5 and 5.6), a review of $0.23 (median of 360, Sonnet 5.5), a whole gate of 4.9 minutes (median, #661) and a commit.
+
+**A file limit would slow most waves.** Replaying 230 unattended waves on Sonnet 5.5 and 5.6 with every task cut to 3 files changes 179 of them. The longest implementer gets a median 1.1 minutes shorter, and 8 of the 179 finish sooner at 4.9 minutes per extra gate. If the extra gates took no time, the saving would be 501 of the about 5,100 minutes that the sessions running those waves took (10%). The replay runs gates one after another; since #661 a gate can overlap the review.
+
+**Interrupted dispatches:** 9 of 646 implementer runs in November and December 2026, all but four of the 646 on Sonnet 5.5 or 5.6, ended without a report, 4 of them at a usage limit. They cost about 2% of what the runs cost. That is too few to set a size by.
+
+**Do smaller tasks mean more session restarts?** Only when they add waves. In all 37 unattended runs that ran undisturbed and recorded a wave count, there was one session per wave. Extra tasks in the same wave add none; a separate integration task after them would add one.
+
+**Published figures kept.** Pages were read on 2026-12-26.
+
+| Figure | Model and task type | What it supports |
+| --- | --- | --- |
+| Three generic ways of splitting scored 1.4 to 9.2 points below one agent; splitting only where the work separates was about level ([2609.19759](https://arxiv.org/html/2609.19759), preprint) | GPT-5.6 Luna and DeepSeek-V4-Pro, coding benchmarks, 2026; no Claude model | splitting has a price |
+| Agents match the reference up to about 5 files, then change too few ([2608.09802](https://arxiv.org/html/2608.09802)) | Sonnet 4.6 and Kimi-K2.5, multi-file coding, 2026 | the case against having no file limit |
+| 16 agents were stuck on one task until it was divided by file ([Anthropic](https://www.anthropic.com/engineering/building-c-compiler)) | Opus 4.6, coding, 2026 | split where the work separates |
+
+The second one conflicts with the data above, and the user chose the local data. The paper's own reading is that the agents did not fail to find the right files: they often edited the core files and stopped short of peripheral call sites, documentation, configuration files and test fixtures that needed the same change.
+
+**Published figures dropped:**
+
+A figure was kept only if it was measured on a current model, meaning one released in 2026. Most rows below are older; CAID and AgenticFlict are out for other reasons, given in their rows.
+
+| Source | Why |
+| --- | --- |
+| SWE-Bench Pro, success falls as files rise | measured on Opus 4.1 and GPT-5, 2025 |
+| SWE-Bench Mobile, 18% against 2% | measured on late-2025 models such as Opus 4.5 and GPT 5.2, on one iOS codebase |
+| METR, about 50 minutes | measured on Claude 3.7 Sonnet, and in human task time, which a plan does not hold |
+| CAID, +25.6% and +14.7% | a gain to copy must show on a current Claude model, which devcycle runs on: these are on MiniMax 2.5, and Claude Sonnet 4.5 (2025) gained only about 6 points on each of two benchmarks, at 2 times the cost on PaperBench and about 4 times on Commit0-Lite |
+| MAST, +15.6% | measured on one multi-agent system, ChatDev, traced on GPT-4o |
+| ADaPT | tested on text games and web tasks, 2023 |
+| Agentless | tested on SWE-bench Lite, 2024 |
+| AgenticFlict, 27.67% | counts conflicts between unrelated pull requests, not between parallel tasks |
+| Anthropic, long-running harnesses | Opus 4.5 (2025), building a whole app from one prompt, not a planned task |
+| Anthropic, multi-agent research | Opus 4 and Sonnet 4, on web research |
+
+The planning rules the issue quotes from superpowers, BMAD-METHOD, spec-kit, claude-task-master, Kiro, GSD, Codex, Cognition and Claude Code's agent teams come without a measurement. BMAD-METHOD's "roughly 500 changed lines (excluding tests)" agrees with the bound but is no evidence for it.
+
+**Compared with [anthropics/claude-cookbooks](https://github.com/anthropics/claude-cookbooks)** at `6456e201` (2026-12-15). No notebook sizes a coding task in files or lines, and none covers one edit across many files. No pattern leads to a change here.
+
+| Pattern | Notebook | devcycle today | Change |
+| --- | --- | --- | --- |
+| Chaining, routing, parallel calls | `patterns/agents/basic_workflows.ipynb` | stages, model tiers, waves | none |
+| Orchestrator splits the work at run time | `patterns/agents/orchestrator_workers.ipynb`, `async_multi_agent_orchestration.ipynb`, `latency_multi_agent.ipynb` | the plan fixes tasks and waves first | none |
+| Evaluator loop without a round cap | `patterns/agents/evaluator_optimizer.ipynb` | a reviewer per task, 3 rounds at most | none |
+| Large model plans, small ones work; narrower briefs "raised our bill" | `managed_agents/CMA_plan_big_execute_small.ipynb` | session model plans, Sonnet implements | none; supports a loose bound |
+| One agent from issue to PR | `managed_agents/CMA_orchestrate_issue_to_pr.ipynb` | one implementer per task | none |
+| Test, read, fix loop | `managed_agents/CMA_iterate_fix_failing_tests.ipynb` | red and green captures per task | none |
+| Grader that cannot see the writer's reasoning | `managed_agents/CMA_verify_with_outcome_grader.ipynb` | a fresh reviewer gets the brief, report and diff | none |
+| Specialists with their own tools | `managed_agents/CMA_coordinate_specialist_team.ipynb` | separate implementer, reviewer and researcher | none |
+| Spend cap; files "stay intact" at the pause | `managed_agents/CMA_cap_session_spend.ipynb` | edits stay in the tree after a cut-off | the #540 note (#784) |
+| Advisor on demand | `managed_agents/CMA_consult_an_advisor.ipynb` | removed (2026-12-24, #726) | none |
+| Exploring an unfamiliar codebase | `managed_agents/CMA_explore_unfamiliar_codebase.ipynb` | research before planning | none |
+| A script holds the plan; finished agents are not redone | `claude_agent_sdk/08_Dynamic_workflows.ipynb` | plan file, wave script, ledger | none |
+| Code decides every proof and fix | `claude_agent_sdk/pr_review_crew/` | scripts run each gate and commit | none |
+| Notes that outlive the context | `tool_use/context_engineering/`, `tool_use/automatic-context-compaction.ipynb` | state file, ledger, stage log | none |
+
+**Not chosen:**
+
+- The issue's starting point, about 3 files or 200 lines: it flags 583 of the 907 tasks (64%), against 56 (6%) for 500 lines. In other repositories the 500-line bound applies far more often: 251 of 1,146 tasks (22%) are above it, 151 of them among the 682 on Sonnet 5.5 or 5.6 (also 22%).
+- A fan-out of parallel tasks plus an integration task for every wide edit: it adds a review, a gate and a commit per task, and one wave.
+- A bound on plan steps: 7 of 32 tasks with more than 8 steps were rejected, against 13 of 190 with fewer. Too few tasks, but a possible second signal.
+- No bound: cheapest on average, but nothing would stop an outlier.
+
+**Left to phase 2:** lines are unknown when a plan is written, so the planner writes an estimate per task, `scripts/plan-check.mjs` fails one above the bound that gives no reason, and the estimates are compared with the commits. Two acceptance lines of #669 no longer fit this decision: the fixture that turns 12 files into parallel tasks plus an integration task, and the test that a resume does not redo committed work, since an interrupted task has no commit.
+
+**Measure again** once 80 tasks above 500 lines have run on Sonnet 5.5 or later (40 now), or when the default implementer model changes.
+
+## 2026-12-26 — A dead implementer's note is read from disk, not written by the agent (#540, #623)
+
+**Decision:** when an implementer is dispatched after an attempt that ended without its report, `scripts/task-dispatch.mjs` ends the brief with an `## Earlier attempt` section: the task's uncommitted files, the captures that still count, the call the attempt was in and its last message. Reviewers get none about a dead reviewer. The death cap is unchanged.
+
+**Why:** the next attempt received the same brief word for word and redid what was already in the tree. In 1,136 local implementer transcripts (assumption for a reader without them) a dispatch took a median of 22 turns and 3.3% ended without a report, so a checkpoint the agent writes would cost every dispatch about 3 turns for the few that die, and hold nothing for a kill before the first one.
+
+**Not chosen:** a checkpoint file the implementer refreshes, as #540 proposed; a one-line note on each `capture-evidence.mjs` call, which is the next step if these notes prove too thin.
+
+**Unverified:** that a re-dispatched implementer saves turns by it, which needs live runs.
+
 ## 2026-12-25 — A task's gate starts during its review, and a green proof can serve as a before (#661)
 
 **Decision:** `scripts/task-intake.mjs` starts a task's gate while its review runs, on a snapshot of the task's files, and the commit takes that run only when tree, parent, gate command and proof paths all equal its own. A `green-green` or `convention` task's `before` may print an existing green whole-gate capture instead of running one. Every commit is still proven.

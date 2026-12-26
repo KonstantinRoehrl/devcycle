@@ -292,7 +292,8 @@ the line and computes the route.
 
 **Cut-offs.** A usage limit or a context cut-off is a normal cause of the `dispatched` and
 `review-round` rows, and spends no cap. A re-dispatched implementer keeps any uncommitted edits
-already on its file list and reconciles them against its brief (`agents/implementer.md`).
+already on its file list and reconciles them against its brief, which lists those edits, with the
+captures and last message of the attempt that was cut off (`agents/implementer.md`).
 
 **Exhausted-unresolved** has no ledger form. A task whose review round 3 ends rejected gets
 `.devcycle/findings/task-<id>-review-status.md` (`references/loops.md` § Where the status lives).

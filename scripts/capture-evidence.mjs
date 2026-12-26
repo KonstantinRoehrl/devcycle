@@ -15,7 +15,7 @@ import { isMain } from "./is-main.mjs";
 import { captureToFile } from "./evidence-capture.mjs";
 import { shellHazards, shellSegments } from "./shell-words.mjs";
 import { sleepSync } from "./sleep.mjs";
-import { HelpRequest, UsageError, checkTaskId, taskFiles, taskFlags, taskGate, usageLine, workTreeRoot } from "./task-ledger.mjs";
+import { HelpRequest, UsageError, checkTaskId, taskEntries, taskFiles, taskFlags, taskGate, usageLine, workTreeRoot } from "./task-ledger.mjs";
 
 const FLAGS = { "--task": "value", "--phase": "value", "--cmd": "value", "--ledger": "value", "--await": "none" };
 const PHASES = ["before", "after", "red"];
@@ -25,7 +25,7 @@ export const AWAIT_TIMEOUT_MS = Number(process.env.DEVCYCLE_AWAIT_TIMEOUT_MS) ||
 export const AWAIT_START_GRACE_MS = Number(process.env.DEVCYCLE_AWAIT_START_GRACE_MS) || 5_000;
 export const AWAIT_POLL_MS = 200;
 
-const capturePaths = (root, task, phase) => {
+export const capturePaths = (root, task, phase) => {
   const rel = `.devcycle/evidence/${task}-${phase}.txt`;
   const beside = (suffix) => join(root, `.devcycle/evidence/${task}-${phase}.${suffix}`);
   // `asked` keeps the command a reused before answered: it writes no capture for --await to read it from.
@@ -136,12 +136,39 @@ export const beforeFacts = (ledger, task, gate, cmd) => ({
   cmd,
 });
 
+// What a capture file says. It is finished only when `status` is a number: a run killed on a signal
+// writes an exit line before its error line, and that exit is no result.
+export function readCapture(text) {
+  const failure = text.match(/^# devcycle-capture-error: (.*)$/m)?.[1];
+  const exit = [...text.matchAll(/^# exit (\d+)$/gm)].at(-1)?.[1];
+  return {
+    cmd: text.match(/^# devcycle-cmd: (.*)$/m)?.[1],
+    status: failure === undefined && exit !== undefined ? Number(exit) : null,
+    failure,
+  };
+}
+
+export const writtenSince = (path, since) => existsSync(path) && statSync(path).mtimeMs >= since;
+
+// The task's implementer dispatches the ledger records, oldest first.
+export const implementerDispatches = (ledgerPath, task) => taskEntries(ledgerPath, task)
+  .filter((e) => e.event === "dispatched" && e.key)
+  .map((e) => ({ round: Number(e.key.split("/")[2]), startedAt: Date.parse(e.stamp) }));
+
+// Whether `abs` holds a finished capture this task's dispatches could have written. `fast` is every
+// change's id and is never dispatched, so its file may be an abandoned change's.
+function finishedByTask(ledger, task, abs) {
+  const first = implementerDispatches(ledger, task)[0];
+  return first !== undefined && writtenSince(abs, first.startedAt) && readCapture(readFileSync(abs, "utf8")).status !== null;
+}
+
 // A capture counts only when it is this one's: written after the marker appeared or, with no marker
 // seen, since this task's current dispatch started — never a file an earlier attempt left on the path.
 function awaitCapture({ root, ledger, task, phase }) {
   const gate = taskGate(ledger, task);
   const evidenceClass = gate?.evidenceClass ?? "<class>";
   const { rel, abs, marker, asked } = capturePaths(root, task, phase);
+  const partial = `${abs}.partial`;
   const started = Date.now();
   let since = null;
   for (;;) {
@@ -149,12 +176,18 @@ function awaitCapture({ root, ledger, task, phase }) {
     if (m) {
       since = Date.parse(m.startedAt);
       if (!Number.isInteger(m.pid) || !alive(m.pid))
-        throw new Error(`the ${phase} capture for task ${task} died (pid ${m.pid} is gone, its marker left behind)${existsSync(`${abs}.partial`) ? ` — its output so far is in ${rel}.partial` : ""} — re-run the capture in the foreground`);
+        throw new Error(`the ${phase} capture for task ${task} died (pid ${m.pid} is gone, its marker left behind)${existsSync(partial) ? ` — its output so far is in ${rel}.partial` : ""} — re-run the capture in the foreground`);
     } else {
       const floor = since ?? currentDispatchStartMs(root, task);
       const isCurrent = (file) => existsSync(file) && (floor === null || statSync(file).mtimeMs >= floor);
-      if (isCurrent(abs)) break;
+      // A failed rerun of the before stays in the `.partial`, beside the finished one it did not replace.
+      const failedRerun = phase === "before" && isCurrent(partial);
+      if (!failedRerun && isCurrent(abs)) break;
       if (Date.now() - started >= AWAIT_START_GRACE_MS) {
+        if (failedRerun) {
+          const why = readCapture(readFileSync(partial, "utf8")).failure ?? "it did not finish";
+          throw new Error(`the ${phase} capture for task ${task} failed: ${why} — its output is in ${rel}.partial`);
+        }
         if (since !== null) throw new Error(`the ${phase} capture for task ${task} ended without writing ${rel} — re-run the capture in the foreground`);
         // A reused before writes nothing to wait for. Asked only after the grace, so a capture still
         // starting up is not answered for.
@@ -171,13 +204,10 @@ function awaitCapture({ root, ledger, task, phase }) {
       throw new Error(`the ${phase} capture for task ${task} is still running after ${Math.round(AWAIT_TIMEOUT_MS / 1000)}s — run --await again`);
     sleepSync(AWAIT_POLL_MS);
   }
-  const text = readFileSync(abs, "utf8");
-  const failure = text.match(/^# devcycle-capture-error: (.*)$/m)?.[1];
+  const { cmd, status, failure } = readCapture(readFileSync(abs, "utf8"));
   if (failure !== undefined) throw new Error(`the ${phase} capture for task ${task} failed: ${failure} — its output is in ${rel}`);
-  const cmd = text.match(/^# devcycle-cmd: (.*)$/m)?.[1];
-  const status = [...text.matchAll(/^# exit (\d+)$/gm)].at(-1)?.[1];
-  if (cmd === undefined || status === undefined) throw new Error(`${rel} is not a finished capture (no devcycle-cmd header or exit line)`);
-  return reportLines(phase, evidenceClass, cmd, rel, Number(status));
+  if (cmd === undefined || status === null) throw new Error(`${rel} is not a finished capture (no devcycle-cmd header or exit line)`);
+  return reportLines(phase, evidenceClass, cmd, rel, status);
 }
 
 export function captureEvidence(argv, cwd = process.cwd()) {
@@ -200,20 +230,25 @@ export function captureEvidence(argv, cwd = process.cwd()) {
     throw new UsageError(`no gate command resolves for task ${task} (no plan in the ledger, or no gate for this task in it) — pass --cmd`);
   if (/[\r\n]/.test(cmd)) throw new UsageError("--cmd must be one line: the capture's header holds it on its first line");
   const reused = phase === "before" ? reusableBefore(root, beforeFacts(ledger, task, gate, cmd)) : null;
-  const { rel, marker, asked } = capturePaths(root, task, phase);
+  const { rel, abs, marker, asked } = capturePaths(root, task, phase);
   if (reused) {
     atomicWrite(asked, JSON.stringify({ cmd }) + "\n");
     return reportLines(phase, gate.evidenceClass, cmd, reused, 0);
   }
   mkdirSync(dirname(marker), { recursive: true });
   atomicWrite(marker, JSON.stringify({ pid: process.pid, startedAt: new Date().toISOString(), cmd }) + "\n");
+  // Once files are edited a before cannot be taken again, so a failed rerun must not replace a finished one.
+  const keepOnError = phase === "before" && finishedByTask(ledger, task, abs);
   let run;
   try {
-    run = captureToFile(root, rel, root, cmd);
+    run = captureToFile(root, rel, root, cmd, { keepOnError });
   } finally {
     rmSync(marker, { force: true });
   }
-  if (run.error) throw new Error(`the ${phase} capture failed: ${run.error} — its output is in ${rel}`);
+  if (run.error) {
+    const where = keepOnError ? `${rel}.partial; the finished ${rel} is left as it was` : rel;
+    throw new Error(`the ${phase} capture failed: ${run.error} — its output is in ${where}`);
+  }
   // The class comes from the plan; a task no plan resolves keeps a placeholder the evidence check rejects.
   return reportLines(phase, gate?.evidenceClass ?? "<class>", cmd, rel, run.status);
 }

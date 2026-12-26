@@ -1,11 +1,12 @@
 // Runs a release script against a throwaway git repo and a fake `gh` placed first on PATH.
 // `log` is the commit subjects, newest first; `associated` maps a subject to the pull requests
-// GitHub associates with that commit; `bodies` maps a PR number to its body, or to `{ title?, body, base? }`.
+// GitHub associates with that commit, each merged unless it says `merged: false`; `bodies` maps a PR number to its body, or to `{ title?, body, base? }`.
 import { spawnSync } from "node:child_process";
 import { delimiter } from "node:path";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { gitInit, makeFakeBin } from "./helpers.mjs";
 
+const MERGED_AT = "2026-01-01T00:00:00Z";
 const escapeRegex = (text) => text.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&");
 
 export function runReleaseScript({ script, args, log, associated = {}, bodies = {} }) {
@@ -25,7 +26,9 @@ export function runReleaseScript({ script, args, log, associated = {}, bodies = 
   // Each arm answers the call whose second argument (the `gh api` path) matches, first match wins.
   const commitArms = Object.entries(associated).map(([subject, pulls]) => ({
     pattern: `commits/${escapeRegex(shaOf.get(subject))}/pulls$`,
-    stdout: JSON.stringify(pulls.map(({ number, base }) => ({ number, base: { ref: base } }))),
+    stdout: JSON.stringify(
+      pulls.map(({ number, base, merged = true }) => ({ number, base: { ref: base }, merged_at: merged ? MERGED_AT : null })),
+    ),
   }));
   const pullArms = Object.entries(bodies).map(([number, entry]) => {
     const { title = `PR ${number}`, body, base = "dev" } = typeof entry === "string" ? { body: entry } : entry;

@@ -427,12 +427,27 @@ export function taskFileMap(planText) {
   return map;
 }
 
+// A task's size estimate (playbooks/planning-waves.md § Plan mechanics owns the rule): one whole number
+// of changed lines, with an optional reason behind an em dash. A line inside a fence is example text.
+export const ESTIMATE_LABEL = "**Estimated lines:**";
+const ESTIMATE_VALUE_RE = /^([1-9]\d*)(?:\s*—\s*(\S.*))?$/;
+
+export function taskEstimate(block) {
+  const fences = lineFences(block);
+  const line = block.split("\n").find((l, i) => !fences[i] && l.startsWith(ESTIMATE_LABEL));
+  if (line === undefined) return null;
+  const value = line.slice(ESTIMATE_LABEL.length).trim();
+  const [, lines, reason = null] = value.match(ESTIMATE_VALUE_RE) ?? [];
+  return lines ? { lines: Number(lines), reason } : { lines: null, value };
+}
+
 // Routing facts for a task's dispatch row and for the qualified rules read before its dispatch.
 export function planTaskFacts(planText, task) {
   const block = taskBlocks(planText, { stopAtPlanSection: true }).find((b) => b.num === Number(task))?.text;
   if (block === undefined) return null;
   const filesValue = filesFieldValue(block) ?? "";
   const depCount = taskDependencies(block).length;
+  const estimatedLines = taskEstimate(block)?.lines;
   return {
     files: extractFiles(filesValue).size,
     newFiles: createdFiles(filesValue).size,
@@ -440,6 +455,7 @@ export function planTaskFacts(planText, task) {
     depCount,
     steps: block.split("\n").filter((line) => /^\s*- \[[ xX]\]/.test(line)).length,
     evidenceClass: fieldValue(block, "Evidence")?.split(/\s+/)[0] || null,
+    ...(estimatedLines ? { estimatedLines } : {}),
   };
 }
 

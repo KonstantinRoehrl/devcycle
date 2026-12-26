@@ -140,6 +140,29 @@ test("CLI: with no association the subject's number is read, and an issue number
   assert.match(result.stderr, /no pull request #395 for "feat: the last release itself \(#395\)"/);
 });
 
+test("CLI: a commit linked to a merged and an open PR yields only the merged PR's issues", () => {
+  const result = collector({
+    log: ["chore: merge the release back into dev", "chore(release): prepare v0.29.0"],
+    associated: { "chore: merge the release back into dev": [{ number: 781, base: "dev" }, { number: 783, base: "dev", merged: false }] },
+    bodies: { 781: "Closes #540", 783: "Closes #734" },
+  });
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(result.stdout, "Closes #540\n");
+});
+
+test("CLI: a commit linked only to unmerged PRs falls back to its subject's number, an open release PR included", () => {
+  const result = collector({
+    log: ["fix: a (#12)", "fix: b (#13)", "chore(release): prepare v0.29.0"],
+    associated: {
+      "fix: a (#12)": [{ number: 783, base: "dev", merged: false }],
+      "fix: b (#13)": [{ number: 790, base: "main", merged: false }],
+    },
+    bodies: { 12: "Closes #1", 13: "Closes #2", 783: "Closes #734", 790: "Closes #735" },
+  });
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(result.stdout, "Closes #1\nCloses #2\n");
+});
+
 test("CLI: a PR that closes nothing prints nothing", () => {
   const result = collector({ log: ["fix: x (#5)", "chore(release): prepare v0.29.0"], bodies: { 5: "Refs #1" } });
   assert.equal(result.status, 0, result.stderr);

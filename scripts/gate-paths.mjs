@@ -3,8 +3,11 @@
 // (scripts/task-commit.mjs) asks it of a task commit's parent, and scripts/base-proof.mjs of the
 // untouched base.
 // It owns too which of a task's Files the work tree has changed (`changedTaskFiles`): what the task's
-// commit takes, and what scripts/early-proof.mjs snapshots to prove ahead of that commit.
-import { posix } from "node:path";
+// commit takes, and what scripts/early-proof.mjs snapshots to prove ahead of that commit. And how much
+// each differs from HEAD (`fileChanges`): a reviewer dispatch records the sum, and
+// scripts/attempt-note.mjs lists the files.
+import { existsSync, readFileSync } from "node:fs";
+import { join, posix } from "node:path";
 import { gitOut } from "./commit-proof.mjs";
 
 // The directory a `cd`, `--prefix`, `-C`, `--cwd` or `--dir` gives, quoted or bare.
@@ -76,4 +79,30 @@ export function changedTaskFiles(cwd, files, { optionalLocks = true } = {}) {
     else if (x === "R") take(source, { add: false });
   }
   return { changed, toAdd };
+}
+
+const lineCount = (text) => (text.match(/\n/g)?.length ?? 0) + (text && !text.endsWith("\n") ? 1 : 0);
+
+// Each of `files` that differs from HEAD, by path. An untracked one counts its own lines, since diff
+// cannot see a file the index lacks; a binary file counts 0. `-z` keeps paths verbatim.
+export function fileChanges(root, files) {
+  const paths = [...files];
+  // With no pathspec git would answer for the whole tree.
+  if (!paths.length) return [];
+  const fields = (args) => gitOut(root, ["--literal-pathspecs", ...args, "--", ...paths]).split("\0").filter(Boolean);
+  const diff = (format) => fields(["diff", format, "--no-renames", "-z", "HEAD"]);
+  const states = new Map();
+  const statuses = diff("--name-status");
+  for (let i = 0; i < statuses.length; i += 2) states.set(statuses[i + 1], { A: "new", D: "deleted" }[statuses[i]] ?? "modified");
+  const tracked = diff("--numstat").map((row) => {
+    const [added, removed, ...rest] = row.split("\t");
+    const path = rest.join("\t");
+    return { path, state: states.get(path) ?? "modified", added: Number(added) || 0, removed: Number(removed) || 0 };
+  });
+  const untracked = fields(["ls-files", "-z", "--others", "--exclude-standard"]).map((path) => {
+    const file = join(root, path);
+    const text = existsSync(file) ? readFileSync(file, "utf8") : "";
+    return { path, state: "new", added: text.includes("\0") ? 0 : lineCount(text), removed: 0 };
+  });
+  return [...tracked, ...untracked].sort((a, b) => (a.path < b.path ? -1 : 1));
 }

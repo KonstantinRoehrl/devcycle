@@ -777,6 +777,9 @@ test("planTaskFacts: a task's file, new-file, dependency and step counts and its
   assert.deepEqual(planTaskFacts(plan, "2"), { files: 1, newFiles: 0, deps: true, depCount: 2, steps: 1, evidenceClass: "convention" });
   assert.deepEqual(planTaskFacts(plan, 3), { files: 0, newFiles: 0, deps: false, depCount: 0, steps: 0, evidenceClass: null });
   assert.equal(planTaskFacts(plan, 9), null);
+  const sized = plan.replace("**Evidence:** red-green", "**Evidence:** red-green\n**Estimated lines:** 640 — one rename");
+  assert.equal(planTaskFacts(sized, 1).estimatedLines, 640);
+  assert.equal("estimatedLines" in planTaskFacts(sized.replace("640", "about 640"), 1), false, "an unreadable estimate is left out");
 });
 
 test("proofPaths reads the header's link and copy entries, ignores a task's line, and refuses a malformed entry", () => {

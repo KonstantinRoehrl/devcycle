@@ -1360,20 +1360,23 @@ function readOnlyAgents(ctx) {
   const { root, fail, namesIn, frontmatter } = ctx;
   // 20. A "read-only-mandate" agent — its frontmatter grants Bash, and its body prose asserts
   //     read-only access even though Bash itself is not actually restricted by the harness — must
-  //     name both "commit" and "push" among the git operations it disclaims. Naming only one
-  //     (as agents/task-reviewer.md once did, "committing" with no "push") leaves the prose
-  //     silent on the one write a Bash-wielding "read-only" agent could actually make stick.
+  //     either name the git guard or name both "commit" and "push" among the git operations it
+  //     disclaims. Naming the guard is enough because it denies that agent's git writes, so the
+  //     prose no longer carries the rule. Without it, naming only one (as agents/task-reviewer.md
+  //     once did, "committing" with no "push") leaves the prose silent on the one write a
+  //     Bash-wielding "read-only" agent could actually make stick.
   const READ_ONLY_RE = /read[- ]only/i;
+  const GIT_GUARD = "hooks/block-destructive-git.mjs";
   for (const f of namesIn("agents")) {
     const path = join(root, "agents", f);
     const tools = frontmatter(path)?.tools ?? "";
     if (!/\bBash\b/.test(tools)) continue;
     const body = readFileSync(path, "utf8");
-    if (!READ_ONLY_RE.test(body)) continue;
+    if (!READ_ONLY_RE.test(body) || body.includes(GIT_GUARD)) continue;
     const lower = body.toLowerCase();
     const missing = ["commit", "push"].filter((w) => !lower.includes(w));
     if (missing.length)
-      fail(`agents/${f}: grants Bash and claims read-only access but never names ${missing.join(" or ")} among the disallowed git operations`);
+      fail(`agents/${f}: grants Bash and claims read-only access but never names ${missing.join(" or ")} among the disallowed git operations; name ${missing.join(" and ")} there, or name ${GIT_GUARD}, which refuses them`);
   }
 }
 
@@ -1892,7 +1895,7 @@ export const CHECKS = [
   { id: "17", title: "the command count stays at its ceiling", run: commandCount },
   { id: "18", title: "the model-tier table is well-formed", run: modelTiers },
   { id: "19", title: "every CHANGELOG version heading carries a real release date", run: changelogDates },
-  { id: "20", title: "a read-only agent that grants Bash disclaims both commit and push", run: readOnlyAgents },
+  { id: "20", title: "a read-only agent that grants Bash names the git guard, or disclaims both commit and push", run: readOnlyAgents },
   { id: "21", title: "a workflow job that drops checkout credentials re-authenticates before it pushes", run: persistCredentials },
   { id: "22", title: "hooks/hooks.json is well-formed and every hook path resolves", run: hooksRegistration },
   { id: "23", title: "every dispatch names the model-tier rule that governs it", run: dispatchGovernance },

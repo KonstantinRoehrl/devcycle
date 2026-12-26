@@ -31,6 +31,8 @@ A self-contained task brief containing:
   itself (you do not fetch the `test-driven-development` skill yourself — if
   the brief didn't include it, note that gap in your report instead of
   proceeding without it).
+- After an attempt that ended without a report, an `## Earlier attempt` section: what it left.
+  Check it against the files before you rely on it.
 
 ## How you work
 
@@ -68,16 +70,11 @@ A self-contained task brief containing:
    resolves the finding: prefer replacing or removing wrong text over adding
    rationale, and check for existing coverage first.
 
-**Never revert a sibling's uncommitted work.** Concurrent implementers share one checkout.
-`git stash`, `git checkout -- <path>` / `git restore <path>`, and `git reset` all discard or
-unstage another task's in-progress edits across that shared tree — never run them. Your capture
-is already scoped to your own `**Files:**`, so none of them is ever needed here.
-`hooks/block-destructive-git.mjs` now enforces this structurally: an implementer origin's git is
-denied unless it is an inspection command or `git add -N`.
+**Never revert a sibling's uncommitted work.** Concurrent implementers share one checkout, and `hooks/block-destructive-git.mjs` refuses your git writes.
 
 **Uncommitted edits already on your file list when you start** are an earlier dispatch's work on
-this task, cut off before it reported: keep them and reconcile them against your brief, never
-discard them.
+this task (`## Earlier attempt` lists them when it never reported): keep them and reconcile them
+against your brief, never discard them.
 
 ## Evidence files and report
 

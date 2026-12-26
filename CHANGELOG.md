@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.41.9 — 2026-12-26
+
+- fix: start the driver in auto mode, guard every subagent and settle review findings by rule
+
+Unattended runs can start under auto mode again, the git guard covers every subagent of a cycle, and review findings are merged, weighed and trusted by rule.
+
+**The driver starts in auto mode (#751).** Since Claude Code 2.1.357 auto mode often paused the call that starts the unattended driver. The hooks module now approves that one call itself, under narrow conditions. An approval from a mod also overrides your own ask and deny rules and every `PreToolUse` hook for that call. A cycle in a worktree other than the session's project root still gets the pause, and on Windows probably every start does. Five live starts in a row were not run, so #751 stays open.
+
+**The git guard covers more (#732).** While a cycle is active every subagent may only read git, not just devcycle's own, and the main thread is refused commands that move a branch or destroy uncommitted work. `rebase` stays allowed there and is refused while the driver runs. `main` and `master` are always protected. Under `gitPolicy: local-commits-only` a push or a new pull request now asks you, and an agent's push is refused. That an unanswered question is refused in an unattended run is taken from Claude Code's documentation and was not measured.
+
+**Review findings follow rules (#718, #721, #680).** Findings with one root cause are merged before they are checked, and each ends verified, unverified or refuted. An unverified critical or high finding blocks, and medium ones are fixed in the round that raised them. On a branch that is not your own, conventions are read from the base and nothing from the branch runs. A checkout that holds only the first part of such a branch can still go unnoticed.
+
+**Waves wait less for the gate (#661).** A task's whole gate starts while its review runs, and the commit reuses the result only when tree, parent, gate command and proof paths are all the same. A commit retried after its waiting call was killed starts the gate again. The time saved has not been measured yet.
+
+**Less output in context (#697).** Scripts print what the next step needs and write the rest to a file, a repeated plan-check message is printed once, and agents read the reference sections they use instead of whole files.
+
+**Three engine defects (#760, #761, #762).** The driver refuses to start on another run's or another plan's ledger, a blank number is refused instead of recorded as zero, and a commit with a path git quotes is found again after a crash.
+
+**Releases check more (#764).** A release tests the commit it tags, a fork's branch named `main` gets the issue check, and hand-bumped version pins carry a date that is read before a release.
+
 ## 0.41.8 — 2026-12-25
 
 - fix: make the git guard fail closed, prune the settings and remove the mechanical sweep

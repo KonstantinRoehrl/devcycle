@@ -387,9 +387,9 @@ Squash-merge the prep PR under that same title once `CI passed` is green. The pu
 title; that push's `Validate` run is the release PR's checks. Its body lists `Closes #n` for every
 issue the release's PRs named (see § Closing issues). Only a push headed by a prepare commit starts
 the workflow, so a PR merged into `dev` after the prep PR ships in the release without being added to
-that body. The PRs are found through the pull request GitHub associates with each commit since the
-previous prepare line; the subject's trailing `(#n)` is only the fallback.
-`node scripts/release-scope.mjs --version <X.Y.Z> --release-pr <n>` (it reads the fetched
+that body. The PRs are found through the merged pull request GitHub associates with each commit since
+the previous prepare line; one that is not merged is ignored, and the subject's trailing `(#n)` is
+only the fallback. `node scripts/release-scope.mjs --version <X.Y.Z> --release-pr <n>` (it reads the fetched
 `origin/dev`, or `--ref <rev>`, and needs `--version` with `--release-pr`) lists the PRs the release
 carries and exits 1 when a PR's closing keyword is missing from the release PR's body, so run it
 before merging the release PR.

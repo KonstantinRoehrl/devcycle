@@ -1,7 +1,9 @@
 #!/usr/bin/env node
-// PreToolUse hook (#84): the coordinator must never drive the browser directly. Browser MCP tools
-// are allowed only inside the on-device-driver subagent; every other origin — main thread or any
-// other subagent — is denied, forcing dispatch to on-device-driver. Plugin hooks fire in subagents
+// PreToolUse hook (#84): the coordinator must never drive the browser directly. While a devcycle
+// cycle is active above the call's cwd, or this session runs /devcycle:verify, browser MCP tools
+// are allowed only inside the on-device-driver subagent: every other origin — main thread or any
+// other subagent — is denied, forcing dispatch to on-device-driver. Outside both, the call is left
+// to the normal permission flow. Plugin hooks fire in subagents
 // too, so origin is read from the hook input's agent_type. It is absent on the main thread unless
 // the session was started with `--agent`, which fills it with that agent's type
 // (docs/platform-notes.md § (f)), so a main thread started as on-device-driver is allowed.
@@ -10,6 +12,8 @@
 // that carry no origin the allowlist could hold, so every one of them falls through to the same
 // empty-string agentType a main-thread call without `--agent` produces — never an uncaught throw.
 import { readFileSync } from "node:fs";
+import { field } from "../scripts/md-field-core.mjs";
+import { findStateFile } from "./lib/find-state-file.mjs";
 
 let input = {};
 try {
@@ -69,8 +73,25 @@ const deny = (reason) => {
 };
 
 if (ALLOWED_AGENT_TYPES.includes(agentType)) allow();
+
+const activeStage = (start) => {
+  try {
+    const stateFile = findStateFile(start);
+    const stage = stateFile && field(readFileSync(stateFile, "utf8"), "stage");
+    return stage && stage !== "done" ? stage : null;
+  } catch {
+    return null; // an unreadable state file counts as no cycle
+  }
+};
+const cwd = typeof input.cwd === "string" && input.cwd ? input.cwd : process.cwd();
+const stage = activeStage(cwd);
+if (!stage) {
+  const { walkIsLive } = await import("./lib/verify-walk.mjs");
+  if (!(await walkIsLive(cwd, input.session_id))) allow();
+}
+const why = stage ? `a devcycle cycle is active (stage: ${bounded(stage)})` : "/devcycle:verify is running";
 deny(
-  "devcycle: the coordinator must not drive the browser directly. Dispatch the on-device-driver " +
+  `devcycle: ${why}, so the coordinator must not drive the browser directly. Dispatch the on-device-driver ` +
   "subagent (devcycle:verify's on-device stage) for any mcp__claude-in-chrome__* call. " +
   `(agent_type seen: ${describeAgentType(rawAgentType)})`,
 );

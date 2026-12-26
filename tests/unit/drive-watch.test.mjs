@@ -11,7 +11,7 @@ import { WATCHER_FILE } from "../../scripts/drive-watcher.mjs";
 import { processStartTime } from "../../scripts/file-lock.mjs";
 import { createRelay, follow, LOG_TAIL_LINES, progressLine, reportedLine, statusReport, waitForEnd, WATCH_LEVELS } from "../../scripts/drive-watch.mjs";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
-import { makeRepo, slowTier, writeInto } from "./helpers.mjs";
+import { deadPid, makeRepo, slowTier, writeInto } from "./helpers.mjs";
 
 const WATCH = fileURLToPath(new URL("../../scripts/drive-watch.mjs", import.meta.url));
 const DRIVER = fileURLToPath(new URL("../../scripts/drive-execution.mjs", import.meta.url));
@@ -35,11 +35,6 @@ const writeLock = (root, fields) =>
 const liveLock = (root) => writeLock(root, { pid: process.pid, startTime: processStartTime(process.pid) });
 const releaseLock = (root) => rmSync(join(root, DRIVE_LOCK_REL), { force: true });
 const writeResult = (root, fields = {}) => writeInto(root, RESULT_REL, JSON.stringify({ ...RESULT, ...fields }));
-
-function deadPid() {
-  const r = spawnSync(process.execPath, ["-e", "process.stdout.write(String(process.pid))"], { encoding: "utf8" });
-  return Number(r.stdout);
-}
 
 async function waitFor(predicate, ms = 5000) {
   const deadline = Date.now() + ms;

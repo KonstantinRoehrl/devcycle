@@ -10,6 +10,7 @@ import { atomicWrite } from "./atomic-write.mjs";
 import { parseFlags, requireCount } from "./cli-flags.mjs";
 import { isMain } from "./is-main.mjs";
 import { now } from "./stamp.mjs";
+import { clearWalk, markWalk } from "../hooks/lib/verify-walk.mjs";
 import platform from "../workflows/lib/platform.js";
 
 const { isWindows, processStartTime, shCommand, signalTree, startTimeMatches, toPosixPath, treeAlive, treeTarget } = platform;
@@ -242,11 +243,14 @@ async function stopReport(dir) {
 
 const USAGE =
   "usage: on-device-launch.mjs start --cmd '<command>' [--dir <repo root>] | " +
-  "ready (--url <url> | --log-match <regex>) [--timeout <seconds>] [--dir <repo root>] | stop [--dir <repo root>]";
+  "ready (--url <url> | --log-match <regex>) [--timeout <seconds>] [--dir <repo root>] | stop [--dir <repo root>] | " +
+  "walk [--dir <repo root>] | walk-end [--dir <repo root>]";
 const FLAGS = {
   start: { "--cmd": "value", "--dir": "value" },
   ready: { "--url": "value", "--log-match": "value", "--timeout": "value", "--dir": "value" },
   stop: { "--dir": "value" },
+  walk: { "--dir": "value" },
+  "walk-end": { "--dir": "value" },
 };
 
 async function main(argv) {
@@ -268,6 +272,16 @@ async function main(argv) {
     const waited = Math.round(r.waitedMs / 1000);
     if (r.ready) return { out: `ready (${r.detail}, ${waited}s)` };
     return { code: 1, err: `on-device-launch: not ready after ${waited}s — ${r.detail}; start the app yourself or fix Launch:` };
+  }
+  if (sub === "walk" || sub === "walk-end") {
+    const sessionId = process.env.CLAUDE_CODE_SESSION_ID;
+    if (!sessionId) throw new Error(`${sub} needs CLAUDE_CODE_SESSION_ID, which Claude Code sets for the commands a session runs`);
+    if (sub === "walk") {
+      markWalk(dir, sessionId);
+      return { out: "marked this session's on-device walk" };
+    }
+    clearWalk(dir, sessionId);
+    return { out: "removed this session's on-device walk mark" };
   }
   return stopReport(dir);
 }

@@ -1811,6 +1811,12 @@ test("read-only mandate check: an agent naming commit but not push fails, naming
   failsWith(checkResult(dir, ["20"]), /agents\/example-reviewer\.md/, /push/);
 });
 
+test("read-only mandate check: naming the git guard stands in for naming commit and push", () => {
+  const dir = makePluginFixture();
+  readOnlyAgent(dir, "example-reviewer", "Your access is read-only; `hooks/block-destructive-git.mjs` refuses every git write.\n");
+  ok(checkResult(dir, ["20"]));
+});
+
 test("read-only mandate check: an agent with no Bash tool is exempt regardless of its prose", () => {
   const dir = makePluginFixture();
   writeInto(

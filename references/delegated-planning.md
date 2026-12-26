@@ -54,8 +54,8 @@ cached prefix is measured by doctor, never assumed.
 
 Under `delegated`, one `devcycle:plan-drafter` dispatch per task, in parallel. Its brief carries paths, never content:
 `pack.md` and `plan-header.md` (whose `## Quality Constraints` section the drafter's
-`**Quality constraints:**` line cites), plus inline only the verdict, its own task's pinned Interfaces and its
-dependencies' Produces. The agent reads `references/plan-task-format.md` by its own definition. The
+`**Quality constraints:**` line cites), plus inline only the verdict, its own task's pinned Interfaces, its
+dependencies' Produces and its estimated lines, with the reason when above the bound. The agent reads `references/plan-task-format.md` by its own definition. The
 drafter writes the whole `### Task <n>` block to `tasks/task-<n>.md`, having derived its Files block
 with the template's `--scan`, marked every load-bearing claim it makes, and pinned what the task's
 detail level asks of it. Before returning it runs the per-draft gate, `references/plan-task-format.md`
@@ -67,7 +67,8 @@ and ends the drafter's description with the printed `factsTag`;
 a repair takes `--role repair --facts '{"drafterTier":"<fast|session>"}'`. Both fall back as `references/model-routing.md` § Model tiers says.
 
 A drafter whose summary begins `stopped: <what pin cannot hold>` wrote no draft. The coordinator, who
-owns Interfaces, decides that pin and re-dispatches the task, or drafts it inline.
+owns Interfaces, decides that pin and re-dispatches the task, or drafts it inline. One returning
+`over-bound: Task <n>, about <lines> lines` gets the reason added, or the task cut again.
 
 ## Grouped drafting
 
