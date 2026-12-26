@@ -3204,6 +3204,22 @@ test("a message body that could end its substitution early is not text (#742)", 
   mainThread("deny", commits([...ends, "a) git stash\nb) git stash list"]), cwd);
 });
 
+test("an ordinary parenthesis wrapped across lines leaves a message body text (#742)", () => {
+  const { cwd } = sharedCheckout();
+  mainThread("allow", [
+    "The guard (which reads text,\nnot shell) denied git stash.", "git stash (a (b\nc)\nd) is refused", "(closes #742,\nand more) on git stash",
+    "# git stash\n\nThe list (git stash\n# (list) and show\nare reads) passes",
+  ].map((body) => passed("git commit -m ", body)), cwd);
+});
+
+// bash 3.2 reads no parenthesis in a comment, so a `(` behind a `#` pairs only with a `)` on its own line, a
+// line a backslash continues included.
+test("a parenthesis the shell may not count cannot pair with a `)` on a later line (#742)", () => {
+  const { cwd } = sharedCheckout();
+  const starts = ["# (\n)", "x # (\n\n)", "x\t# (\n)", "# \\\n(\n)", "(a\n# )\nb)", "' (\n' )", "\" (\n\" )", "` (\n` )", "\\(\n)", "(${x)}\n)", "(x\n))"];
+  mainThread("deny", starts.map((start) => passed("git commit -m ", `${start}"; git stash; : "$(echo`)), cwd);
+});
+
 test("the same message passes under a live driver lock, and what moves the branch does not (#742)", () => {
   const cwd = drivenDir({ live: true });
   mainThread("allow", [passed("git commit -m ", "fix: stop git reset and git switch"), passed("gh pr create --body ", "Refuses git clean -fd")], cwd);

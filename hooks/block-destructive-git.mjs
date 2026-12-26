@@ -2536,14 +2536,26 @@ function takesAsAValue(line, mark) {
 // The opening of a substitution that runs a bare `cat` on one quoted heredoc, up to the body.
 const CATS_A_QUOTED_HEREDOC = /\$\([ \t\n]*cat(?: -)?[ \t]*<<-?[ \t]*(?:'[\w.-]+'|"[\w.-]+"|\\[\w.-]+)[ \t]*\n/y;
 // bash 3.2, the /bin/bash and /bin/sh of macOS, counts parentheses and quotes through such a body, so a `)`
-// there may end the substitution and the rest of the body then runs. One that closes a `(` of its own line,
-// with no quote or backslash between the two, cannot.
+// there may end the substitution and the rest of the body then runs. One that closes a `(` the shell counted
+// too cannot: with no quote or backslash between the two, on any line. It counts none in a comment, so a `(`
+// behind a `#` pairs only on its own line, which a backslash at its end continues.
 function closesOnlyItsOwn(body) {
   let open = 0;
+  let commented = null; // the `(` behind a `#` on this line; null before one
   for (let k = 0; k < body.length; k += 1) {
-    if (/['"`\\\n]/.test(body[k])) open = 0;
-    else if (body[k] === "(" && body[k - 1] !== "\\") open += 1;
-    else if (body[k] === ")" && (open -= 1) < 0) return false;
+    const char = body[k];
+    if (/['"`\\]/.test(char)) {
+      open = 0;
+      commented &&= 0;
+    } else if (char === "#") commented ??= 0;
+    else if (char === "\n" && body[k - 1] !== "\\") commented = null;
+    else if (char === "(" && body[k - 1] !== "\\") {
+      if (commented === null) open += 1;
+      else commented += 1;
+    } else if (char === ")") {
+      if (commented) commented -= 1;
+      else if ((open -= 1) < 0) return false;
+    }
   }
   return true;
 }
