@@ -136,10 +136,16 @@ export const beforeFacts = (ledger, task, gate, cmd) => ({
   cmd,
 });
 
-// A finished capture's exit status, or null when it has none.
-export function captureExit(text) {
-  const status = [...text.matchAll(/^# exit (\d+)$/gm)].at(-1)?.[1];
-  return status === undefined ? null : Number(status);
+// What a capture file says. It is finished only when `status` is a number: a run killed on a signal
+// writes an exit line before its error line, and that exit is no result.
+export function readCapture(text) {
+  const failure = text.match(/^# devcycle-capture-error: (.*)$/m)?.[1];
+  const exit = [...text.matchAll(/^# exit (\d+)$/gm)].at(-1)?.[1];
+  return {
+    cmd: text.match(/^# devcycle-cmd: (.*)$/m)?.[1],
+    status: failure === undefined && exit !== undefined ? Number(exit) : null,
+    failure,
+  };
 }
 
 // A capture counts only when it is this one's: written after the marker appeared or, with no marker
@@ -177,11 +183,8 @@ function awaitCapture({ root, ledger, task, phase }) {
       throw new Error(`the ${phase} capture for task ${task} is still running after ${Math.round(AWAIT_TIMEOUT_MS / 1000)}s — run --await again`);
     sleepSync(AWAIT_POLL_MS);
   }
-  const text = readFileSync(abs, "utf8");
-  const failure = text.match(/^# devcycle-capture-error: (.*)$/m)?.[1];
+  const { cmd, status, failure } = readCapture(readFileSync(abs, "utf8"));
   if (failure !== undefined) throw new Error(`the ${phase} capture for task ${task} failed: ${failure} — its output is in ${rel}`);
-  const cmd = text.match(/^# devcycle-cmd: (.*)$/m)?.[1];
-  const status = captureExit(text);
   if (cmd === undefined || status === null) throw new Error(`${rel} is not a finished capture (no devcycle-cmd header or exit line)`);
   return reportLines(phase, evidenceClass, cmd, rel, status);
 }

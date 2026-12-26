@@ -189,6 +189,16 @@ test("a rerun of the before that died is listed beside the finished before, whic
   assert.doesNotMatch(written, /No before capture finished/);
 });
 
+// The shape evidence-capture.mjs writes for a run killed on a signal: an exit line, then the error.
+const KILLED_CAPTURE = "# devcycle-cmd: npm test\nhalf\n# devcycle-duration-ms: 5\n# exit 1\n# devcycle-capture-error: killed by SIGTERM\n";
+
+test("a capture that ended on an error line is said to have failed, never kept or read as a result", () => {
+  const c = cycle();
+  edit(c);
+  for (const phase of ["before", "red", "after"]) put(c, `.devcycle/evidence/5-${phase}.txt`, KILLED_CAPTURE, 2);
+  assert.match(note(c), /\n- Captures:\n {2}- `\.devcycle\/evidence\/5-before\.txt` \(failed: killed by SIGTERM\)\n {2}- `\.devcycle\/evidence\/5-red\.txt` \(failed: killed by SIGTERM\)\n {2}- `\.devcycle\/evidence\/5-after\.txt` \(failed: killed by SIGTERM\)\n- No before capture finished\. Capture it now/);
+});
+
 test("what cannot be read is said, and never stops the dispatch", () => {
   const unread = cycle({ dispatches: [{ minute: 0, sessionId: "gone" }] });
   assert.equal(note(unread), null, "nothing to show and nothing to read");

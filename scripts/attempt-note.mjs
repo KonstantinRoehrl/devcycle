@@ -3,7 +3,7 @@
 // attempt was doing. All of it is read back from disk, so nothing is asked of the attempt that died.
 // scripts/task-dispatch.mjs puts the section in the brief.
 import { existsSync, readFileSync, statSync } from "node:fs";
-import { captureExit, capturePaths } from "./capture-evidence.mjs";
+import { capturePaths, readCapture } from "./capture-evidence.mjs";
 import { unfinishedAttempts } from "./dispatch-health.mjs";
 import { fileChanges } from "./gate-paths.mjs";
 import { taskEntries, taskFiles } from "./task-ledger.mjs";
@@ -57,15 +57,17 @@ function uncommitted(root, ledgerPath, task) {
 
 const writtenSince = (path, since) => existsSync(path) && statSync(path).mtimeMs >= since;
 
-// The phase's captures written since `since`; `exit` is null while one is unfinished. A `.partial` newer
-// than the finished file is a rerun that never ended, so the finished red or after ran on older code and
-// is left out. A finished before is listed beside it: the next attempt still rests on it.
+// The phase's captures written since `since`; `exit` is null for one that is unfinished or failed. A
+// `.partial` newer than the capture file is a rerun that never ended, so the file's red or after ran on
+// older code and is left out. Its before is listed beside it: the next attempt may still rest on it.
 function capturesSince(root, task, phase, since) {
   const { rel, abs } = capturePaths(root, task, phase);
   const partial = `${abs}.partial`;
-  const finished = writtenSince(abs, since)
-    ? { rel, exit: captureExit(readFileSync(abs, "utf8")), writtenAt: statSync(abs).mtimeMs }
-    : null;
+  let finished = null;
+  if (writtenSince(abs, since)) {
+    const { status, failure } = readCapture(readFileSync(abs, "utf8"));
+    finished = { rel, exit: status, failure, writtenAt: statSync(abs).mtimeMs };
+  }
   const rerunDied = writtenSince(partial, since) && !(finished && statSync(partial).mtimeMs <= finished.writtenAt);
   if (!rerunDied) return finished ? [finished] : [];
   const unfinished = { rel: `${rel}.partial`, exit: null };
@@ -87,8 +89,11 @@ function captureLines(root, ledgerPath, task, round, edited) {
   const advice = before && before.writtenAt < (sent[1]?.startedAt ?? Infinity)
     ? ": keep it, and do not rerun or `--await` it. Edits are in the tree, so a new before would not be a baseline."
     : ": keep it, but it was taken after an earlier attempt and may have run on edited files. Say so under Deviations.";
-  const items = captures.map((c) =>
-    `\`${c.rel}\` (${c.exit === null ? "unfinished" : `exit ${c.exit}`})${edited && c === before ? advice : ""}`);
+  const outcome = ({ exit, failure }) => {
+    if (failure !== undefined) return `failed: ${cut(oneLine(failure))}`;
+    return exit === null ? "unfinished" : `exit ${exit}`;
+  };
+  const items = captures.map((c) => `\`${c.rel}\` (${outcome(c)})${edited && c === before ? advice : ""}`);
   const lines = items.length ? ["- Captures:", ...listed(items)] : [];
   if (edited && !before) {
     lines.push(writtenSince(capturePaths(root, task, "before").asked, firstStart)
