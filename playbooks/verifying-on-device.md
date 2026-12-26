@@ -222,6 +222,13 @@ not a different standard for verifying it. § Failed items does not apply: a sta
 reports its `FAILED` items in the handoff, and a delegated walk covers that run only. It logs nothing
 to the stage log, which needs a state file, so a stopped standalone walk starts over.
 
+With no state file, the browser guard learns of this walk from a marker. Right after the first
+`stop` of § The walkthrough, step 1, run
+`node "${CLAUDE_PLUGIN_ROOT}/scripts/on-device-launch.mjs" walk` from the invoking checkout, so the
+guard sends this session's browser calls to the driver. The `stop` of step 6 ends it; when the walk
+ran in a throwaway worktree, run `stop` once more from the invoking checkout. Report a failed `walk`
+and carry on with the walkthrough.
+
 ## Handoff
 
 The two paths differ in one thing, the state file:

@@ -2509,6 +2509,11 @@ test("the browser guard is named by DESIGN.md's blueprint and the hub's inventor
   );
 });
 
+test("a standalone verify marks its walk for the browser guard (#735)", () => {
+  const section = sectionText(read("playbooks/verifying-on-device.md"), "standalone-runs") ?? "";
+  assert.ok(section.includes('node "${CLAUDE_PLUGIN_ROOT}/scripts/on-device-launch.mjs" walk'), "§ Standalone runs no longer marks the walk");
+});
+
 test("hooks.json loads the hooks module, and the hub's Hooks table carries a row for it and for its sink", () => {
   assert.deepEqual(JSON.parse(read("hooks/hooks.json")).modules, ["./devcycle-mod.mjs"],
     "hooks/hooks.json's modules must name hooks/devcycle-mod.mjs");

@@ -10,6 +10,7 @@ import { atomicWrite } from "./atomic-write.mjs";
 import { parseFlags, requireCount } from "./cli-flags.mjs";
 import { isMain } from "./is-main.mjs";
 import { now } from "./stamp.mjs";
+import { clearWalk, markWalk } from "../hooks/lib/verify-walk.mjs";
 import platform from "../workflows/lib/platform.js";
 
 const { isWindows, processStartTime, shCommand, signalTree, startTimeMatches, toPosixPath, treeAlive, treeTarget } = platform;
@@ -242,11 +243,13 @@ async function stopReport(dir) {
 
 const USAGE =
   "usage: on-device-launch.mjs start --cmd '<command>' [--dir <repo root>] | " +
-  "ready (--url <url> | --log-match <regex>) [--timeout <seconds>] [--dir <repo root>] | stop [--dir <repo root>]";
+  "ready (--url <url> | --log-match <regex>) [--timeout <seconds>] [--dir <repo root>] | stop [--dir <repo root>] | " +
+  "walk [--dir <repo root>]";
 const FLAGS = {
   start: { "--cmd": "value", "--dir": "value" },
   ready: { "--url": "value", "--log-match": "value", "--timeout": "value", "--dir": "value" },
   stop: { "--dir": "value" },
+  walk: { "--dir": "value" },
 };
 
 async function main(argv) {
@@ -269,6 +272,14 @@ async function main(argv) {
     if (r.ready) return { out: `ready (${r.detail}, ${waited}s)` };
     return { code: 1, err: `on-device-launch: not ready after ${waited}s — ${r.detail}; start the app yourself or fix Launch:` };
   }
+  if (sub === "walk") {
+    const sessionId = process.env.CLAUDE_CODE_SESSION_ID;
+    if (!sessionId) throw new Error("walk needs CLAUDE_CODE_SESSION_ID, which Claude Code sets for the commands a session runs");
+    markWalk(dir, sessionId);
+    return { out: "marked this session's on-device walk" };
+  }
+  // Before the processes: one that stop has to leave running must not keep the marker.
+  clearWalk(dir);
   return stopReport(dir);
 }
 

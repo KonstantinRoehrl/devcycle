@@ -514,3 +514,18 @@ test("on Windows a launch whose shell exited is left for the user, with the MSYS
     if (sleeper) try { process.kill(sleeper, "SIGKILL"); } catch { /* already gone */ }
   }
 });
+
+test("walk marks this session's walk without keeping its raw id, and stop removes the marker", () => {
+  const dir = makeTempDir("on-device-launch-");
+  const cli = (sub, session) => spawnSync(process.execPath, [SCRIPT, sub, "--dir", dir], { encoding: "utf8", env: { ...process.env, CLAUDE_CODE_SESSION_ID: session } });
+  const marker = join(dir, ".devcycle/verify-walk.json");
+  const marked = cli("walk", "raw-session-id");
+  assert.equal(marked.status, 0, marked.stderr);
+  assert.equal(marked.stdout.trim(), "marked this session's on-device walk");
+  assert.ok(!readFileSync(marker, "utf8").includes("raw-session-id"));
+  assert.equal(cli("stop", "raw-session-id").stdout.trim(), "nothing to stop");
+  assert.equal(existsSync(marker), false);
+  const unnamed = cli("walk", "");
+  assert.equal(unnamed.status, 1);
+  assert.match(unnamed.stderr, /CLAUDE_CODE_SESSION_ID/);
+});
