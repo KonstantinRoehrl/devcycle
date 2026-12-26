@@ -323,7 +323,7 @@ async function main() {
       else obj[k] = numeric.has(k) ? Number(v) : v;
     }
     for (const [k, v] of Object.entries(objects)) obj[k] = v;
-    if (["event", "agent-depth", "agent-trace", "agent-cost", "plan-stats", "session-end", "reset-cost"].includes(obj.kind) && obj.ts === undefined)
+    if (["event", "agent-depth", "agent-trace", "agent-cost", "plan-stats", "session-end", "reset-cost", "guard-denial"].includes(obj.kind) && obj.ts === undefined)
       obj.ts = now();
     // An estimate nobody gave is recorded as unknown, so every new triage row carries both.
     if (obj.kind === "triage") {

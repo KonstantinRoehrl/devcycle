@@ -1032,7 +1032,7 @@ export function readRunRecords(dir = process.env.DEVCYCLE_RUNS_DIR ??
           current = o.sessionHash;
           if (o.driven === false) walked.add(current);
           if (!windows.has(current))
-            windows.set(current, { resumedStage: null, stages: [], dispatches: [], verdicts: [], events: [], workloads: [], lensCosts: [], commits: [], agentDepths: [], agentTraces: [], agentCosts: [], planStats: [], sessionEnds: [] });
+            windows.set(current, { resumedStage: null, stages: [], dispatches: [], verdicts: [], events: [], workloads: [], lensCosts: [], commits: [], agentDepths: [], agentTraces: [], agentCosts: [], planStats: [], sessionEnds: [], guardDenials: [] });
           // The stage a resume names rides on the session's first row that carries one.
           windows.get(current).resumedStage ??= o.stage || null;
         } else if (o.kind === "stage") { if (current) windows.get(current).stages.push(o); }
@@ -1048,6 +1048,7 @@ export function readRunRecords(dir = process.env.DEVCYCLE_RUNS_DIR ??
         else if (o.kind === "agent-cost") { if (current) windows.get(current).agentCosts.push(o); }
         else if (o.kind === "plan-stats") { if (current) windows.get(current).planStats.push(o); }
         else if (o.kind === "commit") { if (current) windows.get(current).commits.push(o); }
+        else if (o.kind === "guard-denial") { if (current) windows.get(current).guardDenials.push(o); }
         else if (o.kind === "session-end") { if (current) { windows.get(current).sessionEnds.push(o); sessionEnds.push(o); } }
         else if (o.kind === "triage") { triage = { requestKind: o.requestKind, entryStage: o.entryStage }; }
         else if (o.kind === "drive") drives.push(o);
@@ -1101,6 +1102,7 @@ export function readRunRecords(dir = process.env.DEVCYCLE_RUNS_DIR ??
               agentCosts: [...prior.agentCosts, ...rec.agentCosts],
               planStats: [...prior.planStats, ...rec.planStats],
               sessionEnds: [...prior.sessionEnds, ...rec.sessionEnds],
+              guardDenials: [...prior.guardDenials, ...rec.guardDenials],
               planningRuns: [...prior.planningRuns, ...rec.planningRuns],
               traceRuns: [...prior.traceRuns, ...rec.traceRuns],
               commitRuns: [...prior.commitRuns, ...rec.commitRuns],
@@ -1395,6 +1397,7 @@ export function summarizeSession(sessionId, records, runRecords = new Map()) {
     costByAgentType,
     costByLens,
     agentDepths: record?.agentDepths ?? [],
+    guardDenials: record?.guardDenials ?? [],
     planningRows: planningRowsOf(record),
     traceGaps: (record?.traceRuns ?? []).filter((r) => r.depthRows > 0 && r.traceRows > 0 && r.onlyInDepth + r.onlyInTrace > 0),
     bandCounts,
@@ -2717,6 +2720,9 @@ const GLOSSES = {
   "outcome-observed":
     "The raw result signals per run — conformance verdict, review rounds, retries — straight off " +
     "the run records (observed, not a computed rate).",
+  "guard-denials":
+    "What the git guard refused during cycle runs, counted per rule — a refusal outside a cycle has " +
+    "no run record and is not counted.",
   "cost-by-version":
     "What a cycle costs on each plugin version, compared only against the same profile — so " +
     "older runs recorded under another profile cannot masquerade as an improvement.",
@@ -2915,6 +2921,25 @@ function sessionDetailLines(summaries) {
       (s.inFlight ? " [in flight — excluded from medians]" : "")
     );
   });
+}
+
+// The git guard's denials per rule (#742). The rule names are the hook's, so whatever a row
+// carries is listed.
+function guardDenialTable(rows) {
+  const tally = (names) => {
+    const counts = {};
+    for (const name of names) bump(counts, name, 1);
+    return Object.entries(counts).sort(([a, n], [b, m]) => m - n || byName(a, b));
+  };
+  const listed = (names) => tally(names).map(([name, count]) => `${name} ${count}`).join(", ");
+  return markdownTable(
+    ["Rule", "Denials (observed)", "Who", "Git subcommands"],
+    tally(rows.map((r) => r.rule)).map(([rule, count]) => {
+      const ofRule = rows.filter((r) => r.rule === rule);
+      return [rule, count, listed(ofRule.map((r) => r.agentType ?? "main thread")),
+        listed(ofRule.map((r) => r.subcommand).filter(Boolean))];
+    }),
+  );
 }
 
 // The whole markdown report. Section order is fixed by the design and is the point of it: the
@@ -3163,6 +3188,12 @@ export function renderReport(summaries, ctx) {
       ]),
     "no run carries an outcome signal yet",
   ));
+
+  const denials = summaries.flatMap((s) => s.guardDenials ?? []);
+  if (denials.length) {
+    section("### Git guard denials (observed)", "guard-denials");
+    L.push(...guardDenialTable(denials));
+  }
 
   section("## Your culprits", "culprits");
   L.push(...markdownTable(
