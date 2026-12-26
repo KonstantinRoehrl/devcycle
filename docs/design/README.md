@@ -146,9 +146,10 @@ devcycle/                (public GitHub repo)
 │   ├── lib/row-format.mjs             # the drive band's row shape, ported from cc-statusline — node-free, imported by the hooks module
 │   ├── lib/run-context.mjs            # state file → active run → joined session, for the depth-sensor and the module's sink
 │   ├── lib/agent-windows.mjs          # the per-run .devcycle/agent-windows/<run>.jsonl: the module's sink appends a subagent's reported context window, the depth-sensor reads it
+│   ├── lib/drive-start.mjs            # whether a Bash command is the unattended driver's own start and the user opted in — node-free, imported by the hooks module (#751)
 │   ├── workload-sensor.mjs       # PostToolUse(Bash) commit-sensor: re-derives the run's workload record (#139)
 │   ├── dispatch-sensor.mjs       # SubagentStop depth-sensor: one agent-depth record and one agent-cost record per finished subagent; holds an implementer that stops before its report; on a released stop marks its dispatch record ended and retires it in the process registry; on Stop holds the live driver's turn while a dispatch works
-│   ├── devcycle-mod.mjs          # the hooks module (in-process, no Node): agent-trace observer, stage meter, handoff notification relay, drive band
+│   ├── devcycle-mod.mjs          # the hooks module (in-process, no Node): agent-trace observer, stage meter, handoff notification relay, drive band, approval of the driver's own start
 │   └── mod-sink.mjs              # the module's Node side: the joined check, agent-trace writes and the window write
 ├── references/                   # L3 — one owner per convention; enumerated in §15.1
 ├── scripts/                      # L4 — validate.mjs, doctor.mjs, dream.mjs, the checkers, bump-version.mjs
@@ -360,7 +361,7 @@ reader (the `red-team-reviewer` charter) checks every finding → dedup → rank
   what they watch rather than for the record they write; and a recorder, `answer-recorder`, named for what it does. They are the only surface components not
   loaded by a command: each fires on a matched tool call or when a subagent or a
   turn stops, instead (`docs/README.md` § Hooks). The hooks module, `devcycle-mod`, is named for the plugin it serves
-  rather than one behaviour, since it observes, bounds and displays; its Node side is `mod-sink`.
+  rather than one behaviour, since it observes, displays and approves the unattended driver's own start; its Node side is `mod-sink`.
 
 ## 15. Compaction — the reference layer, the native engines, and the audit stage (added 2026-07-26)
 

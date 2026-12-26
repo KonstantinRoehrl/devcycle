@@ -64,8 +64,9 @@ With a cycle opted in, every `/devcycle:continue` at execution start does one of
   instead), starts the driver with `--detach`, and prints an overview — `<W> waves · <T> tasks ·
   <C> committed — next: wave <w>`, then each wave's tasks. Inside Claude Code's Bash sandbox the
   start runs outside it, through one permission prompt; refused, you get the command for a terminal
-  that is not a Claude Code session, or the manual walk. Denied by a permission check, auto mode's
-  included, you get a `!` line to type, which runs the start as your own command. On a Windows
+  that is not a Claude Code session, or the manual walk. In auto mode devcycle can approve this
+  start itself (§ When devcycle approves its own start). Denied by a permission check, you get a `!`
+  line to type, which runs the start as your own command. On a Windows
   machine whose PowerShell cannot read process start times the driver cannot take its lock, so
   before anything is written you are asked one question instead, **Walk the waves manually** or
   **Leave it stopped** (`unavailable` in `references/drive.md` § Drive actions).
@@ -93,6 +94,31 @@ With a cycle opted in, every `/devcycle:continue` at execution start does one of
 Every relayed line costs a turn on your account like any session, which is why `end` relays none.
 If a usage limit leaves the watch unarmed, the driver runs on; your next `/devcycle:continue`
 attaches or picks up the end.
+
+## When devcycle approves its own start
+
+In auto mode devcycle's hooks module approves the driver start, so auto mode's classifier does not
+hold it up. It does so only for the session's own cycle, the nearest `.devcycle/state.md` at or above
+the session's project root, once you opted that cycle in and while `/devcycle:stop` has not stopped
+it. The project root is normally the folder the session started in. A shell `cd` leaves it there;
+`/cd`, a host's directory change or a worktree move shift it, and the approval with it. A cycle in a
+worktree that is not the project root gets auto mode's pause again.
+
+It also does not approve while a stopped run is waiting for you: after `--stop`, or after a stop that
+asks you something, until you answer that it should go on. After **Leave it stopped**, only a later
+answer that it should go on lifts this. It reads your answer from the option you picked. Where a
+stop's question has options of its own, any answer counts once the session has then written it to
+the ledger for the stopped task; a decision recorded for another task or for a changed setting does
+not. So you get the pause when you answer any other stop's question in your own words, and when a run that stopped at one of its
+own checks (a changed setting, the wrong branch) is restarted without asking you anything. An
+interrupted, failed or crashed run restarts as before.
+
+Your own deny and ask rules and hooks still apply, and a start that has to leave Claude Code's Bash
+sandbox still asks you. On Windows probably no start is approved, however it is written, if Claude
+Code reports the project root with backslashes; this is untested. Team, Enterprise and
+managed-settings logins, where Claude Code's built-in mod guard loads, were not measured. The exact
+conditions are in [`docs/decisions/`](../../decisions/README.md) (2026-12-25 — The hooks module
+approves the unattended driver's own start).
 
 ## What the driver does
 

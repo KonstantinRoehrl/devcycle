@@ -153,8 +153,8 @@ jobs:
     needs: changes
     if: needs.changes.outputs.windows == 'run'
     runs-on: windows-2025
-    # The slowest measured shard (705 s) plus half, rounded up to whole minutes.
-    timeout-minutes: 18
+    # The slowest measured shard (732 s, cancelled unfinished) plus half, rounded up to whole minutes.
+    timeout-minutes: 19
     strategy:
       fail-fast: false
       matrix:

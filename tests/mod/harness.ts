@@ -2,9 +2,12 @@
 // `world` so a test can change the state file, the joined answer or the clock between turns, and the
 // engine's answers beneath every hook. Register both before the test's first call on `$`. A missing
 // state file (`state: null`) is one `fs.stat` rejects, as the engine's does. The state file lives at
-// /repo, which by default is also the repo root, the directory holding `.git` (`root: null`: none).
+// /repo, which by default is also the repo root, the directory holding `.git` (`root: null`: none), and
+// the session's project root (`sessionRoot`), which a shell `cd` (`cwd`) does not move.
 // `progress` is the text of the driver's progress file beside it (absent unless given), `progressMtime`
-// its mtime. `seen.touched` lists every path the module read or stat-ed, in order.
+// its mtime. `seen.touched` lists every path the module read or stat-ed, in order. `files` adds files by
+// path and makes `fs.read` answer by path, rejecting any path it has no file for; without it every read
+// but the progress file's answers the state text.
 
 export const RUN = '00000000000000a1';
 // A 200k window: over budget from 30k, hard stop from 40k.
@@ -16,9 +19,10 @@ export const usage = (depth: number, model = HAIKU) =>
 export type World = {
   base?: string; nested?: string; cwd?: string; state?: string | null; joined?: boolean; mtime?: number;
   statusThrows?: boolean; surfaces?: string[]; hangAppend?: boolean; root?: string | null; notifyDenies?: boolean;
-  progress?: string | null; progressMtime?: number;
+  progress?: string | null; progressMtime?: number; files?: Record<string, string>; sessionRoot?: string;
 };
 export const PROGRESS = '/repo/.devcycle/drive-progress.json';
+const STATE = '/repo/.devcycle/state.md';
 export type Run = { argv: string[]; init?: { stdin?: string } };
 export type Seen = {
   runs: Run[]; status: (string | undefined)[]; versionReads: number; exists: string[]; touched: string[];
@@ -35,16 +39,20 @@ export function session(on: any, world: World = {}): Seen {
   });
   on('env.get', (_$: unknown, e: { name: string }) => ({ value: e.name === 'DEVCYCLE_NESTED_RUN' ? world.nested : undefined }));
   on('session.cwd', () => ({ value: world.cwd ?? '/repo/src' }));
+  on('session.root', () => ({ value: world.sessionRoot ?? '/repo' }));
   on('session.id', () => ({ value: 'session-a' }));
   on('session.surfaces', () => ({ value: world.surfaces ?? [] }));
   on('fs.exists', (_$: unknown, e: { path: string }) => {
     seen.exists.push(e.path);
     const root = world.root === undefined ? '/repo' : world.root;
-    return { value: (state() !== null && e.path === '/repo/.devcycle/state.md') || (root !== null && e.path === `${root}/.git`) };
+    return { value: (state() !== null && e.path === STATE) || world.files?.[e.path] !== undefined || (root !== null && e.path === `${root}/.git`) };
   });
   on('fs.read', (_$: unknown, e: { path: string }) => {
     seen.touched.push(e.path);
-    return { value: (e.path === PROGRESS ? world.progress : state()) ?? '' };
+    if (world.files === undefined) return { value: (e.path === PROGRESS ? world.progress : state()) ?? '' };
+    const text = e.path === PROGRESS ? world.progress : e.path === STATE ? state() : world.files[e.path];
+    if (text == null) throw new Error('ENOENT: no such file or directory');
+    return { value: text };
   });
   on('fs.stat', (_$: unknown, e: { path: string }) => {
     seen.touched.push(e.path);

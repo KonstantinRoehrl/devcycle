@@ -9,6 +9,7 @@
 // across the whole surface — commands, playbooks, references, agents and workflows — and
 // belong to no single script. Adding new assertions here is the intended path:
 // they go in this file rather than a parallel golden-path suite.
+import { DECLINE_LABELS, GO_LABELS } from "../../hooks/lib/drive-start.mjs";
 import { INTEGRATION_BRANCHES } from "../../scripts/branch-names.mjs";
 import { CURRENT_FORMAT } from "../../scripts/cycle-format.mjs";
 import test from "node:test";
@@ -2765,6 +2766,26 @@ test("the unattended knob starts the driver through the drive actions table; a d
   assert.ok(start.includes('scripts/handoff-mark.mjs" --state .devcycle/state.md --ready --action started'), "the starting session no longer marks the handoff ready");
   assert.ok(sectionText(drive, "when-the-run-ends").includes("--ready --action stopped --reason"), "a stop for the user no longer notifies");
   assert.ok(read("references/handoff.md").includes("`via=knob`"), "handoff.md no longer names the knob opt-in");
+});
+
+test("the start path sends the absolute start alone, and handles a pause before the denial fallback", () => {
+  const start = sectionText(read("references/drive.md"), "the-start-path");
+  const sent = start.indexOf('`node "${CLAUDE_PLUGIN_ROOT}/scripts/drive-execution.mjs" --state "<absolute state path>" --detach --plugins <drive.plugins>`');
+  assert.ok(sent > -1, "the sent start no longer names the state file by its absolute path, the only form the hooks module approves");
+  const alone = start.indexOf("`cd`", sent);
+  const pause = start.indexOf("pause", sent);
+  const denied = start.indexOf('! node "<absolute plugin root>/scripts/drive-execution.mjs"');
+  assert.ok(alone > -1 && start.indexOf("`echo`", sent) > -1, "the start may be wrapped in another command, which the hooks module does not approve");
+  assert.ok(alone < pause && pause < denied, "the start path must say what to do on a pause, between the sent start and the denial's ! line");
+});
+
+test("the answers the hooks module reads before approving a start are options drive.md offers", () => {
+  const drive = read("references/drive.md");
+  const offered = sectionText(drive, "drive-actions") + sectionText(drive, "answering-a-stopped-run");
+  for (const label of [...GO_LABELS, ...DECLINE_LABELS])
+    assert.ok(offered.includes(`**${label}**`), `no question in drive.md offers "${label}", which hooks/lib/drive-start.mjs reads`);
+  for (const token of ["`task=<n> event=user-decision", "`task=drive event=user-decision"])
+    assert.ok(offered.includes(token), `drive.md records no ${token}\`, the task id hooks/lib/drive-start.mjs matches a stop's decision by`);
 });
 
 test("the stopped-run call in drive.md marks the handoff and cites the push rule handoff.md owns", () => {
