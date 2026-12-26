@@ -123,7 +123,8 @@ what comes next, `depthBand` is this session's band and `depthReset` the reset r
    `reviewDispatchModel`, no override when it is `null` (`references/model-routing.md` § Roles), with the brief, the report path, the task's file list, the
    two evidence-file paths the report names, and the task's constraints block, instructing it to
    produce the diff itself: `git add -N <new files>` first, or they are invisible to diff, then
-   `git diff -U10 HEAD -- <files>`. It returns the task-reviewer envelope `references/delegation.md`
+   `git diff -U10 HEAD -- <files>`. A task with an `**Untracked output:**` line has no diff, so its
+   reviewer reads the listed files. It returns the task-reviewer envelope `references/delegation.md`
    defines; the reviewer writes its verdict block to `.devcycle/findings/<task-id>-round-<n>.md`
    itself (the dispatch supplies the path and round n).
    Dispatch the file at intake's `reviewBriefPath`; when intake printed none (a
@@ -170,8 +171,10 @@ what comes next, `depthBand` is this session's band and `depthReset` the reset r
    committing — `branch-mismatch` stops the run rather than committing or undoing on the wrong
    branch — then, on acceptance: a local commit of the task's changed `**Files:**` with your
    subject, which matches the `Commit-convention:` line. `already-committed`: an interrupted run
-   had committed, and only its missing lines were added once that commit was proven.
-   `nothing-to-commit`, `commit-failed` (a commit hook refused it) or `unproven-commit` (a red or
+   had committed, and only its missing lines were added once that commit was proven. `recorded`: the
+   task's `**Untracked output:**` file passed its checks, so it is done without a commit or a gate run
+   and counts as committed.
+   `nothing-to-commit`, `output-check-failed`, `commit-failed` (a commit hook refused it) or `unproven-commit` (a red or
    unrunnable proof it could not undo, the branch having moved past the commit, or a red re-proof
    of a commit the ledger records) → the user decides (driven: a `needs-user` stop naming the
    action). An unproven commit stays on the branch and re-proves green only if the gate turns green

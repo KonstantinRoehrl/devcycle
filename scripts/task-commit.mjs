@@ -13,7 +13,8 @@ import { readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { spawnSync } from "node:child_process";
 import { requireValue } from "./cli-flags.mjs";
-import { gateCommand, proofPaths, taskFileMap } from "./task-files.mjs";
+import { gateCommand, proofPaths, taskFileMap, taskUntrackedOutput } from "./task-files.mjs";
+import { outputProblem } from "./untracked-output.mjs";
 import { field } from "./md-field.mjs";
 import { writeCapture } from "./evidence-capture.mjs";
 import { proofFooter, proveCommit, proveTwice, provesGreen } from "./commit-proof.mjs";
@@ -29,7 +30,7 @@ import {
   ROUND_CAP, exhaustReviewLoop, narrowCommandProblem, narrowDecision, narrowingDecided, pendingReviewLoop, reviewLoopId,
 } from "./review-loop.mjs";
 import {
-  GATE_EVENT, GATE_RED_OPENING, GATE_RETRIED_OUTCOME, UsageError, appendLedgerLine, appendRunRecordOnce, checkIds, gateHeldOutcome,
+  GATE_EVENT, GATE_RED_OPENING, GATE_RETRIED_OUTCOME, UNTRACKED_OUTCOME, UsageError, appendLedgerLine, appendRunRecordOnce, checkIds, gateHeldOutcome,
   gateNarrowedOutcome, heldStatus, isNoVerdict, latestKeyed, ledgerKey, nextRetry, runTaskScript, taskEntries, taskFlags, workTreeRoot,
 } from "./task-ledger.mjs";
 
@@ -350,6 +351,22 @@ function checkNarrowing({ root, task, ledgerPath, narrowTestCmd: cmd }) {
     throw new UsageError(`a narrowed gate needs a recorded answer newer than task ${task}'s latest verdict: an AskUserQuestion question naming ${reviewLoopId(task)} answered "Narrow the gate: ${cmd}" (${ANSWERS_FILE}, written by hooks/answer-recorder.mjs)`);
 }
 
+// A task whose only output git ignores has no commit to prove: the checks on that file stand in for
+// the gate.
+function recordOutput(ctx, result) {
+  const { root, task, ledgerPath, output, taskFiles } = ctx;
+  const committed = (id) => taskEntries(ledgerPath, id).some((e) => e.event === "committed");
+  if (committed(task)) return result("recorded", { output, appended: [] });
+  const except = new Set([...taskFiles]
+    .filter(([num]) => String(num) !== task && !committed(String(num)))
+    .flatMap(([, files]) => [...files]));
+  const dispatched = taskEntries(ledgerPath, task).find((e) => e.event === "dispatched");
+  const reason = outputProblem(root, output, { since: dispatched ? Date.parse(dispatched.stamp) : 0, except });
+  if (reason) return result("output-check-failed", { reason, appended: [] });
+  const line = appendLedgerLine(ledgerPath, { task, event: "committed", outcome: UNTRACKED_OUTCOME, ref: output });
+  return result("recorded", { output, appended: line.appended ? [ledgerKey({ task, event: "committed" })] : [] });
+}
+
 function commitTask(ctx, branch, result) {
   const { root, task, run, files } = ctx;
   if (ctx.narrowTestCmd !== undefined) checkNarrowing(ctx);
@@ -368,6 +385,7 @@ function commitTask(ctx, branch, result) {
 
   const current = currentBranch(root);
   if (current !== branch.name) return result("branch-mismatch", { recorded: branch.name, current, appended: [] });
+  if (ctx.output) return recordOutput(ctx, result);
   const { changed, toAdd } = changedTaskFiles(root, files);
   if (!changed.length) return result("nothing-to-commit", { appended: [] });
   if (toAdd.length) gitOut(root, ["add", "--", ...toAdd]);
@@ -385,7 +403,8 @@ export function taskCommit(argv, cwd = process.cwd()) {
   const root = workTreeRoot(cwd);
   const ledgerPath = args.ledger ? resolve(cwd, args.ledger) : join(root, ".devcycle", "ledger.md");
   const planText = readText(resolve(cwd, args.plan), "plan");
-  const files = taskFileMap(planText).get(Number(args.task));
+  const taskFiles = taskFileMap(planText);
+  const files = taskFiles.get(Number(args.task));
   if (!files?.size) throw new UsageError(`task ${args.task} has no **Files:** block in ${args.plan}`);
   const gate = gateCommand(planText, Number(args.task));
   if (gate && gate.cmd !== args.testCmd)
@@ -398,7 +417,10 @@ export function taskCommit(argv, cwd = process.cwd()) {
   }
   const branch = recordedBranch(readText(join(root, ".devcycle", "state.md"), "state file"));
   if (!branch.name) throw new Error("the state file records no branch: line");
-  const ctx = { ...args, proofCmd: args.narrowTestCmd ?? args.testCmd, proofPaths: entries, root, files, branchName: branch.name, toplevel: gitToplevel(root), ledgerPath };
+  const ctx = {
+    ...args, proofCmd: args.narrowTestCmd ?? args.testCmd, proofPaths: entries, root, files, taskFiles,
+    output: taskUntrackedOutput(planText, args.task), branchName: branch.name, toplevel: gitToplevel(root), ledgerPath,
+  };
   const result = (action, extra) => ({ action, task: args.task, ...extra });
   const lockTarget = join(dirname(ledgerPath), "task-commit");
   try {

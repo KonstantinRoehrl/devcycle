@@ -1,7 +1,9 @@
 // A plan task whose only output git ignores (a verdict, a note): no commit can carry it, so the plan
 // has to say which file proves the task.
 import { spawnSync } from "node:child_process";
-import { isAbsolute, posix } from "node:path";
+import { lstatSync } from "node:fs";
+import { isAbsolute, join, posix } from "node:path";
+import { gitOut } from "./commit-proof.mjs";
 import { extractFiles, fieldValue, filesFieldValue, taskBlocks, UNTRACKED_LABEL, untrackedOutput } from "./task-files.mjs";
 
 export function ignoredByGit(root, paths) {
@@ -14,6 +16,28 @@ export function ignoredByGit(root, paths) {
   if (r.status !== 0 && r.status !== 1)
     throw new Error(`git check-ignore failed: ${(r.stderr ?? "").trim() || r.error?.message || `exit ${r.status}`}`);
   return new Set(r.stdout.split("\0").filter(Boolean));
+}
+
+// A deleted file has no ctime to date it by, so it always counts.
+function changedSince(root, path, since) {
+  try {
+    return lstatSync(join(root, path)).ctimeMs >= since;
+  } catch {
+    return true;
+  }
+}
+
+// Why a declared output cannot be recorded as its task's proof, or null. `except` are the paths
+// another task may still be editing.
+export function outputProblem(root, path, { since, except }) {
+  const stat = lstatSync(join(root, path), { throwIfNoEntry: false });
+  if (!stat) return `the declared output ${path} does not exist`;
+  if (!stat.isFile()) return `the declared output ${path} is not a regular file`;
+  if (!stat.size) return `the declared output ${path} is empty`;
+  if (!ignoredByGit(root, [path])?.has(path)) return `the declared output ${path} is not ignored by git`;
+  const changed = gitOut(root, ["diff", "--name-only", "--no-renames", "-z", "HEAD"]).split("\0")
+    .filter((p) => p && !except.has(p) && changedSince(root, p, since));
+  return changed.length ? `tracked files changed since the task started: ${changed.join(", ")}` : null;
 }
 
 // git fails the whole call on a path outside the repository, so none is ever passed to it.
