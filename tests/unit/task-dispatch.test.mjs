@@ -471,7 +471,7 @@ test("--reattempt takes the latest implementer dispatch's round, so a fix pass i
   dispatch(repo, ["--run", RUN, "--task", "5", "--role", "implementer", "--round", "1"], "# Fix pass\n");
   const r = dispatch(repo, ["--run", RUN, "--task", "5", "--role", "implementer", "--reattempt"], "");
   assert.deepEqual([r.out.round, r.out.retry, r.out.briefPath], [1, 2, ".devcycle/briefs/5-implementer-round-1.md"]);
-  assert.equal(briefAt(repo, ".devcycle/briefs/5-implementer-round-1.md"), "# Fix pass\n");
+  assert.equal(withNote(briefAt(repo, ".devcycle/briefs/5-implementer-round-1.md"), null), "# Fix pass\n");
 });
 
 test("--reattempt re-sends a reviewer at its open round", () => {

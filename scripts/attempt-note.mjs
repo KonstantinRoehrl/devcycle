@@ -77,8 +77,11 @@ function capturesSince(root, task, phase, since) {
 }
 
 // A red or after speaks for its own round only; the before is the task's, from its first dispatch on.
-// The before's advice matters only over edits: without them it can simply be taken again.
-function captureLines(root, ledgerPath, task, round, edited) {
+// The before's advice matters only over edits: without them it can simply be taken again. `changes` as
+// `uncommitted` returns it: files that cannot be told may be edits, so only a known-clean tree drops it.
+function captureLines(root, ledgerPath, task, round, changes) {
+  const edited = !changes || changes.length > 0;
+  const ran = changes ? "ran" : "may have run";
   const sent = taskEntries(ledgerPath, task)
     .filter((e) => e.event === "dispatched" && e.key)
     .map((e) => ({ round: Number(e.key.split("/")[2]), startedAt: Date.parse(e.stamp) }));
@@ -89,7 +92,7 @@ function captureLines(root, ledgerPath, task, round, edited) {
   const before = captures.find((c) => c.phase === "before" && c.exit !== null);
   // Taken before any second attempt, it cannot have run on another attempt's edits.
   const advice = before && before.writtenAt < (sent[1]?.startedAt ?? Infinity)
-    ? ": keep it, and do not rerun or `--await` it. Edits are in the tree, so a new before would not be a baseline."
+    ? `: keep it, and do not rerun or \`--await\` it. ${changes ? "Edits are in the tree, so a new before would" : "Edits may be in the tree, so a new before might"} not be a baseline.`
     : ": keep it, but it was taken after an earlier attempt and may have run on edited files. Say so under Deviations.";
   const outcome = ({ exit, failure }) => {
     if (failure !== undefined) return `failed: ${cut(oneLine(failure))}`;
@@ -99,8 +102,8 @@ function captureLines(root, ledgerPath, task, round, edited) {
   const lines = items.length ? ["- Captures:", ...listed(items)] : [];
   if (edited && !before) {
     lines.push(writtenSince(capturePaths(root, task, "before").asked, firstStart)
-      ? "- The before was an existing proof of the base: capture it again, which reprints it."
-      : "- No before capture finished. Capture it now, and say under Deviations that it ran on edited files.");
+      ? `- The before was an existing proof of the base: capture it again, which reprints it. If it runs the command instead, it ${ran} on edited files: say so under Deviations.`
+      : `- No before capture finished. Capture it now, and say under Deviations that it ${ran} on edited files.`);
   }
   return { found: captures.length > 0, lines };
 }
@@ -123,9 +126,9 @@ function compose({ root, ledgerPath, task, env }) {
   const worked = attempts.find((a) => a.transcript?.toolUses > 0);
   const described = worked ?? attempts.find((a) => a.launched === null);
   const { changes, lines: fileLines } = uncommitted(root, ledgerPath, task);
-  const edited = Boolean(changes?.length);
-  const captures = captureLines(root, ledgerPath, task, attempts[0].round, edited);
-  if (!worked && !edited && !captures.found) return null;
+  const captures = captureLines(root, ledgerPath, task, attempts[0].round, changes);
+  // Only a tree known to be clean leaves nothing to say.
+  if (!worked && changes?.length === 0 && !captures.found) return null;
   const opening = described
     ? `An earlier implementer started this task at ${described.startedAt} and ended without a report.`
     : "Earlier work on this task was never reported.";

@@ -155,7 +155,8 @@ test("the before's advice follows when it was taken, and is absent when nothing 
   const reused = cycle();
   edit(reused);
   put(reused, ".devcycle/evidence/5-before.reused", "{}\n", 2);
-  assert.match(note(reused), /The before was an existing proof of the base: capture it again/);
+  // Reuse may no longer hold by the rerun, which then executes on the edits.
+  assert.match(note(reused), /The before was an existing proof of the base: capture it again, which reprints it\. If it runs the command instead, it ran on edited files: say so under Deviations\.\n/);
   assert.doesNotMatch(note(reused), /No before capture finished/);
   const clean = cycle();
   capture(clean, "before", 0, 1);
@@ -217,6 +218,21 @@ test("what cannot be read is said, and never stops the dispatch", () => {
   const broken = cycle();
   rmSync(join(broken.root, ".git"), { recursive: true });
   assert.match(note(broken), /The uncommitted files could not be listed: run `git status`/);
+});
+
+test("uncommitted files that cannot be told may be edits, so the before's advice is still given", () => {
+  const taken = cycle({ plan: null });
+  capture(taken, "before", 0, 1);
+  assert.match(note(taken), /5-before\.txt` \(exit 0\): keep it, and do not rerun or `--await` it\. Edits may be in the tree, so a new before might not be a baseline\.\n/);
+  const reused = cycle({ plan: null });
+  put(reused, ".devcycle/evidence/5-before.reused", "{}\n", 2);
+  assert.match(note(reused), /If it runs the command instead, it may have run on edited files: say so under Deviations\./);
+});
+
+test("uncommitted files that cannot be told keep the section, with no transcript and no capture", () => {
+  const c = cycle({ dispatches: [{ minute: 0, sessionId: "gone" }] });
+  rmSync(join(c.root, ".git"), { recursive: true });
+  assert.match(String(note(c)), /could not be listed: run `git status`\.\n- No before capture finished\. Capture it now, and say under Deviations that it may have run on edited files\.\n/);
 });
 
 test("a message is quoted line by line and cut, so no line of it reads as a field of the brief", () => {
