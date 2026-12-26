@@ -284,3 +284,14 @@ test("withNote removes only a section it appended: a brief that quotes the marke
     assert.equal(withNote(noted, null), brief);
   }
 });
+
+test("a declared untracked output the dead attempt left is listed, though git ignores it", () => {
+  const plan = "# Plan\n\n### Task 5: Thing\n\n**Files:**\n- Create: `.devcycle/notes/v.md`\n\n**Evidence:** convention (`npm test`)\n**Untracked output:** `.devcycle/notes/v.md`\n";
+  const c = cycle({ plan });
+  assert.match(note(c), /^- Nothing uncommitted in this task's files\.$/m);
+  writeInto(c.root, ".devcycle/notes/v.md", "one\ntwo\n");
+  assert.match(note(c), /^- Uncommitted in this task's files:\n {2}- `\.devcycle\/notes\/v\.md` \(new, 2 lines\)$/m);
+  const undeclared = cycle({ plan: plan.replace(/\*\*Untracked output:.*\n/, "") });
+  writeInto(undeclared.root, ".devcycle/notes/v.md", "one\ntwo\n");
+  assert.match(note(undeclared), /^- Nothing uncommitted in this task's files\.$/m, "only a declaration makes an ignored file the task's work");
+});

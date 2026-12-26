@@ -84,8 +84,9 @@ export function changedTaskFiles(cwd, files, { optionalLocks = true } = {}) {
 const lineCount = (text) => (text.match(/\n/g)?.length ?? 0) + (text && !text.endsWith("\n") ? 1 : 0);
 
 // Each of `files` that differs from HEAD, by path. An untracked one counts its own lines, since diff
-// cannot see a file the index lacks; a binary file counts 0. `-z` keeps paths verbatim.
-export function fileChanges(root, files) {
+// cannot see a file the index lacks; a binary file counts 0. `-z` keeps paths verbatim. `output` names a
+// file that counts as new even where git ignores it.
+export function fileChanges(root, files, { output = null } = {}) {
   const paths = [...files];
   // With no pathspec git would answer for the whole tree.
   if (!paths.length) return [];
@@ -99,7 +100,9 @@ export function fileChanges(root, files) {
     const path = rest.join("\t");
     return { path, state: states.get(path) ?? "modified", added: Number(added) || 0, removed: Number(removed) || 0 };
   });
-  const untracked = fields(["ls-files", "-z", "--others", "--exclude-standard"]).map((path) => {
+  const others = fields(["ls-files", "-z", "--others", "--exclude-standard"]);
+  if (output && !states.has(output) && !others.includes(output) && existsSync(join(root, output))) others.push(output);
+  const untracked = others.map((path) => {
     const file = join(root, path);
     const text = existsSync(file) ? readFileSync(file, "utf8") : "";
     return { path, state: "new", added: text.includes("\0") ? 0 : lineCount(text), removed: 0 };
