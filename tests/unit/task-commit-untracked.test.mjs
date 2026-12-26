@@ -3,7 +3,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { appendFileSync, existsSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
@@ -101,6 +101,20 @@ test("a declared output that is missing, empty, a directory or no longer ignored
   const unignored = fixture({ dispatched: AHEAD });
   writeInto(unignored.dir, ".gitignore", ".devcycle/\n");
   refuses(unignored, /is not ignored by git$/);
+});
+
+test("a declared output git cannot check stops the task with a reason that names it", () => {
+  const planFor = (path) => PLAN.replaceAll("notes/verdict.md", path);
+  const inSubmodule = fixture({ plan: planFor("sub/verdict.md") });
+  mkdirSync(join(inSubmodule.dir, "sub"));
+  sh("git", ["update-index", "--add", "--cacheinfo", `160000,${"1".repeat(40)},sub`], { cwd: inSubmodule.dir });
+  sh("git", ["commit", "-q", "-m", "chore: add sub"], { cwd: inSubmodule.dir });
+  writeInto(inSubmodule.dir, "sub/verdict.md", "It holds.\n");
+  refuses(inSubmodule, /^git cannot check whether the declared output sub\/verdict\.md is ignored/);
+  // Git may read through a Windows junction, and then answers that the path is not ignored.
+  const linked = fixture({ plan: planFor("linked/verdict.md") });
+  symlinkSync(join(linked.dir, "notes"), join(linked.dir, "linked"), "junction");
+  refuses(linked, /linked\/verdict\.md is (ignored|not ignored by git)/);
 });
 
 test("a tracked file changed since the task started stops it and is named, until it is put back", () => {

@@ -6,16 +6,36 @@ import { isAbsolute, join, posix } from "node:path";
 import { gitOut } from "./commit-proof.mjs";
 import { extractFiles, fieldValue, filesFieldValue, taskBlocks, UNTRACKED_LABEL, untrackedOutput } from "./task-files.mjs";
 
+// Which of `paths` git ignores, and which it cannot answer for (behind a symlinked directory, inside a
+// submodule). Null outside a work tree.
 export function ignoredByGit(root, paths) {
   const git = (args, input) => spawnSync("git", ["-C", root, ...args], { encoding: "utf8", input });
   const inside = git(["rev-parse", "--is-inside-work-tree"]);
   if (inside.status !== 0 || inside.stdout.trim() !== "true") return null;
   // Never --no-index: it reports a tracked file an ignore rule matches, which a commit does carry.
-  const r = git(["check-ignore", "-z", "--stdin"], paths.map((path) => `${path}\0`).join(""));
-  // 1 is "none ignored". Anything higher is about a path, since the work tree was checked above.
-  if (r.status !== 0 && r.status !== 1)
-    throw new Error(`git check-ignore failed: ${(r.stderr ?? "").trim() || r.error?.message || `exit ${r.status}`}`);
-  return new Set(r.stdout.split("\0").filter(Boolean));
+  const check = (asked) => git(["check-ignore", "-z", "--stdin"], asked.map((path) => `${path}\0`).join(""));
+  // 1 is "none ignored".
+  const answered = (r) => r.status === 0 || r.status === 1;
+  const failure = (r) =>
+    new Error(`git check-ignore failed: ${(r.stderr ?? "").trim() || r.error?.message || `exit ${r.status}`}`);
+  const ignored = new Set();
+  const unchecked = new Set();
+  const take = (r) => r.stdout.split("\0").filter(Boolean).forEach((path) => ignored.add(path));
+  const all = check(paths);
+  if (answered(all)) take(all);
+  else {
+    // One path git cannot follow fails the whole call, so each is then asked alone. A plain name at the
+    // root is never such a path: git failing on that too is a failure of git itself.
+    const probe = check(["devcycle-probe"]);
+    if (!answered(probe)) throw failure(probe);
+    for (const path of paths) {
+      const r = check([path]);
+      if (answered(r)) take(r);
+      else if (r.status === 128) unchecked.add(path);
+      else throw failure(r);
+    }
+  }
+  return { ignored, unchecked };
 }
 
 // A deleted file has no ctime to date it by, so it always counts.
@@ -34,7 +54,9 @@ export function outputProblem(root, path, { since, except }) {
   if (!stat) return `the declared output ${path} does not exist`;
   if (!stat.isFile()) return `the declared output ${path} is not a regular file`;
   if (!stat.size) return `the declared output ${path} is empty`;
-  if (!ignoredByGit(root, [path])?.has(path)) return `the declared output ${path} is not ignored by git`;
+  const answer = ignoredByGit(root, [path]);
+  if (answer?.unchecked.has(path)) return `git cannot check whether the declared output ${path} is ignored`;
+  if (!answer?.ignored.has(path)) return `the declared output ${path} is not ignored by git`;
   const changed = gitOut(root, ["diff", "--name-only", "--no-renames", "-z", "HEAD"]).split("\0")
     .filter((p) => p && !except.has(p) && changedSince(root, p, since));
   return changed.length ? `tracked files changed since the task started: ${changed.join(", ")}` : null;
@@ -46,12 +68,12 @@ const outsideRepo = (path) => isAbsolute(path) || /^\.\.(\/|$)/.test(posix.norma
 export function untrackedOutputLeg(planText, { repoRoot }) {
   const tasks = taskBlocks(planText, { stopAtPlanSection: true }).map(({ num, text }) =>
     ({ num, text, declared: untrackedOutput(text), files: [...extractFiles(filesFieldValue(text) ?? "")] }));
-  const ignored = ignoredByGit(repoRoot, tasks.flatMap((t) => t.files.filter((f) => !outsideRepo(f))));
+  const answer = ignoredByGit(repoRoot, tasks.flatMap((t) => t.files.filter((f) => !outsideRepo(f))));
   const findings = [];
   for (const { num, text, declared, files } of tasks) {
     const find = (message) => findings.push(`Task ${num}: ${message}`);
     if (!declared) {
-      if (files.length && files.every((f) => ignored?.has(f)))
+      if (files.length && files.every((f) => answer?.ignored.has(f)))
         find(`git ignores every file it lists, so it would have nothing to commit — add ${UNTRACKED_LABEL} \`${files[0]}\``);
       continue;
     }
@@ -66,7 +88,9 @@ export function untrackedOutputLeg(planText, { repoRoot }) {
       find(`${UNTRACKED_LABEL} needs evidence class convention, not ${evidenceClass}`);
     for (const file of files) {
       if (outsideRepo(file)) find(`${file} is outside the repository`);
-      else if (ignored && !ignored.has(file)) find(`${file} is not ignored by git, so the task has something to commit`);
+      else if (answer?.unchecked.has(file))
+        find(`git cannot check whether ${file} is ignored, as with a path behind a symlinked directory or inside a submodule`);
+      else if (answer && !answer.ignored.has(file)) find(`${file} is not ignored by git, so the task has something to commit`);
     }
   }
   return { findings };
