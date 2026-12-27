@@ -7,9 +7,11 @@
 // per-stage hooks column. `timeline` lays one run, or plain session transcripts, out as lanes with what
 // each waited for, follows the critical path through them, replays the run with each class of time
 // shortened, can write the lanes as a trace file and compare them with a trace export; over a version range it
-// gives the same figures across runs. `overhead` reads a recorded tracing-overhead pass again for its time
-// per tool call and per request. Offline: it spends nothing.
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+// gives the same figures across runs. `report` prints the tables of the critical-path audit, over a pinned
+// sample of finished runs and over the profiling runs' pass directories. `overhead` reads a recorded
+// tracing-overhead pass again for its time per tool call and per request. `profile` sums a script's sampled
+// self time from its CPU profiles. Offline: it spends nothing.
+import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { isMain } from "./is-main.mjs";
@@ -19,19 +21,37 @@ import { UNKNOWN, mine, mineRun, readSession, renderMine, runSessions, table, wi
 import { overheadFromPass } from "./perf-collect.mjs";
 import { bench, hooksMs, renderBench } from "./perf-bench.mjs";
 import { buildTimeline, loadRun, loadSessions, renderTimeline } from "./perf-timeline.mjs";
+import { TABLES, loadSample, readRuns, renderReport } from "./perf-report.mjs";
+import { PASS_TABLES, loadPasses, renderPasses } from "./perf-passes.mjs";
 import { traceEvents } from "./perf-trace.mjs";
 import { LEVERS, criticalPath, namedLevers, pathErrors, pathTable, renderPath, savedBy, whatIf } from "./perf-path.mjs";
-import { aggregate, bySize, compareSpans, gateStats, personStats, renderRange, renderSpans, sizeOf, unexplainedShare } from "./perf-layers.mjs";
+import { aggregate, bySize, compareSpans, gateStats, personStats, renderRange, renderSpans, selfTimes, sizeOf, unexplainedShare } from "./perf-layers.mjs";
 
-const USAGE = "usage: perf-baseline.mjs mine [--runs-dir <dir>] [--config-dir <dir>] [--since <version>] [--until <version>] [--labels <json-file>] [--bench <bench-json-file>] [--raw] [--json] | bench [--runs <n>] [--only <script>] [--json] | timeline (--run <id> | --sessions <file,…> | --since <version> [--until <version>] [--labels <json-file>]) [--runs-dir <dir>] [--config-dir <dir>] [--levers <id,…>] [--trace <file>] [--spans <jsonl-file>] [--json] | overhead --pass <dir> [--json]";
+const USAGE = "usage: perf-baseline.mjs mine [--runs-dir <dir>] [--config-dir <dir>] [--since <version>] [--until <version>] [--labels <json-file>] [--bench <bench-json-file>] [--raw] [--json] | bench [--runs <n>] [--only <script>] [--json] | timeline (--run <id> | --sessions <file,…> | --since <version> [--until <version>] [--labels <json-file>]) [--runs-dir <dir>] [--config-dir <dir>] [--levers <id,…>] [--trace <file>] [--spans <jsonl-file>] [--json] | report (--since <version> [--until <version>] [--as-of <time>] [--labels <json-file>] [--runs-dir <dir>] [--config-dir <dir>] | --passes <dir>) [--table <name,…>] | overhead --pass <dir> [--json] | profile --dir <dir> --script <name>";
 const MINE_FLAGS = { "--runs-dir": "value", "--config-dir": "value", "--since": "value", "--until": "value", "--labels": "value", "--bench": "value", "--raw": "none", "--json": "none" };
 const BENCH_FLAGS = { "--runs": "value", "--only": "value", "--json": "none" };
-const TIMELINE_FLAGS = { "--run": "value", "--sessions": "value", "--since": "value", "--until": "value", "--labels": "value", "--runs-dir": "value", "--config-dir": "value", "--trace": "value", "--spans": "value", "--levers": "value", "--json": "none" };
+const TIMELINE_FLAGS = { "--run": "value", "--sessions": "value", "--since": "value", "--until": "value", "--as-of": "value", "--finished": "none", "--labels": "value", "--runs-dir": "value", "--config-dir": "value", "--trace": "value", "--spans": "value", "--levers": "value", "--json": "none" };
+const REPORT_FLAGS = { "--since": "value", "--until": "value", "--as-of": "value", "--labels": "value", "--runs-dir": "value", "--config-dir": "value", "--passes": "value", "--table": "value" };
+const PROFILE_FLAGS = { "--dir": "value", "--script": "value" };
 const OVERHEAD_FLAGS = { "--pass": "value", "--json": "none" };
 const SHARES = [0.25, 0.5, 1];
 
 const readJson = (path) => JSON.parse(readFileSync(path, "utf8"));
 const pluginHooksJson = () => readJson(new URL("../hooks/hooks.json", import.meta.url));
+
+// The instant given with --as-of, in epoch ms.
+function asOfOf(flags) {
+  const given = requireValue(flags, "--as-of", "a date and time");
+  if (given === undefined) return undefined;
+  const at = Date.parse(given);
+  if (Number.isNaN(at)) throw new Error(`--as-of takes a date and time, not ${given}`);
+  return at;
+}
+
+const labelsOf = (flags) => {
+  const file = requireValue(flags, "--labels");
+  return file ? readJson(file) : undefined;
+};
 
 // Where the run records are, and the environment their transcripts are found in.
 function sources(flags) {
@@ -43,14 +63,13 @@ function sources(flags) {
 function runMine(rest) {
   const { flags } = parseFlags(rest, MINE_FLAGS);
   const { runsDir, env } = sources(flags);
-  const labelsFile = requireValue(flags, "--labels");
   const benchFile = requireValue(flags, "--bench");
   let result = mine({
     runsDir,
     env,
     since: requireValue(flags, "--since", "a version"),
     until: requireValue(flags, "--until", "a version"),
-    labels: labelsFile ? readJson(labelsFile) : undefined,
+    labels: labelsOf(flags),
     raw: "--raw" in flags,
   });
   if (benchFile) {
@@ -76,6 +95,8 @@ function readSpans(file) {
 
 const jointOf = (timeline, levers) => ({ keepsChecks: levers.every((l) => l.keepsChecks), saved: SHARES.map((share) => savedBy(timeline, levers, share)) });
 
+const pathMs = (timeline, match) => criticalPath(timeline).filter(match).reduce((n, p) => n + p.end - p.start, 0);
+
 // One run of a range, reduced to its figures so that only one timeline is held at a time.
 function entryOf(run, { rows }, timeline, { names, levers }) {
   const table = pathTable(timeline, run);
@@ -87,7 +108,8 @@ function entryOf(run, { rows }, timeline, { names, levers }) {
     size: sizeOf(rows),
     table,
     agentActiveMs: active.includes(null) ? null : active.reduce((a, b) => a + b, 0),
-    unexplainedMs: criticalPath(timeline).filter((p) => p.layer === "unexplained").reduce((n, p) => n + p.end - p.start, 0),
+    unexplainedMs: pathMs(timeline, (p) => p.layer === "unexplained"),
+    inferredMs: pathMs(timeline, (p) => p.found === "inferred"),
     levers: [...whatIf(timeline, LEVERS, SHARES), ...(levers ? [{ id: `joint replay of ${names.join(", ")}`, ...jointOf(timeline, levers) }] : [])],
     person: personStats(timeline, rows),
     gates: gateStats(timeline),
@@ -95,33 +117,20 @@ function entryOf(run, { rows }, timeline, { names, levers }) {
   };
 }
 
+const rangeOf = (flags) => ({
+  ...sources(flags), labels: labelsOf(flags), asOf: asOfOf(flags),
+  since: requireValue(flags, "--since", "a version"), until: requireValue(flags, "--until", "a version"),
+});
+
 function runRange(flags, chosen) {
-  const { runsDir, env } = sources(flags);
-  const labelsFile = requireValue(flags, "--labels");
-  // `mine` picks the runs, names their repos and gives the figures each path table is checked against.
-  const mined = mine({
-    runsDir,
-    env,
-    since: requireValue(flags, "--since", "a version"),
-    until: requireValue(flags, "--until", "a version"),
-    labels: labelsFile ? readJson(labelsFile) : undefined,
-  });
-  const entries = [];
-  const excluded = [...mined.excluded];
   const errors = [];
-  for (const run of mined.runs) {
-    const unread = Object.values(run.stages).some((s) => s.userWaitMs === null);
-    const loaded = unread ? null : loadRun({ runId: run.runId, runsDir, env });
-    const timeline = loaded && buildTimeline(loaded);
-    if (!timeline || timeline.end === null) {
-      excluded.push({ runId: run.runId, reason: "missing-transcript" });
-      continue;
-    }
-    const entry = entryOf(run, loaded, timeline, chosen);
+  // `mine` picks the runs, names their repos and gives the figures each path table is checked against.
+  const { env, since, until, excluded, found: entries } = readRuns({ ...rangeOf(flags), finished: "--finished" in flags }, (run, rows, timeline) => {
+    const entry = entryOf(run, { rows }, timeline, chosen);
     errors.push(...pathErrors(entry.table, run).map((error) => `run ${run.runId}: ${error}`));
-    entries.push(entry);
-  }
-  const report = { env: mined.env, since: mined.since, until: mined.until, entries, excluded, shares: SHARES };
+    return entry;
+  });
+  const report = { env, since, until, entries, excluded, shares: SHARES };
   console.log("--json" in flags
     ? JSON.stringify({
       env: report.env, since: report.since, until: report.until, excluded, runs: entries, unexplainedShare: unexplainedShare(entries),
@@ -142,6 +151,7 @@ function runTimeline(rest) {
   if ([runId, files, range].filter(Boolean).length !== 1) throw new Error("timeline takes one of --run <id>, --sessions <file,…> and --since <version>");
   if (range && (traceFile || spansFile)) throw new Error(`${traceFile ? "--trace" : "--spans"} takes one run: give --run or --sessions`);
   if (!range && "--labels" in flags) throw new Error("--labels names the repos of a version range: give --since");
+  if (!range && ("--as-of" in flags || "--finished" in flags)) throw new Error("--as-of and --finished pin a version range: give --since");
   const names = requireValue(flags, "--levers", "lever ids")?.split(",");
   const levers = names && namedLevers(names);
   if (range) return runRange(flags, { names, levers });
@@ -169,6 +179,45 @@ function runTimeline(rest) {
   return errors.length ? 1 : 0;
 }
 
+// The tables of the critical-path audit: of a pinned sample with --since, of the profiling runs with --passes.
+function runReport(rest) {
+  const { flags } = parseFlags(rest, REPORT_FLAGS);
+  const passDir = requireValue(flags, "--passes", "a directory");
+  const ranged = "--since" in flags;
+  if (!ranged && !passDir) throw new Error("report takes --since <version>, --passes <dir> or both");
+  const names = requireValue(flags, "--table", "table names")?.split(",");
+  const unknown = names?.find((name) => !(ranged && Object.hasOwn(TABLES, name)) && !(passDir && Object.hasOwn(PASS_TABLES, name)));
+  if (unknown) throw new Error(`no table ${unknown} in this reading; --since gives ${Object.keys(TABLES).join(", ")}; --passes gives ${Object.keys(PASS_TABLES).join(", ")}`);
+  const of = (tables) => names?.filter((name) => Object.hasOwn(tables, name));
+  const out = [];
+  let errors = [];
+  if (ranged && of(TABLES)?.length !== 0) {
+    const sample = loadSample(rangeOf(flags));
+    errors = sample.errors;
+    out.push(renderReport(sample, of(TABLES)));
+  }
+  if (passDir && of(PASS_TABLES)?.length !== 0) out.push(renderPasses(loadPasses(passDir), of(PASS_TABLES)));
+  console.log(out.join("\n\n"));
+  for (const error of errors) console.error(`perf-baseline: ${error}`);
+  return errors.length ? 1 : 0;
+}
+
+// The sampled self time of the longest profile under --dir that ran the named script itself.
+function runProfile(rest) {
+  const { flags } = parseFlags(rest, PROFILE_FLAGS);
+  const dir = requireValue(flags, "--dir", "a directory of .cpuprofile files");
+  const script = requireValue(flags, "--script", "a script name");
+  if (!dir || !script) throw new Error("profile takes --dir <dir> and --script <name>");
+  const ran = (profile, name) => profile.nodes.some((n) => n.callFrame.url.endsWith(`/scripts/${name}`));
+  const own = readdirSync(dir).filter((file) => file.endsWith(".cpuprofile")).map((file) => readJson(join(dir, file)))
+    .filter((profile) => ran(profile, `${script}.mjs`) && !ran(profile, "perf-bench.mjs"))
+    .sort((a, b) => b.endTime - b.startTime - (a.endTime - a.startTime))[0];
+  if (!own) throw new Error(`no profile of ${script} under ${dir}`);
+  const percent = (share) => `${Math.round(100 * share)} %`;
+  console.log(`${script}: ${((own.endTime - own.startTime) / 1000).toFixed(0)} ms profiled.\n\n${table(["Function", "Self time, ms", "Share"],
+    selfTimes(own).slice(0, 8).map((f) => [f.name.replaceAll("|", "\\|"), f.ms.toFixed(0), percent(f.share)]))}`);
+}
+
 // The overhead a recorded `cycle-bench.mjs overhead` pass measured, per tool call and per request.
 function runOverhead(rest) {
   const { flags } = parseFlags(rest, OVERHEAD_FLAGS);
@@ -181,7 +230,7 @@ function runOverhead(rest) {
     : table(["Extra ms per tool call", "Extra ms per request", "Pairs measured"], [[ms(figures.perCallMs), ms(figures.perRequestMs), String(figures.pairs)]]));
 }
 
-const COMMANDS = { mine: runMine, bench: runBench, timeline: runTimeline, overhead: runOverhead };
+const COMMANDS = { mine: runMine, bench: runBench, timeline: runTimeline, report: runReport, overhead: runOverhead, profile: runProfile };
 
 export async function main(argv) {
   const [command, ...rest] = argv;

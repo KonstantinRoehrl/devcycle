@@ -6,11 +6,11 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { hashSession } from "../../scripts/run-record.mjs";
-import { buildTimeline, classifyCommand, loadSessions } from "../../scripts/perf-timeline.mjs";
+import { buildTimeline, classifyCommand, loadRun, loadSessions } from "../../scripts/perf-timeline.mjs";
 import { DEFINITIONS } from "../../scripts/perf-mine.mjs";
 import { LEVERS, criticalPath, namedLevers, savedBy } from "../../scripts/perf-path.mjs";
 import { traceEvents } from "../../scripts/perf-trace.mjs";
-import { MAIN, PLUGIN, ROWS, RUN, T0, enqueued, notified, only, prompt, req, res, s, said, think, use } from "./perf-timeline-fixture.mjs";
+import { MAIN, PLUGIN, ROWS, RUN, T0, enqueued, notified, only, prompt, req, res, runStore, s, said, think, use } from "./perf-timeline-fixture.mjs";
 
 const CLI = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "scripts", "perf-baseline.mjs");
 const lane = (t, id) => t.lanes.find((l) => l.id === id);
@@ -431,9 +431,59 @@ const LEVER_CASES = {
   "user-questions": [turn(use(5, "r", 0, "q", "AskUserQuestion", {}, 1000), res(60, "q")), 55],
   "driver-hand-over": [overDrive([prompt(0), req(0, "r"), said(10, "r"), prompt(400), req(400, "r2"), said(410, "r2")]), 55],
   ci: [turn(...bash("gh run watch 12")), 15],
+  "between-sessions": [{ rows: ROWS, sessions: [
+    { sessionHash: "h1", driven: false, subagents: [], records: [prompt(0), req(0, "r"), said(10, "r")] },
+    { sessionHash: "h2", driven: false, subagents: [], records: [prompt(100), req(100, "r2"), said(110, "r2")] },
+  ] }, 90],
 };
 
 test("every named change saves the time of its own class and no other", () => {
   assert.deepEqual(Object.keys(LEVER_CASES).sort(), LEVERS.map((l) => l.id).sort());
   for (const [id, [run, seconds]] of Object.entries(LEVER_CASES)) assert.equal(saved(buildTimeline(run), id), seconds, id);
+});
+
+test("a run read as of a date holds no record or row written after it", () => {
+  const { runsDir, env } = runStore();
+  const read = (asOf) => buildTimeline(loadRun({ runId: "r1", runsDir, env, asOf }));
+  assert.equal(read().end, s(240));
+  const early = read(s(100));
+  assert.ok(early.end <= s(100), `the run ends at ${(early.end - s(0)) / 1000} s`);
+  assert.equal(loadRun({ runId: "r1", runsDir, env, asOf: s(100) }).rows.some((r) => r.stage === "finish"), false);
+});
+
+test("a gate call says which phase it captured and the exit its report line gave, from a file too", () => {
+  const capture = `node ${PLUGIN}/scripts/capture-evidence.mjs --task 1 --phase after`;
+  const line = "- Evidence: red-green | cmd: npm test\n- After: .devcycle/evidence/1-after.txt (exit 1)";
+  const answered = { ...res(20, "c"), message: { role: "user", content: [{ type: "tool_result", tool_use_id: "c", content: line }] } };
+  const records = [prompt(0), req(0, "r"), use(5, "r", 0, "c", "Bash", { command: capture }, 1000), answered,
+    use(21, "r", 1, "v", "Bash", { command: `node ${PLUGIN}/scripts/task-verdict.mjs --task 1` }, 1000), res(30, "v")];
+  const home = makeTempDir("perf-timeline-");
+  const file = join(home, "s-exit.jsonl");
+  writeFileSync(file, records.map((r) => JSON.stringify(r)).join("\n"));
+  for (const t of [buildTimeline(only(records)), buildTimeline(loadSessions([file]))]) {
+    assert.deepEqual(lane(t, "session-1").calls.map((c) => [c.script, c.phase, c.exit]),
+      [["capture-evidence", "after", 1], ["task-verdict", null, null]]);
+  }
+});
+
+test("each tool call's input is listed with what it is about, its length and time, and no content", () => {
+  const usage = { input_tokens: 10, output_tokens: 70 };
+  const report = { ...use(5, "r", 0, "w", "Write", { file_path: "/repo/.devcycle/reports/1.md", content: "a secret line" }, 2000) };
+  report.message.usage = usage;
+  const append = use(10, "r", 1, "a", "Bash", { command: `node ${PLUGIN}/scripts/run-record.mjs append --kind stage` }, 500);
+  const records = [prompt(0), req(0, "r"), report, res(6, "w"), append, res(13, "a")];
+  const home = makeTempDir("perf-timeline-");
+  const file = join(home, "s-inputs.jsonl");
+  writeFileSync(file, records.map((r) => JSON.stringify(r)).join("\n"));
+  const chars = JSON.stringify({ file_path: "/repo/.devcycle/reports/1.md", content: "a secret line" }).length;
+  for (const t of [buildTimeline(only(records)), buildTimeline(loadSessions([file]))]) {
+    const main = lane(t, "session-1");
+    assert.deepEqual(main.inputs, [
+      { about: "report files", record: "report files", script: null, chars, ms: 2000, runMs: 1000 },
+      { about: "devcycle script calls (their arguments)", record: "run record", script: "run-record append",
+        chars: JSON.stringify({ command: `node ${PLUGIN}/scripts/run-record.mjs append --kind stage` }).length, ms: 500, runMs: 3000 },
+    ]);
+    assert.deepEqual(main.replies.map((r) => [r.model, r.outputTokens]), [["claude-sonnet-5-6", 70]]);
+    assert.doesNotMatch(JSON.stringify(t), /a secret line/);
+  }
 });

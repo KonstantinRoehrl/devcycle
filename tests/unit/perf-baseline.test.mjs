@@ -7,6 +7,7 @@ import { fileURLToPath } from "node:url";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { hashSession } from "../../scripts/run-record.mjs";
 import { DEFINITIONS, PLUGIN_SCRIPT_RE, REVIEW_REVISIT, hookCalls, mine, mineRun, renderMine, reviewerContext, unionWindows, withHooks } from "../../scripts/perf-mine.mjs";
+import { runStore } from "./perf-timeline-fixture.mjs";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const CLI = join(ROOT, "scripts", "perf-baseline.mjs");
@@ -461,6 +462,21 @@ test("mine: --until bounds the sample, and runIds selects a run the default samp
   const env = { ...process.env, CLAUDE_CONFIG_DIR: configDir };
   assert.deepEqual(mine({ runsDir, env, until: "0.41.0" }).runs.map((r) => r.runId), ["r4"]);
   assert.deepEqual(mine({ runsDir, env, runIds: ["r3"] }).runs.map((r) => r.runId), ["r3"]);
+});
+
+test("report and timeline --since read a pinned sample of finished runs", () => {
+  const { runsDir, configDir } = runStore();
+  const source = ["--runs-dir", runsDir, "--config-dir", configDir, "--since", "0.41.5", "--as-of", new Date(Date.parse("2026-12-10T10:16:40Z")).toISOString()];
+  const cli = (...args) => spawnSync(process.execPath, [CLI, ...args], { encoding: "utf8" });
+  const target = cli("report", ...source, "--table", "target");
+  assert.equal(target.status, 0, target.stderr);
+  assert.match(target.stdout, /^\| Stage wall-clock summed per run \(the target\) \| 4\.0 \| 2\.0 \|$/m);
+  const range = cli("timeline", ...source, "--finished");
+  assert.equal(range.status, 0, range.stderr);
+  assert.match(range.stdout, /: 1 read; 2 left out: 1 that started after --as-of, 1 that never reached a finish stage\./);
+  assert.match(range.stdout, /Reached over inferred links: \d+\.\d% of all critical-path time\./);
+  assert.equal(cli("report").status, 2);
+  assert.equal(cli("report", ...source, "--table", "nope").status, 2);
 });
 
 test("the CLI's mine takes --until, and the report's sample line names the version range", () => {

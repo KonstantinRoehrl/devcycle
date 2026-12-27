@@ -43,9 +43,12 @@ export const DEFINITIONS = `## Definitions
 - **Unexplained path time.** \`unexplained\` is path time no record accounts for: a gap in a lane, a wait whose lane is not there or had not started, a lane nothing launched or links that lead back to where the path has been (the path then goes back to the latest activity that had ended), or window time with no transcript record. The reported share is that on the path over the path's length.
 - **What-if.** A replay of the run's dependencies in which every segment of a class, \`late notice\` and \`start-up\` included, keeps 1 less the share of its duration. A wait ends at the later of its own start and the awaited moment's new time plus its delay, also when that work was done before the wait began, and a lane starts from its link's new time; the saving is the recorded length less the replayed one. Each change \`timeline\` lists is replayed alone, so its rows do not add up. Changes named together are one replay, never a sum. \`repeated-gates\` is every gate run of a task after its first. \`devcycle\` shortens everything except \`read\`, \`edit\` and \`other shell\` calls and \`tool input\` aimed at repo code, \`tests and builds\` and the run's last gate. A replay does not model machine load, a cap on parallel agents, or work that would be done differently once something else is faster.
 - **Elapsed time.** Elapsed time is the critical path's length, from a run's first record to its last.
-- **Over many runs.** \`timeline --since\` reads the runs of a version range that reached execution and have their session transcripts, and gives the median and nearest-rank p90 over them. A critical-path row is a layer and a label: a run's time for it is summed over its stages, a run without the row held none, and its share is its time in all runs over all runs' path length. \`no transcript record\` is not on the path, though its share is taken of the path's length. Path time inside a session and outside every stage is in no row. The unexplained share and the share outside every stage are likewise all runs' time over all runs' path length. A run's agent-active time is the critical path's, added over its stages.
+- **Over many runs.** \`timeline --since\` reads the runs of a version range that reached execution and have their session transcripts, and gives the median and nearest-rank p90 over them. A critical-path row is a layer and a label: a run's time for it is summed over its stages, a run without the row held none, and its share is its time in all runs over all runs' path length. \`no transcript record\` is not on the path, though its share is taken of the path's length. Path time inside a session and outside every stage is in no row. The unexplained share and the share outside every stage are likewise all runs' time over all runs' path length. A run's agent-active time is the critical path's, added over its stages. The share of path time reached over inferred links is all runs' inferred path time over all runs' path length.
 - **Questions to the person.** A question is an answered \`AskUserQuestion\` dialog; a prompt typed after a pause is not one. Its wait is the time the dialog shows in the person's lane, and a \`drive\` row's window inside that time cuts it in two parts of one question. Other work is time within a wait in which another lane ran a request, a hook or a tool call other than a \`poll\`. Time a task was ready is the path time of an \`answer\` wait between the start of the execution stage and the first dispatch of a task with no dependencies: the run record does not say which other tasks a task needs, so this is a lower figure, and unknown without a \`dispatch\` row. Two kinds of dialog are not counted: one whose whole wait is inside a \`drive\` row's window, which reads as \`driver hand-over\`, and one covered throughout by a parallel call that ends later, which shows in its place.
-- **Gate runs.** A gate run is a shell call labelled \`gate\` that names a task. A run's reruns are the gate runs of each task after that task's first, and a fix is a failed gate run of a task followed by one that did not fail. A gate run failed only when the call itself failed, not when the command it captured did. Fixes read unknown when a run has gate runs and none has a recorded outcome.
+- **Gate runs.** A gate run is a shell call labelled \`gate\` that names a task. Its later gate runs are those of each task after that task's first, and a fix is a failed gate run of a task followed by one that did not fail. A gate run failed only when the call itself failed, not when the command it captured did. Fixes read unknown when a run has gate runs and none has a recorded outcome.
+- **Pinned sample.** \`--as-of <time>\` reads nothing recorded after that instant: later run-record rows and transcript records are left out, and so is a run that started later. \`--finished\` keeps the runs that hold a \`finish\` stage row by then; \`report\` applies it to every figure but the target table's rows over every run that reached execution. The same command then gives the same figures for as long as the run records and transcripts stay on disk.
+- **Target measure.** Elapsed time for the speed target is a run's stage wall-clock, added over its stages (\`mine\`'s figure). It leaves out what no stage window covers (before the first stage row, between stages and after the last), which the critical path's length counts. A replay against the target shortens only what lies inside a stage window and takes the saving from that sum. Its agent-active figure takes off what the same replay saves with the person's segments kept as recorded.
+- **Rerun cause.** A rerun is a gate run of the same task, script and phase as an earlier one of the run. It is \`a capture lost without evidence\` when the earlier one was a foreground capture call that failed and printed no report line, \`a red result that was fixed\` when the earlier one was red (its call failed, or its report line gave a non-zero exit) and this one was not, outside the \`red\` phase, and \`unattributed\` otherwise. No rule names \`a sibling's files\`: a transcript does not say whose files made a run red.
 - **Trace comparison.** \`timeline --spans\` joins a request span of a trace export to the transcript's request by response id or request id, and gives the trace's time to first byte less the length of that request's \`first byte\` segment; a request without one is not compared. Permission wait is that of spans joined to the run's tool calls by id, an \`AskUserQuestion\` dialog left out. It and hook time are the trace's own, summed over threads, not critical-path time. A hook span names no record of the run, so hook spans are picked by the run's time and a file should hold one run's.
 - **Unknown is never zero, never negative.** A figure whose source record is missing reads \`unknown\` (\`null\` in JSON). A zero means the source was read and held none. Review rounds and agent work read unknown when a reviewer's row has no agent id or its transcript is missing; agent work also when the remainder would be negative. Aggregates count only the runs where a figure is known.
 `;
@@ -85,6 +88,11 @@ export function unionWindows(intervals) {
   }
   return merged;
 }
+
+// What was recorded no later than `asOf` (epoch ms, or undefined for all of it). A run-record row or a
+// transcript record that holds no time is kept.
+export const rowsAsOf = (rows, asOf) => rows.filter((row) => !(Date.parse(row.ts ?? row.endedAt ?? row.startedAt) > asOf));
+export const loadAsOf = (load, asOf) => (file) => load(file).filter((rec) => !(Date.parse(rec.timestamp) > asOf));
 
 /** The parts of the interval [a, b] inside the merged `windows`. */
 export const clip = ([a, b], windows) =>
@@ -550,12 +558,14 @@ function runFiles(runsDir) {
 
 /**
  * Every run record under `runsDir` from `since` to `until` that reached execution, mined into per-stage
- * timing. `runIds` selects exactly those runs instead, whatever their version or stages.
- * @param {{ runsDir: string, env?: object, since?: string, until?: string, runIds?: string[], labels?: Record<string, string>, raw?: boolean }} opts
+ * timing. `runIds` selects exactly those runs instead, whatever their version or stages. `asOf` pins what
+ * is read, per DEFINITIONS.
+ * @param {{ runsDir: string, env?: object, since?: string, until?: string, asOf?: number, runIds?: string[], labels?: Record<string, string>, raw?: boolean }} opts
  */
-export function mine({ runsDir, env = process.env, since = DEFAULT_SINCE, until, runIds, labels = {}, raw = false }) {
+export function mine({ runsDir, env = process.env, since = DEFAULT_SINCE, until, asOf, runIds, labels = {}, raw = false }) {
   const inRange = (version) => Boolean(version) && compareVersions(version, since) >= 0 && (!until || compareVersions(version, until) <= 0);
   const exclusionOf = (runRow, rows) => {
+    if (Date.parse(runRow.startedAt) > asOf) return "later";
     if (!inRange(runRow.pluginVersion)) return "version";
     return rows.some((r) => r.kind === "stage" && r.stage === "execution") ? null : "no-execution";
   };
@@ -567,12 +577,13 @@ export function mine({ runsDir, env = process.env, since = DEFAULT_SINCE, until,
     const runRow = rows.find((r) => r.kind === "run") ?? {};
     const runId = runRow.runId ?? basename(file, ".jsonl");
     if (runIds && !runIds.includes(runId)) continue;
-    const reason = runIds ? null : exclusionOf(runRow, rows);
+    const seen = rowsAsOf(rows, asOf);
+    const reason = runIds ? null : exclusionOf(runRow, seen);
     if (reason) {
       excluded.push({ runId, reason });
       continue;
     }
-    runs.push(mineRun({ rows, label: labelOf(slug, labels, raw), sessions: runSessions(rows, env) }));
+    runs.push(mineRun({ rows: seen, label: labelOf(slug, labels, raw), sessions: runSessions(seen, env, loadAsOf(loadTranscript, asOf)) }));
   }
   return { definitions: DEFINITIONS, env: environment(), since, until, runs, excluded, aggregate: aggregateOf(runs), reviewerContext: reviewerContext(runs) };
 }

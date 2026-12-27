@@ -8,7 +8,7 @@ import { basename, join } from "node:path";
 import { eachRecord } from "./jsonl.mjs";
 import { hashSession } from "./run-record.mjs";
 import { SYNTHETIC_MODEL, contextDepth, lastUsageOf } from "./depth-probe.mjs";
-import { PLUGIN_SCRIPT_RE, isUserPrompt, readSession, runSessions, unionWindows } from "./perf-mine.mjs";
+import { PLUGIN_SCRIPT_RE, isUserPrompt, loadAsOf, readSession, rowsAsOf, runSessions, unionWindows } from "./perf-mine.mjs";
 import { shellHazards, shellSegments } from "./shell-words.mjs";
 
 const TRANSCRIPT_TYPES = new Set(["user", "assistant", "api-request", "attachment", "queue-operation"]);
@@ -71,14 +71,63 @@ export function classifyCommand(command) {
   return scripts.length ? "devcycle script" : "other shell";
 }
 
+const flagOf = (words, flag) => {
+  const at = words.indexOf(flag);
+  return (at >= 0 ? words[at + 1] : words.find((w) => w.startsWith(`${flag}=`))?.slice(flag.length + 1)) ?? null;
+};
+
 function scriptOf(command) {
   const calls = pluginCalls(shellSegments(command));
   const call = calls.find(({ name }) => GATE_SCRIPTS.has(name)) ?? calls[0];
-  if (!call) return { script: null, task: null };
-  const at = call.words.indexOf("--task");
-  const task = at >= 0 ? call.words[at + 1] : call.words.find((w) => w.startsWith("--task="))?.slice("--task=".length);
-  return { script: call.name, task: task ?? null };
+  if (!call) return { script: null, task: null, phase: null };
+  return { script: call.name, task: flagOf(call.words, "--task"), phase: flagOf(call.words, "--phase") };
 }
+
+// The record a devcycle script reads or writes for the model, for the scripts that name one.
+const SCRIPT_RECORDS = {
+  "capture-evidence": "evidence captures", "task-verdict": "verdict and gate proof", "task-commit": "verdict and gate proof", "base-proof": "verdict and gate proof",
+  "task-intake": "report intake", "task-dispatch": "briefs and dispatch files", "wave-setup": "wave setup file", "task-ledger": "ledger", "ledger-slot": "ledger",
+  stamp: "state file", "handoff-mark": "handoff mark", "stage-log": "stage log", "plan-assemble": "plan work files", "plan-check": "plan work files", "spec-claims": "spec claims",
+  "run-record": "run record", "lens-results": "findings files",
+};
+// The stores a call's path or command names, the first that matches.
+const STORES = [
+  [/\.devcycle\/reports\//, "report files"], [/\.devcycle\/findings\//, "findings files"], [/\.devcycle\/(briefs|dispatch)\//, "briefs and dispatch files"],
+  [/\.devcycle\/state\.md/, "state file"], [/\.devcycle\/ledger\.md/, "ledger"], [/\.devcycle\/evidence\//, "evidence captures"],
+  [/\.devcycle\/(spec-claims|spec-verified)/, "spec claims"], [/\.devcycle\/plan-work\//, "plan work files"], [/\.devcycle\/answers/, "answers"],
+  [/\.devcycle\//, "other .devcycle files"], [/docs\/superpowers\//, "spec and plan documents"], [/plugins\/cache\/devcycle\//, "plugin files"],
+];
+const storeOf = (text) => STORES.find(([re]) => re.test(text))?.[1] ?? null;
+const ABOUT_AGENTS = {
+  Agent: "subagent dispatch prompts", Task: "subagent dispatch prompts", SendMessage: "messages between agents",
+  SubagentHandback: "subagent hand-back reports", AskUserQuestion: "questions to the person",
+};
+
+// What a tool call's input is written about, and the record and devcycle script it names: fixed words only.
+function writtenTo(name, input = {}) {
+  const about = (what, record = null, script = null) => ({ about: what, record, script });
+  if (ABOUT_AGENTS[name]) return about(ABOUT_AGENTS[name]);
+  if (name === "Bash" || name === "Monitor") {
+    const command = input.command ?? "";
+    const script = PLUGIN_SCRIPT_RE.exec(command)?.[1];
+    if (script) {
+      const sub = script === "run-record" ? /run-record\.mjs["']?\s+([a-z][a-z-]+)/.exec(command)?.[1] : undefined;
+      return about("devcycle script calls (their arguments)", SCRIPT_RECORDS[script] ?? null, sub ? `${script} ${sub}` : script);
+    }
+    const store = storeOf(command);
+    return about(store ?? "other shell commands (code, git, search, builds)", store);
+  }
+  const store = storeOf(input.file_path ?? "");
+  if (["Write", "Edit", "NotebookEdit"].includes(name)) return about(store ?? "repo files through Write and Edit", store);
+  if (["Read", "Grep", "Glob"].includes(name)) return about("read and search calls", store);
+  return about("other tools");
+}
+
+// The exit a capture's report line gave for the command it ran.
+const captureExit = (content) => {
+  const found = /^- (?:Before|After|Red): \S+ \(exit (\d+)\)/m.exec(textOf(content) ?? "");
+  return found ? Number(found[1]) : null;
+};
 
 const toolLabel = (name, input) => {
   if (name === "Bash" || name === "Monitor") return classifyCommand(input?.command ?? "");
@@ -179,10 +228,12 @@ function readTranscript(records, unknown) {
       requests.set(key, request);
       const billed = lastUsageOf(rec);
       Object.assign(request.meta, rec.message?.model && { model: rec.message.model }, rec.effort && { effort: rec.effort }, billed && { context: contextDepth(billed.usage) });
+      const written = rec.message?.usage?.output_tokens;
+      if (Number.isFinite(written)) request.outputTokens = Math.max(request.outputTokens ?? 0, written);
       for (const block of blocksOf(rec)) {
         const timing = block.type === "thinking" ? "thinkingDurationMs" : block.type === "tool_use" ? "toolInputStreamMs" : null;
         request.blocks.push({ ts, order: rec.apiBlockIndex ?? 0, block, timing, ms: timing ? rec[timing] : undefined });
-        if (block.type === "tool_use") uses.set(block.id, { id: block.id, name: block.name, input: block.input, start: ts });
+        if (block.type === "tool_use") uses.set(block.id, { id: block.id, name: block.name, input: block.input, chars: block.chars ?? JSON.stringify(block.input ?? {}).length, inputMs: rec.toolInputStreamMs, start: ts });
       }
       times.push(ts);
     } else {
@@ -192,7 +243,7 @@ function readTranscript(records, unknown) {
           const use = uses.get(result.tool_use_id);
           if (!use) continue;
           const named = rec.toolUseResult === undefined && (use.name === "Bash" || use.name === "Monitor") ? backgroundedIn(result.content)?.[1] : null;
-          Object.assign(use, { end: ts, failed: result.is_error === true, result: named ? { backgroundTaskId: named } : rec.toolUseResult });
+          Object.assign(use, { end: ts, failed: result.is_error === true, exit: result.exit ?? captureExit(result.content), result: named ? { backgroundTaskId: named } : rec.toolUseResult });
           anchors.push({ ts, kind: "result" });
           times.push(ts);
         }
@@ -281,7 +332,8 @@ function layOut(records, { person, permissions, unknown }) {
     requestEnds.push(latest(request.blocks.map((b) => b.ts)));
     times.push(start);
     const cut = modelPieces(start, request, unknown);
-    replies.push({ ids: request.ids, firstByteMs: cut[0].label === "first byte" ? cut[0].end - cut[0].start : null });
+    const firstByteMs = cut[0].label === "first byte" ? cut[0].end - cut[0].start : null;
+    replies.push({ ids: request.ids, firstByteMs, model: request.meta.model ?? null, effort: request.meta.effort ?? null, outputTokens: request.outputTokens ?? null });
     pieces.push(...cut);
   }
   const calls = uses.filter((u) => u.end !== undefined).map((u) => {
@@ -289,11 +341,11 @@ function layOut(records, { person, permissions, unknown }) {
     // A blocking command that Claude Code moved to the background gets a task id too, and its outcome
     // is not known to this call.
     const launched = taskId && (u.name === "Monitor" || u.input?.run_in_background === true);
-    const script = !taskId && u.name === "Bash" ? scriptOf(u.input?.command ?? "") : { script: null, task: null };
+    const script = !taskId && u.name === "Bash" ? scriptOf(u.input?.command ?? "") : { script: null, task: null, phase: null };
     const [from, to] = permissions.get(u.id) ?? [];
     const permit = [Math.max(from, u.start), Math.min(to, u.end)];
     return {
-      ...u, label: launched ? "background launch" : toolLabel(u.name, u.input), ...script, ...(taskId && !launched && { movedTo: taskId, failed: null }),
+      ...u, label: launched ? "background launch" : toolLabel(u.name, u.input), ...script, ...(taskId && { exit: null }), ...(taskId && !launched && { movedTo: taskId, failed: null }),
       // The person's own dialog is their wait, not a permission one.
       ...(permit[1] > permit[0] && u.name !== "AskUserQuestion" && { permit }),
     };
@@ -373,7 +425,11 @@ function layOut(records, { person, permissions, unknown }) {
     const marked = mark ? { mark: { ...mark, start: span.source.start, end: span.source.end } } : {};
     return { start: span.start, end: span.end, layer, label, meta, ...marked };
   });
-  return { ...walked, calls, replies, segments };
+  // What each call's input was about, how long the model took to write it and how long the call then ran.
+  const inputs = uses.map((u) => ({
+    ...writtenTo(u.name, u.input), chars: u.chars, ms: Number.isFinite(u.inputMs) ? u.inputMs : null, runMs: u.end === undefined ? null : u.end - u.start,
+  }));
+  return { ...walked, calls, replies, inputs, segments };
 }
 
 const endOf = (lane) => lane.segments.at(-1).end;
@@ -472,7 +528,7 @@ export function buildTimeline({ rows, sessions }, { spans = [] } = {}) {
             ...(from > call.start ? [{ start: call.start, end: from, layer: "harness", label: "permission wait", meta: {} }] : []),
             { start: from, end, layer: "tools", label, meta: { target: targetOf(call.name, call.input) }, ...(mark && { mark: { kind: mark, start: from, end } }) },
           ],
-          calls: [{ start: call.start, end, label, ...script, failed }],
+          calls: [{ start: call.start, end, label, ...script, failed, exit: null, background: true }],
         };
         lanes.set(child.id, child);
         children.push({ parent, child, call, taskId: backgroundTaskId, returned: null });
@@ -598,11 +654,13 @@ export function buildTimeline({ rows, sessions }, { spans = [] } = {}) {
   }
 
   const all = [...(person.length ? [{ id: "person", kind: "person", role: null, segments: person.sort((a, b) => a.start - b.start), calls: [] }] : []), ...lanes.values()]
-    .map(({ id, kind, role, segments, calls, replies }) => ({
+    .map(({ id, kind, role, segments, calls, replies, inputs }) => ({
       id, kind, role,
       segments: role ? segments.map((g) => ({ ...g, meta: { role, ...g.meta } })) : segments,
-      calls: calls.map(({ id: toolUse, start, end, label, script, task, failed }) => ({ id: toolUse, start, end, label, script, task, failed })),
+      calls: calls.map(({ id: toolUse, start, end, label, script, task, phase, failed, exit, background = false }) =>
+        ({ id: toolUse, start, end, label, script, task, phase, failed, exit, background })),
       replies: replies ?? [],
+      inputs: inputs ?? [],
     }));
   const segments = all.flatMap((lane) => lane.segments);
   return {
@@ -642,9 +700,9 @@ function slimRecord(rec) {
     content: !Array.isArray(content) ? (note ? noticeText(note) : typeof content === "string" ? "text" : undefined) : content.map((b) => {
       if (b?.type === "tool_use") {
         const { command, file_path, skill, subagent_type, run_in_background } = b.input ?? {};
-        return { type: b.type, id: b.id, name: b.name, input: { command, file_path, skill, subagent_type, run_in_background } };
+        return { type: b.type, id: b.id, name: b.name, input: { command, file_path, skill, subagent_type, run_in_background }, chars: JSON.stringify(b.input ?? {}).length };
       }
-      if (b?.type === "tool_result") return { type: b.type, tool_use_id: b.tool_use_id, is_error: b.is_error, content: backgroundedIn(b.content)?.[0] };
+      if (b?.type === "tool_result") return { type: b.type, tool_use_id: b.tool_use_id, is_error: b.is_error, content: backgroundedIn(b.content)?.[0], exit: captureExit(b.content) };
       return { type: b?.type };
     }),
   };
@@ -655,7 +713,8 @@ function slimRecord(rec) {
   return out;
 }
 
-function loadTranscript(file) {
+/** One transcript reduced to what buildTimeline reads. */
+export function loadTranscript(file) {
   const records = [];
   eachRecord(file, (rec) => {
     const slim = TRANSCRIPT_TYPES.has(rec?.type) ? slimRecord(rec) : null;
@@ -665,16 +724,17 @@ function loadTranscript(file) {
 }
 
 /**
- * A run record's rows and the transcripts of the sessions it names. A session whose transcript is not
- * found has `records: null`.
- * @param {{ runId: string, runsDir: string, env?: object }} opts
+ * A run record's rows and the transcripts of the sessions it names, as they read at `asOf` when that is
+ * given. A session whose transcript is not found has `records: null`.
+ * @param {{ runId: string, runsDir: string, env?: object, asOf?: number }} opts
  */
-export function loadRun({ runId, runsDir, env = process.env }) {
+export function loadRun({ runId, runsDir, env = process.env, asOf }) {
   const record = (existsSync(runsDir) ? readdirSync(runsDir) : []).map((slug) => join(runsDir, slug, `${runId}.jsonl`)).find((file) => existsSync(file));
   if (!record) throw new Error(`no run ${runId} under ${runsDir}`);
   const rows = [];
   eachRecord(record, (row) => { rows.push(row); });
-  return { rows, sessions: runSessions(rows, env, loadTranscript) };
+  const seen = rowsAsOf(rows, asOf);
+  return { rows: seen, sessions: runSessions(seen, env, loadAsOf(loadTranscript, asOf)) };
 }
 
 /**

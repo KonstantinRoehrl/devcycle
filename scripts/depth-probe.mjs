@@ -25,7 +25,7 @@
 // message.content — depth-probe.mjs, request-collapse.mjs, dispatch-health.mjs, doctor.mjs, dream.mjs, drive-execution.mjs, session-end.mjs, perf-timeline.mjs
 // message.usage — depth-probe.mjs, request-collapse.mjs, dispatch-health.mjs, doctor.mjs, drive-execution.mjs, drive-watcher.mjs, perf-timeline.mjs
 // usage.input_tokens — depth-bands.mjs, pricing.mjs
-// usage.output_tokens — pricing.mjs, request-collapse.mjs, drive-execution.mjs
+// usage.output_tokens — pricing.mjs, request-collapse.mjs, drive-execution.mjs, perf-timeline.mjs
 // usage.cache_read_input_tokens — depth-bands.mjs, pricing.mjs
 // usage.cache_creation_input_tokens — depth-bands.mjs, pricing.mjs, doctor.mjs
 // usage.cache_creation — pricing.mjs, doctor.mjs, drive-watcher.mjs

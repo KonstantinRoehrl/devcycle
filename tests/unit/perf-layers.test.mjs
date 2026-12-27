@@ -8,7 +8,7 @@ import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { hashSession } from "../../scripts/run-record.mjs";
 import { buildTimeline } from "../../scripts/perf-timeline.mjs";
 import { DEFINITIONS } from "../../scripts/perf-mine.mjs";
-import { aggregate, bySize, compareSpans, gateStats, personStats, sizeOf } from "../../scripts/perf-layers.mjs";
+import { aggregate, bySize, compareSpans, gateStats, personStats, rerunCauses, selfTimes, sizeOf } from "../../scripts/perf-layers.mjs";
 import { criticalPath } from "../../scripts/perf-path.mjs";
 import { AGENT, DRIVEN, MAIN, ROWS, RUN, only, prompt, req, res, s, said, use } from "./perf-timeline-fixture.mjs";
 
@@ -86,6 +86,31 @@ test("gate runs whose outcome no record holds leave the fixes unknown, and no ga
   const unread = { lanes: [{ id: "task-x", calls: [{ start: 0, end: 5, label: "gate", script: "task-verdict", task: "1", failed: null }] }] };
   assert.deepEqual(gateStats(unread), { perTask: { 1: 1 }, reruns: 0, fixed: null });
   assert.deepEqual(gateStats({ lanes: [] }), { perTask: {}, reruns: 0, fixed: 0 });
+});
+
+const gate = (task, start, { script = "capture-evidence", phase = "after", exit = 0, failed = false, background = false } = {}) =>
+  ({ start, end: start + 5, label: "gate", script, task, phase, exit, failed, background });
+const causes = (...calls) => rerunCauses({ lanes: [{ id: "agent-a", calls }] }).map((r) => r.cause);
+
+test("a rerun of the same task, script and phase gets one cause, the rules decide which", () => {
+  const red = "a red result that was fixed";
+  const lost = "a capture lost without evidence";
+  assert.deepEqual(causes(gate("1", 0, { exit: 1 }), gate("1", 10)), [red]);
+  assert.deepEqual(causes(gate("1", 0, { script: "task-verdict", phase: null, exit: null, failed: true }), gate("1", 10, { script: "task-verdict", phase: null, exit: null })), [red]);
+  assert.deepEqual(causes(gate("1", 0, { exit: null, failed: true }), gate("1", 10)), [lost], "a capture that printed no report line");
+  assert.deepEqual(causes(gate("1", 0, { exit: null, background: true }), gate("1", 10)), ["unattributed"], "a background capture's report is not in its call");
+  assert.deepEqual(causes(gate("1", 0, { exit: null }), gate("1", 10)), ["unattributed"], "a capture whose output went elsewhere did not fail");
+  assert.deepEqual(causes(gate("1", 0), gate("1", 10)), ["unattributed"]);
+  assert.deepEqual(causes(gate("1", 0, { phase: "red", exit: 1 }), gate("1", 10, { phase: "red", exit: 0 })), ["unattributed"], "a red capture is meant to be red");
+  assert.deepEqual(causes(gate("1", 0, { exit: 1 }), gate("1", 10, { exit: 1 })), ["unattributed"], "still red is not fixed");
+  assert.deepEqual(causes(gate("1", 0), gate("2", 10), gate("1", 20, { phase: "before" })), [], "another task or phase is no rerun");
+  assert.ok(DEFINITIONS.includes("- **Rerun cause.**"));
+});
+
+test("a CPU profile's self time is summed per function, largest first", () => {
+  const node = (id, functionName, url) => ({ id, callFrame: { functionName, url } });
+  const profile = { nodes: [node(1, "jaccard", "file:///repo/scripts/duplication-check.mjs"), node(2, "", "")], samples: [1, 2, 1], timeDeltas: [10, 60, 30] };
+  assert.deepEqual(selfTimes(profile), [{ name: "(anonymous)", ms: 0.06, share: 0.6 }, { name: "jaccard duplication-check.mjs", ms: 0.04, share: 0.4 }]);
 });
 
 test("spans are joined to the transcript by response id, request id and tool call id, not by time", () => {

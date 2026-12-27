@@ -140,8 +140,8 @@ export function criticalPath(timeline) {
   return path.reverse();
 }
 
-// Which gate segments are a task's repeated runs, and which belong to the run's last gate.
-function gateMarks(timeline) {
+/** Each gate segment marked as a task's repeated run or not, and as part of the run's last gate or not. */
+export function gateMarks(timeline) {
   const covers = (call, g) => call.start <= g.start && g.end <= call.end;
   const gateCalls = timeline.lanes.flatMap((lane) => (lane.calls ?? []).filter((c) => c.label === "gate").map((call) => ({ lane: lane.id, call })));
   const gated = new Set();
@@ -162,10 +162,17 @@ function gateMarks(timeline) {
  * @param {(segment: object) => number} keep
  * @returns {number} ms
  */
-export function replay(timeline, keep) {
+export const replay = (timeline, keep) => replayer(timeline)(keep);
+
+/** `replay` for many shares of one run: the graph the replays share is built once. */
+export function replayer(timeline) {
   const graph = graphOf(timeline);
-  if (!graph.endNode) return 0;
   const marks = gateMarks(timeline);
+  return (keep) => replayOn(graph, marks, timeline, keep);
+}
+
+function replayOn(graph, marks, timeline, keep) {
+  if (!graph.endNode) return 0;
   const kept = (segment) => keep(marks.has(segment) ? { ...segment, ...marks.get(segment) } : segment);
   const gapKept = (start, end, gap, meta = {}) => (end - start) * keep({ start, end, ...gap, meta });
   const starts = new Map();
@@ -252,6 +259,7 @@ export const LEVERS = [
   lever("start-up", "Agent, command and session start-up", of("harness", "start-up")),
   lever("hooks", "Hooks", (g) => g.layer === "hooks"),
   lever("user-questions", "Waiting for the person to answer", of(PERSON, "answer", "prompt")),
+  lever("between-sessions", "Waiting between one session and the next", of(PERSON, "between sessions")),
   lever("driver-hand-over", "The driver handing over between sessions", of("harness", "driver hand-over")),
   lever("ci", "Waiting for CI", of("tools", "ci")),
 ];
@@ -292,9 +300,11 @@ function rankOf({ layer, label, awaits }) {
   return { model: 0, tools: 1, hooks: 2, harness: 3, person: 4 }[layer] ?? 8;
 }
 
-// The cross-check on the path: each instant of the run labelled once, by the highest-ranked segment of
-// any lane, the one that ends last among equals. No link is read.
-function byPriority(timeline) {
+/**
+ * The cross-check on the path: each instant of the run labelled once, by the highest-ranked segment of
+ * any lane, the one that ends last among equals. No link is read.
+ */
+export function byPriority(timeline) {
   const segments = timeline.lanes.flatMap((lane) => lane.segments).sort((a, b) => a.start - b.start);
   const bounds = [...new Set(segments.flatMap((g) => [g.start, g.end]))].sort((a, b) => a - b);
   const pieces = [];

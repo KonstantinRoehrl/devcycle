@@ -33,7 +33,7 @@ graphify-out/
 # #596 assessment, because the overhaul decision cites it as the answer key for #597–#608 (#608
 # removes it, with this line). The performance audit, because the 2026-12-20 performance-baseline
 # decision cites it as the timing baseline for #602–#607 (#608 removes it, with this line). The
-# critical-path profile, because a decision entry cites it.
+# critical-path profile, because the 2026-12-27 halving-target and built-in-profiling decisions cite it.
 docs/*
 !docs/*.md
 !docs/comparisons/

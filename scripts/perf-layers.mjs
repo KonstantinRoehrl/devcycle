@@ -7,7 +7,7 @@ import { LEVERS, criticalPath, minutes } from "./perf-path.mjs";
 const SPAN_SLACK_MS = 2000;
 // Layers in which a thread is getting something done. A poll only sleeps.
 const WORKING = new Set(["model", "tools", "hooks"]);
-const SIZE_GROUPS = [
+export const SIZE_GROUPS = [
   ["under 300", (lines) => lines !== null && lines < 300],
   ["300 to 1,000", (lines) => lines !== null && lines >= 300 && lines <= 1000],
   ["above 1,000", (lines) => lines !== null && lines > 1000],
@@ -68,12 +68,44 @@ export function personStats(timeline, rows = []) {
   };
 }
 
+const gateRuns = (timeline) => timeline.lanes.flatMap((l) => l.calls).filter((c) => c.label === "gate" && c.task !== null).sort((a, b) => a.start - b.start);
+
+const red = (call) => call.failed === true || call.exit > 0;
+
+function causeOf(earlier, call) {
+  if (earlier.script === "capture-evidence" && !earlier.background && earlier.failed === true && earlier.exit === null) return "a capture lost without evidence";
+  if (call.phase !== "red" && red(earlier) && !red(call)) return "a red result that was fixed";
+  return "unattributed";
+}
+
+/** The run's reruns, oldest first, each with the one cause the rules of DEFINITIONS give it. */
+export function rerunCauses(timeline) {
+  const latest = new Map();
+  return gateRuns(timeline).flatMap((call) => {
+    const key = `${call.task} ${call.script} ${call.phase}`;
+    const earlier = latest.get(key);
+    latest.set(key, call);
+    const { task, script, phase, start } = call;
+    return earlier ? [{ task, script, phase, start, cause: causeOf(earlier, call) }] : [];
+  });
+}
+
+/** A CPU profile's sampled self time per function, largest first. */
+export function selfTimes({ nodes, samples, timeDeltas }) {
+  const names = new Map(nodes.map(({ id, callFrame: { functionName, url } }) =>
+    [id, `${functionName || "(anonymous)"} ${url.split("/").at(-1)}`.trim()]));
+  const held = new Map();
+  samples.forEach((id, i) => held.set(names.get(id), (held.get(names.get(id)) ?? 0) + (timeDeltas[i] ?? 0)));
+  const total = sum([...held.values()]);
+  return [...held].sort((a, b) => b[1] - a[1]).map(([name, us]) => ({ name, ms: us / 1000, share: total ? us / total : 0 }));
+}
+
 /**
  * The gate runs that name a task, per task, those after a task's first, and the red ones followed by a green one.
  * `fixed` is null when there are gate runs and none has a known outcome.
  */
 export function gateStats(timeline) {
-  const runs = timeline.lanes.flatMap((l) => l.calls).filter((c) => c.label === "gate" && c.task !== null).sort((a, b) => a.start - b.start);
+  const runs = gateRuns(timeline);
   const perTask = {};
   const failedLast = new Map();
   let fixed = 0;
@@ -159,9 +191,11 @@ const text = (value) => (value === null || value === undefined ? UNKNOWN : Strin
 const seconds = (ms) => (ms === null ? UNKNOWN : (ms / 1000).toFixed(1));
 const percent = (share) => (share === null ? UNKNOWN : `${(100 * share).toFixed(1)}%`);
 
-const LEFT_OUT = {
+export const LEFT_OUT = {
   version: "outside the version range",
+  later: "that started after --as-of",
   "no-execution": "that never reached execution",
+  unfinished: "that never reached a finish stage",
   "missing-transcript": "with a missing transcript",
 };
 
@@ -198,6 +232,7 @@ export function renderRange({ env, since, until, entries, excluded, shares }) {
     `Missing from the source: ${[...missing].map(([field, n]) => `${field} in ${n} ${n === 1 ? "run" : "runs"}`).join(", ") || "nothing"}.`,
     `Unexplained share of all critical-path time: ${percent(unexplainedShare(entries))}.`,
     `Inside a session and outside every stage: ${percent(outside)} of all critical-path time.`,
+    `Reached over inferred links: ${percent(length ? sum(entries.map((e) => e.inferredMs ?? 0)) / length : null)} of all critical-path time.`,
     "",
     "## Per run",
     "",

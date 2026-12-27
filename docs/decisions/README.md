@@ -15,7 +15,7 @@ are evidence of their moment — they get a forward pointer here, never a rewrit
 **Why:**
 
 - The rule was fixed before measuring: profiling is built in only if it adds no time to a cycle.
-- Reading one finished run took 0.15 to 1.02 s at a 1-minute load of 15.7, and runs only when a person asks.
+- Reading one finished run took 0.13 to 0.88 s at a 1-minute load of 7.4, and runs only when a person asks.
 - Tracing measured a median -23.9 ms per tool call over 5 pairs that ranged from -137.7 to +288.1 ms, so the measurement does not show that it adds no time.
 
 **Revisit** when a measurement on a quiet machine, with enough pairs to bound the effect, shows that tracing adds no time.
@@ -24,21 +24,21 @@ Figures and their commands: `docs/audits/2026-12-26-critical-path-profile.md` §
 
 ## 2026-12-27 — Speed work is measured against halving a cycle's median elapsed time (#789)
 
-**Decision:** the roadmap's speed work is measured against half the median elapsed time of a finished cycle: from 265.3 minutes over the 38 runs on 0.41.5 to 0.41.9, to 132.7. Elapsed time is the critical path's length, waits for the person included; `scripts/perf-mine.mjs` (`DEFINITIONS`) defines it. Compare runs at similar changed lines.
+**Decision:** the roadmap's speed work is measured against half a finished cycle's median elapsed time, counted as each run's stage wall-clock added up: 232 minutes when the target was chosen, so **116 minutes**. Agent-active time is reported beside it (153 minutes then). Compare runs at similar changed lines.
 
-It is measured by the median this prints, with `<version>` the first version counted:
+It is measured by this command, where `<version>` is the first version counted and `--as-of <time>` pins a reading:
 
 ```sh
-node scripts/perf-baseline.mjs timeline --since <version> --json | node -e '
-const report = JSON.parse(require("fs").readFileSync(0));
-const v = report.runs.filter((e) => e.table.stages.finish).map((e) => e.table.lengthMs).sort((a, b) => a - b);
-console.log(((v[(v.length - 1) >> 1] + v[v.length >> 1]) / 2 / 60000).toFixed(1), "minutes over", v.length, "runs");'
+node scripts/perf-baseline.mjs report --since <version> --table target
 ```
+
+`--since 0.41.5 --as-of 2026-12-26T11:31:00Z` gives the 232 again, in the row over every run that reached execution.
 
 **Why:**
 
-- Elapsed time is what a person waits for, and it adds up along one path, so a saving in it is real where a saving in summed thread time may not be.
-- No set of levers that keeps every check reaches it in replay: all 12 together, at 100 %, leave 149.2 minutes. As long as every check is kept, the target therefore also needs changes the replay cannot express, such as fewer waits between sessions. With gate runs dropped as well, the replay does reach it: on top of those 12, removing all gate runs leaves 99.8 minutes and removing only each task's repeats leaves 112.4.
+- Elapsed time is what a person waits for. The critical path's length also counts the time no stage window covers, so it is a second view and a longer one: 265.3 minutes against 238.5 of stage wall-clock over the 38 finished runs the audit pins. `scripts/perf-mine.mjs` (`DEFINITIONS`) defines both.
+- In replay the target is met without dropping a check only if all 13 classes of time that keep every check are removed entirely, the waits between sessions among them: a median 110.2 stage minutes are left, and 183.1 if each class is halved. Without the waits between sessions the other 12 leave 137.2.
+- Removing whole classes of time is not realistic (assumption). So reaching the target needs the waits between sessions shortened and, beyond the replayed classes, changes a replay cannot express (work run side by side, or done differently) or a check dropped. With gate runs removed on top of the 13, 70.1 minutes are left.
 
 Levers and their savings: `docs/audits/2026-12-26-critical-path-profile.md` § Levers.
 
