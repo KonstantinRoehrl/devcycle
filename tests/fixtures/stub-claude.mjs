@@ -1,5 +1,6 @@
 // A stand-in for the `claude` CLI that tests/unit/drive-execution.test.mjs,
-// drive-execution-sessions.test.mjs and drive-resilience.test.mjs hand the driver through `--claude`; it never calls a model.
+// drive-execution-sessions.test.mjs, drive-past-execution.test.mjs and drive-resilience.test.mjs hand the driver through
+// `--claude`; it never calls a model.
 // Each invocation plays the next step of the JSON array named by STUB_CLAUDE_SCENARIO — editing the
 // state file, the ledger and drive-stop.json the way a driven session would, and printing
 // stream-json events — and first appends what it was given (its argv, whether DEVCYCLE_NESTED_RUN
@@ -9,8 +10,10 @@
 // JSONL file named by STUB_CLAUDE_CALLS.
 //
 // A step's keys, all optional: `plugins` (the init event's list; default devcycle only),
-// `pluginErrors`, `ledger` (lines appended after a `- [<stamp>] ` prefix), `stage` (rewrites the
-// state's `- stage:` row), `stop` ({ reason, detail } written as drive-stop.json), `rateLimitInSec`
+// `pluginErrors`, `ledger` (lines appended after a `- [<stamp>] ` prefix), `files` ({ path: text }
+// written under the checkout, directories made as needed), `commit` (a subject, under which every
+// tracked change in the throwaway repository is committed), `checklist` (rewrites the state's
+// `- checklist:` row), `stage` (rewrites the state's `- stage:` row), `stop` ({ reason, detail } written as drive-stop.json), `rateLimitInSec`
 // (a rejected rate_limit_event resetting that many seconds from now),
 // `rateLimitNoReset` (a rejected rate_limit_event that names no reset time; either ends with an error
 // result, as a session a usage limit stopped does, unless `isError` is false), `result`, `isError`,
@@ -28,11 +31,12 @@
 //
 // A step plays in this order: the init event; its `tool_use` event(s) when it sets `toolUseId`, since
 // in a real session the main-thread tool call is already pending while it writes the ledger; the file
-// writes (`ledger`, `stage`, `stop`) and `pauseAfterWritesMs`; the rate-limit events; the `assistant`
+// writes (`ledger`, `files`, `commit`, `checklist`, `stage`, `stop`) and `pauseAfterWritesMs`; the rate-limit events; the `assistant`
 // event(s) when it sets no `toolUseId`; the `tool_result` event when `toolResult` is set; the `events`, in
 // order; the result.
-import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { execFileSync } from "node:child_process";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 
 // The driver's injected clock (DEVCYCLE_DRIVE_CLOCK_FILE), so a limit's reset and the call log are
 // stamped on the same clock the driver waits on.
@@ -90,7 +94,15 @@ const emitToolUse = () => {
 };
 if (step.toolUseId) emitToolUse();
 for (const line of step.ledger ?? []) appendFileSync(join(".devcycle", "ledger.md"), `- [2026-10-08T00:00:00Z] ${line}\n`);
-if (step.stage) writeFileSync(statePath, readFileSync(statePath, "utf8").replace(/^- stage: .*$/m, `- stage: ${step.stage}`));
+for (const [path, text] of Object.entries(step.files ?? {})) {
+  mkdirSync(dirname(path), { recursive: true });
+  writeFileSync(path, text);
+}
+if (step.commit) execFileSync("git", ["commit", "-qam", step.commit], { stdio: "ignore" });
+const setRow = (name, value) =>
+  writeFileSync(statePath, readFileSync(statePath, "utf8").replace(new RegExp(`^- ${name}: .*$`, "m"), () => `- ${name}: ${value}`));
+if (step.checklist) setRow("checklist", step.checklist);
+if (step.stage) setRow("stage", step.stage);
 if (step.stop)
   writeFileSync(
     join(".devcycle", "drive-stop.json"),

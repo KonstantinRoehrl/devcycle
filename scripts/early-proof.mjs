@@ -4,7 +4,8 @@
 // through a throwaway index, so the shared index, work tree, refs and HEAD are never touched), the one
 // run file a checkout holds, the detached process that proves the snapshot, and when its result may
 // stand in for a proof of the real commit: tree, parent, gate command and proof paths all equal. How a
-// commit is proven stays scripts/commit-proof.mjs's; scripts/task-commit.mjs takes the result.
+// commit is proven stays scripts/commit-proof.mjs's; scripts/task-commit.mjs takes the result. It also
+// owns how a detached run is launched and ended, which scripts/verdict-step.mjs uses for its own.
 import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
@@ -24,7 +25,7 @@ import { makeTempDir, sweepTempDirs } from "./temp-dir.mjs";
 export const EARLY_RUN_FILE = ".devcycle/evidence/early-gate.run.json";
 const SUBJECT = "chore: early gate proof";
 const SELF = fileURLToPath(import.meta.url);
-const LAUNCH = "--launch";
+export const LAUNCH = "--launch";
 // A start is only worth making while nothing else proves, so it barely waits for the commit lock.
 const START_LOCK_WAIT_MS = 200;
 // The run file's two writers hold its lock across a process start-time read, which on Windows can take
@@ -33,7 +34,7 @@ const RUN_FILE_LOCK_WAIT_MS = 60_000;
 const POLL_MS = 200;
 const STOP_WAIT_MS = 10_000;
 
-function readRun(file) {
+export function readRun(file) {
   try {
     return JSON.parse(readFileSync(file, "utf8"));
   } catch {
@@ -58,7 +59,7 @@ const dropRun = (file, id) =>
   });
 
 // Only a recorded start time tells a run from a later process with its pid.
-const isRunning = (run) => Number.isInteger(run.pid) && typeof run.startTime === "string" && isLiveHolder(run);
+export const isRunning = (run) => Number.isInteger(run.pid) && typeof run.startTime === "string" && isLiveHolder(run);
 
 const sameProof = (run, { tree, parent, gate, proofPaths }) =>
   run.tree === tree &&
@@ -82,13 +83,37 @@ function snapshot(root, files) {
   }
 }
 
-// The run is started by a process that exits at once, never by the caller: a killed child stays a zombie
-// that still reads as alive until its parent reaps it, which a caller waiting synchronously never does.
+// A detached run is started by a process that exits at once, never by the caller: a killed child stays a
+// zombie that still reads as alive until its parent reaps it, which a caller waiting synchronously never
+// does. Runs `script` as that process and returns the pid it put on the record, read by `recordedPid`.
+export function runLauncher(script, args, recordedPid) {
+  const r = spawnSync(process.execPath, [script, LAUNCH, ...args], { stdio: "ignore", windowsHide: true });
+  const pid = recordedPid();
+  return r.status === 0 && pid ? { pid } : { failure: r.error?.message ?? `exit ${r.status}` };
+}
+
+// Inside that process: starts `node <argv>` detached and returns what a run record holds of it, or null
+// after ending it.
+export function spawnDetached(argv, { cwd, stdio = "ignore" } = {}) {
+  const child = spawn(process.execPath, argv, { cwd, stdio, detached: true, windowsHide: true });
+  // A spawn that fails emits "error" on a later tick; the missing pid is what reports it.
+  child.once("error", () => {});
+  const startTime = child.pid ? processStartTime(child.pid) : null;
+  // Without a start time nothing could ever stop this run, so it ends here, before it has read anything.
+  if (startTime === null) {
+    child.kill("SIGKILL");
+    return null;
+  }
+  child.unref();
+  return { pid: child.pid, startTime, target: platform.treeTarget(child) };
+}
+
 function launchRun(file, id) {
-  const r = spawnSync(process.execPath, [SELF, LAUNCH, file, id], { stdio: "ignore", windowsHide: true });
-  const run = readRun(file);
-  const pid = run?.id === id ? run.pid : undefined;
-  if (r.status !== 0 || !pid) throw new Error(`the early gate run could not be started (${r.error?.message ?? `exit ${r.status}`})`);
+  const { pid, failure } = runLauncher(SELF, [file, id], () => {
+    const run = readRun(file);
+    return run?.id === id ? run.pid : undefined;
+  });
+  if (failure) throw new Error(`the early gate run could not be started (${failure})`);
   return pid;
 }
 
@@ -178,7 +203,7 @@ export function takeEarlyProof(root, { task, sha, gate, proofPaths }) {
   return { earlySha, proof: { sha, tree, parent }, limits: result.limits, unrunnable: false, run: result.run };
 }
 
-function stopTree(target) {
+export function stopTree(target) {
   try {
     platform.signalTree(target, "SIGKILL");
   } catch {
@@ -222,18 +247,9 @@ function launch(file, id) {
       process.exitCode = 1;
       return;
     }
-    const child = spawn(process.execPath, [SELF, file, id], { detached: true, stdio: "ignore", windowsHide: true });
-    // A spawn that fails emits "error" on a later tick; the missing pid is what reports it.
-    child.once("error", () => {});
-    const startTime = child.pid ? processStartTime(child.pid) : null;
-    // Without a start time nothing could ever stop this run, so it ends here, before it has read anything.
-    if (startTime === null) {
-      child.kill("SIGKILL");
-      process.exitCode = 1;
-      return;
-    }
-    child.unref();
-    merge(file, id, { pid: child.pid, startTime, target: platform.treeTarget(child) });
+    const started = spawnDetached([SELF, file, id]);
+    if (started) merge(file, id, started);
+    else process.exitCode = 1;
   });
 }
 

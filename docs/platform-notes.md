@@ -787,9 +787,10 @@ under `.devcycle/evidence/unattended-stalls/spike/`.
 `scripts/drive-execution.mjs` sets `CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0` for each driven
 session. A driven coordinator waits inside its turn with `dispatch-health.mjs --wait`
 (`playbooks/executing-waves.md` § Per-task cycle). `hooks/dispatch-sensor.mjs` blocks the driven
-session's `Stop` while a dispatch still works (`scripts/dispatch-health.mjs` `holdTurnEnd`). Each
-layer covers the others' failure: a Claude Code without the variable, a coordinator that ends its
-turn anyway, and a hold that releases on a dead or quiet dispatch.
+session's `Stop` while a dispatch still works or a verdict step is still proving
+(`scripts/dispatch-health.mjs` `holdTurnEnd`). Each layer covers the others' failure: a Claude Code
+without the variable, a coordinator that ends its turn anyway, and a hold that releases on a dead or
+quiet dispatch.
 
 [Added 2026-12-24, from the changelog and not probed: 2.1.354 fixed `claude -p` stopping background
 subagents and workflows after the default 10 minutes while a scheduled wakeup still kept the run

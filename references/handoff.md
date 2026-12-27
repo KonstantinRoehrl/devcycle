@@ -3,8 +3,20 @@
 The contract for every stage boundary in a devcycle run. Skills and commands name this
 file; none of them restate it.
 
-At every boundary: update `.devcycle/state.md`, then emit the handoff block as the
-stage's final output. **One block per completed stage, no batching:** when several
+At every boundary of a cycle, run this once, then emit the lead line and block it prints, unchanged, as
+the stage's final output:
+
+```bash
+node "${CLAUDE_PLUGIN_ROOT}/scripts/stage-boundary.mjs" --state .devcycle/state.md --completed <stage> --next <stage>
+```
+
+`--next` is the stage the next session resumes at (`done` once the cycle is over); a stage that stops
+where it is, waiting on the user, adds `--outcome blocked` and is never told to `Continue`. The call writes
+`stage:` and `updated:`, so write neither by hand at a boundary. `--set <key>=<value>` writes another state
+row; `--artifact`, `--lessons` and `--carry-over` fill the block. Single-quote every value. After a failed
+step it names, fix the cause and rerun the same call, which writes nothing twice.
+
+**One block per completed stage, no batching:** when several
 stages complete in a single response or session, each stage still emits its own
 `## Handoff` block, in order, at that stage's end — never one merged or summary
 block for the run. A stage that is entered, then skipped or judged not applicable,
@@ -17,7 +29,7 @@ does for on-device when nothing renders (`playbooks/reviewing-the-branch.md`
 § Handoff). The finish stage emits the pipeline's final block. The block shape:
 
 ```markdown
-<the lead: line handoff-mark.mjs printed, verbatim>
+<the lead line, worded by handoff-mark.mjs, verbatim>
 
 ## Handoff
 - Stage completed: <stage>
@@ -32,59 +44,51 @@ does for on-device when nothing renders (`playbooks/reviewing-the-branch.md`
 against the count consulted — and, for the execution stage specifically, from the aggregated
 `lessons:` lines across that wave's dispatch return envelopes.
 
-Every boundary also appends one `stage` line to the run record — `run-record.mjs append --kind
-stage` with the stage name, its outcome (`complete|blocked|skipped|partial`), `endedAt` as the
-boundary time, and `startedAt` as the `updated:` timestamp `state.md` carried when this stage was
-**entered** (the value written from
-`node "${CLAUDE_PLUGIN_ROOT}/scripts/stamp.mjs" now` when the state file was last rewritten to enter
-this stage), never the boundary time.
+Every boundary also appends one `stage` line to the run record, which the call writes: the stage, its
+outcome (`complete|blocked|skipped|partial`, `--outcome`), `endedAt` as the boundary time, and
+`startedAt` as the `updated:` timestamp `state.md` carried when this stage was **entered**, never the
+boundary time.
 `[startedAt, endedAt)` is the window `scripts/doctor.mjs` joins cost to, so `startedAt` comes from
 stage entry: the window then spans the stage's work, including a stage entered in one session and
-completed in a later `/devcycle:continue` session. A boundary that emits a handoff block without the
-record line leaves that stage's cost unattributable. A stage skipped before entry is the one case with two
-lines at one boundary: the judging stage's own, then the skipped stage's, outcome `skipped`, whose
-`startedAt` and `endedAt` are both the boundary time — a zero-width window that is charged nothing.
+completed in a later `/devcycle:continue` session. A stage skipped before entry (`--skipped <stage>`) is
+the one case with two lines at one boundary: the judging stage's own, then the skipped stage's, outcome
+`skipped`, both times the boundary time — a zero-width window that is charged nothing.
 
-**Mark the handoff ready, last.** After the state rewrite and that `stage` line, and before the
-block is emitted, run
-`node "${CLAUDE_PLUGIN_ROOT}/scripts/handoff-mark.mjs" --state .devcycle/state.md --ready --action <clear|fresh|continue> --completed '<stage>' [--rule table]`,
-with `--action` from the boundary's context action below (`started` and `stopped` are the driver
-paths `references/drive.md` owns; `/devcycle:stop` uses `continue`, since a person is present) and, at a wave → wave boundary, `--completed 'wave <n> of <m>'`, and `--rule table` when the boundary's row is fixed rather than a `Reset rule` row and the ceiling override did not decide the action, so the `session-end` row names the table and not the probe's rule. It rewrites the state file's `handoff:` row, whose meaning
-`references/resume.md` § The state file owns, and prints the notifications the
-`handoffNotification` knob asks for. It also prints a `lead:` line, and the block's first line is
-that text, verbatim (`scripts/handoff-mark.mjs` owns the wording). A `notify: terminal` line is the hooks module's to raise. Send
-a `notify: push <message>` line's message with the PushNotification tool, or, where the session has
-no such tool, say so and go on: a missing notification never holds a handoff. In a
-driven session the call changes nothing.
+**The ready mark comes last**, after the state rewrite and that `stage` line; the call makes it. A
+standalone `/devcycle:verify` owns no cycle: it writes the block itself, with no call, no state write and
+no mark. The fast path's `boundary: clear` and a session relaying a driven run do not run the call either,
+since the state and the `stage` line are already written. They emit the block below themselves (the depth is
+`scripts/depth-probe.mjs`'s line for the next stage) and mark it with
+`node "${CLAUDE_PLUGIN_ROOT}/scripts/handoff-mark.mjs" --state .devcycle/state.md --ready --action <clear|fresh|continue> --completed '<stage>' [--rule table]`
+(`started` and `stopped` are the driver's, `references/drive.md`; `/devcycle:stop` uses `continue`),
+`--rule table` when a fixed row below decided, opening the block with its `lead:` line.
+`references/resume.md` § The state file owns the `handoff:` row. A `notify: terminal` line is the hooks
+module's to raise. Send a `notify: push <message>` line's message with the PushNotification tool, or,
+where the session has no such tool, say so and go on: a missing notification never holds a handoff. In a
+driven session neither call marks anything.
 
 The run's `workload` record is not a boundary instruction: the `hooks/workload-sensor.mjs`
 commit-sensor owns writing it, so no `stage` boundary carries a step for it.
 
-`Context depth:` is measured, not estimated: at every boundary this file names, run the depth
-probe the stage budget names —
-`node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/delegation.md the-stage-budget`
-prints it — and copy its numbers into the field, its `reset:` answer included. At a boundary pass
-`--stage <the next stage>`: that prices the reset into it and, at a stage
-change, the carry expected over it. Never pass it inside a stage. A failed probe is
-written `Context depth: unknown (<the probe's one-line reason>)`.
+`Context depth:` is measured, not estimated: the call runs the depth probe with `--stage <the next stage>`,
+which prices the reset into it and, at a stage change, the carry expected over it. Never pass that flag
+inside a stage. A failed probe is written `Context depth: unknown (<the probe's one-line reason>)`
+and asks for a clear, unless the boundary ends the cycle.
 
-At a wave → wave boundary within execution the first field is instead `Wave completed: <n> of
-<m> (stage: execution)`, a session the safety valve ends inside a wave writes
-`Session ended mid-wave: <k> of <n> tasks done (stage: execution)`, and a planning checkpoint writes
-`Session ended mid-planning: group <k> of <m>`, its context action `Clear + /devcycle:continue`.
+At a wave → wave boundary within execution (`--wave <n>/<m>`) the first field is instead `Wave completed: <n> of
+<m> (stage: execution)`, a session the safety valve ends inside a wave (`--mid-wave <k>/<n>`) writes
+`Session ended mid-wave: <k> of <n> tasks done (stage: execution)`, and a planning checkpoint
+(`--planning-group <k>/<m>`) writes `Session ended mid-planning: group <k> of <m>`. All three keep `--next`
+at the current stage, and the last two always clear.
 `Stage completed:` is reserved for true stage ends, and these are the only four sanctioned first-field labels.
 
 At the planning stage's true end the block carries, directly after `Artifacts:`, the second line
 `scripts/plan-stats.mjs` prints, verbatim: `planning: strategy=<s> drafters=<n> est=$X actual=$Y`
-(`est` is the whole-stage estimate). A mid-planning checkpoint block omits it:
-`playbooks/planning-waves.md` runs `plan-stats.mjs` only once the plan is written.
+(`est` is the whole-stage estimate); at the finish stage, the resolved git policy, in the exact shape
+`playbooks/finishing-the-cycle.md` defines. Pass either as `--after-artifacts`; no other block carries one.
 
-At the finish stage specifically, the block carries one additional line, directly after
-`Artifacts:` — the resolved git policy, in the exact shape `playbooks/finishing-the-cycle.md`
-defines. No other stage's block carries this line.
-
-Pick the context action from this table and recommend it to the user explicitly. The block's context
-action takes exactly three values — `Continue`, `Clear + /devcycle:continue`, `Fresh session`. A
+The call picks the context action from this table; recommend it to the user explicitly. It takes
+exactly three values — `Continue`, `Clear + /devcycle:continue`, `Fresh session`. A
 fixed row gives its own; a `Reset rule` row takes the one the reset rule picks, below.
 
 | Boundary | Action |
@@ -92,22 +96,23 @@ fixed row gives its own; a `Reset rule` row takes the one the reset rule picks, 
 | scoping → brainstorm | Reset rule |
 | scoping → diagnosis (bugs) | Reset rule |
 | audit → brainstorm (findings selected) | Reset rule |
+| audit → (end) (no finding selected) | Continue |
 | diagnosis → brainstorm (root cause established) | Reset rule |
+| diagnosis → scoping (scope overturned) | Reset rule |
 | brainstorm → planning (spec approved) | Reset rule |
 | planning → execution (plan approved) | Reset rule |
 | wave → wave (within execution) | Reset rule (unattended: the driver's next session is the clear, never the rule's) |
-| execution → branch-review | Reset rule |
+| execution → branch-review | Reset rule (unattended: the driver's next session is the clear, never the rule's) |
 | branch-review → on-device | Fresh session |
-| branch-review → finish (no rendered surface) | Reset rule |
+| branch-review → finish (no rendered surface) | Reset rule (unattended: the driver's next session is the clear, never the rule's) |
 | fast-path → finish | Continue |
 | on-device → finish | Reset rule |
 | on-device → on-device (Fix) | Fresh session |
 | finish → on-device (the finish guard returns the cycle) | Reset rule |
 | receiving-review → (end), in-cycle | Continue |
-| receiving-review → brainstorm (reopen recommended) | Reset rule |
 | finish → (end) | Continue |
 
-Bias control at branch review lives in `playbooks/reviewing-code.md` § 4: every lens reviewer and the refutation reader is a fresh-context subagent, so the session that ran execution only orchestrates, and the reset rule decides `execution → branch-review` like any `Reset rule` row. The two `Fresh session` rows (the app and browser environment, not cost) and the three `Continue` rows are fixed: the reset rule never decides them.
+Bias control at branch review lives in `playbooks/reviewing-code.md` § 4: every lens reviewer and the refutation reader is a fresh-context subagent, so the session that ran execution only orchestrates, and the reset rule decides `execution → branch-review` like any `Reset rule` row. The `Fresh session` rows (the app and browser environment, not cost) and the `Continue` rows are fixed: the reset rule never decides them.
 
 **What a `Reset rule` row does.** The depth probe's `reset:` answer, priced for the next stage
 (`scripts/reset-rule.mjs` owns the rule), picks the row's action: `Continue` when it answers
@@ -135,11 +140,12 @@ and `--wait` watches are watches, not dispatched work. `/devcycle:stop` ends wor
 it, so what it stopped is not in flight: its report names `/devcycle:continue` once `left` lists no
 subagent or background task, and until then names neither that nor the clear.
 
-**Proceeding without a clear.** When this session goes on past a boundary — a `Continue` action,
-or the user telling it to continue anyway — run
+**Proceeding without a clear.** A `Continue` output already carries the pending mark and the next
+stage's entry (planning → execution leaves both to the execution resume). When the user tells this session
+to go on past a clear, run
 `node "${CLAUDE_PLUGIN_ROOT}/scripts/handoff-mark.mjs" --state .devcycle/state.md --pending` before
 the next stage's first work. A walked session that ends its turn after a `Continue` ready
-mark without that `--pending` mark is sent back once by `hooks/proceed-guard.mjs`; ending the turn
+mark without a pending one is sent back once by `hooks/proceed-guard.mjs`; ending the turn
 again ends it.
 
 The gate is unconditional for the agent and overridable only by the user: the table and the reset
@@ -149,12 +155,13 @@ urgency are not exceptions. `/clear` ends the session by design; state the
 
 **Unattended execution.** On a cycle opted in at execution start — by the user's answer there, or
 by `executionMode=unattended` (`via=knob`) — a driver started by a `/devcycle:continue` the user invoked,
-including its automatic restart of a resumable end, counts as the user at the wave → wave boundary
-and nowhere else (`docs/decisions/README.md`, 2026-10-13 — Unattended execution: chosen at
-execution start, started by /devcycle:continue): every wave still runs in a fresh session, and a
-driven session meets every other gate by stopping through `scripts/drive-signal.mjs`. An agent
-never opts a cycle in, never answers a gate, and never starts a driver outside the start path
-`references/drive.md` holds.
+including its automatic restart of a resumable end, counts as the user at the wave → wave, execution →
+branch-review and branch-review → finish (no rendered surface) boundaries, the last two only on a
+`drive:` row with `through=finish`, and nowhere else (`docs/decisions/README.md`, 2026-10-13 —
+Unattended execution; 2026-12-27 — An unattended run goes on through branch review and finish): every
+stage still runs in a fresh session, and a driven session meets every other gate by stopping through
+`scripts/drive-signal.mjs`. An agent never opts a cycle in, never answers a gate, and never starts a
+driver outside the start path `references/drive.md` holds.
 
 ## The ceiling overrides the table
 

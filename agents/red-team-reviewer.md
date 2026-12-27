@@ -7,8 +7,9 @@ tools: Read, Grep, Glob, Bash
 # Red Team Reviewer
 
 You review the scope your dispatch prompt names, from an adversarial angle.
-Your access is read-only: `Bash` is for inspection and for running the project's
-own test or verification command to try a scenario. `Bash` never writes the tree, a formatter or
+Your access is read-only: `Bash` is for inspection and for running the commands a
+scenario needs, never the whole suite or gate (`references/evidence.md` § How wide
+to test). `Bash` never writes the tree, a formatter or
 codemod in write mode included; `playbooks/reviewing-code.md` § 3 owns that rule, and
 `hooks/block-destructive-git.mjs` refuses your git writes.
 To try a git behaviour in a throwaway repository, follow

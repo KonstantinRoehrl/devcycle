@@ -54,6 +54,8 @@ const LESSONS_HEADER = "**Lessons:** (pull a full record with a line's --lesson 
 
 // Where the before/after capture rule lives: every gated brief cites it rather than restating it.
 const BEFORE_AFTER_OWNER = "references/evidence.md § File-backed evidence owns the before/after rule";
+// Ends the gate line of a brief with a capture command, where the implementer has no run of the gate.
+const GATE_IS_THE_COORDINATORS = " — the coordinator runs it when the task is committed; do not run it yourself (references/evidence.md § How wide to test)";
 
 // A gated brief's tail: both captures run the gate. A test-class task whose after a sibling's
 // uncommitted red forces narrower keeps the before on the gate and declares the narrowing; a
@@ -76,7 +78,7 @@ const captureLines = (cmd) =>
   `- Narrowing: ${cmd} — the task's own test command; the whole gate runs at commit in an isolated worktree\n`;
 
 function briefTail(gate, captureCmd) {
-  const gateTail = gate ? (captureCmd ? `**Gate command:** \`${gate.cmd}\`\n` : gateLine(gate.cmd, gate.evidenceClass)) : "";
+  const gateTail = gate ? (captureCmd ? `**Gate command:** \`${gate.cmd}\`${GATE_IS_THE_COORDINATORS}\n` : gateLine(gate.cmd, gate.evidenceClass)) : "";
   return gateTail || captureCmd ? `\n${gateTail}${captureCmd ? captureLines(captureCmd) : ""}` : "";
 }
 
@@ -137,8 +139,8 @@ function stateBeside(ledger, cwd) {
 
 // The state file beside the ledger records whose waves these are (references/drive.md § The drive row):
 // an `auto` drive row, or no row under a recorded unattended knob, gives them to the driver, and
-// only a session that driver started holds its token. The driver walks the execution stage alone,
-// so at any other stage a dispatch proceeds; a stage missing or outside the enum refuses as if at
+// only a session that driver started holds its token. Only execution dispatches tasks, so at any
+// other stage a dispatch proceeds; a stage missing or outside the enum refuses as if at
 // execution. No state file records no mode, so nothing is refused.
 function refuseDriverOwnedWaves(ledger, cwd) {
   const state = stateBeside(ledger, cwd);

@@ -476,14 +476,16 @@ test("input the scanner cannot parse is denied when git appears (deny-on-ambigui
 
 test("rtk is a transparent launcher: the git it runs is still classified", () => {
   const cwd = cycleDir(stateAt("execution"));
-  for (const cmd of ["rtk git stash", "rtk -v git stash pop", "rtk proxy --skip-env git stash", "rtk err git stash", "rtk proxy rtk git stash"])
+  for (const cmd of ["rtk git stash", "rtk -v git stash pop", "rtk proxy --skip-env git stash", "rtk err git stash", "rtk proxy rtk git stash",
+    "rtk bypass --skip-env git stash", "rtk bypass rtk git stash"])
     assert.equal(decideMain(cwd, cmd), "deny", `expected deny for rtk-launched stash: ${cmd}`);
   assert.equal(decideMain(cwd, "rtk git stash list"), "allow");
   for (const cmd of ["rtk git reset --hard", "rtk proxy git checkout -- x", "rtk proxy --ultra-compact git reset --hard",
     "rtk proxy -- git clean -fd", "rtk err git reset --hard", "rtk test git checkout -- x", "rtk summary git reset --hard",
-    "rtk run -c 'git clean -fd'", "rtk run git reset --hard"])
+    "rtk run -c 'git clean -fd'", "rtk run git reset --hard",
+    "rtk bypass git checkout -- x", "rtk bypass -- git clean -fd"])
     assert.equal(decide(REVIEWER, cmd), "deny", `expected deny for rtk-launched git: ${cmd}`);
-  for (const cmd of ["rtk git diff", "rtk git log -3", "rtk grep git src", "rtk proxy git status", "rtk err git status"])
+  for (const cmd of ["rtk git diff", "rtk git log -3", "rtk grep git src", "rtk proxy git status", "rtk bypass git status", "rtk err git status"])
     assert.equal(decide(REVIEWER, cmd), "allow", `expected allow for rtk-launched read-only git: ${cmd}`);
 });
 
@@ -494,7 +496,8 @@ test("a launcher in front of rtk hides no git from the cycle or lock rule (#732)
   const destroys = ["timeout 5 rtk git reset --hard", "env rtk git clean -fdx", "nice rtk git checkout -- .", "timeout 60 rtk git commit --amend",
     "env rtk git branch -D x", "timeout 5 rtk git restore .", "env rtk proxy git reset --hard", "xargs rtk git reset",
     "env rtk err 'git reset --hard'", "env rtk summary 'true; git reset --hard'", "nice rtk test 'git clean -fdx'", 'env rtk proxy "git reset --hard"',
-    'env rtk "git reset --hard"', "find . -exec rtk git reset --hard \\;", "find . -exec rtk 'git reset --hard' \\;", "find . -exec rtk run 'git reset --hard' \\;", "find . -exec rtk err 'git reset --hard' \\;"];
+    'env rtk "git reset --hard"', "find . -exec rtk git reset --hard \\;", "find . -exec rtk 'git reset --hard' \\;", "find . -exec rtk run 'git reset --hard' \\;", "find . -exec rtk err 'git reset --hard' \\;",
+    "env rtk bypass git reset --hard", 'env rtk bypass "git reset --hard"'];
   decideAll("deny", destroys, cycle);
   decideAll("deny", destroys, driven);
   decideAll("deny", ["find . -exec rtk git reset --hard \\;", "find . -exec rtk git stash \\;", "find . -exec rtk git push origin main \\;"], reviewer);
@@ -632,7 +635,8 @@ function drivenDir({ live }) {
 const MOVES_OR_DESTROYS = ["git checkout main", "git checkout -b other", "git switch main", "git switch -c other",
   "git reset --hard", "git reset --hard HEAD~1", "git clean -f", "git clean -fdx", "git clean --force",
   "git -C . checkout dev", "cd sub && git checkout main", "(git switch main)", "sh -c 'git reset --hard'", "x=$(git checkout main)",
-  "rtk git checkout main", "rtk proxy --ultra-compact git switch main"];
+  "rtk git checkout main", "rtk proxy --ultra-compact git switch main",
+  "rtk bypass git switch main"];
 // The spellings the plan review found around the stash rule (coverage F1/F2), with a branch move in
 // place of the stash: git and its subcommand on opposite sides of a substitution, and git fed to a
 // shell through a heredoc that the parser must not read as data.
@@ -2380,14 +2384,14 @@ test("a redirection glued inside a dispatch's substitution is judged both as spl
   ], (cmd) => decide(REVIEWER, cmd));
 });
 
-// `rtk proxy` splits a lone argument into words, and `err`, `test` and `summary` join theirs into a
+// `rtk bypass` and its old name `proxy` split a lone argument into words, and `err`, `test` and `summary` join theirs into a
 // script for a shell, so a quoted argument there is a command (#731).
 test("a git handed to rtk as one quoted argument is judged as the command it is", () => {
-  const launchers = ["proxy", "err", "test", "summary"];
+  const launchers = ["bypass", "proxy", "err", "test", "summary"];
   const stashes = [
     ...launchers.flatMap((name) => [`rtk ${name} "git stash"`, `rtk ${name} 'git stash'`, `rtk ${name} 'git -C "my dir" stash'`]),
     ...["err", "test", "summary"].flatMap((name) => [`rtk ${name} 'true && git stash'`, `rtk ${name} echo '; git stash'`, `rtk ${name} X=1 git stash`, `rtk ${name} ! git stash`]),
-    "rtk 'git stash'", "rtk proxy rtk test 'true;git stash'", "rtk proxy \"sh -c 'git stash'\"", "X=1 rtk -v test -- 'true && git stash' > log",
+    "rtk 'git stash'", "rtk proxy rtk test 'true;git stash'", "rtk proxy \"sh -c 'git stash'\"", "rtk bypass \"sh -c 'git stash'\"", "X=1 rtk -v test -- 'true && git stash' > log",
     // No shell splits the command word itself, and the guard still reads it split.
     "! 'git stash'",
   ];
@@ -2397,7 +2401,7 @@ test("a git handed to rtk as one quoted argument is judged as the command it is"
     ], (cmd) => decide(origin, cmd));
     decideAll("allow", [
       'rtk git -C "/tmp/my stash" status', "rtk test 'git status && git diff'", 'rtk err "npm test"', "rtk grep 'git stash' docs",
-      "rtk err grep 'git stash' docs", "rtk proxy grep '; git stash' docs",
+      "rtk err grep 'git stash' docs", "rtk proxy grep '; git stash' docs", "rtk bypass grep '; git stash' docs",
     ], (cmd) => decide(origin, cmd));
   }
   const cwd = cycleDir(stateAt("execution"));

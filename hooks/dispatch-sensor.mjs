@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // SubagentStop and Stop hook — the dispatch depth-sensor. On Stop it only holds the live driver's own
-// session in its turn while a dispatch it started still works (holdDrivenTurn). On SubagentStop it first decides a hold: an implementer stopping
+// session in its turn while a dispatch it started still works or its run's verdict step is still proving
+// (holdDrivenTurn). On SubagentStop it first decides a hold: an implementer stopping
 // before its owed report is told to carry on (`decision: block`), bounded by scripts/dispatch-health.mjs.
 // On a stop it releases during an active cycle it appends one `agent-depth` run-record row (the agent's
 // final context depth, model, tool uses and duration, read from the one transcript the hook input names,
@@ -96,9 +97,9 @@ function readInput() {
   return o && typeof o === "object" && !Array.isArray(o) ? o : null;
 }
 
-// Stop: only the live driver's own session is held, while a dispatch it started is still working and
-// no stop window is open (scripts/dispatch-health.mjs holdTurnEnd). A walked session waiting on a
-// notification is correct, so it is never held.
+// Stop: only the live driver's own session is held, while a dispatch it started is still working or its
+// run's verdict step is still proving, and no stop window is open (scripts/dispatch-health.mjs
+// holdTurnEnd). A walked session waiting on a notification is correct, so it is never held.
 function holdDrivenTurn(input, context) {
   if (!holdsDriveToken(context.repoRoot, context.stateFile, process.env.DEVCYCLE_DRIVE_TOKEN)) return;
   if (stopWindowOpen(dirname(context.stateFile), readFileSync(context.stateFile, "utf8")) !== false) return;

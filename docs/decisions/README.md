@@ -5,6 +5,72 @@ reversal have somewhere to point. Newest first. Each entry: the decision, why, a
 supersedes. Historical documents (the dry-run report, platform notes, the founding spec)
 are evidence of their moment — they get a forward pointer here, never a rewrite.
 
+## 2026-12-27 — An unattended run goes on through branch review and finish (#813)
+
+**Decision:**
+
+- **Three boundaries.** The driver stands in for the user at wave → wave, execution → branch-review and branch-review → finish (no rendered surface), and nowhere else.
+- **Same opt-in.** **Start unattended** or `executionMode` `unattended` covers the waves, the branch review and finish under `gitPolicy`; the row records it as `through=finish`. A row from before has none and keeps ending at the branch review: nothing adds it and nothing asks.
+- **Models.** The branch review runs on the ceiling, the model the cycle was opted in on; finish runs on the coordinator's model.
+
+**Why:** the time between sessions, 41.1 hours in all, of the 38 cycles that the critical-path profile ([`docs/audits/2026-12-26-critical-path-profile.md`](../audits/2026-12-26-critical-path-profile.md)) read: all finished, started 2026-12-23 to 2026-12-26, in devcycle and two app projects.
+
+| Wait | Hours |
+| --- | --- |
+| Stops the person made, which a run never overrides | about 22 |
+| Branch reviews nobody could start | 14.3 |
+| Everything else, an 84-minute handoff from review to finish included | about 5 |
+
+On-device is left out: the sample shows about half an hour there beyond one deliberate stop, and the Claude Code pages on Chrome and headless mode (https://code.claude.com/docs/en/chrome.md, https://code.claude.com/docs/en/headless.md, read 2026-12-27) do not say whether a headless session can use Chrome.
+
+**Supersedes** the one-gate rule of 2026-10-13 — Unattended execution, for rows carrying `through=finish`. The rest of that entry stands.
+
+Naming the three boundaries in `references/handoff.md` raises one ceiling:
+
+```text
+budget: context-budget.json playbooks/executing-waves.md 115897
+```
+
+## 2026-12-27 — One call per dispatch step, with the verdict in its own process (#811)
+
+**Decision:** `scripts/task-next.mjs` is the coordinator's one call after each Agent call. It runs the intake itself and starts the verdict as a detached process (`scripts/verdict-step.mjs`), one per checkout, which later calls read.
+
+**Why:**
+
+- A dispatch and its review took four script calls between the Agent calls, each resending the session's context; they now take two.
+- The verdict's commit waits for the task's gate, which can outlast a Bash call, so it cannot run inside the call that asks for it.
+
+The effect on real runs is not measured yet.
+
+## 2026-12-27 — A stage boundary is one script call (#811)
+
+**Decision:** `scripts/stage-boundary.mjs` writes the stage row, rewrites the state file, probes the depth, marks the handoff and prints the block and the next stage's entry in one call. It reads the context action from `references/handoff.md`'s table and keeps a receipt in `.devcycle/boundary.json`, so running it again writes nothing twice. `scripts/handoff-mark.mjs` stays with its command line unchanged: the driver, `/devcycle:stop` and the fast path's clear call it. Because the call moves the stage the table's row names, the table changed with it: `audit → (end)` and `diagnosis → scoping` gained rows, `receiving-review → brainstorm` lost its row since a reopen is only ever recommended, and a stage that stops to wait for the user is never told to `Continue`.
+
+**Why:** the median boundary took 3 requests (assumption: counted once from local transcripts), each of which resends the session's context, and every separate step was one a session could skip or order wrongly.
+
+## 2026-12-27 — One whole gate per review-fix round, run by a script (#812)
+
+**Decision:** in branch review the coordinator commits a round's fixes and proves the round's last commit once, with `scripts/fix-round-gate.mjs`, beside the narrow re-review. The gate is not run per fix, not typed by hand and not run again on a commit already proven green. A red gate keeps the round open like a blocking finding.
+
+**Why:** over 38 finished cycles these gates, typed by hand, were the largest group of test time outside a gate call: about 6 of 22.5 path hours, one cycle running the gate of its first fix four times (figures on #812). `playbooks/reviewing-the-branch.md` named the gate but no command for it.
+
+**What is given up:** a fix commit in the middle of a round is not proven on its own. No round closes, and the stage does not end, on an unproven commit.
+
+## 2026-12-27 — Implementers and reviewers run no whole suite or gate of their own (#812)
+
+**Decision:** outside an evidence capture they run the task's own test command or the test files the change reaches. `references/evidence.md` § How wide to test owns the rule, and the brief says whose run the gate is. It is a written rule; no hook refuses a wide run.
+
+**Why:** over 38 finished cycles, the implementers' own whole-suite runs turned few tests red that were not broken on purpose (a doctor drift test, a coverage guard and a timing test among them), and the gate runs the suite again at commit. Removing the agents' wide runs saves 4.3 minutes per cycle on average in replay and 0.4 in the median cycle (figures on #812), too little to risk a hook that blocks a legitimate run.
+
+**Revisit** when the `tests` table of `perf-baseline.mjs report`, read over cycles run after this change, still shows whole-suite runs by implementers or reviewers.
+
+The rule's text raises two ceilings:
+
+```text
+budget: context-budget.json agents/red-team-reviewer.md 31966
+budget: context-budget.json references/evidence.md 17356
+```
+
 ## 2026-12-27 — Profiling is built into devcycle only as reading finished transcripts (#789)
 
 **Decision:**

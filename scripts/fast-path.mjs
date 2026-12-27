@@ -13,7 +13,7 @@ import { atomicWrite } from "./atomic-write.mjs";
 import { parseCut } from "./branch-landed.mjs";
 import { VALID_EVIDENCE_CLASSES } from "./brief-completeness-check.mjs";
 import { parseFlags, requireCount } from "./cli-flags.mjs";
-import { depthLine, resolveReset } from "./depth-probe.mjs";
+import { resolveReset } from "./depth-probe.mjs";
 import { gitToplevel } from "./git-identity.mjs";
 import { leadLine, markHandoff, withStateRow } from "./handoff-mark.mjs";
 import { isMain } from "./is-main.mjs";
@@ -25,6 +25,7 @@ import { slugify } from "./promotions.mjs";
 import { parseRecordedLine } from "./resolve-knobs.mjs";
 import { packageRoots, scanRisk } from "./review-risk.mjs";
 import { recordPath } from "./run-record.mjs";
+import { ceilingOverrides, handoffBlock, probeDepth } from "./stage-boundary.mjs";
 import { now } from "./stamp.mjs";
 import { appendRunRecordOnce, workTreeRoot } from "./task-ledger.mjs";
 import { parseVerdict } from "./task-verdict.mjs";
@@ -247,32 +248,6 @@ function recordUnreviewed(root, commits, why) {
   atomicWrite(join(root, REPORT), earlier.test(report) ? report.replace(earlier, () => row) : `${report}${row}\n`);
 }
 
-// `clear` only where references/handoff.md § The ceiling overrides the table; a failed probe stays.
-function probeBoundary(root) {
-  try {
-    const probe = resolveReset(process.env, root, { stage: "finish", boundary: true });
-    const { action, rule } = probe.reset;
-    return { clear: action === "reset" && (rule === "ceiling" || rule === "fallback"), depth: depthLine(probe).replace(/^depth: /, "") };
-  } catch (err) {
-    return { clear: false, depth: `unknown (${err.message})` };
-  }
-}
-
-function handoffBlock({ root, rounds, depth, clear, carryOvers }) {
-  const artifacts = [REPORT, STATUS, ...Array.from({ length: rounds }, (_, i) => findingsFile(i + 1))]
-    .filter((rel) => existsSync(join(root, rel)));
-  return [
-    "## Handoff",
-    "- Stage completed: fast-path",
-    "- Artifacts:",
-    ...artifacts.map((rel) => `  ${rel}`),
-    "- Lessons read: <fill in: N matched / M consulted>",
-    `- Carry-overs: ${carryOvers.join("; ") || "none"}`,
-    `- Context depth: ${depth}`,
-    `- Context action: ${clear ? "Clear + /devcycle:continue" : "Continue"}`,
-  ];
-}
-
 function close(flags, cwd) {
   const status = flags["--status"];
   if (!STATUSES.includes(status)) throw new Error(`--status must be one of ${STATUSES.join(", ")}`);
@@ -336,7 +311,9 @@ function hasEnding(root, run) {
 }
 
 function boundaryLines({ root, run, rounds, residue, carriedTo, commits }) {
-  const { clear, depth } = probeBoundary(root);
+  // A failed probe stays: fast-path → finish is a fixed Continue row.
+  const { depth, reset } = probeDepth(process.env, root, "finish");
+  const clear = ceilingOverrides(reset);
   const statePath = join(root, STATE);
   const ready = () => hasEnding(root, run)
     ? [`lead: ${leadLine({ action: "continue", stage: "finish", rule: "table" })}`]
@@ -347,13 +324,16 @@ function boundaryLines({ root, run, rounds, residue, carriedTo, commits }) {
     ...(residue ? [`residue ${residue} carried to ${carriedTo ?? "none"}`] : []),
     ...(commits ? [`${commits} unreviewed commit(s), in ${REPORT}`] : []),
   ];
+  const artifacts = [REPORT, STATUS, ...Array.from({ length: rounds }, (_, i) => findingsFile(i + 1))]
+    .filter((rel) => existsSync(join(root, rel)));
   return [
     `boundary: ${clear ? "clear" : "continue"}`,
     ...marks,
     ...(clear ? ["next: nothing is marked yet — follow references/handoff.md for this clear, its handoff-mark.mjs --ready call included"] : []),
     "",
     ...(lead ? [lead.slice("lead: ".length), ""] : []),
-    ...handoffBlock({ root, rounds, depth, clear, carryOvers }),
+    ...handoffBlock({ first: "Stage completed: fast-path", artifacts, lessons: "<fill in: N matched / M consulted>",
+      carryOvers, depth, action: clear ? "clear" : "continue" }),
   ];
 }
 

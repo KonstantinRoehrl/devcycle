@@ -386,3 +386,13 @@ test("buildProgress carries the run's wait kind, and null for a run that names n
   assert.deepEqual(WAIT_KIND, { usageLimit: "usage-limit", backoff: "backoff" });
   assert.ok(Object.isFrozen(WAIT_KIND));
 });
+
+test("past the waves the file names the stage and the review round; while they run it carries neither", slowTier(), () => {
+  const built = (stage, reviewRound) => buildProgress({ run: { ...RUN, stage, reviewRound }, plan: null });
+  assert.deepEqual([built("branch-review", 2), built("branch-review", null), built("finish", null), built("done", null)].map((p) => [p.v, p.stage, p.reviewRound]),
+    [[2, "branch-review", 2], [2, "branch-review", null], [2, "finish", null], [2, "done", null]]);
+  for (const stage of ["execution", undefined, null]) {
+    const p = built(stage, null);
+    assert.deepEqual(["stage" in p, "reviewRound" in p], [false, false], String(stage));
+  }
+});

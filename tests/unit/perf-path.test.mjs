@@ -136,6 +136,13 @@ test("a repeated gate run is every run of a task after its first", () => {
   assert.equal(savedBy(gates("1", "2", "1", "1"), namedLevers(["repeated-gates"]), 1), 20);
 });
 
+test("a gate run that spans several calls is one run, repeated or not as a whole", () => {
+  const run = gates("1", "1", "1", "1");
+  const [first, , third] = run.lanes[0].calls;
+  for (const call of [first, third]) Object.assign(call, { task: null, unfinishedTask: "1" });
+  assert.equal(savedBy(run, namedLevers(["repeated-gates"]), 1), 20);
+});
+
 test("the devcycle set keeps repo code, tests and the run's last gate", () => {
   const run = gates("1", "2");
   run.lanes[0].segments.push(seg(20, 30, "tools", "edit"), seg(30, 40, "tools", "tests and builds"), seg(40, 50, "model", "thinking"));

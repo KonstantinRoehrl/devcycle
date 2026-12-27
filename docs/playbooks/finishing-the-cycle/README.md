@@ -23,16 +23,12 @@ heading in its description.
 On a fast-path cycle, the residue in the fast path's status file and the unreviewed commits in its
 report are listed as carry-overs and in the PR description.
 
-Acting on the effective policy is the same three-way split as the intent it clamps from:
-`local-commits-only` just hands the branch back with its commits; `push-allowed` pushes it and
-never merges; `open-pr` pushes and opens a PR whose title parses as a Conventional Commit and
-matches this run's derived commit convention, and is likewise never merged. Before the state
-file closes, two more gates run: a redaction screen (`redaction-check.mjs`) over the real,
-gitignored `.devcycle/` directory and the run-record store — CI's own screen never reaches
-either, so this is their only check — and a workload-signature append (`run-record.mjs
-workload`) that records only counts and enums (request kind, base sha, planned task/wave
-counts) and never paths or prose. The two redaction calls carry different severity because
-their content has different fates: `.devcycle/` is gitignored and local-only, so its three
+Before anything is pushed, two checks run under every policy, and nothing is pushed while either
+fails: a redaction screen (`redaction-check.mjs`) over the real, gitignored `.devcycle/` directory
+and the run-record store — CI's own screen never reaches either, so this is their only check — and
+a deliverable check (`self-dev-check.mjs`) that the plan's deliverables landed in the repo, which
+does nothing outside this plugin's own source. The two redaction calls carry different severity
+because their content has different fates: `.devcycle/` is gitignored and local-only, so its three
 machine-identity classes (absolute home paths, session ids, the escaped project-directory form)
 are the expected shape there, not a leak — that call passes `--advisory-identity`, which
 downgrades those three classes to a stderr report and exit 0, leaving only a deny-listed term as
@@ -44,8 +40,24 @@ and the failure stands. The run-record-store call carries no such flag and stays
 classes, because that content is durable and potentially shared. A single line can be exempted
 from the machine-identity classes only (never from a deny-listed term) with an inline
 `redaction-allow` marker on that line. Either call's non-zero exit stops the stage rather than
-continuing past an unscreened finding. That workload-signature append is a final refresh, not
-the primary collection: the
+continuing past an unscreened finding.
+
+Acting on the effective policy is the same three-way split as the intent it clamps from:
+`local-commits-only` just hands the branch back with its commits; `push-allowed` pushes it and
+never merges; `open-pr` pushes and opens a PR whose title parses as a Conventional Commit and
+matches this run's derived commit convention, and is likewise never merged. A finish that runs
+again, after a stop or a failed push, reuses the PR already open for the branch and updates its
+description instead of opening a second one. The description lists what the branch review left
+open and any extra review angle it added on an unattended run, since nobody has read either.
+
+An unattended finish stops and waits for you when either check fails or needs your allowance for a
+name, or when a push or a PR is refused or fails; it reads your recorded answer before trying that
+step again. It does not ask about earlier cycles' leftovers: they stay, and the handoff lists them
+as carry-overs.
+
+Before the state file closes, a workload-signature append (`run-record.mjs workload`) records only
+counts and enums (request kind, base sha, planned task/wave counts) and never paths or prose. That
+append is a final refresh, not the primary collection: the
 `hooks/workload-sensor.mjs` commit-sensor already writes the same record as the cycle commits
 (`references/branch.md` § Committing says when it records none), and the last-wins join makes this
 closing write harmless. The stage's
@@ -75,7 +87,7 @@ The stage also runs `scripts/leftover-processes.mjs` and passes on anything it r
 ```mermaid
 ---
 title: finishing-the-cycle — policy resolution through cleanup
-accDescr: Playbook-internal flowchart of the finish stage, from resolving the configured git policy through the git-policy.mjs verdict, acting on the effective policy, the redaction and workload gates, the unconditional archive copy, and the ephemeral cleanup.
+accDescr: Playbook-internal flowchart of the finish stage, from resolving the configured git policy through the git-policy.mjs verdict, the redaction and deliverable checks that run before anything is pushed, acting on the effective policy, the workload append, the unconditional archive copy, and the ephemeral cleanup.
 ---
 flowchart TD
     CFG("Run git-policy.mjs on the configured gitPolicy — local-commits-only | push-allowed | open-pr"):::stage
@@ -84,17 +96,18 @@ flowchart TD
     VERDICT -->|"no"| GUARD
     CLAMP --> GUARD
     GUARD("On-device decisions — any undecided FAILED item returns to on-device"):::stage
-    GUARD --> ACT
+    GUARD --> REDACT
+    REDACT{"redaction-check.mjs (--advisory-identity --own-repo over .devcycle/, hard gate over the run-record dir) and self-dev-check.mjs — all exit 0?"}:::stage
+    REDACT -->|"no"| STOP[("stage stops — surface the finding")]:::structural
+    REDACT -->|"yes"| ACT
     ACT{"Act on the effective policy"}:::stage
     ACT -->|"local-commits-only"| HANDBACK("Hand the branch back — no push"):::stage
     ACT -->|"push-allowed"| PUSH("Push the branch — never merge"):::stage
-    ACT -->|"open-pr"| PR("Push + open a Conventional-Commit-titled PR — never merge"):::stage
-    HANDBACK --> REDACT
-    PUSH --> REDACT
-    PR --> REDACT
-    REDACT{"redaction-check.mjs: --advisory-identity --own-repo over .devcycle/, hard gate over the run-record dir — exit 0?"}:::stage
-    REDACT -->|"no"| STOP[("stage stops — surface the finding")]:::structural
-    REDACT -->|"yes"| RECORD("Append the workload signature via run-record.mjs"):::stage
+    ACT -->|"open-pr"| PR("Push + open a Conventional-Commit-titled PR, or update the open one — never merge"):::stage
+    HANDBACK --> RECORD
+    PUSH --> RECORD
+    PR --> RECORD
+    RECORD("Append the workload signature via run-record.mjs"):::stage
     RECORD --> ARCHIVE[("Archive ledger, briefs, evidence, findings, reports, research, plan-work into .devcycle/archive-&lt;date&gt;-&lt;branch-slug&gt;/")]:::structural
     ARCHIVE --> CLEAN("Remove this cycle's ephemeral files — ask once, only about earlier cycles' leftovers"):::stage
     CLEAN --> DONE("stage: done — handoff"):::stage

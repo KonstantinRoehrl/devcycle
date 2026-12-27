@@ -45,8 +45,8 @@ block below. A push Claude Code denies at push time is reported, not worked arou
 When `.devcycle/state.md`'s `checklist:` names a checklist, run
 `node "${CLAUDE_PLUGIN_ROOT}/scripts/on-device-routing.mjs" --state .devcycle/state.md` before acting
 on any policy. An item in its `undecided` or `toFix` is a `FAILED` on-device item that neither
-re-walked `passed` nor was waived or accepted: rewrite `stage: on-device`, act on no policy, and stop
-with a handoff naming each by `#<n>`; the resumed on-device session goes straight to its decision.
+re-walked `passed` nor was waived or accepted: act on no policy, and stop with the boundary call's
+`--completed finish --next on-device --outcome blocked`, naming each by `#<n>`; the resumed on-device session goes straight to its decision.
 A non-empty `malformed` refuses the same way: name each line and ask for it rewritten into the
 canonical `- #<n> <item>: FAILED — <symptom> — severity: <high|medium|low>` shape before re-running.
 Otherwise each `carried` item — waived or accepted — is a carry-over: list it in the handoff's
@@ -54,17 +54,9 @@ Otherwise each `carried` item — waived or accepted — is a carry-over: list i
 `results` path, and any `unverified` re-walk as unverified residue; under `open-pr` put the same
 list in the PR description under a `## Known on-device issues` heading.
 
-## Act on the effective policy
+## Before anything is pushed
 
-On a fast-path cycle, the residue in `.devcycle/findings/fast-path-status.md` and the unreviewed
-commits in `.devcycle/reports/fast.md` go into `Carry-overs:` and the PR description.
-
-- `local-commits-only`: hand the branch back — report branch name and commits; do not push, do
-  not open a PR.
-- `push-allowed`: push the branch, and do not merge it.
-- `open-pr`: push the branch and open a PR, and do not merge it. Its title parses as a
-  Conventional Commit and additionally matches whatever `references/commit-convention.md`
-  derived for this run, recorded at the top of `.devcycle/ledger.md`.
+Both checks run under every policy, and nothing is pushed while either fails.
 
 **Screen this cycle's real artifacts for privacy.** Constraint 4 (`.devcycle/scope.md`) is a
 hard gate: `redaction-check.mjs` defaults to `git ls-files`, so gitignored `.devcycle/` has
@@ -106,6 +98,21 @@ failure rather than a skipped check — as is a missing `--preflight` baseline, 
 writes at the start of the run. And a non-zero exit stops the finish exactly as the screen above
 does: surface the finding rather than reporting a green cycle over it.
 
+## Act on the effective policy
+
+On a fast-path cycle, the residue in `.devcycle/findings/fast-path-status.md` and the unreviewed
+commits in `.devcycle/reports/fast.md` go into `Carry-overs:` and the PR description.
+
+- `local-commits-only`: hand the branch back — report branch name and commits; do not push, do
+  not open a PR.
+- `push-allowed`: push the branch, and do not merge it.
+- `open-pr`: push the branch and open a PR, or update the description of the PR already open
+  for it, and do not merge it. Its title parses as a
+  Conventional Commit and additionally matches whatever `references/commit-convention.md`
+  derived for this run, recorded at the top of `.devcycle/ledger.md`. The description lists the
+  carry-overs of `.devcycle/reports/branch-review.md` and any lens its `Risk:` line names as
+  `added (driven)`, since nobody has read either.
+
 **Refresh the run's workload signature (before closing the state file).** The
 `hooks/workload-sensor.mjs` commit-sensor owns collection and re-derives the run's `workload` record
 as the cycle commits. In a repo with hooks disabled, append it once yourself — the run id from
@@ -124,7 +131,7 @@ node "${CLAUDE_PLUGIN_ROOT}/scripts/run-record.mjs" workload \
 no branch or no diff records nothing, and a missing workload record reads as *workload-unknown*,
 never as zero work. Counts and enums only — never paths, prose, or diff content.
 
-As this stage's final state-file write, set `stage: done` and a fresh `updated:` timestamp from `node "${CLAUDE_PLUGIN_ROOT}/scripts/stamp.mjs" now` — nothing remains to resume.
+This stage's final state-file write, `stage: done`, is the boundary call's in § Handoff; nothing remains to resume after it.
 
 ## Archive this cycle's audit trail
 
@@ -147,8 +154,8 @@ copy is reported and the stage continues, and the cleanup below keeps that copy'
 
 ## Clean up this cycle's ephemeral artifacts
 
-This section runs after § Archive: in the normal flow after the state file is closed above and
-before the handoff block below, in `/devcycle:continue`'s close-merged flow before `stage: done` is
+This section runs after § Archive: in the normal flow before the handoff below, whose call closes
+the state file, and in `/devcycle:continue`'s close-merged flow before `stage: done` is
 written. Remove the files whose only purpose was to pass content between dispatches.
 
 1. **Enumerate.** The ephemeral set is exactly: `.devcycle/reports/*`, `.devcycle/evidence/*`,
@@ -178,13 +185,24 @@ Cleanup never blocks the finish and never changes its verdict: a declined questi
 that fails, is reported and the stage completes regardless. The fast path reaches
 this stage too, so it inherits it.
 
+## In a driven session
+
+Each of these is a `needs-user` stop (`references/drive.md` § A driven session), with no `--task`:
+a check of § Before anything is pushed fails, or needs the user's allowance for a name; a push or a
+PR is refused or fails. Before repeating one, the session reads the user's answer, the newest
+`task=drive event=user-decision` line.
+
+The question about prior leftovers is not asked: they stay, and the handoff's `Carry-overs:` lists
+them.
+
 ## Handoff — the pipeline's final block
 
-Emit the block per `${CLAUDE_PLUGIN_ROOT}/references/handoff.md`, with:
+Run the boundary call of `${CLAUDE_PLUGIN_ROOT}/references/handoff.md` with
+`--completed finish --next done`, and:
 
 - `Stage completed:` finish.
 - `Artifacts:` the branch, plus the PR URL if one was opened.
-- `Git policy:` the second line `scripts/git-policy.mjs` printed, verbatim, directly after
-  `Artifacts:` — the one line no other stage's block carries.
+- `Git policy:` the second line `scripts/git-policy.mjs` printed, verbatim, as `--after-artifacts` so
+  it sits directly after `Artifacts:` — the one line no other stage's block carries.
 - `Carry-overs:` whatever is genuinely left open, § On-device decisions' `carried` items included, or `none`.
 - `Context action:` Continue — the cycle is over, nothing follows.

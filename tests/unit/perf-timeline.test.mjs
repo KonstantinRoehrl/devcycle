@@ -7,6 +7,7 @@ import { fileURLToPath } from "node:url";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { hashSession } from "../../scripts/run-record.mjs";
 import { buildTimeline, classifyCommand, loadRun, loadSessions } from "../../scripts/perf-timeline.mjs";
+import { testWidth } from "../../scripts/test-width.mjs";
 import { DEFINITIONS } from "../../scripts/perf-mine.mjs";
 import { LEVERS, criticalPath, namedLevers, savedBy } from "../../scripts/perf-path.mjs";
 import { traceEvents } from "../../scripts/perf-trace.mjs";
@@ -277,6 +278,8 @@ test("commands are classed by what they run", () => {
   for (const [command, label] of [
     [`node "${PLUGIN}/scripts/capture-evidence.mjs" --task 1`, "gate"],
     [`node "${PLUGIN}/scripts/task-verdict.mjs" --run x`, "gate"],
+    [`node "${PLUGIN}/scripts/task-next.mjs" --run x`, "devcycle script"],
+    [`node "${PLUGIN}/scripts/task-next.mjs" --run x --wait 5000`, "poll"],
     [`node "${PLUGIN}/scripts/stamp.mjs" now`, "devcycle script"],
     [`node "${PLUGIN}/scripts/dispatch-health.mjs" --wait 5000`, "poll"],
     ["sleep 60; cat out.txt", "poll"],
@@ -285,7 +288,58 @@ test("commands are classed by what they run", () => {
     ["node --test tests/unit/a.test.mjs", "tests and builds"],
     ["cd web && npm run build", "tests and builds"],
     ["git status", "other shell"],
+    [`P=${PLUGIN}; R=1; node $P/scripts/task-verdict.mjs --run $R`, "gate"],
+    [`S="${PLUGIN}/scripts" && node "${"${S}"}/capture-evidence.mjs" --task 1`, "gate"],
+    ["P=/repo; node $P/scripts/task-verdict.mjs", "other shell"],
+    [`node ${PLUGIN}/scripts/task-dispatch.mjs --capture-cmd "node --test tests/unit/a.test.mjs"`, "devcycle script"],
+    [`node ${PLUGIN}/scripts/fix-round-gate.mjs --round 1 --plan p.md`, "gate"],
   ]) assert.equal(classifyCommand(command), label, command);
+});
+
+test("the label and the width agree on what a test run is", () => {
+  for (const command of [
+    "env -u DRIVE node --test a.test.mjs",
+    "( node --test a.test.mjs )",
+    "(cd web && rtk proxy node --test a.test.mjs)",
+    "/usr/bin/time -p node --test a.test.mjs",
+    "/usr/bin/timeout 280 npx playwright test",
+    "caffeinate -is npm test",
+    "git diff --name-only | xargs env -u DRIVE node --test",
+    "npm --prefix web test",
+    "pnpm --filter web test",
+    "npm run test-e2e",
+    "npx mocha",
+    "npx ng test",
+    "bunx vitest run",
+    "claude plugin test .",
+    "make test",
+    "xcodebuild test",
+  ]) {
+    assert.equal(classifyCommand(command), "tests and builds", command);
+    assert.notEqual(testWidth(command), "none", command);
+  }
+  // A command that runs no test keeps the label it had.
+  for (const [command, label] of [
+    ["npx playwright install", "tests and builds"],
+    ["make", "tests and builds"],
+    ["env -u DRIVE npm run build", "other shell"],
+    ["npm --prefix web run build", "other shell"],
+    ["command -v pytest", "other shell"],
+    ["(sleep 60)", "other shell"],
+  ]) assert.equal(classifyCommand(command), label, command);
+});
+
+test("a test run carries how wide it was, and no other call does", () => {
+  const widthOf = (command) => {
+    const t = buildTimeline(only([prompt(0), req(0, "r"), use(5, "r", 0, "c", "Bash", { command }, 2000), res(60, "c")]));
+    return lane(t, "session-1").calls[0].width;
+  };
+  assert.deepEqual(["npm test", "node --test tests/unit/a.test.mjs", "npm run build", "ls"].map(widthOf), ["whole", "named", "none", null]);
+});
+
+test("a fix round's gate call is recorded as gate proof", () => {
+  const t = buildTimeline(only([prompt(0), req(0, "r"), use(5, "r", 0, "c", "Bash", { command: `node ${PLUGIN}/scripts/fix-round-gate.mjs --round 1 --plan p.md` }, 2000), res(60, "c")]));
+  assert.deepEqual(lane(t, "session-1").inputs.map((i) => [i.record, i.script]), [["verdict and gate proof", "fix-round-gate"]]);
 });
 
 test("tool input is split by what the call writes", () => {
@@ -464,6 +518,74 @@ test("a gate call says which phase it captured and the exit its report line gave
     assert.deepEqual(lane(t, "session-1").calls.map((c) => [c.script, c.phase, c.exit]),
       [["capture-evidence", "after", 1], ["task-verdict", null, null]]);
   }
+});
+
+// A task script's call answered with the line it prints.
+const answered = (sec, id, answer) => ({ ...res(sec, id), message: { role: "user", content: [{ type: "tool_result", tool_use_id: id, content: JSON.stringify({ ok: true, ...answer }) }] } });
+const NEXT = `node ${PLUGIN}/scripts/task-next.mjs --run x`;
+
+test("a task-next call is a gate run only when the line it prints says it took or waited on a verdict", () => {
+  const answers = [
+    { task: "3", step: "intake", action: "review" },
+    { action: "idle" },
+    { task: "3", step: "verdict", action: "need-subject" },
+    { action: "wait", running: "another run's verdict step (task 3)" },
+    { action: "wait", task: "3", running: "verdict of task 3" },
+    { task: "3", step: "verdict", action: "committed" },
+  ];
+  const records = [prompt(0), req(0, "r"),
+    use(1, "r", 0, "p", "Bash", { command: `node ${PLUGIN}/scripts/capture-evidence.mjs --task 3` }, 500), res(2, "p"),
+    ...answers.flatMap((answer, i) => [req(10 * i + 4, `r${i}`), use(10 * i + 5, `r${i}`, 0, `n${i}`, "Bash", { command: NEXT }, 500), answered(10 * i + 9, `n${i}`, answer)])];
+  const home = makeTempDir("perf-timeline-");
+  const file = join(home, "s-next.jsonl");
+  writeFileSync(file, records.map((r) => JSON.stringify(r)).join("\n"));
+  for (const t of [buildTimeline(only(records)), buildTimeline(loadSessions([file]))]) {
+    const main = lane(t, "session-1");
+    assert.deepEqual(main.calls.slice(1).map((c) => [c.label, c.task, c.unfinishedTask ?? null]), [
+      ["devcycle script", null, null], ["devcycle script", null, null], ["devcycle script", null, null], ["devcycle script", null, null],
+      ["gate", null, "3"], ["gate", "3", null],
+    ]);
+    assert.deepEqual(main.inputs.slice(1).map((i) => i.record),
+      ["report intake", null, null, null, "verdict and gate proof", "verdict and gate proof"]);
+    // The verdict's two calls are one gate run, the task's second after its capture.
+    assert.equal(saved(t, "repeated-gates"), 8);
+    assert.equal(saved(t, "gates"), 9);
+  }
+});
+
+test("a step named as still running on another step's answer is no gate run", () => {
+  const running = "verdict of task 5";
+  const answers = [
+    { task: "6", step: "intake", action: "review", running },
+    { task: "6", step: "intake", action: "need-status", running },
+    { task: "6", step: "verdict", action: "need-subject", running },
+    { ok: false, action: "environment-error", running },
+    { task: "6", action: "redispatch-reviewer", running },
+    { task: "6", step: "intake", action: "review", running },
+  ];
+  const commandOf = (i) => (i === answers.length - 1 ? `${NEXT} --wait 590000` : NEXT);
+  const records = [prompt(0), req(0, "r"),
+    ...answers.flatMap((answer, i) => [req(10 * i + 4, `r${i}`), use(10 * i + 5, `r${i}`, 0, `n${i}`, "Bash", { command: commandOf(i) }, 500), answered(10 * i + 9, `n${i}`, answer)])];
+  const t = buildTimeline(only(records));
+  const main = lane(t, "session-1");
+  assert.deepEqual(main.calls.map((c) => [c.label, c.task, c.unfinishedTask ?? null]),
+    [...Array(5).fill(["devcycle script", null, null]), ["poll", null, null]]);
+  assert.deepEqual(main.inputs.map((i) => i.record), ["report intake", "report intake", null, null, null, "report intake"]);
+  assert.equal(saved(t, "gates"), 0);
+});
+
+test("a waiting task-next call is the wait for its review and then the gate, not one or the other", () => {
+  const records = [
+    prompt(0), req(0, "r"), use(5, "r", 0, "launch", "Agent", { subagent_type: "devcycle:task-reviewer" }, 1000), res(6, "launch", { status: "async_launched", agentId: "rv" }),
+    req(7, "r2"), use(10, "r2", 0, "n", "Bash", { command: `${NEXT} --wait 590000` }, 1000), answered(100, "n", { task: "3", step: "verdict", action: "committed" }),
+  ];
+  const run = only(records);
+  run.sessions[0].subagents = [{ agentId: "rv", records: [prompt(7), req(8, "a1"), said(40, "a1")] }];
+  const t = buildTimeline(run);
+  assert.deepEqual(shape(lane(t, "session-1")).slice(-2), [["wait", "poll", 30], ["tools", "gate", 60]]);
+  assert.deepEqual(lane(t, "session-1").calls.map((c) => [c.label, c.task]).at(-1), ["gate", "3"]);
+  assert.ok(criticalPath(t).some((p) => p.lane === "agent-rv"), "the path goes through the review");
+  assert.equal(saved(t, "gates"), 60);
 });
 
 test("each tool call's input is listed with what it is about, its length and time, and no content", () => {

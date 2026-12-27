@@ -88,6 +88,8 @@
 // attachment.type — perf-timeline.mjs
 // attachment.prompt — perf-timeline.mjs
 // origin.handback, origin.senderTaskId, toolUseResult.taskId, content[].is_error, input.subagent_type, input.run_in_background, attachment.type, attachment.prompt verified against Claude Code 2.1.358 on 2026-12-26
+// input.message — dispatch-health.mjs
+// input.message verified against Claude Code 2.1.358 on 2026-12-27
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { basename, isAbsolute, join, resolve } from "node:path";
 import platform from "../workflows/lib/platform.js";
@@ -203,9 +205,9 @@ const resultText = (content) => (typeof content === "string" ? content
 export const pendingLine = (stamp, stage) => `handoff: pending ${stamp}${stage ? ` stage=${stage}` : ""}`;
 export const readyLine = (stamp) => `handoff: ready ${stamp}`;
 const MARK_LINE = /^handoff: (pending|ready) \S+(?: stage=(\S+))?$/gm;
-// scripts/fast-path.mjs close marks the handoff itself, so its call is one too.
+// scripts/stage-boundary.mjs and scripts/fast-path.mjs close mark the handoff themselves, so their calls are too.
 export const isMarkCall = (content) => content?.type === "tool_use" && content.name === "Bash" &&
-  /handoff-mark\.mjs|fast-path\.mjs["']?\s+close\b/.test(content.input?.command ?? "");
+  /handoff-mark\.mjs|stage-boundary\.mjs|fast-path\.mjs["']?\s+close\b/.test(content.input?.command ?? "");
 // A pending line without a stage is no mark: resume-check.mjs prints the state row in that shape, and one
 // call can run both scripts.
 export const markLines = (content) => [...resultText(content).matchAll(MARK_LINE)]

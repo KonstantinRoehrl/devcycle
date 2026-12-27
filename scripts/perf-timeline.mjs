@@ -8,11 +8,12 @@ import { basename, join } from "node:path";
 import { eachRecord } from "./jsonl.mjs";
 import { hashSession } from "./run-record.mjs";
 import { SYNTHETIC_MODEL, contextDepth, lastUsageOf } from "./depth-probe.mjs";
-import { PLUGIN_SCRIPT_RE, isUserPrompt, loadAsOf, readSession, rowsAsOf, runSessions, unionWindows } from "./perf-mine.mjs";
+import { PLUGIN_SCRIPT_RE, isUserPrompt, loadAsOf, readSession, rowsAsOf, runSessions, unionWindows, withPluginPaths } from "./perf-mine.mjs";
 import { shellHazards, shellSegments } from "./shell-words.mjs";
+import { isTestRun, testWidth } from "./test-width.mjs";
 
 const TRANSCRIPT_TYPES = new Set(["user", "assistant", "api-request", "attachment", "queue-operation"]);
-const GATE_SCRIPTS = new Set(["capture-evidence", "task-verdict", "task-commit", "base-proof"]);
+const GATE_SCRIPTS = new Set(["capture-evidence", "task-verdict", "task-commit", "base-proof", "fix-round-gate"]);
 const DRIVER_SCRIPT = "drive-execution";
 // Drive rows are stamped to the second and the driver works between one row and the next, so rows this
 // close are one unbroken drive.
@@ -21,14 +22,12 @@ const WAITING_FLAGS = new Set(["--await", "--wait"]);
 const BEFORE_COMMAND = new Set(["do", "then", "else", "if", "elif", "while", "until", "!", "time", "nohup", "env"]);
 const CI_RE = /^gh (run (watch|view|list)|pr checks)\b/;
 const POLL_RE = /^(sleep\b|tail (.* )?-[a-zA-Z]*f\b)/;
-const TEST_RES = [
-  /^(npm|pnpm|yarn|bun) (run )?(test|build|lint|typecheck|check)\b/,
-  /^node (.* )?--test\b/,
+// Builds and checks, which count with the test runs; what a test run is, test-width.mjs says.
+const BUILD_RES = [
+  /^(npm|pnpm|yarn|bun) (run )?(build|lint|typecheck|check)\b/,
   /^node scripts\/(validate|ablate|[\w-]+-check)\.mjs\b/,
-  /^(npx )?(pytest|jest|vitest|tsc|eslint|playwright|make|mvn|gradle|gradlew|xcodebuild)\b/,
-  /^(go|cargo|swift|dotnet|flutter) (test|build|vet|check|clippy)\b/,
-  /^python3? -m (pytest|unittest)\b/,
-  /^claude plugin test\b/,
+  /^(npx )?(tsc|eslint|playwright|make|mvn|gradle|gradlew|xcodebuild)\b/,
+  /^(go|cargo|swift|dotnet|flutter) (build|vet|check|clippy)\b/,
 ];
 const TOOL_LABELS = {
   Read: "read", Grep: "read", Glob: "read", Write: "edit", Edit: "edit", NotebookEdit: "edit",
@@ -60,13 +59,16 @@ const pluginCalls = (segments) => segments.flatMap((words) => words.flatMap((wor
 
 /** What a shell command spends its time on, as one fixed label. */
 export function classifyCommand(command) {
-  const segments = shellSegments(command).map(commandOf);
+  const typed = shellSegments(withPluginPaths(command));
+  const segments = typed.map(commandOf);
   const scripts = pluginCalls(segments);
   if (scripts.some(({ words }) => words.some((w) => WAITING_FLAGS.has(w)))) return "poll";
   if (scripts.some(({ name }) => GATE_SCRIPTS.has(name))) return "gate";
   const lines = segments.map(([head = "", ...rest]) => [basename(head), ...rest].join(" "));
   if (lines.some((line) => CI_RE.test(line))) return "ci";
-  if (lines.some((line) => TEST_RES.some((re) => re.test(line)))) return "tests and builds";
+  // A test command quoted to a devcycle script is that script's argument, not a run.
+  const testsOrBuilds = (line, i) => isTestRun(typed[i]) || BUILD_RES.some((re) => re.test(line));
+  if (lines.some((line, i) => !PLUGIN_SCRIPT_RE.test(line) && testsOrBuilds(line, i))) return "tests and builds";
   if (lines.some((line) => POLL_RE.test(line))) return "poll";
   return scripts.length ? "devcycle script" : "other shell";
 }
@@ -77,19 +79,21 @@ const flagOf = (words, flag) => {
 };
 
 function scriptOf(command) {
-  const calls = pluginCalls(shellSegments(command));
-  const call = calls.find(({ name }) => GATE_SCRIPTS.has(name)) ?? calls[0];
+  const calls = pluginCalls(shellSegments(withPluginPaths(command)));
+  const call =calls.find(({ name }) => GATE_SCRIPTS.has(name)) ?? calls[0];
   if (!call) return { script: null, task: null, phase: null };
   return { script: call.name, task: flagOf(call.words, "--task"), phase: flagOf(call.words, "--phase") };
 }
 
 // The record a devcycle script reads or writes for the model, for the scripts that name one.
 const SCRIPT_RECORDS = {
-  "capture-evidence": "evidence captures", "task-verdict": "verdict and gate proof", "task-commit": "verdict and gate proof", "base-proof": "verdict and gate proof",
+  "capture-evidence": "evidence captures", "task-verdict": "verdict and gate proof", "task-commit": "verdict and gate proof", "base-proof": "verdict and gate proof", "fix-round-gate": "verdict and gate proof",
   "task-intake": "report intake", "task-dispatch": "briefs and dispatch files", "wave-setup": "wave setup file", "task-ledger": "ledger", "ledger-slot": "ledger",
-  stamp: "state file", "handoff-mark": "handoff mark", "stage-log": "stage log", "plan-assemble": "plan work files", "plan-check": "plan work files", "spec-claims": "spec claims",
+  stamp: "state file", "handoff-mark": "handoff mark", "stage-boundary": "handoff mark","stage-log": "stage log", "plan-assemble": "plan work files", "plan-check": "plan work files", "spec-claims": "spec claims",
   "run-record": "run record", "lens-results": "findings files",
 };
+// task-next names no record of its own: the one it used is that of the step it says it took.
+const STEP_RECORDS = { intake: SCRIPT_RECORDS["task-intake"], verdict: SCRIPT_RECORDS["task-verdict"] };
 // The stores a call's path or command names, the first that matches.
 const STORES = [
   [/\.devcycle\/reports\//, "report files"], [/\.devcycle\/findings\//, "findings files"], [/\.devcycle\/(briefs|dispatch)\//, "briefs and dispatch files"],
@@ -104,15 +108,16 @@ const ABOUT_AGENTS = {
 };
 
 // What a tool call's input is written about, and the record and devcycle script it names: fixed words only.
-function writtenTo(name, input = {}) {
+function writtenTo(name, input = {}, step = null) {
   const about = (what, record = null, script = null) => ({ about: what, record, script });
   if (ABOUT_AGENTS[name]) return about(ABOUT_AGENTS[name]);
   if (name === "Bash" || name === "Monitor") {
-    const command = input.command ?? "";
+    const command = withPluginPaths(input.command ?? "");
     const script = PLUGIN_SCRIPT_RE.exec(command)?.[1];
     if (script) {
       const sub = script === "run-record" ? /run-record\.mjs["']?\s+([a-z][a-z-]+)/.exec(command)?.[1] : undefined;
-      return about("devcycle script calls (their arguments)", SCRIPT_RECORDS[script] ?? null, sub ? `${script} ${sub}` : script);
+      const record = script === "task-next" ? STEP_RECORDS[step] : SCRIPT_RECORDS[script];
+      return about("devcycle script calls (their arguments)", record ?? null, sub ? `${script} ${sub}` : script);
     }
     const store = storeOf(command);
     return about(store ?? "other shell commands (code, git, search, builds)", store);
@@ -127,6 +132,24 @@ function writtenTo(name, input = {}) {
 const captureExit = (content) => {
   const found = /^- (?:Before|After|Red): \S+ \(exit (\d+)\)/m.exec(textOf(content) ?? "");
   return found ? Number(found[1]) : null;
+};
+
+// The step a task-next call took, which its command line does not say: only the line it prints does.
+// A verdict step still running as the call ends leaves its gate run to the call that returns it.
+const nextStep = (content) => {
+  let answer;
+  try {
+    answer = JSON.parse((textOf(content) ?? "").split("\n").findLast((line) => line.startsWith("{")));
+  } catch {
+    return null;
+  }
+  // Any answer can name a step left running; only a `wait` answer was spent on it.
+  const running = answer?.action === "wait" && /^verdict of task ([\w.-]+)$/.exec(answer.running ?? "")?.[1];
+  if (running) return { step: "verdict", task: null, unfinishedTask: running };
+  if (answer?.step === "intake") return { step: "intake" };
+  // `need-subject` is the one verdict answer with no step run behind it.
+  if (answer?.step !== "verdict" || answer.action === "need-subject") return null;
+  return { step: "verdict", task: /^[\w.-]+$/.exec(answer.task ?? "")?.[0] ?? null };
 };
 
 const toolLabel = (name, input) => {
@@ -160,7 +183,7 @@ function touchesRepo(command) {
 function targetOf(name, input = {}) {
   if (DEVCYCLE_TOOLS.has(name) || (name === "Skill" && String(input.skill ?? "").startsWith("devcycle:"))) return "bookkeeping";
   if (name === "Bash") {
-    const command = input.command ?? "";
+    const command = withPluginPaths(input.command ?? "");
     if (PLUGIN_SCRIPT_RE.test(command) || BOOKKEEPING_PATH_RE.test(command)) return "bookkeeping";
     return touchesRepo(command) ? "code" : "other";
   }
@@ -245,7 +268,7 @@ function readTranscript(records, unknown) {
           const named = rec.toolUseResult === undefined && (use.name === "Bash" || use.name === "Monitor") ? backgroundedIn(result.content)?.[1] : null;
           // Claude Code names why a call did not go through. Only an interrupted one may have run.
           const refused = Boolean(rec.toolDenialKind) && rec.toolDenialKind !== "interrupted";
-          Object.assign(use, { end: ts, refused, failed: result.is_error === true, exit: result.exit ?? captureExit(result.content), result: named ? { backgroundTaskId: named } : rec.toolUseResult });
+          Object.assign(use, { end: ts, refused, failed: result.is_error === true, exit: result.exit ?? captureExit(result.content), next: result.next ?? nextStep(result.content), result: named ? { backgroundTaskId: named } : rec.toolUseResult });
           anchors.push({ ts, kind: "result" });
           times.push(ts);
         }
@@ -309,6 +332,7 @@ function callSource(call) {
   if (call.label === "agent launch" && agentId && call.result.status !== "async_launched") return { ...source, mark: { kind: "agent", agentId } };
   if (call.movedTo) return { ...source, mark: { kind: "moved", taskId: call.movedTo } };
   if (call.label === "poll") return { ...source, mark: { kind: call.script === DRIVER_SCRIPT ? "driver" : "poll" } };
+  if (call.waited) return { ...source, mark: { kind: "verdict" } };
   return source;
 }
 
@@ -346,8 +370,11 @@ function layOut(records, { person, permissions, unknown }) {
     const script = !taskId && !u.refused && u.name === "Bash" ? scriptOf(u.input?.command ?? "") : { script: null, task: null, phase: null };
     const [from, to] = permissions.get(u.id) ?? [];
     const permit = [Math.max(from, u.start), Math.min(to, u.end)];
+    const label = u.refused ? "refused call" : launched ? "background launch" : toolLabel(u.name, u.input);
+    const took = script.script === "task-next" && u.next?.step === "verdict" ? u.next : null;
     return {
-      ...u, label: u.refused ? "refused call" : launched ? "background launch" : toolLabel(u.name, u.input), ...script, ...(taskId && { exit: null }), ...(taskId && !launched && { movedTo: taskId, failed: null }),
+      ...u, label: took ? "gate" : label, width: testWidth(u.name === "Bash" ? u.input?.command ?? "" : ""), ...script, ...(took && { task: took.task, unfinishedTask: took.unfinishedTask, waited: label === "poll" }),
+      ...(taskId && { exit: null }), ...(taskId && !launched && { movedTo: taskId, failed: null }),
       // The person's own dialog is their wait, not a permission one.
       ...(permit[1] > permit[0] && u.name !== "AskUserQuestion" && { permit }),
     };
@@ -429,7 +456,7 @@ function layOut(records, { person, permissions, unknown }) {
   });
   // What each call's input was about, how long the model took to write it and how long the call then ran.
   const inputs = uses.map((u) => ({
-    ...writtenTo(u.name, u.input), chars: u.chars, ms: Number.isFinite(u.inputMs) ? u.inputMs : null, runMs: u.end === undefined ? null : u.end - u.start,
+    ...writtenTo(u.name, u.input, u.next?.step), chars: u.chars, ms: Number.isFinite(u.inputMs) ? u.inputMs : null, runMs: u.end === undefined ? null : u.end - u.start,
   }));
   return { ...walked, calls, replies, inputs, segments };
 }
@@ -530,7 +557,7 @@ export function buildTimeline({ rows, sessions }, { spans = [] } = {}) {
             ...(from > call.start ? [{ start: call.start, end: from, layer: "harness", label: "permission wait", meta: {} }] : []),
             { start: from, end, layer: "tools", label, meta: { target: targetOf(call.name, call.input) }, ...(mark && { mark: { kind: mark, start: from, end } }) },
           ],
-          calls: [{ start: call.start, end, label, ...script, failed, exit: null, background: true }],
+          calls: [{ start: call.start, end, label, width: call.width, ...script, failed, exit: null, background: true }],
         };
         lanes.set(child.id, child);
         children.push({ parent, child, call, taskId: backgroundTaskId, returned: null });
@@ -612,11 +639,20 @@ export function buildTimeline({ rows, sessions }, { spans = [] } = {}) {
       const target = lanes.get(`task-${mark.taskId}`);
       return [target ? waitFor(start, end, plain.label, target.id, delayFrom(endOf(target))) : plain];
     }
-    const target = [...lanes.values()]
+    const ended = [...lanes.values()]
       // Strictly inside: two lanes ending together would otherwise wait for each other. So would a session
       // and the driver's command, which waits for that session.
       .filter((other) => other !== lane && other.kind !== "main" && !other.driver && endOf(other) > mark.start && endOf(other) < mark.end)
-      .sort((a, b) => endOf(a) - endOf(b)).at(-1);
+      .sort((a, b) => endOf(a) - endOf(b));
+    if (mark.kind === "verdict") {
+      // task-next starts the verdict at the first review it finds finished, and the gate runs from there.
+      const review = ended.find((other) => /review/.test(other.role));
+      const ready = review ? Math.min(endOf(review), end) : start;
+      if (!(ready > start && ready < end)) return [plain];
+      links.push(link(review.id, ready, lane.id, ready, "poll", "inferred"));
+      return [waitFor(start, ready, "poll", review.id, 0, "inferred"), { ...plain, start: ready }];
+    }
+    const target = ended.at(-1);
     if (!target) return [plain];
     links.push(link(target.id, Math.min(endOf(target), end), lane.id, end, "poll", "inferred"));
     return [waitFor(start, end, "poll", target.id, delayFrom(endOf(target)), "inferred")];
@@ -659,8 +695,8 @@ export function buildTimeline({ rows, sessions }, { spans = [] } = {}) {
     .map(({ id, kind, role, segments, calls, replies, inputs }) => ({
       id, kind, role,
       segments: role ? segments.map((g) => ({ ...g, meta: { role, ...g.meta } })) : segments,
-      calls: calls.map(({ id: toolUse, start, end, label, script, task, phase, failed, exit, background = false }) =>
-        ({ id: toolUse, start, end, label, script, task, phase, failed, exit, background })),
+      calls: calls.map(({ id: toolUse, start, end, label, width, script, task, unfinishedTask, phase, failed, exit, background = false }) =>
+        ({ id: toolUse, start, end, label, width: label === "tests and builds" ? width : null, script, task, ...(unfinishedTask && { unfinishedTask }), phase, failed, exit, background })),
       replies: replies ?? [],
       inputs: inputs ?? [],
     }));
@@ -704,7 +740,7 @@ function slimRecord(rec) {
         const { command, file_path, skill, subagent_type, run_in_background } = b.input ?? {};
         return { type: b.type, id: b.id, name: b.name, input: { command, file_path, skill, subagent_type, run_in_background }, chars: JSON.stringify(b.input ?? {}).length };
       }
-      if (b?.type === "tool_result") return { type: b.type, tool_use_id: b.tool_use_id, is_error: b.is_error, content: backgroundedIn(b.content)?.[0], exit: captureExit(b.content) };
+      if (b?.type === "tool_result") return { type: b.type, tool_use_id: b.tool_use_id, is_error: b.is_error, content: backgroundedIn(b.content)?.[0], exit: captureExit(b.content), next: nextStep(b.content) };
       return { type: b?.type };
     }),
   };

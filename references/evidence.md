@@ -160,6 +160,15 @@ defect as an inlined evidence tail.
 - On-device items: <list, or none>
 ```
 
+## How wide to test
+
+An implementer or a reviewer runs no whole suite and no whole gate of its own. The limit is on width only:
+the task's own command, a validator, a lint or a probe script may still run. Of the tests, it runs the
+task's own test command, or test files it names because the change reaches them: the task's tests and
+those of its files' direct importers. The coordinator proves the whole gate, at each task's commit and once
+per review-fix round. The one exception is an evidence capture whose command is the gate, because the
+brief gives no narrower one. What only the whole suite could show is reported with its command, not run.
+
 ## Reviewer verdicts
 
 The reviewer reads the named evidence files directly rather than trusting the tail in the

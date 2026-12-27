@@ -184,7 +184,7 @@ boundaries.
 
 Execution can also walk its waves without you: when `/devcycle:continue` resumes at execution it
 asks whether to run them unattended, unless the `executionMode` setting already says (`unattended`
-starts the driver with no question, `manual` walks them), then starts a driver that gives each wave a fresh session, watches it, and stops at the
+starts the driver with no question, `manual` walks them), then starts a driver that gives each wave, the branch review and finish a fresh session, watches it, and stops before an on-device check and at the
 first thing that needs you — see [running execution unattended](docs/playbooks/executing-waves/unattended.md).
 With `executionMode` at `ask` (the default) or `unattended`, a one-wave plan is walked in the session with no question and no driver.
 A band above the prompt shows the run's progress without spending a model turn.
@@ -280,8 +280,9 @@ plugin ships. Start there.
   the same tables as the full report. A step that needs one section of a shared reference loads
   only that section, through `scripts/read-section.mjs`.
 - `scripts/dispatch-health.mjs` — tells a running dispatch from one that ended without its report,
-  for the coordinator, the driver's watchdog and the drive band; with `--wait`, a driven coordinator
-  waits on its dispatches inside its turn.
+  for the coordinator, the driver's watchdog and the drive band. `scripts/task-next.mjs` is the
+  coordinator's one call after each dispatch: it takes a finished agent's next step, and with `--wait`
+  a driven coordinator waits on its dispatches inside its turn.
 - Developing devcycle itself: `scripts/self-dev-check.mjs` guards the case where the repo under
   work *is* this plugin's own source, so the pipeline runs from the installed copy while the
   deliverable belongs in the repo. `/devcycle:cycle` records what the installed copy holds when the

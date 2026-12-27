@@ -34,7 +34,7 @@ const FLAGS = {
   "--model": "value", "--model-source": "value", "--agent-id": "value", "--ledger": "value", "--compose-review": "none",
   "--orchestrator": "value",
 };
-const REQUIRED = ["--run", "--task", "--report", "--status", "--agent-type", "--model", "--model-source"];
+const REQUIRED = ["--run", "--task", "--status"];
 const EVIDENCE_COMPLETENESS = fileURLToPath(new URL("./evidence-completeness-check.mjs", import.meta.url));
 // The report shape's evidence line (references/evidence.md § File-backed evidence); its absence
 // is the "mismatched" half of today's missing-report rejection, not a lint finding.
@@ -164,22 +164,29 @@ function composeReview({ root, ledger, run, task, cwd, ledgerFlag, orchestrator,
 
 export function intake(argv, cwd = process.cwd()) {
   const flags = taskFlags(argv, FLAGS, REQUIRED);
-  const { "--run": run, "--task": task, "--status": status, "--model-source": modelSource } = flags;
+  const { "--run": run, "--task": task, "--status": status } = flags;
   checkIds({ run, task });
   if (!["complete", "blocked"].includes(status))
     throw new UsageError(`--status must be complete or blocked, got "${status}"`);
-  if (!["explicit", "inherited"].includes(modelSource))
-    throw new UsageError(`--model-source must be explicit or inherited, got "${modelSource}"`);
-  if (!MODEL_ID_RE.test(flags["--model"]))
-    throw new UsageError(`--model must be a model id such as claude-sonnet-5-5, got "${flags["--model"]}": pass the model task-dispatch printed, ` +
-      "or this session's own model id when it printed null and the dispatch inherited it");
 
   const root = workTreeRoot(cwd);
   const ledger = flags["--ledger"] ?? join(root, ".devcycle/ledger.md");
   const dispatched = latestKeyed(ledger, task, "dispatched");
   if (!dispatched) throw new Error(`no dispatched line for task ${task} in ${ledger} — dispatch through task-dispatch.mjs first`);
   const { round, retry } = dispatched;
-  const reportRel = platform.repoPath(root, resolve(cwd, flags["--report"]));
+  // The routed model is kept out of the row's facts: the row's model is `model`, which is what ran.
+  const { model: routed, ...facts } = readDispatchFacts(root, { task, role: "implementer", round, retry }) ?? {};
+  const model = flags["--model"] || routed;
+  const modelSource = flags["--model-source"] || (routed ? "explicit" : "inherited");
+  if (!["explicit", "inherited"].includes(modelSource))
+    throw new UsageError(`--model-source must be explicit or inherited, got "${modelSource}"`);
+  if (!model)
+    throw new UsageError("--model is required: the dispatch inherited this session's model, so pass this session's own model id");
+  if (!MODEL_ID_RE.test(model))
+    throw new UsageError(`--model must be a model id such as claude-sonnet-5-5, got "${model}": pass the model task-dispatch printed, ` +
+      "or this session's own model id when it printed null and the dispatch inherited it");
+  const agentType = flags["--agent-type"] || "devcycle:implementer";
+  const reportRel = platform.repoPath(root, flags["--report"] ? resolve(cwd, flags["--report"]) : join(root, ".devcycle/reports", `${task}.md`));
   const reportAbs = join(root, reportRel);
   const text = existsSync(reportAbs) ? readFileSync(reportAbs, "utf8") : "";
 
@@ -190,10 +197,8 @@ export function intake(argv, cwd = process.cwd()) {
   };
   const startedAt = implementerStartedAt(root, task, dispatched);
   const dispatchRow = (outcome) => {
-    // The routed model is dropped: the row's is --model, which is what ran.
-    const { model: _routed, ...facts } = readDispatchFacts(root, { task, role: "implementer", round, retry }) ?? {};
     const fields = {
-      taskId: task, agentType: flags["--agent-type"], model: flags["--model"], modelSource, startedAt, endedAt: now(),
+      taskId: task, agentType, model, modelSource, startedAt, endedAt: now(),
       outcome, reviewRound: round, retryIndex: retry, role: "implementer", ...facts,
       ...(flags["--agent-id"] ? { agentId: flags["--agent-id"] } : {}),
     };

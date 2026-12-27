@@ -488,6 +488,52 @@ function gateRows({ runs }) {
   ].join("\n");
 }
 
+const TEST_WIDTHS = { whole: "whole suite or gate", named: "named files or tests", none: "no tests (checks, builds)" };
+const testerOf = (lane) => (lane.kind !== "agent" ? "coordinator" : /reviewer/.test(lane.role ?? "") ? "reviewers" : /implementer/.test(lane.role ?? "") ? "implementers" : "other agents");
+
+// Each test or build command of a run outside a gate call, once, with who ran it. One moved to the background
+// after its timeout is in the lane of the call and in the task's own; the task's holds its whole time.
+function testRuns({ timeline, path }) {
+  const lanes = new Map(timeline.lanes.map((lane) => [lane.id, lane]));
+  const launched = new Map(timeline.links.filter((l) => l.kind === "launch").map((l) => [l.to.lane, l.from]));
+  const isTest = (c) => c.label === "tests and builds";
+  const moved = new Set([...launched].filter(([id]) => lanes.get(id)?.calls.some((c) => c.background && isTest(c))).map(([, from]) => `${from.lane} ${from.at}`));
+  const onPath = new Map();
+  for (const p of path) if (p.layer === "tools" && isTest(p)) onPath.set(p.lane, [...(onPath.get(p.lane) ?? []), p]);
+  return timeline.lanes.flatMap((lane) => {
+    const runBy = lane.kind === "task" ? lanes.get(launched.get(lane.id)?.lane) ?? lane : lane;
+    const calls = lane.calls.filter(isTest);
+    // Calls of one lane can overlap; the one that ends last shows in it, so it takes the path time.
+    const pathMs = new Map();
+    for (const p of onPath.get(lane.id) ?? []) {
+      const shown = calls.filter((c) => c.start <= p.start && c.end >= p.end).reduce((a, b) => (a && a.end >= b.end ? a : b), null);
+      if (shown) pathMs.set(shown, (pathMs.get(shown) ?? 0) + p.end - p.start);
+    }
+    return calls.map((c) => ({ by: testerOf(runBy), width: c.width, ms: c.end - c.start, pathMs: pathMs.get(c) ?? 0, moved: !c.background && moved.has(`${lane.id} ${c.start}`) }));
+  }).filter((c) => !(c.moved && c.pathMs === 0));
+}
+
+function testsTable({ runs }) {
+  const found = tally();
+  const minutesOf = new Map();
+  for (const run of runs) {
+    const seen = new Set();
+    for (const call of testRuns(run)) {
+      const key = `${call.by}\u0000${TEST_WIDTHS[call.width]}`;
+      found.add(key, { n: 1, path: call.pathMs, runs: seen.has(key) ? 0 : 1 });
+      seen.add(key);
+      minutesOf.set(key, [...(minutesOf.get(key) ?? []), call.ms]);
+    }
+  }
+  const total = sum([...found.rows.values()].map((row) => row.path));
+  return [
+    "Tests, checks and builds outside a gate call. A command counts once, by the widest test run in it.",
+    "",
+    table(["Who", "How wide", "Commands", "Runs with one", "Path hours", "Share", "Minutes per command (median / p90)"],
+      sortedBy(found.rows, "path").map(([key, row]) => [...key.split("\u0000"), String(row.n), String(row.runs), hours(row.path), percent(row.path, total), spread(minutesOf.get(key))])),
+  ].join("\n");
+}
+
 function personTable({ runs }) {
   const stats = runs.map((run) => personStats(run.timeline, run.rows));
   const per = (values, show) => {
@@ -703,7 +749,7 @@ function unmatchedTable({ runs }) {
 
 export const TABLES = {
   sample: sampleTable, target: targetTable, cycle: cycleTable, stages: stagesTable, inferred: inferredTable, path: pathRows, picked: pickedTable,
-  model: modelTable, requests: requestsTable, ceremony: ceremonyTable, harness: harnessTable, waits: waitsTable, gates: gateRows, person: personTable,
+  model: modelTable, requests: requestsTable, ceremony: ceremonyTable, harness: harnessTable, waits: waitsTable, gates: gateRows, tests: testsTable, person: personTable,
   records: recordsTable, levers: leversTable, caught: caughtTable, halving: halvingTable, between: betweenTable, unmatched: unmatchedTable,
 };
 

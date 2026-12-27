@@ -15,6 +15,7 @@
 // per-load state, `st`, as an argument, and one tool.call hook serves every behaviour.
 import { STAGE_FILES_READ, STAGE_TOOL_CALLS, budgetBand, contextDepth, resolveWindow } from "../scripts/depth-bands.mjs";
 import { RESULT_REL, STOP_REQUEST_REL } from "../scripts/drive-result-core.mjs";
+import { stageText } from "../scripts/drive-row-core.mjs";
 import { ANSWERS_REL, LEDGER_REL, driveOptedIn, driveStartState, stopStands } from "./lib/drive-start.mjs";
 import { fileUrlPath } from "./lib/file-url-path.mjs";
 import { activeRun } from "./lib/run-scope.mjs";
@@ -175,10 +176,11 @@ async function updateMeter(st, $, e) {
     `files ${meter.files.size}/~${STAGE_FILES_READ} · ctx ${meter.percent ?? "–"}%`);
 }
 
-// scripts/handoff-mark.mjs prints one `notify: terminal <message>` line per handoff notification the
-// handoffNotification knob asks for. A Bash child has no terminal of its own, so the module raises it
-// through the person's notification channel; the catches below absorb a refused notification.
-const HANDOFF_MARK_CALL = /handoff-mark\.mjs/;
+// scripts/handoff-mark.mjs, called directly or by scripts/stage-boundary.mjs, prints one
+// `notify: terminal <message>` line per handoff notification the handoffNotification knob asks for. A Bash
+// child has no terminal of its own, so the module raises it through the person's notification channel; the
+// catches below absorb a refused notification.
+const HANDOFF_MARK_CALL = /handoff-mark\.mjs|stage-boundary\.mjs/;
 const TERMINAL_NOTICE = /^notify: terminal (.+)$/gm;
 
 function relayNotifications($, e, result) {
@@ -393,10 +395,14 @@ function taskRow(t, spin) {
 function bodyLines(p, spin) {
   if (p.state === "waiting") return [[{ text: `  ⏸ ${p.waitWhat} — resumes ${clockTime(p.waitUntil)}`, color: "warning" }]];
   if (p.state === "stopped") return [[{ text: `  ✖ stopped for you — ${p.stopDetail}`, color: "error" }]];
-  if (p.state === "ended" && p.outcome === "complete") return [[{ text: "  ✓ run complete — run /devcycle:continue", color: "success" }]];
+  if (p.state === "ended" && p.outcome === "complete")
+    return [[{ text: p.stage === "done" ? "  ✓ cycle finished" : "  ✓ run complete — run /devcycle:continue", color: "success" }]];
   if (p.state === "ended") return [[{ text: `  ✖ run ended: ${p.outcome} — run /devcycle:continue`, color: "error" }]];
   const wave = p.waves.find((w) => w.wave === p.currentWave);
-  if (!wave) return [];
+  if (!wave) {
+    const afterWaves = stageText(p.stage, p.reviewRound);
+    return afterWaves ? [[{ text: `  ${spin} ${afterWaves}` }]] : [];
+  }
   const lead = `  wave ${wave.wave}  `;
   return wave.tasks.map((t, i) => [{ text: i === 0 ? lead : " ".repeat(cells(lead)) }, ...taskRow(t, spin)]);
 }

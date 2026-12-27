@@ -119,11 +119,13 @@ a non-zero exit is reported and never blocks.
 
 ## Stage walk
 
-Run these in order, rewriting the state file at every transition; one short path bypasses the walk on
-confirmation (`fast-path`), and `receiving-review`, a standalone `reconcile` stage entered
-directly, has a `references/stages.json` entry but no numbered one below. At each transition into a
-stage other than `done`, run `node "${CLAUDE_PLUGIN_ROOT}/scripts/stage-entry.mjs" <stage>` and follow
-what it prints: open the `entry:` playbook or invoke the `entry:` skill, and apply its `note:`. On a non-zero exit,
+Run these in order. At a stage boundary the call in `references/handoff.md` rewrites the state file; rewrite
+it by hand only to change stage where there is no boundary, as entering the short path does. One short path
+bypasses the walk on confirmation (`fast-path`), and `receiving-review`, a standalone `reconcile` stage
+entered directly, has a `references/stages.json` entry but no numbered one below. At each transition into a
+stage other than `done` where the boundary call printed no `entry:` or `next:` line, run
+`node "${CLAUDE_PLUGIN_ROOT}/scripts/stage-entry.mjs" <stage>`. Follow what either call prints: open the `entry:`
+playbook or invoke the `entry:` skill, and apply its `note:`. On a non-zero exit of `stage-entry.mjs`,
 report its reason, then read `node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/resume.md resuming-at-the-recorded-stage`. A
 skill-entered stage (diagnosis, brainstorm) has no playbook to close it, so at its boundary read
 `${CLAUDE_PLUGIN_ROOT}/references/handoff.md` and emit its block there. The enum below is the

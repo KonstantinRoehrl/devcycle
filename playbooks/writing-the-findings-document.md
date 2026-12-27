@@ -31,9 +31,10 @@ findings back at `playbooks/reviewing-code.md` step 4 and never arrives here, so
 resolve are the audit run's two entries and `/devcycle:maintain`:
 
 - **The cycle's own audit stage** — the run owns the `.devcycle/state.md` it reads: follow that
-  reference in full including the `branch:`-line write, keep `stage: audit` while that is the stage to
-  resume at, record the document on the `audit:` line, and emit the handoff block per
-  `${CLAUDE_PLUGIN_ROOT}/references/handoff.md` with `Stage completed: audit`.
+  reference in full including the `branch:`-line write, then end the stage with the boundary call of
+  `${CLAUDE_PLUGIN_ROOT}/references/handoff.md`: `--completed audit --set 'audit=<the document's path>'`
+  and `--next brainstorm` once findings are picked, `--next audit --outcome blocked` while nothing is
+  picked, or `--next done` when the cycle ends at the report.
 - **Standalone `/devcycle:review`** — owns no state file: that baseline forces a topic branch only
   off a default or integration branch, so a run during another cycle would land this document in that
   cycle's history and review. It therefore always gets its own topic branch, cut from current HEAD and

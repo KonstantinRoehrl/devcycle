@@ -526,6 +526,18 @@ test("progressLine names the wave and the committed count, drops the wave once e
   assert.equal(progressLine(null), "running");
 });
 
+test("past the waves progressLine names the stage and the review round, and --status carries the line while the run goes on", slowTier(), () => {
+  const done = { currentWave: null, committed: 7, total: 7 };
+  assert.deepEqual([{ ...done, stage: "branch-review", reviewRound: 2 }, { ...done, stage: "branch-review", reviewRound: null }, { ...done, stage: "finish", reviewRound: null }].map(progressLine),
+    ["branch review · round 2", "branch review", "finish"]);
+  assert.equal(progressLine({ ...done, stage: "on-device", reviewRound: null }), "7/7 tasks committed", "a stage no driver runs");
+  const c = makeCycle("branch-review");
+  writeProgressFile(c, { ...done, state: "running", stage: "branch-review", reviewRound: 2 });
+  assert.equal(statusReport({ statePath: c.statePath }).progress, null, "no run, no progress");
+  liveLock(c.root);
+  assert.equal(statusReport({ statePath: c.statePath }).progress, "branch review · round 2");
+});
+
 test("waitForEnd returns a keep-alive within one poll once the session's 1-hour cache nears expiry, and releases its registration", async () => {
   const c = makeCycle();
   liveLock(c.root);

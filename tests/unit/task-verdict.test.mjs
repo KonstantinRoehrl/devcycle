@@ -345,6 +345,7 @@ test("a partial commit set is a usage error naming the missing flag, and writes 
     const r = verdict(f, 1, given);
     assert.equal(r.status, 2, JSON.stringify(r.out));
     assert.match(r.out.error, missing);
+    assert.match(r.out.error, /commits only given --subject, and --plan and --test-cmd then default to the ledger's plan and the task's gate$/);
     assert.equal(readFileSync(ledgerPath(f), "utf8"), before, "nothing is appended");
   }
 });
@@ -565,4 +566,51 @@ test("a rejection cancels its own task's early proof and no other's; an accept l
   assert.equal(running("5", REJECT), false, "its own rejection ends it");
   assert.equal(running("6", REJECT), true, "a sibling's proof runs on");
   assert.equal(running("5", ACCEPT), true, "the commit takes it");
+});
+
+// #811: round, findings, evidence class, plan and gate come from the ledger and its plan.
+const GATED = (gate) => `# P\n\n${gate}### Task 5: five\n\n**Files:**\n- Modify: src/a.txt\n\n**Evidence:** green-green (behavior-preserving)\n`;
+const bare = ({ repo, runsDir }, args = []) => {
+  const { CLAUDE_CODE_SESSION_ID, ...env } = { ...process.env, DEVCYCLE_RUNS_DIR: runsDir, CLAUDE_DOCTOR_PROJECTS: makeTempDir("task-verdict-projects-") };
+  const r = spawnSync(process.execPath, [SCRIPT, "--run", RUN, "--task", "5", ...args], { cwd: repo, encoding: "utf8", env });
+  return { status: r.status, out: JSON.parse(r.stdout) };
+};
+
+test("the latest round, its findings file and the plan's evidence class are the defaults", () => {
+  const f = fixture(2);
+  writeInto(f.repo, "docs/plan.md", GATED("**Verification gate:** `true`\n\n"));
+  writeInto(f.repo, ".devcycle/findings/5-round-2.md", ACCEPT);
+  const r = bare(f);
+  assert.deepEqual([r.status, r.out.action, r.out.round, r.out.findingsPath], [0, "accepted", 2, ".devcycle/findings/5-round-2.md"], JSON.stringify(r.out));
+  assert.equal(rows(f)[0].evidenceClass, "green-green");
+});
+
+test("--subject alone commits with the ledger's plan and its gate", () => {
+  const f = fixture();
+  sh("git", ["config", "user.name", "devcycle-test"], { cwd: f.repo });
+  sh("git", ["config", "user.email", "test@devcycle.invalid"], { cwd: f.repo });
+  writeInto(f.repo, ".gitignore", ".devcycle/\n");
+  writeInto(f.repo, "docs/plan.md", GATED("**Verification gate:** `grep -q new src/a.txt`\n\n"));
+  writeInto(f.repo, "src/a.txt", "old\n");
+  sh("git", ["add", "-A"], { cwd: f.repo });
+  sh("git", ["commit", "-qm", "chore: seed"], { cwd: f.repo });
+  sh("git", ["checkout", "-q", "-b", "feat/x"], { cwd: f.repo });
+  // The commit reads the branch's history from its cut commit, so that must be one the repo holds.
+  const cut = sh("git", ["rev-parse", "--short", "HEAD"], { cwd: f.repo }).trim();
+  writeInto(f.repo, ".devcycle/state.md", `# devcycle state\n- stage: execution\n- branch: feat/x (cut from dev at ${cut})\n- plan: docs/plan.md\n`);
+  writeInto(f.repo, "src/a.txt", "new\n");
+  writeInto(f.repo, ".devcycle/findings/5-round-1.md", ACCEPT);
+  const r = bare(f, ["--subject", "feat: land task 5"]);
+  assert.equal(r.out.action, "committed", JSON.stringify(r.out));
+  assert.equal(sh("git", ["log", "-1", "--format=%s"], { cwd: f.repo }).trim(), "feat: land task 5");
+});
+
+test("a value the ledger and plan do not give is asked for by its flag, and nothing is written", () => {
+  const f = fixture();
+  writeInto(f.repo, ".devcycle/findings/5-round-1.md", ACCEPT);
+  const before = readFileSync(ledgerPath(f), "utf8");
+  assert.match(bare(f).out.error, /--evidence-class is required: the plan names none for task 5/);
+  writeInto(f.repo, "docs/plan.md", GATED(""));
+  assert.match(bare(f, ["--subject", "feat: x"]).out.error, /--test-cmd is required: the plan names no gate for task 5/);
+  assert.equal(readFileSync(ledgerPath(f), "utf8"), before);
 });

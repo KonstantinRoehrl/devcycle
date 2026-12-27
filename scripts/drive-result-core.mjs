@@ -10,11 +10,15 @@ const NO_PROGRESS_LIMIT = 2;
 
 export const resumableKey = (result) => (result.outcome === "budget" ? result.reason : result.outcome);
 
+// Where a `complete` end leads, by the stage the state names now; any other stage is resumed.
+const COMPLETE_NEXT = new Map([["branch-review", "branch-review"], ["on-device", "on-device"], ["done", "finished"]]);
+
+// `answer-gate` must never depend on the stage: hooks/lib/drive-start.mjs asks that alone, always with `execution`.
 export function nextFor(result, stage) {
   if (result.outcome === "complete" || result.outcome === "left-execution") {
     // The cycle was rewound to execution since: that run's end no longer describes it.
     if (stage === "execution") return { next: "none" };
-    return { next: result.outcome === "complete" ? "branch-review" : "resume-stage" };
+    return { next: (result.outcome === "complete" && COMPLETE_NEXT.get(stage)) || "resume-stage" };
   }
   const key = resumableKey(result);
   if (RESUMABLE.has(key))
