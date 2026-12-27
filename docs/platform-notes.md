@@ -635,6 +635,20 @@ needs the user only from `.devcycle/drive-stop.json` — never from a missing to
 While a driver's lock is live the guard also denies branch-moving git on the main thread
 (`docs/decisions/README.md`, 2026-10-08).
 
+[Added 2026-12-27, from the `settings-reference`, `env-vars` and `monitoring-usage` docs pages, not
+probed, on tracing a headless session: a settings file's `env` replaces the value inherited from the
+shell, and `--settings` outranks the user's and the project's files. Project and local settings cannot
+set the telemetry export variables, `ENABLE_BETA_TRACING_DETAILED` or `BETA_TRACING_ENDPOINT`. With
+that pair set, logs and traces go to `BETA_TRACING_ENDPOINT`; without it
+`OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` wins over the generic endpoint. Claude Code hands no `OTEL_*`
+variable to its subprocesses. `scripts/cycle-bench.mjs` therefore puts its tracing variables in each
+traced session's `--settings` `env`. Managed settings, or an Enterprise Admin Console collector, that
+decide where logs or traces go still outrank them and remove a developer-set `BETA_TRACING_ENDPOINT`.
+Not verified by a real session: that the `--settings` `env` keeps the spans on this machine against a
+user settings `env`. To check it (paid), set `env.OTEL_EXPORTER_OTLP_ENDPOINT` and
+`env.BETA_TRACING_ENDPOINT` in the user settings to a second local port, run
+`cycle-bench.mjs overhead --pairs 1` and see which collector receives spans.]
+
 ## (l) What a stop can reach: `Stop`, `background_tasks`, `TaskStop` and a deny
 
 Stamp: verified against Claude Code 2.1.314 on 2026-10-30.
@@ -888,6 +902,13 @@ The raw output stayed outside version control.
 `pluginConfigs` override, answers each gate from the entry's answer file by resuming the session,
 and scores what it collected with doctor's own rubric (`docs/playbooks/planning-waves/README.md`
 § Benchmarking planning strategies).
+
+[Added 2026-12-27, from the `agent-sdk/cost-tracking` and `headless` docs pages and the profiling runs
+of 2026-12-26 on 2.1.358, not probed here: a resumed session's `total_cost_usd` counts its earlier
+runs' spend too (from 2.1.277), and in those runs `duration_api_ms` grew the same way.
+`--max-budget-usd` counts only the call's own spend. The totals are saved when a process exits
+normally, so a leg that dies leaves none of its spend behind. `scripts/plan-bench-pass.mjs` therefore
+counts a resumed leg as what the total grew by and caps it at what is left of the budget.]
 
 ## (s) Subagent model and effort under a driven session
 

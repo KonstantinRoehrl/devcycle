@@ -40,6 +40,18 @@ test("transcriptStats: a transcript with no usage record is null", () => {
   assert.equal(transcriptStats(file), null);
 });
 
+test("transcriptStats: an attachment inherited from the parent session does not start or end the clock", () => {
+  const dir = makeTempDir("depth-probe");
+  const file = join(dir, "agent-a3.jsonl");
+  writeJsonl(file, [
+    { type: "attachment", timestamp: "2026-10-07T06:00:00.000Z", attachment: { type: "queued_command" } },
+    { type: "user", timestamp: "2026-10-07T07:18:05.000Z", message: { content: "go" } },
+    assistant("claude-haiku-4-5-20251001", usage(8, 100, 0, 5), "2026-10-07T07:18:12.000Z", [{ type: "text", text: "PONG" }]),
+    { type: "attachment", timestamp: "2026-10-07T09:00:00.000Z", attachment: { type: "hook_success" } },
+  ]);
+  assert.equal(transcriptStats(file).durationMs, 7000);
+});
+
 test("windowFor: an unpriced model is measured against an assumed window and says so", () => {
   assert.deepEqual(windowFor("claude-zephyr-9"), { window: ASSUMED_WINDOW, windowAssumed: true });
 });

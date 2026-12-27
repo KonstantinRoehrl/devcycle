@@ -11,47 +11,49 @@
 // cwd — depth-probe.mjs, dream.mjs
 // sessionId — doctor.mjs
 // agentId — doctor.mjs
-// requestId — depth-probe.mjs, request-collapse.mjs
+// requestId — depth-probe.mjs, request-collapse.mjs, perf-timeline.mjs
 // isSidechain — depth-probe.mjs, request-collapse.mjs, doctor.mjs, session-end.mjs, drive-watcher.mjs, run-conditions.mjs
 // toolEndsTurn — dispatch-health.mjs
-// effort — dispatch-health.mjs, drive-watcher.mjs, run-conditions.mjs
+// effort — dispatch-health.mjs, drive-watcher.mjs, run-conditions.mjs, perf-timeline.mjs
 // attributionSkill — doctor.mjs, dream.mjs
 // attributionAgent — doctor.mjs
 // message — depth-probe.mjs, request-collapse.mjs, dispatch-health.mjs, doctor.mjs, dream.mjs, drive-execution.mjs, drive-watcher.mjs, run-conditions.mjs
-// message.id — depth-probe.mjs, request-collapse.mjs, drive-execution.mjs, drive-watcher.mjs
+// message.id — depth-probe.mjs, request-collapse.mjs, drive-execution.mjs, drive-watcher.mjs, perf-timeline.mjs
 // message.role — dream.mjs
-// message.model — depth-probe.mjs, request-collapse.mjs, dispatch-health.mjs, doctor.mjs, drive-execution.mjs, drive-watcher.mjs, run-conditions.mjs
+// message.model — depth-probe.mjs, request-collapse.mjs, dispatch-health.mjs, doctor.mjs, drive-execution.mjs, drive-watcher.mjs, run-conditions.mjs, perf-timeline.mjs
 // message.stop_reason — dispatch-health.mjs
-// message.content — depth-probe.mjs, request-collapse.mjs, dispatch-health.mjs, doctor.mjs, dream.mjs, drive-execution.mjs, session-end.mjs
-// message.usage — depth-probe.mjs, request-collapse.mjs, dispatch-health.mjs, doctor.mjs, drive-execution.mjs, drive-watcher.mjs
+// message.content — depth-probe.mjs, request-collapse.mjs, dispatch-health.mjs, doctor.mjs, dream.mjs, drive-execution.mjs, session-end.mjs, perf-timeline.mjs
+// message.usage — depth-probe.mjs, request-collapse.mjs, dispatch-health.mjs, doctor.mjs, drive-execution.mjs, drive-watcher.mjs, perf-timeline.mjs
 // usage.input_tokens — depth-bands.mjs, pricing.mjs
-// usage.output_tokens — pricing.mjs, request-collapse.mjs, drive-execution.mjs
+// usage.output_tokens — pricing.mjs, request-collapse.mjs, drive-execution.mjs, perf-timeline.mjs
 // usage.cache_read_input_tokens — depth-bands.mjs, pricing.mjs
 // usage.cache_creation_input_tokens — depth-bands.mjs, pricing.mjs, doctor.mjs
 // usage.cache_creation — pricing.mjs, doctor.mjs, drive-watcher.mjs
 // usage.cache_creation.ephemeral_1h_input_tokens — pricing.mjs, doctor.mjs, drive-watcher.mjs
 // usage.cache_creation.ephemeral_5m_input_tokens — pricing.mjs, doctor.mjs, drive-watcher.mjs
-// content[].type — depth-probe.mjs, dispatch-health.mjs, doctor.mjs, dream.mjs, session-end.mjs
-// content[].content — depth-probe.mjs, dream.mjs, session-end.mjs
-// content[].name — depth-probe.mjs, dispatch-health.mjs, doctor.mjs, dream.mjs, session-end.mjs
-// content[].id — depth-probe.mjs, dispatch-health.mjs, session-end.mjs
-// content[].tool_use_id — depth-probe.mjs, dispatch-health.mjs, session-end.mjs
-// content[].text — depth-probe.mjs, dispatch-health.mjs, dream.mjs, session-end.mjs
-// content[].input — depth-probe.mjs, dispatch-health.mjs, doctor.mjs, dream.mjs, session-end.mjs
-// input.file_path — depth-probe.mjs, doctor.mjs, session-end.mjs
-// input.command — depth-probe.mjs, dispatch-health.mjs, doctor.mjs, session-end.mjs
+// content[].type — depth-probe.mjs, dispatch-health.mjs, doctor.mjs, dream.mjs, session-end.mjs, perf-timeline.mjs
+// content[].content — depth-probe.mjs, dream.mjs, session-end.mjs, perf-timeline.mjs
+// content[].name — depth-probe.mjs, dispatch-health.mjs, doctor.mjs, dream.mjs, session-end.mjs, perf-timeline.mjs
+// content[].id — depth-probe.mjs, dispatch-health.mjs, session-end.mjs, perf-timeline.mjs
+// content[].tool_use_id — depth-probe.mjs, dispatch-health.mjs, session-end.mjs, perf-timeline.mjs
+// content[].text — depth-probe.mjs, dispatch-health.mjs, dream.mjs, session-end.mjs, perf-timeline.mjs
+// content[].input — depth-probe.mjs, dispatch-health.mjs, doctor.mjs, dream.mjs, session-end.mjs, perf-timeline.mjs
+// input.file_path — depth-probe.mjs, doctor.mjs, session-end.mjs, perf-timeline.mjs
+// input.command — depth-probe.mjs, dispatch-health.mjs, doctor.mjs, session-end.mjs, perf-timeline.mjs
 // input.description — dispatch-health.mjs
 // input.new_string — doctor.mjs
 // input.content — doctor.mjs
-// input.skill — doctor.mjs, dream.mjs
+// input.skill — doctor.mjs, dream.mjs, perf-timeline.mjs
 // input.model — doctor.mjs
 // subagents/*.meta.json agentType — dispatch-cost.mjs
 // subagents/*.meta.json description — dispatch-cost.mjs, dispatch-sensor.mjs
 // subagents/*.meta.json model — dispatch-sensor.mjs
 // subagents/*.meta.json finished — dispatch-health.mjs
 // Fields above verified against Claude Code 2.1.334 on 2026-12-02
-// isApiErrorMessage — dispatch-health.mjs
+// isApiErrorMessage — dispatch-health.mjs, perf-timeline.mjs
 // isApiErrorMessage verified against Claude Code 2.1.334 on 2026-12-02
+// apiError — perf-timeline.mjs
+// apiError verified against Claude Code 2.1.358 on 2026-12-27
 // subtype — depth-probe.mjs
 // compactMetadata.trigger — depth-probe.mjs
 // subtype, compactMetadata.trigger verified against Claude Code 2.1.310 on 2026-12-03
@@ -60,6 +62,32 @@
 // subagents/*.meta.json modelNotNamed — dispatch-sensor.mjs
 // subagents/*.meta.json launchedOnNamedModel — dispatch-sensor.mjs
 // modelNotNamed, launchedOnNamedModel verified against Claude Code 2.1.358 on 2026-12-24 (the `sidecar-model-flags` row of `references/platform-sources.md` § Facts)
+// api-request.id — perf-timeline.mjs
+// api-request.timestamp — perf-timeline.mjs
+// requestRef — perf-timeline.mjs
+// apiBlockIndex — perf-timeline.mjs
+// thinkingDurationMs — perf-timeline.mjs
+// toolInputStreamMs — perf-timeline.mjs
+// attachment.durationMs — perf-timeline.mjs
+// attachment.hookEvent — perf-timeline.mjs
+// queue-operation.operation — perf-timeline.mjs
+// queue-operation.content — perf-timeline.mjs
+// isMeta — perf-mine.mjs
+// origin.kind — perf-mine.mjs, perf-timeline.mjs
+// toolUseResult.backgroundTaskId — perf-timeline.mjs
+// toolUseResult.agentId — perf-mine.mjs, perf-timeline.mjs
+// toolUseResult.status — perf-mine.mjs, perf-timeline.mjs
+// cost-state.totalCostUSD — cycle-bench.mjs
+// api-request, requestRef, apiBlockIndex, thinkingDurationMs, toolInputStreamMs, attachment, queue-operation, isMeta, origin.kind, toolUseResult, cost-state verified against Claude Code 2.1.358 on 2026-12-26
+// origin.handback — perf-timeline.mjs
+// origin.senderTaskId — perf-timeline.mjs
+// toolUseResult.taskId — perf-timeline.mjs
+// content[].is_error — perf-timeline.mjs
+// input.subagent_type — perf-timeline.mjs
+// input.run_in_background — perf-timeline.mjs
+// attachment.type — perf-timeline.mjs
+// attachment.prompt — perf-timeline.mjs
+// origin.handback, origin.senderTaskId, toolUseResult.taskId, content[].is_error, input.subagent_type, input.run_in_background, attachment.type, attachment.prompt verified against Claude Code 2.1.358 on 2026-12-26
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { basename, isAbsolute, join, resolve } from "node:path";
 import platform from "../workflows/lib/platform.js";
@@ -105,13 +133,17 @@ export function findTranscriptFiles(dir) {
 // The one last-usage rule the depth probe, the dispatch watchdog and the driver session's tail read share.
 export const lastUsageOf = (r) => (r.message?.usage && r.message.model && r.message.model !== SYNTHETIC_MODEL ? r.message : null);
 
+// The record types a transcript writes for its own turns. An attachment can be inherited from the parent
+// session, with the parent's timestamp.
+export const TIMELINE = new Set(["user", "assistant", "system"]);
+
 export function transcriptStats(file) {
   let last = null;
   let toolUses = 0;
   let first = null;
   let end = null;
   eachRecord(file, (r) => {
-    const t = Date.parse(r.timestamp ?? "");
+    const t = TIMELINE.has(r.type) ? Date.parse(r.timestamp ?? "") : NaN;
     if (Number.isFinite(t)) {
       first ??= t;
       end = t;

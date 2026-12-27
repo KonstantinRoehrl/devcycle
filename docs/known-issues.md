@@ -181,6 +181,25 @@ recorded dead, and so does a first dispatch that never started. If they stay rea
 changes, a dispatch that ended reads `running` until it goes quiet (15 minutes), then is stopped
 and redispatched.
 
+## Profiling-cycle runner — `scripts/cycle-bench.mjs`
+
+### A leg that goes on after its driver is held only by the cap it started with (medium)
+
+A leg's `--max-budget-usd` is what was left of the pass budget when it started, and it cannot be
+lowered while the leg runs. The watch beside it stops the driver once the driver and the leg together
+reach that figure, but a leg that goes on spending afterwards is bounded only by its own cap, so a run
+can pass the budget by up to what its driver spent. The watch also prices the running leg from its
+transcript, which read 3 to 15% under each session's `cost-state` on the profiling runs, so the driver
+is stopped that much late. It is left because stopping a running leg needs its process id, which the
+runner does not have while it waits on `spawnSync`.
+
+### Managed settings outrank the tracing variables a run sets (low)
+
+A traced session gets its tracing variables in its `--settings`, which managed settings outrank
+(`docs/platform-notes.md` § (k)). On a machine whose managed settings or admin console name a telemetry
+destination, a benchmark session's spans would go there, and the run says only that none arrived. It is
+left because the runner does not read managed settings and no such machine is available to test on.
+
 ## Platform layer — `workflows/lib/platform.js`
 
 Limits of devcycle on Windows outside the driver, recorded with why each was left rather than fixed.

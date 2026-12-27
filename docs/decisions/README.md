@@ -5,6 +5,43 @@ reversal have somewhere to point. Newest first. Each entry: the decision, why, a
 supersedes. Historical documents (the dry-run report, platform notes, the founding spec)
 are evidence of their moment — they get a forward pointer here, never a rewrite.
 
+## 2026-12-27 — Profiling is built into devcycle only as reading finished transcripts (#789)
+
+**Decision:**
+
+- **Built in.** The critical path and the what-if figures of finished runs go into doctor, in #628.
+- **Not built in.** No tracing switched on by default, no new hook and no new record. Tracing stays a manual switch for the figures only traces hold, such as permission waits.
+
+**Why:**
+
+- The rule was fixed before measuring: profiling is built in only if it adds no time to a cycle.
+- Reading one finished run took 0.13 to 0.88 s at a 1-minute load of 7.4, and runs only when a person asks.
+- Tracing measured a median -23.9 ms per tool call over 5 pairs that ranged from -137.7 to +288.1 ms, so the measurement does not show that it adds no time.
+
+**Revisit** when a measurement on a quiet machine, with enough pairs to bound the effect, shows that tracing adds no time.
+
+Figures and their commands: `docs/audits/2026-12-26-critical-path-profile.md` § Built-in profiling.
+
+## 2026-12-27 — Speed work is measured against halving a cycle's median elapsed time (#789)
+
+**Decision:** the roadmap's speed work is measured against half a cycle's median elapsed time, counted as each run's stage wall-clock added up. When the target was chosen that median was 232 minutes over the 36 runs that had reached execution, finished or not, so the target is **116 minutes**. Agent-active time is reported beside it (153 minutes then). Compare runs at similar changed lines.
+
+It is measured by this command, where `<version>` is the first version counted and `--as-of <time>` pins a reading:
+
+```sh
+node scripts/perf-baseline.mjs report --since <version> --table target
+```
+
+Progress is read from the row marked `(the target)`, over every run that reached execution. `--since 0.41.5 --as-of 2026-12-26T11:31:00Z` gives the 232 again in that row.
+
+**Why:**
+
+- Elapsed time is what a person waits for. The critical path's length also counts the time no stage window covers, so it is a second view and a longer one: 265.3 minutes against 238.5 of stage wall-clock over the 38 finished runs the audit pins. `scripts/perf-mine.mjs` (`DEFINITIONS`) defines both.
+- In replay, the 13 classes of time that keep every check leave a median 110.2 stage minutes when removed entirely and 183.1 when halved, so with every check kept the target is reached only if nearly all of that time goes. The waits between sessions are part of it, since without them the other 12 leave 137.2. With the gate runs or the repeated gate runs dropped they are not needed (91.7 and 101.0 minutes are left without them), but with the review agents dropped they still are: the other 12 and the review agents leave 127.4.
+- Removing nearly all of that time is not realistic (assumption). So reaching the target with every check kept needs shorter waits between sessions and also changes a replay cannot express (work run side by side, or done differently). With gate runs removed on top of the 13, 70.1 minutes are left.
+
+Levers and their savings: `docs/audits/2026-12-26-critical-path-profile.md` § Levers.
+
 ## 2026-12-26 — The plan gate reads step commands, and the scan shares one extension set (#538, #539, #545, #686)
 
 **Decision:**
