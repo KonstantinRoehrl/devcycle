@@ -11,7 +11,7 @@ import { WATCHER_FILE } from "../../scripts/drive-watcher.mjs";
 import { processStartTime } from "../../scripts/file-lock.mjs";
 import { createRelay, follow, LOG_TAIL_LINES, progressLine, reportedLine, statusReport, waitForEnd, WATCH_LEVELS } from "../../scripts/drive-watch.mjs";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
-import { makeRepo, slowTier, writeInto } from "./helpers.mjs";
+import { deadPid, makeRepo, slowTier, writeInto } from "./helpers.mjs";
 
 const WATCH = fileURLToPath(new URL("../../scripts/drive-watch.mjs", import.meta.url));
 const DRIVER = fileURLToPath(new URL("../../scripts/drive-execution.mjs", import.meta.url));
@@ -35,11 +35,6 @@ const writeLock = (root, fields) =>
 const liveLock = (root) => writeLock(root, { pid: process.pid, startTime: processStartTime(process.pid) });
 const releaseLock = (root) => rmSync(join(root, DRIVE_LOCK_REL), { force: true });
 const writeResult = (root, fields = {}) => writeInto(root, RESULT_REL, JSON.stringify({ ...RESULT, ...fields }));
-
-function deadPid() {
-  const r = spawnSync(process.execPath, ["-e", "process.stdout.write(String(process.pid))"], { encoding: "utf8" });
-  return Number(r.stdout);
-}
 
 async function waitFor(predicate, ms = 5000) {
   const deadline = Date.now() + ms;
@@ -592,4 +587,20 @@ test("the driver's --wait forwards a keep-alive as one JSON line and exits 0", (
   releaseLock(c.root);
   assert.equal(r.status, 0, r.stderr || "the wait did not return");
   assert.deepEqual(JSON.parse(r.stdout), { keepalive: true, running: true, progress: "running", deadline: iso(sent + HOUR) });
+});
+
+test("a task finished without a commit says so on its line, with its round count when the relay has one", () => {
+  const relay = createRelay("all");
+  const lines = [
+    "session 1 · 4 tool calls · task=1 event=review-round round=1 outcome=model fast",
+    "session 1 · 6 tool calls · task=1 event=review-verdict round=1 outcome=accepted",
+    "session 1 · 7 tool calls · task=1 event=committed round=0 outcome=no commit (untracked output)",
+    "session 1 · 8 tool calls · task=2 event=committed round=0 outcome=no commit (untracked output)",
+  ];
+  assert.deepEqual(lines.map((message) => relay.push(STAMP + message)), [
+    null,
+    null,
+    "task 1 done, no commit (untracked output) (1 review round)",
+    "task 2 done, no commit (untracked output)",
+  ]);
 });

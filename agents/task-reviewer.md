@@ -24,12 +24,14 @@ and name the command (`hooks/lib/poll-guard.mjs`'s `REVIEWER_POLL_DENY_TAIL` own
 
 The reviewer-dispatch payload
 `playbooks/executing-waves.md` step 5 enumerates,
-including its instruction to produce the diff yourself.
+including its instruction to produce the diff yourself. A task whose output git ignores has no diff:
+review it by reading its files.
 
 ## What you check
 
 1. **Spec compliance** — does the diff do what the brief's Files and
-   Interfaces sections asked for, touching only the files named there? Flag
+   Interfaces sections asked for, touching only the files named there
+   and the task's own test file? Flag
    anything the brief asked for that's missing, and anything changed that the
    brief didn't authorize.
 2. **Correctness** — read the actual diff and reason about it directly; don't

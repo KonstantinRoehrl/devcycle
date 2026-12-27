@@ -1,0 +1,14 @@
+# Give every throwaway test repo a git identity
+- promotion-type: enforcement-gap
+- cluster-signature: novel:test-repo-has-no-git-identity|4 occurrences|4 sessions
+- files-touched: tests/unit/helpers.mjs, tests/unit/test-repos.test.mjs
+- affected-files: **
+- landed: 2026-12-26
+- commit: 16035536
+- plugin-version: 0.41.9
+- sourced-from-memory: true
+- culprit-id: novel:test-repo-has-no-git-identity
+- rung: r3
+- audience: repo-devs
+- verify: node --test tests/unit/test-repos.test.mjs
+- aliases: 

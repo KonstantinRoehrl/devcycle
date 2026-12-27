@@ -4,6 +4,7 @@
 import { usd, markdownTable } from "./doctor-format.mjs";
 import { rank } from "./model-tiers.mjs";
 import { loadPolicy } from "./model-policy.mjs";
+import { TASK_LINE_BOUND } from "./task-size-check.mjs";
 
 /**
  * One run's planning rows and dollars, joined across the run's sessions by planningBreakdowns.
@@ -18,6 +19,8 @@ import { loadPolicy } from "./model-policy.mjs";
  * @property {number|null} planningMinutes minutes the run's planning stage windows span.
  * @property {number|null} blocked     dispatches whose outcome is "blocked".
  * @property {number|null} retried     dispatches with a retryIndex above 0.
+ * @property {object[]} [implementerDispatches] the run's implementer `dispatch` rows; `estimatedLines` is read.
+ * @property {object[]} [commits]      the run's `commit` rows; `lines` is read.
  */
 
 /**
@@ -36,6 +39,8 @@ import { loadPolicy } from "./model-policy.mjs";
  * @property {{agentId: string, model: string, turns: number}[]} drafterTurns per drafter, first-seen order
  * @property {number|null} sourcePrints Bash source-file prints of the planning dispatches, null unless every one recorded them
  * @property {{role: string, agentId: string, model: string}[]} tierFit dispatches of the roles references/model-policy.json puts on the fast tier that ran above it
+ * @property {{taskId: string, estimated: number, actual: number}[]} taskSizes each task with both a line
+ *   estimate and a committed line count, once
  */
 
 const ROLES = ["spike", "research", "drafter", "checker", "repair"];
@@ -98,6 +103,15 @@ export function projectionError(estUsd, actualUsd) {
 
 /** A projection error as it prints: signed, one decimal, "unknown" for null. */
 export const errorPctText = (pct) => (pct === null ? "unknown" : `${pct >= 0 ? "+" : ""}${pct.toFixed(1)}%`);
+
+// A task counts once: its last recorded estimate against its last commit that measured its lines.
+function taskSizesOf(dispatches, commits) {
+  const lastOf = (rows, field) => new Map((rows ?? []).filter((r) => Number.isInteger(r[field])).map((r) => [r.taskId, r[field]]));
+  const actual = lastOf(commits, "lines");
+  return [...lastOf(dispatches, "estimatedLines")]
+    .filter(([taskId]) => actual.has(taskId))
+    .map(([taskId, estimated]) => ({ taskId, estimated, actual: actual.get(taskId) }));
+}
 
 function row(id, measure, bar, value, pass, reason) {
   if (reason) return { id, measure, value, bar, status: "n/a", reason };
@@ -235,6 +249,7 @@ export function planningBreakdown(run, { tierTable = [], policy = loadPolicy() }
     sourcePrints: rolled.length && rolled.every((c) => Number.isInteger(c.sourcePrints))
       ? rolled.reduce((n, c) => n + c.sourcePrints, 0) : null,
     tierFit: tierFit(rolled, tierTable, policy),
+    taskSizes: taskSizesOf(run.implementerDispatches, run.commits),
   };
 }
 
@@ -255,6 +270,10 @@ export function planningBreakdowns(summaries, { tierTable = [], policy = loadPol
   for (const [runId, members] of byRun) {
     if (!members.some((m) => m.planningRows.hasPlanning)) continue;
     const minutes = sumKnown(members.map((m) => m.planningRows.planningMs));
+    // One session can hold two runs with the same task numbers, so a size row is joined by its own runId. A commit
+    // row carries no time, and summaries come in no particular order, so the record file's line order says which is last.
+    const ofRun = (key) => members.flatMap((m) => m.planningRows[key] ?? []).filter((r) => r.runId === runId)
+      .sort((a, b) => (a.fileLine ?? 0) - (b.fileLine ?? 0));
     out.push({ runId, breakdown: planningBreakdown({
       agentCosts: members.flatMap((m) => m.planningRows.agentCosts),
       planStats: members.flatMap((m) => m.planningRows.planStats).at(-1) ?? null,
@@ -265,6 +284,8 @@ export function planningBreakdowns(summaries, { tierTable = [], policy = loadPol
       planningMinutes: minutes === null || minutes === 0 ? null : minutes / 60000,
       blocked: sumKnown(members.map((m) => m.planningRows.blocked)),
       retried: sumKnown(members.map((m) => m.planningRows.retried)),
+      implementerDispatches: ofRun("implementerDispatches"),
+      commits: ofRun("commits"),
     }, { tierTable, policy }) });
   }
   return out.sort((a, b) => a.runId.localeCompare(b.runId));
@@ -292,6 +313,20 @@ export function corpusGateLegsLine(entries) {
   return legs.length ? `Failing plan-check legs, all runs: ${legs.map(([leg, n]) => `${leg} ${n}`).join(", ")}.` : null;
 }
 
+// The estimate-against-commit lines of one run. A difference is reported, never judged.
+function taskSizeLines(sizes) {
+  if (!sizes.length) return ["task sizes: unknown"];
+  const total = (key) => sizes.reduce((n, t) => n + t[key], 0);
+  const above = (key) => sizes.filter((t) => t[key] > TASK_LINE_BOUND).length;
+  const [estimated, actual] = [total("estimated"), total("actual")];
+  const grown = sizes.filter((t) => t.estimated <= TASK_LINE_BOUND && t.actual > TASK_LINE_BOUND);
+  return [
+    `task sizes: ${sizes.length} task${sizes.length === 1 ? "" : "s"} · estimated ${estimated} · actual ${actual} lines · ` +
+      `error ${errorPctText(projectionError(estimated, actual))} · above ${TASK_LINE_BOUND}: ${above("estimated")} planned, ${above("actual")} actual`,
+    ...(grown.length ? [`estimated within the bound, committed above it: ${grown.map((t) => `${t.taskId} (${t.estimated} → ${t.actual})`).join(", ")}`] : []),
+  ];
+}
+
 /** The report lines under the section heading, one block per run. */
 export function planningBreakdownLines(entries) {
   const L = [];
@@ -305,6 +340,7 @@ export function planningBreakdownLines(entries) {
     L.push(`Failing plan-check legs: ${legs || "none"}.`);
     const { estUsd, actualUsd, errorPct } = b.projection;
     L.push(`projection: est ${estUsd === null ? "unknown" : usd(estUsd)} · actual ${actualUsd === null ? "unknown" : usd(actualUsd)} · error ${errorPctText(errorPct)}`);
+    L.push(...taskSizeLines(b.taskSizes));
     L.push(`Plan defects: ${b.planDefects}. Execution (observed): blocked ${countText(b.raw.blocked)}, ` +
       `rejected ${b.raw.rejected}, retried ${countText(b.raw.retried)}.`);
     L.push(`Sensor gaps: ${b.sensorGaps.map((g) => `${g.agentId ?? "(no agentId)"} (${g.cause})`).join(", ") || "none"}.`);

@@ -15,7 +15,7 @@ import { taskEntries, verifiedFailures } from "../../scripts/task-ledger.mjs";
 import { provesGreen } from "../../scripts/commit-proof.mjs";
 import { decisionOutcome } from "../../scripts/hold-answers.mjs";
 import { cancelEarlyProof, startEarlyProof } from "../../scripts/early-proof.mjs";
-import { makeRepo, commitAll, writeInto, sh } from "./helpers.mjs";
+import { deadPid, makeRepo, commitAll, writeInto, sh } from "./helpers.mjs";
 
 const SCRIPT = fileURLToPath(new URL("../../scripts/task-commit.mjs", import.meta.url));
 const RUN = "0123456789abcdef";
@@ -384,8 +384,7 @@ test("a proof lock whose holder has exited is taken over", () => {
   const fx = fixture();
   try {
     writeInto(fx.dir, "src/a.txt", "a1\n");
-    const dead = spawnSync(process.execPath, ["-e", "0"]).pid;
-    writeFileSync(join(fx.dir, ".devcycle/task-commit.lock"), JSON.stringify({ pid: dead, startTime: "Mon Jan  1 00:00:00 1990", hostname: "h" }));
+    writeFileSync(join(fx.dir, ".devcycle/task-commit.lock"), JSON.stringify({ pid: deadPid(), startTime: "Mon Jan  1 00:00:00 1990", hostname: "h" }));
     assert.equal(commitTask(fx).out.action, "committed");
   } finally {
     cleanup(fx);
@@ -1328,6 +1327,25 @@ test("an early proof of the committed content is the commit's proof: the gate ru
     assert.equal(rows(fx).find((r) => r.kind === "commit").proof, "early");
   } finally {
     cancelEarlyProof(fx.dir);
+    cleanup(fx);
+  }
+});
+
+test("the commit row holds the lines the commit changed, renames unpaired, and a commit found again records the same", () => {
+  const fx = fixture();
+  try {
+    writeInto(fx.dir, "docs/plan.md", PLAN.replace("- Modify: src/a.txt", "- Modify: src/a.txt, src/moved.txt, src/bin.dat"));
+    renameSync(join(fx.dir, "src/a.txt"), join(fx.dir, "src/moved.txt"));
+    writeFileSync(join(fx.dir, "src/moved.txt"), "a0\nadded\n");
+    writeFileSync(join(fx.dir, "src/bin.dat"), Buffer.from([0, 1, 2, 10, 0]));
+    const { out } = commitTask(fx);
+    assert.equal(out.action, "committed", JSON.stringify(out));
+    const row = () => rows(fx).find((r) => r.kind === "commit");
+    assert.equal(row().lines, 3, "one line deleted, two added, the binary file counted as none");
+    writeFileSync(fx.record, rows(fx).filter((r) => r.kind !== "commit").map((r) => `${JSON.stringify(r)}\n`).join(""));
+    assert.equal(commitTask(fx).out.action, "already-committed");
+    assert.equal(row().lines, 3);
+  } finally {
     cleanup(fx);
   }
 });

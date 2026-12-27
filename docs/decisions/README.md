@@ -42,6 +42,87 @@ Progress is read from the row marked `(the target)`, over every run that reached
 
 Levers and their savings: `docs/audits/2026-12-26-critical-path-profile.md` § Levers.
 
+## 2026-12-26 — The plan gate reads step commands, and the scan shares one extension set (#538, #539, #545, #686)
+
+**Decision:**
+
+- A `green-green` baseline step runs the gate or the written `**Test command:**` line. An inferred command does not count, because a shortened step would match itself.
+  Any command in step 1 may be that one, or a `capture-evidence.mjs` call, so a precheck beside it passes.
+- A repo-wide step command is only a note.
+- A `red-green` task lists its test file or says why not.
+- `--scan` and the stub rule read `SOURCE_EXTENSIONS`, while the failing blast-radius gate keeps JS/TS/Python.
+
+**Why:** #539 as filed asked for the gate alone, which contradicts the 2026-12-20 decision (#653).
+
+**Measured:** on 57 plans dated November and December 2026 the test-file rule adds no finding and the baseline rule
+adds 11, all in plans older than the 2026-12-20 rule, each an undeclared narrower baseline (assumption: local plans,
+not in the repo).
+
+**Known limits:** a script run without `run` (`yarn lint`) is not followed, and a step that runs a tool the gate
+reaches only through another script is not noted. An interpreter's script is compared without its own subcommand,
+so `python manage.py migrate` is noted beside a gate's `python manage.py test`. `deno run -A <script>` is not noted.
+
+## 2026-12-26 — A task whose only output is untracked finishes without a commit (#711)
+
+**Decision:**
+
+- **Declared, never inferred.** A plan task names its proof on an `**Untracked output:**` line. Without it, a task with nothing to commit still stops, since that usually means the work is missing.
+- **The `committed` ledger event is reused** with the outcome `no commit (untracked output)`. Every reader that decides whether a task is done keys on that event, so dependents unblock and a resume works. A new event would need every reader and a ledger format bump; an empty commit would put noise in the branch history.
+- **No gate run.** No tracked content changed, so the gate could only repeat what `HEAD` already answered. No `commit` row and no `gate-pass-clean` event claims otherwise.
+- **"No tracked file changed" means since the task was first dispatched**, by ctime, and leaves out the files of the plan's unfinished tasks. A clean-tree rule would stop on a sibling's edits and on what the user had uncommitted before the run.
+- **The plan gate also fails an undeclared task that lists only ignored files**: it is certain to stop at its commit.
+
+**Known limits:** a tracked file deleted before the run has no ctime and stops the task; an edit to an unfinished sibling's file is put down to that sibling; a submodule git shows as changed counts whenever it changed, its directory's time saying nothing about its files; a sibling task covers such a submodule only by listing it or a directory above it; a submodule nested inside one that is set to ignore its changes is not seen; the progress panel shows the task as committed.
+
+## 2026-12-26 — The git guard gets no exception for the temp root (#717, #742)
+
+**Decision:** a throwaway repository is built by a Node program in two calls, one that writes it and one that runs it. The guard gets no exception for the temp root. Denials are recorded without the command text (#742).
+
+**Why:** an exception would have to resolve `cd`, `-C`, symlinks, `GIT_DIR` and linked worktrees, and one miss reaches the user's checkout (#717).
+
+## 2026-12-26 — The Windows unit tests stay before merge, and their known flakes are fixed at the cause (#788)
+
+**Decision:** `validate.yml` keeps running the Windows unit tests on every code change before it merges, with the same shards, tiers, tree reuse and required check. The failures whose cause is known are fixed there:
+
+- Tests whose scripts read process start times get the inherited environment, without what names a session or a driver. In a nearly empty one, PowerShell can hang until its limit, 15 s for each start-time read. Having `workflows/lib/platform.js` supply a `PSModulePath` holding only Windows PowerShell's own module folder was tried and dropped: both kinds of read still hung (run 51959940496). A caller that starts the scripts in such an environment is therefore still affected.
+- A starter of the unattended driver waits up to 15 s, not 2 s, for another starter's reclaim (`scripts/drive-lock.mjs`), and tries once more when its own process query used up that wait.
+- Three kinds of test no longer depend on luck: a report and a dispatch falling in the same second, a cold process listing finishing within the leftover hook's 4 s, and an exited process's pid staying unused.
+
+**Why:** between 2026-12-13 and 2026-12-26 Windows caught three product defects before merge that Linux could not see: the commit proof ran uncommitted source, every evidence capture exited 1, and a directory in place of an advisor transcript was not reported as unreadable (a feature since removed). The first two are in the path of every gated task. Of 22 Windows-only failed shards, 14 were real and 8 flaky; another 12 shards timed out, pushed over the limit by the PowerShell hang together with the size of the suite and slow runners. The cost: in 82 runs whose first attempt was green, Windows finished a median 243 s after every other job (361 s at the 90th percentile); 22 of 114 runs with Windows tests were red for Windows alone; and at least ten commits exist only because of it. Runner time is free for a public repository.
+
+**Not chosen:**
+
+- Running Windows after the merge to `dev`: PRs would not wait, but `dev` could be red until a Windows defect is fixed.
+- Running it only for releases and weekly: a failure could come from a week of merges.
+- Dropping it: Windows support would be untested.
+- A small set of Windows tests: the three defects were in ordinary scripts, and no rule was found that would have picked their tests.
+
+**Exception to rule C-4** ([What CI must contain](#2026-12-12--what-ci-must-contain-and-how-it-is-run-576)): the `task-intake` test that a report bound for review starts the gate failed once on Windows, for a reason not found. It is neither fixed nor skipped, since a skip would lose its Windows coverage over one failure. #790 tracks it with its likely cause: `atomicWrite` fails on Windows while another process reads the file.
+
+**Corrects:** the reason in [A Windows test shard times out after 19 minutes](#2026-12-25--a-windows-test-shard-times-out-after-19-minutes-751). The shards were slow not only because the suite had grown: the PowerShell hang added to it. The 19 minutes stay until runs after this change have been measured.
+
+## 2026-12-26 — The task-size bound is estimated, enforced at the plan gate and compared at the commit (#669)
+
+Phase 2 of #669, for the bound decided in phase 1 (the entry below).
+
+**Decision:**
+
+- **Estimate early, record both.** Each task states `**Estimated lines:**`. The task cut warns about a task above the bound or unestimated, the plan gate's `taskSize` leg fails one that has no estimate, a malformed one, or one above the bound with no reason, and the run record keeps the estimate beside the committed lines, which doctor prints together.
+- **One constant** in `scripts/task-size-check.mjs`; the rule in prose is `playbooks/planning-waves.md` § Plan mechanics, and a test fails when the two numbers differ.
+- **A report, not a gate, after planning.** A commit larger than its estimate neither fails nor warns.
+- **The size is recorded at the commit**, because a squash merge drops the task commits.
+- **Older plans get no exemption:** one would also let through a new plan that forgot every estimate. A plan that reaches the gate again needs the lines added.
+
+**Why:** a bound nothing checks is not followed, and the second measurement phase 1 asked for needs the sizes on record. Checking only after drafting would find a large task once it was paid for, and correcting the next plan from past errors has no estimates to learn from yet.
+
+**How rough an estimate is:** in 372 past tasks the commit changed a median of 0.8 times the lines of the task's own plan text, half between 0.6 and 1.3 times (assumption: a one-off local scan, not in the repository).
+
+**Already ruled out by phase 1:** a file limit, a fan-out wave with an integration task, checkpoint commits, and any change to what a Files block lists.
+
+**Not measured:** planning cost, because the planning benchmark is paid.
+
+**Supersedes:** "No rule or script enforces it yet" in the phase 1 entry.
+
 ## 2026-12-26 — Read-only agents get write limits, and the browser guard acts only in a cycle or a verify (#734, #735)
 
 **Decision:**

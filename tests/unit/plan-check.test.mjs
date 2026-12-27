@@ -13,9 +13,9 @@ const SCRIPT = fileURLToPath(new URL("../../scripts/plan-check.mjs", import.meta
 const WAVE = fileURLToPath(new URL("../../scripts/wave-disjointness-check.mjs", import.meta.url));
 
 const task = (n, files) => [
-  `### Task ${n}: Thing ${n}`, "", "**Files:**", ...files.map((f) => `- Modify: ${f}`), "",
+  `### Task ${n}: Thing ${n}`, "", "**Files:**", ...files.map((f) => `- Modify: ${f}`), `- Test: tests/t${n}.test.mjs`, "",
   "**Interfaces:**", "- Consumes: nothing.", "- Produces: nothing.", "",
-  "**Dependencies:** none (completely independent)", "**Evidence:** red-green", "**Test command:** `npm run test:unit`",
+  "**Dependencies:** none (completely independent)", "**Evidence:** red-green", "**Test command:** `npm run test:unit`", "**Estimated lines:** 40",
   "**Quality constraints:** none", "**Lessons:**", "", "- [ ] step", "```js", "assert.ok(true);", "```", "",
 ].join("\n");
 const plan = (body, map = "## Dispatch Map\n\n- Wave 1: Task 1, Task 2 (file-disjoint, no dependencies)\n") =>
@@ -32,10 +32,10 @@ function run(planText, { repo = realpathSync(makeTempDir("plan-check-repo")), ar
     env: { ...process.env, DEVCYCLE_RUNS_DIR: makeTempDir("plan-check-runs"), ...env } });
 }
 
-test("a clean plan prints one ok line naming all eleven legs", () => {
+test("a clean plan prints one ok line naming all thirteen legs", () => {
   const r = run(plan(task(1, ["src/a.txt"]) + task(2, ["src/b.txt"])));
   assert.equal(r.status, 0, r.stderr);
-  assert.equal(r.stdout.trim(), "plan-check: ok — 11 leg(s): codeBlocks, briefCompleteness, blastRadius, contentCoupling, gateRules, waveDisjointness, authoredClaims, briefFacts, proportion, crossTask, gateResolve");
+  assert.equal(r.stdout.trim(), "plan-check: ok — 13 leg(s): codeBlocks, briefCompleteness, blastRadius, contentCoupling, gateRules, waveDisjointness, authoredClaims, briefFacts, proportion, crossTask, gateResolve, taskSize, untrackedOutput");
 });
 
 test("the same surface edit passes the gateRules leg in a repo with no rules file, with a note", () => {
@@ -153,7 +153,7 @@ test("a passing run summarizes each leg's notes as one count line", () => {
   assert.equal(r.status, 0, r.stderr);
   assert.match(r.stderr, COUNT_LINE);
   assert.doesNotMatch(r.stderr, /override --/);
-  assert.match(r.stdout, /^plan-check: ok — 11 leg\(s\)/);
+  assert.match(r.stdout, /^plan-check: ok — 13 leg\(s\)/);
 });
 
 test("--verbose lists every note on a passing run", () => {
@@ -209,10 +209,28 @@ const TRIPS = {
     writeInto(repo, "spec.md", "s\n");
     return run(plan(task(1, ["src/a.txt"]) + task(2, ["src/b.txt"])), { repo, args: ["--spec", join(repo, "spec.md")] });
   },
+  taskSize: () => run(plan(task(1, ["src/a.txt"]) + task(2, ["src/b.txt"]).replace("**Estimated lines:** 40\n", ""))),
   crossTask: () => run(plan(task(1, ["src/a.txt"]) + withProse(2, ["src/b.txt"], "handle edge cases"))),
   // The fixture plan's gate is `npm test`, which a repo at HEAD with no package.json cannot run.
   gateResolve: () => run(plan(task(1, ["src/a.txt"]) + task(2, ["src/b.txt"])), { repo: realpathSync(makeRepo()) }),
+  untrackedOutput: () => run(plan(task(1, ["src/a.txt"]) + task(2, ["src/b.txt"]).replace("**Estimated lines:** 40\n", "**Estimated lines:** 40\n**Untracked output:** `src/b.txt`\n"))),
 };
+
+test("a task above the size bound fails the plan and its own draft until it gives a reason", () => {
+  const large = (value) => task(2, ["src/b.txt"]).replace("**Estimated lines:** 40", `**Estimated lines:** ${value}`);
+  const failed = run(plan(task(1, ["src/a.txt"]) + large("501")));
+  assert.equal(failed.status, 1, failed.stdout);
+  assert.deepEqual([...reportingLegs(failed.stderr)], ["taskSize"], failed.stderr);
+  const passed = run(plan(task(1, ["src/a.txt"]) + large("501 — one rename, no part works alone")), { args: ["--verbose"] });
+  assert.equal(passed.status, 0, passed.stderr);
+  assert.match(passed.stderr, /^plan-check: taskSize: Task 2: 501 estimated lines, above 500: one rename/m);
+  const repo = realpathSync(makeTempDir("plan-check-draft-size"));
+  writeInto(repo, "src/b.txt", "");
+  writeInto(repo, "tasks/task-2.md", large("501"));
+  const draft = draftRun(repo, join(repo, "tasks/task-2.md"));
+  assert.equal(draft.status, 1);
+  assert.match(draft.stderr, /^plan-check: taskSize: Task 2: 501 estimated lines is above the 500-line bound/m);
+});
 
 for (const [leg, trip] of Object.entries(TRIPS)) {
   test(`a plan that trips only ${leg} fails with a finding attributed to ${leg}`, () => {
@@ -299,7 +317,7 @@ test("a red-green task creating a source file with no stub trips only briefCompl
   assert.match(r.stderr, /^plan-check: briefCompleteness: Task 2: prescribes `git rm src\/old\.mjs`/m);
 });
 
-test("--help prints every leg's check in LEGS order and the five override forms, exit 0", async () => {
+test("--help prints every leg's check in LEGS order and the six override forms, exit 0", async () => {
   const planCheck = await import("../../scripts/plan-check.mjs");
   assert.deepEqual(Object.keys(planCheck.LEG_HELP ?? {}), Object.keys(planCheck.LEGS));
   assert.ok(Object.isFrozen(planCheck.LEG_HELP));
@@ -309,15 +327,16 @@ test("--help prints every leg's check in LEGS order and the five override forms,
   const lines = r.stdout.split("\n");
   assert.match(lines[0], /^usage: plan-check\.mjs .*\[--help\]$/);
   assert.equal(lines[1], "");
-  assert.deepEqual(lines.slice(2, 13).map((l) => l.split(":")[0]), Object.keys(planCheck.LEGS));
+  assert.deepEqual(lines.slice(2, 15).map((l) => l.split(":")[0]), Object.keys(planCheck.LEGS));
   assert.match(r.stdout, /^gateRules: .*tests\/fixtures\/gate-rules\.json/m);
-  assert.equal(lines[13], "--draft: the path is one drafted task file; runs codeBlocks, briefCompleteness, gateRules, authoredClaims, briefFacts and records nothing.");
-  assert.deepEqual(lines.slice(14, 21), ["", "Overrides (each needs a reason):",
+  assert.equal(lines[15], "--draft: the path is one drafted task file; runs codeBlocks, briefCompleteness, gateRules, authoredClaims, briefFacts, taskSize, untrackedOutput and records nothing.");
+  assert.deepEqual(lines.slice(16, 24), ["", "Overrides (each needs a reason):",
     "- Blast-radius override: <changed-file> [→ <referencer>[, <referencer>…]] — <reason>",
     "- Content-coupling override: Task B → <file> (Task A) — <reason>",
     "- Gate-rule override: <trigger-file | required-file | rule-id> — <reason>",
     "- Citation override: <path> — <reason>",
-    "- Proportion override: <reason>"]);
+    "- Proportion override: <reason>",
+    "- Test-file override: <reason>"]);
 });
 
 test("--spec feeds the proportion leg; without it the state file's spec: line does", () => {
@@ -346,11 +365,11 @@ test("--draft gates one task file with the per-task legs, needs no Dispatch Map 
   const r = spawnSync(process.execPath, [SCRIPT, "--draft", join(repo, "tasks/task-1.md"), repo],
     { encoding: "utf8", cwd: repo, env: { ...process.env, DEVCYCLE_RUNS_DIR: runs } });
   assert.equal(r.status, 0, r.stderr);
-  assert.equal(r.stdout.trim(), "plan-check: ok — draft, 5 leg(s): codeBlocks, briefCompleteness, gateRules, authoredClaims, briefFacts");
+  assert.equal(r.stdout.trim(), "plan-check: ok — draft, 7 leg(s): codeBlocks, briefCompleteness, gateRules, authoredClaims, briefFacts, taskSize, untrackedOutput");
   assert.deepEqual(readdirSync(runs, { recursive: true }), [], "a draft run records no gate-ran event");
   const bad = draftRun(repo, join(repo, "tasks/task-1.md"), ["--only", "proportion"]);
   assert.equal(bad.status, 1);
-  assert.match(bad.stderr, /plan-check: --draft runs only codeBlocks, briefCompleteness, gateRules, authoredClaims, briefFacts/);
+  assert.match(bad.stderr, /plan-check: --draft runs only codeBlocks, briefCompleteness, gateRules, authoredClaims, briefFacts, taskSize, untrackedOutput/);
 });
 
 test("--draft still fails a task missing a field", () => {
@@ -360,6 +379,15 @@ test("--draft still fails a task missing a field", () => {
   const r = draftRun(repo, join(repo, "tasks/task-1.md"));
   assert.equal(r.status, 1);
   assert.match(r.stderr, /plan-check: briefCompleteness: Task 1: missing \*\*Quality constraints:\*\* field/);
+});
+
+test("--draft still fails a red-green task that lists no test file (#545)", () => {
+  const repo = realpathSync(makeTempDir("plan-check-draft-no-test"));
+  writeInto(repo, "src/a.txt", "");
+  writeInto(repo, "tasks/task-1.md", task(1, ["src/a.txt"]).replace("- Test: tests/t1.test.mjs\n", ""));
+  const r = draftRun(repo, join(repo, "tasks/task-1.md"));
+  assert.equal(r.status, 1, r.stdout);
+  assert.match(r.stderr, /plan-check: briefCompleteness: Task 1: \*\*Evidence:\*\* red-green lists no test file in \*\*Files:\*\*/);
 });
 
 test("--draft resolves a path a sibling task file creates or the draft's Consumes (Task N) line names", () => {

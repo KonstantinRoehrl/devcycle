@@ -6,7 +6,7 @@ import { readFileSync, statSync } from "node:fs";
 import { capturePaths, implementerDispatches, readCapture, writtenSince } from "./capture-evidence.mjs";
 import { unfinishedAttempts } from "./dispatch-health.mjs";
 import { fileChanges } from "./gate-paths.mjs";
-import { taskFiles } from "./task-ledger.mjs";
+import { taskFiles, taskOutput } from "./task-ledger.mjs";
 
 export const NOTE_MARKER = "<!-- devcycle:earlier-attempt -->";
 export const MESSAGE_MAX = 600;
@@ -45,7 +45,7 @@ function uncommitted(root, ledgerPath, task) {
   if (!files) return { changes: null, lines: ["- No plan names this task's files: run `git status` to see what is uncommitted."] };
   let changes;
   try {
-    changes = fileChanges(root, files);
+    changes = fileChanges(root, files, { output: taskOutput(ledgerPath, task) });
   } catch {
     return { changes: null, lines: ["- The uncommitted files could not be listed: run `git status`."] };
   }

@@ -9,7 +9,8 @@
 // writes the same status when the green gate rejects round 3's acceptance.
 // A rejection also cancels the task's early gate proof (scripts/early-proof.mjs).
 // Given task-commit.mjs's --plan, --test-cmd and --subject, an accepted verdict commits in the same
-// call, and the result is the commit's with this verdict under `verdict`.
+// call, and the result is the commit's with this verdict under `verdict`. A task that declares its output
+// untracked is recorded by that call without a commit, gate or trailer.
 // Contract: references/ledger.md § Task scripts.
 import { existsSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";

@@ -3,7 +3,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { isPollLoop, pollDenyTail, POLL_DENY_TAIL, REVIEWER_POLL_DENY_TAIL } from "../../hooks/lib/poll-guard.mjs";
 import { fileURLToPath } from "node:url";
@@ -139,10 +139,25 @@ test("an agent that is not devcycle's may not poll inside an open cycle (#732)",
   assert.doesNotMatch(refusal, /\bgit\b/);
 });
 
+// The bound is the guard's own configured timeout, past which `onFailure: block` refuses the command. It
+// is held against CPU time, since a loaded machine stretches the wall clock but not the hook's work.
+const HOOK_TIMEOUT_MS = 1000 * JSON.parse(readFileSync(new URL("../../hooks/hooks.json", import.meta.url), "utf8"))
+  .hooks.PreToolUse.flatMap((entry) => entry.hooks).find((h) => h.command.includes("block-destructive-git")).timeout;
+const REPORT_CPU = "data:text/javascript,process.on('exit',()=>{const u=process.cpuUsage();process.stderr.write('cpu-us='+(u.user+u.system))})";
+
 test("a 200 KB command full of loop keywords gets the hook's answer within seconds", () => {
   const command = "while a; do b; ".repeat(14_000);
   assert.ok(command.length >= 200_000);
-  assert.equal(hook("devcycle:implementer", command, { timeout: 5_000 }), null);
+  const r = spawnSync(process.execPath, ["--import", REPORT_CPU, HOOK], {
+    input: JSON.stringify({ agent_type: "devcycle:implementer", cwd: process.cwd(), tool_input: { command } }),
+    encoding: "utf8",
+    timeout: 60_000, // only ends a hang
+  });
+  assert.equal(r.signal, null, "the hook hung");
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(r.stdout, "", "a loop that never sleeps is allowed");
+  const cpuMs = Number(/cpu-us=(\d+)$/.exec(r.stderr)?.[1]) / 1000;
+  assert.ok(cpuMs < HOOK_TIMEOUT_MS, `the hook used ${cpuMs} ms of CPU; its timeout is ${HOOK_TIMEOUT_MS} ms`);
 });
 
 test("a reviewer's poll-loop denial names the foreground form, never capture-evidence", () => {
@@ -158,4 +173,56 @@ test("pollDenyTail picks the implementer's tail only for the implementer", () =>
   assert.equal(pollDenyTail("devcycle:implementer"), POLL_DENY_TAIL);
   for (const origin of ["devcycle:task-reviewer", "red-team-reviewer", "devcycle:spec-reviewer"])
     assert.equal(pollDenyTail(origin), REVIEWER_POLL_DENY_TAIL, origin);
+});
+
+test("a shift, or a redirect glued to a heredoc's delimiter, does not hide the loop behind it (#742)", () => {
+  for (const c of [
+    "echo $((n << 1))\nwhile true; do sleep 5; done",
+    "x=$(( (n + 1) << 2 ))\nuntil test -f x; do sleep 5; done",
+    "((n <<= 1))\nwhile true; do sleep 5; done",
+    "cat <<EOF>out.txt\nhi\nEOF\nwhile true; do sleep 5; done",
+    "cat <<'EOF'>>out.txt\nhi\nEOF\nwhile true; do sleep 5; done",
+    "cat <<-EOF>out.txt\n\thi\n\tEOF\nwhile true; do sleep 5; done",
+    "cat << EOF>out.txt\nhi\nEOF\nwhile true; do sleep 5; done",
+  ]) assert.equal(isPollLoop(c), true, c);
+  for (const c of [
+    "echo $((n << 1))\nsleep 5",
+    "cat <<EOF>poll.sh\nwhile true; do sleep 5; done\nEOF",
+    "cat <<'E>F'\nwhile true; do sleep 5; done\nE>F",
+  ]) assert.equal(isPollLoop(c), false, c);
+});
+
+test("an arithmetic for loop with no condition never ends, so its sleep is a poll (#742)", () => {
+  for (const c of ["for ((;;)); do sleep 5; done", "for (( ; ; )); do sleep 5; done", "for ((i=0;;i++)); do sleep 5; done", "for((;;)); do sleep 5; done", "for ((;;))\ndo\n  sleep 5\ndone"])
+    assert.equal(isPollLoop(c), true, c);
+  for (const c of ["for ((i=0;i<3;i++)); do sleep 5; done", "for ((i=0; i < (1 << 2); i++)); do sleep 5; done", "for ((;;)); do echo x; done", "for i in 1 2; do sleep 5; done"])
+    assert.equal(isPollLoop(c), false, c);
+});
+
+test("a while loop that only reads its input is bounded by it; any other read loop still waits (#742)", () => {
+  for (const c of [
+    'while read f; do curl -s "$f"; sleep 1; done < urls.txt',
+    'while IFS= read -r f; do sleep 1; done < urls.txt',
+    'cat urls.txt | while read -r a b; do sleep 1; done',
+    "while read f\ndo\n  sleep 1\ndone < urls.txt",
+  ]) assert.equal(isPollLoop(c), false, c);
+  for (const c of [
+    "while ! read f; do sleep 1; done < pipe",
+    "until read f; do sleep 1; done < pipe",
+    "while read f < state; do sleep 1; done",
+    "while read f <state; do sleep 1; done",
+    "while read f || true; do sleep 1; done < urls.txt",
+    "while read f; true; do sleep 1; done < urls.txt",
+    "while true; do read f; sleep 1; done < urls.txt",
+    "while read f; do until test -f \"$f\"; do sleep 1; done; done < urls.txt",
+    "while true; do while read f; do sleep 1; done < urls.txt; done",
+  ]) assert.equal(isPollLoop(c), true, c);
+});
+
+test("a 200 KB command of shifts and parentheses is scanned within seconds (#742)", () => {
+  for (const c of ["echo $((".repeat(30_000), "for ((".repeat(30_000), "cat <<EOF>x; ".repeat(15_000)]) {
+    const started = Date.now();
+    isPollLoop(c);
+    assert.ok(Date.now() - started < 2_000, c.slice(0, 20));
+  }
 });

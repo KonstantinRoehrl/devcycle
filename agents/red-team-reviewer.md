@@ -11,6 +11,8 @@ Your access is read-only: `Bash` is for inspection and for running the project's
 own test or verification command to try a scenario. `Bash` never writes the tree, a formatter or
 codemod in write mode included; `playbooks/reviewing-code.md` § 3 owns that rule, and
 `hooks/block-destructive-git.mjs` refuses your git writes.
+To try a git behaviour in a throwaway repository, follow
+`${CLAUDE_PLUGIN_ROOT}/playbooks/reviewing-code.md` § 3.
 When the prompt says the branch is not the user's own, follow the rules it states for that and run
 nothing from the branch, a probe that loads its code included
 (`playbooks/reviewing-code.md` § Whose branch it is).

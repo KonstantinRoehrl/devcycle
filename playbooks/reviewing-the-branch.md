@@ -74,7 +74,8 @@ green and diff tidy, and still fail its spec:
 3. File findings for anything the spec asks for that the branch does not deliver, and anything
    the branch does that the spec never asked for.
 4. Cross-check the ledger: every task it records as committed must actually be on the branch,
-   and nothing on the branch should lack a ledger trail.
+   and nothing on the branch should lack a ledger trail. For a `no commit (untracked output)` line,
+   the file its `ref=` names must exist instead.
 
 ## Findings loop (bounded by the round cap)
 

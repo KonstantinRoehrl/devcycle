@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { execFile, spawn, spawnSync } from "node:child_process";
 import { setTimeout as sleep } from "node:timers/promises";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
+import { deadPid } from "./helpers.mjs";
 import platform from "../../workflows/lib/platform.js";
 import { readRecord, startProcess, stopAll, waitReady } from "../../scripts/on-device-launch.mjs";
 
@@ -117,7 +118,7 @@ test("waitReady refuses both or neither of url and logMatch", async () => {
 
 test("stopAll counts a recorded process that already exited as gone, and removes the record", async () => {
   const dir = makeTempDir("on-device-launch-");
-  const { pid } = spawnSync(process.execPath, ["-e", ""], { windowsHide: true });
+  const pid = deadPid();
   mkdirSync(join(dir, ".devcycle"));
   writeFileSync(join(dir, RECORD), JSON.stringify({
     processes: [{ pid, cmd: "true", log: ".devcycle/on-device-launch-1.log", startedAt: "2026-10-24T00:00:00Z", target: emptyGroup(pid) }],
@@ -336,7 +337,7 @@ test("waitReady fails at once, with the log tail, when the launcher exited non-z
 
 test("waitReady fails at once when the launch leader is gone and left no exit status (killed by a signal)", async () => {
   const dir = makeTempDir("on-device-launch-");
-  const { pid } = spawnSync(process.execPath, ["-e", ""], { windowsHide: true });
+  const pid = deadPid();
   writeRecord(dir, [{ pid, cmd: "x", log: ".devcycle/on-device-launch-1.log", exit: ".devcycle/on-device-launch-1.exit", startedAt: "2026-10-24T00:00:00Z", target: emptyGroup(pid) }]);
   const r = await waitReady({ dir, url: `http://127.0.0.1:${await closedPort()}/`, timeoutMs: 10000, intervalMs: 50 });
   assert.equal(r.ready, false);

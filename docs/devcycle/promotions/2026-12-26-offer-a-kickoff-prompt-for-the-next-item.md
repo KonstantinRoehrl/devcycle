@@ -1,0 +1,14 @@
+# Offer a kickoff prompt for the next item
+- promotion-type: doc-edit
+- cluster-signature: novel:next-item-kickoff-prompt|5 occurrences|3 sessions
+- files-touched: ~/.claude/devcycle/learnings (personal store)
+- affected-files: **
+- landed: 2026-12-26
+- commit: 
+- plugin-version: 0.41.9
+- sourced-from-memory: false
+- culprit-id: novel:next-item-kickoff-prompt
+- rung: r2
+- audience: just-me
+- verify: journal-recurrence
+- aliases: 

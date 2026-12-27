@@ -13,8 +13,8 @@ holds: the stage enum in `commands/cycle.md` is the single source of truth and
 `commands/continue.md` handles every stage in it; every
 `${CLAUDE_PLUGIN_ROOT}/playbooks/…` path named anywhere in the surface resolves to a file
 that ships; the state file and ledger fixtures parse at every stage; each bounded loop
-declares a cap; a `committed` ledger event carries the green gate's outcome; and no workflow
-pushes the release branch directly.
+declares a cap; a `committed` ledger event carries the green gate's outcome, or `no commit
+(untracked output)` for a task that ran no gate; and no workflow pushes the release branch directly.
 
 **What it does not do:** it does not exercise model behaviour. Nothing in it proves a stage
 produces good output, that an interview actually batches its questions, or that a stop gate
@@ -142,7 +142,7 @@ runs the commands marked CI below. The ones marked local never run there, so a r
 catch them for you — `doctor.mjs` above all:
 
 ```
-node scripts/validate.mjs             # manifests, command/skill frontmatter, description budget, routing table (incl. description/consequence parity), fences, cross-references (checks 4, 40, 41), tracked docs the ignore rules veto — CI
+node scripts/validate.mjs             # manifests, command/skill frontmatter, description budget, routing table (incl. description/consequence parity), fences, cross-references (checks 4, 40, 41), tracked docs the ignore rules veto, leftover merge markers — CI
 node scripts/redaction-check.mjs      # no machine paths, session ids, or deny-listed terms — CI
 node scripts/duplication-check.mjs    # duplicated prose across commands/skills/playbooks/agents/references, and within a file — CI
 node scripts/temp-dir-check.mjs       # temp dirs created outside makeTempDir, which owns removing them — CI

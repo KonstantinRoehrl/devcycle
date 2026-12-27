@@ -574,10 +574,6 @@ const STAYS_DENIED_ON_THE_MAIN_THREAD = [
   "cat <<'EOF' > f\ngit stash\nEOF\ngit -c alias.x='!sh f' x",
   "cat > s.sh <<'EOF'\ngit stash\nEOF\n./s.sh",
   "node \"${CLAUDE_PLUGIN_ROOT}/scripts/task-dispatch.mjs\" --run r --task 3 --role implementer <<'EOF' | sh\ngit stash\nEOF",
-  // A quoted heredoc inside a substitution is never data — `git $(cat <<'EOF' …)` would take its
-  // subcommand from it — so the commit-message idiom that names stash stays denied; write the
-  // message with `cat > <file> <<'EOF'` and commit it with `git commit -F <file>` in a second call.
-  "git commit -m \"$(cat <<'EOF'\nfix: never run git stash during a cycle\nEOF\n)\"",
   "cat <<$'EOF'\nx\nEOF\ngit stash\n$EOF",
   "cat <<$\"EOF\"\nx\nEOF\ngit stash\n$EOF",
   "cat <<\"E\\\\OF\"\nx\nE\\OF\ngit stash\nE\\\\OF",
@@ -2258,7 +2254,7 @@ test("a denial for a program in a heredoc names what may start processes and the
   assert.match(printed, /may start processes \(the import of `sqlite3`\)/);
   assert.match(printed, /names `git reset --hard`, a git a dispatch may not run/);
   assert.doesNotMatch(printed, /run destructive git/);
-  assert.match(why(heredoc("python3 -", "import os\nos.system('git stash list')")), /\(`os\.system`\).*names `git stash list`/);
+  assert.match(why(heredoc("python3 -", "import os\nos.system('git stash pop')")), /\(`os\.system`\).*names `git stash pop`/);
   assert.match(why(heredoc("perl", "system(\"git reset --hard\");")), /Perl or Ruby.*names `git reset --hard`/);
 });
 
@@ -3031,6 +3027,27 @@ test("a heredoc a shell may run beside a message stays judged (#732)", () => {
     decideAll("deny", [piped("git commit -F -", "a message"), piped("cat", body, "'EOF'", " | gh pr create -F -"), piped("gh pr create -F -", "$(git push)", "EOF")], (cmd) => decide(origin, cmd));
 });
 
+test("a substitution in a redirection does not hide the shell that runs the body (#732)", () => {
+  const body = "git reset --hard";
+  mainThread("deny", [
+    piped("2>$(echo /dev/null) bash 2>$(echo /dev/null) -s git commit -F -", body),
+    piped("2>`echo /dev/null` bash 2>`echo /dev/null` -s git commit -F -", body),
+  ]);
+});
+
+test("a substitution the shell expands once the message is its input keeps the body judged (#732)", () => {
+  const body = "git reset --hard";
+  mainThread("deny", [
+    piped("A=$(bash) git commit -F -", body),
+    piped("git commit -F -", body, "'EOF'", " 2>$(bash)"),
+    piped("git commit -F -", body, "'EOF'", ' >"$(bash)"'),
+    piped("cat", body, "'EOF'", ' | git commit -F - -m "$(sh)"'),
+    piped("cat", body, "'EOF'", " | { git commit -F -; } 2>$(bash)"),
+  ]);
+  // Expanded before the message is read, so it cannot run it.
+  mainThread("allow", [piped('git commit -m "$(date)" -F -', body)]);
+});
+
 // A refusal names what passes (#732): the cause is the option or assignment the git reads without, never its
 // harmless subcommand.
 test("a dispatch refused a read for an option or an assignment is told which to drop (#732)", () => {
@@ -3052,12 +3069,14 @@ test("a dispatch refused a read for an option or an assignment is told which to 
     ["git tag v1", /`git tag -l <pattern>` lists/],
     ["git worktree add x", /`git worktree list` reads/],
     ["git archive -o f HEAD", /`git archive <tree>` to standard output reads/],
+    ["git stash pop", /`git stash list` and `git stash show` read/],
+    ["GIT_PAGER=less git stash", /`git stash list` and `git stash show` read/],
   ]) {
     assert.match(reason(command), said, command);
     assert.doesNotMatch(reason(command), /destructive/, command);
   }
   // Dropping the option would not make these pass, so it is not offered.
-  for (const command of ["git -c a.b=c reset --hard", "GIT_PAGER=less git stash", "git checkout --output=x"]) {
+  for (const command of ["git -c a.b=c reset --hard", "GIT_PAGER=less git clean -fd", "git checkout --output=x"]) {
     assert.match(reason(command), /may not run destructive\/ambiguous git/, command);
     assert.doesNotMatch(reason(command), /leave it out/, command);
   }
@@ -3130,4 +3149,85 @@ test("a cycle refusal's way out fits the command refused (#732)", () => {
   }
   mainThread("deny", ["git rm --cached --no-cached a.txt", "git reset -p --no-patch HEAD~1"], cwd);
   mainThread("allow", ["git reset -p HEAD~1", "git reset --patch main", "git rm --cached -r -- $dir", "git rm --cached -r \"$dir\""], cwd);
+});
+
+// The plain reads #742 lists; each neighbour that writes stays denied.
+test("a dispatch may run the plain reads that were denied by name (#742)", () => {
+  reviewer("allow", [
+    "git --version", "git version", "git stash list", "git stash list -n 3", "git stash show", "git stash show -p", "git stash show -p stash@{1}",
+    "git config user.name", "git config --get-regexp '^user'", "git config --global user.name", "git remote get-url origin", "git remote get-url --push origin",
+    "git reflog -n 5", "git reflog --date=iso", "git range-diff main...topic", "git range-diff main old new", "git diff-files --name-only", "git cherry -v main",
+    "git show-branch", "git show-branch main topic", "git count-objects -v", "git verify-commit HEAD", "git stash list | head -3", "echo \"$(git stash list)\"",
+  ]);
+  reviewer("deny", [
+    "git", "git --version --exec-path=/tmp/x status", "git stash", "git stash push", "git stash pop", "git stash drop", "git stash clear", "git stash $X", "git stash \"$X\"",
+    "git stash show -p --output=x", "git stash list --output=x", "git config user.name x", "git config --unset user.name", "git config edit", "git config --edit",
+    "git config --get-regexp '^user' --unset", "git config $X", "git remote set-url origin x", "git remote get-url origin; git remote remove origin",
+    "git reflog expire --all", "git reflog delete HEAD@{0}", "git reflog -n 5 --output=x", "git range-diff --output=x a b c", "git diff-files --output=x",
+    "git verify-pack x", "git cherry-pick main", "git show-branch --output=x",
+  ]);
+});
+
+// bash closes a group with `}` only where a command starts: behind a setting's name it is the value written.
+test("a `}` behind a setting's name is not dropped as a group's closer (#742)", () => {
+  reviewer("deny", ["{ :; }; git config core.hooksPath }", "{ :; }; git config user.name }", "{ :; }; git config --global user.name }", "{ git config user.name }"]);
+  reviewer("allow", ["{ git config user.name; }", "{ git config --get user.name; }", "{ :; }; git config --get user.name }", "(git config user.name)"]);
+});
+
+// The commit and pull request spelling Claude Code itself uses: a bare `cat` hands a quoted heredoc to the
+// option that takes the text, so the body is a message, as one on standard input is.
+const passed = (command, body, { quote = "'EOF'", after = "" } = {}) => `${command}"$(cat <<${quote}\n${body}\nEOF\n)"${after}`;
+test("a quoted heredoc that cat hands to a message option is text on the main thread (#742)", () => {
+  const { cwd } = sharedCheckout();
+  const bodies = ["fix: handle the git stash list", "Stops git stash from running\n\ngit stash pop\ngit reset --hard", "a `git stash` and a $(git stash) in the text"];
+  const takes = ["git commit -m ", "git commit -am ", "git commit --message ", "git commit --message=", "git -C . commit -m ", "git tag -a v1 -m ", "git notes add -m ",
+    "gh pr create --title x --body ", "gh pr create -t x -b ", "gh pr edit 1 --body ", "gh pr comment 1 --body=", "gh issue create --title x --body ", "gh release create v1 --notes "];
+  for (const body of bodies) mainThread("allow", takes.map((command) => passed(command, body)), cwd);
+  mainThread("allow", [
+    passed("git commit -m ", bodies[0], { after: " && git log -1" }), passed("git commit -m ", bodies[0], { quote: "\"EOF\"" }), passed("git commit -m ", bodies[0], { quote: "\\EOF" }),
+    `${passed("git commit -m ", bodies[0])} -m "$(cat <<'EOF'\nmore on git stash\nEOF\n)"`,
+  ], cwd);
+  mainThread("deny", [
+    // The text reaches something that may run it, or is no message.
+    passed("eval ", "git stash"), passed("bash -c ", "git stash"), passed("sh -c ", "git stash"), passed("ssh host ", "git stash"), passed("git ", "stash"), passed("git -c alias.x=", "!git stash", { after: " x" }),
+    passed("git commit -m x && eval ", "git stash"), passed("git commit -m ", bodies[0], { after: " && git stash" }), passed("git commit ", "git stash"),
+    "git commit -m $(cat <<'EOF'\ngit stash\nEOF\n)",
+    // The heredoc is not all the substitution holds, or the shell fills it in.
+    "git commit -m \"$(cat <<'EOF' | sh\ngit stash\nEOF\n)\"", "git commit -m \"$(cat <<'EOF'\nx\nEOF\ngit stash)\"", "git commit -m \"$(bash <<'EOF'\ngit stash\nEOF\n)\"",
+    "git commit -m \"$(cat <<'EOF' > s.sh\ngit stash\nEOF\n)\"; sh s.sh", passed("git commit -m ", "$(git stash)", { quote: "EOF" }),
+    // The options hand the text on, or something else on the line still stashes.
+    passed("git commit -e -m ", "git stash"), "GIT_EDITOR=sh " + passed("git commit -m ", "git stash"),
+  ], cwd);
+});
+
+// bash 3.2, the /bin/bash and /bin/sh of macOS, counts parentheses and quotes through a heredoc inside `$(…)`:
+// a stray `)` ends the substitution there, and what follows it runs.
+test("a message body that could end its substitution early is not text (#742)", () => {
+  const { cwd } = sharedCheckout();
+  const commits = (bodies) => bodies.map((body) => passed("git commit -m ", body));
+  mainThread("allow", commits(["fix: handle git stash (#742)", "fix(guard): let (git stash list (and show)) through"]), cwd);
+  const ends = ["x)", "x\nEOF)", "\"(\" x)", "\\(x)"].map((start) => `${start}"; git stash; : "$(echo`);
+  mainThread("deny", commits([...ends, "a) git stash\nb) git stash list"]), cwd);
+});
+
+test("an ordinary parenthesis wrapped across lines leaves a message body text (#742)", () => {
+  const { cwd } = sharedCheckout();
+  mainThread("allow", [
+    "The guard (which reads text,\nnot shell) denied git stash.", "git stash (a (b\nc)\nd) is refused", "(closes #742,\nand more) on git stash",
+    "# git stash\n\nThe list (git stash\n# (list) and show\nare reads) passes",
+  ].map((body) => passed("git commit -m ", body)), cwd);
+});
+
+// bash 3.2 reads no parenthesis in a comment, so a `(` behind a `#` pairs only with a `)` on its own line, a
+// line a backslash continues included.
+test("a parenthesis the shell may not count cannot pair with a `)` on a later line (#742)", () => {
+  const { cwd } = sharedCheckout();
+  const starts = ["# (\n)", "x # (\n\n)", "x\t# (\n)", "# \\\n(\n)", "(a\n# )\nb)", "' (\n' )", "\" (\n\" )", "` (\n` )", "\\(\n)", "(${x)}\n)", "(x\n))"];
+  mainThread("deny", starts.map((start) => passed("git commit -m ", `${start}"; git stash; : "$(echo`)), cwd);
+});
+
+test("the same message passes under a live driver lock, and what moves the branch does not (#742)", () => {
+  const cwd = drivenDir({ live: true });
+  mainThread("allow", [passed("git commit -m ", "fix: stop git reset and git switch"), passed("gh pr create --body ", "Refuses git clean -fd")], cwd);
+  mainThread("deny", [passed("git commit -m ", "x", { after: " && git reset --hard" }), passed("sh -c ", "git switch main")], cwd);
 });

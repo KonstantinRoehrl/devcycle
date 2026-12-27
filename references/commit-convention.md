@@ -59,6 +59,8 @@ Its `task-verdict.mjs` call carries those flags, so an accepted verdict commits 
 script alone is the route for calling again and for a review loop the user decided.
 `--narrow-test-cmd` and `--book-held` are for the script called alone after a held gate; what they
 write is `references/ledger.md` § Task scripts'.
+A task with an `**Untracked output:**` line gets no commit; what the script records instead is that
+section's too.
 It commits the task's changed `**Files:**` under § Scoping the commit with the subject as given, and
 adds `Devcycle-Task: <run-id>/<task-id>` to git's trailer block after any `--trailers` the convention
 carries, such as `Co-Authored-By:`. A trailer, because the subject is the repo's convention; the run

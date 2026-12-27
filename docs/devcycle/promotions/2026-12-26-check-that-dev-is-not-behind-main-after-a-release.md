@@ -1,0 +1,14 @@
+# Check that dev is not behind main after a release
+- promotion-type: contradiction-resolution
+- cluster-signature: novel:release-verify-step-unsatisfiable-after-squash|1 occurrences|2 sessions
+- files-touched: .claude/skills/release/SKILL.md
+- affected-files: **
+- landed: 2026-12-26
+- commit: e948e435
+- plugin-version: 0.41.9
+- sourced-from-memory: false
+- culprit-id: novel:release-verify-step-unsatisfiable-after-squash
+- rung: r1
+- audience: repo-devs
+- verify: journal-recurrence
+- aliases: 

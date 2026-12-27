@@ -4,9 +4,8 @@
 import { mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { hostname } from "node:os";
-import { spawnSync } from "node:child_process";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
-import { makeRepo, sh, writeInto } from "./helpers.mjs";
+import { deadPid, makeRepo, sh, writeInto } from "./helpers.mjs";
 import { waveSetup } from "../../scripts/wave-setup.mjs";
 import { installedVersion } from "../../scripts/verification.mjs";
 import { DRIVE_LOCK_REL, acquireDriveLock, driveTokenHash, releaseDriveLock } from "../../scripts/drive-lock.mjs";
@@ -113,8 +112,7 @@ export function ended(c, end) {
 }
 // A lock naming this state file whose process is gone: a driver killed outright, or one a reboot ended.
 export function deadLock(c) {
-  const { pid } = spawnSync(process.execPath, ["-e", ""]);
-  writeInto(c.repo, DRIVE_LOCK_REL, JSON.stringify({ pid, startTime: "Tue Oct 13 09:00:00 2026", hostname: hostname(), state: c.statePath,
+  writeInto(c.repo, DRIVE_LOCK_REL, JSON.stringify({ pid: deadPid(), startTime: "Tue Oct 13 09:00:00 2026", hostname: hostname(), state: c.statePath,
     log: join(c.repo, ".devcycle", "drive.log"), tokenHash: null }) + "\n");
   return c;
 }
