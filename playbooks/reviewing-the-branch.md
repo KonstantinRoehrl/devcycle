@@ -126,7 +126,7 @@ green and diff tidy, and still fail its spec:
    ```
 
    where `<count>` is the number of earlier fixes of this same finding that failed: the re-review
-   still raised it, or the fix's green gate came back red (`0` for a finding's first fix).
+   still raised it, or the fix turned its round's gate red (`0` for a finding's first fix).
    Pass the printed `dispatch` as the Agent tool's `model` (no override only when it is `null`) and,
    unless the printed `effort` is `inherit`, that as its `effort`.
 
@@ -137,7 +137,20 @@ green and diff tidy, and still fail its spec:
    `medium` findings to be left in this review, carry them over and log
    `task=branch event=user-decision outcome=medium findings carried over`.
 3. **Rounds 2..N are narrow.** The fix-dispatch brief never instructs the implementer to
-   commit; the coordinator commits each fix on receipt. Once it has, re-run the same engine
+   commit; the coordinator commits each fix on receipt. **Each fix round is proven once.** With the
+   round's fixes committed, start its whole gate in the background, `<n>` being the round whose findings were fixed:
+
+   ```bash
+   node "${CLAUDE_PLUGIN_ROOT}/scripts/fix-round-gate.mjs" --round <n> --plan <the plan's path>
+   ```
+
+   With no plan, give the repo's whole gate as `--cmd "<gate>"` instead. Never type the gate by hand,
+   run it per fix or wait for the machine's load to drop first. The next round closes only once its
+   `action` is in: `green` (`reused` when that commit was already proven); `red`, an open blocking
+   finding of that round, whose fix brief names the `evidence` file; `unrunnable`, the user decides;
+   `busy`, a call for this checkout is still running, so call again once it returns.
+
+   Beside the gate, re-run the same engine
    over the fix diff — `<this round's pre-fix HEAD>..<the fix commit>`, never an earlier
    execution-stage commit — not a fresh whole-branch pass. Round 1 already covered the branch.
    The previous round's findings are re-checked through
@@ -146,7 +159,7 @@ green and diff tidy, and still fail its spec:
    When the fixes changed nothing there is no diff, so no lens runs and the refutation reader
    alone judges the carried findings; it still counts as a round. A carried finding that comes back
    refuted is listed as fixed after a commit meant to fix it, and as refuted without one.
-4. The loop ends as soon as a round leaves no blocking or `medium` finding open: verdict
+4. The loop ends as soon as a round leaves no blocking or `medium` finding open, a red gate included: verdict
    `resolved`, with any residue listed as carry-overs in the handoff. A `medium` finding the user
    asked to leave is such residue, not an open finding, here and in 5's table. Never close the gate on
    "fixed" without the re-review.

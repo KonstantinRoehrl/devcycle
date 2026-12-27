@@ -5,6 +5,14 @@ reversal have somewhere to point. Newest first. Each entry: the decision, why, a
 supersedes. Historical documents (the dry-run report, platform notes, the founding spec)
 are evidence of their moment — they get a forward pointer here, never a rewrite.
 
+## 2026-12-27 — One whole gate per review-fix round, run by a script (#812)
+
+**Decision:** in branch review the coordinator commits a round's fixes and proves the round's last commit once, with `scripts/fix-round-gate.mjs`, beside the narrow re-review. The gate is not run per fix, not typed by hand and not run again on a commit already proven green. A red gate keeps the round open like a blocking finding.
+
+**Why:** over 38 finished cycles these gates, typed by hand, were the largest group of test time outside a gate call: about 4 of 13.3 path hours, one cycle running the gate of its first fix four times (figures on #812). `playbooks/reviewing-the-branch.md` named the gate but no command for it.
+
+**What is given up:** a fix commit in the middle of a round is not proven on its own. No round closes, and the stage does not end, on an unproven commit.
+
 ## 2026-12-27 — Implementers and reviewers run no whole suite or gate of their own (#812)
 
 **Decision:** outside an evidence capture they run the task's own test command or the test files the change reaches. `references/evidence.md` § How wide to test owns the rule, and the brief says whose run the gate is. It is a written rule; no hook refuses a wide run.

@@ -289,6 +289,7 @@ test("commands are classed by what they run", () => {
     [`S="${PLUGIN}/scripts" && node "${"${S}"}/capture-evidence.mjs" --task 1`, "gate"],
     ["P=/repo; node $P/scripts/task-verdict.mjs", "other shell"],
     [`node ${PLUGIN}/scripts/task-dispatch.mjs --capture-cmd "node --test tests/unit/a.test.mjs"`, "devcycle script"],
+    [`node ${PLUGIN}/scripts/fix-round-gate.mjs --round 1 --plan p.md`, "gate"],
   ]) assert.equal(classifyCommand(command), label, command);
 });
 
@@ -298,6 +299,11 @@ test("a test run carries how wide it was, and no other call does", () => {
     return lane(t, "session-1").calls[0].width;
   };
   assert.deepEqual(["npm test", "node --test tests/unit/a.test.mjs", "npm run build", "ls"].map(widthOf), ["whole", "named", "none", null]);
+});
+
+test("a fix round's gate call is recorded as gate proof", () => {
+  const t = buildTimeline(only([prompt(0), req(0, "r"), use(5, "r", 0, "c", "Bash", { command: `node ${PLUGIN}/scripts/fix-round-gate.mjs --round 1 --plan p.md` }, 2000), res(60, "c")]));
+  assert.deepEqual(lane(t, "session-1").inputs.map((i) => [i.record, i.script]), [["verdict and gate proof", "fix-round-gate"]]);
 });
 
 test("tool input is split by what the call writes", () => {
