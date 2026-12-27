@@ -31,7 +31,8 @@ function twoCheckouts() {
   writeInto(repo, ".devcycle/ledger.md", "Plan: `docs/plan.md`\n");
   writeInto(repo, `.devcycle/stage-log/${RUN}.jsonl`, "{}\n");
   writeInto(repo, ".devcycle/briefs/1.md", "brief\n");
-  return { repo, parent, wt: realpathSync(wt), statePath };
+  writeInto(repo, ".devcycle/request.md", "the request of a delegated cycle");
+  return{ repo, parent, wt: realpathSync(wt), statePath };
 }
 const cleanup = (...dirs) => dirs.forEach((d) => rmSync(d, { recursive: true, force: true }));
 
@@ -41,7 +42,7 @@ test("without --confirm it lists the move and writes nothing", () => {
     const r = move("--state", c.statePath, "--to", c.wt);
     assert.equal(r.status, 0, r.stderr);
     assert.equal(r.out.dryRun, true);
-    assert.deepEqual(r.out.moved.sort(), ["briefs/1.md", "ledger.md", `stage-log/${RUN}.jsonl`, "state.md"]);
+    assert.deepEqual(r.out.moved.sort(), ["briefs/1.md", "ledger.md", "request.md", `stage-log/${RUN}.jsonl`, "state.md"]);
     assert.deepEqual(r.out.copiedArtifacts, ["docs/superpowers/specs/s.md"]);
     assert.equal(existsSync(join(c.wt, ".devcycle")), false);
     assert.equal(existsSync(c.statePath), true);

@@ -159,3 +159,37 @@ test("a spec row naming a path with a malformed approval, or a missing spec, is 
     for (const d of [malformed, missing]) rmSync(d, { recursive: true, force: true });
   }
 });
+
+const DELEGATED = '- delegated: triage, brainstorm — "Judge for yourself, including approval of the spec."';
+const WITHDRAWN = "- delegated: withdrawn 2026-12-27T20:00:00Z";
+const delegatedAt = (stage, rows, spec = "docs/spec.md") => {
+  const dir = makeTempDir("stage-entry-delegated-");
+  writeInto(dir, "docs/spec.md", "# Spec\n");
+  writeInto(dir, "docs/plan.md", "# Plan\n");
+  writeInto(dir, ".devcycle/state.md", ["# devcycle state", `- stage: ${stage}`, `- spec: ${spec}`, "- plan: docs/plan.md", ...rows, ""].join("\n"));
+  return dir;
+};
+
+test("a delegated cycle is refused the short path until the delegation is withdrawn (#722)", () => {
+  for (const [rows, status] of [[[DELEGATED], 1], [["- delegated: triage"], 1], [[WITHDRAWN], 0], [[], 0]]) {
+    const r = runCli(["fast-path"], delegatedAt("scoping", rows));
+    assert.equal(r.status, status, r.stderr + r.stdout);
+    if (status) assert.match(r.stderr, /^stage-entry: a delegated cycle takes no short path/m);
+  }
+});
+
+test("a delegated cycle enters execution only on the user's plan approval (#722)", () => {
+  const spec = `docs/spec.md (spec approved ${sha8("# Spec\n")} by agent)`;
+  assert.match(runCli(["execution"], delegatedAt("execution", [DELEGATED], spec)).stderr, /^stage-entry: delegated cycle: the user has not approved the plan/m);
+  const r = runCli(["execution"], delegatedAt("execution", [DELEGATED, `- plan-approved: ${sha8("# Plan\n")}`], spec));
+  assert.equal(r.status, 0, r.stderr);
+});
+
+test("the planning refusal names the agent's call only while a delegated brainstorm is open (#722)", () => {
+  assert.match(runCli(["planning"], delegatedAt("brainstorm", [DELEGATED])).stderr, /approve --delegated/);
+  for (const dir of [delegatedAt("planning", [DELEGATED]), delegatedAt("brainstorm", [WITHDRAWN]), delegatedAt("brainstorm", [])]) {
+    const r = runCli(["planning"], dir);
+    assert.equal(r.status, 1, r.stdout);
+    assert.match(r.stderr, /ask for approval, then run spec-claims\.mjs approve$/m);
+  }
+});

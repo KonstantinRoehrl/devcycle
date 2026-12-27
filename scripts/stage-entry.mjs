@@ -3,7 +3,9 @@
 // references/stages.json — the stage dispatch's single owner. resume-check.mjs and
 // find-state-files.mjs print the same two lines, so neither command opens references/resume.md
 // to find an entry. Run it as `stage-entry.mjs <stage> [--state <path>]` at a stage transition;
-// `planning` is refused while the state file's spec row names a spec that has no current approval.
+// `planning` is refused while the state file's spec row names a spec that has no current approval,
+// and a delegated cycle (references/delegated-approval.md) is refused `fast-path`, and `execution`
+// without the user's plan approval.
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -11,8 +13,9 @@ import { isMain } from "./is-main.mjs";
 import platform from "../workflows/lib/platform.js";
 import { parseFlags } from "./cli-flags.mjs";
 import { BARE } from "./citation-grammar.mjs";
+import { delegationOf, shortPathRefusal } from "./delegation.mjs";
 import { field } from "./md-field.mjs";
-import { specApproval } from "./spec-claims.mjs";
+import { executionRefusal, specApproval } from "./spec-claims.mjs";
 
 export const PLUGIN_ROOT = fileURLToPath(new URL("..", import.meta.url));
 // DEVCYCLE_STAGES_PATH lets a test point the loader at a broken table; nothing else sets it.
@@ -74,22 +77,51 @@ const specRowPath = (stateText) => {
   return ["", "<tbd>"].includes(path) || path.startsWith("none") ? null : path;
 };
 
-// Planning is entered only on an approved spec. No state file, or a spec row naming none, is today's
-// ungated entry; a state file that exists but cannot be read is refused rather than treated as absent.
-// `text` stands in for the file's content, for a caller checking the state it is about to write.
+// The one read behind every refusal below. An absent state file is no gate (`text: null`); one that
+// exists but cannot be read is refused (`error`) rather than treated as absent.
+function readState(statePath) {
+  if (!existsSync(statePath)) return { text: null };
+  try {
+    return { text: readFileSync(statePath, "utf8") };
+  } catch (err) {
+    return { error: `cannot read ${statePath} — ${err.message}` };
+  }
+}
+
+const gate = (statePath, refusal) => {
+  const { text, error } = readState(statePath);
+  return error ?? (text === null ? null : refusal(text));
+};
+
+// The checkout that holds the state file's .devcycle/, which its relative paths resolve against.
+const checkoutOf = (statePath) => dirname(dirname(statePath));
+
+// Planning is entered only on an approved spec; a spec row naming none is ungated. `text` stands in
+// for the file's content, for a caller checking the state it is about to write.
 export function planningRefusal(statePath, text) {
+  const onDisk = readState(statePath);
   if (text === undefined) {
-    if (!existsSync(statePath)) return null;
-    try {
-      text = readFileSync(statePath, "utf8");
-    } catch (err) {
-      return `cannot read ${statePath} — ${err.message}`;
-    }
+    if (onDisk.error) return onDisk.error;
+    if (onDisk.text === null) return null;
+    text = onDisk.text;
   }
   const spec = specRowPath(text);
-  if (spec === null || specApproval(text, dirname(dirname(statePath)))?.current) return null;
-  return `planning needs an approved spec: ${spec} has no current approval — ask for approval, then run spec-claims.mjs approve`;
+  if (spec === null || specApproval(text, checkoutOf(statePath))?.current) return null;
+  // The stage comes from the file: a boundary's `text` already reads `planning`. Past brainstorm only
+  // the user approves (references/delegated-approval.md), and an unreadable file names no stage.
+  const agents = delegationOf(text) === "standing" && field(onDisk.text ?? "", "stage") === "brainstorm";
+  const remedy = agents
+    ? "approve it as references/delegated-approval.md says, with spec-claims.mjs approve --delegated"
+    : "ask for approval, then run spec-claims.mjs approve";
+  return `planning needs an approved spec: ${spec} has no current approval — ${remedy}`;
 }
+
+// The stages this command refuses to enter, each with its reason or null.
+const REFUSALS = {
+  planning: (statePath) => planningRefusal(statePath),
+  "fast-path": (statePath) => gate(statePath, shortPathRefusal),
+  execution: (statePath) => gate(statePath, (text) => executionRefusal(text, checkoutOf(statePath))),
+};
 
 function main(argv) {
   let positionals;
@@ -105,7 +137,7 @@ function main(argv) {
     process.exit(1);
   }
   try {
-    const refusal = positionals[0] === "planning" ? planningRefusal(flags["--state"] ?? DEFAULT_STATE) : null;
+    const refusal = Object.hasOwn(REFUSALS, positionals[0]) ? REFUSALS[positionals[0]](flags["--state"] ?? DEFAULT_STATE) : null;
     if (refusal) throw new Error(refusal);
     for (const line of entryLines(stageEntry(positionals[0]))) console.log(line);
   } catch (err) {

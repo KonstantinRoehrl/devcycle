@@ -3,7 +3,8 @@
 // a fixture transcript root, so nothing here reads the real ~/.claude.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { appendFileSync, existsSync, mkdirSync, readFileSync, realpathSync, utimesSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { appendFileSync,existsSync, mkdirSync, readFileSync, realpathSync, utimesSync, writeFileSync } from "node:fs";
 import { delimiter, dirname, join } from "node:path";
 import { hostname } from "node:os";
 import { spawn, spawnSync } from "node:child_process";
@@ -841,4 +842,23 @@ test("cli: a detail file that cannot be written leaves the whole result in the p
   const out = printed(c);
   assert.equal("detail" in out, false);
   assert.deepEqual(out.dispatchable, setup(c).dispatchable);
+});
+
+test("a delegated cycle enters execution only on the user's plan approval, walked or driven, and keeps it through a plan edit (#722)", () => {
+  const sha8 = (text) => createHash("sha256").update(text).digest("hex").slice(0, 8);
+  const delegated = ({ approved = sha8(PLAN), ...opts } = {}) => {
+    const c = cycle({ ...opts, state: ['- delegated: triage, brainstorm — "you decide, spec approval included"', `- spec: docs/spec.md (spec approved ${sha8("spec\n")} by agent)`,
+      ...(approved ? [`- plan-approved: ${approved}`] : []), DRIVE_ROW] });
+    writeInto(c.repo, "docs/spec.md", "spec\n");
+    return c;
+  };
+  const verdict = ({ action, stopReason, stopDetail }) => [action, stopReason, stopDetail?.split(" — ")[0]];
+  const unapproved = ["stop", "needs-user", "delegated cycle: the user has not approved the plan"];
+  assert.deepEqual(verdict(setup(delegated({ approved: null }))), unapproved);
+  const c = delegated({ approved: null });
+  withLock(c, () => assert.deepEqual(verdict(driven(c)), unapproved));
+  assert.deepEqual(verdict(setup(delegated({ approved: "00000000" }))), ["stop", "needs-user", "delegated cycle: the plan changed since the user approved it"]);
+  assert.notEqual(setup(delegated()).action, "stop");
+  assert.notEqual(setup(delegated({ approved: "00000000", ledger: [committed(1)] })).action, "stop", "a run edits its plan");
+  assert.deepEqual(verdict(setup(delegated({ approved: "00000000", planHeader: "docs/old.md", ledger: [committed(1)] }))).slice(0, 2), ["stop", "needs-user"], "another plan's ledger is no start");
 });
