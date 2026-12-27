@@ -113,8 +113,9 @@ green and diff tidy, and still fail its spec:
 
    Within a cycle the count is never restarted. A session that finds it already at the cap
    opens no further round — it re-presents the outstanding blocking findings for a user
-   decision, per 5's `exhausted-unresolved` row, and says so when the last round died with no verdict. Only the user may grant rounds beyond the cap, and
-   only explicitly: record that as `task=branch event=user-decision outcome=review-cap extended
+   decision, per 5's `exhausted-unresolved` row, and says so when the last round died with no verdict,
+   which needs that decision even with no blocking finding open. Only the user may grant rounds beyond
+   the cap, and only explicitly: record that as `task=branch event=user-decision outcome=review-cap extended
    to <n>`, treat `<n>` as the cap from then on, and note that granting it via Other also
    appends `user-correction-at-gate` — `references/ledger.md` owns both.
 2. **Blocking and `medium` findings re-open the loop.** **Blocking means `critical` or `high`** —
@@ -182,8 +183,8 @@ green and diff tidy, and still fail its spec:
    | Blocking and medium findings open, rounds left | Fix both; one narrow re-review covers both. |
    | Only medium findings open, rounds left | Fix them; one narrow re-review follows. |
    | The re-review raises or repeats a medium finding, rounds left | The same rule applies. |
-   | Cap reached, only medium findings open | `resolved`; they become carry-overs, with no question and no extension. |
-   | Cap reached, a blocking finding open | `exhausted-unresolved`: stop and report for a user decision, with no hand-off to on-device or finishing. |
+   | Cap reached, the last round finished, only medium findings open | `resolved`; they become carry-overs, with no question and no extension. |
+   | Cap reached, a blocking finding open or the last round died | `exhausted-unresolved`: stop and report for a user decision, with no hand-off to on-device or finishing. |
 
 **The cap bounds effort, never truth.** Reaching the cap does not convert an outstanding
 blocking finding into a pass; `references/loops.md` owns that rule and
@@ -195,8 +196,9 @@ the vocabulary for each exhaustion outcome. Severity itself is not this stage's 
 Each of these is a `needs-user` stop (`references/drive.md` § A driven session), its `--detail`
 naming the finding or lens, with no `--task`:
 
-- The cap is reached with a blocking finding open. Write the report first; the detail opens
-  `review cap reached:`.
+- The cap is reached with a blocking finding open, or the last round died with no verdict at the cap
+  (a failed lens or refutation reader included). Write the report first; the detail opens
+  `review cap reached:`, in place of any stop below that leaves no round to run.
 - A lens fails its second attempt, or the refutation answer is refused a second time.
 - A fix comes back blocked, or the same finding's fix turns its round's gate red a third time.
 - A round's gate answers `unrunnable`; the detail gives its `reason`.

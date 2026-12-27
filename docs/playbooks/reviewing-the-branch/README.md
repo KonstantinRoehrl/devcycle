@@ -28,12 +28,14 @@ into a pass.
 An unattended run stops for you when the cap is reached with a blocking finding open, when a lens fails
 its second attempt or a refutation answer is refused a second time, when a fix comes back blocked or
 the same finding's fix turns its round's gate red a third time, and when a round's gate is
-`unrunnable`.
+`unrunnable`. Whenever such a stop leaves no round to run, including a last round that died with no
+verdict, it offers to grant one more.
 
 The stage ends in exactly one of two verdicts: `resolved` (no blocking findings open; residue,
-including `medium` findings still open at the cap, is carried over) or `exhausted-unresolved` at the
-cap with a blocking finding open (the stage stops and reports the outstanding findings for a user
-decision, never proceeding to on-device or finishing). Refuted findings never block, and the report
+including `medium` findings still open after a finished last round, is carried over) or
+`exhausted-unresolved` at the cap with a blocking finding open or a last round that died (the stage
+stops and reports the outstanding findings for a user decision, never proceeding to on-device or
+finishing). Refuted findings never block, and the report
 lists them with their reasons.
 
 On `resolved` it also decides where the cycle goes next. It skips on-device only when two

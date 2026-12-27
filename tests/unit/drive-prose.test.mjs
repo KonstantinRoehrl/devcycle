@@ -34,3 +34,15 @@ test("the end of a run has a line for each stage it can end at", () => {
   const end = drive("when-the-run-ends");
   for (const next of ["`branch-review`", "`on-device`", "`finished`", "`resume-stage`"]) assert.ok(end.includes(`- ${next}`), `no line for next: ${next}`);
 });
+
+test("#813: a cap used up by a round with no verdict reaches the stop that offers another round", () => {
+  const review = read("playbooks/reviewing-the-branch.md");
+  const flat = (slug) => (sectionText(review, slug) ?? "").replace(/\s+/g, " ");
+  const cap = flat("in-a-driven-session").split(" - ").find((bullet) => bullet.includes("`review cap reached:`"));
+  assert.match(cap, /the last round died with no verdict[^.]*\blens\b[^.]*\brefutation\b/, "a dead last round stops without the grant");
+  assert.match(cap, /in place of any stop below that leaves no round/, "another stop's own detail may hide the grant");
+  assert.match(flat("findings-loop-bounded-by-the-round-cap"), /died with no verdict, which needs that decision even with no blocking finding open/, "a walked session asks nothing");
+  const rows = (sectionText(review, "findings-loop-bounded-by-the-round-cap") ?? "").split("\n").filter((line) => line.trim().startsWith("| Cap reached"));
+  assert.match(rows.find((row) => row.includes("`exhausted-unresolved`")) ?? "", /last round died/, "a dead last round has no verdict to end on");
+  assert.match(rows.find((row) => row.includes("`resolved`")) ?? "", /last round finished, only medium/, "a dead last round may pass as resolved");
+});
