@@ -1063,6 +1063,25 @@ test("#721: the findings loop fixes medium findings in their round and says what
 const numberedStep = (section, n) =>
   (section.split(/^(?=\d+\. )/m).find((s) => s.startsWith(`${n}. `)) ?? "").replace(/\s+/g, " ");
 
+test("#813: a round cut off among its fixes is finished before the re-review, and each committed fix is logged", () => {
+  const loop = sectionText(read("playbooks/reviewing-the-branch.md"), "findings-loop-bounded-by-the-round-cap") ?? "";
+  const first = numberedStep(loop, 1);
+  assert.match(first, /cut off among its fixes is finished first\.\*\* [^.]*`fix-<round>-<n>`[^.]*before the re-review/, "the open fixes no longer come first");
+  assert.match(first, /\ba round is left or granted\b[^.]*`fix-<round>-<n>`/, "a fix may be committed that no round will review");
+  assert.match(first, /\bits blocking findings, and `medium` ones the user did not leave\b/, "a carried-over finding may be fixed");
+  assert.match(first, /\bspends no round\b/, "finishing a cut-off round may spend one");
+  assert.match(first, /\bcut-off fix left in the tree stay\b/, "a half-written fix may be thrown away");
+  assert.match(numberedStep(loop, 3), /commits each fix on receipt and logs `fix-<round>-<n>`/, "a committed fix is no longer logged");
+});
+
+test("#813: a driven branch review stops for every question it has no rule for", () => {
+  const driven = (sectionText(read("playbooks/reviewing-the-branch.md"), "in-a-driven-session") ?? "").replace(/\s+/g, " ");
+  for (const stop of [/`needs-user` stop/, /cap is reached with a blocking finding open/, /`review cap reached:`/, /lens fails its second attempt/,
+    /refutation answer is refused a second time/, /fix comes back blocked/, /fix fails its gate a third time/])
+    assert.match(driven, stop);
+  assert.match(driven, /Before repeating[^.]*read the user's answer[^.]*`event=user-decision`/, "a recorded answer is not read before the step repeats");
+});
+
 test("#680: every caller passes what keeps a left or unfiled finding in or out of the merge", () => {
   const branch = read("playbooks/reviewing-the-branch.md");
   const loop = sectionText(branch, "findings-loop-bounded-by-the-round-cap") ?? "";

@@ -20,8 +20,14 @@ previous round's findings; the round's last commit is proven by one whole gate r
 through `.devcycle/ledger.md`'s `review-round` events. Findings folded in from a `code-review` run
 you started yourself get a reference, a verdict and a re-check like a lens's own. A `medium` finding
 you ask to leave is carried over: it is not brought back and no longer counts as open. A round that dies stays spent, and the
-next round runs only the lenses and refutations missing from `.devcycle/review/round-<d>/`. The cap bounds effort, never truth — it
-never converts an outstanding blocking finding into a pass.
+next round runs only the lenses and refutations missing from `.devcycle/review/round-<d>/`. A review
+cut off among its fixes finishes them first, without spending a round, as long as a round is left to
+review them. The cap bounds effort, never truth — it never converts an outstanding blocking finding
+into a pass.
+
+An unattended run stops for you when the cap is reached with a blocking finding open, when a lens fails
+its second attempt or a refutation answer is refused a second time, and when a fix comes back blocked
+or fails its gate a third time.
 
 The stage ends in exactly one of two verdicts: `resolved` (no blocking findings open; residue,
 including `medium` findings still open at the cap, is carried over) or `exhausted-unresolved` at the

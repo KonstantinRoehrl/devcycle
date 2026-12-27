@@ -97,6 +97,12 @@ green and diff tidy, and still fail its spec:
    refutation for `<n>`, the ledger's round, per `${CLAUDE_PLUGIN_ROOT}/references/stage-log.md`:
    `node "${CLAUDE_PLUGIN_ROOT}/scripts/stage-log.mjs" log --state .devcycle/state.md --stage branch-review --key refutation-<n> --ref .devcycle/review/round-<d>`.
 
+   **A round cut off among its fixes is finished first.** When the newest `task=branch` review line is
+   a `review-verdict` and a round is left or granted, first fix its blocking findings, and `medium`
+   ones the user did not leave, that have neither a `fix-<round>-<n>` in the stage log nor a commit on
+   the branch, before the re-review. This spends no round. Edits a cut-off fix left in the tree stay,
+   and a fresh implementer continues from them. This holds for every review, walked or driven.
+
    **The ledger is the round counter, and the count is per cycle.** On entry — including every
    re-entry via `/devcycle:continue` after an `exhausted-unresolved` stop or `/clear` — count the
    `task=branch event=review-round` lines whose `ref=` equals this cycle's spec path; the round
@@ -136,7 +142,8 @@ green and diff tidy, and still fail its spec:
    `medium` findings to be left in this review, carry them over and log
    `task=branch event=user-decision outcome=medium findings carried over`.
 3. **Rounds 2..N are narrow.** The fix-dispatch brief never instructs the implementer to
-   commit; the coordinator commits each fix on receipt. **Each fix round is proven once.** With the
+   commit; the coordinator commits each fix on receipt and logs `fix-<round>-<n>`
+   (`references/stage-log.md`). **Each fix round is proven once.** With the
    round's fixes committed, start its whole gate in the background at the Bash tool's maximum background timeout,
    `<n>` being the round whose findings were fixed:
 
@@ -181,8 +188,20 @@ green and diff tidy, and still fail its spec:
 **The cap bounds effort, never truth.** Reaching the cap does not convert an outstanding
 blocking finding into a pass; `references/loops.md` owns that rule and
 the vocabulary for each exhaustion outcome. Severity itself is not this stage's to adjust:
-`references/findings.md` owns it, including what may and may not change it. This guardrail is
-unconditional, and the cap's own value never softens it.
+`references/findings.md` owns it, including what may and may not change it.
+
+## In a driven session
+
+Each of these is a `needs-user` stop (`references/drive.md` § A driven session), its `--detail`
+naming the finding or lens, with no `--task`:
+
+- The cap is reached with a blocking finding open. Write the report first; the detail opens
+  `review cap reached:`.
+- A lens fails its second attempt, or the refutation answer is refused a second time.
+- A fix comes back blocked, or the same finding's fix fails its gate a third time.
+
+Before repeating a step an earlier session stopped at, read the user's answer: the newest
+`event=user-decision` line of `task=branch` or `task=drive`.
 
 ## Review report
 
@@ -246,6 +265,4 @@ An `exhausted-unresolved` verdict at the cap still emits this stage's block — 
 the stage result. Run the call with `--next branch-review --outcome blocked`, so the cycle resumes here
 rather than at on-device, with the review report as its
 artifact, the outstanding blocking findings as its carry-overs, and the stop-for-a-user-decision
-outcome stated in the block. The block reports a stop; it never reports a pass. The resuming
-session re-derives the round count from the ledger per the findings loop's step 1 — it re-enters
-at the cap, not at round 1.
+outcome stated in the block. The block reports a stop; it never reports a pass.
