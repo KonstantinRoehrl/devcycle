@@ -120,6 +120,8 @@ pull request, the short path, the scoping interview, and state and setup questio
   confirmation here and in § Before the first confirmation.
 - Record a trivial or routine verdict as `size: none` and walk the normal stages. Enter brainstorm where
   the maturity verdict says planning, so the spec on disk is checked and approved.
+- If the user takes the delegation back, follow what
+  `node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/delegated-approval.md withdrawal` prints.
 
 Once confirmed, write `- kind: <the confirmed requestKind>` onto `.devcycle/state.md` — the exact
 form `- kind: <feature|bug|refactor|audit|docs|chore>` — and `- size: <trivial|routine|none>`

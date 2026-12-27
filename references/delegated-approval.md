@@ -1,11 +1,13 @@
 # Delegated approval — triage and brainstorm settled for the user, for one cycle
 
 Applies only while the state file has a `delegated:` row, whose shape `references/resume.md` § The state
-file owns. `commands/cycle.md` § Triage the input owns when a request delegates and what that covers. On
-`- delegated: withdrawn …` every gate is asked as usual, and only § The plan question and § A refused start apply.
+file owns. `commands/cycle.md` § Triage the input owns when a request delegates and what that covers.
+
+## Withdrawal
 
 When the user takes the delegation back, in any words, rewrite the row to
-`- delegated: withdrawn <stamp>` before anything else. The agent's approval stops counting at once.
+`- delegated: withdrawn <stamp>` before anything else. The agent's approval stops counting at once. On
+`- delegated: withdrawn …` every gate is asked as usual, and only § The plan question and § A refused start apply.
 
 ## Deciding for the user
 
