@@ -140,7 +140,10 @@ const { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSy
 const { createHash } = require("node:crypto");
 const { spawnSync } = require("node:child_process");
 const { join } = require("node:path");
-const args = process.argv.slice(2);
+const argv = process.argv.slice(2);
+// The real CLI takes its prompt from stdin when any arrived, as a Windows .cmd shim sends it.
+const piped = (() => { if (!argv.includes("-p")) return ""; try { return readFileSync(0, "utf8"); } catch { return ""; } })();
+const args = piped ? [argv[0], piped, ...argv.slice(1)] : argv;
 const log = (row) => appendFileSync(process.env.CB_LOG, JSON.stringify(row) + "\\n");
 // Posts one span to wherever the session's tracing points, as Claude Code's exporter would.
 const sendSpan = (name) => {

@@ -38,7 +38,7 @@ import { now } from "./stamp.mjs";
 import { makeTempDir } from "./temp-dir.mjs";
 
 const { spawnSpec } = agentCli;
-const { isWindows, pidExists, projectSlug, resolveCommand, toPosixPath } = platform;
+const { isWindows, pidExists, projectSlug, promptArgs, resolveCommand, toPosixPath } = platform;
 
 const BENCH_DIR = ".devcycle/cycle-bench";
 const PATHS = ["routine", "full", "plain"];
@@ -304,9 +304,12 @@ const standingAnswer = (path) => ({
 });
 
 function spawnClaude(claude, args, { cwd, env }) {
-  const spec = spawnSpec(claude, args, { env });
+  // A Windows .cmd shim's command line ends at the prompt's first newline, so its prompt goes on stdin (#562).
+  const [flag, prompt, ...rest] = args;
+  const { input } = promptArgs(claude, [], prompt, { env });
+  const spec = spawnSpec(claude, input === undefined ? args : [flag, ...rest], { env });
   const r = spawnSync(spec.file, spec.args, {
-    cwd, env, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], maxBuffer: 1 << 30, windowsHide: true,
+    cwd, env, input, encoding: "utf8", stdio: [input === undefined ? "ignore" : "pipe", "pipe", "pipe"], maxBuffer: 1 << 30, windowsHide: true,
     timeout: LEG_TIMEOUT_HOURS * 3_600_000, killSignal: "SIGKILL", ...spec.options,
   });
   if (r.error?.code === "ETIMEDOUT") throw Object.assign(new Error(`a leg ran past ${LEG_TIMEOUT_HOURS} hours and was killed`), { killed: true });

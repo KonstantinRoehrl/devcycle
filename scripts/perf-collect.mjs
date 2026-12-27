@@ -1,7 +1,7 @@
 // Claude Code's trace export, kept on this machine (#789): a loopback collector that writes one span per line, the
 // environment that points a session at it, and what tracing costs per tool call and per request. Only the attributes listed in KEPT
 // are written; account identity, resource attributes, span events and any content are dropped on arrival.
-import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { join } from "node:path";
 import { median } from "./doctor.mjs";
@@ -82,6 +82,8 @@ function receive(out, req, res) {
 export function startCollector({ out, port }) {
   return new Promise((resolve, reject) => {
     appendFileSync(out, "");
+    // Windows lets an empty append onto a directory pass.
+    if (!statSync(out).isFile()) throw new Error(`${out} is not a file`);
     const server = createServer((req, res) => receive(out, req, res));
     const close = () => new Promise((done) => {
       server.close(() => done());

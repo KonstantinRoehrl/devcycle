@@ -21,6 +21,10 @@ const OTLP = {
   }],
 };
 
+test("a collector whose output path is a directory does not start", async () => {
+  await assert.rejects(startCollector({ out: makeTempDir("perf-collect-dir-"), port: 0 }));
+});
+
 test("cleanSpans keeps timing and join keys and drops identity and content", () => {
   assert.deepEqual(cleanSpans(OTLP), [{
     name: "claude_code.llm_request", traceId: "t", spanId: "b", parentSpanId: "a",
