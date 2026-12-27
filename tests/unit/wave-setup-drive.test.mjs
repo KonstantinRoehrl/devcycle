@@ -534,3 +534,63 @@ test("drive.action: lockUnavailable returning null leaves start, auto, ask, gate
 test("references/drive.md's Drive actions table has an unavailable row", slowTier(), () => {
   assert.match(readFileSync(join(ROOT, "references/drive.md"), "utf8"), /^\| `unavailable` \| /m);
 });
+
+// #813: past the waves the same gates decide, and nothing is walked from a wave.
+const THROUGH_ROW = `${DRIVE_ROW} via=answer through=finish`;
+const NOT_RENDERED = "- checklist: none — on-device not applicable (docs only)";
+const atStage = (stage, state = [THROUGH_ROW], ledger = [committed(1), committed(2), committed(3)]) => {
+  const c = cycle({ state, ledger });
+  writeFileSync(c.statePath, stateOf(c).replace("- stage: execution", `- stage: ${stage}`));
+  return c;
+};
+const NO_WAVE = { wave: null, tasks: [], dispatchable: [], pendingDecision: null };
+const waveOf = ({ wave, tasks, dispatchable, pendingDecision }) => ({ wave, tasks, dispatchable, pendingDecision });
+
+test("past the waves: a through=finish row takes the drive actions at the branch review and at finish, with no wave", () => {
+  for (const [stage, state] of [["branch-review", [THROUGH_ROW]], ["finish", [THROUGH_ROW, NOT_RENDERED]]]) {
+    const c = atStage(stage, state);
+    const start = setup(c, { knobsLine: knobsWith("unattended") });
+    assert.deepEqual([start.action, start.drive.action, start.drive.confirm, start.drive.escalation, start.state.stage], ["drive", "start", false, null, stage]);
+    assert.deepEqual(waveOf(start), NO_WAVE);
+    assert.ok(start.entryLines[0]?.startsWith("entry: "), `the stage's entry lines: ${start.entryLines}`);
+    withLock(c, () => assert.deepEqual([setup(c).action, setup(c).drive.action], ["drive", "attach"]));
+    const gate = setup(ended(c, runEnd("gate-stop", { code: 4, reason: "needs-user", detail: "review cap reached: the export drops the last row" })));
+    assert.deepEqual([gate.drive.action, gate.drive.gate], ["gate",
+      { reason: "needs-user", detail: "review cap reached: the export drops the last row", task: null, settled: false, pendingDecision: null }]);
+    assert.equal(setup(ended(c, runEnd("interrupted"))).drive.action, "start");
+  }
+});
+
+test("past the waves: any other row leaves the stage to the person's own session, with its entry lines", () => {
+  const cases = [["branch-review", [`${DRIVE_ROW} via=answer`]], ["branch-review", []], ["branch-review", [`${MANUAL_ROW} through=finish`]],
+    ["finish", [THROUGH_ROW, "- checklist: docs/checklists/x.md"]], ["finish", [`${DRIVE_ROW} via=answer`, NOT_RENDERED]]];
+  for (const [stage, state] of cases) {
+    const c = atStage(stage, state);
+    if (state[1]?.includes("docs/checklists")) writeInto(c.repo, "docs/checklists/x.md", "- [ ] item\n");
+    const r = setup(c, { knobsLine: knobsWith("unattended") });
+    assert.deepEqual([r.action, r.drive.action, waveOf(r)], ["walk-stage", undefined, NO_WAVE], `${stage} ${state.join(" ")}`);
+    assert.ok(r.entryLines.some((l) => l.includes(stage === "finish" ? "finishing-the-cycle.md" : "reviewing-the-branch.md")), r.entryLines.join("\n"));
+  }
+  assert.equal(setup(atStage("on-device")).stopReason, "resume-check", "no other stage is wave-setup's");
+});
+
+test("past the waves: a driven session passes execution's own checks, then gets the stage's entry lines", () => {
+  const at = (stage = "branch-review", state = [THROUGH_ROW], opts = {}, before = () => {}) => {
+    const c = atStage(stage, state);
+    before(c);
+    return withLock(c, () => driven(c, typeof opts === "function" ? opts(c) : opts));
+  };
+  for (const [stage, state] of [["branch-review", [THROUGH_ROW]], ["finish", [THROUGH_ROW, NOT_RENDERED]]]) {
+    const r = at(stage, state);
+    assert.deepEqual([r.action, r.drive.action, waveOf(r)], ["resume", "none", NO_WAVE], stage);
+    assert.ok(r.entryLines[0].startsWith("entry: "), r.entryLines[0]);
+  }
+  assert.equal(driven(atStage("branch-review")).stopReason, "no-driver");
+  assert.equal(at("branch-review", []).stopReason, "not-opted-in");
+  assert.equal(at("branch-review", [`${DRIVE_ROW} via=answer`]).stopReason, "resume-check", "a row without through= never reviews");
+  assert.equal(at("finish", [THROUGH_ROW]).stopReason, "resume-check", "finish after an on-device check stays the person's");
+  assert.equal(at("branch-review", [THROUGH_ROW, `- ${KNOBS}`], { knobsLine: DRIFTED }).stopReason, "knob-drift");
+  assert.equal(at("branch-review", [THROUGH_ROW], {}, (c) => sh("git", ["checkout", "-q", "main"], { cwd: c.repo })).stopReason, "branch");
+  assert.equal(at("branch-review", [THROUGH_ROW], { env: { DEVCYCLE_DRIVER_PLUGIN_VERSION: "0.0.1" } }).stopReason, "plugin-updated");
+  withEmptyRuns(() => assert.equal(at("branch-review", [THROUGH_ROW], (c) => ({ env: pastCeiling(c.repo) })).stopReason, "depth-at-start"));
+});
