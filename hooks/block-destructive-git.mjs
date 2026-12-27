@@ -1099,10 +1099,11 @@ function stripLeading(tokens) {
 
 // RTK, the token-saving CLI proxy, rewrites `git status` to `rtk git status` in its own PreToolUse
 // hook, and an agent may type that form itself, so `rtk` is a transparent launcher (per `rtk --help`):
-// `rtk [opts] git …` runs that git; `proxy`, `err`, `test` and `summary` run the command after their
-// own options; `rtk run …` runs its arguments through `sh -c`. Every other rtk subcommand filters one
-// named tool, so a `git` after it is data (`rtk grep git src`).
-const RTK_LAUNCHERS = new Set(["proxy", "err", "test", "summary"]);
+// `rtk [opts] git …` runs that git; `bypass` (`proxy` before rtk 1.0, still accepted), `err`, `test` and
+// `summary` run the command after their own options; `rtk run …` runs its arguments through `sh -c`.
+// Every other rtk subcommand filters one named tool, so a `git` after it is data (`rtk grep git src`).
+const RTK_RAW_RUNNERS = new Set(["bypass", "proxy"]);
+const RTK_LAUNCHERS = new Set([...RTK_RAW_RUNNERS, "err", "test", "summary"]);
 // The words behind a command's name and the options that follow it.
 function pastOptions(words) {
   let i = 1;
@@ -1123,14 +1124,14 @@ function unwrapRtk(tokens) {
   if (call.sub === "run") return ["sh", ...call.words.slice(1)];
   return call.sub === "git" || call.sub === "gh" || holdsBlank(call.words[0]) ? call.words : tokens;
 }
-// `err`, `test` and `summary` join their words into a script for a shell, and `proxy` splits a lone one, so
+// `err`, `test` and `summary` join their words into a script for a shell, and a raw runner splits a lone one, so
 // a quoted blank or separator, an assignment and a reserved word count there as they do at a line's start:
 // the script a command hands them, or null where it holds none of these.
 function rtkScript(command) {
   const quotes = command.some((word) => unquoted(word) !== word);
   for (let call = rtkCall(command); call?.handed; call = rtkCall(call.handed)) {
     const { sub, handed } = call;
-    if ((quotes || stripLeading(handed) !== handed) && (sub !== "proxy" || handed.length === 1)) return handed.map(unquoted).join(" ");
+    if ((quotes || stripLeading(handed) !== handed) && (!RTK_RAW_RUNNERS.has(sub) || handed.length === 1)) return handed.map(unquoted).join(" ");
   }
   return null;
 }
