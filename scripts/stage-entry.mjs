@@ -4,8 +4,8 @@
 // find-state-files.mjs print the same two lines, so neither command opens references/resume.md
 // to find an entry. Run it as `stage-entry.mjs <stage> [--state <path>]` at a stage transition;
 // `planning` is refused while the state file's spec row names a spec that has no current approval,
-// and a delegated cycle (references/delegated-approval.md) is refused `fast-path`, and `execution`
-// without the user's plan approval.
+// and a delegated cycle (references/delegated-approval.md) is refused `fast-path`, `planning` while
+// that row names no spec, and `execution` without the user's plan approval.
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -96,8 +96,9 @@ const gate = (statePath, refusal) => {
 // The checkout that holds the state file's .devcycle/, which its relative paths resolve against.
 const checkoutOf = (statePath) => dirname(dirname(statePath));
 
-// Planning is entered only on an approved spec; a spec row naming none is ungated. `text` stands in
-// for the file's content, for a caller checking the state it is about to write.
+// Planning is entered only on an approved spec; a spec row naming none is ungated unless the cycle is
+// delegated, whose execution asks for that approval. `text` stands in for the file's content, for a
+// caller checking the state it is about to write.
 export function planningRefusal(statePath, text) {
   const onDisk = readState(statePath);
   if (text === undefined) {
@@ -106,14 +107,15 @@ export function planningRefusal(statePath, text) {
     text = onDisk.text;
   }
   const spec = specRowPath(text);
-  if (spec === null || specApproval(text, checkoutOf(statePath))?.current) return null;
+  if (spec === null ? delegationOf(text) === null : specApproval(text, checkoutOf(statePath))?.current) return null;
   // The stage comes from the file: a boundary's `text` already reads `planning`. Past brainstorm only
   // the user approves (references/delegated-approval.md), and an unreadable file names no stage.
   const agents = delegationOf(text) === "standing" && field(onDisk.text ?? "", "stage") === "brainstorm";
   const remedy = agents
     ? "approve it as references/delegated-approval.md says, with spec-claims.mjs approve --delegated"
     : "ask for approval, then run spec-claims.mjs approve";
-  return `planning needs an approved spec: ${spec} has no current approval — ${remedy}`;
+  const why = spec === null ? "the spec: row names none, so write the design document and name it there" : `${spec} has no current approval`;
+  return `planning needs an approved spec: ${why} — ${remedy}`;
 }
 
 // The stages this command refuses to enter, each with its reason or null.

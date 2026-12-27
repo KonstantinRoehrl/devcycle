@@ -3,7 +3,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import platform from "../../workflows/lib/platform.js";
@@ -191,5 +191,41 @@ test("the planning refusal names the agent's call only while a delegated brainst
     const r = runCli(["planning"], dir);
     assert.equal(r.status, 1, r.stdout);
     assert.match(r.stderr, /ask for approval, then run spec-claims\.mjs approve$/m);
+  }
+});
+
+// What a refusal over a missing spec tells the session to do: write it, name it on the row, approve it.
+function applySpecRemedy(dir, ...form) {
+  const state = join(dir, ".devcycle/state.md");
+  writeFileSync(state, readFileSync(state, "utf8").replace("- spec: none", "- spec: docs/spec.md"));
+  const r = spawnSync(process.execPath, [join(PLUGIN_ROOT, "scripts/spec-claims.mjs"), "approve", "--spec", "docs/spec.md", "--state", ".devcycle/state.md", ...form],
+    { cwd: dir, encoding: "utf8" });
+  assert.equal(r.status, 0, r.stderr);
+}
+
+test("a delegated cycle does not enter planning on a spec row naming none, and the named remedy works (#722)", () => {
+  for (const [row, form] of [[DELEGATED, ["--delegated"]], [WITHDRAWN, []]]) {
+    const dir = delegatedAt("brainstorm", [row], "none");
+    const state = join(dir, ".devcycle/state.md");
+    writeFileSync(state, readFileSync(state, "utf8").replace("- plan: docs/plan.md", "- plan: none"));
+    const r = runCli(["planning"], dir);
+    assert.equal(r.status, 1, r.stdout);
+    assert.match(r.stderr, /spec: row names none.*write the design document/);
+    assert.equal(r.stderr.includes("approve --delegated"), form.length > 0, r.stderr);
+    applySpecRemedy(dir, ...form);
+    const after = runCli(["planning"], dir);
+    assert.equal(after.status, 0, after.stderr);
+  }
+});
+
+test("a delegated cycle that reached execution with no spec is told a remedy that works (#722)", () => {
+  for (const row of [DELEGATED, WITHDRAWN]) {
+    const dir = delegatedAt("planning", [row, `- plan-approved: ${sha8("# Plan\n")}`], "none");
+    const r = runCli(["execution"], dir);
+    assert.equal(r.status, 1, r.stdout);
+    assert.match(r.stderr, /^stage-entry: delegated cycle: the spec: row names none.*write the design document/m);
+    applySpecRemedy(dir);
+    const after = runCli(["execution"], dir);
+    assert.equal(after.status, 0, after.stderr);
   }
 });

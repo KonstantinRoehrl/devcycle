@@ -3207,6 +3207,7 @@ test("a delegated cycle's rules have one owner, reached from every stage that wo
     "references/brainstorm-research.md", "playbooks/planning-waves.md"]) assert.ok(citesPath(file, owner), `${file} does not name ${owner}`);
   const text = read(owner);
   for (const call of ["approve --delegated --spec", "approve-plan --plan"]) assert.ok(text.includes(`scripts/spec-claims.mjs" ${call}`), call);
+  assert.ok(flat(text).includes("A delegated brainstorm always writes the design document"), "its decisions and approval mark need a spec file");
   const [resume, handoff] = ["references/resume.md", "references/handoff.md"].map((f) => flat(read(f)));
   for (const row of ["- delegated: triage, brainstorm — ", "- delegated: withdrawn <stamp>", "- plan-approved: <sha8>"]) assert.ok(resume.includes(row), `resume.md must define ${row}`);
   assert.ok(handoff.includes("never answers a gate") && handoff.includes("It never opts the cycle in."), "the exception must not reach unattended runs");

@@ -162,7 +162,10 @@ export function executionRefusal(stateText, root, { started = false } = {}) {
   // A run edits its own plan, so past the start only the approval's presence can still be asked.
   if (started) return null;
   if (!hashesTo(root, rowPath(stateText, "plan"), approved)) return refuse("the plan changed since the user approved it", "approve-plan");
-  if (!specApproval(stateText, root)?.current) return refuse("the spec has no current approval", "approve");
+  if (!specApproval(stateText, root)?.current) {
+    const why = rowPath(stateText, "spec") === null ? "the spec: row names none, so write the design document and name it there" : "the spec has no current approval";
+    return refuse(why, "approve");
+  }
   return null;
 }
 

@@ -344,3 +344,12 @@ test("leaving a delegated brainstorm unapproved names the agent's call, not the 
   assert.equal(r.status, 1, r.stdout);
   assert.match(r.stderr, /planning needs an approved spec.*approve --delegated/);
 });
+
+test("a delegated brainstorm that wrote no spec does not cross into planning (#722)", () => {
+  const c = delegatedCycle({ stage: "brainstorm", spec: "none", rows: [DELEGATED] });
+  const before = c.text();
+  const r = c.boundary(["--completed", "brainstorm", "--next", "planning"]);
+  assert.equal(r.status, 1, r.stdout);
+  assert.match(r.stderr, /spec: row names none.*approve --delegated/);
+  assert.equal(c.text(), before);
+});
