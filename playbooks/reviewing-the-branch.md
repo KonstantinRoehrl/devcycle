@@ -138,7 +138,8 @@ green and diff tidy, and still fail its spec:
    `task=branch event=user-decision outcome=medium findings carried over`.
 3. **Rounds 2..N are narrow.** The fix-dispatch brief never instructs the implementer to
    commit; the coordinator commits each fix on receipt. **Each fix round is proven once.** With the
-   round's fixes committed, start its whole gate in the background, `<n>` being the round whose findings were fixed:
+   round's fixes committed, start its whole gate in the background at the Bash tool's maximum background timeout,
+   `<n>` being the round whose findings were fixed:
 
    ```bash
    node "${CLAUDE_PLUGIN_ROOT}/scripts/fix-round-gate.mjs" --round <n> --plan <the plan's path>
