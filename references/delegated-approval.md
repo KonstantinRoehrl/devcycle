@@ -46,7 +46,7 @@ that the agent approved the spec. A recommended clear is not covered: the sessio
 
 ## The plan question
 
-A changed or unapproved spec stops the work: ask the user to approve it, then run
+From planning on, ask the user to approve a changed or unapproved spec, then run
 `node "${CLAUDE_PLUGIN_ROOT}/scripts/spec-claims.mjs" approve --spec <spec-path> --state .devcycle/state.md`.
 
 Before the planning boundary, ask ONE AskUserQuestion that gives the plan's path, says who approved the
