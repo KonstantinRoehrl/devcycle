@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.41.11 — 2026-12-27
+
+- perf: drive unattended runs on to a pull request and spend less time on bookkeeping and test runs
+
+Unattended runs now go on through the branch review and finish, and a cycle spends fewer model requests and less test time between its steps.
+
+**Unattended runs go on to finish (#813).** After the last wave the same driver runs the branch review and finish, each in a fresh session, and finish acts on `gitPolicy`: under `open-pr` it pushes and opens a pull request with nobody present. It stops before an on-device check and never merges. Only a run opted in from this version on goes that far; one opted in earlier still stops after the waves. No live unattended run has been made, so it is unproven that a driven session can push without a permission prompt, and the time saved is not measured.
+
+**Finish screens before it pushes.** The privacy screen and the deliverable check now run before anything leaves the machine, in walked and unattended runs.
+
+**A cut-off review picks up its fixes.** It finishes them before the re-review, and a round limit used up by rounds that died offers another round.
+
+**Fewer bookkeeping calls (#811).** A stage boundary and a dispatch step are one script call each. The effect on real runs has not been measured yet.
+
+**Narrower test runs (#812).** Implementers and reviewers run no whole suite or gate of their own, and each review-fix round is proven by one gate that a script runs. This is a written rule that no hook enforces, and its effect has not been measured yet.
+
+**The git guard reads `rtk bypass` (#825).** RTK 1.0 renamed `rtk proxy` to `rtk bypass`. The guard knew only the old name, so a read-only agent could run a destructive git command through the new one.
+
 ## 0.41.10 — 2026-12-27
 
 - fix: check more in the plan gate, enforce read-only agents' write limits and report where a cycle's time goes
