@@ -144,9 +144,15 @@ export function criticalPath(timeline) {
 export function gateMarks(timeline) {
   const covers = (call, g) => call.start <= g.start && g.end <= call.end;
   const gateCalls = timeline.lanes.flatMap((lane) => (lane.calls ?? []).filter((c) => c.label === "gate").map((call) => ({ lane: lane.id, call })));
+  // A run spread over several calls names its task as unfinished until the call that returns it.
+  const taskOf = (call) => call.task ?? call.unfinishedTask;
   const gated = new Set();
-  const repeats = gateCalls.filter(({ call }) => call.task !== null).sort((a, b) => a.call.start - b.call.start)
-    .filter(({ call }) => gated.has(call.task) || !gated.add(call.task));
+  const repeats = gateCalls.filter(({ call }) => taskOf(call)).sort((a, b) => a.call.start - b.call.start)
+    .filter(({ call }) => {
+      const again = gated.has(taskOf(call));
+      if (call.task) gated.add(call.task);
+      return again;
+    });
   const gates = timeline.lanes.flatMap((lane) => lane.segments.filter((g) => g.layer === "tools" && g.label === "gate").map((g) => ({ lane: lane.id, g })));
   const last = gates.reduce((a, b) => (!a || b.g.end > a.g.end ? b : a), null);
   const lastCall = last && gateCalls.find(({ lane, call }) => lane === last.lane && covers(call, last.g));

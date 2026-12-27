@@ -277,7 +277,7 @@ test("commands are classed by what they run", () => {
   for (const [command, label] of [
     [`node "${PLUGIN}/scripts/capture-evidence.mjs" --task 1`, "gate"],
     [`node "${PLUGIN}/scripts/task-verdict.mjs" --run x`, "gate"],
-    [`node "${PLUGIN}/scripts/task-next.mjs" --run x`, "gate"],
+    [`node "${PLUGIN}/scripts/task-next.mjs" --run x`, "devcycle script"],
     [`node "${PLUGIN}/scripts/task-next.mjs" --run x --wait 5000`, "poll"],
     [`node "${PLUGIN}/scripts/stamp.mjs" now`, "devcycle script"],
     [`node "${PLUGIN}/scripts/dispatch-health.mjs" --wait 5000`, "poll"],
@@ -466,6 +466,53 @@ test("a gate call says which phase it captured and the exit its report line gave
     assert.deepEqual(lane(t, "session-1").calls.map((c) => [c.script, c.phase, c.exit]),
       [["capture-evidence", "after", 1], ["task-verdict", null, null]]);
   }
+});
+
+// A task script's call answered with the line it prints.
+const answered = (sec, id, answer) => ({ ...res(sec, id), message: { role: "user", content: [{ type: "tool_result", tool_use_id: id, content: JSON.stringify({ ok: true, ...answer }) }] } });
+const NEXT = `node ${PLUGIN}/scripts/task-next.mjs --run x`;
+
+test("a task-next call is a gate run only when the line it prints says it took or waited on a verdict", () => {
+  const answers = [
+    { task: "3", step: "intake", action: "review" },
+    { action: "idle" },
+    { task: "3", step: "verdict", action: "need-subject" },
+    { action: "wait", running: "another run's verdict step (task 3)" },
+    { action: "wait", task: "3", running: "verdict of task 3" },
+    { task: "3", step: "verdict", action: "committed" },
+  ];
+  const records = [prompt(0), req(0, "r"),
+    use(1, "r", 0, "p", "Bash", { command: `node ${PLUGIN}/scripts/capture-evidence.mjs --task 3` }, 500), res(2, "p"),
+    ...answers.flatMap((answer, i) => [req(10 * i + 4, `r${i}`), use(10 * i + 5, `r${i}`, 0, `n${i}`, "Bash", { command: NEXT }, 500), answered(10 * i + 9, `n${i}`, answer)])];
+  const home = makeTempDir("perf-timeline-");
+  const file = join(home, "s-next.jsonl");
+  writeFileSync(file, records.map((r) => JSON.stringify(r)).join("\n"));
+  for (const t of [buildTimeline(only(records)), buildTimeline(loadSessions([file]))]) {
+    const main = lane(t, "session-1");
+    assert.deepEqual(main.calls.slice(1).map((c) => [c.label, c.task, c.unfinishedTask ?? null]), [
+      ["devcycle script", null, null], ["devcycle script", null, null], ["devcycle script", null, null], ["devcycle script", null, null],
+      ["gate", null, "3"], ["gate", "3", null],
+    ]);
+    assert.deepEqual(main.inputs.slice(1).map((i) => i.record),
+      ["report intake", null, null, null, "verdict and gate proof", "verdict and gate proof"]);
+    // The verdict's two calls are one gate run, the task's second after its capture.
+    assert.equal(saved(t, "repeated-gates"), 8);
+    assert.equal(saved(t, "gates"), 9);
+  }
+});
+
+test("a waiting task-next call is the wait for its review and then the gate, not one or the other", () => {
+  const records = [
+    prompt(0), req(0, "r"), use(5, "r", 0, "launch", "Agent", { subagent_type: "devcycle:task-reviewer" }, 1000), res(6, "launch", { status: "async_launched", agentId: "rv" }),
+    req(7, "r2"), use(10, "r2", 0, "n", "Bash", { command: `${NEXT} --wait 590000` }, 1000), answered(100, "n", { task: "3", step: "verdict", action: "committed" }),
+  ];
+  const run = only(records);
+  run.sessions[0].subagents = [{ agentId: "rv", records: [prompt(7), req(8, "a1"), said(40, "a1")] }];
+  const t = buildTimeline(run);
+  assert.deepEqual(shape(lane(t, "session-1")).slice(-2), [["wait", "poll", 30], ["tools", "gate", 60]]);
+  assert.deepEqual(lane(t, "session-1").calls.map((c) => [c.label, c.task]).at(-1), ["gate", "3"]);
+  assert.ok(criticalPath(t).some((p) => p.lane === "agent-rv"), "the path goes through the review");
+  assert.equal(saved(t, "gates"), 60);
 });
 
 test("each tool call's input is listed with what it is about, its length and time, and no content", () => {
