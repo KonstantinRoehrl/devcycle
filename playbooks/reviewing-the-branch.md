@@ -156,10 +156,11 @@ green and diff tidy, and still fail its spec:
 
    Beside the gate, re-run the same engine
    over the fix diff — `<this round's pre-fix HEAD>..<the fix commit>`, never an earlier
-   execution-stage commit — not a fresh whole-branch pass.
+   execution-stage commit.
    The previous round's findings are re-checked through
    `--carry <the previous round directory>/_refutation.json`, with `--leave` naming the `medium` ones
-   the user asked to leave (`playbooks/reviewing-code.md` § 3).
+   the user asked to leave. `--carry` drops a `refuted` one, so a reopened finding recorded that way goes
+   into the next re-review's `_added.json` (`playbooks/reviewing-code.md` § 3).
    When the fixes changed nothing there is no diff, so no lens runs and the refutation reader
    alone judges the carried findings; it still counts as a round. A carried finding that comes back
    refuted is listed as fixed after a commit meant to fix it, and as refuted without one.
@@ -204,8 +205,7 @@ The engine line records what actually ran, and its value is one of the two above
 variants. The risk line says whether the risk scan asked for extra lenses and what the answer was, worded per
 `playbooks/reviewing-code.md` § 4. `[severity]` is one of the four values `references/findings.md` defines; the
 carry-overs line covers `low` findings, and `medium` ones left at the cap or by the user's
-decision. Findings in plain everyday language,
-symptom first; jargon only where it adds precision.
+decision.
 
 Write the report to `.devcycle/reports/branch-review.md`, replacing any earlier one:
 `playbooks/verifying-on-device.md`'s fix round reads its `Engine:` and `Risk:` lines.
