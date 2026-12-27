@@ -1119,7 +1119,7 @@ test("reviewing-the-branch/engine-selection — the report's engine and rounds l
   assert.ok(hasHeading("playbooks/reviewing-the-branch.md", "Engine selection"));
   assert.ok(t.includes("- Engine: <single | single + user-run code-review>"), "the engine line's value set changed");
   assert.ok(t.includes("- Rounds: <n> of <cap>"), "the rounds line changed");
-  assert.ok(t.includes("checklist: none — trace found a rendered surface (<surfaces>); on-device generates one"), "the trace-found checklist marker is gone");
+  assert.ok(t.includes("`--set 'checklist=none — trace found a rendered surface (<surfaces>); on-device generates one'`"), "the trace-found checklist marker is gone");
 });
 
 test("reviewing-the-branch/engine-line — the engine line comes from reviewing-code.md", () => {
@@ -1159,12 +1159,11 @@ test("branch review applies the checklist's applicability rule, and its own bloc
     handoff.includes('`node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/checklist.md applicability`'),
     "branch review's handoff no longer applies references/checklist.md § Applicability"
   );
-  assert.ok(handoff.includes("--kind stage --stage on-device --outcome skipped --startedAt <t> --endedAt <t>"), "the skipped stage's zero-width stage line is gone");
-  assert.ok(handoff.includes("`checklist: none — on-device not applicable (<reason>)`"), "the skip's state-file marker is gone");
+  assert.ok(handoff.includes("`--completed branch-review --next finish --skipped on-device`"), "the skip no longer leaves both stage rows through the boundary call");
+  assert.ok(handoff.includes("`--set 'checklist=none — on-device not applicable (<reason>)'`"), "the skip's state-file marker is gone");
   assert.ok(handoff.includes("`on-device: none (no rendered surface)`"), "the skip block's on-device artifact is gone");
   assert.ok(handoff.includes("`on-device skipped: <reason>`"), "the skip block's carry-over is gone");
   assert.ok(handoff.includes("`branch-review → finish (no rendered surface)`"), "the skip boundary no longer names its reset rule row");
-  assert.ok(handoff.includes("--action <clear|continue> --completed branch-review"), "the skip boundary's ready mark is gone");
 
   assert.ok(
     read("references/handoff.md").includes("| branch-review → finish (no rendered surface) | Reset rule |"),
@@ -1314,11 +1313,19 @@ test("the per-task cycle folds the reviewer brief into intake and the commit int
   const intake = waves.match(/\n4\. \*\*Intake\.\*\*[\s\S]*?\n5\. /)?.[0] ?? "";
   assert.ok(intake.includes("--compose-review"), "step 4 must fold the reviewer brief into intake");
   const review = waves.match(/\n5\. \*\*Dispatch devcycle:task-reviewer\*\*[\s\S]*?\n6\. /)?.[0] ?? "";
-  assert.ok(review.includes("`reviewBriefPath`"), "step 5 must dispatch the file at intake's reviewBriefPath");
-  assert.match(review, /`task-verdict\.mjs --round <n> --findings <that path> --evidence-class <evidenceClass> --plan <plan> --test-cmd "<gateCmd>" --subject "<subject>"`/,
-    "step 5's verdict call must carry the commit's flags");
+  assert.match(review, /`reviewBriefPath` without opening it/, "step 5 must dispatch the file at intake's reviewBriefPath, unread");
+  // #811: the one call runs both, and it is the subject on it that lets an accept commit.
+  assert.match(intake, /task-next\.mjs" --run <id> --subject <n>="<subject>"`/, "the call after each Agent call must carry the commit subject");
+  assert.match(review, /`task-verdict\.mjs` on the round's findings[^.]*which commits an accepted task/, "step 5's verdict must commit an accept");
   assert.ok(read("references/plan-task-format.md").includes("`task-dispatch.mjs`"), "the plan task format no longer names task-dispatch.mjs as the lessons filler");
   assert.match(read("references/ledger.md"), /\[--agent-id <id>\] \[--compose-review\]/);
+});
+
+// #811: a verdict step sends no notification, so a wake rule that names only dispatches forgets it.
+test("the wake rule covers a verdict step left running, not only dispatches", () => {
+  const rule = read("playbooks/executing-waves.md").match(/\*\*Waiting on dispatches\.\*\*[\s\S]*?\n\n/)?.[0] ?? "";
+  assert.match(rule, /While a dispatch is in flight or an answer carries `running`/);
+  assert.doesNotMatch(rule, /nothing\s+in flight/);
 });
 
 // The way out of `unproven-commit` is the user's, and only a green gate recovers it unaided.
@@ -1450,6 +1457,11 @@ test("surfaceFiles reaches every shipped skills/<id>/SKILL.md", () => {
   const skills = existsSync(join(root, "skills")) ? readdirSync(join(root, "skills")).map((id) => `skills/${id}/SKILL.md`) : [];
   for (const p of skills) assert.ok(surfaceFiles().includes(p), `surfaceFiles() misses ${p}`);
   assert.ok(surfaceFiles().every((p) => existsSync(join(root, p))), "surfaceFiles() lists a path that does not exist");
+});
+
+// `--set` replaces the whole row, so it would drop the `(cut from <base> at <sha>)` annotation.
+test("no surface file has a boundary call overwrite the branch row", () => {
+  assert.deepEqual(surfaceFiles().filter((p) => /--set ['"]?branch=/.test(read(p))), []);
 });
 
 // `references/stages.json` is the single owner of the stage → playbook mapping; a command that
@@ -2774,7 +2786,7 @@ test("cycle.md writes the kind line and appends a triage record after triage", (
 });
 
 test("planning-waves writes plan-counts into the state file at handoff", () => {
-  assert.match(read("playbooks/planning-waves.md"), /- plan-counts: planned=<[^>]+> waves=<[^>]+>/,
+  assert.match(read("playbooks/planning-waves.md"), /--set 'plan-counts=planned=<[^>]+> waves=<[^>]+>'/,
     "planning-waves.md does not write the `plan-counts:` state line");
 });
 
@@ -2866,6 +2878,9 @@ test("opt-in integrity: references/drive.md owns the drive: row and the others o
 
 test("handoff.md marks the handoff ready last at every boundary and re-marks pending past a boundary", () => {
   const t = read("references/handoff.md");
+  assert.ok(t.includes('scripts/stage-boundary.mjs" --state .devcycle/state.md --completed <stage> --next <stage>'), "handoff.md no longer runs the boundary call");
+  const steps = [...read("scripts/stage-boundary.mjs").matchAll(/step\("([a-z-]+)"/g)].map((m) => m[1]);
+  assert.deepEqual(steps, ["stage-row", "state", "depth", "ready-mark", "pending-mark", "entry"], "the ready mark must come after the stage row and the state rewrite");
   const ready = t.indexOf('scripts/handoff-mark.mjs" --state .devcycle/state.md --ready');
   assert.ok(ready > -1, "handoff.md no longer runs handoff-mark.mjs --ready at the boundary");
   const stageLine = t.indexOf("Every boundary also appends one `stage` line");
@@ -3054,17 +3069,17 @@ test("planning prints the projection, checkpoints mid-stage and hands off the pl
     "`missing`", "`nextGroup`", "`plan-resume.mjs`",
     'scripts/read-section.mjs" references/delegated-planning.md the-context-pack',
     'scripts/depth-probe.mjs"',
-    "--state .devcycle/state.md --ready --action clear --completed 'planning group <k> of <m>'",
+    "--state .devcycle/state.md --completed planning --next planning --planning-group <k>/<m>",
   ]) assert.ok(section.includes(token), `§ Projected cost and checkpoints no longer names: ${token}`);
   for (const file of ["playbooks/planning-waves.md", "references/stage-log.md"])
     assert.doesNotMatch(read(file), /budget-answer|planningBudgetUSD/, `${file} still asks about a planning budget`);
-  assert.ok(section.indexOf("`plan-checkpoint-<k>`") < section.indexOf("handoff-mark.mjs"), "the checkpoint must be logged before the handoff is marked ready");
+  assert.ok(section.indexOf("`plan-checkpoint-<k>`") < section.indexOf("stage-boundary.mjs"), "the checkpoint must be logged before the handoff is marked ready");
   assert.ok(citesPath("playbooks/planning-waves.md", "references/resume.md"), "the playbook must cite references/resume.md, which owns plan-resume's one invocation");
   assert.ok(hasHeading("playbooks/planning-waves.md", "Handoff — required final output"), "planning-waves.md lost its handoff section");
   const handoff = flat(playbook.split("\n## Handoff — required final output\n")[1] ?? "");
   const stats = handoff.indexOf("scripts/plan-stats.mjs");
   assert.ok(stats > -1, "the handoff must run plan-stats.mjs");
-  assert.ok(handoff.indexOf("`stage: execution`") < stats, "plan-stats must run after the stage: rewrite");
+  assert.ok(stats < handoff.indexOf("`--completed planning --next execution`"), "plan-stats must run before the boundary call, which carries its line");
   assert.ok(handoff.includes("`planning:` line"), "the handoff must carry plan-stats's planning: line");
   const ref = flat(read("references/handoff.md"));
   assert.ok(ref.includes("`planning: strategy=<s> drafters=<n> est=$X actual=$Y`"), "handoff.md no longer puts the planning: line template in the planning block");

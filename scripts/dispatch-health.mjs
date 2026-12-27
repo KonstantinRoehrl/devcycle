@@ -15,10 +15,12 @@ import { claudeProjectsDir, contextDepth, lastUsageOf } from "./depth-probe.mjs"
 import { briefPathFor, dispatchRecordPath, roundFindingsPath } from "./dispatch-paths.mjs";
 import { isMain } from "./is-main.mjs";
 import { eachRecord } from "./jsonl.mjs";
+import { field } from "./md-field.mjs";
 import { ownScript } from "./own-script.mjs";
 import { BASH_TIMEOUT_CEILING_MS } from "./platform-limits.mjs";
 import { sleepSync } from "./sleep.mjs";
 import { HelpRequest, UsageError, appendLedgerLine, nextRetry, parseLedgerLine, taskEntries, taskFlags, usageLine, workTreeRoot } from "./task-ledger.mjs";
+import { provingTask } from "./verdict-step.mjs";
 
 export const DISPATCH_ENDED = "dispatch-ended";
 // One redispatch per role per task, counted across sessions: a second death of the same role on the
@@ -53,6 +55,7 @@ export function recordDeath({ ledgerPath, task, role, round, recordPath }) {
 
 
 const LEDGER_REL = ".devcycle/ledger.md";
+const STATE_REL = ".devcycle/state.md";
 // A transcript silent this long, with no end and no tool call still inside its ceiling, is quiet: longer
 // than the Bash tool's timeout ceiling (`bash-timeout-ceiling`, `references/platform-sources.md` § Facts), so a long gate run never reads quiet.
 export const QUIET_MS = Number(process.env.DEVCYCLE_DISPATCH_QUIET_MS) || 15 * 60_000;
@@ -136,6 +139,7 @@ function callSummary(name, input) {
 // with no tool call — an API error message (a usage limit) among them. Hook attachments and a torn
 // trailing line are skipped, so a call whose result line was torn reads pending. The last usage record is
 // the model, effort and depth the dispatch actually runs on. `lastText` is what the agent itself said last;
+// `envelope` is what it handed back: its closing SubagentHandback's message, else `lastText`.
 // `endError` is the API error the transcript ends on, unlike `apiError`, which it may have recovered from.
 export function readTranscript(file) {
   if (!existsSync(file)) return null;
@@ -168,7 +172,9 @@ export function readTranscript(file) {
     return { id: String(b.id ?? ""), name, summary: callSummary(name, b.input), completed: returned.has(b.id) };
   });
   const pending = calls.findLast((c) => !c.completed);
-  const toolCalls = { toolUses: calls.length, lastTool, apiError, lastText, calls, pendingCall: pending ? { name: pending.name, summary: pending.summary } : null };
+  const handback = uses.findLast((b) => b.name === "SubagentHandback")?.input?.message;
+  const envelope = typeof handback === "string" ? handback : lastText;
+  const toolCalls = { toolUses: calls.length, lastTool, apiError, lastText, envelope, calls, pendingCall: pending ? { name: pending.name, summary: pending.summary } : null };
   const usage = usageRecord && {
     model: usageRecord.message.model, effort: typeof usageRecord.effort === "string" ? usageRecord.effort : null, tokens: contextDepth(usageRecord.message.usage),
   };
@@ -368,13 +374,13 @@ export function inFlight({ root, ledgerPath = join(root, LEDGER_REL), sessionId,
         const u = readTranscript(a.file);
         return u && u.firstStamp !== null && u.firstStamp >= startedMs && transcriptState(u, { now, ended: metaFinished(a.file) }) !== "ended";
       }).length;
-      return { ...base, state: "unbound", model: null, effort: null, tokens: null, toolUses: 0, sinceActivityMs: null, lastTool: null, liveUnknown, outputPresent: outputPresent(root, rec) };
+      return { ...base, state: "unbound", model: null, effort: null, tokens: null, toolUses: 0, sinceActivityMs: null, lastTool: null, envelope: null, liveUnknown, outputPresent: outputPresent(root, rec) };
     }
     const ended = Boolean(rec.record.endedAt) || metaFinished(agent.file);
     const state = !ended && heldInGrace(rec.record, t, now) ? "running" : transcriptState(t, { now, ended });
     return {
       ...base, model: t.usage?.model ?? null, effort: t.usage?.effort ?? null, tokens: t.usage?.tokens ?? null,
-      toolUses: t.toolUses, sinceActivityMs: now - t.mtimeMs, lastTool: t.lastTool,
+      toolUses: t.toolUses, sinceActivityMs: now - t.mtimeMs, lastTool: t.lastTool, envelope: t.envelope,
       state: state !== "ended" ? state : outputPresent(root, rec) ? "ended-with-output" : "ended-without-output",
     };
   });
@@ -537,16 +543,37 @@ export function currentDispatchStartMs(root, task) {
 // One --wait call stays 10 s under the Bash tool's ceiling, so a driven coordinator can wait
 // inside its turn (playbooks/executing-waves.md § Per-task cycle) in bounded foreground calls.
 export const WAIT_MAX_MS = BASH_TIMEOUT_CEILING_MS - 10_000;
-const WAIT_POLL_MS = Number(process.env.DEVCYCLE_DISPATCH_WAIT_POLL_MS) || 5_000;
+export const WAIT_POLL_MS = Number(process.env.DEVCYCLE_DISPATCH_WAIT_POLL_MS) || 5_000;
 
-// dispatchHealth, polled until a dispatch needs acting on (an action other than `wait`), none is in
-// flight, or `waitMs` has passed — whichever comes first.
-export function waitForDispatches({ waitMs, poll = WAIT_POLL_MS, clock = Date.now, sleep = sleepSync, ...opts }) {
+// The `--wait` flag's milliseconds, or null when it is absent.
+export function waitFlag(flags) {
+  if (flags["--wait"] === undefined) return null;
+  const waitMs = Number(flags["--wait"]);
+  if (!(Number.isInteger(waitMs) && waitMs > 0 && waitMs <= WAIT_MAX_MS))
+    throw new UsageError(`--wait takes milliseconds from 1 to ${WAIT_MAX_MS}, got "${flags["--wait"]}"`);
+  return waitMs;
+}
+
+const needsActing = (dispatches) => !dispatches.length || dispatches.some((d) => d.action !== "wait");
+
+// dispatchHealth, polled until `done` says so — by default once a dispatch needs acting on (an action
+// other than `wait`) or none is in flight — or `waitMs` has passed, whichever comes first. `poll` is the
+// pause between looks, or a function giving it after each look.
+export function waitForDispatches({ waitMs, poll = WAIT_POLL_MS, clock = Date.now, sleep = sleepSync, done = needsActing, ...opts }) {
   const until = clock() + waitMs;
   for (;;) {
     const dispatches = dispatchHealth({ ...opts, now: clock() });
-    if (!dispatches.length || dispatches.some((d) => d.action !== "wait") || clock() >= until) return dispatches;
-    sleep(Math.min(poll, until - clock()));
+    if (done(dispatches) || clock() >= until) return dispatches;
+    sleep(Math.min(typeof poll === "function" ? poll() : poll, until - clock()));
+  }
+}
+
+// The run id the state file names, or null: task-next.mjs takes no call without one.
+function stateRun(root) {
+  try {
+    return field(readFileSync(join(root, STATE_REL), "utf8"), "run")?.match(/^[0-9a-f]{16}\b/)?.[0] ?? null;
+  } catch {
+    return null;
   }
 }
 
@@ -554,16 +581,23 @@ export function waitForDispatches({ waitMs, poll = WAIT_POLL_MS, clock = Date.no
 // session that ends its turn exits about 600 s later and interrupts every running subagent
 // (docs/platform-notes.md § (p)), so its turn may not end while a dispatch is still working — running,
 // or not yet bound to its transcript inside UNBOUND_MS. A dispatch with anything to act on releases
-// the turn: the coordinator acts on it, and a dead or quiet one is never held for ever.
+// the turn: the coordinator acts on it, and a dead or quiet one is never held for ever. Nor may it end
+// while the run's verdict step is still proving its commit: the step's verdict line has ended the
+// reviewer's dispatch by then, and a turn that ends leaves nobody to read the result.
 export function holdTurnEnd({ root, ledgerPath = join(root, LEDGER_REL), sessionId, env = process.env, now = Date.now() }) {
   const working = dispatchHealth({ root, ledgerPath, sessionId, env, now })
     .filter((d) => d.action === "wait" && (d.state === "running" || (d.state === "unbound" && d.elapsedMs < UNBOUND_MS)));
-  if (!working.length) return { hold: false };
-  const names = working.map((d) => (d.kind === "task" ? `task ${d.task} ${d.role}` : `progress ${d.id}`)).join(", ");
+  const names = working.map((d) => (d.kind === "task" ? `task ${d.task} ${d.role}` : `progress ${d.id}`));
+  const run = stateRun(root);
+  const proving = provingTask(root, run);
+  if (proving) names.push(`task ${proving} verdict`);
+  if (!names.length) return { hold: false };
+  const check = `\`${ownScript("dispatch-health.mjs")} --record --wait ${WAIT_MAX_MS}\``;
+  const wait = run ? `\`${ownScript("task-next.mjs")} --run ${run} --wait ${WAIT_MAX_MS}\` (for a dispatch that is no plan task, ${check})` : check;
   return {
     hold: true,
-    reason: `devcycle: this driven session still has ${names} in flight, and ending the turn now loses ${working.length === 1 ? "it" : "them"}. ` +
-      `Wait inside the turn: run \`${ownScript("dispatch-health.mjs")} --record --wait ${WAIT_MAX_MS}\` under the Bash tool's \`timeout: ${BASH_TIMEOUT_CEILING_MS}\` and act on its lines.`,
+    reason: `devcycle: this driven session still has ${names.join(", ")} in flight, and ending the turn now loses ${names.length === 1 ? "it" : "them"}. ` +
+      `Wait inside the turn: run ${wait} under the Bash tool's \`timeout: ${BASH_TIMEOUT_CEILING_MS}\` and act on what it prints.`,
   };
 }
 
@@ -574,9 +608,7 @@ function healthMain(argv) {
     const flags = taskFlags(argv, FLAGS, []);
     const sessionId = process.env.CLAUDE_CODE_SESSION_ID;
     if (!sessionId) throw new Error("CLAUDE_CODE_SESSION_ID is unset: cannot tell this session's dispatches from another's");
-    const waitMs = flags["--wait"] === undefined ? null : Number(flags["--wait"]);
-    if (waitMs !== null && !(Number.isInteger(waitMs) && waitMs > 0 && waitMs <= WAIT_MAX_MS))
-      throw new UsageError(`--wait takes milliseconds from 1 to ${WAIT_MAX_MS}, got "${flags["--wait"]}"`);
+    const waitMs = waitFlag(flags);
     const root = workTreeRoot(process.cwd());
     const opts = { root, ledgerPath: flags["--ledger"] ?? join(root, LEDGER_REL), sessionId, record: Boolean(flags["--record"]), stopped: flags["--stopped"] ?? null };
     const dispatches = waitMs === null ? dispatchHealth(opts) : waitForDispatches({ ...opts, waitMs });

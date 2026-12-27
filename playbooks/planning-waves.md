@@ -83,11 +83,9 @@ priced on the default session model.
 Run `node "${CLAUDE_PLUGIN_ROOT}/scripts/depth-probe.mjs"` under `checkpointed` after each `plan-group-<k>`, `<m>`
 being the table's `metrics.waves`, and under `inline` after each `plan-draft-<n>` until it has checkpointed once;
 that checkpoint logs the tasks written so far as `plan-group-1`, so it is group `1` of `2`.
-When its `reset:` answer is `reset` or `reset-at-boundary`, log `plan-checkpoint-<k>`, run
-`node "${CLAUDE_PLUGIN_ROOT}/scripts/handoff-mark.mjs" --state .devcycle/state.md --ready --action clear --completed 'planning group <k> of <m>'`,
-and emit a handoff block per `${CLAUDE_PLUGIN_ROOT}/references/handoff.md` whose first field is
-`Session ended mid-planning: group <k> of <m>`, with the context action `Clear + /devcycle:continue`; `stage:`
-stays `planning`. The resumed session drafts from the `missing` and `nextGroup` of the `plan-resume.mjs` call
+When its `reset:` answer is `reset` or `reset-at-boundary`, log `plan-checkpoint-<k>`, then run
+`node "${CLAUDE_PLUGIN_ROOT}/scripts/stage-boundary.mjs" --state .devcycle/state.md --completed planning --next planning --planning-group <k>/<m>`
+and emit what it prints per `${CLAUDE_PLUGIN_ROOT}/references/handoff.md`. The resumed session drafts from the `missing` and `nextGroup` of the `plan-resume.mjs` call
 `references/resume.md` § Resuming at the recorded stage owns, then continues at its `next` (`assemble`, `checker`,
 `repair`, `gate` or `present`), reading `pack.md` and the task files, never the transcript.
 
@@ -174,18 +172,18 @@ as this stage's relevance filter, starting from implementation-scoped docs (a `f
 
 ## Handoff — required final output
 
-After saving the plan (or issuing a NO-GO report), update `.devcycle/state.md` (`stage: execution` —
-the stage to resume at — and the `plan:` path; after a NO-GO, keep `stage: planning`), also writing
-`- plan-counts: planned=<count from the Dispatch Map> waves=<wave count from the Dispatch Map>` so
-the sensor can carry the plan totals into each progressive workload write (`planned=0 waves=0` after
-a NO-GO, where no Dispatch Map exists). Then, before the handoff's `handoff-mark.mjs` ready mark, record the plan's shape with
+After saving the plan (or issuing a NO-GO report), first record the plan's shape with
 `node "${CLAUDE_PLUGIN_ROOT}/scripts/plan-stats.mjs" --state .devcycle/state.md --plan <plan path> --spec <spec path> --strategy inline|delegated|grouped|checkpointed`
 (the `drafting-plan` row's `strategy`: `status-quo`'s per-task drafters record as `delegated`), which appends one `plan-stats` row and prints, as its second line, the `planning:` line the block carries verbatim; skip it after
-a NO-GO or with `spec: none`, and report a non-zero exit without stopping on it. Then emit this
-stage's handoff block per `${CLAUDE_PLUGIN_ROOT}/references/handoff.md`, with
-`Stage completed: planning` and the plan path (or the NO-GO report) as its artifact. The context
-action is the reset rule's action for the `planning → execution (plan approved)` row of
-`${CLAUDE_PLUGIN_ROOT}/references/handoff.md`. How the waves run — walked or unattended — is
+a NO-GO or with `spec: none`, and report a non-zero exit without stopping on it. Then run the boundary
+call of `${CLAUDE_PLUGIN_ROOT}/references/handoff.md` with `--completed planning --next execution`
+(`stage: execution` is the stage to resume at; after a NO-GO, `--next planning --outcome blocked`), the
+plan path (or the NO-GO report) as `--artifact`, the `planning:` line as `--after-artifacts`,
+`--set plan=<plan path>` when a plan was saved, and
+`--set 'plan-counts=planned=<count from the Dispatch Map> waves=<wave count from the Dispatch Map>'` so
+the sensor can carry the plan totals into each progressive workload write (`planned=0 waves=0` after
+a NO-GO, where no Dispatch Map exists). The context action is the reset rule's for the
+`planning → execution (plan approved)` row. How the waves run — walked or unattended — is
 settled at execution start, never by planning (`references/drive.md`). So when this session goes on
 past this boundary, on a `Continue` or the user's word, read
 `${CLAUDE_PLUGIN_ROOT}/commands/continue.md` and enter execution through its § Execution resume,

@@ -89,9 +89,11 @@ function scriptOf(command) {
 const SCRIPT_RECORDS = {
   "capture-evidence": "evidence captures", "task-verdict": "verdict and gate proof", "task-commit": "verdict and gate proof", "base-proof": "verdict and gate proof", "fix-round-gate": "verdict and gate proof",
   "task-intake": "report intake", "task-dispatch": "briefs and dispatch files", "wave-setup": "wave setup file", "task-ledger": "ledger", "ledger-slot": "ledger",
-  stamp: "state file", "handoff-mark": "handoff mark", "stage-log": "stage log", "plan-assemble": "plan work files", "plan-check": "plan work files", "spec-claims": "spec claims",
+  stamp: "state file", "handoff-mark": "handoff mark", "stage-boundary": "handoff mark","stage-log": "stage log", "plan-assemble": "plan work files", "plan-check": "plan work files", "spec-claims": "spec claims",
   "run-record": "run record", "lens-results": "findings files",
 };
+// task-next names no record of its own: the one it used is that of the step it says it took.
+const STEP_RECORDS = { intake: SCRIPT_RECORDS["task-intake"], verdict: SCRIPT_RECORDS["task-verdict"] };
 // The stores a call's path or command names, the first that matches.
 const STORES = [
   [/\.devcycle\/reports\//, "report files"], [/\.devcycle\/findings\//, "findings files"], [/\.devcycle\/(briefs|dispatch)\//, "briefs and dispatch files"],
@@ -106,7 +108,7 @@ const ABOUT_AGENTS = {
 };
 
 // What a tool call's input is written about, and the record and devcycle script it names: fixed words only.
-function writtenTo(name, input = {}) {
+function writtenTo(name, input = {}, step = null) {
   const about = (what, record = null, script = null) => ({ about: what, record, script });
   if (ABOUT_AGENTS[name]) return about(ABOUT_AGENTS[name]);
   if (name === "Bash" || name === "Monitor") {
@@ -114,7 +116,8 @@ function writtenTo(name, input = {}) {
     const script = PLUGIN_SCRIPT_RE.exec(command)?.[1];
     if (script) {
       const sub = script === "run-record" ? /run-record\.mjs["']?\s+([a-z][a-z-]+)/.exec(command)?.[1] : undefined;
-      return about("devcycle script calls (their arguments)", SCRIPT_RECORDS[script] ?? null, sub ? `${script} ${sub}` : script);
+      const record = script === "task-next" ? STEP_RECORDS[step] : SCRIPT_RECORDS[script];
+      return about("devcycle script calls (their arguments)", record ?? null, sub ? `${script} ${sub}` : script);
     }
     const store = storeOf(command);
     return about(store ?? "other shell commands (code, git, search, builds)", store);
@@ -129,6 +132,24 @@ function writtenTo(name, input = {}) {
 const captureExit = (content) => {
   const found = /^- (?:Before|After|Red): \S+ \(exit (\d+)\)/m.exec(textOf(content) ?? "");
   return found ? Number(found[1]) : null;
+};
+
+// The step a task-next call took, which its command line does not say: only the line it prints does.
+// A verdict step still running as the call ends leaves its gate run to the call that returns it.
+const nextStep = (content) => {
+  let answer;
+  try {
+    answer = JSON.parse((textOf(content) ?? "").split("\n").findLast((line) => line.startsWith("{")));
+  } catch {
+    return null;
+  }
+  // Any answer can name a step left running; only a `wait` answer was spent on it.
+  const running = answer?.action === "wait" && /^verdict of task ([\w.-]+)$/.exec(answer.running ?? "")?.[1];
+  if (running) return { step: "verdict", task: null, unfinishedTask: running };
+  if (answer?.step === "intake") return { step: "intake" };
+  // `need-subject` is the one verdict answer with no step run behind it.
+  if (answer?.step !== "verdict" || answer.action === "need-subject") return null;
+  return { step: "verdict", task: /^[\w.-]+$/.exec(answer.task ?? "")?.[0] ?? null };
 };
 
 const toolLabel = (name, input) => {
@@ -247,7 +268,7 @@ function readTranscript(records, unknown) {
           const named = rec.toolUseResult === undefined && (use.name === "Bash" || use.name === "Monitor") ? backgroundedIn(result.content)?.[1] : null;
           // Claude Code names why a call did not go through. Only an interrupted one may have run.
           const refused = Boolean(rec.toolDenialKind) && rec.toolDenialKind !== "interrupted";
-          Object.assign(use, { end: ts, refused, failed: result.is_error === true, exit: result.exit ?? captureExit(result.content), result: named ? { backgroundTaskId: named } : rec.toolUseResult });
+          Object.assign(use, { end: ts, refused, failed: result.is_error === true, exit: result.exit ?? captureExit(result.content), next: result.next ?? nextStep(result.content), result: named ? { backgroundTaskId: named } : rec.toolUseResult });
           anchors.push({ ts, kind: "result" });
           times.push(ts);
         }
@@ -311,6 +332,7 @@ function callSource(call) {
   if (call.label === "agent launch" && agentId && call.result.status !== "async_launched") return { ...source, mark: { kind: "agent", agentId } };
   if (call.movedTo) return { ...source, mark: { kind: "moved", taskId: call.movedTo } };
   if (call.label === "poll") return { ...source, mark: { kind: call.script === DRIVER_SCRIPT ? "driver" : "poll" } };
+  if (call.waited) return { ...source, mark: { kind: "verdict" } };
   return source;
 }
 
@@ -348,8 +370,11 @@ function layOut(records, { person, permissions, unknown }) {
     const script = !taskId && !u.refused && u.name === "Bash" ? scriptOf(u.input?.command ?? "") : { script: null, task: null, phase: null };
     const [from, to] = permissions.get(u.id) ?? [];
     const permit = [Math.max(from, u.start), Math.min(to, u.end)];
+    const label = u.refused ? "refused call" : launched ? "background launch" : toolLabel(u.name, u.input);
+    const took = script.script === "task-next" && u.next?.step === "verdict" ? u.next : null;
     return {
-      ...u, label: u.refused ? "refused call" : launched ? "background launch" : toolLabel(u.name, u.input), width: testWidth(u.name === "Bash" ? u.input?.command ?? "" : ""), ...script,...(taskId && { exit: null }), ...(taskId && !launched && { movedTo: taskId, failed: null }),
+      ...u, label: took ? "gate" : label, width: testWidth(u.name === "Bash" ? u.input?.command ?? "" : ""), ...script, ...(took && { task: took.task, unfinishedTask: took.unfinishedTask, waited: label === "poll" }),
+      ...(taskId && { exit: null }), ...(taskId && !launched && { movedTo: taskId, failed: null }),
       // The person's own dialog is their wait, not a permission one.
       ...(permit[1] > permit[0] && u.name !== "AskUserQuestion" && { permit }),
     };
@@ -431,7 +456,7 @@ function layOut(records, { person, permissions, unknown }) {
   });
   // What each call's input was about, how long the model took to write it and how long the call then ran.
   const inputs = uses.map((u) => ({
-    ...writtenTo(u.name, u.input), chars: u.chars, ms: Number.isFinite(u.inputMs) ? u.inputMs : null, runMs: u.end === undefined ? null : u.end - u.start,
+    ...writtenTo(u.name, u.input, u.next?.step), chars: u.chars, ms: Number.isFinite(u.inputMs) ? u.inputMs : null, runMs: u.end === undefined ? null : u.end - u.start,
   }));
   return { ...walked, calls, replies, inputs, segments };
 }
@@ -614,11 +639,20 @@ export function buildTimeline({ rows, sessions }, { spans = [] } = {}) {
       const target = lanes.get(`task-${mark.taskId}`);
       return [target ? waitFor(start, end, plain.label, target.id, delayFrom(endOf(target))) : plain];
     }
-    const target = [...lanes.values()]
+    const ended = [...lanes.values()]
       // Strictly inside: two lanes ending together would otherwise wait for each other. So would a session
       // and the driver's command, which waits for that session.
       .filter((other) => other !== lane && other.kind !== "main" && !other.driver && endOf(other) > mark.start && endOf(other) < mark.end)
-      .sort((a, b) => endOf(a) - endOf(b)).at(-1);
+      .sort((a, b) => endOf(a) - endOf(b));
+    if (mark.kind === "verdict") {
+      // task-next starts the verdict at the first review it finds finished, and the gate runs from there.
+      const review = ended.find((other) => /review/.test(other.role));
+      const ready = review ? Math.min(endOf(review), end) : start;
+      if (!(ready > start && ready < end)) return [plain];
+      links.push(link(review.id, ready, lane.id, ready, "poll", "inferred"));
+      return [waitFor(start, ready, "poll", review.id, 0, "inferred"), { ...plain, start: ready }];
+    }
+    const target = ended.at(-1);
     if (!target) return [plain];
     links.push(link(target.id, Math.min(endOf(target), end), lane.id, end, "poll", "inferred"));
     return [waitFor(start, end, "poll", target.id, delayFrom(endOf(target)), "inferred")];
@@ -661,8 +695,8 @@ export function buildTimeline({ rows, sessions }, { spans = [] } = {}) {
     .map(({ id, kind, role, segments, calls, replies, inputs }) => ({
       id, kind, role,
       segments: role ? segments.map((g) => ({ ...g, meta: { role, ...g.meta } })) : segments,
-      calls: calls.map(({ id: toolUse, start, end, label, width, script, task, phase, failed, exit, background = false }) =>
-        ({ id: toolUse, start, end, label, width: label === "tests and builds" ? width : null, script, task, phase, failed, exit, background })),
+      calls: calls.map(({ id: toolUse, start, end, label, width, script, task, unfinishedTask, phase, failed, exit, background = false }) =>
+        ({ id: toolUse, start, end, label, width: label === "tests and builds" ? width : null, script, task, ...(unfinishedTask && { unfinishedTask }), phase, failed, exit, background })),
       replies: replies ?? [],
       inputs: inputs ?? [],
     }));
@@ -706,7 +740,7 @@ function slimRecord(rec) {
         const { command, file_path, skill, subagent_type, run_in_background } = b.input ?? {};
         return { type: b.type, id: b.id, name: b.name, input: { command, file_path, skill, subagent_type, run_in_background }, chars: JSON.stringify(b.input ?? {}).length };
       }
-      if (b?.type === "tool_result") return { type: b.type, tool_use_id: b.tool_use_id, is_error: b.is_error, content: backgroundedIn(b.content)?.[0], exit: captureExit(b.content) };
+      if (b?.type === "tool_result") return { type: b.type, tool_use_id: b.tool_use_id, is_error: b.is_error, content: backgroundedIn(b.content)?.[0], exit: captureExit(b.content), next: nextStep(b.content) };
       return { type: b?.type };
     }),
   };

@@ -112,11 +112,10 @@ An audit-shaped request may never reach this stage at all: `/devcycle:cycle`'s t
 can enter the pipeline at the audit stage (`playbooks/reviewing-code.md`) instead, which
 then hands its selected findings to brainstorm.
 
-End the stage by naming the next stage explicitly in your final output. Update
-`.devcycle/state.md` (`stage: diagnosis` or `stage: brainstorm` — the stage to
-resume at — and `scope: .devcycle/scope.md`), then emit the handoff block per
-`${CLAUDE_PLUGIN_ROOT}/references/handoff.md`, with:
+End the stage by naming the next stage explicitly in your final output, then run the
+boundary call of `${CLAUDE_PLUGIN_ROOT}/references/handoff.md` with
+`--completed scoping --next <diagnosis|brainstorm>` (the stage to resume at),
+`--set 'scope=.devcycle/scope.md'` and:
 
-- `Stage completed:` scoping.
-- `Artifacts:` `.devcycle/scope.md`.
-- `Carry-overs:` confirmed scope, constraints, open `<tbd>` items.
+- `--artifact .devcycle/scope.md`.
+- A `--carry-over` each for the confirmed scope, the constraints and the open `<tbd>` items.

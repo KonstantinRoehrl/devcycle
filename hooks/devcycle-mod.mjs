@@ -175,10 +175,11 @@ async function updateMeter(st, $, e) {
     `files ${meter.files.size}/~${STAGE_FILES_READ} · ctx ${meter.percent ?? "–"}%`);
 }
 
-// scripts/handoff-mark.mjs prints one `notify: terminal <message>` line per handoff notification the
-// handoffNotification knob asks for. A Bash child has no terminal of its own, so the module raises it
-// through the person's notification channel; the catches below absorb a refused notification.
-const HANDOFF_MARK_CALL = /handoff-mark\.mjs/;
+// scripts/handoff-mark.mjs, called directly or by scripts/stage-boundary.mjs, prints one
+// `notify: terminal <message>` line per handoff notification the handoffNotification knob asks for. A Bash
+// child has no terminal of its own, so the module raises it through the person's notification channel; the
+// catches below absorb a refused notification.
+const HANDOFF_MARK_CALL = /handoff-mark\.mjs|stage-boundary\.mjs/;
 const TERMINAL_NOTICE = /^notify: terminal (.+)$/gm;
 
 function relayNotifications($, e, result) {

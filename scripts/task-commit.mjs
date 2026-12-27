@@ -27,6 +27,7 @@ import { eachRecord } from "./jsonl.mjs";
 import { ANSWERS_FILE, narrowingAnswered, readAnswerRecords } from "./hold-answers.mjs";
 import { gitToplevel, recordPath, validateCulprit } from "./run-record.mjs";
 import { isMain } from "./is-main.mjs";
+import { STDERR_TAIL_CHARS } from "./verdict-step.mjs";
 import { INTEGRATION_BRANCHES, USUAL_DEFAULT_BRANCHES, defaultBranches } from "./branch-names.mjs";
 import {
   ROUND_CAP, exhaustReviewLoop, narrowCommandProblem, narrowDecision, narrowingDecided, pendingReviewLoop, reviewLoopId,
@@ -395,7 +396,10 @@ function commitTask(ctx, branch, result) {
   const commit = git(root, ["commit", "--quiet", "-m", ctx.subject, ...trailers, "--", ...changed]);
   if (commit.status !== 0) {
     process.stderr.write(commit.stderr ?? "");
-    return result("commit-failed", { appended: [] });
+    // A verdict step's stderr file goes with its answer, so the result carries why.
+    const said = (commit.stderr ?? "").trim().slice(-STDERR_TAIL_CHARS);
+    const ended = commit.error?.message ?? `exit ${commit.status}`;
+    return result("commit-failed", { reason: said || `git commit ended with ${ended} and nothing on stderr`, appended: [] });
   }
   return proveAndRecord(ctx, gitOut(root, ["rev-parse", "HEAD"]).trim(), "committed", result);
 }

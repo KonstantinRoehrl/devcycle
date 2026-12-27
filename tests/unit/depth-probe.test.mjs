@@ -546,4 +546,5 @@ test("isMarkCall: the fast path's close is a mark too, its review call is not", 
   assert.equal(isMarkCall(call('node "/p/scripts/fast-path.mjs" close --status resolved --rounds 1')), true);
   assert.equal(isMarkCall(call("node /p/scripts/fast-path.mjs review --class red-green")), false);
   assert.equal(isMarkCall(call("node /p/scripts/handoff-mark.mjs --pending")), true);
+  assert.equal(isMarkCall(call("node /p/scripts/stage-boundary.mjs --completed scoping --next brainstorm")), true);
 });

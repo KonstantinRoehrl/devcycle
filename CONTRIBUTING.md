@@ -45,6 +45,8 @@ The Node code under `scripts/` and `workflows/lib/` has ordinary unit tests in `
 suite per script. A script that starts `claude` is run end to end with a fake `claude`
 executable placed first on `PATH`, so it is exercised without a model call. If
 you change any `scripts/*.mjs`, extend that script's suite with the behavior you changed.
+A test that starts a detached process (a verdict step, an early proof) cancels it in its own teardown,
+and only appends to a ledger such a process may be writing.
 
 Fixtures recorded from a real tool carry their provenance next to them:
 `tests/fixtures/maintain/README.md` names the tool, pin and command behind each recorded sweep
@@ -150,6 +152,7 @@ node scripts/budget-decisions.mjs --lower   # lowers every measured size ceiling
 node scripts/repo-instructions.mjs --paths <path,path>   # prints what the command in .claude/devcycle-instructions.json says for those files or directories (here: this section) — local
 node scripts/fast-path.mjs review --class <class>   # the fast path's bookkeeping after its commit: writes and checks .devcycle/reports/fast.md, runs the routine tier's risk scan and prints what the reviewer dispatch needs — local
 node scripts/fast-path.mjs close --status <status> --rounds <n>   # the fast path's close-out: checks the review, writes the status file and the stage row, sets stage: finish and prints the handoff block — local
+node scripts/stage-boundary.mjs --state <path> --completed <stage> --next <stage>   # a whole stage boundary in one call: the stage row, the state file, the depth, the handoff marks and the block to emit — local
 node scripts/stop-cycle.mjs list      # the cycles /devcycle:stop can stop, each with its stage and branch — local
 node scripts/stage-log.mjs read --state .devcycle/state.md --stage <stage>   # what a stage logged as finished, which is what a resume skips — local
 node scripts/citation-grammar.mjs     # the citation grammar's worklist (back-edge, owner-sentence, bare-read, bare-exists; --references: references nothing reads); exits 1 while any remain — local

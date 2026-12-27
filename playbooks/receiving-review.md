@@ -177,10 +177,11 @@ items it leaves open are the ones the **Closed-from-our-side scope** paragraph o
   degrading to `push-allowed` (the PR already exists). **Reply-posting and thread resolution are
   never `gitPolicy`-gated** — neither is a code push; replies ride the two content/post gates
   above and resolution rides § Batched resolution's third gate, none of them the push gate.
-- **In-cycle:** rewrite `.devcycle/state.md` to `stage: done`, append the ledger boundary, and
-  **emit the handoff block per `${CLAUDE_PLUGIN_ROOT}/references/handoff.md`**. If
-  `.devcycle/reopen-request.md` exists, **recommend** (never perform) a rewind to
-  `stage: brainstorm` through that handoff, so the user reopens the design deliberately.
+- **In-cycle:** append the ledger boundary and
+  **emit the handoff block per `${CLAUDE_PLUGIN_ROOT}/references/handoff.md`**, its boundary call with
+  `--completed receiving-review --next done`. If `.devcycle/reopen-request.md` exists, **recommend**
+  (never perform) a rewind to `stage: brainstorm` as a `--carry-over`, so the user reopens the design
+  deliberately.
 - **Standalone:** report per `${CLAUDE_PLUGIN_ROOT}/references/output.md`; there is no cycle
   state to advance.
 

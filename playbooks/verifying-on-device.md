@@ -234,13 +234,14 @@ walkthrough.
 
 The two paths differ in one thing, the state file:
 
-- **In-cycle:** end the stage by updating `.devcycle/state.md` — set `stage: finish`, the
-  stage the next session resumes at, once `on-device-routing.mjs` reports no `undecided` and no
-  `toFix` item; otherwise keep `stage: on-device` (§ Failed items).
-- **Standalone:** write no state file and set no stage; the block names the branch, the
-  checklist path, and the results instead.
+- **In-cycle:** end the stage with the boundary call, which writes the state file:
+  `--completed on-device`, then `--next finish` once `on-device-routing.mjs` reports no `undecided`
+  and no `toFix` item (plus `--outcome skipped` when this stage judged itself not applicable);
+  otherwise `--next on-device --outcome partial` (§ Failed items).
+- **Standalone:** write no state file, set no stage, run no boundary call and mark nothing; write
+  the block yourself, naming the branch, the checklist path, and the results instead.
 
-Both then emit the handoff block per `${CLAUDE_PLUGIN_ROOT}/references/handoff.md`, with the
+Both emit the handoff block per `${CLAUDE_PLUGIN_ROOT}/references/handoff.md`, with the
 same contents:
 
 - `Artifacts:` the checklist path and the results report path — or `none (no rendered

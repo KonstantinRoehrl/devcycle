@@ -13,6 +13,7 @@ import { finalizeStop, listCandidates, requestStop, resumeStopped, waitForQuiet 
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { commitAll, gitInit, makeFakeBin, makeRepo, sh, writeInto, slowTier } from "./helpers.mjs";
 import { EARLY_RUN_FILE, cancelEarlyProof, startEarlyProof } from "../../scripts/early-proof.mjs";
+import { VERDICT_RUN_FILE, cancelVerdictStep, startVerdict } from "../../scripts/verdict-step.mjs";
 
 process.env.DEVCYCLE_RUNS_DIR = makeTempDir("stop-cycle-runs-");
 const SCRIPT = join(process.cwd(), "scripts/stop-cycle.mjs");
@@ -645,6 +646,41 @@ test("finalize ends a gate that was running ahead of its commit, and says so", a
   const { stopped } = await finalizeStop({ state, env: ENV, mark: () => {}, ...fakeTime() });
   assert.deepEqual(stopped.filter((s) => s.kind === "proof").map((s) => s.id), ["early gate proof"]);
   assert.equal(existsSync(join(root, EARLY_RUN_FILE)), false);
+  const listed = sh("git", ["worktree", "list", "--porcelain"], { cwd: root }).split("\n").filter((l) => l.startsWith("worktree "));
+  assert.equal(listed.length, 1);
+});
+
+test("finalize ends a verdict step that is proving its commit, and records the task as not committed", async (t) => {
+  const { root, state, dir } = cycle({ stage: "execution" });
+  t.after(() => cancelVerdictStep(root));
+  sh("git", ["config", "user.name", "devcycle-test"], { cwd: root });
+  sh("git", ["config", "user.email", "test@devcycle.invalid"], { cwd: root });
+  const proving = join(makeTempDir("stop-cycle-gate-"), "proving");
+  writeInto(root, ".gitignore", ".devcycle/\n");
+  writeInto(root, "docs/plan.md", [
+    "# P", "", `**Verification gate:** \`: > "${proving}"; while :; do sleep 0.1; done\``, "",
+    "### Task 1: t", "", "**Files:**", "- Create: src/a.txt", "", "**Evidence:** red-green", "",
+  ].join("\n"));
+  commitAll(root, "chore: seed");
+  sh("git", ["checkout", "-q", "-b", "feat/thing"], { cwd: root });
+  writeInto(root, "src/a.txt", "a1\n");
+  writeInto(root, ".devcycle/ledger.md", [
+    "Plan: `docs/plan.md`", "", `- [${OLD}] task=1 event=review-round outcome=ok ref=none key=1/review-round/1/0`, "",
+  ].join("\n"));
+  writeInto(root, ".devcycle/findings/1-round-1.md", "Verdict: accept\n");
+
+  assert.equal(startVerdict(root, { task: "1", argv: ["--run", RUN, "--task", "1", "--subject=feat: a"] }).started, true);
+  const { pid } = JSON.parse(readFileSync(join(root, VERDICT_RUN_FILE), "utf8"));
+  for (const end = Date.now() + 60_000; !existsSync(proving) && Date.now() < end;) await new Promise((r) => setTimeout(r, 50));
+  assert.equal(existsSync(proving), true, "the gate never started");
+  await requestStop({ state, env: ENV, ...fakeTime() });
+  const { stopped } = await finalizeStop({ state, env: ENV, mark: () => {}, ...fakeTime() });
+  assert.deepEqual(stopped.filter((s) => s.kind === "proof").map((s) => s.id), ["verdict step"]);
+  assert.throws(() => process.kill(pid, 0), { code: "ESRCH" });
+  assert.equal(existsSync(join(root, VERDICT_RUN_FILE)), false);
+  assert.doesNotMatch(readFileSync(join(dir, "ledger.md"), "utf8"), /event=committed/);
+  // Stop never resets the tree: the commit made before its proof stays, for the next commit call to prove.
+  assert.equal(sh("git", ["log", "-1", "--format=%s"], { cwd: root }).trim(), "feat: a");
   const listed = sh("git", ["worktree", "list", "--porcelain"], { cwd: root }).split("\n").filter((l) => l.startsWith("worktree "));
   assert.equal(listed.length, 1);
 });

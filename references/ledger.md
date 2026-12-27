@@ -120,8 +120,17 @@ flag at once; `--help` answers `action: "usage"` with the script's `required` an
   dispatch that ended without its output, a quiet one `--stopped` names, or one that never started.
   `--wait <ms>` (1 to 590000, under the Bash tool's maximum timeout) prints once a line's action is
   not `wait`, nothing is in flight or `<ms>` has passed.
-- `node "${CLAUDE_PLUGIN_ROOT}/scripts/task-intake.mjs" --run <run-id> --task <id> --report <path> --status complete|blocked --agent-type <type> --model <id> --model-source explicit|inherited [--agent-id <id>] [--compose-review]`
-  (`--model` an id, never a tier word) once the implementer's envelope returns, against the task's latest `dispatched` line:
+- `node "${CLAUDE_PLUGIN_ROOT}/scripts/task-next.mjs" --run <run-id> [--wait <ms>] [--subject <task>=<subject>]… [--trailers "<lines>"] [--status <task>=complete|blocked]… [--ledger <path>]`
+  after each Agent call: takes the next step this session's dispatches owe. A finished implementer gets
+  intake with `--compose-review`; a finished reviewer's verdict runs in its own process
+  (`scripts/verdict-step.mjs`, one per checkout), as a commit's gate can outlast a Bash call. `action` is
+  that step's, a `dispatch-health.mjs --record` action with its `line`, `need-status`, `need-subject`,
+  `step-died`, `wait` or `idle`; `running` names a step left running and `inFlight` lists the other dispatches.
+  A subject is passed once and kept in `.devcycle/subjects/<task>.txt`. Without `--wait` it waits only
+  for a verdict.
+- `node "${CLAUDE_PLUGIN_ROOT}/scripts/task-intake.mjs" --run <run-id> --task <id> --status complete|blocked [--report <path>] [--agent-type <type>] [--model <id>] [--model-source explicit|inherited] [--agent-id <id>] [--compose-review]`
+  (`--model` an id, never a tier word) once the implementer's envelope returns, against the task's latest `dispatched` line.
+  Unset: `.devcycle/reports/<id>.md`, `devcycle:implementer`, and that dispatch's routed model (`explicit`; if inherited, pass `--model`).
   `status: blocked` appends `report-received outcome=blocked` (action `needs-user`);
   a missing report, or one with no `- Evidence:` line, appends `outcome=rejected (missing report file)` (`missing-report`);
   a report failing `authored-claims-check.mjs` or `evidence-completeness-check.mjs --task <id>` (its
@@ -130,9 +139,10 @@ flag at once; `--help` answers `action: "usage"` with the script's `required` an
   `--compose-review`, `review` also composes the reviewer brief and runs the reviewer dispatch above
   in-process, adding `reviewBriefPath`, `findingsPath` and `reviewRound`; a `review-round` for that
   round already after the latest `report-received` makes it write nothing and print those paths.
-- `node "${CLAUDE_PLUGIN_ROOT}/scripts/task-verdict.mjs" --run <run-id> --task <id> --round <n> --findings <path> --evidence-class red-green|green-green|convention [--plan <path> --test-cmd "<cmd>" --subject "<subject>" [--trailers "<lines>"] [--culprit <slug>]]`
+- `node "${CLAUDE_PLUGIN_ROOT}/scripts/task-verdict.mjs" --run <run-id> --task <id> [--round <n>] [--findings <path>] [--evidence-class red-green|green-green|convention] [--subject "<subject>" [--plan <path>] [--test-cmd "<cmd>"] [--trailers "<lines>"] [--culprit <slug>]]`
   once the reviewer's envelope returns, against that round's `review-round` line (exit 2 once a later
-  task line it did not write acted on it): an absent findings file appends
+  task line it did not write acted on it). Unset: the latest round, its findings path, the plan's evidence
+  class and, for a commit, the ledger's plan and the task's gate. An absent findings file appends
   `review-verdict outcome=rejected (missing findings file)`, and one that yields no verdict (no
   `Verdict:` outside a fenced quote — a whole-file fence is none — two that disagree, `needs-changes`
   lacking a valid `Culprit:`, `accept` with a critical or high finding)
@@ -142,10 +152,10 @@ flag at once; `--help` answers `action: "usage"` with the script's `required` an
   else `outcome=accepted`
   or `rejected (blocking <n>)`, the `verdict` row and, on `needs-changes`, the `review-reject` event row (`accepted` /
   `rejected`). A rejected round 3 writes the exhausted-unresolved status `references/resume.md` reads;
-  either script returns `needs-user` at a retry cap. Given the task commit's `--plan`, `--test-cmd`
-  and `--subject` (`references/commit-convention.md` § The task commit), an `accepted` verdict runs
-  that commit in-process and prints its result, the verdict's own fields under `verdict`; part of
-  that set is a usage error.
+  either script returns `needs-user` at a retry cap. Given `--subject`
+  (`references/commit-convention.md` § The task commit), an `accepted` verdict runs that commit
+  in-process and prints its result, the verdict's own fields under `verdict`; another commit flag
+  without it is a usage error.
 
 The early proof (`scripts/early-proof.mjs`): a `review` result of intake starts one run of the task's gate,
 detached, on an unreferenced commit of `HEAD` plus the task's changed **Files:**, its capture
