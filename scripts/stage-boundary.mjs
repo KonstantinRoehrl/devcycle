@@ -118,7 +118,8 @@ function checkState(call, text, resumed) {
   }
 }
 
-function probe(env, root, next) {
+// The probe and the ceiling and block rules below also serve `fast-path.mjs close`'s boundary.
+export function probeDepth(env, root, next) {
   try {
     const reading = resolveReset(env, root, { stage: next, boundary: true });
     return { depth: depthLine(reading).replace(/^depth: /, ""), reset: reading.reset };
@@ -127,11 +128,12 @@ function probe(env, root, next) {
   }
 }
 
-// references/handoff.md § The ceiling overrides the table outranks a fixed row. `rule` is "table" only
-// where the action is fixed, so the session's ending names the probe's rule everywhere else.
+// references/handoff.md § The ceiling overrides the table. A failed probe has no reset and overrides nothing.
+export const ceilingOverrides = (reset) => reset?.action === "reset" && (reset.rule === "ceiling" || reset.rule === "fallback");
+
+// `rule` is "table" only where the action is fixed, so the session's ending names the probe's rule everywhere else.
 function decide({ row, reset, driven, over }) {
-  const forced = reset?.action === "reset" && (reset.rule === "ceiling" || reset.rule === "fallback");
-  if (driven || row === null || forced) return { action: "clear", rule: null };
+  if (driven || row === null || ceilingOverrides(reset)) return { action: "clear", rule: null };
   if (row === "Fresh session") return { action: "fresh", rule: "table" };
   // A finished cycle has nothing to clear for, so a failed probe changes nothing there.
   if (reset === null) return over ? { action: "continue", rule: "table" } : { action: "clear", rule: null };
@@ -142,11 +144,10 @@ function decide({ row, reset, driven, over }) {
 // A stage waiting on the user must not read Continue: hooks/proceed-guard.mjs would send the session on.
 const held = (decided) => (decided.action === "continue" ? { action: "clear", rule: "table" } : decided);
 
-function blockLines(call, { depth, action }) {
-  const { completed, unit, artifacts, afterArtifacts, lessons, carryOvers } = call;
+export function handoffBlock({ first, artifacts, afterArtifacts, lessons, carryOvers, depth, action }) {
   return [
     "## Handoff",
-    `- ${unit ? unit.first(...unit.counts, completed) : `Stage completed: ${completed}`}`,
+    `- ${first}`,
     ...(artifacts.length > 1 ? ["- Artifacts:", ...artifacts.map((line) => `  ${line}`)] : [`- Artifacts: ${artifacts[0] ?? "none"}`]),
     ...(afterArtifacts ? [`- ${afterArtifacts.replace(/^-\s+/, "")}`] : []),
     `- Lessons read: ${lessons ?? "not recorded"}`,
@@ -187,7 +188,7 @@ function runSteps(call, { row, env, startedAt, endedAt }) {
     if (skipped) append(skipped, "skipped", endedAt);
   });
   step("state", () => atomicWrite(statePath, rewritten(readFileSync(statePath, "utf8"), call, endedAt)));
-  const { depth, reset } = step("depth", () => probe(env, root, next));
+  const { depth, reset } = step("depth", () => probeDepth(env, root, next));
   const decided = decide({ row, reset, driven, over: next === "done" });
   const { action, rule } = stops(call) ? held(decided) : decided;
   const label = unit ? unit.done(...unit.counts) : completed;
@@ -204,7 +205,8 @@ function runSteps(call, { row, env, startedAt, endedAt }) {
 
   return [
     ...ready.lines.filter((line) => !line.startsWith("lead: ")), ...pending, ...entry, "",
-    ...(lead ? [lead, ""] : []), ...blockLines(call, { depth, action }),
+    ...(lead ? [lead, ""] : []),
+    ...handoffBlock({ ...call, first: unit ? unit.first(...unit.counts, completed) : `Stage completed: ${completed}`, depth, action }),
   ];
 }
 

@@ -200,8 +200,9 @@ test("close on continue: status file, one stage row, both marks, the block, and 
   assert.match(r.stdout, /^boundary: continue$/m);
   assert.match(r.stdout, /^handoff: ready \S+$/m);
   assert.match(r.stdout, /^handoff: pending \S+ stage=finish$/m);
-  assert.match(r.stdout, /## Handoff\n- Stage completed: fast-path/);
-  assert.match(r.stdout, /- Context depth: unknown \(/);
+  assert.ok(r.stdout.includes("## Handoff\n- Stage completed: fast-path\n- Artifacts:\n  .devcycle/reports/fast.md\n" +
+    "  .devcycle/findings/fast-path-status.md\n  .devcycle/findings/fast-round-1.md\n- Lessons read: <fill in: N matched / M consulted>\n" +
+    "- Carry-overs: none\n- Context depth: unknown ("), r.stdout);
   assert.match(r.stdout, /- Context action: Continue/);
   assert.match(read(dir, ".devcycle/state.md"), /- stage: finish[\s\S]*- handoff: pending/);
   const stage = rows(dir).filter((x) => x.kind === "stage");
