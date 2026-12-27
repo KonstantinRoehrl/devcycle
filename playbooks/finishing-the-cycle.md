@@ -45,8 +45,8 @@ block below. A push Claude Code denies at push time is reported, not worked arou
 When `.devcycle/state.md`'s `checklist:` names a checklist, run
 `node "${CLAUDE_PLUGIN_ROOT}/scripts/on-device-routing.mjs" --state .devcycle/state.md` before acting
 on any policy. An item in its `undecided` or `toFix` is a `FAILED` on-device item that neither
-re-walked `passed` nor was waived or accepted: rewrite `stage: on-device`, act on no policy, and stop
-with a handoff naming each by `#<n>`; the resumed on-device session goes straight to its decision.
+re-walked `passed` nor was waived or accepted: act on no policy, and stop with the boundary call's
+`--completed finish --next on-device --outcome blocked`, naming each by `#<n>`; the resumed on-device session goes straight to its decision.
 A non-empty `malformed` refuses the same way: name each line and ask for it rewritten into the
 canonical `- #<n> <item>: FAILED — <symptom> — severity: <high|medium|low>` shape before re-running.
 Otherwise each `carried` item — waived or accepted — is a carry-over: list it in the handoff's
@@ -124,7 +124,7 @@ node "${CLAUDE_PLUGIN_ROOT}/scripts/run-record.mjs" workload \
 no branch or no diff records nothing, and a missing workload record reads as *workload-unknown*,
 never as zero work. Counts and enums only — never paths, prose, or diff content.
 
-As this stage's final state-file write, set `stage: done` and a fresh `updated:` timestamp from `node "${CLAUDE_PLUGIN_ROOT}/scripts/stamp.mjs" now` — nothing remains to resume.
+This stage's final state-file write, `stage: done`, is the boundary call's in § Handoff; nothing remains to resume after it.
 
 ## Archive this cycle's audit trail
 
@@ -147,8 +147,8 @@ copy is reported and the stage continues, and the cleanup below keeps that copy'
 
 ## Clean up this cycle's ephemeral artifacts
 
-This section runs after § Archive: in the normal flow after the state file is closed above and
-before the handoff block below, in `/devcycle:continue`'s close-merged flow before `stage: done` is
+This section runs after § Archive: in the normal flow before the handoff below, whose call closes
+the state file, and in `/devcycle:continue`'s close-merged flow before `stage: done` is
 written. Remove the files whose only purpose was to pass content between dispatches.
 
 1. **Enumerate.** The ephemeral set is exactly: `.devcycle/reports/*`, `.devcycle/evidence/*`,
@@ -180,11 +180,12 @@ this stage too, so it inherits it.
 
 ## Handoff — the pipeline's final block
 
-Emit the block per `${CLAUDE_PLUGIN_ROOT}/references/handoff.md`, with:
+Run the boundary call of `${CLAUDE_PLUGIN_ROOT}/references/handoff.md` with
+`--completed finish --next done`, and:
 
 - `Stage completed:` finish.
 - `Artifacts:` the branch, plus the PR URL if one was opened.
-- `Git policy:` the second line `scripts/git-policy.mjs` printed, verbatim, directly after
-  `Artifacts:` — the one line no other stage's block carries.
+- `Git policy:` the second line `scripts/git-policy.mjs` printed, verbatim, as `--after-artifacts` so
+  it sits directly after `Artifacts:` — the one line no other stage's block carries.
 - `Carry-overs:` whatever is genuinely left open, § On-device decisions' `carried` items included, or `none`.
 - `Context action:` Continue — the cycle is over, nothing follows.

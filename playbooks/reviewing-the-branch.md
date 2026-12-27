@@ -204,27 +204,20 @@ too.
 
 **On a skip:**
 
-1. Take one stamp `<t>` from `node "${CLAUDE_PLUGIN_ROOT}/scripts/stamp.mjs" now`. Append this
-   stage's own `stage` line per `${CLAUDE_PLUGIN_ROOT}/references/handoff.md`
-   (`--stage branch-review --outcome complete`, `--endedAt <t>`), then on-device's:
-   `node "${CLAUDE_PLUGIN_ROOT}/scripts/run-record.mjs" append --run <state.run> --kind stage --stage on-device --outcome skipped --startedAt <t> --endedAt <t>`.
-2. Rewrite `.devcycle/state.md` to `stage: finish` and
-   `checklist: none — on-device not applicable (<reason>)`.
-3. Emit this stage's block; on-device emits none. Stage completed: `branch-review`. Artifacts:
-   the review report location, the branch, and `on-device: none (no rendered surface)`.
-   Carry-overs: the accepted non-blocking findings (or `none`), then
-   `on-device skipped: <reason>`. Context action:
-   the reset rule's action for the `branch-review → finish (no rendered surface)` row of
-   `${CLAUDE_PLUGIN_ROOT}/references/handoff.md`. The block carries
-   no `Start the fresh session …` line, and its ready mark is
-   `--action <clear|continue> --completed branch-review`.
+Run the boundary call of `${CLAUDE_PLUGIN_ROOT}/references/handoff.md` once:
+`--completed branch-review --next finish --skipped on-device`, which leaves this stage's `stage` line and
+on-device's skipped one, with
+`--set 'checklist=none — on-device not applicable (<reason>)'`. The block is this stage's; on-device emits
+none. `--artifact`: the review report location, the branch, and `on-device: none (no rendered surface)`.
+`--carry-over`: the accepted non-blocking findings (or `none`), then
+`on-device skipped: <reason>`. The context action is
+the reset rule's for the `branch-review → finish (no rendered surface)` row, and the block carries
+no `Start the fresh session …` line.
 
-**Otherwise,** set `stage: on-device` in `.devcycle/state.md` — the stage the next session
-resumes at — and, when its `checklist:` reads `none`, rewrite that line to
-`checklist: none — trace found a rendered surface (<surfaces>); on-device generates one`. Then
-emit the block per `${CLAUDE_PLUGIN_ROOT}/references/handoff.md`, with:
+**Otherwise,** run it with `--completed branch-review --next on-device` — the stage the next session
+resumes at — adding, when the state file's `checklist:` reads `none`,
+`--set 'checklist=none — trace found a rendered surface (<surfaces>); on-device generates one'`, and:
 
-- Stage completed: `branch-review`
 - Artifacts: the review report location and the branch
 - Carry-overs: the accepted non-blocking findings (or `none`), followed by `Start the fresh
   session on <model>.` — this stage's job, because the on-device session's model is chosen by
@@ -233,8 +226,8 @@ emit the block per `${CLAUDE_PLUGIN_ROOT}/references/handoff.md`, with:
   by its present id.
 
 An `exhausted-unresolved` verdict at the cap still emits this stage's block — the outcome IS
-the stage result. Keep `stage: branch-review` in `.devcycle/state.md` so the cycle resumes here
-rather than at on-device, and emit `Stage completed: branch-review` with the review report as its
+the stage result. Run the call with `--next branch-review --outcome blocked`, so the cycle resumes here
+rather than at on-device, with the review report as its
 artifact, the outstanding blocking findings as its carry-overs, and the stop-for-a-user-decision
 outcome stated in the block. The block reports a stop; it never reports a pass. The resuming
 session re-derives the round count from the ledger per the findings loop's step 1 — it re-enters

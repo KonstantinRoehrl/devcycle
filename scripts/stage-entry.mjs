@@ -76,13 +76,15 @@ const specRowPath = (stateText) => {
 
 // Planning is entered only on an approved spec. No state file, or a spec row naming none, is today's
 // ungated entry; a state file that exists but cannot be read is refused rather than treated as absent.
-function planningRefusal(statePath) {
-  if (!existsSync(statePath)) return null;
-  let text;
-  try {
-    text = readFileSync(statePath, "utf8");
-  } catch (err) {
-    return `cannot read ${statePath} — ${err.message}`;
+// `text` stands in for the file's content, for a caller checking the state it is about to write.
+export function planningRefusal(statePath, text) {
+  if (text === undefined) {
+    if (!existsSync(statePath)) return null;
+    try {
+      text = readFileSync(statePath, "utf8");
+    } catch (err) {
+      return `cannot read ${statePath} — ${err.message}`;
+    }
   }
   const spec = specRowPath(text);
   if (spec === null || specApproval(text, dirname(dirname(statePath)))?.current) return null;

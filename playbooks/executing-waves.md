@@ -231,11 +231,11 @@ checklist is `playbooks/verifying-on-device.md`'s stage, on the same file.
 
 ## Wave boundaries and handoff
 
-At every wave boundary and at stage end, update `.devcycle/state.md` (`stage:` = the stage the next
-session should resume at — `execution` while waves remain, `branch-review` at stage end — plus branch,
-artifact paths, timestamp), then emit the handoff block per
-`${CLAUDE_PLUGIN_ROOT}/references/handoff.md`: read it and follow it, including which first-field
-label the boundary takes, the context action, and the gate that stops the run until the user acts.
+At every wave boundary and at stage end, run the boundary call of
+`${CLAUDE_PLUGIN_ROOT}/references/handoff.md`: read it and follow it, including the context action and
+the gate that stops the run until the user acts. Pass `--completed execution` and
+`--next execution --wave <n>/<m>` while waves remain, or `--next branch-review --set 'branch=<branch>'`
+at stage end; the safety valve's end inside a wave is `--next execution --mid-wave <k>/<n>`.
 After the last wave's handoff this playbook ends; the next stage is
 **`playbooks/reviewing-the-branch.md`** (the branch gate before
 finishing).

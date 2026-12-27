@@ -5,6 +5,12 @@ reversal have somewhere to point. Newest first. Each entry: the decision, why, a
 supersedes. Historical documents (the dry-run report, platform notes, the founding spec)
 are evidence of their moment — they get a forward pointer here, never a rewrite.
 
+## 2026-12-27 — A stage boundary is one script call (#811)
+
+**Decision:** `scripts/stage-boundary.mjs` writes the stage row, rewrites the state file, probes the depth, marks the handoff and prints the block and the next stage's entry in one call. It reads the context action from `references/handoff.md`'s table and keeps a receipt in `.devcycle/boundary.json`, so running it again writes nothing twice. `scripts/handoff-mark.mjs` stays with its command line unchanged: the driver, `/devcycle:stop` and the fast path's clear call it. Because the call moves the stage the table's row names, the table changed with it: `audit → (end)` and `diagnosis → scoping` gained rows, `receiving-review → brainstorm` lost its row since a reopen is only ever recommended, and a stage that stops to wait for the user is never told to `Continue`.
+
+**Why:** the median boundary took 3 requests (assumption: counted once from local transcripts), each of which resends the session's context, and every separate step was one a session could skip or order wrongly.
+
 ## 2026-12-27 — Profiling is built into devcycle only as reading finished transcripts (#789)
 
 **Decision:**

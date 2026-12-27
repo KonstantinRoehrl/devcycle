@@ -459,6 +459,7 @@ function scriptFixtures(repo) {
 // does what the first did.
 const SCRIPT_RUNS = {
   "stage-entry.mjs": () => ["planning"],
+  "stage-boundary.mjs": (f) => ({ args: ["--state", f.state, "--completed", "execution", "--next", "branch-review"], mutates: true }),
   "handoff-mark.mjs": (f) => ["--state", f.state, "--pending"],
   "depth-probe.mjs": (f) => ["--transcript", f.transcript, "--stage", "execution"],
   "run-record.mjs": (f) => ({ args: ["append", "--run", f.runId, "--kind", "session", "--sessionId", SESSION_ID, "--stage", "execution"], mutates: true }),
