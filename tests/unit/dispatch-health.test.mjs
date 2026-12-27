@@ -2,11 +2,13 @@
 // of one redispatch per role per task, and the round a reviewer death leaves open.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
-import { copyFileSync, mkdirSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
+import { spawn, spawnSync } from "node:child_process";
+import { once } from "node:events";
+import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import platform from "../../workflows/lib/platform.js";
+import { processStartTime } from "../../scripts/file-lock.mjs";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { nextReviewRound, parseLedgerLine, taskEntries } from "../../scripts/task-ledger.mjs";
 import {
@@ -423,6 +425,41 @@ test("a held driven session is told to wait with task-next on the run its state 
   assert.doesNotMatch(reason(), /task-next/, "no state file names a run to pass");
   writeInto(w.root, ".devcycle/state.md", "# devcycle state\n- stage: execution\n- run: 0123456789abcdef\n");
   assert.match(reason(), /task-next\.mjs" --run 0123456789abcdef --wait 590000`.*dispatch-health\.mjs" --record --wait 590000`/);
+});
+
+// #811: the verdict line ends the reviewer's dispatch before the step's gate and commit are over.
+test("a driven session is held while a verdict step of its run is still proving, and only then", async () => {
+  const run = "0123456789abcdef";
+  // Stands for the step's process; ended and reaped here, so no teardown has to signal it.
+  const step = spawn(process.execPath, ["-e", "setTimeout(() => {}, 60_000)"], { stdio: "ignore" });
+  const gone = once(step, "exit");
+  const root = makeRepo();
+  writeInto(root, ".devcycle/ledger.md", PREAMBLE + line("task=5 event=review-verdict outcome=accept ref=.devcycle/findings/5-round-1.md key=5/review-verdict/1/0"));
+  writeInto(root, ".devcycle/state.md", `# devcycle state\n- stage: execution\n- run: ${run}\n`);
+  const record = { task: "5", argv: ["--run", run, "--task", "5"], pid: step.pid, startTime: processStartTime(step.pid) };
+  const held = (argv = record.argv) => {
+    writeInto(root, ".devcycle/verdict-step.json", JSON.stringify({ ...record, argv }) + "\n");
+    return holdTurnEnd({ root, sessionId: SID, env: {} });
+  };
+  try {
+    const proving = held();
+    assert.equal(proving.hold, true);
+    assert.match(proving.reason, /task 5 verdict.*task-next\.mjs" --run 0123456789abcdef --wait 590000`/);
+
+    assert.equal(held(["--run", "fedcba9876543210", "--task", "5"]).hold, false, "task-next would not wait for another run's step");
+    writeInto(root, ".devcycle/state.md", "# devcycle state\n- stage: execution\n");
+    assert.equal(held().hold, false, "no run to wait with");
+    writeInto(root, ".devcycle/state.md", `# devcycle state\n- stage: execution\n- run: ${run}\n`);
+
+    writeInto(root, ".devcycle/verdict-step.out", '{"ok":true,"action":"committed"}\n');
+    assert.equal(held().hold, false, "a written result is there to act on");
+    assert.equal(existsSync(join(root, ".devcycle/verdict-step.json")), true, "the hold consumes nothing");
+    rmSync(join(root, ".devcycle/verdict-step.out"));
+  } finally {
+    step.kill("SIGKILL");
+    await gone;
+  }
+  assert.equal(held().hold, false, "a step that died is for task-next to report");
 });
 
 test("--wait returns at once on an actionable dispatch or on none in flight", () => {

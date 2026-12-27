@@ -67,6 +67,14 @@ export function startVerdict(root, { task, argv }) {
   }, { timeoutMs: LOCK_WAIT_MS });
 }
 
+const stillProving = (root, run) => isRunning(run) && !readResult(root);
+
+// The task whose step of run `runId` is still proving, else null. Takes no lock and consumes nothing.
+export function provingTask(root, runId) {
+  const run = readRun(join(root, VERDICT_RUN_FILE));
+  return run?.argv[1] === runId && stillProving(root, run) ? run.task : null;
+}
+
 // `running`, `finished` with task-verdict's result, `died` with the end of its stderr, or null with no
 // step. A finished or died step is answered once: its record goes with the answer.
 export function readVerdictStep(root) {
@@ -96,7 +104,7 @@ function removeDeadProofWorktrees(root) {
 // result not yet read stays for the next read.
 export function cancelVerdictStep(root) {
   return onRun(root, false, (run) => {
-    if (!isRunning(run) || readResult(root)) return false;
+    if (!stillProving(root, run)) return false;
     stopTree(run.target);
     removeDeadProofWorktrees(root);
     clear(root);

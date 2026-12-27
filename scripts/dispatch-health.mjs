@@ -20,6 +20,7 @@ import { ownScript } from "./own-script.mjs";
 import { BASH_TIMEOUT_CEILING_MS } from "./platform-limits.mjs";
 import { sleepSync } from "./sleep.mjs";
 import { HelpRequest, UsageError, appendLedgerLine, nextRetry, parseLedgerLine, taskEntries, taskFlags, usageLine, workTreeRoot } from "./task-ledger.mjs";
+import { provingTask } from "./verdict-step.mjs";
 
 export const DISPATCH_ENDED = "dispatch-ended";
 // One redispatch per role per task, counted across sessions: a second death of the same role on the
@@ -580,18 +581,22 @@ function stateRun(root) {
 // session that ends its turn exits about 600 s later and interrupts every running subagent
 // (docs/platform-notes.md § (p)), so its turn may not end while a dispatch is still working — running,
 // or not yet bound to its transcript inside UNBOUND_MS. A dispatch with anything to act on releases
-// the turn: the coordinator acts on it, and a dead or quiet one is never held for ever.
+// the turn: the coordinator acts on it, and a dead or quiet one is never held for ever. Nor may it end
+// while the run's verdict step is still proving its commit: the step's verdict line has ended the
+// reviewer's dispatch by then, and a turn that ends leaves nobody to read the result.
 export function holdTurnEnd({ root, ledgerPath = join(root, LEDGER_REL), sessionId, env = process.env, now = Date.now() }) {
   const working = dispatchHealth({ root, ledgerPath, sessionId, env, now })
     .filter((d) => d.action === "wait" && (d.state === "running" || (d.state === "unbound" && d.elapsedMs < UNBOUND_MS)));
-  if (!working.length) return { hold: false };
-  const names = working.map((d) => (d.kind === "task" ? `task ${d.task} ${d.role}` : `progress ${d.id}`)).join(", ");
-  const check = `\`${ownScript("dispatch-health.mjs")} --record --wait ${WAIT_MAX_MS}\``;
+  const names = working.map((d) => (d.kind === "task" ? `task ${d.task} ${d.role}` : `progress ${d.id}`));
   const run = stateRun(root);
+  const proving = provingTask(root, run);
+  if (proving) names.push(`task ${proving} verdict`);
+  if (!names.length) return { hold: false };
+  const check = `\`${ownScript("dispatch-health.mjs")} --record --wait ${WAIT_MAX_MS}\``;
   const wait = run ? `\`${ownScript("task-next.mjs")} --run ${run} --wait ${WAIT_MAX_MS}\` (for a dispatch that is no plan task, ${check})` : check;
   return {
     hold: true,
-    reason: `devcycle: this driven session still has ${names} in flight, and ending the turn now loses ${working.length === 1 ? "it" : "them"}. ` +
+    reason: `devcycle: this driven session still has ${names.join(", ")} in flight, and ending the turn now loses ${names.length === 1 ? "it" : "them"}. ` +
       `Wait inside the turn: run ${wait} under the Bash tool's \`timeout: ${BASH_TIMEOUT_CEILING_MS}\` and act on what it prints.`,
   };
 }
