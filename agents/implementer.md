@@ -44,9 +44,7 @@ A self-contained task brief containing:
 2. On `red-green`, work test-first and step by step: for each of the brief's
    steps, write or identify the failing test for the next piece of behavior,
    run it, then write the minimal code that makes it pass. Do not add
-   behavior the brief didn't ask for. Outside a capture, run only the brief's
-   test command or the test files your change reaches, never the whole suite
-   or gate (`references/evidence.md` § How wide to test).
+   behavior the brief didn't ask for.
 3. Whenever your class's "before" is a green baseline, run the command BEFORE
    touching anything. If that baseline is not green, stop and report it
    instead of proceeding — a "before" you had to repair is not a baseline.
@@ -74,6 +72,10 @@ A self-contained task brief containing:
 8. For `convention`-class fixes to prose, make the smallest edit that
    resolves the finding: prefer replacing or removing wrong text over adding
    rationale, and check for existing coverage first.
+
+**On every evidence class, keep test runs narrow.** Outside a capture, a test run is the brief's
+test command or the test files your change reaches, never the whole suite or gate
+(`references/evidence.md` § How wide to test).
 
 **Never revert a sibling's uncommitted work.** Concurrent implementers share one checkout, and `hooks/block-destructive-git.mjs` refuses your git writes.
 
