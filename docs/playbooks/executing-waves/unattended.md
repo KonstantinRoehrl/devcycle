@@ -2,11 +2,13 @@
 
 Walking the waves yourself, a wave boundary stops for `/clear` and `/devcycle:continue` when the
 reset rule ([`scripts/reset-rule.mjs`](../../../scripts/reset-rule.mjs)) says so, and otherwise goes
-on in the same session. Unattended execution hands the wave-to-wave boundaries — and nothing else —
-to a driver, `scripts/drive-execution.mjs`: it gives every wave the fresh session a manual clear
-would, whatever the rule would say, and it stops at the first thing that needs you. The decision behind it is recorded in
-[`docs/decisions/`](../../decisions/README.md) (2026-10-13 — Unattended execution: chosen at
-execution start, started by /devcycle:continue).
+on in the same session. Unattended execution hands three boundaries — wave to wave, execution to
+branch review, and branch review to finish when nothing renders — and no others to a driver,
+`scripts/drive-execution.mjs`: it gives every wave, the branch review and finish the fresh session a
+manual clear would, whatever the rule would say, and it stops at the first thing that needs you. The
+decisions behind it are recorded in [`docs/decisions/`](../../decisions/README.md) (2026-10-13 —
+Unattended execution: chosen at execution start, started by /devcycle:continue; 2026-12-27 — An
+unattended run goes on through branch review and finish).
 
 ## Opting in, at execution start
 
@@ -15,8 +17,11 @@ way execution starts through `/devcycle:continue`'s execution resume — your ne
 or the planning session going straight on into it — and that asks one question, how execution should run:
 
 - **Start unattended** — the session records
-  `- drive: auto model=<id> effort=<level|default> opted=<stamp> via=answer` in `.devcycle/state.md`
+  `- drive: auto model=<id> effort=<level|default> opted=<stamp> via=answer through=finish` in `.devcycle/state.md`
   (the model you opted in on, which becomes the cycle's ceiling, and the effort, as the depth probe reads them), starts the driver and watches it.
+  The run covers the waves, then the branch review, then finish as `gitPolicy` says, and stops before
+  an on-device check. `through=finish` records that reach. A cycle opted in before this version has
+  a row without it and still stops at the branch review: nothing adds it, and nothing asks.
   A later `/effort` on its own does not reach the run. If you switch `/model` to another model
   family before a later start, the start asks whether to run under the new model or keep the
   recorded one. Running under the new model also records the effort the depth probe reads then,
@@ -57,7 +62,8 @@ end.
 
 ## What /devcycle:continue does
 
-With a cycle opted in, every `/devcycle:continue` at execution start does one of these:
+With a cycle opted in, every `/devcycle:continue` at execution start — and, on a row with
+`through=finish`, at the branch review or finish — does one of these:
 
 - **Start.** It settles the topic branch, archives a previous cycle's leftover ledger and per-task
   files (`.devcycle/archive-<date>-<branch>/`; a file already archived byte for byte is removed
@@ -85,11 +91,17 @@ With a cycle opted in, every `/devcycle:continue` at execution start does one of
 - **Ask.** A run that stopped for you — a gate, a stall, an environment failure, or
   your own `--stop` — becomes one question, its first option the matching restart
   (**Restart unattended**, or **Resume unattended** after a `--stop`), and always **Walk the waves
-  manually** and **Leave it stopped**. A plan gate that was red before any task ran asks its own
+  manually** and **Leave it stopped**. In branch review and finish a stop that asks you something
+  offers **Try again** first, or **Grant one more round** when the review used up its rounds, and
+  **Walk the waves manually** means taking that stage over in this session. A plan gate that was red before any task ran asks its own
   question instead, with four choices: **Fix the environment**, **Change the plan's gate**, **The red
   is expected** and **Leave it stopped**.
-- **Hand off.** When the run reaches branch review it emits the execution → branch-review handoff, whose
-  action `references/handoff.md` § Reset rule decides.
+- **Hand off.** When the run ends it says where the cycle stands. Before an on-device check it emits
+  the branch review's handoff into it; a finished cycle gets one line with the PR link, or the branch
+  when there is no PR, where the archived review report is (its carry-overs and any lens added
+  without asking), and that leftover files of earlier cycles stayed. A row without `through=` ends at
+  branch review, with the execution → branch-review handoff, whose action `references/handoff.md`
+  § Reset rule decides.
 
 Every relayed line costs a turn on your account like any session, which is why `end` relays none.
 If a usage limit leaves the watch unarmed, the driver runs on; your next `/devcycle:continue`
@@ -122,8 +134,9 @@ approves the unattended driver's own start).
 
 ## What the driver does
 
-1. **Pre-flight, fail closed** (exit 3 on any failure). It requires the `drive: auto` row, `stage: execution` and
-   a run id; it refuses a start from a driven session (`DEVCYCLE_DRIVE_TOKEN` set); it requires the
+1. **Pre-flight, fail closed** (exit 3 on any failure). It requires the `drive: auto` row, a stage
+   the row lets it run — `execution`; with `through=finish` also `branch-review`, and `finish` when the
+   review recorded that nothing renders — and a run id; it refuses a start from a driven session (`DEVCYCLE_DRIVE_TOKEN` set); it requires the
    checkout to be on the state's recorded branch, a resolvable default branch, and the recorded
    branch to be neither the default branch nor an integration branch; it refuses a ledger slot another
    plan or run left, naming the `scripts/ledger-slot.mjs --reset` command that archives it; it refuses a tracked change
@@ -139,7 +152,8 @@ approves the unattended driver's own start).
    or whose pid now belongs to a different process, and, holding it, rename an unhandled
    `.devcycle/drive-result.json` to `.devcycle/drive-result.handled.json` and remove a leftover stop
    request. A refused start, like `--dry-run`, leaves both where they are.
-2. **One session per wave.** While the state is at `stage: execution` it starts
+2. **One session per wave, then one per later stage.** While the state is at a stage the row lets it
+   run it starts
    `claude -p "/devcycle:continue --drive .devcycle/state.md"` with `--model <coordinator>`, `--effort <level>`
    (left out at `default`),
    `--permission-mode auto`, `--output-format stream-json`, `--verbose` and the lean surface below,
@@ -153,9 +167,10 @@ approves the unattended driver's own start).
    reroutes a dispatch the scripts resolved, and this run's token in
    `DEVCYCLE_DRIVE_TOKEN`, and `CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0`, so headless mode never stops its
    running subagents 10 minutes after a turn ends. The session resumes from the files
-   under `.devcycle/`, runs the wave, emits its handoff and ends — ending a print-mode session is the
-   clear. The coordinator is the policy's `coordinator` role under the `drive:` row's `model=`. On an
-   Opus- or Fable-class ceiling that is the newest priced Sonnet, and on a Sonnet-class, Haiku-class or
+   under `.devcycle/`, runs the wave or the stage, emits its handoff and ends — ending a print-mode
+   session is the clear. The branch review's session runs the policy's `review-coordinator` role, the
+   ceiling itself. A wave's session and finish's run its `coordinator` role under the `drive:` row's
+   `model=`. On an Opus- or Fable-class ceiling that is the newest priced Sonnet, and on a Sonnet-class, Haiku-class or
    unrankable ceiling it is the ceiling itself. It is resolved at every start, never written to the
    row, and a coordinator the pre-flight refuses falls back to the ceiling. Why the coordinator takes
    the fast tier, and what it cost before, is measured in
@@ -187,7 +202,7 @@ approves the unattended driver's own start).
 
 ## What a driven session loads
 
-A driven session only runs execution, so it starts lean: no MCP servers (`--strict-mcp-config`
+A driven session runs one wave or one stage, so it starts lean: no MCP servers (`--strict-mcp-config`
 with an empty `--mcp-config`), and of the plugins `claude plugin list --json` reports enabled, only
 devcycle, superpowers (devcycle's manifest depends on it) and those the `drivePlugins` setting
 names, matched on the part of the plugin id before `@`. A `--settings` override switches the rest
@@ -215,7 +230,7 @@ Claude Code picks its own. A value in `CLAUDE_EFFORT` or your settings that is n
   come before the error's wording. The wording decides where they state nothing, and also names a low
   credit balance or billing problem (the `result-failure-fields` row of the same table).
 - **A transient failure** — a usage limit with no reset time, an API error with a 5xx, 408 or 429
-  status or none, an overload, connection or timeout error, or a session that ended with no result and no new ledger line — backs off 1, 2,
+  status or none, an overload, connection or timeout error, or a session that ended with no result, no new ledger line and no other progress — backs off 1, 2,
   4, 8 and 16 minutes, then 30 per further attempt. It is no stall, and its waiting is charged to
   `--max-backoff`; the charge resets once a session makes progress. Running out ends the run
   (exit 6), and `/devcycle:continue` restarts it.
@@ -233,11 +248,19 @@ Claude Code picks its own. A value in `CLAUDE_EFFORT` or your settings that is n
 - **A silent session.** A session that prints nothing for 30 minutes is stopped. If it had already
   printed its result, that is only a slow exit and the session is judged like any other. If not,
   the driver waits 5 minutes, charged to `--max-backoff` like a transient failure, and judges its
-  ledger lines as it would an ended session's — a subagent can work silently for longer than 30
-  minutes: no line beyond a dispatch's start (an implementer's `dispatched`, a reviewer's `review-round`) or
-  its recorded ending (`dispatch-ended`) counts as a stall, and such lines but no report, verdict (a `gate` line counts as one here) or commit count as churn.
-  `--max-stalls` or `--max-churn` such sessions in a row end the run (exit 5).
-- **A dead dispatch.** On each 30 s heartbeat the driver checks the session's dispatches. Once one
+  progress as it would an ended session's — a subagent can work silently for longer than 30 minutes.
+- **Stalls and churn.** A session that made no progress is a stall. One that made progress but
+  reached no outcome is churn. `--max-stalls` stalls or `--max-churn` churning sessions in a row end
+  the run (exit 5). A session that a usage limit or a transient failure held adds to neither count. A
+  new stage is an outcome anywhere; what else counts depends on the stage:
+  - **Execution**, read from the ledger: a report, verdict (a `gate` line counts as one here) or commit
+    line is an outcome. Any other new line is churn, except a dispatch's start (an implementer's
+    `dispatched`, a reviewer's `review-round`) or its recorded ending (`dispatch-ended`), which is no
+    progress.
+  - **Branch review:** the ledger lines count as in execution, a new git commit is an outcome too, and
+    a new or rewritten result file under `.devcycle/review/` is churn.
+  - **Finish:** only a new git commit is an outcome, and nothing else is progress, so there is no churn.
+- **A dead dispatch.** On each 30 s heartbeat the driver checks the session's task dispatches, so only in execution. Once one
   has ended without its report or findings file (or gone quiet for 15 minutes), stayed so for 5
   minutes, and no dispatch is running and no main-thread tool call is pending, it records an ended one's death,
   logs `watchdog: …` and stops the session (`dead-dispatch`); the next session redispatches. A
@@ -255,8 +278,9 @@ through it starts the next session on waking.
   retry cap, any gate not named here), `knob-drift`, `foreign-state`, `resume-check`, `branch`,
   `depth-at-start`, `scope-change`, `no-driver`, `not-opted-in`, `cycle-format` and `plugin-updated`.
 - **Run across a plugin update.** A running driver keeps its old code, so a session that starts on a newer plugin does no work and stops `plugin-updated`, telling you to restart Claude Code and run `/devcycle:continue`. A driver from before this check existed stops the same way under `needs-user`.
-- **Go past execution.** It ends at the branch-review handoff (exit 0); branch review, on-device
-  verification and finish stay with you.
+- **Go past finish, run an on-device check, or merge.** It ends before an on-device check (exit 0),
+  and finish after one stays yours too. Finish never merges. On a row without `through=` it ends at
+  the branch-review handoff.
 - **Start itself from a driven session.** A session the driver started never starts another
   driver; only `/devcycle:continue`'s start path does.
 - **Answer to a hand-typed `--drive`.** `/devcycle:continue --drive` acts only in a session that
@@ -294,8 +318,9 @@ Your own terminal is not guarded. To work on something else meanwhile, use anoth
   needs-user, with the review round and any rejections — or `✓ committed`. A running task's row adds the model its dispatch runs on, its effort and `ctx`, the routing outcome that picked the model (`fast`, `fast, effort <level>` after a failure raised its effort, `fast, at its limit`, `session`, `session, <why rung 2 was skipped>`, `start <rule>`, `approved` for a task you allowed a stronger model, `capped <family>` for one that would have used a family you did not allow, `ceiling`, `pinned`, `pinned, effort <level>` or `pinned, clamped`), its elapsed time, tool count and tokens; on a narrow terminal a row drops its tokens, then its `ctx`, before it cuts its step, round or rejection warning, and a band taller than the prompt area allows folds the wave's committed and pending rows into one; a quiet one shows `? … silent <m>` and one that ended without its output
   `↻ … ended before reporting — redispatching`, both in warning. A driven dispatch that names the
   cycle's ceiling reads with the same routing labels. A wait shows `⏸ <what> — resumes <time>`, a stop for you
-  `✖ stopped for you — <detail>`, and the end `✓ run complete` or `✖ run ended: <outcome>`, each
-  pointing at `/devcycle:continue`; a driver silent for two minutes shows
+  `✖ stopped for you — <detail>`, and the end `✓ cycle finished`, or `✓ run complete` or `✖ run ended: <outcome>`,
+  those two pointing at `/devcycle:continue`. Once the waves are done its task rows give way to
+  the stage, `branch review · round <n>` or `finish`, which `--status` reports too; a driver silent for two minutes shows
   `? drive silent since <time>`. The band reads only `.devcycle/drive-progress.json`, which the
   driver rewrites on every log line and every 30 seconds and `--mark-handled` removes. The
   `/devcycle:continue` session that started or attached to the driver relays what `driveWatch` asks
@@ -328,11 +353,11 @@ Your own terminal is not guarded. To work on something else meanwhile, use anoth
 | Flag | Default | What it does |
 | --- | --- | --- |
 | `--state <path>` | required | The cycle's `.devcycle/state.md`. |
-| `--model <id>` | the coordinator under the `drive:` row's model | Runs every session's coordinator on this model instead. The ceiling, which every dispatch the scripts resolve stays under, is still the `drive:` row's model. |
+| `--model <id>` | the coordinator under the `drive:` row's model | Runs every session on this model instead, the branch review's included. The ceiling, which every dispatch the scripts resolve stays under, is still the `drive:` row's model. |
 | `--effort <level>` | the `drive:` row's effort | Runs every session at another level instead, one of `EFFORT_LEVELS` in [`scripts/claude-settings.mjs`](../../../scripts/claude-settings.mjs); `default` passes no `--effort`. |
 | `--plugins <names>` | `none` | The plugins a session keeps beside devcycle and superpowers: `none`, a comma-separated list of names, or `all` for the full surface with MCP servers. `/devcycle:continue` passes the `drivePlugins` setting. |
-| `--max-stalls <n>` | 2 | Consecutive sessions that add no ledger line beyond a dispatch's start or recorded ending before the driver gives up (exit 5). |
-| `--max-churn <n>` | 3 | Consecutive sessions that add ledger lines beyond a dispatch's start or recorded ending but no report, verdict or commit before the driver gives up (exit 5). |
+| `--max-stalls <n>` | 2 | Consecutive stalled sessions before the driver gives up (exit 5); § Usage limits, failures and silent sessions says what a stall is in each stage. |
+| `--max-churn <n>` | 3 | Consecutive churning sessions before the driver gives up (exit 5); § Usage limits, failures and silent sessions says what churn is in each stage. |
 | `--max-backoff <minutes>` | 360 | Total time it backs off from transient failures and silent sessions before giving up (exit 6). A usage limit with a known reset is not charged. |
 | `--detach` | off | Runs the pre-flight, starts the driver as a new session's leader writing to `.devcycle/drive.log`, and returns once the driver holds its lock — however long that takes — printing `{"pid":<n>,"log":".devcycle/drive.log","logOffset":<n>}`; a driver that refuses instead has its message relayed and its exit code returned. Closing the terminal does not stop it. |
 | `--stop` | off | With `--state`: asks the running driver to stop (exit 130, result `stopped`) and prints `{"stopped":true,"pid":<n>}`; exits 3 when no driver runs for that state, and 1 (POSIX only) when the driver cannot be signalled, leaving the request for it to find. |
@@ -348,11 +373,11 @@ Your own terminal is not guarded. To work on something else meanwhile, use anoth
 
 | Code | Meaning |
 | --- | --- |
-| 0 | Done: the state reached `branch-review`. `/devcycle:continue` emits the branch-review handoff. |
-| 1 | Unexpected driver error, or the state left execution for a stage other than branch review. `--stop` exits 1 (POSIX only) when the driver cannot be signalled, or `ps` cannot confirm the pid is still the driver's. |
+| 0 | Done: the state reached `on-device` or `done` on a row with `through=finish`, or `branch-review` on a row without it. `/devcycle:continue` emits the handoff, or names the PR, or the branch when there is none. |
+| 1 | Unexpected driver error, or the state moved to a stage the run does not drive and does not end at, such as back to planning, or to finish after an on-device check. `--stop` exits 1 (POSIX only) when the driver cannot be signalled, or `ps` cannot confirm the pid is still the driver's. |
 | 2 | Usage error: an unknown flag or value, a missing `--state`, a malformed number. |
 | 3 | Environment: a pre-flight check failed — among them no `drive: auto` row, no effort level to run at, a start from a driven session, the Bash sandbox, a ledger slot another plan or run left, or tracked changes a remaining task would overwrite —, another driver holds the lock, devcycle did not load in a session (another plugin's load errors do not count), authentication failed, or the API refused a request every session would make (a low credit balance, an unknown model, a key without access) or a request the API calls invalid (a 400). The message names the check and its remedy. `--stop` exits 3 when no driver runs. |
 | 4 | Stopped for you: a session reached a gate. The reason and its detail are printed. |
-| 5 | Stalled: `--max-stalls` sessions in a row added no ledger line beyond a dispatch's start or recorded ending, or `--max-churn` sessions in a row added such lines but no report, verdict or commit — whether each ended or went silent. The last session's final text is printed — usually the question it could not ask. |
+| 5 | Stalled: `--max-stalls` stalls or `--max-churn` churning sessions in a row, whether each ended or went silent (§ Usage limits, failures and silent sessions defines both, by stage). The last session's final text is printed — usually the question it could not ask. |
 | 6 | Budget: transient failures or silent sessions outlasted `--max-backoff`. |
 | 130 | Stopped (`--stop`) or interrupted (a signal): the running session was stopped, its record and the result written and the lock released. |

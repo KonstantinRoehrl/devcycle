@@ -6,14 +6,14 @@ import { readFileSync } from "node:fs";
 import { atomicWrite } from "./atomic-write.mjs";
 import { EFFORT_CHOICES } from "./claude-settings.mjs";
 import { parseFlags, requireValue } from "./cli-flags.mjs";
-import { fieldRe, rowField } from "./drive-row-core.mjs";
+import { drivesStage, fieldRe, rowField, stagesOf, stageText } from "./drive-row-core.mjs";
 import { withStateRow } from "./handoff-mark.mjs";
 import { isMain } from "./is-main.mjs";
 import { field } from "./md-field.mjs";
 import { ceilingFamily, escalateToken, parseEscalateToken } from "./model-policy.mjs";
 import { parseDispatchMap } from "./task-files.mjs";
 
-export { rowField };
+export { drivesStage, rowField, stagesOf, stageText };
 
 // The row as it decides how the waves run. `via=one-wave` records a property of the plan it was
 // written for, not a choice by the user or a knob, so on a plan with more waves it reads as no row.

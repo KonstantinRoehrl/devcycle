@@ -638,7 +638,7 @@ test("delegation/boundary-stop — the context action has three values and the r
   const t = read("references/handoff.md");
   assert.ok(t.includes("`Continue`, `Clear + /devcycle:continue`, `Fresh session`"), "the action enum changed");
   assert.ok(t.includes("| wave → wave (within execution) | Reset rule ("), "the walked wave boundary is no longer the reset rule's");
-  assert.ok(t.includes("| execution → branch-review | Reset rule |"), "the execution → branch-review row is the reset rule's");
+  assert.ok(t.includes("| execution → branch-review | Reset rule ("), "the execution → branch-review row is the reset rule's");
   assert.ok(hasHeading("references/handoff.md", "The ceiling overrides the table"));
   assert.ok(hasHeading("references/handoff.md", "Await the context action — never run past a recommended compact or clear"));
   assert.match(t, /--ready --action <clear\|fresh\|continue> --completed '<stage>' \[--rule table\]/);
@@ -1027,7 +1027,7 @@ test("reviewing-the-branch/fix-dispatch-model — the findings loop prints each 
 test("#812: a fix round is proven once, by the script, and a red gate keeps the loop open", () => {
   const loop = sectionText(read("playbooks/reviewing-the-branch.md"), "findings-loop-bounded-by-the-round-cap") ?? "";
   const rerun = numberedStep(loop, 3);
-  assert.ok(rerun.includes('node "${CLAUDE_PLUGIN_ROOT}/scripts/fix-round-gate.mjs" --round <n> --plan <the plan\'s path>'), "the loop no longer runs the round's gate through its script");
+  assert.ok(rerun.includes('node "${CLAUDE_PLUGIN_ROOT}/scripts/fix-round-gate.mjs" --round <round> --plan <the plan\'s path>'), "the loop no longer runs the round's gate through its script");
   assert.match(rerun, /in the background/, "the gate no longer runs beside the re-review");
   for (const action of ["green", "red", "unrunnable", "busy"]) assert.ok(rerun.includes(`\`${action}\``), `the loop does not say what \`${action}\` leads to`);
   assert.match(numberedStep(loop, 4), /a red gate included/, "the loop can end on a red gate");
@@ -1062,6 +1062,25 @@ test("#721: the findings loop fixes medium findings in their round and says what
 // One `<n>.` step of a section, on one line.
 const numberedStep = (section, n) =>
   (section.split(/^(?=\d+\. )/m).find((s) => s.startsWith(`${n}. `)) ?? "").replace(/\s+/g, " ");
+
+test("#813: a round cut off among its fixes is finished before the re-review, and each committed fix is logged", () => {
+  const loop = sectionText(read("playbooks/reviewing-the-branch.md"), "findings-loop-bounded-by-the-round-cap") ?? "";
+  const first = numberedStep(loop, 1);
+  assert.match(first, /cut off among its fixes is finished first\.\*\* [^.]*`fix-<round>-<n>`[^.]*before the re-review/, "the open fixes no longer come first");
+  assert.match(first, /\ba round is left or granted\b[^.]*`fix-<round>-<n>`/, "a fix may be committed that no round will review");
+  assert.match(first, /\bits blocking findings, and `medium` ones the user did not leave\b/, "a carried-over finding may be fixed");
+  assert.match(first, /\bspends no round\b/, "finishing a cut-off round may spend one");
+  assert.match(first, /\bcut-off fix left in the tree stay\b/, "a half-written fix may be thrown away");
+  assert.match(numberedStep(loop, 3), /commits each fix on receipt and logs `fix-<round>-<n>`/, "a committed fix is no longer logged");
+});
+
+test("#813: a driven branch review stops for every question it has no rule for", () => {
+  const driven = (sectionText(read("playbooks/reviewing-the-branch.md"), "in-a-driven-session") ?? "").replace(/\s+/g, " ");
+  for (const stop of [/`needs-user` stop/, /cap is reached with a blocking finding open/, /`review cap reached:`/, /lens fails its second attempt/,
+    /refutation answer is refused a second time/, /fix comes back blocked/, /fix turns its round's gate red a third time/, /gate answers `unrunnable`/])
+    assert.match(driven, stop);
+  assert.match(driven, /Before repeating[^.]*read the user's answer[^.]*`event=user-decision`/, "a recorded answer is not read before the step repeats");
+});
 
 test("#680: every caller passes what keeps a left or unfiled finding in or out of the merge", () => {
   const branch = read("playbooks/reviewing-the-branch.md");
@@ -1166,7 +1185,7 @@ test("branch review applies the checklist's applicability rule, and its own bloc
   assert.ok(handoff.includes("`branch-review → finish (no rendered surface)`"), "the skip boundary no longer names its reset rule row");
 
   assert.ok(
-    read("references/handoff.md").includes("| branch-review → finish (no rendered surface) | Reset rule |"),
+    read("references/handoff.md").includes("| branch-review → finish (no rendered surface) | Reset rule ("),
     "the skip boundary's row is gone"
   );
 
@@ -3123,7 +3142,7 @@ test("single scales to the diff: the combined lens plan is documented where sing
 test("a resume names its stage on the session row, and the handoff cites the branch-review bias control", () => {
   const cont = read("commands/continue.md");
   assert.ok(cont.includes('--kind session --sessionId "$CLAUDE_CODE_SESSION_ID" --stage <the state file\'s stage:>'));
-  assert.ok(cont.includes('--kind session --sessionId "$CLAUDE_CODE_SESSION_ID" --stage execution'));
+  assert.ok(cont.includes('--kind session --sessionId "$CLAUDE_CODE_SESSION_ID" --stage <state.stage>'));
   assert.ok(citesPath("references/handoff.md", "playbooks/reviewing-code.md"), "handoff.md must cite the playbook that owns the branch-review bias control");
 });
 

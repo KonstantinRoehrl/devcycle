@@ -26,7 +26,7 @@ import { PRICING, compareSegments, parseModelId } from "./pricing.mjs";
 export const POLICY_PATH = fileURLToPath(new URL("../references/model-policy.json", import.meta.url));
 
 export const ROLES = Object.freeze([
-  "starter", "driver", "coordinator", "implementer", "task-reviewer", "branch-review", "walkthrough",
+  "starter", "driver", "coordinator", "review-coordinator", "implementer", "task-reviewer", "branch-review", "walkthrough",
   "planning-session", "research", "spike", "checker", "drafter", "repair",
 ]);
 
@@ -256,6 +256,11 @@ function effortLadder(rung, { baseEffort, effortReachable }) {
     : { rung: TOP_RUNG, effort: null, note: `rung ${TOP_RUNG}, no stronger tier or effort` };
 }
 
+// The role a driven session at `stage` runs as.
+export function coordinatorRole(stage, policy = loadPolicy()) {
+  return Object.entries(policy.roles).find(([, entry]) => entry.stages?.includes(stage))?.[0] ?? "coordinator";
+}
+
 export function resolveRole(role, { ceiling, driven = false, knob, facts = {}, escalation = null, policy = loadPolicy(), table = loadTable() }) {
   if (!ROLES.includes(role)) throw new Error(`unknown role "${role}" — one of ${ROLES.join(", ")}`);
   const entry = policy.roles[role];
@@ -354,6 +359,8 @@ export function resolveRole(role, { ceiling, driven = false, knob, facts = {}, e
         return { ...result(ceiling, "session", `model ${ceiling} (coordinator: ceiling)`), dispatch: null };
       return { ...result(fast, "fast", `model ${fast} (coordinator: fast tier under ${ceiling})`), dispatch: null };
     }
+    case "review-coordinator":
+      return { ...sessionNamed(role, "ceiling"), dispatch: null };
     case "planning-session":
       return sessionNamed("planning-session", "session tier");
     case "research": case "spike": case "checker":

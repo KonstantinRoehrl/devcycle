@@ -1183,7 +1183,7 @@ test("the driver keeps .devcycle/drive-progress.json on the run: running per ses
     assert.deepEqual(timeless(final), { ...pending, state: "ended", outcome: "complete", currentWave: null, committed: 2, waves: [
       { wave: 1, committed: 1, tasks: [{ task: "1", step: "committed", round: 0, rejections: 0 }] },
       { wave: 2, committed: 1, tasks: [{ task: "2", step: "committed", round: 0, rejections: 0 }] },
-    ] });
+    ], stage: "branch-review", reviewRound: null });
     assert.match(final.startedAt, PROGRESS_ISO);
     assert.equal(final.startedAt, atSession1.startedAt, "startedAt moved during the run");
     assert.match(final.updatedAt, PROGRESS_ISO);

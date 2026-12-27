@@ -12,6 +12,7 @@ import {
   GATE_EVENT, GATE_RETRIED_OUTCOME, gateHeldOutcome, heldStatus, gateNarrowedOutcome,
 } from "../../scripts/task-ledger.mjs";
 import { pendingLine, transcriptStage } from "../../scripts/depth-probe.mjs";
+import { fallbackFigures } from "../../scripts/reset-rule.mjs";
 
 const LEDGER_MODULE = new URL("../../scripts/task-ledger.mjs", import.meta.url).href;
 const RUN = "0123456789abcdef";
@@ -162,6 +163,15 @@ test("depthReading: unknown without a session; the band, the tokens and the rule
   assert.deepEqual([unpriced.action, unpriced.rule], ["reset-at-boundary", "fallback"]);
   const deep = depthReading(sessionAt("claude-opus-5", 360_000), "/work/repo").reset;
   assert.deepEqual([deep.action, deep.rule], ["reset", "ceiling"]);
+}));
+
+test("depthReading prices the stage it is given, and execution when it is given none", () => withRunsDir(() => {
+  const env = sessionAt("claude-opus-5", 160_000);
+  const costAt = (...stage) => depthReading(env, "/work/repo", ...stage).reset.resetCost;
+  const priced = (stage) => fallbackFigures({ role: "session", stage, model: "claude-opus-5" }).resetCost;
+  assert.notEqual(priced("execution"), priced("branch-review"), "control: the two stages are priced apart");
+  assert.deepEqual([costAt(), costAt("execution"), costAt("branch-review"), costAt("finish")],
+    [priced("execution"), priced("execution"), priced("branch-review"), priced("finish")]);
 }));
 
 test("appendLedgerLine: three tasks appending in parallel to one ledger lose no line", async () => {

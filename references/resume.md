@@ -69,9 +69,10 @@ forward, and `/devcycle:cycle`'s `stage: done` reuse resets them with the rest.
   `node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/ledger.md the-event-line`
   prints, outcome `knobs changed mid-cycle: <the compare lines joined by "; ">`, ref
   `.devcycle/state.md`.
-- `- drive: …` — how this cycle's waves run, unattended or walked in an interactive session.
-  `references/drive.md` owns its two forms and who writes them (`docs/decisions/README.md`,
-  2026-10-13 — Unattended execution).
+- `- drive: …` — how this cycle's waves run, unattended or walked in an interactive session, and how
+  far past them an unattended run may go. `references/drive.md` owns its two forms and who writes them (`docs/decisions/README.md`,
+  2026-10-13 — Unattended execution; 2026-12-27 — An unattended run goes on through branch review and
+  finish).
 - `- stopped: <stamp> <record path>` — `/devcycle:stop` stopped this cycle on purpose; the row names
   its record, `.devcycle/stop.json`. `finalize` writes it. `/devcycle:continue` closes it as work
   resumes, after every gate that can end the session, so **Leave it stopped** and a depth stop keep

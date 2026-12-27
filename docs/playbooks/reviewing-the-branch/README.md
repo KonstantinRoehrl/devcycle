@@ -20,13 +20,22 @@ previous round's findings; the round's last commit is proven by one whole gate r
 through `.devcycle/ledger.md`'s `review-round` events. Findings folded in from a `code-review` run
 you started yourself get a reference, a verdict and a re-check like a lens's own. A `medium` finding
 you ask to leave is carried over: it is not brought back and no longer counts as open. A round that dies stays spent, and the
-next round runs only the lenses and refutations missing from `.devcycle/review/round-<d>/`. The cap bounds effort, never truth — it
-never converts an outstanding blocking finding into a pass.
+next round runs only the lenses and refutations missing from `.devcycle/review/round-<d>/`. A review
+cut off among its fixes finishes them first, without spending a round, as long as a round is left to
+review them. The cap bounds effort, never truth — it never converts an outstanding blocking finding
+into a pass.
+
+An unattended run stops for you when the cap is reached with a blocking finding open, when a lens fails
+its second attempt or a refutation answer is refused a second time, when a fix comes back blocked or
+the same finding's fix turns its round's gate red a third time, and when a round's gate is
+`unrunnable`. Whenever such a stop leaves no round to run, including a last round that died with no
+verdict, it offers to grant one more.
 
 The stage ends in exactly one of two verdicts: `resolved` (no blocking findings open; residue,
-including `medium` findings still open at the cap, is carried over) or `exhausted-unresolved` at the
-cap with a blocking finding open (the stage stops and reports the outstanding findings for a user
-decision, never proceeding to on-device or finishing). Refuted findings never block, and the report
+including `medium` findings still open after a finished last round, is carried over) or
+`exhausted-unresolved` at the cap with a blocking finding open or a last round that died (the stage
+stops and reports the outstanding findings for a user decision, never proceeding to on-device or
+finishing). Refuted findings never block, and the report
 lists them with their reasons.
 
 On `resolved` it also decides where the cycle goes next. It skips on-device only when two

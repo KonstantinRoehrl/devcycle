@@ -54,17 +54,9 @@ Otherwise each `carried` item — waived or accepted — is a carry-over: list i
 `results` path, and any `unverified` re-walk as unverified residue; under `open-pr` put the same
 list in the PR description under a `## Known on-device issues` heading.
 
-## Act on the effective policy
+## Before anything is pushed
 
-On a fast-path cycle, the residue in `.devcycle/findings/fast-path-status.md` and the unreviewed
-commits in `.devcycle/reports/fast.md` go into `Carry-overs:` and the PR description.
-
-- `local-commits-only`: hand the branch back — report branch name and commits; do not push, do
-  not open a PR.
-- `push-allowed`: push the branch, and do not merge it.
-- `open-pr`: push the branch and open a PR, and do not merge it. Its title parses as a
-  Conventional Commit and additionally matches whatever `references/commit-convention.md`
-  derived for this run, recorded at the top of `.devcycle/ledger.md`.
+Both checks run under every policy, and nothing is pushed while either fails.
 
 **Screen this cycle's real artifacts for privacy.** Constraint 4 (`.devcycle/scope.md`) is a
 hard gate: `redaction-check.mjs` defaults to `git ls-files`, so gitignored `.devcycle/` has
@@ -105,6 +97,21 @@ flag: the branch base comes from `.devcycle/state.md`'s `(cut from <base> at <sh
 failure rather than a skipped check — as is a missing `--preflight` baseline, which `/devcycle:cycle`
 writes at the start of the run. And a non-zero exit stops the finish exactly as the screen above
 does: surface the finding rather than reporting a green cycle over it.
+
+## Act on the effective policy
+
+On a fast-path cycle, the residue in `.devcycle/findings/fast-path-status.md` and the unreviewed
+commits in `.devcycle/reports/fast.md` go into `Carry-overs:` and the PR description.
+
+- `local-commits-only`: hand the branch back — report branch name and commits; do not push, do
+  not open a PR.
+- `push-allowed`: push the branch, and do not merge it.
+- `open-pr`: push the branch and open a PR, or update the description of the PR already open
+  for it, and do not merge it. Its title parses as a
+  Conventional Commit and additionally matches whatever `references/commit-convention.md`
+  derived for this run, recorded at the top of `.devcycle/ledger.md`. The description lists the
+  carry-overs of `.devcycle/reports/branch-review.md` and any lens its `Risk:` line names as
+  `added (driven)`, since nobody has read either.
 
 **Refresh the run's workload signature (before closing the state file).** The
 `hooks/workload-sensor.mjs` commit-sensor owns collection and re-derives the run's `workload` record
@@ -177,6 +184,16 @@ ignored in every repo. Never anything outside the repo root.
 Cleanup never blocks the finish and never changes its verdict: a declined question, or a removal
 that fails, is reported and the stage completes regardless. The fast path reaches
 this stage too, so it inherits it.
+
+## In a driven session
+
+Each of these is a `needs-user` stop (`references/drive.md` § A driven session), with no `--task`:
+a check of § Before anything is pushed fails, or needs the user's allowance for a name; a push or a
+PR is refused or fails. Before repeating one, the session reads the user's answer, the newest
+`task=drive event=user-decision` line.
+
+The question about prior leftovers is not asked: they stay, and the handoff's `Carry-overs:` lists
+them.
 
 ## Handoff — the pipeline's final block
 

@@ -5,6 +5,32 @@ reversal have somewhere to point. Newest first. Each entry: the decision, why, a
 supersedes. Historical documents (the dry-run report, platform notes, the founding spec)
 are evidence of their moment — they get a forward pointer here, never a rewrite.
 
+## 2026-12-27 — An unattended run goes on through branch review and finish (#813)
+
+**Decision:**
+
+- **Three boundaries.** The driver stands in for the user at wave → wave, execution → branch-review and branch-review → finish (no rendered surface), and nowhere else.
+- **Same opt-in.** **Start unattended** or `executionMode` `unattended` covers the waves, the branch review and finish under `gitPolicy`; the row records it as `through=finish`. A row from before has none and keeps ending at the branch review: nothing adds it and nothing asks.
+- **Models.** The branch review runs on the ceiling, the model the cycle was opted in on; finish runs on the coordinator's model.
+
+**Why:** the time between sessions, 41.1 hours in all, of the 38 cycles that the critical-path profile ([`docs/audits/2026-12-26-critical-path-profile.md`](../audits/2026-12-26-critical-path-profile.md)) read: all finished, started 2026-12-23 to 2026-12-26, in devcycle and two app projects.
+
+| Wait | Hours |
+| --- | --- |
+| Stops the person made, which a run never overrides | about 22 |
+| Branch reviews nobody could start | 14.3 |
+| Everything else, an 84-minute handoff from review to finish included | about 5 |
+
+On-device is left out: the sample shows about half an hour there beyond one deliberate stop, and the Claude Code pages on Chrome and headless mode (https://code.claude.com/docs/en/chrome.md, https://code.claude.com/docs/en/headless.md, read 2026-12-27) do not say whether a headless session can use Chrome.
+
+**Supersedes** the one-gate rule of 2026-10-13 — Unattended execution, for rows carrying `through=finish`. The rest of that entry stands.
+
+Naming the three boundaries in `references/handoff.md` raises one ceiling:
+
+```text
+budget: context-budget.json playbooks/executing-waves.md 115897
+```
+
 ## 2026-12-27 — One call per dispatch step, with the verdict in its own process (#811)
 
 **Decision:** `scripts/task-next.mjs` is the coordinator's one call after each Agent call. It runs the intake itself and starts the verdict as a detached process (`scripts/verdict-step.mjs`), one per checkout, which later calls read.

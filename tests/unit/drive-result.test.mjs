@@ -13,6 +13,7 @@ import {
   cappedTasks, classifyDrive, driverMayRun, HANDLED_REL, holderLiveness, holderRunning, markResultHandled, noProgressEndsAfter, readDriveResult,
   readHandledResult, RESULT_REL, RESUMABLE, writeCrashedResult, writeDriveResult,
 } from "../../scripts/drive-result.mjs";
+import { nextFor } from "../../scripts/drive-result-core.mjs";
 import { deadPid, slowTier } from "./helpers.mjs";
 
 function cycle(stage = "execution") {
@@ -206,6 +207,9 @@ test("driverMayRun protects a driver of this cycle only: the lock must name this
 test("classifyDrive maps each outcome to its next step, copying the result's reason, task and detail", slowTier(), () => {
   const cases = [
     ["branch-review", { code: 0, outcome: "complete" }, "branch-review", null],
+    ["on-device", { code: 0, outcome: "complete" }, "on-device", null],
+    ["done", { code: 0, outcome: "complete" }, "finished", null],
+    ["finish", { code: 0, outcome: "complete" }, "resume-stage", null],
     ["planning", { outcome: "left-execution" }, "resume-stage", null],
     ["execution", { code: 130, outcome: "interrupted" }, "restart", null],
     ["execution", { outcome: "failed" }, "restart", null],
@@ -310,4 +314,15 @@ test("cappedTasks counts a task capped only on its reviewer's round", slowTier()
     "- [2026-11-29T10:01:00Z] task=7 event=review-round outcome=model session:claude-sonnet-5-5 (auto: escalated on lines=401, capped: opus not approved) ref=.devcycle/briefs/7-reviewer-round-1.md key=7/review-round/1/0",
   ].join("\n") + "\n");
   assert.deepEqual(cappedTasks(statePath), ["7"]);
+});
+
+// hooks/lib/drive-start.mjs asks nextFor only whether an end waits on the person, always with `execution`.
+test("whether an end waits on the person never depends on the stage", slowTier(), () => {
+  const ends = [...RESUMABLE, "complete", "left-execution", "gate-stop", "stalled", "environment", "stopped", "unknown-outcome"]
+    .flatMap((outcome) => [0, 2].map((noProgressEnds) => ({ outcome, reason: null, noProgressEnds })));
+  for (const end of [...ends, { outcome: "budget", reason: "wait-cap", noProgressEnds: 0 }]) {
+    const waits = (stage) => nextFor(end, stage).next === "answer-gate";
+    for (const stage of ["branch-review", "finish", "on-device", "done", "planning", null])
+      assert.equal(waits(stage), waits("execution"), `${end.outcome} at ${stage}`);
+  }
 });
