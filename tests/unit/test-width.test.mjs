@@ -55,6 +55,22 @@ test("a file or package named after a `test` subcommand is a named run, the suit
   ]);
 });
 
+test("a package script stays a named run with options before it, the `test` script stays the suite", () => {
+  cases("named", [
+    "npm --prefix web run test:tools",
+    "npm run -s test:tools",
+    "npm --prefix web run test-e2e",
+    "yarn --cwd web test:unit",
+    "pnpm -C web test:unit",
+    "npm --silent run test:tools",
+  ]);
+  cases("whole", [
+    "npm --prefix web run test",
+    "npm --prefix test-app test",
+    "npm --prefix test-app run test",
+  ]);
+});
+
 test("a test run is found behind wrappers, their options and the brackets of a group", () => {
   cases("whole", [
     "env -u DRIVE node --test tests/unit/*.test.mjs",

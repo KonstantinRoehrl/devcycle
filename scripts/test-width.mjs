@@ -11,6 +11,8 @@ const TEST_FILE_RE = /\.(test|spec)\.[a-z]+$|_test\.(py|go)$|(^|\/)test_[^/]*\.p
 const SUITE_DIR_RE = /(^|\/)tests?(\/unit)?(\/(\.\.\.)?)?$/;
 const DIRECTORY_RUNNER_RE = /^(jest|vitest|mocha|ava|pytest|unittest|--test)$/;
 const NAME_FILTER_RE = /^(-t|-k|-g|--grep|--filter|--include|--test-name-pattern|--testNamePattern)(=|$)/;
+// Options and their values may stand before the script. A `test-…` word right before `run` or `test` is such a value.
+const PART_SCRIPT_RE = /^(npm|pnpm|yarn|bun) (-\S+ ([^-\s]\S* )?|run )*test[:.-](?!\S* (run |test( |$)))/;
 const RUNNERS = [
   /^(npm|pnpm|yarn|bun) (.* )?(run )?test([:.-]\S+)?( |$)/,
   /^((npx|bunx) )?(jest|vitest|mocha|ava|pytest|playwright test|ng test)\b/,
@@ -48,7 +50,7 @@ function widthOf(segment) {
   // `--test` as a word of its own: one inside a quoted argument is a command some script was handed.
   if (!(words[0] === "node" && words.includes("--test")) && !RUNNERS.some((re) => re.test(line))) return "none";
   // A package script like `test:tools` runs the part of the tests it names.
-  if (/^\w+ (run )?test[:.-]/.test(line)) return "named";
+  if (PART_SCRIPT_RE.test(line)) return "named";
   if (words.some((word) => NAME_FILTER_RE.test(word))) return "named";
   // `test` is a subcommand and no operand, unless a runner that takes directories comes before it.
   const subcommand = words.findIndex((word) => word === "test" || DIRECTORY_RUNNER_RE.test(word));
