@@ -189,7 +189,7 @@ A leg's `--max-budget-usd` is what was left of the pass budget when it started, 
 lowered while the leg runs. The watch beside it stops the driver once the driver and the leg together
 reach that figure, but a leg that goes on spending afterwards is bounded only by its own cap, so a run
 can pass the budget by up to what its driver spent. The watch also prices the running leg from its
-transcript, which read 5 to 15% under the session's `cost-state` on the 2026-12-26 runs, so the driver
+transcript, which read 3 to 15% under each session's `cost-state` on the profiling runs, so the driver
 is stopped that much late. It is left because stopping a running leg needs its process id, which the
 runner does not have while it waits on `spawnSync`.
 

@@ -24,7 +24,7 @@ Figures and their commands: `docs/audits/2026-12-26-critical-path-profile.md` §
 
 ## 2026-12-27 — Speed work is measured against halving a cycle's median elapsed time (#789)
 
-**Decision:** the roadmap's speed work is measured against half a finished cycle's median elapsed time, counted as each run's stage wall-clock added up: 232 minutes when the target was chosen, so **116 minutes**. Agent-active time is reported beside it (153 minutes then). Compare runs at similar changed lines.
+**Decision:** the roadmap's speed work is measured against half a cycle's median elapsed time, counted as each run's stage wall-clock added up. When the target was chosen that median was 232 minutes over the 36 runs that had reached execution, finished or not, so the target is **116 minutes**. Agent-active time is reported beside it (153 minutes then). Compare runs at similar changed lines.
 
 It is measured by this command, where `<version>` is the first version counted and `--as-of <time>` pins a reading:
 
@@ -32,13 +32,13 @@ It is measured by this command, where `<version>` is the first version counted a
 node scripts/perf-baseline.mjs report --since <version> --table target
 ```
 
-`--since 0.41.5 --as-of 2026-12-26T11:31:00Z` gives the 232 again, in the row over every run that reached execution.
+Progress is read from the row marked `(the target)`, over every run that reached execution. `--since 0.41.5 --as-of 2026-12-26T11:31:00Z` gives the 232 again in that row.
 
 **Why:**
 
 - Elapsed time is what a person waits for. The critical path's length also counts the time no stage window covers, so it is a second view and a longer one: 265.3 minutes against 238.5 of stage wall-clock over the 38 finished runs the audit pins. `scripts/perf-mine.mjs` (`DEFINITIONS`) defines both.
-- In replay the target is met without dropping a check only if all 13 classes of time that keep every check are removed entirely, the waits between sessions among them: a median 110.2 stage minutes are left, and 183.1 if each class is halved. Without the waits between sessions the other 12 leave 137.2.
-- Removing whole classes of time is not realistic (assumption). So reaching the target needs the waits between sessions shortened and, beyond the replayed classes, changes a replay cannot express (work run side by side, or done differently) or a check dropped. With gate runs removed on top of the 13, 70.1 minutes are left.
+- In replay, with every check kept, the target needs whole classes of time removed: all 13 that keep every check leave a median 110.2 stage minutes when removed entirely and 183.1 when halved. The waits between sessions are among the classes needed, since without them the other 12 leave 137.2. With a check dropped they are not needed: the other 12 and the gate runs leave 91.7.
+- Removing whole classes of time is not realistic (assumption). So reaching the target with every check kept needs shorter waits between sessions and also changes a replay cannot express (work run side by side, or done differently). With gate runs removed on top of the 13, 70.1 minutes are left.
 
 Levers and their savings: `docs/audits/2026-12-26-critical-path-profile.md` § Levers.
 

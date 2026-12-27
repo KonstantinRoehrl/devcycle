@@ -6,11 +6,11 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { hashSession } from "../../scripts/run-record.mjs";
-import { buildTimeline } from "../../scripts/perf-timeline.mjs";
+import { buildTimeline, loadTranscript } from "../../scripts/perf-timeline.mjs";
 import { DEFINITIONS } from "../../scripts/perf-mine.mjs";
 import { aggregate, bySize, compareSpans, gateStats, personStats, rerunCauses, selfTimes, sizeOf } from "../../scripts/perf-layers.mjs";
 import { criticalPath } from "../../scripts/perf-path.mjs";
-import { AGENT, DRIVEN, MAIN, ROWS, RUN, only, prompt, req, res, s, said, use } from "./perf-timeline-fixture.mjs";
+import { AGENT, DRIVEN, MAIN, PLUGIN, ROWS, RUN, only, prompt, req, res, s, said, use } from "./perf-timeline-fixture.mjs";
 
 const CLI = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "scripts", "perf-baseline.mjs");
 const span = (name, start, end, attrs) => ({ name, start, end, traceId: "t", spanId: "x", parentSpanId: null, attrs });
@@ -66,6 +66,7 @@ test("time a question held the path while a task without dependencies was ready 
   assert.equal(waited(["1", false, 30], ["2", false, 40]), 30_000);
   assert.equal(waited(["1", true, 70]), 0, "a task that needs another is not known to be ready");
   assert.equal(waited(["1", false, 2], ["1", false, 70]), 0, "a task already dispatched is not waiting to start");
+  assert.equal(waited(["branch-fix-1-1", false, 150]), 0, "a task first dispatched after execution did not exist during it");
   assert.equal(waited(), null, "no dispatch row, nothing known");
   assert.match(DEFINITIONS.split("\n").find((line) => line.startsWith("- **Questions to the person.**")) ?? "", /no dependencies/);
 });
@@ -105,6 +106,25 @@ test("a rerun of the same task, script and phase gets one cause, the rules decid
   assert.deepEqual(causes(gate("1", 0, { exit: 1 }), gate("1", 10, { exit: 1 })), ["unattributed"], "still red is not fixed");
   assert.deepEqual(causes(gate("1", 0), gate("2", 10), gate("1", 20, { phase: "before" })), [], "another task or phase is no rerun");
   assert.ok(DEFINITIONS.includes("- **Rerun cause.**"));
+});
+
+// What Claude Code records for a call it denied, or cut off: `toolDenialKind` says which.
+const denied = (sec, id, toolDenialKind) => ({ ...res(sec, id), toolDenialKind, message: { role: "user", content: [{ type: "tool_result", tool_use_id: id, content: "no", is_error: true }] } });
+
+test("a call that was denied never ran, so it is no gate run, lost capture or fix", () => {
+  const command = `node ${PLUGIN}/scripts/capture-evidence.mjs --task 1 --phase after`;
+  const attempt = (at, id, result) => [req(at, `r-${id}`), use(at + 1, `r-${id}`, 0, id, "Bash", { command }, 500), result];
+  const file = join(makeTempDir("perf-denied-"), "s.jsonl");
+  writeFileSync(file, jsonl([prompt(0),
+    ...attempt(1, "hook", denied(4, "hook", "permission-rule")),
+    ...attempt(5, "classifier", denied(8, "classifier", "automode-blocked")),
+    ...attempt(9, "cut", denied(12, "cut", "interrupted")),
+    ...attempt(13, "ran", res(16, "ran")),
+  ]));
+  const t = buildTimeline(only(loadTranscript(file)));
+  assert.deepEqual(gateStats(t), { perTask: { 1: 2 }, reruns: 1, fixed: 1 }, "an interrupted call may have run");
+  assert.deepEqual(rerunCauses(t).map((r) => r.cause), ["a capture lost without evidence"]);
+  assert.deepEqual(t.lanes[0].calls.map((c) => c.label), ["refused call", "refused call", "gate", "gate"]);
 });
 
 test("a CPU profile's self time is summed per function, largest first", () => {

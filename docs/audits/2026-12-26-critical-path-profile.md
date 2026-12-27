@@ -2,7 +2,7 @@
 
 Issue #789. Written on 2026-12-26 and 2026-12-27. Commands ran on branch `perf/critical-path-789` with devcycle 0.41.9 installed. The sample figures are offline evidence, with the CI job listing as their only network call; the profiling runs were paid model calls. It builds no lever.
 
-**In short.** Of single classes of time, gate runs, repeated gate runs and review agents save the most in replay, and all three drop a check. Of the classes that keep every check, thinking, waiting for the person and writing bookkeeping calls lead by median. Waiting between one session and the next has a small median and a long tail, and is the largest single row of the critical path. The target is half of a cycle's elapsed time, 116 minutes ([The target](#the-target)). All 13 classes that keep every check, removed entirely, leave a median run at 110.2 minutes in replay; halved, they leave 183.1; and without the waits between sessions the other 12, removed entirely, leave 137.2. So in replay the target is within reach without dropping a check only if nearly all of that time goes ([Levers](#levers)). Profiling is built into devcycle only as reading finished transcripts ([Built-in profiling](#built-in-profiling)).
+**In short.** Of single classes of time, gate runs, review agents and repeated gate runs save the most in replay, and all three drop a check. Of the classes that keep every check, thinking, waiting for the person and writing bookkeeping calls lead by median. Waiting between one session and the next has a small median and a long tail, and is the largest single row of the critical path. The target is half of a cycle's elapsed time, 116 minutes ([The target](#the-target)). All 13 classes that keep every check, removed entirely, leave a median run at 110.2 minutes in replay; halved, they leave 183.1; and without the waits between sessions the other 12, removed entirely, leave 137.2. So in replay the target is within reach without dropping a check only if most of those classes are removed entirely, the waits between sessions among them ([Levers](#levers)). Profiling is built into devcycle only as reading finished transcripts ([Built-in profiling](#built-in-profiling)).
 
 ## Sample and commands
 
@@ -25,30 +25,31 @@ Issue #789. Written on 2026-12-26 and 2026-12-27. Commands ran on branch `perf/c
 
 The transcripts lack a background task's end in 17 of the 38 runs, one `thinkingDurationMs` in 1 run and one `toolInputStreamMs` in 1 run.
 
-**Commands.** Run from the repo root. `--as-of` pins what is read, so a command gives the same figures for as long as this machine keeps the run records and transcripts. `.devcycle/perf/labels.json` maps each private repo to its anonymous label and stays local, as do the transcripts and the profiling runs' directories.
+**Commands.** Run from the repo root. `--as-of` pins what is read, so a command gives the same figures for as long as this machine keeps the run records and transcripts. `.devcycle/perf/labels.json` maps each private repo to its anonymous label and `.devcycle/perf/captures.json` each label to its evidence directories; both stay local, as do the transcripts, the capture files and the profiling runs' directories.
 
 | Id | Command | Gives |
 | --- | --- | --- |
 | R | `node scripts/perf-baseline.mjs report --since 0.41.5 --as-of 2026-12-26T17:06:00Z --labels .devcycle/perf/labels.json --table <name>` | the tables over the sample; each place below names its `--table`, and without the flag all of them print |
 | D | `node scripts/perf-baseline.mjs report --since 0.41.5 --as-of 2026-12-26T11:31:00Z --table target` | the target's figures as they stood when the design was written |
 | P | `node scripts/perf-baseline.mjs report --passes .devcycle/cycle-bench/passes --table <name>` | the tables over the profiling runs |
+| C | `node scripts/perf-baseline.mjs report --captures .devcycle/perf/captures.json --as-of 2026-12-27T11:27:00Z` | how long captured commands ran, from the capture files still on disk ([Gates](#gates)) |
 | T | `node scripts/perf-baseline.mjs timeline --run <id>` | one run; `--trace <file>` writes a trace of it |
 
 Other commands are given where their figures are. A figure read or timed by hand is marked so. `scripts/perf-mine.mjs` (`DEFINITIONS`) owns every timing definition and `timeline` prints them; the notes here say how to read a table.
 
 ## The target
 
-The speed work aims to halve a finished cycle's median elapsed time, counted as each run's stage wall-clock added up (`DEFINITIONS`, "Target measure"). When the target was chosen that median was 232 minutes over 36 runs, so the target is **116 minutes** (source D, its rows over every run that reached execution: 231.9 minutes, with 153.1 agent-active). On the pinned sample (R, `--table target`):
+The speed work aims to halve a cycle's median elapsed time, counted as each run's stage wall-clock added up (`DEFINITIONS`, "Target measure"). When the target was chosen that median was 232 minutes over the 36 runs that had reached execution, finished or not, so the target is **116 minutes** (source D: 231.9 minutes, with 153.1 agent-active; its 35 finished runs alone read 236.1). On the pinned sample (R, `--table target`):
 
 | Measure | Median minutes | Half of it |
 | --- | --- | --- |
-| Stage wall-clock summed per run (the target) | 238.5 | 119.2 |
+| Stage wall-clock summed per run, finished runs | 238.5 | 119.2 |
 | Agent-active, the same runs | 153.1 | 76.5 |
 | Critical-path length, first record to last (second view) | 265.3 | 132.7 |
-| Stage wall-clock, every run that reached execution, finished or not | 236.1 | 118.0 |
+| Stage wall-clock, every run that reached execution, finished or not (the target) | 236.1 | 118.0 |
 | Agent-active, every run that reached execution | 164.3 | 82.2 |
 
-The last two rows count every run that reached execution, as the first reading did. The critical path's length, first record to last, is a second view. It also counts time that no stage window covers (before the first stage row, between stages and after the last), so it is longer than the stage sum, 265.3 against 238.5 minutes, and half of it, 132.7, is a looser mark than the target.
+The last two rows count every run that reached execution, as the first reading did, so progress against 116 is read from them. The other rows, the sizes below and every replay are over finished runs only, whose half is 119.2. The critical path's length, first record to last, is a second view. It also counts time that no stage window covers (before the first stage row, between stages and after the last), so it is longer than the stage sum, 265.3 against 238.5 minutes, and half of it, 132.7, is a looser mark than the target.
 
 | Changed lines | Runs | Median stage wall-clock | Median agent-active | Median path length |
 | --- | --- | --- | --- | --- |
@@ -122,43 +123,43 @@ Read execution's 64 % as "the route through sessions and polls is worked out", n
 | Layer | Label | Median minutes | p90 minutes | Share of all path time | Share labelled by priority | of it outside every stage | Median minutes, under 300 lines | Median minutes, 300 to 1,000 lines | Median minutes, above 1,000 lines |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | person | between sessions | 3.8 | 152.2 | 17.7 % | 17.7 % | 0.4 % | 0.2 | 1.2 | 9.6 |
-| tools | other shell | 35.8 | 139.6 | 15.2 % | 14.8 % | 0.4 % | 17.1 | 24.9 | 54.5 |
+| tools | other shell | 35.5 | 139.3 | 15.1 % | 14.7 % | 0.4 % | 16.5 | 24.8 | 54.4 |
 | tools | gate | 45.4 | 89.0 | 13.3 % | 12.6 % | 0.0 % | 3.7 | 53.8 | 53.1 |
 | person | answer | 7.3 | 197.4 | 11.1 % | 11.0 % | 0.1 % | 1.9 | 7.3 | 10.7 |
 | model | thinking | 20.7 | 46.5 | 7.5 % | 9.2 % | 0.2 % | 9.6 | 15.8 | 29.0 |
 | model | tool input | 22.1 | 39.7 | 7.1 % | 8.2 % | 0.3 % | 10.1 | 20.3 | 28.2 |
-| tools | tests and builds | 15.8 | 44.5 | 5.8 % | 5.5 % | 0.2 % | 10.4 | 20.9 | 16.8 |
+| tools | tests and builds | 15.7 | 44.5 | 5.7 % | 5.5 % | 0.2 % | 10.4 | 20.8 | 16.8 |
 | tools | ci | 8.2 | 43.1 | 3.9 % | 3.9 % | 3.2 % | 7.9 | 7.9 | 9.9 |
 | person | prompt | 4.3 | 45.2 | 3.7 % | 3.5 % | 2.3 % | 6.1 | 3.1 | 6.0 |
 | tools | poll | 2.4 | 34.9 | 3.6 % | 3.3 % | 0.2 % | 0.2 | 1.1 | 3.7 |
 | wait | API retries | 0.0 | 51.6 | 3.0 % | 2.4 % | 1.2 % | 0.0 | 0.0 | 0.0 |
 | model | first byte | 6.8 | 13.9 | 2.1 % | 2.4 % | 0.1 % | 3.6 | 5.9 | 8.8 |
-| tools | devcycle script | 1.2 | 6.3 | 1.4 % | 1.4 % | 0.9 % | 0.4 | 1.0 | 1.9 |
+| tools | devcycle script | 1.2 | 6.3 | 1.4 % | 1.4 % | 0.9 % | 0.4 | 1.0 | 1.8 |
 | harness | late notice | 0.5 | 13.7 | 1.0 % | 0.0 % | 0.3 % | 0.0 | 0.5 | 0.8 |
 | model | text | 0.9 | 8.9 | 0.8 % | 1.0 % | 0.0 % | 0.5 | 0.7 | 1.2 |
 | wait | usage limit | 0.0 | 0.0 | 0.7 % | 0.7 % | 0.0 % | 0.0 | 0.0 | 0.0 |
 | hooks | PostToolUse | 1.6 | 3.0 | 0.5 % | 0.4 % | 0.0 % | 0.7 | 1.6 | 1.8 |
+| tools | refused call | 0.2 | 2.1 | 0.4 % | 0.3 % | 0.0 % | 0.2 | 0.2 | 0.2 |
 | tools | mcp | 0.0 | 2.6 | 0.2 % | 0.2 % | 0.0 % | 0.0 | 0.0 | 0.0 |
 | harness | result to next request | 0.6 | 1.5 | 0.2 % | 0.2 % | 0.0 % | 0.2 | 0.6 | 0.7 |
 | tools | read | 0.2 | 1.6 | 0.2 % | 0.1 % | 0.0 % | 0.1 | 0.2 | 0.3 |
-| tools | edit | 0.0 | 1.0 | 0.2 % | 0.2 % | 0.0 % | 0.0 | 0.0 | 0.0 |
 | unexplained | unexplained | 0.0 | 1.4 | 0.1 % | 0.0 % | 0.0 % | 0.0 | 0.0 | 0.0 |
 | wait | background task | 0.0 | 0.0 | 0.0 % | 0.5 % | 0.0 % | 0.0 | 0.0 | 0.0 |
 | wait | agent | 0.0 | 0.0 | 0.0 % | 0.3 % | 0.0 % | 0.0 | 0.0 | 0.0 |
 
-"Other shell" is every shell command that is not a gate, a test or build, a poll, CI or a devcycle script, so it holds repo work done through the shell and anything else the label rules do not name. `timeline --since` counts stage windows only, and so reads lower for labels that fall outside them.
+A `refused call` is a tool call that did not run: a hook, a permission rule, auto mode or the person refused it, whatever it asked for. "Other shell" is every shell command that is not a gate, a test or build, a poll, CI or a devcycle script, so it holds repo work done through the shell and anything else the label rules do not name. `timeline --since` counts stage windows only, and so reads lower for labels that fall outside them.
 
 **Five longest and five median runs** (`--table picked`; "top three" is the largest path rows that are not the person's; minutes):
 
 | Set | Run | Repo | Changed lines | Planned tasks | Path length | Agent-active | Unexplained | Inferred | Top three path rows (minutes) |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | longest | `c98250e2` | app C | 1351 | 5 | 1350.6 | 284.5 | 0.0 % | 77.0 % | other shell 81.9, gate 45.7, thinking 33.3 |
-| longest | `6906eba4` | devcycle | 2660 | 2 | 954.9 | 550.8 | 0.0 % | 37.5 % | other shell 194.9, thinking 112.7, tool input 79.8 |
-| longest | `0fe83187` | devcycle | 2360 | 4 | 948.8 | 737.0 | 0.7 % | 44.5 % | other shell 161.7, API retries 133.6, thinking 109.4 |
-| longest | `65f28e4b` | devcycle | 1427 | 3 | 708.9 | 212.5 | 0.0 % | 13.2 % | ci 47.8, other shell 44.3, thinking 36.6 |
+| longest | `6906eba4` | devcycle | 2660 | 2 | 954.9 | 550.8 | 0.0 % | 37.5 % | other shell 194.1, thinking 112.7, tool input 79.8 |
+| longest | `0fe83187` | devcycle | 2360 | 4 | 948.8 | 737.0 | 0.7 % | 44.5 % | other shell 156.5, API retries 133.6, thinking 109.4 |
+| longest | `65f28e4b` | devcycle | 1427 | 3 | 708.9 | 212.5 | 0.0 % | 13.2 % | ci 47.8, other shell 43.2, thinking 36.6 |
 | longest | `6ba97954` | devcycle | 1383 | 3 | 661.7 | 147.8 | 0.0 % | 27.3 % | API retries 161.8, devcycle script 132.1, ci 81.3 |
-| median | `6d587c82` | devcycle | 1403 | 3 | 339.4 | 124.7 | 0.0 % | 55.6 % | other shell 53.5, thinking 41.3, gate 37.6 |
-| median | `f3e2d084` | web app A | 2341 | 5 | 324.2 | 233.8 | 0.0 % | 21.9 % | gate 59.3, other shell 50.8, tests and builds 37.7 |
+| median | `6d587c82` | devcycle | 1403 | 3 | 339.4 | 124.7 | 0.0 % | 55.6 % | other shell 53.2, thinking 41.3, gate 37.6 |
+| median | `f3e2d084` | web app A | 2341 | 5 | 324.2 | 233.8 | 0.0 % | 21.9 % | gate 59.3, other shell 50.7, tests and builds 37.7 |
 | median | `0c1cc813` | web app A | 455 | 3 | 286.4 | 136.3 | 0.0 % | 74.4 % | gate 53.8, late notice 34.6, other shell 24.7 |
 | median | `898e8c0e` | devcycle | 597 | 3 | 244.3 | 209.9 | 0.0 % | 13.5 % | gate 65.2, tests and builds 52.1, poll 41.0 |
 | median | `0e1dad0c` | devcycle | 808 | 3 | 239.4 | 232.6 | 0.0 % | 42.3 % | gate 87.3, tests and builds 39.8, poll 34.9 |
@@ -261,18 +262,20 @@ Permission waits are `unknown` for the sample: a transcript holds no record of t
 
 ### Gates
 
-**Runs per task** (`--table gates`): 981 gate calls (`capture-evidence`, `task-verdict`, `task-commit`, `base-proof`) name a task, over 261 task-and-run pairs: median 3 per task, p90 6. 720 of them come after a task's first call (median 18 per run, p90 34). That count includes the calls a task must make anyway (the after capture, the commit proof), so it is not the number of avoidable reruns. A median run has 1 failed gate call that later passed (p90 3); a gate call counts as failed only when the call itself failed, not when the command it captured did.
+**Runs per task** (`--table gates`): 938 gate calls (`capture-evidence`, `task-verdict`, `task-commit`, `base-proof`) name a task, over 261 task-and-run pairs: median 3 per task, p90 6. A call that was refused and never ran is not one of them. 677 of them come after a task's first call (median 18 per run, p90 32). That count includes the calls a task must make anyway (the after capture, the commit proof), so it is not the number of avoidable reruns. A median run has 0 failed gate calls that later passed (p90 1); a gate call counts as failed only when the call itself failed, not when the command it captured did.
 
-**Why a gate call is repeated.** A rerun here is a second or later call for the same run, task, script and phase: 264 of the 981 (155 after captures, 55 before captures, 30 red captures, 24 verdicts). The command gives each one cause by rule (`DEFINITIONS`, "Rerun cause"):
+**Why a gate call is repeated.** A rerun here is a second or later call for the same run, task, script and phase: 221 of the 938 (142 after captures, 36 before captures, 24 verdicts, 19 red captures). The command gives each one cause by rule (`DEFINITIONS`, "Rerun cause"):
 
-| Cause by rule | Reruns of 264 |
+| Cause by rule | Reruns of 221 |
 | --- | --- |
 | a sibling's files | no rule can tell |
-| a capture lost without evidence | 46 |
-| a red result that was fixed | 31 |
-| unattributed | 187 |
+| a capture lost without evidence | 3 |
+| a red result that was fixed | 33 |
+| unattributed | 185 |
 
-**Twenty reruns read by hand**, by one reader. They were picked at even spacing in time from the 258 reruns that a throwaway script counted over the same runs; the command counts six more, and in the one checked the script had filed a capture under `repo-instructions.mjs`, which the same command ran first. The command also lists 20 picks of its own, which are not the same 20.
+Read by hand, none of the 3 is a capture that ran and lost its evidence: one was cut off when its agent was stopped, one call's edit script failed before the capture, and one was refused by `capture-evidence` itself (not a git repository).
+
+**Twenty reruns read by hand**, by one reader: the 20 the command lists, picked at even spacing in time.
 
 | Cause, by hand | Reruns of 20 |
 | --- | --- |
@@ -281,32 +284,54 @@ Permission waits are `unknown` for the sample: a transcript holds no record of t
 | a red result that was fixed (a test or assertion, or a before that failed for the wrong reason) | 3 |
 | unattributed | 16 |
 
-Of the 16 unattributed: 8 retook a capture after the task's own later change (self-review, a re-dispatch), 4 belong to a fix round after a review finding, 3 involve a call the git guard refused (two repeat a refused call, one was itself refused and never ran), and 1 followed a red browser run whose cause was not established. So 4 of the 20 have one of the design's causes, and a change made after the capture, which is none of them, is the largest group. The rules see only exit statuses and missing report lines, so they do not replace the reading: for most reruns the cause stays unknown.
+The sibling's case is a red capture that went green with no edit by its own agent, while another implementer was editing the failing store and its spec in the same checkout. Of the 16 unattributed: 9 retook a capture after the task's own later change (self-review, reformatting, an added file, a re-dispatch), 5 belong to a fix round after a review finding, 1 followed a capture the agent killed as hung, and 1 followed a call whose shell command failed before the script ran. So 4 of the 20 have one of the design's causes, and a change made after the capture, which is none of them, is the largest group. The rules see only exit statuses and missing report lines, so they do not replace the reading: of the 3 here that they call a fixed red result, the reading agrees on 1, and it finds 2 they miss. For most reruns the cause stays unknown.
 
 **Gate time on the path and target-repo time** (`--table gates`; path hours over each repo's runs):
 
 | Repo | Runs | Path hours | Gate calls on the path | Tests and builds outside a gate call | Median gate minutes per run | Median tests-and-builds minutes per run |
 | --- | --- | --- | --- | --- | --- | --- |
-| app C | 2 | 23.8 | 0.8 h (3.5 %) | 0.7 h (3.0 %) | 24.7 | 21.2 |
+| app C | 2 | 23.8 | 0.8 h (3.5 %) | 0.7 h (2.9 %) | 24.7 | 20.9 |
 | devcycle | 23 | 160.4 | 19.7 h (12.3 %) | 10.6 h (6.6 %) | 45.1 | 20.8 |
 | web app A | 13 | 47.7 | 10.2 h (21.4 %) | 2.1 h (4.3 %) | 53.8 | 2.2 |
 
-The gate column holds devcycle's captures and commit proofs **with the target repo's own tests and build running inside them**. A transcript records a capture's exit status, not how long the captured command ran, so the two are not separated for the sample. devcycle's wrapper alone costs 67 ms for a fresh `capture-evidence.mjs` process and 102 ms for `task-verdict.mjs` on a small fixture (`node scripts/perf-baseline.mjs bench --json`, medians), which says nothing about what a proof costs in a large repo.
+The gate column holds devcycle's captures and commit proofs **with the target repo's own tests and build running inside them**. A transcript records a capture's exit status, not how long the captured command ran, so the path cannot be split that way. The capture files do record it, so here is the target repo's own part, apart from devcycle's proof work (C):
+
+| Repo | Capture | Files | Median s | p90 s |
+| --- | --- | --- | --- | --- |
+| devcycle | before | 14 | 2.9 | 48.3 |
+| devcycle | after | 13 | 3.1 | 59.7 |
+| devcycle | red | 10 | 1.3 | 80.3 |
+| devcycle | whole gate at commit | 9 | 429.3 | 742.9 |
+| devcycle | early whole gate | 8 | 403.6 | 742.9 |
+| devcycle | base whole gate | 1 | 365.2 | 365.2 |
+| web app A | before | 1 | 2.0 | 2.0 |
+| web app A | after | 3 | 21.6 | 306.0 |
+| web app A | whole gate at commit | 3 | 469.5 | 485.3 |
+| web app A | early whole gate | 2 | 248.2 | 485.3 |
+| web app A | base whole gate | 1 | 500.1 | 500.1 |
+| app C | before | 17 | 23.1 | 77.8 |
+| app C | after | 17 | 24.3 | 53.8 |
+| app C | red | 3 | 6.3 | 6.9 |
+| app C | whole gate at commit | 9 | 152.8 | 306.6 |
+| app C | early whole gate | 7 | 160.8 | 306.6 |
+| app C | base whole gate | 1 | 138.2 | 138.2 |
+
+Only files that survive are read, many of them from after the sample and this issue's own among them, so these are not the sample's figures, and a later reading loses the files rewritten since. devcycle's wrapper around such a command costs 67 ms for a fresh `capture-evidence.mjs` process and 102 ms for `task-verdict.mjs` on a small fixture (`node scripts/perf-baseline.mjs bench --json`, medians), which says nothing about what a proof costs in a large repo.
 
 How long the gate calls ran (`--table gates`). `task-verdict.mjs` commits and proves the whole gate in the same call when given the commit arguments, so commit proofs are partly in its row:
 
 | Repo | Script | Phase | Calls | Median s | p90 s |
 | --- | --- | --- | --- | --- | --- |
-| devcycle | capture-evidence | after | 275 | 53 | 219 |
-| devcycle | capture-evidence | before | 184 | 33 | 176 |
-| web app A | capture-evidence | after | 115 | 34 | 280 |
+| devcycle | capture-evidence | after | 270 | 54 | 219 |
+| devcycle | capture-evidence | before | 175 | 38 | 180 |
+| web app A | capture-evidence | after | 108 | 37 | 284 |
 | devcycle | task-verdict | - | 98 | 262 | 812 |
-| web app A | capture-evidence | before | 97 | 43 | 311 |
-| devcycle | capture-evidence | red | 80 | 4 | 73 |
+| web app A | capture-evidence | before | 92 | 46 | 311 |
+| devcycle | capture-evidence | red | 71 | 6 | 82 |
 | web app A | task-verdict | - | 51 | 432 | 712 |
-| web app A | capture-evidence | red | 34 | 45 | 223 |
-| app C | capture-evidence | before | 15 | 8 | 24 |
-| app C | capture-evidence | after | 14 | 8 | 208 |
+| web app A | capture-evidence | red | 32 | 45 | 223 |
+| app C | capture-evidence | after | 13 | 8 | 208 |
+| app C | capture-evidence | before | 10 | 8 | 16 |
 | app C | task-verdict | - | 8 | 105 | 1200 |
 | devcycle | task-commit | - | 7 | 205 | 1460 |
 | app C | capture-evidence | red | 2 | 5 | 7 |
@@ -387,12 +412,12 @@ The person's own work is not timed, only what devcycle waited for (`--table pers
 | Questions per run | 5 | 9 |
 | Minutes waited per question | 0.5 | 5.3 |
 | Minutes of other work during the waits, per run | 0.0 | 2.3 |
-| Minutes of a question on the path while a task was ready, per run | 0.0 | 1.7 |
+| Minutes of a question on the path while a task was ready, per run | 0.0 | 0.6 |
 | Path minutes waiting for an answer, per run | 7.3 | 197.4 |
 | Path minutes waiting for a typed prompt, per run | 4.3 | 45.2 |
 | Path minutes between sessions, per run | 3.8 | 152.2 |
 
-The person's rows are 32.5 % of all path time (between sessions 17.7, answers 11.1, typed prompts 3.7). Little other work runs during a question, and a question seldom held the path while a task was ready to start. That last figure is a lower one: the run record says whether a task needs others, not which.
+The person's rows are 32.5 % of all path time (between sessions 17.7, answers 11.1, typed prompts 3.7). Little other work runs during a question, and a question seldom held the path while a task was ready to start. That last figure is rough in both directions: the run record says neither which tasks a task needs nor which wave the plan holds it for, so a task with dependencies never counts as ready and one held for a later wave does. A branch-review fix is not counted while execution runs, since it did not exist yet.
 
 ## What the waiting is made of
 
@@ -410,24 +435,24 @@ A wait names the thread that waited, what kind of wait it was, and what the path
 | subagent | poll | 170 | 6.4 | 6.2 | 9.8 | tools: gate 40 %; tools: other shell 27 %; harness: late notice 18 %; tools: tests and builds 7 %; tools: poll 3 %; model: thinking 2 %; model: tool input 1 % |
 | session | driven session | 24 | 4.6 | 4.6 | 7.3 | tools: gate 38 %; tools: tests and builds 19 %; tools: other shell 10 %; model: thinking 9 %; tools: poll 8 %; model: tool input 7 %; model: first byte 3 % |
 | session | between sessions | 1 | 4.5 | 4.5 | 7.2 | person: between sessions 100 % |
-| subagent | API retries | 35 | 4.9 | 4.4 | 6.9 | wait: API retries 79 %; tools: other shell 18 %; tools: poll 2 %; wait: computer asleep 1 %; person: prompt 0 %; tools: tests and builds 0 %; model: first byte 0 % |
+| subagent | API retries | 35 | 4.9 | 4.4 | 6.9 | wait: API retries 79 %; tools: other shell 16 %; tools: poll 2 %; tools: refused call 1 %; wait: computer asleep 1 %; person: prompt 0 %; tools: tests and builds 0 % |
 | subagent | other shell | 80 | 4.6 | 4.4 | 6.9 | tools: other shell 82 %; wait: API retries 6 %; tools: tests and builds 3 %; model: thinking 2 %; tools: gate 2 %; model: tool input 1 %; person: prompt 1 % |
-| driven session | agent | 25 | 3.1 | 3.1 | 4.9 | tools: other shell 34 %; tools: gate 14 %; model: thinking 14 %; tools: tests and builds 13 %; model: tool input 12 %; model: first byte 5 %; harness: late notice 3 % |
+| driven session | agent | 25 | 3.1 | 3.1 | 4.9 | tools: other shell 33 %; tools: gate 14 %; model: thinking 14 %; tools: tests and builds 13 %; model: tool input 12 %; model: first byte 5 %; harness: late notice 3 % |
 | session | API retries | 18 | 3.1 | 3.1 | 4.9 | wait: API retries 98 %; wait: computer asleep 2 %; model: first byte 0 %; model: tool input 0 % |
 | driven session | gate | 17 | 2.8 | 2.8 | 4.5 | tools: gate 100 % |
 | subagent | background task | 24 | 2.6 | 2.5 | 3.9 | tools: other shell 63 %; tools: poll 13 %; model: thinking 8 %; model: tool input 5 %; tools: tests and builds 4 %; model: first byte 2 %; tools: gate 2 % |
 | subagent | gate | 39 | 1.9 | 1.9 | 3.0 | tools: gate 99 %; model: tool input 1 %; model: thinking 0 %; model: first byte 0 %; tools: other shell 0 %; hooks: PostToolUse 0 %; harness: notice to next request 0 % |
 | session | usage limit | 3 | 1.5 | 1.5 | 2.4 | wait: usage limit 100 % |
 | subagent | tests and builds | 18 | 1.2 | 1.2 | 2.0 | tools: tests and builds 46 %; tools: other shell 19 %; tools: gate 14 %; tools: poll 13 %; model: thinking 4 %; model: tool input 2 %; harness: late notice 1 % |
-| driven session | API retries | 6 | 1.1 | 1.1 | 1.8 | wait: API retries 100 %; tools: gate 0 %; tools: edit 0 %; harness: result to next request 0 % |
+| driven session | API retries | 6 | 1.1 | 1.1 | 1.8 | wait: API retries 100 %; tools: gate 0 %; tools: refused call 0 %; harness: result to next request 0 % |
 | subagent | usage limit | 5 | 0.5 | 0.5 | 0.8 | wait: usage limit 100 %; tools: other shell 0 % |
 | session | other shell | 4 | 0.4 | 0.4 | 0.7 | tools: other shell 100 % |
-| session | poll | 4 | 0.3 | 0.3 | 0.4 | tools: gate 91 %; model: tool input 5 %; model: thinking 3 %; tools: other shell 1 %; model: first byte 0 %; harness: late notice 0 %; hooks: PostToolUse 0 % |
+| session | poll | 4 | 0.3 | 0.3 | 0.4 | tools: gate 91 %; model: tool input 5 %; model: thinking 3 %; tools: other shell 0 %; model: first byte 0 %; harness: late notice 0 %; tools: refused call 0 % |
 | session | gate | 1 | 0.2 | 0.2 | 0.3 | tools: gate 100 % |
 | session | ci | 1 | 0.2 | 0.2 | 0.3 | tools: ci 100 % |
 | session | devcycle script | 1 | 0.1 | 0.1 | 0.2 | tools: devcycle script 100 % |
 | session | tests and builds | 2 | 0.1 | 0.1 | 0.1 | tools: tests and builds 100 % |
-| subagent | agent | 4 | 0.1 | 0.1 | 0.1 | model: tool input 75 %; model: thinking 15 %; model: first byte 4 %; tools: other shell 3 %; hooks: PostToolUse 2 %; harness: result to next request 1 %; model: text 1 % |
+| subagent | agent | 4 | 0.1 | 0.1 | 0.1 | model: tool input 75 %; model: thinking 15 %; model: first byte 4 %; tools: other shell 2 %; hooks: PostToolUse 2 %; harness: result to next request 1 %; model: text 1 % |
 | subagent | computer asleep | 4 | 0.1 | 0.1 | 0.1 | wait: computer asleep 100 %; tools: other shell 0 % |
 | subagent | devcycle script | 1 | 0.1 | 0.1 | 0.1 | tools: devcycle script 100 % |
 | driven session | between sessions | 1 | 0.0 | 0.0 | 0.1 | person: between sessions 100 % |
@@ -524,7 +549,7 @@ Not listed per file: the `.lock` files the task scripts hold next to the ledger 
 | `thinking` | Model thinking | 5.2 / 11.6 | 10.1 / 23.3 | 19.7 / 45.0 | 18.8 | 27.5 % | 17.3 | #502 (subagent roles only) |
 | `user-questions` | Waiting for the person to answer | 3.7 / 64.9 | 7.4 / 129.8 | 14.7 / 259.7 | 0.0 | 0.0 % | 34.3 | #722 (triage and spec questions), #494 (planning) |
 | `bookkeeping-input` | Writing tool calls for devcycle's state, scripts and dispatches | 3.4 / 5.8 | 6.8 / 11.7 | 13.4 / 23.3 | 13.0 | 24.3 % | 9.5 | no issue yet (1) |
-| `tests-and-builds` | Tests and builds | 3.7 / 11.0 | 7.4 / 20.7 | 13.0 / 37.3 | 13.0 | 37.1 % | 13.3 | no issue yet (2) |
+| `tests-and-builds` | Tests and builds | 3.7 / 11.0 | 7.3 / 20.7 | 12.5 / 37.3 | 12.5 | 37.1 % | 13.3 | no issue yet (2) |
 | `ci` | Waiting for CI | 2.1 / 10.8 | 4.0 / 21.5 | 8.0 / 42.8 | 0.0 | 3.1 % | 9.1 | #576 (devcycle's own CI only) |
 | `code-input` | Writing tool calls that read or edit repo code | 1.9 / 3.5 | 3.8 / 7.1 | 7.5 / 14.1 | 7.4 | 26.2 % | 5.6 | no issue yet (4) |
 | `first-byte` | Model time to first byte | 1.7 / 3.5 | 3.4 / 7.0 | 6.8 / 14.0 | 6.2 | 29.5 % | 5.0 | no issue yet (1) |
@@ -539,11 +564,11 @@ Not listed per file: the `.lock` files the task scripts hold next to the ledger 
 
 | Lever | What is shortened | 25 % | 50 % | 100 % | Agent-active saved at 100 % | Inferred share | Matched path hours | Owning issue | What the check caught |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| `gates` | Gate runs | 10.6 / 20.2 | 19.4 / 39.8 | 35.4 / 76.4 | 35.4 | 70.8 % | 30.7 | #661 | 4 commits rejected by the whole gate (one in each of 4 runs), and 52 failed gate calls that later passed, in 27 runs |
-| `repeated-gates` | Gate runs of a task after its first | 8.0 / 16.4 | 14.4 / 32.2 | 27.5 / 54.7 | 27.5 | 72.5 % | 22.9 | #661, #660 | the same records; how many of them a first run would have caught is `unknown` |
+| `gates` | Gate runs | 10.6 / 20.2 | 19.4 / 39.8 | 35.4 / 76.4 | 35.4 | 70.8 % | 30.7 | #661 | 4 commits rejected by the whole gate (one in each of 4 runs). The command also counts 13 failed gate calls that later passed, in 12 runs; read by hand, none is a check finding a defect (4 stopped at the background time limit, 3 stopped or killed otherwise, 5 where another command in the same shell call failed, 1 refusal by `capture-evidence` itself) |
 | `review-agents` | Review agents | 7.2 / 22.2 | 14.2 / 40.1 | 27.0 / 69.0 | 27.0 | 35.0 % | 26.5 | #680, #691 (record what review catches before cutting it) | task review: 18 rejections in 13 runs (11 of them a plan defect), over 168 verdict rounds; spec review: 32 fails in 39 reviews; branch review: `unknown`, the run record holds no findings (#691) |
+| `repeated-gates` | Gate runs of a task after its first | 8.0 / 16.4 | 14.4 / 32.2 | 26.3 / 53.8 | 26.3 | 72.6 % | 22.7 | #661, #660 | the same records; how many of them a first run would have caught is `unknown` |
 
-**Top three.** Among the levers that keep every check, by median at 100 %: `thinking` (19.7 minutes), `user-questions` (14.7) and `bookkeeping-input` (13.4), with `tests-and-builds` (13.0) close behind. Over all levers: `gates` (35.4), `repeated-gates` (27.5) and `review-agents` (27.0), each of which drops a check, and the second is a part of the first. A median ranks `between-sessions` low (3.8), but it matches more path hours than any other lever, and its p90 is 152.2 minutes.
+**Top three.** Among the levers that keep every check, by median at 100 %: `thinking` (19.7 minutes), `user-questions` (14.7) and `bookkeeping-input` (13.4), with `tests-and-builds` (12.5) close behind. Over all levers: `gates` (35.4), `review-agents` (27.0) and `repeated-gates` (26.3), each of which drops a check, and the last is a part of the first. A median ranks `between-sessions` low (3.8), but it matches more path hours than any other lever, and its p90 is 152.2 minutes.
 
 **Waits between sessions** (`--table between`):
 
@@ -556,7 +581,7 @@ Not listed per file: the `.lock` files the task scripts hold next to the ledger 
 | outside every stage | 14 | 1.0 | 2.5 % |
 | planning | 3 | 0.0 | 0.1 % |
 
-The execution driver starts the next session only between waves (`scripts/drive-execution.mjs`), so at the other session boundaries the next one starts when the person comes back.
+The execution driver starts the next session by itself only while a cycle is in execution: at a wave handoff or a mid-wave depth valve, after a crash or a dead dispatch, and after waiting out a transient failure's backoff, a usage limit's reset or a silent session (`scripts/drive-execution.mjs`, `judge`). Past execution, the next session starts when the person comes back. None of the sample's 41.1 hours lies between two sessions the driver started (`--table between`). A driver's own waits can still be booked in the person's lane: full-2b's 180.0 minutes between sessions are six 30-minute backoffs with no person present ([Profiling runs](#profiling-runs)).
 
 **Against the target** (`--table halving`). Each row is one joint replay that shortens only what lies inside a stage window and takes the saving from the run's stage wall-clock; 116 minutes is the target and 119.2 half of this sample's median.
 
@@ -565,19 +590,40 @@ The execution driver starts the next session only between waves (`scripts/drive-
 | the three largest that keep every check (`thinking`, `user-questions`, `bookkeeping-input`) | 25 % | 10.7 / 64.9 | 231.9 / 552.3 | 0 | 145.9 / 457.0 |
 | the three largest that keep every check (`thinking`, `user-questions`, `bookkeeping-input`) | 50 % | 21.3 / 129.6 | 225.4 / 539.5 | 0 | 138.8 / 443.2 |
 | the three largest that keep every check (`thinking`, `user-questions`, `bookkeeping-input`) | 100 % | 41.8 / 258.9 | 185.2 / 515.3 | 3 | 124.6 / 419.2 |
-| all 13 that keep every check | 25 % | 28.1 / 99.7 | 210.6 / 522.0 | 0 | 139.1 / 442.3 |
+| all 13 that keep every check | 25 % | 28.0 / 99.7 | 210.6 / 522.0 | 0 | 139.1 / 442.3 |
 | all 13 that keep every check | 50 % | 54.8 / 199.5 | 183.1 / 493.3 | 0 | 123.4 / 410.6 |
 | all 13 that keep every check | 100 % | 107.6 / 398.0 | 110.2 / 358.1 | 21 | 95.7 / 347.5 |
 | all 13 without `between-sessions` | 100 % | 90.2 / 293.1 | 137.2 / 468.0 | 13 | 95.7 / 347.5 |
-| all 13 and `gates` | 100 % | 157.9 / 460.1 | 70.1 / 296.8 | 33 | 54.2 / 305.4 |
-| all 13 and `repeated-gates` | 100 % | 141.1 / 445.9 | 82.1 / 305.7 | 31 | 70.8 / 314.2 |
+| all 13 without `between-sessions`, and `gates` | 100 % | 133.2 / 321.1 | 91.7 / 384.1 | 24 | 54.2 / 305.4 |
+| all 13 without `between-sessions`, and `repeated-gates` | 100 % | 119.6 / 320.8 | 101.0 / 397.3 | 21 | 70.8 / 318.0 |
+| all 13 without `between-sessions`, and `review-agents` | 100 % | 100.6 / 324.6 | 127.4 / 459.8 | 14 | 86.7 / 295.2 |
+| all 13 and `gates` | 100 % | 157.8 / 460.1 | 70.1 / 296.8 | 33 | 54.2 / 305.4 |
+| all 13 and `repeated-gates` | 100 % | 141.1 / 445.9 | 82.1 / 309.4 | 31 | 70.8 / 318.0 |
 | all 13 and `review-agents` | 100 % | 117.9 / 430.9 | 96.9 / 306.5 | 23 | 86.7 / 295.2 |
 | all 13, `gates` and `review-agents` | 25 % | 43.5 / 126.4 | 195.0 / 496.2 | 0 | 125.3 / 409.0 |
-| all 13, `gates` and `review-agents` | 50 % | 85.1 / 242.3 | 156.4 / 446.9 | 0 | 99.3 / 352.5 |
-| all 13, `gates` and `review-agents` | 100 % | 165.9 / 470.9 | 56.6 / 254.2 | 35 | 46.8 / 260.1 |
+| all 13, `gates` and `review-agents` | 50 % | 85.1 / 242.2 | 156.4 / 446.9 | 0 | 99.3 / 352.5 |
+| all 13, `gates` and `review-agents` | 100 % | 165.9 / 470.8 | 56.6 / 254.2 | 35 | 46.8 / 260.1 |
 
-- With every check kept, the target is met in replay only when all 13 classes are removed entirely: 110.2 minutes left, 95.7 of agent-active time, and 21 of 38 runs at least halved. At 50 % they leave 183.1 and no run is halved. Removing a whole class is not realistic for most of them (assumption), so the levers that keep every check do not by themselves show a way to half.
-- The waits between sessions decide it: without them the other 12 leave 137.2 minutes even when removed entirely.
+- With every check kept, the replay reaches the target only by removing whole classes: all 13 removed entirely leave 110.2 minutes, 95.7 of agent-active time, and 21 of 38 runs at least halved; at 50 % they leave 183.1 and no run is halved. Not all 13 are needed. The same command replays every 12 of them:
+
+| Left out of the 13 that keep every check | Stage minutes left at 100 % (median / p90) |
+| --- | --- |
+| `thinking` | 128.7 / 406.7 |
+| `user-questions` | 127.8 / 483.2 |
+| `bookkeeping-input` | 123.6 / 378.6 |
+| `tests-and-builds` | 114.0 / 364.9 |
+| `ci` | 113.8 / 358.9 |
+| `code-input` | 116.7 / 378.4 |
+| `first-byte` | 116.9 / 368.4 |
+| `between-sessions` | 137.2 / 468.0 |
+| `hooks` | 111.5 / 360.1 |
+| `devcycle-scripts` | 112.2 / 361.2 |
+| `late-notices` | 112.3 / 358.2 |
+| `start-up` | 110.4 / 359.0 |
+| `driver-hand-over` | 110.3 / 358.2 |
+
+  So any one of `tests-and-builds`, `ci`, `hooks`, `devcycle-scripts`, `late-notices`, `start-up` or `driver-hand-over` can be left as recorded and the median stays under 116. With `thinking`, `user-questions`, `bookkeeping-input`, `code-input`, `first-byte` or `between-sessions` left in, it does not; `code-input` and `first-byte` miss by under a minute, and would pass against 119.2. Removing a whole class is not realistic for most of them (assumption), so the levers that keep every check do not by themselves show a way to half.
+- With every check kept, the waits between sessions have to be shortened: without them the other 12 leave 137.2 minutes even when removed entirely. With a check dropped that no longer holds: without them, the other 12 and `gates` leave 91.7 and with `repeated-gates` 101.0, while with `review-agents` they leave 127.4, over the target.
 - With one check-dropping lever added at 100 %, the median run is well under the target: 70.1 minutes with `gates`, 82.1 with `repeated-gates`, which keeps each task's first gate run, and 96.9 with `review-agents`. No replayed set reaches it at 25 or 50 %. What each check caught is in the table above.
 
 The same sets on the critical path's length, the second view, against half of its median (132.7):
@@ -586,19 +632,22 @@ The same sets on the critical path's length, the second view, against half of it
 | --- | --- | --- | --- |
 | the three largest that keep every check (`thinking`, `user-questions`, `bookkeeping-input`) | 58.2 / 334.6 | 208.7 / 562.1 | 4 |
 | all 13 that keep every check | 120.7 / 439.6 | 114.1 / 359.5 | 25 |
-| all 13 without `between-sessions` | 107.8 / 383.8 | 142.6 / 471.1 | 16 |
+| all 13 without `between-sessions` | 107.7 / 383.8 | 142.6 / 471.1 | 16 |
+| all 13 without `between-sessions`, and `gates` | 147.1 / 420.5 | 92.6 / 387.2 | 27 |
+| all 13 without `between-sessions`, and `repeated-gates` | 137.6 / 415.0 | 105.6 / 400.4 | 24 |
+| all 13 without `between-sessions`, and `review-agents` | 116.1 / 407.9 | 131.7 / 464.9 | 18 |
 | all 13 and `gates` | 186.1 / 486.1 | 74.3 / 300.4 | 36 |
-| all 13 and `repeated-gates` | 166.6 / 477.6 | 87.1 / 309.3 | 35 |
-| all 13 and `review-agents` | 129.7 / 466.2 | 106.2 / 307.2 | 26 |
+| all 13 and `repeated-gates` | 166.6 / 477.6 | 87.1 / 313.0 | 35 |
+| all 13 and `review-agents` | 129.7 / 466.1 | 106.2 / 307.2 | 26 |
 | all 13, `gates` and `review-agents` | 195.4 / 512.6 | 63.3 / 257.8 | 36 |
 
-**What no lever covers** (`--table unmatched`). No lever that keeps every check matches 38.6 % of all path time: other shell 15.2 %, gate runs 13.3 % (only the check-dropping levers match them), polls 3.6 %, API retries 3.0 % and usage limits 0.7 %, among smaller rows. 20.0 % is matched by no lever at all. Changes this replay cannot express, such as work run side by side or done differently, are not ranked.
+**What no lever covers** (`--table unmatched`). No lever that keeps every check matches 38.6 % of all path time: other shell 15.1 %, gate runs 13.3 % (only the check-dropping levers match them), polls 3.6 %, API retries 3.0 % and usage limits 0.7 %, among smaller rows. 20.0 % is matched by no lever at all. Changes this replay cannot express, such as work run side by side or done differently, are not ranked.
 
 **Proposed titles for levers with no fitting open issue.** None is filed by this document.
 
 1. `perf(cycle): run several bookkeeping steps in one script call, so the model makes fewer requests and writes less` (`bookkeeping-input`, `first-byte`). Nearest: #374, an input for an audit of turn counts, and #606, a restructure that does not aim at speed.
 2. `perf(waves): run tests outside the gate only as widely as the task needs` (`tests-and-builds`). Nearest: #538, a note on one kind of plan command.
-3. `perf(drive): start the next session at stage boundaries too, not only between execution waves` (`between-sessions`). Nearest: #494, planning only, and #607, a restructure that does not aim at speed.
+3. `perf(drive): start the next session without the person outside the execution stage too` (`between-sessions`). Nearest: #494, planning only, and #607, a restructure that does not aim at speed.
 4. `perf(waves): cut what the model writes into calls that read or edit repo code` (`code-input`).
 5. `perf(hooks): cut the time hooks add to a cycle` (`hooks`).
 6. `perf: shorten the devcycle script calls a cycle waits on` (`devcycle-scripts`).
@@ -651,7 +700,7 @@ On both the routine and the full path, one run owes much of its extra length to 
 - **routine-1.** Its task reviewer ran a shell command holding `cat > /dev/null` with nothing to read. The `cat` waited on standard input until the shell tool's 10-minute limit moved the command to the background; the reviewer's own process listing then shows it idle, with no CPU time (read by hand). That wait is 10.0 of the 12.3 minutes between routine-1 and routine-2. routine-1 also ran while other work took the load from 7.4 to 41.0; whether load explains any of the other 2.3 minutes was not measured.
 - **full-1.** It holds a 46.7-minute wait for a usage limit, without which it replays at 126.8 minutes. The timeline reads that wait as a typed prompt, because the runner sent one once the limit reset. Its path also holds 8.5 minutes in a `SubagentStart` hook, which belongs to another plugin on this machine and which Claude Code records as cancelled (read by hand).
 
-Per stage, the three finished full runs differ most in execution and branch review (`--table stage-spread`; agent-active minutes): brainstorm 5.1 to 7.2, planning 8.1 to 11.8, execution 39.4 to 76.0, branch review 22.3 to 48.3.
+Per stage, the three finished full runs differ most in execution and branch review (`--table stage-spread`; agent-active minutes): brainstorm 5.1 to 7.2, planning 8.1 to 11.8, execution 39.4 to 76.0, branch review 22.3 to 48.3. Scoping and diagnosis, which not every run records, hold at most 5.9 and 2.1. The two routine runs spend theirs in the fast path, 23.0 and 11.0.
 
 **Cost** (P, `--table cost`). $137.05 of the $170 cap was spent: $137.00 on the eleven runs and $0.05 on the overhead check. No run was dropped at the cap. full-2b has a cost record for 14 of its 15 sessions, so its $17.54 is what the legs and the driver reported. The runs before `routine-3b` were made with an earlier runner: it added a resumed session's running total once per leg, so it counted high (routine-1's legs add to $4.17 where the session cost $3.35), and its watch did not count the session running beside the driver, so it could also count low. `d696b384` fixed both before `routine-3b`; a leg that goes on after its driver is still held only by the cap it started with (`docs/known-issues.md`).
 
@@ -696,18 +745,18 @@ That change has since been corrected: it dropped shell commands that read or edi
 | Run | Elapsed | Predicted saving | Predicted without devcycle | Measured without devcycle | Measured saving | Saving over-predicted by |
 | --- | --- | --- | --- | --- | --- | --- |
 | routine-1 | 25.8 | 12.9 | 12.9 | 7.7 | 18.1 | -5.2 (-29 % of measured) |
-| full-1 | 173.6 | 154.0 | 19.6 | 22.2 | 151.3 | 2.6 (2 % of measured) |
+| full-1 | 173.6 | 154.2 | 19.3 | 22.2 | 151.3 | 2.9 (2 % of measured) |
 | routine-2 | 13.5 | 5.4 | 8.1 | 7.7 | 5.8 | -0.4 (-7 % of measured) |
-| full-3 | 111.9 | 72.9 | 38.9 | 22.2 | 89.7 | -16.7 (-19 % of measured) |
-| full-2c | 91.9 | 66.7 | 25.2 | 22.2 | 69.7 | -3.0 (-4 % of measured) |
+| full-3 | 111.9 | 73.3 | 38.6 | 22.2 | 89.7 | -16.3 (-18 % of measured) |
+| full-2c | 91.9 | 67.2 | 24.8 | 22.2 | 69.7 | -2.6 (-4 % of measured) |
 
 | Run | Longest single path piece | Its minutes | Elapsed without it | Predicted saving without it | Measured saving without it | Saving over-predicted by (negative: under) |
 | --- | --- | --- | --- | --- | --- | --- |
 | routine-1 | tools, other shell | 10.0 | 15.8 | 12.9 | 8.1 | 59 % |
-| full-1 | person, prompt | 46.7 | 126.8 | 107.2 | 104.6 | 3 % |
+| full-1 | person, prompt | 46.7 | 126.8 | 107.5 | 104.6 | 3 % |
 
-- The corrected change leaves routine-1 12.9 minutes against 7.7 measured, because it now keeps the 10-minute command that hung, and full-1 19.6 against 22.2. With the two runs' delays taken out, it over-predicts their savings by 59 % (routine-1) and 3 % (full-1).
-- On the other finished runs it predicts savings 4 to 19 % too small; the largest miss is 16.7 minutes, on full-3.
+- The corrected change leaves routine-1 12.9 minutes against 7.7 measured, because it now keeps the 10-minute command that hung, and full-1 19.3 against 22.2. With the two runs' delays taken out, it over-predicts their savings by 59 % (routine-1) and 3 % (full-1).
+- On the other finished runs it predicts savings 4 to 18 % too small; the largest miss is 16.3 minutes, on full-3.
 - So read a saving in [Levers](#levers) as an estimate that can be several minutes off in either direction, not as a measurement or a bound. A few minutes are little against a full run and large against a routine one.
 
 ## Built-in profiling

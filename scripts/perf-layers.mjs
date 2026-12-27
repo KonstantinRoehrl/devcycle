@@ -32,14 +32,17 @@ export function sizeOf(rows) {
 // The path time a question held while a task that depends on no other was ready and not yet dispatched.
 // Null when the run record does not say which tasks those are.
 function readyWhileAsked(timeline, rows) {
-  const executionFrom = Math.min(...rows.filter((r) => r.kind === "stage" && r.stage === "execution").map((r) => Date.parse(r.startedAt)));
+  const execution = rows.filter((r) => r.kind === "stage" && r.stage === "execution");
+  const executionFrom = Math.min(...execution.map((r) => Date.parse(r.startedAt)));
+  const executionTo = Math.max(...execution.map((r) => Date.parse(r.endedAt)));
   const tasks = new Map();
   for (const row of rows.filter((r) => r.kind === "dispatch" && r.role === "implementer" && typeof r.deps === "boolean")) {
     const at = Date.parse(row.startedAt);
     if (!(at >= tasks.get(row.taskId)?.at)) tasks.set(row.taskId, { at, deps: row.deps });
   }
   if (!tasks.size || !Number.isFinite(executionFrom)) return null;
-  const ready = unionWindows([...tasks.values()].filter((t) => !t.deps && t.at > executionFrom).map((t) => [executionFrom, t.at]));
+  // A task first dispatched after execution, a branch-review fix, did not exist while execution ran.
+  const ready = unionWindows([...tasks.values()].filter((t) => !t.deps && t.at > executionFrom && t.at <= executionTo).map((t) => [executionFrom, t.at]));
   return sum(criticalPath(timeline).filter((p) => p.lane === "person" && p.label === "answer")
     .flatMap((p) => clip([p.start, p.end], ready)).map(([a, b]) => b - a));
 }

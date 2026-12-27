@@ -470,12 +470,17 @@ test("report and timeline --since read a pinned sample of finished runs", () => 
   const cli = (...args) => spawnSync(process.execPath, [CLI, ...args], { encoding: "utf8" });
   const target = cli("report", ...source, "--table", "target");
   assert.equal(target.status, 0, target.stderr);
-  assert.match(target.stdout, /^\| Stage wall-clock summed per run \(the target\) \| 4\.0 \| 2\.0 \|$/m);
+  assert.match(target.stdout, /^\| Stage wall-clock summed per run, finished runs \| 4\.0 \| 2\.0 \|$/m);
   const range = cli("timeline", ...source, "--finished");
   assert.equal(range.status, 0, range.stderr);
   assert.match(range.stdout, /: 1 read; 2 left out: 1 that started after --as-of, 1 that never reached a finish stage\./);
   assert.match(range.stdout, /Reached over inferred links: \d+\.\d% of all critical-path time\./);
   assert.equal(cli("report").status, 2);
+  const captures = join(configDir, "captures.json");
+  writeFileSync(captures, JSON.stringify({ "app X": [configDir] }));
+  const timed = cli("report", "--captures", captures);
+  assert.equal(timed.status, 0, timed.stderr);
+  assert.match(timed.stdout, /^## captures$/m);
   assert.equal(cli("report", ...source, "--table", "nope").status, 2);
 });
 

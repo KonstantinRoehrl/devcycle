@@ -1,5 +1,7 @@
 // The tables of docs/audits/2026-12-26-critical-path-profile.md over a pinned sample of finished runs (#789),
 // which `perf-baseline.mjs report` prints. perf-mine.mjs DEFINITIONS owns what the figures mean.
+import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
+import { join } from "node:path";
 import { UNKNOWN, clip, mine, statOf, table, unionWindows } from "./perf-mine.mjs";
 import { buildTimeline, loadRun } from "./perf-timeline.mjs";
 import { LEVERS, byPriority, criticalPath, gateMarks, minutes, pathErrors, pathTable, replayer } from "./perf-path.mjs";
@@ -160,7 +162,7 @@ function sampleTable({ env, runs, excluded, since, asOf }) {
 
 function targetTable({ runs, reached }) {
   const measures = [
-    ["Stage wall-clock summed per run (the target)", (r) => r.stageMs],
+    ["Stage wall-clock summed per run, finished runs", (r) => r.stageMs],
     ["Agent-active, the same runs", (r) => r.activeMs],
     ["Critical-path length, first record to last (second view)", (r) => r.length],
   ];
@@ -178,7 +180,7 @@ function targetTable({ runs, reached }) {
     "",
     table(["Measure", "Median minutes", "Half of it"], [
       ...measures.map(([name, value]) => row(name, runs, value)),
-      row("Stage wall-clock, every run that reached execution, finished or not", reached, summed("wallMs")),
+      row("Stage wall-clock, every run that reached execution, finished or not (the target)", reached, summed("wallMs")),
       row("Agent-active, every run that reached execution", reached, summed("agentActiveMs")),
     ]),
     "",
@@ -601,12 +603,14 @@ function caughtTable({ runs }) {
 function halvingSets(runs) {
   const keep = LEVERS.filter((l) => l.keepsChecks);
   const drop = (id) => LEVERS.find((l) => l.id === id);
+  const without = (id) => keep.filter((l) => l.id !== id);
   const all = `all ${keep.length}`;
   const three = ranked(runs, keep).slice(0, 3);
   return [
     [`the three largest that keep every check (${three.map((l) => `\`${l.id}\``).join(", ")})`, three, SHARES],
     [`${all} that keep every check`, keep, SHARES],
-    [`${all} without \`between-sessions\``, keep.filter((l) => l.id !== "between-sessions"), [1]],
+    [`${all} without \`between-sessions\``, without("between-sessions"), [1]],
+    ...["gates", "repeated-gates", "review-agents"].map((id) => [`${all} without \`between-sessions\`, and \`${id}\``, [...without("between-sessions"), drop(id)], [1]]),
     [`${all} and \`gates\``, [...keep, drop("gates")], [1]],
     [`${all} and \`repeated-gates\``, [...keep, drop("repeated-gates")], [1]],
     [`${all} and \`review-agents\``, [...keep, drop("review-agents")], [1]],
@@ -626,6 +630,11 @@ function halvingTable({ runs }) {
     return [name, spread(off), spread(runs.map((run, i) => run.length - off[i])), String(runs.filter((run, i) => off[i] >= run.length / 2).length)];
   });
   const median = (value) => statOf(runs.map(value)).median;
+  const keep = ranked(runs, LEVERS.filter((l) => l.keepsChecks));
+  const oneLeftOut = keep.map((left) => {
+    const rest = keep.filter((l) => l !== left);
+    return [`\`${left.id}\``, spread(runs.map((run) => run.stageMs - stageSaved(run, rest, 1)))];
+  });
   return [
     `Half of this sample's median stage wall-clock: ${minutes(median((r) => r.stageMs) / 2)} minutes. Each row is one joint replay, never a sum of rows.`,
     "",
@@ -634,14 +643,28 @@ function halvingTable({ runs }) {
     `Second view, on the critical path's length (first record to last; half of its median: ${minutes(median((r) => r.length) / 2)} minutes):`,
     "",
     table(["Replayed together, at 100 %", "Path minutes saved", "Path minutes left", "Runs at least halved"], second),
+    "",
+    "Every lever that keeps every check but one, replayed together:",
+    "",
+    table([`Left out of the ${keep.length} that keep every check`, "Stage minutes left at 100 % (median / p90)"], oneLeftOut),
   ].join("\n");
+}
+
+// Whether the path goes from one driven session into another across the piece at `index`.
+function betweenDriven({ timeline, path }, index) {
+  const kinds = new Map(timeline.lanes.map((l) => [l.id, l.kind]));
+  const session = (pieces) => pieces.find((p) => p.layer !== "person");
+  return [session(path.slice(0, index).reverse()), session(path.slice(index + 1))].every((p) => kinds.get(p?.lane) === "driven");
 }
 
 function betweenTable({ runs }) {
   const found = tally();
   const holding = new Map();
+  let driven = 0;
   for (const run of runs) {
-    for (const piece of run.path.filter((p) => p.layer === "person" && p.label === "between sessions")) {
+    for (const [index, piece] of run.path.entries()) {
+      if (piece.layer !== "person" || piece.label !== "between sessions") continue;
+      if (betweenDriven(run, index)) driven += piece.end - piece.start;
       let left = piece.end - piece.start;
       const note = (where, ms) => {
         if (ms <= 0) return;
@@ -657,8 +680,12 @@ function betweenTable({ runs }) {
     }
   }
   const total = sum([...found.rows.values()].map((r) => r.ms));
-  return table(["Path time between sessions, by the stage it falls in", "Runs", "Hours", "Share of it"],
-    sortedBy(found.rows, "ms").map(([where, { ms }]) => [where, String(holding.get(where).size), hours(ms), percent(ms, total)]));
+  return [
+    table(["Path time between sessions, by the stage it falls in", "Runs", "Hours", "Share of it"],
+      sortedBy(found.rows, "ms").map(([where, { ms }]) => [where, String(holding.get(where).size), hours(ms), percent(ms, total)])),
+    "",
+    `Between two sessions the execution driver started: ${hours(driven)} of ${hours(total)} hours.`,
+  ].join("\n");
 }
 
 function unmatchedTable({ runs }) {
@@ -679,6 +706,49 @@ export const TABLES = {
   model: modelTable, requests: requestsTable, ceremony: ceremonyTable, harness: harnessTable, waits: waitsTable, gates: gateRows, person: personTable,
   records: recordsTable, levers: leversTable, caught: caughtTable, halving: halvingTable, between: betweenTable, unmatched: unmatchedTable,
 };
+
+// A capture file's kind by its name; the first that fits.
+const CAPTURE_KINDS = [
+  ["before", /-before(-round-\d+)?\.txt$/], ["after", /-after(-round-\d+)?\.txt$/], ["red", /-red(-round-\d+)?\.txt$/],
+  ["whole gate at commit", /(?<!early)(?<!base)-gate\.txt$/], ["early whole gate", /-early-gate\.txt$/], ["base whole gate", /^base-gate\.txt$/],
+];
+
+// The seconds the captured command ran, for each finished capture of the directory written by `asOf`.
+function capturesIn(dir, asOf) {
+  if (!existsSync(dir)) return [];
+  return readdirSync(dir).sort().flatMap((name) => {
+    const file = join(dir, name);
+    const kind = CAPTURE_KINDS.find(([, re]) => re.test(name))?.[0];
+    if (!kind || statSync(file).mtimeMs > asOf) return [];
+    const text = readFileSync(file, "utf8");
+    const ms = text.startsWith("# devcycle-cmd: ") ? /^# devcycle-duration-ms: (\d+)\n# exit /m.exec(text)?.[1] : undefined;
+    return ms === undefined ? [] : [{ kind, seconds: Number(ms) / 1000 }];
+  });
+}
+
+/**
+ * How long the captured commands ran, by repo and kind of capture: the target repo's own tests and build, without
+ * devcycle's wrapper. Only the files still on disk are read, so it is not the sample's figure.
+ * @param {Record<string, string[]>} dirsByRepo evidence directories per anonymous repo name
+ */
+export function renderCaptures(dirsByRepo, asOf = Infinity) {
+  const rows = Object.entries(dirsByRepo).flatMap(([repo, dirs]) => {
+    const found = dirs.flatMap((dir) => capturesIn(dir, asOf));
+    return CAPTURE_KINDS.map(([kind]) => ({ kind, seconds: found.filter((c) => c.kind === kind).map((c) => c.seconds) }))
+      .filter(({ seconds }) => seconds.length)
+      .map(({ kind, seconds }) => {
+        const { median, p90 } = statOf(seconds);
+        return [repo, kind, String(seconds.length), median.toFixed(1), p90.toFixed(1)];
+      });
+  });
+  return [
+    "## captures",
+    "",
+    "Seconds the captured command ran, from the capture files on disk: the target repo's own tests and build, without devcycle's wrapper.",
+    "",
+    table(["Repo", "Capture", "Files", "Median s", "p90 s"], rows),
+  ].join("\n");
+}
 
 /** The named tables of a sample as markdown, each under a heading of its name. */
 export function renderReport(sample, names = Object.keys(TABLES)) {

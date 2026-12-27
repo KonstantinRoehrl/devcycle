@@ -1,6 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { TABLES, loadSample, renderReport, stageSaved } from "../../scripts/perf-report.mjs";
+import { utimesSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { makeTempDir } from "../../scripts/temp-dir.mjs";
+import { TABLES, loadSample, renderCaptures, renderReport, stageSaved } from "../../scripts/perf-report.mjs";
 import { LEVERS, namedLevers } from "../../scripts/perf-path.mjs";
 import { DEFINITIONS } from "../../scripts/perf-mine.mjs";
 import { iso, runStore, s } from "./perf-timeline-fixture.mjs";
@@ -26,11 +29,11 @@ test("the sample is pinned to finished runs recorded no later than the date boun
 
 test("the target is the median per-run sum of stage wall-clock, half of it, with agent-active and path length beside it", () => {
   const text = report("target");
-  assert.deepEqual(cells(text, "Stage wall-clock summed per run (the target)"), ["Stage wall-clock summed per run (the target)", "4.0", "2.0"]);
+  assert.deepEqual(cells(text, "Stage wall-clock summed per run, finished runs")?.slice(1), ["4.0", "2.0"]);
   assert.deepEqual(cells(text, "Agent-active, the same runs"), ["Agent-active, the same runs", "2.8", "1.4"]);
   assert.deepEqual(cells(text, "Critical-path length, first record to last (second view)"), ["Critical-path length, first record to last (second view)", "4.0", "2.0"]);
   assert.match(text, /^1 finished runs; 2 runs reached execution\.$/m);
-  assert.deepEqual(cells(text, "Stage wall-clock, every run that reached execution, finished or not")?.slice(1), ["3.7", "1.8"]);
+  assert.deepEqual(cells(text, "Stage wall-clock, every run that reached execution, finished or not (the target)")?.slice(1), ["3.7", "1.8"]);
   assert.ok(DEFINITIONS.includes("- **Target measure.**"));
 });
 
@@ -48,6 +51,42 @@ test("the halving table replays the sets together and counts the runs at least h
   assert.match(text, new RegExp(`^\\| all ${keeping} that keep every check \\| 100 % \\|`, "m"));
   assert.match(text, new RegExp(`^\\| all ${keeping} without \`between-sessions\` \\| 100 % \\|`, "m"));
   assert.match(text, new RegExp(`^\\| all ${keeping} and \`gates\` \\| 100 % \\|`, "m"));
+  for (const dropped of ["gates", "repeated-gates", "review-agents"]) {
+    assert.match(text, new RegExp(`^\\| all ${keeping} without \`between-sessions\`, and \`${dropped}\` \\| 100 % \\|`, "m"));
+  }
+  assert.match(text, new RegExp(`^\\| Left out of the ${keeping} that keep every check \\| Stage minutes left at 100 % \\(median / p90\\) \\|$`, "m"));
+  for (const { id } of LEVERS.filter((l) => l.keepsChecks)) assert.ok(row(text, `\`${id}\``), id);
+});
+
+test("the between table says how much of the time lies between two sessions the driver started", () => {
+  const hour = 3_600_000;
+  const piece = (lane, layer, label, from, to) => ({ lane, layer, label, start: from * hour, end: to * hour });
+  const run = (first) => ({
+    runId: "x", mined: { stages: {} }, timeline: { lanes: [{ id: "a", kind: first }, { id: "b", kind: "driven" }] },
+    path: [piece("a", "model", "text", 0, 1), piece("person", "person", "between sessions", 1, 3), piece("b", "model", "text", 3, 4)],
+  });
+  assert.match(TABLES.between({ runs: [run("driven")] }), /^Between two sessions the execution driver started: 2\.0 of 2\.0 hours\.$/m);
+  assert.match(TABLES.between({ runs: [run("main")] }), /^Between two sessions the execution driver started: 0\.0 of 2\.0 hours\.$/m);
+});
+
+test("captured commands are timed by repo and kind from the capture files that are left, up to the date bound", () => {
+  const dir = makeTempDir("perf-captures-");
+  const capture = (name, ms) => writeFileSync(join(dir, name), `# devcycle-cmd: npm test\nok\n# devcycle-duration-ms: ${ms}\n# exit 0\n`);
+  capture("1-before.txt", 2000);
+  capture("2-before-round-1.txt", 4000);
+  capture("1-after.txt", 3000);
+  capture("1-red.txt", 500);
+  capture("1-gate.txt", 100_000);
+  capture("1-early-gate.txt", 120_000);
+  capture("base-gate.txt", 90_000);
+  capture("3-after.txt", 999_000);
+  utimesSync(join(dir, "3-after.txt"), new Date(), new Date(Date.parse("2030-01-01T00:00:00Z")));
+  writeFileSync(join(dir, "4-after.txt"), "# devcycle-cmd: npm test\nstill running\n");
+  writeFileSync(join(dir, "note.txt"), "no header");
+  const text = renderCaptures({ "app X": [dir, join(dir, "gone")] }, Date.parse("2029-01-01T00:00:00Z"));
+  assert.deepEqual(cells(text, "app X"), ["app X", "before", "2", "3.0", "4.0"]);
+  const kinds = text.split("\n").filter((line) => line.startsWith("| app X |")).map((line) => line.split("|").slice(2, 5).map((c) => c.trim()).join(" "));
+  assert.deepEqual(kinds, ["before 2 3.0", "after 1 3.0", "red 1 0.5", "whole gate at commit 1 100.0", "early whole gate 1 120.0", "base whole gate 1 90.0"]);
 });
 
 test("each lever lists what it saves, how much of it is agent-active time and how much rests on inferred links", () => {

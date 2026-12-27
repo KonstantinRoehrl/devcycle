@@ -243,7 +243,9 @@ function readTranscript(records, unknown) {
           const use = uses.get(result.tool_use_id);
           if (!use) continue;
           const named = rec.toolUseResult === undefined && (use.name === "Bash" || use.name === "Monitor") ? backgroundedIn(result.content)?.[1] : null;
-          Object.assign(use, { end: ts, failed: result.is_error === true, exit: result.exit ?? captureExit(result.content), result: named ? { backgroundTaskId: named } : rec.toolUseResult });
+          // Claude Code names why a call did not go through. Only an interrupted one may have run.
+          const refused = Boolean(rec.toolDenialKind) && rec.toolDenialKind !== "interrupted";
+          Object.assign(use, { end: ts, refused, failed: result.is_error === true, exit: result.exit ?? captureExit(result.content), result: named ? { backgroundTaskId: named } : rec.toolUseResult });
           anchors.push({ ts, kind: "result" });
           times.push(ts);
         }
@@ -341,11 +343,11 @@ function layOut(records, { person, permissions, unknown }) {
     // A blocking command that Claude Code moved to the background gets a task id too, and its outcome
     // is not known to this call.
     const launched = taskId && (u.name === "Monitor" || u.input?.run_in_background === true);
-    const script = !taskId && u.name === "Bash" ? scriptOf(u.input?.command ?? "") : { script: null, task: null, phase: null };
+    const script = !taskId && !u.refused && u.name === "Bash" ? scriptOf(u.input?.command ?? "") : { script: null, task: null, phase: null };
     const [from, to] = permissions.get(u.id) ?? [];
     const permit = [Math.max(from, u.start), Math.min(to, u.end)];
     return {
-      ...u, label: launched ? "background launch" : toolLabel(u.name, u.input), ...script, ...(taskId && { exit: null }), ...(taskId && !launched && { movedTo: taskId, failed: null }),
+      ...u, label: u.refused ? "refused call" : launched ? "background launch" : toolLabel(u.name, u.input), ...script, ...(taskId && { exit: null }), ...(taskId && !launched && { movedTo: taskId, failed: null }),
       // The person's own dialog is their wait, not a permission one.
       ...(permit[1] > permit[0] && u.name !== "AskUserQuestion" && { permit }),
     };
@@ -687,8 +689,8 @@ function slimRecord(rec) {
     const note = noteOf(rec.content);
     return note ? { type, timestamp, operation: rec.operation, content: noticeText(note) } : null;
   }
-  const { requestRef, requestId, apiBlockIndex, thinkingDurationMs, toolInputStreamMs, effort, isMeta, isApiErrorMessage, apiError } = rec;
-  const out = { type, timestamp, requestRef, requestId, apiBlockIndex, thinkingDurationMs, toolInputStreamMs, effort, isMeta, isApiErrorMessage, apiError };
+  const { requestRef, requestId, apiBlockIndex, thinkingDurationMs, toolInputStreamMs, effort, isMeta, isApiErrorMessage, apiError, toolDenialKind } = rec;
+  const out = { type, timestamp, requestRef, requestId, apiBlockIndex, thinkingDurationMs, toolInputStreamMs, effort, isMeta, isApiErrorMessage, apiError, toolDenialKind };
   if (rec.origin?.kind) {
     const { kind, handback, senderTaskId } = rec.origin;
     out.origin = { kind, handback, senderTaskId };

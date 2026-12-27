@@ -76,6 +76,29 @@ test("a delay taken out of a run is taken out of what the devcycle change leaves
   assert.deepEqual(row(out, "routine-9"), ["routine-9", "tools, other shell", "10.0", "2.0", "1.0", "1.0", "0 %"]);
 });
 
+test("the stage table gives every stage a run has a column, and no stage none has", () => {
+  const stage = (min) => ({ agentActiveMs: min * 60_000 });
+  const pass = (id, path, stages) => ({ id, ran: true, ticket: "t", outcome: { path }, stages });
+  const text = renderPasses({ passes: [pass("routine-9", "routine", { "fast-path": stage(23), finish: stage(1) }),
+    pass("full-9", "full", { scoping: stage(5.9), diagnosis: stage(1.8), finish: stage(2) })] }, ["stage-spread"]);
+  assert.deepEqual(row(text, "Run"), ["Run", "scoping, agent-active minutes", "diagnosis, agent-active minutes", "fast-path, agent-active minutes", "finish, agent-active minutes"]);
+  assert.deepEqual(row(text, "routine-9"), ["routine-9", "-", "-", "23.0", "1.0"]);
+  assert.deepEqual(row(text, "full-9"), ["full-9", "5.9", "1.8", "-", "2.0"]);
+});
+
+test("a run dropped at the spending cap left only its outcome: it is named, and every table still prints", () => {
+  const dir = passes();
+  const dropped = join(dir, "profile-full-9", "full-9");
+  mkdirSync(dropped, { recursive: true });
+  writeFileSync(join(dropped, "outcome.json"), JSON.stringify({ id: "full-9", path: "full", outcome: "dropped", usd: 0 }));
+  let found;
+  assert.doesNotThrow(() => { found = loadPasses(dir); });
+  assert.match(renderPasses(found, ["runs"]), /^Dropped at the spending cap, so in no table: full-9\.$/m);
+  assert.equal(row(renderPasses(found, ["runs"]), "full-9"), undefined);
+  assert.match(renderPasses(found, ["cost"]), /^Paid: \$34\.97 = \$34\.92 on 2 runs /m);
+  assert.doesNotThrow(() => renderPasses(found));
+});
+
 test("the prediction written before the plain runs is kept apart from the figure computed afterwards", () => {
   const text = report("prediction");
   assert.match(text, /Written before the runs without devcycle/);

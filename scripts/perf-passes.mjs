@@ -10,10 +10,10 @@ import { buildTimeline, loadSessions, loadTranscript } from "./perf-timeline.mjs
 import { criticalPath, minutes, namedLevers, pathTable, replay, savedBy } from "./perf-path.mjs";
 import { compareSpans } from "./perf-layers.mjs";
 import { overheadOf } from "./perf-collect.mjs";
+import { STAGES } from "../hooks/lib/run-scope.mjs";
 
 // A hook that runs longer than this is listed.
 const LONG_HOOK_MS = 60_000;
-const STAGES = ["brainstorm", "planning", "execution", "branch-review", "on-device", "finish"];
 // The kinds of wait a path can hold, by layer and label.
 const WAIT_KINDS = [["answer", "person"], ["prompt", "person"], ["between sessions", "person"], ["API retries", "wait"], ["usage limit", "wait"], ["computer asleep", "wait"], ["permission wait", "harness"]];
 
@@ -68,20 +68,26 @@ function loadPass(dir, outcome) {
   };
 }
 
-/** Every `profile-<id>/<id>` run under `dir`, oldest first, with the overhead check and the prediction beside it. */
+/**
+ * Every `profile-<id>/<id>` run under `dir`, oldest first, with the overhead check and the prediction beside it.
+ * A run dropped at the spending cap left only its outcome, so it is named and nothing is read for it.
+ */
 export function loadPasses(dir) {
   const passes = [];
   const pending = [];
+  const dropped = [];
   for (const entry of entries(dir).filter((e) => e.name.startsWith("profile-"))) {
     const id = entry.name.slice("profile-".length);
     const pass = join(dir, entry.name, id);
     const file = join(pass, "outcome.json");
-    if (existsSync(file)) passes.push(loadPass(pass, readJson(file)));
-    else pending.push(id);
+    const outcome = existsSync(file) ? readJson(file) : null;
+    if (!outcome) pending.push(id);
+    else if (outcome.outcome === "dropped") dropped.push(id);
+    else passes.push(loadPass(pass, outcome));
   }
   passes.sort((a, b) => a.outcome.startedAt.localeCompare(b.outcome.startedAt));
   const optional = (file) => (existsSync(file) ? readJson(file) : null);
-  return { passes, pending, overhead: optional(join(dir, "overhead-1", "overhead.json")), predictions: optional(join(dir, "..", "predictions.json")) };
+  return { passes, pending, dropped, overhead: optional(join(dir, "overhead-1", "overhead.json")), predictions: optional(join(dir, "..", "predictions.json")) };
 }
 
 const usd = (value) => value.toFixed(2);
@@ -96,7 +102,7 @@ const range = (values, show) => {
 };
 const listed = (values) => [...new Set(values)].join(", ");
 
-function runsTable({ passes, pending }) {
+function runsTable({ passes, pending, dropped = [] }) {
   return [
     `Claude Code ${listed(passes.map((p) => p.outcome.claudeCodeVersion))}; devcycle ${listed(passes.map((p) => p.outcome.pluginVersion))}; the runner's model ${listed(passes.map((p) => p.outcome.model))}. Elapsed and agent-active are critical-path minutes; dollars are Claude Code's own estimate; load is the 1-minute load average at the start and the end.`,
     "",
@@ -104,6 +110,7 @@ function runsTable({ passes, pending }) {
       passes.map((p) => [p.id, p.ticket, p.outcome.path, p.outcome.outcome, minutes(p.length), minutes(p.activeMs), usd(p.outcome.usd),
         `${load(p.outcome.loadBefore)} / ${load(p.outcome.loadAfter)}`, `${known(p.patch.lines)} / ${known(p.patch.files)}`])),
     ...(pending.length ? ["", `Still running, so in no table: ${pending.join(", ")}.`] : []),
+    ...(dropped.length ? ["", `Dropped at the spending cap, so in no table: ${dropped.join(", ")}.`] : []),
   ].join("\n");
 }
 
@@ -123,8 +130,10 @@ function spreadTable({ passes }) {
 }
 
 function stageTable({ passes }) {
-  return table(["Run", ...STAGES.map((stage) => `${stage}, agent-active minutes`)], passes.filter((p) => p.ran && p.outcome.path !== "plain")
-    .map((p) => [p.id, ...STAGES.map((stage) => (p.stages[stage] ? minutes(p.stages[stage].agentActiveMs) : "-"))]));
+  const listed = passes.filter((p) => p.ran && p.outcome.path !== "plain");
+  const stages = [...STAGES].filter((stage) => listed.some((p) => p.stages[stage]));
+  return table(["Run", ...stages.map((stage) => `${stage}, agent-active minutes`)],
+    listed.map((p) => [p.id, ...stages.map((stage) => (p.stages[stage] ? minutes(p.stages[stage].agentActiveMs) : "-"))]));
 }
 
 function costTable({ passes, overhead }) {
