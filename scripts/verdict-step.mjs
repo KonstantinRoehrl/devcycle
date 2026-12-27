@@ -4,13 +4,11 @@
 // detached process, the one record a checkout holds of it, and the files its output goes to.
 import { existsSync, mkdirSync, openSync, readFileSync, rmSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
-import { spawn, spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import platform from "../workflows/lib/platform.js";
 import { atomicWrite } from "./atomic-write.mjs";
 import { WORKTREE_PREFIX, gitOut, removeProofWorktree } from "./commit-proof.mjs";
-import { isRunning, readRun, stopTree } from "./early-proof.mjs";
-import { processStartTime, withFileLock } from "./file-lock.mjs";
+import { LAUNCH, isRunning, readRun, runLauncher, spawnDetached, stopTree } from "./early-proof.mjs";
+import { withFileLock } from "./file-lock.mjs";
 import { isMain } from "./is-main.mjs";
 import { sweepTempDirs } from "./temp-dir.mjs";
 
@@ -19,7 +17,6 @@ const OUTPUT_FILE = ".devcycle/verdict-step.out";
 const ERROR_FILE = ".devcycle/verdict-step.err";
 const SELF = fileURLToPath(import.meta.url);
 const TASK_VERDICT = fileURLToPath(new URL("./task-verdict.mjs", import.meta.url));
-const LAUNCH = "--launch";
 const LOCK_WAIT_MS = 60_000;
 const STDERR_TAIL_CHARS = 2000;
 
@@ -63,13 +60,10 @@ export function startVerdict(root, { task, argv }) {
     if (held) return { started: false, reason: `task ${held.task}'s verdict step has not been read yet` };
     clear(root);
     atomicWrite(file, JSON.stringify({ task, argv }));
-    // Through a process that exits at once: a killed child stays a zombie that still reads as alive until
-    // its parent reaps it, which a caller waiting synchronously never does.
-    const launched = spawnSync(process.execPath, [SELF, LAUNCH, root], { stdio: "ignore", windowsHide: true });
-    const pid = readRun(file)?.pid;
-    if (launched.status === 0 && pid) return { started: true, pid };
+    const { pid, failure } = runLauncher(SELF, [root], () => readRun(file)?.pid);
+    if (!failure) return { started: true, pid };
     clear(root);
-    return { started: false, reason: `the verdict step could not be started (${launched.error?.message ?? `exit ${launched.status}`})` };
+    return { started: false, reason: `the verdict step could not be started (${failure})` };
   }, { timeoutMs: LOCK_WAIT_MS });
 }
 
@@ -114,21 +108,12 @@ export function cancelVerdictStep(root) {
 function launch(root) {
   const file = join(root, VERDICT_RUN_FILE);
   const run = readRun(file);
-  const child = spawn(process.execPath, [TASK_VERDICT, ...run.argv], {
-    cwd: root, detached: true, windowsHide: true,
+  const started = spawnDetached([TASK_VERDICT, ...run.argv], {
+    cwd: root,
     stdio: ["ignore", openSync(join(root, OUTPUT_FILE), "w"), openSync(join(root, ERROR_FILE), "w")],
   });
-  // A spawn that fails emits "error" on a later tick; the missing pid is what reports it.
-  child.once("error", () => {});
-  const startTime = child.pid ? processStartTime(child.pid) : null;
-  // Without a start time nothing could ever stop this run, so it ends here, before it has read anything.
-  if (startTime === null) {
-    child.kill("SIGKILL");
-    process.exitCode = 1;
-    return;
-  }
-  child.unref();
-  atomicWrite(file, JSON.stringify({ ...run, pid: child.pid, startTime, target: platform.treeTarget(child) }));
+  if (started) atomicWrite(file, JSON.stringify({ ...run, ...started }));
+  else process.exitCode = 1;
 }
 
 if (isMain(import.meta.url, process.argv[1])) {
