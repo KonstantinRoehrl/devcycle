@@ -29,8 +29,7 @@ prints; none of the resolution is repeated here. What this stage consumes:
 ## Engine selection
 
 Read `${CLAUDE_PLUGIN_ROOT}/playbooks/reviewing-code.md` and follow it — every review runs
-`single`, and the risk-lens question and the lens dispatch are its rules (§ 3), none of them restated
-here.
+`single`, and the risk-lens question and the lens dispatch are its rules (§ 3).
 
 Before that invocation, the coordinator matches this branch's lessons to what it changed —
 `node "${CLAUDE_PLUGIN_ROOT}/scripts/dream.mjs" --match --stage branch-review --files "<the base..branch diff's changed files>"` —
@@ -56,7 +55,7 @@ with the `riskLenses` and `lensPlan` values from the decision record.
 
 **Dirty-tree backstop.** The reviewers this stage dispatches are read-only, and
 `playbooks/reviewing-code.md` § 3's backstop checks the tree as each one returns. What a tree left
-dirtier means, and that its verdict is discarded and re-run, is owned there and not restated here.
+dirtier means, and that its verdict is discarded and re-run, is owned there.
 
 Never plan a review around the built-in `code-review` skill: why is entry A-8 of
 `docs/platform-assumptions/README.md`. It is an opportunistic fold-in only: if the
@@ -114,7 +113,7 @@ green and diff tidy, and still fail its spec:
    appends `user-correction-at-gate` — `references/ledger.md` owns both.
 2. **Blocking and `medium` findings re-open the loop.** **Blocking means `critical` or `high`** —
    `references/findings.md` owns the severity vocabulary, derives blocking from it and says which
-   outcomes block, none of it restated here. A round's blocking and `medium` findings go to a fix
+   outcomes block. A round's blocking and `medium` findings go to a fix
    without a question, each to a fresh `devcycle:implementer` dispatch — brief = the finding plus
    the spec path; never the review conversation. A refuted finding gets none, and `low` findings are
    carry-overs from the round they are raised. A `suspected` finding says so in its brief, and its
@@ -126,7 +125,7 @@ green and diff tidy, and still fail its spec:
    ```
 
    where `<count>` is the number of earlier fixes of this same finding that failed: the re-review
-   still raised it, or the fix's green gate came back red (`0` for a finding's first fix).
+   still raised it, or the fix turned its round's gate red (`0` for a finding's first fix).
    Pass the printed `dispatch` as the Agent tool's `model` (no override only when it is `null`) and,
    unless the printed `effort` is `inherit`, that as its `effort`.
 
@@ -137,16 +136,35 @@ green and diff tidy, and still fail its spec:
    `medium` findings to be left in this review, carry them over and log
    `task=branch event=user-decision outcome=medium findings carried over`.
 3. **Rounds 2..N are narrow.** The fix-dispatch brief never instructs the implementer to
-   commit; the coordinator commits each fix on receipt. Once it has, re-run the same engine
+   commit; the coordinator commits each fix on receipt. **Each fix round is proven once.** With the
+   round's fixes committed, start its whole gate in the background at the Bash tool's maximum background timeout,
+   `<n>` being the round whose findings were fixed:
+
+   ```bash
+   node "${CLAUDE_PLUGIN_ROOT}/scripts/fix-round-gate.mjs" --round <n> --plan <the plan's path>
+   ```
+
+   With no plan, pass `--cmd "<the whole gate>"` instead. Never type the gate by hand, run it per fix
+   or wait for a quieter machine. An uncommitted edit that is not the round's gets
+   `--not-in-round <path>`, once per file: never commit it to get past a refusal, and ask the user when
+   unsure whose it is. The next round closes only on `green` or `red`. `green` adds no finding. `red`
+   is an open blocking finding of that round: each finding whose fix caused it is open again, whatever
+   the re-review called it, and that finding's next fix brief names the `evidence` file (a red no fix
+   caused gets a brief of its own). `unrunnable` proves nothing, so the stage does not end: the user
+   decides how to get the gate running. `busy` means a call for this checkout is still running: call
+   again once it returns.
+
+   Beside the gate, re-run the same engine
    over the fix diff — `<this round's pre-fix HEAD>..<the fix commit>`, never an earlier
-   execution-stage commit — not a fresh whole-branch pass. Round 1 already covered the branch.
+   execution-stage commit.
    The previous round's findings are re-checked through
    `--carry <the previous round directory>/_refutation.json`, with `--leave` naming the `medium` ones
-   the user asked to leave (`playbooks/reviewing-code.md` § 3).
+   the user asked to leave. `--carry` drops a `refuted` one, so a reopened finding recorded that way goes
+   into the next re-review's `_added.json` (`playbooks/reviewing-code.md` § 3).
    When the fixes changed nothing there is no diff, so no lens runs and the refutation reader
    alone judges the carried findings; it still counts as a round. A carried finding that comes back
    refuted is listed as fixed after a commit meant to fix it, and as refuted without one.
-4. The loop ends as soon as a round leaves no blocking or `medium` finding open: verdict
+4. The loop ends as soon as a round leaves no blocking or `medium` finding open, a red gate included: verdict
    `resolved`, with any residue listed as carry-overs in the handoff. A `medium` finding the user
    asked to leave is such residue, not an open finding, here and in 5's table. Never close the gate on
    "fixed" without the re-review.
@@ -187,8 +205,7 @@ The engine line records what actually ran, and its value is one of the two above
 variants. The risk line says whether the risk scan asked for extra lenses and what the answer was, worded per
 `playbooks/reviewing-code.md` § 4. `[severity]` is one of the four values `references/findings.md` defines; the
 carry-overs line covers `low` findings, and `medium` ones left at the cap or by the user's
-decision. Findings in plain everyday language,
-symptom first; jargon only where it adds precision.
+decision.
 
 Write the report to `.devcycle/reports/branch-review.md`, replacing any earlier one:
 `playbooks/verifying-on-device.md`'s fix round reads its `Engine:` and `Risk:` lines.
