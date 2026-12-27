@@ -17,8 +17,8 @@ is every gate of the stage it resumes: an Other answer at any of them appends
 
 ## Drive mode
 
-A trailing `ARGUMENTS: --drive <state-path>` line means a driver process started this session;
-without that line, skip this section. In drive mode, first read
+A trailing `ARGUMENTS: --drive <state-path>` line means a driver process started this session, at
+`execution`, `branch-review` or `finish`; without that line, skip this section. In drive mode, first read
 `node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/drive.md a-driven-session`, then:
 
 - In the first driven session, the one whose `drive.optInLogged` is false, append
@@ -33,8 +33,9 @@ without that line, skip this section. In drive mode, first read
    chosen file, no question. Otherwise **ask which one** — never pick; a `checkout:` label names another worktree's
    cycle. With exactly one candidate, still name it before resuming. If the script reports none, say so plainly ("no
    devcycle state file found in this repo — there is no in-flight cycle to resume") and offer `/devcycle:cycle
-   <description>` to start one. Stop there. A chosen file at `stage: execution` resumes through
-   § Execution resume below, in place of steps 2–4 and § Resume's depth check.
+   <description>` to start one. Stop there. A chosen file at `stage: execution`, or at
+   `branch-review` or `finish` with a `drive:` row carrying `through=finish`, resumes through § Execution resume
+   below, in place of steps 2–4 and § Resume's depth check.
 2. Run the ownership check on the chosen file before trusting anything in it, per
    `node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/resume.md the-state-file`. A `root:` mismatch stops the
    resume and goes to the user; it is never resolved silently. Once it passes, append this
@@ -99,7 +100,7 @@ node "${CLAUDE_PLUGIN_ROOT}/scripts/resolve-knobs.mjs" \
 
 ## Execution resume
 
-At `stage: execution` one script does steps 2–4 and § Resume's depth check. Run step 2b's
+For a file step 1 sends here, one script does steps 2–4 and § Resume's depth check. Run step 2b's
 resolver command first, unchanged (it reads no state file), then
 `node "${CLAUDE_PLUGIN_ROOT}/scripts/wave-setup.mjs" --state <the chosen state file> --knobs '<the knobs: line it printed>'`.
 It runs the ownership check, `resume-check`, the knob comparison, the branch check and the depth
@@ -113,7 +114,8 @@ Before answering one whose rule is `references/resume.md` § The state file, pri
 - `formatQuestion` or `formatReport` → step 2a's format lines, first; an answer re-runs this script with `--format-answer`.
 - Otherwise append this session's row as its own Bash call, never folded into another command —
   the hooks module joins a session to its run only on a main-loop call carrying `--kind session`:
-  `node ${CLAUDE_PLUGIN_ROOT}/scripts/run-record.mjs append --run <state.run> --kind session --sessionId "$CLAUDE_CODE_SESSION_ID" --stage execution`.
+  `node ${CLAUDE_PLUGIN_ROOT}/scripts/run-record.mjs append --run <state.run> --kind session --sessionId "$CLAUDE_CODE_SESSION_ID" --stage execution`;
+  past execution, put `state.stage` where that says `execution`.
 - `knobDrift` lines with `state.knobsDeclined` false → step 2b's knob-change question;
   `state.knobsLine` null → write `- knobs:` from the fresh line, as step 2b says.
 - `branch.verdict` `switch-needed`, `integration` or `elsewhere` → step 4's rules; `elsewhere`'s gate and its
@@ -124,6 +126,9 @@ Before answering one whose rule is `references/resume.md` § The state file, pri
 - `state.stopped` → a recorded stop, announced below; at `manual` or `none` § Resume closes it, and the start path otherwise.
 
 `drive.action` then decides, per `node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/drive.md drive-actions`.
+`action: "walk-stage"` means no driver takes this stage: do steps 2–4 and § Resume as for any other
+stage, appending no second session row.
+
 Only `action: "resume"` is walked: announce the position from `tasks` (each task's `position` and
 `next`) and continue through `entryLines` as § Resume says, past its depth check; the entered
 playbook takes the wave's positions and every uncommitted task's brief inputs from this object.

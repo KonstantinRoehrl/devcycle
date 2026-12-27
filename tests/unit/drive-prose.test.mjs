@@ -1,0 +1,36 @@
+// The `drive:` row's written form and the driver's stages, as references/drive.md and
+// commands/continue.md hand them to a session, held to scripts/drive-row-core.mjs, which reads the row.
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { stagesOf } from "../../scripts/drive-row-core.mjs";
+import { sectionText } from "../../scripts/md-sections.mjs";
+
+const read = (path) => readFileSync(new URL(`../../${path}`, import.meta.url), "utf8");
+const drive = (slug) => (sectionText(read("references/drive.md"), slug) ?? "").replace(/\s+/g, " ");
+
+test("every auto row a session writes from now on reaches finish, whatever opted it in", () => {
+  const form = /^- `- drive: (auto model=.*?)`/m.exec(sectionText(read("references/drive.md"), "the-drive-row"))?.[1];
+  assert.ok(form, "references/drive.md no longer shows the auto row");
+  assert.deepEqual(stagesOf(form), ["execution", "branch-review", "finish"]);
+  assert.match(drive("the-drive-row"), /without `through=`[^.]*execution (?:only|alone)/, "an older row's reach is no longer stated");
+});
+
+test("continue takes both later stages through wave setup, and walks them itself on walk-stage", () => {
+  const command = read("commands/continue.md").replace(/\s+/g, " ");
+  assert.match(command, /`branch-review` or `finish`[^.]*`through=finish`[^.]*§ Execution resume/);
+  assert.match(command, /`action: "walk-stage"`[^.]*steps 2–4/);
+});
+
+test("a stopped review offers its own answers, and a granted round is recorded where both readers look", () => {
+  const rows = (sectionText(read("references/drive.md"), "answering-a-stopped-run") ?? "").split("\n");
+  const cap = rows.find((line) => line.startsWith("|") && line.includes("`review cap reached:`"));
+  assert.ok(cap, "no row answers a stop whose detail starts `review cap reached:`");
+  assert.match(cap, /task=branch event=user-decision outcome=review-cap extended to <n>/);
+  assert.match(cap, /task=drive event=user-decision/);
+});
+
+test("the end of a run has a line for each stage it can end at", () => {
+  const end = drive("when-the-run-ends");
+  for (const next of ["`branch-review`", "`on-device`", "`finished`", "`resume-stage`"]) assert.ok(end.includes(`- ${next}`), `no line for next: ${next}`);
+});

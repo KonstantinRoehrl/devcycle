@@ -67,8 +67,8 @@ Anthropic Engineering, "Harness design for long-running application development"
 
 ### A-5 — Unattended driver
 
-- Assumption: Claude Code cannot run a multi-session pipeline unattended, so a driver process starts each headless session and decides at wave boundaries. What a driven headless session does and stops doing is probe-backed in [`../platform-notes.md`](../platform-notes.md) sections (k) and (p).
-- Why it exists: [docs/decisions/README.md](../decisions/README.md) 2026-10-08 — Unattended execution: a driver the user started is the user at the wave→wave gate only
+- Assumption: Claude Code cannot run a multi-session pipeline unattended, so a driver process starts each headless session and decides at the wave, branch-review and finish boundaries. What a driven headless session does and stops doing is probe-backed in [`../platform-notes.md`](../platform-notes.md) sections (k) and (p).
+- Why it exists: [docs/decisions/README.md](../decisions/README.md) 2026-10-08 — Unattended execution: a driver the user started is the user at the wave→wave gate only; 2026-12-27 — An unattended run goes on through branch review and finish
 - Doc URL: https://code.claude.com/docs/en/headless.md
 - Verified: verified against Claude Code 2.1.333 on 2026-12-01
 - Overlap: `/goal` (https://code.claude.com/docs/en/goal.md), scheduled tasks and `/loop` (https://code.claude.com/docs/en/scheduled-tasks.md), auto mode (https://code.claude.com/docs/en/permission-modes.md), which covers permission prompts only: the `/goal` page says auto mode approves tool calls within a turn and does not start a new one; agent view (https://code.claude.com/docs/en/agent-view.md)

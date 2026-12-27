@@ -47,12 +47,11 @@ stages through one channel:
   no longer in context, and in place of the printed line whenever `/devcycle:continue` kept this
   cycle's values over changed global ones. A stage that finds neither stops and asks for its entry
   command to be re-run (`/devcycle:continue` inside a cycle); it never falls back to defaults on
-  its own. Three values are read elsewhere, and their `ROSTER` entries are `live`, so `--compare`
-  leaves them out:
+  its own. Three values are read elsewhere and are `live` in `ROSTER`, so `--compare` leaves them out:
   `executionMode`, `driveWatch` and `drivePlugins`, which `scripts/wave-setup.mjs`
-  takes from the fresh line its `--knobs` argument carries — `executionMode` choosing the run's mode
+  takes from the fresh `--knobs` line — `executionMode` choosing the run's mode
   only while the state file has no `drive:` row, and whether a start is confirmed throughout
-  (`references/drive.md` § The drive row).
+  (`references/drive.md` § The drive row, which alone sets a run's reach).
 - **Drift notice.** Values are global. Where the state file's `configured:` line records a KEY=VALUE list, `/devcycle:cycle`
   and `/devcycle:continue` rerun their final resolver invocation with
   `--compare '<that configured: line>'` appended, and for each key it prints show the repo's
