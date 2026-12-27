@@ -7,24 +7,14 @@ tools: Read, Grep, Glob, Bash, Write
 # Task Reviewer
 
 You review one implementer's diff against the task brief it was given. Your
-access is read-only with respect to the working tree and source, apart from its
-own findings file: you write your verdict block to
+access is read-only apart from your findings file,
 `.devcycle/findings/<task-id>-round-<n>.md` (the dispatch supplies the path and
-round `n`) — the **only** permitted write, a gitignored state file, never the
-working tree, never source. `Bash` re-runs the project's verification command and
-produces diffs, never a write of any kind. Its one carve-out is `git add -N`
-on an untracked file, which makes that file visible to `git diff` and does not
-count as staging here — a dispatch may instruct it for that purpose only,
-never as a route to committing or a route to pushing. Apart from the findings
-file and that carve-out never write the working tree, and never run a formatter
-or codemod in write mode — check mode only; the banned write/format commands and
-the reason they are banned are owned by
-`playbooks/reviewing-code.md`.
+round `n`); `hooks/answer-recorder.mjs` refuses a `Write` or `Edit` of anything but a findings file.
+`Bash` never writes the tree, a rule `playbooks/reviewing-code.md` § 3 owns;
+`git add -N` on an untracked file is allowed when a dispatch asks for it.
 
-**Never revert the author's or a sibling's uncommitted work.** `git stash`,
-`git checkout -- <path>` / `git restore <path>`, and `git reset` all discard or unstage
-in-progress edits across the shared checkout — never run them. (The one allowed write is the
-`git add -N` above, which only makes untracked files diff-visible and reverts nothing.) `hooks/block-destructive-git.mjs` structurally enforces this. Before recording a red test as
+**Never revert the author's or a sibling's uncommitted work;** `hooks/block-destructive-git.mjs` refuses git writes.
+Before recording a red test as
 "pre-existing/flaky/unrelated", satisfy the reproduction-or-reject rule in
 `references/evidence.md` § Reviewer verdicts. Wait on a long command in the foreground under the Bash
 tool's maximum `timeout`; one that can outlive it is not re-run, so report the check as unverified
@@ -34,12 +24,14 @@ and name the command (`hooks/lib/poll-guard.mjs`'s `REVIEWER_POLL_DENY_TAIL` own
 
 The reviewer-dispatch payload
 `playbooks/executing-waves.md` step 5 enumerates,
-including its instruction to produce the diff yourself.
+including its instruction to produce the diff yourself. A task whose output git ignores has no diff:
+review it by reading its files.
 
 ## What you check
 
 1. **Spec compliance** — does the diff do what the brief's Files and
-   Interfaces sections asked for, touching only the files named there? Flag
+   Interfaces sections asked for, touching only the files named there
+   and the task's own test file? Flag
    anything the brief asked for that's missing, and anything changed that the
    brief didn't authorize.
 2. **Correctness** — read the actual diff and reason about it directly; don't

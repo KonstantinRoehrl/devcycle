@@ -706,6 +706,27 @@ test("TEST_IDIOM_RE still matches async python tests, runner-namespace .test cal
     assert.ok(TEST_IDIOM_RE.test(s), s);
 });
 
+const CS_TESTS = {
+  NUnit: "[TestCase(1, 2)]\npublic void Adds(int a, int b)\n{\n    Assert.That(Sum.Of(a, b), Is.EqualTo(3));\n}",
+  xUnit: '[Fact(DisplayName = "adds")]\npublic void Adds()\n{\n    Sum.Of(1, 2).Should().Be(3);\n}',
+  MSTest: "[TestMethod]\npublic void Adds()\n{\n    Sum.Of(1, 2).Should().Be(3);\n}",
+};
+
+test("TEST_IDIOM_RE finds a C# test by its attribute or an Assert. call, never by production code (#686)", () => {
+  for (const s of [...Object.values(CS_TESTS), "[Test]", '  [Test, Category("slow")]', "[TestCaseSource(nameof(Cases))]", "[Theory]", "[DataTestMethod]",
+    "    Assert.Equal(3, sum);", "await Assert.ThrowsAsync<E>(f);", "var ex = Assert.Throws<E>(f);"])
+    assert.ok(TEST_IDIOM_RE.test(s), s);
+  for (const s of ["public int Add(int a, int b) => a + b;", "Debug.Assert(a > 0);", "[Serializable]\npublic class Test {}", "[TestFixture]", "[Testable]", "// [Test]", "seen[Test] = true;"])
+    assert.ok(!TEST_IDIOM_RE.test(s), s);
+});
+
+test("nonTestFenceShare exempts a C# test in each framework and still counts a C# block without one (#686)", () => {
+  for (const [framework, body] of Object.entries(CS_TESTS))
+    assert.equal(nonTestFenceShare(`# Plan\n\n${taskOf(1, "red-green", fenceOf("csharp", body))}`), 0, framework);
+  const production = `# Plan\n\n${taskOf(1, "red-green", fenceOf("cs", "public static int Of(int a, int b)\n{\n    Debug.Assert(a > 0);\n    return a + b;\n}"))}`;
+  assert.equal(nonTestFenceShare(production), fenceShare(production));
+});
+
 test("nonTestFenceShare exempts a red-green task's failing-test fence and nothing else", () => {
   const testOnly = `# Plan\n\n${taskOf(1, "red-green", fenceOf("js", TEST_BODY))}`;
   assert.ok(fenceShare(testOnly) > 0.3);
@@ -777,6 +798,9 @@ test("planTaskFacts: a task's file, new-file, dependency and step counts and its
   assert.deepEqual(planTaskFacts(plan, "2"), { files: 1, newFiles: 0, deps: true, depCount: 2, steps: 1, evidenceClass: "convention" });
   assert.deepEqual(planTaskFacts(plan, 3), { files: 0, newFiles: 0, deps: false, depCount: 0, steps: 0, evidenceClass: null });
   assert.equal(planTaskFacts(plan, 9), null);
+  const sized = plan.replace("**Evidence:** red-green", "**Evidence:** red-green\n**Estimated lines:** 640 — one rename");
+  assert.equal(planTaskFacts(sized, 1).estimatedLines, 640);
+  assert.equal("estimatedLines" in planTaskFacts(sized.replace("640", "about 640"), 1), false, "an unreadable estimate is left out");
 });
 
 test("proofPaths reads the header's link and copy entries, ignores a task's line, and refuses a malformed entry", () => {

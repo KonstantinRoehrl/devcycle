@@ -7,12 +7,15 @@
 // the keywords from the PRs squashed into dev since the previous release and writes them into its
 // body, so the issues close when the fix actually ships rather than when it merges to dev.
 //
-// A PR is found through the pull request GitHub associates with each commit on dev, so a squash
-// subject that ends in an issue number (#509's did) still reaches the PR that closes it. A subject's
-// trailing `(#n)` is the fallback when GitHub associates none, and a commit that arrived through a
-// release PR (base main) counts for nothing. The walk runs dev's log from the tip down to the
-// previous release's `chore(release): prepare vX.Y.Z` line — the only trustworthy lower bound,
-// because no ref-range on dev separates released work from unreleased (see CONTRIBUTING.md § Releasing).
+// A PR is found through the merged pull request GitHub associates with each commit on dev, so a squash
+// subject that ends in an issue number (#509's did) still reaches the PR that closes it. GitHub also
+// associates a PR that is still open when its branch contains the commit; unmerged PRs are ignored,
+// because their fix is not on dev. A subject's trailing `(#n)` is the fallback when GitHub associates
+// no merged PR, and a commit that arrived through a release PR (base main) counts for nothing.
+//
+// The walk runs dev's log from the tip down to the previous release's
+// `chore(release): prepare vX.Y.Z` line — the only trustworthy lower bound, because no ref-range on
+// dev separates released work from unreleased (see CONTRIBUTING.md § Releasing).
 // `Refs #n` is not a closing keyword, so a partial fix keeps its issue open.
 //
 //   --version <X.Y.Z>   the release being prepared; its own prepare commit is not the lower bound
@@ -65,9 +68,9 @@ export function pullNumbersSince(subjects, version) {
   });
 }
 
-/** The PRs a commit reached dev through. `associated` is what GitHub reports for the commit; none
- *  based on dev means the commit travelled in a release PR, which carries no list of its own. With
- *  no association at all the subject's trailing `(#n)` is the only pointer left. */
+/** The PRs a commit reached dev through. `associated` is the merged PRs GitHub reports for the
+ *  commit; none based on dev means the commit travelled in a release PR, which carries no list of
+ *  its own. With no association at all the subject's trailing `(#n)` is the only pointer left. */
 export function pullsOfCommit(associated, subject) {
   if (associated.length > 0) {
     const numbers = associated.filter((pull) => pull.base === "dev").map((pull) => pull.number);
@@ -98,10 +101,12 @@ function ghApi(path, what, notFound) {
   return JSON.parse(stdout);
 }
 
-/** The pull requests GitHub associates with a commit, as `{ number, base }`. */
+/** The merged pull requests GitHub associates with a commit, as `{ number, base }`. Unmerged ones
+ *  are dropped here, not later: `pullsOfCommit` reads a non-empty list with no dev PR as a commit
+ *  that travelled in a release PR. */
 export function associatedPulls(repo, sha) {
   const pulls = ghApi(`repos/${repo}/commits/${sha}/pulls`, `the pull requests of ${sha.slice(0, 7)}`, /HTTP (?:404|422)/);
-  return (pulls ?? []).map((pull) => ({ number: pull.number, base: pull.base.ref }));
+  return (pulls ?? []).filter((pull) => pull.merged_at).map((pull) => ({ number: pull.number, base: pull.base.ref }));
 }
 
 /** The unreleased PRs, each once, in commit order, and the commits no PR could be found for.

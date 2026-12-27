@@ -181,6 +181,25 @@ recorded dead, and so does a first dispatch that never started. If they stay rea
 changes, a dispatch that ended reads `running` until it goes quiet (15 minutes), then is stopped
 and redispatched.
 
+## Profiling-cycle runner — `scripts/cycle-bench.mjs`
+
+### A leg that goes on after its driver is held only by the cap it started with (medium)
+
+A leg's `--max-budget-usd` is what was left of the pass budget when it started, and it cannot be
+lowered while the leg runs. The watch beside it stops the driver once the driver and the leg together
+reach that figure, but a leg that goes on spending afterwards is bounded only by its own cap, so a run
+can pass the budget by up to what its driver spent. The watch also prices the running leg from its
+transcript, which read 3 to 15% under each session's `cost-state` on the profiling runs, so the driver
+is stopped that much late. It is left because stopping a running leg needs its process id, which the
+runner does not have while it waits on `spawnSync`.
+
+### Managed settings outrank the tracing variables a run sets (low)
+
+A traced session gets its tracing variables in its `--settings`, which managed settings outrank
+(`docs/platform-notes.md` § (k)). On a machine whose managed settings or admin console name a telemetry
+destination, a benchmark session's spans would go there, and the run says only that none arrived. It is
+left because the runner does not read managed settings and no such machine is available to test on.
+
 ## Platform layer — `workflows/lib/platform.js`
 
 Limits of devcycle on Windows outside the driver, recorded with why each was left rather than fixed.
@@ -343,13 +362,21 @@ with a git it refuses there and another command on the line could run the file (
 a line starting `git reset --hard`, then `git commit -F msg`). Write such a file with the Write tool.
 
 A heredoc handed on standard input straight to `git commit`, `git tag` or `git notes` as the message, or to
-`gh pr`, `gh issue` or `gh release` as the body, is text there, also through a bare `cat`. Any other
-spelling keeps the reading above: an editor or a dry run asked for, a `-c` setting other than who commits,
+`gh pr`, `gh issue` or `gh release` as the body, is text there, also through a bare `cat`. So is a quoted
+heredoc that a bare `cat` hands, inside `"$(…)"`, to `git commit -m` (`tag` and `notes` too) or to a `gh`
+title, body or notes option. Any other spelling keeps the reading above: an editor or a dry run asked for, a `-c` setting other than who commits,
 a word the shell may split (`git -C $DIR commit`; quote it as `"$DIR"`), a launcher besides `env`, `nice`, `time`, `timeout` and `rtk`, or another program (`git merge -F -`,
 `gh api --input -`, `mail`, `curl -d @-`), which the guard does not tell from one that runs what it reads
 (`su`, `docker exec -i … sh`). Give such a program the text as a file. A message written this way, then read
 back out of git and run (`git log -1 --format=%B | sh`), is not seen, like other repository content piped
 into a shell.
+
+Both forms have exceptions that stay judged. Inside `"$(…)"`, it is a body where a `)` might end the
+substitution early, because bash 3.2 can end it there: a `)` with no `(` to pair with (a `1)` list item, a
+`:)`), a `(` behind a `#` closed on a later line, or a quote, backtick or backslash between the pair.
+`git commit -F - <<'EOF'` takes the same body. On standard input, it is a heredoc a substitution may run:
+one in a redirection's target or in an assignment in front of the command, or anywhere on the line when the
+text is piped in.
 
 A dispatch is also denied an `--output` that writes nothing, except where it plainly is a value or a
 path. For `git diff` and `git log` that is as the value of `-S`, `-G`, `--grep` or `--author`, where
@@ -416,6 +443,17 @@ The hook denies a `Write` or `Edit` of `.devcycle/answers.jsonl`, not a delibera
 it, so an agent set on narrowing a gate can still forge an answer. It is left because the hook's
 matcher does not cover `Bash`, and a check over every shell command would cost every Bash call to
 stop a deliberate act; the cooperative-dispatch model already assumes agents do not act that way.
+
+### A read-only agent's Bash redirect is not stopped (low)
+
+The write limits of `hooks/lib/agent-write-limits.mjs` cover `Write` and `Edit`, not a shell redirect,
+so a reviewer or plan drafter can still write any file through `Bash`. It is left for the reason the
+entry above gives. Smaller limits of the same check: it matches the file name pattern, not the
+dispatch, so a task reviewer can overwrite another task's or an earlier round's findings file, and a
+plan drafter another drafter's or another run's task file; the `.devcycle` of any folder above the
+agent's working folder counts, so from a worktree nested in the main checkout a same-named file in the
+main checkout's `.devcycle` is allowed too; and links are resolved on the working folder only, so an
+agent's own file spelled through a link while its working folder is the real one is refused.
 
 ## Proof worktree — `scripts/commit-proof.mjs`
 

@@ -1,0 +1,14 @@
+# Chain a commit or push to the gate and never pipe the gate
+- promotion-type: doc-edit
+- cluster-signature: novel:exit-status-lost-through-shell-pipe|3 occurrences|3 sessions
+- files-touched: docs/devcycle/lessons.md
+- affected-files: **
+- landed: 2026-12-26
+- commit: 
+- plugin-version: 0.41.9
+- sourced-from-memory: false
+- culprit-id: novel:exit-status-lost-through-shell-pipe
+- rung: r2
+- audience: repo-devs
+- verify: journal-recurrence
+- aliases: 

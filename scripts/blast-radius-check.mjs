@@ -20,8 +20,11 @@ import { join, basename, dirname, extname, relative, resolve, isAbsolute, sep, p
 import { taskBlocks, taskFileMap, TEST_PATH_SUFFIXES, normalizeFileToken, isTestPath } from "./task-files.mjs";
 import { parseFlags } from "./cli-flags.mjs";
 import { isMain } from "./is-main.mjs";
+import { SOURCE_EXTENSIONS } from "./hygiene-scanners.mjs";
 
-const CODE_EXT = new Set([".mjs", ".js", ".jsx", ".ts", ".tsx", ".mts", ".cts", ".py"]);
+// The failing gate's reach is narrower than SOURCE_EXTENSIONS on purpose: how often it would misfire in
+// another language is not measured (decision of 2026-11-11).
+export const CODE_EXT = new Set([".mjs", ".js", ".jsx", ".ts", ".tsx", ".mts", ".cts", ".py"]);
 const IGNORE_DIRS = new Set(["node_modules", ".git", "dist", "build", "coverage", ".devcycle", ".worktrees"]);
 
 const isTestFile = (p) => TEST_PATH_SUFFIXES.some((s) => p.endsWith(s));
@@ -205,11 +208,6 @@ export function blastRadiusLeg(planText, { planPath, repoRoot }) {
 // --scan: the planner's pass while deriving a task's Files block (references/plan-task-format.md
 // § The task block). Wider than the gate on purpose -- any text code file, declared symbols as well as the
 // basename -- and advisory: it exits 0 whatever it finds, and the gate stays the authority at merge.
-export const SCAN_CODE_EXT = new Set([
-  ...CODE_EXT, ".cjs", ".cs", ".java", ".kt", ".kts", ".go", ".rs", ".rb", ".php", ".swift", ".scala",
-  ".c", ".h", ".cc", ".cpp", ".cxx", ".hpp", ".hh", ".m", ".mm", ".dart", ".vue", ".svelte", ".fs", ".ex", ".exs", ".lua",
-]);
-
 // An auto-extracted name this short or this common matches half of any repo, so it is listed as
 // skipped instead of searched. An explicit --symbol is never skipped. Entries are lowercase and
 // compared case-insensitively: C# `Name` and `Update()` are as common as `name` and `update`.
@@ -224,7 +222,7 @@ const onStoplist = (name) => SCAN_STOPLIST.has(name.toLowerCase());
 export const isStoplisted = (name) => name.length < SCAN_MIN_SYMBOL || onStoplist(name);
 
 // Line-anchored, so a keyword in a comment or in prose ("// a class that ...") declares nothing.
-// Modifiers cover the languages SCAN_CODE_EXT names; a name these miss is passed with --symbol.
+// Modifiers cover the common languages in SOURCE_EXTENSIONS; a name these miss is passed with --symbol.
 const IDENT = "[A-Za-z_$][\\w$]*";
 const MODIFIERS =
   "(?:(?:export|default|declare|public|private|protected|internal|abstract|sealed|static|final|open|data|" +
@@ -291,12 +289,12 @@ function classify(path, content, inherits) {
 export function scanReferencers({ changed, symbols = [], repoRoot }) {
   const codeFiles = walk(repoRoot)
     .map((p) => relative(repoRoot, p).split(sep).join("/"))
-    .filter((p) => SCAN_CODE_EXT.has(extname(p)))
+    .filter((p) => SOURCE_EXTENSIONS.has(extname(p)))
     .sort();
   const read = cachedReader(repoRoot);
   return changed.map((file) => {
     const onDisk = existsSync(join(repoRoot, file));
-    const parsed = SCAN_CODE_EXT.has(extname(file));
+    const parsed = SOURCE_EXTENSIONS.has(extname(file));
     const own = parsed && onDisk ? extractSymbols(read(file) ?? "") : [];
     const skipped = [...new Set(own.filter(isStoplisted))];
     const names = [...new Set([...own.filter((n) => !isStoplisted(n)), ...symbols])];
@@ -328,7 +326,7 @@ export function scanReferencers({ changed, symbols = [], repoRoot }) {
 export function formatScan(results) {
   const lines = [
     "blast-radius-check: scan (advisory) -- put every referencer below in the task's Files block, or record a Blast-radius override with a reason",
-    `referencers are searched only in files ending ${[...SCAN_CODE_EXT].sort().join(", ")}; files of any other type are never read`,
+    `referencers are searched only in files ending ${[...SOURCE_EXTENSIONS].sort().join(", ")}; files of any other type are never read`,
     `directories not searched, at any depth: ${[...IGNORE_DIRS].join(", ")}`,
   ];
   for (const { file, onDisk, parsed, symbols, skipped, groups } of results) {

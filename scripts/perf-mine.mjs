@@ -16,7 +16,7 @@ import { basename, dirname, join } from "node:path";
 import { eachRecord } from "./jsonl.mjs";
 import { runTranscripts } from "./run-transcripts.mjs";
 import { compareVersions, median } from "./doctor.mjs";
-import { contextDepth, lastUsageOf } from "./depth-probe.mjs";
+import { TIMELINE, contextDepth, lastUsageOf } from "./depth-probe.mjs";
 import platform from "../workflows/lib/platform.js";
 
 export const DEFINITIONS = `## Definitions
@@ -28,17 +28,34 @@ export const DEFINITIONS = `## Definitions
 - **Attended and unattended.** A stage's session span is split by the \`driven\` flag; its user wait is split the same way, by the session the waiting gap lies in, and its agent-active time is that span minus that wait. The gaps between sessions belong to neither: their wait is its own figure (\`between sessions\`), and their hand-off and the stage time outside every session are not split. An unattended wait is the gap before a prompt the driver injected, not a person's wait. An attended session can stay open while the driver's sessions run, so the two classes overlap in time and do not add up to the stage.
 - **Agent-active, split three ways.**
   1. **devcycle machine time**, each item its own column: (a) hooks, the slowest matching hook per event times its calls, filled in by the bench and unknown here; (b) boundary scripts, every \`Bash\` call running a script under the installed plugin root, from the \`tool_use\` record to its \`tool_result\`; (c) \`capture-evidence.mjs\` calls, kept out of (b); (d) dispatch latency, an \`Agent\` call to the subagent transcript's first record and its last record to the result; (e) session start-up, a session's first record to its first assistant record; (f) driver hand-off, a gap between two sessions that falls inside a \`drive\` row's window.
-  2. **devcycle-driven model time.** The generation time of an assistant turn (its timestamp minus the previous record's) whose every tool call targets devcycle: a plugin script, a read or write under the plugin or \`.devcycle/\`, an \`AskUserQuestion\`, or a \`devcycle:\` skill. A turn with any other tool call, or none, is agent work. Review rounds, the wall time of the reviewer dispatches from the run record's \`agent-depth\` rows, are their own sub-row.
-  3. **Agent work.** The wall-clock left after the union of their time intervals: the time intervals of every machine item (b to f), devcycle-driven model turn and review round, plus the user waits, are merged inside the stage window, so work that ran in parallel counts once, and the remainder is agent work. Hooks have no intervals: when the bench figure is present it is subtracted as a sum. An item with no source at all (hooks without the bench, review rounds with no \`agent-depth\` row) is left out and listed unknown, so the agent work then reads as an upper bound.
+  2. **devcycle-driven model time.** The generation time of an assistant turn (its timestamp minus the previous record's) whose every tool call targets devcycle: a plugin script, a read or write under the plugin or \`.devcycle/\`, an \`AskUserQuestion\`, or a \`devcycle:\` skill. A turn with any other tool call, or none, is agent work. Review rounds are their own sub-row: each reviewer named by the run record's \`agent-depth\` rows counts once, in the stage of its first row, from the first to the last record of its own transcript. The duration a row recorded is not read.
+  3. **Agent work.** The wall-clock left after the union of their time intervals: the time intervals of every machine item (b to f), devcycle-driven model turn and review round, plus the user waits, are merged inside the stage window, so work that ran in parallel counts once, and the remainder is agent work. Hooks have no intervals: when the bench figure is present it is subtracted as a sum. An item with no source at all (hooks without the bench, review rounds in a run with no \`agent-depth\` row) is left out and listed unknown, so the agent work then reads as an upper bound.
 - **Columns sum, agent work does not.** Each machine, driven-model and review-rounds column adds its own items one by one, so parallel implementers or parallel reviewers make a column larger than the time they took; the hooks column, which the bench fills in, adds every call the same way. No column is critical-path time. Only agent work uses the union.
 - **Reviewer context.** The peak is the largest context of any one request in a branch-review reviewer's transcript (input, cache-read and cache-write tokens), joined to its \`agent-depth\` row by agent id. The row's own token count is the last request's, which is low again after a compaction, so it is not the peak. The breach share is the rows whose depth reads \`breach\` over the rows whose depth is known. A row does not say whether its reviewer was a lens or the refutation reader, so both figures cover both. Standalone reviews have no run record and are not counted.
-- **Unknown is never zero, never negative.** A figure whose source record is missing reads \`unknown\` (\`null\` in JSON). A zero means the source was read and held none. Agent work reads unknown when a review round has no end timestamp, or when the remainder would be negative. Aggregates count only the runs where a figure is known.
+- **Timeline layers.** \`timeline\` cuts every lane into back-to-back segments, each in one layer: \`model\` (a request running), \`hooks\` (a hook whose record holds its duration), \`tools\` (a tool call running), \`harness\` (Claude Code or the driver between two steps), \`wait\` (waiting for the person, another lane or the API), \`person\` (the person's own lane) and \`unexplained\` (no record accounts for the gap). A request shows over a hook and a hook over a tool call; of overlapping calls, the one that ends last.
+- **Timeline model labels.** A request runs from its \`api-request\` record to its last block. \`thinking\` and \`tool input\` are the blocks that carry their own duration, \`first byte\` is the time before the first of them and \`text\` is the rest. A request of text alone, or one missing a duration it should carry, is \`undivided\` as a whole. A \`tool input\` segment also says what the call writes: \`bookkeeping\` (devcycle's state, scripts and dispatches), \`code\` or \`other\`. A tool call's segment says the same of what it runs. A shell command is \`code\` when it reads or edits repo files: a \`cat\`, \`head\`, \`tail\`, \`sed\`, \`awk\`, \`grep\` or \`ls\` naming a file outside \`/tmp\`, \`rg\`, \`find\`, a recursive \`grep\`, \`git diff\`, \`show\`, \`grep\` or \`blame\`, a heredoc or print redirected into a file, or a script fed to \`python\`, \`node\` or \`ruby\` that names a relative file.
+- **Timeline tool labels.** A shell call is labelled by what it runs: \`gate\` (\`capture-evidence\`, \`task-verdict\`, \`task-commit\`, \`base-proof\`), \`ci\`, \`tests and builds\`, \`poll\` (a devcycle script with \`--await\` or \`--wait\`, or a command that sleeps or follows a file), \`devcycle script\`, \`other shell\`. Other tools are \`read\`, \`edit\`, \`web\`, \`skill\`, \`mcp\`, \`agent launch\` and \`other tool\`. A call that asked to run in the background, and every \`Monitor\`, is \`background launch\` in the calling lane, and its work is a lane of its own. A call whose result record carries a \`toolDenialKind\` other than \`interrupted\` did not run (a hook or a permission rule denied it, auto mode denied it or gave no verdict, the person rejected it, or it was skipped): it is \`refused call\` whatever it asked for. An interrupted one may have run and keeps its label.
+- **Timeline harness labels.** \`harness\` time runs from a prompt, result or notice to the next request (\`prompt to next request\`, \`result to next request\`, \`notice to next request\`). \`driver hand-over\` is a gap inside a \`drive\` row's window: between driven sessions, before the driver's next prompt in a driven session, or where an attended session or the driver's command waits and no driven session runs. \`drive\` rows at most 5 s apart count as one window. \`hand-back\` runs from a subagent's last block to its report being queued, \`notice delivery\` is a notice for work already done before the gap began, \`permission wait\` is the time a tool call was held before it ran, which only a trace export given with \`--spans\` records (joined by tool call id), and \`between hooks\` is the rest of a gap that hooks cut.
+- **Timeline waits.** A \`wait\` names what it waited for, the API or a lane: the person (\`answer\`, \`prompt\`, \`between sessions\`), an \`agent\`, a \`background task\`, or what a \`poll\` watched. A blocking command that Claude Code moved to the background keeps its tool label and waits for the task's lane. A session that is not driven and sits idle inside a \`drive\` row's window waits for each \`driven session\` while it runs. So does the driver, or its watcher, run as a command by such a session, over that command's whole time; what no driven session covers there is \`driver hand-over\` inside a window and the command's own label outside one. A \`poll\` is never taken to watch that command. The \`wait delay\` is the part of a wait after the awaited work was done; the moment waited for is the wait's end less its delay, which can be before the awaited lane ends. A wait is \`inferred\` when no record names what it waited for. A gap that holds a request without a reply, or a failure Claude Code wrote in a reply's place, waits on the API from that request on: \`usage limit\`, \`computer asleep\` or, for every other, \`API retries\`. A request is named by the failure that follows it before the next one, and the wait lasts until a reply, a tool result or a prompt. A gap that ends at a person's prompt stays their \`prompt\` wait.
+- **Critical path.** \`timeline\` follows the run backwards from the segment that ends it, in one lane at any moment. At a \`wait\` it takes the delay as \`late notice\` and goes on in the awaited lane; work already done when the wait began makes the whole wait \`late notice\`. At a lane's first segment it follows the \`link\` into the lane, and time between the link's two ends is \`start-up\`; time between a lane's last segment and a later moment waited for is \`hand-back\`. Per stage the path is cut to the stage's windows and its rows add to wall-clock. Path time in the person's lane inside the user wait is the path's user wait, and outside it the row \`user wait booked to the next stage\`; path time in any other lane inside the user wait is work that ran during a wait; wall-clock less both is agent-active, checked against \`mine\`'s. Window time before the run's first or after its last record is \`no transcript record\`. Path time inside a session and no stage window is counted apart.
+- **Priority label.** The cross-check on the critical path's totals: every instant of the run is labelled once, without links, by the highest-ranked segment of any lane, in the order \`model\`, \`tools\`, \`hooks\`, \`harness\`, \`person\`, a \`poll\`, a \`wait\` on the API, a \`wait\` on another lane, \`unexplained\`, and among equals by the one that ends last. Cut to a stage's windows, its minutes add to wall-clock as the path's do; they are printed in a column of their own.
+- **Timeline links.** A \`link\` says which instant of one lane another depended on: \`launch\`, \`handback\`, \`poll\`, \`question\`, \`answer\` or \`session\`. It is \`recorded\` when a record names it and \`inferred\` when it is worked out from times. A \`session\` link into a session comes from the earlier session that ends last; into a driven session, from the driven session before it when the driver went straight on (only drive-window time between the two), else from the driver's own command when one is running. One also runs from each \`driven session\` to whatever waited for it. Path time is \`inferred\` when the link or wait that led the path into its lane is.
+- **Unexplained path time.** \`unexplained\` is path time no record accounts for: a gap in a lane, a wait whose lane is not there or had not started, a lane nothing launched or links that lead back to where the path has been (the path then goes back to the latest activity that had ended), or window time with no transcript record. The reported share is that on the path over the path's length.
+- **What-if.** A replay of the run's dependencies in which every segment of a class, \`late notice\` and \`start-up\` included, keeps 1 less the share of its duration. A wait ends at the later of its own start and the awaited moment's new time plus its delay, also when that work was done before the wait began, and a lane starts from its link's new time; the saving is the recorded length less the replayed one. Each change \`timeline\` lists is replayed alone, so its rows do not add up. Changes named together are one replay, never a sum. \`repeated-gates\` is every gate run of a task after its first. \`devcycle\` shortens everything except \`read\`, \`edit\` and \`other shell\` calls and \`tool input\` aimed at repo code, \`tests and builds\` and the run's last gate. A replay does not model machine load, a cap on parallel agents, or work that would be done differently once something else is faster.
+- **Elapsed time.** Elapsed time is the critical path's length, from a run's first record to its last.
+- **Over many runs.** \`timeline --since\` reads the runs of a version range that reached execution and have their session transcripts, and gives the median and nearest-rank p90 over them. A critical-path row is a layer and a label: a run's time for it is summed over its stages, a run without the row held none, and its share is its time in all runs over all runs' path length. \`no transcript record\` is not on the path, though its share is taken of the path's length. Path time inside a session and outside every stage is in no row. The unexplained share and the share outside every stage are likewise all runs' time over all runs' path length. A run's agent-active time is the critical path's, added over its stages. The share of path time reached over inferred links is all runs' inferred path time over all runs' path length.
+- **Questions to the person.** A question is an answered \`AskUserQuestion\` dialog; a prompt typed after a pause is not one. Its wait is the time the dialog shows in the person's lane, and a \`drive\` row's window inside that time cuts it in two parts of one question. Other work is time within a wait in which another lane ran a request, a hook or a tool call other than a \`poll\`. Time a task was ready is the path time of an \`answer\` wait between the start of the execution stage and the first dispatch of a task with no dependencies that is first dispatched before that stage ends: one dispatched only later, such as a branch-review fix, did not exist yet. The run record says neither which other tasks a task needs nor which wave the plan holds it for, so a task with dependencies never counts as ready and one held for a later wave does: the figure can read low or high. It is unknown without a \`dispatch\` row. Two kinds of dialog are not counted: one whose whole wait is inside a \`drive\` row's window, which reads as \`driver hand-over\`, and one covered throughout by a parallel call that ends later, which shows in its place.
+- **Gate runs.** A gate run is a shell call labelled \`gate\` that names a task; a \`refused call\` is not one, since it did not run. Its later gate runs are those of each task after that task's first, and a fix is a failed gate run of a task followed by one that did not fail. A gate run failed only when the call itself failed, not when the command it captured did. Fixes read unknown when a run has gate runs and none has a recorded outcome.
+- **Pinned sample.** \`--as-of <time>\` reads nothing recorded after that instant: later run-record rows and transcript records are left out, and so is a run that started later. \`--finished\` keeps the runs that hold a \`finish\` stage row by then; \`report\` applies it to every figure but the target table's rows over every run that reached execution. The same command then gives the same figures for as long as the run records and transcripts stay on disk.
+- **Target measure.** Elapsed time for the speed target is a run's stage wall-clock, added over its stages (\`mine\`'s figure). It leaves out what no stage window covers (before the first stage row, between stages and after the last), which the critical path's length counts. A replay against the target shortens only what lies inside a stage window and takes the saving from that sum. Its agent-active figure takes off what the same replay saves with the person's segments kept as recorded.
+- **Rerun cause.** A rerun is a gate run of the same task, script and phase as an earlier one of the run. It is \`a capture lost without evidence\` when the earlier one was a foreground capture call that failed and printed no report line (a \`refused call\` is no gate run, so it is never the earlier one), \`a red result that was fixed\` when the earlier one was red (its call failed, or its report line gave a non-zero exit) and this one was not, outside the \`red\` phase, and \`unattributed\` otherwise. No rule names \`a sibling's files\`: a transcript does not say whose files made a run red.
+- **Trace comparison.** \`timeline --spans\` joins a request span of a trace export to the transcript's request by response id or request id, and gives the trace's time to first byte less the length of that request's \`first byte\` segment; a request without one is not compared. Permission wait is that of spans joined to the run's tool calls by id, an \`AskUserQuestion\` dialog left out. It and hook time are the trace's own, summed over threads, not critical-path time. A hook span names no record of the run, so hook spans are picked by the run's time and a file should hold one run's.
+- **Unknown is never zero, never negative.** A figure whose source record is missing reads \`unknown\` (\`null\` in JSON). A zero means the source was read and held none. Review rounds and agent work read unknown when a reviewer's row has no agent id or its transcript is missing; agent work also when the remainder would be negative. Aggregates count only the runs where a figure is known.
 `;
 
 export const PLUGIN_SCRIPT_RE = /(?:plugins\/cache\/devcycle\/devcycle\/[^/\s"']+|\$\{?CLAUDE_PLUGIN_ROOT\}?)\/scripts\/([a-z0-9-]+)\.mjs/;
 
 const IDLE_MS = 20 * 60_000;
-const TIMELINE = new Set(["user", "assistant", "system"]);
 const MACHINE_FIELDS = ["hooksMs", "scriptsMs", "captureMs", "dispatchMs", "startupMs", "driverHandoffMs"];
 const AGGREGATED = [
   "wallMs", "userWaitMs", "agentActiveMs", "attendedMs", "unattendedMs",
@@ -72,7 +89,13 @@ export function unionWindows(intervals) {
   return merged;
 }
 
-const clip = ([a, b], windows) =>
+// What was recorded no later than `asOf` (epoch ms, or undefined for all of it). A run-record row or a
+// transcript record that holds no time is kept.
+export const rowsAsOf = (rows, asOf) => rows.filter((row) => !(Date.parse(row.ts ?? row.endedAt ?? row.startedAt) > asOf));
+export const loadAsOf = (load, asOf) => (file) => load(file).filter((rec) => !(Date.parse(rec.timestamp) > asOf));
+
+/** The parts of the interval [a, b] inside the merged `windows`. */
+export const clip = ([a, b], windows) =>
   windows.map(([x, y]) => [Math.max(a, x), Math.min(b, y)]).filter(([lo, hi]) => hi > lo);
 
 const without = ([a, b], windows) => {
@@ -119,6 +142,10 @@ export function hookCalls(hooksJson, toolCalls, counts) {
 }
 
 const blocksOf = (rec) => (Array.isArray(rec.message?.content) ? rec.message.content : []);
+
+/** Whether a `user` record is a person's or the driver's prompt, not a tool result, a meta record or a background notice. */
+export const isUserPrompt = (rec) => !rec.isMeta && rec.origin?.kind !== "task-notification"
+  && (typeof rec.message?.content === "string" || (blocksOf(rec).some((b) => b.type === "text") && !blocksOf(rec).some((b) => b.type === "tool_result")));
 
 // Whether a tool call reads devcycle's instructions or writes its state, per DEFINITIONS (2).
 function targetsDevcycle(use) {
@@ -168,7 +195,6 @@ function scan(records, { main, agents = new Map() }) {
       else if (prev !== null && toolUses.length && toolUses.every(targetsDevcycle)) events.push({ kind: "driven", ts, ms: ts - prev, spans: [[prev, ts]] });
       sawAssistant = true;
     } else {
-      const content = rec.message?.content;
       const results = blocksOf(rec).filter((b) => b.type === "tool_result");
       for (const result of results) {
         const use = uses.get(result.tool_use_id);
@@ -185,7 +211,7 @@ function scan(records, { main, agents = new Map() }) {
           }
         }
       }
-      const prompt = !rec.isMeta && rec.origin?.kind !== "task-notification" && (typeof content === "string" || (blocksOf(rec).some((b) => b.type === "text") && !results.length));
+      const prompt = isUserPrompt(rec);
       const answer = results.some((r) => uses.get(r.tool_use_id)?.name === "AskUserQuestion");
       if (main && (prompt || answer) && prev !== null) events.push({ kind: "wait", ts, ms: ts - prev, spans: [[prev, ts]] });
     }
@@ -194,8 +220,8 @@ function scan(records, { main, agents = new Map() }) {
   return { events, unknownShapes, first, last };
 }
 
-const emptyStage = (wallMs) => ({
-  wallMs, userWaitMs: null, idle: [], agentActiveMs: null, attendedMs: null, unattendedMs: null,
+const emptyStage = (windows) => ({
+  windows, waitSpans: null, wallMs: sum(windows.map(length)), userWaitMs: null, idle: [], agentActiveMs: null, attendedMs: null, unattendedMs: null,
   attendedWaitMs: null, unattendedWaitMs: null, betweenSessionsWaitMs: null, attendedActiveMs: null, unattendedActiveMs: null, busyMs: null,
   machine: Object.fromEntries(MACHINE_FIELDS.map((f) => [f, null])),
   drivenModelMs: null, reviewRoundsMs: null, agentWorkMs: null, unknown: [], toolCalls: {}, stops: 0, subagents: 0,
@@ -232,6 +258,16 @@ function reviewersOf(depthRows, sessions) {
   return [...reviewers.values()];
 }
 
+// One entry per reviewer of any stage, in the stage of its first row; a row with no agent id stands alone.
+function reviewRoundsOf(depthRows) {
+  const reviews = new Map();
+  for (const row of depthRows.filter((r) => String(r.agentType).includes("review"))) {
+    const key = row.agentId ?? row;
+    if (!reviews.has(key)) reviews.set(key, { stage: row.stage, agentId: row.agentId });
+  }
+  return [...reviews.values()];
+}
+
 let hooksJsonCache;
 const pluginHooksJson = () => (hooksJsonCache ??= JSON.parse(readFileSync(new URL("../hooks/hooks.json", import.meta.url), "utf8")));
 
@@ -259,13 +295,7 @@ export function mineRun({ rows, label, sessions }) {
   const known = sessions.length > 0 && sessions.every((s) => s.records);
 
   const stages = {};
-  for (const [name, w] of windows) {
-    const stage = emptyStage(sum(w.map(length)));
-    stage.reviewRoundsMs = depthRows.length
-      ? sum(depthRows.filter((r) => r.stage === name && String(r.agentType).includes("review")).map((r) => r.durationMs ?? 0))
-      : null;
-    stages[name] = stage;
-  }
+  for (const [name, w] of windows) stages[name] = emptyStage(w);
 
   const run = { runId: runRow.runId ?? "", repo: label, pluginVersion: runRow.pluginVersion ?? "", toolCalls: {}, hookCalls: [], scripts: {}, captures: [], reviewers: reviewersOf(depthRows, sessions), unknownShapes: 0, stages };
   if (!known) {
@@ -275,12 +305,14 @@ export function mineRun({ rows, label, sessions }) {
 
   const spans = [];
   const events = [];
+  const transcripts = new Map();
   for (const session of sessions) {
     const agents = new Map();
     for (const sub of session.subagents ?? []) {
       const scanned = scan(sub.records, { main: false });
       run.unknownShapes += scanned.unknownShapes;
       agents.set(sub.agentId, scanned);
+      transcripts.set(sub.agentId, scanned);
       events.push(...scanned.events);
       if (scanned.first !== null) events.push({ kind: "subagent", ts: scanned.first });
     }
@@ -295,10 +327,17 @@ export function mineRun({ rows, label, sessions }) {
   for (const [name, stage] of Object.entries(stages)) {
     Object.assign(stage, { userWaitMs: 0, attendedMs: 0, unattendedMs: 0, drivenModelMs: 0 });
     for (const field of MACHINE_FIELDS) stage.machine[field] = field === "hooksMs" ? null : 0;
-    const rows = depthRows.filter((r) => r.stage === name && String(r.agentType).includes("review"));
-    const ends = rows.map((r) => [time(r.ts), r.durationMs ?? 0]);
-    stage.reviewUnplaced = ends.some(([end, ms]) => ms > 0 && end === null);
-    acc.get(name).items.push(...ends.filter(([end]) => end !== null).flatMap(([end, ms]) => clip([end - ms, end], windows.get(name))));
+  }
+  const reviews = reviewRoundsOf(depthRows);
+  for (const [name, stage] of Object.entries(stages)) {
+    const found = reviews.filter((r) => r.stage === name).map((r) => transcripts.get(r.agentId));
+    if (found.some((t) => t === undefined || t.first === null)) {
+      acc.get(name).reviewUnread = true;
+      continue;
+    }
+    const intervals = found.map((t) => [t.first, t.last]);
+    if (depthRows.length) stage.reviewRoundsMs = sum(intervals.map(length));
+    acc.get(name).items.push(...intervals.flatMap((interval) => clip(interval, windows.get(name))));
   }
   const addWait = (name, from, to, kind) => {
     const stage = stages[name];
@@ -349,8 +388,9 @@ export function mineRun({ rows, label, sessions }) {
 
   const total = (intervals) => sum(unionWindows(intervals).map(length));
   for (const [name, stage] of Object.entries(stages)) {
-    const { wait, items, span } = acc.get(name);
-    stage.userWaitMs = total(wait.all);
+    const { wait, items, span, reviewUnread } = acc.get(name);
+    stage.waitSpans = unionWindows(wait.all);
+    stage.userWaitMs = sum(stage.waitSpans.map(length));
     stage.attendedMs = total(span.attended);
     stage.unattendedMs = total(span.unattended);
     stage.attendedWaitMs = total(wait.attended);
@@ -358,8 +398,7 @@ export function mineRun({ rows, label, sessions }) {
     stage.betweenSessionsWaitMs = total(wait.between);
     stage.attendedActiveMs = stage.attendedMs - stage.attendedWaitMs;
     stage.unattendedActiveMs = stage.unattendedMs - stage.unattendedWaitMs;
-    stage.busyMs = stage.reviewUnplaced ? null : total([...wait.all, ...items]);
-    delete stage.reviewUnplaced;
+    stage.busyMs = reviewUnread ? null : total([...wait.all, ...items]);
   }
 
   for (const stage of Object.values(stages)) derive(stage);
@@ -368,8 +407,8 @@ export function mineRun({ rows, label, sessions }) {
   return run;
 }
 
-// Nearest-rank p90 and the median, over the known values only.
-function statOf(values) {
+/** Nearest-rank p90 and the median, over the known values only. */
+export function statOf(values) {
   if (!values.length) return { median: null, p90: null, n: 0 };
   const sorted = [...values].sort((a, b) => a - b);
   return { median: median(sorted), p90: sorted[Math.ceil(0.9 * sorted.length) - 1], n: sorted.length };
@@ -479,7 +518,7 @@ function loadTranscript(file) {
   return records;
 }
 
-function loadSubagents(mainFile) {
+function subagentFiles(mainFile) {
   const dir = join(dirname(mainFile), basename(mainFile, ".jsonl"), "subagents");
   let names;
   try {
@@ -489,8 +528,27 @@ function loadSubagents(mainFile) {
   }
   return names.sort().flatMap((name) => {
     const agentId = /^agent-(.+)\.jsonl$/.exec(name)?.[1];
-    return agentId ? [{ agentId, records: loadTranscript(join(dir, name)) }] : [];
+    return agentId ? [{ agentId, file: join(dir, name) }] : [];
   });
+}
+
+/** One session transcript and those of its subagents, each read by `load`. */
+export function readSession(mainFile, load = loadTranscript) {
+  return { records: load(mainFile), subagents: subagentFiles(mainFile).map(({ agentId, file }) => ({ agentId, records: load(file) })) };
+}
+
+/**
+ * The sessions a run record's rows name, with their transcripts read by `load`. A session whose
+ * transcript is not found has `records: null`.
+ */
+export function runSessions(rows, env, load = loadTranscript) {
+  const drivenBy = new Map(rows.filter((r) => r.kind === "session" && r.sessionHash).map((r) => [r.sessionHash, r.driven === true]));
+  const files = new Map(runTranscripts({ sessionHashes: [...drivenBy.keys()], env }).map((t) => [t.sessionHash, t.file]));
+  return [...drivenBy].map(([sessionHash, driven]) => ({
+    sessionHash,
+    driven,
+    ...(files.has(sessionHash) ? readSession(files.get(sessionHash), load) : { records: null, subagents: [] }),
+  }));
 }
 
 function runFiles(runsDir) {
@@ -499,10 +557,18 @@ function runFiles(runsDir) {
 }
 
 /**
- * Every run record under `runsDir` at or above `since` that reached execution, mined into per-stage timing.
- * @param {{ runsDir: string, env?: object, since?: string, labels?: Record<string, string>, raw?: boolean }} opts
+ * Every run record under `runsDir` from `since` to `until` that reached execution, mined into per-stage
+ * timing. `runIds` selects exactly those runs instead, whatever their version or stages. `asOf` pins what
+ * is read, per DEFINITIONS.
+ * @param {{ runsDir: string, env?: object, since?: string, until?: string, asOf?: number, runIds?: string[], labels?: Record<string, string>, raw?: boolean }} opts
  */
-export function mine({ runsDir, env = process.env, since = DEFAULT_SINCE, labels = {}, raw = false }) {
+export function mine({ runsDir, env = process.env, since = DEFAULT_SINCE, until, asOf, runIds, labels = {}, raw = false }) {
+  const inRange = (version) => Boolean(version) && compareVersions(version, since) >= 0 && (!until || compareVersions(version, until) <= 0);
+  const exclusionOf = (runRow, rows) => {
+    if (Date.parse(runRow.startedAt) > asOf) return "later";
+    if (!inRange(runRow.pluginVersion)) return "version";
+    return rows.some((r) => r.kind === "stage" && r.stage === "execution") ? null : "no-execution";
+  };
   const runs = [];
   const excluded = [];
   for (const { slug, file } of runFiles(runsDir)) {
@@ -510,29 +576,23 @@ export function mine({ runsDir, env = process.env, since = DEFAULT_SINCE, labels
     eachRecord(file, (row) => { rows.push(row); });
     const runRow = rows.find((r) => r.kind === "run") ?? {};
     const runId = runRow.runId ?? basename(file, ".jsonl");
-    if (!runRow.pluginVersion || compareVersions(runRow.pluginVersion, since) < 0) {
-      excluded.push({ runId, reason: "version" });
+    if (runIds && !runIds.includes(runId)) continue;
+    const seen = rowsAsOf(rows, asOf);
+    const reason = runIds ? null : exclusionOf(runRow, seen);
+    if (reason) {
+      excluded.push({ runId, reason });
       continue;
     }
-    if (!rows.some((r) => r.kind === "stage" && r.stage === "execution")) {
-      excluded.push({ runId, reason: "no-execution" });
-      continue;
-    }
-    const drivenBy = new Map(rows.filter((r) => r.kind === "session" && r.sessionHash).map((r) => [r.sessionHash, r.driven === true]));
-    const files = new Map(runTranscripts({ sessionHashes: [...drivenBy.keys()], env }).map((t) => [t.sessionHash, t.file]));
-    const sessions = [...drivenBy].map(([sessionHash, driven]) => {
-      const mainFile = files.get(sessionHash);
-      return { sessionHash, driven, records: mainFile ? loadTranscript(mainFile) : null, subagents: mainFile ? loadSubagents(mainFile) : [] };
-    });
-    runs.push(mineRun({ rows, label: labelOf(slug, labels, raw), sessions }));
+    runs.push(mineRun({ rows: seen, label: labelOf(slug, labels, raw), sessions: runSessions(seen, env, loadAsOf(loadTranscript, asOf)) }));
   }
-  return { definitions: DEFINITIONS, env: environment(), since, runs, excluded, aggregate: aggregateOf(runs), reviewerContext: reviewerContext(runs) };
+  return { definitions: DEFINITIONS, env: environment(), since, until, runs, excluded, aggregate: aggregateOf(runs), reviewerContext: reviewerContext(runs) };
 }
 
-const UNKNOWN = "unknown";
+export const UNKNOWN = "unknown";
 const secs = (ms) => (ms === null || ms === undefined ? UNKNOWN : `${Math.round(ms / 1000)} s`);
 const cell = (stat) => (stat.n ? `${secs(stat.median)} / ${secs(stat.p90)} (n=${stat.n})` : UNKNOWN);
-const table = (head, rows) => [`| ${head.join(" | ")} |`, `| ${head.map(() => "---").join(" | ")} |`, ...rows.map((r) => `| ${r.join(" | ")} |`)].join("\n");
+/** A markdown table. */
+export const table = (head, rows) => [`| ${head.join(" | ")} |`, `| ${head.map(() => "---").join(" | ")} |`, ...rows.map((r) => `| ${r.join(" | ")} |`)].join("\n");
 
 /**
  * The report as markdown. Every `null` prints as `unknown`.
@@ -548,12 +608,12 @@ export function renderMine(result) {
     result.definitions,
     "## Sample",
     "",
-    `Runs on ${result.since} or later that reached execution: ${runs.length}.`,
+    `Runs on ${result.since} ${result.until ? `to ${result.until}` : "or later"} that reached execution: ${runs.length}.`,
   ];
   const perRepo = {};
   for (const r of runs) perRepo[r.repo] = (perRepo[r.repo] ?? 0) + 1;
   if (runs.length) out.push(`By repo: ${Object.entries(perRepo).map(([repo, n]) => `${repo} ${n}`).join(", ")}.`);
-  const byReason = { version: "below the --since version", "no-execution": "never reached execution" };
+  const byReason = { version: result.until ? "outside that version range" : "below the --since version", "no-execution": "never reached execution" };
   const excludedParts = Object.entries(byReason).flatMap(([reason, text]) => {
     const ids = excluded.filter((e) => e.reason === reason).map((e) => e.runId);
     return ids.length ? [`${ids.length} ${text}${reason === "no-execution" ? ` (${ids.join(", ")})` : ""}`] : [];

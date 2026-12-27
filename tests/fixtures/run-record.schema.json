@@ -96,6 +96,7 @@
         "steps": { "type": "integer", "minimum": 0 },
         "stepsUnspecified": { "type": "boolean" },
         "evidenceClass": { "type": "string" },
+        "estimatedLines": { "type": "integer", "minimum": 1 },
         "diffLines": { "type": "integer", "minimum": 0 },
         "diffFiles": { "type": "integer", "minimum": 0 },
         "diffMeasured": { "type": "boolean" }
@@ -131,7 +132,8 @@
         "runId": { "type": "string", "pattern": "^[0-9a-f]{16}$" },
         "taskId": { "type": "string" },
         "sha": { "type": "string", "pattern": "^[0-9a-f]{40}$" },
-        "proof": { "enum": ["early", "fresh"] }
+        "proof": { "enum": ["early", "fresh"] },
+        "lines": { "type": "integer", "minimum": 0 }
       },
       "required": ["kind", "runId", "taskId", "sha"],
       "additionalProperties": false
@@ -411,6 +413,26 @@
       "required": [
         "kind", "runId", "sessionHash", "stage", "startUpUSD", "restartDepth", "model", "againstContinue", "ts"
       ],
+      "additionalProperties": false
+    },
+    {
+      "title": "guard-denial",
+      "type": "object",
+      "properties": {
+        "kind": { "const": "guard-denial" },
+        "runId": { "type": "string", "pattern": "^[0-9a-f]{16}$" },
+        "stage": {
+          "enum": [
+            "scoping", "audit", "diagnosis", "brainstorm", "planning", "execution",
+            "branch-review", "on-device", "fast-path", "sweep", "finish", "maintain"
+          ]
+        },
+        "rule": { "type": "string", "pattern": "^[a-z]+(-[a-z]+)*$" },
+        "agentType": { "type": ["string", "null"], "pattern": "^[A-Za-z0-9:_.-]{1,80}$" },
+        "subcommand": { "type": ["string", "null"], "pattern": "^[a-z]+(-[a-z]+)*$" },
+        "ts": { "type": "string", "format": "date-time" }
+      },
+      "required": ["kind", "runId", "stage", "rule", "agentType", "subcommand", "ts"],
       "additionalProperties": false
     },
     {

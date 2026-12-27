@@ -236,6 +236,9 @@ it, not from conversation memory:
 | change absent, or present but uncommitted | (re)implement |
 | change committed | dispatch the task reviewer |
 
+A task the ledger records as `committed outcome=no commit (untracked output)` is done: git never
+shows its change.
+
 A stage may add evidence rows for states this table
 does not name; it may never weaken the two rows above.
 
@@ -273,7 +276,7 @@ from its last ledger event, most specific row winning.
 | `review-verdict outcome=rejected (blocking <n>)` or `rejected (green gate: …)` | re-dispatch the implementer with the findings or gate evidence; the next review is the next round |
 | `review-verdict outcome=rejected (missing findings file)` or `rejected (unparseable findings file: …)` | re-dispatch the **reviewer** for that round, not the implementer |
 | `review-verdict outcome=deferred (concurrent sibling edits)` | commit again; the proof no longer defers (a record from before the per-commit proof) |
-| `committed` | task done — move to the next task |
+| `committed` | task done, whatever its outcome — move to the next task |
 | `user-decision` | carry out the decision its `outcome=` records (`next: "follow-decision"`) |
 | `gate outcome=held (environmental: red on base, exit <s>)` | the gate was red on the task commit and its parent: the accept and any decision stand and no round is spent; the user decides (`playbooks/executing-waves.md` step 6), driven a `needs-user` stop |
 | `gate outcome=retried (…)` or `narrowed (…)` as the latest line | the proof was green and the `committed` line is missing: call `task-commit.mjs` again |
@@ -292,7 +295,8 @@ the line and computes the route.
 
 **Cut-offs.** A usage limit or a context cut-off is a normal cause of the `dispatched` and
 `review-round` rows, and spends no cap. A re-dispatched implementer keeps any uncommitted edits
-already on its file list and reconciles them against its brief (`agents/implementer.md`).
+already on its file list and reconciles them against its brief, which lists those edits, with the
+captures and last message of the attempt that was cut off (`agents/implementer.md`).
 
 **Exhausted-unresolved** has no ledger form. A task whose review round 3 ends rejected gets
 `.devcycle/findings/task-<id>-review-status.md` (`references/loops.md` § Where the status lives).

@@ -74,6 +74,21 @@ test("CLI: prints the unreleased PRs found through association, stops at the pre
   );
 });
 
+test("CLI: a commit linked only to unmerged PRs is listed under no PR, and those PRs are not unreleased work", () => {
+  const result = scope({
+    log: LOG,
+    associated: {
+      ...ASSOCIATED,
+      "chore: merge the release back into dev": [{ number: 783, base: "dev", merged: false }, { number: 790, base: "main", merged: false }],
+    },
+    bodies: { ...BODIES, 783: { title: "fix: still open", body: "Closes #734" } },
+  });
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /^unreleased: 1 PR\(s\)\n#514 /);
+  assert.match(result.stdout, /no PR:\n {2}[0-9a-f]{7} chore: merge the release back into dev\n/);
+  assert.doesNotMatch(result.stdout, /#783|#734/);
+});
+
 test("CLI: --release-pr exits 1 and names the issue the release PR's body forgot", () => {
   const result = scope({
     args: ["--release-pr", "515"],

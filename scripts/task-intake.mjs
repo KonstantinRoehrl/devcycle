@@ -21,11 +21,12 @@ import { isMain } from "./is-main.mjs";
 import { field } from "./md-field.mjs";
 import { PLUGIN_ROOT } from "./stage-entry.mjs";
 import { now } from "./stamp.mjs";
-import { dispatch, implementerStartedAt, readDispatchFacts, roundFindingsPath, routeDispatch } from "./task-dispatch.mjs";
+import { roundFindingsPath } from "./dispatch-paths.mjs";
+import { dispatch, implementerStartedAt, readDispatchFacts, routeDispatch } from "./task-dispatch.mjs";
 import { proofPaths } from "./task-files.mjs";
 import {
   UsageError, appendLedgerLine, appendRunRecordOnce, checkIds, latestKeyed, ledgerKey, ledgerPlanText,
-  nextReviewRound, retryCount, runTaskScript, taskEntries, taskFiles, taskFlags, taskGate, workTreeRoot,
+  nextReviewRound, retryCount, runTaskScript, taskEntries, taskFiles, taskFlags, taskGate, taskOutput, workTreeRoot,
 } from "./task-ledger.mjs";
 
 const FLAGS = {
@@ -112,6 +113,7 @@ function reviewerBrief({ root, ledger, task, round, reportRel, report, findingsP
   const rejected = round > 1 ? latestKeyed(ledger, task, "review-verdict", { round: round - 1 }) : null;
   const evidence = ["Before", "After"].map((key) => evidenceFile(report, key)).filter(Boolean);
   const code = (path) => `\`${path}\``;
+  const output = taskOutput(ledger, task);
   // The reviewer runs `ls -la` on it in a POSIX shell, where a backslash is an escape.
   const findingsAbs = platform.toPosixPath(join(root, findingsPath));
   return [
@@ -121,7 +123,7 @@ function reviewerBrief({ root, ledger, task, round, reportRel, report, findingsP
     `**Round:** ${round}`,
     ...(evidenceClass ? [`**Evidence class:** ${evidenceClass}`] : []),
     "",
-    `Review task ${task}'s uncommitted diff against its implementer brief. Read-only, apart from writing your findings file.`,
+    `Review task ${task}'s ${output ? "untracked output" : "uncommitted diff"} against its implementer brief. Read-only, apart from writing your findings file.`,
     "",
     `- The implementer brief (task steps, pinned interfaces, constraints): ${code(first.ref)}`,
     ...(dispatched.ref !== first.ref ? [`- The latest fix-pass brief: ${code(dispatched.ref)}`] : []),
@@ -131,9 +133,11 @@ function reviewerBrief({ root, ledger, task, round, reportRel, report, findingsP
     "- The task's files:",
     ...(files.length ? files.map((f) => `  - ${code(f)}`) : ["  - the implementer brief's **Files:** list (the plan names none for this task)"]),
     "",
-    "Produce the diff yourself: first `git add -N` the task's new (untracked) files from the list above, or they are " +
-      "invisible to diff, then `git diff -U10 HEAD -- <the files above>`. Other tasks may be in flight in this working " +
-      "tree; judge only these files.",
+    (output
+      ? `The task's output is ${code(output)}, which git ignores, so there is no diff: read the files above directly. `
+      : "Produce the diff yourself: first `git add -N` the task's new (untracked) files from the list above, or they are " +
+        "invisible to diff, then `git diff -U10 HEAD -- <the files above>`. ") +
+      "Other tasks may be in flight in this working tree; judge only these files.",
     "",
     verdictParagraph(code, findingsAbs),
     "",

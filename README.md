@@ -149,6 +149,8 @@ them when it exits.
 
 In a session whose repo has an active devcycle cycle, a hook (`hooks/answer-recorder.mjs`) records your answers to the questions the agent asks you. After each `AskUserQuestion` call it appends the question text and your answer, typed text included, to `.devcycle/answers.jsonl` beside the state file, and, in the cycle's ledger, writes the decision line when a question about a held task gate names that task and your answer is one of its three options (a narrowing also needs its command). It sends nothing anywhere, and the file stays in the gitignored `.devcycle/`. It also refuses an agent's `Write` or `Edit` to that file.
 
+The browser guard (`hooks/block-main-thread-browser.mjs`) refuses Claude in Chrome calls from anything but devcycle's browser driver only while the repo has an active cycle, or, for at most four hours, in the session running `/devcycle:verify`. Everywhere else Claude in Chrome works as it does without devcycle. devcycle also limits what its review and drafting agents may change with `Write` and `Edit`, in a cycle and outside one: the task reviewer only findings files (any task's or round's), the plan drafter only draft task files (any run's), and the red-team and spec reviewers no file at all. A shell redirect is not covered.
+
 For the on-device verification stage's agent pass, also install the claude-in-chrome
 plugin — Claude Code's integration with your own Chrome (without it, the stage still launches
 the app, but every checklist item falls to you).
@@ -256,7 +258,8 @@ plugin ships. Start there.
   `agent-trace` row per finished subagent turn, which doctor cross-checks against those depth rows.
   The same sensor prices each finished subagent into an `agent-cost` row, and with the `plan-stats` row
   the planning handoff writes, doctor prints a per-run Planning breakdown: dollars by planning role,
-  each drafter's turns and model, source-file prints, a tier-fit flag and the P1–P12 planning rubric.
+  each drafter's turns and model, source-file prints, a tier-fit flag, a `task sizes:` line setting each
+  task's estimate beside the lines its commit changed, and the P1–P12 planning rubric.
   Planning picks its drafting strategy from the task cut (a decision table in `scripts/plan-strategy.mjs`):
   small cuts draft inline, wide loosely coupled ones through grouped `devcycle:plan-drafter` dispatches
   held to an interface lock, which read a shared context pack and `references/plan-task-format.md` rather
@@ -295,8 +298,9 @@ plugin ships. Start there.
   fallback) against the repo's own linter thresholds and ranks files by complexity × churn; a
   complex but stable file goes on a watch list rather than being verified. The test-hygiene sweep reports disabled, hollow, redundant, obsolete and legacy tests, and `hygiene-sweep.mjs mutate` adds the tests StrykerJS or mutmut show would not notice the code changing, in a scratch copy of the tracked files on a separate consent. The plugin-only checks run only in devcycle's own source (`self-dev-check.mjs --is-source`).
 - The evidence-and-verification contract's gates: planning runs `scripts/plan-check.mjs` in its
-  self-review — one fail-closed gate over eleven legs, including the gate-rules and
-  authored-claims checks, which also runs on each drafted task and on the plan assembled from them — and, in
+  self-review — one fail-closed gate over thirteen legs, including the gate-rules,
+  authored-claims, task-size and untracked-output checks (each task estimates its changed lines, and one above the bound
+  says why it stays whole), which also runs on each drafted task and on the plan assembled from them — and, in
   devcycle's own source, `scripts/self-dev-check.mjs --preflight` warns when the installed plugin's
   contract predates the repo's. A host repo can declare plan-time gate rules in
   `tests/fixtures/gate-rules.json` (files a task that touches or creates matching paths must also

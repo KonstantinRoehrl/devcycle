@@ -1360,20 +1360,23 @@ function readOnlyAgents(ctx) {
   const { root, fail, namesIn, frontmatter } = ctx;
   // 20. A "read-only-mandate" agent — its frontmatter grants Bash, and its body prose asserts
   //     read-only access even though Bash itself is not actually restricted by the harness — must
-  //     name both "commit" and "push" among the git operations it disclaims. Naming only one
-  //     (as agents/task-reviewer.md once did, "committing" with no "push") leaves the prose
-  //     silent on the one write a Bash-wielding "read-only" agent could actually make stick.
+  //     either name the git guard or name both "commit" and "push" among the git operations it
+  //     disclaims. Naming the guard is enough because it denies that agent's git writes, so the
+  //     prose no longer carries the rule. Without it, naming only one (as agents/task-reviewer.md
+  //     once did, "committing" with no "push") leaves the prose silent on the one write a
+  //     Bash-wielding "read-only" agent could actually make stick.
   const READ_ONLY_RE = /read[- ]only/i;
+  const GIT_GUARD = "hooks/block-destructive-git.mjs";
   for (const f of namesIn("agents")) {
     const path = join(root, "agents", f);
     const tools = frontmatter(path)?.tools ?? "";
     if (!/\bBash\b/.test(tools)) continue;
     const body = readFileSync(path, "utf8");
-    if (!READ_ONLY_RE.test(body)) continue;
+    if (!READ_ONLY_RE.test(body) || body.includes(GIT_GUARD)) continue;
     const lower = body.toLowerCase();
     const missing = ["commit", "push"].filter((w) => !lower.includes(w));
     if (missing.length)
-      fail(`agents/${f}: grants Bash and claims read-only access but never names ${missing.join(" or ")} among the disallowed git operations`);
+      fail(`agents/${f}: grants Bash and claims read-only access but never names ${missing.join(" or ")} among the disallowed git operations; name ${missing.join(" and ")} there, or name ${GIT_GUARD}, which refuses them`);
   }
 }
 
@@ -1862,6 +1865,20 @@ function promiseP9(ctx) {
       fail(`promise P9: ${path} reuses the name of the cited upstream skill superpowers:${name} — superpowers stays unmodified, so a local skill or agent must not shadow it`);
 }
 
+// A line of `=======` alone is not matched: Markdown underlines a heading with it.
+const MERGE_MARKER_RE = /^(<{7}|>{7}|\|{7})/;
+
+function mergeMarkers(ctx) {
+  // 44. No tracked text file carries a leftover merge marker. A file holding a NUL byte is binary.
+  for (const p of ctx.walk(ctx.root)) {
+    const text = readFileSync(p, "utf8");
+    if (text.includes("\0")) continue;
+    text.split("\n").forEach((line, i) => {
+      if (MERGE_MARKER_RE.test(line)) ctx.fail(`${ctx.rel(p)}:${i + 1}: leftover merge marker — resolve the conflict and delete the line`);
+    });
+  }
+}
+
 // In validate's run order. A numbered check keeps the number its code comment gives it. Three numbers
 // are reserved and never registered or reused: 16 was a second parser of the ${CLAUDE_PLUGIN_ROOT}
 // citations check 4 already tests; 28 was the budget-decision gate, gone because a trim needs no
@@ -1892,7 +1909,7 @@ export const CHECKS = [
   { id: "17", title: "the command count stays at its ceiling", run: commandCount },
   { id: "18", title: "the model-tier table is well-formed", run: modelTiers },
   { id: "19", title: "every CHANGELOG version heading carries a real release date", run: changelogDates },
-  { id: "20", title: "a read-only agent that grants Bash disclaims both commit and push", run: readOnlyAgents },
+  { id: "20", title: "a read-only agent that grants Bash names the git guard, or disclaims both commit and push", run: readOnlyAgents },
   { id: "21", title: "a workflow job that drops checkout credentials re-authenticates before it pushes", run: persistCredentials },
   { id: "22", title: "hooks/hooks.json is well-formed and every hook path resolves", run: hooksRegistration },
   { id: "23", title: "every dispatch names the model-tier rule that governs it", run: dispatchGovernance },
@@ -1915,6 +1932,7 @@ export const CHECKS = [
   { id: "41", title: "every §M label cited has a definition", run: sectionLabels },
   { id: "42", title: "instruction text states its rules plainly", run: instructionStyle },
   { id: "43", title: "every stamped platform fact names its retest terms", run: retestTerms },
+  { id: "44", title: "no tracked text file carries a leftover merge marker", run: mergeMarkers },
 ];
 
 // Runs the registered checks, in CHECKS order, only those named when `ids` is given. An id no check is

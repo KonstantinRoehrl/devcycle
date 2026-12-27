@@ -27,6 +27,7 @@ import { sectionText } from "../../scripts/md-sections.mjs";
 import { STAGE_TOOL_CALLS, STAGE_FILES_READ } from "../../scripts/depth-bands.mjs";
 import { EFFORT_CAP, fastTierId, loadPolicy, newestPricedId, resolveRole } from "../../scripts/model-policy.mjs";
 import { gitToplevel, repoSlug } from "../../scripts/run-record.mjs";
+import { UNTRACKED_OUTCOME } from "../../scripts/task-ledger.mjs";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { commitAll, makeRepo, sh, writeInto } from "./helpers.mjs";
 
@@ -275,14 +276,18 @@ test("every bounded loop names a cap", () => {
 });
 
 // The green-gate invariant: a commit is recorded only after the gate ran, so the fixture must
-// carry a commit to judge, that commit must name the gate's outcome, and the events that gate
-// it — the report and the accepted verdict — must precede it for the same task.
+// carry a commit to judge, that commit must name the gate's outcome (or that the task had nothing
+// to commit), and the events that gate it — the report and the accepted verdict — must precede it
+// for the same task.
 test("the ledger fixture records a gated commit, never a bare one", () => {
   const events = ledgerEvents();
   const committed = events.filter((e) => e.event === "committed");
   assert.ok(committed.length > 0, "the ledger fixture records no `event=committed` — the green-gate assertions would run over nothing");
   for (const c of committed) {
-    assert.match(c.outcome, /green gate passed/, `a commit was recorded with outcome "${c.outcome}", which does not name the gate`);
+    assert.ok(
+      c.outcome === UNTRACKED_OUTCOME || /green gate passed/.test(c.outcome),
+      `a commit was recorded with outcome "${c.outcome}", which names neither the gate nor an untracked output`
+    );
     const before = events.filter((e) => e.task === c.task && e.at < c.at);
     assert.ok(
       before.some((e) => e.event === "report-received"),
@@ -882,6 +887,25 @@ test("task-reviewer/owns-its-findings-file — the reviewer has Write and persis
   assert.match(a, /^tools:.*\bWrite\b/m, "task-reviewer must grant Write to persist its findings file");
   assert.match(a, /\.devcycle\/findings\/<task-id>-round-<n>\.md/);
   assert.ok(read("playbooks/executing-waves.md").includes("`missing-findings`"), "executing-waves no longer handles a missing findings file");
+});
+
+test("the agents name the git guard instead of repeating the commands it denies (#734)", () => {
+  for (const name of ["implementer", "task-reviewer", "red-team-reviewer", "on-device-driver"]) {
+    const text = read(`agents/${name}.md`);
+    assert.ok(text.includes("hooks/block-destructive-git.mjs"), `agents/${name}.md must name the git guard`);
+    assert.doesNotMatch(text, /git stash|git restore|git reset|git checkout --/, `agents/${name}.md repeats what the git guard denies`);
+  }
+});
+
+// A bare path to the owning section is not a read and no hook stops a `Bash` write, so each reviewer
+// holding `Bash` has to be told in its own prompt.
+test("the diff reviewers are told that Bash never writes the tree (#734)", () => {
+  for (const name of ["task-reviewer", "red-team-reviewer"]) {
+    const text = read(`agents/${name}.md`).replace(/\s+/g, " ");
+    assert.match(text, /`Bash` never writes the tree\b/, `agents/${name}.md no longer bans a Bash write`);
+  }
+  const redTeam = read("agents/red-team-reviewer.md").replace(/\s+/g, " ");
+  assert.match(redTeam, /`Bash` never writes the tree\b[^.;]*\bformatter\b[^.;]*\bwrite mode\b/, "the ban no longer covers formatters in write mode");
 });
 
 test("fast-path/mini-cycle — the fast path keeps its evidence files and its task reviewer", () => {
@@ -2507,6 +2531,14 @@ test("the browser guard is named by DESIGN.md's blueprint and the hub's inventor
     /block-main-thread-browser/,
     "docs/README.md's inventory must carry a row for the hook — it is the one component no command loads"
   );
+});
+
+test("a standalone verify marks its walk for the browser guard (#735)", () => {
+  const section = sectionText(read("playbooks/verifying-on-device.md"), "standalone-runs") ?? "";
+  assert.ok(section.includes('node "${CLAUDE_PLUGIN_ROOT}/scripts/on-device-launch.mjs" walk`'), "§ Standalone runs no longer marks the walk");
+  assert.ok(section.includes('node "${CLAUDE_PLUGIN_ROOT}/scripts/on-device-launch.mjs" walk-end`'),
+    "the walk must end its own mark without stop, which also restarts the app mid-walk");
+  assert.match(section.replace(/\s+/g, " "), /When the walk ends \([^)]*\), run `node [^`]*on-device-launch\.mjs" walk-end`/, "§ Standalone runs must run walk-end at every end of the walk, not only in a throwaway worktree");
 });
 
 test("hooks.json loads the hooks module, and the hub's Hooks table carries a row for it and for its sink", () => {

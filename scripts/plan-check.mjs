@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// One plan gate: eleven legs over one plan file, fail-closed on a missing Dispatch Map, one compact
+// One plan gate: thirteen legs over one plan file, fail-closed on a missing Dispatch Map, one compact
 // line on success. `--draft` gates one drafted task file with the per-task legs instead. Each leg lives in (and is exported by) the script that still serves it standalone.
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync, statSync } from "node:fs";
@@ -12,7 +12,8 @@ import { field } from "./md-field.mjs";
 import { parseDispatchMap } from "./task-files.mjs";
 import { codeBlocksLeg } from "./lint-plan-code-blocks.mjs";
 import { briefCompletenessLeg } from "./brief-completeness-check.mjs";
-import { blastRadiusLeg, SCAN_CODE_EXT } from "./blast-radius-check.mjs";
+import { blastRadiusLeg } from "./blast-radius-check.mjs";
+import { SOURCE_EXTENSIONS } from "./hygiene-scanners.mjs";
 import { contentCouplingLeg } from "./content-coupling-check.mjs";
 import { gateRulesLeg } from "./gate-rules-check.mjs";
 import { waveDisjointnessLeg } from "./wave-disjointness-check.mjs";
@@ -21,6 +22,8 @@ import { briefFactsLeg } from "./brief-facts-check.mjs";
 import { proportionLeg } from "./proportion-check.mjs";
 import { crossTaskLeg } from "./cross-task-check.mjs";
 import { gateResolveLeg } from "./gate-resolve-check.mjs";
+import { TASK_LINE_BOUND, taskSizeLeg } from "./task-size-check.mjs";
+import { untrackedOutputLeg } from "./untracked-output.mjs";
 
 const RUN_RECORD = fileURLToPath(new URL("./run-record.mjs", import.meta.url));
 const STAGES = new Set(["scoping", "audit", "diagnosis", "brainstorm", "planning", "execution",
@@ -39,16 +42,18 @@ export const LEGS = {
   proportion: proportionLeg,
   crossTask: crossTaskLeg,
   gateResolve: gateResolveLeg,
+  taskSize: taskSizeLeg,
+  untrackedOutput: untrackedOutputLeg,
 };
 
 // The legs that read one task's own brief, the ones `--draft` runs on a task file before the plan exists.
-export const DRAFT_LEGS = Object.freeze(["codeBlocks", "briefCompleteness", "gateRules", "authoredClaims", "briefFacts"]);
+export const DRAFT_LEGS = Object.freeze(["codeBlocks", "briefCompleteness", "gateRules", "authoredClaims", "briefFacts", "taskSize", "untrackedOutput"]);
 
 // What each leg checks, in LEGS order: `plan-check --help` prints it, so the playbook need only say
 // "run it; fix or override".
 export const LEG_HELP = Object.freeze({
   codeBlocks: "pasted JS/mjs code blocks parse.",
-  briefCompleteness: "every task carries Files / Interfaces / Dependencies / a valid Evidence class / Quality constraints, a `red-green` task pins its failing test code in a fenced block and mentions a stub when it creates a non-test source file, and a `**Detail:**` line reads `code-pinned — <reason>` (or the older `interface-pinned — <reason>`, `red-green` only); outside `--draft`, the header carries one `**Verification gate:**` code span, pinned gates run every required-checks manifest entry, in a plan of two or more tasks every red-green or green-green task resolves a test command (a `**Test command:**` pin or a step naming its test file) other than the gate, and the Dispatch Map lists every task. It also notes, never failing, each prescribed git command the dispatch guard denies.",
+  briefCompleteness: "every task carries Files / Interfaces / Dependencies / a valid Evidence class / Quality constraints, a `red-green` task pins its failing test code in a fenced block, lists its test file in Files (or carries a `- Test-file override: <reason>` line) and mentions a stub when it creates a non-test source file, and a `**Detail:**` line reads `code-pinned — <reason>` (or the older `interface-pinned — <reason>`, `red-green` only); outside `--draft`, the header carries one `**Verification gate:**` code span, pinned gates run every required-checks manifest entry, in a plan of two or more tasks every red-green or green-green task resolves a test command (a `**Test command:**` pin or a step naming its test file) other than the gate, a `green-green` task's first step, when it names any command, includes the gate, its `**Test command:**` line or a `capture-evidence.mjs` call, and the Dispatch Map lists every task. It also notes, never failing, each prescribed git command the dispatch guard denies, and each step command that runs one of the gate's tools across the repo while the task's files sit in one package.",
   blastRadius: "every JS/TS/Python file naming a changed file's basename (a non-code file's `<parent>/<basename>`), test or not, sits in some Files block, each finding opening with the task that declares the changed file; an extensionless import of a changed code file, and a test named after a referencer an override cleared, are notes, never findings.",
   contentCoupling: "no same-wave task's brief names a file another same-wave task edits.",
   gateRules: "each task's Files meet the repo's own `tests/fixtures/gate-rules.json`: every file a `require` rule names is listed, a `requireOneOf` rule finds another listed file matching one of its globs, and a required file that matches a rule pulls that rule in too. With no rules file it passes with a note; a malformed one is a finding.",
@@ -58,6 +63,8 @@ export const LEG_HELP = Object.freeze({
   proportion: "plan bytes stay within 5× the spec's and non-test code fences within 20% of the plan (a note above either; a red-green task's failing-test fences are exempt), and above 8× or 30% it fails unless a `- Proportion override: <reason>` line says why. With no spec (`--spec`, else the state file's `spec:`) it is not measured.",
   crossTask: "every code span a `- Consumes (Task N):` line pins appears in a Produces line of Task N; no task brief carries a placeholder or a \"similar to Task N\" back-reference outside a code span; a definition two tasks pin with differing text is a note.",
   gateResolve: "resolves every pinned gate command's executables in one scratch worktree at HEAD (builtins, paths, PATH, node_modules/.bin, package.json scripts; tools a task creates count); a missing one fails, or is a note when a task edits package.json.",
+  taskSize: `every task carries an \`**Estimated lines:** <number>\` line; above ${TASK_LINE_BOUND} it fails unless the line adds \`— <reason>\`, which is then a note.`,
+  untrackedOutput: "a task whose every listed file git ignores names one on an `**Untracked output:**` line; a task with that line is class `convention`, lists the path it names, and lists only ignored files inside the repository. Outside a git work tree the checks that ask git are skipped.",
 });
 
 const OVERRIDE_FORMS = [
@@ -66,6 +73,7 @@ const OVERRIDE_FORMS = [
   "- Gate-rule override: <trigger-file | required-file | rule-id> — <reason>",
   "- Citation override: <path> — <reason>",
   "- Proportion override: <reason>",
+  "- Test-file override: <reason>",
 ];
 
 export function helpText() {
@@ -136,7 +144,7 @@ function stateSpecPath(repoRoot) {
 
 // A path in a message: anything with a `/`, else a bare name with a source, Markdown, data or style extension.
 const PATH_CHAR = String.raw`[\w@~*+[\]-]`;
-const PATH_EXT = [...[...SCAN_CODE_EXT].map((e) => e.slice(1)), "md", "mdx", "json", "jsonl", "yaml", "yml", "toml", "css", "scss", "less"].join("|");
+const PATH_EXT = [...[...SOURCE_EXTENSIONS].map((e) => e.slice(1)), "md", "mdx", "json", "jsonl", "yaml", "yml", "toml", "css", "scss", "less"].join("|");
 const PATH_IN_TEXT = new RegExp(String.raw`(?:(?:${PATH_CHAR}|\.)*\/)+${PATH_CHAR}*(?:\.${PATH_CHAR}+)*|\.?${PATH_CHAR}+(?:\.${PATH_CHAR}+)*\.(?:${PATH_EXT})(?![\w-]|\.\w)`, "g");
 
 // The printed lines, unprefixed: three or more of one leg that differ only in their paths share one (#697).

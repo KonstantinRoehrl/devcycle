@@ -1,11 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { execFile, spawn, spawnSync } from "node:child_process";
 import { setTimeout as sleep } from "node:timers/promises";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
+import { deadPid } from "./helpers.mjs";
 import platform from "../../workflows/lib/platform.js";
 import { readRecord, startProcess, stopAll, waitReady } from "../../scripts/on-device-launch.mjs";
 
@@ -117,7 +118,7 @@ test("waitReady refuses both or neither of url and logMatch", async () => {
 
 test("stopAll counts a recorded process that already exited as gone, and removes the record", async () => {
   const dir = makeTempDir("on-device-launch-");
-  const { pid } = spawnSync(process.execPath, ["-e", ""], { windowsHide: true });
+  const pid = deadPid();
   mkdirSync(join(dir, ".devcycle"));
   writeFileSync(join(dir, RECORD), JSON.stringify({
     processes: [{ pid, cmd: "true", log: ".devcycle/on-device-launch-1.log", startedAt: "2026-10-24T00:00:00Z", target: emptyGroup(pid) }],
@@ -336,7 +337,7 @@ test("waitReady fails at once, with the log tail, when the launcher exited non-z
 
 test("waitReady fails at once when the launch leader is gone and left no exit status (killed by a signal)", async () => {
   const dir = makeTempDir("on-device-launch-");
-  const { pid } = spawnSync(process.execPath, ["-e", ""], { windowsHide: true });
+  const pid = deadPid();
   writeRecord(dir, [{ pid, cmd: "x", log: ".devcycle/on-device-launch-1.log", exit: ".devcycle/on-device-launch-1.exit", startedAt: "2026-10-24T00:00:00Z", target: emptyGroup(pid) }]);
   const r = await waitReady({ dir, url: `http://127.0.0.1:${await closedPort()}/`, timeoutMs: 10000, intervalMs: 50 });
   assert.equal(r.ready, false);
@@ -512,5 +513,49 @@ test("on Windows a launch whose shell exited is left for the user, with the MSYS
     assert.ok(alive(sleeper), "a leaderless MSYS group must not be signalled");
   } finally {
     if (sleeper) try { process.kill(sleeper, "SIGKILL"); } catch { /* already gone */ }
+  }
+});
+
+const session = (sub, dir, id) =>
+  spawnSync(process.execPath, [SCRIPT, sub, "--dir", dir], { encoding: "utf8", env: { ...process.env, CLAUDE_CODE_SESSION_ID: id } });
+const marks = (dir) => {
+  const path = join(dir, ".devcycle/verify-walk");
+  return existsSync(path) ? readdirSync(path).map((name) => join(path, name)) : [];
+};
+
+test("walk marks each session apart without keeping its raw id, stop keeps the marks and walk-end removes only its own", () => {
+  const dir = makeTempDir("on-device-launch-");
+  const marked = session("walk", dir, "raw-session-a");
+  assert.equal(marked.status, 0, marked.stderr);
+  assert.equal(marked.stdout.trim(), "marked this session's on-device walk");
+  assert.equal(marks(dir).length, 1);
+  const [own] = marks(dir);
+  assert.equal(session("walk", dir, "raw-session-b").status, 0);
+  assert.equal(marks(dir).length, 2, "a second session's walk must not overwrite the first mark");
+  for (const path of marks(dir)) assert.ok(!`${path}${readFileSync(path, "utf8")}`.includes("raw-session"), path);
+  assert.equal(session("stop", dir, "raw-session-a").stdout.trim(), "nothing to stop");
+  assert.equal(marks(dir).length, 2, "stop also restarts the app mid-walk, so it must keep the marks");
+  assert.equal(session("walk-end", dir, "raw-session-b").status, 0);
+  assert.deepEqual(marks(dir), [own]);
+  for (const sub of ["walk", "walk-end"]) {
+    const unnamed = session(sub, dir, "");
+    assert.equal(unnamed.status, 1, sub);
+    assert.match(unnamed.stderr, /CLAUDE_CODE_SESSION_ID/);
+  }
+});
+
+test("walk-end removes its session's mark and stops no process recorded in that checkout", async () => {
+  const dir = makeTempDir("on-device-launch-");
+  try {
+    const { pid } = startProcess({ cmd: "sleep 30", dir });
+    assert.equal(session("walk-end", dir, "s1").status, 0, "walk-end with no mark is not an error");
+    assert.equal(session("walk", dir, "s1").status, 0);
+    const ended = session("walk-end", dir, "s1");
+    assert.deepEqual([ended.status, ended.stdout], [0, "removed this session's on-device walk mark\n"], ended.stderr);
+    assert.deepEqual(marks(dir), []);
+    assert.ok(alive(pid), "another run's launch must keep running");
+    assert.deepEqual(readRecord(dir).processes.map((p) => p.pid), [pid]);
+  } finally {
+    await stopAll(dir);
   }
 });

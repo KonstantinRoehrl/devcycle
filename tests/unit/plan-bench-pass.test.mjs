@@ -6,7 +6,7 @@ import { delimiter, join } from "node:path";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { makeFakeBin, makeRepo, commitAll, writeInto, sh, slowTier } from "./helpers.mjs";
 import {
-  LEG_CAPS, legCapFor, STALL_LEGS, progressKey, BENCH_BASE_BRANCH, classifyLeg, pickAnswer, legArgs, parseLeg, runEntryArm, runPass, collectTranscripts, cutClone, planPrompt,
+  LEG_CAPS, legCapFor, STALL_LEGS, progressKey, BENCH_BASE_BRANCH, classifyLeg, pickAnswer, legArgs, parseLeg, runEntryArm, runLegs, UNREACHABLE_RESUME_PROMPT, UNREACHABLE_RETRIES, UNREACHABLE_WAIT_MS, runPass, collectTranscripts, cutClone, planPrompt,
   LIMIT_RESUME_PROMPT, LIMIT_WAITS, MAX_LIMIT_WAIT_MS, countCheckpoints,
 } from "../../scripts/plan-bench-pass.mjs";
 import { DEFAULT_ANSWERS } from "../../scripts/plan-bench.mjs";
@@ -56,22 +56,27 @@ test("legArgs is the driver's headless flag set plus the settings, resume and sp
 test("parseLeg reads the last result event, and a missing one is an error carrying the init session", () => {
   const out = [JSON.stringify({ type: "system", subtype: "init", session_id: "s0" }), "not json",
     result({ session_id: "s1", total_cost_usd: 1.25, result: "Question?", permission_denials: [{}, {}] })].join("\n");
-  assert.deepEqual(parseLeg(out), { sessionId: "s1", costUsd: 1.25, text: "Question?", isError: false, denials: 2, limit: null });
+  assert.deepEqual(parseLeg(out), { sessionId: "s1", costUsd: 1.25, text: "Question?", isError: false, denials: 2, limit: null, durationMs: null, durationApiMs: null });
   assert.deepEqual(parseLeg(JSON.stringify({ type: "system", subtype: "init", session_id: "s0" })),
-    { sessionId: "s0", costUsd: null, text: null, isError: true, denials: 0, limit: null });
+    { sessionId: "s0", costUsd: null, text: null, isError: true, denials: 0, limit: null, durationMs: null, durationApiMs: null });
 });
 
 // A scripted replay: each leg returns its stdout and leaves the state text the next readState() sees.
 function scripted(steps) {
   const calls = [];
   let current = "";
+  // As the CLI does, a resumed session's `total_cost_usd` counts its earlier legs too.
+  const totals = new Map();
   return {
     calls,
     spawnLeg: (args) => {
       const step = steps[calls.length];
       calls.push(args);
       current = step.state;
-      return result({ session_id: step.sid ?? "s1", total_cost_usd: step.cost ?? 0.5, result: step.text ?? "text" });
+      const sid = step.sid ?? "s1";
+      const total = (totals.get(args.resume) ?? 0) + (step.cost ?? 0.5);
+      totals.set(sid, total);
+      return result({ session_id: sid, total_cost_usd: total, result: step.text ?? "text" });
     },
     readState: () => current,
   };
@@ -162,7 +167,7 @@ test("runEntryArm charges a killed leg the spend cap it was given, keeping the e
   });
   assert.deepEqual(caps, [10, 9.5]);
   assert.deepEqual([r.outcome, r.usd, r.legs.length], ["error", 10, 2]);
-  assert.deepEqual(r.legs[1], { phase: "plan", sessionId: null, costUsd: 9.5, denials: 0, verdict: "error" });
+  assert.deepEqual(r.legs[1], { phase: "plan", sessionId: null, costUsd: 9.5, denials: 0, verdict: "error", charged: true });
   assert.match(r.error, /was killed; charged its \$9\.50 spend cap/);
 });
 
@@ -279,7 +284,7 @@ writeFileSync(".devcycle/state.md", resumed
 const project = join(process.env.CLAUDE_CONFIG_DIR, "projects", "-fake");
 mkdirSync(project, { recursive: true });
 writeFileSync(join(project, "sid-1.jsonl"), "{}\\n");
-console.log(JSON.stringify({ type: "result", session_id: "sid-1", total_cost_usd: 0.25, result: resumed ? "Planned." : "Triage: confirm?", is_error: false, permission_denials: [] }));
+console.log(JSON.stringify({ type: "result", session_id: "sid-1", total_cost_usd: resumed ? 0.5 : 0.25, result: resumed ? "Planned." : "Triage: confirm?", is_error: false, permission_denials: [] }));
 }
 `;
 
@@ -464,6 +469,14 @@ test("runEntryArm resets the stall count when a leg moves something between two 
   assert.equal(r.outcome, "leg-cap", "an idle leg then one that moves never makes two idle legs in a row");
 });
 
+test("runEntryArm resets the stall count at a gate question inside execution", () => {
+  const stuck = state({ stage: "execution", plan: "docs/p.md", handoff: "ready 2026-11-19T00:00:00Z" });
+  const asking = state({ stage: "execution", plan: "docs/p.md", handoff: "pending 2026-11-19T00:00:00Z" });
+  const s = scripted([{ state: PLANNED }, { state: stuck }, { state: asking, text: "triage?" }, { state: stuck }, { state: state({ stage: "branch-review" }) }]);
+  const r = runEntryArm({ execute: true, prompt: "go", answers: ANSWERS, budgetUsd: 100, ...s });
+  assert.deepEqual([r.outcome, r.legs.map((l) => l.verdict)], ["executed", ["done", "next", "question", "next", "done"]]);
+});
+
 test("classifyLeg: a ready planning handoff is a checkpoint when the leg logged a plan-checkpoint, a NO-GO when it did not", () => {
   const ready = state({ stage: "planning", plan: "none", handoff: "ready 2026-11-21T00:00:00Z" });
   assert.equal(classifyLeg({ phase: "plan", stateText: ready, leg: leg("Session ended mid-planning: group 1 of 3"), checkpointed: true }), "checkpoint");
@@ -486,11 +499,68 @@ const limitedLeg = (resetsAt, sid = "s1") => [
   result({ session_id: sid, is_error: true, total_cost_usd: 0, result: "You've hit your 5-hour limit" }),
 ].join("\n");
 
+test("parseLeg keeps a finished turn whose only errors are actions auto mode could not check", () => {
+  const unchecked = "Auto mode could not check some actions Claude tried, so they did not run: Bash. To run them, try again or use another permission mode. [auto_mode_unchecked]";
+  const flagged = (over) => parseLeg(result({ is_error: true, subtype: "success", errors: [unchecked], ...over })).isError;
+  assert.equal(flagged({}), false);
+  assert.equal(flagged({ errors: [unchecked, "API Error: 500"] }), true);
+  assert.equal(flagged({ errors: [] }), true);
+  assert.equal(flagged({ subtype: "error_during_execution" }), true);
+});
+
 test("parseLeg reads a rejected rate_limit_event as the leg's usage limit, with or without a reset", () => {
   assert.equal(parseLeg(limitedLeg(1795273200)).limit.resetAt, 1795273200);
   assert.equal(parseLeg(limitedLeg(undefined)).limit.resetAt, null);
   assert.equal(parseLeg(result({})).limit, null);
   assert.equal(parseLeg([JSON.stringify({ type: "rate_limit_event", rate_limit_info: { status: "allowed", resetsAt: 9 } }), result({})].join("\n")).limit, null);
+});
+
+test("runLegs waits and resumes the session when the API could not be reached, a limited number of times", () => {
+  const lost = result({ is_error: true, result: "API Error: Can't reach the API server — check your internet or DNS (ENOTFOUND)" });
+  const replay = (outs) => {
+    const calls = [];
+    const waits = [];
+    const r = runLegs({
+      prompt: "go", answers: [], budgetUsd: 10, legCap: 10, sleep: (ms) => waits.push(ms),
+      classify: ({ leg }) => ({ verdict: leg.isError ? "error" : "end:done", error: leg.isError ? leg.text : null }),
+      spawnLeg: (args) => { calls.push(args); return outs[calls.length - 1] ?? lost; },
+    });
+    return { r, calls, waits };
+  };
+  const back = replay([lost, result({})]);
+  assert.equal(back.r.outcome, "done");
+  assert.deepEqual(back.calls.map(({ prompt, resume }) => [prompt, resume]), [["go", null], [UNREACHABLE_RESUME_PROMPT, "s1"]]);
+  assert.deepEqual(back.waits, [UNREACHABLE_WAIT_MS]);
+  assert.deepEqual(back.r.legs.map((l) => l.verdict), ["unreachable", "end:done"]);
+  const gone = replay([]);
+  assert.equal(gone.r.outcome, "error");
+  assert.equal(gone.calls.length, UNREACHABLE_RETRIES + 1);
+});
+
+test("runLegs counts a resumed session's running total once, and says what is left after each leg", () => {
+  // One session asked twice; its second leg is one the usage limit stopped, which reports 0.
+  const stdout = [result({ total_cost_usd: 4, result: "Which?" }), limitedLeg(1000), result({ total_cost_usd: 5 })];
+  const caps = [];
+  const left = [];
+  const r = runLegs({
+    prompt: "go", answers: [{ match: "which", reply: "This one." }], budgetUsd: 10, legCap: 5, sleep: () => {},
+    settle: (leftUsd) => { left.push(leftUsd); return 0; },
+    classify: () => ({ verdict: caps.length < 3 ? "question" : "end:done" }),
+    spawnLeg: ({ maxBudgetUsd }) => { caps.push(maxBudgetUsd); return stdout[caps.length - 1]; },
+  });
+  assert.deepEqual([r.usd, r.legs.map((l) => l.costUsd)], [5, [4, 0, 1]]);
+  assert.deepEqual([caps, left], [[10, 6, 6], [6, 6, 5]]);
+});
+
+test("what the two benchmark runners rely on in Claude Code is registered and documented", () => {
+  const doc = (path) => readFileSync(new URL(`../../${path}`, import.meta.url), "utf8");
+  const row = doc("references/platform-sources.md").split("\n").find((l) => l.startsWith("| `result-failure-fields` |"));
+  for (const text of ["[auto_mode_unchecked]", "API Error: Can't reach the API server"]) assert.ok(row.includes(text), text);
+  const notes = doc("docs/platform-notes.md");
+  const section = (id) => notes.split(/^## /m).find((s) => s.startsWith(`(${id})`));
+  for (const text of ["total_cost_usd", "--max-budget-usd"]) assert.ok(section("r").includes(text), text);
+  for (const text of ["ENABLE_BETA_TRACING_DETAILED", "BETA_TRACING_ENDPOINT", "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT"]) assert.ok(section("k").includes(text), text);
+  assert.match(doc("docs/playbooks/planning-waves/README.md"), /could not check/);
 });
 
 test("runEntryArm sends a fresh /devcycle:continue after a mid-planning checkpoint instead of scoring it a NO-GO", () => {

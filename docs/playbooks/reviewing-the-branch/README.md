@@ -11,7 +11,8 @@ was, and in a cycle the stage records the engine that actually ran in the run
 record. What this stage owns instead is its own
 **spec-compliance layer** (every requirement the spec states is checked against the whole
 branch, not just the diff, and the ledger is cross-checked so every committed task is on the
-branch and nothing on the branch lacks a ledger trail) and its **findings loop**: round 1
+branch and nothing on the branch lacks a ledger trail; for a task recorded without a commit, its
+untracked output file must exist instead) and its **findings loop**: round 1
 reviews the whole branch; blocking (`critical`/`high`) and `medium` findings are fixed in the round
 that raised them, without a question, and `low` ones are carried over; each fix goes to a fresh
 implementer dispatch the coordinator commits before a narrow re-review of the fix diff and the

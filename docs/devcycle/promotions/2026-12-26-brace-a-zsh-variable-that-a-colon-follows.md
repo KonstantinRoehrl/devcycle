@@ -1,0 +1,14 @@
+# Brace a zsh variable that a colon follows
+- promotion-type: doc-edit
+- cluster-signature: novel:zsh-colon-after-variable-applies-modifier|4 occurrences|4 sessions
+- files-touched: docs/devcycle/lessons.md
+- affected-files: **
+- landed: 2026-12-26
+- commit: 
+- plugin-version: 0.41.9
+- sourced-from-memory: false
+- culprit-id: novel:zsh-colon-after-variable-applies-modifier
+- rung: r2
+- audience: repo-devs
+- verify: journal-recurrence
+- aliases: 

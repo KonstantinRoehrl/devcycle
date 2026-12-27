@@ -11,7 +11,7 @@ import { now } from "./stamp.mjs";
 import { parseFlags, requireCount } from "./cli-flags.mjs";
 import { recordPath, subSchemaFor, validate, validateCulprit, writeLine } from "./run-record.mjs";
 import { resolveReset } from "./depth-probe.mjs";
-import { gateCommand, planTaskFacts, taskFileMap } from "./task-files.mjs";
+import { gateCommand, planTaskFacts, taskFileMap, taskUntrackedOutput } from "./task-files.mjs";
 
 const SCHEMA_PATH = new URL("../tests/fixtures/run-record.schema.json", import.meta.url);
 export const LEDGER_LINE_RE = /^- \[([^\]]+)\] task=(\S+) event=(\S+) outcome=(.*?) ref=(\S+)(?: key=(\S+))?$/;
@@ -84,6 +84,12 @@ export function taskFacts(ledgerPath, task) {
   return text === null ? null : planTaskFacts(text, task);
 }
 
+// The untracked output a task declares through the ledger's plan, or null.
+export function taskOutput(ledgerPath, task) {
+  const text = taskPlanText(ledgerPath, task);
+  return text === null ? null : taskUntrackedOutput(text, task);
+}
+
 export const MISSING_FINDINGS = "rejected (missing findings file)";
 const UNPARSEABLE_FINDINGS = "rejected (unparseable findings file: ";
 
@@ -125,6 +131,9 @@ export function heldStatus(outcome) {
   return m ? Number(m[1]) : null;
 }
 export const gateNarrowedOutcome = (planCmd) => `narrowed (plan gate: ${planCmd})`;
+
+// The `committed` outcome of a task whose only output git ignores; its ref is that path.
+export const UNTRACKED_OUTCOME = "no commit (untracked output)";
 
 // A review-verdict outcome that rejects: the reviewer's or the green gate's, never a findings file
 // with no verdict.

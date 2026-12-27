@@ -51,7 +51,7 @@ Why each step exists: `CONTRIBUTING.md` § Releasing.
 10. Verify:
     - the tag `devcycle--vX.Y.Z` and the GitHub release exist (`gh release view`);
     - `git diff --stat origin/main origin/dev` is empty;
-    - `main` is 0 commits behind `dev`.
+    - `dev` is 0 commits behind `main`, which the `Back-merge` workflow makes true: `git fetch origin`, then `git rev-list --count origin/dev..origin/main` prints 0.
 
     Then close the issues (§ Issue bookkeeping), mark the roadmap (§ Roadmap bookkeeping) and remove the worktree.
 
@@ -62,4 +62,4 @@ Why each step exists: `CONTRIBUTING.md` § Releasing.
 
 ## Pitfalls seen
 
-- A closing keyword lost because a squash subject ended in an issue number. The collector now follows each commit's associated PR; step 8 is the second line of defence.
+- A closing keyword lost because a squash subject ended in an issue number. The collector now follows each commit's associated merged PR; step 8 is the second line of defence.

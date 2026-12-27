@@ -48,6 +48,9 @@ Acceptance still isn't automatic on a reviewer's approval: the coordinator re-ch
 git branch against the recorded one, commits with a Conventional Commit subject, then re-runs the
 task's gate command itself against that commit and reads the exit status directly — the green
 gate — taking the commit back if it fails.
+A task whose plan block names an `**Untracked output:**` file (a verdict or note git ignores) gets no
+commit and no gate run: its reviewer reads that file, and once the file is checked and no tracked file
+has changed the task is recorded as done, or else it is the user's call.
 Each commit's ledger entry, and the moment any task produces rendered changes, together drive two
 triggers this playbook owns: closing the wave once nothing in it remains undispatched, in review,
 or uncommitted, and generating or updating the on-device checklist the same wave a rendered change

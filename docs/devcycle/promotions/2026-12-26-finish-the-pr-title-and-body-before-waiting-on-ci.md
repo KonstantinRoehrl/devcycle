@@ -1,0 +1,14 @@
+# Finish the PR title and body before waiting on CI
+- promotion-type: doc-edit
+- cluster-signature: novel:pr-body-edit-restarts-ci-and-blocks-merge|4 occurrences|4 sessions
+- files-touched: docs/devcycle/lessons.md
+- affected-files: **
+- landed: 2026-12-26
+- commit: 
+- plugin-version: 0.41.9
+- sourced-from-memory: false
+- culprit-id: novel:pr-body-edit-restarts-ci-and-blocks-merge
+- rung: r2
+- audience: repo-devs
+- verify: journal-recurrence
+- aliases: 

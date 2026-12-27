@@ -10,12 +10,25 @@
 // (also `agent_id`), empty/absent on the main thread, set to the subagent's name inside one.
 import test from "node:test";
 import assert from "node:assert/strict";
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { spawnSync } from "node:child_process";
+import { makeTempDir } from "../../scripts/temp-dir.mjs";
 
 const HOOK = join(process.cwd(), "hooks/block-main-thread-browser.mjs");
-const call = (input) => spawnSync("node", [HOOK], { input: JSON.stringify(input), encoding: "utf8" });
+const cycleAt = (stage) => {
+  const dir = makeTempDir("browser-guard-");
+  mkdirSync(join(dir, ".devcycle"));
+  if (stage !== null) writeFileSync(join(dir, ".devcycle/state.md"), `# devcycle state\n- stage: ${stage}\n`);
+  return dir;
+};
+const CYCLE = cycleAt("execution");
+const call = (input, cwd = CYCLE) => spawnSync("node", [HOOK], { input: JSON.stringify({ cwd, session_id: "s1", ...input }), encoding: "utf8", cwd });
+const denied = (r) => {
+  assert.equal(r.status, 0, r.stderr);
+  return r.stdout.trim() ? JSON.parse(r.stdout).hookSpecificOutput.permissionDecision === "deny" : false;
+};
 
 const browserCall = (extra) => ({
   hook_event_name: "PreToolUse",
@@ -49,7 +62,7 @@ test("denies another plugin's agent that shares the driver's bare name", () => {
 
 // F29: the malformed-stdin fallback at block-main-thread-browser.mjs:9 must deny, not throw.
 test("denies when stdin is not valid JSON", () => {
-  const r = spawnSync("node", [HOOK], { input: "{not json", encoding: "utf8" });
+  const r = spawnSync("node", [HOOK], { input: "{not json", encoding: "utf8", cwd: CYCLE });
   const out = JSON.parse(r.stdout);
   assert.equal(out.hookSpecificOutput.permissionDecision, "deny");
   assert.equal(r.status, 0);
@@ -59,7 +72,7 @@ test("denies when stdin is not valid JSON", () => {
 // `.agent_type` off `null` used to throw — an uncaught throw exits 1 with nothing on stdout,
 // which is a non-blocking error to the harness (the browser call proceeds). Must deny instead.
 test("denies when stdin parses to null", () => {
-  const r = spawnSync("node", [HOOK], { input: "null", encoding: "utf8" });
+  const r = spawnSync("node", [HOOK], { input: "null", encoding: "utf8", cwd: CYCLE });
   assert.equal(r.status, 0, `expected exit 0, got ${r.status} (stderr: ${r.stderr})`);
   const out = JSON.parse(r.stdout);
   assert.equal(out.hookSpecificOutput.permissionDecision, "deny");
@@ -113,6 +126,7 @@ test("still denies when rendering the deny reason cannot succeed", () => {
   const r = spawnSync("node", ["--input-type=module", "-e", poisonScript], {
     input: JSON.stringify(browserCall({ agent_type: { __poison: true } })),
     encoding: "utf8",
+    cwd: CYCLE,
   });
   assert.equal(r.status, 0, `expected exit 0 even when rendering throws, got ${r.status} (stderr: ${r.stderr})`);
   const out = JSON.parse(r.stdout);
@@ -135,3 +149,62 @@ for (const tool of ["list_connected_browsers", "select_browser", "switch_browser
     }
   });
 }
+
+test("a browser call is denied in an active cycle and allowed with no cycle or a finished one (#735)", () => {
+  const nested = join(CYCLE, "src/deep");
+  mkdirSync(nested, { recursive: true });
+  for (const cwd of [CYCLE, nested, cycleAt("on-device")]) assert.equal(denied(call(browserCall(), cwd)), true, cwd);
+  for (const cwd of [cycleAt(null), cycleAt("done"), cycleAt("")]) {
+    assert.equal(denied(call(browserCall(), cwd)), false, cwd);
+    assert.equal(denied(call(browserCall({ agent_type: "general-purpose", agent_id: "x" }), cwd)), false, cwd);
+  }
+});
+
+const LAUNCH = join(process.cwd(), "scripts/on-device-launch.mjs");
+const launch = (sub, dir, session = "s1") =>
+  spawnSync("node", [LAUNCH, sub, "--dir", dir], { encoding: "utf8", env: { ...process.env, CLAUDE_CODE_SESSION_ID: session } });
+
+test("a standalone verify denies its own session's browser calls, a stop notwithstanding, until walk-end (#735)", () => {
+  const dir = cycleAt(null);
+  assert.equal(launch("walk", dir).status, 0);
+  const r = call(browserCall(), dir);
+  assert.equal(denied(r), true);
+  assert.match(JSON.parse(r.stdout).hookSpecificOutput.permissionDecisionReason, /\/devcycle:verify/);
+  assert.equal(denied(call(browserCall({ session_id: "s2" }), dir)), false);
+  assert.equal(denied(call(browserCall({ session_id: undefined }), dir)), false);
+  assert.equal(denied(call(browserCall({ agent_type: "devcycle:on-device-driver", agent_id: "d" }), dir)), false);
+  assert.equal(launch("stop", dir).status, 0);
+  assert.equal(denied(call(browserCall(), dir)), true, "a restart of the app must not end the walk");
+  assert.equal(launch("walk-end", dir).status, 0);
+  assert.equal(denied(call(browserCall(), dir)), false);
+});
+
+test("two verify sessions in one checkout each stay guarded until their own walk-end (#735)", () => {
+  const dir = cycleAt(null);
+  const guarded = (session_id) => denied(call(browserCall({ session_id }), dir));
+  for (const session of ["a", "b"]) assert.equal(launch("walk", dir, session).status, 0);
+  assert.deepEqual([guarded("a"), guarded("b")], [true, true], "a second walk must not take over the first one's mark");
+  assert.equal(launch("stop", dir, "b").status, 0);
+  assert.deepEqual([guarded("a"), guarded("b")], [true, true], "another session's stop must not end this walk");
+  assert.equal(launch("walk-end", dir, "b").status, 0);
+  assert.deepEqual([guarded("a"), guarded("b")], [true, false]);
+});
+
+test("a verify marker left behind stops binding after four hours, and an unreadable one never binds (#735)", () => {
+  const dir = cycleAt(null);
+  assert.equal(launch("walk", dir).status, 0);
+  const marks = join(dir, ".devcycle/verify-walk");
+  assert.equal(existsSync(marks), true);
+  const [name] = readdirSync(marks);
+  const path = join(marks, name);
+  const marker = JSON.parse(readFileSync(path, "utf8"));
+  const aged = (hours) => writeFileSync(path, JSON.stringify({ ...marker, startedAt: new Date(Date.now() - hours * 3_600_000).toISOString() }));
+  aged(3.9);
+  assert.equal(denied(call(browserCall(), dir)), true);
+  aged(4.1);
+  assert.equal(denied(call(browserCall(), dir)), false);
+  for (const text of ["{not json", "null", "{}", JSON.stringify({ ...marker, startedAt: "soon" })]) {
+    writeFileSync(path, text);
+    assert.equal(denied(call(browserCall(), dir)), false, text);
+  }
+});

@@ -13,8 +13,8 @@ holds: the stage enum in `commands/cycle.md` is the single source of truth and
 `commands/continue.md` handles every stage in it; every
 `${CLAUDE_PLUGIN_ROOT}/playbooks/…` path named anywhere in the surface resolves to a file
 that ships; the state file and ledger fixtures parse at every stage; each bounded loop
-declares a cap; a `committed` ledger event carries the green gate's outcome; and no workflow
-pushes the release branch directly.
+declares a cap; a `committed` ledger event carries the green gate's outcome, or `no commit
+(untracked output)` for a task that ran no gate; and no workflow pushes the release branch directly.
 
 **What it does not do:** it does not exercise model behaviour. Nothing in it proves a stage
 produces good output, that an interview actually batches its questions, or that a stop gate
@@ -142,7 +142,7 @@ runs the commands marked CI below. The ones marked local never run there, so a r
 catch them for you — `doctor.mjs` above all:
 
 ```
-node scripts/validate.mjs             # manifests, command/skill frontmatter, description budget, routing table (incl. description/consequence parity), fences, cross-references (checks 4, 40, 41), tracked docs the ignore rules veto — CI
+node scripts/validate.mjs             # manifests, command/skill frontmatter, description budget, routing table (incl. description/consequence parity), fences, cross-references (checks 4, 40, 41), tracked docs the ignore rules veto, leftover merge markers — CI
 node scripts/redaction-check.mjs      # no machine paths, session ids, or deny-listed terms — CI
 node scripts/duplication-check.mjs    # duplicated prose across commands/skills/playbooks/agents/references, and within a file — CI
 node scripts/temp-dir-check.mjs       # temp dirs created outside makeTempDir, which owns removing them — CI
@@ -158,9 +158,15 @@ node scripts/always-on-cost.mjs       # the plugin's always-on token cost from c
 node scripts/risk-calibration.mjs --repo <label>,<ref>,<path>…   # the built-in risk signals' ask-rate per repo; --write regenerates tests/fixtures/risk-calibration.json, required after any scripts/risk-signals.mjs edit — local
 node scripts/pin-staleness.mjs        # hand-bumped pins (hygiene-sweep tool versions, .nvmrc) nobody has checked lately; a release needs it to exit 0 (§ Releasing) — local
 node scripts/plan-bench.mjs estimate   # the planning benchmark's spend estimate for one pass over .devcycle/plan-bench/manifest.json; `run --go-ahead <token>` replays it (paid: only on the user's go-ahead) and `score` re-scores a finished pass — local
+node scripts/cycle-bench.mjs estimate --manifest <path> --pass <id> --budget <usd>   # takes the manifest's tickets through whole cycles to profile them: the order, expected dollars and go-ahead token; `run --go-ahead <token>` runs them; `overhead --pairs <n> --pass <id> --budget <usd>` measures what tracing a session costs per tool call (both paid: only on the user's go-ahead) — local
 node scripts/cost-model-fit.mjs --runs <dir>   # the planning cost model's F, t, r and o per role, fitted from the agent-cost rows of a runs directory — local
 node scripts/perf-baseline.mjs mine   # devcycle's timing baseline (#650): per-stage wall-clock, user wait, agent-active and the three-way overhead split from run records and transcripts; prints its definitions — local
 node scripts/perf-baseline.mjs bench   # per-call time of every hook (with and without an active cycle, on a normal and on an acting input), each tool event's parallel critical path, the hooks module, and every boundary script that can run offline, as fresh processes; the scripts it cannot run are listed with the reason; `--only <hook or script>` times one; feed its --json to mine --bench — local
+node scripts/perf-baseline.mjs timeline --run <id>   # where one run's elapsed time went (#789): a lane per session, subagent and background command, the critical path through them per stage checked against `mine`, beside each label's minutes when every instant is labelled once by priority, what shortening each class of time would save, and with `--levers <id,…>` several at once; `--sessions <file,…>` reads transcripts with no run record, `--trace <file>` writes a trace for ui.perfetto.dev and `--spans <jsonl-file>` compares the run with a trace export and places its permission waits; `--since <version> [--until <version>]` in place of `--run` gives the figures over the runs of a version range, per run, by size in changed lines, median and p90, with questions asked and gate runs (`--as-of <time>` reads nothing recorded later, `--finished` keeps the runs that reached finish, `--labels <json-file>` names repos; `--trace` and `--spans` take one run); exits 1 when a stage's rows do not add up — local
+node scripts/perf-baseline.mjs report --since <version>   # the tables of the critical-path audit over the finished runs of a version range; `--as-of <time>` pins the sample, `--table <name,…>` picks tables, `--passes <dir>` adds or, without `--since`, gives the tables of the profiling runs, and `--captures <json-file>` (`{repo name: [evidence directory]}`) the time the commands in the capture files still on disk ran, up to `--as-of` — local
+node scripts/perf-baseline.mjs profile --dir <dir> --script <name>   # a script's sampled self time per function, from the CPU profiles a run with `NODE_OPTIONS=--cpu-prof` wrote — local
+node scripts/perf-baseline.mjs overhead --pass <dir>   # what tracing cost per tool call and per request, read again from a recorded `cycle-bench.mjs overhead` pass — local
+node scripts/test-times.mjs suite   # where devcycle's own tests spend their time: wall clock, summed test time, how busy the cores were and the slowest files; `ci` in place of `suite` gives each CI job's median wait and run time (needs gh) — local
 node scripts/plan-bench-corpus.mjs    # proposes the benchmark manifest from this repo's archived cycles, as manifest.proposed.json for the user to confirm — local
 node scripts/spec-claims.mjs check --spec <spec-path>   # which of the spec reviewer's confirmed claims in .devcycle/spec-claims.md still hold at HEAD; `write --spec <path> --verified <file>` records them — local
 node scripts/ticket-readiness.mjs <ticket-file>   # whether a ticket is ready to build from: its acceptance criteria, the repo paths and symbols it names (and which don't resolve at HEAD), its open markers — local
@@ -387,9 +393,9 @@ Squash-merge the prep PR under that same title once `CI passed` is green. The pu
 title; that push's `Validate` run is the release PR's checks. Its body lists `Closes #n` for every
 issue the release's PRs named (see § Closing issues). Only a push headed by a prepare commit starts
 the workflow, so a PR merged into `dev` after the prep PR ships in the release without being added to
-that body. The PRs are found through the pull request GitHub associates with each commit since the
-previous prepare line; the subject's trailing `(#n)` is only the fallback.
-`node scripts/release-scope.mjs --version <X.Y.Z> --release-pr <n>` (it reads the fetched
+that body. The PRs are found through the merged pull request GitHub associates with each commit since
+the previous prepare line; one that is not merged is ignored, and the subject's trailing `(#n)` is
+only the fallback. `node scripts/release-scope.mjs --version <X.Y.Z> --release-pr <n>` (it reads the fetched
 `origin/dev`, or `--ref <rev>`, and needs `--version` with `--release-pr`) lists the PRs the release
 carries and exits 1 when a PR's closing keyword is missing from the release PR's body, so run it
 before merging the release PR.

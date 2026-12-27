@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.41.10 — 2026-12-27
+
+- fix: check more in the plan gate, enforce read-only agents' write limits and report where a cycle's time goes
+
+The plan check catches defects that used to surface during implementation, read-only agents are held to their write limits, and a new command reports where a cycle's time goes.
+
+**The plan check reads more (#545, #539, #538, #686).** A `red-green` task must list its test file, a `green-green` baseline step must run what its evidence captures, C# tests count as test code, and a step command that runs a gate tool across the whole repo gets a note.
+
+**Each plan task states its size (#669).** A task gives its estimated changed lines, and one above 500 has to say why. A plan written before this release needs that line on each task before it passes the plan check again. `doctor` prints estimate and actual side by side. The effect on cycle time has not been measured yet.
+
+**A task may produce only untracked output (#711).** A task that declares it on an `**Untracked output:**` line finishes without a commit instead of stopping the run.
+
+**Read-only agents cannot write outside their files (#734, #735).** A hook now enforces what the agent instructions only asked for. A shell redirect is not covered. The browser guard applies only while a cycle is active or during `/devcycle:verify`.
+
+**The git guard allows plain reads (#742, #716, #717).** Every refusal names a form that passes, and `doctor` counts refusals per rule.
+
+**A retry after a dead dispatch is told what is left (#540, #623).** The next implementer's brief lists the uncommitted files, the captures on disk and the last command of the attempt that never reported.
+
+**Where the time goes (#789).** `scripts/perf-baseline.mjs` lays a cycle out on a timeline and follows its critical path, and `docs/audits/2026-12-26-critical-path-profile.md` ranks what would shorten a cycle. Its savings are replays of recorded time, not measurements.
+
+**Releases close only shipped issues (#786).** An open pull request no longer adds its issues to the release's closing list.
+
 ## 0.41.9 — 2026-12-26
 
 - fix: start the driver in auto mode, guard every subagent and settle review findings by rule

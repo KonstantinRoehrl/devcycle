@@ -11,7 +11,7 @@ import { EARLY_RUN_FILE, cancelEarlyProof, startEarlyProof, takeEarlyProof } fro
 import { processStartTime } from "../../scripts/file-lock.mjs";
 import { sleepSync } from "../../scripts/sleep.mjs";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
-import { commitAll, makeRepo, sh, writeInto } from "./helpers.mjs";
+import { commitAll, deadPid, makeRepo, sh, writeInto } from "./helpers.mjs";
 
 const FILES = new Set(["src/a.txt", "src/new.txt"]);
 const READ = "cat src/a.txt src/b.txt";
@@ -124,7 +124,7 @@ test("a running proof is waited for, a red one is handed over as a run, a dead o
   assert.equal(start(fx).started, true);
   waitFor(() => /"result"/.test(readFileSync(runFile(fx), "utf8")), "the early result");
   const { result: _result, ...unfinished } = JSON.parse(readFileSync(runFile(fx), "utf8"));
-  writeFileSync(runFile(fx), JSON.stringify({ ...unfinished, pid: spawnSync(process.execPath, ["-e", "0"]).pid }));
+  writeFileSync(runFile(fx), JSON.stringify({ ...unfinished, pid: deadPid() }));
   assert.equal(take(fx, land(fx, "src/a.txt")), null);
   assert.equal(existsSync(runFile(fx)), false);
 });

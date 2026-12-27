@@ -1,6 +1,6 @@
 {
   "name": "devcycle",
-  "version": "0.41.9",
+  "version": "0.41.10",
   "description": "Opinionated pipeline from a feature, bug, or refactor description to a verified, publish-ready implementation: scoped interview, wave-based plan, parallelized subagent execution, branch review, on-device UI verification via claude-in-chrome, and GitHub reconcile — layered on the superpowers skill set, with a doctor/learn loop that benchmarks and improves the pipeline from session to session.",
   "author": {
     "name": "Konstantin Röhrl",
@@ -25,7 +25,7 @@
         "push-allowed",
         "open-pr"
       ],
-      "description": "What the finish stage may do with the branch. One of: local-commits-only, push-allowed, open-pr. Default: local-commits-only."
+      "description": "What devcycle may do with the branch, at the finish stage and in the git guard, which asks before a push under local-commits-only. One of: local-commits-only, push-allowed, open-pr. Default: local-commits-only."
     },
     "docTrackingPolicy": {
       "type": "string",
