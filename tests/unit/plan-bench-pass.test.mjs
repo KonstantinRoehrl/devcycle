@@ -65,13 +65,18 @@ test("parseLeg reads the last result event, and a missing one is an error carryi
 function scripted(steps) {
   const calls = [];
   let current = "";
+  // As the CLI does, a resumed session's `total_cost_usd` counts its earlier legs too.
+  const totals = new Map();
   return {
     calls,
     spawnLeg: (args) => {
       const step = steps[calls.length];
       calls.push(args);
       current = step.state;
-      return result({ session_id: step.sid ?? "s1", total_cost_usd: step.cost ?? 0.5, result: step.text ?? "text" });
+      const sid = step.sid ?? "s1";
+      const total = (totals.get(args.resume) ?? 0) + (step.cost ?? 0.5);
+      totals.set(sid, total);
+      return result({ session_id: sid, total_cost_usd: total, result: step.text ?? "text" });
     },
     readState: () => current,
   };
@@ -162,7 +167,7 @@ test("runEntryArm charges a killed leg the spend cap it was given, keeping the e
   });
   assert.deepEqual(caps, [10, 9.5]);
   assert.deepEqual([r.outcome, r.usd, r.legs.length], ["error", 10, 2]);
-  assert.deepEqual(r.legs[1], { phase: "plan", sessionId: null, costUsd: 9.5, denials: 0, verdict: "error" });
+  assert.deepEqual(r.legs[1], { phase: "plan", sessionId: null, costUsd: 9.5, denials: 0, verdict: "error", charged: true });
   assert.match(r.error, /was killed; charged its \$9\.50 spend cap/);
 });
 
@@ -279,7 +284,7 @@ writeFileSync(".devcycle/state.md", resumed
 const project = join(process.env.CLAUDE_CONFIG_DIR, "projects", "-fake");
 mkdirSync(project, { recursive: true });
 writeFileSync(join(project, "sid-1.jsonl"), "{}\\n");
-console.log(JSON.stringify({ type: "result", session_id: "sid-1", total_cost_usd: 0.25, result: resumed ? "Planned." : "Triage: confirm?", is_error: false, permission_denials: [] }));
+console.log(JSON.stringify({ type: "result", session_id: "sid-1", total_cost_usd: resumed ? 0.5 : 0.25, result: resumed ? "Planned." : "Triage: confirm?", is_error: false, permission_denials: [] }));
 }
 `;
 
@@ -530,6 +535,32 @@ test("runLegs waits and resumes the session when the API could not be reached, a
   const gone = replay([]);
   assert.equal(gone.r.outcome, "error");
   assert.equal(gone.calls.length, UNREACHABLE_RETRIES + 1);
+});
+
+test("runLegs counts a resumed session's running total once, and says what is left after each leg", () => {
+  // One session asked twice; its second leg is one the usage limit stopped, which reports 0.
+  const stdout = [result({ total_cost_usd: 4, result: "Which?" }), limitedLeg(1000), result({ total_cost_usd: 5 })];
+  const caps = [];
+  const left = [];
+  const r = runLegs({
+    prompt: "go", answers: [{ match: "which", reply: "This one." }], budgetUsd: 10, legCap: 5, sleep: () => {},
+    settle: (leftUsd) => { left.push(leftUsd); return 0; },
+    classify: () => ({ verdict: caps.length < 3 ? "question" : "end:done" }),
+    spawnLeg: ({ maxBudgetUsd }) => { caps.push(maxBudgetUsd); return stdout[caps.length - 1]; },
+  });
+  assert.deepEqual([r.usd, r.legs.map((l) => l.costUsd)], [5, [4, 0, 1]]);
+  assert.deepEqual([caps, left], [[10, 6, 6], [6, 6, 5]]);
+});
+
+test("what the two benchmark runners rely on in Claude Code is registered and documented", () => {
+  const doc = (path) => readFileSync(new URL(`../../${path}`, import.meta.url), "utf8");
+  const row = doc("references/platform-sources.md").split("\n").find((l) => l.startsWith("| `result-failure-fields` |"));
+  for (const text of ["[auto_mode_unchecked]", "API Error: Can't reach the API server"]) assert.ok(row.includes(text), text);
+  const notes = doc("docs/platform-notes.md");
+  const section = (id) => notes.split(/^## /m).find((s) => s.startsWith(`(${id})`));
+  for (const text of ["total_cost_usd", "--max-budget-usd"]) assert.ok(section("r").includes(text), text);
+  for (const text of ["ENABLE_BETA_TRACING_DETAILED", "BETA_TRACING_ENDPOINT", "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT"]) assert.ok(section("k").includes(text), text);
+  assert.match(doc("docs/playbooks/planning-waves/README.md"), /could not check/);
 });
 
 test("runEntryArm sends a fresh /devcycle:continue after a mid-planning checkpoint instead of scoring it a NO-GO", () => {

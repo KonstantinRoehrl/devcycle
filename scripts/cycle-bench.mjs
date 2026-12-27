@@ -11,7 +11,7 @@
 // The manifest is {repoPath, baseSha, pluginVersion, model?, effort?, runs: [{id, path, ticket, expectedUsd}]},
 // `path` one of routine|full|plain and `ticket` a file relative to the manifest's directory.
 import { spawn, spawnSync } from "node:child_process";
-import { appendFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { loadavg } from "node:os";
 import { basename, delimiter, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -19,7 +19,8 @@ import { isMainThread, Worker, workerData } from "node:worker_threads";
 import agentCli from "../workflows/lib/agent-cli.js";
 import platform from "../workflows/lib/platform.js";
 import { parseFlags, requireValue } from "./cli-flags.mjs";
-import { claudeProjectsDir } from "./depth-probe.mjs";
+import { claudeProjectsDir, findTranscriptFiles } from "./depth-probe.mjs";
+import { groupFilesBySession, summarizeSessionGroup } from "./doctor.mjs";
 import { readLiveDriveLock } from "./drive-lock.mjs";
 import { STOP_REQUEST_REL } from "./drive-result-core.mjs";
 import { readPluginList } from "./drive-surface.mjs";
@@ -37,7 +38,7 @@ import { now } from "./stamp.mjs";
 import { makeTempDir } from "./temp-dir.mjs";
 
 const { spawnSpec } = agentCli;
-const { isWindows, pidExists, resolveCommand, toPosixPath } = platform;
+const { isWindows, pidExists, projectSlug, resolveCommand, toPosixPath } = platform;
 
 const BENCH_DIR = ".devcycle/cycle-bench";
 const PATHS = ["routine", "full", "plain"];
@@ -89,6 +90,14 @@ export function cycleSettings({ path, plugins }) {
   const options = { gitPolicy: "local-commits-only", handoffNotification: "off", executionMode: "unattended" };
   return { pluginConfigs: Object.fromEntries(named("devcycle").map((id) => [id, { options }])) };
 }
+
+// Claude Code writes a settings file's `env` over the inherited environment, so a traced session's --settings carry the
+// tracing variables too, with the per-signal traces pair, which wins over the generic one (docs/platform-notes.md § (k)).
+const pinnedTracing = (vars) => ({
+  ...vars,
+  OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: `${vars.OTEL_EXPORTER_OTLP_ENDPOINT}/v1/traces`,
+  OTEL_EXPORTER_OTLP_TRACES_PROTOCOL: vars.OTEL_EXPORTER_OTLP_PROTOCOL,
+});
 
 /** @returns {{runs: object[], errors: string[]}} the manifest's runs, and one message per bad field */
 export function validateRuns(obj) {
@@ -142,12 +151,28 @@ const driverSpend = (rows) => sum(rows.filter((r) => r.kind === "drive").map((r)
 const driverScript = (installPath) => join(installPath, "scripts", "drive-execution.mjs");
 const statePathOf = (dir) => join(dir, ".devcycle", "state.md");
 
-// The live driver of the clone at `dir`, stopped once its sessions have cost `limitUsd`. The driver's own `--stop`
-// is recorded as `stopped`, which no session restarts unasked; a bare signal reads as `interrupted`, which one does.
-// `asked` and the request on disk keep a driver from being asked twice: its second signal kills its session.
-function cappedDriver({ installPath, dir, runsDir, limitUsd, env }, asked) {
+// What the sessions run in the clone at `dir` have cost so far, those with a drive row left out. Claude Code writes a
+// session's cost-state only when it ends, so a running one is priced from the transcripts under the clone's project
+// folder, as doctor prices them.
+function sessionSpend(dir, rows) {
+  const driven = new Set(rows.filter((r) => r.kind === "drive").map((r) => r.sessionHash));
+  const files = findTranscriptFiles(join(claudeProjectsDir(), projectSlug(realpathSync(dir)))) ?? [];
+  return sum([...groupFilesBySession(files)].filter(([id]) => !driven.has(hashSession(id))).map(([id, group]) => {
+    const [summary] = summarizeSessionGroup(id, group, [{}], { all: true }, new Map());
+    return summary ? summary.costUSD + sum(Object.values(summary.provisional).map((p) => p.dollars)) : 0;
+  }));
+}
+
+// The live driver of the clone at `dir`, stopped once its sessions have cost `limitUsd`, counting what the leg running
+// beside it has spent since `legBaseUsd`, the `sessionSpend` at its start. The driver's own `--stop` is recorded as
+// `stopped`, which no session restarts unasked; a bare signal reads as `interrupted`, which one does. `asked` and the
+// request on disk keep a driver from being asked twice: its second signal kills its session.
+function cappedDriver({ installPath, dir, runsDir, limitUsd, legBaseUsd, env }, asked) {
   const holder = readLiveDriveLock(dir);
-  if (holder && !asked.has(holder.pid) && !existsSync(join(dir, STOP_REQUEST_REL)) && driverSpend(recordRows(runsDir)) >= limitUsd) {
+  if (!holder || asked.has(holder.pid) || existsSync(join(dir, STOP_REQUEST_REL))) return holder;
+  const rows = recordRows(runsDir);
+  const legUsd = legBaseUsd === undefined ? 0 : Math.max(0, sessionSpend(dir, rows) - legBaseUsd);
+  if (driverSpend(rows) + legUsd >= limitUsd) {
     asked.add(holder.pid);
     const r = spawnSync(process.execPath, [driverScript(installPath), "--stop", "--state", statePathOf(dir)], { cwd: dir, env, encoding: "utf8", timeout: 30_000, windowsHide: true });
     // 3: it ended on its own.
@@ -223,15 +248,17 @@ function mergeSettings(theirs, ours) {
 // are merged into a --settings the caller passed, because the CLI keeps only one.
 function launch(configPath, argv) {
   const { real, settings, tracing, log } = JSON.parse(readFileSync(configPath, "utf8"));
-  const env = tracing ? { ...withoutTracing(process.env), ...tracing[process.env.DEVCYCLE_DRIVE_TOKEN ? "driven" : "leg"] } : process.env;
+  const traced = tracing?.[process.env.DEVCYCLE_DRIVE_TOKEN ? "driven" : "leg"];
+  const env = traced ? { ...withoutTracing(process.env), ...traced } : process.env;
+  const ours = traced ? { ...settings, env: traced } : settings;
   const args = [...argv];
   if (args.includes("-p") || args.includes("--print")) {
     const at = args.indexOf("--settings");
-    if (at === -1) args.unshift("--settings", JSON.stringify(settings));
+    if (at === -1) args.unshift("--settings", JSON.stringify(ours));
     else {
       const given = args[at + 1];
       const theirs = JSON.parse(given.trimStart().startsWith("{") ? given : readFileSync(given, "utf8"));
-      args[at + 1] = JSON.stringify(mergeSettings(theirs, settings));
+      args[at + 1] = JSON.stringify(mergeSettings(theirs, ours));
     }
     appendFileSync(log, JSON.stringify({ driven: Boolean(process.env.DEVCYCLE_DRIVE_TOKEN) }) + "\n");
   }
@@ -331,18 +358,16 @@ function driveSessions({ run, ticket, dir, out, budgetUsd, claude, installed, pl
   const runsDir = join(out, "runs");
   const launcherDir = join(out, "launcher");
   const settings = cycleSettings({ path: run.path, plugins });
-  const env = installLauncher({
-    dir: launcherDir, real: claude, settings,
-    tracing: { leg: tracingEnv(port), driven: drivenTracingEnv(port) },
-    env: { ...withoutTracing(legEnv(process.env, runsDir)), ...tracingEnv(port) },
-  });
-  const driverEnv = Object.fromEntries(Object.entries(env).filter(([key]) => key !== "CLAUDE_CODE_SESSION_ID"));
+  const tracing = { leg: pinnedTracing(tracingEnv(port)), driven: pinnedTracing(drivenTracingEnv(port)) };
+  const env = installLauncher({ dir: launcherDir, real: claude, settings, tracing, env: { ...withoutTracing(legEnv(process.env, runsDir)), ...tracing.leg } });
+  // A driven session is traced by the launcher alone, which gives it the --settings that pin the variables.
+  const driverEnv = Object.fromEntries(Object.entries(withoutTracing(env)).filter(([key]) => key !== "CLAUDE_CODE_SESSION_ID"));
   const pollMs = Number(process.env.DEVCYCLE_DRIVE_POLL_MS) || DRIVER_POLL_MS;
   const supervised = { installPath: installed.installPath, dir, runsDir, env: driverEnv, pollMs };
   const head = () => spawnSync("git", ["-C", dir, "rev-parse", "HEAD"], { encoding: "utf8", windowsHide: true }).stdout.trim();
   const base = head();
   const durations = [];
-  let legsUsd = 0;
+  // The driver spend already given to the leg loop.
   let counted = 0;
   let lastLeg = null;
   let startTried = false;
@@ -350,17 +375,17 @@ function driveSessions({ run, ticket, dir, out, budgetUsd, claude, installed, pl
   let startedAfterThisLeg = false;
 
   const spawnLeg = ({ prompt, resume, maxBudgetUsd }) => {
-    const args = legArgs({ prompt, resume, pluginDir: null, settings, model, effort, maxBudgetUsd });
-    const unwatch = run.path === "plain" ? () => {} : watchDriver({ ...supervised, limitUsd: budgetUsd - legsUsd });
+    const args = legArgs({ prompt, resume, pluginDir: null, settings: { ...settings, env: tracing.leg }, model, effort, maxBudgetUsd });
+    // The cap is what is left of the budget, for this leg and a driver beside it together.
+    const unwatch = run.path === "plain"
+      ? () => {}
+      : watchDriver({ ...supervised, limitUsd: counted + maxBudgetUsd, legBaseUsd: sessionSpend(dir, recordRows(runsDir)) });
     lastLeg = null;
     let stdout;
     try {
       stdout = spawnClaude(claude, args, { cwd: dir, env });
     } catch (err) {
-      if (err.killed) {
-        durations.push({ durationMs: null, durationApiMs: null });
-        legsUsd += maxBudgetUsd;
-      }
+      if (err.killed) durations.push({ durationMs: null, durationApiMs: null });
       throw err;
     } finally {
       unwatch();
@@ -368,19 +393,18 @@ function driveSessions({ run, ticket, dir, out, budgetUsd, claude, installed, pl
     writeFileSync(join(out, `leg-${durations.length + 1}.jsonl`), stdout);
     lastLeg = parseLeg(stdout);
     durations.push({ durationMs: lastLeg.durationMs, durationApiMs: lastLeg.durationApiMs });
-    legsUsd += lastLeg.costUsd ?? maxBudgetUsd;
     return stdout;
   };
 
   // What the driven sessions cost since the last call, after any driver this run has is gone.
-  const settle = () => {
+  const settle = (leftUsd) => {
     startedAfterThisLeg = false;
     const sound = lastLeg !== null && !lastLeg.isError && !lastLeg.limit;
     if (sound && run.path === "full" && !startTried && waitsOnDriver(readIfThere(statePathOf(dir))) && !driverEverStarted(dir, runsDir)) {
       startTried = true;
       startedByRunner = startedAfterThisLeg = startDriver(supervised);
     }
-    awaitDriver({ ...supervised, limitUsd: budgetUsd - legsUsd });
+    awaitDriver({ ...supervised, limitUsd: counted + leftUsd });
     const total = driverSpend(recordRows(runsDir));
     const since = total - counted;
     counted = total;
@@ -419,10 +443,12 @@ function keepRun({ dir, out, baseSha, rows, driven }) {
     writeDiff(dir, baseSha, out);
     const collected = collectSessions({ rows, legs: driven.legs, out });
     const costKnown = collected.sessions > 0 && collected.sessionsWithCostState === collected.sessions;
+    // A leg that died wrote no cost-state, so a record an earlier leg of its session left would drop what it was charged.
+    const recorded = costKnown && !(driven.legs.some((l) => l.charged) && reported > collected.costStateUsd);
     return {
       ...driven,
-      usd: costKnown ? collected.costStateUsd : reported,
-      usdSource: costKnown ? "cost-state" : "legs-and-driver",
+      usd: recorded ? collected.costStateUsd : reported,
+      usdSource: recorded ? "cost-state" : "legs-and-driver",
       sessions: collected.sessions,
       sessionsWithCostState: collected.sessionsWithCostState,
     };
@@ -603,6 +629,14 @@ function estimateText({ runs, totalUsd, budget, passId, token }) {
   ].join("\n");
 }
 
+// Why a run's dollars are not Claude Code's own record of them.
+function costNote(o) {
+  if (o.usdSource !== "legs-and-driver") return null;
+  if (o.legs.some((l) => l.charged)) return "a leg never reported its cost and was charged its spend cap, so the dollars are what the legs and the driver count";
+  if (o.sessions === null) return null;
+  return `no cost-state record for ${o.sessions - o.sessionsWithCostState} of ${o.sessions} sessions, so the dollars are what the legs and the driver reported`;
+}
+
 function outcomeLine(o, run) {
   if (o.outcome === "dropped") return `${o.id} ${o.path}: dropped, its expected $${run.expectedUsd.toFixed(2)} no longer fit the budget`;
   const spend = o.legsUsd === null ? "" : ` (legs $${o.legsUsd.toFixed(2)}, driver $${o.driverUsd.toFixed(2)})`;
@@ -612,9 +646,7 @@ function outcomeLine(o, run) {
     o.legTraced === false ? "no spans arrived from a leg session" : null,
     o.driverTraced === false ? "no spans arrived from a driver session" : null,
     o.spanWriteError ? `the span collector could not write every span: ${o.spanWriteError.slice(0, 200)}` : null,
-    o.usdSource === "legs-and-driver" && o.sessions !== null
-      ? `no cost-state record for ${o.sessions - o.sessionsWithCostState} of ${o.sessions} sessions, so the dollars are what the legs and the driver reported`
-      : null,
+    costNote(o),
     o.question ? `unanswered: ${o.question.slice(0, 200)}` : null,
     o.error ? `error: ${o.error.slice(0, 200)}` : null,
   ].filter(Boolean);
@@ -672,7 +704,7 @@ const bashCalls = (file) =>
     .map((block) => block.id)).size;
 
 // One session on the benchmark's leg loop, its stream kept in `log`. Its times are unknown unless it ran whole in one leg.
-function overheadSession({ claude, cwd, env, budgetUsd, log }) {
+function overheadSession({ claude, cwd, env, settings, budgetUsd, log }) {
   let spawned = 0;
   let calls = 0;
   let times = null;
@@ -680,7 +712,7 @@ function overheadSession({ claude, cwd, env, budgetUsd, log }) {
     prompt: OVERHEAD_PROMPT, answers: [], budgetUsd, legCap: 1, sleep: waitForReset("overhead"),
     classify: ({ leg }) => ({ verdict: leg.isError ? "error" : "end:done", error: leg.isError ? leg.text : null }),
     spawnLeg: ({ prompt, resume, maxBudgetUsd }) => {
-      const args = legArgs({ prompt, resume, pluginDir: null, settings: {}, model: OVERHEAD_MODEL, maxBudgetUsd });
+      const args = legArgs({ prompt, resume, pluginDir: null, settings, model: OVERHEAD_MODEL, maxBudgetUsd });
       const stdout = spawnClaude(claude, args, { cwd, env });
       spawned += 1;
       writeFileSync(log, stdout);
@@ -703,7 +735,8 @@ function overheadPairs({ claude, passDir, budget, pairs }) {
   try {
     const cwd = makeTempDir("cycle-bench-overhead-");
     const off = withoutTracing(legEnv(process.env, runsDir));
-    const env = { off, on: { ...off, ...tracingEnv(collector.port) } };
+    const tracing = pinnedTracing(tracingEnv(collector.port));
+    const sessions = { off: { env: off, settings: {} }, on: { env: { ...off, ...tracing }, settings: { env: tracing } } };
     const runs = Array.from({ length: pairs }, (_, i) => ({ id: `pair-${i + 1}`, expectedUsd: 2 * OVERHEAD_SESSION_USD }));
     runAll({ runs, budget }, {
       runOne: (_, { budgetUsd }) => {
@@ -713,7 +746,7 @@ function overheadPairs({ claude, passDir, budget, pairs }) {
         let usd = 0;
         for (const mode of order) {
           const log = join(passDir, `pair-${measured.length + 1}-${mode}.jsonl`);
-          legs[mode] = overheadSession({ claude, cwd, env: env[mode], budgetUsd: budgetUsd - usd, log });
+          legs[mode] = overheadSession({ claude, cwd, ...sessions[mode], budgetUsd: budgetUsd - usd, log });
           usd += legs[mode].usd;
         }
         const calls = legs.off.calls === legs.on.calls && legs.off.calls > 0 ? legs.off.calls : null;

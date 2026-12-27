@@ -178,6 +178,7 @@ if (args[1].startsWith("Run these")) {
   return;
 }
 log({ args, path0: process.env.PATH.split(require("node:path").delimiter)[0], envFile: process.env.CLAUDE_ENV_FILE, telemetry });
+const resumed = args.includes("--resume");
 // CB_SPANS=none exports nothing; CB_SPANS=unwritable leaves the collector unable to write what it is sent.
 if (process.env.CB_SPANS === "unwritable") {
   const spans = join(process.env.DEVCYCLE_RUNS_DIR, "..", "spans.jsonl");
@@ -188,7 +189,51 @@ if (process.env.CB_SPANS !== "none") sendSpan("leg");
 if (process.env.CB_BREAK === "collector") mkdirSync(join(process.env.DEVCYCLE_RUNS_DIR, "..", "..", "b", "spans.jsonl"), { recursive: true });
 const sleep = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 mkdirSync(".devcycle", { recursive: true });
-const mode = args[1] === "/devcycle:continue" ? "done" : process.env.CB_LEG;
+const answer = (total) => console.log(JSON.stringify({ type: "result", session_id: "sid-1", total_cost_usd: total, result: "ok", is_error: false, duration_ms: 9000, duration_api_ms: 4000 }));
+const projectDir = (name) => {
+  const dir = join(process.env.CLAUDE_CONFIG_DIR, "projects", name);
+  mkdirSync(dir, { recursive: true });
+  return dir;
+};
+const costState = (...totals) => writeFileSync(join(projectDir("-fake"), "sid-1.jsonl"), totals.map((totalCostUSD) => JSON.stringify({ type: "cost-state", sessionId: "sid-1", totalCostUSD }) + "\\n").join(""));
+// $8 of Opus output in the session's transcript, under the clone's own project directory, as a running session has it.
+const spend = () => writeFileSync(join(projectDir(process.cwd().replace(/[^A-Za-z0-9]/g, "-")), "sid-1.jsonl"), JSON.stringify({ type: "assistant", sessionId: "sid-1", timestamp: new Date().toISOString(), message: { id: "m1", role: "assistant", model: "claude-opus-5-6", usage: { input_tokens: 0, output_tokens: 400000 }, content: [] } }) + "\\n");
+const executing = () => writeFileSync(".devcycle/state.md", "- stage: execution\\n- drive: auto model=m effort=high\\n- knobs: drivePlugins=all\\n- handoff: pending 2026-12-26T10:00:00Z\\n");
+const asking = () => writeFileSync(".devcycle/state.md", "- stage: scoping\\n- handoff: pending 2026-12-26T10:00:00Z\\n");
+const driveHere = () => {
+  spawnSync(process.execPath, [join(process.env.CB_PLUGIN, "scripts", "drive-execution.mjs"), "--state", join(process.cwd(), ".devcycle", "state.md"), "--detach"]);
+  // By pid, not by the lock file: Windows ends a signalled process without letting it remove the file.
+  const { pid } = JSON.parse(readFileSync(".devcycle/drive.lock", "utf8"));
+  const alive = () => { try { process.kill(pid, 0); return true; } catch { return false; } };
+  for (let i = 0; i < 100 && alive(); i++) sleep(100);
+  appendFileSync(process.env.CB_LOG, JSON.stringify({ driverEndedDuringLeg: !alive() }) + "\\n");
+};
+let mode = args[1] === "/devcycle:continue" ? "done" : process.env.CB_LEG;
+// The first leg asks a gate; its resume commits and, as the CLI does, reports the session's running total.
+if (mode === "ask-then-commit") {
+  if (!resumed) { asking(); answer(0.25); return; }
+  spawnSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "--quiet", "--allow-empty", "-m", "fix: change"]);
+  answer(0.5);
+  return;
+}
+// The first leg spends $4 and asks; its resume dies after it started, with no result.
+if (mode === "die-on-resume") {
+  if (resumed) { console.log(JSON.stringify({ type: "system", subtype: "init", session_id: "sid-1" })); return; }
+  costState(4);
+  asking();
+  answer(4);
+  return;
+}
+if (mode === "spend-then-drive") {
+  if (!resumed) { spend(); executing(); driveHere(); answer(0.25); return; }
+  mode = "done";
+}
+if (mode === "ask-then-drive") {
+  const stage = existsSync(".devcycle/state.md") ? readFileSync(".devcycle/state.md", "utf8") : null;
+  if (stage === null) { spend(); asking(); answer(0.25); return; }
+  if (stage.includes("scoping")) { executing(); driveHere(); answer(0.5); return; }
+  mode = "done";
+}
 if (mode === "done") {
   writeFileSync(".devcycle/state.md", "- stage: done\\n");
 } else if (mode === "commit") {
@@ -196,30 +241,20 @@ if (mode === "done") {
   writeFileSync(".devcycle/state.md", "- stage: done\\n- run: 0123456789abcdef\\n- handoff: ready 2026-12-26T10:00:00Z\\n");
   writeFileSync("a.txt", "changed\\n");
   spawnSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "--quiet", "-am", "fix: change"]);
-  const project = join(process.env.CLAUDE_CONFIG_DIR, "projects", "-fake");
-  mkdirSync(project, { recursive: true });
-  const cost = (totalCostUSD) => JSON.stringify({ type: "cost-state", sessionId: "sid-1", totalCostUSD });
-  writeFileSync(join(project, "sid-1.jsonl"), cost(0.5) + "\\n" + cost(1.5) + "\\n");
+  costState(0.5, 1.5);
   const runs = join(process.env.DEVCYCLE_RUNS_DIR, "repo-slug");
   mkdirSync(runs, { recursive: true });
   writeFileSync(join(runs, "0123456789abcdef.jsonl"), JSON.stringify({ kind: "session", sessionHash: createHash("sha256").update("sid-1").digest("hex") }) + "\\n");
 } else {
-  writeFileSync(".devcycle/state.md", "- stage: execution\\n- drive: auto model=m effort=high\\n- knobs: drivePlugins=all\\n- handoff: pending 2026-12-26T10:00:00Z\\n");
-  if (mode === "driver-in-leg") {
-    spawnSync(process.execPath, [join(process.env.CB_PLUGIN, "scripts", "drive-execution.mjs"), "--state", join(process.cwd(), ".devcycle", "state.md"), "--detach"]);
-    // By pid, not by the lock file: Windows ends a signalled process without letting it remove the file.
-    const { pid } = JSON.parse(readFileSync(".devcycle/drive.lock", "utf8"));
-    const alive = () => { try { process.kill(pid, 0); return true; } catch { return false; } };
-    for (let i = 0; i < 100 && alive(); i++) sleep(100);
-    appendFileSync(process.env.CB_LOG, JSON.stringify({ driverEndedDuringLeg: !alive() }) + "\\n");
-  }
+  executing();
+  if (mode === "driver-in-leg") driveHere();
 }
-console.log(JSON.stringify({ type: "result", session_id: "sid-1", total_cost_usd: 0.25, result: "ok", is_error: false, duration_ms: 9000, duration_api_ms: 4000 }));
+answer(0.25);
 `;
 
 // A fake installed driver: `--detach` leaves a process holding the drive lock, which starts one session
 // and one command through whatever `claude` its PATH finds, has one driven session in the run record,
-// and costs $100 until it is stopped, or says it gave up after 20 s. CB_DRIVER=complete ends execution
+// and costs $100 (CB_DRIVER_USD) until it is stopped, or says it gave up after 20 s. CB_DRIVER=complete ends execution
 // for $1 instead. `--stop` is the real driver's own.
 const moduleUrl = (relative) => JSON.stringify(pathToFileURL(join(dirname(CLI), relative)).href);
 const fakeDriver = () => `
@@ -234,7 +269,7 @@ const state = args[args.indexOf("--state") + 1];
 const root = dirname(dirname(state));
 const lock = join(root, ".devcycle", "drive.lock");
 const log = (row) => appendFileSync(process.env.CB_LOG, JSON.stringify(row) + "\\n");
-log({ driver: args });
+log({ driver: args, traced: Boolean(process.env.CLAUDE_CODE_ENABLE_TELEMETRY) });
 const pause = () => new Promise((done) => setTimeout(done, 50));
 if (args.includes("--stop")) {
   process.exit(stopDriver(state));
@@ -256,7 +291,7 @@ if (args.includes("--stop")) {
   const complete = process.env.CB_DRIVER === "complete";
   const runs = join(process.env.DEVCYCLE_RUNS_DIR, "repo-slug");
   mkdirSync(runs, { recursive: true });
-  appendFileSync(join(runs, "0123456789abcdef.jsonl"), JSON.stringify({ kind: "drive", sessionHash: "d".repeat(64), costUsd: complete ? 1 : 100 }) + "\\n");
+  appendFileSync(join(runs, "0123456789abcdef.jsonl"), JSON.stringify({ kind: "drive", sessionHash: "d".repeat(64), costUsd: complete ? 1 : Number(process.env.CB_DRIVER_USD ?? 100) }) + "\\n");
   acquireDriveLock(root, { statePath: state, logPath: join(root, ".devcycle", "drive.log") });
   // The test-runner guard wants a fake's marker beside \`claude\`; only the run's own launcher gets one.
   const first = process.env.PATH.split(delimiter)[0];
@@ -352,6 +387,7 @@ test("a driver that no session started is started once by the runner and stopped
   assert.equal(r.status, 0, r.stderr);
   const starts = calls.filter((c) => c.driver?.includes("--detach"));
   assert.equal(starts.length, 1);
+  assert.equal(starts[0].traced, false, "only the launcher traces a driven session, together with its --settings");
   assert.deepEqual(starts[0].driver.slice(2, 5), ["--detach", "--plugins", "all"]);
   assert.equal(calls.some((c) => c.driverGaveUp), false, "the runner stopped the driver");
   assert.ok(calls.some((c) => c.driver?.includes("--stop")), "stopped with the driver's own --stop, not a bare signal");
@@ -369,11 +405,41 @@ test("a driver that runs while its session is still up is stopped at the pass bu
   assert.deepEqual([outcome().outcome, outcome().driverStartedBy], ["budget-stop", "session"]);
 });
 
+test("a leg's own spend counts against the pass budget while its driver runs", () => {
+  const { calls } = benchRun({ path: "full", leg: "spend-then-drive", extraEnv: { CB_DRIVER_USD: "5" } });
+  assert.deepEqual(calls.filter((c) => "driverEndedDuringLeg" in c), [{ driverEndedDuringLeg: true }]);
+  assert.equal(calls.some((c) => c.driverGaveUp), false, "the runner stopped the driver");
+  assert.ok(calls.some((c) => c.driver?.includes("--stop")));
+});
+
+test("spend an earlier leg made is not counted again while a later leg's driver runs", () => {
+  const { calls } = benchRun({ path: "full", leg: "ask-then-drive", budget: "9", extraEnv: { CB_DRIVER: "complete" } });
+  assert.ok(calls.some((c) => c.driver?.includes("--detach")));
+  assert.equal(calls.some((c) => c.driver?.includes("--stop")), false);
+});
+
+test("a resumed leg is counted for its own spend, not the session's running total again", () => {
+  const o = benchRun({ leg: "ask-then-commit" }).outcome();
+  assert.deepEqual([o.outcome, o.legsUsd, o.legs.map((l) => l.costUsd)], ["done", 0.5, [0.25, 0.25]]);
+});
+
+test("a leg that dies on resume stays charged, whatever an earlier leg's cost record says", () => {
+  const { r, outcome } = benchRun({ leg: "die-on-resume", more: [run("b", "plain", 5)] });
+  const o = outcome();
+  assert.deepEqual([o.usd, o.usdSource, o.legsUsd], [10, "legs-and-driver", 10]);
+  assert.match(r.stdout, /^b plain: dropped/m, "the charge leaves nothing for the next run");
+  assert.match(r.stdout, /^a plain: error.*a leg never reported its cost and was charged its spend cap/m);
+});
+
+const settingsOf = (args) => JSON.parse(args[args.indexOf("--settings") + 1]);
+
 test("the driver's own sessions start the real claude with the legs' plugin options", () => {
   const { calls, outcome } = benchRun({ path: "full", leg: "execution" });
-  const settingsOf = (args) => JSON.parse(args[args.indexOf("--settings") + 1]);
   const [session, list] = calls.filter((c) => c.driven).map((c) => c.driven);
-  assert.deepEqual(settingsOf(session), { ...settingsOf(calls[0].args), enabledPlugins: { "other@market": false } });
+  const { env: legTracing, ...legSettings } = settingsOf(calls[0].args);
+  const { env: drivenTracing, ...drivenSettings } = settingsOf(session);
+  assert.deepEqual(drivenSettings, { ...legSettings, enabledPlugins: { "other@market": false } });
+  assert.equal(drivenTracing?.BETA_TRACING_ENDPOINT, `${legTracing?.BETA_TRACING_ENDPOINT}/driven`);
   assert.equal(session.filter((a) => a === "--settings").length, 1);
   assert.deepEqual(list, ["plugin", "list", "--json"], "only a session takes --settings");
   assert.equal(outcome().driverThroughLauncher, true);
@@ -464,8 +530,16 @@ test("every leg is traced to its run's collector, whatever telemetry the caller 
   assert.equal(r.status, 0, r.stderr);
   const { telemetry } = calls[0];
   assert.match(telemetry.OTEL_EXPORTER_OTLP_ENDPOINT ?? "", /^http:\/\/127\.0\.0\.1:\d+$/);
-  assert.deepEqual([telemetry.OTEL_EXPORTER_OTLP_TRACES_ENDPOINT, telemetry.OTEL_LOG_USER_PROMPTS], [undefined, "0"]);
+  const endpoint = telemetry.OTEL_EXPORTER_OTLP_ENDPOINT;
+  assert.deepEqual([telemetry.OTEL_EXPORTER_OTLP_TRACES_ENDPOINT, telemetry.OTEL_LOG_USER_PROMPTS], [`${endpoint}/v1/traces`, "0"]);
   assert.equal(telemetry.ENABLE_BETA_TRACING_DETAILED, "1");
+  // A settings file's env overrides the inherited one, and --settings outranks the user's and the clone's files.
+  const { env } = settingsOf(calls[0].args);
+  assert.deepEqual(
+    [env?.OTEL_EXPORTER_OTLP_ENDPOINT, env?.BETA_TRACING_ENDPOINT, env?.OTEL_EXPORTER_OTLP_TRACES_ENDPOINT, env?.ENABLE_BETA_TRACING_DETAILED],
+    [endpoint, endpoint, `${endpoint}/v1/traces`, "1"],
+  );
+  assert.deepEqual(["USER_PROMPTS", "ASSISTANT_RESPONSES", "TOOL_DETAILS", "TOOL_CONTENT", "RAW_API_BODIES"].map((what) => env?.[`OTEL_LOG_${what}`]), ["0", "0", "0", "0", "0"]);
   assert.deepEqual(spanNames(out), ["leg"]);
   const { legTraced, driverTraced, spanWriteError } = outcome();
   assert.deepEqual([legTraced, driverTraced, spanWriteError], [true, null, null]);
@@ -512,7 +586,10 @@ test("overhead runs each pair with tracing off and on in alternating order and p
   const { r, out, calls } = overheadPass();
   assert.equal(r.status, 0, r.stderr);
   assert.deepEqual(calls.map((c) => c.traced), [false, true, true, false]);
-  for (const { args } of calls) assert.equal(args[args.indexOf("--model") + 1], "claude-haiku-5-5");
+  for (const { args, traced } of calls) {
+    assert.equal(args[args.indexOf("--model") + 1], "claude-haiku-5-5");
+    assert.equal(settingsOf(args).env?.BETA_TRACING_ENDPOINT !== undefined, traced, "a traced session is pinned by its --settings");
+  }
   const o = JSON.parse(readFileSync(join(out, "overhead.json"), "utf8"));
   assert.deepEqual([o.perCallMs, o.pairs, o.usd, o.measured.map((p) => p.calls)], [30, 2, 0.04, [10, 10]]);
   assert.deepEqual(spanNames(out), ["overhead", "overhead"]);

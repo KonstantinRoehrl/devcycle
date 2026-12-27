@@ -33,6 +33,7 @@ export const MAX_LIMIT_WAIT_MS = 6 * 60 * 60_000;
 export const UNREACHABLE_RESUME_PROMPT = "The API could not be reached and is back. Carry on from where you stopped.";
 export const UNREACHABLE_RETRIES = 3;
 export const UNREACHABLE_WAIT_MS = 5 * 60_000;
+// The result text: row `result-failure-fields` of references/platform-sources.md § Facts.
 const UNREACHABLE = /^API Error: Can't reach the API server\b/;
 const sleepSync = (ms) => { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms); };
 
@@ -108,7 +109,7 @@ export function legArgs({ prompt, resume, pluginDir, settings, model, maxBudgetU
 }
 
 // Claude Code flags a turn as an error when auto mode could not check one of its actions, though the turn ran to its end
-// and the session goes on without that action.
+// and the session goes on without that action (row `result-failure-fields` of references/platform-sources.md § Facts).
 const onlyUncheckedActions = ({ subtype, errors }) =>
   subtype === "success" && Array.isArray(errors) && errors.length > 0 && errors.every((e) => String(e).endsWith("[auto_mode_unchecked]"));
 
@@ -152,13 +153,16 @@ const round2 = (n) => Math.round(n * 100) / 100;
  * reached. A usage limit or a lost connection is waited out, a question is answered by resuming its session, and `next` starts a fresh
  * `/devcycle:continue` leg.
  * @param {{prompt: string, answers: {match: string, reply: string, standing?: boolean}[], budgetUsd: number, legCap: number,
- *   classify: (input: {leg: object}) => {verdict: string, error?: string|null}, settle?: () => number,
+ *   classify: (input: {leg: object}) => {verdict: string, error?: string|null}, settle?: (leftUsd: number) => number,
  *   spawnLeg: (args: {prompt: string, resume: string|null, maxBudgetUsd: number}) => string,
  *   sleep?: (ms: number) => void, now?: () => number}} input
- *   `classify` returns `next`, `question`, `error` or `end:<outcome>`. `settle` runs after every spawn and returns the
- *   dollars spent outside the legs since its last call. A leg the usage limit stopped never counts toward `legCap`.
- * @returns {{outcome: string, usd: number, legs: {sessionId: string|null, costUsd: number, denials: number, verdict: string}[],
- *   question: string|null, error: string|null}}
+ *   `classify` returns `next`, `question`, `error` or `end:<outcome>`. `settle` runs after every spawn, is given what the
+ *   legs so far have left of the budget, and returns the dollars spent outside the legs since its last call. A leg the
+ *   usage limit stopped never counts toward `legCap`.
+ * @returns {{outcome: string, usd: number,
+ *   legs: {sessionId: string|null, costUsd: number, denials: number, verdict: string, charged?: true}[],
+ *   question: string|null, error: string|null}} a leg's `costUsd` is its own spend; `charged` marks one that reported
+ *   none, so its cost is the cap it ran under
  */
 export function runLegs({ prompt, answers, budgetUsd, legCap, classify, settle = () => 0, spawnLeg, sleep = sleepSync, now = Date.now }) {
   const legs = [];
@@ -169,25 +173,37 @@ export function runLegs({ prompt, answers, budgetUsd, legCap, classify, settle =
   let limitWaits = 0;
   let unreachableRetries = 0;
   const end = (outcome, question = null, error = null) => ({ outcome, usd: round2(spent), legs, question, error });
+  // A resumed session's `total_cost_usd` counts its earlier legs too (docs/platform-notes.md § (r)), so a leg's own cost
+  // is what that total grew by. A total under the last one cannot be a running total and is counted whole.
+  const sessionTotals = new Map();
+  const ownCost = ({ sessionId, costUsd }) => {
+    const before = resume ? sessionTotals.get(resume) ?? 0 : 0;
+    sessionTotals.set(sessionId, Math.max(before, costUsd));
+    return costUsd >= before ? costUsd - before : costUsd;
+  };
   while (legs.filter((l) => l.verdict !== "rate-limited").length < legCap) {
     if (spent >= budgetUsd) return end("budget-stop");
     // A leg that never reports its cost (killed at --leg-timeout, or ended with no result event) may have spent up to the
     // cap it ran under, so it is charged that cap: real spend stays within the budget however many legs die.
     const cap = Math.max(budgetUsd - spent, MIN_LEG_BUDGET_USD);
+    const settleOutside = () => { spent += settle(budgetUsd - spent); };
     const charged = (sessionId, reason) => {
       spent += cap;
-      legs.push({ sessionId, costUsd: cap, denials: 0, verdict: "error" });
+      legs.push({ sessionId, costUsd: cap, denials: 0, verdict: "error", charged: true });
+      settleOutside();
       return end("error", null, `${reason}; charged its $${cap.toFixed(2)} spend cap`);
     };
     let leg;
     try { leg = parseLeg(spawnLeg({ prompt: next, resume, maxBudgetUsd: cap })); } catch (err) {
-      spent += settle();
-      return err.killed ? charged(null, err.message) : end("error", null, err.message);
+      if (err.killed) return charged(null, err.message);
+      settleOutside();
+      return end("error", null, err.message);
     }
-    spent += settle();
     if (leg.costUsd === null) return charged(leg.sessionId, "the leg ended with no result event");
-    spent += leg.costUsd;
-    const record = (verdict) => legs.push({ sessionId: leg.sessionId, costUsd: leg.costUsd, denials: leg.denials, verdict });
+    const costUsd = ownCost(leg);
+    spent += costUsd;
+    settleOutside();
+    const record = (verdict) => legs.push({ sessionId: leg.sessionId, costUsd, denials: leg.denials, verdict });
     if (leg.limit) {
       record("rate-limited");
       const waitMs = leg.limit.resetAt === null ? null : resetWaitMs(leg.limit.resetAt, now());
