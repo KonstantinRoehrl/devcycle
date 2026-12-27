@@ -37,7 +37,7 @@ changes what is built beyond the request: that one is **Open for you**.
 A delegated brainstorm always writes the design document, upstream's short design included.
 Once its checks have passed, run
 `node "${CLAUDE_PLUGIN_ROOT}/scripts/spec-claims.mjs" approve --delegated --spec <spec-path> --state .devcycle/state.md`.
-The form without `--delegated` records the user's approval, so run it only on the user's own answer.
+Without `--delegated` it records the user's approval, so run that only on their own answer.
 After an edit to the spec while brainstorm is open, repeat the checks and this call. Once planning has
 started only the user approves a changed spec, and the stage never moves back to make the call possible.
 
@@ -46,18 +46,18 @@ that the agent approved the spec. A recommended clear is not covered: the sessio
 
 ## The plan question
 
-In planning, a change to the spec stops the work: ask the user to approve the changed spec, then run
-the call above without `--delegated`.
+A changed or unapproved spec stops the work: ask the user to approve it, then run
+`node "${CLAUDE_PLUGIN_ROOT}/scripts/spec-claims.mjs" approve --spec <spec-path> --state .devcycle/state.md`.
 
 Before the planning boundary, ask ONE AskUserQuestion that gives the plan's path, says who approved the
 spec and lists the entries of `## Decided for you`: **Approve the plan** · **Change something** ·
 **Stop here**. On approval run
 `node "${CLAUDE_PLUGIN_ROOT}/scripts/spec-claims.mjs" approve-plan --plan <plan-path> --state .devcycle/state.md`.
-Any later edit to the plan before execution needs the question again. An Other answer appends `user-correction-at-gate`, on the terms `references/ledger.md` states.
+A later plan edit before execution needs the question again. An Other answer appends `user-correction-at-gate`, on the terms `references/ledger.md` states.
 
 ## A refused start
 
-`scripts/stage-boundary.mjs`, `scripts/stage-entry.mjs` and `scripts/wave-setup.mjs` refuse execution
-with a reason that starts `delegated cycle:`. Ask what it names, the plan question or the spec approval,
-record the answer with its call above, and run the refused call again. A driven session stops with it
-instead, and the session that answers the stop asks.
+If execution is refused with `delegated cycle:`, ask what the reason names, as
+`node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/delegated-approval.md the-plan-question`
+prints, record the answer with its call, and rerun the refused one. A driven session stops instead,
+and the answering session asks.
