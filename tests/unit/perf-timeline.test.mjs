@@ -7,6 +7,7 @@ import { fileURLToPath } from "node:url";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { hashSession } from "../../scripts/run-record.mjs";
 import { buildTimeline, classifyCommand, loadRun, loadSessions } from "../../scripts/perf-timeline.mjs";
+import { testWidth } from "../../scripts/test-width.mjs";
 import { DEFINITIONS } from "../../scripts/perf-mine.mjs";
 import { LEVERS, criticalPath, namedLevers, savedBy } from "../../scripts/perf-path.mjs";
 import { traceEvents } from "../../scripts/perf-trace.mjs";
@@ -290,6 +291,39 @@ test("commands are classed by what they run", () => {
     ["P=/repo; node $P/scripts/task-verdict.mjs", "other shell"],
     [`node ${PLUGIN}/scripts/task-dispatch.mjs --capture-cmd "node --test tests/unit/a.test.mjs"`, "devcycle script"],
     [`node ${PLUGIN}/scripts/fix-round-gate.mjs --round 1 --plan p.md`, "gate"],
+  ]) assert.equal(classifyCommand(command), label, command);
+});
+
+test("the label and the width agree on what a test run is", () => {
+  for (const command of [
+    "env -u DRIVE node --test a.test.mjs",
+    "( node --test a.test.mjs )",
+    "(cd web && rtk proxy node --test a.test.mjs)",
+    "/usr/bin/time -p node --test a.test.mjs",
+    "/usr/bin/timeout 280 npx playwright test",
+    "caffeinate -is npm test",
+    "git diff --name-only | xargs env -u DRIVE node --test",
+    "npm --prefix web test",
+    "pnpm --filter web test",
+    "npm run test-e2e",
+    "npx mocha",
+    "npx ng test",
+    "bunx vitest run",
+    "claude plugin test .",
+    "make test",
+    "xcodebuild test",
+  ]) {
+    assert.equal(classifyCommand(command), "tests and builds", command);
+    assert.notEqual(testWidth(command), "none", command);
+  }
+  // A command that runs no test keeps the label it had.
+  for (const [command, label] of [
+    ["npx playwright install", "tests and builds"],
+    ["make", "tests and builds"],
+    ["env -u DRIVE npm run build", "other shell"],
+    ["npm --prefix web run build", "other shell"],
+    ["command -v pytest", "other shell"],
+    ["(sleep 60)", "other shell"],
   ]) assert.equal(classifyCommand(command), label, command);
 });
 

@@ -10,7 +10,7 @@ import { hashSession } from "./run-record.mjs";
 import { SYNTHETIC_MODEL, contextDepth, lastUsageOf } from "./depth-probe.mjs";
 import { PLUGIN_SCRIPT_RE, isUserPrompt, loadAsOf, readSession, rowsAsOf, runSessions, unionWindows, withPluginPaths } from "./perf-mine.mjs";
 import { shellHazards, shellSegments } from "./shell-words.mjs";
-import { testWidth } from "./test-width.mjs";
+import { isTestRun, testWidth } from "./test-width.mjs";
 
 const TRANSCRIPT_TYPES = new Set(["user", "assistant", "api-request", "attachment", "queue-operation"]);
 const GATE_SCRIPTS = new Set(["capture-evidence", "task-verdict", "task-commit", "base-proof", "fix-round-gate"]);
@@ -22,14 +22,12 @@ const WAITING_FLAGS = new Set(["--await", "--wait"]);
 const BEFORE_COMMAND = new Set(["do", "then", "else", "if", "elif", "while", "until", "!", "time", "nohup", "env"]);
 const CI_RE = /^gh (run (watch|view|list)|pr checks)\b/;
 const POLL_RE = /^(sleep\b|tail (.* )?-[a-zA-Z]*f\b)/;
-const TEST_RES = [
-  /^(npm|pnpm|yarn|bun) (run )?(test|build|lint|typecheck|check)\b/,
-  /^node (.* )?--test\b/,
+// Builds and checks, which count with the test runs; what a test run is, test-width.mjs says.
+const BUILD_RES = [
+  /^(npm|pnpm|yarn|bun) (run )?(build|lint|typecheck|check)\b/,
   /^node scripts\/(validate|ablate|[\w-]+-check)\.mjs\b/,
-  /^(npx )?(pytest|jest|vitest|tsc|eslint|playwright|make|mvn|gradle|gradlew|xcodebuild)\b/,
-  /^(go|cargo|swift|dotnet|flutter) (test|build|vet|check|clippy)\b/,
-  /^python3? -m (pytest|unittest)\b/,
-  /^claude plugin test\b/,
+  /^(npx )?(tsc|eslint|playwright|make|mvn|gradle|gradlew|xcodebuild)\b/,
+  /^(go|cargo|swift|dotnet|flutter) (build|vet|check|clippy)\b/,
 ];
 const TOOL_LABELS = {
   Read: "read", Grep: "read", Glob: "read", Write: "edit", Edit: "edit", NotebookEdit: "edit",
@@ -61,14 +59,16 @@ const pluginCalls = (segments) => segments.flatMap((words) => words.flatMap((wor
 
 /** What a shell command spends its time on, as one fixed label. */
 export function classifyCommand(command) {
-  const segments = shellSegments(withPluginPaths(command)).map(commandOf);
+  const typed = shellSegments(withPluginPaths(command));
+  const segments = typed.map(commandOf);
   const scripts = pluginCalls(segments);
   if (scripts.some(({ words }) => words.some((w) => WAITING_FLAGS.has(w)))) return "poll";
   if (scripts.some(({ name }) => GATE_SCRIPTS.has(name))) return "gate";
   const lines = segments.map(([head = "", ...rest]) => [basename(head), ...rest].join(" "));
   if (lines.some((line) => CI_RE.test(line))) return "ci";
   // A test command quoted to a devcycle script is that script's argument, not a run.
-  if (lines.some((line) => !PLUGIN_SCRIPT_RE.test(line) && TEST_RES.some((re) => re.test(line)))) return "tests and builds";
+  const testsOrBuilds = (line, i) => isTestRun(typed[i]) || BUILD_RES.some((re) => re.test(line));
+  if (lines.some((line, i) => !PLUGIN_SCRIPT_RE.test(line) && testsOrBuilds(line, i))) return "tests and builds";
   if (lines.some((line) => POLL_RE.test(line))) return "poll";
   return scripts.length ? "devcycle script" : "other shell";
 }

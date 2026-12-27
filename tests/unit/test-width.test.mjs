@@ -35,6 +35,34 @@ test("files, folders of the suite, name filters and lists the shell fills in are
   ]);
 });
 
+test("a test run is found behind wrappers, their options and the brackets of a group", () => {
+  cases("whole", [
+    "env -u DRIVE node --test tests/unit/*.test.mjs",
+    "( node --test tests/unit/*.test.mjs )",
+    "/usr/bin/time -p npm test",
+    "/usr/bin/timeout -k 5 280 npx playwright test",
+    "caffeinate -is npm test",
+    "npm --prefix web test",
+    "npx ng test",
+    "npx mocha",
+    "bunx vitest run",
+    "claude plugin test .",
+    "make test",
+    "xcodebuild -scheme App test",
+  ]);
+  cases("named", [
+    "(node --test a.test.mjs)",
+    "(cd web && rtk proxy node --test a.test.mjs)",
+    "/usr/bin/time -p node --test a.test.mjs",
+    "npm run test-e2e",
+    "pnpm --filter web test",
+    // What a pipe hands to xargs is a list the shell fills in.
+    "git diff --name-only | xargs env -u DRIVE node --test",
+    "cat list.txt | xargs -n 1 pytest",
+  ]);
+  cases("none", ["command -v pytest", "xargs grep test", "make build", "(npm run build)"]);
+});
+
 test("a command that runs no test has no width, one that only names a test file or quotes a run included", () => {
   cases("none", [
     "npm run build",
