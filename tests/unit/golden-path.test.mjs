@@ -1436,6 +1436,11 @@ test("surfaceFiles reaches every shipped skills/<id>/SKILL.md", () => {
   assert.ok(surfaceFiles().every((p) => existsSync(join(root, p))), "surfaceFiles() lists a path that does not exist");
 });
 
+// `--set` replaces the whole row, so it would drop the `(cut from <base> at <sha>)` annotation.
+test("no surface file has a boundary call overwrite the branch row", () => {
+  assert.deepEqual(surfaceFiles().filter((p) => /--set ['"]?branch=/.test(read(p))), []);
+});
+
 // `references/stages.json` is the single owner of the stage → playbook mapping; a command that
 // follows it reaches every playbook it routes to, exactly as if it named the path inline.
 const resumePlaybooks = () => [...stageEntries().values()].filter((entry) => entry.startsWith("playbooks/"));
