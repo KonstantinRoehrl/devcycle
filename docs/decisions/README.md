@@ -25,6 +25,12 @@ On-device is left out: the sample shows about half an hour there beyond one deli
 
 **Supersedes** the one-gate rule of 2026-10-13 — Unattended execution, for rows carrying `through=finish`. The rest of that entry stands.
 
+Naming the three boundaries in `references/handoff.md` raises one ceiling:
+
+```text
+budget: context-budget.json playbooks/executing-waves.md 115897
+```
+
 ## 2026-12-27 — One call per dispatch step, with the verdict in its own process (#811)
 
 **Decision:** `scripts/task-next.mjs` is the coordinator's one call after each Agent call. It runs the intake itself and starts the verdict as a detached process (`scripts/verdict-step.mjs`), one per checkout, which later calls read.

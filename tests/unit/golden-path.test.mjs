@@ -638,7 +638,7 @@ test("delegation/boundary-stop — the context action has three values and the r
   const t = read("references/handoff.md");
   assert.ok(t.includes("`Continue`, `Clear + /devcycle:continue`, `Fresh session`"), "the action enum changed");
   assert.ok(t.includes("| wave → wave (within execution) | Reset rule ("), "the walked wave boundary is no longer the reset rule's");
-  assert.ok(t.includes("| execution → branch-review | Reset rule |"), "the execution → branch-review row is the reset rule's");
+  assert.ok(t.includes("| execution → branch-review | Reset rule ("), "the execution → branch-review row is the reset rule's");
   assert.ok(hasHeading("references/handoff.md", "The ceiling overrides the table"));
   assert.ok(hasHeading("references/handoff.md", "Await the context action — never run past a recommended compact or clear"));
   assert.match(t, /--ready --action <clear\|fresh\|continue> --completed '<stage>' \[--rule table\]/);
@@ -1077,7 +1077,7 @@ test("#813: a round cut off among its fixes is finished before the re-review, an
 test("#813: a driven branch review stops for every question it has no rule for", () => {
   const driven = (sectionText(read("playbooks/reviewing-the-branch.md"), "in-a-driven-session") ?? "").replace(/\s+/g, " ");
   for (const stop of [/`needs-user` stop/, /cap is reached with a blocking finding open/, /`review cap reached:`/, /lens fails its second attempt/,
-    /refutation answer is refused a second time/, /fix comes back blocked/, /fix fails its gate a third time/])
+    /refutation answer is refused a second time/, /fix comes back blocked/, /fix turns its round's gate red a third time/, /gate answers `unrunnable`/])
     assert.match(driven, stop);
   assert.match(driven, /Before repeating[^.]*read the user's answer[^.]*`event=user-decision`/, "a recorded answer is not read before the step repeats");
 });
@@ -1185,7 +1185,7 @@ test("branch review applies the checklist's applicability rule, and its own bloc
   assert.ok(handoff.includes("`branch-review → finish (no rendered surface)`"), "the skip boundary no longer names its reset rule row");
 
   assert.ok(
-    read("references/handoff.md").includes("| branch-review → finish (no rendered surface) | Reset rule |"),
+    read("references/handoff.md").includes("| branch-review → finish (no rendered surface) | Reset rule ("),
     "the skip boundary's row is gone"
   );
 
@@ -3142,7 +3142,7 @@ test("single scales to the diff: the combined lens plan is documented where sing
 test("a resume names its stage on the session row, and the handoff cites the branch-review bias control", () => {
   const cont = read("commands/continue.md");
   assert.ok(cont.includes('--kind session --sessionId "$CLAUDE_CODE_SESSION_ID" --stage <the state file\'s stage:>'));
-  assert.ok(cont.includes('--kind session --sessionId "$CLAUDE_CODE_SESSION_ID" --stage execution'));
+  assert.ok(cont.includes('--kind session --sessionId "$CLAUDE_CODE_SESSION_ID" --stage <state.stage>'));
   assert.ok(citesPath("references/handoff.md", "playbooks/reviewing-code.md"), "handoff.md must cite the playbook that owns the branch-review bias control");
 });
 

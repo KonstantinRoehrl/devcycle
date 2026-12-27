@@ -114,8 +114,7 @@ Before answering one whose rule is `references/resume.md` § The state file, pri
 - `formatQuestion` or `formatReport` → step 2a's format lines, first; an answer re-runs this script with `--format-answer`.
 - Otherwise append this session's row as its own Bash call, never folded into another command —
   the hooks module joins a session to its run only on a main-loop call carrying `--kind session`:
-  `node ${CLAUDE_PLUGIN_ROOT}/scripts/run-record.mjs append --run <state.run> --kind session --sessionId "$CLAUDE_CODE_SESSION_ID" --stage execution`;
-  past execution, put `state.stage` where that says `execution`.
+  `node ${CLAUDE_PLUGIN_ROOT}/scripts/run-record.mjs append --run <state.run> --kind session --sessionId "$CLAUDE_CODE_SESSION_ID" --stage <state.stage>`.
 - `knobDrift` lines with `state.knobsDeclined` false → step 2b's knob-change question;
   `state.knobsLine` null → write `- knobs:` from the fresh line, as step 2b says.
 - `branch.verdict` `switch-needed`, `integration` or `elsewhere` → step 4's rules; `elsewhere`'s gate and its

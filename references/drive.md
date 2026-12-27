@@ -117,7 +117,7 @@ Accepting a blocking review finding is not offered: the review has no such rule.
 | `plugin-updated` | The stop's `detail`, with **Restart unattended** first. A session still on the old code would start another old driver, so the detail says to restart Claude Code before answering. Never settled: it must not restart on its own. |
 | `cycle-format` | The stop's `detail`, with **Restart unattended** first once its cause is fixed. `references/resume.md` § The format row says what each message asks for. Never settled. |
 | `stopped` | **Resume unattended** first. The user stopped the run with `--stop` or `/devcycle:stop`; it never restarts unasked. When `state.stopped` is set, the question also names its `position` and each `left` entry. |
-| `stalled`, `no-progress`, `environment`, any unlisted | The stop's `detail` (`stalled`: the last session's text; `no-progress`: two restarts in a row added no ledger line beyond a dispatch's start or ending), with **Restart unattended** first. |
+| `stalled`, `no-progress`, `environment`, any unlisted | The stop's `detail` (`stalled`: the last session's text; `no-progress`: two runs in a row, restarts included, made no progress, as `docs/playbooks/executing-waves/unattended.md` § Usage limits, failures and silent sessions counts it), with **Restart unattended** first. |
 
 Append each record as one ledger line with `ref=.devcycle/state.md`, in the shape `node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/ledger.md the-event-line`
 prints. **Resume unattended**, **Restart unattended**, a settled stop and an answered `needs-user`

@@ -198,7 +198,8 @@ naming the finding or lens, with no `--task`:
 - The cap is reached with a blocking finding open. Write the report first; the detail opens
   `review cap reached:`.
 - A lens fails its second attempt, or the refutation answer is refused a second time.
-- A fix comes back blocked, or the same finding's fix fails its gate a third time.
+- A fix comes back blocked, or the same finding's fix turns its round's gate red a third time.
+- A round's gate answers `unrunnable`; the detail gives its `reason`.
 
 Before repeating a step an earlier session stopped at, read the user's answer: the newest
 `event=user-decision` line of `task=branch` or `task=drive`.

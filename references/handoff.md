@@ -102,9 +102,9 @@ fixed row gives its own; a `Reset rule` row takes the one the reset rule picks, 
 | brainstorm → planning (spec approved) | Reset rule |
 | planning → execution (plan approved) | Reset rule |
 | wave → wave (within execution) | Reset rule (unattended: the driver's next session is the clear, never the rule's) |
-| execution → branch-review | Reset rule |
+| execution → branch-review | Reset rule (unattended: the driver's next session is the clear, never the rule's) |
 | branch-review → on-device | Fresh session |
-| branch-review → finish (no rendered surface) | Reset rule |
+| branch-review → finish (no rendered surface) | Reset rule (unattended: the driver's next session is the clear, never the rule's) |
 | fast-path → finish | Continue |
 | on-device → finish | Reset rule |
 | on-device → on-device (Fix) | Fresh session |
@@ -155,12 +155,13 @@ urgency are not exceptions. `/clear` ends the session by design; state the
 
 **Unattended execution.** On a cycle opted in at execution start — by the user's answer there, or
 by `executionMode=unattended` (`via=knob`) — a driver started by a `/devcycle:continue` the user invoked,
-including its automatic restart of a resumable end, counts as the user at the wave → wave boundary
-and nowhere else (`docs/decisions/README.md`, 2026-10-13 — Unattended execution: chosen at
-execution start, started by /devcycle:continue): every wave still runs in a fresh session, and a
-driven session meets every other gate by stopping through `scripts/drive-signal.mjs`. An agent
-never opts a cycle in, never answers a gate, and never starts a driver outside the start path
-`references/drive.md` holds.
+including its automatic restart of a resumable end, counts as the user at the wave → wave, execution →
+branch-review and branch-review → finish (no rendered surface) boundaries, the last two only on a
+`drive:` row with `through=finish`, and nowhere else (`docs/decisions/README.md`, 2026-10-13 —
+Unattended execution; 2026-12-27 — An unattended run goes on through branch review and finish): every
+stage still runs in a fresh session, and a driven session meets every other gate by stopping through
+`scripts/drive-signal.mjs`. An agent never opts a cycle in, never answers a gate, and never starts a
+driver outside the start path `references/drive.md` holds.
 
 ## The ceiling overrides the table
 

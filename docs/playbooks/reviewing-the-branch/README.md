@@ -26,8 +26,9 @@ review them. The cap bounds effort, never truth — it never converts an outstan
 into a pass.
 
 An unattended run stops for you when the cap is reached with a blocking finding open, when a lens fails
-its second attempt or a refutation answer is refused a second time, and when a fix comes back blocked
-or fails its gate a third time.
+its second attempt or a refutation answer is refused a second time, when a fix comes back blocked or
+the same finding's fix turns its round's gate red a third time, and when a round's gate is
+`unrunnable`.
 
 The stage ends in exactly one of two verdicts: `resolved` (no blocking findings open; residue,
 including `medium` findings still open at the cap, is carried over) or `exhausted-unresolved` at the
