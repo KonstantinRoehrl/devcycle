@@ -148,8 +148,10 @@ green and diff tidy, and still fail its spec:
    With no plan, give the repo's whole gate as `--cmd "<gate>"` instead. Never type the gate by hand,
    run it per fix or wait for the machine's load to drop first. The next round closes only once its
    `action` is in: `green` (`reused` when that commit was already proven); `red`, an open blocking
-   finding of that round, whose fix brief names the `evidence` file; `unrunnable`, the user decides;
-   `busy`, a call for this checkout is still running, so call again once it returns.
+   finding of that round: each finding whose fix caused it is open again, whatever the re-review called
+   it, and that finding's next fix brief names the `evidence` file (a red no fix caused gets a brief of
+   its own); `unrunnable`, the user decides; `busy`, a call for this checkout is still running, so call
+   again once it returns.
 
    Beside the gate, re-run the same engine
    over the fix diff — `<this round's pre-fix HEAD>..<the fix commit>`, never an earlier
