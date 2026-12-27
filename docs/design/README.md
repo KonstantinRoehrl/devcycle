@@ -577,9 +577,11 @@ Each promise carries indented child lines, one per clause, in one of two forms. 
 - **P1** One command turns a request of any maturity into a reviewed, tested change on its own branch.
   - `P1-routing` guard `tests/unit/golden-path.test.mjs` "cycle.md itself routes every stage in its enum to a playbook that exists" remove lines `^  "planning": \{ "entry"` in `references/stages.json`
   - `P1-branch` guard `tests/unit/branch-names.test.mjs` "the integration branches are protected in any repo" remove lines `^  if \(INTEGRATION_BRANCHES\.includes\(name\)\) return true;$` in `scripts/branch-names.mjs`
-- **P2** The user decides at gates: questions come in batches, the spec and plan need approval, and no verdict is acted on unasked.
+- **P2** The user decides at gates: questions come in batches, the spec and plan need approval, and no verdict is acted on unasked. A request may hand triage and the spec, never the plan, to the agent for one cycle (#722).
   - `P2a-batched` eval `evals/p2a-batched-questions` (authored, never run)
   - `P2b-approval` guard `tests/unit/spec-claims.test.mjs` "specApproval: null without the annotation, current while the hash matches, stale once the spec changes (#541)" remove lines `^  if \(!sha8\) return null;$` in `scripts/spec-claims.mjs`
+  - `P2b-delegated` guard `tests/unit/spec-claims.test.mjs` "approve --delegated is refused without a standing delegation and once brainstorm is over (#722)" remove lines `^    if \(delegationOf\(text\) !== "standing"\)` in `scripts/spec-claims.mjs`
+  - `P2c-delegated` guard `tests/unit/spec-claims.test.mjs` "executionRefusal: a delegated cycle needs the user's plan approval and a current spec approval (#722)" remove lines `^  if \(!/\^\[0-9a-f\]\{8\}\$/` in `scripts/spec-claims.mjs`
   - `P2b-entry` guard `tests/unit/stage-entry.test.mjs` "planning is refused while the spec has no approval" remove lines `^\s+return .planning needs an approved spec` in `scripts/stage-entry.mjs`
   - `P2c-plan` guard `tests/unit/golden-path.test.mjs` "planning hands off through the reset rule; references/drive.md's start path starts, watches and stops the driver" remove section `## Handoff — required final output` in `playbooks/planning-waves.md`
   - `P2d-verdict` guard `tests/unit/golden-path.test.mjs` "commands/triage-confirmation — triage confirms its verdicts through AskUserQuestion" remove section `## Triage the input` in `commands/cycle.md`

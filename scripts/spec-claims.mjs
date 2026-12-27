@@ -7,12 +7,16 @@
 // with `(spec approved <sha8>)`, and `specApproval` reads it back, current only while the spec's
 // content hash still starts with that sha8, so a resumed cycle can tell an approval the user already
 // gave from one the spec has since outgrown.
+// In a delegated cycle (#722, references/delegated-approval.md) it owns both approvals: the agent's
+// mark, `(spec approved <sha8> by agent)`, the user's `- plan-approved: <sha8>` row that
+// `approve-plan` writes, and `executionRefusal`, which holds execution back without them.
 import { createHash } from "node:crypto";
 import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { dirname, resolve } from "node:path";
 import { atomicWrite } from "./atomic-write.mjs";
 import { parseFlags, requireValue } from "./cli-flags.mjs";
+import { delegationOf } from "./delegation.mjs";
 import { field } from "./md-field.mjs";
 import { withStateRow } from "./handoff-mark.mjs";
 import { isMain } from "./is-main.mjs";
@@ -20,15 +24,16 @@ import { now } from "./stamp.mjs";
 
 export const DEFAULT_CLAIMS_PATH = ".devcycle/spec-claims.md";
 
-export const APPROVED_RE = /\s*\(spec approved ([0-9a-f]{8})\)/;
+export const APPROVED_RE = /\s*\(spec approved ([0-9a-f]{8})( by agent)?\)/;
+const EVERY_APPROVAL = new RegExp(APPROVED_RE.source, "g");
 
-/** The `spec:` row's value with any earlier approval dropped and ` (spec approved <sha8>)` appended last. */
-export const withSpecApproval = (specRowValue, sha8) =>
-  `${specRowValue.replace(new RegExp(APPROVED_RE.source, "g"), "").trimEnd()} (spec approved ${sha8})`;
+/** The `spec:` row's value with every earlier approval dropped and the one `by` names appended last. */
+export const withSpecApproval = (specRowValue, sha8, by = "user") =>
+  `${specRowValue.replace(EVERY_APPROVAL, "").trimEnd()} (spec approved ${sha8}${by === "user" ? "" : " by agent"})`;
 
-// The row's path: its first whitespace-delimited token, or null when the row is absent or names none.
-function specRowPath(stateText) {
-  const path = field(stateText, "spec")?.split(/\s+/)[0] ?? "";
+// The `key` row's path: its first whitespace-delimited token, or null when the row is absent or names none.
+function rowPath(stateText, key) {
+  const path = field(stateText, key)?.split(/\s+/)[0] ?? "";
   return ["", "<tbd>"].includes(path) || path.startsWith("none") ? null : path;
 }
 
@@ -123,19 +128,45 @@ export function checkClaims({ specPath, claimsPath = DEFAULT_CLAIMS_PATH, root =
   return { status: "ok", verified, reverify };
 }
 
-/** The approval the state file's `spec:` row records, or null when it records none; `current` while the spec still hashes to it. */
-export function specApproval(stateText, root) {
-  const sha8 = APPROVED_RE.exec(field(stateText, "spec") ?? "")?.[1];
-  if (!sha8) return null;
-  const path = specRowPath(stateText);
+// Whether the file at `path` still hashes to `sha8`; no path, or one that cannot be read, does not.
+function hashesTo(root, path, sha8) {
   try {
-    return { sha8, current: path !== null && sha256Of(resolve(root, path)).startsWith(sha8) };
+    return path !== null && sha256Of(resolve(root, path)).startsWith(sha8);
   } catch {
-    return { sha8, current: false };
+    return false;
   }
 }
 
-const USAGE = "usage: spec-claims.mjs write --spec <path> --verified <file> [--out <path>] | check --spec <path> [--in <path>] | approve --spec <path> --state <path>";
+/**
+ * The approval the state file's `spec:` row records, or null when it records none. `current` unless
+ * `stale`: "undelegated" for an agent's approval whose delegation no longer stands, else "changed"
+ * once the spec no longer hashes to it.
+ */
+export function specApproval(stateText, root) {
+  // The last mark: an older devcycle appends its own behind an agent's, which its pattern misses.
+  const [, sha8, agent] = [...(field(stateText, "spec") ?? "").matchAll(EVERY_APPROVAL)].at(-1) ?? [];
+  if (!sha8) return null;
+  const by = agent ? "agent" : "user";
+  let stale = null;
+  if (by === "agent" && delegationOf(stateText) !== "standing") stale = "undelegated";
+  else if (!hashesTo(root, rowPath(stateText, "spec"), sha8)) stale = "changed";
+  return { sha8, by, current: stale === null, stale };
+}
+
+/** Why a cycle with a `delegated:` row may not enter or, once `started`, go on with execution; else null. */
+export function executionRefusal(stateText, root, { started = false } = {}) {
+  if (delegationOf(stateText) === null) return null;
+  const refuse = (why, command) => `delegated cycle: ${why} — ask the user, as references/delegated-approval.md says, then run spec-claims.mjs ${command}`;
+  const approved = field(stateText, "plan-approved") ?? "";
+  if (!/^[0-9a-f]{8}$/.test(approved)) return refuse("the user has not approved the plan", "approve-plan");
+  // A run edits its own plan, so past the start only the approval's presence can still be asked.
+  if (started) return null;
+  if (!hashesTo(root, rowPath(stateText, "plan"), approved)) return refuse("the plan changed since the user approved it", "approve-plan");
+  if (!specApproval(stateText, root)?.current) return refuse("the spec has no current approval", "approve");
+  return null;
+}
+
+const USAGE = "usage: spec-claims.mjs write --spec <path> --verified <file> [--out <path>] | check --spec <path> [--in <path>] | approve --spec <path> --state <path> [--delegated] | approve-plan --plan <path> --state <path>";
 
 function usageError(msg) {
   console.error(`spec-claims: ${msg}`);
@@ -185,25 +216,45 @@ const real = (path) => {
   }
 };
 
+const sha8Of = (path) => sha256Of(path).slice(0, 8);
+
 function approve(flags) {
   const specPath = requireValue(flags, "--spec") ?? usageError(`approve needs --spec — ${USAGE}`);
   const statePath = requireValue(flags, "--state") ?? usageError(`approve needs --state — ${USAGE}`);
   for (const p of [specPath, statePath]) if (!existsSync(p)) usageError(`not found: ${p}`);
   const text = readFileSync(statePath, "utf8");
-  const rowPath = specRowPath(text);
-  if (rowPath === null) usageError(`${statePath} has no spec: path to approve`);
+  const by = flags["--delegated"] ? "agent" : "user";
+  if (by === "agent") {
+    if (delegationOf(text) !== "standing") usageError(`${statePath} records no standing delegation, so the spec approval is the user's to give`);
+    if (field(text, "stage") !== "brainstorm" || rowPath(text, "plan") !== null) usageError("brainstorm is over, so the spec approval is the user's to give");
+  }
+  const recorded = rowPath(text, "spec");
+  if (recorded === null) usageError(`${statePath} has no spec: path to approve`);
   const root = field(text, "root");
   const base = root && !["none", "<tbd>"].includes(root) ? root : dirname(dirname(resolve(statePath)));
-  if (real(specPath) !== real(resolve(base, rowPath))) usageError(`${specPath} is not the state file's spec: path (${rowPath})`);
-  const sha8 = sha256Of(specPath).slice(0, 8);
-  atomicWrite(resolve(statePath), withStateRow(text, "spec", withSpecApproval(field(text, "spec"), sha8)));
+  if (real(specPath) !== real(resolve(base, recorded))) usageError(`${specPath} is not the state file's spec: path (${recorded})`);
+  const sha8 = sha8Of(specPath);
+  atomicWrite(resolve(statePath), withStateRow(text, "spec", withSpecApproval(field(text, "spec"), sha8, by)));
   console.log(`spec-claims: approved ${specPath} (${sha8})`);
+}
+
+// The plan is named by flag, not read off the `plan:` row, which may still say none at this gate.
+function approvePlan(flags) {
+  const planPath = requireValue(flags, "--plan") ?? usageError(`approve-plan needs --plan — ${USAGE}`);
+  const statePath = requireValue(flags, "--state") ?? usageError(`approve-plan needs --state — ${USAGE}`);
+  for (const p of [planPath, statePath]) if (!existsSync(p)) usageError(`not found: ${p}`);
+  const text = readFileSync(statePath, "utf8");
+  if (delegationOf(text) === null) usageError(`${statePath} has no delegated: row, so it records no plan approval`);
+  const sha8 = sha8Of(planPath);
+  atomicWrite(resolve(statePath), withStateRow(text, "plan-approved", sha8));
+  console.log(`spec-claims: plan approved ${planPath} (${sha8})`);
 }
 
 const COMMANDS = {
   write: { flags: { "--spec": "value", "--verified": "value", "--out": "value" }, run: write },
   check: { flags: { "--spec": "value", "--in": "value" }, run: check },
-  approve: { flags: { "--spec": "value", "--state": "value" }, run: approve },
+  approve: { flags: { "--spec": "value", "--state": "value", "--delegated": "none" }, run: approve },
+  "approve-plan": { flags: { "--plan": "value", "--state": "value" }, run: approvePlan },
 };
 
 function main([command, ...argv]) {

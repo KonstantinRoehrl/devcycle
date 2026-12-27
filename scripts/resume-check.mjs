@@ -5,7 +5,8 @@
 // checkout: a state file whose root: is not its own checkout, or one that sits in a different
 // worktree of the caller's repository, or whose topic branch another live worktree holds. Last of
 // the refusals, it stops a cycle whose topic branch has already landed in its base. On a passing
-// check it also reports whether the spec: row's recorded approval still matches the spec (#541).
+// check it also reports whether the spec: row's recorded approval still matches the spec (#541). A
+// delegated cycle recorded on the short path is refused as stale (#722).
 import { readFileSync, existsSync, realpathSync } from "node:fs";
 import { isAbsolute, join, dirname } from "node:path";
 import { spawnSync } from "node:child_process";
@@ -22,6 +23,7 @@ import { isProtectedBranch } from "./branch-names.mjs";
 import { contentLanded, mergedPrAt, parseCut } from "./branch-landed.mjs";
 import { ledgerSlotState } from "./ledger-slot.mjs";
 import { specApproval } from "./spec-claims.mjs";
+import { shortPathRefusal } from "./delegation.mjs";
 
 // The stage enum's single source of truth is the `- stage: <a|b|c>` line in
 // commands/cycle.md, read the same way scripts/validate.mjs reads it, so this guard never
@@ -59,6 +61,12 @@ function stoppedOf(statePath, text) {
 }
 
 const positionText = (position) => (position === null ? "position not recorded" : typeof position === "string" ? position : position.summary ?? JSON.stringify(position));
+
+function approvalLine({ sha8, by, stale }) {
+  if (stale === null) return `spec: approved ${sha8}${by === "agent" ? " (by the agent, delegated)" : ""}`;
+  if (stale === "undelegated") return "spec: approval stale — the agent approved it, and the delegation no longer stands";
+  return `spec: approval stale — the spec changed since ${by === "agent" ? "the agent approved it" : "it was approved"}`;
+}
 
 export function stoppedLines(stopped) {
   if (!stopped) return [];
@@ -236,6 +244,8 @@ export function checkState(statePath, { cwd = process.cwd(), allowBranchHeld = f
     || (format.verdict === "older" && isPendingRename(stage, format.from));
   if (!stageExplained && (!stage || (VALID_STAGES.size > 0 && !VALID_STAGES.has(stage))))
     errors.push(`stage: "${stage}" is not a valid devcycle stage`);
+  const shortPath = stage === "fast-path" ? shortPathRefusal(text) : null;
+  if (shortPath) errors.push(`stage: ${shortPath}`);
 
   const root = field(text, "root");
   const baseForRel = root && !NONE.has(root) ? root : dirname(statePath);
@@ -367,7 +377,7 @@ function main(argv) {
   for (const line of stoppedLines(result.stopped)) console.log(line);
   const uncontrolled = result.stage === CLOSED_STAGE ? null : uncontrolledStop({ statePath });
   if (uncontrolled) console.log(`uncontrolled: ${uncontrolled.stage} since ${uncontrolled.since} (${uncontrolled.label})`);
-  if (result.specApproval) console.log(result.specApproval.current ? `spec: approved ${result.specApproval.sha8}` : "spec: approval stale — the spec changed since it was approved");
+  if (result.specApproval) console.log(approvalLine(result.specApproval));
   console.log(`handoff: ${result.handoff.state} ${result.handoff.stamp ?? "(no row)"}`);
 }
 
