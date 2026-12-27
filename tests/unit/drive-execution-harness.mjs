@@ -30,7 +30,8 @@ export const line = (task, event, ref = "none") => `task=${task} event=${event} 
 export const DONE = [line(1, "committed", "abc1234"), line(2, "committed", "def5678")];
 
 // A git repo on a topic branch holding a two-wave plan, a state file at execution and an empty ledger.
-export function makeCycle({ branch = "feat/drive", stage = "execution", drive = `- drive: auto model=${MODEL} opted=2026-10-08T00:00:00Z via=answer`, plan = PLAN, files = [] } = {}) {
+// `state` holds extra state rows, written after the `drive:` row.
+export function makeCycle({ branch = "feat/drive", stage = "execution", drive = `- drive: auto model=${MODEL} opted=2026-10-08T00:00:00Z via=answer`, plan = PLAN, files = [], state = [] } = {}) {
   const root = makeRepo();
   if (branch !== "main") sh("git", ["checkout", "-q", "-b", branch], { cwd: root });
   for (const path of ["src/a.txt", "src/b.txt", "other.txt", ...files]) writeInto(root, path, "seed\n");
@@ -39,7 +40,7 @@ export function makeCycle({ branch = "feat/drive", stage = "execution", drive = 
   writeInto(root, ".devcycle/state.md", [
     "# devcycle state", `- stage: ${stage}`, `- root: ${root}`, `- branch: ${branch} (cut from main at 0000000)`,
     "- request: fixture", "- kind: feature", "- plan: docs/plan.md", "- plan-counts: planned=2 waves=2",
-    "- ledger: .devcycle/ledger.md", `- run: ${RUN}`, ...(drive ? [drive] : []), "- updated: 2026-10-08T00:00:00Z", "",
+    "- ledger: .devcycle/ledger.md", `- run: ${RUN}`, ...(drive ? [drive] : []), ...state, "- updated: 2026-10-08T00:00:00Z", "",
   ].join("\n"));
   writeInto(root, ".devcycle/ledger.md",
     "Plan: `docs/plan.md`\nBranch: `" + branch + "` (cut from `main` at `0000000`)\nProfile: `standard` (evidence tail 40 lines)\n\n");
