@@ -12,7 +12,7 @@ import { PLUGIN_SCRIPT_RE, isUserPrompt, loadAsOf, readSession, rowsAsOf, runSes
 import { shellHazards, shellSegments } from "./shell-words.mjs";
 
 const TRANSCRIPT_TYPES = new Set(["user", "assistant", "api-request", "attachment", "queue-operation"]);
-const GATE_SCRIPTS = new Set(["capture-evidence", "task-verdict", "task-commit", "base-proof"]);
+const GATE_SCRIPTS = new Set(["capture-evidence", "task-verdict", "task-commit", "base-proof", "task-next"]);
 const DRIVER_SCRIPT = "drive-execution";
 // Drive rows are stamped to the second and the driver works between one row and the next, so rows this
 // close are one unbroken drive.
@@ -85,7 +85,7 @@ function scriptOf(command) {
 
 // The record a devcycle script reads or writes for the model, for the scripts that name one.
 const SCRIPT_RECORDS = {
-  "capture-evidence": "evidence captures", "task-verdict": "verdict and gate proof", "task-commit": "verdict and gate proof", "base-proof": "verdict and gate proof",
+  "capture-evidence": "evidence captures", "task-verdict": "verdict and gate proof", "task-commit": "verdict and gate proof", "base-proof": "verdict and gate proof", "task-next": "verdict and gate proof",
   "task-intake": "report intake", "task-dispatch": "briefs and dispatch files", "wave-setup": "wave setup file", "task-ledger": "ledger", "ledger-slot": "ledger",
   stamp: "state file", "handoff-mark": "handoff mark", "stage-boundary": "handoff mark","stage-log": "stage log", "plan-assemble": "plan work files", "plan-check": "plan work files", "spec-claims": "spec claims",
   "run-record": "run record", "lens-results": "findings files",

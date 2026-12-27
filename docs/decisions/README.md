@@ -5,6 +5,17 @@ reversal have somewhere to point. Newest first. Each entry: the decision, why, a
 supersedes. Historical documents (the dry-run report, platform notes, the founding spec)
 are evidence of their moment — they get a forward pointer here, never a rewrite.
 
+## 2026-12-27 — One call per dispatch step, with the verdict in its own process (#811)
+
+**Decision:** `scripts/task-next.mjs` is the coordinator's one call after each Agent call. It runs the intake itself and starts the verdict as a detached process (`scripts/verdict-step.mjs`), one per checkout, which later calls read.
+
+**Why:**
+
+- A dispatch and its review took four script calls between the Agent calls, each resending the session's context; they now take two.
+- The verdict's commit waits for the task's gate, which can outlast a Bash call, so it cannot run inside the call that asks for it.
+
+The effect on real runs is not measured yet.
+
 ## 2026-12-27 — A stage boundary is one script call (#811)
 
 **Decision:** `scripts/stage-boundary.mjs` writes the stage row, rewrites the state file, probes the depth, marks the handoff and prints the block and the next stage's entry in one call. It reads the context action from `references/handoff.md`'s table and keeps a receipt in `.devcycle/boundary.json`, so running it again writes nothing twice. `scripts/handoff-mark.mjs` stays with its command line unchanged: the driver, `/devcycle:stop` and the fast path's clear call it. Because the call moves the stage the table's row names, the table changed with it: `audit → (end)` and `diagnosis → scoping` gained rows, `receiving-review → brainstorm` lost its row since a reopen is only ever recommended, and a stage that stops to wait for the user is never told to `Continue`.

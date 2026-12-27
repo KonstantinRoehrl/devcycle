@@ -110,14 +110,15 @@ what comes next, `depthBand` is this session's band and `depthReset` the reset r
    and the whole gate is the commit's proof, not the implementer's (`references/ledger.md` § Task scripts). The
    implementer returns the envelope `references/delegation.md` defines, never the report body; its
    on-device count triggers the checklist below.
-4. **Intake.** `task-intake.mjs`, given the envelope's `report:` path and `status:` and the task
-   notification's agent id as `--agent-id`, and as `--model` the dispatch's model id (the `model` task-dispatch printed, or
-   this session's own id when it printed `null`), checks the report against its evidence class and lints
-   it — the envelope's `report:` field is a claim, not proof. Add
-   `--compose-review`: a `review` result then also writes step 5's reviewer brief and its
-   `review-round` line, and prints `reviewBriefPath`, `findingsPath` and `reviewRound`. `review` →
+4. **Intake.** One call follows each Agent call, made as **Waiting on dispatches** says:
+   `node "${CLAUDE_PLUGIN_ROOT}/scripts/task-next.mjs" --run <id> --subject <n>="<subject>"`
+   (`<subject>` matches the `Commit-convention:` line; add `--trailers "<lines>"` when it carries any).
+   For a finished implementer it runs `task-intake.mjs` with `--compose-review`, which checks the report
+   against its evidence class and lints it — the envelope's `report:` field is a claim, not proof.
+   `envelope` holds the implementer's counts, `on-device items` among them. `review` →
    step 5. `bounce` or `missing-report` → back to the implementer with its `findings`, no reviewer
-   dispatch. `needs-user` → the user decides (driven: a `needs-user` stop).
+   dispatch. `need-status` → add `--status <n>=complete|blocked` from the envelope you received.
+   `needs-user` → the user decides (driven: a `needs-user` stop).
    The coordinator neither produces nor reads the task diff; step 5 does both.
 5. **Dispatch devcycle:task-reviewer** (read-only apart from its own findings file), on intake's
    `reviewDispatchModel`, no override when it is `null` (`references/model-routing.md` § Roles), with the brief, the report path, the task's file list, the
@@ -127,26 +128,22 @@ what comes next, `depthBand` is this session's band and `depthReset` the reset r
    reviewer reads the listed files. It returns the task-reviewer envelope `references/delegation.md`
    defines; the reviewer writes its verdict block to `.devcycle/findings/<task-id>-round-<n>.md`
    itself (the dispatch supplies the path and round n).
-   Dispatch the file at intake's `reviewBriefPath`; when intake printed none (a
+   Dispatch the file at intake's `reviewBriefPath` without opening it; when intake printed none (a
    `missing-findings` re-dispatch, the `dispatch-reviewer` resume position), give its brief to
    `task-dispatch.mjs --role reviewer --round <n>` the same way
    first (a `missing-findings` re-dispatch uses `--reattempt` in place of `--round` and the brief). The
-   script resolves the reviewer (`references/model-routing.md` § Model tiers), resumed or not; dispatch on the `dispatchModel` it prints. Read the verdict with
-   `task-verdict.mjs --round <n> --findings <that path> --evidence-class <evidenceClass> --plan <plan> --test-cmd "<gateCmd>" --subject "<subject>"`
-   (plus `--trailers` when the convention carries any), which commits an accepted task in-process.
-   The wave setup's `tasks[]` gives each uncommitted task its `reviewRound`, `evidenceClass` and
-   `testCmd`; `gateCmd` stands once at the top when every uncommitted task shares it, else on the task.
-   `accepted` → step 6. `rejected` → the findings path back to the implementer (step 3), then the
+   script resolves the reviewer (`references/model-routing.md` § Model tiers), resumed or not; dispatch on the `dispatchModel` it prints. Once it returns, step 4's call runs
+   `task-verdict.mjs` on the round's findings in a process of its own, which commits an accepted task
+   (step 6; `need-subject` → pass `--subject`). `rejected` → the findings path back to the implementer (step 3), then the
    next round's review. `missing-findings` (an absent or unparseable findings file, named by
    `reason`) → re-dispatch the reviewer for the same round with that `reason` (and `expected`, the
-   verdict form, when `task-verdict.mjs` returned it), no verdict acted on. `needs-user` → the user decides (driven: a `needs-user` stop).
+   verdict form, when the call returned it), no verdict acted on. `needs-user` → the user decides (driven: a `needs-user` stop).
    Cap: 3 rounds per task; one round is one reviewer dispatch plus the implementer's fix pass, and a
    failed green gate rejects its round too. A task that reaches round 3 without a commit exits
    `exhausted-unresolved` — `task-verdict.mjs` or `task-commit.mjs` writes that status — and is
    surfaced to the user as a decision, never committed as if it had passed.
-6. **Green gate (deterministic, always run).** On acceptance, step 5's verdict call has run `task-commit.mjs` on the main thread,
-   never from a dispatch (a coordinator duty), with `--test-cmd "<gateCmd>"`
-   from the wave setup (no `gateCmd`: `"<testCmd>"`), and printed its result. It commits the task, then
+6. **Green gate (deterministic, always run).** On acceptance, that verdict has run `task-commit.mjs` on the main thread,
+   never from a dispatch (a coordinator duty), with the task's gate (`testCmd` where the plan names none), and the call printed its result. It commits the task, then
    re-runs the test command itself and reads the exit status — never the implementer's word for it —
    in a scratch worktree detached at that commit, which no sibling's uncommitted edit reaches. That run may
    already have happened during the review, on identical content, which `task-commit.mjs` decides (`references/ledger.md` § Task scripts).
@@ -161,11 +158,11 @@ what comes next, `depthBand` is this session's band and `depthReset` the reset r
    `task-<n>-review` and whose options are `Fix the environment`, `Narrow the gate: <cmd>` and `The red is
    the task's own`; `hooks/answer-recorder.mjs` records the answer and writes its `user-decision` line, so
    you append none. An Other answer appends `user-correction-at-gate` (`references/ledger.md` owns the condition). **Fix the environment** (a `**Proof paths:**` line can complete it) →
-   `task-commit.mjs` alone with the same flags; **narrow the gate** → the same flags plus
+   `task-commit.mjs` alone (`references/commit-convention.md` § The task commit; `--test-cmd` is the wave setup's `gateCmd`, else `testCmd`); **narrow the gate** → the same flags plus
    `--narrow-test-cmd "<cmd>"`, `<cmd>` the answer's command; **the red is the task's own** → the same
    flags plus `--book-held`, whose `gate-fail` or `needs-user` is handled as any red gate's. What each line writes
    is `references/ledger.md` § Task scripts'. Calling again after `busy` or `proof-unrunnable`, or for a
-   review loop the user decided, runs `task-commit.mjs` alone with the same flags.
+   review loop the user decided, is that same lone call.
 7. **Branch re-check, then commit.** The same call re-runs
    `git rev-parse --abbrev-ref HEAD` against the recorded `branch:` line immediately before
    committing — `branch-mismatch` stops the run rather than committing or undoing on the wrong
@@ -183,16 +180,19 @@ what comes next, `depthBand` is this session's band and `depthReset` the reset r
    then calls `task-commit` again. The `PostToolUse` commit-sensor records `workload` itself.
 
 **Waiting on dispatches.** While a dispatch is in flight, a walked session waits on its
-notification, a self-wake (`ScheduleWakeup`, `Monitor`) within 5 minutes. A driven session never
-ends its turn to wait (when it ends is `references/drive.md` § A driven session's): it adds `--wait 590000`
-to the check below, a Bash call at the Bash tool's maximum timeout (the `bash-timeout-ceiling` row
-of `references/platform-sources.md` § Facts), and repeats it. On every wake and before every wait,
-first run `node "${CLAUDE_PLUGIN_ROOT}/scripts/dispatch-health.mjs" --record` and act on each line's
-action, never on a missing report (`references/delegation.md` § Return envelopes): `wait`; `intake` or
-`verdict` (its notification is due); `redispatch-implementer` or `redispatch-reviewer` (re-attempt the
-saved brief through `task-dispatch.mjs --reattempt`, `references/ledger.md` § Task scripts); `needs-user` (driven: a `needs-user` stop with `--task`);
-`stop-agent <agentId>`: stop it with `TaskStop` where the tool exists, then rerun with
-`--stopped <task>`. With no working stop, never redispatch over it — walked, the user decides (stop it
+notification, a self-wake (`ScheduleWakeup`, `Monitor`) within 5 minutes, and makes step 4's call on
+each wake. A driven session never ends its turn to wait (when it ends is `references/drive.md`
+§ A driven session's): it adds `--wait 590000` and repeats the call. Either way the call runs at the
+Bash tool's maximum timeout (the `bash-timeout-ceiling` row of `references/platform-sources.md`
+§ Facts), since it stays for a running verdict. Act on `action` and each `inFlight` line's (`intake`
+or `verdict`: call again), never on a missing report (`references/delegation.md` § Return envelopes): `wait` or `idle`
+(nothing in flight); `redispatch-implementer` or `redispatch-reviewer` (re-attempt the
+saved brief through `task-dispatch.mjs --reattempt`, `references/ledger.md` § Task scripts);
+`step-died` (the verdict's process left no result, `stderr` says why: call again, a second time the
+user decides); `needs-user` (driven: a `needs-user` stop with `--task`);
+`stop-agent <agentId>`: stop it with `TaskStop` where the tool exists, then run
+`node "${CLAUDE_PLUGIN_ROOT}/scripts/dispatch-health.mjs" --record --stopped <task>` (without
+`--stopped`, the check for a long non-task dispatch). With no working stop, never redispatch over it — walked, the user decides (stop it
 from the task list, then redispatch, or wait); driven, let running siblings finish, then a
 `needs-user` stop naming the task.
 

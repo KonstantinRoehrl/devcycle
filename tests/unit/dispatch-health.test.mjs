@@ -11,7 +11,7 @@ import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { nextReviewRound, parseLedgerLine, taskEntries } from "../../scripts/task-ledger.mjs";
 import {
   DEATH_CAP, DISPATCH_ENDED, HOLD_CAP, HOLD_GRACE_MS, QUIET_MS, UNBOUND_MS, deathRoute, deathsOf, dispatchHealth, endedOutcome, endedRole, formatDispatch, lastMilestone,
-  currentDispatchStartMs, holdReason, holdStop, markEnded, markStopped, readTranscript, recordDeath, recordRunning, unfinishedAttempts, WAIT_MAX_MS, waitForDispatches,
+  currentDispatchStartMs, holdReason, holdStop, holdTurnEnd, markEnded, markStopped, readTranscript, recordDeath, recordRunning, unfinishedAttempts, WAIT_MAX_MS, waitForDispatches,
 } from "../../scripts/dispatch-health.mjs";
 import { makeRepo, PLUGIN_DIR, spacedPluginCopy, writeInto } from "./helpers.mjs";
 
@@ -401,6 +401,28 @@ test("--wait polls a running dispatch until its limit, then returns it still wai
   const out = waitForDispatches({ root: w.root, ledgerPath: w.ledgerPath, sessionId: SID, env: w.env, waitMs: 60_000, poll: 5_000, clock: c.clock, sleep: c.sleep });
   assert.deepEqual(out.map((d) => [d.task, d.action]), [["5", "wait"]]);
   assert.equal(c.at(), T0 + 180_000);
+});
+
+test("--wait takes a pace that changes between looks", () => {
+  const w = world({ mtime: T0 + 60_000 });
+  const c = fakeClock(T0 + 120_000);
+  const paces = [1_000, 3_000, 60_000];
+  const slept = [];
+  const sleep = (ms) => {
+    assert.ok(Number.isFinite(ms), `slept ${ms}`);
+    slept.push(ms);
+    c.sleep(ms);
+  };
+  waitForDispatches({ root: w.root, ledgerPath: w.ledgerPath, sessionId: SID, env: w.env, waitMs: 10_000, poll: () => paces[slept.length], clock: c.clock, sleep });
+  assert.deepEqual(slept, [1_000, 3_000, 6_000]);
+});
+
+test("a held driven session is told to wait with task-next on the run its state file names", () => {
+  const w = world({ mtime: T0 + 60_000 });
+  const reason = () => holdTurnEnd({ root: w.root, sessionId: SID, env: w.env, now: T0 + 120_000 }).reason;
+  assert.doesNotMatch(reason(), /task-next/, "no state file names a run to pass");
+  writeInto(w.root, ".devcycle/state.md", "# devcycle state\n- stage: execution\n- run: 0123456789abcdef\n");
+  assert.match(reason(), /task-next\.mjs" --run 0123456789abcdef --wait 590000`.*dispatch-health\.mjs" --record --wait 590000`/);
 });
 
 test("--wait returns at once on an actionable dispatch or on none in flight", () => {

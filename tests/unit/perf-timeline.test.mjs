@@ -277,6 +277,8 @@ test("commands are classed by what they run", () => {
   for (const [command, label] of [
     [`node "${PLUGIN}/scripts/capture-evidence.mjs" --task 1`, "gate"],
     [`node "${PLUGIN}/scripts/task-verdict.mjs" --run x`, "gate"],
+    [`node "${PLUGIN}/scripts/task-next.mjs" --run x`, "gate"],
+    [`node "${PLUGIN}/scripts/task-next.mjs" --run x --wait 5000`, "poll"],
     [`node "${PLUGIN}/scripts/stamp.mjs" now`, "devcycle script"],
     [`node "${PLUGIN}/scripts/dispatch-health.mjs" --wait 5000`, "poll"],
     ["sleep 60; cat out.txt", "poll"],

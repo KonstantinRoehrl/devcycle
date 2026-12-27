@@ -88,6 +88,8 @@
 // attachment.type — perf-timeline.mjs
 // attachment.prompt — perf-timeline.mjs
 // origin.handback, origin.senderTaskId, toolUseResult.taskId, content[].is_error, input.subagent_type, input.run_in_background, attachment.type, attachment.prompt verified against Claude Code 2.1.358 on 2026-12-26
+// input.message — dispatch-health.mjs
+// input.message verified against Claude Code 2.1.358 on 2026-12-27
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { basename, isAbsolute, join, resolve } from "node:path";
 import platform from "../workflows/lib/platform.js";

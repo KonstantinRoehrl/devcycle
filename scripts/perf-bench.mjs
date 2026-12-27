@@ -528,6 +528,8 @@ const SCRIPT_RUNS = {
     },
   }),
   "task-dispatch.mjs": (f) => ({ args: ["--run", f.runId, "--task", "1", "--role", "implementer"], input: "# Brief\n", mutates: true }),
+  // With nothing in flight: a step it did start would be an intake or a verdict, timed under their own names.
+  "task-next.mjs": (f) => ["--run", f.runId],
   "task-intake.mjs": (f) => ({
     args: ["--run", f.runId, "--task", "1", "--report", f.report, "--status", "complete", "--agent-type", "devcycle:implementer", "--model", "claude-sonnet-5-5", "--model-source", "explicit"],
     setup: (g) => nodeIn(g.root, g.env, "task-dispatch.mjs", ["--run", g.runId, "--task", "1", "--role", "implementer"], "# Brief\n"), mutates: true,

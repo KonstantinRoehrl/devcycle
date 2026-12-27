@@ -1297,9 +1297,10 @@ test("the per-task cycle folds the reviewer brief into intake and the commit int
   const intake = waves.match(/\n4\. \*\*Intake\.\*\*[\s\S]*?\n5\. /)?.[0] ?? "";
   assert.ok(intake.includes("--compose-review"), "step 4 must fold the reviewer brief into intake");
   const review = waves.match(/\n5\. \*\*Dispatch devcycle:task-reviewer\*\*[\s\S]*?\n6\. /)?.[0] ?? "";
-  assert.ok(review.includes("`reviewBriefPath`"), "step 5 must dispatch the file at intake's reviewBriefPath");
-  assert.match(review, /`task-verdict\.mjs --round <n> --findings <that path> --evidence-class <evidenceClass> --plan <plan> --test-cmd "<gateCmd>" --subject "<subject>"`/,
-    "step 5's verdict call must carry the commit's flags");
+  assert.match(review, /`reviewBriefPath` without opening it/, "step 5 must dispatch the file at intake's reviewBriefPath, unread");
+  // #811: the one call runs both, and it is the subject on it that lets an accept commit.
+  assert.match(intake, /task-next\.mjs" --run <id> --subject <n>="<subject>"`/, "the call after each Agent call must carry the commit subject");
+  assert.match(review, /`task-verdict\.mjs` on the round's findings[^.]*which commits an accepted task/, "step 5's verdict must commit an accept");
   assert.ok(read("references/plan-task-format.md").includes("`task-dispatch.mjs`"), "the plan task format no longer names task-dispatch.mjs as the lessons filler");
   assert.match(read("references/ledger.md"), /\[--agent-id <id>\] \[--compose-review\]/);
 });

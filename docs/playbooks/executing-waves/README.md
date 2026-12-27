@@ -32,9 +32,11 @@ to `.devcycle/findings/<task-id>-round-<n>.md` itself, and the coordinator confi
 exists before acting on the verdict. A non-zero verdict sends findings back to the
 implementer for a fix pass, bounded at three rounds per task, past which the task exits
 `exhausted-unresolved` and is surfaced to the user rather than committed as if it had passed.
-While dispatches are in flight a walked coordinator waits on their notifications, waking at most
-every 5 minutes to run `dispatch-health.mjs --record`. A driven coordinator never ends its turn to
-wait: it runs the same check with `--wait`, a foreground call under the Bash tool's
+After each Agent call the coordinator makes one call, `scripts/task-next.mjs`: it runs a finished
+implementer's intake, or a finished reviewer's verdict and commit (as a process of its own, since the
+gate can outlast a Bash call), and hands back anything else the dispatch health check finds. A walked
+coordinator makes it on each notification or wake, at most 5 minutes apart. A driven coordinator
+never ends its turn to wait: it repeats the call with `--wait`, in the foreground under the Bash tool's
 maximum timeout (the `bash-timeout-ceiling` row of
 [`references/platform-sources.md`](../../../references/platform-sources.md) § Facts), and a `Stop`
 hook holds its turn open while a dispatch still works, because a headless

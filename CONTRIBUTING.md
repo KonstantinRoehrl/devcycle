@@ -45,6 +45,8 @@ The Node code under `scripts/` and `workflows/lib/` has ordinary unit tests in `
 suite per script. A script that starts `claude` is run end to end with a fake `claude`
 executable placed first on `PATH`, so it is exercised without a model call. If
 you change any `scripts/*.mjs`, extend that script's suite with the behavior you changed.
+A test that starts a detached process (a verdict step, an early proof) cancels it in its own teardown,
+and only appends to a ledger such a process may be writing.
 
 Fixtures recorded from a real tool carry their provenance next to them:
 `tests/fixtures/maintain/README.md` names the tool, pin and command behind each recorded sweep

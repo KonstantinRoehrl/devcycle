@@ -33,7 +33,7 @@ const RUN_FILE_LOCK_WAIT_MS = 60_000;
 const POLL_MS = 200;
 const STOP_WAIT_MS = 10_000;
 
-function readRun(file) {
+export function readRun(file) {
   try {
     return JSON.parse(readFileSync(file, "utf8"));
   } catch {
@@ -58,7 +58,7 @@ const dropRun = (file, id) =>
   });
 
 // Only a recorded start time tells a run from a later process with its pid.
-const isRunning = (run) => Number.isInteger(run.pid) && typeof run.startTime === "string" && isLiveHolder(run);
+export const isRunning = (run) => Number.isInteger(run.pid) && typeof run.startTime === "string" && isLiveHolder(run);
 
 const sameProof = (run, { tree, parent, gate, proofPaths }) =>
   run.tree === tree &&
@@ -178,7 +178,7 @@ export function takeEarlyProof(root, { task, sha, gate, proofPaths }) {
   return { earlySha, proof: { sha, tree, parent }, limits: result.limits, unrunnable: false, run: result.run };
 }
 
-function stopTree(target) {
+export function stopTree(target) {
   try {
     platform.signalTree(target, "SIGKILL");
   } catch {

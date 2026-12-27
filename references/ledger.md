@@ -120,6 +120,14 @@ flag at once; `--help` answers `action: "usage"` with the script's `required` an
   dispatch that ended without its output, a quiet one `--stopped` names, or one that never started.
   `--wait <ms>` (1 to 590000, under the Bash tool's maximum timeout) prints once a line's action is
   not `wait`, nothing is in flight or `<ms>` has passed.
+- `node "${CLAUDE_PLUGIN_ROOT}/scripts/task-next.mjs" --run <run-id> [--wait <ms>] [--subject <task>=<subject>]… [--trailers "<lines>"] [--status <task>=complete|blocked]… [--ledger <path>]`
+  after each Agent call: takes the next step this session's dispatches owe. A finished implementer gets
+  intake with `--compose-review`; a finished reviewer's verdict runs in its own process
+  (`scripts/verdict-step.mjs`, one per checkout), as a commit's gate can outlast a Bash call. `action` is
+  that step's, a `dispatch-health.mjs --record` action with its `line`, `need-status`, `need-subject`,
+  `step-died`, `wait` (`running` names the step) or `idle`; `inFlight` lists the other dispatches.
+  A subject is passed once and kept in `.devcycle/subjects/<task>.txt`. Without `--wait` it waits only
+  for a verdict.
 - `node "${CLAUDE_PLUGIN_ROOT}/scripts/task-intake.mjs" --run <run-id> --task <id> --status complete|blocked [--report <path>] [--agent-type <type>] [--model <id>] [--model-source explicit|inherited] [--agent-id <id>] [--compose-review]`
   (`--model` an id, never a tier word) once the implementer's envelope returns, against the task's latest `dispatched` line.
   Unset: `.devcycle/reports/<id>.md`, `devcycle:implementer`, and that dispatch's routed model (`explicit`; if inherited, pass `--model`).
