@@ -8,7 +8,7 @@ import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { hashSession } from "../../scripts/run-record.mjs";
 import { DEFINITIONS, mineRun } from "../../scripts/perf-mine.mjs";
 import { buildTimeline } from "../../scripts/perf-timeline.mjs";
-import { LEVERS, criticalPath, namedLevers, pathErrors, pathTable, replay, savedBy, whatIf } from "../../scripts/perf-path.mjs";
+import { LEVERS, criticalPath, namedLevers, pathErrors, pathTable, renderPath, replay, savedBy, whatIf } from "../../scripts/perf-path.mjs";
 import { AGENT, MAIN, ROWS, RUN, prompt, req, s, said } from "./perf-timeline-fixture.mjs";
 
 const CLI = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "scripts", "perf-baseline.mjs");
@@ -176,6 +176,32 @@ test("window time the run has no record of is a row, session time outside every 
   assert.deepEqual([table.outsideMs, table.lengthMs], [20, 50]);
 });
 
+test("beside the path, each minute is labelled once by priority and without links", () => {
+  // Off the path, lane B thinks while the path waits for the gate: by priority that time is the model's.
+  const busy = { ...TWO, lanes: [TWO.lanes[0], TWO.lanes[1], { ...TWO.lanes[2], segments: [seg(10, 30, "model", "thinking")] }] };
+  const mined = { stages: { execution: { windows: [[0, 60]], waitSpans: [], wallMs: 60, agentActiveMs: 60 } } };
+  const table = pathTable(busy, mined);
+  const labelled = Object.fromEntries((table.stages.execution.priorityRows ?? []).map((r) => [`${r.layer} | ${r.label}`, r.ms]));
+  assert.deepEqual(labelled, {
+    "model | thinking": 20, "tools | gate": 10, "tools | other shell": 10, "model | text": 8, "wait | wait": 2, "unexplained | no transcript record": 10,
+  });
+  const path = Object.fromEntries(table.stages.execution.rows.map((r) => [`${r.layer} | ${r.label}`, r.ms]));
+  assert.equal(path["tools | gate"], 30);
+  const out = renderPath({ path: criticalPath(busy), pathTable: table, mined, shares: [1], whatIf: [], joint: null });
+  assert.match(out, /^\| Stage \| Layer \| Label \| Critical-path minutes \| Minutes labelled by priority \|$/m);
+  assert.ok(DEFINITIONS.includes("- **Priority label.**"));
+});
+
+test("by priority a wait that only points at another lane is outranked by what that lane was doing", () => {
+  const stuck = { ...TWO, end: 30, links: [], lanes: [
+    { id: "main", kind: "main", calls: [], segments: [seg(0, 30, "wait", "driven session", { lane: "driven" })] },
+    { id: "driven", kind: "driven", calls: [], segments: [seg(0, 10, "wait", "API retries"), seg(10, 20, "tools", "poll")] },
+  ] };
+  const mined = { stages: { execution: { windows: [[0, 30]], waitSpans: [], wallMs: 30, agentActiveMs: 30 } } };
+  assert.deepEqual(Object.fromEntries(pathTable(stuck, mined).stages.execution.priorityRows.map((r) => [`${r.layer} | ${r.label}`, r.ms])),
+    { "wait | API retries": 10, "tools | poll": 10, "wait | driven session": 10 });
+});
+
 test("a stage whose rows do not add up to mine's figures is an error", () => {
   const mined = { stages: { execution: { windows: [[0, 50]], waitSpans: [], wallMs: 50, agentActiveMs: 44 } } };
   assert.match(pathErrors(pathTable(TWO, mined), mined).join(), /execution/);
@@ -204,7 +230,7 @@ test("cli timeline prints the per-stage critical path, the what-if table and a j
   const out = cli(...source, "--levers", "gates,late-notices");
   assert.equal(out.status, 0, out.stderr);
   assert.match(out.stdout, /^## Critical path per stage/m);
-  assert.match(out.stdout, /^\| Stage \| Layer \| Label \| Critical-path minutes \|$/m);
+  assert.match(out.stdout, /^\| Stage \| Layer \| Label \| Critical-path minutes \| Minutes labelled by priority \|$/m);
   assert.match(out.stdout, /^## What a change would save/m);
   assert.match(out.stdout, /^\| gates \| no \|/m);
   assert.match(out.stdout, /^## Joint replay of gates, late-notices/m);

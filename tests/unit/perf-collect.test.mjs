@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, readFileSync, rmSync } from "node:fs";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { Server } from "node:net";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -81,7 +81,8 @@ test("the tracing environment asks for hook spans on loopback and switches all c
 test("overhead is the median extra time outside the API per tool call", () => {
   const leg = (durationMs, durationApiMs) => ({ durationMs, durationApiMs });
   const pairs = [100, 300, 200].map((extra) => ({ calls: 10, off: leg(9000, 5000), on: leg(9500 + extra, 5500) }));
-  assert.deepEqual(overheadOf(pairs), { perCallMs: 20, pairs: 3 });
+  assert.deepEqual(overheadOf(pairs), { perCallMs: 20, perRequestMs: null, pairs: 3 });
+  assert.deepEqual(overheadOf(pairs.map((p) => ({ ...p, requests: 8 }))), { perCallMs: 20, perRequestMs: 25, pairs: 3 });
   assert.equal(overheadOf([{ calls: 10, off: leg(null, null), on: leg(1, 1) }]).perCallMs, null);
 });
 
@@ -91,4 +92,17 @@ test("cli overhead spends nothing without the go-ahead", () => {
   const r = spawnSync(process.execPath, [CLI, "overhead", "--pairs", "5", "--pass", "o1", "--budget", "5"], { cwd: dir, encoding: "utf8", env: { ...process.env, DEVCYCLE_DRIVE_TOKEN: "", PLAN_BENCH_STUB_ONLY: "1" } });
   assert.equal(r.status, 3);
   assert.match(r.stdout, /go-ahead: [0-9a-f]{12}/);
+});
+
+test("a recorded overhead pass is read again for the time per request and per tool call", () => {
+  const dir = makeTempDir("perf-collect-pass-");
+  const leg = (durationMs, durationApiMs) => ({ calls: 10, durationMs, durationApiMs });
+  writeFileSync(join(dir, "overhead.json"), JSON.stringify({ measured: [{ calls: 10, off: leg(9000, 5000), on: leg(9700, 5500) }] }));
+  const reply = (id) => JSON.stringify({ type: "assistant", message: { id, content: [] } });
+  for (const mode of ["off", "on"]) writeFileSync(join(dir, `pair-1-${mode}.jsonl`), ["m1", "m1", "m2", "m3", "m4"].map(reply).join("\n") + "\n");
+  const baseline = join(dirname(CLI), "perf-baseline.mjs");
+  const out = spawnSync(process.execPath, [baseline, "overhead", "--pass", dir], { encoding: "utf8" });
+  assert.equal(out.status, 0, out.stderr);
+  assert.match(out.stdout, /^\| 20\.0 \| 50\.0 \| 1 \|$/m);
+  assert.equal(spawnSync(process.execPath, [baseline, "overhead", "--pass", join(dir, "none")], { encoding: "utf8" }).status, 2);
 });

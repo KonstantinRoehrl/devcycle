@@ -1,9 +1,11 @@
 // Claude Code's trace export, kept on this machine (#789): a loopback collector that writes one span per line, the
-// environment that points a session at it, and what tracing costs per tool call. Only the attributes listed in KEPT
+// environment that points a session at it, and what tracing costs per tool call and per request. Only the attributes listed in KEPT
 // are written; account identity, resource attributes, span events and any content are dropped on arrival.
-import { appendFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
+import { join } from "node:path";
 import { median } from "./doctor.mjs";
+import { eachRecord } from "./jsonl.mjs";
 
 const KEPT = new Set([
   "duration_ms", "interaction.duration_ms", "ttft_ms", "first_content_ms", "attempt",
@@ -119,16 +121,38 @@ export const withoutTracing = (env) => Object.fromEntries(Object.entries(env).fi
 const outsideApi = ({ durationMs, durationApiMs }) => (durationMs == null || durationApiMs == null ? null : durationMs - durationApiMs);
 
 /**
- * The median, over the pairs where it is known, of the extra time outside the API that tracing added per tool call.
- * @param {{calls: number|null, off: {durationMs: number|null, durationApiMs: number|null},
+ * The median, over the pairs where it is known, of the extra time outside the API that tracing added, per tool call
+ * and per request.
+ * @param {{calls: number|null, requests?: number|null, off: {durationMs: number|null, durationApiMs: number|null},
  *   on: {durationMs: number|null, durationApiMs: number|null}}[]} pairs
- * @returns {{perCallMs: number|null, pairs: number}} `pairs` counts the measured ones
+ * @returns {{perCallMs: number|null, perRequestMs: number|null, pairs: number}} `pairs` counts those measured per tool call
  */
 export function overheadOf(pairs) {
-  const extras = pairs.flatMap(({ calls, off, on }) => {
-    const before = outsideApi(off);
-    const after = outsideApi(on);
-    return calls > 0 && before !== null && after !== null ? [(after - before) / calls] : [];
+  const extrasPer = (count) => pairs.flatMap((pair) => {
+    const before = outsideApi(pair.off);
+    const after = outsideApi(pair.on);
+    return pair[count] > 0 && before !== null && after !== null ? [(after - before) / pair[count]] : [];
   });
-  return { perCallMs: extras.length ? median(extras) : null, pairs: extras.length };
+  const [perCall, perRequest] = ["calls", "requests"].map(extrasPer);
+  const middle = (values) => (values.length ? median(values) : null);
+  return { perCallMs: middle(perCall), perRequestMs: middle(perRequest), pairs: perCall.length };
+}
+
+// The requests of one leg's stream: the distinct replies in it.
+function repliesIn(file) {
+  if (!existsSync(file)) return null;
+  const ids = new Set();
+  eachRecord(file, (row) => {
+    if (row.type === "assistant" && row.message?.id) ids.add(row.message.id);
+  });
+  return ids.size;
+}
+
+/** `overheadOf` a pass `cycle-bench.mjs overhead` recorded, its requests counted from the legs' streams. */
+export function overheadFromPass(passDir) {
+  const { measured } = JSON.parse(readFileSync(join(passDir, "overhead.json"), "utf8"));
+  return overheadOf(measured.map((pair, i) => {
+    const [off, on] = ["off", "on"].map((mode) => repliesIn(join(passDir, `pair-${i + 1}-${mode}.jsonl`)));
+    return { ...pair, requests: off === on ? off : null };
+  }));
 }

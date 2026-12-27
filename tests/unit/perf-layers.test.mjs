@@ -9,6 +9,7 @@ import { hashSession } from "../../scripts/run-record.mjs";
 import { buildTimeline } from "../../scripts/perf-timeline.mjs";
 import { DEFINITIONS } from "../../scripts/perf-mine.mjs";
 import { aggregate, bySize, compareSpans, gateStats, personStats, sizeOf } from "../../scripts/perf-layers.mjs";
+import { criticalPath } from "../../scripts/perf-path.mjs";
 import { AGENT, DRIVEN, MAIN, ROWS, RUN, only, prompt, req, res, s, said, use } from "./perf-timeline-fixture.mjs";
 
 const CLI = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "scripts", "perf-baseline.mjs");
@@ -26,7 +27,7 @@ test("a run's size comes from its last workload row and its plan, unknown when n
 });
 
 test("questions are counted with their waits and the work that ran meanwhile", () => {
-  assert.deepEqual(personStats(buildTimeline(RUN)), { questions: 1, waitsMs: [50_000], overlapMs: 50_000 });
+  assert.deepEqual(personStats(buildTimeline(RUN)), { questions: 1, waitsMs: [50_000], overlapMs: 50_000, readyMs: null });
 });
 
 // A session that asks one question from 10 s to 60 s.
@@ -38,7 +39,7 @@ const underDrive = (from, to) => {
 };
 
 test("a question a drive window cuts in two is counted once, with both parts of its wait", () => {
-  assert.deepEqual(personStats(underDrive(20, 30)), { questions: 1, waitsMs: [40_000], overlapMs: 0 });
+  assert.deepEqual(personStats(underDrive(20, 30)), { questions: 1, waitsMs: [40_000], overlapMs: 0, readyMs: null });
 });
 
 test("a question inside a drive window, or beside a parallel call that ends later, is not counted, and the definition says so", () => {
@@ -48,6 +49,25 @@ test("a question inside a drive window, or beside a parallel call that ends late
   const definition = DEFINITIONS.split("\n").find((line) => line.startsWith("- **Questions to the person.**")) ?? "";
   assert.match(definition, /inside a `drive` row's window/);
   assert.match(definition, /parallel call that ends later/);
+});
+
+// The question's 50 s are on the path. `deps` says whether the task named others it needs.
+const waited = (...dispatches) => {
+  const at = (sec) => new Date(s(sec)).toISOString();
+  const rows = [
+    { kind: "stage", stage: "execution", startedAt: at(0), endedAt: at(100) },
+    ...dispatches.map(([taskId, deps, sec]) => ({ kind: "dispatch", taskId, role: "implementer", deps, startedAt: at(sec) })),
+  ];
+  return personStats(buildTimeline(asking(res(60, "ask"))), rows).readyMs;
+};
+
+test("time a question held the path while a task without dependencies was ready and not started is counted", () => {
+  assert.equal(waited(["1", false, 70]), 50_000);
+  assert.equal(waited(["1", false, 30], ["2", false, 40]), 30_000);
+  assert.equal(waited(["1", true, 70]), 0, "a task that needs another is not known to be ready");
+  assert.equal(waited(["1", false, 2], ["1", false, 70]), 0, "a task already dispatched is not waiting to start");
+  assert.equal(waited(), null, "no dispatch row, nothing known");
+  assert.match(DEFINITIONS.split("\n").find((line) => line.startsWith("- **Questions to the person.**")) ?? "", /no dependencies/);
 });
 
 test("the size groups split at 300 and 1,000 changed lines, both counting into the middle group", () => {
@@ -68,26 +88,44 @@ test("gate runs whose outcome no record holds leave the fixes unknown, and no ga
   assert.deepEqual(gateStats({ lanes: [] }), { perTask: {}, reruns: 0, fixed: 0 });
 });
 
-test("spans are compared with the transcript's figures by agent and time, unknown when none match", () => {
+test("spans are joined to the transcript by response id, request id and tool call id, not by time", () => {
   const t = buildTimeline(RUN);
+  const request = (attrs, at = 1) => span("claude_code.llm_request", s(at), s(at + 4), attrs);
+  const blocked = (id, ms, tool = "Bash") => span("claude_code.tool.blocked_on_user", s(5), s(5) + ms, { tool_use_id: id, tool_name: tool });
   const out = compareSpans([
-    span("claude_code.llm_request", s(1), s(5), { ttft_ms: 1200 }),
-    span("claude_code.tool.blocked_on_user", s(5), s(5) + 300, { tool_use_id: "launch" }),
+    request({ ttft_ms: 1200, "gen_ai.response.id": "m-r1" }, 40),
+    request({ ttft_ms: 9999 }),
+    request({ ttft_ms: 9999, "gen_ai.response.id": "msg-of-another-run" }),
+    blocked("launch", 300), blocked("elsewhere", 7000), blocked("ask", 9000, "AskUserQuestion"),
     span("claude_code.hook", s(5), s(5) + 40, {}),
   ], t);
   assert.deepEqual(out, { firstByte: { n: 1, medianDiffMs: 200 }, permissionMs: 300, hookMs: 40 });
   assert.equal(compareSpans([], t).firstByte.medianDiffMs, null);
-});
-
-test("a request span with an agent id matches only that agent, and spans outside the run are left out", () => {
-  const t = buildTimeline(RUN);
-  const request = (at, attrs) => span("claude_code.llm_request", s(at), s(at + 1), attrs);
-  // At 9.5 s only the agent's request is within reach: the session's started at 7 s, the agent's at 8 s.
-  assert.equal(compareSpans([request(9.5, { ttft_ms: 500 })], t).firstByte.n, 0);
-  assert.equal(compareSpans([request(9.5, { ttft_ms: 500, agent_id: "ag1" })], t).firstByte.n, 1);
-  assert.equal(compareSpans([request(1, { ttft_ms: 500, agent_id: "gone" })], t).firstByte.n, 0);
   const outside = compareSpans([span("claude_code.hook", s(9000), s(9001), {})], t);
   assert.deepEqual([outside.permissionMs, outside.hookMs], [null, null]);
+});
+
+test("a request span with only a request id joins the transcript's request id", () => {
+  const run = only([prompt(0), req(1, "r1"), { ...use(5, "r1", 0, "c", "Bash", { command: "ls" }, 3000), requestId: "req_1" }, res(6, "c")]);
+  assert.deepEqual(compareSpans([span("claude_code.llm_request", s(1), s(5), { ttft_ms: 1500, request_id: "req_1" })], buildTimeline(run)).firstByte,
+    { n: 1, medianDiffMs: 500 });
+});
+
+test("a permission wait the trace holds is a harness segment of the tool call it held up, and on the path", () => {
+  const run = only([prompt(0), req(1, "r1"), use(5, "r1", 0, "c", "Bash", { command: "npm test" }, 3000), res(20, "c"), req(21, "r2"), said(24, "r2")]);
+  const spans = [span("claude_code.tool.blocked_on_user", s(5), s(12), { tool_use_id: "c", tool_name: "Bash" })];
+  const t = buildTimeline(run, { spans });
+  const shaped = t.lanes[0].segments.map((g) => [g.layer, g.label, (g.end - g.start) / 1000]);
+  assert.deepEqual(shaped.slice(3, 5), [["harness", "permission wait", 7], ["tools", "tests and builds", 8]]);
+  assert.equal(criticalPath(t).find((p) => p.label === "permission wait")?.layer, "harness");
+});
+
+test("a background command held up for permission starts its own work after it", () => {
+  const run = only([prompt(0), req(1, "r1"), use(5, "r1", 0, "c", "Bash", { command: "npm test", run_in_background: true }, 3000), res(13, "c", { backgroundTaskId: "bg" }),
+    { type: "queue-operation", operation: "enqueue", timestamp: new Date(s(60)).toISOString(), content: "<task-id>bg</task-id>" }]);
+  const t = buildTimeline(run, { spans: [span("claude_code.tool.blocked_on_user", s(5), s(12), { tool_use_id: "c", tool_name: "Bash" })] });
+  assert.deepEqual(t.lanes.find((l) => l.id === "task-bg")?.segments.map((g) => [g.label, (g.end - g.start) / 1000]),
+    [["permission wait", 7], ["tests and builds", 48]]);
 });
 
 test("aggregate gives medians per row and lever over the runs that know them", () => {
@@ -98,14 +136,19 @@ test("aggregate gives medians per row and lever over the runs that know them", (
   });
   const out = aggregate([entry(10, 8), entry(30, 24), entry(20, 16)]);
   assert.equal(out.runs, 3);
-  assert.deepEqual(out.rows.find((r) => r.label === "gate"), { layer: "tools", label: "gate", medianMs: 20, p90Ms: 30, share: 0.2 });
+  assert.deepEqual(out.rows.find((r) => r.label === "gate"), { layer: "tools", label: "gate", medianMs: 20, p90Ms: 30, share: 0.2, priorityShare: 0 });
   assert.deepEqual(out.levers, [{ id: "gates", keepsChecks: false, medianSavedMs: [4, 8, 16], p90SavedMs: [6, 12, 24] }]);
+});
+
+test("the priority-label total is aggregated beside the path, a label off the path included", () => {
+  const entry = { table: { lengthMs: 100, stages: { a: { rows: [{ layer: "tools", label: "gate", ms: 40 }], priorityRows: [{ layer: "model", label: "thinking", ms: 25 }, { layer: "tools", label: "gate", ms: 15 }] } } }, levers: [] };
+  assert.deepEqual(aggregate([entry]).rows.map((r) => [r.label, r.share, r.priorityShare]), [["gate", 0.4, 0.15], ["thinking", 0, 0.25]]);
 });
 
 test("a row a run never had counts as none for it, and no runs give no figures", () => {
   const entry = (label) => ({ table: { lengthMs: 100, stages: { a: { rows: [{ layer: "tools", label, ms: 10 }] }, b: { rows: [{ layer: "tools", label, ms: 20 }] } } }, levers: [] });
   const out = aggregate([entry("gate"), entry("ci"), entry("ci")]);
-  assert.deepEqual(out.rows.find((r) => r.label === "gate"), { layer: "tools", label: "gate", medianMs: 0, p90Ms: 30, share: 0.1 });
+  assert.deepEqual(out.rows.find((r) => r.label === "gate"), { layer: "tools", label: "gate", medianMs: 0, p90Ms: 30, share: 0.1, priorityShare: 0 });
   assert.deepEqual(aggregate([]), { rows: [], levers: [], runs: 0 });
 });
 
@@ -166,6 +209,8 @@ test("cli timeline over a version range reports each run, the size groups and th
   assert.match(out.stdout, /^\| 300 to 1,000 \| 0 \| unknown \| /m);
   assert.match(out.stdout, /^\| above 1,000 \| 1 \| /m);
   assert.match(out.stdout, /^## Questions to the person$/m);
+  assert.match(out.stdout, /^\| Minutes of a question on the path while a task was ready, per run \| unknown \| unknown \|$/m);
+  assert.match(out.stdout, /\| Share of all path time, labelled by priority \|/);
   assert.match(out.stdout, /^## Gate runs$/m);
   assert.match(out.stdout, /^## What a change would save$/m);
   assert.match(out.stdout, /Unexplained share of all critical-path time: \d+\.\d%/);
@@ -195,7 +240,7 @@ test("cli timeline over a range takes labels for repos and a joint replay, and w
 test("cli timeline compares one run with its trace spans", () => {
   const { home, cli } = corpus();
   const spans = join(home, "spans.jsonl");
-  writeFileSync(spans, jsonl([span("claude_code.llm_request", s(1), s(5), { ttft_ms: 1200 })]));
+  writeFileSync(spans, jsonl([span("claude_code.llm_request", s(1), s(5), { ttft_ms: 1200, "gen_ai.response.id": "m-r1" })]));
   const out = cli("--run", "small", "--spans", spans);
   assert.equal(out.status, 0, out.stderr);
   assert.match(out.stdout, /^## Traces against transcripts$/m);

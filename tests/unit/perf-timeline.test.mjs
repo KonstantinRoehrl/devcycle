@@ -8,7 +8,7 @@ import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { hashSession } from "../../scripts/run-record.mjs";
 import { buildTimeline, classifyCommand, loadSessions } from "../../scripts/perf-timeline.mjs";
 import { DEFINITIONS } from "../../scripts/perf-mine.mjs";
-import { criticalPath, namedLevers, savedBy } from "../../scripts/perf-path.mjs";
+import { LEVERS, criticalPath, namedLevers, savedBy } from "../../scripts/perf-path.mjs";
 import { traceEvents } from "../../scripts/perf-trace.mjs";
 import { MAIN, PLUGIN, ROWS, RUN, T0, enqueued, notified, only, prompt, req, res, s, said, think, use } from "./perf-timeline-fixture.mjs";
 
@@ -337,4 +337,103 @@ test("cli timeline reads a run by id or plain session files, and writes the trac
   const missing = cli("--run", "nope", "--runs-dir", join(home, "runs"));
   assert.equal(missing.status, 2);
   assert.match(missing.stderr, /no run nope/);
+});
+
+// What Claude Code writes in place of a reply that failed: no requestRef, and the failure's kind.
+const failed = (sec, apiError) => ({ type: "assistant", timestamp: new Date(s(sec)).toISOString(), isApiErrorMessage: true, apiError, message: { id: `syn-${sec}`, role: "assistant", model: "<synthetic>", content: [{ type: "text", text: "secret words" }] } });
+const toolTurn = [prompt(0), req(0, "r"), use(5, "r", 0, "c", "Bash", { command: "ls" }, 1000), res(10, "c")];
+
+test("requests that got no reply are a wait on API retries, not harness time", () => {
+  const t = buildTimeline(only([...toolTurn, req(11, "x1"), req(20, "x2"), req(100, "x3"), req(600, "r2"), said(610, "r2")]));
+  assert.deepEqual(shape(lane(t, "session-1")).slice(3), [
+    ["harness", "result to next request", 1], ["wait", "API retries", 589], ["model", "undivided", 10],
+  ]);
+  assert.deepEqual(criticalPath(t).filter((p) => p.label === "API retries").map((p) => [p.layer, (p.end - p.start) / 1000]), [["wait", 589]]);
+});
+
+test("a usage limit and a sleeping computer are waits named for what happened, also read from a file", () => {
+  const records = [
+    ...toolTurn, req(11, "x1"), req(20, "x2"), failed(21, "usage_limit_reached"),
+    req(1801, "r2"), said(1810, "r2"),
+  ];
+  const asleep = [...toolTurn, req(11, "x1"), failed(12, "computer_slept"), req(900, "r2"), said(905, "r2")];
+  const home = makeTempDir("perf-timeline-");
+  const file = join(home, "s-limit.jsonl");
+  writeFileSync(file, records.map((r) => JSON.stringify(r)).join("\n"));
+  for (const t of [buildTimeline(only(records)), buildTimeline(loadSessions([file]))]) {
+    assert.deepEqual(shape(lane(t, "session-1")).slice(3, 6), [["harness", "result to next request", 1], ["wait", "API retries", 9], ["wait", "usage limit", 1781]]);
+  }
+  assert.deepEqual(shape(lane(buildTimeline(only(asleep)), "session-1")).slice(4, 5), [["wait", "computer asleep", 889]]);
+});
+
+test("a notice that arrives while the limit still holds does not end the wait for it", () => {
+  const t = buildTimeline(only([...toolTurn, req(11, "x1"), failed(12, "usage_limit_reached"), notified(20, "other"), req(1800, "r2"), said(1810, "r2")]));
+  const waits = lane(t, "session-1").segments.filter((g) => g.start >= s(11) && g.end <= s(1800)).map((g) => [g.layer, g.label]);
+  assert.deepEqual([...new Set(waits.map(String))], ["wait,usage limit"]);
+});
+
+test("a failed request before a notice for finished work, or at a session's end, is a wait too", () => {
+  const before = [...toolTurn.slice(0, 2), use(5, "r", 0, "g", "Bash", { command: "npm test", run_in_background: true }, 1000), res(6, "g", { backgroundTaskId: "done" }), req(7, "r2"), said(20, "r2"), enqueued(8, "done")];
+  const t = buildTimeline(only([...before, req(21, "x1"), notified(300, "done"), req(301, "r3"), said(302, "r3")]));
+  assert.deepEqual(shape(lane(t, "session-1")).filter(([, label]) => ["API retries", "notice delivery"].includes(label)),
+    [["harness", "notice delivery", 1], ["wait", "API retries", 279], ["wait", "API retries", 1]]);
+  const last = buildTimeline(only([...toolTurn, req(11, "x1"), req(40, "x2")]));
+  assert.deepEqual(shape(lane(last, "session-1")).at(-1), ["wait", "API retries", 29]);
+});
+
+test("a failed request before the person's next prompt leaves the gap the person's", () => {
+  const t = buildTimeline(only([...toolTurn, req(11, "x1"), prompt(400), req(401, "r2"), said(402, "r2")]));
+  assert.deepEqual(shape(lane(t, "session-1")).slice(3, 4), [["wait", "prompt", 390]]);
+});
+
+test("the report's definitions name the waits on the API", () => {
+  for (const term of ["API retries", "usage limit", "computer asleep"]) assert.ok(DEFINITIONS.includes(`\`${term}\``), term);
+});
+
+test("repo files read or edited through the shell are code, and the devcycle set keeps them", () => {
+  for (const [command, target] of [
+    ["sed -n '1,40p' src/a.mjs", "code"], ["cat package.json", "code"], ["grep -rn foo src", "code"], ["cd web && rg useThing", "code"],
+    ["cat > src/new.mjs <<'EOF'\nx\nEOF", "code"], ["sed -i '' s/a/b/ src/a.mjs", "code"], ["git diff HEAD~1", "code"], ["find . -name '*.ts'", "code"],
+    ["git status | head -5", "other"], ["ls", "other"], ["echo hi > /tmp/x.log", "other"], ["cat /tmp/out.txt", "other"], ["git commit -m x", "other"],
+    ["python3 - <<'E'\np='scripts/a.mjs'\nopen(p,'w').write(open(p).read())\nE", "code"], ["sed -n 1p /private/var/folders/x/repo/src/a.mjs", "code"],
+    ["python3 - <<'E'\nprint(1)\nE", "other"], ["cat .devcycle/state.md", "bookkeeping"],
+  ]) {
+    const t = buildTimeline(only([prompt(0), req(0, "r"), use(5, "r", 0, "c", "Bash", { command }, 2000), res(65, "c")]));
+    const [input, call] = ["model", "tools"].map((layer) => lane(t, "session-1").segments.find((g) => g.layer === layer && g.label !== "first byte"));
+    assert.deepEqual([input.meta.target, call.meta.target], [target, target], command);
+    assert.equal(saved(t, "devcycle"), target === "code" ? 3 : 65, command);
+  }
+});
+
+// One small run per named change, built from records so that the labelling and the matcher are pinned together.
+const turn = (...records) => only([prompt(0), req(0, "r"), ...records]);
+const bash = (command, to = 20, id = "c", from = 5) => [use(from, "r", 0, id, "Bash", { command }, 1000), res(to, id)];
+const delegated = (role) => {
+  const run = turn(use(5, "r", 0, "c", "Agent", { subagent_type: role }, 1000), res(91, "c", { status: "completed", agentId: "ag1" }));
+  run.sessions[0].subagents = [{ agentId: "ag1", records: [prompt(7), req(8, "a1"), said(90, "a1")] }];
+  return run;
+};
+const thought = turn(think(10, "r", 0, 7000));
+const LEVER_CASES = {
+  thinking: [thought, 7],
+  "first-byte": [thought, 3],
+  "bookkeeping-input": [turn(use(5, "r", 0, "c", "Write", { file_path: "/repo/.devcycle/reports/1.md" }, 2000), res(6, "c")), 2],
+  "code-input": [turn(use(5, "r", 0, "c", "Edit", { file_path: "/repo/src/a.mjs" }, 2000), res(6, "c")), 2],
+  gates: [turn(...bash(`node ${PLUGIN}/scripts/capture-evidence.mjs --task 1`)), 15],
+  "repeated-gates": [turn(...bash(`node ${PLUGIN}/scripts/capture-evidence.mjs --task 1`), ...bash(`node ${PLUGIN}/scripts/task-verdict.mjs --task 1`, 30, "d", 21)), 9],
+  "tests-and-builds": [turn(...bash("npm test")), 15],
+  "devcycle-scripts": [turn(...bash(`node ${PLUGIN}/scripts/stamp.mjs now`)), 15],
+  "review-agents": [delegated("devcycle:red-team-reviewer"), 85],
+  "start-up": [delegated("devcycle:implementer"), 2],
+  "late-notices": [turn(use(5, "r", 0, "g", "Bash", { command: "npm test", run_in_background: true }, 1000), res(6, "g", { backgroundTaskId: "t1" }),
+    req(7, "r2"), said(9, "r2"), enqueued(100, "t1"), notified(102, "t1"), req(103, "r3"), said(104, "r3")), 2],
+  hooks: [turn(said(10, "r"), { type: "attachment", timestamp: new Date(s(13)).toISOString(), attachment: { durationMs: 2000, hookEvent: "Stop" } }, req(20, "r2"), said(22, "r2")), 2],
+  "user-questions": [turn(use(5, "r", 0, "q", "AskUserQuestion", {}, 1000), res(60, "q")), 55],
+  "driver-hand-over": [overDrive([prompt(0), req(0, "r"), said(10, "r"), prompt(400), req(400, "r2"), said(410, "r2")]), 55],
+  ci: [turn(...bash("gh run watch 12")), 15],
+};
+
+test("every named change saves the time of its own class and no other", () => {
+  assert.deepEqual(Object.keys(LEVER_CASES).sort(), LEVERS.map((l) => l.id).sort());
+  for (const [id, [run, seconds]] of Object.entries(LEVER_CASES)) assert.equal(saved(buildTimeline(run), id), seconds, id);
 });

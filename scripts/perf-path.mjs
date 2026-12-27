@@ -256,7 +256,7 @@ export const LEVERS = [
   lever("ci", "Waiting for CI", of("tools", "ci")),
 ];
 
-const repoWork = (g) => (of("tools", "read", "edit")(g) && g.meta.target === "code") || input("code")(g)
+const repoWork = (g) => (of("tools", "read", "edit", "other shell")(g) && g.meta.target === "code") || input("code")(g)
   || of("tools", "tests and builds")(g) || g.lastGate === true;
 const NAMED = [lever("devcycle", "Everything except repo reads and edits, tests and builds, and the last gate", (g) => !repoWork(g), false)];
 
@@ -284,7 +284,48 @@ export const whatIf = (timeline, levers, shares) => levers.map((l) => ({
 const lengthOf = (intervals) => intervals.reduce((n, [a, b]) => n + b - a, 0);
 const insideMs = (interval, windows) => lengthOf(clip(interval, windows));
 
-function stageTable(path, run, { windows, waitSpans, wallMs }) {
+// How far a segment is from getting work done: what labels a minute that several lanes spent. A wait on
+// another lane only points at it, so whatever that lane shows says more.
+function rankOf({ layer, label, awaits }) {
+  if (layer === "tools" && label === "poll") return 5;
+  if (layer === "wait") return awaits ? 7 : 6;
+  return { model: 0, tools: 1, hooks: 2, harness: 3, person: 4 }[layer] ?? 8;
+}
+
+// The cross-check on the path: each instant of the run labelled once, by the highest-ranked segment of
+// any lane, the one that ends last among equals. No link is read.
+function byPriority(timeline) {
+  const segments = timeline.lanes.flatMap((lane) => lane.segments).sort((a, b) => a.start - b.start);
+  const bounds = [...new Set(segments.flatMap((g) => [g.start, g.end]))].sort((a, b) => a - b);
+  const pieces = [];
+  let active = [];
+  let next = 0;
+  for (let i = 0; i + 1 < bounds.length; i += 1) {
+    const [start, end] = [bounds[i], bounds[i + 1]];
+    while (next < segments.length && segments[next].start <= start) active.push(segments[next++]);
+    active = active.filter((g) => g.end > start);
+    const top = active.reduce((a, b) => (!a || rankOf(b) < rankOf(a) || (rankOf(b) === rankOf(a) && b.end > a.end) ? b : a), null);
+    pieces.push({ start, end, ...(top ? { layer: top.layer, label: top.label } : UNEXPLAINED) });
+  }
+  return pieces;
+}
+
+const outsideRun = (windows, run) => windows.flatMap(([a, b]) => [[a, Math.min(b, run.start)], [Math.max(a, run.end), b]].filter(([x, y]) => y > x));
+
+function priorityRows(priority, run, windows) {
+  const rows = new Map();
+  const add = (layer, label, ms) => {
+    const key = `${layer} | ${label}`;
+    const row = rows.get(key) ?? { layer, label, ms: 0 };
+    rows.set(key, row);
+    row.ms += ms;
+  };
+  for (const piece of priority) for (const [a, b] of clip([piece.start, piece.end], windows)) add(piece.layer, piece.label, b - a);
+  for (const [a, b] of outsideRun(windows, run)) add("unexplained", "no transcript record", b - a);
+  return [...rows.values()].sort((a, b) => b.ms - a.ms);
+}
+
+function stageTable(path, priority, run, { windows, waitSpans, wallMs }) {
   const rows = new Map();
   const sums = { personMs: 0, overlapMs: 0, unexplainedMs: 0, inferredMs: 0 };
   let total = 0;
@@ -311,15 +352,14 @@ function stageTable(path, run, { windows, waitSpans, wallMs }) {
       if (piece.found === "inferred") sums.inferredMs += b - a;
     }
   }
-  for (const [a, b] of windows) {
-    for (const gap of [[a, Math.min(b, run.start)], [Math.max(a, run.end), b]].filter(([x, y]) => y > x)) {
-      add("unexplained", "no transcript record", gap[1] - gap[0]);
-      sums.overlapMs += waitSpans ? insideMs(gap, waitSpans) : 0;
-    }
+  for (const gap of outsideRun(windows, run)) {
+    add("unexplained", "no transcript record", gap[1] - gap[0]);
+    sums.overlapMs += waitSpans ? insideMs(gap, waitSpans) : 0;
   }
   const waits = waitSpans ? {} : { personMs: null, overlapMs: null };
   return {
     rows: [...rows.values()].sort((a, b) => b.ms - a.ms),
+    priorityRows: priorityRows(priority, run, windows),
     wallMs,
     ...sums,
     ...waits,
@@ -335,7 +375,8 @@ function stageTable(path, run, { windows, waitSpans, wallMs }) {
 export function pathTable(timeline, mined) {
   const path = criticalPath(timeline);
   const run = { start: timeline.start ?? 0, end: timeline.end ?? 0 };
-  const stages = Object.fromEntries(Object.entries(mined.stages).map(([name, stage]) => [name, stageTable(path, run, stage)]));
+  const priority = byPriority(timeline);
+  const stages = Object.fromEntries(Object.entries(mined.stages).map(([name, stage]) => [name, stageTable(path, priority, run, stage)]));
   const sessions = unionWindows(timeline.lanes.filter((l) => l.kind === "main" || l.kind === "driven")
     .map((l) => [l.segments[0].start, l.segments.at(-1).end]));
   const windows = unionWindows(Object.values(mined.stages).flatMap((s) => s.windows));
@@ -359,6 +400,16 @@ export function pathErrors(table, mined) {
 
 export const minutes = (ms) => (ms === null || ms === undefined ? "unknown" : (ms / 60_000).toFixed(1));
 
+// A stage's labels with their path time and, never in the same column, their priority-labelled time.
+function labelRows(name, { rows, priorityRows: labelled }) {
+  const keyed = new Map(rows.map((r) => [`${r.layer} | ${r.label}`, { ...r, labelledMs: 0 }]));
+  for (const { layer, label, ms } of labelled) {
+    const key = `${layer} | ${label}`;
+    keyed.set(key, { ...(keyed.get(key) ?? { layer, label, ms: 0 }), labelledMs: ms });
+  }
+  return [...keyed.values()].map((r) => [name, r.layer, r.label, minutes(r.ms), minutes(r.labelledMs)]);
+}
+
 /** The critical path, what each change would save and the joint replay, as markdown. */
 export function renderPath({ path, pathTable: { stages, outsideMs, lengthMs }, mined, shares, whatIf: savings, joint }) {
   const unexplained = lengthOf(path.filter((p) => p.layer === "unexplained").map((p) => [p.start, p.end]));
@@ -376,8 +427,8 @@ export function renderPath({ path, pathTable: { stages, outsideMs, lengthMs }, m
     Object.entries(stages).map(([name, s]) => [name, minutes(s.wallMs), minutes(mined.stages[name].agentActiveMs), minutes(s.agentActiveMs), minutes(s.personMs),
       minutes(s.overlapMs), minutes(s.unexplainedMs), minutes(s.inferredMs)])),
     "",
-    table(["Stage", "Layer", "Label", "Critical-path minutes"],
-      Object.entries(stages).flatMap(([name, s]) => s.rows.map((r) => [name, r.layer, r.label, minutes(r.ms)]))),
+    table(["Stage", "Layer", "Label", "Critical-path minutes", "Minutes labelled by priority"],
+      Object.entries(stages).flatMap(([name, s]) => labelRows(name, s))),
     "",
     "## What a change would save",
     "",

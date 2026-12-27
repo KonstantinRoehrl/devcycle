@@ -9,7 +9,7 @@ import { eachRecord } from "./jsonl.mjs";
 import { hashSession } from "./run-record.mjs";
 import { SYNTHETIC_MODEL, contextDepth, lastUsageOf } from "./depth-probe.mjs";
 import { PLUGIN_SCRIPT_RE, isUserPrompt, readSession, runSessions, unionWindows } from "./perf-mine.mjs";
-import { shellSegments } from "./shell-words.mjs";
+import { shellHazards, shellSegments } from "./shell-words.mjs";
 
 const TRANSCRIPT_TYPES = new Set(["user", "assistant", "api-request", "attachment", "queue-operation"]);
 const GATE_SCRIPTS = new Set(["capture-evidence", "task-verdict", "task-commit", "base-proof"]);
@@ -36,6 +36,15 @@ const TOOL_LABELS = {
 };
 const DEVCYCLE_TOOLS = new Set(["Agent", "Task", "SendMessage", "SubagentHandback", "AskUserQuestion"]);
 const BOOKKEEPING_PATH_RE = /(^|[\s"'=>/])\.devcycle\/|docs\/superpowers\/|plugins\/cache\/devcycle\//;
+// What Claude Code names the failure in a reply it writes itself; any other failure is retried.
+const FAILURE_LABELS = { usage_limit_reached: "usage limit", computer_slept: "computer asleep" };
+const RETRIES = "API retries";
+// Shell words that name a file or directory, and those that cannot be the repo's.
+const PATH_WORD_RE = /\/|\.[A-Za-z]\w*$|^\.$/;
+const OUTSIDE_REPO_RE = /^(~|\/dev\/|(\/private)?\/tmp\/|&)|\.claude\//;
+const inRepo = (word) => PATH_WORD_RE.test(word) && !OUTSIDE_REPO_RE.test(word);
+// A relative file a script fed to an interpreter names: its body is not among the command's words.
+const QUOTED_FILE_RE = /["'](?![/~])[\w.-]+(\/[\w.-]+)+\.[A-Za-z]\w*["']/;
 
 const commandOf = (words) => {
   let i = 0;
@@ -76,11 +85,35 @@ const toolLabel = (name, input) => {
   return TOOL_LABELS[name] ?? (name.startsWith("mcp__") ? "mcp" : "other tool");
 };
 
+// Whether one command of a shell line reads or edits repo files. A reader named without a file reads a pipe.
+function segmentTouchesRepo([head = "", ...rest]) {
+  const operands = rest.filter((word) => word && !word.startsWith("-"));
+  const lastFile = operands.length > 1 && inRepo(operands.at(-1));
+  switch (basename(head)) {
+    case "cat": case "head": case "tail": case "nl": case "wc": case "diff": case "ls": case "tee": return operands.some(inRepo);
+    case "sed": case "awk": case "perl": return lastFile;
+    case "grep": return rest.some((word) => /^-[a-zA-Z]*[rR]/.test(word)) ? !operands.some((word) => OUTSIDE_REPO_RE.test(word)) : lastFile;
+    case "rg": case "find": return !operands.some((word) => OUTSIDE_REPO_RE.test(word));
+    case "git": return ["diff", "show", "grep", "blame"].includes(rest[rest[0] === "-C" ? 2 : 0]);
+    default: return false;
+  }
+}
+
+function touchesRepo(command) {
+  const segments = shellSegments(command).map(commandOf);
+  if (segments.some(segmentTouchesRepo)) return true;
+  if (command.includes("<<") && segments.some(([head]) => ["python", "python3", "node", "ruby"].includes(head)) && QUOTED_FILE_RE.test(command)) return true;
+  // A file written from a heredoc or a print: the redirect's target is not among the segment's words.
+  return segments.some(([head]) => ["cat", "echo", "printf"].includes(head))
+    && shellHazards(command).some(({ kind, text }) => kind === ">" && inRepo(text.replace(/^[<>&|\s]+|["']/g, "")));
+}
+
 function targetOf(name, input = {}) {
   if (DEVCYCLE_TOOLS.has(name) || (name === "Skill" && String(input.skill ?? "").startsWith("devcycle:"))) return "bookkeeping";
   if (name === "Bash") {
     const command = input.command ?? "";
-    return PLUGIN_SCRIPT_RE.test(command) || BOOKKEEPING_PATH_RE.test(command) ? "bookkeeping" : "other";
+    if (PLUGIN_SCRIPT_RE.test(command) || BOOKKEEPING_PATH_RE.test(command)) return "bookkeeping";
+    return touchesRepo(command) ? "code" : "other";
   }
   if (["Read", "Write", "Edit", "NotebookEdit", "Grep", "Glob"].includes(name)) return BOOKKEEPING_PATH_RE.test(input.file_path ?? "") ? "bookkeeping" : "code";
   return "other";
@@ -117,6 +150,7 @@ function readTranscript(records, unknown) {
   const notices = [];
   const queued = [];
   const enqueues = [];
+  const notes = [];
   const times = [];
   for (const rec of records) {
     if (!TRANSCRIPT_TYPES.has(rec.type)) continue;
@@ -136,16 +170,19 @@ function readTranscript(records, unknown) {
       if (note && rec.operation === "enqueue") enqueues.push({ ...note, ts });
       else if (note && rec.operation === "remove") notices.push({ ...note, ts });
     } else if (rec.type === "assistant") {
-      if (rec.message?.model === SYNTHETIC_MODEL) continue;
+      if (rec.message?.model === SYNTHETIC_MODEL) {
+        if (rec.isApiErrorMessage) notes.push({ ts, label: FAILURE_LABELS[rec.apiError] ?? RETRIES });
+        continue;
+      }
       const key = rec.requestRef ?? `message ${rec.message?.id}`;
-      const request = requests.get(key) ?? { ref: rec.requestRef, blocks: [], meta: {} };
+      const request = requests.get(key) ?? { ref: rec.requestRef, ids: [rec.message?.id, rec.requestId].filter(Boolean), blocks: [], meta: {} };
       requests.set(key, request);
       const billed = lastUsageOf(rec);
       Object.assign(request.meta, rec.message?.model && { model: rec.message.model }, rec.effort && { effort: rec.effort }, billed && { context: contextDepth(billed.usage) });
       for (const block of blocksOf(rec)) {
         const timing = block.type === "thinking" ? "thinkingDurationMs" : block.type === "tool_use" ? "toolInputStreamMs" : null;
         request.blocks.push({ ts, order: rec.apiBlockIndex ?? 0, block, timing, ms: timing ? rec[timing] : undefined });
-        if (block.type === "tool_use") uses.set(block.id, { name: block.name, input: block.input, start: ts });
+        if (block.type === "tool_use") uses.set(block.id, { id: block.id, name: block.name, input: block.input, start: ts });
       }
       times.push(ts);
     } else {
@@ -172,7 +209,19 @@ function readTranscript(records, unknown) {
       }
     }
   }
-  return { starts, requests: [...requests.values()], uses: [...uses.values()], hooks, anchors: anchors.sort((a, b) => a.ts - b.ts), notices, queued, enqueues, times };
+  const failures = failuresOf(starts, [...requests.values()], notes);
+  times.push(...failures.map((f) => f.ts));
+  return { starts, requests: [...requests.values()], uses: [...uses.values()], hooks, anchors: anchors.sort((a, b) => a.ts - b.ts), notices, queued, enqueues, failures, times };
+}
+
+// Every request that got no reply and every failure Claude Code wrote in a reply's place, each named for
+// what it waited on: a request by the failure that followed it before the next one was made.
+function failuresOf(starts, requests, notes) {
+  // With a reply that does not say which request it answers, none can be called unanswered.
+  const answered = requests.every((r) => r.ref) ? new Set(requests.map((r) => r.ref)) : null;
+  const attempts = answered ? [...starts].filter(([id]) => !answered.has(id)).map(([, ts]) => ts).sort((a, b) => a - b) : [];
+  const named = attempts.map((ts, i) => ({ ts, label: notes.find((n) => n.ts >= ts && !(n.ts >= attempts[i + 1]))?.label ?? RETRIES }));
+  return [...named, ...notes].sort((a, b) => a.ts - b.ts);
 }
 
 // One request's time cut by its blocks. A block that should carry a duration and does not, or a request
@@ -212,12 +261,15 @@ function callSource(call) {
 
 // The transcript's lane: at every moment the model request running, else the hook, else the tool call
 // that ends last, else the gap, named by what ends it.
-function layOut(records, { person, unknown }) {
+function layOut(records, { person, permissions, unknown }) {
   const walked = readTranscript(records, unknown);
-  const { starts, requests, uses, hooks, anchors, times } = walked;
+  const { starts, requests, uses, hooks, anchors, failures, times } = walked;
   const pieces = [];
   const blind = new Set();
   const requestStarts = [];
+  const requestEnds = [];
+  // Per answered request, the ids a trace names it by and the time to its first byte, where that is set apart.
+  const replies = [];
   for (const request of requests) {
     const start = starts.get(request.ref);
     if (start === undefined) {
@@ -226,8 +278,11 @@ function layOut(records, { person, unknown }) {
       continue;
     }
     requestStarts.push(start);
+    requestEnds.push(latest(request.blocks.map((b) => b.ts)));
     times.push(start);
-    pieces.push(...modelPieces(start, request, unknown));
+    const cut = modelPieces(start, request, unknown);
+    replies.push({ ids: request.ids, firstByteMs: cut[0].label === "first byte" ? cut[0].end - cut[0].start : null });
+    pieces.push(...cut);
   }
   const calls = uses.filter((u) => u.end !== undefined).map((u) => {
     const taskId = taskIdOf(u.name, u.result);
@@ -235,28 +290,54 @@ function layOut(records, { person, unknown }) {
     // is not known to this call.
     const launched = taskId && (u.name === "Monitor" || u.input?.run_in_background === true);
     const script = !taskId && u.name === "Bash" ? scriptOf(u.input?.command ?? "") : { script: null, task: null };
-    return { ...u, label: launched ? "background launch" : toolLabel(u.name, u.input), ...script, ...(taskId && !launched && { movedTo: taskId, failed: null }) };
+    const [from, to] = permissions.get(u.id) ?? [];
+    const permit = [Math.max(from, u.start), Math.min(to, u.end)];
+    return {
+      ...u, label: launched ? "background launch" : toolLabel(u.name, u.input), ...script, ...(taskId && !launched && { movedTo: taskId, failed: null }),
+      // The person's own dialog is their wait, not a permission one.
+      ...(permit[1] > permit[0] && u.name !== "AskUserQuestion" && { permit }),
+    };
   });
+  // A call held up for permission runs only once that is given.
+  const callSources = (call) => {
+    if (!call.permit) return [callSource(call)];
+    const [from, to] = call.permit;
+    const { mark, ...held } = callSource({ ...call, end: from });
+    return [held, { start: from, end: to, layer: "harness", label: "permission wait", meta: {} }, callSource({ ...call, start: to })];
+  };
 
   const [first, last] = [earliest(times), latest(times)];
   const within = (items) => items.map((s) => ({ ...s, start: Math.max(s.start, first), end: Math.min(s.end, last) })).filter((s) => s.end > s.start);
-  const layers = [within(pieces), within(hooks), within(calls.map(callSource))];
+  const layers = [within(pieces), within(hooks), within(calls.flatMap(callSources))];
   const stops = [...anchors.map((a) => a.ts), ...layers[0].map((s) => s.start), ...layers[2].map((s) => s.start)].sort((a, b) => a - b);
-  const bounds = [...new Set([first, last, ...stops, ...layers.flat().flatMap((s) => [s.start, s.end])])]
+  const bounds = [...new Set([first, last, ...stops, ...failures.map((f) => f.ts), ...layers.flat().flatMap((s) => [s.start, s.end])])]
     .filter((t) => t >= first && t <= last).sort((a, b) => a - b);
 
+  // A notice can arrive while the session is still shut out, so it leaves a failure standing.
+  const triggers = anchors.filter((a) => a.kind !== "notice").map((a) => a.ts);
+  // The failure a gap is waiting out at `from`: none that a later reply, result or prompt has left behind.
+  const failureAt = (from) => {
+    const since = latest([...requestEnds, ...triggers].filter((t) => t <= from));
+    return failures.findLast((f) => f.ts <= from && f.ts >= since)?.label;
+  };
   const gaps = new Map();
-  const gapUpTo = (end) => {
-    if (gaps.has(end)) return gaps.get(end);
+  const gapUpTo = (from, end) => {
     const ending = anchors.filter((a) => a.ts === end);
+    // Up to a person's prompt the gap is theirs, one wait for the whole of it.
+    const theirs = person && ending.some((a) => a.kind === "prompt");
+    const failure = theirs ? undefined : failureAt(from);
+    const key = `${end} ${failure ?? ""}`;
+    if (gaps.has(key)) return gaps.get(key);
     const notice = ending.find((a) => a.kind === "notice");
     const requestStart = latest(requestStarts.filter((t) => t < end));
     const opened = anchors.findLast((a) => a.ts < end && a.ts > requestStart);
+    const waiting = failure && { layer: "wait", label: failure, meta: {}, failed: true };
     let source = { layer: "unexplained", label: "unexplained", meta: {} };
-    if (person && ending.some((a) => a.kind === "prompt")) source = { layer: "wait", label: "prompt", meta: {}, mark: { kind: "person" } };
-    else if (notice?.taskId) source = { ...source, mark: { kind: "notice", taskId: notice.taskId } };
+    if (theirs) source = { layer: "wait", label: "prompt", meta: {}, mark: { kind: "person" } };
+    else if (notice?.taskId) source = { ...(waiting || source), mark: { kind: "notice", taskId: notice.taskId } };
+    else if (waiting) source = waiting;
     else if (opened && !blind.has(end)) source = { layer: "harness", label: `${opened.kind} to next request`, meta: {} };
-    gaps.set(end, source);
+    gaps.set(key, source);
     return source;
   };
 
@@ -271,7 +352,7 @@ function layOut(records, { person, unknown }) {
     }
     while (stop < stops.length && stops[stop] <= from) stop += 1;
     const covering = queues.find((q) => q.active.length)?.active.reduce((a, b) => (b.end > a.end ? b : a));
-    const source = covering ?? gapUpTo(stops[stop] ?? last);
+    const source = covering ?? gapUpTo(from, stops[stop] ?? last);
     if (spans.at(-1)?.source === source) spans.at(-1).end = to;
     else spans.push({ source, start: from, end: to });
   }
@@ -286,13 +367,13 @@ function layOut(records, { person, unknown }) {
   const segments = spans.map((span) => {
     const { layer, label, meta, mark } = span.source;
     if (mark && carrier.get(span.source) !== span) {
-      const call = layer === "tools" ? { layer, label, meta } : { layer: "harness", label: "between hooks", meta: {} };
+      const call = layer === "tools" || span.source.failed ? { layer, label, meta } : { layer: "harness", label: "between hooks", meta: {} };
       return { start: span.start, end: span.end, ...call };
     }
     const marked = mark ? { mark: { ...mark, start: span.source.start, end: span.source.end } } : {};
     return { start: span.start, end: span.end, layer, label, meta, ...marked };
   });
-  return { ...walked, calls, segments };
+  return { ...walked, calls, replies, segments };
 }
 
 const endOf = (lane) => lane.segments.at(-1).end;
@@ -318,16 +399,19 @@ const waitFor = (start, end, label, lane, delayMs, found = "recorded") => ({ sta
 /**
  * The run's lanes, the links between them, and the names of the source fields found missing.
  * @param {{ rows: object[], sessions: Array<{ sessionHash: string, driven: boolean, records: object[]|null, subagents: Array<{ agentId: string, records: object[] }> }> }} run
+ * @param {{ spans?: object[] }} [trace] the run's trace export as perf-collect.mjs writes it, for the permission waits
  */
-export function buildTimeline({ rows, sessions }) {
+export function buildTimeline({ rows, sessions }, { spans = [] } = {}) {
   const unknown = new Set();
+  const permissions = new Map(spans.filter((s) => s.name === "claude_code.tool.blocked_on_user" && s.start !== null && s.end !== null)
+    .map((s) => [s.attrs.tool_use_id, [s.start, s.end]]));
   const drive = unionWindows(rows.filter((r) => r.kind === "drive")
     .map((r) => [Date.parse(r.startedAt), Date.parse(r.endedAt)]).filter(([a, b]) => b >= a)
     .map(([a, b]) => [a, b + DRIVER_STEP_MS])).map(([a, b]) => [a, b - DRIVER_STEP_MS]);
   if (sessions.some((s) => !s.records)) unknown.add("session transcript");
 
   const sessionLanes = sessions.filter((s) => s.records)
-    .map((s) => ({ session: s, walked: layOut(s.records, { person: true, unknown }) }))
+    .map((s) => ({ session: s, walked: layOut(s.records, { person: true, permissions, unknown }) }))
     .filter(({ walked }) => walked.segments.length)
     .sort((a, b) => a.walked.segments[0].start - b.walked.segments[0].start)
     .map(({ session, walked }, i) => ({ id: `session-${i + 1}`, kind: session.driven ? "driven" : "main", role: null, ...walked, session }));
@@ -337,7 +421,7 @@ export function buildTimeline({ rows, sessions }) {
     agentRecords.set(agentId, (agentRecords.get(agentId) ?? []).concat(records));
   }
   const agentLanes = [...agentRecords]
-    .map(([agentId, records]) => ({ id: `agent-${agentId}`, kind: "agent", role: null, ...layOut(records, { person: false, unknown }) }))
+    .map(([agentId, records]) => ({ id: `agent-${agentId}`, kind: "agent", role: null, ...layOut(records, { person: false, permissions, unknown }) }))
     .filter((lane) => lane.segments.length);
 
   const transcripts = [...sessionLanes, ...agentLanes];
@@ -381,9 +465,13 @@ export function buildTimeline({ rows, sessions }) {
         // The driver, or its watcher, run by a session that is not itself driven.
         const driver = parent.kind === "main" && script.script === DRIVER_SCRIPT;
         const mark = driver ? "driver" : label === "poll" && "poll";
+        const from = call.permit && call.permit[1] < end ? call.permit[1] : call.start;
         const child = {
           id: `task-${backgroundTaskId}`, kind: "task", role: null, driver,
-          segments: [{ start: call.start, end, layer: "tools", label, meta: { target: targetOf(call.name, call.input) }, ...(mark && { mark: { kind: mark, start: call.start, end } }) }],
+          segments: [
+            ...(from > call.start ? [{ start: call.start, end: from, layer: "harness", label: "permission wait", meta: {} }] : []),
+            { start: from, end, layer: "tools", label, meta: { target: targetOf(call.name, call.input) }, ...(mark && { mark: { kind: mark, start: from, end } }) },
+          ],
           calls: [{ start: call.start, end, label, ...script, failed }],
         };
         lanes.set(child.id, child);
@@ -453,7 +541,8 @@ export function buildTimeline({ rows, sessions }) {
       const target = laneOfTask(mark.taskId);
       if (!target) return [plain];
       const ended = finishedBy(target, mark.taskId, end);
-      if (ended < start) return [{ ...plain, layer: "harness", label: "notice delivery" }];
+      // Done before the gap began: what is left is the delivery, or the failure the gap was waiting out.
+      if (ended < start) return [plain.layer === "wait" ? plain : { ...plain, layer: "harness", label: "notice delivery" }];
       return [waitFor(start, end, target.kind === "agent" ? "agent" : "background task", target.id, delayFrom(ended))];
     }
     if (mark.kind === "agent") {
@@ -509,10 +598,11 @@ export function buildTimeline({ rows, sessions }) {
   }
 
   const all = [...(person.length ? [{ id: "person", kind: "person", role: null, segments: person.sort((a, b) => a.start - b.start), calls: [] }] : []), ...lanes.values()]
-    .map(({ id, kind, role, segments, calls }) => ({
+    .map(({ id, kind, role, segments, calls, replies }) => ({
       id, kind, role,
       segments: role ? segments.map((g) => ({ ...g, meta: { role, ...g.meta } })) : segments,
-      calls: calls.map(({ start, end, label, script, task, failed }) => ({ start, end, label, script, task, failed })),
+      calls: calls.map(({ id: toolUse, start, end, label, script, task, failed }) => ({ id: toolUse, start, end, label, script, task, failed })),
+      replies: replies ?? [],
     }));
   const segments = all.flatMap((lane) => lane.segments);
   return {
@@ -539,8 +629,8 @@ function slimRecord(rec) {
     const note = noteOf(rec.content);
     return note ? { type, timestamp, operation: rec.operation, content: noticeText(note) } : null;
   }
-  const { requestRef, apiBlockIndex, thinkingDurationMs, toolInputStreamMs, effort, isMeta } = rec;
-  const out = { type, timestamp, requestRef, apiBlockIndex, thinkingDurationMs, toolInputStreamMs, effort, isMeta };
+  const { requestRef, requestId, apiBlockIndex, thinkingDurationMs, toolInputStreamMs, effort, isMeta, isApiErrorMessage, apiError } = rec;
+  const out = { type, timestamp, requestRef, requestId, apiBlockIndex, thinkingDurationMs, toolInputStreamMs, effort, isMeta, isApiErrorMessage, apiError };
   if (rec.origin?.kind) {
     const { kind, handback, senderTaskId } = rec.origin;
     out.origin = { kind, handback, senderTaskId };

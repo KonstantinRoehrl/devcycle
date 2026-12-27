@@ -1,10 +1,10 @@
 // The timeline figures of many runs together (#789), the person's and the gates' part of one run, and how far a trace
 // export differs from the transcripts. perf-mine.mjs DEFINITIONS owns what the figures mean.
 import { DEFINITIONS, UNKNOWN, clip, statOf, table, unionWindows } from "./perf-mine.mjs";
-import { LEVERS, minutes } from "./perf-path.mjs";
+import { LEVERS, criticalPath, minutes } from "./perf-path.mjs";
 
-// How far apart a request span's start and the transcript's may be and still be the same request.
-const MATCH_MS = 2000;
+// How far before the run's first record a span without an id of its own may start and still be the run's.
+const SPAN_SLACK_MS = 2000;
 // Layers in which a thread is getting something done. A poll only sleeps.
 const WORKING = new Set(["model", "tools", "hooks"]);
 const SIZE_GROUPS = [
@@ -29,8 +29,26 @@ export function sizeOf(rows) {
   };
 }
 
-/** The questions asked, each one's wait, and the time within those waits in which another thread was working. */
-export function personStats(timeline) {
+// The path time a question held while a task that depends on no other was ready and not yet dispatched.
+// Null when the run record does not say which tasks those are.
+function readyWhileAsked(timeline, rows) {
+  const executionFrom = Math.min(...rows.filter((r) => r.kind === "stage" && r.stage === "execution").map((r) => Date.parse(r.startedAt)));
+  const tasks = new Map();
+  for (const row of rows.filter((r) => r.kind === "dispatch" && r.role === "implementer" && typeof r.deps === "boolean")) {
+    const at = Date.parse(row.startedAt);
+    if (!(at >= tasks.get(row.taskId)?.at)) tasks.set(row.taskId, { at, deps: row.deps });
+  }
+  if (!tasks.size || !Number.isFinite(executionFrom)) return null;
+  const ready = unionWindows([...tasks.values()].filter((t) => !t.deps && t.at > executionFrom).map((t) => [executionFrom, t.at]));
+  return sum(criticalPath(timeline).filter((p) => p.lane === "person" && p.label === "answer")
+    .flatMap((p) => clip([p.start, p.end], ready)).map(([a, b]) => b - a));
+}
+
+/**
+ * The questions asked, each one's wait, the time within those waits in which another thread was working, and how
+ * long a wait held the path while a task was ready.
+ */
+export function personStats(timeline, rows = []) {
   const asked = timeline.lanes.filter((l) => l.id === "person").flatMap((l) => l.segments).filter((g) => g.label === "answer");
   const lanes = new Map(timeline.lanes.map((l) => [l.id, l]));
   // A drive window inside a wait cuts it in two, and both parts lie within the one call that asked.
@@ -46,6 +64,7 @@ export function personStats(timeline) {
     questions: waits.size,
     waitsMs: [...waits.values()],
     overlapMs: sum(unionWindows(asked.map((g) => [g.start, g.end])).flatMap((wait) => clip(wait, working)).map(([a, b]) => b - a)),
+    readyMs: readyWhileAsked(timeline, rows),
   };
 }
 
@@ -69,28 +88,23 @@ export function gateStats(timeline) {
 
 /**
  * A trace export's spans beside the run's timeline: the trace's time to first byte less the transcript's for each
- * request found in both, and the summed permission wait and hook time, which the transcripts do not hold in full.
+ * request found in both by id, the permission wait of the run's tool calls, and the hook time, which the transcripts
+ * do not hold in full. A hook span names nothing of the run's, so it is picked by the run's time.
  * @param {Array<{ name: string, start: number, end: number, attrs: object }>} spans as perf-collect.mjs writes them
  */
 export function compareSpans(spans, timeline) {
-  const during = spans.filter((s) => s.start !== null && s.end !== null && timeline.start !== null
-    && s.start >= timeline.start - MATCH_MS && s.start <= timeline.end);
-  const total = (name) => {
-    const found = during.filter((s) => s.name === name);
-    return found.length ? sum(found.map((s) => s.end - s.start)) : null;
-  };
-  const diffs = during.filter((s) => s.name === "claude_code.llm_request" && Number.isFinite(s.attrs.ttft_ms)).flatMap((s) => {
-    const agent = s.attrs.agent_id;
-    const near = timeline.lanes.filter((l) => (agent ? l.id === `agent-${agent}` : l.kind === "main" || l.kind === "driven"))
-      .flatMap((l) => l.segments)
-      .filter((g) => g.layer === "model" && g.label === "first byte" && Math.abs(g.start - s.start) <= MATCH_MS)
-      .sort((a, b) => Math.abs(a.start - s.start) - Math.abs(b.start - s.start))[0];
-    return near ? [s.attrs.ttft_ms - (near.end - near.start)] : [];
+  const timed = spans.filter((s) => s.start !== null && s.end !== null);
+  const total = (found) => (found.length ? sum(found.map((s) => s.end - s.start)) : null);
+  const replies = new Map(timeline.lanes.flatMap((l) => l.replies).flatMap((reply) => reply.ids.map((id) => [id, reply])));
+  const calls = new Set(timeline.lanes.flatMap((l) => l.calls).map((c) => c.id));
+  const diffs = spans.filter((s) => s.name === "claude_code.llm_request" && Number.isFinite(s.attrs.ttft_ms)).flatMap((s) => {
+    const reply = replies.get(s.attrs["gen_ai.response.id"]) ?? replies.get(s.attrs.request_id);
+    return Number.isFinite(reply?.firstByteMs) ? [s.attrs.ttft_ms - reply.firstByteMs] : [];
   });
   return {
     firstByte: { n: diffs.length, medianDiffMs: medianOf(diffs) },
-    permissionMs: total("claude_code.tool.blocked_on_user"),
-    hookMs: total("claude_code.hook"),
+    permissionMs: total(timed.filter((s) => s.name === "claude_code.tool.blocked_on_user" && s.attrs.tool_name !== "AskUserQuestion" && calls.has(s.attrs.tool_use_id))),
+    hookMs: total(timed.filter((s) => s.name === "claude_code.hook" && s.start >= timeline.start - SPAN_SLACK_MS && s.start <= timeline.end)),
   };
 }
 
@@ -101,21 +115,24 @@ export function compareSpans(spans, timeline) {
  */
 export function aggregate(entries) {
   const names = new Map();
-  const perRun = entries.map((entry) => {
+  const heldBy = (entry, field) => {
     const held = new Map();
-    for (const { layer, label, ms } of Object.values(entry.table.stages).flatMap((stage) => stage.rows)) {
+    for (const { layer, label, ms } of Object.values(entry.table.stages).flatMap((stage) => stage[field] ?? [])) {
       const key = `${layer} | ${label}`;
       names.set(key, { layer, label });
       held.set(key, (held.get(key) ?? 0) + ms);
     }
     return held;
-  });
+  };
+  const perRun = entries.map((entry) => heldBy(entry, "rows"));
+  const labelled = entries.map((entry) => heldBy(entry, "priorityRows"));
   const length = sum(entries.map((e) => e.table.lengthMs));
+  const shareOf = (values) => (length ? sum(values) / length : null);
   const rows = [...names].map(([key, name]) => {
     const values = perRun.map((held) => held.get(key) ?? 0);
     const { median, p90 } = statOf(values);
-    return { ...name, medianMs: median, p90Ms: p90, share: length ? sum(values) / length : null };
-  }).sort((a, b) => b.share - a.share);
+    return { ...name, medianMs: median, p90Ms: p90, share: shareOf(values), priorityShare: shareOf(labelled.map((held) => held.get(key) ?? 0)) };
+  }).sort((a, b) => b.share - a.share || b.priorityShare - a.priorityShare);
 
   const byId = new Map();
   for (const lever of entries.flatMap((e) => e.levers)) byId.set(lever.id, [...(byId.get(lever.id) ?? []), lever]);
@@ -196,8 +213,10 @@ export function renderRange({ env, since, until, entries, excluded, shares }) {
     "",
     "## Critical path by layer and label",
     "",
-    table(["Layer", "Label", "Median minutes", "p90 minutes", "Share of all path time", ...groups.slice(0, 3).map((g) => `Median minutes, ${g.group} lines`)],
-      all.rows.map((r) => [r.layer, r.label, minutes(r.medianMs), minutes(r.p90Ms), percent(r.share), ...groups.slice(0, 3).map((g) => groupMedian(g, r.layer, r.label))])),
+    table(["Layer", "Label", "Median minutes", "p90 minutes", "Share of all path time", "Share of all path time, labelled by priority",
+      ...groups.slice(0, 3).map((g) => `Median minutes, ${g.group} lines`)],
+    all.rows.map((r) => [r.layer, r.label, minutes(r.medianMs), minutes(r.p90Ms), percent(r.share), percent(r.priorityShare),
+      ...groups.slice(0, 3).map((g) => groupMedian(g, r.layer, r.label))])),
     "",
     "## What a change would save",
     "",
@@ -212,6 +231,7 @@ export function renderRange({ env, since, until, entries, excluded, shares }) {
       ["Questions per run", ...count(entries.map((e) => e.person.questions))],
       ["Minutes waited per question", ...time(entries.flatMap((e) => e.person.waitsMs))],
       ["Minutes of other work during the waits, per run", ...time(entries.map((e) => e.person.overlapMs))],
+      ["Minutes of a question on the path while a task was ready, per run", ...time(entries.map((e) => e.person.readyMs))],
     ]),
     "",
     "## Gate runs",
