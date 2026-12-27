@@ -259,7 +259,8 @@ test("--capture-cmd ends the brief with the capture command and a ready-made Nar
   const repo = gatedRepo();
   const out = dispatch(repo, ["--run", RUN, "--task", "5", "--role", "implementer", "--capture-cmd", "node --test tests/unit/a.test.mjs"], "brief\n").out;
   const brief = readFileSync(join(repo, out.briefPath), "utf8");
-  assert.match(brief, /\*\*Gate command:\*\* `[^`]+`\n\*\*Capture command:\*\* `node --test tests\/unit\/a\.test\.mjs` — pass it as `capture-evidence\.mjs --cmd` for both the before and the after capture \(references\/evidence\.md § File-backed evidence owns the before\/after rule\), and copy this line into your report:\n/);
+  assert.match(brief, /\*\*Gate command:\*\* `npm run gate` — the coordinator runs it when the task is committed; do not run it yourself \(references\/evidence\.md § How wide to test\)\n/);
+  assert.match(brief, /\n\*\*Capture command:\*\* `node --test tests\/unit\/a\.test\.mjs` — pass it as `capture-evidence\.mjs --cmd` for both the before and the after capture \(references\/evidence\.md § File-backed evidence owns the before\/after rule\), and copy this line into your report:\n/);
   assert.match(brief, /\n- Narrowing: node --test tests\/unit\/a\.test\.mjs — the task's own test command; the whole gate runs at commit in an isolated worktree\n$/);
 });
 

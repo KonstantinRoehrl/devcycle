@@ -73,6 +73,10 @@ A self-contained task brief containing:
    resolves the finding: prefer replacing or removing wrong text over adding
    rationale, and check for existing coverage first.
 
+**On every evidence class, keep test runs narrow.** Outside a capture, a test run is the brief's
+test command or the test files your change reaches, never the whole suite or gate
+(`references/evidence.md` § How wide to test).
+
 **Never revert a sibling's uncommitted work.** Concurrent implementers share one checkout, and `hooks/block-destructive-git.mjs` refuses your git writes.
 
 **Uncommitted edits already on your file list when you start** are an earlier dispatch's work on

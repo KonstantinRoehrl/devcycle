@@ -70,7 +70,8 @@ review does, and
 runs the green gate and commits the task with a `Devcycle-Task:` trailer, finding an earlier commit
 of the same task instead of committing twice. Every ledger line they append carries an idempotency
 key, so a session that crashed mid-step re-runs it without duplicating a line. Implementers write
-their evidence through `capture-evidence.mjs` rather than by hand, with the task's own test command when the plan pins one or its steps name one, and the green gate runs the
+their evidence through `capture-evidence.mjs` rather than by hand, with the task's own test command when the plan pins one or its steps name one. Neither they nor the reviewers
+run the whole suite or gate on their own. The green gate runs the
 task's gate command in a scratch worktree checked out at the task's commit, where no sibling's
 uncommitted edit reaches it. The run started during the review stands in for that one only when the
 commit holds exactly what it ran on; a rejected review or a stop cancels it. A task that changes no

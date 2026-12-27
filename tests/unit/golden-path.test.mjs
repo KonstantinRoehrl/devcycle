@@ -1024,6 +1024,22 @@ test("reviewing-the-branch/fix-dispatch-model — the findings loop prints each 
     "reconcile no longer reuses the findings loop");
 });
 
+test("#812: a fix round is proven once, by the script, and a red gate keeps the loop open", () => {
+  const loop = sectionText(read("playbooks/reviewing-the-branch.md"), "findings-loop-bounded-by-the-round-cap") ?? "";
+  const rerun = numberedStep(loop, 3);
+  assert.ok(rerun.includes('node "${CLAUDE_PLUGIN_ROOT}/scripts/fix-round-gate.mjs" --round <n> --plan <the plan\'s path>'), "the loop no longer runs the round's gate through its script");
+  assert.match(rerun, /in the background/, "the gate no longer runs beside the re-review");
+  for (const action of ["green", "red", "unrunnable", "busy"]) assert.ok(rerun.includes(`\`${action}\``), `the loop does not say what \`${action}\` leads to`);
+  assert.match(numberedStep(loop, 4), /a red gate included/, "the loop can end on a red gate");
+});
+
+test("#812: implementers and reviewers are told to run no whole suite or gate of their own", () => {
+  const owner = sectionText(read("references/evidence.md"), "how-wide-to-test") ?? "";
+  assert.match(owner.replace(/\s+/g, " "), /An implementer or a reviewer runs no whole suite and no whole gate of its own\./);
+  for (const agent of ["implementer", "task-reviewer", "red-team-reviewer"])
+    assert.match(read(`agents/${agent}.md`).replace(/\s+/g, " "), /never the whole suite or gate \(`references\/evidence\.md` § How wide to test\)/, agent);
+});
+
 test("#721: the findings loop fixes medium findings in their round and says what the cap does with each kind", () => {
   const loop = sectionText(read("playbooks/reviewing-the-branch.md"), "findings-loop-bounded-by-the-round-cap") ?? "";
   const rows = loop.split("\n").filter((l) => /^\s*\|/.test(l) && !/^\s*\|\s*-/.test(l)).map((l) => l.split("|").slice(1, -1).map((c) => c.trim()));

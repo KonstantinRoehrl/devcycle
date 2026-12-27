@@ -487,6 +487,7 @@ const SCRIPT_RUNS = {
   "drive-signal.mjs": (f) => ({ args: ["needs-user", "--detail", "bench", "--state", f.state], mutates: true }),
   "duplication-check.mjs": () => ({ args: [], cwd: ROOT }),
   "evidence-completeness-check.mjs": (f) => [f.report, "--task", "1", "--ledger", f.ledger],
+  "fix-round-gate.mjs": () => ({ args: ["--round", "1", "--cmd", "true"], mutates: true }),
   "foreign-change-check.mjs": () => [".devcycle/", "docs/"],
   "git-policy.mjs": (f) => ["--state", f.state],
   "graph-availability.mjs": (f) => ["--repo", f.root, "--plugin-root", ROOT],

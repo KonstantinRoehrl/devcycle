@@ -6,7 +6,7 @@ import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { hashSession } from "../../scripts/run-record.mjs";
-import { DEFINITIONS, PLUGIN_SCRIPT_RE, REVIEW_REVISIT, hookCalls, mine, mineRun, renderMine, reviewerContext, unionWindows, withHooks } from "../../scripts/perf-mine.mjs";
+import { DEFINITIONS, PLUGIN_SCRIPT_RE, REVIEW_REVISIT, hookCalls, mine, mineRun, renderMine, reviewerContext, unionWindows, withHooks, withPluginPaths } from "../../scripts/perf-mine.mjs";
 import { runStore } from "./perf-timeline-fixture.mjs";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
@@ -115,6 +115,12 @@ test("PLUGIN_SCRIPT_RE names a plugin script by its installed or ${CLAUDE_PLUGIN
   assert.equal(PLUGIN_SCRIPT_RE.exec(`node "${PLUGIN}/scripts/handoff-mark.mjs" --ready`)[1], "handoff-mark");
   assert.equal(PLUGIN_SCRIPT_RE.exec('node "${CLAUDE_PLUGIN_ROOT}/scripts/stage-entry.mjs" planning')[1], "stage-entry");
   assert.equal(PLUGIN_SCRIPT_RE.exec("node scripts/validate.mjs"), null);
+});
+
+test("withPluginPaths writes out a variable the command sets to the plugin's directory, and no other", () => {
+  assert.equal(withPluginPaths(`P=${PLUGIN}; node "$P/scripts/stamp.mjs" now`), `P=${PLUGIN}; node "${PLUGIN}/scripts/stamp.mjs" now`);
+  assert.equal(withPluginPaths(`P='${PLUGIN}/scripts' && node ${"${P}"}/stamp.mjs $PATH`), `P='${PLUGIN}/scripts' && node ${PLUGIN}/scripts/stamp.mjs $PATH`);
+  for (const plain of ["P=/repo; node $P/scripts/stamp.mjs", "node $P/scripts/stamp.mjs", ""]) assert.equal(withPluginPaths(plain), plain);
 });
 
 test("mine keeps runs at or above --since that reached execution, and says why it excluded the rest", () => {

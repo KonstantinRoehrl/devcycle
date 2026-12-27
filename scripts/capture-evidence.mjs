@@ -55,7 +55,7 @@ const EVIDENCE_DIR = ".devcycle/evidence";
 // These classes' `before` only shows a command green on the base; a red-green one is its own failing test.
 const REUSING_CLASSES = new Set(["green-green", "convention"]);
 // scripts/task-commit.mjs ends a proof that ran less than the plan's gate with this line.
-const NARROWED_PREFIX = "# devcycle-proof-narrowed:";
+export const NARROWED_PREFIX = "# devcycle-proof-narrowed:";
 const CHANGES_SHELL_STATE = new Set(["cd", "pushd", "popd", "export", "unset", "source", ".", "set", "eval", "exec", "exit"]);
 const ASSIGNMENT_RE = /^[A-Za-z_]\w*\+?=/;
 const QUOTED_OR_ESCAPED_RE = /\\.|'[^']*'|"(?:\\.|[^"\\])*"/g;
@@ -79,7 +79,7 @@ export function gateImplies(gateCmd, cmd) {
 }
 
 // The capture at `rel` and the commit it proves green, or null.
-function greenProof(root, rel) {
+export function greenProof(root, rel) {
   let text;
   try {
     text = readFileSync(resolve(root, rel), "utf8");
