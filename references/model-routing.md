@@ -107,7 +107,8 @@ row of `references/platform-sources.md` § Facts), `effort` and `outcome`.
 | --- | --- | --- | --- |
 | `starter` | interactive session that starts the driver | the user's own model; hands off, no relayed turns at driveWatch=end | none |
 | `driver` | Node script | none: model-free | none |
-| `coordinator` | driven claude -p, one per wave | fast tier, capped at the ceiling | none |
+| `coordinator` | driven claude -p, one per wave and one for finish | fast tier, capped at the ceiling | none |
+| `review-coordinator` | driven claude -p for the branch review | the ceiling | none |
 | `implementer` | subagent | fast tier; a verified failure raises its effort, then the session tier | `subagentModel` |
 | `task-reviewer` | subagent | fast tier; the session tier when its implementer's round ran there | `subagentModel` |
 | `branch-review` | subagent | session tier | `subagentModel` |
