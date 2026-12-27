@@ -70,6 +70,29 @@ test("a fix that is not committed stops the call before any run", () => {
   const { exit, out } = gate(repo);
   assert.deepEqual([exit, out.action, runs()], [2, "usage-error", 0]);
   assert.match(out.error, /plan\.md — commit the round's fixes first/);
+  assert.match(out.error, /--not-in-round <path>.*never commit it to get past this.*ask the user/);
+});
+
+test("an edit named as not the round's stays uncommitted and out of the proof", () => {
+  const { repo, runs, head } = branch([0]);
+  const before = head();
+  writeInto(repo, "gate.mjs", "process.exit(9);\n");
+  writeInto(repo, "plan.md", `${PLAN}\nchanged\n`);
+  const { exit, out } = gate(repo, ["--round", "1", "--plan", "plan.md", "--not-in-round", "gate.mjs", "--not-in-round", "plan.md"]);
+  assert.deepEqual([exit, out.action, out.sha, runs()], [0, "green", before, 1]);
+  assert.equal(sh("git", ["diff", "--name-only", "HEAD"], { cwd: repo }), "gate.mjs\nplan.md\n");
+});
+
+test("naming one edit does not excuse another, and the option needs a path", () => {
+  const { repo, runs } = branch([0]);
+  writeInto(repo, "gate.mjs", "process.exit(9);\n");
+  writeInto(repo, "plan.md", `${PLAN}\nchanged\n`);
+  const partial = gate(repo, ["--round", "1", "--plan", "plan.md", "--not-in-round", "gate.mjs"]);
+  assert.deepEqual([partial.exit, partial.out.action], [2, "usage-error"]);
+  assert.match(partial.out.error, /not in it: plan\.md —/);
+  const bare = gate(repo, ["--round", "1", "--plan", "plan.md", "--not-in-round"]);
+  assert.deepEqual([bare.exit, bare.out.action, runs()], [2, "usage-error", 0]);
+  assert.match(bare.out.error, /--not-in-round requires a path/);
 });
 
 test("a second call while one runs answers busy", () => {

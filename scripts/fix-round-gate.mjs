@@ -2,6 +2,7 @@
 // Proves the last commit of a branch-review fix round with the whole gate, once: the plan's
 // `**Verification gate:**`, or --cmd where there is no plan. A commit a gate capture already proves
 // green with that command is not run again; how a commit is proven stays scripts/commit-proof.mjs's.
+// An uncommitted tracked file stops the call unless --not-in-round names it as not the round's.
 // When to call it, and what each answer leads to, is playbooks/reviewing-the-branch.md § Findings loop.
 import { existsSync, mkdirSync, readFileSync, readdirSync } from "node:fs";
 import { join, resolve } from "node:path";
@@ -13,7 +14,7 @@ import { isMain } from "./is-main.mjs";
 import { proofPaths, verificationGate } from "./task-files.mjs";
 import { UsageError, countFlag, runTaskScript, taskFlags, workTreeRoot } from "./task-ledger.mjs";
 
-const FLAGS = { "--round": "value", "--plan": "value", "--cmd": "value" };
+const FLAGS = { "--round": "value", "--plan": "value", "--cmd": "value", "--not-in-round": "repeat" };
 const EVIDENCE_DIR = ".devcycle/evidence";
 const LOCK_WAIT_MS = 200;
 
@@ -67,10 +68,15 @@ export function fixRoundGate(argv, cwd = process.cwd()) {
   const flags = taskFlags(argv, FLAGS, ["--round"]);
   const round = countFlag(flags, "--round", 1);
   const { gate, paths } = gateFrom(cwd, flags["--plan"], flags["--cmd"]);
+  const others = new Set(flags["--not-in-round"]);
+  if (others.has(undefined)) throw new UsageError("--not-in-round requires a path");
   const root = workTreeRoot(cwd);
-  const uncommitted = gitOut(root, ["diff", "--name-only", "-z", "HEAD"]).split("\0").filter(Boolean);
+  const uncommitted = gitOut(root, ["diff", "--name-only", "-z", "HEAD"]).split("\0").filter((path) => path && !others.has(path));
   if (uncommitted.length)
-    throw new UsageError(`the gate proves HEAD, and these changes are not in it: ${uncommitted.join(", ")} — commit the round's fixes first`);
+    throw new UsageError(
+      `the gate proves HEAD, and these changes are not in it: ${uncommitted.join(", ")} — commit the round's fixes first; ` +
+        "name an edit that is not the round's with --not-in-round <path> and never commit it to get past this; when it is unclear whose it is, ask the user",
+    );
   mkdirSync(join(root, ".devcycle"), { recursive: true });
   const lockTarget = join(root, ".devcycle/fix-round-gate");
   try {
