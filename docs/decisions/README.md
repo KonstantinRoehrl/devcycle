@@ -9,7 +9,7 @@ are evidence of their moment — they get a forward pointer here, never a rewrit
 
 **Decision:** in branch review the coordinator commits a round's fixes and proves the round's last commit once, with `scripts/fix-round-gate.mjs`, beside the narrow re-review. The gate is not run per fix, not typed by hand and not run again on a commit already proven green. A red gate keeps the round open like a blocking finding.
 
-**Why:** over 38 finished cycles these gates, typed by hand, were the largest group of test time outside a gate call: about 4 of 13.3 path hours, one cycle running the gate of its first fix four times (figures on #812). `playbooks/reviewing-the-branch.md` named the gate but no command for it.
+**Why:** over 38 finished cycles these gates, typed by hand, were the largest group of test time outside a gate call: about 6 of 22.5 path hours, one cycle running the gate of its first fix four times (figures on #812). `playbooks/reviewing-the-branch.md` named the gate but no command for it.
 
 **What is given up:** a fix commit in the middle of a round is not proven on its own. No round closes, and the stage does not end, on an unproven commit.
 
@@ -17,7 +17,7 @@ are evidence of their moment — they get a forward pointer here, never a rewrit
 
 **Decision:** outside an evidence capture they run the task's own test command or the test files the change reaches. `references/evidence.md` § How wide to test owns the rule, and the brief says whose run the gate is. It is a written rule; no hook refuses a wide run.
 
-**Why:** over 38 finished cycles, the implementers' own whole-suite runs held one real failure, a timing test, while the gate runs again at commit (figures on #812). Removing the agents' wide runs saves 1.9 minutes per cycle on average in replay, too little to risk a hook that blocks a legitimate run.
+**Why:** over 38 finished cycles, the implementers' own whole-suite runs turned few tests red that were not broken on purpose (a doctor drift test, a coverage guard and a timing test among them), and the gate runs the suite again at commit. Removing the agents' wide runs saves 4.3 minutes per cycle on average in replay and 0.4 in the median cycle (figures on #812), too little to risk a hook that blocks a legitimate run.
 
 **Revisit** when the `tests` table of `perf-baseline.mjs report`, read over cycles run after this change, still shows whole-suite runs by implementers or reviewers.
 
