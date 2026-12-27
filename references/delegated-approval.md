@@ -27,7 +27,8 @@ AskUserQuestion batch, record the answers in the spec and remove the section. A 
 
 **A ready ticket** (`references/brainstorm-ticket.md`) stays the spec. Always dispatch the spec
 reviewer, and hold every requirement of the ticket against `.devcycle/request.md` by the two rules. A
-false claim is corrected in the copy and listed under `## Decided for you`.
+false claim is corrected in the copy and listed under `## Decided for you`, unless the correction
+changes what is built beyond the request: that one is **Open for you**.
 
 ## Approving the spec
 
