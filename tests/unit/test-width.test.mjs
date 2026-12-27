@@ -35,6 +35,26 @@ test("files, folders of the suite, name filters and lists the shell fills in are
   ]);
 });
 
+test("a file or package named after a `test` subcommand is a named run, the suite's directory is not", () => {
+  cases("named", [
+    "npm test -- tests/unit/a.test.mjs",
+    "bun test src/a.test.ts",
+    "yarn test src/a.spec.ts",
+    "npx playwright test e2e/a.spec.ts",
+    "flutter test test/a_test.dart",
+    "go test ./pkg/foo",
+    "go test -count=1 ./pkg/foo/...",
+  ]);
+  cases("whole", [
+    "npm test",
+    "npm test -- tests/",
+    "flutter test test",
+    "go test -count 1 ./...",
+    "go test ./tests/...",
+    "mocha test --require test/setup.js",
+  ]);
+});
+
 test("a test run is found behind wrappers, their options and the brackets of a group", () => {
   cases("whole", [
     "env -u DRIVE node --test tests/unit/*.test.mjs",

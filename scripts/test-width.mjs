@@ -8,7 +8,8 @@ const PREFIX_WORDS = new Set(["do", "then", "else", "if", "elif", "while", "unti
 // Commands that run the command after them, each with its options that take the next word as their value.
 const WRAPPERS = { env: /^-[uCS]$/, time: /^-[fo]$/, timeout: /^-[ks]$/, caffeinate: /^-[a-z]*[tw]$/, xargs: /^-[IELnPds]$/ };
 const TEST_FILE_RE = /\.(test|spec)\.[a-z]+$|_test\.(py|go)$|(^|\/)test_[^/]*\.py$|\.py$|::/;
-const SUITE_DIR_RE = /(^|\/)tests?(\/unit)?\/?$/;
+const SUITE_DIR_RE = /(^|\/)tests?(\/unit)?(\/(\.\.\.)?)?$/;
+const DIRECTORY_RUNNER_RE = /^(jest|vitest|mocha|ava|pytest|unittest|--test)$/;
 const NAME_FILTER_RE = /^(-t|-k|-g|--grep|--filter|--include|--test-name-pattern|--testNamePattern)(=|$)/;
 const RUNNERS = [
   /^(npm|pnpm|yarn|bun) (.* )?(run )?test([:.-]\S+)?( |$)/,
@@ -49,11 +50,15 @@ function widthOf(segment) {
   // A package script like `test:tools` runs the part of the tests it names.
   if (/^\w+ (run )?test[:.-]/.test(line)) return "named";
   if (words.some((word) => NAME_FILTER_RE.test(word))) return "named";
-  const operands = words.slice(1).filter((word) => !word.startsWith("-"));
+  // `test` is a subcommand and no operand, unless a runner that takes directories comes before it.
+  const subcommand = words.findIndex((word) => word === "test" || DIRECTORY_RUNNER_RE.test(word));
+  const operands = words.filter((word, i) => i > 0 && !word.startsWith("-") && !(i === subcommand && word === "test"));
   // A list the shell fills in is a choice of files, whatever patterns its own command holds.
   if (piped || operands.some((word) => word.startsWith("$"))) return "named";
   // A pattern over every file of a directory is the suite, one over some of its names is not.
   if (operands.some((word) => SUITE_DIR_RE.test(word) || /(^|\/)\*+\.(test|spec)\./.test(word))) return "whole";
+  // Go names packages, not files: a relative one without `./...` beside it is a choice of tests.
+  if (words[0] === "go" && !operands.includes("./...") && operands.some((word) => /^\.\.?(\/|$)/.test(word))) return "named";
   return operands.some((word) => TEST_FILE_RE.test(word) || /(^|\/)tests?\//.test(word)) ? "named" : "whole";
 }
 
