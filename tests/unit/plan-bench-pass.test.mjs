@@ -6,7 +6,7 @@ import { delimiter, join } from "node:path";
 import { makeTempDir } from "../../scripts/temp-dir.mjs";
 import { makeFakeBin, makeRepo, commitAll, writeInto, sh, slowTier } from "./helpers.mjs";
 import {
-  LEG_CAPS, legCapFor, STALL_LEGS, progressKey, BENCH_BASE_BRANCH, classifyLeg, pickAnswer, legArgs, parseLeg, runEntryArm, runPass, collectTranscripts, cutClone, planPrompt,
+  LEG_CAPS, legCapFor, STALL_LEGS, progressKey, BENCH_BASE_BRANCH, classifyLeg, pickAnswer, legArgs, parseLeg, runEntryArm, runLegs, UNREACHABLE_RESUME_PROMPT, UNREACHABLE_RETRIES, UNREACHABLE_WAIT_MS, runPass, collectTranscripts, cutClone, planPrompt,
   LIMIT_RESUME_PROMPT, LIMIT_WAITS, MAX_LIMIT_WAIT_MS, countCheckpoints,
 } from "../../scripts/plan-bench-pass.mjs";
 import { DEFAULT_ANSWERS } from "../../scripts/plan-bench.mjs";
@@ -508,6 +508,28 @@ test("parseLeg reads a rejected rate_limit_event as the leg's usage limit, with 
   assert.equal(parseLeg(limitedLeg(undefined)).limit.resetAt, null);
   assert.equal(parseLeg(result({})).limit, null);
   assert.equal(parseLeg([JSON.stringify({ type: "rate_limit_event", rate_limit_info: { status: "allowed", resetsAt: 9 } }), result({})].join("\n")).limit, null);
+});
+
+test("runLegs waits and resumes the session when the API could not be reached, a limited number of times", () => {
+  const lost = result({ is_error: true, result: "API Error: Can't reach the API server — check your internet or DNS (ENOTFOUND)" });
+  const replay = (outs) => {
+    const calls = [];
+    const waits = [];
+    const r = runLegs({
+      prompt: "go", answers: [], budgetUsd: 10, legCap: 10, sleep: (ms) => waits.push(ms),
+      classify: ({ leg }) => ({ verdict: leg.isError ? "error" : "end:done", error: leg.isError ? leg.text : null }),
+      spawnLeg: (args) => { calls.push(args); return outs[calls.length - 1] ?? lost; },
+    });
+    return { r, calls, waits };
+  };
+  const back = replay([lost, result({})]);
+  assert.equal(back.r.outcome, "done");
+  assert.deepEqual(back.calls.map(({ prompt, resume }) => [prompt, resume]), [["go", null], [UNREACHABLE_RESUME_PROMPT, "s1"]]);
+  assert.deepEqual(back.waits, [UNREACHABLE_WAIT_MS]);
+  assert.deepEqual(back.r.legs.map((l) => l.verdict), ["unreachable", "end:done"]);
+  const gone = replay([]);
+  assert.equal(gone.r.outcome, "error");
+  assert.equal(gone.calls.length, UNREACHABLE_RETRIES + 1);
 });
 
 test("runEntryArm sends a fresh /devcycle:continue after a mid-planning checkpoint instead of scoring it a NO-GO", () => {

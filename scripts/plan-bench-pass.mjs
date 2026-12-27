@@ -29,6 +29,11 @@ export const CONTINUE_PROMPT = "/devcycle:continue";
 export const LIMIT_RESUME_PROMPT = "A usage limit stopped you and has now reset. Carry on from where you stopped.";
 export const LIMIT_WAITS = 3;
 export const MAX_LIMIT_WAIT_MS = 6 * 60 * 60_000;
+// A session cut off by a lost connection is resumed too, after a wait long enough for a network to come back.
+export const UNREACHABLE_RESUME_PROMPT = "The API could not be reached and is back. Carry on from where you stopped.";
+export const UNREACHABLE_RETRIES = 3;
+export const UNREACHABLE_WAIT_MS = 5 * 60_000;
+const UNREACHABLE = /^API Error: Can't reach the API server\b/;
 const sleepSync = (ms) => { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms); };
 
 /**
@@ -144,7 +149,7 @@ const round2 = (n) => Math.round(n * 100) / 100;
 
 /**
  * The benchmark's leg loop: spawns headless legs until `classify` ends the run, the budget is spent or the leg cap is
- * reached. A usage limit is waited out, a question is answered by resuming its session, and `next` starts a fresh
+ * reached. A usage limit or a lost connection is waited out, a question is answered by resuming its session, and `next` starts a fresh
  * `/devcycle:continue` leg.
  * @param {{prompt: string, answers: {match: string, reply: string, standing?: boolean}[], budgetUsd: number, legCap: number,
  *   classify: (input: {leg: object}) => {verdict: string, error?: string|null}, settle?: () => number,
@@ -162,6 +167,7 @@ export function runLegs({ prompt, answers, budgetUsd, legCap, classify, settle =
   let next = prompt;
   let spent = 0;
   let limitWaits = 0;
+  let unreachableRetries = 0;
   const end = (outcome, question = null, error = null) => ({ outcome, usd: round2(spent), legs, question, error });
   while (legs.filter((l) => l.verdict !== "rate-limited").length < legCap) {
     if (spent >= budgetUsd) return end("budget-stop");
@@ -193,6 +199,14 @@ export function runLegs({ prompt, answers, budgetUsd, legCap, classify, settle =
         resume = leg.sessionId;
         next = LIMIT_RESUME_PROMPT;
       }
+      continue;
+    }
+    if (leg.isError && leg.sessionId && UNREACHABLE.test(leg.text ?? "") && unreachableRetries < UNREACHABLE_RETRIES) {
+      record("unreachable");
+      unreachableRetries += 1;
+      sleep(UNREACHABLE_WAIT_MS);
+      resume = leg.sessionId;
+      next = UNREACHABLE_RESUME_PROMPT;
       continue;
     }
     const { verdict, error = null } = classify({ leg });
