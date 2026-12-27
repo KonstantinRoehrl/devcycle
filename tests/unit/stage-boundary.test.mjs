@@ -199,7 +199,26 @@ test("receiving a review ends on a cycle that is already done", () => {
   assert.deepEqual([c.at("stage"), stages(c)], ["done", [["receiving-review", "complete"]]]);
 });
 
-// The stage stays done and the arguments repeat, so only the session tells a new round from a rerun.
+// The real intake, so the test fails if the two scripts stop agreeing on where a round's envelope is.
+test("a second review round in the same session is recorded, and a rerun of one round writes nothing", () => {
+  const c = cycle({ stage: "done" });
+  const paste = join(makeTempDir("stage-boundary-paste-"), "review.md");
+  writeFileSync(paste, "Please rename this.\n");
+  const intake = () => assert.equal(c.call("pr-review-intake", ["--from-paste", "--paste-file", paste, "--run", RUN]).status, 0);
+  const call = (session = "s") => c.boundary(["--completed", "receiving-review", "--next", "done"], { CLAUDE_CODE_SESSION_ID: session });
+  intake();
+  const first = call();
+  assert.equal(first.status, 0, first.stderr);
+  assert.deepEqual([call().stdout, stages(c).length], [first.stdout, 1]);
+  intake();
+  const second = call();
+  assert.equal(second.status, 0, second.stderr);
+  assert.equal(stages(c).length, 2);
+  const [text, rows] = [c.text(), c.rows().length];
+  assert.deepEqual([call().stdout, call("t").stdout, c.text(), c.rows().length], [second.stdout, second.stdout, text, rows]);
+});
+
+// With no intake envelope to go by, only the session tells a new round from a rerun.
 test("a later session's review round is recorded, while a rerun in the same session is replayed", () => {
   const c = cycle({ stage: "done" });
   const round = (session) => c.boundary(["--completed", "receiving-review", "--next", "done"], { CLAUDE_CODE_SESSION_ID: session });

@@ -2,7 +2,7 @@
 // One call for a whole stage boundary (references/handoff.md): the stage row, the state rewrite, the depth
 // probe, the handoff marks and the next stage's entry, then the lead line and block to emit. The receipt
 // beside the state file, `boundary.json`, is what makes running it again safe.
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import platform from "../workflows/lib/platform.js";
 import { atomicWrite } from "./atomic-write.mjs";
@@ -218,6 +218,15 @@ const readReceipt = (path) => {
   }
 };
 
+// A review round leaves the stage, the arguments and usually the session as they were. What tells two
+// apart is the envelope scripts/pr-review-intake.mjs rewrites at the start of each.
+function intakeTime(devcycleDir) {
+  const dir = join(devcycleDir, "review-intake");
+  if (!existsSync(dir)) return null;
+  const times = readdirSync(dir).filter((name) => name.endsWith(".json")).map((name) => statSync(join(dir, name)).mtimeMs);
+  return times.length ? Math.max(...times) : null;
+}
+
 function stageBoundary(argv, env = process.env) {
   const call = readCall(argv);
   const { statePath, completed, next } = call;
@@ -225,18 +234,21 @@ function stageBoundary(argv, env = process.env) {
   const receiptPath = join(dirname(statePath), "boundary.json");
   const session = env.CLAUDE_CODE_SESSION_ID ? hashSession(env.CLAUDE_CODE_SESSION_ID) : null;
   const kept = readReceipt(receiptPath);
-  const same = kept !== null && kept.run === field(text, "run") && JSON.stringify(kept.args) === JSON.stringify(argv);
+  const round = completed === "receiving-review" ? intakeTime(dirname(statePath)) : null;
+  const same = kept !== null && kept.run === field(text, "run") && JSON.stringify(kept.args) === JSON.stringify(argv) &&
+    (kept.round ?? null) === round;
   // A call that leaves the stage where it was, a review round on a done cycle included, can be made again by
-  // a later session that ends at the very same point, and a driven one leaves the handoff row alone.
+  // a later session that ends at the very same point, and a driven one leaves the handoff row alone. A round
+  // its intake already tells apart needs no session to go by.
   const movesStage = next !== completed && completed !== "receiving-review";
-  if (same && kept.lines && kept.handoff === (field(text, "handoff") ?? null) && (movesStage || kept.session === session))
+  if (same && kept.lines && kept.handoff === (field(text, "handoff") ?? null) && (movesStage || round !== null || kept.session === session))
     return kept.lines;
 
   const row = boundaryRow(call);
   const resumed = same && !kept.lines;
   checkState(call, text, resumed);
   const times = resumed ? { startedAt: kept.startedAt, endedAt: kept.endedAt } : { startedAt: field(text, "updated"), endedAt: now() };
-  const receipt = { run: field(text, "run"), args: argv, session, ...times };
+  const receipt = { run: field(text, "run"), args: argv, session, round, ...times };
   atomicWrite(receiptPath, `${JSON.stringify(receipt)}\n`);
   const lines = runSteps(call, { row, env, ...times });
   const handoff = field(readFileSync(statePath, "utf8"), "handoff") ?? null;
