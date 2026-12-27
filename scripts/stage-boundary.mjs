@@ -224,8 +224,10 @@ function stageBoundary(argv, env = process.env) {
   const session = env.CLAUDE_CODE_SESSION_ID ? hashSession(env.CLAUDE_CODE_SESSION_ID) : null;
   const kept = readReceipt(receiptPath);
   const same = kept !== null && kept.run === field(text, "run") && JSON.stringify(kept.args) === JSON.stringify(argv);
-  // A later session can end a stage at the very same point, and a driven one leaves the handoff row alone.
-  if (same && kept.lines && kept.handoff === (field(text, "handoff") ?? null) && (next !== completed || kept.session === session))
+  // A call that leaves the stage where it was, a review round on a done cycle included, can be made again by
+  // a later session that ends at the very same point, and a driven one leaves the handoff row alone.
+  const movesStage = next !== completed && completed !== "receiving-review";
+  if (same && kept.lines && kept.handoff === (field(text, "handoff") ?? null) && (movesStage || kept.session === session))
     return kept.lines;
 
   const row = boundaryRow(call);

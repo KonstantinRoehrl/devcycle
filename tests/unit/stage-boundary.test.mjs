@@ -199,6 +199,20 @@ test("receiving a review ends on a cycle that is already done", () => {
   assert.deepEqual([c.at("stage"), stages(c)], ["done", [["receiving-review", "complete"]]]);
 });
 
+// The stage stays done and the arguments repeat, so only the session tells a new round from a rerun.
+test("a later session's review round is recorded, while a rerun in the same session is replayed", () => {
+  const c = cycle({ stage: "done" });
+  const round = (session) => c.boundary(["--completed", "receiving-review", "--next", "done"], { CLAUDE_CODE_SESSION_ID: session });
+  const first = round("s");
+  assert.equal(first.status, 0, first.stderr);
+  assert.equal(round("s").stdout, first.stdout);
+  assert.equal(stages(c).length, 1);
+  const later = round("t");
+  assert.equal(later.status, 0, later.stderr);
+  assert.equal(stages(c).length, 2);
+  assert.notEqual(later.stdout, first.stdout);
+});
+
 test("a failed step is named with what stands, and the rerun finishes the boundary once", () => {
   const c = cycle();
   const blocked = join(makeTempDir("stage-boundary-blocked-"), "file");
