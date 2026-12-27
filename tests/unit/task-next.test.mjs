@@ -143,6 +143,15 @@ test("a rejecting verdict needs no subject", (t) => {
   assert.equal(w.next().action, "rejected");
 });
 
+// The step's stderr file goes with its answer, so the answer is the only place the hook's message survives.
+test("a commit a hook refused inside the verdict step is answered with the hook's message", (t) => {
+  const w = world(t);
+  w.reviewer("5");
+  writeFileSync(join(w.repo, ".git/hooks/pre-commit"), "#!/bin/sh\necho 'lint: src/5.txt is not formatted' >&2\nexit 1\n", { mode: 0o755 });
+  const r = w.next("--subject", "5=feat: land task 5");
+  assert.deepEqual([r.step, r.action, r.reason], ["verdict", "commit-failed", "lint: src/5.txt is not formatted"], JSON.stringify(r));
+});
+
 test("work in flight answers wait with its line, and a dead dispatch its redispatch", (t) => {
   const w = world(t);
   w.implementer("5", null);

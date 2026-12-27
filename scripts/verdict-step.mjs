@@ -18,7 +18,7 @@ const ERROR_FILE = ".devcycle/verdict-step.err";
 const SELF = fileURLToPath(import.meta.url);
 const TASK_VERDICT = fileURLToPath(new URL("./task-verdict.mjs", import.meta.url));
 const LOCK_WAIT_MS = 60_000;
-const STDERR_TAIL_CHARS = 2000;
+export const STDERR_TAIL_CHARS = 2000;
 
 const readText = (file) => {
   try {

@@ -985,6 +985,28 @@ test("a branch switched under the run stops it before any gate or commit", () =>
   }
 });
 
+test("a commit a hook refused carries the end of the hook's message as its reason, and commits nothing", () => {
+  const fx = fixture();
+  try {
+    writeInto(fx.dir, "src/a.txt", "a1\n");
+    const parent = head(fx);
+    const hook = join(fx.dir, ".git/hooks/pre-commit");
+    const refusal = (body) => {
+      writeFileSync(hook, `#!/bin/sh\n${body}\nexit 1\n`, { mode: 0o755 });
+      const { out } = commitTask(fx);
+      assert.equal(out.action, "commit-failed", JSON.stringify(out));
+      return out.reason ?? "";
+    };
+    assert.equal(refusal("echo 'lint: src/a.txt is not formatted' >&2"), "lint: src/a.txt is not formatted");
+    const long = refusal("i=0; while [ $i -lt 200 ]; do echo \"noise line $i\" >&2; i=$((i+1)); done; echo 'lint: the verdict' >&2");
+    assert.ok(long.length <= 2000 && long.endsWith("lint: the verdict"), `${long.length}: ${long.slice(-80)}`);
+    assert.equal(refusal(":"), "git commit ended with exit 1 and nothing on stderr");
+    assert.equal(head(fx), parent);
+  } finally {
+    cleanup(fx);
+  }
+});
+
 test("usage errors exit 2 and environment errors exit 3, both before anything is written", () => {
   const fx = fixture();
   const outside = makeTempDir("task-commit-outside-");
