@@ -111,6 +111,8 @@ Before answering one whose rule is `references/resume.md` § The state file, pri
 
 - `action: "stop"` → report `stopDetail` and stop; `foreign-state`, `resume-check` and `cycle-format` go to the
   user as steps 2 and 2a say.
+  A `stopDetail` that starts `delegated cycle:` is not a dead end: print
+  `node "${CLAUDE_PLUGIN_ROOT}/scripts/read-section.mjs" references/delegated-approval.md a-refused-start` and follow it.
 - `formatQuestion` or `formatReport` → step 2a's format lines, first; an answer re-runs this script with `--format-answer`.
 - Otherwise append this session's row as its own Bash call, never folded into another command —
   the hooks module joins a session to its run only on a main-loop call carrying `--kind session`:

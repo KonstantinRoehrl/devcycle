@@ -28,7 +28,7 @@ other checkouts' cycles appear only when the caller's has none, or with `--all`.
 - scope: <path or none>
 - audit: <path or none>
 - diagnosis: <path or none>
-- spec: <path or none> [(spec review: clean|findings|ticket) — only once brainstorm's review ran; `ticket` — the spec is a ticket copy (`references/brainstorm-ticket.md`)] [(spec approved <sha8>) — written on the user's approval (`references/brainstorm-notes.md`); trusted only while the spec's sha256 still starts with `<sha8>`, which `scripts/resume-check.mjs` reports as `spec: approved` or `spec: approval stale`]
+- spec: <path or none> [(spec review: clean|findings|ticket) — only once brainstorm's review ran; `ticket` — the spec is a ticket copy (`references/brainstorm-ticket.md`)] [(spec approved <sha8>) — written on the user's approval (`references/brainstorm-notes.md`); trusted only while the spec's sha256 still starts with `<sha8>`, which `scripts/resume-check.mjs` reports as `spec: approved` or `spec: approval stale`; a delegated cycle also writes `(spec approved <sha8> by agent)`, for the agent's approval (`references/delegated-approval.md`)]
 - plan: <path or none>
 - plan-counts: planned=<n> waves=<n>
 - ledger: .devcycle/ledger.md
@@ -46,11 +46,13 @@ cycle appends to the same record. `knobs:` is the persisted copy of the resolved
 `/devcycle:continue`'s knob-change question, and `/devcycle:continue` on a state file with no
 `knobs:` line yet write it; every other stage rewrite carries it forward unchanged, like `kind:`,
 `size:` and `plan-counts:`. `configured:` is carried forward the same way; the next section owns its forms.
-Five optional rows sit outside the template. Only `/devcycle:continue`'s knob comparison and the
+Eight optional rows sit outside the template. Only `/devcycle:continue`'s knob comparison and the
 knob-change question it gates write or drop the two `knobs-` rows, only `/devcycle:continue` at
-execution start writes or rewrites `drive:`, only `scripts/handoff-mark.mjs` writes `handoff:`, and
-only `scripts/stop-cycle.mjs` writes or drops `stopped:`; every other rewrite carries all five
-forward, and `/devcycle:cycle`'s `stage: done` reuse resets them with the rest.
+execution start writes or rewrites `drive:`, only `scripts/handoff-mark.mjs` writes `handoff:`,
+only `scripts/stop-cycle.mjs` writes or drops `stopped:`, only the merged gate writes `merged-ack:`,
+only `/devcycle:cycle` and a withdrawal write `delegated:`, and only `spec-claims.mjs approve-plan`
+writes `plan-approved:`; every other rewrite carries all eight forward, and `/devcycle:cycle`'s
+`stage: done` reuse resets them with the rest.
 
 - `- knobs-declined: <a fresh knobs: line's values>` — global values the user chose not to apply.
   **Keep this cycle's values** writes it, replacing any earlier row. While a comparison's fresh
@@ -79,6 +81,11 @@ forward, and `/devcycle:cycle`'s `stage: done` reuse resets them with the rest.
   it: `resume` drops the row and moves the record to `.devcycle/stop-history/`. The record is a
   pointer and a report, never an authority: position is still derived as this file says. It is a
   row, not a third `handoff:` value, because `parseHandoff` reads an unknown value as `ready`.
+- `- delegated: triage, brainstorm — "<words>"` or `- delegated: withdrawn <stamp>` — the request
+  handed triage and brainstorm to the agent for this cycle, or the user took that back
+  (`references/delegated-approval.md`). Any other value delegates nothing and still bars the short path.
+- `- plan-approved: <sha8>` — the user's approval of the plan, written only in a delegated cycle,
+  whose execution does not start without it.
 - `- merged-ack: <tip sha>` — the user chose "resume anyway" on a branch that had already landed;
   `resume-check` stays silent while the branch tip equals it.
 - `- handoff: pending <stamp>` or `- handoff: ready <stamp>` — whether it is safe to clear.

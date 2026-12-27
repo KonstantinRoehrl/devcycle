@@ -161,7 +161,10 @@ branch-review and branch-review → finish (no rendered surface) boundaries, the
 Unattended execution; 2026-12-27 — An unattended run goes on through branch review and finish): every
 stage still runs in a fresh session, and a driven session meets every other gate by stopping through
 `scripts/drive-signal.mjs`. An agent never opts a cycle in, never answers a gate, and never starts a
-driver outside the start path `references/drive.md` holds.
+driver outside the start path `references/drive.md` holds. One exception, for one cycle: a request
+that delegates hands the agent the triage confirmation and brainstorm
+(`references/delegated-approval.md`, `docs/decisions/README.md`, 2026-12-27 — A request can delegate
+triage and spec approval). It never opts the cycle in.
 
 ## The ceiling overrides the table
 

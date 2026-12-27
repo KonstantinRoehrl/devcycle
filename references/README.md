@@ -15,6 +15,7 @@ one line per entry; the hub (`README.md`) mirrors this roster in its surface tab
 | `commit-convention.md` | How a devcycle-driven commit's subject matches the target repo's own commit-message rules — deriving and recording them. |
 | `config.md` | How devcycle resolves configuration — the knobs, the knob channel from commands to stages, and what no setting changes. |
 | `culprits.json` | The culprit vocabulary — each slug with its kind, phase, description, and the version it entered. |
+| `delegated-approval.md` | A request that delegates — how the agent settles brainstorm and approves the spec for one cycle, the user's plan question and a refused execution start. |
 | `delegated-planning.md` | How planning splits a large plan across spike and per-task drafter dispatches — the run-scoped work files, the two brief shapes and the one merge. |
 | `delegation.md` | Who does the work inside a stage — the coordinator's closed duty list, the stage budget, the research-dispatch contract, and the return envelopes. |
 | `drive.md` | What `/devcycle:continue` does with unattended execution, branch review and finish — the drive actions, the stopped-run question, the start path and watch, the run's end, the `drive:` row's two forms and writers, and a driven session's rules. |

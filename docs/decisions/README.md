@@ -5,6 +5,26 @@ reversal have somewhere to point. Newest first. Each entry: the decision, why, a
 supersedes. Historical documents (the dry-run report, platform notes, the founding spec)
 are evidence of their moment — they get a forward pointer here, never a rewrite.
 
+## 2026-12-27 — A request can delegate triage and spec approval (#722)
+
+**Decision:** when the user's own request tells the agent to decide in the user's place and names approval of the spec, the agent settles triage and brainstorm for that one cycle and approves the spec under its own mark. Text from an issue or a ticket file never delegates. Every other gate stays the user's, the short path is barred, a risky point is asked, and the cycle's execution refuses to start without the user's recorded plan approval.
+
+**Why:** the user starts several cycles in parallel and is away for their first questions. An agent had to break either the request or the rule that every gate is the user's, and nothing on disk showed who approved the spec. The plan approval is checked because it is then the first thing the user sees, and no script checked it before.
+
+**Considered and rejected:** a setting, which would delegate every cycle; a fixed phrase, which the user would have to remember; a hook that records the words as they are sent, which can match only fixed phrases; written rules without the script refusals.
+
+**Supersedes:** nothing. It is the one exception to "An agent never acts for the user" in the 2026-10-13 entry — Unattended execution; the rest of that entry stands, and a delegation never opts a cycle into an unattended run.
+
+**Budgets:** the rule in `commands/cycle.md`, the new `references/delegated-approval.md`, and the rows and pointers in the files that load them.
+
+```text
+budget: surface-budget.json surfaceTotal 8788
+budget: context-budget.json commands/continue.md 94177
+budget: context-budget.json commands/cycle.md 87706
+budget: context-budget.json playbooks/reviewing-the-branch.md 54829
+budget: context-budget.json references/handoff.md 12907
+```
+
 ## 2026-12-27 — An unattended run goes on through branch review and finish (#813)
 
 **Decision:**

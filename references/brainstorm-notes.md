@@ -1,6 +1,8 @@
 # Brainstorm notes — devcycle's notes on upstream brainstorming
 
 Step 4 of `commands/cycle.md` reads this at brainstorm, and so does a resume into that stage.
+With a `delegated:` row on the state file, read `${CLAUDE_PLUGIN_ROOT}/references/delegated-approval.md`
+first: it replaces every question to the user and the approval call.
 
 A ready ticket that is not routine runs `${CLAUDE_PLUGIN_ROOT}/references/brainstorm-ticket.md`
 instead of upstream brainstorming; the notes below are the drafted spec's. Otherwise it is
