@@ -589,3 +589,34 @@ test("the reviewer brief of a task with a declared untracked output says to read
   assert.match(brief, /^ {2}- `notes\/v\.md`$/m);
   assert.doesNotMatch(brief, /git add -N|git diff/);
 });
+
+// #811: what the task and its dispatch record already say needs no flag.
+const bare = ({ repo, runsDir }, args) => {
+  const { CLAUDE_CODE_SESSION_ID, ...env } = { ...process.env, DEVCYCLE_RUNS_DIR: runsDir, CLAUDE_DOCTOR_PROJECTS: makeTempDir("task-intake-projects-") };
+  const r = spawnSync(process.execPath, [SCRIPT, "--run", RUN, "--task", "5", ...args], { cwd: repo, encoding: "utf8", env });
+  return { status: r.status, out: JSON.parse(r.stdout) };
+};
+const routedAs = (f, routing) =>
+  writeInto(f.repo, ".devcycle/dispatch/5-implementer-0-0.json", JSON.stringify({ startedAt: STARTED, routing }) + "\n");
+
+test("report path, agent type, model and its source default to the task's own", () => {
+  const f = fixture();
+  routedAs(f, { model: "claude-sonnet-5-6", dispatchModel: "sonnet" });
+  writeInto(f.repo, ".devcycle/reports/5.md", report());
+  const r = bare(f, ["--status", "complete"]);
+  assert.deepEqual([r.status, r.out.action, r.out.reportPath], [0, "review", ".devcycle/reports/5.md"], JSON.stringify(r.out));
+  const [row] = rows(f);
+  assert.deepEqual([row.agentType, row.model, row.modelSource], ["devcycle:implementer", "claude-sonnet-5-6", "explicit"]);
+});
+
+test("an inherited model must be named, and is recorded as inherited", () => {
+  const f = fixture();
+  routedAs(f, { model: null, ceiling: "claude-opus-5-6" });
+  writeInto(f.repo, ".devcycle/reports/5.md", report());
+  const refused = bare(f, ["--status", "complete"]);
+  assert.equal(refused.status, 2);
+  assert.match(refused.out.error, /--model is required: the dispatch inherited this session's model/);
+  assert.deepEqual(rows(f), []);
+  bare(f, ["--status", "complete", "--model", "claude-opus-5-6"]);
+  assert.equal(rows(f)[0].modelSource, "inherited");
+});

@@ -8,14 +8,15 @@
 // references/loops.md and the task becomes a user decision (references/resume.md). task-commit.mjs
 // writes the same status when the green gate rejects round 3's acceptance.
 // A rejection also cancels the task's early gate proof (scripts/early-proof.mjs).
-// Given task-commit.mjs's --plan, --test-cmd and --subject, an accepted verdict commits in the same
-// call, and the result is the commit's with this verdict under `verdict`. A task that declares its output
-// untracked is recorded by that call without a commit, gate or trailer.
+// Given task-commit.mjs's --subject, an accepted verdict commits in the same call, and the result is
+// the commit's with this verdict under `verdict`. A task that declares its output untracked is recorded
+// by that call without a commit, gate or trailer.
 // Contract: references/ledger.md § Task scripts.
 import { existsSync, readFileSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import platform from "../workflows/lib/platform.js";
 import { DISPATCH_ENDED } from "./dispatch-health.mjs";
+import { roundFindingsPath } from "./dispatch-paths.mjs";
 import { cancelEarlyProof } from "./early-proof.mjs";
 import { gitToplevel } from "./git-identity.mjs";
 import { isMain } from "./is-main.mjs";
@@ -26,8 +27,8 @@ import { commitArgs, taskCommit } from "./task-commit.mjs";
 import { readDispatchRecord } from "./task-dispatch.mjs";
 import {
   MISSING_FINDINGS, UsageError, appendLedgerLine, appendRunRecordOnce, checkIds, countFlag, distinctRejections, isNoVerdict,
-  latestKeyed, ledgerKey, nextRetry, parseLedgerLine, rejectedBlocking, rejectedOutcome, retryCount,
-  runTaskScript, taskFlags, unparseableFindings, workTreeRoot,
+  latestKeyed, ledgerKey, ledgerPlan, nextRetry, parseLedgerLine, rejectedBlocking, rejectedOutcome, retryCount,
+  runTaskScript, taskFacts, taskFlags, taskGate, unparseableFindings, workTreeRoot,
 } from "./task-ledger.mjs";
 
 const FLAGS = {
@@ -35,7 +36,7 @@ const FLAGS = {
   "--ledger": "value", "--plan": "value", "--test-cmd": "value", "--subject": "value", "--trailers": "value",
   "--culprit": "value",
 };
-const REQUIRED = ["--run", "--task", "--round", "--findings", "--evidence-class"];
+const REQUIRED = ["--run", "--task"];
 const COMMIT_FLAGS = ["--plan", "--test-cmd", "--subject", "--trailers", "--culprit"];
 const COMMIT_REQUIRED = ["--plan", "--test-cmd", "--subject"];
 const EVIDENCE_CLASSES = new Set(["red-green", "green-green", "convention"]);
@@ -157,15 +158,28 @@ function verdictRetry(ledger, task, later, outcome) {
 }
 
 // task-commit.mjs's argv for the commit an accept runs in-process, checked as that script checks it;
-// null when no commit flag is given. A flag's `=` form keeps a value that starts with `--` its own.
-function commitArgv(flags) {
+// null when no commit flag is given. With --subject, --plan defaults to the ledger's plan and
+// --test-cmd to the task's gate. A flag's `=` form keeps a value that starts with `--` its own.
+function commitArgv(flags, ledger, cwd) {
   const given = COMMIT_FLAGS.filter((name) => Object.hasOwn(flags, name));
   if (!given.length) return null;
-  const missing = COMMIT_REQUIRED.filter((name) => !given.includes(name));
-  if (missing.length)
-    throw new UsageError(`${given.join(", ")} needs ${missing.join(", ").replace(/, ([^,]+)$/, " and $1")} too: an accepted verdict commits only given --plan, --test-cmd and --subject`);
-  const argv = ["--run", flags["--run"], "--task", flags["--task"], ...[...given, ...(Object.hasOwn(flags, "--ledger") ? ["--ledger"] : [])]
-    .map((name) => (flags[name] === undefined ? name : `${name}=${flags[name]}`))];
+  if (!given.includes("--subject")) {
+    const missing = COMMIT_REQUIRED.filter((name) => !given.includes(name));
+    throw new UsageError(`${given.join(", ")} needs ${missing.join(", ").replace(/, ([^,]+)$/, " and $1")} too: `
+      + "an accepted verdict commits only given --subject, and --plan and --test-cmd then default to the ledger's plan and the task's gate");
+  }
+  const task = flags["--task"];
+  const plan = ledgerPlan(ledger);
+  // The ledger's plan path is relative to the checkout whose .devcycle/ holds the ledger.
+  const values = {
+    "--plan": plan && resolve(cwd, dirname(dirname(ledger)), plan),
+    "--test-cmd": taskGate(ledger, task)?.cmd,
+    ...flags,
+  };
+  if (values["--plan"] == null) throw new UsageError("--plan is required: the ledger names no plan");
+  if (values["--test-cmd"] == null) throw new UsageError(`--test-cmd is required: the plan names no gate for task ${task}`);
+  const argv = ["--run", flags["--run"], "--task", task,
+    ...[...COMMIT_FLAGS, "--ledger"].filter((name) => values[name] !== undefined).map((name) => `${name}=${values[name]}`)];
   commitArgs(argv);
   return argv;
 }
@@ -195,18 +209,22 @@ export function verdict(argv, cwd = process.cwd()) {
   const flags = taskFlags(argv, FLAGS, REQUIRED);
   const { "--run": run, "--task": task } = flags;
   checkIds({ run, task });
-  // A plan's **Evidence:** field may carry a gloss after the class ("green-green (behavior-preserving)").
-  const evidenceClass = flags["--evidence-class"].trim().split(/\s+/)[0];
-  const round = countFlag(flags, "--round", 1);
-  if (!EVIDENCE_CLASSES.has(evidenceClass))
-    throw new UsageError(`--evidence-class must be red-green, green-green or convention, got "${evidenceClass}"`);
-  const commit = commitArgv(flags);
-
+  const askedRound = countFlag(flags, "--round", 1);
   const root = workTreeRoot(cwd);
   const ledger = flags["--ledger"] ?? join(root, ".devcycle/ledger.md");
-  const reviewRound = latestKeyed(ledger, task, "review-round", { round });
-  if (!reviewRound)
-    throw new Error(`no review-round line for task ${task} round ${round} in ${ledger} — dispatch the reviewer through task-dispatch.mjs first`);
+  // A plan's **Evidence:** field may carry a gloss after the class ("green-green (behavior-preserving)").
+  const evidenceClass = flags["--evidence-class"]?.trim().split(/\s+/)[0] || taskFacts(ledger, task)?.evidenceClass;
+  if (!evidenceClass) throw new UsageError(`--evidence-class is required: the plan names none for task ${task}`);
+  if (!EVIDENCE_CLASSES.has(evidenceClass))
+    throw new UsageError(`--evidence-class must be red-green, green-green or convention, got "${evidenceClass}"`);
+  const commit = commitArgv(flags, ledger, cwd);
+
+  const reviewRound = latestKeyed(ledger, task, "review-round", { round: askedRound });
+  if (!reviewRound) {
+    const asked = askedRound === undefined ? "" : ` round ${askedRound}`;
+    throw new Error(`no review-round line for task ${task}${asked} in ${ledger} — dispatch the reviewer through task-dispatch.mjs first`);
+  }
+  const { round } = reviewRound;
   const later = linesSince(ledger, task, reviewRound);
   // Once the coordinator acted on the round's verdict — any later line of the task but this script's
   // own: the green gate's rejection of it, the fix's dispatch — the round is closed, and reading it
@@ -226,7 +244,7 @@ export function verdict(argv, cwd = process.cwd()) {
       { verdict: "accept", round, retry: Number(accept.key.split("/")[3]), findingsPath: accept.ref, blocking: 0, culprit: null }, []);
   if (closing)
     throw new UsageError(`round ${round} of task ${task} is closed: its verdict was acted on (${closing.event} ${closing.outcome})`);
-  const findingsRel = platform.repoPath(root, resolve(cwd, flags["--findings"]));
+  const findingsRel = platform.repoPath(root, flags["--findings"] ? resolve(cwd, flags["--findings"]) : join(root, roundFindingsPath(task, round)));
   const findingsAbs = join(root, findingsRel);
   const parsed = readVerdict(findingsAbs);
   const accepted = parsed.verdict === "accept";

@@ -26,10 +26,10 @@ for (const name of TASK_SCRIPTS)
     assert.ok([...out.required, ...out.optional].every((flag) => flag.startsWith("--")));
   });
 
-test("task-intake missing --agent-type, --model and --model-source names all three in one error", (t) => {
-  const r = run("task-intake", ["--run", "0123456789abcdef", "--task", "1", "--report", "r.md", "--status", "complete"], scratch(t));
+test("task-intake missing --run, --task and --status names all three in one error", (t) => {
+  const r = run("task-intake", ["--report", "r.md"], scratch(t));
   assert.equal(r.status, 2);
-  assert.match(JSON.parse(r.stdout).error, /--agent-type, --model, --model-source are required/);
+  assert.match(JSON.parse(r.stdout).error, /--run, --task, --status are required/);
 });
 
 for (const name of ["capture-evidence", "dispatch-health"])
